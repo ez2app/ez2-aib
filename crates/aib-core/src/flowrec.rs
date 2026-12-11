@@ -213,12 +213,15 @@ pub mod event {
     /// An after-merge cleanup moved on: confirmed, restored, purged after seven days, a branch
     /// deleted or kept (FLOW 乙段 6.3.3): ids and result codes only, never a path.
     pub const AFTERCLEAN_CHANGED: &str = "dev_flow.afterclean.changed";
+    /// A rulebook's graph has a new version (FLOW 2.3.5, 做法 §6): its graph_ref and version
+    /// only; an open graph page reads it and shows 「規章已更新」.
+    pub const GRAPH_VERSION_BUMPED: &str = "dev_flow.graph.version_bumped";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 32] = [
+    pub const ALL: [&str; 33] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -247,6 +250,7 @@ pub mod event {
         ROLLBACK_ENDED,
         AFTERCLEAN_DUE,
         AFTERCLEAN_CHANGED,
+        GRAPH_VERSION_BUMPED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

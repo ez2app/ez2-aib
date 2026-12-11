@@ -52,6 +52,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_rollback` | yes, through the owner's window | 403 `page_only` (an AI never rolls work back) |
 | `act dev_flow_rollback_undo` | yes, through the owner's window | 403 `page_only` |
 | `act dev_flow_snapshot_restore` | yes | 403 `page_only` |
+| `act dev_flow_graph_layout_set` | yes | 403 `page_only` (where the graph's cells sit is the person's) |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
@@ -612,6 +613,30 @@ AIs of several brands each read the whole breakdown once; aibd merges what they 
 
 `{"project", "rollbacks" [{id, item, n, undo_of, b, h, c, list_sha256, who, at, end {result, snapshot, made, reason, at}}], "running"}`.
 
+## The graph and its cells (FLOW 2.3, 做法 r3)
+
+One graph for the flow rules (and, later, AI Schedule): its rules are `crates/aib-core/src/graph.rs` (the catalog of kinds, the checks of settings and exits, `route`, `layout`, `paint`, `can_connect`), its routes `crates/aibd/src/dev_flow_graph.rs`; the page (`apps/web/dist/graph.js`) only draws what these give and takes gestures, it works nothing out. A rulebook version's cells (`dev_flow_rulebook_edit`'s `cells`) may carry `settings` (each kind's keys and limits are the catalog's; a key it does not take: 400 `setting_unknown`, a value out of its limits: 400 `setting_bad`) and `exits` `{ok?, results?, fail?}` (`fail` one of `{"notify": true}`, `{"retry": 1|2}`, `{"goto": key}`, `{"stop": true}`); none written is the default (done to the next cell; a failure tells you, a review's goes back: 審做法 to 寫做法, the other reviews to 寫程式), never written for it. A rulebook takes 審查, 問你, 通知你, 遇事不決 and the person's own (`custom`) besides the five fixed cells; 看結果分岔, 刪進待刪, 寫報告 and AI 做一步 are 400 `kind_not_in_rulebook`. A rulebook never branches (`results`, or `ok` to another than the next cell: 400 `no_branch_in_rulebook`); a written failure goes back only to 寫做法 or 寫程式 before its own cell (審做法: 寫做法 only), else 400 `exit_out_of_range`, `exit_to_self`, `exit_to_start`; a review's failure is a return only (400 `review_fail_is_return`); a retry is 1 or 2 (400 `retry_out_of_range`); `stop` only where the kind allows it (400 `stop_not_here`). Where the cells sit is not a version: `dev-flow.sqlite` version 17 adds the append-only table `graph_layouts` (graph_ref `rulebook:<id>`, version, mode `snap` or `free`, positions, by, at). Snapped places are worked out each time on a grid of 8; a free layout is the newest row of the version, else the nearest earlier version's carried by key (a new cell at its snapped place, a key gone dropped), never written for it.
+
+### `GET /api/v1/dev-flow/rulebooks/{id}/graph`
+
+`?version=` (default the latest), `?narrow=1` one cell under the other. `{"graph_ref", "rulebook", "version", "latest_version", "mode", "narrow", "cells" [{key, kind, fixed, review, can_stop, name_key, settings, exits, fail}], "layout" {positions [{key, x, y}], edges [{from, to, kind (ok, result, fail), label ({key}, {text} or null), retry, points [[x, y]…], dashed, lit}], fail_dots, stops, box {min, max}, cell {w, h, grid}}, "palette" [{kind, palette, review, name_key, settings [{key, type}]}], "words"}`. `fail` is the failure in force (written or the default); a cell whose failure is the default 通知你 has no line and is in `fail_dots`. A line between cells that are not next to each other goes over the cells (on their right when narrow), never through one.
+
+### `GET /api/v1/dev-flow/rulebooks/{id}/graph/can-connect`
+
+`?from=<cell key>&exit=ok|fail[&version=]`, asked once when a drag starts (18992 r1 L3): every cell and whether that exit may land on it, by the same check the edit runs. `{"rulebook", "version", "from", "exit", "cells" [{key, ok, code?, message?}]}`. Another exit: 400 `exit_unknown`; `from` not a key: 400 `invalid_request`; no such cell: 404. Nothing is written.
+
+### `GET /api/v1/dev-flow/items/{id}/graph`
+
+A task's round on its version: a round that ended on its last step's version, a running one on the version its next step follows. `{"item", "graph_ref", "rulebook", "version", "from_version", "ended", "cells", "paint" [{key, state, ms}], "missing", "layout", "words"}`. `state` is `done`, `running`, `waiting`, `failed` (it sent the round back), `skipped` or null (not reached); `ms` the time spent there; the walked lines are `lit`; `missing` the cells the round walked that this version has not.
+
+### `GET /api/v1/power`
+
+`{"on_battery", "low_power", "saving", "os", "not_yet_windows_verified"}`, each of the first two null when the system could not say (never read as a wall socket). Read only when a page asks, kept 5 seconds for every page; no timer, no event (ADR 0005 §4). The page asks when its dots start and when it is visible again with a round running, never on a timer (R2).
+
+### `act dev_flow_graph_layout_set`
+
+`{type, graph_ref, version, mode, positions?, idem_key}`, the page only. `free`: `positions` [{key, x, y}] names every cell of that version once, whole numbers 0-100000, at most 24 (400 `layout_key_unknown`, `layout_key_twice`, `layout_key_missing`, `layout_out_of_range`, `layout_too_big`); `snap`: no positions (back to snapped). The body is at most 4 KiB (400 `layout_too_big`). `version` not the latest: 409 `layout_version_stale` with `latest`. 200 `{"layout" {id, graph_ref, version, mode, at}}`. A new row each time; no version is made, no signature changes.
+
 ## Events
 
 On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`, `lookbacks`, `drafts`, `draft_locks`, `point_puts`, `breakdowns`, `summary_rounds`, `summary_findings`, `summaries`, `team_plans`).
@@ -641,6 +666,7 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.rollback.started` | a rollback locked its project (6.2.2): `{"project_id", "rollback_id", "item_id", "n", "undo_of", "at"}` |
 | `dev_flow.rollback.ended` | its end: `{"project_id", "rollback_id", "end_id", "result", "snapshot", "made", "at"}` (`done`, `stopped` or `interrupted`) |
 | `dev_flow.proposal.put` | a task proposed or its words changed (3.3.5; 18992 r1 L1): `{"project_id", "proposal_id", "rev", "at"}`; `event_id` `dev-flow:proposal-put:<proposal id>:<rev>` |
+| `dev_flow.graph.version_bumped` | a rulebook's graph has a new version (2.3): `{"graph_ref", "version"}` on its own aggregate (type `dev_flow_graph`, `aggregate_id` `dev-flow:graph:<graph_ref>`), `event_id` `dev-flow:graph:<version row id>`; written after the version's own event |
 | `dev_flow.proposal.estimated` | the seat writing the small item estimated it: `{"project_id", "proposal_id", "rev", "estimate_id", "at"}`; `event_id` `dev-flow:proposal-estimated:<estimate id>`. The page reads the tree again on either and lights 同意 |
 
 Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event; a proposal's name, 怎麼試 and the AI's reason are never in its events.

@@ -8743,6 +8743,91 @@ const shortcutChecks = (async () => {
   ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(22)] === t[l])), 'reason: afterclean_glossary_differs');
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfacbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: afterclean_css_new_colour');
 }
+// 15i. FLOW 2.3 圖與格子(graph.js、dev-flow.js,做法 r3 §4–§7;aeb5c r3 L6、18992 r1 L3;R2、R13、R15、R22、R23):座標、線、能不能接、
+//      顏色都是 AIB 給的,頁面只畫;字只走 textContent;沒有計時器(粒子用 rAF、一秒最多 30 格);電源只在開始畫粒子、回到看得見時問;
+//      拖的過程不發請求;一輪結束、沒有亮的線、節能、系統要少動畫、藏起來就不再要下一格(假 rAF 數次數);四語同一組字
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/graph.js'), css = read('apps/web/dist/graph.css'), df = read('apps/web/dist/dev-flow.js');
+  new vm.Script(js, { filename: 'graph.js' }); n++;
+  const gi = html.indexOf('<script src="graph.js" defer></script>');
+  ok(html.includes('<link rel="stylesheet" href="graph.css">') && gi > 0 && gi < html.indexOf('<script src="dev-flow.js" defer></script>') && html.includes('id="dfGraph" hidden'), 'reason: graph_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes('t.textContent = String(text);'), 'reason: graph_words_not_text');
+  ok(!/setInterval|setTimeout|\bfetch\(|XMLHttpRequest|EventSource/.test(js), 'reason: graph_polls_or_fetches');
+  ok(js.includes('const FPS_MAX = 30;') && js.includes('const LINES_MAX = 24;') && js.includes('const ZOOM_MIN = 0.5;') && js.includes("matchMedia('(prefers-reduced-motion: reduce)')") && js.includes("document.addEventListener('visibilitychange', onVis);") && js.includes('if (document.hidden) { stop(); return; }'), 'reason: graph_stop_rules_missing');
+  // 電源只在兩處:開始畫粒子(startParticles 裡唯一一次 o.power())、回到看得見而且有一輪在跑(onVis 叫 startParticles)
+  ok((js.match(/o\.power\(\)/g) || []).length === 1 && /async function startParticles\(\) \{[^]*?o\.power\(\)[^]*?\n    \}/.test(js) && js.includes('if (S.running && lit().length) startParticles();') && (js.match(/startParticles\(\)/g) || []).length === 3 && (df.match(/'\/api\/v1\/power'/g) || []).length === 1, 'reason: graph_power_asked_elsewhere');
+  // 18992 r1 L3:能不能接只在按下那一刻問一次;拖的過程(pointermove)照表亮,不發請求
+  const dm = js.slice(js.indexOf('    function dragMove('), js.indexOf('    function dragEnd(')), mk2 = js.slice(js.indexOf('    function mark('), js.indexOf('    // 按下出口點'));
+  ok(dm.length > 0 && mk2.length > 0 && !/canConnect|call\(|fetch/.test(dm + mk2) && (js.match(/o\.canConnect\(/g) || []).length === 1 && js.includes("root.addEventListener('pointermove', dragMove);"), 'reason: graph_fetch_while_dragging');
+  ok(df.includes("const EV_GRAPH = 'dev_flow.graph.version_bumped';") && read('crates/aib-core/src/flowrec.rs').includes('GRAPH_VERSION_BUMPED: &str = "dev_flow.graph.version_bumped";') && df.includes("/graph/can-connect?from="), 'reason: graph_event_or_route_differs');
+  const langs = ['zh-TW', 'en', 'ja', 'ko'], g = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json'));
+  const wOf = (src) => { const bx = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } }; vm.createContext(bx); vm.runInContext((src.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', bx); return bx.W_ALL || {}; };
+  const L = wOf(js), keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && langs.every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: graph_words_not_in_four_languages');
+  const inner = langs.flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席|_/.test(v));
+  ok(!inner.length, 'reason: graph_shows_internal_name ' + inner.join(' | '));
+  const gp = g.terms.filter((t) => t.key.startsWith('ui.graph.page.'));
+  ok(gp.length === Object.keys(L['zh-TW']).length && gp.every((t) => langs.every((l) => L[l][t.key.slice(14)] === t[l])), 'reason: graph_glossary_differs');
+  const D = wOf(df), gd = g.terms.filter((t) => t.key.startsWith('ui.devflow.graph.'));
+  ok(gd.length === Object.keys(D['zh-TW']).filter((k) => k.startsWith('gr_')).length && gd.every((t) => langs.every((l) => D[l]['gr_' + t.key.slice(17)] === t[l])), 'reason: devflow_graph_glossary_differs');
+  ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(css) && css.includes('.aibg-edge.lit { stroke: var(--gold);') && /@media \(prefers-reduced-motion: reduce\) \{ \.aibg-dot \{ display: none; \} \}/.test(css), 'reason: graph_css_new_colour');
+  // aeb5c r3 L6:假 rAF。在跑、有亮的線 → 一格要下一格;一秒最多 30 格;一輪結束、沒亮的線、少動畫、節能、藏起來 → 不再要;回到看得見 → 再問一次電源
+  const RAF = { next: 1, live: new Map(), asked: 0 }, VIS = [];
+  let reduce = false, paints = 0;
+  const node = () => { const x = { kids: [], attrs: {}, parentNode: null, _t: '' };
+    Object.assign(x, { setAttribute(k, v) { if (k === 'cx') paints++; this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, appendChild(c) { this.kids.push(c); c.parentNode = this; return c; },
+      removeChild(c) { this.kids = this.kids.filter((y) => y !== c); c.parentNode = null; }, addEventListener() {}, querySelectorAll() { return []; } });
+    Object.defineProperty(x, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } }); return x; };
+  const gx = {
+    document: { hidden: false, createElementNS: () => node(), addEventListener: (t, f) => { if (t === 'visibilitychange') VIS.push(f); }, removeEventListener: (t, f) => { const i = VIS.indexOf(f); if (i >= 0) VIS.splice(i, 1); } },
+    requestAnimationFrame: (f) => { RAF.asked++; const id = RAF.next++; RAF.live.set(id, f); return id; },
+    cancelAnimationFrame: (id) => { RAF.live.delete(id); },
+    matchMedia: () => ({ matches: reduce }),
+  };
+  vm.createContext(gx); vm.runInContext(js, gx);
+  const G = gx.AibGraph;
+  const pump = (k, t0, dt) => { let t = t0; for (let i = 0; i < k && RAF.live.size; i++) { const [id, f] = RAF.live.entries().next().value; RAF.live.delete(id); f(t); t += dt; } };
+  const data = (lit) => ({ cells: [{ key: 'a', name_key: 'k.a', fixed: true }, { key: 'b', name_key: 'k.b' }], words: {},
+    layout: { positions: [{ key: 'a', x: 0, y: 0 }, { key: 'b', x: 200, y: 0 }], edges: [{ from: 'a', to: 'b', kind: 'ok', points: [[160, 28], [200, 28]], dashed: false, lit }], fail_dots: [], stops: [], box: { min: [0, 0], max: [400, 80] }, cell: { w: 160, h: 56 } } });
+  const gtick = () => new Promise((res) => setImmediate(res));
+  ok(G && G.FPS_MAX === 30 && G.LINES_MAX === 24 && G.ZOOM_MIN === 0.5, 'reason: graph_not_exported');
+  lateChecks.push((async () => {
+    let pw = 0, saving = false;
+    const power = async () => { pw++; return { saving }; };
+    // 在跑:問一次電源,之後每一格要下一格;一秒內最多畫 30 格
+    const a = G.create(node(), { lang: 'zh-TW', power });
+    a.show(data(true), true); await gtick();
+    ok(pw === 1 && RAF.live.size === 1, 'reason: graph_running_not_started ' + pw + ' ' + RAF.live.size);
+    paints = 0; pump(100, 0, 10);
+    ok(RAF.live.size === 1 && paints > 0 && paints <= 31, 'reason: graph_fps_cap ' + paints);
+    // 一輪結束:不再要下一格
+    a.show(data(true), false); const n1 = RAF.asked; a.kick(); pump(5, 2000, 40);
+    ok(RAF.live.size === 0 && RAF.asked === n1 && pw === 1, 'reason: graph_runs_after_round_ended ' + (RAF.asked - n1));
+    // 沒有亮的線
+    a.show(data(false), true); pump(5, 3000, 40);
+    ok(RAF.live.size === 0 && RAF.asked === n1, 'reason: graph_runs_without_lit_line');
+    // 正在跑的那一格遇到系統要少動畫:這一格就停
+    a.show(data(true), true); ok(RAF.live.size === 1, 'reason: graph_not_kicked_again');
+    reduce = true; pump(5, 4000, 40);
+    ok(RAF.live.size === 0, 'reason: graph_runs_under_reduced_motion');
+    reduce = false; a.kick(); ok(RAF.live.size === 1, 'reason: graph_not_kicked_after_motion');
+    // 藏起來:取消,不問電源;回到看得見(有一輪在跑):問一次電源再跑
+    gx.document.hidden = true; for (const f of VIS.slice()) f();
+    ok(RAF.live.size === 0 && pw === 1, 'reason: graph_runs_while_hidden');
+    gx.document.hidden = false; for (const f of VIS.slice()) f(); await gtick();
+    ok(pw === 2 && RAF.live.size === 1, 'reason: graph_power_not_asked_on_visible ' + pw);
+    // 縮小到一半以下:停
+    a.zoom(0.4); pump(3, 5000, 40); ok(RAF.live.size === 0, 'reason: graph_runs_zoomed_out');
+    a.destroy(); ok(VIS.length === 0, 'reason: graph_listener_left');
+    // 節能(電池 / 低電量):一格都不要
+    saving = true; const b = G.create(node(), { lang: 'zh-TW', power });
+    const n2 = RAF.asked; b.show(data(true), true); await gtick();
+    ok(pw === 3 && RAF.asked === n2 && RAF.live.size === 0, 'reason: graph_runs_while_saving');
+    // 沒在跑的圖不問電源
+    b.destroy(); const c = G.create(node(), { lang: 'zh-TW', power }); c.show(data(true), false); await gtick();
+    ok(pw === 3 && RAF.live.size === 0, 'reason: graph_power_asked_when_idle'); c.destroy();
+  })());
+}
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
   const dg = read('apps/web/dist/dropguard.js');

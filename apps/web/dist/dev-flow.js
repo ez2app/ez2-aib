@@ -81,6 +81,7 @@
       f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_before_claim: '領取前就 commit 的檔(合回會一起帶進去)', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過', r_red: '(最後一次是紅的)', r_unclear: '(看不出紅綠)', f_runs_alone: '要單獨跑一次測試指令,不接管線(不接 |、;、&&,不放到背景 &,前面不加 !,不包在 $( )、<( )、>( ) 或反引號裡,只寫一行),再交完成單',
       m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI', m_moved: '審過之後又改了,要重交完成單', m_now_unread: '讀不到寫的那位 AI 現在的版本,合回先不亮', m_head_moved: '沒有合回:審過之後又改了,要重交完成單再審',
       rb_head: '流程規章', rb_name: '名稱', rb_fit: '適合什麼', rb_reviews: '幾格審查', rb_used: '用在幾個小項目', rb_fit_general: '大部分的功能', rb_version: '第 {n} 版', rb_lang: 'AI 讀的語言', rb_todo: '要做的事', rb_rules: '要守的規章', rb_n_rules: '規章 {n} 條', rb_locked: '固定', rb_movable: '可移', rb_this: '這一步', rb_every: '每一步', rb_add_line: '加一條', rb_add_rule: '加一條規章', rb_del: '刪掉', rb_up: '往前', rb_down: '往後', rb_save: '存', rb_add_review: '+', rb_add_review_t: '在這裡加一格審查', rb_add_go: '加入', rb_undo_del: '取消刪除', rb_restore: '還原預設', rb_undo_restore: '取消還原', rb_preview: 'AI 會讀到的字', rb_preview_note: '存了之後才會更新;AI 收到的就是這些字', rb_preview_bad: '讀不到 AI 會讀到的字', rb_no_review: 'AI 做偏了不會被退回', rb_fixed_why: '這一格是固定的步驟:可以改內容,不能移、不能刪', rb_range_why: '審查只能放在「寫做法」後面、「回頭看」前面', rb_drag: '拖到金線的位置放開;按 Esc 取消', rb_saved: '已存成第 {n} 版', rb_bad_read: '讀不到流程規章', rb_e_line: '每一條 1–200 字,不能有控制字元', rb_e_big: '太大了:最多 24 格、每格 20 條', rb_e_key: '這一格的代號不對或重複了,已重新讀過', rb_e_lang: '這個語言不能用', rb_e_undo: '沒有可以取消的還原',
+      gr_head: '流程圖', gr_open: '看圖', gr_close: '收起圖', gr_bad: '讀不到流程圖', gr_from_to: '這一輪從第 {n} 版開始,現在照第 {m} 版', gr_missing: '這一輪走過、這一版沒有的格:{list}', gr_set: '設定', gr_next: '接下去', gr_ok_next: '成功:接下一格', gr_fail: '失敗時', gr_f_notify: '通知你', gr_f_retry1: '重試 1 次', gr_f_retry2: '重試 2 次', gr_f_goto: '回到「{name}」', gr_f_stop: '停掉這一輪', gr_review_back: '沒過退回到', gr_yes: '要', gr_s_what: '要做什麼', gr_s_question: '要問你的話', gr_s_title: '標題', gr_s_with_time: '寫上時間', gr_s_words: '通知的話', gr_s_keep_days: '留幾天', gr_connected: '接好了,已存成第 {n} 版', gr_e_kind: '流程規章不能放這種格子', gr_e_setting: '設定的值不對:字 1–200、數字在範圍內', gr_e_self: '不能接回自己', gr_e_start: '不能接進開始的那一格', gr_e_range: '規章不准接到這個位置', gr_e_review: '審查沒過只能退回到前面的格子', gr_e_retry: '最多重試 2 次', gr_e_stop: '這一格不能設「停掉這一輪」', gr_e_nocell: '接到的格子不在這張圖上', gr_e_branch: '流程規章不分岔:成功只接下一格',
       l_head: '回頭看', l_wait: '等 AI 交回頭看單', l_pct: '主項目做了 {n}%', l_moved: '上次回頭看以後別人動過 {n} 個任務', l_adjust: '調整:', l_sugg: '建議:', l_no_sugg: '沒有建議', l_read: '訊息怎麼處理:', l_summary: '總結:', l_ok: '已交,可以領下一個', l_partial: '有訊息沒關成(交單時剛好又變了),等 AI 補交', l_bad: '讀不到回頭看單',
       // 乙段 3.4 其餘:卡在資源上
       res_head: '卡在資源上', h_label: '這台電腦的熱度', h_normal: '正常', h_warm: '偏熱',
@@ -159,6 +160,7 @@
       f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_before_claim: 'Committed before the claim (merged back with the rest)', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass', r_red: '(last run red)', r_unclear: '(cannot tell red or green)', f_runs_alone: 'Run the test command alone, without a pipe (no |, ; or &&, not in the background with &, no ! in front, not inside $( ), <( ), >( ) or backquotes, one line), then hand in the done ticket again',
       m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace', m_moved: 'Changed after review: the done ticket must be handed in again', m_now_unread: "Cannot read the writing AI's current version, so Merge back stays off", m_head_moved: 'Not merged back: the work changed after review; the done ticket must be handed in again and reviewed',
       rb_head: 'Flow rules', rb_name: 'Name', rb_fit: 'Good for', rb_reviews: 'Reviews', rb_used: 'Small items using it', rb_fit_general: 'Most features', rb_version: 'Version {n}', rb_lang: 'Language the AI reads', rb_todo: 'To do', rb_rules: 'Rules to keep', rb_n_rules: '{n} rule(s)', rb_locked: 'Fixed', rb_movable: 'Movable', rb_this: 'This step', rb_every: 'Every step', rb_add_line: 'Add a line', rb_add_rule: 'Add a rule', rb_del: 'Delete', rb_up: 'Earlier', rb_down: 'Later', rb_save: 'Save', rb_add_review: '+', rb_add_review_t: 'Add a review here', rb_add_go: 'Add', rb_undo_del: 'Undo delete', rb_restore: 'Restore default', rb_undo_restore: 'Undo restore', rb_preview: 'Words the AI will read', rb_preview_note: 'Updated once saved; this is exactly what the AI gets', rb_preview_bad: 'Cannot read the words the AI will read', rb_no_review: 'If the AI goes off track it will not be sent back', rb_fixed_why: 'This is a fixed step: its content can change, but it cannot be moved or deleted', rb_range_why: 'A review can only go after “Write the plan” and before “Look back”', rb_drag: 'Drop it at the gold line; Esc to cancel', rb_saved: 'Saved as version {n}', rb_bad_read: 'Cannot read the flow rules', rb_e_line: 'Each line is 1–200 characters, no control characters', rb_e_big: 'Too big: at most 24 cells and 20 lines a cell', rb_e_key: 'A cell’s code was wrong or used twice; read again', rb_e_lang: 'That language cannot be used', rb_e_undo: 'There is no restore to undo',
+      gr_head: 'Flow graph', gr_open: 'Show graph', gr_close: 'Hide graph', gr_bad: 'Cannot read the flow graph', gr_from_to: 'This round started on version {n} and now follows version {m}', gr_missing: 'Cells this round walked that this version does not have: {list}', gr_set: 'Settings', gr_next: 'What comes next', gr_ok_next: 'Done: the next cell', gr_fail: 'If it fails', gr_f_notify: 'Tell you', gr_f_retry1: 'Retry once', gr_f_retry2: 'Retry twice', gr_f_goto: 'Go back to “{name}”', gr_f_stop: 'Stop this round', gr_review_back: 'If not passed, send back to', gr_yes: 'Yes', gr_s_what: 'What to do', gr_s_question: 'What to ask you', gr_s_title: 'Title', gr_s_with_time: 'Add the time', gr_s_words: 'What to tell you', gr_s_keep_days: 'Days to keep', gr_connected: 'Connected; saved as version {n}', gr_e_kind: 'Flow rules cannot hold this kind of cell', gr_e_setting: 'A setting is wrong: text 1–200 characters, numbers within range', gr_e_self: 'It cannot connect back to itself', gr_e_start: 'It cannot connect into the starting cell', gr_e_range: 'The rules do not allow this place', gr_e_review: 'A failed review can only go back to an earlier cell', gr_e_retry: 'At most two retries', gr_e_stop: 'This cell cannot be set to stop the round', gr_e_nocell: 'That cell is not on this graph', gr_e_branch: 'Flow rules do not branch: done goes to the next cell only',
       l_head: 'Look back', l_wait: 'Waiting for the AI to hand in its look back', l_pct: 'Main item {n}% done', l_moved: 'Others moved {n} task(s) since the last look back', l_adjust: 'Change:', l_sugg: 'Suggestions:', l_no_sugg: 'No suggestions', l_read: 'Messages handled:', l_summary: 'Summary:', l_ok: 'Handed in: it can take the next task', l_partial: 'Some messages were not closed (they changed meanwhile); waiting for the AI to hand in the rest', l_bad: 'Cannot read the look back',
       // 乙段 3.4 其餘:卡在資源上
       res_head: 'Waiting on resources', h_label: 'This computer\'s heat', h_normal: 'Normal', h_warm: 'Warm',
@@ -237,6 +239,7 @@
       f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_before_claim: '受け取り前にコミットされたファイル(一緒にマージされます)', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません', r_red: '(最後の実行は赤)', r_unclear: '(赤か緑か分かりません)', f_runs_alone: 'テストのコマンドだけを、パイプにつながずに(|、;、&& なし、& でバックグラウンドにせず、前に ! を付けず、$( )、<( )、>( ) やバッククォートで囲まず、1 行で)実行してから、完了票を出し直してください',
       m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください', m_moved: 'レビュー後に変更されました。完了票を出し直す必要があります', m_now_unread: '書いた AI の今の版が読めないため、まだマージできません', m_head_moved: 'マージしませんでした:レビュー後に変更されました。完了票を出し直してからレビューを受けてください',
       rb_head: 'フロー規則', rb_name: '名前', rb_fit: '向いている作業', rb_reviews: 'レビューの数', rb_used: '使っている小項目', rb_fit_general: 'ほとんどの機能', rb_version: '第 {n} 版', rb_lang: 'AI が読む言語', rb_todo: 'やること', rb_rules: '守る規則', rb_n_rules: '規則 {n} 件', rb_locked: '固定', rb_movable: '移動可', rb_this: 'このステップ', rb_every: 'すべてのステップ', rb_add_line: '1 行追加', rb_add_rule: '規則を追加', rb_del: '削除', rb_up: '前へ', rb_down: '後へ', rb_save: '保存', rb_add_review: '+', rb_add_review_t: 'ここにレビューを追加', rb_add_go: '追加', rb_undo_del: '削除を取り消す', rb_restore: '初期状態に戻す', rb_undo_restore: '戻したのを取り消す', rb_preview: 'AI が読む文', rb_preview_note: '保存すると更新されます。AI が受け取るのはこの文です', rb_preview_bad: 'AI が読む文を読み込めません', rb_no_review: 'AI がずれても差し戻されません', rb_fixed_why: 'これは固定のステップです。内容は変えられますが、移動や削除はできません', rb_range_why: 'レビューは「やり方を書く」の後、「振り返る」の前にしか置けません', rb_drag: '金色の線の位置で放してください。Esc で取り消し', rb_saved: '第 {n} 版として保存しました', rb_bad_read: 'フロー規則を読み込めません', rb_e_line: '1 行は 1〜200 文字、制御文字は使えません', rb_e_big: '大きすぎます:最大 24 マス、1 マス 20 行まで', rb_e_key: 'マスのコードが正しくないか重複しています。読み直しました', rb_e_lang: 'その言語は使えません', rb_e_undo: '取り消せる「初期状態に戻す」がありません',
+      gr_head: 'フロー図', gr_open: '図を見る', gr_close: '図を閉じる', gr_bad: 'フロー図を読み込めません', gr_from_to: 'この回は第 {n} 版で始まり、今は第 {m} 版に従っています', gr_missing: 'この回で通ったが、この版にないマス:{list}', gr_set: '設定', gr_next: '次へ', gr_ok_next: '成功:次のマスへ', gr_fail: '失敗したら', gr_f_notify: 'あなたに知らせる', gr_f_retry1: '1 回やり直す', gr_f_retry2: '2 回やり直す', gr_f_goto: '「{name}」に戻す', gr_f_stop: 'この回を止める', gr_review_back: '不合格なら戻す先', gr_yes: 'する', gr_s_what: 'やること', gr_s_question: 'あなたへの質問', gr_s_title: 'タイトル', gr_s_with_time: '時刻を書く', gr_s_words: '知らせる内容', gr_s_keep_days: '残す日数', gr_connected: 'つなぎました。第 {n} 版として保存しました', gr_e_kind: 'フロー規則にはこの種類のマスを置けません', gr_e_setting: '設定の値が正しくありません:文字は 1〜200、数字は範囲内', gr_e_self: '自分自身にはつなげません', gr_e_start: '最初のマスにはつなげません', gr_e_range: '規則でこの位置にはつなげません', gr_e_review: 'レビュー不合格は前のマスに戻すだけです', gr_e_retry: 'やり直しは最大 2 回です', gr_e_stop: 'このマスには「この回を止める」を設定できません', gr_e_nocell: 'つなぐ先のマスがこの図にありません', gr_e_branch: 'フロー規則は分岐しません。成功は次のマスだけです',
       l_head: '振り返り', l_wait: 'AI の振り返りを待っています', l_pct: 'メイン項目 {n}% 完了', l_moved: '前回の振り返り以降、ほかの AI が {n} 件のタスクを進めました', l_adjust: '調整:', l_sugg: '提案:', l_no_sugg: '提案なし', l_read: 'メッセージの対応:', l_summary: 'まとめ:', l_ok: '提出済み。次のタスクに進めます', l_partial: '閉じられなかったメッセージがあります(提出中に変わりました)。AI の追加提出を待っています', l_bad: '振り返りを読めません',
       // 乙段 3.4 其餘:卡在資源上
       res_head: 'リソース待ち', h_label: 'このコンピューターの熱', h_normal: '正常', h_warm: 'やや熱い',
@@ -315,6 +318,7 @@
       f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_before_claim: '수령 전에 커밋한 파일(함께 병합됨)', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음', r_red: '(마지막 실행이 빨강)', r_unclear: '(빨강인지 초록인지 알 수 없음)', f_runs_alone: '테스트 명령만 따로, 파이프 없이(|, ;, && 없이, &로 백그라운드에 두지 말고, 앞에 !를 붙이지 말고, $( ), <( ), >( )나 백쿼트로 감싸지 말고 한 줄로) 실행한 뒤 완료표를 다시 내세요',
       m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요', m_moved: '검토 후에 바뀜: 완료표를 다시 내야 함', m_now_unread: '작성한 AI의 지금 버전을 읽을 수 없어 아직 병합할 수 없음', m_head_moved: '병합하지 않음: 검토 후에 바뀜. 완료표를 다시 내고 검토를 받아야 함',
       rb_head: '흐름 규칙', rb_name: '이름', rb_fit: '어울리는 일', rb_reviews: '검토 칸 수', rb_used: '쓰는 소항목 수', rb_fit_general: '대부분의 기능', rb_version: '제 {n}판', rb_lang: 'AI가 읽는 언어', rb_todo: '할 일', rb_rules: '지킬 규칙', rb_n_rules: '규칙 {n}개', rb_locked: '고정', rb_movable: '이동 가능', rb_this: '이 단계', rb_every: '모든 단계', rb_add_line: '한 줄 추가', rb_add_rule: '규칙 추가', rb_del: '삭제', rb_up: '앞으로', rb_down: '뒤로', rb_save: '저장', rb_add_review: '+', rb_add_review_t: '여기에 검토 칸 추가', rb_add_go: '추가', rb_undo_del: '삭제 취소', rb_restore: '기본값으로 되돌리기', rb_undo_restore: '되돌리기 취소', rb_preview: 'AI가 읽게 될 글', rb_preview_note: '저장해야 바뀝니다. AI가 받는 글이 바로 이것입니다', rb_preview_bad: 'AI가 읽게 될 글을 읽을 수 없습니다', rb_no_review: 'AI가 엇나가도 되돌려 보내지 않습니다', rb_fixed_why: '고정된 단계입니다. 내용은 바꿀 수 있지만 옮기거나 지울 수 없습니다', rb_range_why: '검토는 「방법 쓰기」 뒤, 「돌아보기」 앞에만 둘 수 있습니다', rb_drag: '금색 선 위치에 놓으세요. Esc로 취소', rb_saved: '제 {n}판으로 저장했습니다', rb_bad_read: '흐름 규칙을 읽을 수 없습니다', rb_e_line: '한 줄은 1~200자, 제어 문자는 쓸 수 없습니다', rb_e_big: '너무 큽니다: 최대 24칸, 칸마다 20줄', rb_e_key: '칸의 코드가 틀렸거나 겹쳤습니다. 다시 읽었습니다', rb_e_lang: '그 언어는 쓸 수 없습니다', rb_e_undo: '취소할 되돌리기가 없습니다',
+      gr_head: '흐름도', gr_open: '그림 보기', gr_close: '그림 닫기', gr_bad: '흐름도를 읽을 수 없습니다', gr_from_to: '이번 회차는 제 {n}판으로 시작해 지금은 제 {m}판을 따릅니다', gr_missing: '이번 회차가 지나갔지만 이 판에 없는 칸: {list}', gr_set: '설정', gr_next: '다음', gr_ok_next: '성공: 다음 칸으로', gr_fail: '실패하면', gr_f_notify: '당신에게 알림', gr_f_retry1: '1번 다시 하기', gr_f_retry2: '2번 다시 하기', gr_f_goto: '「{name}」(으)로 되돌리기', gr_f_stop: '이번 회차 멈추기', gr_review_back: '불합격이면 되돌릴 곳', gr_yes: '함', gr_s_what: '할 일', gr_s_question: '당신에게 물을 말', gr_s_title: '제목', gr_s_with_time: '시간 적기', gr_s_words: '알릴 말', gr_s_keep_days: '남길 날 수', gr_connected: '이었습니다. 제 {n}판으로 저장했습니다', gr_e_kind: '흐름 규칙에는 이런 칸을 둘 수 없습니다', gr_e_setting: '설정 값이 맞지 않습니다: 글자 1~200자, 숫자는 범위 안', gr_e_self: '자기 자신으로는 이을 수 없습니다', gr_e_start: '시작 칸으로는 이을 수 없습니다', gr_e_range: '규칙상 이 위치로는 이을 수 없습니다', gr_e_review: '검토 불합격은 앞 칸으로 되돌리기만 됩니다', gr_e_retry: '다시 하기는 최대 2번입니다', gr_e_stop: '이 칸에는 「이번 회차 멈추기」를 설정할 수 없습니다', gr_e_nocell: '이을 칸이 이 그림에 없습니다', gr_e_branch: '흐름 규칙은 갈라지지 않습니다. 성공은 다음 칸으로만',
       l_head: '돌아보기', l_wait: 'AI의 돌아보기를 기다리는 중', l_pct: '주 항목 {n}% 완료', l_moved: '지난 돌아보기 이후 다른 자리가 작업 {n}개를 진행함', l_adjust: '조정:', l_sugg: '제안:', l_no_sugg: '제안 없음', l_read: '메시지 처리:', l_summary: '요약:', l_ok: '제출함: 다음 작업을 맡을 수 있음', l_partial: '닫지 못한 메시지가 있음(제출하는 사이에 바뀜). AI가 나머지를 내기를 기다림', l_bad: '돌아보기를 읽을 수 없음',
       // 乙段 3.4 其餘:卡在資源上
       res_head: '자원 대기', h_label: '이 컴퓨터의 열', h_normal: '정상', h_warm: '약간 뜨거움',
@@ -771,8 +775,40 @@
     const m = PROG.more[it.id];
     if (m) reviewRow(li, it, m);
     if (p.cell === 'lookback') lookRow(li, PROG.look[it.id]);
+    if (typeof AibGraph === 'object' && AibGraph) { li.appendChild(btn(PG.id === it.id ? W.gr_close : W.gr_open, () => progGraph(it.id))); if (PG.id === it.id) li.appendChild(progGraphBox()); }
     return li;
   }
+  // 2.3.4(做法 r3 §4):「看圖」= 這一輪那一版的唯讀圖(GET items/{id}/graph:哪一版、座標、線、每格顏色與時間都是 AIB 算的);
+  //   一次開一張;已結束的一輪粒子不動。圖上方寫從第幾版開始、現在照第幾版(一樣就不寫);走過、這一版沒有的格列在圖下
+  const PG = { id: '', got: null, bad: false, view: null };
+  async function progGraph(id) {
+    if (PG.id === id) { PG.id = ''; PG.got = null; PG.bad = false; PROG.drawn = null; return drawProg(); }
+    PG.id = id; PG.got = null; PG.bad = false;
+    await progGraphRead(id);
+  }
+  async function progGraphRead(id) {
+    const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(id) + '/graph');
+    if (PG.id !== id) return; // 讀的時候換了一張
+    PG.got = r.ok && r.body && Array.isArray(r.body.cells) && r.body.layout ? r.body : null;
+    PG.bad = !PG.got;
+    PROG.drawn = null; drawProg();
+  }
+  function progGraphBox() {
+    const box = el('div', 'df-graph');
+    if (PG.view) { PG.view.destroy(); PG.view = null; }
+    if (PG.bad) { box.appendChild(el('span', 'dfst bad', W.gr_bad)); return box; }
+    const g = PG.got;
+    if (!g) { box.appendChild(el('span', 'dfat', W.loading)); return box; }
+    const n = Number(g.from_version) || 0, m = Number(g.version) || 0;
+    if (n && m && n !== m) box.appendChild(el('p', 'df-graph-note', fill(W.gr_from_to, { n, m })));
+    PG.view = AibGraph.create(box, { lang, editable: false, power: powerRead });
+    PG.view.show(g, g.ended !== true);
+    const miss = Array.isArray(g.missing) ? g.missing.map(String) : [];
+    if (miss.length) box.appendChild(el('p', 'df-graph-note', fill(W.gr_missing, { list: miss.map(cellWord).join('、') })));
+    return box;
+  }
+  // 電源:graph.js 只在開始畫粒子、回到看得見時叫它(R2 不計時);AIB 快取 5 秒
+  async function powerRead() { const r = await call('GET', '/api/v1/power'); return r.ok && r.body ? r.body : null; }
   // 回頭看(FLOW 3.2.3 做法 r4 §4):第五格交的單,照 GET /api/v1/dev-flow/items/{id}/lookbacks 最後一張;
   //   主項目幾 % 是 AIB 算的;調整、建議、每則訊息怎麼處理、總結是 AI 的字,只走 textContent;不寫席號、訊息號(R23)
   function lookRow(li, l) {
@@ -954,6 +990,7 @@
       drawProg();
       if (typeof drawRes === 'function') drawRes(); // 卡在資源上用任務稱呼 AI:讀到寫和審的那幾位就重畫一次
       for (const id of Object.keys(TK.open)) if (TK.open[id]) tkSteps(id); // 換步、交單了:開著的單子跟著重讀版本
+      if (PG.id) progGraphRead(PG.id); // 開著的圖跟著換色
     } finally {
       PROG.busy = false;
       if (PROG.again) { PROG.again = false; loadProg(); }
@@ -1495,9 +1532,10 @@
   //   5. 加、刪、移審查格一次就存成新的一版;改字按「存」。改了內建的一條就變成你的字({text}),不再跟著翻譯。
   const RB_DEFAULT = 'builtin:general'; // 沒點過別列:先看一般開發
   const EV_RB = ['dev_flow.rulebook.changed', 'dev_flow.ai_lang.changed', 'dev_flow.rulebook.list_changed'];
+  const EV_GRAPH = 'dev_flow.graph.version_bumped'; // 2.3:圖出了新的一版(aib-core flowrec::event::GRAPH_VERSION_BUMPED):規章和圖一起重讀
   const EV_ASSIGNED = 'dev_flow.rulebook.assigned'; // 項目、專案換了規章:樹(follows)和清單(用在幾個小項目)都重讀
   const AI_LANGS = [['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']];
-  const RB = { id: RB_DEFAULT, list: [], words: {}, named: {}, del: null, v: null, open: '', edit: null, preview: {}, previewBad: {}, lang: '', busy: false, again: false, sending: false, undoTo: 0, drag: -1, shake: '', adding: -1, addKind: '' };
+  const RB = { id: RB_DEFAULT, list: [], words: {}, named: {}, del: null, v: null, open: '', edit: null, preview: {}, previewBad: {}, lang: '', busy: false, again: false, sending: false, undoTo: 0, drag: -1, shake: '', adding: -1, addKind: '', graph: null, gview: null };
   const rbWord = (k) => { const w = RB.words[k]; return w && typeof w[lang] === 'string' ? w[lang] : String(k || ''); };
   // 2.2.4 清單的名字:內建沒改名的是詞 key(四語由 AIB 給,讀那一種時收進 RB.words);自己建的、改過名的是本人的字
   const rbName = (b) => (b.builtin ? rbWord(b.name) : String(b.name || ''));
@@ -1509,11 +1547,14 @@
     if (!b.builtin && typeof b.copied_from === 'string' && b.copied_from) return fill(W.rbl_fit_from, { name: rbNameOf(b.copied_from) });
     return W[b.copied ? 'rbl_fit_copied' : 'rbl_fit_own'];
   }
-  const cellName = (c) => rbWord('ui.devflow.cell.' + String(c.kind || ''));
+  // 格子的名字:圖給的詞 key(2.3 的新種類是 ui.graph.cell.*);沒讀到圖時照 2.1 的 ui.devflow.cell.*
+  const gCell = (key) => (RB.graph && Array.isArray(RB.graph.cells) ? RB.graph.cells.find((x) => x && x.key === key) || null : null);
+  const cellName = (c) => { const g = gCell(c.key); return rbWord(g && typeof g.name_key === 'string' ? g.name_key : 'ui.devflow.cell.' + String(c.kind || '')); };
   const lineText = (l) => (l && typeof l.text === 'string' ? l.text : rbWord(l && l.key));
   const lineOut = (l, rule) => Object.assign(typeof l.text === 'string' ? { text: l.text } : { key: l.key }, rule ? { scope: l.scope === 'every' ? 'every' : 'this' } : {});
-  // 送回去的格子:讀到的樣子,不帶 fixed(AIB 不收這個鍵)
-  const strip = (cells) => cells.filter((c) => c && typeof c === 'object').map((c) => ({ key: String(c.key || ''), kind: String(c.kind || ''), todo: (c.todo || []).map((l) => lineOut(l, false)), rules: (c.rules || []).map((r) => lineOut(r, true)) }));
+  // 送回去的格子:讀到的樣子,不帶 fixed(AIB 不收這個鍵);2.3 的 settings、exits 有寫才帶(沒寫 = 預設,不補寫)
+  const some = (o) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length > 0;
+  const strip = (cells) => cells.filter((c) => c && typeof c === 'object').map((c) => Object.assign({ key: String(c.key || ''), kind: String(c.kind || ''), todo: (c.todo || []).map((l) => lineOut(l, false)), rules: (c.rules || []).map((r) => lineOut(r, true)) }, some(c.settings) ? { settings: c.settings } : {}, some(c.exits) ? { exits: c.exits } : {}));
   function rbSay(text, good) { const m = $('dfRbMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
   async function loadRb() {
     if (document.hidden || !openId) return;
@@ -1531,6 +1572,10 @@
       const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB.id));
       if (r.ok && r.body && Array.isArray(r.body.cells) && r.body.version) { RB.v = r.body; Object.assign(RB.words, r.body.words || {}); RB.named[RB.id] = true; RB.edit = null; RB.preview = {}; RB.previewBad = {}; }
       else rbSay(W.rb_bad_read);
+      // 2.3:同一版的圖(座標、線、出口都是 AIB 算的);讀不到就只畫清單
+      const g = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB.id) + '/graph');
+      RB.graph = g.ok && g.body && Array.isArray(g.body.cells) && g.body.layout ? g.body : null;
+      if (RB.graph) Object.assign(RB.words, RB.graph.words || {});
       const s = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/settings');
       if (s.ok && s.body && typeof s.body.ai_lang === 'string') RB.lang = s.body.ai_lang;
       drawRb();
@@ -1548,6 +1593,8 @@
     drawRb();
   }
   const RB_WHY = { name_taken: 'rbl_e_name', name_blank: 'rbl_e_name', name_too_long: 'rbl_e_long', builtin_kept: 'rbl_e_builtin', rulebook_gone: 'rbl_e_gone', rulebook_unknown: 'rbl_e_gone', replace_self: 'rbl_e_self', revision_mismatch: 'e_stale', fixed_cell_moved: 'rb_fixed_why', review_out_of_range: 'rb_range_why', cell_key_twice: 'rb_e_key', cell_key_does_not_read: 'rb_e_key', line_text: 'rb_e_line', line_key_or_text: 'rb_e_line', rulebook_too_big: 'rb_e_big', nothing_to_undo: 'rb_e_undo', ai_lang: 'rb_e_lang', idem_conflict: 'e_conflict' };
+  // 2.3 的核對(aib-core graph 的代碼):照代碼說原因,不認得的說「沒辦法做」
+  Object.assign(RB_WHY, { cell_kind_unknown: 'gr_e_kind', kind_not_in_rulebook: 'gr_e_kind', setting_unknown: 'gr_e_setting', setting_bad: 'gr_e_setting', exit_unknown: 'gr_e_range', exit_to_self: 'gr_e_self', exit_to_start: 'gr_e_start', exit_out_of_range: 'gr_e_range', review_fail_is_return: 'gr_e_review', retry_out_of_range: 'gr_e_retry', stop_not_here: 'gr_e_stop', exit_to_no_cell: 'gr_e_nocell', no_branch_in_rulebook: 'gr_e_branch' });
   let rbPending = null; // 連不上的那一次:同一件事再按送同一把鑰匙(不會多一版)
   async function rbSend(body, done) {
     if (RB.sending) return;
@@ -1706,6 +1753,8 @@
     const filled = (l) => typeof l.text !== 'string' || l.text.trim() !== ''; // 空的新一條不存
     cells[i].todo = E.todo.filter(filled).map((l) => lineOut(l, false));
     cells[i].rules = E.rules.filter(filled).map((r) => lineOut(r, true));
+    if (E.settings) { if (some(E.settings)) cells[i].settings = E.settings; else delete cells[i].settings; }
+    if (E.fail !== undefined) gFailTo(cells[i], E.fail);
     rbSave(cells, (b) => rbSay(fill(W.rb_saved, { n: b && b.version ? b.version.version : '' }), true));
   }
   function lineRow(list, j, rule) {
@@ -1737,6 +1786,8 @@
     box.appendChild(el('h3', '', W.rb_rules));
     E.rules.forEach((r, j) => box.appendChild(lineRow(E.rules, j, true)));
     box.appendChild(btn(W.rb_add_rule, () => { E.rules.push({ text: '', scope: 'this' }); drawRb(); }));
+    gSettings(box, c, E);
+    gNext(box, c, i, E);
     const bar = el('div', 'dfbtns');
     bar.appendChild(btn(W.rb_save, () => rbSaveCell(i), 'g'));
     box.appendChild(bar);
@@ -1745,6 +1796,87 @@
     box.appendChild(el('pre', 'dfbody', shown)); // AIB 給的字,原樣顯示(textContent)
     box.appendChild(el('span', 'dfat', W.rb_preview_note));
     return box;
+  }
+  // 2.3.2 卡片的設定:照 AIB 給的這一種的設定鍵畫欄位(字、數字、要不要);值照原樣存在 E.settings,存的時候 AIB 再核
+  const S_WORD = { what: 'gr_s_what', question: 'gr_s_question', title: 'gr_s_title', with_time: 'gr_s_with_time', words: 'gr_s_words', keep_days: 'gr_s_keep_days' };
+  function gSettings(box, c, E) {
+    const k = RB.graph && Array.isArray(RB.graph.palette) ? RB.graph.palette.find((x) => x && x.kind === c.kind) : null;
+    const keys = k && Array.isArray(k.settings) ? k.settings.filter((x) => x && typeof x.key === 'string' && x.type && typeof x.type === 'object') : [];
+    if (!keys.length) return;
+    if (!E.settings) E.settings = Object.assign({}, some(c.settings) ? c.settings : {});
+    box.appendChild(el('h3', '', W.gr_set));
+    for (const sk of keys) {
+      const row = el('label', 'dfln');
+      row.appendChild(el('span', 'dfat', W[S_WORD[sk.key]] || W.gr_set));
+      const inp = el('input', 'dfin');
+      if (sk.type.flag) {
+        inp.type = 'checkbox'; inp.checked = E.settings[sk.key] === true;
+        inp.addEventListener('change', () => { E.settings[sk.key] = inp.checked; });
+      } else if (Array.isArray(sk.type.int)) {
+        inp.type = 'number'; inp.min = String(sk.type.int[0]); inp.max = String(sk.type.int[1]); inp.step = '1';
+        inp.value = E.settings[sk.key] === undefined ? '' : String(E.settings[sk.key]);
+        inp.addEventListener('input', () => { const n = Number(inp.value); if (inp.value === '') delete E.settings[sk.key]; else E.settings[sk.key] = Number.isInteger(n) ? n : inp.value; });
+      } else {
+        inp.type = 'text'; inp.maxLength = Number(sk.type.text) || 200;
+        inp.value = typeof E.settings[sk.key] === 'string' ? E.settings[sk.key] : '';
+        inp.addEventListener('input', () => { if (inp.value === '') delete E.settings[sk.key]; else E.settings[sk.key] = inp.value; });
+      }
+      row.appendChild(inp);
+      box.appendChild(row);
+    }
+  }
+  // 2.3.5 卡片最下面「接下去」:成功在規章圖固定接下一格(灰字);失敗四種選一(審查格只有退回到哪一格)。
+  //   值是 AIB 給的這一格現在的失敗(寫的或預設的);能退回的格子不在頁面判斷,存的時候 AIB 核(exit_out_of_range 等)
+  const failSig = (f) => (!f || typeof f !== 'object' ? 'notify' : f.goto ? 'goto:' + String(f.goto) : f.retry ? 'retry:' + Number(f.retry) : f.stop ? 'stop' : 'notify');
+  function gFailTo(cell, sig) {
+    const ex = Object.assign({}, some(cell.exits) ? cell.exits : {});
+    const f = sig === 'stop' ? { stop: true } : /^retry:[12]$/.test(sig) ? { retry: Number(sig.slice(6)) } : /^goto:/.test(sig) ? { goto: sig.slice(5) } : { notify: true };
+    ex.fail = f;
+    cell.exits = ex;
+  }
+  function gNext(box, c, i, E) {
+    const g = gCell(c.key);
+    if (!g) return;
+    box.appendChild(el('h3', '', W.gr_next));
+    box.appendChild(el('span', 'dfat', W.gr_ok_next));
+    const row = el('label', 'dfln');
+    row.appendChild(el('span', 'dfat', g.review === true ? W.gr_review_back : W.gr_fail));
+    const sel = el('select', 'dfsel');
+    const opts = [];
+    if (g.review !== true) { opts.push(['notify', W.gr_f_notify], ['retry:1', W.gr_f_retry1], ['retry:2', W.gr_f_retry2]); if (g.can_stop === true) opts.push(['stop', W.gr_f_stop]); }
+    for (const x of RB.v.cells.slice(0, i)) if (x && typeof x.key === 'string') opts.push(['goto:' + x.key, g.review === true ? cellName(x) : fill(W.gr_f_goto, { name: cellName(x) })]);
+    for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; sel.appendChild(o); }
+    sel.value = E.fail !== undefined ? E.fail : failSig(g.fail);
+    sel.addEventListener('change', () => { E.fail = sel.value; });
+    row.appendChild(sel);
+    box.appendChild(row);
+  }
+  // 2.3:規章的圖(graph.js 畫,座標、線由 AIB 給)。點一格 = 打開它的卡片;拖出口接到別格 = 改那一格的出口存成新的一版
+  function gDraw() {
+    const host = $('dfGraph');
+    if (RB.gview) { RB.gview.destroy(); RB.gview = null; }
+    host.textContent = '';
+    host.hidden = !(RB.graph && typeof AibGraph === 'object' && AibGraph);
+    if (host.hidden) return;
+    RB.gview = AibGraph.create(host, {
+      lang, editable: true,
+      canConnect: async (from, exit) => {
+        const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB.id) + '/graph/can-connect?from=' + encodeURIComponent(from) + '&exit=' + exit + '&version=' + rbBase());
+        return r.ok && r.body ? r.body : { cells: [] };
+      },
+      onConnect: gConnect,
+      onPick: (key) => { RB.open = RB.open === key ? '' : key; RB.edit = null; drawRb(); if (RB.open && RB.preview[RB.open] === undefined) loadPreview(RB.open); },
+      onSay: (t) => rbSay(t),
+    });
+    RB.gview.show(RB.graph, false);
+  }
+  // 拖好了:成功線在規章圖不能改(AIB 會說 no_branch_in_rulebook);失敗線 = 這一格的失敗退回到放開的那一格
+  function gConnect(from, exit, to) {
+    const cells = strip(RB.v.cells), c = cells.find((x) => x.key === from);
+    if (!c) return;
+    if (exit === 'fail') gFailTo(c, 'goto:' + to);
+    else c.exits = Object.assign({}, some(c.exits) ? c.exits : {}, { ok: to });
+    rbSave(cells, (b) => rbSay(fill(W.gr_connected, { n: b && b.version ? b.version.version : '' }), true));
   }
   function plusRow(i) {
     const li = el('li', 'dfplus');
@@ -1851,6 +1983,7 @@
     const tb = $('dfRbTable'), cl = $('dfCells');
     tb.textContent = ''; cl.textContent = '';
     drawRbList(tb);
+    gDraw();
     if (!v) return;
     const cells = v.cells.filter((c) => c && typeof c === 'object');
     const sel = $('dfLang');
@@ -2208,6 +2341,7 @@
           if (sideEvent(blk)) pokeSide();
           if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
           if (openId && EV_RB.some((t) => blk.includes('"type":"' + t + '"'))) loadRb(); // 規章改了、AI 讀的語言換了:重讀(預覽跟著重抓)
+          else if (openId && blk.includes('"type":"' + EV_GRAPH + '"')) loadRb();
           if (openId && blk.includes('"type":"' + EV_ASSIGNED + '"')) loadTree(); // 換了規章:樹(跟上層 X)、清單都重讀
           ownerSaid(blk);
           document.dispatchEvent(new CustomEvent('dfw:event', { detail: blk })); // 討論只聽這裡轉的,不另接串流

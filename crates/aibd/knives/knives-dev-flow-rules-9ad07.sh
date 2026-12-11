@@ -122,10 +122,13 @@ kb '        (Some(k), None) => Ok(Line::Key(k)),' \
 kb '        Line::Key(k) if words(k).is_some() => Ok(()),' \
    '        Line::Key(k) if words(k).is_some() || !k.is_empty() => Ok(()),' \
    a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused
-# DRB26 (aeb5c 2.1 碼審 r1 N2) a kind not one of the nine is taken
-kb '    if !KINDS.contains(&c.kind.as_str()) {' \
-   '    if false && !KINDS.contains(&c.kind.as_str()) {' \
-   a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused
+# DRB26 (aeb5c 2.1 碼審 r1 N2) a kind not in the catalog is taken. Since FLOW 2.3 the cell check
+# and the graph's own check both ask aib_core::graph::spec, so the knife is there (one of the two
+# alone would leave the other answering cell_kind_unknown)
+python3 -I scripts/knife.py crates/aib-core/src/graph.rs '    CATALOG.iter().find(|k| k.kind == kind)' \
+   '    CATALOG.iter().find(|k| k.kind == kind).or(CATALOG.first())' \
+   --expect-fail a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 # DRB27 (aeb5c 2.1 碼審 r1 N2, 18992 L4) a cell key of 41 characters is taken
 kb '    (1..=KEY_MAX).contains(&key.len())' \
    '    (1..=KEY_MAX + 1).contains(&key.len())' \
