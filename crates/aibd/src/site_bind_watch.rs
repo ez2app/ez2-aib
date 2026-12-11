@@ -89,8 +89,28 @@ pub fn ends(v: &Result<Verdict, &'static str>) -> Option<&'static str> {
 /// Stops `seat` because its right ended: its windows, cards and calls, then its program. Blocks for
 /// the stop.
 pub fn stop(st: &AppState, seat: &str, code: &'static str) -> bool {
+    stop_after(st, seat, code, None)
+}
+
+/// [`stop`] after a host answer: its ssh exit (-1: none) and line count go in the log line, numbers
+/// only (aeb5c 12-11).
+fn stop_after(
+    st: &AppState,
+    seat: &str,
+    code: &'static str,
+    answer: Option<(Option<i32>, usize)>,
+) -> bool {
     with_why(|w| w.insert(seat.to_owned(), code));
-    tracing::info!(seat_id = %seat, code, "a site seat's right ended: stopped");
+    match answer {
+        Some((rc, lines)) => tracing::info!(
+            seat_id = %seat,
+            code,
+            rc = rc.unwrap_or(-1),
+            lines,
+            "a site seat's right ended: stopped"
+        ),
+        None => tracing::info!(seat_id = %seat, code, "a site seat's right ended: stopped"),
+    }
     let stopped = halt(st, seat);
     if !stopped {
         tracing::warn!(seat_id = %seat, code, "a site seat whose right ended could not be stopped");
@@ -124,8 +144,8 @@ fn live(st: &AppState) -> Option<Vec<(String, String)>> {
     )
 }
 
-/// What the host said for each customer's card: its sites' lines, or a code.
-type Said = Result<(String, Vec<String>), &'static str>;
+/// What the host said for each customer's card: its sites' lines, or a code; with its exit and lines.
+type Said = crate::ez2_host::Answer;
 
 /// Asks once for each customer, all at the same time: one whose host does not answer holds up no
 /// other, so a round takes as long as one answer may.
@@ -149,7 +169,7 @@ fn ask_each<T: Send>(
 
 /// The grant's site in what was said this round; a customer nobody could ask for is not known.
 fn host_in(said: &HashMap<String, Said>, g: &Grant) -> Host {
-    let site = match said.get(&g.customer) {
+    let site = match said.get(&g.customer).map(|a| &a.said) {
         Some(Ok((customer, lines))) => {
             crate::ez2_host::site_in(lines, &g.site).map(|domain| (customer.clone(), domain))
         }
@@ -207,13 +227,19 @@ fn look(st: &AppState, rt: &tokio::runtime::Handle) -> bool {
         .filter_map(|(seat, _)| Some(site_bind::of_seat(&data, seat).ok()?.grant.customer))
         .collect();
     let said = ask_each(&customers, &|c| {
-        crate::ez2_host::card_of(&data, c, crate::site_seat::now())
-            .and_then(|row| crate::ez2_host::sites_on_card(&data, &row.id))
+        crate::ez2_host::card_of(&data, c, crate::site_seat::now()).map_or_else(
+            crate::ez2_host::Answer::not_asked,
+            |row| crate::ez2_host::sites_answer(&data, &row.id),
+        )
     });
     for (seat, provider) in seats {
         let got = site_bind::start_by(&data, &seat, &provider, &|g| host_in(&said, g));
         if let Some(code) = with_missed(|m| after(m, &seat, &got)) {
-            stop(st, &seat, code);
+            let answer = site_bind::of_seat(&data, &seat)
+                .ok()
+                .and_then(|k| said.get(&k.grant.customer))
+                .map(|a| (a.rc, a.lines));
+            stop_after(st, &seat, code, answer);
             rt.block_on(crate::site_seat::changed(st));
         }
     }
@@ -368,7 +394,16 @@ mod tests {
             domain: "shop.flower.example".into(),
         };
         let (g, _) = site_bind::offer(&held, "claude", None, "page:p".into(), 1).unwrap();
-        let said = |s: Said| HashMap::from([("c-1".to_owned(), s)]);
+        let said = |s: Result<(String, Vec<String>), &'static str>| {
+            HashMap::from([(
+                "c-1".to_owned(),
+                crate::ez2_host::Answer {
+                    said: s,
+                    rc: Some(0),
+                    lines: 0,
+                },
+            )])
+        };
         assert_eq!(
             host_in(&said(Err("site_card_expired")), &g),
             Host::No("site_card_expired")

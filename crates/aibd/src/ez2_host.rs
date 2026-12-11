@@ -698,6 +698,48 @@ pub fn site_on_card(data: &Path, card: &str, code: &str) -> Result<(String, Stri
 
 /// The customer `card` is kept for and the host's lines of its sites ([`site_in`] reads them).
 pub fn sites_on_card(data: &Path, card: &str) -> Result<(String, Vec<String>), &'static str> {
+    sites_answer(data, card).said
+}
+
+/// One card call's answer as the site seat watch keeps it: what was said, with the ssh exit and the
+/// number of lines it came with. Numbers only, for the log when a seat is stopped (aeb5c 12-11: with
+/// neither, this computer could not tell a no from a call that never arrived).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub said: Result<(String, Vec<String>), &'static str>,
+    /// The ssh exit; none when the gate was not asked, or the call was killed.
+    pub rc: Option<i32>,
+    pub lines: usize,
+}
+
+impl Answer {
+    /// Not asked: why, with no exit and no line.
+    pub fn not_asked(code: &'static str) -> Self {
+        Answer {
+            said: Err(code),
+            rc: None,
+            lines: 0,
+        }
+    }
+}
+
+/// [`sites_on_card`] with the exit and the line count.
+pub fn sites_answer(data: &Path, card: &str) -> Answer {
+    match sites_read(data, card) {
+        Ok((customer, lines, rc)) => {
+            let n = lines.len();
+            Answer {
+                said: gate_said(&lines, rc).map(|()| (customer, lines)),
+                rc,
+                lines: n,
+            }
+        }
+        Err(c) => Answer::not_asked(c),
+    }
+}
+
+/// The card's customer and the gate's lines and exit, as they came.
+fn sites_read(data: &Path, card: &str) -> Result<(String, Vec<String>, Option<i32>), &'static str> {
     let row = load(data)
         .into_iter()
         .find(|r| r.id == card && r.role == "owner")
@@ -718,8 +760,7 @@ pub fn sites_on_card(data: &Path, card: &str) -> Result<(String, Vec<String>), &
         turns -= 1;
     };
     let (lines, rc) = got?;
-    gate_said(&lines, rc)?;
-    Ok((row.customer, lines))
+    Ok((row.customer, lines, rc))
 }
 
 /// What a gate's answer to a card call says when it is not the list asked for. Only the gate's own
@@ -2313,6 +2354,13 @@ mod tests {
             (vec![], Some(255)),
             "reason: unreachable_not_ssh"
         );
+        // and that answer is not known, never the gate's no: a site seat goes on (aeb5c / 5b560
+        // 12-11: one such round stopped a site seat as ez2_refused)
+        assert_eq!(
+            gate_said(&clean(&out), rc),
+            Err("ez2_unreachable"),
+            "reason: unreached_host_read_as_refused"
+        );
     }
 
     #[test]
@@ -2742,13 +2790,8 @@ mod tests {
             "reason: viewer_card"
         );
         assert_eq!(on("z_none"), Err("ez2_no_owner_card"));
-        // a host that cannot be reached is never a yes, and never a no: the real ssh to a port
-        // nobody listens on (rc 255, nothing said) is not known (aeb5c / 5b560 12-11)
-        assert_eq!(
-            on("z_b"),
-            Err("ez2_unreachable"),
-            "reason: unreached_host_read_as_refused"
-        );
+        // a host that cannot be reached is never a yes
+        assert!(on("z_b").is_err(), "reason: unread_host_bound");
     }
 
     /// A card call's answer: only the gate's own `gate_refused` is a no; nothing said, or an exit
@@ -2757,11 +2800,16 @@ mod tests {
     fn only_the_gates_own_refusal_is_a_no() {
         let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
         for (lines, rc, want, why) in [
+            // lines but a bad exit and no refusal: not known, the seat goes on
+            ("site abcd2345 a.example", Some(1), Err("ez2_unreachable"), "reason: bad_exit_refused"),
+            ("site abcd2345 a.ex", Some(255), Err("ez2_unreachable"), "reason: bad_exit_refused"),
+            // nothing said (ssh did not reach the gate): not known, the seat goes on
             ("", Some(255), Err("ez2_unreachable"), "reason: ssh_failure_refused"),
             ("", None, Err("ez2_unreachable"), "reason: killed_refused"),
             ("", Some(0), Err("ez2_unreachable"), "reason: empty_ok"),
-            ("site abcd2345 a.example", Some(1), Err("ez2_unreachable"), "reason: bad_exit_refused"),
-            ("gate_refused", Some(1), Err("ez2_refused"), "reason: refusal_not_a_no"),
+            // the gate's own no, its code not one listed: a no all the same, the seat is stopped
+            ("gate_refused\ncode made_up_word", Some(2), Err("ez2_refused"), "reason: refusal_unlisted_not_a_no"),
+            ("gate_refused", Some(2), Err("ez2_refused"), "reason: refusal_not_a_no"),
             ("gate_refused\ncode not_registered", Some(1), Err("not_registered"), "reason: refusal_code_lost"),
             ("gate_refused\ncode not_registered", Some(0), Err("not_registered"), "reason: refusal_with_0_taken"),
             ("site abcd2345 a.example", Some(0), Ok(()), "reason: list_refused"),
