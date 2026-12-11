@@ -193,6 +193,10 @@ kq '    if (ended || work_interrupted(db, seat, task)) && !live(seat) {' \
 kq '    if freed > 0 {' \
    '    if freed > 0 && false {' \
    a_confirm_that_frees_space_has_the_space_wait_look_again
+# DRS41 (18992 r1 M1) a build queue never empty starves the merge waiting on its machine
+kq '                if next.lane == BUILD && merge_first.contains(&next.host) {' \
+   '                if next.lane == BUILD && merge_first.contains(&next.host) && false {' \
+   a_merge_goes_before_new_builds
 
 # DRSP1 (R16) the page reads 卡在資源上 on nothing the stream says
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
@@ -215,7 +219,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [27, 9]),
+         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [28, 9]),
         (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
          ["test flow::tests::"], [40])]
 ok = True

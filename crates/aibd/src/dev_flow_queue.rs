@@ -419,7 +419,8 @@ pub enum Move {
 
 /// The moves the queues need now (pure, 15A's order): the places of stopped seats go; then each
 /// queue whose machine is not overheated gives its next one the turn when nobody holds it (a
-/// merge only when its machine's build queue is free too), or asks the holder to stop once when
+/// merge only when its machine's build queue is free too; a build not while a merge waits on
+/// its machine, 18992 M1), or asks the holder to stop once when
 /// the next one is urgent and the holder is not; overheated, neither (aeb5c L2). Then each seat
 /// waiting 30 minutes and not asked yet is asked.
 pub fn plan(
@@ -437,6 +438,14 @@ pub fn plan(
         q.places.retain(|p| p.seat != s);
         moves.push(Move::Release(s));
     }
+    // 18992 r1 M1: a machine with a merge waiting (its merge queue free) gives no new build
+    // turn, so a build queue never empty does not starve the merge.
+    let merge_first: BTreeSet<String> = q
+        .queues()
+        .into_iter()
+        .filter(|k| k.0 == MERGE && q.holder(k).is_none())
+        .filter_map(|k| q.waiting(&k).first().map(|p| p.host.clone()))
+        .collect();
     for key in q.queues() {
         let Some(next) = q.waiting(&key).first().copied().cloned() else {
             continue;
@@ -453,6 +462,9 @@ pub fn plan(
             None => {
                 let build = (BUILD.to_owned(), next.host.clone());
                 if next.lane == MERGE && q.holder(&build).is_some() {
+                    continue;
+                }
+                if next.lane == BUILD && merge_first.contains(&next.host) {
                     continue;
                 }
                 q.set(&next.seat, |p| p.turn = true);
@@ -2249,6 +2261,27 @@ mod tests {
         assert!(h.turn(C), "reason: urgent_not_given_the_turn");
         assert_eq!(h.ahead(A), Some(1), "reason: stopped_one_not_first_again");
         assert_eq!(h.ahead(B), Some(2));
+    }
+
+    /// 18992 r1 M1 (刀 DRS41): the build queue never empty (a builds, b waits) and a merge
+    /// waiting on the same machine: a leaves → the merge has the turn and b waits; the merge
+    /// leaves → b's turn.
+    #[test]
+    fn a_merge_goes_before_new_builds() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        let mut merge = join(C, "c");
+        merge["lane"] = json!(MERGE);
+        ok(h.seat(C, &merge));
+        assert!(!h.turn(C), "reason: merge_while_building");
+        ok(h.seat(A, &leave(A, "a2")));
+        assert!(h.turn(C), "reason: merge_starved");
+        assert!(!h.turn(B), "reason: build_beside_merge");
+        let mut done = leave(C, "c2");
+        done["lane"] = json!(MERGE);
+        ok(h.seat(C, &done));
+        assert!(h.turn(B), "reason: build_not_given_after_merge");
     }
 
     /// afb95 r1 L1 (刀 DRS1): a seat not on the coordinator list marking a task urgent is 403,
