@@ -338,6 +338,15 @@ mod tests {
         let mut m = HashMap::new();
         let un = |c| -> Result<Verdict, &'static str> { Ok(Verdict::Unread(c)) };
         let u = un("ez2_unreachable");
+        // one seat's time is not another's: t's first round, the time after s's first one (aeb5c L1);
+        // first and on a map of its own, so no other step of this test sees a shared time before it
+        let mut own = HashMap::new();
+        assert_eq!(after(&mut own, "s", &u, 5000), None);
+        assert_eq!(
+            after(&mut own, "t", &u, 5000 + UNREAD_SECS),
+            None,
+            "reason: counts_shared"
+        );
         assert_eq!(
             after(&mut m, "s", &u, 1000),
             None,
@@ -364,14 +373,8 @@ mod tests {
         assert!(last.is_some(), "reason: unread_rounds_never_stop");
         assert_eq!(last, Some("ez2_timeout"), "reason: last_code_lost");
         assert!(m.is_empty(), "reason: count_kept_after_stop");
-        // one seat's time is not another's: t's first round, the time after s's first one (aeb5c L1)
-        assert_eq!(after(&mut m, "s", &u, 5000), None);
-        assert_eq!(
-            after(&mut m, "t", &u, 5000 + UNREAD_SECS),
-            None,
-            "reason: counts_shared"
-        );
         // the host's no stops at once, and ends the time
+        assert_eq!(after(&mut m, "s", &u, 5000), None);
         assert_eq!(
             after(&mut m, "s", &Ok(Verdict::Blocked("ez2_refused")), 5001),
             Some("ez2_refused"),
