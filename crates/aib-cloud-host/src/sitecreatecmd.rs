@@ -1433,11 +1433,19 @@ pub fn continue_steps(
                 .and_then(|()| crate::sitemaskcmd::apply_in_ct(runner, spec.ct, &spec.code)),
             CreateStep::Install => crate::siteidentity::install_step(runner, paths, &spec, &record),
             CreateStep::Identity => {
-                crate::siteidentity::identity_step(runner, paths, &spec, &mut record).and_then(|()| {
-                    // no name leads to the site yet: it gets an ssh host key of its own
-                    let (code, ct) = (&spec.code, spec.ct);
-                    crate::sitehostkey::create_step(runner, &paths.records, code, ct, &mut record)
-                })
+                crate::siteidentity::identity_step(runner, paths, &spec, &mut record).and_then(
+                    |()| {
+                        // no name leads to the site yet: it gets an ssh host key of its own
+                        let (code, ct) = (&spec.code, spec.ct);
+                        crate::sitehostkey::create_step(
+                            runner,
+                            &paths.records,
+                            code,
+                            ct,
+                            &mut record,
+                        )
+                    },
+                )
             }
             CreateStep::Licenses => {
                 crate::sitelive::licences_step(runner, paths, &spec, &mut record)

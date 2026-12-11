@@ -10,9 +10,9 @@ use std::path::Path;
 use base64::Engine as _;
 use serde_json::{json, Value};
 
+use crate::sshkeyhost::Exec;
 use aib_cloud::site::valid_code;
 use aib_cloud::sshkey::valid_ssh_key;
-use crate::sshkeyhost::Exec;
 
 /// The record's field: the whole public key, so a known_hosts line can be made from it.
 pub const FIELD: &str = "ssh_hostkey";
@@ -98,7 +98,6 @@ pub fn own(
     Ok(mine)
 }
 
-
 /// Runs one script in the container and gives its lines back without the last, which must be `RC=0`.
 type InCt<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
 
@@ -107,7 +106,10 @@ fn lines(ct: &mut InCt, script: &str) -> Result<Vec<String>, String> {
     let mut l: Vec<String> = out.lines().map(|s| s.trim_end().to_owned()).collect();
     match l.pop().as_deref() {
         Some("RC=0") => Ok(l),
-        Some(w) if w.strip_prefix("RC=").is_some_and(|w| w.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')) => {
+        Some(w)
+            if w.strip_prefix("RC=")
+                .is_some_and(|w| w.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')) =>
+        {
             Err(format!("hostkey_{}", &w[3..]))
         }
         _ => Err("hostkey_answer_unread".to_owned()),
@@ -133,8 +135,14 @@ fn shown(ct: &mut InCt) -> Result<String, String> {
 fn fresh(ct: &mut InCt, taken: &[String]) -> Result<String, String> {
     let l = lines(ct, CT_MAKE)?;
     let (last, before) = l.split_last().ok_or("hostkey_answer_unread")?;
-    let new = last.strip_prefix("NEW ").filter(|k| key_ok(k)).ok_or("hostkey_answer_unread")?;
-    let same = |o: &String| o.strip_prefix("OLD ").is_some_and(|o| o.split(' ').take(2).eq(new.split(' ')));
+    let new = last
+        .strip_prefix("NEW ")
+        .filter(|k| key_ok(k))
+        .ok_or("hostkey_answer_unread")?;
+    let same = |o: &String| {
+        o.strip_prefix("OLD ")
+            .is_some_and(|o| o.split(' ').take(2).eq(new.split(' ')))
+    };
     if before.iter().any(same) || taken.iter().any(|t| t == new) {
         return Err("hostkey_not_new".to_owned());
     }
@@ -186,7 +194,14 @@ pub fn carry(opening: &Value, record: &mut Value) {
 
 fn in_site<'a>(exec: &'a dyn Exec, vmid: u32) -> impl FnMut(&str) -> Result<Vec<u8>, String> + 'a {
     let n = vmid.to_string();
-    move |script| exec.run(&["/usr/sbin/pct", "exec", &n, "--", "/bin/sh", "-c", script], b"", OUT_MAX, SECS)
+    move |script| {
+        exec.run(
+            &["/usr/sbin/pct", "exec", &n, "--", "/bin/sh", "-c", script],
+            b"",
+            OUT_MAX,
+            SECS,
+        )
+    }
 }
 
 /// The site's record, only when it is this site's and this container's.
@@ -194,15 +209,23 @@ fn site_record(records: &Path, code: &str, vmid: u32) -> Result<Value, String> {
     if !aib_cloud::site::valid_code(code) {
         return Err("site_code".to_owned());
     }
-    let text = std::fs::read_to_string(records.join(format!("{code}.json"))).map_err(|_| "site_record_unread")?;
+    let text = std::fs::read_to_string(records.join(format!("{code}.json")))
+        .map_err(|_| "site_record_unread")?;
     let rec: Value = serde_json::from_str(&text).map_err(|_| "site_record_unread")?;
-    let its = rec.get("site").and_then(Value::as_str) == Some(code) && rec.get("ct").and_then(Value::as_u64) == Some(u64::from(vmid));
-    if its { Ok(rec) } else { Err("site_record_other".to_owned()) }
+    let its = rec.get("site").and_then(Value::as_str) == Some(code)
+        && rec.get("ct").and_then(Value::as_u64) == Some(u64::from(vmid));
+    if its {
+        Ok(rec)
+    } else {
+        Err("site_record_other".to_owned())
+    }
 }
 
 fn own_shown(exec: &dyn Exec, records: &Path, code: &str, vmid: u32) -> Result<bool, String> {
     let rec = site_record(records, code, vmid)?;
-    let Some(key) = recorded(&rec) else { return Ok(false) };
+    let Some(key) = recorded(&rec) else {
+        return Ok(false);
+    };
     if others(records, code)?.iter().any(|k| k == key) {
         return Ok(false);
     }
@@ -225,7 +248,12 @@ pub enum Ensured {
 
 /// For a site that is there already; the caller holds the host lock. A site whose own key cannot be
 /// asked for (the container does not answer) is an error, not a reason to make another.
-pub fn ensure_own(exec: &dyn Exec, records: &Path, code: &str, vmid: u32) -> Result<Ensured, String> {
+pub fn ensure_own(
+    exec: &dyn Exec,
+    records: &Path,
+    code: &str,
+    vmid: u32,
+) -> Result<Ensured, String> {
     let mut rec = site_record(records, code, vmid)?;
     let taken = others(records, code)?;
     let mut ct = in_site(exec, vmid);
@@ -254,7 +282,10 @@ mod tests {
     fn key(n: u8) -> String {
         let mut w = WIRE_HEAD.to_vec();
         w.extend([n; 32]);
-        format!("{KIND}{}", base64::engine::general_purpose::STANDARD.encode(w))
+        format!(
+            "{KIND}{}",
+            base64::engine::general_purpose::STANDARD.encode(w)
+        )
     }
 
     /// A container: the key in its file, the key its sshd shows, the next one it makes.
@@ -292,9 +323,15 @@ mod tests {
                 return Err("timed out".to_owned());
             }
             if argv[6] == CT_SHOWN {
-                let more = if self.second { format!("127.0.0.1 {}\n", key(9)) } else { String::new() };
+                let more = if self.second {
+                    format!("127.0.0.1 {}\n", key(9))
+                } else {
+                    String::new()
+                };
                 let k = self.shows.borrow();
-                return Ok(format!("# 127.0.0.1:22 SSH-2.0-OpenSSH\n127.0.0.1 {k}\n{more}RC=0\n"));
+                return Ok(format!(
+                    "# 127.0.0.1:22 SSH-2.0-OpenSSH\n127.0.0.1 {k}\n{more}RC=0\n"
+                ));
             }
             assert_eq!(argv[6], CT_MAKE);
             self.made.set(self.made.get() + 1);
@@ -348,7 +385,13 @@ mod tests {
         let good = key(1);
         assert_eq!(recorded(&json!({ FIELD: good })), Some(good.as_str()));
         let long = format!("{good} root@template");
-        for bad in ["", "ssh-ed25519 ", "ssh-ed25519 AAAA", "ssh-rsa AAAAB3Nz", long.as_str()] {
+        for bad in [
+            "",
+            "ssh-ed25519 ",
+            "ssh-ed25519 AAAA",
+            "ssh-rsa AAAAB3Nz",
+            long.as_str(),
+        ] {
             assert_eq!(recorded(&json!({ FIELD: bad })), None, "{bad:?}");
         }
         assert_eq!(recorded(&json!({})), None);
@@ -394,13 +437,22 @@ mod tests {
         put(&d, CODE, CT, None);
         let mut c = ct(&key(1), &key(2));
         c.restarts = false;
-        assert_eq!(ensure_own(&c, &d, CODE, CT).unwrap_err(), "hostkey_shown_other");
+        assert_eq!(
+            ensure_own(&c, &d, CODE, CT).unwrap_err(),
+            "hostkey_shown_other"
+        );
         let mut c = ct(&key(1), &key(2));
         c.second = true;
-        assert_eq!(ensure_own(&c, &d, CODE, CT).unwrap_err(), "hostkey_shown_other");
+        assert_eq!(
+            ensure_own(&c, &d, CODE, CT).unwrap_err(),
+            "hostkey_shown_other"
+        );
         let mut c = ct(&key(1), &key(2));
         c.make_rc = "restart_failed";
-        assert_eq!(ensure_own(&c, &d, CODE, CT).unwrap_err(), "hostkey_restart_failed");
+        assert_eq!(
+            ensure_own(&c, &d, CODE, CT).unwrap_err(),
+            "hostkey_restart_failed"
+        );
         assert_eq!(saved(&d), None);
     }
 
@@ -442,7 +494,10 @@ mod tests {
         put(&d, CODE, CT, Some(&key(1)));
         let mut c = ct(&key(1), &key(2));
         assert!(!own_host_key(&c, &d, CODE, 132));
-        assert_eq!(ensure_own(&c, &d, CODE, 132).unwrap_err(), "site_record_other");
+        assert_eq!(
+            ensure_own(&c, &d, CODE, 132).unwrap_err(),
+            "site_record_other"
+        );
         assert!(!own_host_key(&c, &d, "../x", CT));
         c.dead = true;
         assert!(!own_host_key(&c, &d, CODE, CT));
