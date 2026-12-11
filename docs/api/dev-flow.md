@@ -140,7 +140,7 @@ The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"pr
 - `dot`: `done`, `working` (a span at work, or a step taken and no wait), `waiting` (any wait: `progress.state` `waiting`, `waiting_back`, `waiting_callback`, `interrupted`, `wait_resource`) or `idle` (nothing yet); a small item's is its tasks' (not put aside, not done) most waited: `waiting` over `working` over `idle`.
 - `progress` (a small item only): its tasks under it not put aside, `done` of `total`. The answer's `progress` is the same for every task of the project.
 - `cell` (a task with a step only): the cell of its last step.
-- `ai` (an item with a seat named to write it only): `{"seat", "brand"}`; `brand` is the seat's provider when AIB 2.0 knows it, else null (the page writes 未知品牌 with the seat id).
+- `ai` (an item with a seat named to write it only): `{"seat", "brand"}`; `brand` is the seat's provider when AIB 2.0 knows it, else null (the page writes 未知品牌 alone, never the seat id, R23).
 
 `proposals` are the tasks proposed in the project, scheduled or not (`act dev_flow_task_propose`), each as that act answers it. Nothing is kept for this read: it is worked out at each read.
 

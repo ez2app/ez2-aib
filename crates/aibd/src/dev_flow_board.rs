@@ -19,7 +19,7 @@
 //!
 //! **An AI is its brand and seat id**: the brand is the seat's provider when it is one AIB 2.0
 //! knows ([`aib_seatopen::AIB2_BRANDS`]); otherwise, or for a seat never opened, `brand` is null
-//! and the page writes 未知品牌 with the seat id. Never a 「?」 (9A).
+//! and the page writes 未知品牌 alone, never the seat id (R23). Never a 「?」 (9A).
 //!
 //! The page reads these only when it is shown and an event of the project comes (R13, R15).
 

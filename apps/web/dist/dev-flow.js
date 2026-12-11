@@ -81,7 +81,7 @@
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
       tr_head: '項目', tr_running: '執行中({n})', tr_done: '完成({n})', tr_cancelled: '取消({n})', tr_open: '展開', tr_close: '收起',
       tr_prog: '做完 {done} / {total}', tr_all: '整個專案做完 {done} / {total}', tr_fold: '收起來', tr_unfold: '打開專案項目', tr_bad: '讀不到這個專案的項目', tr_none: '這一頁沒有項目',
-      dot_done: '做完了', dot_working: '進行中', dot_waiting: '等待中', dot_idle: '還沒開始', ai_unknown: '未知品牌 · {id}', card_soon: '卡片內容還在做',
+      dot_done: '做完了', dot_working: '進行中', dot_waiting: '等待中', dot_idle: '還沒開始', ai_unknown: '未知品牌', card_soon: '卡片內容還在做',
       card_close: '關閉', q_add: '加一個任務', q_go: '提出', q_agree: '同意,排進去', q_asked: '提出了,等寫這一項的 AI 估時間', q_no_ai: '這一項還沒有寫的 AI,沒有人估時間;到「組隊」指定一位',
       q_in: '排進去了', q_state_in: '已排進去', q_state_est: 'AI 估 {m} 分鐘', q_state_again: '字改過了,等 AI 重估', q_state_wait: '等 AI 估時間', q_not_est: 'AI 還沒估這一版,還不能同意',
       q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
@@ -135,7 +135,7 @@
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
       tr_head: 'Items', tr_running: 'Running ({n})', tr_done: 'Done ({n})', tr_cancelled: 'Cancelled ({n})', tr_open: 'Expand', tr_close: 'Collapse',
       tr_prog: '{done} / {total} done', tr_all: 'Whole project: {done} / {total} done', tr_fold: 'Fold', tr_unfold: 'Open project items', tr_bad: 'Cannot read this project’s items', tr_none: 'Nothing on this tab',
-      dot_done: 'Done', dot_working: 'In progress', dot_waiting: 'Waiting', dot_idle: 'Not started', ai_unknown: 'Unknown brand · {id}', card_soon: 'The card’s content is still being built',
+      dot_done: 'Done', dot_working: 'In progress', dot_waiting: 'Waiting', dot_idle: 'Not started', ai_unknown: 'Unknown brand', card_soon: 'The card’s content is still being built',
       card_close: 'Close', q_add: 'Add a task', q_go: 'Propose', q_agree: 'Agree, schedule it', q_asked: 'Proposed; waiting for the AI writing this item to estimate the time', q_no_ai: 'No AI writes this item yet, so nobody estimates; pick one under “Team”',
       q_in: 'Scheduled', q_state_in: 'Scheduled', q_state_est: 'AI estimates {m} min', q_state_again: 'Wording changed; waiting for the AI to estimate again', q_state_wait: 'Waiting for the AI’s estimate', q_not_est: 'The AI has not estimated this version yet, so it cannot be agreed',
       q_already: 'Already scheduled', q_item_done: 'This item is already accepted and takes no new task; go back to the discussion to add one', q_not_small: 'A task can only go under a small item', q_changed: 'It changed after you pressed; look again and press once more', b_waiting: 'Waiting for you ({n})', b_running: 'In progress ({n})',
@@ -189,7 +189,7 @@
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
       tr_head: '項目', tr_running: '進行中({n})', tr_done: '完了({n})', tr_cancelled: '取り消し({n})', tr_open: '開く', tr_close: '閉じる',
       tr_prog: '完了 {done} / {total}', tr_all: 'プロジェクト全体 完了 {done} / {total}', tr_fold: 'たたむ', tr_unfold: 'プロジェクト項目を開く', tr_bad: 'このプロジェクトの項目を読めません', tr_none: 'このタブには項目がありません',
-      dot_done: '完了', dot_working: '進行中', dot_waiting: '待機中', dot_idle: '未着手', ai_unknown: '不明なブランド · {id}', card_soon: 'カードの内容は準備中です',
+      dot_done: '完了', dot_working: '進行中', dot_waiting: '待機中', dot_idle: '未着手', ai_unknown: '不明なブランド', card_soon: 'カードの内容は準備中です',
       card_close: '閉じる', q_add: 'タスクを追加', q_go: '提案する', q_agree: '同意して組み込む', q_asked: '提案しました。この項目を書く AI の見積もりを待っています', q_no_ai: 'この項目を書く AI がまだいないため、見積もる人がいません。「チーム」で指定してください',
       q_in: '組み込みました', q_state_in: '組み込み済み', q_state_est: 'AI の見積もり {m} 分', q_state_again: '文言が変わりました。AI の再見積もり待ち', q_state_wait: 'AI の見積もり待ち', q_not_est: 'AI がこの版をまだ見積もっていないため、同意できません',
       q_already: 'すでに組み込まれています', q_item_done: 'この項目は検収済みのため、タスクを追加できません。追加するには議論に戻ってください', q_not_small: 'タスクは小項目の下にだけ追加できます', q_changed: '押した後に内容が変わりました。確認してからもう一度押してください', b_waiting: 'あなた待ち({n})', b_running: '進行中({n})',
@@ -243,7 +243,7 @@
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
       tr_head: '항목', tr_running: '진행 중({n})', tr_done: '완료({n})', tr_cancelled: '취소({n})', tr_open: '펼치기', tr_close: '접기',
       tr_prog: '완료 {done} / {total}', tr_all: '프로젝트 전체 완료 {done} / {total}', tr_fold: '접기', tr_unfold: '프로젝트 항목 열기', tr_bad: '이 프로젝트의 항목을 읽을 수 없습니다', tr_none: '이 탭에는 항목이 없습니다',
-      dot_done: '완료', dot_working: '진행 중', dot_waiting: '대기 중', dot_idle: '시작 전', ai_unknown: '알 수 없는 브랜드 · {id}', card_soon: '카드 내용은 준비 중입니다',
+      dot_done: '완료', dot_working: '진행 중', dot_waiting: '대기 중', dot_idle: '시작 전', ai_unknown: '알 수 없는 브랜드', card_soon: '카드 내용은 준비 중입니다',
       card_close: '닫기', q_add: '작업 추가', q_go: '제안', q_agree: '동의하고 넣기', q_asked: '제안했습니다. 이 항목을 쓰는 AI의 시간 추정을 기다립니다', q_no_ai: '이 항목을 쓰는 AI가 아직 없어 추정할 사람이 없습니다. 「팀」에서 지정하세요',
       q_in: '넣었습니다', q_state_in: '넣음', q_state_est: 'AI 추정 {m}분', q_state_again: '문구가 바뀌었습니다. AI의 재추정 대기', q_state_wait: 'AI 추정 대기', q_not_est: 'AI가 이 버전을 아직 추정하지 않아 동의할 수 없습니다',
       q_already: '이미 넣었습니다', q_item_done: '이 항목은 이미 검수되어 작업을 더할 수 없습니다. 더하려면 논의로 돌아가세요', q_not_small: '작업은 소항목 아래에만 더할 수 있습니다', q_changed: '누른 뒤 내용이 바뀌었습니다. 확인하고 한 번 더 누르세요', b_waiting: '당신 대기({n})', b_running: '진행 중({n})',
@@ -1056,7 +1056,8 @@
     for (const id of Array.isArray(v.open) ? v.open : []) if (typeof id === 'string' && /^dfi_\w{1,64}$/.test(id)) SIDE.open[id] = true;
   }
   const sideRows = () => (SIDE.got && Array.isArray(SIDE.got.rows) ? SIDE.got.rows.filter((r) => r && typeof r === 'object' && typeof r.id === 'string') : []);
-  const aiWord = (ai) => (ai && typeof ai === 'object' ? (own(BRAND_NAME, String(ai.brand)) ? BRAND_NAME[ai.brand] : fill(W.ai_unknown, { id: String(ai.seat || '') })) : '');
+  // R23:不認得的品牌只寫「未知品牌」,不寫 id
+  const aiWord = (ai) => (ai && typeof ai === 'object' ? (own(BRAND_NAME, String(ai.brand)) ? BRAND_NAME[ai.brand] : W.ai_unknown) : '');
   const progWord = (p) => (p && typeof p === 'object' ? fill(W.tr_prog, { done: Number(p.done) || 0, total: Number(p.total) || 0 }) : '');
   function dotOf(r) { return own(DOT_WORD, String(r.dot)) ? String(r.dot) : 'idle'; }
   // 一列在這一頁看得到:狀態是這一頁的,而且它上面同一頁的每一層都展開著
