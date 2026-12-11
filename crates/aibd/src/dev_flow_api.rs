@@ -101,13 +101,14 @@ use crate::dev_flow_steps::{Filing, Prepared, Steps, Stop};
 use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
+use aib_core::flowrec::event::{PROPOSAL_ESTIMATED, PROPOSAL_PUT};
 use aib_store::flow::{
     EstimateRow, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip,
     NewEstimate, NewItem, NewProposal, NewRole, NewSendBack, NewTicket, ProposalAccept,
     ProposalEdit, ProposalRow, ReqKey, Role, RoleRow, SendBackRow, SentBack, SpanRow, StepRow,
     TestEdit, TicketKind, TicketRow, Wrote,
 };
-use aib_store::Store;
+use aib_store::{NewEvent, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -225,6 +226,9 @@ pub const WHY_MAX: usize = 500;
 pub const ESTIMATE_KEY_PREFIX: &str = "flow-estimate:";
 /// The window's fixed words of an accept, before the minutes estimated.
 pub const TASK_ACCEPT_WORDS: &str = "排進新任務";
+/// The fixed event ids of a proposal put (`<proposal>:<rev>`) and estimated (`<estimate id>`).
+pub const PUT_EVENT_PREFIX: &str = "dev-flow:proposal-put:";
+pub const ESTIMATED_EVENT_PREFIX: &str = "dev-flow:proposal-estimated:";
 
 /// AI Dev Flow's acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2103,6 +2107,8 @@ fn propose_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let w = w.map_err(read_failed)?;
     if let Wrote::New(q) = &w {
         *cx.tell.borrow_mut() = estimate_note(&db, q);
+        let ev = proposal_event((PROPOSAL_PUT, PUT_EVENT_PREFIX), q, None, &q.at);
+        tell_page(cx.store, ev);
     }
     wrote(w, |q| json!({ "proposal": proposal_json(&q) }))
 }
@@ -2134,7 +2140,60 @@ fn estimate_answer(cx: &Cx<'_>, seat: &str, who: &str, body: &Value, fresh: Fres
     let w = db
         .estimate(e, key, kept, estimate_done)
         .map_err(read_failed)?;
+    if let Wrote::New(e) = &w {
+        estimated_told(&db, cx.store, e);
+    }
     wrote(w, |e| json!({ "estimate": estimate_json(&e) }))
+}
+
+/// 18992 r1 L1: the page hears of a proposal put or estimated, on its project's aggregate, so
+/// 同意 lights without a read of its own (R13). Ids, the rev and the time only (R32): never the
+/// name, the 怎麼試 or the AI's reason. The event's id is fixed: written once.
+fn proposal_event(
+    (kind, prefix): (&str, &str),
+    q: &ProposalRow,
+    estimate: Option<&EstimateRow>,
+    at: &str,
+) -> NewEvent {
+    let (rev, of) = match estimate {
+        Some(e) => (e.proposal_rev, e.id.clone()),
+        None => (q.rev, format!("{}:{}", q.id, q.rev)),
+    };
+    let mut payload = json!({ "project_id": q.project, "proposal_id": q.id, "rev": rev, "at": at });
+    if let Some(e) = estimate {
+        payload["estimate_id"] = json!(e.id);
+    }
+    NewEvent {
+        event_id: format!("{prefix}{of}"),
+        aggregate_type: crate::dev_flow::AGGREGATE_PROJECT.into(),
+        aggregate_id: crate::dev_flow::aggregate_of(&q.project),
+        sequence: 1,
+        event_type: kind.into(),
+        correlation_id: None,
+        occurred_at: at.to_owned(),
+        payload,
+    }
+}
+
+/// The event written; not written, the log says so and the page reads on its next event.
+fn tell_page(store: &Store, ev: NewEvent) {
+    match store.append_next(ev) {
+        Ok(_) => {}
+        Err(e) if e.is_event_id_taken() => {}
+        Err(e) => tracing::warn!(error = %e, "dev-flow: a proposal's event not written"),
+    }
+}
+
+/// An estimate's event, on the project its proposal is in.
+fn estimated_told(db: &FlowDb, store: &Store, e: &EstimateRow) {
+    match db.proposal(&e.proposal) {
+        Ok(Some(q)) => {
+            let kind = (PROPOSAL_ESTIMATED, ESTIMATED_EVENT_PREFIX);
+            tell_page(store, proposal_event(kind, &q, Some(e), &e.at));
+        }
+        Ok(None) => {}
+        Err(err) => tracing::warn!(error = %err, "dev-flow: an estimate's proposal not read"),
+    }
 }
 
 /// Why an accept is answered before any window: accepted already, another rev, or no estimate
@@ -5702,5 +5761,30 @@ mod tests {
         assert_eq!(said_as(&reworded), (409, "content_changed".into()));
         let written = h.db.item(&task).expect("read");
         assert!(written.is_none(), "reason: written_after_a_change");
+    }
+
+    /// 3.3.5 18992 r1 L1: a proposal put and its estimate each write the project's event, ids,
+    /// the rev and the time only, so the page lights 同意 when the estimate comes (R13, R32).
+    #[test]
+    fn a_proposal_and_its_estimate_each_tell_the_page_with_ids_only() {
+        let h = here();
+        let small = h.item(&[A], &[]);
+        let (q, rev) = proposal_of(h.page(&propose(&small, "Pear Peeler", "q1")));
+        let e = ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let types = [PROPOSAL_PUT, PROPOSAL_ESTIMATED];
+        let ev = h.store.events_of_types(&types, 10).expect("events");
+        let kinds: Vec<&str> = ev.iter().map(|x| x.event_type.as_str()).collect();
+        assert_eq!(kinds, types, "reason: not_told");
+        let told = &ev[1].payload;
+        assert_eq!(told["proposal_id"], json!(q));
+        assert_eq!(told["estimate_id"], e["estimate"]["id"]);
+        let keys: Vec<&String> = told.as_object().expect("payload").keys().collect();
+        assert_eq!(keys.len(), 5, "reason: more_than_ids {keys:?}");
+        for v in ev.iter().map(|x| x.payload.to_string()) {
+            assert!(
+                !v.contains("Pear Peeler") && !v.contains("one page"),
+                "reason: words {v}"
+            );
+        }
     }
 }

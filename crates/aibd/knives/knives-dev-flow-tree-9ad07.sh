@@ -127,6 +127,17 @@ ks '            let shown = shown.filter(|e| writes.contains(&e.who));' \
    '            let shown = shown.filter(|_| true || writes.is_empty());' \
    an_accept_takes_only_the_latest_estimate_of_a_seat_still_writing
 
+# ---- 18992 3.3 r1 L1, L2: the page hears an estimate; no undecided count from 等你 ----
+# DPT29 (L1) an estimate writes no event: 同意 stays grey on the page until another read
+ka '        estimated_told(&db, cx.store, e);' \
+   '        let _ = e;' \
+   a_proposal_and_its_estimate_each_tell_the_page_with_ids_only
+# DPT30 (L1) the page does not read the tree again when its project's estimate comes
+kp "          if (sideEvent(blk)) pokeSide();" ""
+# DPT31 (L2) 還有 N 件沒定 written from the 等你 count again
+kp "fill(W.b_stop, { st: stop }))); // 18992 r1 L2" \
+   "fill(W.b_stop, { st: stop }) + (n ? '還有 ' + n + ' 件沒定' : ''))); // 18992 r1 L2"
+
 # DPT0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_board.rs crates/aib-store/src/flow.rs apps/web/dist/dev-flow.js <<'PY'
 import subprocess, sys

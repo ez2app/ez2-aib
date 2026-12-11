@@ -307,7 +307,10 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | `dev_flow.item.sent_back` | the person's 不對 (甲段其餘 §E): `{"project_id", "item_id", "ticket_id", "lines", "at"}`, `ticket_id` the verdict's, `lines` the numbers of 怎麼試 that failed; never what the person saw |
 | `dev_flow.ask` | a task waiting to be called back after a crash: `{"project_id", "item_id", "span_id", "cell", "why": "call_back", "at"}`; `event_id` `dev-flow:call-back:<span id>`, once a wait. A task that waited 24 hours for disk space: `{"project_id", "item_id", "mark_id", "cell", "why": "resource_24h", "need_bytes", "free_bytes", "short_gb", "at"}` (`free_bytes`, `short_gb` null when the space could not be read); `event_id` `dev-flow:resource-ask:<mark id>`, once a wait. A line of 怎麼試 sent back a third time (3.1 §4): `{"project_id", "item_id", "ticket_id" (the review), "line", "times", "why": "sent_back_3", "at"}`; `event_id` `dev-flow:sent-back:<review id>` |
 
-Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event.
+| `dev_flow.proposal.put` | a task proposed or its words changed (3.3.5; 18992 r1 L1): `{"project_id", "proposal_id", "rev", "at"}`; `event_id` `dev-flow:proposal-put:<proposal id>:<rev>` |
+| `dev_flow.proposal.estimated` | the seat writing the small item estimated it: `{"project_id", "proposal_id", "rev", "estimate_id", "at"}`; `event_id` `dev-flow:proposal-estimated:<estimate id>`. The page reads the tree again on either and lights 同意 |
+
+Ids, kinds, cells and times only: never a name or a ticket's text (read them with the routes above). Adding, editing, moving, putting aside and naming on items writes no event; a proposal's name, 怎麼試 and the AI's reason are never in its events.
 
 ## The note to a seat back at its task
 

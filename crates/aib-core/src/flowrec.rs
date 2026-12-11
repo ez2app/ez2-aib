@@ -163,18 +163,24 @@ pub mod event {
     pub const ASK: &str = "dev_flow.ask";
     /// The person's 「不對」: the task goes back to its writer (FLOW 甲段其餘 §E, 6.1).
     pub const SENT_BACK: &str = "dev_flow.item.sent_back";
+    /// A task proposed, or its words changed (FLOW 3.3.5; 18992 r1 L1): ids only.
+    pub const PROPOSAL_PUT: &str = "dev_flow.proposal.put";
+    /// The seat writing the small item estimated a proposal (3.3.5; 18992 r1 L1): ids only.
+    pub const PROPOSAL_ESTIMATED: &str = "dev_flow.proposal.estimated";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 10] = [
+    pub const ALL: [&str; 12] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
         REVIEW_DONE,
         ASK,
         SENT_BACK,
+        PROPOSAL_PUT,
+        PROPOSAL_ESTIMATED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

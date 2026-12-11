@@ -933,17 +933,6 @@
       "scope_note": "FLOW 3.3.1 / 3.3.5 / 3.3.6(左邊的樹、加一個任務、全部專案)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 的 b_stop 同字;「樹」照 ui.plan.items 寫成「專案項目」"
     },
     {
-      "key": "ui.devflow.b_left",
-      "zh-TW": ",還有 {n} 件沒定",
-      "en": ", {n} still undecided",
-      "ja": "、未決定 {n} 件",
-      "ko": ", 미정 {n}건",
-      "source": "9ad07",
-      "date": "2026-12-12",
-      "status": "pending_andy",
-      "scope_note": "FLOW 3.3.1 / 3.3.5 / 3.3.6(左邊的樹、加一個任務、全部專案)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 的 b_left 同字;「樹」照 ui.plan.items 寫成「專案項目」"
-    },
-    {
       "key": "ui.devflow.st_dev",
       "zh-TW": "開發中",
       "en": "In development",

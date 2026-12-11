@@ -86,7 +86,7 @@
       q_in: '排進去了', q_state_in: '已排進去', q_state_est: 'AI 估 {m} 分鐘', q_state_again: '字改過了,等 AI 重估', q_state_wait: '等 AI 估時間', q_not_est: 'AI 還沒估這一版,還不能同意',
       q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
       b_done: '完成({n})', b_cancelled: '取消({n})', b_ai: '正在做:{list}', b_no_ai: '沒有 AI 在做', b_last: '最後更新 {at}', b_accept: '等驗收 {n} 件',
-      b_agree: '等同意 {n} 件', b_stop: '上次停在:{st}', b_left: ',還有 {n} 件沒定', st_dev: '開發中', st_done: '完成',
+      b_agree: '等同意 {n} 件', b_stop: '上次停在:{st}', st_dev: '開發中', st_done: '完成',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -140,7 +140,7 @@
       q_in: 'Scheduled', q_state_in: 'Scheduled', q_state_est: 'AI estimates {m} min', q_state_again: 'Wording changed; waiting for the AI to estimate again', q_state_wait: 'Waiting for the AI’s estimate', q_not_est: 'The AI has not estimated this version yet, so it cannot be agreed',
       q_already: 'Already scheduled', q_item_done: 'This item is already accepted and takes no new task; go back to the discussion to add one', q_not_small: 'A task can only go under a small item', q_changed: 'It changed after you pressed; look again and press once more', b_waiting: 'Waiting for you ({n})', b_running: 'In progress ({n})',
       b_done: 'Done ({n})', b_cancelled: 'Cancelled ({n})', b_ai: 'Working now: {list}', b_no_ai: 'No AI working', b_last: 'Last update {at}', b_accept: '{n} to accept',
-      b_agree: '{n} to agree', b_stop: 'Last stopped at: {st}', b_left: ', {n} still undecided', st_dev: 'In development', st_done: 'Done',
+      b_agree: '{n} to agree', b_stop: 'Last stopped at: {st}', st_dev: 'In development', st_done: 'Done',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -194,7 +194,7 @@
       q_in: '組み込みました', q_state_in: '組み込み済み', q_state_est: 'AI の見積もり {m} 分', q_state_again: '文言が変わりました。AI の再見積もり待ち', q_state_wait: 'AI の見積もり待ち', q_not_est: 'AI がこの版をまだ見積もっていないため、同意できません',
       q_already: 'すでに組み込まれています', q_item_done: 'この項目は検収済みのため、タスクを追加できません。追加するには議論に戻ってください', q_not_small: 'タスクは小項目の下にだけ追加できます', q_changed: '押した後に内容が変わりました。確認してからもう一度押してください', b_waiting: 'あなた待ち({n})', b_running: '進行中({n})',
       b_done: '完了({n})', b_cancelled: '取り消し({n})', b_ai: '作業中:{list}', b_no_ai: '作業中の AI はいません', b_last: '最終更新 {at}', b_accept: '検収待ち {n} 件',
-      b_agree: '同意待ち {n} 件', b_stop: '前回の位置:{st}', b_left: '、未決定 {n} 件', st_dev: '開発中', st_done: '完了',
+      b_agree: '同意待ち {n} 件', b_stop: '前回の位置:{st}', st_dev: '開発中', st_done: '完了',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -248,7 +248,7 @@
       q_in: '넣었습니다', q_state_in: '넣음', q_state_est: 'AI 추정 {m}분', q_state_again: '문구가 바뀌었습니다. AI의 재추정 대기', q_state_wait: 'AI 추정 대기', q_not_est: 'AI가 이 버전을 아직 추정하지 않아 동의할 수 없습니다',
       q_already: '이미 넣었습니다', q_item_done: '이 항목은 이미 검수되어 작업을 더할 수 없습니다. 더하려면 논의로 돌아가세요', q_not_small: '작업은 소항목 아래에만 더할 수 있습니다', q_changed: '누른 뒤 내용이 바뀌었습니다. 확인하고 한 번 더 누르세요', b_waiting: '당신 대기({n})', b_running: '진행 중({n})',
       b_done: '완료({n})', b_cancelled: '취소({n})', b_ai: '작업 중: {list}', b_no_ai: '작업 중인 AI 없음', b_last: '마지막 업데이트 {at}', b_accept: '검수 대기 {n}건',
-      b_agree: '동의 대기 {n}건', b_stop: '지난번 위치: {st}', b_left: ', 미정 {n}건', st_dev: '개발 중', st_done: '완료',
+      b_agree: '동의 대기 {n}건', b_stop: '지난번 위치: {st}', st_dev: '개발 중', st_done: '완료',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -1044,6 +1044,9 @@
   const DOT_WORD = { done: 'dot_done', working: 'dot_working', waiting: 'dot_waiting', idle: 'dot_idle' };
   const BRAND_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', grok: 'Grok', copilot: 'Copilot' }; // 同 ws.js 的品牌顯示名
   const CARD = { id: '', asked: '', reads: 0 };
+  // 18992 r1 L1:提出、估好各有事件(aib-core flowrec::event,只帶 id);這個專案的來了就重讀樹,AI 估好「同意」就亮
+  const EV_PROPOSAL = ['dev_flow.proposal.put', 'dev_flow.proposal.estimated'];
+  const sideEvent = (blk) => !!openId && /^data:/m.test(blk) && EV_PROPOSAL.some((t) => blk.includes('"project_id":"' + openId + '"') && blk.includes('"type":"' + t + '"'));
   const ADD = { at: '', key: '', sig: '', busy: false, note: '', keys: {} };
   function sideKeep() {
     try { localStorage.setItem(SIDE_KEY, JSON.stringify({ fold: SIDE.fold, open: Object.keys(SIDE.open).filter((k) => SIDE.open[k]).slice(0, 500) })); } catch (e) { /* 存不了:這一次照樣用 */ }
@@ -1281,7 +1284,7 @@
     }
   }
   function pokeBoard() { clearTimeout(BOARD.t); BOARD.t = setTimeout(loadBoard, 250); }
-  const boardEvent = (blk) => !openId && /^data:/m.test(blk) && EV_PROG.some((t) => blk.includes('"type":"' + t + '"'));
+  const boardEvent = (blk) => !openId && /^data:/m.test(blk) && EV_PROG.concat(EV_PROPOSAL).some((t) => blk.includes('"type":"' + t + '"'));
   function boardRow(p) {
     const li = el('li', 'dfrow dfbd');
     li.appendChild(el('span', 'dfnm', String(p.name || '')));
@@ -1304,7 +1307,7 @@
     }
     if (p.tab === 'running' || p.tab === 'waiting') {
       const stop = at >= 0 ? W[ST_WORD[BOARD_ST[at]]] : W.c_other;
-      li.appendChild(el('span', 'dfat dfstop', fill(W.b_stop, { st: stop }) + (n ? fill(W.b_left, { n }) : '')));
+      li.appendChild(el('span', 'dfat dfstop', fill(W.b_stop, { st: stop }))); // 18992 r1 L2:「還有 N 件沒定」等有真的未定數(4.1 / 2.5)才寫
     }
     li.appendChild(btn(W.open, () => openProject(p)));
     return li;
@@ -1359,6 +1362,7 @@
           if (progEvent(blk)) pokeProg();
           if (progEvent(blk)) pokeSide(); // 左邊的樹(3.3.1)跟著重讀
           if (boardEvent(blk)) pokeBoard();
+          if (sideEvent(blk)) pokeSide();
           if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
           ownerSaid(blk);
         }

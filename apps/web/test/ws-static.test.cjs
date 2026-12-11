@@ -776,9 +776,16 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ids.dfBoardTabs.kids[3].on.click();
       ok(ids.dfBoardRows.kids.length === 1 && texts(ids.dfBoardRows).includes('Fig'), 'reason: devflow_board_cancelled_tab');
       const ev = (type) => 'id: 9\ndata: {"type":"' + type + '","payload":{"project_id":"dfp_2"}}';
-      ok(sx.boardEvent(ev('dev_flow.step.moved')) && !sx.boardEvent(ev('seat.restarted')), 'reason: devflow_board_events');
+      ok(sx.boardEvent(ev('dev_flow.step.moved')) && sx.boardEvent(ev('dev_flow.proposal.estimated')) && !sx.boardEvent(ev('seat.restarted')), 'reason: devflow_board_events');
+      // 18992 r1 L2:「還有 N 件沒定」不拿等你的件數來寫(四語都沒有這個字)
+      ok(!brow.includes('沒定') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => !('b_left' in L[l])), 'reason: devflow_board_undecided_from_waiting');
       sx.openId = 'dfp_1';
       ok(!sx.boardEvent(ev('dev_flow.step.moved')), 'reason: devflow_board_reads_with_a_project_open');
+      // 18992 r1 L1:這個專案的提出、估好來了,樹重讀(同意鈕才會亮);別的專案、別種事件不讀;事件名和 aib-core 同字
+      const pev = (type, project) => 'id: 10\ndata: {"type":"' + type + '","payload":{"project_id":"' + project + '"}}';
+      ok(sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_1')) && sx.sideEvent(pev('dev_flow.proposal.put', 'dfp_1')) && !sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_2')) && !sx.sideEvent(pev('dev_flow.step.moved', 'dfp_1')), 'reason: devflow_side_proposal_events');
+      const fr = read('crates/aib-core/src/flowrec.rs');
+      ok(['PROPOSAL_PUT', 'PROPOSAL_ESTIMATED'].every((k) => { const m = fr.match(new RegExp(k + ': &str = "([^"]+)"')); return m && js.includes("'" + m[1] + "'"); }) && js.includes('if (sideEvent(blk)) pokeSide();'), 'reason: devflow_side_proposal_event_names');
     })());
     // fill 的小幫手:{n} / {id} / {m}
     function fill3(t, n, id, m) { return String(t).replace('{n}', String(n)).replace('{id}', String(id)).replace('{m}', String(m)); }
