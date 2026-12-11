@@ -220,3 +220,19 @@
 .dfacrow{flex-wrap:wrap}
 .dfacrow .dfst.warn{border-color:var(--orange);color:var(--orange)}
 .dfacrow .dfbody{flex-basis:100%}
+/* 乙段 2.5:遇事不決。設定、一輪一塊;AI 的回答是資料，原文照字;要送外部的全文整段照字顯示;只用 ws.css 的顏色記號 */
+.dfcn p[hidden]{display:none}
+.dfcn h3{margin:10px 0 0;font-size:13px;color:var(--dim);font-weight:400}
+.dfcnform{display:grid;gap:6px;margin-top:6px}
+.dfcnform textarea.dfin{resize:vertical;min-height:44px}
+.dfcnf{display:grid;gap:2px;min-width:0}
+.dfcnm{display:flex;gap:6px;align-items:center;min-width:0}
+.dfcnms{display:flex;flex-wrap:wrap;gap:4px 12px}
+.dfcns{display:grid;gap:10px;margin-top:8px}
+.dfcnbox{display:grid;gap:6px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.dfcnbox>p{margin:0}
+.dfcnrow{flex-wrap:wrap}
+.dfcnrow .dfst.warn{border-color:var(--orange);color:var(--orange)}
+.dfcnout{display:grid;gap:6px;flex-basis:100%;min-width:0}
+.dfcnpick{display:grid;gap:4px}
+.dfcntext{margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px}

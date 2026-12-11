@@ -14,6 +14,7 @@
 <script src="dev-flow-summary.js" defer></script>
 <script src="dev-flow-four.js" defer></script>
 <script src="dev-flow-afterclean.js" defer></script>
+<script src="dev-flow-council.js" defer></script>
 </head>
 <body>
 <!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
@@ -259,6 +260,34 @@
     <div class="dfmsg" id="dfAcMsg" role="status" hidden></div>
     <p class="dfempty" id="dfAcNone" hidden></p>
     <div class="dfacs" id="dfAcBody"></div>
+  </section>
+  <!-- 乙段 2.5(做法 r3):遇事不決。問幾個 AI、一個整理，你看過才往下;送外部只送你勾的，AIB 組字、遮、掃，按指紋才送;字由 dev-flow-council.js 依語系填 -->
+  <section class="dfsec dfcn" id="dfCn" hidden>
+    <h2 id="dfCnHead">遇事不決</h2>
+    <div class="dfmsg" id="dfCnMsg" role="status" hidden></div>
+    <h3 id="dfCnNewHead">問幾個 AI</h3>
+    <div class="dfcnform">
+      <label class="dfcnf"><span class="dfat" id="dfCnItemL"></span><select class="dfsel" id="dfCnItem"></select></label>
+      <label class="dfcnf"><span class="dfat" id="dfCnQL"></span><textarea class="dfin" id="dfCnQ" rows="2" maxlength="2000"></textarea></label>
+      <div class="dfcnf"><span class="dfat" id="dfCnMembersL"></span><div class="dfcnms" id="dfCnMembers"></div></div>
+      <p class="dfempty" id="dfCnOutsideOff"></p>
+      <label class="dfcnf"><span class="dfat" id="dfCnComboL"></span><select class="dfsel" id="dfCnCombo"></select></label>
+      <label class="dfcnf"><span class="dfat" id="dfCnSumL"></span><select class="dfsel" id="dfCnSum"></select></label>
+      <div class="dfline dfcoll">
+        <label class="dfcnf"><span class="dfat" id="dfCnMaxL"></span><input class="dfin" id="dfCnMax" type="number" min="100" max="3000" step="1" value="800" inputmode="numeric"></label>
+        <label class="dfcnf"><span class="dfat" id="dfCnWaitL"></span><input class="dfin" id="dfCnWait" type="number" min="5" max="120" step="1" value="30" inputmode="numeric"></label>
+        <label class="dfcnf"><span class="dfat" id="dfCnMinL"></span><input class="dfin" id="dfCnMin" type="number" min="2" max="7" step="1" value="2" inputmode="numeric"></label>
+      </div>
+      <label class="dfcnm"><input type="checkbox" id="dfCnReview" checked><span class="dfat" id="dfCnReviewL"></span></label>
+      <label class="dfcnf"><span class="dfat" id="dfCnBackL"></span><select class="dfsel" id="dfCnBack"></select></label>
+      <div class="dfline dfcoll">
+        <button type="button" class="k g" id="dfCnStart">開始問</button>
+        <label class="dfcnf"><span class="dfat" id="dfCnComboNameL"></span><input class="dfin" id="dfCnComboName" type="text" maxlength="60"></label>
+        <button type="button" class="k" id="dfCnComboSave">存組合</button>
+      </div>
+    </div>
+    <p class="dfempty" id="dfCnNone" hidden></p>
+    <div class="dfcns" id="dfCnBody"></div>
   </section>
 </main>
 </div>

@@ -2289,6 +2289,21 @@ pub(crate) fn outside_answer(cx: &Cx<'_>, id: &str, member: &str, pick: &[String
     let m = outside_member(&rows, member)?;
     let s = settings_of(&rows).ok_or_else(not_finished)?;
     let all = segments(&cx.db, &rows.council.item)?;
+    if s.question.is_none() && pick.is_empty() {
+        // nothing ticked yet and no question of the person's: the paragraphs to tick only
+        let v = json!({
+            "council": rows.council.id,
+            "member": m.member,
+            "brand": m.brand,
+            "question_sent": false,
+            "segments": all,
+            "pick": pick,
+            "text": "",
+            "estimated": true,
+            "hits": [],
+        });
+        return Ok((StatusCode::OK, v));
+    }
     let built = outside_built(cx, &rows, &s, pick)?;
     let v = json!({
         "council": rows.council.id,
