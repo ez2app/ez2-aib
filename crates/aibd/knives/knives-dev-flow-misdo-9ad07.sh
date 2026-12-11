@@ -118,7 +118,7 @@ kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 # FBD22 (6.4, aeb5c r1) another seat's action turns this seat's wait into work
 kr '            .filter(|(_, (s, when))| s == seat && when.as_str() < at)' \
-   '            .filter(|(_, (_s, when))| when.as_str() < at)' \
+   '            .filter(|(_, (_s, when))| { let _ = seat; when.as_str() < at })' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 # FBD23 (6.4) any event of the seat, not only an action, turns its wait into work
 kr '    let action = ACTION_EVENTS.contains(&kind);' \
