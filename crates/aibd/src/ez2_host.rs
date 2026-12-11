@@ -721,19 +721,22 @@ impl Answer {
             lines: 0,
         }
     }
+
+    /// The gate's lines and exit for a card of `customer`, read as [`gate_said`] reads them.
+    pub fn of(customer: String, lines: Vec<String>, rc: Option<i32>) -> Self {
+        let n = lines.len();
+        Answer {
+            said: gate_said(&lines, rc).map(|()| (customer, lines)),
+            rc,
+            lines: n,
+        }
+    }
 }
 
 /// [`sites_on_card`] with the exit and the line count.
 pub fn sites_answer(data: &Path, card: &str) -> Answer {
     match sites_read(data, card) {
-        Ok((customer, lines, rc)) => {
-            let n = lines.len();
-            Answer {
-                said: gate_said(&lines, rc).map(|()| (customer, lines)),
-                rc,
-                lines: n,
-            }
-        }
+        Ok((customer, lines, rc)) => Answer::of(customer, lines, rc),
         Err(c) => Answer::not_asked(c),
     }
 }
@@ -765,14 +768,15 @@ fn sites_read(data: &Path, card: &str) -> Result<(String, Vec<String>, Option<i3
 
 /// What a gate's answer to a card call says when it is not the list asked for. Only the gate's own
 /// `gate_refused` is a no (its listed code, else `ez2_refused`): a running site seat is stopped on
-/// it. No line at all (ssh did not reach the gate: rc 255, nothing said) or an exit that is not 0
-/// without that line is not known, `ez2_unreachable`, as the page reads the same answer
-/// (aeb5c / 5b560 12-11: one round with no answer stopped a site seat as ez2_refused).
+/// it. An exit that is not 0 without that line (ssh did not reach the gate: rc 255, nothing said;
+/// or killed) is not known, `ez2_unreachable`, as the page reads the same answer (aeb5c / 5b560
+/// 12-11: one round with no answer stopped a site seat as ez2_refused). Exit 0 with no line is the
+/// gate's own answer for a card with no site (gate.rs), a list: the site is then not on the card.
 pub(crate) fn gate_said(lines: &[String], rc: Option<i32>) -> Result<(), &'static str> {
     if lines.iter().any(|l| l == "gate_refused") {
         return Err(refused_code(lines));
     }
-    if lines.is_empty() || rc != Some(0) {
+    if rc != Some(0) {
         return Err("ez2_unreachable");
     }
     Ok(())
@@ -2794,8 +2798,8 @@ mod tests {
         assert!(on("z_b").is_err(), "reason: unread_host_bound");
     }
 
-    /// A card call's answer: only the gate's own `gate_refused` is a no; nothing said, or an exit
-    /// that is not 0 without it, is not known (aeb5c / 5b560 12-11).
+    /// A card call's answer: only the gate's own `gate_refused` is a no; an exit that is not 0
+    /// without it is not known; exit 0 and nothing said is a list with no site (aeb5c / 5b560 12-11).
     #[test]
     fn only_the_gates_own_refusal_is_a_no() {
         let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
@@ -2821,7 +2825,8 @@ mod tests {
                 "reason: ssh_failure_refused",
             ),
             ("", None, Err("ez2_unreachable"), "reason: killed_refused"),
-            ("", Some(0), Err("ez2_unreachable"), "reason: empty_ok"),
+            // exit 0, nothing said: the gate's list of a card with no site (aeb5c M1)
+            ("", Some(0), Ok(()), "reason: empty_list_unreachable"),
             // the gate's own no, its code not one listed: a no all the same, the seat is stopped
             (
                 "gate_refused\ncode made_up_word",
