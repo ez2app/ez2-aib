@@ -180,9 +180,13 @@ k cardunregister.rs '    let released = release();' \
   '    let released = if end.is_ok() { release() } else { Ok(()) }; // knife' \
   cardunregister::tests::apply_looks_again_under_the_lock
 # ---- sudoersshow.rs: r26b (afb95 L1, N1)
-# SS19 a cut rule is not marked (reason: cut_marked)
+# SS19 a cut rule is not marked (reason: cut_marked; r26d: clean's own cut is asserted first as cut_300, so SS5 and SS19 differ)
 k sudoersshow.rs '    if t.len() < n {' '    if t.len() < n && false { // knife' \
   sudoersshow::tests::rules_are_capped_cut_and_cleaned
 # SS20 the uid is not the passwd's uid field (reason: groups_line)
 k sudoersshow.rs '    let (uid, gid) = (field(2), field(3));' '    let (uid, gid) = (field(3), field(3)); // knife' \
   sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
+# SS21 a cut nsswitch line is not marked (reason: nsswitch_cut_marked; afb95 r26c N2)
+k sudoersshow.rs '                .map(|l| format!("nsswitch {}\n", clean_said(l.trim())))' \
+  '                .map(|l| format!("nsswitch {}\n", clean(l.trim()))) // knife' \
+  sudoersshow::tests::the_nsswitch_line

@@ -24,7 +24,8 @@
 //! `skips` and none of its lines is printed; neither are those of anything but a plain file (a
 //! link is shown, not followed). A line ending in `\` goes on in the next one: the two are one
 //! rule, numbered by its first line. Every text is cut at 300 bytes (a rule or include line that
-//! is cut ends in ` [cut <n> bytes]`), control and direction
+//! is cut ends in ` [cut <n> bytes]`, and so do the nsswitch line and the groups line's `also=`;
+//! `n` is the length once control and direction characters are `?`, not the file's bytes), control and direction
 //! characters become `?`, and a path's spaces too. A comment line (`#` not followed by a digit)
 //! is not a rule and goes on in no other line. Only /etc/sudoers and /etc/sudoers.d are read:
 //! an include of another file or folder is printed as an `include` line, and that file is not
@@ -216,7 +217,7 @@ fn groups_line(root: &Path, user: &str) -> String {
     let also = if also.is_empty() {
         "none".to_owned()
     } else {
-        clean(&also.join(","))
+        clean_said(&also.join(","))
     };
     format!("groups {user} {ids} primary={primary} also={also}\n")
 }
@@ -291,7 +292,7 @@ pub(crate) fn show(root: &Path, user: &str) -> String {
         .and_then(|t| {
             t.lines()
                 .find(|l| l.trim_start().starts_with("sudoers:"))
-                .map(|l| format!("nsswitch {}\n", clean(l.trim())))
+                .map(|l| format!("nsswitch {}\n", clean_said(l.trim())))
         })
         .unwrap_or_else(|| "nsswitch none\n".to_owned());
     let groups = groups_line(root, user);
@@ -440,8 +441,13 @@ mod tests {
         let text = rule.strip_prefix("rule /etc/sudoers.d/long:1 ").unwrap();
         // ez2host, ESC, [31m, TAB, "ALL ", 400 x, CR: 7 + 1 + 4 + 1 + 4 + 400 + 1 bytes once replaced
         let said = " [cut 418 bytes]";
-        assert_eq!(text.len(), TEXT_MAX + said.len(), "reason: cut_300 {text}");
+        assert_eq!(clean(&long).len(), TEXT_MAX, "reason: cut_300");
         assert!(text.ends_with(said), "reason: cut_marked {text}");
+        assert_eq!(
+            text.len(),
+            TEXT_MAX + said.len(),
+            "reason: cut_said_length {text}"
+        );
         assert!(
             text.starts_with("ez2host?[31m?ALL x"),
             "reason: control_replaced {text}"
@@ -571,6 +577,15 @@ mod tests {
         assert!(
             show(&s.0, "ez2host").ends_with("nsswitch sudoers:   files ldap\n"),
             "reason: nsswitch_line"
+        );        // a long one is cut and says so: "sudoers: " and 400 x
+        fs::write(
+            s.0.join("etc/nsswitch.conf"),
+            format!("sudoers: {}\n", "x".repeat(400)),
+        )
+        .unwrap();
+        assert!(
+            show(&s.0, "ez2host").ends_with(" [cut 409 bytes]\n"),
+            "reason: nsswitch_cut_marked"
         );
     }
 
