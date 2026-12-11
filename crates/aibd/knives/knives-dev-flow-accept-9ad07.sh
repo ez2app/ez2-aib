@@ -93,32 +93,23 @@ ka '    if back.is_some_and(|b| b.done_ticket == done.id) {' \
 
 # The store's own test of the 不對 row (§E 2; 甲段其餘 完成單 r1: it had no knife of its own),
 # crates/aib-store/src/flow.rs run against aib-store's flow tests
-# FE11 a 不對 on a done ticket that is no longer the latest is written (DoneChanged gone; the
-# anchor is the send_back's match, five lines with $'…' as the arm is twice in the file: verified
-# by hand)
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   $'                Some(d) if d.id != done_id => {\n                    return refused(tx, &key, keep, FlowRefused::DoneChanged)\n                }\n                Some(_) => {}\n            }\n            let missing = back' \
-   $'                Some(d) if d.id != done_id && false => {\n                    return refused(tx, &key, keep, FlowRefused::DoneChanged)\n                }\n                Some(_) => {}\n            }\n            let missing = back' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+# FE11 a 不對 on a done ticket that is no longer the latest is written (DoneChanged gone; 18992
+# 31t r1 L6: one literal line, found once, through kst so knife-anchors reads it)
+kst '            let back_on_an_older_done = latest != done_id;' \
+   '            let back_on_an_older_done = latest != done_id && false;' \
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 # FE12 a line not in force is written with the 不對 (the store's half of FE8)
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '            if let Some(n) = missing {' \
+kst '            if let Some(n) = missing {' \
    '            if let Some(n) = missing.filter(|_| false) {' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 # FE13 (R14) item_sendbacks rows can be changed and deleted: no append-only triggers on them
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '        since: 5,' \
+kst '        since: 5,' \
    '        since: 99,' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 # FE14 the writer is the first seat named, not the latest in force (the store's half of FE7)
-python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '         ORDER BY r.rowid DESC LIMIT 1",' \
+kst '         ORDER BY r.rowid DESC LIMIT 1",' \
    '         ORDER BY r.rowid LIMIT 1",' \
-   --expect-fail a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table \
-   -- cargo test -p aib-store --locked --lib flow::tests::
+   a_send_back_is_kept_with_its_verdict_and_a_version_4_file_gets_the_table
 # FE20 (18992 31t r1 N3, the store's half of FE19) the verdict's transaction writes 對 on a done
 # sent back
 kst '            if done_sent_back_in(&tx, &done_id)? {' \

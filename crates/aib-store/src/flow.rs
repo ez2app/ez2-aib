@@ -2434,13 +2434,14 @@ impl FlowDb {
             let Some(item) = found else {
                 return refused(tx, &key, keep, FlowRefused::ItemMissing);
             };
-            let done = latest_done_in(&tx, &item.id)?;
-            match done {
-                None => return refused(tx, &key, keep, FlowRefused::NoDoneTicket),
-                Some(d) if d.id != done_id => {
-                    return refused(tx, &key, keep, FlowRefused::DoneChanged)
-                }
-                Some(_) => {}
+            let latest = latest_done_in(&tx, &item.id)?.map(|d| d.id);
+            let Some(latest) = latest else {
+                return refused(tx, &key, keep, FlowRefused::NoDoneTicket);
+            };
+            // a done filed since the page read it: this 不對 is on an older one
+            let back_on_an_older_done = latest != done_id;
+            if back_on_an_older_done {
+                return refused(tx, &key, keep, FlowRefused::DoneChanged);
             }
             let missing = back
                 .lines
