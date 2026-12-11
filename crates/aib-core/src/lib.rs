@@ -18,6 +18,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod council;
 pub mod error;
 pub mod firstline;
 pub mod flowrec;
