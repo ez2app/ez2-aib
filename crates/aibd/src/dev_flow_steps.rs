@@ -41,6 +41,7 @@
 
 use crate::dev_flow::Refused;
 use crate::dev_flow_api::RUN_PREFIX;
+use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
 use crate::dev_flow_tickets::{self as tk, Form, Inspect};
 use crate::dev_flow_time::{Keeper, Planned, SpanAt};
@@ -129,6 +130,9 @@ pub struct Steps {
     resource: Option<Arc<Resource>>,
     inspect: Arc<dyn Inspect>,
     call: Arc<dyn Call>,
+    /// The seats' inboxes the fifth cell reads (3.2.3), set once at start; none: not wired
+    /// (a test's machine), and no letter holds a claim.
+    inbox: OnceLock<Arc<dyn Inbox>>,
 }
 
 static STEPS: OnceLock<Arc<Steps>> = OnceLock::new();
@@ -149,6 +153,10 @@ pub fn start(st: crate::api::AppState) {
         store: st.store.clone(),
         hooks,
     };
+    let inbox = Arc::new(crate::dev_flow_lookback::AibdInbox {
+        db: st.messages.clone(),
+        store: st.store.clone(),
+    });
     let parts = Parts {
         db,
         store: st.store.clone(),
@@ -168,6 +176,7 @@ pub fn start(st: crate::api::AppState) {
         }
     }
     let s = Steps::new(parts);
+    s.set_inbox(inbox);
     if let Some(r) = crate::dev_flow_resource::resource() {
         r.set_mover(Arc::clone(&s) as Arc<dyn Mover>);
     }
@@ -285,6 +294,8 @@ struct Back {
 pub struct After {
     step: Option<StepRow>,
     planned: Option<Planned>,
+    /// The seat that works the cell the step moves to (3.2.3: told when it is `lookback`).
+    seat: Option<String>,
 }
 
 /// What a ticket brings into its transaction ([`TicketExtra`]: the act adds a claim's need),
@@ -519,7 +530,20 @@ impl Steps {
             resource: p.resource,
             inspect: p.inspect,
             call: p.call,
+            inbox: OnceLock::new(),
         })
+    }
+
+    /// The seats' inboxes the fifth cell reads (3.2.3); set once (a second is not taken).
+    pub fn set_inbox(&self, inbox: Arc<dyn Inbox>) {
+        if self.inbox.set(inbox).is_err() {
+            tracing::warn!("dev-flow: the inbox was set already");
+        }
+    }
+
+    /// The seats' inboxes, once set.
+    pub fn inbox(&self) -> Option<Arc<dyn Inbox>> {
+        self.inbox.get().cloned()
     }
 
     /// The seat that writes the task a claim or a done is filed on: the filing seat (named to
@@ -695,7 +719,13 @@ impl Steps {
                 item.id
             ),
             REVIEW => format!("{} 任務:完成單已交,等審查席審", item.id),
-            LOOKBACK => format!("{} 任務:回頭看,看完再領下一個任務", item.id),
+            // 3.2.3: what AIB reckons and the letters not read, ids and numbers only (R32)
+            LOOKBACK => crate::dev_flow_lookback::prompt(
+                &self.db,
+                self.inbox.get().map(|i| &**i),
+                item,
+                &m.seat,
+            )?,
             other => format!("{} 任務:{other} 格", item.id),
         })
     }
@@ -798,6 +828,7 @@ impl Steps {
                 out = After {
                     step: Some(step),
                     planned,
+                    seat: Some(m.seat.clone()),
                 };
             }
         }
@@ -859,6 +890,7 @@ impl Steps {
                 json!({ "items": open }),
             ));
         }
+        self.letters_first(&writer)?;
         let head = self.inspect.keep_head(&writer, f.id, FlowHead::Claim);
         let fields = tk::claim_fields(&head, &open);
         cannot_stop(&fields)?;
@@ -870,6 +902,33 @@ impl Steps {
         };
         let mv = cell.is_none().then(|| Move::new(CLAIM, CODE, &writer));
         self.ready(f, check, mv, last.map(|s| s.id))
+    }
+
+    /// 3.2.3: a letter another seat sent the writer and it has not closed holds its claim (409
+    /// `messages_unread` with the ids): it hands in a 回頭看單 again naming only those, or closes
+    /// them. Not read: refused (R25); no inbox wired: nothing to hold.
+    fn letters_first(&self, writer: &str) -> Result<(), Stop> {
+        let Some(inbox) = self.inbox.get() else {
+            return Ok(());
+        };
+        let open = inbox.open(writer).map_err(|e| {
+            tracing::warn!(error = %e, "dev-flow: the inbox not read before a claim");
+            Stop::Failed(Refused::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "dev_flow_unavailable",
+                "the seat's inbox could not be read before the claim; see the log",
+            ))
+        })?;
+        if open.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<String> = open.into_iter().map(|l| l.id).collect();
+        Err(answer(
+            StatusCode::CONFLICT,
+            "messages_unread",
+            "letters from other seats are not closed: hand in a 回頭看單 naming them first",
+            json!({ "ids": ids }),
+        ))
     }
 
     /// 完成單: the task in `code` with a claim; AIB fills in what it brings. The unit all handed
@@ -1033,6 +1092,11 @@ impl Steps {
         }
         if calls {
             self.after_move(&step.item, &step.from_cell, &step.to_cell);
+            // 3.2.3: the writer is given the fifth cell's words (ids and numbers only, R32)
+            if let (LOOKBACK, Some(seat)) = (step.to_cell.as_str(), &after.seat) {
+                let key = format!("{}{}", crate::dev_flow_lookback::NOTE_KEY_PREFIX, step.id);
+                self.call.note(seat, &step.prompt, &key);
+            }
         }
     }
 
@@ -1226,6 +1290,7 @@ impl Steps {
         let after = After {
             step: Some(row),
             planned,
+            seat: (!seat.is_empty()).then(|| seat.to_owned()),
         };
         self.written(after, calls);
         Ok(true)

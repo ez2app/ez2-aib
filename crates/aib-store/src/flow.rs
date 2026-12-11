@@ -64,6 +64,14 @@
 //! spans it ends and begins, or nothing is. Only added, with the same three triggers; a version 5
 //! file only gets the table (a version 4 file gets version 5's first, then this one).
 //!
+//! **Version 7** (FLOW 3.2.3 做法 r4 §2, 回頭看): `lookbacks`, a row each 回頭看單 a seat hands in
+//! on a task at its fifth cell, `ok` or `partial` (some letters not closed): what aibd reckoned
+//! itself when it took the sheet (the main item's done share, where the project's other seats
+//! are, the tasks they moved since this seat last looked back, the ids of the letters it had not
+//! read), what the AI wrote (its adjustment, suggestions, how it handled each letter, its
+//! summary) and the ids aibd closed or could not. Only added, with the same three triggers; its
+//! event is `dev_flow.lookback`. A version 6 file only gets the table.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -74,8 +82,11 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+/// The version that adds `lookbacks` (FLOW 3.2.3): the one name of its number, so a merge that
+/// takes another number before it renumbers this line only.
+pub const V_LOOKBACKS: i64 = 7;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 6;
+pub const FLOW_SCHEMA: i64 = V_LOOKBACKS;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -250,6 +261,36 @@ CREATE TABLE ticket_checks (
 CREATE INDEX ticket_checks_of ON ticket_checks (item);
 ";
 
+/// Version 7 (FLOW 3.2.3 做法 r4 §2): a 回頭看單 a row. `done_pct`, `others_now_json`,
+/// `others_moved_json` and `unread_ids_json` are aibd's, reckoned when it took the sheet; `adjust`,
+/// `suggestions_json`, `no_suggestions`, `read_json` (`[{id, rev, how}]`) and `summary` the AI's;
+/// `closed_ids_json` and `failed_ids_json` the letters aibd closed and could not; `status` `ok` or
+/// `partial`.
+const TABLES_V7: &str = "
+CREATE TABLE lookbacks (
+    id                TEXT PRIMARY KEY,
+    task              TEXT NOT NULL,
+    run               TEXT NOT NULL,
+    who               TEXT NOT NULL,
+    done_pct          INTEGER NOT NULL,
+    others_now_json   TEXT NOT NULL,
+    others_moved_json TEXT NOT NULL,
+    unread_ids_json   TEXT NOT NULL,
+    adjust            TEXT NOT NULL,
+    suggestions_json  TEXT NOT NULL,
+    no_suggestions    INTEGER NOT NULL,
+    read_json         TEXT NOT NULL,
+    closed_ids_json   TEXT NOT NULL,
+    failed_ids_json   TEXT NOT NULL,
+    status            TEXT NOT NULL,
+    summary           TEXT NOT NULL,
+    at                TEXT NOT NULL,
+    journaled         INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX lookbacks_of ON lookbacks (task);
+CREATE INDEX lookbacks_by ON lookbacks (who);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -299,6 +340,26 @@ const MARK_COLS: &[&str] = &[
     "since_ms",
     "at",
 ];
+const LOOKBACK_COLS: &[&str] = &[
+    "id",
+    "task",
+    "run",
+    "who",
+    "done_pct",
+    "others_now_json",
+    "others_moved_json",
+    "unread_ids_json",
+    "adjust",
+    "suggestions_json",
+    "no_suggestions",
+    "read_json",
+    "closed_ids_json",
+    "failed_ids_json",
+    "status",
+    "summary",
+    "at",
+    "journaled",
+];
 const SENDBACK_COLS: &[&str] = &[
     "id",
     "project",
@@ -313,7 +374,7 @@ const SENDBACK_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 9] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 10] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -367,6 +428,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 9] = [
         cols: CHECK_COLS,
         key: "ticket = NEW.ticket",
         since: 6,
+    },
+    AppendOnly {
+        table: "lookbacks",
+        cols: LOOKBACK_COLS,
+        key: "id = NEW.id",
+        since: V_LOOKBACKS,
     },
 ];
 
@@ -473,7 +540,16 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_V6)?;
         triggers_of(tx, 6)?;
     }
+    if from < V_LOOKBACKS {
+        lookbacks_step(tx)?;
+    }
     Ok(())
+}
+
+/// [`V_LOOKBACKS`] (FLOW 3.2.3): the `lookbacks` table and its three triggers, nothing else.
+fn lookbacks_step(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(TABLES_V7)?;
+    triggers_of(tx, V_LOOKBACKS)
 }
 
 /// The time now as the file writes times (UTC, milliseconds).
@@ -525,14 +601,17 @@ pub enum FlowTable {
     Steps,
     /// The person's 「不對」 (version 5).
     SendBacks,
+    /// A seat's 回頭看單 (version 7).
+    Lookbacks,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 4] = [
+    pub const ALL: [FlowTable; 5] = [
         FlowTable::Projects,
         FlowTable::Tickets,
         FlowTable::Steps,
         FlowTable::SendBacks,
+        FlowTable::Lookbacks,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -541,6 +620,7 @@ impl FlowTable {
             FlowTable::Tickets => "tickets",
             FlowTable::Steps => "steps",
             FlowTable::SendBacks => "item_sendbacks",
+            FlowTable::Lookbacks => "lookbacks",
         }
     }
 }
@@ -938,6 +1018,34 @@ pub struct ResourceMark {
     pub need: i64,
     pub free: Option<i64>,
     pub since_ms: i64,
+    pub at: String,
+}
+
+/// A 回頭看 sheet's status: every letter closed, or some not (the fifth cell is not passed).
+pub const LOOKBACK_OK: &str = "ok";
+pub const LOOKBACK_PARTIAL: &str = "partial";
+
+/// One row of `lookbacks` (version 7, FLOW 3.2.3): a 回頭看單 as aibd took it. The `*_json`
+/// fields are JSON text as aibd wrote them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookbackRow {
+    pub id: String,
+    pub task: String,
+    pub run: String,
+    pub who: String,
+    pub done_pct: i64,
+    pub others_now_json: String,
+    pub others_moved_json: String,
+    pub unread_ids_json: String,
+    pub adjust: String,
+    pub suggestions_json: String,
+    pub no_suggestions: bool,
+    pub read_json: String,
+    pub closed_ids_json: String,
+    pub failed_ids_json: String,
+    /// [`LOOKBACK_OK`] or [`LOOKBACK_PARTIAL`].
+    pub status: String,
+    pub summary: String,
     pub at: String,
 }
 
@@ -1500,6 +1608,41 @@ fn sendback_from(r: &Row<'_>) -> rusqlite::Result<SendBackRow> {
         told: told != 0,
         at: r.get(9)?,
     })
+}
+
+const LOOKBACK_SELECT: &str = "SELECT id, task, run, who, done_pct, others_now_json, \
+    others_moved_json, unread_ids_json, adjust, suggestions_json, no_suggestions, read_json, \
+    closed_ids_json, failed_ids_json, status, summary, at FROM lookbacks";
+
+fn lookback_from(r: &Row<'_>) -> rusqlite::Result<LookbackRow> {
+    let no: i64 = r.get(10)?;
+    Ok(LookbackRow {
+        id: r.get(0)?,
+        task: r.get(1)?,
+        run: r.get(2)?,
+        who: r.get(3)?,
+        done_pct: r.get(4)?,
+        others_now_json: r.get(5)?,
+        others_moved_json: r.get(6)?,
+        unread_ids_json: r.get(7)?,
+        adjust: r.get(8)?,
+        suggestions_json: r.get(9)?,
+        no_suggestions: no != 0,
+        read_json: r.get(11)?,
+        closed_ids_json: r.get(12)?,
+        failed_ids_json: r.get(13)?,
+        status: r.get(14)?,
+        summary: r.get(15)?,
+        at: r.get(16)?,
+    })
+}
+
+fn lookbacks_where(c: &Connection, col: &str, value: &str) -> rusqlite::Result<Vec<LookbackRow>> {
+    let mut st = c.prepare(&format!(
+        "{LOOKBACK_SELECT} WHERE {col} = ?1 ORDER BY rowid"
+    ))?;
+    let rows = st.query_map(params![value], lookback_from)?;
+    rows.collect()
 }
 
 /// The body hash and answer kept under (who, key), if any (aeb5c L1: per caller).
@@ -2763,6 +2906,75 @@ impl FlowDb {
             Ok(true)
         })
     }
+
+    /// Write a 回頭看單 (FLOW 3.2.3, version 7) and the answer kept under its request's key in
+    /// one transaction (`journaled` 0). The same key and body again: the first answer (a
+    /// `partial` one too), nothing written; another body: `Conflict`.
+    pub fn add_lookback(
+        &self,
+        row: LookbackRow,
+        key: ReqKey,
+        answer: impl FnOnce(&LookbackRow) -> String + Send + 'static,
+    ) -> Result<Wrote<LookbackRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            tx.execute(
+                "INSERT INTO lookbacks (id, task, run, who, done_pct, others_now_json,
+                    others_moved_json, unread_ids_json, adjust, suggestions_json, no_suggestions,
+                    read_json, closed_ids_json, failed_ids_json, status, summary, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                    ?17)",
+                params![
+                    row.id,
+                    row.task,
+                    row.run,
+                    row.who,
+                    row.done_pct,
+                    row.others_now_json,
+                    row.others_moved_json,
+                    row.unread_ids_json,
+                    row.adjust,
+                    row.suggestions_json,
+                    i64::from(row.no_suggestions),
+                    row.read_json,
+                    row.closed_ids_json,
+                    row.failed_ids_json,
+                    row.status,
+                    row.summary,
+                    row.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// A 回頭看單 by its id.
+    pub fn lookback(&self, id: &str) -> Result<Option<LookbackRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{LOOKBACK_SELECT} WHERE id = ?1"),
+            params![id],
+            lookback_from,
+        )
+        .optional()?)
+    }
+
+    /// A task's 回頭看單, in the order handed in (`partial` and `ok` both).
+    pub fn lookbacks_of(&self, task: &str) -> Result<Vec<LookbackRow>> {
+        let c = self.read()?;
+        Ok(lookbacks_where(&c, "task", task)?)
+    }
+
+    /// Every 回頭看單 `who` handed in, in the order handed in.
+    pub fn lookbacks_by(&self, who: &str) -> Result<Vec<LookbackRow>> {
+        let c = self.read()?;
+        Ok(lookbacks_where(&c, "who", who)?)
+    }
 }
 
 impl Drop for FlowDb {
@@ -3947,9 +4159,18 @@ mod tests {
         DROP TRIGGER resource_marks_no_update; DROP TRIGGER resource_marks_no_delete;
         DROP TRIGGER resource_marks_no_reuse; DROP TABLE resource_marks;";
 
+    /// Version 6's table, and what came after it ([`DROP_LOOKBACKS`]'s): a file put back
+    /// before version 6 has neither.
     const DROP_V6: &str = "
         DROP TRIGGER ticket_checks_no_update; DROP TRIGGER ticket_checks_no_delete;
-        DROP TRIGGER ticket_checks_no_reuse; DROP TABLE ticket_checks;";
+        DROP TRIGGER ticket_checks_no_reuse; DROP TABLE ticket_checks;
+        DROP TRIGGER lookbacks_no_update; DROP TRIGGER lookbacks_no_delete;
+        DROP TRIGGER lookbacks_no_reuse; DROP TABLE lookbacks;";
+
+    /// [`V_LOOKBACKS`]'s table alone (FLOW 3.2.3).
+    const DROP_LOOKBACKS: &str = "
+        DROP TRIGGER lookbacks_no_update; DROP TRIGGER lookbacks_no_delete;
+        DROP TRIGGER lookbacks_no_reuse; DROP TABLE lookbacks;";
 
     fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
         ResourceMark {
@@ -4316,5 +4537,95 @@ mod tests {
             2,
             "reason: rows_lost"
         );
+    }
+
+    fn lookback_row(id: &str, status: &str) -> LookbackRow {
+        LookbackRow {
+            id: id.into(),
+            task: "i1".into(),
+            run: "task:i1".into(),
+            who: "seat_a".into(),
+            done_pct: 50,
+            others_now_json: "[]".into(),
+            others_moved_json: "[]".into(),
+            unread_ids_json: "[\"m1\"]".into(),
+            adjust: "不用改,因為別席沒動到這裡".into(),
+            suggestions_json: "[]".into(),
+            no_suggestions: true,
+            read_json: "[{\"id\":\"m1\",\"rev\":2,\"how\":\"回了\"}]".into(),
+            closed_ids_json: "[\"m1\"]".into(),
+            failed_ids_json: "[]".into(),
+            status: status.into(),
+            summary: "這一格做完了,下一個任務照原計畫做".into(),
+            at: "2026-12-11T09:00:00.000Z".into(),
+        }
+    }
+
+    /// FLOW 3.2.3 §2: a 回頭看單 is written once with its key; the same key gives the first
+    /// answer and writes nothing; a row is never changed or deleted, only marked journaled.
+    #[test]
+    fn a_lookback_is_written_once_and_only_marked_journaled_after() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        let k = || key("lb1", "h1");
+        let w = db
+            .add_lookback(lookback_row("dfl_1", LOOKBACK_PARTIAL), k(), |r| r.id.clone())
+            .expect("write");
+        assert!(matches!(w, Wrote::New(_)), "reason: not_written");
+        let again = db
+            .add_lookback(lookback_row("dfl_2", LOOKBACK_OK), k(), |r| r.id.clone())
+            .expect("again");
+        assert!(
+            matches!(again, Wrote::Replayed(ref a) if a == "dfl_1"),
+            "reason: key_not_kept {again:?}"
+        );
+        let rows = db.lookbacks_of("i1").expect("read");
+        assert_eq!(rows.len(), 1, "reason: written_twice");
+        assert_eq!(rows[0], lookback_row("dfl_1", LOOKBACK_PARTIAL));
+        assert_eq!(db.lookbacks_by("seat_a").expect("by").len(), 1);
+        assert!(db.lookback("dfl_1").expect("one").is_some());
+        let un = db.unjournaled().expect("unjournaled");
+        assert!(un.iter().any(|u| u.table == FlowTable::Lookbacks && u.id == "dfl_1"));
+        assert!(db.mark_journaled(FlowTable::Lookbacks, "dfl_1".into()).expect("mark"));
+        drop(db);
+        let c = raw(&p);
+        assert!(refused(c.execute("UPDATE lookbacks SET status = 'ok'", [])));
+        assert!(refused(c.execute("UPDATE lookbacks SET journaled = 0", [])));
+        assert!(refused(c.execute("DELETE FROM lookbacks", [])));
+        assert!(refused(c.execute(
+            "INSERT OR REPLACE INTO lookbacks SELECT * FROM lookbacks",
+            []
+        )));
+    }
+
+    /// FLOW 3.2.3 §2 ([`V_LOOKBACKS`] its own step): a file one version before, with rows, is
+    /// brought up with `lookbacks` and nothing else changed; its rows stay as they were.
+    #[test]
+    fn a_file_before_lookbacks_gets_the_table_and_keeps_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        let before = db.item("i1").expect("read").expect("item");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_LOOKBACKS).expect("drop");
+        c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
+            .expect("back one");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "lookbacks"), LOOKBACK_COLS);
+        assert_eq!(
+            db.item("i1").expect("read").expect("item"),
+            before,
+            "reason: rows_changed"
+        );
+        assert!(db.lookbacks_of("i1").expect("read").is_empty());
     }
 }

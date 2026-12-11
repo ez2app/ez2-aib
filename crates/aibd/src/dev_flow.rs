@@ -27,7 +27,7 @@
 
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
-use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED};
+use aib_core::flowrec::event::{LOOKBACK, PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED};
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
 use axum::extract::Path as UrlPath;
@@ -245,6 +245,25 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "at": b.at,
             });
             let ev = flow_event(row.table, &b.id, &b.project, SENT_BACK, &b.at, payload);
+            Ok(Some(ev))
+        }
+        // 3.2.3: a 回頭看單, ids, status and the done share only (the AI's words stay in the file)
+        FlowTable::Lookbacks => {
+            let Some(l) = db.lookback(&row.id)? else {
+                return Ok(None);
+            };
+            let Some(item) = db.item(&l.task)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": item.project,
+                "item_id": l.task,
+                "lookback_id": l.id,
+                "status": l.status,
+                "done_pct": l.done_pct,
+                "at": l.at,
+            });
+            let ev = flow_event(row.table, &l.id, &item.project, LOOKBACK, &l.at, payload);
             Ok(Some(ev))
         }
     }

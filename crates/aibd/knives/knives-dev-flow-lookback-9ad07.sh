@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# AI Dev Flow 3.2.3 回頭看 (FLOW 3.2.3 做法 r4; aeb5c r3 L1, r4; 18992 r2 N1): the fifth cell's
+# sheet (crates/aibd/src/dev_flow_lookback.rs), the claim held by letters not closed
+# (crates/aibd/src/dev_flow_steps.rs), the close at a rev (crates/aibd/src/messages.rs), the act's
+# table (crates/aibd/src/dev_flow_api.rs) and the table `lookbacks` (crates/aib-store/src/flow.rs);
+# each walked from the start in dev_flow_api's tests (mod lookback) or flow's. Each knife breaks
+# one rule and must turn its own test red (scripts/knife.py: BITES only when the named test is
+# among the failed); each still builds under RUSTFLAGS=-Dwarnings. Run from the repo root.
+# Picked up by the crate-knives job (job rust, the default), as knives-dev-flow-misdo-9ad07.sh.
+set -euo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
+kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+km() { python3 -I scripts/knife.py crates/aibd/src/messages.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::; }
+
+# LB1 (aeb5c r3 L1 (a), r3 M1) no check of all revs first: a letter changed after it was read is
+# closed around (the first one closed, the changed one failed: read_partial, not read_stale)
+kl '    if !stale.is_empty() {' \
+   '    if false && !stale.is_empty() {' \
+   a_letter_changed_after_it_was_read_closes_nothing
+# LB2 (aeb5c r3 L1 (b)) the close takes the rev now, not the one the AI gave: a letter changed
+# between the check and its close is closed anyway (ok, not read_partial)
+kl 'match inbox.close(seat, &l.id, l.rev, &why) {' \
+   'match inbox.close(seat, &l.id, inbox.open(seat).ok().and_then(|v| v.into_iter().find(|x| x.id == l.id)).map_or(l.rev, |x| x.rev), &why) {' \
+   a_letter_changed_while_the_sheet_closes_leaves_a_partial_row
+# LB3 (messages.rs, the same rule one floor down) seat_done's close at a rev does not compare it
+km '    if row.rev != rev {' \
+   '    if false && row.rev != rev {' \
+   a_letter_changed_while_the_sheet_closes_leaves_a_partial_row
+# LB4 (r4 M3) a queued letter is not made ready before its rev is taken: the rev in the words is
+# one a close cannot take
+kl 'if l.read {' \
+   'if true {' \
+   the_rev_in_the_words_is_the_one_the_sheet_closes_at
+# LB5 (r4 M1) a how that is not one line gets past the check of all: the first letter is closed
+kl 'let bad_how = b.read.iter().find(|l| !how_ok(id, &l.how))?;' \
+   'let bad_how = b.read.iter().find(|l| false && !how_ok(id, &l.how))?;' \
+   a_how_that_is_not_one_line_closes_nothing
+# LB6 (18992 r2 N1, R26 one way) the person's, system:next's and system:flow's letters count as
+# unread
+kl '    from.starts_with("seat:") && from != me' \
+   '    from != me' \
+   the_persons_and_the_systems_letters_are_not_unread_and_hold_no_claim
+# LB7 (R26 the other way) another seat's letter does not count: nothing is named missing
+kl '    from.starts_with("seat:") && from != me' \
+   '    from.starts_with("seat:") && from != me && false' \
+   every_letter_is_named_and_each_is_closed_with_its_own_reason
+# LB8 (§6 4) a sheet that leaves a letter out is taken (only the extra ones refused)
+kl '    if !missing.is_empty() || !extra.is_empty() || named_set.len() != named.len() {' \
+   '    if !extra.is_empty() || named_set.len() != named.len() {' \
+   every_letter_is_named_and_each_is_closed_with_its_own_reason
+# LB9 (§6 5) a letter after the sheet does not hold the next claim
+kd '        if open.is_empty() {' \
+   '        if true || open.is_empty() {' \
+   a_letter_after_the_sheet_holds_the_next_claim
+# LB10 (§6 6) any seat hands in a sheet on another's task
+kl '    if !writers.iter().any(|w| w == seat) {' \
+   '    if false && !writers.iter().any(|w| w == seat) {' \
+   only_the_writer_hands_in_a_sheet_at_the_fifth_cell
+# LB11 (§6 6) a sheet on a task not at the fifth cell is taken
+kl '    if cell.as_deref() != Some(LOOKBACK) {' \
+   '    if false && cell.as_deref() != Some(LOOKBACK) {' \
+   only_the_writer_hands_in_a_sheet_at_the_fifth_cell
+# LB12 (§6 6) the act is the page's too: who_may says it is not the seat's only
+ka 'FlowAct::LookbackSubmit => WhoMay::SeatOnly, // 3.2.3' \
+   'FlowAct::LookbackSubmit => WhoMay::PageAndSeat, // 3.2.3' \
+   only_the_page_plans_names_and_gives_a_verdict
+# LB13 (§6 3) an empty adjust is taken
+kl '    if b.adjust.trim().is_empty() {' \
+   '    if false && b.adjust.trim().is_empty() {' \
+   adjust_is_required_and_others_moved_counts_from_the_last_look_back
+# LB14 (§6 3) others_moved counts from the first claim every time, not from the last look back
+kl '    if let Some(l) = last {' \
+   '    if let Some(l) = last.filter(|_| false) {' \
+   adjust_is_required_and_others_moved_counts_from_the_last_look_back
+# LB15 (r2 L3) suggestions and no_suggestions both, or neither, are taken
+kl 'b.suggestions.is_empty() != b.no_suggestions' \
+   'b.suggestions.is_empty() != b.no_suggestions && false' \
+   suggestions_or_none_and_a_summary_of_twenty_characters
+# LB16 (r2 L2) a summary of 19 characters is taken
+kl 'pub const SUMMARY_MIN: usize = 20;' \
+   'pub const SUMMARY_MIN: usize = 19;' \
+   suggestions_or_none_and_a_summary_of_twenty_characters
+# LB17 (§6 8, R33) a task put aside counts in the main item's share (20, not 33)
+kl '.filter(|t| t.skip_at.is_none())' \
+   '.filter(|t| { let _ = t; true })' \
+   a_sheet_with_done_pct_is_refused_and_aibd_counts_the_main_items_share
+# LB18 (§6 1, §3) the writer is not given the fifth cell's words
+kd '                self.call.note(seat, &step.prompt, &key);' \
+   '                let _ = (seat, &key);' \
+   the_fifth_cells_words_and_the_sheets_carry_no_word_another_seat_wrote
+# LB19 (r2 L1) the next task is another seat's
+kl '        if writers.iter().any(|s| s == seat) {' \
+   '        if writers.iter().any(|s| s != seat) {' \
+   after_the_sheet_the_next_task_is_the_same_seats_under_the_same_main_item
+# LB20 (§2) the table `lookbacks` has no append-only triggers: a sheet can be changed
+kf '        since: V_LOOKBACKS,' \
+   '        since: V_LOOKBACKS + 1,' \
+   a_lookback_is_written_once_and_only_marked_journaled_after
+# LB21 (§2) a file before version 7 is not given the table
+kf '        lookbacks_step(tx)?;' \
+   '        let _ = lookbacks_step;' \
+   a_file_before_lookbacks_gets_the_table_and_keeps_its_rows
+
+# LB0 the control: a change to a comment only must leave the tests these knives use green (R18)
+python3 -I - crates/aibd/src/dev_flow_lookback.rs <<'PY'
+import subprocess, sys
+f = sys.argv[1]
+old = "// ---- the sheet ----"
+names = [
+    "lookback::the_fifth_cells_words_and_the_sheets_carry_no_word_another_seat_wrote",
+    "lookback::a_sheet_with_done_pct_is_refused_and_aibd_counts_the_main_items_share",
+    "lookback::adjust_is_required_and_others_moved_counts_from_the_last_look_back",
+    "lookback::every_letter_is_named_and_each_is_closed_with_its_own_reason",
+    "lookback::a_letter_changed_after_it_was_read_closes_nothing",
+    "lookback::a_letter_changed_while_the_sheet_closes_leaves_a_partial_row",
+    "lookback::a_how_that_is_not_one_line_closes_nothing",
+    "lookback::the_persons_and_the_systems_letters_are_not_unread_and_hold_no_claim",
+    "lookback::the_rev_in_the_words_is_the_one_the_sheet_closes_at",
+    "lookback::the_same_key_gives_the_partial_answer_again_and_closes_nothing_more",
+    "lookback::a_letter_after_the_sheet_holds_the_next_claim",
+    "lookback::only_the_writer_hands_in_a_sheet_at_the_fifth_cell",
+    "lookback::suggestions_or_none_and_a_summary_of_twenty_characters",
+    "lookback::after_the_sheet_the_next_task_is_the_same_seats_under_the_same_main_item",
+    "only_the_page_plans_names_and_gives_a_verdict",
+]
+orig = open(f, encoding="utf-8").read()
+if orig.count(old) != 1:
+    print("KNIFE LB0 control: pattern not found once; nothing changed"); sys.exit(2)
+try:
+    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
+    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
+                       capture_output=True, text=True)
+finally:
+    open(f, "w", encoding="utf-8").write(orig)
+out = p.stdout + p.stderr
+oks = {ln.split()[1] for ln in out.splitlines()
+       if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith(" ok")}
+ran = sum(1 for n in names if f"dev_flow_api::tests::{n}" in oks)
+ok = p.returncode == 0 and ran == len(names)
+print(f"KNIFE LB0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+sys.exit(0 if ok else 1)
+PY

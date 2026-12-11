@@ -163,18 +163,21 @@ pub mod event {
     pub const ASK: &str = "dev_flow.ask";
     /// The person's 「不對」: the task goes back to its writer (FLOW 甲段其餘 §E, 6.1).
     pub const SENT_BACK: &str = "dev_flow.item.sent_back";
+    /// A seat's 回頭看單 taken at the fifth cell, `ok` or `partial` (FLOW 3.2.3).
+    pub const LOOKBACK: &str = "dev_flow.lookback";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 10] = [
+    pub const ALL: [&str; 11] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
         REVIEW_DONE,
         ASK,
         SENT_BACK,
+        LOOKBACK,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,
