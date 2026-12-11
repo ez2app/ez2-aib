@@ -6,6 +6,9 @@
 (function () {
   // ---------- 呼叫層(同聯絡中心 api.js:憑證在這個分頁的 sessionStorage,配對交換頁存的) ----------
   const KEY = 'aib.page_credential';
+  // 自訂畫面「看改好的」分頁(usercss.js 看網址 ?look=draft):只能看。除了讀自訂畫面狀態,寫入一律不送(afb95:預覽頁不能送字或核准)
+  const CSU = (typeof window !== 'undefined' && window.AIB_USER_CSS) || { builtin: false, look: false, state: 'none', why: '', pair() {} };
+  const LOOK = CSU.look === true;
   // aibd 頁面的 CSP 是 style-src 'self':HTML 裡寫的 style 屬性一律被擋(動畫延遲、進度、線色都會失效)。
   // 畫面一律寫 data-sty="…",元素一放進頁面就用 CSSOM 套上(CSP 允許程式設 style)
   function applySty(root) {
@@ -26,6 +29,7 @@
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
   async function call(method, path, body, opt) {
+    if (LOOK && method !== 'GET' && !(path === '/api/v1/act' && body && body.type === 'web_state')) throw new ApiError(0, 'look_only', '這是預覽頁,只能看');
     const h = { Accept: 'application/json' };
     const t = token();
     if (t) h.Authorization = 'Bearer ' + t;
@@ -2039,10 +2043,10 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: 'AIB 多 AI 工作區', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', you: '你', crown: '王冠', crown_auto: '輪播', crown_king: '國王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）', tl_end: '回到最新 ↓' },
-    en: { brand: 'AIB Multi-AI Workspace', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', you: 'You', crown: 'Crown', crown_auto: 'Rotate', crown_king: 'King', crown_queen: 'Queen', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)', tl_end: 'Back to latest ↓' },
-    ja: { brand: 'AIB マルチAIワークスペース', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', you: 'あなた', crown: '王冠', crown_auto: '交互に表示', crown_king: '王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）', tl_end: '最新へ戻る ↓' },
-    ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', you: '나', crown: '왕관', crown_auto: '번갈아 보기', crown_king: '왕', crown_queen: '여왕', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)', tl_end: '최신으로 ↓' },
+    'zh-TW': { brand: 'AIB 多 AI 工作區', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', you: '你', crown: '王冠', crown_auto: '輪播', crown_king: '國王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', sub_my: '自訂', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）', tl_end: '回到最新 ↓' },
+    en: { brand: 'AIB Multi-AI Workspace', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', you: 'You', crown: 'Crown', crown_auto: 'Rotate', crown_king: 'King', crown_queen: 'Queen', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', sub_my: 'Custom', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)', tl_end: 'Back to latest ↓' },
+    ja: { brand: 'AIB マルチAIワークスペース', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', you: 'あなた', crown: '王冠', crown_auto: '交互に表示', crown_king: '王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', sub_my: 'カスタム', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）', tl_end: '最新へ戻る ↓' },
+    ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', you: '나', crown: '왕관', crown_auto: '번갈아 보기', crown_king: '왕', crown_queen: '여왕', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', sub_my: '사용자 지정', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)', tl_end: '최신으로 ↓' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   // 版本號提示片 1(Andy 11-30;DESIGN-update-notice-08de5 r1):滑到或鍵盤停在左上品牌字顯示這台 AIB 的版本。品牌字外觀不改;版本沒讀到或形狀不對就不出提示
@@ -2247,8 +2251,8 @@
   const SUB_TABS = ['on', 'off', 'dl'];
   S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.includes(v) ? v : 'host'; } catch (e) { return 'host'; } })();
   S.extTab = S.extTab || 'on'; S.thTab = S.thTab || 'on'; S.skTab = S.skTab || 'on';
-  function subTabsHtml(kind, cur) {
-    return `<div class="fsubtabs">${SUB_TABS.map((k) => `<button type="button" class="ct ${cur === k ? 'on' : ''}" data-fsub="${kind}:${k}">${esc(uiW('sub_' + k))}</button>`).join('')}</div>`;
+  function subTabsHtml(kind, cur, more) {
+    return `<div class="fsubtabs">${SUB_TABS.concat(more || []).map((k) => `<button type="button" class="ct ${cur === k ? 'on' : ''}" data-fsub="${kind}:${k}">${esc(uiW('sub_' + k))}</button>`).join('')}</div>`;
   }
   function funcHtml() {
     const fold = lFold('host');
@@ -2282,8 +2286,9 @@
   }
   function themeHtml() {
     const cur = S.theme || 'gold', sub = S.thTab || 'on', grid = typeof ivGet === 'function' && ivGet('theme') === 'grid';
-    const tabs = subTabsHtml('thTab', sub);
+    const tabs = subTabsHtml('thTab', sub, ['my']);
     const bar = `<div class="thh"><b>佈景</b>${typeof ivHtml === 'function' ? ivHtml('theme') : ''}</div>`;
+    if (sub === 'my') return tabs + csHtml(); // 自訂畫面(甲:user.css)
     if (sub === 'dl') return tabs + bar + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
     const list = sub === 'on' ? THEMES : [];
     const built = list.length ? (grid ? `<div class="${ivGridCls('theme')}">${list.map(([k, n]) => `<div class="iccell${cur === k ? ' on' : ''}"><button type="button" class="icopen" data-theme="${k}" aria-pressed="${cur === k}">${typeof icIcon === 'function' ? icIcon({ icon: 'brush' }, 'theme', n, true) : `<i class="thdot ${k}"></i>`}<b class="ict1">${esc(n)}</b><span class="ics1">${cur === k ? '使用中' : '內建佈景'}</span></button></div>`).join('')}</div>` : `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>`) : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>';
@@ -2292,6 +2297,98 @@
     const yc = typeof youCrown === 'function' ? youCrown() : '', crownRow = sub === 'on' && yc ? `<div class="hrow ycrown"><span class="hn">${youBadge()} ${esc(uiW('crown'))}</span><span class="hv">${['auto', 'king', 'queen'].map((k) => `<button type="button" class="k sm2" data-youcrown="${k}" aria-pressed="${yc === k}">${esc(uiW('crown_' + k))}</button>`).join('')}</span></div>` : '';
     return tabs + bar + built + extra + crownRow + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
+  // ---------- 自訂畫面(DECISION-custom-screen-5b560-1211 甲;SPEC-custom-screen-39ac5-1211 r1;畫面照 VIEW r2)----------
+  // 佈景 →「自訂」分頁三區:① 跟 AI 說想怎麼改 ② 看改好的、套用 / 不要 ③ 版本(只增不刪)。只改樣式 user.css,功能照常。
+  // aibd:web_state 讀;web_apply / web_discard / web_restore {to} 寫(都先封存、不刪檔);web_design_open 開畫面設計席(工作夾、權限、第一句由 aibd 定)。
+  // 寫入一律走 fingerAct:要不要本人指紋由 aibd 決定,頁面不猜。/__builtin/ 也放「一鍵回內建」(樣式弄壞時從這裡回得來)。
+  const CS_WISH = ['左欄窄一點', '換深藍色', '字放大', '隱藏用不到的按鈕'];
+  const CS_REFUSED = { import: '樣式裡有 @import(匯入別的檔)', 'font-face': '樣式裡有 @font-face(外部字型)', font_face: '樣式裡有 @font-face(外部字型)', escaped_at_rule: '樣式裡有跳脫寫法的 @ 規則' };
+  S.cs = S.cs || { st: undefined, busy: '', msg: '', bad: false, wish: '', keys: {}, seat: '' };
+  const csTime = (iso) => { const p = tparts(Date.parse(String(iso || ''))); return p ? p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : ''; };
+  const csVer = (v) => (v && Number.isInteger(v.n) && v.n > 0 ? 'v' + v.n : String((v && v.name) || '').split('-')[0]);
+  // aibd 還沒有這幾支(001c4 做)⇒ 看 version.acts 有才讀、才畫鈕、才送;沒有就說要等 AIB 更新
+  const csCan = (t) => hasAct(t) === true;
+  function csLoad() {
+    if (!csCan('web_state')) return Promise.resolve();
+    if (S.cs.st === null || S.cs.loading) return Promise.resolve(); // 讀壞過一次不再自己重讀
+    S.cs.loading = true;
+    return act('web_state', {}).finally(() => { S.cs.loading = false; }).then((r) => { S.cs.st = r && typeof r === 'object' ? r : null; renderSoft(); })
+      .catch((e) => { if (S.cs.st === undefined) S.cs.st = null; S.cs.msg = '讀不到自訂畫面的狀態:' + String((e && (e.reason || e.code)) || e); S.cs.bad = true; renderSoft(); });
+  }
+  // 現在是不是你的畫面:aibd 說的為準(state.current.kind)
+  const csMine = () => !!(S.cs.st && S.cs.st.current && S.cs.st.current.kind === 'user');
+  function csWarns() {
+    const st = S.cs.st || {}, cur = st.current || {}, out = [];
+    const why = (CSU.state === 'refused' && CSU.why) || st.refused || '';
+    if (why) out.push((CS_REFUSED[why] || '樣式不能用') + ',整份沒套用,現在是內建畫面。請 AI 拿掉後再按「看改好的」。');
+    const now = st.aib || (S.version && S.version.version) || '';
+    if (csMine() && cur.aib && now && cur.aib !== now) out.push('AIB 更新了(套用時 ' + cur.aib + ',現在 ' + now + '):有些地方可能對不上。按「一鍵回內建」或叫 AI 再改。');
+    return out.map((w) => `<div class="pvwarn cswarn">${esc(w)}</div>`).join('');
+  }
+  function csHtml() {
+    const C = S.cs;
+    const can = hasAct('web_state');
+    if (can === false) return '<div class="apin">這版 AIB 還沒有自訂畫面(要等 AIB 更新)</div>';
+    if (can === null || C.st === undefined) { if (can) csLoad(); return '<div class="apin">讀取中…</div>'; }
+    if (C.st === null) return '<div class="pvwarn">' + esc(C.msg || '讀不到自訂畫面的狀態') + '</div>';
+    const st = C.st, cur = st.current || {}, dr = st.draft || {}, mine = csMine(), busy = !!C.busy, D = (on, t) => (busy || !on || !csCan(t) ? ' disabled' : '');
+    const msg = C.msg ? `<div class="${C.bad ? 'pvwarn' : 'apin'} csmsg" role="status">${esc(C.msg)}</div>` : '';
+    const head = `<div class="cscard csrow"><div class="grow"><b>現在顯示:</b><span class="csbadge${mine ? ' u' : ''}">${mine ? '你的畫面 ' + esc(csVer(cur)) : '內建畫面'}</span>`
+      + `<div class="cssub">${mine && cur.at ? esc(csTime(cur.at)) + ' 改的 · ' : ''}只改這台電腦的樣式,不用等審查;重新整理就生效</div></div>`
+      + `<button type="button" class="k" data-cs="look-builtin">預覽內建畫面</button><button type="button" class="k" data-cs="builtin"${D(mine, 'web_restore')}>一鍵回內建</button></div>`;
+    const one = `<div class="cscard"><b>① 跟 AI 說你想怎麼改</b><div class="cssub">畫面設計席只開「對話、寫程式、自己資料夾」,沒有指令和主機權限;只改樣式,功能全照常</div>`
+      + `<div class="csrow"><input type="text" class="csinp" data-cswish maxlength="500" placeholder="例:左欄窄一點、整體換深藍色、字放大一號" value="${esc(C.wish)}" aria-label="想怎麼改"><button type="button" class="k on" data-cs="open"${D(true, 'web_design_open')}>${C.busy === 'open' ? '開席中…' : '開始改'}</button></div>`
+      + `<div class="csrow cschips">${CS_WISH.map((w) => `<button type="button" class="k sm2" data-cschip="${esc(w)}">${esc(w)}</button>`).join('')}</div>`
+      + (C.seat ? `<div class="csrow"><button type="button" class="k sm2" data-cs="go">到畫面設計席</button></div>` : '') + '</div>';
+    const ready = !!(dr.exists && dr.changed);
+    const two = `<div class="cscard"><b>② 看看改好的</b><div class="cssub">${ready ? '滿意按「套用」;不滿意按「不要」,畫面不會變' : 'AI 還沒改好:它說「好了」再來看'}${ready && dr.at ? ' · 草稿 ' + esc(csTime(dr.at)) : ''}</div>`
+      + `<div class="csrow"><button type="button" class="k" data-cs="look-now">看現在(新分頁)</button><button type="button" class="k" data-cs="look-draft"${D(ready, 'web_state')}>看改好的(新分頁)</button><span class="grow"></span>`
+      + `<button type="button" class="k" data-cs="discard"${D(ready, 'web_discard')}>不要</button><button type="button" class="k on" data-cs="apply"${D(ready, 'web_apply')}>${C.busy === 'apply' ? '套用中…' : '套用'}</button></div></div>`;
+    const V = Array.isArray(st.versions) ? st.versions.filter((v) => v && typeof v.name === 'string') : [];
+    const rows = V.map((v) => { const isCur = mine && v.name === cur.name; return `<tr><td>${isCur ? '<span class="csdot"></span>' : ''}${esc(csVer(v))}${isCur ? ' 現在' : v.kept === 'unapplied' ? ' 沒套用' : ''}</td><td>${esc(v.note || '')}</td><td>${esc(csTime(v.at))}</td><td class="r">${isCur ? '—' : `<button type="button" class="k sm2" data-cs="restore" data-csv="${esc(v.name)}"${D(true, 'web_restore')}>換回這版</button>`}</td></tr>`; }).join('');
+    const three = `<div class="cscard"><b>③ 版本</b><div class="cssub">每次套用都留一版;舊版封存不刪</div><table class="cstab"><tr><th>版本</th><th>內容</th><th>時間</th><th class="r"></th></tr>${rows}`
+      + `<tr><td>${mine ? '' : '<span class="csdot"></span>'}內建${mine ? '' : ' 現在'}</td><td>AIB 原本的畫面</td><td>跟著 AIB 更新</td><td class="r">${mine ? `<button type="button" class="k sm2" data-cs="builtin"${D(true, 'web_restore')}>換回這版</button>` : '—'}</td></tr></table></div>`;
+    const note = '<div class="cssub csnote"><span>✔ 改壞了也打得開內建畫面(固定網址 /__builtin/)</span><span>✔ AIB 更新不會蓋掉你的畫面;改版後樣式若對不上,按「一鍵回內建」或叫 AI 再改</span></div>';
+    return csWarns() + msg + head + one + two + three + note;
+  }
+  // 寫入:同一顆鈕再按沿用同一把 idem_key(沒回來前重按不會做兩次);做完換新的
+  async function csWrite(kind, type, body, done) {
+    const C = S.cs; if (C.busy) return;
+    if (!csCan(type)) return;
+    C.busy = kind; C.msg = ''; C.bad = false; render();
+    const k = C.keys[kind] || (C.keys[kind] = idem());
+    try {
+      const r = await fingerAct(type, Object.assign({}, body, { idem_key: k }));
+      delete C.keys[kind];
+      if (r && r.state && typeof r.state === 'object') C.st = r.state;
+      C.msg = done(r || {}); C.bad = false;
+    } catch (e) { delete C.keys[kind]; C.msg = '沒有完成:' + String((e && (e.pageMsg || e.reason || e.code)) || e); C.bad = true; }
+    C.busy = ''; render();
+    csLoad(); // 寫完再讀一次:畫面照 aibd 現況
+  }
+  const csOpenTab = (u) => { try { window.open(u, '_blank'); } catch (e) { /* 擋了彈窗:網址在按鈕旁的說明裡 */ } };
+  function csClick(a, b) {
+    const C = S.cs;
+    if (a === 'look-builtin') return csOpenTab('/__builtin/');
+    if (a === 'look-now') return csOpenTab('/');
+    if (a === 'look-draft') return csOpenTab('/?look=draft');
+    if (a === 'mine') { location.assign('/'); return; }
+    if (a === 'go') { if (C.seat && typeof seatById === 'function' && seatById(C.seat)) { S.mode = C.seat; render(); } return; }
+    if (a === 'open') return csWrite('open', 'web_design_open', { wish: String(C.wish || '').trim().slice(0, 500) }, (r) => { const st = r.seat || {}; C.seat = String(st.seat_id || ''); C.wish = ''; return '畫面設計席開好了' + (st.display || st.name ? ':@' + (st.display || st.name) : '') + '。它改好會說「好了」,再按「看改好的」。'; });
+    if (a === 'apply') return csWrite('apply', 'web_apply', {}, (r) => { setTimeout(() => location.reload(), 600); return '套用了' + (r.version ? '(' + csVer(r.version) + ')' : '') + ',重新整理中…'; });
+    if (a === 'discard') return csWrite('discard', 'web_discard', {}, () => '沒套用。AI 那份另存一版,畫面沒變。');
+    if (a === 'restore' && b) return csWrite('restore', 'web_restore', { to: String(b) }, () => { setTimeout(() => location.reload(), 600); return '換回 ' + csVer({ name: b }) + ',重新整理中…'; });
+    if (a === 'builtin') return csWrite('builtin', 'web_restore', { to: 'builtin' }, () => { if (!CSU.builtin) setTimeout(() => location.reload(), 600); return '回到內建畫面了;你的樣式封存成一版,沒刪。'; });
+  }
+  // 頂端條:「看改好的」那頁只能看;/__builtin/ 在你有自己畫面時說清楚,並放一鍵回內建
+  function csBar() {
+    if (CSU.look) return '<div class="pvwarn csbar" role="status"><b>這是預覽:改好的樣子。</b>這一頁只能看,不能送字或核准;看完關掉這個分頁,回原來那頁按「套用」或「不要」。</div>';
+    if (!CSU.builtin || S.pair) return '';
+    if (S.cs.st === undefined) { csLoad(); return ''; } // /__builtin/:讀一次,你有自己的畫面才出這條
+    if (!csMine()) return '';
+    return `<div class="pvwarn csbar" role="status">這是內建畫面,不套你的樣式(你的畫面 ${esc(csVer(S.cs.st.current))})。<button type="button" class="k sm2" data-cs="mine">回到你的畫面</button><button type="button" class="k sm2" data-cs="builtin"${S.cs.busy || !csCan('web_restore') ? ' disabled' : ''}>一鍵回內建</button></div>`;
+  }
+  // ---------- 自訂畫面 end ----------
   // Andy 11-27 22:0x:Skill 要「新增」,每個技能能 編輯 / 啟用 / 關閉 / 刪除(DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ)
   // 名字 / 說明 / 全文是別人寫得到的字(同帳號程式、git pull 進來的改動)⇒ 一律 esc / textContent / .value,不當 HTML、不轉 Markdown
   // 寫入(存 / 啟用 / 關閉 / 刪除)每次都走本人驗證;存之前頁面先算內文 sha256 前 8,跟驗證卡上的對照
@@ -9278,6 +9375,11 @@
     seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在設定的權限繼續跑']]],
     seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b, [[srW('kModel'), String(b.model), true]])) || ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
     seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b, [[srW('kNote'), fpWhen(b.handoff_at)]])) || ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
+    // 自訂畫面(DECISION-custom-screen 甲):aibd 要指紋時卡上的字
+    web_design_open: (b) => ['開「畫面設計」夥伴', [['權限', '對話、寫程式、自己資料夾(沒有指令、主機、上網)'], ['工作夾', '草稿樣式夾(只改 user.css)'], ['想怎麼改', String(b.wish || '(沒寫)'), true]]],
+    web_apply: () => ['套用改好的畫面樣式', [['先做', '現在的樣式封存一版,不刪']]],
+    web_discard: () => ['不要這次改的畫面樣式', [['AI 那份', '另存一版「沒套用」,不刪']]],
+    web_restore: (b) => [b.to === 'builtin' ? '回到內建畫面' : '換回畫面樣式 ' + String(b.to || ''), [['先做', '現在的樣式封存一版,不刪']]],
     repo_register: (b) => ['登記程式倉 ' + b.name, [['倉', b.path], ['之後', '開夥伴只用名字,不再填路徑']]],
     // 08de5 win4 A11 / pa2:系統窗是「品牌 · 人格編號 · (完全權限,不帶倉 ·)名截 8」⇒ 卡也先品牌、人格編號、權限,人格名在後截 8
     seat_open: (b) => ['開一位' + (FP_MODE[b.mode] || b.mode) + '的夥伴', [['品牌', b.provider], ['人格', b.persona_uid], ['權限', FP_MODE[b.mode] === '完全權限' ? '完全權限:跟你本人一樣' + (b.repo ? '' : ',不帶倉') : b.mode === 'host' ? '管理主機:危險程度高' : b.mode === 'site' ? '管理網站:危險程度高(推程式另外開窗)' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work'], ['人格名', fpCut(((personas().find(([u]) => u === b.persona_uid) || [])[1]) || '', FP_NAME_SHOWN)], ['倉', b.repo || '系統新開的資料夾'], ['可管的網站', Array.isArray(b.sites) && b.sites.length ? b.sites.join('、') : '', true], ['可管的主機', Array.isArray(b.hosts) && b.hosts.length ? b.hosts.map((id) => ((S.hs && S.hs.list) || []).find((h) => h.id === id) || { name: id }).map((h) => h.name).join('、') + ';代連 = 交出 shell' : '', true], ['權限模板', b.tpl_uid ? (ptOf(b.tpl_uid) ? '底 ' + (FP_MODE[ptOf(b.tpl_uid).base] || ptOf(b.tpl_uid).base) + ' · 模板 ' + fpCut(ptOf(b.tpl_uid).name, FP_NAME_SHOWN) + ':' + ptWords(ptItems(ptOf(b.tpl_uid).items)) : b.tpl_uid) : '', true]]],
@@ -13601,6 +13703,7 @@
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (pressHold()) return; // 按住一顆鈕時不換掉它
+    CSU.pair(!!S.pair); // 配對畫面不套用戶樣式
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
@@ -14105,6 +14208,8 @@
     const mktB = x.closest('[data-mktinst]'); if (mktB) return mktInstall(mktB.dataset.mktinst);
     if (x.closest('[data-tierreload]')) { S.tier = null; return tierLoad(); }
     const tierB = x.closest('[data-tierpick]'); if (tierB) return tierPick(tierB.dataset.tierpick);
+    { const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }
+    { const b = x.closest('[data-cschip]'); if (b) { const w = S.cs.wish ? S.cs.wish.replace(/[、,，\s]+$/, '') + '、' : ''; S.cs.wish = (w + b.dataset.cschip).slice(0, 500); return render(); } }
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
     const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
@@ -14678,6 +14783,7 @@
   el.addEventListener('drop', (e) => { const r = e.target.closest && e.target.closest('[data-arrow]'), f = arKey(S.arDrag), t = r && arKey(r.dataset.arrow); S.arDrag = null; if (!f || !t || f.pv !== t.pv) return; e.preventDefault(); arMove(f.pv, f.id, arAccts(t.pv).L.map((a) => a.id).indexOf(t.id)); });
   el.addEventListener('dragend', () => { S.arDrag = null; });
   el.addEventListener('input', (e) => {
+    if (e.target.dataset && 'cswish' in e.target.dataset) { S.cs.wish = e.target.value; return; }
     if (e.target.dataset && 'drvwhy' in e.target.dataset) { DRV.why = e.target.value; return; }
     if (e.target.dataset && 'fvq' in e.target.dataset) { CT.favQ = e.target.value; const box = e.target.closest('.ctfavpop'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = ctFavHtml(); const nb = tmp.firstElementChild; for (const n of [...box.querySelectorAll('.fvr,.empty')]) n.remove(); const tail = box.querySelector('.cthf'); for (const n of [...nb.querySelectorAll('.fvr,.empty')]) box.insertBefore(n, tail); } return; }
     if (e.target.dataset && 'fvnewinp' in e.target.dataset) { CT.favNew = e.target.value; return; }
@@ -14950,7 +15056,7 @@
   setInterval(pairHoldPaint, 1000);
   function boot() { S.boot = { at: Date.now() }; bootOpen(); progSet('pair', 'cur'); setTimeout(() => { if (S.boot && PROG.st.pair && PROG.st.pair.s === 'cur') { if (pairHeld()) pairHoldPaint(); else progSet('pair', 'slow', '超過 5 秒:aibd 還沒回配對結果'); } }, 5000); render(); }
   function bootEnd(ok) { S.boot = null; clearTimeout(BOOT.t); if (ok) progDone(); else progClose(); }
-  function bootBar() { return ''; } // 進度在彈窗(§19g / §19h);頁面上不另畫
+  function bootBar() { return csBar(); } // 進度在彈窗(§19g / §19h);頁面上只放自訂畫面那條(預覽頁只能看 / 內建頁回內建)
   let again = false;
   // 519d0 02:03 N1:aibd 換新執行檔後開著的頁面還跑舊的 ws.js ⇒ 每 30 秒看 aibd 有沒有重開(instance_id / started_at),
   // 重開了再比這一頁的 ws.js / ws.css 跟現在送的一不一樣,不一樣才出「重新載入」(只是重開、檔沒變不吵)
