@@ -3666,6 +3666,26 @@ mod tests {
         assert_eq!(check_conclusion(&rows, &c), Err("verdict"));
     }
 
+    // DCN-20 (§3, R2 R15 R24): the page reads on events only, never sends an answer or a
+    // conclusion, and sends outside only through the window with the text's SHA-256.
+    #[test]
+    fn the_page_reads_on_events_and_sends_through_the_window() {
+        let js = include_str!("../../../apps/web/dist/dev-flow-council.js");
+        let html = include_str!("../../../apps/web/dist/dev-flow.html");
+        assert!(html.contains("<script src=\"dev-flow-council.js\" defer></script>"));
+        assert!(!js.contains("setInterval") && !js.contains("setTimeout"), "reason: polls");
+        assert!(!js.contains("innerHTML"), "reason: html_from_words");
+        assert!(!js.contains(ANSWER) && !js.contains(CONCLUDE), "reason: page_answers");
+        for act in [START, REVIEW, COMBO_ADD, SEND_EXTERNAL] {
+            assert!(js.contains(&format!("'{act}'")), "reason: act {act}");
+        }
+        assert!(js.contains("text_sha256: P.got.text_sha256"), "reason: send_blind");
+        assert!(js.contains(
+            "if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"
+        ));
+        assert!(js.contains("|| !P.got.text_sha256;"), "reason: send_with_a_hit");
+    }
+
     // DCN-19 (R32, §2): every page and seat act is the right side's; the act list is fixed.
     #[test]
     fn each_act_is_the_page_s_or_a_seat_s() {
