@@ -6513,6 +6513,103 @@ mod tests {
         assert_eq!(h.versions_kept(), 3);
     }
 
+    /// 一般開發 as read with review cells of lines of 100 characters after 寫做法, lines cut
+    /// from the end, so that the cells as kept (`cells_json`, what 16 KiB counts) are exactly
+    /// `bytes` long.
+    fn cells_of_size(base: &[Value], bytes: usize) -> Vec<Value> {
+        let kept = |cells: &[Value]| {
+            let read = rb::cells_of_body(&json!(cells));
+            let read = read.expect("reason: cells_do_not_read");
+            aib_store::flow::cells_json(&read).len()
+        };
+        let line = |n: &usize| json!({ "text": "x".repeat(*n) });
+        let made = |lines: &[usize]| {
+            let mut cells = base.to_vec();
+            let at = place(&cells, "plan") + 1;
+            for (i, part) in lines.chunks(rb::LINES_MAX).enumerate() {
+                let todo: Vec<Value> = part.iter().map(line).collect();
+                let cell = json!({
+                    "key": format!("review_{i}"),
+                    "kind": "review_self",
+                    "todo": todo,
+                    "rules": [],
+                });
+                cells.insert(at + i, cell);
+            }
+            cells
+        };
+        let mut lines = vec![100];
+        while kept(&made(&lines)) < bytes {
+            lines.push(100);
+        }
+        let mut over = kept(&made(&lines)) - bytes;
+        for n in lines.iter_mut().rev() {
+            let cut = over.min(*n - 1);
+            *n -= cut;
+            over -= cut;
+        }
+        let cells = made(&lines);
+        assert_eq!(kept(&cells), bytes, "reason: not_that_size");
+        cells
+    }
+
+    /// aeb5c 2.1 碼審 r1 L1 (18992 L3): cells kept in exactly 16 KiB are taken; one byte more
+    /// is 400 rulebook_too_big though under 24 cells (both sides of the bytes' half).
+    #[test]
+    fn sixteen_kib_of_cells_is_taken_and_one_byte_more_is_too_big() {
+        let h = here();
+        let base = h.cells();
+        let most = cells_of_size(&base, rb::CELLS_JSON_MAX);
+        let more = cells_of_size(&base, rb::CELLS_JSON_MAX + 1);
+        assert!(more.len() <= rb::CELLS_MAX, "reason: too_big_by_count");
+        let r = h.page(&rb_edit(1, &more, "b1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "rulebook_too_big".to_owned()),
+            "reason: over_16_kib_taken"
+        );
+        ok(h.page(&rb_edit(1, &most, "b0")));
+        assert_eq!(h.latest(), 2, "reason: 16_kib_not_taken");
+    }
+
+    /// aeb5c 2.1 碼審 r1 N2 (r1 M1, R29: the edges refused): a line with both key and text is
+    /// line_key_or_text, a key no built-in sentence has word_unknown, a kind not one of the nine
+    /// cell_kind_unknown, a cell key of 41 characters cell_key_does_not_read; 40 are taken.
+    #[test]
+    fn a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused() {
+        let h = here();
+        let with = |cell: Value| {
+            let mut cells = h.cells();
+            cells.insert(place(&cells, "plan") + 1, cell);
+            cells
+        };
+        let both = json!({ "key": "review_1", "kind": "review_self",
+            "todo": [{ "key": "ui.devflow.rule.claim.todo1", "text": "x" }] });
+        let word = json!({ "key": "review_1", "kind": "review_self",
+            "todo": [{ "key": "ui.devflow.rule.no_such_line" }] });
+        let kind = json!({ "key": "review_1", "kind": "review_robot", "todo": [] });
+        let long = json!({ "key": format!("review_{}", "a".repeat(34)), "kind": "review_self" });
+        for (n, (cell, want)) in [
+            (both, "line_key_or_text"),
+            (word, "word_unknown"),
+            (kind, "cell_kind_unknown"),
+            (long, "cell_key_does_not_read"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = h.page(&rb_edit(1, &with(cell), &format!("w{n}")));
+            assert_eq!(
+                code(&r),
+                (StatusCode::BAD_REQUEST, want.to_owned()),
+                "{want}"
+            );
+        }
+        assert_eq!(h.latest(), 1, "reason: a_refused_cell_written");
+        let forty = json!({ "key": format!("review_{}", "a".repeat(33)), "kind": "review_self" });
+        ok(h.page(&rb_edit(1, &with(forty), "w40")));
+    }
+
     /// 2.1 §2: 全部回到預設 is a new version whose cells are version 1's; 取消還原 another, the
     /// version before the restore; 取消還原 with no restore before it is 409.
     #[test]

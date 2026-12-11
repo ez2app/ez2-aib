@@ -6,7 +6,7 @@
 # (crates/aib-store/src/flow.rs, version 7). Each knife breaks one rule and must turn its own test
 # red (scripts/knife.py: BITES only when the named test is among the failed); each still builds
 # under RUSTFLAGS=-Dwarnings. Run from the repo root. Picked up by the crate-knives job (job rust,
-# the default), as knives-dev-flow-misdo-9ad07.sh.
+# the default), as knives-dev-flow-rules-9ad07.sh.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
@@ -108,6 +108,26 @@ ks '    let first_cells = builtin_json(BUILTIN_GENERAL);' \
 ks '                    let before = if latest.note == NOTE_RESTORE {' \
    '                    let before = if latest.version > 1 {' \
    two_changes_on_the_same_base_write_one_version
+# DRB23 (aeb5c 2.1 碼審 r1 L1, 18992 L3) the 16 KiB of the cells as kept is not counted: four times it is taken
+kb '    if cells.len() > CELLS_MAX || aib_store::flow::cells_json(cells).len() > CELLS_JSON_MAX {' \
+   '    if cells.len() > CELLS_MAX || aib_store::flow::cells_json(cells).len() > CELLS_JSON_MAX * 4 {' \
+   sixteen_kib_of_cells_is_taken_and_one_byte_more_is_too_big
+# DRB24 (aeb5c 2.1 碼審 r1 N2, r1 M1) a line with both key and text reads as its key
+kb '        (Some(k), None) => Ok(Line::Key(k)),' \
+   '        (Some(k), _) => Ok(Line::Key(k)),' \
+   a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused
+# DRB25 (aeb5c 2.1 碼審 r1 N2) a key no built-in sentence has is taken
+kb '        Line::Key(k) if words(k).is_some() => Ok(()),' \
+   '        Line::Key(k) if words(k).is_some() || !k.is_empty() => Ok(()),' \
+   a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused
+# DRB26 (aeb5c 2.1 碼審 r1 N2) a kind not one of the nine is taken
+kb '    if !KINDS.contains(&c.kind.as_str()) {' \
+   '    if false && !KINDS.contains(&c.kind.as_str()) {' \
+   a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused
+# DRB27 (aeb5c 2.1 碼審 r1 N2, 18992 L4) a cell key of 41 characters is taken
+kb '    (1..=KEY_MAX).contains(&key.len())' \
+   '    (1..=KEY_MAX + 1).contains(&key.len())' \
+   a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused
 
 # DRB0 the control: a change to a comment only must leave every rulebook test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
@@ -130,6 +150,8 @@ names = [
     "ai_lang_takes_the_four_codes_and_is_an_event",
     "the_change_event_carries_the_sha_of_the_kept_text",
     "the_page_reads_the_preview_and_makes_none",
+    "sixteen_kib_of_cells_is_taken_and_one_byte_more_is_too_big",
+    "a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
