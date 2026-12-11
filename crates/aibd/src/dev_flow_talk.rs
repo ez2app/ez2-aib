@@ -2349,4 +2349,27 @@ mod tests {
         let html = include_str!("../../../apps/web/dist/dev-flow.html");
         assert!(html.contains("dev-flow-talk.js"), "reason: talk_page_not_loaded");
     }
+
+    // DDR19 (4.1.2, 18992 r1 M2) a dgrs collector quotes only a post a dgrs seat reads: the
+    // owner's post with this machine's switch off is 403 not_collector, nothing written; on, taken
+    #[test]
+    fn a_dgrs_collector_quotes_only_a_post_it_reads() {
+        let h = here();
+        let p = h.talk(&[A]);
+        h.post("q_p1", THREAD, By::Person, SAID);
+        let dgrs = SeatIs {
+            id: A.to_owned(),
+            dgrs: true,
+        };
+        let b = quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k1");
+        let off = seat_answer(&h.cx(true), &dgrs, &b, h.fresh(TalkAct::PointPut));
+        let forbidden = (StatusCode::FORBIDDEN, "not_collector".to_owned());
+        assert_eq!(code(&off), forbidden, "reason: unread_post_quoted");
+        assert!(h.db.points(&p).expect("points").is_empty(), "reason: point_written");
+        let mut on = h.cx(true);
+        on.dgrs_on = true;
+        let b = quoted(&p, POINT_DECIDED, "q_p1", "付款要串綠界", "k2");
+        let v = ok(seat_answer(&on, &dgrs, &b, h.fresh(TalkAct::PointPut)));
+        assert_eq!(v["point"]["quote"], "付款要串綠界");
+    }
 }

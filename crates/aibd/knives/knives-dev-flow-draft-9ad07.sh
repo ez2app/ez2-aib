@@ -169,6 +169,10 @@ ks '        key: "id = NEW.id AND rev = NEW.rev",' \
 ks '            if d.lock.is_some() {' \
    '            if false && d.lock.is_some() {' \
    talk_points_and_drafts_are_only_added_and_a_draft_locks_once
+# DDR36 (DDR19, 18992 r1 M2) a dgrs collector quotes a post it cannot read
+kt '        if s.dgrs && !crate::threads::dgrs_reads(&post, cx.dgrs_on) {' \
+   '        if false && s.dgrs && !crate::threads::dgrs_reads(&post, cx.dgrs_on) {' \
+   a_dgrs_collector_quotes_only_a_post_it_reads
 
 # DDR0 the control: a change to a comment only must leave every dev_flow_talk test green (R18)
 python3 -I - crates/aibd/src/dev_flow_talk.rs <<'PY'
@@ -186,7 +190,7 @@ finally:
     open(f, "w", encoding="utf-8").write(orig)
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_talk::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 18
+ok = p.returncode == 0 and ran >= 19
 print(f"KNIFE DDR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY
