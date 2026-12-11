@@ -21,7 +21,7 @@ k apps/web/dist/usercss.js "    if (why) { U.state = 'refused'; U.why = why; ret
 # CSF4 the look-only tab sends writes (red on look_page_can_write)
 k apps/web/dist/ws.js "    if (LOOK && method !== 'GET' &&" "    if (false && LOOK && method !== 'GET' &&"
 # CSP1 the pairing screen loads the user's style (red on pairing_page_loads_user_css)
-k apps/web/dist/usercss.js "  if (!paired) { U.state = 'unpaired'; return; }" "  if (false) { U.state = 'unpaired'; return; }"
+k apps/web/dist/usercss.js "  if (!U.cred()) { U.state = 'unpaired'; return; }" "  if (false) { U.state = 'unpaired'; return; }"
 # CSP2 a public variable is gone from the built-in style (red on public_var_missing)
 k apps/web/dist/ws.css "  --left-w:.92fr; --font:15px; --radius:10px;" "  --font:15px; --radius:10px;"
 # CSP3 an escaped at-rule slips past the check (red on font_or_import_loaded)
