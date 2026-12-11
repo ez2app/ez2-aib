@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>AI 開發流程</title>
+<link rel="stylesheet" href="ws.css">
+<link rel="stylesheet" href="dev-flow.css">
+<script src="dropguard.js" defer></script>
+<script src="dev-flow.js" defer></script>
+</head>
+<body>
+<!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
+<div class="frame dfw">
+<header class="dfbar">
+  <h1 id="dfTitle">AI 開發流程</h1>
+  <a class="k" id="dfBack" href="./">回工作區</a>
+</header>
+<main class="dfmain">
+  <div class="dfnote" id="dfNote" role="status" aria-live="polite">讀取中</div>
+  <section class="dfsec" id="dfList" hidden>
+    <h2 id="dfAllHead">全部專案</h2>
+    <p class="dfempty" id="dfEmpty" hidden></p>
+    <ul class="dfrows" id="dfRows"></ul>
+  </section>
+  <form class="dfsec dfform" id="dfForm" hidden>
+    <h2 id="dfNewHead">建一個專案</h2>
+    <label class="dflab" for="dfName" id="dfNameLab">專案名稱</label>
+    <div class="dfline">
+      <input class="dfin" id="dfName" name="name" type="text" autocomplete="off" spellcheck="false">
+      <button type="submit" class="k g" id="dfGo">建立</button>
+    </div>
+    <div class="dfmsg" id="dfMsg" role="alert" hidden></div>
+  </form>
+</main>
+</div>
+</body>
+</html>

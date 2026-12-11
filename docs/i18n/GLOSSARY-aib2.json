@@ -502,6 +502,28 @@
       "date": "2026-11-29",
       "status": "final_andy_1129",
       "scope_note": "自己排過順序才出現;滑過提示 恢復預設順序與展開狀態"
+    },
+    {
+      "key": "ui.devflow.name",
+      "zh-TW": "AI 開發流程",
+      "en": "AI Dev Flow",
+      "ja": "AI 開発フロー",
+      "ko": "AI 개발 플로우",
+      "source": "9ad07",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "內建外掛的產品名(FLOW 1.1,做法 r2);zh-TW、en 已定,ja / ko 擬稿。畫面不寫外掛代號 ai-dev-flow(R23)"
+    },
+    {
+      "key": "ui.devflow.all_projects",
+      "zh-TW": "全部專案",
+      "en": "All projects",
+      "ja": "すべてのプロジェクト",
+      "ko": "전체 프로젝트",
+      "source": "9ad07",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "AI 開發流程頁的清單標題;「全部」同 ui.scope.all,「專案」同 ui.plan.items"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

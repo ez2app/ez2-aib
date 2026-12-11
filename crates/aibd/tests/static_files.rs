@@ -231,6 +231,9 @@ async fn the_web_build_serves_the_workspace_page() {
         "tree.js",
         "tree.css",
         "dropguard.js",
+        "dev-flow.html",
+        "dev-flow.js",
+        "dev-flow.css",
     ] {
         assert!(
             aibd::static_files::ASSETS.iter().any(|a| a.path == f),
@@ -244,6 +247,11 @@ async fn the_web_build_serves_the_workspace_page() {
     let (s, _, body) = get("/contacts.html", false).await;
     assert_eq!(s, StatusCode::OK);
     assert!(body.contains("app.js"), "{body}");
+    assert!(!body.contains(TOKEN));
+    // FLOW 1.1b: AI Dev Flow's page, opened from the plugins page
+    let (s, _, body) = get("/dev-flow.html", false).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(body.contains("dev-flow.js"), "{body}");
     assert!(!body.contains(TOKEN));
 }
 

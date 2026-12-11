@@ -346,6 +346,42 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(/\.flap\{--wood:url\("data:image\/svg\+xml/.test(css) && !/url\(["']?(https?:|\/)/i.test(css) && !/@import|@font-face/.test(css), 'reason: saved_css_fetches_something');
   ok(ws.includes('href="saved.html"'), 'reason: saved_page_not_linked');
 }
+// 15d. FLOW 1.1b AI 開發流程(dev-flow.html,做法 r2 第 6、7 節;R15、R22、R23):從外掛頁打開;專案名稱只走 textContent;
+//      外掛關著說關著、給回外掛頁的路;503 照 AIB 給的原因寫(純文字);不輪詢,只在 dev_flow.project.created 事件與回到前景時重讀,
+//      藏起來不畫、一樣不重畫;每按一次新鑰匙,連不上再按送同一把;四語同一組字、畫面不出現內部名字
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow.js'), css = read('apps/web/dist/dev-flow.css');
+  new vm.Script(js, { filename: 'dev-flow.js' }); n++;
+  ok(!/\sstyle=/.test(html) && /<script src="dev-flow\.js" defer><\/script>/.test(html) && !/<script>[^<]/.test(html), 'reason: devflow_inline_style_or_script');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("nm.textContent = String(p.name || '');"), 'reason: devflow_name_not_text');
+  ok(js.includes("say(W.created + String(r.body.project.name || name), true);") && js.includes("function say(text, good) { const m = $('dfMsg'); m.textContent = text;"), 'reason: devflow_created_name_not_text');
+  ok(js.includes("else if (r.status === 409 && r.code === 'plugin_off') draw('plugin_off');") && js.includes("if (r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');"), 'reason: devflow_plugin_off_not_read');
+  ok(js.includes("if (state === 'plugin_off') setNote('bad', W.off_t, W.off_d, toPlugins());") && js.includes("localStorage.setItem('aib.ws.ftab', 'ext')"), 'reason: devflow_plugin_off_without_way_back');
+  ok(js.includes("else if (r.status === 503 && r.code === 'dev_flow_unavailable') draw('unavailable', null, r.message);") && js.includes("else if (state === 'unavailable') setNote('bad', W.unavail_t, why || '');") && js.includes("s.className = 'dfwhy'; s.textContent = why;"), 'reason: devflow_unavailable_reason_not_shown');
+  ok(js.includes("if (r.status === 409 && r.code === 'idem_conflict') return say(W.e_conflict);") && js.includes("if (r.status === 400 && r.code === 'name') return say(W.e_name);"), 'reason: devflow_create_refusal_without_words');
+  // 不輪詢:沒有計時器重讀;串流裡是這一種事件才讀;事件名和 aib-core 的常數同一個字
+  const evName = (read('crates/aib-core/src/flowrec.rs').match(/PROJECT_CREATED: &str = "([^"]+)"/) || [])[1];
+  ok(evName === 'dev_flow.project.created' && js.includes("const EV_CREATED = '" + evName + "';"), 'reason: devflow_event_name_differs ' + evName);
+  ok(!/setInterval\(/.test(js) && !/\bDate\.now\(\)/.test(js), 'reason: devflow_polls');
+  ok(js.includes("if (/^data:/m.test(blk) && blk.includes('\"type\":\"' + EV_CREATED + '\"')) poke();") && js.includes("function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); }"), 'reason: devflow_event_does_not_reload');
+  ok(js.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });") && js.includes("if (document.hidden) return; // 藏起來不讀不畫"), 'reason: devflow_hidden_or_visible_wrong');
+  ok(js.includes("if (document.hidden || sig === drawn) return;"), 'reason: devflow_redraws_without_a_change');
+  // 擋重送:每按一次新鑰匙;連不上才留著同一把
+  ok(js.includes("const key = pending && pending.name === name ? pending.key : newKey();") && /if \(r\.code === 'offline'\) return say\(W\.e_net\);[^\n]*\n    pending = null;/.test(js), 'reason: devflow_idem_key_reuse_wrong');
+  // 四語同一組字;畫面字不出現內部名字(R23)
+  const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
+  vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
+  const L = box.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: devflow_words_not_in_four_languages');
+  const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: devflow_shows_internal_name ' + inner.join(' | '));
+  ok(L['zh-TW'].title === 'AI 開發流程' && L.en.title === 'AI Dev Flow', 'reason: devflow_product_name');
+  ok(!/url\(["']?(https?:|\/)/i.test(css) && !/@import|@font-face/.test(css) && !/#[0-9a-fA-F]{3,8}\b/.test(css), 'reason: devflow_css_new_colour_or_fetch');
+  // 從外掛頁打開(左邊選單不加):開著才有連結,四語
+  ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');
+  ok(ws.includes("if (!P || !on || !okRun) return '';"), 'reason: devflow_link_while_off');
+}
 // 15. b4297 CARD-add-test-host r0:測試機區塊只在 aibd 有 test_host_list 時畫;加 / 收回走指紋兩段;why 代碼都有人話
 {
   ok(/if \(hasAct\('test_host_list'\) !== true\) return '';/.test(ws), 'reason: test_host_without_act');
@@ -7909,7 +7945,7 @@ const shortcutChecks = (async () => {
   const dg = read('apps/web/dist/dropguard.js');
   ok(dg.length > 0, 'reason: dropguard_missing');
   // 每一頁都載同一份、排在頁面自己的程式前面;頁面不再各自抄一份 document 拖放
-  for (const f of ['index.html', 'contacts.html', 'saved.html']) {
+  for (const f of ['index.html', 'contacts.html', 'saved.html', 'dev-flow.html']) {
     const h = read('apps/web/dist/' + f), i = h.indexOf('<script src="dropguard.js" defer></script>'), j = h.search(/<script src="(?!dropguard\.js)[^"]+" defer><\/script>/);
     ok(i > 0 && j > i, 'reason: dropguard_not_on_page ' + f);
   }

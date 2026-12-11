@@ -3817,7 +3817,10 @@
     h += `<div class="optfoot"><button type="button" class="k sm2" data-optclose="1">取消</button>${trashBtn}${redN ? `<button type="button" class="k sm2 clredbtn" data-clredopen="1" ${O.busy ? 'disabled' : ''}>紅色刪除 ${redN} 項…</button>` : ''}<button type="button" class="k g sm2" data-optapply="1" ${O.busy || !picked.length ? 'disabled' : ''}>${O.busy ? '確認中…' : '確認'}</button></div></div>`;
     return h;
   }
-  const PLG_ICON = { 'perf-thermal': 'thermo', 'disk-clean': 'broom', 'account-relay': 'key' };
+  const PLG_ICON = { 'perf-thermal': 'thermo', 'disk-clean': 'broom', 'account-relay': 'key', 'ai-dev-flow': 'code' };
+  // FLOW 1.1b(做法 r2 第 6 節):有自己一頁的內建外掛,開著才有「打開」;左邊選單不加(5b560 12-11)。字四語、不寫外掛代號(R22、R23)
+  const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html', w: { 'zh-TW': '打開 AI 開發流程', en: 'Open AI Dev Flow', ja: 'AI 開発フローを開く', ko: 'AI 개발 플로우 열기' } } };
+  const plgPageHtml = (nm, on, okRun) => { const P = Object.prototype.hasOwnProperty.call(PLG_PAGE, nm) ? PLG_PAGE[nm] : null; if (!P || !on || !okRun) return ''; const w = P.w[typeof askLang === 'function' ? askLang() : 'zh-TW'] || P.w['zh-TW']; return `<a class="k g" href="${esc(P.href)}">${esc(w)}</a>`; };
   function pluginsHtml(mode) {
     if (hasAct('plugin_list') !== true) return '';
     const T = S.plg;
@@ -3866,7 +3869,7 @@
       const meta = `${String(p.version || '—')} · ${dev}${p.paid ? ' · 付費' : ''}`;
       const headHtml = card ? icHead(card, nm, '') + badge + `<i class="aw">${esc(meta)}</i>` : `${esc(nm)}${badge}<i class="aw">${esc(meta)}</i>`;
       const subNote = ref ? `<div class="thm bad">${esc(ref)}</div>` : card ? '' : `<div class="thm">${esc(plgSum(p))}</div>`;
-      return `<div class="thr"><span class="hd ${dot}"></span>${ico}<span class="hn">${headHtml}</span><span class="hv">${esc(st)}</span>${detBtn}${btn}${subNote}${perfNote}${detHtml}</div>`;
+      return `<div class="thr"><span class="hd ${dot}"></span>${ico}<span class="hn">${headHtml}</span><span class="hv">${esc(st)}</span>${detBtn}${btn}${plgPageHtml(nm, on && !ref, okRun)}${subNote}${perfNote}${detHtml}</div>`;
     };
     if (typeof ivGet === 'function' && ivGet('ext') === 'grid') {
       const pg = typeof ivPage === 'function' ? ivPage('ext', list, mode || 'all') : { items: list, nav: '' };

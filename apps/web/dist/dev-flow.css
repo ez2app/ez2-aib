@@ -1,0 +1,27 @@
+/* AI 開發流程(dev-flow.html)。只用 ws.css 的顏色記號(--bg / --panel / --line / --text / --dim / --gold / --red),
+   不另加顏色;CSP 是 style-src 'self':頁面不寫 style="",顯示 / 隱藏一律用 hidden。 */
+.dfw{max-width:880px}
+.dfbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.dfbar h1{margin:0;font-size:17px;color:var(--gold2)}
+.dfbar a.k{color:var(--text);text-decoration:none}
+.dfmain{padding:12px 14px 16px;display:grid;gap:12px}
+.dfsec{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
+.dfsec[hidden],.dfnote[hidden],.dfmsg[hidden],.dfempty[hidden]{display:none}
+.dfsec h2{margin:0 0 8px;font-size:14px;color:var(--text)}
+.dfnote{border:1px solid var(--line2);border-radius:9px;padding:8px 12px;font-size:13px;color:var(--dim);background:var(--panel2)}
+.dfnote.bad{border-color:var(--red);color:var(--red)}
+.dfnote b{display:block;color:var(--text);margin-bottom:2px}
+.dfnote .dfwhy{display:block;white-space:pre-wrap;word-break:break-word}
+.dfnote a.k{display:inline-block;margin-top:6px;color:var(--text);text-decoration:none}
+.dfempty{margin:0;color:var(--dim);font-size:13px}
+.dfrows{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.dfrow{display:flex;align-items:baseline;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);min-width:0}
+.dfrow .dfnm{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text)}
+.dfrow .dfst{font-size:11px;border:1px solid var(--line2);border-radius:4px;padding:0 6px;color:var(--dim);white-space:nowrap}
+.dfrow .dfat{font-size:12px;color:var(--dim);white-space:nowrap}
+.dflab{display:block;font-size:12.5px;color:var(--dim);margin-bottom:4px}
+.dfline{display:flex;gap:8px;align-items:center}
+.dfin{flex:1;min-width:0;border:1px solid var(--line2);border-radius:8px;padding:6px 10px;background:var(--panel);color:var(--text);font:inherit;font-size:14px}
+.dfin:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.dfmsg{margin-top:6px;font-size:13px;color:var(--red);overflow-wrap:anywhere}
+.dfmsg.ok{color:var(--dim)}
