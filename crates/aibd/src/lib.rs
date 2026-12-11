@@ -217,6 +217,8 @@ pub mod talk_limit;
 pub mod term_close;
 pub mod test_host_add;
 pub mod test_host_web;
+#[cfg(all(test, unix))]
+mod test_script;
 pub mod thermal;
 pub mod threads;
 pub mod time_saved;
