@@ -453,7 +453,11 @@ mod tests {
             "reason: direction_replaced"
         );
         // a cut never splits a character
-        assert_eq!(clean(&"é".repeat(200)).len(), TEXT_MAX);
+        assert_eq!(
+            clean(&"é".repeat(200)).len(),
+            TEXT_MAX,
+            "reason: cut_on_char_edge"
+        );
     }
 
     /// The rules of /etc/sudoers.d/<name> in `out`, without the `rule <path>:` part.
@@ -467,7 +471,10 @@ mod tests {
 
     #[test]
     fn a_comment_is_not_a_rule_a_user_id_is() {
-        assert!(is_comment("# ez2host") && !is_comment("#1000 ALL=(ALL) ALL"));
+        assert!(
+            is_comment("# ez2host") && !is_comment("#1000 ALL=(ALL) ALL"),
+            "reason: is_comment"
+        );
         let s = tree();
         put(
             &s,
@@ -561,14 +568,25 @@ mod tests {
             "passwd: files\n  sudoers:   files ldap\n",
         )
         .unwrap();
-        assert!(show(&s.0, "ez2host").ends_with("nsswitch sudoers:   files ldap\n"));
+        assert!(
+            show(&s.0, "ez2host").ends_with("nsswitch sudoers:   files ldap\n"),
+            "reason: nsswitch_line"
+        );
     }
 
     #[test]
     fn the_command_line() {
         let v = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-        assert_eq!(parse(&v(&[])), Some("ez2host".into()));
-        assert_eq!(parse(&v(&["--user", "www-data"])), Some("www-data".into()));
+        assert_eq!(
+            parse(&v(&[])),
+            Some("ez2host".into()),
+            "reason: default_user"
+        );
+        assert_eq!(
+            parse(&v(&["--user", "www-data"])),
+            Some("www-data".into()),
+            "reason: user_given"
+        );
         let bads: [&[&str]; 5] = [
             &["--user"],
             &["--user", "Root"],
