@@ -153,6 +153,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::ssh_key_page::CHECK,
     crate::ssh_key_page::REQUEST,
     crate::ssh_key_page::REMOVE,
+    crate::site_login::ADMINS,
+    crate::site_login::OPEN,
+    crate::site_login::RECENT,
     crate::site_op_web::CREATE_PLAN,
     crate::site_op_web::ARCHIVE_PLAN,
     crate::site_op_web::REMOVE_PLAN,
@@ -1564,6 +1567,16 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::ssh_key_page::act(&st, body, by).await;
+        }
+        // the login card (SPEC-site-login-card r7): the link logs straight into the site's admin,
+        // so the built-in page in this pairing only (afb95 C2: a user folder's page and a carried
+        // pairing are refused here, a preview token before any act); opening needs the owner's key
+        Some(crate::site_login::ADMINS | crate::site_login::OPEN | crate::site_login::RECENT) => {
+            if held_as_user_page(&page).await || page.carried /* login card: page only */ {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::site_login::act(st, body, by).await;
         }
         // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key
