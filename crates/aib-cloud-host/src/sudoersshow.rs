@@ -577,7 +577,7 @@ mod tests {
         assert!(
             show(&s.0, "ez2host").ends_with("nsswitch sudoers:   files ldap\n"),
             "reason: nsswitch_line"
-        );        // a long one is cut and says so: "sudoers: " and 400 x
+        ); // a long one is cut and says so: "sudoers: " and 400 x
         fs::write(
             s.0.join("etc/nsswitch.conf"),
             format!("sudoers: {}\n", "x".repeat(400)),
