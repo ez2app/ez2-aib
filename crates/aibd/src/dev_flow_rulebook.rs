@@ -1123,7 +1123,7 @@ pub fn pending_backfills<'a>(snap: &'a Snapshot, minor: &str) -> Vec<&'a Backfil
         .filter(|b| b.unit == minor || tasks.contains(&b.unit))
         .filter(|b| RUN_KINDS.contains(&b.cell.as_str()))
         .filter(|b| in_force(snap, b, &tasks))
-        .filter(|b| !passed(*b))
+        .filter(|b| !passed(b))
         .collect()
 }
 

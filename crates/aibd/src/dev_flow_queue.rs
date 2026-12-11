@@ -2296,6 +2296,9 @@ fn resources_answer(
 
 #[cfg(test)]
 mod tests {
+    /// The other thread's write of a [`Here::meanwhile`], joined once the let_go is done.
+    type OtherWrite = Arc<Mutex<Option<std::thread::JoinHandle<bool>>>>;
+
     use super::*;
     use aib_core::ports::BootClock;
     use aib_store::flow::{NewItem, NewRole};
@@ -2639,8 +2642,8 @@ mod tests {
         fn turn_row(&self, seat: &str) -> String {
             let rows = self.db.queue_events().expect("rows");
             let mine = |r: &QueueRow| r.kind == Q_TURN && r.seat == seat;
-            let turns = rows.into_iter().filter(mine);
-            turns.last().expect("a turn").id
+            let mut turns = rows.into_iter().filter(mine);
+            turns.next_back().expect("a turn").id
         }
 
         /// The texts of the notes to `seat` under keys beginning `key_head`.
@@ -2686,7 +2689,7 @@ mod tests {
         fn meanwhile(
             &self,
             change: impl FnOnce(&FlowDb) -> bool + Send + 'static,
-        ) -> (Arc<AtomicBool>, Arc<Mutex<Option<std::thread::JoinHandle<bool>>>>) {
+        ) -> (Arc<AtomicBool>, OtherWrite) {
             let landed = Arc::new(AtomicBool::new(false));
             let thread = Arc::new(Mutex::new(None));
             let (l, t, db) = (Arc::clone(&landed), Arc::clone(&thread), Arc::clone(&self.db));

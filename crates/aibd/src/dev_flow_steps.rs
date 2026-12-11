@@ -1301,7 +1301,7 @@ impl Steps {
         let stop = |c: &&Cell| match c.kind.as_str() {
             CODE => !way.past_code,
             LOOKBACK => true,
-            _ => due(*c),
+            _ => due(c),
         };
         let after = at.map_or(0, |p| p.at + 1);
         let found = w.cells.get(after..).unwrap_or_default().iter().find(stop);

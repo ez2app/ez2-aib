@@ -182,7 +182,7 @@ fn rows_of<'a>(db: &FlowDb, items: &'a [ItemRow]) -> aib_store::Result<Vec<Row<'
         let under = |r: &Row<'_>| is_under(&by_id, r.item, &rows[at].item.id);
         let tasks: Vec<(&'static str, Dot)> = rows
             .iter()
-            .filter(|r| r.state != STATE_CANCELLED && under(*r))
+            .filter(|r| r.state != STATE_CANCELLED && under(r))
             .map(|r| (r.state, r.dot))
             .collect();
         let done = tasks.iter().filter(|(s, _)| *s == STATE_DONE).count();
