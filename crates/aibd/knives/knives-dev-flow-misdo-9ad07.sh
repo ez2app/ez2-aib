@@ -137,7 +137,23 @@ kr '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_
    '                let _ = (wait, &n.seat);' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 
-# FBD0 the control: a change to a comment only must leave the four tests these knives use green
+# FBD27 (7.1.2 6.2, 18992 r3; 7.1.2 完成單 r1: no knife) a lone & is taken as the test's own code:
+# a run sent to the background is green
+kt '        if !redirect {' \
+   '        if false && !redirect {' \
+   a_red_or_unclear_test_run_does_not_let_a_review_pass
+# FBD28 (6.2, 18992 N2: the last run of each command) one green anywhere lets the review pass: A
+# red on its last run with B green is taken
+kt '    if red.is_empty() && !green.is_empty() {' \
+   '    if !green.is_empty() {' \
+   a_red_or_unclear_test_run_does_not_let_a_review_pass
+# FBD29 (6.4 甲, the way not chosen) the note delivered turns the wait into work at once, before
+# the seat's first action
+kr '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339());' \
+   '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339()); if let Some(k) = crate::dev_flow_time::keeper() { let _ = k.wait_to_work(wait); }' \
+   a_delivered_note_turns_no_wait_into_work_by_itself
+
+# FBD0 the control: a change to a comment only must leave the eleven tests these knives use green
 # (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
 import subprocess, sys
@@ -154,6 +170,7 @@ names = [
     "work_committed_after_the_passes_turns_merge_back_off_on_the_item_read",
     "work_committed_before_the_claim_is_listed_on_the_done",
     "after_a_call_back_the_time_is_work_from_the_seats_first_action",
+    "a_delivered_note_turns_no_wait_into_work_by_itself",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

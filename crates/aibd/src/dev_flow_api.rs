@@ -4857,4 +4857,26 @@ mod tests {
             "reason: full_permission_by_default {pick}"
         );
     }
+
+    /// 7.1.2 6.4 (乙, not 甲; aeb5c r1): the note delivered marks the wait and nothing more: the
+    /// delivery itself turns no wait into work (only the seat's first action after it does,
+    /// [`crate::dev_flow_resume::first_action`]); neither the send nor the mark reaches the
+    /// keeper.
+    #[test]
+    fn a_delivered_note_turns_no_wait_into_work_by_itself() {
+        let src = include_str!("dev_flow_resume.rs");
+        let send = &src[src.find("async fn send_note(").expect("send_note")..];
+        let send = &send[..send.find("\n}\n").expect("send_note end")];
+        assert!(
+            send.contains("marks().note_delivered("),
+            "reason: delivery_not_marked"
+        );
+        let mark = &src[src.find("pub fn note_delivered(").expect("note_delivered")..];
+        let mark = &mark[..mark.find("\n    }\n").expect("note_delivered end")];
+        for body in [send, mark] {
+            for turn in ["wait_to_work", "SpanKind::Work", "keeper("] {
+                assert!(!body.contains(turn), "reason: work_on_delivery {turn}");
+            }
+        }
+    }
 }
