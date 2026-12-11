@@ -2768,9 +2768,26 @@ mod tests {
         assert!(js.contains("'dev_flow.breakdown.made'"), "reason: event_not_read");
         assert!(!js.contains("setInterval"), "reason: polls");
         assert!(!js.contains("innerHTML"), "reason: html_from_words");
-        for lang in ["'zh-TW'", "en:", "ja:", "ko:"] {
+        for lang in ["'zh-TW'", "'en'", "'ja'", "'ko'"] {
             assert!(js.contains(lang), "reason: lang {lang}");
         }
         assert!(js.contains("altKey") && js.contains("ArrowUp"), "reason: no_keys");
+        // the page's words are the glossary's ui.devflow.split.*, four languages each
+        let glossary = include_str!("../../../docs/i18n/GLOSSARY-aib2.json");
+        let g: Value = serde_json::from_str(glossary).expect("json");
+        let terms = g["terms"].as_array().expect("terms");
+        let mut n = 0;
+        for t in terms.iter().filter(|t| {
+            t["key"]
+                .as_str()
+                .is_some_and(|k| k.starts_with("ui.devflow.split."))
+        }) {
+            for lang in ["zh-TW", "en", "ja", "ko"] {
+                let w = t[lang].as_str().expect("reason: term_without_lang");
+                assert!(js.contains(w), "reason: page_word_differs {} {lang}", t["key"]);
+            }
+            n += 1;
+        }
+        assert!(n >= 50, "reason: glossary_not_read");
     }
 }
