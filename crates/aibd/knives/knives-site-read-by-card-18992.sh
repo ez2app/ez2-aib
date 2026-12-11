@@ -28,7 +28,7 @@ cr '    if out.len() as u64 > crate::ez2_host::entry_cap(ask) {' \
    an_answer_past_its_cap_is_too_long_and_one_at_it_is_read
 # RB3 a log's cap is the gate's own 160 KiB (r5 §12.8): 2000 lines do not fit
 eh '            u64::from(*lines) * (aib_cloud::svc::LOG_LINE_MAX as u64 + 1) + ENTRY_HEAD_MAX' \
-   '            MAX_ANSWER + u64::from(*lines) * 0 // knife' \
+   '            MAX_ANSWER + u64::from(*lines) * 0 * ENTRY_HEAD_MAX // knife' \
    an_answer_past_its_cap_is_too_long_and_one_at_it_is_read
 # RB4 the number of lines not held to the head's N
 cr '    (lines.len() == n as usize).then(|| lines.into_iter().map(steady).collect())' \
