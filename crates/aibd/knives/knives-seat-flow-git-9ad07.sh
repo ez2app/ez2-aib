@@ -12,54 +12,54 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 ck() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib seat_worktree::tests::; }
 
-# SF6 (18992 12-11) a merge against its first parent too: the base's files it brought unchanged are listed
+# DSG6 (18992 12-11) a merge against its first parent too: the base's files it brought unchanged are listed
 ck '        for parent in ids.skip(1) {' \
    '        for parent in ids.skip(0) { // knife' \
    a_merge_commit_brings_only_what_the_seat_made_in_it
-# SF7 merges not read at all: a change the seat made inside a merge is not counted
+# DSG7 merges not read at all: a change the seat made inside a merge is not counted
 ck '    for line in merges.lines() {' \
    '    for line in merges.lines().take(0) { // knife' \
    a_merge_commit_brings_only_what_the_seat_made_in_it
-# SF8 (18992 M1) dense-combined: a base change the seat dropped in its merge is not counted
+# DSG8 (18992 M1) dense-combined: a base change the seat dropped in its merge is not counted
 ck '            let parent_diff = ["diff", "--no-renames", "--name-only", "-z", parent, merge];' \
    '            let _ = parent; let parent_diff = ["diff-tree", "--cc", "--no-renames", "--name-only", "--no-commit-id", "-z", merge]; // knife' \
    a_merge_commit_brings_only_what_the_seat_made_in_it
-# SF1 (18992 L1) no ^HEAD: what the seat took in from the author's branch is counted as its work
+# DSG1 (18992 L1) no ^HEAD: what the seat took in from the author's branch is counted as its work
 ck '    range.push("^HEAD");' \
    '    // knife: no ^HEAD' \
    names_between_lists_what_the_seat_committed_and_not_the_base_it_took
-# SF2 (r2 M2) the expected head is not compared: work changed after review is merged
+# DSG2 (r2 M2) the expected head is not compared: work changed after review is merged
 ck '    if let Some(want) = expect.filter(|w| *w != sha) {' \
    '    if let Some(want) = expect.filter(|_| false) {' \
    merge_back_with_the_reviewed_head_merges_that_head_only
-# SF3 (r2 M2) a name is merged, not the sha checked: the copy's hidden ref, which a read of the
+# DSG3 (r2 M2) a name is merged, not the sha checked: the copy's hidden ref, which a read of the
 # copy fetches again, brings a commit made after the check
 ck '    let merge_this: &str = &sha;' \
    '    let merge_this: &str = &format!("{TAKEN_REF}{}", tree.parent().and_then(Path::file_name).and_then(|n| n.to_str()).unwrap_or_default()); // knife' \
    merge_back_with_the_reviewed_head_merges_that_head_only
-# SF4 (r2 M1) git runs in the seat's folder for its head: a .git pointed at the seat's own
+# DSG4 (r2 M1) git runs in the seat's folder for its head: a .git pointed at the seat's own
 # repository is read as if it were the copy
 ck $'    let (branch, sha) = clone_head(tree).ok_or(COPY_HEAD_UNREADABLE)?;\n    let have = git(' \
    $'    let (branch, sha) = (String::from("main"), git(tree, hooks, &["rev-parse", "HEAD"])?); // knife\n    let have = git(' \
    a_copy_pointed_elsewhere_cannot_be_checked_and_no_git_runs_in_it
-# SF5 (18992 L1) the claim head is kept nowhere: once the seat drops it, the hand-in cannot be counted
+# DSG5 (18992 L1) the claim head is kept nowhere: once the seat drops it, the hand-in cannot be counted
 ck '    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;' \
    '    let _ = (&base_dir, &name); // knife: kept nowhere' \
    the_claim_head_kept_under_its_ref_still_counts_after_the_seat_rewrote_its_branch
-# SF12 (7.1.2 6.3, 18992 N3) the head now is read through a linked folder of refs
+# DSG12 (7.1.2 6.3, 18992 N3) the head now is read through a linked folder of refs
 ck '        if std::fs::symlink_metadata(&p).ok()?.file_type().is_symlink() {' \
    '        if false && std::fs::symlink_metadata(&p).ok()?.file_type().is_symlink() {' \
    the_head_now_follows_no_link
-# SF13 (6.3, 18992 N3) the head now is read whatever its size
+# DSG13 (6.3, 18992 N3) the head now is read whatever its size
 ck 'pub const HEAD_NOW_MAX: u64 = 4096;' \
    'pub const HEAD_NOW_MAX: u64 = 1 << 20;' \
    the_head_now_is_read_as_plain_files_within_its_bound
-# SF14 (7.1.2 6.1, 18992 N1) the author's HEAD is not what is left out: nothing before the claim
+# DSG14 (7.1.2 6.1, 18992 N1) the author's HEAD is not what is left out: nothing before the claim
 # is listed
 ck '    names_between(base_dir, hooks, &head, claim)' \
    '    { let _ = &head; names_between(base_dir, hooks, claim, claim) }' \
    work_committed_before_the_claim_is_listed_and_nothing_else
-# SF15 (afb95 REVIEW 7.1.2 6.1+6.3 L1) the plain open waits: a ref that is a FIFO holds the read
+# DSG15 (afb95 REVIEW 7.1.2 6.1+6.3 L1) the plain open waits: a ref that is a FIFO holds the read
 # (the open file's own check cannot bite alone: a FIFO opened without waiting reads empty, a sha of
 # none; it is kept for what is swapped in between the look and the open)
 ck_ml() { python3 -I scripts/knife.py crates/aibd/src/model_list.rs "$1" "$2" --expect-fail "$3" \
@@ -69,30 +69,30 @@ ck_ml '        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)' \
       a_ref_that_is_a_fifo_is_not_waited_on
 
 # 3.1 完成單 r1 (§7 8, 11; afb95 N3; 18992 r2 N1): guards with a test and no knife
-# SF16 (§7 8) a head of another shape than 40 hex is counted from: "HEAD" as the claim lists
+# DSG16 (§7 8) a head of another shape than 40 hex is counted from: "HEAD" as the claim lists
 ck '    if !full_sha(claim) || !full_sha(done) {' \
    '    if !full_sha(done) {' \
    what_cannot_be_checked_says_why_and_lists_nothing
-# SF17 (§7 8, R25) the author's repository is counted in whatever its settings (a filter in its
+# DSG17 (§7 8, R25) the author's repository is counted in whatever its settings (a filter in its
 # config): repo_safe left out of names_between (two lines with $'…', repo_safe's line is in
 # three functions: verified by hand)
 ck $'    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)' \
    $'    let _ = repo_safe(base_dir);\n    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)' \
    what_cannot_be_checked_says_why_and_lists_nothing
-# SF18 (§7 11, R34) git runs in the seat's folder on a hand-in, as plain git would: a program the
+# DSG18 (§7 11, R34) git runs in the seat's folder on a hand-in, as plain git would: a program the
 # seat set in its own copy's settings (core.fsmonitor) runs
 ck '    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;' \
    '    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?; let _ = Command::new("git").arg("-C").arg(tree).args(["status", "--porcelain"]).stdin(Stdio::null()).output(); // knife' \
    checking_a_hand_in_runs_no_git_in_the_seats_folder
-# SF19 (afb95 REVIEW 81e770d4f N3) a file over FILE_HAS_MAX (1 MiB) is read whole
+# DSG19 (afb95 REVIEW 81e770d4f N3) a file over FILE_HAS_MAX (1 MiB) is read whole
 ck '    if size.parse::<u64>().map_or(true, |n| n > FILE_HAS_MAX) {' \
    '    if size.parse::<u64>().map_or(true, |n| n > FILE_HAS_MAX * 2) {' \
    a_file_with_mod_tests_is_read_from_the_kept_head
-# SF20 (18992 r2 N1) the file is read at the author's HEAD, not at the head kept for the ticket
+# DSG20 (18992 r2 N1) the file is read at the author's HEAD, not at the head kept for the ticket
 ck '    let spec = format!("{head}:{path}");' \
    '    let spec = format!("HEAD:{path}");' \
    a_file_with_mod_tests_is_read_from_the_kept_head
-# SF21 (18992 r2 N1) a path that starts with - is passed on to git, not 沒辦法核 (BadName)
+# DSG21 (18992 r2 N1) a path that starts with - is passed on to git, not 沒辦法核 (BadName)
 ck "        !path.is_empty() && !path.starts_with('-') &&" \
    "        !path.is_empty() && !path.starts_with('~') &&" \
    a_file_with_mod_tests_is_read_from_the_kept_head
@@ -100,28 +100,28 @@ ck "        !path.is_empty() && !path.starts_with('-') &&" \
 # the guard test that counts aibd's ref writers (sent_trail, 18992 12-11 on 919f34ca9)
 ck_st() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib sent_trail::tests::; }
-# SF9 keep_head writes a branch: the guard test sees the name changed
+# DSG9 keep_head writes a branch: the guard test sees the name changed
 ck_st '    let name = format!("{FLOW_REF}{ticket}/{}", which.word());' \
       '    let name = format!("refs/heads/main{}", &which.word()[..0]); // knife' \
       main_is_reached_through_a_pull_request_only
-# SF10 a ticket may carry a slash or a dot, so {FLOW_REF}{ticket}/ can leave refs/aibd/dev-flow/
+# DSG10 a ticket may carry a slash or a dot, so {FLOW_REF}{ticket}/ can leave refs/aibd/dev-flow/
 ck_st "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')" \
       "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-' || b == b'/' || b == b'.')" \
       main_is_reached_through_a_pull_request_only
 
-# SF11 (18992 L1 on 88ef30b77) the ticket checked only after the ref is written: the guard test reads the order
+# DSG11 (18992 L1 on 88ef30b77) the ticket checked only after the ref is written: the guard test reads the order
 ck_st $'    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }\n    let (base_dir, _) = base_of(tree).ok_or(CannotCheck::NoBase)?;\n    repo_safe(&base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;\n    let name = format!("{FLOW_REF}{ticket}/{}", which.word());\n    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;\n    Ok(sha)' \
       $'    let (base_dir, _) = base_of(tree).ok_or(CannotCheck::NoBase)?;\n    repo_safe(&base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;\n    let name = format!("{FLOW_REF}{ticket}/{}", which.word());\n    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;\n    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }\n    Ok(sha) // knife: checked after the write' \
       main_is_reached_through_a_pull_request_only
 
-# SF0 the control: a change to a comment only must leave every seat_worktree test green (R18)
+# DSG0 the control: a change to a comment only must leave every seat_worktree test green (R18)
 python3 -I - crates/aibd/src/seat_worktree.rs <<'PY'
 import subprocess, sys
 f = sys.argv[1]
 old = "/// Which head of a ticket [`keep_head`] keeps."
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
-    print("KNIFE SF0 control: pattern not found once; nothing changed"); sys.exit(2)
+    print("KNIFE DSG0 control: pattern not found once; nothing changed"); sys.exit(2)
 try:
     open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
     p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "seat_worktree::tests::"],
@@ -131,6 +131,6 @@ finally:
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test seat_worktree::tests::") and ln.rstrip().endswith("ok"))
 ok = p.returncode == 0 and ran >= 36
-print(f"KNIFE SF0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+print(f"KNIFE DSG0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY

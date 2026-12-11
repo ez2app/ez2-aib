@@ -1,4 +1,4 @@
-//! BT1 (FLOW 1.1 做法 r2 M3; AI Dev Flow's time spans): milliseconds since this boot, **sleep
+//! DBT1 (FLOW 1.1 做法 r2 M3; AI Dev Flow's time spans): milliseconds since this boot, **sleep
 //! included**, so a night asleep shows as a gap and a moved wall clock changes nothing.
 //!
 //! - **macOS**: `clock_gettime(CLOCK_MONOTONIC)` (`time.h`, public; Apple: it goes on while the
@@ -69,7 +69,7 @@ mod tests {
         assert_eq!(ms_of(u64::MAX, 0), None, "reason: ms_of_overflow");
     }
 
-    /// BT1: there is a reading, it never goes back, and it moves at the pace of real time
+    /// DBT1: there is a reading, it never goes back, and it moves at the pace of real time
     /// (not microseconds, not seconds, taken as milliseconds).
     #[test]
     #[allow(clippy::disallowed_methods)] // test pacing only

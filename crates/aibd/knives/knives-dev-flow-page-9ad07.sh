@@ -7,11 +7,11 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 kf() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
-# DP1 專案名稱(用戶的字)當 HTML 放進頁面
+# DFP1 專案名稱(用戶的字)當 HTML 放進頁面
 kf dev-flow.js "nm.textContent = String(p.name || '');" "nm.innerHTML = String(p.name || '');"
-# DP2 外掛關著(409 plugin_off)沒說關著,當成讀不到
+# DFP2 外掛關著(409 plugin_off)沒說關著,當成讀不到
 kf dev-flow.js "      else if (r.status === 409 && r.code === 'plugin_off') draw('plugin_off');" ""
-# DP3 事件串流來了 dev_flow.project.created 不重讀清單
+# DFP3 事件串流來了 dev_flow.project.created 不重讀清單
 kf dev-flow.js "if (/^data:/m.test(blk) && blk.includes('\"type\":\"' + EV_CREATED + '\"')) poke();" ""
-# DP4 另開計時器每 2 秒重讀(輪詢)
+# DFP4 另開計時器每 2 秒重讀(輪詢)
 kf dev-flow.js "function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); }" "function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } setInterval(load, 2000);"

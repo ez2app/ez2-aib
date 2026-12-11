@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# BT1 (AI Dev Flow 1.1b part 2a; FLOW 1.1 做法 r2 M3): the boot clock that counts sleep,
+# DBT1 (AI Dev Flow 1.1b part 2a; FLOW 1.1 做法 r2 M3): the boot clock that counts sleep,
 # crates/aib-sys/src/bootclock.rs. The OS clock itself (CLOCK_MONOTONIC on macOS, CLOCK_BOOTTIME
 # on Linux) is not knifed: no test can put the machine to sleep. Broken, the knife turns its test
 # red and still builds under -D warnings. Run from the repo root.

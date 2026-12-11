@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # AI Dev Flow 3.4.0 等資源, waiting for disk space (FLOW 甲段其餘 做法 r2 §C; 18992 r1 核過 with L1 and
-# N1, aeb5c r1 with L1, N1, N2): crates/aibd/src/dev_flow_resource.rs (the hold, the looks, the
+# DFN1, aeb5c r1 with L1, DFN1, N2): crates/aibd/src/dev_flow_resource.rs (the hold, the looks, the
 # dev_flow.resource_wait thread, the restart), the claim's need in crates/aibd/src/dev_flow_api.rs,
 # the marks in crates/aib-store/src/flow.rs and the page's 等資源 row in apps/web/dist/dev-flow.js.
 # The design's RW1-RW5 are FRW1-FRW5 here (RW1 and RW2 are knife names knives-51-restart-why.sh has).
@@ -45,7 +45,7 @@ kw '            let Some((d, s)) = self.look() else {' \
 kw '    short.div_ceil(TENTH_GB).max(1)' \
    '    short / TENTH_GB' \
    short_is_rounded_up_to_a_tenth_and_never_zero
-# FRW7 (aeb5c N1) the plugin on again begins the timer but leaves the task's time interrupted
+# FRW7 (aeb5c DFN1) the plugin on again begins the timer but leaves the task's time interrupted
 kw '            self.at_start();' \
    '            self.kick();' \
    the_plugin_off_ends_the_timer_and_on_begins_it_again
@@ -83,7 +83,7 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs \
    '    let v = looked.json(&b.item); let v = json!({ "looked": v["looked"].clone() });' \
    --expect-fail the_recheck_act_looks_once_and_says_what_it_saw \
    -- cargo test -p aibd --locked --lib dev_flow_resource::tests::
-# FRW15 (C12, 18992 N1) dev_flow.resource_wait is not in the timers' registry: docs/perf/timers.md
+# FRW15 (C12, 18992 DFN1) dev_flow.resource_wait is not in the timers' registry: docs/perf/timers.md
 # no longer matches it
 python3 -I scripts/knife.py crates/aibd/src/timers.rs \
    '    &DEV_FLOW_RESOURCE_WAIT,' \

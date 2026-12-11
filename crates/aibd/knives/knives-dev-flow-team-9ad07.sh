@@ -17,28 +17,28 @@ kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
-# FT1 a seat the page says it opened is named without asking the main database (R25)
+# DFT1 a seat the page says it opened is named without asking the main database (R25)
 ka '        seat_named_ok(cx.store, &b.seat)?;' \
    '        let _ = seat_named_ok(cx.store, &b.seat);' \
    a_seat_not_opened_is_not_named_and_the_other_still_is
-# FT2 an archived seat counts as open
+# DFT2 an archived seat counts as open
 ka '        Ok(Some(s)) if s.state != aib_store::ARCHIVED => Ok(()),' \
    '        Ok(Some(_)) => Ok(()),' \
    a_seat_not_opened_is_not_named_and_the_other_still_is
-# FT3 taking a seat off asks for an open seat (an archived one could never be taken off)
+# DFT3 taking a seat off asks for an open seat (an archived one could never be taken off)
 ka '    if !b.cancel {' \
    '    if true {' \
    a_seat_not_opened_is_not_named_and_the_other_still_is
-# FT4 the row's setter is not the person's page (N2: 誰設的 is the person)
+# DFT4 the row's setter is not the person's page (N2: 誰設的 is the person)
 ka '        set_by: who.to_owned(),' \
    '        set_by: "aibd".to_owned(),' \
    a_team_of_two_opened_is_named_with_the_person_as_setter
-# FT5 a seat's token may name seats
+# DFT5 a seat's token may name seats
 ka '        FlowAct::ItemAssign => WhoMay::PageOnly,' \
    '        FlowAct::ItemAssign => WhoMay::PageAndSeat,' \
    a_seat_token_names_no_team
 
-# FT6 (afb95 REVIEW-dev-flow-CD-a2697fd4d N3) the page starts the writer's row in full permission
+# DFT6 (afb95 REVIEW-dev-flow-CD-a2697fd4d N3) the page starts the writer's row in full permission
 # (dgrs), not work (沙盒開發)
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
    "    const want = role === 'write' ? 'work' : 'safe';" \
@@ -46,27 +46,27 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
    --expect-fail the_team_writer_starts_in_work_and_full_permission_is_never_the_default \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 
-# FTP1 a cancelled fingerprint is sent again with its ticket
+# DFTP1 a cancelled fingerprint is sent again with its ticket
 kp "      if (said !== 'approved') return teamNot(r, said === 'no_stream' ? 'stream' : 'finger');" \
    "      if (said === 'no_stream') return teamNot(r, 'stream');"
-# FTP2 every chosen seat is named on the item, opened or not
+# DFTP2 every chosen seat is named on the item, opened or not
 kp "      for (const r of queue.filter((x) => x.state === 'opened')) await teamName(item, r);" \
    "      for (const r of queue) await teamName(item, r);"
-# FTP3 one seat not opened stops the rest
+# DFTP3 one seat not opened stops the rest
 kp "      for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); teamDraw(); }" \
    "      for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); teamDraw(); if (r.state === 'not') break; }"
-# FTP4 every seat is opened under one key (a second open replays the first)
+# DFTP4 every seat is opened under one key (a second open replays the first)
 kp "    if (!r.key) r.key = newKey();" \
    "    r.key = 'one';"
 
-# FT0 the control: a change to a comment only must leave every test these knives use green (R18)
+# DFT0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
 import subprocess, sys
 f = sys.argv[1]
 old = "/// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not"
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:
-    print("KNIFE FT0 control: pattern not found once; nothing changed"); sys.exit(2)
+    print("KNIFE DFT0 control: pattern not found once; nothing changed"); sys.exit(2)
 try:
     open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
     p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
@@ -76,6 +76,6 @@ finally:
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
 ok = p.returncode == 0 and ran >= 32
-print(f"KNIFE FT0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+print(f"KNIFE DFT0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY
