@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# AI Dev Flow 3.1 (3.1 做法 r3 §3 AIB 自己查, §5 工作夾與合回; §7 tests 3, 7, 8, 11, 12): the git
+# pieces in crates/aibd/src/seat_worktree.rs: names_between, keep_head (the claim / done heads
+# under refs/aibd/dev-flow/<ticket>/), merge_back's expected head. Each knife breaks one
+# protection and must turn its own test red (scripts/knife.py: BITES only when the named test is
+# among the failed); each still builds under RUSTFLAGS=-Dwarnings. Run from the repo root. Picked
+# up by the crate-knives job (job rust, the default), as knives-dev-flow-9ad07.sh.
+set -euo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function
+ck() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seat_worktree::tests::; }
+
+# SF1 (18992 L1) no ^HEAD: what the seat took in from the author's branch is counted as its work
+ck '    args.push("^HEAD");' \
+   '    // knife: no ^HEAD' \
+   names_between_lists_what_the_seat_committed_and_not_the_base_it_took
+# SF2 (r2 M2) the expected head is not compared: work changed after review is merged
+ck '    if let Some(want) = expect.filter(|w| *w != sha) {' \
+   '    if let Some(want) = expect.filter(|_| false) {' \
+   merge_back_with_the_reviewed_head_merges_that_head_only
+# SF3 (r2 M2) a name is merged, not the sha checked: the copy's hidden ref, which a read of the
+# copy fetches again, brings a commit made after the check
+ck '    let merge_this: &str = &sha;' \
+   '    let merge_this: &str = &format!("{TAKEN_REF}{}", tree.parent().and_then(Path::file_name).and_then(|n| n.to_str()).unwrap_or_default()); // knife' \
+   merge_back_with_the_reviewed_head_merges_that_head_only
+# SF4 (r2 M1) git runs in the seat's folder for its head: a .git pointed at the seat's own
+# repository is read as if it were the copy
+ck $'    let (branch, sha) = clone_head(tree).ok_or(COPY_HEAD_UNREADABLE)?;\n    let have = git(' \
+   $'    let (branch, sha) = (String::from("main"), git(tree, hooks, &["rev-parse", "HEAD"])?); // knife\n    let have = git(' \
+   a_copy_pointed_elsewhere_cannot_be_checked_and_no_git_runs_in_it
+# SF5 (18992 L1) the claim head is kept nowhere: once the seat drops it, the hand-in cannot be counted
+ck '    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;' \
+   '    let _ = (&base_dir, &name); // knife: kept nowhere' \
+   the_claim_head_kept_under_its_ref_still_counts_after_the_seat_rewrote_its_branch
+
+# SF0 the control: a change to a comment only must leave every seat_worktree test green (R18)
+python3 -I - crates/aibd/src/seat_worktree.rs <<'PY'
+import subprocess, sys
+f = sys.argv[1]
+old = "/// Which head of a ticket [`keep_head`] keeps."
+orig = open(f, encoding="utf-8").read()
+if orig.count(old) != 1:
+    print("KNIFE SF0 control: pattern not found once; nothing changed"); sys.exit(2)
+try:
+    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
+    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "seat_worktree::tests::"],
+                       capture_output=True, text=True)
+finally:
+    open(f, "w", encoding="utf-8").write(orig)
+out = p.stdout + p.stderr
+ran = sum(1 for ln in out.splitlines() if ln.startswith("test seat_worktree::tests::") and ln.rstrip().endswith("ok"))
+ok = p.returncode == 0 and ran >= 36
+print(f"KNIFE SF0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+sys.exit(0 if ok else 1)
+PY

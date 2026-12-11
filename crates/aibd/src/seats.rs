@@ -1476,7 +1476,7 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     let hooks = seat_git_hooks(st.sessions.private_dir());
     let tree = std::path::PathBuf::from(&meta.cwd);
     let done = tokio::task::spawn_blocking(move || {
-        crate::seat_worktree::merge_back(&tree, &hooks, "aibd 合回", "aibd@aibd.invalid")
+        crate::seat_worktree::merge_back(&tree, &hooks, "aibd 合回", "aibd@aibd.invalid", None)
     })
     .await;
     match done {
@@ -1548,6 +1548,12 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
                 serde_json::json!({"files": files, "card_id": card}),
             )
         }
+        // 3.1 做法 r3 §5: only with an expected head, which the page's own 合回 never passes
+        Ok(Ok(M::HeadMoved { want, now })) => conflict(
+            "head_moved",
+            "the seat's work changed after it was reviewed; nothing merged",
+            serde_json::json!({"want": want, "now": now}),
+        ),
         Ok(Ok(M::Conflict(files))) => {
             // a 決定 card (slot 1) whose id is the event's: who resolves it is the person's call
             let card = side_event(

@@ -923,6 +923,146 @@ pub fn tree_state(tree: &Path, hooks: &Path) -> Result<TreeState, String> {
     })
 }
 
+/// Where aibd keeps, in the author's repository, the heads an AI Dev Flow ticket was claimed and
+/// handed in at (3.1 做法 r3 §3, 18992 L1): `refs/aibd/dev-flow/<ticket>/claim` and `…/done`,
+/// beside [`TAKEN_REF`]. The claim head stays there whatever the seat does to its branch later,
+/// so what the hand-in brings can always be counted from it.
+pub const FLOW_REF: &str = "refs/aibd/dev-flow/";
+
+/// Which head of a ticket [`keep_head`] keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowHead {
+    /// When the seat claimed the ticket.
+    Claim,
+    /// When the seat handed it in.
+    Done,
+}
+
+impl FlowHead {
+    fn word(self) -> &'static str {
+        match self {
+            FlowHead::Claim => "claim",
+            FlowHead::Done => "done",
+        }
+    }
+}
+
+/// Why AIB could not check a seat's work itself (3.1 做法 r3 §3 沒辦法核): never a guess; the
+/// hand-in is not taken while it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CannotCheck {
+    /// No [`BASE_FILE`] beside the folder: not a seat's own copy.
+    NoBase,
+    /// The author's repository is not one aibd runs git in ([`repo_safe`]'s words).
+    RepoUnsafe(String),
+    /// The copy's `.git` names no head aibd can read as files ([`COPY_HEAD_UNREADABLE`]).
+    HeadUnreadable,
+    /// A ticket id or a head not of the one shape aibd takes.
+    BadName,
+    /// git did not start or said no (its words).
+    Git(String),
+}
+
+/// A ticket id aibd puts in a ref name: 1–64 of a-z 0-9 `_` `-`, not starting with `-` (a
+/// dev-flow id is a prefix and 16 hex); nothing git reads as a path, a pattern or an option.
+pub fn flow_ticket_ok(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && !id.starts_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// A full head, 40 hex: never an option, a range or a name.
+fn full_sha(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// [`take_head`]'s refusal as a [`CannotCheck`].
+fn cannot(e: String) -> CannotCheck {
+    if e == COPY_HEAD_UNREADABLE {
+        CannotCheck::HeadUnreadable
+    } else if e.starts_with("repo_unsafe:") {
+        CannotCheck::RepoUnsafe(e)
+    } else {
+        CannotCheck::Git(e)
+    }
+}
+
+/// 3.1 做法 r3 §3: take a seat's committed head into the author's repository ([`take_head`]: the
+/// copy's `.git` read as files, git only in the author's repository after [`repo_safe`]) and keep
+/// it under the ticket's own ref, [`FLOW_REF`]`<ticket>/claim` or `/done`. Called at claim time
+/// too, so the claim head is there when the hand-in is checked. The head, 40 hex.
+pub fn keep_head(
+    tree: &Path,
+    hooks: &Path,
+    ticket: &str,
+    which: FlowHead,
+) -> Result<String, CannotCheck> {
+    if !flow_ticket_ok(ticket) {
+        return Err(CannotCheck::BadName);
+    }
+    let (base_dir, _) = base_of(tree).ok_or(CannotCheck::NoBase)?;
+    repo_safe(&base_dir).map_err(CannotCheck::RepoUnsafe)?;
+    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;
+    let name = format!("{FLOW_REF}{ticket}/{}", which.word());
+    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;
+    Ok(sha)
+}
+
+/// 3.1 做法 r3 §3: the files a hand-in brings, counted in the author's repository at `base_dir`
+/// (after [`repo_safe`]; fixed arguments, no hooks) exactly as [`merge_back`] counts what it
+/// would merge ([`names_brought`]): every commit of `done` in neither `claim` nor the author's
+/// HEAD, each against every parent. Files not committed are not in it (合回 does not bring them).
+/// `claim` and `done` are full heads ([`keep_head`]).
+pub fn names_between(
+    base_dir: &Path,
+    hooks: &Path,
+    claim: &str,
+    done: &str,
+) -> Result<Vec<String>, CannotCheck> {
+    if !full_sha(claim) || !full_sha(done) {
+        return Err(CannotCheck::BadName);
+    }
+    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
+    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)
+}
+
+/// The one count of what `head` brings into the repository at `dir` ([`merge_back`]'s list and
+/// [`names_between`]'s): `git log -m --no-renames --name-only --format= -z <head> ^<each of
+/// not> ^HEAD`. Every commit to merge, each against every parent (-m: a merge commit the seat
+/// made counts too), renames as delete + add; `^HEAD` leaves out what the author's branch
+/// already has (a base the seat took in is not its work). Sorted, each name once.
+fn names_brought(
+    dir: &Path,
+    hooks: &Path,
+    head: &str,
+    not: &[&str],
+) -> Result<Vec<String>, String> {
+    let nots: Vec<String> = not.iter().map(|n| format!("^{n}")).collect();
+    let mut args = vec![
+        "log",
+        "-m",
+        "--no-renames",
+        "--name-only",
+        "--format=",
+        "-z",
+        head,
+    ];
+    args.extend(nots.iter().map(String::as_str));
+    args.push("^HEAD");
+    let out = git(dir, hooks, &args)?;
+    let mut names: Vec<String> = out
+        .split('\0')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
 /// What [`merge_back`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MergeBack {
@@ -943,6 +1083,9 @@ pub enum MergeBack {
     /// A commit to merge adds, changes or removes a file a provider loads as settings
     /// ([`loads_as_settings`]): nothing merged (519d0 N-webonly-c23, 5d33a H1).
     SettingsTouched(Vec<String>),
+    /// Only with an expected head (3.1 做法 r3 §5): the copy's head read now (`now`) is not the
+    /// one the reviews passed (`want`), so the work changed after review: nothing merged.
+    HeadMoved { want: String, now: String },
 }
 
 /// Folders a provider loads as project settings wherever they sit in a repo: a seat opened in
@@ -983,42 +1126,53 @@ pub fn loads_as_settings(path: &str) -> bool {
 /// author's repository ([`take_head`]); files the seat did not commit stay in its copy. Only
 /// when the base has no tracked change; a conflict is taken back at once, so the base folder
 /// (where its owner seat works) is never left half-merged.
-pub fn merge_back(tree: &Path, hooks: &Path, name: &str, mail: &str) -> Result<MergeBack, String> {
+///
+/// `expect` (3.1 做法 r3 §5, r2 M2; `gh pr merge --match-head-commit`): the head the reviews
+/// passed. The head read now must be it or nothing is merged ([`MergeBack::HeadMoved`]); the sha
+/// itself is merged, never a name. `None` (the page's own 合回): the head read now, as before.
+pub fn merge_back(
+    tree: &Path,
+    hooks: &Path,
+    name: &str,
+    mail: &str,
+    expect: Option<&str>,
+) -> Result<MergeBack, String> {
+    merge_back_at(tree, hooks, name, mail, expect, &|| {})
+}
+
+/// [`merge_back`], with `before_merge` run after every check and just before git merges (a
+/// test's way in: a commit the seat makes there must not be merged).
+fn merge_back_at(
+    tree: &Path,
+    hooks: &Path,
+    name: &str,
+    mail: &str,
+    expect: Option<&str>,
+    before_merge: &dyn Fn(),
+) -> Result<MergeBack, String> {
     let (base_dir, _) = base_of(tree).ok_or("no base file beside the copy")?;
     if let Err(why) = repo_safe(&base_dir) {
         return Ok(MergeBack::BaseUnsafe(why));
     }
     let (base_dir, sha, base) = take_head(tree, hooks)?;
+    // 3.1 做法 r3 §5 (r2 M2): the seat committed again after the head the reviews passed
+    if let Some(want) = expect.filter(|w| *w != sha) {
+        return Ok(MergeBack::HeadMoved {
+            want: want.to_owned(),
+            now: sha,
+        });
+    }
     let n = git(&base_dir, hooks, &["rev-list", "--count", &sha, "^HEAD"])?;
     let unmerged = n.trim().parse::<usize>().map_err(|e| e.to_string())?;
     if unmerged == 0 {
         return Ok(MergeBack::Nothing);
     }
-    // every commit to merge, each against every parent (-m: a merge commit the seat made counts
-    // too), renames as delete + add: one that touched settings and was undone later still sits
-    // in history a seat could be opened at (e6615ec630 從哪一顆開始)
-    let names = git(
-        &base_dir,
-        hooks,
-        &[
-            "log",
-            "-m",
-            "--no-renames",
-            "--name-only",
-            "--format=",
-            "-z",
-            &sha,
-            "^HEAD",
-        ],
-    )?;
-    let mut touched: Vec<String> = names
-        .split('\0')
-        .map(str::trim)
-        .filter(|p| !p.is_empty() && loads_as_settings(p))
-        .map(str::to_owned)
+    // a commit that touched settings and was undone later still sits in history a seat could be
+    // opened at (e6615ec630 從哪一顆開始): every commit is read ([`names_brought`])
+    let mut touched: Vec<String> = names_brought(&base_dir, hooks, &sha, &[])?
+        .into_iter()
+        .filter(|p| loads_as_settings(p))
         .collect();
-    touched.sort();
-    touched.dedup();
     if !touched.is_empty() {
         touched.truncate(50);
         return Ok(MergeBack::SettingsTouched(touched));
@@ -1037,6 +1191,10 @@ pub fn merge_back(tree: &Path, hooks: &Path, name: &str, mail: &str) -> Result<M
     if changed(&base_dir)? {
         return Ok(MergeBack::BaseDirty);
     }
+    before_merge();
+    // 3.1 做法 r3 §5 (r2 M2): the sha read (and compared) above, never a name that can move under
+    // it: refs/aibd/seat/<wt> is fetched again by every read of the copy ([`take_head`])
+    let merge_this: &str = &sha;
     let who_name = format!("user.name={name}");
     let who_mail = format!("user.email={mail}");
     let msg = format!("合回 {branch} → {base}");
@@ -1058,7 +1216,7 @@ pub fn merge_back(tree: &Path, hooks: &Path, name: &str, mail: &str) -> Result<M
             "--no-ff",
             "-m",
             &msg,
-            &sha,
+            merge_this,
         ],
     );
     if merged.is_err() {
@@ -1434,7 +1592,7 @@ mod tests {
             &["hash-object", "--stdin", "--path", "a.txt"],
             &mark,
         );
-        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid").unwrap();
+        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
         assert!(
             matches!(&got, MergeBack::BaseUnsafe(w) if w.contains("filter")),
             "reason: unsafe_base_merged {got:?}"
@@ -1484,7 +1642,7 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt3"), "repo");
         open_clone(r.path(), &tree, "seat/wt3-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid").unwrap();
+        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
         let before = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
         // added and taken out again: still in the history a seat can be opened at
         std::fs::create_dir_all(tree.join(".codex")).unwrap();
@@ -1519,7 +1677,7 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt2"), "repo");
         open_clone(r.path(), &tree, "seat/wt2-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid").unwrap();
+        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
         assert_eq!(mb(&tree), MergeBack::Nothing);
         std::fs::write(tree.join("a.txt"), "a").unwrap();
         g(&tree, &["add", "-A"]);
@@ -1563,6 +1721,265 @@ mod tests {
             "",
             "reason: base_left_half_merged"
         );
+    }
+
+    /// A seat's own copy of a new author's repository (3.1 tests): `(author, data, hooks, copy)`.
+    fn flow_copy(wt: &str) -> (tempfile::TempDir, tempfile::TempDir, PathBuf, PathBuf) {
+        let r = repo_with(&[("x.txt", "0")]);
+        let data = tempfile::tempdir().unwrap();
+        let hooks = data.path().join("no-hooks");
+        let tree = tree_path(&data.path().join("seat-work").join(wt), "repo");
+        let branch = format!("seat/{wt}-1211");
+        open_clone(r.path(), &tree, &branch, "seat_aaaa1111", &hooks).unwrap();
+        (r, data, hooks, tree)
+    }
+
+    /// `file` written (its name as its text) and committed in `dir`.
+    fn commit_file(dir: &Path, file: &str) {
+        let f = dir.join(file);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, file).unwrap();
+        g(dir, &["add", "-A"]);
+        g(dir, &["commit", "-q", "-m", file]);
+    }
+
+    /// 3.1 做法 r3 §3, §7 tests 3, 7 (18992 L1), 12: what a hand-in brings is counted in the
+    /// author's repository as 合回 counts it: committed files only, and not what the seat took in
+    /// from the author's branch (`^HEAD`); both heads are kept under the ticket's refs
+    #[test]
+    fn names_between_lists_what_the_seat_committed_and_not_the_base_it_took() {
+        let (r, _data, hooks, tree) = flow_copy("wt5");
+        let t = "dft_0123456789abcdef";
+        let claim = keep_head(&tree, &hooks, t, FlowHead::Claim).unwrap();
+        // the author's branch moves on and the seat takes it in before its own work
+        commit_file(r.path(), "base.txt");
+        g(
+            &tree,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "pull",
+                "-q",
+                "--ff-only",
+                "origin",
+                "main",
+            ],
+        );
+        commit_file(&tree, "a.txt");
+        commit_file(&tree, "src/b.rs");
+        // not committed: 合回 does not bring it, so it is not counted
+        std::fs::write(tree.join("wip.txt"), "w").unwrap();
+        std::fs::write(tree.join("a.txt"), "changed, not committed").unwrap();
+        let done = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        assert_eq!(
+            Some(done.clone()),
+            clone_head(&tree).map(|(_, sha)| sha),
+            "reason: done_not_the_copys_head"
+        );
+        assert_eq!(
+            names_between(r.path(), &hooks, &claim, &done).unwrap(),
+            vec!["a.txt", "src/b.rs"],
+            "reason: brought_wrong"
+        );
+        for (which, head) in [("claim", &claim), ("done", &done)] {
+            let kept = format!("{FLOW_REF}{t}/{which}");
+            assert_eq!(
+                &git(r.path(), &hooks, &["rev-parse", &kept]).unwrap(),
+                head,
+                "reason: {which}_not_kept"
+            );
+        }
+    }
+
+    /// §3 (18992 L1): the claim head is kept under the ticket's own ref, so the hand-in is still
+    /// counted from it after the seat dropped that commit and the author's repository was cleaned
+    #[test]
+    fn the_claim_head_kept_under_its_ref_still_counts_after_the_seat_rewrote_its_branch() {
+        let (r, _data, hooks, tree) = flow_copy("wt6");
+        let t = "dft_00000000000000aa";
+        commit_file(&tree, "early.txt");
+        let claim = keep_head(&tree, &hooks, t, FlowHead::Claim).unwrap();
+        // the seat drops that commit and works on from the author's head
+        g(&tree, &["reset", "-q", "--hard", "HEAD~1"]);
+        commit_file(&tree, "later.txt");
+        let done = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        // only what a ref holds is left (the copy's own hidden ref is at the new head now)
+        g(r.path(), &["reflog", "expire", "--expire=now", "--all"]);
+        g(r.path(), &["gc", "-q", "--prune=now"]);
+        assert_eq!(
+            names_between(r.path(), &hooks, &claim, &done),
+            Ok(vec!["later.txt".to_owned()]),
+            "reason: claim_head_lost"
+        );
+    }
+
+    /// §7 test 11 (r2 M1): a copy whose .git the seat pointed at a repository it made is never
+    /// run git in: its head is 沒辦法核, nothing is kept and 合回 is refused; the repository it
+    /// points at has a filter that leaves a mark if git reads the folder
+    #[test]
+    fn a_copy_pointed_elsewhere_cannot_be_checked_and_no_git_runs_in_it() {
+        let (r, data, hooks, tree) = flow_copy("wt7");
+        let fake = repo_with(&[("fake.txt", "f")]);
+        let mark = data.path().join("ran");
+        g(
+            fake.path(),
+            &["config", "filter.x.clean", &touch_cat(&mark)],
+        );
+        std::fs::write(fake.path().join(".git/info/attributes"), "* filter=x\n").unwrap();
+        // the control: plain git in the repository the seat made does run its filter
+        #[cfg(unix)]
+        plain_git_runs(
+            fake.path(),
+            &["hash-object", "--stdin", "--path", "a.txt"],
+            &mark,
+        );
+        std::fs::remove_dir_all(tree.join(".git")).unwrap();
+        std::fs::write(
+            tree.join(".git"),
+            format!("gitdir: {}\n", fake.path().join(".git").display()),
+        )
+        .unwrap();
+        std::fs::write(tree.join("fake.txt"), "changed").unwrap();
+        let t = "dft_00000000000000bb";
+        assert_eq!(
+            keep_head(&tree, &hooks, t, FlowHead::Done),
+            Err(CannotCheck::HeadUnreadable),
+            "reason: redirected_copy_read"
+        );
+        let kept = git(r.path(), &hooks, &["for-each-ref", FLOW_REF]).unwrap();
+        assert_eq!(kept, "", "reason: redirected_head_kept");
+        let reviewed = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let got = merge_back(
+            &tree,
+            &hooks,
+            "aibd",
+            "aibd@aibd.invalid",
+            Some(reviewed.as_str()),
+        );
+        assert_eq!(
+            got,
+            Err(COPY_HEAD_UNREADABLE.to_owned()),
+            "reason: redirected_copy_merged"
+        );
+        assert!(!mark.exists(), "reason: git_ran_in_the_seat_folder");
+    }
+
+    /// §3, §7 test 8: an author's repository aibd does not run git in, a folder that is not a
+    /// seat's copy, a name not of aibd's shape and a head git does not have are each 沒辦法核
+    #[test]
+    fn what_cannot_be_checked_says_why_and_lists_nothing() {
+        let (r, _data, hooks, tree) = flow_copy("wt8");
+        let t = "dft_00000000000000cc";
+        let head = keep_head(&tree, &hooks, t, FlowHead::Claim).unwrap();
+        assert!(flow_ticket_ok(t));
+        let long = "x".repeat(65);
+        for bad in ["", "-x", "Dft_1", "a/b", "a..b", "a b", "a:b", &long] {
+            assert!(!flow_ticket_ok(bad), "reason: ticket_name_taken {bad}");
+            assert_eq!(
+                keep_head(&tree, &hooks, bad, FlowHead::Claim),
+                Err(CannotCheck::BadName),
+                "reason: ticket_taken {bad}"
+            );
+        }
+        assert_eq!(
+            names_between(r.path(), &hooks, "HEAD", &head),
+            Err(CannotCheck::BadName),
+            "reason: name_taken_for_a_head"
+        );
+        let absent = "a".repeat(40);
+        let got = names_between(r.path(), &hooks, &absent, &head);
+        assert!(
+            matches!(got, Err(CannotCheck::Git(_))),
+            "reason: absent_head_listed {got:?}"
+        );
+        assert_eq!(
+            keep_head(r.path(), &hooks, t, FlowHead::Claim),
+            Err(CannotCheck::NoBase),
+            "reason: not_a_copy_kept"
+        );
+        g(r.path(), &["config", "filter.x.clean", "cat"]);
+        let got = names_between(r.path(), &hooks, &head, &head);
+        assert!(
+            matches!(&got, Err(CannotCheck::RepoUnsafe(w)) if w.contains("filter")),
+            "reason: unsafe_repo_listed {got:?}"
+        );
+        let got = keep_head(&tree, &hooks, t, FlowHead::Done);
+        assert!(
+            matches!(got, Err(CannotCheck::RepoUnsafe(_))),
+            "reason: unsafe_repo_kept {got:?}"
+        );
+    }
+
+    /// §5 (r2 M2, aeb5c L2): 合回 with the reviewed head merges that head and nothing else. A
+    /// head read now that is not it merges nothing; a commit landing after the check and before
+    /// the merge is not brought, even with the copy's hidden ref fetched to it meanwhile. With
+    /// no expected head (the page's own 合回) it is as before: the head read now.
+    #[test]
+    fn merge_back_with_the_reviewed_head_merges_that_head_only() {
+        let (r, _data, hooks, tree) = flow_copy("wt9");
+        commit_file(&tree, "reviewed.txt");
+        let reviewed = clone_head(&tree).unwrap().1;
+        commit_file(&tree, "after.txt");
+        let now = clone_head(&tree).unwrap().1;
+        let before = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let got = merge_back(
+            &tree,
+            &hooks,
+            "aibd",
+            "aibd@aibd.invalid",
+            Some(reviewed.as_str()),
+        )
+        .unwrap();
+        assert_eq!(
+            got,
+            MergeBack::HeadMoved {
+                want: reviewed,
+                now: now.clone()
+            },
+            "reason: changed_after_review_merged"
+        );
+        assert_eq!(
+            git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap(),
+            before,
+            "reason: base_moved"
+        );
+        // reviewed again at `now`; one more commit lands after the check, and a read of the copy
+        // fetches it into refs/aibd/seat/<wt> before git merges
+        let landed = || {
+            commit_file(&tree, "late.txt");
+            take_head(&tree, &hooks).unwrap();
+        };
+        let got = merge_back_at(
+            &tree,
+            &hooks,
+            "aibd",
+            "aibd@aibd.invalid",
+            Some(now.as_str()),
+            &landed,
+        )
+        .unwrap();
+        let MergeBack::Merged { n, head } = &got else {
+            panic!("reason: reviewed_not_merged {got:?}")
+        };
+        assert_eq!(*n, 2);
+        let second = format!("{head}^2");
+        assert_eq!(
+            git(r.path(), &hooks, &["rev-parse", &second]).unwrap(),
+            now,
+            "reason: not_the_reviewed_sha"
+        );
+        assert!(r.path().join("after.txt").is_file());
+        assert!(
+            !r.path().join("late.txt").exists(),
+            "reason: late_commit_merged"
+        );
+        // no expected head: the head read now, as before
+        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        assert!(
+            matches!(got, MergeBack::Merged { n: 1, .. }),
+            "reason: none_not_as_before {got:?}"
+        );
+        assert!(r.path().join("late.txt").is_file());
     }
 
     #[test]
