@@ -833,6 +833,63 @@ pub fn seat_stopped(seat: &str) {
     }
 }
 
+/// 5.1.3 先不做 (18992 r1 L3): the places held for `tasks` (waiting, or with the turn) go as a
+/// stopped seat's does: a release row each, written by aibd at `at_ms`. Worked out from `rows`,
+/// the queue as the 先不做's own transaction reads it ([`FlowDb::defer_item`]). A row whose id
+/// could not be made is not written: its place stays until it leaves.
+pub fn released_for(rows: &[QueueRow], tasks: &BTreeSet<String>, at_ms: i64) -> Vec<QueueRow> {
+    let Some(at) = utc_ms(at_ms) else {
+        return Vec::new();
+    };
+    let q = Queues::of(rows);
+    let mut out = Vec::new();
+    for p in q.places.iter().filter(|p| tasks.contains(&p.task)) {
+        let Ok(id) = crate::sessions::new_id(QUEUE_ID_PREFIX) else {
+            continue;
+        };
+        out.push(QueueRow {
+            id,
+            kind: Q_RELEASE.to_owned(),
+            lane: p.lane.clone(),
+            host: p.host.clone(),
+            project: p.project.clone(),
+            task: p.task.clone(),
+            seat: p.seat.clone(),
+            urgent: p.urgent,
+            said: None,
+            word: None,
+            wrote_by: AIBD.to_owned(),
+            at_ms,
+            at: at.clone(),
+        });
+    }
+    out
+}
+
+/// The release rows a 先不做 wrote ([`released_for`]): their events, then the queues settle so
+/// the next one gets the turn by [`plan`], off the caller's lock as [`seat_stopped`] does.
+pub fn deferred_released(rows: Vec<QueueRow>) {
+    if rows.is_empty() {
+        return;
+    }
+    let Some(q) = queue() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("aibd-dev-flow-queue".into())
+        .spawn(move || {
+            for r in &rows {
+                q.event(r);
+            }
+            if let Err(e) = q.settle(false) {
+                tracing::warn!(error = %e, "dev-flow: the queues not looked at");
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "dev-flow: the queues not looked at");
+    }
+}
+
 /// work_audit heard `kind` with `payload` (after its record is made, off its locks: 18992 L1): a
 /// build command with no build place is a bypass. Blocking work on the blocking pool.
 pub async fn heard(kind: &str, payload: &Value) {

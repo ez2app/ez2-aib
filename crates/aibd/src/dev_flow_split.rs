@@ -56,9 +56,9 @@ use aib_approve::category::Category;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
     needs_cycle, BreakdownRow, BreakerRow, DeferAct, DeferRow, FlowDb, FlowRefused, FlowTable,
-    ItemRow, MarkRow, NewBreakdown, PrereqRow, PrereqSet, ReqKey, SpanWrite, SplitItem, SplitView,
-    TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER, LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE,
-    LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED, MARK_TOO_BIG,
+    ItemRow, MarkRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey, SpanWrite, SplitItem,
+    SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER, LEVEL_MAJOR, LEVEL_MINOR,
+    LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED, MARK_TOO_BIG,
 };
 use aib_store::{MessageDb, Store};
 use axum::extract::Path as UrlPath;
@@ -68,7 +68,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 /// The breaker hands in the whole tree (the breaker's token only).
 pub const BREAKDOWN_SUBMIT: &str = "dev_flow_breakdown_submit";
@@ -1402,6 +1402,12 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
             .map_err(|_| not_finished())?;
         Some(p)
     };
+    // 18992 r1 L3: the places these tasks hold in a 3.4 queue go in the 先不做's own write
+    let tasks: BTreeSet<String> = runs
+        .iter()
+        .filter_map(|r| r.strip_prefix(crate::dev_flow_api::RUN_PREFIX))
+        .map(str::to_owned)
+        .collect();
     let d = DeferAct {
         id: fresh.id,
         item: item.id,
@@ -1416,13 +1422,28 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
     let done = move |rows: &[DeferRow]| {
         kept_text(StatusCode::OK, &defers_said(rows, ("stopped", &kept_stopped)))
     };
+    let released: Arc<std::sync::Mutex<Vec<QueueRow>>> = Arc::default();
+    let kept_released = released.clone();
+    let at_ms = crate::dev_flow_resource::wall_now();
+    let release = move |queue: &[QueueRow]| {
+        let out = crate::dev_flow_queue::released_for(queue, &tasks, at_ms);
+        let mut seen = kept_released.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.clone_from(&out);
+        out
+    };
     #[cfg(test)]
     between();
-    let w = db.defer_item(d, key, kept, done).map_err(read_failed)?;
+    let w = db
+        .defer_item(d, key, kept, done, release)
+        .map_err(read_failed)?;
     if let Wrote::New(rows) = &w {
         if let (Some(k), Some(p)) = (cx.keeper.as_ref(), planned.as_ref()) {
             k.planned_written(p);
         }
+        let mut seen = released.lock().unwrap_or_else(PoisonError::into_inner);
+        let gone = std::mem::take(&mut *seen);
+        drop(seen);
+        crate::dev_flow_queue::deferred_released(gone);
         let first = rows.first().map(|r| r.id.clone()).unwrap_or_default();
         for r in &running {
             let Some(seat) = r.who.strip_prefix("seat:") else {
@@ -3072,5 +3093,69 @@ mod tests {
         assert_eq!(code(&got), moved, "reason: span_left_running");
         assert_eq!(h.view(&p)["defers"].as_array().map(Vec::len), rows, "reason: written");
         assert_eq!(h.db.open_spans().expect("spans").len(), 2, "reason: span_ended");
+    }
+
+    /// A 3.4 build-queue row on this machine (`at_ms` its order in the tests).
+    fn queue_row(n: i64, kind: &str, seat: &str, task: &str, project: &str) -> QueueRow {
+        QueueRow {
+            id: format!("dfq_t{n}"),
+            kind: kind.to_owned(),
+            lane: crate::dev_flow_queue::BUILD.to_owned(),
+            host: crate::dev_flow_queue::LOCAL_HOST.to_owned(),
+            project: project.to_owned(),
+            task: task.to_owned(),
+            seat: seat.to_owned(),
+            urgent: false,
+            said: None,
+            word: None,
+            wrote_by: seat.to_owned(),
+            at_ms: 1_797_000_000_000 + n,
+            at: AT.to_owned(),
+        }
+    }
+
+    // DSP42 (18992 r1 L3, REVIEW 5.1 碼 N5) 先不做 lets the queue places of its tasks go: the
+    // seat holding the build turn for t1 and the one waiting for t2 each get a release row aibd
+    // wrote, in the 先不做's own write; the seat waiting for t3 gets the turn by plan; 加回來
+    // joins nobody again
+    #[test]
+    fn a_deferred_task_lets_its_queue_place_go() {
+        use aib_store::flow::{Q_JOIN, Q_RELEASE, Q_TURN};
+        const C: &str = "seat_c1";
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let (s1, t1) = (h.id(&p, "s1"), h.id(&p, "t1"));
+        let (t2, t3) = (h.id(&p, "t2"), h.id(&p, "t3"));
+        h.working(&t1, REVIEW, A);
+        let rows = vec![
+            queue_row(1, Q_JOIN, A, &t1, &p),
+            queue_row(2, Q_TURN, A, &t1, &p),
+            queue_row(3, Q_JOIN, B, &t2, &p),
+            queue_row(4, Q_JOIN, C, &t3, &p),
+        ];
+        let written = h.db.add_queue_events(rows, None).expect("queue");
+        assert!(written, "reason: queue_not_written");
+        let mut sure = defer(&s1, h.tree_rev(&p), "d1");
+        sure["running_ok"] = json!(true);
+        ok(h.page(&sure));
+        let read = h.db.queue_events().expect("queue");
+        let released: Vec<&QueueRow> = read.iter().filter(|r| r.kind == Q_RELEASE).collect();
+        let seats: BTreeSet<&str> = released.iter().map(|r| r.seat.as_str()).collect();
+        assert_eq!(seats, BTreeSet::from([A, B]), "reason: place_kept");
+        let aibds = released.iter().all(|r| r.wrote_by == "aibd");
+        assert!(aibds, "reason: not_aibds");
+        let q = crate::dev_flow_queue::Queues::of(&read);
+        let left: Vec<&str> = q.places.iter().map(|p| p.seat.as_str()).collect();
+        assert_eq!(left, [C], "reason: place_kept");
+        let mins = crate::dev_flow_queue::medians(&read);
+        let (cold, here_still) = (|_: &str| false, |_: &str, _: &str| false);
+        let moves = crate::dev_flow_queue::plan(&q, &mins, &cold, &here_still, 0);
+        let turn = crate::dev_flow_queue::Move::Turn(C.to_owned());
+        assert_eq!(moves, [turn], "reason: next_no_turn");
+        let n = read.len();
+        ok(h.page(&undefer(&s1, h.tree_rev(&p), "u1")));
+        let again = h.db.queue_events().expect("queue");
+        assert_eq!(again.len(), n, "reason: joined_again");
     }
 }

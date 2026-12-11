@@ -6534,13 +6534,17 @@ impl FlowDb {
     /// ([`BY_FLOW`], [`WHY_ALL_TASKS`]); a broken-down tree keeps one major item (`LastMajor`,
     /// nothing written, aeb5c r1 L1). A row each with the parent and place it had, and the
     /// spans `d.close` ends, in one transaction (18992 r1 L3; a span no longer running:
-    /// `StepMoved`, nothing written). The item's step and work stay as they are.
+    /// `StepMoved`, nothing written). The item's step and work stay as they are. A place the
+    /// tasks put aside hold in a 3.4 queue (waiting or with the turn) goes in the same
+    /// transaction (18992 r1 L3): `release` reads the queue as it is in it and says the rows to
+    /// write (aibd's release rows); 加回來 joins nothing again.
     pub fn defer_item(
         &self,
         d: DeferAct,
         key: ReqKey,
         keep: Keep,
         answer: impl FnOnce(&[DeferRow]) -> String + Send + 'static,
+        release: impl FnOnce(&[QueueRow]) -> Vec<QueueRow> + Send + 'static,
     ) -> Result<Wrote<Vec<DeferRow>>> {
         self.write(move |c| {
             let tx = c.transaction()?;
@@ -6606,6 +6610,10 @@ impl FlowDb {
                 };
                 insert_defer(&tx, &row)?;
                 rows.push(row);
+            }
+            // 18992 r1 L3: its queue places go with the spans, read and written in this one
+            for q in release(&queue_rows_in(&tx)?) {
+                insert_queue_row(&tx, &q)?;
             }
             tree_moved_in(&tx, &item.project)?;
             keep_in(&tx, &key, &answer(&rows))?;

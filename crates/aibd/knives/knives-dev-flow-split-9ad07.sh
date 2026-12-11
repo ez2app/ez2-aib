@@ -191,9 +191,23 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
    "('dfSplitAgain').addEventListener('click', () => send({ type: 'dev_flow_breakdown_ask', project: S.id }, () => say(W.asked, true)));" \
    --expect-fail the_page_shows_the_breakdown_from_the_route_and_its_events \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
+# DSP42 (DSP42, 18992 r1 L3) a 先不做 writes no release: its tasks keep their queue places
+kf '            for q in release(&queue_rows_in(&tx)?) {' \
+   '            for q in release(&queue_rows_in(&tx)?).into_iter().filter(|_| false) {' \
+   a_deferred_task_lets_its_queue_place_go
+# DSP43 (DSP42, 18992 r1 L3) only a turn held goes: a seat waiting for a task put aside stays
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_queue.rs \
+   '    for p in q.places.iter().filter(|p| tasks.contains(&p.task)) {' \
+   '    for p in q.places.iter().filter(|p| tasks.contains(&p.task) && p.turn) {' \
+   --expect-fail a_deferred_task_lets_its_queue_place_go \
+   -- cargo test -p aibd --locked --lib dev_flow_split::tests::
+# DSP44 (DSP42, 18992 r1 L3) the tasks under the item are not the ones whose places go
+kp '        .filter_map(|r| r.strip_prefix(crate::dev_flow_api::RUN_PREFIX))' \
+   '        .filter_map(|r| r.strip_prefix("no_run:"))' \
+   a_deferred_task_lets_its_queue_place_go
 
 # DSP0 the control: a change to a comment only must leave every test these knives use green
-# (R18): the 23 of dev_flow_split, seat_input's and the store's flow tests. Plain bash, no
+# (R18): the 24 of dev_flow_split, seat_input's and the store's flow tests. Plain bash, no
 # Python of its own (18992 REVIEW 5.1 碼 N4); the file is written back, never copied back (a
 # new mtime, as knife.py does).
 dsp0() {
@@ -206,7 +220,7 @@ dsp0() {
   fi
   trap 'printf "%s" "$orig" > "$f"; exit 130' INT TERM
   printf '%s' "${orig/"$old"/"$old (control)"}" > "$f"
-  for t in 'aibd dev_flow_split::tests:: 23' 'aibd seat_input::tests:: 1' 'aib-store flow::tests:: 1'; do
+  for t in 'aibd dev_flow_split::tests:: 24' 'aibd seat_input::tests:: 1' 'aib-store flow::tests:: 1'; do
     set -- $t
     rc=0; out=$(cargo test -p "$1" --locked --lib "$2" 2>&1) || rc=$?
     ran=$(printf '%s\n' "$out" | grep -c "^test $2.* ok\$" || true)
