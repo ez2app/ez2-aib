@@ -439,7 +439,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       // 事件:這個專案的換步、交單、等你叫回,或 AI 回來,才重讀;別的專案、別種事件不讀
       const ev = (type, project) => 'id: 7\ndata: {"type":"' + type + '","payload":' + (project ? '{"project_id":"' + project + '"}' : '{}') + '}';
       ok(px.progEvent(ev('dev_flow.step.moved', 'dfp_1')) && px.progEvent(ev('dev_flow.ask', 'dfp_1')) && px.progEvent(ev('seat.restarted')) && !px.progEvent(ev('dev_flow.step.moved', 'dfp_2')) && !px.progEvent(ev('dev_flow.project.created', 'dfp_1')), 'reason: devflow_progress_events');
-      // 甲段其餘 §C 等資源:那一列寫差多少(AIB 給的 short_gb,進位到 0.1 GB)或讀不到空間;等滿 24 小時是等你按,寫 24 小時與差多少;
+      // 甲段其餘 §C 等資源:那一列寫差多少(AIB 給的 short_gb,進位到 0.1 GB)或讀不到空間;等滿 30 分鐘是等你按,寫 30 分鐘與差多少(18992 r1 ①);
       //   「再看一次」送 dev_flow_item_recheck,每按一次新鑰匙,送完重讀進度
       px.sent = []; px.keys = 0; px.newKey = () => 'key' + (++px.keys); px.treeSay = () => {}; px.draw = () => {};
       px.call = async (m, url, body) => { px.reads++; px.url = url; if (m === 'POST') { px.sent.push(body); return { ok: true, status: 200, body: {} }; } return { ok: true, status: 200, body: { progress: JSON.parse(JSON.stringify(px.prog)) } }; };
@@ -451,7 +451,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       await new Promise((res) => setImmediate(res)); // 送完的重讀都跑完
       ok(px.sent.length === 2 && px.sent.every((b) => b.type === 'dev_flow_item_recheck' && b.item === 'dfi_1') && px.sent[0].idem_key !== px.sent[1].idem_key && px.reads >= readsBefore + 3, 'reason: devflow_recheck_not_sent_or_not_reread');
       px.prog = P({ state: 'waiting_you', resource: { state: 'asked', need_gb: 10, free_gb: 9.9, short_gb: 0.1 } }); await px.loadProg();
-      ok(shown().includes(L['zh-TW'].p_you) && shown().includes('24 小時') && shown().includes('還差 0.1 GB') && !/還差 0 GB/.test(shown()), 'reason: devflow_waiting_for_you_not_said');
+      ok(shown().includes(L['zh-TW'].p_you) && shown().includes('30 分鐘') && shown().includes('還差 0.1 GB') && !/還差 0 GB/.test(shown()), 'reason: devflow_waiting_for_you_not_said');
       px.prog = P({ state: 'wait_resource', resource: { state: 'waiting', need_gb: 10, free_gb: null, short_gb: null } }); await px.loadProg();
       ok(shown().includes(L['zh-TW'].p_res_unread), 'reason: devflow_space_unread_not_said');
       // FLOW 3.1 單子與審查:打開看單子,每一欄標 AIB 給的種類;完成單沒有測試紀錄、範圍外標紅;AI 的字只走 textContent;

@@ -25,10 +25,10 @@ kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
 kw '            drop(op);' \
    '            std::mem::forget(op);' \
    the_timer_is_there_only_while_a_task_waits
-# FRW2 (design RW2) the wait before 等你按 is 48 hours, not 24
-kw 'pub const WAIT_MAX_MS: i64 = 24 * 3600 * 1000;' \
-   'pub const WAIT_MAX_MS: i64 = 48 * 3600 * 1000;' \
-   twenty_four_hours_on_the_wall_clock_turn_the_task_to_waiting_for_you
+# FRW2 (design RW2; 18992 r1 ① 30 minutes) the wait before 等你按 is an hour, not 30 minutes
+kw 'pub const WAIT_MAX_MS: i64 = 30 * 60 * 1000;' \
+   'pub const WAIT_MAX_MS: i64 = 60 * 60 * 1000;' \
+   thirty_minutes_on_the_wall_clock_turn_the_task_to_waiting_for_you
 # FRW3 (design RW3) a wake that finds the space still short writes a span all the same
 kw '        Ok(Looked::Short(room))' \
    '        Ok(self.keeper.open(&span_at(&step_of(m)), SpanKind::WaitResource).map(|_| Looked::Short(room))?)' \
@@ -72,11 +72,11 @@ kw '            self.keeper.end(&step.who, None)?;' \
    '            let _ = &step.who;' \
    a_wake_with_room_again_moves_the_task_on
 # FRW13 (C5, 18992 L1 b) the timer's tick reads the wall clock no more: only the operation's own
-# end on the monotonic clock looks, so a Mac asleep 24 h is not asked (anchor and replacement are
+# end on the monotonic clock looks, so a Mac asleep 30 min is not asked (anchor and replacement are
 # two lines each, $'…': verified by hand, as SF4 / SF11)
 kw $'            self.wake();\n            match self.look() {' \
    $'            let _ = &self.on;\n            match self.look() {' \
-   twenty_four_hours_on_the_wall_clock_turn_the_task_to_waiting_for_you
+   thirty_minutes_on_the_wall_clock_turn_the_task_to_waiting_for_you
 # FRW14 (C1) 再看一次 answers without what the look saw (how much is free, how much is short)
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs \
    '    let v = looked.json(&b.item);' \

@@ -20,7 +20,7 @@
 //      不輪詢。開不成的(指紋取消、品牌不在)標「沒開」,其他照開,不整批撤回;只有開好的才用 dev_flow_item_assign 記進這一項
 //      (誰設的 = 本人這一頁;AIB 再查那一位真的開著)。
 //  10. 等資源(甲段其餘 做法 r2 §C,3.4.0):progress.resource 在時,那一列寫差多少(AIB 給的 short_gb,已無條件進位到 0.1 GB、不會是 0)
-//      或讀不到空間;等滿 24 小時是「等你按」。「再看一次」送 POST /api/v1/act {type:'dev_flow_item_recheck', item, idem_key},每按一次新鑰匙;
+//      或讀不到空間;等滿 30 分鐘是「等你按」。「再看一次」送 POST /api/v1/act {type:'dev_flow_item_recheck', item, idem_key},每按一次新鑰匙;
 //      送完重讀進度。頁面不自己看空間、不計時(AIB 的 dev_flow.resource_wait 只在有任務等的時候醒)。
 //  11. 驗收、不對就退回(甲段其餘 做法 r2 §E,6.1):每一項的「驗收」每條怎麼試一個勾,全勾才能按「對」(灰著時寫還差哪幾條);
 //      「對」送 dev_flow_accept verdict ok,AIB 叫本人確認的窗(202 帶單),等 owner.answer 事件(不輪詢)再帶單用同一把鑰匙重送;
@@ -67,7 +67,7 @@
       s_not: '沒開', s_unnamed: '開好了,但沒記進這一項', n_finger: '指紋沒按、按了拒絕或逾時', n_brand: '這個品牌現在開不了(沒有、沒登入或額度用完)',
       n_switch: '這台電腦還沒允許從頁面開完全權限的 AI', n_start: '建好了但沒跑起來,到工作區看它', n_stream: '收不到指紋結果(事件串流沒接上);重新整理再試',
       n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成',
-      p_you: '等你按', p_res_short: '還差 {gb} GB 空間', p_res_unread: '讀不到空間', p_you_short: '等空間 24 小時,還差 {gb} GB', p_you_unread: '等空間 24 小時,讀不到空間', p_recheck: '再看一次', p_recheck_bad: '沒有看成,再按一次',
+      p_you: '等你按', p_res_short: '還差 {gb} GB 空間', p_res_unread: '讀不到空間', p_you_short: '等空間 30 分鐘,還差 {gb} GB', p_you_unread: '等空間 30 分鐘,讀不到空間', p_recheck: '再看一次', p_recheck_bad: '沒有看成,再按一次',
       a_btn: '驗收', a_head: '照「怎麼試」一條一條試;試過沒問題的打勾', a_line: '第 {n} 條:{text}', a_ok: '對', a_not: '不對', a_left: '還沒勾:第 {list} 條', a_sep: '、',
       a_failed: '哪幾條不對(至少一條)', a_saw: '你看到什麼', a_send: '送出「不對」', a_need_line: '請至少勾一條不對的', a_need_saw: '請寫下看到什麼(1–2000 字)',
       a_finger: '等你在本人確認的窗按下', a_passed: '驗收通過', a_nowin: '這台電腦叫不出本人確認的窗(Linux,或本人確認沒開),現在不能按「對」',
@@ -131,7 +131,7 @@
       s_not: 'Not opened', s_unnamed: 'Opened, but not recorded on this item', n_finger: 'The fingerprint was not given, was declined or timed out', n_brand: 'This brand cannot open now (missing, not signed in or out of quota)',
       n_switch: 'This computer does not yet allow a full-permission AI to be opened from the page', n_start: 'Made but not running; check it in the workspace', n_stream: 'The fingerprint result did not arrive (the event stream is not connected); reload and try again',
       n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened',
-      p_you: 'Waiting for you', p_res_short: '{gb} GB of space short', p_res_unread: 'Cannot read the free space', p_you_short: 'Waited 24 hours for space, still {gb} GB short', p_you_unread: 'Waited 24 hours for space; cannot read the free space', p_recheck: 'Check again', p_recheck_bad: 'Not checked; press again',
+      p_you: 'Waiting for you', p_res_short: '{gb} GB of space short', p_res_unread: 'Cannot read the free space', p_you_short: 'Waited 30 minutes for space, still {gb} GB short', p_you_unread: 'Waited 30 minutes for space; cannot read the free space', p_recheck: 'Check again', p_recheck_bad: 'Not checked; press again',
       a_btn: 'Acceptance', a_head: 'Try each “How to test” line; tick the ones that worked', a_line: 'No. {n}: {text}', a_ok: 'Right', a_not: 'Not right', a_left: 'Not ticked yet: No. {list}', a_sep: ', ',
       a_failed: 'Which ones are not right (at least one)', a_saw: 'What you saw', a_send: 'Send “Not right”', a_need_line: 'Tick at least one line that is not right', a_need_saw: 'Write what you saw (1–2000 characters)',
       a_finger: 'Waiting for you to confirm in the owner check window', a_passed: 'Accepted', a_nowin: 'This computer cannot show the owner check window (Linux, or owner check is off), so “Right” cannot be pressed now',
@@ -195,7 +195,7 @@
       s_not: '開いていません', s_unnamed: '開きましたが、この項目に記録されていません', n_finger: '指紋が押されなかった、拒否された、または時間切れです', n_brand: 'このブランドは今開けません(ない、サインインしていない、または上限)',
       n_switch: 'このコンピューターはまだページからフル権限の AI を開くことを許可していません', n_start: '作成されましたが動いていません。ワークスペースで確認してください', n_stream: '指紋の結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
       n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした',
-      p_you: 'あなたの操作待ち', p_res_short: '空き容量があと {gb} GB 足りません', p_res_unread: '空き容量を読み取れません', p_you_short: '空き容量を 24 時間待ちました。あと {gb} GB 足りません', p_you_unread: '空き容量を 24 時間待ちました。空き容量を読み取れません', p_recheck: 'もう一度確認', p_recheck_bad: '確認できませんでした。もう一度押してください',
+      p_you: 'あなたの操作待ち', p_res_short: '空き容量があと {gb} GB 足りません', p_res_unread: '空き容量を読み取れません', p_you_short: '空き容量を 30 分待ちました。あと {gb} GB 足りません', p_you_unread: '空き容量を 30 分待ちました。空き容量を読み取れません', p_recheck: 'もう一度確認', p_recheck_bad: '確認できませんでした。もう一度押してください',
       a_btn: '受け入れ確認', a_head: '「試し方」を一項ずつ試し、問題なかったものにチェック', a_line: '第 {n} 項:{text}', a_ok: '合格', a_not: '不合格', a_left: 'まだチェックしていない:第 {list} 項', a_sep: '、',
       a_failed: 'どれが不合格か(1 項以上)', a_saw: '見えたこと', a_send: '「不合格」を送る', a_need_line: '不合格の項を 1 つ以上チェックしてください', a_need_saw: '見えたことを書いてください(1〜2000 文字)',
       a_finger: '本人確認の画面で押すのを待っています', a_passed: '受け入れました', a_nowin: 'このコンピューターでは本人確認の画面を出せません(Linux、または本人確認がオフ)。今は「合格」を押せません',
@@ -259,7 +259,7 @@
       s_not: '안 열림', s_unnamed: '열렸지만 이 항목에 기록되지 않음', n_finger: '지문을 누르지 않았거나 거절했거나 시간이 지났습니다', n_brand: '이 브랜드는 지금 열 수 없습니다(없음, 로그인 안 됨, 한도 초과)',
       n_switch: '이 컴퓨터는 아직 페이지에서 전체 권한 AI를 여는 것을 허용하지 않습니다', n_start: '만들어졌지만 실행되지 않았습니다. 워크스페이스에서 확인하세요', n_stream: '지문 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
       n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다',
-      p_you: '사용자 확인 대기', p_res_short: '공간이 {gb} GB 부족함', p_res_unread: '여유 공간을 읽을 수 없음', p_you_short: '공간을 24시간 기다렸지만 아직 {gb} GB 부족함', p_you_unread: '공간을 24시간 기다렸지만 여유 공간을 읽을 수 없음', p_recheck: '다시 확인', p_recheck_bad: '확인하지 못했습니다. 다시 누르세요',
+      p_you: '사용자 확인 대기', p_res_short: '공간이 {gb} GB 부족함', p_res_unread: '여유 공간을 읽을 수 없음', p_you_short: '공간을 30분 기다렸지만 아직 {gb} GB 부족함', p_you_unread: '공간을 30분 기다렸지만 여유 공간을 읽을 수 없음', p_recheck: '다시 확인', p_recheck_bad: '확인하지 못했습니다. 다시 누르세요',
       a_btn: '인수 확인', a_head: '「테스트 방법」을 한 줄씩 해 보고 문제없던 것에 체크', a_line: '{n}번: {text}', a_ok: '맞음', a_not: '아님', a_left: '아직 체크 안 함: {list}번', a_sep: ', ',
       a_failed: '어느 줄이 아닌지(한 줄 이상)', a_saw: '본 것', a_send: '「아님」 보내기', a_need_line: '아닌 줄을 하나 이상 체크하세요', a_need_saw: '본 것을 적으세요(1–2000자)',
       a_finger: '본인 확인 창에서 누르기를 기다리는 중', a_passed: '인수 완료', a_nowin: '이 컴퓨터는 본인 확인 창을 띄울 수 없습니다(Linux 또는 본인 확인 꺼짐). 지금은 「맞음」을 누를 수 없습니다',
@@ -656,7 +656,7 @@
     if (m) reviewRow(li, it, m);
     return li;
   }
-  // 等資源(§C):差多少(AIB 已進位到 0.1 GB)或讀不到空間;等滿 24 小時是等你按。「再看一次」每按一次新鑰匙,送完重讀
+  // 等資源(§C):差多少(AIB 已進位到 0.1 GB)或讀不到空間;等滿 30 分鐘是等你按。「再看一次」每按一次新鑰匙,送完重讀
   const gbText = (x) => String(Math.round(Number(x) * 10) / 10);
   function resWords(r) {
     const asked = r.state === 'asked', unread = r.short_gb === null || r.short_gb === undefined;

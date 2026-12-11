@@ -1128,9 +1128,9 @@ impl Watcher for Queue {
             .min();
         let waiting: Vec<&Place> = q.places.iter().filter(|p| !p.turn).collect();
         let hot = lock(&self.cooling).hot && waiting.iter().any(|p| p.host == LOCAL_HOST);
-        // overheated: ticked every 5 minutes for the cooling reads, a day at most a round
-        let day = (self.wall)().saturating_add(crate::dev_flow_resource::WAIT_MAX_MS);
-        let cool = hot.then_some(day);
+        // overheated: ticked every 5 minutes for the cooling reads, 30 minutes at most a round
+        let round = (self.wall)().saturating_add(crate::dev_flow_resource::WAIT_MAX_MS);
+        let cool = hot.then_some(round);
         [ask, cool].into_iter().flatten().min()
     }
 
