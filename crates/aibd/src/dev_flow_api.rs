@@ -4736,16 +4736,27 @@ mod tests {
         assert!(h.lit(&item), "reason: the_passes_themselves_changed");
         // back on the head the passes are on: lit again
         h.repo.commit(HEAD_1);
-        assert_eq!(h.review_read(&item)["lit"], json!(true), "reason: not_lit_again");
+        assert_eq!(
+            h.review_read(&item)["lit"],
+            json!(true),
+            "reason: not_lit_again"
+        );
         // the head not read (R25): not lit, and said so
         *h.repo.unreadable.lock().expect("unreadable") = true;
         let r = h.review_read(&item);
         assert_eq!(r["lit"], json!(false), "reason: lit_with_the_head_unread");
-        assert_eq!((&r["moved"], &r["now_unread"]), (&json!(false), &json!(true)));
+        assert_eq!(
+            (&r["moved"], &r["now_unread"]),
+            (&json!(false), &json!(true))
+        );
         *h.repo.unreadable.lock().expect("unreadable") = false;
         // no step machine to read it with: not lit either
         let none = ok(item_answer_on(true, Ok(h.db.clone()), &item, None));
-        assert_eq!(none["review"]["lit"], json!(false), "reason: lit_with_nothing_to_read_with");
+        assert_eq!(
+            none["review"]["lit"],
+            json!(false),
+            "reason: lit_with_nothing_to_read_with"
+        );
     }
 
     /// 7.1.2 6.1 (18992 N1, aeb5c N1): a done lists what the seat committed before its first
@@ -4760,7 +4771,10 @@ mod tests {
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
         let f = h.fields(&item, &h.done(&item));
         let none = json!({ "kind": "checked", "value": [] });
-        assert_eq!(f["before_claim"], none, "reason: listed_with_nothing_before");
+        assert_eq!(
+            f["before_claim"], none,
+            "reason: listed_with_nothing_before"
+        );
         // the other side: a file committed before the claim, and the claim filed again later
         let early = "crates/basket/src/early.rs";
         let other = h.another("Crate 2", &[A], &[B]);
@@ -4771,16 +4785,26 @@ mod tests {
         ok(h.seat(A, &file(&other, "claim", "mine again", "c3")));
         h.repo.commit("3333333333333333333333333333333333333333");
         ok(h.seat(A, &file(&other, "done", DONE_TEXT, "d2")));
-        assert_eq!(h.cell(&other).as_deref(), Some(REVIEW), "reason: refused_for_before_claim");
+        assert_eq!(
+            h.cell(&other).as_deref(),
+            Some(REVIEW),
+            "reason: refused_for_before_claim"
+        );
         let f = h.fields(&other, &h.done(&other));
         let listed = json!({ "kind": "checked", "value": [early] });
         assert_eq!(f["before_claim"], listed, "reason: before_claim_not_listed");
         let asked = h.repo.asked.lock().expect("asked").clone();
         let from_first = [("files", HEAD_1.to_owned()), ("before", HEAD_1.to_owned())];
         for a in &from_first {
-            assert!(asked.contains(a), "reason: not_from_the_first_claim {asked:?}");
+            assert!(
+                asked.contains(a),
+                "reason: not_from_the_first_claim {asked:?}"
+            );
         }
-        assert!(!asked.iter().any(|(_, c)| c == HEAD_2), "reason: from_the_last_claim");
+        assert!(
+            !asked.iter().any(|(_, c)| c == HEAD_2),
+            "reason: from_the_last_claim"
+        );
     }
 
     /// 7.1.2 6.4 (乙; aeb5c r1, 18992 N4): after a crash and a call back the task waits until
@@ -4806,22 +4830,47 @@ mod tests {
         marks.apply(&acts);
         let early = wall_at(&hands);
         hands.pass(1_000);
-        assert_eq!(plan_called_back(&h.db, &marks, A).expect("called back").len(), 1);
+        assert_eq!(
+            plan_called_back(&h.db, &marks, A)
+                .expect("called back")
+                .len(),
+            1
+        );
         marks.note_delivered(&w.wait, A, &wall_at(&hands));
         let first = |kind: &str, seat: &str, at: &str| {
             first_action(&k2, &marks, kind, seat, at).expect("first action")
         };
         let state = || ok(item_answer(true, Ok(h.db.clone()), &item))["progress"].clone();
         let act = "seat.command_ran";
-        assert_eq!(first(act, A, &early), 0, "reason: an_action_before_the_note_counted");
+        assert_eq!(
+            first(act, A, &early),
+            0,
+            "reason: an_action_before_the_note_counted"
+        );
         hands.pass(20_000);
-        assert_eq!(state()["state"], "waiting_back", "reason: work_before_any_action");
+        assert_eq!(
+            state()["state"],
+            "waiting_back",
+            "reason: work_before_any_action"
+        );
         let now = wall_at(&hands);
-        assert_eq!(first(act, B, &now), 0, "reason: another_seats_action_counted");
-        assert_eq!(first("seat.rejoined", A, &now), 0, "reason: no_action_counted");
+        assert_eq!(
+            first(act, B, &now),
+            0,
+            "reason: another_seats_action_counted"
+        );
+        assert_eq!(
+            first("seat.rejoined", A, &now),
+            0,
+            "reason: no_action_counted"
+        );
         assert_eq!(state()["state"], "waiting_back");
         // the other side: A changes a file; from then on it works, turned once
-        assert_eq!(first("seat.file_changed", A, &now), 1, "reason: first_action_not_work");
+        assert_eq!(
+            first("seat.file_changed", A, &now),
+            1,
+            "reason: first_action_not_work"
+        );
         assert_eq!(state()["state"], "working");
         hands.pass(5_000);
         assert_eq!(first(act, A, &wall_at(&hands)), 0, "reason: turned_twice");
@@ -4831,8 +4880,16 @@ mod tests {
         let kinds: Vec<&str> = all.iter().map(|s| s.kind.as_str()).collect();
         assert_eq!(kinds, ["work", "interrupted", "wait", "work", "wait"]);
         let p = state();
-        assert_eq!(p["ms"], json!(hands.passed()), "reason: time_counted_twice_or_lost");
-        assert_eq!(p["work_ms"], json!(70_000), "reason: work_not_from_the_first_action");
+        assert_eq!(
+            p["ms"],
+            json!(hands.passed()),
+            "reason: time_counted_twice_or_lost"
+        );
+        assert_eq!(
+            p["work_ms"],
+            json!(70_000),
+            "reason: work_not_from_the_first_action"
+        );
         // and aibd hears the actions where work_audit writes them, and marks a note delivered
         let audit = include_str!("work_audit.rs");
         let heard = audit.contains("crate::dev_flow_resume::acted(&kind, &payload).await;");
@@ -4840,7 +4897,10 @@ mod tests {
         let src = include_str!("dev_flow_resume.rs");
         let send = &src[src.find("async fn send_note(").expect("send_note")..];
         let send = &send[..send.find("\n}\n").expect("end")];
-        assert!(send.contains("marks().note_delivered("), "reason: delivery_not_marked");
+        assert!(
+            send.contains("marks().note_delivered("),
+            "reason: delivery_not_marked"
+        );
     }
 
     /// 3.1 (afb95 REVIEW 81e770d4f N1): the call to review names where the work is read: the

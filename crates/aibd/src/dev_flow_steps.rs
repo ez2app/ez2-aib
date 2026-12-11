@@ -1325,7 +1325,10 @@ pub(crate) mod stand {
 
         /// The seat ran `cmd`, its exit code not 0 when `failed` (as work_audit heard it).
         pub(crate) fn ran(&self, cmd: &str, failed: bool) {
-            self.runs.lock().expect("runs").push(tk::Ran::new(cmd, failed));
+            self.runs
+                .lock()
+                .expect("runs")
+                .push(tk::Ran::new(cmd, failed));
         }
 
         /// The copy moved after it was kept, nothing handed in yet.
@@ -1348,13 +1351,19 @@ pub(crate) mod stand {
 
         fn names_between(&self, _: &str, claim: &str, _: &str) -> Result<Vec<String>, CannotCheck> {
             self.read()?;
-            self.asked.lock().expect("asked").push(("files", claim.to_owned()));
+            self.asked
+                .lock()
+                .expect("asked")
+                .push(("files", claim.to_owned()));
             Ok(self.files.lock().expect("files").clone())
         }
 
         fn before_claim(&self, _: &str, claim: &str) -> Result<Vec<String>, CannotCheck> {
             self.read()?;
-            self.asked.lock().expect("asked").push(("before", claim.to_owned()));
+            self.asked
+                .lock()
+                .expect("asked")
+                .push(("before", claim.to_owned()));
             Ok(self.before.lock().expect("before").clone())
         }
 

@@ -353,7 +353,9 @@ impl Marks {
     }
 
     fn delivered(&self) -> MutexGuard<'_, HashMap<String, (String, String)>> {
-        self.delivered.lock().unwrap_or_else(PoisonError::into_inner)
+        self.delivered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// 7.1.2 6.4: the note of `seat`'s wait `wait` was delivered at `at` (as `utc_ms` writes it).

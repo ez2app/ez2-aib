@@ -1215,7 +1215,10 @@ mod tests {
         assert!(!run_clear(&long), "reason: a_cut_command_told");
         assert_eq!(seen_of(&Ran::new("cargo test", true)), RunSeen::Red);
         assert_eq!(seen_of(&Ran::new("cargo test", false)), RunSeen::Green);
-        assert_eq!(seen_of(&Ran::new("cargo test | tail", false)), RunSeen::Unclear);
+        assert_eq!(
+            seen_of(&Ran::new("cargo test | tail", false)),
+            RunSeen::Unclear
+        );
         let none = Ran {
             command: "cargo test".to_owned(),
             failed: None,
@@ -1231,7 +1234,11 @@ mod tests {
             seen,
         };
         let (g, red, u) = (RunSeen::Green, RunSeen::Red, RunSeen::Unclear);
-        assert_eq!(runs_short(&[r("a", red), r("a", g)]), None, "reason: red_then_green");
+        assert_eq!(
+            runs_short(&[r("a", red), r("a", g)]),
+            None,
+            "reason: red_then_green"
+        );
         assert_eq!(runs_short(&[r("a", g), r("b | t", u)]), None);
         let short = |red: &[&str], unclear: &[&str]| {
             Some(RunsShort {
@@ -1241,12 +1248,23 @@ mod tests {
         };
         assert_eq!(runs_short(&[]), short(&[], &[]));
         assert_eq!(runs_short(&[r("a", g), r("a", red)]), short(&["a"], &[]));
-        assert_eq!(runs_short(&[r("a", red), r("b", g)]), short(&["a"], &[]), "reason: a_red_a");
+        assert_eq!(
+            runs_short(&[r("a", red), r("b", g)]),
+            short(&["a"], &[]),
+            "reason: a_red_a"
+        );
         assert_eq!(runs_short(&[r("a | t", u)]), short(&[], &["a | t"]));
         // the same command is the whole text the same: another filter is another command
-        assert_eq!(runs_short(&[r("a x", red), r("a  x", g)]), short(&["a x"], &[]));
+        assert_eq!(
+            runs_short(&[r("a x", red), r("a  x", g)]),
+            short(&["a x"], &[])
+        );
         let kept = json!({ "test_runs": { "kind": "said", "value": ["cargo test"] } });
-        assert_eq!(runs_of(&kept.to_string()), [r("cargo test", u)], "reason: old_text_taken");
+        assert_eq!(
+            runs_of(&kept.to_string()),
+            [r("cargo test", u)],
+            "reason: old_text_taken"
+        );
     }
 
     /// §7 test 3 (the rule; the count itself is seat_worktree's): a file the claim did not name is
