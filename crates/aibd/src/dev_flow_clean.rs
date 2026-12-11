@@ -15,8 +15,11 @@
 //!   `openat(O_NOFOLLOW | O_DIRECTORY)` and `unlinkat`: a link is deleted as a link, never
 //!   followed; a folder on another device is left; at most [`MAX_DEPTH`] levels and
 //!   [`MAX_SEEN`] entries; each level's folder closed once done. `remove_dir_all` is not used.
-//! - **Windows**: a reparse point (junction, mount point, symlink) is a link: deleted as
-//!   itself, never followed. Not run on a Windows machine yet: [`NOT_YET_WINDOWS`].
+//! - **Windows** (afb95 r1 L1): a list is made (a reparse point is a link and is not listed),
+//!   but nothing is deleted: [`clean`] says [`NOT_YET_WINDOWS`] until a way by handle
+//!   (`FILE_FLAG_OPEN_REPARSE_POINT`, the volume and id checked on the handle, deleted by
+//!   `FileDispositionInfo`) has run on a Windows machine. A way by path was there and is gone:
+//!   between its look and its `read_dir` a folder put back as a junction led outside.
 //!
 //! The acts (the list, the confirm) are `dev_flow_queue`'s: page only.
 
@@ -78,6 +81,15 @@ impl Tally {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Changed;
 
+/// Why [`clean`] deleted nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotClean {
+    /// The folder is not the one listed.
+    Changed,
+    /// This system's way is not verified ([`NOT_YET_WINDOWS`]): nothing is deleted here.
+    NotYetWindows,
+}
+
 /// The seat's folder `cwd` as aibd kept it, read as its real path: under `root`
 /// (`<data>/seat-work`), not `root` itself, not a link, not `home`, not `/`. `Err` = the word.
 pub fn folder_ok(cwd: &str, root: &Path, home: Option<&Path>) -> Result<PathBuf, &'static str> {
@@ -112,9 +124,12 @@ fn real_dir_below(folder: &Path, name: &str) -> bool {
     true
 }
 
-/// A program shows a path under `folder`; programs not read = busy (R25).
+/// A program shows a path under `folder` (its real path, from [`folder_ok`]); programs not
+/// read = busy (R25). A path a program shows another way (afb95 r1 N1: `/var` for
+/// `/private/var`, a link) is read as its real path too.
 pub fn busy(folder: &Path, procs: Option<&[PathBuf]>) -> bool {
-    let under = |p: &PathBuf| p.starts_with(folder);
+    let real = |p: &PathBuf| p.canonicalize().is_ok_and(|r| r.starts_with(folder));
+    let under = |p: &PathBuf| p.starts_with(folder) || real(p);
     procs.is_none_or(|ps| ps.iter().any(under))
 }
 
@@ -161,21 +176,23 @@ pub fn root_id(folder: &Path) -> std::io::Result<(String, String)> {
 }
 
 /// Clean `name` (one of [`NAMES`]) in `folder`, the folder listed as `id`: `Err` when the
-/// folder is now another one; else what was deleted and left.
-pub fn clean(folder: &Path, id: &(String, String), name: &str) -> Result<Tally, Changed> {
-    let Some(steps) = steps(name) else {
-        return Ok(Tally {
-            left: 1,
-            ..Tally::default()
-        });
-    };
-    #[cfg(unix)]
-    {
-        at::clean(folder, id, &steps)
-    }
+/// folder is now another one, or on Windows (nothing deleted there yet, afb95 r1 L1); else
+/// what was deleted and left.
+pub fn clean(folder: &Path, id: &(String, String), name: &str) -> Result<Tally, NotClean> {
     #[cfg(windows)]
     {
-        win::clean(folder, id, &steps)
+        let _ = (folder, id, name);
+        Err(NotClean::NotYetWindows)
+    }
+    #[cfg(unix)]
+    {
+        let Some(steps) = steps(name) else {
+            return Ok(Tally {
+                left: 1,
+                ..Tally::default()
+            });
+        };
+        at::clean(folder, id, &steps).map_err(|Changed| NotClean::Changed)
     }
 }
 
@@ -291,79 +308,6 @@ mod at {
         }
         drop(dir);
         unlink(parent, name, UnlinkatFlags::RemoveDir, t);
-    }
-}
-
-/// Windows: a reparse point is a link, deleted as itself and never followed. Paths, not
-/// handles: [`super::NOT_YET_WINDOWS`].
-#[cfg(windows)]
-mod win {
-    use super::{Changed, Tally, MAX_DEPTH, MAX_SEEN};
-    use std::os::windows::fs::MetadataExt;
-    use std::path::Path;
-
-    const REPARSE: u32 = 0x400;
-
-    pub fn clean(folder: &Path, id: &(String, String), steps: &[&str]) -> Result<Tally, Changed> {
-        let f = aib_sys::fileid::of(folder, false).map_err(|_| Changed)?;
-        if !f.dir || (f.volume.to_string(), f.id.to_string()) != *id {
-            return Err(Changed);
-        }
-        let mut t = Tally::default();
-        let Some((last, between)) = steps.split_last() else {
-            return Ok(t);
-        };
-        let mut here = folder.to_path_buf();
-        for s in between {
-            here.push(s);
-            if !aib_sys::fileid::of(&here, false).is_ok_and(|f| f.dir) {
-                t.left += 1;
-                return Ok(t);
-            }
-        }
-        remove_in(&here.join(last), f.volume, MAX_DEPTH, &mut t);
-        Ok(t)
-    }
-
-    fn done(r: std::io::Result<()>, t: &mut Tally) {
-        match r {
-            Ok(()) => t.removed += 1,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => t.left += 1,
-        }
-    }
-
-    fn remove_in(p: &Path, volume: u64, depth: usize, t: &mut Tally) {
-        t.seen += 1;
-        let Ok(m) = std::fs::symlink_metadata(p) else {
-            return;
-        };
-        if m.file_attributes() & REPARSE != 0 {
-            let gone = if m.is_dir() {
-                std::fs::remove_dir(p)
-            } else {
-                std::fs::remove_file(p)
-            };
-            return done(gone, t);
-        }
-        if !m.is_dir() {
-            return done(std::fs::remove_file(p), t);
-        }
-        let id = aib_sys::fileid::of(p, false);
-        let same = id.is_ok_and(|f| f.dir && f.volume == volume);
-        if !same || depth == 0 || t.seen > MAX_SEEN {
-            t.left += 1;
-            return;
-        }
-        let Ok(rd) = std::fs::read_dir(p) else {
-            t.left += 1;
-            return;
-        };
-        let names: Vec<_> = rd.filter_map(Result::ok).map(|e| e.path()).collect();
-        for n in &names {
-            remove_in(n, volume, depth - 1, t);
-        }
-        done(std::fs::remove_dir(p), t);
     }
 }
 
@@ -495,11 +439,11 @@ mod tests {
         let moved = d.path().join("moved");
         fs::rename(&a, &moved).expect("move");
         fs::create_dir_all(a.join("target")).expect("another");
-        assert_eq!(clean(&a, &id, "target"), Err(Changed));
+        assert_eq!(clean(&a, &id, "target"), Err(NotClean::Changed));
         assert!(fs::metadata(a.join("target")).is_ok());
         fs::remove_dir_all(&a).expect("rm");
         symlink(&moved, &a).expect("link");
-        assert_eq!(clean(&a, &id, "target"), Err(Changed));
+        assert_eq!(clean(&a, &id, "target"), Err(NotClean::Changed));
         assert!(fs::metadata(moved.join("target/a/b.bin")).is_ok());
     }
 
@@ -516,6 +460,22 @@ mod tests {
         assert!(found(&a, None).iter().all(|f| f.busy));
     }
 
+    /// afb95 r1 N1: a program showing the folder another way (through a link to it; on macOS
+    /// also `/var` for `/private/var`) is in the folder all the same: busy.
+    #[test]
+    fn a_program_seen_by_another_path_is_busy() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let a = seat_folder(d.path(), "wtA");
+        let real = a.canonicalize().expect("real path");
+        let via = d.path().join("via");
+        symlink(&a, &via).expect("link");
+        let shown = vec![via.join("target/a/b.bin")];
+        let seen = busy(&real, Some(shown.as_slice()));
+        assert!(seen, "reason: other_path_not_busy");
+        let as_given = vec![a.join("target/a/b.bin")];
+        assert!(busy(&real, Some(as_given.as_slice())));
+    }
+
     /// A name not in the table is never cleaned.
     #[test]
     fn a_name_not_in_the_table_is_left() {
@@ -525,5 +485,29 @@ mod tests {
         let t = clean(&a, &id, "keep.rs").expect("same folder");
         assert_eq!((t.removed, t.left), (0, 1));
         assert!(fs::metadata(a.join("keep.rs")).is_ok());
+    }
+}
+
+/// afb95 r1 L1: on Windows a list is made but nothing is deleted (runs on Windows only; not run
+/// on this machine).
+#[cfg(test)]
+#[cfg(windows)]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn windows_cleans_nothing() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let f = d.path().join("seat-work").join("wtA");
+        let t = f.join("target").join("a");
+        let bin = t.join("b.bin");
+        std::fs::create_dir_all(&t).expect("target");
+        std::fs::write(&bin, b"b").expect("bin");
+        let listed = found(&f, Some(&[][..]));
+        assert_eq!(listed.len(), 1, "reason: not_listed");
+        let id = root_id(&f).expect("id");
+        let got = clean(&f, &id, "target");
+        assert_eq!(got, Err(NotClean::NotYetWindows));
+        assert!(bin.exists(), "reason: deleted_on_windows");
     }
 }

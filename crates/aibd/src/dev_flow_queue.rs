@@ -47,7 +47,7 @@ use crate::dev_flow_api::{
     Said, RUN_PREFIX,
 };
 use crate::dev_flow_clean::{
-    clean, folder_ok, root_id, Changed, Found, BUSY, CLEANED, CLEANUP_ID_PREFIX, LIST_ID_PREFIX,
+    folder_ok, root_id, Found, NotClean, Tally, BUSY, CLEANED, CLEANUP_ID_PREFIX, LIST_ID_PREFIX,
     LIST_TTL_MS, MISSING, NAMES, NOT_YET_WINDOWS, PARTLY,
 };
 use crate::dev_flow_resource::{IsOn, Watcher};
@@ -66,7 +66,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// A seat takes a place in a queue (a seat's token only).
@@ -504,6 +504,9 @@ pub type Gone = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 pub type FolderOf = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
 /// The paths the running programs show; `None` when they could not be read.
 pub type Procs = Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>;
+/// Clean one name of a listed folder ([`crate::dev_flow_clean::clean`]; tests: a stand-in).
+pub type Cleaner =
+    Arc<dyn Fn(&Path, &(String, String), &str) -> Result<Tally, NotClean> + Send + Sync>;
 
 /// What cleaning a seat's folder reads (3.4.4): its folder, `<data>/seat-work`, the home
 /// folder, the running programs.
@@ -512,6 +515,7 @@ pub struct CleanHands {
     pub work_root: PathBuf,
     pub home: Option<PathBuf>,
     pub procs: Procs,
+    pub clean: Cleaner,
 }
 
 /// What a [`Queue`] is made of.
@@ -611,6 +615,7 @@ pub fn start(st: &AppState) {
         work_root: crate::seats::seat_work_root(st.sessions.private_dir()),
         home: std::env::home_dir(),
         procs: Arc::new(crate::dev_flow_clean::procs_now),
+        clean: Arc::new(crate::dev_flow_clean::clean),
     };
     let parts = Parts {
         db,
@@ -1562,6 +1567,15 @@ fn windows_word() -> Option<&'static str> {
     cfg!(windows).then_some(NOT_YET_WINDOWS)
 }
 
+/// This system's way of cleaning is not verified (afb95 r1 L1): nothing deleted, nothing kept.
+fn not_yet_windows() -> Refused {
+    Refused::new(
+        StatusCode::NOT_IMPLEMENTED,
+        NOT_YET_WINDOWS,
+        "nothing is cleaned on Windows in this version",
+    )
+}
+
 /// The folder is not the one listed.
 fn changed() -> Refused {
     conflict("workdir_changed", "the folder is another one; list again")
@@ -1671,15 +1685,16 @@ fn clean_confirm_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said 
         return Err(changed());
     }
     let busy = crate::dev_flow_clean::busy(&real, (q.clean.procs)().as_deref());
-    let (mut rows, mut out, mut freed, mut swapped) = (Vec::new(), Vec::new(), 0u64, false);
+    let (mut rows, mut out, mut freed) = (Vec::new(), Vec::new(), 0u64);
+    let mut stopped = None;
     for f in listed.iter().filter(|f| NAMES.contains(&f.name.as_str())) {
         let bytes = crate::disk_clean::size_of(&real.join(&f.name));
         let word = if busy {
             BUSY
         } else {
-            match clean(&real, &id, &f.name) {
-                Err(Changed) => {
-                    swapped = true;
+            match (q.clean.clean)(&real, &id, &f.name) {
+                Err(why) => {
+                    stopped = Some(why);
                     break;
                 }
                 Ok(t) if t.removed == 0 && t.left == 0 => MISSING,
@@ -1700,6 +1715,10 @@ fn clean_confirm_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said 
         });
         out.push(json!({ "name": f.name, "bytes": bytes, "result": word }));
     }
+    // afb95 r1 L1: on Windows the clean deletes nothing, so nothing is kept as done
+    if stopped == Some(NotClean::NotYetWindows) {
+        return Err(not_yet_windows());
+    }
     if !rows.is_empty() {
         q.db.add_cleanups(rows).map_err(read_failed)?;
     }
@@ -1707,7 +1726,7 @@ fn clean_confirm_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said 
         // measured again by 3.4.0's wait, which goes on when there is room now
         q.poke();
     }
-    if swapped {
+    if stopped == Some(NotClean::Changed) {
         return Err(changed());
     }
     let v = json!({
@@ -1815,6 +1834,7 @@ mod tests {
         work_root: PathBuf,
         folders: Mutex<HashMap<String, String>>,
         procs: Mutex<Option<Vec<PathBuf>>>,
+        windows: AtomicBool,
     }
 
     impl Hands {
@@ -1907,6 +1927,7 @@ mod tests {
             work_root: dir.path().join("seat-work"),
             folders: Mutex::new(HashMap::new()),
             procs: Mutex::new(Some(Vec::new())),
+            windows: AtomicBool::new(false),
         });
         let notes = Arc::new(Notes::default());
         let w = Arc::clone(&hands);
@@ -1940,12 +1961,18 @@ mod tests {
             Arc::clone(hands),
             Arc::clone(hands),
         );
-        let (f, p) = (Arc::clone(hands), Arc::clone(hands));
+        let (f, p, c) = (Arc::clone(hands), Arc::clone(hands), Arc::clone(hands));
         let clean = CleanHands {
             folder: Arc::new(move |s: &str| Ok::<_, String>(lock(&f.folders).get(s).cloned())),
             work_root: hands.work_root.clone(),
             home: None,
             procs: Arc::new(move || lock(&p.procs).clone()),
+            clean: Arc::new(move |root: &Path, id: &(String, String), name: &str| {
+                if c.windows.load(Ordering::SeqCst) {
+                    return Err(NotClean::NotYetWindows);
+                }
+                crate::dev_flow_clean::clean(root, id, name)
+            }),
         };
         Queue::new(Parts {
             db: Arc::clone(db),
@@ -2688,6 +2715,23 @@ mod tests {
         let got = h.page(&clean_list("seat_zz9", "l2"));
         assert_eq!(code(&got), (StatusCode::FORBIDDEN, "not_named".to_owned()));
         assert!(there(&outside.join("target")));
+    }
+
+    /// afb95 r1 L1: the clean saying `not_yet_windows_verified` (Windows) is 501 with that
+    /// code, nothing is deleted and no cleanup is kept, so nothing reads as cleaned.
+    #[test]
+    fn a_clean_not_yet_verified_keeps_nothing() {
+        let h = here();
+        let f = folder(&h, A);
+        let list = ok(h.page(&clean_list(A, "l1")));
+        h.hands.windows.store(true, Ordering::SeqCst);
+        let got = h.page(&clean_confirm(&list, "c1"));
+        let want = (StatusCode::NOT_IMPLEMENTED, NOT_YET_WINDOWS.to_owned());
+        assert_eq!(code(&got), want, "reason: not_refused");
+        let id = list["list_id"].as_str().unwrap_or_default();
+        let kept = h.db.cleanups_of(id).expect("cleanups");
+        assert!(kept.is_empty(), "reason: kept_as_done");
+        assert!(there(&f.join("target/a/b.bin")));
     }
 
     /// A list is confirmed within 10 minutes (afb95 r2 N2): later is 409 `list_expired`.

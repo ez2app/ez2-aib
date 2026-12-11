@@ -170,6 +170,15 @@ kc '    NAMES.contains(&name).then(|| name.split('"'"'/'"'"').collect())' \
 kc '        if !aib_sys::fileid::of(&p, false).is_ok_and(|f| f.dir) {' \
    '        if !aib_sys::fileid::of(&p, true).is_ok_and(|f| f.dir) {' \
    a_step_that_is_a_link_is_not_walked
+# DRS36 (afb95 r1 L1) the confirm on Windows (the clean says not_yet_windows_verified) answers
+# 200 as if cleaned
+kq '    if stopped == Some(NotClean::NotYetWindows) {' \
+   '    if stopped == Some(NotClean::NotYetWindows) && false {' \
+   a_clean_not_yet_verified_keeps_nothing
+# DRS37 (afb95 r1 N1) a program showing the folder another way (a link, /var) is not busy
+kc '    let under = |p: &PathBuf| p.starts_with(folder) || real(p);' \
+   '    let under = |p: &PathBuf| p.starts_with(folder) || (real(p) && false);' \
+   a_program_seen_by_another_path_is_busy
 
 # DRSP1 (R16) the page reads 卡在資源上 on nothing the stream says
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
@@ -192,7 +201,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [24, 8]),
+         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [25, 9]),
         (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
          ["test flow::tests::"], [40])]
 ok = True

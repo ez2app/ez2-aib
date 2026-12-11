@@ -1242,14 +1242,14 @@
     },
     {
       "key": "ui.devflow.clean.c_win",
-      "zh-TW": "這個系統上的清法還沒在實機驗過",
-      "en": "Cleaning on this system is not yet checked on a real machine",
-      "ja": "このシステムでの消し方は実機でまだ確認していません",
-      "ko": "이 시스템에서의 정리 방식은 아직 실제 기기에서 확인하지 않았습니다",
+      "zh-TW": "這台 Windows 先不清,等之後的版本",
+      "en": "This Windows computer is not cleaned yet; a later version will",
+      "ja": "この Windows ではまだ消しません。今後のバージョンで対応します",
+      "ko": "이 Windows 컴퓨터는 아직 정리하지 않습니다. 이후 버전에서 합니다",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
-      "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.c_win)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+      "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.c_win;afb95 r1 L1:Windows 只列不刪)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
       "key": "ui.devflow.clean.c_go",
