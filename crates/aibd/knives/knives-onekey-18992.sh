@@ -24,8 +24,8 @@ r a_key_that_is_there_is_checked_not_trusted crates/aibd/src/sealed_key.rs \
   '    let plain = tool.opens_plain(&f.key) && false;'
 # OK3 existing(): a key with no seal is used — reason: unsealed_key_used
 r a_key_that_is_there_is_checked_not_trusted crates/aibd/src/sealed_key.rs \
-  '    if !there(&f.seal) || !private_ok(&f.key) || !private_ok(&f.seal) || plain {' \
-  '    if (!there(&f.seal) && false) || !private_ok(&f.key) || !private_ok(&f.seal) || plain {'
+  '    if !private_ok(&f.key) || !private_ok(&f.seal) || plain {' \
+  '    if !private_ok(&f.key) || (!private_ok(&f.seal) && false) || plain {'
 # OK4 a seal that does not open again is written anyway — reason: unchecked_seal
 r a_seal_that_does_not_open_again_makes_no_key crates/aibd/src/sealed_key.rs \
   '    let back = sealer.unseal(&sealed).map_err(|_| "seal_failed")?;' \

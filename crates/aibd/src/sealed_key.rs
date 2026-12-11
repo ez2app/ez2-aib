@@ -263,7 +263,8 @@ fn made(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
 /// again (a key with no seal is the owner's to look at, §2 step 7).
 fn existing(f: &Files, tool: &dyn KeyTool) -> Result<String, &'static str> {
     let plain = tool.opens_plain(&f.key);
-    if !there(&f.seal) || !private_ok(&f.key) || !private_ok(&f.seal) || plain {
+    // private_ok is false for a file that is not there: a key with no seal is refused here.
+    if !private_ok(&f.key) || !private_ok(&f.seal) || plain {
         return Err("key_unsafe");
     }
     let line = std::fs::read_to_string(&f.public).map_err(|_| "bad_public_key")?;
