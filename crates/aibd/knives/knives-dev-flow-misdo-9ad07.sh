@@ -53,6 +53,11 @@ km 'open.push(self.new_span(&at, SpanKind::Wait, &now.at, None)?);' \
    'open.push(self.new_span(&at, SpanKind::Work, &now.at, None)?);' \
    aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice
 
+# FBD8 (7.1.2 6.5) the keeper is not asked: a ticket is taken before the time a stop left is joined
+kd '        if k.joined().unwrap_or(false) {' \
+   '        if true || k.joined().unwrap_or(false) {' \
+   no_ticket_is_taken_before_the_time_a_stop_left_is_joined
+
 # FBD0 the control: a change to a comment only must leave the four tests these knives use green
 # (R18)
 python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
@@ -64,6 +69,7 @@ names = [
     "no_test_run_never_lights_merge_back",
     "work_changed_after_the_passes_is_not_merged_back",
     "aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice",
+    "no_ticket_is_taken_before_the_time_a_stop_left_is_joined",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

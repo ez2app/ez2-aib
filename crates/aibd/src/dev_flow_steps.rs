@@ -160,6 +160,13 @@ pub fn start(st: crate::api::AppState) {
             rt: tokio::runtime::Handle::current(),
         }),
     };
+    // 7.1.2 6.5: the machine asks the keeper before every ticket; said once here when it is not
+    // joined at start (a write the start's joining refused), so the 503s have their reason
+    if let Some(k) = &parts.keeper {
+        if !k.joined().unwrap_or(false) {
+            tracing::warn!("dev-flow: the spans a stop left are not joined; no ticket until they are");
+        }
+    }
     let s = Steps::new(parts);
     if let Some(r) = crate::dev_flow_resource::resource() {
         r.set_mover(Arc::clone(&s) as Arc<dyn Mover>);
@@ -745,6 +752,8 @@ impl Steps {
     /// A ticket read and filled in, its move planned (see the module text). Nothing is written
     /// here but the heads kept under the ticket's refs in the author's repository.
     pub(crate) fn prepare(&self, f: &Filing<'_>) -> Result<Prepared, Stop> {
+        // 7.1.2 6.5 (R25): no ticket before the time a stop left is joined; nothing written
+        self.joined_first()?;
         // 1.2 first: a seat named for this kind, a review on another's done
         if let Some(r) = rd(self.db.may_file(&f.item.id, f.kind, f.filer))? {
             return Err(Stop::Flow(r));
@@ -757,6 +766,24 @@ impl Steps {
             Form::Done(_) => self.prepare_done(f),
             Form::Review(r) => self.prepare_review(f, &r),
         }
+    }
+
+    /// 7.1.2 6.5: with a time keeper, a ticket is taken only once it says it is joined
+    /// ([`Keeper::joined`]: the start's joining done, no interruption running); else 503
+    /// `dev_flow_unavailable` and nothing is written. A keeper that cannot be read is not joined
+    /// (R25).
+    fn joined_first(&self) -> Result<(), Stop> {
+        let Some(k) = &self.keeper else {
+            return Ok(());
+        };
+        if k.joined().unwrap_or(false) {
+            return Ok(());
+        }
+        Err(Stop::Failed(Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "the time a stop left is not joined yet; no ticket is taken until it is (see the log)",
+        )))
     }
 
     /// 領取單: the task in no cell yet, or back in `code`; the seat has no other task in `code`

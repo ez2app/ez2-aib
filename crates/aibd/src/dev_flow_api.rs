@@ -3847,6 +3847,18 @@ mod tests {
             (k, steps)
         }
 
+        /// A step machine on this file with `keeper` (a new aibd's, before or after it joined).
+        fn machine(&self, keeper: Option<Arc<Keeper>>) -> Arc<Steps> {
+            Steps::new(crate::dev_flow_steps::Parts {
+                db: self.db.clone(),
+                store: self.store.clone(),
+                keeper,
+                resource: None,
+                inspect: self.repo.clone(),
+                call: self.notes.clone(),
+            })
+        }
+
         /// A seat token's act on the step machine `steps`.
         fn seat_on(&self, steps: &Arc<Steps>, seat: &str, body: &Value) -> Said {
             let cx = Cx {
@@ -4503,5 +4515,34 @@ mod tests {
         assert_eq!(p["ms"], json!(hands.passed()));
         // today the 60 s after the call back are 等待 (4-W): 90_000 once 6.4 is in (6.4 過了要改)
         assert_eq!(p["work_ms"], json!(30_000));
+    }
+
+    // 7.1.2 6.1-6.6 (7.1.2-缺口-做法 r3; 18992 r1, aeb5c r1 / r3): the six gaps closed, each
+    // walked on the stand-ins (R27) with data on both sides of its rule (R18).
+
+    /// 7.1.2 6.5 (R25): aibd started and its keeper has not joined the time a stop left: a
+    /// ticket is 503 `dev_flow_unavailable` and nothing is written (no ticket, no step, no
+    /// span); joined, the same claim is taken.
+    #[test]
+    fn no_ticket_is_taken_before_the_time_a_stop_left_is_joined() {
+        let (h, hands, _k) = here_timed();
+        let item = h.item(&[A], &[B]);
+        let wall_of = Arc::clone(&hands);
+        let wall: Wall = Arc::new(move || wall_of.wall.load(Ordering::SeqCst));
+        let boot = Arc::new(FakeBoot(Arc::clone(&hands)));
+        let k = Keeper::new(Arc::clone(&h.db), boot, wall, false);
+        let steps = h.machine(Some(k.clone()));
+        let early = h.seat_on(&steps, A, &file(&item, "claim", "mine", "c1"));
+        let unavailable = (StatusCode::SERVICE_UNAVAILABLE, "dev_flow_unavailable".to_owned());
+        assert_eq!(code(&early), unavailable, "reason: taken_before_joined");
+        assert_eq!(h.tickets(&item), 0, "reason: a_ticket_written_before_joined");
+        let moved = h.db.steps_of(&item).expect("steps").len();
+        assert_eq!(moved, 0, "reason: a_step_written_before_joined");
+        assert!(h.spans(&item).is_empty(), "reason: a_span_written_before_joined");
+        // the other side: joined, the claim is taken and the task moves
+        assert!(k.start_join(true).is_ok());
+        ok(h.seat_on(&steps, A, &file(&item, "claim", "mine", "c2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+        assert_eq!(h.tickets(&item), 1);
     }
 }
