@@ -47,7 +47,7 @@ k apps/web/dist/ws.js "        if (FP_CODE_RE.test(c)) { K.code = c; render(); }
 # LG17 an unknown code is printed as it came (red on login_words_code)
 k apps/web/dist/ws.js "    return lgE('_');" "    return cs[0] || lgE('_');"
 # LG18 any role gets the card (red on login_role_not_checked)
-k apps/web/dist/ws.js "  const lgRoleOk = (h) => !!h && (h.role === 'owner' || h.role === 'admin');" "  const lgRoleOk = (h) => !!h;"
+k apps/web/dist/ws.js "  const lgRoleOk = (h) => !!h && ['owner', 'admin'].includes(h.role);" "  const lgRoleOk = (h) => !!h;"
 # LG19 a name from the site keeps its direction marks (red on login_name_not_cleaned)
 k apps/web/dist/ws.js "  const lgName = (v) => (typeof v === 'string' ?" "  const lgName = (v) => (typeof v === 'string' ? Array.from(v).slice(0, 60).join('') : '') || (typeof v === 'string' ?"
 # LG20 the card's words skip the Windows Hello wording (red on login_words_not_fp_say)

@@ -1443,7 +1443,7 @@ pub fn ask_signing(ask: &Ask, msg: Vec<u8>) -> Asked {
 /// What [`ask_signing`] may have the key sign: the site operation's `ez2-site-op-v1` text, and
 /// the login card's v3 login plan ([`crate::site_login::signs_login`]); nothing else.
 pub fn signing_allowed(operation: &str, msg: &[u8]) -> bool {
-    (operation == crate::site_op_web::OP && msg.starts_with(b"ez2-site-op-v1\n"))
+    operation == crate::site_op_web::OP && msg.starts_with(b"ez2-site-op-v1\n")
         || (operation == crate::site_login::OP && crate::site_login::signs_login(msg))
 }
 
