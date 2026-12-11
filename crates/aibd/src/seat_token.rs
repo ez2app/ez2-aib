@@ -97,6 +97,11 @@ impl SeatTokens {
         self.lock().by_key.get(key).cloned()
     }
 
+    /// Whether `seat_id` has a live token now (its session runs).
+    pub fn live(&self, seat_id: &str) -> bool {
+        self.lock().by_seat.contains_key(seat_id)
+    }
+
     /// The seat's session ended: its token stops working.
     pub fn revoke(&self, seat_id: &str) {
         let mut g = self.lock();

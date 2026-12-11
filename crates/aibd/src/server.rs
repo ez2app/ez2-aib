@@ -522,6 +522,8 @@ pub async fn run(
     crate::work_audit::start(state.clone());
     // FLOW 3.1: the step machine that moves a task on its tickets (dev_flow_steps)
     crate::dev_flow_steps::start(state.clone());
+    // FLOW 乙段 3.4 其餘: the build and merge queues, on dev_flow.resource_wait's wakes
+    crate::dev_flow_queue::start(&state);
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)

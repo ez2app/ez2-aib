@@ -72,6 +72,9 @@ pub const DEV_FLOW_ITEM_PROMPT: &str = "/api/v1/dev-flow/items/{id}/cells/{key}/
 pub const DEV_FLOW_ITEM_LOOKBACKS: &str = "/api/v1/dev-flow/items/{id}/lookbacks";
 /// FLOW 4.1: a project's talk, its points and its drafts (`dev_flow_talk::talk`).
 pub const DEV_FLOW_PROJECT_TALK: &str = "/api/v1/dev-flow/projects/{id}/talk";
+/// FLOW 乙段 3.4 其餘: the heat, the build and merge queues, the bypasses and the coordinators
+/// (a read; `crate::dev_flow_queue`).
+pub const DEV_FLOW_RESOURCES: &str = "/api/v1/dev-flow/resources";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -178,6 +181,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_ITEM_PROMPT,
     DEV_FLOW_ITEM_LOOKBACKS,
     DEV_FLOW_PROJECT_TALK,
+    DEV_FLOW_RESOURCES,
     NODES_PLAN,
     NODE,
     HOSTS,

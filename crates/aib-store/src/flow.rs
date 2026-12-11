@@ -110,6 +110,15 @@
 //! [`V_RULEBOOK_OF`], [`V_LOOKBACKS`]): a version 9 file only gets the five tables
 //! (`from < V_DRAFTS`), an older one the steps before this first.
 //!
+//! **Version 11, [`V_RESOURCE_MORE`]** (FLOW 乙段 3.4 其餘 做法 r3 §2-§4; 18992 r1 L2): the build
+//! and merge queues as their events (`queue_events`: a position is worked out from them again,
+//! never kept and changed, so a restart reads the same queue), the build commands heard from a
+//! seat with no build place (`queue_bypass`, a class id, never the command's text), the person's
+//! list of coordinator seats (`coordinators`, the last row in force), and what was listed and
+//! cleaned in a seat's folder (`cleanup_lists`, `cleanups`). All only added, with the same three
+//! triggers. It comes after [`V_DRAFTS`]: a version 10 file only gets the five tables
+//! (`from < V_RESOURCE_MORE`), an older one the steps before this first.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -134,8 +143,11 @@ pub const V_LOOKBACKS: i64 = 9;
 /// The version that made the talk and draft tables (FLOW 4.1); named on its own so a later
 /// merge numbers it again in one place.
 pub const V_DRAFTS: i64 = 10;
+/// The version that added 3.4.1-3.4.4's tables (queues, bypasses, coordinators, cleanups;
+/// FLOW 乙段 3.4 其餘), after [`V_DRAFTS`]; named so a later merge renumbers it in one place.
+pub const V_RESOURCE_MORE: i64 = 11;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_DRAFTS;
+pub const FLOW_SCHEMA: i64 = V_RESOURCE_MORE;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -410,6 +422,8 @@ CREATE TABLE review_calls (
     at    TEXT NOT NULL,
     PRIMARY KEY (unit, cell, round)
 );
+";
+
 /// Version 9, [`V_LOOKBACKS`] (FLOW 3.2.3 做法 r4 §2): a 回頭看單 a row. `done_pct`, `others_now_json`,
 /// `others_moved_json` and `unread_ids_json` are aibd's, reckoned when it took the sheet; `adjust`,
 /// `suggestions_json`, `no_suggestions`, `read_json` (`[{id, rev, how}]`) and `summary` the AI's;
@@ -438,6 +452,7 @@ CREATE TABLE lookbacks (
 );
 CREATE INDEX lookbacks_of ON lookbacks (task);
 CREATE INDEX lookbacks_by ON lookbacks (who);
+";
 
 /// Version [`V_DRAFTS`] (FLOW 4.1 做法 r3 §1-§3). `project_threads.collector` is `seat:<id>`;
 /// `set_by` the page that set it. A point's `state` is `decided`, `open` or `not_this_version`,
@@ -496,6 +511,69 @@ CREATE TABLE point_puts (
     at        TEXT NOT NULL,
     journaled INTEGER NOT NULL DEFAULT 0
 );
+";
+
+/// Version [`V_RESOURCE_MORE`] (FLOW 乙段 3.4 其餘 做法 r3 §2-§4): the queues as what happened
+/// to them, never a position kept and changed (18992 L2): `queue_events` a row a join, leave,
+/// release (aibd let a stopped seat's place go), urgent, stop_asked, turn, asked (30 minutes
+/// waited) or answered, in rowid order; where a seat stands is worked out from them again each
+/// time. `said` is what the AI said of the machine (AI 說的, never judged on); `word` an answer's
+/// code. `queue_bypass` a build command heard from a seat with no build place: the command's
+/// class id only, never its text (aeb5c r1 M1). `coordinators` the person's list of seats that
+/// may mark a task urgent, a row each time it is set (the last one is in force). `cleanup_lists`
+/// what aibd listed as safe to clean in one seat's folder, with the folder's (dev, ino) when it
+/// was listed (afb95 r2 N2: a confirm names the list, never a path); `cleanups` what a confirm
+/// deleted or left, and how big.
+const TABLES_V11: &str = "
+CREATE TABLE queue_events (
+    id       TEXT PRIMARY KEY,
+    kind     TEXT NOT NULL,
+    lane     TEXT NOT NULL,
+    host     TEXT NOT NULL,
+    project  TEXT NOT NULL,
+    task     TEXT NOT NULL,
+    seat     TEXT NOT NULL,
+    urgent   INTEGER NOT NULL,
+    said     TEXT,
+    word     TEXT,
+    wrote_by TEXT NOT NULL,
+    at_ms    INTEGER NOT NULL,
+    at       TEXT NOT NULL
+);
+CREATE TABLE queue_bypass (
+    id    TEXT PRIMARY KEY,
+    seat  TEXT NOT NULL,
+    class TEXT NOT NULL,
+    task  TEXT,
+    at_ms INTEGER NOT NULL,
+    at    TEXT NOT NULL
+);
+CREATE TABLE coordinators (
+    id     TEXT PRIMARY KEY,
+    seats  TEXT NOT NULL,
+    set_by TEXT NOT NULL,
+    at     TEXT NOT NULL
+);
+CREATE TABLE cleanup_lists (
+    id       TEXT PRIMARY KEY,
+    seat     TEXT NOT NULL,
+    root     TEXT NOT NULL,
+    root_dev TEXT NOT NULL,
+    root_ino TEXT NOT NULL,
+    entries  TEXT NOT NULL,
+    at_ms    INTEGER NOT NULL,
+    at       TEXT NOT NULL
+);
+CREATE TABLE cleanups (
+    id     TEXT PRIMARY KEY,
+    list   TEXT NOT NULL,
+    seat   TEXT NOT NULL,
+    name   TEXT NOT NULL,
+    bytes  INTEGER NOT NULL,
+    result TEXT NOT NULL,
+    at     TEXT NOT NULL
+);
+CREATE INDEX cleanups_of ON cleanups (list);
 ";
 
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
@@ -613,6 +691,16 @@ const LOOKBACK_COLS: &[&str] = &[
     "at",
     "journaled",
 ];
+const QUEUE_COLS: &[&str] = &[
+    "id", "kind", "lane", "host", "project", "task", "seat", "urgent", "said", "word", "wrote_by",
+    "at_ms", "at",
+];
+const BYPASS_COLS: &[&str] = &["id", "seat", "class", "task", "at_ms", "at"];
+const COORD_COLS: &[&str] = &["id", "seats", "set_by", "at"];
+const CLEAN_LIST_COLS: &[&str] = &[
+    "id", "seat", "root", "root_dev", "root_ino", "entries", "at_ms", "at",
+];
+const CLEANUP_COLS: &[&str] = &["id", "list", "seat", "name", "bytes", "result", "at"];
 const SENDBACK_COLS: &[&str] = &[
     "id",
     "project",
@@ -651,7 +739,7 @@ const LOCK_COLS: &[&str] = &[
 ];
 const PUT_COLS: &[&str] = &["id", "project", "point", "rev", "at", "journaled"];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 26] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 31] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -808,6 +896,36 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 26] = [
         key: "id = NEW.id",
         since: V_DRAFTS,
     },
+    AppendOnly {
+        table: "queue_events",
+        cols: QUEUE_COLS,
+        key: "id = NEW.id",
+        since: V_RESOURCE_MORE,
+    },
+    AppendOnly {
+        table: "queue_bypass",
+        cols: BYPASS_COLS,
+        key: "id = NEW.id",
+        since: V_RESOURCE_MORE,
+    },
+    AppendOnly {
+        table: "coordinators",
+        cols: COORD_COLS,
+        key: "id = NEW.id",
+        since: V_RESOURCE_MORE,
+    },
+    AppendOnly {
+        table: "cleanup_lists",
+        cols: CLEAN_LIST_COLS,
+        key: "id = NEW.id",
+        since: V_RESOURCE_MORE,
+    },
+    AppendOnly {
+        table: "cleanups",
+        cols: CLEANUP_COLS,
+        key: "id = NEW.id",
+        since: V_RESOURCE_MORE,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -930,6 +1048,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_DRAFTS {
         tx.execute_batch(TABLES_DRAFTS)?;
         triggers_of(tx, V_DRAFTS)?;
+    }
+    // FLOW 乙段 3.4 其餘: its own step, after 7 to 10
+    if from < V_RESOURCE_MORE {
+        tx.execute_batch(TABLES_V11)?;
+        triggers_of(tx, V_RESOURCE_MORE)?;
     }
     Ok(())
 }
@@ -1499,6 +1622,81 @@ pub struct LookbackRow {
     /// [`LOOKBACK_OK`] or [`LOOKBACK_PARTIAL`].
     pub status: String,
     pub summary: String,
+    pub at: String,
+}
+
+/// One row of `queue_events` (version [`V_RESOURCE_MORE`]): what happened to a queue. `kind`
+/// is one of the `Q_*` words; `lane` build or merge; `host` the machine (build) or the machine
+/// the merge builds on; `seat` the seat it is about; `wrote_by` the seat, the page or aibd.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueRow {
+    pub id: String,
+    pub kind: String,
+    pub lane: String,
+    pub host: String,
+    pub project: String,
+    pub task: String,
+    pub seat: String,
+    pub urgent: bool,
+    pub said: Option<String>,
+    pub word: Option<String>,
+    pub wrote_by: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// A seat took its place in a queue.
+pub const Q_JOIN: &str = "join";
+/// A seat left its place (or gave it up when asked to stop).
+pub const Q_LEAVE: &str = "leave";
+/// aibd let the place of a seat that stopped go (席停了，放掉位置).
+pub const Q_RELEASE: &str = "release";
+/// A task was marked urgent (the page or a coordinator seat).
+pub const Q_URGENT: &str = "urgent";
+/// aibd asked the seat holding the place to stop at its next stopping point.
+pub const Q_STOP_ASKED: &str = "stop_asked";
+/// aibd gave a waiting seat its turn.
+pub const Q_TURN: &str = "turn";
+/// A seat waited 30 minutes: the person was asked.
+pub const Q_ASKED: &str = "asked";
+/// The person answered that ask (`word`).
+pub const Q_ANSWERED: &str = "answered";
+
+/// One row of `queue_bypass`: a build command of class `class` heard from `seat`, which held no
+/// build place. No text of the command is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BypassRow {
+    pub id: String,
+    pub seat: String,
+    pub class: String,
+    pub task: Option<String>,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// One row of `cleanup_lists`: what aibd listed as safe to clean under one seat's folder `root`,
+/// with the folder's device and inode as it was opened then; `entries` is aibd's own JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanListRow {
+    pub id: String,
+    pub seat: String,
+    pub root: String,
+    pub root_dev: String,
+    pub root_ino: String,
+    pub entries: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// One row of `cleanups`: one entry of a list, deleted or left (`result`), and its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupRow {
+    pub id: String,
+    pub list: String,
+    pub seat: String,
+    pub name: String,
+    pub bytes: i64,
+    pub result: String,
     pub at: String,
 }
 
@@ -5161,6 +5359,255 @@ impl FlowDb {
     }
 }
 
+impl FlowDb {
+    // ---- 乙段 3.4 其餘 (version V_RESOURCE_MORE): queues, bypasses, coordinators, cleanups ----
+
+    /// Every queue event, in the order written: the queues are worked out from these.
+    pub fn queue_events(&self) -> Result<Vec<QueueRow>> {
+        let c = self.read()?;
+        Ok(queue_rows_in(&c)?)
+    }
+
+    /// Add `rows` in one transaction, only while the last queue event is still `after` (the id
+    /// the caller worked the queue out from; none: there was none). `false`: another write came
+    /// first, nothing written (the caller works it out again).
+    pub fn add_queue_events(&self, rows: Vec<QueueRow>, after: Option<String>) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if last_queue_id_in(&tx)? != after {
+                return Ok(false);
+            }
+            for row in &rows {
+                tx.execute(
+                    "INSERT INTO queue_events (id, kind, lane, host, project, task, seat, urgent,
+                                               said, word, wrote_by, at_ms, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    params![
+                        row.id,
+                        row.kind,
+                        row.lane,
+                        row.host,
+                        row.project,
+                        row.task,
+                        row.seat,
+                        row.urgent,
+                        row.said,
+                        row.word,
+                        row.wrote_by,
+                        row.at_ms,
+                        row.at
+                    ],
+                )?;
+            }
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// Keep one bypass: a class id, the seat, its task if it has one; no command text.
+    pub fn add_bypass(&self, b: BypassRow) -> Result<()> {
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO queue_bypass (id, seat, class, task, at_ms, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![b.id, b.seat, b.class, b.task, b.at_ms, b.at],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The last `limit` bypasses, newest first.
+    pub fn bypasses(&self, limit: u32) -> Result<Vec<BypassRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT id, seat, class, task, at_ms, at FROM queue_bypass
+             ORDER BY rowid DESC LIMIT ?1",
+        )?;
+        let rows = st.query_map(params![limit], |r| {
+            Ok(BypassRow {
+                id: r.get(0)?,
+                seat: r.get(1)?,
+                class: r.get(2)?,
+                task: r.get(3)?,
+                at_ms: r.get(4)?,
+                at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The coordinator seats in force: the last list the person set (none set: empty).
+    pub fn coordinators(&self) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let seats: Option<String> = c
+            .query_row(
+                "SELECT seats FROM coordinators ORDER BY rowid DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(seats.map(|s| seats_of(&s)).unwrap_or_default())
+    }
+
+    /// A new coordinator list (`seats` comma-joined by the caller), as a new row.
+    pub fn set_coordinators(
+        &self,
+        id: String,
+        seats: Vec<String>,
+        by: String,
+        at: String,
+    ) -> Result<()> {
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO coordinators (id, seats, set_by, at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, seats.join(","), by, at],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Whether `seat` is named now (to write or review) on any item: a seat of the flow.
+    pub fn seat_named(&self, seat: &str) -> Result<bool> {
+        let c = self.read()?;
+        let n: Option<i64> = c
+            .query_row(
+                "SELECT 1 FROM item_roles r
+                 WHERE r.seat = ?1 AND r.active = 1
+                   AND r.rowid = (SELECT MAX(last.rowid) FROM item_roles last
+                                  WHERE last.item = r.item AND last.role = r.role
+                                    AND last.seat = r.seat)
+                 LIMIT 1",
+                params![seat],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(n.is_some())
+    }
+
+    /// Keep a list of what may be cleaned.
+    pub fn add_clean_list(&self, list: CleanListRow) -> Result<()> {
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO cleanup_lists (id, seat, root, root_dev, root_ino, entries, at_ms, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    list.id,
+                    list.seat,
+                    list.root,
+                    list.root_dev,
+                    list.root_ino,
+                    list.entries,
+                    list.at_ms,
+                    list.at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The list `id`, as aibd kept it.
+    pub fn clean_list(&self, id: &str) -> Result<Option<CleanListRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT id, seat, root, root_dev, root_ino, entries, at_ms, at FROM cleanup_lists
+             WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(CleanListRow {
+                    id: r.get(0)?,
+                    seat: r.get(1)?,
+                    root: r.get(2)?,
+                    root_dev: r.get(3)?,
+                    root_ino: r.get(4)?,
+                    entries: r.get(5)?,
+                    at_ms: r.get(6)?,
+                    at: r.get(7)?,
+                })
+            },
+        )
+        .optional()?)
+    }
+
+    /// Keep what one confirm deleted or left, in one transaction.
+    pub fn add_cleanups(&self, rows: Vec<CleanupRow>) -> Result<()> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            for r in &rows {
+                tx.execute(
+                    "INSERT INTO cleanups (id, list, seat, name, bytes, result, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![r.id, r.list, r.seat, r.name, r.bytes, r.result, r.at],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// What the confirms of list `list` did, in the order written.
+    pub fn cleanups_of(&self, list: &str) -> Result<Vec<CleanupRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT id, list, seat, name, bytes, result, at FROM cleanups WHERE list = ?1
+             ORDER BY rowid",
+        )?;
+        let rows = st.query_map(params![list], |r| {
+            Ok(CleanupRow {
+                id: r.get(0)?,
+                list: r.get(1)?,
+                seat: r.get(2)?,
+                name: r.get(3)?,
+                bytes: r.get(4)?,
+                result: r.get(5)?,
+                at: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+}
+
+const QUEUE_SELECT: &str = "SELECT id, kind, lane, host, project, task, seat, urgent, said, word, \
+                            wrote_by, at_ms, at FROM queue_events";
+
+fn queue_from(r: &Row<'_>) -> rusqlite::Result<QueueRow> {
+    Ok(QueueRow {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        lane: r.get(2)?,
+        host: r.get(3)?,
+        project: r.get(4)?,
+        task: r.get(5)?,
+        seat: r.get(6)?,
+        urgent: r.get(7)?,
+        said: r.get(8)?,
+        word: r.get(9)?,
+        wrote_by: r.get(10)?,
+        at_ms: r.get(11)?,
+        at: r.get(12)?,
+    })
+}
+
+/// A coordinator list as it is kept (comma-joined), as seats.
+fn seats_of(list: &str) -> Vec<String> {
+    let seats = list.split(',').filter(|x| !x.is_empty());
+    seats.map(str::to_owned).collect()
+}
+
+fn queue_rows_in(c: &Connection) -> rusqlite::Result<Vec<QueueRow>> {
+    let mut st = c.prepare(&format!("{QUEUE_SELECT} ORDER BY rowid"))?;
+    let rows = st.query_map([], queue_from)?;
+    rows.collect()
+}
+
+fn last_queue_id_in(c: &Connection) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT id FROM queue_events ORDER BY rowid DESC LIMIT 1",
+        [],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 impl Drop for FlowDb {
     fn drop(&mut self) {
         drop(self.tx.take());
@@ -5884,6 +6331,7 @@ mod tests {
         c.execute_batch(DROP_V4).expect("no version 4 tables");
         c.execute_batch(DROP_V6).expect("no version 6 table");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -6134,6 +6582,7 @@ mod tests {
         c.execute_batch(DROP_V4).expect("no version 4 tables");
         c.execute_batch(DROP_V6).expect("no version 6 table");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -6426,6 +6875,20 @@ mod tests {
         DROP TRIGGER point_puts_no_update; DROP TRIGGER point_puts_no_delete;
         DROP TRIGGER point_puts_no_reuse; DROP TABLE point_puts;";
 
+    /// What a file below [`V_RESOURCE_MORE`] does not have (FLOW 乙段 3.4 其餘); every older-file
+    /// test takes it away with the older versions' tables.
+    const DROP_RESOURCE_MORE: &str = "
+        DROP TRIGGER queue_events_no_update; DROP TRIGGER queue_events_no_delete;
+        DROP TRIGGER queue_events_no_reuse; DROP TABLE queue_events;
+        DROP TRIGGER queue_bypass_no_update; DROP TRIGGER queue_bypass_no_delete;
+        DROP TRIGGER queue_bypass_no_reuse; DROP TABLE queue_bypass;
+        DROP TRIGGER coordinators_no_update; DROP TRIGGER coordinators_no_delete;
+        DROP TRIGGER coordinators_no_reuse; DROP TABLE coordinators;
+        DROP TRIGGER cleanup_lists_no_update; DROP TRIGGER cleanup_lists_no_delete;
+        DROP TRIGGER cleanup_lists_no_reuse; DROP TABLE cleanup_lists;
+        DROP TRIGGER cleanups_no_update; DROP TRIGGER cleanups_no_delete;
+        DROP TRIGGER cleanups_no_reuse; DROP TABLE cleanups;";
+
     fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
         ResourceMark {
             id: id.into(),
@@ -6476,6 +6939,7 @@ mod tests {
         c.execute_batch(DROP_V4).expect("drop");
         c.execute_batch(DROP_V6).expect("drop 6");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -6633,6 +7097,7 @@ mod tests {
         c.execute_batch(DROP_V5).expect("drop");
         c.execute_batch(DROP_V6).expect("drop 6");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -6789,6 +7254,7 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM ticket_checks", [])));
         c.execute_batch(DROP_V6).expect("drop");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -6869,6 +7335,7 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM dev_flow_settings", [])));
         c.execute_batch(DROP_V7).expect("drop 7");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -7023,6 +7490,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_V7).expect("drop 7 and 8");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -7246,6 +7714,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_LOOKBACKS).expect("drop");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -7266,8 +7735,8 @@ mod tests {
 
     // ---- FLOW 4.1: the talk, its points and the draft (version V_DRAFTS) ----
 
-    // DS1 (4.1 §4, 18992 r1 N1) a version 6 file opens at V_DRAFTS with the four tables and
-    // their triggers, its rows kept, versions 7 to 9's tables made on the way
+    // DS1 (4.1 §4, 18992 r1 N1) a version 6 file opens at the last version (past V_DRAFTS) with
+    // the four tables and their triggers, its rows kept, versions 7 to 9's tables made on the way
     #[test]
     fn a_version_6_file_comes_to_the_drafts_version_with_its_rows() {
         let d = tempfile::tempdir().expect("tempdir");
@@ -7279,6 +7748,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -7286,8 +7756,7 @@ mod tests {
         let v: i64 = c
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
-        assert_eq!(v, V_DRAFTS, "reason: not_upgraded");
-        assert_eq!(FLOW_SCHEMA, V_DRAFTS);
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
         assert_eq!(table_cols(&c, "rulebook_versions"), VERSION_COLS);
         assert_eq!(table_cols(&c, "review_calls"), CALL_COLS);
         assert_eq!(table_cols(&c, "lookbacks"), LOOKBACK_COLS);
@@ -7415,7 +7884,14 @@ mod tests {
     // run, and FLOW_SCHEMA is the last; two branches taking one number turns this red
     #[test]
     fn the_named_versions_rise_and_flow_schema_is_the_last() {
-        let named = [6, V_RULEBOOKS, V_RULEBOOK_OF, V_LOOKBACKS, V_DRAFTS];
+        let named = [
+            6,
+            V_RULEBOOKS,
+            V_RULEBOOK_OF,
+            V_LOOKBACKS,
+            V_DRAFTS,
+            V_RESOURCE_MORE,
+        ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
         }
@@ -7427,7 +7903,13 @@ mod tests {
         }
         let src = include_str!("flow.rs");
         let step = |n: &str| src.find(&format!("    if from < {n} {{\n")).expect(n);
-        let names = ["V_RULEBOOKS", "V_RULEBOOK_OF", "V_LOOKBACKS", "V_DRAFTS"];
+        let names = [
+            "V_RULEBOOKS",
+            "V_RULEBOOK_OF",
+            "V_LOOKBACKS",
+            "V_DRAFTS",
+            "V_RESOURCE_MORE",
+        ];
         let at = names.map(step);
         for w in at.windows(2) {
             assert!(w[0] < w[1], "reason: steps_out_of_order");
@@ -7443,6 +7925,7 @@ mod tests {
         let mut c = raw(p);
         c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -7484,6 +7967,125 @@ mod tests {
             assert!(kept.is_some(), "reason: rows_lost from {to}");
             assert!(db.lookbacks_of("i1").expect("read").is_empty());
             assert!(db.talk("p1").expect("talk").is_none());
+            assert!(db.queue_events().expect("read").is_empty());
         }
+    }
+
+    // ---- 乙段 3.4 其餘 (version V_RESOURCE_MORE) ----
+
+    fn queue_row(id: &str, kind: &str, seat: &str) -> QueueRow {
+        QueueRow {
+            id: id.into(),
+            kind: kind.into(),
+            lane: "build".into(),
+            host: "local".into(),
+            project: "p1".into(),
+            task: "i1".into(),
+            seat: seat.into(),
+            urgent: false,
+            said: None,
+            word: None,
+            wrote_by: seat.into(),
+            at_ms: 1,
+            at: "2026-12-12T09:00:00.000Z".into(),
+        }
+    }
+
+    /// 3.4 其餘 (18992 L2): the queue is its events, added only while the last one is the one
+    /// read (a stale write is refused, nothing of it kept); a bypass keeps a class id; the
+    /// coordinator list in force is the last one set; each of the five tables refuses UPDATE
+    /// and DELETE; a version 6 file gets the five tables when it opens and keeps its rows.
+    #[test]
+    fn the_queue_is_its_events_and_a_version_6_file_gets_the_five_tables() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        let a = queue_row("q1", Q_JOIN, "seat_a1");
+        assert!(db.add_queue_events(vec![a], None).expect("join a"));
+        let b = queue_row("q2", Q_JOIN, "seat_b1");
+        assert!(
+            !db.add_queue_events(vec![b.clone()], None).expect("stale"),
+            "reason: stale_queue_write_kept"
+        );
+        let turn = queue_row("q3", Q_TURN, "seat_a1");
+        let two = vec![b, turn];
+        let wrote = db.add_queue_events(two, Some("q1".into()));
+        assert!(wrote.expect("b and turn"));
+        let rows = db.queue_events().expect("read");
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["q1", "q2", "q3"], "reason: queue_not_in_order");
+        let by = BypassRow {
+            id: "b1".into(),
+            seat: "seat_b1".into(),
+            class: "cargo_test".into(),
+            task: None,
+            at_ms: 2,
+            at: "t".into(),
+        };
+        db.add_bypass(by.clone()).expect("bypass");
+        assert_eq!(db.bypasses(10).expect("read"), [by]);
+        assert!(db.coordinators().expect("none").is_empty());
+        let one = vec!["seat_a1".to_owned()];
+        db.set_coordinators("c1".into(), one, "page:1".into(), "t".into())
+            .expect("set");
+        let two = vec!["seat_b1".to_owned(), "seat_c1".to_owned()];
+        db.set_coordinators("c2".into(), two.clone(), "page:1".into(), "t".into())
+            .expect("set again");
+        let now = db.coordinators().expect("read");
+        assert_eq!(now, two, "reason: not_the_last_list");
+        let list = CleanListRow {
+            id: "l1".into(),
+            seat: "seat_a1".into(),
+            root: "/w".into(),
+            root_dev: "1".into(),
+            root_ino: "2".into(),
+            entries: "[]".into(),
+            at_ms: 1,
+            at: "t".into(),
+        };
+        db.add_clean_list(list.clone()).expect("list");
+        assert_eq!(db.clean_list("l1").expect("read"), Some(list));
+        let gone = CleanupRow {
+            id: "x1".into(),
+            list: "l1".into(),
+            seat: "seat_a1".into(),
+            name: "target".into(),
+            bytes: 64,
+            result: "cleaned".into(),
+            at: "t".into(),
+        };
+        db.add_cleanups(vec![gone.clone()]).expect("cleanups");
+        assert_eq!(db.cleanups_of("l1").expect("read"), [gone]);
+        drop(db);
+        let c = raw(&p);
+        let five = [
+            "queue_events",
+            "queue_bypass",
+            "coordinators",
+            "cleanup_lists",
+            "cleanups",
+        ];
+        for t in five {
+            let up = c.execute(&format!("UPDATE {t} SET id = 'x'"), []);
+            assert!(refused(up), "{t}");
+            let del = c.execute(&format!("DELETE FROM {t}"), []);
+            assert!(refused(del), "{t}");
+        }
+        c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
+        c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
+        c.execute_batch(DROP_RESOURCE_MORE).expect("drop");
+        c.pragma_update(None, "user_version", 6).expect("back to 6");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "queue_events"), QUEUE_COLS);
+        assert_eq!(table_cols(&c, "cleanups"), CLEANUP_COLS);
+        assert!(db.queue_events().expect("read").is_empty());
+        assert!(db.item("i1").expect("read").is_some(), "reason: rows_lost");
     }
 }

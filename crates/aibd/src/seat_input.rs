@@ -268,6 +268,11 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_talk::TALK_VIEW,
     crate::dev_flow_talk::DRAFT_MAKE,
     crate::dev_flow_talk::DRAFT_CONFIRM,
+    crate::dev_flow_queue::QUEUE_URGENT,
+    crate::dev_flow_queue::COORDINATORS_SET,
+    crate::dev_flow_queue::WAIT_ANSWER,
+    crate::dev_flow_queue::CLEAN_LIST,
+    crate::dev_flow_queue::CLEAN_CONFIRM,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -551,6 +556,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "page_only",
                     "an AI Dev Flow project is created from the built-in page only",
                 );
+            }
+            // FLOW 乙段 3.4 其餘: a seat takes and leaves its own queue place, and a seat on the
+            // person's coordinator list marks a task urgent; the seat is the token's, the rest of
+            // these acts are the page's (dev_flow_queue::answer refuses them)
+            if crate::dev_flow_queue::is_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_queue::seat_act(seat, body).await;
             }
             // FLOW 1.2 (做法 r3 §2, afb95 L1): a seat's token files its own tickets and nothing
             // else of AI Dev Flow (dev_flow_api::who_may); the seat is the token's
@@ -2215,6 +2233,26 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_talk::page_act(st, page, body).await;
+        }
+        // FLOW 乙段 3.4 其餘 (afb95 r1 L1): urgent, the coordinator list, the answer to a
+        // 30-minute wait and cleaning a seat's folder (3.4.4), from the built-in page in this
+        // pairing only (a queue's join and leave are a seat's own and are no page act)
+        Some(
+            crate::dev_flow_queue::QUEUE_URGENT
+            | crate::dev_flow_queue::COORDINATORS_SET
+            | crate::dev_flow_queue::WAIT_ANSWER
+            | crate::dev_flow_queue::CLEAN_LIST
+            | crate::dev_flow_queue::CLEAN_CONFIRM,
+        ) => {
+            let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if flow_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_queue::page_act(page, body).await;
         }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):
