@@ -95,6 +95,8 @@ pub struct Kept {
     /// Its first bytes are a program's.
     pub program: bool,
     pub at: Instant,
+    /// Being moved into a seat or back (aeb5c REVIEW-any-file L2): a [`prune`] leaves it.
+    pub handing: bool,
 }
 
 fn kept() -> &'static Mutex<HashMap<String, Kept>> {
@@ -606,6 +608,7 @@ pub async fn receive(
         kind,
         program,
         at: Instant::now(),
+        handing: false,
     };
     keep_in(dir, &id, &part_path, k.clone(), || {})?;
     let mut part = part;
@@ -665,6 +668,7 @@ pub fn prune(dir: &Path, count: usize, bytes: u64) {
             continue;
         }
         match k.get(&name) {
+            Some(x) if x.handing => continue,
             Some(x) => known.push((x.at, name, m.len())),
             None => {
                 let _ = std::fs::remove_file(e.path());
@@ -801,21 +805,31 @@ pub fn attach(
     seat_dir: &Path,
     items: &[Handed],
 ) -> Result<Vec<FileCopy>, &'static str> {
+    attach_with(files, seat_dir, items, || {})
+}
+
+/// [`attach`]; `in_hand` runs once the files are marked in hand, before they move (a test's
+/// prune).
+fn attach_with(
+    files: &Path,
+    seat_dir: &Path,
+    items: &[Handed],
+    in_hand: impl FnOnce(),
+) -> Result<Vec<FileCopy>, &'static str> {
     let mut taken = Vec::new();
     {
         let mut k = kept_lock();
+        if items.iter().any(|h| k.get(&h.id).is_none_or(|x| x.handing)) {
+            return Err("file_expired");
+        }
         for h in items {
-            match k.remove(&h.id) {
-                Some(x) => taken.push((h.clone(), x)),
-                None => {
-                    for (h, x) in taken {
-                        k.insert(h.id, x);
-                    }
-                    return Err("file_expired");
-                }
+            if let Some(x) = k.get_mut(&h.id) {
+                x.handing = true; // in hand: a prune leaves it (aeb5c L2)
+                taken.push((h.clone(), x.clone()));
             }
         }
     }
+    in_hand();
     let into = match crate::media::AttachDir::open_for_files(seat_dir) {
         Ok(d) => d,
         Err(_) => {
@@ -837,13 +851,20 @@ pub fn attach(
             }
         }
     }
+    let mut k = kept_lock();
+    for c in &done {
+        k.remove(&c.id);
+    }
     Ok(done)
 }
 
+/// Files taken but not moved: kept again, no longer in hand.
 fn give_back_kept(items: Vec<(Handed, Kept)>) {
     let mut k = kept_lock();
-    for (h, x) in items {
-        k.insert(h.id, x);
+    for (h, _) in items {
+        if let Some(x) = k.get_mut(&h.id) {
+            x.handing = false;
+        }
     }
 }
 
@@ -851,12 +872,32 @@ fn give_back_kept(items: Vec<(Handed, Kept)>) {
 /// (a text that could not be typed after its files were moved). What cannot be moved back stays
 /// in the seat's folder.
 pub fn give_back(files: &Path, attach_dir: &Path, done: Vec<FileCopy>) -> usize {
+    give_back_with(files, attach_dir, done, || {})
+}
+
+/// [`give_back`]; `moved_back` runs once a file is back, before it is out of hand (a test's
+/// prune).
+fn give_back_with(
+    files: &Path,
+    attach_dir: &Path,
+    done: Vec<FileCopy>,
+    moved_back: impl Fn(),
+) -> usize {
     let mut n = 0;
     for c in done {
+        let mut x = c.kept.clone();
+        x.handing = true; // in hand before it is back (aeb5c L2)
+        kept_lock().insert(c.id.clone(), x);
         let ok = crate::media::move_file_no_replace(attach_dir, &c.name, files, &c.id).is_ok();
+        moved_back();
+        let mut k = kept_lock();
         if ok {
-            kept_lock().insert(c.id.clone(), c.kept.clone());
+            if let Some(x) = k.get_mut(&c.id) {
+                x.handing = false;
+            }
             n += 1;
+        } else {
+            k.remove(&c.id);
         }
     }
     n
@@ -1180,6 +1221,7 @@ mod tests {
                 kind,
                 program,
                 at: Instant::now(),
+                handing: false,
             },
         );
         id
@@ -1229,10 +1271,60 @@ mod tests {
             kind: "PDF",
             program: false,
             at: Instant::now(),
+            handing: false,
         };
         keep_in(&files, &id, &part, k, || prune(&files, 0, 0)).unwrap();
         assert!(files.join(&id).exists(), "reason: kept_file_pruned");
         assert!(kept_lock().contains_key(&id));
+    }
+
+    /// `id` kept as if long ago: past [`FRESH`], so a prune of nothing takes it unless it is in
+    /// hand.
+    fn age(id: &str) {
+        if let Some(x) = kept_lock().get_mut(id) {
+            x.at = Instant::now()
+                .checked_sub(FRESH * 2)
+                .unwrap_or_else(Instant::now);
+        }
+    }
+
+    #[test]
+    fn a_file_in_hand_is_never_pruned_on_its_way_into_a_seat() {
+        // aeb5c REVIEW-any-file L2: the other upload's prune once it is in hand, before it moves
+        let d = tempfile::tempdir().unwrap();
+        let (files, seat) = (d.path().join("files"), d.path().join("seat"));
+        std::fs::create_dir_all(&seat).unwrap();
+        let id = kept_file(&files, b"%PDF-1.7 hand");
+        age(&id);
+        let h = [Handed {
+            id: id.clone(),
+            name: "a.pdf".into(),
+        }];
+        let got = attach_with(&files, &seat, &h, || prune(&files, 0, 0));
+        assert!(got.is_ok(), "reason: handed_file_pruned {got:?}");
+        assert!(!kept_lock().contains_key(&id), "reason: sent_file_kept");
+    }
+
+    #[test]
+    fn a_file_given_back_is_never_pruned_before_it_is_kept_again() {
+        // aeb5c REVIEW-any-file L2: the other upload's prune once it is back, before it is out of
+        // hand
+        let d = tempfile::tempdir().unwrap();
+        let (files, seat) = (d.path().join("files"), d.path().join("seat"));
+        std::fs::create_dir_all(&seat).unwrap();
+        let id = kept_file(&files, b"%PDF-1.7 back");
+        let h = [Handed {
+            id: id.clone(),
+            name: "a.pdf".into(),
+        }];
+        let mut got = attach(&files, &seat, &h).unwrap();
+        got[0].kept.at = Instant::now()
+            .checked_sub(FRESH * 2)
+            .unwrap_or_else(Instant::now);
+        let at = seat.join(crate::media::TEXT_DIR);
+        assert_eq!(give_back_with(&files, &at, got, || prune(&files, 0, 0)), 1);
+        assert!(files.join(&id).exists(), "reason: given_back_file_pruned");
+        assert!(kept_lock().get(&id).is_some_and(|x| !x.handing));
     }
 
     #[test]

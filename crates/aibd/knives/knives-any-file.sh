@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# AF1–AF12: any file pasted or dropped in the chat reaches the seat as a path, never as its bytes.
+# AF1–AF15: any file pasted or dropped in the chat reaches the seat as a path, never as its bytes.
 # Only the person's own page uploads; a length is a must; never more bytes; a move never replaces a
 # file and never moves one with a second name or keeps it runnable; the name carries no line break or
 # direction mark; a host or site seat takes no file; a file changed after it was taken is refused.
@@ -52,3 +52,12 @@ u crates/aibd/src/attach_file.rs '    fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX)' 
 # AF12 a file just moved in is not known yet when the other upload prunes (afb95 L2; red on kept_file_pruned)
 u crates/aibd/src/attach_file.rs '    kept_lock().insert(id.to_owned(), k); // known first, then a file (L2)' '    drop(k);' \
   attach_file::tests::a_file_just_kept_is_never_taken_for_one_aibd_does_not_know
+# AF13 a file on its way into a seat is not marked in hand (aeb5c REVIEW-any-file L2; red on handed_file_pruned)
+u crates/aibd/src/attach_file.rs '                x.handing = true; // in hand: a prune leaves it (aeb5c L2)' '                let _ = &x;' \
+  attach_file::tests::a_file_in_hand_is_never_pruned_on_its_way_into_a_seat
+# AF14 a file given back is not marked in hand before it is back (aeb5c L2; red on given_back_file_pruned)
+u crates/aibd/src/attach_file.rs '        x.handing = true; // in hand before it is back (aeb5c L2)' '        x.handing = false;' \
+  attach_file::tests::a_file_given_back_is_never_pruned_before_it_is_kept_again
+# AF15 a prune takes a file in hand (aeb5c L2; red on handed_file_pruned)
+u crates/aibd/src/attach_file.rs '            Some(x) if x.handing => continue,' '            Some(x) if x.handing && false => continue,' \
+  attach_file::tests::a_file_in_hand_is_never_pruned_on_its_way_into_a_seat
