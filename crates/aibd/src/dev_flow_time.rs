@@ -385,6 +385,26 @@ impl Keeper {
         })
     }
 
+    /// FLOW 5.1.3 (18992 5.1 r1 L3): the running spans of `runs` end now with `result`, planned
+    /// only: the 先不做's own transaction writes them ([`aib_store::flow::DeferAct`]), so the
+    /// span ends whether or not the AI stops; [`Keeper::planned_written`] once that committed.
+    pub fn plan_end(&self, runs: &[String], result: Option<String>) -> Result<Planned, TimeError> {
+        let now = self.now()?;
+        let running = self.db.open_spans()?;
+        let close: Vec<SpanClose> = running
+            .iter()
+            .filter(|r| runs.contains(&r.run))
+            .map(|r| self.close_now(r, &now, result.clone()))
+            .collect();
+        Ok(Planned {
+            close,
+            open: Vec::new(),
+            at: now.at,
+            boot: now.boot,
+            work: false,
+        })
+    }
+
     /// The planned spans were written: their marks as [`Keeper::open`] keeps them, and a work
     /// span starts the `dev_flow.alive` timer.
     pub fn planned_written(self: &Arc<Self>, p: &Planned) {
