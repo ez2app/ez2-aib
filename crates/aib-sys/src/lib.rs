@@ -72,8 +72,8 @@
 //! (owner keys, DECISION-t135b-objc2-deps) may depend on this crate; `aib-forkcount` only through aib-procwatch
 //! (checked by `aib-xtask deps`).
 
-#[cfg(target_os = "macos")]
 pub mod attachfile;
+#[cfg(target_os = "macos")]
 pub mod background;
 pub mod capture;
 pub mod credstore;
