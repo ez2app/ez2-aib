@@ -162,6 +162,8 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         THREADS => get(crate::messages::thread).fallback(nope),
         SLOTS => get(crate::slots::list).fallback(nope),
         USAGE => get(crate::usage::list).fallback(nope),
+        DEV_FLOW_PROJECTS => get(crate::dev_flow::list).fallback(nope),
+        DEV_FLOW_PROJECT => get(crate::dev_flow::one).fallback(nope),
         SEAT => get(seats::get_one).delete(seats::archive).fallback(nope),
         SEAT_TREE => get(crate::tree_read::tree).fallback(nope),
         SEAT_TREE_LOG => get(crate::tree_read::log).fallback(nope),
