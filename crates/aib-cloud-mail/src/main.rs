@@ -19,12 +19,15 @@ mod host {
     use std::io::Write;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     use aib_cloud_mail::files::{self, Read1};
     use aib_cloud_mail::round::{round, Ended, Places, World};
     use aib_cloud_mail::ses::{self, Answer, Key};
     use serde::Deserialize;
+
+    /// The waits between mails (full path, as [`ses::CURL`]).
+    const SLEEP: &str = "/bin/sleep";
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -44,8 +47,17 @@ mod host {
             SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_secs()).ok()).unwrap_or(0)
         }
 
+        // between two mails (at most 2 a second): a child `sleep`, as aib-cloud-host waits
+        // (ADR 0005: this command has no timer registry, so no thread sleeps in it); a sleep
+        // that cannot run only makes the next mail sooner, and SES answers that with a retry
         fn pause(&mut self) {
-            std::thread::sleep(Duration::from_millis(500));
+            let _ = Command::new(SLEEP)
+                .arg("0.5")
+                .env_clear()
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
         }
 
         fn send(&mut self, to: &str, subject: &str, text: &str) -> Answer {

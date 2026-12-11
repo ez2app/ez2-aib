@@ -24,11 +24,14 @@ impl Drop for Dir {
     }
 }
 
+/// How the fake SES answers a mail: the address and the mail's number.
+type Answerer = Box<dyn FnMut(&str, usize) -> Answer>;
+
 struct Fake {
     now: i64,
     mails: Vec<(String, String)>,
     log: Vec<String>,
-    answer: Box<dyn FnMut(&str, usize) -> Answer>,
+    answer: Answerer,
     /// seconds one call takes
     takes: i64,
 }
