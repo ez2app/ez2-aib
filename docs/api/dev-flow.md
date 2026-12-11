@@ -167,7 +167,7 @@ Every project (3.3.6, 做法 r3 §2): `{"projects": [project, ...]}`, each as `G
 - `station_now`: `done` when `tab` is done, `dev` once a step moved, else the project's `station`.
 - `done`, `total`: its tasks (level 2 and under) not put aside, accepted of all.
 - `ai`: `[{"seat", "brand"}, ...]`, the seats with a work span running on a task of the project now.
-- `waiting`: `{"accept", "agree"}`: tasks in `lookback` with their reviews in (`review.lit`) and no verdict after their latest done (等驗收); proposals estimated and not scheduled (等同意). 等資源超過 30 分鐘 and 遇事不決 have no key until their code lands (no key, not 0). `waiting_total` is their sum.
+- `waiting`: `{"accept", "agree"}`: tasks in `lookback` with their reviews in (`review.lit`) and no verdict after their latest done (等驗收; a 你審 cell's 對 names its `cell` and is not the 驗收, afb95 2.2 L1); proposals estimated and not scheduled (等同意). 等資源超過 30 分鐘 and 遇事不決 have no key until their code lands (no key, not 0). `waiting_total` is their sum.
 - `last_at`: when a step of the project last moved; absent before any.
 
 Ordered `waiting` first (the most waiting first), then `running`, `done`, `cancelled`, each by `last_at` (else `created_at`), the latest first. Nothing is kept for this read.
@@ -444,7 +444,7 @@ Fields: `field dev_flow_task_propose.type`, `field dev_flow_task_propose.parent`
 - 200 `{"proposal": proposal}`: `{"id" (dfq_ and 16 hex digits), "rev", "project", "parent", "name", "how_to_test", "at", "estimated", "estimate"?, "item"?}`. `estimate` (`{"id", "proposal_rev", "minutes", "why", "who", "at"}`) is the latest one, there only when there is one; it counts (`estimated` true) only when its `proposal_rev` is `rev`. `item` is there once the proposal is accepted.
 - Nothing goes into the items: a proposal is no task, and no seat claims it. A change of its words is a new `rev` (only added): an estimate of the old words no longer counts.
 - The seat named to write the small item (the latest) gets one note in AI Dev Flow's own voice asking for an estimate of that rev (below). None named: no note; the page says nobody estimates yet.
-- 409 `item_done`: the person accepted the small item already (its last verdict after its latest done ticket is 對, or every item under it is): add more from the discussion. 400 `not_small_item` (under a task); 404 `not_found` (no such item or proposal); 409 `revision_mismatch` with `expected_revision`; 409 `already_accepted`; 409 `already_skipped` (the small item is put aside); 400 `name`, `how_to_test`, `invalid_request` (`parent` and `proposal` both, or neither).
+- 409 `item_done`: the person accepted the small item already (its last verdict after its latest done ticket is 對, a 你審 cell's 對 that names its `cell` not counted, or every item under it is): add more from the discussion. 400 `not_small_item` (under a task); 404 `not_found` (no such item or proposal); 409 `revision_mismatch` with `expected_revision`; 409 `already_accepted`; 409 `already_skipped` (the small item is put aside); 400 `name`, `how_to_test`, `invalid_request` (`parent` and `proposal` both, or neither).
 
 ### `act dev_flow_task_estimate`
 

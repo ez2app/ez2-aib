@@ -9672,6 +9672,51 @@ mod tests {
         assert_eq!(board[0]["tab"], "running");
     }
 
+    /// afb95 2.2 L1 (the 2.2 and 3.3 merge): a 你審 cell's 對 names its cell and is not the
+    /// 驗收, as `dev_flow_rulebook::accepted` reads it: the task is not done (no green dot on
+    /// the tree), the board waits for the person to accept it one more, and its small item
+    /// still takes a new task.
+    #[test]
+    fn a_person_cells_ok_is_not_the_acceptance_on_the_tree_or_the_board() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        let p = h.project();
+        h.quiet_book(&p, RULEBOOK_STRICT);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(A, &file(&item, "review", "checked", "s1")));
+        ok(h.seat(B, &file(&item, "review", "looks right", "v1")));
+        ok(h.seat(C, &file(&item, "review", "looks right", "v2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PERSON));
+        let before = board_of(&h)[0]["waiting"]["accept"].as_i64().unwrap_or(-1);
+        let mut body = accept(&item, VERDICT_OK, "rp1");
+        body["cell"] = json!(REVIEW_PERSON);
+        let t = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &t)));
+        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
+        assert!(!h.db.done(&item).expect("done"), "reason: person_cell_is_done");
+        assert_ne!(row(&tree_of(&h, &p), &item)["state"], "done", "reason: green_dot");
+        let after = board_of(&h)[0]["waiting"]["accept"].as_i64().unwrap_or(-1);
+        assert_eq!(after, before + 1, "reason: not_waiting_to_accept");
+        ok(h.page(&propose(&item, "Peel", "q1")));
+    }
+
+    /// afb95 2.2 N1: a 你審 cell's 對 binds its cell, so its window answers that cell only and
+    /// never the small item's 驗收: the params, and so the window's hash, differ.
+    #[test]
+    fn a_person_cells_window_is_not_the_acceptances() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let row = h.db.item(&item).expect("read").expect("item");
+        let cell = Some(REVIEW_PERSON);
+        let person = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY, cell);
+        let minor = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY, None);
+        assert_ne!(person.params, minor.params, "reason: same_params");
+        let sha = |a: &Ask| crate::owner_ok::params_sha256(&a.params);
+        assert_ne!(sha(&person), sha(&minor), "reason: same_window_sha");
+    }
+
     /// 3.3.5 afb95 L1: 同意 is for what the window showed. After the window, a new estimate of
     /// the same rev (30 then 600 minutes; or the same minutes again, only its id another), or
     /// the words changed and estimated again with the new rev sent, is 409 `content_changed`

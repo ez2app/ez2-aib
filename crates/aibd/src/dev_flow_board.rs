@@ -27,8 +27,9 @@ use crate::api::AppState;
 use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::{Said, RUN_PREFIX};
 use crate::dev_flow_resume::{marks, progress_of, TaskState};
+use crate::dev_flow_rulebook::names_cell;
 use aib_core::flowrec::SpanKind;
-use aib_store::flow::{FlowDb, ItemRow, ProjectRow, SpanRow, TicketKind, ITEM_LEVEL_MAX};
+use aib_store::flow::{FlowDb, ItemRow, ProjectRow, SpanRow, TicketKind, TicketRow, ITEM_LEVEL_MAX};
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
@@ -281,7 +282,8 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
 
 /// Whether the person is waited for to accept `item` (等驗收): in `lookback` with its reviews
 /// in (合回 lit; a task that only waits there for its siblings to hand in is not yet), its
-/// latest done ticket with no verdict after it.
+/// latest done ticket with no verdict after it. A 你審 cell's verdict names its `cell` and is
+/// not the 驗收 (afb95 2.2 L1, the rule `dev_flow_rulebook::accepted` reads).
 fn awaits_acceptance(db: &FlowDb, item: &ItemRow) -> aib_store::Result<bool> {
     let Some(step) = db.last_step(&item.id)? else {
         return Ok(false);
@@ -299,7 +301,8 @@ fn awaits_acceptance(db: &FlowDb, item: &ItemRow) -> aib_store::Result<bool> {
         return Ok(false);
     };
     let verdict = TicketKind::Verdict.as_str();
-    Ok(!tickets[last_done..].iter().any(|t| t.kind == verdict))
+    let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body);
+    Ok(!tickets[last_done..].iter().any(accepting))
 }
 
 /// One project on the board.

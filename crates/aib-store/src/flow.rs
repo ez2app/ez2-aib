@@ -5868,7 +5868,8 @@ fn insert_proposal(tx: &Transaction<'_>, r: &ProposalRow) -> rusqlite::Result<us
 
 /// Whether the person accepted `item`: its last verdict, filed after its latest done ticket,
 /// is 對; or every item under it not put aside is (at least one). A body that is not JSON is
-/// no 對.
+/// no 對. A verdict that names a `cell` (a 你審 cell's 對 or 不對, FLOW 2.2) is not the 驗收
+/// and is not read here, the rule `dev_flow_rulebook::accepted` reads (afb95 2.2 L1).
 fn done_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
     let (verdict, done) = (TicketKind::Verdict.as_str(), TicketKind::Done.as_str());
     let said: Option<String> = c
@@ -5878,8 +5879,9 @@ fn done_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
              WHERE item = ?1 AND kind = ?2
                AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM tickets
                             WHERE item = ?1 AND kind = ?3)
+               AND CASE WHEN json_valid(body) THEN json_type(body, ?4) END IS NULL
              ORDER BY rowid DESC LIMIT 1",
-            params![item, verdict, done],
+            params![item, verdict, done, "$.cell"],
             |r| r.get::<_, Option<String>>(0),
         )
         .optional()?

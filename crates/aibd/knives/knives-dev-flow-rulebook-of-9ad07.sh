@@ -259,6 +259,10 @@ kd '        let others = others.iter().map(|o| (o.id.clone(), o.last.clone()));'
 kd '        if calls && after.to_kind == LOOKBACK {' \
    '        if calls && after.to_kind == LOOKBACK && false {' \
    a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback
+# DRO59 (afb95 2.2 N1) the 你審 cell's window does not bind its cell: its params are the 驗收's
+ka '        p["cell"] = json!(c);' \
+   '        p["item"] = json!(item); let _ = c; // knife' \
+   a_person_cells_window_is_not_the_acceptances
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys
@@ -296,6 +300,7 @@ names = [
     "dev_flow_api::tests::a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen",
     "dev_flow_api::tests::strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases",
     "dev_flow_api::tests::a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback",
+    "dev_flow_api::tests::a_person_cells_window_is_not_the_acceptances",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

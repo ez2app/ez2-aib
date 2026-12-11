@@ -872,8 +872,9 @@ fn verdict_of(body: &str) -> Option<String> {
     v["verdict"].as_str().map(str::to_owned)
 }
 
-/// A verdict that names a cell: a 你審 cell's 對 or 不對 (18992 L3).
-fn names_cell(body: &str) -> bool {
+/// A verdict that names a cell: a 你審 cell's 對 or 不對 (18992 L3); not the 驗收 (the board's
+/// 等驗收 reads it too, afb95 2.2 L1).
+pub(crate) fn names_cell(body: &str) -> bool {
     serde_json::from_str::<Value>(body).is_ok_and(|v| v.get("cell").is_some())
 }
 

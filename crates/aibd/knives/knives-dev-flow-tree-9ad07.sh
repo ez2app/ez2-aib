@@ -138,6 +138,18 @@ kp "          if (sideEvent(blk)) pokeSide();" ""
 kp "fill(W.b_stop, { st: stop }))); // 18992 r1 L2" \
    "fill(W.b_stop, { st: stop }) + (n ? '還有 ' + n + ' 件沒定' : ''))); // 18992 r1 L2"
 
+# ---- afb95 2.2 L1, at the 2.2 and 3.3 merge: a 你審 cell's 對 is not the 驗收 ----
+# DPT32 (L1) the store reads a 你審 cell's 對 as the 驗收: the task done, its small item closed
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '               AND CASE WHEN json_valid(body) THEN json_type(body, ?4) END IS NULL' \
+   '               AND CASE WHEN json_valid(body) THEN json_type(body, ?4) END IS NOT ?3' \
+   --expect-fail a_person_cells_ok_is_not_the_acceptance_on_the_tree_or_the_board \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
+# DPT33 (L1) the board reads a 你審 cell's 對 as the 驗收: 等驗收 does not count the task
+kb '    let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body);' \
+   '    let accepting = |t: &TicketRow| t.kind == verdict && (names_cell(&t.body) || true);' \
+   a_person_cells_ok_is_not_the_acceptance_on_the_tree_or_the_board
+
 # DPT0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_board.rs crates/aib-store/src/flow.rs apps/web/dist/dev-flow.js <<'PY'
 import subprocess, sys
