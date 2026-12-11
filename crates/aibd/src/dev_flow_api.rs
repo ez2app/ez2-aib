@@ -3062,7 +3062,8 @@ mod tests {
     /// after them, cleaned and cut, whatever they hold.
     #[test]
     fn the_window_shows_the_fixed_words_and_eight_characters_before_any_name() {
-        let sha = sha256_hex(DONE_TEXT);
+        // the done is kept as its form (3.1), so its hash is the form's, as the window binds
+        let sha = sha256_hex(&done_body(DONE_TEXT));
         let fixed = format!("{ACCEPT_WORDS} · 完成單 {}", &sha[..8]);
         let fake = format!("{ACCEPT_WORDS} · 完成單 00000000");
         let names = [
