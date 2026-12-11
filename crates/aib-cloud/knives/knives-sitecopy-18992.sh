@@ -233,3 +233,15 @@ ck tar.rs '                if octal(&h[100..108]) != Some(MODE) || owner != (Som
 ck tar.rs '                let owner = (octal(&h[108..116]), octal(&h[116..124]));' \
    '                let owner = (octal(&h[108..116]).map(|_| 0), octal(&h[116..124]).map(|_| 0)); // knife' \
    a_file_of_another_mode_or_owner_stops tar
+# afb95 1c N1: under a node PHP opened, a plain text at the marked place passed over
+ck keys.rs '                    if let Some(s) = left.filter(|_| !opened) {' \
+   '                    if let Some(s) = left.filter(|_| !opened || true) { // knife' \
+   nothing_under_a_node_php_opened_is_passed_over keys
+# afb95 / aeb5c 1c L1: a plan whose SELECT 1 did not read 1 signed
+ck plan.rs '            .filter(|n| *n == 1)' \
+   '            .filter(|n| *n == 1 || *n == 0) // knife' \
+   a_plan_that_is_not_word_for_word_one_does_not_read plan
+# afb95 / aeb5c 1c L1: a plan of an empty trial export signed
+ck plan.rs '            .filter(|n| *n > 0)' \
+   '            .filter(|n| *n > 0 || *n == 0) // knife' \
+   a_plan_that_is_not_word_for_word_one_does_not_read plan

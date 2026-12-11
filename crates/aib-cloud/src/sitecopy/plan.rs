@@ -287,8 +287,14 @@ pub fn parse(text: &str) -> Result<Plan, &'static str> {
         test_wp: String::from(s(o, "test_wp", version_ok)?),
         main_db: String::from(s(o, "main_db", version_ok)?),
         test_db: String::from(s(o, "test_db", version_ok)?),
-        try_dump_bytes: u(o, "try_dump_bytes")?,
-        try_query: u(o, "try_query")?,
+        // the trial export wrote something, and SELECT 1 read 1: a plan says the test site
+        // answered, never only that it was asked (afb95 / aeb5c 1c L1)
+        try_dump_bytes: Some(u(o, "try_dump_bytes")?)
+            .filter(|n| *n > 0)
+            .ok_or("plan_does_not_read")?,
+        try_query: Some(u(o, "try_query")?)
+            .filter(|n| *n == 1)
+            .ok_or("plan_does_not_read")?,
         program: String::from(s(o, "program", program_ok)?),
         list_sha256: Sha::new(
             o.get("list_sha256")

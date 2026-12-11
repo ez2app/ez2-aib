@@ -189,7 +189,9 @@ impl Walk<'_> {
     }
 
     /// keys.php's `k_walk`, on a tree PHP opened.
-    fn walk(&mut self, row: &Row<'_>, node: &Node, hit: bool, path: &str) -> bool {
+    /// `opened`: the node is under one PHP opened from a text (`{"o": …}`), where nothing is
+    /// passed over (afb95 1a L1, 1c N1).
+    fn walk(&mut self, row: &Row<'_>, node: &Node, hit: bool, path: &str, opened: bool) -> bool {
         match node {
             Node::Text(v) => {
                 if hit && k_like(v.expose()) {
@@ -199,7 +201,7 @@ impl Walk<'_> {
                 false
             }
             Node::Other => false,
-            Node::Opened(inner) => self.walk(row, inner, hit, path),
+            Node::Opened(inner) => self.walk(row, inner, hit, path, true),
             Node::List(items) => {
                 let mut got = false;
                 for (k, w) in items {
@@ -229,7 +231,8 @@ impl Walk<'_> {
                         Node::Opened(_) => None, // afb95 1a L1: opened, so walked
                         Node::Other | Node::List(_) => None,
                     };
-                    if let Some(s) = left {
+                    // nothing under a node PHP opened is passed over either (afb95 1c N1)
+                    if let Some(s) = left.filter(|_| !opened) {
                         let plain = !looks_stored(s.expose()) && !starts_like_json(s.expose());
                         if plain && self.exempted(row.kind, row.name, &p) {
                             if h && k_like(s.expose()) {
@@ -239,7 +242,7 @@ impl Walk<'_> {
                             continue;
                         }
                     }
-                    got = self.walk(row, w, h, &p) || got;
+                    got = self.walk(row, w, h, &p, opened) || got;
                 }
                 got
             }
@@ -346,7 +349,7 @@ pub fn read(lines: &str, list: &List) -> Result<Keys, &'static str> {
                 at: &at,
                 source,
             };
-            w.walk(&row, &node, hit, "");
+            w.walk(&row, &node, hit, "", false);
         } else if let Some(u) = o.get("users") {
             if phase == 0 || o.len() != 1 {
                 return Err("keys_do_not_read");

@@ -246,6 +246,26 @@ fn an_opened_text_at_the_marked_place_is_walked_not_passed_over() {
 }
 
 #[test]
+fn nothing_under_a_node_php_opened_is_passed_over() {
+    // afb95 1c N1: PHP opened #0 from a stored text into an array; its key, a plain text at the
+    // marked place, is walked all the same, while #1's (an array of the row itself) is passed over
+    let opened = json!({"o": {"a": [[{"k": b(b"key")}, {"s": b(b"sk-live-a8f3k2j9x7q1")}]]}});
+    let t = json!({"a": [
+        [{"i": 0}, opened],
+        [{"i": 1}, {"a": [[{"k": b(b"key")}, {"s": b(b"scheme-12")}]]}],
+    ]});
+    let raw = json!(["a:1:{s:3:\"key\";s:20:\"sk-live-a8f3k2j9x7q1\";}", {"key": "scheme-12"}])
+        .to_string();
+    let line = json!({"row": "option", "n": b(b"stackable_global_color_schemes"), "raw": b(raw.as_bytes()), "t": t});
+    let k = read(&Lines::new().raw_row(line).text(), &the_list(mark())).unwrap();
+    assert_eq!(
+        row_keys(&k),
+        vec![(S.to_string(), "sk-live-a8f3k2j9x7q1".to_string())]
+    );
+    assert_eq!(k.exempt, vec![format!("{S} #.key")]);
+}
+
+#[test]
 fn a_json_looking_text_at_the_marked_place_is_walked_not_passed_over() {
     // afb95 1a N1: a text PHP did not open that starts like JSON is walked; the plain one beside
     // it is passed over
