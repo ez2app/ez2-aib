@@ -81,6 +81,32 @@ impl core::fmt::Debug for Rows<'_> {
     }
 }
 
+impl Rows<'_> {
+    /// What would go, as places to look for a known key in (COPY r7 `row_places`): every value
+    /// of a column, opened from its base64, under `<table>.<column>`, joined by `\n`, sorted by
+    /// name. The lines were read whole by [`read`]; one that no longer reads stops.
+    pub fn places(&self) -> Result<Vec<(String, Secret)>, &'static str> {
+        let mut out: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        for (t, lines) in &self.lines {
+            for line in lines {
+                let v: Value = serde_json::from_slice(line).map_err(|_| BAD)?;
+                let r = v.get("r").and_then(Value::as_object).ok_or(BAD)?;
+                for (k, x) in r {
+                    if x.is_null() {
+                        continue;
+                    }
+                    let place = out.entry(alloc::format!("{t}.{k}")).or_default();
+                    if !place.is_empty() {
+                        place.push(b'\n');
+                    }
+                    place.extend_from_slice(b64_text(x)?.expose());
+                }
+            }
+        }
+        Ok(out.into_iter().map(|(k, v)| (k, Secret::new(v))).collect())
+    }
+}
+
 const BAD: &str = "rows_do_not_read";
 
 fn b64_text(v: &Value) -> Result<Secret, &'static str> {
