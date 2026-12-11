@@ -19,6 +19,9 @@
 //      和 POST /api/v1/seats/open 同一套檢查,不另寫);完全權限的那位 AIB 跳它自己的指紋窗,一位一次、不合併;等 owner.answer 事件,
 //      不輪詢。開不成的(指紋取消、品牌不在)標「沒開」,其他照開,不整批撤回;只有開好的才用 dev_flow_item_assign 記進這一項
 //      (誰設的 = 本人這一頁;AIB 再查那一位真的開著)。
+//  10. 等資源(甲段其餘 做法 r2 §C,3.4.0):progress.resource 在時,那一列寫差多少(AIB 給的 short_gb,已無條件進位到 0.1 GB、不會是 0)
+//      或讀不到空間;等滿 24 小時是「等你按」。「再看一次」送 POST /api/v1/act {type:'dev_flow_item_recheck', item, idem_key},每按一次新鑰匙;
+//      送完重讀進度。頁面不自己看空間、不計時(AIB 的 dev_flow.resource_wait 只在有任務等的時候醒)。
 'use strict';
 (() => {
   const KEY = 'aib.page_credential'; // pair_api.rs STORAGE_KEY:配對交換頁存在這個分頁的 sessionStorage
@@ -57,6 +60,7 @@
       s_not: '沒開', s_unnamed: '開好了,但沒記進這一項', n_finger: '指紋沒按、按了拒絕或逾時', n_brand: '這個品牌現在開不了(沒有、沒登入或額度用完)',
       n_switch: '這台電腦還沒允許從頁面開完全權限的 AI', n_start: '建好了但沒跑起來,到工作區看它', n_stream: '收不到指紋結果(事件串流沒接上);重新整理再試',
       n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成',
+      p_you: '等你按', p_res_short: '還差 {gb} GB 空間', p_res_unread: '讀不到空間', p_you_short: '等空間 24 小時,還差 {gb} GB', p_you_unread: '等空間 24 小時,讀不到空間', p_recheck: '再看一次', p_recheck_bad: '沒有看成,再按一次',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -91,6 +95,7 @@
       s_not: 'Not opened', s_unnamed: 'Opened, but not recorded on this item', n_finger: 'The fingerprint was not given, was declined or timed out', n_brand: 'This brand cannot open now (missing, not signed in or out of quota)',
       n_switch: 'This computer does not yet allow a full-permission AI to be opened from the page', n_start: 'Made but not running; check it in the workspace', n_stream: 'The fingerprint result did not arrive (the event stream is not connected); reload and try again',
       n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened',
+      p_you: 'Waiting for you', p_res_short: '{gb} GB of space short', p_res_unread: 'Cannot read the free space', p_you_short: 'Waited 24 hours for space, still {gb} GB short', p_you_unread: 'Waited 24 hours for space; cannot read the free space', p_recheck: 'Check again', p_recheck_bad: 'Not checked; press again',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -125,6 +130,7 @@
       s_not: '開いていません', s_unnamed: '開きましたが、この項目に記録されていません', n_finger: '指紋が押されなかった、拒否された、または時間切れです', n_brand: 'このブランドは今開けません(ない、サインインしていない、または上限)',
       n_switch: 'このコンピューターはまだページからフル権限の AI を開くことを許可していません', n_start: '作成されましたが動いていません。ワークスペースで確認してください', n_stream: '指紋の結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
       n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした',
+      p_you: 'あなたの操作待ち', p_res_short: '空き容量があと {gb} GB 足りません', p_res_unread: '空き容量を読み取れません', p_you_short: '空き容量を 24 時間待ちました。あと {gb} GB 足りません', p_you_unread: '空き容量を 24 時間待ちました。空き容量を読み取れません', p_recheck: 'もう一度確認', p_recheck_bad: '確認できませんでした。もう一度押してください',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -159,6 +165,7 @@
       s_not: '안 열림', s_unnamed: '열렸지만 이 항목에 기록되지 않음', n_finger: '지문을 누르지 않았거나 거절했거나 시간이 지났습니다', n_brand: '이 브랜드는 지금 열 수 없습니다(없음, 로그인 안 됨, 한도 초과)',
       n_switch: '이 컴퓨터는 아직 페이지에서 전체 권한 AI를 여는 것을 허용하지 않습니다', n_start: '만들어졌지만 실행되지 않았습니다. 워크스페이스에서 확인하세요', n_stream: '지문 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
       n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다',
+      p_you: '사용자 확인 대기', p_res_short: '공간이 {gb} GB 부족함', p_res_unread: '여유 공간을 읽을 수 없음', p_you_short: '공간을 24시간 기다렸지만 아직 {gb} GB 부족함', p_you_unread: '공간을 24시간 기다렸지만 여유 공간을 읽을 수 없음', p_recheck: '다시 확인', p_recheck_bad: '확인하지 못했습니다. 다시 누르세요',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -495,7 +502,7 @@
   // ── 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):每個任務一列,直列不畫圖 ──
   const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask']; // aib-core flowrec::event;帶 project_id
   const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
-  const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res' };
+  const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res', waiting_you: 'p_you' };
   const PROG = { got: {}, bad: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
   // 任務 = 第二、三層(小項目底下的任務、子任務),照樹的順序;先不做的不列
   function tasks() { const out = []; const walk = (p) => { for (const c of kids(p)) { if (c.level >= 2 && !c.skip_at) out.push(c); walk(c.id); } }; walk(''); return out; }
@@ -505,13 +512,38 @@
     li.appendChild(el('span', 'dfnm', String(it.name || '')));
     if (bad || !p) { li.appendChild(el('span', 'dfat', W.p_bad)); return li; }
     const k = Object.prototype.hasOwnProperty.call(PROG_STATE, p.state) ? PROG_STATE[p.state] : 'p_unknown';
-    li.appendChild(el('span', 'dfst' + (p.state === 'waiting_callback' ? ' bad' : ''), W[k]));
+    li.appendChild(el('span', 'dfst' + (p.state === 'waiting_callback' || p.state === 'waiting_you' ? ' bad' : ''), W[k]));
+    if (p.resource && typeof p.resource === 'object') resRow(li, it, p.resource);
     li.appendChild(el('span', 'dfat', p.cell ? fill(W.p_cell, { cell: String(p.cell) }) : W.p_nocell));
     li.appendChild(el('span', 'dfat', fill(W.p_spent, { t: dur(p.ms) }) + (p.estimated ? W.p_est : '')));
     if (p.since) li.appendChild(el('span', 'dfat', fill(W.p_since, { at: fmtAt(p.since) })));
     const cells = Array.isArray(p.cells) ? p.cells.filter((c) => c && typeof c === 'object') : [];
     if (cells.length) li.appendChild(el('span', 'dfat dfcells', cells.map((c) => String(c.cell || '') + ' ' + dur(c.ms)).join(' · ')));
     return li;
+  }
+  // 等資源(§C):差多少(AIB 已進位到 0.1 GB)或讀不到空間;等滿 24 小時是等你按。「再看一次」每按一次新鑰匙,送完重讀
+  const gbText = (x) => String(Math.round(Number(x) * 10) / 10);
+  function resWords(r) {
+    const asked = r.state === 'asked', unread = r.short_gb === null || r.short_gb === undefined;
+    if (unread) return asked ? W.p_you_unread : W.p_res_unread;
+    return fill(asked ? W.p_you_short : W.p_res_short, { gb: gbText(r.short_gb) });
+  }
+  function resRow(li, it, r) {
+    li.appendChild(el('span', 'dfat dfres', resWords(r)));
+    const b = el('button', 'k', W.p_recheck);
+    b.type = 'button';
+    b.addEventListener('click', () => recheck(it));
+    li.appendChild(b);
+  }
+  const RC = { busy: false, sent: 0 };
+  async function recheck(it) {
+    if (RC.busy) return;
+    RC.busy = true;
+    let r;
+    try { r = await call('POST', '/api/v1/act', { type: 'dev_flow_item_recheck', item: it.id, idem_key: newKey() }); RC.sent++; } finally { RC.busy = false; }
+    if (r && r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
+    if (!r || !r.ok) treeSay(W.p_recheck_bad); // 連不上或沒看成:再按一次是新的一次(只是看,不會多做事)
+    loadProg();
   }
   function drawProg() {
     const list = tasks();

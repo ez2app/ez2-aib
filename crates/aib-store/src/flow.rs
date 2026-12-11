@@ -41,6 +41,13 @@
 //! same three triggers. A version 2 file is brought up in the same one transaction, each item's
 //! `how_to_test` text cut into its lines, numbered from 1.
 //!
+//! **Version 4** (FLOW 甲段其餘 做法 r2 §C, 3.4.0 等資源): `item_needs`, the disk space a claim
+//! ticket says its task needs (written in the ticket's own transaction), and `resource_marks`,
+//! a task held before a step for want of space: `waiting` when it stops, `resumed` when the
+//! space came back, `asked` when it waited 24 hours (等你按). A task's state is its last mark;
+//! the waiting list is every task whose last mark is `waiting`, so a restart reads it from here.
+//! Both only added, with the same three triggers; a version 3 file only gets the two tables.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -52,7 +59,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = 3;
+pub const FLOW_SCHEMA: i64 = 4;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -161,6 +168,33 @@ CREATE TABLE item_tests (
 );
 ";
 
+/// Version 4 (FLOW 甲段其餘 做法 r2 §C, 3.4.0): the space a claim says its task needs, and the
+/// marks of a task held for want of it. `since_ms` is the wall clock (Unix ms) the wait began,
+/// the same on every mark of one wait; `free` the bytes free when the mark was written, NULL
+/// when they could not be read.
+const TABLES_V4: &str = "
+CREATE TABLE item_needs (
+    ticket TEXT PRIMARY KEY,
+    item   TEXT NOT NULL,
+    bytes  INTEGER NOT NULL,
+    at     TEXT NOT NULL
+);
+CREATE INDEX item_needs_of ON item_needs (item);
+CREATE TABLE resource_marks (
+    id        TEXT PRIMARY KEY,
+    item      TEXT NOT NULL,
+    state     TEXT NOT NULL,
+    from_cell TEXT NOT NULL,
+    to_cell   TEXT NOT NULL,
+    who       TEXT NOT NULL,
+    need      INTEGER NOT NULL,
+    free      INTEGER,
+    since_ms  INTEGER NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE INDEX resource_marks_of ON resource_marks (item);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -196,8 +230,21 @@ const STEP_COLS: &[&str] = &[
 const REQUEST_COLS: &[&str] = &["who", "req_key", "body_sha", "answer", "at"];
 const ROLE_COLS: &[&str] = &["id", "item", "role", "seat", "active", "set_by", "at"];
 const LINE_COLS: &[&str] = &["item", "n", "rev", "text", "active", "at"];
+const NEED_COLS: &[&str] = &["ticket", "item", "bytes", "at"];
+const MARK_COLS: &[&str] = &[
+    "id",
+    "item",
+    "state",
+    "from_cell",
+    "to_cell",
+    "who",
+    "need",
+    "free",
+    "since_ms",
+    "at",
+];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 5] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 7] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -227,6 +274,18 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 5] = [
         cols: LINE_COLS,
         key: "item = NEW.item AND n = NEW.n AND rev = NEW.rev",
         since: 3,
+    },
+    AppendOnly {
+        table: "item_needs",
+        cols: NEED_COLS,
+        key: "ticket = NEW.ticket",
+        since: 4,
+    },
+    AppendOnly {
+        table: "resource_marks",
+        cols: MARK_COLS,
+        key: "id = NEW.id",
+        since: 4,
     },
 ];
 
@@ -320,6 +379,10 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_V3)?;
         triggers_of(tx, 3)?;
         lines_from_text(tx)?;
+    }
+    if from < 4 {
+        tx.execute_batch(TABLES_V4)?;
+        triggers_of(tx, 4)?;
     }
     Ok(())
 }
@@ -751,6 +814,30 @@ pub struct ReqKey {
     pub who: String,
     pub req_key: String,
     pub body_sha: String,
+    pub at: String,
+}
+
+/// A task's [`ResourceMark::state`]: held before a step, waiting for disk space (等資源).
+pub const MARK_WAITING: &str = "waiting";
+/// The space came back and the held step went on.
+pub const MARK_RESUMED: &str = "resumed";
+/// It waited 24 hours: the person is asked (等你按); only the person looks again.
+pub const MARK_ASKED: &str = "asked";
+
+/// One row of `resource_marks` (version 4): a task held before its step `from_cell` →
+/// `to_cell` for want of space, as `who` worked it. `need` and `free` are bytes (`free` none:
+/// not readable); `since_ms` the wall clock the wait began.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceMark {
+    pub id: String,
+    pub item: String,
+    pub state: String,
+    pub from_cell: String,
+    pub to_cell: String,
+    pub who: String,
+    pub need: i64,
+    pub free: Option<i64>,
+    pub since_ms: i64,
     pub at: String,
 }
 
@@ -1221,6 +1308,34 @@ fn refused<T>(tx: Transaction<'_>, key: &ReqKey, keep: Keep, why: FlowRefused) -
         tx.commit()?;
     }
     Ok(Wrote::Refused(why))
+}
+
+const MARK_SELECT: &str = "SELECT id, item, state, from_cell, to_cell, who, need, free, since_ms, \
+                           at FROM resource_marks";
+
+fn mark_from(r: &Row<'_>) -> rusqlite::Result<ResourceMark> {
+    Ok(ResourceMark {
+        id: r.get(0)?,
+        item: r.get(1)?,
+        state: r.get(2)?,
+        from_cell: r.get(3)?,
+        to_cell: r.get(4)?,
+        who: r.get(5)?,
+        need: r.get(6)?,
+        free: r.get(7)?,
+        since_ms: r.get(8)?,
+        at: r.get(9)?,
+    })
+}
+
+/// The item's last resource mark (its state now), if it has any.
+fn last_mark_in(c: &Connection, item: &str) -> rusqlite::Result<Option<ResourceMark>> {
+    c.query_row(
+        &format!("{MARK_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT 1"),
+        params![item],
+        mark_from,
+    )
+    .optional()
 }
 
 fn side(p: &Path, suffix: &str) -> PathBuf {
@@ -1856,6 +1971,21 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&TicketRow) -> String + Send + 'static,
     ) -> Result<Wrote<TicketRow>> {
+        self.file_ticket_need(t, filer, None, key, keep, answer)
+    }
+
+    /// [`FlowDb::file_ticket`] with the bytes of disk space a claim says its task needs
+    /// (version 4, 甲段其餘 §C): written in `item_needs` in the ticket's own transaction, so a
+    /// claim is never kept without the need it named. `need` on another kind is not written.
+    pub fn file_ticket_need(
+        &self,
+        t: NewTicket,
+        filer: Filer,
+        need: Option<i64>,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&TicketRow) -> String + Send + 'static,
+    ) -> Result<Wrote<TicketRow>> {
         self.write(move |c| {
             let tx = c.transaction()?;
             if let Some(w) = replay(&tx, &key)? {
@@ -1896,6 +2026,12 @@ impl FlowDb {
                 at: t.at,
             };
             insert_ticket(&tx, &row)?;
+            if let (TicketKind::Claim, Some(bytes)) = (t.kind, need) {
+                tx.execute(
+                    "INSERT INTO item_needs (ticket, item, bytes, at) VALUES (?1, ?2, ?3, ?4)",
+                    params![row.id, row.item, bytes, row.at],
+                )?;
+            }
             keep_in(&tx, &key, &answer(&row))?;
             tx.commit()?;
             Ok(Wrote::New(row))
@@ -2080,6 +2216,68 @@ impl FlowDb {
     pub fn seats(&self, item: &str, role: Role) -> Result<Vec<String>> {
         let c = self.read()?;
         Ok(seats_in(&c, item, role)?)
+    }
+
+    // ---- 甲段其餘 §C (3.4.0): disk space a task needs, and the tasks held for it ----
+
+    /// The bytes the item's last claim with a need says it needs; none when no claim named one.
+    pub fn need_of(&self, item: &str) -> Result<Option<i64>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT bytes FROM item_needs WHERE item = ?1 ORDER BY rowid DESC LIMIT 1",
+            params![item],
+            |r| r.get(0),
+        )
+        .optional()?)
+    }
+
+    /// The item's last resource mark: its state now (none: never held).
+    pub fn last_mark(&self, item: &str) -> Result<Option<ResourceMark>> {
+        let c = self.read()?;
+        Ok(last_mark_in(&c, item)?)
+    }
+
+    /// Every task waiting for space now (its last mark is [`MARK_WAITING`]), oldest wait first.
+    pub fn waiting_marks(&self) -> Result<Vec<ResourceMark>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "{MARK_SELECT} m WHERE m.state = ?1
+               AND m.rowid = (SELECT MAX(q.rowid) FROM resource_marks q WHERE q.item = m.item)
+             ORDER BY m.since_ms, m.rowid"
+        ))?;
+        let rows = st.query_map(params![MARK_WAITING], mark_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Add `m` as the item's state now, only while its last mark is still `after` (the id the
+    /// caller read; none: it had none). `false`: another write came first, nothing written.
+    pub fn add_mark(&self, m: ResourceMark, after: Option<String>) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let last = last_mark_in(&tx, &m.item)?.map(|l| l.id);
+            if last != after {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO resource_marks (id, item, state, from_cell, to_cell, who, need,
+                                             free, since_ms, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    m.id,
+                    m.item,
+                    m.state,
+                    m.from_cell,
+                    m.to_cell,
+                    m.who,
+                    m.need,
+                    m.free,
+                    m.since_ms,
+                    m.at
+                ],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
     }
 }
 
@@ -2798,6 +2996,7 @@ mod tests {
              PRAGMA user_version = 1;",
         )
         .expect("back to version 1");
+        c.execute_batch(DROP_V4).expect("no version 4 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -3045,6 +3244,7 @@ mod tests {
              PRAGMA user_version = 2;",
         )
         .expect("back to version 2");
+        c.execute_batch(DROP_V4).expect("no version 4 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -3246,5 +3446,115 @@ mod tests {
         assert_eq!(ids, ["i1", "i0", "i2"]);
         assert_eq!(numbered(&t.items[0]), [(1, "1. it runs")]);
         assert!(db.tree("none").expect("read").is_none());
+    }
+
+    // ---- 甲段其餘 §C (3.4.0): needs and resource marks (version 4) ----
+
+    /// What a file below version 4 does not have (the older-file tests take it away first).
+    const DROP_V4: &str = "
+        DROP TRIGGER item_needs_no_update; DROP TRIGGER item_needs_no_delete;
+        DROP TRIGGER item_needs_no_reuse; DROP TABLE item_needs;
+        DROP TRIGGER resource_marks_no_update; DROP TRIGGER resource_marks_no_delete;
+        DROP TRIGGER resource_marks_no_reuse; DROP TABLE resource_marks;";
+
+    fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
+        ResourceMark {
+            id: id.into(),
+            item: "i1".into(),
+            state: state.into(),
+            from_cell: "build".into(),
+            to_cell: "review".into(),
+            who: "seat:a".into(),
+            need: 10_000_000_000,
+            free: Some(5_000_000_000),
+            since_ms,
+            at: "2026-12-11T09:00:00.000Z".into(),
+        }
+    }
+
+    // 36 (甲段其餘 §C) a claim's need is written with the claim, the last one counts; a need
+    // on a done ticket is not written; a version 3 file gets the two tables when it opens
+    #[test]
+    fn a_claims_need_is_kept_with_the_claim_and_a_version_3_file_gets_the_tables() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        assert_eq!(db.need_of("i1").expect("need"), None);
+        let claim = |id: &str, kind: TicketKind, need: i64| {
+            let t = NewTicket {
+                id: id.into(),
+                item: "i1".into(),
+                kind,
+                body: "claim".into(),
+                at: "t".into(),
+            };
+            let w = db
+                .file_ticket_need(t, Filer::Person, Some(need), key(id, id), keep, |r| r.id.clone())
+                .expect("file");
+            assert!(matches!(w, Wrote::New(_)), "{w:?}");
+        };
+        claim("c1", TicketKind::Claim, 10_000_000_000);
+        claim("c2", TicketKind::Claim, 20_000_000_000);
+        claim("d1", TicketKind::Done, 90_000_000_000);
+        assert_eq!(db.need_of("i1").expect("need"), Some(20_000_000_000));
+        drop(db);
+        let c = raw(&p);
+        assert!(refused(c.execute("UPDATE item_needs SET bytes = 1", [])));
+        assert!(refused(c.execute("DELETE FROM item_needs", [])));
+        c.execute_batch(DROP_V4).expect("drop");
+        c.pragma_update(None, "user_version", 3).expect("back to 3");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert_eq!(table_cols(&c, "item_needs"), NEED_COLS);
+        assert_eq!(table_cols(&c, "resource_marks"), MARK_COLS);
+        assert_eq!(db.need_of("i1").expect("need"), None);
+        assert!(db.waiting_marks().expect("marks").is_empty());
+    }
+
+    // 37 (甲段其餘 §C) a task's state is its last mark; a mark written after another write
+    // came first is refused; the waiting list is the tasks whose last mark waits, oldest first
+    #[test]
+    fn the_last_mark_is_the_state_and_a_stale_one_is_refused() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        assert!(db.add_mark(mark("m1", MARK_WAITING, 5), None).expect("m1"));
+        assert!(
+            !db.add_mark(mark("m2", MARK_WAITING, 5), None).expect("m2"),
+            "reason: stale_mark_written"
+        );
+        let mut other = mark("n1", MARK_WAITING, 3);
+        other.item = "i2".into();
+        assert!(db.add_mark(other, None).expect("n1"));
+        let waiting: Vec<String> = db
+            .waiting_marks()
+            .expect("waiting")
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(waiting, ["n1", "m1"], "reason: not_oldest_first");
+        let resumed = mark("m3", MARK_RESUMED, 5);
+        assert!(db.add_mark(resumed, Some("m1".into())).expect("m3"));
+        assert!(!db
+            .add_mark(mark("m4", MARK_ASKED, 5), Some("m1".into()))
+            .expect("m4"));
+        let last = db.last_mark("i1").expect("last").expect("a mark");
+        assert_eq!((last.id.as_str(), last.state.as_str()), ("m3", MARK_RESUMED));
+        assert_eq!(last.free, Some(5_000_000_000));
+        let left = db.waiting_marks().expect("waiting");
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].item, "i2");
+        drop(db);
+        let c = raw(&p);
+        assert!(refused(
+            c.execute("UPDATE resource_marks SET state = 'waiting'", [])
+        ));
+        assert!(refused(c.execute("DELETE FROM resource_marks", [])));
     }
 }

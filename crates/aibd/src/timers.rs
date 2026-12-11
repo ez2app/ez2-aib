@@ -225,6 +225,15 @@ pub static ALIVE_DUE_WAIT: Timer = Timer::operation(
     "only while a down seat waits for its alert threshold: wake at the earliest due time, report, stop (A11 T46, 2240e 11-13)",
 );
 
+/// AI Dev Flow (甲段其餘 做法 r2 §C, 3.4.0 等資源): the tasks waiting for disk space
+/// (crate::dev_flow_resource).
+pub static DEV_FLOW_RESOURCE_WAIT: Timer = Timer::operation(
+    "dev_flow.resource_wait",
+    secs(300),
+    secs(86_400),
+    "only while an AI Dev Flow task waits for disk space (等資源): its own thread, each round one operation to the nearest 24 h end, a task coming or going wakes it; every 5 min it checks the space only (no seat, no send, no model, no network); at 24 h on the wall clock the task turns to 等你按 with the reason; no task waiting, no thread (5b560 12-11; 18992 r1 L1)",
+);
+
 /// AI Dev Flow (FLOW 1.1 做法 r2 第 4 節 L2): the running work spans' last_alive.
 pub static DEV_FLOW_ALIVE: Timer = Timer::operation(
     "dev_flow.alive",
@@ -580,6 +589,7 @@ pub static ALL: &[&Timer] = &[
     &STARTUP_LOCK_WAIT,
     &THERMAL_SAMPLE,
     &ALIVE_DUE_WAIT,
+    &DEV_FLOW_RESOURCE_WAIT,
     &DEV_FLOW_ALIVE,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,

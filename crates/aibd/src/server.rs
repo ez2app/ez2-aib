@@ -257,6 +257,13 @@ pub async fn run(
         tracing::warn!(reason = %why, "AI Dev Flow file not opened; its routes answer 503");
     }
     crate::dev_flow::set_opened(flow);
+    // 甲段其餘 §C (3.4.0 等資源): the tasks waiting for disk space, read again from the file (one
+    // past its 24 h turns to 等你按, the rest begin dev_flow.resource_wait)
+    if let Ok(db) = crate::dev_flow::opened() {
+        let st4 = store.clone();
+        let _ = tokio::task::spawn_blocking(move || crate::dev_flow_resource::install(db, st4))
+            .await;
+    }
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     let addr = listener.local_addr()?;

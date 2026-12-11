@@ -51,6 +51,11 @@
 //! seat on its own, and a seat's token is 403 `page_only` here as on `seats/open` (guard). The
 //! page's word that a seat opened is not taken (R25): a seat named to a role is one the main
 //! database has and has not archived ([`seat_named_ok`]); taking one off needs no seat.
+//!
+//! **Waiting for space** (FLOW 甲段其餘 做法 r2 §C, 3.4.0 等資源): a claim may say how much disk
+//! space its task needs (`need_gb`, kept with the claim); `dev_flow_item_recheck` is the
+//! person's 「再看一次」 on a task held for it (page only); `progress` carries the wait
+//! (`crate::dev_flow_resource`). A ticket a seat files on a held task looks at it again.
 
 use crate::api::AppState;
 use crate::dev_flow::{
@@ -93,6 +98,8 @@ pub const OP_ACCEPT: &str = "dev_flow.accept";
 pub const ITEM_MOVE: &str = "dev_flow_item_move";
 /// Put an item aside (先不做) with its reason, at its rev (page only; 甲段其餘 §A).
 pub const ITEM_SKIP: &str = "dev_flow_item_skip";
+/// The person's 「再看一次」 on a task waiting for disk space (page only; 甲段其餘 §C).
+pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
 
 /// The reads `capabilities.ai_dev_flow` lists.
 pub const READS: [&str; 7] = [
@@ -105,7 +112,7 @@ pub const READS: [&str; 7] = [
     crate::guard::DEV_FLOW_PROJECT_ITEMS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 8] = [
+pub const ACTS: [&str; 9] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -114,6 +121,7 @@ pub const ACTS: [&str; 8] = [
     ACCEPT,
     ITEM_MOVE,
     ITEM_SKIP,
+    ITEM_RECHECK,
 ];
 
 /// A new item's id: this and 16 hex digits.
@@ -153,10 +161,11 @@ pub enum FlowAct {
     Accept,
     ItemMove,
     ItemSkip,
+    ItemRecheck,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 8] = [
+    pub const ALL: [FlowAct; 9] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -165,6 +174,7 @@ impl FlowAct {
         FlowAct::Accept,
         FlowAct::ItemMove,
         FlowAct::ItemSkip,
+        FlowAct::ItemRecheck,
     ];
 
     pub fn name(self) -> &'static str {
@@ -177,6 +187,7 @@ impl FlowAct {
             FlowAct::Accept => ACCEPT,
             FlowAct::ItemMove => ITEM_MOVE,
             FlowAct::ItemSkip => ITEM_SKIP,
+            FlowAct::ItemRecheck => ITEM_RECHECK,
         }
     }
 
@@ -209,6 +220,7 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::Accept => WhoMay::PageOnly,
         FlowAct::ItemMove => WhoMay::PageOnly,
         FlowAct::ItemSkip => WhoMay::PageOnly,
+        FlowAct::ItemRecheck => WhoMay::PageOnly,
     }
 }
 
@@ -657,7 +669,8 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
     let from = tickets.len().saturating_sub(TICKETS_SHOWN);
     let last: Vec<Value> = tickets[from..].iter().map(ticket_json).collect();
     let progress = progress_of(&db, id, marks()).map_err(read_failed)?;
-    Ok((
+    let resource = crate::dev_flow_resource::view_of(&db, id).map_err(read_failed)?;
+    let mut out = (
         StatusCode::OK,
         json!({
             "item": item_json(&item),
@@ -667,7 +680,10 @@ fn item_answer(on: bool, opened: Opened, id: &str) -> Said {
             "roles": { "write": write, "review": review },
             "progress": progress.json(),
         }),
-    ))
+    );
+    // 甲段其餘 §C: the wait for disk space, and the state it puts the task in
+    crate::dev_flow_resource::add_view(&mut out.1["progress"], resource);
+    Ok(out)
 }
 
 fn tickets_answer(on: bool, opened: Opened, id: &str) -> Said {
@@ -836,6 +852,19 @@ struct TicketBody {
     body: String,
     #[serde(default, rename = "seat_id")]
     _seat_id: Option<Value>,
+    /// A claim's disk space its task needs, in GB (甲段其餘 §C); a claim only.
+    #[serde(default)]
+    need_gb: Option<f64>,
+    idem_key: String,
+}
+
+/// `dev_flow_item_recheck`'s body: the task to look at again.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecheckBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
     idem_key: String,
 }
 
@@ -869,11 +898,12 @@ struct AcceptBody {
 
 const ADD_TAKES: &str = "type, project, parent, name, how_to_test, est_min, idem_key";
 const EDIT_TAKES: &str = "type, item, rev, name, how_to_test, est_min, tests, idem_key";
-const FILE_TAKES: &str = "type, item, kind, body, idem_key";
+const FILE_TAKES: &str = "type, item, kind, body, need_gb, idem_key";
 const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
 const ACCEPT_TAKES: &str = "type, item, verdict, ticket, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
+const RECHECK_TAKES: &str = "type, item, idem_key";
 
 /// `body` as the act's own type: a key it does not take is 400 `unknown_field` (R29), any other
 /// shape 400 `invalid_request`.
@@ -1131,6 +1161,12 @@ fn filed_kind(word: &str) -> Option<TicketKind> {
     TicketKind::parse(word).filter(|k| *k != TicketKind::Verdict)
 }
 
+/// A claim's `need_gb` in bytes: GB above 0, at most 100000 (甲段其餘 §C).
+fn need_of_gb(gb: f64) -> Result<i64, Refused> {
+    let bytes = crate::dev_flow_resource::need_bytes(gb);
+    bytes.ok_or_else(|| bad("need_gb", "need_gb is GB above 0, at most 100000"))
+}
+
 /// A ticket filed by the page (`Filer::Person`) or by a seat's token; its event follows.
 fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
@@ -1145,6 +1181,11 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
     if !ticket_body_ok(&b.body) {
         return Err(bad("body", "body is 1-16384 bytes of text"));
     }
+    let need = match (b.need_gb, kind) {
+        (None, _) => None,
+        (Some(gb), TicketKind::Claim) => Some(need_of_gb(gb)?),
+        (Some(_), _) => return Err(bad("need_gb", "need_gb goes on a claim ticket only")),
+    };
     let t = NewTicket {
         id: fresh.id,
         item: b.item,
@@ -1154,10 +1195,12 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db
-        .file_ticket(t, filer, key, kept, ticket_done)
+        .file_ticket_need(t, filer, need, key, kept, ticket_done)
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         journal_new(&db, cx.store, FlowTable::Tickets, &row.id);
+        // 席交單時 (甲段其餘 §C): a task held for space is looked at again
+        crate::dev_flow_resource::ticket_filed(&row.item);
     }
     wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
 }
@@ -1178,6 +1221,56 @@ fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
             Err(not_finished())
         }
     }
+}
+
+/// 「再看一次」 (甲段其餘 §C): one look at a task held for disk space, kept under the key as
+/// any act; the answer is what the look saw (`not_held`, `resumed`, `short`, `asked`).
+fn recheck_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let r = crate::dev_flow_resource::resource();
+    recheck_answer_with(cx, who, body, fresh, r.as_ref())
+}
+
+/// [`recheck_answer`] with the waits of this aibd, or a test's.
+pub(crate) fn recheck_answer_with(
+    cx: &Cx<'_>,
+    who: &str,
+    body: &Value,
+    fresh: Fresh,
+    r: Option<&Arc<crate::dev_flow_resource::Resource>>,
+) -> Said {
+    let db = cx.db()?;
+    let b: RecheckBody = parse(body, RECHECK_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.item) {
+        return Err(bad("invalid_request", "item is an id"));
+    }
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    if let Some((sha, first)) = db.request(who, &key.req_key).map_err(read_failed)? {
+        if sha != key.body_sha {
+            return Err(idem_conflict());
+        }
+        return replayed(&first);
+    }
+    item_of(&db, &b.item)?;
+    let Some(r) = r else {
+        return Err(Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "the wait for disk space is not running; see the log",
+        ));
+    };
+    let looked = r.recheck(&b.item).map_err(|e| {
+        tracing::warn!(error = %e, "dev-flow: the wait for space not looked at");
+        Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "the AI Dev Flow file could not be read; see the log",
+        )
+    })?;
+    let v = looked.json(&b.item);
+    let text = kept_text(StatusCode::OK, &v);
+    let w = db.keep_answer(key, text).map_err(read_failed)?;
+    wrote(w, |()| v)
 }
 
 fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
@@ -1362,6 +1455,7 @@ fn page_answer(act: FlowAct, cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fr
         FlowAct::Accept => accept_answer(cx, who, body, fresh),
         FlowAct::ItemMove => move_answer(cx, &who.key, body, fresh),
         FlowAct::ItemSkip => skip_answer(cx, &who.key, body, fresh),
+        FlowAct::ItemRecheck => recheck_answer(cx, &who.key, body, fresh),
     }
 }
 
@@ -1376,6 +1470,7 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::Accept => TICKET_ID_PREFIX,
         FlowAct::ItemMove => ITEM_ID_PREFIX,
         FlowAct::ItemSkip => ITEM_ID_PREFIX,
+        FlowAct::ItemRecheck => ITEM_ID_PREFIX,
     }
 }
 
@@ -2041,6 +2136,7 @@ mod tests {
             FlowAct::Accept => known(parse::<AcceptBody>(&body, ACCEPT_TAKES).map(drop)),
             FlowAct::ItemMove => known(parse::<ItemMoveBody>(&body, MOVE_TAKES).map(drop)),
             FlowAct::ItemSkip => known(parse::<ItemSkipBody>(&body, SKIP_TAKES).map(drop)),
+            FlowAct::ItemRecheck => known(parse::<RecheckBody>(&body, RECHECK_TAKES).map(drop)),
         }
     }
 
@@ -2775,5 +2871,32 @@ mod tests {
             );
         }
         assert!(h.db.seats(&item, Role::Write).expect("w").is_empty());
+    }
+
+    /// 甲段其餘 §C: a claim says the disk space its task needs (kept with it, in bytes); on
+    /// another kind, or 0, it is 400 `need_gb`; 「再看一次」 is the page's (a seat 403 `page_only`,
+    /// the plugin off 409 `plugin_off`).
+    #[test]
+    fn a_claim_keeps_its_need_and_the_recheck_is_the_pages() {
+        let h = here();
+        let item = h.item(&[A], &[]);
+        let mut claim = file(&item, "claim", "mine", "n1");
+        claim["need_gb"] = json!(12.5);
+        ok(h.seat(A, &claim));
+        assert_eq!(h.db.need_of(&item).expect("need"), Some(12_500_000_000));
+        let mut done = file(&item, "done", DONE_TEXT, "n2");
+        done["need_gb"] = json!(1);
+        let not_claim = code(&h.seat(A, &done));
+        assert_eq!(not_claim, (StatusCode::BAD_REQUEST, "need_gb".to_owned()));
+        let mut zero = file(&item, "claim", "mine", "n3");
+        zero["need_gb"] = json!(0);
+        assert_eq!(code(&h.seat(A, &zero)).1, "need_gb");
+        assert_eq!(h.db.need_of(&item).expect("need"), Some(12_500_000_000));
+        let recheck = json!({ "type": ITEM_RECHECK, "item": item, "idem_key": "r1" });
+        let by_seat = code(&h.seat(A, &recheck));
+        assert_eq!(by_seat, (StatusCode::FORBIDDEN, "page_only".to_owned()));
+        assert_eq!(code(&h.page_on(false, &recheck)).1, "plugin_off");
+        assert!(ACTS.contains(&ITEM_RECHECK));
+        assert!(crate::seat_input::PAGE_ACTS.contains(&ITEM_RECHECK));
     }
 }
