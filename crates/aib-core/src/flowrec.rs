@@ -173,12 +173,21 @@ pub mod event {
     /// A project's breakdown written as its next version (FLOW 5.1.1, 18992 r1 L2: one event a
     /// breakdown, not one an item): ids, version and counts only.
     pub const BREAKDOWN_MADE: &str = "dev_flow.breakdown.made";
+    /// A round of the summary started (FLOW 5.2.1): ids, versions and the brands asked only.
+    pub const SUMMARY_STARTED: &str = "dev_flow.summary.started";
+    /// A brand of a round named its seat or ended (FLOW 5.2.1): ids and how it ended only,
+    /// never a word of what it said (the page reads the summary when the round is done).
+    pub const SUMMARY_HEARD: &str = "dev_flow.summary.heard";
+    /// A round's merged summary written (FLOW 5.2.2): ids and the headline's code only.
+    pub const SUMMARY_MADE: &str = "dev_flow.summary.made";
+    /// A version of the team written (FLOW 5.2.4): ids and version only.
+    pub const TEAM_PLANNED: &str = "dev_flow.team.planned";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 18] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -189,6 +198,10 @@ pub mod event {
         DRAFT_LOCKED,
         POINT_PUT,
         BREAKDOWN_MADE,
+        SUMMARY_STARTED,
+        SUMMARY_HEARD,
+        SUMMARY_MADE,
+        TEAM_PLANNED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

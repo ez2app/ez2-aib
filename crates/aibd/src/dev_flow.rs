@@ -29,7 +29,7 @@ use crate::api::AppState;
 use crate::guard::{request_id, Caller};
 use aib_core::flowrec::event::{
     BREAKDOWN_MADE, DRAFT_LOCKED, DRAFT_MADE, POINT_PUT, PROJECT_CREATED, SENT_BACK, STEP_MOVED,
-    TICKET_FILED,
+    SUMMARY_HEARD, SUMMARY_MADE, SUMMARY_STARTED, TEAM_PLANNED, TICKET_FILED,
 };
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
@@ -298,6 +298,77 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "at": b.at,
             });
             let ev = flow_event(row.table, &b.id, &b.project, BREAKDOWN_MADE, &b.at, payload);
+            Ok(Some(ev))
+        }
+        // FLOW 5.2: ids, versions, brands and how a brand ended only; never a word of what a
+        // reading seat said nor of the summary (R32: the page reads them with the route)
+        FlowTable::SummaryRounds => {
+            let Some(r) = db.summary_round(&row.id)? else {
+                return Ok(None);
+            };
+            let brands: Value = serde_json::from_str(&r.brands_json).unwrap_or(Value::Null);
+            let payload = json!({
+                "project_id": r.project,
+                "round_id": r.id,
+                "breakdown_version": r.breakdown_version,
+                "tree_rev": r.tree_rev,
+                "brands": brands,
+                "at": r.at,
+            });
+            let ev = flow_event(
+                row.table,
+                &r.id,
+                &r.project,
+                SUMMARY_STARTED,
+                &r.at,
+                payload,
+            );
+            Ok(Some(ev))
+        }
+        FlowTable::SummaryFindings => {
+            let Some(f) = db.finding_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let Some(r) = db.summary_round(&f.summary)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": r.project,
+                "round_id": r.id,
+                "finding_id": f.id,
+                "brand": f.brand,
+                "ended": f.ended,
+                "at": f.at,
+            });
+            let ev = flow_event(row.table, &f.id, &r.project, SUMMARY_HEARD, &f.at, payload);
+            Ok(Some(ev))
+        }
+        FlowTable::Summaries => {
+            let Some(z) = db.summary_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": z.project,
+                "summary_id": z.id,
+                "round_id": z.round,
+                "headline": z.headline,
+                "at": z.at,
+            });
+            let ev = flow_event(row.table, &z.id, &z.project, SUMMARY_MADE, &z.at, payload);
+            Ok(Some(ev))
+        }
+        FlowTable::TeamPlans => {
+            let Some(t) = db.team_plan_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": t.project,
+                "plan_id": t.id,
+                "version": t.version,
+                "from_ai": t.from_ai,
+                "at": t.at,
+            });
+            let ev = flow_event(row.table, &t.id, &t.project, TEAM_PLANNED, &t.at, payload);
             Ok(Some(ev))
         }
     }

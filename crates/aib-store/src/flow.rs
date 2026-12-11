@@ -91,6 +91,19 @@
 //! a project never broken down; the tree read, a claim and 5.2 read it. Versions 11 and 12 are
 //! other branches': a file at [`V_DRAFTS`] comes straight here (`from < V_SPLIT`).
 //!
+//! **Version 14, [`V_SUMMARY`]** (FLOW 乙段 5.2.1, 5.2.2, 5.2.4 做法 r3b; 18992 r1/r2, aeb5c
+//! r3/r3b): the AI's summary of a breakdown and the team it suggests. `summary_rounds`: one
+//! round of reading (產生總結), with the tree_rev it started at, the brands asked, the words each
+//! reading seat is given, AIB's own findings (順序反了, 少了前面) and when it times out; a project
+//! has one round running at a time (a round with no `summaries` row). `summary_findings`: what
+//! a brand did in a round, aibd's own record (R33): a `reading` row when its seat is named, then
+//! one ending row (`replied` with the checked findings, `unreadable`, `timeout`, `not_opened`,
+//! `failed`). `summaries`: the merged summary of a round, written once when every brand ended,
+//! with the tree_rev at the end (aeb5c r3b N1). `summary_goes`: 「還是照這樣開始」. `team_plans`:
+//! a version of the team (5.2.4), the breaker's or the page's. All five only added, with the
+//! same three triggers. Versions above 13 are other branches' too: this step stands on its own
+//! (`from < V_SUMMARY`) and the merge numbers it again.
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -108,8 +121,11 @@ pub const V_DRAFTS: i64 = 10;
 /// The version that made the breakdown tables (FLOW 5.1.1-5.1.3); 11 and 12 are other
 /// branches', so a merge numbers it again here only.
 pub const V_SPLIT: i64 = 13;
+/// The version that made the summary and team tables (FLOW 5.2.1, 5.2.2, 5.2.4); named on its
+/// own so a merge numbers it again here only.
+pub const V_SUMMARY: i64 = 14;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_SPLIT;
+pub const FLOW_SCHEMA: i64 = V_SUMMARY;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -403,6 +419,76 @@ CREATE TABLE project_breakers (
 CREATE INDEX project_breakers_of ON project_breakers (project);
 ";
 
+/// Version [`V_SUMMARY`] (FLOW 5.2 做法 r3b §1, §2, §3). A round's `brands_json` is the brands
+/// asked, in order; `input_text` the words every reading seat of it is given (the breakdown's
+/// own words only, R32; aeb5c r3 L1); `aib_json` AIB's own findings at the start; `due_unix` when
+/// the round times out (seconds). A finding row's `summary` is the round's id, `seat` and `model`
+/// as aibd read them from the seat (none when no seat was opened or it never said its model),
+/// `finding_json` what the brand gave, checked, or why it gave nothing usable. A summary's
+/// `rows_json` is the merged rows, `headline` `change` or `ok`. A team plan's `plan_json` is the
+/// checked team; `from_ai` 1 for the breaker's.
+const TABLES_SUMMARY: &str = "
+CREATE TABLE summary_rounds (
+    id                TEXT PRIMARY KEY,
+    project           TEXT NOT NULL,
+    breakdown_version INTEGER NOT NULL,
+    tree_rev          INTEGER NOT NULL,
+    brands_json       TEXT NOT NULL,
+    chars             INTEGER NOT NULL,
+    input_text        TEXT NOT NULL,
+    aib_json          TEXT NOT NULL,
+    due_unix          INTEGER NOT NULL,
+    who               TEXT NOT NULL,
+    at                TEXT NOT NULL,
+    journaled         INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX summary_rounds_of ON summary_rounds (project);
+CREATE TABLE summary_findings (
+    id           TEXT PRIMARY KEY,
+    summary      TEXT NOT NULL,
+    brand        TEXT NOT NULL,
+    seat         TEXT,
+    model        TEXT,
+    ended        TEXT NOT NULL,
+    finding_json TEXT NOT NULL,
+    at           TEXT NOT NULL,
+    journaled    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX summary_findings_of ON summary_findings (summary, brand);
+CREATE TABLE summaries (
+    id                TEXT PRIMARY KEY,
+    round             TEXT NOT NULL UNIQUE,
+    project           TEXT NOT NULL,
+    breakdown_version INTEGER NOT NULL,
+    tree_rev          INTEGER NOT NULL,
+    tree_rev_end      INTEGER NOT NULL,
+    rows_json         TEXT NOT NULL,
+    headline          TEXT NOT NULL,
+    at                TEXT NOT NULL,
+    journaled         INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX summaries_of ON summaries (project);
+CREATE TABLE summary_goes (
+    id      TEXT PRIMARY KEY,
+    summary TEXT NOT NULL,
+    seen    INTEGER NOT NULL,
+    who     TEXT NOT NULL,
+    at      TEXT NOT NULL
+);
+CREATE TABLE team_plans (
+    id                TEXT PRIMARY KEY,
+    project           TEXT NOT NULL,
+    version           INTEGER NOT NULL,
+    breakdown_version INTEGER NOT NULL,
+    plan_json         TEXT NOT NULL,
+    from_ai           INTEGER NOT NULL,
+    who               TEXT NOT NULL,
+    at                TEXT NOT NULL,
+    journaled         INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (project, version)
+);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -516,7 +602,57 @@ const DEFER_COLS: &[&str] = &[
 ];
 const BREAKER_COLS: &[&str] = &["id", "project", "breaker", "set_by", "at"];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 19] = [
+const ROUND_COLS: &[&str] = &[
+    "id",
+    "project",
+    "breakdown_version",
+    "tree_rev",
+    "brands_json",
+    "chars",
+    "input_text",
+    "aib_json",
+    "due_unix",
+    "who",
+    "at",
+    "journaled",
+];
+const FINDING_COLS: &[&str] = &[
+    "id",
+    "summary",
+    "brand",
+    "seat",
+    "model",
+    "ended",
+    "finding_json",
+    "at",
+    "journaled",
+];
+const SUMMARY_COLS: &[&str] = &[
+    "id",
+    "round",
+    "project",
+    "breakdown_version",
+    "tree_rev",
+    "tree_rev_end",
+    "rows_json",
+    "headline",
+    "at",
+    "journaled",
+];
+const GO_COLS: &[&str] = &["id", "summary", "seen", "who", "at"];
+const PLAN_COLS: &[&str] = &[
+    "id",
+    "project",
+    "version",
+    "breakdown_version",
+    "plan_json",
+    "from_ai",
+    "who",
+    "at",
+    "journaled",
+];
+
+pub(crate) const APPEND_ONLY: [AppendOnly; 24] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -630,6 +766,36 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 19] = [
         cols: BREAKER_COLS,
         key: "id = NEW.id",
         since: V_SPLIT,
+    },
+    AppendOnly {
+        table: "summary_rounds",
+        cols: ROUND_COLS,
+        key: "id = NEW.id",
+        since: V_SUMMARY,
+    },
+    AppendOnly {
+        table: "summary_findings",
+        cols: FINDING_COLS,
+        key: "id = NEW.id",
+        since: V_SUMMARY,
+    },
+    AppendOnly {
+        table: "summaries",
+        cols: SUMMARY_COLS,
+        key: "id = NEW.id OR round = NEW.round",
+        since: V_SUMMARY,
+    },
+    AppendOnly {
+        table: "summary_goes",
+        cols: GO_COLS,
+        key: "id = NEW.id",
+        since: V_SUMMARY,
+    },
+    AppendOnly {
+        table: "team_plans",
+        cols: PLAN_COLS,
+        key: "id = NEW.id OR (project = NEW.project AND version = NEW.version)",
+        since: V_SUMMARY,
     },
 ];
 
@@ -746,6 +912,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_SPLIT)?;
         triggers_of(tx, V_SPLIT)?;
     }
+    // FLOW 5.2: its own step, only CREATE TABLE (3.3 r3); a file at 13 comes straight here
+    if from < V_SUMMARY {
+        tx.execute_batch(TABLES_SUMMARY)?;
+        triggers_of(tx, V_SUMMARY)?;
+    }
     Ok(())
 }
 
@@ -806,10 +977,18 @@ pub enum FlowTable {
     PointPuts,
     /// A breakdown made (version [`V_SPLIT`]): one row, one event, however many items.
     Breakdowns,
+    /// A round of the summary started (version [`V_SUMMARY`]).
+    SummaryRounds,
+    /// What a brand did in a round (version [`V_SUMMARY`]): ids and how it ended only.
+    SummaryFindings,
+    /// A round's merged summary (version [`V_SUMMARY`]).
+    Summaries,
+    /// A version of the team (version [`V_SUMMARY`]).
+    TeamPlans,
 }
 
 impl FlowTable {
-    pub const ALL: [FlowTable; 8] = [
+    pub const ALL: [FlowTable; 12] = [
         FlowTable::Projects,
         FlowTable::Tickets,
         FlowTable::Steps,
@@ -818,6 +997,10 @@ impl FlowTable {
         FlowTable::DraftLocks,
         FlowTable::PointPuts,
         FlowTable::Breakdowns,
+        FlowTable::SummaryRounds,
+        FlowTable::SummaryFindings,
+        FlowTable::Summaries,
+        FlowTable::TeamPlans,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -830,6 +1013,10 @@ impl FlowTable {
             FlowTable::DraftLocks => "draft_locks",
             FlowTable::PointPuts => "point_puts",
             FlowTable::Breakdowns => "breakdowns",
+            FlowTable::SummaryRounds => "summary_rounds",
+            FlowTable::SummaryFindings => "summary_findings",
+            FlowTable::Summaries => "summaries",
+            FlowTable::TeamPlans => "team_plans",
         }
     }
 }
@@ -1362,6 +1549,10 @@ pub enum FlowRefused {
     NeedsBad,
     /// 要先有 that goes round: the items of the round, from the item back to it.
     NeedsCycle(Vec<String>),
+    /// FLOW 5.2.1: a round of the summary runs in the project already (`summary_running`).
+    SummaryRunning,
+    /// No such summary.
+    SummaryMissing,
 }
 
 /// What a write of items, tickets or roles did.
@@ -1761,6 +1952,127 @@ fn defer_plan(now: &[ItemRow], aside: &[String], item: &str, split: bool) -> Opt
         return None;
     }
     Some(plan)
+}
+
+// ---- FLOW 5.2.1, 5.2.2, 5.2.4: the summary and the team (version V_SUMMARY) ----
+
+/// [`FindingRow::ended`]: the brand's seat is named and reads now (the brand's first row).
+pub const ENDED_READING: &str = "reading";
+/// Its reply had the shape and was checked: `finding_json` has the findings taken and refused.
+pub const ENDED_REPLIED: &str = "replied";
+/// Its reply was not the shape, too long or too many (回的讀不懂; 18992 r2 N1): not retried.
+pub const ENDED_UNREADABLE: &str = "unreadable";
+/// No reply before the round's time (逾時): its seat closed.
+pub const ENDED_TIMEOUT: &str = "timeout";
+/// The page could not open a seat of the brand (沒開).
+pub const ENDED_NOT_OPENED: &str = "not_opened";
+/// Its seat stopped or could not start before it replied.
+pub const ENDED_FAILED: &str = "failed";
+/// [`SummaryRow::headline`]: some row with a fix says the order should change first.
+pub const HEADLINE_CHANGE: &str = "change";
+/// No such row: 順序可以.
+pub const HEADLINE_OK: &str = "ok";
+
+/// One round of reading (產生總結): what it started from and what every seat of it is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryRound {
+    pub id: String,
+    pub project: String,
+    pub breakdown_version: i64,
+    pub tree_rev: i64,
+    pub brands_json: String,
+    pub chars: i64,
+    pub input_text: String,
+    pub aib_json: String,
+    pub due_unix: i64,
+    pub who: String,
+    pub at: String,
+}
+
+/// What a brand did in a round, as aibd recorded it (R33).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FindingRow {
+    pub id: String,
+    /// The round's id.
+    pub summary: String,
+    pub brand: String,
+    pub seat: Option<String>,
+    pub model: Option<String>,
+    pub ended: String,
+    pub finding_json: String,
+    pub at: String,
+}
+
+/// A round's merged summary, written once every brand ended: the tree_rev it started at and
+/// the one at its end (aeb5c r3b N1: not the same, the page says 順序改過了).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryRow {
+    pub id: String,
+    pub round: String,
+    pub project: String,
+    pub breakdown_version: i64,
+    pub tree_rev: i64,
+    pub tree_rev_end: i64,
+    pub rows_json: String,
+    pub headline: String,
+    pub at: String,
+}
+
+/// What aibd merged; the rest of [`SummaryRow`] is read from the round and the project in the
+/// write's own transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSummary {
+    pub id: String,
+    pub round: String,
+    pub rows_json: String,
+    pub headline: String,
+    pub at: String,
+}
+
+/// 「還是照這樣開始」: the person saw `seen` rows and starts as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoRow {
+    pub id: String,
+    pub summary: String,
+    pub seen: i64,
+    pub who: String,
+    pub at: String,
+}
+
+/// A team to write as the project's next version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTeamPlan {
+    pub id: String,
+    pub project: String,
+    pub breakdown_version: i64,
+    pub plan_json: String,
+    pub from_ai: bool,
+    pub who: String,
+    pub at: String,
+}
+
+/// One version of a project's team.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamPlanRow {
+    pub id: String,
+    pub project: String,
+    pub version: i64,
+    pub breakdown_version: i64,
+    pub plan_json: String,
+    pub from_ai: bool,
+    pub who: String,
+    pub at: String,
+}
+
+/// A project's rounds, their brands' rows, its summaries and their 照這樣開始, read at one
+/// moment (each in the order written).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryView {
+    pub project: ProjectRow,
+    pub rounds: Vec<SummaryRound>,
+    pub findings: Vec<FindingRow>,
+    pub summaries: Vec<SummaryRow>,
+    pub goes: Vec<GoRow>,
 }
 
 const SPAN_SELECT: &str = "SELECT id, run, cell, who, kind, start_at, last_alive, end_at, ms, \
@@ -2719,6 +3031,118 @@ fn breaker_in(c: &Connection, project: &str) -> rusqlite::Result<Option<BreakerR
         breaker_from,
     )
     .optional()
+}
+
+// ---- FLOW 5.2 (version V_SUMMARY) ----
+
+const ROUND_SELECT: &str = "SELECT id, project, breakdown_version, tree_rev, brands_json, chars, \
+                            input_text, aib_json, due_unix, who, at FROM summary_rounds";
+
+fn round_from(r: &Row<'_>) -> rusqlite::Result<SummaryRound> {
+    Ok(SummaryRound {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        breakdown_version: r.get(2)?,
+        tree_rev: r.get(3)?,
+        brands_json: r.get(4)?,
+        chars: r.get(5)?,
+        input_text: r.get(6)?,
+        aib_json: r.get(7)?,
+        due_unix: r.get(8)?,
+        who: r.get(9)?,
+        at: r.get(10)?,
+    })
+}
+
+fn round_in(c: &Connection, id: &str) -> rusqlite::Result<Option<SummaryRound>> {
+    c.query_row(
+        &format!("{ROUND_SELECT} WHERE id = ?1"),
+        params![id],
+        round_from,
+    )
+    .optional()
+}
+
+/// The project's round running now (no summary yet), if any (5.2.1: one at a time).
+fn running_in(c: &Connection, project: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row(
+        "SELECT r.id FROM summary_rounds r WHERE r.project = ?1
+            AND NOT EXISTS (SELECT 1 FROM summaries s WHERE s.round = r.id)
+          ORDER BY r.rowid DESC LIMIT 1",
+        params![project],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+const FINDING_SELECT: &str = "SELECT id, summary, brand, seat, model, ended, finding_json, at \
+                              FROM summary_findings";
+
+fn finding_from(r: &Row<'_>) -> rusqlite::Result<FindingRow> {
+    Ok(FindingRow {
+        id: r.get(0)?,
+        summary: r.get(1)?,
+        brand: r.get(2)?,
+        seat: r.get(3)?,
+        model: r.get(4)?,
+        ended: r.get(5)?,
+        finding_json: r.get(6)?,
+        at: r.get(7)?,
+    })
+}
+
+fn findings_in(c: &Connection, round: &str) -> rusqlite::Result<Vec<FindingRow>> {
+    let mut st = c.prepare(&format!(
+        "{FINDING_SELECT} WHERE summary = ?1
+         ORDER BY rowid"
+    ))?;
+    let rows = st.query_map(params![round], finding_from)?;
+    rows.collect()
+}
+
+const SUMMARY_SELECT: &str = "SELECT id, round, project, breakdown_version, tree_rev, \
+                              tree_rev_end, rows_json, headline, at FROM summaries";
+
+fn summary_from(r: &Row<'_>) -> rusqlite::Result<SummaryRow> {
+    Ok(SummaryRow {
+        id: r.get(0)?,
+        round: r.get(1)?,
+        project: r.get(2)?,
+        breakdown_version: r.get(3)?,
+        tree_rev: r.get(4)?,
+        tree_rev_end: r.get(5)?,
+        rows_json: r.get(6)?,
+        headline: r.get(7)?,
+        at: r.get(8)?,
+    })
+}
+
+const GO_SELECT: &str = "SELECT id, summary, seen, who, at FROM summary_goes";
+
+fn go_from(r: &Row<'_>) -> rusqlite::Result<GoRow> {
+    Ok(GoRow {
+        id: r.get(0)?,
+        summary: r.get(1)?,
+        seen: r.get(2)?,
+        who: r.get(3)?,
+        at: r.get(4)?,
+    })
+}
+
+const PLAN_SELECT: &str = "SELECT id, project, version, breakdown_version, plan_json, from_ai, \
+                           who, at FROM team_plans";
+
+fn plan_from(r: &Row<'_>) -> rusqlite::Result<TeamPlanRow> {
+    Ok(TeamPlanRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        version: r.get(2)?,
+        breakdown_version: r.get(3)?,
+        plan_json: r.get(4)?,
+        from_ai: r.get::<_, i64>(5)? != 0,
+        who: r.get(6)?,
+        at: r.get(7)?,
+    })
 }
 
 fn side(p: &Path, suffix: &str) -> PathBuf {
@@ -4679,6 +5103,359 @@ impl FlowDb {
             started,
         }))
     }
+
+    // ---- FLOW 5.2.1, 5.2.2, 5.2.4: the summary and the team (做法 r3b; version V_SUMMARY) ----
+
+    /// Start a round of the summary with the request, in one transaction. A round of the
+    /// project still running (no summary yet) is `SummaryRunning` and nothing is written
+    /// (18992 r1 L1: one at a time).
+    pub fn start_summary(
+        &self,
+        r: SummaryRound,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&SummaryRound) -> String + Send + 'static,
+    ) -> Result<Wrote<SummaryRound>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if project_in(&tx, &r.project)?.is_none() {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            }
+            if running_in(&tx, &r.project)?.is_some() {
+                return refused(tx, &key, keep, FlowRefused::SummaryRunning);
+            }
+            tx.execute(
+                "INSERT INTO summary_rounds (id, project, breakdown_version, tree_rev, brands_json,
+                                             chars, input_text, aib_json, due_unix, who, at,
+                                             journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0)",
+                params![
+                    r.id,
+                    r.project,
+                    r.breakdown_version,
+                    r.tree_rev,
+                    r.brands_json,
+                    r.chars,
+                    r.input_text,
+                    r.aib_json,
+                    r.due_unix,
+                    r.who,
+                    r.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&r))?;
+            tx.commit()?;
+            Ok(Wrote::New(r))
+        })
+    }
+
+    /// A brand's row in a round, aibd's own (R33; no request key): the `reading` row only as
+    /// the brand's first, an ending row only while the brand has none and the round has no
+    /// summary. `false`: nothing written.
+    pub fn hear_summary(&self, f: FindingRow) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if round_in(&tx, &f.summary)?.is_none() {
+                return Ok(false);
+            }
+            let done: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM summaries WHERE round = ?1)",
+                params![f.summary],
+                |r| r.get(0),
+            )?;
+            let had: Vec<String> = {
+                let mut st = tx.prepare(
+                    "SELECT ended FROM summary_findings WHERE summary = ?1 AND brand = ?2",
+                )?;
+                let rows = st.query_map(params![f.summary, f.brand], |r| r.get(0))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            let ended = had.iter().any(|e| e != ENDED_READING);
+            let first = f.ended == ENDED_READING && !had.is_empty();
+            if done || ended || first {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO summary_findings (id, summary, brand, seat, model, ended,
+                                               finding_json, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+                params![
+                    f.id,
+                    f.summary,
+                    f.brand,
+                    f.seat,
+                    f.model,
+                    f.ended,
+                    f.finding_json,
+                    f.at
+                ],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// The round's summary, once (none: the round is gone or has one already): the round's
+    /// breakdown version and tree_rev, and the project's tree_rev now as `tree_rev_end`, read
+    /// in this transaction (aeb5c r3b N1).
+    pub fn finish_summary(&self, s: NewSummary) -> Result<Option<SummaryRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let Some(r) = round_in(&tx, &s.round)? else {
+                return Ok(None);
+            };
+            let done: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM summaries WHERE round = ?1)",
+                params![s.round],
+                |r| r.get(0),
+            )?;
+            let Some(p) = project_in(&tx, &r.project)? else {
+                return Ok(None);
+            };
+            if done {
+                return Ok(None);
+            }
+            let row = SummaryRow {
+                id: s.id,
+                round: r.id,
+                project: r.project,
+                breakdown_version: r.breakdown_version,
+                tree_rev: r.tree_rev,
+                tree_rev_end: p.tree_rev,
+                rows_json: s.rows_json,
+                headline: s.headline,
+                at: s.at,
+            };
+            tx.execute(
+                "INSERT INTO summaries (id, round, project, breakdown_version, tree_rev,
+                                        tree_rev_end, rows_json, headline, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0)",
+                params![
+                    row.id,
+                    row.round,
+                    row.project,
+                    row.breakdown_version,
+                    row.tree_rev,
+                    row.tree_rev_end,
+                    row.rows_json,
+                    row.headline,
+                    row.at
+                ],
+            )?;
+            tx.commit()?;
+            Ok(Some(row))
+        })
+    }
+
+    /// 「還是照這樣開始」 on a summary (`SummaryMissing` else), with the request.
+    pub fn summary_go(
+        &self,
+        g: GoRow,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&GoRow) -> String + Send + 'static,
+    ) -> Result<Wrote<GoRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let there: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM summaries WHERE id = ?1)",
+                params![g.summary],
+                |r| r.get(0),
+            )?;
+            if !there {
+                return refused(tx, &key, keep, FlowRefused::SummaryMissing);
+            }
+            tx.execute(
+                "INSERT INTO summary_goes (id, summary, seen, who, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![g.id, g.summary, g.seen, g.who, g.at],
+            )?;
+            keep_in(&tx, &key, &answer(&g))?;
+            tx.commit()?;
+            Ok(Wrote::New(g))
+        })
+    }
+
+    /// One round.
+    pub fn summary_round(&self, id: &str) -> Result<Option<SummaryRound>> {
+        let c = self.read()?;
+        Ok(round_in(&c, id)?)
+    }
+
+    /// Every round still running, of every project (aibd's start arms their time again).
+    pub fn running_rounds(&self) -> Result<Vec<SummaryRound>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "{ROUND_SELECT} WHERE NOT EXISTS (SELECT 1 FROM summaries s
+                 WHERE s.round = summary_rounds.id) ORDER BY rowid"
+        ))?;
+        let rows = st.query_map([], round_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// A round's brand rows, in the order written.
+    pub fn summary_findings(&self, round: &str) -> Result<Vec<FindingRow>> {
+        let c = self.read()?;
+        Ok(findings_in(&c, round)?)
+    }
+
+    /// A brand row by its id (its event).
+    pub fn finding_by_id(&self, id: &str) -> Result<Option<FindingRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{FINDING_SELECT} WHERE id = ?1"),
+            params![id],
+            finding_from,
+        )
+        .optional()?)
+    }
+
+    /// A summary by its id.
+    pub fn summary_by_id(&self, id: &str) -> Result<Option<SummaryRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{SUMMARY_SELECT} WHERE id = ?1"),
+            params![id],
+            summary_from,
+        )
+        .optional()?)
+    }
+
+    /// The summary of a round, if it has one.
+    pub fn summary_of_round(&self, round: &str) -> Result<Option<SummaryRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{SUMMARY_SELECT} WHERE round = ?1"),
+            params![round],
+            summary_from,
+        )
+        .optional()?)
+    }
+
+    /// The project's rounds, their rows, its summaries and their 照這樣開始 ([`SummaryView`]),
+    /// read in one transaction; none for no such project.
+    pub fn summary_view(&self, project: &str) -> Result<Option<SummaryView>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let Some(p) = project_in(&tx, project)? else {
+            return Ok(None);
+        };
+        let rounds: Vec<SummaryRound> = {
+            let mut st = tx.prepare(&format!(
+                "{ROUND_SELECT} WHERE project = ?1
+                 ORDER BY rowid"
+            ))?;
+            let rows = st.query_map(params![project], round_from)?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut findings: Vec<FindingRow> = Vec::new();
+        for r in &rounds {
+            findings.extend(findings_in(&tx, &r.id)?);
+        }
+        let summaries: Vec<SummaryRow> = {
+            let mut st = tx.prepare(&format!(
+                "{SUMMARY_SELECT} WHERE project = ?1
+                 ORDER BY rowid"
+            ))?;
+            let rows = st.query_map(params![project], summary_from)?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let goes: Vec<GoRow> = {
+            let mut st = tx.prepare(&format!(
+                "{GO_SELECT} WHERE summary IN (SELECT id FROM summaries WHERE project = ?1)
+                 ORDER BY rowid"
+            ))?;
+            let rows = st.query_map(params![project], go_from)?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        Ok(Some(SummaryView {
+            project: p,
+            rounds,
+            findings,
+            summaries,
+            goes,
+        }))
+    }
+
+    /// Write the project's team as its next version (1, 2, …) with the request.
+    pub fn plan_team(
+        &self,
+        p: NewTeamPlan,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&TeamPlanRow) -> String + Send + 'static,
+    ) -> Result<Wrote<TeamPlanRow>> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if project_in(&tx, &p.project)?.is_none() {
+                return refused(tx, &key, keep, FlowRefused::ProjectMissing);
+            }
+            let last: Option<i64> = tx.query_row(
+                "SELECT MAX(version) FROM team_plans WHERE project = ?1",
+                params![p.project],
+                |r| r.get(0),
+            )?;
+            let row = TeamPlanRow {
+                id: p.id,
+                project: p.project,
+                version: last.unwrap_or(0) + 1,
+                breakdown_version: p.breakdown_version,
+                plan_json: p.plan_json,
+                from_ai: p.from_ai,
+                who: p.who,
+                at: p.at,
+            };
+            tx.execute(
+                "INSERT INTO team_plans (id, project, version, breakdown_version, plan_json,
+                                         from_ai, who, at, journaled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+                params![
+                    row.id,
+                    row.project,
+                    row.version,
+                    row.breakdown_version,
+                    row.plan_json,
+                    i64::from(row.from_ai),
+                    row.who,
+                    row.at
+                ],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Every version of the project's team, in order.
+    pub fn team_plans(&self, project: &str) -> Result<Vec<TeamPlanRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "{PLAN_SELECT} WHERE project = ?1
+             ORDER BY version"
+        ))?;
+        let rows = st.query_map(params![project], plan_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// A team version by its id (its event).
+    pub fn team_plan_by_id(&self, id: &str) -> Result<Option<TeamPlanRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{PLAN_SELECT} WHERE id = ?1"),
+            params![id],
+            plan_from,
+        )
+        .optional()?)
+    }
 }
 
 impl Drop for FlowDb {
@@ -5327,7 +6104,9 @@ mod tests {
             | FlowRefused::TestsLocked(_)
             | FlowRefused::TestsChanged
             | FlowRefused::NeedsBad
-            | FlowRefused::NeedsCycle(_) => None,
+            | FlowRefused::NeedsCycle(_)
+            | FlowRefused::SummaryRunning
+            | FlowRefused::SummaryMissing => None,
         }
     }
 
@@ -5881,8 +6660,9 @@ mod tests {
         DROP TRIGGER ticket_checks_no_update; DROP TRIGGER ticket_checks_no_delete;
         DROP TRIGGER ticket_checks_no_reuse; DROP TABLE ticket_checks;";
 
-    /// What a file below [`V_DRAFTS`] does not have (FLOW 4.1, and FLOW 5.1's [`V_SPLIT`]
-    /// tables after it); every older-file test takes it away with the older versions' tables.
+    /// What a file below [`V_DRAFTS`] does not have (FLOW 4.1, and FLOW 5.1's [`V_SPLIT`] and
+    /// FLOW 5.2's [`V_SUMMARY`] tables after it); every older-file test takes it away with the
+    /// older versions' tables.
     const DROP_DRAFTS: &str = "
         DROP TRIGGER project_threads_no_update; DROP TRIGGER project_threads_no_delete;
         DROP TRIGGER project_threads_no_reuse; DROP TABLE project_threads;
@@ -5903,7 +6683,17 @@ mod tests {
         DROP TRIGGER defers_no_update; DROP TRIGGER defers_no_delete;
         DROP TRIGGER defers_no_reuse; DROP TABLE defers;
         DROP TRIGGER project_breakers_no_update; DROP TRIGGER project_breakers_no_delete;
-        DROP TRIGGER project_breakers_no_reuse; DROP TABLE project_breakers;";
+        DROP TRIGGER project_breakers_no_reuse; DROP TABLE project_breakers;
+        DROP TRIGGER summary_rounds_no_update; DROP TRIGGER summary_rounds_no_delete;
+        DROP TRIGGER summary_rounds_no_reuse; DROP TABLE summary_rounds;
+        DROP TRIGGER summary_findings_no_update; DROP TRIGGER summary_findings_no_delete;
+        DROP TRIGGER summary_findings_no_reuse; DROP TABLE summary_findings;
+        DROP TRIGGER summaries_no_update; DROP TRIGGER summaries_no_delete;
+        DROP TRIGGER summaries_no_reuse; DROP TABLE summaries;
+        DROP TRIGGER summary_goes_no_update; DROP TRIGGER summary_goes_no_delete;
+        DROP TRIGGER summary_goes_no_reuse; DROP TABLE summary_goes;
+        DROP TRIGGER team_plans_no_update; DROP TRIGGER team_plans_no_delete;
+        DROP TRIGGER team_plans_no_reuse; DROP TABLE team_plans;";
 
     fn mark(id: &str, state: &str, since_ms: i64) -> ResourceMark {
         ResourceMark {
@@ -6418,7 +7208,8 @@ mod tests {
 
     // ---- FLOW 5.1.1-5.1.3: the breakdown, its order and 先不做 (version V_SPLIT) ----
 
-    /// What a file below [`V_SPLIT`] does not have (FLOW 5.1); `DROP_DRAFTS` takes it too.
+    /// What a file below [`V_SPLIT`] does not have (FLOW 5.1, and FLOW 5.2's [`V_SUMMARY`]
+    /// tables after it); `DROP_DRAFTS` takes it too.
     const DROP_SPLIT: &str = "
         DROP TRIGGER breakdowns_no_update; DROP TRIGGER breakdowns_no_delete;
         DROP TRIGGER breakdowns_no_reuse; DROP TABLE breakdowns;
@@ -6429,7 +7220,17 @@ mod tests {
         DROP TRIGGER defers_no_update; DROP TRIGGER defers_no_delete;
         DROP TRIGGER defers_no_reuse; DROP TABLE defers;
         DROP TRIGGER project_breakers_no_update; DROP TRIGGER project_breakers_no_delete;
-        DROP TRIGGER project_breakers_no_reuse; DROP TABLE project_breakers;";
+        DROP TRIGGER project_breakers_no_reuse; DROP TABLE project_breakers;
+        DROP TRIGGER summary_rounds_no_update; DROP TRIGGER summary_rounds_no_delete;
+        DROP TRIGGER summary_rounds_no_reuse; DROP TABLE summary_rounds;
+        DROP TRIGGER summary_findings_no_update; DROP TRIGGER summary_findings_no_delete;
+        DROP TRIGGER summary_findings_no_reuse; DROP TABLE summary_findings;
+        DROP TRIGGER summaries_no_update; DROP TRIGGER summaries_no_delete;
+        DROP TRIGGER summaries_no_reuse; DROP TABLE summaries;
+        DROP TRIGGER summary_goes_no_update; DROP TRIGGER summary_goes_no_delete;
+        DROP TRIGGER summary_goes_no_reuse; DROP TABLE summary_goes;
+        DROP TRIGGER team_plans_no_update; DROP TRIGGER team_plans_no_delete;
+        DROP TRIGGER team_plans_no_reuse; DROP TABLE team_plans;";
 
     // DSS1 (5.1 §4, 18992 r1 §4) a version 10 file (4.1's) opens at V_SPLIT with the five
     // tables and their triggers, its rows kept: 11 and 12 are not needed on the way
@@ -6451,8 +7252,8 @@ mod tests {
         let v: i64 = c
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
-        assert_eq!(v, V_SPLIT, "reason: not_upgraded");
-        assert_eq!(FLOW_SCHEMA, V_SPLIT);
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert!(FLOW_SCHEMA >= V_SPLIT);
         assert_eq!(table_cols(&c, "breakdowns"), BREAKDOWN_COLS);
         assert_eq!(table_cols(&c, "item_marks"), ITEM_MARK_COLS);
         assert_eq!(table_cols(&c, "item_prereqs"), PREREQ_COLS);
@@ -6616,6 +7417,212 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM item_marks WHERE id = 'm1'", [])));
         assert!(refused(c.execute(
             "UPDATE item_marks SET value = 'x' WHERE id = 'm1'",
+            []
+        )));
+    }
+
+    // ---- FLOW 5.2: the summary and the team (version V_SUMMARY) ----
+
+    /// What a file below [`V_SUMMARY`] does not have (FLOW 5.2).
+    const DROP_SUMMARY: &str = "
+        DROP TRIGGER summary_rounds_no_update; DROP TRIGGER summary_rounds_no_delete;
+        DROP TRIGGER summary_rounds_no_reuse; DROP TABLE summary_rounds;
+        DROP TRIGGER summary_findings_no_update; DROP TRIGGER summary_findings_no_delete;
+        DROP TRIGGER summary_findings_no_reuse; DROP TABLE summary_findings;
+        DROP TRIGGER summaries_no_update; DROP TRIGGER summaries_no_delete;
+        DROP TRIGGER summaries_no_reuse; DROP TABLE summaries;
+        DROP TRIGGER summary_goes_no_update; DROP TRIGGER summary_goes_no_delete;
+        DROP TRIGGER summary_goes_no_reuse; DROP TABLE summary_goes;
+        DROP TRIGGER team_plans_no_update; DROP TRIGGER team_plans_no_delete;
+        DROP TRIGGER team_plans_no_reuse; DROP TABLE team_plans;";
+
+    const SUMMARY_TABLES: [&str; 5] = [
+        "summary_rounds",
+        "summary_findings",
+        "summaries",
+        "summary_goes",
+        "team_plans",
+    ];
+
+    // DSM-S1 (5.2 §4) a version 13 file (5.1's) opens at V_SUMMARY with the five tables and
+    // their triggers, its rows kept
+    #[test]
+    fn a_version_13_file_comes_to_the_summary_version_with_every_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_SUMMARY).expect("no summary tables");
+        c.pragma_update(None, "user_version", V_SPLIT)
+            .expect("back to 13");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, V_SUMMARY, "reason: not_upgraded");
+        assert_eq!(FLOW_SCHEMA, V_SUMMARY);
+        assert_eq!(table_cols(&c, "summary_rounds"), ROUND_COLS);
+        assert_eq!(table_cols(&c, "summary_findings"), FINDING_COLS);
+        assert_eq!(table_cols(&c, "summaries"), SUMMARY_COLS);
+        assert_eq!(table_cols(&c, "summary_goes"), GO_COLS);
+        assert_eq!(table_cols(&c, "team_plans"), PLAN_COLS);
+        for t in SUMMARY_TABLES {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        let view = db.summary_view("p1").expect("view").expect("project");
+        assert!(view.rounds.is_empty() && view.summaries.is_empty());
+    }
+
+    fn round(id: &str, tree_rev: i64) -> SummaryRound {
+        SummaryRound {
+            id: id.into(),
+            project: "p1".into(),
+            breakdown_version: 1,
+            tree_rev,
+            brands_json: r#"["claude","grok"]"#.into(),
+            chars: 10,
+            input_text: "words".into(),
+            aib_json: "[]".into(),
+            due_unix: 1_797_000_000,
+            who: "page:1".into(),
+            at: "t".into(),
+        }
+    }
+
+    fn row(id: &str, round: &str, brand: &str, ended: &str) -> FindingRow {
+        FindingRow {
+            id: id.into(),
+            summary: round.into(),
+            brand: brand.into(),
+            seat: Some("seat_a1".into()),
+            model: None,
+            ended: ended.into(),
+            finding_json: "{}".into(),
+            at: "t".into(),
+        }
+    }
+
+    fn round_done(r: &SummaryRound) -> String {
+        r.id.clone()
+    }
+
+    fn finished(id: &str, round: &str) -> NewSummary {
+        NewSummary {
+            id: id.into(),
+            round: round.into(),
+            rows_json: "[]".into(),
+            headline: HEADLINE_OK.into(),
+            at: "t".into(),
+        }
+    }
+
+    // DSM-S2 (5.2.1; 18992 r1 L1, aeb5c r3b N1) one round at a time: a second is refused while
+    // the first has no summary; a brand's reading row once, then one ending row; the summary
+    // once, with the tree_rev at its end; then the next round starts
+    #[test]
+    fn one_round_runs_at_a_time_and_ends_with_one_summary() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        let rev = db.project("p1").expect("read").expect("p1").tree_rev;
+        let w = db
+            .start_summary(round("u1", rev), key("r1", "r1"), keep, round_done)
+            .expect("start");
+        assert!(matches!(w, Wrote::New(_)), "reason: not_started");
+        let again = db
+            .start_summary(round("u2", rev), key("r2", "r2"), keep, round_done)
+            .expect("again");
+        assert_eq!(again, Wrote::Refused(FlowRefused::SummaryRunning));
+        let hear = |f: FindingRow| db.hear_summary(f).expect("hear");
+        assert!(hear(row("h1", "u1", "claude", ENDED_READING)));
+        assert!(!hear(row("h2", "u1", "claude", ENDED_READING)), "reason: read_twice");
+        assert!(hear(row("h3", "u1", "claude", ENDED_REPLIED)));
+        assert!(!hear(row("h4", "u1", "claude", ENDED_TIMEOUT)), "reason: ended_twice");
+        assert!(hear(row("h5", "u1", "grok", ENDED_NOT_OPENED)));
+        assert_eq!(db.summary_findings("u1").expect("rows").len(), 3);
+        // the order changes while the round runs: the summary keeps both tree_revs
+        db.submit_breakdown(breakdown("b1", four("a")), key("s1", "s1"), keep, bd_done)
+            .expect("submit");
+        let s = db.finish_summary(finished("z1", "u1")).expect("finish");
+        let s = s.expect("reason: no_summary");
+        assert_eq!(s.tree_rev, rev);
+        assert!(s.tree_rev_end > rev, "reason: end_rev_not_read");
+        assert!(db.finish_summary(finished("z2", "u1")).expect("again").is_none());
+        assert!(!hear(row("h6", "u1", "grok", ENDED_REPLIED)), "reason: after_summary");
+        assert!(db.running_rounds().expect("running").is_empty());
+        let next = db
+            .start_summary(round("u3", rev), key("r3", "r3"), keep, round_done)
+            .expect("next");
+        assert!(matches!(next, Wrote::New(_)), "reason: next_round_refused");
+        assert_eq!(db.running_rounds().expect("running").len(), 1);
+        let go = GoRow {
+            id: "g1".into(),
+            summary: "z9".into(),
+            seen: 1,
+            who: "page:1".into(),
+            at: "t".into(),
+        };
+        let got = db
+            .summary_go(go, key("g1", "g1"), keep, |g| g.id.clone())
+            .expect("go");
+        assert_eq!(got, Wrote::Refused(FlowRefused::SummaryMissing));
+        let view = db.summary_view("p1").expect("view").expect("project");
+        assert_eq!((view.rounds.len(), view.summaries.len()), (2, 1));
+    }
+
+    fn plan(id: &str, from_ai: bool) -> NewTeamPlan {
+        NewTeamPlan {
+            id: id.into(),
+            project: "p1".into(),
+            breakdown_version: 1,
+            plan_json: format!("{{\"id\":\"{id}\"}}"),
+            from_ai,
+            who: "seat:a".into(),
+            at: "t".into(),
+        }
+    }
+
+    // DSM-S3 (5.2.4, R14) a team is versions, each a new row; the five tables are only added to
+    #[test]
+    fn a_team_is_versions_and_the_summary_tables_are_only_added_to() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        let done = |t: &TeamPlanRow| t.id.clone();
+        for (id, ai) in [("e1", true), ("e2", false)] {
+            let w = db
+                .plan_team(plan(id, ai), key(id, id), keep, done)
+                .expect("plan");
+            assert!(matches!(w, Wrote::New(_)), "reason: not_planned {id}");
+        }
+        let plans = db.team_plans("p1").expect("plans");
+        let versions: Vec<(i64, bool)> = plans.iter().map(|t| (t.version, t.from_ai)).collect();
+        assert_eq!(versions, [(1, true), (2, false)]);
+        let c = raw(&p);
+        assert!(refused(c.execute("UPDATE team_plans SET plan_json = 'x'", [])));
+        assert!(refused(c.execute("DELETE FROM team_plans", [])));
+        c.execute(
+            "INSERT INTO summary_goes (id, summary, seen, who, at)
+             VALUES ('g1', 'z1', 2, 'page:1', 't')",
+            [],
+        )
+        .expect("go");
+        assert!(refused(c.execute("UPDATE summary_goes SET seen = 0", [])));
+        assert!(refused(c.execute("DELETE FROM summary_goes", [])));
+        assert!(refused(c.execute(
+            "INSERT OR REPLACE INTO summary_goes (id, summary, seen, who, at)
+             VALUES ('g1', 'z1', 0, 'page:1', 't')",
             []
         )));
     }
