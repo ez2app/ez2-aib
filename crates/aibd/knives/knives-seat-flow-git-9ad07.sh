@@ -47,6 +47,18 @@ ck '    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck:
    '    let _ = (&base_dir, &name); // knife: kept nowhere' \
    the_claim_head_kept_under_its_ref_still_counts_after_the_seat_rewrote_its_branch
 
+# the guard test that counts aibd's ref writers (sent_trail, 18992 12-11 on 919f34ca9)
+ck_st() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib sent_trail::tests::; }
+# SF9 keep_head writes a branch: the guard test sees the name changed
+ck_st '    let name = format!("{FLOW_REF}{ticket}/{}", which.word());' \
+      '    let name = format!("refs/heads/main{}", &which.word()[..0]); // knife' \
+      main_is_reached_through_a_pull_request_only
+# SF10 a ticket may carry a slash or a dot, so {FLOW_REF}{ticket}/ can leave refs/aibd/dev-flow/
+ck_st "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')" \
+      "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-' || b == b'/' || b == b'.')" \
+      main_is_reached_through_a_pull_request_only
+
 # SF0 the control: a change to a comment only must leave every seat_worktree test green (R18)
 python3 -I - crates/aibd/src/seat_worktree.rs <<'PY'
 import subprocess, sys

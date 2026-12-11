@@ -50,7 +50,7 @@ ck '                if sha == req.body_sha {' \
    the_same_key_answers_once_and_another_body_conflicts
 # FS10 a stale rev is written over
 ck '                Some(now) if now.rev != expected_rev => Ok(Renamed::Stale(Box::new(now))),' \
-   '                Some(now) if now.rev == i64::MIN => Ok(Renamed::Stale(Box::new(now))), // knife' \
+   '                Some(now) if now.rev == i64::MIN && expected_rev != 0 => Ok(Renamed::Stale(Box::new(now))), // knife' \
    a_stale_rev_is_refused_with_the_row_as_it_is
 # FS11 rows without their event are not found
 ck '                "SELECT id FROM {} WHERE journaled = 0 ORDER BY rowid",' \

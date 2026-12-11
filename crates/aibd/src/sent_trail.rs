@@ -714,16 +714,37 @@ mod tests {
             .find(|(n, _)| n == "seat_worktree.rs")
             .unwrap()
             .1;
-        let sw = sw.split("#[cfg(test)]").next().unwrap_or_default();
+        // everything before `mod tests` (one `#[cfg(test)]` helper elsewhere must not hide a write)
+        let (sw, tests) = sw
+            .split_once("\n#[cfg(test)]\nmod tests {")
+            .expect("seat_worktree has its mod tests");
+        assert!(
+            !tests.contains("\n#[cfg(test)]\nmod tests {"),
+            "reason: a_second_ref_writer"
+        );
         assert_eq!(
             sw.matches("\"update-ref\"").count(),
             1,
             "reason: a_second_ref_writer"
         );
+        // the one write is keep_head's, the whole name as written, after the ticket's own check
+        let keep = sw
+            .split_once("pub fn keep_head(")
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .map(|(body, _)| body)
+            .unwrap_or_default();
         assert!(
-            sw.contains("let name = format!(\"{FLOW_REF}{ticket}/{}\", which.word());\n    git(&base_dir, hooks, &[\"update-ref\", &name, &sha])"),
+            keep.contains("    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }")
+                && keep.contains("    let name = format!(\"{FLOW_REF}{ticket}/{}\", which.word());\n    git(&base_dir, hooks, &[\"update-ref\", &name, &sha])"),
             "reason: the_flow_ref_is_written_outside_its_own_names"
         );
+        // a ticket is an id: no slash, no dot, so `{FLOW_REF}{ticket}/` never leaves FLOW_REF
+        for bad in ["a/b", "..", "refs/heads/main", "a.b"] {
+            assert!(
+                !crate::seat_worktree::flow_ticket_ok(bad),
+                "reason: the_flow_ref_is_written_outside_its_own_names"
+            );
+        }
         assert_eq!(
             crate::seat_worktree::FLOW_REF,
             "refs/aibd/dev-flow/",
