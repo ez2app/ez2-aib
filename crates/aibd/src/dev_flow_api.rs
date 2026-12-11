@@ -2192,7 +2192,10 @@ mod tests {
         let wall: Wall = Arc::new(move || h.wall.load(Ordering::SeqCst));
         let boot = Arc::new(FakeBoot(Arc::clone(hands)));
         let k = Keeper::new(Arc::clone(db), boot, wall, false);
-        assert!(k.start_join(true).is_ok(), "reason: spans_not_joined_at_start");
+        assert!(
+            k.start_join(true).is_ok(),
+            "reason: spans_not_joined_at_start"
+        );
         k
     }
 
@@ -3855,7 +3858,9 @@ mod tests {
 
         /// The item's spans, in the order written.
         fn spans(&self, item: &str) -> Vec<SpanRow> {
-            self.db.spans_of(&format!("{RUN_PREFIX}{item}")).expect("spans")
+            self.db
+                .spans_of(&format!("{RUN_PREFIX}{item}"))
+                .expect("spans")
         }
     }
 
@@ -4300,13 +4305,19 @@ mod tests {
         let h = here();
         let item = h.item(&[A], &[B]);
         let early = h.seat(A, &file(&item, "done", DONE_TEXT, "d1"));
-        assert_eq!(code(&early), (StatusCode::CONFLICT, "wrong_cell".to_owned()));
+        assert_eq!(
+            code(&early),
+            (StatusCode::CONFLICT, "wrong_cell".to_owned())
+        );
         assert_eq!(h.tickets(&item), 0, "reason: a_done_without_a_claim_filed");
         assert_eq!(h.cell(&item), None, "reason: moved_without_a_claim");
         let review = h.seat(B, &file(&item, "review", "fine", "v1"));
         assert_eq!(code(&review).1, "no_done_ticket");
         let merged = h.seat(A, &merge(&item, "m1"));
-        assert_eq!(code(&merged), (StatusCode::FORBIDDEN, "page_only".to_owned()));
+        assert_eq!(
+            code(&merged),
+            (StatusCode::FORBIDDEN, "page_only".to_owned())
+        );
         assert_eq!(h.tickets(&item), 0);
         // the other side: claimed first, the done is taken
         ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
@@ -4331,7 +4342,11 @@ mod tests {
         for (s, k) in [(B, "b1"), (C, "c1")] {
             let pass = h.seat(s, &file(&item, "review", "fine", k));
             let want = (StatusCode::CONFLICT, "no_test_record".to_owned());
-            assert_eq!(code(&pass), want, "reason: a_pass_with_no_test_record_taken {s}");
+            assert_eq!(
+                code(&pass),
+                want,
+                "reason: a_pass_with_no_test_record_taken {s}"
+            );
         }
         assert!(!h.lit(&item), "reason: lit_with_no_test_record");
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
@@ -4352,7 +4367,10 @@ mod tests {
         assert_eq!(f["test_runs"], json!({ "kind": "said", "value": [run] }));
         ok(h.seat(B, &file(&item, "review", "fine", "b2")));
         ok(h.seat(C, &file(&item, "review", "fine", "c2")));
-        assert!(h.lit(&item), "reason: two_passes_with_a_test_record_not_lit");
+        assert!(
+            h.lit(&item),
+            "reason: two_passes_with_a_test_record_not_lit"
+        );
     }
 
     /// 7.1.2 3 審過偷改: a review on work that moved after the done is refused; 合回 merges
@@ -4367,7 +4385,10 @@ mod tests {
         ok(h.seat(B, &file(&item, "review", "fine", "b1")));
         h.repo.moved(HEAD_2);
         let moved = h.seat(C, &file(&item, "review", "fine", "c1"));
-        assert_eq!(code(&moved), (StatusCode::CONFLICT, "head_moved".to_owned()));
+        assert_eq!(
+            code(&moved),
+            (StatusCode::CONFLICT, "head_moved".to_owned())
+        );
         assert!(!h.lit(&item));
         // the copy back on the head handed in: C's pass is taken and 合回 lit
         h.repo.commit(HEAD_1);
@@ -4409,7 +4430,11 @@ mod tests {
         assert_eq!(h.cell(&item).as_deref(), Some(CODE));
         let claim = h.db.tickets_of(&item).expect("tickets")[0].id.clone();
         hands.pass(30_000);
-        assert_eq!(k1.tick().expect("tick").alive, 1, "reason: not_working_in_code");
+        assert_eq!(
+            k1.tick().expect("tick").alive,
+            1,
+            "reason: not_working_in_code"
+        );
         // killed (kill -9): nothing of that aibd goes on; it starts again two minutes later
         drop(k1);
         hands.pass(120_000);
@@ -4429,21 +4454,37 @@ mod tests {
         let p = progress();
         assert_eq!(p["state"], "waiting_callback", "reason: crash_not_marked");
         assert_eq!(p["cell"], CODE);
-        assert!(h.notes.texts().is_empty(), "reason: a_note_before_the_call_back");
+        assert!(
+            h.notes.texts().is_empty(),
+            "reason: a_note_before_the_call_back"
+        );
         // another seat called back: nothing lifted
-        assert!(plan_called_back(&h.db, marks(), B).expect("other").is_empty());
+        assert!(plan_called_back(&h.db, marks(), B)
+            .expect("other")
+            .is_empty());
         assert!(marks().waits_call(&w.wait));
         // the person calls A back (the page's 重開): the note of the cell, ids only (R32)
         let notes = plan_called_back(&h.db, marks(), A).expect("called back");
         let want = format!("你在 {item} 任務的 {CODE} 格,上一張單子是 {claim}");
         assert_eq!(notes.len(), 1);
-        assert_eq!((notes[0].seat.as_str(), notes[0].text.as_str()), (A, want.as_str()));
-        assert!(!notes[0].text.contains(ITEM_NAME), "reason: R32 {}", notes[0].text);
+        assert_eq!(
+            (notes[0].seat.as_str(), notes[0].text.as_str()),
+            (A, want.as_str())
+        );
+        assert!(
+            !notes[0].text.contains(ITEM_NAME),
+            "reason: R32 {}",
+            notes[0].text
+        );
         assert_eq!(progress()["state"], "waiting_back");
         // it goes on from `code`: its done is taken there, no claim again
         hands.pass(60_000);
         ok(h.seat_on(&steps, A, &file(&item, "done", DONE_TEXT, "d1")));
-        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW), "reason: not_from_the_broken_cell");
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(REVIEW),
+            "reason: not_from_the_broken_cell"
+        );
         assert_eq!(h.tickets(&item), 2, "reason: claimed_again");
         // the time: end to start, every length once, adding up to what passed
         let all = h.spans(&item);
