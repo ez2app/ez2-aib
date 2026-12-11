@@ -91,7 +91,9 @@ fn letters(s: &str, max: usize, ok: impl Fn(u8) -> bool) -> bool {
 }
 
 fn table(s: &str) -> bool {
-    letters(s, 64, |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    letters(s, 64, |c| {
+        c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'
+    })
 }
 
 fn column(s: &str) -> bool {
@@ -99,12 +101,13 @@ fn column(s: &str) -> bool {
 }
 
 fn kind(s: &str) -> bool {
-    letters(s, 40, |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
+    letters(s, 40, |c| {
+        c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-'
+    })
 }
 
 fn folder(s: &str) -> bool {
-    !s.starts_with('.')
-        && letters(s, 120, |c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    !s.starts_with('.') && letters(s, 120, |c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 
 fn meta_name(s: &str) -> bool {
@@ -113,7 +116,11 @@ fn meta_name(s: &str) -> bool {
 }
 
 fn segment(s: &str) -> bool {
-    s == "#" || s == "*" || letters(s, 64, |c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    s == "#"
+        || s == "*"
+        || letters(s, 64, |c| {
+            c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
+        })
 }
 
 fn plugin_file(s: &str) -> bool {
@@ -133,11 +140,15 @@ fn not_from(v: &Value) -> Result<NotFrom, &'static str> {
     let option = o.get("option").and_then(Value::as_str).unwrap_or_default();
     let path = o.get("path").and_then(Value::as_str).unwrap_or_default();
     let seg_ok = |s: &str| {
-        s == "#" || letters(s, 40, |c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        s == "#"
+            || letters(s, 40, |c| {
+                c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
+            })
     };
     let parts: Vec<&str> = path.split('.').collect();
-    if !letters(option, 64, |c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-        || parts.len() > 8
+    if !letters(option, 64, |c| {
+        c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'
+    }) || parts.len() > 8
         || !parts.iter().all(|s| seg_ok(s))
     {
         return Err("list_exemption_does_not_read");
@@ -148,11 +159,21 @@ fn not_from(v: &Value) -> Result<NotFrom, &'static str> {
     })
 }
 
-fn names(o: &Map<String, Value>, k: &str, ok: fn(&str) -> bool) -> Result<Vec<String>, &'static str> {
-    let a = o.get(k).and_then(Value::as_array).ok_or("list_does_not_read")?;
+fn names(
+    o: &Map<String, Value>,
+    k: &str,
+    ok: fn(&str) -> bool,
+) -> Result<Vec<String>, &'static str> {
+    let a = o
+        .get(k)
+        .and_then(Value::as_array)
+        .ok_or("list_does_not_read")?;
     let mut out: Vec<String> = Vec::with_capacity(a.len());
     for v in a {
-        let s = v.as_str().filter(|s| ok(s)).ok_or("list_name_does_not_read")?;
+        let s = v
+            .as_str()
+            .filter(|s| ok(s))
+            .ok_or("list_name_does_not_read")?;
         if out.iter().any(|x| x == s) {
             return Err("list_name_twice");
         }
@@ -162,7 +183,10 @@ fn names(o: &Map<String, Value>, k: &str, ok: fn(&str) -> bool) -> Result<Vec<St
 }
 
 fn hows(o: &Map<String, Value>, k: &str) -> Result<BTreeMap<String, How>, &'static str> {
-    let m = o.get(k).and_then(Value::as_object).ok_or("list_does_not_read")?;
+    let m = o
+        .get(k)
+        .and_then(Value::as_object)
+        .ok_or("list_does_not_read")?;
     let mut out = BTreeMap::new();
     for (name, how) in m {
         if !meta_name(name) {
@@ -211,20 +235,33 @@ pub fn parse(text: &str) -> Result<List, &'static str> {
         Some(Value::Bool(false)) => return Err("list_not_filled"),
         _ => return Err("list_does_not_read"),
     }
-    let t = o.get("tables").and_then(Value::as_object).ok_or("list_does_not_read")?;
+    let t = o
+        .get("tables")
+        .and_then(Value::as_object)
+        .ok_or("list_does_not_read")?;
     let mut tables = BTreeMap::new();
     for (name, cols) in t {
-        let cols = cols.as_array().filter(|c| !c.is_empty()).ok_or("list_does_not_read")?;
+        let cols = cols
+            .as_array()
+            .filter(|c| !c.is_empty())
+            .ok_or("list_does_not_read")?;
         let mut c = Vec::with_capacity(cols.len());
         for x in cols {
-            c.push(String::from(x.as_str().filter(|s| column(s)).ok_or("list_name_does_not_read")?));
+            c.push(String::from(
+                x.as_str()
+                    .filter(|s| column(s))
+                    .ok_or("list_name_does_not_read")?,
+            ));
         }
         if !table(name) {
             return Err("list_name_does_not_read");
         }
         tables.insert(name.clone(), c);
     }
-    let ex = o.get("keys_not_from").and_then(Value::as_array).ok_or("list_does_not_read")?;
+    let ex = o
+        .get("keys_not_from")
+        .and_then(Value::as_array)
+        .ok_or("list_does_not_read")?;
     let mut keys_not_from: Vec<NotFrom> = Vec::with_capacity(ex.len());
     for x in ex {
         keys_not_from.push(not_from(x)?);
@@ -257,6 +294,7 @@ pub fn parse(text: &str) -> Result<List, &'static str> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use alloc::string::ToString;
     use serde_json::json;
 
     /// A list of the same shape as LIST r6, small.
@@ -286,7 +324,10 @@ pub(crate) mod tests {
         assert_eq!(l.keys_at_least, 16);
         assert_eq!(
             l.keys_not_from,
-            alloc::vec![NotFrom { option: "stackable_global_color_schemes".into(), path: "#.key".into() }]
+            alloc::vec![NotFrom {
+                option: "stackable_global_color_schemes".into(),
+                path: "#.key".into()
+            }]
         );
     }
 
@@ -299,19 +340,49 @@ pub(crate) mod tests {
 
     #[test]
     fn a_list_is_never_read_in_part() {
-        let cases: [(fn(&mut Value), &str); 12] = [
+        type Change = fn(&mut Value);
+        let cases: [(Change, &str); 12] = [
             (|v| v["only"] = json!("zero"), "list_unknown_key"),
             (|v| v["extra"] = json!(1), "list_unknown_key"),
-            (|v| { v.as_object_mut().unwrap().remove("themes"); }, "list_does_not_read"),
-            (|v| v["format"] = json!("ez2-stage-copy-list-2"), "list_does_not_read"),
-            (|v| v["tables"]["bad-table"] = json!(["id"]), "list_name_does_not_read"),
-            (|v| v["plugins"] = json!([".hidden"]), "list_name_does_not_read"),
+            (
+                |v| {
+                    v.as_object_mut().unwrap().remove("themes");
+                },
+                "list_does_not_read",
+            ),
+            (
+                |v| v["format"] = json!("ez2-stage-copy-list-2"),
+                "list_does_not_read",
+            ),
+            (
+                |v| v["tables"]["bad-table"] = json!(["id"]),
+                "list_name_does_not_read",
+            ),
+            (
+                |v| v["plugins"] = json!([".hidden"]),
+                "list_name_does_not_read",
+            ),
             (|v| v["plugins"] = json!(["a", "a"]), "list_name_twice"),
-            (|v| v["options"]["x"] = json!(["a.b c"]), "list_path_does_not_read"),
-            (|v| v["options"]["x"] = json!("raw"), "list_path_does_not_read"),
+            (
+                |v| v["options"]["x"] = json!(["a.b c"]),
+                "list_path_does_not_read",
+            ),
+            (
+                |v| v["options"]["x"] = json!("raw"),
+                "list_path_does_not_read",
+            ),
             (|v| v["keys_at_least"] = json!(-1), "list_does_not_read"),
-            (|v| v["keys_not_from"] = json!([{"option": "stackable_global_color_schemes", "path": "#.*"}]), "list_exemption_does_not_read"),
-            (|v| v["keys_not_from"] = json!([{"option": "stackable_global_color_schemes"}]), "list_exemption_does_not_read"),
+            (
+                |v| {
+                    v["keys_not_from"] =
+                        json!([{"option": "stackable_global_color_schemes", "path": "#.*"}])
+                },
+                "list_exemption_does_not_read",
+            ),
+            (
+                |v| v["keys_not_from"] = json!([{"option": "stackable_global_color_schemes"}]),
+                "list_exemption_does_not_read",
+            ),
         ];
         for (change, why) in cases {
             let mut v = small();

@@ -44,7 +44,8 @@ fn digits(s: &str) -> usize {
 /// `c_name`: `<kind> <name>` as it may be shown.
 pub fn row_name(s: &[u8]) -> String {
     let ok = (1..=160).contains(&s.len())
-        && s.iter().all(|c| c.is_ascii_alphanumeric() || b"_.:/ -".contains(c));
+        && s.iter()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.:/ -".contains(c));
     let Ok(s) = core::str::from_utf8(s) else {
         return String::from("<odd>");
     };
@@ -67,7 +68,8 @@ pub fn row_name(s: &[u8]) -> String {
 /// `shown`: a file's or a folder's name as it may be shown.
 pub fn file_name(s: &[u8]) -> String {
     let ok = (1..=120).contains(&s.len())
-        && s.iter().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(c));
+        && s.iter()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(c));
     match core::str::from_utf8(s) {
         Ok(s) if ok => {
             if digits(s) > 6 {
@@ -88,10 +90,16 @@ mod tests {
     fn a_row_name_is_shown_as_c_name_shows_it() {
         for (raw, want) in [
             (&b"option blogname"[..], "option blogname"),
-            (b"option stackable_global_color_schemes", "option stackable_global_color_schemes"),
+            (
+                b"option stackable_global_color_schemes",
+                "option stackable_global_color_schemes",
+            ),
             (b"option x_0123456789", "option <long>"),
             (b"option ab12cd34ef56gh78ij", "option <long>"),
-            (b"option abcdefghijklmnopqrstuvwxyz_x", "option abcdefghijklmnopqrstuvwxyz_x"),
+            (
+                b"option abcdefghijklmnopqrstuvwxyz_x",
+                "option abcdefghijklmnopqrstuvwxyz_x",
+            ),
             (b"postmeta key\xe4", "<odd>"),
             (b"option a\"b", "<odd>"),
             (b"", "<odd>"),

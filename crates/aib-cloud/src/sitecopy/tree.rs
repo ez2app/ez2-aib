@@ -44,7 +44,7 @@ fn text(v: &Value) -> Result<Secret, &'static str> {
         .ok_or("tree_base64_does_not_read")
 }
 
-fn only<'a>(v: &'a Value) -> Result<(&'a str, &'a Value), &'static str> {
+fn only(v: &Value) -> Result<(&str, &Value), &'static str> {
     let o = v.as_object().ok_or("tree_does_not_read")?;
     let mut it = o.iter();
     match (it.next(), it.next()) {
@@ -104,11 +104,15 @@ pub(crate) mod tests {
 
     #[test]
     fn a_tree_reads_as_php_wrote_it() {
-        let v = json!({"a": [[{"i": 0}, {"a": [[k("key"), t("scheme-1")], [k("n"), {"x": null}]]}]]});
+        let v =
+            json!({"a": [[{"i": 0}, {"a": [[k("key"), t("scheme-1")], [k("n"), {"x": null}]]}]]});
         let want = Node::List(alloc::vec![(
             Key::Index,
             Node::List(alloc::vec![
-                (Key::Name(Secret::new(b"key".to_vec())), Node::Text(Secret::new(b"scheme-1".to_vec()))),
+                (
+                    Key::Name(Secret::new(b"key".to_vec())),
+                    Node::Text(Secret::new(b"scheme-1".to_vec()))
+                ),
                 (Key::Name(Secret::new(b"n".to_vec())), Node::Other),
             ])
         )]);
@@ -123,7 +127,10 @@ pub(crate) mod tests {
             (json!({"y": null}), "tree_does_not_read"),
             (json!({"x": 1}), "tree_does_not_read"),
             (json!({"a": [[{"k": "Zg=="}]]}), "tree_does_not_read"),
-            (json!({"a": [[{"i": "0"}, {"x": null}]]}), "tree_does_not_read"),
+            (
+                json!({"a": [[{"i": "0"}, {"x": null}]]}),
+                "tree_does_not_read",
+            ),
             (json!("Zg=="), "tree_does_not_read"),
         ] {
             assert_eq!(from_json(&bad), Err(why), "{bad}");

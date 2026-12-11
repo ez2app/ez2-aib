@@ -16,7 +16,9 @@ fn b(s: &[u8]) -> String {
 fn php_tree(v: &Value) -> Value {
     match v {
         Value::String(s) => json!({"s": b(s.as_bytes())}),
-        Value::Array(a) => json!({"a": a.iter().enumerate().map(|(i, x)| json!([{"i": i}, php_tree(x)])).collect::<Vec<_>>()}),
+        Value::Array(a) => {
+            json!({"a": a.iter().enumerate().map(|(i, x)| json!([{"i": i}, php_tree(x)])).collect::<Vec<_>>()})
+        }
         Value::Object(o) => json!({"a": o.iter().map(|(k, x)| {
             let key = if !k.is_empty() && k.bytes().all(|c| c.is_ascii_digit()) { json!({"i": 0}) } else { json!({"k": b(k.as_bytes())}) };
             json!([key, php_tree(x)])
@@ -36,7 +38,9 @@ struct Lines {
 impl Lines {
     fn new() -> Self {
         Lines {
-            constants: vec![json!({"constant": b(b"AUTH_KEY"), "s": b(BASE_KEY.as_bytes())}).to_string()],
+            constants: vec![
+                json!({"constant": b(b"AUTH_KEY"), "s": b(BASE_KEY.as_bytes())}).to_string(),
+            ],
             rows: Vec::new(),
             users: Vec::new(),
         }
@@ -45,8 +49,12 @@ impl Lines {
     /// A row whose value is stored as JSON (so PHP opened it) or as a plain text.
     fn row(mut self, kind: &str, name: &str, v: Value) -> Self {
         let line = match &v {
-            Value::String(s) => json!({"row": kind, "n": b(name.as_bytes()), "raw": b(s.as_bytes())}),
-            _ => json!({"row": kind, "n": b(name.as_bytes()), "raw": b(v.to_string().as_bytes()), "t": php_tree(&v)}),
+            Value::String(s) => {
+                json!({"row": kind, "n": b(name.as_bytes()), "raw": b(s.as_bytes())})
+            }
+            _ => {
+                json!({"row": kind, "n": b(name.as_bytes()), "raw": b(v.to_string().as_bytes()), "t": php_tree(&v)})
+            }
         };
         self.rows.push(line.to_string());
         self
@@ -59,7 +67,10 @@ impl Lines {
 
     fn text(&self) -> String {
         let mut out = self.constants.clone();
-        out.push(json!({"config": b(format!("define( 'AUTH_KEY', '{BASE_KEY}' );").as_bytes())}).to_string());
+        out.push(
+            json!({"config": b(format!("define( 'AUTH_KEY', '{BASE_KEY}' );").as_bytes())})
+                .to_string(),
+        );
         out.extend(self.rows.iter().cloned());
         out.extend(self.users.iter().cloned());
         out.push(json!({"end": {"constants": self.constants.len(), "rows": self.rows.len(), "users": self.users.len()}}).to_string());
@@ -88,7 +99,12 @@ fn row_keys(k: &Keys) -> Vec<(String, String)> {
     k.found
         .iter()
         .filter(|f| !f.at.starts_with("constant "))
-        .map(|f| (f.at.clone(), String::from_utf8(f.value.expose().to_vec()).unwrap()))
+        .map(|f| {
+            (
+                f.at.clone(),
+                String::from_utf8(f.value.expose().to_vec()).unwrap(),
+            )
+        })
         .collect()
 }
 
@@ -96,21 +112,41 @@ const S: &str = "option stackable_global_color_schemes";
 
 #[test]
 fn the_marked_place_scheme_values_are_not_keys() {
-    let k = read(&Lines::new().row("option", "stackable_global_color_schemes", scheme()).text(), &the_list(mark())).unwrap();
+    let k = read(
+        &Lines::new()
+            .row("option", "stackable_global_color_schemes", scheme())
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
     assert_eq!(row_keys(&k), vec![]);
     assert_eq!(k.exempt, vec![format!("{S} #.key")]);
 }
 
 #[test]
 fn each_one_passed_over_says_exempt_with_its_place_never_its_value() {
-    let k = read(&Lines::new().row("option", "stackable_global_color_schemes", scheme()).text(), &the_list(mark())).unwrap();
-    assert!(k.exempt.iter().all(|e| !e.contains("scheme-")), "{:?}", k.exempt);
+    let k = read(
+        &Lines::new()
+            .row("option", "stackable_global_color_schemes", scheme())
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
+    assert!(
+        k.exempt.iter().all(|e| !e.contains("scheme-")),
+        "{:?}",
+        k.exempt
+    );
     assert!(!format!("{k:?}").contains("scheme-1"), "{k:?}");
 }
 
 #[test]
 fn an_option_not_marked_the_same_shape_still_keys() {
-    let k = read(&Lines::new().row("option", "other_schemes", scheme()).text(), &the_list(mark())).unwrap();
+    let k = read(
+        &Lines::new().row("option", "other_schemes", scheme()).text(),
+        &the_list(mark()),
+    )
+    .unwrap();
     let v: Vec<String> = row_keys(&k).into_iter().map(|x| x.1).collect();
     assert_eq!(v, vec!["scheme-1".to_string(), "scheme-12".to_string()]);
     assert!(k.exempt.is_empty());
@@ -119,21 +155,47 @@ fn an_option_not_marked_the_same_shape_still_keys() {
 #[test]
 fn another_field_of_the_marked_option_with_a_value_like_it_still_a_key() {
     let v = json!([{"name": "Mine", "key": "scheme-1", "api_key": "scheme-7"}]);
-    let k = read(&Lines::new().row("option", "stackable_global_color_schemes", v).text(), &the_list(mark())).unwrap();
+    let k = read(
+        &Lines::new()
+            .row("option", "stackable_global_color_schemes", v)
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
     assert_eq!(row_keys(&k), vec![(S.to_string(), "scheme-7".to_string())]);
     assert_eq!(k.exempt.len(), 1);
 }
 
 #[test]
 fn the_marked_option_another_path_still_a_key() {
-    let k = read(&Lines::new().row("option", "stackable_global_color_schemes", json!({"key": "scheme-1"})).text(), &the_list(mark())).unwrap();
+    let k = read(
+        &Lines::new()
+            .row(
+                "option",
+                "stackable_global_color_schemes",
+                json!({"key": "scheme-1"}),
+            )
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
     assert_eq!(row_keys(&k), vec![(S.to_string(), "scheme-1".to_string())]);
     assert!(k.exempt.is_empty());
 }
 
 #[test]
 fn under_the_marked_place_deeper_still_a_key() {
-    let k = read(&Lines::new().row("option", "stackable_global_color_schemes", json!([{"key": {"key": "scheme-1"}}])).text(), &the_list(mark())).unwrap();
+    let k = read(
+        &Lines::new()
+            .row(
+                "option",
+                "stackable_global_color_schemes",
+                json!([{"key": {"key": "scheme-1"}}]),
+            )
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
     assert_eq!(row_keys(&k), vec![(S.to_string(), "scheme-1".to_string())]);
     assert!(k.exempt.is_empty());
 }
@@ -146,37 +208,69 @@ fn a_stored_array_at_the_marked_place_is_walked_not_passed_over() {
     let t = json!({"a": [[{"i": 0}, {"a": [[{"k": b(b"key")}, php_tree(&inner)]]}]]});
     let line = json!({"row": "option", "n": b(b"stackable_global_color_schemes"), "raw": b(raw.as_bytes()), "t": t});
     let k = read(&Lines::new().raw_row(line).text(), &the_list(mark())).unwrap();
-    assert_eq!(row_keys(&k), vec![(S.to_string(), "sk-live-a8f3k2j9x7q1".to_string())]);
+    assert_eq!(
+        row_keys(&k),
+        vec![(S.to_string(), "sk-live-a8f3k2j9x7q1".to_string())]
+    );
     assert!(k.exempt.is_empty());
     // and one PHP could not open stays a stored-looking text: not passed over either
     let v = json!([{"key": "a:1:{s:3:\"key\";s:2:\"x\";}"}]);
-    let k = read(&Lines::new().row("option", "stackable_global_color_schemes", v).text(), &the_list(mark())).unwrap();
+    let k = read(
+        &Lines::new()
+            .row("option", "stackable_global_color_schemes", v)
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
     assert_eq!(row_keys(&k).len(), 1);
     assert!(k.exempt.is_empty());
 }
 
 #[test]
 fn the_value_is_not_let_through_found_elsewhere_it_is_a_key() {
-    let l = Lines::new().row("option", "stackable_global_color_schemes", scheme()).row("option", "x_license", json!("scheme-1"));
+    let l = Lines::new()
+        .row("option", "stackable_global_color_schemes", scheme())
+        .row("option", "x_license", json!("scheme-1"));
     let k = read(&l.text(), &the_list(mark())).unwrap();
-    assert_eq!(row_keys(&k), vec![("option x_license".to_string(), "scheme-1".to_string())]);
+    assert_eq!(
+        row_keys(&k),
+        vec![("option x_license".to_string(), "scheme-1".to_string())]
+    );
     assert_eq!(k.exempt.len(), 1);
     // and the search then finds it in the marked option too
     let places = [("options.option_value", scheme().to_string())];
     let p: Vec<(&str, &[u8])> = places.iter().map(|(n, d)| (*n, d.as_bytes())).collect();
-    assert_eq!(hits(&k, &p), vec![("option x_license".to_string(), "options.option_value".to_string())]);
+    assert_eq!(
+        hits(&k, &p),
+        vec![(
+            "option x_license".to_string(),
+            "options.option_value".to_string()
+        )]
+    );
 }
 
 #[test]
 fn a_usermeta_row_of_the_same_name_is_not_the_marked_option() {
-    let k = read(&Lines::new().row("usermeta", "stackable_global_color_schemes", scheme()).text(), &the_list(mark())).unwrap();
+    let k = read(
+        &Lines::new()
+            .row("usermeta", "stackable_global_color_schemes", scheme())
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
     assert_eq!(row_keys(&k).len(), 2);
     assert!(k.exempt.is_empty());
 }
 
 #[test]
 fn with_no_place_marked_scheme_values_are_keys_again() {
-    let k = read(&Lines::new().row("option", "stackable_global_color_schemes", scheme()).text(), &the_list(json!([]))).unwrap();
+    let k = read(
+        &Lines::new()
+            .row("option", "stackable_global_color_schemes", scheme())
+            .text(),
+        &the_list(json!([])),
+    )
+    .unwrap();
     assert_eq!(row_keys(&k).len(), 2);
     assert!(k.exempt.is_empty());
 }
@@ -184,7 +278,11 @@ fn with_no_place_marked_scheme_values_are_keys_again() {
 #[test]
 fn the_exemption_list_that_does_not_read_stops() {
     // (tests6: not given / a wildcard / no path) the list itself refuses them
-    for m in [json!([{"option": S, "path": "#.*"}]), json!([{"option": "stackable_global_color_schemes"}]), json!("x")] {
+    for m in [
+        json!([{"option": S, "path": "#.*"}]),
+        json!([{"option": "stackable_global_color_schemes"}]),
+        json!("x"),
+    ] {
         let mut v = small();
         v["keys_not_from"] = m;
         assert!(list::parse(&v.to_string()).is_err());
@@ -193,7 +291,13 @@ fn the_exemption_list_that_does_not_read_stops() {
 
 #[test]
 fn keys_found_by_name_and_shape() {
-    for (name, ok) in [(&b"AUTH_KEY"[..], true), (b"my_Api_thing", true), (b"LICENCE", true), (b"blogname", false), (b"keyless", true)] {
+    for (name, ok) in [
+        (&b"AUTH_KEY"[..], true),
+        (b"my_Api_thing", true),
+        (b"LICENCE", true),
+        (b"blogname", false),
+        (b"keyless", true),
+    ] {
         assert_eq!(k_name(name), ok, "{:?}", core::str::from_utf8(name));
     }
     for (v, ok) in [
@@ -209,15 +313,26 @@ fn keys_found_by_name_and_shape() {
     ] {
         assert_eq!(k_like(v), ok, "{:?}", core::str::from_utf8(v));
     }
-    assert!(looks_stored(b"  a:1:{}") && looks_stored(b"N;") && !looks_stored(b"x:1") && !looks_stored(b"a"));
+    assert!(
+        looks_stored(b"  a:1:{}")
+            && looks_stored(b"N;")
+            && !looks_stored(b"x:1")
+            && !looks_stored(b"a")
+    );
 }
 
 #[test]
 fn the_keys_not_read_whole_stop() {
     let l = the_list(mark());
-    let whole = Lines::new().row("option", "x_license", json!("scheme-1")).text();
+    let whole = Lines::new()
+        .row("option", "x_license", json!("scheme-1"))
+        .text();
     assert!(read(&whole, &l).is_ok());
-    let no_end: String = whole.lines().filter(|x| !x.contains("\"end\"")).map(|x| format!("{x}\n")).collect();
+    let no_end: String = whole
+        .lines()
+        .filter(|x| !x.contains("\"end\""))
+        .map(|x| format!("{x}\n"))
+        .collect();
     assert_eq!(read(&no_end, &l), Err("keys_not_read_whole"));
     let short = whole.replace("\"rows\":1", "\"rows\":2");
     assert_eq!(read(&short, &l), Err("keys_not_read_whole"));
@@ -235,26 +350,39 @@ fn fewer_keys_or_constants_than_the_list_says_stops() {
     v["keys_at_least"] = json!(3);
     v["constants_at_least"] = json!(1);
     let l = list::parse(&v.to_string()).unwrap();
-    assert_eq!(read(&Lines::new().text(), &l), Err("fewer_keys_than_expected"));
+    assert_eq!(
+        read(&Lines::new().text(), &l),
+        Err("fewer_keys_than_expected")
+    );
     v["keys_at_least"] = json!(1);
     v["constants_at_least"] = json!(2);
     let l = list::parse(&v.to_string()).unwrap();
-    assert_eq!(read(&Lines::new().text(), &l), Err("fewer_constants_than_expected"));
+    assert_eq!(
+        read(&Lines::new().text(), &l),
+        Err("fewer_constants_than_expected")
+    );
 }
 
 #[test]
 fn a_search_that_does_not_find_a_key_where_it_came_from_stops() {
     // the raw text says one thing, the opened tree another: the search is blind to it
     let line = json!({"row": "option", "n": b(b"x_license"), "raw": b(b"{\"k\":\"nothing\"}"), "t": php_tree(&json!({"k": "sk-live-a8f3k2j9x7q1"}))});
-    assert_eq!(read(&Lines::new().raw_row(line).text(), &the_list(mark())), Err("search_does_not_find_a_known_key"));
+    assert_eq!(
+        read(&Lines::new().raw_row(line).text(), &the_list(mark())),
+        Err("search_does_not_find_a_known_key")
+    );
 }
 
 #[test]
 fn users_fields_of_six_or_more_are_keys() {
     let mut l = Lines::new();
-    l.users.push(json!({"users": [b(b"$P$Bhash123"), b(b""), b(b"a@b.c")]}).to_string());
+    l.users
+        .push(json!({"users": [b(b"$P$Bhash123"), b(b""), b(b"a@b.c")]}).to_string());
     let k = read(&l.text(), &the_list(mark())).unwrap();
-    assert_eq!(row_keys(&k), vec![("users row".to_string(), "$P$Bhash123".to_string())]);
+    assert_eq!(
+        row_keys(&k),
+        vec![("users row".to_string(), "$P$Bhash123".to_string())]
+    );
 }
 
 #[test]
@@ -279,16 +407,39 @@ fn a_value_is_found_in_each_of_its_ways_of_writing() {
         whole.extend_from_slice(b"sk-live-a8f3k2j9x7q1");
         whole.extend_from_slice(b"tail");
         let enc = b64::encode(&whole);
-        assert!(needles(b"sk-live-a8f3k2j9x7q1").iter().any(|n| contains(&enc, n)), "{pre:?}");
+        assert!(
+            needles(b"sk-live-a8f3k2j9x7q1")
+                .iter()
+                .any(|n| contains(&enc, n)),
+            "{pre:?}"
+        );
     }
 }
 
 #[test]
 fn hits_name_places_never_values() {
-    let k = read(&Lines::new().row("option", "x_license", json!("sk-live-a8f3k2j9x7q1")).text(), &the_list(mark())).unwrap();
-    let data = [("posts.post_content", b"<p>see sk-live-a8f3k2j9x7q1</p>".to_vec()), ("files", b"nothing".to_vec())];
+    let k = read(
+        &Lines::new()
+            .row("option", "x_license", json!("sk-live-a8f3k2j9x7q1"))
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
+    let data = [
+        (
+            "posts.post_content",
+            b"<p>see sk-live-a8f3k2j9x7q1</p>".to_vec(),
+        ),
+        ("files", b"nothing".to_vec()),
+    ];
     let p: Vec<(&str, &[u8])> = data.iter().map(|(n, d)| (*n, d.as_slice())).collect();
     let h = hits(&k, &p);
-    assert_eq!(h, vec![("option x_license".to_string(), "posts.post_content".to_string())]);
+    assert_eq!(
+        h,
+        vec![(
+            "option x_license".to_string(),
+            "posts.post_content".to_string()
+        )]
+    );
     assert!(!format!("{h:?}").contains("sk-live"));
 }

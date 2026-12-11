@@ -43,14 +43,29 @@ use serde_json::Value;
 
 /// keys.php's `K_NAME`: `~key|salt|pass|secret|token|licen[cs]e|auth|nonce|credential|private|webhook|smtp|api|serial~i`.
 const K_NAME: [&str; 15] = [
-    "key", "salt", "pass", "secret", "token", "licence", "license", "auth", "nonce", "credential", "private",
-    "webhook", "smtp", "api", "serial",
+    "key",
+    "salt",
+    "pass",
+    "secret",
+    "token",
+    "licence",
+    "license",
+    "auth",
+    "nonce",
+    "credential",
+    "private",
+    "webhook",
+    "smtp",
+    "api",
+    "serial",
 ];
 
 /// Whether a name says it holds a key (ASCII, either case).
 pub fn k_name(name: &[u8]) -> bool {
     let low: Vec<u8> = name.iter().map(u8::to_ascii_lowercase).collect();
-    K_NAME.iter().any(|w| low.windows(w.len()).any(|x| x == w.as_bytes()))
+    K_NAME
+        .iter()
+        .any(|w| low.windows(w.len()).any(|x| x == w.as_bytes()))
 }
 
 /// PCRE's `\s` without the `u` flag.
@@ -71,12 +86,16 @@ pub fn k_like(v: &[u8]) -> bool {
     if let Some(rest) = rest {
         let host = rest.strip_suffix(b"/").unwrap_or(rest);
         if !host.is_empty()
-            && host.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'.' || *c == b'-')
+            && host
+                .iter()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'.' || *c == b'-')
         {
             return false;
         }
     }
-    let plain_word = v.iter().all(|c| c.is_ascii_lowercase() || *c == b'_' || *c == b'-');
+    let plain_word = v
+        .iter()
+        .all(|c| c.is_ascii_lowercase() || *c == b'_' || *c == b'-');
     let plain_number = v.iter().all(|c| c.is_ascii_digit() || *c == b'.');
     !(plain_word || plain_number) || v.len() >= 20
 }
@@ -90,7 +109,9 @@ pub fn looks_stored(v: &[u8]) -> bool {
 
 /// PHP's `ltrim` set: `" \t\n\r\0\x0B"`.
 fn starts_like_json(v: &[u8]) -> bool {
-    let first = v.iter().find(|c| !matches!(**c, b' ' | b'\t' | b'\n' | b'\r' | 0 | 0x0b));
+    let first = v
+        .iter()
+        .find(|c| !matches!(**c, b' ' | b'\t' | b'\n' | b'\r' | 0 | 0x0b));
     matches!(first, Some(b'{' | b'['))
 }
 
@@ -130,6 +151,14 @@ pub struct Keys {
     pub exempt: Vec<String>,
 }
 
+/// The row a walk is in: its kind, its name, its place as written, and its source.
+struct Row<'r> {
+    kind: Kind,
+    name: &'r [u8],
+    at: &'r [u8],
+    source: usize,
+}
+
 struct Walk<'a> {
     exempt_list: &'a [NotFrom],
     found: Vec<Found>,
@@ -144,7 +173,10 @@ impl Walk<'_> {
         if self.found.iter().any(|f| f.value == *v) {
             return;
         }
-        self.found.push(Found { at: names::row_name(at), value: v.clone() });
+        self.found.push(Found {
+            at: names::row_name(at),
+            value: v.clone(),
+        });
         self.from.push(source);
     }
 
@@ -157,11 +189,11 @@ impl Walk<'_> {
     }
 
     /// keys.php's `k_walk`, on a tree PHP opened.
-    fn walk(&mut self, kind: Kind, name: &[u8], at: &[u8], node: &Node, hit: bool, path: &str, source: usize) -> bool {
+    fn walk(&mut self, row: &Row<'_>, node: &Node, hit: bool, path: &str) -> bool {
         match node {
             Node::Text(v) => {
                 if hit && k_like(v.expose()) {
-                    self.out(at, v, source);
+                    self.out(row.at, v, row.source);
                     return true;
                 }
                 false
@@ -175,7 +207,8 @@ impl Walk<'_> {
                         Key::Name(s) => {
                             let b = s.expose();
                             if (1..=40).contains(&b.len())
-                                && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
+                                && b.iter()
+                                    .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
                             {
                                 String::from_utf8(b.to_vec()).unwrap_or_default()
                             } else {
@@ -183,18 +216,23 @@ impl Walk<'_> {
                             }
                         }
                     };
-                    let p = if path.is_empty() { seg } else { format!("{path}.{seg}") };
+                    let p = if path.is_empty() {
+                        seg
+                    } else {
+                        format!("{path}.{seg}")
+                    };
                     let h = hit || matches!(k, Key::Name(s) if k_name(s.expose()));
                     if let Node::Text(s) = w {
                         let plain = !looks_stored(s.expose()) && !starts_like_json(s.expose());
-                        if plain && self.exempted(kind, name, &p) {
+                        if plain && self.exempted(row.kind, row.name, &p) {
                             if h && k_like(s.expose()) {
-                                self.exempt.insert(format!("{} {p}", names::row_name(at)));
+                                self.exempt
+                                    .insert(format!("{} {p}", names::row_name(row.at)));
                             }
                             continue;
                         }
                     }
-                    got = self.walk(kind, name, at, w, h, &p, source) || got;
+                    got = self.walk(row, w, h, &p) || got;
                 }
                 got
             }
@@ -202,7 +240,10 @@ impl Walk<'_> {
     }
 }
 
-fn b64_field(o: &serde_json::Map<alloc::string::String, Value>, k: &str) -> Result<Secret, &'static str> {
+fn b64_field(
+    o: &serde_json::Map<alloc::string::String, Value>,
+    k: &str,
+) -> Result<Secret, &'static str> {
     let s = o.get(k).and_then(Value::as_str).ok_or("keys_do_not_read")?;
     b64::decode(s.as_bytes())
         .map(Secret::new)
@@ -292,7 +333,13 @@ pub fn read(lines: &str, list: &List) -> Result<Keys, &'static str> {
             w.sources.push(raw);
             let source = w.sources.len() - 1;
             let hit = k_name(name.expose());
-            w.walk(kind, name.expose(), &at, &node, hit, "", source);
+            let row = Row {
+                kind,
+                name: name.expose(),
+                at: &at,
+                source,
+            };
+            w.walk(&row, &node, hit, "");
         } else if let Some(u) = o.get("users") {
             if phase == 0 || o.len() != 1 {
                 return Err("keys_do_not_read");
@@ -326,8 +373,14 @@ pub fn read(lines: &str, list: &List) -> Result<Keys, &'static str> {
     }
     // the same search must find every key where it came from (COPY r7 "blind-search")
     for (f, s) in w.found.iter().zip(&w.from) {
-        let source = w.sources.get(*s).ok_or("search_does_not_find_a_known_key")?;
-        if !needles(f.value.expose()).iter().any(|n| contains(source.expose(), n)) {
+        let source = w
+            .sources
+            .get(*s)
+            .ok_or("search_does_not_find_a_known_key")?;
+        if !needles(f.value.expose())
+            .iter()
+            .any(|n| contains(source.expose(), n))
+        {
             return Err("search_does_not_find_a_known_key");
         }
     }
@@ -463,13 +516,25 @@ pub fn needles(v: &[u8]) -> BTreeSet<Vec<u8>> {
         padded.extend_from_slice(v);
         let b = b64::encode(&padded);
         let from = [0, 2, 3][k];
-        let cut = if (k + v.len()) % 3 == 0 { 0 } else { 4 };
+        let cut = if (k + v.len()).is_multiple_of(3) {
+            0
+        } else {
+            4
+        };
         if b.len() < from + cut {
             continue;
         }
         let a = &b[from..b.len() - cut];
         if a.len() >= 8 {
-            out.insert(a.iter().map(|c| match c { b'+' => b'-', b'/' => b'_', c => *c }).collect());
+            out.insert(
+                a.iter()
+                    .map(|c| match c {
+                        b'+' => b'-',
+                        b'/' => b'_',
+                        c => *c,
+                    })
+                    .collect(),
+            );
             let mut s = Vec::with_capacity(a.len() + 4);
             for c in a {
                 if *c == b'/' {

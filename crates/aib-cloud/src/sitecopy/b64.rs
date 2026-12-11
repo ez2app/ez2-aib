@@ -11,7 +11,11 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 pub fn encode(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
         let idx = |s: u32| ALPHABET[((n >> s) & 63) as usize];
         out.push(idx(18));
@@ -36,7 +40,7 @@ fn value(c: u8) -> Option<u32> {
 
 /// `None`: not base64 as PHP writes it.
 pub fn decode(text: &[u8]) -> Option<Vec<u8>> {
-    if text.len() % 4 != 0 {
+    if !text.len().is_multiple_of(4) {
         return None;
     }
     let groups = text.len() / 4;
@@ -82,7 +86,16 @@ mod tests {
 
     #[test]
     fn base64_that_does_not_read_is_none() {
-        for bad in [&b"Zg="[..], b"Zg=a", b"Z===", b"Zh==", b"Zm9=", b"Zm9v\n", b"Zg==Zg==", b"Zm-v"] {
+        for bad in [
+            &b"Zg="[..],
+            b"Zg=a",
+            b"Z===",
+            b"Zh==",
+            b"Zm9=",
+            b"Zm9v\n",
+            b"Zg==Zg==",
+            b"Zm-v",
+        ] {
             assert_eq!(decode(bad), None, "{:?}", core::str::from_utf8(bad));
         }
     }
