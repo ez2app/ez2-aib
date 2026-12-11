@@ -1904,6 +1904,9 @@ fn let_go_answer(q: &Queue, by: &By, body: &Value, now: &str) -> Said {
     q.poke();
     q.settle(false).map_err(failed)?;
     let v = json!({ "let_go": row.id, "seat_id": row.seat, "item_id": row.task, "by": marker });
+    // The answer is kept under the key after the let_go's own transaction (afb95 3.4.5 N1): cut
+    // between the two, the same key sent again is 409 not_holding_now, not the kept answer. Still
+    // one let_go: the turn is gone, so nothing is let go twice.
     keep(&q.db, key, v)
 }
 
