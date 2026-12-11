@@ -2520,7 +2520,9 @@
     if (C.st === null) return '<div class="pvwarn">' + esc(C.msg || csT('readBad')) + '</div>';
     const st = C.st, dr = st.draft || {}, mine = csMine(), busy = !!C.busy, D = (on, t) => (busy || !on || !csCan(t) ? ' disabled' : '');
     const msg = C.msg ? `<div class="${C.bad ? 'pvwarn' : 'apin'} csmsg" role="status">${esc(C.msg)}</div>` : '';
-    const head = `<div class="cscard csrow"><div class="grow"><b>${esc(csT('nowShow'))}</b><span class="csbadge${mine ? ' u' : ''}">${esc(mine ? csT('mine', csVer(st.current)) : csT('builtinScr'))}</span>`
+    // 5b560 12-11:英文的兩顆鈕比較長,會把「Showing now」那欄擠成一字一行 ⇒ 只在英文時給字欄最小寬,鈕擠不下就換到下一行;中文版面不動
+    const csEn = typeof askLang === 'function' && askLang() === 'en';
+    const head = `<div class="cscard csrow${csEn ? ' csen' : ''}"><div class="grow"><b>${esc(csT('nowShow'))}</b><span class="csbadge${mine ? ' u' : ''}">${esc(mine ? csT('mine', csVer(st.current)) : csT('builtinScr'))}</span>`
       + `<div class="cssub">${mine && st.current_at ? esc(csT('changedAt', csTime(st.current_at))) : ''}${esc(csT('localOnly'))}</div></div>`
       + `<button type="button" class="k" data-cs="look-builtin">${esc(csT('lookBuiltin'))}</button><button type="button" class="k" data-cs="builtin"${D(mine, 'web_restore')}>${esc(csT('toBuiltin'))}</button></div>`;
     const one = `<div class="cscard"><b>${esc(csT('s1'))}</b><div class="cssub">${esc(csT('s1sub'))}</div>`
