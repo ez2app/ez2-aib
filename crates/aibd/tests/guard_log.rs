@@ -119,7 +119,11 @@ async fn logs_never_contain_token_raw_method_path_or_query() {
         ("get", "/api/v1/health".to_string(), false),
         // 自訂畫面 (afb95 r4 N2): a preview code or token in a URL is refused and never logged
         ("GET", format!("/api/v1/seats?look={PV}"), true),
-        ("GET", format!("/api/v1/web/preview/redeem?code={PV}"), false),
+        (
+            "GET",
+            format!("/api/v1/web/preview/redeem?code={PV}"),
+            false,
+        ),
         ("GET", format!("/?look=draft&c={PV}"), false),
         ("GET", format!("/api/v1/{PV}"), true),
     ];
@@ -187,7 +191,10 @@ async fn logs_never_contain_token_raw_method_path_or_query() {
         "raw unknown path in log:\n{log}"
     );
     assert!(!log.contains("cursor=0"), "query in log:\n{log}");
-    assert!(!log.contains("aibpv_"), "reason: preview_code_in_log\n{log}");
+    assert!(
+        !log.contains("aibpv_"),
+        "reason: preview_code_in_log\n{log}"
+    );
     assert!(
         log.lines()
             .any(|l| l.contains("\"path\":\"/api/v1/seats\"")

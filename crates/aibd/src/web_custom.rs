@@ -162,7 +162,10 @@ pub fn iso(secs: u64) -> String {
 
 /// When `dir/user.css` was last written (ISO), if it is there.
 fn written_at(dir: &Path) -> Option<String> {
-    let t = std::fs::symlink_metadata(dir.join(NAME)).ok()?.modified().ok()?;
+    let t = std::fs::symlink_metadata(dir.join(NAME))
+        .ok()?
+        .modified()
+        .ok()?;
     Some(iso(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()))
 }
 
@@ -408,7 +411,9 @@ pub async fn act(data: PathBuf, body: Value) -> (axum::http::StatusCode, Value) 
             APPLY => apply(&d, now),
             DISCARD => discard(&d, now),
             RESTORE => match to.as_deref() {
-                Some(t) if !t.is_empty() && !t.contains(['/', '\\', '\0']) && t != "." && t != ".." => {
+                Some(t)
+                    if !t.is_empty() && !t.contains(['/', '\\', '\0']) && t != "." && t != ".." =>
+                {
                     restore(&d, t, now)
                 }
                 _ => Err("web_unknown_version"),
@@ -457,12 +462,17 @@ mod tests {
         for root in [&d.live, &d.draft, &d.versions] {
             let mut stack = vec![root.clone()];
             while let Some(p) = stack.pop() {
-                let Ok(rd) = std::fs::read_dir(&p) else { continue };
+                let Ok(rd) = std::fs::read_dir(&p) else {
+                    continue;
+                };
                 for e in rd.flatten() {
                     if e.path().is_dir() {
                         stack.push(e.path());
                     } else {
-                        out.push((e.path().display().to_string(), std::fs::read(e.path()).unwrap()));
+                        out.push((
+                            e.path().display().to_string(),
+                            std::fs::read(e.path()).unwrap(),
+                        ));
                     }
                 }
             }
@@ -487,16 +497,29 @@ mod tests {
             assert!(!css_ok(bad.as_bytes()), "reason: served {bad}");
         }
         // a backslash outside an at-rule's name, and an at-rule that is neither: served
-        assert!(css_ok(br#"a::before{content:"\201C"}"#), "reason: escape_in_text_refused");
-        assert!(css_ok(b"@media (min-width:1px){a{color:red}}"), "reason: media_refused");
+        assert!(
+            css_ok(br#"a::before{content:"\201C"}"#),
+            "reason: escape_in_text_refused"
+        );
+        assert!(
+            css_ok(b"@media (min-width:1px){a{color:red}}"),
+            "reason: media_refused"
+        );
         // a comment splits an at-rule's name: no at-rule, served
         assert!(css_ok(b"@im/**/port 'x';"), "reason: comment_split_refused");
-        assert!(!css_ok(&vec![b' '; MAX_CSS as usize + 1]), "reason: too_long_served");
+        assert!(
+            !css_ok(&vec![b' '; MAX_CSS as usize + 1]),
+            "reason: too_long_served"
+        );
         let (_t, d) = dirs();
         put(&d.live, "@import 'x';");
         assert!(served(&d.live).is_empty(), "reason: import_served");
         put(&d.live, "body{color:red}");
-        assert_eq!(served(&d.live), b"body{color:red}", "reason: plain_not_served");
+        assert_eq!(
+            served(&d.live),
+            b"body{color:red}",
+            "reason: plain_not_served"
+        );
     }
 
     #[test]
@@ -506,18 +529,23 @@ mod tests {
         put(&d.draft, "b{}");
         let before = files(&d);
         let s = apply(&d, 1_765_430_000).unwrap();
-        assert_eq!(std::fs::read(d.live.join(NAME)).unwrap(), b"b{}", "reason: not_applied");
+        assert_eq!(
+            std::fs::read(d.live.join(NAME)).unwrap(),
+            b"b{}",
+            "reason: not_applied"
+        );
         let after = files(&d);
         for (p, b) in &before {
-            // a file that was there is there, or its bytes are kept in a version
-            assert!(
-                after.iter().any(|(q, c)| q == p || c == b),
-                "reason: lost {p}"
-            );
+            // every style that was there is still there somewhere, its bytes whole (the path
+            // alone is no proof: the style in use keeps its path with other bytes)
+            assert!(after.iter().any(|(_, c)| c == b), "reason: lost {p}");
         }
         let names: Vec<String> = kept(&d).into_iter().map(|k| k.name).collect();
         assert_eq!(names.len(), 2, "reason: kept {names:?}");
-        assert!(names.iter().all(|n| n.starts_with('v')), "reason: kind {names:?}");
+        assert!(
+            names.iter().all(|n| n.starts_with('v')),
+            "reason: kind {names:?}"
+        );
         assert_eq!(s["current"], "user");
         assert_eq!(s["draft"]["differs"], false, "reason: draft_differs");
     }
@@ -534,7 +562,10 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), k.len(), "reason: name_taken_twice");
         let ns: Vec<u64> = k.iter().map(|k| k.n).collect();
-        assert!(ns.windows(2).all(|w| w[0] < w[1]), "reason: number_again {ns:?}");
+        assert!(
+            ns.windows(2).all(|w| w[0] < w[1]),
+            "reason: number_again {ns:?}"
+        );
         assert_eq!(k.len(), 3, "reason: kept {k:?}");
     }
 
@@ -544,11 +575,20 @@ mod tests {
         put(&d.live, "a{}");
         put(&d.draft, "ai{}");
         discard(&d, 1_765_430_000).unwrap();
-        assert_eq!(std::fs::read(d.draft.join(NAME)).unwrap(), b"a{}", "reason: draft_not_back");
-        assert_eq!(std::fs::read(d.live.join(NAME)).unwrap(), b"a{}", "reason: live_changed");
+        assert_eq!(
+            std::fs::read(d.draft.join(NAME)).unwrap(),
+            b"a{}",
+            "reason: draft_not_back"
+        );
+        assert_eq!(
+            std::fs::read(d.live.join(NAME)).unwrap(),
+            b"a{}",
+            "reason: live_changed"
+        );
         let k = kept(&d);
         assert!(
-            k.iter().any(|k| k.name.starts_with("unapplied-") && k.sha == sha16(b"ai{}")),
+            k.iter()
+                .any(|k| k.name.starts_with("unapplied-") && k.sha == sha16(b"ai{}")),
             "reason: draft_lost {k:?}"
         );
     }
@@ -560,8 +600,15 @@ mod tests {
         let s = restore(&d, "builtin", 1_765_430_000).unwrap();
         assert!(!d.live.join(NAME).exists(), "reason: still_in_use");
         assert_eq!(s["current"], "builtin");
-        assert!(s["current_aib"].is_null(), "reason: builtin_has_a_build {s}");
-        assert_eq!(s["aib_now"], crate::static_files::BUILD, "reason: aib_now_other");
+        assert!(
+            s["current_aib"].is_null(),
+            "reason: builtin_has_a_build {s}"
+        );
+        assert_eq!(
+            s["aib_now"],
+            crate::static_files::BUILD,
+            "reason: aib_now_other"
+        );
         let v = kept(&d)
             .into_iter()
             .find(|k| k.name.starts_with('v'))
@@ -612,7 +659,11 @@ mod tests {
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(live, vec![NAME.to_owned()], "reason: folder_copied {live:?}");
+        assert_eq!(
+            live,
+            vec![NAME.to_owned()],
+            "reason: folder_copied {live:?}"
+        );
         // a user.css that is a link out of its folder is not read
         let outside = t.path().join("secret.txt");
         std::fs::write(&outside, "body{}").unwrap();

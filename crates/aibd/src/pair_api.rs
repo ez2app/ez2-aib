@@ -1014,8 +1014,16 @@ mod tests {
         assert!(body(exchange_page("c", true)).contains("location.replace('/')"));
         assert!(body(already_page(false)).contains("location.replace('/')"));
         // with a user folder page possible, a built-in pairing goes under /__builtin/
-        assert_eq!(home_for(false, true), BUILTIN_HOME, "reason: built_in_pairing_at_root");
+        assert_eq!(
+            home_for(false, true),
+            BUILTIN_HOME,
+            "reason: built_in_pairing_at_root"
+        );
         assert_eq!(home_for(true, true), "/");
-        assert_eq!(home_for(false, false), "/", "reason: whole_page_off_still_builtin");
+        assert_eq!(
+            home_for(false, false),
+            "/",
+            "reason: whole_page_off_still_builtin"
+        );
     }
 }

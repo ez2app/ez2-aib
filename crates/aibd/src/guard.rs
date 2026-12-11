@@ -681,14 +681,15 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     // 自訂畫面「看改好的」: a preview token reads (GET outside pairing) and sends `web_state`
     // through act (the act handler takes nothing else); it ends with the pairing that opened it
     if let Some((digest, parent)) = crate::web_preview::token(presented) {
-        if !cfg.pairing.access_digest(parent).is_some_and(|p| p.confirmed) {
+        if !cfg
+            .pairing
+            .access_digest(parent)
+            .is_some_and(|p| p.confirmed)
+        {
             return Err((ErrorCode::Unauthorized, "wrong token"));
         }
         if !preview_may(req.method(), path) {
-            return Err((
-                ErrorCode::PageWriteNotAllowed,
-                "a preview only reads",
-            ));
+            return Err((ErrorCode::PageWriteNotAllowed, "a preview only reads"));
         }
         return Ok(Caller::Page(crate::pairing::PageAccess {
             digest,
@@ -748,7 +749,12 @@ mod tests {
         ] {
             assert!(preview_may_not_read(p), "reason: preview_reads {p}");
         }
-        for p in ["/api/v1/seats", "/api/v1/seats/s1/tree", "/api/v1/tree", "/api/v1/now"] {
+        for p in [
+            "/api/v1/seats",
+            "/api/v1/seats/s1/tree",
+            "/api/v1/tree",
+            "/api/v1/now",
+        ] {
             assert!(!preview_may_not_read(p), "reason: preview_cannot_read {p}");
         }
         assert!(preview_may(&Method::GET, "/api/v1/seats"));
@@ -763,7 +769,10 @@ mod tests {
             assert!(!preview_may(&m, p), "reason: preview_reaches {m} {p}");
         }
         assert!(preview_in_url("/api/v1/seats", Some("t=aibpv_x")));
-        assert!(preview_in_url("/x/aibpv%5Fy", None), "reason: decoded_once_missed");
+        assert!(
+            preview_in_url("/x/aibpv%5Fy", None),
+            "reason: decoded_once_missed"
+        );
         assert!(!preview_in_url("/api/v1/seats", Some("t=1")));
     }
 

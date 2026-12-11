@@ -94,7 +94,10 @@ pub fn set_user_dir(dir: std::path::PathBuf) {
 
 /// The data folder (the user's page folder's parent), once the server set it.
 pub fn data_dir() -> Option<std::path::PathBuf> {
-    USER_DIR.get().and_then(|d| d.parent()).map(std::path::Path::to_path_buf)
+    USER_DIR
+        .get()
+        .and_then(|d| d.parent())
+        .map(std::path::Path::to_path_buf)
 }
 
 /// 自訂畫面 甲: `GET /user.css` (the style in use) and `/user-draft.css` (the draft, for the

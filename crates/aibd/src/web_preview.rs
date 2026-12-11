@@ -152,7 +152,8 @@ static BOOK: Mutex<Book> = Mutex::new(Book {
 });
 
 fn book() -> std::sync::MutexGuard<'static, Book> {
-    BOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    BOOK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A new code for `parent` (the act `web_preview`).
@@ -172,7 +173,10 @@ pub fn in_url(part: &str) -> bool {
 
 /// `POST /api/v1/web/preview/redeem`: a form `code=<code>` from our own origin (the guard
 /// checks the origin); `{token, expires_at}`, or one refusal for every failure.
-pub async fn redeem(headers: axum::http::HeaderMap, body: axum::body::Body) -> axum::response::Response {
+pub async fn redeem(
+    headers: axum::http::HeaderMap,
+    body: axum::body::Body,
+) -> axum::response::Response {
     use axum::http::{header, StatusCode};
     use axum::response::IntoResponse;
     let failed = || {
@@ -186,7 +190,10 @@ pub async fn redeem(headers: axum::http::HeaderMap, body: axum::body::Body) -> a
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.split(';').next())
-        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/x-www-form-urlencoded"));
+        .is_some_and(|m| {
+            m.trim()
+                .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        });
     if !form {
         return failed();
     }
@@ -197,7 +204,9 @@ pub async fn redeem(headers: axum::http::HeaderMap, body: axum::body::Body) -> a
         .ok()
         .and_then(|s| s.trim().strip_prefix("code="))
         .filter(|c| {
-            c.len() < 128 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            c.len() < 128
+                && c.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         })
     else {
         return failed();
@@ -236,12 +245,23 @@ mod tests {
         let mut b = Book::default();
         let t0 = Instant::now();
         let (code, _) = b.new_code(P, t0).unwrap();
-        assert!(b.redeem(&code, t0 + CODE_LIFE).is_none(), "reason: late_code_taken");
+        assert!(
+            b.redeem(&code, t0 + CODE_LIFE).is_none(),
+            "reason: late_code_taken"
+        );
         let (code, _) = b.new_code(P, t0).unwrap();
-        let (tok, _) = b.redeem(&code, t0 + CODE_LIFE - Duration::from_secs(1)).unwrap();
+        let (tok, _) = b
+            .redeem(&code, t0 + CODE_LIFE - Duration::from_secs(1))
+            .unwrap();
         // (a look purges what ended: the earlier time first)
-        assert!(b.token(&tok, t0 + TOKEN_LIFE).is_some(), "reason: token_ends_early");
-        assert!(b.token(&tok, t0 + CODE_LIFE + TOKEN_LIFE).is_none(), "reason: late_token_reads");
+        assert!(
+            b.token(&tok, t0 + TOKEN_LIFE).is_some(),
+            "reason: token_ends_early"
+        );
+        assert!(
+            b.token(&tok, t0 + CODE_LIFE + TOKEN_LIFE).is_none(),
+            "reason: late_token_reads"
+        );
     }
 
     #[test]
@@ -250,7 +270,10 @@ mod tests {
         let t0 = Instant::now();
         let (code, _) = b.new_code(P, t0).unwrap();
         assert!(b.redeem("aibpv_wrong", t0).is_none());
-        assert!(b.redeem(&code, t0).is_some(), "reason: wrong_try_ate_the_code");
+        assert!(
+            b.redeem(&code, t0).is_some(),
+            "reason: wrong_try_ate_the_code"
+        );
         // a code is no token
         let (code2, _) = b.new_code(P, t0).unwrap();
         assert!(b.token(&code2, t0).is_none(), "reason: code_reads");
@@ -264,6 +287,9 @@ mod tests {
         for _ in 0..MAX_LIVE {
             b.new_code(P, t0).unwrap();
         }
-        assert!(b.redeem(&first, t0).is_none(), "reason: ninth_kept_the_first");
+        assert!(
+            b.redeem(&first, t0).is_none(),
+            "reason: ninth_kept_the_first"
+        );
     }
 }

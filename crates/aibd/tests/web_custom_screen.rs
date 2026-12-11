@@ -36,21 +36,35 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
     // nothing yet: the built-in look, an empty style
     let r = act(&d, Some(&page), json!({"type": "web_state"})).await;
     assert_eq!(r.code, 200, "reason: state_refused {}", r.body);
-    assert_eq!(r.json["current"], "builtin", "reason: not_builtin {}", r.body);
+    assert_eq!(
+        r.json["current"], "builtin",
+        "reason: not_builtin {}",
+        r.body
+    );
     let r = d.call("GET", "/user.css", None, None).await;
     assert_eq!(r.code, 200, "reason: style_route {}", r.body);
     assert!(r.body.is_empty(), "reason: style_not_empty");
 
     // a draft, seen at its own name and not at the style in use
     put(&data.join("web-draft"), "body{--bg:#012}");
-    assert_eq!(d.call("GET", "/user-draft.css", None, None).await.body, "body{--bg:#012}");
-    assert!(d.call("GET", "/user.css", None, None).await.body.is_empty(), "reason: draft_in_use");
+    assert_eq!(
+        d.call("GET", "/user-draft.css", None, None).await.body,
+        "body{--bg:#012}"
+    );
+    assert!(
+        d.call("GET", "/user.css", None, None).await.body.is_empty(),
+        "reason: draft_in_use"
+    );
 
     // a user folder page, a seat and the start-up token may not apply it
     let user = d.page_form(true, "&to=user").await;
     let (seat, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
     let ts = aibd::seat_token::tokens().issue(&seat).unwrap();
-    for (who, cred) in [("user_page", Some(user.as_str())), ("seat", Some(ts.as_str())), ("startup", None)] {
+    for (who, cred) in [
+        ("user_page", Some(user.as_str())),
+        ("seat", Some(ts.as_str())),
+        ("startup", None),
+    ] {
         for kind in ["web_state", "web_apply", "web_discard", "web_preview"] {
             let r = act(&d, cred, json!({"type": kind})).await;
             assert_eq!(r.code, 403, "reason: {who}_{kind}_not_refused {}", r.body);
@@ -58,26 +72,47 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
         let r = act(&d, cred, json!({"type": "web_restore", "to": "builtin"})).await;
         assert_eq!(r.code, 403, "reason: {who}_restore_not_refused {}", r.body);
     }
-    assert!(d.call("GET", "/user.css", None, None).await.body.is_empty(), "reason: applied_by_other");
+    assert!(
+        d.call("GET", "/user.css", None, None).await.body.is_empty(),
+        "reason: applied_by_other"
+    );
 
     // the built-in page applies it: in use, kept, and web_source stays builtin
     let r = act(&d, Some(&page), json!({"type": "web_apply"})).await;
     assert_eq!(r.code, 200, "reason: apply_refused {}", r.body);
-    assert_eq!(d.call("GET", "/user.css", None, None).await.body, "body{--bg:#012}");
+    assert_eq!(
+        d.call("GET", "/user.css", None, None).await.body,
+        "body{--bg:#012}"
+    );
     let h = d.call("GET", "/api/v1/health", None, None).await;
-    assert_ne!(h.json["web_source"], "user", "reason: style_made_user_page {}", h.body);
+    assert_ne!(
+        h.json["web_source"], "user",
+        "reason: style_made_user_page {}",
+        h.body
+    );
 
     // /__builtin/ never names the user's style
     let b = d.call("GET", "/__builtin/", None, None).await;
-    assert!(!b.body.contains("user.css"), "reason: builtin_loads_user_style");
+    assert!(
+        !b.body.contains("user.css"),
+        "reason: builtin_loads_user_style"
+    );
 
     // a style with an import is not served; the built-in look
     put(&data.join("web"), "@import url(/x.css); body{}");
-    assert!(d.call("GET", "/user.css", None, None).await.body.is_empty(), "reason: import_served");
+    assert!(
+        d.call("GET", "/user.css", None, None).await.body.is_empty(),
+        "reason: import_served"
+    );
     put(&data.join("web"), "body{--bg:#012}");
 
     // back to the built-in look: the style is moved aside, not removed, and can come back
-    let r = act(&d, Some(&page), json!({"type": "web_restore", "to": "builtin"})).await;
+    let r = act(
+        &d,
+        Some(&page),
+        json!({"type": "web_restore", "to": "builtin"}),
+    )
+    .await;
     assert_eq!(r.code, 200, "reason: builtin_refused {}", r.body);
     assert!(!data.join("web/user.css").exists(), "reason: still_in_use");
     let v = r.json["versions"]
@@ -91,15 +126,26 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
         .to_owned();
     let r = act(&d, Some(&page), json!({"type": "web_restore", "to": v})).await;
     assert_eq!(r.code, 200, "reason: restore_refused {}", r.body);
-    assert_eq!(d.call("GET", "/user.css", None, None).await.body, "body{--bg:#012}");
-    let r = act(&d, Some(&page), json!({"type": "web_restore", "to": "../web"})).await;
+    assert_eq!(
+        d.call("GET", "/user.css", None, None).await.body,
+        "body{--bg:#012}"
+    );
+    let r = act(
+        &d,
+        Some(&page),
+        json!({"type": "web_restore", "to": "../web"}),
+    )
+    .await;
     assert_eq!(r.code, 404, "reason: path_taken {}", r.body);
 
     // the whole page is off (5b560 12:3x): nothing else of web/ is served
     std::fs::write(data.join("web/index.html"), "<p>mine</p>").unwrap();
     std::fs::write(data.join("web/mine.js"), "mine()").unwrap();
     let root = d.call("GET", "/", None, None).await;
-    assert!(!root.body.contains("<p>mine</p>"), "reason: whole_page_served");
+    assert!(
+        !root.body.contains("<p>mine</p>"),
+        "reason: whole_page_served"
+    );
     let js = d.call("GET", "/mine.js", None, None).await;
     assert!(!js.body.contains("mine()"), "reason: user_file_served");
     std::fs::remove_file(data.join("web/index.html")).unwrap();
@@ -110,13 +156,21 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
     assert_eq!(r.code, 200, "reason: preview_refused {}", r.body);
     let code = r.json["code"].as_str().unwrap().to_owned();
     let r = d
-        .form("/api/v1/web/preview/redeem", &format!("code={code}"), Some("http://evil.example"))
+        .form(
+            "/api/v1/web/preview/redeem",
+            &format!("code={code}"),
+            Some("http://evil.example"),
+        )
         .await;
     assert_ne!(r.code, 200, "reason: foreign_origin_redeemed {}", r.body);
-    let r = d.form("/api/v1/web/preview/redeem", &format!("code={code}"), None).await;
+    let r = d
+        .form("/api/v1/web/preview/redeem", &format!("code={code}"), None)
+        .await;
     assert_eq!(r.code, 200, "reason: code_not_taken {}", r.body);
     let tok = r.json["token"].as_str().unwrap().to_owned();
-    let r = d.form("/api/v1/web/preview/redeem", &format!("code={code}"), None).await;
+    let r = d
+        .form("/api/v1/web/preview/redeem", &format!("code={code}"), None)
+        .await;
     assert_eq!(r.code, 401, "reason: code_taken_twice {}", r.body);
     // it reads the real data and the style's state
     let r = d.call("GET", "/api/v1/seats", Some(&tok), None).await;
@@ -146,10 +200,14 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
         assert_eq!(r.code, 403, "reason: preview_reached {m} {p} {}", r.body);
     }
     // never in a URL
-    let r = d.call("GET", &format!("/api/v1/seats?t={tok}"), Some(&tok), None).await;
+    let r = d
+        .call("GET", &format!("/api/v1/seats?t={tok}"), Some(&tok), None)
+        .await;
     assert_eq!(r.code, 400, "reason: token_in_url_taken {}", r.body);
     // it ends with the pairing that opened it
-    let r = d.call("POST", "/api/v1/pair/revoke", Some(&page), None).await;
+    let r = d
+        .call("POST", "/api/v1/pair/revoke", Some(&page), None)
+        .await;
     assert!(r.code < 300, "reason: revoke_refused {}", r.body);
     let r = d.call("GET", "/api/v1/seats", Some(&tok), None).await;
     assert_eq!(r.code, 401, "reason: preview_outlives_pairing {}", r.body);
