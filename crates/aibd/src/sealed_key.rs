@@ -381,13 +381,65 @@ impl KeyTool for SshKeygen {
 /// Whether this machine can seal a new key now ([`this_sealer`]): asked before the owner is, so
 /// no fingerprint is asked for a key that cannot be made.
 pub fn sealer_ready() -> bool {
+    // the Mac sealer is in (aib-sys P6 / P7); on once its Secure Enclave run (T10) and the
+    // locked-screen run (PLAN §160) have passed on a real Mac
     false
 }
 
-/// This machine's sealer. Until the Secure Enclave seal (aib-sys) and DPAPI have run for real,
-/// none: a new key is refused (`sealer_unavailable`, the page's 501), never made plain.
+/// This machine's sealer: the Secure Enclave on a Mac ([`MacSealer`]); none elsewhere until
+/// DPAPI has run for real (a new key is refused, `sealer_unavailable`, the page's 501, never
+/// made plain).
 pub fn this_sealer() -> Box<dyn Sealer + Send + Sync> {
-    Box::new(NoSealer)
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(MacSealer)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Box::new(NoSealer)
+    }
+}
+
+/// The seal file's `alg` for a Secure Enclave seal.
+pub const ALG_SE: &str = "se-p256-ecies-aesgcm";
+
+/// The Secure Enclave sealer: one sealer key per seal (no window, opens on a locked screen
+/// after the first unlock; aib-sys P6 / P7), its blob and public half in the seal file.
+#[cfg(target_os = "macos")]
+pub struct MacSealer;
+
+#[cfg(target_os = "macos")]
+impl Sealer for MacSealer {
+    fn seal(&self, secret: &[u8]) -> Result<SealFile, &'static str> {
+        use aib_sys::presence_macos as se;
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let (blob, public) = se::create_sealer().map_err(|_| "seal_failed")?;
+        let sealed = se::seal(&public, secret).map_err(|_| "seal_failed")?;
+        Ok(SealFile {
+            v: SEAL_V,
+            alg: ALG_SE.into(),
+            se_blob: Some(b64.encode(blob)),
+            se_pub: Some(b64.encode(public)),
+            sealed: b64.encode(sealed),
+        })
+    }
+
+    fn unseal(&self, f: &SealFile) -> Result<Zeroizing<Vec<u8>>, &'static str> {
+        use aib_sys::presence_macos as se;
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        if f.alg != ALG_SE {
+            return Err("unseal_failed");
+        }
+        let blob = b64
+            .decode(f.se_blob.as_deref().ok_or("unseal_failed")?)
+            .map_err(|_| "unseal_failed")?;
+        let sealed = b64.decode(&f.sealed).map_err(|_| "unseal_failed")?;
+        se::unseal(&blob, &sealed)
+            .map(Zeroizing::new)
+            .map_err(|_| "unseal_failed")
+    }
 }
 
 /// The sealer of a machine that has none yet: seals nothing, opens nothing.
