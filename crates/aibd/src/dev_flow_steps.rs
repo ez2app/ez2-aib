@@ -70,7 +70,7 @@ use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
     ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra, TicketKind, TicketRow,
-    UnitGate, BUILTIN_GENERAL, RULEBOOK_GENERAL,
+    UnitGate, WaitRow, BUILTIN_GENERAL, RULEBOOK_GENERAL,
 };
 use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
@@ -447,6 +447,8 @@ pub struct After {
     to_kind: String,
     /// The seat that works the cell the step moves to (3.2.3: told when it is `lookback`).
     seat: Option<String>,
+    /// The wait of 等你 the ticket brought ([`TicketExtra::wait`]): its event, when it was new.
+    wait: Option<String>,
 }
 
 /// What a ticket brings into its transaction ([`TicketExtra`]: the act adds a claim's need),
@@ -985,18 +987,23 @@ impl Steps {
         after: Option<String>,
         gate: Option<UnitGate>,
     ) -> Result<Prepared, Stop> {
-        // FLOW 6.2.1 / 6.2.3: a wait of 等你 holds this move first; the ticket is filed
-        let held = match &mv {
+        // FLOW 6.2.1 / 6.2.3: a wait of 等你 holds this move first, written with the ticket (R10)
+        let wait = match &mv {
             Some(m) => self.four_held(f, &check, m)?,
-            None => false,
+            None => None,
+        };
+        let held = wait.is_some();
+        let mut out = After {
+            wait: wait.as_ref().map(|w| w.id.clone()),
+            ..After::default()
         };
         let mut extra = TicketExtra {
             need: None,
             check: Some(check),
             step: None,
             review: ReviewOf::Done,
+            wait,
         };
-        let mut out = After::default();
         if let Some(m) = mv {
             if !held && self.go(&f.item.id, &m)? {
                 let planned = self.plan(&f.item.id, &m);
@@ -1027,6 +1034,7 @@ impl Steps {
                     seat: Some(m.seat.clone()),
                     from_kind: m.from_kind,
                     to_kind: m.to_kind,
+                    wait: None,
                 };
             }
         }
@@ -1034,9 +1042,15 @@ impl Steps {
     }
 
     /// FLOW 6.2.1 and 6.2.3 (做法 r2 §1, §3): the usage limit reached, or a small task grown
-    /// past the fast lane, holds the move (`true`); its wait is in 等你, written before the
-    /// ticket (a new row journaled). The answer moves it ([`Steps::move_held`]).
-    fn four_held(&self, f: &Filing<'_>, check: &NewCheck, m: &Move) -> Result<bool, Stop> {
+    /// past the fast lane, holds the move (the wait); the wait is written in the ticket's own
+    /// transaction (R10: no wait without its ticket), its event once the ticket is filed
+    /// ([`Steps::filed`]). The answer moves it ([`Steps::move_held`]).
+    fn four_held(
+        &self,
+        f: &Filing<'_>,
+        check: &NewCheck,
+        m: &Move,
+    ) -> Result<Option<WaitRow>, Stop> {
         let step = Step {
             item: f.item.id.clone(),
             who: who_of(&m.seat),
@@ -1053,16 +1067,7 @@ impl Steps {
             claim,
         };
         let inspect = &*self.inspect;
-        let held = four::hold_before_step(&self.db, inspect, f.item, &step, &seen, f.now);
-        match rd(held)? {
-            Some((w, new)) => {
-                if new {
-                    crate::dev_flow::journal_new(&self.db, &self.store, FlowTable::Waits, &w.id);
-                }
-                Ok(true)
-            }
-            None => Ok(false),
-        }
+        rd(four::hold_before_step(&self.db, inspect, f.item, &step, &seen, f.now))
     }
 
     /// A ticket read and filled in, its move planned (see the module text). Nothing is written
@@ -1570,6 +1575,17 @@ impl Steps {
 
     /// [`Steps::filed`]; `calls` false for the person's own step back (§E tells the writer).
     fn written(&self, after: After, calls: bool) {
+        // the wait the ticket brought: its row is there when it was new (the same words asked
+        // again kept the older row, journaled when it was written)
+        if let Some(id) = &after.wait {
+            match self.db.wait_by_id(id) {
+                Ok(Some(_)) => {
+                    crate::dev_flow::journal_new(&self.db, &self.store, FlowTable::Waits, id);
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(error = %e, "dev-flow: the wait not read for its event"),
+            }
+        }
         let Some(step) = after.step else {
             return;
         };
@@ -2027,6 +2043,7 @@ impl Steps {
             from_kind: m.from_kind,
             to_kind: m.to_kind,
             seat: (!seat.is_empty()).then(|| seat.to_owned()),
+            wait: None,
         };
         self.written(after, calls);
         Ok(true)

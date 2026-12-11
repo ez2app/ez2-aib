@@ -261,6 +261,29 @@ fn new_id(prefix: &str) -> aib_store::Result<String> {
     crate::sessions::new_id(prefix).map_err(|_| StoreError::Invalid("no id"))
 }
 
+/// A question for 等你, not written yet (a fresh id).
+fn wait_row(
+    item: &ItemRow,
+    kind: &str,
+    key: String,
+    content: &Value,
+    step: Option<&Step>,
+    now: &str,
+) -> aib_store::Result<WaitRow> {
+    let text = content.to_string();
+    Ok(WaitRow {
+        id: new_id(WAIT_ID_PREFIX)?,
+        project: item.project.clone(),
+        item: Some(item.id.clone()),
+        kind: kind.to_owned(),
+        key,
+        content_sha256: sha256_hex(&text),
+        content_json: text,
+        step_json: step.map(step_json),
+        made_at: now.to_owned(),
+    })
+}
+
 /// A question put in 等你 ([`FlowDb::put_wait`]: the same words asked again are the same row).
 pub(crate) fn put_wait(
     db: &FlowDb,
@@ -271,25 +294,14 @@ pub(crate) fn put_wait(
     step: Option<&Step>,
     now: &str,
 ) -> aib_store::Result<(WaitRow, bool)> {
-    let text = content.to_string();
-    let w = WaitRow {
-        id: new_id(WAIT_ID_PREFIX)?,
-        project: item.project.clone(),
-        item: Some(item.id.clone()),
-        kind: kind.to_owned(),
-        key,
-        content_sha256: sha256_hex(&text),
-        content_json: text,
-        step_json: step.map(step_json),
-        made_at: now.to_owned(),
-    };
-    db.put_wait(w)
+    db.put_wait(wait_row(item, kind, key, content, step, now)?)
 }
 
 /// Before a step moves (2.2's next cell, the ticket read and checked): the wait that holds it,
-/// written now (`true`: a new row, its event to journal), or none and the step goes. The usage
-/// limit first (the whole project), then 變大就停 (a small task still in 快速通道 that was not
-/// answered 照小事繼續). Only this task is held; every other moves on.
+/// or none and the step goes. Nothing is written here: the wait goes into the ticket's own
+/// transaction ([`aib_store::flow::TicketExtra::wait`], R10), so a ticket not filed leaves no
+/// wait behind. The usage limit first (the whole project), then 變大就停 (a small task still in
+/// 快速通道 that was not answered 照小事繼續). Only this task is held; every other moves on.
 pub(crate) fn hold_before_step(
     db: &FlowDb,
     inspect: &dyn Inspect,
@@ -297,7 +309,7 @@ pub(crate) fn hold_before_step(
     step: &Step,
     seen: &Seen,
     now: &str,
-) -> aib_store::Result<Option<(WaitRow, bool)>> {
+) -> aib_store::Result<Option<WaitRow>> {
     let Some(p) = db.project(&item.project)? else {
         return Ok(None);
     };
@@ -312,7 +324,7 @@ pub(crate) fn hold_before_step(
             "n": crate::dev_flow_split::cell_n(&step.from),
         });
         let key = format!("{WAIT_USAGE_LIMIT}:{}:{}", item.id, step.from);
-        let w = put_wait(db, item, WAIT_USAGE_LIMIT, key, &content, Some(step), now)?;
+        let w = wait_row(item, WAIT_USAGE_LIMIT, key, &content, Some(step), now)?;
         return Ok(Some(w));
     }
     if !db.is_small(&item.id)? || db.small_kept(&item.id)? {
@@ -332,7 +344,7 @@ pub(crate) fn hold_before_step(
     content["from"] = json!(step.from);
     content["to"] = json!(step.to);
     let key = format!("{WAIT_SMALL_GROWN}:{}", item.id);
-    let w = put_wait(db, item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?;
+    let w = wait_row(item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?;
     Ok(Some(w))
 }
 
@@ -946,7 +958,7 @@ mod tests {
     fn held(h: &Here, it: &ItemRow, files: usize, lines: Option<u64>) -> Option<WaitRow> {
         hold_before_step(&h.db, &Lines(lines), it, &step(&it.id), &seen(files), AT)
             .expect("hold")
-            .map(|(w, _)| w)
+            .map(|w| h.db.put_wait(w).expect("put").0)
     }
 
     fn answer(h: &Here, w: &WaitRow, answer: &str, sha: &str, k: &str) -> (StatusCode, Value) {
@@ -1170,18 +1182,28 @@ mod tests {
         assert!(not_rolling_back(&h.db, &it.id).is_ok(), "reason: lock_left");
     }
 
-    // DFF10 (6.2.1, 6.2.3, 6.2.2 §2.1) the step machine asks 等你 before the wait for space at
-    // every move, and takes no ticket while a rollback runs; merge back and naming a seat ask
+    // DFF10 (6.2.1, 6.2.3, 6.2.2 §2.1, R10) the step machine asks 等你 before the wait for
+    // space at every move, the wait going into the ticket's own transaction (nothing written
+    // before it), and takes no ticket while a rollback runs; merge back and naming a seat ask
     // the lock too
     #[test]
     fn the_step_machine_asks_the_four_before_a_move() {
         let steps = include_str!("dev_flow_steps.rs");
         let ready = steps.split_once("    fn ready(").map_or("", |(_, r)| r);
-        let ask = ready.find("let held = match &mv {");
+        let ask = ready.find("let wait = match &mv {");
         let go = ready.find("if !held && self.go(&f.item.id, &m)? {");
         assert!(
             ask.is_some() && go.is_some() && ask < go,
             "reason: a_move_not_held_by_a_wait"
+        );
+        let to_ticket = ready.find("            wait,\n        };");
+        assert!(to_ticket.is_some() && to_ticket < go, "reason: a_wait_not_the_tickets");
+        let src = include_str!("dev_flow_four.rs");
+        let hold = src.split_once("pub(crate) fn hold_before_step(").map_or("", |(_, r)| r);
+        let hold = hold.split_once("pub fn record_usage(").map_or("", |(h, _)| h);
+        assert!(
+            !hold.is_empty() && !hold.contains("put_wait(") && !steps.contains("put_wait("),
+            "reason: a_wait_written_before_its_ticket"
         );
         let lock = "if rd(self.db.rollback_running(&f.item.project))?.is_some() {\n            \
                     return Err(Stop::Flow(FlowRefused::RollbackRunning));";

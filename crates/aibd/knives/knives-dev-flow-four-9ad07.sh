@@ -203,6 +203,17 @@ kt '            FlowHead::Snapshot { n, .. } => format!("snapshot/{n}"),' \
    '            FlowHead::Snapshot { n, .. } => format!("heads/snapshot-{n}"),' \
    the_kept_heads_have_their_own_names_and_are_never_pushed
 
+# ---- R10: the wait that holds a move is its ticket's (one transaction) ----
+# DFF41 (DFF-S6) the wait is committed before the rest of its ticket is checked: a ticket whose
+# step moved leaves a wait behind
+ks '                put_wait_in(&tx, w)?;' \
+   $'                put_wait_in(&tx, w)?;\n                tx.commit()?;\n                return Ok(Wrote::New(row));' \
+   a_wait_is_written_with_its_ticket_or_not_at_all
+# DFF42 (DFF10) 變大就停 writes its wait at once, in a transaction of its own before the ticket's
+kq '    let w = wait_row(item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?;' \
+   '    let w = put_wait(db, item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?.0;' \
+   the_step_machine_asks_the_four_before_a_move
+
 # DFF0 the control: a change to a comment only must leave every test of the four green (R18)
 python3 -I - crates/aibd/src/dev_flow_four.rs <<'PY'
 import subprocess, sys

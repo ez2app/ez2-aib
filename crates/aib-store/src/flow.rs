@@ -2417,12 +2417,15 @@ pub struct ReviewCall {
 }
 
 /// What a ticket brings with it into its transaction (each may be none): a claim's disk space
-/// in bytes, AIB's own checks, and the step it moves.
+/// in bytes, AIB's own checks, the step it moves, and the wait of 等你 that holds its move.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TicketExtra {
     pub need: Option<i64>,
     pub check: Option<NewCheck>,
     pub step: Option<StepWrite>,
+    /// FLOW 6.2.1 / 6.2.3 (R10): the wait that holds the move, put as [`FlowDb::put_wait`] puts
+    /// it but in the ticket's transaction, so a ticket not filed leaves no wait behind.
+    pub wait: Option<WaitRow>,
     /// What a review ticket reviews (2.2: the cell the task is in says).
     pub review: ReviewOf,
 }
@@ -5971,6 +5974,10 @@ impl FlowDb {
                     params![row.id, row.item, ch.head, ch.about, ch.verdict, ch.checks, row.at],
                 )?;
             }
+            // FLOW 6.2 (R10): the wait that holds the move is the ticket's, written or not with it
+            if let Some(w) = &extra.wait {
+                put_wait_in(&tx, w)?;
+            }
             if let Some(w) = &extra.step {
                 if !move_in(&tx, w)? {
                     return refused(tx, &key, keep, FlowRefused::StepMoved);
@@ -8885,6 +8892,18 @@ fn answered_in(c: &Connection, wait: &str) -> rusqlite::Result<bool> {
     )
 }
 
+/// [`FlowDb::put_wait`] in a transaction: the latest open row of the key with the same words
+/// (`false`: nothing written), else `w` inserted (`true`).
+fn put_wait_in(tx: &Transaction<'_>, w: &WaitRow) -> rusqlite::Result<(WaitRow, bool)> {
+    if let Some(l) = latest_wait_in(tx, &w.project, &w.key)? {
+        if l.content_sha256 == w.content_sha256 && !answered_in(tx, &l.id)? {
+            return Ok((l, false));
+        }
+    }
+    insert_wait(tx, w)?;
+    Ok((w.clone(), true))
+}
+
 fn insert_wait(tx: &Transaction<'_>, w: &WaitRow) -> rusqlite::Result<usize> {
     tx.execute(
         "INSERT INTO waits (id, project, item, kind, key, content_json, content_sha256,
@@ -8972,15 +8991,11 @@ impl FlowDb {
     pub fn put_wait(&self, w: WaitRow) -> Result<(WaitRow, bool)> {
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if let Some(l) = latest_wait_in(&tx, &w.project, &w.key)? {
-                let same = l.content_sha256 == w.content_sha256;
-                if same && !answered_in(&tx, &l.id)? {
-                    return Ok((l, false));
-                }
+            let put = put_wait_in(&tx, &w)?;
+            if put.1 {
+                tx.commit()?;
             }
-            insert_wait(&tx, &w)?;
-            tx.commit()?;
-            Ok((w, true))
+            Ok(put)
         })
     }
 
@@ -10978,6 +10993,7 @@ mod tests {
                 gate: None,
             }),
             review: ReviewOf::Done,
+            wait: None,
         };
         let w = db
             .file_ticket_with(t("c1"), Filer::Person, extra, key("c1", "c1"), keep, |r| {
@@ -11007,6 +11023,7 @@ mod tests {
                 gate: None,
             }),
             review: ReviewOf::Done,
+            wait: None,
         };
         let w = db
             .file_ticket_with(t("c2"), Filer::Person, stale, key("c2", "c2"), keep, |r| {
@@ -13042,5 +13059,65 @@ mod tests {
         assert!(!db.is_small("i1").expect("read"), "reason: every_item_small");
         let assigned = db.assign_row("as1").expect("read").expect("row");
         assert_eq!(assigned.rulebook.as_deref(), Some(RULEBOOK_FAST));
+    }
+
+    // DFF-S6 (6.2.1 / 6.2.3, R10) the wait that holds a move is written in its ticket's
+    // transaction: a ticket refused after it (its step moved meanwhile) leaves no wait behind; a
+    // ticket filed has its wait, and the same words with another ticket are not a second row
+    #[test]
+    fn a_wait_is_written_with_its_ticket_or_not_at_all() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let t = |id: &str| NewTicket {
+            id: id.into(),
+            item: "i1".into(),
+            kind: TicketKind::Claim,
+            body: "{}".into(),
+            at: "t".into(),
+        };
+        let moved = |id: &str, ticket: &str| StepWrite {
+            after: None,
+            step: step_row(id, "claim", "code", Some(ticket)),
+            close: Vec::new(),
+            open: Vec::new(),
+            lang: None,
+            backfill: None,
+            gate: None,
+        };
+        let file = |id: &str, extra: TicketExtra| {
+            db.file_ticket_with(t(id), Filer::Person, extra, key(id, id), keep, |r| r.id.clone())
+                .expect("file")
+        };
+        let first = TicketExtra {
+            step: Some(moved("s1", "c1")),
+            ..TicketExtra::default()
+        };
+        assert!(matches!(file("c1", first), Wrote::New(_)));
+        // the same plan again with a wait: its step moved, so neither the ticket nor the wait
+        let stale = TicketExtra {
+            step: Some(moved("s2", "c2")),
+            wait: Some(a_wait("w1", "small:i1", "a")),
+            ..TicketExtra::default()
+        };
+        assert_eq!(file("c2", stale), Wrote::Refused(FlowRefused::StepMoved));
+        assert!(db.ticket("c2").expect("read").is_none(), "reason: ticket_kept");
+        assert!(
+            db.waits_of("p1").expect("waits").is_empty(),
+            "reason: a_wait_without_its_ticket"
+        );
+        let held = |id: &str| TicketExtra {
+            wait: Some(a_wait(id, "small:i1", "a")),
+            ..TicketExtra::default()
+        };
+        assert!(matches!(file("c3", held("w2")), Wrote::New(_)));
+        assert!(matches!(file("c4", held("w3")), Wrote::New(_)));
+        let ids: Vec<String> = db
+            .waits_of("p1")
+            .expect("waits")
+            .into_iter()
+            .map(|v| v.wait.id)
+            .collect();
+        assert_eq!(ids, ["w2"], "reason: the_same_question_twice");
     }
 }
