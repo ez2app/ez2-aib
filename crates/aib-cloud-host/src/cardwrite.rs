@@ -935,7 +935,10 @@ mod tests {
         assert_eq!(card_call(&h, SERIAL), Ok(()), "reason: old_live_before");
         let made = planned(&h, &a, &c).unwrap();
         assert_eq!(made.retire.as_deref(), Some(SERIAL), "reason: renews_old");
-        assert!(made.line().ends_with(&format!(" renews {SERIAL}")), "reason: plan_says_it");
+        assert!(
+            made.line().ends_with(&format!(" renews {SERIAL}")),
+            "reason: plan_says_it"
+        );
         assert_eq!(files(&h), before, "reason: plan_writes_nothing");
         let stopped = || h.with(|at| stoplist::read(&at.cards.stopped).unwrap().serial(SERIAL));
         assert!(!stopped(), "reason: not_stopped_by_the_plan");
@@ -943,8 +946,15 @@ mod tests {
         assert!(stopped(), "reason: old_serial_stopped");
         let dir = h.0 .0.join("ez2/cards");
         assert!(!dir.join(SERIAL).exists(), "reason: old_moved_out");
-        assert!(dir.join(format!(".{SERIAL}.renewed")).exists(), "reason: old_kept_aside");
-        assert_eq!(live_with(&h, FP_A), vec![NEW.to_owned()], "reason: one_live_card");
+        assert!(
+            dir.join(format!(".{SERIAL}.renewed")).exists(),
+            "reason: old_kept_aside"
+        );
+        assert_eq!(
+            live_with(&h, FP_A),
+            vec![NEW.to_owned()],
+            "reason: one_live_card"
+        );
         assert_eq!(card_call(&h, NEW), Ok(()), "reason: new_live");
         assert!(card_call(&h, SERIAL).is_err(), "reason: old_refused");
         // the same sheet once more: nothing left to renew, nothing changes
@@ -965,16 +975,27 @@ mod tests {
             computer: None,
             ..a.clone()
         };
-        assert_eq!(planned(&h, &new_pc, &c), Err("key_on_another_card"), "reason: new_computer");
+        assert_eq!(
+            planned(&h, &new_pc, &c),
+            Err("key_on_another_card"),
+            "reason: new_computer"
+        );
         // another computer of the same customer, member and owner key
         let pc = fs::read_to_string(h.0 .0.join("ez2/computers").join(OLD_PC)).unwrap();
         let other = "c-00000000000000cc";
-        h.write(&format!("ez2/computers/{other}"), &pc.replace(OLD_PC, other));
+        h.write(
+            &format!("ez2/computers/{other}"),
+            &pc.replace(OLD_PC, other),
+        );
         let other_pc = Ask {
             computer: Some(other.into()),
             ..a.clone()
         };
-        assert_eq!(planned(&h, &other_pc, &c), Err("key_on_another_card"), "reason: other_computer");
+        assert_eq!(
+            planned(&h, &other_pc, &c),
+            Err("key_on_another_card"),
+            "reason: other_computer"
+        );
         // a card that does not end later renews nothing
         let sooner = Cert {
             valid_before: NOW + 1000,
@@ -984,15 +1005,27 @@ mod tests {
             end: NOW + 500,
             ..a.clone()
         };
-        assert_eq!(planned(&h, &a_sooner, &sooner), Err("key_on_another_card"), "reason: not_later");
+        assert_eq!(
+            planned(&h, &a_sooner, &sooner),
+            Err("key_on_another_card"),
+            "reason: not_later"
+        );
         // two cards with the key: not one to renew
         let mut second = h.with(|at| at.cards.card(SERIAL)).unwrap();
         second.serial = "0123456789abcde0".into();
         h.write(&format!("ez2/cards/{}", second.serial), &second.text());
-        assert_eq!(planned(&h, &a, &c), Err("key_on_another_card"), "reason: two_cards");
+        assert_eq!(
+            planned(&h, &a, &c),
+            Err("key_on_another_card"),
+            "reason: two_cards"
+        );
         // the same, with the one older card: renewed (the test data on both sides)
         fs::remove_file(h.0 .0.join("ez2/cards").join(&second.serial)).unwrap();
-        assert_eq!(planned(&h, &a, &c).unwrap().retire.as_deref(), Some(SERIAL), "reason: one_card");
+        assert_eq!(
+            planned(&h, &a, &c).unwrap().retire.as_deref(),
+            Some(SERIAL),
+            "reason: one_card"
+        );
     }
 
     /// Cut short after the stop: the old card is stopped and back in its place (its key stays on
@@ -1018,11 +1051,23 @@ mod tests {
             computer: None,
             ..a.clone()
         };
-        assert_eq!(planned(&h, &new_pc, &c), Err("key_on_another_card"), "reason: key_still_held");
+        assert_eq!(
+            planned(&h, &new_pc, &c),
+            Err("key_on_another_card"),
+            "reason: key_still_held"
+        );
         let again = planned(&h, &a, &c).unwrap();
-        assert_eq!(again.retire.as_deref(), Some(SERIAL), "reason: still_renews");
+        assert_eq!(
+            again.retire.as_deref(),
+            Some(SERIAL),
+            "reason: still_renews"
+        );
         h.with(|at| apply(at, &again, &Book::default())).unwrap();
-        assert_eq!(live_with(&h, FP_A), vec![NEW.to_owned()], "reason: finished");
+        assert_eq!(
+            live_with(&h, FP_A),
+            vec![NEW.to_owned()],
+            "reason: finished"
+        );
     }
 
     #[test]
