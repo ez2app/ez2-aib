@@ -227,6 +227,44 @@ fn a_stored_array_at_the_marked_place_is_walked_not_passed_over() {
 }
 
 #[test]
+fn an_opened_text_at_the_marked_place_is_walked_not_passed_over() {
+    // afb95 1a L1: PHP opened #0.key (`s:20:"sk-live-…";`) into a plain text; it comes marked
+    // as opened and is a key, while #1.key, a text PHP left as it was, is passed over
+    let opened = json!({"o": {"s": b(b"sk-live-a8f3k2j9x7q1")}});
+    let t = json!({"a": [
+        [{"i": 0}, {"a": [[{"k": b(b"key")}, opened]]}],
+        [{"i": 1}, {"a": [[{"k": b(b"key")}, {"s": b(b"scheme-12")}]]}],
+    ]});
+    let raw = json!([{"key": "s:20:\"sk-live-a8f3k2j9x7q1\";"}, {"key": "scheme-12"}]).to_string();
+    let line = json!({"row": "option", "n": b(b"stackable_global_color_schemes"), "raw": b(raw.as_bytes()), "t": t});
+    let k = read(&Lines::new().raw_row(line).text(), &the_list(mark())).unwrap();
+    assert_eq!(
+        row_keys(&k),
+        vec![(S.to_string(), "sk-live-a8f3k2j9x7q1".to_string())]
+    );
+    assert_eq!(k.exempt, vec![format!("{S} #.key")]);
+}
+
+#[test]
+fn a_json_looking_text_at_the_marked_place_is_walked_not_passed_over() {
+    // afb95 1a N1: a text PHP did not open that starts like JSON is walked; the plain one beside
+    // it is passed over
+    let v = json!([{"key": "{\"key\":\"sk-live-a8f3k2j9x7q1\""}, {"key": "scheme-12"}]);
+    let k = read(
+        &Lines::new()
+            .row("option", "stackable_global_color_schemes", v)
+            .text(),
+        &the_list(mark()),
+    )
+    .unwrap();
+    assert_eq!(
+        row_keys(&k),
+        vec![(S.to_string(), "{\"key\":\"sk-live-a8f3k2j9x7q1\"".to_string())]
+    );
+    assert_eq!(k.exempt, vec![format!("{S} #.key")]);
+}
+
+#[test]
 fn the_value_is_not_let_through_found_elsewhere_it_is_a_key() {
     let l = Lines::new()
         .row("option", "stackable_global_color_schemes", scheme())
@@ -383,6 +421,12 @@ fn users_fields_of_six_or_more_are_keys() {
         row_keys(&k),
         vec![("users row".to_string(), "$P$Bhash123".to_string())]
     );
+    // a users line is exactly its three fields (aeb5c 1a L2): none, two or four does not read
+    for fields in [vec![], vec![b(b"$P$Bhash123"), b(b"")], vec![b(b"$P$Bhash123"), b(b""), b(b"a@b.c"), b(b"x")]] {
+        let mut l = Lines::new();
+        l.users.push(json!({ "users": fields }).to_string());
+        assert_eq!(read(&l.text(), &the_list(mark())).map(|_| ()), Err("keys_do_not_read"));
+    }
 }
 
 #[test]
@@ -442,4 +486,26 @@ fn hits_name_places_never_values() {
         )]
     );
     assert!(!format!("{h:?}").contains("sk-live"));
+}
+
+fn unhex(h: &str) -> Vec<u8> {
+    (0..h.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// aeb5c 1a L1: `needles` is COPY r7's, set for set, on values chosen to be awkward (not UTF-8,
+/// quotes, slashes, backslashes, & < >, Chinese, an emoji, spaces, each length mod 3, shorter than
+/// 8, + ~ = %, control bytes). One way of writing missed is a key copied over without a stop.
+#[test]
+fn needles_are_r7s_set_for_set() {
+    for (value, ways) in super::golden::GOLDEN {
+        let v = unhex(value);
+        let want: BTreeSet<Vec<u8>> = ways.iter().map(|w| unhex(w)).collect();
+        let got = needles(&v);
+        let missing: Vec<String> = want.difference(&got).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
+        let more: Vec<String> = got.difference(&want).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
+        assert!(missing.is_empty() && more.is_empty(), "{value}: missing {missing:?}, more {more:?}");
+    }
 }

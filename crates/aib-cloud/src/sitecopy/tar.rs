@@ -9,12 +9,19 @@
 //! blocks or more, nothing after them but empty ones. Anything else — a link, a hard link,
 //! a folder, a device, a sparse file, a pax header, a size in base-256, a checksum that
 //! does not add up, an archive cut short — stops.
+//!
+//! The host also writes `--owner=0 --group=0 --numeric-owner --mode=0644`, so each file is
+//! read only as mode 0644, owner 0, group 0 (afb95 1b N1, aeb5c 1b L3): another mode
+//! (setuid, setgid, sticky, a run bit) or owner stops. Slice 3 unpacks with
+//! `--no-same-owner --no-same-permissions` all the same.
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 const BLOCK: usize = 512;
 const GNU_MAGIC: &[u8; 8] = b"ustar  \0";
+/// The one mode a file is read as.
+const MODE: u64 = 0o644;
 
 fn octal(field: &[u8]) -> Option<u64> {
     let mut n: u64 = 0;
@@ -113,6 +120,10 @@ pub fn check(data: &[u8], go: &BTreeMap<Vec<u8>, u64>) -> Result<u64, &'static s
                 }
                 if size != want {
                     return Err("file_changed_while_read");
+                }
+                let owner = (octal(&h[108..116]), octal(&h[116..124]));
+                if octal(&h[100..108]) != Some(MODE) || owner != (Some(0), Some(0)) {
+                    return Err("tar_mode_or_owner_not_ours");
                 }
                 got.insert(name, size);
             }

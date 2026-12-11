@@ -87,7 +87,8 @@ pub fn att_files(rows: &[Meta<'_>]) -> Result<Attached, &'static str> {
             }
         } else if row.key == ATTACHMENT_METADATA {
             let items = match row.value {
-                Node::Text(_) => return Err("attachment_sizes_do_not_read"),
+                // a row's value is the tree itself, never wrapped as opened
+                Node::Text(_) | Node::Opened(_) => return Err("attachment_sizes_do_not_read"),
                 Node::Other => continue,
                 Node::List(items) => items,
             };

@@ -20,6 +20,17 @@
 //!
 //! Every error is a fixed code (`&'static str`): no error carries a value or a name read
 //! from a site (aeb5c r1 M1).
+//!
+//! Where this is stricter than r7 (it stops where r7 went on; never the other way):
+//! - an attachment's metadata that PHP opened to a text (a stored string inside a stored
+//!   string) stops with `attachment_sizes_do_not_read`; r7's `unphp` gave bytes, not a
+//!   dict, and passed the row over (aeb5c 1b N1);
+//! - a users line is exactly its three fields (aeb5c 1a L2);
+//! - a text PHP opened (`{"o": …}` in the tree) is never passed over at an exempt place,
+//!   even when it opened to a plain text (afb95 1a L1); r7 got the same by `looks_stored`
+//!   on the text before opening;
+//! - each key must be found in its own source (r7 looked in all of them together);
+//! - an archive's file of a mode other than 0644 or an owner or group other than 0 stops.
 
 pub mod attach;
 pub mod b64;

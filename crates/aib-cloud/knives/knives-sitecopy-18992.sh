@@ -185,3 +185,51 @@ ck plan.rs '    if u(o, "sha256s")? != plan.sha256s() || plan.to_json() != text 
 ck plan.rs "                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))" \
    "                .all(|c| c.is_ascii_hexdigit()) // knife" \
    a_plan_that_is_not_word_for_word_one_does_not_read plan
+# --- slice 1c ---
+# afb95 1a L1: a text PHP opened passed over as if PHP had left it plain
+ck keys.rs '                        Node::Opened(_) => None, // afb95 1a L1: opened, so walked' \
+   '                        Node::Opened(o) => if let Node::Text(s) = &**o { Some(s) } else { None }, // knife' \
+   an_opened_text_at_the_marked_place_is_walked_not_passed_over keys
+# afb95 1a L1: the opened mark dropped while reading the tree
+ck tree.rs '        ("o", n) => Ok(Node::Opened(alloc::boxed::Box::new(node(n, depth + 1)?))),' \
+   '        ("o", n) => node(n, depth + 1).map(|x| match x { Node::Text(_) => x, o => Node::Opened(alloc::boxed::Box::new(o)) }), // knife' \
+   an_opened_text_at_the_marked_place_is_walked_not_passed_over keys
+# afb95 1a N1: a JSON-looking text at the marked place passed over
+ck keys.rs '                        let plain = !looks_stored(s.expose()) && !starts_like_json(s.expose());' \
+   '                        let plain = !looks_stored(s.expose()) && (!starts_like_json(s.expose()) || true); // knife' \
+   a_json_looking_text_at_the_marked_place_is_walked_not_passed_over keys
+# afb95 1a N1: a usermeta row of the marked name exempted too
+ck keys.rs '        kind == Kind::Option' \
+   '        (kind == Kind::Option || true) // knife' \
+   a_usermeta_row_of_the_same_name_is_not_the_marked_option keys
+# aeb5c 1a L2: a users line of other than its three fields read
+ck keys.rs '                .filter(|a| a.len() == 3)' \
+   '                .filter(|a| a.len() == 3 || !a.is_empty()) // knife' \
+   users_fields_of_six_or_more_are_keys keys
+# aeb5c 1a L1: the needles set drifts from r7's (one HTML form, one base64 cut)
+ck keys.rs '        out.insert(h.replace("&#x27;", "&#039;").into_bytes());' \
+   '        out.insert(h.replace("&#x27;", "&#39;").into_bytes()); // knife' \
+   needles_are_r7s_set_for_set keys
+ck keys.rs '        let from = [0, 2, 3][k];' \
+   '        let from = [0, 2, 4][k]; // knife' \
+   needles_are_r7s_set_for_set keys
+# afb95 / aeb5c 1b: the main site's CT changed and the copy goes on as if only rows changed
+ck plan.rs '        || planned.main_ct != now.main_ct' \
+   '        || (planned.main_ct != now.main_ct && false) // knife' \
+   apply_goes_on_only_with_the_same_plan plan
+# a CT number of any size read
+ck plan.rs '    (100..=999_999_999).contains(&n)' \
+   '    (100..=999_999_999).contains(&n) || n < 100 // knife' \
+   a_plan_that_is_not_word_for_word_one_does_not_read plan
+# the test site's trial export not compared
+ck plan.rs '        || (planned.try_dump_bytes, planned.try_query) != (now.try_dump_bytes, now.try_query)' \
+   '        || ((planned.try_dump_bytes, planned.try_query) != (now.try_dump_bytes, now.try_query) && false) // knife' \
+   apply_goes_on_only_with_the_same_plan plan
+# afb95 1b N1 / aeb5c 1b L3: a file's mode not read (setuid and all let through)
+ck tar.rs '                if octal(&h[100..108]) != Some(MODE) || owner != (Some(0), Some(0)) {' \
+   '                if octal(&h[100..108]).map(|m| m & 0o777) != Some(MODE) || owner != (Some(0), Some(0)) { // knife' \
+   a_file_of_another_mode_or_owner_stops tar
+# the owner not read
+ck tar.rs '                let owner = (octal(&h[108..116]), octal(&h[116..124]));' \
+   '                let owner = (octal(&h[108..116]).map(|_| 0), octal(&h[116..124]).map(|_| 0)); // knife' \
+   a_file_of_another_mode_or_owner_stops tar

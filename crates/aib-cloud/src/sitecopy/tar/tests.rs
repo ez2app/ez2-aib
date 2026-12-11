@@ -213,3 +213,41 @@ fn the_sizes_are_read_as_gnu_writes_them() {
         assert_eq!(octal(bad), None, "{bad:?}");
     }
 }
+
+/// `t` with the header at `at` given `field` (an octal field's 7 digits), its checksum made again.
+fn with_field(mut t: Vec<u8>, at: usize, field: core::ops::Range<usize>, digits: &[u8; 7]) -> Vec<u8> {
+    let h = &mut t[at..at + BLOCK];
+    h[field.start..field.start + 7].copy_from_slice(digits);
+    h[148..156].copy_from_slice(b"        ");
+    let sum: u64 = h.iter().map(|&c| u64::from(c)).sum();
+    let c = alloc::format!("{sum:06o}");
+    h[148..154].copy_from_slice(c.as_bytes());
+    h[154] = 0;
+    h[155] = b' ';
+    t
+}
+
+#[test]
+fn a_file_of_another_mode_or_owner_stops() {
+    // afb95 1b N1, aeb5c 1b L3: only 0644, owner 0, group 0, as the host writes it
+    for (field, digits) in [
+        (100..108, b"0004644"), // setuid
+        (100..108, b"0002644"), // setgid
+        (100..108, b"0001644"), // sticky
+        (100..108, b"0000755"), // a run bit
+        (100..108, b"0000600"),
+        (108..116, b"0000041"), // owner 33
+        (116..124, b"0000041"), // group 33
+    ] {
+        let t = with_field(real(), 2048, field.clone(), digits);
+        assert_eq!(
+            check(&t, &sizes(&two())),
+            Err("tar_mode_or_owner_not_ours"),
+            "{field:?} {}",
+            core::str::from_utf8(digits).unwrap()
+        );
+    }
+    // the same fields made again as they were read
+    let t = with_field(real(), 2048, 100..108, b"0000644");
+    assert_eq!(check(&t, &sizes(&two())), Ok(12));
+}

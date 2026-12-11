@@ -199,6 +199,7 @@ impl Walk<'_> {
                 false
             }
             Node::Other => false,
+            Node::Opened(inner) => self.walk(row, inner, hit, path),
             Node::List(items) => {
                 let mut got = false;
                 for (k, w) in items {
@@ -222,7 +223,13 @@ impl Walk<'_> {
                         format!("{path}.{seg}")
                     };
                     let h = hit || matches!(k, Key::Name(s) if k_name(s.expose()));
-                    if let Node::Text(s) = w {
+                    // only a text PHP left as it was is ever passed over, never one it opened
+                    let left = match w {
+                        Node::Text(s) => Some(s),
+                        Node::Opened(_) => None, // afb95 1a L1: opened, so walked
+                        Node::Other | Node::List(_) => None,
+                    };
+                    if let Some(s) = left {
                         let plain = !looks_stored(s.expose()) && !starts_like_json(s.expose());
                         if plain && self.exempted(row.kind, row.name, &p) {
                             if h && k_like(s.expose()) {
@@ -345,7 +352,12 @@ pub fn read(lines: &str, list: &List) -> Result<Keys, &'static str> {
                 return Err("keys_do_not_read");
             }
             users_seen += 1;
-            for f in u.as_array().ok_or("keys_do_not_read")? {
+            // user_pass, user_activation_key, user_email: always these three (aeb5c 1a L2)
+            let fields = u
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .ok_or("keys_do_not_read")?;
+            for f in fields {
                 let s = f
                     .as_str()
                     .and_then(|s| b64::decode(s.as_bytes()))
@@ -564,5 +576,7 @@ pub fn hits(keys: &Keys, places: &[(&str, &[u8])]) -> Vec<(String, String)> {
     out.into_iter().collect()
 }
 
+#[cfg(test)]
+mod golden;
 #[cfg(test)]
 mod tests;

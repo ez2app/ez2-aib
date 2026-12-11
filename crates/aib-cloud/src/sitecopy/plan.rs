@@ -57,6 +57,19 @@ pub struct Part {
 pub struct Plan {
     /// The test site's code.
     pub test: String,
+    /// Which two sites (afb95 / aeb5c 1b L1 L2, DESIGN r1 §2): the main site's code, each
+    /// site's CT, WordPress and database program versions; a reviewer reads off the plan
+    /// what is copied over what.
+    pub main_code: String,
+    pub main_ct: u64,
+    pub test_ct: u64,
+    pub main_wp: String,
+    pub test_wp: String,
+    pub main_db: String,
+    pub test_db: String,
+    /// The test site's trial export (`--no-data`): its bytes; and its `SELECT 1`: what it read.
+    pub try_dump_bytes: u64,
+    pub try_query: u64,
     /// aib-cloud-host's version.
     pub program: String,
     pub list_sha256: Sha,
@@ -76,9 +89,18 @@ pub struct Plan {
     pub max_tar_bytes: u64,
 }
 
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 24] = [
     "format",
     "test",
+    "main_code",
+    "main_ct",
+    "test_ct",
+    "main_wp",
+    "test_wp",
+    "main_db",
+    "test_db",
+    "try_dump_bytes",
+    "try_query",
     "program",
     "list_sha256",
     "main",
@@ -104,6 +126,18 @@ fn program_ok(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b".+-".contains(&c))
+}
+
+/// A WordPress or database program version (`6.7.1`, `10.11.6-MariaDB-0+deb12u1`).
+fn version_ok(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".+-_~".contains(&c))
+}
+
+/// A Proxmox CT number.
+fn ct_ok(n: u64) -> bool {
+    (100..=999_999_999).contains(&n)
 }
 
 fn table_ok(s: &str) -> bool {
@@ -138,6 +172,15 @@ impl Plan {
         let v = json!({
             "format": FORMAT,
             "test": self.test,
+            "main_code": self.main_code,
+            "main_ct": self.main_ct,
+            "test_ct": self.test_ct,
+            "main_wp": self.main_wp,
+            "test_wp": self.test_wp,
+            "main_db": self.main_db,
+            "test_db": self.test_db,
+            "try_dump_bytes": self.try_dump_bytes,
+            "try_query": self.try_query,
             "program": self.program,
             "list_sha256": self.list_sha256.as_str(),
             "main": parts(&self.main),
@@ -233,6 +276,19 @@ pub fn parse(text: &str) -> Result<Plan, &'static str> {
     }
     let plan = Plan {
         test: String::from(s(o, "test", code_ok)?),
+        main_code: String::from(s(o, "main_code", code_ok)?),
+        main_ct: Some(u(o, "main_ct")?)
+            .filter(|n| ct_ok(*n))
+            .ok_or("plan_does_not_read")?,
+        test_ct: Some(u(o, "test_ct")?)
+            .filter(|n| ct_ok(*n))
+            .ok_or("plan_does_not_read")?,
+        main_wp: String::from(s(o, "main_wp", version_ok)?),
+        test_wp: String::from(s(o, "test_wp", version_ok)?),
+        main_db: String::from(s(o, "main_db", version_ok)?),
+        test_db: String::from(s(o, "test_db", version_ok)?),
+        try_dump_bytes: u(o, "try_dump_bytes")?,
+        try_query: u(o, "try_query")?,
         program: String::from(s(o, "program", program_ok)?),
         list_sha256: Sha::new(
             o.get("list_sha256")
@@ -263,6 +319,11 @@ pub fn same(planned: &Plan, now: &Plan) -> Result<(), &'static str> {
         return Ok(());
     }
     if planned.test != now.test
+        || planned.main_code != now.main_code
+        || planned.main_ct != now.main_ct
+        || planned.test_ct != now.test_ct
+        || (&planned.main_wp, &planned.test_wp) != (&now.main_wp, &now.test_wp)
+        || (&planned.main_db, &planned.test_db) != (&now.main_db, &now.test_db)
         || planned.program != now.program
         || planned.list_sha256 != now.list_sha256
         || planned.max_rows_bytes != now.max_rows_bytes
@@ -273,7 +334,9 @@ pub fn same(planned: &Plan, now: &Plan) -> Result<(), &'static str> {
     if now.keys > planned.keys || now.constants > planned.constants {
         return Err("key_added_after_plan");
     }
-    if planned.test_sum != now.test_sum {
+    if planned.test_sum != now.test_sum
+        || (planned.try_dump_bytes, planned.try_query) != (now.try_dump_bytes, now.try_query)
+    {
         return Err("test_changed_after_plan");
     }
     let counts = |p: &Plan| -> (Vec<(String, u64)>, u64, u64) {

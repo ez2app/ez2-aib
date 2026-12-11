@@ -41,6 +41,15 @@ pub(crate) fn sample() -> Plan {
     left.insert("uploads (top) .<odd>".to_string(), 1);
     Plan {
         test: "h9un548x".into(),
+        main_code: "k2m7q4zt".into(),
+        main_ct: 201,
+        test_ct: 231,
+        main_wp: "6.7.1".into(),
+        test_wp: "6.7.1".into(),
+        main_db: "10.11.6-MariaDB-0+deb12u1".into(),
+        test_db: "10.11.6-MariaDB-0+deb12u1".into(),
+        try_dump_bytes: 48_211,
+        try_query: 1,
         program: "0.2.0-preview.20".into(),
         list_sha256: sha('d'),
         main,
@@ -118,7 +127,18 @@ fn a_plan_that_is_not_word_for_word_one_does_not_read() {
     let text = sample().to_json();
     let v: Value = serde_json::from_str(&text).unwrap();
     type Change = fn(&mut Value);
-    let cases: [(Change, &str); 12] = [
+    let cases: [(Change, &str); 17] = [
+        (
+            |v| v["main_code"] = "k2m7q4z/".into(),
+            "a main code outside its letters",
+        ),
+        (|v| v["main_ct"] = 99.into(), "a CT below 100"),
+        (|v| v["test_ct"] = "231".into(), "a CT as a text"),
+        (
+            |v| v["main_wp"] = "6.7 beta".into(),
+            "a WordPress version outside its letters",
+        ),
+        (|v| v["test_db"] = "".into(), "a database version empty"),
         (|v| v["more"] = Value::Null, "a member not known"),
         (
             |v| {
@@ -201,6 +221,21 @@ fn apply_goes_on_only_with_the_same_plan() {
     let mut x = sample();
     x.test_sum.get_mut("wp_options").unwrap().sha256 = sha('9');
     assert_eq!(same(&p, &x), Err("test_changed_after_plan"));
+    let mut x = sample();
+    x.try_dump_bytes += 1;
+    assert_eq!(same(&p, &x), Err("test_changed_after_plan"));
+    // another main site, CT or version (afb95 / aeb5c 1b: the main CT changed is exit 30)
+    for change in [
+        (|x: &mut Plan| x.main_ct = 202) as fn(&mut Plan),
+        |x| x.test_ct = 232,
+        |x| x.main_code = "k2m7q4zu".into(),
+        |x| x.main_wp = "6.7.2".into(),
+        |x| x.test_db = "10.11.7-MariaDB".into(),
+    ] {
+        let mut x = sample();
+        change(&mut x);
+        assert_eq!(same(&p, &x), Err("plan_not_this_one"));
+    }
     // another program, list, site or limit
     for change in [
         (|x: &mut Plan| x.program = "0.2.0-preview.21".into()) as fn(&mut Plan),

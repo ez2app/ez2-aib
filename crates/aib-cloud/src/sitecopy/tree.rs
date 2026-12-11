@@ -8,6 +8,10 @@
 //! node = {"s": "<base64>"}            a text (a value PHP did not open, or could not)
 //!      | {"x": null}                  a number, true / false or null: never a key
 //!      | {"a": [[key, node], …]}      an array, or an object PHP turned into one
+//!      | {"o": node}                  what PHP opened a text leaf into (a stored or JSON
+//!                                     text inside the value, at any depth): never passed
+//!                                     over as a plain text, even when it opened to one
+//!                                     (afb95 sitecopy 1a L1)
 //! key  = {"k": "<base64>"}            a named key
 //!      | {"i": <integer>}             a numbered key (shown as `#`)
 //! ```
@@ -29,6 +33,8 @@ pub enum Node {
     Text(Secret),
     Other,
     List(Vec<(Key, Node)>),
+    /// a text leaf PHP opened (`{"o": node}`)
+    Opened(alloc::boxed::Box<Node>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +74,7 @@ fn node(v: &Value, depth: usize) -> Result<Node, &'static str> {
     match only(v)? {
         ("s", t) => Ok(Node::Text(text(t)?)),
         ("x", Value::Null) => Ok(Node::Other),
+        ("o", n) => Ok(Node::Opened(alloc::boxed::Box::new(node(n, depth + 1)?))),
         ("a", Value::Array(items)) => {
             let mut out = Vec::with_capacity(items.len());
             for item in items {
@@ -104,8 +111,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_tree_reads_as_php_wrote_it() {
-        let v =
-            json!({"a": [[{"i": 0}, {"a": [[k("key"), t("scheme-1")], [k("n"), {"x": null}]]}]]});
+        let v = json!({"a": [[{"i": 0}, {"a": [[k("key"), t("scheme-1")], [k("n"), {"x": null}], [k("o"), {"o": t("sk")}]]}]]});
         let want = Node::List(alloc::vec![(
             Key::Index,
             Node::List(alloc::vec![
@@ -114,6 +120,10 @@ pub(crate) mod tests {
                     Node::Text(Secret::new(b"scheme-1".to_vec()))
                 ),
                 (Key::Name(Secret::new(b"n".to_vec())), Node::Other),
+                (
+                    Key::Name(Secret::new(b"o".to_vec())),
+                    Node::Opened(alloc::boxed::Box::new(Node::Text(Secret::new(b"sk".to_vec()))))
+                ),
             ])
         )]);
         assert_eq!(from_json(&v), Ok(want));
@@ -126,6 +136,8 @@ pub(crate) mod tests {
             (json!({"s": "Zg==", "x": null}), "tree_does_not_read"),
             (json!({"y": null}), "tree_does_not_read"),
             (json!({"x": 1}), "tree_does_not_read"),
+            (json!({"o": {"x": 1}}), "tree_does_not_read"),
+            (json!({"o": "Zg=="}), "tree_does_not_read"),
             (json!({"a": [[{"k": "Zg=="}]]}), "tree_does_not_read"),
             (
                 json!({"a": [[{"i": "0"}, {"x": null}]]}),
