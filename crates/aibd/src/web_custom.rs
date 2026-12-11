@@ -622,7 +622,9 @@ mod tests {
         let (_t, d) = dirs();
         for s in ["a{}", "b{}", "c{}"] {
             put(&d.draft, s);
-            apply(&d, 1_765_430_000).unwrap();
+            // a name used again is refused by the write itself (create_new): said as what it is
+            let r = apply(&d, 1_765_430_000);
+            assert!(r.is_ok(), "reason: name_taken_twice {r:?}");
         }
         let k = kept(&d);
         let mut names: Vec<&str> = k.iter().map(|k| k.name.as_str()).collect();

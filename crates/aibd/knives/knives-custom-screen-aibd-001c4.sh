@@ -13,7 +13,7 @@ kl() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
   -- cargo test -p aibd --locked --lib "$4"; }
 kt() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail the_style_is_the_built_in_pages_and_served_only_as_a_style \
   -- cargo test -p aibd --locked --test web_custom_screen the_style_is_the_built_in_pages_and_served_only_as_a_style; }
-# CA1 (CS4) a number is used again: two in one minute take one name (red on name_taken_twice / number_again)
+# CA1 (CS4) a number is used again: two in one minute take one name (red on name_taken_twice: the second write is refused by create_new)
 kl crates/aibd/src/web_custom.rs "        + 1" "        + 0" web_custom::tests::two_in_one_minute_do_not_take_one_name
 # CA2 (CS3) the style in use is not kept before it is replaced (red on lost)
 kl crates/aibd/src/web_custom.rs '    keep(d, "v", &b, now).map(|_| ())' '    keep(d, "v", &b[..0], now).map(|_| ())' web_custom::tests::apply_keeps_the_old_and_the_new_and_removes_nothing
@@ -33,7 +33,7 @@ kl crates/aibd/src/web_custom.rs '    user_page || carried' '    user_page || (c
 kt crates/aibd/src/static_files.rs '        .is_some_and(|d| user_file(d, "index.html").is_some());' '        .is_some_and(|d| user_file(d, "index.html").is_some() || user_file(d, "user.css").is_some());'
 # CA7 (CSF2) web/ gives another file than user.css: the whole page is served (red on whole_page_served)
 kt crates/aibd/src/static_files.rs '        .filter(|_| WHOLE_PAGE && !shadows_builtin(ASSETS, &path))' '        .filter(|_| (WHOLE_PAGE || true) && !shadows_builtin(ASSETS, &path))'
-# CA8 「看改好的」 is sent the style in use, not the draft (red on the draft not seen at its own name)
+# CA8 「看改好的」 is sent the style in use, not the draft (red on draft_not_served)
 kt crates/aibd/src/static_files.rs '        "/user-draft.css" => data.join("web-draft"),' '        "/user-draft.css" => data.join("web"),'
 # CA9 a preview token sends an act other than web_state (red on preview_wrote)
 kt crates/aibd/src/seat_input.rs '    if page.preview && kind.as_deref() != Some(crate::web_custom::STATE) {' '    if false && page.preview && kind.as_deref() != Some(crate::web_custom::STATE) {'
