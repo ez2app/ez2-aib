@@ -108,3 +108,9 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
   '            (lo, lo.saturating_add(limit)) // knife' \
   --expect-fail sessions::tests::an_output_window_is_never_more_than_its_limit \
   -- cargo test -p aibd --locked --lib sessions::tests::an_output_window_is_never_more_than_its_limit
+# OS22 before= at the bottom wraps round to the top (afb95 REVIEW r2 M2: before=i64::MIN)
+python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+  '            (b.saturating_sub(limit).max(1), b.saturating_sub(1))' \
+  '            (b.saturating_sub(limit).max(1), b.wrapping_sub(1)) // knife' \
+  --expect-fail sessions::tests::an_output_window_is_never_more_than_its_limit \
+  -- cargo test -p aibd --locked --lib sessions::tests::an_output_window_is_never_more_than_its_limit
