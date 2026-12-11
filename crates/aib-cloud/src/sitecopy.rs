@@ -16,6 +16,7 @@
 //! - [`attach`]: the files of the attachments that go;
 //! - [`pick`]: which of the main site's files go, which stay (LEFT);
 //! - [`tar`]: the archive of them holds exactly those;
+//! - [`rows`]: the rows that would go, as the host's PHP wrote them (slice 2);
 //! - [`plan`]: the plan `--plan` prints and `--apply` makes again, compared word for word.
 //!
 //! Every error is a fixed code (`&'static str`): no error carries a value or a name read
@@ -39,6 +40,7 @@ pub mod list;
 pub mod names;
 pub mod pick;
 pub mod plan;
+pub mod rows;
 pub mod secret;
 pub mod tar;
 pub mod tree;
