@@ -289,8 +289,15 @@ fn ask() -> Ask {
     parse(&["acme", TEST, "--main", MAIN, "--plan"].map(String::from)).unwrap()
 }
 
+/// The word a plan stopped with; a plan made where it must stop is this marker, so the assert
+/// that reads it fails at its own line and with its own reason (afb95 / aeb5c knife N1).
+const PLAN_MADE: Stop = Stop {
+    code: "plan_made_where_it_must_stop",
+    exit: 0,
+};
+
 fn stop(f: &mut Fake) -> Stop {
-    make(f, &ask()).unwrap_err()
+    make(f, &ask()).err().unwrap_or(PLAN_MADE)
 }
 
 #[test]
@@ -947,6 +954,7 @@ fn no_value_of_a_site_is_ever_printed() {
     fails.push(k);
     for mut f in fails {
         let s = stop(&mut f);
+        assert_ne!(s, PLAN_MADE, "reason: value_case_stops");
         outs.push(s.code.to_owned());
         outs.push(format!("{s:?}"));
     }

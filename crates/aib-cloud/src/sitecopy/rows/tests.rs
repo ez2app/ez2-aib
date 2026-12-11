@@ -190,7 +190,7 @@ fn a_count_that_does_not_add_up_stops() {
         let mut w = whole();
         w[6]["end"] = end;
         assert_eq!(
-            read(&out(&w), &list()).unwrap_err(),
+            read(&out(&w), &list()).err().unwrap_or("read_where_it_must_stop"),
             "rows_not_read_whole",
             "{what}"
         );
@@ -207,7 +207,7 @@ fn an_answer_not_whole_stops() {
     let w = whole();
     // no last line
     assert_eq!(
-        read(&out(&w[..6]), &list()).unwrap_err(),
+        read(&out(&w[..6]), &list()).err().unwrap_or("read_where_it_must_stop"),
         "rows_not_read_whole"
     );
     // cut inside its last line
@@ -217,12 +217,12 @@ fn an_answer_not_whole_stops() {
     // no end of line at the end
     let mut o = out(&w);
     o.pop();
-    assert_eq!(read(&o, &list()).unwrap_err(), "rows_not_read_whole");
+    assert_eq!(read(&o, &list()).err().unwrap_or("read_where_it_must_stop"), "rows_not_read_whole");
     // a line after the last
     let mut w2 = w.clone();
     w2.push(row("posts", json!({"ID": b("4")})));
     assert_eq!(
-        read(&out(&w2), &list()).unwrap_err(),
+        read(&out(&w2), &list()).err().unwrap_or("read_where_it_must_stop"),
         BAD,
         "reason: rows_after_end"
     );
@@ -237,7 +237,7 @@ fn an_answer_not_whole_stops() {
         o.extend_from_slice(extra);
         o.push(b'\n');
         o.extend_from_slice(&out(&w[1..]));
-        assert_eq!(read(&o, &list()).unwrap_err(), BAD, "{extra:?}");
+        assert_eq!(read(&o, &list()).err().unwrap_or("read_where_it_must_stop"), BAD, "{extra:?}");
     }
 }
 
@@ -247,7 +247,7 @@ fn a_table_not_on_the_list_stops() {
     w[5] = row("users", json!({"ID": b("1")}));
     w[6]["end"] = json!({"shape": 1, "posts": 1, "postmeta": 2, "options": 1, "users": 1});
     assert_eq!(
-        read(&out(&w), &list()).unwrap_err(),
+        read(&out(&w), &list()).err().unwrap_or("read_where_it_must_stop"),
         "rows_table_not_on_the_list"
     );
     // a table only its shape goes of
@@ -255,7 +255,7 @@ fn a_table_not_on_the_list_stops() {
     w[6]["end"] =
         json!({"shape": 1, "posts": 1, "postmeta": 2, "options": 1, "fluentform_form_meta": 1});
     assert_eq!(
-        read(&out(&w), &list()).unwrap_err(),
+        read(&out(&w), &list()).err().unwrap_or("read_where_it_must_stop"),
         "rows_table_not_on_the_list"
     );
 }
@@ -339,7 +339,7 @@ fn a_left_name_is_shown_only_as_a_name_may_be() {
     let names: Vec<&str> = r.left.keys().map(String::as_str).collect();
     assert_eq!(names, ["<odd>", "option <long>"], "reason: rows_left_shown");
     w[6]["left"] = json!(["**"]);
-    assert_eq!(read(&out(&w), &list()).unwrap_err(), BAD);
+    assert_eq!(read(&out(&w), &list()).err().unwrap_or("read_where_it_must_stop"), BAD);
     w[6]["left"] = json!({});
-    assert_eq!(read(&out(&w), &list()).unwrap_err(), BAD);
+    assert_eq!(read(&out(&w), &list()).err().unwrap_or("read_where_it_must_stop"), BAD);
 }
