@@ -5,6 +5,10 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: a 管理網站 (site) seat's own tools work again: its token is narrowed like a host seat's (it only
+  posts acts), and its acts are now judged by the site seat's own list, not refused as a host seat's
+  (`host_seat_tools_only`). A site seat opened by preview.20 has no bound right yet, so its tools answer
+  `site_not_bound`: open and bind a new site AI from the site's row.
 - cloud-host `site ssh-key`: ending the sessions in the container fails (`disconnect_failed`) when
   `ss` fails, and looks again only for the connections it just cut, so a member who comes back at
   once is no failure; the container renames a key file only when its length and SHA-256 are those

@@ -535,13 +535,26 @@ pub async fn host_seat_gate(
     let read = tokio::task::spawn_blocking(move || store.seat_meta(&seat)).await;
     let host = match read {
         Ok(Ok(meta)) => {
-            tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))
+            let mode = meta.and_then(|m| m.mode);
+            // r21d (5b560 12-11, 第 11 格): a 管理網站 seat's token is narrowed like a host seat's
+            // (the guard lets it POST /act only), but its acts are the site seat gate's, right
+            // after this one; refused here, a site seat never reached its site tools
+            if site_acts_elsewhere(mode.as_deref()) {
+                return None;
+            }
+            tokens.host_only(key) || mode.as_deref() == Some("host")
         }
         // refused too, with its own word: the seat may well not be a host seat (3e53b
         // REVIEW-pv12-c18-hostgate 3)
         _ => return Some(refuse(StatusCode::FORBIDDEN, SEAT_RECORD_UNREAD)),
     };
     host.then(|| refuse(StatusCode::FORBIDDEN, HOST_TOOLS_ONLY))
+}
+
+/// Whether a seat of `mode` has its acts judged by [`crate::site_seat::site_seat_gate`] rather
+/// than here: a 管理網站 seat only (its token stays host_only, so it reaches `/act` only).
+pub fn site_acts_elsewhere(mode: Option<&str>) -> bool {
+    mode == Some(crate::site_seat::MODE)
 }
 
 /// C18: a seat token's act when the seat's record could not be read (fail closed).
@@ -633,6 +646,16 @@ mod tests {
 
     const KEY: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam";
+
+    /// r21d: only a 管理網站 seat's acts go on to the site seat gate; a host seat, a seat of
+    /// an unknown mode and one with no mode stay this gate's.
+    #[test]
+    fn only_a_site_seat_goes_on_to_its_own_gate() {
+        assert!(site_acts_elsewhere(Some("site")), "reason: site_held_here");
+        for m in [Some("host"), Some("no-such-mode"), Some("dgrs"), None] {
+            assert!(!site_acts_elsewhere(m), "reason: let_by {m:?}");
+        }
+    }
 
     fn db() -> (tempfile::TempDir, aib_store::MessageDb) {
         let d = tempfile::tempdir().unwrap();

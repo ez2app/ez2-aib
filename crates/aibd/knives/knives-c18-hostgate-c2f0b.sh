@@ -40,8 +40,8 @@ hx '        .is_some_and(|t| HOST_SEAT_ACTS.contains(&t))' \
    a_host_seat_makes_its_six_acts_and_no_other
 # HG4 a seat whose record says host is let by when its token was not issued host-only
 gi crates/aibd/src/host_exec.rs \
-   '            tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))' \
-   '            tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("nope"))' \
+   '            tokens.host_only(key) || mode.as_deref() == Some("host")' \
+   '            tokens.host_only(key) || mode.as_deref() == Some("nope")' \
    a_host_seats_token_reaches_its_six_acts_and_nothing_else
 # HG5 a mode aibd does not know gets an ordinary token
 tk '    !matches!(mode, "dgrs" | "safe" | "work")' \
@@ -75,8 +75,8 @@ sr '    if gate && !aib_seatopen::in_folder(mode) && mode != "host" {' \
    a_seat_gets_aibds_one_server_and_its_two_tools_only
 # HG12 a token issued host-only is let by at the act gate when the seat's record says otherwise
 gi crates/aibd/src/host_exec.rs \
-   '            tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))' \
-   '            tokens.host_only(&[0u8; 32]) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))' \
+   '            tokens.host_only(key) || mode.as_deref() == Some("host")' \
+   '            tokens.host_only(&[0u8; 32]) || mode.as_deref() == Some("host")' \
    a_host_seats_token_reaches_its_six_acts_and_nothing_else
 # HG13 a reviewer reads a host seat's folder
 gt crates/aibd/src/tree_read.rs \
