@@ -98,10 +98,15 @@ ka '        "wait_event": crate::owner_ok::OWNER_ANSWER,' \
 ka '    let Some(done) = db.latest_done(&item.id).map_err(read_failed)? else {' \
    '    let Some(done) = db.tickets_of(&item.id).map_err(read_failed)?.into_iter().find(|t| t.kind == "done") else {' \
    a_done_filed_after_the_window_is_content_changed
-# FA21 (13, afb95 M1) the window binds the item only, not the done ticket's hash
-ka '    let p = json!({ "item": item, "verdict": VERDICT_OK, "done_ticket_sha256": done_sha });' \
-   '    let p = json!({ "item": item }); let _ = done_sha;' \
+# FA21 (13, afb95 M1) the window does not bind the done ticket's hash
+ka 'fn accept_params(item: &str, done_id: &str, done_sha: &str) -> Vec<u8> {' \
+   'fn accept_params(item: &str, done_id: &str, _sha: &str) -> Vec<u8> { let done_sha = ""; // knife' \
    a_done_filed_after_the_window_is_content_changed
+# FA28 (13b, afb95 1.2 碼 N1) the window does not bind the done ticket's id: a done ticket with the
+# same text filed after the window takes the 對
+ka 'fn accept_params(item: &str, done_id: &str, done_sha: &str) -> Vec<u8> {' \
+   'fn accept_params(item: &str, _id: &str, done_sha: &str) -> Vec<u8> { let done_id = ""; // knife' \
+   a_done_with_the_same_text_filed_after_the_window_is_content_changed
 # FA22 (14, 18992 r2 L1) a busy window is kept under the key
 ka '        WindowSaid::Unavailable(_) => KeptUnderKey::No,' \
    '        WindowSaid::Unavailable(_) => KeptUnderKey::Yes,' \
@@ -162,7 +167,7 @@ finally:
     open(f, "w", encoding="utf-8").write(orig)
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 18
+ok = p.returncode == 0 and ran >= 19
 print(f"KNIFE FA0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY

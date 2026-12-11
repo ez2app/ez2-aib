@@ -241,19 +241,31 @@ pub fn accept_object(project: &str, item: &str, done_sha: &str) -> String {
 }
 
 /// What the owner approves for the verdict 對, made by aibd from the file (afb95 M1): the item,
-/// the verdict and the whole SHA-256 of its latest done ticket. Never a word of the page's.
-fn accept_params(item: &str, done_sha: &str) -> Vec<u8> {
-    let p = json!({ "item": item, "verdict": VERDICT_OK, "done_ticket_sha256": done_sha });
+/// the verdict, and its latest done ticket's id and whole SHA-256 (afb95 1.2 碼 N1: a later done
+/// ticket with the same text is another ticket). Never a word of the page's.
+fn accept_params(item: &str, done_id: &str, done_sha: &str) -> Vec<u8> {
+    let p = json!({
+        "item": item,
+        "verdict": VERDICT_OK,
+        "done_ticket": done_id,
+        "done_ticket_sha256": done_sha,
+    });
     serde_json::to_vec(&p).unwrap_or_default()
 }
 
 /// The verdict 對's ask, made again from the file on every send.
-pub(crate) fn accept_ask(project: &str, item: &ItemRow, done_sha: &str, by: &str) -> Ask {
+pub(crate) fn accept_ask(
+    project: &str,
+    item: &ItemRow,
+    done_id: &str,
+    done_sha: &str,
+    by: &str,
+) -> Ask {
     Ask {
         category: Category::ProjectRuling,
         operation: OP_ACCEPT,
         resource: accept_object(project, &item.name, done_sha),
-        params: accept_params(&item.id, done_sha),
+        params: accept_params(&item.id, done_id, done_sha),
         by: by.to_owned(),
     }
 }
@@ -1056,7 +1068,7 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         .map_err(read_failed)?
         .map(|p| p.name)
         .unwrap_or_default();
-    let ask = accept_ask(&project, &item, &done_sha, &who.by);
+    let ask = accept_ask(&project, &item, &done.id, &done_sha, &who.by);
     let said = window_said(cx.window, b.ticket.as_deref(), &ask);
     if said == WindowSaid::Approved {
         t.body = json!({
@@ -1676,7 +1688,7 @@ mod tests {
         assert!(h.db.request(PAGE, "v2").expect("request").is_none());
         // aibd's own window with no owner check started here: no window either
         let row = h.db.item(&item).expect("read").expect("item");
-        let ask = accept_ask(PROJECT_NAME, &row, "ab", BY);
+        let ask = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY);
         assert!(matches!(AibdWindow.ask(&ask), Asked::Unavailable(_)));
         // the verdict 不對 asks no window
         ok(h.page(&accept(&item, VERDICT_NOT_OK, "v3")));
@@ -1921,13 +1933,15 @@ mod tests {
         );
         ok(h.page(&with_ticket(&body, &t2)));
         assert_eq!(h.verdicts(&item), 1);
-        // what the window binds: the item, the verdict and the done ticket's whole hash
+        // what the window binds: the item, the verdict, the done ticket's id and whole hash
         let row = h.db.item(&item).expect("read").expect("item");
-        let ask = accept_ask(PROJECT_NAME, &row, &sha256_hex(newer), BY);
+        let done_id = h.db.latest_done(&item).expect("read").expect("done").id;
+        let ask = accept_ask(PROJECT_NAME, &row, &done_id, &sha256_hex(newer), BY);
         let params: Value = serde_json::from_slice(&ask.params).expect("params");
         let want = json!({
             "item": item,
             "verdict": VERDICT_OK,
+            "done_ticket": done_id,
             "done_ticket_sha256": sha256_hex(newer),
         });
         assert_eq!(params, want, "reason: params_not_the_whole_hash");
@@ -1935,6 +1949,24 @@ mod tests {
         let mut named = accept(&item, VERDICT_OK, "c2");
         named["done_ticket_sha256"] = json!(sha256_hex(newer));
         assert_eq!(code(&h.page(&named)).1, "unknown_field");
+    }
+
+    /// 13b (afb95 1.2 碼 N1). A done ticket with the very same text filed between the window
+    /// and the resend is another ticket: `content_changed`, no verdict.
+    #[test]
+    fn a_done_with_the_same_text_filed_after_the_window_is_content_changed() {
+        let h = here();
+        let item = h.done_item();
+        let body = accept(&item, VERDICT_OK, "s1");
+        let t = asked(h.page(&body));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d3")));
+        let got = h.page(&with_ticket(&body, &t));
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "content_changed".to_owned()),
+            "reason: same_text_done_took_the_verdict"
+        );
+        assert_eq!(h.verdicts(&item), 0);
     }
 
     /// 14. A busy window is the moment's: the same key passes when the window opens.
