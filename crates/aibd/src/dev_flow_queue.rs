@@ -2701,6 +2701,36 @@ mod tests {
         assert!(there(&f.join("target/a/b.bin")));
     }
 
+    /// The page (R2, R15, R16, R23): 卡在資源上 reads the route on the stream's queue events and
+    /// `dev_flow.ask` only, never on a timer; it sends each page act by its name; the heat is
+    /// a word; an AI is named by its task.
+    #[test]
+    fn the_page_reads_the_resources_on_events_and_sends_the_page_acts() {
+        let js = include_str!("../../../apps/web/dist/dev-flow.js");
+        let from = js.find("  // ── 卡在資源上(").expect("reason: block_moved");
+        let to = js.find("  // ── 卡在資源上完 ──").expect("reason: block_moved");
+        let block = &js[from..to];
+        assert!(block.contains("call('GET', '/api/v1/dev-flow/resources')"));
+        let ev = format!("const EV_QUEUE = '{EVENT_PREFIX}';");
+        assert!(block.contains(&ev), "reason: event_name_differs");
+        let on_event = js.contains("if (resEvent(blk)) pokeRes();");
+        assert!(on_event, "reason: not_on_events");
+        for poll in ["setInterval", "Date.now()", "window.confirm"] {
+            assert!(!js.contains(poll), "reason: page_polls_or_confirms {poll}");
+        }
+        for act in PAGE_ACTS {
+            let sent = format!("type: '{act}'");
+            assert!(block.contains(&sent), "reason: act_not_sent {act}");
+        }
+        for level in ["normal", "warm", "hot", "very_hot", "danger"] {
+            let word = format!("{level}: 'h_{level}'");
+            let drawn = block.contains(&word);
+            assert!(drawn, "reason: heat_level_not_a_word {level}");
+        }
+        let named = block.contains("aiName(b.seat_id)") && block.contains("aiName(c.seat)");
+        assert!(named, "reason: seat_id_shown");
+    }
+
     #[test]
     fn every_queue_act_and_field_in_the_doc_exists() {
         let doc = include_str!("../../../docs/api/dev-flow.md");

@@ -352,7 +352,7 @@
   let busy = false, again = false;
   async function load() {
     if (document.hidden) return; // 藏起來不讀不畫:回到前景那一下會讀
-    if (openId) { loadTree(); return; } // 打開了一個專案:讀的是它的樹
+    if (openId) { loadTree(); loadRes(); return; } // 打開了一個專案:讀的是它的樹(和卡在資源上)
     if (busy) { again = true; return; }
     busy = true;
     try {
@@ -424,8 +424,10 @@
     ui.lines = ''; ui.skip = ''; ui.under = ''; ui.accept = ''; if (!TEAM.running) ui.team = '';
     tree = null; drawnTree = null; treeSay('');
     PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
-    RES.got = null; RES.bad = false; RES.clean = null; RES.coord = null; RES.msg = ''; RES.writers = {}; RES.drawn = '';
+    PROG.roles = {};
+    RES.got = null; RES.bad = false; RES.clean = null; RES.coord = null; RES.msg = ''; RES.urgentAsk = ''; RES.drawn = '';
     loadTree();
+    loadRes();
   }
   function closeProject(ev) {
     if (ev) ev.preventDefault();
@@ -441,7 +443,7 @@
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
-      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRes(); }
+      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); }
       else if (r.status === 404) closeProject();
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
@@ -609,7 +611,7 @@
   const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back']; // aib-core flowrec::event;帶 project_id
   const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
   const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res', waiting_you: 'p_you' };
-  const PROG = { got: {}, bad: {}, more: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
+  const PROG = { got: {}, bad: {}, more: {}, roles: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
   // R23:格的內部代號不上畫面;認得的換成四語的字,不認得的(新版規章的格)說「其他步驟」
   const CELL_WORD = { claim: 'c_claim', code: 'c_code', review_other: 'c_review', lookback: 'c_lookback' };
   const cellWord = (c) => W[Object.prototype.hasOwnProperty.call(CELL_WORD, c) ? CELL_WORD[c] : 'c_other'];
@@ -647,9 +649,9 @@
     b.type = 'button';
     b.addEventListener('click', () => recheck(it));
     li.appendChild(b);
-    // 3.4.4:空間不夠,列寫的那位 AI 自己資料夾裡可清的(清單在下面「卡在資源上」)
-    const w = (RES.writers[it.id] || [])[0];
-    if (w) li.appendChild(btn(W.q_clean, () => listClean(w)));
+    // 3.4.4:空間不夠,列寫的那位 AI 自己資料夾裡可清的(清單在下面「卡在資源上」;那一段不在時不畫)
+    const w = (PROG.roles[it.id] || [])[0];
+    if (w && typeof listClean === 'function') li.appendChild(btn(W.q_clean, () => listClean(w)));
   }
   const RC = { busy: false, sent: 0 };
   async function recheck(it) {
@@ -760,7 +762,7 @@
     if (PROG.busy) { PROG.again = true; return; }
     PROG.busy = true;
     try {
-      const got = {}, bad = {}, more = {}, writers = {};
+      const got = {}, bad = {}, more = {}, roles = {};
       for (const it of tasks()) {
         const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));
         if (r.ok && r.body && r.body.progress && typeof r.body.progress === 'object') got[it.id] = r.body.progress;
@@ -768,12 +770,12 @@
         // 3.1:這一項的單子、AIB 填的欄、審查(沒有就不畫)
         if (r.ok && r.body && r.body.review && typeof r.body.review === 'object') more[it.id] = { tickets: r.body.tickets, checks: r.body.checks, review: r.body.review };
         // 3.4 其餘:寫和審的 AI(稱呼它、清它的資料夾、可以叫急件的名單用)
-        const roles = r.ok && r.body && r.body.roles && typeof r.body.roles === 'object' ? r.body.roles : null;
-        if (roles) writers[it.id] = [].concat(Array.isArray(roles.write) ? roles.write : [], Array.isArray(roles.review) ? roles.review : []).filter((x) => typeof x === 'string');
+        const ro = r.ok && r.body && r.body.roles && typeof r.body.roles === 'object' ? r.body.roles : null;
+        if (ro) roles[it.id] = [].concat(Array.isArray(ro.write) ? ro.write : [], Array.isArray(ro.review) ? ro.review : []).filter((x) => typeof x === 'string');
       }
-      PROG.got = got; PROG.bad = bad; PROG.more = more; RES.writers = writers;
+      PROG.got = got; PROG.bad = bad; PROG.more = more; PROG.roles = roles;
       drawProg();
-      drawRes();
+      if (typeof drawRes === 'function') drawRes(); // 卡在資源上用任務稱呼 AI:讀到寫和審的那幾位就重畫一次
     } finally {
       PROG.busy = false;
       if (PROG.again) { PROG.again = false; loadProg(); }
@@ -794,7 +796,7 @@
   const HEAT_WORD = { normal: 'h_normal', warm: 'h_warm', hot: 'h_hot', very_hot: 'h_very_hot', danger: 'h_danger' };
   const BYPASS = ['cargo_build', 'cargo_test', 'cargo_clippy', 'cargo_check', 'npm_build', 'ssh_cargo'];
   const C_RESULT = { cleaned: 'r_cleaned', partly: 'r_partly', busy: 'r_busy', missing: 'r_missing' };
-  const RES = { got: null, bad: false, busy: false, again: false, drawn: '', draws: 0, t: 0, clean: null, acting: false, msg: '', coord: null, writers: {}, urgentAsk: '' };
+  const RES = { got: null, bad: false, busy: false, again: false, drawn: '', draws: 0, t: 0, clean: null, acting: false, msg: '', coord: null, urgentAsk: '' };
   const taskOf = (id) => { const it = tree && Array.isArray(tree.items) ? tree.items.find((x) => x && x.id === id) : null; return it ? String(it.name || '') : W.q_other_task; };
   const sizeText = (b) => { const n = Number(b) || 0; return n >= 1e9 ? fill(W.c_gb, { n: Math.round(n / 1e8) / 10 }) : fill(W.c_mb, { n: Math.max(1, Math.round(n / 1e6)) }); };
   function heatText(h) {
@@ -804,7 +806,7 @@
   }
   // 這位 AI 在這個專案寫或審的任務(用來稱呼它);不在就是「別的 AI」
   function aiName(seat) {
-    for (const [item, seats] of Object.entries(RES.writers)) if (Array.isArray(seats) && seats.includes(seat)) return fill(W.co_ai, { task: taskOf(item) });
+    for (const [item, seats] of Object.entries(PROG.roles)) if (Array.isArray(seats) && seats.includes(seat)) return fill(W.co_ai, { task: taskOf(item) });
     return W.co_other;
   }
   function resSay(text) { RES.msg = text; drawRes(); }
@@ -902,7 +904,7 @@
   function coordBox(box, now) {
     const on = RES.coord || new Set(Array.isArray(now) ? now : []);
     const all = new Set([...on]);
-    for (const seats of Object.values(RES.writers)) if (Array.isArray(seats)) for (const s of seats) all.add(s);
+    for (const seats of Object.values(PROG.roles)) if (Array.isArray(seats)) for (const s of seats) all.add(s);
     box.appendChild(el('h3', 'dfh3', W.co_head));
     if (!all.size) { box.appendChild(el('p', 'dfempty', W.co_none)); return; }
     const d = el('div', 'dfbtns');
@@ -931,7 +933,7 @@
     box.appendChild(d);
   }
   function drawRes() {
-    const sig = JSON.stringify([openId, RES.got, RES.bad, RES.clean, RES.msg, RES.coord && [...RES.coord], RES.writers, RES.urgentAsk, tree && tree.tree_rev]);
+    const sig = JSON.stringify([openId, RES.got, RES.bad, RES.clean, RES.msg, RES.coord && [...RES.coord], PROG.roles, RES.urgentAsk, tree && tree.tree_rev]);
     if (document.hidden || sig === RES.drawn) return; // 藏起來不畫;一樣不動
     RES.drawn = sig;
     RES.draws++;
