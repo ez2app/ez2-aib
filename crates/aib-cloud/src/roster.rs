@@ -599,6 +599,39 @@ pub fn entry_lines(roster: &Roster) -> Vec<String> {
     out
 }
 
+/// What the host says of one entry key (`tenant`, `public_key`): the sha256 of its blob in 64 hex,
+/// or `None` when it is stopped there (it gets no line and no rule). This crate reads no stopped
+/// list and has no sha256: the host does both (DESIGN-card-revoke r4 §3f).
+pub type EntryKeyOf<'a> = &'a dyn Fn(&str, &str) -> Option<String>;
+
+/// Whether `s` is 64 lowercase hex: what `--key` takes.
+pub fn key_hex_ok(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// [`entry_lines`] with each line naming its key (`--key <64 hex>`), so the customer command can
+/// ask the stopped list for that key; a key the host says is stopped gets no line.
+pub fn entry_lines_keyed(roster: &Roster, key_of: EntryKeyOf) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in &roster.members {
+        let args = entry_args(&roster.tenant_id, m);
+        for k in &m.keys {
+            if k.usage != KeyUse::Entry || k.revoked {
+                continue;
+            }
+            let Some(hex) = key_of(&roster.tenant_id, &k.public_key).filter(|h| key_hex_ok(h))
+            else {
+                continue;
+            };
+            out.push(format!(
+                "command=\"{ENTRY_COMMAND} {args} --key {hex}\",restrict {} {}",
+                k.public_key, m.identity_id
+            ));
+        }
+    }
+    out
+}
+
 /// The arguments after [`ENTRY_COMMAND`] for one member: tenant, scope, roles, and who the
 /// member is (`--member`, P4-a: the host's ssh-key commands need to know who asks; never
 /// taken from what the customer sends). The id is a code (`[a-z0-9.-]`), safe in sudoers.
@@ -660,6 +693,14 @@ fn sudoers_escape(word: &str) -> String {
 /// another tenant or more roles. Rules are sorted and without repeats, so the same rosters
 /// always give the same file. A member with no live entry key gives no rule.
 pub fn sudoers_file(rosters: &[Roster]) -> Result<String, SudoersBad> {
+    sudoers_file_keyed(rosters, &|_, _| None)
+}
+
+/// [`sudoers_file`] with one more rule for each entry key the host does not say is stopped: the
+/// line [`entry_lines_keyed`] writes for it. The rules without `--key` stay in this release, so no
+/// customer is shut out while a host rewrites its entry lines and this file in two steps
+/// (DESIGN-card-revoke r4 §3f, step 2); the next one drops them.
+pub fn sudoers_file_keyed(rosters: &[Roster], key_of: EntryKeyOf) -> Result<String, SudoersBad> {
     for (i, r) in rosters.iter().enumerate() {
         if rosters[..i].iter().any(|o| o.tenant_id == r.tenant_id) {
             return Err(SudoersBad::DuplicateTenant);
@@ -690,6 +731,16 @@ pub fn sudoers_file(rosters: &[Roster]) -> Result<String, SudoersBad> {
                     "{SUDOERS_RULE_HEAD}{}",
                     sudoers_escape(&entry_args_before(&r.tenant_id, m))
                 ));
+                for k in &m.keys {
+                    if k.usage != KeyUse::Entry || k.revoked {
+                        continue;
+                    }
+                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).filter(|h| key_hex_ok(h))
+                    {
+                        let args = format!("{} --key {hex}", entry_args(&r.tenant_id, m));
+                        rules.push(format!("{SUDOERS_RULE_HEAD}{}", sudoers_escape(&args)));
+                    }
+                }
             }
         }
     }
@@ -1148,6 +1199,57 @@ mod tests {
             .iter()
             .any(|l| l.ends_with(" m-02")));
         assert_eq!(entry_lines(&r).len(), 2);
+    }
+
+    /// DESIGN-card-revoke r4 §3f: each entry line and a rule of its own name the key; a key the
+    /// host says is stopped has neither, and the rules without `--key` stay in this release.
+    #[test]
+    fn a_keyed_line_has_its_rule_and_a_stopped_key_neither() {
+        let r = read(&sample()).unwrap();
+        let all: Vec<String> = r
+            .members
+            .iter()
+            .flat_map(|m| m.keys.iter().map(|k| k.public_key.clone()))
+            .collect();
+        let first = r.members[0].keys[0].public_key.clone();
+        let key_of = |_: &str, k: &str| -> Option<String> {
+            let i = all.iter().position(|x| x == k)?;
+            (k != first).then(|| format!("{:064x}", i + 1))
+        };
+        let lines = entry_lines_keyed(&r, &key_of);
+        assert_eq!(
+            lines.len(),
+            entry_lines(&r).len() - 1,
+            "reason: stopped_has_no_line"
+        );
+        assert!(lines.iter().all(|l| l.contains(" --key ")));
+        let file = sudoers_file_keyed(core::slice::from_ref(&r), &key_of).unwrap();
+        for l in &lines {
+            let cmd = l
+                .split('"')
+                .nth(1)
+                .unwrap()
+                .strip_prefix("sudo -n ")
+                .unwrap();
+            let rule = format!(
+                "{ENTRY_ACCOUNT} ALL=(root) NOPASSWD: {}",
+                cmd.replace(',', "\\,")
+            );
+            assert!(file.lines().any(|x| x == rule), "{rule}");
+        }
+        let keyed = file.lines().filter(|x| x.contains(" --key ")).count();
+        assert_eq!(keyed, lines.len(), "reason: a_rule_per_live_key_only");
+        for old in sudoers_file(core::slice::from_ref(&r)).unwrap().lines() {
+            assert!(
+                file.lines().any(|x| x == old),
+                "reason: old_rules_kept {old}"
+            );
+        }
+        assert!(
+            entry_lines_keyed(&r, &|_, _| Some("ABC".into())).is_empty(),
+            "reason: hex_only"
+        );
+        assert!(key_hex_ok(&"a".repeat(64)) && !key_hex_ok(&"A".repeat(64)));
     }
 
     #[test]

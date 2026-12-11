@@ -31,6 +31,12 @@
 //! Refusals are fixed words: `already_opening`, `domain_taken`, `quota_exceeded`;
 //! anything of ours that stops it is `unavailable` (exit 3).
 //!
+//! Every line asks the stopped list first (DESIGN-card-revoke r4 §3f): a list that does not
+//! read refuses everyone (`unavailable`, 3); a member with a `member` line, or a key
+//! (`--key <64 hex>`, written in the entry) with an `entry` line at its tenant, is refused
+//! (`refused`, 2) whatever it asks. In this release a line without `--member` or `--key` is
+//! still let through; the next one refuses it.
+//!
 //! Exit status: as `site verify` for `status`; 0 for `logs`; 2 a refused request;
 //! 4 not available yet; 3 could not be done. `logs` for a quarantined site is not run
 //! inside the CT: it answers the neutral word `provider_check` and exits 3, the same as
@@ -50,6 +56,7 @@ use serde_json::{json, Value};
 use crate::probe::{run_capture, run_capture_bounded};
 use crate::quarantinecmd::load_spec;
 use crate::sitecreaterun::{Asked, HostOpener, Opener};
+use crate::stoplist::Stopped;
 
 const RECORDS: &str = "/var/lib/ez2-cloud/sites";
 const FIREWALL_DIR: &str = "/etc/pve/firewall";
@@ -559,8 +566,75 @@ fn request_line(
 /// the forced command of a key's entry. Which of the two, the code and the roles are
 /// written there by us; a wrong entry is an error here, never a wider right.
 pub fn cmd(args: &[String]) -> Result<u8, String> {
+    cmd_with(args, &stopped_now)
+}
+
+/// The host's stopped list, as only root writes it.
+fn stopped_now() -> Result<Stopped, String> {
+    let at = crate::stoplist::Place {
+        dir: std::path::Path::new(crate::stoplist::DIR),
+        owner_uid: 0,
+        read_policy: aib_cloud_host::site_operation_proof::read_host_policy,
+        wait: &|| {},
+    };
+    crate::stoplist::read(&at).map_err(|b| b.word().to_owned())
+}
+
+/// `SHA256:…` of a key whose sha256 is `hex` (64 lowercase hex).
+pub(crate) fn fp_of_hex(hex: &str) -> Option<String> {
+    use base64::Engine as _;
+    if !aib_cloud::roster::key_hex_ok(hex) {
+        return None;
+    }
+    let raw: Option<Vec<u8>> = (0..32)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok())
+        .collect();
+    Some(format!(
+        "SHA256:{}",
+        base64::engine::general_purpose::STANDARD_NO_PAD.encode(raw?)
+    ))
+}
+
+/// Whether this entry line may go on: `Err((exit, word))` when not. The list is read first and
+/// must read; then the member (with its tenant) and the key.
+fn stop_gate(
+    list: Result<Stopped, String>,
+    tenant: Option<&str>,
+    member: Option<&str>,
+    key: Option<&str>,
+) -> Result<(), (u8, &'static str)> {
+    let list = list.map_err(|_| (3, "unavailable"))?;
+    let Some(tenant) = tenant else {
+        // a key of one site names no tenant: only the list's reading is asked of it here
+        return Ok(());
+    };
+    line_gate(&list, tenant, member, key)
+}
+
+/// The rule of [`stop_gate`] once the list reads, for a line at `tenant`: the member it names
+/// stopped there, or the key it names, refuses it. A stop of a computer asks it of every line
+/// left in the entry's key file (afb95 REVIEW 0e6a93df0b L1), so both say the same.
+pub(crate) fn line_gate(
+    list: &Stopped,
+    tenant: &str,
+    member: Option<&str>,
+    key: Option<&str>,
+) -> Result<(), (u8, &'static str)> {
+    if member.is_some_and(|m| list.member(tenant, m)) {
+        return Err((2, "refused"));
+    }
+    match key.map(fp_of_hex) {
+        Some(None) => Err((2, "refused")),
+        Some(Some(fp)) if list.entry_key(tenant, &fp) => Err((2, "refused")),
+        _ => Ok(()),
+    }
+}
+
+/// [`cmd`] with the stopped list read by `stopped`.
+fn cmd_with(args: &[String], stopped: &dyn Fn() -> Result<Stopped, String>) -> Result<u8, String> {
     let (mut site, mut tenant, mut roles) = (None::<&str>, None::<&str>, None::<&str>);
     let mut member = None::<&str>;
+    let mut key = None::<&str>;
     let mut scope = None::<&str>;
     let mut records = RECORDS.to_owned();
     let mut it = args.iter();
@@ -573,6 +647,8 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
             // given twice, neither is taken (aeb5c N1 on #1010: not the last one silently)
             "--member" if member.is_some() => return Err("--member given twice".to_owned()),
             "--member" => member = Some(it.next().ok_or("--member needs an id")?.as_str()),
+            "--key" if key.is_some() => return Err("--key given twice".to_owned()),
+            "--key" => key = Some(it.next().ok_or("--key needs a sha256")?.as_str()),
             "--records" => records = it.next().ok_or("--records needs a dir")?.clone(),
             // anything else on our side of the entry is a mistake in the entry itself
             other => return Err(format!("unknown argument {other}")),
@@ -581,6 +657,10 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     // who the key's member is, written by us in the entry (P4-a); the ssh-key commands read it
     if member.is_some_and(|m| !aib_cloud::site::valid_code(m)) {
         return Err("the member in the key's entry is not valid".to_owned());
+    }
+    // the key's sha256, written by us in the entry (DESIGN-card-revoke r4 §3f)
+    if key.is_some_and(|k| !aib_cloud::roster::key_hex_ok(k)) {
+        return Err("the key in the key's entry is not valid".to_owned());
     }
     let roles = roles
         .and_then(parse_roles)
@@ -605,6 +685,19 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         Some(_) if tenant.is_none() => return Err("--sites goes with --tenant".to_owned()),
         Some(list) => Some(parse_scope(list).ok_or("--sites is not a list of site codes")?),
     };
+    // a mistake in the entry itself is said as one before the list is read: every way on from
+    // here with a good site or tenant code asks the list, the others all end in an error below
+    let code_ok = match (site, tenant) {
+        (Some(c), None) | (None, Some(c)) => aib_cloud::site::valid_code(c),
+        _ => false,
+    };
+    if code_ok {
+        if let Err((rc, word)) = stop_gate(stopped(), tenant, member, key) {
+            // the same word whatever was asked: a stop is not explained to the one stopped
+            eprintln!("{word}");
+            return Ok(rc);
+        }
+    }
     match (site, tenant) {
         (Some(code), None) if aib_cloud::site::valid_code(code) => {
             Ok(answer(code, &records, &line, &roles))
@@ -635,6 +728,82 @@ mod tests {
     /// E6: a log that might name the host is not sent. Without the host's name, or with a
     /// list that exists but could not be read, there is no log at all; a host without a
     /// list still hides its name and the CT's number.
+    /// DESIGN-card-revoke r4 §3f, tests 4, 5, 12, 13: the list unread refuses everyone; a member
+    /// or a key on it is refused at its tenant only; in this release a line without them goes on.
+    #[test]
+    fn every_line_asks_the_stopped_list() {
+        use crate::stoplist::tests::FP_A;
+        let hex = |fp: &str| -> String {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD_NO_PAD
+                .decode(fp.strip_prefix("SHA256:").unwrap())
+                .unwrap()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        let a = hex(FP_A);
+        assert_eq!(
+            fp_of_hex(&a).as_deref(),
+            Some(FP_A),
+            "reason: hex_round_trip"
+        );
+        let list = |rows: &str| -> Result<Stopped, String> {
+            Stopped::parse(format!("ez2-stopped-v1\n{rows}")).ok_or_else(|| "bad".to_owned())
+        };
+        let on = format!("7 entry t-aaa/{FP_A} ref-1\n7 member t-aaa/m-02 ref-1\n");
+        let gate =
+            |t: Option<&str>, m: Option<&str>, k: Option<&str>| stop_gate(list(&on), t, m, k);
+        assert_eq!(
+            gate(Some("t-aaa"), Some("m-01"), Some(&a)),
+            Err((2, "refused")),
+            "reason: key"
+        );
+        assert_eq!(
+            gate(Some("t-aaa"), Some("m-02"), None),
+            Err((2, "refused")),
+            "reason: member"
+        );
+        assert_eq!(
+            gate(Some("t-bbb"), Some("m-02"), Some(&a)),
+            Ok(()),
+            "reason: other_tenant"
+        );
+        assert_eq!(
+            gate(Some("t-aaa"), Some("m-01"), None),
+            Ok(()),
+            "reason: first_release"
+        );
+        assert_eq!(gate(None, None, None), Ok(()));
+        let unread = stop_gate(Err("x".to_owned()), Some("t-aaa"), Some("m-01"), Some(&a));
+        assert_eq!(
+            unread,
+            Err((3, "unavailable")),
+            "reason: unread_refuses_all"
+        );
+        assert_eq!(
+            stop_gate(Err("x".to_owned()), None, None, None),
+            Err((3, "unavailable"))
+        );
+        let line = [
+            "--tenant", "t-aaa", "--roles", "owner", "--member", "m-01", "--key", "ABC",
+        ]
+        .map(str::to_owned);
+        assert!(cmd_with(&line, &|| list("")).is_err(), "reason: key_shape");
+        let twice = [
+            "--tenant",
+            "t-aaa",
+            "--roles",
+            "owner",
+            "--key",
+            a.as_str(),
+            "--key",
+            a.as_str(),
+        ]
+        .map(str::to_owned);
+        assert!(cmd_with(&twice, &|| list("")).is_err(), "reason: key_twice");
+    }
+
     #[test]
     fn a_log_is_not_sent_unless_the_host_words_were_read() {
         assert!(host_hide(None, Some("host7.example.net"), Ok(None), 112).is_none());

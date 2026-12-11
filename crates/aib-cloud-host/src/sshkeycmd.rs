@@ -2054,6 +2054,8 @@ pub(crate) mod tests {
         stages: std::collections::BTreeSet<String>,
         /// Whose each computer is; nobody's name: its file does not read.
         pub(crate) computers: std::collections::BTreeMap<String, String>,
+        /// The entry's key file: tenant, member, key of each line.
+        pub(crate) entry_file: Vec<(String, String, String)>,
         /// How often the jump account's connections were cut without the host lock.
         pub(crate) jump_cuts: usize,
         /// The roster another operation has written by the second cut.
@@ -2123,6 +2125,7 @@ pub(crate) mod tests {
                 owed: std::cell::OnceCell::new(),
                 stages: std::collections::BTreeSet::new(),
                 computers: std::collections::BTreeMap::new(),
+                entry_file: Vec::new(),
                 jump_cuts: 0,
                 roster_next: None,
                 later: 0,
@@ -2606,6 +2609,74 @@ pub(crate) mod tests {
         }
     }
 
+    /// These tests hold no cards: every card file is missing, the rows go on the list as
+    /// [`crate::stopwhom::WhomHost::list_whom`] puts them (and fail where it fails).
+    impl crate::stopcard::CardHost for Fake {
+        fn card(&self, _serial: &str) -> Result<Option<crate::cards::Card>, String> {
+            Ok(None)
+        }
+        fn computer_file(&self, id: &str) -> Result<Option<crate::cards::Computer>, String> {
+            crate::stopwhom::WhomHost::computer(self, id)
+        }
+        fn stopped_list(&self) -> Result<Stopped, String> {
+            self.stopped()
+        }
+        fn serials(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn list_rows(
+            &mut self,
+            rows: &[(crate::stoplist::Kind, String)],
+            why: &str,
+        ) -> Result<(), String> {
+            if self.fails("list_whom") {
+                return Err("stopped_list_unwritten".to_owned());
+            }
+            let list = self.stopped.as_mut().ok_or("stopped_list_unread")?;
+            for (kind, value) in rows {
+                let row = format!("{} {value} ", kind.word());
+                if !list.contains(&row) {
+                    list.push_str(&format!("7 {row}{why}\n"));
+                }
+            }
+            Ok(())
+        }
+        fn list_lost(
+            &mut self,
+            rows: &[(crate::stoplist::Kind, String)],
+            why: &str,
+        ) -> Result<Result<(), String>, String> {
+            self.list_rows(rows, why)?;
+            Ok(Ok(()))
+        }
+    }
+
+    /// No entry key file in these tests: no key has a line there.
+    impl crate::stopentry::EntryHost for Fake {
+        fn take_entry(&mut self, _tenant: &str, _fp: &str) -> Result<usize, String> {
+            Ok(0)
+        }
+        fn entry_in(&self, _tenant: &str, _fp: &str) -> Result<bool, String> {
+            Ok(false)
+        }
+        fn member_entries(
+            &self,
+            tenant: &str,
+            member: &str,
+        ) -> Result<Vec<crate::entryfile::EntryLine>, String> {
+            Ok(self
+                .entry_file
+                .iter()
+                .filter(|(t, m, _)| t == tenant && m == member)
+                .map(|(_, m, k)| crate::entryfile::EntryLine {
+                    fp: k.clone(),
+                    member: Some(m.clone()),
+                    key: Some(crate::entryfile::hex_of_fp(k)),
+                })
+                .collect())
+        }
+    }
+
     impl KeyStopHost for Fake {
         fn listed(&self, t: &str, k: &str) -> bool {
             self.stopped().map_or(true, |l| l.ssh_key(t, k))
@@ -2833,7 +2904,9 @@ pub(crate) mod tests {
 
     fn say(f: &mut Fake, d: &Path, busy: bool, line: &str) -> Said {
         let args: Vec<String> = line.split(' ').map(str::to_owned).collect();
-        stopping(d, busy, |at| crate::stopline::run(&args, f, at))
+        stopping(d, busy, |at| {
+            crate::stopline::run(&args, f, Err("no_card_book"), at)
+        })
     }
 
     #[test]
@@ -2920,7 +2993,7 @@ pub(crate) mod tests {
     const O1: &str = "member t1 o1 --ref sheet-1";
 
     fn computer(c: &str) -> String {
-        format!("computer {c} --ref sheet-1")
+        format!("computer {c} --entry-key none --ref sheet-1")
     }
 
     /// Their own key and everybody they let in, out of both files; the others keep everything. Then
@@ -2949,6 +3022,28 @@ pub(crate) mod tests {
         let s = say(&mut f, &scratch("whom-other"), false, &computer(C2));
         assert_eq!(s.rc, 0, "{s:?}");
         assert_eq!(f.jump_text(), text_of(&[KEY_A, KEY_D].map(jump_line)));
+    }
+
+    /// L1 (afb95 REVIEW 8bacb383fd): `all` goes by the roster, and the roster has no entry key of
+    /// o1; the key file still has a line of o1's at t1: named in `entry_open`, 4, not 0. Once its
+    /// key is on the list, or o1 is, it is 0.
+    #[test]
+    fn a_stopped_computer_says_what_the_key_file_still_lets_in() {
+        let all = format!("computer {C1} --entry-key all --ref sheet-1");
+        let (mut f, [a, ..]) = let_in();
+        f.entry_file.push(("t1".into(), "o1".into(), a.clone()));
+        let s = say(&mut f, &scratch("whom-entry-open"), false, &all);
+        assert_eq!(s.rc, 4, "reason: key_file_open_not_0 {s:?}");
+        assert!(s.out.contains("entry_open") && s.out.contains(crate::stopentry::end_of(&a)));
+        let (mut f, [a, ..]) = let_in();
+        f.entry_file.push(("t1".into(), "o1".into(), a.clone()));
+        f.stopped = Some(format!("7 entry t1/{a} sheet-0\n"));
+        let s = say(&mut f, &scratch("whom-entry-listed"), false, &all);
+        assert_eq!(s.rc, 0, "reason: listed_key_not_open {s:?}");
+        let (mut f, [a, ..]) = let_in();
+        f.entry_file.push(("t1".into(), "o1".into(), a));
+        let s = say(&mut f, &scratch("whom-entry-member"), false, O1);
+        assert_eq!(s.rc, 0, "reason: stopped_member_not_open {s:?}");
     }
 
     /// Killed right after the line on the list: the timer finds the keys. The host lock held by

@@ -46,7 +46,7 @@ impl Whom {
                 tenant: t.to_owned(),
                 member: m.to_owned(),
             }),
-            Kind::Serial | Kind::Key | Kind::SshKey => None,
+            Kind::Serial | Kind::Key | Kind::SshKey | Kind::Entry => None,
         }
     }
 
@@ -141,6 +141,17 @@ pub fn look(
         }
     }
     (there || matches!(whom, Whom::Computer(_)) || !computers.is_empty()).then_some(found)
+}
+
+/// The computers that go with them, and what could not be read: a computer, or every computer of a
+/// member whose file reads.
+pub fn computers_of_whom(host: &dyn WhomHost, whom: &Whom) -> (Vec<String>, Vec<String>) {
+    let mut left = Vec::new();
+    let ids = match whom {
+        Whom::Computer(id) => vec![id.clone()],
+        Whom::Member { tenant, member } => computers_of(host, tenant, member, &mut left),
+    };
+    (ids, left)
 }
 
 /// The computers of a member. One whose file does not read may be theirs, and is said.

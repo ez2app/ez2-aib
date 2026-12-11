@@ -4829,4 +4829,5 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopwhom-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopexpiry-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-entry-member-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-entry-9ad07.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-entry.sh
