@@ -12793,9 +12793,11 @@
     let u; try { u = new URL(url); } catch (e) { return false; }
     return u.protocol === 'https:' && !u.username && !u.password && !u.port && u.hostname === String(dom).toLowerCase() && u.origin === 'https://' + String(dom).toLowerCase();
   }
+  // 名字從網站來:去掉控制字元與看不見的方向字元,最多 60 字
+  const lgName = (v) => (typeof v === 'string' ? Array.from(v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')).slice(0, 60).join('') : '');
   function lgTake(r) {
     if (!r || !Array.isArray(r.admins)) return null;
-    const admins = r.admins.filter((a) => a && typeof a.login === 'string' && LG_LOGIN_RE.test(a.login)).slice(0, 50).map((a) => ({ login: a.login, name: typeof a.name === 'string' ? Array.from(a.name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')).slice(0, 60).join('') : '' }));
+    const admins = r.admins.filter((a) => a && typeof a.login === 'string' && LG_LOGIN_RE.test(a.login)).slice(0, 50).map((a) => ({ login: a.login, name: lgName(a.name) }));
     return { admins, last: typeof r.last === 'string' && LG_LOGIN_RE.test(r.last) ? r.last : '' };
   }
   // 預設選上次用的;那位已不在名單 ⇒ 選第一位,並說一句
@@ -12811,7 +12813,7 @@
   }
   async function lgRecent(id, sc) {
     const K = lgS(id, sc); if (K.rld) return; K.rld = true; render();
-    try { const r = await act('site_login_recent', { host_id: id, site_code: sc }); K.rows = (r && Array.isArray(r.rows) ? r.rows : []).filter((x) => x && typeof x.at === 'string').slice(0, 10).map((x) => ({ at: x.at, login: typeof x.login === 'string' && LG_LOGIN_RE.test(x.login) ? x.login : '', name: typeof x.name === 'string' ? x.name.slice(0, 60) : '', ok: x.ok === true, why: typeof x.why === 'string' ? x.why : '' })); }
+    try { const r = await act('site_login_recent', { host_id: id, site_code: sc }); K.rows = (r && Array.isArray(r.rows) ? r.rows : []).filter((x) => x && typeof x.at === 'string').slice(0, 10).map((x) => ({ at: x.at, login: typeof x.login === 'string' && LG_LOGIN_RE.test(x.login) ? x.login : '', name: lgName(x.name), ok: x.ok === true, why: typeof x.why === 'string' ? x.why : '' })); }
     catch (e) { K.rows = null; }
     K.rld = false; render();
   }
@@ -12851,16 +12853,16 @@
     const msg = K.msg ? `<div class="trm${K.msg.bad ? ' bad' : ''}" role="${K.msg.bad ? 'alert' : 'status'}">${esc(K.msg.text)}</div>` : '';
     const head = `<b class="sskt">${esc(lgW('title', dom))}</b>`;
     const off = !lgRoleOk(h) ? lgW('roleOff') : s.health === 'stopped' ? lgW('stopped') : '';
-    if (off) return `<div class="sskp lgp" ${at}>${head}<div class="apn">${esc(off)}</div></div>`;
-    if (!G) return `<div class="sskp lgp" ${at}>${head}<div class="apn">${esc(K.err || lgW('loading'))}</div>${K.err && !K.ld ? `<button type="button" class="k sm2" data-lg="retry" ${at}>${esc(lgW('retry'))}</button>` : ''}${msg}</div>`;
-    if (!G.admins.length) return `<div class="sskp lgp" ${at}>${head}<div class="apn">${esc(lgW('empty'))}</div>${msg}</div>`;
+    if (off) return `<div class="sskp slgp" ${at}>${head}<div class="apn">${esc(off)}</div></div>`;
+    if (!G) return `<div class="sskp slgp" ${at}>${head}<div class="apn">${esc(K.err || lgW('loading'))}</div>${K.err && !K.ld ? `<button type="button" class="k sm2" data-lg="retry" ${at}>${esc(lgW('retry'))}</button>` : ''}${msg}</div>`;
+    if (!G.admins.length) return `<div class="sskp slgp" ${at}>${head}<div class="apn">${esc(lgW('empty'))}</div>${msg}</div>`;
     const P = lgPick(G, K);
-    const list = `<div class="apn">${esc(lgW('who'))}</div><div class="lgl" role="radiogroup">${G.admins.map((a) => `<button type="button" class="lgr${a.login === P.sel ? ' on' : ''}" role="radio" aria-checked="${a.login === P.sel}" data-lg="sel" data-lglogin="${esc(a.login)}" ${at}${K.busy ? ' disabled' : ''}><i></i><span>${esc(a.name || a.login)}${a.name ? `(${esc(a.login)})` : ''}</span>${a.login === G.last ? `<small>${esc(lgW('last'))}</small>` : ''}</button>`).join('')}</div>${P.gone ? `<div class="apn">${esc(lgW('lastGone', P.gone))}</div>` : ''}`;
+    const list = `<div class="apn">${esc(lgW('who'))}</div><div class="slgl" role="radiogroup">${G.admins.map((a) => `<button type="button" class="slgr${a.login === P.sel ? ' on' : ''}" role="radio" aria-checked="${a.login === P.sel}" data-lg="sel" data-lglogin="${esc(a.login)}" ${at}${K.busy ? ' disabled' : ''}><i></i><span>${esc(a.name || a.login)}${a.name ? `(${esc(a.login)})` : ''}</span>${a.login === G.last ? `<small>${esc(lgW('last'))}</small>` : ''}</button>`).join('')}</div>${P.gone ? `<div class="apn">${esc(lgW('lastGone', P.gone))}</div>` : ''}`;
     const go = K.ready ? `<div class="sskbtns"><button type="button" class="k g" data-lg="go" ${at}>${esc(lgW('open'))}</button><span class="apn">${esc(lgW('openNote'))}</span></div>`
       : `<div class="sskbtns"><button type="button" class="k g" data-lg="get" ${at}${K.busy || !P.sel ? ' disabled' : ''}>${esc(lgW('go'))}</button><span class="apn">${esc(K.busy ? (K.code ? lgW('code', K.code) : lgW('busy')) : lgW('goNote'))}</span></div>`;
-    const rows = Array.isArray(K.rows) ? (K.rows.length ? `<ul class="lgrec">${K.rows.map((r) => `<li><span>${esc(ezDay(r.at) || '')}</span><span>${esc(r.name || r.login)}</span><span>${esc(lgW('fromHost'))}</span><span>${esc(r.ok ? lgW('given') : lgE(LG_WHY[r.why] || '_'))}</span></li>`).join('')}</ul>` : `<div class="apn">${esc(lgW('recentNone'))}</div>`) : K.rld ? `<div class="apn">${esc(lgW('loading'))}</div>` : '';
-    const rec = `<details class="sskcfg lgrecd"${K.recOpen ? ' open' : ''}><summary class="ssksum" data-lg="rec" ${at}>${esc(lgW('recent'))}</summary>${rows}</details>`;
-    return `<div class="sskp lgp" ${at}>${head}${list}${go}${msg}${rec}</div>`;
+    const rows = Array.isArray(K.rows) ? (K.rows.length ? `<ul class="slgrec">${K.rows.map((r) => `<li><span>${esc(ezDay(r.at) || '')}</span><span>${esc(r.name || r.login)}</span><span>${esc(lgW('fromHost'))}</span><span>${esc(r.ok ? lgW('given') : lgE(LG_WHY[r.why] || '_'))}</span></li>`).join('')}</ul>` : `<div class="apn">${esc(lgW('recentNone'))}</div>`) : K.rld ? `<div class="apn">${esc(lgW('loading'))}</div>` : '';
+    const rec = `<details class="sskcfg slgrecd"${K.recOpen ? ' open' : ''}><summary class="ssksum" data-lg="rec" ${at}>${esc(lgW('recent'))}</summary>${rows}</details>`;
+    return `<div class="sskp slgp" ${at}>${head}${list}${go}${msg}${rec}</div>`;
   }
   function lgClick(x) {
     const b = x.closest('[data-lg]'); if (!b) return false;

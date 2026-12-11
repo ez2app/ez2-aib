@@ -9464,7 +9464,7 @@ let lgChecks = Promise.resolve();
       window: { open: (...x) => { opened.push(x); return null; } },
       act: async (t, body) => { calls.push([t, body]); if (o.fail && o.fail[t]) throw o.fail[t]; return reply[t]; },
       fingerAct: async (t, body, w, extra) => { calls.push(['finger:' + t, body]); if (extra) extra({ status: 202, ticket: 'T1', code: o.code || 'AB12' }); if (o.gate) await new Promise((r) => (gate = r)); if (o.fail && o.fail[t]) throw o.fail[t]; return reply[t]; } });
-    vm.runInContext(blk + '\nthis.X = { lgS, lgCan, lgHtml, lgClick, lgGet, lgLoad, lgErr, lgUrlOk, lgTake, LG_W, LG_E, LG_URL };', box);
+    vm.runInContext(blk + '\nthis.X = { lgS, lgCan, lgHtml, lgClick, lgGet, lgLoad, lgErr, lgUrlOk, lgTake, lgName, LG_W, LG_E, LG_URL };', box);
     const btn = (k, extra = {}) => { const d = Object.assign({ lg: k, lgid: 'h1', lgsc: 's1' }, extra); const el = { dataset: d, parentElement: { open: false } }; el.closest = (q) => (q === '[data-lg]' ? el : null); return el; };
     return { X: box.X, E, calls, opened, timers, reply, btn, h: E.list[0], s: E.run.h1.got.sites.sites[0], release: () => gate && gate() };
   };
@@ -9511,8 +9511,11 @@ let lgChecks = Promise.resolve();
       ok(ws.includes("else if (k === 'panel') { K.open = !K.open; if (K.open) lgShut(id, sc);"), 'reason: login_url_kept ssh_card'); }
     // 最近 10 次:預設收合,點開才讀;沒有紀錄寫一句
     { const T = mk(); T.X.lgClick(T.btn('panel')); await tick(); await tick(); const h = T.X.lgHtml(T.h, T.s);
-      ok(!T.calls.some((c) => c[0] === 'site_login_recent') && /<details class="sskcfg lgrecd">/.test(h), 'reason: login_recent_open');
+      ok(!T.calls.some((c) => c[0] === 'site_login_recent') && /<details class="sskcfg slgrecd">/.test(h), 'reason: login_recent_open');
       const el = T.btn('rec'); T.X.lgClick(el); await tick(); await tick(); ok(T.calls.some((c) => c[0] === 'site_login_recent') && T.X.lgHtml(T.h, T.s).includes('這台電腦還沒有從 AIB 登入過這個站'), 'reason: login_recent_open empty'); }
+    // 名字裡的方向字元、控制字元拿掉(名單、最近 10 次都一樣)
+    { const X = mk().X, bad = 'A' + String.fromCodePoint(0x202e) + 'B' + String.fromCodePoint(0x1b) + 'C' + String.fromCodePoint(0x2066), G = X.lgTake({ admins: [{ login: 'a1', name: bad }], last: '' });
+      ok(G.admins[0].name === 'ABC' && X.lgName(bad) === 'ABC' && X.lgName('x'.repeat(80)).length === 60, 'reason: login_name_not_cleaned ' + JSON.stringify(G.admins[0].name)); }
     // 角色不對 / 停站:不讀名單、不給按
     { const T = mk({ role: 'member' }); const h = T.X.lgHtml(T.h, T.s); await tick();
       ok(h.includes('只有這張卡的擁有者或管理員能登入') && !h.includes('data-lg="get"') && !T.calls.length, 'reason: login_role_not_checked');
