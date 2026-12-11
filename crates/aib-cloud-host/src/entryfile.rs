@@ -329,6 +329,8 @@ mod tests {
         let held = EntryLock::take(&d.0, &|| {}).unwrap();
         assert_eq!(EntryLock::take(&d.0, &|| {}).err(), Some("entry_busy"));
         drop(held);
-        assert!(EntryLock::take(&d.0, &|| {}).is_ok());
+        // its word when it fails: `entry_lock` is the open or the lock call, `entry_busy` the
+        // other writer (001c4 r9: one red on macOS)
+        assert_eq!(EntryLock::take(&d.0, &|| {}).err(), None);
     }
 }
