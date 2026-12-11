@@ -234,8 +234,9 @@ fn dropped(c: char) -> bool {
 /// The name a file gets in a seat's folder, from the name the page sent: what [`dropped`]
 /// names taken out, no `.` or space at its start, no `.` or space at its end, a `-` at its start
 /// after `_` (an AI does not take it for an option), a Windows device name (`CON`, `NUL`,
-/// `COM1` …) after `_`, at most [`NAME_MAX`] bytes with its extension kept; 「附件」 when nothing
-/// is left.
+/// `COM1` …) after `_`, at most [`NAME_MAX`] bytes and [`SHOWN_MAX`] characters with its
+/// extension kept (afb95 REVIEW-any-file L1: the path line a seat is told is never longer than
+/// the name it is shown); 「附件」 when nothing is left.
 pub fn clean_name(raw: &str) -> String {
     let s: String = raw.chars().filter(|c| !dropped(*c)).collect();
     let s = s.trim_start_matches(|c: char| c == '.' || c.is_whitespace());
@@ -260,7 +261,23 @@ pub fn clean_name(raw: &str) -> String {
     if device {
         s.insert(0, '_');
     }
-    fit(&s, NAME_MAX)
+    fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX)
+}
+
+/// `s` in at most `max` characters, its extension (when short) kept.
+fn fit_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let ext = s
+        .rsplit_once('.')
+        .map(|(_, e)| e)
+        .filter(|e| !e.is_empty() && e.chars().count() <= 16)
+        .map(|e| format!(".{e}"))
+        .unwrap_or_default();
+    let keep = max.saturating_sub(ext.chars().count());
+    let stem: String = s[..s.len() - ext.len()].chars().take(keep).collect();
+    format!("{stem}{ext}")
 }
 
 /// `s` in at most `max` bytes, its extension (when short) kept.
@@ -307,7 +324,9 @@ pub fn nth_name(clean: &str, n: usize) -> String {
     let tail = format!(" ({n}){ext}");
     let mut st = String::new();
     for c in stem.chars() {
-        if st.len() + c.len_utf8() + tail.len() > NAME_MAX {
+        if st.len() + c.len_utf8() + tail.len() > NAME_MAX
+            || st.chars().count() + 1 + tail.chars().count() > SHOWN_MAX
+        {
             break;
         }
         st.push(c);
@@ -580,10 +599,6 @@ pub async fn receive(
     if got != len || n != len {
         return Err("short_body");
     }
-    let file_path = dir.join(&id);
-    std::fs::rename(&part_path, &file_path).map_err(|_| "internal")?;
-    let mut part = part;
-    part.0 = None;
     let (kind, program) = kind_of(&head);
     let k = Kept {
         bytes: n,
@@ -592,10 +607,31 @@ pub async fn receive(
         program,
         at: Instant::now(),
     };
-    kept_lock().insert(id.clone(), k.clone());
+    keep_in(dir, &id, &part_path, k.clone(), || {})?;
+    let mut part = part;
+    part.0 = None;
     let d = dir.to_path_buf();
     let _ = tokio::task::spawn_blocking(move || prune(&d, STORE_COUNT, STORE_BYTES)).await;
     Ok((id, k))
+}
+
+/// The whole `.part` becomes the kept file `id`: known in [`kept`] before it is a file, so the
+/// other upload's [`prune`] never takes it for one aibd does not know (afb95 REVIEW-any-file L2).
+/// `after_move` runs once it is a file (a test's prune).
+fn keep_in(
+    dir: &Path,
+    id: &str,
+    part: &Path,
+    k: Kept,
+    after_move: impl FnOnce(),
+) -> Result<(), &'static str> {
+    kept_lock().insert(id.to_owned(), k); // known first, then a file (L2)
+    if std::fs::rename(part, dir.join(id)).is_err() {
+        kept_lock().remove(id);
+        return Err("internal");
+    }
+    after_move();
+    Ok(())
 }
 
 /// Past `count` files or `bytes`, the oldest kept ones go; one kept within [`FRESH`] and a
@@ -1147,6 +1183,56 @@ mod tests {
             },
         );
         id
+    }
+
+    #[test]
+    fn a_long_name_never_reaches_the_seat_past_eighty_characters() {
+        // afb95 REVIEW-any-file L1: the path line carries the name on the disk, so that name is
+        // cut too; a taken name's (2) stays inside the 80
+        let d = tempfile::tempdir().unwrap();
+        let (files, seat) = (d.path().join("files"), d.path().join("seat"));
+        std::fs::create_dir_all(&seat).unwrap();
+        let name = format!("{}{}.pdf", "A".repeat(100), "B".repeat(100));
+        let h: Vec<Handed> = [b"%PDF-1.7 one".as_slice(), b"%PDF-1.7 two"]
+            .iter()
+            .map(|b| Handed {
+                id: kept_file(&files, b),
+                name: name.clone(),
+            })
+            .collect();
+        let got = attach(&files, &seat, &h).unwrap();
+        let t = lines(&got);
+        assert!(!t.contains('B'), "reason: long_name_told {t}");
+        for f in &got {
+            assert!(
+                f.name.chars().count() <= SHOWN_MAX,
+                "reason: long_name_told {}",
+                f.name
+            );
+            assert!(f.name.ends_with(".pdf"), "{}", f.name);
+        }
+        assert!(got[1].name.ends_with(" (2).pdf"), "{}", got[1].name);
+    }
+
+    #[test]
+    fn a_file_just_kept_is_never_taken_for_one_aibd_does_not_know() {
+        // afb95 REVIEW-any-file L2: the other upload's prune right after the move
+        let d = tempfile::tempdir().unwrap();
+        let files = d.path().join("files");
+        std::fs::create_dir_all(&files).unwrap();
+        let id = crate::sessions::new_id("fl_").unwrap();
+        let part = files.join(format!("{id}.part"));
+        std::fs::write(&part, b"%PDF-1.7").unwrap();
+        let k = Kept {
+            bytes: 8,
+            sha256: String::new(),
+            kind: "PDF",
+            program: false,
+            at: Instant::now(),
+        };
+        keep_in(&files, &id, &part, k, || prune(&files, 0, 0)).unwrap();
+        assert!(files.join(&id).exists(), "reason: kept_file_pruned");
+        assert!(kept_lock().contains_key(&id));
     }
 
     #[test]

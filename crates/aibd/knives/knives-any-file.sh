@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# AF1–AF10: any file pasted or dropped in the chat reaches the seat as a path, never as its bytes.
+# AF1–AF12: any file pasted or dropped in the chat reaches the seat as a path, never as its bytes.
 # Only the person's own page uploads; a length is a must; never more bytes; a move never replaces a
 # file and never moves one with a second name or keeps it runnable; the name carries no line break or
 # direction mark; a host or site seat takes no file; a file changed after it was taken is refused.
@@ -46,3 +46,9 @@ u crates/aibd/src/attach_file.rs '    matches!(mode, Some("safe" | "work" | "dgr
 # AF10 a file changed after it was taken is attached (red on changed_file_attached)
 u crates/aibd/src/attach_file.rs '? != x.sha256 {' '?.is_empty() {' \
   attach_file::tests::a_file_changed_after_it_was_taken_is_not_attached
+# AF11 the path line carries a name past 80 characters (afb95 REVIEW-any-file L1; red on long_name_told)
+u crates/aibd/src/attach_file.rs '    fit_chars(&fit(&s, NAME_MAX), SHOWN_MAX)' '    fit_chars(&fit(&s, NAME_MAX), NAME_MAX)' \
+  attach_file::tests::a_long_name_never_reaches_the_seat_past_eighty_characters
+# AF12 a file just moved in is not known yet when the other upload prunes (afb95 L2; red on kept_file_pruned)
+u crates/aibd/src/attach_file.rs '    kept_lock().insert(id.to_owned(), k); // known first, then a file (L2)' '    drop(k);' \
+  attach_file::tests::a_file_just_kept_is_never_taken_for_one_aibd_does_not_know
