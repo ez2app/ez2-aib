@@ -704,8 +704,30 @@ mod tests {
         // bundle writes one ref, in aibd's own scratch repository (b4297 11-21, receipt slice)
         assert_eq!(
             files_with(&all, "\"update-ref\""),
-            ["receipt_bundle.rs", "send_back.rs"],
+            ["receipt_bundle.rs", "seat_worktree.rs", "send_back.rs"],
             "reason: a_second_ref_writer"
+        );
+        // AI Dev Flow (FLOW 3.1 做法 r3 §3, 18992 r2 / aeb5c r2): one ref write, only under
+        // refs/aibd/dev-flow/<ticket>/claim|done, never a branch
+        let sw = &all
+            .iter()
+            .find(|(n, _)| n == "seat_worktree.rs")
+            .unwrap()
+            .1;
+        let sw = sw.split("#[cfg(test)]").next().unwrap_or_default();
+        assert_eq!(
+            sw.matches("\"update-ref\"").count(),
+            1,
+            "reason: a_second_ref_writer"
+        );
+        assert!(
+            sw.contains("let name = format!(\"{FLOW_REF}{ticket}/{}\", which.word());\n    git(&base_dir, hooks, &[\"update-ref\", &name, &sha])"),
+            "reason: the_flow_ref_is_written_outside_its_own_names"
+        );
+        assert_eq!(
+            crate::seat_worktree::FLOW_REF,
+            "refs/aibd/dev-flow/",
+            "reason: the_flow_ref_is_written_outside_its_own_names"
         );
         let rb = &all
             .iter()
