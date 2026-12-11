@@ -3,7 +3,7 @@
 # Custom screen, the page half (user.css only; the archive / route / web_source knives are aibd's):
 # CS1 the built-in page has a one-click way back, CS2 the built-in page never loads the user's style,
 # CSF1 a style with @import or @font-face is not used, CSF4 the look-only tab writes nothing,
-# CSP1-CSP8 the pairing screen, the public variables, escaped at-rules, the act gate and the look-only
+# CSP1-CSP10 the pairing screen, the public variables, escaped at-rules, the act gate and the look-only
 # tab's one-time code (taken out of the address, the copied pairing dropped, the opener cut). All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
@@ -36,3 +36,7 @@ k apps/web/dist/usercss.js "    try { history.replaceState(null, '', p + (locati
 k apps/web/dist/ws.js "      try { w.opener = null; } catch (e) { /* 舊瀏覽器 */ }" ""
 # CSP8 any code aibd gives goes into the address as it is (red on preview_bad_code_opened)
 k apps/web/dist/ws.js "/^aibpv_[A-Za-z0-9_-]{8,200}\$/.test(r.code) ? r.code : '';" "true ? r.code : '';"
+# CSP9 the look-only tab sends a full pairing it could not drop (red on look_page_sends_main_credential)
+k apps/web/dist/ws.js "return LOOK && t.indexOf('aibpv_') !== 0 ? '' : t; } catch (e) { return ''; } };" "return t; } catch (e) { return ''; } };"
+# CSP10 the tree reader in the look-only tab sends a full pairing (red on tree_sends_main_credential_in_look)
+k apps/web/dist/tree.js "return LOOK && t.indexOf('aibpv_') !== 0 ? '' : t; } catch (e) { return ''; } };" "return t; } catch (e) { return ''; } };"

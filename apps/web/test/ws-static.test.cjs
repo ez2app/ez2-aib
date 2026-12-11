@@ -9020,14 +9020,14 @@ const shortcutChecks = (async () => {
   ok(iU > idx.indexOf('<link rel="stylesheet" href="tree.css">') && iU < idx.indexOf('<script src="ws.js" defer></script>') && iU < idx.indexOf('</head>'), 'reason: usercss_not_loaded_in_head');
   for (const f of ['contacts.html', 'saved.html']) ok(!read('apps/web/dist/' + f).includes('usercss'), 'reason: usercss_on_other_page ' + f);
   // where = 網址(可帶 ? 與 #);cred = 這分頁 sessionStorage 裡的憑證;css = /user.css 的內容(null = 沒有);redeem = 換 token 的回應
-  const runU = (where, cred, css, type, redeem) => {
+  const runU = (where, cred, css, type, redeem, stuck) => {
     const head = [], fetched = [], store = new Map(), hist = [], moved = [];
     if (cred) store.set('aib.page_credential', cred === true ? 'abc' : cred);
     const [pq, hash = ''] = where.split('#'), [pn, q] = pq.split('?');
     const box = {
       location: { pathname: pn, search: q ? '?' + q : '', hash: hash ? '#' + hash : '', replace: (u) => moved.push(u) },
       history: { replaceState: (a, b, u) => hist.push(u) },
-      sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+      sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { if (stuck) throw new Error('quota'); store.set(k, String(v)); }, removeItem: (k) => { if (stuck) throw new Error('stuck'); store.delete(k); } },
       document: { head: { appendChild: (l) => head.push(l) }, createElement: () => ({}) },
       fetch: (u, i) => {
         fetched.push([u, (i && i.method) || 'GET', (i && i.body) || '', (i && i.credentials) || '']);
@@ -9055,6 +9055,11 @@ const shortcutChecks = (async () => {
     // 已換到 token 的預覽頁:載草稿、標成只能看;沒有預覽 token(只帶原分頁的配對)⇒ 清掉、不載
     r = await runU('/?look=draft', TK, ':root{--bg:#345}'); ok(r.fetched.join() === '/user-draft.css' && r.head[0].href === '/user-draft.css' && r.U.look === true && r.store.get('aib.page_credential') === TK, 'reason: look_not_draft');
     r = await runU('/?look=draft', 'main_cred', ':root{--bg:#345}'); ok(!r.fetched.length && !r.head.length && !r.store.has('aib.page_credential') && r.U.state === 'gone', 'reason: preview_keeps_main_credential copied');
+    // 清不掉複製來的配對(瀏覽器擋了寫入):失敗在安全那邊,不載樣式、不換 token、不重載
+    r = await runU('/?look=draft#look=' + PV, 'main_cred', 'a{}', '', { token: TK }, true);
+    ok(!r.head.length && !r.moved.length && r.U.state === 'gone' && r.hist[0] === '/?look=draft', 'reason: preview_unsafe_when_stuck ' + JSON.stringify([r.U.state, r.moved]));
+    r = await runU('/?look=draft', 'main_cred', 'a{}', '', null, true);
+    ok(!r.fetched.length && !r.head.length && r.U.state === 'gone', 'reason: preview_unsafe_when_stuck copied');
     r = await runU('/?x=1&look=draft', TK, 'a{}'); ok(r.U.look === true, 'reason: look_param_missed');
     r = await runU('/?look=drafty', true, 'a{}'); ok(r.U.look === false && r.fetched.join() === '/user.css', 'reason: look_param_loose');
     // 沒有樣式檔 / 不是 CSS / 空檔(aibd 擋掉的):照內建
@@ -9077,10 +9082,10 @@ const shortcutChecks = (async () => {
   // 「看改好的」那頁只能看(afb95 題 4;aibd 那邊另有 preview_read_only):頁面也不送寫入,讀自訂畫面狀態可以
   const cA = ws.indexOf("  const CSU = (typeof window !== 'undefined'"), cB = ws.indexOf('  const get = (p, opt) => call(');
   ok(cA > 0 && cB > cA, 'reason: look_block_found');
-  const runCall = (look) => {
+  const runCall = (look, cred) => {
     const sent = [];
-    const box = { window: { AIB_USER_CSS: { look, builtin: false, pair() {} } }, sessionStorage: { getItem: () => 'abc' }, dryNote: undefined,
-      fetch: (p, i) => { sent.push([i.method, p, i.body || '']); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }); } };
+    const box = { window: { AIB_USER_CSS: { look, builtin: false, pair() {} } }, sessionStorage: { getItem: () => (cred === undefined ? 'abc' : cred) }, dryNote: undefined,
+      fetch: (p, i) => { sent.push([i.method, p, i.body || '', i.headers.Authorization || '']); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }); } };
     const lk = ws.slice(cA, ws.indexOf('\n', ws.indexOf('  const LOOK = ', cA)) + 1), tk = ws.indexOf('  const token = () =>', cA);
     vm.createContext(box); vm.runInContext("const KEY = 'aib.page_credential';\n" + lk + ws.slice(tk, cB) + '\nthis.call = call;', box);
     return { call: box.call, sent };
@@ -9093,8 +9098,16 @@ const shortcutChecks = (async () => {
     ok(!bad.length && !L.sent.length, 'reason: look_page_can_write ' + bad.join());
     await L.call('GET', '/api/v1/seats'); await L.call('POST', '/api/v1/act', { type: 'web_state' });
     ok(L.sent.length === 2 && L.sent[1][2].includes('"web_state"'), 'reason: look_page_cannot_read');
-    L = runCall(false); await L.call('POST', '/api/v1/act', { type: 'thread_send' }); ok(L.sent.length === 1, 'reason: normal_page_blocked');
+    L = runCall(false); await L.call('POST', '/api/v1/act', { type: 'thread_send' }); ok(L.sent.length === 1 && L.sent[0][3] === 'Bearer abc', 'reason: normal_page_blocked');
+    // 預覽頁只認預覽 token:複製來的完整配對還在(清不掉)也不送
+    L = runCall(true, 'main_cred'); await L.call('GET', '/api/v1/seats'); await L.call('POST', '/api/v1/act', { type: 'web_state' });
+    ok(L.sent.length === 2 && L.sent.every((x) => x[3] === ''), 'reason: look_page_sends_main_credential ' + JSON.stringify(L.sent));
+    L = runCall(true, TK); await L.call('GET', '/api/v1/seats'); ok(L.sent[0][3] === 'Bearer ' + TK, 'reason: look_page_drops_preview_token');
   })());
+  // tree.js(讀樹會記事件)在預覽頁也只認預覽 token
+  { const tj = read('apps/web/dist/tree.js'), tA = tj.indexOf('  const LOOK = '), tB = tj.indexOf('\n', tj.indexOf('  const token = () =>')) + 1;
+    const tok = (look, cred) => { const b = { window: { AIB_USER_CSS: { look } }, sessionStorage: { getItem: () => cred } }; vm.createContext(b); vm.runInContext("const KEY = 'aib.page_credential';\n" + tj.slice(tA, tB) + '\nthis.t = token();', b); return b.t; };
+    ok(tA > 0 && tok(true, 'main_cred') === '' && tok(true, TK) === TK && tok(false, 'main_cred') === 'main_cred', 'reason: tree_sends_main_credential_in_look'); }
   // 預覽頁沒有 token(碼過期、用過)不出配對畫面
   ok(ws.includes('    if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對') && ws.indexOf('if (LOOK && (S.pair || !token()))') < ws.indexOf('    if (S.pair) {\n      if (S.gPre === undefined)'), 'reason: look_page_pairs');
 

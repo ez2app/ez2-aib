@@ -5,7 +5,9 @@
 'use strict';
 (function () {
   const KEY = 'aib.page_credential'; // 同 ws.js / api.js
-  const token = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  // 自訂畫面的預覽頁只認只讀預覽 token(同 ws.js):複製過來的完整配對不拿來讀樹(讀樹會記事件)
+  const LOOK = !!(window.AIB_USER_CSS && window.AIB_USER_CSS.look === true);
+  const token = () => { try { const t = sessionStorage.getItem(KEY) || ''; return LOOK && t.indexOf('aibpv_') !== 0 ? '' : t; } catch (e) { return ''; } };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   async function get(path) {

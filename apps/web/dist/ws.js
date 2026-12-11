@@ -24,7 +24,8 @@
   const PAIRING = { on: false };
   const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; // 配對在等本人確認(指紋 / 密碼 / Windows Hello / 終端機 y):進度那步寫等你按,不算慢
   const PAGE_N = (() => { try { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return String(Date.now()) + Math.random().toString(16).slice(2); } })(); // 配對碼送出中(一次只送一個)
-  const token = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  // 預覽頁(LOOK)只認只讀預覽 token(aibpv_ 開頭):原分頁複製過來的完整配對就算清不掉,也不拿來用(不送憑證、出「預覽已結束」)
+  const token = () => { try { const t = sessionStorage.getItem(KEY) || ''; return LOOK && t.indexOf('aibpv_') !== 0 ? '' : t; } catch (e) { return ''; } };
   class ApiError extends Error {
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
