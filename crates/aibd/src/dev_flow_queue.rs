@@ -1913,6 +1913,11 @@ mod tests {
             let n = (seat.to_owned(), text.to_owned(), key.to_owned());
             lock(&self.0).push(n);
         }
+
+        fn sent_to(&self, key: &str) -> Option<String> {
+            let sent = lock(&self.0);
+            sent.iter().find(|n| n.2 == key).map(|n| n.0.clone())
+        }
     }
 
     /// The clocks, the heat, the seats that stopped and the switch, moved by hand (R27).
