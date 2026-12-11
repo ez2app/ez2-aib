@@ -2021,6 +2021,68 @@ mod tests {
         assert_eq!(undo.operation, OP_ROLLBACK_UNDO);
     }
 
+    // DFF-R17 (§2.2-2.5, R24, R34) one rollback in its order: the list's SHA-256 and heads
+    // compared, the window approved, then the lock, the stop and the run; the folder's bytes
+    // given on stdin with no filter; applied by fast-forward only, never reset, clean or stash
+    #[test]
+    fn the_rollback_runs_only_after_its_window_and_lock() {
+        let src = include_str!("dev_flow_rollback.rs");
+        let code = src.split("\n#[cfg(test)]\nmod tests").next().unwrap_or_default();
+        let at = |s: &str| code.find(s).unwrap_or_else(|| panic!("reason: step_missing {s}"));
+        let order = [
+            "    if !guard_heads(&b, &l) {",
+            "    let said = window_said(cx.window, b.ticket.as_deref(), &ask);",
+            "    if said != WindowSaid::Approved {",
+            "    let row = match db.begin_rollback(row).map_err(read_failed)? {",
+            "    let out = match cx.stopper.stop_in(&t.base) {",
+        ];
+        let places: Vec<usize> = order.iter().map(|s| at(s)).collect();
+        assert!(
+            places.windows(2).all(|w| w[0] < w[1]),
+            "reason: steps_out_of_order"
+        );
+        let hash = "let hash = [\"hash-object\", \"-w\", \"--no-filters\", \"--stdin\"];";
+        assert!(code.contains(hash), "reason: git_reads_the_folder");
+        let ff = "        \"--ff-only\",\n        r,\n";
+        assert!(code.contains(ff), "reason: not_a_fast_forward");
+        let other = [
+            "\"reset\"",
+            "\"clean\"",
+            "\"stash\"",
+            "\"add\"",
+            "--stdin-paths",
+            "\"checkout\"",
+        ];
+        for word in other {
+            assert!(
+                !code.contains(word),
+                "reason: the_folder_changed_another_way {word}"
+            );
+        }
+    }
+
+    // DFF-R18 (§2.6, afb95 N2) a name met twice (a link and a file named as its `.link`) stops
+    // the restore; nothing is written over
+    #[cfg(unix)]
+    #[test]
+    fn a_name_met_twice_stops_the_restore() {
+        let Some((r, b, h, _)) = task() else {
+            return;
+        };
+        std::os::unix::fs::symlink("a.txt", r.base.join("ln")).expect("link");
+        r.put("ln.link", b"a file of the same name\n");
+        let out = r.run(&r.list(&b, &h), 1, &|| {});
+        let s = out.snapshot.expect("S");
+        let to = r.state.join("restore").join("t-2");
+        let got = restore(&r.base, &r.hooks, &s, &to);
+        assert!(
+            matches!(got, Err(Halt::Unreadable(_))),
+            "reason: written_over {got:?}"
+        );
+        let first = std::fs::read(to.join("ln.link")).expect("first");
+        assert_eq!(first, b"a.txt", "reason: the_first_written_over");
+    }
+
     // DFF-R16 every act here is the page's, listed, with its read route
     #[test]
     fn every_rollback_act_is_the_pages() {

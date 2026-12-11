@@ -1131,6 +1131,66 @@ mod tests {
         assert_eq!(page_only().status, StatusCode::FORBIDDEN);
     }
 
+    // DFF9 (6.2.2 §2.1, afb95 L3) a rollback running holds its project: no seat named and no
+    // merge back (409 rollback_running) until it ends; an item that is not there is not held
+    #[test]
+    fn a_running_rollback_holds_the_project() {
+        let h = here();
+        let it = h.plain("dfi_r1");
+        assert!(not_rolling_back(&h.db, &it.id).is_ok());
+        let r = aib_store::flow::NewRollback {
+            id: "dfj_1".to_owned(),
+            project: P.to_owned(),
+            item: it.id.clone(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: PAGE.to_owned(),
+            at: AT.to_owned(),
+        };
+        let row = h.db.begin_rollback(r).expect("begin").expect("locked");
+        let held = not_rolling_back(&h.db, &it.id).expect_err("reason: not_locked");
+        assert_eq!(
+            (held.status, held.code),
+            (StatusCode::CONFLICT, "rollback_running")
+        );
+        assert!(not_rolling_back(&h.db, "dfi_none").is_ok());
+        let end = aib_store::flow::RollbackEndRow {
+            id: format!("{}:end", row.id),
+            rollback: row.id.clone(),
+            result: aib_store::flow::ROLLBACK_STOPPED.to_owned(),
+            snapshot: None,
+            made: None,
+            reason: None,
+            at: AT.to_owned(),
+        };
+        assert!(h.db.end_rollback(end).expect("end"));
+        assert!(not_rolling_back(&h.db, &it.id).is_ok(), "reason: lock_left");
+    }
+
+    // DFF10 (6.2.1, 6.2.3, 6.2.2 §2.1) the step machine asks 等你 before the wait for space at
+    // every move, and takes no ticket while a rollback runs; merge back and naming a seat ask
+    // the lock too
+    #[test]
+    fn the_step_machine_asks_the_four_before_a_move() {
+        let steps = include_str!("dev_flow_steps.rs");
+        let ready = steps.split_once("    fn ready(").map_or("", |(_, r)| r);
+        let ask = ready.find("let held = match &mv {");
+        let go = ready.find("if !held && self.go(&f.item.id, &m)? {");
+        assert!(
+            ask.is_some() && go.is_some() && ask < go,
+            "reason: a_move_not_held_by_a_wait"
+        );
+        let lock = "if rd(self.db.rollback_running(&f.item.project))?.is_some() {\n            \
+                    return Err(Stop::Flow(FlowRefused::RollbackRunning));";
+        assert!(steps.contains(lock), "reason: a_ticket_while_rolling_back");
+        let api = include_str!("dev_flow_api.rs");
+        let asks = api.matches("crate::dev_flow_four::not_rolling_back(&db, &b.item)");
+        assert_eq!(asks.count(), 2, "reason: merge_or_seat_while_rolling_back");
+    }
+
     // DFF8 (R16, R22, R24) the page: every act of the four and of 一鍵退回 sent from it, read
     // again on the events, never on a timer, text only, each word the glossary's in four
     // languages; 等你's answer carries the words it showed
