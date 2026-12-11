@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SO1-SO20: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
+# SO1-SO23: the page reads a long seat output by segments (API-seat-output-segments r2 §7): the last
 # 500 lines first, earlier ones on scroll without a gap or a repeat, cut / changed / paused said, a
 # file fetched only on a click and only under aibd's own name. All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
@@ -50,3 +50,9 @@ k apps/web/dist/ws.js "    if (S.tlFree && o.items.length >= SEG_HARD) return fa
 k apps/web/dist/ws.js "    if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); }" ""
 # SO20 open files have no cap (afb95 N1; red on seg_files_no_cap)
 k apps/web/dist/ws.js "for (const k of ks.slice(0, Math.max(0, ks.length - OUT_FILE_KEEP))) drop(k);" ""
+# SO21 a file read that comes back after the seat changed is written back (afb95 REVIEW ec1520a931 N1; red on seg_file_late_after_switch)
+k apps/web/dist/ws.js "    const put = (v) => { if (S.outFile[key] !== mine) return false;" "    const put = (v) => { if (false) return false;"
+# SO22 a late picture is kept though its file is gone (afb95 N1; red on seg_file_late_img_kept)
+k apps/web/dist/ws.js "        if (put({ img: true })) OUT_IMG.set(key, url);" "        put({ img: true }); OUT_IMG.set(key, url);"
+# SO23 a file read again keeps its old place and is the next one dropped (aeb5c REVIEW-page-rcpts N1; red on seg_file_retry_dropped)
+k apps/web/dist/ws.js "delete S.outFile[key]; S.outFile[key] = mine;" "S.outFile[key] = mine;"
