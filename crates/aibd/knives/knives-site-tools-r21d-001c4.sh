@@ -23,5 +23,5 @@ python3 -I scripts/knife.py crates/aibd/src/host_exec.rs '    mode == Some(crate
 kt crates/aibd/src/seat_token.rs '        self.issue_inner(seat_id, host_only_mode(mode))' '        self.issue_inner(seat_id, host_only_mode(mode) && mode != "site")'
 # SR4 the page's 再啟動 of a site seat stops at the owner gate as no_mode (red on restart_refused_before_start)
 kt crates/aibd/src/repos.rs '        Some(crate::site_seat::MODE) => PageOwner::Site,' '        Some(crate::site_seat::MODE) if false => PageOwner::Site,'
-# SR5 the site seat gate lets every act by: a site seat's token sends to a seat (red on outside_act_let_by / outside_act_other_answer)
+# SR5 the site seat gate lets every act by: a site seat's letter to a plain seat is queued (red on outside_act_let_by)
 kt crates/aibd/src/site_seat.rs '        SITE_SEAT_ACTS.contains(&t)' '        true || SITE_SEAT_ACTS.contains(&t)'
