@@ -488,6 +488,7 @@ struct ReadLine {
 }
 
 /// The body read as the sheet (a test's way to ask which keys it takes).
+#[cfg(test)]
 pub(crate) fn parsed(body: &Value) -> Result<(), Refused> {
     parse::<SubmitBody>(body, TAKES).map(drop)
 }

@@ -34,7 +34,7 @@ kt '        gate(self.on, self.opened.clone())' \
    the_plugin_off_answers_plugin_off_on_the_talks_acts_and_read
 # DDR5 (DDR4, 18992 r1 M2) a collector no longer in the thread puts, and its quote is looked at
 kt '    if talk.collector != me || !cx.member_now(&talk.thread_id, &me) {' \
-   '    if talk.collector != me {' \
+   '    if talk.collector != me || { let _ = &cx; false } {' \
    only_the_collector_a_member_now_puts_and_before_any_quote
 # DDR6 (DDR5, 18992 r1 M1) an AI's post, a user folder page's or a carried pairing's is quoted as
 # the person's words
