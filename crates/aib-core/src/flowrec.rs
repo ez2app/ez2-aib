@@ -199,12 +199,18 @@ pub mod event {
     pub const SUMMARY_MADE: &str = "dev_flow.summary.made";
     /// A version of the team written (FLOW 5.2.4): ids and version only.
     pub const TEAM_PLANNED: &str = "dev_flow.team.planned";
+    /// A small item merged in and accepted 24 hours ago has a cleanup list (FLOW 乙段 6.3.2):
+    /// ids and counts only.
+    pub const AFTERCLEAN_DUE: &str = "dev_flow.afterclean.due";
+    /// An after-merge cleanup moved on: confirmed, restored, purged after seven days, a branch
+    /// deleted or kept (FLOW 乙段 6.3.3): ids and result codes only, never a path.
+    pub const AFTERCLEAN_CHANGED: &str = "dev_flow.afterclean.changed";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 26] = [
+    pub const ALL: [&str; 28] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -227,6 +233,8 @@ pub mod event {
         SUMMARY_HEARD,
         SUMMARY_MADE,
         TEAM_PLANNED,
+        AFTERCLEAN_DUE,
+        AFTERCLEAN_CHANGED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,
