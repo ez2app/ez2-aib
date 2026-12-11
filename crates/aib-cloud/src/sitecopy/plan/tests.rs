@@ -129,7 +129,10 @@ fn a_plan_that_is_not_word_for_word_one_does_not_read() {
     type Change = fn(&mut Value);
     let cases: [(Change, &str); 19] = [
         (|v| v["try_query"] = 0.into(), "SELECT 1 read 0"),
-        (|v| v["try_dump_bytes"] = 0.into(), "a trial export of nothing"),
+        (
+            |v| v["try_dump_bytes"] = 0.into(),
+            "a trial export of nothing",
+        ),
         (
             |v| v["main_code"] = "k2m7q4z/".into(),
             "a main code outside its letters",
