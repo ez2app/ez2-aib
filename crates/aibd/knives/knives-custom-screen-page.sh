@@ -3,8 +3,8 @@
 # Custom screen, the page half (user.css only; the archive / route / web_source knives are aibd's):
 # CS1 the built-in page has a one-click way back, CS2 the built-in page never loads the user's style,
 # CSF1 a style with @import or @font-face is not used, CSF4 the look-only tab writes nothing,
-# CSP1-CSP12 the pairing screen, the public variables, escaped at-rules, the act gate and the look-only
-# tab's one-time code (taken out of the address, the copied pairing dropped, the opener cut). All turn
+# CSP1-CSP17 the pairing screen, the public variables, escaped at-rules, the act gate and the look-only
+# tab's one-time code (taken out of the address, the copied pairing dropped, the opener cut), and a style read whole and only in UTF-8. All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -44,3 +44,13 @@ k apps/web/dist/ws.js "  const token = () => CSU.cred();" "  const token = () =>
 k apps/web/dist/tree.js "  const token = () => (window.AIB_USER_CSS && typeof window.AIB_USER_CSS.cred === 'function' ? window.AIB_USER_CSS.cred() : '');" "  const token = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };"
 # CSP12 the new tab keeps the pairing copied into it until the look page runs (afb95 REVIEW-spec r4 L1-1; red on preview_tab_not_cleared)
 k apps/web/dist/ws.js "    if (w) { try { w.sessionStorage.clear(); if (w.sessionStorage.length !== 0) throw new Error('kept'); }" "    if (false) { try { w.sessionStorage.clear(); if (w.sessionStorage.length !== 0) throw new Error('kept'); }"
+# CSP13 comments are stripped before the search, so a "/*" in a string hides what follows (aeb5c REVIEW-custom-screen-aibd M1; red on comment_mention_loaded)
+k apps/web/dist/usercss.js "    var s = String(t);" "    var s = String(t).replace(/\/\*[\s\S]*?(?:\*\/|\$)/g, ' ');"
+# CSP14 bytes that are not UTF-8 are read anyway (aeb5c M1; red on not_utf8_loaded_bad_utf8)
+k apps/web/dist/usercss.js "new TextDecoder('utf-8', { fatal: true })" "new TextDecoder('utf-8', { fatal: false })"
+# CSP15 a NUL or ESC in the style passes (aeb5c M1; red on not_utf8_loaded_nul)
+k apps/web/dist/usercss.js "    if (/[\u0000\u001b]/.test(s)) return 'not_utf8';" ""
+# CSP16 another @charset passes (aeb5c M1; red on not_utf8_loaded_charset)
+k apps/web/dist/usercss.js "    if (/@charset/i.test(s) && !(cs && /^utf-8\$/i.test(cs[1]))) return 'not_utf8';" ""
+# CSP17 a style not in UTF-8 is told as an @import (red on cs_not_utf8_words)
+k apps/web/dist/ws.js "    if (CSU.state === 'refused' && CSU.why === 'not_utf8') out.push(" "    if (false) out.push("

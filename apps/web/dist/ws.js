@@ -2327,7 +2327,8 @@
   function csWarns() {
     const st = S.cs.st || {}, out = [];
     // 樣式有 @import / @font-face(或跳脫寫法):aibd 送空檔(current_served=false),頁面這邊也不載(usercss.js)
-    if ((csMine() && st.current_served === false) || CSU.state === 'refused') out.push('你的樣式裡有 @import 或 @font-face(匯入別的檔、外部字型),整份沒套用,現在看到的是內建畫面。請 AI 拿掉後再按「看改好的」。');
+    if (CSU.state === 'refused' && CSU.why === 'not_utf8') out.push('你的樣式檔不是 UTF-8(或寫了別的 @charset),整份沒套用,現在看到的是內建畫面。請 AI 改用 UTF-8 存檔後再按「看改好的」。');
+    else if ((csMine() && st.current_served === false) || CSU.state === 'refused') out.push('你的樣式裡有 @import 或 @font-face(匯入別的檔、外部字型),整份沒套用,現在看到的是內建畫面。請 AI 拿掉後再按「看改好的」。');
     const now = S.version && S.version.version;
     if (csMine() && typeof st.current_aib === 'string' && now && st.current_aib !== now) out.push('AIB 更新了(套用時 ' + st.current_aib + ',現在 ' + now + '):有些地方可能對不上。按「一鍵回內建」或叫 AI 再改。');
     return out.map((w) => `<div class="pvwarn cswarn">${esc(w)}</div>`).join('');

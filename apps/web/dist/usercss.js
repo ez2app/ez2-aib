@@ -11,12 +11,22 @@
   var look = !builtin && /(?:^|[?&])look=draft(?:&|$)/.test(String(location.search || '').slice(1));
   var src = look ? '/user-draft.css' : '/user.css';
   var U = { builtin: builtin, look: look, src: src, state: 'none', why: '', link: null };
-  // 註解先拿掉再找;at 規則名稱裡有反斜線(跳脫寫法)一律當成要躲過檢查
+  // 整份找,不先剝註解:字串裡的 "/*" 會讓剝註解連後面的 @font-face 一起吞掉(aeb5c REVIEW-custom-screen-aibd M1)。
+  // 註解裡提到 @import 也整份不用(和 aibd 同一條)。at 規則名稱裡有反斜線(跳脫寫法)一律當成要躲過檢查。
+  // 只收 UTF-8:@charset 不是 utf-8、有 NUL 或 ESC(UTF-16 / ISO-2022 的痕跡)就不用
   U.bad = function (t) {
-    var s = String(t).replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ');
+    var s = String(t);
+    if (/[\u0000\u001b]/.test(s)) return 'not_utf8';
+    var cs = /@charset\s*"([^"]*)"/i.exec(s);
+    if (/@charset/i.test(s) && !(cs && /^utf-8$/i.test(cs[1]))) return 'not_utf8';
     if (/@[\w-]*\\/.test(s)) return 'escaped_at_rule';
     var m = /@(?:-[a-z]+-)?(import|font-face)\b/i.exec(s);
     return m ? m[1].toLowerCase() : '';
+  };
+  // 位元組 → 文字:不是合法 UTF-8 ⇒ null。瀏覽器看到 UTF-16 的 BOM 會換成 UTF-16 讀,這裡用 UTF-8 讀會看漏(aeb5c M1);
+  // BOM 的 FE / FF 在 UTF-8 裡不合法,嚴格解碼就會拒,不另外判
+  U.text = function (buf) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(buf)); } catch (e) { return null; }
   };
   // 配對畫面出現時關掉、回到工作台再開(ws.js 每次畫面重畫時呼叫)
   U.pair = function (on) { if (U.link) U.link.disabled = !!on; };
@@ -50,8 +60,10 @@
   U.state = 'loading';
   fetch(src, { cache: 'no-store', credentials: 'omit' }).then(function (r) {
     var css = r.ok && /^text\/css\b/i.test(r.headers.get('content-type') || '');
-    return css ? r.text() : '';
-  }).then(function (t) {
+    return css ? r.arrayBuffer() : null;
+  }).then(function (buf) {
+    var t = buf ? U.text(buf) : '';
+    if (t === null) { U.state = 'refused'; U.why = 'not_utf8'; return; }
     if (!t) { U.state = 'none'; return; }
     var why = U.bad(t);
     if (why) { U.state = 'refused'; U.why = why; return; }

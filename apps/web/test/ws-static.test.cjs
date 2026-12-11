@@ -9032,8 +9032,10 @@ const shortcutChecks = (async () => {
       fetch: (u, i) => {
         fetched.push([u, (i && i.method) || 'GET', (i && i.body) || '', (i && i.credentials) || '']);
         if (u === '/api/v1/web/preview/redeem') return Promise.resolve({ ok: !!redeem, json: () => Promise.resolve(redeem || {}) });
-        return Promise.resolve({ ok: css != null, headers: { get: () => type || 'text/css; charset=utf-8' }, text: () => Promise.resolve(css || '') });
+        const bytes = css instanceof Uint8Array ? css : new TextEncoder().encode(css || '');
+        return Promise.resolve({ ok: css != null, headers: { get: () => type || 'text/css; charset=utf-8' }, text: () => Promise.resolve(typeof css === 'string' ? css : ''), arrayBuffer: () => Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)) });
       },
+      TextDecoder,
     };
     box.window = box; vm.createContext(box); vm.runInContext(uc, box);
     return new Promise((r) => setTimeout(r, 5)).then(() => ({ U: box.AIB_USER_CSS, head, fetched: fetched.map((x) => x[0]), F: fetched, store, hist, moved }));
@@ -9070,7 +9072,16 @@ const shortcutChecks = (async () => {
     for (const [css, why] of [['@import url(/x.css);', 'import'], ['a{}\n@IMPORT "x";', 'import'], ['@font-face{font-family:x;src:url(data:font/woff2;base64,AA)}', 'font-face'], ['@-webkit-font-face{}', 'font-face'], ['@\\69mport "x";', 'escaped_at_rule'], ['@font\\-face{}', 'escaped_at_rule'], ['/* x */@import "y";', 'import']]) {
       r = await runU('/', true, css); ok(!r.head.length && r.U.state === 'refused' && r.U.why === why, 'reason: font_or_import_loaded ' + JSON.stringify([css, r.U.state, r.U.why]));
     }
-    r = await runU('/', true, '/* @import 寫在註解裡 */ .a{color:red} /* @font-face */'); ok(r.head.length === 1 && r.U.state === 'on', 'reason: comment_mention_refused');
+    // 整份找,不先剝註解(aeb5c REVIEW-custom-screen-aibd M1):註解裡提到也不用;字串裡的 "/*" 不能把後面的 @font-face 藏起來
+    r = await runU('/', true, '/* @import 寫在註解裡 */ .a{color:red}'); ok(!r.head.length && r.U.state === 'refused' && r.U.why === 'import', 'reason: comment_mention_loaded ' + r.U.state);
+    r = await runU('/', true, 'a{content:"/*"} @font-face{font-family:x;src:url(data:font/woff2;base64,AA)} b{content:"*/"}'); ok(!r.head.length && r.U.state === 'refused' && r.U.why === 'font-face', 'reason: string_comment_hides_font_face ' + JSON.stringify([r.U.state, r.U.why]));
+    // 只收 UTF-8:UTF-16 的 BOM(兩種順序)、不合法的 UTF-8、NUL、別的 @charset 都整份不用;UTF-8 的 BOM 和 @charset "utf-8" 照用
+    const u16 = (str, be) => { const o = [be ? 0xfe : 0xff, be ? 0xff : 0xfe]; for (const ch of str) { const c = ch.charCodeAt(0); o.push(...(be ? [c >> 8, c & 255] : [c & 255, c >> 8])); } return new Uint8Array(o); };
+    for (const [nm, css] of [['utf16le', u16('@font-face{font-family:x}')], ['utf16be', u16('@font-face{font-family:x}', true)], ['bad_utf8', new Uint8Array([0x2e, 0x61, 0x7b, 0xc3, 0x28, 0x7d])], ['nul', '.a{}\u0000@font-face{}'], ['charset', '@charset "windows-1252"; .a{}']]) {
+      r = await runU('/', true, css); ok(!r.head.length && r.U.state === 'refused' && r.U.why === 'not_utf8', 'reason: not_utf8_loaded_' + nm + ' ' + JSON.stringify([r.U.state, r.U.why]));
+    }
+    r = await runU('/', true, new Uint8Array([0xef, 0xbb, 0xbf, 0x2e, 0x61, 0x7b, 0x7d])); ok(r.head.length === 1 && r.U.state === 'on', 'reason: utf8_bom_refused');
+    r = await runU('/', true, '@charset "UTF-8"; .a{color:red}'); ok(r.head.length === 1 && r.U.state === 'on', 'reason: utf8_charset_refused');
     r = await runU('/', true, '.x{content:"@media"} @media (max-width:600px){.a{display:none}}'); ok(r.head.length === 1, 'reason: media_rule_refused');
   })());
 
@@ -9207,6 +9218,7 @@ const shortcutChecks = (async () => {
     T.S.cs.st = ST('user'); ok(!T.X.csHtml().includes('AIB 更新了'), 'reason: cs_version_warn_guessed');
     T = mkCS({ st: ST('refused') }); T.S.cs.st = Object.assign(ST('refused'), { current: 'v3-12111120' }); h = T.X.csHtml(); ok(h.includes('@font-face') && h.includes('整份沒套用'), 'reason: cs_refused_warn');
     T = mkCS({ st: ST('user'), csu: { state: 'refused', why: 'import' } }); T.S.cs.st = ST('user'); ok(T.X.csHtml().includes('整份沒套用'), 'reason: cs_refused_warn page');
+    T = mkCS({ st: ST('user'), csu: { state: 'refused', why: 'not_utf8' } }); T.S.cs.st = ST('user'); h = T.X.csHtml(); ok(h.includes('不是 UTF-8') && !h.includes('@import 或 @font-face'), 'reason: cs_not_utf8_words ' + h.slice(0, 200));
     // CS1(頁面這一半):/__builtin/ 也有一鍵回內建;只在你有自己的畫面時出;配對畫面不出
     T = mkCS({ st: ST('user'), csu: { builtin: true } }); ok(T.X.csBar() === '', 'reason: cs_bar_before_state'); await new Promise((r) => setTimeout(r, 0)); h = T.X.csBar();
     ok(btn(h, 'builtin') && !/disabled/.test(btn(h, 'builtin')) && btn(h, 'mine') && h.includes('不套你的樣式'), 'reason: builtin_page_without_restore ' + h);
