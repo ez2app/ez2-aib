@@ -8,6 +8,7 @@
 //! aib-cloud-host probe netns                                  (internal: prints the netns inode)
 //! aib-cloud-host site verify [<code>] [--records dir] [--thin vg/pool] [--json]
 //! aib-cloud-host site scan <domain> [--records dir] [--opened dir]   (official checksums, runnable / dot files under uploads, PHP changed in 7 days, administrators against the opening record; read-only, changes nothing)
+//! aib-cloud-host site copy-main <customer> <test code> --main <main code> --plan [--list <file>]   (the main site onto its test site: reads both, changes nothing, prints the plan; 0 / 30 a check / 3 unread / 2 use)
 //! aib-cloud-host site quarantine <code> --reason <r> --plan   (also: unquarantine, quarantine-archive; plan only)
 //! aib-cloud-host site create <domain> --plan [--blank] [--tenant <id>]   (numbers, title, first administrators, the customer's quota and the ten steps of opening a site; plan only)
 //! aib-cloud-host site create <domain> --apply <plan.json> [--tenant <id>]   (B1: recompute the plan under the host lock, same hash, then the clone only; undone on failure)
@@ -199,6 +200,9 @@ mod siteremovecmd;
 mod siteremovelic;
 #[cfg(unix)]
 mod sitescancmd;
+// `site copy-main`: the main site onto its test site, the plan (DESIGN-ez2pm-site-copy-rust r2, slice 2)
+#[cfg(unix)]
+mod sitecopycmd;
 #[cfg(unix)]
 mod sitescheduler;
 #[cfg(unix)]

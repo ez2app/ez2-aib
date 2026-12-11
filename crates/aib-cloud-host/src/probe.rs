@@ -1542,6 +1542,7 @@ pub fn main(args: &[String]) -> Result<u8, String> {
             Some("drift") => cmd_site_drift(&args[2..]),
             Some("verify") => crate::siteverify::cmd(&args[2..]),
             Some("scan") => crate::sitescancmd::cmd(&args[2..]),
+            Some("copy-main") => crate::sitecopycmd::cmd(&args[2..]),
             Some("usage") => crate::usagecmd::cmd(&args[2..]),
             Some("errors") => crate::errorscmd::cmd(&args[2..]),
             Some("facts") => crate::factscmd::cmd(&args[2..]),
