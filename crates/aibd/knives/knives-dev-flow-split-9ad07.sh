@@ -187,8 +187,8 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
    -- cargo test -p aibd --locked --lib seat_input::tests::
 # DSP41 (DSP17, 18992 L2) 重拆 is sent at once, without the row of what it clears
 python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
-   "  \$('dfSplitAgain').addEventListener('click', () => { S.againAsk = true; draw(); });" \
-   "  \$('dfSplitAgain').addEventListener('click', () => send({ type: 'dev_flow_breakdown_ask', project: S.id }, () => say(W.asked, true)));" \
+   "('dfSplitAgain').addEventListener('click', () => { S.againAsk = true; draw(); });" \
+   "('dfSplitAgain').addEventListener('click', () => send({ type: 'dev_flow_breakdown_ask', project: S.id }, () => say(W.asked, true)));" \
    --expect-fail the_page_shows_the_breakdown_from_the_route_and_its_events \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
 
