@@ -97,6 +97,7 @@ pub mod model_seen;
 pub mod net_allow;
 pub mod nodes;
 pub mod now_gate;
+pub mod output_seg;
 pub mod owner_batch;
 pub mod owner_key_web;
 pub mod owner_method;

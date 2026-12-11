@@ -402,6 +402,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::SESSIONS,
     crate::guard::SESSION,
     crate::guard::SESSION_OUTPUT,
+    crate::guard::SESSION_OUTPUT_SEGMENTS,
     crate::guard::PAIR_STATUS,
     crate::guard::PAIR_PREFS,
     crate::guard::OWNER_TICKET,

@@ -249,12 +249,22 @@ pub fn allow_word(programs: &[String]) -> &'static str {
     }
 }
 
-/// Has a seat's session written a line? `None`: the store could not say.
+/// Has a seat's session written a line? A session of an older aibd by its line events; a new one
+/// by its first segment (opened with its first line, 001c4 12-11). `None`: the store could not say.
 pub fn spoken(store: &aib_store::Store) -> Option<bool> {
-    store
+    let old = store
         .a_seat_has_spoken(
             &crate::session_output::aggregate_id(""),
             crate::session_output::LINE,
+        )
+        .ok()?;
+    if old {
+        return Some(true);
+    }
+    store
+        .a_seat_has_spoken(
+            &crate::output_seg::aggregate_id(""),
+            crate::output_seg::SEGMENT,
         )
         .ok()
 }
@@ -923,6 +933,95 @@ mod tests {
         assert_eq!(of(&s, "tour")["next_act"], "open_partner_panel");
         assert_eq!(v["panel_lit"], false);
         assert_eq!(v["done_at"], Value::Null);
+    }
+
+    /// 001c4 12-11: a seat's session whose lines are in segment files (no line events) has
+    /// spoken once its first segment is there; a session without a seat, and a seat's session
+    /// with none, have not.
+    #[test]
+    fn a_seat_whose_lines_are_in_segments_has_spoken() {
+        use aib_store::{NewEvent, Seat, SessionRow};
+        let d = tempfile::tempdir().unwrap();
+        let store =
+            std::sync::Arc::new(aib_store::Store::open(&d.path().join("aibd.sqlite")).unwrap());
+        let at = "2026-12-11T00:00:00.000Z";
+        let ev = |agg: &str, kind: &str, ty: &str| NewEvent {
+            event_id: format!("ev_{agg}_{kind}"),
+            aggregate_type: ty.into(),
+            aggregate_id: agg.into(),
+            sequence: 1,
+            event_type: kind.into(),
+            correlation_id: None,
+            occurred_at: at.into(),
+            payload: serde_json::json!({}),
+        };
+        store
+            .create_seat(
+                Seat {
+                    seat_id: "seat_a".into(),
+                    name: "seat_a".into(),
+                    state: "CREATED".into(),
+                    revision: 1,
+                    created_at: at.into(),
+                    updated_at: at.into(),
+                },
+                ev("seat_a", "seat.created", "seat"),
+                None,
+                201,
+                serde_json::json!({}),
+            )
+            .unwrap();
+        let row = |id: &str, seat: Option<&str>| SessionRow {
+            session_id: id.into(),
+            seat_id: seat.map(str::to_string),
+            pid: 4242,
+            argv0: Some("sh".into()),
+            argc: 3,
+            state: "running".into(),
+            holds_slot: seat.is_some(),
+            started_at: at.into(),
+            ended_at: None,
+            ended_by: None,
+            exit_code: None,
+            signal: None,
+            stop_status: None,
+            stop_reason: None,
+            updated_at: at.into(),
+        };
+        let free = || -> crate::output_seg::FreeFn {
+            Box::new(|_: &std::path::Path| Some(100 * 1024 * 1024 * 1024))
+        };
+        let line = serde_json::json!({"stream": "stdout", "line": "hi", "cut": false});
+        // a session the preview.2 route started (no seat) wrote a line: not a seat
+        let route = "s_0000000000000001";
+        store
+            .session_event(row(route, None), ev(route, "session.started", "session"))
+            .unwrap();
+        let mut w = crate::output_seg::Writer::with_free(
+            store.clone(),
+            route,
+            crate::output_seg::root(&store).join(route),
+            free(),
+        );
+        w.append("session.output", line.clone());
+        assert_eq!(spoken(&store), Some(false), "reason: route_session_counted");
+        // a seat's session, still silent
+        let sid = "s_0123456789abcdef";
+        store
+            .session_event(
+                row(sid, Some("seat_a")),
+                ev(sid, "session.started", "session"),
+            )
+            .unwrap();
+        assert_eq!(spoken(&store), Some(false), "reason: silent_seat_counted");
+        let mut w = crate::output_seg::Writer::with_free(
+            store.clone(),
+            sid,
+            crate::output_seg::root(&store).join(sid),
+            free(),
+        );
+        w.append("session.output", line);
+        assert_eq!(spoken(&store), Some(true), "reason: segment_line_not_seen");
     }
 
     /// r7 (fc7f9 B1): a seat open and silent ⇒ focus_chat; spoken or failed ⇒ as before

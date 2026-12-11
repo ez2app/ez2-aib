@@ -164,6 +164,9 @@ pub fn table(kind: &str, payload: &Value) -> Option<Option<u8>> {
         | "session.output"
         | "session.output_closed"
         | "session.output_truncated"
+        | "session.output_segment"
+        | "session.output_paused"
+        | "session.output_resumed"
         | "session.started"
         | "seat.input"
         | "seat.message"
@@ -290,19 +293,53 @@ pub fn end_reason(lines: &[&str]) -> Option<&'static str> {
 /// How many of a session's last output lines [`end_reason`] reads.
 pub const END_LINES: usize = 30;
 
+/// A session's last [`END_LINES`] output lines before `exited`: from its segment files when
+/// `tails` has them (001c4 12-11: a new session writes no line events), else from `events`.
+fn last_lines<'a>(
+    events: &'a [StoredEvent],
+    exited: &StoredEvent,
+    tails: &'a BTreeMap<String, Vec<String>>,
+) -> Vec<&'a str> {
+    if let Some(t) = tails.get(&exited.aggregate_id) {
+        let cut = t.len().saturating_sub(END_LINES);
+        return t[cut..].iter().map(String::as_str).collect();
+    }
+    let agg = crate::session_output::aggregate_id(&exited.aggregate_id);
+    let mut tail: Vec<&str> = events
+        .iter()
+        .filter(|o| o.global_seq < exited.global_seq && o.aggregate_id == agg)
+        .filter_map(|o| o.payload.get("line").and_then(Value::as_str))
+        .collect();
+    let cut = tail.len().saturating_sub(END_LINES);
+    tail.drain(..cut);
+    tail
+}
+
+/// Each ended session's last output lines from its segments (only sessions that have them),
+/// read off the async runtime for [`cards_with`].
+pub fn segment_tails(
+    store: &aib_store::Store,
+    events: &[StoredEvent],
+) -> BTreeMap<String, Vec<String>> {
+    events
+        .iter()
+        .filter(|e| e.event_type == "session.exited")
+        .filter_map(|e| {
+            crate::output_seg::tail_lines(store, &e.aggregate_id, END_LINES)
+                .map(|t| (e.aggregate_id.clone(), t))
+        })
+        .collect()
+}
+
 /// Session id → why it ended, for each `session.exited` among `events` whose last output lines
-/// (in the same events) say so.
-fn end_reasons(events: &[StoredEvent]) -> BTreeMap<String, &'static str> {
+/// ([`last_lines`]) say so.
+fn end_reasons(
+    events: &[StoredEvent],
+    tails: &BTreeMap<String, Vec<String>>,
+) -> BTreeMap<String, &'static str> {
     let mut out = BTreeMap::new();
     for e in events.iter().filter(|e| e.event_type == "session.exited") {
-        let agg = crate::session_output::aggregate_id(&e.aggregate_id);
-        let mut tail: Vec<&str> = events
-            .iter()
-            .filter(|o| o.global_seq < e.global_seq && o.aggregate_id == agg)
-            .filter_map(|o| o.payload.get("line").and_then(Value::as_str))
-            .collect();
-        let cut = tail.len().saturating_sub(END_LINES);
-        tail.drain(..cut);
+        let tail = last_lines(events, e, tails);
         if let Some(r) = end_reason(&tail) {
             out.insert(e.aggregate_id.clone(), r);
         }
@@ -361,17 +398,13 @@ pub fn reset_time(lines: &[&str]) -> Option<String> {
 }
 
 /// Session id / card id → when its usage resets, keyed as [`end_reasons`].
-fn end_resets(events: &[StoredEvent]) -> BTreeMap<String, String> {
+fn end_resets(
+    events: &[StoredEvent],
+    tails: &BTreeMap<String, Vec<String>>,
+) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for e in events.iter().filter(|e| e.event_type == "session.exited") {
-        let agg = crate::session_output::aggregate_id(&e.aggregate_id);
-        let mut tail: Vec<&str> = events
-            .iter()
-            .filter(|o| o.aggregate_id == agg && o.global_seq < e.global_seq)
-            .filter_map(|o| o.payload.get("line").and_then(Value::as_str))
-            .collect();
-        let cut = tail.len().saturating_sub(END_LINES);
-        tail.drain(..cut);
+        let tail = last_lines(events, e, tails);
         if let Some(t) = reset_time(&tail) {
             out.insert(e.aggregate_id.clone(), t);
         }
@@ -1047,9 +1080,21 @@ pub fn cards(
     taken: &BTreeSet<String>,
     rules: Option<&aib_notify::Rules>,
 ) -> Vec<Card> {
+    cards_with(lines, events, live, taken, rules, &BTreeMap::new())
+}
+
+/// [`cards`], with the ended sessions' last lines from their segments ([`segment_tails`]).
+pub fn cards_with(
+    lines: &BTreeMap<String, Now>,
+    events: &[StoredEvent],
+    live: &[Card],
+    taken: &BTreeSet<String>,
+    rules: Option<&aib_notify::Rules>,
+    tails: &BTreeMap<String, Vec<String>>,
+) -> Vec<Card> {
     let back = rejoins_since_back(events);
-    let ended = end_reasons(events);
-    let resets = end_resets(events);
+    let ended = end_reasons(events, tails);
+    let resets = end_resets(events, tails);
     let mut out: Vec<Card> = lines
         .iter()
         .filter(|(_, n)| n.state == "decide")
@@ -1312,10 +1357,19 @@ pub async fn list(
             dm.extend(crate::consent_cards::cards());
             dm.extend(crate::launch_agents::cards());
             dm.extend(crate::seat_send::cards());
-            (e, andy_list(), next_list(), ids, waiting_mail(&st2), dm)
+            let tails = segment_tails(&st2.store, &e);
+            (
+                e,
+                andy_list(),
+                next_list(),
+                ids,
+                waiting_mail(&st2),
+                dm,
+                tails,
+            )
         })
     });
-    let (events, andy, next, ids, mail, dm) = match read.await {
+    let (events, andy, next, ids, mail, dm, tails) = match read.await {
         Ok(Ok(v)) => v,
         _ => {
             return refuse(
@@ -1346,7 +1400,7 @@ pub async fn list(
     if paging.dismissed {
         // 「先收起」還原 (043dd 11-18 22:34): the cards the page took off, as they would show
         let off = taken().dismissed();
-        let mut back = cards(&lines, &events, &live, &BTreeSet::new(), rules());
+        let mut back = cards_with(&lines, &events, &live, &BTreeSet::new(), rules(), &tails);
         back.retain(|c| off.contains(&c.card_id));
         attach_nodes(&mut back, &lines, &ids);
         let out: Vec<Value> = back
@@ -1362,7 +1416,7 @@ pub async fn list(
         return Json(json!({ "names": NAMES, "tags": TAGS, "dismissed": true, "slots": out }))
             .into_response();
     }
-    let mut all = cards(&lines, &events, &live, &taken().all(), rules());
+    let mut all = cards_with(&lines, &events, &live, &taken().all(), rules(), &tails);
     attach_nodes(&mut all, &lines, &ids);
     let (shown, meta) = page_of(&all, &paging);
     let out: Vec<Value> = shown
@@ -1896,6 +1950,55 @@ mod tests {
 
     /// N-ws-slot-sources 3 號: an exit whose last output says the usage ran out or a login is
     /// needed is slot 3 with fixed words; other exits stay notices; the output never shows.
+    /// 001c4 12-11: a new session's lines are in its segment files, not in the events; its end
+    /// is read there (a usage end is low power with its reset time; a session without segments
+    /// is read from the events as before).
+    #[test]
+    fn a_session_whose_lines_are_in_segments_ends_for_its_usage() {
+        let d = tempfile::tempdir().unwrap();
+        let store =
+            std::sync::Arc::new(aib_store::Store::open(&d.path().join("db.sqlite")).unwrap());
+        let sid = "s_0123456789abcdef";
+        let mut w = crate::output_seg::Writer::with_free(
+            store.clone(),
+            sid,
+            crate::output_seg::root(&store).join(sid),
+            Box::new(|_: &std::path::Path| Some(100 * 1024 * 1024 * 1024)),
+        );
+        for l in [
+            "working",
+            "Claude usage limit reached. Your limit will reset at 5pm",
+        ] {
+            w.append(
+                "session.output",
+                json!({"stream": "stdout", "line": l, "cut": false}),
+            );
+        }
+        w.close();
+        let at = "2026-11-19T00:00:00.000Z";
+        let es = [ev(
+            3,
+            "session.exited",
+            "session",
+            sid,
+            at,
+            json!({"exit_code": 0}),
+        )];
+        let tails = segment_tails(&store, &es);
+        assert_eq!(tails[sid].len(), 2, "reason: segment_tail_not_read");
+        let c = cards_with(&BTreeMap::new(), &es, &[], &BTreeSet::new(), None, &tails);
+        let card = c
+            .iter()
+            .find(|c| c.session_id.as_deref() == Some(sid))
+            .expect("reason: no_card");
+        assert_eq!(
+            (card.slot, card.why.as_deref()),
+            (3, Some("額度")),
+            "reason: segment_end_not_read"
+        );
+        assert_eq!(card.view()["text"], "結束:額度用完,5pm 恢復");
+    }
+
     #[test]
     fn a_session_that_ended_for_its_usage_or_a_login_is_low_power() {
         let at = "2026-11-19T00:00:00.000Z";
@@ -1978,7 +2081,7 @@ mod tests {
             at,
             json!({"seat_id": "a9136", "reason": "Not logged in · Please run /login"}),
         );
-        let ended = end_reasons(&[tf]);
+        let ended = end_reasons(&[tf], &BTreeMap::new());
         let card = Card {
             kind: "seat.turn_failed".into(),
             card_id: "ev_9".into(),

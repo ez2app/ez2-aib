@@ -3524,51 +3524,180 @@ pub async fn get_one(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -
 /// Query of `GET /api/v1/sessions/{id}/output`.
 #[derive(Debug, serde::Deserialize)]
 pub struct OutputQuery {
-    #[serde(default)]
-    after: i64,
+    after: Option<i64>,
+    before: Option<i64>,
     limit: Option<u32>,
 }
 
-/// `GET /api/v1/sessions/{id}/output?after=&limit=`: the session's output
-/// events (`session.output`, `session.output_truncated`,
-/// `session.output_closed`) with `sequence > after`, from the store, so a
-/// session of an earlier aibd run reads back the same. `next` is the last
-/// sequence returned (pass it as `after`).
+/// Which records a read asks for: `n` in `lo ..= hi`, never more than `limit` of them. Every step
+/// saturates (aeb5c REVIEW-seat-output-segments M1): a release build has no overflow checks, and
+/// `after=9223372036854775807` used to wrap `lo` round to the most negative number and give the
+/// whole session.
+fn output_window(q: &OutputQuery, limit: i64, last: i64) -> (i64, i64) {
+    let limit = limit.max(1);
+    match (q.after, q.before) {
+        (Some(a), _) => {
+            let lo = a.max(0).saturating_add(1);
+            (lo, lo.saturating_add(limit - 1))
+        }
+        (None, Some(b)) => {
+            let b = b.min(last.saturating_add(1));
+            (b.saturating_sub(limit).max(1), b.saturating_sub(1))
+        }
+        (None, None) => (last.saturating_sub(limit - 1).max(1), last),
+    }
+}
+
+/// `GET /api/v1/sessions/{id}/output?after=|before=&limit=` (API-seat-output-segments r2 §3): the
+/// session's output, oldest first, at most `limit` (1-1000, 500). `after=n`: what came after `n`
+/// (`next` the last given, or `n` when none: a follower's cursor); `before=n`: the last before
+/// `n`; neither: the last ones. `prev` is the first given, `more_before` whether there is more
+/// before it. Both ⇒ 400. A new session reads its segment files ([`crate::output_seg`], `n` and
+/// `seg` on each); a session of an older aibd its `session.output` events, the same way
+/// (`n` = `sequence`).
 pub async fn output(
     State(st): State<AppState>,
     UrlPath(id): UrlPath<String>,
     Query(q): Query<OutputQuery>,
 ) -> Response {
-    let limit = q.limit.unwrap_or(500).clamp(1, 1000);
-    let after = q.after.max(0);
-    let known = st.sessions.get(&id).is_some();
+    if q.after.is_some() && q.before.is_some() {
+        return ApiError::new(ErrorCode::InvalidRequest, "give after or before, not both")
+            .into_response();
+    }
+    let limit = i64::from(q.limit.unwrap_or(500).clamp(1, 1000));
+    let live = st.sessions.get(&id).is_some();
     let store = st.store.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        if !known && store.session_row(&id)?.is_none() {
-            return Ok(None);
-        }
-        store
-            .events_of(&crate::session_output::aggregate_id(&id), after, limit)
-            .map(Some)
-    })
-    .await;
+    let res =
+        tokio::task::spawn_blocking(move || -> aib_store::Result<Option<serde_json::Value>> {
+            if !live && store.session_row(&id)?.is_none() {
+                return Ok(None);
+            }
+            let seg = match crate::output_seg::session_dir(&store, &id) {
+                Some(dir) => crate::output_seg::told(&store, &id)?.map(|t| (dir, t)),
+                None => None,
+            };
+            let (items, first) = match seg {
+                Some((dir, told)) => {
+                    let segs = crate::output_seg::segments(&dir, &told, live);
+                    let last = crate::output_seg::last_n(&segs);
+                    let (lo, hi) = output_window(&q, limit, last);
+                    (
+                        crate::output_seg::records(&dir, &segs, lo, hi),
+                        crate::output_seg::first_n(&segs),
+                    )
+                }
+                None => {
+                    let agg = crate::session_output::aggregate_id(&id);
+                    let evs = match (q.after, q.before) {
+                        (Some(a), _) => {
+                            store.events_of(&agg, a.max(0), u32::try_from(limit).unwrap_or(500))?
+                        }
+                        (None, b) => store.events_of_before(
+                            &agg,
+                            b.unwrap_or(i64::MAX),
+                            u32::try_from(limit).unwrap_or(500),
+                        )?,
+                    };
+                    let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
+                    let items = evs
+                        .into_iter()
+                        .map(|e| {
+                            serde_json::json!({
+                                "n": e.sequence,
+                                "sequence": e.sequence,
+                                "global_seq": e.global_seq,
+                                "type": e.event_type,
+                                "occurred_at": e.occurred_at,
+                                "payload": e.payload,
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    (items, first)
+                }
+            };
+            let n_of = |v: Option<&serde_json::Value>| v.and_then(|x| x["n"].as_i64());
+            let (lo, hi) = (n_of(items.first()), n_of(items.last()));
+            // a follower's cursor never goes back to null: with nothing new it stays where it was
+            let next = hi.or(q.after.map(|a| a.max(0)));
+            let more_before = match (lo, first) {
+                (Some(lo), Some(first)) => lo > first,
+                _ => false,
+            };
+            Ok(Some(serde_json::json!({
+                "output": items, "next": next, "prev": lo, "more_before": more_before,
+            })))
+        })
+        .await;
     match res {
-        Ok(Ok(Some(evs))) => {
-            let next = evs.last().map(|e| e.sequence).unwrap_or(after);
-            let items: Vec<_> = evs
-                .into_iter()
-                .map(|e| {
-                    serde_json::json!({
-                        "sequence": e.sequence,
-                        "global_seq": e.global_seq,
-                        "type": e.event_type,
-                        "occurred_at": e.occurred_at,
-                        "payload": e.payload,
-                    })
-                })
-                .collect();
-            Json(serde_json::json!({"output": items, "next": next})).into_response()
+        Ok(Ok(Some(v))) => Json(v).into_response(),
+        Ok(Ok(None)) => {
+            ApiError::new(ErrorCode::SessionNotFound, "no such session").into_response()
         }
+        _ => ApiError::new(ErrorCode::Internal, "internal error").into_response(),
+    }
+}
+
+/// `GET /api/v1/sessions/{id}/output/segments` (API-seat-output-segments r2 §2): the session's
+/// segments, its last `n`, and whether storing is on or paused for a nearly full disk. A session of
+/// an older aibd has one segment, `seg` 0, `state: events`.
+pub async fn output_segments(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
+    let live = st.sessions.get(&id).is_some();
+    let store = st.store.clone();
+    let res =
+        tokio::task::spawn_blocking(move || -> aib_store::Result<Option<serde_json::Value>> {
+            if !live && store.session_row(&id)?.is_none() {
+                return Ok(None);
+            }
+            let seg = match crate::output_seg::session_dir(&store, &id) {
+                Some(dir) => crate::output_seg::told(&store, &id)?.map(|t| (dir, t)),
+                None => None,
+            };
+            let (list, last, paused) = match seg {
+                Some((dir, told)) => {
+                    let segs = crate::output_seg::segments(&dir, &told, live);
+                    let list: Vec<serde_json::Value> = segs
+                        .iter()
+                        .map(|s| {
+                            serde_json::json!({
+                                "seg": s.meta.seg, "first": s.meta.first, "last": s.last,
+                                "bytes": s.bytes, "from": s.meta.from,
+                                "to": s.meta.closed.as_ref().map(|c| c.to.clone()),
+                                "state": s.state.word(),
+                            })
+                        })
+                        .collect();
+                    (list, crate::output_seg::last_n(&segs), told.store)
+                }
+                None => {
+                    let agg = crate::session_output::aggregate_id(&id);
+                    let first = store.events_of(&agg, 0, 1)?.into_iter().next();
+                    let last = store
+                        .events_of_before(&agg, i64::MAX, 1)?
+                        .into_iter()
+                        .next();
+                    let list = match (first, &last) {
+                        (Some(f), Some(l)) => vec![serde_json::json!({
+                            "seg": 0, "first": f.sequence, "last": l.sequence, "bytes": null,
+                            "from": f.occurred_at, "to": l.occurred_at, "state": "events",
+                        })],
+                        _ => Vec::new(),
+                    };
+                    (list, last.map_or(0, |l| l.sequence), None)
+                }
+            };
+            let (paused, free_gib) = match paused {
+                Some((p, g)) => (p, Some(g)),
+                None => (false, None),
+            };
+            Ok(Some(serde_json::json!({
+                "segments": list,
+                "last": last,
+                "store": {"state": if paused { "paused" } else { "on" }, "free_gib": free_gib},
+            })))
+        })
+        .await;
+    match res {
+        Ok(Ok(Some(v))) => Json(v).into_response(),
         Ok(Ok(None)) => {
             ApiError::new(ErrorCode::SessionNotFound, "no such session").into_response()
         }
@@ -3645,6 +3774,72 @@ pub fn rejoin_failed(
 
 #[cfg(test)]
 mod tests {
+
+    /// aeb5c REVIEW-seat-output-segments M1: no `after=` / `before=` / `limit` gives more than
+    /// `limit` records or a number below 1, the extremes included.
+    #[test]
+    fn an_output_window_is_never_more_than_its_limit() {
+        let q = |after: Option<i64>, before: Option<i64>| OutputQuery {
+            after,
+            before,
+            limit: None,
+        };
+        let edge = [
+            i64::MIN,
+            i64::MIN + 1,
+            -1,
+            0,
+            1,
+            2,
+            499,
+            500,
+            501,
+            i64::MAX - 1,
+            i64::MAX,
+        ];
+        for last in [0, 1, 7, 500, 100_000, i64::MAX - 1, i64::MAX] {
+            for limit in [1, 2, 500, 1000] {
+                let mut asks = vec![q(None, None)];
+                for e in edge {
+                    asks.push(q(Some(e), None));
+                    asks.push(q(None, Some(e)));
+                }
+                for a in &asks {
+                    let (lo, hi) = output_window(a, limit, last);
+                    let n = (i128::from(hi) - i128::from(lo) + 1).max(0);
+                    assert!(
+                        n <= i128::from(limit),
+                        "reason: window_past_limit {lo}..={hi} limit {limit} last {last} {a:?}"
+                    );
+                    assert!(
+                        n == 0 || lo >= 1,
+                        "reason: window_below_one {lo}..={hi} {a:?}"
+                    );
+                }
+            }
+        }
+        // the plain cases keep their meaning
+        assert_eq!(
+            output_window(&q(Some(10), None), 5, 100),
+            (11, 15),
+            "reason: after_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, Some(10)), 5, 100),
+            (5, 9),
+            "reason: before_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, None), 5, 100),
+            (96, 100),
+            "reason: last_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, Some(3)), 5, 100),
+            (1, 2),
+            "reason: before_floor_moved"
+        );
+    }
     use super::*;
 
     /// 5d33a PREREAD-codexmcp L1: a list that never ends is cut at MCP_LIST_WAIT and read as

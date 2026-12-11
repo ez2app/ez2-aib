@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
-//! A session's stdout / stderr as `session.output` events on a real aibd:
-//! one event per line, both streams closed at the end, read back from the
-//! store after a restart; an over-long line is cut, not split. POSIX only
+//! A session's stdout / stderr on a real aibd, in its segment files (001c4 12-11): one record per
+//! line, both streams closed at the end, read back after a restart, forwards and backwards; an
+//! over-long line is cut, not split. POSIX only
 //! (the test-only `aib-fixture-tree say`); the processes are tiny and end by
 //! themselves.
 #![cfg(unix)]
@@ -210,19 +210,79 @@ async fn output_lines_are_events_and_read_back_after_a_restart() {
     assert_eq!(page["output"].as_array().unwrap().len(), 1, "{page}");
     assert_eq!(page["output"][0]["sequence"], 3, "{page}");
     assert_eq!(page["next"], 3, "{page}");
-    // the output is on the global cursor too
+    // backwards: before= gives the last ones before it, oldest first; both ⇒ 400
+    let (_, page) = d
+        .call(
+            "GET",
+            &format!("/api/v1/sessions/{id}/output?before=3&limit=1"),
+            None,
+        )
+        .await;
+    assert_eq!(page["output"][0]["n"], 2, "reason: before_not_read {page}");
+    assert_eq!(
+        (page["prev"].as_i64(), page["more_before"].as_bool()),
+        (Some(2), Some(true)),
+        "{page}"
+    );
+    let (_, page) = d
+        .call(
+            "GET",
+            &format!("/api/v1/sessions/{id}/output?limit=2"),
+            None,
+        )
+        .await;
+    let last = items.len() as i64;
+    assert_eq!(
+        page["output"][1]["n"], last,
+        "reason: newest_not_given {page}"
+    );
+    assert_eq!(page["prev"], last - 1, "{page}");
+    let (code, _) = d
+        .call(
+            "GET",
+            &format!("/api/v1/sessions/{id}/output?before=3&after=1"),
+            None,
+        )
+        .await;
+    assert_eq!(code, 400, "reason: before_and_after_taken");
+    // the lines are in segment files, not on the global cursor: there, only where the segment is
+    // and what the seat said (the result line, a copy for an older aibd)
     let (_, ev) = d
         .call("GET", "/api/v1/events?cursor=0&limit=500", None)
         .await;
+    let evs = ev["events"].as_array().unwrap();
+    let said: Vec<&Value> = evs
+        .iter()
+        .filter(|e| e["type"] == "session.output")
+        .collect();
+    assert_eq!(said.len(), 1, "reason: every_line_an_event {ev}");
+    assert_eq!(said[0]["payload"]["line"], r#"{"type":"result","n":2}"#);
     assert!(
-        ev["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["type"] == "session.output"
-                && e["aggregate_id"] == format!("{id}/output").as_str()),
-        "{ev}"
+        evs.iter().any(|e| e["type"] == "session.output_segment"
+            && e["aggregate_id"] == format!("{id}/output_segments").as_str()
+            && e["payload"]["state"] == "closed"),
+        "reason: segment_not_told {ev}"
     );
+    let (code, segs) = d
+        .call(
+            "GET",
+            &format!("/api/v1/sessions/{id}/output/segments"),
+            None,
+        )
+        .await;
+    assert_eq!(code, 200, "{segs}");
+    assert_eq!(segs["segments"][0]["state"], "closed", "{segs}");
+    assert_eq!(segs["segments"][0]["first"], 1, "{segs}");
+    assert_eq!(segs["last"], last, "{segs}");
+    assert_eq!(segs["store"]["state"], "on", "{segs}");
+    // the segment file: folder 0700, file 0600
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let sd = dir.path().join("output.noindex").join(&id);
+        assert_eq!(mode(&sd), 0o700, "segment folder");
+        assert_eq!(mode(&sd.join("seg-000001.jsonl")), 0o600, "segment file");
+    }
     // the output lives in the store: folder 0700, database (and its WAL /
     // shared-memory files) 0600 (a63ab preview.3)
     {
@@ -283,7 +343,9 @@ async fn a_printed_key_is_masked_before_it_is_stored() {
         "{items:?}"
     );
     d.shutdown().await;
-    for f in ["aibd.sqlite", "aibd.sqlite-wal"] {
+    let seg = format!("output.noindex/{id}/seg-000001.jsonl");
+    assert!(dir.path().join(&seg).exists(), "reason: no_segment");
+    for f in ["aibd.sqlite", "aibd.sqlite-wal", seg.as_str()] {
         if let Ok(bytes) = std::fs::read(dir.path().join(f)) {
             let text = String::from_utf8_lossy(&bytes);
             assert!(!text.contains("T80maskA9136"), "{f} holds the key");
