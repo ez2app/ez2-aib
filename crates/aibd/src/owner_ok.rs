@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 55] = [
+pub const ACTIONS: [(&str, &str); 56] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -213,6 +213,8 @@ pub const ACTIONS: [(&str, &str); 55] = [
     (crate::account_relay::OP_USE, "改之後的席用的 AI 帳號"),
     // AI Dev Flow (FLOW 1.2 做法 r3 §2A)
     (crate::dev_flow_api::OP_ACCEPT, "AI 開發流程:驗收通過"),
+    // FLOW 4.1 (做法 r3 §2): the person's 確認草稿 locks one version of a project's draft
+    (crate::dev_flow_talk::OP_DRAFT_CONFIRM, "AI 開發流程:確認草稿"),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.
@@ -1031,6 +1033,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::site_op_web::OP, Idle::Changes),
     // each 對 adds a verdict on the item's latest done ticket; the window binds that ticket
     (crate::dev_flow_api::OP_ACCEPT, Idle::Changes),
+    // each 確認 locks the draft whose whole hash the window binds; a later version is a new ask
+    (crate::dev_flow_talk::OP_DRAFT_CONFIRM, Idle::Changes),
 ];
 
 /// DECISION-touch-uncounted-andy-5b560-1209 (Andy 12-09 11:07「依你建議」; afb95
@@ -1160,6 +1164,9 @@ pub const WIRED: &[&str] = &[
     // AI Dev Flow: the person's 對 on an item's latest done ticket; the params bind the whole
     // SHA-256 of that ticket, made again by aibd on the resend (FLOW 1.2 做法 r3 §2A, afb95 M1)
     crate::dev_flow_api::OP_ACCEPT,
+    // AI Dev Flow: the person's 確認草稿; the params bind the draft's version and whole SHA-256,
+    // made again by aibd on the resend (FLOW 4.1 做法 r3 §2)
+    crate::dev_flow_talk::OP_DRAFT_CONFIRM,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.

@@ -163,18 +163,24 @@ pub mod event {
     pub const ASK: &str = "dev_flow.ask";
     /// The person's 「不對」: the task goes back to its writer (FLOW 甲段其餘 §E, 6.1).
     pub const SENT_BACK: &str = "dev_flow.item.sent_back";
+    /// A project's draft made from its points (FLOW 4.1): ids, version and hash only.
+    pub const DRAFT_MADE: &str = "dev_flow.draft.made";
+    /// A project's draft confirmed and locked (FLOW 4.1): ids, version and hash only.
+    pub const DRAFT_LOCKED: &str = "dev_flow.draft.locked";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 10] = [
+    pub const ALL: [&str; 12] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
         REVIEW_DONE,
         ASK,
         SENT_BACK,
+        DRAFT_MADE,
+        DRAFT_LOCKED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

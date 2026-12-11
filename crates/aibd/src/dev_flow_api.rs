@@ -132,7 +132,7 @@ pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
 pub const MERGE_BACK: &str = "dev_flow_merge_back";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 7] = [
+pub const READS: [&str; 8] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -140,9 +140,10 @@ pub const READS: [&str; 7] = [
     crate::guard::DEV_FLOW_ITEM_STEPS,
     crate::guard::DEV_FLOW_ITEM_SPANS,
     crate::guard::DEV_FLOW_PROJECT_ITEMS,
+    crate::guard::DEV_FLOW_PROJECT_TALK,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 10] = [
+pub const ACTS: [&str; 16] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -153,6 +154,12 @@ pub const ACTS: [&str; 10] = [
     ITEM_SKIP,
     ITEM_RECHECK,
     MERGE_BACK,
+    crate::dev_flow_talk::TALK_OPEN,
+    crate::dev_flow_talk::COLLECTOR_SET,
+    crate::dev_flow_talk::POINT_PUT,
+    crate::dev_flow_talk::TALK_VIEW,
+    crate::dev_flow_talk::DRAFT_MAKE,
+    crate::dev_flow_talk::DRAFT_CONFIRM,
 ];
 
 /// A new item's id: this and 16 hex digits.
@@ -313,7 +320,7 @@ impl OwnerWindow for AibdWindow {
 }
 
 /// SHA-256 of `text`, lower-case hex.
-fn sha256_hex(text: &str) -> String {
+pub(crate) fn sha256_hex(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -364,7 +371,7 @@ pub(crate) fn accept_ask(
 
 /// How the owner's window came out for one send of a verdict 對.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum WindowSaid {
+pub(crate) enum WindowSaid {
     /// Asked: 202 with this ticket.
     Asked(String),
     /// No window, owner_ok's word: `owner_check_unavailable`, `pair_touch_busy`,
@@ -406,7 +413,7 @@ fn window_kept(said: &WindowSaid) -> KeptUnderKey {
 
 /// The window for `ask`: asked when there is no ticket, else the ticket read and, approved,
 /// checked against `ask` as it is made now (used up when it holds).
-fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> WindowSaid {
+pub(crate) fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> WindowSaid {
     let Some(t) = ticket else {
         return match window.ask(ask) {
             Asked::Ticket(t) => WindowSaid::Asked(t),
@@ -433,18 +440,18 @@ fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> Win
 /// An answer: its status and body, or a refusal.
 pub(crate) type Said = Result<(StatusCode, Value), Refused>;
 
-fn said(s: Said) -> Response {
+pub(crate) fn said(s: Said) -> Response {
     match s {
         Ok((status, v)) => (status, Json(v)).into_response(),
         Err(r) => r.into_response(),
     }
 }
 
-fn bad(code: &'static str, message: &str) -> Refused {
+pub(crate) fn bad(code: &'static str, message: &str) -> Refused {
     Refused::new(StatusCode::BAD_REQUEST, code, message)
 }
 
-fn idem_conflict() -> Refused {
+pub(crate) fn idem_conflict() -> Refused {
     Refused::new(
         StatusCode::CONFLICT,
         "idem_conflict",
@@ -457,7 +464,7 @@ fn no_item() -> Refused {
 }
 
 /// `{code, message}` and a `request_id` on an answer that is not a success.
-fn with_request_id(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
+pub(crate) fn with_request_id(status: StatusCode, mut v: Value) -> (StatusCode, Value) {
     if !status.is_success() && v.is_object() {
         v["request_id"] = json!(request_id());
     }
@@ -581,7 +588,7 @@ fn kept(r: &FlowRefused) -> Option<String> {
 }
 
 /// The answer kept under a key, given again.
-fn replayed(kept: &str) -> Said {
+pub(crate) fn replayed(kept: &str) -> Said {
     let v: Value = serde_json::from_str(kept).map_err(|_| not_finished())?;
     let status = v["status"]
         .as_u64()
@@ -1005,7 +1012,7 @@ struct MergeBody {
 
 /// `body` as the act's own type: a key it does not take is 400 `unknown_field` (R29), any other
 /// shape 400 `invalid_request`.
-fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
+pub(crate) fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
     serde_json::from_value(body.clone()).map_err(|e| {
         if e.to_string().starts_with("unknown field") {
             bad("unknown_field", &format!("only {takes} are taken"))
@@ -1015,7 +1022,7 @@ fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
     })
 }
 
-fn check_idem(k: &str) -> Result<(), Refused> {
+pub(crate) fn check_idem(k: &str) -> Result<(), Refused> {
     if idem_ok(k) {
         Ok(())
     } else {
@@ -1027,14 +1034,14 @@ fn check_idem(k: &str) -> Result<(), Refused> {
 }
 
 /// An id as aibd writes them: 1-[`ID_MAX`] letters, digits, `_` or `-`.
-fn id_ok(s: &str) -> bool {
+pub(crate) fn id_ok(s: &str) -> bool {
     (1..=ID_MAX).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// A seat's id: `seat_` and an id.
-fn seat_ok(s: &str) -> bool {
+pub(crate) fn seat_ok(s: &str) -> bool {
     s.starts_with("seat_") && id_ok(s)
 }
 
@@ -1704,7 +1711,7 @@ fn send_back_answer(
 
 /// The 202 of a verdict 對 asked: the ticket, the 8 characters the window shows, and the event
 /// the page waits for before it sends again (`owner.answer`; never a poll, 做法 r3 §2A L2).
-fn asked_body(ticket: &str, ask: &Ask, done_sha: &str) -> Value {
+pub(crate) fn asked_body(ticket: &str, ask: &Ask, done_sha: &str) -> Value {
     let words = crate::owner_ok::plain_words(ask.operation, &ask.params)
         .unwrap_or_else(|| crate::owner_ok::action_words(ask.operation).to_owned());
     json!({

@@ -29,6 +29,8 @@
 //  12. 單子與審查(FLOW 3.1 做法 r3 §2、§5):進度那一列可以打開看單子;AIB 填的每一欄標 AIB 核過 / AI 說的 / 沒辦法核(種類是 AIB 給的);
 //      完成單沒有測試紀錄、範圍外的檔、領取前就 commit 的檔標紅。合回只在 items/{id} 的 review.lit 為真時出現,送 {type:'dev_flow_merge_back', item, idem_key},
 //      頭碼由 AIB 帶、頁面不帶;合回只合進本機分支,不推。
+//  13. 從談話到草稿(乙段 4.1 做法 r3)在 dev-flow-talk.js:這裡只在打開、關上專案時發 'dfw:open' / 'dfw:close',
+//      串流每一塊發 'dfw:event' 給它(它不另接串流、不輪詢)。
 'use strict';
 (() => {
   const KEY = 'aib.page_credential'; // pair_api.rs STORAGE_KEY:配對交換頁存在這個分頁的 sessionStorage
@@ -369,11 +371,13 @@
     tree = null; drawnTree = null; treeSay('');
     PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
     loadTree();
+    document.dispatchEvent(new CustomEvent('dfw:open', { detail: { id: openId } })); // 乙段 4.1:討論(dev-flow-talk.js)跟著打開
   }
   function closeProject(ev) {
     if (ev) ev.preventDefault();
     openId = ''; tree = null; drawnTree = null; drawn = null;
     $('dfTree').hidden = true;
+    document.dispatchEvent(new CustomEvent('dfw:close'));
     load();
   }
 
@@ -1017,6 +1021,7 @@
           if (progEvent(blk)) pokeProg();
           if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
           ownerSaid(blk);
+          document.dispatchEvent(new CustomEvent('dfw:event', { detail: blk })); // 討論只聽這裡轉的,不另接串流
         }
       }
     } catch (e) { /* 斷線:下面重連 */ }

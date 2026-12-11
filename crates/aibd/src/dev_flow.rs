@@ -27,7 +27,9 @@
 
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
-use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED};
+use aib_core::flowrec::event::{
+    DRAFT_LOCKED, DRAFT_MADE, PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED,
+};
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
 use axum::extract::Path as UrlPath;
@@ -247,7 +249,39 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
             let ev = flow_event(row.table, &b.id, &b.project, SENT_BACK, &b.at, payload);
             Ok(Some(ev))
         }
+        // FLOW 4.1: a draft made and a draft locked, ids, version and hash only (R32: no row
+        // of it, no word of the talk)
+        FlowTable::Drafts => {
+            let Some(d) = db.draft_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = draft_payload(&d, &d.made_at);
+            let ev = flow_event(row.table, &d.id, &d.project, DRAFT_MADE, &d.made_at, payload);
+            Ok(Some(ev))
+        }
+        FlowTable::DraftLocks => {
+            let Some(d) = db.draft_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let Some(at) = d.lock.as_ref().map(|l| l.at.clone()) else {
+                return Ok(None);
+            };
+            let payload = draft_payload(&d, &at);
+            let ev = flow_event(row.table, &d.id, &d.project, DRAFT_LOCKED, &at, payload);
+            Ok(Some(ev))
+        }
     }
+}
+
+/// A draft's event payload: the project, the draft's id, its version and hash, and when.
+fn draft_payload(d: &aib_store::flow::DraftRow, at: &str) -> Value {
+    json!({
+        "project_id": d.project,
+        "draft_id": d.id,
+        "version": d.version,
+        "sha256": d.sha256,
+        "at": at,
+    })
 }
 
 /// One row's event into `store`, looked for first (18992 L1), then the row marked.
