@@ -2308,8 +2308,9 @@
   const CS_ERR = { web_no_draft: 'AI 還沒有改好的樣式', web_unknown_version: '找不到這一版', page_only: '只有這台電腦上的 AIB 內建頁面能改', preview_read_only: '預覽頁只能看' };
   S.cs = S.cs || { st: undefined, busy: '', msg: '', bad: false, wish: '', keys: {}, seat: '' };
   const csTime = (iso) => { const p = tparts(Date.parse(String(iso || ''))); return p ? p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : ''; };
-  // 版本名 v<N>-<月日時分> ⇒ vN;沒套用的 unapplied-<N>-… ⇒ 沒套用 N
-  const csVer = (name) => { const s = String(name || ''), m = /^v(\d+)-/.exec(s), u = /^unapplied-(\d+)-/.exec(s); return m ? 'v' + m[1] : u ? '沒套用 ' + u[1] : s.slice(0, 24); };
+  // 版本名 v<N>-<月日時分> ⇒ vN;沒套用的 unapplied-<N>-… ⇒ 沒套用 N;按回內建時收起來的 off-<N>-… ⇒ 收起 N
+  const csVer = (name) => { const s = String(name || ''), m = /^v(\d+)-/.exec(s), u = /^unapplied-(\d+)-/.exec(s), o = /^off-(\d+)-/.exec(s); return m ? 'v' + m[1] : u ? '沒套用 ' + u[1] : o ? '收起 ' + o[1] : s.slice(0, 24); };
+  const CS_KIND = { applied: '套用過', unapplied: 'AI 改的、你沒套用', off: '回內建時收起來的' };
   // aibd 還沒有這幾支 ⇒ 看 version.acts 有才讀、才畫鈕、才送;沒有就說要等 AIB 更新
   const csCan = (t) => hasAct(t) === true;
   const csOk = (r) => !!(r && typeof r === 'object' && typeof r.current === 'string');
@@ -2352,7 +2353,7 @@
       + `<div class="csrow"><button type="button" class="k" data-cs="look-now">看現在(新分頁)</button><button type="button" class="k" data-cs="look-draft"${D(ready, 'web_preview')}>${C.busy === 'look' ? '開預覽中…' : '看改好的(新分頁)'}</button><span class="grow"></span>`
       + `<button type="button" class="k" data-cs="discard"${D(ready, 'web_discard')}>不要</button><button type="button" class="k on" data-cs="apply"${D(ready, 'web_apply')}>${C.busy === 'apply' ? '套用中…' : '套用'}</button></div></div>`;
     const V = Array.isArray(st.versions) ? st.versions.filter((v) => v && typeof v.name === 'string') : [];
-    const rows = V.map((v) => { const isCur = mine && v.name === st.current; return `<tr><td>${isCur ? '<span class="csdot"></span>' : ''}${esc(csVer(v.name))}${isCur ? ' 現在' : ''}</td><td>${v.kind === 'unapplied' ? 'AI 改的、你沒套用' : '套用過'}</td><td>${esc(csTime(v.at))}</td><td class="r">${isCur ? '—' : `<button type="button" class="k sm2" data-cs="restore" data-csv="${esc(v.name)}"${D(true, 'web_restore')}>換回這版</button>`}</td></tr>`; }).join('');
+    const rows = V.map((v) => { const isCur = mine && v.name === st.current; return `<tr><td>${isCur ? '<span class="csdot"></span>' : ''}${esc(csVer(v.name))}${isCur ? ' 現在' : ''}</td><td>${esc(CS_KIND[v.kind] || '')}</td><td>${esc(csTime(v.at))}</td><td class="r">${isCur ? '—' : `<button type="button" class="k sm2" data-cs="restore" data-csv="${esc(v.name)}"${D(true, 'web_restore')}>換回這版</button>`}</td></tr>`; }).join('');
     const three = `<div class="cscard"><b>③ 版本</b><div class="cssub">每次套用都留一版;舊版封存不刪</div><table class="cstab"><tr><th>版本</th><th>內容</th><th>時間</th><th class="r"></th></tr>${rows}`
       + `<tr><td>${mine ? '' : '<span class="csdot"></span>'}內建${mine ? '' : ' 現在'}</td><td>AIB 原本的畫面</td><td>跟著 AIB 更新</td><td class="r">${mine ? `<button type="button" class="k sm2" data-cs="builtin"${D(true, 'web_restore')}>換回這版</button>` : '—'}</td></tr></table></div>`;
     const note = '<div class="cssub csnote"><span>✔ 改壞了也打得開內建畫面(固定網址 /__builtin/)</span><span>✔ AIB 更新不會蓋掉你的畫面;改版後樣式若對不上,按「一鍵回內建」或叫 AI 再改</span></div>';

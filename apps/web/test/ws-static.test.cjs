@@ -9135,7 +9135,7 @@ const shortcutChecks = (async () => {
   const ST = (k) => ({
     current: k === 'user' ? 'v3-12111120' : 'builtin', current_at: '2026-12-11T11:20:00Z', current_bytes: 120, current_served: k !== 'refused' && k !== 'builtin' ? true : k === 'refused' ? false : undefined,
     draft: { exists: k !== 'nodraft', differs: k !== 'nodraft', bytes: 130, at: '2026-12-11T12:00:00Z' },
-    versions: [{ name: 'v3-12111120', at: '2026-12-11T11:20:00Z', bytes: 120, kind: 'applied' }, { name: 'v2-12101805', at: '2026-12-10T18:05:00Z', bytes: 90, kind: 'applied' }, { name: 'unapplied-1-12090912', at: '2026-12-09T09:12:00Z', bytes: 80, kind: 'unapplied' }],
+    versions: [{ name: 'v3-12111120', at: '2026-12-11T11:20:00Z', bytes: 120, kind: 'applied' }, { name: 'v2-12101805', at: '2026-12-10T18:05:00Z', bytes: 90, kind: 'applied' }, { name: 'unapplied-1-12090912', at: '2026-12-09T09:12:00Z', bytes: 80, kind: 'unapplied' }, { name: 'off-2-12081000', at: '2026-12-08T10:00:00Z', bytes: 70, kind: 'off' }, { name: 'x"><zz>', at: '', bytes: 1, kind: '<qq>' }],
   });
   const btn = (h, a, v) => { const m = new RegExp('<button[^>]*data-cs="' + a + '"' + (v ? ' data-csv="' + v + '"' : '') + '[^>]*>').exec(h); return m ? m[0] : ''; };
   lateChecks.push((async () => {
@@ -9146,7 +9146,7 @@ const shortcutChecks = (async () => {
     await new Promise((r) => setTimeout(r, 0)); h = T.X.csHtml();
     ok(h.includes('你的畫面 v3') && h.includes('① 跟 AI 說你想怎麼改') && h.includes('② 看看改好的') && h.includes('③ 版本') && h.includes('每次套用都留一版;舊版封存不刪'), 'reason: cs_three_parts ' + h);
     ok(btn(h, 'builtin') && !/disabled/.test(btn(h, 'builtin')) && !/disabled/.test(btn(h, 'apply')) && !/disabled/.test(btn(h, 'look-draft')), 'reason: cs_buttons_off');
-    ok(!btn(h, 'restore', 'v3-12111120') && btn(h, 'restore', 'v2-12101805') && btn(h, 'restore', 'unapplied-1-12090912') && h.includes('沒套用 1') && h.includes('AI 改的、你沒套用'), 'reason: cs_version_rows');
+    ok(!btn(h, 'restore', 'v3-12111120') && btn(h, 'restore', 'v2-12101805') && btn(h, 'restore', 'unapplied-1-12090912') && h.includes('沒套用 1') && h.includes('AI 改的、你沒套用') && h.includes('收起 2') && h.includes('回內建時收起來的') && btn(h, 'restore', 'off-2-12081000') && !h.includes('<zz>') && !h.includes('<qq>') && h.includes('x&quot;&gt;&lt;zz&gt;'), 'reason: cs_version_rows');
     // 寫入走 fingerAct、帶 idem_key;回內建 = web_restore to builtin;回來的 web_state 直接換上
     T.box.S.cs.st = ST('user'); const after = Object.assign(ST('builtin'), { current: 'builtin' }); T = mkCS({ st: ST('user'), after }); T.S.cs.st = ST('user');
     await T.X.csClick('builtin'); let c = T.calls.filter((x) => x[0] === 'finger');
