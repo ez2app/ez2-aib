@@ -96,26 +96,55 @@ fn at_name_escaped(plain: &str) -> bool {
     })
 }
 
-/// The bytes of `dir/user.css` when it is a plain file inside `dir` (no link out), else `None`.
+/// The bytes of `dir/user.css` when it is a plain file, else `None`. The folder is one the AI can
+/// write to, so the name is opened once without following a link and that one handle is judged and
+/// read: nothing can be put in its place between the look and the read (afb95 CA3 L1). A link (to a
+/// file in the same folder or out of it), a folder or a fifo is never read.
 pub fn read_css(dir: &Path) -> Option<Vec<u8>> {
-    let root = std::fs::canonicalize(dir).ok()?;
-    let p = dir.join(NAME);
-    let meta = std::fs::symlink_metadata(&p).ok()?;
-    if !meta.file_type().is_file() {
-        return None;
-    }
-    let real = std::fs::canonicalize(&p).ok()?;
-    if !real.starts_with(&root) {
-        return None;
-    }
     use std::io::Read;
+    let f = open_nofollow(&dir.join(NAME)).ok()?;
+    if !plain(&f.metadata().ok()?) {
+        return None;
+    }
     let mut body = Vec::new();
-    std::fs::File::open(&real)
-        .ok()?
-        .take(MAX_CSS + 1)
-        .read_to_end(&mut body)
-        .ok()?;
+    f.take(MAX_CSS + 1).read_to_end(&mut body).ok()?;
     (body.len() as u64 <= MAX_CSS).then_some(body)
+}
+
+/// Opens `p` for reading as itself: a link is not followed (Unix: refused; a fifo does not wait for
+/// a writer).
+#[cfg(unix)]
+fn open_nofollow(p: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(p)
+}
+
+/// Opens `p` for reading as itself: a link or junction is opened as the reparse point, which
+/// [`plain`] then refuses (not checked on a Windows machine yet).
+#[cfg(windows)]
+fn open_nofollow(p: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .open(p)
+}
+
+/// What was opened is a plain file: not a folder, a fifo or a device (Windows: no reparse point).
+fn plain(m: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const REPARSE_POINT: u32 = 0x400;
+        if m.file_attributes() & REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    m.is_file()
 }
 
 /// What `GET /user.css` or `/user-draft.css` sends: the style when it may be served, else empty.
@@ -678,6 +707,17 @@ mod tests {
             std::fs::write(d.draft.join("other.css"), "body{}").unwrap();
             std::os::unix::fs::symlink(d.draft.join("other.css"), d.draft.join(NAME)).unwrap();
             assert_eq!(read_css(&d.draft), None, "reason: link_inside_read");
+            // a folder or a fifo by that name is not read (a fifo with no writer would read as empty)
+            std::fs::remove_file(d.draft.join(NAME)).unwrap();
+            std::fs::create_dir(d.draft.join(NAME)).unwrap();
+            assert_eq!(read_css(&d.draft), None, "reason: folder_read");
+            std::fs::remove_dir(d.draft.join(NAME)).unwrap();
+            nix::unistd::mkfifo(&d.draft.join(NAME), nix::sys::stat::Mode::S_IRWXU).unwrap();
+            assert_eq!(read_css(&d.draft), None, "reason: fifo_read");
+            // and a plain file there is, the same handle judged and read
+            std::fs::remove_file(d.draft.join(NAME)).unwrap();
+            std::fs::write(d.draft.join(NAME), "a{}").unwrap();
+            assert_eq!(read_css(&d.draft), Some(b"a{}".to_vec()), "reason: plain_refused");
         }
     }
 

@@ -17,10 +17,10 @@ kt() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail the_style_is_the
 kl crates/aibd/src/web_custom.rs "        + 1" "        + 0" web_custom::tests::two_in_one_minute_do_not_take_one_name
 # CA2 (CS3) the style in use is not kept before it is replaced (red on lost)
 kl crates/aibd/src/web_custom.rs '    keep(d, "v", &b, now).map(|_| ())' '    keep(d, "v", &b[..0], now).map(|_| ())' web_custom::tests::apply_keeps_the_old_and_the_new_and_removes_nothing
-# CA3 (CS5) a style that is a link is followed (red on link_inside_read; a link out of the folder is still
-# stopped by the second wall, real.starts_with(&root), which no test reaches: a plain file's real path is
-# always inside its folder, so that wall only matters in a race; said, not knifed)
-kl crates/aibd/src/web_custom.rs '    if !meta.file_type().is_file() {' '    if !meta.file_type().is_file() && !meta.file_type().is_symlink() {' web_custom::tests::only_the_style_file_is_taken_and_never_through_a_link
+# CA3a (CS5, afb95 CA3 L1) the style's name is opened through a link (red on link_read)
+kl crates/aibd/src/web_custom.rs '        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)' '        .custom_flags(nix::libc::O_NONBLOCK)' web_custom::tests::only_the_style_file_is_taken_and_never_through_a_link
+# CA3b (afb95 CA3 L1) what was opened is read whatever it is: a fifo reads as an empty style (red on fifo_read)
+kl crates/aibd/src/web_custom.rs '    m.is_file()' '    m.is_file() || true' web_custom::tests::only_the_style_file_is_taken_and_never_through_a_link
 # CA4 (CSF1, aibd half) a style with @font-face is served (red on served)
 kl crates/aibd/src/web_custom.rs '    !(plain.contains("@import") || plain.contains("@font-face") || at_name_escaped(&plain))' '    !(plain.contains("@import") || at_name_escaped(&plain))' web_custom::tests::a_style_with_a_font_or_an_import_is_not_served
 # CA4b (afb95 r4 L2) the at-rule's name is read in its own case: @IMPORT / @Font-Face are served (red on served)
