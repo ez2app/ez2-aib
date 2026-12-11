@@ -74,6 +74,7 @@ pub mod share;
 pub mod shield;
 pub mod site;
 pub mod siteabandon;
+pub mod sitecopy;
 pub mod sitecreate;
 pub mod sitedefaults;
 pub mod sitedns;
