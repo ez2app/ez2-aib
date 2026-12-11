@@ -617,11 +617,34 @@ fn a_must_load_plugins_line_is_never_passed_over() {
     let mut a = b"\n".to_vec();
     a.extend_from_slice(&lines(&[about("test.shop.example.com")]));
     let mut f = Fake::new().say(&format!("{TEST} php About"), Ok(&a));
-    assert_eq!(stop(&mut f).code, "about_unread", "reason: about_blank_line");
+    assert_eq!(
+        stop(&mut f).code,
+        "about_unread",
+        "reason: about_blank_line"
+    );
     let mut s = lines(&[sum()]);
     s.extend_from_slice(b"\n");
     let mut f = Fake::new().say(&format!("{TEST} php Sum"), Ok(&s));
     assert_eq!(stop(&mut f).code, "sum_unread", "reason: sum_blank_line");
+}
+
+#[test]
+fn a_part_that_said_nothing_is_not_an_empty_site() {
+    // afb95 s2 C5 (12-11): wp-config.php may exit(0) before a word; nothing said is unread
+    for (site, part, code, exit) in [
+        (MAIN, "php About", "about_unread", 3),
+        (TEST, "php About", "about_unread", 3),
+        (TEST, "php Sum", "sum_unread", 3),
+        (MAIN, "php Read", "rows_not_read_whole", 30),
+        (MAIN, "php Keys", "keys_not_read_whole", 30),
+    ] {
+        let mut f = Fake::new().say(&format!("{site} {part}"), Ok(&b""[..]));
+        assert_eq!(
+            stop(&mut f),
+            Stop { code, exit },
+            "reason: nothing_said {site} {part}"
+        );
+    }
 }
 
 #[test]

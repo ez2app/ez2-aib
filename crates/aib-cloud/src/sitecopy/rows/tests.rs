@@ -305,11 +305,29 @@ fn a_row_of_another_shape_stops() {
         ),
         ("t not a text", json!({"t": 1, "r": {"ID": b("3")}})),
     ];
+    // the row is judged where it stands, before any count: a row let through would stop only
+    // later, at the end line, with another word
     for (what, line) in bad {
         let mut w = whole();
         w[1] = line;
-        assert!(read(&out(&w), &list()).is_err(), "{what}");
+        let want = if what == "v not a tree" {
+            "tree_does_not_read"
+        } else {
+            "rows_do_not_read"
+        };
+        assert_eq!(
+            read(&out(&w), &list()).err(),
+            Some(want),
+            "reason: row_shape {what}"
+        );
     }
+    // and the same places with a row of the right shape read
+    let mut w = whole();
+    w[1] = row(
+        "posts",
+        json!({"ID": b("3"), "post_title": b("Hi"), "post_parent": b("0")}),
+    );
+    assert!(read(&out(&w), &list()).is_ok(), "reason: row_shape_good");
 }
 
 #[test]
