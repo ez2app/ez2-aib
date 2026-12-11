@@ -13,3 +13,13 @@ pub trait HumanPresence {
     /// `digest` binds actor, operation, resource, parameters, nonce and expiry.
     fn prove(&self, prompt: &str, digest: &[u8; 32]) -> Result<Vec<u8>, Self::Error>;
 }
+
+/// A clock that keeps counting while the computer sleeps, in milliseconds since this boot
+/// (FLOW 1.1 做法 r2 M3). AI Dev Flow measures a span's length with it, never with the wall
+/// clock (which a person can move) nor with a clock that stops in sleep (Rust's `Instant` on a
+/// Mac): a night asleep must show as a gap. aib-sys reads the OS (macOS `CLOCK_MONOTONIC`,
+/// Linux `CLOCK_BOOTTIME`, Windows `QueryInterruptTime`); tests give one they move by hand.
+pub trait BootClock: Send + Sync {
+    /// Milliseconds since this boot, sleep included; `None` when the OS gives none.
+    fn boot_ms(&self) -> Option<u64>;
+}

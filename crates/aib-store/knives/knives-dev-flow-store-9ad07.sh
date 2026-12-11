@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # AI Dev Flow 1.1a (FLOW 1.1 做法 r2; 18992 r1/r2, aeb5c r1): dev-flow.sqlite in
-# crates/aib-store/src/flow.rs. Each knife breaks one rule and must turn its own test red
-# (scripts/knife.py: BITES only when the named test is among the failed). Run from the repo root.
+# crates/aib-store/src/flow.rs; FS13-FS19 its span API (1.1b part 2a). Each knife breaks one
+# rule and must turn its own test red (scripts/knife.py: BITES only when the named test is among
+# the failed). Run from the repo root.
 # Picked up by the crate-knives job (job rust, the default); no aibd.yml step of its own (aeb5c N1).
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -60,6 +61,35 @@ ck '        &format!("WHEN NOT (OLD.end_at IS NULL AND {fixed})"),' \
    '        &format!("WHEN NOT ({fixed})"), // knife' \
    a_span_changes_while_it_runs_and_never_after
 
+# FS13 (1.1b part 2a) a second running span of the same who is an error, not WhoBusy
+ck '            if f.code == rusqlite::ErrorCode::ConstraintViolation && msg.contains("spans.who")' \
+   '            if f.code == rusqlite::ErrorCode::ConstraintViolation && msg.contains("spans.nobody")' \
+   open_span_refuses_a_second_running_span_of_the_same_who
+# FS14 last_alive is written to an ended span (the trigger refuses: an error, not false)
+ck '                "UPDATE spans SET last_alive = ?2 WHERE id = ?1 AND end_at IS NULL",' \
+   '                "UPDATE spans SET last_alive = ?2 WHERE id = ?1", // knife' \
+   alive_moves_last_alive_only_while_the_span_runs
+# FS15 a span already ended is taken as closed again
+ck '        if n != 1 {' \
+   '        if n > 1 { // knife' \
+   close_ends_a_span_once
+# FS16 ended spans are listed as running
+ck '        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE end_at IS NULL ORDER BY rowid"))?;' \
+   '        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE 1 = 1 ORDER BY rowid"))?;' \
+   open_spans_lists_only_running_spans
+# FS17 a run's spans in time order: a clock moved back puts a later span first
+ck '        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE run = ?1 ORDER BY rowid"))?;' \
+   '        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE run = ?1 ORDER BY start_at"))?;' \
+   spans_of_lists_a_runs_spans_in_the_order_written
+# FS18 a chain refused half-way keeps what it wrote before the refusal
+ck '            if w == SpanWrite::Done {' \
+   '            if w != SpanWrite::NotOpen { // knife' \
+   a_chain_writes_all_of_it_or_none
+# FS19 a length below 0 is written as it came
+ck '                c.ended.ms.max(0),' \
+   '                c.ended.ms, // knife' \
+   close_ends_a_span_once
+
 # FS0 the control: a change to a comment only must leave every flow test green (R18)
 python3 -I - crates/aib-store/src/flow.rs <<'PY'
 import subprocess, sys
@@ -76,7 +106,7 @@ finally:
     open(f, "w", encoding="utf-8").write(orig)
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines() if ln.startswith("test flow::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 16
+ok = p.returncode == 0 and ran >= 22
 print(f"KNIFE FS0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY

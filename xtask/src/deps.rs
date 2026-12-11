@@ -102,6 +102,9 @@ pub const SYS_OWN_DEPS: &[OwnDep] = &[
             // sysdir: GetSystemDirectoryW for aibd host_ssh (3e53b DEEP2 T1, DESIGN-hostmode §3-4)
             "Win32_System_SystemInformation",
             "Win32_System_Threading",
+            // bootclock: QueryInterruptTime, milliseconds since boot with sleep counted, for
+            // AI Dev Flow's time spans (FLOW 1.1 做法 r2 M3)
+            "Win32_System_WindowsProgramming",
             // W-5 SetFocus; SendInput comes with it and is kept out of non-test code by
             // aib-sys `test_only_os_calls` (3e53b condition 2)
             "Win32_UI_Input_KeyboardAndMouse",

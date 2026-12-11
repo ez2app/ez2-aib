@@ -259,6 +259,10 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
     }
     aib_plugin::set_switch(&aib_plugin::switches_file(home), &name, on)
         .map_err(|_| (StatusCode::CONFLICT, "switch_not_written"))?;
+    if name == crate::dev_flow::PLUGIN {
+        // AI Dev Flow's time: switched off is an interruption, on again a wait (dev_flow_time)
+        crate::dev_flow_time::switched(on);
+    }
     Ok(list(home, windows))
 }
 

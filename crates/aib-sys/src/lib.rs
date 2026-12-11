@@ -30,6 +30,7 @@
 //! | SC1 | `CGPreflightScreenCaptureAccess` (CoreGraphics), then the system's own `/usr/sbin/screencapture -i -x -t png <file>` into a fresh name in aibd's own 0700 folder ([`capture`], macOS only; elsewhere `Unsupported`): the person picks a part of the screen with the system crosshair for the page's 📸 (5b560 12-08). Run inside `aib-capture` ([`capture::capture_main`]), which aibd starts disclaimed (SC3); aibd reads the file back. aibd's own `CGPreflightScreenCaptureAccess` (its hidden `screen-preflight`) only refuses 📸 while aibd itself is ticked (afb95 H) | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, empty environment |
 //! | SC2 | `CGRequestScreenCaptureAccess` (CoreGraphics) in `aib-capture ask` ([`capture::capture_main`]), then the system's own `/usr/bin/open` with one fixed address from aibd, the Screen Recording pane (`x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture`) ([`capture::open_pane`], macOS only; elsewhere `Unsupported`): only when the person presses the page's 「打開螢幕錄製設定」 (5b560 12-09). The system shows its own window and lists `aib-capture` (never aibd); the person ticks it. Taking a picture never calls it (SC1 only reads the permission) | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, environment HOME only |
 //! | SC3 | `responsibility_spawnattrs_setdisclaim` on a `posix_spawn` (one place, [`disclaim`], macOS only), looked up with `dlsym`; `responsibility_get_pid_responsible_for_pid` in its test: aibd starts `aib-capture` answering for itself, so the Screen Recording tick is `aib-capture`'s and no seat under aibd borrows it (afb95 DESIGN-screen-perm-seat-inherit-fix r0; 5b560 VERIFY 12-09). Missing or refused ⇒ nothing started, never a plain spawn | **private SPI** (`spawn_private.h`), may disappear: then 📸 is `capture_unavailable` |
+//! | BT1 | `clock_gettime(CLOCK_MONOTONIC)` (macOS), `clock_gettime(CLOCK_BOOTTIME)` (Linux), `QueryInterruptTime` (Windows) ([`bootclock`]): milliseconds since boot with sleep counted, for AI Dev Flow's time spans (FLOW 1.1 做法 r2 M3); Windows and Linux as documented, not yet measured across a sleep | **public** (`time.h`, `realtimeapiset.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
@@ -73,6 +74,7 @@
 
 #[cfg(target_os = "macos")]
 pub mod background;
+pub mod bootclock;
 pub mod capture;
 pub mod credstore;
 #[cfg(target_os = "macos")]

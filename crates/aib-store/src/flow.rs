@@ -354,6 +354,149 @@ pub enum Renamed {
     Stale(Box<ProjectRow>),
 }
 
+/// One row of `spans` (FLOW 1.3 `Span`): `kind` is the record's word (`work`, `wait`,
+/// `interrupted`, `wait_resource`), `run` the run's key. `end_at`, `ms` and `result` are empty
+/// while it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpanRow {
+    pub id: String,
+    pub run: String,
+    pub cell: String,
+    pub who: String,
+    pub kind: String,
+    pub start_at: String,
+    pub last_alive: String,
+    pub end_at: Option<String>,
+    pub ms: Option<i64>,
+    pub estimated: bool,
+    pub result: Option<String>,
+}
+
+/// How a span ends: when, how long (never below 0), whether the length was reckoned from the
+/// wall clock rather than measured, and the cell's outcome when there is one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    pub end_at: String,
+    pub ms: i64,
+    pub estimated: bool,
+    pub result: Option<String>,
+}
+
+/// A span to write: running (`ended` empty, `last_alive` its start), or already whole (an
+/// interruption known from both ends; `last_alive` its end).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSpan {
+    pub id: String,
+    pub run: String,
+    pub cell: String,
+    pub who: String,
+    pub kind: String,
+    pub start_at: String,
+    pub ended: Option<Ended>,
+}
+
+/// A running span to end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpanClose {
+    pub id: String,
+    pub ended: Ended,
+}
+
+/// What a span write did. Anything but `Done` wrote nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpanWrite {
+    Done,
+    /// This `who` has a running span already (the partial unique index `spans_one_open`).
+    WhoBusy,
+    /// A span to end is not running (ended already, or no such span).
+    NotOpen,
+}
+
+const SPAN_SELECT: &str = "SELECT id, run, cell, who, kind, start_at, last_alive, end_at, ms, \
+                           estimated, result FROM spans";
+
+fn span_from(r: &Row<'_>) -> rusqlite::Result<SpanRow> {
+    Ok(SpanRow {
+        id: r.get(0)?,
+        run: r.get(1)?,
+        cell: r.get(2)?,
+        who: r.get(3)?,
+        kind: r.get(4)?,
+        start_at: r.get(5)?,
+        last_alive: r.get(6)?,
+        end_at: r.get(7)?,
+        ms: r.get(8)?,
+        estimated: r.get::<_, i64>(9)? != 0,
+        result: r.get(10)?,
+    })
+}
+
+/// The insert met another running span of the same `who` (and nothing else did).
+fn who_busy(e: &rusqlite::Error) -> bool {
+    matches!(
+        e,
+        rusqlite::Error::SqliteFailure(f, Some(msg))
+            if f.code == rusqlite::ErrorCode::ConstraintViolation && msg.contains("spans.who")
+    )
+}
+
+/// End each of `close`, then write each of `open`, in one transaction (the caller's open
+/// transaction: nothing is kept unless it commits).
+fn chain_in(tx: &Transaction<'_>, close: &[SpanClose], open: &[NewSpan]) -> Result<SpanWrite> {
+    for c in close {
+        let n = tx.execute(
+            "UPDATE spans SET end_at = ?2, ms = ?3, estimated = ?4, result = ?5
+             WHERE id = ?1 AND end_at IS NULL",
+            params![
+                c.id,
+                c.ended.end_at,
+                c.ended.ms.max(0),
+                i64::from(c.ended.estimated),
+                c.ended.result
+            ],
+        )?;
+        if n != 1 {
+            return Ok(SpanWrite::NotOpen);
+        }
+    }
+    for s in open {
+        let (last_alive, end_at, ms, estimated, result) = match &s.ended {
+            None => (&s.start_at, None, None, false, None),
+            Some(e) => (
+                &e.end_at,
+                Some(&e.end_at),
+                Some(e.ms.max(0)),
+                e.estimated,
+                e.result.as_ref(),
+            ),
+        };
+        let wrote = tx.execute(
+            "INSERT INTO spans (id, run, cell, who, kind, start_at, last_alive, end_at, ms,
+                                estimated, result)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                s.id,
+                s.run,
+                s.cell,
+                s.who,
+                s.kind,
+                s.start_at,
+                last_alive,
+                end_at,
+                ms,
+                i64::from(estimated),
+                result
+            ],
+        );
+        match wrote {
+            Ok(_) => {}
+            Err(e) if who_busy(&e) => return Ok(SpanWrite::WhoBusy),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(SpanWrite::Done)
+}
+
 const PROJECT_COLS: &str =
     "id, name, station, budget_milli, ruleset, rev, tree_rev, created_at, journaled";
 
@@ -683,6 +826,59 @@ impl FlowDb {
             )?;
             Ok(n > 0)
         })
+    }
+
+    /// Write a running span. A second running span of the same `who` is refused by the
+    /// partial unique index (`WhoBusy`), nothing written.
+    pub fn open_span(&self, s: NewSpan) -> Result<SpanWrite> {
+        self.chain(Vec::new(), vec![s])
+    }
+
+    /// The span is still alive at `last_alive`. `false`: it has ended, or there is no such span.
+    pub fn alive(&self, id: String, last_alive: String) -> Result<bool> {
+        self.write(move |c| {
+            let n = c.execute(
+                "UPDATE spans SET last_alive = ?2 WHERE id = ?1 AND end_at IS NULL",
+                params![id, last_alive],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// End a running span. `false`: it has ended already, or there is no such span.
+    pub fn close(&self, id: String, ended: Ended) -> Result<bool> {
+        let w = self.chain(vec![SpanClose { id, ended }], Vec::new())?;
+        Ok(w == SpanWrite::Done)
+    }
+
+    /// End `close` and write `open` in one transaction, so a stop between them leaves no gap and
+    /// no overlap: all of it, or (anything but `Done`) none of it.
+    pub fn chain(&self, close: Vec<SpanClose>, open: Vec<NewSpan>) -> Result<SpanWrite> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let w = chain_in(&tx, &close, &open)?;
+            if w == SpanWrite::Done {
+                tx.commit()?;
+            }
+            Ok(w)
+        })
+    }
+
+    /// Every running span, in the order written.
+    pub fn open_spans(&self) -> Result<Vec<SpanRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE end_at IS NULL ORDER BY rowid"))?;
+        let rows = st.query_map([], span_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every span of one run, in the order written (not by `start_at`: a clock moved back
+    /// writes an earlier time after a later one).
+    pub fn spans_of(&self, run: &str) -> Result<Vec<SpanRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{SPAN_SELECT} WHERE run = ?1 ORDER BY rowid"))?;
+        let rows = st.query_map(params![run], span_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 }
 
@@ -1146,5 +1342,150 @@ mod tests {
         drop(db);
         let copy = open_at(&q);
         assert_eq!(copy.projects().expect("list").len(), 1);
+    }
+
+    fn running(id: &str, who: &str, at: &str) -> NewSpan {
+        NewSpan {
+            id: id.into(),
+            run: "task:1".into(),
+            cell: "build".into(),
+            who: who.into(),
+            kind: "work".into(),
+            start_at: at.into(),
+            ended: None,
+        }
+    }
+
+    fn ended(at: &str, ms: i64) -> Ended {
+        Ended {
+            end_at: at.into(),
+            ms,
+            estimated: false,
+            result: None,
+        }
+    }
+
+    fn ids(rows: &[SpanRow]) -> Vec<&str> {
+        rows.iter().map(|r| r.id.as_str()).collect()
+    }
+
+    // 17 one running span per who: a second is WhoBusy and not written; another who, or an
+    // ended span of the same who, is
+    #[test]
+    fn open_span_refuses_a_second_running_span_of_the_same_who() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let one = db.open_span(running("w1", "seat:a", "t0")).expect("1");
+        assert_eq!(one, SpanWrite::Done);
+        let two = db.open_span(running("w2", "seat:a", "t1")).expect("2");
+        assert_eq!(two, SpanWrite::WhoBusy, "reason: two_running");
+        let b = db.open_span(running("w3", "seat:b", "t1")).expect("b");
+        assert_eq!(b, SpanWrite::Done);
+        let whole = NewSpan {
+            ended: Some(ended("t2", 5)),
+            ..running("i1", "seat:a", "t1")
+        };
+        assert_eq!(db.open_span(whole).expect("whole"), SpanWrite::Done);
+        let all = db.spans_of("task:1").expect("spans");
+        assert_eq!(ids(&all), ["w1", "w3", "i1"]);
+    }
+
+    // 18 last_alive moves while the span runs, and not after it ended
+    #[test]
+    fn alive_moves_last_alive_only_while_the_span_runs() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        db.open_span(running("w1", "seat:a", "t0")).expect("open");
+        assert!(db.alive("w1".into(), "t1".into()).expect("alive"));
+        let open = db.open_spans().expect("open spans");
+        assert_eq!(open[0].last_alive, "t1");
+        assert!(db.close("w1".into(), ended("t2", 2)).expect("close"));
+        let late = db.alive("w1".into(), "t3".into()).expect("ended");
+        assert!(!late, "reason: alive_after_end");
+        assert!(!db.alive("none".into(), "t3".into()).expect("none"));
+        let all = db.spans_of("task:1").expect("spans");
+        assert_eq!(all[0].last_alive, "t1");
+    }
+
+    // 19 a span ends once, with its length, estimated mark and result; never below 0
+    #[test]
+    fn close_ends_a_span_once() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        db.open_span(running("w1", "seat:a", "t0")).expect("open");
+        let end = Ended {
+            end_at: "t9".into(),
+            ms: 900,
+            estimated: true,
+            result: Some("ok".into()),
+        };
+        assert!(db.close("w1".into(), end).expect("close"));
+        let again = db.close("w1".into(), ended("t10", 1)).expect("again");
+        assert!(!again, "reason: closed_twice");
+        let all = db.spans_of("task:1").expect("spans");
+        let w1 = &all[0];
+        assert_eq!(w1.end_at.as_deref(), Some("t9"));
+        assert_eq!((w1.ms, w1.estimated), (Some(900), true));
+        assert_eq!(w1.result.as_deref(), Some("ok"));
+        db.open_span(running("w2", "seat:a", "t9")).expect("open");
+        assert!(db.close("w2".into(), ended("t8", -5)).expect("back"));
+        let all = db.spans_of("task:1").expect("spans");
+        assert_eq!(all[1].ms, Some(0), "reason: negative_ms");
+    }
+
+    // 20 only running spans are listed as open
+    #[test]
+    fn open_spans_lists_only_running_spans() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        db.open_span(running("w1", "seat:a", "t0")).expect("open");
+        db.open_span(running("w2", "seat:b", "t0")).expect("open");
+        db.close("w1".into(), ended("t1", 1)).expect("close");
+        let open = db.open_spans().expect("open spans");
+        assert_eq!(ids(&open), ["w2"]);
+    }
+
+    // 21 a run's spans in the order written, even when a moved clock wrote an earlier time later
+    #[test]
+    fn spans_of_lists_a_runs_spans_in_the_order_written() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let late = "2026-12-11T10:00:00.000Z";
+        let early = "2026-12-11T09:00:00.000Z";
+        db.open_span(running("w1", "seat:a", late)).expect("open");
+        db.close("w1".into(), ended(early, 1)).expect("close");
+        db.open_span(running("w2", "seat:a", early)).expect("open");
+        let other = NewSpan {
+            run: "task:2".into(),
+            ..running("x1", "seat:b", early)
+        };
+        db.open_span(other).expect("other run");
+        let all = db.spans_of("task:1").expect("spans");
+        assert_eq!(ids(&all), ["w1", "w2"]);
+    }
+
+    // 22 a chain is all or nothing: a busy who or a span already ended leaves everything as it was
+    #[test]
+    fn a_chain_writes_all_of_it_or_none() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        db.open_span(running("w1", "seat:a", "t0")).expect("open");
+        let close = SpanClose {
+            id: "w1".into(),
+            ended: ended("t1", 1),
+        };
+        let a1 = running("a1", "seat:a", "t1");
+        let a2 = running("a2", "seat:a", "t1");
+        let busy = db.chain(vec![close.clone()], vec![a1.clone(), a2]);
+        assert_eq!(busy.expect("busy"), SpanWrite::WhoBusy);
+        let open = db.open_spans().expect("open");
+        assert_eq!(ids(&open), ["w1"], "reason: half_written");
+        let done = db.chain(vec![close.clone()], vec![a1]).expect("done");
+        assert_eq!(done, SpanWrite::Done);
+        let b = running("a3", "seat:b", "t2");
+        let stale = db.chain(vec![close], vec![b]).expect("stale");
+        assert_eq!(stale, SpanWrite::NotOpen, "reason: closed_again");
+        let all = db.spans_of("task:1").expect("spans");
+        assert_eq!(ids(&all), ["w1", "a1"]);
     }
 }

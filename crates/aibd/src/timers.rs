@@ -225,6 +225,14 @@ pub static ALIVE_DUE_WAIT: Timer = Timer::operation(
     "only while a down seat waits for its alert threshold: wake at the earliest due time, report, stop (A11 T46, 2240e 11-13)",
 );
 
+/// AI Dev Flow (FLOW 1.1 做法 r2 第 4 節 L2): the running work spans' last_alive.
+pub static DEV_FLOW_ALIVE: Timer = Timer::operation(
+    "dev_flow.alive",
+    secs(30),
+    secs(12 * 3600),
+    "only while an AI Dev Flow work span is open (not while only wait spans are): write its last_alive every 30 s; two ticks more than 90 s apart on the boot clock are sleep, written as an interrupted span; begun again at 12 h without a gap (ADR 0005 §1 exception, as thermal_sample; FLOW 1.1 做法 r2 L2)",
+);
+
 /// The first resident timer: off unless AIBD_DRIVE_WAKE=1 (crate::drive_wake), so an idle
 /// aibd that was not asked for it still has no wakeups.
 pub static DRIVE_WAKE: Timer = Timer::resident(
@@ -572,6 +580,7 @@ pub static ALL: &[&Timer] = &[
     &STARTUP_LOCK_WAIT,
     &THERMAL_SAMPLE,
     &ALIVE_DUE_WAIT,
+    &DEV_FLOW_ALIVE,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

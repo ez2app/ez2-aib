@@ -109,6 +109,8 @@ pub fn start(path: &Path, store: &Store) -> Opened {
         ),
         Err(e) => tracing::warn!(error = %e, "dev-flow rows not reconciled"),
     }
+    // FLOW 1.1b part 2a: the spans a stop left are joined before any ticket (dev_flow_time)
+    crate::dev_flow_time::install(Arc::clone(&db), plugin_on());
     Ok(db)
 }
 
