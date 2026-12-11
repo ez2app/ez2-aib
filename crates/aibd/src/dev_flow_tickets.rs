@@ -552,7 +552,8 @@ impl TestRun {
 /// `&` (run in the background), a second line (`\n`, `\r`), or a command cut short in the
 /// record; nor when the shell turns it or runs it inside another command (18992 31t r1 L5): a
 /// lone `!` word (`! cargo test`: a red run's 1 heard as 0), `$(…)` or backquotes (the outer
-/// command's code is heard). A redirect is not another program: `2>&1`, `&>file`, `>&2`, `<&3`,
+/// command's code is heard), `<(…)` or `>(…)` (18992 31t r2 N: run inside the command it feeds or
+/// is fed by). A redirect is not another program: `2>&1`, `&>file`, `>&2`, `<&3`,
 /// `>file` keep it. Read as text, so a `|` inside quotes is 看不出 too (never taken as green,
 /// R25).
 pub fn run_clear(cmd: &str) -> bool {
@@ -569,6 +570,10 @@ pub fn run_clear(cmd: &str) -> bool {
     }
     // 18992 31t r1 L5: `! cargo test` is 0 when it is red; `echo "$(cargo test)"` is echo's 0
     if negated(cmd) || cmd.contains("$(") || cmd.contains('`') {
+        return false;
+    }
+    // 18992 31t r2 N: `diff <(cargo test) want` is diff's code; `> >(tee log)` another program
+    if cmd.contains("<(") || cmd.contains(">(") {
         return false;
     }
     // 18992 r3: a lone & runs it in the background; one beside > or < is a redirect
@@ -1230,6 +1235,8 @@ mod tests {
             "bash -c '! cargo test -p aibd'",
             "echo \"$(cargo test -p aibd)\"",
             "echo `cargo test -p aibd`",
+            "diff <(cargo test -p aibd) want.txt",
+            "cargo test -p aibd > >(tee run.log)",
         ] {
             assert!(!run_clear(c), "reason: told_through_another_program {c:?}");
         }

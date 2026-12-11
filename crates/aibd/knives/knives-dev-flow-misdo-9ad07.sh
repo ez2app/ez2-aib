@@ -171,6 +171,14 @@ km '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread)
 kg '            crate::dev_flow_steps::switched_on();' \
    '            let _ = crate::dev_flow_steps::steps();' \
    a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on
+# FBD33 (7.1.2 6.2, 18992 31t r2 N) a run inside <( ) is told by its code: diff's 0 heard as green
+kt '    if cmd.contains("<(") || cmd.contains(">(") {' \
+   '    if false && cmd.contains("<(") || cmd.contains(">(") {' \
+   a_negated_or_substituted_test_run_cannot_be_told
+# FBD34 (7.1.2 6.2, 18992 31t r2 N) a run feeding > >( ) is told by its code
+kt '    if cmd.contains("<(") || cmd.contains(">(") {' \
+   '    if cmd.contains("<(") || false && cmd.contains(">(") {' \
+   a_negated_or_substituted_test_run_cannot_be_told
 
 # FBD0 the control: a change to a comment only must leave the fourteen tests these knives use green
 # (R18)

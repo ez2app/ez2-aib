@@ -7088,9 +7088,9 @@ mod tests {
 
     /// 7.1.2 6.2 (18992 31t r1 L5): a run whose exit code the shell turns, or takes from the
     /// command around it, cannot be told: `! cargo test` (a red run heard as 0), the same in a
-    /// subshell or `bash -c`, `$(cargo test)` and backquotes are 409 `no_test_record` with the
-    /// run unclear; the other side (R18): the test alone and green is taken, and a `!` inside an
-    /// argument is not a `!` in front.
+    /// subshell or `bash -c`, `$(cargo test)` and backquotes, `<(cargo test)` and `> >(tee)`
+    /// (18992 31t r2 N) are 409 `no_test_record` with the run unclear; the other side (R18): the
+    /// test alone and green is taken, and a `!` inside an argument is not a `!` in front.
     #[test]
     fn a_negated_or_substituted_test_run_cannot_be_told() {
         let h = here();
@@ -7100,6 +7100,8 @@ mod tests {
             "bash -c '! cargo test -p basket'",
             "echo \"$(cargo test -p basket)\"",
             "echo `cargo test -p basket`",
+            "diff <(cargo test -p basket) want.txt",
+            "cargo test -p basket > >(tee run.log)",
         ];
         for (n, cmd) in turned.iter().enumerate() {
             match h.pass_after(&format!("Turned {n}"), &[(*cmd, false)]) {
