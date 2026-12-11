@@ -114,6 +114,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN,
         SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT,
         SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
+        WEB_PREVIEW_REDEEM,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -196,6 +197,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         SESSION_POLICY => get(crate::session_policy_setup::state).fallback(nope),
         OWNER_CHECK => get(crate::owner_probe_win::state).fallback(nope),
         GUIDE => get(crate::guide::get).fallback(nope),
+        WEB_PREVIEW_REDEEM => post(crate::web_preview::redeem).fallback(nope),
         _ => return None,
     })
 }

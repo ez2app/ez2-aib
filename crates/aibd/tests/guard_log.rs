@@ -15,6 +15,8 @@ use tower::ServiceExt;
 
 const PORT: u16 = 47770;
 const TOKEN: &str = "test-token-value-0123456789abcdefghijklmnopq";
+/// A preview code's shape (web_preview::PREFIX): it is refused in a URL and never logged.
+const PV: &str = "aibpv_previewcode0123456789abcdefghijkl";
 
 fn app(origins: &[&str]) -> (axum::Router, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -115,6 +117,15 @@ async fn logs_never_contain_token_raw_method_path_or_query() {
         (TOKEN, "/api/v1/health".to_string(), false),
         (TOKEN, "/api/v1/events".to_string(), true),
         ("get", "/api/v1/health".to_string(), false),
+        // 自訂畫面 (afb95 r4 N2): a preview code or token in a URL is refused and never logged
+        ("GET", format!("/api/v1/seats?look={PV}"), true),
+        (
+            "GET",
+            format!("/api/v1/web/preview/redeem?code={PV}"),
+            false,
+        ),
+        ("GET", format!("/?look=draft&c={PV}"), false),
+        ("GET", format!("/api/v1/{PV}"), true),
     ];
     for (m, u, with_auth) in &attempts {
         let (a, _d) = app(&[]);
@@ -180,6 +191,16 @@ async fn logs_never_contain_token_raw_method_path_or_query() {
         "raw unknown path in log:\n{log}"
     );
     assert!(!log.contains("cursor=0"), "query in log:\n{log}");
+    assert!(
+        !log.contains("aibpv_"),
+        "reason: preview_code_in_log\n{log}"
+    );
+    assert!(
+        log.lines()
+            .any(|l| l.contains("\"path\":\"/api/v1/seats\"")
+                && l.contains("\"code\":\"token_in_url\"")),
+        "reason: preview_in_url_not_refused\n{log}"
+    );
     assert!(log.contains("<unmatched>"));
     assert!(log.contains("\"method\":\"<other>\""), "{log}");
     assert!(log.contains("\"method\":\"GET\""), "{log}");
