@@ -433,18 +433,18 @@ fn window_said(window: &dyn OwnerWindow, ticket: Option<&str>, ask: &Ask) -> Win
 /// An answer: its status and body, or a refusal.
 pub(crate) type Said = Result<(StatusCode, Value), Refused>;
 
-fn said(s: Said) -> Response {
+pub(crate) fn said(s: Said) -> Response {
     match s {
         Ok((status, v)) => (status, Json(v)).into_response(),
         Err(r) => r.into_response(),
     }
 }
 
-fn bad(code: &'static str, message: &str) -> Refused {
+pub(crate) fn bad(code: &'static str, message: &str) -> Refused {
     Refused::new(StatusCode::BAD_REQUEST, code, message)
 }
 
-fn idem_conflict() -> Refused {
+pub(crate) fn idem_conflict() -> Refused {
     Refused::new(
         StatusCode::CONFLICT,
         "idem_conflict",
@@ -565,7 +565,7 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
 }
 
 /// The text kept under a request's key: its status and body, given again as they were.
-fn kept_text(status: StatusCode, body: &Value) -> String {
+pub(crate) fn kept_text(status: StatusCode, body: &Value) -> String {
     json!({ "status": status.as_u16(), "body": body }).to_string()
 }
 
@@ -581,7 +581,7 @@ fn kept(r: &FlowRefused) -> Option<String> {
 }
 
 /// The answer kept under a key, given again.
-fn replayed(kept: &str) -> Said {
+pub(crate) fn replayed(kept: &str) -> Said {
     let v: Value = serde_json::from_str(kept).map_err(|_| not_finished())?;
     let status = v["status"]
         .as_u64()
@@ -1005,7 +1005,7 @@ struct MergeBody {
 
 /// `body` as the act's own type: a key it does not take is 400 `unknown_field` (R29), any other
 /// shape 400 `invalid_request`.
-fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
+pub(crate) fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
     serde_json::from_value(body.clone()).map_err(|e| {
         if e.to_string().starts_with("unknown field") {
             bad("unknown_field", &format!("only {takes} are taken"))
@@ -1015,7 +1015,7 @@ fn parse<T: DeserializeOwned>(body: &Value, takes: &str) -> Result<T, Refused> {
     })
 }
 
-fn check_idem(k: &str) -> Result<(), Refused> {
+pub(crate) fn check_idem(k: &str) -> Result<(), Refused> {
     if idem_ok(k) {
         Ok(())
     } else {
@@ -1027,14 +1027,14 @@ fn check_idem(k: &str) -> Result<(), Refused> {
 }
 
 /// An id as aibd writes them: 1-[`ID_MAX`] letters, digits, `_` or `-`.
-fn id_ok(s: &str) -> bool {
+pub(crate) fn id_ok(s: &str) -> bool {
     (1..=ID_MAX).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// A seat's id: `seat_` and an id.
-fn seat_ok(s: &str) -> bool {
+pub(crate) fn seat_ok(s: &str) -> bool {
     s.starts_with("seat_") && id_ok(s)
 }
 
@@ -1129,7 +1129,7 @@ fn ticket_body_ok(s: &str) -> bool {
     (1..=TICKET_BODY_MAX).contains(&s.len()) && !s.contains('\0')
 }
 
-fn key_of(who: &str, idem_key: String, body_sha: String, at: &str) -> ReqKey {
+pub(crate) fn key_of(who: &str, idem_key: String, body_sha: String, at: &str) -> ReqKey {
     ReqKey {
         who: who.to_owned(),
         req_key: idem_key,

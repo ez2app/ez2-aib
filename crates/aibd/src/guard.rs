@@ -59,6 +59,9 @@ pub const DEV_FLOW_ITEM_SPANS: &str = "/api/v1/dev-flow/items/{id}/spans";
 /// FLOW 甲段其餘 §A (5.1.4): a project's items with the tree_rev they were read at (a read;
 /// `crate::dev_flow_api`).
 pub const DEV_FLOW_PROJECT_ITEMS: &str = "/api/v1/dev-flow/projects/{id}/items";
+/// FLOW 乙段 3.4 其餘: the heat, the build and merge queues, the bypasses and the coordinators
+/// (a read; `crate::dev_flow_queue`).
+pub const DEV_FLOW_RESOURCES: &str = "/api/v1/dev-flow/resources";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -158,6 +161,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_ITEM_STEPS,
     DEV_FLOW_ITEM_SPANS,
     DEV_FLOW_PROJECT_ITEMS,
+    DEV_FLOW_RESOURCES,
     NODES_PLAN,
     NODE,
     HOSTS,

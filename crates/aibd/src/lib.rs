@@ -35,6 +35,7 @@ pub mod copilot_wire;
 pub mod default_model;
 pub mod dev_flow;
 pub mod dev_flow_api;
+pub mod dev_flow_queue;
 pub mod dev_flow_resource;
 pub mod dev_flow_resume;
 pub mod dev_flow_steps;

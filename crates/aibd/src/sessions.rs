@@ -2541,6 +2541,8 @@ impl Sessions {
             if !still {
                 crate::seat_token::tokens().revoke(seat);
                 crate::seat_now::board().forget(seat);
+                // 乙段 3.4 其餘 (aeb5c L1): a stopped seat's queue place goes (off this lock)
+                crate::dev_flow_queue::seat_stopped(seat);
                 // B3 slice 4 (3e53b 21:41): a closed seat's host runs stop with it
                 crate::host_exec::stop_seat(seat);
             }

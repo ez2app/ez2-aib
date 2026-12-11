@@ -240,6 +240,14 @@ impl Guard {
         !(self.plugin_on.load(Ordering::SeqCst) && self.nogo_now.load(Ordering::SeqCst))
     }
 
+    /// AI Dev Flow (乙段 3.4.1 / 3.4.3): the last round as the queues read it, whether the
+    /// guard says stop (its own `nogo`, the one line there is) and T2's pressure; none before a
+    /// round. Never a temperature.
+    pub fn heat_now(&self) -> Option<(bool, Option<i64>)> {
+        let st = self.st();
+        st.last.map(|(d, _, p)| (d.nogo(), p))
+    }
+
     /// The thermal block of `perf_plan`: the last round, said plainly.
     pub fn summary(&self) -> serde_json::Value {
         let st = self.st();

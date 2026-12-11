@@ -238,6 +238,15 @@ pub type Space = Arc<dyn Fn() -> Option<Disk> + Send + Sync>;
 /// Is the plugin on now?
 pub type IsOn = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// Something else that waits on `dev_flow.resource_wait` (乙段 3.4 其餘: the queues), so it has
+/// no timer of its own (R13): the nearest wall-clock end it waits for, and one look a wake.
+pub trait Watcher: Send + Sync {
+    /// The nearest wall-clock end it waits for (none: nothing of it waits).
+    fn due(&self) -> Option<i64>;
+    /// One look, on each wake of the timer; whether anything was written.
+    fn wake(&self) -> bool;
+}
+
 /// What a [`Resource`] is made of.
 pub struct Parts {
     pub db: Arc<FlowDb>,
@@ -269,6 +278,8 @@ pub struct Resource {
     waiting: AtomicBool,
     looked: AtomicU64,
     timer_thread: Mutex<Option<JoinHandle<()>>>,
+    /// The queues (乙段 3.4 其餘), looked at on the same wakes.
+    watcher: Mutex<Option<Arc<dyn Watcher>>>,
     /// `false` in tests of the looks alone: no thread, [`Resource::wake`] called by hand.
     threads: bool,
 }
@@ -280,7 +291,8 @@ pub fn resource() -> Option<Arc<Resource>> {
     RESOURCE.get().cloned()
 }
 
-fn wall_now() -> i64 {
+/// The wall clock in Unix milliseconds.
+pub(crate) fn wall_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -408,6 +420,7 @@ impl Resource {
             waiting: AtomicBool::new(false),
             looked: AtomicU64::new(0),
             timer_thread: Mutex::new(None),
+            watcher: Mutex::new(None),
             threads,
         })
     }
@@ -419,6 +432,27 @@ impl Resource {
 
     fn mover(&self) -> Arc<dyn Mover> {
         Arc::clone(&lock(&self.mover))
+    }
+
+    /// The queues (乙段 3.4 其餘) wait on this timer too; the timer looks at once.
+    pub fn set_watcher(self: &Arc<Self>, w: Arc<dyn Watcher>) {
+        *lock(&self.watcher) = Some(w);
+        self.kick();
+    }
+
+    fn watcher(&self) -> Option<Arc<dyn Watcher>> {
+        lock(&self.watcher).clone()
+    }
+
+    /// The watcher's nearest end, read off the lock.
+    fn watched(&self) -> Option<i64> {
+        self.watcher().and_then(|w| w.due())
+    }
+
+    /// The watcher's waits changed (a seat joined a queue, the heat moved): the timer looks
+    /// again, or starts.
+    pub fn poke(self: &Arc<Self>) {
+        self.kick();
     }
 
     /// The room a need has now: the one place the space is read.
@@ -607,6 +641,10 @@ impl Resource {
                 }
             }
         }
+        // 乙段 3.4 其餘: the queues' heat and 30-minute asks, on the same wake
+        if let Some(w) = self.watcher() {
+            moved |= w.wake();
+        }
         moved
     }
 
@@ -674,10 +712,12 @@ impl Resource {
                 return None;
             }
         };
-        let due = waits
+        let marks = waits
             .iter()
             .map(|m| m.since_ms.saturating_add(WAIT_MAX_MS))
-            .min()?;
+            .min();
+        // 乙段 3.4 其餘: the queues wait on this timer too
+        let due = [marks, self.watched()].into_iter().flatten().min()?;
         Some((due, seen))
     }
 

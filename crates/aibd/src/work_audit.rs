@@ -117,6 +117,9 @@ pub fn start(st: crate::api::AppState) {
             // 7.1.2 6.4: a seat's first action after its call-back note turns its wait into
             // work, heard here as it happens (no poll, R13)
             crate::dev_flow_resume::acted(&kind, &payload).await;
+            // 乙段 3.4 其餘: a build command with no build place is a bypass (its class only;
+            // here, after the record, never on the line-reading path: 18992 L1)
+            crate::dev_flow_queue::heard(&kind, &payload).await;
             if !crate::seat_send::journal_event(&st, &kind, payload).await {
                 tracing::warn!(event = %kind, "work seat record not written");
             }

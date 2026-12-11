@@ -33,7 +33,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | 409 | `plugin_off` | the plugin is switched off |
 | 503 | `dev_flow_unavailable` | `<data>/dev-flow.sqlite` did not open at start; `message` is the reason (empty file, no version, damaged, written by a newer AIB) |
 
-Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 6 from 3.1 (5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
+Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 6 from 3.1 (5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. 乙段 3.4 其餘 makes it version 11 (`V_RESOURCE_MORE`; 7-10 are other branches' steps and the merge renumbers it): the queues, bypasses, coordinators and cleanups, five tables only added. A version swap's 退回 section says this; nobody lowers the file's version by hand.
 
 A refusal is `{code, message, request_id}`. `GET /api/v1/version` has `capabilities.ai_dev_flow = {"api": 1, "reads": [route, ...], "acts": [act, ...]}` only while the plugin is on; the page reads it, not the version.
 
@@ -269,3 +269,39 @@ The person's 不對 (甲段其餘 §E) gives the writer one note in the same voi
 ## The flow's notes on review (3.1 §4)
 
 In the same voice (`system:flow`), ids and where to read only (R32): a done that asks review gives each reviewer of each task of the small item one note, send key `flow-review:<done id>:<seat>`: `請審 <item id> 任務的完成單 <done id>:在 GET /api/v1/dev-flow/items/<item id>/tickets 讀;審作者倉 refs/aibd/dev-flow/<done id>/done 那一顆，不讀寫的人資料夾;交重審單` (afb95 N1: the work reviewed is the head aibd kept under the ticket's ref, not the writer's folder, whose `.git` the seat can change). A reviewer not running gets it in its inbox; nobody is put in its place but by the person. At each start, once the call-backs are planned (`dev_flow_resume::at_start`), every task in `review_other` has the seats still waited for on its done (no review on that head yet) called again with the same key (7.1.2 6.6: aibd stopped between a done's write and its call lost the call); the key is sent once, so a seat already called is not called twice. A fail gives the writer one, send key `flow-sendback:<review id>`: `<item id> 任務退回到 code 格:第 <n、…> 條沒過,看重審單 <review id>;下一張領取單照這幾條`.
+
+## Stuck on a resource: the heat, the queues (乙段 3.4 其餘 做法 r3 §1-§3)
+
+The code is `crates/aibd/src/dev_flow_queue.rs`. Counted only what passes through AIB: another program on the machine, CI or the person's own use is not seen, and a bypass is heard from Claude seats only (`work_audit` reads Claude's tool lines).
+
+### `GET /api/v1/dev-flow/resources`
+
+`{"heat", "others": "cannot_check", "counted": "aib_only", "seen": "claude_seats", "cool_after_max_min": 10, "queues": [...], "bypass": [...], "coordinators": [seat, ...]}`.
+
+- `heat`: this machine only, from the thermal guard's last round. `{"state": "read", "checked": "aib_checked", "level", "stop", "hot"}` with `level` T2's pressure as a word (`normal`, `warm`, `hot`, `very_hot`, `danger`; null when the guard read none) and `stop` the guard's own line (its `nogo`); `hot` is the queues' state (overheated until two reads of the timer five minutes apart say the guard need not stop: at most about 10 minutes after it cooled). No guard running: `{"state": "not_running", "checked": "cannot_check"}`; Windows and Linux: `{"state": "unsupported", "checked": "cannot_check"}`; neither is 過熱. Never a temperature.
+- `others`: every other machine is 沒辦法核 in this version. What an AI says of one (`said` of a join) is shown as `{"text", "source": "ai_said"}` and never judged on.
+- `queues`: `{"lane": "build" | "merge", "of": machine | project, "holder": {"seat_id", "item_id", "held_min", "stop_asked"} | null, "waiting": [{"seat_id", "item_id", "host", "urgent", "ahead", "waited_min", "asked", "why": "queue" | "heat", "said"}], "median_min"}`; `median_min` the middle of this queue's finished turns in minutes, null under 3.
+- `bypass`: the last 20, `{"seat_id", "class", "item_id", "at"}`; `class` is one of `cargo_build`, `cargo_test`, `cargo_clippy`, `cargo_check`, `npm_build`, `ssh_cargo`. No text of the command, ever.
+
+### Acts
+
+| Act | The built-in page in this pairing | A seat's token |
+|---|---|---|
+| `queue act dev_flow_queue_join` | not a page act | its own place, on a task it is named on (else 403 `not_named`) |
+| `queue act dev_flow_queue_leave` | not a page act | its own place |
+| `queue act dev_flow_queue_urgent` | yes | a seat on the coordinator list only, else 403 `not_coordinator` |
+| `queue act dev_flow_coordinators_set` | yes | 403 `page_only` |
+| `queue act dev_flow_wait_answer` | yes | 403 `page_only` |
+
+- `queue field dev_flow_queue_join.lane`, `queue field dev_flow_queue_join.host`, `queue field dev_flow_queue_join.task`, `queue field dev_flow_queue_join.urgent`, `queue field dev_flow_queue_join.said`, `queue field dev_flow_queue_join.idem_key`: `lane` build or merge; `host` the machine (`local` is this one, the only one whose heat is read); `urgent` true only from a coordinator seat; `said` up to 200 characters the AI says of the machine. A seat stands in one place at a time: a second join is 409 `already_queued` with `place`. The answer is `{"place": {"lane", "host", "item_id", "turn", "ahead"}}`.
+- `queue field dev_flow_queue_leave.lane`, `queue field dev_flow_queue_leave.host`, `queue field dev_flow_queue_leave.task`, `queue field dev_flow_queue_leave.idem_key`: no such place is 409 `not_queued`. A seat asked to stop for an urgent task that leaves stands first again (its place stays, behind the urgent ones).
+- `queue field dev_flow_queue_urgent.task`, `queue field dev_flow_queue_urgent.idem_key`: the task must wait in a queue (else 409 `not_queued`). It only asks the seat holding the place to stop at its next stopping point (one note); it deletes nothing and grants nothing. Overheated, nobody gets a turn and nobody is asked to stop, urgent or not.
+- `queue field dev_flow_coordinators_set.seats`, `queue field dev_flow_coordinators_set.idem_key`: up to 20 seats' ids; each set is a new row, the last in force. Set from the page only: never from a file, an environment variable or a seat.
+- `queue field dev_flow_wait_answer.task`, `queue field dev_flow_wait_answer.word`, `queue field dev_flow_wait_answer.idem_key`: `word` `wait_more` (繼續等), `other_host` (換機器: kept, the move is the second version's) or `clean` (清哪些: the page opens the list below); each answer starts another 30 minutes.
+- A turn: `dev_flow.queue.turn` and one note to the seat in the flow's voice, send key `dev-flow:queue-turn:<row id>`: `輪到你了:<lane> 隊,機器 <host>,任務 <item id>。用完請送 dev_flow_queue_leave。` Not left after 30 minutes: it is still counted as working, never kicked out (the page shows `held_min`; the person may mark another task urgent).
+- A seat that stopped (its session ended and it has no token again) or is archived loses its place (`dev_flow.queue.release`), the next one gets the turn; back, it joins again.
+- A seat waiting 30 minutes is asked once: `dev_flow.ask` `{"project_id", "item_id", "seat_id", "lane", "host", "why": "queue_30m" | "heat_30m", "answers": ["wait_more", "other_host", "clean"], "at"}`, `event_id` `dev-flow:queue-ask:<row id>`.
+
+### Queue events
+
+On `/api/v1/events/stream`, aggregate type and id `dev_flow_queue`: `dev_flow.queue.<kind>` for each row (`join`, `leave`, `release`, `urgent`, `stop_asked`, `turn`, `asked`, `answered`) with `{"row_id", "kind", "lane", "host", "project_id", "item_id", "seat_id", "urgent", "word", "by", "at"}`, `event_id` `dev-flow:queue:<row id>`; `dev_flow.queue.bypass` with `{"bypass_id", "seat_id", "class", "item_id", "at"}`, `event_id` `dev-flow:bypass:<id>`. Ids and codes only.

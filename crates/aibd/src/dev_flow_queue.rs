@@ -1,0 +1,2327 @@
+//! AI Dev Flow's 3.4.1-3.4.3, stuck on a resource: the heat of this machine, a build queue a
+//! machine and a merge queue a project, and overheating stops new turns (FLOW 乙段 3.4 其餘 做法
+//! r3 §1-§3; 18992 r1 0M3L2N, aeb5c r3 通過, afb95 r2 通過).
+//!
+//! - **Heat** (§1): the thermal guard's own last round ([`crate::thermal::Guard::heat_now`]):
+//!   the line it says stop on (its `nogo`, never a line of our own) and T2's pressure 0-4 as a
+//!   word ([`heat_word`]); never a temperature. No guard running is 沒辦法核, Windows and Linux
+//!   too, and never 過熱. Only this machine is read: another machine is 沒辦法核 in this version
+//!   (5b560 12-11); what an AI says of one (`said` of a join) is kept, shown as `ai_said` and
+//!   never judged on (R33).
+//! - **Queues** (§2): `dev_flow_queue_join` / `dev_flow_queue_leave` are a seat's own (its token
+//!   names it, never the body); a seat stands in one place at a time (409 `already_queued` with
+//!   where it stands). A queue is worked out again from its events each time ([`Queues::of`],
+//!   18992 L2), so a restart reads the same queue and gives no turn twice. A turn is the event
+//!   `dev_flow.queue.turn` and one note to the seat (lane, machine, task id). A merge's turn holds
+//!   its machine's build queue too.
+//! - **Order** (15A): overheated, nobody gets a turn, an urgent task neither (aeb5c L2); then
+//!   urgent; then first come. Urgent is marked by the page or a seat on the person's coordinator
+//!   list ([`FlowDb::coordinators`], set by the page only: afb95 L1); it only asks the seat
+//!   holding the place to stop at its next stopping point (a note, never a kill) and that seat,
+//!   once it leaves, stands first again. It deletes nothing and grants nothing: no guard.
+//! - **A stopped seat** (aeb5c L1): a seat that stopped (its session ended and it has no token
+//!   again) or is archived loses its place; aibd writes the release and the next one gets the
+//!   turn. Back, it joins again.
+//! - **Bypass** (§2): `work_audit` hears a seat of the flow run a build command
+//!   ([`class_of`]) with no build place: one `queue_bypass` row and `dev_flow.queue.bypass`, the
+//!   class id only, never a word of the command (aeb5c M1; commands may carry tokens). Never
+//!   refused: it only records what it heard, and it hears Claude seats only (18992 L1).
+//! - **Overheat and cooling** (§3): a queue waits while the guard says stop; it gives turns
+//!   again once two reads of the 3.4.0 timer five minutes apart say it need not ([`COOL_READS`],
+//!   at most about 10 minutes after it cooled); a join reads the guard at once (18992 N1). No
+//!   timer of its own: it watches through `dev_flow.resource_wait` ([`Watcher`]).
+//! - **30 minutes** (§4): a seat waiting 30 minutes in a queue (heat or turn) is asked once:
+//!   `dev_flow.ask` with three answers, 繼續等 / 換機器 (kept, 第二版) / 清哪些; an answer starts
+//!   another 30 minutes.
+//!
+//! Counted only what passes through AIB: another program on the machine, CI, or the person's own
+//! use is not seen (the page says so). Ids and numbers only in events and notes (R32); the page
+//! has the words (R22).
+
+use crate::api::AppState;
+use crate::dev_flow::{
+    body_sha, gate, not_finished, opened, plugin_on, read_failed, Opened, Refused,
+};
+use crate::dev_flow_api::{
+    bad, check_idem, id_ok, idem_conflict, kept_text, key_of, parse, replayed, said, seat_ok,
+    Said, RUN_PREFIX,
+};
+use crate::dev_flow_resource::{IsOn, Watcher};
+use crate::dev_flow_steps::Call;
+use crate::dev_flow_time::{kind_of, Keeper, SpanAt, Wall};
+use crate::guard::Caller;
+use aib_core::flowrec::event::ASK;
+use aib_core::flowrec::{utc_ms, SpanKind};
+use aib_store::flow::{
+    BypassRow, FlowDb, QueueRow, ReqKey, Role, Wrote, Q_ANSWERED, Q_ASKED, Q_JOIN, Q_LEAVE,
+    Q_RELEASE, Q_STOP_ASKED, Q_TURN, Q_URGENT,
+};
+use aib_store::{NewEvent, Store};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+/// A seat takes a place in a queue (a seat's token only).
+pub const QUEUE_JOIN: &str = "dev_flow_queue_join";
+/// A seat leaves its place (a seat's token only).
+pub const QUEUE_LEAVE: &str = "dev_flow_queue_leave";
+/// A task is marked urgent (the page, or a seat on the coordinator list).
+pub const QUEUE_URGENT: &str = "dev_flow_queue_urgent";
+/// The person sets the coordinator list (page only).
+pub const COORDINATORS_SET: &str = "dev_flow_coordinators_set";
+/// The person answers a 30-minute wait (page only).
+pub const WAIT_ANSWER: &str = "dev_flow_wait_answer";
+/// The acts of this module the built-in page sends (for `seat_input::PAGE_ACTS`).
+pub const PAGE_ACTS: [&str; 3] = [QUEUE_URGENT, COORDINATORS_SET, WAIT_ANSWER];
+
+/// A machine's build queue.
+pub const BUILD: &str = "build";
+/// A project's merge queue (its turn holds its machine's build queue too).
+pub const MERGE: &str = "merge";
+/// The machine aibd runs on: the only one whose heat it reads.
+pub const LOCAL_HOST: &str = "local";
+/// The longest machine name a join takes.
+pub const HOST_MAX: usize = 64;
+/// The longest `said` (what the AI says of the machine), in characters.
+pub const SAID_MAX: usize = 200;
+/// The most seats on the coordinator list.
+pub const COORDINATORS_MAX: usize = 20;
+/// A seat waiting this long in a queue is asked about (wall clock).
+pub const WAIT_ASK_MS: i64 = 30 * 60 * 1000;
+/// Reads that must say the guard need not stop before the queues give turns again.
+pub const COOL_READS: u32 = 2;
+/// Two reads closer than this count as one (the timer's tick is 5 minutes; a task coming or
+/// going wakes it in between).
+pub const COOL_GAP_MS: i64 = 270_000;
+/// Fewer finished turns than this on a queue: no 「大約多久」.
+pub const MEDIAN_LEAST: usize = 3;
+/// How many bypasses the read shows.
+pub const BYPASS_SHOWN: u32 = 20;
+/// The answers to a 30-minute wait.
+pub const WAIT_MORE: &str = "wait_more";
+pub const OTHER_HOST: &str = "other_host";
+pub const CLEAN: &str = "clean";
+pub const ANSWERS: [&str; 3] = [WAIT_MORE, OTHER_HOST, CLEAN];
+/// The reasons `dev_flow.ask` gives for a 30-minute wait in a queue, and in a queue held by heat.
+pub const ASK_QUEUE: &str = "queue_30m";
+pub const ASK_HEAT: &str = "heat_30m";
+/// Ids: a queue event, a bypass, a coordinator list.
+pub const QUEUE_ID_PREFIX: &str = "dfq_";
+pub const BYPASS_ID_PREFIX: &str = "dfb_";
+pub const COORD_ID_PREFIX: &str = "dfc_";
+/// The events: `dev_flow.queue.<kind>` a queue event, and the bypass.
+pub const EVENT_PREFIX: &str = "dev_flow.queue.";
+pub const BYPASS_EVENT: &str = "dev_flow.queue.bypass";
+/// The aggregate the queue events are on (one for the machine: a build queue is a machine's).
+pub const AGGREGATE: &str = "dev_flow_queue";
+/// Who writes the rows aibd decides itself.
+pub const AIBD: &str = "aibd";
+
+/// The build commands a seat runs with a build place, by class: `cargo <sub>`.
+pub const CARGO_CLASSES: [(&str, &str); 4] = [
+    ("build", "cargo_build"),
+    ("test", "cargo_test"),
+    ("clippy", "cargo_clippy"),
+    ("check", "cargo_check"),
+];
+/// `npm run build`.
+pub const NPM_BUILD: &str = "npm_build";
+/// `ssh … cargo …`: a build on another machine through this one.
+pub const SSH_CARGO: &str = "ssh_cargo";
+
+/// Why a queue was not worked out or written.
+#[derive(Debug, thiserror::Error)]
+pub enum QueueError {
+    #[error("dev-flow queue: {0}")]
+    Store(#[from] aib_store::StoreError),
+    #[error("the wall clock is outside 1970-9999")]
+    Clock,
+    #[error("no random id")]
+    Id,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The word of a command, its folder taken off (`/usr/bin/cargo` is `cargo`).
+fn base(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+/// The class of a build command (`cargo build|test|clippy|check`, `npm run build`, `ssh … cargo
+/// …`), or none. Only the class leaves this function, never a word of the command.
+pub fn class_of(command: &str) -> Option<&'static str> {
+    let cut = |c: char| c.is_whitespace() || ";&|()'\"`".contains(c);
+    let words = command.split(cut).filter(|w| !w.is_empty());
+    let words: Vec<&str> = words.map(base).collect();
+    let ssh = words.iter().position(|w| *w == "ssh");
+    if ssh.is_some_and(|i| words[i..].contains(&"cargo")) {
+        return Some(SSH_CARGO);
+    }
+    for (i, w) in words.iter().enumerate() {
+        if *w == "cargo" {
+            let rest = words[i + 1..].iter();
+            let flag = |x: &&str| x.starts_with('+') || x.starts_with('-');
+            let sub = rest.copied().find(|x| !flag(x));
+            let class = CARGO_CLASSES.iter().find(|(s, _)| Some(*s) == sub);
+            if let Some((_, c)) = class {
+                return Some(*c);
+            }
+        }
+        if *w == "npm" && words.get(i + 1..i + 3) == Some(&["run", "build"][..]) {
+            return Some(NPM_BUILD);
+        }
+    }
+    None
+}
+
+/// T2's pressure as the page's word: 正常 / 偏熱 / 過熱 / 很熱 / 危險 (codes; the page has the
+/// four languages). Never a temperature.
+pub fn heat_word(pressure: Option<i64>) -> Option<&'static str> {
+    match pressure? {
+        0 => Some("normal"),
+        1 => Some("warm"),
+        2 => Some("hot"),
+        3 => Some("very_hot"),
+        4 => Some("danger"),
+        _ => None,
+    }
+}
+
+/// What the thermal guard says now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeatRead {
+    /// No sensors aibd reads on this system (Windows, Linux): 沒辦法核.
+    Unsupported,
+    /// macOS, but no guard runs or it has no round yet: 沒辦法核.
+    NotRunning,
+    /// The guard's last round: whether it says stop (its own line), and T2's pressure.
+    Read { stop: bool, pressure: Option<i64> },
+}
+
+impl HeatRead {
+    /// The heat as `GET /api/v1/dev-flow/resources` carries it: no temperature, ever.
+    pub fn json(&self, hot: bool) -> Value {
+        match self {
+            HeatRead::Unsupported => json!({ "state": "unsupported", "checked": "cannot_check" }),
+            HeatRead::NotRunning => json!({ "state": "not_running", "checked": "cannot_check" }),
+            HeatRead::Read { stop, pressure } => json!({
+                "state": "read",
+                "checked": "aib_checked",
+                "level": heat_word(*pressure),
+                "stop": stop,
+                "hot": hot,
+            }),
+        }
+    }
+}
+
+/// One place in a queue, as its events leave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub seat: String,
+    pub task: String,
+    pub project: String,
+    pub lane: String,
+    pub host: String,
+    pub urgent: bool,
+    /// It gave its turn up when asked to stop: it stands first again.
+    pub front: bool,
+    pub turn: bool,
+    pub stop_asked: bool,
+    /// Asked about its 30-minute wait, not answered yet.
+    pub asked: bool,
+    /// The wall clock its wait (or its turn) began, or the last answer.
+    pub since_ms: i64,
+    /// What the AI said of the machine when it joined (AI 說的).
+    pub said: Option<String>,
+    seq: usize,
+}
+
+/// A queue: a machine's build queue (`build`, the machine) or a project's merge queue (`merge`,
+/// the project).
+pub type QueueKey = (String, String);
+
+impl Place {
+    pub fn queue(&self) -> QueueKey {
+        if self.lane == MERGE {
+            (MERGE.to_owned(), self.project.clone())
+        } else {
+            (BUILD.to_owned(), self.host.clone())
+        }
+    }
+
+    /// Urgent first, then the one that gave its turn up, then first come.
+    fn order(&self) -> (bool, bool, usize) {
+        (!self.urgent, !self.front, self.seq)
+    }
+}
+
+fn queue_of_row(r: &QueueRow) -> QueueKey {
+    if r.lane == MERGE {
+        (MERGE.to_owned(), r.project.clone())
+    } else {
+        (BUILD.to_owned(), r.host.clone())
+    }
+}
+
+/// The queues as their events leave them (18992 L2: worked out, never kept).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Queues {
+    pub places: Vec<Place>,
+    /// The last event read: a write after it names it ([`FlowDb::add_queue_events`]).
+    pub last: Option<String>,
+}
+
+impl Queues {
+    /// The queues after `rows`, in the order written.
+    pub fn of(rows: &[QueueRow]) -> Queues {
+        let mut q = Queues::default();
+        for (seq, r) in rows.iter().enumerate() {
+            q.apply(r, seq);
+        }
+        q
+    }
+
+    fn apply(&mut self, r: &QueueRow, seq: usize) {
+        self.last = Some(r.id.clone());
+        let at = self.places.iter().position(|p| p.seat == r.seat);
+        match (r.kind.as_str(), at) {
+            (Q_JOIN, None) => self.places.push(Place {
+                seat: r.seat.clone(),
+                task: r.task.clone(),
+                project: r.project.clone(),
+                lane: r.lane.clone(),
+                host: r.host.clone(),
+                urgent: r.urgent,
+                front: false,
+                turn: false,
+                stop_asked: false,
+                asked: false,
+                since_ms: r.at_ms,
+                said: r.said.clone(),
+                seq,
+            }),
+            (Q_LEAVE, Some(i)) if self.places[i].turn && self.places[i].stop_asked => {
+                // asked to stop for an urgent task: it stands first again
+                let p = &mut self.places[i];
+                (p.turn, p.stop_asked, p.front, p.since_ms) = (false, false, true, r.at_ms);
+            }
+            (Q_LEAVE | Q_RELEASE, Some(i)) => {
+                self.places.remove(i);
+            }
+            (Q_STOP_ASKED, Some(i)) => self.places[i].stop_asked = true,
+            (Q_TURN, Some(i)) => {
+                let p = &mut self.places[i];
+                (p.turn, p.asked, p.since_ms) = (true, false, r.at_ms);
+            }
+            (Q_ASKED, Some(i)) => self.places[i].asked = true,
+            (Q_ANSWERED, Some(i)) => {
+                let p = &mut self.places[i];
+                (p.asked, p.since_ms) = (false, r.at_ms);
+            }
+            (Q_URGENT, _) => {
+                let waiting = self.places.iter_mut().filter(|p| !p.turn);
+                for p in waiting.filter(|p| p.task == r.task) {
+                    p.urgent = true;
+                }
+            }
+            // a row of a seat with no place, or a second join: nothing (never written so)
+            _ => {}
+        }
+    }
+
+    /// The place of `seat`.
+    pub fn place(&self, seat: &str) -> Option<&Place> {
+        self.places.iter().find(|p| p.seat == seat)
+    }
+
+    /// The place holding queue `q`: its turn, or for a machine's build queue a merge's turn on
+    /// that machine.
+    pub fn holder(&self, q: &QueueKey) -> Option<&Place> {
+        let holds = |p: &&Place| {
+            let merge_here = q.0 == BUILD && p.lane == MERGE && p.host == q.1;
+            p.turn && (p.queue() == *q || merge_here)
+        };
+        self.places.iter().find(holds)
+    }
+
+    /// The places waiting in `q`, the next first.
+    pub fn waiting(&self, q: &QueueKey) -> Vec<&Place> {
+        let here = |p: &&Place| !p.turn && p.queue() == *q;
+        let mut w: Vec<&Place> = self.places.iter().filter(here).collect();
+        w.sort_by_key(|p| p.order());
+        w
+    }
+
+    /// How many are before `seat`: the one holding its queue and those waiting before it (0:
+    /// it holds the turn).
+    pub fn ahead(&self, seat: &str) -> Option<usize> {
+        let p = self.place(seat)?;
+        if p.turn {
+            return Some(0);
+        }
+        let q = p.queue();
+        let waiting = self.waiting(&q);
+        let before = waiting.iter().take_while(|w| w.seat != seat).count();
+        Some(before + usize::from(self.holder(&q).is_some()))
+    }
+
+    /// Every queue someone stands in.
+    pub fn queues(&self) -> Vec<QueueKey> {
+        let keys: BTreeSet<QueueKey> = self.places.iter().map(Place::queue).collect();
+        keys.into_iter().collect()
+    }
+
+    /// Whether `seat` holds a build place (a build turn, or a merge turn on its machine).
+    pub fn builds(&self, seat: &str) -> bool {
+        self.place(seat).is_some_and(|p| p.turn)
+    }
+
+    fn set(&mut self, seat: &str, f: impl FnOnce(&mut Place)) {
+        if let Some(p) = self.places.iter_mut().find(|p| p.seat == seat) {
+            f(p);
+        }
+    }
+}
+
+/// What the queues need now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Move {
+    /// The seat stopped: its place goes (席停了，放掉位置).
+    Release(String),
+    /// The seat holding the place is asked to stop for an urgent task.
+    StopAsk(String),
+    /// The seat gets its turn.
+    Turn(String),
+    /// The seat waited 30 minutes: the person is asked.
+    Ask(String),
+}
+
+/// The moves the queues need now (pure, 15A's order): the places of stopped seats go; then each
+/// queue whose machine is not overheated gives its next one the turn when nobody holds it (a
+/// merge only when its machine's build queue is free too), or asks the holder to stop once when
+/// the next one is urgent and the holder is not; overheated, neither (aeb5c L2). Then each seat
+/// waiting 30 minutes and not asked yet is asked.
+pub fn plan(
+    q: &Queues,
+    hot: &dyn Fn(&str) -> bool,
+    gone: &dyn Fn(&str) -> bool,
+    now: i64,
+) -> Vec<Move> {
+    let mut q = q.clone();
+    let mut moves = Vec::new();
+    let left = q.places.iter().filter(|p| gone(p.seat.as_str()));
+    let left: Vec<String> = left.map(|p| p.seat.clone()).collect();
+    for s in left {
+        q.places.retain(|p| p.seat != s);
+        moves.push(Move::Release(s));
+    }
+    for key in q.queues() {
+        let Some(next) = q.waiting(&key).first().copied().cloned() else {
+            continue;
+        };
+        if hot(&next.host) {
+            continue;
+        }
+        match q.holder(&key).cloned() {
+            Some(h) if next.urgent && !h.urgent && !h.stop_asked => {
+                q.set(&h.seat, |p| p.stop_asked = true);
+                moves.push(Move::StopAsk(h.seat));
+            }
+            Some(_) => {}
+            None => {
+                let build = (BUILD.to_owned(), next.host.clone());
+                if next.lane == MERGE && q.holder(&build).is_some() {
+                    continue;
+                }
+                q.set(&next.seat, |p| p.turn = true);
+                moves.push(Move::Turn(next.seat));
+            }
+        }
+    }
+    for p in q.places.iter().filter(|p| !p.turn && !p.asked) {
+        if now >= p.since_ms.saturating_add(WAIT_ASK_MS) {
+            moves.push(Move::Ask(p.seat.clone()));
+        }
+    }
+    moves
+}
+
+/// The minutes the finished turns of each queue took, middle value; none under [`MEDIAN_LEAST`].
+pub fn medians(rows: &[QueueRow]) -> BTreeMap<QueueKey, i64> {
+    let mut held: BTreeMap<String, (QueueKey, i64)> = BTreeMap::new();
+    let mut took: BTreeMap<QueueKey, Vec<i64>> = BTreeMap::new();
+    for r in rows {
+        match r.kind.as_str() {
+            Q_TURN => {
+                held.insert(r.seat.clone(), (queue_of_row(r), r.at_ms));
+            }
+            Q_LEAVE | Q_RELEASE => {
+                if let Some((key, from)) = held.remove(&r.seat) {
+                    let mins = r.at_ms.saturating_sub(from) / 60_000;
+                    took.entry(key).or_default().push(mins);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeMap::new();
+    for (key, mut mins) in took {
+        if mins.len() >= MEDIAN_LEAST {
+            mins.sort_unstable();
+            out.insert(key, mins[mins.len() / 2]);
+        }
+    }
+    out
+}
+
+/// The heat of this machine, read now (aibd: the thermal guard; tests: a stand-in).
+pub type Heat = Arc<dyn Fn() -> HeatRead + Send + Sync>;
+/// Has this seat stopped (its place goes)?
+pub type Gone = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// What a [`Queue`] is made of.
+pub struct Parts {
+    pub db: Arc<FlowDb>,
+    pub store: Arc<Store>,
+    pub keeper: Option<Arc<Keeper>>,
+    pub heat: Heat,
+    pub wall: Wall,
+    pub on: IsOn,
+    pub gone: Gone,
+    pub call: Arc<dyn Call>,
+}
+
+/// Overheated, and the reads since that said it need not stop.
+#[derive(Debug, Default)]
+struct Cooling {
+    hot: bool,
+    cool: u32,
+    last_ms: i64,
+}
+
+/// The queues of this aibd.
+pub struct Queue {
+    db: Arc<FlowDb>,
+    store: Arc<Store>,
+    keeper: Option<Arc<Keeper>>,
+    heat: Heat,
+    wall: Wall,
+    on: IsOn,
+    gone: Gone,
+    call: Arc<dyn Call>,
+    cooling: Mutex<Cooling>,
+    /// One decision at a time in this aibd (the file's own check is the other half).
+    one: Mutex<()>,
+}
+
+static QUEUE: OnceLock<Arc<Queue>> = OnceLock::new();
+
+/// aibd's, once the file is open.
+pub fn queue() -> Option<Arc<Queue>> {
+    QUEUE.get().cloned()
+}
+
+/// The seats whose session ended in this aibd run (a seat with a token again is back).
+fn stopped() -> MutexGuard<'static, HashSet<String>> {
+    static S: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    lock(S.get_or_init(|| Mutex::new(HashSet::new())))
+}
+
+/// aibd's [`Gone`]: the seat is archived or not there, or its session ended in this run and it
+/// has no token again. A seat not read is not gone (nothing is let go on a read that failed).
+fn seat_gone(store: &Store, seat: &str) -> bool {
+    if stopped().contains(seat) && !crate::seat_token::tokens().live(seat) {
+        return true;
+    }
+    match store.seat(seat) {
+        Ok(Some(s)) => s.state == aib_store::ARCHIVED,
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
+/// aibd's [`Heat`] from its thermal guard (none on this system or not started).
+fn heat_of(guard: Option<Arc<crate::thermal::Guard>>) -> Heat {
+    let os = std::env::consts::OS;
+    Arc::new(move || match &guard {
+        Some(g) => match g.heat_now() {
+            Some((stop, pressure)) => HeatRead::Read { stop, pressure },
+            None => HeatRead::NotRunning,
+        },
+        None if os != "macos" => HeatRead::Unsupported,
+        None => HeatRead::NotRunning,
+    })
+}
+
+/// At start, once the state is built (server, beside the step machine): the queues, watched
+/// through `dev_flow.resource_wait`.
+pub fn start(st: &AppState) {
+    let Ok(db) = opened() else {
+        return;
+    };
+    let store = st.store.clone();
+    let gone_store = st.store.clone();
+    let call = crate::dev_flow_steps::AibdCall {
+        st: st.clone(),
+        rt: tokio::runtime::Handle::current(),
+    };
+    let wall: Wall = Arc::new(crate::dev_flow_resource::wall_now);
+    let parts = Parts {
+        db,
+        store,
+        keeper: crate::dev_flow_time::keeper(),
+        heat: heat_of(st.thermal.clone()),
+        wall,
+        on: Arc::new(plugin_on),
+        gone: Arc::new(move |s: &str| seat_gone(&gone_store, s)),
+        call: Arc::new(call),
+    };
+    let q = Queue::new(parts);
+    if let Some(r) = crate::dev_flow_resource::resource() {
+        r.set_watcher(Arc::clone(&q) as Arc<dyn Watcher>);
+    }
+    let _ = QUEUE.set(q);
+}
+
+/// A seat's session ended (sessions, with its token): its place goes, off the caller's lock.
+pub fn seat_stopped(seat: &str) {
+    stopped().insert(seat.to_owned());
+    let Some(q) = queue() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("aibd-dev-flow-queue".into())
+        .spawn(move || {
+            if let Err(e) = q.settle(false) {
+                tracing::warn!(error = %e, "dev-flow: the queues not looked at");
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "dev-flow: the queues not looked at");
+    }
+}
+
+/// work_audit heard `kind` with `payload` (after its record is made, off its locks: 18992 L1): a
+/// build command with no build place is a bypass. Blocking work on the blocking pool.
+pub async fn heard(kind: &str, payload: &Value) {
+    if kind != "seat.command_ran" {
+        return;
+    }
+    let seat = payload["seat_id"].as_str();
+    let command = payload["command"].as_str();
+    let (Some(seat), Some(command)) = (seat, command) else {
+        return;
+    };
+    let Some(class) = class_of(command) else {
+        return;
+    };
+    let Some(q) = queue() else {
+        return;
+    };
+    let seat = seat.to_owned();
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Err(e) = q.bypass(&seat, class) {
+            tracing::warn!(error = %e, "dev-flow: a bypass not kept");
+        }
+    })
+    .await;
+}
+
+impl Queue {
+    pub fn new(p: Parts) -> Arc<Queue> {
+        Arc::new(Queue {
+            db: p.db,
+            store: p.store,
+            keeper: p.keeper,
+            heat: p.heat,
+            wall: p.wall,
+            on: p.on,
+            gone: p.gone,
+            call: p.call,
+            cooling: Mutex::new(Cooling::default()),
+            one: Mutex::new(()),
+        })
+    }
+
+    /// Overheated now (this machine only): the guard says stop, or said so and has not yet
+    /// said otherwise in [`COOL_READS`] reads of the timer ([`COOL_GAP_MS`] apart). A guard
+    /// not running is never 過熱 (沒辦法核).
+    fn hot(&self, timer: bool) -> bool {
+        let read = (self.heat)();
+        let now = (self.wall)();
+        let mut c = lock(&self.cooling);
+        match read {
+            HeatRead::Read { stop: true, .. } => {
+                c.hot = true;
+                c.cool = 0;
+                c.last_ms = now;
+            }
+            HeatRead::Read { stop: false, .. } => {
+                if c.hot && timer && now.saturating_sub(c.last_ms) >= COOL_GAP_MS {
+                    c.cool += 1;
+                    c.last_ms = now;
+                    if c.cool >= COOL_READS {
+                        c.hot = false;
+                        c.cool = 0;
+                    }
+                }
+            }
+            HeatRead::Unsupported | HeatRead::NotRunning => {
+                c.hot = false;
+                c.cool = 0;
+            }
+        }
+        c.hot
+    }
+
+    fn now(&self) -> Result<(i64, String), QueueError> {
+        let ms = (self.wall)();
+        Ok((ms, utc_ms(ms).ok_or(QueueError::Clock)?))
+    }
+
+    fn row(&self, p: &Place, kind: &str, by: &str) -> Result<QueueRow, QueueError> {
+        let (at_ms, at) = self.now()?;
+        Ok(QueueRow {
+            id: crate::sessions::new_id(QUEUE_ID_PREFIX).map_err(|_| QueueError::Id)?,
+            kind: kind.to_owned(),
+            lane: p.lane.clone(),
+            host: p.host.clone(),
+            project: p.project.clone(),
+            task: p.task.clone(),
+            seat: p.seat.clone(),
+            urgent: p.urgent,
+            said: None,
+            word: None,
+            wrote_by: by.to_owned(),
+            at_ms,
+            at,
+        })
+    }
+
+    /// Work the queues out from the file and write the moves they need now ([`plan`]), then
+    /// their events, notes and spans. `timer`: a wake of `dev_flow.resource_wait` (its read of
+    /// the heat counts toward cooling). How many rows were written.
+    pub fn settle(&self, timer: bool) -> Result<usize, QueueError> {
+        if !(self.on)() {
+            return Ok(0);
+        }
+        let _one = lock(&self.one);
+        let hot = self.hot(timer);
+        // another write between the read and this one: worked out again (three times at most)
+        for _ in 0..3 {
+            let q = Queues::of(&self.db.queue_events()?);
+            let now = (self.wall)();
+            let is_hot = |h: &str| hot && h == LOCAL_HOST;
+            let moves = plan(&q, &is_hot, &*self.gone, now);
+            if moves.is_empty() {
+                return Ok(0);
+            }
+            let mut rows = Vec::new();
+            for m in &moves {
+                let (seat, kind) = match m {
+                    Move::Release(s) => (s, Q_RELEASE),
+                    Move::StopAsk(s) => (s, Q_STOP_ASKED),
+                    Move::Turn(s) => (s, Q_TURN),
+                    Move::Ask(s) => (s, Q_ASKED),
+                };
+                if let Some(p) = q.place(seat) {
+                    rows.push(self.row(p, kind, AIBD)?);
+                }
+            }
+            if self.db.add_queue_events(rows.clone(), q.last.clone())? {
+                for r in &rows {
+                    self.after(r, hot);
+                }
+                self.poke();
+                return Ok(rows.len());
+            }
+        }
+        Ok(0)
+    }
+
+    /// What a row written means outside the file: its event; a turn's note and its seat's wait
+    /// turned to work; a stop's note; a 30-minute ask and the wait turned to 等你.
+    fn after(&self, r: &QueueRow, hot: bool) {
+        self.event(r);
+        let ids = seat_ok(&r.seat) && id_ok(&r.task) && host_ok(&r.host);
+        match r.kind.as_str() {
+            Q_TURN if ids => {
+                let text = format!(
+                    "輪到你了:{} 隊,機器 {},任務 {}。用完請送 dev_flow_queue_leave。",
+                    r.lane, r.host, r.task
+                );
+                self.call.note(&r.seat, &text, &format!("dev-flow:queue-turn:{}", r.id));
+                let waits = [SpanKind::WaitResource, SpanKind::Wait];
+                self.span_to(&r.seat, &r.task, &waits, SpanKind::Work);
+            }
+            Q_STOP_ASKED if ids => {
+                let text = format!(
+                    "有急件要用 {} 隊(機器 {}):請在下一個能停的地方送 dev_flow_queue_leave,\
+                     放掉後你排回最前面。",
+                    r.lane, r.host
+                );
+                self.call.note(&r.seat, &text, &format!("dev-flow:queue-stop:{}", r.id));
+            }
+            Q_ASKED => {
+                self.ask(r, hot);
+                self.span_to(&r.seat, &r.task, &[SpanKind::WaitResource], SpanKind::Wait);
+            }
+            _ => {}
+        }
+    }
+
+    /// The 3.4.0 timer looks again (a seat came or went, a wait was answered).
+    fn poke(&self) {
+        if let Some(r) = crate::dev_flow_resource::resource() {
+            r.poke();
+        }
+    }
+
+    /// `dev_flow.queue.<kind>`: ids and codes only (R32).
+    fn event(&self, r: &QueueRow) {
+        let payload = json!({
+            "row_id": r.id,
+            "kind": r.kind,
+            "lane": r.lane,
+            "host": r.host,
+            "project_id": r.project,
+            "item_id": r.task,
+            "seat_id": r.seat,
+            "urgent": r.urgent,
+            "word": r.word,
+            "by": r.wrote_by,
+            "at": r.at,
+        });
+        let kind = format!("{EVENT_PREFIX}{}", r.kind);
+        self.append(format!("dev-flow:queue:{}", r.id), &kind, &r.at, payload);
+    }
+
+    /// The 30-minute ask: three answers, the heat or the queue as its reason.
+    fn ask(&self, r: &QueueRow, hot: bool) {
+        let why = if hot && r.host == LOCAL_HOST {
+            ASK_HEAT
+        } else {
+            ASK_QUEUE
+        };
+        let payload = json!({
+            "project_id": r.project,
+            "item_id": r.task,
+            "seat_id": r.seat,
+            "lane": r.lane,
+            "host": r.host,
+            "why": why,
+            "answers": ANSWERS,
+            "at": r.at,
+        });
+        self.append(format!("dev-flow:queue-ask:{}", r.id), ASK, &r.at, payload);
+    }
+
+    fn append(&self, event_id: String, kind: &str, at: &str, payload: Value) {
+        let ev = NewEvent {
+            event_id,
+            aggregate_type: AGGREGATE.into(),
+            aggregate_id: AGGREGATE.into(),
+            sequence: 1,
+            event_type: kind.to_owned(),
+            correlation_id: None,
+            occurred_at: at.to_owned(),
+            payload,
+        };
+        match self.store.append_next(ev) {
+            Ok(_) => {}
+            Err(e) if e.is_event_id_taken() => {}
+            Err(e) => tracing::warn!(error = %e, "dev-flow: a queue event not written"),
+        }
+    }
+
+    /// The seat's running span on `task`, of one of `from`, becomes `to` (none running there:
+    /// nothing; the seat's time is the step machine's then).
+    fn span_to(&self, seat: &str, task: &str, from: &[SpanKind], to: SpanKind) {
+        let Some(k) = &self.keeper else {
+            return;
+        };
+        let (who, run) = (format!("seat:{seat}"), format!("{RUN_PREFIX}{task}"));
+        let open = match self.db.open_spans() {
+            Ok(o) => o,
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: the queue's span not moved");
+                return;
+            }
+        };
+        let Some(r) = open.iter().find(|r| r.who == who && r.run == run) else {
+            return;
+        };
+        if !from.contains(&kind_of(&r.kind)) {
+            return;
+        }
+        let at = SpanAt {
+            run,
+            cell: r.cell.clone(),
+            who,
+        };
+        if let Err(e) = k.open(&at, to) {
+            tracing::warn!(error = %e, "dev-flow: the queue's span not moved");
+        }
+    }
+
+    /// A build command of `class` heard from `seat`: kept as a bypass when the seat is one of the
+    /// flow's and holds no build place. Never refused, the command's text never kept.
+    pub fn bypass(&self, seat: &str, class: &str) -> Result<bool, QueueError> {
+        if !(self.on)() || !self.db.seat_named(seat)? {
+            return Ok(false);
+        }
+        let q = Queues::of(&self.db.queue_events()?);
+        if q.builds(seat) {
+            return Ok(false);
+        }
+        let (at_ms, at) = self.now()?;
+        let row = BypassRow {
+            id: crate::sessions::new_id(BYPASS_ID_PREFIX).map_err(|_| QueueError::Id)?,
+            seat: seat.to_owned(),
+            class: class.to_owned(),
+            task: q.place(seat).map(|p| p.task.clone()),
+            at_ms,
+            at: at.clone(),
+        };
+        self.db.add_bypass(row.clone())?;
+        let payload = json!({
+            "bypass_id": row.id,
+            "seat_id": row.seat,
+            "class": row.class,
+            "item_id": row.task,
+            "at": at,
+        });
+        let id = format!("dev-flow:bypass:{}", row.id);
+        self.append(id, BYPASS_EVENT, &at, payload);
+        Ok(true)
+    }
+
+    /// `GET /api/v1/dev-flow/resources`: the heat, each queue (who holds it and for how long,
+    /// who waits and why, about how long a turn takes), the last bypasses and the coordinators.
+    pub fn view(&self) -> Result<Value, QueueError> {
+        let rows = self.db.queue_events()?;
+        let q = Queues::of(&rows);
+        let read = (self.heat)();
+        let hot = lock(&self.cooling).hot;
+        let now = (self.wall)();
+        let mins = medians(&rows);
+        let minutes = |since: i64| now.saturating_sub(since).max(0) / 60_000;
+        let mut queues = Vec::new();
+        for key in q.queues() {
+            let holder = q.holder(&key).map(|h| {
+                json!({
+                    "seat_id": h.seat,
+                    "item_id": h.task,
+                    "held_min": minutes(h.since_ms),
+                    "stop_asked": h.stop_asked,
+                })
+            });
+            let mut waiting = Vec::new();
+            for p in q.waiting(&key) {
+                // the AI's words of the machine, shown as AI 說的 and never judged on
+                let said = p.said.as_deref().map(said_json);
+                let why = if hot && p.host == LOCAL_HOST {
+                    "heat"
+                } else {
+                    "queue"
+                };
+                waiting.push(json!({
+                    "seat_id": p.seat,
+                    "item_id": p.task,
+                    "host": p.host,
+                    "urgent": p.urgent,
+                    "ahead": q.ahead(&p.seat),
+                    "waited_min": minutes(p.since_ms),
+                    "asked": p.asked,
+                    "why": why,
+                    "said": said,
+                }));
+            }
+            queues.push(json!({
+                "lane": key.0,
+                "of": key.1,
+                "holder": holder,
+                "waiting": waiting,
+                "median_min": mins.get(&key),
+            }));
+        }
+        let shown = self.db.bypasses(BYPASS_SHOWN)?;
+        let bypass: Vec<Value> = shown.iter().map(bypass_json).collect();
+        Ok(json!({
+            "heat": read.json(hot),
+            "others": "cannot_check",
+            "counted": "aib_only",
+            "seen": "claude_seats",
+            "cool_after_max_min": 10,
+            "queues": queues,
+            "bypass": bypass,
+            "coordinators": self.db.coordinators()?,
+        }))
+    }
+}
+
+fn said_json(text: &str) -> Value {
+    json!({ "text": text, "source": "ai_said" })
+}
+
+/// A bypass as the read shows it: the class id, never the command.
+fn bypass_json(b: &BypassRow) -> Value {
+    json!({ "seat_id": b.seat, "class": b.class, "item_id": b.task, "at": b.at })
+}
+
+/// The queues ride the 3.4.0 timer (no timer of their own, R13): it runs while a seat waits
+/// in an overheated queue or a 30-minute ask is due.
+impl Watcher for Queue {
+    fn due(&self) -> Option<i64> {
+        if !(self.on)() {
+            return None;
+        }
+        let q = Queues::of(&self.db.queue_events().ok()?);
+        let waiting: Vec<&Place> = q.places.iter().filter(|p| !p.turn).collect();
+        let ask = waiting
+            .iter()
+            .filter(|p| !p.asked)
+            .map(|p| p.since_ms.saturating_add(WAIT_ASK_MS))
+            .min();
+        let hot = lock(&self.cooling).hot && waiting.iter().any(|p| p.host == LOCAL_HOST);
+        // overheated: ticked every 5 minutes for the cooling reads, a day at most a round
+        let day = (self.wall)().saturating_add(crate::dev_flow_resource::WAIT_MAX_MS);
+        let cool = hot.then_some(day);
+        [ask, cool].into_iter().flatten().min()
+    }
+
+    fn wake(&self) -> bool {
+        match self.settle(true) {
+            Ok(n) => n > 0,
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: the queues not looked at");
+                false
+            }
+        }
+    }
+}
+
+// ---- the acts ----
+
+/// This module's acts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueueAct {
+    Join,
+    Leave,
+    Urgent,
+    CoordinatorsSet,
+    WaitAnswer,
+}
+
+impl QueueAct {
+    pub const ALL: [QueueAct; 5] = [
+        QueueAct::Join,
+        QueueAct::Leave,
+        QueueAct::Urgent,
+        QueueAct::CoordinatorsSet,
+        QueueAct::WaitAnswer,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            QueueAct::Join => QUEUE_JOIN,
+            QueueAct::Leave => QUEUE_LEAVE,
+            QueueAct::Urgent => QUEUE_URGENT,
+            QueueAct::CoordinatorsSet => COORDINATORS_SET,
+            QueueAct::WaitAnswer => WAIT_ANSWER,
+        }
+    }
+
+    /// The act `body`'s `type` names, if it is one of these.
+    pub fn of(body: &Value) -> Option<QueueAct> {
+        let t = body.get("type").and_then(Value::as_str)?;
+        QueueAct::ALL.into_iter().find(|a| a.name() == t)
+    }
+}
+
+/// Whether `body` is one of this module's acts.
+pub fn is_act(body: &Value) -> bool {
+    QueueAct::of(body).is_some()
+}
+
+/// Who sends an act: the built-in page (its key) or a seat (the token's seat, never the body's).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum By {
+    Page(String),
+    Seat(String),
+}
+
+impl By {
+    /// The caller's key in `requests`.
+    fn key(&self) -> String {
+        match self {
+            By::Page(k) => k.clone(),
+            By::Seat(s) => format!("seat:{s}"),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JoinBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    lane: String,
+    host: String,
+    task: String,
+    #[serde(default)]
+    urgent: bool,
+    /// What the AI says of the machine (AI 說的): kept, never judged on.
+    #[serde(default)]
+    said: Option<String>,
+    idem_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LeaveBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    lane: String,
+    host: String,
+    task: String,
+    idem_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UrgentBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    task: String,
+    idem_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CoordinatorsBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    seats: Vec<String>,
+    idem_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaitAnswerBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    task: String,
+    word: String,
+    idem_key: String,
+}
+
+const JOIN_TAKES: &str = "type, lane, host, task, urgent, said, idem_key";
+const LEAVE_TAKES: &str = "type, lane, host, task, idem_key";
+const URGENT_TAKES: &str = "type, task, idem_key";
+const COORDINATORS_TAKES: &str = "type, seats, idem_key";
+const WAIT_ANSWER_TAKES: &str = "type, task, word, idem_key";
+
+/// A machine's name: 1-[`HOST_MAX`] letters, digits, `.`, `_` or `-`.
+pub fn host_ok(s: &str) -> bool {
+    let ok = |b: u8| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-';
+    (1..=HOST_MAX).contains(&s.len()) && s.bytes().all(ok)
+}
+
+fn said_ok(s: &str) -> bool {
+    let odd = |c: char| c.is_control() || aib_plugin::info::is_direction_control(c);
+    (1..=SAID_MAX).contains(&s.chars().count()) && !s.chars().any(odd)
+}
+
+fn lane_ok(s: &str) -> bool {
+    s == BUILD || s == MERGE
+}
+
+fn forbidden(code: &'static str, message: &str) -> Refused {
+    Refused::new(StatusCode::FORBIDDEN, code, message)
+}
+
+fn conflict(code: &'static str, message: &str) -> Refused {
+    Refused::new(StatusCode::CONFLICT, code, message)
+}
+
+fn no_item() -> Refused {
+    Refused::new(StatusCode::NOT_FOUND, "not_found", "no such item")
+}
+
+/// The queue changed between the read and the write: sent again, it is worked out again.
+fn busy() -> Refused {
+    conflict("queue_busy", "the queue changed meanwhile; send it again")
+}
+
+/// The answer kept under the request's key, or the first one again.
+fn keep(db: &FlowDb, key: ReqKey, v: Value) -> Said {
+    let w = db
+        .keep_answer(key, kept_text(StatusCode::OK, &v))
+        .map_err(read_failed)?;
+    match w {
+        Wrote::New(()) => Ok((StatusCode::OK, v)),
+        Wrote::Replayed(first) => replayed(&first),
+        Wrote::Conflict => Err(idem_conflict()),
+        Wrote::Refused(_) => Err(not_finished()),
+    }
+}
+
+/// The same key answered before: that answer (the same body) or 409 (another).
+fn answered_before(db: &FlowDb, key: &ReqKey) -> Result<Option<Said>, Refused> {
+    let Some((sha, first)) = db.request(&key.who, &key.req_key).map_err(read_failed)? else {
+        return Ok(None);
+    };
+    if sha != key.body_sha {
+        return Err(idem_conflict());
+    }
+    Ok(Some(replayed(&first)))
+}
+
+fn failed(e: QueueError) -> Refused {
+    tracing::warn!(error = %e, "dev-flow: the queues not written");
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "dev_flow_unavailable",
+        "the AI Dev Flow queues could not be read or written; see the log",
+    )
+}
+
+/// Where `seat` stands, as an answer says it.
+fn where_json(q: &Queues, seat: &str) -> Value {
+    match q.place(seat) {
+        Some(p) => json!({
+            "lane": p.lane,
+            "host": p.host,
+            "item_id": p.task,
+            "turn": p.turn,
+            "ahead": q.ahead(seat),
+        }),
+        None => Value::Null,
+    }
+}
+
+/// One of this module's acts, blocking: `by` is the page or the token's seat; `now` the time
+/// the request is kept with.
+pub(crate) fn answer(
+    q: &Queue,
+    on: bool,
+    opened: Opened,
+    by: &By,
+    body: &Value,
+    now: &str,
+) -> Said {
+    gate(on, opened)?;
+    let Some(act) = QueueAct::of(body) else {
+        return Err(bad("invalid_request", "not an AI Dev Flow queue act"));
+    };
+    match (act, by) {
+        (QueueAct::Join, By::Seat(s)) => join_answer(q, s, body, now),
+        (QueueAct::Leave, By::Seat(s)) => leave_answer(q, s, body, now),
+        (QueueAct::Join | QueueAct::Leave, By::Page(_)) => Err(forbidden(
+            "seat_only",
+            "a seat takes and leaves its own place in a queue",
+        )),
+        (QueueAct::Urgent, _) => urgent_answer(q, by, body, now),
+        (QueueAct::CoordinatorsSet, By::Page(k)) => coordinators_answer(q, k, body, now),
+        (QueueAct::WaitAnswer, By::Page(k)) => wait_answer(q, k, body, now),
+        (QueueAct::CoordinatorsSet | QueueAct::WaitAnswer, By::Seat(_)) => Err(forbidden(
+            "page_only",
+            "the coordinator list and the answer to a wait are the built-in page's",
+        )),
+    }
+}
+
+/// Is `seat` on the coordinator list in force (the person's, set from the page)?
+fn coordinator(db: &FlowDb, seat: &str) -> Result<bool, Refused> {
+    let list = db.coordinators().map_err(read_failed)?;
+    Ok(list.iter().any(|s| s == seat))
+}
+
+fn join_answer(q: &Queue, seat: &str, body: &Value, now: &str) -> Said {
+    let b: JoinBody = parse(body, JOIN_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !lane_ok(&b.lane) || !host_ok(&b.host) || !id_ok(&b.task) {
+        return Err(bad(
+            "invalid_request",
+            "lane is build or merge, host a machine's name, task an id",
+        ));
+    }
+    if b.said.as_deref().is_some_and(|s| !said_ok(s)) {
+        return Err(bad("said", "said is 1-200 plain characters"));
+    }
+    let who = By::Seat(seat.to_owned()).key();
+    let key = key_of(&who, b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    let Some(item) = q.db.item(&b.task).map_err(read_failed)? else {
+        return Err(no_item());
+    };
+    let named = |role| q.db.seats(&b.task, role).map_err(read_failed);
+    let seat_s = seat.to_owned();
+    if !named(Role::Write)?.contains(&seat_s) && !named(Role::Review)?.contains(&seat_s) {
+        return Err(forbidden("not_named", "a seat queues for its own task"));
+    }
+    if b.urgent && !coordinator(&q.db, seat)? {
+        return Err(forbidden(
+            "not_coordinator",
+            "only the page or a coordinator seat marks a task urgent",
+        ));
+    }
+    // the heat read at once (18992 N1): a first join on an overheated machine waits
+    {
+        let _one = lock(&q.one);
+        q.hot(false);
+        let mut wrote = false;
+        for _ in 0..3 {
+            let qs = Queues::of(&q.db.queue_events().map_err(read_failed)?);
+            if qs.place(seat).is_some() {
+                let v = json!({
+                    "code": "already_queued",
+                    "message": "a seat stands in one place at a time",
+                    "place": where_json(&qs, seat),
+                });
+                return Ok((StatusCode::CONFLICT, v));
+            }
+            let (at_ms, at) = q.now().map_err(failed)?;
+            let row = QueueRow {
+                id: crate::sessions::new_id(QUEUE_ID_PREFIX).map_err(|_| not_finished())?,
+                kind: Q_JOIN.to_owned(),
+                lane: b.lane.clone(),
+                host: b.host.clone(),
+                project: item.project.clone(),
+                task: b.task.clone(),
+                seat: seat.to_owned(),
+                urgent: b.urgent,
+                said: b.said.clone(),
+                word: None,
+                wrote_by: seat.to_owned(),
+                at_ms,
+                at,
+            };
+            let added = q.db.add_queue_events(vec![row.clone()], qs.last.clone());
+            if added.map_err(read_failed)? {
+                q.event(&row);
+                q.poke();
+                wrote = true;
+                break;
+            }
+        }
+        if !wrote {
+            return Err(busy());
+        }
+    }
+    q.span_to(seat, &b.task, &[SpanKind::Work], SpanKind::WaitResource);
+    q.settle(false).map_err(failed)?;
+    let qs = Queues::of(&q.db.queue_events().map_err(read_failed)?);
+    let v = json!({ "place": where_json(&qs, seat) });
+    keep(&q.db, key, v)
+}
+
+fn leave_answer(q: &Queue, seat: &str, body: &Value, now: &str) -> Said {
+    let b: LeaveBody = parse(body, LEAVE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !lane_ok(&b.lane) || !host_ok(&b.host) || !id_ok(&b.task) {
+        return Err(bad(
+            "invalid_request",
+            "lane is build or merge, host a machine's name, task an id",
+        ));
+    }
+    let who = By::Seat(seat.to_owned()).key();
+    let key = key_of(&who, b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    {
+        let _one = lock(&q.one);
+        let qs = Queues::of(&q.db.queue_events().map_err(read_failed)?);
+        let here = |p: &&Place| p.lane == b.lane && p.host == b.host && p.task == b.task;
+        let Some(p) = qs.place(seat).filter(here) else {
+            return Err(conflict("not_queued", "this seat stands in no such place"));
+        };
+        let row = q.row(p, Q_LEAVE, seat).map_err(failed)?;
+        let waited = !p.turn;
+        let added = q.db.add_queue_events(vec![row.clone()], qs.last.clone());
+        if !added.map_err(read_failed)? {
+            return Err(busy());
+        }
+        q.event(&row);
+        q.poke();
+        if waited {
+            let waits = [SpanKind::WaitResource, SpanKind::Wait];
+            q.span_to(seat, &b.task, &waits, SpanKind::Work);
+        }
+    }
+    q.settle(false).map_err(failed)?;
+    let qs = Queues::of(&q.db.queue_events().map_err(read_failed)?);
+    keep(&q.db, key, json!({ "place": where_json(&qs, seat) }))
+}
+
+fn urgent_answer(q: &Queue, by: &By, body: &Value, now: &str) -> Said {
+    let b: UrgentBody = parse(body, URGENT_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.task) {
+        return Err(bad("invalid_request", "task is an id"));
+    }
+    // afb95 L1: the seat is the token's; a seat not on the person's list is refused
+    if let By::Seat(s) = by {
+        if !coordinator(&q.db, s)? {
+            return Err(forbidden(
+                "not_coordinator",
+                "only the page or a coordinator seat marks a task urgent",
+            ));
+        }
+    }
+    let key = key_of(&by.key(), b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    let marker = match by {
+        By::Page(_) => "page".to_owned(),
+        By::Seat(s) => s.clone(),
+    };
+    {
+        let _one = lock(&q.one);
+        let qs = Queues::of(&q.db.queue_events().map_err(read_failed)?);
+        let waits = |p: &&Place| p.task == b.task && !p.turn;
+        let Some(p) = qs.places.iter().find(waits) else {
+            return Err(conflict("not_queued", "this task waits in no queue"));
+        };
+        let mut row = q.row(p, Q_URGENT, &marker).map_err(failed)?;
+        row.urgent = true;
+        let added = q.db.add_queue_events(vec![row.clone()], qs.last.clone());
+        if !added.map_err(read_failed)? {
+            return Err(busy());
+        }
+        q.event(&row);
+        q.poke();
+    }
+    q.settle(false).map_err(failed)?;
+    let v = json!({ "item_id": b.task, "urgent": true, "by": marker });
+    keep(&q.db, key, v)
+}
+
+fn coordinators_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
+    let b: CoordinatorsBody = parse(body, COORDINATORS_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let mut seats: Vec<String> = Vec::new();
+    for s in b.seats {
+        if !seat_ok(&s) {
+            return Err(bad("seats", "seats are seats' ids"));
+        }
+        if !seats.contains(&s) {
+            seats.push(s);
+        }
+    }
+    if seats.len() > COORDINATORS_MAX {
+        return Err(bad("seats", "at most 20 coordinator seats"));
+    }
+    let key = key_of(page, b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    let id = crate::sessions::new_id(COORD_ID_PREFIX).map_err(|_| not_finished())?;
+    let (by, at) = (page.to_owned(), now.to_owned());
+    let set = q.db.set_coordinators(id, seats.clone(), by, at);
+    set.map_err(read_failed)?;
+    keep(&q.db, key, json!({ "coordinators": seats }))
+}
+
+fn wait_answer(q: &Queue, page: &str, body: &Value, now: &str) -> Said {
+    let b: WaitAnswerBody = parse(body, WAIT_ANSWER_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.task) || !ANSWERS.contains(&b.word.as_str()) {
+        return Err(bad(
+            "invalid_request",
+            "task is an id, word wait_more, other_host or clean",
+        ));
+    }
+    let key = key_of(page, b.idem_key, body_sha(body), now);
+    if let Some(first) = answered_before(&q.db, &key)? {
+        return first;
+    }
+    let seat = {
+        let _one = lock(&q.one);
+        let qs = Queues::of(&q.db.queue_events().map_err(read_failed)?);
+        let asked = |p: &&Place| p.task == b.task && p.asked;
+        let Some(p) = qs.places.iter().find(asked) else {
+            return Err(conflict("not_asked", "this task waits for no answer"));
+        };
+        let mut row = q.row(p, Q_ANSWERED, "page").map_err(failed)?;
+        row.word = Some(b.word.clone());
+        let added = q.db.add_queue_events(vec![row.clone()], qs.last.clone());
+        if !added.map_err(read_failed)? {
+            return Err(busy());
+        }
+        q.event(&row);
+        q.poke();
+        p.seat.clone()
+    };
+    q.span_to(&seat, &b.task, &[SpanKind::Wait], SpanKind::WaitResource);
+    // 換機器 is kept and shown: moving a task to another machine is the second version's
+    let v = json!({
+        "item_id": b.task,
+        "word": b.word,
+        "second_version": b.word == OTHER_HOST,
+        "asks_again_min": WAIT_ASK_MS / 60_000,
+    });
+    keep(&q.db, key, v)
+}
+
+fn refused_now(r: Refused) -> Response {
+    r.into_response()
+}
+
+/// A seat token's queue act (seat_input, the seat as the token names it).
+pub async fn seat_act(seat: String, body: Value) -> Response {
+    run(By::Seat(seat), body).await
+}
+
+/// A page's queue act (seat_input let only the built-in page in this pairing through).
+pub async fn page_act(page: crate::pairing::PageAccess, body: Value) -> Response {
+    let Some(key) = crate::contacts_api::page_key(&Caller::Page(page)) else {
+        return refused_now(forbidden(
+            "act_needs_a_paired_page",
+            "only a confirmed paired page may act",
+        ));
+    };
+    run(By::Page(key), body).await
+}
+
+async fn run(by: By, body: Value) -> Response {
+    let Some(q) = queue() else {
+        return refused_now(Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "the AI Dev Flow queues are not running; see the log",
+        ));
+    };
+    let got = tokio::task::spawn_blocking(move || {
+        let now = crate::sessions::now_rfc3339();
+        answer(&q, plugin_on(), opened(), &by, &body, &now)
+    })
+    .await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// `GET /api/v1/dev-flow/resources`.
+pub async fn resources() -> Response {
+    let work = || resources_answer(plugin_on(), opened(), queue());
+    let got = tokio::task::spawn_blocking(work).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+fn resources_answer(on: bool, opened: Opened, q: Option<Arc<Queue>>) -> Said {
+    gate(on, opened)?;
+    let Some(q) = q else {
+        return Err(Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "the AI Dev Flow queues are not running; see the log",
+        ));
+    };
+    Ok((StatusCode::OK, q.view().map_err(failed)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aib_core::ports::BootClock;
+    use aib_store::flow::{NewItem, NewRole};
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+
+    /// 2026-12-12T09:00:00.000Z
+    const T0: i64 = 1_797_066_000_000;
+    const AT: &str = "2026-12-12T09:00:00.000Z";
+    const PAGE: &str = "human:0011223344556677";
+    const A: &str = "seat_a1";
+    const B: &str = "seat_b1";
+    const C: &str = "seat_c1";
+    const D: &str = "seat_d1";
+    const MIN: i64 = 60_000;
+    /// A string no record may keep (aeb5c M1: a command may carry a token).
+    const SECRET: &str = "TOKEN_q7zz_unique_9ad07";
+
+    /// The flow's notes, kept instead of sent.
+    #[derive(Default)]
+    struct Notes(Mutex<Vec<(String, String, String)>>);
+
+    impl Call for Notes {
+        fn note(&self, seat: &str, text: &str, key: &str) {
+            let n = (seat.to_owned(), text.to_owned(), key.to_owned());
+            lock(&self.0).push(n);
+        }
+    }
+
+    /// The clocks, the heat, the seats that stopped and the switch, moved by hand (R27).
+    struct Hands {
+        wall: AtomicI64,
+        boot: AtomicU64,
+        heat: Mutex<HeatRead>,
+        gone: Mutex<HashSet<String>>,
+        on: AtomicBool,
+    }
+
+    impl Hands {
+        fn pass(&self, ms: i64) {
+            self.wall.fetch_add(ms, Ordering::SeqCst);
+            let up = u64::try_from(ms).unwrap_or(0);
+            self.boot.fetch_add(up, Ordering::SeqCst);
+        }
+
+        fn heat(&self, h: HeatRead) {
+            *lock(&self.heat) = h;
+        }
+    }
+
+    struct FakeBoot(Arc<Hands>);
+
+    impl BootClock for FakeBoot {
+        fn boot_ms(&self) -> Option<u64> {
+            Some(self.0.boot.load(Ordering::SeqCst))
+        }
+    }
+
+    struct Here {
+        db: Arc<FlowDb>,
+        store: Arc<Store>,
+        hands: Arc<Hands>,
+        notes: Arc<Notes>,
+        keeper: Arc<Keeper>,
+        q: Arc<Queue>,
+        _dir: tempfile::TempDir,
+    }
+
+    fn key(k: &str) -> ReqKey {
+        ReqKey {
+            who: PAGE.to_owned(),
+            req_key: k.to_owned(),
+            body_sha: k.to_owned(),
+            at: AT.to_owned(),
+        }
+    }
+
+    const COOL: HeatRead = HeatRead::Read {
+        stop: false,
+        pressure: Some(0),
+    };
+    const HOT: HeatRead = HeatRead::Read {
+        stop: true,
+        pressure: Some(3),
+    };
+
+    /// A project with tasks `dfi_a` … `dfi_d`, seat A writing a, B b, C c, D d; cool.
+    fn here() -> Here {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = crate::dev_flow::open_at(&dir.path().join(aib_store::flow::FLOW_FILE))
+            .expect("flow open");
+        let store = Arc::new(Store::open(&dir.path().join("aibd.sqlite")).expect("store"));
+        let body = json!({ "type": crate::dev_flow::CREATE, "name": "Kiwi", "idem_key": "p" });
+        let id = "dfp_1".to_owned();
+        crate::dev_flow::create_answer(true, Ok(db.clone()), &store, PAGE, &body, id, AT.into())
+            .expect("project");
+        for (item, seat) in [("dfi_a", A), ("dfi_b", B), ("dfi_c", C), ("dfi_d", D)] {
+            let it = NewItem {
+                id: item.to_owned(),
+                project: "dfp_1".to_owned(),
+                parent: None,
+                name: item.to_owned(),
+                how_to_test: "open it".to_owned(),
+                est_min: None,
+            };
+            let added = db.add_item(it, key(item), |_| None, |_| String::new());
+            assert!(matches!(added.expect("item"), Wrote::New(_)));
+            let r = NewRole {
+                id: format!("dfr_{item}"),
+                item: item.to_owned(),
+                role: Role::Write,
+                seat: seat.to_owned(),
+                active: true,
+                set_by: PAGE.to_owned(),
+                at: AT.to_owned(),
+            };
+            let named = db.assign(r, key(&format!("r-{item}")), |_| None, |_| String::new());
+            assert!(matches!(named.expect("role"), Wrote::New(_)));
+        }
+        let hands = Arc::new(Hands {
+            wall: AtomicI64::new(T0),
+            boot: AtomicU64::new(1_000_000),
+            heat: Mutex::new(COOL),
+            gone: Mutex::new(HashSet::new()),
+            on: AtomicBool::new(true),
+        });
+        let notes = Arc::new(Notes::default());
+        let w = Arc::clone(&hands);
+        let wall: Wall = Arc::new(move || w.wall.load(Ordering::SeqCst));
+        let boot = Arc::new(FakeBoot(Arc::clone(&hands)));
+        let keeper = Keeper::new(Arc::clone(&db), boot, Arc::clone(&wall), false);
+        keeper.start_join(true).expect("join");
+        let q = queue_of(&db, &store, &hands, &notes, &keeper);
+        Here {
+            db,
+            store,
+            hands,
+            notes,
+            keeper,
+            q,
+            _dir: dir,
+        }
+    }
+
+    /// A queue on these hands (a second one is aibd started again).
+    fn queue_of(
+        db: &Arc<FlowDb>,
+        store: &Arc<Store>,
+        hands: &Arc<Hands>,
+        notes: &Arc<Notes>,
+        keeper: &Arc<Keeper>,
+    ) -> Arc<Queue> {
+        let (w, h, g, o) = (
+            Arc::clone(hands),
+            Arc::clone(hands),
+            Arc::clone(hands),
+            Arc::clone(hands),
+        );
+        Queue::new(Parts {
+            db: Arc::clone(db),
+            store: Arc::clone(store),
+            keeper: Some(Arc::clone(keeper)),
+            heat: Arc::new(move || *lock(&h.heat)),
+            wall: Arc::new(move || w.wall.load(Ordering::SeqCst)),
+            on: Arc::new(move || o.on.load(Ordering::SeqCst)),
+            gone: Arc::new(move |s: &str| lock(&g.gone).contains(s)),
+            call: Arc::clone(notes) as Arc<dyn Call>,
+        })
+    }
+
+    fn task(seat: &str) -> &'static str {
+        match seat {
+            A => "dfi_a",
+            B => "dfi_b",
+            C => "dfi_c",
+            _ => "dfi_d",
+        }
+    }
+
+    fn join(seat: &str, k: &str) -> Value {
+        json!({
+            "type": QUEUE_JOIN, "lane": BUILD, "host": LOCAL_HOST, "task": task(seat),
+            "idem_key": k,
+        })
+    }
+
+    fn leave(seat: &str, k: &str) -> Value {
+        json!({
+            "type": QUEUE_LEAVE, "lane": BUILD, "host": LOCAL_HOST, "task": task(seat),
+            "idem_key": k,
+        })
+    }
+
+    fn urgent(item: &str, k: &str) -> Value {
+        json!({ "type": QUEUE_URGENT, "task": item, "idem_key": k })
+    }
+
+    /// The status and code of an answer (a success's code is empty).
+    fn code(s: &Said) -> (StatusCode, String) {
+        match s {
+            Ok((st, v)) => (*st, v["code"].as_str().unwrap_or_default().to_owned()),
+            Err(r) => (r.status, r.code.to_owned()),
+        }
+    }
+
+    fn ok(s: Said) -> Value {
+        match s {
+            Ok((StatusCode::OK, v)) => v,
+            other => panic!("not 200: {other:?}"),
+        }
+    }
+
+    impl Here {
+        fn by(&self, by: By, body: &Value) -> Said {
+            let opened: Opened = Ok(Arc::clone(&self.db));
+            answer(&self.q, true, opened, &by, body, AT)
+        }
+
+        fn seat(&self, seat: &str, body: &Value) -> Said {
+            self.by(By::Seat(seat.to_owned()), body)
+        }
+
+        fn page(&self, body: &Value) -> Said {
+            self.by(By::Page(PAGE.to_owned()), body)
+        }
+
+        fn queues(&self) -> Queues {
+            Queues::of(&self.db.queue_events().expect("queue"))
+        }
+
+        fn turn(&self, seat: &str) -> bool {
+            self.queues().place(seat).is_some_and(|p| p.turn)
+        }
+
+        fn ahead(&self, seat: &str) -> Option<usize> {
+            self.queues().ahead(seat)
+        }
+
+        fn notes_to(&self, seat: &str, key_head: &str) -> usize {
+            let n = lock(&self.notes.0);
+            let mut count = 0;
+            for (s, _, k) in n.iter() {
+                if s == seat && k.starts_with(key_head) {
+                    count += 1;
+                }
+            }
+            count
+        }
+
+        fn events(&self, kind: &str) -> usize {
+            let all = self.store.events_after(0, 1000).expect("events");
+            all.iter().filter(|e| e.event_type == kind).count()
+        }
+
+        fn all_events(&self) -> String {
+            let all = self.store.events_after(0, 1000).expect("events");
+            let texts: Vec<String> = all.iter().map(|e| e.payload.to_string()).collect();
+            texts.join("\n")
+        }
+
+        /// `seat` works its task (a work span in `code`).
+        fn work(&self, seat: &str) {
+            let at = SpanAt {
+                run: format!("{RUN_PREFIX}{}", task(seat)),
+                cell: "code".to_owned(),
+                who: format!("seat:{seat}"),
+            };
+            self.keeper.open(&at, SpanKind::Work).expect("work");
+        }
+
+        fn kinds(&self, seat: &str) -> Vec<String> {
+            let run = format!("{RUN_PREFIX}{}", task(seat));
+            let spans = self.db.spans_of(&run).expect("spans");
+            spans.into_iter().map(|s| s.kind).collect()
+        }
+
+        fn coordinators(&self, seats: &[&str], k: &str) {
+            let body = json!({ "type": COORDINATORS_SET, "seats": seats, "idem_key": k });
+            ok(self.page(&body));
+        }
+    }
+
+    /// §2: two seats join one after the other: the first has the turn (its note, its event),
+    /// the second one before it and its time a wait for the resource; the same seat again is 409
+    /// `already_queued` with where it stands; the first leaves → the second's turn.
+    #[test]
+    fn the_first_to_join_gets_the_turn_and_the_second_waits_one_behind() {
+        let h = here();
+        h.work(A);
+        h.work(B);
+        let a = ok(h.seat(A, &join(A, "a1")));
+        assert_eq!(a["place"]["turn"], true, "reason: first_not_its_turn");
+        let b = ok(h.seat(B, &join(B, "b1")));
+        assert_eq!(b["place"]["turn"], false);
+        assert_eq!(b["place"]["ahead"], 1, "reason: second_not_one_behind");
+        assert_eq!(
+            h.notes_to(A, "dev-flow:queue-turn:"),
+            1,
+            "reason: no_turn_note"
+        );
+        assert_eq!(h.events("dev_flow.queue.turn"), 1);
+        assert_eq!(
+            h.kinds(B),
+            ["work", "wait_resource"],
+            "reason: wait_not_kept"
+        );
+        assert_eq!(h.kinds(A), ["work", "wait_resource", "work"]);
+        let again = h.seat(A, &join(A, "a2"));
+        assert_eq!(
+            code(&again),
+            (StatusCode::CONFLICT, "already_queued".into())
+        );
+        let where_now = again.expect("409 body").1;
+        assert_eq!(where_now["place"]["turn"], true);
+        // the same key and body: the first answer again, nothing written
+        let rows = h.db.queue_events().expect("rows").len();
+        assert_eq!(ok(h.seat(A, &join(A, "a1"))), a, "reason: not_replayed");
+        assert_eq!(h.db.queue_events().expect("rows").len(), rows);
+        ok(h.seat(A, &leave(A, "a3")));
+        assert!(h.turn(B), "reason: next_not_given_the_turn");
+        assert!(h.queues().place(A).is_none());
+        assert_eq!(h.kinds(B), ["work", "wait_resource", "work"]);
+    }
+
+    /// 18992 L2: three join, the first has the turn; aibd starts again → the same queue, and
+    /// no turn is given (or told) a second time.
+    #[test]
+    fn a_restart_works_the_same_queue_out_and_gives_no_turn_twice() {
+        let h = here();
+        for (s, k) in [(A, "a"), (B, "b"), (C, "c")] {
+            ok(h.seat(s, &join(s, k)));
+        }
+        let before = h.queues();
+        let turns = h.events("dev_flow.queue.turn");
+        let again = queue_of(&h.db, &h.store, &h.hands, &h.notes, &h.keeper);
+        assert_eq!(
+            again.settle(false).expect("settle"),
+            0,
+            "reason: wrote_on_restart"
+        );
+        assert_eq!(h.queues(), before, "reason: not_the_same_queue");
+        assert_eq!(h.events("dev_flow.queue.turn"), turns, "reason: turn_twice");
+        assert_eq!(h.notes_to(A, "dev-flow:queue-turn:"), 1);
+        assert_eq!((h.ahead(B), h.ahead(C)), (Some(1), Some(2)));
+    }
+
+    /// §2 急件: an urgent task (marked by the page) asks the holder to stop once (a note), it
+    /// gets the turn when the holder leaves, and the one that gave it up stands first again,
+    /// before the one that waited longer.
+    #[test]
+    fn urgent_asks_the_holder_to_stop_and_the_stopped_one_stands_first_again() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        ok(h.seat(C, &join(C, "c")));
+        ok(h.page(&urgent("dfi_c", "u1")));
+        assert_eq!(
+            h.notes_to(A, "dev-flow:queue-stop:"),
+            1,
+            "reason: holder_not_asked"
+        );
+        assert!(h.turn(A), "reason: holder_cut_off");
+        assert_eq!(h.ahead(C), Some(1), "reason: urgent_not_first");
+        // asked again (another urgent mark): no second note
+        ok(h.page(&urgent("dfi_c", "u2")));
+        assert_eq!(
+            h.notes_to(A, "dev-flow:queue-stop:"),
+            1,
+            "reason: asked_twice"
+        );
+        ok(h.seat(A, &leave(A, "a2")));
+        assert!(h.turn(C), "reason: urgent_not_given_the_turn");
+        assert_eq!(h.ahead(A), Some(1), "reason: stopped_one_not_first_again");
+        assert_eq!(h.ahead(B), Some(2));
+    }
+
+    /// afb95 r1 L1 (刀 DRS1): a seat not on the coordinator list marking a task urgent is 403,
+    /// nothing written; joining as urgent too.
+    #[test]
+    fn urgent_by_other_seat() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        let rows = h.db.queue_events().expect("rows").len();
+        let by_c = h.seat(C, &urgent("dfi_b", "u1"));
+        assert_eq!(
+            code(&by_c),
+            (StatusCode::FORBIDDEN, "not_coordinator".into())
+        );
+        let mut own = join(C, "c");
+        own["urgent"] = json!(true);
+        let joined = h.seat(C, &own);
+        assert_eq!(
+            code(&joined),
+            (StatusCode::FORBIDDEN, "not_coordinator".into())
+        );
+        assert_eq!(
+            h.db.queue_events().expect("rows").len(),
+            rows,
+            "reason: wrote"
+        );
+        assert_eq!(h.notes_to(A, "dev-flow:queue-stop:"), 0);
+    }
+
+    /// afb95 r1 L1 (刀 DRS2): a seat the person put on the coordinator list marks a task
+    /// urgent; the holder is asked to stop.
+    #[test]
+    fn urgent_by_coordinator() {
+        let h = here();
+        h.coordinators(&[D], "k1");
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        let by_d = ok(h.seat(D, &urgent("dfi_b", "u1")));
+        assert_eq!(by_d["by"], D, "reason: marker_not_kept");
+        assert_eq!(
+            h.notes_to(A, "dev-flow:queue-stop:"),
+            1,
+            "reason: coordinator_refused"
+        );
+        let mut own = join(D, "d");
+        own["urgent"] = json!(true);
+        ok(h.seat(D, &own));
+        assert!(h.queues().place(D).is_some_and(|p| p.urgent));
+    }
+
+    /// afb95 r1 L1 (刀 DRS3): a seat sending the coordinator list (itself on it) is 403
+    /// `page_only`, the list unchanged; the 30-minute answer the same.
+    #[test]
+    fn seat_sets_coordinators() {
+        let h = here();
+        let body = json!({ "type": COORDINATORS_SET, "seats": [A], "idem_key": "k" });
+        let by_a = h.seat(A, &body);
+        assert_eq!(code(&by_a), (StatusCode::FORBIDDEN, "page_only".into()));
+        assert!(
+            h.db.coordinators().expect("read").is_empty(),
+            "reason: list_set"
+        );
+        let answer = json!({
+            "type": WAIT_ANSWER, "task": "dfi_a", "word": WAIT_MORE, "idem_key": "w",
+        });
+        assert_eq!(
+            code(&h.seat(A, &answer)),
+            (StatusCode::FORBIDDEN, "page_only".into())
+        );
+        // and the page's join is no page act
+        assert_eq!(
+            code(&h.page(&join(A, "j"))),
+            (StatusCode::FORBIDDEN, "seat_only".into())
+        );
+        assert!(!crate::seat_input::PAGE_ACTS.contains(&QUEUE_JOIN));
+        for a in PAGE_ACTS {
+            assert!(crate::seat_input::PAGE_ACTS.contains(&a), "{a}");
+        }
+    }
+
+    /// §3 (aeb5c L3): overheated, a holder leaving gives nobody the turn and the waiting one
+    /// waits for the heat; one cool read of the timer is not enough, the second (5 minutes
+    /// later) gives the turn; reads closer than that count once.
+    #[test]
+    fn overheated_nobody_gets_a_turn_until_two_cool_reads() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.heat(HOT);
+        ok(h.seat(A, &leave(A, "a2")));
+        assert!(!h.turn(B), "reason: turn_while_hot");
+        let v = h.q.view().expect("view");
+        assert_eq!(
+            v["queues"][0]["waiting"][0]["why"],
+            "heat",
+            "reason: not_waiting_for_heat"
+        );
+        h.hands.heat(COOL);
+        h.hands.pass(5 * MIN);
+        assert_eq!(
+            h.q.settle(true).expect("one"),
+            0,
+            "reason: one_cool_read_enough"
+        );
+        h.hands.pass(MIN);
+        assert_eq!(
+            h.q.settle(true).expect("near"),
+            0,
+            "reason: close_reads_counted"
+        );
+        h.hands.pass(4 * MIN);
+        assert!(
+            h.q.settle(true).expect("two") > 0,
+            "reason: two_cool_reads_not_enough"
+        );
+        assert!(h.turn(B), "reason: not_given_after_cooling");
+        // a join reads the heat at once (18992 N1): a first join on a hot machine waits
+        ok(h.seat(B, &leave(B, "b2")));
+        h.hands.heat(HOT);
+        let c = ok(h.seat(C, &join(C, "c")));
+        assert_eq!(
+            c["place"]["turn"],
+            false,
+            "reason: join_did_not_read_the_heat"
+        );
+    }
+
+    /// §3 (aeb5c L2): overheated, an urgent task gets no turn and the holder is not asked to
+    /// stop; cooled, the urgent one is first.
+    #[test]
+    fn overheated_urgent_waits_too_and_goes_first_once_cool() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        ok(h.seat(C, &join(C, "c")));
+        h.hands.heat(HOT);
+        h.q.settle(false).expect("hot");
+        ok(h.page(&urgent("dfi_c", "u")));
+        assert_eq!(
+            h.notes_to(A, "dev-flow:queue-stop:"),
+            0,
+            "reason: asked_to_stop_while_hot"
+        );
+        ok(h.seat(A, &leave(A, "a2")));
+        assert!(!h.turn(C) && !h.turn(B), "reason: turn_while_hot");
+        h.hands.heat(COOL);
+        for _ in 0..2 {
+            h.hands.pass(5 * MIN);
+            h.q.settle(true).expect("cool");
+        }
+        assert!(h.turn(C), "reason: urgent_not_first_after_cooling");
+        assert!(!h.turn(B));
+    }
+
+    /// §1: the heat as a word (T2 3 is 很熱, `very_hot`) and never a temperature; no guard
+    /// running and Windows / Linux are 沒辦法核 and never overheated.
+    #[test]
+    fn the_heat_is_a_level_and_no_guard_is_cannot_check() {
+        let h = here();
+        h.hands.heat(HOT);
+        h.q.settle(false).expect("read");
+        let v = h.q.view().expect("view");
+        assert_eq!(v["heat"]["level"], "very_hot", "reason: level_not_a_word");
+        assert_eq!(v["heat"]["checked"], "aib_checked");
+        let text = v["heat"].to_string();
+        for temp in ["max", "avg", "temp", "celsius", "°"] {
+            assert!(!text.contains(temp), "reason: temperature_shown {temp}");
+        }
+        assert_eq!(v["others"], "cannot_check");
+        for (read, state) in [
+            (HeatRead::NotRunning, "not_running"),
+            (HeatRead::Unsupported, "unsupported"),
+        ] {
+            h.hands.heat(read);
+            h.q.settle(false).expect("read");
+            let v = h.q.view().expect("view");
+            assert_eq!(v["heat"]["state"], state);
+            assert_eq!(v["heat"]["checked"], "cannot_check");
+            ok(h.seat(A, &join(A, &format!("a-{state}"))));
+            assert!(h.turn(A), "reason: no_guard_taken_as_hot {state}");
+            ok(h.seat(A, &leave(A, &format!("l-{state}"))));
+        }
+        let words: Vec<Option<&str>> = (0..=5).map(|p| heat_word(Some(p))).collect();
+        let want = [
+            Some("normal"),
+            Some("warm"),
+            Some("hot"),
+            Some("very_hot"),
+            Some("danger"),
+            None,
+        ];
+        assert_eq!(words, want);
+    }
+
+    /// §1 別台: what the AI says of another machine is kept and shown as AI 說的, and does not
+    /// move it in the queue.
+    #[test]
+    fn what_the_ai_says_of_a_machine_is_kept_and_not_judged() {
+        let h = here();
+        let mut a = join(A, "a");
+        a["host"] = json!("pro13");
+        ok(h.seat(A, &a));
+        let mut b = join(B, "b");
+        b["host"] = json!("pro13");
+        b["said"] = json!("pro13 剩 178G");
+        ok(h.seat(B, &b));
+        let v = h.q.view().expect("view");
+        let w = &v["queues"][0]["waiting"][0];
+        assert_eq!(w["said"]["source"], "ai_said", "reason: said_not_marked");
+        assert_eq!(w["said"]["text"], "pro13 剩 178G");
+        assert_eq!(w["ahead"], 1, "reason: said_moved_it");
+        assert_eq!(v["queues"][0]["of"], "pro13");
+    }
+
+    /// aeb5c L1 (刀 DRS4): the seat holding the build place stops → its place goes (a release
+    /// written by aibd), the next one gets the turn; back, it is in no queue until it joins.
+    #[test]
+    fn a_stopped_seat_loses_its_place_and_the_next_gets_the_turn() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        lock(&h.hands.gone).insert(A.to_owned());
+        assert!(h.q.settle(false).expect("settle") >= 2);
+        assert!(h.turn(B), "reason: next_not_given_the_turn");
+        assert!(h.queues().place(A).is_none(), "reason: place_kept");
+        assert_eq!(
+            h.events("dev_flow.queue.release"),
+            1,
+            "reason: release_not_recorded"
+        );
+        lock(&h.hands.gone).clear();
+        h.q.settle(false).expect("back");
+        assert!(
+            h.queues().place(A).is_none(),
+            "reason: back_without_joining"
+        );
+    }
+
+    /// aeb5c r1 M1 (刀 DRS5): a build command heard from a seat with no build place is one
+    /// bypass, never refused, keeping its class only: a unique string in the command is in no
+    /// bypass row, no event, not in the read and not on the page.
+    #[test]
+    fn bypass_keeps_no_command_text() {
+        let h = here();
+        let command = format!("{SECRET}=1 cargo test -p aibd");
+        let class = class_of(&command).expect("a build command");
+        assert_eq!(class, "cargo_test");
+        assert!(h.q.bypass(B, class).expect("bypass"), "reason: no_bypass");
+        let rows = h.db.bypasses(10).expect("rows");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].class, "cargo_test");
+        assert!(
+            !format!("{rows:?}").contains(SECRET),
+            "reason: command_in_row"
+        );
+        assert_eq!(h.events(BYPASS_EVENT), 1);
+        assert!(!h.all_events().contains(SECRET), "reason: command_in_event");
+        let v = h.q.view().expect("view");
+        assert!(!v.to_string().contains(SECRET), "reason: command_in_read");
+        assert_eq!(v["bypass"][0]["class"], "cargo_test");
+        let page = include_str!("../../../apps/web/dist/dev-flow.js");
+        assert!(
+            page.contains("W['bypass_' + b.class]"),
+            "reason: page_shows_more"
+        );
+    }
+
+    /// §2 (刀 DRS6): the seat holding the build place runs cargo: no bypass; a seat of no task
+    /// of the flow neither; a command of no build class neither.
+    #[test]
+    fn a_build_place_holder_running_cargo_is_no_bypass() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        assert!(
+            !h.q.bypass(A, "cargo_build").expect("holder"),
+            "reason: holder_bypass"
+        );
+        assert!(
+            !h.q.bypass("seat_zz9", "cargo_build").expect("other"),
+            "reason: not_flow"
+        );
+        assert_eq!(class_of("cargo fmt --check"), None);
+        assert!(h.db.bypasses(10).expect("rows").is_empty());
+    }
+
+    /// §2 the classes: one id a kind of build command, a toolchain and flags skipped.
+    #[test]
+    fn each_build_command_has_its_class() {
+        let cases = [
+            ("cargo build --release", Some("cargo_build")),
+            ("cd x && cargo +nightly test -q", Some("cargo_test")),
+            ("/usr/local/bin/cargo clippy --all", Some("cargo_clippy")),
+            ("cargo -q check", Some("cargo_check")),
+            ("npm run build", Some("npm_build")),
+            ("ssh pro13 'cd w && cargo build'", Some("ssh_cargo")),
+            ("npm run test", None),
+            ("cargo fmt", None),
+            ("echo cargo", None),
+            ("ssh pro13 ls", None),
+        ];
+        for (command, class) in cases {
+            assert_eq!(class_of(command), class, "{command}");
+        }
+    }
+
+    /// §4: a seat waiting 30 minutes is asked once (`dev_flow.ask`, three answers, its time a
+    /// wait for the person); 繼續等 → waiting again, asked again 30 minutes later; 換機器 is
+    /// kept and says the second version.
+    #[test]
+    fn thirty_minutes_waiting_asks_once_and_an_answer_waits_thirty_more() {
+        let h = here();
+        h.work(B);
+        ok(h.seat(A, &join(A, "a")));
+        ok(h.seat(B, &join(B, "b")));
+        h.hands.pass(29 * MIN);
+        h.q.settle(true).expect("29");
+        assert_eq!(h.events(ASK), 0, "reason: asked_early");
+        h.hands.pass(MIN);
+        h.q.settle(true).expect("30");
+        h.q.settle(true).expect("again");
+        assert_eq!(h.events(ASK), 1, "reason: not_asked_once");
+        assert!(h.all_events().contains(ASK_QUEUE));
+        assert_eq!(
+            h.kinds(B),
+            ["work", "wait_resource", "wait"],
+            "reason: not_waiting_you"
+        );
+        let more = json!({
+            "type": WAIT_ANSWER, "task": "dfi_b", "word": WAIT_MORE, "idem_key": "w1",
+        });
+        ok(h.page(&more));
+        assert_eq!(
+            h.kinds(B),
+            ["work", "wait_resource", "wait", "wait_resource"]
+        );
+        h.hands.pass(30 * MIN);
+        h.q.settle(true).expect("60");
+        assert_eq!(h.events(ASK), 2, "reason: not_asked_again");
+        let other = json!({
+            "type": WAIT_ANSWER, "task": "dfi_b", "word": OTHER_HOST, "idem_key": "w2",
+        });
+        let v = ok(h.page(&other));
+        assert_eq!(v["second_version"], true);
+        let none = json!({
+            "type": WAIT_ANSWER, "task": "dfi_b", "word": CLEAN, "idem_key": "w3",
+        });
+        assert_eq!(
+            code(&h.page(&none)),
+            (StatusCode::CONFLICT, "not_asked".into())
+        );
+    }
+
+    /// About how long a turn takes: the middle of the finished turns, none under three.
+    #[test]
+    fn a_queue_says_about_how_long_only_after_three_turns() {
+        let row = |id: &str, kind: &str, seat: &str, min: i64| QueueRow {
+            id: id.into(),
+            kind: kind.into(),
+            lane: BUILD.into(),
+            host: LOCAL_HOST.into(),
+            project: "dfp_1".into(),
+            task: "dfi_a".into(),
+            seat: seat.into(),
+            urgent: false,
+            said: None,
+            word: None,
+            wrote_by: AIBD.into(),
+            at_ms: min * MIN,
+            at: AT.into(),
+        };
+        let mut rows = vec![
+            row("1", Q_TURN, A, 0),
+            row("2", Q_LEAVE, A, 10),
+            row("3", Q_TURN, B, 10),
+            row("4", Q_LEAVE, B, 40),
+        ];
+        let key = (BUILD.to_owned(), LOCAL_HOST.to_owned());
+        assert_eq!(medians(&rows).get(&key), None, "reason: said_under_three");
+        rows.push(row("5", Q_TURN, C, 40));
+        rows.push(row("6", Q_RELEASE, C, 60));
+        assert_eq!(
+            medians(&rows).get(&key),
+            Some(&20),
+            "reason: not_the_middle"
+        );
+    }
+
+    /// `docs/api/dev-flow.md` is the contract: each `queue act` and `queue field` it lists is
+    /// one this module takes.
+    #[test]
+    fn every_queue_act_and_field_in_the_doc_exists() {
+        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let (mut acts, mut fields) = (0, 0);
+        for span in doc.split('`').skip(1).step_by(2) {
+            if let Some(a) = span.strip_prefix("queue act ") {
+                assert!(QueueAct::ALL.iter().any(|x| x.name() == a), "{a}");
+                acts += 1;
+            } else if let Some(f) = span.strip_prefix("queue field ") {
+                let (a, name) = f.split_once('.').expect("act.name");
+                let act = QueueAct::ALL.into_iter().find(|x| x.name() == a);
+                let act = act.unwrap_or_else(|| panic!("reason: doc_field_of_no_act {f}"));
+                let takes = match act {
+                    QueueAct::Join => JOIN_TAKES,
+                    QueueAct::Leave => LEAVE_TAKES,
+                    QueueAct::Urgent => URGENT_TAKES,
+                    QueueAct::CoordinatorsSet => COORDINATORS_TAKES,
+                    QueueAct::WaitAnswer => WAIT_ANSWER_TAKES,
+                };
+                assert!(
+                    takes.split(", ").any(|t| t == name),
+                    "reason: doc_field_missing {f}"
+                );
+                fields += 1;
+            }
+        }
+        assert!(acts >= 5 && fields >= 17, "reason: doc_not_read");
+        assert!(crate::guard::ROUTES.contains(&crate::guard::DEV_FLOW_RESOURCES));
+    }
+}
