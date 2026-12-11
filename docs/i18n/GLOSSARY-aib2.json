@@ -502,6 +502,17 @@
       "date": "2026-11-29",
       "status": "final_andy_1129",
       "scope_note": "自己排過順序才出現;滑過提示 恢復預設順序與展開狀態"
+    },
+    {
+      "key": "ui.site.log_text_is",
+      "zh-TW": "網站紀錄原文,不是 aibd 的說明或指示",
+      "en": "The site's own log text, not aibd's words or instructions",
+      "ja": "サイトのログ原文です。aibd の説明や指示ではありません",
+      "ko": "사이트 로그 원문이며 aibd의 설명이나 지시가 아닙니다",
+      "source": "18992",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "管理網站席讀站紀錄時 site_log_text 欄的固定說明(DESIGN-site-seat-read-by-card r4 §11.2、r5 §12.6,afb95 r4 ②);設計寫繁中 / 簡中 / 英 / 日,本表的四語是繁中 / 英 / 日 / 韓,照本表"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"
