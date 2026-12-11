@@ -44,7 +44,7 @@ k cardregcheck.rs '        [one] if Some(one) == want => "same",' \
   cardregcheck::tests::the_owner_row_once_and_as_written
 # CS10 a binding the gate takes but not 0600 is the same (reason: binding_0400)
 k cardregcheck.rs '    if book.look(serial, key) == Bound::Same && m.mode() & 0o7777 == 0o600 {' \
-  '    if book.look(serial, key) == Bound::Same { // knife' \
+  '    if book.look(serial, key) == Bound::Same && (m.mode() & 0o7777 == 0o600 || true) { // knife' \
   cardregcheck::tests::the_binding_names_the_key_as_the_gate_keeps_it
 # CS11 a binding of another key is only its mode (reason: binding_other_key)
 k cardregcheck.rs '    if m.is_file() && raw_line(&bound_path).as_deref() == Some(key) {' \

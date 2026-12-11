@@ -280,6 +280,9 @@ mod tests {
     #[test]
     fn a_card_as_registered_comes_out_card_first() {
         let h = Host::new();
+        // the customer's owners file, there before: unregister leaves it as it is
+        let row = format!("{SERIAL} p256 AAAA sha256:{}\n", "0".repeat(64));
+        h.write("ez2/owners/acmetrade", &row);
         let sha = sha_of(&h, SERIAL);
         let f = looked(&h, SERIAL, &sha).unwrap();
         assert_eq!(f.computer, PC);
@@ -307,7 +310,11 @@ mod tests {
             )
         );
         // owners and ca.pub are not touched
-        assert!(there(&h, "owners/acmetrade"), "reason: owners_kept");
+        assert_eq!(
+            fs::read_to_string(h.0 .0.join("ez2/owners/acmetrade")).ok(),
+            Some(row),
+            "reason: owners_kept"
+        );
         // once more: nothing to take out
         assert_eq!(looked(&h, SERIAL, &sha), Err("card_absent"), "reason: card_absent_after");
     }
