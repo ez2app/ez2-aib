@@ -818,6 +818,68 @@ mod tests {
         assert_eq!(acts, ("seat_send_back", "repo_push", "pr_open"));
     }
 
+    /// FLOW 6.2.2 §2.7 (18992 keep_head, both ways; afb95 6.2 r2 N1): keep_head's names are
+    /// `claim`, `done`, `snapshot/<n>` and `rollback/<n>` only, each made in `word()` with no
+    /// catch-all arm. A snapshot holds the author's untracked files (a `.env` not in .gitignore
+    /// yet), so the one push names a `refs/heads/` branch that passed branch_ok, never
+    /// `refs/aibd/`, and neither the push nor the pull request names a kept head.
+    #[test]
+    fn the_kept_heads_have_their_own_names_and_are_never_pushed() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/seat_worktree.rs");
+        let full = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        let word = full
+            .split_once("    fn word(&self) -> String {")
+            .and_then(|(_, rest)| rest.split_once("\n    }\n"))
+            .map(|(body, _)| body)
+            .unwrap_or_default();
+        let arms: Vec<&str> = word
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.starts_with("FlowHead::"))
+            .collect();
+        assert_eq!(
+            arms,
+            [
+                "FlowHead::Claim => \"claim\".to_owned(),",
+                "FlowHead::Done => \"done\".to_owned(),",
+                "FlowHead::Snapshot { n, .. } => format!(\"snapshot/{n}\"),",
+                "FlowHead::Rollback { n, .. } => format!(\"rollback/{n}\"),",
+            ],
+            "reason: the_flow_ref_is_written_outside_its_own_names"
+        );
+        assert!(
+            !word.contains("_ =>"),
+            "reason: the_flow_ref_is_written_outside_its_own_names"
+        );
+        assert_eq!(crate::seat_worktree::MADE_N_MAX, 9999);
+        let all = sources();
+        let push = &all.iter().find(|(n, _)| n == "repo_push.rs").unwrap().1;
+        assert!(
+            push.contains("let spec = format!(\"{}:refs/heads/{}\", now.sha, now.branch);"),
+            "reason: a_kept_head_is_pushed"
+        );
+        for (name, text) in &all {
+            if name == "repo_push.rs" || name == "pr_open.rs" {
+                for word in ["refs/aibd", "FLOW_REF", "TAKEN_REF", "--all"] {
+                    assert!(
+                        !text.contains(word),
+                        "reason: a_kept_head_is_pushed {name} {word}"
+                    );
+                }
+            }
+        }
+        for b in [
+            "refs/aibd/dev-flow/dfi_1/snapshot/1",
+            "aibd/dev-flow/dfi_1/snapshot/1",
+            "web/../../aibd",
+        ] {
+            assert!(
+                !crate::repo_push::branch_ok(b),
+                "reason: a_kept_head_is_pushed {b}"
+            );
+        }
+    }
+
     #[cfg(unix)]
     mod whole_way {
         use super::*;

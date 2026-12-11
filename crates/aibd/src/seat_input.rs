@@ -290,6 +290,12 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_team::TEAM_PROPOSE,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_four::SMALL_ADD,
+    crate::dev_flow_four::WAIT_ANSWER,
+    crate::dev_flow_four::USAGE_LIMIT_SET,
+    crate::dev_flow_rollback::ROLLBACK,
+    crate::dev_flow_rollback::ROLLBACK_UNDO,
+    crate::dev_flow_rollback::SNAPSHOT_RESTORE,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -637,6 +643,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::dev_flow_team::seat_act(st, seat, body).await;
+            }
+            // FLOW 6.2 (做法 r2): 小事, 等你's answers and the usage limit are the person's
+            let four = crate::dev_flow_four::is_four_act(&body);
+            if four || crate::dev_flow_rollback::is_rollback_act(&body) {
+                return crate::dev_flow_four::page_only().into_response();
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -2355,6 +2366,36 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_team::page_act(st, page, body).await;
+        }
+        Some(
+            crate::dev_flow_four::SMALL_ADD
+            | crate::dev_flow_four::WAIT_ANSWER
+            | crate::dev_flow_four::USAGE_LIMIT_SET,
+        ) => {
+            let four_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if four_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_four::page_act(st, page, body).await;
+        }
+        Some(
+            crate::dev_flow_rollback::ROLLBACK
+            | crate::dev_flow_rollback::ROLLBACK_UNDO
+            | crate::dev_flow_rollback::SNAPSHOT_RESTORE,
+        ) => {
+            let rollback_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if rollback_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_rollback::page_act(st, page, body).await;
         }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):

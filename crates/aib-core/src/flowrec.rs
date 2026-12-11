@@ -199,12 +199,20 @@ pub mod event {
     pub const SUMMARY_MADE: &str = "dev_flow.summary.made";
     /// A version of the team written (FLOW 5.2.4): ids and version only.
     pub const TEAM_PLANNED: &str = "dev_flow.team.planned";
+    /// A question put in 等你 (FLOW 6.2.4): ids and its kind only, never its words.
+    pub const WAIT_MADE: &str = "dev_flow.wait.made";
+    /// A wait answered (FLOW 6.2.4): ids and the answer's code only.
+    pub const WAIT_ANSWERED: &str = "dev_flow.wait.answered";
+    /// A 一鍵退回 begun, its project locked (FLOW 6.2.2): ids and its number only.
+    pub const ROLLBACK_STARTED: &str = "dev_flow.rollback.started";
+    /// A 一鍵退回 ended (FLOW 6.2.2): ids, how it ended and the heads it made.
+    pub const ROLLBACK_ENDED: &str = "dev_flow.rollback.ended";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 26] = [
+    pub const ALL: [&str; 30] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -227,6 +235,10 @@ pub mod event {
         SUMMARY_HEARD,
         SUMMARY_MADE,
         TEAM_PLANNED,
+        WAIT_MADE,
+        WAIT_ANSWERED,
+        ROLLBACK_STARTED,
+        ROLLBACK_ENDED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

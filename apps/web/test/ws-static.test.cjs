@@ -8697,6 +8697,28 @@ const shortcutChecks = (async () => {
   ok(!inner.length, 'reason: summary_shows_internal_name ' + inner.join(' | '));
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfsumbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: summary_css_new_colour');
 }
+// 15g. 乙段 6.2 四個功能(dev-flow-four.js,做法 r2;R2、R13、R15、R16、R22、R23、R24):等你、用量、小事、一鍵退回;名稱、檔名只走 textContent;
+//      不輪詢、不計時,只在 dev_flow.wait.* / dev_flow.rollback.* / dev_flow.step.moved 事件與回到前景時重讀;回答等你帶看到的內容雜湊;
+//      退回先列出、帶清單雜湊與三個頭確認,202 等 owner.answer 才帶單用同一把鑰匙重送(等你不是同意);四語同一組字、畫面不出現內部名字
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-four.js'), css = read('apps/web/dist/dev-flow.css');
+  new vm.Script(js, { filename: 'dev-flow-four.js' }); n++;
+  ok(/<script src="dev-flow-four\.js" defer><\/script>/.test(html) && html.includes('id="dfFour" hidden') && !/\sstyle=/.test(html), 'reason: four_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("for (const f of arr(g.files).slice(0, 50)) files.appendChild(el('li', 'dfnm', String(f)));"), 'reason: four_words_not_text');
+  ok(!/setInterval|setTimeout|EventSource|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_READ = ['dev_flow.wait.made', 'dev_flow.wait.answered', 'dev_flow.rollback.started', 'dev_flow.rollback.ended', 'dev_flow.step.moved'];") && js.includes("document.addEventListener('dfw:event', (ev) => {"), 'reason: four_polls');
+  ok(js.includes("send({ type: 'dev_flow_waiting_answer', wait: w.id, answer: a, content_sha256: w.content_sha256 })"), 'reason: four_answer_without_words_sha');
+  ok(js.includes("Object.assign(body, { dry_run: false, list_sha256: L.sha, b: L.got.b, h: L.got.h, c: L.got.c });") && js.includes("const again = Object.assign({}, w.body, { ticket: w.ticket });") && js.includes("S.pending = { sig: JSON.stringify(again), key: w.key };"), 'reason: four_rollback_without_window');
+  ok(js.includes("if (!test.trim()) { say(W.small_need_test); return; }"), 'reason: four_small_without_tests');
+  ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: four_idem_key_reuse_wrong');
+  const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
+  vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
+  const L = box.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: four_words_not_in_four_languages');
+  const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席|refs\/aibd/.test(v));
+  ok(!inner.length, 'reason: four_shows_internal_name ' + inner.join(' | '));
+  ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfrbbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: four_css_new_colour');
+}
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
   const dg = read('apps/web/dist/dropguard.js');

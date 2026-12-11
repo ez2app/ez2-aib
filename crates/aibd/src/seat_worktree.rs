@@ -486,6 +486,58 @@ pub(crate) fn git_code(dir: &Path, hooks: &Path, args: &[&str]) -> Result<(i32, 
     Ok((code, String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
+/// FLOW 6.2.2 §2.3 (afb95 r2): [`git`] with bytes on stdin and, when given, `GIT_INDEX_FILE` at
+/// `index` (a temporary index in aibd's own state folder, never the author's): the same command
+/// ([`git_command`]: cleared environment, aibd's empty hooks, fsmonitor and rerere off); no
+/// other variable is opened. Its stdout trimmed, or its stderr.
+pub(crate) fn git_in(
+    dir: &Path,
+    hooks: &Path,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    index: Option<&Path>,
+) -> Result<String, String> {
+    use std::io::Write;
+    let mut c = git_command(dir, hooks, args);
+    if let Some(i) = index {
+        c.env("GIT_INDEX_FILE", i);
+    }
+    let input = if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
+    c.stdin(input).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().map_err(|e| format!("git did not start: {e}"))?;
+    let mut wrote = Ok(());
+    if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        wrote = pipe.write_all(bytes);
+        // the pipe closes here, so git reads its end
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("git did not end: {e}"))?;
+    if out.status.success() {
+        wrote.map_err(|e| format!("git's input: {e}"))?;
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// FLOW 6.2.2 §2.6: [`git`]'s stdout as bytes, untrimmed (`cat-file blob`: a file's content as
+/// kept, never smudged), or its stderr.
+pub(crate) fn git_bytes(dir: &Path, hooks: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = git_command(dir, hooks, args)
+        .output()
+        .map_err(|e| format!("git did not start: {e}"))?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
     let home = hooks.parent().unwrap_or(hooks);
     let mut c = Command::new("git");
@@ -1010,22 +1062,40 @@ pub fn tree_state(tree: &Path, hooks: &Path) -> Result<TreeState, String> {
 pub const FLOW_REF: &str = "refs/aibd/dev-flow/";
 
 /// Which head of a ticket [`keep_head`] keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FlowHead {
     /// When the seat claimed the ticket.
     Claim,
     /// When the seat handed it in.
     Done,
+    /// FLOW 6.2.2 §2.3, §2.7 (18992 keep_head): the snapshot S a rollback made of the author's
+    /// folder, its number for the item (1..=[`MADE_N_MAX`], aibd's) and its 40 hex, made by aibd
+    /// in the author's repository: `…/<item>/snapshot/<n>`.
+    Snapshot { n: u16, sha: String },
+    /// FLOW 6.2.2 §2.4: the new head R a rollback made: `…/<item>/rollback/<n>`.
+    Rollback { n: u16, sha: String },
 }
 
 impl FlowHead {
-    fn word(self) -> &'static str {
+    /// The last part of the ref's name: every kind named here, none by a word from outside (R29).
+    fn word(&self) -> String {
         match self {
-            FlowHead::Claim => "claim",
-            FlowHead::Done => "done",
+            FlowHead::Claim => "claim".to_owned(),
+            FlowHead::Done => "done".to_owned(),
+            FlowHead::Snapshot { n, .. } => format!("snapshot/{n}"),
+            FlowHead::Rollback { n, .. } => format!("rollback/{n}"),
         }
     }
 }
+
+/// The most snapshots or rollbacks of one item (`…/snapshot/<n>`: 1 to this, decimal).
+pub const MADE_N_MAX: u16 = 9999;
+
+/// AIB's own name on the commits a rollback makes (18992 6.2 r2 L2: aibd's HOME has no
+/// `user.*`, and the author's repository may have none): given with `-c`, never read.
+pub const AIB_NAME: &str = "AIB";
+/// AIB's own address on those commits.
+pub const AIB_MAIL: &str = "aibd@aibd.invalid";
 
 /// Why AIB could not check a seat's work itself (3.1 做法 r3 §3 沒辦法核): never a guess; the
 /// hand-in is not taken while it stands.
@@ -1073,6 +1143,11 @@ fn cannot(e: String) -> CannotCheck {
 /// copy's `.git` read as files, git only in the author's repository after [`repo_safe`]) and keep
 /// it under the ticket's own ref, [`FLOW_REF`]`<ticket>/claim` or `/done`. Called at claim time
 /// too, so the claim head is there when the hand-in is checked. The head, 40 hex.
+///
+/// FLOW 6.2.2 §2.7: a [`FlowHead::Snapshot`] or [`FlowHead::Rollback`] is a head aibd made
+/// itself; `tree` is then the author's repository, and the head is kept as `…/snapshot/<n>` or
+/// `…/rollback/<n>` only as [`head_to_keep`] checks it. This stays the one place a ref is
+/// written (sent_trail).
 pub fn keep_head(
     tree: &Path,
     hooks: &Path,
@@ -1082,12 +1157,49 @@ pub fn keep_head(
     if !flow_ticket_ok(ticket) {
         return Err(CannotCheck::BadName);
     }
-    let (base_dir, _) = base_of(tree).ok_or(CannotCheck::NoBase)?;
-    repo_safe(&base_dir).map_err(CannotCheck::RepoUnsafe)?;
-    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;
+    let (base_dir, sha) = head_to_keep(tree, hooks, ticket, &which)?;
     let name = format!("{FLOW_REF}{ticket}/{}", which.word());
     git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;
     Ok(sha)
+}
+
+/// The repository and the head [`keep_head`] writes. A claim's or a done's: the seat's copy at
+/// `tree` taken into the author's repository ([`take_head`]). A snapshot's or a rollback's (FLOW
+/// 6.2.2 §2.7, 18992 keep_head): made by aibd in the author's repository at `tree` itself, kept
+/// only when its number is 1..=[`MADE_N_MAX`], its sha 40 lower-case hex naming a commit there
+/// (after [`repo_safe`]) and its name not taken yet (a kept snapshot is never moved).
+fn head_to_keep(
+    tree: &Path,
+    hooks: &Path,
+    ticket: &str,
+    which: &FlowHead,
+) -> Result<(PathBuf, String), CannotCheck> {
+    match which {
+        FlowHead::Claim | FlowHead::Done => {
+            let (base_dir, _) = base_of(tree).ok_or(CannotCheck::NoBase)?;
+            repo_safe(&base_dir).map_err(CannotCheck::RepoUnsafe)?;
+            let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;
+            Ok((base_dir, sha))
+        }
+        FlowHead::Snapshot { n, sha } | FlowHead::Rollback { n, sha } => {
+            let lower_hex = sha.len() == 40
+                && sha
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            if !(1..=MADE_N_MAX).contains(n) || !lower_hex {
+                return Err(CannotCheck::BadName);
+            }
+            repo_safe(tree).map_err(CannotCheck::RepoUnsafe)?;
+            let commit = format!("{sha}^{{commit}}");
+            git(tree, hooks, &["cat-file", "-e", &commit]).map_err(CannotCheck::Git)?;
+            let kept_as = format!("{FLOW_REF}{ticket}/{}", which.word());
+            let taken = git(tree, hooks, &["rev-parse", "--verify", "--quiet", &kept_as]);
+            if taken.is_ok() {
+                return Err(CannotCheck::Git(format!("{kept_as} is kept already")));
+            }
+            Ok((tree.to_path_buf(), sha.clone()))
+        }
+    }
 }
 
 /// 3.1 做法 r3 §3: the files a hand-in brings, counted in the author's repository at `base_dir`
@@ -1155,6 +1267,43 @@ pub fn file_has(
     }
     let text = git(base_dir, hooks, &["cat-file", "blob", &spec]).map_err(CannotCheck::Git)?;
     Ok(text.contains(needle))
+}
+
+/// FLOW 6.2.1 (做法 r2 §1 變大就停): the lines added and taken away between two full heads, read
+/// in the author's repository at `base_dir` (after [`repo_safe`]; `diff --numstat` with no
+/// external diff and no textconv); a binary file counts 0.
+pub fn lines_between(
+    base_dir: &Path,
+    hooks: &Path,
+    from: &str,
+    to: &str,
+) -> Result<u64, CannotCheck> {
+    if !full_sha(from) || !full_sha(to) {
+        return Err(CannotCheck::BadName);
+    }
+    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
+    let args = [
+        "diff",
+        "--numstat",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        from,
+        to,
+    ];
+    let out = git(base_dir, hooks, &args).map_err(CannotCheck::Git)?;
+    let mut n: u64 = 0;
+    for line in out.lines() {
+        let mut parts = line.split('\t');
+        for _ in 0..2 {
+            let v = parts
+                .next()
+                .and_then(|x| x.parse::<u64>().ok())
+                .unwrap_or(0);
+            n = n.saturating_add(v);
+        }
+    }
+    Ok(n)
 }
 
 /// The one count of what `head` brings into the repository at `dir` ([`merge_back`]'s list and
@@ -2137,6 +2286,108 @@ mod tests {
             names_between(r.path(), &hooks, &claim, &done),
             Ok(vec!["later.txt".to_owned()]),
             "reason: claim_head_lost"
+        );
+    }
+
+    /// FLOW 6.2.2 test 12 (§2.7, 18992 keep_head): a head aibd made is kept as
+    /// `…/<item>/snapshot/<n>` or `…/rollback/<n>` in the author's repository, only with a
+    /// number 1..=9999, a full lower-case sha of a commit there and a name not kept yet; a ticket
+    /// with `..` or a slash is never one; a repository repo_safe refuses keeps nothing
+    #[test]
+    fn a_made_head_is_kept_only_under_its_own_numbered_name() {
+        let r = repo_with(&[("x.txt", "0")]);
+        let (_h, hooks) = hooks_dir();
+        let t = "dfi_00000000000000aa";
+        let head = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let snap = |n: u16, sha: &str| FlowHead::Snapshot {
+            n,
+            sha: sha.to_owned(),
+        };
+        let kept = keep_head(r.path(), &hooks, t, snap(1, &head));
+        assert_eq!(kept.as_deref(), Ok(head.as_str()));
+        let name = format!("{FLOW_REF}{t}/snapshot/1");
+        let at = git(r.path(), &hooks, &["rev-parse", &name]).unwrap();
+        assert_eq!(at, head, "reason: snapshot_not_kept");
+        let again = keep_head(r.path(), &hooks, t, snap(1, &head));
+        assert!(
+            matches!(again, Err(CannotCheck::Git(_))),
+            "reason: a_kept_snapshot_moved {again:?}"
+        );
+        let made = FlowHead::Rollback {
+            n: 1,
+            sha: head.clone(),
+        };
+        assert!(keep_head(r.path(), &hooks, t, made).is_ok());
+        for n in [0, MADE_N_MAX + 1] {
+            assert_eq!(
+                keep_head(r.path(), &hooks, t, snap(n, &head)),
+                Err(CannotCheck::BadName),
+                "reason: number_taken {n}"
+            );
+        }
+        let short = &head[..39];
+        let upper = head.to_ascii_uppercase();
+        for bad in [short, upper.as_str(), "HEAD", "-x"] {
+            assert_eq!(
+                keep_head(r.path(), &hooks, t, snap(2, bad)),
+                Err(CannotCheck::BadName),
+                "reason: sha_taken {bad}"
+            );
+        }
+        let absent = "a".repeat(40);
+        let got = keep_head(r.path(), &hooks, t, snap(3, &absent));
+        assert!(
+            matches!(got, Err(CannotCheck::Git(_))),
+            "reason: absent_sha_kept {got:?}"
+        );
+        for bad in ["a..b", "a/b", "..", "refs/heads/main"] {
+            assert_eq!(
+                keep_head(r.path(), &hooks, bad, snap(4, &head)),
+                Err(CannotCheck::BadName),
+                "reason: ticket_taken {bad}"
+            );
+        }
+        g(r.path(), &["config", "filter.x.clean", "cat"]);
+        let got = keep_head(r.path(), &hooks, t, snap(5, &head));
+        assert!(
+            matches!(got, Err(CannotCheck::RepoUnsafe(_))),
+            "reason: unsafe_repo_kept {got:?}"
+        );
+    }
+
+    /// FLOW 6.2.2 §2.3: git_in gives git its input and a temporary index of aibd's own; the
+    /// author's index is not written; lines_between counts what two heads differ by
+    #[test]
+    fn git_in_reads_its_input_into_its_own_index() {
+        let r = repo_with(&[("x.txt", "0")]);
+        let (h, hooks) = hooks_dir();
+        let index = h.path().join("tmp.index");
+        let blob = git_in(
+            r.path(),
+            &hooks,
+            &["hash-object", "-w", "--no-filters", "--stdin"],
+            Some(b"made by aibd\n"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(blob.len(), 40, "reason: no_blob");
+        let info = format!("100644,{blob},made.txt");
+        let args = ["update-index", "--add", "--cacheinfo", info.as_str()];
+        git_in(r.path(), &hooks, &args, None, Some(&index)).unwrap();
+        assert!(index.exists(), "reason: index_not_ours");
+        let tree = git_in(r.path(), &hooks, &["write-tree"], None, Some(&index)).unwrap();
+        let listed = git(r.path(), &hooks, &["ls-tree", "--name-only", &tree]).unwrap();
+        assert_eq!(listed, "made.txt");
+        let theirs = git(r.path(), &hooks, &["ls-files"]).unwrap();
+        assert!(!theirs.contains("made.txt"), "reason: authors_index_written");
+        let first = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        std::fs::write(r.path().join("x.txt"), "1\n2\n").unwrap();
+        g(r.path(), &["commit", "-q", "-am", "two"]);
+        let second = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(lines_between(r.path(), &hooks, &first, &second), Ok(3));
+        assert_eq!(
+            lines_between(r.path(), &hooks, "HEAD", &second),
+            Err(CannotCheck::BadName)
         );
     }
 

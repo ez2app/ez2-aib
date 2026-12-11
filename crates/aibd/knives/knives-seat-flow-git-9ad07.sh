@@ -110,8 +110,9 @@ ck_st "            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b ==
       main_is_reached_through_a_pull_request_only
 
 # DSG11 (18992 L1 on 88ef30b77) the ticket checked only after the ref is written: the guard test reads the order
-ck_st $'    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }\n    let (base_dir, _) = base_of(tree).ok_or(CannotCheck::NoBase)?;\n    repo_safe(&base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;\n    let name = format!("{FLOW_REF}{ticket}/{}", which.word());\n    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;\n    Ok(sha)' \
-      $'    let (base_dir, _) = base_of(tree).ok_or(CannotCheck::NoBase)?;\n    repo_safe(&base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    let (base_dir, sha, _) = take_head(tree, hooks).map_err(cannot)?;\n    let name = format!("{FLOW_REF}{ticket}/{}", which.word());\n    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;\n    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }\n    Ok(sha) // knife: checked after the write' \
+# (FLOW 6.2.2 §2.7: keep_head takes its head from head_to_keep; the order read is the same)
+ck_st $'    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }\n    let (base_dir, sha) = head_to_keep(tree, hooks, ticket, &which)?;\n    let name = format!("{FLOW_REF}{ticket}/{}", which.word());\n    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;\n    Ok(sha)' \
+      $'    let (base_dir, sha) = head_to_keep(tree, hooks, ticket, &which)?;\n    let name = format!("{FLOW_REF}{ticket}/{}", which.word());\n    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;\n    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }\n    Ok(sha) // knife: checked after the write' \
       main_is_reached_through_a_pull_request_only
 
 # DSG0 the control: a change to a comment only must leave every seat_worktree test green (R18)
