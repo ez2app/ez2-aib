@@ -1,0 +1,388 @@
+//! The records AI Dev Flow and AI Schedule both write and read (SPEC-ai-flow-plugin r27 17B,
+//! FLOW 1.3 做法 r2): one run, one cell's outcome, a step move, a span of time, usage, and the
+//! event names. One copy here so the two plugins never grow two shapes of the same thing.
+//!
+//! **Reading is lenient, writing is strict** (DEV-RULES R14: `/api/v1` only adds):
+//! - a field this build does not know is ignored, a missing optional field reads as `None`
+//!   (never as 0), and an enum value it does not know reads as `Unknown`;
+//! - `Unknown` is never written back (`skip_serializing`): writing it is an error, so a value
+//!   a newer build wrote is never overwritten by the word "Unknown". To keep someone else's
+//!   record, keep its original text, not this type;
+//! - a record with `v` above [`V`] still reads; [`newer`]-style checks let a page say
+//!   "written by a newer AIB".
+//!
+//! These types are for records and events only. A request that comes in over the API is read
+//! with its own type that refuses unknown keys (R29); never parse a request with these.
+//!
+//! Times are UTC RFC 3339 text written by [`utc_ms`] only: `YYYY-MM-DDTHH:MM:SS.mmmZ`, so two
+//! written times compare as text. A reader does not rely on that format to order them.
+
+use alloc::format;
+use alloc::string::String;
+use serde::{Deserialize, Serialize};
+
+/// The record version this build writes.
+pub const V: u32 = 1;
+
+fn v1() -> u32 {
+    1
+}
+
+/// A missing length is a span still running: empty, never 0.
+fn none_ms() -> Option<u64> {
+    None // the length of a span still running
+}
+
+/// Who opened a run: a task of AI Dev Flow, or a round of AI Schedule (its id is the
+/// schedule's id plus the planned time, SPEC-ai-schedule r4 section 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunKind {
+    Task,
+    Schedule,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunRef {
+    pub kind: RunKind,
+    pub id: String,
+}
+
+/// The three exits of a cell (spec 10.5): done, a named result, failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutcomeKind {
+    Ok,
+    Named,
+    Fail,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// A cell's outcome: its kind, and the named result or the failure's reason when there is one.
+/// A struct, not an enum with data, so an unknown kind that carries text still reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellOutcome {
+    pub t: OutcomeKind,
+    #[serde(default)]
+    pub c: Option<String>,
+}
+
+/// One step from a cell to the next (only added, never changed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepMove {
+    #[serde(default = "v1")]
+    pub v: u32,
+    pub run: RunRef,
+    /// The cells' fixed codes, not their display names.
+    pub from: String,
+    pub to: String,
+    pub ruleset: String,
+    pub ruleset_version: u32,
+    /// The ticket the move rests on, when there is one.
+    #[serde(default)]
+    pub ticket: Option<String>,
+    pub at: String,
+}
+
+/// The four kinds of time (spec 13, 15A: waiting for resources exists from the first day).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpanKind {
+    Work,
+    Wait,
+    Interrupted,
+    WaitResource,
+    #[serde(other, skip_serializing)] // a span kind a newer AIB wrote
+    Unknown,
+}
+
+/// One span of time. `end`, `ms` and `result` are empty while it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Span {
+    #[serde(default = "v1")]
+    pub v: u32,
+    pub run: RunRef,
+    pub cell: String,
+    pub who: String,
+    pub kind: SpanKind,
+    pub start: String,
+    #[serde(default)]
+    pub end: Option<String>,
+    #[serde(default = "none_ms")]
+    pub ms: Option<u64>,
+    /// Whether the length was reckoned across a restart (clock difference), not measured.
+    pub estimated: bool,
+    #[serde(default)]
+    pub result: Option<CellOutcome>,
+}
+
+/// What one seat used in a run; a number not known stays empty, never 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    #[serde(default = "v1")]
+    pub v: u32,
+    pub run: RunRef,
+    pub who: String,
+    #[serde(default)]
+    pub input_tokens: Option<u64>,
+    #[serde(default)]
+    pub output_tokens: Option<u64>,
+    /// Thousandths of a currency unit; which currency is decided with the usage limit (6.2.3).
+    #[serde(default)]
+    pub cost_milli: Option<u64>,
+}
+
+/// Written by a newer AIB than this one (`v` above [`V`]).
+pub fn newer(v: u32) -> bool {
+    v > V
+}
+
+/// Event type names. AI Schedule's are reserved here and not written by AI Dev Flow.
+pub mod event {
+    pub const PROJECT_CREATED: &str = "dev_flow.project.created";
+    pub const STEP_MOVED: &str = "dev_flow.step.moved";
+    pub const TICKET_FILED: &str = "dev_flow.ticket.filed";
+    pub const REVIEW_DONE: &str = "dev_flow.review.done";
+    pub const ASK: &str = "dev_flow.ask";
+    pub const RUN_STARTED: &str = "schedule.run.started";
+    pub const RUN_FINISHED: &str = "schedule.run.finished";
+    pub const RUN_SKIPPED: &str = "schedule.run.skipped";
+    pub const RUN_WAITING: &str = "schedule.run.waiting";
+    /// Every name above.
+    pub const ALL: [&str; 9] = [
+        PROJECT_CREATED,
+        STEP_MOVED,
+        TICKET_FILED,
+        REVIEW_DONE,
+        ASK,
+        RUN_STARTED,
+        RUN_FINISHED,
+        RUN_SKIPPED,
+        RUN_WAITING,
+    ];
+}
+
+/// The last millisecond [`utc_ms`] writes: 9999-12-31T23:59:59.999Z.
+pub const UTC_MS_MAX: i64 = 253_402_300_799_999;
+
+/// `unix_ms` as `YYYY-MM-DDTHH:MM:SS.mmmZ`. Before 1970 or after [`UTC_MS_MAX`] there is no
+/// such text: `None` (refused, not clamped). Pure arithmetic: the caller brings the clock.
+pub fn utc_ms(unix_ms: i64) -> Option<String> {
+    if !(0..=UTC_MS_MAX).contains(&unix_ms) {
+        return None;
+    }
+    let ms = unix_ms % 1000;
+    let secs = unix_ms / 1000;
+    let days = secs / 86_400;
+    let rest = secs % 86_400;
+    let (y, m, d) = civil_from_days(days);
+    Some(format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{ms:03}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    ))
+}
+
+/// Days since 1970-01-01 as (year, month, day), proleptic Gregorian (H. Hinnant's
+/// `civil_from_days`). Only called with `days >= 0`.
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::string::ToString;
+    use alloc::vec::Vec;
+
+    fn task(id: &str) -> RunRef {
+        RunRef {
+            kind: RunKind::Task,
+            id: id.to_string(),
+        }
+    }
+
+    fn span() -> Span {
+        Span {
+            v: V,
+            run: task("t-1"),
+            cell: "write".to_string(),
+            who: "seat-a".to_string(),
+            kind: SpanKind::Work,
+            start: utc_ms(1_709_210_096_789).unwrap(),
+            end: None,
+            ms: None,
+            estimated: false,
+            result: None,
+        }
+    }
+
+    // 1: every record written and read back is the same
+    #[test]
+    fn every_record_reads_back_as_written() {
+        let s = Span {
+            end: Some(utc_ms(1_709_210_100_000).unwrap()),
+            ms: Some(3211),
+            result: Some(CellOutcome {
+                t: OutcomeKind::Named,
+                c: Some("needs-update".to_string()),
+            }),
+            ..span()
+        };
+        let back: Span = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        let m = StepMove {
+            v: V,
+            run: task("t-1"),
+            from: "claim".to_string(),
+            to: "write".to_string(),
+            ruleset: "builtin:general".to_string(),
+            ruleset_version: 1,
+            ticket: Some("k-1".to_string()),
+            at: utc_ms(0).unwrap(),
+        };
+        let back: StepMove = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+        let u = Usage {
+            v: V,
+            run: task("t-1"),
+            who: "seat-a".to_string(),
+            input_tokens: Some(10),
+            output_tokens: None,
+            cost_milli: None,
+        };
+        let back: Usage = serde_json::from_str(&serde_json::to_string(&u).unwrap()).unwrap();
+        assert_eq!(back, u);
+    }
+
+    // 2: the plan's own check: AI Dev Flow writes a span, AI Schedule's reader reads it
+    #[test]
+    fn a_span_dev_flow_writes_reads_the_same_for_schedule() {
+        let text = serde_json::to_string(&span()).unwrap();
+        let read: Span = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.run.kind, RunKind::Task);
+        assert_eq!(read, span());
+    }
+
+    // 3: a field this build does not know is ignored
+    #[test]
+    fn an_unknown_field_is_ignored() {
+        let mut v: serde_json::Value = serde_json::to_value(span()).unwrap();
+        v["later_field"] = serde_json::json!({"x": 1});
+        let read: Span = serde_json::from_value(v).unwrap();
+        assert_eq!(read, span());
+    }
+
+    // 4: an enum value this build does not know reads as Unknown
+    #[test]
+    fn an_unknown_kind_reads_as_unknown() {
+        let mut v: serde_json::Value = serde_json::to_value(span()).unwrap();
+        v["kind"] = serde_json::json!("waiting_for_person");
+        v["run"]["kind"] = serde_json::json!("webhook");
+        let read: Span = serde_json::from_value(v).unwrap();
+        assert_eq!(read.kind, SpanKind::Unknown);
+        assert_eq!(read.run.kind, RunKind::Unknown);
+    }
+
+    // 5: a missing optional field reads as empty, not 0
+    #[test]
+    fn a_missing_optional_field_is_empty_not_zero() {
+        let mut v: serde_json::Value = serde_json::to_value(span()).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("end");
+        o.remove("ms");
+        o.remove("result");
+        let read: Span = serde_json::from_value(v).unwrap();
+        assert_eq!(read.end, None);
+        assert_eq!(read.ms, None);
+        assert_eq!(read.result, None);
+    }
+
+    // 6: event names are distinct and each belongs to one plugin
+    #[test]
+    fn event_names_are_distinct_and_prefixed() {
+        let mut seen: Vec<&str> = Vec::new();
+        for n in event::ALL {
+            assert!(
+                n.starts_with("dev_flow.") || n.starts_with("schedule."),
+                "reason: prefix {n}"
+            );
+            assert!(!seen.contains(&n), "reason: twice {n}");
+            seen.push(n);
+        }
+    }
+
+    // 7: what was read as Unknown is never written back
+    #[test]
+    fn unknown_is_never_written() {
+        let s = Span {
+            kind: SpanKind::Unknown,
+            ..span()
+        };
+        assert!(serde_json::to_string(&s).is_err(), "reason: unknown written");
+        let o = CellOutcome {
+            t: OutcomeKind::Unknown,
+            c: None,
+        };
+        assert!(serde_json::to_string(&o).is_err(), "reason: unknown written");
+    }
+
+    // 8: an unknown outcome kind that carries text still reads, its text kept
+    #[test]
+    fn an_unknown_outcome_with_text_reads() {
+        let o: CellOutcome =
+            serde_json::from_str(r#"{"t":"retry","c":"after 5 min"}"#).unwrap();
+        assert_eq!(o.t, OutcomeKind::Unknown);
+        assert_eq!(o.c.as_deref(), Some("after 5 min"));
+    }
+
+    // 9: a record from a newer AIB reads, and says so
+    #[test]
+    fn a_newer_record_reads_and_says_so() {
+        let mut v: serde_json::Value = serde_json::to_value(span()).unwrap();
+        v["v"] = serde_json::json!(2);
+        let read: Span = serde_json::from_value(v).unwrap();
+        assert!(newer(read.v), "reason: not newer");
+        assert!(!newer(span().v), "reason: own version newer");
+        let mut old: serde_json::Value = serde_json::to_value(span()).unwrap();
+        old.as_object_mut().unwrap().remove("v");
+        let read: Span = serde_json::from_value(old).unwrap();
+        assert_eq!(read.v, 1);
+    }
+
+    // 10: written times are Z with three digits of milliseconds, on known values
+    #[test]
+    fn utc_ms_writes_known_values() {
+        for (ms, want) in [
+            (0, "1970-01-01T00:00:00.000Z"),
+            (1_709_210_096_789, "2024-02-29T12:34:56.789Z"),
+            (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+            (4_107_542_400_000, "2100-03-01T00:00:00.000Z"),
+            (1_704_067_199_999, "2023-12-31T23:59:59.999Z"),
+            (UTC_MS_MAX, "9999-12-31T23:59:59.999Z"),
+        ] {
+            assert_eq!(utc_ms(ms).as_deref(), Some(want), "reason: value {ms}");
+        }
+    }
+
+    // 11: outside 1970..=9999 there is no text: refused, not clamped
+    #[test]
+    fn utc_ms_refuses_out_of_range() {
+        assert_eq!(utc_ms(-1), None, "reason: range below");
+        assert_eq!(utc_ms(UTC_MS_MAX + 1), None, "reason: range above");
+        assert_eq!(utc_ms(i64::MIN), None, "reason: range below");
+    }
+}

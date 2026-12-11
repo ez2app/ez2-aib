@@ -20,6 +20,7 @@ extern crate std;
 
 pub mod error;
 pub mod firstline;
+pub mod flowrec;
 pub mod ids;
 pub mod median;
 pub mod outcome;
