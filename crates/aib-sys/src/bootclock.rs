@@ -74,16 +74,25 @@ mod tests {
     #[test]
     #[allow(clippy::disallowed_methods)] // test pacing only
     fn the_boot_clock_reads_and_moves_in_milliseconds() {
+        // 3.1h knife-baseline (pro13, busy after a run of cargo): red once, green 3 of 3 alone.
+        // The real time is bracketed so a busy machine cannot fail it: `inner` runs from after
+        // `a` to before `b` (the clock moved at least that much), `outer` from before `a` to
+        // after `b` (at most that much). SLACK is one tick of the coarsest clock (Windows'
+        // interrupt time, ~15.6 ms) plus the rounding of two readings to whole ms.
+        const SLACK: u64 = 20;
+        let ms = |d: Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+        let t0 = Instant::now();
         let a = boot_ms().expect("reason: no_boot_clock");
-        let t = Instant::now();
+        let t1 = Instant::now();
         std::thread::sleep(Duration::from_millis(300));
+        let inner = ms(t1.elapsed());
         let b = boot_ms().expect("reason: no_boot_clock");
-        let real = u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let outer = ms(t0.elapsed());
         assert!(b >= a, "reason: went_back {a} {b}");
         let moved = b - a;
         assert!(
-            moved + 50 >= real && moved <= real + 1000,
-            "reason: not_milliseconds moved={moved} real={real}"
+            moved + SLACK >= inner && moved <= outer + SLACK,
+            "reason: not_milliseconds moved={moved} inner={inner} outer={outer}"
         );
     }
 }
