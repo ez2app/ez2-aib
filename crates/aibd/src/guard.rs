@@ -30,6 +30,8 @@ pub const SEATS: &str = "/api/v1/seats";
 pub const SEATS_OPEN: &str = "/api/v1/seats/open";
 /// S89-input: a person acts on a seat (only `seat_input` for now).
 pub const ACT: &str = "/api/v1/act";
+/// Any file the person drops on the page, its own bytes (SPEC-paste-any-file-39ac5-1211).
+pub const FILE: &str = crate::attach_file::ROUTE;
 /// S89-talk-2b: the contact center's reads (writes are act types).
 pub const CONTACTS: &str = "/api/v1/contacts";
 pub const FLOWS: &str = "/api/v1/flows";
@@ -127,6 +129,7 @@ pub const ROUTES: &[&str] = &[
     SEATS,
     SEATS_OPEN,
     ACT,
+    FILE,
     CONTACTS,
     FLOWS,
     VERSION,
@@ -657,7 +660,10 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     if path == PAIR_RECONFIRM && *req.method() == Method::POST {
         return Ok(Caller::Page(page));
     }
-    if !reads && path != PAIR_REVOKE && path != ACT {
+    // any file (afb95 REVIEW-spec-paste-any-file Q1): its bytes to `POST /api/v1/file`; the
+    // handler refuses a carried pairing and a user folder's page again
+    let file = path == FILE && *req.method() == Method::POST;
+    if !reads && path != PAIR_REVOKE && path != ACT && !file {
         return Err((
             ErrorCode::PageWriteNotAllowed,
             "the page credential can only read for now",

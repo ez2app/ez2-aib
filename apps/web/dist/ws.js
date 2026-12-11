@@ -6502,7 +6502,7 @@
   }
   // ---------- 對話工具:📸 截圖 + 標註 / 🎨 取色 / ↑ 送出紀錄 / ☆ 收藏(519d0 SPEC-web-capture-history-fav r0,Andy 13:0x;頁面提案 IFACE-chat-tools-page-1a93b-1121,aibd 實際形狀 a9136 IFACE-chat-tools-aibd-a9136-1121 r1:讀寫都是 act)----------
   // 存放都在 aibd(換電腦、換瀏覽器都在);aibd 還沒有對應 act ⇒ 只在本頁有效(不寫瀏覽器儲存),工具列寫一句
-  const CT = { att: [], txt: [], txtOpen: -1, hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favNewTag: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', favCat: 'all', favCats: ['常用指令', '對話筆記'], favCatMgr: false, favCatNew: '', favCatEdit: '', favCatEditVal: '', favCatConf: '', colors: [], pick: null, note: '' };
+  const CT = { att: [], txt: [], fil: [], txtOpen: -1, hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favNewTag: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', favCat: 'all', favCats: ['常用指令', '對話筆記'], favCatMgr: false, favCatNew: '', favCatEdit: '', favCatEditVal: '', favCatConf: '', colors: [], pick: null, note: '' };
   // 5b560 12-09(Andy「收藏升級或重開就不見」):自訂分類清單整份交 aibd(fav_cats_set,開收藏時 fav_cats_get 讀回);沒有這兩個 act ⇒ 照舊只在本頁
   const saveFavCats = () => { if (ctHas('fav_cats_set')) act('fav_cats_set', { cats: (CT.favCats || []).slice(0, 50) }).catch((e) => say(errText(e), 'err')); };
   const allFavCats = () => { const s = new Set(CT.favCats || []); for (const f of CT.favs || []) if (f && f.tag) s.add(String(f.tag).trim()); return [...s].filter(Boolean); };
@@ -6693,7 +6693,7 @@
     const miss = ['send_history_list', 'fav_add', 'fav_edit', 'fav_move', 'fav_cats_set', 'screen_capture'].filter((t) => !ctHas(t)); // 收藏的每一種寫法都存得進 aibd 才拿掉「還不會保存」
     const pop = CT.histOpen ? ctHistHtml() : CT.favOpen ? ctFavHtml() : '';
     const row = inRow ? '' : `<div class="rowb ctrow">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}<span class="tabw tabr"><button type="button" class="bt tab tfav${CT.favOpen ? ' on' : ''}" data-ct="fav" aria-expanded="${!!CT.favOpen}" title="向上打開收藏清單">指令 ${typeof chvSpan === 'function' ? chvSpan(!CT.favOpen) : ''}</button></span></div>`;
-    return `<div class="ctw">${pop}${row}${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}${txtChips()}<span class="cth">${CT.att.length ? '點縮圖放大 · ✎ 標註 · ' : ''}送出時一起交給這一席(${CT.txt.length ? '圖和長文合計' : ''}最多 4 個)</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
+    return `<div class="ctw">${pop}${row}${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length || (CT.fil || []).length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}${txtChips()}${(CT.fil || []).length ? filChips() : ''}<span class="cth">${CT.att.length ? '點縮圖放大 · ✎ 標註 · ' : ''}送出時一起交給這一席(${CT.txt.length || (CT.fil || []).length ? '圖、長文、檔案合計' : ''}最多 4 個)</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
   }
   // B42(9ad07 NOTE-long-paste 12-07,Andy「多字變成文件檔?」):貼上超過 8 KB 或 200 行、或拖進 .txt / .md / .html ⇒ 不放進輸入框,
   // 改成附件塊(可展開、可拿掉);送出時經 aibd text_put 存起來(001c4 DESIGN-b42-long-paste r0:拷進那一席的 附件/,檔名由 aibd 起),
@@ -6708,7 +6708,7 @@
   const txtOk = (kind) => ctHas('text_put') && kind === 'seat' && !(S.cinbAns && S.cinbAns.seat === S.mode);
   function txtAdd(text, name) {
     text = String(text).replace(/\u0000/g, '');
-    if (CT.att.length + CT.txt.length >= ATT_MAX) { CT.note = '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個'; return false; }
+    if (CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) { CT.note = '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個'; return false; }
     const bytes = u8len(text);
     if (bytes > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return false; }
     const head = text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' / ').slice(0, 60);
@@ -7096,7 +7096,7 @@
     const all = attImgs(files); if (!all.length) return false;
     const why = [], say1 = (t) => { if (!why.includes(t)) why.push(t); CT.note = why.join(' · '); };
     const good = all.filter((f) => { if (!ATT_OK.test(f.type)) { say1('只收 png / jpg / webp / gif'); return false; } if (f.size > ATT_BYTES) { say1('圖太大(超過 12 MB)'); return false; } return true; });
-    const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length); if (good.length > room) say1('附件一次最多 4 個(圖和長文合計),先送出或拿掉一個');
+    const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length - (CT.fil || []).length); if (good.length > room) say1('附件一次最多 4 個(圖和長文合計),先送出或拿掉一個');
     const items = good.slice(0, room).map((f) => ({ id: '', thumb: '', full: '', busy: true, f }));
     if (!why.length) CT.note = '';
     CT.att.push(...items); render();
@@ -7120,6 +7120,58 @@
     if (CT.att.some((a) => a.busy)) return '圖還在存,等一下再送';
     if (S.cinbAns && S.cinbAns.seat === S.mode) return '回信這條路還不帶圖:這封沒送,縮圖留著;只回字就按 × 拿掉縮圖';
     if (CT.att.some((a) => !a.id)) return ctHas('media_put') ? '有一張圖沒存進 AIB:按 × 拿掉再貼一次' : '這一版 AIB 還收不了圖:這封沒送,縮圖留著';
+    return '';
+  }
+  // 任何檔(5b560 轉 Andy 12-11 08:44「應該要容納所有的檔,至少貼進去要自動轉成路徑」;SPEC-paste-any-file-39ac5-1211,afb95 REVIEW 0M 3L 3N):
+  // 圖照走縮圖、≤ 2 MB 的文字檔照走長文,其他檔一放進來就把原檔傳給 AIB(POST /api/v1/file,一次傳一個、有進度、× 取消);
+  // 送出時 AIB 搬進那一席的 附件/,訊息只多一行路徑和檔名,內容不進對話。頁面不預覽、不開檔、不做可點開的連結
+  const FILE_MAX = 1024 * 1024 * 1024;
+  const fileOk = (kind) => { const c = S.version && S.version.capabilities; return !!(c && Array.isArray(c.routes) && c.routes.includes('/api/v1/file')) && kind === 'seat' && !(S.cinbAns && S.cinbAns.seat === S.mode); };
+  const attCount = () => CT.att.length + CT.txt.length + CT.fil.length;
+  const sizeFmt = (b) => (b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB');
+  const FILE_ERR = { too_large: '超過 1 GB,AIB 收不了', disk_full: '這台電腦空間不夠(要留 10 GB),沒存', uploads_busy: 'AIB 同時只收兩個檔,等前面的傳完再放一次', upload_stalled: '傳到一半停了 30 秒,沒存;再放一次', upload_too_slow: '傳超過 30 分鐘,沒存;再放一次', page_only: '只有 AIB 內建的頁面能附檔', length_required: '瀏覽器沒說檔案多大,AIB 不收', chunked_refused: '瀏覽器沒說檔案多大,AIB 不收', short_body: '沒傳完整,沒存;再放一次', empty: '空的檔案,沒存' };
+  const FILE_SEND_ERR = { file_expired: '有個檔在 AIB 放太久已清掉,整封沒送;按 × 拿掉再放一次', file_changed: '有個檔在 AIB 裡被改過,整封沒送;按 × 拿掉再放一次', seat_takes_no_files: '主機席、網站席不收檔案,整封沒送;按 × 拿掉檔案再送' };
+  function fileAdd(list, kind) {
+    const all = [...(list || [])]; if (!all.length) return false;
+    if (!fileOk(kind)) { CT.note = '檔案只能放在單一席的對話裡(這一版 AIB 要支援才行)'; render(); return true; }
+    const why = [];
+    for (const f of all) {
+      if (attCount() >= ATT_MAX) { why.push('附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個'); break; }
+      if (!f.size && !f.type) { why.push('資料夾(或 .app)不能直接放;請先壓成 zip 再拖'); continue; }
+      if (!f.size) { why.push('「' + f.name + '」是空的檔案,沒附上'); continue; }
+      if (f.size > FILE_MAX) { why.push('「' + f.name + '」超過 1 GB,AIB 收不了'); continue; }
+      CT.fil.push({ f, name: String(f.name || '檔案'), size: f.size, id: '', kind: '', risky: false, busy: true, pct: 0, xhr: null, err: '' });
+    }
+    CT.note = why.join(' · '); render(); filePump(); return true;
+  }
+  // 一個頁面一次傳一個(AIB 整台最多同時兩個)
+  function filePump() {
+    if (CT.fil.some((x) => x.xhr)) return;
+    const it = CT.fil.find((x) => x.busy && !x.xhr); if (!it) return;
+    const x = new XMLHttpRequest(); it.xhr = x;
+    x.open('POST', '/api/v1/file');
+    const t = token(); if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
+    x.setRequestHeader('X-AIB-File-Name', encodeURIComponent(it.name));
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    let last = 0;
+    x.upload.onprogress = (e) => { if (!e.lengthComputable || !e.total) return; it.pct = Math.floor((e.loaded * 100) / e.total); const now = Date.now(); if (now - last > 400) { last = now; render(); } };
+    const end = (err) => { if (it.xhr !== x) return; it.xhr = null; it.busy = false; delete it.f; it.err = err; render(); filePump(); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch (er) { j = {}; } if (x.status === 201 && j && j.file_id) { it.id = String(j.file_id); it.kind = String(j.kind || ''); it.risky = !!j.risky; end(''); } else end(FILE_ERR[j && j.code] || '沒存進 AIB(' + ((j && j.code) || x.status) + ')'); };
+    x.onerror = () => end('連不上 AIB,沒存;再放一次');
+    x.send(it.f);
+  }
+  // × :傳到一半就中斷(AIB 把沒傳完的刪掉)
+  function fileX(k) { const it = CT.fil[k]; if (!it) return; const x = it.xhr; it.xhr = null; CT.fil.splice(k, 1); if (x) x.abort(); render(); filePump(); }
+  function filChips() {
+    return CT.fil.map((x, k) => `<span class="atc atct atcf"><span aria-hidden="true">📎</span><b title="${esc(x.name)}">${esc(x.name.length > 40 ? x.name.slice(0, 39) + '…' : x.name)}</b> · ${sizeFmt(x.size)}${x.busy ? ` · 傳送中 ${x.pct}%` : x.err ? ` · <span class="atfe">${esc(x.err)}</span>` : x.kind ? ' · ' + esc(x.kind) : ''}${x.risky ? ' · <span class="atfr">⚠ 可執行檔,只存不開</span>' : ''}<button type="button" class="ghx" data-filx="${k}" aria-label="拿掉這個檔">×</button></span>`).join('');
+  }
+  // 送出前看檔案:回一句擋下的話(整封不送,字和附件都留著),沒事回 ''
+  function fileBlock(kind) {
+    if (!CT.fil.length) return '';
+    if (kind !== 'seat') return '檔案現在只能在單席對話送:這封沒送,檔案留著;只送字就按 × 拿掉檔案';
+    if (S.cinbAns && S.cinbAns.seat === S.mode) return '回信這條路還不帶檔案:這封沒送,檔案留著;只回字就按 × 拿掉檔案';
+    if (CT.fil.some((x) => x.busy)) return '檔案還在傳,傳完再送';
+    if (CT.fil.some((x) => !x.id)) return '有一個檔沒存進 AIB:按 × 拿掉再放一次';
     return '';
   }
   function attBig(k) {
@@ -7295,7 +7347,7 @@
     if (ctHas('media_put')) {
       try {
         const r = await act('media_put', { png_base64: annB64(c) }); if (!r || !r.media_id) throw new Error('AIB 沒回圖');
-        if (ANN.slot == null && CT.att.length + CT.txt.length >= ATT_MAX) { btn.disabled = false; btn.textContent = '送進對話'; annSay(CT.txt.length ? '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個' : '一次最多 4 張,先送出或拿掉一張', true); return; }
+        if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) { btn.disabled = false; btn.textContent = '送進對話'; annSay(CT.txt.length ? '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個' : '一次最多 4 張,先送出或拿掉一張', true); return; }
         const t = document.createElement('canvas'), k = Math.min(1, 96 / Math.max(c.width, c.height)); t.width = Math.max(1, Math.round(c.width * k)); t.height = Math.max(1, Math.round(c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
         const item = { id: String(r.media_id), thumb: t.toDataURL('image/png'), full: c.toDataURL('image/png') };
         if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);
@@ -13753,11 +13805,11 @@
   async function sendSeat(seatId, text) {
     waitMark(seatId, text, false); render();
     let r;
-    let tids; try { if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
+    let tids; try { if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
-    const sent = CT.att.slice(), sentT = CT.txt.slice(), media = sent.map((a) => a.id).concat(tids); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
-    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; throw e; }
-    if (media.length) { CT.att = CT.att.filter((a) => !sent.includes(a)); CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1; CT.note = ''; } // 送成功才清:只清這次送出的(送出途中再貼的留著,afb95 #964 L1)
+    const sent = CT.att.slice(), sentT = CT.txt.slice(), sentF = (CT.fil || []).slice(), media = sent.map((a) => a.id).concat(tids, sentF.map((f) => ({ file: f.id, name: f.name }))); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
+    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; throw e; }
+    if (media.length) { CT.att = CT.att.filter((a) => !sent.includes(a)); CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1; if (CT.fil) CT.fil = CT.fil.filter((x) => !sentF.includes(x)); CT.note = ''; } // 送成功才清:只清這次送出的(送出途中再貼的留著,afb95 #964 L1)
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';
   }
@@ -13897,10 +13949,11 @@
       else CT.note = kind === 'seat' && !ctHas('text_put') ? '太長(超過 32 KB),這一版 AIB 一次收不了;請拆短一點分幾次送' : '太長(超過 32 KB),AIB 一次收不了;請到單席對話送,會自動改成附件';
       return render();
     }
-    const text = typed || (kind === 'seat' && (CT.att.length || CT.txt.length) ? (CT.txt.length ? '(附件)' : '(附圖)') : '');
+    const text = typed || (kind === 'seat' && (CT.att.length || CT.txt.length || CT.fil.length) ? (CT.fil.length || CT.txt.length ? '(附件)' : '(附圖)') : '');
     if (!text || S.sending) return;
     if ((kind === 'shared' || kind === 'node') && typeof carryBlocked === 'function') { S.drafts[kind] = i ? i.value : ''; if (carryBlocked(kind).length) return render(); }
     { const why = attBlock(kind); if (why) { CT.note = why; return render(); } } // 圖:整封不送,字(輸入時已存進 S.drafts)和縮圖都留著
+    { const why = fileBlock(kind); if (why) { CT.note = why; return render(); } } // 任何檔:還在傳、沒存進 AIB、不是單席 ⇒ 整封不送,字和檔都留著
     if (CT.txt.length && kind !== 'seat') { CT.note = '長文附件先只能送給單一席(在那一席的對話裡送);這次只送字,附件先留著'; render(); }
     S.sending = true; render();
     try {
@@ -14433,6 +14486,7 @@
     const ate = x.closest('[data-attedit]'); if (ate) { const k = Number(ate.dataset.attedit), a = CT.att[k]; if (a) { const im = new Image(); im.onload = () => annBuild(im, false, k); im.src = a.full || a.thumb; } return; }
     const atb = x.closest('[data-attbig]'); if (atb) return attBig(Number(atb.dataset.attbig));
     const atx = x.closest('[data-attx]'); if (atx) { CT.att.splice(Number(atx.dataset.attx), 1); return render(); }
+    const flx = x.closest('[data-filx]'); if (flx) { fileX(Number(flx.dataset.filx)); CT.note = ''; return; }
     const txx = x.closest('[data-txtx]'); if (txx) { CT.txt.splice(Number(txx.dataset.txtx), 1); CT.txtOpen = -1; CT.note = ''; return render(); }
     const txo = x.closest('[data-txtopen]'); if (txo) { const k = Number(txo.dataset.txtopen); CT.txtOpen = CT.txtOpen === k ? -1 : k; return render(); }
     const ctb = x.closest('[data-ct]'); if (ctb) { const k = ctb.dataset.ct; CT.note = ''; if (k === 'shot') return ctShot(); if (k === 'permopen') return ctPermOpen(); if (k === 'pick') return ctPick(); if (k === 'file') return ctFile(); if (k === 'fav') { CT.favOpen = !CT.favOpen; CT.favConf = null; if (CT.favOpen) { CT.histOpen = false; ctFavLoad(); } return render(); } }
@@ -14616,7 +14670,9 @@
   // 貼上 / 拖入圖 ⇒ 縮圖(attAdd);字照常貼。四個訊息框都是 #inp(attBox),同一支處理
   el.addEventListener('paste', (e) => {
     if (!attBox(e.target) || !e.clipboardData) return;
-    const fs = attImgs([...e.clipboardData.items].filter((it) => it.kind === 'file').map((it) => it.getAsFile()));
+    const all = [...e.clipboardData.items].filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+    const fs = attImgs(all), rest = all.filter((f) => !fs.includes(f));
+    if (rest.length && typeof fileOk === 'function' && fileOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts[S.mode] = e.target.value; if (fs.length) attAdd(fs); fileAdd(rest, sendKindOf(e.target)); return; }
     if (fs.length) { e.preventDefault(); attAdd(fs); return; }
     const t = e.clipboardData.getData('text/plain'); // B42:長文不進輸入框,改成附件
     if (t && pasteBig(t) && txtOk(sendKindOf(e.target))) { e.preventDefault(); S.drafts[S.mode] = e.target.value; if (!txtAdd(t, '')) CT.note += '(剪貼簿裡的內容還在)'; render(); }
@@ -14625,8 +14681,18 @@
   el.addEventListener('dragover', (e) => { if (attBox(e.target) && e.dataTransfer && [...e.dataTransfer.items].some((it) => it.kind === 'file')) e.preventDefault(); });
   el.addEventListener('drop', (e) => {
     if (!attBox(e.target) || !e.dataTransfer) return;
-    const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs); return; }
-    const d = [...e.dataTransfer.files].find((x) => TXT_FILE.test(x.name || '')); if (!d || !txtOk(sendKindOf(e.target))) return;
+    const all = [...e.dataTransfer.files], fs = attImgs(all), kind = sendKindOf(e.target);
+    // 任何檔:圖照走縮圖,≤ 2 MB 的文字檔照走長文,其他(影片、PDF、zip…)傳給 AIB 存成路徑
+    if (typeof fileOk === 'function' && fileOk(kind) && all.some((f) => !fs.includes(f))) {
+      e.preventDefault(); S.drafts[S.mode] = e.target.value; dropHintOff();
+      const asText = all.filter((f) => !fs.includes(f) && TXT_FILE.test(f.name || '') && f.size <= PASTE_MAX && txtOk(kind));
+      if (fs.length) attAdd(fs);
+      for (const d of asText) d.text().then((t) => { txtAdd(t, d.name); render(); }, () => { CT.note = '這個檔讀不出來,沒有附上'; render(); });
+      fileAdd(all.filter((f) => !fs.includes(f) && !asText.includes(f)), kind);
+      return;
+    }
+    if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs); return; }
+    const d = all.find((x) => TXT_FILE.test(x.name || '')); if (!d || !txtOk(sendKindOf(e.target))) return;
     e.preventDefault(); S.drafts[S.mode] = e.target.value; dropHintOff();
     if (d.size > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return render(); }
     d.text().then((t) => { txtAdd(t, d.name); render(); }, () => { CT.note = '這個檔讀不出來,沒有附上'; render(); });
@@ -14637,6 +14703,7 @@
     if (typeof sshkDropOk === 'function' && sshkDropOk(e)) return ''; // 站卡 SSH 金鑰的貼上框:收 .pub(私鑰在 drop 裡就擋)
     const inp = e.target && e.target.id === 'inp' ? e.target : null;
     if (!inp) return '這裡不能放檔案;要附圖請拖到對話的輸入框';
+    if (typeof fileOk === 'function' && fileOk(sendKindOf(inp))) return ''; // 單席對話收任何檔(放下時再分圖、長文、檔案)
     const fs1 = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length ? [...e.dataTransfer.files] : null; // 放下時才有檔名
     const its = fs1 ? fs1.map((f) => ({ type: f.type || '', name: f.name || '' })) : [...((e.dataTransfer && e.dataTransfer.items) || [])].filter((it) => it.kind === 'file').map((it) => ({ type: it.type || '', name: '' }));
     if (its.some((x) => /^image\//.test(x.type))) return '';

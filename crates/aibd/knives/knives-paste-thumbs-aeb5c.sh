@@ -15,7 +15,7 @@ k apps/web/dist/ws.js '${needsHtml()}${chatTools()}<div class="send"><textarea c
 # P3 貼上又先跳標註大窗(紅在 att_paste_not_to_thumbs)
 k apps/web/dist/ws.js $'    if (fs.length) { e.preventDefault(); attAdd(fs); return; }\n    const t = e.clipboardData.getData' $'    if (fs.length) { e.preventDefault(); annOpen(fs[0], false); return; }\n    const t = e.clipboardData.getData'
 # P4 拖入多張只收一張(紅在 att_drop_not_to_thumbs)
-k apps/web/dist/ws.js 'const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs); return; }' 'const fs = attImgs(e.dataTransfer.files); if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs.slice(0, 1)); return; }'
+k apps/web/dist/ws.js '    if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs); return; }' '    if (fs.length) { e.preventDefault(); dropHintOff(); attAdd(fs.slice(0, 1)); return; }'
 # P5 唯讀(匯入信)的框也收圖(紅在 att_paste_on_disabled_box)
 k apps/web/dist/ws.js $'t.tagName === \'TEXTAREA\' && !t.disabled);' $'t.tagName === \'TEXTAREA\');'
 # P6 什麼圖都收(svg / bmp)(紅在 att_type_whitelist)
@@ -23,7 +23,7 @@ k apps/web/dist/ws.js 'const ATT_OK = /^image\/(png|jpeg|webp|gif)$/,' 'const AT
 # P7 超過 12 MB 也收(紅在 att_size_12mb)
 k apps/web/dist/ws.js 'if (f.size > ATT_BYTES) {' 'if (f.size > ATT_BYTES * 2) {'
 # P8 收到第 5 張(紅在 att_max_4)
-k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length);' 'const room = Math.max(0, ATT_MAX + 1 - CT.att.length - CT.txt.length);'
+k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length - (CT.fil || []).length);' 'const room = Math.max(0, ATT_MAX + 1 - CT.att.length - CT.txt.length - (CT.fil || []).length);'
 # P9 送出不先看附圖(紅在 att_send_not_gated)
 k apps/web/dist/ws.js '    { const why = attBlock(kind); if (why) { CT.note = why; return render(); } }' ''
 # P10 共同對話帶縮圖照送(圖丟了)(紅在 att_block_not_seat)
@@ -53,4 +53,4 @@ k apps/web/dist/ws.js $'return c === \'too_large\' ?' $'return c === \'too_big\'
 # P22 標註後太大講不清楚(紅在 att_err_annotated_too_large)
 k apps/web/dist/ws.js 'annSay(attErr(e, true), true)' $'annSay(\'存圖失敗:\' + errText(e), true)'
 # P23 長文附件(B42)不算進 4 個(紅在 att_max_counts_text)
-k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length);' 'const room = Math.max(0, ATT_MAX - CT.att.length);'
+k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length - (CT.fil || []).length);' 'const room = Math.max(0, ATT_MAX - CT.att.length);'

@@ -121,9 +121,9 @@ pub fn media_dir(data: &Path) -> PathBuf {
 /// renamed (measured on andywin 12-08), but a junction already on the way is not held and can be
 /// pointed elsewhere (afb95 REVIEW-pr965-e866a3fcf4 L1): there the final-path checks are the wall.
 /// The same for 附件 (long texts, 18992 REVIEW #971 M1) as for 附圖.
-struct AttachDir {
+pub(crate) struct AttachDir {
     /// `<seat folder>/<name>`: the paths the seat is told.
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     #[cfg(unix)]
     fd: std::os::fd::OwnedFd,
     /// The seat's folder and 附圖, held; 附圖's final path.
@@ -252,6 +252,274 @@ impl AttachDir {
     #[cfg(windows)]
     fn is_mine(&self, f: &std::fs::File, name: &str) -> bool {
         aib_sys::fileid::final_path(f).is_ok_and(|p| p == win::child(&self.held.2, name))
+    }
+}
+
+/// The identity of an open file: device and inode (Unix), volume and file id (Windows).
+#[cfg(unix)]
+type Ident = (u64, u64);
+#[cfg(windows)]
+type Ident = aib_sys::fileid::FileId;
+
+/// A file waiting in aibd's own `files/` (any file the page sent, SPEC-paste-any-file), held open
+/// and never through a link.
+pub(crate) struct FileOut {
+    file: std::fs::File,
+    #[cfg(unix)]
+    dir: std::os::fd::OwnedFd,
+    #[cfg(unix)]
+    name: std::ffi::CString,
+    #[cfg(windows)]
+    path: PathBuf,
+    ident: Ident,
+}
+
+impl FileOut {
+    /// `<files>/<id>`, opened without following a link.
+    pub(crate) fn open(files: &Path, id: &str) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use nix::fcntl::{openat, OFlag};
+            use nix::sys::stat::Mode;
+            use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+            let dir: std::os::fd::OwnedFd = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_DIRECTORY)
+                .open(files)?
+                .into();
+            let fd = openat(
+                &dir,
+                id,
+                OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )?;
+            let file = std::fs::File::from(fd);
+            let m = file.metadata()?;
+            Ok(Self {
+                ident: (m.dev(), m.ino()),
+                file,
+                dir,
+                name: std::ffi::CString::new(id).map_err(std::io::Error::other)?,
+            })
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let path = files.join(id);
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(win::OPEN_REPARSE_POINT)
+                .open(&path)?;
+            if file.metadata()?.file_type().is_symlink() {
+                return Err(std::io::Error::other("a link"));
+            }
+            let ident = aib_sys::fileid::of(&path, false)?;
+            Ok(Self { file, path, ident })
+        }
+    }
+
+    /// A plain file of `bytes` bytes with this one name (afb95 L1: one linked from elsewhere
+    /// beforehand would change with it).
+    pub(crate) fn one_plain_file_of(&self, bytes: u64) -> bool {
+        let Ok(m) = self.file.metadata() else {
+            return false;
+        };
+        #[cfg(unix)]
+        let one = {
+            use std::os::unix::fs::MetadataExt;
+            m.nlink() == 1
+        };
+        #[cfg(windows)]
+        let one = aib_sys::attachfile::links(&self.file).is_ok_and(|n| n == 1);
+        m.is_file() && !m.file_type().is_symlink() && m.len() == bytes && one
+    }
+}
+
+/// Move `from_dir/from` to `to_dir/to`, never over a file there (a file given back to aibd).
+pub(crate) fn move_file_no_replace(
+    from_dir: &Path,
+    from: &str,
+    to_dir: &Path,
+    to: &str,
+) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let open = |d: &Path| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_DIRECTORY)
+                .open(d)
+        };
+        let (a, b) = (open(from_dir)?, open(to_dir)?);
+        let (f, t) = (
+            std::ffi::CString::new(from).map_err(std::io::Error::other)?,
+            std::ffi::CString::new(to).map_err(std::io::Error::other)?,
+        );
+        aib_sys::attachfile::move_no_replace(a.as_fd(), &f, b.as_fd(), &t)
+    }
+    #[cfg(windows)]
+    {
+        aib_sys::attachfile::move_no_replace(&from_dir.join(from), &to_dir.join(to))
+    }
+}
+
+impl AttachDir {
+    /// The seat's `附件/` for files, its `.gitignore` made when it is not there (left as it is
+    /// when it is; afb95 N1).
+    pub(crate) fn open_for_files(seat_dir: &Path) -> std::io::Result<Self> {
+        let d = Self::open(seat_dir, TEXT_DIR)?;
+        match d.write_new(".gitignore", IGNORE_ALL.as_bytes()) {
+            Ok(()) => Ok(d),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(d),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Move `src` in as `name`, never over a file there (`AlreadyExists`); to another disk it is
+    /// copied into a new file and the kept one taken away. `true`: copied.
+    pub(crate) fn move_in(&self, src: &FileOut, name: &str) -> std::io::Result<bool> {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsFd;
+            let to = std::ffi::CString::new(name).map_err(std::io::Error::other)?;
+            match aib_sys::attachfile::move_no_replace(
+                src.dir.as_fd(),
+                &src.name,
+                self.fd.as_fd(),
+                &to,
+            ) {
+                Ok(()) => Ok(false),
+                Err(e) if e.raw_os_error() == Some(nix::libc::EXDEV) => {
+                    use nix::fcntl::OFlag;
+                    use nix::sys::stat::Mode;
+                    let create = OFlag::O_EXCL
+                        | OFlag::O_CREAT
+                        | OFlag::O_WRONLY
+                        | OFlag::O_NOFOLLOW
+                        | OFlag::O_CLOEXEC;
+                    let fd =
+                        nix::fcntl::openat(&self.fd, name, create, Mode::S_IRUSR | Mode::S_IWUSR)?;
+                    let mut out = std::fs::File::from(fd);
+                    std::io::copy(&mut &src.file, &mut out)?;
+                    out.sync_all()?;
+                    nix::unistd::unlinkat(
+                        &src.dir,
+                        src.name.as_c_str(),
+                        nix::unistd::UnlinkatFlags::NoRemoveDir,
+                    )?;
+                    Ok(true)
+                }
+                Err(e) => Err(e),
+            }
+        }
+        #[cfg(windows)]
+        {
+            match aib_sys::attachfile::move_no_replace(&src.path, &self.dir.join(name)) {
+                Ok(()) => Ok(false),
+                Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+                    use std::os::windows::fs::OpenOptionsExt;
+                    let mut out = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .access_mode(win::GENERIC_WRITE | win::DELETE)
+                        .custom_flags(win::OPEN_REPARSE_POINT)
+                        .open(self.dir.join(name))?;
+                    if !self.is_mine(&out, name) {
+                        let _ = aib_sys::fileid::remove_open(&out);
+                        return Err(std::io::Error::other("not under 附件"));
+                    }
+                    std::io::copy(&mut &src.file, &mut out)?;
+                    out.sync_all()?;
+                    std::fs::remove_file(&src.path)?;
+                    Ok(true)
+                }
+                Err(e) => Err(e),
+            }
+        }
+    }
+
+    /// `name`, just moved in from `src`: a plain file with one name, the same file when it was
+    /// moved (not copied), made 0600. Opened for reading, never through a link.
+    pub(crate) fn open_moved(
+        &self,
+        name: &str,
+        src: &FileOut,
+        copied: bool,
+    ) -> std::io::Result<std::fs::File> {
+        #[cfg(unix)]
+        {
+            use nix::fcntl::{openat, OFlag};
+            use nix::sys::stat::Mode;
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let fd = openat(
+                &self.fd,
+                name,
+                OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )?;
+            let f = std::fs::File::from(fd);
+            let m = f.metadata()?;
+            if !m.is_file() || m.nlink() != 1 || (!copied && (m.dev(), m.ino()) != src.ident) {
+                return Err(std::io::Error::other("not the file taken"));
+            }
+            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            Ok(f)
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let p = self.dir.join(name);
+            let f = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(win::OPEN_REPARSE_POINT)
+                .open(&p)?;
+            let m = f.metadata()?;
+            let same = copied || aib_sys::fileid::of(&p, false).is_ok_and(|i| i == src.ident);
+            if !m.is_file()
+                || m.file_type().is_symlink()
+                || !self.is_mine(&f, name)
+                || !aib_sys::attachfile::links(&f).is_ok_and(|n| n == 1)
+                || !same
+            {
+                return Err(std::io::Error::other("not the file taken"));
+            }
+            Ok(f)
+        }
+    }
+
+    /// Mark `name` (open as `f`) as downloaded: the system asks before it is opened (a hint).
+    pub(crate) fn mark(&self, f: &std::fs::File, name: &str, now_secs: u64) {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = name;
+            let _ = aib_sys::attachfile::mark_downloaded(f, now_secs);
+        }
+        #[cfg(windows)]
+        {
+            let _ = (f, now_secs);
+            let _ = std::fs::write(
+                self.dir.join(format!("{name}:Zone.Identifier")),
+                "[ZoneTransfer]\r\nZoneId=3\r\n",
+            );
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            let _ = (f, name, now_secs);
+        }
+    }
+
+    /// Take `name` away again (it is not the file aibd took).
+    pub(crate) fn take_away(&self, name: &str) {
+        #[cfg(unix)]
+        {
+            let _ = nix::unistd::unlinkat(&self.fd, name, nix::unistd::UnlinkatFlags::NoRemoveDir);
+        }
+        #[cfg(windows)]
+        {
+            let _ = std::fs::remove_file(self.dir.join(name));
+        }
     }
 }
 

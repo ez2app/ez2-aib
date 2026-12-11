@@ -1595,6 +1595,9 @@ label.rvr{cursor:pointer}
 .attbig{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
 .attbig img{max-width:92vw;max-height:90vh;border-radius:6px;box-shadow:0 8px 40px rgba(0,0,0,.6)}
 .atct{gap:5px;padding:2px 4px 2px 6px;max-width:100%}
+.atcf b{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atfe{color:var(--red,#e5534b)}
+.atfr{color:var(--gold)}
 .atxh{color:var(--dim);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .atxo{font-size:12px;color:var(--gold)}
 .atxp{max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.5;color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:6px 8px;margin:6px 0 0}

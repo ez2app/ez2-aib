@@ -106,14 +106,14 @@ pub fn router(state: AppState, guard_cfg: Arc<GuardConfig>) -> Router {
 /// never mounted).
 pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
     use guard::{
-        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DOC, EVENTS, EVENTS_STREAM, FLOWS,
-        GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN, NODE_ASSIGNMENTS, NODE_PREVIEW_TREE,
-        NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE, PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT,
-        PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM, PAIR_REISSUE, PAIR_REVOKE,
-        PAIR_STATUS, PERSONAS, PREFS, PREVIEW, PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP,
-        PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE,
-        SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT, SESSION_POLICY, SLOTS,
-        THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
+        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DOC, EVENTS, EVENTS_STREAM, FILE,
+        FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN, NODE_ASSIGNMENTS,
+        NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE, PAIR_CODES,
+        PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
+        PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PREFS, PREVIEW, PREVIEW_DRYRUN,
+        PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN,
+        SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT,
+        SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -130,6 +130,11 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
             .layer(axum::extract::DefaultBodyLimit::max(
                 crate::media::ACT_BODY_MAX,
             ))
+            .fallback(nope),
+        // SPEC-paste-any-file: a file's own bytes, streamed; the route counts them itself (at
+        // most 1 GiB, Content-Length a must), so only it has no body limit
+        FILE => post(crate::attach_file::put)
+            .layer(axum::extract::DefaultBodyLimit::disable())
             .fallback(nope),
         CONTACTS => get(crate::contacts_api::list).fallback(nope),
         FLOWS => get(crate::contacts_api::flows).fallback(nope),

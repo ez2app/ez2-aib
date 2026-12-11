@@ -56,7 +56,7 @@ pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
 
 /// `p` as a NUL-ended wide string, with `\\?\` before a long drive path (N2).
 #[cfg(windows)]
-fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
+pub(crate) fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     if has_nul(p) {
         return Err(nul_error());
