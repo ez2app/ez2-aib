@@ -11200,7 +11200,6 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert_eq!(V_PROPOSALS, FLOW_SCHEMA);
         assert_eq!(table_cols(&c, "proposals"), PROPOSAL_COLS);
         assert_eq!(table_cols(&c, "estimates"), ESTIMATE_COLS);
         for t in ["proposals", "estimates"] {

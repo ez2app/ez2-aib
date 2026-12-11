@@ -2465,14 +2465,15 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         .to_string();
         return send_back_answer(cx, &db, &item, done.id, t, failed, key);
     }
-    // 2.2 §2 (18992 L2): no 驗收 while a 補審 of its small item is not walked
+    // 2.2 §2 (18992 L2): no 驗收 while a 補審 of its small item is not walked. A 你審 cell's 對 is
+    // not the 驗收: it goes on, and its task landing in lookback may walk the 補審 (r1 M2)
     let snap = db.snapshot().map_err(read_failed)?;
     let minor = item.parent.clone().unwrap_or_else(|| item.id.clone());
     let pending: Vec<String> = rb::pending_backfills(&snap, &minor)
         .iter()
         .map(|b| b.id.clone())
         .collect();
-    if !pending.is_empty() {
+    if minor_accept && !pending.is_empty() {
         let v = json!({
             "code": "backfill_pending",
             "message": "a review put before this work is not walked yet; it is accepted after",
@@ -7995,12 +7996,14 @@ mod tests {
     #[test]
     fn the_same_key_again_is_the_same_version_and_other_cells_conflict() {
         let h = here();
-        let body = rb_edit(1, &code_changed(h.cells()), "k1");
+        // version 1's cells, read before the edit: read after, they are the edit's own
+        let before = h.cells();
+        let body = rb_edit(1, &code_changed(before.clone()), "k1");
         let first = ok(h.page(&body));
         let again = ok(h.page(&body));
         assert_eq!(again, first, "reason: not_the_first_answer");
         assert_eq!(h.versions_kept(), 2, "reason: a_version_more");
-        let other = rb_edit(1, &h.cells(), "k1");
+        let other = rb_edit(1, &before, "k1");
         assert_eq!(
             code(&h.page(&other)),
             (StatusCode::CONFLICT, "idem_conflict".to_owned())

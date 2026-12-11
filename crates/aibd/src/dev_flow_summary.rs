@@ -1810,7 +1810,7 @@ mod tests {
                 seat_id: id.to_owned(),
                 provider: brand.to_owned(),
                 role: None,
-                cwd: String::new(),
+                cwd: "/w".to_owned(),
                 model: model.map(str::to_owned),
                 model_pinned: false,
                 resume_id: None,

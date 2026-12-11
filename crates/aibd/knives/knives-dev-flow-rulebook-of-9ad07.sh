@@ -69,8 +69,8 @@ kb '    !matches!((was, p_old), (Some(j), Some(q)) if is_before(j, q))' \
    '    !matches!((was, p_old), (Some(j), Some(q)) if is_before(j, q) && j > usize::MAX - 1)' \
    a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it
 # DRO11 (18992 L2) 驗收 while a 補審 of the small item is not walked
-ka '    if !pending.is_empty() {' \
-   '    if false && !pending.is_empty() {' \
+ka '    if minor_accept && !pending.is_empty() {' \
+   '    if false && minor_accept && !pending.is_empty() {' \
    a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it
 # DRO12 (r2 L1) the confirmation compares N only, not the list
 ka '    let same = ok.is_some_and(|o| o.n == items.len() && o.items_sha == sha);' \

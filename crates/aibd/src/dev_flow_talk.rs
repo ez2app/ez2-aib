@@ -2402,12 +2402,14 @@ mod tests {
         let after = h.db.draft(&p, v1).expect("read").expect("v1");
         assert_eq!(after, before, "reason: locked_changed");
         let (v2, sha2) = made(&ok(h.page(&make(&p, "m2"))));
-        let (v3, _) = made(&ok(h.page(&make(&p, "m3"))));
+        let (v3, sha3) = made(&ok(h.page(&make(&p, "m3"))));
         assert_eq!((v2, v3), (2, 3));
         let old = h.page(&confirm(&p, v2, &sha2, "f3"));
         let changed = (StatusCode::CONFLICT, "draft_changed".to_owned());
         assert_eq!(code(&old), changed, "reason: older_confirmed");
-        let wrong = h.page(&confirm(&p, v3, &sha2, "f4"));
+        // v2 and v3 are made of the same points, so one hash: v1's is another draft's
+        assert_ne!(sha1, sha3);
+        let wrong = h.page(&confirm(&p, v3, &sha1, "f4"));
         assert_eq!(code(&wrong), changed, "reason: other_hash_confirmed");
         assert!(h
             .db
