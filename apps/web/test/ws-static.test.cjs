@@ -394,7 +394,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(['STEP_MOVED', 'TICKET_FILED', 'ASK'].every((k) => evOf(k) && js.includes("'" + evOf(k) + "'")) && js.includes("const EV_BACK = ['seat.rejoined', 'seat.restarted'];"), 'reason: devflow_progress_event_names_differ');
     // FLOW 3.2.3 回頭看:dev_flow.lookback 也重讀進度;第五格的任務讀它的回頭看單,AI 的字只走 el(textContent)
     ok(evOf('LOOKBACK') && js.includes("'" + evOf('LOOKBACK') + "'") && js.includes("+ '/lookbacks');") && js.includes("if (p.cell === 'lookback') lookRow(li, PROG.look[it.id]);") && js.includes("box.appendChild(el('div', 'dfbody', W.l_summary + ' ' + String(l.summary || '')));"), 'reason: devflow_lookback_not_shown');
-    ok(js.includes("if (progEvent(blk)) pokeProg();") && js.includes("function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); }") && js.includes("{ tree = r.body; drawTree(); loadProg(); }"), 'reason: devflow_progress_not_wired');
+    ok(js.includes("if (progEvent(blk)) pokeProg();") && js.includes("function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); }") && js.includes("{ tree = r.body; drawTree(); loadProg(); loadRb(); loadSide(); }"), 'reason: devflow_progress_not_wired');
     ok(js.includes("const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));") && html.includes('id="dfProgRows"'), 'reason: devflow_progress_not_read');
     const a = js.indexOf('  // ── 進度(甲段其餘'), b = js.indexOf('  // ── 進度完 ──');
     ok(a > 0 && b > a, 'reason: devflow_progress_block_missing');
@@ -638,6 +638,159 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       box = ax.accBox(it);
       ok(texts(box).includes(wait) && texts(box).includes('<b>fell</b>'), 'reason: devflow_sent_back_not_shown ' + texts(box));
     })());
+  }
+  // FLOW 3.3.1 / 3.3.5 / 3.3.6(做法-9ad07 r3 §1、§2、§6、§7):左邊的樹讀 projects/{id}/tree,分頁的數 = 那一頁的列;收起來是 40px 小樹,
+  //   一點一列四種(做完、進行中、等待、還沒開始),Tab 到一點出小框寫名字與進度、Esc 收,點一下送卡片請求開空殼;展開收起只記 id;
+  //   加一個任務只在 AI 估好之後能同意,同意走本人確認的窗(202 帶單再重送同一把鑰匙),沒確認不重送;全部專案讀 board,等你在最前
+  {
+    ok(html.includes('<aside class="dfside" id="dfSide"') && html.includes('id="dfMini" hidden') && html.includes('id="dfCard" role="dialog" aria-modal="true"') && html.includes('id="dfBoardTabs" role="tablist" hidden'), 'reason: devflow_side_markup_missing');
+    ok(js.includes("const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/tree');") && js.includes("const r = await call('GET', '/api/v1/dev-flow/board');") && js.includes("{ tree = r.body; drawTree(); loadProg(); loadRb(); loadSide(); }"), 'reason: devflow_side_or_board_not_read');
+    ok(css.includes('.dfside.fold{width:40px}') && css.includes('@media (max-width:719px){') && css.includes('.dfdot.done{background:var(--green)') && css.includes('.dfdot.waiting{background:var(--gold)'), 'reason: devflow_mini_tree_css');
+    ok(js.includes("if (progEvent(blk)) pokeSide();") && js.includes("if (boardEvent(blk)) pokeBoard();") && js.includes("document.addEventListener('keydown', sideKey);"), 'reason: devflow_side_not_wired');
+    const a = js.indexOf('  // ── 左邊的樹與全部專案(FLOW 3.3.1'), b = js.indexOf('  // ── 左邊的樹完 ──');
+    ok(a > 0 && b > a, 'reason: devflow_side_block_missing');
+    const W = L['zh-TW'];
+    const node = (tag) => {
+      const o = { tag: tag || 'div', hidden: false, className: '', kids: [], attrs: {}, on: {}, _t: '' };
+      Object.defineProperty(o, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } });
+      o.appendChild = function (c) { this.kids.push(c); return c; };
+      o.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+      o.addEventListener = function (t, f) { this.on[t] = f; };
+      o.focus = function () { sx.focused = this; };
+      return o;
+    };
+    const ids = {};
+    const store = {};
+    const sx = {
+      document: { hidden: true, createElementNS: (ns, tag) => node(tag) }, W, openId: 'dfp_1', reads: [], sent: [], keys: 0,
+      localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+      setTimeout: () => 0, clearTimeout: () => {},
+      fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => 'at ' + String(x),
+      own: (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k), cellWord: (c) => 'cell ' + c,
+      $: (id) => ids[id] || (ids[id] = node()), newKey: () => 'key' + (++sx.keys), openProject: (p) => { sx.opened = p.id; }, loadTree: () => {},
+      EV_PROG: ['dev_flow.step.moved', 'dev_flow.ticket.filed'], said: 'approved', ownerAnswer: () => Promise.resolve(sx.said),
+    };
+    sx.el = (tag, cls, text) => { const e = node(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+    sx.btn = (text, fn, cls) => { const e = sx.el('button', 'k' + (cls ? ' ' + cls : ''), text); e.addEventListener('click', fn); return e; };
+    const R = (id, parent, level, state, dot, more) => Object.assign({ id, parent, level, ord: 1, name: 'N ' + id, rev: 1, state, dot }, more || {});
+    const tree = {
+      project: 'dfp_1', tree_rev: 3, progress: { done: 1, total: 3 },
+      rows: [
+        R('dfi_s1', null, 1, 'running', 'waiting', { progress: { done: 1, total: 3 } }),
+        R('dfi_t1', 'dfi_s1', 2, 'done', 'done', { ai: { seat: 'seat_a1', brand: 'claude' } }),
+        R('dfi_t2', 'dfi_s1', 2, 'running', 'waiting', { cell: 'code', ai: { seat: 'seat_x9', brand: null } }),
+        R('dfi_t4', 'dfi_t2', 3, 'running', 'working'),
+        R('dfi_t5', 'dfi_s1', 2, 'running', 'idle'),
+        R('dfi_s2', null, 1, 'cancelled', 'idle', { progress: { done: 0, total: 0 } }),
+        R('dfi_t3', 'dfi_s2', 2, 'cancelled', 'idle'),
+      ],
+      proposals: [
+        { id: 'dfq_1', rev: 2, parent: 'dfi_s1', name: 'Peel', estimated: true, estimate: { minutes: 30, why: '<b>one page</b>' } },
+        { id: 'dfq_2', rev: 1, parent: 'dfi_s1', name: 'Plum', estimated: false },
+      ],
+    };
+    const board = [
+      { id: 'dfp_1', name: 'Kiwi', tab: 'waiting', station_now: 'dev', done: 1, total: 3, ai: [{ seat: 'seat_a1', brand: 'codex' }], waiting: { accept: 1, agree: 0 }, waiting_total: 1, last_at: '2026-12-12T09:00:00.000Z' },
+      { id: 'dfp_2', name: 'Plum', tab: 'running', station_now: 'draft', done: 0, total: 0, ai: [], waiting: { accept: 0, agree: 0 }, waiting_total: 0 },
+      { id: 'dfp_3', name: 'Fig', tab: 'cancelled', station_now: 'draft', done: 0, total: 0, ai: [], waiting: { accept: 0, agree: 0 }, waiting_total: 0 },
+    ];
+    sx.answers = [];
+    sx.call = async (m, url, body) => {
+      sx.reads.push(m + ' ' + url);
+      if (m === 'POST') { sx.sent.push(body); return sx.answers.shift() || { ok: true, status: 200, code: '', body: {} }; }
+      if (url.endsWith('/tree')) return { ok: true, status: 200, body: JSON.parse(JSON.stringify(tree)) };
+      if (url === '/api/v1/dev-flow/board') return { ok: true, status: 200, body: { projects: JSON.parse(JSON.stringify(board)) } };
+      return { ok: false, status: 404, code: 'not_found', body: {} };
+    };
+    vm.createContext(sx);
+    vm.runInContext(js.slice(a, b) + '\nthis.SIDE = SIDE; this.BOARD = BOARD; this.CARD = CARD; this.ADD = ADD;', sx);
+    const texts = (x) => [x.textContent, ...(x.kids || []).map(texts)].join(' ');
+    const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids || []) all(k, f, out); return out; };
+    const rowsShown = () => ids.dfSideRows.kids;
+    const tabs = () => ids.dfSideTabs.kids.map((t) => t.textContent);
+    lateChecks.push((async () => {
+      // 藏起來:不讀、不畫
+      await sx.loadSide();
+      ok(sx.reads.length === 0 && sx.SIDE.draws === 0, 'reason: devflow_side_hidden_reads');
+      sx.document.hidden = false; await sx.loadSide();
+      ok(sx.reads[0] === 'GET /api/v1/dev-flow/projects/dfp_1/tree' && sx.SIDE.draws === 1, 'reason: devflow_side_not_read ' + sx.reads[0]);
+      ok(tabs().join('|') === [fill3(W.tr_running, 4), fill3(W.tr_done, 1), fill3(W.tr_cancelled, 2)].join('|'), 'reason: devflow_side_tab_counts ' + tabs().join('|'));
+      // 收著:只看到小項目;展開了,執行中這一頁的列數 = 分頁上的數;展開只記 id
+      ok(rowsShown().length === 1 && texts(rowsShown()[0]).includes('N dfi_s1'), 'reason: devflow_side_collapsed_rows');
+      const toggle = (r) => all(r, (x) => x.tag === 'button' && /dftg/.test(x.className))[0];
+      toggle(rowsShown()[0]).on.click();
+      toggle(rowsShown().find((r) => texts(r).includes('N dfi_t2'))).on.click();
+      ok(rowsShown().length === 4 && !texts(ids.dfSideRows).includes('N dfi_t1') && !texts(ids.dfSideRows).includes('N dfi_s2'), 'reason: devflow_side_running_rows_not_the_count ' + rowsShown().length);
+      const kept = store['aib.devflow.tree'] || '';
+      ok(kept.includes('dfi_s1') && kept.includes('dfi_t2') && !kept.includes('N dfi'), 'reason: devflow_side_keeps_names_or_not_ids ' + kept);
+      ok(texts(ids.dfSideRows).includes(W.ai_unknown) && !texts(ids.dfSideRows).includes('seat_x9') && texts(ids.dfSideRows).includes('cell code') && texts(ids.dfSideRows).includes('做完 1 / 3'), 'reason: devflow_side_row_words');
+      ids.dfSideTabs.kids[1].on.click();
+      ok(rowsShown().length === 1 && texts(ids.dfSideRows).includes('Claude'), 'reason: devflow_side_done_tab');
+      ids.dfSideTabs.kids[2].on.click(); toggle(rowsShown()[0]).on.click();
+      ok(rowsShown().length === 2 && texts(ids.dfSideRows).includes('N dfi_t3') && !texts(ids.dfSideRows).includes('N dfi_s1'), 'reason: devflow_side_cancelled_is_running');
+      // 一樣的樹再讀一次:不重畫
+      const d0 = sx.SIDE.draws; await sx.loadSide();
+      ok(sx.SIDE.draws === d0, 'reason: devflow_side_redraws_without_a_change');
+      // 點名字:送卡片請求、開空殼;Esc 收
+      ids.dfSideTabs.kids[0].on.click();
+      const name = all(ids.dfSideRows, (x) => x.tag === 'button' && /dfsn/.test(x.className) && x.textContent === 'N dfi_t2')[0];
+      await name.on.click();
+      ok(sx.reads.includes('GET /api/v1/dev-flow/items/dfi_t2/card') && ids.dfCard.hidden === false && ids.dfCardName.textContent === 'N dfi_t2' && sx.focused === ids.dfCardClose, 'reason: devflow_card_not_asked_or_shown');
+      sx.sideKey({ key: 'Escape' });
+      ok(ids.dfCard.hidden === true, 'reason: devflow_card_not_closed_by_esc');
+      // 收起來:40px 小樹,一圈 + 一列一點(取消的不畫),四種點都在
+      sx.sideFold();
+      const dots = ids.dfMini.kids.filter((x) => x.tag === 'button');
+      ok(/\bfold\b/.test(ids.dfSide.className) && ids.dfMini.hidden === false && ids.dfSideRows.hidden === true && ids.dfMini.kids[0].tag === 'svg', 'reason: devflow_mini_tree_not_shown');
+      ok(dots.length === 5 && ['done', 'working', 'waiting', 'idle'].every((c) => dots.some((d) => new RegExp('\\bdfdot ' + c + '\\b').test(d.className))), 'reason: devflow_mini_tree_dots ' + dots.map((d) => d.className).join(','));
+      ok((store['aib.devflow.tree'] || '').includes('"fold":true'), 'reason: devflow_fold_not_kept');
+      const s1 = dots.find((d) => d.attrs['aria-label'].startsWith('N dfi_s1'));
+      s1.on.focus();
+      ok(ids.dfPop.hidden === false && texts(ids.dfPop).includes('N dfi_s1') && texts(ids.dfPop).includes('做完 1 / 3') && s1.attrs['aria-describedby'] === 'dfPop', 'reason: devflow_mini_popover_on_focus');
+      sx.sideKey({ key: 'Escape' });
+      ok(ids.dfPop.hidden === true, 'reason: devflow_mini_popover_not_closed_by_esc');
+      await dots.find((d) => d.attrs['aria-label'].startsWith('N dfi_t4')).on.click();
+      ok(sx.reads.includes('GET /api/v1/dev-flow/items/dfi_t4/card') && sx.CARD.asked === 'dfi_t4', 'reason: devflow_mini_dot_no_card');
+      sx.closeCard(); sx.sideFold();
+      // 3.3.5:估好的才有「同意」;AI 的原因只走 textContent;同意 202 帶單 → 等確認 → 帶單、同一把鑰匙重送
+      const s1row = () => rowsShown().find((r) => texts(r).includes('N dfi_s1'));
+      all(s1row(), (x) => x.tag === 'button' && x.textContent === W.q_add)[0].on.click();
+      const agreeBtns = () => all(s1row(), (x) => x.tag === 'button' && x.textContent === W.q_agree);
+      ok(agreeBtns().length === 1 && texts(s1row()).includes('<b>one page</b>') && texts(s1row()).includes(fill3(W.q_state_est, null, null, 30)) && texts(s1row()).includes(W.q_state_wait), 'reason: devflow_agree_before_estimate');
+      sx.answers = [{ ok: false, status: 202, code: '', body: { ticket: 'tk_1' } }, { ok: true, status: 200, code: '', body: {} }];
+      await agreeBtns()[0].on.click(); await new Promise((res) => setImmediate(res));
+      const [first, second] = sx.sent;
+      ok(sx.sent.length === 2 && first.type === 'dev_flow_task_accept' && first.proposal === 'dfq_1' && first.rev === 2 && !('ticket' in first) && second.ticket === 'tk_1' && second.idem_key === first.idem_key, 'reason: devflow_agree_not_through_the_window ' + JSON.stringify(sx.sent));
+      sx.sent = []; sx.said = 'denied';
+      sx.answers = [{ ok: false, status: 202, code: '', body: { ticket: 'tk_2' } }];
+      await agreeBtns()[0].on.click(); await new Promise((res) => setImmediate(res));
+      ok(sx.sent.length === 1 && sx.ADD.note === W.a_denied, 'reason: devflow_agree_resent_without_yes');
+      sx.sent = [];
+      await sx.propose(tree.rows[0], 'Pear', 'open it');
+      ok(sx.sent.length === 1 && sx.sent[0].type === 'dev_flow_task_propose' && sx.sent[0].parent === 'dfi_s1' && sx.sent[0].how_to_test === 'open it' && sx.sent[0].idem_key, 'reason: devflow_propose_not_sent');
+      // 3.3.6 全部專案:等你那一頁在最前,寫等驗收幾件、正在做的 AI;別的分頁只是篩;沒有等資源的字
+      sx.openId = ''; sx.reads = [];
+      await sx.loadBoard();
+      const bt = ids.dfBoardTabs.kids.map((t) => t.textContent);
+      ok(sx.reads[0] === 'GET /api/v1/dev-flow/board' && bt[0] === fill3(W.b_waiting, 1) && bt[1] === fill3(W.b_running, 1) && bt[3] === fill3(W.b_cancelled, 1), 'reason: devflow_board_tabs ' + bt.join('|'));
+      const brow = texts(ids.dfBoardRows);
+      ok(ids.dfBoardRows.kids.length === 1 && brow.includes('Kiwi') && brow.includes(fill3(W.b_accept, 1)) && brow.includes('Codex') && brow.includes('at 2026-12-12T09:00:00.000Z') && !brow.includes(W.p_res) && ids.dfRows.hidden === true, 'reason: devflow_board_waiting_row ' + brow);
+      ids.dfBoardTabs.kids[3].on.click();
+      ok(ids.dfBoardRows.kids.length === 1 && texts(ids.dfBoardRows).includes('Fig'), 'reason: devflow_board_cancelled_tab');
+      const ev = (type) => 'id: 9\ndata: {"type":"' + type + '","payload":{"project_id":"dfp_2"}}';
+      ok(sx.boardEvent(ev('dev_flow.step.moved')) && sx.boardEvent(ev('dev_flow.proposal.estimated')) && !sx.boardEvent(ev('seat.restarted')), 'reason: devflow_board_events');
+      // 18992 r1 L2:「還有 N 件沒定」不拿等你的件數來寫(四語都沒有這個字)
+      ok(!brow.includes('沒定') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => !('b_left' in L[l])), 'reason: devflow_board_undecided_from_waiting');
+      sx.openId = 'dfp_1';
+      ok(!sx.boardEvent(ev('dev_flow.step.moved')), 'reason: devflow_board_reads_with_a_project_open');
+      // 18992 r1 L1:這個專案的提出、估好來了,樹重讀(同意鈕才會亮);別的專案、別種事件不讀;事件名和 aib-core 同字
+      const pev = (type, project) => 'id: 10\ndata: {"type":"' + type + '","payload":{"project_id":"' + project + '"}}';
+      ok(sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_1')) && sx.sideEvent(pev('dev_flow.proposal.put', 'dfp_1')) && !sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_2')) && !sx.sideEvent(pev('dev_flow.step.moved', 'dfp_1')), 'reason: devflow_side_proposal_events');
+      const fr = read('crates/aib-core/src/flowrec.rs');
+      ok(['PROPOSAL_PUT', 'PROPOSAL_ESTIMATED'].every((k) => { const m = fr.match(new RegExp(k + ': &str = "([^"]+)"')); return m && js.includes("'" + m[1] + "'"); }) && js.includes('if (sideEvent(blk)) pokeSide();'), 'reason: devflow_side_proposal_event_names');
+    })());
+    // fill 的小幫手:{n} / {id} / {m}
+    function fill3(t, n, id, m) { return String(t).replace('{n}', String(n)).replace('{id}', String(id)).replace('{m}', String(m)); }
   }
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語
   ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');

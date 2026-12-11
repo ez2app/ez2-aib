@@ -161,9 +161,10 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
 ks '    if from < V_DRAFTS {' \
    '    if from < 6 {' \
    a_version_6_file_comes_to_the_drafts_version_with_its_rows
-# DDR34 (DS2) a point's rev is replaced, not only added
-ks '        key: "id = NEW.id AND rev = NEW.rev",' \
-   '        key: "0",' \
+# DDR34 (DS2) a point's rev is replaced, not only added (two lines, $'…': the key alone is
+# proposals' too since the 3.3.5 merge; verified by hand)
+ks $'        cols: POINT_COLS,\n        key: "id = NEW.id AND rev = NEW.rev",' \
+   $'        cols: POINT_COLS,\n        key: "0",' \
    talk_points_and_drafts_are_only_added_and_a_draft_locks_once
 # DDR35 (DS2) the file locks a draft twice
 ks '            if d.lock.is_some() {' \

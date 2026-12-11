@@ -273,6 +273,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_queue::WAIT_ANSWER,
     crate::dev_flow_queue::CLEAN_LIST,
     crate::dev_flow_queue::CLEAN_CONFIRM,
+    crate::dev_flow_api::TASK_PROPOSE,
+    crate::dev_flow_api::TASK_ESTIMATE,
+    crate::dev_flow_api::TASK_ACCEPT,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -2202,7 +2205,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::RULEBOOK_RENAME
             | crate::dev_flow_api::RULEBOOK_DELETE
             | crate::dev_flow_api::RULEBOOK_UNDELETE
-            | crate::dev_flow_lookback::SUBMIT,
+            | crate::dev_flow_lookback::SUBMIT
+            | crate::dev_flow_api::TASK_PROPOSE
+            | crate::dev_flow_api::TASK_ESTIMATE
+            | crate::dev_flow_api::TASK_ACCEPT,
         ) => {
             let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
             if flow_page_elsewhere {

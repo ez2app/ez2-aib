@@ -102,6 +102,16 @@
 //! (`FlowDb::plan_write`), a different count or list 409 `backfill_changed`. `GET
 //! /api/v1/dev-flow/rulebooks` is the list; `GET …/items/{id}/cells/{key}/prompt` the words a
 //! task reads at a cell, its own rules with them.
+//!
+//! **加一個任務,同意才排進去** (FLOW 3.3.5 做法 r3 §6; 18992 r1 M3): the page proposes a task
+//! under a small item (`dev_flow_task_propose`, page only; a change of its words is a new rev).
+//! The seat named to write that small item is asked for an estimate in the flow's own voice
+//! (its id, rev and words: the person's words for the AI, as a step's 怎麼試 lines are) and
+//! answers with `dev_flow_task_estimate` (that seat's token only; the page is 403 `seat_only`).
+//! `dev_flow_task_accept` is the person's 同意 in the owner's window ([`OP_TASK_ACCEPT`], no
+//! word of the request skips it, R24): only then is the task written to `items`, so nothing
+//! claims it before. No estimate of the words it has now is 409 `not_estimated`, before any
+//! window; a small item the person accepted already is 409 `item_done` (back to the discussion).
 
 use crate::api::AppState;
 use crate::dev_flow::{
@@ -117,15 +127,17 @@ use crate::dev_flow_steps::{
 use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
+use aib_core::flowrec::event::{PROPOSAL_ESTIMATED, PROPOSAL_PUT};
 use aib_store::flow::{
-    cells_of_json, new_version_row, AssignRow, BackfillRow, CellsFrom, Filer, FlowDb,
-    FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip, MarkRow, NameRow, NewItem,
-    NewRole, NewSendBack, NewTicket, NewVersion, Planned, ReqKey, Role, RoleRow, Row8,
-    RulebookVersion, SendBackRow, SentBack, SettingRow, Snapshot, SpanRow, StepRow,
-    TaskRulesRow, TestEdit, TicketKind, TicketRow, VersionCheck, Wrote, MARK_DELETED,
-    MARK_UNDELETED, NOTE_COPY, RULEBOOK_GENERAL, UNIT_MINOR, UNIT_TASK,
+    cells_of_json, new_version_row, AssignRow, BackfillRow, CellsFrom, EstimateRow, Filer, FlowDb,
+    FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip, MarkRow, NameRow, NewEstimate,
+    NewItem, NewProposal, NewRole, NewSendBack, NewTicket, NewVersion, Planned, ProposalAccept,
+    ProposalEdit, ProposalRow, ReqKey, Role, RoleRow, Row8, RulebookVersion, SendBackRow, SentBack,
+    SettingRow, Snapshot, SpanRow, StepRow, TaskRulesRow, TestEdit, TicketKind, TicketRow,
+    VersionCheck, Wrote, MARK_DELETED, MARK_UNDELETED, NOTE_COPY, RULEBOOK_GENERAL, UNIT_MINOR,
+    UNIT_TASK,
 };
-use aib_store::Store;
+use aib_store::{NewEvent, Store};
 use axum::extract::{Path as UrlPath, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -181,7 +193,20 @@ pub const RESTORE_DEFAULT: &str = "default";
 pub const RESTORE_UNDO: &str = "undo";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 14] = [
+/// Propose a task under a small item, or change a proposal's words at its rev (page only;
+/// 3.3.5).
+pub const TASK_PROPOSE: &str = "dev_flow_task_propose";
+/// A seat's estimate of one rev of a proposal (only a seat named to write its small item;
+/// 3.3.5).
+pub const TASK_ESTIMATE: &str = "dev_flow_task_estimate";
+/// The person's 同意 of an estimated proposal: the owner's window, then the task is written
+/// (page only; 3.3.5).
+pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
+/// The owner check's operation of [`TASK_ACCEPT`] (on [`crate::owner_ok::WIRED`]).
+pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
+
+/// The reads `capabilities.ai_dev_flow` lists.
+pub const READS: [&str; 16] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -196,9 +221,11 @@ pub const READS: [&str; 14] = [
     crate::guard::DEV_FLOW_ITEM_PROMPT,
     crate::guard::DEV_FLOW_ITEM_LOOKBACKS,
     crate::guard::DEV_FLOW_PROJECT_TALK,
+    crate::guard::DEV_FLOW_PROJECT_TREE,
+    crate::guard::DEV_FLOW_BOARD,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 25] = [
+pub const ACTS: [&str; 28] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -224,6 +251,9 @@ pub const ACTS: [&str; 25] = [
     crate::dev_flow_talk::TALK_VIEW,
     crate::dev_flow_talk::DRAFT_MAKE,
     crate::dev_flow_talk::DRAFT_CONFIRM,
+    TASK_PROPOSE,
+    TASK_ESTIMATE,
+    TASK_ACCEPT,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -275,6 +305,20 @@ pub const SAW_MAX: usize = 2000;
 /// The send key of the 不對 note to the writer: this and the verdict ticket's id (one note a 不對;
 /// the same prefix as a failing review's note, under another ticket's id).
 pub const SENDBACK_KEY_PREFIX: &str = crate::dev_flow_steps::BACK_KEY_PREFIX;
+/// A proposal's id (3.3.5): this and 16 hex digits.
+pub const PROPOSAL_ID_PREFIX: &str = aib_store::flow::PROPOSAL_ID_PREFIX;
+/// An estimate's id (3.3.5).
+pub const ESTIMATE_ID_PREFIX: &str = "dfe_";
+/// The longest reason an estimate gives, in characters (one line).
+pub const WHY_MAX: usize = 500;
+/// The send key of the note asking for an estimate: this, the proposal and its rev (one note a
+/// rev).
+pub const ESTIMATE_KEY_PREFIX: &str = "flow-estimate:";
+/// The window's fixed words of an accept, before the minutes estimated.
+pub const TASK_ACCEPT_WORDS: &str = "排進新任務";
+/// The fixed event ids of a proposal put (`<proposal>:<rev>`) and estimated (`<estimate id>`).
+pub const PUT_EVENT_PREFIX: &str = "dev-flow:proposal-put:";
+pub const ESTIMATED_EVENT_PREFIX: &str = "dev-flow:proposal-estimated:";
 
 /// AI Dev Flow's acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,10 +342,13 @@ pub enum FlowAct {
     RulebookDelete,
     RulebookUndelete,
     LookbackSubmit,
+    TaskPropose,
+    TaskEstimate,
+    TaskAccept,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 19] = [
+    pub const ALL: [FlowAct; 22] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -321,6 +368,9 @@ impl FlowAct {
         FlowAct::RulebookDelete,
         FlowAct::RulebookUndelete,
         FlowAct::LookbackSubmit,
+        FlowAct::TaskPropose,
+        FlowAct::TaskEstimate,
+        FlowAct::TaskAccept,
     ];
 
     pub fn name(self) -> &'static str {
@@ -344,6 +394,9 @@ impl FlowAct {
             FlowAct::RulebookDelete => RULEBOOK_DELETE,
             FlowAct::RulebookUndelete => RULEBOOK_UNDELETE,
             FlowAct::LookbackSubmit => crate::dev_flow_lookback::SUBMIT,
+            FlowAct::TaskPropose => TASK_PROPOSE,
+            FlowAct::TaskEstimate => TASK_ESTIMATE,
+            FlowAct::TaskAccept => TASK_ACCEPT,
         }
     }
 
@@ -361,8 +414,8 @@ pub enum WhoMay {
     PageAndSeat,
     /// The built-in page in this pairing only: a seat's token is 403 `page_only`.
     PageOnly,
-    /// A seat's token only, on its own task (FLOW 3.2.3: the 回頭看單 is the writer's): the page
-    /// is 403 `seat_only`.
+    /// A seat's token only, on what it is named on (FLOW 3.2.3: the 回頭看單 is the writer's
+    /// own; 3.3.5: an estimate is the small item's writer's): the page is 403 `seat_only`.
     SeatOnly,
 }
 
@@ -393,6 +446,10 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::RulebookDelete => WhoMay::PageOnly,
         FlowAct::RulebookUndelete => WhoMay::PageOnly,
         FlowAct::LookbackSubmit => WhoMay::SeatOnly, // 3.2.3: the writer's own sheet
+        // 3.3.5: the person proposes and accepts; the seat that writes the small item estimates
+        FlowAct::TaskPropose => WhoMay::PageOnly,
+        FlowAct::TaskEstimate => WhoMay::SeatOnly,
+        FlowAct::TaskAccept => WhoMay::PageOnly,
     }
 }
 
@@ -681,6 +738,27 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "the latest version is not a restore of the default",
         ),
         FlowRefused::Answer { .. } => (StatusCode::CONFLICT, "invalid_request", ""),
+        FlowRefused::ItemDone => (
+            StatusCode::CONFLICT,
+            "item_done",
+            "the person accepted this small item already; add more from the discussion",
+        ),
+        FlowRefused::NotSmallItem => (
+            StatusCode::BAD_REQUEST,
+            "not_small_item",
+            "a task is proposed under a small item (level 1)",
+        ),
+        FlowRefused::ProposalMissing => (StatusCode::NOT_FOUND, "not_found", "no such proposal"),
+        FlowRefused::AlreadyAccepted => (
+            StatusCode::CONFLICT,
+            "already_accepted",
+            "this proposal is a task already",
+        ),
+        FlowRefused::NotEstimated => (
+            StatusCode::CONFLICT,
+            "not_estimated",
+            "no estimate of the words this proposal has now; wait for the AI's estimate",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -722,6 +800,11 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         // 2.2: the act decided (a wrong name or target for good; a count of the moment not)
         FlowRefused::Answer { keep: true, .. } => KeptUnderKey::Yes,
         FlowRefused::Answer { keep: false, .. } => KeptUnderKey::No,
+        FlowRefused::ItemDone => KeptUnderKey::No,
+        FlowRefused::NotSmallItem => KeptUnderKey::Yes,
+        FlowRefused::ProposalMissing => KeptUnderKey::No,
+        FlowRefused::AlreadyAccepted => KeptUnderKey::Yes,
+        FlowRefused::NotEstimated => KeptUnderKey::No,
     }
 }
 
@@ -3355,6 +3438,373 @@ pub async fn item_prompt(UrlPath((id, key)): UrlPath<(String, String)>) -> Respo
     said(got.unwrap_or_else(|_| Err(not_finished())))
 }
 
+// ---- 3.3.5 加一個任務,同意才排進去 ----
+
+/// `dev_flow_task_propose`'s body: `parent` (a small item) for a new proposal, or `proposal`
+/// and the `rev` read to change its words.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProposeBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    #[serde(default)]
+    parent: Option<String>,
+    #[serde(default)]
+    proposal: Option<String>,
+    #[serde(default)]
+    rev: Option<i64>,
+    name: String,
+    how_to_test: String,
+    idem_key: String,
+}
+
+/// `dev_flow_task_estimate`'s body: the minutes for the proposal at `proposal_rev`, and why.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EstimateBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    proposal: String,
+    proposal_rev: i64,
+    minutes: i64,
+    why: String,
+    idem_key: String,
+}
+
+/// `dev_flow_task_accept`'s body: the proposal at the `rev` the page shows; `ticket` on the
+/// resend after the owner's window. No estimate or minutes from the page: aibd reads them.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskAcceptBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    proposal: String,
+    rev: i64,
+    #[serde(default)]
+    ticket: Option<String>,
+    idem_key: String,
+}
+
+const PROPOSE_TAKES: &str = "type, parent, proposal, rev, name, how_to_test, idem_key";
+const ESTIMATE_TAKES: &str = "type, proposal, proposal_rev, minutes, why, idem_key";
+const TASK_ACCEPT_TAKES: &str = "type, proposal, rev, ticket, idem_key";
+
+/// An estimate's reason: 1-[`WHY_MAX`] characters on one line, trimmed, no control or
+/// direction character. It is an AI's text: the page shows it as plain text only.
+fn why_ok(s: &str) -> bool {
+    let n = s.chars().count();
+    let odd = |c: char| aib_plugin::info::is_direction_control(c) || c.is_control();
+    (1..=WHY_MAX).contains(&n) && s.trim() == s && !s.chars().any(odd)
+}
+
+fn estimate_json(e: &EstimateRow) -> Value {
+    json!({
+        "id": e.id,
+        "proposal_rev": e.proposal_rev,
+        "minutes": e.minutes,
+        "why": e.why,
+        "who": e.who,
+        "at": e.at,
+    })
+}
+
+/// A proposal as the page reads it: `estimate` only when there is one (it counts when
+/// `estimated`), `item` only once it is accepted.
+pub(crate) fn proposal_json(q: &ProposalRow) -> Value {
+    let mut v = json!({
+        "id": q.id,
+        "rev": q.rev,
+        "project": q.project,
+        "parent": q.parent,
+        "name": q.name,
+        "how_to_test": q.how_to_test,
+        "at": q.at,
+        "estimated": q.estimated(),
+    });
+    if let Some(e) = &q.estimate {
+        v["estimate"] = estimate_json(e);
+    }
+    if let Some(item) = &q.accepted {
+        v["item"] = json!(item);
+    }
+    v
+}
+
+fn proposal_done(row: &ProposalRow) -> String {
+    kept_text(StatusCode::OK, &json!({ "proposal": proposal_json(row) }))
+}
+
+fn estimate_done(row: &EstimateRow) -> String {
+    kept_text(StatusCode::OK, &json!({ "estimate": estimate_json(row) }))
+}
+
+/// The flow's note asking the seat that writes the small item for an estimate of one rev: the
+/// ids, the act to answer with, and the proposal's name and 怎麼試 (the person's words for the
+/// AI, as a step's 怎麼試 lines are; never another seat's). No seat named to write it, or ids not
+/// of their shape: no note (R25); the page says nobody estimates yet.
+fn estimate_note(db: &FlowDb, q: &ProposalRow) -> Option<Note> {
+    let seat = match db.writer(&q.parent) {
+        Ok(s) => s?,
+        Err(e) => {
+            tracing::warn!(error = %e, "dev-flow: the small item's writer not read");
+            return None;
+        }
+    };
+    if !(seat_ok(&seat) && id_ok(&q.id) && id_ok(&q.parent)) {
+        return None;
+    }
+    let mut text = format!(
+        "請估時間:小項目 {} 加了一個任務(提案 {} 第 {} 版)。\n名稱:{}\n怎麼試:",
+        q.parent, q.id, q.rev, q.name
+    );
+    let lines = aib_store::flow::test_lines(&q.how_to_test);
+    for (n, line) in lines.iter().enumerate() {
+        text.push_str(&format!("\n{}. {line}", n + 1));
+    }
+    text.push_str(&format!(
+        "\n估好用 {TASK_ESTIMATE} 回 proposal {}、proposal_rev {}、minutes、why",
+        q.id, q.rev
+    ));
+    Some(Note {
+        seat,
+        text,
+        key: format!("{ESTIMATE_KEY_PREFIX}{}:{}", q.id, q.rev),
+    })
+}
+
+/// 加一個任務: a new proposal under a small item, or its words changed at its rev (an estimate
+/// of the old words no longer counts). Either way the seat that writes the small item is asked
+/// for an estimate of the rev written ([`estimate_note`], sent once the answer is made). Nothing
+/// goes into `items` here.
+fn propose_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: ProposeBody = parse(body, PROPOSE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !name_ok(&b.name) {
+        return Err(bad(
+            "name",
+            "name is 1-200 characters, trimmed, no control characters",
+        ));
+    }
+    if !how_to_test_ok(&b.how_to_test) {
+        return Err(bad("how_to_test", "how_to_test is 1-4000 characters"));
+    }
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = match (b.parent, b.proposal, b.rev) {
+        (Some(parent), None, None) if id_ok(&parent) => {
+            let p = NewProposal {
+                id: fresh.id,
+                parent,
+                name: b.name,
+                how_to_test: b.how_to_test,
+                who: who.to_owned(),
+            };
+            db.propose(p, key, kept, proposal_done)
+        }
+        (None, Some(id), Some(rev)) if id_ok(&id) => {
+            let e = ProposalEdit {
+                id,
+                rev,
+                name: b.name,
+                how_to_test: b.how_to_test,
+                who: who.to_owned(),
+            };
+            db.edit_proposal(e, key, kept, proposal_done)
+        }
+        _ => {
+            return Err(bad(
+                "invalid_request",
+                "parent for a new proposal, or proposal and rev to change one",
+            ))
+        }
+    };
+    let w = w.map_err(read_failed)?;
+    if let Wrote::New(q) = &w {
+        *cx.tell.borrow_mut() = estimate_note(&db, q);
+        let ev = proposal_event((PROPOSAL_PUT, PUT_EVENT_PREFIX), q, None, &q.at);
+        tell_page(cx.store, ev);
+    }
+    wrote(w, |q| json!({ "proposal": proposal_json(&q) }))
+}
+
+/// A seat's estimate (its token's seat, never the body's): only a seat named to write the small
+/// item the proposal is under, only for the rev it has now (the file checks both).
+fn estimate_answer(cx: &Cx<'_>, seat: &str, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: EstimateBody = parse(body, ESTIMATE_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.proposal) {
+        return Err(bad("invalid_request", "proposal is an id"));
+    }
+    if !est_ok(b.minutes) {
+        return Err(bad("minutes", "minutes is 1-10000"));
+    }
+    if !why_ok(&b.why) {
+        return Err(bad("why", "why is 1-500 characters on one line"));
+    }
+    let e = NewEstimate {
+        id: fresh.id,
+        proposal: b.proposal,
+        proposal_rev: b.proposal_rev,
+        minutes: b.minutes,
+        why: b.why,
+        who: seat.to_owned(),
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    let w = db
+        .estimate(e, key, kept, estimate_done)
+        .map_err(read_failed)?;
+    if let Wrote::New(e) = &w {
+        estimated_told(&db, cx.store, e);
+    }
+    wrote(w, |e| json!({ "estimate": estimate_json(&e) }))
+}
+
+/// 18992 r1 L1: the page hears of a proposal put or estimated, on its project's aggregate, so
+/// 同意 lights without a read of its own (R13). Ids, the rev and the time only (R32): never the
+/// name, the 怎麼試 or the AI's reason. The event's id is fixed: written once.
+fn proposal_event(
+    (kind, prefix): (&str, &str),
+    q: &ProposalRow,
+    estimate: Option<&EstimateRow>,
+    at: &str,
+) -> NewEvent {
+    let (rev, of) = match estimate {
+        Some(e) => (e.proposal_rev, e.id.clone()),
+        None => (q.rev, format!("{}:{}", q.id, q.rev)),
+    };
+    let mut payload = json!({ "project_id": q.project, "proposal_id": q.id, "rev": rev, "at": at });
+    if let Some(e) = estimate {
+        payload["estimate_id"] = json!(e.id);
+    }
+    NewEvent {
+        event_id: format!("{prefix}{of}"),
+        aggregate_type: crate::dev_flow::AGGREGATE_PROJECT.into(),
+        aggregate_id: crate::dev_flow::aggregate_of(&q.project),
+        sequence: 1,
+        event_type: kind.into(),
+        correlation_id: None,
+        occurred_at: at.to_owned(),
+        payload,
+    }
+}
+
+/// The event written; not written, the log says so and the page reads on its next event.
+fn tell_page(store: &Store, ev: NewEvent) {
+    match store.append_next(ev) {
+        Ok(_) => {}
+        Err(e) if e.is_event_id_taken() => {}
+        Err(e) => tracing::warn!(error = %e, "dev-flow: a proposal's event not written"),
+    }
+}
+
+/// An estimate's event, on the project its proposal is in.
+fn estimated_told(db: &FlowDb, store: &Store, e: &EstimateRow) {
+    match db.proposal(&e.proposal) {
+        Ok(Some(q)) => {
+            let kind = (PROPOSAL_ESTIMATED, ESTIMATED_EVENT_PREFIX);
+            tell_page(store, proposal_event(kind, &q, Some(e), &e.at));
+        }
+        Ok(None) => {}
+        Err(err) => tracing::warn!(error = %err, "dev-flow: an estimate's proposal not read"),
+    }
+}
+
+/// Why an accept is answered before any window: accepted already, another rev, or no estimate
+/// of the words it has now (3.3.5 L5). The file checks the same again when it writes.
+fn accept_early(q: &ProposalRow, rev: i64) -> Option<FlowRefused> {
+    if q.accepted.is_some() {
+        return Some(FlowRefused::AlreadyAccepted);
+    }
+    if q.rev != rev {
+        return Some(FlowRefused::Stale(q.rev));
+    }
+    if !q.estimated() {
+        return Some(FlowRefused::NotEstimated);
+    }
+    None
+}
+
+/// What the owner approves for an accept, made by aibd from the file on every send: the
+/// proposal, its rev and the estimate shown. Changed words or a later estimate make another ask
+/// (`content_changed`). The window shows the fixed words and the minutes before the name.
+fn task_accept_ask(q: &ProposalRow, e: &EstimateRow, by: &str) -> Ask {
+    let p = json!({
+        "proposal": q.id,
+        "rev": q.rev,
+        "estimate": e.id,
+        "minutes": e.minutes,
+    });
+    let minutes = format!("{} 分鐘", e.minutes);
+    let fixed = [TASK_ACCEPT_WORDS, minutes.as_str()];
+    let name = crate::owner_ok::object_shown(&q.name);
+    Ask {
+        category: Category::ProjectRuling,
+        operation: OP_TASK_ACCEPT,
+        resource: crate::owner_ok::fixed_then_cut(&fixed, &name, NAMES_SHOWN),
+        params: serde_json::to_vec(&p).unwrap_or_default(),
+        by: by.to_owned(),
+    }
+}
+
+/// 同意,排進去 (R24): the owner's window first, as the verdict 對; approved for this very
+/// proposal, rev and estimate, the task is written to `items`. The first send is 202 with a
+/// ticket and is kept nowhere; no window on this machine is 403 and nothing is written.
+fn task_accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: TaskAcceptBody = parse(body, TASK_ACCEPT_TAKES)?;
+    check_idem(&b.idem_key)?;
+    let ticket_bad = matches!(&b.ticket, Some(t) if !crate::owner_ok::ticket_ok(t));
+    if !id_ok(&b.proposal) || ticket_bad {
+        return Err(bad("invalid_request", "proposal is an id, ticket a ticket"));
+    }
+    let key = key_of(&who.key, b.idem_key, accept_sha(body), &fresh.now);
+    if let Some((sha, first)) = db.request(&key.who, &key.req_key).map_err(read_failed)? {
+        if sha == key.body_sha {
+            return replayed(&first);
+        }
+        return Err(idem_conflict());
+    }
+    let Some(q) = db.proposal(&b.proposal).map_err(read_failed)? else {
+        let (status, v) = refusal_of(&FlowRefused::ProposalMissing);
+        return Ok(with_request_id(status, v));
+    };
+    if let Some(r) = accept_early(&q, b.rev) {
+        let (status, v) = refusal_of(&r);
+        return Ok(with_request_id(status, v));
+    }
+    let Some(e) = q.estimate.as_ref() else {
+        return Err(not_finished());
+    };
+    let ask = task_accept_ask(&q, e, &who.by);
+    let said = window_said(cx.window, b.ticket.as_deref(), &ask);
+    if matches!(said, WindowSaid::Approved) {
+        let a = ProposalAccept {
+            proposal: q.id.clone(),
+            rev: q.rev,
+            estimate: e.id.clone(),
+        };
+        let w = db
+            .accept_proposal(a, key, kept, item_done)
+            .map_err(read_failed)?;
+        return wrote(w, |row| json!({ "item": item_json(&row) }));
+    }
+    let (status, mut v) = match &said {
+        WindowSaid::ContentChanged => (
+            StatusCode::CONFLICT,
+            json!({
+                "code": "content_changed",
+                "message": "the proposal or its estimate changed after the window; press again",
+            }),
+        ),
+        _ => window_answer(&said, &ask, ""),
+    };
+    if let Some(o) = v.as_object_mut() {
+        o.remove("sha8");
+    }
+    Ok(with_request_id(status, v))
+}
+
 /// A page act of AI Dev Flow but the project's own.
 pub(crate) fn page_answer(
     act: FlowAct,
@@ -3394,6 +3844,13 @@ pub(crate) fn page_answer(
             "seat_only",
             "a 回頭看單 is handed in by the seat that writes the task, not by the page",
         )),
+        FlowAct::TaskPropose => propose_answer(cx, &who.key, body, fresh),
+        FlowAct::TaskEstimate => Err(Refused::new(
+            StatusCode::FORBIDDEN,
+            "seat_only",
+            "an estimate is the seat's that writes the small item",
+        )),
+        FlowAct::TaskAccept => task_accept_answer(cx, who, body, fresh),
     }
 }
 
@@ -3419,6 +3876,9 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::RulebookDelete => MARK_ID_PREFIX,
         FlowAct::RulebookUndelete => MARK_ID_PREFIX,
         FlowAct::LookbackSubmit => crate::dev_flow_lookback::LOOKBACK_ID_PREFIX,
+        FlowAct::TaskPropose => PROPOSAL_ID_PREFIX,
+        FlowAct::TaskEstimate => ESTIMATE_ID_PREFIX,
+        FlowAct::TaskAccept => ITEM_ID_PREFIX,
     }
 }
 
@@ -3498,6 +3958,10 @@ pub(crate) fn seat_answer(cx: &Cx<'_>, seat: &str, body: &Value, fresh: Fresh) -
     if FlowAct::of(body) == Some(FlowAct::LookbackSubmit) {
         return crate::dev_flow_lookback::submit_answer(cx, seat, &who, body, fresh);
     }
+    // 3.3.5: the one act of a seat's but its tickets
+    if FlowAct::of(body) == Some(FlowAct::TaskEstimate) {
+        return estimate_answer(cx, seat, &who, body, fresh);
+    }
     file_answer(cx, Filer::Seat(seat.to_owned()), &who, body, fresh)
 }
 
@@ -3506,7 +3970,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
     if let Some(r) = seat_refusal(&body) {
         return r.into_response();
     }
-    // a ticket's id, or a 回頭看單's (3.2.3)
+    // a ticket's id, a 回頭看單's (3.2.3) or an estimate's (3.3.5)
     let prefix = FlowAct::of(&body).map_or(TICKET_ID_PREFIX, id_prefix);
     let Ok(id) = crate::sessions::new_id(prefix) else {
         return not_finished().into_response();
@@ -4417,6 +4881,11 @@ mod tests {
                 known(r.map(drop))
             }
             FlowAct::LookbackSubmit => known(crate::dev_flow_lookback::parsed(&body)),
+            FlowAct::TaskPropose => known(parse::<ProposeBody>(&body, PROPOSE_TAKES).map(drop)),
+            FlowAct::TaskEstimate => known(parse::<EstimateBody>(&body, ESTIMATE_TAKES).map(drop)),
+            FlowAct::TaskAccept => {
+                known(parse::<TaskAcceptBody>(&body, TASK_ACCEPT_TAKES).map(drop))
+            }
         }
     }
 
@@ -4513,8 +4982,8 @@ mod tests {
         for act in FlowAct::ALL {
             let want = if act == FlowAct::TicketFile {
                 WhoMay::PageAndSeat
-            } else if act == FlowAct::LookbackSubmit {
-                // 3.2.3: the writer's own 回頭看單
+            } else if act == FlowAct::LookbackSubmit || act == FlowAct::TaskEstimate {
+                // 3.2.3: the writer's own 回頭看單; 3.3.5: the small item's writer's estimate
                 WhoMay::SeatOnly
             } else {
                 WhoMay::PageOnly
@@ -8861,6 +9330,403 @@ mod tests {
             assert!(l.main != elsewhere);
             l.claim(A, &l.t5, AT);
             assert_eq!(h.cell(&l.t5).as_deref(), Some(crate::dev_flow_steps::CODE));
+        }
+    }
+
+    // ---- 3.3.5 加一個任務,同意才排進去 (做法 r3 §6; 18992 r1 M3, aeb5c r1 L5) ----
+
+    fn propose(parent: &str, name: &str, key: &str) -> Value {
+        json!({
+            "type": TASK_PROPOSE,
+            "parent": parent,
+            "name": name,
+            "how_to_test": "open it and see two pears peeled",
+            "idem_key": key,
+        })
+    }
+
+    fn reword(proposal: &str, rev: i64, name: &str, key: &str) -> Value {
+        json!({
+            "type": TASK_PROPOSE,
+            "proposal": proposal,
+            "rev": rev,
+            "name": name,
+            "how_to_test": "open it",
+            "idem_key": key,
+        })
+    }
+
+    fn estimate(proposal: &str, rev: i64, key: &str) -> Value {
+        json!({
+            "type": TASK_ESTIMATE,
+            "proposal": proposal,
+            "proposal_rev": rev,
+            "minutes": 30,
+            "why": "one page and its test",
+            "idem_key": key,
+        })
+    }
+
+    fn take(proposal: &str, rev: i64, key: &str) -> Value {
+        json!({ "type": TASK_ACCEPT, "proposal": proposal, "rev": rev, "idem_key": key })
+    }
+
+    /// The status and code of an answer, as `(403, "word")`.
+    fn said_as(s: &Said) -> (u16, String) {
+        let (status, word) = code(s);
+        (status.as_u16(), word)
+    }
+
+    /// The proposal's id and rev of an answer.
+    fn proposal_of(s: Said) -> (String, i64) {
+        let v = ok(s);
+        let rev = v["proposal"]["rev"].as_i64().expect("reason: no_rev");
+        (text(&v["proposal"]["id"]), rev)
+    }
+
+    /// 3.3.5 1, 2: a proposed task is no item: nobody claims it; the seat that writes the small
+    /// item is asked for an estimate and only it may give one (another seat 403, the page 403
+    /// `seat_only`); 同意 is the owner's window (202, nothing written), then the task is written
+    /// under its small item and is claimed as any other.
+    #[test]
+    fn a_proposed_task_is_claimed_by_nobody_until_the_person_accepts_it_in_the_window() {
+        let h = here();
+        let small = h.item(&[A], &[B]);
+        let (q, rev) = proposal_of(h.page(&propose(&small, "Pear Peeler", "q1")));
+        assert!(q.starts_with(PROPOSAL_ID_PREFIX), "reason: proposal_id {q}");
+        let note = h.told().expect("reason: writer_not_asked");
+        assert_eq!(note.seat, A);
+        assert!(note.text.contains(&q) && note.text.contains(TASK_ESTIMATE));
+        assert!(note.text.contains("Pear Peeler"), "reason: no_words");
+        assert_eq!(note.key, format!("{ESTIMATE_KEY_PREFIX}{q}:{rev}"));
+        let task = aib_store::flow::item_of_proposal(&q);
+        assert!(task.starts_with(ITEM_ID_PREFIX));
+        for id in [&q, &task] {
+            let claim = h.seat(A, &file(id, "claim", "mine", &format!("c-{id}")));
+            assert_ne!(code(&claim).0, StatusCode::OK, "reason: claimed_early {id}");
+            assert!(h.db.tickets_of(id).expect("tickets").is_empty());
+        }
+        let other = h.seat(C, &estimate(&q, rev, "e0"));
+        assert_eq!(said_as(&other), (403, "not_assigned".into()));
+        let page = h.page(&estimate(&q, rev, "e1"));
+        assert_eq!(said_as(&page), (403, "seat_only".into()));
+        let est = ok(h.seat(A, &estimate(&q, rev, "e2")));
+        assert_eq!(est["estimate"]["who"], A);
+        let body = take(&q, rev, "t1");
+        let t = asked(h.page(&body));
+        let early = h.db.item(&task).expect("read");
+        assert!(early.is_none(), "reason: written_early");
+        assert!(
+            h.db.request(PAGE, "t1").expect("request").is_none(),
+            "reason: 202_kept"
+        );
+        let shown = h.shown();
+        assert_eq!(shown.len(), 1, "reason: no_window");
+        assert!(shown[0].contains(TASK_ACCEPT_WORDS), "reason: window_words");
+        assert!(shown[0].contains("30 分鐘"), "reason: window_minutes");
+        let done = ok(h.page(&with_ticket(&body, &t)));
+        assert_eq!(text(&done["item"]["id"]), task);
+        assert_eq!(done["item"]["parent"], json!(small));
+        assert_eq!(done["item"]["level"], json!(2));
+        assert_eq!(done["item"]["est_min"], json!(30));
+        let again = h.page(&take(&q, rev, "t2"));
+        assert_eq!(code(&again).1, "already_accepted");
+        ok(h.page(&assign(&task, "write", A, "w-task")));
+        ok(h.seat(A, &file(&task, "claim", "mine", "c-task")));
+    }
+
+    /// 3.3.5 L5: no estimate yet is 409 `not_estimated` with no window; the words changed after
+    /// the estimate, the same until the seat estimates the new words (it is asked again); an
+    /// old rev is `revision_mismatch`; a key the act does not take is 400 (R29).
+    #[test]
+    fn accepting_without_an_estimate_of_the_words_it_has_now_is_not_estimated() {
+        let h = here();
+        let small = h.item(&[A], &[]);
+        let (q, rev) = proposal_of(h.page(&propose(&small, "Pear Peeler", "q1")));
+        let early = h.page(&take(&q, rev, "t1"));
+        assert_eq!(said_as(&early), (409, "not_estimated".into()));
+        ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let (q2, rev2) = proposal_of(h.page(&reword(&q, rev, "Pear Peeler, two", "q2")));
+        assert_eq!((q2.as_str(), rev2), (q.as_str(), rev + 1));
+        let again = h.told().expect("reason: not_asked_again");
+        assert_eq!(again.key, format!("{ESTIMATE_KEY_PREFIX}{q}:{rev2}"));
+        let late = h.page(&take(&q, rev2, "t2"));
+        assert_eq!(said_as(&late), (409, "not_estimated".into()));
+        let old = h.page(&take(&q, rev, "t3"));
+        assert_eq!(code(&old).1, "revision_mismatch");
+        let stale = h.seat(A, &estimate(&q, rev, "e2"));
+        assert_eq!(code(&stale).1, "revision_mismatch");
+        assert!(h.shown().is_empty(), "reason: window_for_nothing_to_write");
+        ok(h.seat(A, &estimate(&q, rev2, "e3")));
+        asked(h.page(&take(&q, rev2, "t4")));
+        assert_eq!(h.shown().len(), 1);
+        let mut extra = propose(&small, "Plum", "q3");
+        extra["minutes"] = json!(5);
+        assert_eq!(code(&h.page(&extra)).1, "unknown_field");
+    }
+
+    /// 3.3.5: a small item the person accepted takes no new task (409 `item_done`: back to the
+    /// discussion); a task takes none under it (400 `not_small_item`).
+    #[test]
+    fn no_task_is_proposed_under_a_small_item_the_person_accepted() {
+        let h = here();
+        let small = h.done_item();
+        let p = h.project();
+        let under = id_of(h.page(&add_under(&p, &small, "Pear Task", "u1")));
+        let deep = h.page(&propose(&under, "Peel", "q0"));
+        assert_eq!(said_as(&deep), (400, "not_small_item".into()));
+        ok(h.page(&propose(&small, "Peel", "q1")));
+        let body = accept(&small, VERDICT_OK, "v1");
+        let t = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &t)));
+        let late = h.page(&propose(&small, "Peel", "q2"));
+        assert_eq!(said_as(&late), (409, "item_done".into()));
+    }
+
+    /// 3.3.5 R24: no request writes the task without the owner's window: no window on this
+    /// machine is 403 and nothing written; a no, or a ticket never asked, writes nothing.
+    #[test]
+    fn a_task_is_never_accepted_without_the_owners_window() {
+        let h = here_with(vec![Err("denied")], 0);
+        let small = h.item(&[A], &[]);
+        let (q, rev) = proposal_of(h.page(&propose(&small, "Pear Peeler", "q1")));
+        ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let task = aib_store::flow::item_of_proposal(&q);
+        let cx = Cx {
+            window: &NoWindow,
+            ..h.cx(true)
+        };
+        let who = PageWho {
+            key: PAGE.to_owned(),
+            by: BY.to_owned(),
+        };
+        let got = task_accept_answer(&cx, &who, &take(&q, rev, "t1"), h.fresh());
+        let unavailable = (
+            StatusCode::FORBIDDEN,
+            crate::owner_ok::UNAVAILABLE.to_owned(),
+        );
+        assert_eq!(code(&got), unavailable);
+        let body = take(&q, rev, "t2");
+        let t = asked(h.page(&body));
+        let no = h.page(&with_ticket(&body, &t));
+        assert_ne!(code(&no).0, StatusCode::OK, "reason: a_no_wrote_it");
+        let made_up = h.page(&with_ticket(&take(&q, rev, "t3"), "tk_never_asked"));
+        assert_ne!(code(&made_up).0, StatusCode::OK, "reason: made_up_ticket");
+        let written = h.db.item(&task).expect("read");
+        assert!(written.is_none(), "reason: written_without_window");
+    }
+
+    // ---- 3.3.1 / 3.3.6 the left tree and the board (做法 r3 §1, §2, §7) ----
+
+    use crate::dev_flow_board::{board_answer, tree_answer};
+
+    fn tree_of(h: &Here, project: &str) -> Value {
+        ok(tree_answer(true, Ok(h.db.clone()), &h.store, project))
+    }
+
+    fn board_of(h: &Here) -> Vec<Value> {
+        let v = ok(board_answer(true, Ok(h.db.clone()), &h.store));
+        v["projects"].as_array().expect("reason: no_projects").clone()
+    }
+
+    /// The row of `id` in a tree answer.
+    fn row<'a>(tree: &'a Value, id: &str) -> &'a Value {
+        let rows = tree["rows"].as_array().expect("reason: no_rows");
+        let found = rows.iter().find(|r| r["id"] == json!(id));
+        found.expect("reason: no_row")
+    }
+
+    /// A second project, as the page makes one.
+    fn second_project(h: &Here) -> String {
+        let b = json!({
+            "type": crate::dev_flow::CREATE,
+            "name": "Plum Orchard",
+            "idem_key": "p2",
+        });
+        let v = crate::dev_flow::create_answer(
+            true,
+            Ok(h.db.clone()),
+            &h.store,
+            PAGE,
+            &b,
+            "dfp_2".to_owned(),
+            AT.to_owned(),
+        )
+        .expect("create");
+        text(&v["project"]["id"])
+    }
+
+    /// 3.3.1: the tree's rows are the items 5.1.4 reads, each parent before what is under it;
+    /// a small item put aside is `cancelled` with what is under it, never `running`, and its
+    /// tasks count nowhere; a task accepted is `done` and counts in its small item and the
+    /// project; a task names the AI that writes it, a brand AIB 2.0 does not know null.
+    #[test]
+    fn the_tree_reads_each_item_once_under_its_parent_and_a_cancelled_one_is_not_running() {
+        let h = here();
+        let p = h.project();
+        let fruit = id_of(h.page(&add(&p, "Fruit", "s1")));
+        let pear = id_of(h.page(&add_under(&p, &fruit, "Pear", "u1")));
+        let plum = id_of(h.page(&add_under(&p, &fruit, "Plum", "u2")));
+        let greens = id_of(h.page(&add(&p, "Greens", "s2")));
+        let kale = id_of(h.page(&add_under(&p, &greens, "Kale", "u3")));
+        ok(h.page(&skip(&greens, 1, "later", "k1")));
+        ok(h.page(&assign(&pear, "write", A, "w-pear")));
+        ok(h.page(&assign(&pear, "review", B, "r-pear")));
+        ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&pear, "done", DONE_TEXT, "d1")));
+        let body = accept(&pear, VERDICT_OK, "v1");
+        let t = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &t)));
+        let tree = tree_of(&h, &p);
+        let ids: Vec<String> = tree["rows"]
+            .as_array()
+            .expect("reason: no_rows")
+            .iter()
+            .map(|r| text(&r["id"]))
+            .collect();
+        let want = [&fruit, &pear, &plum, &greens, &kale].map(String::clone);
+        assert_eq!(ids, want);
+        let items = ok(project_items_answer(true, Ok(h.db.clone()), &p));
+        let read = items["items"].as_array().expect("reason: no_items").len();
+        assert_eq!(read, ids.len(), "reason: rows_not_the_items");
+        for id in [&greens, &kale] {
+            assert_eq!(row(&tree, id)["state"], "cancelled", "reason: running {id}");
+        }
+        assert_eq!(row(&tree, &pear)["state"], "done");
+        assert_eq!(row(&tree, &pear)["dot"], "done");
+        assert_eq!(row(&tree, &plum)["state"], "running");
+        assert_eq!(row(&tree, &plum)["dot"], "idle");
+        let (one, none) = (json!({ "done": 1, "total": 2 }), json!({ "done": 0, "total": 0 }));
+        assert_eq!(row(&tree, &fruit)["progress"], one);
+        assert_eq!(row(&tree, &greens)["progress"], none);
+        assert_eq!(tree["progress"], json!({ "done": 1, "total": 2 }));
+        assert_eq!(row(&tree, &pear)["ai"], json!({ "seat": A, "brand": null }));
+        let plum_row = row(&tree, &plum);
+        assert!(plum_row.get("ai").is_none(), "reason: ai_for_nobody");
+        assert!(plum_row.get("cell").is_none(), "reason: cell_before");
+    }
+
+    /// 3.3.6: a project the person is waited for in comes first with each kind counted (one
+    /// task to accept: 1, a proposal estimated: 1), with no key for 等資源 or 遇事不決 (做法 r3
+    /// §7); a project all put aside is `cancelled`, never running; the last update is the
+    /// project's last step; a task in `lookback` before its reviews are in is not waited for.
+    #[test]
+    fn the_board_puts_what_waits_for_the_person_first_and_counts_each_kind() {
+        let h = here();
+        let other = second_project(&h);
+        let plum = id_of(h.page(&add(&other, "Plum", "i2")));
+        ok(h.page(&skip(&plum, 1, "later", "k1")));
+        let item = h.item(&[A], &[B, C]);
+        let p = h.project();
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        let early = board_of(&h);
+        let first = early.iter().find(|v| v["id"] == json!(p));
+        let first = first.expect("reason: no_project");
+        assert_eq!(first["waiting"]["accept"], 0, "reason: early_wait");
+        ok(h.seat(C, &file(&item, "review", "fine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
+        let board = board_of(&h);
+        assert_eq!(board.len(), 2);
+        assert_eq!(board[0]["id"], json!(p), "reason: waiting_not_first");
+        assert_eq!(board[0]["tab"], "waiting");
+        assert_eq!(board[0]["waiting"], json!({ "accept": 1, "agree": 0 }));
+        assert_eq!(board[0]["waiting_total"], 1);
+        let last = h.db.last_step(&item).expect("step").expect("reason: no_step").at;
+        assert_eq!(board[0]["last_at"], json!(last));
+        assert_eq!(board[1]["id"], json!(other));
+        assert_eq!(board[1]["tab"], "cancelled", "reason: put_aside_running");
+        assert!(board[1].get("last_at").is_none(), "reason: no_step");
+        assert_eq!(board[1]["ai"], json!([]));
+        let (q, rev) = proposal_of(h.page(&propose(&item, "Peel", "q1")));
+        let unestimated = board_of(&h);
+        assert_eq!(unestimated[0]["waiting"]["agree"], 0, "reason: no_estimate");
+        ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let now = board_of(&h);
+        assert_eq!(now[0]["waiting"], json!({ "accept": 1, "agree": 1 }));
+        assert_eq!(now[0]["waiting_total"], 2);
+        let kinds = now[0]["waiting"].as_object().expect("reason: no_waiting");
+        assert_eq!(kinds.len(), 2, "reason: a_kind_with_no_code_behind_it");
+    }
+
+    /// 3.3.6: a task in `lookback` that only waits there for its sibling to hand in (its
+    /// reviews not in, 合回 not lit) is not one the person is waited for to accept.
+    #[test]
+    fn a_task_waiting_for_its_sibling_is_no_acceptance_for_the_person() {
+        let h = here();
+        let p = h.project();
+        let small = id_of(h.page(&add(&p, "Fruit", "s")));
+        let one = id_of(h.page(&add_under(&p, &small, "Pear", "u1")));
+        let two = id_of(h.page(&add_under(&p, &small, "Plum", "u2")));
+        for (t, w) in [(&one, A), (&two, C)] {
+            ok(h.page(&assign(t, "write", w, &format!("w-{t}"))));
+            ok(h.page(&assign(t, "review", B, &format!("r-{t}"))));
+        }
+        ok(h.seat(A, &file(&one, "claim", "mine", "c1")));
+        ok(h.seat(C, &file(&two, "claim", "mine", "c2")));
+        ok(h.seat(A, &file(&one, "done", DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&one).as_deref(), Some(LOOKBACK));
+        let board = board_of(&h);
+        assert_eq!(board[0]["waiting"]["accept"], 0, "reason: sibling_wait");
+        assert_eq!(board[0]["tab"], "running");
+    }
+
+    /// 3.3.5 afb95 L1: 同意 is for what the window showed. After the window, a new estimate of
+    /// the same rev (30 then 600 minutes; or the same minutes again, only its id another), or
+    /// the words changed and estimated again with the new rev sent, is 409 `content_changed`
+    /// and no task is written.
+    #[test]
+    fn an_accept_after_the_estimate_or_the_words_changed_is_content_changed() {
+        let h = here();
+        let small = h.item(&[A], &[]);
+        let (q, rev) = proposal_of(h.page(&propose(&small, "Pear Peeler", "q1")));
+        let task = aib_store::flow::item_of_proposal(&q);
+        ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let body = take(&q, rev, "t1");
+        let t = asked(h.page(&body));
+        let mut longer = estimate(&q, rev, "e2");
+        longer["minutes"] = json!(600);
+        ok(h.seat(A, &longer));
+        let more = h.page(&with_ticket(&body, &t));
+        assert_eq!(said_as(&more), (409, "content_changed".into()));
+        let body = take(&q, rev, "t2");
+        let t = asked(h.page(&body));
+        let mut again = estimate(&q, rev, "e3");
+        again["minutes"] = json!(600);
+        ok(h.seat(A, &again));
+        let same = h.page(&with_ticket(&body, &t));
+        assert_eq!(said_as(&same), (409, "content_changed".into()));
+        let (_, rev2) = proposal_of(h.page(&reword(&q, rev, "Pear Peeler", "q2")));
+        ok(h.seat(A, &estimate(&q, rev2, "e4")));
+        let reworded = h.page(&with_ticket(&take(&q, rev2, "t3"), &t));
+        assert_eq!(said_as(&reworded), (409, "content_changed".into()));
+        let written = h.db.item(&task).expect("read");
+        assert!(written.is_none(), "reason: written_after_a_change");
+    }
+
+    /// 3.3.5 18992 r1 L1: a proposal put and its estimate each write the project's event, ids,
+    /// the rev and the time only, so the page lights 同意 when the estimate comes (R13, R32).
+    #[test]
+    fn a_proposal_and_its_estimate_each_tell_the_page_with_ids_only() {
+        let h = here();
+        let small = h.item(&[A], &[]);
+        let (q, rev) = proposal_of(h.page(&propose(&small, "Pear Peeler", "q1")));
+        let e = ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let types = [PROPOSAL_PUT, PROPOSAL_ESTIMATED];
+        let ev = h.store.events_of_types(&types, 10).expect("events");
+        let kinds: Vec<&str> = ev.iter().map(|x| x.event_type.as_str()).collect();
+        assert_eq!(kinds, types, "reason: not_told");
+        let told = &ev[1].payload;
+        assert_eq!(told["proposal_id"], json!(q));
+        assert_eq!(told["estimate_id"], e["estimate"]["id"]);
+        let keys: Vec<&String> = told.as_object().expect("payload").keys().collect();
+        assert_eq!(keys.len(), 5, "reason: more_than_ids {keys:?}");
+        for v in ev.iter().map(|x| x.payload.to_string()) {
+            assert!(
+                !v.contains("Pear Peeler") && !v.contains("one page"),
+                "reason: words {v}"
+            );
         }
     }
 }

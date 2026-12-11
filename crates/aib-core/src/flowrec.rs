@@ -180,12 +180,16 @@ pub mod event {
     /// A point of a project's talk written, or its next rev (FLOW 4.1, 18992 r1 L1): ids and
     /// rev only.
     pub const POINT_PUT: &str = "dev_flow.point.put";
+    /// A task proposed, or its words changed (FLOW 3.3.5; 18992 r1 L1): ids only.
+    pub const PROPOSAL_PUT: &str = "dev_flow.proposal.put";
+    /// The seat writing the small item estimated a proposal (3.3.5; 18992 r1 L1): ids only.
+    pub const PROPOSAL_ESTIMATED: &str = "dev_flow.proposal.estimated";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 18] = [
+    pub const ALL: [&str; 20] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -200,6 +204,8 @@ pub mod event {
         DRAFT_MADE,
         DRAFT_LOCKED,
         POINT_PUT,
+        PROPOSAL_PUT,
+        PROPOSAL_ESTIMATED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

@@ -553,7 +553,7 @@ pub(crate) fn gate(on: bool, opened: Opened) -> Result<Arc<FlowDb>, Refused> {
     opened.map_err(unavailable)
 }
 
-fn project_json(p: &ProjectRow) -> Value {
+pub(crate) fn project_json(p: &ProjectRow) -> Value {
     json!({
         "id": p.id,
         "name": p.name,

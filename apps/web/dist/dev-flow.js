@@ -100,6 +100,15 @@
       c_changed: '資料夾跟列清單時不是同一個,沒有清;請再列一次', c_refused: '這個資料夾不能清(不是這位 AI 自己的工作資料夾)', c_gb: '{n} GB', c_mb: '{n} MB',
       r_cleaned: '清掉了', r_partly: '清掉一部分(連結、別的磁碟、太深的留著)', r_busy: '有程式在用,沒清', r_missing: '已經不在',
       e_res: '讀不到資源狀態',
+      // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
+      tr_head: '項目', tr_running: '執行中({n})', tr_done: '完成({n})', tr_cancelled: '取消({n})', tr_open: '展開', tr_close: '收起',
+      tr_prog: '做完 {done} / {total}', tr_all: '整個專案做完 {done} / {total}', tr_fold: '收起來', tr_unfold: '打開專案項目', tr_bad: '讀不到這個專案的項目', tr_none: '這一頁沒有項目',
+      dot_done: '做完了', dot_working: '進行中', dot_waiting: '等待中', dot_idle: '還沒開始', ai_unknown: '未知品牌', card_soon: '卡片內容還在做',
+      card_close: '關閉', q_add: '加一個任務', q_go: '提出', q_agree: '同意,排進去', q_proposed: '提出了,等寫這一項的 AI 估時間', q_no_ai: '這一項還沒有寫的 AI,沒有人估時間;到「組隊」指定一位',
+      q_in: '排進去了', q_state_in: '已排進去', q_state_est: 'AI 估 {m} 分鐘', q_state_again: '字改過了,等 AI 重估', q_state_wait: '等 AI 估時間', q_not_est: 'AI 還沒估這一版,還不能同意',
+      q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
+      b_done: '完成({n})', b_cancelled: '取消({n})', b_ai: '正在做:{list}', b_no_ai: '沒有 AI 在做', b_last: '最後更新 {at}', b_accept: '等驗收 {n} 件',
+      b_agree: '等同意 {n} 件', b_stop: '上次停在:{st}', st_dev: '開發中', st_done: '完成',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -165,6 +174,15 @@
       c_changed: 'The folder is not the one listed; nothing cleaned. List again', c_refused: 'This folder cannot be cleaned (not this AI\'s own work folder)', c_gb: '{n} GB', c_mb: '{n} MB',
       r_cleaned: 'cleaned', r_partly: 'partly cleaned (links, other disks, too deep left)', r_busy: 'in use; not cleaned', r_missing: 'already gone',
       e_res: 'Cannot read the resources',
+      // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
+      tr_head: 'Items', tr_running: 'Running ({n})', tr_done: 'Done ({n})', tr_cancelled: 'Cancelled ({n})', tr_open: 'Expand', tr_close: 'Collapse',
+      tr_prog: '{done} / {total} done', tr_all: 'Whole project: {done} / {total} done', tr_fold: 'Fold', tr_unfold: 'Open project items', tr_bad: 'Cannot read this project’s items', tr_none: 'Nothing on this tab',
+      dot_done: 'Done', dot_working: 'In progress', dot_waiting: 'Waiting', dot_idle: 'Not started', ai_unknown: 'Unknown brand', card_soon: 'The card’s content is still being built',
+      card_close: 'Close', q_add: 'Add a task', q_go: 'Propose', q_agree: 'Agree, schedule it', q_proposed: 'Proposed; waiting for the AI writing this item to estimate the time', q_no_ai: 'No AI writes this item yet, so nobody estimates; pick one under “Team”',
+      q_in: 'Scheduled', q_state_in: 'Scheduled', q_state_est: 'AI estimates {m} min', q_state_again: 'Wording changed; waiting for the AI to estimate again', q_state_wait: 'Waiting for the AI’s estimate', q_not_est: 'The AI has not estimated this version yet, so it cannot be agreed',
+      q_already: 'Already scheduled', q_item_done: 'This item is already accepted and takes no new task; go back to the discussion to add one', q_not_small: 'A task can only go under a small item', q_changed: 'It changed after you pressed; look again and press once more', b_waiting: 'Waiting for you ({n})', b_running: 'In progress ({n})',
+      b_done: 'Done ({n})', b_cancelled: 'Cancelled ({n})', b_ai: 'Working now: {list}', b_no_ai: 'No AI working', b_last: 'Last update {at}', b_accept: '{n} to accept',
+      b_agree: '{n} to agree', b_stop: 'Last stopped at: {st}', st_dev: 'In development', st_done: 'Done',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -230,6 +248,15 @@
       c_changed: 'フォルダーがリストの時と違うため消していません。もう一度出してください', c_refused: 'このフォルダーは消せません(この AI 自身の作業フォルダーではない)', c_gb: '{n} GB', c_mb: '{n} MB',
       r_cleaned: '消しました', r_partly: '一部だけ消しました(リンク、別ディスク、深すぎるものは残す)', r_busy: '使用中のため消していません', r_missing: 'もうありません',
       e_res: 'リソースの状態を読めません',
+      // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
+      tr_head: '項目', tr_running: '進行中({n})', tr_done: '完了({n})', tr_cancelled: '取り消し({n})', tr_open: '開く', tr_close: '閉じる',
+      tr_prog: '完了 {done} / {total}', tr_all: 'プロジェクト全体 完了 {done} / {total}', tr_fold: 'たたむ', tr_unfold: 'プロジェクト項目を開く', tr_bad: 'このプロジェクトの項目を読めません', tr_none: 'このタブには項目がありません',
+      dot_done: '完了', dot_working: '進行中', dot_waiting: '待機中', dot_idle: '未着手', ai_unknown: '不明なブランド', card_soon: 'カードの内容は準備中です',
+      card_close: '閉じる', q_add: 'タスクを追加', q_go: '提案する', q_agree: '同意して組み込む', q_proposed: '提案しました。この項目を書く AI の見積もりを待っています', q_no_ai: 'この項目を書く AI がまだいないため、見積もる人がいません。「チーム」で指定してください',
+      q_in: '組み込みました', q_state_in: '組み込み済み', q_state_est: 'AI の見積もり {m} 分', q_state_again: '文言が変わりました。AI の再見積もり待ち', q_state_wait: 'AI の見積もり待ち', q_not_est: 'AI がこの版をまだ見積もっていないため、同意できません',
+      q_already: 'すでに組み込まれています', q_item_done: 'この項目は検収済みのため、タスクを追加できません。追加するには議論に戻ってください', q_not_small: 'タスクは小項目の下にだけ追加できます', q_changed: '押した後に内容が変わりました。確認してからもう一度押してください', b_waiting: 'あなた待ち({n})', b_running: '進行中({n})',
+      b_done: '完了({n})', b_cancelled: '取り消し({n})', b_ai: '作業中:{list}', b_no_ai: '作業中の AI はいません', b_last: '最終更新 {at}', b_accept: '検収待ち {n} 件',
+      b_agree: '同意待ち {n} 件', b_stop: '前回の位置:{st}', st_dev: '開発中', st_done: '完了',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -295,6 +322,15 @@
       c_changed: '폴더가 목록을 만들 때와 달라 정리하지 않았습니다. 다시 불러오세요', c_refused: '이 폴더는 정리할 수 없습니다(이 AI 자신의 작업 폴더가 아님)', c_gb: '{n} GB', c_mb: '{n} MB',
       r_cleaned: '정리함', r_partly: '일부만 정리함(링크, 다른 디스크, 너무 깊은 것은 남김)', r_busy: '사용 중이라 정리하지 않음', r_missing: '이미 없음',
       e_res: '자원 상태를 읽을 수 없습니다',
+      // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
+      tr_head: '항목', tr_running: '진행 중({n})', tr_done: '완료({n})', tr_cancelled: '취소({n})', tr_open: '펼치기', tr_close: '접기',
+      tr_prog: '완료 {done} / {total}', tr_all: '프로젝트 전체 완료 {done} / {total}', tr_fold: '접기', tr_unfold: '프로젝트 항목 열기', tr_bad: '이 프로젝트의 항목을 읽을 수 없습니다', tr_none: '이 탭에는 항목이 없습니다',
+      dot_done: '완료', dot_working: '진행 중', dot_waiting: '대기 중', dot_idle: '시작 전', ai_unknown: '알 수 없는 브랜드', card_soon: '카드 내용은 준비 중입니다',
+      card_close: '닫기', q_add: '작업 추가', q_go: '제안', q_agree: '동의하고 넣기', q_proposed: '제안했습니다. 이 항목을 쓰는 AI의 시간 추정을 기다립니다', q_no_ai: '이 항목을 쓰는 AI가 아직 없어 추정할 사람이 없습니다. 「팀」에서 지정하세요',
+      q_in: '넣었습니다', q_state_in: '넣음', q_state_est: 'AI 추정 {m}분', q_state_again: '문구가 바뀌었습니다. AI의 재추정 대기', q_state_wait: 'AI 추정 대기', q_not_est: 'AI가 이 버전을 아직 추정하지 않아 동의할 수 없습니다',
+      q_already: '이미 넣었습니다', q_item_done: '이 항목은 이미 검수되어 작업을 더할 수 없습니다. 더하려면 논의로 돌아가세요', q_not_small: '작업은 소항목 아래에만 더할 수 있습니다', q_changed: '누른 뒤 내용이 바뀌었습니다. 확인하고 한 번 더 누르세요', b_waiting: '당신 대기({n})', b_running: '진행 중({n})',
+      b_done: '완료({n})', b_cancelled: '취소({n})', b_ai: '작업 중: {list}', b_no_ai: '작업 중인 AI 없음', b_last: '마지막 업데이트 {at}', b_accept: '검수 대기 {n}건',
+      b_agree: '동의 대기 {n}건', b_stop: '지난번 위치: {st}', st_dev: '개발 중', st_done: '완료',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -383,7 +419,7 @@
     busy = true;
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects');
-      if (r.ok && r.body && Array.isArray(r.body.projects)) draw('ok', r.body.projects.filter((p) => p && typeof p === 'object'));
+      if (r.ok && r.body && Array.isArray(r.body.projects)) { draw('ok', r.body.projects.filter((p) => p && typeof p === 'object')); loadBoard(); }
       else if (r.status === 409 && r.code === 'plugin_off') draw('plugin_off');
       else if (r.status === 503 && r.code === 'dev_flow_unavailable') draw('unavailable', null, r.message);
       else if (r.status === 401 || r.status === 403) draw('no_credential');
@@ -453,13 +489,14 @@
     Object.assign(RB, { open: '', edit: null, preview: {}, previewBad: {}, undoTo: 0, adding: -1, shake: '' }); rbSay('');
     PROG.roles = {};
     RES.got = null; RES.bad = false; RES.clean = null; RES.coord = null; RES.msg = ''; RES.urgentAsk = ''; RES.drawn = '';
+    SIDE.got = null; SIDE.bad = false; SIDE.drawn = null; SIDE.tab = 'running'; ADD.at = ''; ADD.note = ''; closeCard(); popHide();
     loadTree();
     loadRes();
     document.dispatchEvent(new CustomEvent('dfw:open', { detail: { id: openId } })); // 乙段 4.1:討論(dev-flow-talk.js)跟著打開
   }
   function closeProject(ev) {
     if (ev) ev.preventDefault();
-    openId = ''; tree = null; drawnTree = null; drawn = null;
+    openId = ''; tree = null; drawnTree = null; drawn = null; BOARD.drawn = null; closeCard();
     $('dfTree').hidden = true;
     document.dispatchEvent(new CustomEvent('dfw:close'));
     load();
@@ -472,7 +509,7 @@
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
-      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRb(); }
+      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRb(); loadSide(); }
       else if (r.status === 404) closeProject();
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
@@ -1532,6 +1569,314 @@
   }
   // ── 流程規章完 ──
 
+  // ── 左邊的樹與全部專案(FLOW 3.3.1、3.3.5、3.3.6;做法-9ad07 r3 §1、§2、§6、§7)──
+  // 1. 左邊的樹讀 GET /api/v1/dev-flow/projects/{id}/tree:每一列的狀態、點、進度、寫的 AI 都是 AIB 算好的,頁面只畫。
+  //    分頁 執行中 / 完成 / 取消,括號裡的數 = 那一頁的列數;先不做的(連同底下)只在「取消」。
+  // 2. 展開、收起記在 localStorage(只記項目 id 與收起來沒有,不記名字)。收起來是 40px 寬的小樹:上面一圈是專案完成度,
+  //    一列一點(綠做完、藍進行中、金等待、空心還沒開始);滑過或 Tab 到一點,出小框寫名字與進度,Esc 收;點一下開卡片。
+  //    窄螢幕(<720px)小樹橫在上面(css)。
+  // 3. 點一列 = 送卡片請求 GET /api/v1/dev-flow/items/{id}/card、開一個空殼(卡片內容是 3.3.2,還沒做;請求不在也只畫殼)。
+  // 4. 全部專案讀 GET /api/v1/dev-flow/board:分頁 等你 / 進行中 / 完成 / 取消,等你的排最前面,寫等驗收、等同意各幾件;
+  //    每個專案一條站點小點、完成幾件、正在做的 AI、最後更新。讀不到就留著原來的清單。
+  // 5. 小項目下「加一個任務」(3.3.5):送 dev_flow_task_propose;寫這一項的 AI 估好時間(分鐘與原因,AI 的字只走 textContent)
+  //    才能按「同意」,走本人確認的窗(R24,202 帶單,等 owner.answer 事件再帶單用同一把鑰匙重送);同意了 AIB 才排進樹裡。
+  // 只在打開、事件、回到前景時讀(R13、R15);藏起來不讀不畫;一樣不重畫(SIDE.draws、BOARD.draws 數畫了幾次)。
+  const SIDE_KEY = 'aib.devflow.tree'; // localStorage:{fold: 收起來沒有, open: [展開的項目 id]};不記名字
+  const SIDE = { got: null, bad: false, tab: 'running', open: {}, fold: false, pop: '', drawn: null, draws: 0, busy: false, again: false, t: 0 };
+  const SIDE_TABS = [['running', 'tr_running'], ['done', 'tr_done'], ['cancelled', 'tr_cancelled']];
+  const DOT_WORD = { done: 'dot_done', working: 'dot_working', waiting: 'dot_waiting', idle: 'dot_idle' };
+  const BRAND_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', grok: 'Grok', copilot: 'Copilot' }; // 同 ws.js 的品牌顯示名
+  const CARD = { id: '', asked: '', reads: 0 };
+  // 18992 r1 L1:提出、估好各有事件(aib-core flowrec::event,只帶 id);這個專案的來了就重讀樹,AI 估好「同意」就亮
+  const EV_PROPOSAL = ['dev_flow.proposal.put', 'dev_flow.proposal.estimated'];
+  const sideEvent = (blk) => !!openId && /^data:/m.test(blk) && EV_PROPOSAL.some((t) => blk.includes('"project_id":"' + openId + '"') && blk.includes('"type":"' + t + '"'));
+  const ADD = { at: '', key: '', sig: '', busy: false, note: '', keys: {} };
+  function sideKeep() {
+    try { localStorage.setItem(SIDE_KEY, JSON.stringify({ fold: SIDE.fold, open: Object.keys(SIDE.open).filter((k) => SIDE.open[k]).slice(0, 500) })); } catch (e) { /* 存不了:這一次照樣用 */ }
+  }
+  function sideRestore() {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(SIDE_KEY) || 'null'); } catch (e) { v = null; }
+    if (!v || typeof v !== 'object') return;
+    SIDE.fold = v.fold === true;
+    for (const id of Array.isArray(v.open) ? v.open : []) if (typeof id === 'string' && /^dfi_\w{1,64}$/.test(id)) SIDE.open[id] = true;
+  }
+  const sideRows = () => (SIDE.got && Array.isArray(SIDE.got.rows) ? SIDE.got.rows.filter((r) => r && typeof r === 'object' && typeof r.id === 'string') : []);
+  // R23:不認得的品牌只寫「未知品牌」,不寫 id
+  const aiWord = (ai) => (ai && typeof ai === 'object' ? (own(BRAND_NAME, String(ai.brand)) ? BRAND_NAME[ai.brand] : W.ai_unknown) : '');
+  const progWord = (p) => (p && typeof p === 'object' ? fill(W.tr_prog, { done: Number(p.done) || 0, total: Number(p.total) || 0 }) : '');
+  function dotOf(r) { return own(DOT_WORD, String(r.dot)) ? String(r.dot) : 'idle'; }
+  // 一列在這一頁看得到:狀態是這一頁的,而且它上面同一頁的每一層都展開著
+  function sideShown(r, byId) {
+    if (r.state !== SIDE.tab) return false;
+    for (let p = byId[r.parent || ''], n = 0; p && n < 3; p = byId[p.parent || ''], n++) if (p.state === SIDE.tab && !SIDE.open[p.id]) return false;
+    return true;
+  }
+  async function loadSide() {
+    if (document.hidden || !openId) return; // 藏起來不讀不畫(左邊的樹)
+    if (SIDE.busy) { SIDE.again = true; return; }
+    SIDE.busy = true;
+    try {
+      const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/tree');
+      if (r.ok && r.body && Array.isArray(r.body.rows)) { SIDE.got = r.body; SIDE.bad = false; } else SIDE.bad = true;
+      drawSide();
+    } finally {
+      SIDE.busy = false;
+      if (SIDE.again) { SIDE.again = false; loadSide(); }
+    }
+  }
+  function pokeSide() { clearTimeout(SIDE.t); SIDE.t = setTimeout(loadSide, 250); } // 一串事件只讀一次
+  function sideTabs(rows) {
+    const bar = $('dfSideTabs');
+    bar.textContent = '';
+    for (const [tab, word] of SIDE_TABS) {
+      const n = rows.filter((r) => r.state === tab).length;
+      const b = btn(fill(W[word], { n }), () => { SIDE.tab = tab; drawSide(); }, SIDE.tab === tab ? 'on' : '');
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', SIDE.tab === tab ? 'true' : 'false');
+      bar.appendChild(b);
+    }
+  }
+  function sideRow(r, rows) {
+    const li = el('li', 'dfsr l' + (Number(r.level) || 1));
+    li.setAttribute('role', 'treeitem');
+    const has = rows.some((c) => c.parent === r.id && c.state === SIDE.tab);
+    if (has) {
+      const t = btn(SIDE.open[r.id] ? W.tr_close : W.tr_open, () => { SIDE.open[r.id] = !SIDE.open[r.id]; sideKeep(); drawSide(); }, 'dftg');
+      t.setAttribute('aria-expanded', SIDE.open[r.id] ? 'true' : 'false');
+      li.appendChild(t);
+    }
+    li.appendChild(el('span', 'dfdot ' + dotOf(r), ''));
+    li.appendChild(btn(String(r.name || ''), () => openCard(r), 'dfsn'));
+    if (Number(r.level) === 1 && r.progress) {
+      const pg = el('progress', 'dfpbar');
+      pg.max = Math.max(1, Number(r.progress.total) || 0); pg.value = Number(r.progress.done) || 0;
+      pg.setAttribute('aria-label', progWord(r.progress));
+      li.appendChild(pg);
+      li.appendChild(el('span', 'dfat', progWord(r.progress)));
+    } else if (typeof r.cell === 'string') li.appendChild(el('span', 'dfat', cellWord(r.cell)));
+    if (r.ai) li.appendChild(el('span', 'dfai', aiWord(r.ai)));
+    if (Number(r.level) === 1 && r.state === 'running') li.appendChild(btn(W.q_add, () => { ADD.at = ADD.at === r.id ? '' : r.id; ADD.note = ''; drawSide(); }));
+    if (ADD.at === r.id) li.appendChild(addBox(r));
+    return li;
+  }
+  // 收起來的小樹:一圈(專案完成度)+ 一列一點
+  function ring(p) {
+    const done = Number(p && p.done) || 0, total = Number(p && p.total) || 0;
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 36 36'); svg.setAttribute('class', 'dfring'); svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', fill(W.tr_all, { done, total }));
+    for (const [cls, part] of [['bg', 100], ['fg', total ? Math.round((100 * done) / total) : 0]]) {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('cx', '18'); c.setAttribute('cy', '18'); c.setAttribute('r', '15.9155'); c.setAttribute('pathLength', '100');
+      c.setAttribute('class', cls); c.setAttribute('stroke-dasharray', part + ' 100');
+      svg.appendChild(c);
+    }
+    return svg;
+  }
+  function popShow(r, dot) {
+    SIDE.pop = r.id;
+    const p = $('dfPop');
+    p.textContent = '';
+    p.appendChild(el('b', '', String(r.name || '')));
+    p.appendChild(el('span', '', W[DOT_WORD[dotOf(r)]] + (r.progress ? ' · ' + progWord(r.progress) : '')));
+    p.hidden = false;
+    dot.setAttribute('aria-describedby', 'dfPop');
+  }
+  function popHide() { SIDE.pop = ''; $('dfPop').hidden = true; }
+  function miniDraw(rows) {
+    const m = $('dfMini');
+    m.textContent = '';
+    m.appendChild(ring(SIDE.got && SIDE.got.progress));
+    for (const r of rows) {
+      if (r.state === 'cancelled') continue;
+      const d = btn('', () => openCard(r), 'dfdot ' + dotOf(r) + ' l' + (Number(r.level) || 1));
+      d.setAttribute('aria-label', String(r.name || '') + ' · ' + W[DOT_WORD[dotOf(r)]]);
+      d.addEventListener('mouseenter', () => popShow(r, d));
+      d.addEventListener('focus', () => popShow(r, d));
+      d.addEventListener('mouseleave', popHide);
+      d.addEventListener('blur', popHide);
+      m.appendChild(d);
+    }
+  }
+  function drawSide() {
+    const sig = JSON.stringify([openId, SIDE.got, SIDE.bad, SIDE.tab, SIDE.open, SIDE.fold, ADD.at, ADD.note, ADD.busy]);
+    if (document.hidden || sig === SIDE.drawn) return; // 藏起來不畫;一樣不動
+    SIDE.drawn = sig; SIDE.draws++;
+    const rows = sideRows(), byId = {};
+    for (const r of rows) byId[r.id] = r;
+    $('dfSide').className = 'dfside' + (SIDE.fold ? ' fold' : '');
+    const fold = $('dfFold');
+    fold.textContent = SIDE.fold ? '»' : W.tr_fold; fold.setAttribute('aria-label', SIDE.fold ? W.tr_unfold : W.tr_fold); fold.setAttribute('aria-expanded', SIDE.fold ? 'false' : 'true');
+    $('dfMini').hidden = !SIDE.fold;
+    $('dfSideTabs').hidden = SIDE.fold;
+    const list = $('dfSideRows');
+    list.textContent = ''; list.hidden = SIDE.fold;
+    if (!SIDE.fold) popHide();
+    sideTabs(rows);
+    const shown = rows.filter((r) => sideShown(r, byId));
+    for (const r of shown) list.appendChild(sideRow(r, rows));
+    const empty = $('dfSideEmpty');
+    empty.textContent = SIDE.bad ? W.tr_bad : W.tr_none; empty.hidden = SIDE.fold || (!SIDE.bad && shown.length > 0);
+    if (SIDE.fold) miniDraw(rows);
+  }
+  function sideFold() { SIDE.fold = !SIDE.fold; sideKeep(); drawSide(); }
+
+  // 卡片的空殼(3.3.2 卡片內容還沒做):送一次卡片請求,畫名字與現在的狀態;Esc、點外面、「關閉」收
+  async function openCard(r) {
+    CARD.id = r.id;
+    const box = $('dfCard');
+    $('dfCardName').textContent = String(r.name || '');
+    $('dfCardNote').textContent = W[DOT_WORD[dotOf(r)]] + ' · ' + W.card_soon;
+    box.hidden = false;
+    $('dfCardClose').focus();
+    CARD.asked = r.id; CARD.reads++;
+    await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(r.id) + '/card'); // 內容是 3.3.2;這裡不畫回來的東西
+  }
+  function closeCard() { CARD.id = ''; $('dfCard').hidden = true; }
+  function sideKey(ev) {
+    if (ev.key !== 'Escape') return;
+    if (!$('dfCard').hidden) closeCard();
+    else if (SIDE.pop) popHide();
+  }
+
+  // 3.3.5 加一個任務:提出 → 寫這一項的 AI 估時間 → 本人「同意」(確認的窗)→ AIB 排進樹裡
+  const Q_WHY = { not_estimated: 'q_not_est', already_accepted: 'q_already', revision_mismatch: 'e_stale', item_done: 'q_item_done', not_small_item: 'q_not_small', name: 'e_name', how_to_test: 'e_test', owner_check_unavailable: 'a_nowin', denied: 'a_denied', expired: 'a_denied', content_changed: 'q_changed', idem_conflict: 'e_conflict' };
+  const qWords = (r) => W[own(Q_WHY, r.code) ? Q_WHY[r.code] : r.status === 403 ? 'e_page_act' : 'e_other_act'];
+  function addSay(t) { ADD.note = t; SIDE.drawn = null; drawSide(); }
+  async function addSend(body, keyOf) {
+    const sig = JSON.stringify(body);
+    if (!ADD.keys[keyOf] || ADD.keys[keyOf].sig !== sig) ADD.keys[keyOf] = { sig, key: newKey() };
+    const full = Object.assign({}, body, { idem_key: ADD.keys[keyOf].key });
+    let r = await call('POST', '/api/v1/act', full);
+    if (r.status === 202 && r.body && typeof r.body.ticket === 'string') {
+      addSay(W.a_finger);
+      const said = await ownerAnswer(r.body.ticket);
+      if (said !== 'approved') { delete ADD.keys[keyOf]; return { ok: false, status: 0, code: said === 'no_stream' ? 'no_stream' : 'denied', body: {} }; }
+      r = await call('POST', '/api/v1/act', Object.assign({}, full, { ticket: r.body.ticket }));
+    }
+    if (r.code !== 'offline') delete ADD.keys[keyOf]; // 連不上:不確定有沒有做,同一件事再按送同一把
+    return r;
+  }
+  async function propose(r, name, how) {
+    if (ADD.busy) return;
+    if (!name || [...name].length > 200) return addSay(W.e_name);
+    if (!how) return addSay(W.e_test);
+    ADD.busy = true;
+    let a;
+    try { a = await addSend({ type: 'dev_flow_task_propose', parent: r.id, name, how_to_test: how }, 'p:' + r.id); } finally { ADD.busy = false; }
+    if (a.code === 'offline') return addSay(W.e_net_act);
+    if (!a.ok) return addSay(qWords(a));
+    addSay(r.ai ? W.q_proposed : W.q_no_ai);
+    loadSide();
+  }
+  async function agree(q) {
+    if (ADD.busy) return;
+    ADD.busy = true; addSay('');
+    let a;
+    try { a = await addSend({ type: 'dev_flow_task_accept', proposal: q.id, rev: q.rev }, 'a:' + q.id); } finally { ADD.busy = false; }
+    if (a.code === 'offline') return addSay(W.e_net_act);
+    if (a.code === 'no_stream') return addSay(W.a_stream);
+    if (!a.ok) { addSay(qWords(a)); if (a.code === 'revision_mismatch' || a.code === 'already_accepted') loadSide(); return; }
+    addSay(W.q_in);
+    loadSide(); loadTree();
+  }
+  function qState(q) {
+    if (q.item) return W.q_state_in;
+    const e = q.estimate && typeof q.estimate === 'object' ? q.estimate : null;
+    if (q.estimated && e) return fill(W.q_state_est, { m: Number(e.minutes) || 0 });
+    return e ? W.q_state_again : W.q_state_wait;
+  }
+  function addBox(r) {
+    const box = el('div', 'dflines dfqbox');
+    const name = el('input', 'dfin'); name.type = 'text'; name.placeholder = W.add_name; name.setAttribute('aria-label', W.add_name);
+    const how = el('textarea', 'dfin dfta'); how.rows = 2; how.placeholder = W.add_tests; how.setAttribute('aria-label', W.add_tests);
+    box.appendChild(name); box.appendChild(how);
+    const go = btn(W.q_go, () => propose(r, name.value.trim(), how.value.split('\n').map((v) => v.trim()).filter(Boolean).join('\n')), 'g');
+    go.disabled = ADD.busy; box.appendChild(go);
+    const mine = (SIDE.got && Array.isArray(SIDE.got.proposals) ? SIDE.got.proposals : []).filter((q) => q && q.parent === r.id);
+    for (const q of mine) {
+      const line = el('div', 'dfln dfq');
+      line.appendChild(el('span', 'dfnm', String(q.name || '')));
+      line.appendChild(el('span', 'dfst', qState(q)));
+      const e = q.estimate && typeof q.estimate === 'object' ? q.estimate : null;
+      if (q.estimated && e && typeof e.why === 'string') line.appendChild(el('span', 'dfat', e.why)); // AI 的字:只走 textContent
+      if (q.estimated && !q.item) { const ok = btn(W.q_agree, () => agree(q), 'g'); ok.disabled = ADD.busy; line.appendChild(ok); }
+      box.appendChild(line);
+    }
+    if (!r.ai) box.appendChild(el('span', 'dfat', W.q_no_ai));
+    if (ADD.note) box.appendChild(el('span', 'dfat', ADD.note));
+    return box;
+  }
+
+  // 全部專案(3.3.6):AIB 排好的順序(等你最前),分頁只是篩
+  const BOARD = { got: null, tab: 'waiting', drawn: null, draws: 0, busy: false, again: false, t: 0 };
+  const BOARD_TABS = [['waiting', 'b_waiting'], ['running', 'b_running'], ['done', 'b_done'], ['cancelled', 'b_cancelled']];
+  const BOARD_ST = ['draft', 'dev', 'done']; // 站點小點:AIB 現在有的三站
+  const ST_WORD = { draft: 'st_draft', dev: 'st_dev', done: 'st_done' };
+  async function loadBoard() {
+    if (document.hidden || openId) return;
+    if (BOARD.busy) { BOARD.again = true; return; }
+    BOARD.busy = true;
+    try {
+      const r = await call('GET', '/api/v1/dev-flow/board');
+      BOARD.got = r.ok && r.body && Array.isArray(r.body.projects) ? r.body.projects.filter((p) => p && typeof p === 'object') : null;
+      drawBoard();
+    } finally {
+      BOARD.busy = false;
+      if (BOARD.again) { BOARD.again = false; loadBoard(); }
+    }
+  }
+  function pokeBoard() { clearTimeout(BOARD.t); BOARD.t = setTimeout(loadBoard, 250); }
+  const boardEvent = (blk) => !openId && /^data:/m.test(blk) && EV_PROG.concat(EV_PROPOSAL).some((t) => blk.includes('"type":"' + t + '"'));
+  function boardRow(p) {
+    const li = el('li', 'dfrow dfbd');
+    li.appendChild(el('span', 'dfnm', String(p.name || '')));
+    const st = el('span', 'dfsts');
+    const at = BOARD_ST.indexOf(String(p.station_now || ''));
+    BOARD_ST.forEach((s, i) => { const d = el('span', 'dfdot ' + (i < at || p.station_now === 'done' ? 'done' : i === at ? 'working' : 'idle'), ''); d.title = W[ST_WORD[s]]; st.appendChild(d); });
+    st.setAttribute('aria-label', at >= 0 ? W[ST_WORD[BOARD_ST[at]]] : '');
+    li.appendChild(st);
+    li.appendChild(el('span', 'dfat', fill(W.tr_prog, { done: Number(p.done) || 0, total: Number(p.total) || 0 })));
+    const ai = Array.isArray(p.ai) ? p.ai.map(aiWord).filter(Boolean) : [];
+    li.appendChild(el('span', 'dfai', ai.length ? fill(W.b_ai, { list: ai.join(W.a_sep) }) : W.b_no_ai));
+    if (p.last_at) li.appendChild(el('span', 'dfat', fill(W.b_last, { at: fmtAt(p.last_at) })));
+    const w = p.waiting && typeof p.waiting === 'object' ? p.waiting : {};
+    const n = Number(p.waiting_total) || 0;
+    if (n) {
+      const parts = [];
+      if (Number(w.accept)) parts.push(fill(W.b_accept, { n: Number(w.accept) }));
+      if (Number(w.agree)) parts.push(fill(W.b_agree, { n: Number(w.agree) }));
+      li.appendChild(el('span', 'dfst gold', parts.join(W.a_sep)));
+    }
+    if (p.tab === 'running' || p.tab === 'waiting') {
+      const stop = at >= 0 ? W[ST_WORD[BOARD_ST[at]]] : W.c_other;
+      li.appendChild(el('span', 'dfat dfstop', fill(W.b_stop, { st: stop }))); // 18992 r1 L2:「還有 N 件沒定」等有真的未定數(4.1 / 2.5)才寫
+    }
+    li.appendChild(btn(W.open, () => openProject(p)));
+    return li;
+  }
+  function drawBoard() {
+    const sig = JSON.stringify([BOARD.got, BOARD.tab]);
+    if (document.hidden || openId || sig === BOARD.drawn) return;
+    BOARD.drawn = sig; BOARD.draws++;
+    const all = BOARD.got;
+    $('dfBoardTabs').hidden = !all; $('dfBoardRows').hidden = !all; $('dfRows').hidden = !!all; // 讀不到:留著原來的清單
+    if (!all) return;
+    const bar = $('dfBoardTabs');
+    bar.textContent = '';
+    if (!all.some((p) => p.tab === BOARD.tab)) BOARD.tab = (BOARD_TABS.find(([t]) => all.some((p) => p.tab === t)) || ['waiting'])[0];
+    for (const [tab, word] of BOARD_TABS) {
+      const n = all.filter((p) => p.tab === tab).length;
+      const b = btn(fill(W[word], { n }), () => { BOARD.tab = tab; drawBoard(); }, BOARD.tab === tab ? 'on' : '');
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', BOARD.tab === tab ? 'true' : 'false');
+      bar.appendChild(b);
+    }
+    const rows = $('dfBoardRows');
+    rows.textContent = '';
+    for (const p of all.filter((x) => x.tab === BOARD.tab)) rows.appendChild(boardRow(p));
+  }
+  // ── 左邊的樹完 ──
+
   // ── 事件串流(同 ws.js pushLoop:fetch 讀,要帶憑證,不用 EventSource)──
   const PUSH = { last: '', fails: 0, up: false, off: false, t: 0 };
   function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } // 一串事件只讀一次
@@ -1559,6 +1904,9 @@
           if (/^data:/m.test(blk) && blk.includes('"type":"' + EV_CREATED + '"')) poke();
           if (progEvent(blk)) pokeProg();
           if (resEvent(blk)) pokeRes();
+          if (progEvent(blk)) pokeSide(); // 左邊的樹(3.3.1)跟著重讀
+          if (boardEvent(blk)) pokeBoard();
+          if (sideEvent(blk)) pokeSide();
           if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
           if (openId && EV_RB.some((t) => blk.includes('"type":"' + t + '"'))) loadRb(); // 規章改了、AI 讀的語言換了:重讀(預覽跟著重抓)
           ownerSaid(blk);
@@ -1601,11 +1949,18 @@
   $('dfUndoDel').addEventListener('click', rbUndoDelete);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && RB.drag >= 0) { RB.drag = -1; rbSay(''); drawRb(); } }); // Esc 取消拖曳
   $('dfResHead').textContent = W.res_head;
+  $('dfSideHead').textContent = W.tr_head;
+  $('dfCardClose').textContent = W.card_close;
   setNote('', W.loading, '');
   $('dfForm').addEventListener('submit', create);
   $('dfAddForm').addEventListener('submit', addItem);
   $('dfTreeBack').addEventListener('click', closeProject);
   $('dfAddTop').addEventListener('click', () => { ui.under = ''; drawTree(); });
+  $('dfFold').addEventListener('click', sideFold);
+  $('dfCardClose').addEventListener('click', closeCard);
+  $('dfCard').addEventListener('click', (ev) => { if (ev.target === $('dfCard')) closeCard(); }); // 點外面收
+  document.addEventListener('keydown', sideKey);
+  sideRestore();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   load();
   pushLoop();

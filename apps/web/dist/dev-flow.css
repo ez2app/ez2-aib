@@ -1,6 +1,6 @@
 /* AI 開發流程(dev-flow.html)。只用 ws.css 的顏色記號(--bg / --panel / --line / --text / --dim / --gold / --red),
    不另加顏色;CSP 是 style-src 'self':頁面不寫 style="",顯示 / 隱藏一律用 hidden。 */
-.dfw{max-width:880px}
+.dfw{max-width:1120px}
 .dfbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .dfbar h1{margin:0;font-size:17px;color:var(--gold2)}
 .dfbar a.k{color:var(--text);text-decoration:none}
@@ -120,3 +120,54 @@
 .dfsaid{white-space:normal;overflow-wrap:anywhere}
 .dfh3{margin:4px 0 0;font-size:13px;color:var(--text)}
 .dfchk{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text)}
+/* FLOW 3.3.1:左邊的樹(分頁、展開收起),收起來是 40px 寬的小樹(一圈完成度、一列一點:綠做完、藍進行中、金等待、空心還沒開始);
+   窄螢幕(<720px)小樹橫在上面。3.3.6 全部專案的分頁。3.3.1 卡片的殼。顏色只用 ws.css 的記號 */
+.dfopen:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start}
+.dfpane{min-width:0}
+.dfside{width:260px;min-width:0;display:grid;gap:6px;align-content:start;position:relative}
+.dfside.fold{width:40px}
+.dfsidetop{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.dfsidetop h2{margin:0;font-size:14px;color:var(--text)}
+.dfside.fold .dfsidetop{justify-content:center}
+.dfside.fold .dfsidetop h2{display:none}
+.dftabs{display:flex;gap:4px;flex-wrap:wrap}
+.dftabs .k.on{box-shadow:0 0 0 1px var(--gold);color:var(--gold)}
+.dftabs[hidden],.dfsrows[hidden],.dfmini[hidden],.dfpop[hidden],.dfcard[hidden],.dfrows[hidden]{display:none}
+.dfsrows{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.dfsr{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:3px 4px;border-radius:6px;min-width:0}
+.dfsr.l2{padding-left:18px}
+.dfsr.l3{padding-left:32px}
+.dfsr .k.dfsn{flex:1;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:none;border:0;box-shadow:none;padding:2px 0;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.dfsr .k.dfsn:focus-visible,.dfmini .k.dfdot:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.dfsr .k.dftg{padding:0 6px;font-size:11px}
+.dfsr .dfat,.dfsr .dfai,.dfbd .dfai{font-size:11.5px;color:var(--dim);white-space:nowrap}
+.dfpbar{width:60px;height:6px;accent-color:var(--green)}
+.dfdot{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid var(--line2);box-sizing:border-box;flex:none;background:none}
+.dfdot.done{background:var(--green);border-color:var(--green)}
+.dfdot.working{background:var(--blue);border-color:var(--blue)}
+.dfdot.waiting{background:var(--gold);border-color:var(--gold)}
+.dfmini{display:flex;flex-direction:column;align-items:center;gap:6px;width:40px}
+.dfmini .k.dfdot{width:12px;height:12px;padding:0;border-radius:50%;box-shadow:none;cursor:pointer}
+.dfmini .k.dfdot.l1{width:14px;height:14px}
+.dfring{width:32px;height:32px;transform:rotate(-90deg)}
+.dfring circle{fill:none;stroke-width:4}
+.dfring .bg{stroke:var(--line2)}
+.dfring .fg{stroke:var(--green)}
+.dfpop{position:absolute;left:44px;top:40px;z-index:5;width:max-content;max-width:240px;display:grid;gap:2px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--text);font-size:12px;overflow-wrap:anywhere}
+.dfqbox .dfq{flex-wrap:wrap}
+.dfst.gold{border-color:var(--gold);color:var(--gold)}
+.dfsts{display:inline-flex;gap:3px;align-items:center}
+.dfbd{flex-wrap:wrap}
+.dfbd .dfstop{flex-basis:100%}
+.dfcard{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.dfcardin{width:min(520px,92vw);display:grid;gap:8px;padding:14px;border:1px solid var(--line2);border-radius:12px;background:var(--panel)}
+.dfcardin h2{margin:0;font-size:15px;color:var(--text);overflow-wrap:anywhere}
+.dfcardin .k{justify-self:end}
+@media (max-width:719px){
+  .dfopen:not([hidden]){grid-template-columns:minmax(0,1fr)}
+  .dfside,.dfside.fold{width:auto}
+  .dfmini{flex-direction:row;flex-wrap:wrap;width:auto;min-height:40px}
+  .dfpop{left:0;top:84px}
+}
+/* 合併:4.1 討論的兩欄也叫 dfside,寬度與定位跟 3.3.1 的左樹分開 */
+.dftwo>.dfside{width:auto;position:static;gap:8px}

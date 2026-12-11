@@ -107,9 +107,10 @@ ks '            if last_queue_id_in(&tx)? != after {' \
    '            if last_queue_id_in(&tx)?.is_some() && after.is_none() && false {' \
    the_queue_is_its_events_and_a_version_6_file_gets_the_five_tables
 # DRS22 (R10) cleanups not append-only: no triggers made for it at version 11 (two lines, $'…':
-# verified by hand)
+# verified by hand; a version no step reaches: V_RESOURCE_MORE + 1 is V_PROPOSALS's, whose step
+# would make them after all)
 ks $'        cols: CLEANUP_COLS,\n        key: "id = NEW.id",\n        since: V_RESOURCE_MORE,' \
-   $'        cols: CLEANUP_COLS,\n        key: "id = NEW.id",\n        since: V_RESOURCE_MORE + 1,' \
+   $'        cols: CLEANUP_COLS,\n        key: "id = NEW.id",\n        since: 99,' \
    the_queue_is_its_events_and_a_version_6_file_gets_the_five_tables
 # DRS23 (R10) the version 11 step is not taken: a version 6 file gets no queue tables
 ks '    if from < V_RESOURCE_MORE {' \
