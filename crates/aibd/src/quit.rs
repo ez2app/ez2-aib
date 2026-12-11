@@ -99,6 +99,7 @@ mod tests {
             confirmed: true,
             user_page: user,
             carried: false,
+            preview: false,
         }
     }
 
