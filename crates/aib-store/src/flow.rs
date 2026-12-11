@@ -8043,6 +8043,14 @@ mod tests {
         ));
         assert!(refused(c.execute("DELETE FROM rulebook_versions", [])));
         assert!(refused(c.execute("UPDATE rulebooks SET name = 'x'", [])));
+        // a row to delete: a trigger is a row's, so a DELETE on the new file's empty table
+        // was never refused (the test, since 2.1, asked the trigger nothing)
+        c.execute(
+            "INSERT INTO dev_flow_settings (id, project, ai_lang, by, at)
+             VALUES ('st1', 'p1', 'en', 'page:1', '2026-12-11T09:00:00.000Z')",
+            [],
+        )
+        .expect("a setting");
         assert!(refused(c.execute("DELETE FROM dev_flow_settings", [])));
         c.execute_batch(DROP_V7).expect("drop 7");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
@@ -8088,8 +8096,13 @@ mod tests {
         );
         let again = edit_to(&db, "e1", 1, CellsFrom::Given(text.clone()));
         assert!(matches!(again, Wrote::Replayed(_)), "reason: same_key_wrote_again");
+        // 一般開發's own rows: since version 8 the file also has 快速通道 and 嚴格's version 1
         let count: i64 = raw(&p)
-            .query_row("SELECT COUNT(*) FROM rulebook_versions", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM rulebook_versions WHERE rulebook = ?1",
+                [RULEBOOK_GENERAL],
+                |r| r.get(0),
+            )
             .expect("count");
         assert_eq!(count, 2, "reason: more_than_one_new_version");
         let undo_first = edit_to(&db, "u0", 2, CellsFrom::UndoDefault);
@@ -8878,6 +8891,11 @@ mod tests {
     }
 
     fn estimated(db: &FlowDb, id: &str, rev: i64, who: &str) -> Wrote<EstimateRow> {
+        estimated_under(db, id, rev, who, &format!("e-{id}-{rev}-{who}"))
+    }
+
+    /// An estimate sent under the key `k` (its id the same as [`estimated`] gives).
+    fn estimated_under(db: &FlowDb, id: &str, rev: i64, who: &str, k: &str) -> Wrote<EstimateRow> {
         let e = NewEstimate {
             id: format!("e-{id}-{rev}-{who}"),
             proposal: "q1".into(),
@@ -8886,8 +8904,7 @@ mod tests {
             why: "one file".into(),
             who: who.into(),
         };
-        let k = e.id.clone();
-        db.estimate(e, key(&k, &k), keep, |r| r.id.clone())
+        db.estimate(e, key(k, k), keep, |r| r.id.clone())
             .expect("estimate")
     }
 
@@ -9024,7 +9041,8 @@ mod tests {
         );
         let old = accepted(&db, 2, "e-q1-1-s1", "a2");
         assert_eq!(old, Wrote::Refused(FlowRefused::NotEstimated));
-        let stale = estimated(&db, "q1", 1, "s1");
+        // a new send under its own key: the key of the rev 1 estimate would replay its answer
+        let stale = estimated_under(&db, "q1", 1, "s1", "e-late");
         assert_eq!(stale, Wrote::Refused(FlowRefused::Stale(2)));
         assert!(matches!(estimated(&db, "q1", 2, "s1"), Wrote::New(_)));
         assert_eq!(items_now(&db), ["i1"], "reason: an_estimate_is_an_item");
