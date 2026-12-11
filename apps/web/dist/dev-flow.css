@@ -66,3 +66,12 @@
 .dfkd.checked{border-color:var(--gold);color:var(--gold)}
 .dfkd.cannot{border-color:var(--red);color:var(--red)}
 .dfbody{margin:2px 0 0;font:inherit;font-size:12px;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}
+/* 乙段 3.4 其餘:卡在資源上。熱度、排隊一列一個隊,等的人一行一個;只用 ws.css 的顏色記號 */
+.dfrsc{display:grid;gap:8px}
+.dfrsc .dfst.bad{border-color:var(--red);color:var(--red)}
+.dfqw{flex-basis:100%;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding-left:12px;border-left:1px solid var(--line2);min-width:0}
+.dfqw .dfnm{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text)}
+.dfqw .dfbtns{margin-top:0}
+.dfsaid{white-space:normal;overflow-wrap:anywhere}
+.dfh3{margin:4px 0 0;font-size:13px;color:var(--text)}
+.dfchk{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--text)}

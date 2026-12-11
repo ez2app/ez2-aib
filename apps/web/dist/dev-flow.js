@@ -78,6 +78,17 @@
       kd_checked: 'AIB 核過', kd_said: 'AI 說的', kd_cannot: '沒辦法核', v_pass: '過', v_fail: '退回',
       f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_before_claim: '領取前就 commit 的檔(合回會一起帶進去)', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過', r_red: '(最後一次是紅的)', r_unclear: '(看不出紅綠)', f_runs_alone: '要單獨跑一次測試指令,不接管線(不接 |、;、&&,只寫一行),再交完成單',
       m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI', m_moved: '審過之後又改了,要重交完成單', m_now_unread: '讀不到寫的那位 AI 現在的版本,合回先不亮', m_head_moved: '沒有合回:審過之後又改了,要重交完成單再審',
+      // 乙段 3.4 其餘:卡在資源上
+      res_head: '卡在資源上', h_label: '這台電腦的熱度', h_normal: '正常', h_warm: '偏熱', h_hot: '過熱', h_very_hot: '很熱', h_danger: '危險', h_none: '讀不到等級', h_stop: '先不輪到任何人;降溫後最多約 10 分鐘才輪到',
+      h_cannot: '沒辦法核(熱度保護沒在跑)', h_unsupported: '沒辦法核(這個系統讀不到熱度)', h_others: '別台電腦:沒辦法核', q_counted: '只算經過 AIB 的工作,只看得到 Claude 的 AI', q_build: '編譯隊({host})', q_merge: '合回隊', q_local: '這台',
+      q_holder: '正在用:{task}({min} 分鐘)', q_free: '沒人在用', q_stop_asked: '已請它在下一個停點停', q_wait: '{task}:前面 {n} 個,等了 {min} 分鐘', q_why_heat: '等降溫', q_urgent_mark: '急件', q_median: '大約 {min} 分鐘一輪',
+      q_urgent: '標急件', q_urgent_confirm: '標成急件會請正在用的那位在下一個停點停下,不刪任何東西。確定?', q_said: 'AI 說的:{text}', q_asked: '等了 30 分鐘,要怎麼做?', q_wait_more: '繼續等', q_other_host: '換機器', q_clean: '清哪些',
+      q_other_host_later: '已記下;換機器是第二版的事', q_none: '現在沒有排隊', q_other_task: '別的專案的任務', bypass_head: '沒排隊就跑的編譯', bypass_row: '{ai}:{what}({at})', bypass_cargo_build: 'cargo 編譯',
+      bypass_cargo_test: 'cargo 測試', bypass_cargo_clippy: 'cargo clippy 檢查', bypass_cargo_check: 'cargo check 檢查', bypass_npm_build: 'npm 打包', bypass_ssh_cargo: '經 ssh 在別台跑 cargo',
+      co_head: '可以標急件的 AI', co_none: '這個專案還沒有 AI', co_save: '存', co_ai: '「{task}」的 AI', co_other: '別的 AI', c_head: '{ai} 自己資料夾裡可以清的', c_none: '沒有可以清的', c_row: '{name}:{size}',
+      c_busy: '有程式在用,不會清', c_branches: '分支、打包檔照原本的路:待刪 7 天後才省出空間', c_win: '這個系統上的清法還沒在實機驗過', c_go: '清掉', c_confirm: '按「清掉」就清這幾項:都可以重做,不會動到別的檔', c_done: '清出 {size}',
+      c_expired: '清單過期了(超過 10 分鐘或已用過),請再列一次', c_changed: '資料夾跟列清單時不是同一個,沒有清;請再列一次', c_refused: '這個資料夾不能清(不是這位 AI 自己的工作資料夾)', c_gb: '{n} GB', c_mb: '{n} MB', r_cleaned: '清掉了',
+      r_partly: '清掉一部分(連結、別的磁碟、太深的留著)', r_busy: '有程式在用,沒清', r_missing: '已經不在', e_res: '讀不到資源狀態',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -123,6 +134,25 @@
       kd_checked: 'Checked by AIB', kd_said: 'AI says', kd_cannot: 'Could not check', v_pass: 'Pass', v_fail: 'Sent back',
       f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_before_claim: 'Committed before the claim (merged back with the rest)', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass', r_red: '(last run red)', r_unclear: '(cannot tell red or green)', f_runs_alone: 'Run the test command alone, without a pipe (no |, ; or &&, one line), then hand in the done ticket again',
       m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace', m_moved: 'Changed after review: the done ticket must be handed in again', m_now_unread: "Cannot read the writing AI's current version, so Merge back stays off", m_head_moved: 'Not merged back: the work changed after review; the done ticket must be handed in again and reviewed',
+      // 乙段 3.4 其餘:卡在資源上
+      res_head: 'Waiting on resources', h_label: 'This computer\'s heat', h_normal: 'Normal', h_warm: 'Warm', h_hot: 'Hot', h_very_hot: 'Very hot', h_danger: 'Danger',
+      h_none: 'No level read', h_stop: 'Nobody gets a turn; at most about 10 minutes after it cools', h_cannot: 'Cannot check (the heat guard is not running)',
+      h_unsupported: 'Cannot check (this system reports no heat)', h_others: 'Other computers: cannot check', q_counted: 'Counts only work that goes through AIB; only Claude AIs are seen',
+      q_build: 'Build queue ({host})', q_merge: 'Merge queue', q_local: 'this computer', q_holder: 'In use: {task} ({min} min)', q_free: 'Free',
+      q_stop_asked: 'Asked to stop at its next stopping point', q_wait: '{task}: {n} ahead, waited {min} min', q_why_heat: 'Waiting to cool', q_urgent_mark: 'Urgent',
+      q_median: 'About {min} min a turn', q_urgent: 'Mark urgent',
+      q_urgent_confirm: 'Marking it urgent asks the one using it to stop at its next stopping point; nothing is deleted. Go ahead?', q_said: 'AI says: {text}',
+      q_asked: 'Waited 30 minutes: what now?', q_wait_more: 'Keep waiting', q_other_host: 'Another computer', q_clean: 'What to clean',
+      q_other_host_later: 'Noted; moving to another computer comes in the second version', q_none: 'No queues now', q_other_task: 'Another project\'s task',
+      bypass_head: 'Builds run without a place in a queue', bypass_row: '{ai}: {what} ({at})', bypass_cargo_build: 'cargo build', bypass_cargo_test: 'cargo test',
+      bypass_cargo_clippy: 'cargo clippy', bypass_cargo_check: 'cargo check', bypass_npm_build: 'npm build', bypass_ssh_cargo: 'cargo on another computer through ssh',
+      co_head: 'AIs that may mark urgent', co_none: 'No AI on this project yet', co_save: 'Save', co_ai: 'The AI on “{task}”', co_other: 'Another AI',
+      c_head: 'What can be cleaned in {ai}\'s own folder', c_none: 'Nothing to clean', c_row: '{name}: {size}', c_busy: 'In use by a program; not cleaned',
+      c_branches: 'Branches and packs go their own way: the space comes back 7 days later', c_win: 'Cleaning on this system is not yet checked on a real machine', c_go: 'Clean',
+      c_confirm: '“Clean” deletes these now: they can all be rebuilt, nothing else is touched', c_done: 'Freed {size}', c_expired: 'The list is out of date (over 10 minutes or used); list again',
+      c_changed: 'The folder is not the one listed; nothing cleaned. List again', c_refused: 'This folder cannot be cleaned (not this AI\'s own work folder)', c_gb: '{n} GB',
+      c_mb: '{n} MB', r_cleaned: 'cleaned', r_partly: 'partly cleaned (links, other disks, too deep left)', r_busy: 'in use; not cleaned', r_missing: 'already gone',
+      e_res: 'Cannot read the resources',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -168,6 +198,19 @@
       kd_checked: 'AIB 確認済み', kd_said: 'AI の申告', kd_cannot: '確認できません', v_pass: '合格', v_fail: '差し戻し',
       f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_before_claim: '受け取り前にコミットされたファイル(一緒にマージされます)', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません', r_red: '(最後の実行は赤)', r_unclear: '(赤か緑か分かりません)', f_runs_alone: 'テストのコマンドだけを、パイプにつながずに(|、;、&& なし、1 行で)実行してから、完了票を出し直してください',
       m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください', m_moved: 'レビュー後に変更されました。完了票を出し直す必要があります', m_now_unread: '書いた AI の今の版が読めないため、まだマージできません', m_head_moved: 'マージしませんでした:レビュー後に変更されました。完了票を出し直してからレビューを受けてください',
+      // 乙段 3.4 其餘:卡在資源上
+      res_head: 'リソース待ち', h_label: 'このコンピューターの熱', h_normal: '正常', h_warm: 'やや熱い', h_hot: '過熱', h_very_hot: 'とても熱い', h_danger: '危険', h_none: 'レベルを読めない',
+      h_stop: '誰にも順番が来ません。冷えてから最大約 10 分で順番が来ます', h_cannot: '確認できない(熱の保護が動いていない)', h_unsupported: '確認できない(このシステムは熱を報告しない)', h_others: '他のコンピューター:確認できない',
+      q_counted: 'AIB を通る作業だけを数え、見えるのは Claude の AI だけ', q_build: 'ビルド待ち({host})', q_merge: 'マージ待ち', q_local: 'このコンピューター', q_holder: '使用中:{task}({min} 分)', q_free: '空き',
+      q_stop_asked: '次の区切りで止まるよう依頼済み', q_wait: '{task}:前に {n} 件、{min} 分待ち', q_why_heat: '冷えるのを待つ', q_urgent_mark: '急ぎ', q_median: '1 回およそ {min} 分', q_urgent: '急ぎにする',
+      q_urgent_confirm: '急ぎにすると、使用中の AI に次の区切りで止まるよう頼みます。何も削除しません。よろしいですか?', q_said: 'AI の主張:{text}', q_asked: '30 分待ちました。どうしますか?', q_wait_more: '待ち続ける', q_other_host: '別のコンピューター',
+      q_clean: '何を消すか', q_other_host_later: '記録しました。別のコンピューターへの移動は第 2 版で対応します', q_none: '今は順番待ちなし', q_other_task: '別のプロジェクトのタスク', bypass_head: '順番を取らずに走ったビルド',
+      bypass_row: '{ai}:{what}({at})', bypass_cargo_build: 'cargo ビルド', bypass_cargo_test: 'cargo テスト', bypass_cargo_clippy: 'cargo clippy チェック', bypass_cargo_check: 'cargo check チェック',
+      bypass_npm_build: 'npm ビルド', bypass_ssh_cargo: 'ssh 経由で別のコンピューターの cargo', co_head: '急ぎにできる AI', co_none: 'このプロジェクトにはまだ AI がいません', co_save: '保存', co_ai: '「{task}」の AI',
+      co_other: '別の AI', c_head: '{ai} 自身のフォルダーで消せるもの', c_none: '消せるものはありません', c_row: '{name}:{size}', c_busy: 'プログラムが使用中のため消しません', c_branches: 'ブランチとパックは別の手順:削除予定から 7 日後に空きます',
+      c_win: 'このシステムでの消し方は実機でまだ確認していません', c_go: '消す', c_confirm: '「消す」でこれらを今消します。どれも作り直せ、ほかのファイルには触れません', c_done: '{size} 空きました', c_expired: 'リストが古くなりました(10 分超過か使用済み)。もう一度出してください',
+      c_changed: 'フォルダーがリストの時と違うため消していません。もう一度出してください', c_refused: 'このフォルダーは消せません(この AI 自身の作業フォルダーではない)', c_gb: '{n} GB', c_mb: '{n} MB', r_cleaned: '消しました',
+      r_partly: '一部だけ消しました(リンク、別ディスク、深すぎるものは残す)', r_busy: '使用中のため消していません', r_missing: 'もうありません', e_res: 'リソースの状態を読めません',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -213,6 +256,19 @@
       kd_checked: 'AIB 확인함', kd_said: 'AI 주장', kd_cannot: '확인 불가', v_pass: '통과', v_fail: '반려',
       f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_before_claim: '수령 전에 커밋한 파일(함께 병합됨)', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음', r_red: '(마지막 실행이 빨강)', r_unclear: '(빨강인지 초록인지 알 수 없음)', f_runs_alone: '테스트 명령만 따로, 파이프 없이(|, ;, && 없이 한 줄로) 실행한 뒤 완료표를 다시 내세요',
       m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요', m_moved: '검토 후에 바뀜: 완료표를 다시 내야 함', m_now_unread: '작성한 AI의 지금 버전을 읽을 수 없어 아직 병합할 수 없음', m_head_moved: '병합하지 않음: 검토 후에 바뀜. 완료표를 다시 내고 검토를 받아야 함',
+      // 乙段 3.4 其餘:卡在資源上
+      res_head: '자원 대기', h_label: '이 컴퓨터의 열', h_normal: '정상', h_warm: '약간 뜨거움', h_hot: '과열', h_very_hot: '매우 뜨거움', h_danger: '위험', h_none: '단계를 읽지 못함',
+      h_stop: '아무에게도 차례가 오지 않습니다. 식은 뒤 최대 약 10분 안에 차례가 옵니다', h_cannot: '확인 불가(열 보호가 실행 중이 아님)', h_unsupported: '확인 불가(이 시스템은 열을 알려 주지 않음)', h_others: '다른 컴퓨터: 확인 불가',
+      q_counted: 'AIB를 거치는 작업만 세며 Claude AI만 보입니다', q_build: '빌드 대기열({host})', q_merge: '병합 대기열', q_local: '이 컴퓨터', q_holder: '사용 중: {task}({min}분)', q_free: '비어 있음',
+      q_stop_asked: '다음 멈출 지점에서 멈추도록 요청함', q_wait: '{task}: 앞에 {n}개, {min}분 기다림', q_why_heat: '식기를 기다림', q_urgent_mark: '긴급', q_median: '한 차례 약 {min}분', q_urgent: '긴급으로 표시',
+      q_urgent_confirm: '긴급으로 표시하면 사용 중인 AI에게 다음 멈출 지점에서 멈추도록 요청합니다. 아무것도 지우지 않습니다. 계속할까요?', q_said: 'AI 주장: {text}', q_asked: '30분 기다렸습니다. 어떻게 할까요?', q_wait_more: '계속 기다리기',
+      q_other_host: '다른 컴퓨터', q_clean: '무엇을 정리할지', q_other_host_later: '기록했습니다. 다른 컴퓨터로 옮기기는 두 번째 버전에서 합니다', q_none: '지금은 대기열이 없음', q_other_task: '다른 프로젝트의 작업',
+      bypass_head: '대기열 없이 실행한 빌드', bypass_row: '{ai}: {what}({at})', bypass_cargo_build: 'cargo 빌드', bypass_cargo_test: 'cargo 테스트', bypass_cargo_clippy: 'cargo clippy 검사',
+      bypass_cargo_check: 'cargo check 검사', bypass_npm_build: 'npm 빌드', bypass_ssh_cargo: 'ssh로 다른 컴퓨터에서 cargo 실행', co_head: '긴급 표시할 수 있는 AI', co_none: '이 프로젝트에는 아직 AI가 없습니다',
+      co_save: '저장', co_ai: '“{task}”의 AI', co_other: '다른 AI', c_head: '{ai} 자신의 폴더에서 정리할 수 있는 것', c_none: '정리할 것이 없습니다', c_row: '{name}: {size}', c_busy: '프로그램이 사용 중이라 정리하지 않음',
+      c_branches: '브랜치와 팩은 따로 처리: 삭제 예정 7일 뒤에 공간이 생깁니다', c_win: '이 시스템에서의 정리 방식은 아직 실제 기기에서 확인하지 않았습니다', c_go: '정리', c_confirm: '「정리」를 누르면 지금 정리합니다. 모두 다시 만들 수 있고 다른 파일은 건드리지 않습니다',
+      c_done: '{size} 확보함', c_expired: '목록이 만료되었습니다(10분 초과 또는 사용됨). 다시 불러오세요', c_changed: '폴더가 목록을 만들 때와 달라 정리하지 않았습니다. 다시 불러오세요', c_refused: '이 폴더는 정리할 수 없습니다(이 AI 자신의 작업 폴더가 아님)',
+      c_gb: '{n} GB', c_mb: '{n} MB', r_cleaned: '정리함', r_partly: '일부만 정리함(링크, 다른 디스크, 너무 깊은 것은 남김)', r_busy: '사용 중이라 정리하지 않음', r_missing: '이미 없음', e_res: '자원 상태를 읽을 수 없습니다',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -368,6 +424,7 @@
     ui.lines = ''; ui.skip = ''; ui.under = ''; ui.accept = ''; if (!TEAM.running) ui.team = '';
     tree = null; drawnTree = null; treeSay('');
     PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
+    RES.got = null; RES.bad = false; RES.clean = null; RES.coord = null; RES.msg = ''; RES.writers = {}; RES.drawn = '';
     loadTree();
   }
   function closeProject(ev) {
@@ -384,7 +441,7 @@
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
-      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); }
+      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRes(); }
       else if (r.status === 404) closeProject();
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
@@ -590,6 +647,9 @@
     b.type = 'button';
     b.addEventListener('click', () => recheck(it));
     li.appendChild(b);
+    // 3.4.4:空間不夠,列寫的那位 AI 自己資料夾裡可清的(清單在下面「卡在資源上」)
+    const w = (RES.writers[it.id] || [])[0];
+    if (w) li.appendChild(btn(W.q_clean, () => listClean(w)));
   }
   const RC = { busy: false, sent: 0 };
   async function recheck(it) {
@@ -700,16 +760,20 @@
     if (PROG.busy) { PROG.again = true; return; }
     PROG.busy = true;
     try {
-      const got = {}, bad = {}, more = {};
+      const got = {}, bad = {}, more = {}, writers = {};
       for (const it of tasks()) {
         const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));
         if (r.ok && r.body && r.body.progress && typeof r.body.progress === 'object') got[it.id] = r.body.progress;
         else bad[it.id] = true;
         // 3.1:這一項的單子、AIB 填的欄、審查(沒有就不畫)
         if (r.ok && r.body && r.body.review && typeof r.body.review === 'object') more[it.id] = { tickets: r.body.tickets, checks: r.body.checks, review: r.body.review };
+        // 3.4 其餘:寫和審的 AI(稱呼它、清它的資料夾、可以叫急件的名單用)
+        const roles = r.ok && r.body && r.body.roles && typeof r.body.roles === 'object' ? r.body.roles : null;
+        if (roles) writers[it.id] = [].concat(Array.isArray(roles.write) ? roles.write : [], Array.isArray(roles.review) ? roles.review : []).filter((x) => typeof x === 'string');
       }
-      PROG.got = got; PROG.bad = bad; PROG.more = more;
+      PROG.got = got; PROG.bad = bad; PROG.more = more; RES.writers = writers;
       drawProg();
+      drawRes();
     } finally {
       PROG.busy = false;
       if (PROG.again) { PROG.again = false; loadProg(); }
@@ -719,6 +783,194 @@
   // 串流的一塊:這個專案換步、交單、等你叫回,或 AI 回來了 → 重讀進度
   const progEvent = (blk) => !!openId && /^data:/m.test(blk) && (EV_PROG.some((t) => blk.includes('"type":"' + t + '"') && blk.includes('"project_id":"' + openId + '"')) || EV_BACK.some((t) => blk.includes('"type":"' + t + '"')));
   // ── 進度完 ──
+
+  // ── 卡在資源上(乙段 3.4 其餘 做法 r3 §1–§4):讀 GET /api/v1/dev-flow/resources ──
+  //   熱度只寫字(正常、偏熱、過熱、很熱、危險),不寫溫度;別台一律沒辦法核;只算經過 AIB 的,只看得到 Claude 的 AI。
+  //   只在讀到樹、事件 dev_flow.queue.* / dev_flow.ask 來、回到前景時重讀;不輪詢、不計時(降溫由 AIB 的 dev_flow.resource_wait 看)。
+  //   沒排隊就跑的編譯只有種類(AIB 不留指令的字),畫成 W['bypass_' + b.class]。AI 一律用它的任務稱呼,不寫席號(R23)。
+  //   急件、可以叫急件的 AI、30 分鐘的回答、清哪些:每按一次新鑰匙。急件先在那一行問一次;清掉是看過清單才按
+  //   (頁面裡的確認只是提示,不用瀏覽器的確認窗;AIB 只清這位 AI 自己資料夾裡可重做的)。
+  const EV_QUEUE = 'dev_flow.queue.';
+  const HEAT_WORD = { normal: 'h_normal', warm: 'h_warm', hot: 'h_hot', very_hot: 'h_very_hot', danger: 'h_danger' };
+  const BYPASS = ['cargo_build', 'cargo_test', 'cargo_clippy', 'cargo_check', 'npm_build', 'ssh_cargo'];
+  const C_RESULT = { cleaned: 'r_cleaned', partly: 'r_partly', busy: 'r_busy', missing: 'r_missing' };
+  const RES = { got: null, bad: false, busy: false, again: false, drawn: '', draws: 0, t: 0, clean: null, acting: false, msg: '', coord: null, writers: {}, urgentAsk: '' };
+  const taskOf = (id) => { const it = tree && Array.isArray(tree.items) ? tree.items.find((x) => x && x.id === id) : null; return it ? String(it.name || '') : W.q_other_task; };
+  const sizeText = (b) => { const n = Number(b) || 0; return n >= 1e9 ? fill(W.c_gb, { n: Math.round(n / 1e8) / 10 }) : fill(W.c_mb, { n: Math.max(1, Math.round(n / 1e6)) }); };
+  function heatText(h) {
+    if (!h || typeof h !== 'object' || h.state !== 'read') return h && h.state === 'unsupported' ? W.h_unsupported : W.h_cannot;
+    const w = own(HEAT_WORD, h.level) ? W[HEAT_WORD[h.level]] : W.h_none;
+    return h.hot ? w + ' · ' + W.h_stop : w;
+  }
+  // 這位 AI 在這個專案寫或審的任務(用來稱呼它);不在就是「別的 AI」
+  function aiName(seat) {
+    for (const [item, seats] of Object.entries(RES.writers)) if (Array.isArray(seats) && seats.includes(seat)) return fill(W.co_ai, { task: taskOf(item) });
+    return W.co_other;
+  }
+  function resSay(text) { RES.msg = text; drawRes(); }
+  async function resAct(body) {
+    if (RES.acting) return null;
+    RES.acting = true;
+    let r;
+    try { r = await call('POST', '/api/v1/act', Object.assign({ idem_key: newKey() }, body)); } finally { RES.acting = false; }
+    if (r.status === 409 && r.code === 'plugin_off') { draw('plugin_off'); return null; }
+    return r;
+  }
+  const actBad = (r) => (r.code === 'offline' ? W.e_net_act : r.code === 'page_only' || r.code === 'act_needs_a_paired_page' ? W.e_page_act : W.e_other_act);
+  async function markUrgent(item) {
+    RES.urgentAsk = '';
+    const r = await resAct({ type: 'dev_flow_queue_urgent', task: item });
+    if (r) resSay(r.ok ? '' : actBad(r));
+    loadRes();
+  }
+  async function answerWait(p, word) {
+    const r = await resAct({ type: 'dev_flow_wait_answer', task: p.item_id, word });
+    if (!r) return;
+    if (!r.ok) return resSay(actBad(r));
+    resSay(word === 'other_host' ? W.q_other_host_later : '');
+    if (word === 'clean') await listClean(p.seat_id);
+    loadRes();
+  }
+  async function listClean(seat) {
+    const r = await resAct({ type: 'dev_flow_cleanup_list', seat_id: seat });
+    if (!r) return;
+    if (!r.ok) return resSay(r.code === 'workdir_refused' || r.code === 'no_workdir' || r.code === 'not_named' ? W.c_refused : actBad(r));
+    RES.clean = r.body && typeof r.body === 'object' ? Object.assign({ seat }, r.body) : null;
+    resSay('');
+  }
+  async function confirmClean() {
+    const c = RES.clean;
+    if (!c) return;
+    const r = await resAct({ type: 'dev_flow_cleanup_confirm', list_id: c.list_id });
+    if (!r) return;
+    RES.clean = null;
+    if (r.ok) {
+      const es = Array.isArray(r.body.entries) ? r.body.entries.filter((e) => e && typeof e === 'object') : [];
+      const each = es.map((e) => String(e.name || '') + ' ' + (own(C_RESULT, e.result) ? W[C_RESULT[e.result]] : W.r_partly)).join(' · ');
+      resSay(fill(W.c_done, { size: sizeText(r.body.freed_bytes) }) + (each ? ' — ' + each : ''));
+    } else resSay(r.code === 'list_expired' || r.code === 'list_used' ? W.c_expired : r.code === 'workdir_changed' ? W.c_changed : actBad(r));
+    loadRes();
+    loadProg();
+  }
+  async function saveCoord() {
+    const seats = [...(RES.coord || [])];
+    const r = await resAct({ type: 'dev_flow_coordinators_set', seats });
+    if (!r) return;
+    if (r.ok) RES.coord = null;
+    resSay(r.ok ? '' : actBad(r));
+    loadRes();
+  }
+  function waitRow(p) {
+    const d = el('div', 'dfqw');
+    d.appendChild(el('span', 'dfnm', fill(W.q_wait, { task: taskOf(p.item_id), n: Number(p.ahead) || 0, min: Number(p.waited_min) || 0 })));
+    if (p.urgent) d.appendChild(el('span', 'dfst bad', W.q_urgent_mark));
+    if (p.why === 'heat') d.appendChild(el('span', 'dfst', W.q_why_heat));
+    // AI 說的別台狀況:照登記的字寫,標「AI 說的」,AIB 不拿來判斷
+    if (p.said && typeof p.said === 'object' && typeof p.said.text === 'string') d.appendChild(el('span', 'dfat dfsaid', fill(W.q_said, { text: p.said.text })));
+    if (p.asked) d.appendChild(el('span', 'dfat', W.q_asked));
+    const bs = el('div', 'dfbtns');
+    if (!p.urgent && RES.urgentAsk === p.item_id) {
+      bs.appendChild(el('span', 'dfat dfsaid', W.q_urgent_confirm));
+      bs.appendChild(btn(W.q_urgent, () => markUrgent(p.item_id), 'g'));
+      bs.appendChild(btn(W.cancel, () => { RES.urgentAsk = ''; drawRes(); }));
+    } else if (!p.urgent) bs.appendChild(btn(W.q_urgent, () => { RES.urgentAsk = p.item_id; drawRes(); }));
+    if (p.asked) for (const w of ['wait_more', 'other_host', 'clean']) bs.appendChild(btn(W['q_' + w], () => answerWait(p, w)));
+    d.appendChild(bs);
+    return d;
+  }
+  function queueRow(q) {
+    const li = el('li', 'dfrow dfpg');
+    const host = q.of === 'local' ? W.q_local : String(q.of || '');
+    li.appendChild(el('span', 'dfnm', q.lane === 'merge' ? W.q_merge : fill(W.q_build, { host })));
+    const h = q.holder && typeof q.holder === 'object' ? q.holder : null;
+    const held = h ? fill(W.q_holder, { task: taskOf(h.item_id), min: Number(h.held_min) || 0 }) + (h.stop_asked ? ' · ' + W.q_stop_asked : '') : W.q_free;
+    li.appendChild(el('span', 'dfat', held));
+    if (typeof q.median_min === 'number') li.appendChild(el('span', 'dfat', fill(W.q_median, { min: q.median_min })));
+    const ws = Array.isArray(q.waiting) ? q.waiting.filter((p) => p && typeof p === 'object') : [];
+    for (const p of ws) li.appendChild(waitRow(p));
+    return li;
+  }
+  function bypassBox(box, list) {
+    const bs = Array.isArray(list) ? list.filter((b) => b && typeof b === 'object' && BYPASS.includes(b.class)) : [];
+    if (!bs.length) return;
+    box.appendChild(el('h3', 'dfh3', W.bypass_head));
+    const ul = el('ul', 'dfrows');
+    for (const b of bs) ul.appendChild(el('li', 'dfrow', fill(W.bypass_row, { what: W['bypass_' + b.class], ai: aiName(b.seat_id), at: fmtAt(b.at) })));
+    box.appendChild(ul);
+  }
+  // 可以叫急件的 AI:本人勾好按存(每存一次是新的一筆,最後一筆算數);只從這一頁設
+  function coordBox(box, now) {
+    const on = RES.coord || new Set(Array.isArray(now) ? now : []);
+    const all = new Set([...on]);
+    for (const seats of Object.values(RES.writers)) if (Array.isArray(seats)) for (const s of seats) all.add(s);
+    box.appendChild(el('h3', 'dfh3', W.co_head));
+    if (!all.size) { box.appendChild(el('p', 'dfempty', W.co_none)); return; }
+    const d = el('div', 'dfbtns');
+    for (const s of all) {
+      const lab = el('label', 'dfchk');
+      const c = el('input'); c.type = 'checkbox'; c.checked = on.has(s);
+      c.addEventListener('change', () => { const n = new Set(on); if (c.checked) n.add(s); else n.delete(s); RES.coord = n; drawRes(); });
+      lab.appendChild(c); lab.appendChild(el('span', '', aiName(s)));
+      d.appendChild(lab);
+    }
+    if (RES.coord) d.appendChild(btn(W.co_save, saveCoord, 'g'));
+    box.appendChild(d);
+  }
+  function cleanBox(box, c) {
+    box.appendChild(el('h3', 'dfh3', fill(W.c_head, { ai: aiName(c.seat) })));
+    const es = Array.isArray(c.entries) ? c.entries.filter((e) => e && typeof e === 'object') : [];
+    if (!es.length) box.appendChild(el('p', 'dfempty', W.c_none));
+    const ul = el('ul', 'dfrows');
+    for (const e of es) ul.appendChild(el('li', 'dfrow', fill(W.c_row, { name: String(e.name || ''), size: sizeText(e.bytes) }) + (e.busy ? ' · ' + W.c_busy : '')));
+    box.appendChild(ul);
+    box.appendChild(el('p', 'dfempty', W.c_branches + (c.windows ? ' · ' + W.c_win : '')));
+    if (es.some((e) => !e.busy)) box.appendChild(el('p', 'dfempty', W.c_confirm));
+    const d = el('div', 'dfbtns');
+    if (es.some((e) => !e.busy)) d.appendChild(btn(W.c_go, confirmClean, 'g'));
+    d.appendChild(btn(W.cancel, () => { RES.clean = null; drawRes(); }));
+    box.appendChild(d);
+  }
+  function drawRes() {
+    const sig = JSON.stringify([openId, RES.got, RES.bad, RES.clean, RES.msg, RES.coord && [...RES.coord], RES.writers, RES.urgentAsk, tree && tree.tree_rev]);
+    if (document.hidden || sig === RES.drawn) return; // 藏起來不畫;一樣不動
+    RES.drawn = sig;
+    RES.draws++;
+    const box = $('dfResBody');
+    box.textContent = '';
+    const m = $('dfResMsg'); m.textContent = RES.msg; m.hidden = !RES.msg;
+    if (RES.bad || !RES.got) { box.appendChild(el('p', 'dfempty', RES.bad ? W.e_res : W.loading)); return; }
+    const g = RES.got;
+    const heat = el('div', 'dfrow');
+    heat.appendChild(el('span', 'dfnm', W.h_label));
+    heat.appendChild(el('span', 'dfst' + (g.heat && g.heat.hot ? ' bad' : ''), heatText(g.heat)));
+    box.appendChild(heat);
+    box.appendChild(el('p', 'dfempty', W.h_others + ' · ' + W.q_counted));
+    const qs = Array.isArray(g.queues) ? g.queues.filter((q) => q && typeof q === 'object') : [];
+    if (!qs.length) box.appendChild(el('p', 'dfempty', W.q_none));
+    const rows = el('ol', 'dfrows');
+    for (const q of qs) rows.appendChild(queueRow(q));
+    box.appendChild(rows);
+    if (RES.clean) cleanBox(box, RES.clean);
+    bypassBox(box, g.bypass);
+    coordBox(box, g.coordinators);
+  }
+  async function loadRes() {
+    if (document.hidden || !openId) return; // 藏起來不讀不畫:回到前景那一下會讀
+    if (RES.busy) { RES.again = true; return; }
+    RES.busy = true;
+    try {
+      const r = await call('GET', '/api/v1/dev-flow/resources');
+      RES.bad = !(r.ok && r.body && typeof r.body === 'object');
+      RES.got = RES.bad ? null : r.body;
+      drawRes();
+    } finally {
+      RES.busy = false;
+      if (RES.again) { RES.again = false; loadRes(); }
+    }
+  }
+  function pokeRes() { clearTimeout(RES.t); RES.t = setTimeout(loadRes, 250); } // 一串事件只讀一次
+  const resEvent = (blk) => !!openId && /^data:/m.test(blk) && (blk.includes('"type":"' + EV_QUEUE) || blk.includes('"type":"dev_flow.ask"'));
+  // ── 卡在資源上完 ──
 
   // ── 組隊(甲段其餘 做法 r2 §D,5.2.3):選好誰寫、誰審,本人按「同意,開始做」才開;按下去只排隊,不要指紋 ──
   //   一位一位開(act seat_open,工作區開 AI 的同一條;完全權限的那位 AIB 自己跳指紋窗,一位一次、不合併),等 owner.answer 事件,不輪詢;
@@ -1015,6 +1267,7 @@
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk) && blk.includes('"type":"' + EV_CREATED + '"')) poke();
           if (progEvent(blk)) pokeProg();
+          if (resEvent(blk)) pokeRes();
           if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
           ownerSaid(blk);
         }
@@ -1044,6 +1297,7 @@
   $('dfAddTop').textContent = W.add_top;
   $('dfProgHead').textContent = W.prog_head;
   $('dfProgEmpty').textContent = W.prog_empty;
+  $('dfResHead').textContent = W.res_head;
   setNote('', W.loading, '');
   $('dfForm').addEventListener('submit', create);
   $('dfAddForm').addEventListener('submit', addItem);
