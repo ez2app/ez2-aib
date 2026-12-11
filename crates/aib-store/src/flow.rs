@@ -1164,7 +1164,14 @@ fn builtin_rulebooks(tx: &Transaction<'_>) -> rusqlite::Result<()> {
         params![RULEBOOK_GENERAL, GENERAL_NAME_KEY, at],
     )?;
     let first_cells = builtin_json(BUILTIN_GENERAL);
-    let first = version_row(RULEBOOK_GENERAL, 1, first_cells, BUILTIN_BY, &at, NOTE_BUILTIN);
+    let first = version_row(
+        RULEBOOK_GENERAL,
+        1,
+        first_cells,
+        BUILTIN_BY,
+        &at,
+        NOTE_BUILTIN,
+    );
     insert_version(tx, &first, true)?;
     Ok(())
 }
@@ -2368,7 +2375,9 @@ fn text_of(v: &Value, key: &str) -> Option<String> {
 /// A line as kept: exactly one of `key` and `text`, and `also` the only other key it may have.
 fn line_of(v: &Value, also: &[&str]) -> Option<Line> {
     let o = v.as_object()?;
-    if o.keys().any(|k| k != "key" && k != "text" && !also.contains(&k.as_str())) {
+    if o.keys()
+        .any(|k| k != "key" && k != "text" && !also.contains(&k.as_str()))
+    {
         return None;
     }
     match (text_of(v, "key"), text_of(v, "text")) {
@@ -2385,7 +2394,9 @@ pub fn cells_of_json(text: &str) -> Option<Vec<Cell>> {
     let mut out = Vec::new();
     for c in v.as_array()? {
         let o = c.as_object()?;
-        if o.keys().any(|k| !["key", "kind", "todo", "rules"].contains(&k.as_str())) {
+        if o.keys()
+            .any(|k| !["key", "kind", "todo", "rules"].contains(&k.as_str()))
+        {
             return None;
         }
         let todo = c
@@ -5554,7 +5565,9 @@ impl FlowDb {
     /// Every version of the project's draft with its lock, oldest first.
     pub fn drafts(&self, project: &str) -> Result<Vec<DraftRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(&format!("{DRAFT_SELECT} WHERE d.project = ?1 ORDER BY d.version"))?;
+        let mut st = c.prepare(&format!(
+            "{DRAFT_SELECT} WHERE d.project = ?1 ORDER BY d.version"
+        ))?;
         let rows = st.query_map(params![project], draft_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -5956,11 +5969,9 @@ fn proposal_in(c: &Connection, id: &str) -> rusqlite::Result<Option<ProposalRow>
         .optional()?;
     let item = item_of_proposal(id);
     row.accepted = c
-        .query_row(
-            "SELECT id FROM items WHERE id = ?1",
-            params![item],
-            |r| r.get(0),
-        )
+        .query_row("SELECT id FROM items WHERE id = ?1", params![item], |r| {
+            r.get(0)
+        })
         .optional()?;
     Ok(Some(row))
 }
@@ -5969,7 +5980,16 @@ fn insert_proposal(tx: &Transaction<'_>, r: &ProposalRow) -> rusqlite::Result<us
     tx.execute(
         "INSERT INTO proposals (id, rev, project, parent, name, how_to_test, who, at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![r.id, r.rev, r.project, r.parent, r.name, r.how_to_test, r.who, r.at],
+        params![
+            r.id,
+            r.rev,
+            r.project,
+            r.parent,
+            r.name,
+            r.how_to_test,
+            r.who,
+            r.at
+        ],
     )
 }
 
@@ -7023,7 +7043,8 @@ mod tests {
         c.execute_batch(DROP_V6).expect("no version 6 table");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -7275,7 +7296,8 @@ mod tests {
         c.execute_batch(DROP_V6).expect("no version 6 table");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -7633,7 +7655,8 @@ mod tests {
         c.execute_batch(DROP_V6).expect("drop 6");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -7807,7 +7830,8 @@ mod tests {
         c.execute_batch(DROP_V6).expect("drop 6");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -7965,7 +7989,8 @@ mod tests {
         c.execute_batch(DROP_V6).expect("drop");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -8012,7 +8037,10 @@ mod tests {
         let d = tempfile::tempdir().expect("tempdir");
         let p = d.path().join(FLOW_FILE);
         let db = open_at(&p);
-        let book = db.rulebook(RULEBOOK_GENERAL).expect("read").expect("general");
+        let book = db
+            .rulebook(RULEBOOK_GENERAL)
+            .expect("read")
+            .expect("general");
         assert!(book.builtin, "reason: general_not_builtin");
         assert_eq!(book.name, GENERAL_NAME_KEY);
         let first = db
@@ -8025,7 +8053,11 @@ mod tests {
             builtin_json(BUILTIN_GENERAL),
             "reason: version_1_not_the_constant"
         );
-        assert_eq!(first.sha256, sha256_hex(&first.cells_json), "reason: sha_not_of_the_text");
+        assert_eq!(
+            first.sha256,
+            sha256_hex(&first.cells_json),
+            "reason: sha_not_of_the_text"
+        );
         assert_eq!(
             cells_of_json(&first.cells_json),
             Some(builtin_cells(BUILTIN_GENERAL)),
@@ -8055,7 +8087,8 @@ mod tests {
         c.execute_batch(DROP_V7).expect("drop 7");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8066,7 +8099,9 @@ mod tests {
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
         assert_eq!(table_cols(&c, "rulebook_versions"), VERSION_COLS);
         assert_eq!(table_cols(&c, "dev_flow_settings"), SETTING_COLS);
-        let again = db.rulebook_version(RULEBOOK_GENERAL, Some(1)).expect("read");
+        let again = db
+            .rulebook_version(RULEBOOK_GENERAL, Some(1))
+            .expect("read");
         assert_eq!(
             again.map(|r| r.cells_json),
             Some(builtin_json(BUILTIN_GENERAL)),
@@ -8095,7 +8130,10 @@ mod tests {
             "reason: second_on_the_same_base_written"
         );
         let again = edit_to(&db, "e1", 1, CellsFrom::Given(text.clone()));
-        assert!(matches!(again, Wrote::Replayed(_)), "reason: same_key_wrote_again");
+        assert!(
+            matches!(again, Wrote::Replayed(_)),
+            "reason: same_key_wrote_again"
+        );
         // 一般開發's own rows: since version 8 the file also has 快速通道 and 嚴格's version 1
         let count: i64 = raw(&p)
             .query_row(
@@ -8115,7 +8153,10 @@ mod tests {
         assert_eq!(undone.cells_json, text, "reason: undo_not_the_text_before");
         let un = db.unjournaled().expect("unjournaled");
         assert_eq!(un.len(), 3, "reason: versions_not_journaled_later");
-        assert_eq!(un[0].event_id(), "dev-flow:rulebook_versions:builtin:general@2");
+        assert_eq!(
+            un[0].event_id(),
+            "dev-flow:rulebook_versions:builtin:general@2"
+        );
         let gone = NewVersion {
             rulebook: "nobody".into(),
             base_version: 1,
@@ -8123,7 +8164,10 @@ mod tests {
             by: "page:1".into(),
         };
         let w = db.add_version(gone, key("g", "g"), keep, |r| r.id.clone());
-        assert_eq!(w.expect("add"), Wrote::Refused(FlowRefused::RulebookMissing));
+        assert_eq!(
+            w.expect("add"),
+            Wrote::Refused(FlowRefused::RulebookMissing)
+        );
     }
 
     // 42 (2.1 §2, aeb5c r2 L2) a project's ai_lang is its latest row; another project's is its
@@ -8150,9 +8194,18 @@ mod tests {
         assert!(matches!(set("s2", "p1", "ja"), Wrote::New(_)));
         let now = db.ai_lang("p1").expect("read").map(|s| s.ai_lang);
         assert_eq!(now.as_deref(), Some("ja"), "reason: not_the_latest");
-        assert_eq!(set("s3", "none", "en"), Wrote::Refused(FlowRefused::ProjectMissing));
+        assert_eq!(
+            set("s3", "none", "en"),
+            Wrote::Refused(FlowRefused::ProjectMissing)
+        );
         assert!(db.setting("s3").expect("read").is_none());
-        assert_eq!(db.setting("s1").expect("read").map(|s| s.ai_lang).as_deref(), Some("en"));
+        assert_eq!(
+            db.setting("s1")
+                .expect("read")
+                .map(|s| s.ai_lang)
+                .as_deref(),
+            Some("en")
+        );
     }
 
     // ---- FLOW 2.2 (version 8) ----
@@ -8216,7 +8269,8 @@ mod tests {
         c.execute_batch(DROP_V7).expect("drop 7 and 8");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8398,7 +8452,9 @@ mod tests {
         let db = open_at(&p);
         let k = || key("lb1", "h1");
         let w = db
-            .add_lookback(lookback_row("dfl_1", LOOKBACK_PARTIAL), k(), |r| r.id.clone())
+            .add_lookback(lookback_row("dfl_1", LOOKBACK_PARTIAL), k(), |r| {
+                r.id.clone()
+            })
             .expect("write");
         assert!(matches!(w, Wrote::New(_)), "reason: not_written");
         let again = db
@@ -8414,8 +8470,12 @@ mod tests {
         assert_eq!(db.lookbacks_by("seat_a").expect("by").len(), 1);
         assert!(db.lookback("dfl_1").expect("one").is_some());
         let un = db.unjournaled().expect("unjournaled");
-        assert!(un.iter().any(|u| u.table == FlowTable::Lookbacks && u.id == "dfl_1"));
-        assert!(db.mark_journaled(FlowTable::Lookbacks, "dfl_1".into()).expect("mark"));
+        assert!(un
+            .iter()
+            .any(|u| u.table == FlowTable::Lookbacks && u.id == "dfl_1"));
+        assert!(db
+            .mark_journaled(FlowTable::Lookbacks, "dfl_1".into())
+            .expect("mark"));
         drop(db);
         let c = raw(&p);
         assert!(refused(c.execute("UPDATE lookbacks SET status = 'ok'", [])));
@@ -8441,7 +8501,8 @@ mod tests {
         c.execute_batch(DROP_LOOKBACKS).expect("drop");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -8476,7 +8537,8 @@ mod tests {
         c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8494,7 +8556,10 @@ mod tests {
         assert_eq!(table_cols(&c, "draft_locks"), LOCK_COLS);
         for t in ["project_threads", "points", "drafts", "draft_locks"] {
             let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
-            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
         }
         assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
         assert!(db.talk("p1").expect("talk").is_none());
@@ -8579,7 +8644,10 @@ mod tests {
             key("l2", "l2"),
             draft_done,
         );
-        assert_eq!(second.expect("again"), Put::Refused(TalkRefused::DraftLocked));
+        assert_eq!(
+            second.expect("again"),
+            Put::Refused(TalkRefused::DraftLocked)
+        );
         drop(db);
         let c = raw(&p);
         c.execute(
@@ -8596,7 +8664,9 @@ mod tests {
              VALUES ('pp1', 1, 'p1', 'z', 'open', 'ai_suggest', NULL, NULL, 'seat:a', 't')",
             []
         )));
-        assert!(refused(c.execute("UPDATE project_threads SET collector = 'b'", [])));
+        assert!(refused(
+            c.execute("UPDATE project_threads SET collector = 'b'", [])
+        ));
         assert!(refused(c.execute("UPDATE drafts SET rows_json = 'x'", [])));
         assert!(refused(c.execute("DELETE FROM draft_locks", [])));
         assert!(refused(c.execute(
@@ -8656,7 +8726,8 @@ mod tests {
         c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -8807,7 +8878,8 @@ mod tests {
         c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("drop");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8938,7 +9010,8 @@ mod tests {
         c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -8976,7 +9049,8 @@ mod tests {
         c.execute_batch(DROP_V7).expect("no 7 to 9 tables");
         c.execute_batch(DROP_DRAFTS).expect("no drafts tables");
         c.execute_batch(DROP_RESOURCE_MORE).expect("no 3.4 tables");
-        c.execute_batch(DROP_PROPOSALS).expect("no version 12 tables");
+        c.execute_batch(DROP_PROPOSALS)
+            .expect("no version 12 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -8995,7 +9069,8 @@ mod tests {
             )
             .expect("master");
         assert_eq!(made, 0, "reason: half_an_upgrade_left");
-        c.execute_batch("DROP TABLE estimates;").expect("out of the way");
+        c.execute_batch("DROP TABLE estimates;")
+            .expect("out of the way");
         drop(c);
         let db = open_at(&p);
         assert_eq!(items_now(&db), ["i1"], "reason: rows_lost");
@@ -9075,7 +9150,10 @@ mod tests {
         with_item(&db);
         role(&db, "r1", Role::Write, "s1", true);
         role(&db, "r2", Role::Write, "s3", true);
-        assert!(matches!(proposed(&db, proposal("q1", "i1"), "k1"), Wrote::New(_)));
+        assert!(matches!(
+            proposed(&db, proposal("q1", "i1"), "k1"),
+            Wrote::New(_)
+        ));
         assert!(matches!(estimated(&db, "q1", 1, "s1"), Wrote::New(_)));
         assert!(matches!(estimated(&db, "q1", 1, "s3"), Wrote::New(_)));
         let shown_before = accepted(&db, 1, "e-q1-1-s1", "a1");
@@ -9083,7 +9161,11 @@ mod tests {
         role(&db, "r3", Role::Write, "s3", false);
         let taken_off = accepted(&db, 1, "e-q1-1-s3", "a2");
         assert_eq!(taken_off, Wrote::Refused(FlowRefused::NotEstimated));
-        assert_eq!(items_now(&db), ["i1"], "reason: written_for_another_estimate");
+        assert_eq!(
+            items_now(&db),
+            ["i1"],
+            "reason: written_for_another_estimate"
+        );
     }
 
     // 43 (3.3.5) a task is proposed under a small item only, not one put aside or accepted
@@ -9128,9 +9210,17 @@ mod tests {
         let note = copy_note("rb_pear");
         assert_eq!(note, "copy:rb_pear");
         assert!(is_copy_note(&note));
-        assert_eq!(copy_source(&note), Some("rb_pear"), "reason: source_not_read");
+        assert_eq!(
+            copy_source(&note),
+            Some("rb_pear"),
+            "reason: source_not_read"
+        );
         assert!(is_copy_note(NOTE_COPY), "reason: old_copy_not_a_copy");
-        assert_eq!(copy_source(NOTE_COPY), None, "reason: old_copy_names_a_source");
+        assert_eq!(
+            copy_source(NOTE_COPY),
+            None,
+            "reason: old_copy_names_a_source"
+        );
         for other in ["", "edit", "copyx", "restore:copy:rb_pear"] {
             assert!(!is_copy_note(other), "reason: not_a_copy {other}");
             assert_eq!(copy_source(other), None, "reason: source_of {other}");

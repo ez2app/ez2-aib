@@ -289,7 +289,14 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "ai_lang": s.ai_lang,
                 "at": s.at,
             });
-            let ev = flow_event(row.table, &s.id, &s.project, AI_LANG_CHANGED, &s.at, payload);
+            let ev = flow_event(
+                row.table,
+                &s.id,
+                &s.project,
+                AI_LANG_CHANGED,
+                &s.at,
+                payload,
+            );
             Ok(Some(ev))
         }
         // FLOW 2.2: a rulebook named for a project or an item, ids only
@@ -362,7 +369,9 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 return Ok(None);
             };
             let payload = draft_payload(&d, &d.made_at);
-            let ev = flow_event(row.table, &d.id, &d.project, DRAFT_MADE, &d.made_at, payload);
+            let ev = flow_event(
+                row.table, &d.id, &d.project, DRAFT_MADE, &d.made_at, payload,
+            );
             Ok(Some(ev))
         }
         FlowTable::DraftLocks => {

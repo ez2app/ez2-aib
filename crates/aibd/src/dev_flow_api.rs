@@ -1289,8 +1289,7 @@ const BOOK_ASSIGN_TAKES: &str = "type, target, rulebook, dry_run, backfill_ok, i
 const TASK_RULES_TAKES: &str = "type, item, rules, idem_key";
 const BOOK_CREATE_TAKES: &str = "type, name, from, idem_key";
 const BOOK_RENAME_TAKES: &str = "type, rulebook, name, idem_key";
-const BOOK_DELETE_TAKES: &str =
-    "type, rulebook, replace_with, dry_run, backfill_ok, idem_key";
+const BOOK_DELETE_TAKES: &str = "type, rulebook, replace_with, dry_run, backfill_ok, idem_key";
 const BOOK_UNDELETE_TAKES: &str = "type, rulebook, dry_run, backfill_ok, idem_key";
 
 /// The page's 「確認」 of a 補審 count it was shown (2.2 §2, r2 L1): how many small items and
@@ -2281,7 +2280,10 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
     }
     let minor_accept = b.cell == MINOR_ACCEPT;
     if !minor_accept && !rb::key_reads(&b.cell) {
-        return Err(bad("cell", "cell is minor_accept or the key of a 你審 cell"));
+        return Err(bad(
+            "cell",
+            "cell is minor_accept or the key of a 你審 cell",
+        ));
     }
     // 甲段其餘 §E: 不對 names the lines that failed and what was seen; 對 names neither
     let failed = match verdict {
@@ -2447,8 +2449,12 @@ fn setting_done(s: &SettingRow) -> String {
 /// one of the four is refused (R25).
 fn ai_lang_in(db: &FlowDb, project: &str) -> aib_store::Result<rb::Lang> {
     let kept = db.ai_lang(project)?;
-    let word = kept.as_ref().map_or(rb::AI_LANG_DEFAULT, |s| s.ai_lang.as_str());
-    rb::Lang::parse(word).ok_or(aib_store::StoreError::Invalid("a kept ai_lang does not read"))
+    let word = kept
+        .as_ref()
+        .map_or(rb::AI_LANG_DEFAULT, |s| s.ai_lang.as_str());
+    rb::Lang::parse(word).ok_or(aib_store::StoreError::Invalid(
+        "a kept ai_lang does not read",
+    ))
 }
 
 /// The words of a rulebook's cell as the AI reads them now: the latest version, the project's
@@ -2550,7 +2556,10 @@ fn rulebook_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, Strin
             _ => return Err(bad("invalid_request", "version is a number from 1")),
         },
     };
-    let book = db.rulebook(id).map_err(read_failed)?.ok_or_else(no_rulebook)?;
+    let book = db
+        .rulebook(id)
+        .map_err(read_failed)?
+        .ok_or_else(no_rulebook)?;
     let latest = db.rulebook_version(id, None).map_err(read_failed)?;
     let latest = latest.ok_or_else(no_rulebook)?;
     let v = match version {
@@ -2595,7 +2604,10 @@ fn prompt_answer(
     let db = gate(on, opened)?;
     query_ok(q, &["project"])?;
     let Some(project) = q.get("project").filter(|p| id_ok(p)) else {
-        return Err(bad("invalid_request", "project is the id of the project read for"));
+        return Err(bad(
+            "invalid_request",
+            "project is the id of the project read for",
+        ));
     };
     if db.project(project).map_err(read_failed)?.is_none() {
         return Err(Refused::new(
@@ -2609,7 +2621,11 @@ fn prompt_answer(
     }
     let w = rule_words(&db, id, project, key, &[]).map_err(read_failed)?;
     let Some(text) = w.text else {
-        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such cell"));
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such cell",
+        ));
     };
     Ok((
         StatusCode::OK,
@@ -2716,7 +2732,12 @@ fn rulebook_edit_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
         return dry_answer(&snap, &[Row8::Version(row)]);
     }
     let check: VersionCheck = {
-        let (book, by, id, now) = (v.rulebook.clone(), who.by.clone(), fresh.id, fresh.now.clone());
+        let (book, by, id, now) = (
+            v.rulebook.clone(),
+            who.by.clone(),
+            fresh.id,
+            fresh.now.clone(),
+        );
         let ok = b.backfill_ok;
         Box::new(move |snap: &Snapshot, text: &str| {
             let row = edit_version_row(snap, &book, text.to_owned(), &by, &now);
@@ -2753,7 +2774,9 @@ fn ai_lang_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Sai
         at: fresh.now.clone(),
     };
     let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
-    let w = db.set_ai_lang(row, key, kept, setting_done).map_err(read_failed)?;
+    let w = db
+        .set_ai_lang(row, key, kept, setting_done)
+        .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         journal_new(&db, cx.store, FlowTable::Settings, &row.id);
     }
@@ -3299,8 +3322,8 @@ fn book_delete_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
     let db = cx.db()?;
     let b: BookDeleteBody = parse(body, BOOK_DELETE_TAKES)?;
     check_idem(&b.idem_key)?;
-    let ids_ok = rulebook_id_ok(&b.rulebook)
-        && b.replace_with.as_deref().is_none_or(rulebook_id_ok);
+    let ids_ok =
+        rulebook_id_ok(&b.rulebook) && b.replace_with.as_deref().is_none_or(rulebook_id_ok);
     if !ids_ok {
         return Err(bad(
             "invalid_request",
@@ -3310,8 +3333,13 @@ fn book_delete_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
     if b.replace_with.as_deref() == Some(b.rulebook.as_str()) {
         return Err(bad("replace_self", "a rulebook is not replaced by itself"));
     }
-    let (book, replace, by, id, now) =
-        (b.rulebook, b.replace_with, who.by.clone(), fresh.id, fresh.now);
+    let (book, replace, by, id, now) = (
+        b.rulebook,
+        b.replace_with,
+        who.by.clone(),
+        fresh.id,
+        fresh.now,
+    );
     if b.dry_run {
         let snap = db.snapshot().map_err(read_failed)?;
         return match delete_rows(&snap, &book, replace.as_deref(), &id, &by, &now) {
@@ -3361,9 +3389,11 @@ fn undelete_rows(snap: &Snapshot, book: &str, id: &str, by: &str, now: &str) -> 
     let mut rows = Vec::new();
     let mut not_restored = Vec::new();
     for (n, m) in moved["moved"].as_array().into_iter().flatten().enumerate() {
-        let (Some(target), Some(project), Some(aid)) =
-            (m["target"].as_str(), m["project"].as_str(), m["assign"].as_str())
-        else {
+        let (Some(target), Some(project), Some(aid)) = (
+            m["target"].as_str(),
+            m["project"].as_str(),
+            m["assign"].as_str(),
+        ) else {
             continue;
         };
         let latest = snap.assigns.iter().rev().find(|a| a.target == target);
@@ -4389,11 +4419,15 @@ mod tests {
                 body_sha: id.clone(),
                 at: AT.to_owned(),
             };
-            let w = self.db.plan_write(key, |_| None, move |_| Ok(vec![row]), |_| String::new());
+            let w = self
+                .db
+                .plan_write(key, |_| None, move |_| Ok(vec![row]), |_| String::new());
             if let Ok(Wrote::New(rows)) = w {
                 for r in rows {
                     if let Row8::Assign(a) = r {
-                        self.db.mark_journaled(FlowTable::Assigns, a.id).expect("marked");
+                        self.db
+                            .mark_journaled(FlowTable::Assigns, a.id)
+                            .expect("marked");
                     }
                 }
             }
@@ -5187,8 +5221,14 @@ mod tests {
         let small = accept_ask(PROJECT_NAME, &row, &done_id, &sha, BY, None);
         let person = accept_ask(PROJECT_NAME, &row, &done_id, &sha, BY, Some(REVIEW_PERSON));
         let p: Value = serde_json::from_slice(&person.params).expect("params");
-        assert_eq!(p["cell"], REVIEW_PERSON, "reason: person_cell_not_in_params");
-        assert_ne!(person.params, small.params, "reason: person_ok_is_the_accept");
+        assert_eq!(
+            p["cell"], REVIEW_PERSON,
+            "reason: person_cell_not_in_params"
+        );
+        assert_ne!(
+            person.params, small.params,
+            "reason: person_ok_is_the_accept"
+        );
     }
 
     /// 13b (afb95 1.2 碼 N1). A done ticket with the very same text filed between the window
@@ -5965,7 +6005,10 @@ mod tests {
             (StatusCode::CONFLICT, "done_sent_back".to_owned()),
             "reason: ok_after_not_ok"
         );
-        assert!(h.shown().is_empty(), "reason: window_asked_for_a_sent_back_done");
+        assert!(
+            h.shown().is_empty(),
+            "reason: window_asked_for_a_sent_back_done"
+        );
         assert_eq!(h.verdicts(&item), 1, "reason: ok_written_after_not_ok");
         assert!(h.db.request(PAGE, "o1").expect("request").is_none());
         ok(h.seat(A, &file(&item, "done", "done again", "d2")));
@@ -5998,7 +6041,10 @@ mod tests {
             (StatusCode::CONFLICT, "done_sent_back".to_owned()),
             "reason: person_ok_after_not_ok"
         );
-        assert!(h.shown().is_empty(), "reason: window_asked_for_a_sent_back_done");
+        assert!(
+            h.shown().is_empty(),
+            "reason: window_asked_for_a_sent_back_done"
+        );
         assert_eq!(h.verdicts(&item), 1, "reason: ok_written_after_not_ok");
     }
 
@@ -6059,7 +6105,10 @@ mod tests {
         assert_eq!(h.notes.to(&key), [C], "reason: lost_note_not_sent_again");
         let sent = h.notes.sent.lock().expect("sent").clone();
         let (_, words, _) = sent.iter().find(|n| n.2 == key).expect("note");
-        assert!(words.contains("第 2 條") && words.contains(&verdict), "{words}");
+        assert!(
+            words.contains("第 2 條") && words.contains(&verdict),
+            "{words}"
+        );
         assert!(!words.contains(SAW), "reason: saw_told");
         let read = h.read(&item);
         assert_eq!(read["sent_back"]["delivered_to"], C);
@@ -6087,7 +6136,10 @@ mod tests {
         let verdict = text(&v["ticket"]["id"]);
         assert!(h.told().is_none(), "reason: note_to_an_archived_seat");
         let read = h.read(&item);
-        assert_eq!(read["sent_back"]["writer_archived"], true, "reason: waits_for_good");
+        assert_eq!(
+            read["sent_back"]["writer_archived"], true,
+            "reason: waits_for_good"
+        );
         assert_eq!(read["sent_back"]["delivered_to"], Value::Null);
         // another writer named: it gets the 不對
         ok(h.page(&assign(&item, "write", D, "wd")));
@@ -6134,7 +6186,10 @@ mod tests {
         let src = include_str!("dev_flow_steps.rs");
         let on = &src[src.find("pub fn switched_on(").expect("switched_on")..];
         let on = &on[..on.find("\n}\n").expect("end")];
-        assert!(on.contains(".made_again()"), "reason: switch_on_calls_nobody");
+        assert!(
+            on.contains(".made_again()"),
+            "reason: switch_on_calls_nobody"
+        );
     }
 
     // ---- 3.1 (做法 r3 §7): the three tickets, the step machine, review and 合回 ----
