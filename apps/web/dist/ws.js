@@ -6,6 +6,9 @@
 (function () {
   // ---------- 呼叫層(同聯絡中心 api.js:憑證在這個分頁的 sessionStorage,配對交換頁存的) ----------
   const KEY = 'aib.page_credential';
+  // 自訂畫面「看改好的」分頁(usercss.js 看網址 ?look=draft):只能看。除了讀自訂畫面狀態,寫入一律不送(afb95:預覽頁不能送字或核准)
+  const CSU = (typeof window !== 'undefined' && window.AIB_USER_CSS) || { builtin: false, look: false, state: 'none', why: '', pair() {}, cred: () => '' };
+  const LOOK = CSU.look === true;
   // aibd 頁面的 CSP 是 style-src 'self':HTML 裡寫的 style 屬性一律被擋(動畫延遲、進度、線色都會失效)。
   // 畫面一律寫 data-sty="…",元素一放進頁面就用 CSSOM 套上(CSP 允許程式設 style)
   function applySty(root) {
@@ -21,11 +24,13 @@
   const PAIRING = { on: false };
   const PAIR_HOLD = { on: false, chan: undefined, until: 0, at: 0 }; // 配對在等本人確認(指紋 / 密碼 / Windows Hello / 終端機 y):進度那步寫等你按,不算慢
   const PAGE_N = (() => { try { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return String(Date.now()) + Math.random().toString(16).slice(2); } })(); // 配對碼送出中(一次只送一個)
-  const token = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  // 憑證一律經 usercss.js 的 U.cred(全頁唯一讀配對的地方;預覽頁只認只讀預覽 token,afb95 REVIEW-spec r4 L1-2)
+  const token = () => CSU.cred();
   class ApiError extends Error {
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
   async function call(method, path, body, opt) {
+    if (LOOK && method !== 'GET' && !(path === '/api/v1/act' && body && body.type === 'web_state')) throw new ApiError(0, 'look_only', '這是預覽頁,只能看');
     const h = { Accept: 'application/json' };
     const t = token();
     if (t) h.Authorization = 'Bearer ' + t;
@@ -363,11 +368,13 @@
     const nextN = S.seats.length + ':' + S.sessions.length;
     if (!S.gInit || prevN !== nextN) { S.gInit = true; guideLoad(true).then(() => renderSoft()).catch(() => {}); } // 開頁 / guide_changed / 指引動作 / act / 席數變才讀
   }
-  // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)
+  // 席的輸出:每一行是 Claude Code stream-json 的一筆;只往後讀(after = next)。
+  // aibd 有分段(capabilities.routes 有 SEG_ROUTE)⇒ 改走 loadOutSeg:開頁只讀最後 500 行,往上捲才往前讀(32 MB 上限拿掉之後一席可以很長)
   async function loadOut(seatId) {
     const se = lastSession(seatId);
     if (!se) return false;
     const id = se.id || se.session_id;
+    if (await segKnown()) return loadOutSeg(id);
     const o = S.out[id] || (S.out[id] = { items: [], next: 0 });
     let added = 0;
     for (let i = 0; i < 6; i++) {
@@ -382,6 +389,173 @@
     if (added > 0 && typeof guideNudge === 'function') guideNudge();
     return added > 0;
   }
+  // ---------- 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2)----------
+  // 行號 n 從 1 起、不跳號、不重用 ⇒ 頁面用「接得上」核漏行 / 重行;接不上就標 gap,畫面說「有幾行沒讀到」並給重讀。
+  const SEG_ROUTE = '/api/v1/sessions/{id}/output/segments', SEG_N = 500, SEG_KEEP = 4000;
+  // 往上看也有上限(afb95 REVIEW 69abd064b0 N1):一席最多留 SEG_HARD 行;開著的檔一席最多 OUT_FILE_KEEP 個,換席就清別席的
+  const SEG_HARD = 20000, OUT_FILE_KEEP = 8;
+  const hasRoute = (r) => { const c = S.version && S.version.capabilities; return c && Array.isArray(c.routes) ? c.routes.includes(r) : null; };
+  const segOn = () => hasRoute(SEG_ROUTE) === true;
+  // version 是背景載入:還沒回來(undefined)不是舊 aibd,先自己讀一次再決定,免得新 aibd 的長席先從第 1 行讀(aeb5c REVIEW 69abd064b0 M1)
+  let segVerP = null;
+  async function segKnown() {
+    if (S.version === undefined) {
+      segVerP = segVerP || get('/api/v1/version').then((v) => { if (S.version === undefined) S.version = v; }, () => {}).then(() => { segVerP = null; });
+      await segVerP;
+    }
+    return segOn();
+  }
+  const segBase = (id) => '/api/v1/sessions/' + encodeURIComponent(id) + '/output';
+  const segNum = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+  // 一批行要自己接得上(n 每次 +1);回 [行, 接不接得上]
+  function segRun(L) {
+    const out = Array.isArray(L) ? L.filter((x) => x && Number.isInteger(x.n)) : [];
+    let ok = out.length === (Array.isArray(L) ? L.length : 0);
+    for (let i = 1; i < out.length; i++) if (out[i].n !== out[i - 1].n + 1) ok = false;
+    return [out, ok];
+  }
+  // 只收 (lo, hi) 之間、一行比一行大的(同一批裡重的、範圍外的都不收)
+  function segUp(L, lo, hi) { const out = []; let last = lo == null ? 0 : lo; for (const x of L) if (x.n > last && x.n < hi) { out.push(x); last = x.n; } return out; }
+  async function loadOutSeg(id) {
+    if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); } // 換席:別席開著的檔(含截圖)清掉
+    let o = S.out[id];
+    if (!o || !o.seg) {
+      // 開頁:不帶 before / after = 最後 SEG_N 行(不是從第 1 行讀起)
+      const r = await get(segBase(id) + '?limit=' + SEG_N);
+      const [L, ok] = segRun(r.output);
+      o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
+      segLoadList(id);
+      return segGrew(L.length);
+    }
+    if (o.reload) { delete S.out[id]; return loadOutSeg(id); }
+    if (S.tlFree && o.items.length >= SEG_HARD) return false; // 往上看又到上限:新行先不讀,回到底部再讀
+    if (S.segInfo[id] && S.segInfo[id].dirty) segLoadList(id); // 開新段 / 收段 / 停存 / 續存的事件來過
+    let added = 0;
+    for (let i = 0; i < 6; i++) {
+      const r = await get(segBase(id) + '?after=' + (o.next == null ? 0 : o.next) + '&limit=' + SEG_N);
+      const [L, ok] = segRun(r.output);
+      if (!ok || (L.length && L[0].n !== (o.next == null ? 1 : o.next + 1))) o.gap = true; // 漏一批或重一批
+      const fresh = segUp(L, o.next, Infinity); // 重的那幾行不再放進來
+      o.items.push(...fresh); added += fresh.length;
+      if (fresh.length && o.prev == null) o.prev = fresh[0].n;
+      const nx = segNum(r.next); if (nx != null) o.next = nx;
+      if (L.length < SEG_N) break;
+    }
+    // 貼底跟著新行走時,前面的留 SEG_KEEP 行;往上看(S.tlFree)時不丟,免得正在看的被拿掉
+    if (o.items.length > SEG_KEEP && !S.tlFree) { o.items.splice(0, o.items.length - SEG_KEEP); o.prev = o.items[0].n; o.more = true; }
+    return segGrew(added);
+  }
+  // 往上捲到頂:讀 prev 之前的 SEG_N 行,接在前面;最後一行一定是 prev - 1,否則標 gap
+  // 有新行就跟舊路一樣叫指引重讀(SR24 那行在舊路;這裡另一行,SO9 守)
+  function segGrew(n) {
+    if (n > 0 && typeof guideNudge === 'function') guideNudge();
+    return n > 0;
+  }
+  async function loadOutBefore(id) {
+    const o = S.out[id]; if (!o || !o.seg || !o.more || o.prev == null || o.loadingBefore) return 0;
+    o.loadingBefore = true;
+    try {
+      const r = await get(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N);
+      const [L, ok] = segRun(r.output);
+      if (!ok || (L.length && L[L.length - 1].n !== o.prev - 1)) o.gap = true;
+      const old = segUp(L, null, o.prev);
+      o.items.unshift(...old);
+      if (o.items.length > SEG_HARD) { o.items.splice(SEG_HARD); o.next = o.items[o.items.length - 1].n; } // 最新的先收起,回到底部從 next 再讀
+      const pv = segNum(r.prev); if (pv != null && old.length) o.prev = pv;
+      o.more = r.more_before === true && old.length > 0;
+      return old.length;
+    } finally { o.loadingBefore = false; }
+  }
+  // 段列表:cut / changed 要說;磁碟快滿(paused)要警告。讀不到(舊 aibd、權限)就不說
+  S.segInfo = S.segInfo || {};
+  function segLoadList(id) {
+    const I = S.segInfo[id] || (S.segInfo[id] = {}); if (I.busy) return; I.busy = true;
+    get(segBase(id) + '/segments').then((r) => { I.list = Array.isArray(r.segments) ? r.segments : []; I.store = r.store && typeof r.store === 'object' ? r.store : null; I.dirty = false; renderSoft(); })
+      .catch(() => { I.list = null; }).finally(() => { I.busy = false; });
+  }
+  function segBar(id) {
+    const I = S.segInfo[id], o = S.out[id], out = [];
+    if (!o || !o.seg) return '';
+    if (I && I.store && I.store.state === 'paused') out.push(['bad', '磁碟快滿了(剩 ' + (Number(I.store.free_gib) >= 0 ? Number(I.store.free_gib) : '?') + ' GB),AIB 先停止存這一席的輸出;空出空間後會接著存。']);
+    for (const g of (I && I.list) || []) {
+      if (!g || typeof g !== 'object') continue;
+      const w = '第 ' + (Number.isInteger(g.seg) ? g.seg : '?') + ' 段(第 ' + (Number.isInteger(g.first) ? g.first : '?') + '–' + (Number.isInteger(g.last) ? g.last : '?') + ' 行)';
+      if (g.state === 'cut') out.push(['', w + '中途停過,最後幾行可能不完整;前面的都讀得到。']);
+      if (g.state === 'changed') out.push(['bad', w + '存下來之後被改過(檔案對不上),內容照樣顯示,請當心。']);
+    }
+    const html = out.map(([k, t]) => `<div class="ev segw ${k}" role="status">${k === 'bad' ? '⚠ ' : ''}${esc(t)}</div>`);
+    if (o.gap) html.push(`<div class="ev segw bad" role="status">⚠ 有幾行沒讀到或讀重了 <button type="button" class="k sm2" data-segreload="${esc(id)}">重讀</button></div>`);
+    return html.join('');
+  }
+  // 截圖、大的工具輸出成檔(§5):要看才拿,帶憑證讀,圖轉成 data: 放進 <img>(頁面 CSP 不准 blob:)
+  S.outFile = S.outFile || {};
+  const OUT_FILE_RE = /^out-\d{1,12}\.(png|jpe?g|gif|webp|txt|json|log)$/;
+  const OUT_IMG_KIND = /^image\/(png|jpeg|gif|webp)$/;
+  function outFilesHtml(sid, it) {
+    const F = Array.isArray(it.files) ? it.files.filter((f) => f && typeof f.name === 'string' && OUT_FILE_RE.test(f.name)).slice(0, 12) : [];
+    if (!F.length) return '';
+    return `<div class="outfiles">${F.map((f) => { const key = sid + '|' + f.name, st = S.outFile[key], img = OUT_IMG_KIND.test(String(f.kind || '')), kb = Number(f.bytes) > 0 ? ' · ' + Math.max(1, Math.round(Number(f.bytes) / 1024)) + ' KB' : '';
+      const body = !st ? '' : st.busy ? '<i>讀取中…</i>' : st.err ? `<i class="bad">${esc(st.err)}</i>` : st.img ? `<img class="outimg" data-outimg="${esc(key)}" alt="${esc(f.name)}">` : `<pre class="bigpeek">${esc(st.text)}</pre>`;
+      return `<div class="outfile"><button type="button" class="k sm2" data-outfile="${esc(key)}" data-outimgk="${img ? 1 : 0}">${img ? '🖼 看截圖' : '📄 看全文'} ${esc(f.name)}${esc(kb)}</button>${body}</div>`; }).join('')}</div>`;
+  }
+  const OUT_IMG = new Map();
+  // 只留 sid 這一席的檔,而且最多 OUT_FILE_KEEP 個(舊的先丟)
+  function outFilesKeep(sid) {
+    const drop = (k) => { delete S.outFile[k]; OUT_IMG.delete(k); };
+    for (const k of Object.keys(S.outFile)) if (k.slice(0, k.indexOf('|')) !== sid) drop(k);
+    const ks = Object.keys(S.outFile); for (const k of ks.slice(0, Math.max(0, ks.length - OUT_FILE_KEEP))) drop(k);
+  }
+  // 看全文只讀前 200 KB 就停,不先把整個檔讀進來(aeb5c REVIEW 69abd064b0 L1)
+  const OUT_TEXT_MAX = 200000, OUT_TEXT_CUT = '\n…(只顯示前 200 KB)';
+  async function outText(r) {
+    if (!r.body || typeof r.body.getReader !== 'function') { const t = await r.text(); return t.length > OUT_TEXT_MAX ? t.slice(0, OUT_TEXT_MAX) + OUT_TEXT_CUT : t; }
+    const rd = r.body.getReader(), parts = []; let n = 0, cut = false;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done || !value) break;
+      parts.push(value); n += value.length;
+      if (n >= OUT_TEXT_MAX) { cut = true; try { rd.cancel(); } catch (e) { /* 已經關了 */ } break; }
+    }
+    const all = new Uint8Array(Math.min(n, OUT_TEXT_MAX)); let o = 0;
+    for (const p of parts) { const k = Math.min(p.length, all.length - o); all.set(p.subarray(0, k), o); o += k; if (o >= all.length) break; }
+    const t = new TextDecoder('utf-8').decode(all);
+    return cut ? t + OUT_TEXT_CUT : t;
+  }
+  async function outFileOpen(key, img) {
+    const i = key.indexOf('|'), sid = key.slice(0, i), name = key.slice(i + 1);
+    if (!sid || !OUT_FILE_RE.test(name)) return;
+    if (S.outFile[key] && !S.outFile[key].err) { delete S.outFile[key]; OUT_IMG.delete(key); return render(); } // 再按一次收起
+    // 先刪再設:重按讀失敗的檔也排到最新,不會被下一個擠掉(aeb5c N1)
+    const mine = { busy: true }; delete S.outFile[key]; S.outFile[key] = mine; outFilesKeep(sid); render();
+    // 等回應時換了席、被收起或被擠掉:這份結果丟掉,不寫回(afb95 N1)
+    const put = (v) => { if (S.outFile[key] !== mine) return false; S.outFile[key] = v; return true; };
+    const h = {}; const t = token(); if (t) h.Authorization = 'Bearer ' + t;
+    try {
+      const r = await fetch(segBase(sid) + '/files/' + encodeURIComponent(name), { headers: h, cache: 'no-store', credentials: 'omit' });
+      if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) { j = {}; } throw Object.assign(new Error(String(r.status)), { reason: j.reason || j.code || String(r.status) }); }
+      const ct = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (img && OUT_IMG_KIND.test(ct)) {
+        const b = await r.blob(); if (b.size > 20 * 1024 * 1024) throw Object.assign(new Error('big'), { reason: 'too_big' });
+        const url = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result || '')); fr.onerror = () => no(new Error('read')); fr.readAsDataURL(b); });
+        if (!/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)) throw Object.assign(new Error('kind'), { reason: 'not_image' });
+        if (put({ img: true })) OUT_IMG.set(key, url);
+      } else {
+        const tx = await outText(r); put({ text: tx });
+      }
+    } catch (e) {
+      const rs = e && e.reason;
+      put({ err: rs === 'owner_page_only' ? '只有本人的頁面能看這個檔' : rs === '404' || rs === 'not_found' ? '找不到這個檔(可能已經清掉)' : rs === 'too_big' ? '圖太大,不在頁面上顯示' : '讀不到:' + (rs || '連不上') });
+    }
+    render();
+  }
+  function applyOutImg(root) {
+    if (!root || root.nodeType !== 1) return;
+    const one = (e) => { const u = OUT_IMG.get(e.getAttribute('data-outimg')); if (u) { e.removeAttribute('data-outimg'); e.src = u; } };
+    if (root.hasAttribute('data-outimg')) one(root); for (const e of root.querySelectorAll('img[data-outimg]')) one(e);
+  }
+  // 截圖放進頁面後才設 src(data: 不進 HTML 字串;重畫換新節點也補上)
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { if (!OUT_IMG.size) return; for (const m of ms) for (const nd of m.addedNodes) applyOutImg(nd); }).observe(document.documentElement, { childList: true, subtree: true });
+  // ---------- 席輸出分段 end ----------
   const threadId = (a, b) => [a, b].sort().join('~');
   // 今晚派工(519d0 ORDER-overnight):席在項目對話裡彼此 @ 的話(a9136 thread_send 工具)也要在首頁的共同對話看得到。
   // 讀最近的 12 段項目對話(GET /api/v1/threads,新的在前),每段的貼文併進共同對話,前面帶「這是哪一項」;點了開那一項
@@ -2039,10 +2213,10 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: 'AIB 多 AI 工作區', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', you: '你', crown: '王冠', crown_auto: '輪播', crown_king: '國王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）', tl_end: '回到最新 ↓' },
-    en: { brand: 'AIB Multi-AI Workspace', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', you: 'You', crown: 'Crown', crown_auto: 'Rotate', crown_king: 'King', crown_queen: 'Queen', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)', tl_end: 'Back to latest ↓' },
-    ja: { brand: 'AIB マルチAIワークスペース', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', you: 'あなた', crown: '王冠', crown_auto: '交互に表示', crown_king: '王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）', tl_end: '最新へ戻る ↓' },
-    ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', you: '나', crown: '왕관', crown_auto: '번갈아 보기', crown_king: '왕', crown_queen: '여왕', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)', tl_end: '최신으로 ↓' },
+    'zh-TW': { brand: 'AIB 多 AI 工作區', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', you: '你', crown: '王冠', crown_auto: '輪播', crown_king: '國王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', sub_my: '自訂', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）', tl_end: '回到最新 ↓' },
+    en: { brand: 'AIB Multi-AI Workspace', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', you: 'You', crown: 'Crown', crown_auto: 'Rotate', crown_king: 'King', crown_queen: 'Queen', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', sub_my: 'Custom', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)', tl_end: 'Back to latest ↓' },
+    ja: { brand: 'AIB マルチAIワークスペース', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', you: 'あなた', crown: '王冠', crown_auto: '交互に表示', crown_king: '王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', sub_my: 'カスタム', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）', tl_end: '最新へ戻る ↓' },
+    ko: { brand: 'AIB 멀티 AI 워크스페이스', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', you: '나', crown: '왕관', crown_auto: '번갈아 보기', crown_king: '왕', crown_queen: '여왕', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', sub_my: '사용자 지정', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)', tl_end: '최신으로 ↓' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   // 版本號提示片 1(Andy 11-30;DESIGN-update-notice-08de5 r1):滑到或鍵盤停在左上品牌字顯示這台 AIB 的版本。品牌字外觀不改;版本沒讀到或形狀不對就不出提示
@@ -2247,8 +2421,8 @@
   const SUB_TABS = ['on', 'off', 'dl'];
   S.ftab = (() => { try { const v = localStorage.getItem('aib.ws.ftab'); return FUNC_TABS.includes(v) ? v : 'host'; } catch (e) { return 'host'; } })();
   S.extTab = S.extTab || 'on'; S.thTab = S.thTab || 'on'; S.skTab = S.skTab || 'on';
-  function subTabsHtml(kind, cur) {
-    return `<div class="fsubtabs">${SUB_TABS.map((k) => `<button type="button" class="ct ${cur === k ? 'on' : ''}" data-fsub="${kind}:${k}">${esc(uiW('sub_' + k))}</button>`).join('')}</div>`;
+  function subTabsHtml(kind, cur, more) {
+    return `<div class="fsubtabs">${SUB_TABS.concat(more || []).map((k) => `<button type="button" class="ct ${cur === k ? 'on' : ''}" data-fsub="${kind}:${k}">${esc(uiW('sub_' + k))}</button>`).join('')}</div>`;
   }
   function funcHtml() {
     const fold = lFold('host');
@@ -2282,8 +2456,9 @@
   }
   function themeHtml() {
     const cur = S.theme || 'gold', sub = S.thTab || 'on', grid = typeof ivGet === 'function' && ivGet('theme') === 'grid';
-    const tabs = subTabsHtml('thTab', sub);
+    const tabs = subTabsHtml('thTab', sub, ['my']);
     const bar = `<div class="thh"><b>佈景</b>${typeof ivHtml === 'function' ? ivHtml('theme') : ''}</div>`;
+    if (sub === 'my') return tabs + csHtml(); // 自訂畫面(甲:user.css)
     if (sub === 'dl') return tabs + bar + '<div class="hrow api"><span class="hd"></span><span class="hn">賽博霓虹<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div><div class="hrow api"><span class="hd"></span><span class="hn">極簡純白<i class="aw">線上佈景（下一版開放下載）</i></span><span class="hv">預告</span></div>';
     const list = sub === 'on' ? THEMES : [];
     const built = list.length ? (grid ? `<div class="${ivGridCls('theme')}">${list.map(([k, n]) => `<div class="iccell${cur === k ? ' on' : ''}"><button type="button" class="icopen" data-theme="${k}" aria-pressed="${cur === k}">${typeof icIcon === 'function' ? icIcon({ icon: 'brush' }, 'theme', n, true) : `<i class="thdot ${k}"></i>`}<b class="ict1">${esc(n)}</b><span class="ics1">${cur === k ? '使用中' : '內建佈景'}</span></button></div>`).join('')}</div>` : `<div class="thlist">${list.map(([k, n]) => `<button type="button" class="thbtn${cur === k ? ' on' : ''}" data-theme="${k}"><i class="thdot ${k}"></i><span>${esc(n)}${cur === k ? ' ✓' : ''}</span></button>`).join('')}</div>`) : '<div class="apin">目前沒有未啟用的佈景（內建 4 款皆可於「已啟用」直接切換）</div>';
@@ -2292,6 +2467,126 @@
     const yc = typeof youCrown === 'function' ? youCrown() : '', crownRow = sub === 'on' && yc ? `<div class="hrow ycrown"><span class="hn">${youBadge()} ${esc(uiW('crown'))}</span><span class="hv">${['auto', 'king', 'queen'].map((k) => `<button type="button" class="k sm2" data-youcrown="${k}" aria-pressed="${yc === k}">${esc(uiW('crown_' + k))}</button>`).join('')}</span></div>` : '';
     return tabs + bar + built + extra + crownRow + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
+  // ---------- 自訂畫面(DECISION-custom-screen-5b560-1211 甲;SPEC-custom-screen r2;畫面照 VIEW r2)----------
+  // 佈景 →「自訂」分頁三區:① 跟 AI 說想怎麼改 ② 看改好的、套用 / 不要 ③ 版本(只增不刪)。只改樣式 user.css,功能照常。
+  // aibd(001c4 12-11 13:0x 的形狀):web_state 讀 ⇒ {current: "builtin" | "v3-…", current_at, current_bytes, current_served,
+  //   draft: {exists, bytes, differs, at}, versions: [{name, at, bytes, kind: applied | unapplied}]};web_apply / web_discard /
+  //   web_restore {to} 寫,都先封存、不刪檔,回新的 web_state;web_preview 換「看改好的」用的一次性碼;web_design_open 開畫面設計席。
+  // 寫入一律走 fingerAct:要不要本人指紋由 aibd 決定,頁面不猜。/__builtin/ 也放「一鍵回內建」(樣式弄壞時從這裡回得來)。
+  const CS_WISH = ['左欄窄一點', '換深藍色', '字放大', '隱藏用不到的按鈕'];
+  const CS_ERR = { web_no_draft: 'AI 還沒有改好的樣式', web_unknown_version: '找不到這一版', page_only: '只有這台電腦上的 AIB 內建頁面能改', preview_read_only: '預覽頁只能看' };
+  S.cs = S.cs || { st: undefined, busy: '', msg: '', bad: false, wish: '', keys: {}, seat: '' };
+  const csTime = (iso) => { const p = tparts(Date.parse(String(iso || ''))); return p ? p.mo + '-' + p.d + ' ' + p.h + ':' + p.mi : ''; };
+  // 版本名 v<N>-<月日時分> ⇒ vN;沒套用的 unapplied-<N>-… ⇒ 沒套用 N;按回內建時收起來的 off-<N>-… ⇒ 收起 N
+  const csVer = (name) => { const s = String(name || ''), m = /^v(\d+)-/.exec(s), u = /^unapplied-(\d+)-/.exec(s), o = /^off-(\d+)-/.exec(s); return m ? 'v' + m[1] : u ? '沒套用 ' + u[1] : o ? '收起 ' + o[1] : s.slice(0, 24); };
+  const CS_KIND = { applied: '套用過', unapplied: 'AI 改的、你沒套用', off: '回內建時收起來的' };
+  // aibd 還沒有這幾支 ⇒ 看 version.acts 有才讀、才畫鈕、才送;沒有就說要等 AIB 更新
+  const csCan = (t) => hasAct(t) === true;
+  const csOk = (r) => !!(r && typeof r === 'object' && typeof r.current === 'string');
+  function csLoad() {
+    if (!csCan('web_state')) return Promise.resolve();
+    if (S.cs.st === null || S.cs.loading) return Promise.resolve(); // 讀壞過一次不再自己重讀
+    S.cs.loading = true;
+    return act('web_state', {}).finally(() => { S.cs.loading = false; }).then((r) => { S.cs.st = csOk(r) ? r : null; renderSoft(); })
+      .catch((e) => { if (S.cs.st === undefined) S.cs.st = null; S.cs.msg = '讀不到自訂畫面的狀態:' + csWhy(e); S.cs.bad = true; renderSoft(); });
+  }
+  const csWhy = (e) => { const r = (e && (e.pageMsg || e.reason || e.code)) || String(e); return CS_ERR[r] || r; };
+  // 現在是不是你的畫面:aibd 說的為準
+  const csMine = () => !!(S.cs.st && typeof S.cs.st.current === 'string' && S.cs.st.current !== 'builtin');
+  function csWarns() {
+    const st = S.cs.st || {}, out = [];
+    // 樣式有 @import / @font-face(或跳脫寫法):aibd 送空檔(current_served=false),頁面這邊也不載(usercss.js)
+    if (CSU.state === 'refused' && CSU.why === 'not_utf8') out.push('你的樣式檔不是 UTF-8(或寫了別的 @charset),整份沒套用,現在看到的是內建畫面。請 AI 改用 UTF-8 存檔後再按「看改好的」。');
+    else if ((csMine() && st.current_served === false) || CSU.state === 'refused') out.push('你的樣式裡有 @import 或 @font-face(匯入別的檔、外部字型),整份沒套用,現在看到的是內建畫面。請 AI 拿掉後再按「看改好的」。');
+    const now = S.version && S.version.version;
+    if (csMine() && typeof st.current_aib === 'string' && now && st.current_aib !== now) out.push('AIB 更新了(套用時 ' + st.current_aib + ',現在 ' + now + '):有些地方可能對不上。按「一鍵回內建」或叫 AI 再改。');
+    return out.map((w) => `<div class="pvwarn cswarn">${esc(w)}</div>`).join('');
+  }
+  function csHtml() {
+    const C = S.cs;
+    const can = hasAct('web_state');
+    if (can === false) return '<div class="apin">這版 AIB 還沒有自訂畫面(要等 AIB 更新)</div>';
+    if (can === null || C.st === undefined) { if (can) csLoad(); return '<div class="apin">讀取中…</div>'; }
+    if (C.st === null) return '<div class="pvwarn">' + esc(C.msg || '讀不到自訂畫面的狀態') + '</div>';
+    const st = C.st, dr = st.draft || {}, mine = csMine(), busy = !!C.busy, D = (on, t) => (busy || !on || !csCan(t) ? ' disabled' : '');
+    const msg = C.msg ? `<div class="${C.bad ? 'pvwarn' : 'apin'} csmsg" role="status">${esc(C.msg)}</div>` : '';
+    const head = `<div class="cscard csrow"><div class="grow"><b>現在顯示:</b><span class="csbadge${mine ? ' u' : ''}">${mine ? '你的畫面 ' + esc(csVer(st.current)) : '內建畫面'}</span>`
+      + `<div class="cssub">${mine && st.current_at ? esc(csTime(st.current_at)) + ' 改的 · ' : ''}只改這台電腦的樣式,不用等審查;重新整理就生效</div></div>`
+      + `<button type="button" class="k" data-cs="look-builtin">預覽內建畫面</button><button type="button" class="k" data-cs="builtin"${D(mine, 'web_restore')}>一鍵回內建</button></div>`;
+    const one = `<div class="cscard"><b>① 跟 AI 說你想怎麼改</b><div class="cssub">畫面設計席只開「對話、寫程式、自己資料夾」,沒有指令和主機權限;只改樣式,功能全照常</div>`
+      + `<div class="csrow"><input type="text" class="csinp" data-cswish maxlength="500" placeholder="例:左欄窄一點、整體換深藍色、字放大一號" value="${esc(C.wish)}" aria-label="想怎麼改"><button type="button" class="k on" data-cs="open"${D(true, 'web_design_open')}>${C.busy === 'open' ? '開席中…' : '開始改'}</button></div>`
+      + `<div class="csrow cschips">${CS_WISH.map((w) => `<button type="button" class="k sm2" data-cschip="${esc(w)}">${esc(w)}</button>`).join('')}</div>`
+      + (csCan('web_design_open') ? '' : '<div class="cssub">這版 AIB 還不能從這裡開畫面設計席:請任何一位夥伴改 AIB 資料夾裡 web-draft/user.css,改好按下面「看改好的」。</div>')
+      + (C.seat ? `<div class="csrow"><button type="button" class="k sm2" data-cs="go">到畫面設計席</button></div>` : '') + '</div>';
+    const ready = !!(dr.exists && dr.differs);
+    const two = `<div class="cscard"><b>② 看看改好的</b><div class="cssub">${ready ? '滿意按「套用」;不滿意按「不要」,畫面不會變' : 'AI 還沒改好:它說「好了」再來看'}${ready && dr.at ? ' · 改好的是 ' + esc(csTime(dr.at)) + ' 的' : ''}</div>`
+      + `<div class="csrow"><button type="button" class="k" data-cs="look-now">看現在(新分頁)</button><button type="button" class="k" data-cs="look-draft"${D(ready, 'web_preview')}>${C.busy === 'look' ? '開預覽中…' : '看改好的(新分頁)'}</button><span class="grow"></span>`
+      + `<button type="button" class="k" data-cs="discard"${D(ready, 'web_discard')}>不要</button><button type="button" class="k on" data-cs="apply"${D(ready, 'web_apply')}>${C.busy === 'apply' ? '套用中…' : '套用'}</button></div></div>`;
+    const V = Array.isArray(st.versions) ? st.versions.filter((v) => v && typeof v.name === 'string') : [];
+    const rows = V.map((v) => { const isCur = mine && v.name === st.current; return `<tr><td>${isCur ? '<span class="csdot"></span>' : ''}${esc(csVer(v.name))}${isCur ? ' 現在' : ''}</td><td>${esc(CS_KIND[v.kind] || '')}</td><td>${esc(csTime(v.at))}</td><td class="r">${isCur ? '—' : `<button type="button" class="k sm2" data-cs="restore" data-csv="${esc(v.name)}"${D(true, 'web_restore')}>換回這版</button>`}</td></tr>`; }).join('');
+    const three = `<div class="cscard"><b>③ 版本</b><div class="cssub">每次套用都留一版;舊版封存不刪</div><table class="cstab"><tr><th>版本</th><th>內容</th><th>時間</th><th class="r"></th></tr>${rows}`
+      + `<tr><td>${mine ? '' : '<span class="csdot"></span>'}內建${mine ? '' : ' 現在'}</td><td>AIB 原本的畫面</td><td>跟著 AIB 更新</td><td class="r">${mine ? `<button type="button" class="k sm2" data-cs="builtin"${D(true, 'web_restore')}>換回這版</button>` : '—'}</td></tr></table></div>`;
+    const note = '<div class="cssub csnote"><span>✔ 改壞了也打得開內建畫面(固定網址 /__builtin/)</span><span>✔ AIB 更新不會蓋掉你的畫面;改版後樣式若對不上,按「一鍵回內建」或叫 AI 再改</span></div>';
+    return csWarns() + msg + head + one + two + three + note;
+  }
+  // 寫入:同一顆鈕再按沿用同一把 idem_key(沒回來前重按不會做兩次);做完換新的。回來的就是新的 web_state
+  async function csWrite(kind, type, body, done) {
+    const C = S.cs; if (C.busy) return;
+    if (!csCan(type)) return;
+    C.busy = kind; C.msg = ''; C.bad = false; render();
+    const k = C.keys[kind] || (C.keys[kind] = idem());
+    try {
+      const r = await fingerAct(type, Object.assign({}, body, { idem_key: k }));
+      delete C.keys[kind];
+      if (csOk(r)) C.st = r;
+      C.msg = done(r || {}); C.bad = false;
+    } catch (e) { delete C.keys[kind]; C.msg = '沒有完成:' + csWhy(e); C.bad = true; }
+    C.busy = ''; render();
+    if (!C.bad && !csOk(C.st)) csLoad();
+  }
+  const csOpenTab = (u) => { try { window.open(u, '_blank', 'noopener'); } catch (e) { /* 擋了彈窗 */ } };
+  // 看改好的(只讀預覽):先同步開一個空分頁(等 aibd 回來再開會被擋彈窗),拿到一次性碼才把它帶到預覽網址。
+  // 碼放在 # 後面(不進伺服器紀錄);預覽頁一進來就拿掉、換成只讀 token,原分頁的配對不會留在那裡(usercss.js 會清掉)。
+  async function csLook() {
+    const C = S.cs; if (C.busy || !csCan('web_preview')) return;
+    let w = null; try { w = window.open('', '_blank'); } catch (e) { w = null; }
+    // afb95 REVIEW-spec r4 L1-1:新分頁開出來就帶著這一頁複製過去的 sessionStorage(含完整配對)⇒ 同一段同步程式立刻整個清掉;
+    // 清不到(丟例外、清完還有東西)就關掉,不開預覽。usercss.js 進來時再清一次是第二層
+    if (w) { try { w.sessionStorage.clear(); if (w.sessionStorage.length !== 0) throw new Error('kept'); } catch (e) { try { w.close(); } catch (x) { /* 已關 */ } S.cs.msg = '預覽沒開成:新分頁清不掉這一頁的配對'; S.cs.bad = true; render(); return; } }
+    C.busy = 'look'; C.msg = ''; C.bad = false; render();
+    try {
+      const r = await act('web_preview', {}), code = r && typeof r.code === 'string' && /^aibpv_[A-Za-z0-9_-]{8,200}$/.test(r.code) ? r.code : '';
+      if (!code) throw Object.assign(new Error('bad'), { reason: '預覽碼不對' });
+      if (!w) throw Object.assign(new Error('blocked'), { pageMsg: '瀏覽器擋了新分頁:請允許這個網址開彈出視窗,再按一次' });
+      try { w.opener = null; } catch (e) { /* 舊瀏覽器 */ }
+      w.location.replace('/?look=draft#look=' + code);
+    } catch (e) { if (w) try { w.close(); } catch (x) { /* 已關 */ } C.msg = '預覽沒開成:' + csWhy(e); C.bad = true; }
+    C.busy = ''; render();
+  }
+  function csClick(a, b) {
+    const C = S.cs;
+    if (a === 'look-builtin') return csOpenTab('/__builtin/');
+    if (a === 'look-now') return csOpenTab('/');
+    if (a === 'look-draft') return csLook();
+    if (a === 'mine') { location.assign('/'); return; }
+    if (a === 'go') { if (C.seat && typeof seatById === 'function' && seatById(C.seat)) { S.mode = C.seat; render(); } return; }
+    if (a === 'open') return csWrite('open', 'web_design_open', { wish: String(C.wish || '').trim().slice(0, 500) }, (r) => { const st = r.seat || {}; C.seat = String(st.seat_id || ''); C.wish = ''; return '畫面設計席開好了' + (st.display || st.name ? ':@' + (st.display || st.name) : '') + '。它改好會說「好了」,再按「看改好的」。'; });
+    if (a === 'apply') return csWrite('apply', 'web_apply', {}, (r) => { setTimeout(() => location.reload(), 600); return '套用了' + (csOk(r) && r.current !== 'builtin' ? '(' + csVer(r.current) + ')' : '') + ',重新整理中…'; });
+    if (a === 'discard') return csWrite('discard', 'web_discard', {}, () => '沒套用。AI 那份另存一版,畫面沒變。');
+    if (a === 'restore' && b) return csWrite('restore', 'web_restore', { to: String(b) }, () => { setTimeout(() => location.reload(), 600); return '換回 ' + csVer(b) + ',重新整理中…'; });
+    if (a === 'builtin') return csWrite('builtin', 'web_restore', { to: 'builtin' }, () => { if (!CSU.builtin) setTimeout(() => location.reload(), 600); return '回到內建畫面了;你的樣式封存成一版,沒刪。'; });
+  }
+  // 頂端條:「看改好的」那頁只能看;/__builtin/ 在你有自己畫面時說清楚,並放一鍵回內建
+  function csBar() {
+    if (CSU.look) return '<div class="pvwarn csbar" role="status"><b>這是預覽:改好的樣子。</b>這一頁只能看,不能送字或核准;看完關掉這個分頁,回原來那頁按「套用」或「不要」。</div>';
+    if (!CSU.builtin || S.pair) return '';
+    if (S.cs.st === undefined) { csLoad(); return ''; } // /__builtin/:讀一次,你有自己的畫面才出這條
+    if (!csMine()) return '';
+    return `<div class="pvwarn csbar" role="status">這是內建畫面,不套你的樣式(你的畫面 ${esc(csVer(S.cs.st.current))})。<button type="button" class="k sm2" data-cs="mine">回到你的畫面</button><button type="button" class="k sm2" data-cs="builtin"${S.cs.busy || !csCan('web_restore') ? ' disabled' : ''}>一鍵回內建</button></div>`;
+  }
+  // 預覽頁沒有預覽 token(碼過期、用過、或 30 分到了):不出配對畫面,說清楚回原來那頁再按
+  const csLookGone = () => `<div class="pvwarn csbar" role="status"><b>${CSU.state === 'redeem' ? '預覽開啟中…' : '這個預覽已經結束。'}</b>${CSU.state === 'redeem' ? '' : '預覽只能看、開 30 分鐘;要再看,回原來那頁按「看改好的」。'}</div>`;
+  // ---------- 自訂畫面 end ----------
   // Andy 11-27 22:0x:Skill 要「新增」,每個技能能 編輯 / 啟用 / 關閉 / 刪除(DESIGN-skill-manage-ebab8-1127 r1 + 3e53b PRE-READ)
   // 名字 / 說明 / 全文是別人寫得到的字(同帳號程式、git pull 進來的改動)⇒ 一律 esc / textContent / .value,不當 HTML、不轉 Markdown
   // 寫入(存 / 啟用 / 關閉 / 刪除)每次都走本人驗證;存之前頁面先算內文 sha256 前 8,跟驗證卡上的對照
@@ -3464,7 +3759,8 @@
     render();
   }
   const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
-  const plgSum = (p) => { const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
+  // 說明先照使用者的語言從卡上挑(內建外掛的卡四語都有,R22);卡上挑不到才用原句
+  const plgSum = (p) => { const pc = p && typeof icObj === 'function' ? icObj(p.card) : null, pt = pc && typeof icPick === 'function' ? icPick(pc, 'summary').text : ''; if (pt) return pt; const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
   const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
   // why = 為什麼是候選(6770f aib-cleanlog LEVELS 封閉碼;receipt_tree / target / red_receipt 是 kind 不是 why);不認得的寫「其他」,不印碼
   const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔', merged_tree: '已合併的工作樹',
@@ -5595,6 +5891,7 @@
     }
     for (const it of o.items) {
       const p = it.payload || {};
+      if (Array.isArray(it.files) && it.files.length) { const fh = outFilesHtml(sid, it); if (fh) rows.push({ t: it.occurred_at, h: fh }); } // 截圖 / 大的工具輸出成檔:要看才拿
       if (it.type === 'session.output_truncated') { rows.push({ t: it.occurred_at, h: outFullHtml(p.what) }); continue; }
       if (it.type !== 'session.output' || typeof p.line !== 'string') continue;
       if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
@@ -5704,7 +6001,7 @@
     st.hold = false;
     st.pin = from;
     const out = (L) => L.map((h) => (typeof h === 'function' ? h() : h)).join(''); // seatFold 給的卡是函式:只產生畫得出來的那幾列
-    if (!from) return out(hs);
+    if (!from) { const so = segOf(key); return (so && so.more ? `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">${so.loadingBefore ? '讀取中…' : '讀更早的 ' + SEG_N + ' 行'}</button>` : '') + out(hs); } // 分段:頁面上的都畫了,aibd 那邊還有更早的
     return `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</button>` + out(hs.slice(from));
   }
   // 對話區跟不跟新輸出捲(Andy 12-07「往上拉時會一直被拉下來」;5b560):只看使用者有沒有往上捲。
@@ -5772,8 +6069,24 @@
     t.classList.toggle('free', !!S.tlFree && t.childElementCount > (S.tlFreeN || 0)); // 鬆開而且下面有新的才出現;鈕一直佔位(只換看不看得到),出現 / 消失不改高度(往下捲到底不跳)
   }
   function tlEnd() { tlGlideStop(); S.tlFree = false; const t = document.getElementById('tl'); if (!t) return; tlEndMark(t); const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; if (t.scrollTo) t.scrollTo({ top: 1e9, behavior: rm ? 'auto' : 'smooth' }); else t.scrollTop = 1e9; } // 平順捲到底(減少動態:直接到)
+  // 「seat:<id>」那一窗的分段輸出(沒有分段 / 不是席窗 ⇒ null)
+  function segOf(key) {
+    if (typeof key !== 'string' || key.indexOf('seat:') !== 0 || typeof lastSession !== 'function' || !S.out) return null;
+    const se = lastSession(key.slice(5)), o = se && S.out[se.id || se.session_id];
+    return o && o.seg ? o : null;
+  }
+  async function tlMoreSeg(key) {
+    const se = lastSession(key.slice(5)), id = se && (se.id || se.session_id); if (!id) return;
+    const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
+    const st = S.tlWin && S.tlWin[key]; render();
+    try { await loadOutBefore(id); } catch (e) { S.out[id].gap = true; }
+    if (st) { st.pin = 0; st.hold = true; } // 補進來的整批都畫,原本看的那一列留在原位
+    render();
+    const t2 = document.getElementById('tl'); if (t2) t2.scrollTop = t2.scrollHeight - h0 + y0;
+  }
   function tlMore(key) {
     const st = S.tlWin && S.tlWin[key]; if (!st) return;
+    if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); }
     const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
     if (st.pin != null) { st.pin = Math.max(0, st.pin - TL_CAP); st.hold = true; } // 開頭往前移 TL_CAP 列;這一次重畫不管貼不貼底都照它
     render();
@@ -5794,7 +6107,7 @@
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
-      ${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
+      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
       ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
@@ -9330,6 +9643,11 @@
     seat_restart: (b) => (typeof srHostCard === 'function' && srHostCard('restart', b)) || ['再啟動 ' + fpAt(b.seat_id), [['夥伴', fpAt(b.seat_id), true], ['之後', '接原本的對話,照現在設定的權限繼續跑']]],
     seat_model_set: (b) => (typeof srHostCard === 'function' && srHostCard('model', b, [[srW('kModel'), String(b.model), true]])) || ['把 ' + fpAt(b.seat_id) + ' 換成 ' + b.model, [['夥伴', fpAt(b.seat_id)], ['模型', b.model, true], ['之後', '下一個回合起用新模型']]],
     seat_clear: (b) => (typeof srHostCard === 'function' && srHostCard('clear', b, [[srW('kNote'), fpWhen(b.handoff_at)]])) || ['清空 ' + fpAt(b.seat_id) + ' 開新的一段', [['夥伴', fpAt(b.seat_id), true], ['交接單', fpWhen(b.handoff_at)], ['之後', '舊對話不帶,新的一段先讀交接單']]],
+    // 自訂畫面(DECISION-custom-screen 甲):aibd 要指紋時卡上的字
+    web_design_open: (b) => ['開「畫面設計」夥伴', [['權限', '對話、寫程式、自己資料夾(沒有指令、主機、上網)'], ['工作夾', '草稿樣式夾(只改 user.css)'], ['想怎麼改', String(b.wish || '(沒寫)'), true]]],
+    web_apply: () => ['套用改好的畫面樣式', [['先做', '現在的樣式封存一版,不刪']]],
+    web_discard: () => ['不要這次改的畫面樣式', [['AI 那份', '另存一版「沒套用」,不刪']]],
+    web_restore: (b) => [b.to === 'builtin' ? '回到內建畫面' : '換回畫面樣式 ' + String(b.to || ''), [['先做', '現在的樣式封存一版,不刪']]],
     repo_register: (b) => ['登記程式倉 ' + b.name, [['倉', b.path], ['之後', '開夥伴只用名字,不再填路徑']]],
     // 08de5 win4 A11 / pa2:系統窗是「品牌 · 人格編號 · (完全權限,不帶倉 ·)名截 8」⇒ 卡也先品牌、人格編號、權限,人格名在後截 8
     seat_open: (b) => ['開一位' + (FP_MODE[b.mode] || b.mode) + '的夥伴', [['品牌', b.provider], ['人格', b.persona_uid], ['權限', FP_MODE[b.mode] === '完全權限' ? '完全權限:跟你本人一樣' + (b.repo ? '' : ',不帶倉') : b.mode === 'host' ? '管理主機:危險程度高' : b.mode === 'site' ? '管理網站:危險程度高(推程式另外開窗)' : FP_MODE[b.mode] || b.mode + ':不認得的模式,當成最高危險', b.mode !== 'safe' && b.mode !== 'work'], ['人格名', fpCut(((personas().find(([u]) => u === b.persona_uid) || [])[1]) || '', FP_NAME_SHOWN)], ['倉', b.repo || '系統新開的資料夾'], ['可管的網站', Array.isArray(b.sites) && b.sites.length ? b.sites.join('、') : '', true], ['可管的主機', Array.isArray(b.hosts) && b.hosts.length ? b.hosts.map((id) => ((S.hs && S.hs.list) || []).find((h) => h.id === id) || { name: id }).map((h) => h.name).join('、') + ';代連 = 交出 shell' : '', true], ['權限模板', b.tpl_uid ? (ptOf(b.tpl_uid) ? '底 ' + (FP_MODE[ptOf(b.tpl_uid).base] || ptOf(b.tpl_uid).base) + ' · 模板 ' + fpCut(ptOf(b.tpl_uid).name, FP_NAME_SHOWN) + ':' + ptWords(ptItems(ptOf(b.tpl_uid).items)) : b.tpl_uid) : '', true]]],
@@ -13653,6 +13971,8 @@
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (pressHold()) return; // 按住一顆鈕時不換掉它
+    CSU.pair(!!S.pair); // 配對畫面不套用戶樣式
+    if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
     if (S.pair) {
       if (S.gPre === undefined) { S.gPre = 1; guideLoad().then(() => { if (S.guide) render(); }); }
@@ -14117,6 +14437,8 @@
     if (x.closest('[data-bootretry]')) { location.reload(); return; } // 憑證在這個分頁裡,重新載入不會再送配對碼
     if (x.closest('[data-sr]')) { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; const sq = document.getElementById('sq'); if (sq) sq.value = ''; render(); } // 點一筆:跳過去,搜尋收起(框清空、中欄回原樣;0eed7 L2:之前只清了 S.q,沒重畫,框與結果都還在)
     const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);
+    { const b = x.closest('[data-segreload]'); if (b) { const o = S.out[b.dataset.segreload]; if (o) o.reload = true; return tick(true); } }
+    { const b = x.closest('[data-outfile]'); if (b) return outFileOpen(b.dataset.outfile, b.dataset.outimgk === '1'); }
     if (x.closest('[data-tlend]')) return tlEnd();
     const md = x.closest('[data-mode]'); if (md) return setMode(md.dataset.mode);
     const tha = x.closest('[data-thadd],[data-thrm]'); if (tha) return thAct(tha.dataset.thadd ? 'add' : 'rm', tha.dataset.thadd || tha.dataset.thrm);
@@ -14158,6 +14480,8 @@
     const mktB = x.closest('[data-mktinst]'); if (mktB) return mktInstall(mktB.dataset.mktinst);
     if (x.closest('[data-tierreload]')) { S.tier = null; return tierLoad(); }
     const tierB = x.closest('[data-tierpick]'); if (tierB) return tierPick(tierB.dataset.tierpick);
+    { const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }
+    { const b = x.closest('[data-cschip]'); if (b) { const w = S.cs.wish ? S.cs.wish.replace(/[、,，\s]+$/, '') + '、' : ''; S.cs.wish = (w + b.dataset.cschip).slice(0, 500); return render(); } }
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
     const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
@@ -14745,6 +15069,7 @@
   el.addEventListener('drop', (e) => { const r = e.target.closest && e.target.closest('[data-arrow]'), f = arKey(S.arDrag), t = r && arKey(r.dataset.arrow); S.arDrag = null; if (!f || !t || f.pv !== t.pv) return; e.preventDefault(); arMove(f.pv, f.id, arAccts(t.pv).L.map((a) => a.id).indexOf(t.id)); });
   el.addEventListener('dragend', () => { S.arDrag = null; });
   el.addEventListener('input', (e) => {
+    if (e.target.dataset && 'cswish' in e.target.dataset) { S.cs.wish = e.target.value; return; }
     if (e.target.dataset && 'drvwhy' in e.target.dataset) { DRV.why = e.target.value; return; }
     if (e.target.dataset && 'fvq' in e.target.dataset) { CT.favQ = e.target.value; const box = e.target.closest('.ctfavpop'); if (box) { const tmp = document.createElement('div'); tmp.innerHTML = ctFavHtml(); const nb = tmp.firstElementChild; for (const n of [...box.querySelectorAll('.fvr,.empty')]) n.remove(); const tail = box.querySelector('.cthf'); for (const n of [...nb.querySelectorAll('.fvr,.empty')]) box.insertBefore(n, tail); } return; }
     if (e.target.dataset && 'fvnewinp' in e.target.dataset) { CT.favNew = e.target.value; return; }
@@ -15017,7 +15342,7 @@
   setInterval(pairHoldPaint, 1000);
   function boot() { S.boot = { at: Date.now() }; bootOpen(); progSet('pair', 'cur'); setTimeout(() => { if (S.boot && PROG.st.pair && PROG.st.pair.s === 'cur') { if (pairHeld()) pairHoldPaint(); else progSet('pair', 'slow', '超過 5 秒:aibd 還沒回配對結果'); } }, 5000); render(); }
   function bootEnd(ok) { S.boot = null; clearTimeout(BOOT.t); if (ok) progDone(); else progClose(); }
-  function bootBar() { return ''; } // 進度在彈窗(§19g / §19h);頁面上不另畫
+  function bootBar() { return csBar(); } // 進度在彈窗(§19g / §19h);頁面上只放自訂畫面那條(預覽頁只能看 / 內建頁回內建)
   let again = false;
   // 519d0 02:03 N1:aibd 換新執行檔後開著的頁面還跑舊的 ws.js ⇒ 每 30 秒看 aibd 有沒有重開(instance_id / started_at),
   // 重開了再比這一頁的 ws.js / ws.css 跟現在送的一不一樣,不一樣才出「重新載入」(只是重開、檔沒變不吵)
@@ -15141,6 +15466,7 @@
           if (/^data:/m.test(blk)) {
             if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
+            if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }

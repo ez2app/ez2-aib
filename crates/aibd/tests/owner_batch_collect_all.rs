@@ -50,6 +50,7 @@ impl aibd::owner_ok::WindowGate for Gate {
             confirmed: true,
             user_page: false,
             carried: false,
+            preview: false,
         })
     }
     fn open(&self) -> Result<(), &'static str> {

@@ -145,6 +145,8 @@ for (const t of acts) {
   if (/^hotkeys_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('hotkeys_get')) return;") && ws.includes("if (!ctHas('hotkeys_set')) { say('這版 AIB 還不會保存快捷鍵"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // P4-b 站卡 SSH 金鑰(P4 API 草稿 r0,act 名等 18992 凍結):頁面看 version.acts 才畫鈕、才送,每顆各看各的。合進來後拿掉這行
   if (/^site_ssh_key_(list|check|request|remove)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const sshkCan = (h, s) => hasAct('site_ssh_key_list') === true &&") && ws.includes("const canAdd = hasAct('site_ssh_key_check') === true && hasAct('site_ssh_key_request') === true;") && ws.includes("(owner || k.member === me) && hasAct('site_ssh_key_remove') === true"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 自訂畫面(DECISION-custom-screen-5b560-1211;aibd web_* 由 001c4 做):頁面看 version.acts 才讀、才畫鈕、才送。合進來後拿掉這行
+  if (/^web_(state|apply|discard|restore|preview|design_open)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('const csCan = (t) => hasAct(t) === true;') && ws.includes("    if (!csCan(type)) return;") && ws.includes("    if (!csCan('web_state')) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -2345,7 +2347,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       lateChecks.push(p1.then(() => { ok(gBox.S.gBusy === null && !!gBox.S.guide, 'reason: guideload_inflight_clear'); }));
       // Andy 11-30:送出 → 席回一行 → 指引不用重新整理就前進(連續輸出只重讀一次;沒停在這一步不重讀)
       { const timers = [], reads = [], paints = []; let done = false, out = [{ type: 'assistant' }];
-        const box = { S: { gen: 0, out: {}, guide: null, gBusy: null }, GUIDE_UNPAIRED: null, AbortController, Date, Array, Promise, soft: (p) => p, lastSession: () => ({ id: 's1' }), renderSoft: () => paints.push(done), setTimeout: (f) => { timers.push(f); return timers.length; }, encodeURIComponent,
+        const box = { S: { gen: 0, out: {}, guide: null, gBusy: null, version: {} /* 舊 aibd:version 讀過、沒有分段(39ac5 bf5591cc55 起 undefined 是「還沒讀」) */ }, GUIDE_UNPAIRED: null, AbortController, Date, Array, Promise, soft: (p) => p, lastSession: () => ({ id: 's1' }), renderSoft: () => paints.push(done), setTimeout: (f) => { timers.push(f); return timers.length; }, encodeURIComponent,
           get: async (u) => { if (u === '/api/v1/guide') { reads.push(u); return { panel_lit: false, projects: [{ id: 'start', steps: [{ id: 'first', done, why: done ? 'ok' : 'none_yet' }] }] }; } const o = out; out = []; return { output: o, next: 1 }; } };
         vm.createContext(box);
         vm.runInContext(ws.slice(ws.indexOf('  const GUIDE_STEPS = '), ws.indexOf('\n', ws.indexOf('  const GUIDE_STEPS = '))) + '\n' + ws.slice(ws.indexOf('  const gProj = '), ws.indexOf('  // 新手期 = aibd')) + ws.slice(ws.indexOf('  function guideLoad('), ws.indexOf('  // 真 AIB 實看 B1')) + ws.slice(ws.indexOf('  async function loadOut('), ws.indexOf('  const threadId = ')) + '\nthis.F = { guideLoad, loadOut, gFirstWaiting };', box);
@@ -6070,7 +6072,7 @@ lateChecks.push((async () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
   ok(ws.includes('data-lmin="1"') && ws.includes('data-lmin="0"') && ws.includes('lcol-rail') && ws.includes('data-lrailgo=') && ws.includes("localStorage.getItem('aib.l.min')"), 'reason: lcol_min_rail_missing');
   ok(ws.includes('data-rmin="1"') && ws.includes('data-rmin="0"') && ws.includes('rcol-rail') && ws.includes("localStorage.getItem('aib.r.min')"), 'reason: rcol_min_rail_missing');
-  ok(css.includes('.upper.lmin{grid-template-columns:minmax(38px,0fr)') && css.includes('.upper.rmin{grid-template-columns:minmax(0,.92fr) minmax(0,1.7fr) minmax(38px,0fr)}') && css.includes('transition:grid-template-columns') && css.includes('.col-rail{'), 'reason: col_min_css_missing');
+  ok(css.includes('.upper.lmin{grid-template-columns:minmax(38px,0fr)') && css.includes('.upper.rmin{grid-template-columns:minmax(0,var(--left-w)) minmax(0,1.7fr) minmax(38px,0fr)}') && css.includes('transition:grid-template-columns') && css.includes('.col-rail{'), 'reason: col_min_css_missing');
   ok(ws.includes('data-layedit="1"') && ws.includes('data-laycols=') && ws.includes('data-layreset="1"') && ws.includes('data-laydrag=') && css.includes('.upper.cols-2') && css.includes('.upper.cols-4') && css.includes('.laybar{'), 'reason: layout_edit_missing');
   // f163c N1 + N3: 行為測試 (laySetCols / layMove / layIsDef / lMin / rMin) 與 add_host 窄條備援
   ok(ws.includes("add_host: { to: ['[data-lrailgo=\"host\"]', '[data-srvnew=\"1\"]'] }") && !/add_host: \{ to: \[[^\]]*thopen/.test(ws), 'reason: add_host_rail_fallback_missing');
@@ -9060,5 +9062,383 @@ const shortcutChecks = (async () => {
   // 5. 送出只帶 { file, name },送出擋在 fileBlock;席不收檔的原因說白話
   ok(ws.includes('sentF.map((f) => ({ file: f.id, name: f.name }))') && ws.includes("    { const why = fileBlock(kind); if (why) { CT.note = why; return render(); } }"), 'reason: file_send_not_wired');
   ok(/主機席、網站席不收檔案/.test(F.FILE_SEND_ERR.seat_takes_no_files) && /清掉/.test(F.FILE_SEND_ERR.file_expired), 'reason: file_send_err_words');
+}
+// 39ac5 12-11 內建外掛四語(R22;PLAN-builtin-plugin-i18n-39ac5-1211):外掛說明先照語言從卡上挑,挑不到才用原句
+{
+  const a1 = ws.indexOf('  const icObj = (o) =>'), a2 = ws.indexOf('\n', ws.indexOf('  const icStr = (v) =>'));
+  const b1 = ws.indexOf('  function icPick(card, key) {'), b2 = ws.indexOf('\n  }\n', b1) + 4;
+  const c1 = ws.indexOf('  const PLG_SUM_ZH = '), c2 = ws.indexOf('\n', ws.indexOf('  const plgSum = (p) =>'));
+  ok(a1 > 0 && a2 > a1 && b1 > 0 && b2 > b1 && c1 > 0 && c2 > c1, 'reason: plg_sum_block_found');
+  const mkP = (lang) => { const box = { askLang: () => lang }; vm.createContext(box); vm.runInContext(ws.slice(a1, a2) + '\n' + ws.slice(b1, b2) + '\n' + ws.slice(c1, c2) + '\nthis.plgSum = plgSum;', box); return box.plgSum; };
+  const card = { name: 'disk-clean', author: { summary: { 'zh-TW': '清理空間:中', ko: '디스크 정리: 한', ja: 'ディスクの整理:日', en: 'Disk cleanup: en' } } };
+  const p = { name: 'disk-clean', summary: '清理空間:中', card };
+  ok(mkP('ja')(p) === 'ディスクの整理:日' && mkP('ko')(p) === '디스크 정리: 한' && mkP('en')(p) === 'Disk cleanup: en' && mkP('zh-TW')(p) === '清理空間:中', 'reason: plg_sum_not_by_lang ' + mkP('ja')(p));
+  // 卡上沒有這個語言、也沒有英文:用原句;沒有卡也一樣;另一個外掛的英文原句在中文時照舊換成中文
+  const skip = 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.';
+  ok(mkP('ja')({ summary: '原句', card: { author: { summary: { 'zh-TW': '中' } } } }) === '原句' && mkP('ko')({ summary: '原句' }) === '原句' && mkP('zh-TW')({ summary: skip }).startsWith('略過'), 'reason: plg_sum_lost_original');
+}
+// 39ac5 12-11 自訂畫面(DECISION-custom-screen-5b560-1211 甲:只改樣式 user.css;SPEC-custom-screen r2;畫面 VIEW r2):
+// 頁面這一半。aibd 的 web_* 與 /user.css、/user-draft.css、預覽碼由 001c4 做(形狀照它 12-11 13:0x 的信);這裡用假回應。
+{
+  const uc = read('apps/web/dist/usercss.js'), idx = read('apps/web/dist/index.html');
+  // index.html 在 <head> 同步載 usercss.js,排在內建樣式之後、ws.js 之前(最後載入的樣式蓋過內建)
+  const iU = idx.indexOf('<script src="usercss.js"></script>');
+  ok(iU > idx.indexOf('<link rel="stylesheet" href="tree.css">') && iU < idx.indexOf('<script src="ws.js" defer></script>') && iU < idx.indexOf('</head>'), 'reason: usercss_not_loaded_in_head');
+  for (const f of ['contacts.html', 'saved.html']) ok(!read('apps/web/dist/' + f).includes('usercss'), 'reason: usercss_on_other_page ' + f);
+  // where = 網址(可帶 ? 與 #);cred = 這分頁 sessionStorage 裡的憑證;css = /user.css 的內容(null = 沒有);redeem = 換 token 的回應
+  const runU = (where, cred, css, type, redeem, stuck) => {
+    const head = [], fetched = [], store = new Map(), hist = [], moved = [];
+    if (cred) store.set('aib.page_credential', cred === true ? 'abc' : cred);
+    const [pq, hash = ''] = where.split('#'), [pn, q] = pq.split('?');
+    const box = {
+      location: { pathname: pn, search: q ? '?' + q : '', hash: hash ? '#' + hash : '', replace: (u) => moved.push(u) },
+      history: { replaceState: (a, b, u) => hist.push(u) },
+      sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { if (stuck) throw new Error('quota'); store.set(k, String(v)); }, removeItem: (k) => { if (stuck) throw new Error('stuck'); store.delete(k); } },
+      document: { head: { appendChild: (l) => head.push(l) }, createElement: () => ({}) },
+      fetch: (u, i) => {
+        fetched.push([u, (i && i.method) || 'GET', (i && i.body) || '', (i && i.credentials) || '']);
+        if (u === '/api/v1/web/preview/redeem') return Promise.resolve({ ok: !!redeem, json: () => Promise.resolve(redeem || {}) });
+        const bytes = css instanceof Uint8Array ? css : new TextEncoder().encode(css || '');
+        return Promise.resolve({ ok: css != null, headers: { get: () => type || 'text/css; charset=utf-8' }, text: () => Promise.resolve(typeof css === 'string' ? css : ''), arrayBuffer: () => Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)) });
+      },
+      TextDecoder,
+    };
+    box.window = box; vm.createContext(box); vm.runInContext(uc, box);
+    return new Promise((r) => setTimeout(r, 5)).then(() => ({ U: box.AIB_USER_CSS, head, fetched: fetched.map((x) => x[0]), F: fetched, store, hist, moved }));
+  };
+  const PV = 'aibpv_' + 'c'.repeat(20), TK = 'aibpv_' + 't'.repeat(30);
+  lateChecks.push((async () => {
+    let r = await runU('/', true, ':root{--bg:#012}');
+    ok(r.fetched.join() === '/user.css' && r.head.length === 1 && r.head[0].href === '/user.css' && r.head[0].rel === 'stylesheet' && r.U.state === 'on', 'reason: user_css_not_loaded ' + JSON.stringify([r.fetched, r.U.state]));
+    r.U.pair(true); ok(r.head[0].disabled === true, 'reason: user_css_on_pairing_screen'); r.U.pair(false); ok(r.head[0].disabled === false, 'reason: user_css_not_back_after_pairing');
+    // CS2(頁面這一半):/__builtin/ 永遠不載入,連問都不問
+    for (const p of ['/__builtin/', '/__builtin', '/__builtin/index.html', '/__builtin/?look=draft']) { r = await runU(p, true, ':root{--bg:#012}'); ok(!r.fetched.length && !r.head.length && r.U.builtin === true && r.U.state === 'builtin' && r.U.look === false, 'reason: builtin_loads_user_css ' + p); }
+    // 還沒配對(配對畫面)不載
+    r = await runU('/', false, ':root{--bg:#012}'); ok(!r.fetched.length && !r.head.length && r.U.state === 'unpaired', 'reason: pairing_page_loads_user_css');
+    // 只讀預覽:#look=<碼> ⇒ 先從網址拿掉、清掉複製來的配對、POST 換 token(不帶憑證)、存好後重載;碼不進查詢字串
+    r = await runU('/?look=draft#look=' + PV, 'main_cred', 'a{}', '', { token: TK, expires_at: 'x' });
+    ok(r.hist[0] === '/?look=draft' && r.F[0][0] === '/api/v1/web/preview/redeem' && r.F[0][1] === 'POST' && r.F[0][2] === 'code=' + PV && r.F[0][3] === 'omit' && r.store.get('aib.page_credential') === TK && r.moved.join() === '/?look=draft' && !r.head.length, 'reason: preview_code_not_redeemed ' + JSON.stringify([r.hist, r.F, [...r.store], r.moved]));
+    r = await runU('/?look=draft#look=' + PV, 'main_cred', 'a{}', '', null);
+    ok(!r.store.has('aib.page_credential') && r.U.state === 'gone' && !r.moved.length && r.hist[0] === '/?look=draft', 'reason: preview_keeps_main_credential ' + JSON.stringify([...r.store]));
+    // 已換到 token 的預覽頁:載草稿、標成只能看;沒有預覽 token(只帶原分頁的配對)⇒ 清掉、不載
+    r = await runU('/?look=draft', TK, ':root{--bg:#345}'); ok(r.fetched.join() === '/user-draft.css' && r.head[0].href === '/user-draft.css' && r.U.look === true && r.store.get('aib.page_credential') === TK, 'reason: look_not_draft');
+    r = await runU('/?look=draft', 'main_cred', ':root{--bg:#345}'); ok(!r.fetched.length && !r.head.length && !r.store.has('aib.page_credential') && r.U.state === 'gone', 'reason: preview_keeps_main_credential copied');
+    // 清不掉複製來的配對(瀏覽器擋了寫入):失敗在安全那邊,不載樣式、不換 token、不重載
+    r = await runU('/?look=draft#look=' + PV, 'main_cred', 'a{}', '', { token: TK }, true);
+    ok(!r.head.length && !r.moved.length && r.U.state === 'gone' && r.hist[0] === '/?look=draft', 'reason: preview_unsafe_when_stuck ' + JSON.stringify([r.U.state, r.moved]));
+    r = await runU('/?look=draft', 'main_cred', 'a{}', '', null, true);
+    ok(!r.fetched.length && !r.head.length && r.U.state === 'gone', 'reason: preview_unsafe_when_stuck copied');
+    r = await runU('/?x=1&look=draft', TK, 'a{}'); ok(r.U.look === true, 'reason: look_param_missed');
+    r = await runU('/?look=drafty', true, 'a{}'); ok(r.U.look === false && r.fetched.join() === '/user.css', 'reason: look_param_loose');
+    // 沒有樣式檔 / 不是 CSS / 空檔(aibd 擋掉的):照內建
+    r = await runU('/', true, null); ok(!r.head.length && r.U.state === 'none', 'reason: missing_user_css_not_builtin');
+    r = await runU('/', true, ''); ok(!r.head.length && r.U.state === 'none', 'reason: empty_user_css_loaded');
+    r = await runU('/', true, 'a{}', 'text/html'); ok(!r.head.length && r.U.state === 'none', 'reason: non_css_user_file_loaded');
+    // afb95:@import / @font-face(含大小寫、廠商前綴、跳脫、註解夾著)整份不用
+    for (const [css, why] of [['@import url(/x.css);', 'import'], ['a{}\n@IMPORT "x";', 'import'], ['@font-face{font-family:x;src:url(data:font/woff2;base64,AA)}', 'font-face'], ['@-webkit-font-face{}', 'font-face'], ['@\\69mport "x";', 'escaped_at_rule'], ['@font\\-face{}', 'escaped_at_rule'], ['/* x */@import "y";', 'import']]) {
+      r = await runU('/', true, css); ok(!r.head.length && r.U.state === 'refused' && r.U.why === why, 'reason: font_or_import_loaded ' + JSON.stringify([css, r.U.state, r.U.why]));
+    }
+    // 整份找,不先剝註解(aeb5c REVIEW-custom-screen-aibd M1):註解裡提到也不用;字串裡的 "/*" 不能把後面的 @font-face 藏起來
+    r = await runU('/', true, '/* @import 寫在註解裡 */ .a{color:red}'); ok(!r.head.length && r.U.state === 'refused' && r.U.why === 'import', 'reason: comment_mention_loaded ' + r.U.state);
+    r = await runU('/', true, 'a{content:"/*"} @font-face{font-family:x;src:url(data:font/woff2;base64,AA)} b{content:"*/"}'); ok(!r.head.length && r.U.state === 'refused' && r.U.why === 'font-face', 'reason: string_comment_hides_font_face ' + JSON.stringify([r.U.state, r.U.why]));
+    // 只收 UTF-8:UTF-16 的 BOM(兩種順序)、不合法的 UTF-8、NUL、別的 @charset 都整份不用;UTF-8 的 BOM 和 @charset "utf-8" 照用
+    const u16 = (str, be) => { const o = [be ? 0xfe : 0xff, be ? 0xff : 0xfe]; for (const ch of str) { const c = ch.charCodeAt(0); o.push(...(be ? [c >> 8, c & 255] : [c & 255, c >> 8])); } return new Uint8Array(o); };
+    for (const [nm, css] of [['utf16le', u16('@font-face{font-family:x}')], ['utf16be', u16('@font-face{font-family:x}', true)], ['bad_utf8', new Uint8Array([0x2e, 0x61, 0x7b, 0xc3, 0x28, 0x7d])], ['nul', '.a{}\u0000@font-face{}'], ['charset', '@charset "windows-1252"; .a{}']]) {
+      r = await runU('/', true, css); ok(!r.head.length && r.U.state === 'refused' && r.U.why === 'not_utf8', 'reason: not_utf8_loaded_' + nm + ' ' + JSON.stringify([r.U.state, r.U.why]));
+    }
+    r = await runU('/', true, new Uint8Array([0xef, 0xbb, 0xbf, 0x2e, 0x61, 0x7b, 0x7d])); ok(r.head.length === 1 && r.U.state === 'on', 'reason: utf8_bom_refused');
+    r = await runU('/', true, '@charset "UTF-8"; .a{color:red}'); ok(r.head.length === 1 && r.U.state === 'on', 'reason: utf8_charset_refused');
+    r = await runU('/', true, '.x{content:"@media"} @media (max-width:600px){.a{display:none}}'); ok(r.head.length === 1, 'reason: media_rule_refused');
+  })());
+
+  // 公開變數(會審 Q5):顏色 + 新開的 --left-w / --font / --radius 一定在 ws.css :root;拿掉就紅
+  const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), rootBlk = css.slice(css.indexOf(':root{'), css.indexOf('}', css.indexOf(':root{')));
+  for (const v of ['--bg', '--panel', '--panel2', '--card', '--line', '--text', '--dim', '--gold', '--left-w', '--font', '--radius']) ok(new RegExp('(^|[;{\\s])' + v + ':').test(rootBlk), 'reason: public_var_missing ' + v);
+  ok(css.includes('.upper{grid-template-columns:minmax(0,var(--left-w))') && css.includes('font-size:var(--font);') && css.includes('border-radius:var(--radius);'), 'reason: public_var_not_used');
+
+  // 「看改好的」那頁只能看(afb95 題 4;aibd 那邊另有 preview_read_only):頁面也不送寫入,讀自訂畫面狀態可以
+  const cA = ws.indexOf("  const CSU = (typeof window !== 'undefined'"), cB = ws.indexOf('  const get = (p, opt) => call(');
+  ok(cA > 0 && cB > cA, 'reason: look_block_found');
+  // U = 真的 usercss.js 跑出來的(憑證只從 U.cred 來);清不掉複製來的配對(stuck)時它還留在 sessionStorage
+  const ucFor = (where, cred) => { const [pn, q] = where.split('?'), st = new Map(cred ? [['aib.page_credential', cred]] : []);
+    const b = { location: { pathname: pn, search: q ? '?' + q : '', hash: '', replace() {} }, history: { replaceState() {} }, fetch: () => new Promise(() => {}), document: { head: { appendChild() {} }, createElement: () => ({}) },
+      sessionStorage: { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem() { throw new Error('stuck'); }, removeItem() { throw new Error('stuck'); } } };
+    b.window = b; vm.createContext(b); vm.runInContext(uc, b); return b.AIB_USER_CSS; };
+  const runCall = (look, cred) => {
+    const sent = [];
+    const box = { window: { AIB_USER_CSS: ucFor(look ? '/?look=draft' : '/', cred === undefined ? 'abc' : cred) }, dryNote: undefined,
+      fetch: (p, i) => { sent.push([i.method, p, i.body || '', i.headers.Authorization || '']); return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }); } };
+    const lk = ws.slice(cA, ws.indexOf('\n', ws.indexOf('  const LOOK = ', cA)) + 1), tk = ws.indexOf('  const token = () =>', cA);
+    vm.createContext(box); vm.runInContext("const KEY = 'aib.page_credential';\n" + lk + ws.slice(tk, cB) + '\nthis.call = call;', box);
+    return { call: box.call, sent };
+  };
+  lateChecks.push((async () => {
+    let L = runCall(true), bad = [];
+    for (const [m, p, b] of [['POST', '/api/v1/act', { type: 'thread_send', text: 'x' }], ['POST', '/api/v1/act', { type: 'owner_check_approve' }], ['POST', '/api/v1/act', { type: 'web_apply' }], ['POST', '/api/v1/act', { type: 'web_preview' }], ['POST', '/api/v1/file', undefined], ['DELETE', '/api/v1/x', undefined]]) {
+      try { await L.call(m, p, b); bad.push(p + ' ' + (b && b.type)); } catch (e) { if (e.code !== 'look_only') bad.push('code ' + e.code); }
+    }
+    ok(!bad.length && !L.sent.length, 'reason: look_page_can_write ' + bad.join());
+    await L.call('GET', '/api/v1/seats'); await L.call('POST', '/api/v1/act', { type: 'web_state' });
+    ok(L.sent.length === 2 && L.sent[1][2].includes('"web_state"'), 'reason: look_page_cannot_read');
+    L = runCall(false); await L.call('POST', '/api/v1/act', { type: 'thread_send' }); ok(L.sent.length === 1 && L.sent[0][3] === 'Bearer abc', 'reason: normal_page_blocked');
+    // 預覽頁只認預覽 token:複製來的完整配對還在(清不掉)也不送
+    L = runCall(true, 'main_cred'); await L.call('GET', '/api/v1/seats'); await L.call('POST', '/api/v1/act', { type: 'web_state' });
+    ok(L.sent.length === 2 && L.sent.every((x) => x[3] === ''), 'reason: look_page_sends_main_credential ' + JSON.stringify(L.sent));
+    L = runCall(true, TK); await L.call('GET', '/api/v1/seats'); ok(L.sent[0][3] === 'Bearer ' + TK, 'reason: look_page_drops_preview_token');
+  })());
+  // tree.js(讀樹會記事件)在預覽頁也只認預覽 token
+  { const tj = read('apps/web/dist/tree.js'), tA = tj.indexOf('  const token = () =>'), tB = tj.indexOf('\n', tA) + 1;
+    const tok = (look, cred) => { const b = { window: { AIB_USER_CSS: ucFor(look ? '/?look=draft' : '/', cred) }, sessionStorage: { getItem: () => cred } }; vm.createContext(b); vm.runInContext(tj.slice(tA, tB) + '\nthis.t = token();', b); return b.t; };
+    ok(tA > 0 && tok(true, 'main_cred') === '' && tok(true, TK) === TK && tok(false, 'main_cred') === 'main_cred', 'reason: tree_sends_main_credential_in_look'); }
+  // afb95 REVIEW-spec r4 L1-2 靜態掃描:index.html 載的頁面程式,讀配對只在 usercss.js 的 rawCred 一處;其他檔不讀 sessionStorage 的配對、不自己帶 Bearer 以外的來源
+  { const files = idx.match(/<script src="([a-z0-9.]+)"/g).map((x) => x.slice(13, -1)), bad = [];
+    for (const f of files) {
+      const t = read('apps/web/dist/' + f);
+      const reads = (t.match(/sessionStorage\.getItem\(\s*(?:KEY|'aib\.page_credential'|"aib\.page_credential")\s*\)|sessionStorage\s*\[|sessionStorage\.key\(|Object\.(?:keys|values|entries)\(\s*sessionStorage/g) || []).length;
+      if (f === 'usercss.js') { if (reads !== 1 || !t.includes("  function rawCred() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }")) bad.push(f + ' ' + reads); }
+      else if (reads) bad.push(f + ' ' + reads);
+      for (const m of t.matchAll(/['"`]Bearer ['"`]\s*\+\s*([\w.]+)/g)) if (!['t', 'token'].includes(m[1])) bad.push(f + ' bearer ' + m[1]);
+      // t 一定是同一行剛從 token() 拿的
+      for (const m of t.matchAll(/^.*['"`]Bearer ['"`]\s*\+\s*t\b.*$/gm)) if (!/const t = token\(\);|^\s*if \(t\) h\.Authorization/.test(m[0])) bad.push(f + ' t? ' + m[0].trim().slice(0, 60));
+    }
+    ok(files.includes('usercss.js') && files.includes('ws.js') && files.includes('tree.js') && !bad.length, 'reason: credential_read_outside_one_place ' + bad.join()); }
+  // 預覽頁沒有 token(碼過期、用過)不出配對畫面
+  ok(ws.includes('    if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對') && ws.indexOf('if (LOOK && (S.pair || !token()))') < ws.indexOf('    if (S.pair) {\n      if (S.gPre === undefined)'), 'reason: look_page_pairs');
+
+  // 「自訂」分頁三區 + /__builtin/ 頂端那條(假的 web_state,形狀照 001c4)
+  const sA = ws.indexOf('  // ---------- 自訂畫面(DECISION-custom-screen'), sB = ws.indexOf('  // ---------- 自訂畫面 end ----------');
+  ok(sA > 0 && sB > sA, 'reason: cs_block_found');
+  const ALL = ['web_state', 'web_apply', 'web_discard', 'web_restore', 'web_preview', 'web_design_open'];
+  const mkCS = (o) => {
+    const calls = [], opened = [], win = { closed: false, opener: {}, loc: [], cleared: 0, location: { replace: (u) => win.loc.push(u) }, close() { win.closed = true; },
+      sessionStorage: { length: 1, clear() { if (o.stuck) throw new Error('stuck'); win.cleared++; win.sessionStorage.length = o.keep ? 1 : 0; } } };
+    const box = {
+      CSU: Object.assign({ builtin: false, look: false, state: 'on', why: '', pair() {} }, o.csu || {}),
+      S: { version: { version: o.now || '0.2.0-preview.21', capabilities: { acts: o.acts || ALL } }, pair: o.pair || null },
+      esc: (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+      tparts: (ms) => { const d = new Date(ms); if (!Number.isFinite(d.getTime())) return null; const z = (n) => String(n).padStart(2, '0'); return { mo: z(d.getUTCMonth() + 1), d: z(d.getUTCDate()), h: z(d.getUTCHours()), mi: z(d.getUTCMinutes()) }; },
+      act: (t, b) => { calls.push(['act', t, b]); return t === 'web_state' ? Promise.resolve(o.st) : t === 'web_preview' ? (o.pv === undefined ? Promise.resolve({ code: PV, expires_at: 'x' }) : o.pv instanceof Error ? Promise.reject(o.pv) : Promise.resolve(o.pv)) : Promise.reject(new Error('no')); },
+      fingerAct: (t, b) => { calls.push(['finger', t, b]); return o.fail ? Promise.reject(Object.assign(new Error('x'), { reason: o.fail })) : Promise.resolve(Object.assign({}, o.after || o.st, o.res || {})); },
+      render() {}, renderSoft() {}, idem: (() => { let i = 0; return () => 'k' + (++i); })(), seatById: (id) => (id === 'seat_d' ? { seat_id: id } : null),
+      setTimeout: (f) => { f(); return 0; }, location: { reload() { calls.push(['reload']); }, assign(u) { calls.push(['assign', u]); } },
+      window: { open: (u, t, f) => { opened.push([u, t, f || '']); return o.blocked ? null : win; } },
+    };
+    box.hasAct = (t) => { const c = box.S.version && box.S.version.capabilities; return c && Array.isArray(c.acts) ? c.acts.includes(t) : null; };
+    vm.createContext(box); vm.runInContext(ws.slice(sA, sB) + '\nthis.X = { csHtml, csClick, csBar, csLoad, csLookGone };', box);
+    return { X: box.X, S: box.S, calls, opened, win, box };
+  };
+  const ST = (k) => ({
+    current: k === 'user' ? 'v3-12111120' : 'builtin', current_at: '2026-12-11T11:20:00Z', current_bytes: 120, current_served: k !== 'refused' && k !== 'builtin' ? true : k === 'refused' ? false : undefined,
+    draft: { exists: k !== 'nodraft', differs: k !== 'nodraft', bytes: 130, at: '2026-12-11T12:00:00Z' },
+    versions: [{ name: 'v3-12111120', at: '2026-12-11T11:20:00Z', bytes: 120, kind: 'applied' }, { name: 'v2-12101805', at: '2026-12-10T18:05:00Z', bytes: 90, kind: 'applied' }, { name: 'unapplied-1-12090912', at: '2026-12-09T09:12:00Z', bytes: 80, kind: 'unapplied' }, { name: 'off-2-12081000', at: '2026-12-08T10:00:00Z', bytes: 70, kind: 'off' }, { name: 'x"><zz>', at: '', bytes: 1, kind: '<qq>' }],
+  });
+  const btn = (h, a, v) => { const m = new RegExp('<button[^>]*data-cs="' + a + '"' + (v ? ' data-csv="' + v + '"' : '') + '[^>]*>').exec(h); return m ? m[0] : ''; };
+  lateChecks.push((async () => {
+    // 舊 AIB(version.acts 沒有):說要等更新、不讀不送
+    let T = mkCS({ acts: ['seat_open'], st: ST('user') }); let h = T.X.csHtml();
+    ok(h.includes('這版 AIB 還沒有自訂畫面') && !T.calls.length, 'reason: cs_old_aibd_read ' + h);
+    T = mkCS({ st: ST('user') }); h = T.X.csHtml(); ok(h.includes('讀取中') && T.calls.length === 1 && T.calls[0][1] === 'web_state', 'reason: cs_state_not_read');
+    await new Promise((r) => setTimeout(r, 0)); h = T.X.csHtml();
+    ok(h.includes('你的畫面 v3') && h.includes('① 跟 AI 說你想怎麼改') && h.includes('② 看看改好的') && h.includes('③ 版本') && h.includes('每次套用都留一版;舊版封存不刪'), 'reason: cs_three_parts ' + h);
+    ok(btn(h, 'builtin') && !/disabled/.test(btn(h, 'builtin')) && !/disabled/.test(btn(h, 'apply')) && !/disabled/.test(btn(h, 'look-draft')), 'reason: cs_buttons_off');
+    ok(!btn(h, 'restore', 'v3-12111120') && btn(h, 'restore', 'v2-12101805') && btn(h, 'restore', 'unapplied-1-12090912') && h.includes('沒套用 1') && h.includes('AI 改的、你沒套用') && h.includes('收起 2') && h.includes('回內建時收起來的') && btn(h, 'restore', 'off-2-12081000') && !h.includes('<zz>') && !h.includes('<qq>') && h.includes('x&quot;&gt;&lt;zz&gt;'), 'reason: cs_version_rows');
+    // 寫入走 fingerAct、帶 idem_key;回內建 = web_restore to builtin;回來的 web_state 直接換上
+    T.box.S.cs.st = ST('user'); const after = Object.assign(ST('builtin'), { current: 'builtin' }); T = mkCS({ st: ST('user'), after }); T.S.cs.st = ST('user');
+    await T.X.csClick('builtin'); let c = T.calls.filter((x) => x[0] === 'finger');
+    ok(c.length === 1 && c[0][1] === 'web_restore' && c[0][2].to === 'builtin' && c[0][2].idem_key === 'k1' && T.calls.some((x) => x[0] === 'reload') && T.S.cs.st.current === 'builtin', 'reason: cs_builtin_not_restore ' + JSON.stringify(c));
+    await T.X.csClick('restore', 'v2-12101805'); await T.X.csClick('apply'); await T.X.csClick('discard');
+    c = T.calls.filter((x) => x[0] === 'finger').map((x) => x[1] + ':' + (x[2].to || ''));
+    ok(c.join() === 'web_restore:builtin,web_restore:v2-12101805,web_apply:,web_discard:', 'reason: cs_write_acts ' + c.join());
+    T.S.cs.wish = '左欄窄一點'; await T.X.csClick('open'); c = T.calls.filter((x) => x[0] === 'finger').pop();
+    ok(c[1] === 'web_design_open' && c[2].wish === '左欄窄一點' && Object.keys(c[2]).sort().join() === 'idem_key,wish', 'reason: cs_open_body ' + JSON.stringify(c));
+    // 看現在 / 預覽內建:noopener 新分頁
+    T.X.csClick('look-now'); T.X.csClick('look-builtin');
+    ok(T.opened.map((x) => x.join(' ')).join() === '/ _blank noopener,/__builtin/ _blank noopener', 'reason: cs_tabs ' + JSON.stringify(T.opened));
+    // 看改好的:先同步開空分頁,拿到一次性碼後斷開 opener、碼放 # 後面
+    T = mkCS({ st: ST('user') }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
+    ok(T.opened.length === 1 && T.opened[0][0] === '' && T.calls.some((x) => x[1] === 'web_preview') && T.win.opener === null && T.win.loc.join() === '/?look=draft#look=' + PV && !T.win.closed, 'reason: preview_not_opened ' + JSON.stringify([T.opened, T.win.loc]));
+    // L1-1:開出來同一段同步程式就清掉新分頁的 sessionStorage(在問 aibd 之前);清不掉就關掉、不問碼、不導過去
+    ok(T.win.cleared === 1 && T.calls.findIndex((x) => x[1] === 'web_preview') >= 0, 'reason: preview_tab_not_cleared');
+    for (const bad of [{ stuck: true }, { keep: true }]) {
+      T = mkCS(Object.assign({ st: ST('user') }, bad)); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
+      ok(T.win.closed && !T.win.loc.length && !T.calls.some((x) => x[1] === 'web_preview') && T.X.csHtml().includes('清不掉這一頁的配對'), 'reason: preview_tab_kept_pairing ' + JSON.stringify(bad));
+    }
+    for (const pv of [{ code: 'abc' }, { code: 'aibpv_x"><script>' }, new Error('page_only')]) {
+      T = mkCS({ st: ST('user'), pv }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft');
+      ok(!T.win.loc.length && T.win.closed && T.X.csHtml().includes('預覽沒開成'), 'reason: preview_bad_code_opened ' + JSON.stringify(pv));
+    }
+    T = mkCS({ st: ST('user'), blocked: true }); T.S.cs.st = ST('user'); await T.X.csClick('look-draft'); ok(T.X.csHtml().includes('瀏覽器擋了新分頁'), 'reason: preview_blocked_silent');
+    // 沒完成照實說(錯字翻成白話)、下一次換新的 idem_key
+    T = mkCS({ st: ST('user'), fail: 'web_no_draft' }); T.S.cs.st = ST('user'); await T.X.csClick('apply'); h = T.X.csHtml();
+    ok(h.includes('沒有完成:AI 還沒有改好的樣式') && T.S.cs.busy === '', 'reason: cs_fail_words ' + h); await T.X.csClick('apply');
+    c = T.calls.filter((x) => x[0] === 'finger'); ok(c.length === 2 && c[0][2].idem_key !== c[1][2].idem_key, 'reason: cs_idem_reused_after_fail');
+    // 內建時:一鍵回內建不能按、內建那列是「現在」
+    T = mkCS({ st: ST('builtin') }); T.S.cs.st = ST('builtin'); h = T.X.csHtml(); ok(/disabled/.test(btn(h, 'builtin')) && h.includes('內建畫面') && h.includes('內建 現在'), 'reason: cs_builtin_state');
+    // 草稿沒改:看改好的 / 套用 / 不要 都不能按
+    T = mkCS({ st: ST('nodraft') }); T.S.cs.st = ST('nodraft'); h = T.X.csHtml(); ok(['look-draft', 'apply', 'discard'].every((a) => /disabled/.test(btn(h, a))) && h.includes('AI 還沒改好'), 'reason: cs_no_draft_buttons');
+    // 單一 act 還沒有:那顆不能按;開席那支沒有就說改哪個檔
+    T = mkCS({ st: ST('user'), acts: ['web_state', 'web_restore'] }); T.S.cs.st = ST('user'); h = T.X.csHtml(); ok(/disabled/.test(btn(h, 'apply')) && /disabled/.test(btn(h, 'open')) && /disabled/.test(btn(h, 'look-draft')) && !/disabled/.test(btn(h, 'builtin')) && h.includes('web-draft/user.css'), 'reason: cs_act_gate');
+    await T.X.csClick('apply'); await T.X.csClick('look-draft'); ok(!T.calls.some((x) => x[1] === 'web_apply' || x[1] === 'web_preview') && !T.opened.length, 'reason: cs_ungated_write');
+    // AIB 改版提醒(aibd 給 current_aib 才出)、@import / @font-face 整份沒用的提醒
+    T = mkCS({ st: ST('user'), now: '0.2.0-preview.22' }); T.S.cs.st = Object.assign(ST('user'), { current_aib: '0.2.0-preview.21' }); h = T.X.csHtml(); ok(h.includes('AIB 更新了(套用時 0.2.0-preview.21,現在 0.2.0-preview.22)'), 'reason: cs_version_warn');
+    T.S.cs.st = ST('user'); ok(!T.X.csHtml().includes('AIB 更新了'), 'reason: cs_version_warn_guessed');
+    T = mkCS({ st: ST('refused') }); T.S.cs.st = Object.assign(ST('refused'), { current: 'v3-12111120' }); h = T.X.csHtml(); ok(h.includes('@font-face') && h.includes('整份沒套用'), 'reason: cs_refused_warn');
+    T = mkCS({ st: ST('user'), csu: { state: 'refused', why: 'import' } }); T.S.cs.st = ST('user'); ok(T.X.csHtml().includes('整份沒套用'), 'reason: cs_refused_warn page');
+    T = mkCS({ st: ST('user'), csu: { state: 'refused', why: 'not_utf8' } }); T.S.cs.st = ST('user'); h = T.X.csHtml(); ok(h.includes('不是 UTF-8') && !h.includes('@import 或 @font-face'), 'reason: cs_not_utf8_words ' + h.slice(0, 200));
+    // CS1(頁面這一半):/__builtin/ 也有一鍵回內建;只在你有自己的畫面時出;配對畫面不出
+    T = mkCS({ st: ST('user'), csu: { builtin: true } }); ok(T.X.csBar() === '', 'reason: cs_bar_before_state'); await new Promise((r) => setTimeout(r, 0)); h = T.X.csBar();
+    ok(btn(h, 'builtin') && !/disabled/.test(btn(h, 'builtin')) && btn(h, 'mine') && h.includes('不套你的樣式'), 'reason: builtin_page_without_restore ' + h);
+    await T.X.csClick('builtin'); ok(T.calls.some((x) => x[1] === 'web_restore' && x[2].to === 'builtin') && !T.calls.some((x) => x[0] === 'reload'), 'reason: builtin_page_restore');
+    T.X.csClick('mine'); ok(T.calls.some((x) => x[0] === 'assign' && x[1] === '/'), 'reason: builtin_page_to_mine');
+    T = mkCS({ st: ST('builtin'), csu: { builtin: true } }); T.S.cs.st = ST('builtin'); ok(T.X.csBar() === '', 'reason: builtin_bar_without_style');
+    T = mkCS({ st: ST('user'), csu: { builtin: true }, pair: {} }); T.S.cs.st = ST('user'); ok(T.X.csBar() === '', 'reason: builtin_bar_on_pairing');
+    T = mkCS({ st: ST('user') }); T.S.cs.st = ST('user'); ok(T.X.csBar() === '', 'reason: builtin_bar_on_user_page');
+    T = mkCS({ st: ST('user'), csu: { look: true } }); h = T.X.csBar(); ok(h.includes('這是預覽') && h.includes('不能送字或核准') && !/data-cs=/.test(h), 'reason: look_bar');
+    ok(T.X.csLookGone().includes('預覽已經結束') && mkCS({ st: ST('user'), csu: { look: true, state: 'redeem' } }).X.csLookGone().includes('預覽開啟中'), 'reason: look_gone_words');
+  })());
+  // 接線:佈景多一個「自訂」分頁(四語)、按鈕與輸入有人接、頂端條掛在 bootBar、重畫時配對畫面關掉用戶樣式
+  ok(ws.includes("const tabs = subTabsHtml('thTab', sub, ['my']);") && ws.includes("if (sub === 'my') return tabs + csHtml();") && (ws.match(/ sub_my: '/g) || []).length === 4, 'reason: cs_tab_missing');
+  ok(ws.includes("{ const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }") && ws.includes("if (e.target.dataset && 'cswish' in e.target.dataset) { S.cs.wish = e.target.value; return; }"), 'reason: cs_not_wired');
+  ok(ws.includes('  function bootBar() { return csBar(); }') && ws.includes('    CSU.pair(!!S.pair); // 配對畫面不套用戶樣式'), 'reason: cs_bar_not_wired');
+}
+// 39ac5 12-11 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2 §7 的頁面刀):假的 aibd 回應
+{
+  const gA = ws.indexOf('  // ---------- 席輸出分段(DECISION'), gB = ws.indexOf('  // ---------- 席輸出分段 end ----------');
+  ok(gA > 0 && gB > gA, 'reason: seg_block_found');
+  // 假 aibd:一席有 total 行(n 1..total),照 API 頁回 before / after / 預設最後 limit 行
+  const mkSeg = (o) => {
+    const asked = [], total = o.total;
+    const row = (n) => ({ n, sequence: n, seg: 1, type: 'session.output', occurred_at: 't', payload: { line: '{}' } });
+    const box = {
+      S: { version: o.noVer ? undefined : { capabilities: { routes: o.routes || ['/api/v1/sessions/{id}/output/segments'] } }, out: {}, tlFree: !!o.free },
+      esc: (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+      render() {}, renderSoft() {}, guideNudge() { box.nudged = (box.nudged || 0) + 1; }, token: () => 'tok',
+      get: (p) => {
+        asked.push(p);
+        if (p === '/api/v1/version') return o.verBad ? Promise.reject(new Error('down')) : Promise.resolve({ capabilities: { routes: o.routes || ['/api/v1/sessions/{id}/output/segments'] } });
+        if (p.endsWith('/segments')) return Promise.resolve(o.segs || { segments: [], last: total, store: { state: 'on', free_gib: 60 } });
+        const q = new URLSearchParams(p.split('?')[1]), lim = Number(q.get('limit')), b = q.get('before'), a = q.get('after');
+        let L;
+        if (b != null) { const hi = Number(b) - 1; L = []; for (let n = Math.max(1, hi - lim + 1); n <= hi; n++) L.push(row(n)); }
+        else if (a != null) { L = []; for (let n = Number(a) + 1; n <= Math.min(total, Number(a) + lim); n++) L.push(row(n)); }
+        else { L = []; for (let n = Math.max(1, total - lim + 1); n <= total; n++) L.push(row(n)); }
+        if (o.mangle) L = o.mangle(L, p);
+        return Promise.resolve({ output: L, next: L.length ? L[L.length - 1].n : null, prev: L.length ? L[0].n : null, more_before: L.length ? L[0].n > 1 : false });
+      },
+      fetch: (u, i) => { asked.push('FETCH ' + u + ' ' + ((i && i.headers && i.headers.Authorization) || '')); return Promise.resolve(o.file || { ok: false, status: 403, json: () => Promise.resolve({ code: 'owner_page_only' }), headers: { get: () => '' } }); },
+      FileReader: function () { this.readAsDataURL = (b) => { this.result = o.dataUrl || 'data:image/png;base64,AAAA'; this.onload(); }; }, TextDecoder, Uint8Array,
+    };
+    vm.createContext(box); vm.runInContext((o.src ? o.src(ws.slice(gA, gB)) : ws.slice(gA, gB)) + '\nthis.X = { loadOutSeg, loadOutBefore, segBar, segOn, segKnown, outText, outFilesHtml, outFileOpen, OUT_IMG, segLoadList };', box);
+    return { X: box.X, S: box.S, asked, box };
+  };
+  const ns = (o) => o.items.map((x) => x.n);
+  const contiguous = (a) => a.every((n, i) => !i || n === a[i - 1] + 1);
+  lateChecks.push((async () => {
+    // 開頁:只讀最後 500 行,不從第 1 行讀起
+    let T = mkSeg({ total: 45102 }); await T.X.loadOutSeg('s1'); let o = T.S.out.s1;
+    ok(T.asked[0] === '/api/v1/sessions/s1/output?limit=500' && o.items.length === 500 && o.items[0].n === 44603 && o.next === 45102 && o.prev === 44603 && o.more === true && !o.gap, 'reason: seg_loads_from_first_line ' + T.asked[0]);
+    ok(T.asked.includes('/api/v1/sessions/s1/output/segments'), 'reason: seg_list_not_read');
+    // 往上捲:每次接在前面,接得上、不漏不重;讀到第 1 行就沒有「更早的」
+    T = mkSeg({ total: 1300 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1;
+    for (let i = 0; i < 5; i++) await T.X.loadOutBefore('s1');
+    ok(ns(o)[0] === 1 && ns(o).length === 1300 && contiguous(ns(o)) && o.more === false && !o.gap && T.asked.filter((p) => p.includes('before=')).length === 2, 'reason: seg_scroll_up_gap_or_dup ' + JSON.stringify([ns(o)[0], ns(o).length, o.more, T.asked]));
+    // 跟上新行:after=next,只收新的
+    T = mkSeg({ total: 600 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; T.S.out.s1.next = 600;
+    const mk2 = mkSeg({ total: 650 }); mk2.S.out.s1 = o; await mk2.X.loadOutSeg('s1');
+    ok(T.box.nudged === 1 && mk2.box.nudged === 1, 'reason: seg_guide_not_nudged ' + JSON.stringify([T.box.nudged, mk2.box.nudged]));
+    ok(mk2.asked[0] === '/api/v1/sessions/s1/output?after=600&limit=500' && ns(o).length === 550 && contiguous(ns(o)) && o.next === 650 && !o.gap, 'reason: seg_follow_wrong ' + JSON.stringify([mk2.asked, ns(o).length]));
+    // aibd 給的批次漏一行 / 重一行 ⇒ 標 gap,畫面有「重讀」
+    T = mkSeg({ total: 1300, mangle: (L, p) => (p.includes('before=') ? L.slice(0, -1) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutBefore('s1');
+    ok(T.S.out.s1.gap === true && T.X.segBar('s1').includes('data-segreload="s1"'), 'reason: seg_scroll_up_gap_or_dup missed');
+    T = mkSeg({ total: 650, mangle: (L, p) => (p.includes('after=') ? [L[0]].concat(L) : p.includes('limit=500') && !p.includes('after=') && !p.includes('before=') ? L.filter((x) => x.n <= 600) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutSeg('s1');
+    o = T.S.out.s1; ok(o.gap === true && contiguous(ns(o).slice(-10)) && new Set(ns(o)).size === ns(o).length, 'reason: seg_dup_kept ' + JSON.stringify(ns(o).slice(-12)));
+    // 段狀態:cut、changed 要說;paused 要警告(寫剩幾 GB)
+    T = mkSeg({ total: 10, segs: { segments: [{ seg: 1, first: 1, last: 5, state: 'cut' }, { seg: 2, first: 6, last: 8, state: 'changed' }, { seg: 3, first: 9, last: 10, state: 'open' }], last: 10, store: { state: 'paused', free_gib: 9 } } });
+    await T.X.loadOutSeg('s1'); await new Promise((r) => setTimeout(r, 0)); let h = T.X.segBar('s1');
+    ok(h.includes('第 1 段(第 1–5 行)中途停過'), 'reason: seg_cut_not_shown ' + h);
+    ok(h.includes('第 2 段(第 6–8 行)存下來之後被改過'), 'reason: seg_changed_not_shown');
+    ok(h.includes('磁碟快滿了(剩 9 GB)'), 'reason: seg_paused_not_warned');
+    T = mkSeg({ total: 10 }); await T.X.loadOutSeg('s1'); await new Promise((r) => setTimeout(r, 0)); ok(T.X.segBar('s1') === '', 'reason: seg_bar_when_fine');
+    // 舊 aibd(沒有分段路由):不用 before,照舊
+    T = mkSeg({ total: 10, routes: ['/api/v1/sessions/{id}/output'] }); ok(T.X.segOn() === false, 'reason: seg_on_old_aibd');
+    // 貼底時前面只留 4000 行;往上看時不丟
+    T = mkSeg({ total: 6000 }); await T.X.loadOutSeg('s1'); for (let i = 0; i < 8; i++) await T.X.loadOutBefore('s1'); o = T.S.out.s1;
+    T.S.out.s1.next = 6000; const big = mkSeg({ total: 6100, free: true }); big.S.out.s1 = o; await big.X.loadOutSeg('s1'); ok(o.items.length > 4000, 'reason: seg_dropped_while_reading_back');
+    const big2 = mkSeg({ total: 6200 }); big2.S.out.s1 = o; await big2.X.loadOutSeg('s1'); ok(o.items.length === 4000 && o.prev === o.items[0].n && o.more === true && contiguous(ns(o)), 'reason: seg_keep_cap ' + o.items.length);
+    // 成檔的截圖:只認 aibd 給的檔名;要看才拿、帶憑證;不是本人頁面寫白話
+    T = mkSeg({ total: 1 }); h = T.X.outFilesHtml('s1', { files: [{ name: 'out-000123.png', bytes: 482113, kind: 'image/png' }] });
+    ok(h.includes('data-outfile="s1|out-000123.png"') && h.includes('471 KB') && !T.asked.length, 'reason: seg_files_not_on_click ' + h);
+    await T.X.outFileOpen('s1|out-000123.png', true);
+    ok(T.asked[0] === 'FETCH /api/v1/sessions/s1/output/files/out-000123.png Bearer tok' && T.S.outFile['s1|out-000123.png'].err === '只有本人的頁面能看這個檔', 'reason: seg_file_owner_words ' + JSON.stringify([T.asked, T.S.outFile]));
+    T = mkSeg({ total: 1, file: { ok: true, status: 200, headers: { get: () => 'image/png' }, blob: () => Promise.resolve({ size: 10 }) } }); await T.X.outFileOpen('s1|out-7.png', true);
+    ok(T.S.outFile['s1|out-7.png'].img === true && T.X.OUT_IMG.get('s1|out-7.png') === 'data:image/png;base64,AAAA' && T.X.outFilesHtml('s1', { files: [{ name: 'out-7.png', kind: 'image/png' }] }).includes('data-outimg="s1|out-7.png"'), 'reason: seg_image_not_shown');
+    await T.X.outFileOpen('s1|../../etc', true); ok(T.asked.length === 1, 'reason: seg_file_name_not_checked');
+    // version 還沒回來:先讀 version,再照分段讀最後 500 行;讀不到 version 才走舊路(aeb5c M1)
+    T = mkSeg({ total: 1300, noVer: true }); ok(await T.X.segKnown() === true && T.asked[0] === '/api/v1/version', 'reason: seg_version_not_waited ' + JSON.stringify(T.asked));
+    await T.X.loadOutSeg('s1'); ok(T.asked[1] === '/api/v1/sessions/s1/output?limit=500', 'reason: seg_version_not_waited first ' + T.asked[1]);
+    T = mkSeg({ total: 10, noVer: true, verBad: true }); ok(await T.X.segKnown() === false && T.S.version === undefined, 'reason: seg_version_down_taken_as_new');
+    T = mkSeg({ total: 10 }); ok(await T.X.segKnown() === true && !T.asked.length, 'reason: seg_version_asked_again');
+    // 往上看也有上限(afb95 N1):最多 20000 行,最新的先收起、回到底部再讀;到上限時新行先不讀
+    {
+      const H = mkSeg({ total: 40000, free: true }); await H.X.loadOutSeg('s1'); for (let i = 0; i < 44; i++) await H.X.loadOutBefore('s1'); const ho = H.S.out.s1;
+      ok(ho.items.length === 20000 && contiguous(ns(ho)) && ho.next === ho.items[ho.items.length - 1].n && ho.items[0].n === 40000 - (500 + 44 * 500) + 1, 'reason: seg_hard_cap ' + JSON.stringify([ho.items.length, ho.items[0].n, ho.next]));
+      const n0 = H.asked.length; await H.X.loadOutSeg('s1'); ok(H.asked.length === n0, 'reason: seg_hard_cap_follow ' + JSON.stringify(H.asked.slice(n0)));
+      H.S.tlFree = false; await H.X.loadOutSeg('s1'); ok(ho.items.length <= 4000 && contiguous(ns(ho)) && H.asked[n0] === '/api/v1/sessions/s1/output?after=' + 37500 + '&limit=500', 'reason: seg_hard_cap_back_to_bottom ' + JSON.stringify([ho.items.length, H.asked[n0]]));
+    }
+    // 換席清別席開著的檔;一席最多開 8 個(舊的先丟)
+    {
+      const F = mkSeg({ total: 1, file: { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: () => Promise.resolve('t') } });
+      F.S.outFile['s2|out-1.png'] = { img: true }; F.X.OUT_IMG.set('s2|out-1.png', 'data:image/png;base64,AAAA');
+      await F.X.loadOutSeg('s1'); ok(!F.S.outFile['s2|out-1.png'] && !F.X.OUT_IMG.size, 'reason: seg_files_kept_other_seat ' + JSON.stringify(Object.keys(F.S.outFile)));
+      for (let i = 1; i <= 10; i++) await F.X.outFileOpen('s1|out-' + i + '.txt', false);
+      const ks = Object.keys(F.S.outFile); ok(ks.length === 8 && !ks.includes('s1|out-1.txt') && ks.includes('s1|out-10.txt'), 'reason: seg_files_no_cap ' + JSON.stringify(ks));
+    }
+    // 等回應時換了席、或再按一次收起:回來的結果丟掉,不讓截圖復活(afb95 N1);重按讀失敗的檔排到最新(aeb5c N1)
+    {
+      const img = { ok: true, status: 200, headers: { get: () => 'image/png' }, blob: () => Promise.resolve({ size: 10 }) };
+      const held = (F) => { let go; F.box.fetch = () => new Promise((r) => { go = () => r(img); }); return () => go(); };
+      let F = mkSeg({ total: 1 }); await F.X.loadOutSeg('s1'); let go = held(F);
+      let p = F.X.outFileOpen('s1|out-1.png', true); await F.X.loadOutSeg('s2'); go(); await p;
+      ok(!F.S.outFile['s1|out-1.png'], 'reason: seg_file_late_after_switch ' + JSON.stringify(F.S.outFile));
+      ok(!F.X.OUT_IMG.size, 'reason: seg_file_late_img_kept');
+      F = mkSeg({ total: 1 }); go = held(F);
+      p = F.X.outFileOpen('s1|out-2.png', true); await F.X.outFileOpen('s1|out-2.png', true); go(); await p;
+      ok(!F.S.outFile['s1|out-2.png'] && !F.X.OUT_IMG.size, 'reason: seg_file_late_after_close ' + JSON.stringify(F.S.outFile));
+      F = mkSeg({ total: 1, file: { ok: false, status: 500, json: () => Promise.resolve({ code: 'x' }), headers: { get: () => '' } } });
+      await F.X.outFileOpen('s1|out-1.txt', false); ok(F.S.outFile['s1|out-1.txt'].err, 'reason: seg_file_retry_setup');
+      F.box.fetch = () => Promise.resolve({ ok: true, status: 200, headers: { get: () => 'text/plain' }, text: () => Promise.resolve('t') });
+      for (let i = 2; i <= 8; i++) await F.X.outFileOpen('s1|out-' + i + '.txt', false);
+      await F.X.outFileOpen('s1|out-1.txt', false); await F.X.outFileOpen('s1|out-9.txt', false);
+      const ks = Object.keys(F.S.outFile); ok(ks.length === 8 && ks.includes('s1|out-1.txt') && F.S.outFile['s1|out-1.txt'].text === 't' && !ks.includes('s1|out-2.txt'), 'reason: seg_file_retry_dropped ' + JSON.stringify(ks));
+    }
+    // 看全文:讀到 200 KB 就停,不把整個檔讀進來(aeb5c L1)
+    {
+      let reads = 0, cancelled = false; const chunk = new Uint8Array(65536).fill(97);
+      const r = { body: { getReader: () => ({ read: () => { reads++; return Promise.resolve(reads > 100 ? { done: true } : { done: false, value: chunk }); }, cancel: () => { cancelled = true; } }) } };
+      const t = await T.X.outText(r);
+      ok(reads === 4 && cancelled && t.startsWith('a'.repeat(200000)) && t.endsWith('(只顯示前 200 KB)') && t.length < 200100, 'reason: seg_text_read_whole ' + JSON.stringify([reads, cancelled, t.length]));
+      let r2n = 0; const small = { body: { getReader: () => ({ read: () => (r2n++ ? Promise.resolve({ done: true }) : Promise.resolve({ done: false, value: new Uint8Array([104, 105]) })), cancel() {} }) } };
+      ok(await T.X.outText(small) === 'hi', 'reason: seg_text_small_cut');
+    }
+    // 圖只收 png / jpeg / gif / webp:svg 當文字看,不當圖(afb95 L1 a)
+    T = mkSeg({ total: 1, file: { ok: true, status: 200, headers: { get: () => 'image/svg+xml' }, text: () => Promise.resolve('<svg/>'), blob: () => Promise.resolve({ size: 10 }) }, dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+' });
+    h = T.X.outFilesHtml('s1', { files: [{ name: 'out-8.png', kind: 'image/svg+xml' }] }); await T.X.outFileOpen('s1|out-8.png', h.includes('data-outimgk="1"'));
+    ok(h.includes('data-outimgk="0"') && T.S.outFile['s1|out-8.png'].text === '<svg/>' && !T.X.OUT_IMG.size, 'reason: seg_svg_as_image ' + JSON.stringify([h, T.S.outFile]));
+    // 標成 png 的檔讀出來不是 png / jpeg / gif / webp 的 data: 就不放(afb95 L1 a)
+    T = mkSeg({ total: 1, file: { ok: true, status: 200, headers: { get: () => 'image/png' }, blob: () => Promise.resolve({ size: 10 }) }, dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+' }); await T.X.outFileOpen('s1|out-9.png', true);
+    ok(!T.X.OUT_IMG.size && /not_image/.test(T.S.outFile['s1|out-9.png'].err || ''), 'reason: seg_data_url_not_checked ' + JSON.stringify(T.S.outFile));
+    // 檔名一定跳脫:就算檔名規則放寬也一樣(afb95 L1 b)
+    const loose = (src) => src.replace(/const OUT_FILE_RE = [^\n]*\n/, 'const OUT_FILE_RE = /./;\n');
+    T = mkSeg({ total: 1, src: loose }); h = T.X.outFilesHtml('s1', { files: [{ name: 'out-3<zz>.txt', kind: 'text/plain' }] });
+    ok(h.includes('out-3&lt;zz&gt;.txt') && !h.includes('<zz>'), 'reason: seg_file_name_not_escaped ' + h);
+    T = mkSeg({ total: 1 }); h = T.X.outFilesHtml('s1', { files: [{ name: 'out-4.txt"><zz>', kind: 'text/plain' }, { name: '../out-5.txt' }, { name: '../x.png' }, { name: 'out-1.exe' }] });
+    ok(h === '', 'reason: seg_file_name_not_filtered ' + h);
+    // aibd 回的錯字一定跳脫(afb95 L1 c)
+    T = mkSeg({ total: 1, file: { ok: false, status: 500, json: () => Promise.resolve({ code: '<zz>' }), headers: { get: () => '' } } }); await T.X.outFileOpen('s1|out-6.txt', false);
+    h = T.X.outFilesHtml('s1', { files: [{ name: 'out-6.txt', kind: 'text/plain' }] });
+    ok(h.includes('讀不到:&lt;zz&gt;') && !h.includes('<zz>'), 'reason: seg_err_not_escaped ' + h);
+  })());
+  // 接線:loadOut 有分段就走 loadOutSeg;席窗上方有段狀態;捲到頂讀更早;事件來了段列表重讀;點檔才拿
+  ok(ws.includes('    if (await segKnown()) return loadOutSeg(id);') && ws.includes("      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}") && ws.includes("if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); }") && ws.includes('"session\\.output_(segment|paused|resumed)"') && ws.includes("{ const b = x.closest('[data-outfile]'); if (b) return outFileOpen("), 'reason: seg_not_wired');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
