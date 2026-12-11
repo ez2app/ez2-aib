@@ -67,8 +67,17 @@ fn setup(new_extra: &str) -> T {
     let root = root.canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     for d in [
-        "sbin", "rosters", "customers", "var/lib/aib-cloud/ops", "proc", "in", "gate/ops",
-        "state", "plans", "bin", "sd",
+        "sbin",
+        "rosters",
+        "customers",
+        "var/lib/aib-cloud/ops",
+        "proc",
+        "in",
+        "gate/ops",
+        "state",
+        "plans",
+        "bin",
+        "sd",
     ] {
         fs::create_dir_all(root.join(d)).unwrap();
     }
@@ -250,10 +259,19 @@ fn the_arguments_are_read_exactly() {
 
 #[test]
 fn a_working_word_is_found_after_the_program_name() {
-    assert_eq!(busy_word("/usr/local/sbin/aib-cloud-host site create x"), Some("site"));
-    assert_eq!(busy_word("aib-cloud-host site-op-run 1"), Some("site-op-run"));
+    assert_eq!(
+        busy_word("/usr/local/sbin/aib-cloud-host site create x"),
+        Some("site")
+    );
+    assert_eq!(
+        busy_word("aib-cloud-host site-op-run 1"),
+        Some("site-op-run")
+    );
     assert_eq!(busy_word("aib-cloud-host op"), Some("op"));
-    assert_eq!(busy_word("aib-cloud-host host-swap undo /x"), Some("host-swap"));
+    assert_eq!(
+        busy_word("aib-cloud-host host-swap undo /x"),
+        Some("host-swap")
+    );
     // a customer's connection and the roster reads do not count; a word must end there
     assert_eq!(busy_word("aib-cloud-host customer s-abc"), None, "customer");
     assert_eq!(busy_word("aib-cloud-host roster sudoers a"), None, "roster");
@@ -316,15 +334,25 @@ fn a_snapshot_is_whole_only_as_r5_judged_it() {
         s.recs[i] = r;
         not_whole(&s)
     };
-    assert_eq!(with(0, rec(Kind::Check, 1, "")), Some("a roster does not check"));
+    assert_eq!(
+        with(0, rec(Kind::Check, 1, "")),
+        Some("a roster does not check")
+    );
     assert_eq!(with(1, rec(Kind::Entry, 1, "")), Some("entry-lines unread"));
     assert_eq!(
         with(3, rec(Kind::Ssh, 124, "")),
         Some("a call was cut or did not start"),
         "ssh_cut"
     );
-    assert_eq!(with(3, rec(Kind::Ssh, 123, "")), None, "ssh_refused_is_said");
-    assert_eq!(with(2, rec(Kind::Ssh, 3, "")), Some("no site reads with rc 0"));
+    assert_eq!(
+        with(3, rec(Kind::Ssh, 123, "")),
+        None,
+        "ssh_refused_is_said"
+    );
+    assert_eq!(
+        with(2, rec(Kind::Ssh, 3, "")),
+        Some("no site reads with rc 0")
+    );
     assert_eq!(with(4, rec(Kind::Sudoers, 1, "")), Some("sudoers unread"));
     assert_eq!(
         with(5, rec(Kind::KeyAdd, 2, "refused: other")),
@@ -395,7 +423,10 @@ fn work_says_what_is_half_done_and_the_plans_lying_about() {
         l.contains(&"WORK unfinished target=s-a command=site?restore state=cut id=op-2".to_owned()),
         "{l:?}"
     );
-    assert!(l.contains(&"WORK opening step=3 at=x id=s-b".to_owned()), "{l:?}");
+    assert!(
+        l.contains(&"WORK opening step=3 at=x id=s-b".to_owned()),
+        "{l:?}"
+    );
     let known: BTreeSet<String> = ["op-1".to_owned()].into();
     let l = work_lines(p, busy, v, &known, 1).unwrap();
     assert!(l.contains(&"KNOWN lock id=op-1".to_owned()), "known: {l:?}");
@@ -403,7 +434,10 @@ fn work_says_what_is_half_done_and_the_plans_lying_about() {
     fs::write(p.page_store.join("ops/op-9"), "x").unwrap();
     let now = mtime(&p.page_store.join("ops/op-9")).unwrap();
     let l = work_lines(p, empty, v, &none, now + 10).unwrap();
-    assert!(l.contains(&"WORK page-operation waiting id=op-9".to_owned()), "{l:?}");
+    assert!(
+        l.contains(&"WORK page-operation waiting id=op-9".to_owned()),
+        "{l:?}"
+    );
     let l = work_lines(p, empty, v, &none, now + 2000).unwrap();
     assert!(!l.iter().any(|x| x.contains("op-9")), "old: {l:?}");
     fs::write(p.page_results.join("op-9"), "x").unwrap();
@@ -425,7 +459,10 @@ fn work_says_what_is_half_done_and_the_plans_lying_about() {
     .unwrap();
     fs::write(
         p.plan_dirs[0].join("p3.json"),
-        format!(r#"{{"crate_version":"0.2.0-preview.19","plan_sha256":"{}"}}"#, "3".repeat(64)),
+        format!(
+            r#"{{"crate_version":"0.2.0-preview.19","plan_sha256":"{}"}}"#,
+            "3".repeat(64)
+        ),
     )
     .unwrap();
     fs::write(
@@ -441,7 +478,10 @@ fn work_says_what_is_half_done_and_the_plans_lying_about() {
     );
     let w2 = l.iter().find(|x| x.ends_with(&format!("id={h2}"))).unwrap();
     assert!(w2.starts_with("USED plan "), "escaped_and_used: {w2}");
-    assert!(!l.iter().any(|x| x.contains(&"3".repeat(64))), "other_version");
+    assert!(
+        !l.iter().any(|x| x.contains(&"3".repeat(64))),
+        "other_version"
+    );
     assert_eq!(l.last().unwrap(), "LOOKED files=3", "{l:?}");
     // a link is not followed
     std::os::unix::fs::symlink(p.plan_dirs[0].join("p1.json"), p.plan_dirs[0].join("ln")).unwrap();
@@ -473,14 +513,22 @@ fn apply_swaps_keeps_the_old_one_and_cancels_the_timer() {
     assert_eq!(rc, 0, "{:?}", s.lines);
     assert!(said(&s, "SWAP-OK"), "{:?}", s.lines);
     assert_eq!(sha(&t.places.hc), w.new_sha, "new in place");
-    assert_eq!(fs::read(t.places.with_suffix(".prev")).unwrap(), old, "prev");
+    assert_eq!(
+        fs::read(t.places.with_suffix(".prev")).unwrap(),
+        old,
+        "prev"
+    );
     assert_eq!(
         own(&t.places.hc).unwrap(),
         want_own(&t.places, 0o755),
         "owner_mode"
     );
     let bk = kept_dir(&t);
-    assert_eq!(fs::read(bk.join("aib-cloud-host")).unwrap(), old, "kept old");
+    assert_eq!(
+        fs::read(bk.join("aib-cloud-host")).unwrap(),
+        old,
+        "kept old"
+    );
     assert_eq!(sha(&bk.join("new/aib-cloud-host")), w.new_sha, "kept new");
     assert!(bk.join("CANCELLED").exists(), "cancelled");
     assert!(t.root.join("sd/stopped").exists(), "timer stopped");
@@ -511,7 +559,12 @@ fn a_list_already_there_is_not_written_over() {
     fs::create_dir(&t.places.stopped_dir).unwrap();
     fs::write(t.places.stopped_list(), "ez2-stopped-v1\ns-abc 1\n").unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 0, "{:?}", s.lines);
+    assert_eq!(
+        run(&t.places, &mut s, &want(&t), Some(5)),
+        0,
+        "{:?}",
+        s.lines
+    );
     assert_eq!(
         fs::read_to_string(t.places.stopped_list()).unwrap(),
         "ez2-stopped-v1\ns-abc 1\n",
@@ -527,13 +580,24 @@ fn a_list_others_may_write_stops_before_any_change() {
     fs::write(t.places.stopped_list(), STOPPED_HEAD).unwrap();
     fs::set_permissions(t.places.stopped_list(), fs::Permissions::from_mode(0o666)).unwrap();
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10, "{:?}", s.lines);
-    assert!(said(&s, "STOPPED-BEFORE-CHANGE ") && s.lines.iter().any(|l| l.contains("others may write it")), "{:?}", s.lines);
+    assert_eq!(
+        run(&t.places, &mut s, &want(&t), Some(5)),
+        10,
+        "{:?}",
+        s.lines
+    );
+    assert!(
+        said(&s, "STOPPED-BEFORE-CHANGE ")
+            && s.lines.iter().any(|l| l.contains("others may write it")),
+        "{:?}",
+        s.lines
+    );
 }
 
 #[test]
 fn a_new_build_that_says_otherwise_stops_before_the_timer() {
-    let t = setup(r#"[ "$1 $2" = "roster sudoers" ] && { echo "rule one"; echo "rule 2"; exit 0; }"#);
+    let t =
+        setup(r#"[ "$1 $2" = "roster sudoers" ] && { echo "rule one"; echo "rule 2"; exit 0; }"#);
     let w = want(&t);
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "{:?}", s.lines);
@@ -555,20 +619,29 @@ fn a_build_that_says_otherwise_once_in_place_is_put_back() {
         &t.places.self_exe,
         &build(
             "new",
-            &format!(r#"[ "$0" = "{hc}" ] && [ "$1 $2" = "roster entry-lines" ] && {{ echo other; exit 0; }}"#),
+            &format!(
+                r#"[ "$0" = "{hc}" ] && [ "$1 $2" = "roster entry-lines" ] && {{ echo other; exit 0; }}"#
+            ),
         ),
     );
     let w = want(&t);
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &w, Some(5)), 50, "{:?}", s.lines);
     assert!(
-        said(&s, "ROLLING-BACK because: the new build in place does not say the same"),
+        said(
+            &s,
+            "ROLLING-BACK because: the new build in place does not say the same"
+        ),
         "{:?}",
         s.lines
     );
     assert!(said(&s, "ROLLED-BACK"), "{:?}", s.lines);
     assert_eq!(sha(&t.places.hc), w.old_sha, "old back");
-    assert_eq!(own(&t.places.hc).unwrap(), want_own(&t.places, 0o755), "owner_mode_back");
+    assert_eq!(
+        own(&t.places.hc).unwrap(),
+        want_own(&t.places, 0o755),
+        "owner_mode_back"
+    );
     let bk = kept_dir(&t);
     assert!(bk.join("CANCELLED").exists(), "cancelled");
     assert!(t.root.join("sd/stopped").exists(), "timer stopped");
@@ -584,7 +657,9 @@ fn the_timer_firing_before_b7_puts_the_old_one_back() {
         &t.places.self_exe,
         &build(
             "new",
-            &format!(r#"[ "$0" = "{hc}" ] && [ "$1 $2" = "roster sudoers" ] && for d in {keep}/*; do echo fired > "$d/AUTO-UNDO.log"; done"#),
+            &format!(
+                r#"[ "$0" = "{hc}" ] && [ "$1 $2" = "roster sudoers" ] && for d in {keep}/*; do echo fired > "$d/AUTO-UNDO.log"; done"#
+            ),
         ),
     );
     let w = want(&t);
@@ -640,7 +715,11 @@ fn the_time_budget_is_kept_before_b7() {
         rc
     };
     assert_eq!(rc, 50, "{:?}", s.lines);
-    assert!(said(&s, "ROLLING-BACK because: time budget before B7"), "{:?}", s.lines);
+    assert!(
+        said(&s, "ROLLING-BACK because: time budget before B7"),
+        "{:?}",
+        s.lines
+    );
     assert_eq!(sha(&t.places.hc), w.old_sha, "old back");
 }
 
@@ -652,21 +731,35 @@ fn b0_stops_on_what_r5_stopped_on() {
     w.old_sha = "e".repeat(64);
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
-    assert!(s.lines.iter().any(|l| l.contains("neither OLDSHA nor NEWSHA")), "{:?}", s.lines);
+    assert!(
+        s.lines
+            .iter()
+            .any(|l| l.contains("neither OLDSHA nor NEWSHA")),
+        "{:?}",
+        s.lines
+    );
     // this binary is not --new-sha
     let t = setup("");
     let mut w = want(&t);
     w.new_sha = "e".repeat(64);
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
-    assert!(said(&s, "STOPPED-BEFORE-CHANGE this binary is not --new-sha"), "{:?}", s.lines);
+    assert!(
+        said(&s, "STOPPED-BEFORE-CHANGE this binary is not --new-sha"),
+        "{:?}",
+        s.lines
+    );
     // another commit
     let t = setup("");
     let mut w = want(&t);
     w.commit = "f".repeat(40);
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
-    assert!(s.lines.iter().any(|l| l.contains("not commit")), "{:?}", s.lines);
+    assert!(
+        s.lines.iter().any(|l| l.contains("not commit")),
+        "{:?}",
+        s.lines
+    );
     // the host lock is held: waited 30 s, then stopped
     let t = setup("");
     fs::write(&t.places.host_lock, "op=x pid=1").unwrap();
@@ -684,7 +777,11 @@ fn b0_stops_on_what_r5_stopped_on() {
     .unwrap();
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
-    assert!(said(&s, "BUSY aib-cloud-host is at work: backup"), "{:?}", s.lines);
+    assert!(
+        said(&s, "BUSY aib-cloud-host is at work: backup"),
+        "{:?}",
+        s.lines
+    );
     // an undo of an earlier sheet still waits
     let t = setup("");
     fs::write(
@@ -694,19 +791,36 @@ fn b0_stops_on_what_r5_stopped_on() {
     .unwrap();
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
-    assert!(said(&s, "OLD-UNDO ez2-sheet-pv20swap-undo-1.timer active"), "{:?}", s.lines);
-    assert!(!said(&s, "OLD-UNDO ez2-sheet-a-undo-2"), "inactive_left: {:?}", s.lines);
+    assert!(
+        said(&s, "OLD-UNDO ez2-sheet-pv20swap-undo-1.timer active"),
+        "{:?}",
+        s.lines
+    );
+    assert!(
+        !said(&s, "OLD-UNDO ez2-sheet-a-undo-2"),
+        "inactive_left: {:?}",
+        s.lines
+    );
     // a mode other than 755
     let t = setup("");
     fs::set_permissions(&t.places.hc, fs::Permissions::from_mode(0o775)).unwrap();
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &want(&t), Some(5)), 10);
-    assert!(s.lines.iter().any(|l| l.contains("owner / mode of the host binary")), "{:?}", s.lines);
+    assert!(
+        s.lines
+            .iter()
+            .any(|l| l.contains("owner / mode of the host binary")),
+        "{:?}",
+        s.lines
+    );
     // a plan lying about
     let t = setup("");
     fs::write(
         t.places.plan_dirs[0].join("p.json"),
-        format!(r#"{{"crate_version":"0.2.0-preview.20","plan_sha256":"{}"}}"#, "1".repeat(64)),
+        format!(
+            r#"{{"crate_version":"0.2.0-preview.20","plan_sha256":"{}"}}"#,
+            "1".repeat(64)
+        ),
     )
     .unwrap();
     let mut s = sys();
@@ -715,7 +829,12 @@ fn b0_stops_on_what_r5_stopped_on() {
     let mut w = want(&t);
     w.known.insert("1".repeat(64));
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 0, "known: {:?}", s.lines);
+    assert_eq!(
+        run(&t.places, &mut s, &w, Some(5)),
+        0,
+        "known: {:?}",
+        s.lines
+    );
 }
 
 #[test]
@@ -725,7 +844,11 @@ fn a_timer_that_cannot_be_armed_changes_nothing() {
     let w = want(&t);
     let mut s = sys();
     assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10);
-    assert!(said(&s, "STOPPED-BEFORE-CHANGE could not arm the undo timer"), "{:?}", s.lines);
+    assert!(
+        said(&s, "STOPPED-BEFORE-CHANGE could not arm the undo timer"),
+        "{:?}",
+        s.lines
+    );
     assert_eq!(sha(&t.places.hc), w.old_sha);
 }
 
@@ -750,8 +873,15 @@ fn undo_puts_back_only_over_what_the_swap_placed() {
     // another program: left as it is
     fs::write(&t.places.hc, "#!/bin/sh\n# third\n").unwrap();
     assert_eq!(undo_held(&t.places, &bk, 1), 3, "other");
-    assert_eq!(fs::read_to_string(&t.places.hc).unwrap(), "#!/bin/sh\n# third\n");
+    assert_eq!(
+        fs::read_to_string(&t.places.hc).unwrap(),
+        "#!/bin/sh\n# third\n"
+    );
     let log = fs::read_to_string(bk.join("AUTO-UNDO.log")).unwrap();
     assert_eq!(log.lines().count(), 4, "{log}");
-    assert!(log.lines().all(|l| l.starts_with("1970-01-01T00:00:01Z undo rc=")), "{log}");
+    assert!(
+        log.lines()
+            .all(|l| l.starts_with("1970-01-01T00:00:01Z undo rc=")),
+        "{log}"
+    );
 }

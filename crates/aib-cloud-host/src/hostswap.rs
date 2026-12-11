@@ -247,7 +247,9 @@ pub struct Want {
 }
 
 fn hex_of(s: &str, n: usize) -> bool {
-    s.len() == n && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == n
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn known_id(s: &str) -> bool {
@@ -272,7 +274,15 @@ pub fn parse(args: &[String]) -> Option<Ask> {
     let mut it = rest.iter();
     while let Some(k) = it.next() {
         let k = k.as_str();
-        if !["--old-sha", "--new-sha", "--commit", "--known", "--undo-min"].contains(&k) {
+        if ![
+            "--old-sha",
+            "--new-sha",
+            "--commit",
+            "--known",
+            "--undo-min",
+        ]
+        .contains(&k)
+        {
             return None;
         }
         let v = it.next()?;
@@ -335,7 +345,9 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
 fn sha_file(p: &Path) -> Option<String> {
     use sha2::Digest;
     let b = fs::read(p).ok()?;
-    Some(crate::site_operation_dispatch::hex(&sha2::Sha256::digest(&b)))
+    Some(crate::site_operation_dispatch::hex(&sha2::Sha256::digest(
+        &b,
+    )))
 }
 
 fn sha_bytes(b: &[u8]) -> String {
@@ -397,7 +409,11 @@ fn names(d: &Path) -> Result<Vec<String>, ()> {
     }
     let mut v = Vec::new();
     for e in fs::read_dir(d).map_err(|_| ())? {
-        let n = e.map_err(|_| ())?.file_name().to_string_lossy().into_owned();
+        let n = e
+            .map_err(|_| ())?
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
         if !n.starts_with('.') {
             v.push(n);
         }
@@ -511,8 +527,7 @@ pub fn snap(sys: &mut dyn Sys, bin: &Path, rf: &[PathBuf], st: &[String]) -> Sna
         let fp = f.display().to_string();
         let r = call(sys, &[s("roster"), s("check"), fp.clone()]);
         out.err.push_str(&r.err);
-        out.text
-            .push_str(&format!("@check {name} rc={}\n", r.rc));
+        out.text.push_str(&format!("@check {name} rc={}\n", r.rc));
         out.recs.push(Rec {
             kind: Kind::Check,
             rc: r.rc,
@@ -1218,8 +1233,8 @@ fn work(places: &Places, sys: &mut dyn Sys, known: &BTreeSet<String>) -> bool {
         .unwrap_or("")
         .trim()
         .to_owned();
-    let shape = version.split('.').count() >= 2
-        && version.starts_with(|ch: char| ch.is_ascii_digit());
+    let shape =
+        version.split('.').count() >= 2 && version.starts_with(|ch: char| ch.is_ascii_digit());
     if v.rc != 0 || !shape {
         say!(sys, "WORK the version now is unread");
         return false;
@@ -1266,7 +1281,10 @@ fn list_now(places: &Places) -> Result<ListNow, String> {
     let sl = places.stopped_list();
     if there(&sl) {
         if !rootdir(places, sd) {
-            return Err(format!("{} is not a folder only root may write in", sd.display()));
+            return Err(format!(
+                "{} is not a folder only root may write in",
+                sd.display()
+            ));
         }
         if !plain_file(&sl) {
             return Err(format!("{} is there but is not a plain file", sl.display()));
@@ -1304,7 +1322,10 @@ fn make_list(places: &Places, sys: &mut dyn Sys, now: ListNow, stamp: &str) -> R
             .map_err(|_| format!("could not make {}", sd.display()))?;
     }
     if !rootdir(places, sd) {
-        return Err(format!("{} is not a folder only root may write in", sd.display()));
+        return Err(format!(
+            "{} is not a folder only root may write in",
+            sd.display()
+        ));
     }
     let tmp = sd.join(format!(".list.sheet.{stamp}.{}", std::process::id()));
     let wrote = OpenOptions::new()
@@ -1312,7 +1333,10 @@ fn make_list(places: &Places, sys: &mut dyn Sys, now: ListNow, stamp: &str) -> R
         .create_new(true)
         .mode(0o644)
         .open(&tmp)
-        .and_then(|mut f| f.write_all(STOPPED_HEAD.as_bytes()).and_then(|()| f.sync_all()))
+        .and_then(|mut f| {
+            f.write_all(STOPPED_HEAD.as_bytes())
+                .and_then(|()| f.sync_all())
+        })
         .and_then(|()| fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644)))
         // a link fails when the list is there: never written over
         .and_then(|()| fs::hard_link(&tmp, &sl));
@@ -1473,7 +1497,11 @@ fn sec(sys: &mut dyn Sys, step: &str) {
 
 /// The whole of `check` (`undo_min` = `None`) or `apply`. Returns the exit code.
 pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) -> u8 {
-    say!(sys, "HOST-SWAP {}", if undo_min.is_some() { "apply" } else { "check" });
+    say!(
+        sys,
+        "HOST-SWAP {}",
+        if undo_min.is_some() { "apply" } else { "check" }
+    );
     if !sys.is_root() {
         return stopb(sys, "not root");
     }
@@ -1487,19 +1515,18 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
     }
     let bi = format!(
         "aib-build-info version={} commit={} dirty=0;",
-        places
-            .version_line
-            .split(' ')
-            .nth(1)
-            .unwrap_or("unread"),
+        places.version_line.split(' ').nth(1).unwrap_or("unread"),
         w.commit
     );
     if places.build_info != bi {
-        return stopb(sys, &format!(
-            "this binary says '{}', not commit {} with dirty=0",
-            shown(&places.build_info, 160),
-            w.commit
-        ));
+        return stopb(
+            sys,
+            &format!(
+                "this binary says '{}', not commit {} with dirty=0",
+                shown(&places.build_info, 160),
+                w.commit
+            ),
+        );
     }
     // B0 reads only
     sec(sys, "B0");
@@ -1513,7 +1540,10 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
     let hm = own(&places.hc).unwrap_or_default();
     if x == w.new_sha {
         if hm != want_own(places, 0o755) {
-            return stopb(sys, "the released program is there, but its owner / mode is not 0:0 755");
+            return stopb(
+                sys,
+                "the released program is there, but its owner / mode is not 0:0 755",
+            );
         }
         let v = sys.run(
             &[places.hc.display().to_string(), s("--version")],
@@ -1523,26 +1553,36 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
         return 0;
     }
     if x != w.old_sha {
-        return stopb(sys, &format!(
-            "the host binary is neither OLDSHA nor NEWSHA: {}",
-            if x.is_empty() { "unread" } else { &x }
-        ));
+        return stopb(
+            sys,
+            &format!(
+                "the host binary is neither OLDSHA nor NEWSHA: {}",
+                if x.is_empty() { "unread" } else { &x }
+            ),
+        );
     }
     if hm != want_own(places, 0o755) {
-        return stopb(sys, &format!(
-            "owner / mode of the host binary: {}",
-            if hm.is_empty() { "unread" } else { &hm }
-        ));
+        return stopb(
+            sys,
+            &format!(
+                "owner / mode of the host binary: {}",
+                if hm.is_empty() { "unread" } else { &hm }
+            ),
+        );
     }
     if let Err(why) = busy(places, sys, 30) {
         say!(sys, "BUSY {why}");
-        return stopb(sys, "somebody is working with the host program: wait, then press again");
+        return stopb(
+            sys,
+            "somebody is working with the host program: wait, then press again",
+        );
     }
     let ln = match list_now(places) {
         Ok(l) => l,
         Err(why) => return stopb(sys, &why),
     };
-    say!(sys, 
+    say!(
+        sys,
         "B0 stopped list: {}",
         match ln {
             ListNow::There => "there",
@@ -1574,7 +1614,8 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
         &[places.hc.display().to_string(), s("--version")],
         CALL_TIME,
     );
-    say!(sys, 
+    say!(
+        sys,
         "B0 ok rosters={} sites={} lines={} now: {}",
         rf.len(),
         st.len(),
@@ -1586,7 +1627,10 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
         sec(sys, "B2");
         let s1 = snap(sys, &places.self_exe, &rf, &st);
         if ln != ListNow::There {
-            say!(sys, "B2 note: there is no stopped list yet; apply makes an empty one first");
+            say!(
+                sys,
+                "B2 note: there is no stopped list yet; apply makes an empty one first"
+            );
         }
         return match (not_whole(&s1), compare(&s0, &s1)) {
             (Some(why), _) => {
@@ -1631,19 +1675,23 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
     }
     let nv = sys.run(&[nb.display().to_string(), s("--version")], CALL_TIME);
     if trimmed(&nv.out) != places.version_line {
-        return stopb(sys, &format!(
-            "the kept copy does not run as this binary (a noexec file system?): '{}'",
-            first_line(&nv.out, 80)
-        ));
+        return stopb(
+            sys,
+            &format!(
+                "the kept copy does not run as this binary (a noexec file system?): '{}'",
+                first_line(&nv.out, 80)
+            ),
+        );
     }
     let nbi = sys.run(&[nb.display().to_string(), s("build-info")], CALL_TIME);
     if trimmed(&nbi.out) != places.build_info {
-        return stopb(sys, &format!(
-            "the kept copy says '{}'",
-            first_line(&nbi.out, 160)
-        ));
+        return stopb(
+            sys,
+            &format!("the kept copy says '{}'", first_line(&nbi.out, 160)),
+        );
     }
-    say!(sys, 
+    say!(
+        sys,
         "B1 new binary: {}, commit {}, kept={}",
         places.version_line,
         w.commit,
@@ -1655,12 +1703,13 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
         return stopb(sys, &why);
     }
     if !list_as_written(places, ln) {
-        return stopb(sys, &format!(
-            "{} is not as written",
-            places.stopped_list().display()
-        ));
+        return stopb(
+            sys,
+            &format!("{} is not as written", places.stopped_list().display()),
+        );
     }
-    say!(sys, 
+    say!(
+        sys,
         "B1b stopped list: {}",
         own(&places.stopped_list()).unwrap_or_default()
     );
@@ -1770,7 +1819,10 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
         say!(sys, "B6 lines that differ: {n}");
         return sw.rollback(sys, "the new build in place does not say the same");
     }
-    say!(sys, "B6 in place: says the same as the old build, byte for byte");
+    say!(
+        sys,
+        "B6 in place: says the same as the old build, byte for byte"
+    );
     // B7 cancel the timer, in order with a running undo (one lock)
     sec(sys, "B7");
     let budget = (undo_min * 60).saturating_sub(120);
@@ -1802,12 +1854,17 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
     }
     drop(held);
     let _ = sys.run(
-        &[places.systemctl.display().to_string(), s("stop"), timer.clone()],
+        &[
+            places.systemctl.display().to_string(),
+            s("stop"),
+            timer.clone(),
+        ],
         CALL_TIME,
     );
     if sha_file(&places.hc).as_deref() != Some(w.new_sha.as_str()) {
         let left = timer_left(places, sys, &timer);
-        say!(sys, 
+        say!(
+            sys,
             "UNDO-FAILED binary changed after cancel kept={}; {left}",
             bk.display()
         );
@@ -1892,7 +1949,10 @@ impl Swap<'_> {
             return 60;
         };
         if self.bk.join("AUTO-UNDO.log").exists() {
-            say!(sys, "AUTO-UNDO-FIRED (seen inside rollback; undo runs again, it can)");
+            say!(
+                sys,
+                "AUTO-UNDO-FIRED (seen inside rollback; undo runs again, it can)"
+            );
         }
         let x = undo_held(self.places, self.bk, sys.now());
         let back = self.is(&self.w.old_sha);
@@ -1923,7 +1983,8 @@ impl Swap<'_> {
             say!(sys, "UNDO-NOTE the old program is in place; only the cancel mark was not written, so the timer runs once more and changes nothing");
         }
         let left = timer_left(self.places, sys, self.timer);
-        say!(sys, 
+        say!(
+            sys,
             "UNDO-FAILED undo rc={x} read-back={} kept={}; {left}",
             u8::from(!back),
             self.bk.display()
