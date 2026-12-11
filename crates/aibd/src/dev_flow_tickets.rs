@@ -686,6 +686,11 @@ pub trait Inspect: Send + Sync {
     /// The commands `work_audit` heard the seat run between two times (`seat.command_ran`), in
     /// the order heard, each with its exit code as heard.
     fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<Ran>, String>;
+    /// FLOW 6.2.1 (變大就停): the lines added and taken away between two heads, read in the
+    /// author's repository; a reader that cannot count says so (the files and time still tell).
+    fn lines_between(&self, _seat: &str, _from: &str, _to: &str) -> Result<u64, CannotCheck> {
+        Err(CannotCheck::NoBase)
+    }
 }
 
 /// aibd's [`Inspect`]: a seat's copy is its folder in the main database; git through
@@ -763,6 +768,11 @@ impl Inspect for AibdInspect {
                 Some(Ran { command, failed })
             })
             .collect())
+    }
+
+    fn lines_between(&self, seat: &str, from: &str, to: &str) -> Result<u64, CannotCheck> {
+        let base = self.base_of(seat)?;
+        crate::seat_worktree::lines_between(&base, &self.hooks, from, to)
     }
 }
 

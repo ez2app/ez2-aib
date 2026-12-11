@@ -87,6 +87,8 @@ pub const DEV_FLOW_PROJECT_BREAKDOWN: &str = "/api/v1/dev-flow/projects/{id}/bre
 pub const DEV_FLOW_PROJECT_SUMMARY: &str = "/api/v1/dev-flow/projects/{id}/summary";
 /// FLOW 5.2.4: a project's team and its versions (`dev_flow_team::team`).
 pub const DEV_FLOW_PROJECT_TEAM: &str = "/api/v1/dev-flow/projects/{id}/team";
+/// FLOW 6.2.4: a project's 等你 list, its usage and limit (`dev_flow_four::waits`).
+pub const DEV_FLOW_PROJECT_WAITS: &str = "/api/v1/dev-flow/projects/{id}/waits";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -199,6 +201,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_PROJECT_BREAKDOWN,
     DEV_FLOW_PROJECT_SUMMARY,
     DEV_FLOW_PROJECT_TEAM,
+    DEV_FLOW_PROJECT_WAITS,
     NODES_PLAN,
     NODE,
     HOSTS,

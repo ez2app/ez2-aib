@@ -58,6 +58,7 @@
 
 use crate::dev_flow::Refused;
 use crate::dev_flow_api::RUN_PREFIX;
+use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
 use crate::dev_flow_rulebook as rb;
@@ -984,6 +985,11 @@ impl Steps {
         after: Option<String>,
         gate: Option<UnitGate>,
     ) -> Result<Prepared, Stop> {
+        // FLOW 6.2.1 / 6.2.3: a wait of 等你 holds this move first; the ticket is filed
+        let held = match &mv {
+            Some(m) => self.four_held(f, &check, m)?,
+            None => false,
+        };
         let mut extra = TicketExtra {
             need: None,
             check: Some(check),
@@ -992,7 +998,7 @@ impl Steps {
         };
         let mut out = After::default();
         if let Some(m) = mv {
-            if self.go(&f.item.id, &m)? {
+            if !held && self.go(&f.item.id, &m)? {
                 let planned = self.plan(&f.item.id, &m);
                 let (step, lang) = self.step_row(f.item, &m, Some(f.id), f.now)?;
                 let (close, open) = match &planned {
@@ -1027,11 +1033,47 @@ impl Steps {
         Ok(Prepared { extra, after: out })
     }
 
+    /// FLOW 6.2.1 and 6.2.3 (做法 r2 §1, §3): the usage limit reached, or a small task grown
+    /// past the fast lane, holds the move (`true`); its wait is in 等你, written before the
+    /// ticket (a new row journaled). The answer moves it ([`Steps::move_held`]).
+    fn four_held(&self, f: &Filing<'_>, check: &NewCheck, m: &Move) -> Result<bool, Stop> {
+        let step = Step {
+            item: f.item.id.clone(),
+            who: who_of(&m.seat),
+            from: m.from.clone(),
+            to: m.to.clone(),
+        };
+        let claim = match f.kind {
+            TicketKind::Claim => None,
+            _ => rd(four::first_claim_head(&self.db, &f.item.id))?,
+        };
+        let seen = four::Seen {
+            files: four::files_in(&check.checks),
+            head: check.head.clone(),
+            claim,
+        };
+        let inspect = &*self.inspect;
+        let held = four::hold_before_step(&self.db, inspect, f.item, &step, &seen, f.now);
+        match rd(held)? {
+            Some((w, new)) => {
+                if new {
+                    crate::dev_flow::journal_new(&self.db, &self.store, FlowTable::Waits, &w.id);
+                }
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
     /// A ticket read and filled in, its move planned (see the module text). Nothing is written
     /// here but the heads kept under the ticket's refs in the author's repository.
     pub(crate) fn prepare(&self, f: &Filing<'_>) -> Result<Prepared, Stop> {
         // 7.1.2 6.5 (R25): no ticket before the time a stop left is joined; nothing written
         self.joined_first()?;
+        // FLOW 6.2.2 §2.1: while a rollback of the project runs, no ticket is taken
+        if rd(self.db.rollback_running(&f.item.project))?.is_some() {
+            return Err(Stop::Flow(FlowRefused::RollbackRunning));
+        }
         let snap = rd(self.db.snapshot())?;
         let w = rd(where_in(&self.db, &snap, &f.item.id))?;
         // 2.2 §4 (r2 L2, aeb5c L3): 你審 is passed by the person's page only (dev_flow_accept)

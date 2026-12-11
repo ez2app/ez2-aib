@@ -104,7 +104,7 @@ fn num(s: &str, a: usize, b: usize) -> Option<i64> {
 }
 
 /// The Unix milliseconds of a time [`utc_ms`] wrote; `None` for any other text.
-fn parse_utc_ms(s: &str) -> Option<i64> {
+pub(crate) fn parse_utc_ms(s: &str) -> Option<i64> {
     let days = days_from_civil(num(s, 0, 4)?, num(s, 5, 7)?, num(s, 8, 10)?);
     let secs = ((days * 24 + num(s, 11, 13)?) * 60 + num(s, 14, 16)?) * 60 + num(s, 17, 19)?;
     let v = secs * 1000 + num(s, 20, 23)?;

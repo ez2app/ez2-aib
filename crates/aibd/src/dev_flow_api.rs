@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 19] = [
+pub const READS: [&str; 20] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -226,9 +226,10 @@ pub const READS: [&str; 19] = [
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
     crate::guard::DEV_FLOW_PROJECT_SUMMARY,
     crate::guard::DEV_FLOW_PROJECT_TEAM,
+    crate::guard::DEV_FLOW_PROJECT_WAITS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 41] = [
+pub const ACTS: [&str; 44] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -270,6 +271,9 @@ pub const ACTS: [&str; 41] = [
     crate::dev_flow_team::TEAM_PROPOSE,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_four::SMALL_ADD,
+    crate::dev_flow_four::WAIT_ANSWER,
+    crate::dev_flow_four::USAGE_LIMIT_SET,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -1624,7 +1628,7 @@ pub(crate) fn seat_ok(s: &str) -> bool {
 
 /// 怎麼試: 1-[`HOW_TO_TEST_MAX`] characters, lines allowed, no other control or direction
 /// character.
-fn how_to_test_ok(s: &str) -> bool {
+pub(crate) fn how_to_test_ok(s: &str) -> bool {
     let n = s.chars().count();
     let odd = |c: char| (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c);
     (1..=HOW_TO_TEST_MAX).contains(&n) && !s.trim().is_empty() && !s.chars().any(odd)
@@ -1669,7 +1673,7 @@ fn tests_of(lines: &[TestLineBody]) -> Result<Vec<TestEdit>, Refused> {
         .collect())
 }
 
-fn est_ok(m: i64) -> bool {
+pub(crate) fn est_ok(m: i64) -> bool {
     (1..=EST_MIN_MAX).contains(&m)
 }
 
@@ -1971,6 +1975,8 @@ pub(crate) fn merge_ready(cx: &Cx<'_>, body: &Value) -> Result<(String, String),
         return Err(Err(bad("invalid_request", "item is an id")));
     }
     item_of(&db, &b.item).map_err(Err)?;
+    // FLOW 6.2.2 §2.1: no merge back while a rollback of the project runs
+    crate::dev_flow_four::not_rolling_back(&db, &b.item).map_err(Err)?;
     let state =
         crate::dev_flow_steps::merge_state(&db, &b.item, None).map_err(|e| Err(read_failed(e)))?;
     // aeb5c L2: the head the passes are on, never the last review's
@@ -2108,6 +2114,8 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     }
     if !b.cancel {
         seat_named_ok(cx.store, &b.seat)?;
+        // FLOW 6.2.2 §2.1: no seat named while a rollback of the project runs
+        crate::dev_flow_four::not_rolling_back(&db, &b.item)?;
     }
     let r = NewRole {
         id: fresh.id,
