@@ -48,41 +48,41 @@ k hostswap.rs '        if now.saturating_sub(m) < PAGE_OP_YOUNG {' '        if n
 k hostswap.rs '            if field_is(l, "state", "verified", false) {' \
   '            if field_is(l, "state", "verified", false) && l.is_empty() { // knife' \
   hostswap::tests::work_says_what_is_half_done_and_the_plans_lying_about
-# HSWP12 a plan lying about does not stop the swap (reason: WORK plan, rc 10)
+# HSWP12 a plan lying about does not stop the swap (reason: plan_lying_about_rc)
 k hostswap.rs '            !lines.iter().any(|l| l.starts_with("WORK "))' \
   '            !lines.iter().any(|l| l.starts_with("WORK ") && l.contains(" lock ")) // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
 # ---- B0
-# HSWP13 a binary that is not --new-sha runs the swap (reason: this binary is not --new-sha)
+# HSWP13 a binary that is not --new-sha runs the swap (reason: new_sha said: this binary is not --new-sha)
 k hostswap.rs '    if sha_bytes(&me) != w.new_sha {' '    if sha_bytes(&me) != w.new_sha && me.is_empty() { // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
-# HSWP14 another commit runs the swap (reason: not commit)
+# HSWP14 another commit runs the swap (reason: other_commit_rc)
 k hostswap.rs '    if places.build_info != bi {' '    if places.build_info != bi && bi.is_empty() { // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
-# HSWP15 an undo of an earlier sheet still waiting does not stop it (reason: OLD-UNDO, rc 10)
+# HSWP15 an undo of an earlier sheet still waiting does not stop it (reason: old_undo_rc)
 k hostswap.rs '    live.is_empty()' '    live.is_empty() || live.len() < 5 // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
 # HSWP16 the host lock is not waited for (reason: waited)
 k hostswap.rs '    if let Err(why) = busy(places, sys, 30) {' '    if let Err(why) = busy(places, sys, 0) { // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
-# HSWP17 a process at work is not seen (reason: BUSY aib-cloud-host is at work: backup)
+# HSWP17 a process at work is not seen (reason: at_work_rc)
 k hostswap.rs '        if let Some(word) = busy_word(line.trim_end()) {' \
   '        if let Some(word) = busy_word(line.trim_end()).filter(|w| *w != "backup") { // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
-# HSWP18 a host program others may write is swapped (reason: owner / mode of the host binary)
+# HSWP18 a host program others may write is swapped (reason: mode_775_rc)
 k hostswap.rs $'    }\n    if hm != want_own(places, 0o755) {' $'    }\n    if hm != want_own(places, 0o755) && hm.is_empty() { // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
-# HSWP19 a stopped list others may write is taken (reason: others may write it)
+# HSWP19 a stopped list others may write is taken (reason: list_writable_rc)
 k hostswap.rs '        if !rootown(places, &sl) {' '        if !rootown(places, &sl) && sl.as_os_str().is_empty() { // knife' \
   hostswap::tests::a_list_others_may_write_stops_before_any_change
 # ---- B2, B4
-# HSWP20 apply does not compare the two builds before the change (reason: B2 lines that differ: 1)
+# HSWP20 apply does not compare the two builds before the change (reason: b2_compare_rc)
 k hostswap.rs '    if let Err(n) = compare(&s0, &s1) {' '    if let Err(n) = compare(&s0, &s0).and(compare(&s1, &s1)) { // knife' \
   hostswap::tests::a_new_build_that_says_otherwise_stops_before_the_timer
 # HSWP21 the timer is armed for seconds, not minutes (reason: timer_argv)
 k hostswap.rs '            format!("--on-active={undo_min}m"),' '            format!("--on-active={undo_min}"), // knife' \
   hostswap::tests::apply_swaps_keeps_the_old_one_and_cancels_the_timer
-# HSWP22 a timer that was not armed lets the swap go on (reason: could not arm the undo timer)
+# HSWP22 a timer that was not armed lets the swap go on (reason: arm_fails_rc)
 k hostswap.rs '    if arm.rc != 0 {' '    if arm.rc != 0 && arm.out.len() > 1_000_000 { // knife' \
   hostswap::tests::a_timer_that_cannot_be_armed_changes_nothing
 # ---- B5..B7
@@ -90,20 +90,20 @@ k hostswap.rs '    if arm.rc != 0 {' '    if arm.rc != 0 && arm.out.len() > 1_00
 k hostswap.rs '            && fs::rename(&prev_new, self.places.with_suffix(".prev")).is_ok();' \
   '            && fs::rename(&prev_new, self.places.with_suffix(".prev2")).is_ok(); // knife' \
   hostswap::tests::apply_swaps_keeps_the_old_one_and_cancels_the_timer
-# HSWP24 the new build in place is not compared (reason: ROLLING-BACK because: the new build in place does not say the same)
+# HSWP24 the new build in place is not compared (reason: b6_compare_swapped_anyway)
 k hostswap.rs '    if let Err(n) = compare(&s0, &s2) {' '    if let Err(n) = compare(&s0, &s0).and(compare(&s2, &s2)) { // knife' \
   hostswap::tests::a_build_that_says_otherwise_once_in_place_is_put_back
-# HSWP25 a timer that fired before B7 is not seen (reason: the undo timer fired before B7)
+# HSWP25 a timer that fired before B7 is not seen (reason: b7_saw_timer_rc)
 k hostswap.rs '    if bk.join("AUTO-UNDO.log").exists() {' '    if bk.join("AUTO-UNDO.log").exists() && bk.as_os_str().is_empty() { // knife' \
   hostswap::tests::the_timer_firing_before_b7_puts_the_old_one_back
-# HSWP26 the time budget is not kept (reason: time budget before B7)
+# HSWP26 the time budget is not kept (reason: b7_budget_rc)
 k hostswap.rs '    if sys.elapsed().saturating_sub(armed) >= budget {' \
   '    if sys.elapsed().saturating_sub(armed) >= budget + 1000 { // knife' \
   hostswap::tests::the_time_budget_is_kept_before_b7
-# HSWP27 the rollback reads back the wrong build (reason: rc 50, ROLLED-BACK)
+# HSWP27 the rollback reads back the wrong build (reason: rollback_read_back_failed)
 k hostswap.rs '        let back = self.is(&self.w.old_sha);' '        let back = self.is(&self.w.new_sha); // knife' \
   hostswap::tests::a_build_that_says_otherwise_once_in_place_is_put_back
-# HSWP28 the staged file is made others may write (reason: owner_mode, SWAP-OK)
+# HSWP28 the staged file is made others may write (reason: swap_ok_rc)
 k hostswap.rs '    write_new(p, bytes, m.mode() & 0o7777, m.uid(), m.gid())' \
   '    write_new(p, bytes, (m.mode() & 0o7777) | 0o020, m.uid(), m.gid()) // knife' \
   hostswap::tests::apply_swaps_keeps_the_old_one_and_cancels_the_timer
@@ -114,7 +114,7 @@ k hostswap.rs '    } else if !there(hc) || same_bytes(&new, hc) {' '    } else i
 # HSWP30 undo does not put the old one back when none is there (reason: none_there)
 k hostswap.rs '    } else if !there(hc) || same_bytes(&new, hc) {' '    } else if (!there(hc) && !there(&kept)) || same_bytes(&new, hc) { // knife' \
   hostswap::tests::undo_puts_back_only_over_what_the_swap_placed
-# HSWP31 a keep dir others may write is used (reason: the keep dir is not a folder only root may write in)
+# HSWP31 a keep dir others may write is used (reason: keep_dir_rc)
 k hostswap.rs '.iter().all(|d| rootdir(places, d));' '.iter().all(|d| rootdir(places, d) || d.exists()); // knife' \
   hostswap::tests::a_keep_dir_others_may_write_stops_before_the_timer
 # HSWP32 "no-hash" is taken as known: every plan without a hash would pass (reason: known_no_hash; afb95 L1)

@@ -50,6 +50,11 @@
 //! 60 `UNDO-FAILED`; 64 usage. `undo`: 0 put back or nothing to do, 2 not put back, 3 another
 //! program is there (left as it is), 4 not the binary the timer was armed with.
 //!
+//! Two things a sheet must know: `check` on a host without the stopped list always stops at B2
+//! (the new build refuses to read rosters without it; `apply` makes the empty list first, B1b); and
+//! host-swap is run directly, never wrapped (`timeout … aib-cloud-host host-swap`): a wrapper's
+//! command line names `aib-cloud-host host-swap` too and is counted as at work (aeb5c N1, N2).
+//!
 //! Differences from r5, on purpose: the process check reads `/proc` itself, and counts a second
 //! `host-swap` (another sheet, or an undo running) as at work; the comparison is [`compare`]
 //! (r5 took `--key` away first: that build added it, this one changes no roster line).

@@ -513,7 +513,7 @@ fn apply_swaps_keeps_the_old_one_and_cancels_the_timer() {
     let old = fs::read(&t.places.hc).unwrap();
     let mut s = sys();
     let rc = run(&t.places, &mut s, &w, Some(5));
-    assert_eq!(rc, 0, "{:?}", s.lines);
+    assert_eq!(rc, 0, "reason: swap_ok_rc {:?}", s.lines);
     assert!(said(&s, "SWAP-OK"), "{:?}", s.lines);
     assert_eq!(sha(&t.places.hc), w.new_sha, "new in place");
     assert_eq!(
@@ -586,7 +586,7 @@ fn a_list_others_may_write_stops_before_any_change() {
     assert_eq!(
         run(&t.places, &mut s, &want(&t), Some(5)),
         10,
-        "{:?}",
+        "reason: list_writable_rc {:?}",
         s.lines
     );
     assert!(
@@ -603,7 +603,12 @@ fn a_new_build_that_says_otherwise_stops_before_the_timer() {
         setup(r#"[ "$1 $2" = "roster sudoers" ] && { echo "rule one"; echo "rule 2"; exit 0; }"#);
     let w = want(&t);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "{:?}", s.lines);
+    assert_eq!(
+        run(&t.places, &mut s, &w, Some(5)),
+        10,
+        "reason: b2_compare_rc {:?}",
+        s.lines
+    );
     assert!(said(&s, "B2 lines that differ: 1"), "{:?}", s.lines);
     assert!(!t.root.join("sd/unit").exists(), "never armed");
     assert_eq!(sha(&t.places.hc), w.old_sha, "unchanged");
@@ -629,7 +634,10 @@ fn a_build_that_says_otherwise_once_in_place_is_put_back() {
     );
     let w = want(&t);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 50, "{:?}", s.lines);
+    let rc = run(&t.places, &mut s, &w, Some(5));
+    assert_ne!(rc, 0, "reason: b6_compare_swapped_anyway {:?}", s.lines);
+    assert_ne!(rc, 60, "reason: rollback_read_back_failed {:?}", s.lines);
+    assert_eq!(rc, 50, "reason: rolled_back_rc {:?}", s.lines);
     assert!(
         said(
             &s,
@@ -667,7 +675,12 @@ fn the_timer_firing_before_b7_puts_the_old_one_back() {
     );
     let w = want(&t);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 50, "{:?}", s.lines);
+    assert_eq!(
+        run(&t.places, &mut s, &w, Some(5)),
+        50,
+        "reason: b7_saw_timer_rc {:?}",
+        s.lines
+    );
     assert!(
         said(&s, "ROLLING-BACK because: the undo timer fired before B7"),
         "{:?}",
@@ -717,7 +730,7 @@ fn the_time_budget_is_kept_before_b7() {
         s = slow.0;
         rc
     };
-    assert_eq!(rc, 50, "{:?}", s.lines);
+    assert_eq!(rc, 50, "reason: b7_budget_rc {:?}", s.lines);
     assert!(
         said(&s, "ROLLING-BACK because: time budget before B7"),
         "{:?}",
@@ -912,7 +925,12 @@ fn a_keep_dir_others_may_write_stops_before_the_timer() {
     fs::set_permissions(t.places.keep_root(), fs::Permissions::from_mode(0o777)).unwrap();
     let w = want(&t);
     let mut s = sys();
-    assert_eq!(run(&t.places, &mut s, &w, Some(5)), 10, "{:?}", s.lines);
+    assert_eq!(
+        run(&t.places, &mut s, &w, Some(5)),
+        10,
+        "reason: keep_dir_rc {:?}",
+        s.lines
+    );
     assert!(
         said(
             &s,
