@@ -1905,14 +1905,21 @@ async fn run(by: By, body: Value) -> Response {
 
 /// `GET /api/v1/dev-flow/resources`.
 pub async fn resources(Extension(c): Extension<Caller>) -> Response {
-    // a seat's token (none passes the guard now) reads as that seat; the page as the page
-    let seat = match &c {
-        Caller::Seat(k) => Some(crate::seat_token::tokens().seat(k).unwrap_or_default()),
-        Caller::Anonymous | Caller::StartupToken | Caller::Page(_) => None,
-    };
+    let seat = reader(&c);
     let work = move || resources_answer(plugin_on(), opened(), queue(), seat.as_deref());
     let got = tokio::task::spawn_blocking(work).await;
     said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// Who reads the resources: None the page or the start-up token (every word); a seat's token
+/// (none passes the guard now) reads as that seat; anyone else as no seat at all, `said` as
+/// `{len, sha256}` only (afb95 3.4 r2 N: unknown is refused the words, R25).
+fn reader(c: &Caller) -> Option<String> {
+    match c {
+        Caller::StartupToken | Caller::Page(_) => None,
+        Caller::Seat(k) => Some(crate::seat_token::tokens().seat(k).unwrap_or_default()),
+        Caller::Anonymous => Some(String::new()),
+    }
 }
 
 fn resources_answer(
@@ -2593,6 +2600,23 @@ mod tests {
         assert_eq!(w["said"]["text"], "pro13 剩 178G");
         assert_eq!(w["ahead"], 1, "reason: said_moved_it");
         assert_eq!(v["queues"][0]["of"], "pro13");
+    }
+
+    /// afb95 3.4 r2 N (刀 DRS48): a caller with no token reads what an AI said as its length
+    /// and SHA-256 only, never the words; the start-up token reads as the page.
+    #[test]
+    fn no_token_reads_what_an_ai_said_as_a_hash_only() {
+        let h = here();
+        ok(h.seat(A, &join(A, "a")));
+        let mut b = join(B, "b");
+        b["said"] = json!("pro13 剩 178G");
+        ok(h.seat(B, &b));
+        let who = reader(&Caller::Anonymous);
+        let v = h.q.view_as(who.as_deref()).expect("view");
+        let said = &v["queues"][0]["waiting"][0]["said"];
+        assert!(said.get("text").is_none(), "reason: words_to_no_token");
+        assert_eq!(said["len"], "pro13 剩 178G".len());
+        assert_eq!(reader(&Caller::StartupToken), None);
     }
 
     /// 18992 r1 ⑥ (刀 DRS46, DRS47): the seat itself reads its own `said` in words; another

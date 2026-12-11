@@ -221,6 +221,10 @@ kq '                let open = seat.is_none_or(|s| s == p.seat);' \
 kq '                let open = seat.is_none_or(|s| s == p.seat);' \
    '                let open = seat.is_none();' \
    another_seat_reads_what_an_ai_said_as_a_hash_only
+# DRS48 (afb95 3.4 r2 N) a caller with no token reads what an AI said in words, as the page
+kq '        Caller::Anonymous => Some(String::new()),' \
+   '        Caller::Anonymous => None,' \
+   no_token_reads_what_an_ai_said_as_a_hash_only
 
 # DRSP1 (R16) the page reads 卡在資源上 on nothing the stream says
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
@@ -243,7 +247,7 @@ for f, old in marks:
     if origs[f].count(old) != 1:
         print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
 runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [31, 9]),
+         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [32, 9]),
         (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
          ["test flow::tests::"], [40])]
 ok = True
