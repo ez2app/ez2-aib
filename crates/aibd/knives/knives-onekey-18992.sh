@@ -80,8 +80,8 @@ r only_this_machines_unexpired_new_code_is_taken crates/aibd/src/ez2_host.rs \
   '            if key_of(&own) != Some(c.key) && false {'
 # OK17 a new customer is put on the shared key — reason: need_own
 r only_this_machines_unexpired_new_code_is_taken crates/aibd/src/ez2_host.rs \
-  '            if !have.iter().any(|r| r.customer == c.customer && on_shared(r)) {' \
-  '            if !have.iter().any(|r| r.customer == c.customer && on_shared(r)) && false {'
+  '                .any(|r| r.customer == c.customer && on_shared(r))' \
+  '                .any(|r| (r.customer == c.customer && on_shared(r)) || true)'
 # OK18 a key on another customer's card is taken — reason: other_customer_key
 r only_this_machines_unexpired_new_code_is_taken crates/aibd/src/ez2_host.rs \
   '    if have.iter().any(|r| r.customer != c.customer && same_key(r)) {' \

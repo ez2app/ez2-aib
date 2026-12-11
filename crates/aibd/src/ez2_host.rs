@@ -1492,10 +1492,10 @@ pub async fn key(st: AppState, body: Value, by: String) -> Response {
         params: serde_json::to_vec(&json!({ "customer": customer })).unwrap_or_default(),
         by,
     };
-    let Some(ticket) = req.ticket else {
+    let Some(key_ticket) = req.ticket else {
         return crate::repos::asked(&a);
     };
-    if !crate::owner_ok::approved_for(&ticket, &a) {
+    if !crate::owner_ok::approved_for(&key_ticket, &a) {
         return crate::repos::not_approved();
     }
     let made = tokio::task::spawn_blocking(move || {
