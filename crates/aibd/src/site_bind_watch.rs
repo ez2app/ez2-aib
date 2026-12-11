@@ -2,8 +2,10 @@
 //! an AI whose right ended is stopped. Its tools already refuse by then ([`crate::site_bind`]); this is
 //! so that it does not go on working on a site it may not touch, and the person sees why.
 //!
-//! Not known (the host is not reached) stops nothing: the tools that need the host's yes refuse by
-//! themselves once the last one is too old.
+//! Not known (the host is not reached) stops nothing at once: the tools that need the host's yes
+//! refuse by themselves once the last one is too old, and a seat the host could not be read for
+//! [`UNREAD_SECS`] in a row is stopped with the last round's code (5b560 / aeb5c 12-11). Only the
+//! host's own no stops a seat on the round it is said.
 
 use crate::api::AppState;
 use crate::site_bind::{self, Grant, Host, Verdict};
@@ -16,6 +18,51 @@ static ON: Mutex<bool> = Mutex::new(false);
 
 /// Why a seat was stopped here, until it starts again; gone when aibd ends.
 static WHY: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
+
+/// When (seconds) the host was first not read for a seat in this run of rounds; gone when it is
+/// read, stopped or started.
+static MISSED: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+/// Fifteen minutes without the host's answer, every round: longer than sshd's longest drop of a
+/// source (PerSourcePenalties max, 600 s), so a penalty alone stops no seat (5b560 12-11: cell 13
+/// was stopped while sshd dropped the call). A seat that cannot reach the host cannot push to it
+/// either, so waiting adds no risk.
+pub const UNREAD_SECS: u64 = 15 * 60;
+
+fn with_missed<T>(f: impl FnOnce(&mut HashMap<String, u64>) -> T) -> T {
+    f(MISSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(HashMap::new))
+}
+
+/// This round's code (at `now`, seconds) to stop `seat` with: the host's no at once; not known, once
+/// the host was not read for [`UNREAD_SECS`] in a row, with this round's code (ez2_unreachable,
+/// ez2_timeout, …: aeb5c L1); else none.
+fn after(
+    missed: &mut HashMap<String, u64>,
+    seat: &str,
+    got: &Result<Verdict, &'static str>,
+    now: u64,
+) -> Option<&'static str> {
+    if let Some(c) = ends(got) {
+        missed.remove(seat);
+        return Some(c);
+    }
+    let code = match got {
+        Ok(Verdict::Unread(c)) => *c,
+        _ => {
+            missed.remove(seat);
+            return None;
+        }
+    };
+    let since = *missed.entry(seat.to_owned()).or_insert(now);
+    if now.saturating_sub(since) < UNREAD_SECS {
+        return None;
+    }
+    missed.remove(seat);
+    Some(code)
+}
 
 fn on() -> MutexGuard<'static, bool> {
     ON.lock().unwrap_or_else(PoisonError::into_inner)
@@ -46,8 +93,28 @@ pub fn ends(v: &Result<Verdict, &'static str>) -> Option<&'static str> {
 /// Stops `seat` because its right ended: its windows, cards and calls, then its program. Blocks for
 /// the stop.
 pub fn stop(st: &AppState, seat: &str, code: &'static str) -> bool {
+    stop_after(st, seat, code, None)
+}
+
+/// [`stop`] after a host answer: its ssh exit (-1: none) and line count go in the log line, numbers
+/// only (aeb5c 12-11).
+fn stop_after(
+    st: &AppState,
+    seat: &str,
+    code: &'static str,
+    answer: Option<(Option<i32>, usize)>,
+) -> bool {
     with_why(|w| w.insert(seat.to_owned(), code));
-    tracing::info!(seat_id = %seat, code, "a site seat's right ended: stopped");
+    match answer {
+        Some((rc, lines)) => tracing::info!(
+            seat_id = %seat,
+            code,
+            rc = rc.unwrap_or(-1),
+            lines,
+            "a site seat's right ended: stopped"
+        ),
+        None => tracing::info!(seat_id = %seat, code, "a site seat's right ended: stopped"),
+    }
     let stopped = halt(st, seat);
     if !stopped {
         tracing::warn!(seat_id = %seat, code, "a site seat whose right ended could not be stopped");
@@ -81,8 +148,8 @@ fn live(st: &AppState) -> Option<Vec<(String, String)>> {
     )
 }
 
-/// What the host said for each customer's card: its sites' lines, or a code.
-type Said = Result<(String, Vec<String>), &'static str>;
+/// What the host said for each customer's card: its sites' lines, or a code; with its exit and lines.
+type Said = crate::ez2_host::Answer;
 
 /// Asks once for each customer, all at the same time: one whose host does not answer holds up no
 /// other, so a round takes as long as one answer may.
@@ -106,7 +173,7 @@ fn ask_each<T: Send>(
 
 /// The grant's site in what was said this round; a customer nobody could ask for is not known.
 fn host_in(said: &HashMap<String, Said>, g: &Grant) -> Host {
-    let site = match said.get(&g.customer) {
+    let site = match said.get(&g.customer).map(|a| &a.said) {
         Some(Ok((customer, lines))) => {
             crate::ez2_host::site_in(lines, &g.site).map(|domain| (customer.clone(), domain))
         }
@@ -165,12 +232,19 @@ fn look(st: &AppState, rt: &tokio::runtime::Handle) -> bool {
         .collect();
     let said = ask_each(&customers, &|c| {
         crate::ez2_host::card_of(&data, c, crate::site_seat::now())
-            .and_then(|row| crate::ez2_host::sites_on_card(&data, &row.id))
+            .map_or_else(crate::ez2_host::Answer::not_asked, |row| {
+                crate::ez2_host::sites_answer(&data, &row.id)
+            })
     });
     for (seat, provider) in seats {
         let got = site_bind::start_by(&data, &seat, &provider, &|g| host_in(&said, g));
-        if let Some(code) = ends(&got) {
-            stop(st, &seat, code);
+        let now = crate::site_seat::now();
+        if let Some(code) = with_missed(|m| after(m, &seat, &got, now)) {
+            let answer = site_bind::of_seat(&data, &seat)
+                .ok()
+                .and_then(|k| said.get(&k.grant.customer))
+                .map(|a| (a.rc, a.lines));
+            stop_after(st, &seat, code, answer);
             rt.block_on(crate::site_seat::changed(st));
         }
     }
@@ -201,6 +275,7 @@ fn told(code: &'static str, stopped: bool) -> &'static str {
 /// [`crate::timers::SITE_BIND_WATCH`].
 pub fn started(st: &AppState, seat: &str) {
     with_why(|w| w.remove(seat));
+    with_missed(|m| m.remove(seat));
     let mut there = on();
     if *there {
         return;
@@ -256,6 +331,94 @@ mod tests {
         assert_eq!(ends(&Err(site_bind::UNREAD)), None);
     }
 
+    /// The host not read: no stop until [`UNREAD_SECS`] in a row, then with the last round's code; a
+    /// round it is read starts the time again; the host's no stops at once (aeb5c / 5b560 12-11).
+    #[test]
+    fn a_seat_is_stopped_only_after_minutes_without_the_host() {
+        let mut m = HashMap::new();
+        let un = |c| -> Result<Verdict, &'static str> { Ok(Verdict::Unread(c)) };
+        let u = un("ez2_unreachable");
+        // one seat's time is not another's: t's first round, the time after s's first one (aeb5c L1);
+        // first and on a map of its own, so no other step of this test sees a shared time before it
+        let mut own = HashMap::new();
+        assert_eq!(after(&mut own, "s", &u, 5000), None);
+        assert_eq!(
+            after(&mut own, "t", &u, 5000 + UNREAD_SECS),
+            None,
+            "reason: counts_shared"
+        );
+        assert_eq!(
+            after(&mut m, "s", &u, 1000),
+            None,
+            "reason: stopped_on_one_unread"
+        );
+        assert_eq!(
+            after(&mut m, "s", &u, 1100),
+            None,
+            "reason: stopped_before_the_time"
+        );
+        assert_eq!(
+            after(&mut m, "s", &Ok(Verdict::Same), 1200),
+            None,
+            "reason: same_stopped"
+        );
+        // read in between: the time starts again
+        assert_eq!(after(&mut m, "s", &u, 1300), None);
+        assert_eq!(
+            after(&mut m, "s", &u, 1300 + UNREAD_SECS - 1),
+            None,
+            "reason: count_not_started_again"
+        );
+        let last = after(&mut m, "s", &un("ez2_timeout"), 1300 + UNREAD_SECS);
+        assert!(last.is_some(), "reason: unread_rounds_never_stop");
+        assert_eq!(last, Some("ez2_timeout"), "reason: last_code_lost");
+        assert!(m.is_empty(), "reason: count_kept_after_stop");
+        // the host's no stops at once, and ends the time
+        assert_eq!(after(&mut m, "s", &u, 5000), None);
+        assert_eq!(
+            after(&mut m, "s", &Ok(Verdict::Blocked("ez2_refused")), 5001),
+            Some("ez2_refused"),
+            "reason: no_waits"
+        );
+        assert!(!m.contains_key("s"), "reason: count_kept_after_no");
+        // sshd's longest drop of a source (600 s) stops nothing
+        assert_eq!(after(&mut m, "p", &u, 0), None);
+        assert_eq!(after(&mut m, "p", &u, 600), None, "reason: penalty_stops");
+    }
+
+    /// Exit 0 and no line is the gate's list of a card with no site: the seat's site is not on it,
+    /// a no that stops the seat this round (aeb5c M1); no line and a bad exit is not known.
+    #[test]
+    fn an_empty_list_is_a_site_not_on_the_card() {
+        let g = Grant {
+            v: 1,
+            id: "g".into(),
+            at: 0,
+            customer: "c".into(),
+            site: "abcd2345".into(),
+            domain: "a.example".into(),
+            seat: "s".into(),
+            provider: "claude".into(),
+            rights: 0,
+        };
+        let said = |rc| {
+            HashMap::from([(
+                "c".to_owned(),
+                crate::ez2_host::Answer::of("c".into(), vec![], rc),
+            )])
+        };
+        assert_eq!(
+            host_in(&said(Some(0)), &g),
+            Host::No("site_not_on_card"),
+            "reason: empty_list_unreachable"
+        );
+        assert_eq!(
+            host_in(&said(Some(255)), &g),
+            Host::No("ez2_unreachable"),
+            "reason: no_answer_a_no"
+        );
+    }
+
     /// A round takes as long as one card's answer may (46 s), however many seats run.
     #[test]
     fn a_right_that_ended_is_seen_within_five_minutes() {
@@ -290,7 +453,16 @@ mod tests {
             domain: "shop.flower.example".into(),
         };
         let (g, _) = site_bind::offer(&held, "claude", None, "page:p".into(), 1).unwrap();
-        let said = |s: Said| HashMap::from([("c-1".to_owned(), s)]);
+        let said = |s: Result<(String, Vec<String>), &'static str>| {
+            HashMap::from([(
+                "c-1".to_owned(),
+                crate::ez2_host::Answer {
+                    said: s,
+                    rc: Some(0),
+                    lines: 0,
+                },
+            )])
+        };
         assert_eq!(
             host_in(&said(Err("site_card_expired")), &g),
             Host::No("site_card_expired")
