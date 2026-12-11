@@ -660,14 +660,14 @@ mod tests {
         // a value that reads `--check` is a value
         let member = "--cert /c --customer a --member --check --owner o --end 5 --expect-key k --expect-ca s";
         assert_eq!(split(&v(member)), Split::Register, "reason: value_not_flag");
-        for bad in [
-            format!("{good} --check --apply"),
-            format!("{good} --apply --check"),
-            format!("{good} --check --check"),
-            format!("{good} --expect-tenant t-1"),
-            format!("{good} --check --expect-tenant"),
+        for (name, bad) in [
+            ("check_apply", format!("{good} --check --apply")),
+            ("apply_check", format!("{good} --apply --check")),
+            ("check_twice", format!("{good} --check --check")),
+            ("tenant_without_check", format!("{good} --expect-tenant t-1")),
+            ("tenant_without_value", format!("{good} --check --expect-tenant")),
         ] {
-            assert_eq!(split(&v(&bad)), Split::Bad, "reason: {bad}");
+            assert_eq!(split(&v(&bad)), Split::Bad, "reason: {name} {bad}");
         }
     }
 }

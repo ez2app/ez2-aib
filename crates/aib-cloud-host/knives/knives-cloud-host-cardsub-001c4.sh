@@ -119,10 +119,63 @@ k sudoersshow.rs '            if n_rules >= RULES_MAX {' '            if n_rules
 k sudoersshow.rs '    t.truncate(n);' '    t.truncate(n.max(t.len())); // knife' \
   sudoersshow::tests::rules_are_capped_cut_and_cleaned
 # SS6 control characters go out as they are (reason: control_replaced)
-k sudoersshow.rs "        .map(|c| if c.is_control() { '?' } else { c })" \
-  "        .map(|c| if c.is_control() && c == '\\0' { '?' } else { c }) // knife" \
+k sudoersshow.rs '            if c.is_control() || is_direction_control(c) {' \
+  "            if (c.is_control() && c == '\\0') || is_direction_control(c) { // knife" \
   sudoersshow::tests::rules_are_capped_cut_and_cleaned
-# SS7 a comment that names the user is a rule (the last assert of the test)
-k sudoersshow.rs '            if is_comment(t) || !names(l, user) {' \
-  '            if (is_comment(t) && false) || !names(l, user) { // knife' \
-  sudoersshow::tests::the_user_as_a_word_and_the_two_commands
+# SS7 direction characters go out as they are (reason: direction_replaced)
+k sudoersshow.rs '            if c.is_control() || is_direction_control(c) {' \
+  '            if c.is_control() || (is_direction_control(c) && false) { // knife' \
+  sudoersshow::tests::rules_are_capped_cut_and_cleaned
+# SS8 a comment line is a rule (reason: comment_not_rule)
+k sudoersshow.rs '            if is_comment(t) || t.trim().is_empty() {' \
+  '            if (is_comment(t) && false) || t.trim().is_empty() { // knife' \
+  sudoersshow::tests::a_comment_is_not_a_rule_a_user_id_is
+# SS9 a blank line is a rule (reason: comment_not_rule)
+k sudoersshow.rs '            if is_comment(t) || t.trim().is_empty() {' \
+  '            if is_comment(t) || (t.trim().is_empty() && false) { // knife' \
+  sudoersshow::tests::a_comment_is_not_a_rule_a_user_id_is
+# SS10 only lines that name the user, as 0822f9acae did (reason: every_rule)
+k sudoersshow.rs '            if is_comment(t) || t.trim().is_empty() {' \
+  '            if is_comment(t) || t.trim().is_empty() || !t.contains(user) { // knife' \
+  sudoersshow::tests::an_alias_s_rule_all_s_and_defaults_without_the_name
+# SS11 a %group's rule is left out (reason: group_rule)
+k sudoersshow.rs '            if is_comment(t) || t.trim().is_empty() {' \
+  "            if is_comment(t) || t.trim().is_empty() || t.starts_with('%') { // knife" \
+  sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
+# SS12 ALL's rule is left out (reason: every_rule)
+k sudoersshow.rs '            if is_comment(t) || t.trim().is_empty() {' \
+  '            if is_comment(t) || t.trim().is_empty() || t.starts_with("ALL ") { // knife' \
+  sudoersshow::tests::an_alias_s_rule_all_s_and_defaults_without_the_name
+# SS13 a Defaults line is left out (reason: every_rule)
+k sudoersshow.rs '            if is_comment(t) || t.trim().is_empty() {' \
+  '            if is_comment(t) || t.trim().is_empty() || t.starts_with("Defaults") { // knife' \
+  sudoersshow::tests::an_alias_s_rule_all_s_and_defaults_without_the_name
+# SS14 a line ending in \ does not go on (reason: continued)
+k sudoersshow.rs "            while l.ends_with('\\\\') && i < lines.len() {" \
+  "            while l.ends_with('\\\\') && i < lines.len() && false { // knife" \
+  sudoersshow::tests::a_line_ending_in_a_backslash_goes_on
+# SS15 a comment ending in \ swallows the next rule (reason: continued)
+k sudoersshow.rs '        if !is_comment(l.trim_start()) {' \
+  '        if !is_comment(l.trim_start()) || true { // knife' \
+  sudoersshow::tests::a_line_ending_in_a_backslash_goes_on
+# SS16 the primary group is not named (reason: groups_line)
+k sudoersshow.rs '            .find(|r| r.get(2) == Some(&gid))' \
+  '            .find(|r| r.get(2) == Some(&gid) && false) // knife' \
+  sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
+# SS17 a member is found inside a longer name (reason: groups_line)
+k sudoersshow.rs "        .filter(|r| r.get(3).is_some_and(|m| m.split(',').any(|m| m.trim() == user)))" \
+  '        .filter(|r| r.get(3).is_some_and(|m| m.contains(user))) // knife' \
+  sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
+# SS18 the groups line is not printed (reason: groups_line)
+k sudoersshow.rs '    format!("{includes}{names_out}{rules}{groups}{ns}")' \
+  '    format!("{includes}{names_out}{rules}{ns}{}", &groups[..0]) // knife' \
+  sudoersshow::tests::a_group_s_rule_and_the_user_s_groups
+# ---- cardunregister.rs: apply (afb95 N1)
+# CU11 the lock is not taken: what changed since the plan is not seen under it (reason: looked_under_lock)
+k cardunregister.rs '    lock().map_err(|w| format!("refused: {w}"))?;' \
+  '    if false { lock().map_err(|w| format!("refused: {w}"))?; } // knife' \
+  cardunregister::tests::apply_looks_again_under_the_lock
+# CU12 a refusal keeps the lock (reason: released_when_refused)
+k cardunregister.rs '    let released = release();' \
+  '    let released = if end.is_ok() { release() } else { Ok(()) }; // knife' \
+  cardunregister::tests::apply_looks_again_under_the_lock

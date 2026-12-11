@@ -21,7 +21,12 @@
 //! (not read, or not a card), `card_changed`, `cards_unread` (another file in `cards/` that is
 //! not read as a card: it might name the computer), `computer_shared`, `computer_unsafe` (not a
 //! plain root:root 0644 file, or not there). With `--apply`, under the host lock `card-register`
-//! takes, everything is looked at again before the first removal. Linux host only.
+//! takes, everything is looked at (again, after the plan) before the first removal.
+//!
+//! Cut short between the two removals (the card gone, the computer not): a second run says
+//! `refused: card_absent` and removes nothing. The computer's file is then one no card names;
+//! the sheet's PLAN line said its name, and a person removes `/etc/ez2/computers/<c-…>` by hand
+//! (the sheet's undo notes say so). It lets nobody in without a card. Linux host only.
 
 use crate::cards::Card;
 use crate::gate::hex_code;
@@ -228,19 +233,40 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     let paths = crate::opstore::LockPaths::host()?;
     let op = crate::opstore::op_id(now, crate::opstore::random4()?);
     let pid = std::process::id();
-    crate::site_archive::lock_at(&paths, &op, pid, &mut crate::sitecreaterun::pause)
-        .map_err(|w| format!("refused: {w}"))?;
-    // looked at again under the lock: card-register may have run in between
-    let end = look(&at, &serial, &sha).map(|f| {
-        let rm = |p: &Path| std::fs::remove_file(p).is_ok();
-        let g = remove(&at, &f, &rm);
-        said(&f, g)
-    });
-    let released = crate::opstore::release(&paths, &op, pid);
-    let (text, rc) = end.map_err(|w| format!("refused: {w}; nothing was removed"))?;
+    let mut lock = || {
+        crate::site_archive::lock_at(&paths, &op, pid, &mut crate::sitecreaterun::pause)
+            .map_err(|w| w.to_string())
+    };
+    let mut release = || crate::opstore::release(&paths, &op, pid);
+    let rm = |p: &Path| std::fs::remove_file(p).is_ok();
+    let (text, rc) = apply(&at, &serial, &sha, &mut lock, &mut release, &rm)?;
     // what was removed is said whether or not the lock let go
     print!("{text}");
-    released.map(|()| rc)
+    rc
+}
+
+/// The lines said and the exit code (or the lock's error), or a refusal.
+pub(crate) type Applied = Result<(String, Result<u8, String>), String>;
+
+/// `--apply`: the host lock taken, everything looked at under it (card-register may have run
+/// since the plan), removed, the lock let go even when refused. The lines said, and the exit code
+/// or the lock's error.
+pub(crate) fn apply(
+    at: &Place,
+    serial: &str,
+    sha: &str,
+    lock: &mut dyn FnMut() -> Result<(), String>,
+    release: &mut dyn FnMut() -> Result<(), String>,
+    rm: &dyn Fn(&Path) -> bool,
+) -> Applied {
+    lock().map_err(|w| format!("refused: {w}"))?;
+    let end = look(at, serial, sha).map(|f| {
+        let g = remove(at, &f, rm);
+        said(&f, g)
+    });
+    let released = release();
+    let (text, rc) = end.map_err(|w| format!("refused: {w}; nothing was removed"))?;
+    Ok((text, released.map(|()| rc)))
 }
 
 #[cfg(test)]
@@ -401,6 +427,60 @@ mod tests {
             text.starts_with("NOT-UNREGISTERED "),
             "reason: not_unregistered {text}"
         );
+    }
+
+    /// [`apply`] on the scratch host, the lock and its release counted; `on_lock` runs as the lock
+    /// is taken.
+    fn applied(h: &Host, sha: &str, on_lock: &dyn Fn()) -> (Applied, u32, u32) {
+        let (etc, uid, gid) = at_of(h);
+        let at = Place {
+            etc: &etc,
+            uid,
+            gid,
+        };
+        let (locks, releases) = (RefCell::new(0u32), RefCell::new(0u32));
+        let mut lock = || {
+            *locks.borrow_mut() += 1;
+            on_lock();
+            Ok(())
+        };
+        let mut release = || {
+            *releases.borrow_mut() += 1;
+            Ok(())
+        };
+        let rm = |p: &Path| fs::remove_file(p).is_ok();
+        let r = apply(&at, SERIAL, sha, &mut lock, &mut release, &rm);
+        (r, locks.into_inner(), releases.into_inner())
+    }
+
+    #[test]
+    fn apply_looks_again_under_the_lock() {
+        let h = Host::new();
+        let sha = sha_of(&h, SERIAL);
+        // card-register renews the card after the plan, before the lock is had
+        let card = h.0 .0.join("ez2/cards").join(SERIAL);
+        let renew = || {
+            let t = fs::read_to_string(&card).unwrap();
+            fs::write(&card, format!("{t}\n")).unwrap();
+        };
+        let (r, locks, releases) = applied(&h, &sha, &renew);
+        assert_eq!(
+            r.err().as_deref(),
+            Some("refused: card_changed; nothing was removed"),
+            "reason: looked_under_lock"
+        );
+        assert_eq!((locks, releases), (1, 1), "reason: released_when_refused");
+        assert!(
+            there(&h, &format!("cards/{SERIAL}")) && there(&h, &format!("computers/{PC}")),
+            "reason: nothing_removed"
+        );
+        // as registered: both out, the lock let go
+        let sha = sha_of(&h, SERIAL);
+        let (r, locks, releases) = applied(&h, &sha, &|| {});
+        let (text, rc) = r.unwrap();
+        assert_eq!(rc, Ok(0), "reason: applied_rc");
+        assert!(text.starts_with("UNREGISTERED "), "reason: applied {text}");
+        assert_eq!((locks, releases), (1, 1), "reason: released");
     }
 
     #[test]
