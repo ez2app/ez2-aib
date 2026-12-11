@@ -4,8 +4,10 @@
 //!
 //! 1. The built-in page in this pairing sends the act `web_preview` and gets a one-time code
 //!    (good for [`CODE_LIFE`]).
-//! 2. It opens `/?look=draft#look=<code>` with `noopener` (the new tab does not get the parent's
-//!    credential); the fragment never reaches aibd.
+//! 2. In the same click it opens an empty tab, clears that tab's sessionStorage (a tab opened
+//!    from the page starts with a copy of the page's, credential included), sets its `opener`
+//!    to null, and only then sends it to `/?look=draft#look=<code>` (spec r5; a tab opened with
+//!    `noopener` cannot be reached to clear it). The fragment never reaches aibd.
 //! 3. The new tab posts the code to [`WEB_PREVIEW_REDEEM`] (a form, our own origin, no credential)
 //!    and gets a token for [`TOKEN_LIFE`]; the code is gone after one try, right or not.
 //! 4. The guard takes that token for `GET` / `HEAD` outside `/api/v1/pair/` and for `POST /act`;

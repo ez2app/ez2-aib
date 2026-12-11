@@ -61,27 +61,22 @@ impl Dirs {
     }
 }
 
-/// Whether a style may be served: no `@import`, no `@font-face`, no escaped at-rule name
-/// (`@\69mport` is `@import` to a browser), at most [`MAX_CSS`] bytes. Comments are taken out
-/// first (`@im/**/port` is no at-rule, but `/* */@import` is).
+/// Whether a style may be served, read strictly (aeb5c 9b426ed7ad M1): valid UTF-8 only (with or
+/// without its byte order mark; a UTF-16 file is not, and a browser would read it as UTF-16),
+/// no NUL, at most [`MAX_CSS`] bytes, and nowhere in the whole text `@import`, `@font-face` or an
+/// at-rule name with a backslash (`@\69mport` is `@import` to a browser). Comments are not taken
+/// out: a `/*` inside a string is no comment to a browser, so `/* @import */` is refused too.
 pub fn css_ok(css: &[u8]) -> bool {
     if css.len() as u64 > MAX_CSS {
         return false;
     }
-    let text = String::from_utf8_lossy(css).to_ascii_lowercase();
-    let mut plain = String::with_capacity(text.len());
-    let mut rest = text.as_str();
-    while let Some(i) = rest.find("/*") {
-        plain.push_str(&rest[..i]);
-        plain.push(' ');
-        match rest[i + 2..].find("*/") {
-            Some(j) => rest = &rest[i + 2 + j + 2..],
-            None => {
-                rest = "";
-            }
-        }
+    let Ok(text) = std::str::from_utf8(css) else {
+        return false;
+    };
+    if text.contains('\0') {
+        return false;
     }
-    plain.push_str(rest);
+    let plain = text.to_ascii_lowercase();
     !(plain.contains("@import") || plain.contains("@font-face") || at_name_escaped(&plain))
 }
 
@@ -254,13 +249,52 @@ fn next_number(d: &Dirs) -> u64 {
         + 1
 }
 
-/// Write `bytes` as `dir/user.css` by a temporary file and a rename (the old file, if any, is
-/// replaced whole; it was put aside before).
+/// Write `bytes` as `dir/user.css` (the old file, if any, is replaced whole; it was put aside
+/// before).
 fn write_css(dir: &Path, bytes: &[u8]) -> Result<(), &'static str> {
     std::fs::create_dir_all(dir).map_err(|_| "web_not_written")?;
-    let tmp = dir.join(format!(".{NAME}.new"));
-    std::fs::write(&tmp, bytes).map_err(|_| "web_not_written")?;
-    std::fs::rename(&tmp, dir.join(NAME)).map_err(|_| "web_not_written")
+    write_new(dir, NAME, bytes).map_err(|_| "web_not_written")
+}
+
+/// Write `bytes` as `dir/name` by a new temporary file and a rename. The draft folder is one the
+/// AI can write to: the temporary name is random and the file is made new without following a
+/// link (an AI that put a link at a name it guessed makes the write fail, never lands it outside;
+/// aeb5c 9b426ed7ad M2). The rename replaces a link at `name` itself, not what it points to.
+fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut r = [0u8; 8];
+    getrandom::fill(&mut r).map_err(|_| std::io::Error::other("random"))?;
+    let rnd: String = r.iter().map(|b| format!("{b:02x}")).collect();
+    let tmp = dir.join(format!(".{name}.{rnd}.new"));
+    let mut f = create_new_nofollow(&tmp)?;
+    let written = f.write_all(bytes).and_then(|()| f.sync_all());
+    drop(f);
+    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, dir.join(name))) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// A new file at `p`: refused when anything is there already, a link included (Unix O_NOFOLLOW).
+#[cfg(unix)]
+fn create_new_nofollow(p: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(p)
+}
+
+/// A new file at `p`: refused when anything is there already (create_new does not follow a link
+/// on Windows either; not checked on a Windows machine yet).
+#[cfg(windows)]
+fn create_new_nofollow(p: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(p)
 }
 
 /// Keep `bytes` as a new folder `<prefix><n>-<stamp>`; its name.
@@ -298,7 +332,7 @@ const IN_USE_BUILD: &str = ".in-use-build";
 /// Mark the style just put in use with this AIB's build.
 fn mark_in_use(d: &Dirs) -> Result<(), &'static str> {
     std::fs::create_dir_all(&d.versions).map_err(|_| "web_not_written")?;
-    std::fs::write(d.versions.join(IN_USE_BUILD), crate::static_files::BUILD)
+    write_new(&d.versions, IN_USE_BUILD, crate::static_files::BUILD.as_bytes())
         .map_err(|_| "web_not_written")
 }
 
@@ -723,6 +757,94 @@ mod tests {
                 "reason: plain_refused"
             );
         }
+    }
+
+    /// aeb5c 9b426ed7ad M1 a: a "/*" inside a string is no comment to a browser, so nothing is
+    /// taken out as a comment; a comment naming @import is refused too.
+    #[test]
+    fn a_comment_mark_in_a_string_hides_nothing() {
+        let s = "a{content:\"/*\"} @font-face{font-family:x;src:url(data:,x)} b{content:\"*/\"}";
+        assert!(!css_ok(s.as_bytes()), "reason: string_comment_served");
+        assert!(
+            !css_ok(b"/* @import 'x'; */"),
+            "reason: commented_import_served"
+        );
+    }
+
+    /// aeb5c 9b426ed7ad M1 b: a browser reads a UTF-16 style (by its byte order mark) and the
+    /// font in it; only UTF-8 is taken, with its own mark or without, and no NUL.
+    #[test]
+    fn a_utf16le_style_is_not_served() {
+        let le: Vec<u8> = FACE.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(
+            !css_ok(&[&[0xFF, 0xFE][..], &le].concat()),
+            "reason: utf16le_served"
+        );
+        assert!(!css_ok(&le), "reason: utf16_no_bom_served");
+        assert!(
+            css_ok(b"\xEF\xBB\xBFa{color:red}"),
+            "reason: utf8_bom_refused"
+        );
+    }
+
+    #[test]
+    fn a_utf16be_style_is_not_served() {
+        let be: Vec<u8> = FACE.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert!(
+            !css_ok(&[&[0xFE, 0xFF][..], &be].concat()),
+            "reason: utf16be_served"
+        );
+        assert!(!css_ok(&be), "reason: utf16_no_bom_served");
+    }
+
+    const FACE: &str = "@font-face{font-family:x;src:url(data:,x)}";
+
+    /// aeb5c M2: a random name the AI guessed right still never takes a write outside.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_is_never_opened_through_a_link() {
+        let t = tempfile::tempdir().unwrap();
+        let outside = t.path().join("outside.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        let at = t.path().join(".user.css.guess.new");
+        std::os::unix::fs::symlink(&outside, &at).unwrap();
+        assert!(create_new_nofollow(&at).is_err(), "reason: opened_through_link");
+        assert_eq!(std::fs::read(&outside).unwrap(), b"keep");
+    }
+
+    /// A link the AI put at the old fixed temporary name is not written through (aeb5c M2).
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_a_temporary_name_is_not_written_through() {
+        let (t, d) = dirs();
+        put(&d.live, "a{}");
+        put(&d.draft, "ai{}");
+        std::fs::create_dir_all(&d.versions).unwrap();
+        let outside = t.path().join("outside.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        for (dir, name) in [
+            (&d.draft, NAME),
+            (&d.live, NAME),
+            (&d.versions, IN_USE_BUILD),
+        ] {
+            std::os::unix::fs::symlink(&outside, dir.join(format!(".{name}.new"))).unwrap();
+        }
+        assert!(discard(&d, 1_765_430_000).is_ok(), "reason: link_blocked");
+        assert!(apply(&d, 1_765_430_100).is_ok(), "reason: link_blocked");
+        assert_eq!(
+            std::fs::read(&outside).unwrap(),
+            b"keep",
+            "reason: written_through_link"
+        );
+        assert_eq!(std::fs::read(d.draft.join(NAME)).unwrap(), b"a{}");
+        assert_eq!(std::fs::read(d.live.join(NAME)).unwrap(), b"a{}");
+        // and a write leaves no temporary file behind
+        let left: Vec<String> = std::fs::read_dir(&d.draft)
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".new") && n != &format!(".{NAME}.new"))
+            .collect();
+        assert!(left.is_empty(), "reason: temp_left {left:?}");
     }
 
     #[test]

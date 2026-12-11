@@ -1411,6 +1411,24 @@ impl Pairing {
         }
     }
 
+    /// Whether `digest` is a confirmed pairing's credential, looked up the same constant-time way
+    /// as [`Self::access_digest`] but changing nothing: a preview token asks after its parent
+    /// with it, and that must not mark a carried pairing used (aeb5c 9b426ed7ad L1).
+    pub fn confirmed_digest(&self, digest: Hash) -> bool {
+        let mut inner = self.lock();
+        let now = (self.clock)();
+        Self::purge(&mut inner, now);
+        let mut found: Option<&String> = None;
+        for (k, id) in &inner.creds {
+            if bool::from(k.ct_eq(&digest)) {
+                found = Some(id);
+            }
+        }
+        found
+            .and_then(|id| inner.pairs.get(id))
+            .is_some_and(|p| matches!(p.state(now), PairState::Confirmed))
+    }
+
     /// `GET /api/v1/pair/status` (the page's own credential).
     pub fn status(&self, digest: &Hash) -> Option<PairView> {
         let mut inner = self.lock();
@@ -2690,6 +2708,27 @@ mod tests {
         assert!(used.access(&cred).is_some(), "used in time, still alive");
         advance(&o, CREDENTIAL_TTL);
         assert!(used.access(&cred).is_none(), "never past its own lifetime");
+    }
+
+    /// aeb5c 9b426ed7ad L1: a preview asking after its carried parent does not count as the
+    /// page using it; only an unconfirmed or unknown digest is no.
+    #[test]
+    fn asking_whether_confirmed_does_not_use_a_carried_credential() {
+        let old = on();
+        let (cred, _) = confirmed(&old);
+        let out = old.carry_out();
+        let (clock, o) = fake();
+        let new = on_with(clock);
+        new.carry_in(&out);
+        let digest = sha(cred.as_bytes());
+        assert!(new.confirmed_digest(digest), "reason: confirmed_not_seen");
+        assert!(!new.confirmed_digest(sha(b"other")), "reason: unknown_seen");
+        advance(&o, CARRY_USE_BY);
+        assert!(
+            new.access(&cred).is_none(),
+            "reason: asking_marked_used"
+        );
+        assert!(!new.confirmed_digest(digest), "reason: gone_seen");
     }
 
     /// PC4: pairing off takes nothing; a carried credential can be revoked like any other.

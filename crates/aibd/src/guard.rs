@@ -681,11 +681,7 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     // 自訂畫面「看改好的」: a preview token reads (GET outside pairing) and sends `web_state`
     // through act (the act handler takes nothing else); it ends with the pairing that opened it
     if let Some((digest, parent)) = crate::web_preview::token(presented) {
-        if !cfg
-            .pairing
-            .access_digest(parent)
-            .is_some_and(|p| p.confirmed)
-        {
+        if !cfg.pairing.confirmed_digest(parent) {
             return Err((ErrorCode::Unauthorized, "wrong token"));
         }
         if !preview_may(req.method(), path) {
