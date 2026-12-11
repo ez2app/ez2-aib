@@ -263,7 +263,8 @@ fn a_table_not_on_the_list_stops() {
         read(&out(&w), &list())
             .err()
             .unwrap_or("read_where_it_must_stop"),
-        "rows_table_not_on_the_list"
+        "rows_table_not_on_the_list",
+        "reason: table_not_on_list"
     );
     // a table only its shape goes of
     w[5] = row("fluentform_form_meta", json!({"id": b("1")}));
