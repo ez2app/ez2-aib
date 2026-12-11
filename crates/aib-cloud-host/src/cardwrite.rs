@@ -627,7 +627,7 @@ const FLAGS: [&str; 8] = [
     "computer",
 ];
 
-fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
+pub(crate) fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
     let mut flags = std::collections::BTreeMap::new();
     let mut apply = false;
     let mut it = args.iter();
@@ -656,7 +656,7 @@ fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
 
 /// The certificate file as `ssh-keygen` writes it: one line, type and base64 first. Only
 /// `owner_uid` may have written it, and its folders (an absolute path, so never `/tmp`).
-fn cert_file(path: &Path, owner_uid: u32) -> Option<Cert> {
+pub(crate) fn cert_file(path: &Path, owner_uid: u32) -> Option<Cert> {
     let t = proof::read_host_policy(path, owner_uid, 16 * 1024)?;
     let line = t.strip_suffix('\n').unwrap_or(&t);
     if line.contains('\n') {
