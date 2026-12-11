@@ -853,7 +853,7 @@ mod tests {
         ] {
             assert!(out.contains(kept), "reason: {kept} not in {out}");
         }
-        assert_eq!(hide_v4("1.2.3.4. v1.2.3 ..5 9"), "[hidden]. v1.2.3 ..5 9");
+        assert_eq!(hide_v4("192.0.2.4. v1.2.3 ..5 9"), "[hidden]. v1.2.3 ..5 9");
     }
 
     /// afb95 L2, both ways.

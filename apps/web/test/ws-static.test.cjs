@@ -8856,7 +8856,7 @@ const shortcutChecks = (async () => {
       ok(X.sshkPriv(t) === true, 'reason: sshk_private_not_caught ' + JSON.stringify(t.slice(0, 30)));
     ok(X.sshkPriv(PUB) === false && X.sshkPriv('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA me@mac') === false, 'reason: sshk_public_called_private');
     ok(X.sshkPub(PUB + ' andy@mac-mini') === PUB && X.sshkPub('  ' + PUB + '  ') === PUB, 'reason: sshk_comment_kept ' + X.sshkPub(PUB + ' andy@mac'));
-    ok(X.sshkPub(PUB + '\n' + PUB) === '' && X.sshkPub('from="1.2.3.4" ' + PUB) === '' && X.sshkPub('ssh-ed25519 ' + 'A'.repeat(1100)) === '', 'reason: sshk_bad_line_taken');
+    ok(X.sshkPub(PUB + '\n' + PUB) === '' && X.sshkPub('from="192.0.2.4" ' + PUB) === '' && X.sshkPub('ssh-ed25519 ' + 'A'.repeat(1100)) === '', 'reason: sshk_bad_line_taken');
     ok(X.sshkErr({ code: 'key_structure' }) === X.SSHK_E.key_shape && X.sshkErr({ body: { code: 'jump_sshd_differ' } }) === X.SSHK_E.host_busy && X.sshkErr({ code: 'zzz' }) === '', 'reason: sshk_error_words');
   }
   const LIST = (me) => ({ you: { member: me, role: me === 'm-own' ? 'owner' : 'admin' }, ssh: { jump_host: 'jump.example.test', port: 22, jump_user: 'ez2j-s1', site_user: 's1', site_addr: '10.0.0.5' },
