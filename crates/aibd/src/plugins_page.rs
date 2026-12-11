@@ -59,6 +59,16 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "platforms":["macos","windows"],"permissions":["accounts.relay"],"updated":"2026-11-27",
         "icon":"key"}"#,
     ),
+    // FLOW 1.1 (AI Dev Flow 做法 r2): its own database file and routes (crate::dev_flow); the
+    // summary is Chinese only like the three above (a manifest has no field per language yet)
+    (
+        crate::dev_flow::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"ai-dev-flow","version":"1.0.0",
+        "summary":"AI 開發流程:把一件事拆成小項目,AI 照規章一步一步做、交單、互審,你驗收",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["seats.drive.flow"],"updated":"2026-12-11",
+        "icon":"code"}"#,
+    ),
 ];
 
 /// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).
@@ -1011,6 +1021,11 @@ mod tests {
         assert_eq!(icon(crate::disk_clean::PLUGIN).as_deref(), Some("broom"));
         assert_eq!(icon(PERF_THERMAL).as_deref(), Some("thermo"));
         assert_eq!(icon(crate::account_relay::PLUGIN).as_deref(), Some("key"));
+        assert_eq!(icon(crate::dev_flow::PLUGIN).as_deref(), Some("code"));
+        // FLOW 1.1: off until the user turns it on
+        let n = crate::dev_flow::PLUGIN;
+        let (_, t) = BUILTIN.iter().find(|(b, _)| *b == n).unwrap();
+        assert!(!aib_plugin::parse_builtin(t, n).unwrap().default_on);
         assert_eq!(builtins().len(), BUILTIN.len());
         // a plugin folder may not leave out its commands; only aibd's own table may
         let t = BUILTIN[0].1;

@@ -387,6 +387,8 @@ pub const GET_READS: &[&str] = &[
     crate::guard::HOST,
     crate::guard::ASSIGNMENTS,
     crate::guard::NODE_ASSIGNMENTS,
+    crate::guard::DEV_FLOW_PROJECTS,
+    crate::guard::DEV_FLOW_PROJECT,
     crate::guard::NODE,
     crate::guard::NODE_USAGE,
     crate::guard::SEARCH,

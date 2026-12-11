@@ -141,6 +141,26 @@ fn duplicate_event_id_is_rejected() {
     ));
 }
 
+/// FLOW 1.1: a row's event is looked for by its id; a second write of the same id is told
+/// apart from a sequence conflict.
+#[test]
+fn an_event_is_found_by_its_id_and_a_taken_id_is_told_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    assert!(!s.has_event("same").unwrap());
+    s.append(vec![ev("seat-a", 1, "same")]).unwrap();
+    assert!(s.has_event("same").unwrap());
+    assert!(!s.has_event("other").unwrap());
+    let taken = s.append(vec![ev("seat-b", 1, "same")]).unwrap_err();
+    assert!(
+        taken.is_event_id_taken(),
+        "reason: taken_id_not_seen {taken}"
+    );
+    let seq = s.append(vec![ev("seat-a", 1, "third")]).unwrap_err();
+    assert!(matches!(seq, StoreError::SequenceConflict { .. }));
+    assert!(!seq.is_event_id_taken(), "reason: sequence_read_as_taken");
+}
+
 /// ADR 0002 measurement. Run with `cargo test -p aib-store --release -- --ignored --nocapture`.
 #[test]
 #[ignore]

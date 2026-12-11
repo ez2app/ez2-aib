@@ -245,6 +245,18 @@ pub async fn run(
         }
         None => tracing::warn!("workspace file not opened; assignments are unavailable"),
     }
+    // FLOW 1.1 (AI Dev Flow 做法 r2 第 5 節): its own file, opened as the workspace file is (one
+    // that will not open leaves aibd running), but the reason is kept for its routes' 503;
+    // rows a stop left without their event get it now, looked for first
+    let fp = dirs.data_dir().join(aib_store::flow::FLOW_FILE);
+    let st3 = store.clone();
+    let flow = tokio::task::spawn_blocking(move || crate::dev_flow::start(&fp, &st3))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    if let Err(why) = &flow {
+        tracing::warn!(reason = %why, "AI Dev Flow file not opened; its routes answer 503");
+    }
+    crate::dev_flow::set_opened(flow);
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
     let addr = listener.local_addr()?;

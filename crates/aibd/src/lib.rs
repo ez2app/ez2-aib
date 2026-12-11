@@ -33,6 +33,7 @@ pub mod contacts;
 pub mod contacts_api;
 pub mod copilot_wire;
 pub mod default_model;
+pub mod dev_flow;
 pub mod display;
 pub mod dm_cards;
 pub mod dm_import;

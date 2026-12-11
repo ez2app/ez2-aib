@@ -243,6 +243,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::nodes::SET,
     crate::assign::ADD,
     crate::assign::REMOVE,
+    crate::dev_flow::CREATE,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -516,6 +517,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     StatusCode::FORBIDDEN,
                     "page_only",
                     "the message limit is set from the built-in page only",
+                );
+            }
+            // FLOW 1.1 (做法 r2 L1): a seat creates no AI Dev Flow project in this part; 1.2 adds
+            // its acts the is_seat_act way
+            if body.get("type").and_then(Value::as_str) == Some(crate::dev_flow::CREATE) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an AI Dev Flow project is created from the built-in page only",
                 );
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
@@ -2091,6 +2101,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::assign::act(st, Caller::Page(page), body).await;
+        }
+        // FLOW 1.1 (AI Dev Flow 做法 r2 L1): a project is created from the built-in page in this
+        // pairing only; a user folder page waits for 1.2's security review, a carried pairing
+        // pairs again (the plugin's switch and the file are checked in dev_flow)
+        Some(crate::dev_flow::CREATE) => {
+            let flow_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if flow_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow::create_act(st, Caller::Page(page), body).await;
         }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):

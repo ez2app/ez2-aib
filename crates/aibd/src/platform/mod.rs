@@ -293,6 +293,18 @@ pub fn private_db_file(p: &Path) -> std::io::Result<()> {
     imp::restrict_file(p)
 }
 
+/// A new empty file for this user only, never over one that is there (`create_new`): the two
+/// steps of [`private_db_file`] without its "already there, keep it". AI Dev Flow's database
+/// builds its temporary file with it (FLOW 1.1 做法 r2 第 5 節: an empty file at the real
+/// name would read as a damaged one).
+pub fn new_private_file(p: &Path) -> std::io::Result<()> {
+    let mut o = OpenOptions::new();
+    o.write(true).create_new(true);
+    imp::private_file_options(&mut o);
+    drop(o.open(p)?);
+    imp::restrict_file(p)
+}
+
 /// `-wal` / `-shm` next to the database, when present: owner only.
 pub fn restrict_db_sidecars(db: &Path) -> std::io::Result<()> {
     for ext in ["-wal", "-shm"] {

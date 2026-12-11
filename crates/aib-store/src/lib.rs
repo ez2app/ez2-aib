@@ -71,6 +71,20 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
+impl StoreError {
+    /// An insert met an `event_id` already in `events` (its UNIQUE): the event is there
+    /// (AI Dev Flow's fixed ids, FLOW 1.1 做法 r2 第 3 節). Any other failure, a
+    /// [`StoreError::SequenceConflict`] among them, is not.
+    pub fn is_event_id_taken(&self) -> bool {
+        matches!(
+            self,
+            StoreError::Sqlite(rusqlite::Error::SqliteFailure(e, Some(msg)))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation
+                    && msg.contains("events.event_id")
+        )
+    }
+}
+
 /// An event to append. `sequence` must be the next one for the aggregate
 /// (optimistic concurrency, like 1.x `--if-rev`).
 #[derive(Debug, Clone)]
@@ -337,6 +351,18 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Whether an event with this `event_id` is in `events` (AI Dev Flow looks before it
+    /// writes a row's event again at start).
+    pub fn has_event(&self, event_id: &str) -> Result<bool> {
+        let c = self.read()?;
+        let n: i64 = c.query_row(
+            "SELECT COUNT(*) FROM events WHERE event_id = ?1",
+            params![event_id],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
     }
 
     /// Versions recorded in `schema_migrations`, ascending.

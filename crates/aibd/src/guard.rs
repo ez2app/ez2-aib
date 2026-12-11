@@ -46,6 +46,10 @@ pub const TREE: &str = "/api/v1/tree";
 /// N-workspace second wave (7b81e): node × seat × role.
 pub const ASSIGNMENTS: &str = "/api/v1/assignments";
 pub const NODE_ASSIGNMENTS: &str = "/api/v1/nodes/{id}/assignments";
+/// FLOW 1.1 (AI Dev Flow, 做法 r2): every project and one project (reads; its writes are act
+/// types, `crate::dev_flow`).
+pub const DEV_FLOW_PROJECTS: &str = "/api/v1/dev-flow/projects";
+pub const DEV_FLOW_PROJECT: &str = "/api/v1/dev-flow/projects/{id}";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -138,6 +142,8 @@ pub const ROUTES: &[&str] = &[
     TREE,
     ASSIGNMENTS,
     NODE_ASSIGNMENTS,
+    DEV_FLOW_PROJECTS,
+    DEV_FLOW_PROJECT,
     NODES_PLAN,
     NODE,
     HOSTS,

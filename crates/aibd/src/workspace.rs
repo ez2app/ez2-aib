@@ -334,6 +334,9 @@ pub fn version_body(dgrs_input: bool, policy: &crate::allowlist::SessionPolicy) 
             .as_deref(),
     );
     note_login_home(&mut v, &note);
+    // FLOW 1.1 (做法 r2 M2): `capabilities.ai_dev_flow` only while the plugin is on (reads the
+    // switches file: this runs off the async threads)
+    crate::dev_flow::add_capability(&mut v, crate::dev_flow::plugin_on());
     v
 }
 
