@@ -174,6 +174,13 @@ Fields: `field dev_flow_ticket_file.type`, `field dev_flow_ticket_file.item`, `f
 
 Fields: `field dev_flow_item_assign.type`, `field dev_flow_item_assign.item`, `field dev_flow_item_assign.role` (`write` or `review`), `field dev_flow_item_assign.seat`, `field dev_flow_item_assign.cancel` (optional, true takes the seat off), `field dev_flow_item_assign.idem_key`. 200 `{"role": role}`; 409 `reviewer_is_writer` (a seat named to review the item it writes, or the other way).
 
+- 409 `seat_not_open` (甲段其餘 §D, R25): naming a seat (not `cancel`) that the main database does not have, or has archived; nothing is written and nothing is kept under the key. Taking a seat off (`cancel`) needs no open seat.
+- The row's `set_by` is the page that sent it (the person); a seat's token is 403 `page_only`, and aibd never names a seat on its own.
+
+### The team opened after 同意 (甲段其餘 §D, 5.2.3)
+
+No act of its own: the page does it with the two above. The person picks who writes and who reviews an item (brand, permission, persona and model as `GET /api/v1/version` and `GET /api/v1/personas` list them) and presses 「同意,開始做」, which only queues and asks no fingerprint. The page then opens each pick in turn with the workspace's own opener, `seat_open` on `POST /api/v1/act` (the checks of `POST /api/v1/seats/open`, which a page credential cannot call); a dgrs seat answers 202 with its own fingerprint ticket, one window a seat and never one for all, and the page waits for the `owner.answer` event with that ticket (no polling) before it sends the same body and key again with `ticket`. A pick not opened (the window declined or timed out, the brand missing or not signed in, the dgrs switch off) is 沒開 on the page; the others still open and nothing is taken back. Only an opened seat is then named on the item with `dev_flow_item_assign` (its role as picked, its seat id as aibd answered).
+
 ### `act dev_flow_accept`
 
 Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_flow_accept.verdict` (`ok` or `not_ok`), `field dev_flow_accept.ticket` (the resend only), `field dev_flow_accept.idem_key`. No other key: the page names no done ticket and no hash (400 `unknown_field`).

@@ -436,6 +436,72 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(px.progEvent(ev('dev_flow.step.moved', 'dfp_1')) && px.progEvent(ev('dev_flow.ask', 'dfp_1')) && px.progEvent(ev('seat.restarted')) && !px.progEvent(ev('dev_flow.step.moved', 'dfp_2')) && !px.progEvent(ev('dev_flow.project.created', 'dfp_1')), 'reason: devflow_progress_events');
     })());
   }
+  // 甲段其餘 §D(5.2.3)組隊後開 AI:「同意,開始做」只排隊、不要指紋;一位一位開,每位自己的一張指紋單、自己的鑰匙(兩位兩張,不合併);
+  //   等 owner.answer 事件不輪詢;開不成的標沒開、其他照開、不整批撤回;只有開好的才記進這一項(dev_flow_item_assign,角色照選的、AI 照 AIB 回的)
+  {
+    const a = js.indexOf('  // ── 組隊(甲段其餘'), b = js.indexOf('  // ── 組隊完 ──');
+    ok(a > 0 && b > a, 'reason: devflow_team_block_missing');
+    ok(js.includes('          ownerSaid(blk);') && js.includes('if (ui.team === it.id) li.appendChild(teamBox(it));') && js.includes("const OWNER_ANSWER = 'owner.answer';"), 'reason: devflow_team_not_wired');
+    ok(rust.includes('pub const OWNER_ANSWER: &str = "owner.answer";'), 'reason: devflow_team_owner_answer_name_differs');
+    const tx = {
+      W: L['zh-TW'], PUSH: { off: false }, drawTree: () => {}, drawnTree: null, reloads: 0, keys: 0, calls: [], answers: [],
+      fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), el: () => ({}), btn: () => ({}),
+      setTimeout: (f, ms) => (ms > 1000 ? 0 : setTimeout(f, ms)), clearTimeout: () => {},
+    };
+    tx.loadTree = () => { tx.reloads++; };
+    tx.newKey = () => 'k' + ++tx.keys;
+    // 開 AI 的替身(R27):完全權限第一次送回 202 和這一位自己的單號,指紋結果(answers 依序)晚一點以 owner.answer 事件到;帶 approved 的單重送才開
+    const said = {}; let tickets = 0;
+    tx.call = async (m, url, body) => {
+      tx.calls.push(Object.assign({ url }, body));
+      if (body.type === 'seat_open' && !body.ticket) {
+        const t = 'tk' + ++tickets, out = tx.answers.shift();
+        said[t] = out;
+        if (!tx.PUSH.off) setTimeout(() => tx.ownerSaid('id: 9\ndata: ' + JSON.stringify({ type: 'owner.answer', payload: { ticket: t, outcome: out } })), 0);
+        return { ok: false, status: 202, code: '', body: { done: false, ticket: t, reason: 'owner_check_pending' } };
+      }
+      if (body.type === 'seat_open') return said[body.ticket] === 'approved' ? { ok: true, status: 200, code: '', body: { seat: { seat_id: 'seat_' + body.ticket } } } : { ok: false, status: 403, code: 'forbidden', body: { reason: 'owner_check_not_approved' } };
+      if (body.type === 'dev_flow_item_assign') return { ok: true, status: 200, code: '', body: { role: {} } };
+      return { ok: false, status: 400, code: 'invalid_request', body: {} };
+    };
+    vm.createContext(tx);
+    vm.runInContext(js.slice(a, b) + '\nthis.TEAM = TEAM; this.teamStart = teamStart; this.ownerSaid = ownerSaid;', tx);
+    const row = (role) => ({ role, brand: 'claude', mode: 'dgrs', persona: 'p1', model: '', state: '', why: '', seat: '', key: '', nameKey: '' });
+    const opens = () => tx.calls.filter((c) => c.type === 'seat_open'), names = () => tx.calls.filter((c) => c.type === 'dev_flow_item_assign');
+    lateChecks.push((async () => {
+      // 選兩位、兩張都按了:一位開完(送、等指紋、帶單重送)才開下一位;兩張單、兩把鑰匙;兩位都記進這一項,角色照選的
+      tx.TEAM.rows = [row('write'), row('review')]; tx.answers = ['approved', 'approved'];
+      await tx.teamStart('dfi_1');
+      const order = tx.calls.map((c) => c.type + (c.ticket ? '+' + c.ticket : '')).join();
+      ok(order === 'seat_open,seat_open+tk1,seat_open,seat_open+tk2,dev_flow_item_assign,dev_flow_item_assign', 'reason: devflow_team_not_one_by_one ' + order);
+      ok(tx.calls.every((c) => c.url === '/api/v1/act') && opens().every((c) => c.provider === 'claude' && c.mode === 'dgrs' && c.persona_uid === 'p1'), 'reason: devflow_team_not_the_one_opener');
+      const k = opens().map((c) => c.idem_key);
+      ok(k[0] === k[1] && k[2] === k[3] && k[0] !== k[2], 'reason: devflow_team_keys ' + k);
+      const n = names();
+      ok(n.length === 2 && n[0].item === 'dfi_1' && n[0].role === 'write' && n[0].seat === 'seat_tk1' && n[1].role === 'review' && n[1].seat === 'seat_tk2', 'reason: devflow_team_not_named');
+      ok(tx.TEAM.rows.every((r) => r.state === 'named') && tx.TEAM.note === tx.fill(L['zh-TW'].t_done, { ok: 2, no: 0 }) && tx.reloads === 1 && !tx.TEAM.running, 'reason: devflow_team_end_wrong');
+      // 第一位的指紋取消了:那一位沒開(不帶單重送)、第二位照開;只記開好的那一位;不整批撤回
+      tx.calls = []; tx.TEAM.rows = [row('write'), row('review')]; tx.answers = ['refused:user_cancel', 'approved'];
+      await tx.teamStart('dfi_1');
+      const [w, r] = tx.TEAM.rows;
+      ok(w.state === 'not' && w.why === 'finger' && r.state === 'named', 'reason: devflow_team_cancel_stops_the_rest ' + w.state + '/' + r.state);
+      ok(opens().filter((c) => c.ticket).map((c) => c.ticket).join() === 'tk4', 'reason: devflow_team_cancelled_window_resent');
+      ok(names().length === 1 && names()[0].role === 'review' && names()[0].seat === 'seat_tk4', 'reason: devflow_team_not_opened_named');
+      ok(tx.TEAM.note === tx.fill(L['zh-TW'].t_done, { ok: 1, no: 1 }), 'reason: devflow_team_note');
+      // 再開一次只開沒開的那一位(開好的不再開)
+      tx.calls = []; w.state = ''; tx.answers = ['approved'];
+      await tx.teamStart('dfi_1');
+      ok(opens().length === 2 && names().length === 1 && names()[0].role === 'write' && w.state === 'named', 'reason: devflow_team_retry_opens_again_the_opened');
+      // 串流沒接上:不等、不輪詢,那一位說收不到指紋結果
+      tx.calls = []; tx.PUSH.off = true; tx.TEAM.rows = [row('write')]; tx.answers = ['approved'];
+      await tx.teamStart('dfi_1');
+      ok(tx.TEAM.rows[0].state === 'not' && tx.TEAM.rows[0].why === 'stream' && opens().length === 1 && !names().length, 'reason: devflow_team_waits_without_a_stream');
+      // 沒選任何一位:不送
+      tx.calls = []; tx.TEAM.rows = [];
+      await tx.teamStart('dfi_1');
+      ok(!tx.calls.length && tx.TEAM.note === L['zh-TW'].t_none, 'reason: devflow_team_empty_sent');
+    })());
+  }
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語
   ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');
   ok(ws.includes("if (!P || !on || !okRun) return '';"), 'reason: devflow_link_while_off');

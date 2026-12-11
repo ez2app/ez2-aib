@@ -14,6 +14,11 @@
 //   8. 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):樹下面直列每個任務在哪一格、做到哪、花了多少時間(不畫圖);讀 GET /api/v1/dev-flow/items/{id}
 //      的 progress(AIB 用時間段算好)。只在樹讀到之後、事件(換步、交單、等你叫回、AI 回來)、回到前景時重讀;沒變不重畫,
 //      分頁藏起來不讀也不畫(PROG.draws 數畫了幾次)。還在跑的那一段只寫從幾點起,不在頁面上數秒。
+//   9. 組隊後開 AI(甲段其餘 做法 r2 §D,5.2.3;18992 r1 N2):每一項選誰寫、誰審(品牌、權限、人格、模型照 GET /api/v1/version 與
+//      GET /api/v1/personas 列的),本人按「同意,開始做」才開;按下去只排隊,不要指紋。一位一位開,走工作區同一條開席(act seat_open,
+//      和 POST /api/v1/seats/open 同一套檢查,不另寫);完全權限的那位 AIB 跳它自己的指紋窗,一位一次、不合併;等 owner.answer 事件,
+//      不輪詢。開不成的(指紋取消、品牌不在)標「沒開」,其他照開,不整批撤回;只有開好的才用 dev_flow_item_assign 記進這一項
+//      (誰設的 = 本人這一頁;AIB 再查那一位真的開著)。
 'use strict';
 (() => {
   const KEY = 'aib.page_credential'; // pair_api.rs STORAGE_KEY:配對交換頁存在這個分頁的 sessionStorage
@@ -45,6 +50,13 @@
       p_idle: '還沒開始', p_working: '做事中', p_waiting: '等待中', p_back: '等 AI 回來接著做', p_callback: '中斷,等你叫回:到工作區重開它,會從這一格接著做',
       p_off: '暫停中(外掛關著)', p_res: '等資源', p_unknown: '新版 AIB 的狀態', p_cell: '在「{cell}」這一格', p_nocell: '還沒進任何一格',
       p_spent: '已花 {t}', p_est: '(含推算)', p_since: '從 {at} 起', p_bad: '讀不到這個任務的進度', d_lt1: '不到 1 分鐘', d_m: '{m} 分鐘', d_hm: '{h} 小時 {m} 分鐘',
+      t_team: '組隊', t_role: '角色', r_write: '寫', r_review: '審', t_brand: '品牌', t_mode: '權限', t_persona: '人格', t_model: '模型', t_model_def: '品牌預設',
+      m_dgrs: '完全權限', m_work: '沙盒開發', m_safe: '討論研究', t_add: '加一位 AI', t_del: '拿掉', t_go: '同意,開始做', t_retry: '再開一次', t_rename: '再記一次',
+      t_none: '先加至少一位 AI', t_load_bad: '讀不到品牌或人格清單', t_reload: '再讀一次', t_no_brand: '現在沒有能開的品牌', t_no_persona: '還沒有人格可選',
+      t_done: '{ok} 位開好,{no} 位沒開', s_opening: '開啟中', s_finger: '等你按指紋(一位一次)', s_opened: '開好了,記錄中', s_named: '開好了',
+      s_not: '沒開', s_unnamed: '開好了,但沒記進這一項', n_finger: '指紋沒按、按了拒絕或逾時', n_brand: '這個品牌現在開不了(沒有、沒登入或額度用完)',
+      n_switch: '這台電腦還沒允許從頁面開完全權限的 AI', n_start: '建好了但沒跑起來,到工作區看它', n_stream: '收不到指紋結果(事件串流沒接上);重新整理再試',
+      n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -72,6 +84,13 @@
       p_idle: 'Not started', p_working: 'Working', p_waiting: 'Waiting', p_back: 'Waiting for the AI to come back', p_callback: 'Interrupted, waiting for you to call it back: restart it from the workspace and it goes on from this step',
       p_off: 'Paused (the plugin is off)', p_res: 'Waiting for resources', p_unknown: 'A state from a newer AIB', p_cell: 'At step “{cell}”', p_nocell: 'Not at any step yet',
       p_spent: '{t} spent', p_est: ' (partly estimated)', p_since: 'since {at}', p_bad: "Cannot read this task's progress", d_lt1: 'under 1 min', d_m: '{m} min', d_hm: '{h} h {m} min',
+      t_team: 'Team', t_role: 'Role', r_write: 'Write', r_review: 'Review', t_brand: 'Brand', t_mode: 'Permission', t_persona: 'Persona', t_model: 'Model', t_model_def: 'Brand default',
+      m_dgrs: 'Full permission', m_work: 'Sandbox dev', m_safe: 'Discuss & research', t_add: 'Add an AI', t_del: 'Remove', t_go: 'Agree, start', t_retry: 'Open again', t_rename: 'Record again',
+      t_none: 'Add at least one AI first', t_load_bad: 'Cannot read the brand or persona list', t_reload: 'Read again', t_no_brand: 'No brand can be opened now', t_no_persona: 'No persona to pick yet',
+      t_done: '{ok} opened, {no} not opened', s_opening: 'Opening', s_finger: 'Waiting for your fingerprint (one per AI)', s_opened: 'Opened, recording', s_named: 'Opened',
+      s_not: 'Not opened', s_unnamed: 'Opened, but not recorded on this item', n_finger: 'The fingerprint was not given, was declined or timed out', n_brand: 'This brand cannot open now (missing, not signed in or out of quota)',
+      n_switch: 'This computer does not yet allow a full-permission AI to be opened from the page', n_start: 'Made but not running; check it in the workspace', n_stream: 'The fingerprint result did not arrive (the event stream is not connected); reload and try again',
+      n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -99,6 +118,13 @@
       p_idle: '未着手', p_working: '作業中', p_waiting: '待機中', p_back: 'AI の復帰待ち', p_callback: '中断、呼び戻し待ち:ワークスペースから再起動すると、このステップから続けます',
       p_off: '一時停止中(拡張がオフ)', p_res: 'リソース待ち', p_unknown: '新しい AIB の状態', p_cell: 'ステップ「{cell}」', p_nocell: 'まだどのステップにも入っていません',
       p_spent: '{t} 経過', p_est: '(推定を含む)', p_since: '{at} から', p_bad: 'このタスクの進捗を読み込めません', d_lt1: '1 分未満', d_m: '{m} 分', d_hm: '{h} 時間 {m} 分',
+      t_team: 'チーム編成', t_role: '役割', r_write: '書く', r_review: 'レビュー', t_brand: 'ブランド', t_mode: '権限', t_persona: 'ペルソナ', t_model: 'モデル', t_model_def: 'ブランドの既定',
+      m_dgrs: 'フル権限', m_work: 'サンドボックス開発', m_safe: '議論・調査', t_add: 'AI を一人追加', t_del: '外す', t_go: '同意して開始', t_retry: 'もう一度開く', t_rename: 'もう一度記録',
+      t_none: '先に AI を一人以上追加してください', t_load_bad: 'ブランドまたはペルソナの一覧を読み込めません', t_reload: '読み直す', t_no_brand: '今開けるブランドがありません', t_no_persona: '選べるペルソナがまだありません',
+      t_done: '{ok} 人を開きました、{no} 人は開いていません', s_opening: '開いています', s_finger: '指紋待ち(一人に一回)', s_opened: '開きました。記録中', s_named: '開きました',
+      s_not: '開いていません', s_unnamed: '開きましたが、この項目に記録されていません', n_finger: '指紋が押されなかった、拒否された、または時間切れです', n_brand: 'このブランドは今開けません(ない、サインインしていない、または上限)',
+      n_switch: 'このコンピューターはまだページからフル権限の AI を開くことを許可していません', n_start: '作成されましたが動いていません。ワークスペースで確認してください', n_stream: '指紋の結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
+      n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -126,6 +152,13 @@
       p_idle: '시작 전', p_working: '작업 중', p_waiting: '대기 중', p_back: 'AI가 돌아오기를 기다리는 중', p_callback: '중단됨, 다시 불러 주기를 기다림: 워크스페이스에서 다시 시작하면 이 단계부터 이어서 합니다',
       p_off: '일시 중지(플러그인 꺼짐)', p_res: '리소스 대기', p_unknown: '새 버전 AIB의 상태', p_cell: '「{cell}」 단계', p_nocell: '아직 어느 단계에도 없음',
       p_spent: '{t} 걸림', p_est: '(추정 포함)', p_since: '{at}부터', p_bad: '이 작업의 진행을 읽을 수 없습니다', d_lt1: '1분 미만', d_m: '{m}분', d_hm: '{h}시간 {m}분',
+      t_team: '팀 구성', t_role: '역할', r_write: '작성', r_review: '검토', t_brand: '브랜드', t_mode: '권한', t_persona: '페르소나', t_model: '모델', t_model_def: '브랜드 기본값',
+      m_dgrs: '전체 권한', m_work: '샌드박스 개발', m_safe: '토론·조사', t_add: 'AI 한 명 추가', t_del: '빼기', t_go: '동의, 시작', t_retry: '다시 열기', t_rename: '다시 기록',
+      t_none: '먼저 AI를 한 명 이상 추가하세요', t_load_bad: '브랜드나 페르소나 목록을 읽을 수 없습니다', t_reload: '다시 읽기', t_no_brand: '지금 열 수 있는 브랜드가 없습니다', t_no_persona: '아직 고를 페르소나가 없습니다',
+      t_done: '{ok}명 열림, {no}명 안 열림', s_opening: '여는 중', s_finger: '지문 대기 중(한 명에 한 번)', s_opened: '열림, 기록 중', s_named: '열림',
+      s_not: '안 열림', s_unnamed: '열렸지만 이 항목에 기록되지 않음', n_finger: '지문을 누르지 않았거나 거절했거나 시간이 지났습니다', n_brand: '이 브랜드는 지금 열 수 없습니다(없음, 로그인 안 됨, 한도 초과)',
+      n_switch: '이 컴퓨터는 아직 페이지에서 전체 권한 AI를 여는 것을 허용하지 않습니다', n_start: '만들어졌지만 실행되지 않았습니다. 워크스페이스에서 확인하세요', n_stream: '지문 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
+      n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -266,7 +299,7 @@
   // ── 專案裡的樹:手填小項目、任務、子任務與怎麼試(甲段其餘 §A,5.1.4)──
   let openId = '', openName = '', tree = null, drawnTree = null, treeBusy = false, treeAgain = false;
   // 畫面上開著的:展開「怎麼試」的那一項、正在寫「先不做」原因的那一項、「加在這下面」的那一項(空字串:沒有 / 最上層)
-  const ui = { lines: '', skip: '', under: '' };
+  const ui = { lines: '', skip: '', under: '', team: '' };
   const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function btn(text, fn, cls) { const b = el('button', 'k' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; }
@@ -278,7 +311,7 @@
 
   function openProject(p) {
     openId = String(p.id || ''); openName = String(p.name || '');
-    ui.lines = ''; ui.skip = ''; ui.under = '';
+    ui.lines = ''; ui.skip = ''; ui.under = ''; if (!TEAM.running) ui.team = '';
     tree = null; drawnTree = null; treeSay('');
     PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
     loadTree();
@@ -409,8 +442,10 @@
     bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; drawTree(); }));
     if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; drawTree(); }));
     if (it.level < 3) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
+    if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
     li.appendChild(bar);
     if (ui.skip === it.id) li.appendChild(skipBox(it));
+    if (ui.team === it.id) li.appendChild(teamBox(it));
     if (ui.lines === it.id) li.appendChild(linesBox(it));
     const sub = kids(it.id);
     if (sub.length) {
@@ -422,7 +457,7 @@
   }
 
   function drawTree() {
-    const sig = JSON.stringify([openId, tree, ui]);
+    const sig = JSON.stringify([openId, tree, ui, TEAM.rows, TEAM.note, !!TEAM.brands, TEAM.fail]);
     if (document.hidden || sig === drawnTree || !tree) return; // 藏起來不畫;一樣不動
     drawnTree = sig;
     drawn = null;
@@ -512,6 +547,152 @@
   const progEvent = (blk) => !!openId && /^data:/m.test(blk) && (EV_PROG.some((t) => blk.includes('"type":"' + t + '"') && blk.includes('"project_id":"' + openId + '"')) || EV_BACK.some((t) => blk.includes('"type":"' + t + '"')));
   // ── 進度完 ──
 
+  // ── 組隊(甲段其餘 做法 r2 §D,5.2.3):選好誰寫、誰審,本人按「同意,開始做」才開;按下去只排隊,不要指紋 ──
+  //   一位一位開(act seat_open,工作區開 AI 的同一條;完全權限的那位 AIB 自己跳指紋窗,一位一次、不合併),等 owner.answer 事件,不輪詢;
+  //   開不成的標「沒開」、其他照開、不整批撤回;開好的才用 dev_flow_item_assign 記進這一項(誰設的 = 本人這一頁)。
+  const TEAM_MODES = ['dgrs', 'work', 'safe']; // 頁面這裡開的三種權限(管主機、管網站要另外的欄,不在這裡)
+  const TEAM_WAIT_MS = 900000; // 一張指紋單最多等 15 分(AIB 的單先到期就先收到 owner.answer)
+  const OWNER_ANSWER = 'owner.answer'; // owner_ok.rs OWNER_ANSWER
+  const TEAM = { item: '', rows: [], brands: null, personas: null, loading: false, fail: false, running: false, note: '', said: {}, waits: {} };
+  const T_BRAND = ['provider', 'provider_unsupported', 'mode', 'provider_mode_unsupported', 'not_logged_in', 'accounts_all_limited', 'preview_no_dgrs'];
+  const T_FINGER = ['owner_check_not_approved', 'owner_check_unavailable', 'denied', 'expired', 'pair_touch_busy', 'pair_touch_cooling', 'pair_touch_limited'];
+  function teamDraw() { drawnTree = null; drawTree(); }
+  function teamBrand(id) { return (TEAM.brands || []).find((b) => b.id === id) || null; }
+  function teamPick(role) {
+    const b = (TEAM.brands || [])[0] || { id: '', modes: [] };
+    const want = role === 'write' ? 'dgrs' : 'safe';
+    return { role, brand: b.id, mode: b.modes.includes(want) ? want : b.modes[0] || '', persona: ((TEAM.personas || [])[0] || {}).uid || '', model: '', state: '', why: '', seat: '', key: '', nameKey: '' };
+  }
+  async function teamLoad() {
+    if (TEAM.loading) return;
+    TEAM.loading = true; TEAM.fail = false;
+    try {
+      const v = await call('GET', '/api/v1/version'), p = await call('GET', '/api/v1/personas');
+      const pv = v.ok && v.body && v.body.capabilities && Array.isArray(v.body.capabilities.providers) ? v.body.capabilities.providers : null;
+      const pp = p.ok && p.body ? (Array.isArray(p.body.personas) ? p.body.personas : Array.isArray(p.body) ? p.body : null) : null;
+      if (!pv || !pp) { TEAM.fail = true; return; }
+      TEAM.brands = pv.filter((b) => b && typeof b.id === 'string' && b.open !== false && Array.isArray(b.modes) && b.modes.some((m) => TEAM_MODES.includes(m)))
+        .map((b) => ({ id: b.id, modes: TEAM_MODES.filter((m) => b.modes.includes(m)), models: (Array.isArray(b.models) ? b.models : []).map((m) => (m && typeof m.id === 'string' ? m.id : typeof m === 'string' ? m : '')).filter(Boolean) }));
+      TEAM.personas = pp.filter((x) => x && typeof x.uid === 'string').map((x) => ({ uid: x.uid, name: String(x.display_name || x.name || x.uid) }));
+    } finally { TEAM.loading = false; teamDraw(); }
+  }
+  function teamSelect(label, value, opts, set) {
+    const sel = el('select', 'dfsel');
+    sel.setAttribute('aria-label', label);
+    for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; if (v === value) o.selected = true; sel.appendChild(o); }
+    sel.disabled = TEAM.running;
+    sel.addEventListener('change', () => { set(sel.value); teamDraw(); });
+    return sel;
+  }
+  function teamRow(r, i) {
+    const row = el('div', 'dfln');
+    const per = (TEAM.personas || []).find((x) => x.uid === r.persona);
+    if (r.state) {
+      row.appendChild(el('span', 'dflv', W[r.role === 'write' ? 'r_write' : 'r_review']));
+      row.appendChild(el('span', 'dfnm', [r.brand, W['m_' + r.mode] || '', per ? per.name : '', r.model].filter(Boolean).join(' · ')));
+      row.appendChild(el('span', 'dfst' + (r.state === 'not' || r.state === 'unnamed' ? ' bad' : ''), W['s_' + r.state] || ''));
+      if (r.why) row.appendChild(el('span', 'dfat', W['n_' + r.why] || W.n_other));
+      if (r.state === 'not' && !TEAM.running) row.appendChild(btn(W.t_retry, () => { r.state = ''; r.why = ''; teamDraw(); }));
+      if (r.state === 'unnamed' && !TEAM.running) row.appendChild(btn(W.t_rename, async () => { TEAM.running = true; try { await teamName(TEAM.item, r); } finally { TEAM.running = false; teamDraw(); } }));
+      return row;
+    }
+    const b = teamBrand(r.brand);
+    row.appendChild(teamSelect(W.t_role, r.role, [['write', W.r_write], ['review', W.r_review]], (v) => { r.role = v; }));
+    row.appendChild(teamSelect(W.t_brand, r.brand, (TEAM.brands || []).map((x) => [x.id, x.id]), (v) => { const nb = teamBrand(v); r.brand = v; r.model = ''; if (nb && !nb.modes.includes(r.mode)) r.mode = nb.modes[0] || ''; }));
+    row.appendChild(teamSelect(W.t_mode, r.mode, (b ? b.modes : []).map((m) => [m, W['m_' + m]]), (v) => { r.mode = v; }));
+    row.appendChild(teamSelect(W.t_persona, r.persona, (TEAM.personas || []).map((x) => [x.uid, x.name]), (v) => { r.persona = v; }));
+    row.appendChild(teamSelect(W.t_model, r.model, [['', W.t_model_def]].concat((b ? b.models : []).map((m) => [m, m])), (v) => { r.model = v; }));
+    const del = btn(W.t_del, () => { TEAM.rows.splice(i, 1); teamDraw(); }); del.disabled = TEAM.running; row.appendChild(del);
+    return row;
+  }
+  function teamBox(it) {
+    const box = el('div', 'dflines');
+    if (TEAM.item !== it.id && !TEAM.running) { TEAM.item = it.id; TEAM.rows = []; TEAM.note = ''; }
+    if (TEAM.fail) { box.appendChild(el('span', 'dfat', W.t_load_bad)); box.appendChild(btn(W.t_reload, () => { TEAM.fail = false; teamDraw(); })); return box; }
+    if (!TEAM.brands || !TEAM.personas) { box.appendChild(el('span', 'dfat', W.loading)); teamLoad(); return box; }
+    if (!TEAM.brands.length) box.appendChild(el('span', 'dfat', W.t_no_brand));
+    else if (!TEAM.personas.length) box.appendChild(el('span', 'dfat', W.t_no_persona));
+    TEAM.rows.forEach((r, i) => box.appendChild(teamRow(r, i)));
+    const bar = el('div', 'dfbtns');
+    const add = btn(W.t_add, () => { TEAM.rows.push(teamPick(TEAM.rows.some((r) => r.role === 'write') ? 'review' : 'write')); teamDraw(); });
+    add.disabled = TEAM.running || !TEAM.brands.length || !TEAM.personas.length; bar.appendChild(add);
+    const go = btn(W.t_go, () => teamStart(it.id), 'g'); go.disabled = TEAM.running; bar.appendChild(go);
+    box.appendChild(bar);
+    if (TEAM.note) box.appendChild(el('span', 'dfat', TEAM.note));
+    return box;
+  }
+  // 串流的一塊:owner.answer 記下單號和結果(只有單號、結果,不讀別的),在等那一張的就叫醒
+  function ownerSaid(blk) {
+    if (!/^data:/m.test(blk) || !blk.includes('"type":"' + OWNER_ANSWER + '"')) return;
+    let v = null;
+    try { v = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('\n')); } catch (e) { return; }
+    const p = v && v.payload && typeof v.payload === 'object' ? v.payload : {};
+    const ticket = typeof p.ticket === 'string' ? p.ticket : '', said = typeof p.outcome === 'string' ? p.outcome : '';
+    if (!ticket) return;
+    const kept = Object.keys(TEAM.said);
+    if (kept.length >= 50) delete TEAM.said[kept[0]];
+    TEAM.said[ticket] = said;
+    if (TEAM.waits[ticket]) TEAM.waits[ticket](said);
+  }
+  // 等這一張指紋單的結果:事件先到就直接用;串流沒接上就不等(不輪詢)
+  function ownerAnswer(ticket) {
+    if (Object.prototype.hasOwnProperty.call(TEAM.said, ticket)) return Promise.resolve(TEAM.said[ticket]);
+    if (PUSH.off) return Promise.resolve('no_stream');
+    return new Promise((done) => {
+      const t = setTimeout(() => { delete TEAM.waits[ticket]; done('timeout'); }, TEAM_WAIT_MS);
+      TEAM.waits[ticket] = (said) => { clearTimeout(t); delete TEAM.waits[ticket]; done(said); };
+    });
+  }
+  function teamNot(r, why) { r.state = 'not'; r.why = why; if (why !== 'net') r.key = ''; }
+  function teamWhy(a) {
+    if (a.code === 'offline') return 'net';
+    const w = String((a.body && a.body.reason) || a.code || '');
+    if (w === 'dgrs_needs_switch') return 'switch';
+    if (T_BRAND.includes(w)) return 'brand';
+    if (T_FINGER.includes(w)) return 'finger';
+    return 'other';
+  }
+  // 開一位:走工作區開 AI 的同一條;202 = 要本人指紋(這一位自己的一張單),等到 owner.answer 是 approved 才帶單重送同一把鑰匙
+  async function teamOpen(r) {
+    if (!r.key) r.key = newKey();
+    const body = { type: 'seat_open', provider: r.brand, mode: r.mode, persona_uid: r.persona, idem_key: r.key };
+    if (r.model) body.model = r.model;
+    let a = await call('POST', '/api/v1/act', body);
+    if (a.status === 202 && a.body && typeof a.body.ticket === 'string') {
+      r.state = 'finger'; teamDraw();
+      const said = await ownerAnswer(a.body.ticket);
+      if (said !== 'approved') return teamNot(r, said === 'no_stream' ? 'stream' : 'finger');
+      a = await call('POST', '/api/v1/act', Object.assign({}, body, { ticket: a.body.ticket }));
+    }
+    const s = a.ok && a.body && a.body.seat && typeof a.body.seat === 'object' ? a.body.seat : null;
+    const id = s && typeof s.seat_id === 'string' ? s.seat_id : '';
+    if (id && !a.body.session_error) { r.state = 'opened'; r.seat = id; r.why = ''; return; }
+    teamNot(r, id ? 'start' : teamWhy(a));
+  }
+  // 記進這一項:開好的那一位、選的角色;連不上留同一把鑰匙
+  async function teamName(item, r) {
+    if (!r.nameKey) r.nameKey = newKey();
+    const a = await call('POST', '/api/v1/act', { type: 'dev_flow_item_assign', item, role: r.role, seat: r.seat, idem_key: r.nameKey });
+    if (a.ok) { r.state = 'named'; r.why = ''; return; }
+    if (a.code !== 'offline') r.nameKey = '';
+    r.state = 'unnamed'; r.why = a.code === 'offline' ? 'net' : 'other';
+  }
+  async function teamStart(item) {
+    if (TEAM.running) return;
+    const queue = TEAM.rows.filter((r) => !r.state);
+    if (!queue.length) { TEAM.note = W.t_none; return teamDraw(); }
+    TEAM.running = true; TEAM.note = '';
+    try {
+      for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); teamDraw(); }
+      for (const r of queue.filter((x) => x.state === 'opened')) await teamName(item, r);
+    } finally { TEAM.running = false; }
+    const named = queue.filter((r) => r.state === 'named' || r.state === 'unnamed').length;
+    TEAM.note = fill(W.t_done, { ok: named, no: queue.length - named });
+    teamDraw();
+    loadTree();
+  }
+  // ── 組隊完 ──
+
   // ── 事件串流(同 ws.js pushLoop:fetch 讀,要帶憑證,不用 EventSource)──
   const PUSH = { last: '', fails: 0, up: false, off: false, t: 0 };
   function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } // 一串事件只讀一次
@@ -538,6 +719,7 @@
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk) && blk.includes('"type":"' + EV_CREATED + '"')) poke();
           if (progEvent(blk)) pokeProg();
+          ownerSaid(blk);
         }
       }
     } catch (e) { /* 斷線:下面重連 */ }

@@ -40,6 +40,17 @@
 //! 3.1 r2's 「同一行」 is this number). All page only. `GET /api/v1/dev-flow/projects/{id}/items`
 //! reads the tree with its tree_rev. Answers carry codes and numbers only; the page has the
 //! words (R22).
+//!
+//! **The team opened after 同意** (FLOW 甲段其餘 做法 r2 §D, 5.2.3; 18992 r1 核過 with N2): the
+//! person presses 「同意,開始做」 on the page, which only queues; the page then opens each chosen
+//! seat in turn through the one opener there is (`seat_open`, the checks of
+//! `POST /api/v1/seats/open`; a dgrs seat asks the person's fingerprint, one window a seat, never
+//! one for all), and names each seat that opened with `dev_flow_item_assign`. One not opened is
+//! 沒開 on the page; the others still open and nothing is taken back. So `item_roles` is written
+//! by the act the person starts from the page, `set_by` the person's page; aibd never names a
+//! seat on its own, and a seat's token is 403 `page_only` here as on `seats/open` (guard). The
+//! page's word that a seat opened is not taken (R25): a seat named to a role is one the main
+//! database has and has not archived ([`seat_named_ok`]); taking one off needs no seat.
 
 use crate::api::AppState;
 use crate::dev_flow::{
@@ -1151,6 +1162,24 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
     wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
 }
 
+/// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not
+/// archived, whatever the page says it opened; 409 `seat_not_open` else, nothing written and
+/// nothing kept under the key (a refusal of the moment).
+fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
+    match store.seat(seat) {
+        Ok(Some(s)) if s.state != aib_store::ARCHIVED => Ok(()),
+        Ok(_) => Err(Refused::new(
+            StatusCode::CONFLICT,
+            "seat_not_open",
+            "no such seat, or it is archived: a role names a seat that is open",
+        )),
+        Err(e) => {
+            tracing::warn!(error = %e, "seats not read");
+            Err(not_finished())
+        }
+    }
+}
+
 fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
     let b: AssignBody = parse(body, ASSIGN_TAKES)?;
@@ -1160,6 +1189,9 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     };
     if !id_ok(&b.item) || !seat_ok(&b.seat) {
         return Err(bad("invalid_request", "item is an id, seat a seat's id"));
+    }
+    if !b.cancel {
+        seat_named_ok(cx.store, &b.seat)?;
     }
     let r = NewRole {
         id: fresh.id,
@@ -1541,6 +1573,9 @@ mod tests {
             busy: AtomicUsize::new(busy),
         });
         let owner = Owner::new(says.clone(), gate, crate::owner_ok::unix_now).dry_by(|| false);
+        for s in [A, B, C, D] {
+            seat_in(&store, s);
+        }
         Here {
             db,
             store,
@@ -1640,6 +1675,30 @@ mod tests {
 
     fn text(v: &Value) -> String {
         v.as_str().expect("reason: not_text").to_owned()
+    }
+
+    /// A seat in the main database as an open writes it (甲段其餘 §D, R25: a role names one).
+    fn seat_in(store: &Store, id: &str) {
+        let seat = aib_store::Seat {
+            seat_id: id.to_owned(),
+            name: id.to_owned(),
+            state: "CREATED".to_owned(),
+            revision: 1,
+            created_at: AT.to_owned(),
+            updated_at: AT.to_owned(),
+        };
+        let event = aib_store::NewEvent {
+            event_id: format!("ev_{id}"),
+            aggregate_type: "seat".to_owned(),
+            aggregate_id: id.to_owned(),
+            sequence: 1,
+            event_type: "seat.created".to_owned(),
+            correlation_id: None,
+            occurred_at: AT.to_owned(),
+            payload: json!({}),
+        };
+        let made = store.create_seat(seat, event, None, 201, json!({}));
+        assert!(made.is_ok(), "reason: seat_not_made {id}");
     }
 
     fn ok(s: Said) -> Value {
@@ -2634,5 +2693,87 @@ mod tests {
             code(&missing),
             (StatusCode::NOT_FOUND, "not_found".to_owned())
         );
+    }
+
+    /// 甲段其餘 §D 1: Two seats chosen and both opened (each its own window on the page): each
+    /// is named on the item, two rows, `set_by` the person's page and never the seat or aibd.
+    #[test]
+    fn a_team_of_two_opened_is_named_with_the_person_as_setter() {
+        let h = here();
+        let p = h.project();
+        let item = id_of(h.page(&add(&p, "team", "t1")));
+        let (w, r) = ("seat_w9", "seat_r9");
+        seat_in(&h.store, w);
+        seat_in(&h.store, r);
+        let one = ok(h.page(&assign(&item, "write", w, "tw")));
+        let two = ok(h.page(&assign(&item, "review", r, "tr")));
+        for (v, seat) in [(&one, w), (&two, r)] {
+            assert_eq!(v["role"]["set_by"], PAGE, "reason: setter_not_the_person");
+            assert_eq!(v["role"]["seat"], seat);
+            assert_eq!(v["role"]["active"], true);
+        }
+        assert_eq!(h.db.seats(&item, Role::Write).expect("w"), vec![w.to_owned()]);
+        assert_eq!(h.db.seats(&item, Role::Review).expect("r"), vec![r.to_owned()]);
+    }
+
+    /// 甲段其餘 §D 2 (R25): A seat whose window was cancelled was never opened: naming it is 409
+    /// `seat_not_open` and writes nothing, the one opened is named; an archived seat is not open
+    /// either; taking a seat off needs no open seat.
+    #[test]
+    fn a_seat_not_opened_is_not_named_and_the_other_still_is() {
+        let h = here();
+        let p = h.project();
+        let item = id_of(h.page(&add(&p, "team", "t1")));
+        let opened = "seat_w8";
+        seat_in(&h.store, opened);
+        let never = h.page(&assign(&item, "review", "seat_never1", "tn"));
+        assert_eq!(
+            code(&never),
+            (StatusCode::CONFLICT, "seat_not_open".to_owned()),
+            "reason: a_seat_not_opened_named"
+        );
+        ok(h.page(&assign(&item, "write", opened, "tw")));
+        assert_eq!(h.db.seats(&item, Role::Write).expect("w"), vec![opened.to_owned()]);
+        assert!(h.db.seats(&item, Role::Review).expect("r").is_empty());
+        let gone = "seat_gone1";
+        seat_in(&h.store, gone);
+        let archived = h.store.archive_seat(gone, "ev_arch1".to_owned(), AT.to_owned(), "t");
+        assert!(
+            matches!(archived, Ok(aib_store::SeatArchive::Archived { .. })),
+            "reason: not_archived"
+        );
+        let late = h.page(&assign(&item, "review", gone, "tg"));
+        assert_eq!(
+            code(&late),
+            (StatusCode::CONFLICT, "seat_not_open".to_owned()),
+            "reason: an_archived_seat_named"
+        );
+        assert!(h.db.seats(&item, Role::Review).expect("r").is_empty());
+        let mut off = assign(&item, "write", opened, "toff");
+        off["cancel"] = json!(true);
+        let shut = h.store.archive_seat(opened, "ev_arch2".to_owned(), AT.to_owned(), "t");
+        assert!(
+            matches!(shut, Ok(aib_store::SeatArchive::Archived { .. })),
+            "reason: not_archived"
+        );
+        ok(h.page(&off));
+        assert!(h.db.seats(&item, Role::Write).expect("w").is_empty());
+    }
+
+    /// 甲段其餘 §D 3: A seat's token names no seat (its own or another): 403 `page_only`, no row.
+    #[test]
+    fn a_seat_token_names_no_team() {
+        let h = here();
+        let p = h.project();
+        let item = id_of(h.page(&add(&p, "team", "t1")));
+        for (seat, named) in [(A, A), (A, B)] {
+            let got = h.seat(seat, &assign(&item, "write", named, "ts"));
+            assert_eq!(
+                code(&got),
+                (StatusCode::FORBIDDEN, "page_only".to_owned()),
+                "reason: a_seat_named_one"
+            );
+        }
+        assert!(h.db.seats(&item, Role::Write).expect("w").is_empty());
     }
 }
