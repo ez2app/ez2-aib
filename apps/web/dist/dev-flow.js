@@ -1066,7 +1066,7 @@
     return true;
   }
   async function loadSide() {
-    if (document.hidden || !openId) return; // 藏起來不讀不畫
+    if (document.hidden || !openId) return; // 藏起來不讀不畫(左邊的樹)
     if (SIDE.busy) { SIDE.again = true; return; }
     SIDE.busy = true;
     try {

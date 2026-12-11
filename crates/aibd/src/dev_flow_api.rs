@@ -1975,7 +1975,7 @@ const TASK_ACCEPT_TAKES: &str = "type, proposal, rev, ticket, idem_key";
 /// direction character. It is an AI's text: the page shows it as plain text only.
 fn why_ok(s: &str) -> bool {
     let n = s.chars().count();
-    let odd = |c: char| c.is_control() || aib_plugin::info::is_direction_control(c);
+    let odd = |c: char| aib_plugin::info::is_direction_control(c) || c.is_control();
     (1..=WHY_MAX).contains(&n) && s.trim() == s && !s.chars().any(odd)
 }
 
@@ -3317,10 +3317,12 @@ mod tests {
         }
         assert!(h.shown().is_empty() && h.verdicts(&item) == 0);
         for act in FlowAct::ALL {
-            let want = match act {
-                FlowAct::TicketFile => WhoMay::PageAndSeat,
-                FlowAct::TaskEstimate => WhoMay::SeatOnly,
-                _ => WhoMay::PageOnly,
+            let want = if act == FlowAct::TicketFile {
+                WhoMay::PageAndSeat
+            } else if act == FlowAct::TaskEstimate {
+                WhoMay::SeatOnly
+            } else {
+                WhoMay::PageOnly
             };
             assert_eq!(who_may(act), want, "reason: who_may {}", act.name());
         }
@@ -5645,5 +5647,27 @@ mod tests {
         assert_eq!(now[0]["waiting_total"], 2);
         let kinds = now[0]["waiting"].as_object().expect("reason: no_waiting");
         assert_eq!(kinds.len(), 2, "reason: a_kind_with_no_code_behind_it");
+    }
+
+    /// 3.3.6: a task in `lookback` that only waits there for its sibling to hand in (its
+    /// reviews not in, 合回 not lit) is not one the person is waited for to accept.
+    #[test]
+    fn a_task_waiting_for_its_sibling_is_no_acceptance_for_the_person() {
+        let h = here();
+        let p = h.project();
+        let small = id_of(h.page(&add(&p, "Fruit", "s")));
+        let one = id_of(h.page(&add_under(&p, &small, "Pear", "u1")));
+        let two = id_of(h.page(&add_under(&p, &small, "Plum", "u2")));
+        for (t, w) in [(&one, A), (&two, C)] {
+            ok(h.page(&assign(t, "write", w, &format!("w-{t}"))));
+            ok(h.page(&assign(t, "review", B, &format!("r-{t}"))));
+        }
+        ok(h.seat(A, &file(&one, "claim", "mine", "c1")));
+        ok(h.seat(C, &file(&two, "claim", "mine", "c2")));
+        ok(h.seat(A, &file(&one, "done", DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&one).as_deref(), Some(LOOKBACK));
+        let board = board_of(&h);
+        assert_eq!(board[0]["waiting"]["accept"], 0, "reason: sibling_wait");
+        assert_eq!(board[0]["tab"], "running");
     }
 }

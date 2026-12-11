@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# AI Dev Flow 3.3.1 / 3.3.5 / 3.3.6 (FLOW 乙段 3.3 做法-9ad07 r3 §1, §2, §6, §7, §8; 18992 r2, aeb5c
+# r3): the left tree and the board, crates/aibd/src/dev_flow_board.rs; 加一個任務, its acts in
+# crates/aibd/src/dev_flow_api.rs and its proposals and estimates at version 12 in
+# crates/aib-store/src/flow.rs; the page's left tree, folded view and all-projects tabs in
+# apps/web/dist/dev-flow.js and dev-flow.css. Each knife breaks one rule and must turn its own
+# test red (scripts/knife.py: BITES only when the named test is among the failed); each still
+# builds under RUSTFLAGS=-Dwarnings. Run from the repo root. Picked up by the crate-knives job
+# (job rust, the default), as knives-dev-flow-tree-9ad07.sh.
+set -euo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
+kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::; }
+kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+
+# ---- 3.3.5 加一個任務 (store, version 12) ----
+# DPT1 (§8) an upgrade that fails half way is kept: the file says 12 with half the tables
+ks '    migrate(&tx, at)?;' \
+   '    let _ = migrate(&tx, at);' \
+   an_upgrade_that_fails_half_way_leaves_the_old_version_and_no_new_table
+# DPT2 (§6 L5) an estimate of the words before they changed still schedules the task
+ks '            let Some(minutes) = shown.filter(|_| now.estimated()).map(|e| e.minutes) else {' \
+   '            let Some(minutes) = shown.map(|e| e.minutes) else {' \
+   a_proposal_becomes_a_task_only_when_accepted_with_an_estimate_of_its_words
+# DPT3 (§6) a seat not named to write the small item estimates its task
+ks '            if !seats_in(&tx, &now.parent, Role::Write)?.contains(&e.who) {' \
+   '            if false && !seats_in(&tx, &now.parent, Role::Write)?.contains(&e.who) {' \
+   a_proposal_becomes_a_task_only_when_accepted_with_an_estimate_of_its_words
+# DPT4 (§6) a task is proposed under a small item the person already accepted
+ks '    if done_in(c, &parent.id)? {' \
+   '    if false && done_in(c, &parent.id)? {' \
+   a_task_is_proposed_under_an_open_small_item_only
+
+# ---- 3.3.5 加一個任務 (acts) ----
+# DPT5 (§6 L5) 同意 with no estimate goes on to the window instead of 409 not_estimated
+ka '        return Some(FlowRefused::NotEstimated);' \
+   '        return None;' \
+   accepting_without_an_estimate_of_the_words_it_has_now_is_not_estimated
+# DPT6 (R29) a key the propose act does not take is dropped, not 400 unknown_field
+ka '    let b: ProposeBody = parse(body, PROPOSE_TAKES)?;' \
+   '    let b: ProposeBody = parse(&json!({ "type": body["type"], "parent": body["parent"], "proposal": body["proposal"], "rev": body["rev"], "name": body["name"], "how_to_test": body["how_to_test"], "idem_key": body["idem_key"] }), PROPOSE_TAKES)?;' \
+   accepting_without_an_estimate_of_the_words_it_has_now_is_not_estimated
+# DPT7 (R24) anything but a no from the window schedules the task: no window, a made-up ticket
+ka '    if matches!(said, WindowSaid::Approved) {' \
+   '    if !matches!(said, WindowSaid::Denied) {' \
+   a_task_is_never_accepted_without_the_owners_window
+
+# ---- 3.3.1 the left tree, 3.3.6 the board (reads) ----
+# DPT8 (§1) an item put aside is read as running
+kb '        if i.skip_at.is_some() {' \
+   '        if false && i.skip_at.is_some() {' \
+   the_tree_reads_each_item_once_under_its_parent_and_a_cancelled_one_is_not_running
+# DPT9 (§1) siblings come out last place first: not the order 5.1.4 reads
+kb '        stack.extend(kids(Some(i.id.as_str())).into_iter().rev());' \
+   '        stack.extend(kids(Some(i.id.as_str())).into_iter());' \
+   the_tree_reads_each_item_once_under_its_parent_and_a_cancelled_one_is_not_running
+# DPT10 (§2) 等你 is not first
+kb '        TAB_WAITING => 0,' \
+   '        TAB_WAITING => 9,' \
+   the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
+# DPT11 (§7) a kind with no code behind it is a key with 0
+kb '    v["waiting"] = json!({ "accept": accept, "agree": agree });' \
+   '    v["waiting"] = json!({ "accept": accept, "agree": agree, "resource": 0 });' \
+   the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
+# DPT12 (§2) a proposal not estimated yet waits for the person's 同意
+kb '        .filter(|q| q.accepted.is_none() && q.estimated())' \
+   '        .filter(|q| q.accepted.is_none())' \
+   the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
+# DPT13 (§2) a project all put aside is not in 取消
+kb '    let cancelled = !top.is_empty() && top.iter().all(|r| r.state == STATE_CANCELLED);' \
+   '    let cancelled = false;' \
+   the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
+# DPT14 (§2) a task in lookback waiting for its sibling is counted 等驗收
+kb '    if review["lit"] != json!(true) {' \
+   '    if false && review["lit"] != json!(true) {' \
+   a_task_waiting_for_its_sibling_is_no_acceptance_for_the_person
+
+# ---- the page (apps/web/test/ws-static.test.cjs, devflow_side_* / devflow_mini_* / devflow_board_*) ----
+# DPT15 the tab's count is every row, not the rows the tab shows
+kp "const n = rows.filter((r) => r.state === tab).length;" "const n = rows.length;"
+# DPT16 the folded view draws a dot for a row put aside
+kp "if (r.state === 'cancelled') continue;" ""
+# DPT17 Tab to a dot shows no name or progress
+kp "d.addEventListener('focus', () => popShow(r, d));" ""
+# DPT18 Esc leaves the popover up
+kp "else if (SIDE.pop) popHide();" ""
+# DPT19 a row clicked sends no card request
+kp "await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(r.id) + '/card');" ""
+# DPT20 what is kept in localStorage holds the items' names
+kp "open: Object.keys(SIDE.open).filter((k) => SIDE.open[k]).slice(0, 500)" \
+   "open: sideRows().map((r) => r.id + ' ' + r.name)"
+# DPT21 (R24) a no from the window sends 同意 again with the ticket
+kp "if (said !== 'approved') { delete ADD.keys[keyOf];" "if (false) { delete ADD.keys[keyOf];"
+# DPT22 同意 is offered before the AI estimated
+kp "if (q.estimated && !q.item) {" "if (!q.item) {"
+# DPT23 the board's tab count is every project
+kp "const n = all.filter((p) => p.tab === tab).length;" "const n = all.length;"
+# DPT24 the board is read again on events while a project is open
+kp "const boardEvent = (blk) => !openId && " "const boardEvent = (blk) => "
+# DPT25 the folded view is not 40px
+python3 -I scripts/knife.py apps/web/dist/dev-flow.css \
+   '.dfside.fold{width:40px}' \
+   '.dfside.fold{width:48px}' \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+
+# DPT0 the control: a change to a comment only must leave every test these knives use green (R18)
+python3 -I - crates/aibd/src/dev_flow_board.rs crates/aib-store/src/flow.rs apps/web/dist/dev-flow.js <<'PY'
+import subprocess, sys
+board, store, page = sys.argv[1], sys.argv[2], sys.argv[3]
+marks = [(board, "/// Whether `item` sits somewhere under `top`."),
+         (store, "/// A project's proposals at their latest revs, in the order first proposed."),
+         (page, "  // 收起來的小樹:一圈(專案完成度)+ 一列一點")]
+origs = {}
+for f, old in marks:
+    origs[f] = open(f, encoding="utf-8").read()
+    if origs[f].count(old) != 1:
+        print("KNIFE DPT0 control: pattern not found once; nothing changed"); sys.exit(2)
+runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
+         "test dev_flow_api::tests::", 40),
+        (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
+         "test flow::tests::", 40),
+        (["cargo", "test", "-p", "aibd", "--locked", "--test", "page_static",
+          "the_page_is_checked_without_a_browser"],
+         "test the_page_is_checked_without_a_browser", 1)]
+ok = True
+try:
+    for f, old in marks:
+        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
+    for cmd, prefix, least in runs:
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
+        good = p.returncode == 0 and ran >= least
+        print(f"KNIFE DPT0 control {' '.join(cmd[3:])}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
+        ok = ok and good
+finally:
+    for f, _ in marks:
+        open(f, "w", encoding="utf-8").write(origs[f])
+sys.exit(0 if ok else 1)
+PY
