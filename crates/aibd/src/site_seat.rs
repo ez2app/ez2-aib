@@ -1387,7 +1387,7 @@ fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
                 rows_out = ran.out.len(),
                 "site seat: the entry's list of sites did not read"
             );
-            Err(MAP_UNREAD)
+            Err(MAP_UNREAD) // the page reads one word, whatever the reason
         }
     }
 }

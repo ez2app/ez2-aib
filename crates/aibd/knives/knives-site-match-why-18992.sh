@@ -21,6 +21,6 @@ mw '            .ok_or(Miss::Unread(Unread::OddSite, Some(i)))?;' \
    '            .ok_or(Miss::Unread(Unread::OddSite, None))?; // knife' \
    why_the_entrys_list_did_not_read_is_told_apart
 # the page given the log's word instead of site_match_unread
-mw '            Err(MAP_UNREAD)' \
+mw '            Err(MAP_UNREAD) // the page reads one word, whatever the reason' \
    '            Err(why.word()) // knife' \
    why_the_entrys_list_did_not_read_is_told_apart
