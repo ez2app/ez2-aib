@@ -148,7 +148,7 @@ python3 -I scripts/knife.py crates/aib-cloud-host/src/customercmd.rs '    if mem
   --expect-fail stopentry::tests::the_key_file_says_what_is_still_open \
   -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host stopentry::tests::the_key_file_says_what_is_still_open
 # OF3 another member's lines at the tenant are taken for theirs
-e '                Some(_) => continue,' '                Some(_) => true, // knife' a_members_lines_are_found
+e '                Some(_) => continue,' '                Some(_) => Some(member.to_owned()), // knife' a_members_lines_are_found
 # OF4 stop computer does not pass on what the key file still lets in
 python3 -I scripts/knife.py crates/aib-cloud-host/src/stopline.rs '                        open_rc = rc;' '                        open_rc = rc.min(0); // knife' \
   --expect-fail sshkeycmd::tests::a_stopped_computer_says_what_the_key_file_still_lets_in \

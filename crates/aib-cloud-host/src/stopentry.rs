@@ -480,7 +480,8 @@ mod tests {
             "reason: stopped_member_not_open"
         );
         let mut old = File::default();
-        old.members.push(("t-aaa".into(), String::new(), fp(C), false));
+        old.members
+            .push(("t-aaa".into(), String::new(), fp(C), false));
         let (open, rc) = open_in_file(&old, Some(&none), "t-aaa", "m-01");
         assert_eq!((open.len(), rc), (1, 4), "reason: old_line_not_0");
         assert_eq!(open[0]["member_unread"], json!(true));
@@ -488,7 +489,9 @@ mod tests {
         let (open, rc) = open_in_file(&old, Some(&member), "t-aaa", "m-01");
         assert_eq!((open.len(), rc), (1, 4), "reason: member_old_open");
         let mut keyless = File::default();
-        keyless.members.push(("t-aaa".into(), "m-01".into(), fp(A), false));
+        keyless
+            .members
+            .push(("t-aaa".into(), "m-01".into(), fp(A), false));
         let (open, rc) = open_in_file(&keyless, Some(&a_gone), "t-aaa", "m-01");
         assert_eq!((open.len(), rc), (1, 4), "reason: keyless_open");
         assert_eq!(open[0]["key_unread"], json!(true));
