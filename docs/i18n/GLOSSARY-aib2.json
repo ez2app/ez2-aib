@@ -579,6 +579,105 @@
       "date": "2026-12-11",
       "status": "pending_andy",
       "scope_note": "兩位審過、頭碼沒變才出現的按鈕;只合進本機分支，不推(3.1 §5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.state_resource",
+      "zh-TW": "等資源",
+      "en": "Waiting for resources",
+      "ja": "リソース待ち",
+      "ko": "리소스 대기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "任務等資源(磁碟空間等)的狀態;甲段其餘 §C。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.state_act",
+      "zh-TW": "等 AI 動作",
+      "en": "Waiting for the AI to act",
+      "ja": "AI の動作待ち",
+      "ko": "AI의 동작을 기다리는 중",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "AI 回來後等它第一個動作才算做事;7.1.2 6.4。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.skip",
+      "zh-TW": "先不做",
+      "en": "Not now",
+      "ja": "後回し",
+      "ko": "나중에",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "先不做:拆解時把一項放著不做(甲段其餘 §A 5.1.4)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.verdict_fail",
+      "zh-TW": "退回",
+      "en": "Sent back",
+      "ja": "差し戻し",
+      "ko": "반려",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "驗收不對就退回給寫的 AI(甲段其餘 §E 6.1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.cell_claim",
+      "zh-TW": "領取",
+      "en": "Claim",
+      "ja": "着手",
+      "ko": "착수",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "流程格名:領取(R23 不顯示內部代號 claim)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.cell_code",
+      "zh-TW": "寫程式",
+      "en": "Coding",
+      "ja": "コーディング",
+      "ko": "코딩",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "流程格名:寫程式(內部 code)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.cell_review",
+      "zh-TW": "互相審查",
+      "en": "Review",
+      "ja": "レビュー",
+      "ko": "리뷰",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "流程格名:互相審查(內部 review_other)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.cell_lookback",
+      "zh-TW": "回頭看",
+      "en": "Look back",
+      "ja": "振り返り",
+      "ko": "회고",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "流程格名:回頭看(內部 lookback)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.cell_other",
+      "zh-TW": "其他步驟",
+      "en": "Another step",
+      "ja": "その他のステップ",
+      "ko": "기타 단계",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "認不得的格(新版規章的格)一律這樣說。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"
