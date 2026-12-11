@@ -227,10 +227,10 @@ fn look(st: &AppState, rt: &tokio::runtime::Handle) -> bool {
         .filter_map(|(seat, _)| Some(site_bind::of_seat(&data, seat).ok()?.grant.customer))
         .collect();
     let said = ask_each(&customers, &|c| {
-        crate::ez2_host::card_of(&data, c, crate::site_seat::now()).map_or_else(
-            crate::ez2_host::Answer::not_asked,
-            |row| crate::ez2_host::sites_answer(&data, &row.id),
-        )
+        crate::ez2_host::card_of(&data, c, crate::site_seat::now())
+            .map_or_else(crate::ez2_host::Answer::not_asked, |row| {
+                crate::ez2_host::sites_answer(&data, &row.id)
+            })
     });
     for (seat, provider) in seats {
         let got = site_bind::start_by(&data, &seat, &provider, &|g| host_in(&said, g));
@@ -332,16 +332,32 @@ mod tests {
     fn a_seat_is_stopped_only_after_rounds_without_the_host() {
         let mut m = HashMap::new();
         let unread: Result<Verdict, &'static str> = Ok(Verdict::Unread("ez2_unreachable"));
-        assert_eq!(after(&mut m, "s", &unread), None, "reason: stopped_on_one_unread");
-        assert_eq!(after(&mut m, "s", &unread), None, "reason: stopped_on_two_unread");
+        assert_eq!(
+            after(&mut m, "s", &unread),
+            None,
+            "reason: stopped_on_one_unread"
+        );
+        assert_eq!(
+            after(&mut m, "s", &unread),
+            None,
+            "reason: stopped_on_two_unread"
+        );
         assert_eq!(
             after(&mut m, "s", &Ok(Verdict::Same)),
             None,
             "reason: same_stopped"
         );
         // read in between: three more rounds
-        assert_eq!(after(&mut m, "s", &unread), None, "reason: count_not_started_again");
-        assert_eq!(after(&mut m, "s", &unread), None, "reason: count_not_started_again");
+        assert_eq!(
+            after(&mut m, "s", &unread),
+            None,
+            "reason: count_not_started_again"
+        );
+        assert_eq!(
+            after(&mut m, "s", &unread),
+            None,
+            "reason: count_not_started_again"
+        );
         assert_eq!(
             after(&mut m, "s", &unread),
             Some(UNREAD_STOP),

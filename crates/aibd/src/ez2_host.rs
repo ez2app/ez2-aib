@@ -2801,18 +2801,58 @@ mod tests {
         let l = |t: &str| t.lines().map(String::from).collect::<Vec<_>>();
         for (lines, rc, want, why) in [
             // lines but a bad exit and no refusal: not known, the seat goes on
-            ("site abcd2345 a.example", Some(1), Err("ez2_unreachable"), "reason: bad_exit_refused"),
-            ("site abcd2345 a.ex", Some(255), Err("ez2_unreachable"), "reason: bad_exit_refused"),
+            (
+                "site abcd2345 a.example",
+                Some(1),
+                Err("ez2_unreachable"),
+                "reason: bad_exit_refused",
+            ),
+            (
+                "site abcd2345 a.ex",
+                Some(255),
+                Err("ez2_unreachable"),
+                "reason: bad_exit_refused",
+            ),
             // nothing said (ssh did not reach the gate): not known, the seat goes on
-            ("", Some(255), Err("ez2_unreachable"), "reason: ssh_failure_refused"),
+            (
+                "",
+                Some(255),
+                Err("ez2_unreachable"),
+                "reason: ssh_failure_refused",
+            ),
             ("", None, Err("ez2_unreachable"), "reason: killed_refused"),
             ("", Some(0), Err("ez2_unreachable"), "reason: empty_ok"),
             // the gate's own no, its code not one listed: a no all the same, the seat is stopped
-            ("gate_refused\ncode made_up_word", Some(2), Err("ez2_refused"), "reason: refusal_unlisted_not_a_no"),
-            ("gate_refused", Some(2), Err("ez2_refused"), "reason: refusal_not_a_no"),
-            ("gate_refused\ncode not_registered", Some(1), Err("not_registered"), "reason: refusal_code_lost"),
-            ("gate_refused\ncode not_registered", Some(0), Err("not_registered"), "reason: refusal_with_0_taken"),
-            ("site abcd2345 a.example", Some(0), Ok(()), "reason: list_refused"),
+            (
+                "gate_refused\ncode made_up_word",
+                Some(2),
+                Err("ez2_refused"),
+                "reason: refusal_unlisted_not_a_no",
+            ),
+            (
+                "gate_refused",
+                Some(2),
+                Err("ez2_refused"),
+                "reason: refusal_not_a_no",
+            ),
+            (
+                "gate_refused\ncode not_registered",
+                Some(1),
+                Err("not_registered"),
+                "reason: refusal_code_lost",
+            ),
+            (
+                "gate_refused\ncode not_registered",
+                Some(0),
+                Err("not_registered"),
+                "reason: refusal_with_0_taken",
+            ),
+            (
+                "site abcd2345 a.example",
+                Some(0),
+                Ok(()),
+                "reason: list_refused",
+            ),
         ] {
             assert_eq!(gate_said(&l(lines), rc), want, "{why}");
         }
