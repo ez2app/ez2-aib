@@ -106,8 +106,8 @@ k crates/aibd/src/pairing.rs $'            // off means off: no matching, no fai
        '            // knife: redeem runs while off' \
   pairing_is_off_unless_turned_on
 # P23 a page credential in the URL passes (043dd L5)
-k crates/aibd/src/guard.rs '    if page_credential_in_url(cfg, raw_path, req.uri().query()) {' \
-       '    if page_credential_in_url(cfg, raw_path, req.uri().query()) && false { // knife' \
+k crates/aibd/src/guard.rs '    if page_credential_in_url(cfg, raw_path, req.uri().query())' \
+       '    if (page_credential_in_url(cfg, raw_path, req.uri().query()) && false) // knife' \
   a_page_credential_in_the_url_is_refused
 # P24 a cancelled, never redeemed code counts as a reuse (043dd N2)
 kl crates/aibd/src/pairing.rs '        if p.stored == Stored::Revoked && p.cred.is_none() {' \

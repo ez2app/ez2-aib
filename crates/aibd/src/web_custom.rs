@@ -673,6 +673,11 @@ mod tests {
         {
             std::os::unix::fs::symlink(&outside, d.draft.join(NAME)).unwrap();
             assert_eq!(read_css(&d.draft), None, "reason: link_read");
+            // nor one that is a link to a file in the same folder: a link is never followed
+            std::fs::remove_file(d.draft.join(NAME)).unwrap();
+            std::fs::write(d.draft.join("other.css"), "body{}").unwrap();
+            std::os::unix::fs::symlink(d.draft.join("other.css"), d.draft.join(NAME)).unwrap();
+            assert_eq!(read_css(&d.draft), None, "reason: link_inside_read");
         }
     }
 
