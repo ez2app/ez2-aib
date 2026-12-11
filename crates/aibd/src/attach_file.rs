@@ -112,11 +112,16 @@ pub struct Slot(&'static AtomicUsize);
 impl Slot {
     /// A place in `busy`, when fewer than `max` are taken.
     pub fn take_in(busy: &'static AtomicUsize, max: usize) -> Option<Slot> {
-        busy.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-            (n < max).then_some(n + 1)
-        })
-        .ok()
-        .map(|_| Slot(busy))
+        let mut n = busy.load(Ordering::SeqCst);
+        loop {
+            if n >= max {
+                return None;
+            }
+            match busy.compare_exchange(n, n + 1, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return Some(Slot(busy)),
+                Err(now) => n = now,
+            }
+        }
     }
 
     fn take() -> Option<Slot> {
@@ -549,7 +554,11 @@ pub async fn receive(
         let next = std::future::poll_fn(|cx| {
             futures_core::Stream::poll_next(std::pin::Pin::new(&mut stream), cx)
         });
-        match tokio::time::timeout(idle.min(left), next).await {
+        // one wake-up for the next bytes or at the bound's end, only while a file comes in: not a
+        // periodic timer (ADR 0005 named exception, as `session_policy_swap`'s version wait)
+        #[allow(clippy::disallowed_methods)]
+        let next = tokio::time::timeout(idle.min(left), next).await;
+        match next {
             Err(_) => break Err("upload_stalled"),
             Ok(None) => break Ok(()),
             Ok(Some(Err(_))) => break Err("upload_broken"),
@@ -626,7 +635,7 @@ pub fn prune(dir: &Path, count: usize, bytes: u64) {
             }
         }
     }
-    known.sort_by(|a, b| b.0.cmp(&a.0));
+    known.sort_by_key(|x| std::cmp::Reverse(x.0));
     let (mut n, mut total) = (0usize, 0u64);
     for (at, name, len) in known {
         if at.elapsed() < FRESH || (n < count && total + len <= bytes) {
@@ -980,9 +989,9 @@ mod tests {
         assert!(risky("a.sh", false));
         assert!(risky("noext", false));
         assert!(risky("a.pdf", true), "reason: program_safe");
-        assert_eq!(kind_of(b"\x7fELF\x02\x01").1, true);
-        assert_eq!(kind_of(b"#!/bin/sh\n").1, true);
-        assert_eq!(kind_of(b"\xcf\xfa\xed\xfe").1, true);
+        assert!(kind_of(b"\x7fELF\x02\x01").1);
+        assert!(kind_of(b"#!/bin/sh\n").1);
+        assert!(kind_of(b"\xcf\xfa\xed\xfe").1);
         assert_eq!(kind_of(b"%PDF-1.7"), ("PDF", false));
         assert_eq!(kind_of(b"\0\0\0\x14ftypqt  "), ("影片 MOV", false));
         assert_eq!(kind_of("你好".as_bytes()), ("文字", false));
