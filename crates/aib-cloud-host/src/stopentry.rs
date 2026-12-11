@@ -447,7 +447,10 @@ mod tests {
         assert_eq!((open.len(), rc), (1, 4));
         assert_eq!(open[0]["fp"], json!(fp(B)), "reason: stopped_key_not_open");
         let both = list_of(&rows("t-aaa", &[fp(A), fp(B)]));
-        assert_eq!(open_in_file(&f, Some(&both), "t-aaa", "m-01"), (Vec::new(), 0));
+        assert_eq!(
+            open_in_file(&f, Some(&both), "t-aaa", "m-01"),
+            (Vec::new(), 0)
+        );
         let member = "ez2-stopped-v1\n7 member t-aaa/m-01 ref-1\n".to_owned();
         let member = Stopped::parse(member).unwrap();
         assert_eq!(

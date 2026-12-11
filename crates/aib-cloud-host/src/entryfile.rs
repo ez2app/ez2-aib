@@ -72,7 +72,8 @@ pub fn holds(line: &str, tenant: &str, fp: &str) -> bool {
 
 /// The member a line's forced command names; `None` for a comment, or a line without one.
 pub fn member_of(line: &str) -> Option<&str> {
-    if line.trim_start().starts_with('#') {
+    let line = line.trim_start();
+    if line.starts_with('#') {
         return None;
     }
     let mut words = line.split_ascii_whitespace();
@@ -278,9 +279,19 @@ mod tests {
         let bare = format!("ssh-ed25519 {A} bare\n");
         let (d, f, o) = set(&format!("{}{bare}", line("t-aaa", A, "m-01")));
         let lock = EntryLock::take(&d.0, &|| {}).unwrap();
-        assert_eq!(take_out(&lock, &f, "t-aaa", &fp(A), o, OP).unwrap().lines, 1);
-        assert_eq!(still_in(&f, "t-aaa", &fp(A)), Err("entry_line_without_tenant"));
-        assert_eq!(still_in(&f, "t-aaa", &fp(B)), Ok(false), "reason: other_key");
+        assert_eq!(
+            take_out(&lock, &f, "t-aaa", &fp(A), o, OP).unwrap().lines,
+            1
+        );
+        assert_eq!(
+            still_in(&f, "t-aaa", &fp(A)),
+            Err("entry_line_without_tenant")
+        );
+        assert_eq!(
+            still_in(&f, "t-aaa", &fp(B)),
+            Ok(false),
+            "reason: other_key"
+        );
         let (_d, f, _) = set(&format!("# {bare}"));
         assert_eq!(still_in(&f, "t-aaa", &fp(A)), Ok(false), "reason: comment");
     }
@@ -304,7 +315,11 @@ mod tests {
         assert_eq!(member_of(&line("t-aaa", A, "m-01")), Some("m-01"));
         let (_d, f, _) = set("");
         fs::remove_file(&f).unwrap();
-        assert_eq!(member_keys(&f, "t-aaa", "m-01"), Ok(Vec::new()), "reason: no_file");
+        assert_eq!(
+            member_keys(&f, "t-aaa", "m-01"),
+            Ok(Vec::new()),
+            "reason: no_file"
+        );
     }
 
     /// A second writer waits, and is told when it waited too long.
