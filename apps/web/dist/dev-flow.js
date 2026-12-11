@@ -78,6 +78,7 @@
       kd_checked: 'AIB 核過', kd_said: 'AI 說的', kd_cannot: '沒辦法核', v_pass: '過', v_fail: '退回',
       f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_before_claim: '領取前就 commit 的檔(合回會一起帶進去)', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過', r_red: '(最後一次是紅的)', r_unclear: '(看不出紅綠)', f_runs_alone: '要單獨跑一次測試指令,不接管線(不接 |、;、&&,只寫一行),再交完成單',
       m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI', m_moved: '審過之後又改了,要重交完成單', m_now_unread: '讀不到寫的那位 AI 現在的版本,合回先不亮', m_head_moved: '沒有合回:審過之後又改了,要重交完成單再審',
+      rb_head: '流程規章', rb_name: '名稱', rb_fit: '適合什麼', rb_reviews: '幾格審查', rb_used: '用在幾個小項目', rb_fit_general: '大部分的功能', rb_version: '第 {n} 版', rb_lang: 'AI 讀的語言', rb_todo: '要做的事', rb_rules: '要守的規章', rb_n_rules: '規章 {n} 條', rb_locked: '固定', rb_movable: '可移', rb_this: '這一步', rb_every: '每一步', rb_add_line: '加一條', rb_add_rule: '加一條規章', rb_del: '刪掉', rb_up: '往前', rb_down: '往後', rb_save: '存', rb_add_review: '+', rb_add_review_t: '在這裡加一格審查', rb_add_go: '加入', rb_undo_del: '取消刪除', rb_restore: '還原預設', rb_undo_restore: '取消還原', rb_preview: 'AI 會讀到的字', rb_preview_note: '存了之後才會更新;AI 收到的就是這些字', rb_preview_bad: '讀不到 AI 會讀到的字', rb_no_review: 'AI 做偏了不會被退回', rb_fixed_why: '這一格是固定的步驟:可以改內容,不能移、不能刪', rb_range_why: '審查只能放在「寫做法」後面、「回頭看」前面', rb_drag: '拖到金線的位置放開;按 Esc 取消', rb_saved: '已存成第 {n} 版', rb_bad_read: '讀不到流程規章', rb_e_line: '每一條 1–200 字,不能有控制字元', rb_e_big: '太大了:最多 24 格、每格 20 條', rb_e_key: '這一格的代號不對或重複了,已重新讀過', rb_e_lang: '這個語言不能用', rb_e_undo: '沒有可以取消的還原',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -123,6 +124,7 @@
       kd_checked: 'Checked by AIB', kd_said: 'AI says', kd_cannot: 'Could not check', v_pass: 'Pass', v_fail: 'Sent back',
       f_head: 'Head', f_head_now: 'Head at review', f_files: 'Files changed', f_out_of_scope: 'Out of scope', f_before_claim: 'Committed before the claim (merged back with the rest)', f_test_files: 'Test files touched', f_test_runs: 'Test record', f_uncommitted: 'Uncommitted changes', f_uncommitted_v: 'Not counted (not merged back)', f_none: 'None', f_no_runs: 'No test record: cannot pass', r_red: '(last run red)', r_unclear: '(cannot tell red or green)', f_runs_alone: 'Run the test command alone, without a pipe (no |, ; or &&, one line), then hand in the done ticket again',
       m_passed: 'Passed {n} / {need}', m_wait: 'Waiting for {n} reviewer(s)', m_back: 'Line {n} sent back {t} times: asking you', m_merge: 'Merge back', m_merged: 'Merged back (local branch only, not pushed)', m_not_ready: 'Cannot merge back yet: not enough passes, or the work changed after review', m_bad: 'Not merged: the work changed after review or would not merge; see the writing AI in the workspace', m_moved: 'Changed after review: the done ticket must be handed in again', m_now_unread: "Cannot read the writing AI's current version, so Merge back stays off", m_head_moved: 'Not merged back: the work changed after review; the done ticket must be handed in again and reviewed',
+      rb_head: 'Flow rules', rb_name: 'Name', rb_fit: 'Good for', rb_reviews: 'Reviews', rb_used: 'Small items using it', rb_fit_general: 'Most features', rb_version: 'Version {n}', rb_lang: 'Language the AI reads', rb_todo: 'To do', rb_rules: 'Rules to keep', rb_n_rules: '{n} rule(s)', rb_locked: 'Fixed', rb_movable: 'Movable', rb_this: 'This step', rb_every: 'Every step', rb_add_line: 'Add a line', rb_add_rule: 'Add a rule', rb_del: 'Delete', rb_up: 'Earlier', rb_down: 'Later', rb_save: 'Save', rb_add_review: '+', rb_add_review_t: 'Add a review here', rb_add_go: 'Add', rb_undo_del: 'Undo delete', rb_restore: 'Restore default', rb_undo_restore: 'Undo restore', rb_preview: 'Words the AI will read', rb_preview_note: 'Updated once saved; this is exactly what the AI gets', rb_preview_bad: 'Cannot read the words the AI will read', rb_no_review: 'If the AI goes off track it will not be sent back', rb_fixed_why: 'This is a fixed step: its content can change, but it cannot be moved or deleted', rb_range_why: 'A review can only go after “Write the plan” and before “Look back”', rb_drag: 'Drop it at the gold line; Esc to cancel', rb_saved: 'Saved as version {n}', rb_bad_read: 'Cannot read the flow rules', rb_e_line: 'Each line is 1–200 characters, no control characters', rb_e_big: 'Too big: at most 24 cells and 20 lines a cell', rb_e_key: 'A cell’s code was wrong or used twice; read again', rb_e_lang: 'That language cannot be used', rb_e_undo: 'There is no restore to undo',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -168,6 +170,7 @@
       kd_checked: 'AIB 確認済み', kd_said: 'AI の申告', kd_cannot: '確認できません', v_pass: '合格', v_fail: '差し戻し',
       f_head: 'ヘッド', f_head_now: 'レビュー時のヘッド', f_files: '変更したファイル', f_out_of_scope: '範囲外', f_before_claim: '受け取り前にコミットされたファイル(一緒にマージされます)', f_test_files: '触れたテストファイル', f_test_runs: 'テスト記録', f_uncommitted: '未コミットの変更', f_uncommitted_v: '数えません(マージに含まれません)', f_none: 'なし', f_no_runs: 'テスト記録がありません。合格にできません', r_red: '(最後の実行は赤)', r_unclear: '(赤か緑か分かりません)', f_runs_alone: 'テストのコマンドだけを、パイプにつながずに(|、;、&& なし、1 行で)実行してから、完了票を出し直してください',
       m_passed: '合格 {n} / {need}', m_wait: 'あと {n} 人のレビュー待ち', m_back: '{n} 番が {t} 回差し戻されました。確認してください', m_merge: 'マージする', m_merged: 'マージしました(ローカルのブランチのみ、プッシュしていません)', m_not_ready: 'まだマージできません:合格が足りないか、レビュー後に変更されました', m_bad: 'マージできませんでした:レビュー後に変更されたか、マージできません。ワークスペースで書いた AI を確認してください', m_moved: 'レビュー後に変更されました。完了票を出し直す必要があります', m_now_unread: '書いた AI の今の版が読めないため、まだマージできません', m_head_moved: 'マージしませんでした:レビュー後に変更されました。完了票を出し直してからレビューを受けてください',
+      rb_head: 'フロー規則', rb_name: '名前', rb_fit: '向いている作業', rb_reviews: 'レビューの数', rb_used: '使っている小項目', rb_fit_general: 'ほとんどの機能', rb_version: '第 {n} 版', rb_lang: 'AI が読む言語', rb_todo: 'やること', rb_rules: '守る規則', rb_n_rules: '規則 {n} 件', rb_locked: '固定', rb_movable: '移動可', rb_this: 'このステップ', rb_every: 'すべてのステップ', rb_add_line: '1 行追加', rb_add_rule: '規則を追加', rb_del: '削除', rb_up: '前へ', rb_down: '後へ', rb_save: '保存', rb_add_review: '+', rb_add_review_t: 'ここにレビューを追加', rb_add_go: '追加', rb_undo_del: '削除を取り消す', rb_restore: '初期状態に戻す', rb_undo_restore: '戻したのを取り消す', rb_preview: 'AI が読む文', rb_preview_note: '保存すると更新されます。AI が受け取るのはこの文です', rb_preview_bad: 'AI が読む文を読み込めません', rb_no_review: 'AI がずれても差し戻されません', rb_fixed_why: 'これは固定のステップです。内容は変えられますが、移動や削除はできません', rb_range_why: 'レビューは「やり方を書く」の後、「振り返る」の前にしか置けません', rb_drag: '金色の線の位置で放してください。Esc で取り消し', rb_saved: '第 {n} 版として保存しました', rb_bad_read: 'フロー規則を読み込めません', rb_e_line: '1 行は 1〜200 文字、制御文字は使えません', rb_e_big: '大きすぎます:最大 24 マス、1 マス 20 行まで', rb_e_key: 'マスのコードが正しくないか重複しています。読み直しました', rb_e_lang: 'その言語は使えません', rb_e_undo: '取り消せる「初期状態に戻す」がありません',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -213,6 +216,7 @@
       kd_checked: 'AIB 확인함', kd_said: 'AI 주장', kd_cannot: '확인 불가', v_pass: '통과', v_fail: '반려',
       f_head: '헤드', f_head_now: '검토 때 헤드', f_files: '바뀐 파일', f_out_of_scope: '범위 밖', f_before_claim: '수령 전에 커밋한 파일(함께 병합됨)', f_test_files: '건드린 테스트 파일', f_test_runs: '테스트 기록', f_uncommitted: '커밋하지 않은 변경', f_uncommitted_v: '세지 않음(병합에 안 들어감)', f_none: '없음', f_no_runs: '테스트 기록 없음: 통과로 칠 수 없음', r_red: '(마지막 실행이 빨강)', r_unclear: '(빨강인지 초록인지 알 수 없음)', f_runs_alone: '테스트 명령만 따로, 파이프 없이(|, ;, && 없이 한 줄로) 실행한 뒤 완료표를 다시 내세요',
       m_passed: '통과 {n} / {need}', m_wait: '검토 {n}명 대기', m_back: '{n}번이 {t}번 반려됨: 확인 필요', m_merge: '병합', m_merged: '병합함(로컬 브랜치만, 푸시하지 않음)', m_not_ready: '아직 병합할 수 없음: 통과가 모자라거나 검토 후 바뀜', m_bad: '병합하지 못함: 검토 후 바뀌었거나 병합되지 않음. 작업 공간에서 작성한 AI를 확인하세요', m_moved: '검토 후에 바뀜: 완료표를 다시 내야 함', m_now_unread: '작성한 AI의 지금 버전을 읽을 수 없어 아직 병합할 수 없음', m_head_moved: '병합하지 않음: 검토 후에 바뀜. 완료표를 다시 내고 검토를 받아야 함',
+      rb_head: '흐름 규칙', rb_name: '이름', rb_fit: '어울리는 일', rb_reviews: '검토 칸 수', rb_used: '쓰는 소항목 수', rb_fit_general: '대부분의 기능', rb_version: '제 {n}판', rb_lang: 'AI가 읽는 언어', rb_todo: '할 일', rb_rules: '지킬 규칙', rb_n_rules: '규칙 {n}개', rb_locked: '고정', rb_movable: '이동 가능', rb_this: '이 단계', rb_every: '모든 단계', rb_add_line: '한 줄 추가', rb_add_rule: '규칙 추가', rb_del: '삭제', rb_up: '앞으로', rb_down: '뒤로', rb_save: '저장', rb_add_review: '+', rb_add_review_t: '여기에 검토 칸 추가', rb_add_go: '추가', rb_undo_del: '삭제 취소', rb_restore: '기본값으로 되돌리기', rb_undo_restore: '되돌리기 취소', rb_preview: 'AI가 읽게 될 글', rb_preview_note: '저장해야 바뀝니다. AI가 받는 글이 바로 이것입니다', rb_preview_bad: 'AI가 읽게 될 글을 읽을 수 없습니다', rb_no_review: 'AI가 엇나가도 되돌려 보내지 않습니다', rb_fixed_why: '고정된 단계입니다. 내용은 바꿀 수 있지만 옮기거나 지울 수 없습니다', rb_range_why: '검토는 「방법 쓰기」 뒤, 「돌아보기」 앞에만 둘 수 있습니다', rb_drag: '금색 선 위치에 놓으세요. Esc로 취소', rb_saved: '제 {n}판으로 저장했습니다', rb_bad_read: '흐름 규칙을 읽을 수 없습니다', rb_e_line: '한 줄은 1~200자, 제어 문자는 쓸 수 없습니다', rb_e_big: '너무 큽니다: 최대 24칸, 칸마다 20줄', rb_e_key: '칸의 코드가 틀렸거나 겹쳤습니다. 다시 읽었습니다', rb_e_lang: '그 언어는 쓸 수 없습니다', rb_e_undo: '취소할 되돌리기가 없습니다',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -368,6 +372,7 @@
     ui.lines = ''; ui.skip = ''; ui.under = ''; ui.accept = ''; if (!TEAM.running) ui.team = '';
     tree = null; drawnTree = null; treeSay('');
     PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
+    Object.assign(RB, { open: '', edit: null, preview: {}, previewBad: {}, undoTo: 0, adding: -1, shake: '' }); rbSay('');
     loadTree();
   }
   function closeProject(ev) {
@@ -384,7 +389,7 @@
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
-      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); }
+      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRb(); }
       else if (r.status === 404) closeProject();
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
@@ -986,6 +991,237 @@
   }
   // ── 驗收完 ──
 
+  // ── 流程規章(FLOW 2.1 做法 r2;規格 10.1、10.2;草圖 18 的直列頁)──
+  // 規矩:
+  //   1. 一格固定不固定看 AIB 給的 fixed(由種類決定);頁面先擋一次(晃一下、說原因),AIB 再核一次(fixed_cell_moved、review_out_of_range)。
+  //   2. 「AI 會讀到的字」只顯示 GET …/cells/{key}/prompt?project= 回來的字,頁面不自己組(aeb5c r1 L1);存了之後才重抓。
+  //   3. AI 讀的語言是專案的 ai_lang(dev_flow_ai_lang_set);頁面自己的語言只管按鈕和標題,從不送給 AIB。
+  //   4. 只在打開專案、存了、事件(dev_flow.rulebook.changed、dev_flow.ai_lang.changed)、回到前景時重讀;不輪詢、不計時。
+  //   5. 加、刪、移審查格一次就存成新的一版;改字按「存」。改了內建的一條就變成你的字({text}),不再跟著翻譯。
+  const RB_ID = 'builtin:general'; // 2.1 只有內建一般開發;新增、改名、複製是 2.2.4
+  const EV_RB = ['dev_flow.rulebook.changed', 'dev_flow.ai_lang.changed'];
+  const AI_LANGS = [['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']];
+  const RB = { v: null, open: '', edit: null, preview: {}, previewBad: {}, lang: '', busy: false, again: false, sending: false, undoTo: 0, drag: -1, shake: '', adding: -1, addKind: '' };
+  const rbWord = (k) => { const w = RB.v && RB.v.words && RB.v.words[k]; return w && typeof w[lang] === 'string' ? w[lang] : String(k || ''); };
+  const cellName = (c) => rbWord('ui.devflow.cell.' + String(c.kind || ''));
+  const lineText = (l) => (l && typeof l.text === 'string' ? l.text : rbWord(l && l.key));
+  const lineOut = (l, rule) => Object.assign(typeof l.text === 'string' ? { text: l.text } : { key: l.key }, rule ? { scope: l.scope === 'every' ? 'every' : 'this' } : {});
+  // 送回去的格子:讀到的樣子,不帶 fixed(AIB 不收這個鍵)
+  const strip = (cells) => cells.filter((c) => c && typeof c === 'object').map((c) => ({ key: String(c.key || ''), kind: String(c.kind || ''), todo: (c.todo || []).map((l) => lineOut(l, false)), rules: (c.rules || []).map((r) => lineOut(r, true)) }));
+  function rbSay(text, good) { const m = $('dfRbMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
+  async function loadRb() {
+    if (document.hidden || !openId) return;
+    if (RB.busy) { RB.again = true; return; }
+    RB.busy = true;
+    try {
+      const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB_ID));
+      if (r.ok && r.body && Array.isArray(r.body.cells) && r.body.version) { RB.v = r.body; RB.edit = null; RB.preview = {}; RB.previewBad = {}; }
+      else rbSay(W.rb_bad_read);
+      const s = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/settings');
+      if (s.ok && s.body && typeof s.body.ai_lang === 'string') RB.lang = s.body.ai_lang;
+      drawRb();
+      if (RB.open) loadPreview(RB.open);
+    } finally {
+      RB.busy = false;
+      if (RB.again) { RB.again = false; loadRb(); }
+    }
+  }
+  async function loadPreview(key) {
+    if (!openId) return;
+    const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB_ID) + '/cells/' + encodeURIComponent(key) + '/prompt?project=' + encodeURIComponent(openId));
+    if (r.ok && r.body && typeof r.body.prompt === 'string') { RB.preview[key] = r.body.prompt; delete RB.previewBad[key]; } else RB.previewBad[key] = true;
+    drawRb();
+  }
+  const RB_WHY = { revision_mismatch: 'e_stale', fixed_cell_moved: 'rb_fixed_why', review_out_of_range: 'rb_range_why', cell_key_twice: 'rb_e_key', cell_key_does_not_read: 'rb_e_key', line_text: 'rb_e_line', line_key_or_text: 'rb_e_line', rulebook_too_big: 'rb_e_big', nothing_to_undo: 'rb_e_undo', ai_lang: 'rb_e_lang', idem_conflict: 'e_conflict' };
+  let rbPending = null; // 連不上的那一次:同一件事再按送同一把鑰匙(不會多一版)
+  async function rbSend(body, done) {
+    if (RB.sending) return;
+    const sig = JSON.stringify(body);
+    const key = rbPending && rbPending.sig === sig ? rbPending.key : newKey();
+    rbPending = { sig, key };
+    RB.sending = true;
+    let r;
+    try { r = await call('POST', '/api/v1/act', Object.assign({}, body, { idem_key: key })); } finally { RB.sending = false; }
+    if (r.code === 'offline') return rbSay(W.e_net_act);
+    rbPending = null;
+    if (r.ok) { rbSay(''); if (done) done(r.body); return loadRb(); }
+    if (r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
+    if (r.status === 401) return draw('no_credential');
+    if (r.status === 403) return rbSay(W.e_page_act);
+    const w = Object.prototype.hasOwnProperty.call(RB_WHY, r.code) ? RB_WHY[r.code] : '';
+    rbSay(w ? W[w] : W.e_other_act);
+    if (r.code === 'revision_mismatch' || r.code === 'cell_key_twice' || r.code === 'cell_key_does_not_read') loadRb();
+  }
+  const rbBase = () => Number(RB.v && RB.v.version && RB.v.version.version) || 0;
+  function rbSave(cells, done) { rbSend({ type: 'dev_flow_rulebook_edit', rulebook: RB_ID, base_version: rbBase(), cells }, done); }
+  // 固定格硬拖:晃一下、說原因(晃完 animationend 自己停,不計時)
+  function rbShake(key, why) { RB.shake = key; rbSay(why); drawRb(); }
+  function rbMove(from, to) {
+    const cells = strip(RB.v.cells);
+    if (to < 0 || to >= cells.length || from === to) return;
+    if (RB.v.cells[from] && RB.v.cells[from].fixed === true) return rbShake(cells[from].key, W.rb_fixed_why);
+    const [c] = cells.splice(from, 1);
+    cells.splice(to, 0, c);
+    const p = cells.findIndex((x) => x.kind === 'plan'), l = cells.findIndex((x) => x.kind === 'lookback');
+    if (to <= p || to >= l) return rbShake(c.key, W.rb_range_why);
+    rbSave(cells);
+  }
+  function rbDelete(i) {
+    const cells = strip(RB.v.cells);
+    if (RB.v.cells[i] && RB.v.cells[i].fixed === true) return rbShake(cells[i].key, W.rb_fixed_why);
+    const before = rbBase();
+    cells.splice(i, 1);
+    rbSave(cells, () => { RB.undoTo = before; });
+  }
+  // 取消刪除:送回刪之前那一版的格子(又是新的一版,只加)
+  async function rbUndoDelete() {
+    if (!RB.undoTo) return;
+    const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB_ID) + '?version=' + RB.undoTo);
+    if (!(r.ok && r.body && Array.isArray(r.body.cells))) return rbSay(W.rb_bad_read);
+    rbSave(strip(r.body.cells), () => { RB.undoTo = 0; });
+  }
+  function rbAdd(i, kind) {
+    const cells = strip(RB.v.cells);
+    let n = 1;
+    while (cells.some((c) => c.key === 'review_' + n)) n++;
+    cells.splice(i, 0, { key: 'review_' + n, kind, todo: [], rules: [] });
+    RB.adding = -1;
+    rbSave(cells);
+  }
+  function rbSaveCell(i) {
+    const cells = strip(RB.v.cells);
+    const E = RB.edit;
+    if (!E || !cells[i]) return;
+    const filled = (l) => typeof l.text !== 'string' || l.text.trim() !== ''; // 空的新一條不存
+    cells[i].todo = E.todo.filter(filled).map((l) => lineOut(l, false));
+    cells[i].rules = E.rules.filter(filled).map((r) => lineOut(r, true));
+    rbSave(cells, (b) => rbSay(fill(W.rb_saved, { n: b && b.version ? b.version.version : '' }), true));
+  }
+  function lineRow(list, j, rule) {
+    const row = el('div', 'dfln');
+    const inp = el('input', 'dfin');
+    inp.type = 'text'; inp.maxLength = 200; inp.value = lineText(list[j]);
+    // 改了內建的那一條:存成你打的字,不再跟著翻譯(aeb5c r1 M1);打字不重畫
+    inp.addEventListener('input', () => { list[j] = rule ? { text: inp.value, scope: list[j].scope } : { text: inp.value }; });
+    row.appendChild(inp);
+    if (rule) {
+      const sel = el('select', 'dfsel');
+      for (const sc of ['this', 'every']) { const o = el('option', '', sc === 'this' ? W.rb_this : W.rb_every); o.value = sc; sel.appendChild(o); }
+      sel.value = list[j].scope === 'every' ? 'every' : 'this';
+      sel.addEventListener('change', () => { list[j] = Object.assign({}, list[j], { scope: sel.value }); });
+      row.appendChild(sel);
+    }
+    row.appendChild(btn(W.rb_up, () => { if (j > 0) { [list[j - 1], list[j]] = [list[j], list[j - 1]]; drawRb(); } }));
+    row.appendChild(btn(W.rb_down, () => { if (j < list.length - 1) { [list[j + 1], list[j]] = [list[j], list[j + 1]]; drawRb(); } }));
+    row.appendChild(btn(W.rb_del, () => { list.splice(j, 1); drawRb(); }));
+    return row;
+  }
+  function cellBody(c, i) {
+    if (!RB.edit) RB.edit = { todo: (c.todo || []).map((l) => lineOut(l, false)), rules: (c.rules || []).map((r) => lineOut(r, true)) };
+    const E = RB.edit;
+    const box = el('div', 'dfcellbody');
+    box.appendChild(el('h3', '', W.rb_todo));
+    E.todo.forEach((l, j) => box.appendChild(lineRow(E.todo, j, false)));
+    box.appendChild(btn(W.rb_add_line, () => { E.todo.push({ text: '' }); drawRb(); }));
+    box.appendChild(el('h3', '', W.rb_rules));
+    E.rules.forEach((r, j) => box.appendChild(lineRow(E.rules, j, true)));
+    box.appendChild(btn(W.rb_add_rule, () => { E.rules.push({ text: '', scope: 'this' }); drawRb(); }));
+    const bar = el('div', 'dfbtns');
+    bar.appendChild(btn(W.rb_save, () => rbSaveCell(i), 'g'));
+    box.appendChild(bar);
+    box.appendChild(el('h3', '', W.rb_preview));
+    const shown = RB.previewBad[c.key] ? W.rb_preview_bad : RB.preview[c.key] === undefined ? W.loading : RB.preview[c.key];
+    box.appendChild(el('pre', 'dfbody', shown)); // AIB 給的字,原樣顯示(textContent)
+    box.appendChild(el('span', 'dfat', W.rb_preview_note));
+    return box;
+  }
+  function plusRow(i) {
+    const li = el('li', 'dfplus');
+    if (RB.adding !== i) {
+      const b = btn(W.rb_add_review, () => { RB.adding = i; drawRb(); });
+      b.title = W.rb_add_review_t; b.setAttribute('aria-label', W.rb_add_review_t);
+      li.appendChild(b);
+      return li;
+    }
+    const kinds = (Array.isArray(RB.v.kinds) ? RB.v.kinds : []).filter((k) => !(RB.v.fixed_kinds || []).includes(k));
+    const sel = el('select', 'dfsel');
+    for (const k of kinds) { const o = el('option', '', rbWord('ui.devflow.cell.' + k)); o.value = k; sel.appendChild(o); }
+    li.appendChild(sel);
+    li.appendChild(btn(W.rb_add_go, () => rbAdd(i, sel.value), 'g'));
+    li.appendChild(btn(W.cancel, () => { RB.adding = -1; drawRb(); }));
+    return li;
+  }
+  function cellRow(c, i) {
+    const li = el('li', 'dfcell ' + (c.fixed === true ? 'fixed' : 'movable') + (RB.shake === c.key ? ' shake' : ''));
+    li.draggable = true;
+    li.addEventListener('dragstart', (e) => {
+      if (c.fixed === true) { e.preventDefault(); return rbShake(c.key, W.rb_fixed_why); }
+      RB.drag = i; e.dataTransfer.effectAllowed = 'move'; rbSay(W.rb_drag, true);
+    });
+    // 拖的時候只換金線的位置,不重畫(重畫會打斷拖曳)
+    li.addEventListener('dragover', (e) => {
+      if (RB.drag < 0) return;
+      e.preventDefault();
+      for (const x of $('dfCells').querySelectorAll('.over')) x.classList.remove('over');
+      li.classList.add('over');
+    });
+    li.addEventListener('drop', (e) => { e.preventDefault(); const from = RB.drag; RB.drag = -1; rbSay(''); if (from >= 0 && from !== i) rbMove(from, i); else drawRb(); });
+    li.addEventListener('dragend', () => { if (RB.drag >= 0) { RB.drag = -1; rbSay(''); drawRb(); } });
+    li.addEventListener('animationend', () => { if (RB.shake === c.key) { RB.shake = ''; li.classList.remove('shake'); } });
+    const head = el('div', 'dfcellhead');
+    head.appendChild(el('span', 'dfgold', String(i + 1)));
+    head.appendChild(el('span', 'dfnm', cellName(c)));
+    head.appendChild(el('span', c.fixed === true ? 'dflock' : 'dfmove', c.fixed === true ? W.rb_locked : W.rb_movable));
+    const two = (c.todo || []).slice(0, 2).map(lineText).join(' · ');
+    if (two) head.appendChild(el('span', 'dfat', two));
+    head.appendChild(el('span', 'dfat', fill(W.rb_n_rules, { n: (c.rules || []).length })));
+    head.addEventListener('click', () => {
+      RB.open = RB.open === c.key ? '' : c.key; RB.edit = null; drawRb();
+      if (RB.open && RB.preview[RB.open] === undefined) loadPreview(RB.open);
+    });
+    li.appendChild(head);
+    if (c.fixed !== true) { // 鍵盤:格子下方的往前、往後、刪掉
+      const bar = el('div', 'dfbtns');
+      bar.appendChild(btn(W.rb_up, () => rbMove(i, i - 1)));
+      bar.appendChild(btn(W.rb_down, () => rbMove(i, i + 1)));
+      bar.appendChild(btn(W.rb_del, () => rbDelete(i)));
+      li.appendChild(bar);
+    }
+    if (RB.open === c.key) li.appendChild(cellBody(c, i));
+    return li;
+  }
+  function drawRb() {
+    if (!$('dfRb')) return;
+    const v = RB.v;
+    const tb = $('dfRbTable'), cl = $('dfCells');
+    tb.textContent = ''; cl.textContent = '';
+    if (!v) return;
+    const cells = v.cells.filter((c) => c && typeof c === 'object');
+    // 規章清單那張表(10.3):2.1 只有內建一般開發一列
+    const hr = el('tr');
+    for (const k of ['rb_name', 'rb_fit', 'rb_reviews', 'rb_used']) hr.appendChild(el('th', '', W[k]));
+    tb.appendChild(hr);
+    const tr = el('tr', 'on');
+    tr.appendChild(el('td', '', rbWord(v.rulebook && v.rulebook.name) + ' · ' + fill(W.rb_version, { n: rbBase() })));
+    tr.appendChild(el('td', '', W.rb_fit_general));
+    tr.appendChild(el('td', '', String(cells.filter((c) => c.fixed !== true).length)));
+    tr.appendChild(el('td', '', String(items().filter((i) => i.level === 1 && !i.skip_at).length)));
+    tb.appendChild(tr);
+    const sel = $('dfLang');
+    if (!sel.options.length) for (const [code, name] of AI_LANGS) { const o = el('option', '', name); o.value = code; sel.appendChild(o); }
+    sel.value = RB.lang || 'zh-TW';
+    const p = cells.findIndex((c) => c.kind === 'plan'), l = cells.findIndex((c) => c.kind === 'lookback');
+    cells.forEach((c, i) => {
+      if (i > p && i <= l) cl.appendChild(plusRow(i)); // 兩格中間的「+」:只在寫做法之後、回頭看之前
+      cl.appendChild(cellRow(c, i));
+    });
+    $('dfNoReview').textContent = W.rb_no_review;
+    $('dfNoReview').hidden = v.no_review !== true;
+    $('dfUndoDel').hidden = !RB.undoTo;
+    $('dfUndoRestore').hidden = !(v.version && v.version.note === 'restore_default');
+  }
+  // ── 流程規章完 ──
+
   // ── 事件串流(同 ws.js pushLoop:fetch 讀,要帶憑證,不用 EventSource)──
   const PUSH = { last: '', fails: 0, up: false, off: false, t: 0 };
   function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } // 一串事件只讀一次
@@ -1013,6 +1249,7 @@
           if (/^data:/m.test(blk) && blk.includes('"type":"' + EV_CREATED + '"')) poke();
           if (progEvent(blk)) pokeProg();
           if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
+          if (openId && EV_RB.some((t) => blk.includes('"type":"' + t + '"'))) loadRb(); // 規章改了、AI 讀的語言換了:重讀(預覽跟著重抓)
           ownerSaid(blk);
         }
       }
@@ -1041,6 +1278,16 @@
   $('dfAddTop').textContent = W.add_top;
   $('dfProgHead').textContent = W.prog_head;
   $('dfProgEmpty').textContent = W.prog_empty;
+  $('dfRbHead').textContent = W.rb_head;
+  $('dfLangLab').textContent = W.rb_lang;
+  $('dfRestore').textContent = W.rb_restore;
+  $('dfUndoRestore').textContent = W.rb_undo_restore;
+  $('dfUndoDel').textContent = W.rb_undo_del;
+  $('dfLang').addEventListener('change', () => rbSend({ type: 'dev_flow_ai_lang_set', project: openId, ai_lang: $('dfLang').value }));
+  $('dfRestore').addEventListener('click', () => rbSend({ type: 'dev_flow_rulebook_edit', rulebook: RB_ID, base_version: rbBase(), restore: 'default' }));
+  $('dfUndoRestore').addEventListener('click', () => rbSend({ type: 'dev_flow_rulebook_edit', rulebook: RB_ID, base_version: rbBase(), restore: 'undo' }));
+  $('dfUndoDel').addEventListener('click', rbUndoDelete);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && RB.drag >= 0) { RB.drag = -1; rbSay(''); drawRb(); } }); // Esc 取消拖曳
   setNote('', W.loading, '');
   $('dfForm').addEventListener('submit', create);
   $('dfAddForm').addEventListener('submit', addItem);

@@ -48,6 +48,23 @@
       <p class="dfempty" id="dfProgEmpty" hidden></p>
       <ol class="dfrows" id="dfProgRows"></ol>
     </div>
+    <!-- FLOW 2.1(做法 r2,草圖 18):流程規章,一格一列;AI 會讀到的字由 AIB 給,頁面不組 -->
+    <div class="dfrb" id="dfRb">
+      <h2 id="dfRbHead">流程規章</h2>
+      <table class="dfrbt" id="dfRbTable"></table>
+      <div class="dfline">
+        <label class="dflab" for="dfLang" id="dfLangLab">AI 讀的語言</label>
+        <select class="dfsel" id="dfLang"></select>
+      </div>
+      <ol class="dfcells" id="dfCells"></ol>
+      <p class="dfwarn" id="dfNoReview" hidden></p>
+      <div class="dfbtns">
+        <button type="button" class="k" id="dfUndoDel" hidden>取消刪除</button>
+        <button type="button" class="k" id="dfRestore">還原預設</button>
+        <button type="button" class="k" id="dfUndoRestore" hidden>取消還原</button>
+      </div>
+      <div class="dfmsg" id="dfRbMsg" role="alert" hidden></div>
+    </div>
     <form class="dfform dfadd" id="dfAddForm">
       <h2 id="dfAddHead">加一個小項目</h2>
       <button type="button" class="k" id="dfAddTop" hidden>加一個小項目</button>

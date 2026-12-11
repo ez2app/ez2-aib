@@ -27,7 +27,9 @@
 
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
-use aib_core::flowrec::event::{PROJECT_CREATED, SENT_BACK, STEP_MOVED, TICKET_FILED};
+use aib_core::flowrec::event::{
+    AI_LANG_CHANGED, PROJECT_CREATED, RULEBOOK_CHANGED, SENT_BACK, STEP_MOVED, TICKET_FILED,
+};
 use aib_store::flow::{Created, FlowDb, FlowTable, NewProject, ProjectRow, Request, Unjournaled};
 use aib_store::{NewEvent, Store, StoreError};
 use axum::extract::Path as UrlPath;
@@ -53,6 +55,10 @@ pub const AGGREGATE_PROJECT: &str = "dev_flow_project";
 /// A project's `aggregate_id` is this and its id (做法 r3 §3: never a bare id another
 /// aggregate could have).
 pub const AGGREGATE_PREFIX: &str = "dev-flow:project:";
+/// The main database's `aggregate_type` of a rulebook's events (FLOW 2.1).
+pub const AGGREGATE_RULEBOOK: &str = "dev_flow_rulebook";
+/// A rulebook's `aggregate_id` is this and its id.
+pub const RULEBOOK_PREFIX: &str = "dev-flow:rulebook:";
 /// Where a new project starts.
 pub const STATION_FIRST: &str = "draft";
 /// The rules a project follows until rulesets come (2.2).
@@ -245,6 +251,43 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "at": b.at,
             });
             let ev = flow_event(row.table, &b.id, &b.project, SENT_BACK, &b.at, payload);
+            Ok(Some(ev))
+        }
+        // FLOW 2.1: a rulebook's new version, its id, number and SHA-256 only (the page reads
+        // it again on this); on the rulebook's own aggregate, it is no project's
+        FlowTable::RulebookVersions => {
+            let Some(v) = db.version_by_id(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "rulebook_id": v.rulebook,
+                "version": v.version,
+                "sha256": v.sha256,
+                "at": v.at,
+            });
+            Ok(Some(NewEvent {
+                event_id: aib_store::flow::event_id(row.table, &v.id),
+                aggregate_type: AGGREGATE_RULEBOOK.into(),
+                aggregate_id: format!("{RULEBOOK_PREFIX}{}", v.rulebook),
+                sequence: 1,
+                event_type: RULEBOOK_CHANGED.into(),
+                correlation_id: None,
+                occurred_at: v.at.clone(),
+                payload,
+            }))
+        }
+        // FLOW 2.1 (aeb5c r2 L2): a project's ai_lang set; the page reads the preview again
+        FlowTable::Settings => {
+            let Some(s) = db.setting(&row.id)? else {
+                return Ok(None);
+            };
+            let payload = json!({
+                "project_id": s.project,
+                "setting_id": s.id,
+                "ai_lang": s.ai_lang,
+                "at": s.at,
+            });
+            let ev = flow_event(row.table, &s.id, &s.project, AI_LANG_CHANGED, &s.at, payload);
             Ok(Some(ev))
         }
     }

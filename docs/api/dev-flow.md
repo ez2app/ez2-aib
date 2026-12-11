@@ -21,6 +21,8 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_item_skip` | yes | 403 `page_only` |
 | `act dev_flow_item_recheck` | yes | 403 `page_only` |
 | `act dev_flow_merge_back` | yes | 403 `page_only` (an AI never merges its own work) |
+| `act dev_flow_rulebook_edit` | yes | 403 `page_only` (the rules are the person's, R24) |
+| `act dev_flow_ai_lang_set` | yes | 403 `page_only` |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
@@ -33,7 +35,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | 409 | `plugin_off` | the plugin is switched off |
 | 503 | `dev_flow_unavailable` | `<data>/dev-flow.sqlite` did not open at start; `message` is the reason (empty file, no version, damaged, written by a newer AIB) |
 
-Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 6 from 3.1 (5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
+Going back to an older AIB (afb95 REVIEW 81e770d4f N2): `dev-flow.sqlite` is version 7 from 2.1 (6 from 3.1, 5 from 甲段其餘 E). An AIB whose own version is lower does not open it and does not touch it (`written by a newer AIB`): every dev-flow route and act answers 503 `dev_flow_unavailable`, the rest of aibd runs; the projects, tickets and reviews come back as they were when the newer AIB runs again. A version swap's 退回 section says this; nobody lowers the file's version by hand.
 
 A refusal is `{code, message, request_id}`. `GET /api/v1/version` has `capabilities.ai_dev_flow = {"api": 1, "reads": [route, ...], "acts": [act, ...]}` only while the plugin is on; the page reads it, not the version.
 
@@ -246,6 +248,48 @@ Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_f
 - The window's own ends: 403 with owner_ok's word (`pair_touch_busy`, `pair_touch_cooling`, `pair_touch_limited`, `owner_check_unavailable`), 403 `denied`, 403 `expired`; none is kept under the key.
 - No window on this machine (Linux has none; the owner check's switch off): 403 `owner_check_unavailable`, nothing changes. On Linux the verdict `ok` cannot be given.
 
+## Rulebooks (流程規章, FLOW 2.1 做法 r2)
+
+A rulebook is a list of cells; each version is kept whole and only added (`rulebook_versions`, primary key rulebook and version). 2.1 has one, the built-in 一般開發, id `builtin:general`; its version 1 is written when the file is made or brought to version 7, from a constant of the program (`aib_store::flow::BUILTIN_GENERAL`), never changed after. 還原預設 and 取消還原 are new versions too.
+
+A cell is `{"key", "kind", "todo": [line, ...], "rules": [rule, ...]}`:
+
+- `kind`: `claim`, `plan`, `review_plan`, `code`, `hand_in`, `review_self`, `review_other` or `lookback`. The five fixed kinds are `claim`, `plan`, `code`, `hand_in`, `lookback`: whether a cell is fixed is its kind's, decided by aibd; a read shows it as `fixed`, an edit never sends it (a cell with `fixed` is 400 `unknown_field`).
+- `key`: `[a-z0-9_]{1,40}` (400 `cell_key_does_not_read`); a fixed cell's key is its kind; each key once (400 `cell_key_twice`). The page gives a new review cell its key (`review_<n>`).
+- A line is `{"key"}` (a built-in sentence by its word key: it is read in the project's ai_lang) or `{"text"}` (the person's own words, 1-200 characters, no control or direction character: 400 `line_text`), exactly one of the two (400 `line_key_or_text`); a key no built-in sentence has is 400 `word_unknown`. A built-in line the person changes is sent as `{"text"}` from then on.
+- A rule is a line with `"scope"`: `this` (this cell) or `every` (every cell); another word is 400 `rule_scope_unknown`.
+- At most 24 cells, 20 lines in `todo` and 20 in `rules`, and 16 KiB of the cells as kept (a built-in line counts by its key): 400 `rulebook_too_big`.
+- The five fixed kinds are there once each and in the order `claim`, `plan`, `code`, `hand_in`, `lookback`, and a key keeps the kind it had in the version the page read: else 400 `fixed_cell_moved`. A review cell sits after `plan` and before `lookback`: else 400 `review_out_of_range`.
+
+### `GET /api/v1/dev-flow/rulebooks/{id}`
+
+`?version=n` (from 1) reads that version; no other query key (400 `unknown_field`). `{"rulebook": {"id", "name", "builtin", "at"}, "version": {"rulebook", "version", "sha256", "by", "at", "note"}, "latest_version", "cells_json", "cells", "no_review", "words", "kinds", "fixed_kinds"}`, or 404 `not_found`.
+
+- `name` is a word key for a built-in rulebook; `note` is `builtin`, `edit`, `restore_default` or `undo_restore`; `by` the page that sent it (`aib` for a built-in one).
+- `cells_json` is the text kept, as kept; `sha256` is the SHA-256 (hex) of that text, the same as the event's (18992 L2). `cells` is the same cells with `fixed` added to each.
+- `no_review` true when no cell is a review: the page says 「AI 做偏了不會被退回」.
+- `words`: `{word key: {"zh-TW", "en", "ja", "ko"}}` for the rulebook's name, every kind's name and each built-in line it has; the page shows them in its own language.
+
+### `GET /api/v1/dev-flow/rulebooks/{id}/cells/{key}/prompt`
+
+`?project=<project id>` (needed; no other key: a language is not taken, 400 `unknown_field`). `{"rulebook", "version", "cell", "ai_lang", "prompt"}`: the words the AI reads at that cell now, from the rulebook's latest version, in the project's ai_lang: the cell's name, what to do, this cell's rules, every cell's `every` rules and the two every step keeps (不確定的寫「推測」; 刪除東西之前先問你). The step machine gives the AI these same words, made by the same function (`dev_flow_api::rule_words`, R33), after its own words for the step; the step keeps the version in `ruleset_version`. The page never makes these words itself; it reads this again after a save and on `dev_flow.rulebook.changed` / `dev_flow.ai_lang.changed`. 404 `not_found` for no such rulebook, project or cell.
+
+### `GET /api/v1/dev-flow/projects/{id}/settings`
+
+`{"project", "ai_lang", "set"}`: the language the AI reads its rules in (`zh-TW` until set: `set` false), or 404 `not_found`.
+
+### `act dev_flow_rulebook_edit`
+
+Fields: `field dev_flow_rulebook_edit.type`, `field dev_flow_rulebook_edit.rulebook`, `field dev_flow_rulebook_edit.base_version`, `field dev_flow_rulebook_edit.cells`, `field dev_flow_rulebook_edit.restore`, `field dev_flow_rulebook_edit.idem_key`. The page only. `cells` (the whole rulebook in its order) or `restore` (`default`: 全部回到預設, version 1's cells; `undo`: 取消還原, the cells of the version before the latest, only when the latest is a `restore_default`, else 409 `nothing_to_undo`), one of the two (400 `invalid_request`).
+
+- `base_version` is the version the page read. Reading the latest, comparing and writing the next are one transaction: another version written since is 409 `revision_mismatch` with `latest_version`, nothing written (two pages sending the same base: one new version).
+- The cells are checked by aibd (above), not only by the page.
+- 200 `{"version": version}`; the event `dev_flow.rulebook.changed`. The same `idem_key` and body again: the same answer, no other version; another body: 409 `idem_conflict`.
+
+### `act dev_flow_ai_lang_set`
+
+Fields: `field dev_flow_ai_lang_set.type`, `field dev_flow_ai_lang_set.project`, `field dev_flow_ai_lang_set.ai_lang`, `field dev_flow_ai_lang_set.idem_key`. The page only. `ai_lang` is `zh-TW`, `en`, `ja` or `ko`, exactly (400 `ai_lang`). A new row; the latest is in force. 200 `{"setting": {"id", "project", "ai_lang", "at"}}`; the event `dev_flow.ai_lang.changed`. The page's own language is never sent: it changes the page's buttons and headings only.
+
 ## Events
 
 On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project`, `aggregate_id` `dev-flow:project:<project id>`; `sequence` is the main database's next for that aggregate; `event_id` is `dev-flow:<table>:<row id>` (`projects`, `tickets`, `steps`, `item_sendbacks`).
@@ -253,6 +297,8 @@ On the main database's `/api/v1/events/stream`, aggregate type `dev_flow_project
 | Event | Payload |
 |---|---|
 | `dev_flow.project.created` | `{"project_id"}` |
+| `dev_flow.ai_lang.changed` | `{"project_id", "setting_id", "ai_lang", "at"}` (2.1); `event_id` `dev-flow:dev_flow_settings:<setting id>` |
+| `dev_flow.rulebook.changed` | `{"rulebook_id", "version", "sha256", "at"}` (2.1), on its own aggregate: type `dev_flow_rulebook`, `aggregate_id` `dev-flow:rulebook:<rulebook id>`, `event_id` `dev-flow:rulebook_versions:<rulebook id>@<version>`; never the cells' words |
 | `dev_flow.ticket.filed` | `{"project_id", "item_id", "ticket_id", "kind", "at"}` (a verdict too, `kind` `verdict`) |
 | `dev_flow.step.moved` | `{"project_id", "item_id", "step_id", "from", "to", "at"}` |
 | `dev_flow.item.sent_back` | the person's 不對 (甲段其餘 §E): `{"project_id", "item_id", "ticket_id", "lines", "at"}`, `ticket_id` the verdict's, `lines` the numbers of 怎麼試 that failed; never what the person saw |

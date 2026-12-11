@@ -253,6 +253,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_api::ITEM_SKIP,
     crate::dev_flow_api::ITEM_RECHECK,
     crate::dev_flow_api::MERGE_BACK,
+    crate::dev_flow_api::RULEBOOK_EDIT,
+    crate::dev_flow_api::AI_LANG_SET,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -2148,7 +2150,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::ITEM_MOVE
             | crate::dev_flow_api::ITEM_SKIP
             | crate::dev_flow_api::ITEM_RECHECK
-            | crate::dev_flow_api::MERGE_BACK,
+            | crate::dev_flow_api::MERGE_BACK
+            | crate::dev_flow_api::RULEBOOK_EDIT
+            | crate::dev_flow_api::AI_LANG_SET,
         ) => {
             let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
             if flow_page_elsewhere {

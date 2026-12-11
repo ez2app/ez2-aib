@@ -163,18 +163,24 @@ pub mod event {
     pub const ASK: &str = "dev_flow.ask";
     /// The person's 「不對」: the task goes back to its writer (FLOW 甲段其餘 §E, 6.1).
     pub const SENT_BACK: &str = "dev_flow.item.sent_back";
+    /// A new version of a rulebook (FLOW 2.1): its id, version and SHA-256 only.
+    pub const RULEBOOK_CHANGED: &str = "dev_flow.rulebook.changed";
+    /// A project's ai_lang set (FLOW 2.1, aeb5c r2 L2): the page reads the preview again.
+    pub const AI_LANG_CHANGED: &str = "dev_flow.ai_lang.changed";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 10] = [
+    pub const ALL: [&str; 12] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
         REVIEW_DONE,
         ASK,
         SENT_BACK,
+        RULEBOOK_CHANGED,
+        AI_LANG_CHANGED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

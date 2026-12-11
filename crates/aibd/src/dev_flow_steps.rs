@@ -62,8 +62,11 @@ pub const CLAIM: &str = "claim";
 pub const CODE: &str = "code";
 pub const REVIEW: &str = "review_other";
 pub const LOOKBACK: &str = "lookback";
-/// The version of builtin 一般開發 the steps follow until rulebooks come (2.1).
+/// The version of builtin 一般開發 the steps followed before rulebooks came (2.1: a step now
+/// keeps the version its rules were read from, the latest at that moment).
 pub const RULESET_VERSION: i64 = 1;
+/// Between a step's own words and its cell's rules (2.1 §2).
+pub const RULES_BREAK: &str = "\n\n";
 /// How many seats pass a head before 合回 is lit (this version: 2, chosen at 組隊).
 pub const REVIEWS_NEEDED: usize = 2;
 /// The same line sent back this many times asks the person.
@@ -754,15 +757,28 @@ impl Steps {
     ) -> Result<StepRow, Stop> {
         let id = crate::sessions::new_id(STEP_ID_PREFIX)
             .map_err(|_| Stop::Failed(crate::dev_flow::not_finished()))?;
+        let mut prompt = rd(self.prompt_of(item, m))?;
+        // 2.1 §2 (R33): the cell's rules as the latest version has them now, in the project's
+        // ai_lang, through the same function as the page's preview; the version they came from
+        let rules = rd(crate::dev_flow_api::rule_words(
+            &self.db,
+            crate::dev_flow::RULESET_BUILTIN,
+            &item.project,
+            &m.to,
+        ))?;
+        if let Some(text) = &rules.text {
+            prompt.push_str(RULES_BREAK);
+            prompt.push_str(text);
+        }
         Ok(StepRow {
             id,
             item: item.id.clone(),
             from_cell: m.from.clone(),
             to_cell: m.to.clone(),
             ruleset: crate::dev_flow::RULESET_BUILTIN.to_owned(),
-            ruleset_version: RULESET_VERSION,
+            ruleset_version: rules.version,
             ticket: ticket.map(str::to_owned),
-            prompt: rd(self.prompt_of(item, m))?,
+            prompt,
             at: at.to_owned(),
         })
     }

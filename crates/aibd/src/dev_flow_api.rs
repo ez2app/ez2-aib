@@ -79,12 +79,24 @@
 //! filed (R25). The ticket, those checks and the step it moves are one transaction. No step
 //! machine running: 503, no ticket taken. `dev_flow_merge_back` is the person's 合回 of an item
 //! whose reviews light it (§5): aibd gives the head, the page names only the item.
+//!
+//! **流程規章** (FLOW 2.1 做法 r2; 18992 r1, aeb5c r2): `GET /api/v1/dev-flow/rulebooks/{id}`
+//! reads a rulebook's latest version (or `?version=`) with its cells, whether each is fixed (by
+//! its kind) and `no_review`; `dev_flow_rulebook_edit` (page only: a seat's token is 403
+//! `page_only`) adds a version at the `base_version` the page read (a later one is 409
+//! `revision_mismatch` with the latest; one transaction, `FlowDb::add_version`), or restores
+//! the built-in version 1, or undoes that restore; the cells are checked by
+//! `crate::dev_flow_rulebook::check` here, never only on the page. A project's `ai_lang`
+//! (`dev_flow_ai_lang_set`, page only, the four codes) is the one language the AI reads its
+//! rules in; `GET …/rulebooks/{id}/cells/{key}/prompt?project=` gives the words of a cell as
+//! the step machine gives them, through the same [`rule_words`] (R33), and takes no language.
 
 use crate::api::AppState;
 use crate::dev_flow::{
     body_sha, gate, idem_ok, journal_new, name_ok, not_finished, opened, plugin_on, read_failed,
     Opened, Refused,
 };
+use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_resource::Step;
 use crate::dev_flow_resume::{marks, progress_of, Note};
 use crate::dev_flow_steps::{Filing, Prepared, Steps, Stop};
@@ -92,12 +104,13 @@ use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_store::flow::{
-    Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip, NewItem, NewRole,
-    NewSendBack, NewTicket, ReqKey, Role, RoleRow, SendBackRow, SentBack, SpanRow, StepRow,
-    TestEdit, TicketKind, TicketRow, Wrote,
+    cells_of_json, CellsFrom, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow,
+    ItemSkip, NewItem, NewRole, NewSendBack, NewTicket, NewVersion, ReqKey, Role, RoleRow,
+    RulebookVersion, SendBackRow, SentBack, SettingRow, SpanRow, StepRow, TestEdit, TicketKind,
+    TicketRow, Wrote,
 };
 use aib_store::Store;
-use axum::extract::Path as UrlPath;
+use axum::extract::{Path as UrlPath, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -106,6 +119,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Add an item (page only).
@@ -130,9 +144,16 @@ pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
 /// The person's 合回 of an item whose reviews light it (page only; 3.1 §5): aibd merges the
 /// head the passes are on, through `seats::merge_back` with that head expected.
 pub const MERGE_BACK: &str = "dev_flow_merge_back";
+/// A new version of a rulebook's cells, 還原預設 or 取消還原 (page only; 2.1 §2).
+pub const RULEBOOK_EDIT: &str = "dev_flow_rulebook_edit";
+/// A project's ai_lang, the language the AI reads its rules in (page only; 2.1 §2).
+pub const AI_LANG_SET: &str = "dev_flow_ai_lang_set";
+/// `restore` of [`RULEBOOK_EDIT`]: back to the built-in version 1, or undo that.
+pub const RESTORE_DEFAULT: &str = "default";
+pub const RESTORE_UNDO: &str = "undo";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 7] = [
+pub const READS: [&str; 10] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -140,9 +161,12 @@ pub const READS: [&str; 7] = [
     crate::guard::DEV_FLOW_ITEM_STEPS,
     crate::guard::DEV_FLOW_ITEM_SPANS,
     crate::guard::DEV_FLOW_PROJECT_ITEMS,
+    crate::guard::DEV_FLOW_RULEBOOK,
+    crate::guard::DEV_FLOW_RULEBOOK_PROMPT,
+    crate::guard::DEV_FLOW_PROJECT_SETTINGS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 10] = [
+pub const ACTS: [&str; 12] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -153,6 +177,8 @@ pub const ACTS: [&str; 10] = [
     ITEM_SKIP,
     ITEM_RECHECK,
     MERGE_BACK,
+    RULEBOOK_EDIT,
+    AI_LANG_SET,
 ];
 
 /// A new item's id: this and 16 hex digits.
@@ -161,6 +187,8 @@ pub const ITEM_ID_PREFIX: &str = "dfi_";
 pub const TICKET_ID_PREFIX: &str = "dft_";
 /// A new `item_roles` row's id.
 pub const ROLE_ID_PREFIX: &str = "dfr_";
+/// A new `dev_flow_settings` row's id (a version's id is its rulebook and number).
+pub const SETTING_ID_PREFIX: &str = "dfs_";
 /// A task's run in `spans` is this and the item's id (flowrec `RunKind::Task`).
 pub const RUN_PREFIX: &str = "task:";
 /// The longest 怎麼試 taken, in characters (a line a test).
@@ -201,10 +229,12 @@ pub enum FlowAct {
     ItemSkip,
     ItemRecheck,
     MergeBack,
+    RulebookEdit,
+    AiLangSet,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 10] = [
+    pub const ALL: [FlowAct; 12] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -215,6 +245,8 @@ impl FlowAct {
         FlowAct::ItemSkip,
         FlowAct::ItemRecheck,
         FlowAct::MergeBack,
+        FlowAct::RulebookEdit,
+        FlowAct::AiLangSet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -229,6 +261,8 @@ impl FlowAct {
             FlowAct::ItemSkip => ITEM_SKIP,
             FlowAct::ItemRecheck => ITEM_RECHECK,
             FlowAct::MergeBack => MERGE_BACK,
+            FlowAct::RulebookEdit => RULEBOOK_EDIT,
+            FlowAct::AiLangSet => AI_LANG_SET,
         }
     }
 
@@ -264,6 +298,9 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::ItemRecheck => WhoMay::PageOnly,
         // 3.1 §5: AI 不能自己合 (規格 8)
         FlowAct::MergeBack => WhoMay::PageOnly,
+        // 2.1 (R24): the rules and the AI's language are the person's own
+        FlowAct::RulebookEdit => WhoMay::PageOnly,
+        FlowAct::AiLangSet => WhoMay::PageOnly,
     }
 }
 
@@ -529,6 +566,17 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "step_moved",
             "the task moved while the ticket was checked; file it again",
         ),
+        FlowRefused::RulebookMissing => (StatusCode::NOT_FOUND, "not_found", "no such rulebook"),
+        FlowRefused::RulebookStale(_) => (
+            StatusCode::CONFLICT,
+            "revision_mismatch",
+            "the rulebook changed since it was read; read it again",
+        ),
+        FlowRefused::NothingToUndo => (
+            StatusCode::CONFLICT,
+            "nothing_to_undo",
+            "the latest version is not a restore of the default",
+        ),
     };
     let mut v = json!({ "code": code, "message": message });
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
@@ -536,6 +584,9 @@ fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
     }
     if let FlowRefused::LineMissing(n) = r {
         v["line"] = json!(n);
+    }
+    if let FlowRefused::RulebookStale(latest) = r {
+        v["latest_version"] = json!(latest);
     }
     (status, v)
 }
@@ -561,6 +612,9 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::AlreadySkipped => KeptUnderKey::Yes,
         FlowRefused::LineMissing(_) => KeptUnderKey::Yes,
         FlowRefused::StepMoved => KeptUnderKey::No,
+        FlowRefused::RulebookMissing => KeptUnderKey::No,
+        FlowRefused::RulebookStale(_) => KeptUnderKey::Yes,
+        FlowRefused::NothingToUndo => KeptUnderKey::No,
     }
 }
 
@@ -992,6 +1046,36 @@ const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
 const MERGE_TAKES: &str = "type, item, idem_key";
+const RULEBOOK_TAKES: &str = "type, rulebook, base_version, cells, restore, idem_key";
+const AI_LANG_TAKES: &str = "type, project, ai_lang, idem_key";
+
+/// `dev_flow_rulebook_edit`'s body: `cells` (the whole rulebook, the page's order) or
+/// `restore` (`default` / `undo`), one of the two. A cell's shape is
+/// `crate::dev_flow_rulebook::cells_of_body`'s (no `fixed`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RulebookBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    rulebook: String,
+    base_version: i64,
+    #[serde(default)]
+    cells: Option<Value>,
+    #[serde(default)]
+    restore: Option<String>,
+    idem_key: String,
+}
+
+/// `dev_flow_ai_lang_set`'s body.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AiLangBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    project: String,
+    ai_lang: String,
+    idem_key: String,
+}
 
 /// `dev_flow_merge_back`'s body: the item only (no head, no seat: aibd finds both, §5).
 #[derive(Debug, Deserialize)]
@@ -1840,6 +1924,350 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
     Ok(with_request_id(status, v))
 }
 
+// ---- 流程規章 (FLOW 2.1) ----
+
+/// A rulebook's id as aibd writes them: `builtin:<name>` or an id, 1-[`ID_MAX`] bytes of
+/// letters, digits, `_`, `-` and `:`.
+fn rulebook_id_ok(s: &str) -> bool {
+    (1..=ID_MAX).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b':')
+}
+
+/// A kept version or setting the reader cannot read: refused, never guessed (R25).
+fn unreadable(what: &str) -> Refused {
+    tracing::warn!(what, "dev-flow: a kept rulebook row does not read");
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "dev_flow_unavailable",
+        "a kept rulebook or setting does not read; see the log",
+    )
+}
+
+fn no_rulebook() -> Refused {
+    Refused::new(StatusCode::NOT_FOUND, "not_found", "no such rulebook")
+}
+
+fn version_json(v: &RulebookVersion) -> Value {
+    json!({
+        "rulebook": v.rulebook,
+        "version": v.version,
+        "sha256": v.sha256,
+        "by": v.by,
+        "at": v.at,
+        "note": v.note,
+    })
+}
+
+fn version_done(v: &RulebookVersion) -> String {
+    kept_text(StatusCode::OK, &json!({ "version": version_json(v) }))
+}
+
+fn setting_json(s: &SettingRow) -> Value {
+    json!({ "id": s.id, "project": s.project, "ai_lang": s.ai_lang, "at": s.at })
+}
+
+fn setting_done(s: &SettingRow) -> String {
+    kept_text(StatusCode::OK, &json!({ "setting": setting_json(s) }))
+}
+
+/// A project's ai_lang in force: its latest row, zh-TW when never set; a kept word that is not
+/// one of the four is refused (R25).
+fn ai_lang_in(db: &FlowDb, project: &str) -> aib_store::Result<rb::Lang> {
+    let kept = db.ai_lang(project)?;
+    let word = kept.as_ref().map_or(rb::AI_LANG_DEFAULT, |s| s.ai_lang.as_str());
+    rb::Lang::parse(word).ok_or(aib_store::StoreError::Invalid("a kept ai_lang does not read"))
+}
+
+/// The words of a rulebook's cell as the AI reads them now: the latest version, the project's
+/// ai_lang. `text` none: the latest version has no such cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RuleWords {
+    pub(crate) version: i64,
+    pub(crate) ai_lang: &'static str,
+    pub(crate) text: Option<String>,
+}
+
+/// R33: the one way to the words a cell gives the AI, for the page's preview and for the step
+/// machine's words alike (both read the latest version at that moment, 2.1 §2). A version that
+/// does not read, or a word with no words, is an error (R25).
+pub(crate) fn rule_words(
+    db: &FlowDb,
+    rulebook: &str,
+    project: &str,
+    cell: &str,
+) -> aib_store::Result<RuleWords> {
+    let invalid = aib_store::StoreError::Invalid;
+    let v = db
+        .rulebook_version(rulebook, None)?
+        .ok_or(invalid("the rulebook has no version"))?;
+    let cells = cells_of_json(&v.cells_json).ok_or(invalid("a kept version does not read"))?;
+    let lang = ai_lang_in(db, project)?;
+    let text = if cells.iter().any(|c| c.key == cell) {
+        Some(rb::compose(&cells, cell, lang).ok_or(invalid("a cell's words are missing"))?)
+    } else {
+        None
+    };
+    Ok(RuleWords {
+        version: v.version,
+        ai_lang: lang.as_str(),
+        text,
+    })
+}
+
+/// The query of a read: only `takes` (R29: another key is 400 `unknown_field`).
+fn query_ok(q: &HashMap<String, String>, takes: &[&str]) -> Result<(), Refused> {
+    match q.keys().find(|k| !takes.contains(&k.as_str())) {
+        Some(_) => Err(bad(
+            "unknown_field",
+            &format!("only {} are taken", takes.join(", ")),
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Each cell as the page shows it: as kept, with `fixed` from its kind.
+fn cells_view(text: &str) -> Result<Value, Refused> {
+    let mut v: Value = serde_json::from_str(text).map_err(|_| unreadable("cells_json"))?;
+    let Some(all) = v.as_array_mut() else {
+        return Err(unreadable("cells_json"));
+    };
+    for c in all.iter_mut() {
+        let kind = c["kind"].as_str().unwrap_or_default().to_owned();
+        c["fixed"] = json!(rb::is_fixed(&kind));
+    }
+    Ok(v)
+}
+
+/// The four words of each word key a page shows with this rulebook (its name, every kind's
+/// name, its built-in lines), so the page writes them in its own language and never in another.
+fn words_view(name: &str, cells: &[aib_store::flow::Cell]) -> Value {
+    let mut keys: Vec<String> = vec![name.to_owned()];
+    keys.extend(rb::KINDS.map(|k| format!("{}{k}", rb::CELL_NAME_PREFIX)));
+    for c in cells {
+        for l in c.todo.iter().chain(c.rules.iter().map(|r| &r.line)) {
+            if let aib_store::flow::Line::Key(k) = l {
+                keys.push(k.clone());
+            }
+        }
+    }
+    let mut out = serde_json::Map::new();
+    for k in keys {
+        if let Some(w) = rb::words(&k) {
+            let by_lang: serde_json::Map<String, Value> = rb::LANGS
+                .iter()
+                .zip(w.iter())
+                .map(|(l, x)| ((*l).to_owned(), json!(x)))
+                .collect();
+            out.insert(k, Value::Object(by_lang));
+        }
+    }
+    Value::Object(out)
+}
+
+/// `GET /api/v1/dev-flow/rulebooks/{id}[?version=n]`.
+fn rulebook_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String>) -> Said {
+    let db = gate(on, opened)?;
+    query_ok(q, &["version"])?;
+    let version = match q.get("version") {
+        None => None,
+        Some(n) => match n.parse::<i64>() {
+            Ok(n) if n >= 1 => Some(n),
+            _ => return Err(bad("invalid_request", "version is a number from 1")),
+        },
+    };
+    let book = db.rulebook(id).map_err(read_failed)?.ok_or_else(no_rulebook)?;
+    let latest = db.rulebook_version(id, None).map_err(read_failed)?;
+    let latest = latest.ok_or_else(no_rulebook)?;
+    let v = match version {
+        None => latest.clone(),
+        Some(n) => db
+            .rulebook_version(id, Some(n))
+            .map_err(read_failed)?
+            .ok_or_else(|| Refused::new(StatusCode::NOT_FOUND, "not_found", "no such version"))?,
+    };
+    let cells = cells_of_json(&v.cells_json).ok_or_else(|| unreadable("cells_json"))?;
+    Ok((
+        StatusCode::OK,
+        json!({
+            "rulebook": {
+                "id": book.id,
+                "name": book.name,
+                "builtin": book.builtin,
+                "at": book.at,
+            },
+            "version": version_json(&v),
+            "latest_version": latest.version,
+            "cells_json": v.cells_json,
+            "cells": cells_view(&v.cells_json)?,
+            "no_review": rb::no_review(&cells),
+            "words": words_view(&book.name, &cells),
+            "kinds": rb::KINDS,
+            "fixed_kinds": rb::FIXED_ORDER,
+        }),
+    ))
+}
+
+/// `GET /api/v1/dev-flow/rulebooks/{id}/cells/{key}/prompt?project=<id>`: the words the AI
+/// reads at that cell now ([`rule_words`]). No language is taken (aeb5c r1 M1): the project's
+/// ai_lang is the only one.
+fn prompt_answer(
+    on: bool,
+    opened: Opened,
+    id: &str,
+    key: &str,
+    q: &HashMap<String, String>,
+) -> Said {
+    let db = gate(on, opened)?;
+    query_ok(q, &["project"])?;
+    let Some(project) = q.get("project").filter(|p| id_ok(p)) else {
+        return Err(bad("invalid_request", "project is the id of the project read for"));
+    };
+    if db.project(project).map_err(read_failed)?.is_none() {
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such project",
+        ));
+    }
+    if db.rulebook(id).map_err(read_failed)?.is_none() {
+        return Err(no_rulebook());
+    }
+    let w = rule_words(&db, id, project, key).map_err(read_failed)?;
+    let Some(text) = w.text else {
+        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such cell"));
+    };
+    Ok((
+        StatusCode::OK,
+        json!({
+            "rulebook": id,
+            "version": w.version,
+            "cell": key,
+            "ai_lang": w.ai_lang,
+            "prompt": text,
+        }),
+    ))
+}
+
+/// `GET /api/v1/dev-flow/projects/{id}/settings`: the project's ai_lang (`set` false: never
+/// set, the default).
+fn settings_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    if db.project(id).map_err(read_failed)?.is_none() {
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such project",
+        ));
+    }
+    let kept = db.ai_lang(id).map_err(read_failed)?;
+    let lang = ai_lang_in(&db, id).map_err(read_failed)?;
+    Ok((
+        StatusCode::OK,
+        json!({ "project": id, "ai_lang": lang.as_str(), "set": kept.is_some() }),
+    ))
+}
+
+/// `GET /api/v1/dev-flow/rulebooks/{id}`.
+pub async fn rulebook(
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let read = move || rulebook_answer(plugin_on(), opened(), &id, &q);
+    let got = tokio::task::spawn_blocking(read).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// `GET /api/v1/dev-flow/rulebooks/{id}/cells/{key}/prompt`.
+pub async fn rulebook_prompt(
+    UrlPath((id, key)): UrlPath<(String, String)>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let read = move || prompt_answer(plugin_on(), opened(), &id, &key, &q);
+    let got = tokio::task::spawn_blocking(read).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// `GET /api/v1/dev-flow/projects/{id}/settings`.
+pub async fn project_settings(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, settings_answer).await
+}
+
+fn wrong_cells(w: rb::Wrong) -> Refused {
+    bad(w.code, w.message)
+}
+
+/// `dev_flow_rulebook_edit`: the cells checked here against the version they were read at (a
+/// key keeps its kind from it; a later version is the file's 409), then one new version.
+fn rulebook_edit_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: RulebookBody = parse(body, RULEBOOK_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !rulebook_id_ok(&b.rulebook) {
+        return Err(bad("invalid_request", "rulebook is a rulebook's id"));
+    }
+    let cells = match (b.cells, b.restore.as_deref()) {
+        (Some(sent), None) => {
+            let cells = rb::cells_of_body(&sent).map_err(wrong_cells)?;
+            let before = db
+                .rulebook_version(&b.rulebook, Some(b.base_version))
+                .map_err(read_failed)?;
+            let before = match &before {
+                Some(v) => cells_of_json(&v.cells_json).ok_or_else(|| unreadable("cells_json"))?,
+                None => Vec::new(),
+            };
+            rb::check(&cells, &before).map_err(wrong_cells)?;
+            CellsFrom::Given(aib_store::flow::cells_json(&cells))
+        }
+        (None, Some(RESTORE_DEFAULT)) => CellsFrom::Default,
+        (None, Some(RESTORE_UNDO)) => CellsFrom::UndoDefault,
+        _ => {
+            return Err(bad(
+                "invalid_request",
+                "cells, or restore default or undo: one of the two",
+            ))
+        }
+    };
+    let v = NewVersion {
+        rulebook: b.rulebook,
+        base_version: b.base_version,
+        cells,
+        by: who.by.clone(),
+    };
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
+    let w = db.add_version(v, key, kept, version_done).map_err(read_failed)?;
+    if let Wrote::New(row) = &w {
+        journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);
+    }
+    wrote(w, |row| json!({ "version": version_json(&row) }))
+}
+
+/// `dev_flow_ai_lang_set`: one of the four codes exactly (aeb5c r2 L2), else 400 `ai_lang`.
+fn ai_lang_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: AiLangBody = parse(body, AI_LANG_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.project) {
+        return Err(bad("invalid_request", "project is an id"));
+    }
+    if rb::Lang::parse(&b.ai_lang).is_none() {
+        return Err(bad("ai_lang", "ai_lang is zh-TW, en, ja or ko"));
+    }
+    let row = SettingRow {
+        id: fresh.id,
+        project: b.project,
+        ai_lang: b.ai_lang,
+        by: who.by.clone(),
+        at: fresh.now.clone(),
+    };
+    let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
+    let w = db.set_ai_lang(row, key, kept, setting_done).map_err(read_failed)?;
+    if let Wrote::New(row) = &w {
+        journal_new(&db, cx.store, FlowTable::Settings, &row.id);
+    }
+    wrote(w, |row| json!({ "setting": setting_json(&row) }))
+}
+
 /// A page act of AI Dev Flow but the project's own.
 pub(crate) fn page_answer(
     act: FlowAct,
@@ -1865,6 +2293,8 @@ pub(crate) fn page_answer(
             "invalid_request",
             "dev_flow_merge_back is answered by its own arm",
         )),
+        FlowAct::RulebookEdit => rulebook_edit_answer(cx, who, body, fresh),
+        FlowAct::AiLangSet => ai_lang_answer(cx, who, body, fresh),
     }
 }
 
@@ -1881,6 +2311,8 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::ItemSkip => ITEM_ID_PREFIX,
         FlowAct::ItemRecheck => ITEM_ID_PREFIX,
         FlowAct::MergeBack => ITEM_ID_PREFIX,
+        FlowAct::RulebookEdit => SETTING_ID_PREFIX,
+        FlowAct::AiLangSet => SETTING_ID_PREFIX,
     }
 }
 
@@ -2811,6 +3243,8 @@ mod tests {
             FlowAct::ItemSkip => known(parse::<ItemSkipBody>(&body, SKIP_TAKES).map(drop)),
             FlowAct::ItemRecheck => known(parse::<RecheckBody>(&body, RECHECK_TAKES).map(drop)),
             FlowAct::MergeBack => known(parse::<MergeBody>(&body, MERGE_TAKES).map(drop)),
+            FlowAct::RulebookEdit => known(parse::<RulebookBody>(&body, RULEBOOK_TAKES).map(drop)),
+            FlowAct::AiLangSet => known(parse::<AiLangBody>(&body, AI_LANG_TAKES).map(drop)),
         }
     }
 
@@ -4803,5 +5237,487 @@ mod tests {
         let send = &src[src.find("async fn send_note(").expect("send_note")..];
         let send = &send[..send.find("\n}\n").expect("end")];
         assert!(send.contains("marks().note_delivered("), "reason: delivery_not_marked");
+    }
+
+    // ---- FLOW 2.1: 流程規章 (做法 r2; 18992 r1, aeb5c r2) ----
+
+    const GENERAL: &str = aib_store::flow::RULEBOOK_GENERAL;
+    const CODE_CELL: &str = crate::dev_flow_steps::CODE;
+    /// The person's own line put in 寫程式 (2.1 怎麼試: 點「寫程式」改一句).
+    const NEW_LINE: &str = "write the basket's test before the basket";
+
+    fn query(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    impl Here {
+        /// `GET /api/v1/dev-flow/rulebooks/builtin:general`, the latest version.
+        fn rulebook(&self) -> Value {
+            ok(rulebook_answer(true, Ok(self.db.clone()), GENERAL, &query(&[])))
+        }
+
+        /// The latest cells as the page sends them back: as read, `fixed` left out.
+        fn cells(&self) -> Vec<Value> {
+            let mut all = self.rulebook()["cells"]
+                .as_array()
+                .cloned()
+                .expect("reason: no_cells");
+            for c in &mut all {
+                if let Some(o) = c.as_object_mut() {
+                    o.remove("fixed");
+                }
+            }
+            all
+        }
+
+        fn latest(&self) -> i64 {
+            self.rulebook()["latest_version"]
+                .as_i64()
+                .expect("reason: no_latest")
+        }
+
+        /// The page's preview of a cell for `project`.
+        fn preview(&self, project: &str, cell: &str) -> Said {
+            let q = query(&[("project", project)]);
+            prompt_answer(true, Ok(self.db.clone()), GENERAL, cell, &q)
+        }
+
+        fn preview_text(&self, project: &str, cell: &str) -> String {
+            text(&ok(self.preview(project, cell))["prompt"])
+        }
+
+        fn versions_kept(&self) -> usize {
+            let mut n = 0;
+            while self
+                .db
+                .rulebook_version(GENERAL, Some(i64::try_from(n + 1).expect("n")))
+                .expect("read")
+                .is_some()
+            {
+                n += 1;
+            }
+            n
+        }
+    }
+
+    fn rb_edit(base: i64, cells: &[Value], key: &str) -> Value {
+        json!({
+            "type": RULEBOOK_EDIT,
+            "rulebook": GENERAL,
+            "base_version": base,
+            "cells": cells,
+            "idem_key": key,
+        })
+    }
+
+    fn rb_restore(base: i64, how: &str, key: &str) -> Value {
+        json!({
+            "type": RULEBOOK_EDIT,
+            "rulebook": GENERAL,
+            "base_version": base,
+            "restore": how,
+            "idem_key": key,
+        })
+    }
+
+    fn lang_set(project: &str, lang: &str, key: &str) -> Value {
+        json!({ "type": AI_LANG_SET, "project": project, "ai_lang": lang, "idem_key": key })
+    }
+
+    fn place(cells: &[Value], key: &str) -> usize {
+        cells
+            .iter()
+            .position(|c| c["key"] == key)
+            .unwrap_or_else(|| panic!("reason: no_cell {key}"))
+    }
+
+    fn review_cell(key: &str, kind: &str) -> Value {
+        json!({ "key": key, "kind": kind, "todo": [{ "text": "look again" }], "rules": [] })
+    }
+
+    /// The cells with the 寫程式 cell's to-do the person's [`NEW_LINE`].
+    fn code_changed(mut cells: Vec<Value>) -> Vec<Value> {
+        let at = place(&cells, CODE_CELL);
+        cells[at]["todo"] = json!([{ "text": NEW_LINE }]);
+        cells
+    }
+
+    /// 2.1 §1: 一般開發 reads as the five fixed cells and 審做法, 審成果(另一個 AI) in spec 10.1's
+    /// order, fixed by kind; with every review taken off, `no_review` says so.
+    #[test]
+    fn general_reads_as_five_fixed_cells_and_two_reviews_and_no_review_says_so() {
+        let h = here();
+        let v = h.rulebook();
+        let cells = v["cells"].as_array().cloned().expect("reason: no_cells");
+        let kinds: Vec<&str> = cells.iter().filter_map(|c| c["kind"].as_str()).collect();
+        assert_eq!(
+            kinds,
+            ["claim", "plan", "review_plan", "code", "hand_in", "review_other", "lookback"],
+            "reason: not_spec_10_1_order"
+        );
+        let fixed: Vec<bool> = cells.iter().filter_map(|c| c["fixed"].as_bool()).collect();
+        assert_eq!(
+            fixed,
+            [true, true, false, true, true, false, true],
+            "reason: fixed_not_by_kind"
+        );
+        assert_eq!(v["no_review"], false, "reason: general_said_no_review");
+        assert_eq!(v["version"]["version"], 1);
+        let none: Vec<Value> = h
+            .cells()
+            .into_iter()
+            .filter(|c| !rb::is_review(c["kind"].as_str().unwrap_or_default()))
+            .collect();
+        ok(h.page(&rb_edit(1, &none, "n1")));
+        assert_eq!(h.rulebook()["no_review"], true, "reason: no_review_not_said");
+    }
+
+    /// 2.1 §2 (怎麼試): a line of 寫程式 changed is a new version, there after a reopen; the
+    /// preview has it, and the words the AI gets at 寫程式 end with that very preview (one
+    /// function, R33); the step keeps the version its rules came from.
+    #[test]
+    fn a_changed_line_of_write_the_code_is_what_the_ai_reads_next() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let project = h.db.item(&item).expect("read").expect("item").project;
+        let v = ok(h.page(&rb_edit(1, &code_changed(h.cells()), "e1")));
+        assert_eq!(v["version"]["version"], 2, "reason: not_a_new_version");
+        assert_eq!(h.latest(), 2);
+        let again = crate::dev_flow::open_at(h.db.path()).expect("reason: not_reopened");
+        let kept = again.rulebook_version(GENERAL, None).expect("read");
+        let kept = kept.expect("reason: lost_on_reopen");
+        assert!(kept.cells_json.contains(NEW_LINE), "reason: line_lost_on_reopen");
+        drop(again);
+        let preview = h.preview_text(&project, CODE_CELL);
+        assert!(preview.contains(NEW_LINE), "reason: preview_without_the_line");
+        assert!(
+            !preview.contains("照做法寫、只做這個任務"),
+            "reason: old_line_still_read"
+        );
+        ok(h.seat(A, &file(&item, "claim", "mine", "c0")));
+        let step = h.db.last_step(&item).expect("read").expect("reason: no_step");
+        assert_eq!(step.to_cell, CODE_CELL);
+        assert!(
+            step.prompt.ends_with(&preview),
+            "reason: the_ai_reads_other_words {}",
+            step.prompt
+        );
+        assert_eq!(step.ruleset_version, 2, "reason: step_not_the_version_read");
+    }
+
+    /// 2.1 §2, 18992 L1: two pages send the same base_version: the second is 409 with the
+    /// latest, and one version is written; a rulebook that is not there is 404.
+    #[test]
+    fn an_old_base_version_is_409_with_the_latest_and_one_version_is_written() {
+        let h = here();
+        let cells = code_changed(h.cells());
+        ok(h.page(&rb_edit(1, &cells, "a1")));
+        let late = h.page(&rb_edit(1, &h.cells(), "a2"));
+        assert_eq!(
+            code(&late),
+            (StatusCode::CONFLICT, "revision_mismatch".to_owned()),
+            "reason: second_on_the_same_base_taken"
+        );
+        let body = late.expect("reason: refused_without_body").1;
+        assert_eq!(body["latest_version"], 2, "reason: latest_not_given");
+        assert_eq!(h.versions_kept(), 2, "reason: two_versions_on_one_base");
+        let mut gone = rb_edit(1, &cells, "a3");
+        gone["rulebook"] = json!("builtin:nothing");
+        assert_eq!(code(&h.page(&gone)).0, StatusCode::NOT_FOUND);
+    }
+
+    /// 2.1 §2 (R24), aeb5c r2 L2: a seat's token changes neither the rules nor the AI's
+    /// language; nothing is written.
+    #[test]
+    fn a_seat_changes_neither_the_rules_nor_the_ai_lang() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let project = h.db.item(&item).expect("read").expect("item").project;
+        let r = h.seat(A, &rb_edit(1, &code_changed(h.cells()), "s1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::FORBIDDEN, "page_only".to_owned()),
+            "reason: a_seat_edits_the_rules"
+        );
+        let r = h.seat(A, &lang_set(&project, "en", "s2"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::FORBIDDEN, "page_only".to_owned()),
+            "reason: a_seat_sets_the_ai_lang"
+        );
+        assert_eq!(h.latest(), 1, "reason: written_by_a_seat");
+        assert!(h.db.ai_lang(&project).expect("read").is_none());
+    }
+
+    /// 2.1 §2, 18992 L3: a line of 200 characters is taken and 201 is 400; 24 cells are taken
+    /// and 25 are 400 rulebook_too_big (R18: both sides of each rule).
+    #[test]
+    fn a_line_of_201_characters_and_25_cells_are_refused() {
+        let h = here();
+        let line = |n: usize| {
+            let mut cells = h.cells();
+            let at = place(&cells, CODE_CELL);
+            cells[at]["todo"] = json!([{ "text": "字".repeat(n) }]);
+            cells
+        };
+        let r = h.page(&rb_edit(1, &line(201), "l201"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "line_text".to_owned()),
+            "reason: 201_characters_taken"
+        );
+        ok(h.page(&rb_edit(1, &line(200), "l200")));
+        let many = |n: usize| {
+            let mut cells = h.cells();
+            let after_plan = place(&cells, "plan") + 1;
+            for i in 0..n {
+                cells.insert(after_plan, review_cell(&format!("review_{i}"), "review_self"));
+            }
+            cells
+        };
+        let base = h.latest();
+        let r = h.page(&rb_edit(base, &many(18), "c25"));
+        assert_eq!(many(18).len(), 25);
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "rulebook_too_big".to_owned()),
+            "reason: 25_cells_taken"
+        );
+        ok(h.page(&rb_edit(base, &many(17), "c24")));
+        assert_eq!(h.versions_kept(), 3);
+    }
+
+    /// 2.1 §2: 全部回到預設 is a new version whose cells are version 1's; 取消還原 another, the
+    /// version before the restore; 取消還原 with no restore before it is 409.
+    #[test]
+    fn restore_is_version_1_and_undo_is_the_version_before() {
+        let h = here();
+        let first = h.rulebook()["cells_json"].clone();
+        ok(h.page(&rb_edit(1, &code_changed(h.cells()), "e1")));
+        let changed = h.rulebook()["cells_json"].clone();
+        let r = h.page(&rb_restore(2, RESTORE_UNDO, "u0"));
+        assert_eq!(code(&r), (StatusCode::CONFLICT, "nothing_to_undo".to_owned()));
+        let back = ok(h.page(&rb_restore(2, RESTORE_DEFAULT, "r1")));
+        assert_eq!(back["version"]["version"], 3);
+        assert_eq!(h.rulebook()["cells_json"], first, "reason: restore_not_version_1");
+        let undone = ok(h.page(&rb_restore(3, RESTORE_UNDO, "u1")));
+        assert_eq!(undone["version"]["version"], 4, "reason: undo_not_a_new_version");
+        assert_eq!(h.rulebook()["cells_json"], changed, "reason: undo_not_the_one_before");
+        let both = json!({
+            "type": RULEBOOK_EDIT, "rulebook": GENERAL, "base_version": 4,
+            "cells": h.cells(), "restore": RESTORE_DEFAULT, "idem_key": "b1",
+        });
+        assert_eq!(code(&h.page(&both)).1, "invalid_request");
+    }
+
+    /// 2.1 §2, aeb5c r1 L2: the same idem_key and body again is the first answer, the same
+    /// version and no other; the same key with other cells is idem_conflict.
+    #[test]
+    fn the_same_key_again_is_the_same_version_and_other_cells_conflict() {
+        let h = here();
+        let body = rb_edit(1, &code_changed(h.cells()), "k1");
+        let first = ok(h.page(&body));
+        let again = ok(h.page(&body));
+        assert_eq!(again, first, "reason: not_the_first_answer");
+        assert_eq!(h.versions_kept(), 2, "reason: a_version_more");
+        let other = rb_edit(1, &h.cells(), "k1");
+        assert_eq!(
+            code(&h.page(&other)),
+            (StatusCode::CONFLICT, "idem_conflict".to_owned())
+        );
+        assert_eq!(h.versions_kept(), 2);
+    }
+
+    /// 2.1 §3, aeb5c r2 L1 (1): a cell sent with `fixed` is 400 unknown_field, its own reason.
+    #[test]
+    fn a_cell_sent_with_fixed_is_unknown_field() {
+        let h = here();
+        let mut cells = h.cells();
+        let at = place(&cells, CODE_CELL);
+        cells[at]["fixed"] = json!(false);
+        let r = h.page(&rb_edit(1, &cells, "f1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "unknown_field".to_owned()),
+            "reason: fixed_key_taken"
+        );
+        assert_eq!(h.latest(), 1);
+    }
+
+    /// 2.1 §3, aeb5c r2 L1 (2): with no `fixed` sent, 寫程式 moved before 寫做法 is 400
+    /// fixed_cell_moved, decided by aibd from the kind (the page's own lock is not the rule).
+    #[test]
+    fn write_the_code_moved_before_the_plan_is_fixed_cell_moved() {
+        let h = here();
+        let mut cells = h.cells();
+        let code_cell = cells.remove(place(&cells, CODE_CELL));
+        cells.insert(place(&cells, "plan"), code_cell);
+        let r = h.page(&rb_edit(1, &cells, "m1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "fixed_cell_moved".to_owned()),
+            "reason: fixed_cell_moved_taken"
+        );
+        assert_eq!(h.latest(), 1);
+    }
+
+    /// 2.1 §3, aeb5c r2 L1: two 寫程式 cells are 400 fixed_cell_moved (each fixed kind once),
+    /// not only some 400.
+    #[test]
+    fn two_write_the_code_cells_are_fixed_cell_moved() {
+        let h = here();
+        let mut cells = h.cells();
+        let twice = cells[place(&cells, CODE_CELL)].clone();
+        cells.insert(place(&cells, "hand_in") + 1, twice);
+        let r = h.page(&rb_edit(1, &cells, "t1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "fixed_cell_moved".to_owned()),
+            "reason: a_fixed_kind_twice_taken"
+        );
+    }
+
+    /// 2.1 §3: 交完成單 taken off is fixed_cell_moved; a review before 領任務 is
+    /// review_out_of_range; a bad key or a key twice is refused; a review dragged between
+    /// 寫做法 and 寫程式 is a new version.
+    #[test]
+    fn a_fixed_cell_stays_and_a_review_moves_only_between_plan_and_lookback() {
+        let h = here();
+        let mut no_hand_in = h.cells();
+        no_hand_in.remove(place(&no_hand_in, "hand_in"));
+        let r = h.page(&rb_edit(1, &no_hand_in, "h1"));
+        assert_eq!(code(&r).1, "fixed_cell_moved", "reason: hand_in_taken_off");
+        let mut first = h.cells();
+        let rv = first.remove(place(&first, "review_plan"));
+        first.insert(0, rv);
+        let r = h.page(&rb_edit(1, &first, "h2"));
+        assert_eq!(code(&r).1, "review_out_of_range", "reason: review_before_claim");
+        let mut odd = h.cells();
+        odd.insert(2, review_cell("Review-1", "review_self"));
+        let r = h.page(&rb_edit(1, &odd, "h3"));
+        assert_eq!(code(&r).1, "cell_key_does_not_read", "reason: key_not_checked");
+        let mut twice = h.cells();
+        twice.insert(2, review_cell("review_x", "review_self"));
+        twice.insert(3, review_cell("review_x", "review_self"));
+        let r = h.page(&rb_edit(1, &twice, "h4"));
+        assert_eq!(code(&r).1, "cell_key_twice", "reason: key_twice_taken");
+        let mut other_kind = h.cells();
+        let at = place(&other_kind, "review_plan");
+        other_kind[at]["kind"] = json!("review_self");
+        let r = h.page(&rb_edit(1, &other_kind, "h6"));
+        assert_eq!(code(&r).1, "fixed_cell_moved", "reason: a_key_changed_its_kind");
+        assert_eq!(h.latest(), 1, "reason: a_refused_one_written");
+        let mut moved = h.cells();
+        let other = moved.remove(place(&moved, "review_other"));
+        moved.insert(place(&moved, CODE_CELL), other);
+        let v = ok(h.page(&rb_edit(1, &moved, "h5")));
+        assert_eq!(v["version"]["version"], 2, "reason: a_lawful_move_refused");
+        let kinds: Vec<String> = h.cells().iter().map(|c| text(&c["key"])).collect();
+        assert_eq!(
+            kinds,
+            ["claim", "plan", "review_plan", "review_other", "code", "hand_in", "lookback"]
+        );
+    }
+
+    /// 2.1 §2, aeb5c r1 M1: the AI's words are in the project's ai_lang only: the preview
+    /// takes no language (whatever the page's own is), and is zh-TW until set; a built-in line
+    /// the person changed stays their words when ai_lang is en, the other lines are English.
+    #[test]
+    fn the_preview_is_in_the_projects_ai_lang_and_takes_no_language() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let project = h.db.item(&item).expect("read").expect("item").project;
+        let zh = h.preview_text(&project, CODE_CELL);
+        assert!(zh.contains("不改別的 AI 正在改的檔"), "reason: not_zh_tw {zh}");
+        let q = query(&[("project", project.as_str()), ("lang", "en")]);
+        let r = prompt_answer(true, Ok(h.db.clone()), GENERAL, CODE_CELL, &q);
+        assert_eq!(code(&r).1, "unknown_field", "reason: a_language_taken");
+        ok(h.page(&rb_edit(1, &code_changed(h.cells()), "e1")));
+        let kept = h.cells();
+        assert_eq!(
+            kept[place(&kept, CODE_CELL)]["todo"],
+            json!([{ "text": NEW_LINE }]),
+            "reason: changed_line_not_text"
+        );
+        ok(h.page(&lang_set(&project, "en", "l1")));
+        let en = h.preview_text(&project, CODE_CELL);
+        assert!(en.contains(NEW_LINE), "reason: own_words_translated");
+        assert!(
+            en.contains("Do not change a file another AI is changing"),
+            "reason: builtin_not_english {en}"
+        );
+        assert!(!en.contains("不改別的"), "reason: zh_left_in_en");
+        let set = ok(settings_answer(true, Ok(h.db.clone()), &project));
+        assert_eq!(set["ai_lang"], "en");
+        let r = h.preview(&project, "nowhere");
+        assert_eq!(code(&r).0, StatusCode::NOT_FOUND);
+    }
+
+    /// aeb5c r2 L2: ai_lang is one of the four codes (400 ai_lang else, nothing written), and
+    /// set it says so in `dev_flow.ai_lang.changed` on the project.
+    #[test]
+    fn ai_lang_takes_the_four_codes_and_is_an_event() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let project = h.db.item(&item).expect("read").expect("item").project;
+        for wrong in ["fr", "zh-tw", "EN", ""] {
+            let r = h.page(&lang_set(&project, wrong, &format!("w{wrong}")));
+            assert_eq!(code(&r).1, "ai_lang", "reason: ai_lang_taken {wrong}");
+        }
+        assert!(h.db.ai_lang(&project).expect("read").is_none());
+        for (i, lang) in ["ja", "ko", "en", "zh-TW"].iter().enumerate() {
+            ok(h.page(&lang_set(&project, lang, &format!("g{i}"))));
+        }
+        let evs = h
+            .store
+            .events_of(&crate::dev_flow::aggregate_of(&project), 0, 100)
+            .expect("events");
+        let said: Vec<&Value> = evs
+            .iter()
+            .filter(|e| e.event_type == aib_core::flowrec::event::AI_LANG_CHANGED)
+            .map(|e| &e.payload["ai_lang"])
+            .collect();
+        assert_eq!(said, [&json!("ja"), &json!("ko"), &json!("en"), &json!("zh-TW")]);
+    }
+
+    /// 2.1 §2, 18992 L2: the event of a new version carries the SHA-256 of the cells_json the
+    /// read gives, as kept (ids, number and hash only).
+    #[test]
+    fn the_change_event_carries_the_sha_of_the_kept_text() {
+        let h = here();
+        ok(h.page(&rb_edit(1, &code_changed(h.cells()), "e1")));
+        let read = h.rulebook();
+        let kept = text(&read["cells_json"]);
+        let evs = h
+            .store
+            .events_of("dev-flow:rulebook:builtin:general", 0, 10)
+            .expect("events");
+        assert_eq!(evs.len(), 1, "reason: not_one_event");
+        assert_eq!(evs[0].event_type, aib_core::flowrec::event::RULEBOOK_CHANGED);
+        assert_eq!(evs[0].payload["sha256"], sha256_hex(&kept), "reason: sha_not_of_kept");
+        assert_eq!(evs[0].payload["sha256"], read["version"]["sha256"]);
+        assert_eq!(evs[0].payload["version"], 2);
+        assert!(evs[0].payload.get("cells").is_none(), "reason: words_in_the_event");
+        assert!(h.db.unjournaled().expect("unjournaled").is_empty());
+    }
+
+    /// 2.1 §2, aeb5c r1 L1: the page shows the preview it reads and makes none: no word only
+    /// the composed words have (their rule headings, the two every step keeps) is in its JS,
+    /// and it reads `…/prompt?project=`. (要做的事 is a heading of the page's own too.)
+    #[test]
+    fn the_page_reads_the_preview_and_makes_none() {
+        let js = include_str!("../../../apps/web/dist/dev-flow.js");
+        assert!(js.contains("/prompt?project="), "reason: page_reads_no_preview");
+        let mut frame = vec![rb::LABEL_THIS, rb::LABEL_EVERY];
+        frame.extend(rb::ALWAYS);
+        for k in frame {
+            for w in rb::words(k).expect("reason: no_words") {
+                assert!(!js.contains(w), "reason: page_makes_the_words {w}");
+            }
+        }
+        assert!(!js.contains("ai_lang="), "reason: page_sends_a_language");
     }
 }
