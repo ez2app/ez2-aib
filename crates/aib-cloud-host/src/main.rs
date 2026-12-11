@@ -232,6 +232,9 @@ mod sshpeoplelog;
 mod sshpeopleread;
 #[cfg(unix)]
 mod sudoersshow;
+// the host program swapped in by the new build itself, for a thin swap sheet (12-12 丙)
+#[cfg(unix)]
+mod hostswap;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;
