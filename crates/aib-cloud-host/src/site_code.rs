@@ -549,7 +549,11 @@ mod tests {
             &format!("<?php $smtp_password = '{v}';"),
         );
         let p = s.get().unwrap();
-        assert_eq!(p.withheld, ["foo/inc/mail.php"], "reason: secret_not_withheld");
+        assert_eq!(
+            p.withheld,
+            ["foo/inc/mail.php"],
+            "reason: secret_not_withheld"
+        );
         assert_eq!(names(&p), ["foo/foo.php", "foo/inc/a.js"]);
         assert!(!String::from_utf8_lossy(&p.tar).contains(v));
         let t = package_text(&p);
@@ -568,7 +572,11 @@ mod tests {
         s.put("foo/README.md", "a");
         s.put("foo/readme.md", "b");
         let p = s.get().unwrap();
-        assert_eq!(names(&p), ["foo/foo.php", "foo/inc/a.js"], "reason: second_name_sent");
+        assert_eq!(
+            names(&p),
+            ["foo/foo.php", "foo/inc/a.js"],
+            "reason: second_name_sent"
+        );
         // the folder itself a link: nothing of where it points
         std::os::unix::fs::symlink(&d, s.0.join("plugins/bar")).unwrap();
         let r = get(&s.dir(), "bar", &mut Site::step);
