@@ -1,0 +1,537 @@
+//! 自訂畫面 甲 (DECISION-custom-screen-5b560-1211; SPEC-custom-screen-39ac5-1211-r1): the owner's
+//! AI writes a style sheet, the page loads it last; nothing else of the page changes.
+//!
+//! Three folders in the data folder, all the account's (an AI of the same account can write them:
+//! not a defense, GUIDE-same-user-ai-threat-model):
+//! - `web/user.css`: the style in use (`GET /user.css`);
+//! - `web-draft/user.css`: what the 畫面設計 seat writes (`GET /user-draft.css`, the 「看改好的」 tab);
+//! - `web-versions/<name>/user.css`: every style that was in use or put aside. Only added to.
+//!
+//! The four acts (`web_state`, `web_apply`, `web_discard`, `web_restore`) are the built-in
+//! page's in this pairing only: a user folder page, a pairing carried over an update, a seat's
+//! token and the start-up token are refused (the caller is checked in `seat_input`).
+//! Each change puts the style in use aside first (unless one with the same bytes is already
+//! there), then writes by a temporary file and a rename: no file is removed.
+//!
+//! A style with `@font-face` or `@import` (afb95: a font can draw the page's codes as other
+//! letters) is not served at all: the page gets an empty style, the built-in look.
+
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+pub const STATE: &str = "web_state";
+pub const APPLY: &str = "web_apply";
+pub const DISCARD: &str = "web_discard";
+pub const RESTORE: &str = "web_restore";
+
+/// The only file name of this release.
+pub const NAME: &str = "user.css";
+/// The largest style served or kept.
+pub const MAX_CSS: u64 = 1024 * 1024;
+
+/// Is this body one of the four acts?
+pub fn is_act(body: &Value) -> bool {
+    matches!(
+        body.get("type").and_then(Value::as_str),
+        Some(STATE | APPLY | DISCARD | RESTORE)
+    )
+}
+
+/// The three folders under the data folder.
+#[derive(Debug, Clone)]
+pub struct Dirs {
+    pub live: PathBuf,
+    pub draft: PathBuf,
+    pub versions: PathBuf,
+}
+
+impl Dirs {
+    pub fn under(data: &Path) -> Self {
+        Dirs {
+            live: data.join("web"),
+            draft: data.join("web-draft"),
+            versions: data.join("web-versions"),
+        }
+    }
+}
+
+/// Whether a style may be served: no `@import`, no `@font-face`, no escaped at-rule name
+/// (`@\69mport` is `@import` to a browser), at most [`MAX_CSS`] bytes. Comments are taken out
+/// first (`@im/**/port` is no at-rule, but `/* */@import` is).
+pub fn css_ok(css: &[u8]) -> bool {
+    if css.len() as u64 > MAX_CSS {
+        return false;
+    }
+    let text = String::from_utf8_lossy(css).to_ascii_lowercase();
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(i) = rest.find("/*") {
+        plain.push_str(&rest[..i]);
+        plain.push(' ');
+        match rest[i + 2..].find("*/") {
+            Some(j) => rest = &rest[i + 2 + j + 2..],
+            None => {
+                rest = "";
+            }
+        }
+    }
+    plain.push_str(rest);
+    !(plain.contains("@import") || plain.contains("@font-face") || plain.contains("@\\"))
+}
+
+/// The bytes of `dir/user.css` when it is a plain file inside `dir` (no link out), else `None`.
+pub fn read_css(dir: &Path) -> Option<Vec<u8>> {
+    let root = std::fs::canonicalize(dir).ok()?;
+    let p = dir.join(NAME);
+    let meta = std::fs::symlink_metadata(&p).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let real = std::fs::canonicalize(&p).ok()?;
+    if !real.starts_with(&root) {
+        return None;
+    }
+    use std::io::Read;
+    let mut body = Vec::new();
+    std::fs::File::open(&real)
+        .ok()?
+        .take(MAX_CSS + 1)
+        .read_to_end(&mut body)
+        .ok()?;
+    (body.len() as u64 <= MAX_CSS).then_some(body)
+}
+
+/// What `GET /user.css` or `/user-draft.css` sends: the style when it may be served, else empty.
+pub fn served(dir: &Path) -> Vec<u8> {
+    read_css(dir).filter(|b| css_ok(b)).unwrap_or_default()
+}
+
+fn sha16(b: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(b)[..8]
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+/// `MMDDHHMM` (UTC) of a unix time.
+pub fn stamp(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // civil from days (H. Hinnant)
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{m:02}{d:02}{:02}{:02}", rem / 3600, rem % 3600 / 60)
+}
+
+/// One kept style.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    /// `v3-12111530` (was in use), `unapplied-4-12111532` (a draft not taken),
+    /// `off-5-12111540` (taken off by 回內建).
+    pub name: String,
+    pub n: u64,
+    pub sha: String,
+    pub bytes: u64,
+}
+
+/// The kept styles, by number.
+pub fn kept(d: &Dirs) -> Vec<Kept> {
+    let Ok(rd) = std::fs::read_dir(&d.versions) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Kept> = rd
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_owned();
+            let n = number_of(&name)?;
+            let b = read_css(&e.path())?;
+            Some(Kept {
+                sha: sha16(&b),
+                bytes: b.len() as u64,
+                name,
+                n,
+            })
+        })
+        .collect();
+    out.sort_by_key(|k| k.n);
+    out
+}
+
+/// The number in `v3-…`, `unapplied-4-…`, `off-5-…`.
+fn number_of(name: &str) -> Option<u64> {
+    let rest = name
+        .strip_prefix('v')
+        .or_else(|| name.strip_prefix("unapplied-"))
+        .or_else(|| name.strip_prefix("off-"))?;
+    rest.split_once('-')?.0.parse().ok()
+}
+
+/// The next number: one past every folder name there, read or not (a number is never used twice).
+fn next_number(d: &Dirs) -> u64 {
+    std::fs::read_dir(&d.versions)
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .filter_map(|e| number_of(e.file_name().to_str()?))
+                .max()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
+        + 1
+}
+
+/// Write `bytes` as `dir/user.css` by a temporary file and a rename (the old file, if any, is
+/// replaced whole; it was put aside before).
+fn write_css(dir: &Path, bytes: &[u8]) -> Result<(), &'static str> {
+    std::fs::create_dir_all(dir).map_err(|_| "web_not_written")?;
+    let tmp = dir.join(format!(".{NAME}.new"));
+    std::fs::write(&tmp, bytes).map_err(|_| "web_not_written")?;
+    std::fs::rename(&tmp, dir.join(NAME)).map_err(|_| "web_not_written")
+}
+
+/// Keep `bytes` as a new folder `<prefix><n>-<stamp>`; its name.
+fn keep(d: &Dirs, prefix: &str, bytes: &[u8], now: u64) -> Result<String, &'static str> {
+    std::fs::create_dir_all(&d.versions).map_err(|_| "web_not_kept")?;
+    let n = next_number(d);
+    let name = format!("{prefix}{n}-{}", stamp(now));
+    let dir = d.versions.join(&name);
+    // a new folder only: never into one that is there
+    std::fs::create_dir(&dir).map_err(|_| "web_not_kept")?;
+    write_css(&dir, bytes).map_err(|_| "web_not_kept")?;
+    Ok(name)
+}
+
+/// Put the style in use aside as a `v` folder, unless a `v` folder has the same bytes already.
+fn keep_live(d: &Dirs, now: u64) -> Result<(), &'static str> {
+    let Some(b) = read_css(&d.live) else {
+        return Ok(());
+    };
+    let sha = sha16(&b);
+    if kept(d)
+        .iter()
+        .any(|k| k.name.starts_with('v') && k.sha == sha)
+    {
+        return Ok(());
+    }
+    keep(d, "v", &b, now).map(|_| ())
+}
+
+/// `web_state`: what is in use, the draft, the kept styles.
+pub fn state(d: &Dirs) -> Value {
+    let live = read_css(&d.live);
+    let draft = read_css(&d.draft);
+    let live_sha = live.as_deref().map(sha16);
+    let list: Vec<Value> = kept(d)
+        .iter()
+        .map(|k| {
+            json!({
+                "name": k.name,
+                "kind": if k.name.starts_with('v') { "applied" } else if k.name.starts_with("off-") { "off" } else { "unapplied" },
+                "bytes": k.bytes,
+                "sha": k.sha,
+                "in_use": Some(&k.sha) == live_sha.as_ref(),
+            })
+        })
+        .collect();
+    json!({
+        "current": match &live { Some(_) => "user", None => "builtin" },
+        "current_sha": live_sha,
+        "current_bytes": live.as_ref().map(Vec::len),
+        "current_served": live.as_deref().is_some_and(css_ok),
+        "draft": {
+            "exists": draft.is_some(),
+            "bytes": draft.as_ref().map(Vec::len),
+            "differs": draft.is_some() && draft != live,
+            "served": draft.as_deref().is_some_and(css_ok),
+        },
+        "versions": list,
+    })
+}
+
+/// `web_apply`: the style in use is put aside, the draft becomes the style in use and is kept.
+pub fn apply(d: &Dirs, now: u64) -> Result<Value, &'static str> {
+    let draft = read_css(&d.draft).ok_or("web_no_draft")?;
+    if !css_ok(&draft) {
+        return Err("web_draft_refused");
+    }
+    keep_live(d, now)?;
+    write_css(&d.live, &draft)?;
+    keep_live(d, now)?;
+    Ok(state(d))
+}
+
+/// `web_discard`: the draft is kept as `unapplied-…`, then made the style in use again
+/// (empty when the built-in look is in use).
+pub fn discard(d: &Dirs, now: u64) -> Result<Value, &'static str> {
+    let draft = read_css(&d.draft).ok_or("web_no_draft")?;
+    keep(d, "unapplied-", &draft, now)?;
+    let live = read_css(&d.live).unwrap_or_default();
+    write_css(&d.draft, &live)?;
+    Ok(state(d))
+}
+
+/// `web_restore`: a kept style (`to` its folder name) becomes the style in use, or `builtin`
+/// takes the style in use off (it is moved into an `off-…` folder, not removed).
+pub fn restore(d: &Dirs, to: &str, now: u64) -> Result<Value, &'static str> {
+    if to == "builtin" {
+        let Some(b) = read_css(&d.live) else {
+            return Ok(state(d));
+        };
+        keep_live(d, now)?;
+        std::fs::create_dir_all(&d.versions).map_err(|_| "web_not_kept")?;
+        let name = format!("off-{}-{}", next_number(d), stamp(now));
+        let dir = d.versions.join(&name);
+        std::fs::create_dir(&dir).map_err(|_| "web_not_kept")?;
+        std::fs::rename(d.live.join(NAME), dir.join(NAME)).map_err(|_| "web_not_written")?;
+        // what was moved is what was read
+        if read_css(&dir).as_deref() != Some(b.as_slice()) {
+            return Err("web_not_written");
+        }
+        return Ok(state(d));
+    }
+    let k = kept(d)
+        .into_iter()
+        .find(|k| k.name == to)
+        .ok_or("web_unknown_version")?;
+    let b = read_css(&d.versions.join(&k.name)).ok_or("web_unknown_version")?;
+    if !css_ok(&b) {
+        return Err("web_version_refused");
+    }
+    keep_live(d, now)?;
+    write_css(&d.live, &b)?;
+    Ok(state(d))
+}
+
+/// The words of each refusal code.
+pub fn words(code: &str) -> &'static str {
+    match code {
+        "web_no_draft" => "there is no draft style (web-draft/user.css)",
+        "web_draft_refused" => "the draft has @import or @font-face, or is too long: not applied",
+        "web_version_refused" => "that kept style has @import or @font-face: not put back",
+        "web_unknown_version" => "no kept style of that name",
+        "web_not_kept" => "the style in use could not be put aside: nothing changed",
+        "web_not_written" => "the style could not be written (a file held open?)",
+        "page_only" => "the screen's style is changed from the built-in page in this pairing only",
+        _ => "refused",
+    }
+}
+
+/// One serialised change at a time.
+static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Run one act (the caller already checked it is the built-in page in this pairing).
+pub async fn act(data: PathBuf, body: Value) -> (axum::http::StatusCode, Value) {
+    use axum::http::StatusCode;
+    let kind = body
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let to = body.get("to").and_then(Value::as_str).map(str::to_owned);
+    let _g = LOCK.lock().await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let r = tokio::task::spawn_blocking(move || {
+        let d = Dirs::under(&data);
+        match kind.as_str() {
+            STATE => Ok(state(&d)),
+            APPLY => apply(&d, now),
+            DISCARD => discard(&d, now),
+            RESTORE => match to.as_deref() {
+                Some(t) if !t.is_empty() && !t.contains(['/', '\\', '\0']) && t != "." && t != ".." => {
+                    restore(&d, t, now)
+                }
+                _ => Err("web_unknown_version"),
+            },
+            _ => Err("web_unknown_act"),
+        }
+    })
+    .await
+    .unwrap_or(Err("web_not_written"));
+    match r {
+        Ok(v) => (StatusCode::OK, v),
+        Err(code) => {
+            let status = match code {
+                "web_unknown_version" | "web_no_draft" => StatusCode::NOT_FOUND,
+                "web_draft_refused" | "web_version_refused" | "web_unknown_act" => {
+                    StatusCode::BAD_REQUEST
+                }
+                _ => StatusCode::CONFLICT,
+            };
+            (
+                status,
+                json!({ "code": code, "message": words(code), "request_id": crate::guard::request_id() }),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dirs() -> (tempfile::TempDir, Dirs) {
+        let t = tempfile::tempdir().unwrap();
+        let d = Dirs::under(t.path());
+        (t, d)
+    }
+
+    fn put(dir: &Path, s: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(NAME), s).unwrap();
+    }
+
+    /// Every file under the three folders with its bytes (nothing is ever removed).
+    fn files(d: &Dirs) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        for root in [&d.live, &d.draft, &d.versions] {
+            let mut stack = vec![root.clone()];
+            while let Some(p) = stack.pop() {
+                let Ok(rd) = std::fs::read_dir(&p) else { continue };
+                for e in rd.flatten() {
+                    if e.path().is_dir() {
+                        stack.push(e.path());
+                    } else {
+                        out.push((e.path().display().to_string(), std::fs::read(e.path()).unwrap()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_style_with_a_font_or_an_import_is_not_served() {
+        assert!(css_ok(b":root{--bg:#001}"), "reason: plain_refused");
+        for bad in [
+            "@import url(x.css);",
+            "@IMPORT 'x';",
+            "@font-face{font-family:a;src:url(data:font/woff2;base64,AA)}",
+            "/* */@import 'x';",
+            "@\\69mport 'x';",
+            "a{} @\\66ont-face{}",
+        ] {
+            assert!(!css_ok(bad.as_bytes()), "reason: served {bad}");
+        }
+        // a comment splits an at-rule's name: no at-rule, served
+        assert!(css_ok(b"@im/**/port 'x';"), "reason: comment_split_refused");
+        assert!(!css_ok(&vec![b' '; MAX_CSS as usize + 1]), "reason: too_long_served");
+        let (_t, d) = dirs();
+        put(&d.live, "@import 'x';");
+        assert!(served(&d.live).is_empty(), "reason: import_served");
+        put(&d.live, "body{color:red}");
+        assert_eq!(served(&d.live), b"body{color:red}", "reason: plain_not_served");
+    }
+
+    #[test]
+    fn apply_keeps_the_old_and_the_new_and_removes_nothing() {
+        let (_t, d) = dirs();
+        put(&d.live, "a{}");
+        put(&d.draft, "b{}");
+        let before = files(&d);
+        let s = apply(&d, 1_765_430_000).unwrap();
+        assert_eq!(std::fs::read(d.live.join(NAME)).unwrap(), b"b{}", "reason: not_applied");
+        let after = files(&d);
+        for (p, b) in &before {
+            // a file that was there is there, or its bytes are kept in a version
+            assert!(
+                after.iter().any(|(q, c)| q == p || c == b),
+                "reason: lost {p}"
+            );
+        }
+        let names: Vec<String> = kept(&d).into_iter().map(|k| k.name).collect();
+        assert_eq!(names.len(), 2, "reason: kept {names:?}");
+        assert!(names.iter().all(|n| n.starts_with('v')), "reason: kind {names:?}");
+        assert_eq!(s["current"], "user");
+        assert_eq!(s["draft"]["differs"], false, "reason: draft_differs");
+    }
+
+    #[test]
+    fn two_in_one_minute_do_not_take_one_name() {
+        let (_t, d) = dirs();
+        for s in ["a{}", "b{}", "c{}"] {
+            put(&d.draft, s);
+            apply(&d, 1_765_430_000).unwrap();
+        }
+        let k = kept(&d);
+        let mut names: Vec<&str> = k.iter().map(|k| k.name.as_str()).collect();
+        names.dedup();
+        assert_eq!(names.len(), k.len(), "reason: name_taken_twice");
+        let ns: Vec<u64> = k.iter().map(|k| k.n).collect();
+        assert!(ns.windows(2).all(|w| w[0] < w[1]), "reason: number_again {ns:?}");
+        assert_eq!(k.len(), 3, "reason: kept {k:?}");
+    }
+
+    #[test]
+    fn discard_keeps_the_draft_and_puts_back_what_is_in_use() {
+        let (_t, d) = dirs();
+        put(&d.live, "a{}");
+        put(&d.draft, "ai{}");
+        discard(&d, 1_765_430_000).unwrap();
+        assert_eq!(std::fs::read(d.draft.join(NAME)).unwrap(), b"a{}", "reason: draft_not_back");
+        assert_eq!(std::fs::read(d.live.join(NAME)).unwrap(), b"a{}", "reason: live_changed");
+        let k = kept(&d);
+        assert!(
+            k.iter().any(|k| k.name.starts_with("unapplied-") && k.sha == sha16(b"ai{}")),
+            "reason: draft_lost {k:?}"
+        );
+    }
+
+    #[test]
+    fn back_to_built_in_moves_the_style_aside_and_back_again() {
+        let (_t, d) = dirs();
+        put(&d.live, "body{display:none}");
+        let s = restore(&d, "builtin", 1_765_430_000).unwrap();
+        assert!(!d.live.join(NAME).exists(), "reason: still_in_use");
+        assert_eq!(s["current"], "builtin");
+        let v = kept(&d)
+            .into_iter()
+            .find(|k| k.name.starts_with('v'))
+            .expect("reason: not_kept");
+        assert_eq!(v.sha, sha16(b"body{display:none}"), "reason: kept_other");
+        restore(&d, &v.name, 1_765_430_060).unwrap();
+        assert_eq!(
+            std::fs::read(d.live.join(NAME)).unwrap(),
+            b"body{display:none}",
+            "reason: not_put_back"
+        );
+        assert_eq!(
+            restore(&d, "v99-01010000", 1_765_430_120),
+            Err("web_unknown_version"),
+            "reason: unknown_taken"
+        );
+    }
+
+    #[test]
+    fn a_kept_style_with_an_import_is_not_put_back() {
+        let (_t, d) = dirs();
+        put(&d.versions.join("v1-12110000"), "@import 'x';");
+        assert_eq!(restore(&d, "v1-12110000", 1), Err("web_version_refused"));
+        put(&d.draft, "@font-face{}");
+        assert_eq!(apply(&d, 1), Err("web_draft_refused"));
+        assert!(!d.live.join(NAME).exists(), "reason: applied");
+    }
+
+    #[test]
+    fn stamp_is_month_day_hour_minute() {
+        // 2025-12-11 05:13:20 UTC
+        assert_eq!(stamp(1_765_430_000), "12110513");
+        assert_eq!(stamp(0), "01010000");
+    }
+
+    #[test]
+    fn only_the_four_acts_are_these() {
+        for k in [STATE, APPLY, DISCARD, RESTORE] {
+            assert!(is_act(&json!({ "type": k })), "reason: not_act {k}");
+        }
+        assert!(!is_act(&json!({ "type": "web_delete" })));
+    }
+}

@@ -85,6 +85,39 @@ pub fn set_user_dir(dir: std::path::PathBuf) {
     let _ = USER_DIR.set(dir);
 }
 
+/// The data folder (the user's page folder's parent), once the server set it.
+pub fn data_dir() -> Option<std::path::PathBuf> {
+    USER_DIR.get().and_then(|d| d.parent()).map(std::path::Path::to_path_buf)
+}
+
+/// 自訂畫面 甲: `GET /user.css` (the style in use) and `/user-draft.css` (the draft, for the
+/// 「看改好的」 tab); only these two names. Always `200 text/css`, empty when there is none or it
+/// may not be served ([`crate::web_custom::css_ok`]): the built-in look.
+pub fn serve_style(data: &std::path::Path, method: &Method, path: &str) -> Option<Response> {
+    let dir = match path {
+        "/user.css" => data.join("web"),
+        "/user-draft.css" => data.join("web-draft"),
+        _ => return None,
+    };
+    if method != Method::GET && method != Method::HEAD {
+        return None;
+    }
+    let body = crate::web_custom::served(&dir);
+    let out = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/css; charset=utf-8")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::REFERRER_POLICY, "no-referrer")
+        .header(header::CACHE_CONTROL, "no-cache, no-store")
+        .header(header::CONTENT_LENGTH, body.len());
+    let body = if *method == Method::HEAD {
+        Body::empty()
+    } else {
+        Body::from(body)
+    };
+    out.body(body).ok()
+}
+
 /// Who serves `/` now: `user` (a usable `index.html` in the user's folder), `builtin` (the
 /// embedded table), or `none`.
 pub fn web_source() -> &'static str {
@@ -236,6 +269,18 @@ pub async fn fallback(req: Request) -> Response {
     // user file can take; the pairing exchange page sends the credential there
     if let Some(rest) = builtin_path(&path) {
         return serve(ASSETS, req.method(), rest, req.headers());
+    }
+    // 自訂畫面 甲: the two style names, before any other user file (read each time, no cache)
+    if path == "/user.css" || path == "/user-draft.css" {
+        if let Some(data) = data_dir() {
+            let m = req.method().clone();
+            if let Ok(Some(r)) =
+                tokio::task::spawn_blocking(move || serve_style(&data, &m, &path)).await
+            {
+                return r;
+            }
+        }
+        return error_response(ErrorCode::NotFound, "no such file", &request_id());
     }
     // a user file never stands in for a built-in file (the built-in page loads its own
     // /assets/… with the credential in the tab): only `/` and paths the table does not have

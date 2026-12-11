@@ -79,6 +79,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
     crate::talk_limit::SET,
+    crate::web_custom::STATE,
+    crate::web_custom::APPLY,
+    crate::web_custom::DISCARD,
+    crate::web_custom::RESTORE,
     crate::talk_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
@@ -508,6 +512,14 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             // the message-limit switch is the person's: a seat's token neither moves nor reads it
             // (the level file in the data folder is a pace, not a guard: DESIGN-talk-limit-switch)
+            // 自訂畫面: a seat's token neither reads nor changes the screen's style (afb95 題 3)
+            if crate::web_custom::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    crate::web_custom::words("page_only"),
+                );
+            }
             if matches!(
                 body.get("type").and_then(Value::as_str),
                 Some(crate::talk_limit::SET | crate::talk_limit::STATUS)
@@ -1358,6 +1370,26 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             } else {
                 crate::drive_switch::status(st).await
             };
+        }
+        // 自訂畫面 甲 (DECISION-custom-screen-5b560-1211): the screen's style is read and changed
+        // from the built-in page in this pairing only; a user folder page or a carried pairing never
+        Some(
+            crate::web_custom::STATE
+            | crate::web_custom::APPLY
+            | crate::web_custom::DISCARD
+            | crate::web_custom::RESTORE,
+        ) => {
+            if held_as_user_page(&page).await {
+                return refuse(StatusCode::FORBIDDEN, "page_only", crate::web_custom::words("page_only"));
+            }
+            if page.carried {
+                return refuse(StatusCode::FORBIDDEN, "page_only", crate::web_custom::words("page_only"));
+            }
+            let Some(data) = crate::static_files::data_dir() else {
+                return refuse(StatusCode::CONFLICT, "web_not_written", "no data folder");
+            };
+            let (status, v) = crate::web_custom::act(data, body).await;
+            return (status, Json(v)).into_response();
         }
         // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
         // only, as talk_resume; the cabin's hour and the rounds stay whatever it says
