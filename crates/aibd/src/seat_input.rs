@@ -2142,17 +2142,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     // 5b560 12-08: `media: [id …]` (1 to 4) puts the kept pictures into the seat's own folder
     // and their paths under the words; the built-in page in this pairing only. A picture that
     // is not there or a copy that fails sends nothing.
-    let Ok(media) = crate::media::attach_ids(body.get("media")) else {
+    // SPEC-paste-any-file: `{file, name}` entries too, any file the page streamed to aibd
+    let Ok(media) = crate::attach_file::parse_media(body.get("media")) else {
         return refuse(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "media must be 1 to 4 picture ids",
+            "media must be 1 to 4 picture ids or {file, name}",
         );
     };
     // what the person typed, before any attachment lines: the sent history keeps only this
     let typed = text;
     let with_pictures;
-    let text = if let Some(ids) = media {
+    let mut files_moved = Vec::new();
+    let text = if let Some((ids, files)) = media {
         let user_page_hands_none = page.carried || held_as_user_page(&page).await;
         if user_page_hands_none {
             return refuse(
@@ -2164,10 +2166,52 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         if !crate::seat_trust::seat_id_ok(seat_id) {
             return refuse(StatusCode::BAD_REQUEST, "invalid_request", "bad seat_id");
         }
-        match crate::media::attach_all_to(&st, seat_id, &ids).await {
-            Ok(handed) => with_pictures = crate::media::with_attachments(text, &handed),
-            Err(code) => return crate::media::attach_refused(code),
+        if !files.is_empty() {
+            // afb95 REVIEW-spec-paste-any-file L3: a host or site seat takes the person's words
+            // only; a file goes to a safe, work or dgrs seat
+            let (store, sid) = (st.store.clone(), seat_id.to_owned());
+            let mode = match tokio::task::spawn_blocking(move || store.seat_meta(&sid)).await {
+                Ok(Ok(Some(m))) => m.mode,
+                Ok(Ok(None)) => {
+                    return refuse(StatusCode::NOT_FOUND, "seat_not_found", "no such seat")
+                }
+                _ => {
+                    return refuse(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "seat not read",
+                    )
+                }
+            };
+            if !crate::attach_file::mode_takes_files(mode.as_deref()) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "seat_takes_no_files",
+                    "a host or site seat takes no file",
+                );
+            }
         }
+        let mut t = if ids.is_empty() {
+            text.to_owned()
+        } else {
+            match crate::media::attach_all_to(&st, seat_id, &ids).await {
+                Ok(handed) => crate::media::with_attachments(text, &handed),
+                Err(code) => return crate::media::attach_refused(code),
+            }
+        };
+        if !files.is_empty() {
+            match crate::attach_file::attach_to(&st, seat_id, &files).await {
+                Ok(moved) => {
+                    if ids.is_empty() {
+                        t.push('\n');
+                    }
+                    t.push_str(&crate::attach_file::lines(&moved));
+                    files_moved = moved;
+                }
+                Err(code) => return crate::attach_file::attach_refused(code),
+            }
+        }
+        with_pictures = t;
         with_pictures.as_str()
     } else {
         text
@@ -2181,7 +2225,13 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         user_page: _,
     } = match type_to_seat(&st, &page, seat_id, text).await {
         Ok(t) => t,
-        Err(r) => return *r,
+        Err(r) => {
+            // the files go back to aibd, so the page can send them again
+            if !files_moved.is_empty() {
+                crate::attach_file::give_back_to(&st, seat_id, files_moved).await;
+            }
+            return *r;
+        }
     };
     let Ok(event_id) = crate::sessions::new_id("ev_") else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "no event id");
