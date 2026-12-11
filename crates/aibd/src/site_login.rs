@@ -847,7 +847,8 @@ mod tests {
         }
         r.push("z_a1", "other234", row(1, true));
         let rows = r.rows("z_a1", "abcd2345");
-        assert_eq!(rows.len(), RECENT_MAX, "reason: login_recent_kept");
+        // ten, written out: a test that reads RECENT_MAX back would agree with any value
+        assert_eq!(rows.len(), 10, "reason: login_recent_kept");
         assert_eq!(rows[0].login, "u12", "reason: login_recent_kept");
         assert_eq!(r.last("z_a1", "abcd2345").as_deref(), Some("u11"));
         // a row of another shape is not kept: a why not listed, a link for a login
