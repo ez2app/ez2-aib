@@ -138,23 +138,86 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
    --expect-fail the_page_shows_the_breakdown_from_the_route_and_its_events \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
 
-# DSP0 the control: a change to a comment only must leave every dev_flow_split test green (R18)
-python3 -I - crates/aibd/src/dev_flow_split.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// 第 N 格 of `cell` (0: not one of the task's cells)."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DSP0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_split::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_split::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 17
-print(f"KNIFE DSP0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+# DSP30 (DSP18, afb95 REVIEW ef01b0ff7 L1) the write takes a breaker named since aibd checked
+kf '            if row_now != b.breaker_row || seat.as_deref() != Some(b.who.as_str()) {' \
+   '            if false && (row_now != b.breaker_row || seat.as_deref() != Some(b.who.as_str())) {' \
+   a_breakdown_checked_before_a_new_breaker_or_draft_is_not_written
+# DSP31 (DSP18, afb95 L1) the write takes a draft that is no longer the latest confirmed one
+kf '            if last_version_in(&tx, &b.project)? != b.draft_version || !confirmed {' \
+   '            if false && (last_version_in(&tx, &b.project)? != b.draft_version || !confirmed) {' \
+   a_breakdown_checked_before_a_new_breaker_or_draft_is_not_written
+# DSP32 (DSP19, afb95 L2) a breaker gone from the thread hands in the breakdown
+kp '    if breaker.seat != who || !breaker.member {' \
+   '    if breaker.seat != who {' \
+   a_breaker_out_of_the_thread_hands_in_nothing
+# DSP33 (DSP20, afb95 L3) a seat's token names itself the breaker: both doors at once, the who_may
+# refusal seat_answer asks first and the page_only arm, in one anchor (they stand together)
+kp $'    if let Some(r) = seat_refusal(body) {\n        return Err(r);\n    }\n    match SplitAct::of(body) {\n        Some(SplitAct::Submit) => submit_answer(cx, seat, body, fresh),\n        Some(_) => Err(page_only()),' \
+   $'    match SplitAct::of(body) {\n        Some(SplitAct::Submit) => submit_answer(cx, seat, body, fresh),\n        Some(SplitAct::BreakerSet) => breaker_answer(cx, seat, body, fresh),\n        Some(_) => Err(page_only()),' \
+   a_seat_token_sends_none_of_the_pages_acts
+# DSP34 (DSP21, afb95 N1) an older breakdown's minor item opens the owner's window
+kp '    if !in_tree {' \
+   '    if false && !in_tree {' \
+   an_older_trees_minor_asks_no_window
+# DSP35 (DSP22, 18992 REVIEW 5.1 碼 M1) 加回來 of a major opens only the major, not its tasks
+kp '        for id in under(&tree, &r.item) {' \
+   '        for id in [r.item.clone()] {' \
+   a_major_brought_back_brings_its_stopped_tasks_back_to_their_cells
+# DSP36 (DSP23, 18992 REVIEW 5.1 碼 L1) a span opened since the read runs on under a 先不做
+kf '            if open_unplanned_in(&tx, &d.runs, &d.close)? {' \
+   '            if open_unplanned_in(&tx, &d.runs, &d.close)? && false {' \
+   a_span_opened_after_the_read_stops_the_defer
+# DSP37 (DSP7, 18992 N1) an older breakdown's item is moved
+kf '                if !now.iter().any(|i| i.id == item.id) {' \
+   '                if false && !now.iter().any(|i| i.id == item.id) {' \
+   the_tree_now_is_the_latest_breakdown_and_a_claim_closes_it
+# DSP38 (DSP8, 18992 N2) a lock of a 怎麼試 changed on the page since still binds a breakdown
+kf '    Ok(got.and_then(|(text, sha)| (hash(&text) == sha).then_some(text)))' \
+   '    Ok(got.and_then(|(text, sha)| (hash(&text) == sha || true).then_some(text)))' \
+   a_confirmed_how_to_test_is_not_the_ais_to_change
+# DSP39 (DSP6, 18992 刀) the page's 要先有 goes round (set_prereq's own check)
+kf '                if let Some(round) = needs_cycle(&edges) {' \
+   '                if let Some(round) = needs_cycle(&edges).filter(|_| false) {' \
+   needs_are_keys_of_the_tree_and_never_a_round
+# DSP40 (afb95 N2) a pairing carried over an update sends the breakdown's acts
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+   '            let split_page_elsewhere = held_as_user_page(&page).await || page.carried;' \
+   '            let split_page_elsewhere = held_as_user_page(&page).await;' \
+   --expect-fail the_breakdown_acts_answer_the_built_in_page_in_this_pairing_only \
+   -- cargo test -p aibd --locked --lib seat_input::tests::
+# DSP41 (DSP17, 18992 L2) 重拆 is sent at once, without the row of what it clears
+python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
+   "  \$('dfSplitAgain').addEventListener('click', () => { S.againAsk = true; draw(); });" \
+   "  \$('dfSplitAgain').addEventListener('click', () => send({ type: 'dev_flow_breakdown_ask', project: S.id }, () => say(W.asked, true)));" \
+   --expect-fail the_page_shows_the_breakdown_from_the_route_and_its_events \
+   -- cargo test -p aibd --locked --lib dev_flow_split::tests::
+
+# DSP0 the control: a change to a comment only must leave every test these knives use green
+# (R18): the 23 of dev_flow_split, seat_input's and the store's flow tests. Plain bash, no
+# Python of its own (18992 REVIEW 5.1 碼 N4); the file is written back, never copied back (a
+# new mtime, as knife.py does).
+dsp0() {
+  local f=crates/aibd/src/dev_flow_split.rs old='/// The longest name or part, in characters.'
+  local orig n out rc ran bad=0
+  orig=$(cat "$f"; printf x); orig=${orig%x}
+  n=$(grep -cF -- "$old" "$f" || true)
+  if [ "$n" != 1 ]; then
+    echo "KNIFE DSP0 control: pattern found $n times; nothing changed"; return 2
+  fi
+  trap 'printf "%s" "$orig" > "$f"; exit 130' INT TERM
+  printf '%s' "${orig/"$old"/"$old (control)"}" > "$f"
+  for t in 'aibd dev_flow_split::tests:: 23' 'aibd seat_input::tests:: 1' 'aib-store flow::tests:: 1'; do
+    set -- $t
+    rc=0; out=$(cargo test -p "$1" --locked --lib "$2" 2>&1) || rc=$?
+    ran=$(printf '%s\n' "$out" | grep -c "^test $2.* ok\$" || true)
+    if [ "$rc" = 0 ] && [ "$ran" -ge "$3" ]; then
+      echo "KNIFE DSP0 control $2: GREEN rc=$rc ran_ok=$ran"
+    else
+      echo "KNIFE DSP0 control $2: RED rc=$rc ran_ok=$ran"; bad=1
+    fi
+  done
+  printf '%s' "$orig" > "$f"
+  trap - INT TERM
+  return "$bad"
+}
+dsp0
