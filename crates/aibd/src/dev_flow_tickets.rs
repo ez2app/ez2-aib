@@ -747,8 +747,14 @@ impl Inspect for AibdInspect {
     }
 }
 
-/// The head AIB keeps of a claim (§3): its fields.
-pub fn claim_fields(head: &Result<String, CannotCheck>, open_elsewhere: &[String]) -> Fields {
+/// The head AIB keeps of a claim (§3): its fields; `ruleset` the rulebook the task follows and
+/// its latest version at the claim (2.2 §2: as kept, never 一般開發 version 1 by default).
+pub fn claim_fields(
+    head: &Result<String, CannotCheck>,
+    open_elsewhere: &[String],
+    rulebook: &str,
+    version: i64,
+) -> Fields {
     let mut f = Fields::default();
     f.put(
         "head",
@@ -762,10 +768,7 @@ pub fn claim_fields(head: &Result<String, CannotCheck>, open_elsewhere: &[String
     f.put("needs_open", checked(json!([])));
     f.put(
         "ruleset",
-        checked(json!({
-            "ruleset": crate::dev_flow::RULESET_BUILTIN,
-            "version": crate::dev_flow_steps::RULESET_VERSION,
-        })),
+        checked(json!({ "ruleset": rulebook, "version": version })),
     );
     f
 }
