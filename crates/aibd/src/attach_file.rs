@@ -1196,6 +1196,12 @@ mod tests {
                 "reason: not_marked"
             );
         }
+        #[cfg(windows)]
+        {
+            let z =
+                std::fs::read_to_string(at.join("a (2).sh:Zone.Identifier")).unwrap_or_default();
+            assert!(z.contains("ZoneId=3"), "reason: not_marked {z}");
+        }
         assert_eq!(
             attach(
                 &files,
@@ -1213,7 +1219,6 @@ mod tests {
         assert!(t.contains("可執行檔,只存沒開"), "{t}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_with_a_second_name_is_not_moved() {
         let d = tempfile::tempdir().unwrap();
