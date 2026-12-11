@@ -112,6 +112,21 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.css \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 
+# ---- afb95 3.3 r1 L1, N2: 同意 is for what the window showed ----
+# DPT26 (L1) the window's params leave out the estimate and its minutes: another estimate after
+# the window, the same minutes, is taken as approved
+ka '        params: serde_json::to_vec(&p).unwrap_or_default(),' \
+   '        params: serde_json::to_vec(&json!({ "proposal": p["proposal"], "rev": p["rev"] })).unwrap_or_default(),' \
+   an_accept_after_the_estimate_or_the_words_changed_is_content_changed
+# DPT27 (L1) the store takes the latest estimate, not the one the window showed
+ks '            let shown = now.estimate.as_ref().filter(|e| e.id == a.estimate);' \
+   '            let shown = now.estimate.as_ref().filter(|_| true);' \
+   an_accept_takes_only_the_latest_estimate_of_a_seat_still_writing
+# DPT28 (N2) an estimate of a seat taken off writing the small item still counts
+ks '            let shown = shown.filter(|e| writes.contains(&e.who));' \
+   '            let shown = shown.filter(|_| true || writes.is_empty());' \
+   an_accept_takes_only_the_latest_estimate_of_a_seat_still_writing
+
 # DPT0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_board.rs crates/aib-store/src/flow.rs apps/web/dist/dev-flow.js <<'PY'
 import subprocess, sys

@@ -5670,4 +5670,37 @@ mod tests {
         assert_eq!(board[0]["waiting"]["accept"], 0, "reason: sibling_wait");
         assert_eq!(board[0]["tab"], "running");
     }
+
+    /// 3.3.5 afb95 L1: 同意 is for what the window showed. After the window, a new estimate of
+    /// the same rev (30 then 600 minutes; or the same minutes again, only its id another), or
+    /// the words changed and estimated again with the new rev sent, is 409 `content_changed`
+    /// and no task is written.
+    #[test]
+    fn an_accept_after_the_estimate_or_the_words_changed_is_content_changed() {
+        let h = here();
+        let small = h.item(&[A], &[]);
+        let (q, rev) = proposal_of(h.page(&propose(&small, "Pear Peeler", "q1")));
+        let task = aib_store::flow::item_of_proposal(&q);
+        ok(h.seat(A, &estimate(&q, rev, "e1")));
+        let body = take(&q, rev, "t1");
+        let t = asked(h.page(&body));
+        let mut longer = estimate(&q, rev, "e2");
+        longer["minutes"] = json!(600);
+        ok(h.seat(A, &longer));
+        let more = h.page(&with_ticket(&body, &t));
+        assert_eq!(said_as(&more), (409, "content_changed".into()));
+        let body = take(&q, rev, "t2");
+        let t = asked(h.page(&body));
+        let mut again = estimate(&q, rev, "e3");
+        again["minutes"] = json!(600);
+        ok(h.seat(A, &again));
+        let same = h.page(&with_ticket(&body, &t));
+        assert_eq!(said_as(&same), (409, "content_changed".into()));
+        let (_, rev2) = proposal_of(h.page(&reword(&q, rev, "Pear Peeler", "q2")));
+        ok(h.seat(A, &estimate(&q, rev2, "e4")));
+        let reworded = h.page(&with_ticket(&take(&q, rev2, "t3"), &t));
+        assert_eq!(said_as(&reworded), (409, "content_changed".into()));
+        let written = h.db.item(&task).expect("read");
+        assert!(written.is_none(), "reason: written_after_a_change");
+    }
 }

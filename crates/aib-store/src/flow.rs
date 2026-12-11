@@ -3243,6 +3243,9 @@ impl FlowDb {
                 return refused(tx, &key, keep, FlowRefused::Stale(now.rev));
             }
             let shown = now.estimate.as_ref().filter(|e| e.id == a.estimate);
+            // afb95 N2: an estimate counts while its seat still writes the small item
+            let writes = seats_in(&tx, &now.parent, Role::Write)?;
+            let shown = shown.filter(|e| writes.contains(&e.who));
             let Some(minutes) = shown.filter(|_| now.estimated()).map(|e| e.minutes) else {
                 return refused(tx, &key, keep, FlowRefused::NotEstimated);
             };
@@ -5084,6 +5087,28 @@ mod tests {
         assert_eq!(again, Wrote::Refused(FlowRefused::AlreadyAccepted));
         let q = db.proposal("q1").expect("read").expect("q1");
         assert_eq!(q.accepted.as_deref(), Some(task.id.as_str()));
+    }
+
+    // 44 (3.3.5 afb95 L1, N2) 同意 is for the estimate the window showed: another estimate of
+    // the same rev since is not it; an estimate whose seat no longer writes the small item is
+    // none; nothing is written for either
+    #[test]
+    fn an_accept_takes_only_the_latest_estimate_of_a_seat_still_writing() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        role(&db, "r1", Role::Write, "s1", true);
+        role(&db, "r2", Role::Write, "s3", true);
+        assert!(matches!(proposed(&db, proposal("q1", "i1"), "k1"), Wrote::New(_)));
+        assert!(matches!(estimated(&db, "q1", 1, "s1"), Wrote::New(_)));
+        assert!(matches!(estimated(&db, "q1", 1, "s3"), Wrote::New(_)));
+        let shown_before = accepted(&db, 1, "e-q1-1-s1", "a1");
+        assert_eq!(shown_before, Wrote::Refused(FlowRefused::NotEstimated));
+        role(&db, "r3", Role::Write, "s3", false);
+        let taken_off = accepted(&db, 1, "e-q1-1-s3", "a2");
+        assert_eq!(taken_off, Wrote::Refused(FlowRefused::NotEstimated));
+        assert_eq!(items_now(&db), ["i1"], "reason: written_for_another_estimate");
     }
 
     // 43 (3.3.5) a task is proposed under a small item only, not one put aside or accepted
