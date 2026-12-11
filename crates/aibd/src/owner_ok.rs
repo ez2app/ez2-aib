@@ -224,7 +224,10 @@ pub const ACTIONS: [(&str, &str); 58] = [
         "AI 開發流程:把加的任務排進去",
     ),
     // FLOW 5.1.1 第 2 條: the person's 確認怎麼試 locks a minor item's how_to_test
-    (crate::dev_flow_split::OP_TESTS_CONFIRM, "AI 開發流程:確認怎麼試"),
+    (
+        crate::dev_flow_split::OP_TESTS_CONFIRM,
+        "AI 開發流程:確認怎麼試",
+    ),
 ];
 
 /// An operation's name in the window; one the table does not have is shown as it is.

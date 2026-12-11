@@ -3438,7 +3438,7 @@ pub const LEVEL_MINOR: i64 = 3;
 pub const LEVEL_TASK: i64 = 4;
 /// How deep a broken-down tree goes (a task); a tree by hand stays at [`ITEM_LEVEL_MAX`].
 pub const SPLIT_LEVEL_MAX: i64 = LEVEL_TASK;
-/// [`MarkRow::kind`]: the breakdown version an item is of (its value; 18992 r1 L1).
+/// [`ItemMark::kind`]: the breakdown version an item is of (its value; 18992 r1 L1).
 pub const MARK_FROM_BREAKDOWN: &str = "from_breakdown";
 /// The key the AI gave the item (a 重拆 keeps a confirmed 怎麼試 under the same key).
 pub const MARK_SPLIT_KEY: &str = "split_key";
@@ -3503,7 +3503,7 @@ pub struct BreakdownRow {
 
 /// One mark of an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MarkRow {
+pub struct ItemMark {
     pub item: String,
     pub kind: String,
     pub value: String,
@@ -3600,7 +3600,7 @@ pub struct SplitView {
     pub breakdown: Option<BreakdownRow>,
     pub versions: Vec<i64>,
     pub items: Vec<ItemRow>,
-    pub marks: Vec<MarkRow>,
+    pub marks: Vec<ItemMark>,
     pub prereqs: Vec<PrereqRow>,
     pub defers: Vec<DeferRow>,
     pub breaker: Option<BreakerRow>,
@@ -3658,7 +3658,10 @@ fn is_out(now: &[ItemRow], out: &[String], id: &str) -> bool {
         if steps > SPLIT_LEVEL_MAX {
             return false;
         }
-        at = now.iter().find(|i| i.id == x).and_then(|i| i.parent.clone());
+        at = now
+            .iter()
+            .find(|i| i.id == x)
+            .and_then(|i| i.parent.clone());
     }
     false
 }
@@ -3687,7 +3690,11 @@ fn defer_plan(now: &[ItemRow], aside: &[String], item: &str, split: bool) -> Opt
     out.push(item.to_owned());
     let mut plan = vec![item.to_owned()];
     let mut at = item.to_owned();
-    while let Some(up) = now.iter().find(|i| i.id == at).and_then(|i| i.parent.clone()) {
+    while let Some(up) = now
+        .iter()
+        .find(|i| i.id == at)
+        .and_then(|i| i.parent.clone())
+    {
         let kids = current_siblings_of(now, Some(up.as_str()));
         if out.contains(&up) || !kids.iter().all(|k| out.contains(k)) {
             break;
@@ -4710,23 +4717,24 @@ fn locked_by_key_in(
     let Some(v) = latest else {
         return Ok(None);
     };
-    let got: Option<(String, String)> = c.query_row(
-        "SELECT i.how_to_test, l.value FROM items i
+    let got: Option<(String, String)> = c
+        .query_row(
+            "SELECT i.how_to_test, l.value FROM items i
            JOIN item_marks k ON k.item = i.id AND k.kind = ?3 AND k.value = ?4
            JOIN item_marks f ON f.item = i.id AND f.kind = ?5 AND f.value = ?2
            JOIN item_marks l ON l.item = i.id AND l.kind = ?6
           WHERE i.project = ?1 ORDER BY l.rowid DESC LIMIT 1",
-        params![
-            project,
-            v.to_string(),
-            MARK_SPLIT_KEY,
-            key,
-            MARK_FROM_BREAKDOWN,
-            MARK_TESTS_LOCKED
-        ],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .optional()?;
+            params![
+                project,
+                v.to_string(),
+                MARK_SPLIT_KEY,
+                key,
+                MARK_FROM_BREAKDOWN,
+                MARK_TESTS_LOCKED
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
     Ok(got.and_then(|(text, sha)| (hash(&text) == sha).then_some(text)))
 }
 
@@ -4751,9 +4759,7 @@ fn insert_defer(tx: &Transaction<'_>, d: &DeferRow) -> rusqlite::Result<usize> {
     tx.execute(
         "INSERT INTO defers (id, project, item, action, reason, parent, position, who, at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![
-            d.id, d.project, d.item, d.action, d.reason, d.parent, d.position, d.who, d.at
-        ],
+        params![d.id, d.project, d.item, d.action, d.reason, d.parent, d.position, d.who, d.at],
     )
 }
 
@@ -4764,9 +4770,7 @@ fn open_unplanned_in(
     close: &[SpanClose],
 ) -> rusqlite::Result<bool> {
     let mut st = c.prepare("SELECT id, run FROM spans WHERE end_at IS NULL")?;
-    let rows = st.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    })?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
     for row in rows {
         let (id, run) = row?;
         if runs.contains(&run) && !close.iter().any(|x| x.id == id) {
@@ -4829,7 +4833,10 @@ fn split_bar_in(
 
 /// The place (1 the first) of `id` among `sibs`; past the last when it is not there.
 fn place_of(sibs: &[String], id: &str) -> i64 {
-    let at = sibs.iter().position(|s| s.as_str() == id).unwrap_or(sibs.len());
+    let at = sibs
+        .iter()
+        .position(|s| s.as_str() == id)
+        .unwrap_or(sibs.len());
     i64::try_from(at).map_or(i64::MAX, |n| n + 1)
 }
 
@@ -5468,7 +5475,14 @@ impl FlowDb {
             }
             if let Some(v) = split {
                 let id = format!("{}:{MARK_FROM_BREAKDOWN}", it.id);
-                mark_in(&tx, &id, &it.id, MARK_FROM_BREAKDOWN, &v.to_string(), &key.at)?;
+                mark_in(
+                    &tx,
+                    &id,
+                    &it.id,
+                    MARK_FROM_BREAKDOWN,
+                    &v.to_string(),
+                    &key.at,
+                )?;
             }
             tx.execute(
                 "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
@@ -7094,7 +7108,10 @@ impl FlowDb {
                     }
                     back.push(was);
                 }
-                up = now.iter().find(|i| i.id == p).and_then(|i| i.parent.clone());
+                up = now
+                    .iter()
+                    .find(|i| i.id == p)
+                    .and_then(|i| i.parent.clone());
             }
             let mut rows: Vec<DeferRow> = Vec::new();
             for (n, was) in back.iter().enumerate() {
@@ -7116,7 +7133,10 @@ impl FlowDb {
                 };
                 insert_defer(&tx, &row)?;
                 // 加回來回到原本的位置: the place it had among the items under the same parent
-                let parent = now.iter().find(|i| i.id == was.item).and_then(|i| i.parent.clone());
+                let parent = now
+                    .iter()
+                    .find(|i| i.id == was.item)
+                    .and_then(|i| i.parent.clone());
                 let sibs = current_siblings_of(&now, parent.as_deref());
                 put_at_in(&tx, sibs, &was.item, was.position)?;
                 rows.push(row);
@@ -7203,8 +7223,8 @@ impl FlowDb {
         l: TestsLock,
         key: ReqKey,
         keep: Keep,
-        answer: impl FnOnce(&MarkRow) -> String + Send + 'static,
-    ) -> Result<Wrote<MarkRow>> {
+        answer: impl FnOnce(&ItemMark) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemMark>> {
         self.write(move |c| {
             let tx = c.transaction()?;
             if let Some(w) = replay(&tx, &key)? {
@@ -7220,7 +7240,7 @@ impl FlowDb {
             if test_lines(&item.how_to_test) != test_lines(&l.how_to_test) {
                 return refused(tx, &key, keep, FlowRefused::TestsChanged);
             }
-            let row = MarkRow {
+            let row = ItemMark {
                 item: item.id,
                 kind: MARK_TESTS_LOCKED.to_owned(),
                 value: l.sha256,
@@ -7332,13 +7352,13 @@ impl FlowDb {
                 .optional()?,
             None => None,
         };
-        let marks: Vec<MarkRow> = {
+        let marks: Vec<ItemMark> = {
             let mut st = tx.prepare(
                 "SELECT m.item, m.kind, m.value, m.at FROM item_marks m
                    JOIN items i ON i.id = m.item WHERE i.project = ?1 ORDER BY m.rowid",
             )?;
             let rows = st.query_map(params![project], |r| {
-                Ok(MarkRow {
+                Ok(ItemMark {
                     item: r.get(0)?,
                     kind: r.get(1)?,
                     value: r.get(2)?,
@@ -7349,7 +7369,8 @@ impl FlowDb {
             all.into_iter().filter(|m| here(&m.item)).collect()
         };
         let defers: Vec<DeferRow> = {
-            let mut st = tx.prepare(&format!("{DEFER_SELECT} WHERE project = ?1 ORDER BY rowid"))?;
+            let mut st =
+                tx.prepare(&format!("{DEFER_SELECT} WHERE project = ?1 ORDER BY rowid"))?;
             let rows = st.query_map(params![project], defer_from)?;
             let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             all.into_iter().filter(|d| here(&d.item)).collect()
@@ -11455,7 +11476,10 @@ mod tests {
             "project_breakers",
         ] {
             let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
-            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
         }
         assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
         let view = db.split_view("p1").expect("view").expect("project");
@@ -11596,12 +11620,17 @@ mod tests {
             .expect("third");
         assert_eq!(w3, Wrote::Refused(FlowRefused::AlreadyStarted));
         assert!(db.breakdown("p1", 3).expect("read").is_none());
-        assert!(db.item("co").expect("read").is_none(), "reason: half_written");
+        assert!(
+            db.item("co").expect("read").is_none(),
+            "reason: half_written"
+        );
         let c = raw(&p);
         let events: i64 = c
-            .query_row("SELECT COUNT(*) FROM breakdowns WHERE journaled = 0", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM breakdowns WHERE journaled = 0",
+                [],
+                |r| r.get(0),
+            )
             .expect("count");
         assert_eq!(events, 2, "reason: one_row_a_breakdown");
     }
@@ -11636,7 +11665,9 @@ mod tests {
             [],
         )
         .expect("mark");
-        assert!(refused(c.execute("DELETE FROM item_marks WHERE id = 'm1'", [])));
+        assert!(refused(
+            c.execute("DELETE FROM item_marks WHERE id = 'm1'", [])
+        ));
         assert!(refused(c.execute(
             "UPDATE item_marks SET value = 'x' WHERE id = 'm1'",
             []
@@ -11696,7 +11727,10 @@ mod tests {
         assert_eq!(table_cols(&c, "team_plans"), PLAN_COLS);
         for t in SUMMARY_TABLES {
             let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
-            assert!(reuse.contains("append_only"), "reason: no_reuse_trigger {t}");
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
         }
         assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
         let view = db.summary_view("p1").expect("view").expect("project");
@@ -11767,9 +11801,15 @@ mod tests {
         assert_eq!(again, Wrote::Refused(FlowRefused::SummaryRunning));
         let hear = |f: FindingRow| db.hear_summary(f).expect("hear");
         assert!(hear(row("h1", "u1", "claude", ENDED_READING)));
-        assert!(!hear(row("h2", "u1", "claude", ENDED_READING)), "reason: read_twice");
+        assert!(
+            !hear(row("h2", "u1", "claude", ENDED_READING)),
+            "reason: read_twice"
+        );
         assert!(hear(row("h3", "u1", "claude", ENDED_REPLIED)));
-        assert!(!hear(row("h4", "u1", "claude", ENDED_TIMEOUT)), "reason: ended_twice");
+        assert!(
+            !hear(row("h4", "u1", "claude", ENDED_TIMEOUT)),
+            "reason: ended_twice"
+        );
         assert!(hear(row("h5", "u1", "grok", ENDED_NOT_OPENED)));
         assert_eq!(db.summary_findings("u1").expect("rows").len(), 3);
         // the order changes while the round runs: the summary keeps both tree_revs
@@ -11781,8 +11821,14 @@ mod tests {
         let s = s.expect("reason: no_summary");
         assert_eq!(s.tree_rev, rev);
         assert!(s.tree_rev_end > rev, "reason: end_rev_not_read");
-        assert!(db.finish_summary(finished("z2", "u1")).expect("again").is_none());
-        assert!(!hear(row("h6", "u1", "grok", ENDED_REPLIED)), "reason: after_summary");
+        assert!(db
+            .finish_summary(finished("z2", "u1"))
+            .expect("again")
+            .is_none());
+        assert!(
+            !hear(row("h6", "u1", "grok", ENDED_REPLIED)),
+            "reason: after_summary"
+        );
         assert!(db.running_rounds().expect("running").is_empty());
         let next = db
             .start_summary(round("u3", rev), key("r3", "r3"), keep, round_done)
@@ -11835,7 +11881,9 @@ mod tests {
         let versions: Vec<(i64, bool)> = plans.iter().map(|t| (t.version, t.from_ai)).collect();
         assert_eq!(versions, [(1, true), (2, false)]);
         let c = raw(&p);
-        assert!(refused(c.execute("UPDATE team_plans SET plan_json = 'x'", [])));
+        assert!(refused(
+            c.execute("UPDATE team_plans SET plan_json = 'x'", [])
+        ));
         assert!(refused(c.execute("DELETE FROM team_plans", [])));
         c.execute(
             "INSERT INTO summary_goes (id, summary, seen, who, at)

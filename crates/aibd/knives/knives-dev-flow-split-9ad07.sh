@@ -74,8 +74,8 @@ kp '    if !running.is_empty() && !b.running_ok {' \
    '    if false && !running.is_empty() && !b.running_ok {' \
    a_task_worked_now_is_stopped_and_comes_back_to_its_cell
 # DSP15 (DSP13, 18992 r1 L3) the 先不做 leaves the task's span running (waits for the AI)
-kp '        close: planned.as_ref().map(|p| p.close.clone()).unwrap_or_default(),' \
-   '        close: Vec::new(),' \
+kp '            .map(|p| p.close.clone())' \
+   '            .map(|p| { let _ = p; Vec::new() })' \
    a_task_worked_now_is_stopped_and_comes_back_to_its_cell
 # DSP16 (DSP13, aeb5c r1 M1) the 請停 does not say the cell
 kp '                text: stop_words(&r.item, r.n, &r.cell),' \

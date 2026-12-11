@@ -43,7 +43,7 @@ use crate::dev_flow::{
     body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed, Opened, Refused,
 };
 use crate::dev_flow_api::{
-    asked_body, bad, check_idem, id_ok, idem_conflict, item_json, key_of, kept, kept_text, parse,
+    asked_body, bad, check_idem, id_ok, idem_conflict, item_json, kept, kept_text, key_of, parse,
     refusal_of, replayed, said, seat_ok, sha256_hex, window_said, with_request_id, wrote,
     AibdWindow, Fresh, OwnerWindow, Said, WindowSaid,
 };
@@ -56,7 +56,7 @@ use aib_approve::category::Category;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
     needs_cycle, BreakdownRow, BreakerRow, DeferAct, DeferRow, FlowDb, FlowRefused, FlowTable,
-    ItemRow, MarkRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey, SpanWrite, SplitItem,
+    ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey, SpanWrite, SplitItem,
     SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER, LEVEL_MAJOR, LEVEL_MINOR,
     LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED, MARK_TOO_BIG,
 };
@@ -600,7 +600,9 @@ fn above(items: &[ItemIn], at: &HashMap<&str, usize>, key: &str) -> Vec<String> 
         if out.contains(&k) || out.len() > LEVELS.len() {
             break;
         }
-        now = at.get(k.as_str()).and_then(|i| items[*i].parent_key.clone());
+        now = at
+            .get(k.as_str())
+            .and_then(|i| items[*i].parent_key.clone());
         out.push(k);
     }
     out
@@ -615,19 +617,39 @@ fn check_item(
 ) -> Result<(), (StatusCode, Value)> {
     let k = it.key.as_str();
     if !line_ok(&it.name, NAME_MAX) {
-        return Err(off(i, k, "name", "name is 1-200 characters, trimmed, one line"));
+        return Err(off(
+            i,
+            k,
+            "name",
+            "name is 1-200 characters, trimmed, one line",
+        ));
     }
     match &it.part {
         Some(p) if !line_ok(p, NAME_MAX) => {
-            return Err(off(i, k, "part", "part is 1-200 characters, trimmed, one line"));
+            return Err(off(
+                i,
+                k,
+                "part",
+                "part is 1-200 characters, trimmed, one line",
+            ));
         }
         None if level == LEVEL_MINOR => {
-            return Err(off(i, k, "part", "a minor item says which part of the rows it does"));
+            return Err(off(
+                i,
+                k,
+                "part",
+                "a minor item says which part of the rows it does",
+            ));
         }
         _ => {}
     }
     if level == LEVEL_MINOR && it.from_rows.is_empty() {
-        return Err(off(i, k, "from_rows", "a minor item names the draft rows it comes from"));
+        return Err(off(
+            i,
+            k,
+            "from_rows",
+            "a minor item names the draft rows it comes from",
+        ));
     }
     if it.from_rows.iter().any(|r| !rows.contains(r)) {
         return Err(off(
@@ -638,7 +660,12 @@ fn check_item(
         ));
     }
     if it.how_to_test.len() > TEST_LINES_MAX {
-        return Err(off(i, k, "how_to_test_lines", "how_to_test is at most 20 lines"));
+        return Err(off(
+            i,
+            k,
+            "how_to_test_lines",
+            "how_to_test is at most 20 lines",
+        ));
     }
     if it.how_to_test.iter().any(|l| !line_ok(l, TEST_LINE_MAX)) {
         return Err(off(
@@ -682,7 +709,12 @@ fn check_layers(
             }
         } else {
             let Some(p) = it.parent_key.as_deref().and_then(|p| at.get(p)) else {
-                return Err(off(i, k, "parent", "parent_key is the key of an item handed in"));
+                return Err(off(
+                    i,
+                    k,
+                    "parent",
+                    "parent_key is the key of an item handed in",
+                ));
             };
             if level_of(&items[*p].level) != Some(level - 1) {
                 return Err(off(
@@ -710,7 +742,12 @@ fn check_needs(items: &[ItemIn], at: &HashMap<&str, usize>) -> Result<(), (Statu
         let up = above(items, at, k);
         for n in &it.needs {
             if !at.contains_key(n.as_str()) {
-                return Err(off(i, k, "needs_unknown", "needs are keys of items handed in"));
+                return Err(off(
+                    i,
+                    k,
+                    "needs_unknown",
+                    "needs are keys of items handed in",
+                ));
             }
             if n == &it.key {
                 return Err(off(i, k, "needs_self", "an item does not need itself"));
@@ -758,10 +795,20 @@ fn check_rows(
             ));
         }
         if !said.insert(s.row.as_str()) {
-            return Err(off(i, &s.row, "rows_skipped_twice", "a row is skipped once"));
+            return Err(off(
+                i,
+                &s.row,
+                "rows_skipped_twice",
+                "a row is skipped once",
+            ));
         }
         if !line_ok(&s.why, REASON_MAX) {
-            return Err(off(i, &s.row, "rows_skipped_why", "why is 1-200 characters, trimmed"));
+            return Err(off(
+                i,
+                &s.row,
+                "rows_skipped_why",
+                "why is 1-200 characters, trimmed",
+            ));
         }
     }
     let named: BTreeSet<&str> = items
@@ -803,7 +850,12 @@ fn check_tree(
     let mut at: HashMap<&str, usize> = HashMap::new();
     for (i, it) in items.iter().enumerate() {
         if !id_ok(&it.key) {
-            return Err(off(i, &it.key, "key", "a key is 1-64 letters, digits, _ or -"));
+            return Err(off(
+                i,
+                &it.key,
+                "key",
+                "a key is 1-64 letters, digits, _ or -",
+            ));
         }
         if at.insert(it.key.as_str(), i).is_some() {
             return Err(off(i, &it.key, "key_twice", "each key is handed in once"));
@@ -852,7 +904,11 @@ fn check_tree(
             SplitItem {
                 id: id_of(i),
                 key: it.key.clone(),
-                parent: it.parent_key.as_deref().and_then(|p| at.get(p)).map(|p| id_of(*p)),
+                parent: it
+                    .parent_key
+                    .as_deref()
+                    .and_then(|p| at.get(p))
+                    .map(|p| id_of(*p)),
                 level: levels[i],
                 name: it.name.clone(),
                 how_to_test: it.how_to_test.join("\n"),
@@ -1174,16 +1230,16 @@ fn window_end(said: &WindowSaid, ask: &Ask, sha: &str) -> (StatusCode, Value) {
     }
 }
 
-fn mark_json(m: &MarkRow) -> Value {
+fn mark_json(m: &ItemMark) -> Value {
     json!({ "item": m.item, "sha256": m.value, "at": m.at })
 }
 
-fn mark_done(m: &MarkRow) -> String {
+fn mark_done(m: &ItemMark) -> String {
     kept_text(StatusCode::OK, &json!({ "locked": mark_json(m) }))
 }
 
 /// The last 怎麼試 lock of `item` in `marks`, if any.
-fn lock_of<'a>(marks: &'a [MarkRow], item: &str) -> Option<&'a MarkRow> {
+fn lock_of<'a>(marks: &'a [ItemMark], item: &str) -> Option<&'a ItemMark> {
     marks
         .iter()
         .rev()
@@ -1252,7 +1308,9 @@ fn tests_answer(cx: &SplitCx<'_>, key_who: &str, by: &str, body: &Value, fresh: 
         how_to_test: item.how_to_test,
         sha256: sha,
     };
-    let w = db.lock_tests(l, key, kept, mark_done).map_err(read_failed)?;
+    let w = db
+        .lock_tests(l, key, kept, mark_done)
+        .map_err(read_failed)?;
     wrote(w, |m| json!({ "locked": mark_json(&m) }))
 }
 
@@ -1286,7 +1344,11 @@ fn under(tree: &Tree, item: &str) -> Vec<String> {
     let mut i = 0;
     while i < out.len() {
         let at = out[i].clone();
-        for it in tree.items.iter().filter(|x| x.parent.as_deref() == Some(at.as_str())) {
+        for it in tree
+            .items
+            .iter()
+            .filter(|x| x.parent.as_deref() == Some(at.as_str()))
+        {
             if !out.contains(&it.id) {
                 out.push(it.id.clone());
             }
@@ -1423,13 +1485,19 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
         reason,
         tree_rev: b.tree_rev,
         who: who.to_owned(),
-        close: planned.as_ref().map(|p| p.close.clone()).unwrap_or_default(),
+        close: planned
+            .as_ref()
+            .map(|p| p.close.clone())
+            .unwrap_or_default(),
         runs,
     };
     let stopped = Value::Array(shown);
     let kept_stopped = stopped.clone();
     let done = move |rows: &[DeferRow]| {
-        kept_text(StatusCode::OK, &defers_said(rows, ("stopped", &kept_stopped)))
+        kept_text(
+            StatusCode::OK,
+            &defers_said(rows, ("stopped", &kept_stopped)),
+        )
     };
     let released: Arc<std::sync::Mutex<Vec<QueueRow>>> = Arc::default();
     let kept_released = released.clone();
@@ -1543,9 +1611,8 @@ fn undefer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
         tree_rev: b.tree_rev,
         who: who.to_owned(),
     };
-    let done = |rows: &[DeferRow]| {
-        kept_text(StatusCode::OK, &defers_said(rows, ("resumed", &json!([]))))
-    };
+    let done =
+        |rows: &[DeferRow]| kept_text(StatusCode::OK, &defers_said(rows, ("resumed", &json!([]))));
     let w = db.undefer_item(d, key, kept, done).map_err(read_failed)?;
     let mut resumed: Vec<Value> = Vec::new();
     if let (Wrote::New(rows), Some(k)) = (&w, cx.keeper.as_ref()) {
@@ -1565,7 +1632,9 @@ fn undefer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
             }
         }
     }
-    wrote(w, |rows| defers_said(&rows, ("resumed", &Value::Array(resumed))))
+    wrote(w, |rows| {
+        defers_said(&rows, ("resumed", &Value::Array(resumed)))
+    })
 }
 
 fn prereq_json(p: &PrereqRow) -> Value {
@@ -1600,7 +1669,9 @@ fn needs_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
         active: b.active,
         who: who.to_owned(),
     };
-    let w = db.set_prereq(s, key, kept, prereq_done).map_err(read_failed)?;
+    let w = db
+        .set_prereq(s, key, kept, prereq_done)
+        .map_err(read_failed)?;
     wrote(w, |p| json!({ "need": prereq_json(&p) }))
 }
 
@@ -1643,7 +1714,10 @@ fn out_now(items: &[ItemRow], aside: &HashMap<&str, &DeferRow>, id: &str) -> boo
         if steps > LEVELS.len() {
             return false;
         }
-        at = items.iter().find(|i| i.id == x).and_then(|i| i.parent.clone());
+        at = items
+            .iter()
+            .find(|i| i.id == x)
+            .and_then(|i| i.parent.clone());
     }
     false
 }
@@ -1665,7 +1739,7 @@ fn breakdown_json(b: &BreakdownRow) -> Value {
 fn split_item_json(
     it: &ItemRow,
     kept: &HashMap<String, Value>,
-    marks: &[MarkRow],
+    marks: &[ItemMark],
     last: &HashMap<&str, &DeferRow>,
 ) -> Value {
     let mark = |kind: &str| {
@@ -2011,8 +2085,8 @@ mod tests {
             answers: Mutex::new(Vec::new()),
             shown: Mutex::default(),
         });
-        let owner = Owner::new(says.clone(), Arc::new(Open), crate::owner_ok::unix_now)
-            .dry_by(|| false);
+        let owner =
+            Owner::new(says.clone(), Arc::new(Open), crate::owner_ok::unix_now).dry_by(|| false);
         let wall: crate::dev_flow_time::Wall = Arc::new(|| 1_797_000_000_000_i64);
         let keeper = Keeper::new(db.clone(), Arc::new(Boot), wall, false);
         Here {
@@ -2142,7 +2216,10 @@ mod tests {
                 set_by: PAGE.to_owned(),
                 at: AT.to_owned(),
             };
-            let got = self.db.open_talk(t, key(PAGE, "t1"), talk_kept).expect("talk");
+            let got = self
+                .db
+                .open_talk(t, key(PAGE, "t1"), talk_kept)
+                .expect("talk");
             assert!(matches!(got, Put::New(_)), "reason: talk_not_opened");
             self.point(&p, "dfq_1", 1, POINT_DECIDED, "付款要串綠界。");
             self.point(&p, "dfq_2", 1, POINT_DECIDED, "要開發票。");
@@ -2228,7 +2305,10 @@ mod tests {
                 close: Vec::new(),
                 open: Vec::new(),
             };
-            assert!(self.db.move_step(w).expect("step"), "reason: step_not_moved");
+            assert!(
+                self.db.move_step(w).expect("step"),
+                "reason: step_not_moved"
+            );
             let at = SpanAt {
                 run: format!("{}{item}", crate::dev_flow_api::RUN_PREFIX),
                 cell: cell.to_owned(),
@@ -2374,7 +2454,11 @@ mod tests {
         items[7]["how_to_test"] = json!(["一", "二", "三", "四"]);
         let v = ok(h.seat(A, &submit(&p, 1, items, "b1")));
         assert_eq!(v["breakdown"]["version"], 1);
-        assert_eq!(v["order_hint"][0]["kept"], json!(["m2", "m1"]), "reason: no_order_hint");
+        assert_eq!(
+            v["order_hint"][0]["kept"],
+            json!(["m2", "m1"]),
+            "reason: no_order_hint"
+        );
         let view = h.view(&p);
         assert_eq!(
             keys_of(&view),
@@ -2391,13 +2475,19 @@ mod tests {
         let s1 = &view["items"][3];
         assert_eq!(s1["from_rows"], json!(["dfq_1"]));
         assert_eq!(s1["part"], "s1 那一部分");
-        assert_eq!(view["items"][7]["too_big"], true, "reason: too_big_not_marked");
+        assert_eq!(
+            view["items"][7]["too_big"], true,
+            "reason: too_big_not_marked"
+        );
         assert_eq!(view["items"][5]["too_big"], false);
         assert_eq!(view["totals"]["tasks"], 3);
         assert_eq!(view["totals"]["minutes"], 90);
         let agg = crate::dev_flow::aggregate_of(&p);
         let events = h.store.events_of(&agg, 0, 50).expect("events");
-        let made = events.iter().filter(|e| e.event_type == BREAKDOWN_MADE).count();
+        let made = events
+            .iter()
+            .filter(|e| e.event_type == BREAKDOWN_MADE)
+            .count();
         assert_eq!(made, 1, "reason: not_one_event");
         // reopened, the tree is there as it was
         let path = h.db.path().to_owned();
@@ -2405,7 +2495,11 @@ mod tests {
         drop(h.keeper);
         drop(h.db);
         let db = crate::dev_flow::open_at(&path).expect("reopen");
-        assert_eq!(db.split_view(&p).expect("view"), before, "reason: breakdown_lost");
+        assert_eq!(
+            db.split_view(&p).expect("view"),
+            before,
+            "reason: breakdown_lost"
+        );
     }
 
     // DSP2 (5.1.1 第 1 條, R33) a minor item names rows of this draft version: none, or a row
@@ -2417,9 +2511,15 @@ mod tests {
         let mut items = tree();
         items[3]["from_rows"] = json!([]);
         let got = h.seat(A, &submit(&p, 1, items, "b1"));
-        assert_eq!(code(&got), (StatusCode::BAD_REQUEST, "breakdown_invalid".to_owned()));
+        assert_eq!(
+            code(&got),
+            (StatusCode::BAD_REQUEST, "breakdown_invalid".to_owned())
+        );
         let v = got.expect("answer").1;
-        assert_eq!((v["key"].clone(), v["rule"].clone()), (json!("s1"), json!("from_rows")));
+        assert_eq!(
+            (v["key"].clone(), v["rule"].clone()),
+            (json!("s1"), json!("from_rows"))
+        );
         assert_eq!(v["index"], 3);
         // q1 is left out of version 2: naming it is naming an older version's row
         h.point(&p, "dfq_1", 2, POINT_NOT_THIS, "付款要串綠界。");
@@ -2432,8 +2532,14 @@ mod tests {
         assert_eq!(v["rule"], "from_rows_not_in_draft", "reason: old_row_taken");
         assert_eq!(v["key"], "s1");
         let old = h.seat(A, &submit(&p, 1, tree(), "b3"));
-        assert_eq!(code(&old), (StatusCode::CONFLICT, "draft_changed".to_owned()));
-        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+        assert_eq!(
+            code(&old),
+            (StatusCode::CONFLICT, "draft_changed".to_owned())
+        );
+        assert!(
+            h.db.breakdown(&p, 1).expect("read").is_none(),
+            "reason: written"
+        );
     }
 
     // DSP3 (做法 r3 §1; 18992 r1 N1) the breaker only, a member of the thread now: another seat
@@ -2443,15 +2549,28 @@ mod tests {
         let h = here();
         let p = h.ready(&[A, B]);
         let not = (StatusCode::FORBIDDEN, "not_breaker".to_owned());
-        assert_eq!(code(&h.seat(B, &submit(&p, 1, tree(), "b1"))), not, "reason: other_seat");
-        assert_eq!(code(&h.page(&submit(&p, 1, tree(), "b2"))), not, "reason: page_hands_in");
-        let set = |seat: &str, k: &str| {
-            json!({ "type": BREAKER_SET, "project": p, "seat": seat, "idem_key": k })
-        };
+        assert_eq!(
+            code(&h.seat(B, &submit(&p, 1, tree(), "b1"))),
+            not,
+            "reason: other_seat"
+        );
+        assert_eq!(
+            code(&h.page(&submit(&p, 1, tree(), "b2"))),
+            not,
+            "reason: page_hands_in"
+        );
+        let set = |seat: &str, k: &str| json!({ "type": BREAKER_SET, "project": p, "seat": seat, "idem_key": k });
         let out = h.page(&set("seat_c1", "k1"));
-        assert_eq!(code(&out), (StatusCode::BAD_REQUEST, "breaker_not_member".to_owned()));
+        assert_eq!(
+            code(&out),
+            (StatusCode::BAD_REQUEST, "breaker_not_member".to_owned())
+        );
         ok(h.page(&set(B, "k2")));
-        assert_eq!(code(&h.seat(A, &submit(&p, 1, tree(), "b3"))), not, "reason: old_breaker");
+        assert_eq!(
+            code(&h.seat(A, &submit(&p, 1, tree(), "b3"))),
+            not,
+            "reason: old_breaker"
+        );
         ok(h.seat(B, &submit(&p, 1, tree(), "b4")));
         assert_eq!(h.view(&p)["breaker"]["seat"], format!("seat:{B}"));
         assert_eq!(h.view(&p)["breaker"]["member"], true);
@@ -2466,8 +2585,15 @@ mod tests {
         let mut items = tree();
         items[4]["from_rows"] = json!(["dfq_1"]);
         let got = h.seat(A, &submit(&p, 1, items.clone(), "b1"));
-        assert_eq!(code(&got), (StatusCode::BAD_REQUEST, "row_dropped".to_owned()));
-        assert_eq!(got.expect("answer").1["rows"], json!(["dfq_2"]), "reason: row_dropped");
+        assert_eq!(
+            code(&got),
+            (StatusCode::BAD_REQUEST, "row_dropped".to_owned())
+        );
+        assert_eq!(
+            got.expect("answer").1["rows"],
+            json!(["dfq_2"]),
+            "reason: row_dropped"
+        );
         let mut body = submit(&p, 1, items, "b2");
         body["rows_skipped"] = json!([{ "row": "dfq_2", "why": "發票下一版做" }]);
         ok(h.seat(A, &body));
@@ -2487,7 +2613,10 @@ mod tests {
         }
         let rule = |items: Vec<Value>, k: &str| {
             let got = h.seat(A, &submit(&p, 1, items, k));
-            assert_eq!(got.as_ref().map(|r| r.0).ok(), Some(StatusCode::BAD_REQUEST));
+            assert_eq!(
+                got.as_ref().map(|r| r.0).ok(),
+                Some(StatusCode::BAD_REQUEST)
+            );
             text(&got.expect("answer").1["rule"])
         };
         assert_eq!(rule(many, "b1"), "items", "reason: items_not_capped");
@@ -2506,8 +2635,14 @@ mod tests {
         let mut extra = submit(&p, 1, tree(), "b6");
         extra["items"][0]["owner"] = json!("me");
         let got = h.seat(A, &extra);
-        assert_eq!(code(&got), (StatusCode::BAD_REQUEST, "unknown_field".to_owned()));
-        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+        assert_eq!(
+            code(&got),
+            (StatusCode::BAD_REQUEST, "unknown_field".to_owned())
+        );
+        assert!(
+            h.db.breakdown(&p, 1).expect("read").is_none(),
+            "reason: written"
+        );
         assert!(h.view(&p)["items"].as_array().expect("items").is_empty());
     }
 
@@ -2530,19 +2665,25 @@ mod tests {
         let mut round = with(5, json!(["t3"]));
         round[7]["needs"] = json!(["t1"]);
         let got = h.seat(A, &submit(&p, 1, round, "b3"));
-        assert_eq!(code(&got), (StatusCode::BAD_REQUEST, "needs_cycle".to_owned()));
-        assert!(got.expect("answer").1["round"].as_array().is_some_and(|r| r.len() == 3));
+        assert_eq!(
+            code(&got),
+            (StatusCode::BAD_REQUEST, "needs_cycle".to_owned())
+        );
+        assert!(got.expect("answer").1["round"]
+            .as_array()
+            .is_some_and(|r| r.len() == 3));
         ok(h.seat(A, &submit(&p, 1, with(5, json!(["t3"])), "b4")));
         let (t1, t2, t3) = (h.id(&p, "t1"), h.id(&p, "t2"), h.id(&p, "t3"));
         let needs = h.view(&p)["needs"].clone();
         assert_eq!(needs[0]["item"], json!(t1));
         assert_eq!(needs[0]["needs"], json!(t3));
-        let set = |a: &str, b: &str, k: &str| {
-            json!({ "type": NEEDS_SET, "item": a, "needs": b, "idem_key": k })
-        };
+        let set = |a: &str, b: &str, k: &str| json!({ "type": NEEDS_SET, "item": a, "needs": b, "idem_key": k });
         ok(h.page(&set(&t2, &t3, "n1")));
         let back = h.page(&set(&t3, &t1, "n2"));
-        assert_eq!(code(&back), (StatusCode::BAD_REQUEST, "needs_cycle".to_owned()));
+        assert_eq!(
+            code(&back),
+            (StatusCode::BAD_REQUEST, "needs_cycle".to_owned())
+        );
         let seat = h.seat(A, &set(&t3, &t2, "n3"));
         assert_eq!(code(&seat), (StatusCode::FORBIDDEN, "page_only".to_owned()));
         assert_eq!(h.view(&p)["needs"].as_array().map(Vec::len), Some(2));
@@ -2561,12 +2702,20 @@ mod tests {
         let v = ok(h.seat(A, &submit(&p, 1, items, "b2")));
         assert_eq!(v["breakdown"]["version"], 2);
         let now = h.view(&p);
-        assert_eq!(now["items"].as_array().map(Vec::len), Some(9), "reason: two_versions");
+        assert_eq!(
+            now["items"].as_array().map(Vec::len),
+            Some(9),
+            "reason: two_versions"
+        );
         assert_ne!(h.id(&p, "t1"), first, "reason: old_item_in_tree");
         let tree_now = current_tree(&h.db, &p).expect("tree").expect("project");
         assert_eq!(tree_now.items.len(), 9, "reason: tree_reads_every_item");
         let old = ok(read_answer(&h.cx(), &p, Some(1)));
-        assert_eq!(old["items"].as_array().map(Vec::len), Some(8), "reason: old_version_lost");
+        assert_eq!(
+            old["items"].as_array().map(Vec::len),
+            Some(8),
+            "reason: old_version_lost"
+        );
         // 18992 REVIEW 5.1 碼 N1: version 1's item moves nothing
         let old_parent = h.db.item(&first).expect("read").and_then(|i| i.parent);
         let mv = json!({
@@ -2583,24 +2732,36 @@ mod tests {
             body: "claim".to_owned(),
             at: AT.to_owned(),
         };
-        let old_claim = h
-            .db
-            .file_ticket(claim("dft_1", &first), Filer::Person, key(PAGE, "c1"), kept, |t| {
-                t.id.clone()
-            })
+        let old_claim =
+            h.db.file_ticket(
+                claim("dft_1", &first),
+                Filer::Person,
+                key(PAGE, "c1"),
+                kept,
+                |t| t.id.clone(),
+            )
             .expect("file");
         assert_eq!(old_claim, Wrote::Refused(FlowRefused::NotCurrent));
         let t1 = h.id(&p, "t1");
-        let filed = h
-            .db
-            .file_ticket(claim("dft_2", &t1), Filer::Person, key(PAGE, "c2"), kept, |t| {
-                t.id.clone()
-            })
+        let filed =
+            h.db.file_ticket(
+                claim("dft_2", &t1),
+                Filer::Person,
+                key(PAGE, "c2"),
+                kept,
+                |t| t.id.clone(),
+            )
             .expect("file");
         assert!(matches!(filed, Wrote::New(_)), "reason: claim_not_filed");
         let again = h.seat(A, &submit(&p, 1, tree(), "b3"));
-        assert_eq!(code(&again), (StatusCode::CONFLICT, "already_started".to_owned()));
-        assert!(h.db.breakdown(&p, 3).expect("read").is_none(), "reason: written");
+        assert_eq!(
+            code(&again),
+            (StatusCode::CONFLICT, "already_started".to_owned())
+        );
+        assert!(
+            h.db.breakdown(&p, 3).expect("read").is_none(),
+            "reason: written"
+        );
     }
 
     // DSP8 (5.1.1 第 2 條, R24) 確認怎麼試 asks the owner's window and locks the minor item's
@@ -2619,7 +2780,10 @@ mod tests {
             other => panic!("reason: not_asked {:?}", code(other)),
         };
         let shown = h.says.shown.lock().expect("shown").clone();
-        assert!(shown.iter().any(|s| s.contains(TESTS_WORDS)), "reason: window_words");
+        assert!(
+            shown.iter().any(|s| s.contains(TESTS_WORDS)),
+            "reason: window_words"
+        );
         let mut again = body.clone();
         again["ticket"] = json!(ticket);
         ok(h.page(&again));
@@ -2627,9 +2791,16 @@ mod tests {
         let mut changed = tree();
         changed[3]["how_to_test"] = json!(["改過的試法"]);
         let got = h.seat(A, &submit(&p, 1, changed, "b2"));
-        assert_eq!(code(&got), (StatusCode::FORBIDDEN, "how_to_test_locked".to_owned()));
+        assert_eq!(
+            code(&got),
+            (StatusCode::FORBIDDEN, "how_to_test_locked".to_owned())
+        );
         ok(h.seat(A, &submit(&p, 1, tree(), "b3")));
-        assert_eq!(h.view(&p)["items"][3]["tests_locked"], true, "reason: lock_not_kept");
+        assert_eq!(
+            h.view(&p)["items"][3]["tests_locked"],
+            true,
+            "reason: lock_not_kept"
+        );
         // 18992 REVIEW 5.1 碼 N2: 怎麼試 changed on the page since is not locked, on the page
         // nor for a breakdown
         let s1 = h.id(&p, "s1");
@@ -2644,14 +2815,25 @@ mod tests {
         };
         let edited = h.db.edit_item(e, key(PAGE, "e1"), kept, |i| i.id.clone());
         assert!(matches!(edited, Ok(Wrote::New(_))), "reason: not_edited");
-        assert_eq!(h.view(&p)["items"][3]["tests_locked"], false, "reason: lock_after_edit");
+        assert_eq!(
+            h.view(&p)["items"][3]["tests_locked"],
+            false,
+            "reason: lock_after_edit"
+        );
         let mut anew = tree();
         anew[3]["how_to_test"] = json!(["AI 的新試法"]);
         let taken = h.seat(A, &submit(&p, 1, anew, "b4"));
-        assert_eq!(code(&taken).0, StatusCode::OK, "reason: lock_kept_after_edit");
+        assert_eq!(
+            code(&taken).0,
+            StatusCode::OK,
+            "reason: lock_kept_after_edit"
+        );
         let task = h.id(&p, "t1");
         let not = json!({ "type": TESTS_CONFIRM, "item": task, "sha256": sha, "idem_key": "c2" });
-        assert_eq!(code(&h.page(&not)), (StatusCode::BAD_REQUEST, "not_minor".to_owned()));
+        assert_eq!(
+            code(&h.page(&not)),
+            (StatusCode::BAD_REQUEST, "not_minor".to_owned())
+        );
     }
 
     // DSP9 (5.1.2) 1.2 before 1.1 among the same parent: the order is the tree's after a reopen;
@@ -2670,12 +2852,21 @@ mod tests {
             })
         };
         ok(h.moved(&mv(&t2, &s1, rev, "m1")));
-        assert_eq!(keys_of(&h.view(&p))[5..7], ["t2".to_owned(), "t1".to_owned()]);
+        assert_eq!(
+            keys_of(&h.view(&p))[5..7],
+            ["t2".to_owned(), "t1".to_owned()]
+        );
         let stale = h.moved(&mv(&t1, &s1, rev, "m2"));
-        assert_eq!(code(&stale), (StatusCode::CONFLICT, "revision_mismatch".to_owned()));
+        assert_eq!(
+            code(&stale),
+            (StatusCode::CONFLICT, "revision_mismatch".to_owned())
+        );
         let s2 = h.id(&p, "s2");
         let across = h.moved(&mv(&t1, &s2, h.tree_rev(&p), "m3"));
-        assert_eq!(code(&across), (StatusCode::BAD_REQUEST, "move_across_parents".to_owned()));
+        assert_eq!(
+            code(&across),
+            (StatusCode::BAD_REQUEST, "move_across_parents".to_owned())
+        );
         let path = h.db.path().to_owned();
         drop(h.keeper);
         drop(h.db);
@@ -2709,11 +2900,18 @@ mod tests {
         assert_eq!(v["totals"]["deferred"], 2);
         assert_eq!(v["totals"]["deferred_minutes"], 60);
         let child = h.page(&undefer(&t1, h.tree_rev(&p), "u1"));
-        assert_eq!(code(&child), (StatusCode::CONFLICT, "parent_deferred".to_owned()));
+        assert_eq!(
+            code(&child),
+            (StatusCode::CONFLICT, "parent_deferred".to_owned())
+        );
         ok(h.page(&undefer(&m1, h.tree_rev(&p), "u2")));
         let v = h.view(&p);
         assert!(deferred(&v, "m1").is_none(), "reason: not_back");
-        assert_eq!(keys_of(&v)[1..3], ["m1".to_owned(), "m2".to_owned()], "reason: place");
+        assert_eq!(
+            keys_of(&v)[1..3],
+            ["m1".to_owned(), "m2".to_owned()],
+            "reason: place"
+        );
         assert_eq!(v["totals"]["tasks"], 2);
         assert!(deferred(&v, "t1").is_some(), "reason: own_defer_lost");
         let seat = h.seat(A, &defer(&m1, h.tree_rev(&p), "d2"));
@@ -2736,7 +2934,11 @@ mod tests {
         assert_eq!(s1["who"], BY_FLOW);
         assert_eq!(s1["reason"], aib_store::flow::WHY_ALL_TASKS);
         let back = ok(h.page(&undefer(&t1, h.tree_rev(&p), "u1")));
-        assert_eq!(back["defers"].as_array().map(Vec::len), Some(3), "reason: minor_not_back");
+        assert_eq!(
+            back["defers"].as_array().map(Vec::len),
+            Some(3),
+            "reason: minor_not_back"
+        );
         let v = h.view(&p);
         assert!(deferred(&v, "s1").is_none(), "reason: minor_still_aside");
         assert!(deferred(&v, "m1").is_none(), "reason: major_still_aside");
@@ -2760,8 +2962,16 @@ mod tests {
         let t3 = h.id(&p, "t3");
         let through = h.page(&defer(&t3, h.tree_rev(&p), "d3"));
         let last_major = (StatusCode::CONFLICT, "last_major".to_owned());
-        assert_eq!(code(&through), last_major, "reason: cascade_took_the_last_major");
-        assert_eq!(h.view(&p)["defers"].as_array().map(Vec::len), rows, "reason: written");
+        assert_eq!(
+            code(&through),
+            last_major,
+            "reason: cascade_took_the_last_major"
+        );
+        assert_eq!(
+            h.view(&p)["defers"].as_array().map(Vec::len),
+            rows,
+            "reason: written"
+        );
     }
 
     // DSP13 (aeb5c r1 M1; 18992 r1 L3) a task a seat works in 第 3 格: 409 item_running with
@@ -2777,21 +2987,38 @@ mod tests {
         h.working(&t1, REVIEW, A);
         let rev = h.tree_rev(&p);
         let asked = h.page(&defer(&t1, rev, "d1"));
-        assert_eq!(code(&asked), (StatusCode::CONFLICT, "item_running".to_owned()));
-        assert_eq!(asked.expect("answer").1["running"][0]["n"], 3, "reason: not_cell_3");
-        assert_eq!(h.db.open_spans().expect("spans").len(), 1, "reason: ended_unasked");
+        assert_eq!(
+            code(&asked),
+            (StatusCode::CONFLICT, "item_running".to_owned())
+        );
+        assert_eq!(
+            asked.expect("answer").1["running"][0]["n"],
+            3,
+            "reason: not_cell_3"
+        );
+        assert_eq!(
+            h.db.open_spans().expect("spans").len(),
+            1,
+            "reason: ended_unasked"
+        );
         let mut sure = defer(&t1, rev, "d2");
         sure["running_ok"] = json!(true);
         let v = ok(h.page(&sure));
         assert_eq!(v["stopped"][0]["cell"], REVIEW);
-        assert!(h.db.open_spans().expect("spans").is_empty(), "reason: span_runs");
+        assert!(
+            h.db.open_spans().expect("spans").is_empty(),
+            "reason: span_runs"
+        );
         let run = format!("{}{t1}", crate::dev_flow_api::RUN_PREFIX);
         let spans = h.db.spans_of(&run).expect("spans");
         assert_eq!(spans[0].result.as_deref(), Some(INTERRUPTED));
         let notes = h.notes();
         assert_eq!(notes.len(), 1, "reason: no_stop");
         assert_eq!(notes[0].seat, A);
-        assert!(notes[0].text.contains("第 3 格"), "reason: stop_without_cell");
+        assert!(
+            notes[0].text.contains("第 3 格"),
+            "reason: stop_without_cell"
+        );
         let t = NewTicket {
             id: "dft_9".to_owned(),
             item: t1.clone(),
@@ -2799,11 +3026,14 @@ mod tests {
             body: "done".to_owned(),
             at: AT.to_owned(),
         };
-        let filed = h
-            .db
-            .file_ticket(t, Filer::Seat(A.to_owned()), key("seat:a", "t9"), kept, |t| {
-                t.id.clone()
-            })
+        let filed =
+            h.db.file_ticket(
+                t,
+                Filer::Seat(A.to_owned()),
+                key("seat:a", "t9"),
+                kept,
+                |t| t.id.clone(),
+            )
             .expect("file");
         assert_eq!(filed, Wrote::Refused(FlowRefused::ItemDeferred));
         // a step held for space does not move a task put aside either
@@ -2823,11 +3053,17 @@ mod tests {
             close: Vec::new(),
             open: Vec::new(),
         };
-        assert!(!h.db.move_step(held).expect("step"), "reason: held_step_moved");
+        assert!(
+            !h.db.move_step(held).expect("step"),
+            "reason: held_step_moved"
+        );
         let back = ok(h.page(&undefer(&t1, h.tree_rev(&p), "u1")));
         assert_eq!(back["resumed"][0]["n"], 3, "reason: not_back_in_cell_3");
         let open = h.db.open_spans().expect("spans");
-        assert_eq!((open[0].cell.as_str(), open[0].who.clone()), (REVIEW, format!("seat:{A}")));
+        assert_eq!(
+            (open[0].cell.as_str(), open[0].who.clone()),
+            (REVIEW, format!("seat:{A}"))
+        );
         assert!(h.notes()[0].text.contains("第 3 格"));
     }
 
@@ -2837,7 +3073,9 @@ mod tests {
     fn the_breaker_is_told_with_ids_only() {
         let h = here();
         let p = h.ready(&[A]);
-        let n = split_note(&h.cx(), &h.db, &p).expect("note").expect("reason: no_note");
+        let n = split_note(&h.cx(), &h.db, &p)
+            .expect("note")
+            .expect("reason: no_note");
         assert_eq!(n.seat, A);
         assert_eq!(n.key, format!("{SPLIT_KEY_PREFIX}dfd_1"));
         assert!(n.text.contains(BREAKDOWN_SUBMIT) && n.text.contains("dfd_1"));
@@ -2881,14 +3119,19 @@ mod tests {
             };
             let (act, field) = f.split_once('.').expect("reason: field_without_act");
             let t = takes.iter().find(|(a, _)| *a == act);
-            let words = t.map(|(_, w)| w.replace(['(', ')'], ",")).unwrap_or_default();
+            let words = t
+                .map(|(_, w)| w.replace(['(', ')'], ","))
+                .unwrap_or_default();
             let named = words.split(',').any(|w| w.trim() == field);
             assert!(named, "reason: doc_field_missing {act}.{field}");
             fields += 1;
         }
         assert!(fields >= 20, "reason: doc_not_read");
         for (act, _) in takes {
-            assert!(doc.contains(&format!("`act {act}`")), "reason: doc_act_missing {act}");
+            assert!(
+                doc.contains(&format!("`act {act}`")),
+                "reason: doc_act_missing {act}"
+            );
         }
         assert!(doc.contains("`GET /api/v1/dev-flow/projects/{id}/breakdown`"));
     }
@@ -2899,24 +3142,40 @@ mod tests {
     fn the_page_shows_the_breakdown_from_the_route_and_its_events() {
         let js = include_str!("../../../apps/web/dist/dev-flow-split.js");
         let html = include_str!("../../../apps/web/dist/dev-flow.html");
-        assert!(html.contains("dev-flow-split.js"), "reason: page_not_loaded");
+        assert!(
+            html.contains("dev-flow-split.js"),
+            "reason: page_not_loaded"
+        );
         assert!(js.contains("/breakdown"), "reason: route_not_read");
         for act in SplitAct::ALL {
             if who_may(act) == SplitWho::PageOnly {
-                assert!(js.contains(&format!("'{}'", act.name())), "reason: act {}", act.name());
+                assert!(
+                    js.contains(&format!("'{}'", act.name())),
+                    "reason: act {}",
+                    act.name()
+                );
             }
         }
-        assert!(js.contains("'dev_flow.breakdown.made'"), "reason: event_not_read");
+        assert!(
+            js.contains("'dev_flow.breakdown.made'"),
+            "reason: event_not_read"
+        );
         assert!(!js.contains("setInterval"), "reason: polls");
         assert!(!js.contains("innerHTML"), "reason: html_from_words");
         for lang in ["'zh-TW'", "'en'", "'ja'", "'ko'"] {
             assert!(js.contains(lang), "reason: lang {lang}");
         }
-        assert!(js.contains("altKey") && js.contains("ArrowUp"), "reason: no_keys");
+        assert!(
+            js.contains("altKey") && js.contains("ArrowUp"),
+            "reason: no_keys"
+        );
         // 18992 REVIEW 5.1 碼 L2: 重拆 asks first, with what it clears
         let again = "addEventListener('click', () => { S.againAsk = true; draw(); });";
         assert!(js.contains(again), "reason: again_without_confirm");
-        assert!(js.contains("fill(W.again_sure, { d, n })"), "reason: again_without_counts");
+        assert!(
+            js.contains("fill(W.again_sure, { d, n })"),
+            "reason: again_without_counts"
+        );
         // the page's words are the glossary's ui.devflow.split.*, four languages each
         let glossary = include_str!("../../../docs/i18n/GLOSSARY-aib2.json");
         let g: Value = serde_json::from_str(glossary).expect("json");
@@ -2929,7 +3188,11 @@ mod tests {
         }) {
             for lang in ["zh-TW", "en", "ja", "ko"] {
                 let w = t[lang].as_str().expect("reason: term_without_lang");
-                assert!(js.contains(w), "reason: page_word_differs {} {lang}", t["key"]);
+                assert!(
+                    js.contains(w),
+                    "reason: page_word_differs {} {lang}",
+                    t["key"]
+                );
             }
             n += 1;
         }
@@ -2960,7 +3223,10 @@ mod tests {
         let got = h.seat(A, &submit(&p, 1, tree(), "b1"));
         let changed = (StatusCode::CONFLICT, "breaker_changed".to_owned());
         assert_eq!(code(&got), changed, "reason: old_breaker_written");
-        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+        assert!(
+            h.db.breakdown(&p, 1).expect("read").is_none(),
+            "reason: written"
+        );
         let (db, q) = (h.db.clone(), p.clone());
         BETWEEN.with(|b| {
             *b.borrow_mut() = Some(Box::new(move || {
@@ -2970,7 +3236,10 @@ mod tests {
         let got = h.seat(B, &submit(&p, 1, tree(), "b2"));
         let changed = (StatusCode::CONFLICT, "draft_changed".to_owned());
         assert_eq!(code(&got), changed, "reason: old_draft_written");
-        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+        assert!(
+            h.db.breakdown(&p, 1).expect("read").is_none(),
+            "reason: written"
+        );
     }
 
     // DSP19 (afb95 REVIEW ef01b0ff7 L2) a breaker not in the thread now (the collector, gone
@@ -2982,7 +3251,10 @@ mod tests {
         let got = h.seat(A, &submit(&p, 1, tree(), "b1"));
         let not = (StatusCode::FORBIDDEN, "not_breaker".to_owned());
         assert_eq!(code(&got), not, "reason: out_of_the_thread");
-        assert!(h.db.breakdown(&p, 1).expect("read").is_none(), "reason: written");
+        assert!(
+            h.db.breakdown(&p, 1).expect("read").is_none(),
+            "reason: written"
+        );
         assert_eq!(h.view(&p)["breaker"]["member"], false);
     }
 
@@ -3017,7 +3289,11 @@ mod tests {
             let got = h.seat(A, &body);
             assert_eq!(code(&got), page_only, "reason: seat_sent {}", act.name());
         }
-        assert_eq!(h.db.split_view(&p).expect("view"), before, "reason: written");
+        assert_eq!(
+            h.db.split_view(&p).expect("view"),
+            before,
+            "reason: written"
+        );
     }
 
     // DSP21 (afb95 REVIEW ef01b0ff7 N1) 確認怎麼試 of an older breakdown's minor item: 409
@@ -3033,7 +3309,10 @@ mod tests {
         let body = json!({ "type": TESTS_CONFIRM, "item": old, "sha256": sha, "idem_key": "c1" });
         let not_current = (StatusCode::CONFLICT, "not_current".to_owned());
         assert_eq!(code(&h.page(&body)), not_current, "reason: old_item_asked");
-        assert!(h.says.shown.lock().expect("shown").is_empty(), "reason: window_shown");
+        assert!(
+            h.says.shown.lock().expect("shown").is_empty(),
+            "reason: window_shown"
+        );
     }
 
     // DSP22 (18992 REVIEW 5.1 碼 M1) a major put aside with a task worked in 第 3 格 under it:
@@ -3053,7 +3332,10 @@ mod tests {
         let mut sure = defer(&m1, h.tree_rev(&p), "d1");
         sure["running_ok"] = json!(true);
         ok(h.page(&sure));
-        assert!(h.db.open_spans().expect("spans").is_empty(), "reason: span_runs");
+        assert!(
+            h.db.open_spans().expect("spans").is_empty(),
+            "reason: span_runs"
+        );
         h.notes();
         let back = ok(h.page(&undefer(&m1, h.tree_rev(&p), "u1")));
         let resumed = back["resumed"].as_array().expect("resumed");
@@ -3062,14 +3344,23 @@ mod tests {
         assert_eq!(resumed[0]["n"], 3);
         let open = h.db.open_spans().expect("spans");
         assert_eq!(open.len(), 1, "reason: own_defer_opened");
-        assert_eq!((open[0].cell.as_str(), open[0].who.clone()), (REVIEW, format!("seat:{A}")));
+        assert_eq!(
+            (open[0].cell.as_str(), open[0].who.clone()),
+            (REVIEW, format!("seat:{A}"))
+        );
         let notes = h.notes();
         assert_eq!(notes.len(), 1, "reason: not_one_note");
         assert_eq!(notes[0].seat, A);
-        assert!(notes[0].text.contains("第 3 格"), "reason: note_without_cell");
+        assert!(
+            notes[0].text.contains("第 3 格"),
+            "reason: note_without_cell"
+        );
         let first = text(&back["defers"][0]["id"]);
         assert_eq!(notes[0].key, format!("{BACK_KEY_PREFIX}{first}:{t1}"));
-        assert!(deferred(&h.view(&p), "t2").is_some(), "reason: own_defer_lost");
+        assert!(
+            deferred(&h.view(&p), "t2").is_some(),
+            "reason: own_defer_lost"
+        );
     }
 
     // DSP23 (18992 REVIEW 5.1 碼 L1) a span opened under the item after aibd read the running
@@ -3100,8 +3391,16 @@ mod tests {
         let got = h.page(&sure);
         let moved = (StatusCode::CONFLICT, "step_moved".to_owned());
         assert_eq!(code(&got), moved, "reason: span_left_running");
-        assert_eq!(h.view(&p)["defers"].as_array().map(Vec::len), rows, "reason: written");
-        assert_eq!(h.db.open_spans().expect("spans").len(), 2, "reason: span_ended");
+        assert_eq!(
+            h.view(&p)["defers"].as_array().map(Vec::len),
+            rows,
+            "reason: written"
+        );
+        assert_eq!(
+            h.db.open_spans().expect("spans").len(),
+            2,
+            "reason: span_ended"
+        );
     }
 
     /// A 3.4 build-queue row on this machine (`at_ms` its order in the tests).

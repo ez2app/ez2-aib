@@ -1444,7 +1444,10 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     let Some(fresh) = fresh_for(act) else {
         return not_finished().into_response();
     };
-    let project = body.get("project").and_then(Value::as_str).map(str::to_owned);
+    let project = body
+        .get("project")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let got = with_cx(&st, move |cx| page_answer(act, cx, &key, &by, &body, fresh)).await;
     // FLOW 5.1.1: a confirmed draft goes to the breaker (once a draft, by its send key)
     if act == TalkAct::DraftConfirm && matches!(&got, Ok((StatusCode::OK, _))) {

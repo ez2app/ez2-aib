@@ -39,7 +39,7 @@ use crate::dev_flow::{
     body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed, Opened, Refused,
 };
 use crate::dev_flow_api::{
-    bad, check_idem, id_ok, key_of, kept, kept_text, parse, refusal_of, replayed, said, seat_ok,
+    bad, check_idem, id_ok, kept, kept_text, key_of, parse, refusal_of, replayed, said, seat_ok,
     with_request_id, wrote, Fresh, Said,
 };
 use crate::dev_flow_resume::Note;
@@ -247,7 +247,9 @@ impl TreeNow {
         // the items are read by level, parent and place: each parent's list is in its order
         for it in &v.items {
             t.parent.insert(it.id.clone(), it.parent.clone());
-            kids.entry(it.parent.clone()).or_default().push(it.id.clone());
+            kids.entry(it.parent.clone())
+                .or_default()
+                .push(it.id.clone());
         }
         let mut last: HashMap<&str, &str> = HashMap::new();
         for d in &v.defers {
@@ -313,7 +315,10 @@ pub(crate) fn input_words(v: &SplitView, now: &TreeNow) -> (String, i64) {
     let kept = crate::dev_flow_split::kept_of(v.breakdown.as_ref());
     let mut needs: HashMap<&str, Vec<&str>> = HashMap::new();
     for p in v.prereqs.iter().filter(|p| p.active) {
-        needs.entry(p.item.as_str()).or_default().push(p.needs.as_str());
+        needs
+            .entry(p.item.as_str())
+            .or_default()
+            .push(p.needs.as_str());
     }
     let level_word = |l: i64| {
         crate::dev_flow_split::LEVELS
@@ -447,7 +452,9 @@ pub(crate) fn reply_of(text: &str) -> Result<Reply, &'static str> {
     }
     let many = |f: &Finding| {
         f.items.len() > FINDING_ITEMS_MAX
-            || f.fix.as_ref().is_some_and(|x| x.items.len() > FINDING_ITEMS_MAX)
+            || f.fix
+                .as_ref()
+                .is_some_and(|x| x.items.len() > FINDING_ITEMS_MAX)
     };
     if r.findings.iter().any(many) {
         return Err("too_many_items");
@@ -494,7 +501,11 @@ pub(crate) fn check_finding(f: &Finding, now: &TreeNow) -> Result<Finding, &'sta
         }
     }
     let mut out = f.clone();
-    out.text = f.text.as_ref().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    out.text = f
+        .text
+        .as_ref()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty());
     Ok(out)
 }
 
@@ -614,7 +625,11 @@ fn order_rows(rows: &[Value]) -> usize {
 pub(crate) fn left_of(round: &SummaryRound, rows: &[FindingRow]) -> Vec<(String, Option<String>)> {
     brands_of(round)
         .into_iter()
-        .filter(|b| !rows.iter().any(|f| &f.brand == b && f.ended != ENDED_READING))
+        .filter(|b| {
+            !rows
+                .iter()
+                .any(|f| &f.brand == b && f.ended != ENDED_READING)
+        })
         .map(|b| {
             let seat = rows
                 .iter()
@@ -798,11 +813,7 @@ fn start_answer(cx: &SumCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         }
     }
     // 18992 r1 M1: a read-only seat of the brand opens on this machine now
-    if let Some(no) = b
-        .brands
-        .iter()
-        .find(|x| !crate::dev_flow_team::can_read(x))
-    {
+    if let Some(no) = b.brands.iter().find(|x| !crate::dev_flow_team::can_read(x)) {
         return answer(
             StatusCode::BAD_REQUEST,
             json!({
@@ -911,7 +922,10 @@ fn seat_answer(cx: &SumCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         );
     }
     if !brands_of(&r).contains(&b.brand) {
-        return Err(bad("brand_not_in_round", "the brand is one the round asked"));
+        return Err(bad(
+            "brand_not_in_round",
+            "the brand is one the round asked",
+        ));
     }
     let rows = db.summary_findings(&r.id).map_err(read_failed)?;
     if rows.iter().any(|f| f.brand == b.brand) {
@@ -949,7 +963,10 @@ fn seat_answer(cx: &SumCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         }
         // 18992 r1 M2: a read-only seat, no tool, no MCP, no work folder
         if meta.mode.as_deref() != Some("safe") {
-            return Err(bad("seat_not_read_only", "a reading seat is a read-only seat"));
+            return Err(bad(
+                "seat_not_read_only",
+                "a reading seat is a read-only seat",
+            ));
         }
         row.seat = Some(seat.clone());
         row.model = meta.model.filter(|m| !m.is_empty());
@@ -1528,7 +1545,15 @@ async fn took(st: &AppState, h: Heard) {
     }
     if h.over {
         let body = json!({ "reason": "too_long" });
-        return end_brand(st, &h.round, &h.brand, Some(&h.seat), ENDED_UNREADABLE, body).await;
+        return end_brand(
+            st,
+            &h.round,
+            &h.brand,
+            Some(&h.seat),
+            ENDED_UNREADABLE,
+            body,
+        )
+        .await;
     }
     let (r, text) = (h.round.clone(), h.text);
     let judged = tokio::task::spawn_blocking(move || {
@@ -1707,10 +1732,9 @@ mod tests {
         };
         draft_ready(&h.db);
         let hash = crate::dev_flow_api::sha256_hex;
-        let w = h
-            .db
-            .submit_breakdown(b, key("bd"), kept, hash, |b| b.id.clone())
-            .expect("breakdown");
+        let w =
+            h.db.submit_breakdown(b, key("bd"), kept, hash, |b| b.id.clone())
+                .expect("breakdown");
         assert!(matches!(w, Wrote::New(_)), "reason: not_broken_down");
     }
 
@@ -1738,11 +1762,7 @@ mod tests {
         }
 
         fn tree_rev(&self) -> i64 {
-            self.db
-                .project(P)
-                .expect("read")
-                .expect("project")
-                .tree_rev
+            self.db.project(P).expect("read").expect("project").tree_rev
         }
 
         fn view(&self) -> Value {
@@ -1839,8 +1859,16 @@ mod tests {
             for (brand, _) in left_of(&r, &rows) {
                 let id = format!("dfh_t{}", self.n.fetch_add(1, Ordering::SeqCst));
                 let body = json!({ "reason": "timeout" });
-                end_now(&self.db, &self.store, round, &brand, ENDED_TIMEOUT, &body, id)
-                    .expect("end");
+                end_now(
+                    &self.db,
+                    &self.store,
+                    round,
+                    &brand,
+                    ENDED_TIMEOUT,
+                    &body,
+                    id,
+                )
+                .expect("end");
             }
             self.finish(round)
         }
@@ -1996,7 +2024,10 @@ mod tests {
         assert_eq!((fix.action.as_str(), fix.items.len()), (SWAP, 2));
         h.move_to("t2", "s1", 1);
         let view = h.db.split_view(P).expect("view").expect("p");
-        assert!(aib_findings(&view, &TreeNow::of(&view)).is_empty(), "reason: still_backwards");
+        assert!(
+            aib_findings(&view, &TreeNow::of(&view)).is_empty(),
+            "reason: still_backwards"
+        );
         let h = here();
         broken(&h, &[("t1", "t3")]);
         let view = h.db.split_view(P).expect("view").expect("p");
@@ -2008,7 +2039,10 @@ mod tests {
         let found = aib_findings(&view, &TreeNow::of(&view));
         assert_eq!(found[0].kind, MISSING_PREREQ, "reason: missing_not_found");
         let fix = found[0].fix.as_ref().expect("reason: no_undefer");
-        assert_eq!((fix.action.as_str(), fix.items.clone()), (UNDEFER, vec!["t3".to_owned()]));
+        assert_eq!(
+            (fix.action.as_str(), fix.items.clone()),
+            (UNDEFER, vec!["t3".to_owned()])
+        );
     }
 
     // DSM2 (5.2.1; 18992 r1 L1, R24) a round: the brands checked, N as shown, one at a time
@@ -2021,19 +2055,31 @@ mod tests {
             "type": SUMMARY_START, "project": P, "brands": ["claude"],
             "tree_rev": h.tree_rev(), "chars": h.chars() + 1, "idem_key": "s0",
         });
-        assert_eq!(code(&h.page(&body)), (StatusCode::CONFLICT, "summary_changed".to_owned()));
+        assert_eq!(
+            code(&h.page(&body)),
+            (StatusCode::CONFLICT, "summary_changed".to_owned())
+        );
         body["chars"] = json!(h.chars());
         body["tree_rev"] = json!(h.tree_rev() - 1);
         body["idem_key"] = json!("s0b");
         let stale = h.page(&body);
-        assert_eq!(code(&stale), (StatusCode::CONFLICT, "revision_mismatch".to_owned()));
+        assert_eq!(
+            code(&stale),
+            (StatusCode::CONFLICT, "revision_mismatch".to_owned())
+        );
         let v = ok(h.start(&["claude"], "s1"));
         assert_eq!(v["round"]["brands"], json!(["claude"]));
         assert_eq!(v["round"]["chars"], h.chars());
         let again = h.start(&["claude"], "s2");
-        assert_eq!(code(&again), (StatusCode::CONFLICT, "summary_running".to_owned()));
+        assert_eq!(
+            code(&again),
+            (StatusCode::CONFLICT, "summary_running".to_owned())
+        );
         let twice = h.start(&["claude", "claude"], "s3");
-        assert_eq!(code(&twice), (StatusCode::BAD_REQUEST, "brand_unknown".to_owned()));
+        assert_eq!(
+            code(&twice),
+            (StatusCode::BAD_REQUEST, "brand_unknown".to_owned())
+        );
         assert!(h
             .after
             .borrow()
@@ -2041,7 +2087,10 @@ mod tests {
             .any(|a| matches!(a, After::Arm(_, s) if *s == SUMMARY_WAIT_SECS)));
         let agg = crate::dev_flow::aggregate_of(P);
         let events = h.store.events_of(&agg, 0, 50).expect("events");
-        assert!(events.iter().any(|e| e.event_type == SUMMARY_STARTED), "reason: no_event");
+        assert!(
+            events.iter().any(|e| e.event_type == SUMMARY_STARTED),
+            "reason: no_event"
+        );
     }
 
     // DSM3 (18992 r1 M1, live) a brand whose seats open read-only here only is taken; one with
@@ -2073,11 +2122,20 @@ mod tests {
         h.opened_seat("seat_w1", "claude", "work", Some("opus"));
         h.opened_seat("seat_g1", "grok", "safe", Some("grok-4"));
         let work = h.seat(&round, "claude", Some("seat_w1"), "k1");
-        assert_eq!(code(&work), (StatusCode::BAD_REQUEST, "seat_not_read_only".to_owned()));
+        assert_eq!(
+            code(&work),
+            (StatusCode::BAD_REQUEST, "seat_not_read_only".to_owned())
+        );
         let other = h.seat(&round, "claude", Some("seat_g1"), "k2");
-        assert_eq!(code(&other), (StatusCode::BAD_REQUEST, "seat_not_brand".to_owned()));
+        assert_eq!(
+            code(&other),
+            (StatusCode::BAD_REQUEST, "seat_not_brand".to_owned())
+        );
         let never = h.seat(&round, "claude", Some("seat_n1"), "k3");
-        assert_eq!(code(&never), (StatusCode::CONFLICT, "seat_not_open".to_owned()));
+        assert_eq!(
+            code(&never),
+            (StatusCode::CONFLICT, "seat_not_open".to_owned())
+        );
         let c = ok(h.seat(&round, "claude", Some("seat_c1"), "k4"));
         assert_eq!(c["heard"]["model"], Value::Null, "reason: model_made_up");
         let g = ok(h.seat(&round, "grok", Some("seat_g1"), "k5"));
@@ -2085,7 +2143,10 @@ mod tests {
         let none = ok(h.seat(&round, "agy", None, "k6"));
         assert_eq!(none["heard"]["ended"], ENDED_NOT_OPENED);
         let twice = h.seat(&round, "grok", Some("seat_g1"), "k7");
-        assert_eq!(code(&twice), (StatusCode::CONFLICT, "brand_named".to_owned()));
+        assert_eq!(
+            code(&twice),
+            (StatusCode::CONFLICT, "brand_named".to_owned())
+        );
         let sends: Vec<Note> = h
             .after
             .borrow()
@@ -2130,10 +2191,9 @@ mod tests {
             who: PERSON.to_owned(),
             at: AT.to_owned(),
         };
-        let put = h
-            .db
-            .put_point(NewPoint { row, after: None }, None, key("q1"), point_kept)
-            .expect("point");
+        let put =
+            h.db.put_point(NewPoint { row, after: None }, None, key("q1"), point_kept)
+                .expect("point");
         assert!(matches!(put, Put::New(_)), "reason: point_not_put");
         let d = DraftRow {
             id: "dfd_1".to_owned(),
@@ -2144,19 +2204,28 @@ mod tests {
             made_at: AT.to_owned(),
             lock: None,
         };
-        let made = h
-            .db
-            .make_draft(d, key("d1"), crate::dev_flow_talk::draft_rows, draft_kept)
-            .expect("draft");
+        let made =
+            h.db.make_draft(d, key("d1"), crate::dev_flow_talk::draft_rows, draft_kept)
+                .expect("draft");
         assert!(matches!(made, Put::New(_)), "reason: draft_not_made");
         broken(&h, &[("t2", "t1")]);
         let v = ok(h.start(&["claude"], "s1"));
         let round = text(&v["round"]["id"]);
         let r = h.db.summary_round(&round).expect("read").expect("round");
-        for unique in ["POINTWORDS-unique-91c2", "QUOTE-unique-5d0e", "ROWWHY-unique-7f3a"] {
-            assert!(!r.input_text.contains(unique), "reason: words_not_the_breakdowns {unique}");
+        for unique in [
+            "POINTWORDS-unique-91c2",
+            "QUOTE-unique-5d0e",
+            "ROWWHY-unique-7f3a",
+        ] {
+            assert!(
+                !r.input_text.contains(unique),
+                "reason: words_not_the_breakdowns {unique}"
+            );
         }
-        let block = r.input_text.strip_prefix(INPUT_HEAD).expect("reason: no_head");
+        let block = r
+            .input_text
+            .strip_prefix(INPUT_HEAD)
+            .expect("reason: no_head");
         let items: Vec<Value> = serde_json::from_str(block).expect("reason: not_one_array");
         assert_eq!(items.len(), 8);
         let s1 = items.iter().find(|i| i["id"] == "s1").expect("s1");
@@ -2217,26 +2286,42 @@ mod tests {
         let rows = h.db.summary_findings(&round).expect("rows");
         let c = rows.iter().find(|f| f.brand == "copilot").expect("copilot");
         let kept: Value = serde_json::from_str(&c.finding_json).expect("json");
-        assert_eq!(kept["findings"].as_array().map(Vec::len), Some(1), "reason: bad_taken");
+        assert_eq!(
+            kept["findings"].as_array().map(Vec::len),
+            Some(1),
+            "reason: bad_taken"
+        );
         let why: Vec<String> = kept["refused"]
             .as_array()
             .expect("refused")
             .iter()
             .map(|r| text(&r["reason"]))
             .collect();
-        assert_eq!(why, ["item_not_in_project", "fix_does_not_fit", "kind_unknown"]);
+        assert_eq!(
+            why,
+            ["item_not_in_project", "fix_does_not_fit", "kind_unknown"]
+        );
         let long = format!("{}{}", reply(json!([])), "長".repeat(REPLY_MAX / 3 + 1));
         assert!(long.len() > REPLY_MAX);
-        assert_eq!(reply_of(&long).err(), Some("too_long"), "reason: long_reply_read");
+        assert_eq!(
+            reply_of(&long).err(),
+            Some("too_long"),
+            "reason: long_reply_read"
+        );
         assert!(h.replied(&round, "agy", &long));
         let rows = h.db.summary_findings(&round).expect("rows");
         let a = rows.iter().find(|f| f.brand == "agy").expect("agy");
         assert_eq!(a.ended, ENDED_UNREADABLE, "reason: long_reply_taken");
-        assert!(rows.iter().any(|f| f.brand == "claude" && f.ended == ENDED_REPLIED));
+        assert!(rows
+            .iter()
+            .any(|f| f.brand == "claude" && f.ended == ENDED_REPLIED));
         let many: Vec<Value> = (0..=FINDINGS_MAX)
             .map(|_| json!({ "kind": "waits", "items": ["t1"] }))
             .collect();
-        assert_eq!(reply_of(&reply(json!(many))).err(), Some("too_many_findings"));
+        assert_eq!(
+            reply_of(&reply(json!(many))).err(),
+            Some("too_many_findings")
+        );
         let wide = vec!["t1"; FINDING_ITEMS_MAX + 1];
         let w = reply(json!([{ "kind": "waits", "items": wide }]));
         assert_eq!(reply_of(&w).err(), Some("too_many_items"));
@@ -2280,7 +2365,11 @@ mod tests {
         };
         let rows = merge(&[], &[one.clone(), two]);
         assert_eq!(rows.len(), 2, "reason: not_merged_or_forced");
-        assert_eq!(rows[0]["by"].as_array().map(Vec::len), Some(2), "reason: not_two_brands");
+        assert_eq!(
+            rows[0]["by"].as_array().map(Vec::len),
+            Some(2),
+            "reason: not_two_brands"
+        );
         assert_eq!(rows[0]["by"][1]["model"], Value::Null);
         assert_eq!(rows[0]["texts"].as_array().map(Vec::len), Some(2));
         assert_eq!(changes(&rows), 1);
@@ -2312,12 +2401,18 @@ mod tests {
         let round = text(&v["round"]["id"]);
         let said = reply(json!([{ "kind": "waits", "items": ["t3"], "text": "SAID-unique-2b7c" }]));
         assert!(h.replied(&round, "claude", &said));
-        assert!(!h.replied(&round, "claude", &said), "reason: a_brand_ended_twice");
+        assert!(
+            !h.replied(&round, "claude", &said),
+            "reason: a_brand_ended_twice"
+        );
         assert!(h.finish(&round).is_none(), "reason: finished_early");
         let read = h.view();
         assert_eq!(read["running"]["ended"], 1, "reason: count");
         assert!(read["summaries"].as_array().is_some_and(Vec::is_empty));
-        assert!(!read.to_string().contains("SAID-unique-2b7c"), "reason: words_before_the_end");
+        assert!(
+            !read.to_string().contains("SAID-unique-2b7c"),
+            "reason: words_before_the_end"
+        );
     }
 
     // DSM9 (L1; 做法 r3b) three brands, one not opened: two read, one 沒開; the time's end is
@@ -2342,7 +2437,11 @@ mod tests {
                 .map(|f| f.ended.clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(end("grok"), [ENDED_READING, ENDED_TIMEOUT], "reason: not_timed_out");
+        assert_eq!(
+            end("grok"),
+            [ENDED_READING, ENDED_TIMEOUT],
+            "reason: not_timed_out"
+        );
         assert_eq!(end("agy"), [ENDED_NOT_OPENED]);
         assert_eq!(end("claude"), [ENDED_READING, ENDED_REPLIED]);
         assert_eq!(z.headline, HEADLINE_CHANGE, "reason: aib_row_lost");
@@ -2353,7 +2452,10 @@ mod tests {
         assert!(events.iter().any(|e| e.event_type == SUMMARY_MADE));
         assert!(events.iter().any(|e| e.event_type == SUMMARY_HEARD));
         let later = ok(h.start(&["claude"], "s2"));
-        assert!(later["round"]["id"].is_string(), "reason: next_round_refused");
+        assert!(
+            later["round"]["id"].is_string(),
+            "reason: next_round_refused"
+        );
     }
 
     // DSM10 (aeb5c r3b N1; r2 L2) a move while the round runs: its summary is 要重新算 at its
@@ -2372,7 +2474,10 @@ mod tests {
         let z = h.finish(&round).expect("summary");
         assert!(z.tree_rev_end != z.tree_rev, "reason: end_rev_not_read");
         let read = h.view();
-        assert_eq!(read["summaries"][0]["stale_at_end"], true, "reason: not_marked");
+        assert_eq!(
+            read["summaries"][0]["stale_at_end"], true,
+            "reason: not_marked"
+        );
         // 換過來: the fix, then a new round counts again
         h.move_to("t2", "s1", 1);
         let v = ok(h.start(&["claude"], "s2"));
@@ -2381,10 +2486,17 @@ mod tests {
         let z2 = h.finish(&round).expect("summary");
         assert!(rows_of(&z2).is_empty(), "reason: fixed_row_still_there");
         let read = h.view();
-        assert_eq!(read["summaries"][0]["prev_rows_n"], 1, "reason: no_last_count");
+        assert_eq!(
+            read["summaries"][0]["prev_rows_n"], 1,
+            "reason: no_last_count"
+        );
         assert_eq!(read["summaries"][0]["rows_n"], 0);
         assert_eq!(read["summaries"][1]["stale"], true);
-        assert_eq!(read["summaries"].as_array().map(Vec::len), Some(2), "reason: old_lost");
+        assert_eq!(
+            read["summaries"].as_array().map(Vec::len),
+            Some(2),
+            "reason: old_lost"
+        );
     }
 
     // DSM11 (5.2.2, 第 7.1 節) 「還是照這樣開始」 with rows about the order is taken and says
@@ -2402,7 +2514,10 @@ mod tests {
         assert_eq!(g["go"]["seen"], 1, "reason: seen_not_counted");
         assert_eq!(h.view()["summaries"][0]["goes"][0]["seen"], 1);
         let none = json!({ "type": SUMMARY_GO, "summary": "dfz_none", "idem_key": "g2" });
-        assert_eq!(code(&h.page(&none)), (StatusCode::NOT_FOUND, "summary_not_found".to_owned()));
+        assert_eq!(
+            code(&h.page(&none)),
+            (StatusCode::NOT_FOUND, "summary_not_found".to_owned())
+        );
     }
 
     // DSM12 the acts are the page's: on the page's list and the capabilities, a seat's token
@@ -2441,7 +2556,10 @@ mod tests {
         }
         assert!(fields >= 12, "reason: doc_not_read");
         for (act, _) in takes {
-            assert!(doc.contains(&format!("`act {act}`")), "reason: doc_act_missing {act}");
+            assert!(
+                doc.contains(&format!("`act {act}`")),
+                "reason: doc_act_missing {act}"
+            );
         }
         assert!(doc.contains("`GET /api/v1/dev-flow/projects/{id}/summary`"));
     }
@@ -2452,14 +2570,29 @@ mod tests {
     fn the_page_shows_the_summary_and_team_from_the_routes_and_events() {
         let js = include_str!("../../../apps/web/dist/dev-flow-summary.js");
         let html = include_str!("../../../apps/web/dist/dev-flow.html");
-        assert!(html.contains("dev-flow-summary.js"), "reason: page_not_loaded");
-        assert!(js.contains("/summary") && js.contains("/team"), "reason: route_not_read");
+        assert!(
+            html.contains("dev-flow-summary.js"),
+            "reason: page_not_loaded"
+        );
+        assert!(
+            js.contains("/summary") && js.contains("/team"),
+            "reason: route_not_read"
+        );
         for act in SummaryAct::ALL {
-            assert!(js.contains(&format!("'{}'", act.name())), "reason: act {}", act.name());
+            assert!(
+                js.contains(&format!("'{}'", act.name())),
+                "reason: act {}",
+                act.name()
+            );
         }
         for act in crate::dev_flow_team::TeamAct::ALL {
             let page = crate::dev_flow_team::who_may(act) == crate::dev_flow_team::TeamWho::Page;
-            assert_eq!(js.contains(&format!("'{}'", act.name())), page, "reason: {}", act.name());
+            assert_eq!(
+                js.contains(&format!("'{}'", act.name())),
+                page,
+                "reason: {}",
+                act.name()
+            );
         }
         let events = [
             "'dev_flow.summary.heard'",
@@ -2480,7 +2613,11 @@ mod tests {
         for t in terms.iter().filter(|t| t["key"].as_str().is_some_and(ours)) {
             for lang in ["zh-TW", "en", "ja", "ko"] {
                 let w = t[lang].as_str().expect("reason: term_without_lang");
-                assert!(js.contains(w), "reason: page_word_differs {} {lang}", t["key"]);
+                assert!(
+                    js.contains(w),
+                    "reason: page_word_differs {} {lang}",
+                    t["key"]
+                );
             }
             n += 1;
         }

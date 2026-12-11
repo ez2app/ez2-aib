@@ -27,7 +27,7 @@ use crate::dev_flow::{
     Refused,
 };
 use crate::dev_flow_api::{
-    bad, check_idem, id_ok, key_of, kept, kept_text, parse, refusal_of, replayed, said,
+    bad, check_idem, id_ok, kept, kept_text, key_of, parse, refusal_of, replayed, said,
     with_request_id, wrote, Fresh, Said,
 };
 use crate::dev_flow_summary::TreeNow;
@@ -329,7 +329,9 @@ impl Check<'_> {
     }
 
     fn builtin_role(v: &str) -> bool {
-        crate::registry::BUILTIN_ROLES.iter().any(|(u, _, _)| *u == v)
+        crate::registry::BUILTIN_ROLES
+            .iter()
+            .any(|(u, _, _)| *u == v)
     }
 
     /// The brand, model, persona and brain of a seat (`writes`: the writer's brand rule):
@@ -377,13 +379,23 @@ impl Check<'_> {
         let persona_ok = self.lists.personas.iter().any(|(u, _)| u == persona)
             || Check::added(&self.adds.personas, persona);
         if !persona_ok {
-            return Err(off("persona_unknown", "not a persona of the list", name, persona));
+            return Err(off(
+                "persona_unknown",
+                "not a persona of the list",
+                name,
+                persona,
+            ));
         }
         if let Some(br) = brain {
             let ok = self.lists.brains.iter().any(|(u, _)| u == br)
                 || Check::added(&self.adds.brains, br);
             if !ok {
-                return Err(off("brain_unknown", "not a second brain of the list", name, br));
+                return Err(off(
+                    "brain_unknown",
+                    "not a second brain of the list",
+                    name,
+                    br,
+                ));
             }
         }
         Ok(json!({
@@ -473,7 +485,12 @@ fn check_plan(
                 return Err(off("minor_unknown", "not a minor item now", &s.name, m));
             }
             if !taken.insert(m.as_str()) {
-                return Err(off("minor_twice", "a minor item has one writer", &s.name, m));
+                return Err(off(
+                    "minor_twice",
+                    "a minor item has one writer",
+                    &s.name,
+                    m,
+                ));
             }
         }
         row["role"] = json!(s.role);
@@ -484,7 +501,12 @@ fn check_plan(
         .iter()
         .find(|m| !aside.contains(*m) && !taken.contains(m.as_str()))
     {
-        return Err(off("minor_unassigned", "every minor item has a writer", "", m));
+        return Err(off(
+            "minor_unassigned",
+            "every minor item has a writer",
+            "",
+            m,
+        ));
     }
     let r = reviewer;
     if !names.insert(r.name.as_str()) {
@@ -565,12 +587,7 @@ fn view_at(db: &FlowDb, project: &str, version: Option<i64>) -> Result<SplitView
 }
 
 /// One version written, with its event.
-fn write_plan(
-    cx: &TeamCx<'_>,
-    db: &FlowDb,
-    p: NewTeamPlan,
-    key: ReqKey,
-) -> Result<Said, Refused> {
+fn write_plan(cx: &TeamCx<'_>, db: &FlowDb, p: NewTeamPlan, key: ReqKey) -> Result<Said, Refused> {
     let w = db.plan_team(p, key, kept, plan_done).map_err(read_failed)?;
     if let aib_store::flow::Wrote::New(row) = &w {
         journal_new(db, cx.store, FlowTable::TeamPlans, &row.id);
@@ -1155,7 +1172,10 @@ mod tests {
         assert!(!can_write("grok"), "reason: grok_writes");
         let h = here();
         let s = h.page(&edit(one("grok"), reviewer("grok"), "e1"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "brand_cannot_write".to_owned()));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "brand_cannot_write".to_owned())
+        );
         let Ok((_, v)) = s else {
             panic!("reason: no_answer");
         };
@@ -1189,7 +1209,10 @@ mod tests {
     fn codex_does_not_write_off_macos() {
         let h = here();
         let s = h.page(&edit(one("codex"), reviewer("claude"), "e1"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "brand_cannot_write".to_owned()));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "brand_cannot_write".to_owned())
+        );
     }
 
     // DTM3 (r3 L2) a brand changed with no model gets its default; one that never said one is
@@ -1201,11 +1224,18 @@ mod tests {
         let plan = &v["team"]["plan"];
         assert_eq!(plan["seats"][0]["model"], "opus", "reason: not_the_default");
         assert_eq!(plan["seats"][0]["model_default"], true);
-        assert_eq!(plan["reviewer"]["model"], Value::Null, "reason: model_made_up");
+        assert_eq!(
+            plan["reviewer"]["model"],
+            Value::Null,
+            "reason: model_made_up"
+        );
         let mut w = writer("寫一", "claude", &["s1", "s2"]);
         w["model"] = json!("gpt-5");
         let s = h.page(&edit(json!([w]), reviewer("grok"), "e2"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "model_unknown".to_owned()));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "model_unknown".to_owned())
+        );
     }
 
     // DTM4 (做法 r3b §3) roles: a writer that reviews or only listens is 400; the reviewer
@@ -1216,11 +1246,17 @@ mod tests {
         let mut w = writer("寫一", "claude", &["s1", "s2"]);
         w["role"] = json!("reviewer");
         let s = h.page(&edit(json!([w]), reviewer("grok"), "e1"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "role_not_for_writer".to_owned()));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "role_not_for_writer".to_owned())
+        );
         let mut r = reviewer("grok");
         r["role"] = json!("author");
         let s = h.page(&edit(one("claude"), r, "e2"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "role_not_for_reviewer".to_owned()));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "role_not_for_reviewer".to_owned())
+        );
         let mut r = reviewer("grok");
         r["role"] = json!("rol_1");
         ok(h.page(&edit(one("claude"), r, "e3")));
@@ -1231,15 +1267,39 @@ mod tests {
     #[test]
     fn every_minor_item_has_one_writer() {
         let h = here();
-        let two = json!([writer("寫一", "claude", &["s1"]), writer("寫二", "claude", &["s1", "s2"])]);
+        let two = json!([
+            writer("寫一", "claude", &["s1"]),
+            writer("寫二", "claude", &["s1", "s2"])
+        ]);
         let s = h.page(&edit(two, reviewer("grok"), "e1"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "minor_twice".to_owned()));
-        let s = h.page(&edit(json!([writer("寫一", "claude", &["s1"])]), reviewer("grok"), "e2"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "minor_unassigned".to_owned()));
-        let s = h.page(&edit(json!([writer("寫一", "claude", &["t1"])]), reviewer("grok"), "e3"));
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "minor_unknown".to_owned()));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "minor_twice".to_owned())
+        );
+        let s = h.page(&edit(
+            json!([writer("寫一", "claude", &["s1"])]),
+            reviewer("grok"),
+            "e2",
+        ));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "minor_unassigned".to_owned())
+        );
+        let s = h.page(&edit(
+            json!([writer("寫一", "claude", &["t1"])]),
+            reviewer("grok"),
+            "e3",
+        ));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "minor_unknown".to_owned())
+        );
         h.defer("s2");
-        ok(h.page(&edit(json!([writer("寫一", "claude", &["s1"])]), reviewer("grok"), "e4")));
+        ok(h.page(&edit(
+            json!([writer("寫一", "claude", &["s1"])]),
+            reviewer("grok"),
+            "e4",
+        )));
     }
 
     // DTM6 (做法 r3b §3) the breaker proposes; another seat and the page may not; 還原 AI 的建議
@@ -1249,9 +1309,15 @@ mod tests {
         let h = here();
         let mut body = edit(one("claude"), reviewer("grok"), "p1");
         body["type"] = json!(TEAM_PROPOSE);
-        assert_eq!(code(&h.page(&body)), (StatusCode::FORBIDDEN, "breaker_only".to_owned()));
+        assert_eq!(
+            code(&h.page(&body)),
+            (StatusCode::FORBIDDEN, "breaker_only".to_owned())
+        );
         let other = h.seat("seat_x1", &body);
-        assert_eq!(code(&other), (StatusCode::FORBIDDEN, "not_breaker".to_owned()));
+        assert_eq!(
+            code(&other),
+            (StatusCode::FORBIDDEN, "not_breaker".to_owned())
+        );
         let ai = ok(h.seat(BREAKER, &body));
         assert_eq!(ai["team"]["version"], 1);
         assert_eq!(ai["team"]["from_ai"], true);
@@ -1266,17 +1332,27 @@ mod tests {
         let mut no_add = edit(json!([w.clone()]), reviewer("grok"), "e2");
         no_add["seats"][0]["persona"] = json!("new:沒有");
         let s = h.page(&no_add);
-        assert_eq!(code(&s), (StatusCode::BAD_REQUEST, "persona_unknown".to_owned()));
+        assert_eq!(
+            code(&s),
+            (StatusCode::BAD_REQUEST, "persona_unknown".to_owned())
+        );
         let back = json!({ "type": TEAM_RESTORE, "project": P, "idem_key": "r1" });
         let v = ok(h.page(&back));
         assert_eq!(v["team"]["version"], 3);
         assert_eq!(v["team"]["plan"], ai["team"]["plan"], "reason: not_the_ais");
         let read = h.view();
         assert_eq!(read["ai_version"], 1);
-        assert_eq!(read["versions"].as_array().map(Vec::len), Some(3), "reason: version_lost");
+        assert_eq!(
+            read["versions"].as_array().map(Vec::len),
+            Some(3),
+            "reason: version_lost"
+        );
         let agg = crate::dev_flow::aggregate_of(P);
         let events = h.store.events_of(&agg, 0, 50).expect("events");
-        let planned = events.iter().filter(|e| e.event_type == TEAM_PLANNED).count();
+        let planned = events
+            .iter()
+            .filter(|e| e.event_type == TEAM_PLANNED)
+            .count();
         assert_eq!(planned, 3, "reason: version_without_event");
     }
 
@@ -1319,7 +1395,10 @@ mod tests {
         }
         assert!(fields >= 12, "reason: doc_not_read");
         for (act, _) in takes {
-            assert!(doc.contains(&format!("`act {act}`")), "reason: doc_act_missing {act}");
+            assert!(
+                doc.contains(&format!("`act {act}`")),
+                "reason: doc_act_missing {act}"
+            );
         }
         assert!(doc.contains("`GET /api/v1/dev-flow/projects/{id}/team`"));
     }
