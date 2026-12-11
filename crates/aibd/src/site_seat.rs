@@ -1294,34 +1294,101 @@ fn hosts_of(v: &Value) -> Option<Vec<&str>> {
     }
 }
 
-/// The code the entry knows the site at `domain` by. The gate names a site by its container code
-/// (8 letters, what a seat holds), the entry by its record's (`s-…`); the domain is what both have,
-/// and the seat's is the one its customer's card listed when the owner opened it. The list must be of
-/// the seat's customer, by the same word (a customer the host's rosters call otherwise is refused).
-/// Never guessed: one row that cannot be read could be the second match, so it stops the whole list.
-fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
-    if ran.rc != Some(0) {
-        return Err(MAP_UNREAD);
+/// Why the entry's list of sites did not read, as a fixed word (5b560 12-11: `site_match_unread`
+/// at 20:02 could not be told apart, aibd.log had only the 400). The page still reads
+/// [`MAP_UNREAD`]; the word goes to aibd.log with the exit code and the row's place, never what
+/// the entry said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unread {
+    /// the line did not end with 0 (ssh refused or cut: 255; the entry could not read its records: 3)
+    Rc,
+    /// not one JSON value
+    NotJson,
+    /// no `tenant_id` text
+    NoTenant,
+    /// no `sites` list
+    NoSites,
+    /// a row's `site` is not a code
+    OddSite,
+    /// a row's `hosts` is neither `a,b` nor a list of texts (a record without hosts sends null)
+    OddHosts,
+}
+
+impl Unread {
+    fn word(self) -> &'static str {
+        match self {
+            Unread::Rc => "entry_rc",
+            Unread::NotJson => "entry_not_json",
+            Unread::NoTenant => "entry_no_tenant",
+            Unread::NoSites => "entry_no_sites",
+            Unread::OddSite => "entry_odd_site",
+            Unread::OddHosts => "entry_odd_hosts",
+        }
     }
-    let v: Value = serde_json::from_slice(&ran.out).map_err(|_| MAP_UNREAD)?;
-    if v["tenant_id"].as_str().ok_or(MAP_UNREAD)? != held.customer {
-        return Err(MAP_OTHER);
+}
+
+/// Why [`entry_match`] found no code: the list did not read ([`Unread`], with the row's place when
+/// one row stopped it), or it read and named no site, several, or another customer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Miss {
+    Unread(Unread, Option<usize>),
+    Read(&'static str),
+}
+
+/// [`entry_code`]'s reading: the code, or why not.
+fn entry_match(ran: &Ran, held: &Held) -> Result<String, Miss> {
+    if ran.rc != Some(0) {
+        return Err(Miss::Unread(Unread::Rc, None));
+    }
+    let v: Value = serde_json::from_slice(&ran.out).map_err(|_| Miss::Unread(Unread::NotJson, None))?;
+    let tenant = v["tenant_id"]
+        .as_str()
+        .ok_or(Miss::Unread(Unread::NoTenant, None))?;
+    if tenant != held.customer {
+        return Err(Miss::Read(MAP_OTHER));
     }
     let domain = held.domain.as_str();
     let mut found: Vec<&str> = Vec::new();
-    for r in v["sites"].as_array().ok_or(MAP_UNREAD)? {
+    let rows = v["sites"].as_array().ok_or(Miss::Unread(Unread::NoSites, None))?;
+    for (i, r) in rows.iter().enumerate() {
         let code = r["site"]
             .as_str()
             .filter(|c| aib_cloud::site::valid_code(c))
-            .ok_or(MAP_UNREAD)?;
-        if hosts_of(&r["hosts"]).ok_or(MAP_UNREAD)?.contains(&domain) {
+            .ok_or(Miss::Unread(Unread::OddSite, Some(i)))?;
+        if hosts_of(&r["hosts"])
+            .ok_or(Miss::Unread(Unread::OddHosts, Some(i)))?
+            .contains(&domain)
+        {
             found.push(code);
         }
     }
     match found[..] {
         [one] => Ok(one.to_owned()),
-        [] => Err(MAP_NONE),
-        _ => Err(MAP_MANY),
+        [] => Err(Miss::Read(MAP_NONE)),
+        _ => Err(Miss::Read(MAP_MANY)),
+    }
+}
+
+/// The code the entry knows the site at `domain` by. The gate names a site by its container code
+/// (8 letters, what a seat holds), the entry by its record's (`s-…`); the domain is what both have,
+/// and the seat's is the one its customer's card listed when the owner opened it. The list must be of
+/// the seat's customer, by the same word (a customer the host's rosters call otherwise is refused).
+/// Never guessed: one row that cannot be read could be the second match, so it stops the whole list.
+/// Why it did not read goes to aibd.log ([`Unread`]).
+fn entry_code(ran: &Ran, held: &Held) -> Result<String, &'static str> {
+    match entry_match(ran, held) {
+        Ok(code) => Ok(code),
+        Err(Miss::Read(code)) => Err(code),
+        Err(Miss::Unread(why, row)) => {
+            tracing::warn!(
+                why = why.word(),
+                rc = ?ran.rc,
+                row = ?row,
+                rows_out = ran.out.len(),
+                "site seat: the entry's list of sites did not read"
+            );
+            Err(MAP_UNREAD)
+        }
     }
 }
 
@@ -2666,6 +2733,65 @@ mod tests {
                 "reason: match_unread_list"
             );
         }
+    }
+
+    /// Why the list did not read is told apart (5b560 12-11, `site_match_unread` at 20:02): each
+    /// way has its own word and the row's place, the page still reads `site_match_unread`, and the
+    /// words are all different.
+    #[test]
+    fn why_the_entrys_list_did_not_read_is_told_apart() {
+        let h = Held {
+            customer: "aibtest".into(),
+            site: "abcd2345".into(),
+            domain: "dev.example.com".into(),
+        };
+        let mine = json!({"site": "s-mine01", "hosts": "dev.example.com"});
+        let list = |rows: Value| json!({"tenant_id": "aibtest", "sites": rows}).to_string();
+        let whole = list(json!([mine]));
+        let cases: [(Ran, Unread, Option<usize>); 8] = [
+            (ran(255, "", "Permission denied (publickey)."), Unread::Rc, None),
+            (ran(3, "", "could not read the site records"), Unread::Rc, None),
+            (ran(0, &whole[..whole.len() - 2], ""), Unread::NotJson, None),
+            (ran(0, "ok\n{}", ""), Unread::NotJson, None),
+            (ran(0, &json!({"sites": [mine]}).to_string(), ""), Unread::NoTenant, None),
+            (ran(0, &json!({"tenant_id": "aibtest"}).to_string(), ""), Unread::NoSites, None),
+            (
+                ran(0, &list(json!([mine, {"site": "NOT A CODE", "hosts": "x.example.com"}])), ""),
+                Unread::OddSite,
+                Some(1),
+            ),
+            (
+                ran(0, &list(json!([{"site": "s-odd001", "hosts": null}, mine])), ""),
+                Unread::OddHosts,
+                Some(0),
+            ),
+        ];
+        let mut words = Vec::new();
+        for (r, why, row) in cases {
+            assert_eq!(entry_match(&r, &h), Err(Miss::Unread(why, row)), "reason: {}", why.word());
+            assert_eq!(entry_code(&r, &h), Err(MAP_UNREAD));
+            words.push(why.word());
+        }
+        // no answer without its own word, and no two the same
+        for w in [
+            Unread::Rc,
+            Unread::NotJson,
+            Unread::NoTenant,
+            Unread::NoSites,
+            Unread::OddSite,
+            Unread::OddHosts,
+        ] {
+            assert!(words.contains(&w.word()), "{}", w.word());
+        }
+        words.sort_unstable();
+        words.dedup();
+        assert_eq!(words.len(), 6, "reason: words_told_apart");
+        // a list that reads: no word at all
+        assert_eq!(entry_match(&ran(0, &whole, ""), &h), Ok("s-mine01".into()));
+        assert_eq!(
+            entry_match(&ran(0, &list(json!([])), ""), &h),
+            Err(Miss::Read(MAP_NONE))
+        );
     }
 
     /// A seat's reading asks the entry with the entry's code and answers with the seat's; nothing is
