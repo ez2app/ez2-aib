@@ -1010,6 +1010,81 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     })());
   }
   }
+  // 3.4.5 持輪過久(做法 r2 §6、§7-17;aeb5c r1 L5):餵的形狀照 AIB 的真讀取(dev_flow_queue.rs 的 holder 帶 held_long / held_id、let_go 帶 by);
+  //   held_long 才標「持輪過久」;GET /api/v1/version 的 acts 有 dev_flow_queue_let_go 才畫「放掉它」;按了先在那一行問(只寫從席號算出的 AI 稱呼),
+  //   取消什麼都不送,確認送的正好是 {type, held: 讀到的 held_id, idem_key};409 not_holding_now / not_held_long、403 not_coordinator 各一句;
+  //   被放掉的輪寫被誰放掉(頁面是「你」)
+  {
+    const qrs = read('crates/aibd/src/dev_flow_queue.rs');
+    ok(qrs.includes('"held_long": h.held.is_some(),') && qrs.includes('"held_id": h.held,') && qrs.includes('"let_go": let_go,') && qrs.includes('"by": r.wrote_by,'), 'reason: devflow_held_read_shape_moved');
+    const a = js.indexOf('  // ── 卡在資源上('), b = js.indexOf('  // ── 卡在資源上完 ──');
+    ok(a > 0 && b > a, 'reason: devflow_res_block_missing');
+    const node = () => ({ textContent: '', hidden: false, kids: [], appendChild(c) { this.kids.push(c); return c; }, addEventListener(t, f) { this.on = f; } });
+    const body = node();
+    Object.defineProperty(body, 'textContent', { get() { return ''; }, set() { this.kids = []; } });
+    const W = L['zh-TW'];
+    const rx = {
+      document: { hidden: false }, W, openId: 'dfp_1', setTimeout: () => 0, clearTimeout: () => {}, keys: 0, draw: () => {}, loadProg: () => {},
+      PROG: { roles: { dfi_a: ['seat_a1'], dfi_b: ['seat_b1'] } }, tree: { items: [{ id: 'dfi_a', name: 'Pear' }, { id: 'dfi_b', name: 'Plum' }], tree_rev: 1 },
+      own: (o, k) => Object.prototype.hasOwnProperty.call(o, k), fmtAt: (x) => String(x),
+      fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)),
+      $: (id) => (id === 'dfResBody' ? body : node()), el: (tag, cls, text) => Object.assign(node(), { tag, cls, textContent: text === undefined ? '' : text }),
+      btn: (text, fn, cls) => Object.assign(node(), { tag: 'button', cls, textContent: text, on: fn }),
+      sent: [], acts: ['dev_flow_queue_urgent', 'dev_flow_queue_let_go'], held: true, answer: { ok: true, status: 200, code: '', body: {} },
+    };
+    rx.newKey = () => 'key' + (++rx.keys);
+    const heldId = 'dfq_held_00112233aabbccdd';
+    // GET /api/v1/dev-flow/resources 的形狀(Queue::view_as)
+    const got = () => ({
+      heat: { state: 'not_running', checked: 'cannot_check' }, others: 'cannot_check', counted: 'aib_only', seen: 'claude_seats', cool_after_max_min: 10,
+      queues: [{ lane: 'build', of: 'local', holder: { seat_id: 'seat_a1', item_id: 'dfi_a', held_min: 31, stop_asked: false, held_long: rx.held, held_id: rx.held ? heldId : null },
+        waiting: [{ seat_id: 'seat_b1', item_id: 'dfi_b', host: 'local', urgent: false, ahead: 1, waited_min: 20, asked: false, why: 'queue', said: null }], median_min: null }],
+      bypass: [], coordinators: ['seat_b1'],
+      let_go: [{ seat_id: 'seat_a1', item_id: 'dfi_a', lane: 'build', host: 'local', by: 'seat_b1', at: 't1' }, { seat_id: 'seat_b1', item_id: 'dfi_b', lane: 'build', host: 'local', by: 'page', at: 't2' }],
+    });
+    rx.call = async (m, url, bd) => {
+      if (m === 'POST') { rx.sent.push(bd); return rx.answer; }
+      if (url === '/api/v1/version') return { ok: true, status: 200, body: { capabilities: { acts: rx.acts } } };
+      return { ok: true, status: 200, body: got() };
+    };
+    vm.createContext(rx);
+    vm.runInContext(js.slice(a, b) + '\nthis.RES = RES; this.loadRes = loadRes; this.drawRes = drawRes;', rx);
+    const all = (x) => [x, ...(x.kids || []).flatMap(all)];
+    const texts = () => all(body).map((x) => x.textContent).join(' | ');
+    const button = (t) => all(body).find((x) => x.tag === 'button' && x.textContent === t);
+    const settle = () => new Promise((res) => setImmediate(res));
+    const ai = (task) => rx.fill(W.co_ai, { task });
+    lateChecks.push((async () => {
+      await rx.loadRes(); await settle();
+      ok(texts().includes(W.q_held_long) && button(W.q_letgo), 'reason: devflow_held_long_not_marked ' + texts());
+      const byWho = rx.fill(W.letgo_row, { ai: ai('Pear'), by: ai('Plum'), at: 't1' }), byPage = rx.fill(W.letgo_row, { ai: ai('Plum'), by: W.letgo_by_page, at: 't2' });
+      ok(texts().includes(byWho) && texts().includes(byPage), 'reason: devflow_let_go_by_not_said ' + texts());
+      // 按「放掉它」:先在那一行問,還沒送;問的字只有 AI 的稱呼(從席號算),不寫席號
+      await button(W.q_letgo).on();
+      const ask = rx.fill(W.q_letgo_confirm, { ai: ai('Pear') });
+      ok(rx.sent.length === 0 && texts().includes(ask) && !/seat_/.test(texts()), 'reason: devflow_let_go_without_asking ' + JSON.stringify(rx.sent));
+      // 取消:什麼都不送
+      await button(W.cancel).on();
+      ok(rx.sent.length === 0 && !texts().includes(ask), 'reason: devflow_let_go_sent_on_cancel ' + JSON.stringify(rx.sent));
+      // 確認:送的正好三欄,held 是讀到的 held_id
+      await button(W.q_letgo).on(); await button(W.q_letgo).on(); await settle();
+      const s0 = rx.sent[0] || {};
+      ok(rx.sent.length === 1 && Object.keys(s0).sort().join() === 'held,idem_key,type' && s0.type === 'dev_flow_queue_let_go' && s0.held === heldId && s0.idem_key, 'reason: devflow_let_go_body ' + JSON.stringify(rx.sent));
+      // 拒絕各一句
+      for (const [code, status, word] of [['not_holding_now', 409, W.q_letgo_moved], ['not_held_long', 409, W.q_letgo_not_held], ['not_coordinator', 403, W.q_letgo_who]]) {
+        rx.answer = { ok: false, status, code, body: {} };
+        await button(W.q_letgo).on(); await button(W.q_letgo).on(); await settle();
+        ok(rx.RES.msg === word, 'reason: devflow_let_go_refusal_not_said ' + code + ' ' + rx.RES.msg);
+      }
+      ok(rx.sent.length === 4 && rx.sent.every((x) => x.held === heldId) && new Set(rx.sent.map((x) => x.idem_key)).size === 4, 'reason: devflow_let_go_keys ' + JSON.stringify(rx.sent));
+      // 這台 AIB 不認得 dev_flow_queue_let_go(舊版):照標持輪過久,不畫「放掉它」
+      rx.RES.acts = ['dev_flow_queue_urgent']; rx.RES.drawn = ''; rx.drawRes();
+      ok(texts().includes(W.q_held_long) && !button(W.q_letgo), 'reason: devflow_let_go_drawn_without_the_act');
+      // 沒有 held_long:不標、不畫
+      rx.RES.acts = ['dev_flow_queue_let_go']; rx.held = false; await rx.loadRes(); await settle();
+      ok(!texts().includes(W.q_held_long) && !button(W.q_letgo), 'reason: devflow_held_long_drawn_without_the_mark');
+    })());
+  }
   // 從外掛頁打開(左邊選單不加):開著才有連結,四語
   ok(ws.includes("const PLG_PAGE = { 'ai-dev-flow': { href: 'dev-flow.html',") && ws.includes('${plgPageHtml(nm, on && !ref, okRun)}'), 'reason: devflow_page_not_linked');
   ok(ws.includes("if (!P || !on || !okRun) return '';"), 'reason: devflow_link_while_off');

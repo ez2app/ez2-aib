@@ -3175,6 +3175,105 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "FLOW 2.2 頁面(做法 r3 頁面部分;aeb5c 測試對照 N3):規章清單、補審確認、刪除時換掉、拆解頁規章選單與「跟上層」、任務另加規章與「+N 條」、單子照的版本、你審。頁面字典 apps/web/dist/dev-flow.js 同 key(去掉 ui.devflow.page. 前綴)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
+    },
+    {
+      "key": "ui.devflow.queue.q_held_long",
+      "zh-TW": "持輪過久",
+      "en": "Held long",
+      "ja": "長く使用中",
+      "ko": "오래 사용 중",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.q_held_long)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.q_letgo",
+      "zh-TW": "放掉它",
+      "en": "Let it go",
+      "ja": "手放させる",
+      "ko": "놓아주기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.q_letgo)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.q_letgo_confirm",
+      "zh-TW": "放掉 {ai} 的輪?它的 AI 不會被停",
+      "en": "Let {ai}'s turn go? Its AI is not stopped",
+      "ja": "{ai} の番を手放させますか?その AI は止まりません",
+      "ko": "{ai}의 차례를 놓아줄까요? 그 AI는 멈추지 않습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.q_letgo_confirm)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.q_letgo_moved",
+      "zh-TW": "這一輪已經換人了",
+      "en": "That turn has already moved on",
+      "ja": "この番はもう別の AI に移りました",
+      "ko": "이 차례는 이미 다른 AI로 넘어갔습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.q_letgo_moved)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.q_letgo_not_held",
+      "zh-TW": "這一輪沒有標持輪過久",
+      "en": "That turn is not marked held long",
+      "ja": "この番は長く使用中になっていません",
+      "ko": "이 차례는 오래 사용 중으로 표시되지 않았습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.q_letgo_not_held)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.q_letgo_who",
+      "zh-TW": "只有統籌的 AI 或這個頁面能放掉",
+      "en": "Only a coordinating AI or this page can let it go",
+      "ja": "手放させられるのは取りまとめ役の AI かこのページだけです",
+      "ko": "조율 담당 AI나 이 페이지만 놓아줄 수 있습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.q_letgo_who)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.letgo_head",
+      "zh-TW": "被放掉的輪",
+      "en": "Turns let go",
+      "ja": "手放された番",
+      "ko": "놓아준 차례",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.letgo_head)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.letgo_row",
+      "zh-TW": "{ai}:被 {by} 放掉({at})",
+      "en": "{ai}: let go by {by} ({at})",
+      "ja": "{ai}:{by} が手放させました({at})",
+      "ko": "{ai}: {by}이(가) 놓아줌 ({at})",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.letgo_row)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.queue.letgo_by_page",
+      "zh-TW": "你",
+      "en": "you",
+      "ja": "あなた",
+      "ko": "당신",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.4.5 持輪過久(做法 r2 §6):「卡在資源上」的持輪列標記、放掉它與確認、拒絕的話、被放掉的輪(dev-flow.js W.letgo_by_page)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"
