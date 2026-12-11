@@ -536,18 +536,10 @@ fn of_site(who: &Who, site: &str, code: &str, ask: Ask) -> u8 {
         print!("{text}");
         return rc;
     }
-    let reach: Option<Vec<&str>> = match &who.scope {
-        Scope::Tenant => None,
-        Scope::Sites(l) => Some(l.iter().map(String::as_str).collect()),
-    };
-    // the card's role was asked above; the member's are asked again there
-    crate::customercmd::answer_tenant(
-        &who.tenant,
-        reach.as_deref(),
-        crate::sitecreatecmd::RECORDS,
-        &format!("site {site} status"),
-        &who.roles,
-    )
+    // the card's role was asked above; the member's are asked again there. The site was found
+    // in the table and its record names the tenant (site_of), the member reaches it: only its own
+    // record is read (DESIGN-site-seat-read-by-card r3 §10.1)
+    crate::customercmd::status_of_one(&who.tenant, site, crate::sitecreatecmd::RECORDS, &who.roles)
 }
 
 /// The host's own places.
@@ -1121,5 +1113,64 @@ pub(crate) mod tests {
         assert_eq!(card_lines(&who), says(NOW + 500));
         who.computer.end = NOW + 5000;
         assert_eq!(card_lines(&who), says(NOW + 1000));
+    }
+
+    /// DESIGN-site-seat-read-by-card r5 §12.1: every line aibd can write (aib_cloud::entryline::line,
+    /// the one function it writes with) is read here as what it asks, word for word.
+    #[test]
+    fn every_line_aibd_writes_reads_as_what_it_asks() {
+        use aib_cloud::entryline::{line, Code8, EntryAsk, PushId, Span};
+        use aib_cloud::svc::LogSource;
+        use cardentry::{Since, Source};
+        const ID: &str = "0123456789abcdef0123456789abcdef";
+        let code = Code8::new("xean46jw").unwrap();
+        let read = |ask: &EntryAsk| -> Option<Does<'static>> {
+            let text: &'static str = Box::leak(line(&code, ask)?.into_boxed_str());
+            let a = asked(text)?;
+            assert_eq!(a.of, Of::Code("xean46jw"), "{text}");
+            Some(a.does)
+        };
+        let site = |ask| Some(Does::Site("xean46jw", ask));
+        assert_eq!(read(&EntryAsk::Status), site(Ask::Status));
+        assert_eq!(read(&EntryAsk::CacheFlush), site(Ask::CacheFlush));
+        let sources = [
+            Source::Of(LogSource::Nginx),
+            Source::Of(LogSource::Php),
+            Source::Of(LogSource::Db),
+            Source::Of(LogSource::Wp),
+            Source::Web,
+        ];
+        for source in sources {
+            let logs = EntryAsk::Logs {
+                source,
+                lines: 50,
+                span: Span::Minutes(60),
+            };
+            let want = Ask::Logs {
+                source,
+                lines: 50,
+                since: Since::Minutes(60),
+            };
+            assert_eq!(read(&logs), site(want), "{source:?}");
+        }
+        // the web server's file: its own word, its own source (afb95 r5 L1)
+        let web = EntryAsk::Logs {
+            source: Source::Web,
+            lines: 2000,
+            span: Span::SincePush(PushId::new(ID).unwrap()),
+        };
+        let want = Ask::Logs {
+            source: Source::Web,
+            lines: 2000,
+            since: Since::Push(ID),
+        };
+        assert_eq!(read(&web), site(want));
+        // the most aibd may ask is the most the host takes
+        let most = EntryAsk::Logs {
+            source: Source::Of(LogSource::Db),
+            lines: aib_cloud::svc::LOG_LINES_MAX,
+            span: Span::Minutes(aib_cloud::svc::LOG_MINUTES_MAX),
+        };
+        assert!(read(&most).is_some());
     }
 }

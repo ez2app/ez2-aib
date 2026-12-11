@@ -28,20 +28,18 @@ use std::process::Command;
 use std::time::Duration;
 
 use aib_cloud::customer::Request;
+use aib_cloud::entryline::{
+    CUT_NO, CUT_YES, LOG_ABSENT, LOG_OK, LOG_PUSH_ID_UNKNOWN, LOG_UNREAD, TIMES_READ, TIMES_UNREAD,
+};
 use aib_cloud::errsum::line_time;
 use aib_cloud::site::SiteSpec;
 use aib_cloud::svc::{self, LogSource, HIDDEN, LOG_LINES_MAX, LOG_MINUTES_MAX};
 
 use crate::site_push_plan as plan;
 
-/// Where a log is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    /// WordPress's own file, and the journals.
-    Of(LogSource),
-    /// The web server's error file.
-    Web,
-}
+/// Where a log is read: the one type aibd writes the line with (DESIGN-site-seat-read-by-card r5
+/// §12.1, afb95 r5 L1).
+pub use aib_cloud::entryline::Source;
 
 /// From when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,8 +65,8 @@ pub fn parse<'a>(words: &[&'a str]) -> Option<Ask<'a>> {
     let (source, mut more) = match words {
         ["status"] => return Some(Ask::Status),
         ["cache", "flush"] => return Some(Ask::CacheFlush),
-        ["logs", "web", more @ ..] => (Source::Web, more),
-        ["logs", s, more @ ..] => (Source::Of(LogSource::parse(s)?), more),
+        // the one word list aibd writes with (aib_cloud::entryline::Source::word)
+        ["logs", s, more @ ..] => (Source::parse(s)?, more),
         _ => return None,
     };
     let (mut lines, mut since) = (None, None);
@@ -126,9 +124,9 @@ pub enum No {
 impl No {
     fn answer(self) -> (&'static str, u8) {
         match self {
-            No::Absent => ("log absent\n", 0),
-            No::Unread => ("log unread\n", 3),
-            No::PushUnknown => ("log push_id_unknown\n", 2),
+            No::Absent => (LOG_ABSENT, 0),
+            No::Unread => (LOG_UNREAD, 3),
+            No::PushUnknown => (LOG_PUSH_ID_UNKNOWN, 2),
         }
     }
 }
@@ -423,10 +421,10 @@ fn hide_v4(text: &str) -> String {
 fn answer(p: &Picked, source: Source, hide: &svc::HostHide) -> String {
     let yes = |b: bool, y: &'static str, n: &'static str| if b { y } else { n };
     let mut out = format!(
-        "log ok lines={} cut={} times={}\n",
+        "{LOG_OK} lines={} cut={} times={}\n",
         p.lines.len(),
-        yes(p.cut, "yes", "no"),
-        yes(p.timed, "read", "unread"),
+        yes(p.cut, CUT_YES, CUT_NO),
+        yes(p.timed, TIMES_READ, TIMES_UNREAD),
     );
     for l in &p.lines {
         let sent = if source == Source::Web {
@@ -507,7 +505,7 @@ pub fn run(site: &str, code: &str, ask: Ask, now: u64) -> Option<(String, u8)> {
         } => Some(logs(site, code, (source, lines, since), now).map_or_else(
             |no| {
                 let (word, rc) = no.answer();
-                (word.to_owned(), rc)
+                (format!("{word}\n"), rc)
             },
             |text| (text, 0),
         )),
@@ -810,9 +808,9 @@ mod tests {
         ] {
             assert_eq!(pick(out, WP, 0, 9, false), Err(no), "reason: {out:?}");
         }
-        assert_eq!(No::Absent.answer(), ("log absent\n", 0));
-        assert_eq!(No::Unread.answer(), ("log unread\n", 3));
-        assert_eq!(No::PushUnknown.answer(), ("log push_id_unknown\n", 2));
+        assert_eq!(No::Absent.answer(), ("log absent", 0));
+        assert_eq!(No::Unread.answer(), ("log unread", 3));
+        assert_eq!(No::PushUnknown.answer(), ("log push_id_unknown", 2));
     }
 
     /// afb95 L5: who came to the site is not the AI's to read; what broke is.
