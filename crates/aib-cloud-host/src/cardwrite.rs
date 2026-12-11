@@ -670,13 +670,20 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         .and_then(|made| match apply(&at, &made, &bind) {
             Ok(()) => Ok(made),
             Err(f) => Err(format!(
-                "failed at {}: {}; {}",
+                "failed at {}: {}; {}{}",
                 f.at,
                 f.why,
                 if f.undone {
                     "what was written is out again"
                 } else {
                     "NOT ALL OUT AGAIN: a person looks"
+                },
+                // a stop is never taken back: the old card may stay stopped
+                match &made.retire {
+                    Some(old) => format!(
+                        "; the card it renews, {old}, may stay stopped: the same sheet again finishes it"
+                    ),
+                    None => String::new(),
                 }
             )),
         });
