@@ -259,7 +259,10 @@ fn a_json_looking_text_at_the_marked_place_is_walked_not_passed_over() {
     .unwrap();
     assert_eq!(
         row_keys(&k),
-        vec![(S.to_string(), "{\"key\":\"sk-live-a8f3k2j9x7q1\"".to_string())]
+        vec![(
+            S.to_string(),
+            "{\"key\":\"sk-live-a8f3k2j9x7q1\"".to_string()
+        )]
     );
     assert_eq!(k.exempt, vec![format!("{S} #.key")]);
 }
@@ -422,10 +425,17 @@ fn users_fields_of_six_or_more_are_keys() {
         vec![("users row".to_string(), "$P$Bhash123".to_string())]
     );
     // a users line is exactly its three fields (aeb5c 1a L2): none, two or four does not read
-    for fields in [vec![], vec![b(b"$P$Bhash123"), b(b"")], vec![b(b"$P$Bhash123"), b(b""), b(b"a@b.c"), b(b"x")]] {
+    for fields in [
+        vec![],
+        vec![b(b"$P$Bhash123"), b(b"")],
+        vec![b(b"$P$Bhash123"), b(b""), b(b"a@b.c"), b(b"x")],
+    ] {
         let mut l = Lines::new();
         l.users.push(json!({ "users": fields }).to_string());
-        assert_eq!(read(&l.text(), &the_list(mark())).map(|_| ()), Err("keys_do_not_read"));
+        assert_eq!(
+            read(&l.text(), &the_list(mark())).map(|_| ()),
+            Err("keys_do_not_read")
+        );
     }
 }
 
@@ -504,8 +514,17 @@ fn needles_are_r7s_set_for_set() {
         let v = unhex(value);
         let want: BTreeSet<Vec<u8>> = ways.iter().map(|w| unhex(w)).collect();
         let got = needles(&v);
-        let missing: Vec<String> = want.difference(&got).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
-        let more: Vec<String> = got.difference(&want).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
-        assert!(missing.is_empty() && more.is_empty(), "{value}: missing {missing:?}, more {more:?}");
+        let missing: Vec<String> = want
+            .difference(&got)
+            .map(|w| String::from_utf8_lossy(w).into_owned())
+            .collect();
+        let more: Vec<String> = got
+            .difference(&want)
+            .map(|w| String::from_utf8_lossy(w).into_owned())
+            .collect();
+        assert!(
+            missing.is_empty() && more.is_empty(),
+            "{value}: missing {missing:?}, more {more:?}"
+        );
     }
 }

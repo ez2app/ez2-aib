@@ -82,8 +82,8 @@ ck attach.rs '    for row in rows.iter().filter(|r| r.table == "postmeta") {' \
    '    for row in rows.iter().filter(|r| r.table == "postmeta" || true) { // knife' \
    sizes_php_could_not_open_stop attach
 # sizes PHP could not open passed over instead of stopping
-ck attach.rs '                Node::Text(_) => return Err("attachment_sizes_do_not_read"),' \
-   '                Node::Text(_) => continue, // knife' \
+ck attach.rs '                Node::Text(_) | Node::Opened(_) => return Err("attachment_sizes_do_not_read"),' \
+   '                Node::Text(_) | Node::Opened(_) => continue, // knife' \
    sizes_php_could_not_open_stop attach
 # a size's name with a folder in it taken (../../wp-config.php)
 ck attach.rs "                            if !f.contains(&b'/') {" \
@@ -174,8 +174,8 @@ ck plan.rs '    if now.keys > planned.keys || now.constants > planned.constants 
    '    if (now.keys > planned.keys || now.constants > planned.constants) && false { // knife' \
    apply_goes_on_only_with_the_same_plan plan
 # the test site moved not told as such
-ck plan.rs '    if planned.test_sum != now.test_sum {' \
-   '    if planned.test_sum != now.test_sum && false { // knife' \
+ck plan.rs '    if planned.test_sum != now.test_sum' \
+   '    if (planned.test_sum != now.test_sum && false) // knife' \
    apply_goes_on_only_with_the_same_plan plan
 # a plan that is not word for word one read
 ck plan.rs '    if u(o, "sha256s")? != plan.sha256s() || plan.to_json() != text {' \

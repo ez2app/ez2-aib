@@ -215,7 +215,12 @@ fn the_sizes_are_read_as_gnu_writes_them() {
 }
 
 /// `t` with the header at `at` given `field` (an octal field's 7 digits), its checksum made again.
-fn with_field(mut t: Vec<u8>, at: usize, field: core::ops::Range<usize>, digits: &[u8; 7]) -> Vec<u8> {
+fn with_field(
+    mut t: Vec<u8>,
+    at: usize,
+    field: core::ops::Range<usize>,
+    digits: &[u8; 7],
+) -> Vec<u8> {
     let h = &mut t[at..at + BLOCK];
     h[field.start..field.start + 7].copy_from_slice(digits);
     h[148..156].copy_from_slice(b"        ");

@@ -122,7 +122,9 @@ pub(crate) mod tests {
                 (Key::Name(Secret::new(b"n".to_vec())), Node::Other),
                 (
                     Key::Name(Secret::new(b"o".to_vec())),
-                    Node::Opened(alloc::boxed::Box::new(Node::Text(Secret::new(b"sk".to_vec()))))
+                    Node::Opened(alloc::boxed::Box::new(Node::Text(Secret::new(
+                        b"sk".to_vec()
+                    ))))
                 ),
             ])
         )]);
