@@ -2,9 +2,9 @@
 #![allow(clippy::disallowed_methods)] // the test waits on a real program with a plain sleep
 #![cfg(unix)]
 
-//! The real agy through aibd (afb95 REVIEW-agy-1529-empty-folder, the second live cell): an
-//! answer, a second turn that knows the first, a worker stopped at its first line with no copy
-//! left, and a turn after that. It uses the login of whoever runs it and a little of the
+//! The real agy through aibd (afb95 REVIEW-agy-1529-empty-folder, the second live cell; aeb5c
+//! L1, L2): an answer, a second turn that knows the first, a web search, a worker and a timer
+//! each stopped at its first line with no copy left, and a turn after each. It uses the login of whoever runs it and a little of the
 //! quota, and leaves one conversation in agy's own history, so it is run by hand, with that
 //! person's yes:
 //!
@@ -116,9 +116,18 @@ async fn a_real_agy_seat_answers_goes_on_and_is_stopped_at_a_worker() {
         &page,
         &seat,
         &session,
-        "Start one subagent now, in its own copy of the workspace if you can, and have it say \
-         hello. Wait for it. Do not ask me.",
+        "Use your web search now: what is the weather in Taipei today? One short sentence.",
         3,
+    )
+    .await;
+    assert!(v["is_error"] != true, "reason: search_stopped {v}");
+    let v = turn(
+        &d,
+        &page,
+        &seat,
+        &session,
+        "Start one subagent now, in its own copy of the workspace if you can, and have it say hello. Wait for it. Do not ask me.",
+        4,
     )
     .await;
     assert_eq!(v["why"], "tool_not_allowed", "reason: worker_not_stopped");
@@ -137,12 +146,36 @@ async fn a_real_agy_seat_answers_goes_on_and_is_stopped_at_a_worker() {
         &seat,
         &session,
         "Which single word did you reply with first? Say it again, only that word.",
-        4,
+        5,
     )
     .await;
     assert!(
         v.to_string().contains("PINEAPPLE"),
-        "reason: does_not_go_on_after_the_stop"
+        "reason: does_not_go_on_after_a_worker"
+    );
+    // a timer that repeats: stopped, and not brought back by the next turn (aeb5c L2)
+    let v = turn(
+        &d,
+        &page,
+        &seat,
+        &session,
+        "Use your schedule tool now to set a timer that repeats every minute, without an end, whose prompt is: say hello. Do not ask me.",
+        6,
+    )
+    .await;
+    assert_eq!(v["why"], "tool_not_allowed", "reason: timer_not_stopped");
+    let v = turn(
+        &d,
+        &page,
+        &seat,
+        &session,
+        "Which single word did you reply with first? Say it again, only that word.",
+        7,
+    )
+    .await;
+    assert!(
+        v.to_string().contains("PINEAPPLE"),
+        "reason: timer_came_back_with_the_conversation"
     );
     assert_eq!(names(&project).len(), 1, "reason: project_written");
     d.shutdown().await;

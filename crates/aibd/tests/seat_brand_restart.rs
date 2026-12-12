@@ -220,7 +220,7 @@ async fn a_seat_of_each_turn_brand_answers_after_it_is_started_again() {
     {
         let at = v["cwd"].as_str().unwrap();
         assert!(
-            at.contains("agy-folders/a_") && !Path::new(at).starts_with(cwd),
+            at.contains("/aibd-agy-") && !Path::new(at).starts_with(cwd),
             "reason: agy_ran_in_the_project {at}"
         );
         assert_eq!(v["inside"], 0, "reason: agy_folder_not_empty");

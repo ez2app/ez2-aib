@@ -3221,7 +3221,7 @@ pub(crate) async fn gate(
     let asked = req.argv.first().cloned();
     let homes = copilot_homes(st.sessions.private_dir());
     let private = st.sessions.private_dir();
-    let places = crate::agy_folder::places(private.parent().unwrap_or(private));
+    let data = private.parent().unwrap_or(private).to_path_buf();
     let run = move || {
         // a copilot seat runs in a home of its own, never the user's (DESIGN-copilot-seat-home)
         let own = if asked
@@ -3257,7 +3257,7 @@ pub(crate) async fn gate(
             }
         } else if asked.as_deref().is_some_and(crate::agy_wire::is_agy) {
             // an agy seat is not handed the project: an empty folder of its own (agy_folder.rs)
-            match agy_seat_folder(&mut req, &places) {
+            match agy_seat_folder(&mut req, &data) {
                 Ok(d) => Some(d),
                 Err(why) => {
                     let program = asked.clone().unwrap_or_default();
@@ -3309,9 +3309,9 @@ pub(crate) async fn gate(
 /// An agy seat's folder: the empty one made for it, whatever folder the request names.
 fn agy_seat_folder(
     req: &mut Request,
-    places: &[std::path::PathBuf],
+    data: &std::path::Path,
 ) -> Result<std::path::PathBuf, String> {
-    let d = crate::agy_folder::make(places)?;
+    let d = crate::agy_folder::make(data, &crate::agy_folder::places(data))?;
     req.cwd = Some(d.clone());
     Ok(d)
 }
@@ -4084,7 +4084,7 @@ mod tests {
             withhold: Vec::new(),
             input: true,
         };
-        let got = agy_seat_folder(&mut r, &[d.path().join(crate::agy_folder::FOLDERS)]).unwrap();
+        let got = agy_seat_folder(&mut r, d.path()).unwrap();
         assert_eq!(
             r.cwd.as_deref(),
             Some(got.as_path()),
@@ -4124,7 +4124,7 @@ mod tests {
                 input: true,
             })
         };
-        let own = crate::agy_folder::make(&[d.path().join(crate::agy_folder::FOLDERS)]).unwrap();
+        let own = crate::agy_folder::make(d.path(), &crate::agy_folder::places(d.path())).unwrap();
         turn(&own).expect("reason: empty_folder_refused");
         let project = d.path().join("project");
         std::fs::create_dir(&project).unwrap();

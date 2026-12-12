@@ -14,6 +14,7 @@
 //!   policy's own check of it ([`crate::sessions::admit`]); nothing is downloaded.
 //! - No copy and no measured file to make one from: the seat's program is the policy's, as
 //!   before, and the gate's version check decides. So this never lets in what the gate refuses.
+//! - The bytes are checked when a seat starts; before each turn only the version it says.
 //! - Not a guard: the user's other programs can write that folder too. It keeps an update from
 //!   changing what a seat runs between two turns.
 //!

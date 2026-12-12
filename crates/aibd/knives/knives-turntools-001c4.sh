@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TT1–TT17, EF1–EF9 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
+# TT1–TT23, EF1–EF11 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
 # a turn for (agy, grok, copilot) may be seen to use only the tools on its brand's list; anything
 # else, and a turn past its time, stops the whole tree. Each, broken, turns its own test red.
 # Run from the repo root. TT12 needs unix links.
@@ -33,8 +33,8 @@ ag '            None => kind.to_owned(),' \
 ag '        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("DONE") => {' \
    '        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("NEVER") => {' "$LIST"
 # TT6 the turn's lines are not looked at for tools
-tw '        if let Some(tool) = tool_unlisted(brand, &line) {' \
-   '        if let Some(tool) = tool_unlisted(brand, &line).filter(|_| false) {' "$ENDS"
+tw '        unlisted = tool_unlisted(brand, &line);' \
+   '        unlisted = tool_unlisted(brand, &line).filter(|_| false);' "$ENDS"
 # TT7 the list is turned round: the listed tool ends the turn
 tw '    (!brand.tools().contains(&tool.as_str())).then(|| {' \
    '    (brand.tools().contains(&tool.as_str())).then(|| {' "$ENDS"
@@ -45,7 +45,8 @@ tw '        let end = Instant::now().checked_add(limit);' \
 tw '            write_line(out_w, &stopped_line(&why, WHY_TIME, ms_since(began)));' \
    '            write_line(out_w, &stopped_line(&why, "", ms_since(began)));' "$LATE"
 # TT10 nothing is cleared after a turn
-tw '                if over {' '                if over && false {' "$ENDS"
+tw '                if let Some(said) = brand.clear_after_turn(&env, gone) {' \
+   '                if let Some(said) = brand.clear_after_turn(&env, gone && false) {' "$ENDS"
 # TT17 it is cleared while something of the turn still runs
 tw '            self.alive.store(true, Ordering::SeqCst);' \
    '            self.alive.store(false, Ordering::SeqCst);' "$ENDS"
@@ -55,9 +56,9 @@ ag '        && std::fs::remove_dir_all(&dir).is_ok()' \
    agy_wire::tests::only_this_conversations_copies_are_removed
 case "$(uname -s)" in Darwin | Linux)
 # TT12 a link in the way is followed (the two checks that see it, both gone)
-ag '        .all(own)
+ag '            .all(own)
         && real
-' '        .all(|p| own(p) || real || true)
+' '            .all(|p| own(p) || real || true)
 ' \
    agy_wire::tests::a_linked_copies_folder_is_not_followed
 ;; esac
@@ -108,3 +109,48 @@ kn aibd/src/sessions.rs '    req.cwd = Some(d.clone());' \
 # EF9 agy counts as one that opens on Windows
 kn aibd/src/session_policy_setup.rs '(name == COPILOT || name == "agy")' '(name == COPILOT)' \
    session_policy_setup::tests::copilot_does_not_open_on_windows_yet
+# TT18 the limit lets go of the turn before it is stopped (aeb5c M1)
+tw '    let mut active = locked(&st.active);
+    if let Some(mut r) = active.take() {' \
+   '    let run = locked(&st.active).take();
+    if let Some(mut r) = run {' \
+   turn_wire::tests::a_seat_stopped_while_the_limit_stops_its_turn_does_not_say_clean
+# TT19 the reason is written before the stop (afb95 L1)
+tw '            cut = true;
+            break;
+        }
+        for out_line' \
+   '            write_line(out_w, &stopped_line("", WHY_TOOL, 1));
+            cut = true;
+            break;
+        }
+        for out_line' turn_wire::tests::a_turn_is_stopped_before_a_word_is_written
+# TT20 a turn past its limit waits for its output to close (aeb5c L3)
+tw '            Ok(Msg::Late) | Err(_) => break,' \
+   '            Ok(Msg::Late) => continue,
+            Err(_) => break,' \
+   turn_wire::tests::a_turn_past_its_limit_ends_with_its_output_still_open
+# TT21 a line of a kind not measured is passed over (afb95 L3)
+ag '    if !EVENTS.contains(&event) {' '    if !EVENTS.contains(&event) && false {' "$LIST"
+# TT22 a copy is removed while a program of the turn may still run (afb95 L2)
+ag '    if gone
+        &&' '    if (gone || true)
+        &&' agy_wire::tests::only_this_conversations_copies_are_removed
+# TT23 a copy that stays is not told
+ag '    tracing::warn!(
+        "agy' '    if dir.exists() {
+        return None;
+    }
+    tracing::warn!(
+        "agy' agy_wire::tests::only_this_conversations_copies_are_removed
+case "$(uname -s)" in Darwin | Linux)
+# EF10 what an aibd that died left stays
+ef '        .filter(|d| {
+            let dir' '        .filter(|d| !d.exists())
+        .filter(|d| {
+            let dir' a_seats_folder_is_empty_its_own_and_the_owners_only
+# EF11 what is already at the name is taken for the new folder
+ef '    std::fs::create_dir(dir)
+        .and_then' '    std::fs::create_dir_all(dir)
+        .and_then' what_is_already_there_is_not_taken_for_a_new_folder
+;; esac

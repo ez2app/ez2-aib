@@ -139,8 +139,9 @@ pub const AGY_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
 /// `search_web` (Google's search, nothing on this machine). Measured again 001c4 12-12 on
 /// 1.5.29: the same, and the two tools that came in between are stopped by the same rules:
 /// `edit_file` by `write_file`, `run_workflow` by `read_file` (a script's file) and
-/// `unsandboxed` (a script given inline). Also left on, and not tried there: `schedule`,
-/// `manage_task`, `swarm`.
+/// `unsandboxed` (a script given inline). No rule stops `schedule`, `swarm` and
+/// subagents (a rule of their name does nothing, measured): aibd ends the turn when it sees
+/// one, and an agy seat runs in an empty folder (agy_wire.rs, agy_folder.rs).
 pub const AGY_SAFE_SETTINGS: &str = r#"{"toolPermission":"strict","agentMode":"","permissions":{"allow":[],"ask":[],"deny":["read_file(*)","write_file(*)","command(*)","read_url(*)","execute_url(*)","mcp(*)","unsandboxed(*)"]}}"#;
 
 /// Words that would give an agy safe seat tools that run without asking, another folder,
