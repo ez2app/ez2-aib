@@ -240,6 +240,10 @@
 //! `note_acks`, how the seat took it; `note_wakes`, a letter that told an idle seat there are
 //! some. Only added ([`notes`]). [`V_NOTES`] is the step after [`V_CALLS`].
 //!
+//! **Version 24, [`V_ROUNDS`]** (FLOW 3.3.4 做法 r1 to r4): `rounds`, a seat's turn that worked
+//! the flow, with its times and its tokens; `round_shares`, what of them goes to an item and a
+//! cell. Only added ([`rounds`]). [`V_ROUNDS`] is the step after [`V_NOTES`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -262,6 +266,7 @@ pub mod dry;
 pub mod layers;
 pub mod marks;
 pub mod notes;
+pub mod rounds;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
 pub const V_RULEBOOKS: i64 = 7;
@@ -315,8 +320,11 @@ pub const V_CALLS: i64 = 22;
 /// The version that made the notes' tables (FLOW 3.3.3 記一筆), after [`V_CALLS`]; named so a
 /// later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_NOTES: i64 = 23;
+/// The version that made the rounds' tables (FLOW 3.3.4 每一席的用量), after [`V_NOTES`]; named
+/// so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_ROUNDS: i64 = 24;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_NOTES;
+pub const FLOW_SCHEMA: i64 = V_ROUNDS;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1315,6 +1323,37 @@ CREATE TABLE note_wakes (
 );
 ";
 
+/// Version [`V_ROUNDS`] (FLOW 3.3.4). The three counts are there together or not at all (the
+/// program said none); `helpers` 1: they have those of the agents the seat started; `split` 1:
+/// the round was of other items or cells too.
+const TABLES_ROUNDS: &str = "
+CREATE TABLE rounds (
+    id           TEXT PRIMARY KEY,
+    seat         TEXT NOT NULL,
+    brand        TEXT NOT NULL,
+    conversation TEXT,
+    start_at     TEXT NOT NULL,
+    end_at       TEXT NOT NULL,
+    why          TEXT NOT NULL,
+    output       INTEGER,
+    fresh        INTEGER,
+    reread       INTEGER,
+    helpers      INTEGER NOT NULL
+);
+CREATE TABLE round_shares (
+    round  TEXT NOT NULL,
+    item   TEXT NOT NULL,
+    cell   TEXT NOT NULL,
+    role   TEXT NOT NULL CHECK (role IN ('write', 'review')),
+    output INTEGER,
+    fresh  INTEGER,
+    reread INTEGER,
+    split  INTEGER NOT NULL,
+    PRIMARY KEY (round, item, cell, role)
+);
+CREATE INDEX round_shares_of ON round_shares (item);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1662,6 +1701,23 @@ pub(crate) const NOTE_COLS: &[&str] = &["id", "project", "item", "text", "by", "
 pub(crate) const NOTE_SENT_COLS: &[&str] = &["id", "note", "seat", "session", "at"];
 pub(crate) const NOTE_ACK_COLS: &[&str] = &["note", "seat", "how", "lookback", "at"];
 pub(crate) const NOTE_WAKE_COLS: &[&str] = &["id", "seat", "at"];
+/// The rounds' columns ([`V_ROUNDS`]).
+pub(crate) const ROUND_COLS: &[&str] = &[
+    "id",
+    "seat",
+    "brand",
+    "conversation",
+    "start_at",
+    "end_at",
+    "why",
+    "output",
+    "fresh",
+    "reread",
+    "helpers",
+];
+pub(crate) const ROUND_SHARE_COLS: &[&str] = &[
+    "round", "item", "cell", "role", "output", "fresh", "reread", "split",
+];
 const CU_GUARD_COLS: &[&str] = &[
     "step", "item", "cell", "version", "classes", "done", "by", "at",
 ];
@@ -2201,6 +2257,18 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 77] = [
         key: "id = NEW.id",
         since: V_NOTES,
     },
+    AppendOnly {
+        table: "rounds",
+        cols: ROUND_COLS,
+        key: "id = NEW.id",
+        since: V_ROUNDS,
+    },
+    AppendOnly {
+        table: "round_shares",
+        cols: ROUND_SHARE_COLS,
+        key: "round = NEW.round AND item = NEW.item AND cell = NEW.cell AND role = NEW.role",
+        since: V_ROUNDS,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -2416,6 +2484,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_NOTES {
         tx.execute_batch(TABLES_NOTES)?;
         triggers_of(tx, V_NOTES)?;
+    }
+    // FLOW 3.3.4: its own step, only CREATE TABLE (3.3 r3), after 7 to 23
+    if from < V_ROUNDS {
+        tx.execute_batch(TABLES_ROUNDS)?;
+        triggers_of(tx, V_ROUNDS)?;
     }
     Ok(())
 }
@@ -12530,6 +12603,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         drop(c);
@@ -12794,6 +12868,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         drop(c);
@@ -13164,6 +13239,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
@@ -13350,6 +13426,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
@@ -13590,6 +13667,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
@@ -13699,6 +13777,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
@@ -13892,6 +13971,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
@@ -14141,6 +14221,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
@@ -14188,6 +14269,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
@@ -14352,6 +14434,7 @@ mod tests {
             V_REPORT,
             V_CALLS,
             V_NOTES,
+            V_ROUNDS,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -14382,6 +14465,7 @@ mod tests {
             "V_REPORT",
             "V_CALLS",
             "V_NOTES",
+            "V_ROUNDS",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -14410,6 +14494,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         let tx = c.transaction().expect("tx");
@@ -14573,6 +14658,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
@@ -14716,6 +14802,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
@@ -14765,6 +14852,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
@@ -14983,6 +15071,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_DRAFTS)
@@ -15353,6 +15442,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_SPLIT)
@@ -15587,6 +15677,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
@@ -16065,6 +16156,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
@@ -16275,6 +16367,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
@@ -16470,6 +16563,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
@@ -16529,6 +16623,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_DRY)
@@ -16583,6 +16678,225 @@ mod tests {
         DROP TRIGGER IF EXISTS note_wakes_no_update; DROP TRIGGER IF EXISTS note_wakes_no_delete;
         DROP TRIGGER IF EXISTS note_wakes_no_reuse; DROP TABLE IF EXISTS note_wakes;";
 
+    /// What a file below [`V_ROUNDS`] does not have (FLOW 3.3.4): its two tables and their
+    /// triggers; every older-file test takes them away before [`DROP_NOTES`].
+    const DROP_ROUNDS: &str = "
+        DROP TRIGGER IF EXISTS rounds_no_update; DROP TRIGGER IF EXISTS rounds_no_delete;
+        DROP TRIGGER IF EXISTS rounds_no_reuse; DROP TABLE IF EXISTS rounds;
+        DROP TRIGGER IF EXISTS round_shares_no_update;
+        DROP TRIGGER IF EXISTS round_shares_no_delete;
+        DROP TRIGGER IF EXISTS round_shares_no_reuse; DROP TABLE IF EXISTS round_shares;";
+
+    const TEN: &str = "2026-12-12T10:00:00.000Z";
+    const PAST_TEN: &str = "2026-12-12T10:05:00.000Z";
+    const ELEVEN: &str = "2026-12-12T11:00:00.000Z";
+
+    /// A round of seat_a from [`TEN`] to [`ELEVEN`].
+    fn a_round(id: &str, output: i64) -> rounds::RoundRow {
+        rounds::RoundRow {
+            id: id.into(),
+            seat: "seat_a".into(),
+            brand: "claude".into(),
+            conversation: None,
+            start_at: TEN.into(),
+            end_at: ELEVEN.into(),
+            why: rounds::ROUND_DONE.into(),
+            tokens: Some(rounds::Tokens {
+                output,
+                fresh: 2,
+                reread: 3,
+            }),
+            helpers: true,
+        }
+    }
+
+    /// seat_a at work on `item` from `at`.
+    fn at_work(db: &FlowDb, id: &str, item: &str, at: &str) {
+        let span = NewSpan {
+            run: format!("task:{item}"),
+            ..running(id, "seat:seat_a", at)
+        };
+        db.open_span(span).expect("span");
+    }
+
+    fn outputs_on(db: &FlowDb, item: &str) -> Vec<(String, Option<i64>, bool)> {
+        let all = db.rounds_on(&[item]).expect("rounds");
+        all.into_iter()
+            .map(|r| (r.round.id, r.tokens.map(|t| t.output), r.split))
+            .collect()
+    }
+
+    // RND3 (3.3.4) a version 23 file (3.3.3's) opens at V_ROUNDS with the two tables and their
+    // triggers and its rows kept; the rows are only added
+    #[test]
+    fn a_version_23_file_comes_to_the_rounds_version_with_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        role(&db, "r1", Role::Write, "seat_a", true);
+        noted(&db, "n1", "kept");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
+        c.pragma_update(None, "user_version", V_NOTES)
+            .expect("back to 23");
+        drop(c);
+        let db = open_at(&p);
+        assert_eq!(taken(&db, "seat_a", None), [one("n1", false)]);
+        let c = raw(&p);
+        const { assert!(V_NOTES < V_ROUNDS && V_ROUNDS <= FLOW_SCHEMA) };
+        assert_eq!(table_cols(&c, "rounds"), ROUND_COLS);
+        assert_eq!(table_cols(&c, "round_shares"), ROUND_SHARE_COLS);
+        at_work(&db, "w1", "i1", TEN);
+        db.round_ended(a_round("r1", 7)).expect("round");
+        assert!(
+            refused(c.execute("UPDATE rounds SET output = 0", [])),
+            "reason: a_number_rewritten"
+        );
+        assert!(refused(c.execute("DELETE FROM round_shares", [])));
+    }
+
+    // RND4 (做法 r3 M1) a round goes to what its seat worked between its two times, not to what
+    // is open when it is written; one closed at its very start was before it
+    #[test]
+    fn a_round_goes_to_what_was_worked_between_its_times() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        for i in ["i0", "i2"] {
+            added(add(&db, new_item(i, None)));
+        }
+        at_work(&db, "w0", "i0", "2026-12-12T09:00:00.000Z");
+        db.close("w0".into(), ended(TEN, 1)).expect("close");
+        at_work(&db, "w1", "i1", TEN);
+        db.close("w1".into(), ended(ELEVEN, 1)).expect("close");
+        // the next task began after the round ended and before it is written
+        at_work(&db, "w2", "i2", ELEVEN);
+        let projects = db.round_ended(a_round("r1", 100)).expect("round");
+        assert_eq!(projects, BTreeSet::from(["p1".to_owned()]));
+        assert_eq!(outputs_on(&db, "i1"), [("r1".to_owned(), Some(100), false)]);
+        assert!(
+            outputs_on(&db, "i2").is_empty(),
+            "reason: to_the_task_after"
+        );
+        assert!(
+            outputs_on(&db, "i0").is_empty(),
+            "reason: to_the_one_before"
+        );
+        // the same one again is not kept twice
+        let again = db.round_ended(a_round("r1", 100)).expect("again");
+        assert!(again.is_empty());
+        assert_eq!(outputs_on(&db, "i1").len(), 1, "reason: twice");
+    }
+
+    // RND6 (做法 r5) a reviewer has no span of its own: its round goes to what it filed a review
+    // of in it, else to what it was called to review when the round began; one that writes
+    // another task and filed none of it leaves it all to its own
+    #[test]
+    fn a_reviewers_round_goes_to_what_it_reviewed() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        for i in ["i2", "i3"] {
+            added(add(&db, new_item(i, None)));
+        }
+        let on = |id: &str, item: &str, at: &str| {
+            let wants = vec![want(id, "review", item)];
+            db.calls_turn("seat_a", at, |_| Ok(Some(wants)))
+                .expect("turn")
+                .expect("judged");
+        };
+        let of = |item: &str| {
+            let all = db.rounds_on(&[item]).expect("rounds");
+            let one = |r: rounds::RoundOn| (r.round.id, r.role, r.tokens.map(|t| t.output));
+            all.into_iter().map(one).collect::<Vec<_>>()
+        };
+        let review = |r: &str, n| (r.to_owned(), Role::Review, Some(n));
+        let write = |r: &str, n| (r.to_owned(), Role::Write, Some(n));
+        // called half-way through a round that was of something else: not of it
+        on("c1", "i1", PAST_TEN);
+        assert!(
+            db.round_ended(a_round("r1", 9)).expect("r1").is_empty(),
+            "reason: called_after_it_began"
+        );
+        // called before it began, no review yet
+        let later = |id: &str, n: i64| rounds::RoundRow {
+            start_at: ELEVEN.into(),
+            end_at: "2026-12-12T12:00:00.000Z".into(),
+            ..a_round(id, n)
+        };
+        db.round_ended(later("r2", 10)).expect("r2");
+        assert_eq!(of("i1"), [review("r2", 10)], "reason: called_not_counted");
+        // it writes i2 and filed nothing of i1: all i2's
+        at_work(&db, "w2", "i2", "2026-12-12T11:30:00.000Z");
+        db.round_ended(later("r3", 20)).expect("r3");
+        assert_eq!(of("i1").len(), 1, "reason: half_to_one_not_begun");
+        assert_eq!(of("i2"), [write("r3", 20)]);
+        // it writes i2 and filed the review of i3 in the round: both, each as what it was
+        let c = raw(&d.path().join(FLOW_FILE));
+        c.execute(
+            "INSERT INTO tickets (id, project, item, kind, who, body, at, journaled)
+             VALUES ('t9', 'p1', 'i3', 'review', 'seat_a', 'b', '2026-12-12T11:40:00.000Z', 0)",
+            [],
+        )
+        .expect("review");
+        db.round_ended(later("r4", 31)).expect("r4");
+        assert_eq!(of("i3"), [review("r4", 15)], "reason: review_not_counted");
+        assert_eq!(of("i2")[1], write("r4", 16));
+        // both asked for: the round once for each role
+        assert_eq!(db.rounds_on(&["i2", "i3"]).expect("both").len(), 3);
+        // the call is taken back before the next round: nothing of it is the flow's
+        db.close("w2".into(), ended("2026-12-12T12:30:00.000Z", 1))
+            .expect("close");
+        db.calls_turn("seat_a", "2026-12-12T12:40:00.000Z", |_| Ok(Some(vec![])))
+            .expect("turn")
+            .expect("judged");
+        let last = rounds::RoundRow {
+            start_at: "2026-12-12T13:00:00.000Z".into(),
+            end_at: "2026-12-12T14:00:00.000Z".into(),
+            ..a_round("r5", 5)
+        };
+        assert!(
+            db.round_ended(last).expect("r5").is_empty(),
+            "reason: a_call_taken_back_counted"
+        );
+    }
+
+    // RND5 a round with no work of the flow is not kept; a span still open counts to its end;
+    // two tasks share it, said once for both, and each of two projects is named (r3 L2)
+    #[test]
+    fn a_round_is_shared_by_its_tasks_and_none_is_kept_without_one() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        db.create_project(project("p2"), request("kp2", "hp2"))
+            .expect("project");
+        let of_p2 = NewItem {
+            project: "p2".into(),
+            ..new_item("j1", None)
+        };
+        added(add(&db, of_p2));
+        assert!(db.round_ended(a_round("r0", 5)).expect("none").is_empty());
+        let c = raw(&p);
+        let kept: i64 = c
+            .query_row("SELECT COUNT(*) FROM rounds", [], |r| r.get(0))
+            .expect("count");
+        assert_eq!(kept, 0, "reason: a_chat_kept");
+        at_work(&db, "w1", "i1", TEN);
+        db.close("w1".into(), ended(PAST_TEN, 1)).expect("close");
+        at_work(&db, "w2", "j1", PAST_TEN);
+        let projects = db.round_ended(a_round("r1", 101)).expect("round");
+        let both = BTreeSet::from(["p1".to_owned(), "p2".to_owned()]);
+        assert_eq!(projects, both, "reason: a_project_not_told");
+        assert_eq!(outputs_on(&db, "i1"), [("r1".to_owned(), Some(51), true)]);
+        assert_eq!(outputs_on(&db, "j1"), [("r1".to_owned(), Some(50), true)]);
+        let all = db.rounds_on(&["i1", "j1"]).expect("both");
+        assert_eq!(all.len(), 1, "reason: one_round_said_twice");
+        assert_eq!(all[0].tokens, a_round("r1", 101).tokens);
+    }
+
     // NTS1 (3.3.3) a version 22 file (2.4.5's) opens at V_NOTES with the four tables and their
     // triggers and its rows kept; the rows are only added
     #[test]
@@ -16594,6 +16908,7 @@ mod tests {
         turn(&db, "seat_a", vec![want("c1", "claim", "i1")]);
         drop(db);
         let c = raw(&p);
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.pragma_update(None, "user_version", V_CALLS)
             .expect("back to 22");
@@ -16785,6 +17100,7 @@ mod tests {
         with_item(&db);
         drop(db);
         let c = raw(&p);
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_REPORT)
@@ -17022,6 +17338,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_CUSTOM)
@@ -17164,6 +17481,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_COUNCIL)

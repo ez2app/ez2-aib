@@ -2546,7 +2546,8 @@ mod tests {
         let card = |k: &str| {
             let id = h.id(&p, k);
             let db = Ok(h.db.clone());
-            ok(crate::dev_flow_card::card_answer(true, db, &h.store, &id))
+            let got = crate::dev_flow_card::card_answer(true, db, &h.store, &id, &|_| None);
+            ok(got)
         };
         let s1 = card("s1")["ask"].clone();
         assert_eq!(s1["from_parent"], false);
@@ -2577,7 +2578,8 @@ mod tests {
             assert_eq!(v["item"]["level"], level);
             let db = Ok(h.db.clone());
             let id = text(&v["item"]["id"]);
-            ok(crate::dev_flow_card::card_answer(true, db, &h.store, &id))
+            let got = crate::dev_flow_card::card_answer(true, db, &h.store, &id, &|_| None);
+            ok(got)
         };
         let added = by_hand("s1", 4, "a1");
         assert_eq!(
@@ -2647,7 +2649,8 @@ mod tests {
         assert_eq!(on_board(&h)["total"], 2, "reason: board_count");
         let o = h.id(&p, "o");
         let db = Ok(h.db.clone());
-        let card = ok(crate::dev_flow_card::card_answer(true, db, &h.store, &o));
+        let got = crate::dev_flow_card::card_answer(true, db, &h.store, &o, &|_| None);
+        let card = ok(got);
         assert_eq!(card["places"]["total"], 2, "reason: card_count");
         let t1 = h.db.item(&h.id(&p, "t1")).expect("read").expect("t1");
         let now = crate::dev_flow_lookback::reckon(&h.db, &t1, A).expect("reckon");
@@ -2830,7 +2833,7 @@ mod tests {
         assert_ne!(old, new, "precondition: the_same_item");
         let card = |id: &str| {
             let db = Ok(h.db.clone());
-            crate::dev_flow_card::card_answer(true, db, &h.store, id)
+            crate::dev_flow_card::card_answer(true, db, &h.store, id, &|_| None)
         };
         let line = |id: &str| {
             let db = Ok(h.db.clone());

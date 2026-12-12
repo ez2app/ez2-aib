@@ -22,6 +22,8 @@
 //! - The parts are read one after another, not as one moment: an event of the item while the
 //!   page reads means it reads once more, and an answer to an earlier read never takes the place
 //!   of a later one's.
+//! - What each seat took (3.3.4) is the last part ([`crate::dev_flow_usage`]): of an item with
+//!   tasks under it, those put aside count there, unlike in 基本資料.
 //! - There is nothing here to move an item with: a cell is left by its tickets alone (1.2).
 
 use crate::api::AppState;
@@ -30,6 +32,7 @@ use crate::dev_flow_api::{item_of, no_item, Said, RUN_PREFIX};
 use crate::dev_flow_board::{ai_json, is_under, rows_of, Row, STATE_CANCELLED, STATE_DONE};
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_time::kind_of;
+use crate::dev_flow_usage::{usage_of, TurnOf};
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::custom::custom_id_of;
 use aib_store::flow::layers::Layer;
@@ -413,7 +416,12 @@ fn basics_of(
 }
 
 /// The card of `id`, worked out now; none: it is not in its project's tree now.
-fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Option<Value>> {
+fn card_of(
+    db: &FlowDb,
+    store: &Store,
+    item: &ItemRow,
+    turn_of: TurnOf<'_>,
+) -> aib_store::Result<Option<Value>> {
     let Some(view) = db.split_view(&item.project)? else {
         return Ok(None);
     };
@@ -530,21 +538,38 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
         v
     });
     put(&mut v, "notes", notes.collect());
+    // itself and every task under it, those put aside too: what they took is spent
+    let mut of = vec![item.id.as_str()];
+    let under = rows
+        .iter()
+        .filter(|r| r.task && is_under(&by_id, r.item, &item.id));
+    of.extend(under.map(|r| r.item.id.as_str()));
+    put(&mut v, "usage", json!(usage_of(db, store, &of, turn_of)?));
     Ok(Some(Value::Object(v)))
 }
 
 /// The card's answer, or 404 `not_found` (one the latest breakdown left out too).
-pub(crate) fn card_answer(on: bool, opened: Opened, store: &Store, id: &str) -> Said {
+pub(crate) fn card_answer(
+    on: bool,
+    opened: Opened,
+    store: &Store,
+    id: &str,
+    turn_of: TurnOf<'_>,
+) -> Said {
     let db = gate(on, opened)?;
     let item = item_of(&db, id)?;
-    let card = card_of(&db, store, &item).map_err(read_failed)?;
+    let card = card_of(&db, store, &item, turn_of).map_err(read_failed)?;
     Ok((StatusCode::OK, card.ok_or_else(no_item)?))
 }
 
 /// `GET /api/v1/dev-flow/items/{id}/card`.
 pub async fn card(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
     let store = st.store.clone();
-    let read = move || card_answer(plugin_on(), opened(), &store, &id);
+    let sessions = st.sessions.clone();
+    let read = move || {
+        let turn_of = |seat: &str| sessions.turn_of(seat).map(|t| t.started_at);
+        card_answer(plugin_on(), opened(), &store, &id, &turn_of)
+    };
     let got = tokio::task::spawn_blocking(read).await;
     match got.unwrap_or_else(|_| Err(not_finished())) {
         Ok((status, v)) => (status, Json(v)).into_response(),

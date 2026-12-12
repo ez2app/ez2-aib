@@ -5,7 +5,8 @@ use super::*;
 use crate::dev_flow_card::card_answer;
 
 fn read(h: &Here, item: &str) -> Value {
-    ok(card_answer(true, Ok(h.db.clone()), &h.store, item))
+    let got = card_answer(true, Ok(h.db.clone()), &h.store, item, &|_| None);
+    ok(got)
 }
 
 /// The station of `cell` in a task's card.
@@ -138,8 +139,9 @@ fn an_item_above_says_where_the_tasks_under_it_stand() {
 fn what_is_not_there_has_no_card() {
     let h = here();
     let item = h.item(&[A], &[B]);
-    let none = code(&card_answer(true, Ok(h.db.clone()), &h.store, "dfi_nope"));
+    let got = |on: bool, id: &str| card_answer(on, Ok(h.db.clone()), &h.store, id, &|_| None);
+    let none = code(&got(true, "dfi_nope"));
     assert_eq!(none, (StatusCode::NOT_FOUND, "not_found".to_owned()));
-    let off = code(&card_answer(false, Ok(h.db.clone()), &h.store, &item));
+    let off = code(&got(false, &item));
     assert_eq!(off.1, "plugin_off");
 }

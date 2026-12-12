@@ -24,7 +24,8 @@ fn left_with(h: &Here, seat: &str, status: StatusCode, mut body: Value) -> Value
 }
 
 fn card_notes(h: &Here, item: &str) -> Value {
-    ok(card_answer(true, Ok(h.db.clone()), &h.store, item))["notes"].clone()
+    let got = card_answer(true, Ok(h.db.clone()), &h.store, item, &|_| None);
+    ok(got)["notes"].clone()
 }
 
 /// Whether a letter told `seat` now that notes wait for it.

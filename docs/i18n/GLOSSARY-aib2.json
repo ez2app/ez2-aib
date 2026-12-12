@@ -680,6 +680,17 @@
       "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.m_lacks",
+      "zh-TW": "「{name}」審過的那一版沒有這裡的幾筆提交:請做「{name}」的 AI 把它們帶進去,再交一次",
+      "en": "“{name}” passed review without some commits that are here: ask its AI to bring them in and hand in again",
+      "ja": "「{name}」のレビュー済みの版には、ここにあるコミットの一部が入っていません。担当の AI に取り込んでもらい、もう一度提出してください",
+      "ko": "검토를 통과한 「{name}」 버전에는 여기 있는 커밋 일부가 없습니다. 맡은 AI에게 넣어서 다시 제출하게 하세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之前的話(2.4.5 B):等的那一項審過了,但它那一版沒有這些提交。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.m_waits_other",
       "zh-TW": "等另一項審過",
       "en": "Waiting for another task to pass review",
@@ -10424,6 +10435,226 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "FLOW 3.3.3 記一筆:卡片底部的輸入(n_bad)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_head",
+      "zh-TW": "每個 AI 用了多少",
+      "en": "What each AI used",
+      "ja": "各 AI の使用量",
+      "ko": "AI별 사용량",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_head)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_out",
+      "zh-TW": "寫出",
+      "en": "Written",
+      "ja": "書いた量",
+      "ko": "쓴 양",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_out)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_fresh",
+      "zh-TW": "新讀",
+      "en": "Newly read",
+      "ja": "新しく読んだ量",
+      "ko": "새로 읽은 양",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_fresh)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_reread",
+      "zh-TW": "重讀",
+      "en": "Read again",
+      "ja": "読み直した量",
+      "ko": "다시 읽은 양",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_reread)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_worked",
+      "zh-TW": "做了多久",
+      "en": "Time worked",
+      "ja": "作業時間",
+      "ko": "작업 시간",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_worked)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_when",
+      "zh-TW": "從什麼時候到什麼時候",
+      "en": "From when to when",
+      "ja": "いつからいつまで",
+      "ko": "언제부터 언제까지",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_when)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_unit",
+      "zh-TW": "單位是 token。一輪 = 叫它一次,到它停下來。",
+      "en": "Counted in tokens. One turn = from when it is told something until it stops.",
+      "ja": "単位はトークンです。1 回 = 指示を受けてから止まるまで。",
+      "ko": "단위는 토큰입니다. 한 차례 = 지시를 받고 멈출 때까지.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_unit)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_write",
+      "zh-TW": "{name}(寫)",
+      "en": "{name} (writes)",
+      "ja": "{name}(作成)",
+      "ko": "{name}(작성)",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_write)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_review",
+      "zh-TW": "{name}(審)",
+      "en": "{name} (reviews)",
+      "ja": "{name}(レビュー)",
+      "ko": "{name}(검토)",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_review)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_none",
+      "zh-TW": "沒有數字",
+      "en": "No number",
+      "ja": "数字なし",
+      "ko": "숫자 없음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_none)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_some_none",
+      "zh-TW": "其中 {n} 輪沒有數字",
+      "en": "{n} turn(s) have no number",
+      "ja": "うち {n} 回は数字なし",
+      "ko": "그중 {n}차례는 숫자 없음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_some_none)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_no_helpers",
+      "zh-TW": "其中 {n} 輪不含它叫的小幫手",
+      "en": "{n} turn(s) leave out the helpers it started",
+      "ja": "うち {n} 回は呼んだ補助 AI を含みません",
+      "ko": "그중 {n}차례는 부른 도우미 AI가 빠져 있음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_no_helpers)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_running",
+      "zh-TW": "{at} 到現在,還在做",
+      "en": "{at} until now, still working",
+      "ja": "{at} から今も作業中",
+      "ko": "{at}부터 지금도 작업 중",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_running)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_chart",
+      "zh-TW": "累計:寫出 + 新讀",
+      "en": "Running total: written + newly read",
+      "ja": "累計:書いた量 + 新しく読んだ量",
+      "ko": "누적: 쓴 양 + 새로 읽은 양",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_chart)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_keys",
+      "zh-TW": "移到線上,或按左右鍵,看每一輪。",
+      "en": "Point at a line, or press the left and right keys, to see each turn.",
+      "ja": "線に合わせるか左右キーで、1 回ごとの量が見られます。",
+      "ko": "선에 올리거나 좌우 키를 누르면 차례별로 볼 수 있습니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_keys)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_cut",
+      "zh-TW": "前面 {n} 輪沒有畫出來,它們的量已經算在線的起點",
+      "en": "The first {n} turn(s) are not drawn; what they used is in where each line starts",
+      "ja": "最初の {n} 回は描いていません。その分は線の始点に入っています",
+      "ko": "앞의 {n}차례는 그리지 않았으며, 그 양은 선의 시작점에 들어 있습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_cut)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_tip",
+      "zh-TW": "{name} · {at} · 這一輪 {one} · 累計 {all}",
+      "en": "{name} · {at} · this turn {one} · total {all}",
+      "ja": "{name} · {at} · この回 {one} · 累計 {all}",
+      "ko": "{name} · {at} · 이번 차례 {one} · 누적 {all}",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_tip)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_tip_none",
+      "zh-TW": "{name} · {at} · 這一輪沒有數字",
+      "en": "{name} · {at} · no number for this turn",
+      "ja": "{name} · {at} · この回は数字なし",
+      "ko": "{name} · {at} · 이번 차례는 숫자 없음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_tip_none)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_split",
+      "zh-TW": "這一輪同時做好幾項,平均分",
+      "en": "This turn worked on several items; split evenly",
+      "ja": "この回は複数の項目を作業したため、均等に分けています",
+      "ko": "이번 차례는 여러 항목을 함께 작업해 똑같이 나눴습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_split)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.u_stopped",
+      "zh-TW": "程式中途停了,沒有記到用量",
+      "en": "The program stopped midway; its use was not recorded",
+      "ja": "途中でプログラムが止まり、使用量は記録されていません",
+      "ko": "중간에 프로그램이 멈춰 사용량이 기록되지 않았습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.4 卡片最下面的用量:頁面字(u_stopped)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

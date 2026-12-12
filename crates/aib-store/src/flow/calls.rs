@@ -81,7 +81,7 @@ const CALL_SELECT: &str =
      FROM seat_calls c";
 
 /// The row is an `on` and its call's last one.
-const CALL_IS_ON: &str = "c.state = 'on' AND c.rowid = (
+pub(super) const CALL_IS_ON: &str = "c.state = 'on' AND c.rowid = (
     SELECT MAX(d.rowid) FROM seat_calls d
     WHERE d.seat = c.seat AND d.item = c.item AND d.act = c.act
       AND d.about IS c.about AND d.step IS c.step)";

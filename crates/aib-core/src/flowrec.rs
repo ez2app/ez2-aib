@@ -247,12 +247,15 @@ pub mod event {
     pub const NOTE_PUT: &str = "dev_flow.note.put";
     /// A note went with an answer to a seat (3.3.3): ids only.
     pub const NOTE_SENT: &str = "dev_flow.note.sent";
+    /// A seat's turn that worked the project ended and is counted (FLOW 3.3.4): the project's id
+    /// only; a page reads the card again.
+    pub const ROUND_ENDED: &str = "dev_flow.round.ended";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 44] = [
+    pub const ALL: [&str; 45] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -293,6 +296,7 @@ pub mod event {
         CELL_REPORTED,
         NOTE_PUT,
         NOTE_SENT,
+        ROUND_ENDED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

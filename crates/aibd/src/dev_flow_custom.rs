@@ -2449,7 +2449,7 @@ mod tests {
         assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
         let card = |id: &str| {
             let db: Opened = Ok(h.db.clone());
-            let got = crate::dev_flow_card::card_answer(true, db, &h.store, id);
+            let got = crate::dev_flow_card::card_answer(true, db, &h.store, id, &|_| None);
             got.expect("reason: no_card").1
         };
         let is = json!({ "cell": "ssl", "kind": KIND_CUSTOM, "name": "查 SSL 到期" });

@@ -2145,6 +2145,8 @@ impl Sessions {
                 };
                 let seat = rec.seat_id.clone().unwrap_or_default();
                 let codex = pipe.as_ref().and_then(|p| p.codex.clone());
+                // FLOW 3.3.4: what its turns take; a turn still on when its output ends is over
+                let usage = crate::dev_flow_usage::listen(self.store.clone(), &id, &seat);
                 Box::new(move |line: &[u8], cut: bool| match &codex {
                     None => {
                         // c44: Claude prints an init line of its own at each turn's start;
@@ -2158,6 +2160,8 @@ impl Sessions {
                         crate::dev_flow_summary::heard(&seat, line, cut);
                         // FLOW 乙段 2.5: a council's seat with no hands answers in its turn
                         crate::dev_flow_council::heard(&seat, line, cut);
+                        // before the turn is over: when it began is still known
+                        usage.line(line, cut, || turns.turn_of(&seat).map(|t| t.started_at));
                         if crate::turns::ends_turn(line, cut) {
                             // G13: the answer goes back to the conversation that called it
                             if !cut {
@@ -2507,6 +2511,9 @@ impl Sessions {
         let rec = e.rec.clone();
         if let Some(ended_seat) = rec.seat_id.as_deref() {
             crate::grants::seat_ended(ended_seat);
+        }
+        if stop.confirmed() {
+            crate::dev_flow_usage::session_gone(id, rec.ended_at.as_deref().unwrap_or_default());
         }
         let (kind, payload) = match rec.state {
             "exited" => (

@@ -502,8 +502,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(shown().includes(Z.m_not_here), 'reason: devflow_merge_never_here_not_shown');
       // r10b:按之前就說。等哪一項審過(點了打開它的單子)、沒人認的提交 ⇒ 不亮合回;只有沒記錄的 ⇒ 照亮,旁邊先說
       const lit = async (brings) => { await new Promise((res) => setImmediate(res)); px.more = more(true); if (brings) px.more.review.brings = brings; await px.loadProg(); return btns().some((x) => x.textContent === Z.m_merge); };
-      ok(!(await lit({ items: [{ item: 'dfi_1', n: 1 }, { item: 'dfi_gone', n: 1 }], nobody: [], rewritten: [], unmarked: { n: 0, commits: [] } })) && shown().includes('等「小提示 <i>」審過') && shown().includes(Z.m_waits_other) && !/dfi_gone/.test(shown()), 'reason: devflow_merge_wait_not_said_before_the_press');
-      ok(btns().some((x) => x.textContent === '等「小提示 <i>」審過'), 'reason: devflow_merge_wait_not_opened_from_here');
+      px.items = () => [{ id: 'dfi_1', name: '小提示 <i>' }, { id: 'dfi_w', name: '等的 <i>' }];
+      ok(!(await lit({ items: [{ item: 'dfi_w', n: 1 }, { item: 'dfi_gone', n: 1 }], nobody: [], rewritten: [], unmarked: { n: 0, commits: [] } })) && shown().includes('等「等的 <i>」審過') && shown().includes(Z.m_waits_other) && !/dfi_gone/.test(shown()), 'reason: devflow_merge_wait_not_said_before_the_press');
+      ok(btns().some((x) => x.textContent === '等「等的 <i>」審過'), 'reason: devflow_merge_wait_not_opened_from_here');
+      // 等的那一項自己已經可以合回:不說「等它審過」,說它那一版沒有這些提交、找誰補
+      ok(!(await lit({ items: [{ item: 'dfi_1', n: 1 }], nobody: [], rewritten: [] })) && btns().some((x) => x.textContent === Z.m_lacks.split('{name}').join('小提示 <i>')) && !shown().includes('」審過"'), 'reason: devflow_merge_waits_for_one_passed_already');
       ok(!(await lit({ items: [], nobody: [{ seat: 'seat_zz', n: 3 }], rewritten: [] })) && !shown().includes('seat_zz') && shown().includes(Z.m_loose.replace('{n}', '3')), 'reason: devflow_merge_lit_with_work_of_no_task');
       ok((await lit({ items: [], nobody: [], rewritten: [], unmarked: { n: 2, commits: ['abc1234567', 'def1234567'] } })) && shown().includes(Z.m_unseen.replace('{n}', '2')) && shown().includes('def1234567'), 'reason: devflow_merge_unseen_not_said_before_the_press');
       ok((await lit(null)) && !shown().includes(Z.m_unseen.slice(0, 5)), 'reason: devflow_merge_off_when_not_read');
@@ -764,7 +767,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       // 做完的都做完了還沒算完成:寫出是哪個小項目還沒有任務
       ok(texts(rowsShown()[0]).includes(W.tr_empty.replace('{names}', 'Not-yet-<b>')), 'reason: devflow_side_empty_small_item_not_named');
       // 指紋前就擋下的兩種:有自己的字,不寫「沒做成」
-      ok(sx.qWords({ code: 'item_deferred', status: 409 }) === W.q_deferred && sx.qWords({ code: 'already_skipped', status: 409 }) === W.q_deferred, 'reason: devflow_put_aside_has_no_words');
+      ok(sx.qWords({ code: 'item_deferred', status: 409 }) === W.q_deferred && sx.qWords({ code: 'already_skipped', status: 409 }) === W.q_skipped && W.q_skipped !== W.q_deferred, 'reason: devflow_put_aside_has_no_words');
       // 3.3.6:重新拆過以前提的,寫出來請重新提,沒有「同意」
       ok(oldRow && texts(oldRow).includes(W.q_state_old) && !all(oldRow, (x) => x.tag === 'button').length, 'reason: devflow_old_proposal_offered');
       const toggle = (r) => all(r, (x) => x.tag === 'button' && /dftg/.test(x.className))[0];
@@ -9025,7 +9028,9 @@ const shortcutChecks = (async () => {
     o.setAttribute = function (k, v) { this.attrs[k] = String(v); };
     o.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
     o.addEventListener = function (t, f) { this.on[t] = f; };
-    o.querySelectorAll = function () { return all(this, (x) => x.tag === 'button'); };
+    o.querySelectorAll = function (q) { return all(this, (x) => x.tag === 'button' || (q.includes('[tabindex="0"]') && x.attrs.tabindex === '0')); };
+    o.classList = { add: (k) => { o.className += ' ' + k; }, remove: (k) => { o.className = o.className.split(' ').filter((x) => x !== k).join(' '); } };
+    o.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
     return o;
   };
   const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids || []) all(k, f, out); return out; };
@@ -9033,15 +9038,16 @@ const shortcutChecks = (async () => {
   const tick = () => new Promise((res) => setImmediate(res));
   const mk = (lang) => {
     const c = { ids: {}, L: {}, gets: [], inits: [], hold: null, GET: {}, encodeURIComponent, names: { code: '寫程式' } };
-    c.document = { hidden: false, activeElement: null, getElementById: (id) => c.ids[id] || (c.ids[id] = c.seen(node())), createElement: (tag) => c.seen(node(tag)), addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); } };
+    c.document = { hidden: false, activeElement: null, getElementById: (id) => c.ids[id] || (c.ids[id] = c.seen(node())), createElement: (tag) => c.seen(node(tag)), createElementNS: (ns, tag) => c.seen(node(tag)), addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); } };
     c.seen = (o) => { o.focus = () => { c.document.activeElement = o; }; return o; };
     c.localStorage = { getItem: () => lang }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: lang };
     c.crypto = { randomUUID: () => 'key' + (++c.keys) }; c.keys = 0; c.posts = []; c.answers = [];
     c.fetch = async (u, i) => { if (i.method === 'POST') { c.posts.push(JSON.parse(i.body)); const a = c.answers.shift() || { status: 200, body: {} }; if (!a.status) throw new Error('offline'); return { ok: a.status === 200, status: a.status, json: async () => a.body }; } c.gets.push(u); c.inits.push(i); const got = c.GET[u.replace(/\?.*/, '')], b = typeof got === 'function' ? got(u) : got, r = { ok: !!b, status: b ? 200 : 404, json: async () => JSON.parse(JSON.stringify(b || {})) }; if (c.hold) await c.hold(u, i); return r; };
     c.AbortController = AbortController;
+    c.looks = []; c.IntersectionObserver = class { constructor(f) { this.f = f; c.looks.push(this); } observe(x) { this.x = x; } disconnect() { this.off = true; } };
     c.fire = (t, detail) => { for (const f of c.L[t] || []) f({ detail }); };
     c.opened = [];
-    c.help = { cell: (x) => x.name || c.names[x.kind || x.cell] || '其他步驟', at: (t) => 'at ' + t, dur: (ms) => ms / 60000 + ' 分', brand: (a) => ({ claude: 'Claude' }[a.brand] || '未知品牌'), dot: (d) => 'dot ' + d, dotClass: (d) => String(d), book: (b) => 'book ' + b.id, open: (r) => c.opened.push(r.id) };
+    c.help = { cell: (x) => x.name || c.names[x.kind || x.cell] || '其他步驟', at: (t) => 'at ' + t, short: (t) => 's ' + t, dur: (ms) => ms / 60000 + ' 分', brand: (a) => ({ claude: 'Claude' }[a.brand] || '未知品牌'), dot: (d) => 'dot ' + d, dotClass: (d) => String(d), book: (b) => 'book ' + b.id, open: (r) => c.opened.push(r.id) };
     c.open = (id) => c.fire('dfw:card', { id, project: 'dfp_1', help: c.help });
     vm.createContext(c); vm.runInContext(js, c);
     return c;
@@ -9177,6 +9183,64 @@ const shortcutChecks = (async () => {
       ok(s.includes(L[l].ask) && s.includes(L[l].stations) && !/undefined|\{\w+\}/.test(s), 'reason: card_language ' + l + ' ' + s);
     }
   })());
+  // 3.3.4 每個 AI 用了多少(做法 r1–r5):表就是曲線的文字版;重讀只在表裡;沒有數字寫沒有,不寫 0;四處名字一樣;線的最後一點 = 表裡的寫出 + 新讀
+  lateChecks.push((async () => {
+    const iso = (m) => new Date(Date.UTC(2026, 11, 12, 9, m)).toISOString();
+    const turn = (seat, role, a, z, output, more) => Object.assign({ seat, role, state: 'ended', cells: ['code'], start_at: iso(a), end_at: iso(z), why: 'done' }, output === null ? {} : { output, fresh: 1, reread: 900000, helpers: true }, more || {});
+    const seats = [
+      { seat: 'seat_a1', brand: 'claude', role: 'write', output: 30, fresh: 3, reread: 2700000, start_at: iso(0), running: true, rounds: 4, unknown: 1, no_helpers: 2, before: 5, worked_ms: 120000 },
+      { seat: 'seat_b1', brand: 'claude', role: 'review', n: 1, output: 7, fresh: 1, reread: 900000, start_at: iso(20), end_at: iso(30), rounds: 1 },
+      { seat: 'seat_a1', brand: 'claude', role: 'review', n: 2, output: 9, fresh: 1, reread: 900000, start_at: iso(40), end_at: iso(45), rounds: 1 },
+      { seat: 'seat_c1', brand: 'codex', role: 'review', start_at: iso(50), rounds: 0 }];
+    const rounds = [turn('seat_a1', 'write', 5, 10, 10), turn('seat_a1', 'write', 10, 15, null, { why: 'stopped' }), turn('seat_b1', 'review', 20, 30, 7), turn('seat_a1', 'write', 16, 35, 16, { split: true }), turn('seat_a1', 'review', 40, 45, 9), { seat: 'seat_a1', role: 'write', state: 'running', start_at: iso(46) }];
+    const of = (usage) => Object.assign({}, card, { usage });
+    const c = mk('zh-TW'), body = c.document.getElementById('dfCdBody');
+    Object.assign(c.GET, { [U + 'dfi_1/card']: of({ seats, rounds, cut: 1 }), [U + 'dfi_1/timeline']: timeline });
+    c.help.brand = (a) => ({ claude: 'Claude', codex: 'Codex' }[a.brand] || '未知品牌');
+    c.open('dfi_1'); for (let i = 0; i < 4; i++) await tick();
+    const pick = (tag, cls) => all(body, (x) => x.tag === tag && (!cls || (' ' + (x.attrs.class || x.className) + ' ').includes(' ' + cls + ' ')));
+    const names = ['Claude(寫)', 'Claude(審) 1', 'Claude(審) 2', 'Codex(審)'];
+    const rows = pick('tr').map((x) => x.kids.map((k) => texts(k).trim()).join('|'));
+    ok(rows[1] === names[0] + '|30|3|270萬|2 分|' + W.u_running.replace('{at}', 's ' + iso(0)), 'reason: usage_row ' + rows[1]);
+    ok(rows[2] === W.u_some_none.replace('{n}', '1') + ' · ' + W.u_no_helpers.replace('{n}', '2'), 'reason: usage_what_is_left_out_not_said ' + rows[2]);
+    ok(rows[3].startsWith(names[1] + '|') && rows[3].endsWith('|s ' + iso(20) + ' – s ' + iso(30)) && rows[4].startsWith(names[2] + '|'), 'reason: usage_alike_not_told_apart ' + rows[3]);
+    ok(rows[5] === names[3] + '|' + W.u_none + '||s ' + iso(50) && rows.length === 6, 'reason: usage_none_as_zero ' + rows[5]);
+    // 用量在紀錄上面
+    const heads = pick('h3').map((x) => x.textContent); ok(heads.indexOf(W.u_head) === heads.indexOf(W.line) - 1, 'reason: usage_not_at_the_bottom ' + heads.join());
+    const box = () => pick('div', 'dfcdgb')[0], say = () => box().kids[2].textContent;
+    const tops = () => pick('text', 'ax').map((x) => x.textContent), ends = () => pick('circle', 'end').map((x) => x.attrs.cy), key = (k) => { let used = false; box().on.keydown({ key: k, preventDefault() { used = true; } }); return used; };
+    ok(pick('path', 'run').length === 3 && pick('text', 'nm').map((x) => x.textContent).sort().join() === names.slice(0, 3).sort().join(), 'reason: usage_lines_or_names');
+    ok(tops()[2] === '33' && !texts(box()).includes('萬'), 'reason: usage_axis_has_what_is_read_again ' + tops().join());
+    ok(ends()[0] === '12' || ends()[0] === String(12), 'reason: usage_line_ends_off_its_total ' + ends().join());
+    ok(texts(box()).includes(W.u_cut.replace('{n}', '1')), 'reason: usage_cut_not_said');
+    // 左右鍵:一輪一輪讀;沒有數字的那一輪寫沒有,停掉的、平均分的也寫
+    ok(key('Home') && say() === W.u_tip.replace('{name}', names[0]).replace('{at}', 's ' + iso(10)).replace('{one}', '11').replace('{all}', '16'), 'reason: usage_turn_not_read ' + say());
+    key('ArrowRight'); ok(say() === W.u_tip_none.replace('{name}', names[0]).replace('{at}', 's ' + iso(15)) + ' · ' + W.u_stopped, 'reason: usage_turn_with_no_number ' + say());
+    key('ArrowRight'); ok(say().startsWith(names[1] + ' · '), 'reason: usage_order'); key('ArrowRight'); ok(say().endsWith(W.u_split), 'reason: usage_split_not_said ' + say());
+    key('End'); ok(say().startsWith(names[2] + ' · ') && !key('Tab'), 'reason: usage_takes_every_key');
+    // 看到才畫、只畫一次;重讀只換數字,停在哪一輪與焦點都還在
+    ok(c.looks.length === 1 && c.looks[0].x === box() && box().className.includes('uwait'), 'reason: usage_drawn_before_it_is_seen');
+    c.document.hidden = true; c.looks[0].f([{ isIntersecting: true }]); ok(box().className.includes('uwait'), 'reason: usage_drawn_while_hidden'); c.document.hidden = false;
+    c.looks[0].f([{ isIntersecting: true }]); ok(box().className.includes('ugo') && !box().className.includes('uwait') && c.looks[0].off, 'reason: usage_not_drawn_when_seen');
+    box().focus(); key('Home'); const was = say();
+    c.GET[U + 'dfi_1/card'] = of({ seats: seats.map((x, i) => (i ? x : Object.assign({}, x, { output: 41, fresh: 4 }))), rounds: rounds.slice(0, 5).concat([turn('seat_a1', 'write', 46, 60, 11)]), cut: 1 });
+    c.fire('dfw:event', 'data: {"type":"dev_flow.round.ended","project_id":"dfp_1"}'); for (let i = 0; i < 4; i++) await tick();
+    ok(tops()[2] === '45' && say() === was && c.document.activeElement === box(), 'reason: usage_place_lost_on_a_new_read ' + tops().join() + say());
+    ok(!/uwait|ugo/.test(box().className) && c.looks.length === 1, 'reason: usage_drawn_again');
+    // Tab 進得了圖:從最後一顆往前到得了(它在卡片的圈裡)
+    ok(c.ids.dfCdBody.querySelectorAll(js.match(/\$\('dfCdBody'\)\.querySelectorAll\('([^']+)'\)/)[1]).includes(box()), 'reason: usage_not_in_the_tab_ring');
+    ok(!/seat_|undefined|NaN|\{\w+\}/.test(texts(body)), 'reason: usage_shows_an_id ' + texts(body));
+    // 一個 AI:沒有顏色的記號;少於兩輪有數字:沒有圖;沒有用量:沒有這一段
+    const show = async (u) => { c.GET[U + 'dfi_1/card'] = u ? of(u) : card; c.fire('dfw:again'); for (let i = 0; i < 4; i++) await tick(); };
+    await show({ seats: [seats[0]], rounds: rounds.slice(0, 2) }); ok(!box() && !pick('i', 'dfcdc').length && texts(body).includes(W.u_head), 'reason: usage_line_of_one_turn');
+    await show(null); ok(!texts(body).includes(W.u_head), 'reason: usage_part_with_nothing');
+    for (const l of ['en', 'ja', 'ko']) {
+      const x = mk(l); Object.assign(x.GET, { [U + 'dfi_1/card']: of({ seats, rounds, cut: 1 }), [U + 'dfi_1/timeline']: timeline }); x.open('dfi_1'); for (let i = 0; i < 4; i++) await tick(); const t = texts(x.ids.dfCdBody);
+      ok(t.includes(L[l].u_head) && t.includes(L[l].u_none) && t.includes(L[l].u_chart) && !/undefined|\{\w+\}/.test(t), 'reason: usage_language ' + l + ' ' + t);
+    }
+  })());
+  // 看的時候有人要少動:直接是畫好的
+  ok(/@media \(prefers-reduced-motion:reduce\)\{\n {2}\.dfcdgb\.uwait \.run,\.dfcdgb\.ugo \.run\{animation:none;stroke-dasharray:none;stroke-dashoffset:0\}/.test(css), 'reason: usage_moves_when_asked_not_to');
 }
 // 15k-2. FLOW 2.4 流程檔打不開要讓人看到(ws.js,做法 r3 §2;R2、R15、R22、R23):dev_flow_file 是 unreadable 才有頂上那一條,沒有關閉鈕;
 //        ok 或舊版沒有這一欄 ⇒ 沒有;四語同 GLOSSARY;事件來了、串流又接上才重讀版本,不輪詢

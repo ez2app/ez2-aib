@@ -139,6 +139,10 @@ kp "if (Array.isArray(r.empty) && r.empty.length) li" "if (false) li"
 kp "item_deferred: 'q_deferred', " ""
 # FLY29 the list of progress has what is put aside above it
 kp "if (c.task === true && !c.put_aside) out.push(c);" "if (c.task === true && !c.skip_at) out.push(c);"
+# FLY31 a small item skipped is told to be brought back, which nothing does
+kp "already_skipped: 'q_skipped', " "already_skipped: 'q_deferred', "
+# FLY32 the wait for a task that has passed already is said as a wait
+kp "r && r.lit === true ? W.m_lacks : W.m_waits" "W.m_waits"
 # FLY20 the card names the layer by the level of a broken-down tree
 python3 -I scripts/knife.py apps/web/dist/dev-flow-card.js \
    "has(LV, c.layer) ? W[LV[c.layer]] : ''" "W.lv_minor" \
