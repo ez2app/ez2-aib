@@ -11911,6 +11911,17 @@
       "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
     },
     {
+      "key": "ui.devflow.shell.k_assign_tester",
+      "zh-TW": "還沒選測的 AI,要選一位",
+      "en": "Choose an AI to test it",
+      "ja": "テストする AI を選んでください",
+      "ko": "테스트할 AI를 고르세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
       "key": "ui.devflow.shell.k_put_aside",
       "zh-TW": "先不做,但還佔著那位 AI",
       "en": "Set to not now, but it still holds its AI",
@@ -12334,6 +12345,17 @@
       "en": "Waiting for another AI to review",
       "ja": "ほかの AI のレビュー待ち",
       "ko": "다른 AI의 검토를 기다리는 중",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.w_tester",
+      "zh-TW": "等測的 AI",
+      "en": "Waiting for the AI that tests it",
+      "ja": "テストする AI を待っています",
+      "ko": "테스트할 AI를 기다립니다",
       "source": "9ad07",
       "date": "2026-12-13",
       "status": "pending_andy",

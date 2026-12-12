@@ -9953,7 +9953,7 @@ const shortcutChecks = (async () => {
   const nowRs = read('crates/aibd/src/dev_flow_now.rs'), all = (src, re) => Array.from(src.matchAll(re)).map((m) => m[1]);
   const whys = all(nowRs, /\bWhy::\w+ => "(\w+)"/g), waitsAre = all(nowRs, /\bWaits::\w+(?:\(_\))? => "(\w+)"/g), states = all(read('crates/aibd/src/dev_flow_resume.rs'), /\bTaskState::\w+ => "(\w+)"/g);
   const noWord = [...whys.filter((k) => !('k_' + k in W) && !('y_' + k in SW)), ...waitsAre.filter((k) => !['nothing', 'person'].includes(k) && !('w_' + k in SW)), ...states.filter((k) => !['idle', 'unknown'].includes(k) && !('s_' + k in SW)), ...['claim', 'done', 'review', 'cell_report', 'lookback'].filter((k) => !('d_' + k in SW))];
-  ok(whys.length > 10 && waitsAre.length === 5 && states.length === 8 && !noWord.length, 'reason: seats_code_with_no_word ' + noWord.join());
+  ok(whys.length > 10 && waitsAre.length === 6 && states.length === 8 && !noWord.length, 'reason: seats_code_with_no_word ' + noWord.join());
   ok(main.includes("document.addEventListener('dfw:open-card', (ev) => { const id = ev.detail && ev.detail.id, it = items().find((i) => i.id === id); if (it) openCard(it); });") && main.includes('window.dfHelp = HELP;'), 'reason: seats_row_opens_no_card');
   ok(/@media \(max-width:1023px\)\{\n {2}\.dfrow\.dfse\{grid-template-columns:minmax\(0,1fr\)\}/.test(css), 'reason: seats_not_cards_when_narrow');
   lateChecks.push((async () => {
