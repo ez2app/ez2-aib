@@ -9,44 +9,42 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 kn() { python3 -I scripts/knife.py "crates/$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p "${5:-aibd}" --locked --lib "$4"; }
 # each calls knife.py itself: CI's knife-anchors does not see a knife behind two functions
+# and names its test in full: the contract (aib-xtask knife-spec) reads no variable but $1..$9
 tw() { python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
 ag() { python3 -I scripts/knife.py crates/aibd/src/agy_wire.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
-LIST=agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
-ENDS=turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
-LATE=turn_wire::tests::a_turn_that_does_not_end_is_stopped_at_its_limit
 # TT1 timers are on agy's list
-ag $'    "ask_question",\n    "read_file",' $'    "ask_question",\n    "schedule",\n    "read_file",' "$LIST"
+ag $'    "ask_question",\n    "read_file",' $'    "ask_question",\n    "schedule",\n    "read_file",' agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 # TT2 swarm is on agy's list
-ag $'    "ask_question",\n    "read_file",' $'    "ask_question",\n    "swarm",\n    "read_file",' "$LIST"
+ag $'    "ask_question",\n    "read_file",' $'    "ask_question",\n    "swarm",\n    "read_file",' agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 # TT3 a worker's step is told by its tool's name alone
 ag '            Some(n) => format!("{kind}: {n}"),' \
-   '            Some(n) => n.to_owned(),' "$LIST"
+   '            Some(n) => n.to_owned(),' agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 # TT4 a step of an unknown kind with no name is passed over
 ag '            None => kind.to_owned(),' \
-   '            None => return None,' "$LIST"
+   '            None => return None,' agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 # TT5 a tool the settings must refuse came back done, and the turn goes on
 ag '        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("DONE") => {' \
-   '        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("NEVER") => {' "$LIST"
+   '        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("NEVER") => {' agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 # TT6 the turn's lines are not looked at for tools
 tw '            if let Some(tool) = tool_unlisted(tools, used, &line) {' \
-   '            if let Some(tool) = tool_unlisted(tools, used, &line).filter(|_| false) {' "$ENDS"
+   '            if let Some(tool) = tool_unlisted(tools, used, &line).filter(|_| false) {' turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
 # TT7 the list is turned round: the listed tool ends the turn
 tw '    (!tools.contains(&tool.as_str())).then(|| {' \
-   '    (tools.contains(&tool.as_str())).then(|| {' "$ENDS"
+   '    (tools.contains(&tool.as_str())).then(|| {' turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
 # TT8 the turn has no limit
 tw '        let end = Instant::now().checked_add(limit);' \
-   '        let end = Instant::now().checked_add(limit + Duration::from_secs(20));' "$LATE"
+   '        let end = Instant::now().checked_add(limit + Duration::from_secs(20));' turn_wire::tests::a_turn_that_does_not_end_is_stopped_at_its_limit
 # TT9 a turn cut at its limit does not say so
 tw '            write_line(out_w, &stopped_line(&why, WHY_TIME, ms_since(began)));' \
-   '            write_line(out_w, &stopped_line(&why, "", ms_since(began)));' "$LATE"
+   '            write_line(out_w, &stopped_line(&why, "", ms_since(began)));' turn_wire::tests::a_turn_that_does_not_end_is_stopped_at_its_limit
 # TT10 nothing is cleared after a turn
 tw '                if let Some(said) = brand.clear_after_turn(&env, gone) {' \
-   '                if let Some(said) = brand.clear_after_turn(&env, gone && false) {' "$ENDS"
+   '                if let Some(said) = brand.clear_after_turn(&env, gone && false) {' turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
 # TT17 it is cleared while something of the turn still runs
 tw '            self.alive.store(true, Ordering::SeqCst);' \
-   '            self.alive.store(false, Ordering::SeqCst);' "$ENDS"
+   '            self.alive.store(false, Ordering::SeqCst);' turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
 # TT11 another conversation's copies are removed with this one's
 ag '        && std::fs::remove_dir_all(&dir).is_ok()' \
    '        && std::fs::remove_dir_all(&trees).is_ok()' \
@@ -72,25 +70,25 @@ kn aib-seatopen/src/pipe.rs $'    ("--print-timeout", Some("9m30s")),\n' '' pipe
 # EF (afb95 REVIEW-agy-1529-empty-folder): an agy seat's turns run in an empty folder aibd made,
 # never in the project; a folder that does not pass, and the turn does not run
 case "$(uname -s)" in Darwin | Linux)
-ef() { python3 -I scripts/knife.py crates/aibd/src/agy_folder.rs "$1" "$2" --expect-fail "agy_folder::tests::$3" \
-        -- cargo test -p aibd --locked --lib "agy_folder::tests::$3"; }
+ef() { python3 -I scripts/knife.py crates/aibd/src/agy_folder.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3"; }
 # EF1 something in it
 ef '    if inside.next().is_some() {' '    if inside.next().is_some() && false {' \
-   a_folder_with_something_in_it_is_not_run_in
+   agy_folder::tests::a_folder_with_something_in_it_is_not_run_in
 # EF2 a link in its place (the link's own check and the whole path's)
 ef '        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}' \
-   '        Ok(m) if m.is_dir() || m.file_type().is_symlink() => return Ok(()),' a_link_is_not_run_in
+   '        Ok(m) if m.is_dir() || m.file_type().is_symlink() => return Ok(()),' agy_folder::tests::a_link_is_not_run_in
 # EF3 behind a link
 ef '    if std::fs::canonicalize(dir).ok().as_deref() != Some(dir) {' \
-   '    if std::fs::canonicalize(dir).is_err() {' a_folder_behind_a_link_is_not_run_in
+   '    if std::fs::canonicalize(dir).is_err() {' agy_folder::tests::a_folder_behind_a_link_is_not_run_in
 # EF4 a .git above
 ef '        for mark in [".git", ".agents"] {' '        for mark in [".agents"] {' \
-   a_git_above_it_is_refused_and_the_next_place_used
+   agy_folder::tests::a_git_above_it_is_refused_and_the_next_place_used
 # EF5 a .agents above
 ef '        for mark in [".git", ".agents"] {' '        for mark in [".git"] {' \
-   an_agents_above_it_is_refused_and_the_next_place_used
+   agy_folder::tests::an_agents_above_it_is_refused_and_the_next_place_used
 # EF6 a folder that is not aibd's
-ef '    if !is_ours(dir) {' '    if !is_ours(dir) && false {' a_project_folder_is_never_run_in
+ef '    if !is_ours(dir) {' '    if !is_ours(dir) && false {' agy_folder::tests::a_project_folder_is_never_run_in
 # EF7 the turn's check does not look at the folder
 kn aibd/src/sessions.rs '    let folder = || crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"));' \
    '    let folder = || crate::agy_folder::ready(&here).or(Ok::<(), String>(()));' \
@@ -112,16 +110,16 @@ tw '            Ok(Msg::Late) | Err(_) => break,' \
    $'            Ok(Msg::Late) => continue,\n            Err(_) => break,' \
    turn_wire::tests::a_turn_past_its_limit_ends_with_its_output_still_open
 # TT21 a line of a kind not measured is passed over (afb95 L3)
-ag '    if !EVENTS.contains(&event) {' '    if !EVENTS.contains(&event) && false {' "$LIST"
+ag '    if !EVENTS.contains(&event) {' '    if !EVENTS.contains(&event) && false {' agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 # TT22 a copy is removed while a program of the turn may still run (afb95 L2)
 ag $'    if gone\n        &&' $'    if (gone || true)\n        &&' agy_wire::tests::only_this_conversations_copies_are_removed
 # TT23 a copy that stays is not told
 ag $'    tracing::warn!(\n        "agy' $'    if dir.exists() {\n        return None;\n    }\n    tracing::warn!(\n        "agy' agy_wire::tests::only_this_conversations_copies_are_removed
 case "$(uname -s)" in Darwin | Linux)
 # EF10 what an aibd that died left stays
-ef $'        .filter(|d| {\n            let dir' $'        .filter(|d| !d.exists())\n        .filter(|d| {\n            let dir' a_seats_folder_is_empty_its_own_and_the_owners_only
+ef $'        .filter(|d| {\n            let dir' $'        .filter(|d| !d.exists())\n        .filter(|d| {\n            let dir' agy_folder::tests::a_seats_folder_is_empty_its_own_and_the_owners_only
 # EF11 what is already at the name is taken for the new folder
-ef $'    std::fs::create_dir(dir)\n        .and_then' $'    std::fs::create_dir_all(dir)\n        .and_then' what_is_already_there_is_not_taken_for_a_new_folder
+ef $'    std::fs::create_dir(dir)\n        .and_then' $'    std::fs::create_dir_all(dir)\n        .and_then' agy_folder::tests::what_is_already_there_is_not_taken_for_a_new_folder
 ;; esac
 # TT19 the reader does not stop it at the line
 tw '            stop_active(&reader_st, this);' \
@@ -144,7 +142,7 @@ kn aibd/src/sessions.rs $'(agy_plugins)"))?;\n    // last, right before the prog
 ;; esac
 # TT26 a stop that could not say the programs are gone counts as gone (afb95 r2 L2)
 tw '        if !s.releases_slot() {' \
-   '        if matches!(s.status, StopStatus::TreeNotClean) || !s.survivors.is_empty() {' "$ENDS"
+   '        if matches!(s.status, StopStatus::TreeNotClean) || !s.survivors.is_empty() {' turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
 # TT27 the reader of a turn that is over stops the turn that runs now (aeb5c r2 L1)
 tw '    if st.turn.load(Ordering::SeqCst) != turn {' \
    '    if st.turn.load(Ordering::SeqCst) < turn {' \
