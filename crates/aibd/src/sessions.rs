@@ -1482,7 +1482,7 @@ impl Sessions {
     /// S89-input: write `line` to the stdin of `seat_id`'s running session, waiting at most
     /// [`INPUT_WAIT`] (call it off the async runtime). Where it went, or why nothing was.
     pub fn write_input(&self, seat_id: &str, line: &[u8]) -> Result<Written, InputError> {
-        self.write_input_within(seat_id, line, INPUT_WAIT)
+        self.write_input_within(seat_id, line, INPUT_WAIT, None)
     }
 
     /// N-workspace: [`Sessions::write_input`] for a message another seat sends: refused with
@@ -1492,10 +1492,21 @@ impl Sessions {
         seat_id: &str,
         line: &[u8],
     ) -> Result<Written, InputError> {
+        self.write_input_alone(seat_id, line, &|| {})
+    }
+
+    /// [`Sessions::write_input_between_turns`]; `begun` is called once its turn is begun and
+    /// before it is written ([`crate::turns::Turns::begins`]).
+    pub fn write_input_alone(
+        &self,
+        seat_id: &str,
+        line: &[u8],
+        begun: &dyn Fn(),
+    ) -> Result<Written, InputError> {
         if self.turns.in_turn(seat_id) {
             return Err(InputError::InTurn);
         }
-        self.write_input(seat_id, line)
+        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun))
     }
 
     /// S89-live-2: the persona card a codex seat's session hands over in thread/start, set by
@@ -1568,6 +1579,7 @@ impl Sessions {
         seat_id: &str,
         line: &[u8],
         wait: Duration,
+        alone: Option<&dyn Fn()>,
     ) -> Result<Written, InputError> {
         use std::io::Write as _;
         use std::sync::atomic::Ordering::SeqCst;
@@ -1625,8 +1637,12 @@ impl Sessions {
         };
         // The turn begins before the write: a provider can answer (and its turn end be read)
         // before this thread wakes, and a began after that would leave the seat in a turn it
-        // already ended. A write that fails takes it back.
-        self.turns.began(seat_id);
+        // already ended. A write that fails takes it back. Looked at again in the same step: a
+        // person's text may have begun one since (afb95 int8 L1).
+        if !self.turns.begins(seat_id, alone) {
+            pipe.busy.store(false, SeqCst);
+            return Err(InputError::InTurn);
+        }
         let done = Arc::new((Mutex::new(0u64), std::sync::Condvar::new()));
         let result: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
         let (p2, d2, r2) = (pipe.clone(), done.clone(), result.clone());

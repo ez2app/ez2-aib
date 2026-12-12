@@ -1453,6 +1453,11 @@ mod at {
         let into = bin.down(name).map_err(|_| WHY_MOVE_FAILED)?;
         if let Err(e) = into.take(&f, dir, last, OsStr::new("moved")) {
             tracing::warn!(error = %e, "dev-flow: a file not moved to the trash");
+            if std::fs::symlink_metadata(made.join("moved")).is_ok() {
+                // it could not be given its place back: the record says whose it is (afb95 int8 N1)
+                let _ = std::fs::write(made.join("item.json"), format!("{record}\n"));
+                return Err(WHY_MOVE_FAILED);
+            }
             drop(into);
             let _ = std::fs::remove_dir(&made);
             return Err(match e.kind() {

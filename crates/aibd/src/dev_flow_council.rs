@@ -2511,8 +2511,8 @@ struct Heard {
     seat: String,
     council: String,
     part: Part,
-    /// Its note was written to the seat between turns ([`written`]): the turn under way is its
-    /// answer. Until then nothing the seat says is (18992 2.5 M1: a seat in another turn, not
+    /// Its note begins the seat's turn ([`begun`]): the turn under way is its answer. Until
+    /// then nothing the seat says is (18992 2.5 M1: a seat in another turn, not
     /// running, or with older letters before this one).
     began: bool,
     said: String,
@@ -2559,14 +2559,28 @@ pub fn waits_on(send_key: &str) -> bool {
     WAITERS.load(Ordering::Relaxed) != 0 && waiting().contains_key(send_key)
 }
 
-/// The note sent under `send_key` was written to its seat between turns: the turn it begins is
-/// the answer.
-pub fn written(send_key: &str) {
+/// The note sent under `send_key` begins a turn of its own ([`crate::turns::Turns::begins`]) and
+/// is about to be written: that turn is the answer. Said before the write: a seat may answer, and
+/// its turn end, before the writer wakes (afb95 int8 L1).
+pub fn begun(send_key: &str) {
     if WAITERS.load(Ordering::Relaxed) == 0 {
         return;
     }
     if let Some(h) = waiting().get_mut(send_key) {
         h.began = true;
+    }
+}
+
+/// The note's write came back. Not written in time, or not at all: what the seat says next is
+/// not its answer, and it is waited for as before. An answer already taken stays taken.
+pub fn written(send_key: &str, whole: bool) {
+    if whole || WAITERS.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    if let Some(h) = waiting().get_mut(send_key) {
+        h.began = false;
+        h.said.clear();
+        h.over = false;
     }
 }
 
@@ -4086,7 +4100,7 @@ mod tests {
         assert!(waits_on(&key));
         heard(seat, line.as_bytes(), false);
         assert!(turn_of(seat).is_none(), "reason: another_turn_taken");
-        written(&key);
+        begun(&key);
         heard(seat, line.as_bytes(), false);
         let h = turn_of(seat).expect("reason: its_turn_not_taken");
         assert_eq!((h.council.as_str(), h.said.as_str()), (council, "可以"));
@@ -4100,7 +4114,7 @@ mod tests {
         let (seat, a, b) = ("seat_dcn23", "dfcn_dcn23a", "dfcn_dcn23b");
         wait_for(seat, a, Part::Member);
         wait_for(seat, b, Part::Member);
-        written(&call_key(b, seat, Part::Member));
+        begun(&call_key(b, seat, Part::Member));
         let h = turn_of(seat).expect("b's turn");
         assert_eq!(h.council, b, "reason: the_other_councils_turn");
         wait_for(seat, b, Part::Member);
@@ -4112,24 +4126,92 @@ mod tests {
         stop_waiting(b, seat, Part::Member);
     }
 
-    // DCN-25 (18992 2.5 M1) where a note is written: the answer's turn begins only when it was
-    // written between turns and in time; a queued one goes alone (the source's order: a seat's
-    // pipe is not stood in for here)
+    /// What a seat says in one turn, and that turn's end, as the reader of its output does it.
+    fn a_turn(turns: &crate::turns::Turns, seat: &str, words: &str) -> Option<String> {
+        let line = json!({ "type": "assistant",
+            "message": { "content": [{ "type": "text", "text": words }] } });
+        heard(seat, line.to_string().as_bytes(), false);
+        let h = turn_of(seat);
+        turns.ended(seat);
+        h.map(|h| h.said)
+    }
+
+    // DCN-26 (afb95 int8 L1) the seat answers and its turn ends before the write comes back: that
+    // turn is the answer, and the next one (a person's) is not
+    #[test]
+    fn a_turn_over_before_the_write_returns_is_the_answer() {
+        let (seat, council) = ("seat_dcn26", "dfcn_dcn26");
+        let key = call_key(council, seat, Part::Member);
+        let turns = crate::turns::Turns::default();
+        wait_for(seat, council, Part::Member);
+        assert!(turns.begins(seat, Some(&|| begun(&key))));
+        let said = a_turn(&turns, seat, "可以");
+        assert_eq!(said.as_deref(), Some("可以"), "reason: answer_missed");
+        written(&key, true);
+        turns.began(seat);
+        assert_eq!(
+            a_turn(&turns, seat, "別的事"),
+            None,
+            "reason: next_turn_taken"
+        );
+    }
+
+    // DCN-27 (afb95 int8 L1) a person's text begins the turn first: the note is not written, that
+    // turn is not its answer, and the note's own turn later is
+    #[test]
+    fn a_persons_text_that_came_first_is_not_the_answer() {
+        let (seat, council) = ("seat_dcn27", "dfcn_dcn27");
+        let key = call_key(council, seat, Part::Member);
+        let turns = crate::turns::Turns::default();
+        wait_for(seat, council, Part::Member);
+        turns.began(seat);
+        let taken = turns.begins(seat, Some(&|| begun(&key)));
+        let said = a_turn(&turns, seat, "人問的");
+        assert_eq!(said, None, "reason: a_persons_turn_taken");
+        assert!(!taken, "reason: written_into_a_turn");
+        written(&key, false);
+        assert!(waits_on(&key), "reason: no_longer_waited_for");
+        assert!(turns.begins(seat, Some(&|| begun(&key))));
+        assert_eq!(a_turn(&turns, seat, "可以").as_deref(), Some("可以"));
+    }
+
+    // DCN-28 (afb95 int8 L1) a note whose write failed or ran late is not answered by what the
+    // seat says next; the words of the turn it had begun are dropped with it
+    #[test]
+    fn a_note_not_written_in_time_is_not_answered_yet() {
+        let (seat, council) = ("seat_dcn28", "dfcn_dcn28");
+        let key = call_key(council, seat, Part::Member);
+        let turns = crate::turns::Turns::default();
+        wait_for(seat, council, Part::Member);
+        assert!(turns.begins(seat, Some(&|| begun(&key))));
+        let line = json!({ "type": "assistant",
+            "message": { "content": [{ "type": "text", "text": "半" }] } });
+        heard(seat, line.to_string().as_bytes(), false);
+        written(&key, false);
+        turns.ended(seat);
+        turns.began(seat);
+        assert_eq!(a_turn(&turns, seat, "別的事"), None, "reason: taken_late");
+        assert!(turns.begins(seat, Some(&|| begun(&key))));
+        let said = a_turn(&turns, seat, "可以");
+        assert_eq!(said.as_deref(), Some("可以"), "reason: old_words_kept");
+    }
+
+    // DCN-25 (18992 2.5 M1) where a note is written, both ways in say it as DCN-26 to DCN-28 do,
+    // and a queued one goes alone (the source's order: a seat's pipe is not stood in for here)
     #[test]
     fn a_councils_note_is_written_alone_and_between_turns() {
+        const SAYS: &str =
+            ".write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));";
         let src = include_str!("seat_send.rs");
         let of = |from: &str| {
             let f = &src[src.find(from).expect("fn")..];
             &f[..f.find("\n}\n").expect("end")]
         };
         let send = of("async fn voice_send(");
-        assert!(
-            send.contains("if !w.late {\n                crate::dev_flow_council::written(send_key);"),
-            "reason: sent_note_not_said"
-        );
+        assert!(send.contains(SAYS), "reason: sent_note_not_said");
         let again = of("pub async fn redeliver(");
         assert!(
-            again.contains("if alone {\n                s.write_input_between_turns(&t, &line)"),
+            again.contains(SAYS) && again.contains("flow_key.filter(|_| alone)"),
             "reason: queued_note_in_a_turn"
         );
         assert!(

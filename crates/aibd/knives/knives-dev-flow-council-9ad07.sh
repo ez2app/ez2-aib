@@ -14,6 +14,8 @@ kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_council.rs "$1" "$2"
          -- cargo test -p aibd --locked --lib dev_flow_council::tests::; }
 kn() { python3 -I scripts/knife.py crates/aibd/src/seat_send.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_council::tests::; }
+kt() { python3 -I scripts/knife.py crates/aibd/src/turns.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_council::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
@@ -196,9 +198,22 @@ kc '    g.remove(&call_key(council, seat, part));' \
    '    g.retain(|k, h| h.seat != seat && *k != call_key(council, seat, part));' \
    two_councils_on_one_seat_do_not_mix
 # DCN43 (DCN-25, 18992 2.5 M1) a queued note is written into a turn under way
-kn $'            if alone {\n                s.write_input_between_turns(&t, &line)' \
-   $'            if alone && line.is_empty() {\n                s.write_input_between_turns(&t, &line)' \
+kn '        let k = flow_key.filter(|_| alone).map(str::to_owned);' \
+   '        let k = flow_key.filter(|_| alone && line.is_empty()).map(str::to_owned);' \
    a_councils_note_is_written_alone_and_between_turns
+# DCN45 (DCN-26, afb95 int8 L1) the wait is said to begin only after the write: the answer is
+# missed and the next turn taken for it
+kt '        begun();' \
+   '        let _ = begun;' \
+   a_turn_over_before_the_write_returns_is_the_answer
+# DCN46 (DCN-27, afb95 int8 L1) a note is written into the turn a person's text began
+kt '            if g.contains_key(seat) {' \
+   '            if g.contains_key(seat) && at.is_empty() {' \
+   a_persons_text_that_came_first_is_not_the_answer
+# DCN47 (DCN-28, afb95 int8 L1) a note not written in time is still taken to have begun
+kc '        h.began = false;' \
+   '        h.began = h.began || h.said.is_empty();' \
+   a_note_not_written_in_time_is_not_answered_yet
 # DCN44 (DCN-24, 18992 L2) a kick while the thread ends is lost
 kc $'    if n != *seen {\n        *seen = n;\n        return false;' \
    $'    if n != *seen {\n        *seen = n;\n    }\n    if n != *seen {\n        return false;' \

@@ -1075,15 +1075,16 @@ async fn voice_send(
         _ => return Err("message_not_stored"),
     }
     let (sessions, t) = (st.sessions.clone(), to.to_owned());
-    let written =
-        tokio::task::spawn_blocking(move || sessions.write_input_between_turns(&t, &line)).await;
+    // FLOW 2.5: the turn a council's note begins is the answer
+    let k = send_key.to_owned();
+    let written = tokio::task::spawn_blocking(move || {
+        let w = sessions.write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));
+        crate::dev_flow_council::written(&k, w.as_ref().is_ok_and(|w| !w.late));
+        w
+    })
+    .await;
     let state = match written {
         Ok(Ok(w)) => {
-            // FLOW 2.5: the turn this note begins is the answer (a late one may come after
-            // another text)
-            if !w.late {
-                crate::dev_flow_council::written(send_key);
-            }
             let how = if w.late {
                 Settled::Pending(&w.session_id)
             } else {
@@ -1254,18 +1255,17 @@ pub async fn redeliver(st: AppState, seat: String) {
         // turns only, and what waits after it goes at that turn's end
         let flow_key = r.idem_key.as_deref().filter(|_| by_flow(&r));
         let alone = flow_key.is_some_and(crate::dev_flow_council::waits_on);
-        let write = move || {
-            if alone {
-                s.write_input_between_turns(&t, &line)
-            } else {
-                s.write_input(&t, &line)
+        let k = flow_key.filter(|_| alone).map(str::to_owned);
+        let write = move || match k {
+            Some(k) => {
+                let w = s.write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));
+                crate::dev_flow_council::written(&k, w.as_ref().is_ok_and(|w| !w.late));
+                w
             }
+            None => s.write_input(&t, &line),
         };
         match tokio::task::spawn_blocking(write).await {
             Ok(Ok(w)) => {
-                if let (true, false, Some(k)) = (alone, w.late, flow_key) {
-                    crate::dev_flow_council::written(k);
-                }
                 // G13: this seat's turn came from that post; its answer goes back there
                 // (a late one is written at the end of another turn: that turn's answer is not
                 // its answer)
