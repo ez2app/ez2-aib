@@ -23,4 +23,4 @@ kl crates/aibd/src/rail_cfg.rs 'm.is_file() && m.len() <= 4096' 'm.is_file()' ra
 # RC6 a seat's token sets the sidebar or gets another answer than page_only (red on seat_not_told_page_only: the gate after it answers 403 in other words)
 kt crates/aibd/src/seat_input.rs '            if crate::rail_cfg::is_act(&body) {' '            if crate::rail_cfg::is_act(&body) && body.is_null() {'
 # RC7 a user folder page sets it (red on user_page_changed_the_sidebar)
-kt crates/aibd/src/seat_input.rs '            if user_page {' '            if user_page && body.is_null() {'
+kt crates/aibd/src/seat_input.rs '            if rail_from_user_page {' '            if rail_from_user_page && body.is_null() {'

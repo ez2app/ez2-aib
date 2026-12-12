@@ -1436,8 +1436,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // the glass sidebar's settings: the built-in page only (a user folder page is HTML an AI
         // can write); how the screen looks, so a pairing carried over an update may
         Some(crate::rail_cfg::SET | crate::rail_cfg::STATUS) => {
-            let user_page = held_as_user_page(&page).await;
-            if user_page {
+            let rail_from_user_page = held_as_user_page(&page).await;
+            if rail_from_user_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",

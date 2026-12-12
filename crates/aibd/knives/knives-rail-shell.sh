@@ -82,3 +82,5 @@ k apps/web/dist/ws.js "Math.min(now, t + RL_QUIET)" "now"
 k apps/web/dist/ws.js "'fvconf', 'ghtok', 'hoclear'," "'fvconf', 'hoclear',"
 # RL35 an AI nobody is looking at keeps the page open (red on rail_other_seat_counts)
 k apps/web/dist/ws.js "const id = S.mode, se = lastSession(id);" "const id = (present()[0] || {}).seat_id, se = lastSession(id);"
+# RL36 a page whose first read of the settings failed never reads them again (red on rail_settings_no_retry)
+k apps/web/dist/ws.js " RL.again = setTimeout(railLoad, 60000);" ""
