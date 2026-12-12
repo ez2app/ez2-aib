@@ -26,7 +26,7 @@ k apps/web/dist/usercss.js "  if (!U.cred()) { U.state = 'unpaired'; return; }" 
 k apps/web/dist/ws.css "  --left-w:.92fr; --font:15px; --radius:10px;" "  --font:15px; --radius:10px;"
 # CSP3 an escaped at-rule slips past the check (red on font_or_import_loaded)
 k apps/web/dist/usercss.js "    if (/@[\w-]*\\\\/.test(s)) return 'escaped_at_rule';" ""
-# CSP4 a write goes to an AIB without the act (red on branch_only_act_not_gated)
+# CSP4 a write goes to an AIB without the act (red on cs_ungated_write; before aibd had web_* it was branch_only_act_not_gated)
 k apps/web/dist/ws.js "    if (!csCan(type)) return;" ""
 # CSP5 the look-only tab keeps the pairing copied from the tab that opened it (red on preview_keeps_main_credential)
 k apps/web/dist/usercss.js "    if (m || t0.indexOf('aibpv_') !== 0) { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 */ } }" ""
