@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Seat output in segment files, no 32 MB cap (001c4 12-11, DECISION-seat-output-no-cap-5b560-1211,
 # PLAN-seat-output-segments-001c4-1211 §5): numbered without a gap across segments, sha checked,
 # a never-closed segment cut and its half line dropped, the disk bound, owner-only files that do not

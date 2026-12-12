@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # aib-knife's verdicts match knife.py where knife.py moved first (TODO-knife-xtask r2 items 2, 6 and 7; 18992 12-12):
 # a test that could not run here (no node) is never a bite, never survived and never a green noop (KP1, KP2, KP5),
 # every bite prints where it went red and why (KP3, KP4),
