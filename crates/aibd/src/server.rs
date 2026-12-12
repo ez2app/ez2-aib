@@ -268,10 +268,13 @@ pub async fn run(
     if let Ok(db) = crate::dev_flow::opened() {
         let st5 = store.clone();
         let hooks = crate::seats::seat_git_hooks(&dirs.data_dir().join("sessions"));
-        let _ = tokio::task::spawn_blocking(move || {
-            crate::dev_flow_rollback::start(&db, &st5, &hooks);
-        })
-        .await;
+        // its git reads the author's folder, which may be on a disk asleep or gone: aibd does not
+        // wait for it (afb95 int6 N4); the project stays locked until it is done
+        let run = move || crate::dev_flow_rollback::start(&db, &st5, &hooks);
+        let t = std::thread::Builder::new().name("dev-flow-rollback".to_owned());
+        if let Err(e) = t.spawn(run) {
+            tracing::warn!(error = %e, "dev-flow: the rollbacks a stop cut short not looked at");
+        }
     }
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;

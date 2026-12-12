@@ -171,11 +171,8 @@ kc '    NAMES.contains(&name).then(|| name.split('"'"'/'"'"').collect())' \
 kc '        if !aib_sys::fileid::of(&p, false).is_ok_and(|f| f.dir) {' \
    '        if !aib_sys::fileid::of(&p, true).is_ok_and(|f| f.dir) {' \
    a_step_that_is_a_link_is_not_walked
-# DRS36 (afb95 r1 L1) the confirm on Windows (the clean says not_yet_windows_verified) answers
-# 200 as if cleaned
-kq '    if stopped == Some(NotClean::NotYetWindows) {' \
-   '    if stopped == Some(NotClean::NotYetWindows) && false {' \
-   a_clean_not_yet_verified_keeps_nothing
+# DRS36 is gone with the 501 it watched: Windows cleans by handle now (Andy 12-12); its knives
+# are knives-winhold-win-9ad07.sh
 # DRS37 (afb95 r1 N1) a program showing the folder another way (a link, /var) is not busy
 kc '    let under = |p: &PathBuf| p.starts_with(folder) || real(p);' \
    '    let under = |p: &PathBuf| p.starts_with(folder) || (real(p) && false);' \

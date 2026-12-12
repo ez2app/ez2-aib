@@ -96,7 +96,7 @@
       bypass_cargo_test: 'cargo 測試', bypass_cargo_clippy: 'cargo clippy 檢查', bypass_cargo_check: 'cargo check 檢查', bypass_npm_build: 'npm 打包',
       bypass_ssh_cargo: '經 ssh 在別台跑 cargo', co_head: '可以標急件的 AI', co_none: '這個專案還沒有 AI', co_save: '存',
       co_ai: '「{task}」的 AI', co_other: '別的 AI', c_head: '{ai} 自己資料夾裡可以清的', c_none: '沒有可以清的',
-      c_row: '{name}:{size}', c_busy: '有程式在用,不會清', c_branches: '分支、打包檔照原本的路:待刪 7 天後才省出空間', c_win: '這台 Windows 先不清,等之後的版本',
+      c_row: '{name}:{size}', c_busy: '有程式在用,不會清', c_branches: '分支、打包檔照原本的路:待刪 7 天後才省出空間',
       c_go: '清掉', c_confirm: '按「清掉」就清這幾項:都可以重做,不會動到別的檔', c_done: '清出 {size}', c_expired: '清單過期了(超過 10 分鐘或已用過),請再列一次',
       c_changed: '資料夾跟列清單時不是同一個,沒有清;請再列一次', c_refused: '這個資料夾不能清(不是這位 AI 自己的工作資料夾)', c_gb: '{n} GB', c_mb: '{n} MB',
       // 3.4.5 持輪過久
@@ -181,7 +181,7 @@
       bypass_cargo_test: 'cargo test', bypass_cargo_clippy: 'cargo clippy', bypass_cargo_check: 'cargo check', bypass_npm_build: 'npm build',
       bypass_ssh_cargo: 'cargo on another computer through ssh', co_head: 'AIs that may mark urgent', co_none: 'No AI on this project yet', co_save: 'Save',
       co_ai: 'The AI on “{task}”', co_other: 'Another AI', c_head: 'What can be cleaned in {ai}\'s own folder', c_none: 'Nothing to clean',
-      c_row: '{name}: {size}', c_busy: 'In use by a program; not cleaned', c_branches: 'Branches and packs go their own way: the space comes back 7 days later', c_win: 'This Windows computer is not cleaned yet; a later version will',
+      c_row: '{name}: {size}', c_busy: 'In use by a program; not cleaned', c_branches: 'Branches and packs go their own way: the space comes back 7 days later',
       c_go: 'Clean', c_confirm: '“Clean” deletes these now: they can all be rebuilt, nothing else is touched', c_done: 'Freed {size}', c_expired: 'The list is out of date (over 10 minutes or used); list again',
       c_changed: 'The folder is not the one listed; nothing cleaned. List again', c_refused: 'This folder cannot be cleaned (not this AI\'s own work folder)', c_gb: '{n} GB', c_mb: '{n} MB',
       // 3.4.5 held long
@@ -266,7 +266,7 @@
       bypass_cargo_test: 'cargo テスト', bypass_cargo_clippy: 'cargo clippy チェック', bypass_cargo_check: 'cargo check チェック', bypass_npm_build: 'npm ビルド',
       bypass_ssh_cargo: 'ssh 経由で別のコンピューターの cargo', co_head: '急ぎにできる AI', co_none: 'このプロジェクトにはまだ AI がいません', co_save: '保存',
       co_ai: '「{task}」の AI', co_other: '別の AI', c_head: '{ai} 自身のフォルダーで消せるもの', c_none: '消せるものはありません',
-      c_row: '{name}:{size}', c_busy: 'プログラムが使用中のため消しません', c_branches: 'ブランチとパックは別の手順:削除予定から 7 日後に空きます', c_win: 'この Windows ではまだ消しません。今後のバージョンで対応します',
+      c_row: '{name}:{size}', c_busy: 'プログラムが使用中のため消しません', c_branches: 'ブランチとパックは別の手順:削除予定から 7 日後に空きます',
       c_go: '消す', c_confirm: '「消す」でこれらを今消します。どれも作り直せ、ほかのファイルには触れません', c_done: '{size} 空きました', c_expired: 'リストが古くなりました(10 分超過か使用済み)。もう一度出してください',
       c_changed: 'フォルダーがリストの時と違うため消していません。もう一度出してください', c_refused: 'このフォルダーは消せません(この AI 自身の作業フォルダーではない)', c_gb: '{n} GB', c_mb: '{n} MB',
       // 3.4.5 長く使用中
@@ -351,7 +351,7 @@
       bypass_cargo_test: 'cargo 테스트', bypass_cargo_clippy: 'cargo clippy 검사', bypass_cargo_check: 'cargo check 검사', bypass_npm_build: 'npm 빌드',
       bypass_ssh_cargo: 'ssh로 다른 컴퓨터에서 cargo 실행', co_head: '긴급 표시할 수 있는 AI', co_none: '이 프로젝트에는 아직 AI가 없습니다', co_save: '저장',
       co_ai: '“{task}”의 AI', co_other: '다른 AI', c_head: '{ai} 자신의 폴더에서 정리할 수 있는 것', c_none: '정리할 것이 없습니다',
-      c_row: '{name}: {size}', c_busy: '프로그램이 사용 중이라 정리하지 않음', c_branches: '브랜치와 팩은 따로 처리: 삭제 예정 7일 뒤에 공간이 생깁니다', c_win: '이 Windows 컴퓨터는 아직 정리하지 않습니다. 이후 버전에서 합니다',
+      c_row: '{name}: {size}', c_busy: '프로그램이 사용 중이라 정리하지 않음', c_branches: '브랜치와 팩은 따로 처리: 삭제 예정 7일 뒤에 공간이 생깁니다',
       c_go: '정리', c_confirm: '「정리」를 누르면 지금 정리합니다. 모두 다시 만들 수 있고 다른 파일은 건드리지 않습니다', c_done: '{size} 확보함', c_expired: '목록이 만료되었습니다(10분 초과 또는 사용됨). 다시 불러오세요',
       c_changed: '폴더가 목록을 만들 때와 달라 정리하지 않았습니다. 다시 불러오세요', c_refused: '이 폴더는 정리할 수 없습니다(이 AI 자신의 작업 폴더가 아님)', c_gb: '{n} GB', c_mb: '{n} MB',
       // 3.4.5 오래 사용 중
@@ -1092,7 +1092,7 @@
       const es = Array.isArray(r.body.entries) ? r.body.entries.filter((e) => e && typeof e === 'object') : [];
       const each = es.map((e) => String(e.name || '') + ' ' + (own(C_RESULT, e.result) ? W[C_RESULT[e.result]] : W.r_partly)).join(' · ');
       resSay(fill(W.c_done, { size: sizeText(r.body.freed_bytes) }) + (each ? ' — ' + each : ''));
-    } else resSay(r.code === 'not_yet_windows_verified' ? W.c_win : r.code === 'list_expired' || r.code === 'list_used' ? W.c_expired : r.code === 'workdir_changed' ? W.c_changed : actBad(r));
+    } else resSay(r.code === 'list_expired' || r.code === 'list_used' ? W.c_expired : r.code === 'workdir_changed' ? W.c_changed : actBad(r));
     loadRes();
     loadProg();
   }
@@ -1197,9 +1197,8 @@
     const ul = el('ul', 'dfrows');
     for (const e of es) ul.appendChild(el('li', 'dfrow', fill(W.c_row, { name: String(e.name || ''), size: sizeText(e.bytes) }) + (e.busy ? ' · ' + W.c_busy : '')));
     box.appendChild(ul);
-    box.appendChild(el('p', 'dfempty', W.c_branches + (c.windows ? ' · ' + W.c_win : '')));
-    // afb95 r1 L1:Windows 只列不刪(AIB 確認也回 not_yet_windows_verified),不給「清掉」
-    const can = !c.windows && es.some((e) => !e.busy);
+    box.appendChild(el('p', 'dfempty', W.c_branches));
+    const can = es.some((e) => !e.busy);
     if (can) box.appendChild(el('p', 'dfempty', W.c_confirm));
     const d = el('div', 'dfbtns');
     if (can) d.appendChild(btn(W.c_go, confirmClean, 'g'));

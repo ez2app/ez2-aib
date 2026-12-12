@@ -2981,7 +2981,7 @@ fn rulebook_edit_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
         journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);
         // FLOW 2.3.8: an open graph page hears the new version (its own aggregate)
         crate::dev_flow_graph::version_bumped(cx.store, row);
-        run_backfills(cx, &db);
+        run_backfills(cx);
     }
     wrote(w, |row| json!({ "version": version_json(&row) }))
 }
@@ -3201,25 +3201,16 @@ fn rows_written(cx: &Cx<'_>, db: &Arc<FlowDb>, w: &Wrote<Vec<Row8>>) {
         }
     }
     if rows.iter().any(|r| matches!(r, Row8::Backfill(_))) {
-        run_backfills(cx, db);
+        run_backfills(cx);
     }
 }
 
 /// 補審 with no task left to walk to it (2.2 §2: every task of the small item handed in,
 /// waiting): a task of it in `lookback` is moved to `review_other` now, that step naming the
 /// 補審, and the reviewers are called; the step machine's own walk does the rest.
-fn run_backfills(cx: &Cx<'_>, db: &Arc<FlowDb>) {
-    let Some(steps) = cx.steps.clone() else {
-        return;
-    };
-    let Ok(snap) = db.snapshot() else {
-        return;
-    };
-    let mut minors: Vec<String> = rb::tasks_of(&snap).into_iter().map(|(_, m)| m).collect();
-    minors.sort_unstable();
-    minors.dedup();
-    for minor in minors {
-        steps.walk_pending(&minor);
+fn run_backfills(cx: &Cx<'_>) {
+    if let Some(steps) = &cx.steps {
+        steps.walk_all_pending();
     }
 }
 
@@ -6766,6 +6757,7 @@ mod tests {
             list_sha256: "e".repeat(64),
             who: PAGE.to_owned(),
             at: AT.to_owned(),
+            nth: None,
         };
         assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
         let (tickets, cell) = (h.tickets(&item), h.cell(&item));
@@ -8888,6 +8880,57 @@ mod tests {
             );
         }
         assert!(h.shown().is_empty(), "reason: window_asked");
+    }
+
+    /// aeb5c int6 L1: a 補審 asked for while a rollback holds every step is not lost: it is walked
+    /// once the rollback ended (what `dev_flow_rollback` does after its end).
+    #[test]
+    fn a_backfill_asked_during_a_rollback_is_walked_after_it() {
+        let h = here();
+        let (_, t) = h.minor("Fruit", &[A, C]);
+        h.quiet_book(&h.project(), GENERAL);
+        let mut cells = h.cells();
+        let ro = cells.remove(place(&cells, "review_other"));
+        cells.remove(place(&cells, "review_plan"));
+        ok(h.page(&rb_edit(1, &cells, "e1")));
+        for (task, w, k) in [(&t[0], A, "1"), (&t[1], C, "2")] {
+            ok(h.seat(w, &file(task, "claim", "mine", &format!("c{k}"))));
+            ok(h.seat(w, &file(task, "done", DONE_TEXT, &format!("d{k}"))));
+        }
+        let roll = aib_store::flow::NewRollback {
+            id: "dfj_1".to_owned(),
+            project: h.project(),
+            item: t[0].clone(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: PAGE.to_owned(),
+            at: AT.to_owned(),
+            nth: None,
+        };
+        assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
+        cells.insert(place(&cells, "hand_in") + 1, ro);
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        ok(h.page(&confirmed(rb_edit(2, &cells, "e3"), &count)));
+        assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK), "precondition: held");
+        let end = aib_store::flow::RollbackEndRow {
+            id: "dfj_1:end".to_owned(),
+            rollback: "dfj_1".to_owned(),
+            result: aib_store::flow::ROLLBACK_STOPPED.to_owned(),
+            snapshot: None,
+            made: None,
+            reason: None,
+            at: AT.to_owned(),
+        };
+        assert!(h.db.end_rollback(end).expect("end"));
+        h.steps.walk_all_pending();
+        assert_eq!(
+            h.cell(&t[0]).as_deref(),
+            Some(REVIEW),
+            "reason: backfill_never_walked"
+        );
     }
 
     /// 18992 L1: two tasks of a small item hand in, each decided while the other was still in

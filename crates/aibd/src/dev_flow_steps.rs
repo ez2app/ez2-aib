@@ -238,7 +238,10 @@ pub fn start(st: crate::api::AppState) {
     if let Some(r) = crate::dev_flow_resource::resource() {
         r.set_mover(Arc::clone(&s) as Arc<dyn Mover>);
     }
+    // a 補審 asked for while a rollback a stop cut short held the lock (aeb5c int6 L1)
+    let walk = Arc::clone(&s);
     let _ = STEPS.set(s);
+    walk.walk_all_pending();
 }
 
 /// The plugin switched on (`plugins_page::set`, after the spans' own switch; 18992 31t r1 L3):
@@ -1954,6 +1957,19 @@ impl Steps {
                 Ok(false) => {}
                 Err(e) => tracing::warn!(error = %e, "dev-flow: a 補審 not walked"),
             }
+        }
+    }
+
+    /// [`Steps::walk_pending`] for every small item (after a 2.2 act, and once a rollback ended).
+    pub fn walk_all_pending(&self) {
+        let Ok(snap) = self.db.snapshot() else {
+            return;
+        };
+        let mut minors: Vec<String> = rb::tasks_of(&snap).into_iter().map(|(_, m)| m).collect();
+        minors.sort_unstable();
+        minors.dedup();
+        for minor in minors {
+            self.walk_pending(&minor);
         }
     }
 

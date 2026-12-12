@@ -22,7 +22,7 @@
 //!   id (a seat is 403). Each entry is checked again then: still there, not a link, still not
 //!   tracked, no program in the folder and no work open for the seat. A build folder is deleted
 //!   with 3.4.4's way (no link followed); a file is moved into AIB's own trash under a name aibd
-//!   makes (`<unix>-flow-<item>-<n>`, afb95 L2), from the copy's open folder down, never by path
+//!   makes (`<unix>-flow-<item>-<end of the list id>-<n>`, afb95 L2), from the copy's open folder down, never by path
 //!   (afb95 L1), never replacing anything (a link then an unlink of the old name: the new name
 //!   is refused when there, afb95 r2 N1), never across disks (R25). A branch only waits.
 //! - **Seven days** (§3): the trash's own `purge_some` with only the names aibd made; a branch is
@@ -33,7 +33,9 @@
 //! - **Where the moves are** (aeb5c N2): 做法 §4 put them in aib-sys; they are the `at` module
 //!   here, as 3.4's are in `dev_flow_clean`, because aib-sys has no nix and would have to
 //!   make the same calls by hand.
-//! - **Windows**: listing only; nothing is moved, restored or deleted ([`NOT_YET_WINDOWS`]).
+//! - **Windows**: the same, by handle ([`crate::winhold`]): each folder on the way held, a
+//!   reparse point refused on it, the file renamed or deleted by the handle that was looked at.
+//!   Not run on a person's Windows machine yet: the answers there say [`NOT_YET_WINDOWS`] (R19).
 
 use crate::dev_flow::{body_sha, gate, not_finished, opened, plugin_on, read_failed, Refused};
 use crate::dev_flow_api::{bad, check_idem, id_ok, key_of, parse, Said};
@@ -645,15 +647,25 @@ pub fn own_branch(tree: &Path, b: &str) -> bool {
     rest.len() == 4 && rest.bytes().all(|c| c.is_ascii_digit())
 }
 
+/// A Windows path with `/` between its parts and no `\\?\` before it.
+fn way_said(p: &str) -> String {
+    p.strip_prefix(r"\\?\").unwrap_or(p).replace('\\', "/")
+}
+
 /// A path the AI names, under its copy: relative (or the copy's own absolute path before it),
 /// no `.`, `..` or empty part, no `\`, not in `.git`; no part on the way a link (not followed).
-/// `None` when it is outside.
+/// On Windows `\` is a separator and the copy's own path may be said with `\\?\` or without;
+/// a part must name itself only ([`crate::winhold::name_ok`]). `None` when it is outside.
 pub fn path_in(tree: &Path, p: &str) -> Option<String> {
-    let t = tree.to_string_lossy();
-    let rel = match p.strip_prefix(t.as_ref()) {
+    let (t, p) = if cfg!(windows) {
+        (way_said(&tree.to_string_lossy()), way_said(p))
+    } else {
+        (tree.to_string_lossy().into_owned(), p.to_owned())
+    };
+    let rel = match p.strip_prefix(t.as_str()) {
         Some(r) => r.strip_prefix('/')?,
         None if p.starts_with('/') => return None,
-        None => p,
+        None => p.as_str(),
     };
     if rel.is_empty() || rel.contains('\\') || rel.contains('\0') {
         return None;
@@ -662,7 +674,8 @@ pub fn path_in(tree: &Path, p: &str) -> Option<String> {
     if parts
         .iter()
         .any(|x| x.is_empty() || *x == "." || *x == "..")
-        || parts[0] == ".git"
+        || parts[0].eq_ignore_ascii_case(".git")
+        || (cfg!(windows) && !parts.iter().all(|x| crate::winhold::name_ok(x)))
     {
         return None;
     }
@@ -1059,7 +1072,8 @@ pub fn copies_on(copies: &[PathBuf]) -> Result<BTreeSet<String>, String> {
 /// Why a move, a restore or an unlink did nothing, a code.
 pub type FsWhy = &'static str;
 
-/// The trash item's name (afb95 L2): `<unix>-flow-<item>-<n>`, whatever the file was called
+/// The trash item's name (afb95 L2): `<unix>-flow-<item>-<n>` (`item` with the end of the list's
+/// id, so two lists of one second do not meet), whatever the file was called
 /// (the trash's purge reads the time from its start).
 pub fn trash_name(unix: u64, item: &str, n: u32) -> String {
     format!("{unix}-flow-{item}-{n}")
@@ -1335,8 +1349,199 @@ mod at {
     }
 }
 
-/// Move `rel` of the copy into the trash item `item` (§3): see the unix way. Windows: nothing
-/// moved ([`NOT_YET_WINDOWS`]).
+/// Windows: every folder on the way held, every file moved or removed by its own handle
+/// ([`crate::winhold`]); the same rules and the same words as the unix way.
+#[cfg(windows)]
+mod at {
+    use super::{FsWhy, NAME_TRIES, WHY_GONE, WHY_LINK_ABOVE, WHY_MOVE_FAILED, WHY_OTHER_DISK};
+    use crate::winhold::{name_ok, plain_dir, plain_file, Held, READ, REMOVE};
+    use std::ffi::OsStr;
+    use std::fs::File;
+    use std::io::{Error, ErrorKind, Read};
+    use std::path::Path;
+
+    /// One step of a way down: a name that names itself only (nothing climbs out).
+    fn step(p: &str) -> Result<&OsStr, FsWhy> {
+        if name_ok(p) {
+            Ok(OsStr::new(p))
+        } else {
+            Err(WHY_LINK_ABOVE)
+        }
+    }
+
+    fn root(p: &Path) -> Result<Held, FsWhy> {
+        Held::root(p).map_err(|_| WHY_LINK_ABOVE)
+    }
+
+    fn gone_or(e: &Error, other: FsWhy) -> FsWhy {
+        if e.kind() == ErrorKind::NotFound {
+            WHY_GONE
+        } else {
+            other
+        }
+    }
+
+    /// From `root` down `parts`, each folder held until the answer is dropped; a link refused.
+    fn walk(root: &Held, parts: &[&str]) -> Result<Vec<Held>, FsWhy> {
+        let mut way: Vec<Held> = Vec::new();
+        for p in parts {
+            let here = way.last().unwrap_or(root);
+            let next = here.down(step(p)?);
+            way.push(next.map_err(|e| gone_or(&e, WHY_LINK_ABOVE))?);
+        }
+        Ok(way)
+    }
+
+    /// The hex SHA-256 of an open file of `size` bytes, when at most `max`; empty otherwise.
+    fn hash(f: &mut File, size: u64, max: u64) -> String {
+        use sha2::{Digest, Sha256};
+        if size > max {
+            return String::new();
+        }
+        let mut h = Sha256::new();
+        let mut buf = [0u8; 65536];
+        let mut read = 0u64;
+        loop {
+            match f.read(&mut buf) {
+                Ok(0) => break,
+                Ok(k) => {
+                    read += k as u64;
+                    if read > max {
+                        return String::new();
+                    }
+                    h.update(&buf[..k]);
+                }
+                Err(_) => return String::new(),
+            }
+        }
+        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    pub fn to_trash(
+        copy: &Path,
+        rel: &str,
+        trash: &Path,
+        item: &str,
+        record: &str,
+        hash_max: u64,
+    ) -> Result<(u64, String), FsWhy> {
+        let top = root(copy)?;
+        let parts: Vec<&str> = rel.split('/').collect();
+        let Some((last, up)) = parts.split_last() else {
+            return Err(WHY_GONE);
+        };
+        let last = step(last)?;
+        let way = walk(&top, up)?;
+        let dir = way.last().unwrap_or(&top);
+        let (mut f, m) = dir
+            .entry(last, READ | REMOVE)
+            .map_err(|e| gone_or(&e, WHY_MOVE_FAILED))?;
+        if plain_dir(&m) {
+            return Err(WHY_MOVE_FAILED);
+        }
+        let size = m.len();
+        let sha = if plain_file(&m) {
+            hash(&mut f, size, hash_max)
+        } else {
+            String::new()
+        };
+        let bin = root(trash)?;
+        let name = step(item)?;
+        let made = trash.join(name);
+        std::fs::create_dir(&made).map_err(|_| WHY_MOVE_FAILED)?;
+        let moved = match bin.down(name) {
+            Ok(into) => into.take(&f, dir, last, OsStr::new("moved")),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = moved {
+            let _ = std::fs::remove_dir(&made);
+            return Err(match e.kind() {
+                ErrorKind::CrossesDevices => WHY_OTHER_DISK,
+                _ => WHY_MOVE_FAILED,
+            });
+        }
+        // the record is aibd's own, in aibd's own trash folder
+        let _ = std::fs::write(made.join("item.json"), format!("{record}\n"));
+        Ok((size, sha))
+    }
+
+    pub fn restore(copy: &Path, rel: &str, trash: &Path, item: &str) -> Result<String, FsWhy> {
+        let top = root(copy)?;
+        let bin = root(trash)?;
+        let name = step(item)?;
+        let from = bin.down(name).map_err(|_| WHY_GONE)?;
+        let parts: Vec<&str> = rel.split('/').collect();
+        let Some((last, up)) = parts.split_last() else {
+            return Err(WHY_GONE);
+        };
+        step(last)?;
+        let (way, prefix) = match walk(&top, up) {
+            Ok(way) => (way, up.join("/")),
+            Err(_) => (Vec::new(), String::new()),
+        };
+        let dir = way.last().unwrap_or(&top);
+        let way_there = up.is_empty() || !prefix.is_empty();
+        let base = if last.len() > 200 { "flow" } else { last };
+        let mut tries = Vec::new();
+        if way_there {
+            tries.push((*last).to_owned());
+        }
+        tries.extend((1..=NAME_TRIES).map(|n| format!("{base}.restored-{n}")));
+        let moved = OsStr::new("moved");
+        let (f, _) = from
+            .entry(moved, REMOVE)
+            .map_err(|e| gone_or(&e, WHY_MOVE_FAILED))?;
+        for to in tries {
+            match dir.take(&f, &from, moved, OsStr::new(&to)) {
+                Ok(()) => {
+                    drop(f);
+                    drop(from);
+                    let _ = std::fs::remove_file(trash.join(name).join("item.json"));
+                    let _ = std::fs::remove_dir(trash.join(name));
+                    return Ok(if prefix.is_empty() {
+                        to
+                    } else {
+                        format!("{prefix}/{to}")
+                    });
+                }
+                Err(e) => match e.kind() {
+                    ErrorKind::AlreadyExists => continue,
+                    ErrorKind::CrossesDevices => return Err(WHY_OTHER_DISK),
+                    _ => return Err(WHY_MOVE_FAILED),
+                },
+            }
+        }
+        Err(WHY_MOVE_FAILED)
+    }
+
+    /// The head is read and the file removed by one handle: the file that still names `sha` is
+    /// the one that goes.
+    pub fn unlink_branch(copy: &Path, branch: &str, sha: &str) -> Result<(), FsWhy> {
+        let top = root(copy)?;
+        let mut parts = vec![".git", "refs", "heads"];
+        parts.extend(branch.split('/'));
+        let Some((last, up)) = parts.split_last() else {
+            return Err(WHY_GONE);
+        };
+        let last = step(last)?;
+        let way = walk(&top, up)?;
+        let dir = way.last().unwrap_or(&top);
+        let (f, m) = dir.entry(last, READ | REMOVE).map_err(|_| WHY_GONE)?;
+        if !plain_file(&m) || m.len() > 4096 {
+            return Err(WHY_GONE);
+        }
+        let mut text = String::new();
+        (&f).take(4097)
+            .read_to_string(&mut text)
+            .map_err(|_| WHY_GONE)?;
+        if text.trim() != sha {
+            return Err(super::WHY_HEAD_MOVED);
+        }
+        aib_sys::fileid::remove_now(&f).map_err(|_| WHY_MOVE_FAILED)
+    }
+}
+
+/// Move `rel` of the copy into the trash item `item` (§3).
 pub fn to_trash(
     copy: &Path,
     rel: &str,
@@ -1347,35 +1552,19 @@ pub fn to_trash(
     if !crate::disk_clean::trash_is_real(trash) {
         return Err(WHY_TRASH_NOT_REAL);
     }
-    #[cfg(unix)]
-    {
-        at::to_trash(copy, rel, trash, item, record, HASH_MAX)
-    }
-    #[cfg(windows)]
-    {
-        let _ = (copy, rel, item, record);
-        Err(NOT_YET_WINDOWS)
-    }
+    at::to_trash(copy, rel, trash, item, record, HASH_MAX)
 }
 
-/// Put a trash item back (§3 救回). Windows: nothing ([`NOT_YET_WINDOWS`]).
+/// Put a trash item back (§3 救回).
 pub fn restore(copy: &Path, rel: &str, trash: &Path, item: &str) -> Result<String, FsWhy> {
     if !crate::disk_clean::trash_is_real(trash) {
         return Err(WHY_TRASH_NOT_REAL);
     }
-    #[cfg(unix)]
-    {
-        at::restore(copy, rel, trash, item)
-    }
-    #[cfg(windows)]
-    {
-        let _ = (copy, rel, item);
-        Err(NOT_YET_WINDOWS)
-    }
+    at::restore(copy, rel, trash, item)
 }
 
 /// Delete a copy's branch at seven days (§3): never one in `packed-refs` too (aeb5c r2 L3), the
-/// head still `sha` (afb95 r2 N2), its loose file unlinked. Windows: nothing.
+/// head still `sha` (afb95 r2 N2), its loose file unlinked.
 pub fn delete_branch(copy: &Path, branch: &str, sha: &str) -> Result<(), FsWhy> {
     if !branch_ok(branch) || !sha_ok(sha) {
         return Err(WHY_CANNOT_CHECK);
@@ -1388,14 +1577,7 @@ pub fn delete_branch(copy: &Path, branch: &str, sha: &str) -> Result<(), FsWhy> 
         Ok(_) => {}
         Err(_) => return Err(WHY_CANNOT_CHECK),
     }
-    #[cfg(unix)]
-    {
-        at::unlink_branch(copy, branch, sha)
-    }
-    #[cfg(windows)]
-    {
-        Err(NOT_YET_WINDOWS)
-    }
+    at::unlink_branch(copy, branch, sha)
 }
 
 // ---- what aibd does: the hands, the listings, the list, the confirm, the sweep ----
@@ -1639,7 +1821,7 @@ fn check_now(
     main: Option<&str>,
     entries: &mut [Left],
 ) {
-    let known = tracked(copy);
+    let known = tracked(copy).map(Known::of);
     let using = in_use(db, h);
     for e in entries.iter_mut().filter(|e| e.can) {
         let why = match e.kind.as_str() {
@@ -1807,13 +1989,6 @@ fn confirming() -> &'static Mutex<()> {
 /// build folder deleted (3.4.4's way), a file moved into the trash, a branch put to wait; the
 /// rest left with why. One transaction keeps the rows and the `confirmed` mark.
 pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Refused> {
-    if cfg!(windows) {
-        return Err(Refused::new(
-            StatusCode::NOT_IMPLEMENTED,
-            NOT_YET_WINDOWS,
-            "nothing is cleaned on Windows in this version",
-        ));
-    }
     let now_ms = (h.wall)();
     let now = now_text(now_ms);
     if now_ms.saturating_sub(list.at_ms) > crate::dev_flow_clean::LIST_TTL_MS {
@@ -1855,6 +2030,7 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
             "the copy's index could not be read",
         ));
     };
+    let known = Known::of(known);
     let procs = (h.procs)();
     let work = working(db).map_err(|_| not_finished())?;
     let busy = crate::dev_flow_clean::busy(&copy, procs.as_deref());
@@ -1981,15 +2157,29 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
         "item_id": item,
         "entries": out,
         "trash_days": TRASH_MS / 86_400_000,
-        "windows": Value::Null,
+        "windows": cfg!(windows).then_some(NOT_YET_WINDOWS),
     }))
+}
+
+/// What an index tracks, and the same names in small letters, made once (aeb5c int6 L4: a large
+/// index was made small again for every file looked at).
+struct Known {
+    names: BTreeSet<String>,
+    small: BTreeSet<String>,
+}
+
+impl Known {
+    fn of(names: BTreeSet<String>) -> Known {
+        let small = names.iter().map(|k| k.to_lowercase()).collect();
+        Known { names, small }
+    }
 }
 
 /// Why `rel` is not cleaned for its name (afb95 N1): the index tracks it, or tracks it in other
 /// letter cases (a disk that takes both for one), or its name has a combining mark, which the
 /// index may keep composed: not compared here, so not cleaned (R25).
-fn tracked_as(known: &BTreeSet<String>, rel: &str) -> Option<&'static str> {
-    if known.contains(rel) {
+fn tracked_as(known: &Known, rel: &str) -> Option<&'static str> {
+    if known.names.contains(rel) {
         return Some(WHY_TRACKED);
     }
     let marks = |c: char| {
@@ -1998,16 +2188,15 @@ fn tracked_as(known: &BTreeSet<String>, rel: &str) -> Option<&'static str> {
     if rel.chars().any(marks) {
         return Some(WHY_CANNOT_CHECK);
     }
-    let low = rel.to_lowercase();
     known
-        .iter()
-        .any(|k| k.to_lowercase() == low)
+        .small
+        .contains(&rel.to_lowercase())
         .then_some(WHY_TRACKED)
 }
 
 /// A file entry checked at the confirm: under the copy with no link on the way, not tracked,
 /// still there, and not a link turned folder. `None`: it may go.
-fn file_now(copy: &Path, known: &BTreeSet<String>, e: &Left) -> Option<&'static str> {
+fn file_now(copy: &Path, known: &Known, e: &Left) -> Option<&'static str> {
     let Some(rel) = path_in(copy, &e.name) else {
         return Some(WHY_LINK_ABOVE);
     };
@@ -2642,6 +2831,18 @@ mod tests {
         (d, root)
     }
 
+    /// A link to a folder: a symlink, on Windows a junction (it needs no privilege).
+    fn link_dir(to: &Path, link: &Path) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(to, link)
+        }
+        #[cfg(windows)]
+        {
+            aib_sys::winlink::junction(link, &to.canonicalize()?)
+        }
+    }
+
     fn extra(path: Option<&str>, branch: Option<&str>, why: &str) -> Extra {
         Extra {
             path: path.map(str::to_owned),
@@ -2702,7 +2903,6 @@ mod tests {
     }
 
     // DAC-2 (§1): extra_left is the seat's own copy and its own new branches only
-    #[cfg(unix)]
     #[test]
     fn extra_left_outside_the_copy_or_another_seats_branch_is_out_of_scope() {
         let (_d, root) = here();
@@ -2712,7 +2912,7 @@ mod tests {
         branch(&tree, "seat/t9-1213", &sha('c'));
         let done = list_copy(&tree).expect("done");
         std::fs::create_dir_all(root.join("outside")).expect("outside");
-        std::os::unix::fs::symlink(root.join("outside"), tree.join("ln")).expect("link");
+        link_dir(&root.join("outside"), &tree.join("ln")).expect("link");
         let check = |x: Extra| extra_check(&tree, &[x], &claim, &done);
         let out = Err("extra_out_of_scope");
         assert_eq!(check(extra(Some("/tmp/x"), None, "w")), out);
@@ -2741,6 +2941,28 @@ mod tests {
         let fine = check(extra(Some(&own), None, &"字".repeat(WHY_MAX))).expect("own path");
         assert_eq!(fine[0].path.as_deref(), Some("b.txt"));
         assert!(check(extra(None, Some("seat/t1-1213"), "w")).is_ok());
+    }
+
+    // DAC-18 (Windows; Andy 12-12) a path said the Windows way is the same path in the copy; a
+    // stream, a drive or a name Windows reads as another is outside
+    #[test]
+    fn a_windows_path_is_read_as_the_copys_own() {
+        assert_eq!(way_said(r"\\?\C:\w\t1\repo\a\b.txt"), "C:/w/t1/repo/a/b.txt");
+        assert_eq!(way_said("a/b.txt"), "a/b.txt");
+        #[cfg(windows)]
+        {
+            let (_d, root) = here();
+            let tree = copy(&root, "t1", &[]);
+            let own = tree.join("a").join("b.txt");
+            let own = own.to_string_lossy();
+            let plain = own.strip_prefix(r"\\?\").unwrap_or(&own);
+            assert_eq!(path_in(&tree, &own).as_deref(), Some("a/b.txt"));
+            assert_eq!(path_in(&tree, plain).as_deref(), Some("a/b.txt"));
+            assert_eq!(path_in(&tree, r"a\b.txt").as_deref(), Some("a/b.txt"));
+            for out in [r"C:\Windows\x", r"..\x", "a.txt:s", ".GIT/config", "a./b"] {
+                assert_eq!(path_in(&tree, out), None, "reason: taken {out}");
+            }
+        }
     }
 
     // DAC-3 (afb95 r2 N3): an index not read as written is 沒辦法核, never a panic
@@ -2805,7 +3027,6 @@ mod tests {
     }
 
     // DAC-4 (afb95 r2 N3): two broken index files in a copy: nothing listed
-    #[cfg(unix)]
     #[test]
     fn a_copy_whose_index_file_is_broken_lists_nothing() {
         let (_d, root) = here();
@@ -2822,7 +3043,8 @@ mod tests {
             "reason: over_the_bound"
         );
         std::fs::remove_file(&idx).expect("rm");
-        std::os::unix::fs::symlink(root.join("elsewhere"), &idx).expect("link");
+        std::fs::create_dir(root.join("elsewhere")).expect("elsewhere");
+        link_dir(&root.join("elsewhere"), &idx).expect("link");
         assert_eq!(list_copy(&tree), Err(Cannot::Index), "reason: a_link_read");
     }
 
@@ -2964,7 +3186,6 @@ mod tests {
 
     // DAC-8 (aeb5c r2 L3, afb95 r2 N2): a branch also in packed-refs is left for the person;
     // a head moved is left; the same head: its loose file goes, nothing else
-    #[cfg(unix)]
     #[test]
     fn a_branch_in_packed_refs_or_moved_is_never_deleted() {
         let (_d, root) = here();
@@ -2994,13 +3215,16 @@ mod tests {
 
     // DAC-9 (afb95 L1 L2, r2 N1): a file goes under aibd's name, from the open folder down,
     // and nothing is ever replaced
-    #[cfg(unix)]
     #[test]
     fn a_file_goes_to_the_trash_under_aibds_name_and_never_replaces() {
         let (_d, root) = here();
         let tree = copy(&root, "t1", &[]);
         let t = trash(&root);
-        let odd = "a\nname with .. and 字";
+        let odd = if cfg!(windows) {
+            "a name with .. and 字"
+        } else {
+            "a\nname with .. and 字"
+        };
         put(&tree.join(odd), "left");
         let name = trash_name(1_800_000_000, "i1", 1);
         assert_eq!(name, "1800000000-flow-i1-1");
@@ -3024,14 +3248,13 @@ mod tests {
     }
 
     // DAC-10 (afb95 L1): a link on the way moves nothing and reads nothing past it
-    #[cfg(unix)]
     #[test]
     fn a_link_on_the_way_moves_nothing() {
         let (_d, root) = here();
         let tree = copy(&root, "t1", &[]);
         let t = trash(&root);
         put(&root.join("outside/f.txt"), "not the seat's");
-        std::os::unix::fs::symlink(root.join("outside"), tree.join("sub")).expect("link");
+        link_dir(&root.join("outside"), &tree.join("sub")).expect("link");
         let got = to_trash(&tree, "sub/f.txt", &t, "1-flow-i1-1", "{}");
         assert_eq!(got, Err(WHY_LINK_ABOVE));
         assert!(
@@ -3043,7 +3266,6 @@ mod tests {
 
     // DAC-11 (§3 救回, afb95 L1, r2 N1): back where it was, never over a file there; the way a
     // link: at the copy's top
-    #[cfg(unix)]
     #[test]
     fn a_restore_never_replaces_and_goes_to_the_top_past_a_link() {
         let (_d, root) = here();
@@ -3061,7 +3283,7 @@ mod tests {
         to_trash(&tree, "c/d.txt", &t, "1-flow-i1-2", "{}").expect("moved");
         std::fs::remove_dir(tree.join("c")).expect("rmdir");
         std::fs::create_dir_all(root.join("outside")).expect("outside");
-        std::os::unix::fs::symlink(root.join("outside"), tree.join("c")).expect("link");
+        link_dir(&root.join("outside"), &tree.join("c")).expect("link");
         let top = restore(&tree, "c/d.txt", &t, "1-flow-i1-2").expect("top");
         assert_eq!(top, "d.txt.restored-1");
         assert!(tree.join("d.txt.restored-1").exists());
@@ -3072,7 +3294,6 @@ mod tests {
     }
 
     /// A list of `tree` with `names` as files to clean, filed for `i1`.
-    #[cfg(unix)]
     fn filed(db: &FlowDb, tree: &Path, id: &str, names: &[&str]) -> CleanListRow {
         let entries: Vec<Left> = names
             .iter()
@@ -3103,7 +3324,6 @@ mod tests {
         row
     }
 
-    #[cfg(unix)]
     fn a_mark(list: &str, kind: &str) -> AfterMarkRow {
         AfterMarkRow {
             id: format!("dfam_{kind}_{list}"),
@@ -3117,7 +3337,6 @@ mod tests {
 
     /// The hands on one copy; `at_procs` runs when the programs are read, which is after the
     /// confirm's own checks and before anything moves.
-    #[cfg(unix)]
     fn hands_on(root: &Path, tree: &Path, at_procs: Arc<dyn Fn() + Send + Sync>) -> Hands {
         let (one, all) = (tree.to_owned(), tree.to_owned());
         Hands {
@@ -3134,14 +3353,12 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     fn flow_file(root: &Path) -> Arc<FlowDb> {
         crate::dev_flow::open_at(&root.join("dev-flow.sqlite")).expect("flow file")
     }
 
     // DAC-15 (afb95 L1, aeb5c L2, R25): a confirm whose rows are not written leaves every file
     // where it was; one whose rows are written leaves them in the trash, each with its row
-    #[cfg(unix)]
     #[test]
     fn a_confirm_not_written_puts_its_files_back() {
         let (_d, root) = here();
@@ -3183,7 +3400,6 @@ mod tests {
     }
 
     // DAC-16 (afb95 N3): a file is put back into the copy it came from, never one made anew
-    #[cfg(unix)]
     #[test]
     fn a_file_is_not_put_back_into_another_copy() {
         let (_d, root) = here();
@@ -3210,7 +3426,7 @@ mod tests {
     // is not cleaned
     #[test]
     fn a_tracked_name_written_another_way_is_not_cleaned() {
-        let known: BTreeSet<String> = ["src/Foo.txt".to_owned()].into();
+        let known = Known::of(["src/Foo.txt".to_owned()].into());
         assert_eq!(tracked_as(&known, "src/Foo.txt"), Some(WHY_TRACKED));
         assert_eq!(
             tracked_as(&known, "src/foo.txt"),

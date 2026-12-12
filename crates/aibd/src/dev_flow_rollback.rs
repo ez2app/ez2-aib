@@ -284,19 +284,25 @@ pub(crate) fn git_new_enough(base: &Path, hooks: &Path) -> bool {
 
 // ---- 留底 ----
 
-/// What a file kept looked like (size, modified, inode): it is compared before R is applied.
+/// What a file kept looked like (size, modified, inode or on Windows its file id): it is
+/// compared before R is applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Print {
     len: u64,
     modified: Option<std::time::SystemTime>,
-    ino: u64,
+    ino: u128,
 }
 
-fn print_of(m: &std::fs::Metadata) -> Print {
+/// `full` as `m` says it is; on Windows its id is read from the file itself (0: not read, a
+/// link).
+fn print_of(full: &Path, m: &std::fs::Metadata) -> Print {
     #[cfg(unix)]
-    let ino = std::os::unix::fs::MetadataExt::ino(m);
-    #[cfg(not(unix))]
-    let ino = 0;
+    let ino = {
+        let _ = full;
+        u128::from(std::os::unix::fs::MetadataExt::ino(m))
+    };
+    #[cfg(windows)]
+    let ino = aib_sys::fileid::of(full, false).map_or(0, |f| f.id);
     Print {
         len: m.len(),
         modified: m.modified().ok(),
@@ -346,10 +352,13 @@ pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
         .collect())
 }
 
-/// A path as git lists it, inside the folder: no `..`, not absolute, no empty part.
+/// A path as git lists it, inside the folder: no `..`, not absolute, no empty part; on Windows
+/// each part names itself only (no stream, no drive).
 fn rel_ok(rel: &str) -> bool {
     let p = Path::new(rel);
-    !rel.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))
+    !rel.is_empty()
+        && p.components().all(|c| matches!(c, Component::Normal(_)))
+        && (!cfg!(windows) || rel.split('/').all(crate::winhold::name_ok))
 }
 
 /// Each folder above `rel` is a real folder, not a link (nothing is read through a link).
@@ -387,9 +396,23 @@ fn mode_of(m: &std::fs::Metadata) -> &'static str {
     }
 }
 
-#[cfg(not(unix))]
-fn mode_of(_: &std::fs::Metadata) -> &'static str {
-    "100644"
+/// The modes the index holds (`ls-files -s -z`: `<mode> <sha> <stage>\t<path>`): Windows keeps
+/// no executable bit on a file, and may check a link out as a plain file with its target in it,
+/// so a file kept there takes its mode from here (a file not tracked is `100644`).
+#[cfg(any(windows, test))]
+fn index_modes(out: &str) -> std::collections::BTreeMap<String, &'static str> {
+    nul_split(out)
+        .into_iter()
+        .filter_map(|l| {
+            let (head, rel) = l.split_once('\t')?;
+            let mode = match head.split(' ').next()? {
+                "100755" => "100755",
+                "120000" => "120000",
+                _ => "100644",
+            };
+            Some((rel.to_owned(), mode))
+        })
+        .collect()
 }
 
 /// One plain file read without following a link (the handle's own kind and size), at most
@@ -445,6 +468,12 @@ pub(crate) fn snapshot(
     if listed.len() > FILES_MAX {
         return Err(Halt::Limit("files", listed.len().to_string()));
     }
+    #[cfg(windows)]
+    let modes = {
+        safe(base)?;
+        let ls = ["ls-files", "-s", "-z"];
+        index_modes(&git(base, hooks, &ls).map_err(git_halt)?)
+    };
     let mut entries: Vec<Entry> = Vec::new();
     let mut prints = Vec::new();
     let mut skipped = Vec::new();
@@ -465,7 +494,11 @@ pub(crate) fn snapshot(
             ("120000", link_bytes(&target), m)
         } else if m.is_file() {
             let (bytes, m) = read_plain(&full, rel)?;
-            (mode_of(&m), bytes, m)
+            #[cfg(unix)]
+            let mode = mode_of(&m);
+            #[cfg(windows)]
+            let mode = modes.get(rel).copied().unwrap_or("100644");
+            (mode, bytes, m)
         } else {
             skipped.push(rel.clone());
             continue;
@@ -478,7 +511,7 @@ pub(crate) fn snapshot(
         // aeb5c N1: the bytes on stdin, git reads no file of the folder, and no filter runs
         let hash = ["hash-object", "-w", "--no-filters", "--stdin"];
         let sha = git_in(base, hooks, &hash, Some(&bytes), None).map_err(git_halt)?;
-        prints.push((rel.clone(), print_of(&m)));
+        prints.push((rel.clone(), print_of(&full, &m)));
         entries.push(Entry {
             mode,
             sha,
@@ -594,8 +627,9 @@ pub(crate) fn recheck(
     let moved: Vec<String> = prints
         .iter()
         .filter(|(rel, p)| {
-            std::fs::symlink_metadata(base.join(rel))
-                .map(|m| print_of(&m) != *p)
+            let full = base.join(rel);
+            std::fs::symlink_metadata(&full)
+                .map(|m| print_of(&full, &m) != *p)
                 .unwrap_or(true)
         })
         .map(|(rel, _)| rel.clone())
@@ -859,7 +893,13 @@ impl Stopper for AibdStopper {
         };
         let left: Vec<String> = paths
             .iter()
-            .filter(|p| under(p, base, real.as_deref()))
+            // a path shown another way (another letter case, a link, on Windows with `\\?\`)
+            // is read as its real path too, as 3.4.4's
+            .filter(|p| {
+                under(p, base, real.as_deref())
+                    || p.canonicalize()
+                        .is_ok_and(|r| under(&r, base, real.as_deref()))
+            })
             .map(|p| p.display().to_string())
             .collect();
         if !left.is_empty() {
@@ -1329,9 +1369,17 @@ pub(crate) fn rollback_answer(
         list_sha256: l.sha256(),
         who: by.to_owned(),
         at: fresh.now.clone(),
+        nth: i64::try_from(n).ok(),
     };
     let row = match db.begin_rollback(row).map_err(read_failed)? {
         Ok(row) => row,
+        // afb95 int6 N3: the window's yes was for the n-th; another began and ended since
+        Err(FlowRefused::StepMoved) => {
+            return conflict(
+                "list_changed",
+                "another rollback of this task ran since the window was shown; read it again",
+            );
+        }
         Err(r) => return refused_as(r),
     };
     journal_new(&db, cx.store, FlowTable::Rollbacks, &row.id);
@@ -1362,7 +1410,16 @@ pub(crate) fn rollback_answer(
         },
     };
     let (status, v) = end_with(cx, &db, &t.item, &row, &out);
+    walk_backfills();
     keep(&db, key, status, v)
+}
+
+/// aeb5c int6 L1: a 補審 asked for while the lock held every step had nothing to walk it; the
+/// ones still to walk are looked at once the lock is gone.
+fn walk_backfills() {
+    if let Some(s) = crate::dev_flow_steps::steps() {
+        s.walk_all_pending();
+    }
 }
 
 /// The rollback's end written (the lock goes with it), a stop put in 等你, and the answer.
@@ -1557,6 +1614,7 @@ pub fn start(db: &FlowDb, store: &Store, hooks: &Path) {
             Err(e) => tracing::warn!(error = %e, "dev-flow: an interrupted rollback not ended"),
         }
     }
+    walk_backfills();
 }
 
 // ---- routing ----
@@ -2702,6 +2760,7 @@ mod tests {
                 list_sha256: l.sha256(),
                 who: "page:00".to_owned(),
                 at: AT.to_owned(),
+                nth: None,
             };
             let begun = f.db.begin_rollback(row).expect("write");
             assert!(begun.is_ok(), "precondition: begun");
@@ -2766,8 +2825,21 @@ mod tests {
             "reason: written_over {got:?}"
         );
         assert!(!to.exists(), "reason: half_a_restore_left");
-        let first = std::fs::read(to.join("ln.link")).expect("first");
-        assert_eq!(first, b"a.txt", "reason: the_first_written_over");
+    }
+
+    // DFF-R26 (Andy 12-12: Windows too) the modes of the index: an executable and a link kept as
+    // themselves where the disk does not say them
+    #[test]
+    fn the_index_says_the_mode_where_the_disk_does_not() {
+        let sha = "a".repeat(40);
+        let out = format!(
+            "100755 {sha} 0\trun.sh\0120000 {sha} 0\tln\0100644 {sha} 0\ta b.txt\0"
+        );
+        let modes = index_modes(&out);
+        assert_eq!(modes.get("run.sh"), Some(&"100755"), "reason: not_run");
+        assert_eq!(modes.get("ln"), Some(&"120000"), "reason: link_lost");
+        assert_eq!(modes.get("a b.txt"), Some(&"100644"));
+        assert_eq!(modes.len(), 3);
     }
 
     // DFF-R16 every act here is the page's, listed, with its read route

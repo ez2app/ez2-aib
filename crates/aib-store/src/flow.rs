@@ -946,8 +946,8 @@ CREATE TABLE rollback_ends (
 /// Version [`V_CLEAN_DUE`] (FLOW 乙段 6.3 做法 r2 §1-§3). A list's `kind` is `claim` or `done`,
 /// `list_json` aibd's own listing of the seat's copy and `sha256` its hex SHA-256. A mark's
 /// `kind` is `merged` (`ref` the head 合回 left), `listed` or `confirmed` (`ref` the list id). A
-/// file's `trash_name` is `<unix>-flow-<item>-<n>` in AIB's trash (afb95 r1 L2), `orig_path` the
-/// path under the copy it came from; `sha256` empty for a file too large to read whole. A
+/// file's `trash_name` is `<unix>-flow-<item>-<end of the list id>-<n>` in AIB's trash (afb95 r1
+/// L2), `orig_path` the path under the copy it came from; `sha256` empty for a file too large to read whole. A
 /// branch row is the copy's branch and the head it had when confirmed (afb95 r2 N2). An end's
 /// `trash_row` is a `file_trash` or `branch_trash` id, `result` what happened, `why` the reason
 /// code.
@@ -1113,28 +1113,6 @@ CREATE TABLE council_sends (
 /// it made) or `declined`. A guard answer's `step` is the step that entered the 問你, `classes`
 /// the JSON list of the version's classes shown. A refusal's `minute` is the wall clock's minute
 /// (ms / 60000), `times` how many times in it; `item` and `cell` those of the first one.
-/// Version [`V_DRY`] (FLOW 2.6 做法 r2 §2). `run_modes.mode` is `real` or `dry`; `at` when the
-/// run started. A dry record's `action` is the class or aibd's own action, `what` / `place` /
-/// `size` what it would have done, where and how much (`size` none: not counted).
-const TABLES_DRY: &str = "
-CREATE TABLE run_modes (
-    run  TEXT PRIMARY KEY,
-    mode TEXT NOT NULL CHECK (mode IN ('real', 'dry')),
-    at   TEXT NOT NULL
-);
-CREATE TABLE dry_records (
-    id     TEXT PRIMARY KEY,
-    run    TEXT NOT NULL,
-    cell   TEXT,
-    action TEXT NOT NULL,
-    what   TEXT NOT NULL,
-    place  TEXT NOT NULL,
-    size   INTEGER,
-    at     TEXT NOT NULL
-);
-CREATE INDEX dry_records_of ON dry_records (run);
-";
-
 const TABLES_CUSTOM: &str = "
 CREATE TABLE custom_cells (
     id TEXT PRIMARY KEY,
@@ -1198,6 +1176,28 @@ CREATE TABLE tool_refusals (
     UNIQUE (seat, tool, reason, minute)
 );
 CREATE INDEX tool_refusals_of ON tool_refusals (item);
+";
+
+/// Version [`V_DRY`] (FLOW 2.6 做法 r2 §2). `run_modes.mode` is `real` or `dry`; `at` when the
+/// run started. A dry record's `action` is the class or aibd's own action, `what` / `place` /
+/// `size` what it would have done, where and how much (`size` none: not counted).
+const TABLES_DRY: &str = "
+CREATE TABLE run_modes (
+    run  TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK (mode IN ('real', 'dry')),
+    at   TEXT NOT NULL
+);
+CREATE TABLE dry_records (
+    id     TEXT PRIMARY KEY,
+    run    TEXT NOT NULL,
+    cell   TEXT,
+    action TEXT NOT NULL,
+    what   TEXT NOT NULL,
+    place  TEXT NOT NULL,
+    size   INTEGER,
+    at     TEXT NOT NULL
+);
+CREATE INDEX dry_records_of ON dry_records (run);
 ";
 
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
@@ -10685,6 +10685,9 @@ pub struct NewRollback {
     pub list_sha256: String,
     pub who: String,
     pub at: String,
+    /// Which rollback of its item this one is, as the person was shown it: another number by the
+    /// time it begins is `StepMoved`, nothing written (afb95 int6 N3). `None`: not compared.
+    pub nth: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10907,14 +10910,14 @@ fn rolling_back_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
 }
 
 /// `step` is written in the answer's own transaction (aeb5c 6.2 M3): `Some(false)`, it could not
-/// be (the caller drops the transaction); a task put aside stays where it is, as in
-/// [`FlowDb::move_step`].
+/// be (the caller drops the transaction): the task moved, a rollback holds it, or it is put
+/// aside (aeb5c int6 L2: answered then, its step would never be made once it is taken back).
 fn answer_moves_in(tx: &Transaction<'_>, step: Option<&StepWrite>) -> Result<Option<bool>> {
     let Some(w) = step else {
         return Ok(None);
     };
     if aside_in(tx, &w.step.item)? {
-        return Ok(None);
+        return Ok(Some(false));
     }
     move_in(tx, w).map(Some)
 }
@@ -11206,6 +11209,9 @@ impl FlowDb {
             let n = last.unwrap_or(0) + 1;
             if n > ROLLBACK_N_MAX {
                 return Ok(Err(FlowRefused::RollbackFull));
+            }
+            if r.nth.is_some_and(|shown| shown != n) {
+                return Ok(Err(FlowRefused::StepMoved));
             }
             let row = RollbackRow {
                 id: r.id,
@@ -15118,6 +15124,24 @@ mod tests {
         let got = db.answer_wait_aibd(aibd, Some(on.clone())).expect("write");
         assert!(got.is_none() && open(), "reason: answered_under_a_rollback");
         assert!(db.end_rollback(an_end("e1", "r1")).expect("end"));
+        // aeb5c int6 L2: put aside, it is not answered (its step would never be made); back, it is
+        let put = |id: &str, action: &str| {
+            raw(&d.path().join(FLOW_FILE))
+                .execute(
+                    "INSERT INTO defers (id, project, item, action, position, who, at)
+                     VALUES (?1, 'p1', 'i1', ?2, 0, 'page:1', 't')",
+                    params![id, action],
+                )
+                .expect("defer");
+        };
+        put("df1", DEFER);
+        assert_eq!(
+            say("a2", on.clone(), "k2"),
+            Wrote::Refused(FlowRefused::StepMoved),
+            "reason: answered_while_put_aside"
+        );
+        assert!(open(), "reason: answered_while_put_aside");
+        put("df2", UNDEFER);
         // the same request again after a refusal of the moment: not kept, so it is done now
         match say("a2", on, "k2") {
             Wrote::New(done) => assert!(done.moved, "reason: step_not_said"),
@@ -15199,6 +15223,7 @@ mod tests {
             list_sha256: "e".repeat(64),
             who: "page:1".into(),
             at: "t".into(),
+            nth: None,
         }
     }
 
@@ -15233,7 +15258,22 @@ mod tests {
             "reason: two_ends"
         );
         assert!(db.rollback_running("p1").expect("read").is_none());
-        let r3 = db.begin_rollback(a_rollback("r3", "p1")).expect("write");
+        // afb95 int6 N3: the one the window showed as the first is not the second
+        let stale = NewRollback {
+            nth: Some(1),
+            ..a_rollback("r3", "p1")
+        };
+        let r3 = db.begin_rollback(stale).expect("write");
+        assert_eq!(
+            r3,
+            Err(FlowRefused::StepMoved),
+            "reason: another_than_shown"
+        );
+        let shown = NewRollback {
+            nth: Some(2),
+            ..a_rollback("r3", "p1")
+        };
+        let r3 = db.begin_rollback(shown).expect("write");
         assert_eq!(r3.map(|r| r.n), Ok(2));
         let all = db.rollbacks_of("p1").expect("read");
         assert_eq!(all.len(), 2);

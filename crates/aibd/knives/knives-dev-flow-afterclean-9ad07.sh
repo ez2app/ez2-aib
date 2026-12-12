@@ -204,13 +204,24 @@ ka $'    if !same {\n        return Err(conflict(' \
    $'    if !same && f.id.is_empty() {\n        return Err(conflict(' \
    a_file_is_not_put_back_into_another_copy
 # DAC45 (DAC-17, afb95 N1) a tracked file under another letter case is cleaned
-ka '        .any(|k| k.to_lowercase() == low)' \
-   '        .any(|k| *k == low)' \
+ka '        let small = names.iter().map(|k| k.to_lowercase()).collect();' \
+   '        let small = names.iter().cloned().collect();' \
    a_tracked_name_written_another_way_is_not_cleaned
 # DAC46 (DAC-17, afb95 N1, R25) a name with a combining mark is cleaned
 ka '    if rel.chars().any(marks) {' \
    '    if rel.is_empty() && rel.chars().any(marks) {' \
    a_tracked_name_written_another_way_is_not_cleaned
+
+# DAC47 (DAC-18, Andy 12-12) a Windows path the AI names is read as one odd name
+ka '    p.strip_prefix(r"\\?\").unwrap_or(p).replace('"'"'\\'"'"', "/")' \
+   '    p.strip_prefix(r"\\?\").unwrap_or(p).to_owned()' \
+   a_windows_path_is_read_as_the_copys_own
+# DAC48 (WH1) a Windows name with a stream or a drive is taken as a file's own name
+python3 -I scripts/knife.py crates/aibd/src/winhold.rs \
+   "            .any(|c| c < ' ' || matches!(c, '<' | '>' | ':' | '\"' | '/' | '\\\\' | '|' | '?' | '*'))" \
+   "            .any(|c| c < ' ' || matches!(c, '<' | '>' | '\"' | '/' | '\\\\' | '|' | '?' | '*'))" \
+   --expect-fail a_name_names_itself_only \
+   -- cargo test -p aibd --locked --lib winhold::tests::
 
 # DAC0 the control: a change to a comment only must leave every after-merge test green (R18)
 python3 -I - crates/aibd/src/dev_flow_afterclean.rs <<'PY'

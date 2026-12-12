@@ -1162,6 +1162,7 @@ mod tests {
             list_sha256: "e".repeat(64),
             who: PAGE.to_owned(),
             at: AT.to_owned(),
+            nth: None,
         };
         assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
         let looked = r.recheck("dfi_a").expect("look");

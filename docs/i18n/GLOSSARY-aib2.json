@@ -2264,17 +2264,6 @@
       "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.c_branches)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
-      "key": "ui.devflow.clean.c_win",
-      "zh-TW": "這台 Windows 先不清,等之後的版本",
-      "en": "This Windows computer is not cleaned yet; a later version will",
-      "ja": "この Windows ではまだ消しません。今後のバージョンで対応します",
-      "ko": "이 Windows 컴퓨터는 아직 정리하지 않습니다. 이후 버전에서 합니다",
-      "source": "9ad07",
-      "date": "2026-12-12",
-      "status": "pending_andy",
-      "scope_note": "乙段 3.4 其餘「卡在資源上」頁面字(dev-flow.js W.c_win;afb95 r1 L1:Windows 只列不刪)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
-    },
-    {
       "key": "ui.devflow.clean.c_go",
       "zh-TW": "清掉",
       "en": "Clean",
@@ -5991,17 +5980,6 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 6.3 合版後清理:字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-afterclean.js 同字"
-    },
-    {
-      "key": "ui.devflow.afterclean.win",
-      "zh-TW": "Windows 這一版只列出，不清。",
-      "en": "On Windows this version only lists; nothing is cleaned.",
-      "ja": "Windows ではこの版は一覧だけで、片付けません。",
-      "ko": "Windows에서는 이번 버전이 목록만 보여 주고 정리하지 않습니다.",
-      "source": "9ad07",
-      "date": "2026-12-12",
-      "status": "pending_andy",
-      "scope_note": "乙段 6.3 合版後清理:Windows 只列出。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-afterclean.js 同字"
     },
     {
       "key": "ui.devflow.afterclean.w_tracked",

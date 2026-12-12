@@ -261,7 +261,7 @@ kR '        if self.rolling_back(&m.item)? {' \
    room_again_under_a_rollback_moves_nothing
 # DFF52 (DFF10, M1) 合回 of a seat's copy does not ask the rollback's folder
 kQ '        tokio::task::spawn_blocking(move || crate::dev_flow_rollback::holds_merge(&store, &at));' \
-   '        tokio::task::spawn_blocking(move || Ok::<bool, aib_store::StoreError>(store.seat_meta(&at.display().to_string()).is_err()));' \
+   '        tokio::task::spawn_blocking(move || { let _ = crate::dev_flow_rollback::holds_merge; Ok::<bool, aib_store::StoreError>(store.seat_meta(&at.display().to_string()).is_err()) });' \
    the_step_machine_asks_the_four_before_a_move
 
 # DFF53 (DFF-R24, aeb5c 6.2 L1) a rollback applied before aibd was cut is ended interrupted
@@ -280,6 +280,23 @@ kr $'        Ok((1, _)) => {\n            return conflict(\n                "not
 kr '    if done.is_err() {' \
    '    if done.is_err() && s.is_empty() {' \
    a_name_met_twice_stops_the_restore
+
+# DFF57 (DFF-S4, afb95 int6 N3) the window's yes for one rollback is taken for the next
+ks '            if r.nth.is_some_and(|shown| shown != n) {' \
+   '            if r.nth.is_some_and(|shown| shown != n && n < 0) {' \
+   a_rollback_locks_its_project_until_its_end
+# DFF58 (DFF-S8, aeb5c int6 L2) a task put aside is answered and its step never made
+ks $'    if aside_in(tx, &w.step.item)? {\n        return Ok(Some(false));' \
+   $'    if aside_in(tx, &w.step.item)? {\n        return Ok(None);' \
+   an_answer_is_written_with_the_step_it_moves_or_not_at_all
+# DFF59 (DFF14, aeb5c int6 L3) one held step that does not read keeps the others held
+kq $'            tracing::warn!(wait = %v.wait.id, "dev-flow: a step held at the limit stays held");\n            continue;' \
+   $'            tracing::warn!(wait = %v.wait.id, "dev-flow: a step held at the limit stays held");\n            break;' \
+   a_held_step_that_does_not_read_leaves_the_others_to_go_on
+# DFF60 (DFF-R26) an executable or a link is kept as a plain file where the disk does not say it
+kr '                "100755" => "100755",' \
+   '                "100755" => "100644",' \
+   the_index_says_the_mode_where_the_disk_does_not
 
 # DFF0 the control: a change to a comment only must leave every test of the four green (R18)
 python3 -I - crates/aibd/src/dev_flow_four.rs <<'PY'

@@ -15,11 +15,11 @@
 //!   `openat(O_NOFOLLOW | O_DIRECTORY)` and `unlinkat`: a link is deleted as a link, never
 //!   followed; a folder on another device is left; at most [`MAX_DEPTH`] levels and
 //!   [`MAX_SEEN`] entries; each level's folder closed once done. `remove_dir_all` is not used.
-//! - **Windows** (afb95 r1 L1): a list is made (a reparse point is a link and is not listed),
-//!   but nothing is deleted: [`clean`] says [`NOT_YET_WINDOWS`] until a way by handle
-//!   (`FILE_FLAG_OPEN_REPARSE_POINT`, the volume and id checked on the handle, deleted by
-//!   `FileDispositionInfo`) has run on a Windows machine. A way by path was there and is gone:
-//!   between its look and its `read_dir` a folder put back as a junction led outside.
+//! - **Windows** (afb95 r1 L1): the same, by handle ([`crate::winhold`]): each folder on the way
+//!   is held so it can not be swapped, its volume and id checked on that handle, each entry
+//!   asked where it really is and deleted by its own handle; a reparse point (a junction, a
+//!   mount point, a link) is deleted as itself, never followed. Not run on a person's Windows
+//!   machine yet: an answer there says [`NOT_YET_WINDOWS`] (R19).
 //!
 //! The acts (the list, the confirm) are `dev_flow_queue`'s: page only.
 
@@ -33,7 +33,7 @@ pub const LIST_TTL_MS: i64 = 10 * 60 * 1000;
 pub const MAX_DEPTH: usize = 64;
 /// Entries one name's cleaning looks at.
 pub const MAX_SEEN: u64 = 4_000_000;
-/// The Windows way has not run on a Windows machine.
+/// The Windows way has not run on a person's Windows machine: the answers there say so (R19).
 pub const NOT_YET_WINDOWS: &str = "not_yet_windows_verified";
 /// Ids of a list.
 pub const LIST_ID_PREFIX: &str = "dfl_";
@@ -80,15 +80,6 @@ impl Tally {
 /// The folder is not the one listed (another put there, or now a link).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Changed;
-
-/// Why [`clean`] deleted nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NotClean {
-    /// The folder is not the one listed.
-    Changed,
-    /// This system's way is not verified ([`NOT_YET_WINDOWS`]): nothing is deleted here.
-    NotYetWindows,
-}
 
 /// The seat's folder `cwd` as aibd kept it, read as its real path: under `root`
 /// (`<data>/seat-work`), not `root` itself, not a link, not `home`, not `/`. `Err` = the word.
@@ -176,24 +167,15 @@ pub fn root_id(folder: &Path) -> std::io::Result<(String, String)> {
 }
 
 /// Clean `name` (one of [`NAMES`]) in `folder`, the folder listed as `id`: `Err` when the
-/// folder is now another one, or on Windows (nothing deleted there yet, afb95 r1 L1); else
-/// what was deleted and left.
-pub fn clean(folder: &Path, id: &(String, String), name: &str) -> Result<Tally, NotClean> {
-    #[cfg(windows)]
-    {
-        let _ = (folder, id, name);
-        Err(NotClean::NotYetWindows)
-    }
-    #[cfg(unix)]
-    {
-        let Some(steps) = steps(name) else {
-            return Ok(Tally {
-                left: 1,
-                ..Tally::default()
-            });
-        };
-        at::clean(folder, id, &steps).map_err(|Changed| NotClean::Changed)
-    }
+/// folder is now another one; else what was deleted and left.
+pub fn clean(folder: &Path, id: &(String, String), name: &str) -> Result<Tally, Changed> {
+    let Some(steps) = steps(name) else {
+        return Ok(Tally {
+            left: 1,
+            ..Tally::default()
+        });
+    };
+    at::clean(folder, id, &steps)
 }
 
 /// Unix: each name is one entry of an open folder, never a path; no link followed.
@@ -308,12 +290,100 @@ mod at {
     }
 }
 
+/// Windows: each folder on the way held, each entry deleted by its own handle; no link followed
+/// ([`crate::winhold`]).
+#[cfg(windows)]
+mod at {
+    use super::{Changed, Tally, MAX_DEPTH, MAX_SEEN};
+    use crate::winhold::{plain_dir, Held, REMOVE};
+    use std::ffi::OsStr;
+    use std::io::ErrorKind;
+    use std::path::Path;
+
+    pub fn clean(folder: &Path, id: &(String, String), steps: &[&str]) -> Result<Tally, Changed> {
+        let root = Held::root(folder).map_err(|_| Changed)?;
+        let now = root.id().map_err(|_| Changed)?;
+        if (now.volume.to_string(), now.id.to_string()) != *id {
+            return Err(Changed);
+        }
+        let mut t = Tally::default();
+        let Some((last, between)) = steps.split_last() else {
+            return Ok(t);
+        };
+        // every folder of the way stays held until the end
+        let mut way: Vec<Held> = Vec::new();
+        for s in between {
+            let Ok(next) = way.last().unwrap_or(&root).down(OsStr::new(s)) else {
+                t.left += 1;
+                return Ok(t);
+            };
+            way.push(next);
+        }
+        let here = way.last().unwrap_or(&root);
+        remove_in(here, OsStr::new(last), MAX_DEPTH, &mut t);
+        Ok(t)
+    }
+
+    fn remove(f: &std::fs::File, t: &mut Tally) {
+        match aib_sys::fileid::remove_now(f) {
+            Ok(()) => t.removed += 1,
+            Err(_) => t.left += 1,
+        }
+    }
+
+    /// `name` in `parent` deleted: a link or a file as itself; a folder held and emptied level
+    /// by level first, then deleted. Another disk is a reparse point here: deleted as a link.
+    fn remove_in(parent: &Held, name: &OsStr, depth: usize, t: &mut Tally) {
+        t.seen += 1;
+        match parent.entry(name, REMOVE) {
+            Ok((_, m)) if plain_dir(&m) => {}
+            Ok((f, _)) => return remove(&f, t),
+            Err(e) if e.kind() == ErrorKind::NotFound => return,
+            Err(_) => {
+                t.left += 1;
+                return;
+            }
+        }
+        if depth == 0 || t.seen > MAX_SEEN {
+            t.left += 1;
+            return;
+        }
+        let Ok(here) = parent.down(name) else {
+            t.left += 1;
+            return;
+        };
+        let Ok(names) = here.names() else {
+            t.left += 1;
+            return;
+        };
+        for n in &names {
+            remove_in(&here, n, depth - 1, t);
+        }
+        // let go of, so it can go itself; not empty (something left, or put in): it stays
+        drop(here);
+        match parent.entry(name, REMOVE) {
+            Ok((f, m)) if plain_dir(&m) => remove(&f, t),
+            _ => t.left += 1,
+        }
+    }
+}
+
 #[cfg(test)]
-#[cfg(unix)]
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::symlink;
+
+    /// A link to a folder: a symlink, on Windows a junction (it needs no privilege).
+    fn symlink(to: &Path, link: &Path) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(to, link)
+        }
+        #[cfg(windows)]
+        {
+            aib_sys::winlink::junction(link, &to.canonicalize()?)
+        }
+    }
 
     const NONE_RUNNING: &[PathBuf] = &[];
 
@@ -378,7 +448,7 @@ mod tests {
         fs::create_dir_all(&outside).expect("outside");
         fs::write(outside.join("precious"), b"p").expect("precious");
         fs::remove_dir_all(a.join("target")).expect("rm");
-        symlink(&outside, a.join("target")).expect("link");
+        symlink(&outside, &a.join("target")).expect("link");
         let listed = found(&a, Some(NONE_RUNNING));
         assert_eq!(names(&listed), vec!["node_modules/.cache"]);
         let id = root_id(&a).expect("id");
@@ -399,7 +469,7 @@ mod tests {
         let precious = outside.join("deep/precious");
         fs::create_dir_all(outside.join("deep")).expect("outside");
         fs::write(&precious, b"p").expect("precious");
-        symlink(&outside, a.join("target/a/out")).expect("link");
+        symlink(&outside, &a.join("target/a/out")).expect("link");
         let id = root_id(&a).expect("id");
         let t = clean(&a, &id, "target").expect("same folder");
         assert_eq!(t.word(), CLEANED);
@@ -418,7 +488,7 @@ mod tests {
         fs::create_dir_all(outside.join(".cache")).expect("outside");
         fs::write(&precious, b"p").expect("precious");
         fs::remove_dir_all(a.join("node_modules")).expect("rm");
-        symlink(&outside, a.join("node_modules")).expect("link");
+        symlink(&outside, &a.join("node_modules")).expect("link");
         assert_eq!(names(&found(&a, Some(NONE_RUNNING))), vec!["target"]);
         let id = root_id(&a).expect("id");
         let t = clean(&a, &id, "node_modules/.cache").expect("same folder");
@@ -436,11 +506,11 @@ mod tests {
         let moved = d.path().join("moved");
         fs::rename(&a, &moved).expect("move");
         fs::create_dir_all(a.join("target")).expect("another");
-        assert_eq!(clean(&a, &id, "target"), Err(NotClean::Changed));
+        assert_eq!(clean(&a, &id, "target"), Err(Changed));
         assert!(fs::metadata(a.join("target")).is_ok());
         fs::remove_dir_all(&a).expect("rm");
         symlink(&moved, &a).expect("link");
-        assert_eq!(clean(&a, &id, "target"), Err(NotClean::Changed));
+        assert_eq!(clean(&a, &id, "target"), Err(Changed));
         assert!(fs::metadata(moved.join("target/a/b.bin")).is_ok());
     }
 
@@ -482,29 +552,5 @@ mod tests {
         let t = clean(&a, &id, "keep.rs").expect("same folder");
         assert_eq!((t.removed, t.left), (0, 1));
         assert!(fs::metadata(a.join("keep.rs")).is_ok());
-    }
-}
-
-/// afb95 r1 L1: on Windows a list is made but nothing is deleted (runs on Windows only; not run
-/// on this machine).
-#[cfg(test)]
-#[cfg(windows)]
-mod windows_tests {
-    use super::*;
-
-    #[test]
-    fn windows_cleans_nothing() {
-        let d = tempfile::tempdir().expect("tempdir");
-        let f = d.path().join("seat-work").join("wtA");
-        let t = f.join("target").join("a");
-        let bin = t.join("b.bin");
-        std::fs::create_dir_all(&t).expect("target");
-        std::fs::write(&bin, b"b").expect("bin");
-        let listed = found(&f, Some(&[][..]));
-        assert_eq!(listed.len(), 1, "reason: not_listed");
-        let id = root_id(&f).expect("id");
-        let got = clean(&f, &id, "target");
-        assert_eq!(got, Err(NotClean::NotYetWindows));
-        assert!(bin.exists(), "reason: deleted_on_windows");
     }
 }

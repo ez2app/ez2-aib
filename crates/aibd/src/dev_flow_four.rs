@@ -709,6 +709,8 @@ fn project_done(p: &ProjectRow) -> String {
 }
 
 /// A limit raised past the usage answers every step it held (`raised`, aibd's) and moves them.
+/// One that can not be moved stays open and is said in the log; the others go on (aeb5c int6 L3,
+/// afb95 int6 N5: the limit is set already, and the request asked again is only its answer).
 fn free_held(cx: &FourCx<'_>, db: &FlowDb, p: &ProjectRow, now: &str) -> Result<(), Refused> {
     let used = db.usage_total(&p.id).map_err(read_failed)?;
     if usage_at_limit(used, p.budget_milli) {
@@ -726,9 +728,17 @@ fn free_held(cx: &FourCx<'_>, db: &FlowDb, p: &ProjectRow, now: &str) -> Result<
             by: AIBD_BY.to_owned(),
             at: now.to_owned(),
         };
-        let (write, after) = halves(held_step(cx, &v.wait, false)?);
-        if let Some(done) = db.answer_wait_aibd(a, write).map_err(read_failed)? {
-            answered(cx, db, &done, after);
+        let Ok(step) = held_step(cx, &v.wait, false) else {
+            tracing::warn!(wait = %v.wait.id, "dev-flow: a step held at the limit stays held");
+            continue;
+        };
+        let (write, after) = halves(step);
+        match db.answer_wait_aibd(a, write) {
+            Ok(Some(done)) => answered(cx, db, &done, after),
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(wait = %v.wait.id, error = %e, "dev-flow: a step held at the limit stays held");
+            }
         }
     }
     Ok(())
@@ -1231,6 +1241,7 @@ mod tests {
             list_sha256: "e".repeat(64),
             who: PAGE.to_owned(),
             at: AT.to_owned(),
+            nth: None,
         };
         let row = h.db.begin_rollback(r).expect("begin");
         assert!(row.is_ok(), "precondition: rollback running");
@@ -1323,6 +1334,44 @@ mod tests {
         );
     }
 
+    // DFF14 (aeb5c int6 L3, afb95 int6 N5) a held step that does not read stays open; the ones
+    // after it go on, and the limit's own answer is 200
+    #[test]
+    fn a_held_step_that_does_not_read_leaves_the_others_to_go_on() {
+        let h = here();
+        let it = h.plain("dfi_m4");
+        walk(&h, &it.id, CLAIM, CODE);
+        let set = |b: i64, k: &str| {
+            let rev = h.db.project(P).expect("read").expect("p").rev;
+            let body = json!({
+                "type": USAGE_LIMIT_SET, "project": P, "rev": rev, "budget_milli": b,
+                "idem_key": k,
+            });
+            h.act(&body, "dfo_set")
+        };
+        assert_eq!(set(10, "p1").0, StatusCode::OK);
+        record_usage(&h.db, &h.store, P, Some(&it.id), "claude", Some(10)).expect("usage");
+        let odd = hold_before_step(&h.db, &Lines(None), &it, &step(&it.id), &seen(0), AT)
+            .expect("hold")
+            .expect("held");
+        let odd = WaitRow {
+            id: "dfw_odd".to_owned(),
+            key: "odd".to_owned(),
+            step_json: Some("{}".to_owned()),
+            ..odd
+        };
+        assert!(h.db.put_wait(odd).expect("put").1, "precondition: first");
+        held(&h, &it, 0, None).expect("held at the limit");
+        assert_eq!(set(1000, "p2").0, StatusCode::OK);
+        assert_eq!(
+            cell(&h, &it.id).as_deref(),
+            Some(REVIEW),
+            "reason: the_ones_after_it_left_held"
+        );
+        let open: Vec<String> = h.open().into_iter().map(|v| v.wait.id).collect();
+        assert!(open.contains(&"dfw_odd".to_owned()), "reason: answered");
+    }
+
     // DFF13 (6.2.1, aeb5c 6.2 L4) 轉一般流程 on a claim the fast lane held goes to the next cell of
     // 一般開發 (審做法), not to the one the fast lane named
     #[test]
@@ -1412,6 +1461,7 @@ mod tests {
             list_sha256: "e".repeat(64),
             who: PAGE.to_owned(),
             at: AT.to_owned(),
+            nth: None,
         };
         let row = h.db.begin_rollback(r).expect("begin").expect("locked");
         let held = not_rolling_back(&h.db, &it.id).expect_err("reason: not_locked");

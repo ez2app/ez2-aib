@@ -89,9 +89,13 @@ ka '    let (items, sha) = rb::counted(&needs);' \
    '    let (items, sha) = rb::counted(&rb::backfills(snap, snap));' \
    a_count_that_grew_since_the_dry_run_is_409_with_the_count_now
 # DRO16 (§2 M2) a 補審 of a small item already waiting is not walked at once
-ka '        run_backfills(cx, &db);' \
-   '        let _ = &db;' \
+ka $'    if let Wrote::New(row) = &w {\n        journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);\n        // FLOW 2.3.8: an open graph page hears the new version (its own aggregate)\n        crate::dev_flow_graph::version_bumped(cx.store, row);\n        run_backfills(cx);' \
+   $'    if let Wrote::New(row) = &w {\n        journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);\n        crate::dev_flow_graph::version_bumped(cx.store, row);' \
    a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it
+# DRO16b (aeb5c int6 L1) the 補審 asked for during a rollback are not looked at after it
+kd '            self.walk_pending(&minor);' \
+   '            let _ = &minor;' \
+   a_backfill_asked_during_a_rollback_is_walked_after_it
 # DRO17 (§1) a project names no rulebook
 ka '    if is_project && b.rulebook.is_none() {' \
    '    if false && is_project && b.rulebook.is_none() {' \

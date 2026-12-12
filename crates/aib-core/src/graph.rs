@@ -1274,8 +1274,10 @@ pub enum Did<T> {
 }
 
 /// The one way AIB's own actions run (2.6.2 §2): in a dry run `act` is never called and the
-/// answer says what it would have done; in a real run it is called. Every action of AIB's own
-/// goes through here (r2 M1, a scan test in aibd).
+/// answer says what it would have done; in a real run it is called. Ready and not joined yet: no
+/// action of AIB's own goes through here in this version, since nothing starts a dry run (afb95
+/// 2.6 L1). Before AI 排程 starts one: every action of its own goes through here, held by a scan
+/// test in aibd and a knife.
 pub fn act_or_list<T>(mode: RunMode, would: WouldDo, act: impl FnOnce() -> T) -> Did<T> {
     match mode {
         RunMode::Real => Did::Done(act()),
