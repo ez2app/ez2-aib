@@ -2427,6 +2427,43 @@ mod tests {
         assert_eq!(events(&h, TOOL_REFUSED), 1, "reason: event_not_once");
     }
 
+    // DCD-6 (3.3.2; 18992 card r1 L1, R24) a cell of the person's own has the person's name of it
+    // on the task's card and on the card of the item above, where its key alone says nothing
+    #[test]
+    fn a_cell_of_the_persons_own_has_its_name_on_the_card() {
+        let h = here(&["outbound"]);
+        at_cell(&h);
+        item(&h, "i0");
+        let view = h.db.split_view("p1").expect("view").expect("project");
+        let m = aib_store::flow::ItemMove {
+            id: ITEM.into(),
+            parent: Some("i0".into()),
+            position: 1,
+            tree_rev: view.project.tree_rev,
+        };
+        let w = h.db.move_item(m, rk("under"), kept, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+        let card = |id: &str| {
+            let db: Opened = Ok(h.db.clone());
+            let got = crate::dev_flow_card::card_answer(true, db, &h.store, id);
+            got.expect("reason: no_card").1
+        };
+        let is = json!({ "cell": "ssl", "kind": KIND_CUSTOM, "name": "查 SSL 到期" });
+        let same = |v: &Value| ["cell", "kind", "name"].iter().all(|k| v[k] == is[k]);
+        let own = card(ITEM);
+        assert!(same(&own["at"]), "reason: at_not_named {}", own["at"]);
+        let all = own["stations"].as_array().expect("reason: no_stations");
+        assert!(all.iter().any(same), "reason: station_not_named");
+        let code = all.iter().find(|s| s["cell"] == "code").expect("code");
+        assert!(code.get("name").is_none(), "reason: built_in_cell_named");
+        let above = card("i0");
+        let place = &above["places"]["cells"][0];
+        assert!(same(place), "reason: place_not_named {place}");
+        assert_eq!(place["tasks"], 1);
+        let below = &above["below"][0]["at"];
+        assert!(same(below), "reason: below_not_named {below}");
+    }
+
     // DCU-5 (§3 test 2; afb95 r3 L2) push declared, no yes yet: ask_not_answered; yes: the empty
     // table refuses push_not_in_flow_yet; the test table lets it through to the gates after it
     #[test]

@@ -746,9 +746,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       const cards = () => sx.told.filter((e) => e.type === 'dfw:card').map((e) => e.detail.project + ' ' + e.detail.id);
       ids.dfSideTabs.kids[0].on.click();
       const name = all(ids.dfSideRows, (x) => x.tag === 'button' && /dfsn/.test(x.className) && x.textContent === 'N dfi_t2')[0];
+      sx.$('dfCard').hidden = true; sx.document.activeElement = { isConnected: true, focus: () => { sx.focused = 'opener'; } };
       await name.on.click();
       ok(cards().join() === 'dfp_1 dfi_t2' && ids.dfCard.hidden === false && ids.dfCardName.textContent === 'N dfi_t2' && sx.focused === ids.dfCardClose, 'reason: devflow_card_not_asked_or_shown');
       sx.sideKey({ key: 'Escape' });
+      ok(sx.focused === 'opener', 'reason: devflow_card_focus_not_given_back');
       ok(ids.dfCard.hidden === true && sx.told[sx.told.length - 1].type === 'dfw:card-close', 'reason: devflow_card_not_closed_by_esc');
       // 收起來:40px 小樹,一圈 + 一列一點(取消的不畫),四種點都在
       sx.sideFold();
@@ -8967,16 +8969,25 @@ const shortcutChecks = (async () => {
     c.seen = (o) => { o.focus = () => { c.document.activeElement = o; }; return o; };
     c.localStorage = { getItem: () => lang }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: lang };
     c.crypto = { randomUUID: () => 'key' + (++c.keys) }; c.keys = 0; c.posts = []; c.answers = [];
-    c.fetch = async (u, i) => { if (i.method === 'POST') { c.posts.push(JSON.parse(i.body)); const a = c.answers.shift() || { status: 200, body: {} }; if (!a.status) throw new Error('offline'); return { ok: a.status === 200, status: a.status, json: async () => a.body }; } c.gets.push(u); c.inits.push(i); const got = c.GET[u.replace(/\?.*/, '')], b = typeof got === 'function' ? got(u) : got, r = { ok: !!b, status: b ? 200 : 404, json: async () => JSON.parse(JSON.stringify(b || {})) }; if (c.hold) await c.hold(u); return r; };
+    c.fetch = async (u, i) => { if (i.method === 'POST') { c.posts.push(JSON.parse(i.body)); const a = c.answers.shift() || { status: 200, body: {} }; if (!a.status) throw new Error('offline'); return { ok: a.status === 200, status: a.status, json: async () => a.body }; } c.gets.push(u); c.inits.push(i); const got = c.GET[u.replace(/\?.*/, '')], b = typeof got === 'function' ? got(u) : got, r = { ok: !!b, status: b ? 200 : 404, json: async () => JSON.parse(JSON.stringify(b || {})) }; if (c.hold) await c.hold(u, i); return r; };
+    c.AbortController = AbortController;
     c.fire = (t, detail) => { for (const f of c.L[t] || []) f({ detail }); };
     c.opened = [];
-    c.help = { cell: (x) => c.names[x.kind || x.cell] || '其他步驟', at: (t) => 'at ' + t, dur: (ms) => ms / 60000 + ' 分', brand: (a) => ({ claude: 'Claude' }[a.brand] || '未知品牌'), dot: (d) => 'dot ' + d, dotClass: (d) => String(d), book: (b) => 'book ' + b.id, open: (r) => c.opened.push(r.id) };
+    c.help = { cell: (x) => x.name || c.names[x.kind || x.cell] || '其他步驟', at: (t) => 'at ' + t, dur: (ms) => ms / 60000 + ' 分', brand: (a) => ({ claude: 'Claude' }[a.brand] || '未知品牌'), dot: (d) => 'dot ' + d, dotClass: (d) => String(d), book: (b) => 'book ' + b.id, open: (r) => c.opened.push(r.id) };
     c.open = (id) => c.fire('dfw:card', { id, project: 'dfp_1', help: c.help });
     vm.createContext(c); vm.runInContext(js, c);
     return c;
   };
   const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0], bx = {};
   vm.createContext(bx); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', bx);
+  // 串流斷了又接上才叫卡片補讀,第一次接上不叫
+  { const pa = main.indexOf('  const PUSH = { last:'), pb = main.indexOf('\n  }\n', main.indexOf('  async function pushLoop() {', pa)) + 4, px = { told: [] };
+    Object.assign(px, { document: { dispatchEvent: (e) => px.told.push(e.type) }, CustomEvent: class { constructor(t) { this.type = t; } }, TextDecoder: class {}, token: () => 'tok', setTimeout: () => 0, clearTimeout: () => {}, load: () => {} });
+    px.fetch = async () => ({ ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }) }) } });
+    vm.createContext(px); vm.runInContext(main.slice(pa, pb) + '\nthis.pushLoop = pushLoop;', px);
+    lateChecks.push((async () => { await px.pushLoop(); const one = px.told.length; await px.pushLoop(); ok(one === 0 && px.told.join() === 'dfw:again', 'reason: card_not_told_of_a_new_connection ' + px.told.join()); })()); }
+  // 同一支算格子名:AIB 給了名字(自己的格子)就用它
+  ok(main.includes("cell: (c) => { if (c && c.name) return String(c.name);"), 'reason: card_own_cell_name_unused');
   const L = bx.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
   ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: card_words_not_in_four_languages');
   const holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
@@ -8993,8 +9004,9 @@ const shortcutChecks = (async () => {
     basics: { write: [{ seat: 'seat_a1', brand: 'claude' }], review: [{ seat: 'seat_x9', brand: null }], tests: [{ n: 1, text: 'open it', sent_back: 1 }], needs: [{ id: 'dfi_9', name: 'Pear', done: false }] },
     notes: [{ id: 'n1', text: 'Note-one', at: 'T4' }, { id: 'n3', text: 'Note-three', at: 'T4', woken: 3 }, { id: 'n2', text: 'Note-two', at: 'T5', with: [{ seat: 'seat_a1', sent_at: 'T6', acked_at: 'T7', how: 'bigger' }, { seat: 'seat_zz', sent_at: 'T8' }] }] };
   const line = (i, kind, what, more) => Object.assign({ id: 'l' + i, at: 'T' + i, kind, what, item: 'dfi_1', by: 'page:1' }, more || {});
+  // by 照真的寫法:單子是席的 id;會議的結論是 seat:席、沒結論是 aibd、問的是 person(dev_flow_council.rs)
   const lines = [line(9, 'review', 'review', { by: 'seat_x9', verdict: 'fail' }), line(8, 'words', 'not_ok', { text: '<i>no</i>', lines: [1] }), line(7, 'ticket', 'claim', { by: 'seat_q', item: 'dfi_z' })];
-  const old = [line(2, 'council', 'concluded', { by: 'seat_a1', verdict: 'revise' })];
+  const old = [line(5, 'council', 'opened', { by: 'person' }), line(4, 'council', 'too_few', { by: 'aibd' }), line(3, 'council', 'opened', { by: 'what_is_this' }), line(2, 'council', 'concluded', { by: 'seat:seat_a1', verdict: 'revise' })];
   const timeline = (u) => { const k = (u.match(/kind=(\w+)/) || [])[1], b = u.includes('before='); return { counts: { words: 1, agree: 0, ticket: 1, review: 1, council: 1 }, lines: b ? old : lines.filter((l) => !k || l.kind === k), next: b || k ? null : 'T7~l7' }; };
   lateChecks.push((async () => {
     const c = mk('zh-TW');
@@ -9006,9 +9018,10 @@ const shortcutChecks = (async () => {
     ok(t.includes('<b>Mango</b>') && t.includes(W.ask_up) && t.includes('Plum-idea') && t.includes(W.ai_says) && t.includes(W.agreed.replace('{at}', 'at T2')), 'reason: card_ask ' + t);
     ok(t.includes('1.2.1.3') && t.includes('第 4 格,共 9 格') && t.includes(W.passed_by) && t.includes(W.sent_back.replace('{n}', '1')) && t.includes(W.since_wait.replace('{at}', 'at T3')) && t.includes('2 分'), 'reason: card_stations ' + t);
     ok(t.includes('Claude') && t.includes('未知品牌') && !/seat_|page:|undefined|NaN|\[object|—|\?/.test(t), 'reason: card_shows_an_id_or_a_gap ' + t);
+    const says = (what) => { const li = all(body, (x) => x.tag === 'li' && /^k-/.test(x.className) && x.kids[0].textContent === what); return li.map((x) => x.kids[1].textContent).join('|'); };
     const heads = () => all(body, (x) => x.tag === 'h3').map((x) => x.textContent).join();
     ok(heads() === [W.ask, W.stations, W.basics, W.notes, W.line].join() && !t.includes(W.b_est) && !t.includes(W.skip_why.split('{')[0]), 'reason: card_empty_part_drawn ' + heads());
-    ok(t.includes(W.note_waits) && t.includes(W.note_woken.replace('{n}', '3')) && t.includes('at T7 Claude 回應:bigger') && t.includes(W.note_sent.replace('{at}', 'at T8').replace('{who}', W.an_ai)), 'reason: card_notes ' + t);
+    ok(all(body, (x) => x.textContent === W.note_waits).length === 1 && t.includes(W.note_woken.replace('{n}', '3')) && t.includes('at T7 Claude 回應:bigger') && t.includes(W.note_sent.replace('{at}', 'at T8').replace('{who}', W.an_ai)), 'reason: card_notes ' + t);
     ok(t.includes(W.w_review_fail) && t.includes('<i>no</i>') && t.includes(W.lines_bad.replace('{list}', '1')) && t.includes(W.on_below) && !btns('同意 0').length, 'reason: card_timeline ' + t);
     // 一樣的答案:不重畫;格子的名字晚到:不重讀,補上
     const first = body.kids[0]; c.fire('visibilitychange'); await tick(); await tick();
@@ -9019,8 +9032,10 @@ const shortcutChecks = (async () => {
     // 往下翻,再重讀:翻過的還在、不重複;只看一種:焦點留在那一顆
     btns(W.more)[0].on.click(); await tick(); await tick();
     ok(texts(body).includes(W.w_revise) && !btns(W.more).length, 'reason: card_more');
+    ok(says(W.w_revise) === 'Claude · at T2' && says(W.w_too_few) === 'AIB · at T4' && says(W.w_opened) === W.you + ' · at T5|at T3' && says(W.w_not_ok).startsWith(W.you + ' · ') && says(W.w_review_fail).startsWith('未知品牌 · '), 'reason: card_says_you_for_another ' + [says(W.w_revise), says(W.w_too_few), says(W.w_opened)].join());
+    ok(!/seat[:_]|aibd|page:|person|what_is/.test(texts(body)), 'reason: card_shows_who_by_id ' + texts(body));
     c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); await tick(); await tick();
-    ok(all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 4 && !btns(W.more).length, 'reason: card_earlier_lines_lost_or_twice');
+    ok(all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 7 && !btns(W.more).length, 'reason: card_earlier_lines_lost_or_twice');
     const words = btns(W.k_words.replace('{n}', '1'))[0]; words.focus(); words.on.click(); await tick(); await tick();
     ok(c.gets[c.gets.length - 1].endsWith('/timeline?kind=words') && all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 1 && c.document.activeElement.getAttribute('data-k') === 'kind:words' && c.document.activeElement !== words, 'reason: card_kind_or_focus');
     // 記一筆:空白不送;連不上再按是同一把鑰匙;記好了清掉、重讀;被拒說原因、字留著;打到一半的字換一項再回來還在
@@ -9035,8 +9050,14 @@ const shortcutChecks = (async () => {
     c.answers = [{ status: 400, body: { code: 'text_hidden' } }]; await send('red');
     ok(c.ids.dfCdSay.textContent === W.n_hidden && box.value === 'red' && c.posts[2].idem_key !== c.posts[1].idem_key, 'reason: card_note_refusal_not_said');
     c.fire('dfw:card-close'); c.open('dfi_1'); ok(box.value === 'red' && c.ids.dfCdSay.textContent === '', 'reason: card_note_draft_lost'); box.value = ''; box.on.input(); for (let i = 0; i < 4; i++) await tick();
+    // 草稿換了一版:往下翻過的舊話不接,從最新一頁重來;斷線又接上:沒有新事件也補讀一次
+    const asked = card.ask; btns(W.more)[0].on.click(); await tick(); await tick(); ok(texts(body).includes(W.w_revise), 'reason: card_more_again');
+    c.GET[U + 'dfi_1/card'] = Object.assign({}, card, { ask: Object.assign({}, asked, { draft_version: 2 }) });
+    let had = c.gets.length; c.fire('dfw:again'); for (let i = 0; i < 4; i++) await tick();
+    ok(c.gets.length === had + 2, 'reason: card_not_read_after_a_lost_connection'); ok(!texts(body).includes(W.w_revise) && btns(W.more).length === 1, 'reason: card_words_of_an_old_draft_kept');
+    c.GET[U + 'dfi_1/card'] = card; c.fire('dfw:again'); for (let i = 0; i < 4; i++) await tick();
     // 別的專案、別種事件:不讀;藏起來:不讀
-    let had = c.gets.length;
+    had = c.gets.length;
     c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_2"}'); c.fire('dfw:event', 'data: {"type":"seat.row"}'); await tick();
     c.document.hidden = true; c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); await tick(); c.document.hidden = false;
     ok(c.gets.length === had, 'reason: card_reads_for_others_or_hidden');
@@ -9050,7 +9071,7 @@ const shortcutChecks = (async () => {
     // 上面、要先等的點得過去;換項目:前一項晚回來的答案不畫
     btns('Fig')[0].on.click(); btns('Pear')[0].on.click();
     ok(c.opened.join() === 'dfi_0,dfi_9', 'reason: card_others_not_opened');
-    c.GET[U + 'dfi_2/card'] = { id: 'dfi_2', name: 'Lemon', level: 2, number: '2', state: 'cancelled', dot: 'idle', skip_why: 'later', basics: {}, places: { done: 1, not_begun: 1, total: 3, cells: [{ cell: 'code', kind: 'code', tasks: 1 }] }, below: [{ id: 'dfi_5', name: 'Grape', state: 'done', dot: 'done' }] };
+    c.GET[U + 'dfi_2/card'] = { id: 'dfi_2', name: 'Lemon', level: 2, number: '2', state: 'cancelled', dot: 'idle', skip_why: 'later', basics: {}, places: { done: 1, not_begun: 1, total: 3, cells: [{ cell: 'own_1', kind: 'custom', name: 'Check-ssl', tasks: 1 }] }, below: [{ id: 'dfi_5', name: 'Grape', state: 'done', dot: 'done', at: { cell: 'review_2', kind: 'review_merge' } }] };
     c.GET[U + 'dfi_2/timeline'] = { counts: {}, lines: [], next: null };
     c.GET[U + 'dfi_1/card'] = Object.assign({}, card, { name: 'Late' });
     let gos = []; c.hold = () => new Promise((res) => { gos.push(res); });
@@ -9061,6 +9082,13 @@ const shortcutChecks = (async () => {
     t = texts(body);
     ok(c.ids.dfCardName.textContent === 'Lemon' && !t.includes('Mango') && t.includes(W.st_cancelled) && t.includes('later') && t.includes('Grape') && t.includes(W.done_of.replace('{done}', '1').replace('{total}', '3')) && t.includes(W.line_none), 'reason: card_of_another_item_drawn ' + c.ids.dfCardName.textContent + t);
     ok(heads() === [W.places, W.below, W.line].join() && c.ids.dfCdNote.hidden === true, 'reason: card_parts_left_over ' + heads());
+    // 自己的格子寫本人取的名字;只有「底下的項目」有的那一格,名字晚到也補上
+    ok(t.includes('Check-ssl') && t.includes('其他步驟'), 'reason: card_own_cell_not_named ' + t);
+    c.names.review_merge = '審合併'; c.fire('dfw:words'); ok(texts(body).includes('審合併') && !texts(body).includes('其他步驟'), 'reason: card_cell_names_below_not_filled_in');
+    // 換到另一項:前一項卡住的讀取停掉,新的馬上讀
+    c.GET[U + 'dfi_1/card'] = card; c.hold = (u, i) => new Promise((res, rej) => { i.signal.addEventListener('abort', () => rej(new Error('stopped'))); });
+    c.fire('visibilitychange'); await tick(); c.hold = null; c.open('dfi_1'); for (let i = 0; i < 6; i++) await tick();
+    ok(texts(body).includes('Mango'), 'reason: card_waits_for_the_one_before'); c.open('dfi_2'); for (let i = 0; i < 6; i++) await tick();
     // 不在拆解裡了:說清楚,不留舊的;關了:不再讀
     delete c.GET[U + 'dfi_2/card']; c.fire('visibilitychange'); for (let i = 0; i < 4; i++) await tick();
     ok(c.ids.dfCdMsg.textContent === W.e_gone && c.ids.dfCdMsg.hidden === false && !texts(body).includes('Grape'), 'reason: card_gone_not_said');

@@ -9194,6 +9194,17 @@
       "scope_note": "FLOW 3.3.2 項目的卡片:頁面字(an_ai)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
     },
     {
+      "key": "ui.devflow.card.aib",
+      "zh-TW": "AIB",
+      "en": "AIB",
+      "ja": "AIB",
+      "ko": "AIB",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.2 項目的卡片:頁面字(aib:AIB 自己記的那一筆,產品名)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
       "key": "ui.devflow.card.agreed",
       "zh-TW": "{at} 你同意了這份草稿",
       "en": "You agreed to this draft, {at}",

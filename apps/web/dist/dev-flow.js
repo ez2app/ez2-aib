@@ -2245,7 +2245,7 @@
   const SIDE_TABS = [['running', 'tr_running'], ['done', 'tr_done'], ['cancelled', 'tr_cancelled']];
   const DOT_WORD = { done: 'dot_done', working: 'dot_working', waiting: 'dot_waiting', idle: 'dot_idle' };
   const BRAND_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', grok: 'Grok', copilot: 'Copilot' }; // 同 ws.js 的品牌顯示名
-  const CARD = { id: '' };
+  const CARD = { id: '', from: null }; // from:打開它的那一顆,關了焦點還回去
   // 18992 r1 L1:提出、估好各有事件(aib-core flowrec::event,只帶 id);這個專案的來了就重讀樹,AI 估好「同意」就亮
   const EV_PROPOSAL = ['dev_flow.proposal.put', 'dev_flow.proposal.estimated'];
   const sideEvent = (blk) => !!openId && /^data:/m.test(blk) && EV_PROPOSAL.some((t) => blk.includes('"project_id":"' + openId + '"') && blk.includes('"type":"' + t + '"'));
@@ -2381,9 +2381,9 @@
   function sideFold() { SIDE.fold = !SIDE.fold; sideKeep(); drawSide(); }
 
   // 卡片(3.3.2):這裡開殼、畫名字,內容由 dev-flow-card.js 讀與畫('dfw:card');Esc、點外面、「關閉」收。
-  // 格子名、時間、多久、品牌、狀態、規章名從這裡給,兩支同一個算法(R24);規章的字還沒讀到時用這一頁自己的格子字
+  // 格子名(本人自己的格子寫本人取的名字,由 AIB 照那一步的規章版本給)、時間、多久、品牌、狀態、規章名從這裡給,兩支同一個算法(R24);規章的字還沒讀到時用這一頁自己的格子字
   const HELP = {
-    cell: (c) => { const k = String((c && (c.kind || c.cell)) || ''); for (const p of ['ui.devflow.cell.', 'ui.graph.cell.']) if (own(RB.words, p + k)) return rbWord(p + k); return cellWord(k); },
+    cell: (c) => { if (c && c.name) return String(c.name); const k = String((c && (c.kind || c.cell)) || ''); for (const p of ['ui.devflow.cell.', 'ui.graph.cell.']) if (own(RB.words, p + k)) return rbWord(p + k); return cellWord(k); },
     at: (t) => fmtAt(t), dur: (ms) => dur(ms), brand: (ai) => aiWord(ai),
     dotClass: (d) => dotOf({ dot: d }), dot: (d) => W[DOT_WORD[dotOf({ dot: d })]],
     book: (b) => { const n = rbName({ builtin: /^ui\./.test(String(b.name)), name: b.name }); return n && !/^ui\./.test(n) ? n : W.rbl_unknown; },
@@ -2392,12 +2392,19 @@
   function openCard(r) {
     CARD.id = r.id;
     const box = $('dfCard');
+    if (box.hidden) CARD.from = document.activeElement;
     $('dfCardName').textContent = String(r.name || '');
     box.hidden = false;
     $('dfCardClose').focus();
     document.dispatchEvent(new CustomEvent('dfw:card', { detail: { id: r.id, project: openId, help: HELP } }));
   }
-  function closeCard() { CARD.id = ''; $('dfCard').hidden = true; document.dispatchEvent(new CustomEvent('dfw:card-close')); }
+  function closeCard() {
+    const from = CARD.from;
+    CARD.id = ''; CARD.from = null;
+    $('dfCard').hidden = true;
+    document.dispatchEvent(new CustomEvent('dfw:card-close'));
+    if (from && from.isConnected) from.focus(); // 樹重畫過、那一顆不在了就不動
+  }
   function sideKey(ev) {
     if (ev.key !== 'Escape') return;
     if (!$('dfCard').hidden) closeCard();
@@ -2555,7 +2562,7 @@
       if (r.status === 404 || r.status === 405 || r.status === 501 || r.status === 401 || r.status === 403) { PUSH.off = true; return; } // 沒有這條:只在回到前景時讀
       if (!r.ok || !r.body) throw new Error(String(r.status));
       PUSH.fails = 0;
-      if (PUSH.up) poke(); // 斷線又接上:斷著時的事件可能漏了,補讀一次
+      if (PUSH.up) { poke(); document.dispatchEvent(new CustomEvent('dfw:again')); } // 斷線又接上:斷著時的事件可能漏了,補讀一次(開著的卡片也是)
       PUSH.up = true;
       const rd = r.body.getReader(), dec = new TextDecoder();
       let buf = '';

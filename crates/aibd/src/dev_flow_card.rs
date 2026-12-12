@@ -31,6 +31,7 @@ use crate::dev_flow_board::{ai_json, is_under, rows_of, Row, STATE_CANCELLED, ST
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
+use aib_store::flow::custom::custom_id_of;
 use aib_store::flow::notes::NOTE_WAKES;
 use aib_store::flow::{
     Cell, DraftRow, FlowDb, ItemRow, Role, Snapshot, SpanRow, SplitView, StepRow,
@@ -41,7 +42,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 /// The rulebook an item goes by: the version its last step was taken under, or the latest of
 /// the one it follows when no step was.
@@ -131,8 +132,39 @@ fn went_back<'a>(walk: &Walk, steps: &'a [StepRow]) -> Vec<&'a StepRow> {
     steps.iter().filter(back).collect()
 }
 
+/// How the card names the cell `key` of a rulebook's version `cells`: its key, its kind, and for
+/// a cell the person made the person's own name of it now. One not in `cells`: its key alone.
+fn named(db: &FlowDb, cells: &[Cell], key: &str) -> aib_store::Result<Map<String, Value>> {
+    let mut v = Map::new();
+    v.insert("cell".to_owned(), json!(key));
+    if let Some(c) = cells.iter().find(|c| c.key == key) {
+        v.insert("kind".to_owned(), json!(c.kind));
+    }
+    if let Some(id) = custom_id_of(cells, key) {
+        let body = db.custom_version(id, None)?.map(|r| r.body_json);
+        let body: Value = serde_json::from_str(&body.unwrap_or_default()).unwrap_or_default();
+        put(&mut v, "name", body["name"].clone());
+    }
+    Ok(v)
+}
+
+/// The cell the task `item` stands in, by the version its last step was taken under.
+fn standing(db: &FlowDb, item: &str) -> aib_store::Result<Option<Map<String, Value>>> {
+    let Some(s) = db.last_step(item)? else {
+        return Ok(None);
+    };
+    let v = db.rulebook_version(&s.ruleset, Some(s.ruleset_version))?;
+    let cells = v.and_then(|v| aib_store::flow::cells_of_json(&v.cells_json));
+    named(db, &cells.unwrap_or_default(), &s.to_cell).map(Some)
+}
+
 /// A task's cells in the order of its rulebook.
-fn stations_of(walk: &Walk, steps: &[StepRow], spans: &[SpanRow]) -> Vec<Value> {
+fn stations_of(
+    db: &FlowDb,
+    walk: &Walk,
+    steps: &[StepRow],
+    spans: &[SpanRow],
+) -> aib_store::Result<Vec<Value>> {
     let begun = steps.first().map(|s| s.from_cell.as_str());
     let entered = |key: &str| {
         let into = steps.iter().filter(|s| s.to_cell == key).count();
@@ -143,9 +175,7 @@ fn stations_of(walk: &Walk, steps: &[StepRow], spans: &[SpanRow]) -> Vec<Value> 
     let back = went_back(walk, steps);
     let mut out = Vec::with_capacity(walk.cells.len());
     for (i, c) in walk.cells.iter().enumerate() {
-        let mut v = Map::new();
-        v.insert("cell".to_owned(), json!(c.key));
-        v.insert("kind".to_owned(), json!(c.kind));
+        let mut v = named(db, &walk.cells, &c.key)?;
         let times = entered(&c.key);
         if times > 0 {
             v.insert("times".to_owned(), json!(times));
@@ -172,29 +202,40 @@ fn stations_of(walk: &Walk, steps: &[StepRow], spans: &[SpanRow]) -> Vec<Value> 
         spent.put(&mut v);
         out.push(Value::Object(v));
     }
-    out
+    Ok(out)
 }
 
 /// How many of `tasks` stand in each cell now: the cells of `walk` first, in its order, then
-/// those of another rulebook by name. Done ones and those with no step yet have their own count.
-fn places_of(walk: Option<&Walk>, tasks: &[&Row<'_>]) -> Value {
+/// those of another rulebook by key. One key in two rulebooks may be two cells: each its own
+/// line. Done ones and those with no step yet have their own count.
+fn places_of(db: &FlowDb, walk: Option<&Walk>, tasks: &[&Row<'_>]) -> aib_store::Result<Value> {
     let done = tasks.iter().filter(|r| r.state == STATE_DONE).count();
     let mut not_begun = 0;
-    let mut at: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut at: Vec<(Map<String, Value>, usize)> = Vec::new();
     for r in tasks.iter().filter(|r| r.state != STATE_DONE) {
-        match r.cell.as_deref() {
-            Some(c) => *at.entry(c).or_default() += 1,
-            None => not_begun += 1,
+        let Some(c) = standing(db, &r.item.id)? else {
+            not_begun += 1;
+            continue;
+        };
+        match at.iter_mut().find(|(x, _)| *x == c) {
+            Some((_, n)) => *n += 1,
+            None => at.push((c, 1)),
         }
     }
-    let mut cells = Vec::new();
-    for c in walk.map(|w| w.cells.as_slice()).unwrap_or_default() {
-        if let Some(n) = at.remove(c.key.as_str()) {
-            cells.push(json!({ "cell": c.key, "kind": c.kind, "tasks": n }));
-        }
-    }
-    cells.extend(at.iter().map(|(c, n)| json!({ "cell": c, "tasks": n })));
-    json!({ "done": done, "not_begun": not_begun, "total": tasks.len(), "cells": cells })
+    let place = |c: &Map<String, Value>| {
+        let key = c["cell"].as_str().unwrap_or_default();
+        let i = walk.and_then(|w| w.at(key)).unwrap_or(usize::MAX);
+        (i, key.to_owned())
+    };
+    at.sort_by_key(|(c, _)| place(c));
+    let cells: Vec<Value> = at
+        .into_iter()
+        .map(|(mut c, n)| {
+            c.insert("tasks".to_owned(), json!(n));
+            Value::Object(c)
+        })
+        .collect();
+    Ok(json!({ "done": done, "not_begun": not_begun, "total": tasks.len(), "cells": cells }))
 }
 
 /// The items above `item`, the top one first.
@@ -422,26 +463,28 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     }
     if has_under(&item.id) {
         if !tasks.is_empty() {
-            v.insert("places".to_owned(), places_of(walk.as_ref(), &tasks));
+            v.insert("places".to_owned(), places_of(db, walk.as_ref(), &tasks)?);
         }
     } else if let Some(w) = &walk {
         if let Some(i) = steps.last().and_then(|s| w.at(&s.to_cell)) {
-            let c = &w.cells[i];
-            let at = json!({ "cell": c.key, "kind": c.kind, "n": i + 1, "of": w.cells.len() });
-            v.insert("at".to_owned(), at);
+            let mut at = named(db, &w.cells, &w.cells[i].key)?;
+            at.insert("n".to_owned(), json!(i + 1));
+            at.insert("of".to_owned(), json!(w.cells.len()));
+            v.insert("at".to_owned(), Value::Object(at));
         }
         let spans = db.spans_of(&format!("{RUN_PREFIX}{}", item.id))?;
-        put(&mut v, "stations", json!(stations_of(w, &steps, &spans)));
+        put(&mut v, "stations", json!(stations_of(db, w, &steps, &spans)?));
         let back = went_back(w, &steps).len();
         if back > 0 {
             basics.insert("sent_back".to_owned(), json!(back));
         }
     }
     v.insert("basics".to_owned(), Value::Object(basics));
-    let below = rows
-        .iter()
-        .filter(|r| r.item.parent.as_deref() == Some(&*item.id));
-    let below = below.map(|r| {
+    let mut below = Vec::new();
+    for r in &rows {
+        if r.item.parent.as_deref() != Some(item.id.as_str()) {
+            continue;
+        }
         let mut b = json!({
             "id": r.item.id,
             "name": r.item.name,
@@ -449,12 +492,12 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
             "state": r.state,
             "dot": r.dot.as_str(),
         });
-        if let Some(c) = &r.cell {
-            b["cell"] = json!(c);
+        if r.cell.is_some() {
+            b["at"] = json!(standing(db, &r.item.id)?);
         }
-        b
-    });
-    put(&mut v, "below", below.collect());
+        below.push(b);
+    }
+    put(&mut v, "below", json!(below));
     let notes = db.notes_on(&item.id)?;
     let vain = if notes.iter().any(|(_, with)| with.is_empty()) {
         crate::dev_flow_notes::told_in_vain(db, store, &db.writers_under(&item.id)?)?

@@ -122,6 +122,9 @@ fn an_item_above_says_where_the_tasks_under_it_stand() {
     let below: Vec<&Value> = v["below"].as_array().expect("below").iter().collect();
     assert_eq!(below.len(), 2);
     assert_eq!(below[0]["id"], json!(pear));
+    let stands = json!({ "cell": CODE, "kind": CODE });
+    assert_eq!(below[0]["at"], stands, "reason: below_has_no_kind");
+    assert!(below[1].get("at").is_none(), "reason: not_begun_stands");
     let v = read(&h, &plum);
     assert_eq!(v["number"], "1.2", "reason: not_its_place");
     assert_eq!(

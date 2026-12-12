@@ -105,6 +105,43 @@ kp '$('\''dfCdText'\'').value = NOTE.text[S.id] || '\'''\'';' \
 # FCD26 a note can be written on an item put aside
 kp '$('\''dfCdNote'\'').hidden = !S.card || S.card.state !== '\''running'\'';' \
    '$('\''dfCdNote'\'').hidden = !S.card;'
+# FCD27 who is not known is said to be you
+kp '/^(seat:|seat_|ext_)/.test(by) ? aiOf(by) : '\'''\'';' \
+   '/^(seat_|ext_)/.test(by) ? aiOf(by) : W.you;'
+# FCD28 a cell's name that comes late is not filled in on the items below
+kp 'arr(c.below).map((i) => i.at)) : [];' \
+   '[]) : [];'
+# FCD29 the card does not read again when the events come again after a lost connection
+kp 'document.addEventListener('\''dfw:again'\'', () => load());' \
+   'document.addEventListener('\''dfw:agains'\'', () => load());'
+# FCD30 what was said of an older draft stays on the card
+kp '{ S.lines = []; S.next = '\'''\''; }' \
+   '{ S.next = S.next; }'
+# FCD31 the next card waits for a read of the one before
+kp 'S.turn++; S.stop.abort();' \
+   'S.turn++;'
+# FCD32 the card is not told that the events came again
+python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
+   'if (PUSH.up) { poke(); document.dispatchEvent(new CustomEvent('\''dfw:again'\'')); }' \
+   'if (PUSH.up) { poke(); }' \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# FCD33 focus is not given back when the card is closed
+python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
+   'if (from && from.isConnected) from.focus();' \
+   'if (!from) return;' \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# FCD34 an item's own cell has no name on the card of the one above
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs \
+   '        put(&mut v, "name", body["name"].clone());' \
+   '        put(&mut v, "name", body["nam"].clone());' \
+   --expect-fail a_cell_of_the_persons_own_has_its_name_on_the_card \
+   -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
+# FCD35 a cell of the items below has no kind
+kc '        v.insert("kind".to_owned(), json!(c.kind));' \
+   '        v.insert("kinds".to_owned(), json!(c.kind));' \
+   an_item_above_says_where_the_tasks_under_it_stand
 # FCD0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_card.rs <<'PY'
 import subprocess, sys

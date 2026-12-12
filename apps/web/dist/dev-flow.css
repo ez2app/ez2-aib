@@ -162,7 +162,7 @@
 .dfbd{flex-wrap:wrap}
 .dfbd .dfstop{flex-basis:100%}
 .dfcard{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent)}
-.dfcardin{width:min(760px,94vw);max-height:88vh;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:8px;padding:0 16px;border:1px solid var(--line2);border-radius:12px;background:var(--panel)}
+.dfcardin{width:min(760px,94vw);max-height:88vh;overflow-y:auto;scroll-padding:64px 0 128px;overscroll-behavior:contain;display:grid;gap:8px;padding:0 16px;border:1px solid var(--line2);border-radius:12px;background:var(--panel)}
 .dfcardin h2{margin:0;font-size:16px;color:var(--text);overflow-wrap:anywhere}
 .dfcard[hidden],.dfcardin [hidden]{display:none}
 .dfcdhead{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 0 8px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -170,6 +170,7 @@
 #dfCdBody{display:grid;gap:14px;min-width:0;padding-bottom:14px}
 /* 3.3.2 卡片的內容(dev-flow-card.js):一段一段,字小一級的是補充 */
 .dfcdtop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.dfcdtop>.dfcdm{flex:1;min-width:0}
 .dfcdup,.dfcdtop>.dfcdt{flex-basis:100%}
 .dfcdup{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .dfcds{display:grid;gap:6px;min-width:0;padding-top:12px;border-top:1px solid var(--line)}
