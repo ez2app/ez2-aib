@@ -14134,9 +14134,17 @@
     if (was) { RL.dirty = false; RL.eat = Date.now() + 400; const b = document.getElementById('nst'); if (b) b.style.top = b.style.bottom = ''; render(); tick(); const i = document.getElementById('inp'); if (i && typeof matchMedia === 'function' && matchMedia('(hover:hover)').matches) i.focus({ preventScroll: true }); }
   }
   function railFeed() { const r = railApi(); if (!r) return railState('full'); try { r.feed(railData()); } catch (e) { console.error('[ws] rail', e); r.go('full'); } }
+  // 有席這一輪還在跑就算「在用」,不收;跑完那一刻才重新起算。模型整輪沒回應的不算(不然卡住的一席會讓頁面永遠不收)
+  function railRun(id) {
+    const st = stallOf(id); if (st && st.none) return false;
+    const se = lastSession(id), u = se && S.usage && (S.usage.usage || []).find((x) => x.seat_id === id && x.session_id === (se.id || se.session_id));
+    if (u && 'turn_started_at' in u) return !!u.turn_started_at;
+    const T = turnOf(id); return !!(T && T.running);
+  }
+  function railWork() { const w = present().some((s) => railRun(s.seat_id)); if (w || RL.wk) RL.workAt = Date.now(); RL.wk = w; return RL.workAt || 0; }
   // 待機時 render() 走到這裡就停:只更新側欄的數字、記「欠一次重畫」;要重新配對時立刻還原
   function railHold() {
-    if (!RL.on) return false;
+    railWork(); if (!RL.on) return false;
     const r = railApi(); if (!r) { railState('full'); return true; }
     if (S.pair) { r.go('full'); return true; }
     RL.dirty = true; railFeed(); return RL.on;
@@ -15791,7 +15799,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
   calmWake();
   window.addEventListener('click', (e) => { if (e.detail && Date.now() < RL.eat) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // 連點兩下還原:第二下不落到主畫面同位置的鈕
-  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, onState: railState, open: railOpen, save: railSave }); }
+  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave }); }
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,

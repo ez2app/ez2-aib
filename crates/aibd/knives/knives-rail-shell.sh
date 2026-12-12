@@ -15,7 +15,7 @@ k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 # RL1 the ball keeps a timer running (red on rail_orb_has_timer)
 k apps/web/dist/rail.js "if (dead || !ready || !P.idle || state === 'orb') return;" "if (dead || !ready || !P.idle) return;"
 # RL2 activity does not start the wait again (red on rail_activity_ignored)
-k apps/web/dist/rail.js "if (Date.now() - seenAt < P.idle * 60000 - 50) return arm();" ""
+k apps/web/dist/rail.js "if (Date.now() - last() < P.idle * 60000 - 50) return arm();" ""
 # RL3 the sidebar shrinks a busy page (red on rail_held_ignored)
 k apps/web/dist/rail.js "(!cssOk || H.held(!!byHand))" "(!cssOk)"
 # RL4 the page is hidden though the sidebar's style never came (red on rail_no_css_hides_page)
@@ -72,3 +72,9 @@ k apps/web/dist/rail.js "host.style.setProperty(k, v, 'important');" "host.style
 k apps/web/dist/ws.js "if (e.detail && Date.now() < RL.eat) {" "if (false) {"
 # RL30 slowed reads go on when the stream is cut, so a lost AIB is seen minutes late (red on rail_slow_hides_lost)
 k apps/web/dist/ws.js "if (!RL.on || (PUSH.up === true && !S.live)) return false;" "if (!RL.on) return false;"
+# RL31 the page shrinks while an AI is still running (red on rail_shrinks_while_ai_runs)
+k apps/web/dist/rail.js "Number(H.worked && H.worked()) || 0" "0"
+# RL32 the wait does not start again when the AI ends (red on rail_run_end_not_stamped)
+k apps/web/dist/ws.js "if (w || RL.wk) RL.workAt = Date.now();" "if (w) RL.workAt = Date.now();"
+# RL33 a seat whose model never answers keeps the page open for good (red on rail_stalled_counts)
+k apps/web/dist/ws.js "const st = stallOf(id); if (st && st.none) return false;" ""
