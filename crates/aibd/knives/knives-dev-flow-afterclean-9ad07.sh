@@ -191,6 +191,27 @@ python3 -I scripts/knife.py crates/aibd/src/timers.rs \
    --expect-fail timers_every_declared_timer_is_registered \
    -- cargo test -p aibd --locked --lib timers::tests::
 
+# DAC42 (DAC-15, afb95 L1, R25) a confirm not written leaves its files in the trash
+ka '                            back.moved.push((name.clone(), e.name.clone()));' \
+   '                            back.moved.truncate(n as usize);' \
+   a_confirm_not_written_puts_its_files_back
+# DAC43 (DAC-15) a confirm written puts its files back all the same
+ka '    back.moved.clear();' \
+   '    back.moved.truncate(entries.len());' \
+   a_confirm_not_written_puts_its_files_back
+# DAC44 (DAC-16, afb95 N3) a file is put back into a copy made anew
+ka $'    if !same {\n        return Err(conflict(' \
+   $'    if !same && f.id.is_empty() {\n        return Err(conflict(' \
+   a_file_is_not_put_back_into_another_copy
+# DAC45 (DAC-17, afb95 N1) a tracked file under another letter case is cleaned
+ka '        .any(|k| k.to_lowercase() == low)' \
+   '        .any(|k| *k == low)' \
+   a_tracked_name_written_another_way_is_not_cleaned
+# DAC46 (DAC-17, afb95 N1, R25) a name with a combining mark is cleaned
+ka '    if rel.chars().any(marks) {' \
+   '    if rel.is_empty() && rel.chars().any(marks) {' \
+   a_tracked_name_written_another_way_is_not_cleaned
+
 # DAC0 the control: a change to a comment only must leave every after-merge test green (R18)
 python3 -I - crates/aibd/src/dev_flow_afterclean.rs <<'PY'
 import subprocess, sys

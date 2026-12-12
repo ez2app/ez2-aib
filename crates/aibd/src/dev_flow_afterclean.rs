@@ -30,6 +30,9 @@
 //!   confirmed, afb95 r2 N2; an ancestor of the 主線 head; no copy on it, no work open on it, no
 //!   upstream to it) and its loose ref file is unlinked; a branch also in `packed-refs` is never
 //!   deleted here (aeb5c r2 L3): it is listed for the person.
+//! - **Where the moves are** (aeb5c N2): 做法 §4 put them in aib-sys; they are the `at` module
+//!   here, as 3.4's are in `dev_flow_clean`, because aib-sys has no nix and the same calls would
+//!   there be `unsafe` ones.
 //! - **Windows**: listing only; nothing is moved, restored or deleted ([`NOT_YET_WINDOWS`]).
 
 use crate::dev_flow::{body_sha, gate, not_finished, opened, plugin_on, read_failed, Refused};
@@ -379,6 +382,8 @@ pub fn tracked(tree: &Path) -> Result<BTreeSet<String>, Cannot> {
     // a SHA-256 repository writes 32-byte names this does not read
     if let Some(cfg) = read_dot(&dot, "config", CONFIG_MAX, Cannot::Config)? {
         let text = String::from_utf8(cfg).map_err(|_| Cannot::Config)?;
+        // aeb5c N3: a config that includes another may say it there
+        upstreams(&text)?;
         if config_says(&text, "extensions", "objectformat").is_some_and(|v| v != "sha1") {
             return Err(Cannot::Index);
         }
@@ -1134,7 +1139,15 @@ mod at {
             let _ = unlinkat(to, dst.as_c_str(), UnlinkatFlags::NoRemoveDir);
             return Err(Errno::EAGAIN);
         }
-        unlinkat(from, src.as_c_str(), UnlinkatFlags::NoRemoveDir)
+        match unlinkat(from, src.as_c_str(), UnlinkatFlags::NoRemoveDir) {
+            // gone meanwhile: the link made is the only one left, and it is the move
+            Ok(()) | Err(Errno::ENOENT) => Ok(()),
+            Err(e) => {
+                // afb95 N2: the old name stays, so the link made is taken back
+                let _ = unlinkat(to, dst.as_c_str(), UnlinkatFlags::NoRemoveDir);
+                Err(e)
+            }
+        }
     }
 
     /// Two open folders on one device (a link across disks cannot be made: refused first).
@@ -1639,11 +1652,11 @@ fn check_now(
             _ => match (&known, path_in(copy, &e.name)) {
                 (Err(_), _) => Some(WHY_CANNOT_CHECK),
                 (_, None) => Some(WHY_LINK_ABOVE),
-                (Ok(k), Some(rel)) if k.contains(&rel) => Some(WHY_TRACKED),
-                (Ok(_), Some(_)) if std::fs::symlink_metadata(copy.join(&e.name)).is_err() => {
-                    Some(WHY_GONE)
-                }
-                _ => None,
+                (Ok(k), Some(rel)) => tracked_as(k, &rel).or_else(|| {
+                    std::fs::symlink_metadata(copy.join(&e.name))
+                        .is_err()
+                        .then_some(WHY_GONE)
+                }),
             },
         };
         if let Some(w) = why {
@@ -1756,6 +1769,32 @@ fn conflict(code: &'static str, message: &str) -> Refused {
     Refused::new(StatusCode::CONFLICT, code, message)
 }
 
+/// The files a confirm moved into the trash, put back when it ends with their rows not written
+/// (afb95 L1, aeb5c L2, R25: a refused confirm says nothing moved, so nothing stays moved). A
+/// file not put back, or put back beside its name, is named in the log.
+struct PutBack<'a> {
+    copy: &'a Path,
+    trash: &'a Path,
+    /// The trash item and the path it was at.
+    moved: Vec<(String, String)>,
+}
+
+impl Drop for PutBack<'_> {
+    fn drop(&mut self) {
+        for (name, from) in self.moved.drain(..) {
+            match restore(self.copy, &from, self.trash, &name) {
+                Ok(at) if at == from => {}
+                Ok(at) => {
+                    tracing::warn!(%from, %at, "dev-flow: a file of a confirm not kept was put back beside its name");
+                }
+                Err(why) => {
+                    tracing::warn!(why, trash = %name, %from, "dev-flow: a file of a confirm not kept stays in AIB's trash");
+                }
+            }
+        }
+    }
+}
+
 /// One confirm at a time in this aibd (the file's own check is the other half).
 fn confirming() -> &'static Mutex<()> {
     static ONE: OnceLock<Mutex<()>> = OnceLock::new();
@@ -1841,6 +1880,14 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
         },
     };
     let mut out = Vec::new();
+    let mut back = PutBack {
+        copy: &copy,
+        trash: &h.trash,
+        moved: Vec::new(),
+    };
+    // afb95 N4: two lists of one item confirmed in one second name their trash items apart
+    let tail = list.id.len().saturating_sub(8);
+    let of = format!("{item}-{}", list.id.get(tail..).unwrap_or_default());
     let mut n = 0u32;
     for e in &entries {
         let (result, bytes): (&str, u64) = if !e.can {
@@ -1875,12 +1922,13 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
                 }
                 None => {
                     n += 1;
-                    let name = trash_name(unix, &item, n);
+                    let name = trash_name(unix, &of, n);
                     let record = json!({ "from": e.name, "rule": "dev_flow_afterclean",
                                          "item": item })
                     .to_string();
                     match to_trash(&copy, &e.name, &h.trash, &name, &record) {
                         Ok((size, sha)) => {
+                            back.moved.push((name.clone(), e.name.clone()));
                             w.files.push(FileTrashRow {
                                 id: new_id(FILE_PREFIX)?,
                                 item: item.clone(),
@@ -1916,11 +1964,11 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
     }
     let (trashed, waiting) = (w.files.len(), w.branches.len());
     if !db.after_confirm(&list.id, w).map_err(read_failed)? {
-        // moved already: the trash keeps them seven days, the log says so (R25: never undone
-        // by guessing)
         tracing::warn!(list = %list.id, "dev-flow: an after-merge list was confirmed twice");
         return Err(conflict("list_used", "this list was confirmed; list again"));
     }
+    // their rows are written: they stay in the trash, the page puts them back
+    back.moved.clear();
     (h.event)(
         format!("dev-flow:afterclean:{}", list.id),
         AFTERCLEAN_CHANGED,
@@ -1937,14 +1985,34 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
     }))
 }
 
+/// Why `rel` is not cleaned for its name (afb95 N1): the index tracks it, or tracks it in other
+/// letter cases (a disk that takes both for one), or its name has a combining mark, which the
+/// index may keep composed: not compared here, so not cleaned (R25).
+fn tracked_as(known: &BTreeSet<String>, rel: &str) -> Option<&'static str> {
+    if known.contains(rel) {
+        return Some(WHY_TRACKED);
+    }
+    let marks = |c: char| {
+        matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}' | '\u{1100}'..='\u{11ff}')
+    };
+    if rel.chars().any(marks) {
+        return Some(WHY_CANNOT_CHECK);
+    }
+    let low = rel.to_lowercase();
+    known
+        .iter()
+        .any(|k| k.to_lowercase() == low)
+        .then_some(WHY_TRACKED)
+}
+
 /// A file entry checked at the confirm: under the copy with no link on the way, not tracked,
 /// still there, and not a link turned folder. `None`: it may go.
 fn file_now(copy: &Path, known: &BTreeSet<String>, e: &Left) -> Option<&'static str> {
     let Some(rel) = path_in(copy, &e.name) else {
         return Some(WHY_LINK_ABOVE);
     };
-    if known.contains(&rel) {
-        return Some(WHY_TRACKED);
+    if let Some(why) = tracked_as(known, &rel) {
+        return Some(why);
     }
     let Ok(md) = std::fs::symlink_metadata(copy.join(&rel)) else {
         return Some(WHY_GONE);
@@ -2115,6 +2183,17 @@ pub fn restore_one(db: &FlowDb, h: &Hands, id: &str) -> Result<Value, Refused> {
     let Ok(Some(copy)) = (h.copy_of)(&f.seat) else {
         return Err(conflict("no_workdir", "the seat's copy is not there"));
     };
+    // afb95 N3: the copy the list was made of, as at the confirm (a copy made anew is another)
+    let first = db.clean_list(&f.list).map_err(read_failed)?;
+    let same = first.is_some_and(|l| {
+        crate::dev_flow_clean::root_id(&copy).is_ok_and(|r| r == (l.root_dev, l.root_ino))
+    });
+    if !same {
+        return Err(conflict(
+            "workdir_changed",
+            "the folder is another one; the file stays in the trash",
+        ));
+    }
     let put = restore(&copy, &f.orig_path, &h.trash, &f.trash_name)
         .map_err(|why| conflict(why, "not put back; see the reason"))?;
     let (item, list, seat, size) = (&f.item, &f.list, &f.seat, f.size);
@@ -2284,7 +2363,8 @@ fn run(h: &Hands) {
             break;
         };
         let step = match next(&work, (h.wall)()) {
-            // a sweep that did nothing twice: wait one period rather than spin
+            // a sweep that did nothing twice: wait for the next kick (a 合回, a verdict, a
+            // confirm, a restore) rather than spin
             Next::Sweep if last == Some(Swept::default()) => Next::Wait(i64::MAX),
             n => n,
         };
@@ -2989,6 +3069,160 @@ mod tests {
             !root.join("outside/d.txt").exists(),
             "reason: followed_a_link"
         );
+    }
+
+    /// A list of `tree` with `names` as files to clean, filed for `i1`.
+    #[cfg(unix)]
+    fn filed(db: &FlowDb, tree: &Path, id: &str, names: &[&str]) -> CleanListRow {
+        let entries: Vec<Left> = names
+            .iter()
+            .map(|n| Left {
+                kind: "file".to_owned(),
+                name: (*n).to_owned(),
+                bytes: 4,
+                sha: None,
+                mark: SEEN.to_owned(),
+                can: true,
+                why: None,
+                said: None,
+            })
+            .collect();
+        let (root_dev, root_ino) = crate::dev_flow_clean::root_id(tree).expect("root id");
+        let row = CleanListRow {
+            id: id.to_owned(),
+            seat: "t1".to_owned(),
+            root: tree.to_string_lossy().into_owned(),
+            root_dev,
+            root_ino,
+            entries: serde_json::to_string(&entries).expect("entries"),
+            at_ms: 1_800_000_000_000,
+            at: "2027-01-15T08:00:00.000Z".to_owned(),
+        };
+        db.add_clean_list(row.clone()).expect("list");
+        db.add_after_mark(a_mark(id, MARK_LISTED)).expect("mark");
+        row
+    }
+
+    #[cfg(unix)]
+    fn a_mark(list: &str, kind: &str) -> AfterMarkRow {
+        AfterMarkRow {
+            id: format!("dfam_{kind}_{list}"),
+            item: "i1".to_owned(),
+            kind: kind.to_owned(),
+            r#ref: list.to_owned(),
+            at_ms: 1_800_000_000_000,
+            at: "2027-01-15T08:00:00.000Z".to_owned(),
+        }
+    }
+
+    /// The hands on one copy; `at_procs` runs when the programs are read, which is after the
+    /// confirm's own checks and before anything moves.
+    #[cfg(unix)]
+    fn hands_on(root: &Path, tree: &Path, at_procs: Arc<dyn Fn() + Send + Sync>) -> Hands {
+        let (one, all) = (tree.to_owned(), tree.to_owned());
+        Hands {
+            copy_of: Arc::new(move |_| Ok(Some(one.clone()))),
+            copies: Arc::new(move || Ok(vec![all.clone()])),
+            procs: Arc::new(move || {
+                at_procs();
+                Some(Vec::new())
+            }),
+            author: Arc::new(fake()),
+            trash: trash(root),
+            wall: Arc::new(|| 1_800_000_001_000),
+            event: Arc::new(|_, _, _| {}),
+        }
+    }
+
+    #[cfg(unix)]
+    fn flow_file(root: &Path) -> Arc<FlowDb> {
+        crate::dev_flow::open_at(&root.join("dev-flow.sqlite")).expect("flow file")
+    }
+
+    // DAC-15 (afb95 L1, aeb5c L2, R25): a confirm whose rows are not written leaves every file
+    // where it was; one whose rows are written leaves them in the trash, each with its row
+    #[cfg(unix)]
+    #[test]
+    fn a_confirm_not_written_puts_its_files_back() {
+        let (_d, root) = here();
+        let tree = copy(&root, "t1", &[]);
+        let db = flow_file(&root);
+        put(&tree.join("a.txt"), "aaaa");
+        put(&tree.join("sub/b.txt"), "bbbb");
+        let names = ["a.txt", "sub/b.txt"];
+        let list = filed(&db, &tree, "dfal_00000001", &names);
+        // the same list confirmed by another hand between the check and the write
+        let other = Arc::clone(&db);
+        let h = hands_on(
+            &root,
+            &tree,
+            Arc::new(move || {
+                let w = AfterConfirm {
+                    files: Vec::new(),
+                    branches: Vec::new(),
+                    cleanups: Vec::new(),
+                    mark: a_mark("dfal_00000001", MARK_CONFIRMED),
+                };
+                assert!(other.after_confirm("dfal_00000001", w).expect("other"));
+            }),
+        );
+        assert!(confirm(&db, &h, &list).is_err(), "reason: confirmed_twice");
+        for (n, text) in [("a.txt", "aaaa"), ("sub/b.txt", "bbbb")] {
+            let now = std::fs::read_to_string(tree.join(n)).unwrap_or_default();
+            assert_eq!(now, text, "reason: left_in_the_trash {n}");
+        }
+        let left = std::fs::read_dir(&h.trash).expect("trash").count();
+        assert_eq!(left, 0, "reason: an_item_left");
+
+        let list = filed(&db, &tree, "dfal_00000002", &names);
+        let h = hands_on(&root, &tree, Arc::new(|| {}));
+        assert!(confirm(&db, &h, &list).is_ok());
+        assert!(!tree.join("a.txt").exists(), "reason: put_back_though_kept");
+        let (files, _) = db.trash_waiting().expect("waiting");
+        assert_eq!(files.len(), 2);
+    }
+
+    // DAC-16 (afb95 N3): a file is put back into the copy it came from, never one made anew
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_not_put_back_into_another_copy() {
+        let (_d, root) = here();
+        let tree = copy(&root, "t1", &[]);
+        let db = flow_file(&root);
+        put(&tree.join("a.txt"), "aaaa");
+        let list = filed(&db, &tree, "dfal_00000003", &["a.txt"]);
+        let h = hands_on(&root, &tree, Arc::new(|| {}));
+        assert!(confirm(&db, &h, &list).is_ok());
+        let (files, _) = db.trash_waiting().expect("waiting");
+        let id = files.first().expect("a row").id.clone();
+        // the old one kept beside, so the new one has another inode
+        std::fs::rename(&tree, root.join("old")).expect("aside");
+        std::fs::create_dir_all(&tree).expect("anew");
+        assert!(restore_one(&db, &h, &id).is_err(), "reason: another_copy");
+        assert!(!tree.join("a.txt").exists());
+        std::fs::remove_dir(&tree).expect("rmdir");
+        std::fs::rename(root.join("old"), &tree).expect("again");
+        assert!(restore_one(&db, &h, &id).is_ok());
+        assert!(tree.join("a.txt").exists());
+    }
+
+    // DAC-17 (afb95 N1): a tracked file under another case, or a name with a combining mark,
+    // is not cleaned
+    #[test]
+    fn a_tracked_name_written_another_way_is_not_cleaned() {
+        let known: BTreeSet<String> = ["src/Foo.txt".to_owned()].into();
+        assert_eq!(tracked_as(&known, "src/Foo.txt"), Some(WHY_TRACKED));
+        assert_eq!(
+            tracked_as(&known, "src/foo.txt"),
+            Some(WHY_TRACKED),
+            "reason: another_case"
+        );
+        assert_eq!(
+            tracked_as(&known, "cafe\u{301}.txt"),
+            Some(WHY_CANNOT_CHECK),
+            "reason: a_combining_mark"
+        );
+        assert_eq!(tracked_as(&known, "src/new 字.txt"), None);
     }
 
     // DAC-14 (R2, R15, R16, R24): the page reads on the after-merge events only, confirms in two
