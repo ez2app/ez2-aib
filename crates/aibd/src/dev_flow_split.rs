@@ -3738,8 +3738,11 @@ mod tests {
             "reason: page_not_loaded"
         );
         assert!(js.contains("/breakdown"), "reason: route_not_read");
+        // Skip comes only from a page opened before 3.3.8; this page puts aside with Defer
+        let skip = format!("'{}'", SplitAct::Skip.name());
+        assert!(!js.contains(&skip), "reason: skip_still_sent");
         for act in SplitAct::ALL {
-            if who_may(act) == SplitWho::PageOnly {
+            if who_may(act) == SplitWho::PageOnly && act != SplitAct::Skip {
                 assert!(
                     js.contains(&format!("'{}'", act.name())),
                     "reason: act {}",
