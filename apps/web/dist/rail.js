@@ -5,22 +5,25 @@
 'use strict';
 (function () {
   const W = {
-    'zh-TW': { nav: 'AIB 側欄', orb: '展開 AIB 側欄', full: '還原全畫面', orbNow: '縮成圓球', open: '展開側欄', close: '收起側欄', pinned: '釘選', work: '工作', decide: '等你決定', seats: '席', shared: '共同對話', inbox: '待審信件', hosts: '主機', online: '{n} 席在線', none: '現在沒有', pin: '釘選', unpin: '取消釘選', set: '側欄設定', idle: '閒置多久縮成圓球(你正在看的 AI 在跑時不縮)', off: '不縮', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機時頁面多久讀一次(有新事件照樣馬上更新)', lost: '讀不到 AIB,數字可能是舊的', busy: '先把開著的視窗或確認處理完,再縮成圓球', s0: '照常', waiting: '{n} 件等你決定' },
-    en: { nav: 'AIB sidebar', orb: 'Open the AIB sidebar', full: 'Back to full screen', orbNow: 'Shrink to a ball', open: 'Expand sidebar', close: 'Collapse sidebar', pinned: 'Pinned', work: 'Work', decide: 'Waiting for you', seats: 'Seats', shared: 'Shared chat', inbox: 'Inbox', hosts: 'Hosts', online: 'Seats online: {n}', none: 'Nothing now', pin: 'Pin', unpin: 'Unpin', set: 'Sidebar settings', idle: 'Shrink to a ball after (not while the AI you are watching is running)', off: 'Never', min: '{n} min', dock: 'Position', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', slow: 'How often the page reads while shrunk (new events still show at once)', lost: 'AIB cannot be read; the numbers may be old', busy: 'Finish or close what is open first, then shrink', s0: 'As usual', waiting: '{n} waiting for you' },
-    ja: { nav: 'AIB サイドバー', orb: 'AIB サイドバーを開く', full: '全画面に戻す', orbNow: '小さな玉にする', open: 'サイドバーを広げる', close: 'サイドバーをたたむ', pinned: 'ピン留め', work: '作業', decide: 'あなたの決定待ち', seats: '席', shared: '共有チャット', inbox: '受信箱', hosts: 'ホスト', online: '{n} 席オンライン', none: '今はありません', pin: 'ピン留めする', unpin: 'ピン留めを外す', set: 'サイドバーの設定', idle: '小さな玉になるまでの時間(見ている AI の作業中は縮みません)', off: 'しない', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機中にページが読む間隔(新しい出来事はすぐ反映)', lost: 'AIB を読み取れません。数字は古い可能性があります', busy: '開いている画面や確認を先に終えてから縮めてください', s0: '通常どおり', waiting: '決定待ち {n} 件' },
-    ko: { nav: 'AIB 사이드바', orb: 'AIB 사이드바 열기', full: '전체 화면으로 돌아가기', orbNow: '작은 공으로 줄이기', open: '사이드바 펼치기', close: '사이드바 접기', pinned: '고정됨', work: '작업', decide: '결정을 기다림', seats: '좌석', shared: '공동 대화', inbox: '수신함', hosts: '호스트', online: '{n}석 온라인', none: '지금은 없음', pin: '고정', unpin: '고정 해제', set: '사이드바 설정', idle: '작은 공으로 줄어드는 시간(보고 있는 AI가 일하는 동안은 줄지 않음)', off: '안 함', min: '{n}분', dock: '위치', left: '왼쪽', right: '오른쪽', top: '위', bottom: '아래', slow: '대기 중 페이지가 읽는 간격(새 이벤트는 바로 반영)', lost: 'AIB를 읽을 수 없습니다. 숫자가 오래되었을 수 있습니다', busy: '열려 있는 창이나 확인을 먼저 마친 뒤 줄이세요', s0: '평소대로', waiting: '결정 대기 {n}건' },
+    'zh-TW': { nav: 'AIB 側欄', orb: '展開 AIB 側欄', full: '還原全畫面', orbNow: '縮成圓球', open: '展開側欄', close: '收起側欄', pinned: '釘選', work: '工作', decide: '等你決定', seats: '席', shared: '共同對話', inbox: '待審信件', hosts: '主機', online: '{n} 席在線', none: '現在沒有', pin: '釘選', unpin: '取消釘選', set: '側欄設定', idle: '閒置多久縮成圓球(你正在看的 AI 在跑時不縮)', off: '不縮', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機時頁面多久讀一次(有新事件照樣馬上更新)', lost: '讀不到 AIB,數字可能是舊的', busy: '先把開著的視窗或確認處理完,再縮成圓球', s0: '照常', waiting: '{n} 件等你決定', tools: '工具', shot: '截圖', pick: '取色', fav: '收藏', ask: '問 AIB', askIn: '問 AIB…', askTo: '送給 {n}', askSend: '送出', askBusy: '送出中…', askNone: '先在主畫面選一席或共同對話', askMore: '主畫面還有沒送的附件或回信,請還原全畫面再送', askLong: '這句太長,請還原全畫面送', askOk: '已送給 {n}' },
+    en: { nav: 'AIB sidebar', orb: 'Open the AIB sidebar', full: 'Back to full screen', orbNow: 'Shrink to a ball', open: 'Expand sidebar', close: 'Collapse sidebar', pinned: 'Pinned', work: 'Work', decide: 'Waiting for you', seats: 'Seats', shared: 'Shared chat', inbox: 'Inbox', hosts: 'Hosts', online: 'Seats online: {n}', none: 'Nothing now', pin: 'Pin', unpin: 'Unpin', set: 'Sidebar settings', idle: 'Shrink to a ball after (not while the AI you are watching is running)', off: 'Never', min: '{n} min', dock: 'Position', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', slow: 'How often the page reads while shrunk (new events still show at once)', lost: 'AIB cannot be read; the numbers may be old', busy: 'Finish or close what is open first, then shrink', s0: 'As usual', waiting: '{n} waiting for you', tools: 'Tools', shot: 'Screenshot', pick: 'Pick colour', fav: 'Favourites', ask: 'Ask AIB', askIn: 'Ask AIB…', askTo: 'To {n}', askSend: 'Send', askBusy: 'Sending…', askNone: 'First choose a seat or the shared chat on the main page', askMore: 'The main page has an attachment or a reply not sent yet. Go back to full screen to send', askLong: 'This is too long. Go back to full screen to send it', askOk: 'Sent to {n}' },
+    ja: { nav: 'AIB サイドバー', orb: 'AIB サイドバーを開く', full: '全画面に戻す', orbNow: '小さな玉にする', open: 'サイドバーを広げる', close: 'サイドバーをたたむ', pinned: 'ピン留め', work: '作業', decide: 'あなたの決定待ち', seats: '席', shared: '共有チャット', inbox: '受信箱', hosts: 'ホスト', online: '{n} 席オンライン', none: '今はありません', pin: 'ピン留めする', unpin: 'ピン留めを外す', set: 'サイドバーの設定', idle: '小さな玉になるまでの時間(見ている AI の作業中は縮みません)', off: 'しない', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機中にページが読む間隔(新しい出来事はすぐ反映)', lost: 'AIB を読み取れません。数字は古い可能性があります', busy: '開いている画面や確認を先に終えてから縮めてください', s0: '通常どおり', waiting: '決定待ち {n} 件', tools: 'ツール', shot: 'スクリーンショット', pick: '色を取る', fav: 'お気に入り', ask: 'AIB に聞く', askIn: 'AIB に聞く…', askTo: '宛先:{n}', askSend: '送信', askBusy: '送信中…', askNone: '先にメイン画面で席か共有チャットを選んでください', askMore: 'メイン画面に未送信の添付か返信があります。全画面に戻して送ってください', askLong: '長すぎます。全画面に戻して送ってください', askOk: '{n} に送りました' },
+    ko: { nav: 'AIB 사이드바', orb: 'AIB 사이드바 열기', full: '전체 화면으로 돌아가기', orbNow: '작은 공으로 줄이기', open: '사이드바 펼치기', close: '사이드바 접기', pinned: '고정됨', work: '작업', decide: '결정을 기다림', seats: '좌석', shared: '공동 대화', inbox: '수신함', hosts: '호스트', online: '{n}석 온라인', none: '지금은 없음', pin: '고정', unpin: '고정 해제', set: '사이드바 설정', idle: '작은 공으로 줄어드는 시간(보고 있는 AI가 일하는 동안은 줄지 않음)', off: '안 함', min: '{n}분', dock: '위치', left: '왼쪽', right: '오른쪽', top: '위', bottom: '아래', slow: '대기 중 페이지가 읽는 간격(새 이벤트는 바로 반영)', lost: 'AIB를 읽을 수 없습니다. 숫자가 오래되었을 수 있습니다', busy: '열려 있는 창이나 확인을 먼저 마친 뒤 줄이세요', s0: '평소대로', waiting: '결정 대기 {n}건', tools: '도구', shot: '스크린샷', pick: '색 고르기', fav: '즐겨찾기', ask: 'AIB에게 묻기', askIn: 'AIB에게 묻기…', askTo: '받는 곳: {n}', askSend: '보내기', askBusy: '보내는 중…', askNone: '먼저 메인 화면에서 좌석이나 공동 대화를 고르세요', askMore: '메인 화면에 아직 보내지 않은 첨부나 답장이 있습니다. 전체 화면으로 돌아가 보내세요', askLong: '너무 깁니다. 전체 화면으로 돌아가 보내세요', askOk: '{n}에게 보냈습니다' },
   };
   const IC = {
     decide: 'M5 21V4m0 0h11l-2 4 2 4H5', seats: 'M5.8 8a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M15.1 9a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M16 14.6c2.6.1 4.4 2 5 5',
     shared: 'M4 5h16v11H9l-5 4zM8 9.5h8M8 12.5h5', inbox: 'M4 6h16v12H4zM4 7l8 6 8-6', hosts: 'M4 4h16v6.5H4zM4 13.5h16V20H4zM8 7.2h.01M8 16.7h.01',
     pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', orb: 'M6 12a6 6 0 1 0 12 0 6 6 0 1 0-12 0', set: 'M4 7h9M17 7h3M13 5v4M4 17h3M11 17h9M7 15v4', fold: 'M4 5v14M20 12H9m5-5-5 5 5 5',
+    shot: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0', pick: 'm14.5 5.5 4 4M17 3l4 4-2.5 2.5-4-4zM14.5 7.5 6 16l-1 4 4-1 8.5-8.5', fav: 'm12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z',
+    ask: 'M5 18.5V7a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 19 7v6.5a2.5 2.5 0 0 1-2.5 2.5H9.5zM9 9h6M9 12h3.5', send: 'M12 19V5M6 11l6-6 6 6',
   };
+  const TOOLS = ['shot', 'pick', 'fav']; // 這台沒有的不畫(ws.js 的 feed 說有哪幾樣)
   const KINDS = ['decide', 'seats', 'shared', 'inbox', 'hosts'];
   // 設定由 aibd 保管、檢查(rail_status / rail_set);讀到之前先用跟 aibd 一樣的預設
   const C = { idle: [0, 1, 3, 5, 10], slow: [0, 1, 5], dock: ['left', 'right', 'top', 'bottom'] };
   const P = { idle: 3, slow: 0, dock: 'left', open: true, kids: true, pins: ['decide'], orb: null };
   let home = P.dock; // 選定的位置;橫放時沒地方放設定,開著設定的那一下暫時靠左
-  let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0, off: false }, ready = false, noteT = 0, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
+  let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0, off: false, tools: [], ask: null }, ready = false, noteT = 0, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
   const $ = (q) => root.querySelector(q);
   const lang = () => { const l = H && H.lang ? H.lang() : ''; return W[l] ? l : 'en'; };
   const w = (k, n) => String(W[lang()][k]).replace('{n}', n === undefined ? '' : String(n));
@@ -47,7 +50,7 @@
 <nav class="rail" data-dock="left"><div class="drop"></div><svg class="halo" aria-hidden="true"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".4" stop-color="#b9a8ff"/><stop offset=".7" stop-color="#9ff0d8"/><stop offset="1" stop-color="#ffd6ec"/></linearGradient><filter id="hb" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs><path id="halop" stroke="url(#hg)" filter="url(#hb)"/></svg>
 <div class="shape"><div class="glass"></div><canvas class="aurora" width="36" height="96"></canvas><div class="sheen"></div></div><svg class="rim" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="#ffd9ec" stop-opacity=".55"/><stop offset=".6" stop-color="#cfe3ff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient></defs><path id="rimp" fill="none" stroke="url(#rg)" stroke-width="1.2"/><path id="rimi" fill="none" stroke-width="1"/></svg>
 <div class="in"><div class="row head"><span class="logo"><b class="glassword">AIB</b></span></div><div class="msg" hidden></div></div></nav>
-<button type="button" class="orb"><span class="oi"><span class="glow"></span><span class="ball"><b>AIB</b></span><i class="dot" hidden></i><i class="lost" hidden>!</i></span></button><div class="sr" role="status"></div>`;
+<button type="button" class="orb"><span class="oi"><span class="glow"></span><span class="ball"><b>AIB</b></span><i class="dot" hidden></i><i class="lost" hidden>!</i></span></button><div class="askfly" hidden></div><div class="sr" role="status"></div>`;
   // 宿主自己的擺法寫成行內 !important:用戶樣式(user.css)蓋不掉,rail.css 還沒載到也不會露出沒樣式的側欄
   function show(on) { for (const [k, v] of [['display', on ? 'block' : 'none'], ['visibility', 'visible'], ['opacity', '1'], ['position', 'fixed'], ['inset', '0'], ['width', 'auto'], ['height', 'auto'], ['transform', 'none'], ['clip-path', 'none'], ['pointer-events', 'auto'], ['z-index', '900']]) host.style.setProperty(k, v, 'important'); }
   function build() {
@@ -60,14 +63,15 @@
     const on = mk('div', 'sec', [mk('span', 'lbl')]); on.dataset.sec = 'online';
     const set = mk('div', 'set');
     for (const id of ['idle', 'dock', 'slow']) { const g = mk('div', '', [mk('b')]); g.dataset.set = id; for (const v of C[id]) { const b = mk('button'); b.dataset.v = String(v); g.append(b); } set.append(g); }
-    box.append(full, on, sec('pinned'), zone('pin'), sec('work'), zone('work'), mk('div', 'grow'), set, row('set'), row('orb'));
+    box.append(full, mk('div', 'mid', [on, sec('pinned'), zone('pin'), sec('work'), zone('work'), sec('tools'), mk('div', 'tools', TOOLS.map((k) => row(k, 'tool'))), mk('div', 'grow'), set]), askBuild(), row('set'), row('orb')); // 視窗矮時只有中段捲,還原、輸入框、縮成圓球一直看得到
     for (const k of KINDS) {
       const r = row(k), bd = mk('span', 'badge lbl'), pip = mk('i', 'pip'), pin = mk('button', 'pinb', [icon('pin').firstChild]); bd.hidden = pip.hidden = true; r.append(pip, bd);
       const g = mk('div', 'grp', [mk('div', 'line', [r, pin])]); g.dataset.g = k; pin.dataset.pin = k; if (k === 'seats') g.append(mk('div', 'kids')); $('[data-zone="work"]').append(g);
     }
     document.body.append(host); ro = new ResizeObserver(safe(shapeIt)); ro.observe($('.rail'));
     root.addEventListener('click', safe(click)); root.addEventListener('keydown', safe(key)); wireOrb();
-    addEventListener('resize', safe(() => { if (state === 'orb') placeOrb(); }));
+    addEventListener('resize', safe(() => { if (state === 'orb') placeOrb(); else if (!$('.askfly').hidden) askPlace(); }));
+    root.addEventListener('pointerdown', safe((e) => { if (!$('.askfly').hidden && !e.target.closest('.askfly,[data-k="ask"]')) askFly(false); }));
     // ws.js 把 html.calm / data-theme / lang 掛在 <html>:有變才跟著改
     mo = new MutationObserver(safe(follow)); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'lang'] });
     follow(); words(); zones(); paintData();
@@ -83,19 +87,20 @@
     host.lang = lang(); $('.rail').setAttribute('aria-label', w('nav'));
     for (const k of KINDS) { put($(`[data-k="${k}"] .t`), w(k)); const on = P.pins.includes(k), b = $(`[data-pin="${k}"]`); name(b, w(on ? 'unpin' : 'pin') + ' · ' + w(k)); b.setAttribute('aria-pressed', String(on)); }
     put($('[data-k="full"] .t'), w('full')); put($('[data-k="orb"] .t'), w('orbNow')); put($('[data-k="set"] .t'), w('set'));
+    put($('[data-sec="tools"] .lbl'), w('tools')); for (const k of TOOLS) { put($(`[data-k="${k}"] .t`), w(k)); name($(`[data-k="${k}"]`), w(k)); }
     name($('[data-k="full"]'), w('full')); name($('[data-k="orb"]'), w('orbNow')); name($('[data-k="set"]'), w('set'));
     put($('[data-sec="pinned"] .lbl'), w('pinned')); put($('[data-sec="work"] .lbl'), w('work'));
     for (const g of root.querySelectorAll('[data-set]')) {
       const id = g.dataset.set, cur = P[id]; put(g.firstChild, w(id));
       for (const b of g.querySelectorAll('button')) { const v = b.dataset.v; put(b, id === 'dock' ? w(v) : v === '0' ? w(id === 'idle' ? 'off' : 's0') : w('min', v)); b.setAttribute('aria-pressed', String(String(cur) === v)); }
     }
-    frame();
+    frame(); askWords();
   }
   function frame() {
     const r = $('.rail'), flat = P.dock === 'top' || P.dock === 'bottom', open = P.open && !flat; r.dataset.dock = P.dock; r.classList.toggle('open', open);
     const f = $('[data-k="fold"]'); name(f, w(open ? 'close' : 'open')); f.setAttribute('aria-expanded', String(open)); f.hidden = flat;
     $('.kids').classList.toggle('on', P.kids); $('[data-k="seats"]').setAttribute('aria-expanded', String(P.kids && open));
-    const s = $('[data-k="set"]'); s.setAttribute('aria-expanded', String($('.set').classList.contains('on') && open));
+    const s = $('[data-k="set"]'); s.setAttribute('aria-expanded', String($('.set').classList.contains('on') && open)); if (open) askFly(false);
   }
   function zones() { for (const k of KINDS) { const z = $(`[data-zone="${P.pins.includes(k) ? 'pin' : 'work'}"]`), g = $(`[data-g="${k}"]`); if (g.parentNode !== z) z.append(g); } $('[data-sec="pinned"]').hidden = !P.pins.length; }
   // 數字變了只改那一顆;席清單的字串沒變就不碰 DOM
@@ -113,6 +118,7 @@
       for (const s of D.seats) { const b = mk('button', 'kid', [mk('i'), mk('span')]); b.lastChild.textContent = s.name; b.title = s.name; b.dataset.seat = s.id; L.append(b); }
       if (!D.seats.length) { const n = mk('div', 'none'); n.textContent = w('none'); L.append(n); }
     }
+    for (const k of TOOLS) { const b = $(`[data-k="${k}"]`), no = !D.tools.includes(k); if (b.hidden !== no) { b.hidden = no; draws++; } } $('[data-sec="tools"]').hidden = !D.tools.length; askWords();
     host.classList.toggle('off', D.off); const lost = $('.orb .lost'); if (lost.hidden !== !D.off) { lost.hidden = !D.off; draws++; } tell();
     const dot = $('.orb .dot'); if (dot.hidden !== !D.decide) { dot.hidden = !D.decide; draws++; }
     name($('.orb'), w('orb') + (D.off ? ' · ' + w('lost') : '') + (D.decide ? ' · ' + w('waiting', D.decide) : ''));
@@ -123,11 +129,46 @@
   function note(t) { if (!root) return; noteS = String(t || '').slice(0, 200); clearTimeout(noteT); noteT = noteS ? setTimeout(safe(() => { noteS = ''; tell(); }), 12000) : 0; tell(); }
   const num = (v) => Math.max(0, Math.min(9999, Math.floor(Number(v) || 0)));
   function feed(x) {
-    const n = { seats: (Array.isArray(x && x.seats) ? x.seats : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 80) })), decide: num(x && x.decide), inbox: num(x && x.inbox), off: !!(x && x.off) };
+    const n = { seats: (Array.isArray(x && x.seats) ? x.seats : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 80) })), decide: num(x && x.decide), inbox: num(x && x.inbox), off: !!(x && x.off), tools: TOOLS.filter((k) => Array.isArray(x && x.tools) && x.tools.includes(k)), ask: x && x.ask && typeof x.ask === 'object' ? { to: String(x.ask.to || '').slice(0, 80), no: ['askNone', 'askMore'].includes(x.ask.no) ? x.ask.no : '' } : null };
     const more = n.decide > D.decide, cut = n.off && !D.off; if (JSON.stringify(n) === JSON.stringify(D)) return; D = n;
     if (state !== 'full') { paintData(); if (cut) put($('.sr'), w('lost')); else if (more) put($('.sr'), w('waiting', D.decide)); }
   }
 
+  // ---------- 小對話框「問 AIB…」:送到主畫面正在看的那個對話(ws.js 的 send 走跟主畫面同一條),框上一直寫著送給誰 ----------
+  // 展開時在側欄裡;收起 / 放上下時只剩一顆圖示,點了在旁邊浮出同一個框(搬同一個節點,草稿不會有兩份)。字只在這一頁的記憶體,跟主畫面的輸入框共用
+  const A = { busy: false, msg: '', err: false, t: 0 };
+  function askBuild() {
+    const ta = mk('textarea'), b = mk('button', 'send', [icon('send').firstChild]); ta.rows = 1; b.dataset.k = 'send';
+    const ic = row('ask', 'askic'); ic.append(mk('i', 'dr'));
+    ta.addEventListener('input', safe(() => { if (H.draft) H.draft(ta.value); A.msg = ''; askSize(); askWords(); }));
+    return mk('div', 'ask', [ic, mk('div', 'askslot', [mk('div', 'askwrap', [mk('div', 'askto'), mk('div', 'askbox', [ta, b]), mk('div', 'askmsg')])])]);
+  }
+  const askOff = () => !D.ask || !!D.ask.no || D.off;
+  function askWords() {
+    const ta = $('.askbox textarea'), b = $('[data-k="send"]'), has = !!ta.value.trim(), to = D.ask && !D.ask.no ? w('askTo', D.ask.to) : '', off = askOff(); $('.ask').hidden = !H || !H.send;
+    put($('[data-k="ask"] .t'), w('ask')); name($('[data-k="ask"]'), w('ask') + (to ? ' · ' + to : '')); name(b, w(A.busy ? 'askBusy' : 'askSend'));
+    put($('.askto'), to); const m = $('.askmsg'); put(m, D.ask && D.ask.no ? w(D.ask.no) : A.msg); m.classList.toggle('bad', A.err && !!A.msg);
+    if (ta.placeholder !== w('askIn')) { ta.placeholder = w('askIn'); } ta.setAttribute('aria-label', w('ask') + (to ? ' · ' + to : ''));
+    ta.disabled = off && !has; ta.readOnly = A.busy; b.disabled = off || !has || A.busy; $('.askbox').classList.toggle('ready', !b.disabled); $('.ask').classList.toggle('draft', has);
+  }
+  function askSize() { const ta = $('.askbox textarea'); ta.style.height = '30px'; ta.style.height = Math.min(Math.max(30, ta.scrollHeight || 0), 82) + 'px'; if (!$('.askfly').hidden) askPlace(); }
+  function askPlace() {
+    const f = $('.askfly'), i = $('[data-k="ask"]').getBoundingClientRect(), r = $('.rail').getBoundingClientRect(), W0 = f.offsetWidth || 340, h = f.offsetHeight || 80, d = P.dock, cl = (v, b) => Math.max(8, Math.min(b, v));
+    const x = d === 'left' ? r.right + 12 : d === 'right' ? r.left - W0 - 12 : i.left + i.width / 2 - W0 / 2, y = d === 'top' ? r.bottom + 12 : d === 'bottom' ? r.top - h - 12 : i.top + i.height / 2 - h / 2;
+    f.style.left = cl(x, innerWidth - W0 - 8) + 'px'; f.style.top = cl(y, innerHeight - h - 8) + 'px';
+  }
+  function askFly(on) {
+    const f = $('.askfly'); if (f.hidden === !on) return; f.hidden = !on; (on ? f : $('.askslot')).append($('.askwrap')); $('[data-k="ask"]').setAttribute('aria-expanded', String(on)); draws++;
+    if (on) { askPlace(); askSize(); }
+  }
+  function askOpen() { if (!$('.rail').classList.contains('open')) { if (!$('.askfly').hidden) return askFly(false); askFly(true); } $('.askbox textarea').focus(); return undefined; }
+  async function askSend() {
+    const ta = $('.askbox textarea'), v = ta.value.trim(), to = D.ask ? D.ask.to : ''; if (!v || A.busy || askOff()) return;
+    A.busy = true; A.msg = ''; askWords(); let r; try { r = await H.send(v); } catch (e) { r = { ok: false, msg: String((e && e.message) || e) }; }
+    if (dead) return; A.busy = false; A.err = !(r && r.ok); A.msg = A.err ? (r && r.key ? w(r.key) : String((r && r.msg) || '').slice(0, 200)) : w('askOk', to);
+    if (!A.err) ta.value = ''; askSize(); askWords(); put($('.sr'), A.msg); if (state === 'rail') ta.focus();
+    clearTimeout(A.t); A.t = A.err ? 0 : setTimeout(safe(() => { A.msg = ''; askWords(); }), 6000);
+  }
   // ---------- 形狀(樣稿 r16:上下圓角 28、左右中段往內彎 20)----------
   const R = 28, B = 20;
   function shapePath(W0, h, i) {
@@ -144,7 +185,7 @@
     $('.shape').style.clipPath = `path('${shapePath(W0, h, 0)}')`; $('#rimp').setAttribute('d', shapePath(W0, h, 0.6)); $('#rimi').setAttribute('d', shapePath(W0, h, 2.2));
     $('#halop').setAttribute('d', shapePath(W0, h, 0)); $('#halop').setAttribute('transform', 'translate(30 30)');
     const open = r.classList.contains('open'), top = r.getBoundingClientRect().top;
-    for (const e of r.querySelectorAll('.in > *, .grp > *')) { const b = e.getBoundingClientRect(); e.style.setProperty('--ci', (open ? inAt(b.top - top + b.height / 2, h) : 0).toFixed(1) + 'px'); }
+    for (const e of r.querySelectorAll('.in > :not(.mid), .mid > *, .grp > *')) { const b = e.getBoundingClientRect(); e.style.setProperty('--ci', (open ? inAt(b.top - top + b.height / 2, h) : 0).toFixed(1) + 'px'); }
   }
   // 極光與呼吸:每秒 10 次;只在側欄開著、沒有 calm、分頁看得到、沒要求減少動態時跑,否則連計時器都沒有
   const lights = [[120, 255, 214], [150, 130, 255], [255, 150, 210], [120, 190, 255], [190, 255, 160]].map((c, i) => ({ c, p: i * 1.7, q: 9000 + i * 1900 }));
@@ -159,11 +200,12 @@
   function go(s, byHand) {
     if (dead || !host || s === state) return false;
     if (state === 'full' && (!cssOk || H.held(!!byHand))) return false; // 樣式沒載到就不收主畫面;正在打字、對話框開著、配對中也不收
-    state = s; host.dataset.state = s; show(s !== 'full'); $('.orb').classList.toggle('show', s === 'orb');
-    if (s !== 'full') { words(); paintData(); }
+    const was = state; state = s; host.dataset.state = s; show(s !== 'full'); $('.orb').classList.toggle('show', s === 'orb');
+    if (s !== 'rail') askFly(false);
+    if (s !== 'full') { if (was === 'full' && H.draft) { $('.askbox textarea').value = H.draft(); A.msg = ''; } words(); paintData(); }
     H.onState(s);
     if (s === 'orb') { $('.set').classList.remove('on'); P.dock = home; placeOrb(); $('.orb').focus({ preventScroll: true }); }
-    if (s === 'rail') { frame(); shapeIt(); light(performance.now()); $('[data-k="full"]').focus({ preventScroll: true }); }
+    if (s === 'rail') { frame(); askSize(); shapeIt(); light(performance.now()); $('[data-k="full"]').focus({ preventScroll: true }); }
     seenAt = Date.now(); beat(); arm(); return true;
   }
   // 閒置:只記最後一次動作的時間,一支計時器睡到該看的那一刻(圓球時沒有計時器)
@@ -171,7 +213,7 @@
   const last = () => Math.max(seenAt, Number(H.worked && H.worked()) || 0);
   function arm() {
     clearTimeout(idleT); idleT = 0; if (dead || !ready || !P.idle || state === 'orb') return;
-    idleT = setTimeout(safe(() => { if (Date.now() - last() < P.idle * 60000 - 50) return arm(); if (state === 'rail') { go('orb'); return undefined; } if (!go('orb')) { seenAt = Date.now() - P.idle * 60000 + 30000; arm(); } return undefined; }), Math.max(1000, last() + P.idle * 60000 - Date.now()));
+    idleT = setTimeout(safe(() => { if (Date.now() - last() < P.idle * 60000 - 50) return arm(); if (state === 'rail') { if ($('.askbox textarea').value.trim()) { seenAt = Date.now(); return arm(); } go('orb'); return undefined; } if (!go('orb')) { seenAt = Date.now() - P.idle * 60000 + 30000; arm(); } return undefined; }), Math.max(1000, last() + P.idle * 60000 - Date.now()));
   }
   function set(id, v) {
     if (!C[id] || !C[id].includes(v)) return;
@@ -201,12 +243,16 @@
     else if (k === 'fold') { P.open = !P.open; save('open', P.open); frame(); shapeIt(); }
     else if (k === 'set') { const s = $('.set'), was = P.open && P.dock !== 'top' && P.dock !== 'bottom' && s.classList.contains('on'); if (was) P.dock = home; else { if (home === 'top' || home === 'bottom') P.dock = 'left'; P.open = true; save('open', true); } s.classList.toggle('on', !was); words(); shapeIt(); }
     else if (k === 'seats') { const flat = P.dock === 'top' || P.dock === 'bottom'; if (flat) return act('shared', ''); if (P.open) { P.kids = !P.kids; save('kids', P.kids); } else { P.open = P.kids = true; save('open', true); save('kids', true); } frame(); shapeIt(); } // 席:就地展開清單,點一席才回主畫面
-    else if (KINDS.includes(k)) act(k, '');
+    else if (k === 'ask') askOpen();
+    else if (k === 'send') void askSend().catch(fail);
+    else if (KINDS.includes(k) || TOOLS.includes(k)) act(k, '');
   }
   // 方向鍵在側欄的鈕之間走;Esc 縮回圓球
   function key(e) {
     if (e.isComposing || state !== 'rail') return; seenAt = Date.now();
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); go('orb'); return; }
+    const ta = e.target && e.target.tagName === 'TEXTAREA';
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!$('.askfly').hidden) { askFly(false); $('[data-k="ask"]').focus(); } else go('orb'); return; }
+    if (ta) { e.stopPropagation(); if (e.key === 'Enter' && e.keyCode !== 229 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); void askSend().catch(fail); } return; }
     const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return;
     const L = [...root.querySelectorAll('.rail button')].filter((b) => b.offsetWidth && !b.hidden), i = L.indexOf(root.activeElement); if (i < 0) return;
     e.preventDefault(); L[(i + d + L.length) % L.length].focus();

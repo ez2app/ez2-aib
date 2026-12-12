@@ -63,7 +63,7 @@ k apps/web/dist/ws.js "const [x, y] = spots.find(free) || spots[0];" "const [x, 
 # RL25 a ready-made line goes to a seat nobody can see (red on rail_key_sends_unseen)
 k apps/web/dist/ws.js "    if (RL.on) return; // 收著時看不到是哪一席" "    // 收著時看不到是哪一席"
 # RL26 AIB cannot be reached and the ball looks fine (red on rail_lost_not_shown)
-k apps/web/dist/rail.js "off: !!(x && x.off) };" "off: false };"
+k apps/web/dist/rail.js "off: !!(x && x.off), tools" "off: false, tools"
 # RL27 the page does not say AIB cannot be reached (red on rail_lost_not_fed)
 k apps/web/dist/ws.js "const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');" "const railOff = () => false;"
 # RL28 the user's style can hide the ball while the page is hidden (red on rail_host_style)
@@ -82,3 +82,19 @@ k apps/web/dist/ws.js "Math.min(now, t + RL_QUIET)" "now"
 k apps/web/dist/ws.js "'fvconf', 'ghtok', 'hoclear'," "'fvconf', 'hoclear',"
 # RL35 an AI nobody is looking at keeps the page open (red on rail_other_seat_counts)
 k apps/web/dist/ws.js "const id = S.mode, se = lastSession(id);" "const id = (present()[0] || {}).seat_id, se = lastSession(id);"
+# RL36 Enter that only picks a word in the input method sends (red on rail_ask_ime_sends)
+k apps/web/dist/rail.js "if (e.key === 'Enter' && e.keyCode !== 229 && !e.shiftKey" "if (e.key === 'Enter' && !e.shiftKey"
+# RL37 a second Enter while it is sending sends it twice (red on rail_ask_twice)
+k apps/web/dist/rail.js "if (!v || A.busy || askOff()) return;" "if (!v || askOff()) return;"
+# RL38 a line that was not sent is thrown away (red on rail_ask_fail_silent)
+k apps/web/dist/rail.js "if (!A.err) ta.value = '';" "ta.value = '';"
+# RL39 the box does not say who gets it (red on rail_ask_no_name)
+k apps/web/dist/rail.js "put(\$('.askto'), to);" "put(\$('.askto'), '');"
+# RL40 attachments or a reply left on the hidden page go along unseen (red on rail_ask_sends_unseen)
+k apps/web/dist/ws.js "const { i, k, at } = railKind(), a = railAsk(); if (a.no) return { ok: false, key: a.no };" "const { i, k, at } = railKind();"
+# RL41 the sidebar shrinks over a half-typed line (red on rail_ask_shrinks_while_typing)
+k apps/web/dist/rail.js "if (\$('.askbox textarea').value.trim()) { seenAt = Date.now(); return arm(); }" ""
+# RL42 a tool this machine does not have is drawn (red on rail_tool_dead_button)
+k apps/web/dist/rail.js "no = !D.tools.includes(k);" "no = false;"
+# RL43 the box waits for the page's slow re-read before it says sent (red on rail_ask_hangs)
+k apps/web/dist/ws.js "if (RL.sent && !S.sending) RL.sent();" ""

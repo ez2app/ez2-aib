@@ -14127,7 +14127,22 @@
   // 連不上 / 讀取出錯(主畫面寫在頂端橫幅,收著時看不到)
   const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');
   const railApi = () => { const r = typeof window !== 'undefined' ? window.aibRail : null; return r && typeof r.feed === 'function' && !r.dead() ? r : null; };
-  const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0), off: railOff() }; };
+  const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0), off: railOff(), tools: ['shot', 'pick', 'fav'].filter((k) => (k === 'shot' ? ctHas('screen_capture') : k === 'pick' ? 'EyeDropper' in window : true)), ask: railAsk() }; };
+  // 小對話框:送到主畫面正在看的那個對話,走同一個 doSend;不是對話、有沒送的附件或回信(收著看不到)⇒ 不給送,說原因
+  const railKind = () => { const i = document.getElementById('inp'), k = i && !i.disabled ? sendKindOf(i) : ''; return { i, k, at: k === 'shared' ? 'shared' : S.mode }; };
+  function railAsk() {
+    const { i, k } = railKind(); if (!['seat', 'legacy', 'shared'].includes(k)) return { to: '', no: 'askNone' };
+    if (CT.att.length || CT.txt.length || (CT.fil || []).length || (S.cinbAns && S.cinbAns.seat === S.mode)) return { to: '', no: 'askMore' };
+    const r = railApi(), s = k === 'shared' ? null : seatById(S.mode); return { to: s ? '@' + seatShort(s) : k === 'shared' && r ? r.word('shared') : String((i.closest('.send').querySelector('[data-send]') || { dataset: {} }).dataset.code || S.mode), no: '' };
+  }
+  function railDraft(t) { const { i, at } = railKind(); if (!i) return ''; if (t === undefined) return i.value; i.value = t; S.drafts[at] = t; return t; }
+  async function railSend(t) {
+    const { i, k, at } = railKind(), a = railAsk(); if (a.no) return { ok: false, key: a.no }; if (S.sending) return { ok: false, key: 'askBusy' }; if (u8len(t) > SEND_MAX) return { ok: false, key: 'askLong' };
+    railDraft(t); S.hint = ''; CT.note = ''; const b = i.closest('.send').querySelector('[data-send]');
+    // 送完、主畫面還在重讀時就回報(重讀在忙的時候要好幾秒)
+    await Promise.race([doSend(k, b && b.dataset.code), new Promise((r) => { RL.sent = r; })]); RL.sent = null;
+    const ok = !S.drafts[at]; if (ok) i.value = ''; return { ok, msg: S.hint || CT.note };
+  }
   function railState(s) {
     const was = RL.on; RL.on = s !== 'full'; RL.at = {}; document.documentElement.classList.toggle('railstby', RL.on);
     if (RL.on) { if (!was) { S.tabPop = null; railFeed(); } return; }
@@ -14148,7 +14163,7 @@
   function railWork() { const now = Date.now(), t = railOut(); if (t) RL.workAt = Math.max(RL.workAt || 0, Math.min(now, t + RL_QUIET)); else if (RL.wk) RL.workAt = now; RL.wk = !!t; return RL.workAt || 0; }
   // 待機時 render() 走到這裡就停:只更新側欄的數字、記「欠一次重畫」;要重新配對時立刻還原
   function railHold() {
-    railWork(); if (!RL.on) return false;
+    railWork(); if (!RL.on) return false; if (RL.sent && !S.sending) RL.sent();
     const r = railApi(); if (!r) { railState('full'); return true; }
     if (S.pair) { r.go('full'); return true; }
     RL.dirty = true; railFeed(); return RL.on;
@@ -14166,6 +14181,9 @@
     if (kind === 'shared') return setMode('shared');
     if (kind === 'inbox') { location.href = 'contacts.html'; return; }
     if (kind === 'hosts') { S.ftab = 'host'; return render(); }
+    if (kind === 'shot') return void ctShot();
+    if (kind === 'pick') return void ctPick();
+    if (kind === 'fav') { if (S.mode === 'cat') setMode('shared'); S.tabPop = null; CT.favOpen = true; ctFavLoad(); return render(); }
     if (kind === 'decide') { if (S.mode === 'cat') setMode('shared'); S.tabPop = 'need'; render(); }
   }
   function railRow() {
@@ -15803,7 +15821,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
   calmWake();
   window.addEventListener('click', (e) => { if (e.detail && Date.now() < RL.eat) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // 連點兩下還原:第二下不落到主畫面同位置的鈕
-  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave }); }
+  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave, send: railSend, draft: railDraft }); }
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,
