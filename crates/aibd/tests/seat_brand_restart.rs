@@ -84,6 +84,18 @@ async fn say(d: &Daemon, page: &str, seat: &str, text: &str, when: &str) {
     panic!("reason: seat_not_started_{when} {last}");
 }
 
+/// What the seat list says of `seat` in `restart_notice`.
+async fn notice(d: &Daemon, seat: &str) -> Value {
+    let r = d.call("GET", "/api/v1/seats", None, None).await;
+    r.json["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["seat_id"] == seat)
+        .unwrap()["restart_notice"]
+        .clone()
+}
+
 /// The seat's sessions, oldest first; each must have answered once.
 async fn answered(d: &Daemon, seat: &str, n: usize, when: &str) {
     let r = d
@@ -154,6 +166,11 @@ async fn a_seat_of_each_turn_brand_answers_after_it_is_started_again() {
         say(&d, &page, &seat, "one @first", &format!("at_open_{b}")).await;
         turns(&cwd, 1, &format!("at_open_{b}"));
         answered(&d, &seat, 1, &format!("at_open_{b}")).await;
+        assert_eq!(
+            notice(&d, &seat).await,
+            Value::Null,
+            "reason: told_at_open_{b}"
+        );
 
         let r = d
             .call("DELETE", &format!("/api/v1/sessions/{session}"), None, None)
@@ -193,6 +210,17 @@ async fn a_seat_of_each_turn_brand_answers_after_it_is_started_again() {
         .await;
         let all = turns(cwd, 3, &format!("after_aibd_starts_again_{b}"));
         answered(&d, seat, 3, &format!("after_aibd_starts_again_{b}")).await;
+        // an agy seat does not know the first two: the page is told, and of no other brand
+        let want = if *b == "agy" {
+            json!("agy_started_anew")
+        } else {
+            Value::Null
+        };
+        assert_eq!(
+            notice(&d, seat).await,
+            want,
+            "reason: not_told_it_starts_anew_{b}"
+        );
         let (opened, _) = words(&all[0].0);
         for (args, _) in &all {
             assert_eq!(words(args).0, opened, "reason: words_changed_{b}");
