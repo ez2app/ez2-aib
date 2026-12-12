@@ -807,3 +807,46 @@ The page's only, `?member=ext_<brand>&pick=item,test,prev:1`: `{"council", "memb
 ### Council events
 
 Aggregate type `dev_flow_council`, id the council's: `dev_flow.council.opened`, `dev_flow.council.answered` (one a member), `dev_flow.council.concluded`, `dev_flow.council.stopped` (too few, or the summary failed), each `{"council", "project", "item", "member", "at"}`: ids only (R32). 等你's council rows are kind `council_waiting` with `{"item", "council", "why"}`, answered `seen`.
+
+## Your own cells and the gate on a seat's tools (自己創造格子, 2.4 做法 r4)
+
+The code is `crates/aibd/src/dev_flow_custom.rs` (the four classes in `crates/aib-core/src/graph.rs`, `ActionClass`); `dev-flow.sqlite` version 19 (`V_CUSTOM`) adds `custom_cells`, `custom_cell_versions`, `custom_cell_proposals`, `proposal_marks`, `step_customs`, `guard_answers` (append-only, each with its three triggers) and `tool_refusals`, whose only change allowed is `times` counting up. A rulebook's cell of kind `custom` names the person's cell in its setting `cell`.
+
+- **A cell** (§1): `{name (1-40), todo (1-2000), done_when (0-500), deliver (0-500), ai {brand?, model?}, review, actions}`; an unknown key is 400 `unknown_field` (R29); `actions` takes `push`, `spend`, `outbound`, `host` only (400 `action_unknown`, twice `action_twice`). A name another cell has, or a built-in cell's in any of the four languages, compared as 2.2 compares rulebook names, is 400 `name_taken`. Each change is a new version with its SHA-256; a version is never changed.
+- **The 問你 before it** (§1): every edit of a rulebook's cells (`dev_flow_rulebook_edit`) first takes out each `ask` cell with `guard_for` that guards nothing any more (what it names is not right after it, is gone, or declares nothing now), then puts an `ask` cell with `guard_for` right before each custom cell that declares a class and has none; an exit to the guarded cell goes to its 問你. The page cannot take one away: sent without, it is put back.
+- **A seat's proposal** (§1): `dev_flow_custom_cell_propose` from a seat's token, the body as above, at most 8 KiB (400 `proposal_too_big`), five not handled (429 `too_many_proposals`), one a minute (429 `proposal_too_soon`). A seat standing at a 問你 is 403 `guard_is_owner_only`. The page shows it as text with its classes' four-language words (`class_keys`) and takes it as shown: `from_proposal` with the `proposal_sha256` it showed (409 `proposal_changed` otherwise; handled already 409 `proposal_handled`).
+- **A change** (§2): `dry_run` lists the rulebooks (latest versions, not deleted) and the tasks standing in the cell or its 問你; nothing is written. Kept: a new version and `dev_flow.custom_cell.changed` with the graphs. A step into a custom cell keeps the version it entered at; the gate reads that one, never the latest.
+- **The yes** (§3): `act dev_flow_custom_guard_ok`, the built-in page's only (a seat's ticket at the 問你 is 403 `guard_is_owner_only`). The seat that writes the task is checked first: a host seat, or a site seat while push is not let through, is 409 `seat_has_undeclared_powers` and the task stays at the 問你 (R33). Then the answer (the cell, its version, its classes) and the step into the cell are one write.
+- **The gate** (§3): in the seat arm of `POST /api/v1/act`, before the host and site gates, by the act's `type`: `host_exec` is `host`; `site_push`, `site_push_undo` are `push` and `outbound`; `site_cache_flush` is `outbound`; every other tool of a seat has none and goes on without the flow's file being read. A seat not named on an open task goes on (the naming decides, never a time span). Named on one: let on only when the task stands in a custom cell, the seat is its writer, the cell's version that step entered at declares every class, the step before it entered the 問你 right before the cell and the person said yes there on that version, and the class is let through in this build. Else 403 with `code` `action_not_declared`, `ask_not_answered`, `not_the_step_seat`, `two_tasks_open` (named on two open tasks), `host_not_in_flow` (always, R33), `push_not_in_flow_yet` (no class is let through in this version, 做法 r4 §6), `flow_cell_unknown` or `flow_unreadable` (R25), with `item` and `cell`. Let on, the host's approval and the site's owner window are asked as before. A refusal is one row a seat, tool, reason and minute, its `times` counting; `dev_flow.tool.refused` is told once a row.
+
+### `GET /api/v1/dev-flow/custom-cells`
+
+The page's: `{"cells" [{id, version, body, sha256, by, at}], "proposals" [{id, seat, body, sha256, class_keys, at}] (not handled), "classes" [{class, key}]}`.
+
+### `GET /api/v1/dev-flow/custom-cells/{id}`
+
+The page's: `{"id", "versions" [as above], "used_by" {graphs, tasks}}`; none 404.
+
+### `GET /api/v1/dev-flow/items/{id}/custom`
+
+The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when the task waits at a 問你, else null), "refused" {times, rows [{tool, reason, times, at}]}}`.
+
+### `act dev_flow_custom_cell_create`
+
+`{type, body | from_proposal and proposal_sha256, idem_key}`, the page's. 200 `{"cell"}`.
+
+### `act dev_flow_custom_cell_edit`
+
+`{type, cell, base_version, body, dry_run?, idem_key}`, the page's. Not the latest 409 `revision_mismatch` with `latest`. 200 `{"cell", "used_by"}`; `dry_run` 200 `{"dry_run": true, "used_by"}`.
+
+### `act dev_flow_custom_proposal_decline`
+
+`{type, proposal, idem_key}`, the page's. Handled already 409 `proposal_handled`. 200 `{"mark"}`.
+
+### `act dev_flow_custom_guard_ok`
+
+`{type, item, step, idem_key}`, the page's; `step` is the step that entered the 問你. The task moved on 409 `step_moved`; not a 問你 409 `not_a_guard`; its cell gone 409 `custom_cell_unknown`. 200 `{"answer" {step, cell, version, classes, at}, "step" {id, from, to}}`.
+
+### Custom cell events
+
+Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute. Ids and codes only, never a cell's words.
