@@ -843,6 +843,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(ids.dfBoardRows.kids.length === 1 && texts(ids.dfBoardRows).includes('Fig') && texts(ids.dfBoardRows).includes(W.b_unread), 'reason: devflow_board_cancelled_tab');
       const ev = (type) => 'id: 9\ndata: {"type":"' + type + '","payload":{"project_id":"dfp_2"}}';
       ok(sx.boardEvent(ev('dev_flow.step.moved')) && sx.boardEvent(ev('dev_flow.proposal.estimated')) && !sx.boardEvent(ev('seat.restarted')), 'reason: devflow_board_events');
+      // afb95 91bba8274 L3:等你的新種類也跟著變,答完不再寫著那一件
+      ok(['seat.merged_back', 'dev_flow.wait.made', 'dev_flow.wait.answered', 'dev_flow.rollback.ended', 'dev_flow.draft.made', 'dev_flow.draft.locked', 'dev_flow.summary.made', 'dev_flow.custom_cell.proposal'].every((t) => sx.boardEvent(ev(t))), 'reason: devflow_board_waits_unheard');
       // 18992 r1 L2:「還有 N 件沒定」不拿等你的件數來寫(四語都沒有這個字)
       ok(!brow.includes('沒定') && ['zh-TW', 'en', 'ja', 'ko'].every((l) => !('b_left' in L[l])), 'reason: devflow_board_undecided_from_waiting');
       sx.openId = 'dfp_1';
@@ -8890,6 +8892,8 @@ const shortcutChecks = (async () => {
     const un = await pick(Object.assign({}, may, { of_no_task: null, not_committed: null, also: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] }));
     ok(un.includes(W.f_loose_unread) && un.includes('讀不到「小明」的資料夾'), 'reason: folder_unread_unsaid ' + un);
     ok(un.includes('p5、還有 2 項') && !un.includes('p6'), 'reason: folder_list_with_no_end');
+    const bs = all(c.body(), (x) => x.tag === 'button').map((x) => x.textContent);
+    ok(bs.indexOf(W.f_all) >= 0 && bs.indexOf(W.f_all) < bs.indexOf(W.f_go), 'reason: folder_all_after_the_press');
     c.btn(W.f_all).on.click();
     ok(c.text().includes('p6、p7') && !c.btn(W.f_all), 'reason: folder_rest_of_a_list_unseen');
     // 剛才不能換的那位,重讀時再問一次

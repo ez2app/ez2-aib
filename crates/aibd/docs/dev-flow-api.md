@@ -187,7 +187,7 @@ The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"pr
 
 ### `GET /api/v1/dev-flow/projects/{id}/waiting`
 
-What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2; `crates/aibd/src/dev_flow_waiting.rs`): `{"project", "station_now", "waiting": [{"kind", "station", "item", "id", "since"}, ...], "n": {station: number}, "total"}`, or 404 `not_found`. `station` is where the page has the button (`draft`, `team`, `dev`, `done`); `item` the item it is about (null: the project's); `id` the row it is answered by (a wait's, a proposal's, a draft's, a summary's; null: the act takes the item). When a kind cannot be read: `{"project", "station_now", "unreadable": kind}` and no list, never 0. The page and the start-up token only. No folder and no git is read.
+What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2; `crates/aibd/src/dev_flow_waiting.rs`): `{"project", "station_now", "waiting": [{"kind", "station", "item", "id", "since"}, ...], "n": {station: number}, "total"}`, or 404 `not_found`. `station` is where the page has the button (`draft`, `team`, `dev`, `done`); `item` the item it is about (null: the project's); `id` the row it is answered by (a wait's, a proposal's, a draft's, a summary's; null: the act takes the item). When a kind cannot be read: `{"project", "station_now", "unreadable": kind}` and no list, never 0. The page and the start-up token only. No folder and no git is read. Not listed: a breakdown (nothing waits for a press on it), a cleanup list (asked for and answered in one go). The page reads the board again on every `dev_flow.*` event and `seat.merged_back`, and when a project is left; naming a seat and moving the folder have no event of their own and are the page's own acts.
 
 | kind | the person is to |
 |---|---|
@@ -209,14 +209,14 @@ What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2
 
 Every project (3.3.6, 做法 r3 §2): `{"projects": [project, ...]}`, each as `GET /api/v1/dev-flow/projects` gives it with `{"tab", "station_now", "done", "total", "ai", "waiting", "waiting_total", "last_at"?}`:
 
-- `tab`: `cancelled` (every small item put aside), `done` (every small item not put aside done), `waiting` (something waits for the person), else `running`.
-- `station_now`: `done` when `tab` is done, `dev` once a step moved, else the project's `station`.
+- `tab`: `cancelled` (every small item put aside), `waiting` (something waits for the person, every small item done or not: a rollback that stopped), `done` (every small item not put aside done), else `running`.
+- `station_now`: `done` when every small item not put aside is done, `dev` once a step moved, else the project's `station`.
 - `done`, `total`: its tasks (level 2 and under) not put aside, accepted of all.
 - `ai`: `[{"seat", "brand"}, ...]`, the seats with a work span running on a task of the project now.
-- `waiting`: how many of each kind wait for the person: `accept`, `agree`, `guard` always (0 too), and each other kind of `GET /api/v1/dev-flow/projects/{id}/waiting` there is one of (none: no key). `waiting_total` is their sum. What cannot be read: no `waiting` and no `waiting_total`, and `unreadable` names the kind; the other projects are listed as ever.
+- `waiting`: how many of each kind wait for the person: `accept`, `agree`, `guard` always (0 too), and each other kind of `GET /api/v1/dev-flow/projects/{id}/waiting` there is one of (none: no key). `waiting_total` is their sum. What cannot be read: no `waiting` and no `waiting_total`, and `unreadable` names the kind (`tree`: the project's items or steps themselves, then no `station_now`, `done`, `total` and `ai` either); the other projects are listed as ever.
 - `last_at`: when a step of the project last moved; absent before any.
 
-Ordered `waiting` first (the most waiting first), then `running`, `done`, `cancelled`, each by `last_at` (else `created_at`), the latest first. Nothing is kept for this read.
+Ordered `waiting` first (the most waiting first), then `running`, `done`, `cancelled`; in each one that could not be read first, then by `last_at` (else `created_at`), the latest first. Nothing is kept for this read.
 
 ### `GET /api/v1/dev-flow/items/{id}`
 

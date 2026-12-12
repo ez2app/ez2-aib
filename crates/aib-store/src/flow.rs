@@ -1468,7 +1468,7 @@ const RB_MARK_COLS: &[&str] = &[
     "journaled",
 ];
 const STEP_LANG_COLS: &[&str] = &["step", "ai_lang"];
-const CALL_COLS: &[&str] = &["unit", "cell", "round", "step", "at"];
+const REVIEW_CALL_COLS: &[&str] = &["unit", "cell", "round", "step", "at"];
 const LOOKBACK_COLS: &[&str] = &[
     "id",
     "task",
@@ -1582,7 +1582,7 @@ const DEFER_COLS: &[&str] = &[
 ];
 const BREAKER_COLS: &[&str] = &["id", "project", "breaker", "set_by", "at"];
 
-const ROUND_COLS: &[&str] = &[
+const SUMMARY_ROUND_COLS: &[&str] = &[
     "id",
     "project",
     "breakdown_version",
@@ -1931,7 +1931,7 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 80] = [
     },
     AppendOnly {
         table: "review_calls",
-        cols: CALL_COLS,
+        cols: REVIEW_CALL_COLS,
         key: "unit = NEW.unit AND cell = NEW.cell AND round = NEW.round",
         since: V_RULEBOOK_OF,
     },
@@ -2045,7 +2045,7 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 80] = [
     },
     AppendOnly {
         table: "summary_rounds",
-        cols: ROUND_COLS,
+        cols: SUMMARY_ROUND_COLS,
         key: "id = NEW.id",
         since: V_SUMMARY,
     },
@@ -14027,7 +14027,7 @@ mod tests {
         check(&db);
         let c = raw(&p);
         assert_eq!(table_cols(&c, "rulebook_assigns"), ASSIGN_COLS);
-        assert_eq!(table_cols(&c, "review_calls"), CALL_COLS);
+        assert_eq!(table_cols(&c, "review_calls"), REVIEW_CALL_COLS);
     }
 
     fn assign_row(id: &str, target: &str, rulebook: Option<&str>) -> Row8 {
@@ -14330,7 +14330,7 @@ mod tests {
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
         assert_eq!(table_cols(&c, "rulebook_versions"), VERSION_COLS);
-        assert_eq!(table_cols(&c, "review_calls"), CALL_COLS);
+        assert_eq!(table_cols(&c, "review_calls"), REVIEW_CALL_COLS);
         assert_eq!(table_cols(&c, "lookbacks"), LOOKBACK_COLS);
         assert_eq!(table_cols(&c, "project_threads"), TALK_COLS);
         assert_eq!(table_cols(&c, "points"), POINT_COLS);
@@ -15512,7 +15512,7 @@ mod tests {
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
         const { assert!(V_SUMMARY < FLOW_SCHEMA) };
-        assert_eq!(table_cols(&c, "summary_rounds"), ROUND_COLS);
+        assert_eq!(table_cols(&c, "summary_rounds"), SUMMARY_ROUND_COLS);
         assert_eq!(table_cols(&c, "summary_findings"), FINDING_COLS);
         assert_eq!(table_cols(&c, "summaries"), SUMMARY_COLS);
         assert_eq!(table_cols(&c, "summary_goes"), GO_COLS);
@@ -17279,7 +17279,7 @@ mod tests {
             .expect("judged")
     }
 
-    fn ids(rows: &[calls::CallRow]) -> Vec<&str> {
+    fn call_ids(rows: &[calls::CallRow]) -> Vec<&str> {
         rows.iter().map(|r| r.id.as_str()).collect()
     }
 
@@ -17292,10 +17292,14 @@ mod tests {
         let first = turn(&db, "seat_a", vec![want("c1", "claim", "i1")]);
         assert_eq!(first.opened, ["c1"]);
         let other = turn(&db, "seat_b", vec![want("b1", "claim", "i1")]);
-        assert_eq!(ids(&other.on), ["b1"]);
+        assert_eq!(call_ids(&other.on), ["b1"]);
         // wanted still, under any id offered: the row stays
         let same = turn(&db, "seat_a", vec![want("c2", "claim", "i1")]);
-        assert_eq!(ids(&same.on), ["c1"], "reason: a_standing_call_made_again");
+        assert_eq!(
+            call_ids(&same.on),
+            ["c1"],
+            "reason: a_standing_call_made_again"
+        );
         assert!(same.opened.is_empty() && same.closed.is_empty());
         db.call_sent("c1", "t").expect("sent");
         db.call_sent("c1", "t2").expect("sent again is nothing");
@@ -17307,13 +17311,13 @@ mod tests {
         assert!(none.on.is_empty() && db.call_on("c1").expect("on").is_none());
         // and again: a new letter
         let again = turn(&db, "seat_a", vec![want("c3", "claim", "i1")]);
-        assert_eq!(ids(&again.on), ["c3"]);
+        assert_eq!(call_ids(&again.on), ["c3"]);
         assert_eq!(
-            ids(&db.calls_unsent("seat_a").expect("unsent")),
+            call_ids(&db.calls_unsent("seat_a").expect("unsent")),
             ["c3"],
             "reason: the_second_time_has_no_letter"
         );
-        assert_eq!(ids(&db.calls_on("seat_b").expect("on")), ["b1"]);
+        assert_eq!(call_ids(&db.calls_on("seat_b").expect("on")), ["b1"]);
         // the same call twice in one judgement is one
         let twice = vec![want("d1", "done", "i2"), want("d2", "done", "i2")];
         assert_eq!(turn(&db, "seat_c", twice).opened, ["d1"]);
@@ -17328,7 +17332,10 @@ mod tests {
         let mut told = want("c1", "done", "i1");
         told.how = calls::CALL_REPLY.into();
         turn(&db, "seat_a", vec![told, want("c2", "review", "i2")]);
-        assert_eq!(ids(&db.calls_unsent("seat_a").expect("unsent")), ["c2"]);
+        assert_eq!(
+            call_ids(&db.calls_unsent("seat_a").expect("unsent")),
+            ["c2"]
+        );
         turn(&db, "seat_b", vec![want("b1", "claim", "i3")]);
         assert_eq!(db.seats_called().expect("seats"), ["seat_a", "seat_b"]);
         let n = db.calls_end(Some("seat_a"), calls::CALL_WHY_CALLED_BACK, "t");
@@ -17351,11 +17358,11 @@ mod tests {
         assert_eq!(unread, None);
         let bad = db.calls_turn("seat_a", "t", |_| Err(StoreError::Invalid("x")));
         assert!(matches!(bad, Err(StoreError::Invalid("x"))));
-        assert_eq!(ids(&db.calls_on("seat_a").expect("on")), ["c1"]);
+        assert_eq!(call_ids(&db.calls_on("seat_a").expect("on")), ["c1"]);
         let mut seen = None;
         db.calls_turn("seat_a", "t", |on| {
             seen = Some((
-                ids(on) == ["c1"],
+                call_ids(on) == ["c1"],
                 db.item("i1")?.is_some(),
                 db.call_sent("c1", "t").is_err(),
                 db.calls_turn("seat_b", "t", |_| Ok(None)).is_err(),

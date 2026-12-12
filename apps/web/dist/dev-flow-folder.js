@@ -199,6 +199,11 @@
     row.appendChild(sel);
     return row;
   }
+  function allBtn(box) {
+    if (!S.cut) return;
+    const bar = el('div', 'dfbtns'); bar.appendChild(btn(W.f_all, () => { S.full = true; draw(); })); box.appendChild(bar);
+    S.cut = false;
+  }
   function windowBox(v, to) {
     const box = el('div', 'dfit dffold');
     if (v.can !== true) {
@@ -208,6 +213,7 @@
       return box;
     }
     for (const [head, rows] of parts(v)) { box.appendChild(el('h3', 'dfh3', head)); for (const t of rows) box.appendChild(el('p', 'dfempty', t)); }
+    allBtn(box); // 先看得到全部,再按(afb95)
     const bar = el('div', 'dfbtns');
     bar.appendChild(btn(v.way === 'first' ? W.f_pick : W.f_go, move, 'g'));
     if (v.way !== 'first') bar.appendChild(btn(W.f_no, () => { S.open = false; S.win = null; S.to = ''; draw(); }));
@@ -234,7 +240,7 @@
       if (all.length && (!o || S.open)) box.appendChild(pickRow(all, !o));
       if (S.win && S.to) box.appendChild(windowBox(S.win, S.to));
     }
-    if (S.cut) { const bar = el('div', 'dfbtns'); bar.appendChild(btn(W.f_all, () => { S.full = true; draw(); })); box.appendChild(bar); }
+    allBtn(box);
     if (S.note) box.appendChild(el('p', 'dfmsg' + (S.good ? ' ok' : ''), S.note));
   }
 

@@ -4,10 +4,13 @@
 use super::called::need;
 use super::*;
 use crate::dev_flow_board::{board_answer, waiting_answer};
+use crate::dev_flow_folder::Not;
+use crate::dev_flow_now::Project;
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::{
     DraftRow, ResourceMark, WaitRow, MARK_ASKED, MARK_WAITING, WAIT_ROLLBACK, WAIT_USAGE_80,
 };
+use aib_store::StoreError;
 
 fn listed(h: &Here, p: &str) -> Value {
     ok(waiting_answer(true, Ok(h.db.clone()), &h.store, p))
@@ -48,6 +51,20 @@ fn of(all: &[(&str, &String)]) -> Vec<(String, String)> {
     all.iter().map(owned).collect()
 }
 
+fn wait(id: &str, kind: &str, of: Option<&String>) -> WaitRow {
+    WaitRow {
+        id: id.to_owned(),
+        project: "dfp_1".to_owned(),
+        item: of.cloned(),
+        kind: kind.to_owned(),
+        key: format!("k-{id}"),
+        content_json: "{}".to_owned(),
+        content_sha256: "a".repeat(64),
+        step_json: None,
+        made_at: AT.to_owned(),
+    }
+}
+
 // WTG1 a task passed waits for 驗收 and for 合回, each its own thing and each once; what was done
 // waits no more, and a task accepted asks for no 合回 nobody needs
 #[test]
@@ -70,6 +87,54 @@ fn a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done() {
     let t = asked(h.page(&body));
     ok(h.page(&with_ticket(&body, &t)));
     assert_eq!(waits(&h, "dfp_1"), of(&[]), "reason: done_still_asked");
+    // WTG6 all of it done and a rollback stopped: the project is under 等你, its station 完成
+    assert_eq!(on_board(&h, "dfp_1")["tab"], "done", "precondition: done");
+    let stopped = wait("dfy_1", WAIT_ROLLBACK, Some(&item));
+    assert!(h.db.put_wait(stopped).expect("wait").1);
+    let row = on_board(&h, "dfp_1");
+    assert_eq!(row["tab"], "waiting", "reason: done_and_not_seen");
+    assert_eq!(row["station_now"], "done");
+}
+
+// WTG7 (afb95 on 91bba8274 L1) a writer with no copy off a seat's folder is never merged here;
+// one of which too little was written is asked for as any; a store not read is no list
+#[test]
+fn work_that_cannot_be_merged_here_is_not_said_to_be_merged() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    for s in [B, C] {
+        ok(h.seat(s, &file(&item, "review", "fine", "r1")));
+    }
+    let row = FolderRow {
+        id: "dfw_1".to_owned(),
+        project: "dfp_1".to_owned(),
+        folder: "/f".to_owned(),
+        owner: D.to_owned(),
+        by: BY.to_owned(),
+        at: AT.to_owned(),
+        left: "{}".to_owned(),
+    };
+    let moment = h.db.folder_moment("dfp_1").expect("moment");
+    assert!(h.db.folder_put(row, None, &moment).expect("put"));
+    let snap = h.db.snapshot().expect("snapshot");
+    let said = |off: Result<String, Not>| {
+        let p = Project::read(&h.db, &snap, "dfp_1").expect("read");
+        let p = p.expect("reason: no_project");
+        let all = p.for_person(&|_| Ok(off.clone())).expect("said");
+        let words: Vec<&str> = all.iter().map(|(why, _)| why.as_str()).collect();
+        words.join(",")
+    };
+    assert_eq!(said(Ok(D.to_owned())), "merge");
+    assert_eq!(said(Ok(B.to_owned())), "merge_not_here");
+    let shared = said(Err(Not::Another));
+    assert_eq!(shared, "merge_not_here", "reason: a_press_that_fails");
+    assert_eq!(said(Err(Not::Unread)), "merge", "reason: guessed");
+    let p = Project::read(&h.db, &snap, "dfp_1").expect("read");
+    let p = p.expect("reason: no_project");
+    let gone = p.for_person(&|_| Err(StoreError::Invalid("x")));
+    assert!(gone.is_err(), "reason: unread_is_nothing");
 }
 
 // WTG2 what another task needs and nobody writes, or too few review, is the person's to name; with
@@ -123,17 +188,6 @@ fn a_task_put_aside_in_hand_is_asked_for_while_it_holds_another() {
 fn what_has_a_row_of_its_own_is_listed_from_that_row() {
     let h = here();
     let item = h.item(&[], &[]);
-    let wait = |id: &str, kind: &str, of: Option<&String>| WaitRow {
-        id: id.to_owned(),
-        project: "dfp_1".to_owned(),
-        item: of.cloned(),
-        kind: kind.to_owned(),
-        key: format!("k-{id}"),
-        content_json: "{}".to_owned(),
-        content_sha256: "a".repeat(64),
-        step_json: None,
-        made_at: AT.to_owned(),
-    };
     for w in [
         wait("dfy_1", WAIT_USAGE_80, None),
         wait("dfy_2", WAIT_ROLLBACK, Some(&item)),

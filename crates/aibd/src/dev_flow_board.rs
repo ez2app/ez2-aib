@@ -53,6 +53,8 @@ pub const STATE_DONE: &str = "done";
 pub const STATE_CANCELLED: &str = "cancelled";
 /// The board's tab of a project with something waiting for the person (等你, shown first).
 pub const TAB_WAITING: &str = "waiting";
+/// What `unreadable` names when a project's own tree or steps are not read.
+const TREE: &str = "tree";
 
 /// The most items a row names as still empty.
 const EMPTY_NAMED: usize = 5;
@@ -343,10 +345,11 @@ fn board_row(
     let waiting = list.as_ref().map_or(0, Vec::len);
     let tab = if cancelled {
         STATE_CANCELLED
+    } else if waiting > 0 {
+        // before 完成: a rollback that stopped is of work all accepted (afb95 on 91bba8274 L2)
+        TAB_WAITING
     } else if all_done {
         STATE_DONE
-    } else if waiting > 0 {
-        TAB_WAITING
     } else {
         STATE_RUNNING
     };
@@ -426,8 +429,36 @@ fn tab_rank(tab: &str) -> usize {
     }
 }
 
-/// `GET /api/v1/dev-flow/board`'s answer: 等你 first (the most waiting first), then the others,
-/// each tab by its last step, the latest first (a project with no step by when it was made).
+/// A project whose tree or steps were not read: no number and no station, never 0 (R25).
+fn unread_row(p: &ProjectRow) -> Value {
+    let mut v = crate::dev_flow::project_json(p);
+    v["tab"] = json!(STATE_RUNNING);
+    v["unreadable"] = json!(TREE);
+    v
+}
+
+/// The board's order: by tab; in one, what was not read first, then the most waiting, then the
+/// last step (none: when it was made), the latest first.
+fn board_order(a: &Value, b: &Value) -> std::cmp::Ordering {
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    let rank = |v: &Value| tab_rank(&text(v, "tab"));
+    let read = |v: &Value| v.get("unreadable").is_none();
+    let n = |v: &Value| v["waiting_total"].as_u64();
+    let when = |v: &Value| {
+        let last = text(v, "last_at");
+        if last.is_empty() {
+            text(v, "created_at")
+        } else {
+            last
+        }
+    };
+    let tab = rank(a).cmp(&rank(b)).then(read(a).cmp(&read(b)));
+    tab.then(n(b).cmp(&n(a)))
+        .then_with(|| when(b).cmp(&when(a)))
+}
+
+/// `GET /api/v1/dev-flow/board`'s answer, in [`board_order`]. A project that cannot be read is a
+/// row that says so, and the others are listed as ever (3.3.5 r3a).
 pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
     let db = gate(on, opened)?;
     let projects = db.projects().map_err(read_failed)?;
@@ -435,23 +466,15 @@ pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
     let reads = Reads::new(&db, store).map_err(read_failed)?;
     let mut all = Vec::with_capacity(projects.len());
     for p in &projects {
-        all.push(board_row(&reads, p, &open).map_err(read_failed)?.0);
-    }
-    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_owned();
-    all.sort_by(|a, b| {
-        let rank = tab_rank(&text(a, "tab")).cmp(&tab_rank(&text(b, "tab")));
-        let n = |v: &Value| v["waiting_total"].as_u64();
-        let more = n(b).cmp(&n(a));
-        let when = |v: &Value| {
-            let last = text(v, "last_at");
-            if last.is_empty() {
-                text(v, "created_at")
-            } else {
-                last
+        all.push(match board_row(&reads, p, &open) {
+            Ok((row, _)) => row,
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: a project of the board not read");
+                unread_row(p)
             }
-        };
-        rank.then(more).then_with(|| when(b).cmp(&when(a)))
-    });
+        });
+    }
+    all.sort_by(board_order);
     Ok((StatusCode::OK, json!({ "projects": all })))
 }
 
@@ -484,4 +507,29 @@ pub async fn board(State(st): State<AppState>) -> Response {
     let read = move || board_answer(plugin_on(), opened(), &store);
     let got = tokio::task::spawn_blocking(read).await;
     said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // BRD1 what was not read is found at the top of its tab, after 等你
+    #[test]
+    fn a_project_not_read_comes_right_after_what_waits() {
+        let row = |id: &str, tab: &str, at: &str| json!({ "id": id, "tab": tab, "last_at": at });
+        let mut unread = row("c", STATE_RUNNING, "");
+        unread["unreadable"] = json!(TREE);
+        let mut most = row("a", TAB_WAITING, "1");
+        most["waiting_total"] = json!(2);
+        let mut all = [
+            row("d", STATE_RUNNING, "9"),
+            unread,
+            row("e", STATE_DONE, "9"),
+            row("b", TAB_WAITING, "9"),
+            most,
+        ];
+        all.sort_by(board_order);
+        let ids: Vec<&str> = all.iter().filter_map(|v| v["id"].as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c", "d", "e"], "reason: unread_lost");
+    }
 }

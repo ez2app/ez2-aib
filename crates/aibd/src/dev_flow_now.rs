@@ -23,6 +23,7 @@
 //!   claimed: the claim is not held to it. A task alone in 回頭看 before its small item is all
 //!   handed in counts: the same seat goes on with its own work unreviewed.
 
+use crate::dev_flow_folder::Not;
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{
     merge_state, settled, spot_of, writer_of_done, Spot, CLAIM, CODE, LOOKBACK, PLAN, REVIEW,
@@ -827,20 +828,26 @@ impl<'a> Project<'a> {
 
     /// What the person is to do about the tasks, each with the item it is done on (3.3.5 r3 M2).
     /// A step held by a question of 等你 or for the disk is not among it: those have rows of
-    /// their own. `came_off`: the seat whose folder a seat's copy came off, as aibd wrote it
-    /// (none: not written, and nothing is said of it).
+    /// their own. `came_off`: the seat whose folder a seat's copy came off, as aibd wrote it. One
+    /// that has no copy off a seat (a shared folder, a registered repository) is never merged
+    /// here; of one aibd wrote too little of, nothing is said (afb95 on 91bba8274 L1).
     pub(crate) fn for_person(
         &self,
-        came_off: &dyn Fn(&str) -> Option<String>,
+        came_off: &dyn Fn(&str) -> aib_store::Result<Result<String, Not>>,
     ) -> aib_store::Result<Vec<(Why, String)>> {
         let mut out: BTreeSet<(Why, String)> = BTreeSet::new();
         if self.rolling {
             return Ok(Vec::new());
         }
         let kept = self.db.project_folder(&self.view.project.id)?;
-        let elsewhere = |seat: &str| {
-            let off = kept.as_ref().zip(came_off(seat));
-            off.is_some_and(|(k, s)| s != k.owner)
+        let elsewhere = |seat: &str| -> aib_store::Result<bool> {
+            let Some(k) = kept.as_ref() else {
+                return Ok(false);
+            };
+            Ok(match came_off(seat)? {
+                Ok(of) => of != k.owner,
+                Err(not) => not == Not::Another,
+            })
         };
         // a seat keeps its other claims waiting by a task the person took out of its hands
         let mut holds: Vec<(Why, &String, Vec<String>)> = Vec::new();
@@ -862,7 +869,11 @@ impl<'a> Project<'a> {
                 continue;
             }
             let to_write = in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
-            if to_write && writer.as_deref().is_some_and(elsewhere) {
+            let off = match writer.as_deref() {
+                Some(w) if to_write => elsewhere(w)?,
+                _ => false,
+            };
+            if off {
                 out.insert((Why::OldFolder, id.clone()));
                 continue;
             }
@@ -883,7 +894,7 @@ impl<'a> Project<'a> {
                         out.insert((why, id.clone()));
                     }
                     if let Some(by) = self.to_merge(id)? {
-                        let there = elsewhere(&by);
+                        let there = elsewhere(&by)?;
                         let why = if there { Why::MergeNotHere } else { Why::Merge };
                         out.insert((why, id.clone()));
                     }

@@ -72,16 +72,22 @@ fn came_off(opened_by: &Value, seats: &[String]) -> Result<String, Not> {
 /// [`came_off`] of `seat`, from the first `seat.opened` aibd wrote of it: its open's own (one seat
 /// has one; were another written later, the copy is still the first's).
 pub(crate) fn source(store: &Store, seat: &str) -> Result<String, Not> {
-    let unread = |e: aib_store::StoreError| {
+    source_read(store, seat).unwrap_or_else(|e| {
         tracing::warn!(error = %e, seat = %seat, "dev-flow: how a seat was opened not read");
-        Not::Unread
-    };
-    let first = store.events_for_after(seat, 0, 50).map_err(unread)?;
+        Err(Not::Unread)
+    })
+}
+
+/// [`source`], a store that cannot be read apart from a seat of which aibd wrote too little.
+pub(crate) fn source_read(store: &Store, seat: &str) -> aib_store::Result<Result<String, Not>> {
+    let first = store.events_for_after(seat, 0, 50)?;
     let opened = first.iter().find(|e| e.event_type == "seat.opened");
-    let by = &opened.ok_or(Not::Unread)?.payload["opened_by"];
-    let seats = store.seat_metas().map_err(unread)?;
+    let Some(opened) = opened else {
+        return Ok(Err(Not::Unread));
+    };
+    let seats = store.seat_metas()?;
     let seats: Vec<String> = seats.into_iter().map(|m| m.seat_id).collect();
-    came_off(by, &seats)
+    Ok(came_off(&opened.payload["opened_by"], &seats))
 }
 
 /// Whether the copy of `seat`, whose base is `base` (none: read beside its copy now), came off

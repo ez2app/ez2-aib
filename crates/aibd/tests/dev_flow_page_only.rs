@@ -72,6 +72,12 @@ async fn a_seats_token_does_none_of_the_persons_dev_flow_acts() {
             "reason: dgrs_seat_refused {act}"
         );
     }
+    // 3.3.5: what waits for the person is the page's to read (afb95 on 91bba8274 N3)
+    let waiting = "/api/v1/dev-flow/projects/dfp_1/waiting";
+    for seat in [&token, &safe] {
+        let r = d.call("GET", waiting, Some(seat), None).await;
+        assert_eq!(r.code, 403, "reason: a_seat_read_it {}", r.body);
+    }
     let council = "/api/v1/dev-flow/councils/dfc_1";
     let r = d.call("GET", council, Some(&safe), None).await;
     assert_eq!(r.json["code"], "mode_not_allowed", "{}", r.body);

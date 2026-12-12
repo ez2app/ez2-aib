@@ -2585,7 +2585,7 @@
     }
   }
   function pokeBoard() { clearTimeout(BOARD.t); BOARD.t = setTimeout(loadBoard, 250); }
-  const boardEvent = (blk) => !openId && /^data:/m.test(blk) && EV_PROG.concat(EV_PROPOSAL).some((t) => blk.includes('"type":"' + t + '"'));
+  const boardEvent = (blk) => !openId && /^data:/m.test(blk) && /"type":"(?:dev_flow\.|seat\.merged_back")/.test(blk); // 等你的每一種都跟著變(afb95):流程的每一種事件、合回
   function boardRow(p) {
     const li = el('li', 'dfrow dfbd');
     li.appendChild(el('span', 'dfnm', String(p.name || '')));
@@ -2594,9 +2594,9 @@
     BOARD_ST.forEach((s, i) => { const d = el('span', 'dfdot ' + (i < at || p.station_now === 'done' ? 'done' : i === at ? 'working' : 'idle'), ''); d.title = W[ST_WORD[s]]; st.appendChild(d); });
     st.setAttribute('aria-label', at >= 0 ? W[ST_WORD[BOARD_ST[at]]] : '');
     li.appendChild(st);
-    li.appendChild(el('span', 'dfat', fill(W.tr_prog, { done: Number(p.done) || 0, total: Number(p.total) || 0 })));
     const ai = Array.isArray(p.ai) ? p.ai.map(aiWord).filter(Boolean) : [];
-    li.appendChild(el('span', 'dfai', ai.length ? fill(W.b_ai, { list: ai.join(W.a_sep) }) : W.b_no_ai));
+    if (typeof p.total === 'number') li.appendChild(el('span', 'dfat', fill(W.tr_prog, { done: Number(p.done) || 0, total: p.total }))); // 沒讀到的不寫 0(R25)
+    if (Array.isArray(p.ai)) li.appendChild(el('span', 'dfai', ai.length ? fill(W.b_ai, { list: ai.join(W.a_sep) }) : W.b_no_ai));
     if (p.last_at) li.appendChild(el('span', 'dfat', fill(W.b_last, { at: fmtAt(p.last_at) })));
     const w = p.waiting && typeof p.waiting === 'object' ? p.waiting : {};
     const n = Number(p.waiting_total) || 0;
@@ -2610,7 +2610,7 @@
       li.appendChild(el('span', 'dfst gold', parts.join(W.a_sep)));
     }
     if (p.unreadable) li.appendChild(el('span', 'dfst', W.b_unread)); // 讀不到不當作 0(R25)
-    if (p.tab === 'running' || p.tab === 'waiting') {
+    if (p.station_now && (p.tab === 'running' || p.tab === 'waiting')) {
       const stop = at >= 0 ? W[ST_WORD[BOARD_ST[at]]] : W.c_other;
       li.appendChild(el('span', 'dfat dfstop', fill(W.b_stop, { st: stop }))); // 18992 r1 L2:「還有 N 件沒定」等有真的未定數(4.1 / 2.5)才寫
     }

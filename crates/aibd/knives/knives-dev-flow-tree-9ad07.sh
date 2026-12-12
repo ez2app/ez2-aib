@@ -112,6 +112,18 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
 # WTK6 a disk that is looked at again by itself is the person's
 kw 'mark.filter(|m| m.state == MARK_ASKED)' 'mark.filter(|m| m.state == MARK_ASKED || m.need > 0)' \
    what_has_a_row_of_its_own_is_listed_from_that_row
+# WTK7 a writer with no copy off a seat's folder is said to be merged by a press
+kn '                Err(not) => not == Not::Another,' \
+   '                Err(not) => not == Not::Another && k.owner.is_empty(),' \
+   work_that_cannot_be_merged_here_is_not_said_to_be_merged
+# WTK8 a project all done is under 完成 though something waits
+kb '    } else if waiting > 0 {' '    } else if waiting > 0 && !all_done {' \
+   a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done
+# WTK9 a project not read is lost among the running
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
+   '    let read = |v: &Value| v.get("unreadable").is_none();' '    let read = |_: &Value| true;' \
+   --expect-fail a_project_not_read_comes_right_after_what_waits \
+   -- cargo test -p aibd --locked --lib dev_flow_board::tests::
 
 # DPT15 the tab's count is every row, not the rows the tab shows
 kp "const n = rows.filter((r) => r.state === tab).length;" "const n = rows.length;"

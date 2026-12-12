@@ -17,9 +17,12 @@
 //! **No folder and no git is read**: which folder a seat's copy came off is what aibd wrote when it
 //! opened the seat; a seat that has no copy, or whose work can never be merged here, is written
 //! nowhere and so is not listed (r3b L4). A cleanup list is none of these: the person asks for it
-//! and answers it in one go. What cannot be read is the kind's name, never 0 (R25).
+//! and answers it in one go. A breakdown is none either: the work goes on without a press on it,
+//! and a 怎麼試 not confirmed is asked for where the item is claimed. What cannot be read is the
+//! kind's name, never 0 (R25).
 
 use crate::dev_flow_board::{Row, STATE_CANCELLED, STATE_RUNNING};
+use crate::dev_flow_folder::Not;
 use crate::dev_flow_now::{Project, Why};
 use crate::dev_flow_rulebook::names_cell;
 use aib_store::flow::{FlowDb, ItemRow, ProjectRow, Role, Snapshot, TicketKind, TicketRow};
@@ -113,7 +116,7 @@ pub(crate) struct Reads<'a> {
     pub(crate) db: &'a FlowDb,
     pub(crate) store: &'a Store,
     snap: Snapshot,
-    copies: RefCell<HashMap<String, Option<String>>>,
+    copies: RefCell<HashMap<String, Result<String, Not>>>,
 }
 
 impl<'a> Reads<'a> {
@@ -126,10 +129,14 @@ impl<'a> Reads<'a> {
         })
     }
 
-    fn came_off(&self, seat: &str) -> Option<String> {
+    fn came_off(&self, seat: &str) -> aib_store::Result<Result<String, Not>> {
+        if let Some(of) = self.copies.borrow().get(seat) {
+            return Ok(of.clone());
+        }
+        let of = crate::dev_flow_folder::source_read(self.store, seat)?;
         let mut kept = self.copies.borrow_mut();
-        let read = || crate::dev_flow_folder::source(self.store, seat).ok();
-        kept.entry(seat.to_owned()).or_insert_with(read).clone()
+        kept.insert(seat.to_owned(), of.clone());
+        Ok(of)
     }
 }
 
