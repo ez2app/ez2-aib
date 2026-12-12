@@ -143,6 +143,8 @@ km 'if (!openId || RB.reading[one]) return;' 'if (!openId) return;'
 km 'if (now() !== at) return;' 'if (!at) return;'
 # CLK39 one cell saved, what was typed in another is dropped
 km 'if (mine || (c && was === E.was)) {' 'if (mine) {'
+# CLK43 what was typed in a deleted kind goes to the cell of the same name
+km 'rbTurn(RB_DEFAULT);' 'RB.id = RB_DEFAULT;'
 # CLK40 typed after the save was sent: taken as saved
 km 'E.was = E.at;' 'E.was = rbNow(E);'
 # CLK41 and what was typed is kept over a cell another changed

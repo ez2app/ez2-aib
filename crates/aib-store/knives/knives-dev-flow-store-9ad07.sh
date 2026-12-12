@@ -110,12 +110,12 @@ ct '        Some(None) => worker.works == Works::Writer,' \
 ct '    if failed_on_in(c, &r.step, done)? {' '    if failed_on_in(c, &r.step, done)? && false {' \
    a_done_said_not_ok_is_never_said_ok
 # TSK16 a cell is entered again on the done it was said not ok on: the place is taken for good
-ct '                if failed_at_in(tx, &s.item, &key, &done.id)?' \
-   '                if failed_at_in(tx, &s.item, &s.id, &done.id)?' \
+ct '        if failed_at_in(c, item, &key, &done.id)? {' \
+   '        if failed_at_in(c, item, &key, &done.id)? && false {' \
    a_done_said_not_ok_is_never_said_ok
 # TSK17 no end to the dones said not ok
-ct '                    || dones_failed_in(tx, &s.item, &seat)? >= TESTED_DONES_MAX' \
-   '                    || dones_failed_in(tx, &s.item, &seat)? > TESTED_DONES_MAX' \
+ct '        if dones_failed_in(c, item, &seat)? >= TESTED_DONES_MAX {' \
+   '        if dones_failed_in(c, item, &seat)? > TESTED_DONES_MAX {' \
    a_done_said_not_ok_is_never_said_ok
 # TSK18 a file from before gets no tables
 cw '    if from < V_TESTERS {' '    if from < V_TESTERS && from == 0 {' \
@@ -237,6 +237,11 @@ ck '            if w == SpanWrite::Done {' \
 ck '                c.ended.ms.max(0),' \
    '                c.ended.ms, // knife' \
    close_ends_a_span_once
+
+# TSK30 (TST14; afb95 on 2e77ccee8 N2) a yes with no room left is only a step that moved
+cu '            if let Some(why) = room.refused() {' \
+   '            if let Some(why) = room.refused().filter(|_| room == testers::Room::Busy) {' \
+   a_yes_on_a_done_that_failed_says_so
 
 # FS20 (18992 1.1 完成 L1) any UNIQUE failure read as a taken event id (lib.rs)
 cl() { python3 -I scripts/knife.py crates/aib-store/src/lib.rs "$1" "$2" --expect-fail "$3" \

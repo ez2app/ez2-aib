@@ -992,15 +992,9 @@ impl FlowDb {
             if g.checked.as_ref().is_some_and(|c| *c != read) {
                 return refused(tx, &key, keep, FlowRefused::StepMoved);
             }
-            if worker.works == testers::Works::Tester
-                && testers::busy_in(&tx, &seat)?.iter().any(|i| *i != g.item)
-            {
-                let why = said(
-                    409,
-                    "tester_busy",
-                    "the seat that tests this task has another one to test first",
-                    false,
-                );
+            // afb95 2.4.6 2 N2: why there is no room, not that the step moved
+            let room = testers::room_in(&tx, &g.item, &cells, &target)?;
+            if let Some(why) = room.refused() {
                 return refused(tx, &key, keep, why);
             }
             let row = GuardAnswerRow {

@@ -616,9 +616,11 @@ pub enum Why {
     PushNotInFlowYet,
     NotTheStepSeat,
     TwoTasksOpen,
-    /// 2.4.6: named on tasks, and standing in no cell that is its to work (all put aside, waiting
-    /// for their turn, or said not ok).
+    /// 2.4.6: named on tasks to test, and standing in no cell that is its to work (waiting for
+    /// their turn, or said not ok).
     NoCellNow,
+    /// Every task the seat is named on is put aside (afb95 on 2e77ccee8 L1): still in the flow.
+    AllPutAside,
     /// Named on a task whose cell could not be found (R25).
     CellUnknown,
     /// The flow's file could not be read (R25).
@@ -637,6 +639,7 @@ impl Why {
             Why::NotTheStepSeat => "not_the_step_seat",
             Why::TwoTasksOpen => "two_tasks_open",
             Why::NoCellNow => "no_cell_now",
+            Why::AllPutAside => "all_put_aside",
             Why::CellUnknown => "flow_cell_unknown",
             Why::FlowUnread => "flow_unreadable",
             Why::ModeUnread => "run_mode_unreadable",
@@ -654,6 +657,10 @@ impl Why {
                 "this seat is named on two open tasks; which cell it acts for is unknown"
             }
             Why::NoCellNow => "this seat stands in no cell that is its to work now",
+            Why::AllPutAside => {
+                "every task this seat is named on is put aside (`aside`: how many; `item`: the \
+                 first). Take the task back, or have the person take this seat off each of them"
+            }
             Why::CellUnknown => "the cell of the task this seat is named on cannot be found",
             Why::FlowUnread => {
                 "AI Dev Flow's file (dev-flow.sqlite) could not be opened or read, so every host \
@@ -682,6 +689,8 @@ pub struct Refusal {
     pub why: Why,
     pub item: Option<String>,
     pub cell: Option<String>,
+    /// How many tasks of the seat's are put aside ([`Why::AllPutAside`] only).
+    pub aside: Option<usize>,
 }
 
 /// The gate's answer.
@@ -702,6 +711,7 @@ fn no(why: Why, item: Option<&str>, cell: Option<&str>) -> Gate {
         why,
         item: item.map(str::to_owned),
         cell: cell.map(str::to_owned),
+        aside: None,
     })
 }
 
@@ -724,7 +734,7 @@ fn task_of<'a>(now: &Moment<'_>, seat: &str, tasks: &'a [String]) -> Picked<'a> 
     Ok(match busy.as_slice() {
         [] => Err(Why::NoCellNow),
         [one] => tasks.iter().find(|t| *t == one).ok_or(Why::CellUnknown),
-        _ => Err(Why::TwoTasksOpen),
+        [_, _, ..] => Err(Why::TwoTasksOpen),
     })
 }
 
@@ -741,8 +751,14 @@ fn judge_classed(
     let tasks = db.seat_tasks_open(seat)?;
     let Some(first) = tasks.first() else {
         // afb95 2.4.6: one put aside is not outside the flow
-        return Ok(match db.seat_tasks_aside(seat)?.first() {
-            Some(item) => no(Why::NoCellNow, Some(item), None),
+        let aside = db.seat_tasks_aside(seat)?;
+        return Ok(match aside.first() {
+            Some(item) => Gate::Refused(Refusal {
+                why: Why::AllPutAside,
+                item: Some(item.clone()),
+                cell: None,
+                aside: Some(aside.len()),
+            }),
             None => Gate::Free,
         });
     };
@@ -1043,17 +1059,17 @@ fn dry_response(t: &Through, act: &str) -> Response {
 
 /// The answer of a refusal: 403 with its code and where the seat stood.
 fn refusal_response(r: &Refusal) -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        axum::Json(json!({
-            "code": r.why.code(),
-            "message": r.why.message(),
-            "item": r.item,
-            "cell": r.cell,
-            "request_id": crate::guard::request_id(),
-        })),
-    )
-        .into_response()
+    let mut said = json!({
+        "code": r.why.code(),
+        "message": r.why.message(),
+        "item": r.item,
+        "cell": r.cell,
+        "request_id": crate::guard::request_id(),
+    });
+    if let Some(n) = r.aside {
+        said["aside"] = json!(n);
+    }
+    (StatusCode::FORBIDDEN, axum::Json(said)).into_response()
 }
 
 /// FLOW 2.4.3's gate on a seat token's act (做法 r4 §3; afb95 r3 L1 L2, 18992 r1 L1):
@@ -1085,6 +1101,7 @@ pub async fn flow_tool_gate(
             why: Why::FlowUnread,
             item: None,
             cell: None,
+            aside: None,
         })),
     }
 }
@@ -2923,10 +2940,7 @@ mod tests {
                 "reason: not_counted {as_role:?}"
             );
             role(&h, "off", "i4", as_role, TESTS, false);
-            assert_eq!(
-                why(&judge(&h.db, TESTS, "site_push", TEST_PUSH)),
-                "through"
-            );
+            assert_eq!(why(&judge(&h.db, TESTS, "site_push", TEST_PUSH)), "through");
         }
     }
 
@@ -2949,7 +2963,8 @@ mod tests {
     }
 
     // DCU-25 (2.4.6 r9 §1; afb95 on 0f92ae0ed) a seat whose tasks are all put aside is in the flow
-    // still: no tool of its own, and no host; one never named is the existing gates'
+    // still: no tool of its own, and no host, and is told why and of how many tasks (afb95 on
+    // 2e77ccee8 L1); one never named is the existing gates'
     #[test]
     fn a_seat_whose_tasks_are_put_aside_is_not_outside_the_flow() {
         let h = three_tested();
@@ -2960,7 +2975,13 @@ mod tests {
         for seat in [TESTS, WRITER] {
             for act in ["site_push", "host_exec"] {
                 let got = judge(&h.db, seat, act, TEST_PUSH);
-                assert_eq!(why(&got), "no_cell_now", "reason: let_past {seat} {act}");
+                assert_eq!(why(&got), "all_put_aside", "reason: let_past {seat} {act}");
+                let Gate::Refused(r) = got else {
+                    panic!("reason: not_refused");
+                };
+                let many = if seat == TESTS { 3 } else { 1 };
+                assert_eq!(r.aside, Some(many), "reason: how_many {seat}");
+                assert!(r.item.is_some());
             }
         }
         let got = judge(&h.db, "seat_never", "site_push", TEST_PUSH);

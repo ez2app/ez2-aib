@@ -498,6 +498,9 @@ struct Move {
     /// The seat that worked the cell left, when another one works the next ([`Steps::worked_by`]):
     /// its spans on this task end, and `seat`'s on other tasks go on.
     passed: Option<String>,
+    /// `seat` is not the one whose ticket or report moves the task ([`Steps::worked_by`] put it
+    /// there): what it does elsewhere goes on.
+    given: bool,
 }
 
 impl Move {
@@ -513,6 +516,7 @@ impl Move {
             backfill: next.backfill,
             failed: None,
             passed: None,
+            given: false,
         }
     }
 
@@ -528,7 +532,7 @@ impl Move {
     /// The writer's own ticket or report moved it (a claim, a done, a done handed in again, its
     /// 自查, its own cell done): its span in hand ends here.
     fn steals(&self) -> bool {
-        if self.passed.is_some() {
+        if self.given {
             return false;
         }
         let own = matches!(
@@ -1111,12 +1115,14 @@ impl Steps {
         let tester = self.db.tester(item)?.unwrap_or_default();
         let writer = self.db.writer(item)?.unwrap_or_default();
         let left = if from { &tester } else { &writer };
+        let moved_by = m.seat.clone();
         if to {
             m.seat.clone_from(&tester);
         } else if m.seat == tester {
             m.seat.clone_from(&writer);
         }
         m.passed = (*left != m.seat).then(|| left.clone());
+        m.given = moved_by != m.seat;
         Ok(m)
     }
 
@@ -1157,7 +1163,7 @@ impl Steps {
             }
             Err(e) => {
                 tracing::warn!(error = %e, "dev-flow: the step's spans not planned");
-                None
+                ended
             }
         }
     }
@@ -2344,10 +2350,10 @@ impl Steps {
                 json!({}),
             ));
         };
-        let now = self.inspect.head_now(&writer);
-        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);
+        let head = self.inspect.head_now(&writer);
+        let fields = tk::review_fields(&done.id, want.as_deref(), &head, &writer);
         cannot_stop(&fields)?;
-        let (Some(want), Ok(now)) = (want, now) else {
+        let (Some(want), Ok(now)) = (want, head) else {
             return Err(Stop::Failed(crate::dev_flow::not_finished()));
         };
         if now != want {

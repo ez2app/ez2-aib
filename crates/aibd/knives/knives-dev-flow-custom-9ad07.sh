@@ -198,16 +198,16 @@ kc '    if tasks.iter().any(|t| !tested.contains(t)) {' \
    '    if tasks.iter().all(|t| !tested.contains(t)) {' \
    a_tester_with_another_task_in_hand_has_no_tools
 # DCU43 (DCU-24; condition 2) in two cells, the first one counts
-kc '        [one] => tasks.iter().find(|t| *t == one).ok_or(Why::CellUnknown),' \
-   '        [one, ..] => tasks.iter().find(|t| *t == one).ok_or(Why::CellUnknown),' \
+kc '        [_, _, ..] => Err(Why::TwoTasksOpen),' \
+   '        [one, _, ..] => tasks.iter().find(|t| *t == one).ok_or(Why::CellUnknown),' \
    a_tester_in_two_cells_has_no_tools
 # DCU44 (DCU-22) standing in no cell, the tester is outside the flow
 kc '        Err(why) => return Ok(no(why, None, None)),' \
    $'        Err(Why::NoCellNow) => return Ok(Gate::Free),\n        Err(why) => return Ok(no(why, None, None)),' \
    a_tester_acts_on_the_one_task_it_stands_in
 # DCU45 (DCU-25; afb95 on 0f92ae0ed) every task put aside, the seat is outside the flow
-kc '            Some(item) => no(Why::NoCellNow, Some(item), None),' \
-   '            Some(item) if item.is_empty() => no(Why::NoCellNow, Some(item), None), Some(_) => Gate::Free,' \
+kc '            Some(item) => Gate::Refused(Refusal {' \
+   '            Some(item) if !item.is_empty() => Gate::Free, Some(item) => Gate::Refused(Refusal {' \
    a_seat_whose_tasks_are_put_aside_is_not_outside_the_flow
 # DCU46 (DCU-26; afb95 2.4.6 r3) whose yes it was is not looked at
 kc '    if !db.yes_is_to(item, &step.id, &worker)? {' \
@@ -407,10 +407,8 @@ kt '            Works::Tester => rd(self.db.tester(item))?,' \
    '            Works::Tester => rd(self.db.writer(item))?,' \
    a_testers_cell_is_the_testers_and_the_head_is_the_writers
 # TSW2 (2.4.6 §1) the head of the one that reports is compared
-kt '        let now = self.inspect.head_now(&writer);
-        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
-   '        let now = self.inspect.head_now(r.seat);
-        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
+kt '        let head = self.inspect.head_now(&writer);' \
+   '        let head = self.inspect.head_now(r.seat);' \
    a_testers_cell_is_the_testers_and_the_head_is_the_writers
 # TSW3 (2.4.6 §1) the writer's head that moved is not kept
 kt '            if writer != r.seat {' '            if writer.is_empty() {' \
@@ -423,7 +421,10 @@ kt '                let left = open.iter().filter(|r| r.run == run && r.who == l
    '                let left = open.iter().filter(|r| r.run == run && r.who == left && r.id.is_empty());' \
    the_time_of_a_testers_cell_is_the_testers
 # TSW6 (2.4.6 §1) the tester is taken off the task of its own
-kt '        if self.passed.is_some() {' '        if self.passed.as_deref() == Some("") {' \
+kt '        if self.given {' '        if self.given && self.seat.is_empty() {' \
+   the_time_of_a_testers_cell_is_the_testers
+# TSW7 (18992 on 2e77ccee8 L1) by the writer's done filed again
+kt '        if self.given {' '        if self.given && self.passed.is_some() {' \
    the_time_of_a_testers_cell_is_the_testers
 
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
@@ -476,10 +477,8 @@ kt '        if rd(self.db.rollback_running(&r.item.project))?.is_some() {' \
 kf '    if !words_ok(&b.said, SAID_MAX, false) {' '    if b.said.is_empty() {' \
    a_report_is_refused_in_a_rollback_and_with_odd_characters
 # DFO53 (item 4b) a head that cannot be read is taken as the same
-kt '        let now = self.inspect.head_now(&writer);
-        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
-   '        let now = self.inspect.head_now(&writer).or_else(|e| want.clone().ok_or(e));
-        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
+kt '        let head = self.inspect.head_now(&writer);' \
+   '        let head = self.inspect.head_now(&writer).or_else(|e| want.clone().ok_or(e));' \
    a_guarded_cell_asks_again_when_the_work_changed
 # DFO54 (item 4g) a cell's key of 40 characters gets no note
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_resume.rs \

@@ -1826,7 +1826,7 @@
     try {
       const l = await call('GET', '/api/v1/dev-flow/rulebooks');
       if (l.ok && l.body && Array.isArray(l.body.rulebooks)) RB.list = l.body.rulebooks.filter((x) => x && typeof x === 'object' && typeof x.id === 'string');
-      if (!RB.list.some((x) => x.id === RB.id && !x.deleted)) RB.id = RB_DEFAULT; // 看的那一種刪了:回一般開發
+      if (!RB.list.some((x) => x.id === RB.id && !x.deleted)) rbTurn(RB_DEFAULT); // 看的那一種刪了:回一般開發,那一種沒存的字不帶過去
       for (const x of RB.list) { // 內建的名字是詞 key:每一種讀一次它的四語
         if (!x.builtin || x.id === RB.id || RB.named[x.id]) continue;
         const d = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(x.id));
@@ -1947,10 +1947,14 @@
   // 2.2.4 規章清單:新增(從一般開發)、複製這一種、改名、刪除(有人在用先選換成哪一種)、取消刪除
   function rbPick(id) {
     if (id === RB.id) return;
+    rbTurn(id);
+    loadRb();
+  }
+  function rbTurn(id) {
+    if (id === RB.id) return;
     const lost = rbTyped();
     Object.assign(RB, { id, v: null, del: null, open: '', edit: null, kept: {}, preview: {}, previewBad: {}, undoTo: 0, adding: -1, shake: '' });
     rbSay(lost ? W.rb_lost : '');
-    loadRb();
   }
   function rbNameIn() {
     const name = $('dfRbNew').value.trim();

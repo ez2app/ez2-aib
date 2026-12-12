@@ -286,10 +286,82 @@ fn step_place_in(c: &Connection, step: &str) -> rusqlite::Result<i64> {
     c.query_row(q, params![step], |r| r.get(0))
 }
 
-/// Whether the step `s` may enter its cell: one that is the tester's, or the 問你 before it, needs
-/// a tester named whose place no other task has, and a done this cell was not said `not_ok` on by
-/// anyone, of a task this tester did not say it to [`TESTED_DONES_MAX`] of already (nothing could
-/// be reported there, and the place would be taken for good). Any other cell: always.
+/// Whether a task may enter a cell now ([`room_in`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Room {
+    /// It may: the place is free, or the cell is not a tester's.
+    Free,
+    /// Nobody is named to test the task.
+    NoTester,
+    /// Another task has the tester's place.
+    Busy,
+    /// The cell was said `not_ok` on the latest done, by whoever worked it.
+    Failed,
+    /// This tester said `not_ok` to [`TESTED_DONES_MAX`] dones of the task: the person decides.
+    TooMany,
+}
+
+impl Room {
+    /// What the person's yes is refused for when there is none.
+    pub(super) fn refused(self) -> Option<FlowRefused> {
+        let (code, message) = match self {
+            Room::Free => return None,
+            Room::NoTester => return Some(nobody_works(Works::Tester)),
+            Room::Busy => (
+                "tester_busy",
+                "the seat that tests this task has another one to test first",
+            ),
+            Room::Failed => (
+                "failed_on_this_done",
+                "this cell was said not ok on this done; it is tested again on the next one",
+            ),
+            Room::TooMany => (
+                "too_many_failed",
+                "this seat said not ok to too many dones of the task: name another one",
+            ),
+        };
+        Some(said(409, code, message, false))
+    }
+}
+
+/// Whether `item` may enter the cell `to` of `cells`: one that is the tester's, or the 問你 before
+/// it, needs a tester named whose place no other task has, and a done this cell was not said
+/// `not_ok` on by anyone, of a task this tester did not say it to [`TESTED_DONES_MAX`] of already
+/// (nothing could be reported there, and the place would be taken for good). Any other cell:
+/// always; so is one that does not read, the other checks' to say (the task is stopped inside it,
+/// its place taken: [`Standing::Unread`]).
+pub(super) fn room_in(
+    c: &Connection,
+    item: &str,
+    cells: &[Cell],
+    to: &str,
+) -> rusqlite::Result<Room> {
+    let Some((key, cell, _)) = own_at(cells, to) else {
+        return Ok(Room::Free);
+    };
+    let Some(v) = latest_in(c, &cell)? else {
+        return Ok(Room::Free);
+    };
+    let seat = match cell_worker_in(c, item, &cell, v.version)? {
+        Some(w) if w.works == Works::Tester => w.seat,
+        Some(_) | None => return Ok(Room::Free),
+    };
+    let Some(seat) = seat else {
+        return Ok(Room::NoTester);
+    };
+    if let Some(done) = latest_done_in(c, item)? {
+        if failed_at_in(c, item, &key, &done.id)? {
+            return Ok(Room::Failed);
+        }
+        if dones_failed_in(c, item, &seat)? >= TESTED_DONES_MAX {
+            return Ok(Room::TooMany);
+        }
+    }
+    let mine = busy_in(c, &seat)?.iter().all(|i| i == item);
+    Ok(if mine { Room::Free } else { Room::Busy })
+}
+
+/// Whether the step `s` may enter its cell ([`room_in`], asked in the step's own transaction).
 pub(super) fn enter_in(tx: &Transaction<'_>, s: &StepRow) -> rusqlite::Result<bool> {
     // one that begins a wait for the tester takes no place
     if wait_in(tx, &s.item)?.is_some_and(|w| w.step == s.id) {
@@ -297,31 +369,10 @@ pub(super) fn enter_in(tx: &Transaction<'_>, s: &StepRow) -> rusqlite::Result<bo
     }
     let cells = version_in(tx, &s.ruleset, Some(s.ruleset_version))?
         .and_then(|v| cells_of_json(&v.cells_json));
-    // a rulebook that does not read is the other checks' to say: no test cell is known of it
-    let Some((key, cell, _)) = cells.and_then(|all| own_at(&all, &s.to_cell)) else {
-        return Ok(true);
-    };
-    let Some(v) = latest_in(tx, &cell)? else {
-        return Ok(true);
-    };
-    match cell_worker_in(tx, &s.item, &cell, v.version)? {
-        // the task is stopped inside it, its place taken ([`Standing::Unread`])
-        None => Ok(true),
-        Some(w) if w.works == Works::Writer => Ok(true),
-        Some(w) => {
-            let Some(seat) = w.seat else {
-                return Ok(false);
-            };
-            if let Some(done) = latest_done_in(tx, &s.item)? {
-                if failed_at_in(tx, &s.item, &key, &done.id)?
-                    || dones_failed_in(tx, &s.item, &seat)? >= TESTED_DONES_MAX
-                {
-                    return Ok(false);
-                }
-            }
-            Ok(busy_in(tx, &seat)?.iter().all(|i| *i == s.item))
-        }
-    }
+    Ok(match cells {
+        Some(all) => room_in(tx, &s.item, &all, &s.to_cell)? == Room::Free,
+        None => true,
+    })
 }
 
 /// The seat the yes before the step `step` of `item` was given for: `None` no yes there, `Some`
@@ -1326,6 +1377,26 @@ mod tests {
                        VALUES ('t9', 'i1', 'seat_u', 1, 'x', 't')";
         c.execute(by_hand, []).expect("named");
         assert!(f.step("z1", "i1", Some(&last), "g"), "reason: not_from_0");
+    }
+
+    // TST14 (§1; afb95 on 2e77ccee8 N2) at the 問你 with a done its cell was said not ok on already
+    // (a file made by an earlier build): the yes is refused with why, not as a step that moved
+    #[test]
+    fn a_yes_on_a_done_that_failed_says_so() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "b1"), "new");
+        assert_eq!(f.report("r1", "i1", "b1", "seat_t", "not_ok"), "new");
+        let by_hand = "INSERT INTO steps (id, item, from_cell, to_cell, ruleset, ruleset_version,
+                                          ticket, prompt, at, journaled)
+                       SELECT 'a2', item, from_cell, to_cell, ruleset, ruleset_version, ticket,
+                              prompt, at, journaled FROM steps WHERE id = 'a1'";
+        f.raw().execute(by_hand, []).expect("back at the ask");
+        let got = f.yes("i1", "a2", "b2");
+        assert_eq!(got, "failed_on_this_done", "reason: why_unsaid");
+        f.done("d1-2", "i1");
+        assert_eq!(f.yes("i1", "a2", "b2"), "new");
     }
 
     // TST10 (§4; aeb5c on 0f92ae0ed L3) a report is about the done the step was entered to test:

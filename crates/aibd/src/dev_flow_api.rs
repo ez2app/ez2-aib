@@ -12682,6 +12682,12 @@ mod tests {
             ok(h.yes(item, "y1"));
             assert!(h.running(A).is_empty(), "reason: given_back {busy}");
             assert_eq!(h.running(C), there(BACK));
+            // 18992 on 2e77ccee8 L1: the writer moves it, not the tester
+            h.repo.own_at(A, "3333333333333333333333333333333333333333");
+            h.hand_in(A, item, "d2");
+            assert_eq!(h.at(item), ASK_BACK, "precondition: asked again");
+            assert_eq!(h.running(C), there(ASK_BACK), "reason: taken_off_its_own");
+            ok(h.yes(item, "y2"));
             ok(h.report(C, item, "ok", "r1"));
             assert_eq!(h.at(item), REVIEW);
             assert_eq!(h.running(A), [run(item, REVIEW)], "reason: not_back");

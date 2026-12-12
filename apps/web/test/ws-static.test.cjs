@@ -1040,6 +1040,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       gc.rules = [{ text: 'by another', scope: 'this' }]; gen.version.version = 6; await ry.loadRb(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half') && D('dfRbMsg').textContent === W.rb_lost, 'reason: rules_old_words_over_a_new_version');
       card('plan').on(); ok(inRules('after it'), 'reason: rules_another_cells_typing_dropped'); gp.rules = []; gen.version.version = 7; await ry.loadRb(); gc.rules = [];
       ry.rbSay(''); gen.version.version = 8; await ry.loadRb(); ok(D('dfRbMsg').textContent === '', 'reason: rules_says_lost_with_nothing_typed');
+      // 正在看的那一種被刪了:回一般開發,那一種沒存的字不跑到同名的格
+      Object.assign(ry.RB, { id: 'rb_gone', edit: null, kept: { plan: { todo: [], rules: [{ text: 'of the gone one', scope: 'this' }], set0: {}, was: '' } } }); await ry.loadRb();
+      ok(ry.RB.id === 'builtin:general' && D('dfRbMsg').textContent === W.rb_lost, 'reason: rules_deleted_kind_unsaid'); card('plan').on(); ok(!inRules('of the gone one'), 'reason: rules_words_of_a_deleted_kind'); ry.rbSay('');
       ok(!ry.gets.some((u) => u.includes('/prompt')), 'reason: rules_words_read_while_folded');
       // 一格同時只讀一次;存了新的一版以後才回來的舊字不畫
       const pr = () => ry.gets.filter((u) => u.includes('/prompt')).length; ry.RB.wordOpen = true; card('plan').on(); ry.rbWordRead(); ok(pr() === 1, 'reason: rules_words_read_twice ' + pr()); await tick();
