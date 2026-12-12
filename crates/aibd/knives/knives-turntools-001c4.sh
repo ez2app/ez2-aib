@@ -7,7 +7,7 @@
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 kn() { python3 -I scripts/knife.py "crates/$1" "$2" "$3" --expect-fail "$4" \
-        -- cargo test -p "${5:-aibd}" --locked --lib "$4"; }
+        -- cargo test -p aibd --locked --lib "$4"; }
 # each calls knife.py itself: CI's knife-anchors does not see a knife behind two functions
 # and names its test in full: the contract (aib-xtask knife-spec) reads no variable but $1..$9
 tw() { python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs "$1" "$2" --expect-fail "$3" \
@@ -66,7 +66,8 @@ kn aibd/src/grok_wire.rs '            .unwrap_or(crate::turn_wire::UNNAMED)' \
 kn aibd/src/copilot_wire.rs 'kind.starts_with("subagent.")' 'kind.starts_with("sub-agent.")' \
    copilot_wire::tests::any_copilot_tool_is_off_the_list
 # TT16 an agy turn starts without its own time limit
-kn aib-seatopen/src/pipe.rs $'    ("--print-timeout", Some("9m30s")),\n' '' pipe::tests::agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back aib-seatopen
+python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs $'    ("--print-timeout", Some("9m30s")),\n' '' --expect-fail pipe::tests::agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back \
+   -- cargo test -p aib-seatopen --locked --lib pipe::tests::agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
 # EF (afb95 REVIEW-agy-1529-empty-folder): an agy seat's turns run in an empty folder aibd made,
 # never in the project; a folder that does not pass, and the turn does not run
 case "$(uname -s)" in Darwin | Linux)
