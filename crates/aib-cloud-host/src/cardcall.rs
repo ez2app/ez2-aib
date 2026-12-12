@@ -1159,6 +1159,35 @@ pub(crate) mod tests {
         assert_eq!(card_lines(&who), says(NOW + 1000));
     }
 
+    /// 5b560 12-12: the five lines one click of aibd's login card sends (aibd's `site_login` test
+    /// makes the same file with the code the card runs) are each read here as what they ask.
+    #[test]
+    fn every_line_of_the_login_card_reads_as_what_it_asks() {
+        let text = include_str!("../fixtures/site-ops/login-asks.txt");
+        let got: Vec<_> = text
+            .lines()
+            .map(|l| asked(l).map(|a| (a.word, a.needs == Needs::Owner, a.of, a.does)))
+            .collect();
+        let site = Of::Code("abcd2345");
+        let want = [
+            ("sites", false, Of::All, Does::Gate),
+            (
+                "entry-login-admins",
+                true,
+                site,
+                Does::Site("abcd2345", Ask::LoginAdmins),
+            ),
+            ("site-plan", true, site, Does::Member),
+            ("site-apply", true, Of::Plan, Does::Gate),
+            ("site-op-status", true, Of::Plan, Does::Gate),
+        ];
+        assert_eq!(
+            got,
+            want.map(Some).to_vec(),
+            "reason: login_card_line_not_read"
+        );
+    }
+
     /// DESIGN-site-seat-read-by-card r5 §12.1: every line aibd can write (aib_cloud::entryline::line,
     /// the one function it writes with) is read here as what it asks, word for word.
     #[test]

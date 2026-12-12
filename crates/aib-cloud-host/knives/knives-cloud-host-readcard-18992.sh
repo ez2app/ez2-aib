@@ -10,6 +10,8 @@ cu() { python3 -I scripts/knife.py crates/aib-cloud-host/src/customercmd.rs "$1"
          -- cargo test -p aib-cloud-host --locked "customercmd::tests::$3"; }
 el() { python3 -I scripts/knife.py crates/aib-cloud/src/entryline.rs "$1" "$2" --expect-fail "cardcall::tests::$3" \
          -- cargo test -p aib-cloud-host --locked "cardcall::tests::$3"; }
+cc() { python3 -I scripts/knife.py crates/aib-cloud-host/src/cardcall.rs "$1" "$2" --expect-fail "cardcall::tests::$3" \
+         -- cargo test -p aib-cloud-host --locked "cardcall::tests::$3"; }
 eu() { python3 -I scripts/knife.py crates/aib-cloud/src/entryline.rs "$1" "$2" --expect-fail "entryline::tests::$3" \
          -- cargo test -p aib-cloud --locked --lib "entryline::tests::$3"; }
 # RC1 a record that does not read stops every customer again (the folder read whole)
@@ -57,3 +59,7 @@ eu '        let ok = s.len() == 32' \
 eu '            if !(1..=LOG_LINES_MAX).contains(lines) {' \
    '            if !(1..=LOG_LINES_MAX + 1).contains(lines) { // knife' \
    a_number_the_host_would_refuse_is_never_written
+# RC12 (5b560 12-12) the host reads the login card's administrators line as nothing (red on login_card_line_not_read)
+cc '        ["site", code, ref words @ ..] => {' \
+   '        ["site", code, ref words @ ..] if words != ["login-admins"] => { // knife' \
+   every_line_of_the_login_card_reads_as_what_it_asks

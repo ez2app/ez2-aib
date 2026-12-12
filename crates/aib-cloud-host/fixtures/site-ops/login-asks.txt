@@ -1,0 +1,5 @@
+sites
+entry site abcd2345 login-admins
+site-plan login-link abcd2345 0f007385b6f9d4b7eeb2748605afe1a984a0a3bfa3f014d09e2a784ce9e5cd1a Ops.Admin@shop-1
+site-apply {"plan_id":"1111111111111111111111111111111111111111111111111111111111111111","signature":"AQID"}
+site-op-status 20261201T130000Z-0123abcd

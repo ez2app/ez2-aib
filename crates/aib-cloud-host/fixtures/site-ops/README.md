@@ -55,3 +55,9 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   `site_op_sign` payload_v3 signs exactly `payload-login-link.txt`.
 - `login-admins.txt` (18992 12-12): the card entry's `login-admins` answer, written by
   `loginlink` tests; aibd `site_login` tests read it unchanged.
+- `login-asks.txt` (18992 12-12, 5b560): the five lines one click of the login card sends, in their
+  order: `sites`, the administrators, the plan, the proof, the operation asked about. aibd's
+  `site_login` test makes each with the code the card runs; `cardcall` and `signedrun` tests read each
+  with the code the host runs. The answers are `sites-owner.txt`, `login-admins.txt`,
+  `plan-login-link.txt` (signed as `payload-login-link.txt`) and `status-login-link-succeeded.txt`
+  (from `result-login-link-succeeded.txt`, root's own result). Neither end can change one alone.

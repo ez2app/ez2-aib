@@ -234,6 +234,17 @@ fn plan_line(code: &str, token: &str, login: &str) -> Option<String> {
         .then(|| format!("site-plan {ACTION} {code} {} {login}", token_sha256(token)))
 }
 
+/// The line that carries the owner's signature of the plan to the host.
+fn apply_line(plan_id: &str, der: &[u8]) -> String {
+    let proof = crate::site_op_sign::apply_body(plan_id, der);
+    format!("site-apply {proof}")
+}
+
+/// The line that asks how the operation `op` stands.
+fn status_line(op: &str) -> String {
+    format!("site-op-status {op}")
+}
+
 /// The gate's answer to [`plan_line`] (signedplan `answer`): its lines in this order, each
 /// `key value`, `plan_sha256` the same as `plan_id`.
 const ANSWER_KEYS: [&str; 12] = [
@@ -675,10 +686,7 @@ async fn finish(st: &AppState, req: &OpenRaw, ticket: &str, by: &str, now: u64) 
     if !crate::owner_ok::verify(payload(&k.plan).as_bytes(), &der) {
         return web::refuse("site_op_bad_signature");
     }
-    let line = format!(
-        "site-apply {}",
-        crate::site_op_sign::apply_body(&k.plan.plan_id, &der)
-    );
+    let line = apply_line(&k.plan.plan_id, &der);
     let started = match web::ask_gate_waiting(st, req.host_id.clone(), line).await {
         Ok(l) => web::operation_of(&l),
         Err(why) => {
@@ -715,7 +723,7 @@ fn wait_done(
     op: &str,
     first: String,
 ) -> Result<(), &'static str> {
-    let line = format!("site-op-status {op}");
+    let line = status_line(op);
     let t = crate::timers::SITE_LOGIN_STEP.begin(None);
     let mut state = first;
     loop {
@@ -1035,6 +1043,67 @@ mod tests {
         );
     }
 
+    /// 5b560 12-12: the two halves of one click, joined. Each line here is made by the code the card
+    /// runs and is the host's `login-asks.txt` (which the host's own tests read); each answer is the
+    /// host's file, through the same cleaning, and is enough for the next step.
+    #[test]
+    fn one_click_is_said_and_heard_as_the_host_says_and_hears_it() {
+        macro_rules! host {
+            ($f:literal) => {
+                include_str!(concat!("../../aib-cloud-host/fixtures/site-ops/", $f))
+                    .replace("\r\n", "\n")
+            };
+        }
+        let heard = |t: &str| crate::ez2_host::clean(t.as_bytes());
+        let (code, login) = ("abcd2345", "Ops.Admin@shop-1");
+        let asks = host!("login-asks.txt");
+        let asks: Vec<&str> = asks.lines().collect();
+        // 1. the site's domain
+        let sites = crate::ez2_host::command("sites", None);
+        assert_eq!(sites.as_deref(), Some(asks[0]), "reason: joined_sites");
+        let rows = crate::ez2_host::sites_of(&heard(&host!("sites-owner.txt")));
+        let domain = domain_of(&rows, code).expect("reason: joined_domain");
+        // 2. the administrators
+        let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+        let site = aib_cloud::entryline::Code8::new(code).unwrap();
+        let line = aib_cloud::entryline::line(&site, &ask);
+        assert_eq!(line.as_deref(), Some(asks[1]), "reason: joined_admins_line");
+        let text = host!("login-admins.txt");
+        let read = crate::site_card_read::read(&ask, text.as_bytes(), Some(0));
+        let list = read.and_then(admins_of).expect("reason: joined_admins");
+        assert!(
+            list.iter().any(|a| a.login == login),
+            "reason: joined_admins"
+        );
+        // 3. the plan, and the bytes the owner signs
+        let line = plan_line(code, &"A".repeat(TOKEN_LEN), login);
+        assert_eq!(line.as_deref(), Some(asks[2]), "reason: joined_plan_line");
+        let plan = parse_answer(&heard(&host!("plan-login-link.txt")));
+        let plan = plan.expect("reason: joined_plan");
+        assert_eq!(
+            (plan.target.as_str(), &plan.domain, plan.login.as_str()),
+            (code, &domain, login),
+            "reason: joined_plan"
+        );
+        assert_eq!(
+            payload(&plan),
+            host!("payload-login-link.txt"),
+            "reason: joined_payload"
+        );
+        // 4. the proof
+        assert_eq!(
+            apply_line(&plan.plan_id, &[1, 2, 3]),
+            asks[3],
+            "reason: joined_apply_line"
+        );
+        // 5. the operation asked about until it succeeded
+        let ended = heard(&host!("status-login-link-succeeded.txt"));
+        let (op, state) = web::operation_of(&ended).expect("reason: joined_status");
+        assert_eq!(state, "succeeded", "reason: joined_status");
+        assert_eq!(status_line(&op), asks[4], "reason: joined_status_line");
+        assert_eq!(asks.len(), 5, "reason: joined_lines");
+    }
+
     #[test]
     fn administrators_are_read_strictly_and_their_names_cleaned() {
         use aib_cloud::entryline::EntryAsk;
@@ -1205,7 +1274,7 @@ mod tests {
         let fin = &fin[..fin.find("\n}\n").unwrap()];
         let at = |w: &str| fin.find(w).unwrap_or(usize::MAX);
         assert!(
-            at("approved_signed_for(") < at("\"site-apply {}\""),
+            at("approved_signed_for(") < at("apply_line("),
             "reason: login_plan_without_ticket"
         );
         assert!(

@@ -864,6 +864,25 @@ mod tests {
         }
     }
 
+    /// 5b560 12-12: the plan line aibd's login card sends (`login-asks.txt`, written by aibd's own
+    /// code in its test) is a plan here: this site, this hash, this login.
+    #[test]
+    fn the_login_card_s_plan_line_is_a_plan() {
+        let b = dirs();
+        opened(&b.0, OPEN);
+        let asks = include_str!("../fixtures/site-ops/login-asks.txt");
+        let line = asks.lines().find_map(|l| l.strip_prefix("site-plan "));
+        // this test's customer has the site `abcdefgh`
+        let line = line.unwrap().replace("abcd2345", "abcdefgh");
+        let w: Vec<&str> = line.split(' ').collect();
+        let out = signedplan::plan(gate_at(&b.0), &tenant(), Some("m-01"), &w, NOW);
+        let out = out.expect("reason: login_card_plan_not_read").unwrap();
+        assert!(
+            out.ends_with(&format!("\ntoken_sha256 {}\nlogin {}\n", w[2], w[3])),
+            "reason: login_card_plan_not_read {out}"
+        );
+    }
+
     /// SPEC-site-login-card r8 §七 (afb95 r4 L2): a login link is exactly four words, the
     /// login a WordPress login's shape; the old form of three words and one more word are no
     /// plan at all.

@@ -1942,6 +1942,11 @@ mod tests {
                 include_str!("../fixtures/site-ops/status-push-undo-succeeded.txt"),
                 "reason: fixture_status_push_undo_succeeded",
             ),
+            (
+                include_str!("../fixtures/site-ops/result-login-link-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-login-link-succeeded.txt"),
+                "reason: fixture_status_login_link_succeeded",
+            ),
         ] {
             write(&d.base.join("results").join(op), result);
             assert_eq!(pinned(&status(at, &t, op, NOW + 2).unwrap()), want, "{why}");

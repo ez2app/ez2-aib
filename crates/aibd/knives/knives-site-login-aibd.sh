@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SL1–SL30 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
+# SL1–SL33 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
 # half of the login card. The token is 43 of 62 letters from bytes below 248 and the host gets the hash
 # of its text; a login is WordPress's shape; the window says the fixed words first; a body never carries
 # a hash; the last ten logins hold nothing else; the signed bytes are the host's v3 text and the key
@@ -71,3 +71,9 @@ kl crates/aib-cloud/src/entryline.rs 'pub const ADMINS_OK: &str = "admins ok";' 
 kl crates/aibd/src/site_card_read.rs '        .filter(|n| *n <= el::ADMINS_MAX)' '        .filter(|n| *n <= el::ADMINS_MAX + 1)' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
 # SL30 the host's own no is read as a list (red on login_admins_unavailable)
 kl crates/aibd/src/site_login.rs '        Read::No { code, .. } => return Err(code),' '        Read::No { code, .. } => return if code.is_empty() { Err(code) } else { Ok(Vec::new()) },' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
+# SL31 (5b560 12-12, the two halves joined) the plan is asked for in another order than the host reads (red on joined_plan_line)
+kl crates/aibd/src/site_login.rs '        .then(|| format!("site-plan {ACTION} {code} {} {login}", token_sha256(token)))' '        .then(|| format!("site-plan {ACTION} {code} {login} {}", token_sha256(token)))' site_login::tests::one_click_is_said_and_heard_as_the_host_says_and_hears_it
+# SL32 the proof goes in a line the host has no word for (red on joined_apply_line)
+kl crates/aibd/src/site_login.rs '    format!("site-apply {proof}")' '    format!("site-op-apply {proof}")' site_login::tests::one_click_is_said_and_heard_as_the_host_says_and_hears_it
+# SL33 a login with capitals is lost on the way back (red on joined_plan)
+kl crates/aibd/src/ez2_host.rs '                        || (named && c.is_ascii_uppercase())' '                        || (named && !login && c.is_ascii_uppercase())' site_login::tests::one_click_is_said_and_heard_as_the_host_says_and_hears_it
