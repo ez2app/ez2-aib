@@ -11316,8 +11316,8 @@
     return !base || base === NET_WORDS.off || base.includes('不能上網') ? AGY_WEB : base + ';' + AGY_WEB; // 「不能上網」對 Antigravity 不對,整句換掉
   }
   // 001c4 12-12(5b560;afb95、aeb5c L1):Antigravity、Copilot、Grok 席每次重開都是新的對話,不記得重開前說的。開席前與重開後同一句。
-  // 四語待 Andy 定字:發版前把 {{AGY_RESTART_NOTICE}} 換成正式字
-  const ANEW = { 'zh-TW': '{{AGY_RESTART_NOTICE}}', en: '{{AGY_RESTART_NOTICE}}', ja: '{{AGY_RESTART_NOTICE}}', ko: '{{AGY_RESTART_NOTICE}}' };
+  // 四語是 Andy 12-13 定的字,三品牌共用,不寫單一品牌名;要改先問 Andy
+  const ANEW = { 'zh-TW': 'AIB 重開後,這個 AI 會從新的對話開始,不記得重開之前說的內容。', en: 'After AIB restarts, this AI starts a new conversation and does not remember what was said before the restart.', ja: 'AIB を再起動すると、この AI は新しい会話から始まり、再起動前の会話を覚えていません。', ko: 'AIB를 다시 시작하면 이 AI는 새 대화로 시작하며, 다시 시작하기 전의 대화는 기억하지 못합니다.' };
   function anewW() { const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return ANEW[l] || ANEW['zh-TW']; }
   // 重開後說不說由 aibd 定(GET /seats 的 restart_notice,固定字詞),頁面只照著畫
   function seatAnew(s) { return s && s.restart_notice === 'started_anew' ? `<div class="sanew" role="note">${esc(anewW())}</div>` : ''; }

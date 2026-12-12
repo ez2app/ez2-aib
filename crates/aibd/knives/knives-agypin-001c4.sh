@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PN1–PN16 (001c4 12-12, DESIGN-agy-1529-addendum-001c4-1212): an agy seat runs AIB's own copy of the
+# PN1–PN17 (001c4 12-12, DESIGN-agy-1529-addendum-001c4-1212): an agy seat runs AIB's own copy of the
 # measured agy, in a folder nobody writes, so agy does not swap it; the user's own agy is not touched.
 # Each, broken, turns its own test red. Run from the repo root. PN2, PN3 and PN7 need unix modes / links.
 set -eu
@@ -49,7 +49,7 @@ se '        crate::agy_pin::program_for_seat(Path::new(&real))' \
 vw '        v["provider_newer"] = newer;' \
    '        let _: serde_json::Value = newer;' \
    agy_pin::tests::the_gate_runs_the_pinned_one_and_the_view_tells_of_a_newer
-# PN10–PN16: the person is told that a seat started again does not know what was said before.
+# PN10–PN17: the person is told that a seat started again does not know what was said before.
 # PN10 a seat whose earlier start only left the queue is told it starts without what was said
 vw '    let heard = |s: &aib_store::SessionRow| !["cancelled", "failed"].contains(&s.state.as_str());' \
    '    let heard = |s: &aib_store::SessionRow| !s.state.is_empty();' \
@@ -84,3 +84,9 @@ vw 'const ANEW_BRANDS: &[&str] = &["agy", "copilot", "grok"];' \
 vw 'const ANEW_BRANDS: &[&str] = &["agy", "copilot", "grok"];' \
    'const ANEW_BRANDS: &[&str] = &["agy", "copilot"];' \
    seats::tests::only_a_seat_that_ran_before_is_said_to_start_anew
+# PN17 one language says another sentence than the one Andy set on 12-13
+python3 -I scripts/knife.py apps/web/dist/ws.js \
+   'this AI starts a new conversation and does not remember' \
+   'this AI starts a new conversation and may not remember' \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser

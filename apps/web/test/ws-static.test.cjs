@@ -5785,6 +5785,8 @@ lateChecks.push((async () => {
     const an = ws.match(/  const ANEW = [^\n]*\n  function anewW\(\)[^\n]*\n(?:  \/\/[^\n]*\n)*  function seatAnew\(s\)[^\n]*\n/), ab = { esc: (x) => String(x), lang: 'zh-TW' }; vm.createContext(ab);
     vm.runInContext('const askLang = () => lang;' + (an || [''])[0] + '\nthis.f = seatAnew; this.W = ANEW;', ab);
     ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { ab.lang = l; return ab.W[l] && ab.f({ restart_notice: 'started_anew' }) === '<div class="sanew" role="note">' + ab.W[l] + '</div>'; }), 'reason: restart_notice_not_drawn');
+    // Andy 12-13 定的四句,一字不改;占位字不准出貨
+    ok(ab.W['zh-TW'] === 'AIB 重開後,這個 AI 會從新的對話開始,不記得重開之前說的內容。' && ab.W.en === 'After AIB restarts, this AI starts a new conversation and does not remember what was said before the restart.' && ab.W.ja === 'AIB を再起動すると、この AI は新しい会話から始まり、再起動前の会話を覚えていません。' && ab.W.ko === 'AIB를 다시 시작하면 이 AI는 새 대화로 시작하며, 다시 시작하기 전의 대화는 기억하지 못합니다.' && Object.keys(ab.W).length === 4 && !ws.includes('AGY_RESTART' + '_NOTICE'), 'reason: restart_words_changed');
     ok([null, undefined, '', true, 'x', '<b>', 'agy_started_anew'].every((v) => ab.f({ provider: 'agy', restart_notice: v }) === '') && ab.f(null) === '', 'reason: restart_notice_drawn_unasked');
     ok(body.includes('${seatAnew(s)}<div class="rowb">'), 'reason: restart_notice_not_in_the_seat'); }
 }
