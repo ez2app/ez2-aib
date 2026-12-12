@@ -427,6 +427,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       // 一樣的進度再讀一次:不重畫
       await px.loadProg();
       ok(px.reads === 2 && px.PROG.draws === 1, 'reason: devflow_progress_redraws_without_a_change');
+      // 那一段收著:不逐項讀;點開一張卡片只讀那一項,讀到就叫卡片重畫
+      px.PROG.shut = true; await px.loadProg(); ok(px.reads === 2, 'reason: devflow_progress_folded_reads');
+      px.drawActs = () => { px.acts = (px.acts || 0) + 1; }; px.PROG.card = 'dfi_1'; px.PROG.drawn = null; await px.loadProg();
+      ok(px.reads === 3 && px.url === '/api/v1/dev-flow/items/dfi_1' && px.acts === 1, 'reason: devflow_card_acts_not_read');
+      px.PROG.card = 'dfi_gone'; await px.loadProg(); ok(px.reads === 3, 'reason: devflow_card_reads_another_item');
+      px.PROG.card = ''; px.PROG.shut = false; px.reads = 2; px.PROG.draws = 1;
       // 換步:格和時間一起變,重畫一次
       px.prog = P({ cell: 'review_other', ms: 3600000 + 120000, work_ms: 3720000, cells: [{ cell: 'code', ms: 3720000 }] }); await px.loadProg();
       ok(px.PROG.draws === 2 && shown().includes(L['zh-TW'].c_review) && shown().includes('1 小時 2 分鐘'), 'reason: devflow_progress_cell_and_time_not_together');
@@ -713,6 +719,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => 'at ' + String(x),
       own: (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k), cellWord: (c) => 'cell ' + c, RB: { words: {} }, rbWord: (k) => sx.RB.words[k].en,
+      PROG: {}, askMove: (on) => { sx.askIn = on; }, drawTree: () => {}, drawActs: () => { sx.acts = (sx.acts || 0) + 1; }, loadProg: () => { sx.progs = (sx.progs || 0) + 1; },
       layerWord: (r) => ({ outline: W.lv_outline, major: W.lv_major, minor: W.lv1, task: W.lv2, subtask: W.lv3 }[r.layer] || ''),
       $: (id) => ids[id] || (ids[id] = node()), newKey: () => 'key' + (++sx.keys), openProject: (p) => { sx.opened = p.id; }, loadTree: () => {},
       EV_PROG: ['dev_flow.step.moved', 'dev_flow.ticket.filed'], said: 'approved', ownerAnswer: () => Promise.resolve(sx.said),
@@ -799,10 +806,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       sx.$('dfCard').hidden = true; sx.document.activeElement = { isConnected: true, focus: () => { sx.focused = 'opener'; } };
       await name.on.click();
       ok(cards().join() === 'dfp_1 dfi_t2' && ids.dfCard.hidden === false && ids.dfCardName.textContent === 'N dfi_t2' && sx.focused === ids.dfCardClose, 'reason: devflow_card_not_asked_or_shown');
+      ok(sx.PROG.card === 'dfi_t2' && sx.acts === 1 && sx.progs === 1 && sx.askIn === true, 'reason: devflow_card_without_its_acts'); // 動作畫在卡片裡、只讀這一項、要你確認的話也搬進來
       sx.sideKey({ key: 'Escape', isComposing: true }); sx.sideKey({ key: 'Escape', keyCode: 229 });
       ok(ids.dfCard.hidden === false, 'reason: devflow_card_closed_while_composing');
       sx.sideKey({ key: 'Escape' });
       ok(sx.focused === 'opener', 'reason: devflow_card_focus_not_given_back');
+      ok(sx.PROG.card === '' && sx.askIn === false, 'reason: devflow_card_acts_left_open');
       ok(ids.dfCard.hidden === true && sx.told[sx.told.length - 1].type === 'dfw:card-close', 'reason: devflow_card_not_closed_by_esc');
       // 收起來:40px 小樹,一圈 + 一個小項一點(取消的、任務不畫;3.3.5 r2)
       sx.sideFold();
@@ -1044,11 +1053,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     // 3.3.6 兩種樹的層級:名字與按鈕照 AIB 給的 layer;拆解過的樹沒有「移到…」;沒有 layer 就不寫層級
     const a = js.indexOf('  // 是總綱、大項目、小項目、任務還是子任務'), b = js.indexOf('  // ── 規章選單與另加規章(FLOW 2.2');
     ok(a > 0 && b > a, 'reason: devflow_layer_block_missing');
-    const draw = (tree) => {
+    const draw = (tree, one) => {
       const lx = { W, fill, el, btn, document: { addEventListener() {} }, ui: {}, TEAM: {}, TR: {}, fmtAt: (x) => String(x), isTask: (i) => i.task === true, own: (o, k) => Object.prototype.hasOwnProperty.call(o, k), tree: { items: tree }, $: () => mk(), WeakMap };
       lx.items = () => tree; lx.kids = (p) => tree.filter((i) => (i.parent || '') === (p || ''));
       vm.createContext(lx);
-      vm.runInContext(js.slice(a, b) + '\nthis.itemRow = itemRow;', lx);
+      vm.runInContext(js.slice(a, b) + '\nthis.itemRow = itemRow; this.itemActs = itemActs;', lx);
+      if (one) { const li = mk(); lx.itemActs(li, tree.find((i) => i.id === one), 0, 1, true); return [li]; }
       const top = lx.kids('');
       return top.map((i, n) => lx.itemRow(i, n, top.length));
     };
@@ -1060,6 +1070,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(!of(split, (y) => y.cls === 'dfsel') && of(split, (y) => y.textContent === W.under_here) === 3, 'reason: devflow_broken_down_item_moved_across');
     const hand = draw([I('s', null, 1, 'minor', false), I('t', 's', 2, 'task', false), I('u', 't', 3, 'subtask', true)]);
     ok(hand.flatMap((x) => heads(x)).join() === [W.lv1, W.lv2, W.lv3].join() && of(hand, (y) => y.cls === 'dfsel') === 3 && of(hand, (y) => y.textContent === W.under_here) === 2, 'reason: devflow_layer_words_of_a_tree_by_hand');
+    // 3.3.5 r3 M1:點開的卡片和那一列同一組動作;「加在這下面」的表單在第 3 站,卡片不放
+    const T = [Object.assign(I('s', null, 1, 'minor', false), { tests: [{ n: 1, text: 'x' }] }), Object.assign(I('t', 's', 2, 'task', true), { task_rules: [], tests: [{ n: 1, text: 'x' }] })];
+    const knobs = (rows) => { const out = []; const go = (y) => { if (y.tag === 'button' || typeof (y.on && y.on.click) === 'function' || y.click) out.push(y.textContent); for (const k of y.kids || []) go(k); }; rows.forEach(go); return out.filter(Boolean); };
+    const onCard = knobs(draw(T, 't')), want = [W.up, W.down, fill(W.tests_btn, { n: 1 }), W.skip, W.t_team, W.a_btn, fill(W.ta_btn, { n: 0 })];
+    ok(onCard.join() === want.join() && !knobs(draw(T, 's')).includes(W.under_here), 'reason: devflow_card_acts_differ ' + onCard.join());
     ok(!draw([I('x', null, 1, '', true)]).flatMap((x) => heads(x)).length, 'reason: devflow_layer_guessed_from_the_level');
   }
   {
@@ -9484,6 +9499,31 @@ const shortcutChecks = (async () => {
   ok(!wrong.length && doc.root.querySelectorAll('.dfpan').map((p) => p.dataset.at).join() === Object.keys(PLACE).join() && ['dfAsk', 'dfTreeMsg', 'dfFourMsg', 'dfCuMsg'].every((id) => panOf(id) === ''), 'reason: shell_block_at_another_station ' + wrong.join());
   ok(['dev', 'done', 'rules'].every((at) => { const s = doc.byId['dfP_' + at].children.filter((x) => x.tagName === 'SECTION'); return s.length > 1 && s.every((x) => x.children.every((c) => c.className === 'dffd')); }) && ['talk', 'draft', 'split', 'team'].every((at) => !doc.byId['dfP_' + at].querySelector('.dffd')), 'reason: shell_fold_where_none_belongs');
   ok(doc.root.querySelectorAll('.dffd').every((f) => { const b = f.querySelector('.dffb'), x = f.querySelector('.dffx'); return b.attrs['aria-expanded'] === 'false' && b.attrs['aria-controls'] === x.attrs.id && x.hidden; }), 'reason: shell_fold_not_closed_at_first');
+  // 3.3.5 r3 M1、r3b L2:頁面會送的每一種動作都有地方按:哪一支檔、畫在哪一塊;少一種、多一種都紅。多處有的寫最常用的那一處
+  const ACTS = {
+    'dev-flow.js': { dfForm: 'project_create', dfResBody: 'queue_urgent queue_let_go wait_answer cleanup_list cleanup_confirm coordinators_set', dfAddForm: 'item_add', dfProgRows: 'merge_back item_recheck', dfHere: 'accept item_assign',
+      dfCdActs: 'item_edit item_move item_skip task_rules_set rulebook_assign', dfSideRows: 'task_propose task_accept', dfRb: 'rulebook_create rulebook_edit rulebook_rename rulebook_delete rulebook_undelete ai_lang_set' },
+    'dev-flow-talk.js': { dfTalk: 'talk_open point_put collector_set draft_make', dfDraft: 'draft_confirm' },
+    'dev-flow-split.js': { dfSplit: 'breaker_set breakdown_ask how_to_test_confirm item_needs_set item_defer item_undefer item_move' },
+    'dev-flow-summary.js': { dfSum: 'summary_start summary_seat summary_go item_undefer item_move', dfTeam: 'team_edit team_restore item_assign' },
+    'dev-flow-folder.js': { dfPlace: 'project_folder' },
+    'dev-flow-four.js': { dfWaitList: 'waiting_answer', dfSmallGo: 'small_add', dfUsageSet: 'usage_limit_set', dfRbPick: 'rollback rollback_undo snapshot_restore' },
+    'dev-flow-custom.js': { dfCuGuards: 'custom_guard_ok', dfCuProps: 'custom_proposal_decline', dfCuNew: 'custom_cell_create custom_cell_edit' },
+    'dev-flow-council.js': { dfCn: 'council_start council_review council_send_external council_combo_add' },
+    'dev-flow-afterclean.js': { dfAc: 'afterclean_list afterclean_restore cleanup_confirm' },
+    'dev-flow-card.js': { dfCdNote: 'note_add' },
+  };
+  const files = fs.readdirSync(path.join(__dirname, '../dist')).filter((f) => /^dev-flow.*\.js$/.test(f)), astray = [];
+  for (const f of files) {
+    const src = read('apps/web/dist/' + f), sent = new Set(Array.from(src.matchAll(/type: 'dev_flow_(\w+)'/g)).map((m) => m[1]));
+    const said = Object.entries(ACTS[f] || {}).flatMap(([id, l]) => l.split(' ').map((k) => [k, id]));
+    for (const k of sent) if (!said.some((x) => x[0] === k)) astray.push(f + ' ' + k + ' nowhere');
+    for (const [k, id] of said) if (!sent.has(k) || !doc.byId[id] || !src.includes("'" + id + "'")) astray.push(f + ' ' + k + ' not at ' + id);
+  }
+  ok(files.length > 10 && !astray.length, 'reason: shell_act_with_no_place ' + astray.join());
+  ok(doc.byId.dfCdActs && doc.byId.dfCdActMsg && (() => { for (let x = doc.byId.dfCdActs; x; x = x.parentNode) if (x.attrs.id === 'dfCard') return true; return false; })(), 'reason: shell_card_has_no_acts');
+  // 卡片開著:要你回答的確認搬進卡片,關了回原位
+  ok(main.includes("if (box.hidden) { CARD.from = document.activeElement; askMove(true); }") && main.includes('if (CARD.id) askMove(false);') && main.includes("to = $(inCard ? 'dfCdActs' : 'dfTreeMsg'); to.parentNode.insertBefore(a, to);") && doc.byId.dfAsk.parentNode === doc.byId.dfTreeMsg.parentNode, 'reason: shell_asks_behind_the_card');
   // 四語、字彙表、每一種等你都有話和去處
   const bx = {}; vm.createContext(bx);
   const grab = (re) => (js.match(re) || [''])[0];
@@ -9580,6 +9620,12 @@ const shortcutChecks = (async () => {
     const side = l.$('dfSideRows'), r3 = side.appendChild(mkNode('li')), q3 = mkNode('div'), yes = mkNode('button'); r3.attrs['data-item'] = 'i3'; q3.className = 'dfq'; yes.className = 'k g';
     const other = mkNode('button'); other.className = 'k g'; r3.appendChild(other); r3.appendChild(q3); q3.appendChild(yes);
     knobs(2)[0].click(); ok(yes.focused === 1 && !other.focused && r3.seen === 1, 'reason: shell_agree_not_focused');
+    // 點開的卡片:拆解、組隊那兩站的動作帶過去,卡片關掉、停在那一項
+    const acts = mkNode('section'); l.fire('dfw:acts', { box: acts, item: 'i2' });
+    const go2 = acts.querySelectorAll('button'), sp = l.$('dfSplitTree').appendChild(mkNode('li')); sp.attrs['data-id'] = 'i2';
+    ok(go2.map((x) => x.textContent).join() === [W.st_split, W.st_team].join(), 'reason: shell_card_cannot_lead');
+    go2[1].click(); ok(l.shown() === 'team' && l.told.some((x) => x.type === 'dfw:uncard'), 'reason: shell_card_cannot_lead');
+    go2[0].click(); ok(l.shown() === 'split' && sp.seen === 1, 'reason: shell_card_does_not_land_on_the_item');
     // 沒選過語言:和同一頁的別支一樣,看瀏覽器的第一種;都不是四語就用繁中
     const langOf = (src) => (src.match(/\n  const lang = [^\n]+/) || [''])[0];
     ok(langOf(js).length > 50 && langOf(js) === langOf(read('apps/web/dist/dev-flow-four.js')), 'reason: shell_another_language_than_the_page');
@@ -9627,7 +9673,7 @@ const shortcutChecks = (async () => {
     d.hold = null; d.document.hidden = true; const k = d.gets.length; d.fire('dfw:open', { id: 'dfp_5' }); await tick();
     ok(d.gets.length === k, 'reason: shell_reads_hidden');
   })());
-  ok(main.includes("if (PROG.shut) return drawProg();") && main.includes("if (ui.accept === it.id) box.appendChild(accBox(it));") && main.includes("if (ui.team === it.id) box.appendChild(teamBox(it));"), 'reason: shell_here_is_a_second_copy');
+  ok(main.includes("if (PROG.shut && !list.length) return drawProg();") && main.includes("if (ui.accept === it.id) box.appendChild(accBox(it));") && main.includes("if (ui.team === it.id) box.appendChild(teamBox(it));"), 'reason: shell_here_is_a_second_copy');
 }
 // 15k-2. FLOW 2.4 流程檔打不開要讓人看到(ws.js,做法 r3 §2;R2、R15、R22、R23):dev_flow_file 是 unreadable 才有頂上那一條,沒有關閉鈕;
 //        ok 或舊版沒有這一欄 ⇒ 沒有;四語同 GLOSSARY;事件來了、串流又接上才重讀版本,不輪詢

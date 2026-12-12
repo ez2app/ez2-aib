@@ -199,7 +199,7 @@
   function land() {
     const a = S.aim;
     if (!a) return;
-    const box = $(a.box), row = a.item ? Array.from(box.querySelectorAll('[data-item]')).find((x) => x.dataset.item === a.item) || box : box, at = document.activeElement;
+    const box = $(a.box), row = a.item ? Array.from(box.querySelectorAll('[data-item],[data-id]')).find((x) => (x.dataset.item || x.dataset.id) === a.item) || box : box, at = document.activeElement;
     if (row.hidden || (a.row === row && at && row.contains(at))) return;
     a.row = row;
     row.scrollIntoView({ block: a.box === 'dfHere' ? 'nearest' : 'center' });
@@ -295,6 +295,16 @@
     S.picked = true;
     if (d.fold && !S.open[d.fold]) setFold(d.fold, true);
     go(String(d.at));
+  });
+  // 卡片裡:拆解(要先有、放回、確認怎麼試)與組隊那兩站的動作,關掉卡片帶過去
+  document.addEventListener('dfw:acts', (ev) => {
+    const d = ev.detail || {}, bar = el('div', 'dfbtns');
+    for (const [at, box] of [['split', 'dfSplitTree'], ['team', 'dfSum']]) bar.appendChild(btn(W['st_' + at], () => {
+      document.dispatchEvent(new CustomEvent('dfw:uncard'));
+      S.aim = { box, item: d.item };
+      pick(at); land();
+    }));
+    d.box.appendChild(bar);
   });
   for (const t of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(t, () => { S.aim = null; }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

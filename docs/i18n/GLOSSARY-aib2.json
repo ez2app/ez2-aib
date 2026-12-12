@@ -2913,6 +2913,17 @@
       "scope_note": "FLOW 3.3.1 / 3.3.5 / 3.3.6(左邊的樹、加一個任務、全部專案)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 的 tr_fold 同字;「樹」照 ui.plan.items 寫成「專案項目」"
     },
     {
+      "key": "ui.devflow.cd_acts",
+      "zh-TW": "這一項能做的",
+      "en": "What you can do here",
+      "ja": "この項目でできること",
+      "ko": "이 항목에서 할 수 있는 일",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "點開一項的卡片,動作那一段的標題(3.3.5 r3 M1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.tr_unfold",
       "zh-TW": "打開專案項目",
       "en": "Open project items",

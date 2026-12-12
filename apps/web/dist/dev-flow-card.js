@@ -493,7 +493,7 @@
   // Tab 留在卡片裡(aria-modal):最後一顆再按回到「關閉」
   $('dfCard').addEventListener('keydown', (ev) => {
     if (ev.key !== 'Tab') return;
-    const all = [$('dfCardClose')].concat(Array.from($('dfCdBody').querySelectorAll('button, [tabindex="0"]')), $('dfCdNote').hidden ? [] : [$('dfCdText'), $('dfCdGo')]);
+    const all = [$('dfCardClose')].concat(Array.from($('dfCdBody').querySelectorAll('button, [tabindex="0"]')), Array.from($('dfAsk').querySelectorAll('button')), Array.from($('dfCdActs').querySelectorAll('button, select, input, textarea, summary')).filter((x) => !x.disabled), $('dfCdNote').hidden ? [] : [$('dfCdText'), $('dfCdGo')]);
     const to = ev.shiftKey && document.activeElement === all[0] ? all[all.length - 1] : !ev.shiftKey && document.activeElement === all[all.length - 1] ? all[0] : null;
     if (to) { ev.preventDefault(); to.focus(); }
   });

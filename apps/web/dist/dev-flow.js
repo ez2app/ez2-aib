@@ -106,7 +106,7 @@
       r_cleaned: '清掉了', r_partly: '清掉一部分(連結、別的磁碟、太深的留著)', r_busy: '有程式在用,沒清', r_missing: '已經不在',
       e_res: '讀不到資源狀態',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
-      tr_head: '項目', tr_running: '執行中({n})', tr_done: '完成({n})', tr_cancelled: '取消({n})', tr_open: '展開', tr_close: '收起',
+      cd_acts: '這一項能做的', tr_head: '項目', tr_running: '執行中({n})', tr_done: '完成({n})', tr_cancelled: '取消({n})', tr_open: '展開', tr_close: '收起',
       tr_prog: '做完 {done} / {total}', tr_all: '整個專案做完 {done} / {total}', tr_fold: '收起來', tr_unfold: '打開專案項目', tr_bad: '讀不到這個專案的項目', tr_none: '這一頁沒有項目',
       dot_done: '做完了', dot_working: '進行中', dot_waiting: '等待中', dot_idle: '還沒開始', ai_unknown: '未知品牌',
       card_close: '關閉', q_add: '加一個任務', q_go: '提出', q_agree: '同意,排進去', q_proposed: '提出了,等寫這一項的 AI 估時間', q_no_ai: '這一項還沒有寫的 AI,沒有人估時間;到「組隊」指定一位',
@@ -191,7 +191,7 @@
       r_cleaned: 'cleaned', r_partly: 'partly cleaned (links, other disks, too deep left)', r_busy: 'in use; not cleaned', r_missing: 'already gone',
       e_res: 'Cannot read the resources',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
-      tr_head: 'Items', tr_running: 'Running ({n})', tr_done: 'Done ({n})', tr_cancelled: 'Cancelled ({n})', tr_open: 'Expand', tr_close: 'Collapse',
+      cd_acts: 'What you can do here', tr_head: 'Items', tr_running: 'Running ({n})', tr_done: 'Done ({n})', tr_cancelled: 'Cancelled ({n})', tr_open: 'Expand', tr_close: 'Collapse',
       tr_prog: '{done} / {total} done', tr_all: 'Whole project: {done} / {total} done', tr_fold: 'Fold', tr_unfold: 'Open project items', tr_bad: 'Cannot read this project’s items', tr_none: 'Nothing on this tab',
       dot_done: 'Done', dot_working: 'In progress', dot_waiting: 'Waiting', dot_idle: 'Not started', ai_unknown: 'Unknown brand',
       card_close: 'Close', q_add: 'Add a task', q_go: 'Propose', q_agree: 'Agree, schedule it', q_proposed: 'Proposed; waiting for the AI writing this item to estimate the time', q_no_ai: 'No AI writes this item yet, so nobody estimates; pick one under “Team”',
@@ -276,7 +276,7 @@
       r_cleaned: '消しました', r_partly: '一部だけ消しました(リンク、別ディスク、深すぎるものは残す)', r_busy: '使用中のため消していません', r_missing: 'もうありません',
       e_res: 'リソースの状態を読めません',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
-      tr_head: '項目', tr_running: '進行中({n})', tr_done: '完了({n})', tr_cancelled: '取り消し({n})', tr_open: '開く', tr_close: '閉じる',
+      cd_acts: 'この項目でできること', tr_head: '項目', tr_running: '進行中({n})', tr_done: '完了({n})', tr_cancelled: '取り消し({n})', tr_open: '開く', tr_close: '閉じる',
       tr_prog: '完了 {done} / {total}', tr_all: 'プロジェクト全体 完了 {done} / {total}', tr_fold: 'たたむ', tr_unfold: 'プロジェクト項目を開く', tr_bad: 'このプロジェクトの項目を読めません', tr_none: 'このタブには項目がありません',
       dot_done: '完了', dot_working: '進行中', dot_waiting: '待機中', dot_idle: '未着手', ai_unknown: '不明なブランド',
       card_close: '閉じる', q_add: 'タスクを追加', q_go: '提案する', q_agree: '同意して組み込む', q_proposed: '提案しました。この項目を書く AI の見積もりを待っています', q_no_ai: 'この項目を書く AI がまだいないため、見積もる人がいません。「チーム」で指定してください',
@@ -361,7 +361,7 @@
       r_cleaned: '정리함', r_partly: '일부만 정리함(링크, 다른 디스크, 너무 깊은 것은 남김)', r_busy: '사용 중이라 정리하지 않음', r_missing: '이미 없음',
       e_res: '자원 상태를 읽을 수 없습니다',
       // FLOW 3.3.1、3.3.5、3.3.6:左邊的樹、加一個任務、全部專案
-      tr_head: '항목', tr_running: '진행 중({n})', tr_done: '완료({n})', tr_cancelled: '취소({n})', tr_open: '펼치기', tr_close: '접기',
+      cd_acts: '이 항목에서 할 수 있는 일', tr_head: '항목', tr_running: '진행 중({n})', tr_done: '완료({n})', tr_cancelled: '취소({n})', tr_open: '펼치기', tr_close: '접기',
       tr_prog: '완료 {done} / {total}', tr_all: '프로젝트 전체 완료 {done} / {total}', tr_fold: '접기', tr_unfold: '프로젝트 항목 열기', tr_bad: '이 프로젝트의 항목을 읽을 수 없습니다', tr_none: '이 탭에는 항목이 없습니다',
       dot_done: '완료', dot_working: '진행 중', dot_waiting: '대기 중', dot_idle: '시작 전', ai_unknown: '알 수 없는 브랜드',
       card_close: '닫기', q_add: '작업 추가', q_go: '제안', q_agree: '동의하고 넣기', q_proposed: '제안했습니다. 이 항목을 쓰는 AI의 시간 추정을 기다립니다', q_no_ai: '이 항목을 쓰는 AI가 아직 없어 추정할 사람이 없습니다. 「팀」에서 지정하세요',
@@ -522,7 +522,8 @@
   const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function btn(text, fn, cls) { const b = el('button', 'k' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; }
-  function treeSay(text, good) { const m = $('dfTreeMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
+  function treeSay(text, good) { const m = $(PROG.card ? 'dfCdActMsg' : 'dfTreeMsg'); // 卡片開著:話說在卡片裡,不說在它後面
+    m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
   const items = () => (tree && Array.isArray(tree.items) ? tree.items.filter((i) => i && typeof i === 'object') : []);
   const kids = (parent) => items().filter((i) => (i.parent || '') === (parent || '')).sort((a, b) => a.ord - b.ord);
   // 是總綱、大項目、小項目、任務還是子任務,是不是任務:都照 AIB 給的 layer、task,不照 level 猜(3.3.6);沒有 layer 就不寫
@@ -666,6 +667,17 @@
       head.appendChild(sk);
     }
     li.appendChild(head);
+    itemActs(li, it, idx, count);
+    const sub = kids(it.id);
+    if (sub.length) {
+      const ul = el('ul', 'dftree dfsub');
+      sub.forEach((c, i) => ul.appendChild(itemRow(c, i, sub.length)));
+      li.appendChild(ul);
+    }
+    return li;
+  }
+  // 一項的動作:第 3 站的那一列和點開的卡片同一支(3.3.5 r3 M1);card:在卡片裡,「加在這下面」的表單在第 3 站,不放
+  function itemActs(li, it, idx, count, card) {
     const bar = el('div', 'dfbtns');
     const up = btn(W.up, () => moveTo(it, it.parent, idx)); up.disabled = idx === 0; bar.appendChild(up);
     const down = btn(W.down, () => moveTo(it, it.parent, idx + 2)); down.disabled = idx === count - 1; bar.appendChild(down);
@@ -674,7 +686,7 @@
     const n = Array.isArray(it.tests) ? it.tests.length : 0;
     bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; drawTree(); }));
     if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; drawTree(); }));
-    if (own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
+    if (!card && own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
     if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
     if (!it.skip_at && n) bar.appendChild(btn(W.a_btn, () => { ui.accept = ui.accept === it.id ? '' : it.id; if (ui.accept) accOpen(it); drawTree(); }));
     if (Array.isArray(it.task_rules) && isTask(it)) bar.appendChild(btn(fill(W.ta_btn, { n: it.task_rules.length }), () => { ui.rules = ui.rules === it.id ? '' : it.id; TR.item = ''; drawTree(); }));
@@ -684,13 +696,6 @@
     if (ui.team === it.id) li.appendChild(teamBox(it));
     if (ui.lines === it.id) li.appendChild(linesBox(it));
     if (ui.accept === it.id) li.appendChild(accBox(it));
-    const sub = kids(it.id);
-    if (sub.length) {
-      const ul = el('ul', 'dftree dfsub');
-      sub.forEach((c, i) => ul.appendChild(itemRow(c, i, sub.length)));
-      li.appendChild(ul);
-    }
-    return li;
   }
 
   // ── 規章選單與另加規章(FLOW 2.2.1、2.2.3)──
@@ -759,7 +764,26 @@
     $('dfAddHead').textContent = at ? fill(W.add_under, { name: String(at.name || '') }) : W.add_top;
     $('dfAddTop').hidden = !at;
     drawHere();
+    if (PROG.card) drawActs();
   }
+  // 點開的卡片:這一項的動作,合回、單子、等磁碟也在;重畫後焦點回到同一顆
+  function drawActs() {
+    const box = $('dfCdActs'), it = items().find((i) => i.id === PROG.card), knobs = () => Array.from(box.querySelectorAll('button, select, input, textarea, summary'));
+    const at = knobs().indexOf(document.activeElement);
+    box.textContent = ''; box.hidden = !it;
+    if (!it) return;
+    box.appendChild(el('h3', '', W.cd_acts));
+    const same = kids(it.parent);
+    itemActs(box, it, same.findIndex((i) => i.id === it.id), same.length, true);
+    const p = PROG.got[it.id], row = el('div', 'dfbtns dfcdrv');
+    if (p && p.resource && typeof p.resource === 'object') resRow(row, it, p.resource);
+    if (PROG.more[it.id]) reviewRow(row, it, PROG.more[it.id]);
+    if (row.childNodes.length) box.appendChild(row);
+    document.dispatchEvent(new CustomEvent('dfw:acts', { detail: { box, item: it.id } })); // 拆解、組隊那兩站的動作:外框放帶過去的鈕
+    if (at >= 0) (knobs()[at] || $('dfCardClose')).focus();
+  }
+  // 卡片開著時,要你回答的確認(dfAsk)搬進卡片,關了搬回去:不問在卡片後面
+  function askMove(inCard) { const a = $('dfAsk'), to = $(inCard ? 'dfCdActs' : 'dfTreeMsg'); to.parentNode.insertBefore(a, to); }
   // 3.3.5「等你」那一段按「去看」:那一項的驗收、組隊就在那裡打開;同一支 accBox、teamBox,不另寫一份
   function drawHere() {
     const box = $('dfHere'), it = items().find((i) => i.id === ui.here);
@@ -995,7 +1019,7 @@
       li.appendChild(el('span', 'dfat', fill(W.m_passed, { n: passed, need: Number(v.need) || 0 })));
       if (waiting) li.appendChild(el('span', 'dfat', fill(W.m_wait, { n: waiting })));
       for (const b of Array.isArray(v.sent_back) ? v.sent_back : []) if (b && Number(b.times) >= 3) li.appendChild(el('span', 'dfst bad', fill(W.m_back, { n: Number(b.n), t: Number(b.times) })));
-      if (v.lit === true && !heldRow(li, told(v.brings))) { const mb = el('button', 'k', W.m_merge); mb.type = 'button'; mb.addEventListener('click', () => mergeBack(it)); li.appendChild(mb); }
+      if (v.lit === true && !heldRow(li, told(v.brings))) { const mb = el('button', 'k g', W.m_merge); mb.type = 'button'; mb.addEventListener('click', () => mergeBack(it)); li.appendChild(mb); }
       // 7.1.2 6.3:AIB 讀了寫的那位現在的版本;審過之後又改了、或讀不到,合回不亮(AIB 說的,頁面不自己判斷)
       if (v.moved === true) li.appendChild(el('span', 'dfst bad', W.m_moved));
       else if (v.not_here === true) li.appendChild(el('span', 'dfst bad', W.m_not_here));
@@ -1091,15 +1115,17 @@
     rows.textContent = '';
     for (const it of list) rows.appendChild(progRow(it, PROG.got[it.id], PROG.bad[it.id]));
     $('dfProgEmpty').hidden = list.length > 0;
+    if (PROG.card) drawActs();
   }
   async function loadProg() {
     if (document.hidden || !openId) return; // 藏起來不讀不畫:回到前景那一下會讀
-    if (PROG.shut) return drawProg(); // 只有名字,打開那一段才逐項讀
+    const list = tasks().filter((i) => !PROG.shut || i.id === PROG.card);
+    if (PROG.shut && !list.length) return drawProg(); // 只有名字,打開那一段才逐項讀;點開的卡片只讀那一項
     if (PROG.busy) { PROG.again = true; return; }
     PROG.busy = true;
     try {
       const got = {}, bad = {}, more = {}, look = {}, roles = {};
-      for (const it of tasks()) {
+      for (const it of list) {
         const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));
         if (r.ok && r.body && r.body.progress && typeof r.body.progress === 'object') got[it.id] = r.body.progress;
         else bad[it.id] = true;
@@ -2526,17 +2552,19 @@
     open: (r) => openCard(r),
   };
   function openCard(r) {
-    CARD.id = r.id;
+    CARD.id = r.id; PROG.card = r.id;
     const box = $('dfCard');
-    if (box.hidden) CARD.from = document.activeElement;
+    if (box.hidden) { CARD.from = document.activeElement; askMove(true); }
     $('dfCardName').textContent = String(r.name || '');
     box.hidden = false;
     $('dfCardClose').focus();
+    $('dfCdActMsg').hidden = true; drawTree(); drawActs(); loadProg();
     document.dispatchEvent(new CustomEvent('dfw:card', { detail: { id: r.id, project: openId, help: HELP } }));
   }
   function closeCard() {
     const from = CARD.from;
-    CARD.id = ''; CARD.from = null;
+    if (CARD.id) askMove(false);
+    CARD.id = ''; CARD.from = null; PROG.card = '';
     $('dfCard').hidden = true;
     document.dispatchEvent(new CustomEvent('dfw:card-close'));
     if (from && from.isConnected) from.focus(); // 樹重畫過、那一顆不在了就不動
@@ -2793,6 +2821,7 @@
   load();
   pushLoop();
   document.addEventListener('dfw:here', (ev) => { const d = ev.detail || {}; showHere(String(d.item || ''), String(d.what || '')); });
+  document.addEventListener('dfw:uncard', closeCard); // 外框把人帶到別站
   document.addEventListener('dfw:seen', (ev) => { // 外框:進度、卡在資源上那兩段現在看不看得到(都要逐項讀的那一份)
     const was = PROG.shut;
     PROG.shut = !(ev.detail && ev.detail.items === true);
