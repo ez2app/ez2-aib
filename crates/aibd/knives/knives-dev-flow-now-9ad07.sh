@@ -403,6 +403,11 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs \
    '            c.step.clear();' \
    --expect-fail what_is_put_aside_owes_its_review_when_the_rest_is_accepted \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::
+# DNWK94 (001c4 on 3f0f43e0c, the long walk) a seat is told it waits for a review nobody is
+# called to: what it needs is not all handed in
+kc '            if w == Waits::Review && !self.came_to_review(id)? && !self.early(id)? {' \
+   '            if w == Waits::Nothing && !self.came_to_review(id)? && !self.early(id)? {' \
+   a_small_item_half_handed_in_is_waited_for_as_work
 # DNWK90 (001c4 on 83027e205) the claim's own step is read as a way back
 python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs \
    " AND from_cell <> 'claim' ORDER BY rowid" \

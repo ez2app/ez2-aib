@@ -324,6 +324,8 @@ kp " || TYPED.turn !== turn) return;" ") return;"
 kq "Object.assign({}, first, { running_ok: true," "Object.assign({}, first, { tree_rev: S.got.tree_rev, running_ok: true,"
 # SHK50 the breakdown brings back the question the person cancelled (3.3.9, afb95 r1 L2)
 kq "    if (S.ask !== mine) return;" "    if (false) return;"
+# SHK52 the tree moved: the breakdown's question stays with the old one (afb95 on 689b71537 L2)
+kq "    if (!r && asked && !S.pending) {" "    if (false) {"
 # SHK51 the breakdown says a number again, not the cell's name (3.3.9, afb95 on 3.3.8 N3)
 kq "它正在做「{cell}」這一格" "它正在做第 {n} 格({cell})"
 # SHK7 an id twice on the page

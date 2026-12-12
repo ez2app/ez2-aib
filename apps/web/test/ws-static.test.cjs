@@ -8916,6 +8916,10 @@ const shortcutChecks = (async () => {
     ok(sent.length === 2 && x.S.ask && x.S.ask.running[0].who === 'b', 'reason: split_sent_again_by_itself');
     let go; answers.push(new Promise((r) => { go = r; })); x.askRow(it); const p = x.o.yes(); x.o.no(); go(busy([row('c')])); await p; ok(!x.S.ask, 'reason: split_cancelled_question_back');
     x.S.ask = { id: 's', running: null }; answers.push(busy([row('a')])); await x.deferNow(it, first); x.askRow(it); answers.push('ok'); await x.o.yes(); ok(!x.S.ask && sent.length === 5, 'reason: split_question_stays');
+    // 確定沒做成(樹變了):回到打原因那一步,不卡在舊的那一份;斷線:留著(afb95 689b71537 L2)
+    const ask = async () => { x.S.ask = { id: 's', running: null }; answers.push(busy([row('a')])); await x.deferNow(it, first); x.askRow(it); return x.S.ask; };
+    const kept = await ask(); x.S.pending = { key: 'k' }; answers.push(null); await x.o.yes(); ok(x.S.ask === kept, 'reason: split_offline_asks_again');
+    x.S.pending = null; answers.push(null); await x.o.yes(); ok(x.S.ask && x.S.ask.running === null, 'reason: split_stuck_on_the_old_tree');
   })());
   ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun'));") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');

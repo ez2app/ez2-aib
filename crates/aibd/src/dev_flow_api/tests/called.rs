@@ -667,7 +667,9 @@ impl Walk {
                     on.iter()
                         .any(|k| k.act == DO_REVIEW && waited.contains(&k.item.as_str()))
                 };
-                let one = SEATS.iter().any(called);
+                // or its writer is, to hand in again what a reviewer found changed
+                let again = waited.iter().any(|id| self.met(id));
+                let one = SEATS.iter().any(called) || again;
                 one.then_some(())
                     .ok_or(format!("{w} waits for a review nobody is called to"))
             }
@@ -1157,6 +1159,30 @@ fn a_seat_goes_on_with_its_own_work_before_the_review() {
         (&json!(y), &json!(DO_CLAIM)),
         "{now}"
     );
+}
+
+// DNW61 (001c4 on 3f0f43e0c, the long walk's seed 5) the claim needs a small item not all handed
+// in: the one that is stands in 回頭看 and nobody is called to review it yet, so the seat waits
+// for the work, not for a review; all handed in, the review is called
+#[test]
+fn a_small_item_half_handed_in_is_waited_for_as_work() {
+    let h = here();
+    let (fruit, t) = h.minor("Fruit", &[A, C]);
+    let (_, yam) = h.minor("Yam", &[D]);
+    for x in &t {
+        ok(h.page(&assign(x, "review", D, &format!("rd-{x}"))));
+    }
+    let msgs = crate::messages::scratch_db();
+    ok(h.split(&msgs, &need(&yam[0], &fruit, true, "n1")));
+    hands_in(&h, A, &t[0]);
+    assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+    assert!(!called_to_review(&h, B, &t[0]), "precondition: called");
+    let now = h.now(D);
+    assert_eq!(now["waits"], "needs", "reason: a_review_nobody_gives {now}");
+    hands_in(&h, C, &t[1]);
+    for s in [B, D] {
+        assert!(called_to_review(&h, s, &t[0]), "reason: not_called {s}");
+    }
 }
 
 // DNW17 合回 lit by the review list alone (a seat that passed it is named again): no ticket moved

@@ -48,6 +48,5 @@ wk WWK7 '「{cell}」を作業中です。' '正在做「{cell}」。' B8_ja_dar
 # WWK8 an error on the console
 wk WWK8 '  function openProject(p) {' "  function openProject(p) { console.error('knife');" B9_console_errors
 # WWK9 the question is there and cannot be seen
-wk WWK9 "b.appendChild(btn(W.skip_go, () => { if (ui.skipAsk) skipSend(it, ui.skipAsk.body); }, 'g'));" \
-   "box.firstChild.style.display = 'none'; b.appendChild(btn(W.skip_go, () => { if (ui.skipAsk) skipSend(it, ui.skipAsk.body); }, 'g'));" \
+wk WWK9 'if (first) first.tabIndex = -1;' "if (first) first.style.display = 'none';" \
    B2_asked_first

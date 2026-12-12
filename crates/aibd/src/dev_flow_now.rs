@@ -852,7 +852,12 @@ impl<'a> Project<'a> {
         let lit = merge_state(self.db, id, None)?.lit;
         if s.reviewed && !lit {
             let need = crate::dev_flow_steps::REVIEWS_NEEDED;
-            return Ok(Some(self.review_waits(id, need)?));
+            let w = self.review_waits(id, need)?;
+            // nobody is called to it while its small item is not all handed in: that is waited for
+            if w == Waits::Review && !self.came_to_review(id)? && !self.early(id)? {
+                return Ok(Some(Waits::Needs));
+            }
+            return Ok(Some(w));
         }
         let apart = self.folders.apart.contains(&by);
         if !apart && self.merged_after(id, &at) {

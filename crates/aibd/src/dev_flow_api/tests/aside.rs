@@ -56,6 +56,35 @@ fn what_is_put_aside_stops_its_time_and_goes_on_where_it_stopped() {
     assert_eq!(worked(), 50_000, "reason: not_from_where_it_stopped");
 }
 
+// DSK16 (3.3.9; afb95 on 689b71537 N1) the person's own cell: the question says its name, and the
+// three words of it are taken back as they came
+#[test]
+fn a_task_in_the_persons_own_cell_is_asked_about_by_its_name() {
+    let (h, _, k) = here_timed();
+    let msgs = crate::messages::scratch_db();
+    let id = h.own("check ssl", &[]);
+    let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+    h.plan_passed(A, &item, "1");
+    assert_eq!(h.at(&item), FRONT, "precondition: not_there");
+    let send = |body: &Value| h.split_on(true, Some(k.clone()), &msgs, body);
+    let rev = tree_rev_of(&h, &h.project());
+    let mut body = json!({
+        "type": ITEM_DEFER,
+        "item": item,
+        "tree_rev": rev,
+        "idem_key": "d1",
+    });
+    let asked = send(&body).expect("answer").1;
+    let row = &asked["running"][0];
+    assert_eq!(row["name"], "check ssl", "reason: cell_not_named {asked}");
+    let seen = json!({ "item": row["item"], "who": row["who"], "cell": row["cell"] });
+    body["running_ok"] = json!(true);
+    body["running_seen"] = json!([seen]);
+    body["idem_key"] = json!("d2");
+    let v = ok(send(&body));
+    assert_eq!(v["stopped"][0]["name"], "check ssl", "reason: not_stopped");
+}
+
 /// What the read says of an item put aside.
 fn how(why: &str, at: &str, by_flow: bool) -> Value {
     json!({ "reason": why, "at": at, "by_flow": by_flow })

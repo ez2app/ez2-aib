@@ -118,6 +118,7 @@
     const mine = S.ask, body = asked ? Object.assign({}, first, { running_ok: true, running_seen: window.dfRun.seen(asked) }) : first;
     const r = await send(body, () => { if (S.ask === mine) S.ask = null; });
     if (S.ask !== mine) return; // 等回答時按了取消、換了一項:不再問
+    if (!r && asked && !S.pending) { S.ask = { id: it.id, running: null }; return draw(); } // 沒做成:回到打原因那一步,再按照現在的樹重新問;斷線的留著,再按送同一把鑰匙
     if (r && r.status === 409 && r.code === 'item_running') { S.ask = { id: it.id, first, running: Array.isArray(r.body.running) ? r.body.running : [] }; draw(); }
   }
   function undefer(it) { send({ type: 'dev_flow_item_undefer', item: it.id, tree_rev: S.got.tree_rev }); }
