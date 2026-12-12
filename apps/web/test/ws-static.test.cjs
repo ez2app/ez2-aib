@@ -677,7 +677,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
       setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => 'at ' + String(x),
-      own: (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k), cellWord: (c) => 'cell ' + c,
+      own: (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k), cellWord: (c) => 'cell ' + c, RB: { words: {} }, rbWord: (k) => sx.RB.words[k].en,
       $: (id) => ids[id] || (ids[id] = node()), newKey: () => 'key' + (++sx.keys), openProject: (p) => { sx.opened = p.id; }, loadTree: () => {},
       EV_PROG: ['dev_flow.step.moved', 'dev_flow.ticket.filed'], said: 'approved', ownerAnswer: () => Promise.resolve(sx.said),
     };
@@ -689,8 +689,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       rows: [
         R('dfi_s1', null, 1, 'running', 'waiting', { progress: { done: 1, total: 3 } }),
         R('dfi_t1', 'dfi_s1', 2, 'done', 'done', { ai: { seat: 'seat_a1', brand: 'claude' } }),
-        R('dfi_t2', 'dfi_s1', 2, 'running', 'waiting', { cell: 'code', ai: { seat: 'seat_x9', brand: null } }),
-        R('dfi_t4', 'dfi_t2', 3, 'running', 'working'),
+        R('dfi_t2', 'dfi_s1', 2, 'running', 'waiting', { at: { cell: 'code', kind: 'code' }, ai: { seat: 'seat_x9', brand: null } }),
+        R('dfi_t4', 'dfi_t2', 3, 'running', 'working', { at: { cell: 'own_1', kind: 'custom', name: 'Check-ssl' } }),
         R('dfi_t5', 'dfi_s1', 2, 'running', 'idle'),
         R('dfi_s2', null, 1, 'cancelled', 'idle', { progress: { done: 0, total: 0 } }),
         R('dfi_t3', 'dfi_s2', 2, 'cancelled', 'idle'),
@@ -734,7 +734,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(rowsShown().length === 4 && !texts(ids.dfSideRows).includes('N dfi_t1') && !texts(ids.dfSideRows).includes('N dfi_s2'), 'reason: devflow_side_running_rows_not_the_count ' + rowsShown().length);
       const kept = store['aib.devflow.tree'] || '';
       ok(kept.includes('dfi_s1') && kept.includes('dfi_t2') && !kept.includes('N dfi'), 'reason: devflow_side_keeps_names_or_not_ids ' + kept);
-      ok(texts(ids.dfSideRows).includes(W.ai_unknown) && !texts(ids.dfSideRows).includes('seat_x9') && texts(ids.dfSideRows).includes('cell code') && texts(ids.dfSideRows).includes('做完 1 / 3'), 'reason: devflow_side_row_words');
+      ok(texts(ids.dfSideRows).includes(W.ai_unknown) && !texts(ids.dfSideRows).includes('seat_x9') && texts(ids.dfSideRows).includes('cell code') && texts(ids.dfSideRows).includes('Check-ssl') && texts(ids.dfSideRows).includes('做完 1 / 3'), 'reason: devflow_side_row_words');
       ids.dfSideTabs.kids[1].on.click();
       ok(rowsShown().length === 1 && texts(ids.dfSideRows).includes('Claude'), 'reason: devflow_side_done_tab');
       ids.dfSideTabs.kids[2].on.click(); toggle(rowsShown()[0]).on.click();
@@ -745,6 +745,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       // 點名字:開殼、寫名字,叫 dev-flow-card.js 讀那一項(讀與畫的測試在 15k-3);Esc 收,也跟它說關了
       const cards = () => sx.told.filter((e) => e.type === 'dfw:card').map((e) => e.detail.project + ' ' + e.detail.id);
       ids.dfSideTabs.kids[0].on.click();
+      // 格子的名字晚到:不重讀,補上
+      const r0 = sx.reads.length, w0 = sx.SIDE.draws; sx.RB.words = { 'ui.devflow.cell.code': { en: 'Write-it' } }; sx.drawSide();
+      ok(sx.SIDE.draws === w0 + 1 && sx.reads.length === r0 && texts(ids.dfSideRows).includes('Write-it'), 'reason: devflow_side_cell_name_not_filled_in');
+      ok(js.includes("document.addEventListener('dfw:words', drawSide);"), 'reason: devflow_side_not_told_of_words');
       const name = all(ids.dfSideRows, (x) => x.tag === 'button' && /dfsn/.test(x.className) && x.textContent === 'N dfi_t2')[0];
       sx.$('dfCard').hidden = true; sx.document.activeElement = { isConnected: true, focus: () => { sx.focused = 'opener'; } };
       await name.on.click();

@@ -26,6 +26,7 @@
 use crate::api::AppState;
 use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::{Said, RUN_PREFIX};
+use crate::dev_flow_card::standing;
 use crate::dev_flow_resume::{marks, progress_of, TaskState};
 use crate::dev_flow_rulebook::names_cell;
 use aib_core::flowrec::SpanKind;
@@ -37,7 +38,7 @@ use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 /// The board's station of a project once a step moved, and once every small item is done.
@@ -75,7 +76,8 @@ pub(crate) struct Row<'a> {
     pub(crate) item: &'a ItemRow,
     pub(crate) state: &'static str,
     pub(crate) dot: Dot,
-    pub(crate) cell: Option<String>,
+    /// The cell a task stands in, as its card names it; none: no step yet, or a small item.
+    pub(crate) at: Option<Map<String, Value>>,
     done: usize,
     total: usize,
 }
@@ -113,7 +115,7 @@ fn put_aside(by_id: &HashMap<&str, &ItemRow>, item: &ItemRow) -> bool {
 
 /// The dot of a task from its progress: waiting of any kind is gold, a span at work or a step
 /// taken is blue, nothing yet is hollow.
-fn task_dot(db: &FlowDb, item: &str, cell: Option<&str>) -> aib_store::Result<Dot> {
+fn task_dot(db: &FlowDb, item: &str, begun: bool) -> aib_store::Result<Dot> {
     let p = progress_of(db, item, marks())?;
     Ok(match p.state {
         TaskState::Working => Dot::Working,
@@ -122,7 +124,7 @@ fn task_dot(db: &FlowDb, item: &str, cell: Option<&str>) -> aib_store::Result<Do
         | TaskState::WaitingCallback
         | TaskState::Interrupted
         | TaskState::WaitResource => Dot::Waiting,
-        TaskState::Idle | TaskState::Unknown if cell.is_some() => Dot::Working,
+        TaskState::Idle | TaskState::Unknown if begun => Dot::Working,
         TaskState::Idle | TaskState::Unknown => Dot::Idle,
     })
 }
@@ -158,20 +160,20 @@ pub(crate) fn rows_of<'a>(db: &FlowDb, items: &'a [ItemRow]) -> aib_store::Resul
         } else {
             STATE_RUNNING
         };
-        let cell = match item.level {
+        let at = match item.level {
             1 => None,
-            _ => db.last_step(&item.id)?.map(|s| s.to_cell),
+            _ => standing(db, &item.id)?,
         };
         let dot = match (state, item.level) {
             (STATE_DONE, _) => Dot::Done,
             (_, 1) => Dot::Idle,
-            _ => task_dot(db, &item.id, cell.as_deref())?,
+            _ => task_dot(db, &item.id, at.is_some())?,
         };
         rows.push(Row {
             item,
             state,
             dot,
-            cell,
+            at,
             done: 0,
             total: 0,
         });
@@ -240,8 +242,8 @@ fn row_json(db: &FlowDb, store: &Store, r: &Row<'_>) -> aib_store::Result<Value>
     if i.level == 1 {
         v["progress"] = json!({ "done": r.done, "total": r.total });
     }
-    if let Some(cell) = &r.cell {
-        v["cell"] = json!(cell);
+    if let Some(at) = &r.at {
+        v["at"] = json!(at);
     }
     if let Some(seat) = db.writer(&i.id)? {
         v["ai"] = ai_json(store, &seat);

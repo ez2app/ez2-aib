@@ -244,7 +244,11 @@ pub(crate) fn told_in_vain(
     let mut out = BTreeSet::new();
     for seat in seats {
         let w = db.notes_waiting(seat, session_of(store, seat).as_deref())?;
-        out.extend(w.filter(|w| w.told >= NOTE_WAKES).into_iter().flat_map(|w| w.notes));
+        out.extend(
+            w.filter(|w| w.told >= NOTE_WAKES)
+                .into_iter()
+                .flat_map(|w| w.notes),
+        );
     }
     Ok(out)
 }

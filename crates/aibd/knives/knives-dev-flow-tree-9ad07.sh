@@ -150,6 +150,13 @@ kb '    let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body
    '    let accepting = |t: &TicketRow| t.kind == verdict && (names_cell(&t.body) || true);' \
    a_person_cells_ok_is_not_the_acceptance_on_the_tree_or_the_board
 
+# DPT34 the tree names a cell by its key alone: the person's own cell is 「another step」
+kp 'li.appendChild(el('\''span'\'', '\''dfat'\'', HELP.cell(r.at)));' \
+   'li.appendChild(el('\''span'\'', '\''dfat'\'', cellWord(r.at.cell)));'
+# DPT35 the cells' names that come late are not filled in on the tree
+kp 'sideRows().map((r) => (r.at ? HELP.cell(r.at) : '\'''\''))]);' \
+   '0]);'
+
 # DPT0 the control: a change to a comment only must leave every test these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_board.rs crates/aib-store/src/flow.rs apps/web/dist/dev-flow.js <<'PY'
 import subprocess, sys

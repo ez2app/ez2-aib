@@ -2456,6 +2456,11 @@ mod tests {
         assert!(all.iter().any(same), "reason: station_not_named");
         let code = all.iter().find(|s| s["cell"] == "code").expect("code");
         assert!(code.get("name").is_none(), "reason: built_in_cell_named");
+        let tree = crate::dev_flow_board::tree_answer(true, Ok(h.db.clone()), &h.store, "p1");
+        let tree = tree.expect("reason: no_tree").1;
+        let rows = tree["rows"].as_array().expect("rows");
+        let row = rows.iter().find(|r| r["id"] == ITEM).expect("row");
+        assert!(same(&row["at"]), "reason: tree_not_named {row}");
         let above = card("i0");
         let place = &above["places"]["cells"][0];
         assert!(same(place), "reason: place_not_named {place}");

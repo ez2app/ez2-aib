@@ -149,7 +149,7 @@ fn named(db: &FlowDb, cells: &[Cell], key: &str) -> aib_store::Result<Map<String
 }
 
 /// The cell the task `item` stands in, by the version its last step was taken under.
-fn standing(db: &FlowDb, item: &str) -> aib_store::Result<Option<Map<String, Value>>> {
+pub(crate) fn standing(db: &FlowDb, item: &str) -> aib_store::Result<Option<Map<String, Value>>> {
     let Some(s) = db.last_step(item)? else {
         return Ok(None);
     };
@@ -208,18 +208,18 @@ fn stations_of(
 /// How many of `tasks` stand in each cell now: the cells of `walk` first, in its order, then
 /// those of another rulebook by key. One key in two rulebooks may be two cells: each its own
 /// line. Done ones and those with no step yet have their own count.
-fn places_of(db: &FlowDb, walk: Option<&Walk>, tasks: &[&Row<'_>]) -> aib_store::Result<Value> {
+fn places_of(walk: Option<&Walk>, tasks: &[&Row<'_>]) -> Value {
     let done = tasks.iter().filter(|r| r.state == STATE_DONE).count();
     let mut not_begun = 0;
     let mut at: Vec<(Map<String, Value>, usize)> = Vec::new();
     for r in tasks.iter().filter(|r| r.state != STATE_DONE) {
-        let Some(c) = standing(db, &r.item.id)? else {
+        let Some(c) = &r.at else {
             not_begun += 1;
             continue;
         };
-        match at.iter_mut().find(|(x, _)| *x == c) {
+        match at.iter_mut().find(|(x, _)| x == c) {
             Some((_, n)) => *n += 1,
-            None => at.push((c, 1)),
+            None => at.push((c.clone(), 1)),
         }
     }
     let place = |c: &Map<String, Value>| {
@@ -235,7 +235,7 @@ fn places_of(db: &FlowDb, walk: Option<&Walk>, tasks: &[&Row<'_>]) -> aib_store:
             Value::Object(c)
         })
         .collect();
-    Ok(json!({ "done": done, "not_begun": not_begun, "total": tasks.len(), "cells": cells }))
+    json!({ "done": done, "not_begun": not_begun, "total": tasks.len(), "cells": cells })
 }
 
 /// The items above `item`, the top one first.
@@ -463,7 +463,7 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     }
     if has_under(&item.id) {
         if !tasks.is_empty() {
-            v.insert("places".to_owned(), places_of(db, walk.as_ref(), &tasks)?);
+            v.insert("places".to_owned(), places_of(walk.as_ref(), &tasks));
         }
     } else if let Some(w) = &walk {
         if let Some(i) = steps.last().and_then(|s| w.at(&s.to_cell)) {
@@ -473,7 +473,11 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
             v.insert("at".to_owned(), Value::Object(at));
         }
         let spans = db.spans_of(&format!("{RUN_PREFIX}{}", item.id))?;
-        put(&mut v, "stations", json!(stations_of(db, w, &steps, &spans)?));
+        put(
+            &mut v,
+            "stations",
+            json!(stations_of(db, w, &steps, &spans)?),
+        );
         let back = went_back(w, &steps).len();
         if back > 0 {
             basics.insert("sent_back".to_owned(), json!(back));
@@ -492,8 +496,8 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
             "state": r.state,
             "dot": r.dot.as_str(),
         });
-        if r.cell.is_some() {
-            b["at"] = json!(standing(db, &r.item.id)?);
+        if let Some(at) = &r.at {
+            b["at"] = json!(at);
         }
         below.push(b);
     }

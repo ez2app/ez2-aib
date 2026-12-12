@@ -2312,7 +2312,7 @@
       pg.setAttribute('aria-label', progWord(r.progress));
       li.appendChild(pg);
       li.appendChild(el('span', 'dfat', progWord(r.progress)));
-    } else if (typeof r.cell === 'string') li.appendChild(el('span', 'dfat', cellWord(r.cell)));
+    } else if (r.at) li.appendChild(el('span', 'dfat', HELP.cell(r.at)));
     if (r.ai) li.appendChild(el('span', 'dfai', aiWord(r.ai)));
     if (Number(r.level) === 1 && r.state === 'running') li.appendChild(btn(W.q_add, () => { ADD.at = ADD.at === r.id ? '' : r.id; ADD.note = ''; drawSide(); }));
     if (ADD.at === r.id) li.appendChild(addBox(r));
@@ -2358,7 +2358,7 @@
     }
   }
   function drawSide() {
-    const sig = JSON.stringify([openId, SIDE.got, SIDE.bad, SIDE.tab, SIDE.open, SIDE.fold, ADD.at, ADD.note, ADD.busy]);
+    const sig = JSON.stringify([openId, SIDE.got, SIDE.bad, SIDE.tab, SIDE.open, SIDE.fold, ADD.at, ADD.note, ADD.busy, sideRows().map((r) => (r.at ? HELP.cell(r.at) : ''))]);
     if (document.hidden || sig === SIDE.drawn) return; // 藏起來不畫;一樣不動
     SIDE.drawn = sig; SIDE.draws++;
     const rows = sideRows(), byId = {};
@@ -2645,6 +2645,7 @@
   $('dfTreeBack').addEventListener('click', closeProject);
   $('dfAddTop').addEventListener('click', () => { ui.under = ''; drawTree(); });
   $('dfFold').addEventListener('click', sideFold);
+  document.addEventListener('dfw:words', drawSide); // 格子的字讀到了:樹上的格子名補上(名字沒變就不重畫)
   $('dfCardClose').addEventListener('click', closeCard);
   $('dfCard').addEventListener('click', (ev) => { if (ev.target === $('dfCard')) closeCard(); }); // 點外面收
   document.addEventListener('keydown', sideKey);

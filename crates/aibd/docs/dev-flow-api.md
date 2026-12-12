@@ -169,12 +169,12 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 
 ### `GET /api/v1/dev-flow/projects/{id}/tree`
 
-The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"project": id, "tree_rev": number, "progress": {"done", "total"}, "rows": [row, ...], "proposals": [proposal, ...]}`, or 404 `not_found`. `rows` are the items of `GET /api/v1/dev-flow/projects/{id}/items` in the tree's order: each parent before what is under it, siblings by `ord`. A row is `{"id", "parent", "level", "ord", "name", "rev", "state", "dot", "progress"?, "cell"?, "ai"?}`:
+The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"project": id, "tree_rev": number, "progress": {"done", "total"}, "rows": [row, ...], "proposals": [proposal, ...]}`, or 404 `not_found`. `rows` are the items of `GET /api/v1/dev-flow/projects/{id}/items` in the tree's order: each parent before what is under it, siblings by `ord`. A row is `{"id", "parent", "level", "ord", "name", "rev", "state", "dot", "progress"?, "at"?, "ai"?}`:
 
 - `state`: `cancelled` when it or an item above it is put aside (先不做), else `done` when the person accepted it (or, a small item, every task under it not put aside), else `running`: the tabs 執行中、完成、取消.
 - `dot`: `done`, `working` (a span at work, or a step taken and no wait), `waiting` (any wait: `progress.state` `waiting`, `waiting_back`, `waiting_callback`, `interrupted`, `wait_resource`) or `idle` (nothing yet); a small item's is its tasks' (not put aside, not done) most waited: `waiting` over `working` over `idle`.
 - `progress` (a small item only): its tasks under it not put aside, `done` of `total`. The answer's `progress` is the same for every task of the project.
-- `cell` (a task with a step only): the cell of its last step.
+- `at` (a task with a step only): the cell of its last step, {cell, kind, name} as the card's `at` (`GET …/items/{id}/card`).
 - `ai` (an item with a seat named to write it only): `{"seat", "brand"}`; `brand` is the seat's provider when AIB 2.0 knows it, else null (the page writes 未知品牌 alone, never the seat id, R23).
 
 `proposals` are the tasks proposed in the project, scheduled or not (`act dev_flow_task_propose`), each as that act answers it. Nothing is kept for this read: it is worked out at each read.
@@ -324,7 +324,7 @@ Fields: `field dev_flow_note_add.type`, `field dev_flow_note_add.item`, `field d
 - The seat's tool says the notes apart from the data, as the person's: only those aibd put at the top of its own answer, never a `notes` in another's ticket.
 - **Who gets it**: the seat that writes the task now, for a note on the task or on an item above it; a writer named later gets it too. A reviewer gets none.
 - **How**: with the answer to the seat's next act here, as `notes` [{id, item, text, at, again}]: a 200, or the 409 `notes_first`. At most 5 notes and 4000 characters in one answer (a single longer one goes alone), the ones not handed over yet first. Not answered, it goes once more (`again` true) and no third time in one conversation; another conversation of the seat starts again. An act that only reads or that changes no seat's work carries none, but for `dev_flow_task_read`.
-- A seat that is idle when a note is written, or that ends a turn with notes still waiting, is told by one letter from `system:flow`: a task's id and how many, never the words. Its send key is `flow-note:<seat>:<the notes' hash>:<n>`; at most 3 for the same notes, anew when there is one more. None goes to a seat in a turn, or whose task has not begun and that is not called to it.
+- A seat that is idle when a note is written, or that ends a turn with notes still waiting, is told by one letter from `system:flow`: a task's id and how many, never the words. Its send key is `flow-note:<seat>:<the notes' hash>:<n>`; at most 3 for the same notes, anew when there is one more. The 3 are counted whatever conversation the seat is in: after them a new conversation brings no letter, and the words still come with the seat's next act. None goes to a seat in a turn, or whose task has not begun and that is not called to it.
 - The notes are looked up and written as handed over as the answer leaves, after the act: an asker that hung up is gone by then and nothing is written for it. If they cannot be read or written the answer goes without them and the log says so; the act's own answer is not changed.
 
 ### `act dev_flow_merge_back`

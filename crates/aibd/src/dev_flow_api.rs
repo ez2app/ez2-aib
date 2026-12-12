@@ -11044,7 +11044,10 @@ mod tests {
         assert_eq!(row(&tree, &pear)["ai"], json!({ "seat": A, "brand": null }));
         let plum_row = row(&tree, &plum);
         assert!(plum_row.get("ai").is_none(), "reason: ai_for_nobody");
-        assert!(plum_row.get("cell").is_none(), "reason: cell_before");
+        assert!(plum_row.get("at").is_none(), "reason: cell_before");
+        let pear_at = &row(&tree, &pear)["at"];
+        assert_eq!(pear_at["cell"], pear_at["kind"], "reason: cell_not_said");
+        assert!(pear_at["cell"].is_string(), "reason: cell_not_said");
     }
 
     /// 3.3.6: a project the person is waited for in comes first with each kind counted (one

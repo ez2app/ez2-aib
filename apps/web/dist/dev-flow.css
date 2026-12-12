@@ -139,7 +139,7 @@
 .dfsr{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:3px 4px;border-radius:6px;min-width:0}
 .dfsr.l2{padding-left:18px}
 .dfsr.l3{padding-left:32px}
-.dfsr .k.dfsn{flex:1;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:none;border:0;box-shadow:none;padding:2px 0;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.dfsr .k.dfsn{flex:1 1 8em;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:none;border:0;box-shadow:none;padding:2px 0;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 .dfsr .k.dfsn:focus-visible,.dfmini .k.dfdot:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .dfsr .k.dftg{padding:0 6px;font-size:11px}
 .dfsr .dfat,.dfsr .dfai,.dfbd .dfai{font-size:11.5px;color:var(--dim);white-space:nowrap}
