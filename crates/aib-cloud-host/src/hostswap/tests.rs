@@ -59,6 +59,12 @@ esac
     )
 }
 
+/// A customer's table with every kind of line the gate reads (`gate.rs` `read_table_plan`), and
+/// lines it would refuse: most have fewer than four words.
+const LIST: &str = "# x\n\nname Pro\nplan 4\nterm 2027-01-31\nmem 5\ncpu 6\n\
+    ct 1 101 s-abc abc.example\nct 3 103 s-new new.example waiting\n\
+    ct 2 x s-bad bad.example\nweb 1 102 s-web web.example\nct\nct 4\nct 4 104\n";
+
 fn setup(new_extra: &str) -> T {
     let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let root = std::env::temp_dir().join(format!("hostswap-{}-{n}", std::process::id()));
@@ -105,11 +111,7 @@ fn setup(new_extra: &str) -> T {
     sh(&places.hc, &build("old", ""));
     sh(&places.self_exe, &build("new", new_extra));
     fs::write(root.join("rosters/a.json"), "{}").unwrap();
-    fs::write(
-        root.join("customers/x.list"),
-        "ct 1 101 s-abc\nct 2 x s-bad\nweb 1 102 s-web\n",
-    )
-    .unwrap();
+    fs::write(root.join("customers/x.list"), LIST).unwrap();
     let sd = root.join("sd");
     sh(
         &places.systemd_run,
@@ -296,6 +298,28 @@ fn a_working_word_is_found_after_the_program_name() {
 #[test]
 fn a_site_is_the_fourth_word_of_a_ct_line() {
     assert_eq!(site_of_line("ct 1 101 s-abc"), Some("s-abc"));
+    assert_eq!(
+        site_of_line("ct 1 101 s-abc abc.example waiting"),
+        Some("s-abc"),
+        "more_words"
+    );
+    // the lines of a customer's table that are no site: fewer than four words
+    for short in [
+        "",
+        " ",
+        "#",
+        "# note",
+        "ct",
+        "ct 1",
+        "ct 1 101",
+        "name Pro",
+        "plan 4",
+        "term 2027-01-31",
+        "mem 5",
+        "cpu 6",
+    ] {
+        assert_eq!(site_of_line(short), None, "short: {short:?}");
+    }
     assert_eq!(site_of_line("ct 1 x s-abc"), None, "ct_not_number");
     assert_eq!(site_of_line("web 1 101 s-abc"), None, "not_ct");
     assert_eq!(site_of_line("ct 1 101 S-abc"), None, "capital");
@@ -496,6 +520,22 @@ fn work_says_what_is_half_done_and_the_plans_lying_about() {
     std::os::unix::fs::symlink(p.plan_dirs[0].join("p1.json"), p.plan_dirs[0].join("ln")).unwrap();
     let l2 = work_lines(p, empty, v, &none, 1).unwrap();
     assert_eq!(l2.last().unwrap(), "LOOKED files=3", "link_not_read");
+}
+
+#[test]
+fn the_sites_are_read_out_of_a_whole_customers_table() {
+    let t = setup("");
+    fs::write(
+        t.places.customers.join("y.list"),
+        "plan 4\nct 9 109 s-abc abc.example\nct 8 108 s-zed zed.example\n",
+    )
+    .unwrap();
+    fs::write(
+        t.places.customers.join("z.txt"),
+        "ct 7 107 s-not not.example\n",
+    )
+    .unwrap();
+    assert_eq!(sites(&t.places), ["s-abc", "s-new", "s-zed"]);
 }
 
 #[test]

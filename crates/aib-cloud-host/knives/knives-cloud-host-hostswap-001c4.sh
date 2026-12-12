@@ -128,3 +128,13 @@ k hostswap.rs 'not commit {} with dirty=0",' 'not commit {} with dirty=0 aib-bui
 k hostswap.rs "    rest.split(' ').eq(want.iter().map(String::as_str))" \
   "    rest.split(' ').take(2).eq(want.iter().take(2).map(String::as_str)) // knife" \
   hostswap::tests::the_build_info_is_read_word_by_word
+# ---- the customers' tables (EU02 12-12: a `plan 4` line made the check panic)
+# HSWP35 the fourth word is taken before the line is known to have one (reason: panicked at site_of_line, index out of bounds)
+k hostswap.rs '    ok.then(|| f[3])' '    ok.then_some(f[3]) // knife' \
+  hostswap::tests::a_site_is_the_fourth_word_of_a_ct_line
+# HSWP36 the same, seen by a whole check on a table as the host has them (reason: panicked at site_of_line)
+k hostswap.rs '    ok.then(|| f[3])' '    ok.then_some(f[3]) // knife' \
+  hostswap::tests::check_reads_only_and_says_the_builds_agree
+# HSWP37 a file that is no customer's table is read for sites (reason: s-not in the list)
+k hostswap.rs '        if !n.ends_with(".list") {' '        if !n.ends_with(".list") && !n.ends_with(".txt") { // knife' \
+  hostswap::tests::the_sites_are_read_out_of_a_whole_customers_table

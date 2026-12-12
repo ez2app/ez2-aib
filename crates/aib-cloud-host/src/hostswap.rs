@@ -484,7 +484,8 @@ fn site_of_line(line: &str) -> Option<&str> {
         && f[3]
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-    ok.then_some(f[3])
+    // asked for only when `ok`: a `plan 4` line has no fourth word (panicked on EU02, 12-12)
+    ok.then(|| f[3])
 }
 
 /// Each roster's sha256, to see whether somebody changed one while the swap ran.
