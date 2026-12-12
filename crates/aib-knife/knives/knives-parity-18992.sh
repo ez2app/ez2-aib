@@ -65,3 +65,6 @@ kp crates/aib-knife/src/runner.rs '            if seen.contains(&file) {' '     
   a_note_refuses_a_file_named_twice_and_a_path_of_two_lines
 kp crates/aib-knife/src/runner.rs "            if rel.contains('\\n') {" "            if rel.contains('\\n') && files.is_empty() {" \
   a_note_refuses_a_file_named_twice_and_a_path_of_two_lines
+# KP26 a tree that is not there is taken (and would be made by the note's folder)
+kp crates/aib-knife/src/runner.rs '    if !root.is_dir() {' '    if !root.is_dir() && root.as_os_str().is_empty() {' \
+  a_command_runs_in_the_callers_tree

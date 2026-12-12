@@ -25,7 +25,7 @@
 
 use aib_knife::anchor::{apply, restored};
 use aib_knife::outcome::{not_run_in, Leftovers, Run};
-use aib_knife::runner::{resolve_safe_target, run_plain, Journal};
+use aib_knife::runner::{resolve_safe_target, run_plain, work_root, Journal};
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "aib-xtask knife-control --name NAME [--root DIR] [--timeout SECONDS] (--mark FILE TEXT)... | (--insert-before FILE LINE --text TEXT)... [--sum N] (--run PREFIX=N [--tail WORD])... | (--run PREFIX)... | (--named TEST)... -- COMMAND... [--then ... -- COMMAND...]...";
@@ -416,7 +416,7 @@ fn put_back(j: &Journal, files: &[Change]) -> Result<(), String> {
 
 /// The control itself. `before`: the lines about files an earlier run left changed.
 fn control(c: &Call, before: &mut Vec<String>) -> Result<Said, String> {
-    let root = std::fs::canonicalize(&c.root).map_err(|e| format!("{}: {e}", c.root.display()))?;
+    let root = work_root(&c.root)?;
     let (j, back) = Journal::open(&root)?;
     for rel in back {
         before.push(format!(
@@ -712,7 +712,7 @@ mod tests {
     fn what_a_killed_run_left_is_put_back_first() {
         let t = Tree::new("killed");
         {
-            let root = std::fs::canonicalize(&t.0).unwrap();
+            let root = work_root(&t.0).unwrap();
             let (j, _) = Journal::open(&root).unwrap();
             j.note_all(&[(A, A_TEXT.as_bytes()), (B, B_TEXT.as_bytes())])
                 .unwrap();
@@ -737,7 +737,7 @@ mod tests {
     #[test]
     fn one_run_at_a_time() {
         let t = Tree::new("lock");
-        let root = std::fs::canonicalize(&t.0).unwrap();
+        let root = work_root(&t.0).unwrap();
         let _held = Journal::open(&root).unwrap();
         let e = t.run(&[&mark(), &w(&["--run", "x=1", "--"]), &shell("exit 0")]);
         assert!(e.unwrap_err().contains("another aib-knife"));
