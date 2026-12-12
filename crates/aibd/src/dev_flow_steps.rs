@@ -2246,10 +2246,11 @@ impl Steps {
     /// person to see before pressing (r10b; not read: not there, and 合回 asks again).
     pub fn merge_here(&self, item: &str, mut review: Value) -> aib_store::Result<Value> {
         review["not_here"] = json!(false);
-        if review["lit"] != true {
+        // not `review["lit"]`: a copy that is gone has no head to read, and is said to be gone
+        let m = merge_state(&self.db, item, None)?;
+        if !m.lit {
             return Ok(review);
         }
-        let m = merge_state(&self.db, item, None)?;
         let (Some(done), Some(head), Some(writer)) = (m.done, m.head, m.writer) else {
             return Ok(review);
         };
@@ -2263,6 +2264,9 @@ impl Steps {
         if self.call.mergeable(&writer) == Some(false) {
             review["lit"] = json!(false);
             review["not_here"] = json!(true);
+            return Ok(review);
+        }
+        if review["lit"] != true {
             return Ok(review);
         }
         let want = Reviewed {

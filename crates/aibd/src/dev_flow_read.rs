@@ -330,9 +330,17 @@ fn in_full(t: &Ticket<'_>, writers: &[String], seat: &str) -> Value {
         for f in DONE_CHECKED {
             v["checked"][f] = t.checks[f]["value"].clone();
         }
-        let early = v["checked"]["before_commits"].as_array();
-        if early.is_some_and(|e| !e.is_empty()) {
-            v["before_says"] = json!(BEFORE_SAYS);
+        // no seat is named to a seat: the writer's own, another's, or not known (null)
+        if let Some(all) = v["checked"]["before_commits"].as_array_mut() {
+            for c in all.iter_mut() {
+                let own = |s: &str| writers.iter().any(|w| w == s);
+                let said = |s| if own(s) { "writer" } else { "another" };
+                let by = c["seat"].as_str().map(said);
+                *c = json!({ "commit": c["commit"], "by": by });
+            }
+            if !all.is_empty() {
+                v["before_says"] = json!(BEFORE_SAYS);
+            }
         }
     }
     v
@@ -431,14 +439,17 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     });
     if role == Reads::Writer {
         let all = steps.desk().brings(seat).map_err(read_failed)?;
-        let here = all.iter().filter(|b| b.item == item.id);
-        let bring: Vec<Value> = here
-            .map(|b| json!({ "task": b.needs, "head": b.head }))
-            .collect();
+        let here = all.iter().flatten().filter(|b| b.item == item.id);
+        let of = |b: &crate::dev_flow_now::Bring| {
+            let cannot = b.claim.is_none().then_some("fetch_no_claim_head");
+            json!({ "task": b.needs, "head": b.head, "cannot": cannot })
+        };
+        let bring: Vec<Value> = here.map(of).collect();
         if !bring.is_empty() {
             v["bring_says"] = json!(BRING_SAYS);
         }
-        v["bring"] = Value::Array(bring);
+        // null: what it may bring was not read
+        v["bring"] = all.is_some().then_some(bring).into();
     }
     if v.to_string().len() > READ_MAX {
         cut(&mut v);
@@ -448,7 +459,8 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
 
 /// What a writer does with the `bring` of its task.
 const BRING_SAYS: &str = "others' work this task needs, passed and merged: for each head not in \
-     your copy yet, do=fetch with it as sha, then git merge that same sha";
+     your copy yet, do=fetch with it as sha, then git merge that same sha; one with cannot is not \
+     fetched: stop and tell the person";
 
 /// The forms taken out of a read over [`READ_MAX`]: their tickets stay, each read in full by
 /// its own id (L3: nothing is reviewed on a ticket not seen whole).

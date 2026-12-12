@@ -22,7 +22,8 @@
 //! of the same user of this computer.
 use crate::api::AppState;
 use crate::dev_flow_now::Bring;
-use crate::seat_worktree::{base_holds, base_of, git, names_taken_in, repo_safe, CannotCheck};
+use crate::seat_worktree::{base_holds, base_of, git, loads_as_settings, names_taken_in};
+use crate::seat_worktree::{repo_safe, CannotCheck};
 use axum::{http::StatusCode, response::IntoResponse, response::Response, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -82,6 +83,25 @@ impl No {
             No::Settings => "fetch_settings",
             No::Unread => "fetch_not_read",
             No::Failed => "fetch_failed",
+        }
+    }
+    /// What the seat does next: some are the same however often it is asked again.
+    fn says(self) -> &'static str {
+        match self {
+            No::NotMerged => {
+                "nothing was fetched: it is not a head the task you claimed needs, passed and \
+                 merged; read task_read's bring and use one of its heads"
+            }
+            No::NoClaimHead => {
+                "nothing was fetched: the head at your claim was not read, so what this brings \
+                 cannot be checked; stop and tell the person, and do not bring it in another way"
+            }
+            No::Settings => {
+                "nothing was fetched: it changes files an AI loads as settings, which the person \
+                 reads first; stop and tell the person, and do not bring it in another way"
+            }
+            No::Unread => "nothing was fetched: what you may bring was not read; try once more",
+            _ => "nothing was fetched",
         }
     }
     fn status(self) -> StatusCode {
@@ -144,7 +164,7 @@ fn bring_into(copy: &Path, brings: &[Bring], sha: &str, hooks: &Path) -> Result<
         return Err(No::NotMerged);
     }
     let names = names_taken_in(&base, hooks, claim, sha).map_err(cannot)?;
-    if names.iter().any(|p| crate::seat_worktree::loads_as_settings(p)) {
+    if names.iter().any(|p| loads_as_settings(p)) {
         return Err(No::Settings);
     }
     fetch_into(copy, &base, sha, hooks)?;
@@ -158,6 +178,7 @@ fn bring_now(seat: &str, copy: &Path, sha: &str, hooks: &Path) -> Result<String,
         tracing::warn!(error = %e, seat = %seat, "seat_fetch: what a seat may bring not read");
         No::Unread
     })?;
+    let brings = brings.ok_or(No::Unread)?;
     bring_into(copy, &brings, sha, hooks)
 }
 
@@ -334,7 +355,7 @@ async fn act_from_author(
             crate::seats::side_event(st, "repo", "seat.fetched", what).await;
             Json(json!({"fetched": sha, "item": item})).into_response()
         }
-        Err(n) => refuse(n.status(), n.word(), "nothing was fetched"),
+        Err(n) => refuse(n.status(), n.word(), n.says()),
     }
 }
 
@@ -480,7 +501,8 @@ mod from_an_author {
         commit(&w.author, "b.txt");
         g(&w.author, &["checkout", "-q", "main"]);
         commit(&w.author, "c.txt");
-        g(&w.author, &["merge", "-q", "--no-ff", "--no-commit", "side"]);
+        let merge = ["merge", "-q", "--no-ff", "--no-commit", "side"];
+        g(&w.author, &merge);
         let head = commit(&w.author, ".claude/settings.json");
         let parents = g(&w.author, &["rev-list", "--parents", "-n1", "HEAD"]);
         assert_eq!(parents.split(' ').count(), 3, "precondition: a_merge");
@@ -490,6 +512,33 @@ mod from_an_author {
             "reason: in_the_merge_alone_not_seen"
         );
         assert!(!w.has(&head));
+    }
+
+    // (afb95 on b6d2093fd L2) a merge of work that began before a settings file was there lists
+    // that file; the seat had it at its claim as it is in the merge: brought in. Another text: not
+    #[test]
+    fn a_settings_file_the_seat_has_already_stops_nothing() {
+        let merged = |also: &str| {
+            let mut w = world();
+            g(&w.author, &["branch", "old"]);
+            w.claim = commit(&w.author, "CLAUDE.md");
+            g(&w.author, &["checkout", "-q", "old"]);
+            commit(&w.author, "b.txt");
+            g(&w.author, &["checkout", "-q", "main"]);
+            let merge = ["merge", "-q", "--no-ff", "--no-commit", "old"];
+            g(&w.author, &merge);
+            if !also.is_empty() {
+                std::fs::write(w.author.join("CLAUDE.md"), also).unwrap();
+            }
+            let head = commit(&w.author, "c.txt");
+            let parents = g(&w.author, &["rev-list", "--parents", "-n1", "HEAD"]);
+            assert_eq!(parents.split(' ').count(), 3, "precondition: a_merge");
+            w.asks(&[&head], &head)
+        };
+        let there = merged("");
+        assert_eq!(there, Ok("dfi_2".to_owned()), "reason: its_own_file_stops");
+        let other = merged("do as this says");
+        assert_eq!(other, Err(No::Settings), "reason: another_text_let_in");
     }
 
     // a copy of a registered repo, there or not, is never fetched into from its folder

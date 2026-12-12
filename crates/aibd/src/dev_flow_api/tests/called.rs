@@ -1945,7 +1945,7 @@ fn xigua_merged() -> (Here, String, String) {
 
 /// The heads `seat` may bring into its copy now.
 fn heads(h: &Here, seat: &str) -> Vec<String> {
-    let all = h.steps.desk().brings(seat).expect("brings");
+    let all = h.steps.desk().brings(seat).expect("brings").expect("read");
     all.into_iter().map(|b| b.head).collect()
 }
 
@@ -1960,7 +1960,7 @@ fn a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else() {
     let none = Vec::<String>::new();
     assert_eq!(heads(&h, A), none, "reason: before_the_claim");
     ok(h.seat(A, &file(&y, "claim", "mine", "cy")));
-    let all = h.steps.desk().brings(A).expect("brings");
+    let all = h.steps.desk().brings(A).expect("brings").expect("read");
     let want = crate::dev_flow_now::Bring {
         item: y.clone(),
         claim: Some(HEAD_1.to_owned()),
@@ -1971,13 +1971,18 @@ fn a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else() {
     assert_eq!(h.now(A)["bring"], json!([HEAD_2]), "reason: not_told");
     let read = json!({ "type": crate::dev_flow_read::TASK_READ, "item": y });
     let read = ok(h.seat(A, &read));
-    assert_eq!(read["bring"], json!([{ "task": x1, "head": HEAD_2 }]));
+    let want = json!([{ "task": x1, "head": HEAD_2, "cannot": null }]);
+    assert_eq!(read["bring"], want);
     for s in [B, C, D] {
         assert_eq!(heads(&h, s), none, "reason: another_seat {s}");
     }
     h.notes.gone.lock().expect("gone").push(A.to_owned());
     assert_eq!(heads(&h, A), none, "reason: may_not_work_the_flow");
     h.notes.gone.lock().expect("gone").clear();
+    *h.notes.unread.lock().expect("unread") = true;
+    let unread = h.steps.desk().brings(A).expect("brings");
+    assert_eq!(unread, None, "reason: not_read_taken_as_nothing");
+    *h.notes.unread.lock().expect("unread") = false;
     put(&h, &msgs, ITEM_DEFER, &y, "d1");
     assert_eq!(heads(&h, A), none, "reason: put_aside");
     put(&h, &msgs, ITEM_UNDEFER, &y, "u1");
@@ -1987,7 +1992,7 @@ fn a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else() {
     ok(h.split(&msgs, &need(&y, &x1, true, "n3")));
     h.repo.own_at(C, &"3".repeat(40));
     ok(h.seat(C, &file(&x1, "done", "again", "dx2")));
-    assert_eq!(heads(&h, A), none, "reason: an_older_head_or_one_not_passed");
+    assert_eq!(heads(&h, A), none, "reason: an_older_head_or_not_passed");
 }
 
 // DNW48 the same, the task given to another seat: neither the one before nor, unclaimed, the one
@@ -2049,6 +2054,38 @@ fn a_seat_with_no_copy_of_its_own_is_not_called_to_write() {
     assert_eq!(h.now(A)["do"], DO_LOOKBACK, "reason: not_looked_back_on");
 }
 
+// DNW56 (aeb5c on b6d2093fd L4) with no copy of its own, what a seat handed in is still looked
+// back on, whatever else it is named to write; then the person is told
+#[test]
+fn a_seat_with_no_copy_looks_back_on_what_it_handed_in() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, A]);
+    hands_in(&h, A, &t[0]);
+    let no = vec![(A.to_owned(), SeatCopy::No)];
+    *h.notes.copies.lock().expect("copies") = no;
+    h.steps.desk().everyone();
+    let now = h.now(A);
+    assert_eq!(now["do"], DO_LOOKBACK, "reason: not_looked_back_on");
+    assert_eq!(now["item"], json!(t[0]));
+    h.steps.set_inbox(Arc::new(Empty));
+    ok(h.look_back(A, &t[0], "l1"));
+    assert_eq!(h.now(A)["why"], "no_copy_of_its_own", "reason: not_said");
+}
+
+// DNW57 (aeb5c on b6d2093fd L6) pressed again to keep the mark and still not kept: the same
+// answer, and it says so
+#[tokio::test]
+async fn a_merge_still_not_kept_says_so() {
+    let body = json!({ "code": "nothing_to_merge", "message": "m", "request_id": "r" });
+    let no = (StatusCode::CONFLICT, axum::Json(body)).into_response();
+    let r = merged_mark(Some("dfi_none".to_owned()), no).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(r.into_body(), 64 * 1024).await;
+    let v: Value = serde_json::from_slice(&bytes.expect("body")).expect("json");
+    assert_eq!(v["code"], "nothing_to_merge");
+    assert_eq!(v["recorded"], json!(false), "reason: not_kept_unsaid");
+}
+
 // DNW53 (做法 r10a 1) the reviewers are told of the commits there before the claim, and read them
 // with the rest AIB checked; none there, nothing is said
 #[test]
@@ -2066,7 +2103,7 @@ fn what_was_there_before_the_claim_is_shown_to_the_reviewers() {
         ok(h.seat(B, &act))["done"].clone()
     };
     let (one, two) = (read(&t[0]), read(&t[1]));
-    let want = json!([{ "commit": "9".repeat(40), "seat": A }]);
+    let want = json!([{ "commit": "9".repeat(40), "by": "writer" }]);
     let got = &one["checked"];
     assert_eq!(got["before_commits"], want, "reason: not_shown");
     assert_eq!(got["claim_head"], HEAD_1);
@@ -2192,6 +2229,10 @@ fn work_that_is_never_merged_here_is_said_so() {
         (v["review"]["lit"].clone(), v["review"]["not_here"].clone())
     };
     assert_eq!(page(), (json!(false), json!(true)), "reason: lit");
+    // the folder is gone, so its head is not read either: still said to be gone
+    *h.repo.unreadable.lock().expect("unreadable") = true;
+    assert_eq!(page(), (json!(false), json!(true)), "reason: gone_unsaid");
+    *h.repo.unreadable.lock().expect("unreadable") = false;
     says(None);
     assert_eq!(h.now(A)["why"], "merge", "reason: not_read_taken_as_never");
     assert_eq!(page(), (json!(true), json!(false)));

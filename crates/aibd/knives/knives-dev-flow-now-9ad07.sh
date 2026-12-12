@@ -315,16 +315,15 @@ kf '    let claim = b.claim.as_deref().ok_or(No::NoClaimHead)?;' \
    '    let claim = b.claim.as_deref().unwrap_or(sha);' \
    a_head_no_longer_there_or_with_no_claim_to_count_from_is_not_fetched
 # DNWK61 (§1) a settings file on the way is not looked for
-kf '    if names.iter().any(|p| crate::seat_worktree::loads_as_settings(p)) {' \
-   '    if names.iter().any(|p| crate::seat_worktree::loads_as_settings(p) && p.is_empty()) {' \
+kf '    if names.iter().any(|p| loads_as_settings(p)) {' \
+   '    if names.iter().any(|p| loads_as_settings(p) && p.is_empty()) {' \
    a_settings_file_on_the_way_is_the_persons_to_look_at
 # DNWK62 (§1) the author's HEAD is left out of the count: merged there, so nothing is ever found
-kt '    names_brought(base_dir, hooks, head, &[claim], true).map_err(CannotCheck::Git)' \
-   '    names_brought(base_dir, hooks, head, &[claim], false).map_err(CannotCheck::Git)' \
+kt '    names_brought(base_dir, hooks, head, &[claim], Some(claim)).map_err(CannotCheck::Git)' \
+   '    names_brought(base_dir, hooks, head, &[claim], None).map_err(CannotCheck::Git)' \
    a_settings_file_on_the_way_is_the_persons_to_look_at
 # DNWK63 (afb95 r10 L1) a merge is not read against its other parents
-kt '            names.extend(nul_names(&got));' \
-   '            names.extend(nul_names(&got).into_iter().filter(|n| n.is_empty()));' \
+kt '                if !same {' '                if !same && p.is_empty() {' \
    a_settings_file_on_the_way_is_the_persons_to_look_at
 # DNWK64 (§2) a copy of a registered repository that is gone goes the other way
 kf '    base_of(cwd).is_some_and(|(_, author)| !crate::repos::is_repo_copy(&author))' \
@@ -342,17 +341,34 @@ kc '        if self.rolling || self.aside(id) || self.db.writer(id)?.as_deref() 
 kc '                if own || !there {' '                if own || (!there && t.is_empty()) {' \
    a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
 # DNWK68 (§2) a seat that may not work the flow may bring all the same
-kk $'        if self.call.may(seat) != Some(true) {\n            return Ok(Vec::new());\n        }' \
-   $'        if seat.is_empty() {\n            return Ok(Vec::new());\n        }' \
+kk '            Some(false) => Ok(Some(Vec::new())),' \
+   '            Some(false) => brings(&self.db, seat, &self.folders(seat)?).map(Some),' \
    a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
 # DNWK69 (§2) task_read gives the heads of the seat's other tasks, none of this one
-kr '        let here = all.iter().filter(|b| b.item == item.id);' \
-   '        let here = all.iter().filter(|b| b.item != item.id);' \
+kr '        let here = all.iter().flatten().filter(|b| b.item == item.id);' \
+   '        let here = all.iter().flatten().filter(|b| b.item != item.id);' \
    a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
 # DNWK70 (§3) a letter names what is no head
 kd '        for h in more.bring.iter().filter(full).take(BRING_SAID) {' \
    '        for h in more.bring.iter().filter(|h| full(h) || true).take(BRING_SAID) {' \
    a_letter_names_the_heads_to_bring_in
+# DNWK82 (afb95 on b6d2093fd L2) a settings file the seat had at its claim stops the work
+kt '                    Some(h) if loads_as_settings(&p) => same_in(dir, hooks, h, merge, &p)?,' \
+   '                    Some(h) if p.is_empty() => same_in(dir, hooks, h, merge, &p)?,' \
+   a_settings_file_the_seat_has_already_stops_nothing
+# DNWK83 one that is another text in the merge is taken as the same
+kt '    Ok(of(a)? == of(b)?)' '    Ok(of(a)?.is_empty() == of(b)?.is_empty())' \
+   a_settings_file_the_seat_has_already_stops_nothing
+# DNWK84 (afb95 N1) whether the seat may was not read: said to be nothing to bring
+kk '            None => Ok(None),' '            None => Ok(Some(Vec::new())),' \
+   a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
+# DNWK85 (aeb5c on b6d2093fd L3) a folder that is gone is said not to be read
+ks '        if !m.lit {' '        if !m.lit || review["lit"] != true {' \
+   work_that_is_never_merged_here_is_said_so
+# DNWK86 (aeb5c on b6d2093fd L4) a seat with no copy is not called to look back
+kc '        mine.retain(|m| matches!(m.ask, Ask::After(..)));' \
+   '        mine.retain(|m| m.item.is_empty());' \
+   a_seat_with_no_copy_looks_back_on_what_it_handed_in
 # DNWK71 (§6) a seat with no copy of its own is called to write
 kc '    let picked = if folders.no_copy && mine.iter().any(to_write) {' \
    '    let picked = if folders.no_copy && mine.is_empty() && mine.iter().any(to_write) {' \

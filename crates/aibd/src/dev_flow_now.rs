@@ -342,7 +342,9 @@ pub fn judge(
         Ask::After(..) | Ask::Rest => false,
     };
     let picked = if folders.no_copy && mine.iter().any(to_write) {
-        Err(Waits::Person(Why::NoCopy))
+        // aeb5c on b6d2093fd L4: first what is left to do on what it handed in
+        mine.retain(|m| matches!(m.ask, Ask::After(..)));
+        pick(&mine, on, &[]).map_err(|_| Waits::Person(Why::NoCopy))
     } else {
         pick(&mine, on, &review)
     };
@@ -672,8 +674,8 @@ impl<'a> Project<'a> {
             for t in self.under(&p.needs) {
                 let s = spot_of(self.db, self.snap, t)?;
                 let own = self.done_by(t)?.is_none_or(|(by, _)| by == seat);
-                let there = s.kind.as_deref() == Some(LOOKBACK)
-                    && self.there_for(seat, t, &s)?.is_none();
+                let walked = s.kind.as_deref() == Some(LOOKBACK);
+                let there = walked && self.there_for(seat, t, &s)?.is_none();
                 if own || !there {
                     continue;
                 }

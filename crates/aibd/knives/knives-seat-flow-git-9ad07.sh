@@ -76,8 +76,8 @@ ck '    if !full_sha(claim) || !full_sha(done) {' \
 # DSG17 (§7 8, R25) the author's repository is counted in whatever its settings (a filter in its
 # config): repo_safe left out of names_between (two lines with $'…', repo_safe's line is in
 # three functions: verified by hand)
-ck $'    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    names_brought(base_dir, hooks, done, &[claim], false).map_err(CannotCheck::Git)' \
-   $'    let _ = repo_safe(base_dir);\n    names_brought(base_dir, hooks, done, &[claim], false).map_err(CannotCheck::Git)' \
+ck $'    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    names_brought(base_dir, hooks, done, &[claim], None).map_err(CannotCheck::Git)' \
+   $'    let _ = repo_safe(base_dir);\n    names_brought(base_dir, hooks, done, &[claim], None).map_err(CannotCheck::Git)' \
    what_cannot_be_checked_says_why_and_lists_nothing
 # DSG18 (§7 11, R34) git runs in the seat's folder on a hand-in, as plain git would: a program the
 # seat set in its own copy's settings (core.fsmonitor) runs

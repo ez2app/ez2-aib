@@ -497,10 +497,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok([why, mine, others, only({ nobody: no.nobody })].every((x) => x.startsWith(Z.m_no) && x.endsWith(Z.m_then)), 'reason: devflow_merge_not_said_or_no_next_step');
       ok(mine.includes(Z.m_rewritten) && !mine.includes(Z.m_rewritten_other) && others.includes(Z.m_rewritten_other) && !others.includes(Z.m_rewritten), 'reason: devflow_merge_wrong_ai_called');
       ok(says('nothing_to_merge') === Z.m_nothing && says('nothing_to_merge', { recorded: false }).includes(Z.m_unkept), 'reason: devflow_merge_still_not_kept_not_said');
-      px.more = more(false); px.more.review.not_here = true; await px.loadProg();
+      await new Promise((res) => setImmediate(res)); px.more = more(false); px.more.review.not_here = true; await px.loadProg();
       ok(shown().includes(Z.m_not_here), 'reason: devflow_merge_never_here_not_shown');
       // r10b:按之前就說。等哪一項審過(點了打開它的單子)、沒人認的提交 ⇒ 不亮合回;只有沒記錄的 ⇒ 照亮,旁邊先說
-      const lit = async (brings) => { px.more = more(true); if (brings) px.more.review.brings = brings; await px.loadProg(); return btns().some((x) => x.textContent === Z.m_merge); };
+      const lit = async (brings) => { await new Promise((res) => setImmediate(res)); px.more = more(true); if (brings) px.more.review.brings = brings; await px.loadProg(); return btns().some((x) => x.textContent === Z.m_merge); };
       ok(!(await lit({ items: [{ item: 'dfi_1', n: 1 }, { item: 'dfi_gone', n: 1 }], nobody: [], rewritten: [], unmarked: { n: 0, commits: [] } })) && shown().includes('等「小提示 <i>」審過') && shown().includes(Z.m_waits_other) && !/dfi_gone/.test(shown()), 'reason: devflow_merge_wait_not_said_before_the_press');
       ok(btns().some((x) => x.textContent === '等「小提示 <i>」審過'), 'reason: devflow_merge_wait_not_opened_from_here');
       ok(!(await lit({ items: [], nobody: [{ seat: 'seat_zz', n: 3 }], rewritten: [] })) && !shown().includes('seat_zz') && shown().includes(Z.m_loose.replace('{n}', '3')), 'reason: devflow_merge_lit_with_work_of_no_task');

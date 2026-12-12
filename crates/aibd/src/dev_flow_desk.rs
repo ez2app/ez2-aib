@@ -225,6 +225,11 @@ struct More {
 /// How many heads a letter names; `task_read` gives them all.
 const BRING_SAID: usize = 10;
 
+/// The call is to write: others' work may have to come in first.
+fn to_write(k: &CallKey) -> bool {
+    matches!(k.act.as_str(), DO_DONE | DO_REPORT)
+}
+
 /// The letter of a call; none: an id or the cell's key is not a note's shape.
 fn letter(k: &CallKey, more: &More) -> Option<String> {
     let cell = more.cell.as_str();
@@ -454,7 +459,11 @@ impl Desk {
             words,
             back: if writer { self.back_of(&k.item)? } else { None },
             letters,
-            bring: self.heads_for(seat, k, &self.folders(seat)?)?,
+            bring: if to_write(k) {
+                self.heads_for(seat, k, &self.folders(seat)?)?
+            } else {
+                Vec::new()
+            },
             early: self.early_for(k)?,
         }))
     }
@@ -618,12 +627,13 @@ impl Desk {
     }
 
     /// What `seat` may bring into its own copy now ([`brings`]); nothing for a seat that may not
-    /// work the flow (the plugin off, put away, its mode) or of which that is not read.
-    pub fn brings(&self, seat: &str) -> aib_store::Result<Vec<Bring>> {
-        if self.call.may(seat) != Some(true) {
-            return Ok(Vec::new());
+    /// work the flow (the plugin off, put away, its mode); none: whether it may was not read.
+    pub fn brings(&self, seat: &str) -> aib_store::Result<Option<Vec<Bring>>> {
+        match self.call.may(seat) {
+            Some(true) => brings(&self.db, seat, &self.folders(seat)?).map(Some),
+            Some(false) => Ok(Some(Vec::new())),
+            None => Ok(None),
         }
-        brings(&self.db, seat, &self.folders(seat)?)
     }
 
     /// The heads of [`brings`] for the call `k`, when it is to write.
@@ -633,11 +643,13 @@ impl Desk {
         k: &CallKey,
         folders: &Folders,
     ) -> aib_store::Result<Vec<String>> {
-        if !matches!(k.act.as_str(), DO_DONE | DO_REPORT) {
+        if !to_write(k) {
             return Ok(Vec::new());
         }
         let all = brings(&self.db, seat, folders)?.into_iter();
-        Ok(all.filter(|b| b.item == k.item).map(|b| b.head).collect())
+        // with no head at its claim it cannot be fetched: task_read says so
+        let here = all.filter(|b| b.item == k.item && b.claim.is_some());
+        Ok(here.map(|b| b.head).collect())
     }
 
     /// [`Desk::view`]'s answer for what was judged.
@@ -718,7 +730,7 @@ mod tests {
         more.bring = vec![head; BRING_SAID + 1];
         let text = letter(&key(DO_DONE, None), &more).expect("a letter");
         assert_eq!(text.matches("do=fetch").count(), BRING_SAID);
-        assert!(text.contains("其餘看 task_read"), "reason: the_rest_left_out");
+        assert!(text.contains("其餘看 task_read"), "reason: the_rest_lost");
     }
 
     fn said(status: StatusCode) -> Response {
