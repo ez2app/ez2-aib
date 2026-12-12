@@ -8,23 +8,25 @@
 //! |---|---|
 //! | `accept`, `guard` | the step a running item stands at |
 //! | `agree` | a proposal estimated and not taken |
-//! | [`aib_store::flow::WAIT_KINDS`] | a row of `waits`, open |
+//! | [`aib_store::flow::WAIT_KINDS`] | a row of `waits`, open; of a kind not among them `answer` |
 //! | [`Why`]'s words | [`Project::for_person`], the judgement the seats are called by |
-//! | `space` | an item's last resource mark, once only the person looks again |
-//! | `custom_proposal` | a cell proposed by a seat named on an item of the project |
-//! | `draft`, `summary` | the last draft not confirmed; the last summary not begun with |
+//! | `space` | an item's last resource mark, of the cell it is in, once the person alone looks |
+//! | `custom_proposal` | a cell proposed by a seat: in the one project [`home`] says |
+//! | `draft` | the last one not confirmed, no step taken after it was made |
+//! | `summary` | the last one not begun with, no step taken at all |
 //!
 //! **No folder and no git is read**: which folder a seat's copy came off is what aibd wrote when it
-//! opened the seat; a seat that has no copy, or whose work can never be merged here, is written
-//! nowhere and so is not listed (r3b L4). A cleanup list is none of these: the person asks for it
-//! and answers it in one go. A breakdown is none either: the work goes on without a press on it,
-//! and a 怎麼試 not confirmed is asked for where the item is claimed. What cannot be read is the
-//! kind's name, never 0 (R25).
+//! opened the seat. Work of a seat it wrote too little of, or whose copy is gone, is listed as
+//! `merge` though it may never be: the item's own card, which reads the folder, is right. A
+//! cleanup list is none of these: the person asks for it and answers it in one go. A breakdown is
+//! none either: the work goes on without a press on it. What cannot be read is the kind's name,
+//! never 0 (R25).
 
 use crate::dev_flow_board::{Row, STATE_CANCELLED, STATE_RUNNING};
 use crate::dev_flow_folder::Not;
 use crate::dev_flow_now::{Project, Why};
 use crate::dev_flow_rulebook::names_cell;
+use crate::dev_flow_steps::CLAIM;
 use aib_store::flow::{FlowDb, ItemRow, ProjectRow, Role, Snapshot, TicketKind, TicketRow};
 use aib_store::flow::{ProposalRow, StepRow, MARK_ASKED};
 use aib_store::{Store, StoreError};
@@ -184,14 +186,10 @@ pub(crate) fn of_project(
         if of.is_some_and(|s| s.is_none_or(|s| s == STATE_CANCELLED)) {
             continue;
         }
-        let Some(kind) = aib_store::flow::WAIT_KINDS
-            .into_iter()
-            .find(|k| *k == w.kind)
-        else {
-            continue;
-        };
+        let mut kinds = aib_store::flow::WAIT_KINDS.into_iter();
+        let kind = kinds.find(|k| *k == w.kind);
         out.push(Waiting {
-            kind,
+            kind: kind.unwrap_or(Why::Answer.as_str()),
             station: AT_DEV,
             item: w.item,
             id: Some(w.id),
@@ -204,18 +202,19 @@ pub(crate) fn of_project(
     }
     for i in rows.iter().filter(|r| r.task && r.state == STATE_RUNNING) {
         let mark = db.last_mark(&i.item.id).map_err(unread(SPACE))?;
-        if let Some(m) = mark.filter(|m| m.state == MARK_ASKED) {
+        let Some(m) = mark.filter(|m| m.state == MARK_ASKED) else {
+            continue;
+        };
+        // of a cell it left it is no more: the rule the seats are called by
+        let step = db.last_step(&i.item.id).map_err(unread(SPACE))?;
+        if step.map_or(CLAIM.to_owned(), |s| s.to_cell) == m.from_cell {
             out.push(one(SPACE, AT_DEV, &i.item.id, Some(m.at)));
         }
     }
     let ours: HashSet<&str> = rows.iter().map(|r| r.item.id.as_str()).collect();
     for q in db.proposals_open().map_err(unread(CUSTOM))? {
-        let mut here = false;
-        for role in Role::ALL {
-            let of = db.items_of_seat(&q.seat, role).map_err(unread(CUSTOM))?;
-            here |= of.iter().any(|i| ours.contains(i.as_str()));
-        }
-        if here {
+        let of = home(r, &q.seat).map_err(unread(CUSTOM))?;
+        if of.is_some_and(|i| ours.contains(i.as_str())) {
             out.push(Waiting {
                 kind: CUSTOM,
                 station: AT_RULES,
@@ -229,7 +228,19 @@ pub(crate) fn of_project(
     Ok(out)
 }
 
-/// The last draft while it is not confirmed, and the last summary while nobody began with it.
+/// The item a seat's proposal is listed with, so that it waits in one project alone: of those it
+/// is named on, done or not, the one that moved last; none moved, the one it was named on last.
+fn home(r: &Reads<'_>, seat: &str) -> aib_store::Result<Option<String>> {
+    let mut named = Vec::new();
+    for role in Role::ALL {
+        named.extend(r.db.items_of_seat(seat, role)?);
+    }
+    let moved = |id: &String| r.snap.moves.iter().rposition(|m| m.item == *id);
+    Ok(named.into_iter().max_by_key(moved))
+}
+
+/// The last draft while it is not confirmed and no step was taken after it, and the last summary
+/// while nobody began with it and no work is begun.
 fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> {
     let mut out = Vec::new();
     let mut add = |kind, station, id, since| {
@@ -242,7 +253,9 @@ fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> 
         });
     };
     let last = db.drafts(&p.id).map_err(unread(DRAFT))?.pop();
-    if let Some(d) = last.filter(|d| d.lock.is_none()) {
+    let moved = db.last_step_at(&p.id).map_err(unread(DRAFT))?;
+    let passed = |at: &str| moved.as_deref().is_some_and(|m| m > at);
+    if let Some(d) = last.filter(|d| d.lock.is_none() && !passed(&d.made_at)) {
         add(DRAFT, AT_DRAFT, d.id, d.made_at);
     }
     let Some(mut v) = db.summary_view(&p.id).map_err(unread(SUMMARY))? else {
@@ -250,8 +263,7 @@ fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> 
     };
     if let Some(s) = v.summaries.pop() {
         // work begun without the press is begun all the same
-        let begun = db.last_step_at(&p.id).map_err(unread(SUMMARY))?.is_some();
-        if !begun && v.goes.iter().all(|g| g.summary != s.id) {
+        if moved.is_none() && v.goes.iter().all(|g| g.summary != s.id) {
             add(SUMMARY, AT_TEAM, s.id, s.at);
         }
     }

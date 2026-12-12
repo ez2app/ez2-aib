@@ -113,8 +113,8 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
 kw 'mark.filter(|m| m.state == MARK_ASKED)' 'mark.filter(|m| m.state == MARK_ASKED || m.need > 0)' \
    what_has_a_row_of_its_own_is_listed_from_that_row
 # WTK7 a writer with no copy off a seat's folder is said to be merged by a press
-kn '                Err(not) => not == Not::Another,' \
-   '                Err(not) => not == Not::Another && k.owner.is_empty(),' \
+kn '        (Err(not), _) => not == Not::Another,' \
+   '        (Err(not), _) => not == Not::Another && by.is_empty(),' \
    work_that_cannot_be_merged_here_is_not_said_to_be_merged
 # WTK8 a project all done is under 完成 though something waits
 kb '    } else if waiting > 0 {' '    } else if waiting > 0 && !all_done {' \
@@ -131,11 +131,65 @@ kb '    let at = if [STATION_DEV, STATION_DONE].contains(&now) {' \
 # WTK11 an item made by hand with no draft is opened at an empty talk
 kw '        None if items => AT_SPLIT,' '        None if items => AT_TALK,' \
    a_project_is_opened_where_it_stands
+# WTK12 a task given to another is said to be put aside
+kn '                let why = if aside { Why::Aside } else { Why::TakeOff };' \
+   '                let why = if aside { Why::Aside } else { Why::Answer };' \
+   a_task_given_to_another_is_asked_for_while_it_holds_its_first
+# WTK13 needs that go round are not said
+kn '                return Ok(vec![(Why::Round, p.item.clone())]);' \
+   '                return Ok(Vec::new());' \
+   needs_that_can_never_be_met_are_the_persons
+# WTK14 a 合回 that is never lit is asked for
+kn '        let never = !lit || apart || self.folders.away.contains(&by);' \
+   '        let never = apart || self.folders.away.contains(&by);' \
+   work_nobody_is_called_to_review_is_not_asked_to_be_merged
+# WTK15 what is merged into another folder is not said
+kn '                if passed && apart_of(&came_off(&by)?, &came_off(seat)?) {' \
+   '                if passed && t.is_empty() && apart_of(&came_off(&by)?, &came_off(seat)?) {' \
+   work_merged_into_another_folder_is_listed_as_the_seat_is_told
+# WTK16 what a seat is told to wait for is not listed
+kn '                    out.push((why, t.clone()));' \
+   '                    out.extend((!t.is_empty()).then_some((why, t.clone())).filter(|w| w.0 == Why::Empty));' \
+   work_nobody_is_called_to_review_is_not_asked_to_be_merged
+# WTK17 a summary waits though the work is begun
+kw 'if moved.is_none() && v.goes' \
+   'if v.goes' \
+   a_summary_waits_until_the_work_is_begun
+# WTK18 a draft the work went on without waits for good
+kw 'is_some_and(|m| m > at)' \
+   'is_some_and(|m| m > at && at.is_empty())' \
+   a_draft_waits_until_the_work_goes_on_without_it
+# WTK19 a project not begun asks for every writer
+kn 'nobodys.filter(|_| begun && !named)' \
+   'nobodys.filter(|_| (begun || !named) && !named)' \
+   work_nobody_writes_is_asked_for_once_the_project_is_begun
+# WTK20 work nobody writes stands still unsaid
+kn 'nobodys.filter(|_| begun && !named)' \
+   'nobodys.filter(|_| begun && named)' \
+   work_nobody_writes_is_asked_for_once_the_project_is_begun
+# WTK21 a question of a later kind is said as another thing
+kw 'kind.unwrap_or(Why::Answer.as_str())' \
+   'kind.unwrap_or(AGREE)' \
+   what_has_a_row_of_its_own_is_listed_from_that_row
+# WTK22 a disk mark of a cell the task left is the person
+kw '|s| s.to_cell) == m.from_cell {' \
+   '|s| s.to_cell) == m.from_cell || m.need > 0 {' \
+   what_has_a_row_of_its_own_is_listed_from_that_row
+# WTK23 a proposal waits where the seat worked first
+kw 'named.into_iter().max_by_key(moved)' \
+   'named.into_iter().min_by_key(moved)' \
+   a_proposal_of_a_seat_in_two_projects_waits_in_one
+# WTK24 the person is not asked at their own review
+kn '                    out.insert((Why::Answer, id.clone()));' \
+   '                    out.insert((Why::Empty, id.clone()));' \
+   the_persons_own_review_is_listed_when_the_work_is_there
 
 # ---- the six stations (dev-flow-shell.js, ws-static.test.cjs shell_*) ----
 kv() { python3 -I scripts/knife.py apps/web/dist/dev-flow-shell.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# SHK8 a question with no item has a button that does nothing
+kv ' && (w.item || !GO[w.kind].here)' ''
 # SHK1 what waits for the person stays folded
 kv '      if (S.got) openWaits();' '      if (false) openWaits();'
 # SHK2 a fold the person closed springs open at every read

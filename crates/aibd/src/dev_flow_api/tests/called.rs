@@ -81,7 +81,7 @@ impl Here {
         looked(&self.steps, Some(seat), &body, s)
     }
 
-    fn on(&self, seat: &str) -> Vec<CallKey> {
+    pub(super) fn on(&self, seat: &str) -> Vec<CallKey> {
         let on = self.db.calls_on(seat).expect("calls");
         on.into_iter().map(|c| c.key).collect()
     }
@@ -1583,7 +1583,7 @@ fn a_seats_mode_never_changes() {
 }
 
 /// A small item `name` with a task of each of `writers`, two seats (B, D) reviewing each.
-fn read_by_two(h: &Here, name: &str, writers: &[&str]) -> Vec<String> {
+pub(super) fn read_by_two(h: &Here, name: &str, writers: &[&str]) -> Vec<String> {
     let (_, tasks) = h.minor(name, writers);
     for t in &tasks {
         ok(h.page(&assign(t, "review", D, &format!("rd-{t}"))));
@@ -1592,7 +1592,7 @@ fn read_by_two(h: &Here, name: &str, writers: &[&str]) -> Vec<String> {
 }
 
 /// `seat` claims `t` and hands it in.
-fn hands_in(h: &Here, seat: &str, t: &str) {
+pub(super) fn hands_in(h: &Here, seat: &str, t: &str) {
     ok(h.seat(seat, &file(t, "claim", "mine", &format!("c-{t}"))));
     ok(h.seat(seat, &file(t, "done", DONE_TEXT, &format!("d-{t}"))));
 }
@@ -1602,7 +1602,7 @@ fn called_to_review(h: &Here, seat: &str, t: &str) -> bool {
     on.iter().any(|k| k.act == DO_REVIEW && k.item == t)
 }
 
-fn put(h: &Here, msgs: &MessageDb, act: &str, t: &str, key: &str) {
+pub(super) fn put(h: &Here, msgs: &MessageDb, act: &str, t: &str, key: &str) {
     let rev = tree_rev_of(h, &h.project());
     let body = json!({ "type": act, "item": t, "tree_rev": rev, "idem_key": key });
     ok(h.split(msgs, &body));
@@ -1787,14 +1787,14 @@ fn a_small_item_is_done_without_what_is_put_aside() {
 }
 
 /// The small item `t` is under.
-fn above(h: &Here, t: &str) -> String {
+pub(super) fn above(h: &Here, t: &str) -> String {
     let item = h.db.item(t).expect("read").expect("item");
     item.parent.expect("reason: no_small_item")
 }
 
 /// The small item `minor` follows a rulebook of its own: 快速通道's cells and `cell`, after the
 /// cell `after`. With work in it already, what that puts before the work is confirmed.
-fn follows_with(h: &Here, minor: &str, after: &str, cell: Value) {
+pub(super) fn follows_with(h: &Here, minor: &str, after: &str, cell: Value) {
     let mut cells = h.cells();
     cells.remove(place(&cells, "review_plan"));
     let at = place(&cells, after) + 1;
@@ -1951,7 +1951,7 @@ fn a_look_back_names_nothing_put_aside() {
 }
 
 /// [`two_writers`], C's Xigua handed in at [`HEAD_2`], passed and merged.
-fn xigua_merged() -> (Here, String, String) {
+pub(super) fn xigua_merged() -> (Here, String, String) {
     let (h, _, x1, y) = two_writers();
     h.repo.own_at(C, HEAD_2);
     hands_in(&h, C, &x1);

@@ -290,8 +290,8 @@ ky '             SELECT i.id FROM items i JOIN out ON i.parent = out.id)' \
    a_look_back_names_nothing_put_aside
 
 # DNWK48 (做法 r6 §2) the person is told to press a 合回 that never works
-kc '        if apart || self.folders.away.contains(&by) {' \
-   '        if apart || (self.folders.away.contains(&by) && by.is_empty()) {' \
+kc '        let never = !lit || apart || self.folders.away.contains(&by);' \
+   '        let never = !lit || apart || (self.folders.away.contains(&by) && by.is_empty());' \
    work_that_is_never_merged_here_is_said_so
 # DNWK49 a seat's folder not read is taken as never merged here
 kk '            if self.call.mergeable(&s) == Some(false) {' \

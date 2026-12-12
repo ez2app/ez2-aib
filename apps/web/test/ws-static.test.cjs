@@ -9497,6 +9497,11 @@ const shortcutChecks = (async () => {
     li[0].querySelector('button').click();
     const here = c.told.find((e) => e.type === 'dfw:here');
     ok(here && here.detail.item === 'i1' && here.detail.what === 'accept', 'reason: shell_leads_nowhere');
+    // 這一版不認得的題目沒有項目:照樣列出來,不給按了沒反應的鈕
+    c.say.waiting = [w('answer', null, 'dfy_9')]; c.say.n = { dev: 1 };
+    c.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    const q = c.$('dfShWaits').childNodes;
+    ok(q.length === 1 && q[0].textContent.includes(W.k_answer) && !q[0].querySelector('button'), 'reason: shell_button_that_does_nothing');
     // 真人收起來:同樣的事再讀到不彈開;有新的才開;做完又來一次算新的
     c.head('wait').click(); ok(!c.open('wait'), 'reason: shell_fold_dead');
     c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); c.fire('dfw:event', 'data: {"type":"dev_flow.wait.made"}');

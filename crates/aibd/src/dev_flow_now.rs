@@ -27,11 +27,12 @@ use crate::dev_flow_folder::Not;
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{
     merge_state, settled, spot_of, writer_of_done, Spot, CLAIM, CODE, LOOKBACK, PLAN, REVIEW,
-    REVIEW_PERSON, REVIEW_PLAN, REVIEW_SELF,
+    REVIEW_PLAN, REVIEW_SELF,
 };
 use crate::dev_flow_summary::TreeNow;
 use aib_store::flow::calls::CallKey;
-use aib_store::flow::custom::KIND_CUSTOM;
+use aib_store::flow::custom::{KIND_ASK, KIND_CUSTOM};
+use aib_store::flow::folders::FolderRow;
 use aib_store::flow::layers::Layers;
 use aib_store::flow::{
     needs_round, AfterMarkRow, FlowDb, ItemRow, Role, Snapshot, SplitView, TicketKind, WaitView,
@@ -68,11 +69,10 @@ pub enum Why {
     TakeOff,
     /// What another seat wrote is to be merged.
     Merge,
-    /// As [`Why::Merge`], and fewer seats review it than 合回 asks.
-    MergeReviewers,
     /// What another seat wrote is passed and 合回 can never take it here: take the 要先有 off, or
     /// have that seat write this one too. Also when it is merged into another folder than the one
-    /// this seat's copy comes off.
+    /// this seat's copy comes off, and when its rulebook has no 審成果 and it did not pass: nobody
+    /// is called to review it, so 合回 is never lit.
     MergeNotHere,
     /// The project moved to another folder than the one this seat's copy came off (r12c §4):
     /// another seat is to write it.
@@ -94,7 +94,6 @@ impl Why {
             Why::Reviewers => "assign_reviewers",
             Why::TakeOff => "take_off_writer",
             Why::Merge => "merge",
-            Why::MergeReviewers => "merge_needs_reviewers",
             Why::MergeNotHere => "merge_not_here",
             Why::OldFolder => "copy_off_old_folder",
             Why::NoCopy => "no_copy_of_its_own",
@@ -298,6 +297,29 @@ pub struct Folders {
     pub no_copy: bool,
     /// The projects worked in another folder than the one this seat's copy came off (r12c §4).
     pub old: HashSet<String>,
+}
+
+/// The seat whose folder a seat's copy came off, as aibd wrote it; `Not::Another`: none's (a
+/// shared folder, a registered repository), `Not::Unread`: too little was written.
+pub(crate) type CameOff<'a> = &'a dyn Fn(&str) -> aib_store::Result<Result<String, Not>>;
+
+/// Whether 合回 never takes what `by` wrote into the folder `kept` for the project (none: none is
+/// said). Of a seat aibd wrote too little of, nothing is said (afb95 on 91bba8274 L1).
+fn never_here(
+    by: &str,
+    kept: Option<&FolderRow>,
+    came_off: CameOff<'_>,
+) -> aib_store::Result<bool> {
+    Ok(match (came_off(by)?, kept) {
+        (Err(not), _) => not == Not::Another,
+        (Ok(of), Some(k)) => of != k.owner,
+        (Ok(_), None) => false,
+    })
+}
+
+/// Whether two copies came off two folders, both read.
+fn apart_of(a: &Result<String, Not>, b: &Result<String, Not>) -> bool {
+    matches!((a, b), (Ok(a), Ok(b)) if a != b)
 }
 
 /// What `seat` is called to now; `on` what it is called to so far. Anything not read is the error,
@@ -808,52 +830,44 @@ impl<'a> Project<'a> {
         if by == seat {
             return Ok(None);
         }
-        let reviewers = self.review_waits(id, crate::dev_flow_steps::REVIEWS_NEEDED)?;
         let lit = merge_state(self.db, id, None)?.lit;
         if s.reviewed && !lit {
-            return Ok(Some(reviewers));
+            let need = crate::dev_flow_steps::REVIEWS_NEEDED;
+            return Ok(Some(self.review_waits(id, need)?));
         }
         let apart = self.folders.apart.contains(&by);
         if !apart && self.merged_after(id, &at) {
             return Ok(None);
         }
-        if apart || self.folders.away.contains(&by) {
-            return Ok(Some(Waits::Person(Why::MergeNotHere)));
-        }
-        // 合回 itself is lit by enough reviews, whatever the rulebook
-        let few = matches!(reviewers, Waits::Person(_)) && !lit;
-        let why = if few { Why::MergeReviewers } else { Why::Merge };
+        // with no 審成果 nobody is called to review it, and 合回 is lit by reviews alone
+        let never = !lit || apart || self.folders.away.contains(&by);
+        let why = if never { Why::MergeNotHere } else { Why::Merge };
         Ok(Some(Waits::Person(why)))
     }
 
     /// What the person is to do about the tasks, each with the item it is done on (3.3.5 r3 M2).
     /// A step held by a question of 等你 or for the disk is not among it: those have rows of
-    /// their own. `came_off`: the seat whose folder a seat's copy came off, as aibd wrote it. One
-    /// that has no copy off a seat (a shared folder, a registered repository) is never merged
-    /// here; of one aibd wrote too little of, nothing is said (afb95 on 91bba8274 L1).
+    /// their own. A seat told to wait for the person finds here what for (aeb5c on 91bba8274 M1).
+    /// Once the project is begun, a task nobody is named to write is the person's though nobody
+    /// waits for it, the first of them alone (18992 on 91bba8274 M1).
     pub(crate) fn for_person(
         &self,
-        came_off: &dyn Fn(&str) -> aib_store::Result<Result<String, Not>>,
+        came_off: CameOff<'_>,
     ) -> aib_store::Result<Vec<(Why, String)>> {
         let mut out: BTreeSet<(Why, String)> = BTreeSet::new();
         if self.rolling {
             return Ok(Vec::new());
         }
         let kept = self.db.project_folder(&self.view.project.id)?;
-        let elsewhere = |seat: &str| -> aib_store::Result<bool> {
-            let Some(k) = kept.as_ref() else {
-                return Ok(false);
-            };
-            Ok(match came_off(seat)? {
-                Ok(of) => of != k.owner,
-                Err(not) => not == Not::Another,
-            })
-        };
+        let kept = kept.as_ref();
+        let mut begun = false;
+        let mut nobodys: Option<&String> = None;
         // a seat keeps its other claims waiting by a task the person took out of its hands
         let mut holds: Vec<(Why, &String, Vec<String>)> = Vec::new();
         let mut claims: HashSet<String> = HashSet::new();
         for id in self.tasks() {
             let s = spot_of(self.db, self.snap, id)?;
+            begun |= s.step.is_some();
             let kind = s.kind.as_deref().unwrap_or(CLAIM);
             let writer = self.db.writer(id)?;
             let aside = self.aside(id);
@@ -869,8 +883,11 @@ impl<'a> Project<'a> {
                 continue;
             }
             let to_write = in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
+            if to_write && writer.is_none() {
+                nobodys = nobodys.or(Some(id));
+            }
             let off = match writer.as_deref() {
-                Some(w) if to_write => elsewhere(w)?,
+                Some(w) if to_write && kept.is_some() => never_here(w, kept, came_off)?,
                 _ => false,
             };
             if off {
@@ -880,7 +897,7 @@ impl<'a> Project<'a> {
             match kind {
                 CLAIM => {
                     let Some(w) = writer else { continue };
-                    out.extend(self.needs_of(&w, id)?);
+                    out.extend(self.needs_of(&w, id, (kept, came_off))?);
                     claims.insert(w);
                 }
                 REVIEW_PLAN => {
@@ -894,17 +911,22 @@ impl<'a> Project<'a> {
                         out.insert((why, id.clone()));
                     }
                     if let Some(by) = self.to_merge(id)? {
-                        let there = elsewhere(&by)?;
-                        let why = if there { Why::MergeNotHere } else { Why::Merge };
+                        let never = never_here(&by, kept, came_off)?;
+                        let why = if never { Why::MergeNotHere } else { Why::Merge };
                         out.insert((why, id.clone()));
                     }
                 }
-                // its 對 is the person's; the 問你 before an own cell is the board's `guard`
-                REVIEW_PERSON => {
+                // the writer is called; the 問你 before an own cell is the board's `guard`
+                PLAN | CODE | REVIEW_SELF | KIND_CUSTOM | KIND_ASK => {}
+                // 你審, its 對 the person's, and a cell this build does not know (R25), as `ask`
+                _ => {
                     out.insert((Why::Answer, id.clone()));
                 }
-                _ => {}
             }
+        }
+        let named = out.iter().any(|(why, _)| *why == Why::Writer);
+        if let Some(id) = nobodys.filter(|_| begun && !named) {
+            out.insert((Why::Writer, id.clone()));
         }
         for (why, id, named) in holds {
             if named.iter().any(|w| claims.contains(w)) {
@@ -915,8 +937,15 @@ impl<'a> Project<'a> {
     }
 
     /// What the person is to do before `seat` can claim `id`: the round, something to do under
-    /// what it needs, somebody to write or to review it.
-    fn needs_of(&self, seat: &str, id: &str) -> aib_store::Result<Vec<(Why, String)>> {
+    /// what it needs, somebody to write or to review it, its merge or what is done in place of one.
+    /// `from`: the folder kept for the project, and where the seats' copies came off.
+    fn needs_of(
+        &self,
+        seat: &str,
+        id: &str,
+        from: (Option<&FolderRow>, CameOff<'_>),
+    ) -> aib_store::Result<Vec<(Why, String)>> {
+        let (kept, came_off) = from;
         let up: Vec<&str> = self.up(id).iter().map(|i| i.id.as_str()).collect();
         let mut out = Vec::new();
         for p in self.view.prereqs.iter().filter(|p| p.active) {
@@ -936,12 +965,19 @@ impl<'a> Project<'a> {
                     if self.db.writer(t)?.is_none() {
                         out.push((Why::Writer, t.clone()));
                     }
-                } else if let Some(Waits::Person(why)) = self.there_for(seat, t, &s)? {
-                    // one thing to do, once: the merge itself is said by `to_merge`
-                    let few = matches!(why, Why::MergeReviewers | Why::Reviewers);
-                    if few {
-                        out.push((Why::Reviewers, t.clone()));
-                    }
+                    continue;
+                }
+                let by = self.done_by(t)?.map(|(by, _)| by).filter(|by| by != seat);
+                let Some(by) = by else { continue };
+                let waits = self.there_for(seat, t, &s)?;
+                // merged, or to be, into another folder than the one this seat's copy came off
+                let passed = matches!(waits, None | Some(Waits::Person(Why::Merge)));
+                if passed && apart_of(&came_off(&by)?, &came_off(seat)?) {
+                    out.push((Why::MergeNotHere, t.clone()));
+                } else if let Some(Waits::Person(why)) = waits {
+                    let never = why == Why::Merge && never_here(&by, kept, came_off)?;
+                    let why = if never { Why::MergeNotHere } else { why };
+                    out.push((why, t.clone()));
                 }
             }
         }
