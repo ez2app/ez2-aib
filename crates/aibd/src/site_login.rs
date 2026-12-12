@@ -637,26 +637,29 @@ pub async fn open(st: AppState, body: Value, by: String) -> Response {
     web::asked(&a, msg)
 }
 
-/// What the second send finds in the store.
-enum Found {
+/// Why the second send takes no token.
+#[derive(Debug, PartialEq)]
+enum NotTaken {
     /// the ticket is not answered yet: nothing taken
     Pending,
     /// nothing kept for this site and login: the link was given already
     Given,
-    Kept(Kept),
 }
 
 /// The token for this site and login, taken out unless the ticket is still `pending`.
-fn take_unless_pending(pending: bool, host_id: &str, code: &str, login: &str, now: u64) -> Found {
+fn take_unless_pending(
+    pending: bool,
+    host_id: &str,
+    code: &str,
+    login: &str,
+    now: u64,
+) -> Result<Kept, NotTaken> {
     // a ticket not answered yet is sent again later: the token stays (afb95 REVIEW L1)
     if pending {
-        return Found::Pending;
+        return Err(NotTaken::Pending);
     }
     // a second send of the same ticket finds nothing: the link is given once (afb95 C1)
-    match take(host_id, code, login, now) {
-        Some(k) => Found::Kept(k),
-        None => Found::Given,
-    }
+    take(host_id, code, login, now).ok_or(NotTaken::Given)
 }
 
 /// The owner has not answered `ticket` yet.
@@ -676,9 +679,9 @@ async fn finish(st: &AppState, req: &OpenRaw, ticket: &str, by: &str, now: u64) 
         &req.login,
         now,
     ) {
-        Found::Pending => return crate::repos::not_approved(),
-        Found::Given => return web::refuse("login_given"),
-        Found::Kept(k) => k,
+        Ok(k) => k,
+        Err(NotTaken::Pending) => return crate::repos::not_approved(),
+        Err(NotTaken::Given) => return web::refuse("login_given"),
     };
     let a = ask_of(&req.host_id, &k, by);
     let Some(der) = crate::owner_ok::approved_signed_for(ticket, &a) else {
@@ -1142,25 +1145,18 @@ mod tests {
     #[test]
     fn a_pending_ticket_leaves_the_token_kept() {
         keep(kept_one("wait1", 200), 100);
-        assert!(
-            matches!(
-                take_unless_pending(true, "z_t1", "abcd2345", "wait1", 150),
-                Found::Pending
-            ),
+        assert_eq!(
+            take_unless_pending(true, "z_t1", "abcd2345", "wait1", 150).err(),
+            Some(NotTaken::Pending),
             "reason: login_token_dropped_pending"
         );
         assert!(
-            matches!(
-                take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150),
-                Found::Kept(_)
-            ),
+            take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150).is_ok(),
             "reason: login_token_dropped_pending"
         );
-        assert!(
-            matches!(
-                take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150),
-                Found::Given
-            ),
+        assert_eq!(
+            take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150).err(),
+            Some(NotTaken::Given),
             "reason: login_cached"
         );
     }
