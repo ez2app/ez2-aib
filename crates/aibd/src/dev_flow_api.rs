@@ -7991,6 +7991,9 @@ mod tests {
         let mut cells = h.cells();
         cells[at]["exits"] = json!({ "fail": { "notify": true } });
         ok(h.page(&rb_edit(1, &cells, "n3")));
+        // 2.3.5 §3: a review's failure is followed, so one written is kept
+        ok(h.page(&rb_edit(2, &fails_to(h.cells(), REVIEW, PLAN), "n4")));
+        assert_eq!(h.latest(), 3, "reason: a_reviews_failure_not_kept");
     }
 
     /// 2.1 §1: 一般開發 reads as the five fixed cells and 審做法, 審成果(另一個 AI) in spec 10.1's
@@ -11100,5 +11103,295 @@ mod tests {
         assert_eq!(two["copied"], true, "reason: not_copied");
         let fast = h.listed(RULEBOOK_FAST);
         assert_eq!(fast["copied_from"], Value::Null, "reason: builtin_copied");
+    }
+
+    // ---- FLOW 2.3.5: where a review's failure sends the work (做法 r2 §4) ----
+
+    /// The 你審 cell of [`with_person`].
+    const PERSON_7: &str = "review_7";
+
+    /// `cells` with the failure of the cell `key` going to the cell `to`.
+    fn fails_to(mut cells: Vec<Value>, key: &str, to: &str) -> Vec<Value> {
+        let at = place(&cells, key);
+        cells[at]["exits"] = json!({ "fail": { "goto": to } });
+        cells
+    }
+
+    /// `cells` with no 審做法, and a 你審 ([`PERSON_7`]) in the place of 審成果, its failure going
+    /// to `to`.
+    fn with_person(mut cells: Vec<Value>, to: &str) -> Vec<Value> {
+        cells.remove(place(&cells, REVIEW_PLAN));
+        let at = place(&cells, REVIEW);
+        cells[at] = review_cell(PERSON_7, REVIEW_PERSON);
+        fails_to(cells, PERSON_7, to)
+    }
+
+    /// The person's 不對 in the 你審 cell.
+    fn not_ok_7(item: &str, key: &str) -> Value {
+        let mut b = accept(item, VERDICT_NOT_OK, key);
+        b["cell"] = json!(PERSON_7);
+        b
+    }
+
+    impl Here {
+        /// An item `A` writes, its project on 一般開發 with `cells` as version 2.
+        fn item_on(&self, review: &[&str], cells: &[Value]) -> String {
+            let item = self.item(&[A], review);
+            self.quiet_book(&self.project(), GENERAL);
+            ok(self.page(&rb_edit(1, cells, "book")));
+            item
+        }
+
+        /// `item` at the 你審 cell of [`with_person`]: claimed and handed in by `A`.
+        fn at_person(&self, to: &str) -> String {
+            let item = self.item_on(&[B], &with_person(self.cells(), to));
+            ok(self.seat(A, &file(&item, "claim", "mine", "c1")));
+            ok(self.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+            assert_eq!(self.cell(&item).as_deref(), Some(PERSON_7));
+            item
+        }
+
+        /// A plan `seat` files on `task` and `B` passes: the task is in 寫程式.
+        fn planned(&self, seat: &str, task: &str, key: &str) {
+            ok(self.seat(seat, &file(task, "claim", "mine", &format!("c-{key}"))));
+            assert_eq!(
+                self.cell(task).as_deref(),
+                Some(REVIEW_PLAN),
+                "reason: plan_not_reviewed {key}"
+            );
+            ok(self.seat(B, &file(task, "review", "a plan", &format!("p-{key}"))));
+            assert_eq!(self.cell(task).as_deref(), Some(CODE));
+        }
+
+        /// The text of the note sent under `key`.
+        fn note_text(&self, key: &str) -> String {
+            let sent = self.notes.sent.lock().expect("sent");
+            let one = sent.iter().find(|n| n.2 == key);
+            one.map(|n| n.1.clone()).unwrap_or_default()
+        }
+    }
+
+    /// 2.3.5 tests 1, 2: 審成果's failure written to 寫做法: a fail sends the work there, the
+    /// writer told once with the line and the ticket; the claim filed again is reviewed again
+    /// (審做法 not skipped), then 寫程式, and the done 審成果 again; the third time the same line
+    /// comes back the person is asked.
+    #[test]
+    fn a_reviews_written_failure_sends_the_work_back_to_the_plan() {
+        let h = here();
+        let item = h.item_on(&[B], &fails_to(h.cells(), REVIEW, PLAN));
+        for n in 1..=3 {
+            h.planned(A, &item, &format!("r{n}"));
+            ok(h.seat(A, &file(&item, "done", DONE_TEXT, &format!("d{n}"))));
+            assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+            let v = ok(h.seat(B, &fail(&item, &format!("f{n}"))));
+            assert_eq!(
+                h.cell(&item).as_deref(),
+                Some(PLAN),
+                "reason: written_failure_not_followed {n}"
+            );
+            let review = text(&v["ticket"]["id"]);
+            assert_eq!(
+                h.notes.to(BACK_KEY_PREFIX).len(),
+                n,
+                "reason: writer_not_told"
+            );
+            let words = h.note_text(&format!("{BACK_KEY_PREFIX}{review}"));
+            assert!(
+                words.contains("第 1 條") && words.contains(&review),
+                "{words}"
+            );
+            let step = h.db.last_step(&item).expect("step").expect("a step");
+            assert!(
+                step.prompt.contains("第 1 條") && step.prompt.contains(&review),
+                "reason: lines_not_in_the_words {}",
+                step.prompt
+            );
+            assert!(!h.lit(&item));
+            let r = h.seat(A, &file(&item, "done", "no plan", &format!("x{n}")));
+            assert_eq!(code(&r).1, "wrong_cell", "reason: handed_in_with_no_plan");
+        }
+        let ev = h
+            .store
+            .events_of(&crate::dev_flow::aggregate_of("dfp_1"), 0, 500)
+            .expect("events");
+        let ask = aib_core::flowrec::event::ASK;
+        let asks = ev.iter().filter(|e| e.event_type == ask).count();
+        assert_eq!(asks, 1, "reason: not_asked_the_third_time");
+    }
+
+    /// 2.3.5 tests 3, 9, 10 (aeb5c M1): 不對 in a 你審 whose failure is written to 寫做法 sends
+    /// the work there and the note says so; that done is accepted no more. The note lost and the
+    /// rulebook changed since: sent again once, with the cell the work went to, not the one the
+    /// rulebook gives now.
+    #[test]
+    fn a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell() {
+        let h = here();
+        let item = h.at_person(PLAN);
+        let v = ok(h.page(&not_ok_7(&item, "n1")));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(PLAN),
+            "reason: person_failure_not_followed"
+        );
+        let note = h.told().expect("reason: no_note_left");
+        assert_eq!(note.seat, A);
+        assert!(
+            note.text.contains("退回寫做法"),
+            "reason: another_cell_named {}",
+            note.text
+        );
+        let mut body = accept(&item, VERDICT_OK, "o1");
+        body["cell"] = json!(PERSON_7);
+        assert_eq!(code(&h.page(&body)).1, "done_sent_back");
+        // the note above never went; the rulebook now says 寫程式
+        ok(h.page(&rb_edit(2, &fails_to(h.cells(), PERSON_7, CODE), "b2")));
+        let steps = h.machine(None);
+        steps.made_again();
+        steps.made_again();
+        let key = format!("{SENDBACK_KEY_PREFIX}{}", text(&v["ticket"]["id"]));
+        assert_eq!(h.notes.to(&key), [A], "reason: lost_note_not_sent_once");
+        let words = h.note_text(&key);
+        assert!(
+            words.contains("退回寫做法"),
+            "reason: named_from_the_rulebook_now {words}"
+        );
+    }
+
+    /// 2.3.5 test 9: the writer archived when 不對 sends its work to 寫做法: the writer named
+    /// after it gets the note.
+    #[test]
+    fn a_plan_sent_back_reaches_the_writer_named_after() {
+        let h = here();
+        let item = h.at_person(PLAN);
+        let gone = h
+            .store
+            .archive_seat(A, "ev_gone_a".to_owned(), AT.to_owned(), "test")
+            .expect("archive");
+        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        ok(h.page(&not_ok_7(&item, "n1")));
+        assert!(h.told().is_none(), "reason: note_to_an_archived_seat");
+        ok(h.page(&assign(&item, "write", D, "wd")));
+        let note = h.told().expect("reason: new_writer_not_told");
+        assert_eq!(note.seat, D);
+        assert!(note.text.contains("退回寫做法"), "{}", note.text);
+    }
+
+    /// 2.3.5 test 4: 不對 in 回頭看 goes to 寫程式 whatever 審成果's failure says; the done the
+    /// person sent back lights 合回 no more, its two passes or not.
+    #[test]
+    fn a_not_ok_in_the_lookback_goes_to_the_code() {
+        let h = here();
+        let item = h.item_on(&[B, C], &fails_to(h.cells(), REVIEW, PLAN));
+        h.planned(A, &item, "r1");
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "looks right", "v1")));
+        ok(h.seat(C, &file(&item, "review", "looks right", "v2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
+        assert!(h.lit(&item));
+        ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
+        assert_eq!(
+            h.cell(&item).as_deref(),
+            Some(CODE),
+            "reason: lookback_took_a_reviews_failure"
+        );
+        let note = h.told().expect("reason: no_note_left");
+        assert!(note.text.contains("退回寫程式"), "{}", note.text);
+        assert!(!h.lit(&item), "reason: a_done_sent_back_is_merged");
+    }
+
+    /// 2.3.5 test 5 (aeb5c L4): the cell the work is in is gone from the latest version: its
+    /// failure goes to its own kind's default, 寫程式 for a 你審 and 寫做法 for 審做法.
+    #[test]
+    fn a_failure_of_a_cell_gone_from_the_rulebook_goes_to_its_default() {
+        let h = here();
+        let item = h.at_person(PLAN);
+        let mut cells = h.cells();
+        cells.remove(place(&cells, PERSON_7));
+        ok(h.page(&rb_edit(2, &cells, "b2")));
+        ok(h.page(&not_ok_7(&item, "n1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: person_gone");
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        h.quiet_book(&h.project(), GENERAL);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PLAN));
+        let mut cells = h.cells();
+        cells.remove(place(&cells, REVIEW_PLAN));
+        ok(h.page(&rb_edit(1, &cells, "b1")));
+        ok(h.seat(B, &fail(&item, "f1")));
+        assert_eq!(h.cell(&item).as_deref(), Some(PLAN), "reason: plan_gone");
+    }
+
+    /// 2.3.5 test 11 (18992 N2): a small item of two: the one 審成果 sent back walks 審做法 and
+    /// 審成果 once more each; the other stays in 回頭看 and is told nothing.
+    #[test]
+    fn a_task_sent_back_to_the_plan_leaves_the_other_where_it_is() {
+        let h = here();
+        let (minor, t) = h.minor("Fruit", &[A, C]);
+        h.quiet_book(&h.project(), GENERAL);
+        ok(h.page(&rb_edit(1, &fails_to(h.cells(), REVIEW, PLAN), "b1")));
+        h.planned(A, &t[0], "t0");
+        ok(h.seat(C, &file(&t[1], "claim", "mine", "c1")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(CODE));
+        ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d0")));
+        ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d1")));
+        assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW));
+        let steps = |h: &Here| h.db.steps_of(&t[0]).expect("steps").len();
+        let told = |h: &Here| h.notes.to("").iter().filter(|s| *s == A).count();
+        let before = (steps(&h), told(&h));
+        ok(h.seat(B, &fail(&t[1], "f1")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(PLAN));
+        h.planned(C, &t[1], "t1");
+        ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d2")));
+        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW));
+        assert_eq!(h.notes.to(PLAN_KEY_PREFIX), [B, B], "reason: plan_calls");
+        assert_eq!(h.calls(&minor), [REVIEW, REVIEW], "reason: work_calls");
+        assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+        assert_eq!((steps(&h), told(&h)), before, "reason: the_other_moved");
+    }
+
+    /// 2.3.5 test 12 (aeb5c L1, r2 N1 N3): two tasks of a seat both sent back to 寫做法: neither
+    /// holds the other's claim filed again, which names the other as still open; both hold a new
+    /// task's. One of them in 寫程式 holds the other's, until it is handed in.
+    #[test]
+    fn two_plans_sent_back_do_not_hold_each_other_and_hold_a_new_task() {
+        let h = here();
+        let tasks: Vec<String> = ["Fruit", "Nuts", "Plums"]
+            .iter()
+            .map(|n| h.minor(n, &[A]).1.remove(0))
+            .collect();
+        let (one, two, new) = (&tasks[0], &tasks[1], &tasks[2]);
+        h.quiet_book(&h.project(), GENERAL);
+        ok(h.page(&rb_edit(1, &fails_to(h.cells(), REVIEW, PLAN), "b1")));
+        for (t, k) in [(one, "one"), (two, "two")] {
+            h.planned(A, t, k);
+            ok(h.seat(A, &file(t, "done", DONE_TEXT, &format!("d-{k}"))));
+        }
+        for (t, k) in [(one, "f1"), (two, "f2")] {
+            ok(h.seat(B, &fail(t, k)));
+            assert_eq!(h.cell(t).as_deref(), Some(PLAN));
+        }
+        let held = |r: Said| {
+            let v = body_of(r);
+            assert_eq!(v["code"], "previous_not_done", "reason: not_held {v}");
+            v["items"].as_array().cloned().expect("items")
+        };
+        let items = held(h.seat(A, &file(new, "claim", "mine", "n1")));
+        assert_eq!(items.len(), 2);
+        assert!(items.contains(&json!(one)) && items.contains(&json!(two)));
+        h.planned(A, one, "again");
+        let tickets = h.db.tickets_of(one).expect("tickets");
+        let claim = tickets.iter().rev().find(|t| t.kind == "claim");
+        let fields = h.fields(one, &claim.expect("claim").id);
+        assert_eq!(
+            fields["previous_open"]["value"],
+            json!([two]),
+            "reason: the_other_open_not_named"
+        );
+        let items = held(h.seat(A, &file(two, "claim", "mine", "n2")));
+        assert_eq!(items, [json!(one)]);
+        ok(h.seat(A, &file(one, "done", DONE_TEXT, "d-one-2")));
+        h.planned(A, two, "last");
     }
 }

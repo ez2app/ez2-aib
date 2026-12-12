@@ -593,8 +593,12 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         .filter(|r| !writers.contains(r) && !reviewed.contains(r))
         .cloned()
         .collect();
+    // 2.3.5: a done the person said 不對 to is handed in again first, whoever passed it
+    let sent_back = db
+        .last_sendback(item)?
+        .is_some_and(|b| b.done_ticket == done.id);
     // (a) different seats, as many as the rules want
-    out.lit = out.passed.len() >= out.need;
+    out.lit = !sent_back && out.passed.len() >= out.need;
     out.head = Some(head);
     Ok(out)
 }
@@ -746,7 +750,6 @@ impl Steps {
         }
     }
 
-    /// The task's last step (its cell is the step's `to`).
     /// The tasks of the item's unit (2.2 r3 §2): the tasks under the same small item, not put
     /// aside; a task with no small item above it is its own unit.
     fn unit_of(&self, item: &ItemRow) -> aib_store::Result<Vec<ItemRow>> {

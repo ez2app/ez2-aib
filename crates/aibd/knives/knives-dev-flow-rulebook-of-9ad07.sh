@@ -202,7 +202,7 @@ kd '            REVIEW_PLAN => !rb::walked(&walks, REVIEW_PLAN) && !there(REVIEW
    '            REVIEW_PLAN => false && !rb::walked(&walks, REVIEW_PLAN) && !there(REVIEW_PLAN),' \
    a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan
 # DRO42 (2.2 r3 §2) a plan that fails goes on to 寫程式, not back to 寫做法
-kd '            fixed_next(w, PLAN)' \
+kd '            back_next(w)' \
    '            fixed_next(w, CODE)' \
    a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan
 # DRO43 (aeb5c L1) a small item's 補審 is counted once a task
@@ -363,6 +363,60 @@ kp "    const sel = el('select', 'dfsel' + (own ? '' : ' dffollow'));" \
 # DRO86 (2.2 §4) a rulebook copied says 「複製來的」, not 「從 X 複製」
 kp "    if (!b.builtin && typeof b.copied_from === 'string' && b.copied_from) return fill(W.rbl_fit_from, { name: rbNameOf(b.copied_from) });" \
    "    if (false) return fill(W.rbl_fit_from, { name: rbNameOf(b.copied_from) });"
+# ---- FLOW 2.3.5 (做法 r2 §4): where a review's failure sends the work ----
+# DRO87 (test 1) a review's written failure is not read: the default
+kd '        .filter(|_| kind != LOOKBACK)' \
+   '        .filter(|_| kind != LOOKBACK && false)' \
+   a_reviews_written_failure_sends_the_work_back_to_the_plan
+# DRO88 (test 1) the writer is not told its work went back to 寫做法
+kd '            CODE | PLAN if is_back(from, to) => self.send_back(item, to),' \
+   '            CODE if is_back(from, to) => self.send_back(item, to),' \
+   a_reviews_written_failure_sends_the_work_back_to_the_plan
+# DRO89 (test 1) the step's words do not say which lines failed
+kd '            CODE | PLAN if m.sent_back() => {' \
+   '            CODE if m.sent_back() => {' \
+   a_reviews_written_failure_sends_the_work_back_to_the_plan
+# DRO90 (test 2) a fail to 寫做法 is no send-back: 審做法 is skipped the second time
+kb '    (w.to == "plan" && w.from != "claim")' \
+   '    (w.to == "plan" && w.from == "review_plan")' \
+   a_reviews_written_failure_sends_the_work_back_to_the_plan
+# DRO91 (test 3) 不對 always goes to 寫程式
+kd '        let next = back_next(&w);' \
+   '        let next = fixed_next(&w, CODE);' \
+   a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
+# DRO92 (test 10) the note names 寫程式 for work sent back to 寫做法
+ka '        Some(crate::dev_flow_steps::PLAN) => ",退回寫做法",' \
+   '        Some(crate::dev_flow_steps::PLAN) => ",退回寫程式",' \
+   a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
+# DRO93 (test 10) the note sent again does not name the cell the work went to
+kd '            Some(&to),' \
+   '            Some(CODE),' \
+   a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
+# DRO94 (test 9) a note about work in 寫做法 is never sent again
+kd '        if !open || !is_back(&from, &to) {' \
+   '        if !open || !is_back(&from, &to) || to != CODE {' \
+   a_plan_sent_back_reaches_the_writer_named_after
+# DRO95 (test 4) a done the person sent back still lights 合回
+kd '    out.lit = !sent_back && out.passed.len() >= out.need;' \
+   '    out.lit = (!sent_back || !out.passed.is_empty()) && out.passed.len() >= out.need;' \
+   a_not_ok_in_the_lookback_goes_to_the_code
+# DRO96 (test 5) a cell gone takes another kind's default
+kd '    let usual = if kind == REVIEW_PLAN { PLAN } else { CODE };' \
+   '    let usual = if kind != REVIEW { PLAN } else { CODE };' \
+   a_failure_of_a_cell_gone_from_the_rulebook_goes_to_its_default
+# DRO97 (test 11) a task waiting in 回頭看 is taken for one not handed in
+kd 'const UNIT_HANDED: [&str; 3] = [REVIEW, REVIEW_PERSON, LOOKBACK];' \
+   'const UNIT_HANDED: [&str; 3] = [REVIEW, REVIEW_PERSON, REVIEW];' \
+   a_task_sent_back_to_the_plan_leaves_the_other_where_it_is
+# DRO98 (test 12) two plans sent back hold each other for good
+kd '        if !open.code.is_empty() || (new && !open.plan.is_empty()) {' \
+   '        if !open.code.is_empty() || ((new || replan) && !open.plan.is_empty()) {' \
+   two_plans_sent_back_do_not_hold_each_other_and_hold_a_new_task
+# DRO99 (test 12) a plan sent back does not hold a new task
+kd '            PLAN if is_back(&from, &to) => &mut out.plan,' \
+   '            PLAN if is_back(&from, &to) && from == LOOKBACK => &mut out.plan,' \
+   two_plans_sent_back_do_not_hold_each_other_and_hold_a_new_task
+
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys
@@ -407,6 +461,13 @@ names = [
     "dev_flow_api::tests::the_tree_says_the_rulebook_its_project_names",
     "dev_flow_api::tests::a_step_read_says_the_language_its_words_were_made_in",
     "dev_flow_api::tests::the_list_says_what_a_rulebook_was_copied_from",
+    "dev_flow_api::tests::a_reviews_written_failure_sends_the_work_back_to_the_plan",
+    "dev_flow_api::tests::a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell",
+    "dev_flow_api::tests::a_plan_sent_back_reaches_the_writer_named_after",
+    "dev_flow_api::tests::a_not_ok_in_the_lookback_goes_to_the_code",
+    "dev_flow_api::tests::a_failure_of_a_cell_gone_from_the_rulebook_goes_to_its_default",
+    "dev_flow_api::tests::a_task_sent_back_to_the_plan_leaves_the_other_where_it_is",
+    "dev_flow_api::tests::two_plans_sent_back_do_not_hold_each_other_and_hold_a_new_task",
 ]
 orig = open(f, encoding="utf-8").read()
 if orig.count(old) != 1:

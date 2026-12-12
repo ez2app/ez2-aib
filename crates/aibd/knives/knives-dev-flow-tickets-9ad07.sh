@@ -22,8 +22,8 @@ kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2"
          -- cargo test -p aibd --locked --lib dev_flow_tickets::tests::; }
 
 # FTK1 (§7 2) a seat claims a second task before it handed in the first
-kd '        if !open.is_empty() {' \
-   '        if !open.is_empty() && false {' \
+kd '        if !open.code.is_empty() || (new && !open.plan.is_empty()) {' \
+   '        if (!open.code.is_empty() || (new && !open.plan.is_empty())) && false {' \
    a_claim_blank_or_before_the_last_task_is_handed_in_is_refused
 # FTK2 (§7 8, R25) a field AIB could not check is filed anyway
 kd '    if cannot.is_empty() {' \
@@ -38,7 +38,7 @@ kd '        if now != head {' \
    '        if now != head && false {' \
    a_review_after_the_work_moved_is_refused_until_it_is_handed_in_again
 # FTK5 (§7 6) a fail does not send the task back
-kd '            let mv = Move::to_next(&from, &kind, fixed_next(w, CODE), &writer);' \
+kd '            let mv = Move::to_next(&from, &kind, back_next(w), &writer);' \
    '            let mv = Move::to_next(&from, &kind, fixed_next(w, LOOKBACK), &writer);' \
    a_fail_sends_the_task_back_with_its_lines_and_the_third_time_asks
 # FTK6 (§7 6) the person is asked the first time a line is sent back, not the third
