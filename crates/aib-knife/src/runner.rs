@@ -26,6 +26,10 @@ const PAGE_TIMEOUT_S: u64 = 60;
 pub enum Source {
     Commit(String),
     Worktree,
+    /// The caller's tree itself, as `scripts/knife.py` did: one line changed, the command run
+    /// with the caller's environment and build folder, the file put back. One worker. A run that
+    /// was killed half way is put back by the next one (see [`Journal`]).
+    InPlace,
 }
 
 /// Four-category summary counts (DESIGN-swift-knife-08de5-1129 r4 §2 / §10.5).
@@ -95,6 +99,132 @@ impl Drop for TempRoot {
         let marker = self.path.join(MARKER_FILE);
         if fs::read_to_string(&marker).ok().as_deref() == Some(self.token.as_str()) {
             let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+/// The file a knife has changed in place, kept beside the build (`<root>/target/aib-knife/`) while
+/// the knife is in: its path and its own bytes. A run that finds one puts the file back before its
+/// first knife, so a run that was killed leaves no knife in the tree (knife.py restored on an
+/// error or Ctrl-C, not when it was killed). One run at a time: the folder is locked, and the lock
+/// goes with the process.
+pub struct Journal {
+    root: PathBuf,
+    path: PathBuf,
+    _lock: fs::File,
+}
+
+impl Journal {
+    /// Lock the tree for this run and put back what an earlier run left changed (its path).
+    pub fn open(root: &Path) -> Result<(Self, Option<String>), String> {
+        let dir = root.join("target").join("aib-knife");
+        fs::create_dir_all(&dir).map_err(|e| format!("in place: {}: {e}", dir.display()))?;
+        let lock = fs::File::create(dir.join("lock")).map_err(|e| format!("in place: {e}"))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err("in place: another aib-knife runs in this tree".into());
+            }
+            Err(fs::TryLockError::Error(e)) => return Err(format!("in place: lock: {e}")),
+        }
+        let j = Self {
+            root: root.to_path_buf(),
+            path: dir.join("restore"),
+            _lock: lock,
+        };
+        let back = match fs::read(&j.path) {
+            Ok(b) => Some(j.put_back(&b)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("in place: {}: {e}", j.path.display())),
+        };
+        Ok((j, back))
+    }
+
+    fn put_back(&self, note: &[u8]) -> Result<String, String> {
+        let cut = note
+            .iter()
+            .position(|b| *b == b'\n')
+            .ok_or("in place: the restore note has no path line; put the file back by hand")?;
+        let rel = std::str::from_utf8(&note[..cut])
+            .map_err(|_| "in place: the restore note's path is not UTF-8")?;
+        let file = resolve_safe_target(&self.root, rel)?;
+        fs::write(&file, &note[cut + 1..]).map_err(|e| format!("in place: {rel}: {e}"))?;
+        self.done()?;
+        Ok(rel.to_owned())
+    }
+
+    /// Before the knife goes in.
+    pub fn note(&self, rel: &str, orig: &[u8]) -> Result<(), String> {
+        let mut b = rel.as_bytes().to_vec();
+        b.push(b'\n');
+        b.extend_from_slice(orig);
+        let tmp = self.path.with_extension("new");
+        fs::write(&tmp, &b)
+            .and_then(|()| fs::rename(&tmp, &self.path))
+            .map_err(|e| format!("in place: {}: {e}", self.path.display()))
+    }
+
+    /// After the file was read back as it was.
+    pub fn done(&self) -> Result<(), String> {
+        fs::remove_file(&self.path).map_err(|e| format!("in place: {}: {e}", self.path.display()))
+    }
+}
+
+/// Where a batch runs: a root of its own, or the caller's tree.
+enum Place {
+    Temp(TempRoot),
+    Here(PathBuf, Journal),
+}
+
+impl Place {
+    fn open(repo: &Path, src: &Source) -> Result<Self, String> {
+        if *src == Source::InPlace {
+            let root = fs::canonicalize(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
+            let (j, back) = Journal::open(&root)?;
+            if let Some(rel) = back {
+                println!("RESTORED {rel} (an earlier run was stopped with its knife in)");
+            }
+            return Ok(Place::Here(root, j));
+        }
+        let root = TempRoot::create("aib-knife-root").map_err(|e| format!("temp root: {e}"))?;
+        populate_root(repo, src, &root)?;
+        let _ = fs::create_dir_all(root.worker_home());
+        let _ = fs::create_dir_all(root.worker_tmp());
+        Ok(Place::Temp(root))
+    }
+
+    fn root(&self) -> &Path {
+        match self {
+            Place::Temp(r) => &r.path,
+            Place::Here(p, _) => p,
+        }
+    }
+
+    fn run(&self, cmd: &[String], timeout_s: u64) -> std::io::Result<Run> {
+        match self {
+            Place::Temp(r) => run_cmd_in(
+                &r.path,
+                cmd,
+                timeout_s,
+                Some(&r.target_dir()),
+                Some(&r.worker_home()),
+                Some(&r.worker_tmp()),
+            ),
+            Place::Here(p, _) => run_cmd_in(p, cmd, timeout_s, None, None, None),
+        }
+    }
+
+    /// After a knife that leaves the place in doubt: a fresh root; in place there is none, so the
+    /// run stops (the restore note stays for the next run when the file did not read back).
+    fn renew(self, repo: &Path, src: &Source) -> Result<Self, String> {
+        match self {
+            Place::Temp(r) => {
+                r.cleanup();
+                Self::open(repo, src)
+            }
+            Place::Here(..) => {
+                Err("in place: the tree is in doubt after that knife, stopped".into())
+            }
         }
     }
 }
@@ -207,6 +337,7 @@ pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), S
             }
             Ok(())
         }
+        Source::InPlace => Err("in place: there is no root to fill".into()),
     }
 }
 
@@ -385,6 +516,9 @@ fn print_evidence_header(repo: &Path, src: &Source, input_path: &Path, input_byt
         Source::Worktree => {
             println!("SOURCE worktree (NOT for evidence / 不可當證據)");
         }
+        Source::InPlace => {
+            println!("SOURCE in place {} (the tree as it is)", repo.display());
+        }
     }
     println!("INPUT path={} sha256={sha_hex}", input_path.display());
     println!("TOOLCHAIN {}", rustc_version_line());
@@ -398,22 +532,15 @@ fn run_worker_batch(
     run_noop: bool,
     out_lock: Arc<Mutex<Summary>>,
 ) -> Result<(), String> {
-    let mut root = TempRoot::create("aib-knife-root").map_err(|e| format!("temp root: {e}"))?;
-    populate_root(repo, src, &root)?;
+    let mut place = Place::open(repo, src)?;
     let mut baseline_ok: Option<Vec<String>> = None;
 
     for k in &knives {
         let (cmd, timeout_s) = effective_cmd(k);
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
-            let base = run_cmd_in(
-                &root.path,
-                &cmd,
-                timeout_s,
-                Some(&root.target_dir()),
-                Some(&root.worker_home()),
-                Some(&root.worker_tmp()),
-            )
-            .map_err(|e| format!("baseline spawn: {e}"))?;
+            let base = place
+                .run(&cmd, timeout_s)
+                .map_err(|e| format!("baseline spawn: {e}"))?;
             let noop = decide_noop(&base, None);
             if noop != Noop::Green {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -427,7 +554,7 @@ fn run_worker_batch(
             baseline_ok = Some(cmd.clone());
         }
 
-        let target_path = match resolve_safe_target(&root.path, &k.file) {
+        let target_path = match resolve_safe_target(place.root(), &k.file) {
             Ok(p) => p,
             Err(why) => {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -449,22 +576,21 @@ fn run_worker_batch(
                 continue;
             }
         };
+        if let Place::Here(_, j) = &place {
+            j.note(&k.file, orig.as_bytes())?;
+        }
         fs::write(&target_path, mutated.as_bytes())
             .map_err(|e| format!("write mutated {}: {e}", k.file))?;
 
         let t0 = Instant::now();
-        let run_res = run_cmd_in(
-            &root.path,
-            &cmd,
-            timeout_s,
-            Some(&root.target_dir()),
-            Some(&root.worker_home()),
-            Some(&root.worker_tmp()),
-        );
+        let run_res = place.run(&cmd, timeout_s);
         let restore_ok = fs::write(&target_path, orig.as_bytes()).is_ok()
             && fs::read(&target_path)
                 .ok()
                 .is_some_and(|b| restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha);
+        if let (Place::Here(_, j), true) = (&place, restore_ok) {
+            j.done()?;
+        }
 
         let run = match run_res {
             Ok(r) => r,
@@ -475,9 +601,7 @@ fn run_worker_batch(
                     println!("NOT-RUN {} reason=spawn_error({e})", k.name);
                 }
                 if !restore_ok {
-                    root.cleanup();
-                    root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
-                    populate_root(repo, src, &root)?;
+                    place = place.renew(repo, src)?;
                     baseline_ok = None;
                 }
                 continue;
@@ -523,16 +647,12 @@ fn run_worker_batch(
             }
         }
         if v.stop {
-            root.cleanup();
-            root = TempRoot::create("aib-knife-root").map_err(|e| e.to_string())?;
-            populate_root(repo, src, &root)?;
-            let _ = fs::create_dir_all(root.path.join(".worker-home"));
-            let _ = fs::create_dir_all(root.path.join(".worker-tmp"));
+            place = place.renew(repo, src)?;
             baseline_ok = None;
         }
     }
 
-    root.cleanup();
+    drop(place);
     Ok(())
 }
 
@@ -545,6 +665,9 @@ pub fn run_knives_with_workers(
     workers: usize,
     pre_not_run: usize,
 ) -> Result<Summary, String> {
+    if *src == Source::InPlace && workers > 1 {
+        return Err("in place: one worker (they would share the tree)".into());
+    }
     let grouped = group_knives_by_cmd(knives);
     let total = grouped.len() + pre_not_run;
     let w = workers.max(1).min(grouped.len().max(1));
@@ -632,6 +755,85 @@ pub fn run_spec_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`Journal::open`] once the lock is free: a child another test forks holds every open file of
+    /// this process until it runs its program, so a lock just dropped can look held for a moment.
+    fn open_when_free(root: &Path) -> (Journal, Option<String>) {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            match Journal::open(root) {
+                Err(e) if e.contains("another aib-knife") && Instant::now() < end => {
+                    std::thread::yield_now();
+                }
+                r => return r.expect("open_when_free"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_killed_in_place_run_is_put_back_by_the_next() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("a.rs"), "one\ntwo\n").unwrap();
+        let (j, back) = Journal::open(&t.path).unwrap();
+        assert_eq!(back, None, "first_open");
+        j.note("a.rs", b"one\ntwo\n").unwrap();
+        fs::write(t.path.join("a.rs"), "one\nKNIFE\n").unwrap();
+        // another run in the same tree meanwhile is refused, and touches nothing
+        let again = Journal::open(&t.path).err().unwrap_or_default();
+        assert!(again.contains("another aib-knife"), "second_run: {again}");
+        // killed here: the lock goes, the note stays
+        drop(j);
+        let (j, back) = open_when_free(&t.path);
+        assert_eq!(back.as_deref(), Some("a.rs"), "put_back_path");
+        assert_eq!(
+            fs::read_to_string(t.path.join("a.rs")).unwrap(),
+            "one\ntwo\n",
+            "put_back_bytes"
+        );
+        drop(j);
+        assert_eq!(open_when_free(&t.path).1, None, "note_gone");
+    }
+
+    #[test]
+    fn a_restore_note_that_leaves_the_tree_writes_nothing() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        let root = t.path.join("repo");
+        fs::create_dir_all(root.join("target/aib-knife")).unwrap();
+        fs::write(t.path.join("outside"), "mine").unwrap();
+        fs::write(root.join("target/aib-knife/restore"), "../outside\nother").unwrap();
+        assert!(Journal::open(&root).is_err(), "escape_refused");
+        assert_eq!(fs::read_to_string(t.path.join("outside")).unwrap(), "mine");
+    }
+
+    /// In place: the note is there while the knife is in, the file is as it was afterwards, and a
+    /// knife nothing notices is not a bite.
+    #[cfg(unix)]
+    #[test]
+    fn in_place_bites_survives_and_puts_the_file_back() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("f.txt"), "one\nspare\n").unwrap();
+        let sh = "grep -q one f.txt && exit 0; test -f target/aib-knife/restore \
+                  && echo 'test m::t ... FAILED'; exit 1";
+        let knife = |name: &str, old: &str| Knife {
+            name: name.into(),
+            file: "f.txt".into(),
+            old: old.into(),
+            new: "cut".into(),
+            expect_fail: "t".into(),
+            cmd: vec!["sh".into(), "-c".into(), sh.into()],
+            timeout_s: 60,
+        };
+        let knives = vec![knife("bites", "one"), knife("survives", "spare")];
+        let s = run_knives_with_workers(&t.path, &Source::InPlace, knives, true, 1, 0).unwrap();
+        assert_eq!((s.bit, s.survived, s.not_run), (1, 1, 0), "in_place_counts");
+        assert_eq!(
+            fs::read_to_string(t.path.join("f.txt")).unwrap(),
+            "one\nspare\n"
+        );
+        assert!(!t.path.join("target/aib-knife/restore").exists());
+        let two = run_knives_with_workers(&t.path, &Source::InPlace, Vec::new(), true, 2, 0);
+        assert!(two.is_err(), "one_worker");
+    }
 
     #[test]
     fn refuses_parent_dir_and_absolute_paths() {

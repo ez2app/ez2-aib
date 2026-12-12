@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] (--from-commit SHA | --from-worktree) (--spec SPEC.json | <knives.sh>)\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife --verify-parse <knives.sh>"
     );
     ExitCode::from(3)
 }
@@ -49,6 +49,10 @@ fn main() -> ExitCode {
             }
             "--from-worktree" => {
                 source = Some(Source::Worktree);
+                i += 1;
+            }
+            "--in-place" => {
+                source = Some(Source::InPlace);
                 i += 1;
             }
             "--spec" => {

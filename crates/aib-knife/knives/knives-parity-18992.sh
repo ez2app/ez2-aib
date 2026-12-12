@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# aib-knife's verdicts match knife.py where knife.py moved first (TODO-knife-xtask r2 items 2 and 7, 18992 12-12):
+# aib-knife's verdicts match knife.py where knife.py moved first (TODO-knife-xtask r2 items 2, 6 and 7; 18992 12-12):
 # a test that could not run here (no node) is never a bite, never survived and never a green noop (KP1, KP2, KP5),
-# and every bite prints where it went red and why (KP3, KP4). Pure code: every OS. Run from the repo root.
+# every bite prints where it went red and why (KP3, KP4),
+# the root cd line is passed over and only it (KP6, KP7), $1-$9 and quotes are read as bash reads them (KP8-KP10),
+# and --in-place puts back what a killed run left, one run at a time (KP11, KP12). Pure code and files: every OS.
+# Run from the repo root.
 set -eu
 kp() { python3 -I scripts/knife.py "$1" "$2" "$3" \
          --expect-fail "$4" -- cargo test -p aib-knife --locked --lib; }
@@ -15,3 +18,19 @@ kp crates/aib-knife/src/names.rs '    let cut = |s: &str| s.trim().chars().take(
   each_panic_is_read_with_its_reason
 kp crates/aib-knife/src/outcome.rs "        .map(|w| w.trim_end_matches([' ', '(']))" "        .map(|w| w.trim_end_matches(['(']))" \
   a_test_that_could_not_run_is_never_a_bite_nor_survived
+kp crates/aib-knife/src/read_sh.rs '        || ROOT_CD.contains(&t)' '        || ROOT_CD[..1].contains(&t)' \
+  the_line_to_the_repo_root_is_passed_over_and_other_cds_are_not
+kp crates/aib-knife/src/read_sh.rs '        || ROOT_CD.contains(&t)' '        || ROOT_CD.contains(&t) || t.starts_with("cd ")' \
+  the_line_to_the_repo_root_is_passed_over_and_other_cds_are_not
+kp crates/aib-knife/src/read_sh.rs "                        cur.push('\\\\');" "                        let _ = '\\\\';" \
+  double_quotes_keep_a_backslash_bash_keeps
+kp crates/aib-knife/src/read_sh.rs '                    for v in positional(&mut chars, args)?.chars() {' \
+  '                    for v in positional(&mut chars, args)?.split_whitespace().collect::<String>().chars() {' \
+  a_wrapper_takes_its_arguments_as_bash_does
+kp crates/aib-knife/src/read_sh.rs '        return Err("a $ outside a wrapper function".into());' '        return Ok(String::new());' \
+  a_dollar_or_a_backtick_that_is_not_read_is_flagged
+kp crates/aib-knife/src/runner.rs '        fs::write(&file, &note[cut + 1..]).map_err(|e| format!("in place: {rel}: {e}"))?;' \
+  '        fs::write(&file, &note[cut..]).map_err(|e| format!("in place: {rel}: {e}"))?;' \
+  a_killed_in_place_run_is_put_back_by_the_next
+kp crates/aib-knife/src/runner.rs '        match lock.try_lock() {' '        match lock.try_lock_shared() {' \
+  a_killed_in_place_run_is_put_back_by_the_next

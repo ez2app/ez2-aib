@@ -28,7 +28,7 @@ pub enum ShItem {
 
 #[derive(Debug, Clone)]
 struct Wrapper {
-    tokens: Vec<String>,
+    body: String,
 }
 
 /// Join physical lines ending with unescaped `\` into `(start_line_1based, text)`.
@@ -58,7 +58,43 @@ fn logical_lines(src: &str) -> Vec<(usize, String)> {
 
 /// Split a shell command string into words, honoring `'...'`, `"..."`, and `\`.
 /// Strips trailing `|| { ... }` or `;` error-counting suffixes when outside quotes.
+/// `$` of any kind is refused: outside a wrapper there is nothing to put there.
 pub fn split_shell_words(s: &str) -> Result<Vec<String>, String> {
+    split_with(s, None)
+}
+
+/// The value of `$1` … `$9` (or `${1}`) at `chars`, which stand just after the `$`.
+fn positional(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    args: Option<&[String]>,
+) -> Result<String, String> {
+    let Some(args) = args else {
+        return Err("a $ outside a wrapper function".into());
+    };
+    let digit = |c: Option<char>| c.and_then(|c| c.to_digit(10)).filter(|n| *n >= 1);
+    let n = match chars.peek().copied() {
+        Some('{') => {
+            chars.next();
+            let n = digit(chars.next()).ok_or("only $1 to $9 are read in a wrapper")?;
+            if chars.next() != Some('}') {
+                return Err("only $1 to $9 are read in a wrapper".into());
+            }
+            n
+        }
+        c => {
+            let n = digit(c).ok_or("only $1 to $9 are read in a wrapper")?;
+            chars.next();
+            n
+        }
+    };
+    args.get(n as usize - 1)
+        .cloned()
+        .ok_or_else(|| format!("missing positional arg ${n}"))
+}
+
+/// [`split_shell_words`], with `args` put in for `$1` … `$9` as bash does: in `"..."` as they
+/// are, outside quotes cut into words at blanks (an empty one leaves no word), never in `'...'`.
+fn split_with(s: &str, args: Option<&[String]>) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
     let mut cur = String::new();
     let mut has_token = false;
@@ -96,6 +132,20 @@ pub fn split_shell_words(s: &str) -> Result<Vec<String>, String> {
                         return Err("dangling backslash".into());
                     }
                 }
+                '$' => {
+                    for v in positional(&mut chars, args)?.chars() {
+                        if v == ' ' || v == '\t' || v == '\n' {
+                            if has_token {
+                                words.push(std::mem::take(&mut cur));
+                                has_token = false;
+                            }
+                        } else {
+                            cur.push(v);
+                            has_token = true;
+                        }
+                    }
+                }
+                '`' => return Err("a command substitution".into()),
                 '|' if chars.peek() == Some(&'|') => {
                     if has_token {
                         words.push(std::mem::take(&mut cur));
@@ -124,13 +174,17 @@ pub fn split_shell_words(s: &str) -> Result<Vec<String>, String> {
             }
             State::Double => match c {
                 '"' => st = State::Plain,
-                '\\' => {
-                    if let Some(n) = chars.next() {
+                // bash: only before $ ` " \ does a backslash go away
+                '\\' => match chars.next() {
+                    Some(n @ ('$' | '`' | '"' | '\\')) => cur.push(n),
+                    Some(n) => {
+                        cur.push('\\');
                         cur.push(n);
-                    } else {
-                        return Err("dangling backslash in double quote".into());
                     }
-                }
+                    None => return Err("dangling backslash in double quote".into()),
+                },
+                '$' => cur.push_str(&positional(&mut chars, args)?),
+                '`' => return Err("a command substitution".into()),
                 _ => cur.push(c),
             },
         }
@@ -146,9 +200,18 @@ pub fn split_shell_words(s: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
+/// The two ways the knife files go to the repo root (127 files, 18992 12-12). aib-knife runs every
+/// knife from the root of its own copy, so the line says what is already so; a copy with no `.git`
+/// (a `git archive` on the test machines) needs no git for it. Any other `cd` stays flagged.
+const ROOT_CD: [&str; 2] = [
+    r#"cd "$(git rev-parse --show-toplevel)""#,
+    r#"cd "$(git rev-parse --show-toplevel)" || exit 2"#,
+];
+
 fn is_benign_boilerplate(line: &str) -> bool {
     let t = line.trim();
     t.is_empty()
+        || ROOT_CD.contains(&t)
         || t.starts_with('#')
         || t.starts_with("set ")
         || t.starts_with("umask ")
@@ -215,23 +278,6 @@ fn parse_knife_py_tokens(tokens: &[String], name: String) -> Result<Knife, Strin
     })
 }
 
-fn expand_wrapper(wrapper: &Wrapper, args: &[String]) -> Result<Vec<String>, String> {
-    let mut out = Vec::with_capacity(wrapper.tokens.len());
-    for t in &wrapper.tokens {
-        if let Some(rest) = t.strip_prefix('$') {
-            if let Ok(idx) = rest.parse::<usize>() {
-                if idx >= 1 && idx <= args.len() {
-                    out.push(args[idx - 1].clone());
-                    continue;
-                }
-                return Err(format!("missing positional arg ${idx}"));
-            }
-        }
-        out.push(t.clone());
-    }
-    Ok(out)
-}
-
 /// Parse a `knives-*.sh` script into [`ShItem`]s.
 pub fn parse_sh(src: &str) -> Vec<ShItem> {
     let mut items = Vec::new();
@@ -253,9 +299,17 @@ pub fn parse_sh(src: &str) -> Vec<ShItem> {
                     .trim()
                     .trim_end_matches(';')
                     .trim();
-                match split_shell_words(inner) {
+                // the words as they are written, $1..$9 left in (a check only: the arguments of
+                // each call are put in when it is called)
+                let marks: Vec<String> = (1..=9).map(|n| format!("${n}")).collect();
+                match split_with(inner, Some(&marks)) {
                     Ok(tokens) if tokens.iter().any(|x| x == "scripts/knife.py") => {
-                        wrappers.insert(fname.to_owned(), Wrapper { tokens });
+                        wrappers.insert(
+                            fname.to_owned(),
+                            Wrapper {
+                                body: inner.to_owned(),
+                            },
+                        );
                         continue;
                     }
                     Ok(_) => {
@@ -296,7 +350,8 @@ pub fn parse_sh(src: &str) -> Vec<ShItem> {
         if let Some(w) = wrappers.get(&words[0]) {
             knife_idx += 1;
             let name = format!("k{knife_idx:03}@L{lineno}");
-            match expand_wrapper(w, &words[1..]).and_then(|toks| parse_knife_py_tokens(&toks, name))
+            match split_with(&w.body, Some(&words[1..]))
+                .and_then(|toks| parse_knife_py_tokens(&toks, name))
             {
                 Ok(k) => items.push(ShItem::Knife(k)),
                 Err(why) => items.push(ShItem::Unparseable {
@@ -363,6 +418,91 @@ lr crates/aibd/src/platform/reaper.rs \
                 "my_test_name"
             ]
         );
+    }
+
+    #[test]
+    fn a_wrapper_takes_its_arguments_as_bash_does() {
+        // $1 inside a word, $5 outside quotes cut into words, "$4" whole (knives-ez2-host-c2f0b.sh)
+        let sh = r#"ez() { python3 -I scripts/knife.py "crates/aibd/src/$1" "$2" "$3" --expect-fail "$4" \
+  -- cargo test -p aibd --locked $5 "$4"; }
+ez a.rs 'x $1 y' 'z' "a test" '--test page'
+ez a.rs 'x' 'z' t ''
+"#;
+        let items = parse_sh(sh);
+        let [ShItem::Knife(k), ShItem::Knife(e)] = items.as_slice() else {
+            panic!("ez2_host wrapper: {items:?}");
+        };
+        assert_eq!(k.file, "crates/aibd/src/a.rs");
+        // a value put in is not read again, and single quotes keep $ as it is
+        assert_eq!(k.old, "x $1 y");
+        assert_eq!(k.expect_fail, "a test");
+        let want = [
+            "cargo", "test", "-p", "aibd", "--locked", "--test", "page", "a test",
+        ];
+        assert_eq!(k.cmd, want, "split_unquoted");
+        // an empty $5 outside quotes leaves no word
+        assert_eq!(
+            e.cmd,
+            ["cargo", "test", "-p", "aibd", "--locked", "t"],
+            "empty_unquoted"
+        );
+    }
+
+    #[test]
+    fn double_quotes_keep_a_backslash_bash_keeps() {
+        // knives-custom-screen-page.sh CSP3: \w stays, \\\\ is two, \" and \$ lose theirs
+        let w = split_shell_words(r#"k "/@[\w-]*\\\\/" "a \"b\" \$c""#);
+        assert_eq!(
+            w.as_deref(),
+            Ok(&[
+                "k".to_owned(),
+                r#"/@[\w-]*\\/"#.to_owned(),
+                r#"a "b" $c"#.to_owned()
+            ][..])
+        );
+    }
+
+    #[test]
+    fn a_dollar_or_a_backtick_that_is_not_read_is_flagged() {
+        for (line, why) in [
+            ("k $X", "dollar_var"),
+            ("k \"$X\"", "dollar_var_quoted"),
+            ("k `ls`", "backtick"),
+            ("k \"$(ls)\"", "dollar_paren"),
+        ] {
+            assert!(split_shell_words(line).is_err(), "{why}");
+        }
+        // missing and unsupported arguments of a wrapper
+        let two = ["a".to_owned(), "b".to_owned()];
+        assert!(split_with("k $3", Some(&two)).is_err(), "missing_arg");
+        assert!(split_with("k $@", Some(&two)).is_err(), "dollar_at");
+        assert_eq!(
+            split_with("k ${2}x", Some(&two)),
+            Ok(vec!["k".to_owned(), "bx".to_owned()])
+        );
+    }
+
+    #[test]
+    fn the_line_to_the_repo_root_is_passed_over_and_other_cds_are_not() {
+        for line in ROOT_CD {
+            let items = parse_sh(&format!("set -eu\n{line}\n"));
+            assert_eq!(items, Vec::new(), "root_cd {line}");
+        }
+        for other in [
+            "cd crates/aibd",
+            r#"cd "$(git rev-parse --show-cdup)""#,
+            "cd /",
+        ] {
+            let items = parse_sh(&format!("{other}\n"));
+            assert!(
+                // flagged either way: a line that is no knife, or a $( that is not read
+                matches!(
+                    items.as_slice(),
+                    [ShItem::NonKnifeAction { raw, .. } | ShItem::Unparseable { raw, .. }] if raw == other
+                ),
+                "other_cd {other}: {items:?}"
+            );
+        }
     }
 
     #[test]
