@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # hotkeys_page uses the seat-input harness (cfg(unix)), the stand-in is a shell script
-# HP1-HP19: the shortcuts' settings, the second aibd treated as a stranger, and a press on its way to one page:
+# HP1-HP21: the shortcuts' settings, the second aibd treated as a stranger, and a press on its way to one page:
 # off until turned on, no key twice, only known lines, only the built-in page used last, once, in time, under the
 # pairing that opened the stream. Each, broken, turns its test red on its own reason.
 set -eu
@@ -51,3 +51,9 @@ kt $K 'a.preview || crate::seat_input::held_as_user_page(a).await {' 'a.preview 
 kt $K '    if only || !a.confirmed' '    if !a.confirmed && only || !a.confirmed' a_press_goes_once_to_the_page_used_last
 # HP19 a page that went away keeps its place (red on old_number_lives)
 kt $K '        lock(&PAGES).leave(&self.0);' '        lock(&PAGES).leave("");' a_press_goes_once_to_the_page_used_last
+# HP20 a computer that takes no screenshot is offered a key for it (red on dead_key_offered)
+kl $C '    if shot {
+        v["shot"]' '    if shot || v.is_object() {
+        v["shot"]' hotkey_cfg::tests::no_screenshot_key_where_aibd_takes_no_screenshot
+# HP21 and a key for it is taken from the other programs (red on dead_key_held)
+kl $C 'if shot { third } else { "" }' 'if shot || third.len() > 1 { third } else { "" }' hotkey_cfg::tests::no_screenshot_key_where_aibd_takes_no_screenshot

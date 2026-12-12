@@ -9,6 +9,10 @@
 //!
 //! A file that cannot be read, is not this one, or holds anything unknown is the default, so the
 //! system-wide keys are off.
+//!
+//! The screenshot is offered only where aibd can take one ([`crate::screen_capture::listed_here`]).
+//! Elsewhere a set with a key for it is refused, and one that is in the file anyway (it came from
+//! another computer) is not held: a key that does nothing would only be taken from other programs.
 
 use std::path::Path;
 
@@ -130,7 +134,12 @@ impl Hotkeys {
 
     /// The arguments for `aibd hotkey-run`; `None` while off or with no key set.
     pub fn run_args(&self) -> Option<[String; 3]> {
-        let s = self.global.keys.slots();
+        self.run_args_for(crate::screen_capture::listed_here())
+    }
+
+    fn run_args_for(&self, shot: bool) -> Option<[String; 3]> {
+        let [rail, ask, third] = self.global.keys.slots();
+        let s = [rail, ask, if shot { third } else { "" }];
         (self.global.on && s.iter().any(|k| !k.is_empty())).then(|| {
             s.map(|k| {
                 if k.is_empty() {
@@ -144,17 +153,26 @@ impl Hotkeys {
 
     /// What the page gets: the settings, and the keys to offer for the system-wide three.
     pub fn status(&self) -> Value {
-        json!({"keys": self.keys, "global": self.global, "offer": offer()})
+        self.status_for(crate::screen_capture::listed_here())
+    }
+
+    fn status_for(&self, shot: bool) -> Value {
+        json!({"keys": self.keys, "global": self.global, "offer": offer(shot)})
     }
 }
 
-/// The keys to offer: ⌃⇧ on a Mac, Ctrl+Alt elsewhere.
-fn offer() -> Value {
-    if cfg!(target_os = "macos") {
-        json!({"rail": "C-S-a", "ask": "C-S-k", "shot": "C-S-x"})
+/// The keys to offer, one for each action this computer can do: ⌃⇧ on a Mac, Ctrl+Alt elsewhere.
+fn offer(shot: bool) -> Value {
+    let held = if cfg!(target_os = "macos") {
+        "C-S-"
     } else {
-        json!({"rail": "C-A-a", "ask": "C-A-k", "shot": "C-A-x"})
+        "C-A-"
+    };
+    let mut v = json!({"rail": format!("{held}a"), "ask": format!("{held}k")});
+    if shot {
+        v["shot"] = json!(format!("{held}x"));
     }
+    v
 }
 
 /// The settings in `data`, or the default.
@@ -176,9 +194,17 @@ pub fn read(data: &Path) -> Hotkeys {
 
 /// Change the settings in `data` by a set body: all of it or nothing.
 pub fn change(data: &Path, body: &Value) -> Result<Hotkeys, &'static str> {
+    change_for(crate::screen_capture::listed_here(), data, body)
+}
+
+fn change_for(shot: bool, data: &Path, body: &Value) -> Result<Hotkeys, &'static str> {
     let raw = Raw::deserialize(body).map_err(|_| BODY)?;
     if raw.keys.is_none() && raw.global.is_none() {
         return Err(BODY);
+    }
+    let no_shot = |g: &Global| g.keys.shot.is_empty();
+    if !shot && !raw.global.as_ref().is_none_or(no_shot) {
+        return Err(BAD);
     }
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = read(data);
@@ -210,11 +236,11 @@ mod tests {
     fn off_until_turned_on_and_kept_over_a_restart() {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(read(d.path()).run_args(), None, "reason: on_by_default");
-        let set = |b: Value| change(d.path(), &b);
+        let set = |b: Value| change_for(true, d.path(), &b);
         set(json!({"type": "x", "global": glob(true, "C-A-F8", "", "C-A-9")})).unwrap();
         let h = read(d.path());
         assert_eq!(
-            h.run_args(),
+            h.run_args_for(true),
             Some(["C-A-F8", "-", "C-A-9"].map(str::to_owned)),
             "reason: not_kept"
         );
@@ -298,8 +324,57 @@ mod tests {
     #[test]
     fn the_offered_keys_can_be_set() {
         let d = tempfile::tempdir().unwrap();
-        let o = Hotkeys::default().status()["offer"].clone();
-        let b = json!({"type": "x", "global": {"on": true, "keys": o}});
-        assert!(change(d.path(), &b).is_ok(), "reason: offer_refused");
+        for shot in [false, true] {
+            let mut k = glob(true, "", "", "")["keys"].clone();
+            let o = Hotkeys::default().status_for(shot)["offer"].clone();
+            for (a, v) in o.as_object().unwrap() {
+                k[a] = v.clone();
+            }
+            let b = json!({"type": "x", "global": {"on": true, "keys": k}});
+            assert!(
+                change_for(shot, d.path(), &b).is_ok(),
+                "reason: offer_refused"
+            );
+        }
+    }
+
+    #[test]
+    fn no_screenshot_key_where_aibd_takes_no_screenshot() {
+        let d = tempfile::tempdir().unwrap();
+        let o = Hotkeys::default().status_for(false)["offer"].clone();
+        assert_eq!(
+            o.as_object().unwrap().len(),
+            2,
+            "reason: dead_key_offered {o}"
+        );
+        let shot = json!({"type": "x", "global": glob(true, "C-A-9", "", "C-A-8")});
+        assert_eq!(
+            change_for(false, d.path(), &shot),
+            Err(BAD),
+            "reason: dead_key_set"
+        );
+        assert!(!d.path().join(FILE).exists(), "reason: dead_key_set");
+        // in the file all the same: the others go on, this one is not taken from other programs
+        change_for(true, d.path(), &shot).unwrap();
+        let h = read(d.path());
+        assert_eq!(
+            h.run_args_for(false),
+            Some(["C-A-9", "-", "-"].map(str::to_owned)),
+            "reason: dead_key_held"
+        );
+        // turning the rest off and on works without touching it
+        let only = |b: &Value| change_for(false, d.path(), b).is_ok();
+        assert!(
+            only(&json!({"type": "x", "keys": keys("", "", "")}))
+                && only(&json!({"type": "x", "global": glob(false, "C-A-9", "", "")})),
+            "reason: stuck_with_dead_key"
+        );
+        let want = if cfg!(target_os = "macos") { 3 } else { 2 };
+        let here = Hotkeys::default().status()["offer"].clone();
+        assert_eq!(
+            here.as_object().unwrap().len(),
+            want,
+            "reason: dead_key_offered here"
+        );
     }
 }

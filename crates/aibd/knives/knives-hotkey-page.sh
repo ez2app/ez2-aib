@@ -34,10 +34,22 @@ k apps/web/dist/ws.js "if (now || GK.at - GK.said >= 10000) gkUsed();" "if (GK.a
 # GK12 the row is drawn where there are no such keys (red on gkey_settings_where_none)
 k apps/web/dist/ws.js "|| !c.run || c.run.here !== true) return '';" "|| !c.run) return '';"
 # GK13 a key another program has is shown as if it worked (red on gkey_not_given_unsaid)
-k apps/web/dist/ws.js "g.on && c.run.keys && c.run.keys[i] === false;" "false;"
+k apps/web/dist/ws.js "g.on && c.run.keys && c.run.keys[GK_DO.indexOf(k)] === false;" "false;"
 # GK14 the settings are read on every redraw (red on gkey_settings_polls)
-k apps/web/dist/ws.js "{ GK.asked = true; act('hotkeys_get'" "{ act('hotkeys_get'"
+k apps/web/dist/ws.js "{ GK.asked = true; GK.read = Date.now(); act(" "{ GK.read = Date.now(); act("
 # GK15 Escape while waiting for new keys is called a wrong key (red on gkey_esc_not_cancel)
 k apps/web/dist/ws.js "if (e.key === 'Escape') { render(); return true; }" ""
 # GK16 a second press closes the box it just opened (red on gkey_second_ask_closes)
 k apps/web/dist/rail.js "ask: safe(() => { if (\$('.askfly').hidden) askOpen(); else \$('.askbox textarea').focus(); })," "ask: safe(askOpen),"
+# GK17 a computer that takes no screenshot shows its key all the same (red on gkey_dead_shot_shown)
+k apps/web/dist/ws.js "\${gkDos().map(key).join('')}" "\${GK_DO.map(key).join('')}"
+# GK18 and sends it (red on gkey_dead_shot_sent)
+k apps/web/dist/ws.js "v[k] = L.includes(k) ? o[k] || '' : '';" "v[k] = o[k] || '';"
+# GK19 the row stays as it was first read (red on gkey_old_state_shown)
+k apps/web/dist/ws.js "(gkHas() && !gkSeen() && Date.now() - GK.read > 1000)" "false"
+# GK20 a computer without such keys is asked at every redraw (red on gkey_settings_polls none_here)
+k apps/web/dist/ws.js "(gkHas() && !gkSeen() &&" "(!gkSeen() &&"
+# GK21 a click elsewhere leaves it waiting for a key (red on gkey_wait_eats_a_letter click)
+k apps/web/dist/ws.js "return; GK.wait = ''; setTimeout(render, 300); }" "return; setTimeout(render, 300); }"
+# GK22 a letter typed in a box is taken for the new key (red on gkey_wait_eats_a_letter box)
+k apps/web/dist/ws.js "if (!gkSeen() || (e.target && /^(INPUT|TEXTAREA|SELECT)\$/.test(e.target.tagName || ''))) {" "if (!gkSeen()) {"

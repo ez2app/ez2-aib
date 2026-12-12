@@ -14240,7 +14240,7 @@
   // RAIL-END
   // GKEY-BEGIN 在別的程式裡也能用的快捷鍵(預設關):叫出側欄、游標放進對話框、開始截圖。只叫出畫面,不送出、不核准、不按掉任何東西。
   // 鍵由 AIB 向系統登記;按了之後 AIB 只告訴「人最後用過的那一頁」,這一頁要先問(hotkey_take),AIB 說可以才動:過期、別頁、第二次都不動
-  const GK = { page: '', at: 0, said: 0, cfg: null, asked: false, wait: '', busy: false, note: '' }, GK_DO = ['rail', 'ask', 'shot'];
+  const GK = { page: '', at: 0, said: 0, cfg: null, asked: false, wait: '', busy: false, note: '', read: 0 }, GK_DO = ['rail', 'ask', 'shot'];
   const gkOn = () => hasAct('hotkey_take') === true;
   const gkBlock = (blk) => /^event: ?hotkey\r?$/m.test(blk);
   // 這一頁最後一次有人用是幾秒前:接上時說一次(電腦睡醒後也選得到),之後有動作才說,10 秒一次;剛切回這個視窗馬上說
@@ -14261,14 +14261,21 @@
     if (k === 'ask' && !RL.on) { const i = document.getElementById('inp'); if (i) i.focus(); return; }
     if (!r) return; if (r.state() !== 'rail') r.go('rail', true); if (k === 'ask') r.ask();
   }
-  function gkLoad() { GK.asked = true; act('hotkeys_get', {}).then((c) => { GK.cfg = c; render(); }).catch(() => { /* 不顯示這一段 */ }); }
-  const gkNote = () => { const r = railApi(), c = GK.cfg, u = (c && c.run) || {}; return GK.note || (!c.global.on ? '' : u.state === 'stopped' ? r.word('gkStop') : u.state === 'other_version' ? r.word('gkVer') : u.missed ? r.word('gkMiss') : ''); };
+  // 這一段在不在畫面上。每次打開佈景那一頁、或切回這個視窗而它看得到時,重讀一次(漏掉的鍵、停掉的都發生在上次讀之後);不定時讀
+  const gkSeen = () => !!document.querySelector('[data-gk]'), gkHas = () => !!(GK.cfg && GK.cfg.run && GK.cfg.run.here === true);
+  // 這台做得到的動作:AIB 有給建議鍵的那幾個(不能截圖的電腦就沒有截圖)
+  const gkDos = () => GK_DO.filter((k) => GK.cfg && GK.cfg.offer && typeof GK.cfg.offer[k] === 'string');
+  function gkBack() { if (gkOn() && gkHas() && gkSeen()) gkLoad(); }
+  // 等新組合的途中離開(點到別處、切到別的視窗、那一段不在了):取消。不取消的話,下一個字會被吃掉,甚至存成新組合
+  function gkDrop(e) { if (!GK.wait || (e && e.target && e.target.closest && e.target.closest('[data-gk]'))) return; GK.wait = ''; setTimeout(render, 300); } // 晚一點才重畫:不吃掉正在按的那一下
+  function gkLoad() { GK.asked = true; GK.read = Date.now(); act('hotkeys_get', {}).then((c) => { GK.cfg = c; render(); }).catch(() => { /* 不顯示這一段 */ }); }
+  const gkNote = () => { const r = railApi(), c = GK.cfg, u = (c && c.run) || {}; return GK.note || (!c.global.on ? '' : u.state === 'starting' ? r.word('gkStart') : u.state === 'stopped' ? r.word('gkStop') : u.state === 'other_version' ? r.word('gkVer') : u.missed ? r.word('gkMiss') : ''); };
   function gkRow() {
-    const r = railApi(); if (!r || !gkOn()) return ''; if (!GK.asked) gkLoad();
+    const r = railApi(); if (!r || !gkOn()) return ''; if (!GK.asked || (gkHas() && !gkSeen() && Date.now() - GK.read > 1000)) gkLoad();
     const c = GK.cfg; if (!c || !c.global || !c.run || c.run.here !== true) return '';
-    const b = (k, t, on) => `<button type="button" class="k sm2${on ? ' g' : ''}" data-gk="${k}" aria-pressed="${!!on}"${GK.busy ? ' disabled' : ''}>${esc(t)}</button>`, g = c.global, no = (i) => g.on && c.run.keys && c.run.keys[i] === false;
-    const key = (k, i) => `<span class="gkr"><span>${esc(r.word('gk' + k))}</span>${b(k, GK.wait === k ? r.word('gkWait') : g.keys[k] ? hkShow(g.keys[k]) : r.word('gkNone'), GK.wait === k)}${no(i) ? `<span class="gkn">${esc(r.word('gkNo'))}</span>` : ''}</span>`, n = gkNote();
-    return `<div class="hrow rlset"><span class="hn">${esc(r.word('gk'))}</span><span class="hv">${b('off', r.word('gkOff'), !g.on)}${b('on', r.word('gkOn'), g.on)}</span>${g.on ? `<span class="hv gkv">${GK_DO.map(key).join('')}</span>` : ''}${n ? `<span class="hn gkn" role="status">${esc(n)}</span>` : ''}</div>`;
+    const b = (k, t, on) => `<button type="button" class="k sm2${on ? ' g' : ''}" data-gk="${k}" aria-pressed="${!!on}"${GK.busy ? ' disabled' : ''}>${esc(t)}</button>`, g = c.global, no = (k) => g.on && c.run.keys && c.run.keys[GK_DO.indexOf(k)] === false;
+    const key = (k) => `<span class="gkr"><span>${esc(r.word('gk' + k))}</span>${b(k, GK.wait === k ? r.word('gkWait') : g.keys[k] ? hkShow(g.keys[k]) : r.word('gkNone'), GK.wait === k)}${no(k) ? `<span class="gkn">${esc(r.word('gkNo'))}</span>` : ''}</span>`, n = gkNote();
+    return `<div class="hrow rlset"><span class="hn">${esc(r.word('gk'))}</span><span class="hv">${b('off', r.word('gkOff'), !g.on)}${b('on', r.word('gkOn'), g.on)}</span>${g.on ? `<span class="hv gkv">${gkDos().map(key).join('')}</span>` : ''}${n ? `<span class="hn gkn" role="status">${esc(n)}</span>` : ''}</div>`;
   }
   async function gkSave(g) {
     const r = railApi(), word = (k) => (r ? r.word(k) : ''); if (GK.busy) return; GK.busy = true; GK.wait = ''; GK.note = ''; render();
@@ -14276,20 +14283,23 @@
     catch (e) { const c = rgCode(e); GK.note = c === 'hotkey_taken' ? word('gkTaken') : c === 'hotkey_bad' ? word('gkBad') : errText(e); }
     GK.busy = false; render();
   }
+  // 送給 AIB 的三格:這台做不到的動作一律空著
+  const gkOnly = (o) => { const L = gkDos(), v = {}; for (const k of GK_DO) v[k] = L.includes(k) ? o[k] || '' : ''; return v; };
   function gkClick(b) {
     const k = b.dataset.gk, g = GK.cfg && GK.cfg.global; if (!g) return;
-    if (GK_DO.includes(k)) { GK.wait = GK.wait === k ? '' : k; GK.note = ''; return render(); }
-    const none = GK_DO.every((x) => !g.keys[x]); // 第一次打開:用建議的那三組
-    return gkSave({ on: k === 'on', keys: k === 'on' && none ? Object.assign({}, GK.cfg.offer) : g.keys });
+    if (gkDos().includes(k)) { GK.wait = GK.wait === k ? '' : k; GK.note = ''; return render(); }
+    if (k !== 'on' && k !== 'off') return undefined;
+    const none = gkDos().every((x) => !g.keys[x]); // 第一次打開:用建議的那幾組
+    return gkSave({ on: k === 'on', keys: gkOnly(k === 'on' && none ? GK.cfg.offer : g.keys) });
   }
   // 等新組合:Esc 取消、Delete / Backspace 清掉;其他的交給 AIB 檢查。回 true = 這個鍵被用掉了
   function gkKey(e) {
-    if (!GK.wait || !GK.cfg) return false; if (/^(Shift|Control|Alt|Meta|OS|CapsLock)$/.test(e.key || '')) return true;
+    if (!GK.wait || !GK.cfg) return false; if (!gkSeen() || (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || ''))) { GK.wait = ''; return false; } if (/^(Shift|Control|Alt|Meta|OS|CapsLock)$/.test(e.key || '')) return true;
     e.preventDefault(); const k = GK.wait, g = GK.cfg.global; GK.wait = '';
     if (e.key === 'Escape') { render(); return true; }
     const v = e.key === 'Delete' || e.key === 'Backspace' ? '' : hkOf(e), r = railApi();
     if (!v && e.key !== 'Delete' && e.key !== 'Backspace') { GK.note = r ? r.word('gkBad') : ''; render(); return true; }
-    gkSave({ on: g.on, keys: Object.assign({}, g.keys, { [k]: v }) }); return true;
+    gkSave({ on: g.on, keys: gkOnly(Object.assign({}, g.keys, { [k]: v })) }); return true;
   }
   // GKEY-END
   function renderSoft() {
@@ -15923,7 +15933,8 @@
   document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-shotzone]'); if (z || S.shotHov || S.shotT) shotHover(!!z); }); // r10 截圖:滑過才浮出錄影 / 取色 / 附件
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget && (S.shotHov || S.shotT)) shotHover(false); });
   for (const k of ['pointerdown', 'keydown']) document.addEventListener(k, () => gkTouch(), { capture: true, passive: true });
-  window.addEventListener('focus', () => gkTouch(true)); if (document.hasFocus()) gkTouch();
+  window.addEventListener('focus', () => { gkTouch(true); gkBack(); }); if (document.hasFocus()) gkTouch();
+  document.addEventListener('pointerdown', gkDrop, { capture: true, passive: true }); window.addEventListener('blur', () => gkDrop());
   document.addEventListener('keydown', (e) => { if (gkKey(e)) e.stopImmediatePropagation(); }, true); // 等「別的程式裡」那幾顆的新組合
   document.addEventListener('keydown', (e) => { hkKey(e); }, true); // r10 截圖 / 錄影 / 取色的快捷鍵,與等新組合(capture:輸入框自己的鍵處理之前)
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); }); // 滑出視窗

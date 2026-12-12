@@ -484,19 +484,70 @@ mod tests {
         }
     }
 
-    /// A stand-in for the second aibd: runs `body` with `/bin/sh`, no environment.
-    #[cfg(unix)]
-    fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let f = dir.join(name);
-        let v = crate::selfcheck::version_line();
-        std::fs::write(&f, format!("#!/bin/sh\necho 'v {v}'\n{body}\n")).unwrap();
-        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        f
+    /// What a stand-in does after its lines.
+    #[derive(Clone, Copy)]
+    enum Then {
+        /// Waits on its stdin, as the second aibd does.
+        Waits,
+        Exits(u8),
     }
 
-    /// One test for all that uses the one [`RUN`].
-    #[cfg(unix)]
+    /// A stand-in for the second aibd: writes the version and `lines`, counts its starts in
+    /// `<name>.n`, then `then`. No key is asked for. It gets no environment, so every path in it
+    /// is whole.
+    fn stand_in(dir: &Path, name: &str, lines: &str, then: Then) -> PathBuf {
+        let (said, n) = (
+            dir.join(format!("{name}.txt")),
+            dir.join(format!("{name}.n")),
+        );
+        let v = crate::selfcheck::version_line();
+        std::fs::write(&said, format!("v {v}\n{lines}")).unwrap();
+        let (said, n) = (said.display(), n.display());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let then = match then {
+                Then::Waits => "read x".to_owned(),
+                Then::Exits(c) => format!("exit {c}"),
+            };
+            let f = dir.join(name);
+            let body = format!("#!/bin/sh\necho x >> '{n}'\n/bin/cat '{said}'\n{then}\n");
+            std::fs::write(&f, body).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            f
+        }
+        #[cfg(windows)]
+        {
+            let then = match then {
+                Then::Waits => "set /p x=".to_owned(),
+                Then::Exits(c) => format!("exit {c}"),
+            };
+            let f = dir.join(format!("{name}.cmd"));
+            let body = format!("@echo off\r\necho x>>\"{n}\"\r\ntype \"{said}\"\r\n{then}\r\n");
+            std::fs::write(&f, body).unwrap();
+            f
+        }
+    }
+
+    /// Whether the process `pid` is there.
+    fn alive(pid: u32) -> bool {
+        let pid = pid.to_string();
+        #[cfg(unix)]
+        {
+            let o = Command::new("/bin/kill").args(["-0", &pid]).output();
+            o.is_ok_and(|o| o.status.success())
+        }
+        #[cfg(windows)]
+        {
+            let o = Command::new("tasklist")
+                .args(["/nh", "/fo", "csv", "/fi", &format!("PID eq {pid}")])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\""))
+        }
+    }
+
+    /// One test for all that uses the one [`RUN`]. On Windows it goes through the real Job.
     #[test]
     #[allow(clippy::disallowed_methods)] // ADR 0005 named exception: test pacing, not a daemon timer
     fn the_second_aibd_is_held_ended_and_not_trusted() {
@@ -504,18 +555,20 @@ mod tests {
         let at = d.path().to_owned();
         let args = ["C-A-9", "-", "-"].map(str::to_owned);
         let (tx, rx) = std::sync::mpsc::channel();
-        let go = |name: &str, body: &str| {
-            // its folder: the stand-in counts its starts there
-            let body = format!("cd {}\n{body}", at.display());
-            let exe = stand_in(&at, name, &body.replace("COUNT", &format!("{name}.n")));
+        let go = |name: &str, lines: &str, then: Then| {
+            let exe = stand_in(&at, name, lines, then);
             let (turn, args, tx) = (turn_over("starting"), args.clone(), tx.clone());
             std::thread::spawn(move || hold(turn, &exe, &args, |i| tx.send(i).unwrap()))
         };
+        let starts = |name: &str| {
+            let n = std::fs::read_to_string(at.join(format!("{name}.n"))).unwrap_or_default();
+            n.lines().count()
+        };
         let state = || (lock(&RUN).state, lock(&RUN).keys);
         // it runs, says which keys it has, and a press comes through
-        let t = go("good", "echo 'on 1'\necho 'no 2'\necho 1\nread x");
+        let t = go("good", "on 1\nno 2\n1\n", Then::Waits);
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(10)),
+            rx.recv_timeout(Duration::from_secs(20)),
             Ok(1),
             "reason: press_lost"
         );
@@ -525,29 +578,33 @@ mod tests {
             "reason: keys_not_said"
         );
         let pid = lock(&RUN).child.as_ref().map(|k| lock(k).child.id());
-        let alive = |p: u32| {
-            let o = Command::new("/bin/kill")
-                .args(["-0", &p.to_string()])
-                .output();
-            o.is_ok_and(|o| o.status.success())
-        };
         assert!(pid.is_some_and(alive), "reason: not_held");
         stop();
         t.join().unwrap();
         assert!(!pid.is_some_and(alive), "reason: outlives_stop");
         assert_eq!(state(), ("off", [None; 3]), "reason: still_on");
         // no such keys on this system: said so, not tried again
-        go("none", "exit 3").join().unwrap();
-        assert_eq!(state().0, "not_here", "reason: not_here_unsaid");
+        go("none", "", Then::Exits(3)).join().unwrap();
+        assert_eq!(
+            (state().0, starts("none")),
+            ("not_here", 1),
+            "reason: not_here_unsaid"
+        );
         // an unknown line: ended at once, not started again, no press of it counts
-        go("odd", "echo 'rm 1'\necho 2\nread x").join().unwrap();
-        assert_eq!(state().0, "stopped", "reason: odd_kept");
+        go("odd", "rm 1\n2\n", Then::Waits).join().unwrap();
+        assert_eq!(
+            (state().0, starts("odd")),
+            ("stopped", 1),
+            "reason: odd_kept"
+        );
         assert!(rx.try_recv().is_err(), "reason: odd_press_heard");
         // it ends by itself each time: three starts in all
-        go("ends", "echo x >> COUNT").join().unwrap();
-        assert_eq!(state().0, "stopped", "reason: started_for_ever");
-        let n = std::fs::read_to_string(at.join("ends.n")).unwrap();
-        assert_eq!(n.lines().count(), 3, "reason: started_for_ever");
+        go("ends", "", Then::Exits(0)).join().unwrap();
+        assert_eq!(
+            (state().0, starts("ends")),
+            ("stopped", 3),
+            "reason: started_for_ever"
+        );
         stop();
     }
 
