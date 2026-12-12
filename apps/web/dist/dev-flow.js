@@ -1865,7 +1865,7 @@
     box.appendChild(el('span', 'dfat', W.gr_ok_next));
     const row = el('label', 'dfln');
     row.appendChild(el('span', 'dfat', g.review === true ? W.gr_review_back : W.gr_fail));
-    if (!RB.graph || RB.graph.exits_joined !== true) { // 步進機還不讀寫下的失敗(AIB 說的):只顯示現在照哪一個走,不給選
+    if (g.exit_joined !== true) { // 步進機還不照這一格寫下的失敗走(AIB 說的):只顯示現在照哪一個走,不給選
       const back = some(g.fail) && g.fail.goto ? RB.v.cells.find((x) => x && x.key === g.fail.goto) : null;
       row.appendChild(el('span', 'dfat', back ? (g.review === true ? cellName(back) : fill(W.gr_f_goto, { name: cellName(back) })) : W.gr_f_notify));
       row.title = W.gr_e_joined;
@@ -1892,7 +1892,8 @@
     RB.gview = AibGraph.create(host, {
       lang, editable: true,
       canConnect: async (from, exit) => {
-        if (exit === 'fail' && (!RB.graph || RB.graph.exits_joined !== true)) { rbSay(W.gr_e_joined); return { cells: [] }; }
+        const g = gCell(from);
+        if (exit === 'fail' && !(g && g.exit_joined === true)) { rbSay(W.gr_e_joined); return { cells: [] }; }
         const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB.id) + '/graph/can-connect?from=' + encodeURIComponent(from) + '&exit=' + exit + '&version=' + rbBase());
         return r.ok && r.body ? r.body : { cells: [] };
       },

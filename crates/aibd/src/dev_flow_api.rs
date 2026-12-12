@@ -118,7 +118,6 @@ use crate::dev_flow::{
     body_sha, gate, idem_ok, journal_new, name_ok, not_finished, opened, plugin_on, read_failed,
     Opened, Refused,
 };
-use crate::dev_flow_resource::Step;
 use crate::dev_flow_resume::{marks, progress_of, Note};
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{
@@ -2276,10 +2275,10 @@ pub(crate) fn writer_seen(store: &Store, seat: &str) -> (Option<String>, bool) {
     }
 }
 
-/// The step a 不對 asks for: the task from the cell it is in (its last step move: the review
-/// step it waits in, `review_other` or `lookback`) back to `code`, worked by the writer
-/// (`seat:<id>`; empty when none is named). No step yet: from nowhere, and none is moved.
-fn step_back(db: &FlowDb, b: &SendBackRow) -> Step {
+/// Where a 不對 finds the task (its last step move: the review step it waits in, or `lookback`;
+/// no step yet: nowhere, and none is moved) and who works it when it is back (`seat:<id>`; empty
+/// when no writer is named). Where it goes is the step machine's ([`Steps::step_back`], 2.3.5).
+fn back_of(db: &FlowDb, b: &SendBackRow) -> (String, String) {
     let from = match db.last_step(&b.item) {
         Ok(last) => last.map(|s| s.to_cell),
         Err(e) => {
@@ -2291,12 +2290,7 @@ fn step_back(db: &FlowDb, b: &SendBackRow) -> Step {
         Some(w) => format!("seat:{w}"),
         None => String::new(),
     };
-    Step {
-        item: b.item.clone(),
-        who,
-        from: from.unwrap_or_default(),
-        to: crate::dev_flow_steps::CODE.to_owned(),
-    }
+    (from.unwrap_or_default(), who)
 }
 
 /// 18992 L3: `minor_accept` while a task of the small item waits in 你審, or in a small item's
@@ -2351,30 +2345,41 @@ fn passed_on(steps: &Steps, item: &str, cell: &str) {
 }
 
 /// The step back written by the step machine; not there, or the task not in a review step
-/// (held for space, say), it is only logged: the 不對 stands and the page shows it.
-fn moved_back(steps: &Steps, step: &Step) {
-    match steps.step_back(step) {
-        Ok(true) => {}
-        Ok(false) => tracing::info!(item = %step.item, from = %step.from,
-            "dev-flow: 不對; the task is not in a review step, no step back"),
-        Err(e) => tracing::warn!(error = %e, "dev-flow: 不對; the step back not written"),
+/// (held for space, say), it is only logged: the 不對 stands and the page shows it. The kind of
+/// the cell it went back to.
+fn moved_back(steps: &Steps, item: &str, who: &str, from: &str) -> Option<String> {
+    match steps.step_back(item, who, from) {
+        Ok(Some(to)) => {
+            tracing::info!(item = %item, from = %from, to = %to, "dev-flow: 不對; sent back");
+            Some(to)
+        }
+        Ok(None) => {
+            tracing::info!(item = %item, from = %from,
+                "dev-flow: 不對; the task is not in a review step, no step back");
+            None
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "dev-flow: 不對; the step back not written");
+            None
+        }
     }
 }
 
 /// The note a 不對 gives its writer in the flow's own voice, when the writer was there: ids and
 /// line numbers only, each checked again before it goes in the system's voice (R32; the person's
 /// words are not in it). Another shape: no note (R25).
-fn sendback_note(b: &SendBackRow) -> Option<Note> {
+fn sendback_note(b: &SendBackRow, to: Option<&str>) -> Option<Note> {
     let seat = b.writer.as_deref()?;
     if !b.told {
         return None;
     }
-    sendback_note_to(b, seat)
+    sendback_note_to(b, seat, to)
 }
 
 /// [`sendback_note`] to `seat`: the writer named when the 不對 was written, or one named after
-/// it while its note had reached nobody (18992 31t r1 L1 / L2, [`Steps::back_note`]).
-pub(crate) fn sendback_note_to(b: &SendBackRow, seat: &str) -> Option<Note> {
+/// it while its note had reached nobody (18992 31t r1 L1 / L2, [`Steps::back_note`]). `to`: the
+/// kind of the cell the task went back to, which the note names (2.3.5); none: no cell is named.
+pub(crate) fn sendback_note_to(b: &SendBackRow, seat: &str, to: Option<&str>) -> Option<Note> {
     let ids = seat_ok(seat) && id_ok(&b.item) && id_ok(&b.done_ticket) && id_ok(&b.id);
     let numbers = !b.lines.is_empty() && b.lines.iter().all(|n| *n >= 1);
     if !(ids && numbers) {
@@ -2388,7 +2393,12 @@ pub(crate) fn sendback_note_to(b: &SendBackRow, seat: &str) -> Option<Note> {
         .collect::<Vec<_>>()
         .join("、");
     let (item, done, id) = (&b.item, &b.done_ticket, &b.id);
-    let head = format!("驗收不對,退回寫程式:{item} 任務,完成單 {done}");
+    let to = match to {
+        Some(crate::dev_flow_steps::PLAN) => ",退回寫做法",
+        Some(crate::dev_flow_steps::CODE) => ",退回寫程式",
+        _ => "",
+    };
+    let head = format!("驗收不對{to}:{item} 任務,完成單 {done}");
     Some(Note {
         seat: seat.to_owned(),
         text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id}"),
@@ -2425,14 +2435,17 @@ fn send_back_answer(
     if let Wrote::New(s) = &w {
         journal_new(db, cx.store, FlowTable::Tickets, &s.ticket.id);
         journal_new(db, cx.store, FlowTable::SendBacks, &s.back.id);
-        let step = step_back(db, &s.back);
-        tracing::info!(item = %step.item, from = %step.from, to = %step.to,
-            "dev-flow: 不對; the task is asked back to 寫程式");
-        match &cx.steps {
-            Some(steps) => moved_back(steps, &step),
-            None => tracing::warn!(item = %step.item, "dev-flow: 不對; no step machine, no step"),
-        }
-        *cx.tell.borrow_mut() = sendback_note(&s.back);
+        let item = &s.back.item;
+        let (from, who) = back_of(db, &s.back);
+        // the step first: the note names the cell the task went to
+        let to = match &cx.steps {
+            Some(steps) => moved_back(steps, item, &who, &from),
+            None => {
+                tracing::warn!(item = %item, "dev-flow: 不對; no step machine, no step");
+                None
+            }
+        };
+        *cx.tell.borrow_mut() = sendback_note(&s.back, to.as_deref());
     }
     wrote(w, |s| sent_json(&s))
 }

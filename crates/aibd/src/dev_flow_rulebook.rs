@@ -696,12 +696,23 @@ pub fn check(cells: &[Cell], before: &[Cell]) -> Result<(), Wrong> {
     crate::dev_flow_graph::rulebook_ok(cells).map_err(|w| wrong(w.code, w.message))
 }
 
-/// Whether the step machine reads a cell's written failure (2.3.5); the graph's answer says it, so
-/// the page shows the failure in force and offers no other.
-pub const EXITS_JOINED: bool = false;
+/// Whether the step machine goes by a written failure of a `kind` cell (2.3.5): a review's, which
+/// fails by its 重審單 or the person's 不對. A fixed cell has no row that says it failed, so its
+/// written failure would be kept and never followed. An edit, can-connect and the graph's answer
+/// all ask this one; the page only draws it.
+pub fn exit_joined(kind: &str) -> bool {
+    aib_core::graph::spec(kind).is_some_and(|s| s.review)
+}
+
+/// [`exit_joined`] said as a refusal.
+pub const EXIT_NOT_JOINED: Wrong = Wrong {
+    code: "exit_not_joined",
+    message: "the flow does not follow this cell's written failure yet; only the default is taken",
+};
 
 /// What the step machine does not do yet is refused when it is sent, never kept and walked past
-/// (18992 2.3 M2, L1; R25): a kind it does not stop at, and a failure other than the default.
+/// (18992 2.3 M2, L1; R25): a kind it does not stop at, and a fixed cell's failure other than the
+/// default.
 pub fn joined(cells: &[Cell]) -> Result<(), Wrong> {
     for c in cells {
         if !KINDS.contains(&c.kind.as_str()) {
@@ -711,11 +722,8 @@ pub fn joined(cells: &[Cell]) -> Result<(), Wrong> {
             ));
         }
         let usual = aib_core::graph::default_fail(&c.kind);
-        if !EXITS_JOINED && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {
-            return Err(wrong(
-                "exit_not_joined",
-                "the flow does not follow a written failure yet; only the default is taken",
-            ));
+        if !exit_joined(&c.kind) && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {
+            return Err(EXIT_NOT_JOINED);
         }
     }
     Ok(())

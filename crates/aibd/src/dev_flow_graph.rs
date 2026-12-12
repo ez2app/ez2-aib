@@ -189,6 +189,7 @@ fn cell_json(c: &Cell) -> Value {
         "settings": settings_value(&c.settings),
         "exits": exits_value(&c.exits),
         "fail": fail_json(&fail_of(&c.kind, &c.exits)),
+        "exit_joined": rb::exit_joined(&c.kind),
     })
 }
 
@@ -316,7 +317,6 @@ fn graph_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String>)
             "cells": cells.iter().map(cell_json).collect::<Vec<_>>(),
             "layout": layout_json(&l),
             "palette": palette_json(),
-            "exits_joined": rb::EXITS_JOINED,
             "words": words_json(&l),
         }),
     ))
@@ -348,9 +348,16 @@ fn connect_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String
             "no such cell in this version",
         ));
     };
+    // a failure the steps do not follow lands nowhere (2.3.5 §3)
+    let kind = cells.iter().find(|c| c.key == from).map(|c| c.kind.as_str());
+    let closed = matches!(exit, ExitName::Fail) && !kind.is_some_and(rb::exit_joined);
+    let no = rb::EXIT_NOT_JOINED;
     let rows: Vec<Value> = table
         .iter()
         .map(|(k, r)| match r {
+            _ if closed => {
+                json!({ "key": k, "ok": false, "code": no.code, "message": no.message })
+            }
             Ok(()) => json!({ "key": k, "ok": true }),
             Err(w) => json!({ "key": k, "ok": false, "code": w.code, "message": w.message }),
         })

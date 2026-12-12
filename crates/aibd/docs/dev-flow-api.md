@@ -813,6 +813,8 @@ again. A row 「送出中」 is to be written before the send, a result not know
 
 ### Council events
 
+A note's turn is said to be the answer's as it begins, before the note is written. A note whose seat stopped in the middle of its write is marked as that seat stopped; the note still waits, and what the seat answers after its next start is taken by nobody (afb95 int9 N1).
+
 Aggregate type `dev_flow_council`, id the council's: `dev_flow.council.opened`, `dev_flow.council.answered` (one a member), `dev_flow.council.concluded`, `dev_flow.council.stopped` (too few, or the summary failed), each `{"council", "project", "item", "member", "at"}`: ids only (R32). 等你's council rows are kind `council_waiting` with `{"item", "council", "why"}`, answered `seen`.
 
 ## Your own cells and the gate on a seat's tools (自己創造格子, 2.4 做法 r4)

@@ -30,7 +30,9 @@
 //! running gets it in its inbox and the page says 等 … 審; nobody is put in its place but by the
 //! person.
 //!
-//! **A send-back** (§4): a review that fails moves its task back to `code`; the lines that failed
+//! **A send-back** (§4): a review that fails moves its task back to the cell its own failure
+//! names in the rulebook's latest version, 寫做法 or 寫程式 (2.3.5, [`back_next`]; nothing
+//! written: 審做法 to 寫做法, the others to 寫程式); the lines that failed
 //! (by their number in 怎麼試, 5.1.4) go with the step's words and the note to the writer. The same
 //! line sent back a third time asks the person (`dev_flow.ask`, `sent_back_3`; a notice only).
 //! The person's 「不對」 (甲段其餘 §E, 6.1) moves it back the same way ([`Steps::step_back`], from
@@ -67,6 +69,7 @@ use crate::dev_flow_time::{Keeper, Planned, SpanAt};
 use crate::seat_worktree::FlowHead;
 use aib_core::flowrec::event::ASK;
 use aib_core::flowrec::SpanKind;
+use aib_core::graph::Fail;
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
     ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra, TicketKind, TicketRow,
@@ -97,7 +100,8 @@ const WAIT_KINDS: [&str; 3] = [REVIEW_PLAN, REVIEW, REVIEW_PERSON];
 /// The kinds a task of a small item is in once its own part is done (handed in, its 自查
 /// passed): the small item's reviews after 交完成單 wait for every task to be in one.
 const UNIT_HANDED: [&str; 3] = [REVIEW, REVIEW_PERSON, LOOKBACK];
-/// The kinds a review that fails, or a 不對, sends a task back to `code` from.
+/// The kinds a review that fails, or a 不對, sends a task back from, to the cell [`back_next`]
+/// gives. (審做法 too sends back, to 寫做法 only: no done is handed in yet.)
 const BACK_FROM: [&str; 4] = [REVIEW_SELF, REVIEW, REVIEW_PERSON, LOOKBACK];
 /// The version of builtin 一般開發 the steps followed before rulebooks came (2.1: a step now
 /// keeps the version its rules were read from, the latest at that moment).
@@ -373,9 +377,9 @@ impl Move {
             || (self.to_kind == REVIEW && self.from_kind == LOOKBACK)
     }
 
-    /// A review that failed, or the person's 不對, takes the task back to `code`.
-    fn back_to_code(&self) -> bool {
-        self.to_kind == CODE && BACK_FROM.contains(&self.from_kind.as_str())
+    /// A review that failed, or the person's 不對, takes the task back to 寫做法 or 寫程式.
+    fn sent_back(&self) -> bool {
+        is_back(&self.from_kind, &self.to_kind)
     }
 }
 
@@ -418,6 +422,20 @@ struct Where {
     kind: Option<String>,
     /// The last step's id.
     last: Option<String>,
+}
+
+/// The tasks a seat writes and has not handed in ([`Steps::open_elsewhere`]).
+#[derive(Debug, Default)]
+struct OpenTasks {
+    code: Vec<String>,
+    /// Sent back to 寫做法.
+    plan: Vec<String>,
+}
+
+impl OpenTasks {
+    fn all(self) -> Vec<String> {
+        self.code.into_iter().chain(self.plan).collect()
+    }
 }
 
 /// Another task of a small item, the kind of the cell it is in and its last step (none: not
@@ -729,10 +747,6 @@ impl Steps {
     }
 
     /// The task's last step (its cell is the step's `to`).
-    fn last(&self, item: &str) -> Result<Option<StepRow>, Stop> {
-        rd(self.db.last_step(item))
-    }
-
     /// The tasks of the item's unit (2.2 r3 §2): the tasks under the same small item, not put
     /// aside; a task with no small item above it is its own unit.
     fn unit_of(&self, item: &ItemRow) -> aib_store::Result<Vec<ItemRow>> {
@@ -752,25 +766,56 @@ impl Steps {
             .collect())
     }
 
-    /// The tasks of the item's project the seat writes and has not handed in (in `code`).
-    fn open_elsewhere(&self, item: &ItemRow, seat: &str) -> Result<Vec<String>, Stop> {
+    /// The tasks of the item's project the seat writes and has not handed in: the ones in
+    /// 寫程式, and the ones a review or a 不對 sent back to 寫做法 (2.3.5).
+    fn open_elsewhere(&self, item: &ItemRow, seat: &str) -> Result<OpenTasks, Stop> {
+        let mut out = OpenTasks::default();
         let Some(tree) = rd(self.db.tree(&item.project))? else {
-            return Ok(Vec::new());
+            return Ok(out);
         };
-        let mut out = Vec::new();
         for other in tree.items.iter().filter(|i| i.id != item.id) {
-            let cell = self.last(&other.id)?.map(|s| s.to_cell);
-            if cell.as_deref() != Some(CODE) {
+            let Some((from, to)) = rd(self.last_kinds(&other.id))? else {
                 continue;
-            }
+            };
+            let open = match to.as_str() {
+                CODE => &mut out.code,
+                PLAN if is_back(&from, &to) => &mut out.plan,
+                _ => continue,
+            };
             if rd(self.db.seats(&other.id, Role::Write))?
                 .iter()
                 .any(|s| s == seat)
             {
-                out.push(other.id.clone());
+                open.push(other.id.clone());
             }
         }
         Ok(out)
+    }
+
+    /// The kinds of the cells the task's last step left and entered, each read in the version
+    /// that step was taken under, else in the one before it. No step: none.
+    fn last_kinds(&self, item: &str) -> aib_store::Result<Option<(String, String)>> {
+        let steps = self.db.steps_of(item)?;
+        let Some(last) = steps.last() else {
+            return Ok(None);
+        };
+        let cells = |s: Option<&StepRow>| -> aib_store::Result<Vec<Cell>> {
+            let Some(s) = s else {
+                return Ok(Vec::new());
+            };
+            let v = self
+                .db
+                .rulebook_version(&s.ruleset, Some(s.ruleset_version))?;
+            Ok(v.and_then(|v| aib_store::flow::cells_of_json(&v.cells_json))
+                .unwrap_or_default())
+        };
+        let before = steps.len().checked_sub(2).and_then(|i| steps.get(i));
+        let (now, was) = (cells(Some(last))?, cells(before)?);
+        let both = [now.as_slice(), was.as_slice()];
+        Ok(Some((
+            rb::kind_in(&last.from_cell, &both),
+            rb::kind_in(&last.to_cell, &both),
+        )))
     }
 
     /// The wait for space before a move (3.4.0): `false` when the task is held (the move is
@@ -829,7 +874,7 @@ impl Steps {
     /// 怎麼試 only, R32: never another seat's words).
     fn prompt_of(&self, item: &ItemRow, m: &Move) -> aib_store::Result<String> {
         Ok(match m.to_kind.as_str() {
-            CODE if m.back_to_code() => {
+            CODE | PLAN if m.sent_back() => {
                 let back = self.last_back(&item.id)?;
                 let mut p = match &back {
                     Some(Back {
@@ -851,7 +896,7 @@ impl Steps {
                         item.id,
                         lines_text(lines)
                     ),
-                    None => format!("{} 任務退回到 {CODE} 格。", item.id),
+                    None => format!("{} 任務退回到 {} 格。", item.id, m.to_kind),
                 };
                 for (n, text) in back
                     .iter()
@@ -1158,15 +1203,20 @@ impl Steps {
         if !(w.key.is_none() || w.kind.as_deref() == Some(CODE) || replan) {
             return Err(wrong_cell(w.key.as_deref()));
         }
+        // a task sent back to 寫做法 leaves it by its claim filed again only: held there by
+        // another one sent back the same way, neither would ever go on; so that one holds a new
+        // task's claim only (2.3.5 §2 6)
         let open = self.open_elsewhere(f.item, &writer)?;
-        if !open.is_empty() {
+        let new = w.key.is_none();
+        if !open.code.is_empty() || (new && !open.plan.is_empty()) {
             return Err(answer(
                 StatusCode::CONFLICT,
                 "previous_not_done",
                 "the seat has a task it has not handed in; it finishes that one first",
-                json!({ "items": open }),
+                json!({ "items": if new { open.all() } else { open.code } }),
             ));
         }
+        let open = open.all();
         self.letters_first(&writer)?;
         let head = self.inspect.keep_head(&writer, f.id, FlowHead::Claim);
         // 2.2 §2: the rulebook the task follows now and its latest version, as the step reads
@@ -1481,7 +1531,7 @@ impl Steps {
             };
             rd(self.next_of(snap, f.item, w, &from, way))?
         } else {
-            fixed_next(w, PLAN)
+            back_next(w)
         };
         let mv = Move::to_next(&from, REVIEW_PLAN, next, &writer);
         self.ready(f, check, Some(mv), w.last.clone(), None)
@@ -1489,8 +1539,8 @@ impl Steps {
 
     /// 重審單 on the latest done: 審成果 by another seat than its writer, or 自查 by its writer
     /// (2.2), with the head still the one the done was handed in at (read now as files); a pass
-    /// on a done with no test record is refused. A fail sends the task back to `code`; the pass
-    /// that lights 合回, or the 自查 that passes, moves it on to its next cell.
+    /// on a done with no test record is refused. A fail sends the task back ([`back_next`]); the
+    /// pass that lights 合回, or the 自查 that passes, moves it on to its next cell.
     fn review_done(
         &self,
         f: &Filing<'_>,
@@ -1555,7 +1605,7 @@ impl Steps {
         };
         let from = w.key.clone().unwrap_or_default();
         if !pass {
-            let mv = Move::to_next(&from, &kind, fixed_next(w, CODE), &writer);
+            let mv = Move::to_next(&from, &kind, back_next(w), &writer);
             return self.ready(f, check, Some(mv), w.last.clone(), None);
         }
         let on = match kind.as_str() {
@@ -1632,14 +1682,14 @@ impl Steps {
     /// What a move makes happen besides itself, the same whether a ticket moved it or a held
     /// step went on (by the cells' kinds): review asked when a task reaches 審成果, its plan's
     /// review when it reaches 審做法, its writer's 自查 when it reaches 自查; the writer told
-    /// when its task is sent back (to `code`, or to 寫做法 by 審做法).
+    /// when its task is sent back (to 寫程式 or 寫做法).
     fn after_move(&self, item: &str, from: &str, to: &str) {
         let done = match to {
             REVIEW => self.call_reviewers(item),
             REVIEW_PLAN => self.call_plan_review(item),
             REVIEW_SELF => self.call_self_check(item),
             PLAN if from == REVIEW_PLAN => self.send_back(item, PLAN),
-            CODE if BACK_FROM.contains(&from) => self.send_back(item, CODE),
+            CODE | PLAN if is_back(from, to) => self.send_back(item, to),
             _ => Ok(()),
         };
         if let Err(e) = done {
@@ -1760,9 +1810,10 @@ impl Steps {
     }
 
     /// The person's last 不對 on `item` whose note has reached no seat yet (its send key never
-    /// sent), still open (its done the latest) with the task in `code`: its note to the writer
-    /// named now, when that seat is there (18992 31t r1 L1; L2: a writer named after an archived
-    /// one gets it). Sent already, or nobody there: none.
+    /// sent), still open (its done the latest) with the task still where it was sent back to, 寫做法
+    /// or 寫程式: its note to the writer named now, when that seat is there (18992 31t r1 L1; L2: a
+    /// writer named after an archived one gets it). The note names the cell the last step went to,
+    /// not the one the rulebook would give now (2.3.5). Sent already, or nobody there: none.
     pub fn back_note(&self, item: &str) -> aib_store::Result<Option<crate::dev_flow_resume::Note>> {
         let Some(back) = self.db.last_sendback(item)? else {
             return Ok(None);
@@ -1775,8 +1826,10 @@ impl Steps {
             .db
             .latest_done(item)?
             .is_some_and(|d| d.id == back.done_ticket);
-        let in_code = self.db.last_step(item)?.is_some_and(|s| s.to_cell == CODE);
-        if !open || !in_code {
+        let Some((from, to)) = self.last_kinds(item)? else {
+            return Ok(None);
+        };
+        if !open || !is_back(&from, &to) {
             return Ok(None);
         }
         let Some(seat) = self.db.writer(item)? else {
@@ -1786,7 +1839,11 @@ impl Steps {
         if !here {
             return Ok(None);
         }
-        Ok(crate::dev_flow_api::sendback_note_to(&back, &seat))
+        Ok(crate::dev_flow_api::sendback_note_to(
+            &back,
+            &seat,
+            Some(&to),
+        ))
     }
 
     /// [`BackSeen`] of `b`.
@@ -1895,21 +1952,31 @@ impl Steps {
         self.move_now(step, true, None)
     }
 
-    /// The person's 「不對」 (甲段其餘 §E, 6.1): the task back to `code` from the review step it
-    /// waits in (自查, 審成果, 你審 or `lookback`, by kind; its last step), worked by the writer
-    /// the 不對 named (`seat:<id>`; empty: no span begins). Not in one of those any more, or
-    /// another move: none (`false`). No call: the 不對 tells the writer itself.
-    pub fn step_back(&self, step: &Step) -> aib_store::Result<bool> {
+    /// The person's 「不對」 (甲段其餘 §E, 6.1): the task back from the review step it waits in
+    /// (自查, 審成果, 你審 or `lookback`, by kind; its last step, `from`) to the cell
+    /// [`back_next`] gives, worked by the writer the 不對 named (`seat:<id>`; empty: no span
+    /// begins). The kind of the cell it went to; not in one of those any more: none. No call: the
+    /// 不對 tells the writer itself.
+    pub fn step_back(
+        &self,
+        item: &str,
+        who: &str,
+        from: &str,
+    ) -> aib_store::Result<Option<String>> {
         let snap = self.db.snapshot()?;
-        let w = where_in(&self.db, &snap, &step.item)?;
-        let from = w.kind.as_deref().unwrap_or_default();
-        let back = w.key.as_deref() == Some(step.from.as_str())
-            && BACK_FROM.contains(&from)
-            && step.to == fixed_next(&w, CODE).key;
-        if !back {
-            return Ok(false);
+        let w = where_in(&self.db, &snap, item)?;
+        let kind = w.kind.as_deref().unwrap_or_default();
+        if w.key.as_deref() != Some(from) || !BACK_FROM.contains(&kind) {
+            return Ok(None);
         }
-        self.move_now(step, false, None)
+        let next = back_next(&w);
+        let step = Step {
+            item: item.to_owned(),
+            who: who.to_owned(),
+            from: from.to_owned(),
+            to: next.key,
+        };
+        Ok(self.move_now(&step, false, None)?.then_some(next.kind))
     }
 
     /// The person's 對 on a 你審 cell (18992 L3): the task, still in `cell`, goes on to its next
@@ -2213,6 +2280,43 @@ fn fixed_next(w: &Where, kind: &str) -> Next {
         kind: kind.to_owned(),
         backfill: None,
     }
+}
+
+/// Where a task sent back from the cell it is in goes (2.3.5): what that cell's failure says in
+/// the latest version, 寫做法 or 寫程式 (審做法: 寫做法 only). The default otherwise (審做法 to
+/// 寫做法, any other to 寫程式): nothing written, the cell gone from that version, or 回頭看,
+/// which is no review. What does not read as one of those is the default too, and is logged
+/// (R25; an edit refuses it first, [`rb::joined`]).
+fn back_next(w: &Where) -> Next {
+    let kind = w.kind.as_deref().unwrap_or_default();
+    let usual = if kind == REVIEW_PLAN { PLAN } else { CODE };
+    let here = w.cells.iter().find(|c| Some(&c.key) == w.key.as_ref());
+    let Some(fail) = here
+        .filter(|_| kind != LOOKBACK)
+        .and_then(|c| c.exits.fail.as_ref())
+    else {
+        return fixed_next(w, usual);
+    };
+    let to = match fail {
+        Fail::Goto(to) => w.cells.iter().find(|c| c.key == *to),
+        _ => None,
+    };
+    match to {
+        Some(c) if c.kind == usual || c.kind == PLAN => Next {
+            key: c.key.clone(),
+            kind: c.kind.clone(),
+            backfill: None,
+        },
+        _ => {
+            tracing::warn!(cell = %kind, "dev-flow: a review's failure not followed; the default");
+            fixed_next(w, usual)
+        }
+    }
+}
+
+/// Whether a step from a `from` cell to a `to` cell (kinds) sends work already handed in back.
+fn is_back(from: &str, to: &str) -> bool {
+    matches!(to, CODE | PLAN) && BACK_FROM.contains(&from)
 }
 
 /// `1、3` (numbers only).
