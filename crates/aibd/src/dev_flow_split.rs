@@ -4467,7 +4467,10 @@ mod tests {
         assert_eq!(said(json!({ "cell": CLAIM })), "領任務");
         assert_eq!(said(json!({ "cell": "later_on" })), "later_on");
         let w = stop_words("dfi_1", "查 SSL");
-        assert!(w.contains("你正在做「查 SSL」"), "reason: cell_not_said {w}");
+        assert!(
+            w.contains("你正在做「查 SSL」"),
+            "reason: cell_not_said {w}"
+        );
         assert!(!w.contains("第 "), "reason: numbered {w}");
     }
 }
