@@ -311,6 +311,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_custom::DECLINE,
     crate::dev_flow_custom::GUARD_OK,
     crate::dev_flow_read::TASK_READ,
+    crate::dev_flow_diff::REVIEW_DIFF,
     crate::dev_flow_split::BREAKDOWN_READ,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
@@ -2344,6 +2345,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::TASK_PROPOSE
             | crate::dev_flow_api::TASK_ESTIMATE
             | crate::dev_flow_read::TASK_READ
+            | crate::dev_flow_diff::REVIEW_DIFF
             | crate::dev_flow_api::TASK_ACCEPT
             | crate::dev_flow_notes::NOTE_ADD,
         ) => {

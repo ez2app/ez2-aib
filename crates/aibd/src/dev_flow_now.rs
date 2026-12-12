@@ -420,6 +420,54 @@ pub fn brings(db: &FlowDb, seat: &str, folders: &Folders) -> aib_store::Result<V
     Ok(out)
 }
 
+/// What a seat may be shown of a task's work now (2.4.5 B 做法 r12b D).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// The task's latest done, and whose work it is.
+    Done(String, String),
+    /// What is in review is the claim's plan.
+    Plan,
+    /// Nothing of it is in review: put aside, being rolled back, or not there yet.
+    NotNow,
+    /// The seat is not named to review it, or the work is its own.
+    NotYours,
+}
+
+/// [`Shown`] for `seat` of `item`, by its review list and its cell as they are now.
+pub(crate) fn shown_to(
+    db: &FlowDb,
+    snap: &Snapshot,
+    seat: &str,
+    item: &ItemRow,
+) -> aib_store::Result<Shown> {
+    let named = |role| -> aib_store::Result<bool> {
+        Ok(db.seats(&item.id, role)?.iter().any(|s| s == seat))
+    };
+    if !named(Role::Review)? || named(Role::Write)? {
+        return Ok(Shown::NotYours);
+    }
+    let Some(p) = Project::read(db, snap, &item.project)? else {
+        return Ok(Shown::NotYours);
+    };
+    if p.rolling || p.aside(&item.id) {
+        return Ok(Shown::NotNow);
+    }
+    match spot_of(db, snap, &item.id)?.kind.as_deref() {
+        Some(REVIEW_PLAN) => return Ok(Shown::Plan),
+        Some(REVIEW | LOOKBACK) => {}
+        _ => return Ok(Shown::NotNow),
+    }
+    let Some(done) = db.latest_done(&item.id)? else {
+        return Ok(Shown::NotNow);
+    };
+    let check = db.check(&done.id)?;
+    let writer = writer_of_done(&done, check.as_ref().map(|c| c.checks.as_str()));
+    if writer == seat || done.who == seat {
+        return Ok(Shown::NotYours);
+    }
+    Ok(Shown::Done(done.id, writer))
+}
+
 /// A project as a judgement reads it.
 pub(crate) struct Project<'a> {
     db: &'a FlowDb,

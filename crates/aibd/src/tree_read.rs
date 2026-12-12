@@ -15,6 +15,7 @@
 
 use crate::api::AppState;
 use crate::guard::{request_id, Caller};
+use crate::seat_diff::DIFF_SAFE;
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -168,8 +169,6 @@ pub fn read_where(
     Ok((tree.to_path_buf(), "HEAD".into(), false))
 }
 
-/// `git diff` that runs no program the repo names (external diff, textconv).
-const DIFF_SAFE: &[&str] = &["diff", "--no-ext-diff", "--no-textconv", "--no-color"];
 
 /// What the commits since `base` changed (`git diff base head`, committed only), cut at
 /// [`DIFF_MAX`].

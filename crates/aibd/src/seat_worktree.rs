@@ -544,7 +544,7 @@ pub(crate) fn git_bytes(dir: &Path, hooks: &Path, args: &[&str]) -> Result<Vec<u
     }
 }
 
-fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
+pub(crate) fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
     let home = hooks.parent().unwrap_or(hooks);
     let mut c = Command::new("git");
     c.env_clear()
@@ -1445,6 +1445,9 @@ pub fn lines_between(
     Ok(n)
 }
 
+/// A submodule's move is a file touched, whatever `.gitmodules` says (afb95 on 2.4.5 B r12a).
+const IGNORES_NONE: &str = "--ignore-submodules=none";
+
 /// The one count of what `head` brings into the repository at `dir` ([`merge_back`]'s list and
 /// [`names_between`]'s), in the range `<head> ^<each of not> ^HEAD` (`^HEAD`: what the author's
 /// branch already has is left out; with `had`, the head a seat has already, it is not, and a
@@ -1476,6 +1479,7 @@ fn names_brought(
         "log",
         "--no-merges",
         "--no-renames",
+        IGNORES_NONE,
         "--name-only",
         "--format=",
         "-z",
@@ -1492,7 +1496,7 @@ fn names_brought(
         };
         for parent in ids.skip(1) {
             let parent_diff = ["diff", "--no-renames", "--name-only", "-z", parent, merge];
-            let got = git(dir, hooks, &parent_diff)?;
+            let got = git(dir, hooks, &[&parent_diff[..], &[IGNORES_NONE]].concat())?;
             for p in nul_names(&got) {
                 let same = match had {
                     Some(h) if loads_as_settings(&p) => same_in(dir, hooks, h, merge, &p)?,
@@ -1573,6 +1577,22 @@ pub(crate) fn base_lock(base_dir: &Path) -> Result<Arc<Mutex<()>>, String> {
     Ok(Arc::clone(all.entry(key).or_default()))
 }
 
+/// No graft and no shallow file says what is under a commit of the repository at `top`.
+fn history_whole(top: &Path) -> Result<(), String> {
+    for f in ["info/grafts", "shallow"] {
+        if std::fs::symlink_metadata(top.join(".git").join(f)).is_ok() {
+            return Err(format!("repo_unsafe: .git/{f}"));
+        }
+    }
+    Ok(())
+}
+
+/// The repository at `top` may be read for a reviewer: [`repo_safe`], its history whole.
+pub(crate) fn read_plain(top: &Path) -> Result<(), String> {
+    repo_safe(top)?;
+    history_whole(top)
+}
+
 /// The head `e` names, when it can be merged as the seat's: the history is whole (a graft or a
 /// shallow file says what is under a commit), the done's ref names it still, and `now`, the
 /// copy's head, stands on it.
@@ -1582,11 +1602,8 @@ fn head_expected(
     now: &str,
     e: &Expect<'_>,
 ) -> Result<Result<String, MergeBack>, String> {
-    for f in ["info/grafts", "shallow"] {
-        if std::fs::symlink_metadata(base_dir.join(".git").join(f)).is_ok() {
-            let why = format!("repo_unsafe: .git/{f}");
-            return Ok(Err(MergeBack::BaseUnsafe(why)));
-        }
+    if let Err(why) = history_whole(base_dir) {
+        return Ok(Err(MergeBack::BaseUnsafe(why)));
     }
     if !full_sha(e.head) || !flow_ticket_ok(e.done) {
         return Err("not a done and its head".to_owned());

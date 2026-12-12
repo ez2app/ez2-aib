@@ -622,6 +622,14 @@ pub static AGENTS_LOOK: Timer = Timer::resident(
     "macOS, only the aibd launchd started as app.ez2.aibd: look whether the 1.x owner-approval agent page.ez2.aib-consent and the Ez2 agents on the list in launch_agents.rs are loaded; not running is one page card and nothing is written; only with AIBD_CONSENT_AGENT_RELOAD=1 (Andy's decision) does the approval agent's program become aibd while nothing is being approved and is it loaded again at any time, and are the others loaded again, only within 10 minutes of the first aibd start of a boot (macOS login skipped the /bin/bash ones); disabled agents are left; what was loaded again is one card kept on disk (6770f 12-04)",
 );
 
+/// FLOW 2.4.5 B: what a commit changed, read for the seat that reviews it.
+pub static DEV_FLOW_DIFF_WAIT: Timer = Timer::operation(
+    "dev_flow.diff_wait",
+    ms(20),
+    crate::seat_diff::LONGEST,
+    "only while a seat reads what a commit it reviews changed (do=diff): wait for its turn (two at a time), then re-check the git being read until it ends, end it at 15 s (FLOW 2.4.5 B r12b, afb95 12-12)",
+);
+
 /// FLOW 3.3.4: a seat's program ended in the middle of a turn.
 pub static DEV_FLOW_TURN_LEFT: Timer = Timer::operation(
     "dev_flow.turn_left",
@@ -646,6 +654,7 @@ pub static ALL: &[&Timer] = &[
     &DEV_FLOW_CLEAN_DUE,
     &DEV_FLOW_COUNCIL_WAIT,
     &DEV_FLOW_TURN_LEFT,
+    &DEV_FLOW_DIFF_WAIT,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

@@ -243,7 +243,7 @@ pub const READS: [&str; 33] = [
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 64] = [
+pub const ACTS: [&str; 65] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -307,6 +307,7 @@ pub const ACTS: [&str; 64] = [
     crate::dev_flow_custom::CELL_READ,
     crate::dev_flow_custom::CELL_REPORT,
     crate::dev_flow_read::TASK_READ,
+    crate::dev_flow_diff::REVIEW_DIFF,
     crate::dev_flow_split::BREAKDOWN_READ,
 ];
 
@@ -397,12 +398,14 @@ pub enum FlowAct {
     TaskEstimate,
     TaskAccept,
     TaskRead,
+    /// What a reviewer sees of the work (2.4.5 B).
+    ReviewDiff,
     /// 記一筆 (3.3.3).
     NoteAdd,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 24] = [
+    pub const ALL: [FlowAct; 25] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -426,6 +429,7 @@ impl FlowAct {
         FlowAct::TaskEstimate,
         FlowAct::TaskAccept,
         FlowAct::TaskRead,
+        FlowAct::ReviewDiff,
         FlowAct::NoteAdd,
     ];
 
@@ -454,6 +458,7 @@ impl FlowAct {
             FlowAct::TaskEstimate => TASK_ESTIMATE,
             FlowAct::TaskAccept => TASK_ACCEPT,
             FlowAct::TaskRead => crate::dev_flow_read::TASK_READ,
+            FlowAct::ReviewDiff => crate::dev_flow_diff::REVIEW_DIFF,
             FlowAct::NoteAdd => crate::dev_flow_notes::NOTE_ADD,
         }
     }
@@ -510,6 +515,7 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::TaskAccept => WhoMay::PageOnly,
         // 2.4.5 A: the seat named on it reads its own task; the page has its own routes
         FlowAct::TaskRead => WhoMay::SeatOnly,
+        FlowAct::ReviewDiff => WhoMay::SeatOnly,
         // 3.3.3: the person's own words
         FlowAct::NoteAdd => WhoMay::PageOnly,
     }
@@ -4361,7 +4367,7 @@ pub(crate) fn page_answer(
             "an estimate is the seat's that writes the small item",
         )),
         FlowAct::TaskAccept => task_accept_answer(cx, who, body, fresh),
-        FlowAct::TaskRead => Err(Refused::new(
+        FlowAct::TaskRead | FlowAct::ReviewDiff => Err(Refused::new(
             StatusCode::FORBIDDEN,
             "seat_only",
             "this read is a seat's of its own task; the page reads the item's routes",
@@ -4397,7 +4403,7 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::TaskEstimate => ESTIMATE_ID_PREFIX,
         FlowAct::TaskAccept => ITEM_ID_PREFIX,
         // it makes no row: the id made for it is dropped
-        FlowAct::TaskRead => TICKET_ID_PREFIX,
+        FlowAct::TaskRead | FlowAct::ReviewDiff => TICKET_ID_PREFIX,
     }
 }
 
@@ -4484,6 +4490,9 @@ pub(crate) fn seat_answer(cx: &Cx<'_>, seat: &str, body: &Value, fresh: Fresh) -
     // 2.4.5 A: a read, nothing is filed
     if FlowAct::of(body) == Some(FlowAct::TaskRead) {
         return crate::dev_flow_read::task_read_answer(cx, seat, body);
+    }
+    if FlowAct::of(body) == Some(FlowAct::ReviewDiff) {
+        return crate::dev_flow_diff::diff_answer(cx, seat, body);
     }
     file_answer(cx, Filer::Seat(seat.to_owned()), &who, body, fresh)
 }
@@ -5484,6 +5493,7 @@ mod tests {
                 known(parse::<TaskAcceptBody>(&body, TASK_ACCEPT_TAKES).map(drop))
             }
             FlowAct::TaskRead => known(crate::dev_flow_read::parsed(&body)),
+            FlowAct::ReviewDiff => known(crate::dev_flow_diff::parsed(&body)),
         }
     }
 
@@ -5584,6 +5594,7 @@ mod tests {
                 FlowAct::LookbackSubmit,
                 FlowAct::TaskEstimate,
                 FlowAct::TaskRead,
+                FlowAct::ReviewDiff,
             ]
             .contains(&act)
             {
@@ -13059,4 +13070,7 @@ mod tests {
     // ---- FLOW 3.3.4: what each seat took (`usage.rs` beside) ----
 
     mod usage;
+
+    /// 2.4.5 B (做法 r12b D): what a reviewer sees of the work.
+    mod diff;
 }

@@ -28,8 +28,8 @@ tl crates/aibd/src/tree_read.rs '                (!name.eq_ignore_ascii_case(".g
    '                Some((name, md)) // knife' \
    a_path_is_read_only_inside_the_tree_with_either_separator
 # TR4 the diff runs the external diff program the repo names
-tl crates/aibd/src/tree_read.rs 'const DIFF_SAFE: &[&str] = &["diff", "--no-ext-diff", "--no-textconv", "--no-color"];' \
-   'const DIFF_SAFE: &[&str] = &["diff", "--no-textconv", "--no-color"]; // knife' \
+tl crates/aibd/src/seat_diff.rs '    "--no-ext-diff",' \
+   '    // knife' \
    the_log_and_diff_are_the_commits_since_the_tree_was_opened
 # TR5 the log is every commit, not those since the tree was opened
 tl crates/aibd/src/tree_read.rs '    let range = format!("{base}..{head}");' \

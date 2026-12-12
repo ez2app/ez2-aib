@@ -706,6 +706,10 @@ pub trait Inspect: Send + Sync {
     /// The seat's head now, its `.git` read as plain files (no git run anywhere, no link
     /// followed, bounded: `seat_worktree::head_now`).
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
+    /// The folder the seat's copy came off, and the hooks folder git runs there with.
+    fn author_folder(&self, _seat: &str) -> Result<(PathBuf, PathBuf), CannotCheck> {
+        Err(CannotCheck::NoBase)
+    }
     /// The Rust file `path` at `head` has `mod tests` in it (read in the author's repository).
     fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck>;
     /// The commands `work_audit` heard the seat run between two times (`seat.command_ran`), in
@@ -799,6 +803,10 @@ impl Inspect for AibdInspect {
     fn base_holds(&self, seat: &str, head: &str) -> Result<Option<String>, CannotCheck> {
         let base = self.base_of(seat)?;
         crate::seat_worktree::base_holds(&base, &self.hooks, head)
+    }
+
+    fn author_folder(&self, seat: &str) -> Result<(PathBuf, PathBuf), CannotCheck> {
+        Ok((self.base_of(seat)?, self.hooks.clone()))
     }
 
     fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck> {

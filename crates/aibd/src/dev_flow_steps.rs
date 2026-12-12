@@ -3121,6 +3121,8 @@ pub(crate) mod stand {
         pub(crate) own: Mutex<HashMap<String, String>>,
         /// The base holds every seat's work.
         pub(crate) merged: Mutex<bool>,
+        /// The author's folder and the hooks folder, where a test has real ones.
+        pub(crate) folder: Mutex<Option<(PathBuf, PathBuf)>>,
     }
 
     impl Repo {
@@ -3138,6 +3140,7 @@ pub(crate) mod stand {
                 asked: Mutex::new(Vec::new()),
                 own: Mutex::new(HashMap::new()),
                 merged: Mutex::new(false),
+                folder: Mutex::new(None),
             }
         }
 
@@ -3235,6 +3238,11 @@ pub(crate) mod stand {
                 return Ok(own);
             }
             Ok(self.now.lock().expect("now").clone().unwrap_or(head))
+        }
+
+        fn author_folder(&self, _: &str) -> Result<(PathBuf, PathBuf), CannotCheck> {
+            let folder = self.folder.lock().expect("folder").clone();
+            folder.ok_or(CannotCheck::NoBase)
         }
 
         fn has_mod_tests(&self, _: &str, _: &str, path: &str) -> Result<bool, CannotCheck> {

@@ -124,10 +124,8 @@ ck '    if kept.0 != 0 || kept.1.trim() != e.head {' \
    '    if false && (kept.0 != 0 || kept.1.trim() != e.head) {' \
    a_head_that_is_not_the_one_kept_or_stands_on_a_changed_history_is_not_merged
 # DSG24 (afb95 4) a grafts file of the author's repository is let be
-ck '    for f in ["info/grafts", "shallow"] {
-        if std::fs::symlink_metadata(base_dir' \
-   '    for f in ["shallow"] {
-        if std::fs::symlink_metadata(base_dir' \
+ck '        if std::fs::symlink_metadata(top.join(".git").join(f)).is_ok() {' \
+   '        if f == "shallow" && std::fs::symlink_metadata(top.join(".git").join(f)).is_ok() {' \
    a_head_that_is_not_the_one_kept_or_stands_on_a_changed_history_is_not_merged
 # DSG25 (afb95 6) the copy is not asked whether it stands on the head passed
 ck '        &["merge-base", "--is-ancestor", e.head, now],' \

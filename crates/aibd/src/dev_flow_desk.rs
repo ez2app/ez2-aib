@@ -52,6 +52,7 @@ const QUEUES: &str = "the queues call by their own notes";
 /// Flow, one added later too, is followed by a look at every seat.
 pub const NO_CALLS: &[(&str, &str)] = &[
     (crate::dev_flow_read::TASK_READ, READS),
+    (crate::dev_flow_diff::REVIEW_DIFF, READS),
     (crate::dev_flow_split::BREAKDOWN_READ, READS),
     (crate::dev_flow_custom::CELL_READ, READS),
     (crate::dev_flow_talk::TALK_VIEW, READS),
@@ -255,7 +256,8 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
             format!("{item} 任務自查:照怎麼試逐行再查一次完成單 {about}")
         }
         (DO_REVIEW, _) => format!(
-            "請審 {item} 任務的完成單 {about}:審作者倉 {}{about}/done 那一顆,不讀寫的人資料夾",
+            "請審 {item} 任務的完成單 {about}:用 do=diff 看改了什麼,of=tree 看整個檔\
+             (作者倉 {}{about}/done 那一顆),不讀寫的人資料夾",
             crate::seat_worktree::FLOW_REF
         ),
         (DO_CLAIM, CLAIM) => format!("{item} 任務輪到你領"),

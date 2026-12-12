@@ -150,7 +150,12 @@ pub(crate) fn is_flow_type(body: &Value) -> bool {
 /// The reads counted by [`PER_MINUTE`].
 fn counted(body: &Value) -> bool {
     let t = body.get("type").and_then(Value::as_str);
-    t == Some(TASK_READ) || t == Some(crate::dev_flow_split::BREAKDOWN_READ)
+    let reads = [
+        TASK_READ,
+        crate::dev_flow_diff::REVIEW_DIFF,
+        crate::dev_flow_split::BREAKDOWN_READ,
+    ];
+    t.is_some_and(|t| reads.contains(&t))
 }
 
 /// Counts the read at `now` (a refused one too, afb95 r2 N4); the 429 when it is one too many.
@@ -577,7 +582,11 @@ mod tests {
         assert!(paced(&mut recent, "seat_b", now).is_none());
         let later = now + std::time::Duration::from_secs(61);
         assert!(paced(&mut recent, "seat_a", later).is_none());
-        for t in [TASK_READ, crate::dev_flow_split::BREAKDOWN_READ] {
+        for t in [
+            TASK_READ,
+            crate::dev_flow_diff::REVIEW_DIFF,
+            crate::dev_flow_split::BREAKDOWN_READ,
+        ] {
             assert!(counted(&json!({ "type": t })), "reason: not_counted {t}");
         }
         let write = json!({ "type": crate::dev_flow_api::TICKET_FILE });

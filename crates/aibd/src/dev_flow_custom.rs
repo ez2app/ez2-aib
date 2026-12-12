@@ -450,7 +450,7 @@ const LOCAL: ToolKind = ToolKind::Classless("between seats and the person on thi
 /// Every tool of `ctl.rs` (its list and its calls) and every act a host or site seat's token
 /// makes, by name, with its class or why it has none. A tool named nowhere here turns the scan
 /// test red (a mail or payment tool added later is classed before it ships).
-pub const TOOLS: [(&str, ToolKind); 53] = [
+pub const TOOLS: [(&str, ToolKind); 54] = [
     ("seat_list", READS),
     ("seat_send", LOCAL),
     ("seat_inbox", READS),
@@ -557,6 +557,7 @@ pub const TOOLS: [(&str, ToolKind); 53] = [
         ToolKind::Classless("brings a commit into the seat's own copy, as FETCH_HEAD only"),
     ),
     (crate::dev_flow_read::TASK_READ, READS),
+    (crate::dev_flow_diff::REVIEW_DIFF, READS),
     (crate::dev_flow_talk::TALK_VIEW, READS),
     (crate::dev_flow_split::BREAKDOWN_READ, READS),
 ];
