@@ -7,7 +7,7 @@ sl() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail aibd_spawn::test
 # SL1 a file that starts a program has no row
 sl docs/policy/aibd-spawn-allow.tsv 'crates/aibd/src/hotkeys.rs' '# crates/aibd/src/hotkeys.rs'
 # SL2 it starts one more than its row says
-sl crates/aibd/src/hotkeys.rs '        let mut c = Command::new(exe);' '        let _ = Command::new(exe); let mut c = Command::new(exe);'
+sl crates/aibd/src/hotkeys.rs '    let mut c = Command::new(exe);' '    let _ = Command::new(exe); let mut c = Command::new(exe);'
 # SL3 a row is of a file that starts none
 sl docs/policy/aibd-spawn-allow.tsv 'crates/aibd/src/host_exec.rs' 'crates/aibd/src/host_exec_gone.rs'
 # SL4 a program only a test starts is counted
