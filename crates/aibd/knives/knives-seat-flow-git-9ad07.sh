@@ -143,6 +143,26 @@ ck '        let asked = format!("{}\n^{now}\n", there.join("\n"));' \
 ck '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());' \
    '    let _ = lock.lock().is_ok(); // knife: let go at once' \
    a_merge_back_waits_for_the_folder_before_it_reads_it
+# DSG-W1 (afb95, 18992, aeb5c on 22b11e414) what is in the way is found, and it merges all the same
+ck '    if !lost.is_empty() {' \
+   '    if false && !lost.is_empty() {' \
+   a_merge_back_never_writes_over_a_file_git_ignores
+# DSG-W2 only the path itself is looked at, not what stands where a folder above it goes
+ck '            if at == p.len() || !m.is_dir() {' \
+   '            if at == p.len() {' \
+   a_merge_back_never_writes_over_a_file_git_ignores
+# DSG-W3 a folder where a file goes is not looked into
+ck '                untracked_under(dir, name, &tracked, &mut found)?;' \
+   '                let _ = untracked_under(dir, name, &tracked, &mut Vec::new());' \
+   a_merge_back_never_writes_over_a_file_git_ignores
+# DSG-W4 no MERGE_HEAD is taken as nothing happened
+ck '    !merging(dir) && same().unwrap_or(false)' \
+   '    !merging(dir) && same().is_ok()' \
+   a_merge_git_did_not_begin_is_told_from_one_left_half
+# DSG-W5 the author seat's own merge, not ended, is gone into
+ck '    if merging(&base_dir) || tracked_changed(&base_dir, hooks)? {' \
+   '    if tracked_changed(&base_dir, hooks)? {' \
+   a_merge_git_did_not_begin_is_told_from_one_left_half
 # DSG0 the control: a change to a comment only must leave every seat_worktree test green (R18)
 python3 -I - crates/aibd/src/seat_worktree.rs <<'PY'
 import subprocess, sys

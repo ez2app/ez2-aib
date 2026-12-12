@@ -768,6 +768,28 @@
       "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.m_in_way",
+      "zh-TW": "沒有合回:要合進去的資料夾裡有不在版本裡的檔,合回會蓋掉它:{files}。請那位 AI 先移開,再按一次",
+      "en": "Not merged: the folder it merges into has files no commit holds, and they would be written over: {files}. Have that AI move them, then press again",
+      "ja": "マージしませんでした:マージ先のフォルダーに、どのコミットにもないファイルがあり、上書きされます:{files}。その AI に移動してもらってから、もう一度押してください",
+      "ko": "병합하지 않음: 병합할 폴더에 어떤 커밋에도 없는 파일이 있어 덮어쓰게 됨: {files}. 그 AI가 옮기게 한 뒤 다시 누르세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_not_begun",
+      "zh-TW": "沒有合回:合併沒有開始,資料夾沒有變。再按一次",
+      "en": "Not merged: the merge did not begin and the folder is unchanged. Press again",
+      "ja": "マージしませんでした:マージは始まらず、フォルダーは変わっていません。もう一度押してください",
+      "ko": "병합하지 않음: 병합이 시작되지 않았고 폴더는 그대로임. 다시 누르세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.m_rolling",
       "zh-TW": "沒有合回:正在退回,等它做完再按一次",
       "en": "Not merged: a rollback is running. Press again when it ends",

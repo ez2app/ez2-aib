@@ -54,8 +54,8 @@ use crate::dev_flow_api::{
 use crate::dev_flow_folder::same_folder;
 use crate::owner_ok::Ask;
 use crate::seat_worktree::{
-    base_of, git, git_bytes, git_code, git_in, keep_head, repo_safe, FlowHead, AIB_MAIL, AIB_NAME,
-    FLOW_REF,
+    self as wt, base_of, git, git_bytes, git_code, git_in, keep_head, repo_safe, FlowHead,
+    AIB_MAIL, AIB_NAME, FLOW_REF,
 };
 use aib_approve::category::Category;
 use aib_store::flow::{
@@ -335,7 +335,8 @@ impl Drop for TempIndex {
     }
 }
 
-/// The tracked files with changes not committed (`status --porcelain --untracked-files=no`).
+/// The tracked files with changes not committed (`status --porcelain --untracked-files=no`), each
+/// by the name it has: `-z`, so one with a space or not in ASCII is not put in quotes (aeb5c).
 pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
     safe(base)?;
     // aeb5c 6.2 N3: never rewrites the author's index to refresh what it knows of the files
@@ -343,16 +344,15 @@ pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
         "--no-optional-locks",
         "status",
         "--porcelain",
+        "-z",
+        "--no-renames",
         "--untracked-files=no",
     ];
     let out = git(base, hooks, &args).map_err(git_halt)?;
-    Ok(out
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        // the state before the name; git()'s trim takes the space the first line may begin with
-        .map(|l| l.trim_start().split_once(' ').map_or(l, |(_, n)| n))
-        .map(|n| n.trim_start().to_owned())
-        .collect())
+    let rows = out.split('\0').filter(|l| !l.is_empty());
+    // the state, a space, the name; git()'s trim takes the space the first row may begin with
+    let name = |l: &str| l.trim_start().split_once(' ').map(|(_, n)| n.to_owned());
+    Ok(rows.filter_map(name).collect())
 }
 
 /// A path as git lists it, inside the folder: no `..`, not absolute, no empty part; on Windows
@@ -650,7 +650,8 @@ pub(crate) fn recheck(
     Ok(())
 }
 
-/// The ones of `paths` the folder `base` has something at that its commit `c` does not track.
+/// What the folder `base` has in the way of `paths` that its commit `c` does not track
+/// ([`crate::seat_worktree::in_way`]), its settings asked again before each git run.
 pub(crate) fn in_way(
     base: &Path,
     hooks: &Path,
@@ -660,18 +661,11 @@ pub(crate) fn in_way(
     let mut in_way = Vec::new();
     for chunk in paths.chunks(200) {
         safe(base)?;
-        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", c, "--"];
-        args.extend(chunk.iter().map(String::as_str));
-        let tracked: BTreeSet<String> = nul_split(&git(base, hooks, &args).map_err(git_halt)?)
-            .into_iter()
-            .collect();
-        for p in chunk {
-            let there = std::fs::symlink_metadata(base.join(p)).is_ok();
-            if !tracked.contains(p) && there {
-                in_way.push(p.clone());
-            }
-        }
+        in_way.extend(wt::in_way(base, hooks, c, chunk).map_err(git_halt)?);
     }
+    // one folder above two paths is one
+    in_way.sort();
+    in_way.dedup();
     Ok(in_way)
 }
 
@@ -686,6 +680,8 @@ pub(crate) fn apply(base: &Path, hooks: &Path, r: &str) -> Result<(), Halt> {
         "gpg.program=false",
         "merge",
         "--ff-only",
+        // what comes between the checks and this: git refuses, where it would write over it
+        "--no-overwrite-ignore",
         r,
     ];
     git(base, hooks, &args)
@@ -2148,6 +2144,32 @@ mod tests {
             r2.read("keep.txt").as_deref(),
             Some(&b"mine, ignored\n"[..])
         );
+        // afb95, 18992, aeb5c (22b11e414): an ignored file where the folder of a path was
+        let r3 = repo();
+        r3.put("build/y.txt", b"kept\n");
+        let b3 = r3.commit("base");
+        g(&r3.base, &["rm", "-q", "-r", "build"]);
+        r3.put(".gitignore", b"build\n");
+        let h3 = r3.commit("task");
+        r3.put("build", b"mine, ignored\n");
+        let out = r3.run(&r3.list(&b3, &h3), 1, &|| {});
+        let want = Halt::WouldOverwrite(vec!["build".to_owned()]);
+        assert_eq!(out.halt, Some(want), "reason: folder_above_not_seen");
+        let mine = r3.read("build");
+        assert_eq!(mine.as_deref(), Some(&b"mine, ignored\n"[..]));
+    }
+
+    // DFF-R7b (aeb5c on 1fadf591b L1) a changed file is named as it is, a space in it or not ASCII
+    #[test]
+    fn a_changed_file_is_named_as_it_is() {
+        let r = repo();
+        let names = ["a b.txt", "中文.txt"];
+        names.iter().for_each(|n| r.put(n, b"1\n"));
+        r.commit("two names");
+        names.iter().for_each(|n| r.put(n, b"2\n"));
+        let hooks = r.base.join("no-hooks");
+        let got = dirty(&r.base, &hooks).expect("dirty");
+        assert_eq!(got, names, "reason: name_in_quotes");
     }
 
     // DFF-R8 (§2.8 8) the rollback undone: the content as before it, one more commit

@@ -1509,8 +1509,9 @@ pub async fn archive_as(st: AppState, id: String, by: &'static str) -> Response 
 /// off ([`crate::seat_worktree::merge_back`]). Only a seat in its own tree off another seat's
 /// folder (`folder_owner.how == "tree"`), not running now; the merge commit is aibd's. 200
 /// `{merged, head, told}`; 409 `seat_busy`, `author_busy` (the author seat in a turn),
-/// `nothing_to_merge`, `tree_dirty`, `base_dirty`, or `merge_conflict {files, card_id}` (taken
-/// back, nothing changed, a 決定 card opened); 404 / 400 otherwise.
+/// `nothing_to_merge`, `tree_dirty`, `base_dirty`, `would_overwrite {files}`, `merge_not_begun`,
+/// or `merge_conflict {files, card_id}` (taken back, nothing changed, a 決定 card opened); 404 /
+/// 400 otherwise.
 /// Each merge done leaves `seat.merged_back`.
 pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     merge_back_expect(st, seat_id, None).await
@@ -1689,6 +1690,12 @@ pub async fn merge_back_expect(
                 serde_json::json!({"files": files, "card_id": card}),
             )
         }
+        // afb95 on 22b11e414: git writes over a file it ignores and says nothing
+        Ok(Ok(M::InWay(files))) => conflict(
+            "would_overwrite",
+            "files there that no commit has would be written over; nothing merged",
+            serde_json::json!({"files": files}),
+        ),
         // L1: the merge stopped and could not be taken back: a 決定 card, the base is mid-merge
         Ok(Ok(M::AbortFailed(files))) => {
             let card = side_event(

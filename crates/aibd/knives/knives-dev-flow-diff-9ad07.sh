@@ -230,6 +230,6 @@ kc 'ours.then_some(true).ok_or(No::HalfMerged)' 'Some(ours || true).ok_or(No::Ha
    its_own_merge_left_half_is_taken_back_and_no_other
 # RDK58 the first name of the changed files loses its beginning
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
-   "        .map(|l| l.trim_start().split_once(' ').map_or(l, |(_, n)| n))" \
-   '        .map(|l| l.get(3..).unwrap_or(l))' --expect-fail a_file_in_the_way_is_never_written_over \
+   "    let name = |l: &str| l.trim_start().split_once(' ').map(|(_, n)| n.to_owned());" \
+   '    let name = |l: &str| l.get(3..).map(str::to_owned);' --expect-fail a_file_in_the_way_is_never_written_over \
    -- cargo test -p aibd --locked --lib dev_flow_carry::tests::

@@ -99,7 +99,7 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs '        if v["folder_owner
 python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs '        if git(&base_dir, hooks, &["merge", "--abort"]).is_err() {' '        if (&base_dir, hooks).1.exists() && false { // knife' --expect-fail a_seats_copy_merges_back_and_a_conflict_leaves_the_base_as_it_was \
   -- cargo test -p aibd --locked --lib seat_worktree::tests::a_seats_copy_merges_back_and_a_conflict_leaves_the_base_as_it_was
 # MB2 a base with changes not committed is merged into
-python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs '    if changed(&base_dir)? {' '    if changed(&base_dir)? && false { // knife' --expect-fail a_seats_copy_merges_back_and_a_conflict_leaves_the_base_as_it_was \
+python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs '    if merging(&base_dir) || tracked_changed(&base_dir, hooks)? {' '    if merging(&base_dir) || tracked_changed(&base_dir, hooks)? && false { // knife' --expect-fail a_seats_copy_merges_back_and_a_conflict_leaves_the_base_as_it_was \
   -- cargo test -p aibd --locked --lib seat_worktree::tests::a_seats_copy_merges_back_and_a_conflict_leaves_the_base_as_it_was
 # MB3 an open, idle seat is refused again (519d0 11-21: only a seat in a turn is)
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '    if expect.is_none() && st.sessions.in_turn(&seat_id) {' '    if expect.is_none() && !st.sessions.in_turn(&seat_id) {' --expect-fail a_work_seat_with_its_own_tree_writes_beside_the_folder_not_in_it \

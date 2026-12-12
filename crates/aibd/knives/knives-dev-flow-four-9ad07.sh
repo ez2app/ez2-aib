@@ -182,6 +182,10 @@ kr '    if !moved.is_empty() {' \
 kr '    if !in_way.is_empty() {' \
    '    if false && !in_way.is_empty() {' \
    the_checks_before_applying_stop_it
+# DFF33b (aeb5c on 1fadf591b L1) a changed file with a space or not in ASCII comes in quotes
+kr $'        "-z",\n        "--no-renames",\n        "--untracked-files=no",' \
+   $'        "--no-renames",\n        "--untracked-files=no",' \
+   a_changed_file_is_named_as_it_is
 # DFF34 (DFF-R17, §2.8 9, R34) git is given the folder's files to read, filters on
 kr '    let hash = ["hash-object", "-w", "--no-filters", "--stdin"];' \
    '    let hash = ["hash-object", "-w", "--stdin"];' \
@@ -191,8 +195,8 @@ kr '        let m = std::fs::symlink_metadata(&full)' \
    '        let m = std::fs::metadata(&full)' \
    a_link_is_kept_as_itself_and_never_followed
 # DFF36 (DFF-R17, §2.8 1) R is applied by something other than a fast-forward
-kr $'        "--ff-only",\n        r,' \
-   $'        "--ff",\n        r,' \
+kr '        "--ff-only",' \
+   '        "--ff",' \
    the_rollback_runs_only_after_its_window_and_lock
 # DFF37 (DFF-R14, 18992 r2 L2) the commits are not AIB's
 kr '    let name = format!("user.name={AIB_NAME}");' \

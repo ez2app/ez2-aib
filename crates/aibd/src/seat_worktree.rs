@@ -13,7 +13,7 @@
 
 use crate::dev_flow_brings::Refusal;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -1562,6 +1562,128 @@ fn nul_names(out: &str) -> Vec<String> {
     names.map(str::to_owned).collect()
 }
 
+/// What is at `at` itself (a link is the link); nothing there is `None`, one not read is neither.
+fn stands(at: &Path) -> Result<Option<std::fs::Metadata>, String> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::symlink_metadata(at) {
+        Ok(m) => Ok(Some(m)),
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Ok(None),
+        Err(e) => Err(format!("what is in the way was not read: {e}")),
+    }
+}
+
+/// The most files one folder in the way is named by.
+const IN_WAY_MAX: usize = 50;
+
+/// What the folder `dir` has where `paths` (files) would be written and its commit `c` does not
+/// track: at the path, in the place of a folder above it, or in the folder a file would take the
+/// place of. git writes over all three and says nothing when it ignores them (afb95, 18992 and
+/// aeb5c on 22b11e414), so they are looked for, never left to git. The caller asked whether git
+/// may run in `dir`.
+pub(crate) fn in_way(
+    dir: &Path,
+    hooks: &Path,
+    c: &str,
+    paths: &[String],
+) -> Result<Vec<String>, String> {
+    // what is on the disk there, and whether it is a folder
+    let mut there: BTreeMap<String, bool> = BTreeMap::new();
+    for p in paths {
+        // from the top: under nothing there is nothing, and what is not a folder ends it
+        for at in p.match_indices('/').map(|(i, _)| i).chain([p.len()]) {
+            let Some(m) = stands(&dir.join(&p[..at]))? else {
+                break;
+            };
+            if at == p.len() || !m.is_dir() {
+                there.insert(p[..at].to_owned(), m.is_dir());
+                break;
+            }
+        }
+    }
+    let names: Vec<&str> = there.keys().map(String::as_str).collect();
+    let mut found = Vec::new();
+    for chunk in names.chunks(200) {
+        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", c, "--"];
+        args.extend(chunk);
+        let tracked: BTreeSet<String> = nul_names(&git(dir, hooks, &args)?).into_iter().collect();
+        for name in chunk.iter().filter(|n| !tracked.contains(**n)) {
+            if there[*name] {
+                untracked_under(dir, name, &tracked, &mut found)?;
+            } else {
+                found.push((*name).to_owned());
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The files under the folder `rel` of `dir` that are not among `tracked`, [`IN_WAY_MAX`] at most.
+fn untracked_under(
+    dir: &Path,
+    rel: &str,
+    tracked: &BTreeSet<String>,
+    found: &mut Vec<String>,
+) -> Result<(), String> {
+    let (mut left, full) = (vec![rel.to_owned()], found.len() + IN_WAY_MAX);
+    while let Some(at) = left.pop() {
+        for e in std::fs::read_dir(dir.join(&at)).map_err(|e| e.to_string())? {
+            let e = e.map_err(|e| e.to_string())?;
+            let name = format!("{at}/{}", e.file_name().to_string_lossy());
+            if e.file_type().map_err(|e| e.to_string())?.is_dir() {
+                left.push(name);
+            } else if !tracked.contains(&name) {
+                found.push(name);
+            }
+            if found.len() >= full {
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The files a merge of `sha` onto `head` writes in the folder: git is asked for the tree it
+/// makes (nothing is written but objects), a rename it follows and a file left in conflict too.
+fn merge_writes(dir: &Path, hooks: &Path, head: &str, sha: &str) -> Result<Vec<String>, String> {
+    let mut args = vec!["merge-tree", "--write-tree", "-z", "--name-only"];
+    args.extend([head, sha]);
+    let (code, out) = git_code(dir, hooks, &args)?;
+    let tree = out.split('\0').next().unwrap_or_default().trim();
+    if !matches!(code, 0 | 1) || !full_sha(tree) {
+        return Err(format!("merge-tree said {code}"));
+    }
+    let mut args = vec!["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
+    args.extend(["--diff-filter=d", head, tree]);
+    Ok(nul_names(&git(dir, hooks, &args)?))
+}
+
+/// git is in the middle of a merge in `dir`.
+fn merging(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir.join(".git/MERGE_HEAD")).is_ok()
+}
+
+/// `dir` is as it was before a merge of `paths` onto `head` that git says it did not do: no merge
+/// begun, the same head, no index half written, no tracked file changed, none of `paths` put
+/// there. git stopped while it writes leaves no MERGE_HEAD (afb95 on 22b11e414 L2), so that alone
+/// says nothing. One of them not read is not as it was.
+pub(crate) fn untouched(dir: &Path, hooks: &Path, head: &str, paths: &[String]) -> bool {
+    let same = || -> Result<bool, String> {
+        let lock = stands(&dir.join(".git/index.lock"))?;
+        let now = git(dir, hooks, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+        Ok(lock.is_none()
+            && now == head
+            && !tracked_changed(dir, hooks)?
+            && in_way(dir, hooks, head, paths)?.is_empty())
+    };
+    !merging(dir) && same().unwrap_or(false)
+}
+
+/// A tracked file of `dir` has changes not committed.
+fn tracked_changed(dir: &Path, hooks: &Path) -> Result<bool, String> {
+    let args = ["status", "--porcelain", "--untracked-files=no"];
+    Ok(!git(dir, hooks, &args)?.is_empty())
+}
+
 /// What [`merge_back`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MergeBack {
@@ -1573,8 +1695,12 @@ pub enum MergeBack {
     BaseDirty,
     /// The author's repository is not one aibd runs git in ([`repo_safe`]): nothing run.
     BaseUnsafe(String),
-    /// The merge stopped and `merge --abort` failed too: the base is left mid-merge on these
-    /// files (5d33a L1: the failure was dropped).
+    /// What stands in the base folder where the merge would write, and no commit of it has: git
+    /// writes over one it ignores and says nothing ([`in_way`]). Nothing merged.
+    InWay(Vec<String>),
+    /// The merge stopped and `merge --abort` failed too, or the base is not as it was though git
+    /// has no merge to take back ([`untouched`]): left mid-merge on these files (5d33a L1: the
+    /// failure was dropped).
     AbortFailed(Vec<String>),
     /// The merge stopped on these files; it was taken back (`merge --abort`), the base folder
     /// is as it was.
@@ -1786,23 +1912,27 @@ fn merge_back_at(
         return Ok(MergeBack::SettingsTouched(touched));
     }
     let branch = clone_head(tree).map(|(b, _)| b).unwrap_or_default();
-    // tracked changes only: an untracked file is neither carried nor lost by a merge (git
-    // refuses to overwrite one, which comes back as a conflict with no file named)
-    let changed = |dir: &Path| -> Result<bool, String> {
-        let out = git(
-            dir,
-            hooks,
-            &["status", "--porcelain", "--untracked-files=no"],
-        )?;
-        Ok(out.lines().any(|l| !l.trim().is_empty()))
-    };
-    if changed(&base_dir)? {
+    // tracked changes only (an untracked file is carried by no merge; one in its way: [`in_way`],
+    // below). A merge the author seat began and did not end is its own, never taken back here
+    if merging(&base_dir) || tracked_changed(&base_dir, hooks)? {
         return Ok(MergeBack::BaseDirty);
     }
     before_merge();
     // afb95 2: asked again, a 不對 or a new done said since
     if let Some(no) = ask(&base_dir)? {
         return Ok(MergeBack::Refused(no));
+    }
+    // last, so as little as can be comes between it and the merge
+    let head = git(
+        &base_dir,
+        hooks,
+        &["rev-parse", "--verify", "HEAD^{commit}"],
+    )?;
+    let writes = merge_writes(&base_dir, hooks, &head, &sha)?;
+    let mut lost = in_way(&base_dir, hooks, &head, &writes)?;
+    if !lost.is_empty() {
+        lost.truncate(IN_WAY_MAX);
+        return Ok(MergeBack::InWay(lost));
     }
     // 3.1 做法 r3 §5 (r2 M2): the sha read (and compared) above, never a name that can move under
     // it: refs/aibd/seat/<wt> is fetched again by every read of the copy ([`take_head`])
@@ -1834,14 +1964,18 @@ fn merge_back_at(
             merge_this,
         ],
     );
-    if merged.is_err() {
-        let files = git(
-            &base_dir,
-            hooks,
-            &["diff", "--name-only", "--diff-filter=U"],
-        )
-        .unwrap_or_default();
-        let files: Vec<String> = files.lines().map(str::to_owned).take(50).collect();
+    if let Err(why) = merged {
+        if untouched(&base_dir, hooks, &head, &writes) {
+            tracing::warn!(error = %why, "merge back: git did not begin the merge");
+            return Ok(MergeBack::Refused(Refusal {
+                code: "merge_not_begun",
+                message: "git did not begin the merge; the folder is as it was",
+                more: serde_json::json!({}),
+            }));
+        }
+        let args = ["diff", "-z", "--name-only", "--diff-filter=U"];
+        let files = git(&base_dir, hooks, &args).unwrap_or_default();
+        let files: Vec<String> = nul_names(&files).into_iter().take(50).collect();
         if git(&base_dir, hooks, &["merge", "--abort"]).is_err() {
             return Ok(MergeBack::AbortFailed(files));
         }
@@ -2974,6 +3108,112 @@ mod tests {
             matches!(got, MergeBack::HeadMoved { .. }),
             "reason: a_replaced_commit_believed {got:?}"
         );
+    }
+
+    /// DNW-B12 (afb95, 18992 and aeb5c on 22b11e414) what git ignores in the author's folder is
+    /// never written over: at the path itself, in the place of a folder above it, a link there,
+    /// in the folder a file takes the place of; each is named, nothing is merged, and with them
+    /// moved away it merges. One beside it stops nothing
+    #[test]
+    fn a_merge_back_never_writes_over_a_file_git_ignores() {
+        let (r, _data, hooks, tree) = flow_copy("wt16");
+        let base = |p: &str| r.path().join(p);
+        let put = |at: PathBuf, words: &str| {
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, words).unwrap();
+        };
+        put(base("d/f.txt"), "f");
+        g(r.path(), &["add", "-A"]);
+        g(r.path(), &["commit", "-q", "-m", "d"]);
+        g(&tree, &["fetch", "-q", r.path().to_str().unwrap(), "HEAD"]);
+        g(&tree, &["merge", "-q", "FETCH_HEAD"]);
+        // the copy: a file, one under a folder, one under another, and `d` a file now
+        g(&tree, &["rm", "-q", "-r", "d"]);
+        for p in ["kept.rs", "build/y.rs", "lib/z.rs", "d"] {
+            put(tree.join(p), "theirs");
+        }
+        g(&tree, &["add", "-A", "-f"]);
+        g(&tree, &["commit", "-q", "-m", "four"]);
+        let names = ["kept.rs", "build", "lib", "d/mine.o"];
+        std::fs::write(base(".git/info/exclude"), names.join("\n")).unwrap();
+        let mut want = Vec::new();
+        for p in ["build", "d/mine.o", "kept.rs"] {
+            put(base(p), "mine");
+            want.push(p.to_owned());
+        }
+        put(base("notes.log"), "beside it");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("d", base("lib")).unwrap();
+            want.push("lib".to_owned());
+        }
+        let merge = || {
+            let mail = "aibd@aibd.invalid";
+            merge_back(&tree, &hooks, "aibd", mail, None, &passed).unwrap()
+        };
+        let head = || git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let before = head();
+        let MergeBack::InWay(mut got) = merge() else {
+            panic!("reason: written_over")
+        };
+        got.sort();
+        want.sort();
+        assert_eq!(got, want, "reason: not_named");
+        for p in ["build", "d/mine.o", "kept.rs"] {
+            let words = std::fs::read_to_string(base(p)).unwrap();
+            assert_eq!(words, "mine", "reason: lost {p}");
+        }
+        assert_eq!(head(), before, "reason: merged");
+        for p in want {
+            std::fs::remove_file(base(&p)).unwrap();
+        }
+        let got = merge();
+        assert!(matches!(got, MergeBack::Merged { n: 1, .. }), "{got:?}");
+        assert!(base("d").is_file() && base("build/y.rs").is_file());
+        assert!(base("notes.log").is_file());
+    }
+
+    /// DNW-B13 (9ad07; afb95 on 22b11e414 L2) a merge git never began: the folder as it was is
+    /// said so, and one that is not is never called unchanged
+    #[test]
+    fn a_merge_git_did_not_begin_is_told_from_one_left_half() {
+        let (r, _data, hooks, tree) = flow_copy("wt17");
+        commit_file(&tree, "a.txt");
+        let base = r.path();
+        let head = git(base, &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let merge = |name: &str, before: &dyn Fn()| {
+            let who = (name, "aibd@aibd.invalid");
+            merge_back_at(&tree, &hooks, who, None, &passed, before).unwrap()
+        };
+        // git makes no commit by nobody: it stops before it writes
+        let got = merge("", &|| {});
+        assert!(
+            matches!(&got, MergeBack::Refused(no) if no.code == "merge_not_begun"),
+            "reason: not_begun_unsaid {got:?}"
+        );
+        assert!(!base.join("a.txt").exists());
+        // another git holds the index, or was stopped as it wrote
+        let lock = base.join(".git/index.lock");
+        let got = merge("aibd", &|| std::fs::write(&lock, "").unwrap());
+        let half = matches!(got, MergeBack::AbortFailed(_));
+        assert!(half, "reason: called_unchanged {got:?}");
+        std::fs::remove_file(&lock).unwrap();
+        let paths = ["a.txt".to_owned()];
+        let as_it_was = || untouched(base, &hooks, &head, &paths);
+        assert!(as_it_was(), "reason: unchanged_not_seen");
+        std::fs::write(base.join("a.txt"), "half").unwrap();
+        assert!(!as_it_was(), "reason: a_file_put");
+        std::fs::remove_file(base.join("a.txt")).unwrap();
+        std::fs::write(base.join("x.txt"), "half").unwrap();
+        assert!(!as_it_was(), "reason: a_file_changed");
+        let other = "a".repeat(40);
+        assert!(!untouched(base, &hooks, &other, &paths));
+        g(base, &["checkout", "--", "x.txt"]);
+        // the author seat's own merge, not ended, is not taken back
+        std::fs::write(base.join(".git/MERGE_HEAD"), format!("{head}\n")).unwrap();
+        assert!(!as_it_was(), "reason: merging");
+        assert_eq!(merge("aibd", &|| {}), MergeBack::BaseDirty);
+        assert!(base.join(".git/MERGE_HEAD").exists(), "reason: took_back");
     }
 
     /// DNW-B11 (afb95 9d52f6a1001ef43a L4) another has the folder: 合回 waits, and reads nothing of
