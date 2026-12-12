@@ -20,13 +20,20 @@ fn start(dir: &std::path::Path, args: &[&str]) -> Child {
         .expect("start")
 }
 
+/// Waits `ms`: test pacing on a channel nobody writes to.
+#[allow(clippy::disallowed_methods)] // ADR 0005 named exception: test pacing, not a daemon timer
+fn pause(ms: u64) {
+    let (_tx, rx) = std::sync::mpsc::channel::<()>();
+    let _ = rx.recv_timeout(Duration::from_millis(ms));
+}
+
 fn ended(c: &mut Child) -> Option<i32> {
     let t = Instant::now();
     while t.elapsed() < Duration::from_secs(10) {
         if let Ok(Some(s)) = c.try_wait() {
             return s.code();
         }
-        std::thread::sleep(Duration::from_millis(20));
+        pause(20);
     }
     let _ = c.kill();
     let _ = c.wait();
@@ -85,7 +92,7 @@ fn it_says_its_version_first_and_ends_with_its_stdin() {
             ["on 3", "no 3"].contains(&line().as_str()),
             "reason: no_answer"
         );
-        std::thread::sleep(Duration::from_millis(500));
+        pause(500);
         assert!(
             c.try_wait().is_ok_and(|s| s.is_none()),
             "reason: ended_alone"
