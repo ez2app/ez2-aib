@@ -47,7 +47,7 @@ kt '    let Some(text) = post.body.as_deref().filter(|t| t.contains(quote)) else
    decided_takes_the_persons_own_words_only
 # DDR8 (DDR5) a post of another thread is quoted
 kt '    let here = |p: &MessageRow| p.thread_id == talk.thread_id && p.to_key == talk.thread_id;' \
-   '    let here = |_p: &MessageRow| true;' \
+   '    let here = |_p: &MessageRow| { let _ = talk; true };' \
    decided_takes_the_persons_own_words_only
 # DDR9 (DDR5, 第 4 節) a quote of three characters is taken
 kt '        let quote_ok = |q: &str| text_ok(q, QUOTE_MAX) && q.trim().chars().count() >= QUOTE_MIN;' \

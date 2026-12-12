@@ -55,7 +55,7 @@ kp '        list.sort_by_key(|i| !items[*i].shared_base);' \
    a_breakdown_from_the_breaker_is_four_layers_and_reads_again
 # DSP10 (DSP1, 18992 r1 L2) a breakdown writes no event
 kp '        journal_new(&db, cx.store, FlowTable::Breakdowns, &row.id);' \
-   '        let _ = (&db, cx.store, &row.id);' \
+   '        let _ = (&db, cx.store, &row.id, journal_new, FlowTable::Breakdowns);' \
    a_breakdown_from_the_breaker_is_four_layers_and_reads_again
 # DSP11 (DSP1) the breaker's token hands in nothing (the act is the page's)
 kp '        SplitAct::Submit => SplitWho::Breaker,' \
