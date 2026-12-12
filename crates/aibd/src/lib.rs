@@ -50,6 +50,7 @@ mod dev_flow_folder;
 pub mod dev_flow_four;
 pub mod dev_flow_graph;
 pub mod dev_flow_lookback;
+pub mod dev_flow_move;
 pub mod dev_flow_notes;
 pub mod dev_flow_now;
 pub mod dev_flow_queue;

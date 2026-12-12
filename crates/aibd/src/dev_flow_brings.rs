@@ -286,7 +286,7 @@ fn unlisted(
     left: &mut Vec<&str>,
 ) -> Result<(), String> {
     let mut asked = BTreeSet::new();
-    for m in marks.iter().filter(|m| m.of == MarkOf::Claim) {
+    for m in marks.iter().filter(|m| m.of == MarkOf::Claim && !m.let_go) {
         if left.is_empty() {
             break;
         }

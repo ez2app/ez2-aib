@@ -8805,6 +8805,102 @@ const shortcutChecks = (async () => {
     ok(!twice.length, 'reason: word_named_twice ' + f + ' ' + twice.join(' '));
   }
 }
+// 15f-2. 2.4.5 B 專案做在誰的資料夾、換資料夾(dev-flow-folder.js,做法 r12c §6、r12d §2;R2、R15、R16、R22、R23):不輪詢;別人的字只走 textContent;
+//        能不能換照 AIB 說的;確認窗逐行寫、送出帶那張名單的雜湊;名單變了再看一次;沒寫過的原因不露代號;組隊開寫的 AI 之前先問好做在誰那裡
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-folder.js'), sum = read('apps/web/dist/dev-flow-summary.js'), main = read('apps/web/dist/dev-flow.js');
+  new vm.Script(js, { filename: 'dev-flow-folder.js' }); n++;
+  ok(html.indexOf('<script src="dev-flow-folder.js" defer></script>') > 0 && html.indexOf('dev-flow-folder.js') < html.indexOf('dev-flow-summary.js') && html.includes('id="dfPlace" hidden') && !/\sstyle=/.test(html), 'reason: folder_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && !/setInterval|setTimeout|EventSource|\/api\/v1\/events\/stream/.test(js), 'reason: folder_polls_or_not_text');
+  const bx = {}; vm.createContext(bx); vm.runInContext((js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', bx);
+  const L = bx.W_ALL || {}, W = L['zh-TW'] || {}, langs = ['zh-TW', 'en', 'ja', 'ko'], keys = Object.keys(W).sort().join();
+  const holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
+  ok(keys.length > 0 && langs.every((l) => Object.keys(L[l] || {}).sort().join() === keys && Object.keys(W).every((k) => holes(L[l][k]) === holes(W[k]))), 'reason: folder_words_not_in_four_languages');
+  const inner = langs.flatMap((l) => Object.values(L[l])).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: folder_shows_internal_name ' + inner.join(' | '));
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.folder.'));
+  ok(terms.length === Object.keys(W).length && terms.every((t) => langs.every((l) => L[l]['f_' + t.key.slice(18)] === t[l])), 'reason: folder_glossary_differs');
+  // 每一個 AIB 會回的原因都有自己的話
+  const said = (read('crates/aibd/src/dev_flow_carry.rs').match(/No::\w+(?:\(_\))? => "([a-z_]+)"/g) || []).map((x) => x.match(/"([a-z_]+)"/)[1]).filter((c) => c !== 'git_failed');
+  ok(said.length > 7 && said.every((c) => 'f_c_' + c in W), 'reason: folder_reason_with_no_words ' + said.filter((c) => !('f_c_' + c in W)).join());
+  const node = (tag) => {
+    const o = { tag: tag || 'div', hidden: false, kids: [], on: {}, _t: '' };
+    Object.defineProperty(o, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } });
+    Object.defineProperty(o, 'childNodes', { get() { return this.kids; } });
+    o.appendChild = function (c) { this.kids.push(c); return c; }; o.setAttribute = () => {}; o.addEventListener = function (t, f) { this.on[t] = f; };
+    return o;
+  };
+  const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids) all(k, f, out); return out; };
+  const mk = (folder, win) => {
+    const c = { ids: {}, L: {}, gets: [], posts: [], answers: [], keys: 0, encodeURIComponent };
+    c.window = c;
+    c.document = { hidden: false, getElementById: (id) => c.ids[id] || (c.ids[id] = node()), createElement: node, addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); } };
+    c.localStorage = { getItem: () => 'zh-TW' }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: 'zh-TW' };
+    c.crypto = { randomUUID: () => 'key' + (++c.keys) };
+    c.folder = folder; c.win = win;
+    c.fetch = async (u, i) => {
+      const yes = (body) => ({ ok: true, status: 200, json: async () => body });
+      if (i.method === 'POST') { c.posts.push(JSON.parse(i.body)); const a = c.answers.shift() || { status: 200, body: {} }; if (!a.status) throw new Error('offline'); if (a.then) a.then(); return { ok: a.status === 200, status: a.status, json: async () => a.body }; }
+      c.gets.push(u);
+      if (u.includes('/folder?to=')) return yes(c.win);
+      if (u.endsWith('/folder')) return yes(c.folder);
+      if (u.endsWith('/items')) return yes({ items: [{ id: 'dfi_1', name: 'Kiwi' }, { id: 'dfi_2', name: '<b>Fig</b>' }] });
+      return yes({ seats: [{ seat_id: 'seat_a', name: '小明' }, { seat_id: 'seat_b', name: '小華' }] });
+    };
+    vm.createContext(c); vm.runInContext(js, c);
+    c.fire = (t, detail) => { for (const f of c.L[t] || []) f({ detail }); };
+    c.body = () => c.document.getElementById('dfPlaceBody');
+    c.text = () => all(c.body(), () => true).map((x) => x.textContent).join('\n');
+    c.btn = (t) => all(c.body(), (x) => x.tag === 'button' && x.textContent === t)[0];
+    return c;
+  };
+  const tick = async () => { for (let i = 0; i < 12; i++) await new Promise((res) => setImmediate(res)); };
+  const at = (seat, more) => ({ owner: seat ? Object.assign({ seat, there: true, runs: true }, more) : null, merged: 0, choices: ['seat_a', 'seat_b'] });
+  const may = { can: true, from: 'seat_a', to: 'seat_b', way: 'bring', merged: 3, of_no_task: 2, not_committed: true, on_push: ['.github/workflows/ci.yml'], also: ['Plum'], leave: [{ item: 'dfi_1' }, { item: 'dfi_2', back: true }], list_sha256: 'sha-1' };
+  lateChecks.push((async () => {
+    const c = mk(at('seat_a'), may);
+    c.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok(c.text().includes('做在「小明」的資料夾') && c.posts.length === 0, 'reason: folder_owner_unsaid');
+    c.btn(W.f_change).on.click(); const sel = all(c.body(), (x) => x.tag === 'select')[0];
+    ok(sel && sel.kids.map((o) => o.value).join() === ',seat_b', 'reason: folder_choices_wrong');
+    sel.value = 'seat_b'; sel.on.change(); await tick();
+    const t = c.text();
+    ok(['從「小明」的資料夾換到「小華」的資料夾', '已經做好的 3 項', '2 個提交', '.github/workflows/ci.yml', 'Plum', 'Kiwi', '<b>Fig</b>', W.f_keep].every((w) => t.includes(w)), 'reason: folder_window_leaves_out ' + t);
+    c.answers.push({ status: 0 }, { status: 409, body: { code: 'list_changed', brought: true } });
+    c.btn(W.f_go).on.click(); await tick();
+    ok(c.text().includes(W.f_e_net), 'reason: folder_no_answer_unsaid');
+    c.btn(W.f_go).on.click(); await tick();
+    const [a, b] = c.posts;
+    ok(a.type === 'dev_flow_project_folder' && a.project === 'dfp_1' && a.to === 'seat_b' && a.list_sha256 === 'sha-1' && a.idem_key === b.idem_key, 'reason: folder_sent_without_its_list ' + JSON.stringify(c.posts));
+    ok(c.text().includes('碼已經放進「小華」的資料夾') && c.btn(W.f_go), 'reason: folder_list_not_seen_again');
+    c.btn(W.f_go).on.click(); await tick();
+    ok(c.posts.length === 3 && c.posts[2].idem_key !== a.idem_key && c.text().includes(W.f_moved_all), 'reason: folder_new_press_old_key');
+    // 不能換:一句話加每一項自己的下一步;沒寫過的原因不露代號
+    c.win = { can: false, code: 'work_not_merged', tasks: [{ item: 'dfi_1', next: 'merge' }, { item: 'dfi_2', next: 'wait_review' }, { item: 'dfi_1', next: 'finish_cell', cell: 'own_1', kind: 'custom' }] };
+    c.dfCell = (x) => 'cell:' + x.cell;
+    c.btn(W.f_change).on.click(); all(c.body(), (x) => x.tag === 'select')[0].value = 'seat_b'; all(c.body(), (x) => x.tag === 'select')[0].on.change(); await tick();
+    const no = c.text();
+    ok(no.includes(W.f_c_work_not_merged) && no.includes('Kiwi · ' + W.f_n_merge) && no.includes('<b>Fig</b> · ' + W.f_n_wait_review) && no.includes(W.f_back_warn) && no.includes('Kiwi · cell:own_1 · ' + W.f_n_finish_cell) && !c.btn(W.f_go), 'reason: folder_next_step_unsaid ' + no);
+    c.win = { can: false, code: 'odd_code' }; all(c.body(), (x) => x.tag === 'select')[0].value = 'seat_b'; all(c.body(), (x) => x.tag === 'select')[0].on.change(); await tick();
+    ok(c.text().includes(W.f_c_other) && !c.text().includes('odd_code'), 'reason: folder_shows_a_code');
+    const n0 = c.gets.length; c.document.hidden = true; c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved"}'); await tick();
+    ok(c.gets.length === n0, 'reason: folder_reads_hidden');
+  })());
+  // 組隊之前:沒選過的把選好的那一位記下來;停著、沒有可以選的各說一句,不開人
+  lateChecks.push((async () => {
+    const one = mk(at(''), { can: true, way: 'first', from: null, to: 'seat_a', merged: 0, leave: [], also: [], list_sha256: 'sha-0' });
+    one.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    one.answers.push({ status: 200, body: {}, then: () => { one.folder = at('seat_a'); } });
+    const got = await one.dfFolder.ready();
+    ok(got.owner === 'seat_a' && one.posts.length === 1 && one.posts[0].list_sha256 === 'sha-0', 'reason: folder_first_not_kept ' + JSON.stringify(got));
+    const off = mk(at('seat_a', { runs: false }), {}); off.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    const s = await off.dfFolder.ready();
+    ok(!s.owner && s.word.includes('小明') && off.posts.length === 0, 'reason: folder_stopped_unsaid');
+    const none = mk(Object.assign(at(''), { choices: [] }), {}); none.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok((await none.dfFolder.ready()).word === W.f_none && none.text().includes(W.f_none), 'reason: folder_none_unsaid');
+  })());
+  ok(sum.includes("if (x.role === 'write') { body.with_seat = place.owner; body.own_tree = true; }") && sum.indexOf('window.dfFolder.ready()') < sum.indexOf("type: 'role_add'") && main.includes('body.with_seat = place.owner; body.own_tree = true;'), 'reason: writer_not_in_the_projects_folder');
+}
 // 15g. 乙段 6.2 四個功能(dev-flow-four.js,做法 r2;R2、R13、R15、R16、R22、R23、R24):等你、用量、小事、一鍵退回;名稱、檔名只走 textContent;
 //      不輪詢、不計時,只在 dev_flow.wait.* / dev_flow.rollback.* / dev_flow.step.moved 事件與回到前景時重讀;回答等你帶看到的內容雜湊;
 //      退回先列出、帶清單雜湊與三個頭確認,202 等 owner.answer 才帶單用同一把鑰匙重送(等你不是同意);四語同一組字、畫面不出現內部名字

@@ -130,7 +130,7 @@ kl '            let short = rows.len() < page;' \
 # DLB24 (18992 r1 ③, the library's key rule flow_send keeps) a send key written again is a new row
 kq '                if let Some(seen) = seen {' \
    '                if let Some(seen) = seen.filter(|_| false) {' \
-   the_fifth_cells_note_sent_again_under_its_key_is_the_same_row
+   a_calls_letter_sent_again_under_its_key_is_the_same_row
 
 # DLB0 the control: a change to a comment only must leave the tests these knives use green (R18)
 python3 -I - crates/aibd/src/dev_flow_lookback.rs <<'PY'

@@ -3252,6 +3252,22 @@ async fn shared_folder(st: &AppState, mode: &str, other: &str) -> Option<(String
         return None;
     }
     let live = st.sessions.live_seats();
+    let store = st.store.clone();
+    let metas = tokio::task::spawn_blocking(move || store.seat_metas())
+        .await
+        .ok()?
+        .ok()?;
+    shared_in(&metas, &live, st.sessions.private_dir(), other)
+}
+
+/// [`shared_folder`] of the seats as read (AI Dev Flow 2.4.5 B asks it of every seat): `live`
+/// those that run, `kept_in` the folder aibd keeps the seats' own folders in.
+pub(crate) fn shared_in(
+    metas: &[aib_store::SeatMeta],
+    live: &[String],
+    kept_in: &std::path::Path,
+    other: &str,
+) -> Option<(String, String)> {
     let id_ok = |id: &str| {
         id.strip_prefix("seat_").is_some_and(|h| {
             !h.is_empty() && h.len() <= 32 && h.bytes().all(|b| b.is_ascii_hexdigit())
@@ -3260,11 +3276,6 @@ async fn shared_folder(st: &AppState, mode: &str, other: &str) -> Option<(String
     if !live.iter().any(|s| s == other) || !id_ok(other) {
         return None;
     }
-    let store = st.store.clone();
-    let metas = tokio::task::spawn_blocking(move || store.seat_metas())
-        .await
-        .ok()?
-        .ok()?;
     let work_cwd = |id: &str| {
         metas
             .iter()
@@ -3280,7 +3291,7 @@ async fn shared_folder(st: &AppState, mode: &str, other: &str) -> Option<(String
     if work_cwd(&owner).as_deref() != Some(cwd.as_str()) {
         return None;
     }
-    let own = seat_home(st.sessions.private_dir(), &owner);
+    let own = seat_home(kept_in, &owner);
     let real_dir = std::fs::symlink_metadata(&own).is_ok_and(|md| md.file_type().is_dir());
     (real_dir && std::path::Path::new(&cwd) == own.as_path()).then_some((cwd, owner))
 }

@@ -654,6 +654,9 @@ pub fn open_clone(
     // b4297 MEASURE-seatcopy-bigrepo (519d0 06:15 做 B): the copy is fetched over file://, so
     // git runs upload-pack in the author's folder; its settings are checked first (c18)
     repo_safe(src)?;
+    // 2.4.5 B (r12c §3): not while work is merged into the folder or brought into it
+    let lock = base_lock(src)?;
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     let parent = tree
         .parent()
         .ok_or_else(|| "the copy has no folder above it".to_owned())?;
@@ -2240,6 +2243,26 @@ mod tests {
             "reason: unsafe_folder_copied {got:?}"
         );
         assert!(!t2.exists(), "reason: copy_made_before_check");
+    }
+
+    // WT10 (FLOW 2.4.5 B r12c §3) a copy is not made while work goes into the folder it comes off
+    #[test]
+    fn a_copy_waits_while_the_folder_is_held() {
+        let r = repo_with(&[]);
+        let data = tempfile::tempdir().unwrap();
+        let hooks = data.path().join("no-hooks");
+        let tree = tree_path(&data.path().join("seat-work").join("wt7"), "repo");
+        let lock = base_lock(r.path()).unwrap();
+        let held = lock.lock().unwrap();
+        std::thread::scope(|s| {
+            let of = || open_clone(r.path(), &tree, "seat/wt7-1212", "seat_aaaa1111", &hooks);
+            let made = s.spawn(of);
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let early = made.is_finished();
+            drop(held);
+            assert!(made.join().unwrap().is_ok(), "reason: not_made");
+            assert!(!early, "reason: did_not_wait");
+        });
     }
 
     #[test]

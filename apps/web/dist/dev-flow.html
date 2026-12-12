@@ -13,6 +13,7 @@
 <script src="dev-flow.js" defer></script>
 <script src="dev-flow-talk.js" defer></script>
 <script src="dev-flow-split.js" defer></script>
+<script src="dev-flow-folder.js" defer></script>
 <script src="dev-flow-summary.js" defer></script>
 <script src="dev-flow-four.js" defer></script>
 <script src="dev-flow-afterclean.js" defer></script>
@@ -235,6 +236,11 @@
     </div>
     <p class="dfempty" id="dfSumRun"></p>
     <div class="dfsums" id="dfSumList"></div>
+  </section>
+  <!-- 2.4.5 B(做法 r12c §6):這個專案做在誰的資料夾、換資料夾;字由 dev-flow-folder.js 依語系填 -->
+  <section class="dfsec dfplace" id="dfPlace" hidden>
+    <h2 id="dfPlaceHead">做在誰的資料夾</h2>
+    <div class="dfteambody" id="dfPlaceBody"></div>
   </section>
   <!-- 乙段 5.2.4(做法 r3b §3):組隊,每一樣都能換,改了存成新版本;字由 dev-flow-summary.js 依語系填 -->
   <section class="dfsec dfteam" id="dfTeam" hidden>

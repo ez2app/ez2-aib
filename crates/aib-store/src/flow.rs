@@ -16781,7 +16781,8 @@ mod tests {
         assert_eq!(table_cols(&raw(&p), "project_folders"), FOLDER_COLS);
         assert_eq!(db.project_folder("p1").expect("read"), None);
         let put = |id: &str, folder: &str, was: Option<&str>| {
-            db.folder_put(in_folder(id, folder), was.map(str::to_owned))
+            let now = db.folder_moment("p1").expect("read");
+            db.folder_put(in_folder(id, folder), was.map(str::to_owned), &now)
                 .expect("put")
         };
         assert!(put("f1", "/a", None));
@@ -16795,6 +16796,14 @@ mod tests {
         let want = [in_folder("f1", "/a"), in_folder("f2", "/b")];
         assert_eq!(all, want, "reason: not_in_order");
         assert_eq!(db.project_folder("p2").expect("read"), None);
+        // r12d §3: a ticket written since the tasks were read, nothing is written over it
+        let then = db.folder_moment("p1").expect("read");
+        let aside = "INSERT INTO defers (id, project, item, action, position, who, at)
+                     VALUES ('d1', 'p1', 'i1', 'defer', 1, 'human:p1', ?1)";
+        raw(&p).execute(aside, params![ELEVEN]).expect("put aside");
+        let late = db.folder_put(in_folder("f3", "/c"), Some("f2".to_owned()), &then);
+        assert!(!late.expect("put"), "reason: over_work_not_read");
+        assert!(put("f3", "/c", Some("f2")), "reason: nothing_since");
         let c = raw(&p);
         assert!(refused(c.execute("DELETE FROM project_folders", [])));
     }

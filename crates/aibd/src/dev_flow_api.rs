@@ -207,7 +207,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 33] = [
+pub const READS: [&str; 34] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -232,6 +232,7 @@ pub const READS: [&str; 33] = [
     crate::guard::DEV_FLOW_PROJECT_TEAM,
     crate::guard::DEV_FLOW_PROJECT_WAITS,
     crate::guard::DEV_FLOW_PROJECT_ROLLBACKS,
+    crate::guard::DEV_FLOW_PROJECT_FOLDER,
     crate::guard::DEV_FLOW_RULEBOOK_GRAPH,
     crate::guard::DEV_FLOW_RULEBOOK_CONNECT,
     crate::guard::DEV_FLOW_ITEM_GRAPH,
@@ -243,7 +244,7 @@ pub const READS: [&str; 33] = [
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 65] = [
+pub const ACTS: [&str; 66] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -292,6 +293,7 @@ pub const ACTS: [&str; 65] = [
     crate::dev_flow_rollback::ROLLBACK,
     crate::dev_flow_rollback::ROLLBACK_UNDO,
     crate::dev_flow_rollback::SNAPSHOT_RESTORE,
+    crate::dev_flow_move::PROJECT_FOLDER,
     crate::dev_flow_graph::LAYOUT_SET,
     crate::dev_flow_council::START,
     crate::dev_flow_council::ANSWER,
@@ -13081,4 +13083,7 @@ mod tests {
 
     // FLOW 2.4.5 B (r12b B): the project's folder
     mod folder;
+
+    // FLOW 2.4.5 B (r12c): moving it to another seat's
+    mod moving;
 }

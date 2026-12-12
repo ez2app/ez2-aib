@@ -413,6 +413,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::DEV_FLOW_PROJECT_TEAM,
     crate::guard::DEV_FLOW_PROJECT_WAITS,
     crate::guard::DEV_FLOW_PROJECT_ROLLBACKS,
+    crate::guard::DEV_FLOW_PROJECT_FOLDER,
     crate::guard::DEV_FLOW_RULEBOOK_GRAPH,
     crate::guard::DEV_FLOW_RULEBOOK_CONNECT,
     crate::guard::DEV_FLOW_ITEM_GRAPH,

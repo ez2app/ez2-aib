@@ -217,7 +217,7 @@ kc '.ok().filter(|_| on_branch) else {' '.ok().filter(|_| on_branch || true) els
 # RDK52 a settings file comes along
 kc '    if !loads.is_empty() {' '    if loads.len() > 9 {' settings_in_any_commit_are_not_brought
 # RDK53 it is not asked again once the commits came
-kc $'    between();\n    asked(ask)?;' '    between();' it_is_asked_again_before_it_is_merged
+kc $'    between();\n    asked(ask)?;' $'    between();\n    let _ = ask;' it_is_asked_again_before_it_is_merged
 # RDK54 a head that moved meanwhile is not seen
 kc '    if look(two)? != *seen {' '    if look(two)?.was != seen.was {' \
    it_is_asked_again_before_it_is_merged
@@ -233,3 +233,60 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
    "    let name = |l: &str| l.trim_start().split_once(' ').map(|(_, n)| n.to_owned());" \
    '    let name = |l: &str| l.get(3..).map(str::to_owned);' --expect-fail a_file_in_the_way_is_never_written_over \
    -- cargo test -p aibd --locked --lib dev_flow_carry::tests::
+# RDK58b (afb95 L1, 18992 M2 on 22b11e414) work put there after the stop goes away with the merge
+kc '    if !as_put || lines(&more).iter().any(|n| !trail(n)) {' \
+   '    if !as_put && lines(&more).len() > 99 {' its_own_merge_left_half_is_taken_back_and_no_other
+# RDK58c (afb95 L2) a merge git never began is said to have changed nothing, unlooked at
+kc 'Err(if as_it_was { why }' 'Err(if as_it_was || !why.code().is_empty() { why }' \
+   it_is_asked_again_before_it_is_merged
+# RDK58d two folders are taken in the order they are named
+kc $'    dirs.sort();\n    dirs.dedup();' '    dirs.dedup();' two_moves_the_other_way_round_both_end
+# RDK59 (r12c, r12d §3) the project is moved over work written since its tasks were read
+python3 -I scripts/knife.py crates/aib-store/src/flow/folders.rs \
+   '            if wrote_in(&tx, &row.project)? != moment {' \
+   '            if wrote_in(&tx, &row.project)?.len() > 9999 && moment.is_empty() {' \
+   --expect-fail a_list_that_changed_meanwhile_moves_nothing \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::moving::
+kv() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_move.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::moving::; }
+# RDK60 an old list is taken
+kv '    if sha != b.list_sha256 {' '    if b.list_sha256.is_empty() {' \
+   a_list_that_changed_meanwhile_moves_nothing
+# RDK61 only the folder's owner is asked whether it is in a turn
+kv '        let mut ids = self.metas.iter().filter(here).map(|m| &m.seat_id);' \
+   '        let mut ids = self.metas.iter().filter(here).map(|m| &m.seat_id).filter(|s| folders.iter().any(|f| f.ends_with(s)));' \
+   a_seat_in_a_turn_in_either_folder_holds_it
+# RDK62 what was handed in and not merged stays behind
+kv '        if self.tasks.stuck.is_empty() {' '        if self.tasks.stuck.len() < 99 {' \
+   what_is_in_hand_is_ended_or_let_go_of
+# RDK62b (18992) a task in a cell of the person's own is let go of with the rest
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_move.rs \
+   '        Some(_) => false,' '        Some(_) => true,' \
+   --expect-fail only_a_task_being_written_is_let_go_of \
+   -- cargo test -p aibd --locked --lib dev_flow_move::tests::
+# RDK63 the old claim of a task let go of still counts
+kv 'carry::holds(new, hooks, &h, &top)?,' 'carry::holds(new, hooks, &h, &top)? || !h.is_empty(),' \
+   what_is_in_hand_is_ended_or_let_go_of
+# RDK64 work merged is left behind with the rest
+kv 'Err(why) if p.merged == 0 && stays(&why) => {' 'Err(why) if p.merged < 99 && stays(&why) => {' \
+   only_a_project_with_nothing_done_leaves_its_folder_behind
+# RDK65 the first folder said may be one the work was not merged into
+kv 'if first_after_work && into.as_deref() != Some(to) {' 'if first_after_work && into.as_deref() == Some("") {' \
+   what_is_done_goes_along_there_and_back
+# RDK66 what came off the folder said first is ended first all the same
+kv 'is_ok_and(|s| s == to) {' 'is_ok_and(|s| s == to && s.is_empty()) {' \
+   the_first_folder_said_keeps_what_came_off_it
+# RDK67 a seat that shares another's folder is a choice
+kv '(of.owner == seat && of.folder' '(!of.owner.is_empty() && of.folder' \
+   only_a_running_seats_own_folder_is_a_choice
+# RDK68 a rollback runs in the folder the project left
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
+   'Ok(now) if same_folder(&now, &t.base) == Some(true) => Ok(()),' 'Ok(_) => Ok(()),' \
+   --expect-fail a_rollback_does_not_run_in_the_folder_the_project_left \
+   -- cargo test -p aibd --locked --lib dev_flow_rollback::tests::
+# RDK69 a copy is made while work goes into the folder it comes off
+python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs \
+   '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let parent = tree' '    drop(lock);
+    let parent = tree' --expect-fail a_copy_waits_while_the_folder_is_held \
+   -- cargo test -p aibd --locked --lib a_copy_waits_while_the_folder_is_held

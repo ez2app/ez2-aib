@@ -742,6 +742,7 @@ mod tests {
             include_str!("dev_flow_four.rs"),
             include_str!("dev_flow_graph.rs"),
             include_str!("dev_flow_lookback.rs"),
+            include_str!("dev_flow_move.rs"),
             include_str!("dev_flow_notes.rs"),
             include_str!("dev_flow_queue.rs"),
             include_str!("dev_flow_read.rs"),

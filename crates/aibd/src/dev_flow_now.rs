@@ -558,7 +558,7 @@ impl<'a> Project<'a> {
     }
 
     /// Put aside, itself or an item above it.
-    fn aside(&self, id: &str) -> bool {
+    pub(crate) fn aside(&self, id: &str) -> bool {
         self.tree.out.contains(id) || self.up(id).iter().any(|i| i.skip_at.is_some())
     }
 
@@ -967,7 +967,7 @@ impl<'a> Project<'a> {
     }
 
     /// Whether `id` has its own `merged` mark since `at`.
-    fn merged_after(&self, id: &str, at: &str) -> bool {
+    pub(crate) fn merged_after(&self, id: &str, at: &str) -> bool {
         let mut of = self.merged.iter().filter(|m| m.item == id);
         of.any(|m| m.at.as_str() >= at)
     }

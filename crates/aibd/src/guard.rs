@@ -100,6 +100,8 @@ pub const DEV_FLOW_PROJECT_TEAM: &str = "/api/v1/dev-flow/projects/{id}/team";
 pub const DEV_FLOW_PROJECT_WAITS: &str = "/api/v1/dev-flow/projects/{id}/waits";
 /// FLOW 6.2.2: a project's rollbacks and their ends (`dev_flow_rollback::rollbacks`).
 pub const DEV_FLOW_PROJECT_ROLLBACKS: &str = "/api/v1/dev-flow/projects/{id}/rollbacks";
+/// FLOW 2.4.5 B: whose folder a project is worked in (`dev_flow_move::folder`).
+pub const DEV_FLOW_PROJECT_FOLDER: &str = "/api/v1/dev-flow/projects/{id}/folder";
 /// FLOW 2.3: a rulebook's version as a graph (`dev_flow_graph::graph`).
 pub const DEV_FLOW_RULEBOOK_GRAPH: &str = "/api/v1/dev-flow/rulebooks/{id}/graph";
 /// FLOW 2.3.8: where a dragged exit may land, asked once a drag (`dev_flow_graph::connect`).
@@ -240,6 +242,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_PROJECT_TEAM,
     DEV_FLOW_PROJECT_WAITS,
     DEV_FLOW_PROJECT_ROLLBACKS,
+    DEV_FLOW_PROJECT_FOLDER,
     DEV_FLOW_RULEBOOK_GRAPH,
     DEV_FLOW_RULEBOOK_CONNECT,
     DEV_FLOW_ITEM_GRAPH,

@@ -1054,7 +1054,7 @@ fn work_repo(
 
 /// A rollback runs in the repository `base` (aeb5c 6.2 M1): one not ended whose work is in it
 /// ([`work_repo`]); one whose repository cannot be told counts (R25).
-fn rolling_in(db: &FlowDb, store: &Store, base: &Path) -> aib_store::Result<bool> {
+pub(crate) fn rolling_in(db: &FlowDb, store: &Store, base: &Path) -> aib_store::Result<bool> {
     for r in db.rollbacks_unended()? {
         let writer = accepted_of(db, &r.item)?.map(|(_, w)| w);
         let on = match writer {
@@ -1265,7 +1265,7 @@ fn window_end(said: &WindowSaid, ask: &Ask, l: &Listing) -> (StatusCode, Value) 
     }
 }
 
-fn seen(db: &FlowDb, key: &ReqKey) -> Result<Option<Said>, Refused> {
+pub(crate) fn seen(db: &FlowDb, key: &ReqKey) -> Result<Option<Said>, Refused> {
     match db.request(&key.who, &key.req_key).map_err(read_failed)? {
         None => Ok(None),
         Some((sha, first)) if sha == key.body_sha => Ok(Some(replayed(&first))),
@@ -1274,7 +1274,7 @@ fn seen(db: &FlowDb, key: &ReqKey) -> Result<Option<Said>, Refused> {
 }
 
 /// The answer kept under the key (a rollback that ran, either end, is never run again by it).
-fn keep(db: &FlowDb, key: ReqKey, status: StatusCode, v: Value) -> Said {
+pub(crate) fn keep(db: &FlowDb, key: ReqKey, status: StatusCode, v: Value) -> Said {
     let w = db
         .keep_answer(key, kept_text(status, &v))
         .map_err(read_failed)?;
@@ -1435,7 +1435,12 @@ pub(crate) fn rollback_answer(
         Err(r) => return refused_as(r),
     };
     journal_new(&db, cx.store, FlowTable::Rollbacks, &row.id);
-    let out = match cx.stopper.stop_in(&t.base) {
+    // 2.4.5 B: the project may have moved since the window; from the row above on it does not
+    let there = match base_from(cx, &db, &t.item, None) {
+        Ok(now) if same_folder(&now, &t.base) == Some(true) => Ok(()),
+        _ => Err(Halt::Git("the project's folder is another now".to_owned())),
+    };
+    let out = match there.and_then(|()| cx.stopper.stop_in(&t.base)) {
         Ok(_) => match u16::try_from(row.n) {
             Ok(n) => {
                 let index_dir = cx.state.join("rollback");
@@ -1759,7 +1764,7 @@ async fn with_cx(st: &AppState, f: impl FnOnce(&RbCx<'_>) -> Said + Send + 'stat
 }
 
 /// The page's key in `requests` and `by` for the owner's window, as the other acts make them.
-fn page_who(page: &crate::pairing::PageAccess) -> Option<(String, String)> {
+pub(crate) fn page_who(page: &crate::pairing::PageAccess) -> Option<(String, String)> {
     let by = format!(
         "page:{}",
         page.digest[..8]
@@ -2440,6 +2445,8 @@ mod tests {
     struct Window {
         asked: RefCell<Vec<Vec<u8>>>,
         says: RefCell<State>,
+        /// Done once as the yes is read: after the list, before the rollback begins.
+        late: RefCell<Option<Box<dyn FnOnce()>>>,
     }
 
     impl Window {
@@ -2447,6 +2454,7 @@ mod tests {
             Window {
                 asked: RefCell::default(),
                 says: RefCell::new(State::Pending),
+                late: RefCell::default(),
             }
         }
 
@@ -2469,6 +2477,9 @@ mod tests {
         }
 
         fn approved_for(&self, ticket: &str, ask: &Ask) -> bool {
+            if let Some(late) = self.late.borrow_mut().take() {
+                late();
+            }
             let n = usize::from_str_radix(ticket, 16).unwrap_or(0);
             let asked = self.asked.borrow();
             n.checked_sub(1).and_then(|i| asked.get(i)) == Some(&ask.params)
@@ -3053,7 +3064,8 @@ mod tests {
             at: "2099-01-01T00:00:00.000Z".to_owned(),
             left: "[]".to_owned(),
         };
-        assert!(f.db.folder_put(row, None).expect("put"));
+        let now = f.db.folder_moment(PROJECT).expect("read");
+        assert!(f.db.folder_put(row, None, &now).expect("put"));
         let head = git(&moved, &f.repo.hooks, &["rev-parse", "HEAD"]).expect("head");
         let list = f.read_list("r1");
         assert_eq!(list["c"], json!(head), "reason: the_old_folder");
@@ -3065,5 +3077,39 @@ mod tests {
             Some(true),
             "reason: what_was_kept_looked_for_elsewhere"
         );
+    }
+
+    // FOL14 (r12c §3) the project moved between the yes and the rollback: nothing is taken back
+    // in the folder it left
+    #[test]
+    fn a_rollback_does_not_run_in_the_folder_the_project_left() {
+        let Some(f) = flow() else {
+            return;
+        };
+        let with = f.asked(&f.read_list("k1"));
+        f.window.yes();
+        let moved = f.repo.base.parent().expect("parent").join("moved");
+        std::fs::create_dir_all(&moved).expect("folder");
+        let db = f.db.clone();
+        let moves = move || {
+            let row = aib_store::flow::folders::FolderRow {
+                id: "f1".to_owned(),
+                project: PROJECT.to_owned(),
+                folder: moved.display().to_string(),
+                owner: "seat_new".to_owned(),
+                by: "page:00".to_owned(),
+                at: AT.to_owned(),
+                left: "[]".to_owned(),
+            };
+            let now = db.folder_moment(PROJECT).expect("read");
+            assert!(db.folder_put(row, None, &now).expect("put"));
+        };
+        *f.window.late.borrow_mut() = Some(Box::new(moves));
+        f.send(&with);
+        assert_eq!(f.begun(), 1, "precondition: begun");
+        let running = f.db.rollback_running(PROJECT).expect("read");
+        assert!(running.is_none(), "reason: holds_it_for_ever");
+        assert_eq!(f.stops.n.get(), 0, "reason: sessions_stopped");
+        assert_eq!(f.repo.head(), f.c, "reason: ran_in_the_old_folder");
     }
 }

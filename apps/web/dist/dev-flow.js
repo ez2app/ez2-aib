@@ -1331,13 +1331,13 @@
   const TEAM_MODES = ['dgrs', 'work', 'safe']; // 頁面這裡開的三種權限(管主機、管網站要另外的欄,不在這裡)
   const TEAM_WAIT_MS = 900000; // 一張指紋單最多等 15 分(AIB 的單先到期就先收到 owner.answer)
   const OWNER_ANSWER = 'owner.answer'; // owner_ok.rs OWNER_ANSWER
-  const TEAM = { item: '', rows: [], brands: null, personas: null, loading: false, fail: false, running: false, note: '', said: {}, waits: {} };
+  const TEAM = { item: '', rows: [], brands: null, personas: null, loading: false, fail: false, running: false, note: '', word: '', said: {}, waits: {} };
   const T_BRAND = ['provider', 'provider_unsupported', 'mode', 'provider_mode_unsupported', 'not_logged_in', 'accounts_all_limited', 'preview_no_dgrs'];
   const T_FINGER = ['owner_check_not_approved', 'owner_check_unavailable', 'denied', 'expired', 'pair_touch_busy', 'pair_touch_cooling', 'pair_touch_limited'];
   function teamDraw() { drawnTree = null; drawTree(); }
   function teamBrand(id) { return (TEAM.brands || []).find((b) => b.id === id) || null; }
   function teamPick(role) {
-    const b = (TEAM.brands || [])[0] || { id: '', modes: [] };
+    const all = TEAM.brands || [], b = all.find((x) => x.modes.includes('work')) || all[0] || { id: '', modes: [] }; // 先選能用流程工具的(afb95 1fadf591b N2)
     const want = 'work'; // 寫的、審的都預設沙盒開發:只讀的用不了流程的工具,審不了(aeb5c 32213f64b L3);完全權限要本人自己選(afb95 CD N3)
     return { role, brand: b.id, mode: b.modes.includes(want) ? want : b.modes[0] || '', persona: ((TEAM.personas || [])[0] || {}).uid || '', model: '', state: '', why: '', seat: '', key: '', nameKey: '' };
   }
@@ -1369,7 +1369,7 @@
       row.appendChild(el('span', 'dflv', W[r.role === 'write' ? 'r_write' : 'r_review']));
       row.appendChild(el('span', 'dfnm', [r.brand, W['m_' + r.mode] || '', per ? per.name : '', r.model].filter(Boolean).join(' · ')));
       row.appendChild(el('span', 'dfst' + (r.state === 'not' || r.state === 'unnamed' ? ' bad' : ''), W['s_' + r.state] || ''));
-      if (r.why) row.appendChild(el('span', 'dfat', W['n_' + r.why] || W.n_other));
+      if (r.why) row.appendChild(el('span', 'dfat', r.why === 'place' ? TEAM.word : W['n_' + r.why] || W.n_other));
       if (r.state === 'not' && !TEAM.running) row.appendChild(btn(W.t_retry, () => { r.state = ''; r.why = ''; teamDraw(); }));
       if (r.state === 'unnamed' && !TEAM.running) row.appendChild(btn(W.t_rename, async () => { TEAM.running = true; try { await teamName(TEAM.item, r); } finally { TEAM.running = false; teamDraw(); } }));
       return row;
@@ -1435,6 +1435,11 @@
     if (!r.key) r.key = newKey();
     const body = { type: 'seat_open', provider: r.brand, mode: r.mode, persona_uid: r.persona, idem_key: r.key };
     if (r.model) body.model = r.model;
+    if (r.role === 'write' && r.mode === 'work') { // 寫的人從專案的資料夾分一份自己的副本(2.4.5 B);還沒選好就不開
+      const place = await window.dfFolder.ready();
+      if (!place.owner) { TEAM.word = place.word; return teamNot(r, 'place'); }
+      body.with_seat = place.owner; body.own_tree = true;
+    }
     let a = await call('POST', '/api/v1/act', body);
     if (a.status === 202 && a.body && typeof a.body.ticket === 'string') {
       r.state = 'finger'; teamDraw();
@@ -2734,4 +2739,5 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   load();
   pushLoop();
+  window.dfCell = HELP.cell; // 格子的名字:dev-flow-folder.js 也用這一支
 })();

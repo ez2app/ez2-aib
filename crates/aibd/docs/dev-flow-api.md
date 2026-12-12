@@ -56,6 +56,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_rollback` | yes, through the owner's window | 403 `page_only` (an AI never rolls work back) |
 | `act dev_flow_rollback_undo` | yes, through the owner's window | 403 `page_only` |
 | `act dev_flow_snapshot_restore` | yes | 403 `page_only` |
+| `act dev_flow_project_folder` | yes | 403 `page_only` (where a project is worked is the person's) |
 | `act dev_flow_graph_layout_set` | yes | 403 `page_only` (where the graph's cells sit is the person's) |
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
@@ -688,6 +689,16 @@ AIs of several brands each read the whole breakdown once; aibd merges what they 
 ### `GET /api/v1/dev-flow/projects/{id}/rollbacks`
 
 `{"project", "rollbacks" [{id, item, n, undo_of, b, h, c, list_sha256, who, at, end {result, snapshot, made, reason, at}}], "running"}`.
+
+### `GET /api/v1/dev-flow/projects/{id}/folder`
+
+Whose folder a project is worked in (2.4.5 B 做法 r12c, r12d; `crates/aibd/src/dev_flow_move.rs`). No path is ever in the answer. `{"project", "owner" {seat, runs, there} or null, "choices" [seat…], "merged"}`: `owner` null when none was said yet (the project is worked as before), `there` false when its folder is not; `choices` the running work seats with a folder AIB made and a commit in it, or, with work merged and no folder said yet, only the seat it was merged into (empty: that is not read, and none can be said); `merged` how many tasks were merged.
+
+`?to=<seat>`: what moving it there would do, nothing written. It can: `{"can": true, "from", "to", "way", "merged", "leave" [{item, back, aside}], "also" [project…], "list_sha256"}`; `way` is `first` (no folder was said before), `bring` (what is done goes along) or `behind` (nothing was merged and what is in the old folder stays there, `why` its code); with `bring` also `commits`, `of_no_task` (how many of them no task claimed; null: not read), `on_push` (files GitHub runs once pushed) and `not_committed` (the old folder has changes that stay). `leave` are the tasks being written: they are claimed again by a seat with a copy off the new folder, `back` one that was sent back. `also` other projects worked in either folder. It cannot: `{"can": false, "code", "message", …}`, the first of `same_folder`, `merged_elsewhere` (`seat`: say that one first), `folder_not_read`, `folder_not_usable`, `rollback_running`, `author_busy` (`seat`), `old_folder_unread`, `new_folder_unsafe`, `work_not_merged` (`tasks` [{item, next, cell, kind}], `next` one of `wait_review`, `merge`, `merge_or_send_back`, `finish_cell`, `cell` the key of the cell it is in), `settings_touched` (`files`), `folder_has_other_work`, `merge_left_half`, `new_folder_dirty` (`files`), `would_overwrite` (`files`), `git_failed`.
+
+### `act dev_flow_project_folder`
+
+`{type, project, to, list_sha256, idem_key}`, the built-in page only. Does what the window said, when it would say the same now; both folders are held, all of it is asked again, the work is merged into the new folder (never reset, no ref left), and the project's row is written only when nothing of it was written meanwhile. 200 `{"project", "to", "brought", "let_go"}`. 409 with the codes above, or `list_changed` (`brought` true: the work is in the new folder already and the project is not moved; read the list again and press again). The old folder is never deleted.
 
 ## The graph and its cells (FLOW 2.3, 做法 r3)
 

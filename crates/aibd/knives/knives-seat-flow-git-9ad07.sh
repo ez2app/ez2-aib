@@ -140,8 +140,8 @@ ck '        let asked = format!("{}\n^{now}\n", there.join("\n"));' \
    '        let asked = format!("{}\n", { let _ = &now; there.join("\n") });' \
    the_graph_is_what_the_authors_head_does_not_hold
 # DSG28 (afb95 9d52f6a1001ef43a L4) two at once move the author's HEAD
-ck '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());' \
-   '    let _ = lock.lock().is_ok(); // knife: let go at once' \
+ck $'    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());\n    let (now' \
+   $'    let _ = lock.lock().is_ok(); // knife: let go at once\n    let (now' \
    a_merge_back_waits_for_the_folder_before_it_reads_it
 # DSG-W1 (afb95, 18992, aeb5c on 22b11e414) what is in the way is found, and it merges all the same
 ck '    if !lost.is_empty() {' \

@@ -12,7 +12,9 @@ use crate::dev_flow_brings::Refusal;
 use crate::dev_flow_folder::same_folder;
 use crate::dev_flow_rollback::{dirty, in_way, Halt};
 use crate::seat_worktree::{self as wt, base_lock, git, git_code, read_plain};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The most names an answer says.
 const NAMES: usize = 50;
@@ -135,7 +137,8 @@ pub(crate) fn holds(dir: &Path, hooks: &Path, head: &str, top: &str) -> Result<b
         && asks(dir, hooks, &["merge-base", "--is-ancestor", head, top])?)
 }
 
-fn head_of(dir: &Path, hooks: &Path) -> Result<String, No> {
+/// The head of `dir` (after [`read_plain`]).
+pub(crate) fn head_of(dir: &Path, hooks: &Path) -> Result<String, No> {
     says(dir, hooks, &["rev-parse", "--verify", "HEAD^{commit}"])
 }
 
@@ -162,12 +165,17 @@ fn half(new: &Path, main: &str) -> Result<bool, No> {
     ours.then_some(true).ok_or(No::HalfMerged)
 }
 
-/// Nothing is in the folder `new` but its `.git` and what claude itself leaves in `.claude`.
+/// What a folder window of the system leaves in a folder it was opened in (18992 N2).
+const LEFT_BY_A_WINDOW: [&str; 3] = [".DS_Store", "desktop.ini", "Thumbs.db"];
+
+/// Nothing is in the folder `new` but its `.git`, what claude itself leaves in `.claude` and
+/// [`LEFT_BY_A_WINDOW`].
 fn bare(new: &Path) -> Result<bool, No> {
     let cannot = |e: std::io::Error| No::Git(e.to_string());
     for e in std::fs::read_dir(new).map_err(cannot)? {
         let name = e.map_err(cannot)?.file_name();
-        if name != ".git" && name != crate::seats::PROJECT_DIR {
+        let nobodys = LEFT_BY_A_WINDOW.iter().any(|n| name == *n);
+        if name != ".git" && name != crate::seats::PROJECT_DIR && !nobodys {
             return Ok(false);
         }
     }
@@ -247,12 +255,8 @@ fn comes(two: &Two<'_>, seen: &mut Seen) -> Result<(), No> {
     Ok(())
 }
 
-/// `new` can be written: no tracked file changed, nothing untracked where a file would go.
-fn writable(two: &Two<'_>, seen: &Seen) -> Result<(), No> {
-    let changed = dirty(two.new, two.hooks).map_err(halt)?;
-    if !changed.is_empty() {
-        return Err(No::Dirty(changed));
-    }
+/// The files git writes in `new` as it takes the work.
+fn writes(two: &Two<'_>, seen: &Seen) -> Result<Vec<String>, No> {
     let from = match seen.how {
         How::Ahead => seen.was.as_str(),
         _ => EMPTY_TREE,
@@ -260,7 +264,16 @@ fn writable(two: &Two<'_>, seen: &Seen) -> Result<(), No> {
     let main = seen.main.as_str();
     let mut diff = vec!["diff-tree", "-r", "-z", "--name-only"];
     diff.extend(["--no-renames", from, main]);
-    let paths = lines(&says(two.old, two.hooks, &diff)?);
+    says(two.old, two.hooks, &diff).map(|out| lines(&out))
+}
+
+/// `new` can be written: no tracked file changed, nothing untracked where a file would go.
+fn writable(two: &Two<'_>, seen: &Seen) -> Result<(), No> {
+    let changed = dirty(two.new, two.hooks).map_err(halt)?;
+    if !changed.is_empty() {
+        return Err(No::Dirty(changed));
+    }
+    let paths = writes(two, seen)?;
     let there = in_way(two.new, two.hooks, &seen.was, &paths).map_err(halt)?;
     if !there.is_empty() {
         return Err(No::InWay(there));
@@ -279,6 +292,101 @@ fn asked(ask: Ask<'_>) -> Result<(), No> {
     }
 }
 
+fn real(p: &Path) -> Result<PathBuf, String> {
+    std::fs::canonicalize(p).map_err(|e| e.to_string())
+}
+
+type Lock = Arc<Mutex<()>>;
+
+/// The locks of the folders `dirs`, real paths: one way to take them, whichever the work goes to,
+/// so that two at once do not wait for each other.
+fn locks_of(mut dirs: Vec<PathBuf>) -> Result<Vec<Lock>, No> {
+    dirs.sort();
+    dirs.dedup();
+    let all = dirs.iter().map(|d| base_lock(d));
+    all.collect::<Result<_, _>>().map_err(No::Git)
+}
+
+fn take(locks: &[Lock]) -> Vec<MutexGuard<'_, ()>> {
+    let all = locks.iter().map(|l| l.lock());
+    all.map(|g| g.unwrap_or_else(PoisonError::into_inner))
+        .collect()
+}
+
+/// Work can go on in the folder `new`: git may run there, it has a commit, is on a branch and in
+/// no merge.
+pub(crate) fn ready(new: &Path, hooks: &Path) -> Result<(), No> {
+    read_plain(new).map_err(No::NewUnsafe)?;
+    if std::fs::symlink_metadata(new.join(".git").join("MERGE_HEAD")).is_ok() {
+        return Err(No::HalfMerged);
+    }
+    let on_branch = asks(new, hooks, &["symbolic-ref", "-q", "HEAD"])?;
+    let begun = on_branch && head_of(new, hooks).is_ok();
+    begun.then_some(()).ok_or(No::OtherWork)
+}
+
+/// `then` with both folders held and nothing brought: a project said to be in `new` for the first
+/// time (no `old`), or one whose `old` folder stays behind, still there or not.
+pub(crate) fn hold<T>(
+    old: Option<&Path>,
+    new: &Path,
+    hooks: &Path,
+    ask: Ask<'_>,
+    then: impl FnOnce() -> T,
+) -> Result<T, No> {
+    let mut dirs = vec![real(new).map_err(No::NewUnsafe)?];
+    dirs.extend(old.and_then(|o| real(o).ok()));
+    let locks = locks_of(dirs)?;
+    let _held = take(&locks);
+    asked(ask)?;
+    ready(new, hooks)?;
+    Ok(then())
+}
+
+/// How many of the commits [`look`] saw coming are of no task: in none of `of`, what each claim
+/// and done put on the one before it. An error when one of them does not say where it began.
+pub(crate) fn loose(
+    two: &Two<'_>,
+    seen: &Seen,
+    of: &[(Option<String>, String)],
+) -> Result<usize, No> {
+    let (old, hooks) = (two.old, two.hooks);
+    let list = |to: &str, from: Option<&str>| -> Result<Vec<String>, No> {
+        let not = from.map(|f| format!("^{f}"));
+        let mut args = vec!["rev-list", "--no-merges", to];
+        args.extend(not.as_deref());
+        let out = says(old, hooks, &args)?;
+        Ok(out.lines().map(str::to_owned).collect())
+    };
+    let had = (seen.how == How::Ahead).then_some(seen.was.as_str());
+    let mut rest: BTreeSet<String> = match seen.how {
+        How::There => return Ok(0),
+        _ => list(&seen.main, had)?.into_iter().collect(),
+    };
+    for (from, to) in of {
+        if !holds(old, hooks, to, &seen.main)? {
+            continue;
+        }
+        let from = from.as_deref();
+        let from = from.ok_or_else(|| No::Git("a claim with no head".to_owned()))?;
+        for c in list(to, Some(from))? {
+            rest.remove(&c);
+        }
+    }
+    Ok(rest.len())
+}
+
+/// Whether `old` has files changed or added and not committed, claude's own trail not counted:
+/// they stay there.
+pub(crate) fn uncommitted(two: &Two<'_>) -> Result<bool, No> {
+    if !dirty(two.old, two.hooks).map_err(halt)?.is_empty() {
+        return Ok(true);
+    }
+    let args = ["ls-files", "-z", "--others", "--exclude-standard"];
+    let names = lines(&says(two.old, two.hooks, &args)?);
+    Ok(names.iter().any(|n| !trail(n)))
+}
+
 /// The work of `old` brought into `new` by `who` (name, mail), both held from before it is asked
 /// till `then` is done (the flow's file: folders first, then the file). `between` runs after the
 /// commits came and before they are asked about again (a test's way in).
@@ -289,19 +397,12 @@ pub(crate) fn carry<T>(
     between: &dyn Fn(),
     then: impl FnOnce(&Seen) -> T,
 ) -> Result<T, No> {
-    // one way to take both, whichever goes to which: two at once do not wait for each other
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    let real = |p: &Path| std::fs::canonicalize(p).map_err(|e| e.to_string());
-    dirs.push(real(two.old).map_err(No::OldUnread)?);
-    dirs.push(real(two.new).map_err(No::NewUnsafe)?);
-    dirs.sort();
-    if dirs[0] == dirs[1] {
+    let old = real(two.old).map_err(No::OldUnread)?;
+    let locks = locks_of(vec![old, real(two.new).map_err(No::NewUnsafe)?])?;
+    if locks.len() < 2 {
         return Err(No::Same);
     }
-    let first = base_lock(&dirs[0]).map_err(No::Git)?;
-    let second = base_lock(&dirs[1]).map_err(No::Git)?;
-    let _first = first.lock().unwrap_or_else(|e| e.into_inner());
-    let _second = second.lock().unwrap_or_else(|e| e.into_inner());
+    let _held = take(&locks);
     asked(ask)?;
     take_back(two)?;
     let seen = look(two)?;
@@ -314,16 +415,37 @@ pub(crate) fn carry<T>(
 /// The merge a stop left half in `new`, taken back, when it is [`carry`]'s own of the same head.
 fn take_back(two: &Two<'_>) -> Result<(), No> {
     plain(two)?;
-    if half(two.new, &head_of(two.old, two.hooks)?)? {
-        abort(two)?;
+    let main = head_of(two.old, two.hooks)?;
+    if half(two.new, &main)? {
+        abort(two, &main)?;
     }
     Ok(())
 }
 
-fn abort(two: &Two<'_>) -> Result<(), No> {
+/// `merge --abort`, only while `new` holds what the merge of `main` put there and nothing else:
+/// it would take a file added to the index since along with the merge, and say nothing (afb95 L1,
+/// 18992 M2 on 22b11e414). Only an empty folder is ever in that merge, so all of it is `main`'s.
+fn abort(two: &Two<'_>, main: &str) -> Result<(), No> {
+    let (new, hooks) = (two.new, two.hooks);
+    let index = ["diff-index", "--cached", "--quiet", "--no-ext-diff", main];
+    let files = ["diff-files", "--quiet", "--no-ext-diff"];
+    let others = ["ls-files", "-z", "--others", "--exclude-standard"];
+    // what the files are is read again first: one only touched is not changed
+    let _ = git_code(new, hooks, &["update-index", "-q", "--refresh"]);
+    let as_put = asks(new, hooks, &index)? && asks(new, hooks, &files)?;
+    let more = says(new, hooks, &others)?;
+    if !as_put || lines(&more).iter().any(|n| !trail(n)) {
+        return Err(No::HalfMerged);
+    }
     let args = ["merge", "--abort"];
-    git(two.new, two.hooks, &args).map_err(|_| No::HalfMerged)?;
+    git(new, hooks, &args).map_err(|_| No::HalfMerged)?;
     Ok(())
+}
+
+/// A file nobody wrote as work: claude's own trail, or [`LEFT_BY_A_WINDOW`].
+fn trail(name: &str) -> bool {
+    let top = name.split('/').next();
+    top == Some(crate::seats::PROJECT_DIR) || LEFT_BY_A_WINDOW.contains(&name)
 }
 
 fn bring(
@@ -351,17 +473,20 @@ fn bring(
     args.extend(["-c", "merge.verifySignatures=false"]);
     args.extend(["-c", "gpg.program=false", "merge"]);
     if seen.how == How::Ahead {
-        args.push("--ff-only");
+        // what comes between the look and this: git refuses, where it would write over it
+        args.extend(["--ff-only", "--no-overwrite-ignore"]);
     } else {
         args.extend(["--no-ff", "--allow-unrelated-histories", "-m", &msg]);
     }
     args.push(main);
+    let paths = writes(two, seen)?;
     if let Err(why) = says(new, hooks, &args) {
-        // a merge git never began has nothing to take back
         if half(new, main)? {
-            abort(two)?;
+            abort(two, main)?;
         }
-        return Err(why);
+        // git stopped as it writes leaves no MERGE_HEAD, and files (afb95 L2): said, not cleared
+        let as_it_was = wt::untouched(new, hooks, &seen.was, &paths);
+        return Err(if as_it_was { why } else { No::HalfMerged });
     }
     let now = head_of(new, hooks)?;
     let got = holds(new, hooks, main, &now)?;
@@ -512,6 +637,8 @@ mod tests {
         assert_eq!(off, no, "reason: on_no_branch");
         let trail = other(&|h| h.write("new", ".claude/.cc-writes", ""));
         assert_eq!(trail, "carried", "reason: claudes_own_trail");
+        let window = other(&|h| h.write("new", ".DS_Store", "x"));
+        assert_eq!(window, "carried", "reason: left_by_a_window");
         let loads = other(&|h| h.write("new", ".claude/settings.json", "{}"));
         assert_eq!(loads, no, "reason: settings_there");
     }
@@ -555,6 +682,11 @@ mod tests {
             std::fs::remove_dir_all(h.at(f)).expect("gone");
             assert_eq!(h.code(), want, "reason: gone");
         }
+        // one that has the work already: nothing else reads it after (aeb5c M3)
+        let h = Here::new();
+        assert_eq!(h.code(), "carried");
+        h.g("new", &["config", "filter.x.smudge", "true"]);
+        assert_eq!(h.code(), "new_folder_unsafe", "reason: there_and_unread");
     }
 
     // CAR5 asked again once the commits came: a turn begun, a file put where one goes, the head
@@ -569,7 +701,8 @@ mod tests {
             let no = crate::dev_flow_folder::busy("seat_aaaaa1111");
             Ok((times.get() > 1).then_some(no))
         };
-        let no = h.carry(&second, &|| {}).expect_err("reason: not_asked_again");
+        let no = h.carry(&second, &|| {});
+        let no = no.expect_err("reason: not_asked_again");
         assert_eq!(no.code(), "author_busy");
         let put = || h.write("new", "a.rs", "mine\n");
         let no = h.carry(FREE, &put).expect_err("reason: merged_over_it");
@@ -581,6 +714,13 @@ mod tests {
         let no = h.carry(FREE, &more).expect_err("reason: another_head");
         assert_eq!(no, No::Moved);
         assert_eq!(h.head("new"), begun, "reason: merged");
+        // git does not begin, and the index is another git's, or of one stopped as it wrote:
+        // never said to be as it was (afb95 L2)
+        let lock = || h.write("new", ".git/index.lock", "");
+        let no = h.carry(FREE, &lock);
+        assert_eq!(no, Err(No::HalfMerged), "reason: called_unchanged");
+        std::fs::remove_file(h.at("new").join(".git/index.lock")).expect("away");
+        assert_eq!(h.code(), "carried");
     }
 
     // CAR6 going ahead, a file git ignores where one goes stops it, and one changed
@@ -594,6 +734,15 @@ mod tests {
         let no = h.from_to("new", "old", FREE, &|| {});
         assert_eq!(no, Err(No::InWay(vec!["c.rs".to_owned()])));
         std::fs::remove_file(h.at("old").join("c.rs")).expect("away");
+        // one where the folder of a file goes (afb95, 18992, aeb5c M1)
+        h.put("new", &[("lib/x.rs", "x\n")]);
+        h.write("old", ".git/info/exclude", "lib\n");
+        h.write("old", "lib", "mine\n");
+        let no = h.from_to("new", "old", FREE, &|| {});
+        assert_eq!(no, Err(No::InWay(vec!["lib".to_owned()])));
+        let mine = std::fs::read_to_string(h.at("old").join("lib"));
+        assert_eq!(mine.expect("read"), "mine\n", "reason: lost");
+        std::fs::remove_file(h.at("old").join("lib")).expect("away");
         h.write("old", "a.rs", "changed\n");
         let no = h.from_to("new", "old", FREE, &|| {});
         assert_eq!(no, Err(No::Dirty(vec!["a.rs".to_owned()])));
@@ -616,6 +765,17 @@ mod tests {
         assert_eq!(h.code(), "merge_left_half", "reason: took_back_another");
         h.g("new", &["merge", "--abort"]);
         stopped(&words(&main));
+        // work put there since is not taken away with it (afb95 L1, 18992 M2): added, or not yet
+        h.write("new", "mine.rs", "mine\n");
+        assert_eq!(h.code(), "merge_left_half", "reason: a_file_unseen");
+        h.g("new", &["add", "mine.rs"]);
+        assert_eq!(h.code(), "merge_left_half", "reason: an_added_file_unseen");
+        let mine = std::fs::read_to_string(h.at("new").join("mine.rs"));
+        assert_eq!(mine.expect("read"), "mine\n", "reason: lost");
+        h.g("new", &["rm", "-q", "-f", "mine.rs"]);
+        h.write("new", "a.rs", "mine\n");
+        assert_eq!(h.code(), "merge_left_half", "reason: a_change_unseen");
+        h.g("new", &["checkout", "-q", "--", "a.rs"]);
         assert_eq!(h.code(), "carried", "reason: stays_half");
         assert_eq!(h.g("new", &["status", "--porcelain"]), "");
     }
@@ -625,6 +785,14 @@ mod tests {
     fn two_moves_the_other_way_round_both_end() {
         let h = Here::new();
         assert_eq!(h.code(), "carried");
+        // the same one first, whichever the work goes to: what the runs below seldom meet
+        let order = |a: &str, b: &str| {
+            let dirs = vec![real(&h.at(a)).expect("a"), real(&h.at(b)).expect("b")];
+            locks_of(dirs).expect("locks")
+        };
+        let (there, back) = (order("old", "new"), order("new", "old"));
+        let same = there.len() == 2 && Arc::ptr_eq(&there[0], &back[0]);
+        assert!(same, "reason: taken_in_another_order");
         std::thread::scope(|s| {
             let runs: Vec<_> = [("old", "new"), ("new", "old")]
                 .into_iter()

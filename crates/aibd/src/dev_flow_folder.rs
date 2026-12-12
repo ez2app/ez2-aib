@@ -71,7 +71,7 @@ fn came_off(opened_by: &Value, seats: &[String]) -> Result<String, Not> {
 
 /// [`came_off`] of `seat`, from the first `seat.opened` aibd wrote of it: its open's own (one seat
 /// has one; were another written later, the copy is still the first's).
-fn source(store: &Store, seat: &str) -> Result<String, Not> {
+pub(crate) fn source(store: &Store, seat: &str) -> Result<String, Not> {
     let unread = |e: aib_store::StoreError| {
         tracing::warn!(error = %e, seat = %seat, "dev-flow: how a seat was opened not read");
         Not::Unread

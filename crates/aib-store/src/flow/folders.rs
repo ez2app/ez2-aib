@@ -39,7 +39,28 @@ pub(super) fn last_in(c: &Connection, project: &str) -> rusqlite::Result<Option<
     c.query_row(&of, params![project], row_of).optional()
 }
 
+/// What [`FlowDb::folder_put`] compares: how much was written of `project`'s work, and how many
+/// rollbacks of any project began and ended. All of it is only added to, or its `rev` goes up.
+const WROTE: &str = "SELECT
+    (SELECT COUNT(*) FROM tickets WHERE project = ?1) || '.' ||
+    (SELECT COUNT(*) FROM defers WHERE project = ?1) || '.' ||
+    (SELECT COUNT(*) || '.' || COALESCE(SUM(rev), 0) FROM items WHERE project = ?1) || '.' ||
+    (SELECT COUNT(*) FROM steps WHERE item IN (SELECT id FROM items WHERE project = ?1)) || '.' ||
+    (SELECT COUNT(*) FROM afterclean_marks
+     WHERE item IN (SELECT id FROM items WHERE project = ?1)) || '.' ||
+    (SELECT COUNT(*) FROM rollbacks) || '.' || (SELECT COUNT(*) FROM rollback_ends)";
+
+fn wrote_in(c: &Connection, project: &str) -> rusqlite::Result<String> {
+    c.query_row(WROTE, params![project], |r| r.get(0))
+}
+
 impl FlowDb {
+    /// Where the file stands for a move of `project` (r12d §3): read before its tasks are, and
+    /// given back to [`FlowDb::folder_put`].
+    pub fn folder_moment(&self, project: &str) -> Result<String> {
+        Ok(wrote_in(&*self.read()?, project)?)
+    }
+
     /// The folder `project` is worked in now; none: it was never said.
     pub fn project_folder(&self, project: &str) -> Result<Option<FolderRow>> {
         Ok(last_in(&*self.read()?, project)?)
@@ -62,11 +83,16 @@ impl FlowDb {
     }
 
     /// The project's folder is `row`'s from now on, when its last one is `was` still (its id;
-    /// none: it had none). `false`: another was said meanwhile, nothing is written.
-    pub fn folder_put(&self, row: FolderRow, was: Option<String>) -> Result<bool> {
+    /// none: it had none) and nothing of its work was written since `moment`
+    /// ([`FlowDb::folder_moment`]). `false`: something was, nothing is written.
+    pub fn folder_put(&self, row: FolderRow, was: Option<String>, moment: &str) -> Result<bool> {
+        let moment = moment.to_owned();
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if last_in(&tx, &row.project)?.map(|r| r.id) != was {
+                return Ok(false);
+            }
+            if wrote_in(&tx, &row.project)? != moment {
                 return Ok(false);
             }
             tx.execute(

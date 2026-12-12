@@ -300,6 +300,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_rollback::ROLLBACK,
     crate::dev_flow_rollback::ROLLBACK_UNDO,
     crate::dev_flow_rollback::SNAPSHOT_RESTORE,
+    crate::dev_flow_move::PROJECT_FOLDER,
     crate::dev_flow_council::START,
     crate::dev_flow_council::ANSWER,
     crate::dev_flow_council::CONCLUDE,
@@ -727,6 +728,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // FLOW 6.2 (做法 r2): 小事, 等你's answers and the usage limit are the person's
             let four = crate::dev_flow_four::is_four_act(&body);
             if four || crate::dev_flow_rollback::is_rollback_act(&body) {
+                return crate::dev_flow_four::page_only().into_response();
+            }
+            // FLOW 2.4.5 B: where a project is worked is the person's
+            let act = body.get("type").and_then(Value::as_str);
+            if act == Some(crate::dev_flow_move::PROJECT_FOLDER) {
                 return crate::dev_flow_four::page_only().into_response();
             }
             // FLOW 2.3 (做法 r3 §8): where the graph's cells sit is the person's
@@ -2497,6 +2503,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_rollback::page_act(st, page, body).await;
+        }
+        Some(crate::dev_flow_move::PROJECT_FOLDER) => {
+            let move_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if move_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_move::page_act(st, page, body).await;
         }
         // FLOW 乙段 2.5: 遇事不決 is the built-in page's; a seat's two acts are refused here
         Some(

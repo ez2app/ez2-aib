@@ -27,7 +27,9 @@ fn moves(h: &Here, item: &str, (folder, owner): (&Path, &str), left: &Value) {
         at: AT.to_owned(),
         left: left.to_string(),
     };
-    assert!(h.db.folder_put(row, was).expect("put"), "reason: not_kept");
+    let now = h.db.folder_moment(&row.project).expect("read");
+    let put = h.db.folder_put(row, was, &now).expect("put");
+    assert!(put, "reason: not_kept");
 }
 
 /// `seat` was opened in a copy off [`OWNER`]'s folder.
