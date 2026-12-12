@@ -2776,7 +2776,8 @@
     li.appendChild(el('span', 'dfnm', String(p.name || '')));
     const st = el('span', 'dfsts');
     const at = BOARD_ST.indexOf(String(p.station_now || ''));
-    BOARD_ST.forEach((s, i) => { const d = el('span', 'dfdot ' + (i < at || p.station_now === 'done' ? 'done' : i === at ? 'working' : 'idle'), ''); d.title = W[ST_WORD[s]]; st.appendChild(d); });
+    const been = (s) => s !== 'draft' || (Array.isArray(p.walked) && p.walked.includes(s)); // 沒做過的站不說做完,和打開專案時同一份(walked)
+    BOARD_ST.forEach((s, i) => { const d = el('span', 'dfdot ' + (i < at || p.station_now === 'done' ? (been(s) ? 'done' : 'idle') : i === at ? 'working' : 'idle'), ''); d.title = W[ST_WORD[s]]; st.appendChild(d); });
     st.setAttribute('aria-label', at >= 0 ? W[ST_WORD[BOARD_ST[at]]] : '');
     li.appendChild(st);
     const ai = Array.isArray(p.ai) ? p.ai.map(aiWord).filter(Boolean) : [];

@@ -748,7 +748,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ],
     };
     const board = [
-      { id: 'dfp_1', name: 'Kiwi', tab: 'waiting', station_now: 'dev', done: 1, total: 3, ai: [{ seat: 'seat_a1', brand: 'codex' }], waiting: { accept: 1, agree: 0, guard: 2, merge: 4 }, waiting_total: 7, last_at: '2026-12-12T09:00:00.000Z' },
+      { id: 'dfp_1', name: 'Kiwi', tab: 'waiting', station_now: 'dev', walked: ['talk', 'draft'], done: 1, total: 3, ai: [{ seat: 'seat_a1', brand: 'codex' }], waiting: { accept: 1, agree: 0, guard: 2, merge: 4 }, waiting_total: 7, last_at: '2026-12-12T09:00:00.000Z' },
       { id: 'dfp_2', name: 'Plum', tab: 'running', station_now: 'draft', done: 0, total: 0, ai: [], waiting: { accept: 0, agree: 0 }, waiting_total: 0 },
       { id: 'dfp_3', name: 'Fig', tab: 'cancelled', station_now: 'draft', done: 0, total: 0, ai: [], unreadable: 'work' },
     ];
@@ -875,6 +875,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(sx.reads[0] === 'GET /api/v1/dev-flow/board' && bt[0] === fill3(W.b_waiting, 1) && bt[1] === fill3(W.b_running, 1) && bt[3] === fill3(W.b_cancelled, 1), 'reason: devflow_board_tabs ' + bt.join('|'));
       const brow = texts(ids.dfBoardRows);
       ok(ids.dfBoardRows.kids.length === 1 && brow.includes('Kiwi') && brow.includes(fill3(W.b_accept, 1)) && brow.includes(fill3(W.b_guard, 2)) && brow.includes(fill3(W.b_else, 4)) && !brow.includes(W.b_unread) && brow.includes('Codex') && brow.includes('at 2026-12-12T09:00:00.000Z') && !brow.includes(W.p_res) && ids.dfRows.hidden === true, 'reason: devflow_board_waiting_row ' + brow);
+      // 草稿沒做過的,總覽也不說做完(同一份 walked)
+      const bdot = () => all(ids.dfBoardRows, (x) => /^dfdot /.test(x.className || '')).map((x) => x.className.replace('dfdot ', '')).join();
+      ok(bdot() === 'done,working,idle', 'reason: devflow_board_walked_unsaid ' + bdot());
+      board[0].walked = ['talk']; await sx.loadBoard();
+      ok(bdot() === 'idle,working,idle', 'reason: devflow_board_never_there_and_done ' + bdot());
       ids.dfBoardTabs.kids[3].on.click();
       ok(ids.dfBoardRows.kids.length === 1 && texts(ids.dfBoardRows).includes('Fig') && texts(ids.dfBoardRows).includes(W.b_unread), 'reason: devflow_board_cancelled_tab');
       const ev = (type) => 'id: 9\ndata: {"type":"' + type + '","payload":{"project_id":"dfp_2"}}';
@@ -9738,7 +9743,7 @@ const shortcutChecks = (async () => {
     c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: 'zh-TW' };
     c.setTimeout = (f) => { c.timers.push(f); return c.timers.length; }; c.clearTimeout = (i) => { if (i) c.timers[i - 1] = null; };
     c.run = async () => { const t = c.timers.filter(Boolean); c.timers = []; for (const f of t) f(); await tick(); };
-    c.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0 };
+    c.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0, walked: ['talk', 'draft', 'split', 'team'] };
     c.fetch = async (u) => { c.gets.push(u); if (c.hold) await c.hold; const b = c.say; return { ok: !!b, json: async () => JSON.parse(JSON.stringify(b)) }; };
     vm.createContext(c); vm.runInContext(js, c);
     c.$ = (id) => byId[id]; c.fire = (t, detail) => c.document.dispatchEvent(new c.CustomEvent(t, { detail }));
@@ -9880,6 +9885,20 @@ const shortcutChecks = (async () => {
     ok(d.shown() === 'talk' && !d.$('dfShMsg').hidden, 'reason: shell_unread_shows_no_station');
     d.say = { at: 'done', working: 0, waiting: [], n: {}, total: 0 }; d.fire('dfw:did'); await d.run();
     ok(d.shown() === 'done' && d.$('dfShMsg').hidden, 'reason: shell_never_reads_its_station');
+    // 沒做過的站不說做完:AIB 說做過哪幾站就標哪幾站;完成了也一樣;等你的讀不到時照樣有
+    const look = () => d.dots().map((x) => x.replace('dfdot ', '')).join(), was = () => d.$('dfStations').textContent.split(W.was).length - 1;
+    d.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0, walked: ['talk', 'draft', 'split', 'team'] }; d.fire('dfw:open', { id: 'dfp_6' }); await tick();
+    ok(look() === 'done,done,done,done,working,idle' && was() === 4, 'reason: shell_walked_unsaid ' + look());
+    d.say.walked = ['talk']; d.fire('dfw:did'); await d.run();
+    ok(look() === 'done,idle,idle,idle,working,idle' && was() === 1, 'reason: shell_never_there_and_done ' + look());
+    d.say = { at: 'dev', working: 0, unreadable: 'merge', walked: ['talk', 'split'] }; d.fire('dfw:did'); await d.run();
+    ok(look() === 'done,idle,done,idle,working,idle', 'reason: shell_walked_lost_with_the_waits ' + look());
+    d.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0 }; d.fire('dfw:open', { id: 'dfp_7' }); await tick();
+    ok(look() === 'idle,idle,idle,idle,working,idle' && was() === 0, 'reason: shell_guesses_what_was_done ' + look());
+    d.say = { at: 'done', working: 0, waiting: [], n: {}, total: 0, walked: ['talk'] }; d.fire('dfw:did'); await d.run();
+    ok(look() === 'done,idle,idle,idle,done,done' && was() === 3, 'reason: shell_done_is_all_walked ' + look());
+    let late; d.hold = new Promise((res) => { late = res; }); d.fire('dfw:open', { id: 'dfp_8' });
+    ok(was() === 0, 'reason: shell_walked_of_the_last_project'); late(); await tick(); d.hold = null;
     // 讀的時候換了專案:晚回來的不算;藏起來不讀
     let free; d.hold = new Promise((res) => { free = res; }); d.say = { at: 'dev', working: 0, waiting: [w('accept', 'i1')], n: { dev: 1 }, total: 1 };
     d.fire('dfw:open', { id: 'dfp_4' }); d.fire('dfw:close'); free(); await tick();

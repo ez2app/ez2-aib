@@ -9,8 +9,9 @@
 //!   (a task), and the AI that writes it; the project's own progress; its proposals (3.3.5), one
 //!   under an item an older breakdown left `stale` (3.3.6).
 //! - `GET /api/v1/dev-flow/board`: every project as `GET /api/v1/dev-flow/projects` gives it,
-//!   with its tab (`waiting` first, then `running`, `done`, `cancelled`), its station, tasks
-//!   done of tasks, the AIs working now, its last step's time and what waits for the person.
+//!   with its tab (`waiting` first, then `running`, `done`, `cancelled`), its station, the
+//!   stations it has been through, tasks done of tasks, the AIs working now, its last step's
+//!   time and what waits for the person.
 //! - `GET /api/v1/dev-flow/projects/{id}/waiting`: what the board counts of one project, each
 //!   thing listed ([`crate::dev_flow_waiting`], 3.3.5 r3 M2).
 //!
@@ -378,6 +379,7 @@ fn board_row(
     let mut v = crate::dev_flow::project_json(p);
     v["tab"] = json!(tab);
     v["station_now"] = json!(station);
+    v["walked"] = json!(crate::dev_flow_waiting::walked(db, &p.id)?);
     v["done"] = json!(done);
     v["total"] = json!(total);
     v["ai"] = json!(ai);
@@ -417,6 +419,7 @@ pub(crate) fn waiting_answer(on: bool, opened: Opened, store: &Store, id: &str) 
     };
     v["project"] = json!(p.id);
     v["station_now"] = row["station_now"].clone();
+    v["walked"] = row["walked"].clone();
     let now = row["station_now"].as_str().unwrap_or_default();
     let at = if [STATION_DEV, STATION_DONE].contains(&now) {
         now

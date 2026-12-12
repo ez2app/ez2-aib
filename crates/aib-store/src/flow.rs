@@ -277,6 +277,7 @@ pub mod marks;
 pub mod notes;
 mod reader;
 pub mod rounds;
+pub mod walked;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
 pub const V_RULEBOOKS: i64 = 7;
@@ -15702,6 +15703,106 @@ mod tests {
             who: "seat:a".into(),
             at: "t".into(),
         }
+    }
+
+    // DWK-S1 (做法 沒做過的站不標做完 r2) a station is walked when it has been: a talk with nothing
+    // said is none, a draft not confirmed is the talk's alone
+    #[test]
+    fn a_station_is_walked_by_what_was_done_there() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        for (id, k) in [("p1", "k1"), ("p2", "k2"), ("p3", "k3")] {
+            db.create_project(project(id), request(k, k))
+                .expect("project");
+        }
+        let walked = |id: &str| {
+            let w = db.walked(id).expect("walked");
+            [w.talk, w.draft, w.split, w.team]
+        };
+        assert_eq!(walked("p1"), [false; 4], "reason: walked_and_nothing_done");
+        let mut t = talk_row("pt2", "seat:a");
+        t.project = "p2".into();
+        let w = db.open_talk(t, key("t2", "t2"), talk_done);
+        assert!(matches!(w.expect("talk"), Put::New(_)));
+        assert_eq!(walked("p2"), [false; 4], "reason: a_talk_with_nothing_said");
+        let c = raw(&p);
+        c.execute(
+            "INSERT INTO points (id, rev, project, text, state, source, who, at)
+             VALUES ('pp1', 1, 'p2', 'x', 'open', 'human_page', 'page:1', 't')",
+            [],
+        )
+        .expect("point");
+        assert_eq!(walked("p2"), [true, false, false, false]);
+        c.execute(
+            "INSERT INTO drafts (id, project, version, rows_json, sha256, made_at)
+             VALUES ('pd1', 'p3', 1, '[]', 'x', 't')",
+            [],
+        )
+        .expect("draft");
+        assert_eq!(
+            walked("p3"),
+            [true, false, false, false],
+            "reason: a_draft_not_confirmed"
+        );
+        split_ready(&db);
+        assert_eq!(walked("p1"), [true, true, false, false]);
+        let b = breakdown("b1", four("a"));
+        db.submit_breakdown(b, key("s1", "s1"), keep, bd_hash, bd_done)
+            .expect("submit");
+        assert_eq!(walked("p1"), [true, true, true, false]);
+        assert_eq!(walked("p2"), [true, false, false, false]);
+    }
+
+    // DWK-S2 (afb95 r1 L2, 18992 r2 N1-N3) a team an AI proposed is walked once somebody is named
+    // to write from the first plan on, the same millisecond too; named before it, or to review, is
+    // not. Taken off since, or broken down again, it was all the same
+    #[test]
+    fn a_team_is_walked_once_somebody_was_named_to_write() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        split_ready(&db);
+        let split = |id: &str, v: &str| {
+            let b = breakdown(id, four(v));
+            let w = db.submit_breakdown(b, key(id, id), keep, bd_hash, bd_done);
+            assert!(matches!(w.expect("submit"), Wrote::New(_)));
+        };
+        split("b1", "a");
+        let at = |ms: &str| format!("2026-12-11T09:00:00.{ms}Z");
+        let name = |id: &str, role: Role, seat: &str, active: bool, ms: &str| {
+            let r = NewRole {
+                id: id.into(),
+                item: "at".into(),
+                role,
+                seat: seat.into(),
+                active,
+                set_by: "page:1".into(),
+                at: at(ms),
+            };
+            let w = db.assign(r, key(id, id), keep, |r| r.id.clone());
+            assert!(matches!(w.expect("assign"), Wrote::New(_)), "{id}");
+        };
+        let team = || db.walked("p1").expect("walked").team;
+        name("r1", Role::Write, "seat_a", true, "000");
+        assert!(!team(), "reason: no_plan");
+        for (id, ms) in [("e1", "001"), ("e2", "009")] {
+            let mut p = plan(id, true);
+            p.at = at(ms);
+            let w = db.plan_team(p, key(id, id), keep, |t| t.id.clone());
+            assert!(matches!(w.expect("plan"), Wrote::New(_)));
+        }
+        assert!(!team(), "reason: an_ai_proposed_it");
+        name("r2", Role::Review, "seat_b", true, "002");
+        assert!(!team(), "reason: a_reviewer_writes");
+        name("r3", Role::Write, "seat_c", true, "001");
+        assert!(team(), "reason: the_same_millisecond");
+        name("r4", Role::Write, "seat_c", false, "005");
+        name("r5", Role::Write, "seat_a", false, "005");
+        assert!(team(), "reason: taken_off_and_never_was");
+        split("b2", "b");
+        assert!(team(), "reason: broken_down_again_and_never_was");
     }
 
     // DSM-S3 (5.2.4, R14) a team is versions, each a new row; the five tables are only added to

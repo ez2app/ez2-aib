@@ -9,8 +9,8 @@ use crate::dev_flow_now::Project;
 use crate::dev_flow_steps::{SeatCopy, REVIEW_PERSON};
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::{
-    DraftRow, GoRow, NewSpan, NewSummary, ResourceMark, StepRow, StepWrite, SummaryRound, WaitRow,
-    MARK_ASKED, MARK_WAITING, WAIT_KINDS, WAIT_ROLLBACK,
+    DraftLock, DraftRow, GoRow, NewSpan, NewSummary, NewTeamPlan, ResourceMark, StepRow, StepWrite,
+    SummaryRound, WaitRow, MARK_ASKED, MARK_WAITING, WAIT_KINDS, WAIT_ROLLBACK,
 };
 use aib_store::StoreError;
 
@@ -639,6 +639,58 @@ fn a_project_is_opened_where_it_stands() {
     assert_eq!(now, before.map(|n| n + 1), "reason: nobody_at_work");
 }
 
+// WTG20 (做法 沒做過的站不標做完 r2) the stations been through are said, the same on the board and
+// in the project: none of one made by hand and begun; an AI's team is none until one is named
+#[test]
+fn a_station_nobody_was_at_is_not_said_to_be_done() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    let walked = || {
+        let (one, board) = (listed(&h, "dfp_1"), on_board(&h, "dfp_1"));
+        assert_eq!(one["walked"], board["walked"], "reason: two_answers");
+        one["walked"].clone()
+    };
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    assert_eq!(listed(&h, "dfp_1")["at"], "dev");
+    assert_eq!(walked(), json!([]), "reason: begun_is_all_done");
+    drafted(&h, "dfd_1", AT);
+    assert_eq!(walked(), json!(["talk"]), "reason: a_draft_not_confirmed");
+    let lock = DraftLock {
+        who: "person".to_owned(),
+        at: AT.to_owned(),
+    };
+    let key = |k: &str| key_of(PAGE, k.to_owned(), k.to_owned(), AT);
+    let sha = "a".repeat(64);
+    let (p, id) = ("dfp_1".to_owned(), |d: &DraftRow| d.id.clone());
+    let locked = h.db.lock_draft(p, 1, sha, lock, key("l1"), id);
+    locked.expect("lock");
+    assert_eq!(walked(), json!(["talk", "draft"]));
+    let plan = NewTeamPlan {
+        id: "dfe_1".to_owned(),
+        project: "dfp_1".to_owned(),
+        breakdown_version: 1,
+        plan_json: "{}".to_owned(),
+        from_ai: true,
+        who: format!("seat:{D}"),
+        at: "2026-12-12T09:00:00.000Z".to_owned(),
+    };
+    let planned = h.db.plan_team(plan, key("e1"), kept, |t| t.id.clone());
+    assert!(matches!(planned.expect("plan"), Wrote::New(_)));
+    assert_eq!(walked(), json!(["talk", "draft"]), "reason: proposed_alone");
+    let named = NewRole {
+        id: "dfr_9".to_owned(),
+        item,
+        role: Role::Write,
+        seat: D.to_owned(),
+        active: true,
+        set_by: PAGE.to_owned(),
+        at: "2026-12-12T09:00:00.001Z".to_owned(),
+    };
+    let named = h.db.assign(named, key("r9"), kept, |r| r.id.clone());
+    assert!(matches!(named.expect("assign"), Wrote::New(_)));
+    assert_eq!(walked(), json!(["talk", "draft", "team"]));
+}
+
 // WTG5 what cannot be read is said by its name and never 0; the other projects are listed as ever
 #[test]
 fn a_project_not_read_is_said_and_the_others_are_listed() {
@@ -661,6 +713,7 @@ fn a_project_not_read_is_said_and_the_others_are_listed() {
     let v = listed(&h, &p);
     assert_eq!(v["unreadable"], "work", "reason: unread_unsaid {v}");
     assert!(v.get("total").is_none(), "reason: unread_is_0");
+    assert_eq!(v["walked"], json!([]), "reason: the_stations_unsaid");
     let board = on_board(&h, &p);
     assert_eq!(board["unreadable"], "work");
     assert!(board.get("waiting_total").is_none(), "reason: unread_is_0");

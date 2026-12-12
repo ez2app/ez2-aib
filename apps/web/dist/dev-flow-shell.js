@@ -51,7 +51,8 @@
   }
 
   // at:看的那一站;now:AIB 說做到哪一站;set:停在哪一站決定過了;picked:真人點過站了;got:讀到的那一份(null:讀不到或還沒讀);open:開著的段;mine:真人打開的;shut:收起來時在等的
-  const S = { id: '', at: '', now: '', set: false, picked: false, asked: false, got: null, open: {}, mine: {}, shut: [], busy: false, again: false, t: 0 };
+  // walked:AIB 說開發之前真的做過的站(null:還沒讀或讀不到,一站都不標做完)
+  const S = { id: '', at: '', now: '', walked: null, set: false, picked: false, asked: false, got: null, open: {}, mine: {}, shut: [], busy: false, again: false, t: 0 };
   const pans = () => Array.from(document.querySelectorAll('.dfpan'));
   const folds = () => Array.from(document.querySelectorAll('.dffd'));
   const waits = () => arr(S.got && S.got.waiting).filter((w) => w && typeof w === 'object');
@@ -113,7 +114,8 @@
     }
     Array.from(list.childNodes).forEach((li, i) => {
       const b = li.childNodes[0], at = STATIONS[i], n = countAt(at), [dot, , badge, said] = Array.from(b.childNodes);
-      const how = now < 0 ? 'idle' : i < now || S.now === 'done' ? 'done' : i === now ? 'working' : 'idle';
+      const been = i < STATIONS.indexOf('dev') ? arr(S.walked).includes(at) : true; // 沒做過的站不說做完(手加的專案沒有討論、草稿)
+      const how = now < 0 ? 'idle' : i < now || S.now === 'done' ? (been ? 'done' : 'idle') : i === now ? 'working' : 'idle';
       li.className = 'dfst1 ' + how;
       dot.className = 'dfdot ' + how + (how === 'working' && busy ? ' live' : ''); // 沒有 AI 在做就不動
       b.className = 'dfstb' + (S.at === at ? ' on' : '');
@@ -261,6 +263,7 @@
       if (S.id !== id) return; // 讀的時候換了專案
       S.got = b && Array.isArray(b.waiting) ? b : null; S.asked = true;
       if (b && STATIONS.includes(b.at)) S.now = b.at; // 等你的讀不到時,站還是有
+      if (b) S.walked = arr(b.walked); // 同上
       if (S.got) openWaits();
       if (!S.set && !S.picked) S.at = S.now || STATIONS[0]; // 只在打開專案時決定一次,之後不替人換站(L2)
       S.set = S.set || !!S.now;
@@ -275,7 +278,7 @@
 
   document.addEventListener('dfw:open', (ev) => {
     const id = String((ev.detail && ev.detail.id) || ''), was = kept()[id] || {};
-    Object.assign(S, { id, aim: null, at: '', now: '', set: false, picked: false, asked: false, got: null, open: {}, mine: {}, shut: arr(was.s).map(String) });
+    Object.assign(S, { id, aim: null, at: '', now: '', walked: null, set: false, picked: false, asked: false, got: null, open: {}, mine: {}, shut: arr(was.s).map(String) });
     for (const f of folds()) { const k = f.dataset.fold, on = arr(was.o).includes(k); if (on) S.mine[k] = true; setFold(k, on); }
     for (const p of pans()) p.hidden = true;
     seen();

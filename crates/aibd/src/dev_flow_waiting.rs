@@ -323,6 +323,19 @@ pub(crate) fn before_dev(
     })
 }
 
+/// The stations before 開發 `project` has been through, in their order: the page marks these done
+/// and no other, on the board as in the project.
+pub(crate) fn walked(db: &FlowDb, project: &str) -> aib_store::Result<Vec<&'static str>> {
+    let w = db.walked(project)?;
+    let all = [
+        (w.talk, AT_TALK),
+        (w.draft, AT_DRAFT),
+        (w.split, AT_SPLIT),
+        (w.team, AT_TEAM),
+    ];
+    Ok(all.into_iter().filter(|a| a.0).map(|a| a.1).collect())
+}
+
 /// [`Project::for_person`] of `p`.
 fn in_the_work(r: &Reads<'_>, p: &ProjectRow) -> aib_store::Result<Vec<(Why, String)>> {
     match Project::read(r.db, &r.snap, &p.id)? {

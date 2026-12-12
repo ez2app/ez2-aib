@@ -90,6 +90,32 @@ kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --e
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::; }
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::; }
+kz() { python3 -I scripts/knife.py crates/aib-store/src/flow/walked.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::; }
+# WLK1 a draft not confirmed is one been through (做法 沒做過的站不標做完 r2)
+kz '    EXISTS (SELECT 1 FROM draft_locks WHERE project = ?1),' \
+   '    EXISTS (SELECT 1 FROM drafts WHERE project = ?1),' \
+   a_station_is_walked_by_what_was_done_there
+# WLK2 a talk opened with nothing said is one been through
+kz 'EXISTS (SELECT 1 FROM points WHERE project = ?1)' \
+   'EXISTS (SELECT 1 FROM project_threads WHERE project = ?1)' \
+   a_station_is_walked_by_what_was_done_there
+# WLK3 a team an AI proposed is put together, whoever was named before it
+kz ' AND r.active = 1 AND r.at >= p.at)' ' AND r.active = 1)' \
+   a_team_is_walked_once_somebody_was_named_to_write
+# WLK4 a seat named to review makes the team
+kz 'AND r.item = i.id AND r.role = ?2 AND r.active = 1 AND' \
+   'AND r.item = i.id AND ?2 = ?2 AND r.active = 1 AND' \
+   a_team_is_walked_once_somebody_was_named_to_write
+# WLK9 the one named is taken off, and the team never was
+kz 'r.role = ?2 AND r.active = 1 AND r.at >= p.at)' \
+   'r.role = ?2 AND r.active = 1 AND r.at >= p.at AND r.rowid = (SELECT MAX(x.rowid) FROM item_roles x WHERE x.item = r.item AND x.role = r.role AND x.seat = r.seat))' \
+   a_team_is_walked_once_somebody_was_named_to_write
+# WLK10 named in the plan's own millisecond is before it
+kz 'r.at >= p.at' 'r.at > p.at' a_team_is_walked_once_somebody_was_named_to_write
+# WLK5 the project's answer says no stations
+kb '    v["walked"] = row["walked"].clone();' '' \
+   a_station_nobody_was_at_is_not_said_to_be_done
 # WTK1 work merged is still asked to be merged
 kn '        if self.merged_after(id, &at) || !merge_state(self.db, id, None)?.lit {' \
    '        if at.is_empty() || !merge_state(self.db, id, None)?.lit {' \
@@ -340,6 +366,12 @@ kq "if (S.got.tree_rev < S.rev && S.chased !== S.rev) { S.chased = S.rev; S.agai
 kp "document.addEventListener('dfw:did', () => { if (openId) loadTree(); });" ""
 # SHK58 it reads for another project's rev (afb95 on 0f6ba4991 L1)
 kq "if (!S.id || d.project !== S.id) return;" "if (!S.id) return;"
+# WLK6 every station before the one it is at is done again
+kv "? (been ? 'done' : 'idle')" "? 'done'"
+# WLK7 the same on the board
+kp "? (been(s) ? 'done' : 'idle')" "? 'done'"
+# WLK8 the stations been through are lost with a kind that is not read
+kv "if (b) S.walked = arr(b.walked);" "if (S.got) S.walked = arr(b.walked);"
 # SHK64 a rev it never reaches is read for without end (18992 on 815c4c90a N1)
 kq "if (S.got.tree_rev < S.rev && S.chased !== S.rev) {" "if (S.got.tree_rev < S.rev) {"
 # SHK65 a project left while it is read, and not read: the words stand on the next one (18992 on 815c4c90a N2)
