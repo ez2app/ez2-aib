@@ -4910,6 +4910,9 @@ pub enum Row8 {
     Backfill(BackfillRow),
     Name(NameRow),
     Mark(MarkRow),
+    /// A new cell of the person's own at its version 1, made with the rulebook that uses it
+    /// (2.1.5).
+    Custom(custom::CustomVersionRow),
 }
 
 /// What the file holds that 2.2's choices are made on, read at one moment (in a write's own
@@ -5166,6 +5169,7 @@ fn insert_row8(tx: &Transaction<'_>, row: &Row8) -> rusqlite::Result<usize> {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![m.id, m.rulebook, m.kind, m.moved_json, m.by, m.at],
         ),
+        Row8::Custom(v) => custom::insert_new_in(tx, v),
     }
 }
 
@@ -8691,13 +8695,26 @@ impl FlowDb {
         plan: impl FnOnce(&Snapshot) -> Planned + Send + 'static,
         answer: impl FnOnce(&[Row8]) -> String + Send + 'static,
     ) -> Result<Wrote<Vec<Row8>>> {
+        self.plan_write_own(key, keep, move |snap, _| plan(snap), answer)
+    }
+
+    /// [`FlowDb::plan_write`] whose plan is asked on the person's own cells too, each one's latest
+    /// version, read in the same transaction (2.1.5: a rulebook added with the cells it uses).
+    pub fn plan_write_own(
+        &self,
+        key: ReqKey,
+        keep: Keep,
+        plan: impl FnOnce(&Snapshot, &[custom::CustomVersionRow]) -> Planned + Send + 'static,
+        answer: impl FnOnce(&[Row8]) -> String + Send + 'static,
+    ) -> Result<Wrote<Vec<Row8>>> {
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if let Some(w) = replay(&tx, &key)? {
                 return Ok(w);
             }
             let snap = snapshot_in(&tx)?;
-            let rows = match plan(&snap) {
+            let own = custom::latest_all_in(&tx)?;
+            let rows = match plan(&snap, &own) {
                 Ok(rows) => rows,
                 Err(why) => return refused(tx, &key, keep, why),
             };

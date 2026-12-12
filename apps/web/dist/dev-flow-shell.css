@@ -131,6 +131,8 @@
 .dfrbl .dfnm,.dfrbl .dfat{white-space:normal;overflow-wrap:anywhere}
 .dfrbl .dfbtns{margin:0;justify-content:flex-end;align-items:center;flex-wrap:wrap}
 .dfrbl .dfst{white-space:normal}
+.dftpl .dfat+.dfat{grid-column:span 2}
+#dfRbTable{margin-bottom:12px}
 .dfrbl .dfst.gold{color:var(--gold2);border-color:var(--gold)}
 .dfrbtop{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .dfrbtop .dfempty,#dfRbNums1,#dfRbNums6{margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -171,6 +173,7 @@
 @media (max-width:1023px){
   .dfrow.dfrbl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .dfrbl .dfnm,.dfrbl .dfnm+.dfat,.dfrbl .dfbtns{grid-column:1/-1}
+  .dftpl .dfat+.dfat{grid-column:1/-1}
   .dfrbl .dfbtns{justify-content:flex-start}
 }
 @media (max-width:800px){

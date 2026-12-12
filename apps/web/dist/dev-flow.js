@@ -120,7 +120,7 @@
       ch_cell: '一格', ch_p_kind: '格子種類', ch_p_other: '其他部分', ch_side: '跟前一版並排看', ch_side_close: '收起並排', ch_side_note: '這裡只能看,不能改。',
       ch_side_bad: '讀不到這兩版;收起來再打開會重讀', ch_more: '再看 {n} 版', ch_t_added: '這一版加的', ch_t_removed: '下一版刪了', ch_t_moved: '位置移了', ch_t_changed: '改了:{parts}',
       ch_default: '照預設', ch_set_other: '另一項設定,這裡不顯示內容', ch_ok_to: '成功後到「{name}」', ch_line_unread: '這一條讀不到',
-      rbl_name_lab: '規章名字', rbl_new: '新增', rbl_copy: '複製這一種', rbl_rename: '改名', rbl_delete: '刪除這一種', rbl_undelete: '取消刪除', rbl_deleted: '已刪除', rbl_fit_fast: '小改動、急件', rbl_fit_strict: '重要、不能出錯的', rbl_fit_copied: '複製來的,還沒改過', rbl_fit_own: '自己建的', rbl_unknown: '讀不到名字', rbl_e_name: '名字重複或空白,保留舊的', rbl_e_long: '名字最多 40 字', rbl_e_builtin: '內建的三種不能刪', rbl_e_gone: '那一種已經刪了或不在了,已重新讀過', rbl_e_self: '不能換成它自己', rbl_e_name_back: '它的名字已經被別的用了:先把那一種改名', rbl_not_restored: '有 {n} 個你後來改過,沒有換回來', rbl_in_use: '還有 {p} 個專案、{i} 個項目在用。選換成哪一種:', rbl_replace_go: '換掉並刪除', rbl_replace_no: '不刪了', bf_ask: '會補審 {n} 個小項', bf_why: '審查放到了它們已經走過的位置,要補審一次;補審沒過之前不能驗收', bf_ok: '確認', bf_changed: '要補審的數目變了,請再看一次', as_lab: '照哪一種規章', as_follow: '跟上層:{name}', ta_btn: '另加規章({n})', ta_note: '只能加:接在規章後面,每一步都守;下一步才看到', ta_add: '加一條', ta_save: '存', ta_e_many: '最多 10 條', ta_plus: '+{n} 條', tk_rb: '照 {name} 第 {n} 版', a_head_person: '你審:照「怎麼試」看過每一條,對了才往下走', a_wait_first: '還要先過:{list}', a_backfill: '補審還沒過,還不能驗收', rbl_fit_from: '從 {name} 複製',
+      tp_name: 'AIB 開發', tp_fit: '交出來的每一版都先由另一個 AI 測：Mac、故意弄壞、Windows、Linux、真的畫面，再審', tp_note: '加進來就是你的，可以改、可以刪。測好了是測的 AI 說的，AIB 還沒有自己核', tp_add: '加進來', tp_from: '從 AIB 的範本加進來', tp_e_cell: '你有一格也叫「{name}」，內容不一樣。先把那一格改名，再加一次。', rbl_name_lab: '規章名字', rbl_new: '新增', rbl_copy: '複製這一種', rbl_rename: '改名', rbl_delete: '刪除這一種', rbl_undelete: '取消刪除', rbl_deleted: '已刪除', rbl_fit_fast: '小改動、急件', rbl_fit_strict: '重要、不能出錯的', rbl_fit_copied: '複製來的,還沒改過', rbl_fit_own: '自己建的', rbl_unknown: '讀不到名字', rbl_e_name: '名字重複或空白,保留舊的', rbl_e_long: '名字最多 40 字', rbl_e_builtin: '內建的三種不能刪', rbl_e_gone: '那一種已經刪了或不在了,已重新讀過', rbl_e_self: '不能換成它自己', rbl_e_name_back: '它的名字已經被別的用了:先把那一種改名', rbl_not_restored: '有 {n} 個你後來改過,沒有換回來', rbl_in_use: '還有 {p} 個專案、{i} 個項目在用。選換成哪一種:', rbl_replace_go: '換掉並刪除', rbl_replace_no: '不刪了', bf_ask: '會補審 {n} 個小項', bf_why: '審查放到了它們已經走過的位置,要補審一次;補審沒過之前不能驗收', bf_ok: '確認', bf_changed: '要補審的數目變了,請再看一次', as_lab: '照哪一種規章', as_follow: '跟上層:{name}', ta_btn: '另加規章({n})', ta_note: '只能加:接在規章後面,每一步都守;下一步才看到', ta_add: '加一條', ta_save: '存', ta_e_many: '最多 10 條', ta_plus: '+{n} 條', tk_rb: '照 {name} 第 {n} 版', a_head_person: '你審:照「怎麼試」看過每一條,對了才往下走', a_wait_first: '還要先過:{list}', a_backfill: '補審還沒過,還不能驗收', rbl_fit_from: '從 {name} 複製',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -205,7 +205,7 @@
       ch_cell: 'a cell', ch_p_kind: 'kind of cell', ch_p_other: 'another part', ch_side: 'Compare with the version before', ch_side_close: 'Close the comparison', ch_side_note: 'For reading only; nothing can be changed here.',
       ch_side_bad: 'Cannot read these two versions; close and open again to read them again', ch_more: 'Show {n} more versions', ch_t_added: 'Added in this version', ch_t_removed: 'Deleted in the next version', ch_t_moved: 'Moved', ch_t_changed: 'Changed: {parts}',
       ch_default: 'As the default', ch_set_other: 'Another setting; its value is not shown here', ch_ok_to: 'When done, go to “{name}”', ch_line_unread: 'This line cannot be read',
-      rbl_name_lab: 'Rules name', rbl_new: 'New', rbl_copy: 'Copy this one', rbl_rename: 'Rename', rbl_delete: 'Delete this one', rbl_undelete: 'Undo delete', rbl_deleted: 'Deleted', rbl_fit_fast: 'Small, urgent changes', rbl_fit_strict: 'Important work that must not go wrong', rbl_fit_copied: 'A copy, not changed yet', rbl_fit_own: 'Your own', rbl_unknown: 'Name not readable', rbl_e_name: 'That name is taken or blank; the old one stays', rbl_e_long: 'A name has at most 40 characters', rbl_e_builtin: 'The three built-in ones cannot be deleted', rbl_e_gone: 'That one is deleted or gone; read again', rbl_e_self: 'It cannot be replaced by itself', rbl_e_name_back: 'Its name is used by another now: rename that one first', rbl_not_restored: '{n} you changed later were left as they are', rbl_in_use: 'Still used by {p} project(s) and {i} item(s). Choose what they use instead:', rbl_replace_go: 'Replace and delete', rbl_replace_no: 'Keep it', bf_ask: '{n} small item(s) will be reviewed again', bf_why: 'A review now sits where they already passed, so each is reviewed once more; no acceptance until it passes', bf_ok: 'Confirm', bf_changed: 'The count to review again changed; look again', as_lab: 'Which rules', as_follow: 'Same as above: {name}', ta_btn: 'Extra rules ({n})', ta_note: 'Add only: they come after the rules and hold at every step; seen from the next step', ta_add: 'Add one', ta_save: 'Save', ta_e_many: 'At most 10', ta_plus: '+{n} rule(s)', tk_rb: 'Follows {name} version {n}', a_head_person: 'Your review: go through each “How to test” line; it moves on only once you say right', a_wait_first: 'These must pass first: {list}', a_backfill: 'The extra review has not passed; no acceptance yet', rbl_fit_from: 'Copied from {name}',
+      tp_name: 'AIB development', tp_fit: 'Every version handed in is tested by another AI first: Mac, broken on purpose, Windows, Linux, the real screen; then reviewed', tp_note: 'Once added it is yours to change or delete. That a test is done is what the testing AI says; AIB does not check it yet', tp_add: 'Add it', tp_from: 'Added from AIB\'s template', tp_e_cell: 'You have a cell called “{name}” with other words. Rename it, then add again.', rbl_name_lab: 'Rules name', rbl_new: 'New', rbl_copy: 'Copy this one', rbl_rename: 'Rename', rbl_delete: 'Delete this one', rbl_undelete: 'Undo delete', rbl_deleted: 'Deleted', rbl_fit_fast: 'Small, urgent changes', rbl_fit_strict: 'Important work that must not go wrong', rbl_fit_copied: 'A copy, not changed yet', rbl_fit_own: 'Your own', rbl_unknown: 'Name not readable', rbl_e_name: 'That name is taken or blank; the old one stays', rbl_e_long: 'A name has at most 40 characters', rbl_e_builtin: 'The three built-in ones cannot be deleted', rbl_e_gone: 'That one is deleted or gone; read again', rbl_e_self: 'It cannot be replaced by itself', rbl_e_name_back: 'Its name is used by another now: rename that one first', rbl_not_restored: '{n} you changed later were left as they are', rbl_in_use: 'Still used by {p} project(s) and {i} item(s). Choose what they use instead:', rbl_replace_go: 'Replace and delete', rbl_replace_no: 'Keep it', bf_ask: '{n} small item(s) will be reviewed again', bf_why: 'A review now sits where they already passed, so each is reviewed once more; no acceptance until it passes', bf_ok: 'Confirm', bf_changed: 'The count to review again changed; look again', as_lab: 'Which rules', as_follow: 'Same as above: {name}', ta_btn: 'Extra rules ({n})', ta_note: 'Add only: they come after the rules and hold at every step; seen from the next step', ta_add: 'Add one', ta_save: 'Save', ta_e_many: 'At most 10', ta_plus: '+{n} rule(s)', tk_rb: 'Follows {name} version {n}', a_head_person: 'Your review: go through each “How to test” line; it moves on only once you say right', a_wait_first: 'These must pass first: {list}', a_backfill: 'The extra review has not passed; no acceptance yet', rbl_fit_from: 'Copied from {name}',
     },
     ja: {
       title: 'AI 開発フロー', back: 'ワークスペースに戻る', loading: '読み込み中', all: 'すべてのプロジェクト',
@@ -290,7 +290,7 @@
       ch_cell: 'マス', ch_p_kind: 'マスの種類', ch_p_other: 'その他の部分', ch_side: '前の版と並べて見る', ch_side_close: '並べた表示を閉じる', ch_side_note: 'ここでは見るだけで、変更はできません。',
       ch_side_bad: 'この 2 つの版を読み込めません。閉じてもう一度開くと読み直します', ch_more: 'さらに {n} 版を表示', ch_t_added: 'この版で追加', ch_t_removed: '次の版で削除', ch_t_moved: '位置を移動', ch_t_changed: '変更:{parts}',
       ch_default: '既定のまま', ch_set_other: '別の設定(内容はここに表示しません)', ch_ok_to: '成功したら「{name}」へ', ch_line_unread: 'この行は読めません',
-      rbl_name_lab: '規則の名前', rbl_new: '新規作成', rbl_copy: 'これを複製', rbl_rename: '名前を変更', rbl_delete: 'これを削除', rbl_undelete: '削除を取り消す', rbl_deleted: '削除済み', rbl_fit_fast: '小さな変更・急ぎ', rbl_fit_strict: '重要で失敗できない作業', rbl_fit_copied: 'コピー(まだ変更なし)', rbl_fit_own: '自分で作成', rbl_unknown: '名前を読めません', rbl_e_name: '名前が重複か空白です。元のままです', rbl_e_long: '名前は 40 文字までです', rbl_e_builtin: '組み込みの 3 種類は削除できません', rbl_e_gone: 'それは削除済みか存在しません。読み直しました', rbl_e_self: '自分自身には置き換えられません', rbl_e_name_back: 'その名前は別の規則が使っています。先にそちらの名前を変えてください', rbl_not_restored: '後から変えた {n} 件は戻していません', rbl_in_use: 'まだ {p} 件のプロジェクトと {i} 件の項目が使っています。代わりを選んでください:', rbl_replace_go: '置き換えて削除', rbl_replace_no: '削除しない', bf_ask: '{n} 件の小項目を追加でレビューします', bf_why: 'レビューがすでに通った位置に入るため、もう一度レビューします。通るまで受け入れ確認はできません', bf_ok: '確定', bf_changed: '追加レビューの数が変わりました。もう一度確認してください', as_lab: 'どの規則に従うか', as_follow: '上の階層と同じ:{name}', ta_btn: '追加の規則({n})', ta_note: '追加のみ:規則の後に付き、どのステップでも守ります。次のステップから反映', ta_add: '1 件追加', ta_save: '保存', ta_e_many: '最大 10 件', ta_plus: '+{n} 件', tk_rb: '{name} 第 {n} 版に従う', a_head_person: 'あなたのレビュー:「試し方」を一項ずつ確認し、合格なら次へ進みます', a_wait_first: '先に通す必要があります:{list}', a_backfill: '追加レビューがまだ通っていないため、受け入れ確認はできません', rbl_fit_from: '{name} からコピー',
+      tp_name: 'AIB 開発', tp_fit: '提出された版は、まず別の AI がテストします：Mac、わざと壊す、Windows、Linux、実際の画面。その後レビューします', tp_note: '追加するとあなたのものになり、変更も削除もできます。テスト済みはテストする AI の申告で、AIB はまだ確認しません', tp_add: '追加する', tp_from: 'AIB のひな形から追加', tp_e_cell: '「{name}」という名前で内容の違うマスがあります。その名前を変えてから、もう一度追加してください。', rbl_name_lab: '規則の名前', rbl_new: '新規作成', rbl_copy: 'これを複製', rbl_rename: '名前を変更', rbl_delete: 'これを削除', rbl_undelete: '削除を取り消す', rbl_deleted: '削除済み', rbl_fit_fast: '小さな変更・急ぎ', rbl_fit_strict: '重要で失敗できない作業', rbl_fit_copied: 'コピー(まだ変更なし)', rbl_fit_own: '自分で作成', rbl_unknown: '名前を読めません', rbl_e_name: '名前が重複か空白です。元のままです', rbl_e_long: '名前は 40 文字までです', rbl_e_builtin: '組み込みの 3 種類は削除できません', rbl_e_gone: 'それは削除済みか存在しません。読み直しました', rbl_e_self: '自分自身には置き換えられません', rbl_e_name_back: 'その名前は別の規則が使っています。先にそちらの名前を変えてください', rbl_not_restored: '後から変えた {n} 件は戻していません', rbl_in_use: 'まだ {p} 件のプロジェクトと {i} 件の項目が使っています。代わりを選んでください:', rbl_replace_go: '置き換えて削除', rbl_replace_no: '削除しない', bf_ask: '{n} 件の小項目を追加でレビューします', bf_why: 'レビューがすでに通った位置に入るため、もう一度レビューします。通るまで受け入れ確認はできません', bf_ok: '確定', bf_changed: '追加レビューの数が変わりました。もう一度確認してください', as_lab: 'どの規則に従うか', as_follow: '上の階層と同じ:{name}', ta_btn: '追加の規則({n})', ta_note: '追加のみ:規則の後に付き、どのステップでも守ります。次のステップから反映', ta_add: '1 件追加', ta_save: '保存', ta_e_many: '最大 10 件', ta_plus: '+{n} 件', tk_rb: '{name} 第 {n} 版に従う', a_head_person: 'あなたのレビュー:「試し方」を一項ずつ確認し、合格なら次へ進みます', a_wait_first: '先に通す必要があります:{list}', a_backfill: '追加レビューがまだ通っていないため、受け入れ確認はできません', rbl_fit_from: '{name} からコピー',
     },
     ko: {
       title: 'AI 개발 플로우', back: '워크스페이스로', loading: '불러오는 중', all: '전체 프로젝트',
@@ -375,7 +375,7 @@
       ch_cell: '칸', ch_p_kind: '칸 종류', ch_p_other: '다른 부분', ch_side: '이전 판과 나란히 보기', ch_side_close: '나란히 보기 닫기', ch_side_note: '여기서는 보기만 할 수 있고 바꿀 수 없습니다.',
       ch_side_bad: '두 판을 읽을 수 없습니다. 닫았다가 다시 열면 다시 읽습니다', ch_more: '{n}개 판 더 보기', ch_t_added: '이 판에서 추가', ch_t_removed: '다음 판에서 삭제', ch_t_moved: '위치 이동', ch_t_changed: '변경: {parts}',
       ch_default: '기본값대로', ch_set_other: '다른 설정(내용은 여기에 표시하지 않음)', ch_ok_to: '성공하면 「{name}」(으)로', ch_line_unread: '이 줄은 읽을 수 없습니다',
-      rbl_name_lab: '규칙 이름', rbl_new: '새로 만들기', rbl_copy: '이것 복사', rbl_rename: '이름 바꾸기', rbl_delete: '이것 삭제', rbl_undelete: '삭제 취소', rbl_deleted: '삭제됨', rbl_fit_fast: '작은 변경, 급한 일', rbl_fit_strict: '중요하고 틀리면 안 되는 일', rbl_fit_copied: '복사본(아직 안 바꿈)', rbl_fit_own: '직접 만든 것', rbl_unknown: '이름을 읽을 수 없음', rbl_e_name: '이름이 겹치거나 비어 있어 원래대로 둡니다', rbl_e_long: '이름은 40자까지입니다', rbl_e_builtin: '기본 제공 세 가지는 삭제할 수 없습니다', rbl_e_gone: '그것은 삭제되었거나 없습니다. 다시 읽었습니다', rbl_e_self: '자기 자신으로 바꿀 수 없습니다', rbl_e_name_back: '그 이름을 다른 규칙이 쓰고 있습니다. 먼저 그쪽 이름을 바꾸세요', rbl_not_restored: '나중에 바꾼 {n}개는 되돌리지 않았습니다', rbl_in_use: '아직 프로젝트 {p}개, 항목 {i}개가 쓰고 있습니다. 대신 쓸 것을 고르세요:', rbl_replace_go: '바꾸고 삭제', rbl_replace_no: '삭제 안 함', bf_ask: '소항목 {n}개를 추가로 검토합니다', bf_why: '이미 지나간 자리에 검토가 들어가서 한 번 더 검토합니다. 통과하기 전에는 인수 확인을 할 수 없습니다', bf_ok: '확인', bf_changed: '추가 검토 수가 바뀌었습니다. 다시 확인하세요', as_lab: '어떤 규칙을 따를지', as_follow: '상위와 같음: {name}', ta_btn: '추가 규칙({n})', ta_note: '추가만 가능: 규칙 뒤에 붙고 모든 단계에서 지킵니다. 다음 단계부터 반영', ta_add: '하나 추가', ta_save: '저장', ta_e_many: '최대 10개', ta_plus: '+{n}개', tk_rb: '{name} 제 {n}판을 따름', a_head_person: '직접 검토: 「테스트 방법」을 한 줄씩 보고, 맞으면 다음으로 넘어갑니다', a_wait_first: '먼저 통과해야 합니다: {list}', a_backfill: '추가 검토가 아직 통과하지 않아 인수 확인을 할 수 없습니다', rbl_fit_from: '{name}에서 복사',
+      tp_name: 'AIB 개발', tp_fit: '제출된 버전은 먼저 다른 AI가 테스트합니다: Mac, 일부러 망가뜨리기, Windows, Linux, 실제 화면. 그다음 검토합니다', tp_note: '추가하면 내 것이 되어 바꾸거나 지울 수 있습니다. 테스트를 마쳤다는 것은 테스트한 AI의 말이며, AIB는 아직 확인하지 않습니다', tp_add: '추가하기', tp_from: 'AIB 템플릿에서 추가', tp_e_cell: '\'{name}\'이라는 이름의 다른 칸이 있습니다. 그 칸의 이름을 바꾼 뒤 다시 추가하세요.', rbl_name_lab: '규칙 이름', rbl_new: '새로 만들기', rbl_copy: '이것 복사', rbl_rename: '이름 바꾸기', rbl_delete: '이것 삭제', rbl_undelete: '삭제 취소', rbl_deleted: '삭제됨', rbl_fit_fast: '작은 변경, 급한 일', rbl_fit_strict: '중요하고 틀리면 안 되는 일', rbl_fit_copied: '복사본(아직 안 바꿈)', rbl_fit_own: '직접 만든 것', rbl_unknown: '이름을 읽을 수 없음', rbl_e_name: '이름이 겹치거나 비어 있어 원래대로 둡니다', rbl_e_long: '이름은 40자까지입니다', rbl_e_builtin: '기본 제공 세 가지는 삭제할 수 없습니다', rbl_e_gone: '그것은 삭제되었거나 없습니다. 다시 읽었습니다', rbl_e_self: '자기 자신으로 바꿀 수 없습니다', rbl_e_name_back: '그 이름을 다른 규칙이 쓰고 있습니다. 먼저 그쪽 이름을 바꾸세요', rbl_not_restored: '나중에 바꾼 {n}개는 되돌리지 않았습니다', rbl_in_use: '아직 프로젝트 {p}개, 항목 {i}개가 쓰고 있습니다. 대신 쓸 것을 고르세요:', rbl_replace_go: '바꾸고 삭제', rbl_replace_no: '삭제 안 함', bf_ask: '소항목 {n}개를 추가로 검토합니다', bf_why: '이미 지나간 자리에 검토가 들어가서 한 번 더 검토합니다. 통과하기 전에는 인수 확인을 할 수 없습니다', bf_ok: '확인', bf_changed: '추가 검토 수가 바뀌었습니다. 다시 확인하세요', as_lab: '어떤 규칙을 따를지', as_follow: '상위와 같음: {name}', ta_btn: '추가 규칙({n})', ta_note: '추가만 가능: 규칙 뒤에 붙고 모든 단계에서 지킵니다. 다음 단계부터 반영', ta_add: '하나 추가', ta_save: '저장', ta_e_many: '최대 10개', ta_plus: '+{n}개', tk_rb: '{name} 제 {n}판을 따름', a_head_person: '직접 검토: 「테스트 방법」을 한 줄씩 보고, 맞으면 다음으로 넘어갑니다', a_wait_first: '먼저 통과해야 합니다: {list}', a_backfill: '추가 검토가 아직 통과하지 않아 인수 확인을 할 수 없습니다', rbl_fit_from: '{name}에서 복사',
     },
   };
   // 語系、配色跟工作區同一個設定(ws.js LANG_KEY / THEME_KEY)
@@ -1812,6 +1812,7 @@
   // 自己建的:AIB 記得從哪一種複製(copied_from)就寫「從 X 複製」;更早建的只知道是複製來的
   function rbFit(b) {
     if (b.builtin && RB_FIT[b.id]) return W[RB_FIT[b.id]];
+    if (!b.builtin && String(b.copied_from || '').startsWith('template:')) return W.tp_from; // 2.1.5
     if (!b.builtin && typeof b.copied_from === 'string' && b.copied_from) return fill(W.rbl_fit_from, { name: rbNameOf(b.copied_from) });
     return W[b.copied ? 'rbl_fit_copied' : 'rbl_fit_own'];
   }
@@ -1898,6 +1899,7 @@
       rbSay(W.bf_changed);
       return bfAsk(base, r.body, done);
     }
+    if (r.code === 'name_taken' && r.body && r.body.what === 'cell') return rbSay(fill(W.tp_e_cell, { name: String(r.body.name || '') }));
     if (r.code === 'rulebook_in_use' && body.type === 'dev_flow_rulebook_delete') { // 有人在用:列出來、選換成哪一種
       const p = Array.isArray(r.body.projects) ? r.body.projects.length : 0, i = Array.isArray(r.body.items) ? r.body.items.length : 0;
       const to = RB.list.find((x) => x.id !== body.rulebook && !x.deleted);
@@ -1981,9 +1983,15 @@
   function rblCreate(from) {
     const name = rbNameIn();
     if (!name) return;
-    const body = { type: 'dev_flow_rulebook_create', name };
-    if (from) body.from = from;
-    rbSend(body, (b) => {
+    rblSend(from ? { name, from } : { name });
+  }
+  // 2.1.5 把「AIB 開發」加進來:名字沒打就用範本的,字用這一頁的語言
+  function rblAdd() {
+    const typed = $('dfRbNew').value.trim(), name = typed ? rbNameIn() : W.tp_name;
+    if (name) rblSend({ name, template: 'aib_dev', lang });
+  }
+  function rblSend(what) {
+    rbSend(Object.assign({ type: 'dev_flow_rulebook_create' }, what), (b) => {
       $('dfRbNew').value = '';
       const w = b && Array.isArray(b.written) ? b.written.find((x) => x && x.rulebook && typeof x.rulebook.id === 'string') : null;
       if (w) rbPick(w.rulebook.id);
@@ -2312,6 +2320,13 @@
         if (b.id === pr) act.appendChild(el('span', 'dfst gold', W.rb_in_use)); else if (pr) put(W.rb_use, () => bfSend({ type: 'dev_flow_rulebook_assign', target: { project: openId }, rulebook: b.id }, loadTree));
       }
       li.appendChild(act);
+      tb.appendChild(li);
+    }
+    // 2.1.5 AIB 的範本:還沒有從它加進來的才列;加進來的是一份自己的規章
+    if (RB.list.length && !RB.list.some((b) => !b.deleted && b.copied_from === 'template:aib_dev')) {
+      const li = el('li', 'dfrow dfrbl dftpl'), act = el('div', 'dfbtns'), k = btn(W.tp_add, rblAdd);
+      k.setAttribute('data-k', 'tp:aib_dev'); act.appendChild(k);
+      li.appendChild(el('span', 'dfnm', W.tp_name)); li.appendChild(el('span', 'dfat', W.tp_fit)); li.appendChild(el('span', 'dfat', W.tp_note)); li.appendChild(act);
       tb.appendChild(li);
     }
     const cur = RB.list.find((x) => x.id === RB.id);

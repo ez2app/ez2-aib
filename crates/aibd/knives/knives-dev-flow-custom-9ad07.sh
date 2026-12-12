@@ -956,6 +956,37 @@ kw '        if meta.and_then(|m| m.mode).as_deref() == Some(READS_ONLY) {' \
 kw '        all.retain(|s| s.state != ARCHIVED);' '        all.retain(|s| !s.seat_id.is_empty());' \
    a_seat_that_could_not_report_is_not_offered
 
+# ---- 2.1.5 the template 「AIB 開發」 (dev_flow_template.rs; dev_flow_api/tests/template.rs TPL1-TPL6) ----
+kp() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::template::; }
+# DTP1 its cells are named and never written
+kp crates/aibd/src/dev_flow_api.rs '        rows.extend(made.into_iter().filter_map(|c| c.new.map(Row8::Custom)));' \
+   '        rows.extend(made.into_iter().filter_map(|c| c.new.map(Row8::Custom)).take(0));' \
+   one_press_adds_the_rulebook_and_its_cells
+# DTP2 a cell that is there is made again
+kp crates/aibd/src/dev_flow_template.rs 'Some(v) if v.body_json == text => Ok(Made {' \
+   'Some(v) if v.body_json == text && v.cell.is_empty() => Ok(Made {' \
+   added_again_after_it_was_deleted_the_same_cells_are_used
+# DTP3 a cell of other words under its name is used all the same
+kp crates/aibd/src/dev_flow_template.rs 'Some(v) if v.body_json == text => Ok(Made {' \
+   'Some(v) if v.body_json == text || !v.cell.is_empty() => Ok(Made {' \
+   a_name_of_other_words_is_said_and_nothing_is_written
+# DTP4 a template and a rulebook to copy: one of the two is dropped in silence
+kp crates/aibd/src/dev_flow_api.rs 'Some(lang), None) = (b.template.as_deref(), lang, &b.from) else {' \
+   'Some(lang), _) = (b.template.as_deref(), lang, &b.from) else {' \
+   only_the_person_adds_one_there_is
+# DTP5 its cells are the writer's to work
+kp crates/aibd/src/dev_flow_template.rs '        worker: Some(TESTER.to_owned()),' \
+   '        worker: Some(TESTER.to_owned()).filter(|_| part.is_empty()),' \
+   one_press_adds_the_rulebook_and_its_cells
+# DTP6 they stand before the hand in
+kp crates/aibd/src/dev_flow_template.rs 'hand.map_or(all.len(), |i| i + 1);' \
+   'hand.map_or(all.len(), |i| i);' \
+   one_press_adds_the_rulebook_and_its_cells
+# DTP7 which cell has the name is not said
+nt apps/web/dist/dev-flow.js "r.body.what === 'cell') return" "r.body.what === 'book') return"
+# DTP8 the template is offered though it was added
+nt apps/web/dist/dev-flow.js "b.copied_from === 'template:aib_dev')" "b.copied_from === 'aib_dev')"
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'
 import subprocess, sys

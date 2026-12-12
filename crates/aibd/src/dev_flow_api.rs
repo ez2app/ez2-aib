@@ -128,6 +128,7 @@ use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_core::flowrec::event::{PROPOSAL_ESTIMATED, PROPOSAL_PUT};
 use aib_core::graph::{diff, CellView};
+use aib_store::flow::custom::CustomVersionRow;
 use aib_store::flow::layers::Layers;
 use aib_store::flow::testers::TesterRow;
 use aib_store::flow::{
@@ -1530,7 +1531,7 @@ const RULEBOOK_TAKES: &str =
     "type, rulebook, base_version, cells, restore, dry_run, backfill_ok, idem_key";
 const BOOK_ASSIGN_TAKES: &str = "type, target, rulebook, dry_run, backfill_ok, idem_key";
 const TASK_RULES_TAKES: &str = "type, item, rules, idem_key";
-const BOOK_CREATE_TAKES: &str = "type, name, from, idem_key";
+const BOOK_CREATE_TAKES: &str = "type, name, from | template and lang, idem_key";
 const BOOK_RENAME_TAKES: &str = "type, rulebook, name, idem_key";
 const BOOK_DELETE_TAKES: &str = "type, rulebook, replace_with, dry_run, backfill_ok, idem_key";
 const BOOK_UNDELETE_TAKES: &str = "type, rulebook, dry_run, backfill_ok, idem_key";
@@ -1597,6 +1598,12 @@ struct BookCreateBody {
     name: String,
     #[serde(default)]
     from: Option<String>,
+    /// 2.1.5: a template of AIB's that brings cells of the person's own.
+    #[serde(default)]
+    template: Option<String>,
+    /// The language its words are kept in.
+    #[serde(default)]
+    lang: Option<String>,
     idem_key: String,
 }
 
@@ -3282,6 +3289,7 @@ fn row_json(r: &Row8) -> Value {
         } }),
         Row8::Name(n) => json!({ "name": { "id": n.id, "rulebook": n.rulebook, "name": n.name } }),
         Row8::Mark(m) => json!({ "mark": { "id": m.id, "rulebook": m.rulebook, "kind": m.kind } }),
+        Row8::Custom(v) => json!({ "custom": { "cell": v.cell, "version": v.version } }),
     }
 }
 
@@ -3313,6 +3321,7 @@ fn rows_written(cx: &Cx<'_>, db: &Arc<FlowDb>, w: &Wrote<Vec<Row8>>) {
             Row8::Name(n) => journal_new(db, cx.store, FlowTable::Names, &n.id),
             Row8::Mark(m) => journal_new(db, cx.store, FlowTable::Marks, &m.id),
             Row8::Version(v) => journal_new(db, cx.store, FlowTable::RulebookVersions, &v.id),
+            Row8::Custom(v) => crate::dev_flow_custom::tell_changed(cx.store, v, &[]),
             Row8::Rulebook(_) | Row8::TaskRules(_) | Row8::Backfill(_) => {}
         }
     }
@@ -3493,6 +3502,10 @@ fn book_create_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
     let db = cx.db()?;
     let b: BookCreateBody = parse(body, BOOK_CREATE_TAKES)?;
     check_idem(&b.idem_key)?;
+    if b.template.is_some() || b.lang.is_some() {
+        let key = key_of(&who.key, b.idem_key.clone(), body_sha(body), &fresh.now);
+        return book_from_template(cx, &who.by, b, key, fresh);
+    }
     let from = b.from.unwrap_or_else(|| RULEBOOK_GENERAL.to_owned());
     if !rulebook_id_ok(&from) {
         return Err(bad("invalid_request", "from is a rulebook's id"));
@@ -3507,28 +3520,79 @@ fn book_create_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
         let Some(v) = snap.latest.iter().find(|v| v.rulebook == from) else {
             return Err(FlowRefused::RulebookMissing);
         };
-        let name = name.trim().to_owned();
-        let text = v.cells_json.clone();
         let note = aib_store::flow::copy_note(&from);
-        Ok(vec![
-            Row8::Rulebook(aib_store::flow::RulebookRow {
-                id: id.clone(),
-                name: name.clone(),
-                builtin: false,
-                at: now.clone(),
-            }),
-            Row8::Name(NameRow {
-                id: format!("{NAME_ID_PREFIX}{}", id_tail(&id)),
-                rulebook: id.clone(),
-                name,
-                by: by.clone(),
-                at: now.clone(),
-            }),
-            Row8::Version(new_version_row(&id, 1, text, &by, &now, &note)),
-        ])
+        let text = v.cells_json.clone();
+        Ok(new_book_rows((&id, &name, &by, &now), text, &note).into())
     };
     let w = db
         .plan_write(key, kept, plan, rows_done)
+        .map_err(read_failed)?;
+    rows_written(cx, &db, &w);
+    wrote(w, |rows| rows_json(&rows))
+}
+
+/// The rows of a new rulebook (`of`: its id, name, who and when), its version 1 `text`.
+fn new_book_rows(of: (&str, &str, &str, &str), text: String, note: &str) -> [Row8; 3] {
+    let (id, name, by, now) = of;
+    let name = name.trim().to_owned();
+    [
+        Row8::Rulebook(aib_store::flow::RulebookRow {
+            id: id.to_owned(),
+            name: name.clone(),
+            builtin: false,
+            at: now.to_owned(),
+        }),
+        Row8::Name(NameRow {
+            id: format!("{NAME_ID_PREFIX}{}", id_tail(id)),
+            rulebook: id.to_owned(),
+            name,
+            by: by.to_owned(),
+            at: now.to_owned(),
+        }),
+        Row8::Version(new_version_row(id, 1, text, by, now, note)),
+    ]
+}
+
+/// `dev_flow_rulebook_create` with a `template` (2.1.5 做法 r2 §1; `crate::dev_flow_template`): the
+/// rulebook and the cells of the person's own it uses, in one write or none. A cell there is
+/// already, its words the template's, is the one used; of other words, 400 `name_taken` with
+/// `what` `cell` and its `name`.
+fn book_from_template(cx: &Cx<'_>, by: &str, b: BookCreateBody, key: ReqKey, fresh: Fresh) -> Said {
+    use crate::dev_flow_template as tpl;
+    let db = cx.db()?;
+    let lang = b.lang.as_deref().and_then(rb::Lang::parse);
+    let (Some(template), Some(lang), None) = (b.template.as_deref(), lang, &b.from) else {
+        return Err(bad(
+            "invalid_request",
+            "template goes with lang (zh-TW, en, ja or ko), and without from",
+        ));
+    };
+    if template != tpl::AIB_DEV {
+        return Err(bad("template_unknown", "template is aib_dev"));
+    }
+    let note = aib_store::flow::copy_note(&format!("{}{template}", tpl::NOTE_PREFIX));
+    let (name, by, id, now) = (b.name, by.to_owned(), fresh.id, fresh.now);
+    let plan = move |snap: &Snapshot, own: &[CustomVersionRow]| -> Planned {
+        let wrong = rb::name_wrong(snap, &name, None);
+        if let Some(w) = wrong {
+            return Err(wrong_400(w));
+        }
+        let made = tpl::own_cells(lang, own, &by, &now).map_err(|cell| {
+            answer_refusal(
+                StatusCode::BAD_REQUEST,
+                "name_taken",
+                "a cell of yours has this name and other words: rename it first",
+                json!({ "what": "cell", "name": cell }),
+                false,
+            )
+        })?;
+        let text = aib_store::flow::cells_json(&tpl::cells(lang, &made));
+        let mut rows = Vec::from(new_book_rows((&id, &name, &by, &now), text, &note));
+        rows.extend(made.into_iter().filter_map(|c| c.new.map(Row8::Custom)));
+        Ok(rows)
+    };
+    let w = db
+        .plan_write_own(key, kept, plan, rows_done)
         .map_err(read_failed)?;
     rows_written(cx, &db, &w);
     wrote(w, |rows| rows_json(&rows))
@@ -13296,6 +13360,7 @@ mod tests {
     mod waiting;
 
     // FLOW 2.4.6 (做法 r9, r11): the tasks another seat tests
+    mod template;
     mod testers;
     mod who_tests;
 

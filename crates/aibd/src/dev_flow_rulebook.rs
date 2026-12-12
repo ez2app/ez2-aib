@@ -500,6 +500,11 @@ impl Lang {
         LANGS.iter().position(|l| *l == code).map(Lang)
     }
 
+    /// The one of a word's four in this language.
+    pub fn of(self, words: &[&'static str; 4]) -> &'static str {
+        words.get(self.0).copied().unwrap_or_default()
+    }
+
     pub fn as_str(self) -> &'static str {
         LANGS.get(self.0).copied().unwrap_or(AI_LANG_DEFAULT)
     }
@@ -512,7 +517,7 @@ pub fn words(key: &str) -> Option<&'static [&'static str; 4]> {
 
 /// A word key's word in `lang`.
 pub fn word(key: &str, lang: Lang) -> Option<&'static str> {
-    words(key).and_then(|w| w.get(lang.0).copied())
+    words(key).map(|w| lang.of(w))
 }
 
 /// Whether `kind` is a fixed cell's: decided by the kind alone, never by what the page sends
@@ -1495,6 +1500,8 @@ pub fn with_rows(snap: &Snapshot, rows: &[Row8]) -> Snapshot {
             Row8::Rulebook(b) => out.rulebooks.push(b.clone()),
             Row8::TaskRules(t) => out.task_rules.push(t.clone()),
             Row8::Backfill(b) => out.backfills.push(b.clone()),
+            // the cells are asked for by their id, never counted
+            Row8::Custom(_) => {}
             Row8::Version(v) => {
                 out.latest.retain(|x| x.rulebook != v.rulebook);
                 out.latest.push(v.clone());

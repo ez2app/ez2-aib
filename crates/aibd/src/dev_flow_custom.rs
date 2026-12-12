@@ -1233,7 +1233,7 @@ fn tell(store: &Store, event_id: String, aggregate_id: String, kind: &str, at: &
 }
 
 /// `dev_flow.custom_cell.changed`: the cell, its version and the graphs using it, ids only.
-fn tell_changed(store: &Store, v: &CustomVersionRow, graphs: &[String]) {
+pub(crate) fn tell_changed(store: &Store, v: &CustomVersionRow, graphs: &[String]) {
     tell(
         store,
         format!("{CELL_AGG_PREFIX}{}", v.id),

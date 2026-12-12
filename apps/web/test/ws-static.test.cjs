@@ -965,7 +965,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       return ry.GET[url] ? ok200(JSON.parse(JSON.stringify(ry.GET[url]))) : no(404, 'not_found');
     };
     vm.createContext(ry);
-    vm.runInContext(js.slice(a, b) + '\nthis.RB = RB; this.BF = BF; this.loadRb = loadRb; this.rbSave = rbSave; this.bfYes = bfYes; this.bfNo = bfNo; this.rblDelete = rblDelete; this.rblReplace = rblReplace; this.rblCreate = rblCreate;', ry);
+    vm.runInContext(js.slice(a, b) + '\nthis.RB = RB; this.BF = BF; this.loadRb = loadRb; this.rbSave = rbSave; this.bfYes = bfYes; this.bfNo = bfNo; this.rblDelete = rblDelete; this.rblReplace = rblReplace; this.rblCreate = rblCreate; this.rblAdd = rblAdd;', ry);
     const D = (id) => ry.$(id);
     const dry = (n, items, sha) => ok200({ dry_run: true, backfill: n, items, items_sha: sha });
     const CELLS = [{ key: 'claim', kind: 'claim', todo: [], rules: [] }];
@@ -1010,6 +1010,15 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       D('dfRbNew').value = ' Pear rules ';
       ry.rblCreate('rb_mine'); await tick();
       ok(ry.calls.length === 1 && ry.calls[0].type === 'dev_flow_rulebook_create' && ry.calls[0].name === 'Pear rules' && ry.calls[0].from === 'rb_mine', 'reason: devflow_copy_not_from ' + JSON.stringify(ry.calls));
+      // 2.1.5 範本「AIB 開發」:列在清單最後;名字沒打用範本的;同名的格說是哪一格;加進來以後那一列不見,寫是從範本來的
+      const tpRow = () => D('dfRbTable').kids.find((x) => x.cls.includes('dftpl'));
+      ok(tpRow() && texts(tpRow()).includes(W.tp_name) && texts(tpRow()).includes(W.tp_note), 'reason: devflow_template_not_listed');
+      ry.calls = []; D('dfRbNew').value = ''; ry.replies = [no(400, 'name_taken', { what: 'cell', name: '<b>Mac</b>' })];
+      ry.rblAdd(); await tick();
+      ok(ry.calls.length === 1 && ry.calls[0].template === 'aib_dev' && ry.calls[0].lang === 'zh-TW' && ry.calls[0].name === W.tp_name && !('from' in ry.calls[0]), 'reason: devflow_template_not_sent ' + JSON.stringify(ry.calls));
+      ok(D('dfRbMsg').textContent === fill(W.tp_e_cell, { name: '<b>Mac</b>' }), 'reason: devflow_which_cell_has_the_name_unsaid ' + D('dfRbMsg').textContent);
+      LIST.push({ id: 'rb_aib', name: 'AIB', builtin: false, deleted: false, latest_version: 1, reviews: 2, minors: 0, copied: true, copied_from: 'template:aib_dev' }); await ry.loadRb();
+      ok(!tpRow() && texts(D('dfRbTable')).includes(W.tp_from), 'reason: devflow_template_offered_again'); LIST.pop(); await ry.loadRb();
       // 2.4.4 自己的格子:清單多一組,名字當字;可以放哪裡寫在旁邊;加進去只送種類和它的代號,「問你」由 AIB 補;被拒說得出原因
       const gen = ry.GET['/api/v1/dev-flow/rulebooks/builtin%3Ageneral'];
       ry.GET['/api/v1/dev-flow/custom-cells'] = { cells: [{ id: 'cc_1', version: 2, body: { name: '<b>查 SSL</b>', todo: 'look at 443' } }] };

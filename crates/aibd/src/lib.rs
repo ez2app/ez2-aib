@@ -68,6 +68,7 @@ pub mod dev_flow_steps;
 pub mod dev_flow_summary;
 pub mod dev_flow_talk;
 pub mod dev_flow_team;
+pub mod dev_flow_template;
 pub mod dev_flow_testers;
 pub mod dev_flow_tickets;
 pub mod dev_flow_time;

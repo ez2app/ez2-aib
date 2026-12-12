@@ -471,6 +471,39 @@ fn version_of(
     }
 }
 
+/// Version 1 of a new cell ([`Row8::Custom`]).
+pub fn first_version(
+    cell: &str,
+    name_key: &str,
+    body_json: &str,
+    by: &str,
+    at: &str,
+) -> CustomVersionRow {
+    version_of((cell, 1), name_key, body_json, by, at)
+}
+
+/// The cell `v` is version 1 of, and that version.
+pub(super) fn insert_new_in(tx: &Transaction<'_>, v: &CustomVersionRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO custom_cells (id, by, at) VALUES (?1, ?2, ?3)",
+        params![v.cell, v.by, v.at],
+    )?;
+    insert_version_in(tx, v)
+}
+
+/// Each cell's latest version, in the order written.
+pub(super) fn latest_all_in(c: &Connection) -> rusqlite::Result<Vec<CustomVersionRow>> {
+    let mut st = c.prepare(
+        "SELECT v.id, v.cell, v.version, v.name_key, v.body_json, v.sha256, v.by, v.at
+         FROM custom_cell_versions v
+         WHERE v.version = (SELECT MAX(w.version) FROM custom_cell_versions w
+                            WHERE w.cell = v.cell)
+         ORDER BY v.rowid",
+    )?;
+    let rows = st.query_map([], cu_version_from)?;
+    rows.collect()
+}
+
 fn name_taken() -> FlowRefused {
     said(400, "name_taken", "another cell has this name", false)
 }
@@ -656,12 +689,8 @@ impl FlowDb {
                     return refused(tx, &key, keep, why);
                 }
             }
-            tx.execute(
-                "INSERT INTO custom_cells (id, by, at) VALUES (?1, ?2, ?3)",
-                params![n.cell, n.by, key.at],
-            )?;
-            let row = version_of((&n.cell, 1), &n.name_key, &n.body_json, &n.by, &key.at);
-            insert_version_in(&tx, &row)?;
+            let row = first_version(&n.cell, &n.name_key, &n.body_json, &n.by, &key.at);
+            insert_new_in(&tx, &row)?;
             if let Some(f) = &n.from {
                 tx.execute(
                     "INSERT INTO proposal_marks (id, proposal, kind, cell, by, at)
@@ -732,15 +761,7 @@ impl FlowDb {
     /// Every custom cell's latest version, oldest cell first.
     pub fn custom_latest(&self) -> Result<Vec<CustomVersionRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(
-            "SELECT v.id, v.cell, v.version, v.name_key, v.body_json, v.sha256, v.by, v.at
-             FROM custom_cell_versions v
-             WHERE v.version = (SELECT MAX(w.version) FROM custom_cell_versions w
-                                WHERE w.cell = v.cell)
-             ORDER BY v.rowid",
-        )?;
-        let rows = st.query_map([], cu_version_from)?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        Ok(latest_all_in(&c)?)
     }
 
     /// A custom cell's `version`, or its latest when none.
