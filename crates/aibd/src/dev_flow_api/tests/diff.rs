@@ -169,7 +169,7 @@ fn only_the_seat_that_reviews_it_now_reads_the_work() {
 }
 
 // RDF8 (afb95 69d83763a L5) the work is never shown to the seat that did it, named to review it
-// now; nor to one that writes the task now too
+// now; a seat that reviews it is not named to write it too
 #[test]
 fn nobody_reviews_its_own_work() {
     let w = work();
@@ -180,9 +180,8 @@ fn nobody_reviews_its_own_work() {
     let got = code(&w.ask(A, json!({}))).1;
     assert_eq!(got, "not_assigned", "reason: its_own_work");
     ok(w.ask(B, json!({})));
-    ok(w.h.page(&assign(&w.item, "write", B, "on2")));
-    let got = code(&w.ask(B, json!({}))).1;
-    assert_eq!(got, "not_assigned", "reason: it_writes_it_now");
+    let got = code(&w.h.page(&assign(&w.item, "write", B, "on2"))).1;
+    assert_eq!(got, "reviewer_is_writer", "reason: it_writes_it_now");
 }
 
 // RDF9 (afb95 69d83763a L5) a plan in review has no work to show; sent back, none is in review

@@ -791,10 +791,10 @@
     },
     {
       "key": "ui.devflow.m_other_folder",
-      "zh-TW": "沒有合回:寫的那位 AI 的碼,不是從這個專案現在用的資料夾分出來的",
-      "en": "Not merged: the writing AI's copy did not come off the folder this project uses now",
-      "ja": "マージしませんでした:書いた AI のコードは、このプロジェクトが今使っているフォルダーから分けたものではありません",
-      "ko": "병합하지 않음: 작성한 AI의 코드가 이 프로젝트가 지금 쓰는 폴더에서 나온 것이 아님",
+      "zh-TW": "沒有合回:寫的那位 AI 的碼,不是從這個專案現在用的資料夾分出來的。請換一位來寫,再交一次",
+      "en": "Not merged: the writing AI's copy did not come off the folder this project uses now. Have another AI write it and hand it in again",
+      "ja": "マージしませんでした:書いた AI のコードは、このプロジェクトが今使っているフォルダーから分けたものではありません。別の AI に書いてもらい、もう一度提出してください",
+      "ko": "병합하지 않음: 작성한 AI의 코드가 이 프로젝트가 지금 쓰는 폴더에서 나온 것이 아님. 다른 AI에게 쓰게 하고 다시 제출하세요",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
@@ -802,10 +802,10 @@
     },
     {
       "key": "ui.devflow.m_no_folder",
-      "zh-TW": "沒有合回:讀不到這個專案用的資料夾,或讀不到那位 AI 的碼從哪裡分出來",
-      "en": "Not merged: could not read the folder this project uses, or where that AI's copy came from",
-      "ja": "マージしませんでした:このプロジェクトのフォルダー、またはその AI のコードの分岐元を読み取れませんでした",
-      "ko": "병합하지 않음: 이 프로젝트의 폴더 또는 그 AI 코드가 나온 곳을 읽지 못함",
+      "zh-TW": "沒有合回:讀不到這個專案用的資料夾,或讀不到那位 AI 的碼從哪裡分出來。重新整理再試一次",
+      "en": "Not merged: could not read the folder this project uses, or where that AI's copy came from. Reload and try again",
+      "ja": "マージしませんでした:このプロジェクトのフォルダー、またはその AI のコードの分岐元を読み取れませんでした。再読み込みしてもう一度試してください",
+      "ko": "병합하지 않음: 이 프로젝트의 폴더 또는 그 AI 코드가 나온 곳을 읽지 못함. 새로 고친 뒤 다시 시도하세요",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
@@ -845,7 +845,7 @@
       "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
-      "key": "ui.devflow.t_version",
+      "key": "ui.devflow.t_ver_no",
       "zh-TW": "這台裝的版本還不能用",
       "en": "The version installed here cannot be used yet",
       "ja": "入っているバージョンはまだ使えません",

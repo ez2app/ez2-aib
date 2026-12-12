@@ -8784,6 +8784,12 @@ const shortcutChecks = (async () => {
   const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
   ok(!inner.length, 'reason: summary_shows_internal_name ' + inner.join(' | '));
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfsumbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: summary_css_new_colour');
+  // 同一組字裡同一個鍵只有一個:後面的會蓋掉前面的(aeb5c 346a032e9:「第 3 版」變成「這台裝的版本還不能用」)
+  for (const f of fs.readdirSync(path.join(__dirname, '../dist')).filter((x) => /^dev-flow.*\.js$/.test(x))) {
+    const all = (read('apps/web/dist/' + f).match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
+    const twice = all.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, 'S').split(/\b(?:S|en|ja|ko): \{/).flatMap((d) => (d.match(/\w+(?=: S)/g) || []).filter((k, i, a) => a.indexOf(k) !== i));
+    ok(!twice.length, 'reason: word_named_twice ' + f + ' ' + twice.join(' '));
+  }
 }
 // 15g. 乙段 6.2 四個功能(dev-flow-four.js,做法 r2;R2、R13、R15、R16、R22、R23、R24):等你、用量、小事、一鍵退回;名稱、檔名只走 textContent;
 //      不輪詢、不計時,只在 dev_flow.wait.* / dev_flow.rollback.* / dev_flow.step.moved 事件與回到前景時重讀;回答等你帶看到的內容雜湊;

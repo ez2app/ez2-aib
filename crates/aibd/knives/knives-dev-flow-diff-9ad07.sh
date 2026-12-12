@@ -78,9 +78,6 @@ kp 'v["cut_says"] = json!(CUT_SAYS);' 'let _ = CUT_SAYS;' every_page_of_a_list_f
 # RDK31 (afb95 L5) the seat that did the work reviews it
 kn 'if writer == seat || done.who == seat {' 'if writer == seat && done.who.is_empty() {' \
    nobody_reviews_its_own_work
-# RDK32 a seat that writes the task now reviews it
-kn 'if !named(Role::Review)? || named(Role::Write)? {' 'if !named(Role::Review)? {' \
-   nobody_reviews_its_own_work
 # RDK33 work sent back is shown
 kn '_ => return Ok(Shown::NotNow),' '_ => {}' only_work_in_review_is_shown
 # RDK34 (afb95 N5) a claim's head that is gone is asked for again and again

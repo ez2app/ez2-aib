@@ -519,6 +519,8 @@ mod tests {
             assert_eq!(v["cut_says"], CUT_SAYS, "reason: cut_not_said");
             for row in v["files"].as_array().expect("files") {
                 assert_eq!(row["n"], json!(next), "reason: left_out");
+                let name = row["name"].as_str().expect("name");
+                assert!(name.len() <= NAME + 3, "reason: name_whole");
                 next += 1;
             }
             let named = v["touched_between"].as_array().expect("named").len();
