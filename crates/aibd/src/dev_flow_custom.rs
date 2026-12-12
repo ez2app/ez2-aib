@@ -450,7 +450,7 @@ const LOCAL: ToolKind = ToolKind::Classless("between seats and the person on thi
 /// Every tool of `ctl.rs` (its list and its calls) and every act a host or site seat's token
 /// makes, by name, with its class or why it has none. A tool named nowhere here turns the scan
 /// test red (a mail or payment tool added later is classed before it ships).
-pub const TOOLS: [(&str, ToolKind); 37] = [
+pub const TOOLS: [(&str, ToolKind); 52] = [
     ("seat_list", READS),
     ("seat_send", LOCAL),
     ("seat_inbox", READS),
@@ -503,6 +503,58 @@ pub const TOOLS: [(&str, ToolKind); 37] = [
         CELL_REPORT,
         ToolKind::Classless("writes what the task's writer says of its cell in the flow's file"),
     ),
+    // 2.4.5 A: the flow's one tool and every act it sends; none pushes, spends or goes outside
+    (
+        crate::dev_flow_tool::TOOL,
+        ToolKind::Classless("the flow's own tool: each act it sends has its own row"),
+    ),
+    (
+        crate::dev_flow_api::TICKET_FILE,
+        ToolKind::Classless("files a ticket of the seat's own task in the flow's file"),
+    ),
+    (
+        crate::dev_flow_lookback::SUBMIT,
+        ToolKind::Classless("files the writer's own 回頭看單 in the flow's file"),
+    ),
+    (
+        crate::dev_flow_api::TASK_ESTIMATE,
+        ToolKind::Classless("writes the writer's minutes for a task in the flow's file"),
+    ),
+    (
+        crate::dev_flow_talk::POINT_PUT,
+        ToolKind::Classless("writes a point of the talk in the flow's file"),
+    ),
+    (
+        crate::dev_flow_split::BREAKDOWN_SUBMIT,
+        ToolKind::Classless("writes the breakdown in the flow's file"),
+    ),
+    (
+        crate::dev_flow_team::TEAM_PROPOSE,
+        ToolKind::Classless("writes a team the person still has to take"),
+    ),
+    (
+        crate::dev_flow_council::ANSWER,
+        ToolKind::Classless("writes what the seat says in a council"),
+    ),
+    (
+        crate::dev_flow_council::CONCLUDE,
+        ToolKind::Classless("writes a council's conclusion in the flow's file"),
+    ),
+    (
+        PROPOSE,
+        ToolKind::Classless("writes a cell the person still has to take"),
+    ),
+    (
+        crate::dev_flow_queue::QUEUE_JOIN,
+        ToolKind::Classless("takes the seat's place in a queue"),
+    ),
+    (
+        crate::dev_flow_queue::QUEUE_LEAVE,
+        ToolKind::Classless("leaves the seat's place in a queue"),
+    ),
+    (crate::dev_flow_read::TASK_READ, READS),
+    (crate::dev_flow_talk::TALK_VIEW, READS),
+    (crate::dev_flow_split::BREAKDOWN_READ, READS),
 ];
 
 /// A tool's or act's row of [`TOOLS`].

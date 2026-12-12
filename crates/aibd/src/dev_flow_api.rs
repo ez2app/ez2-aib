@@ -240,7 +240,7 @@ pub const READS: [&str; 31] = [
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 61] = [
+pub const ACTS: [&str; 63] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -302,6 +302,8 @@ pub const ACTS: [&str; 61] = [
     crate::dev_flow_custom::GUARD_OK,
     crate::dev_flow_custom::CELL_READ,
     crate::dev_flow_custom::CELL_REPORT,
+    crate::dev_flow_read::TASK_READ,
+    crate::dev_flow_split::BREAKDOWN_READ,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -393,10 +395,11 @@ pub enum FlowAct {
     TaskPropose,
     TaskEstimate,
     TaskAccept,
+    TaskRead,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 22] = [
+    pub const ALL: [FlowAct; 23] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -419,6 +422,7 @@ impl FlowAct {
         FlowAct::TaskPropose,
         FlowAct::TaskEstimate,
         FlowAct::TaskAccept,
+        FlowAct::TaskRead,
     ];
 
     pub fn name(self) -> &'static str {
@@ -445,6 +449,7 @@ impl FlowAct {
             FlowAct::TaskPropose => TASK_PROPOSE,
             FlowAct::TaskEstimate => TASK_ESTIMATE,
             FlowAct::TaskAccept => TASK_ACCEPT,
+            FlowAct::TaskRead => crate::dev_flow_read::TASK_READ,
         }
     }
 
@@ -498,6 +503,8 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::TaskPropose => WhoMay::PageOnly,
         FlowAct::TaskEstimate => WhoMay::SeatOnly,
         FlowAct::TaskAccept => WhoMay::PageOnly,
+        // 2.4.5 A: the seat named on it reads its own task; the page has its own routes
+        FlowAct::TaskRead => WhoMay::SeatOnly,
     }
 }
 
@@ -4353,6 +4360,11 @@ pub(crate) fn page_answer(
             "an estimate is the seat's that writes the small item",
         )),
         FlowAct::TaskAccept => task_accept_answer(cx, who, body, fresh),
+        FlowAct::TaskRead => Err(Refused::new(
+            StatusCode::FORBIDDEN,
+            "seat_only",
+            "this read is a seat's of its own task; the page reads the item's routes",
+        )),
     }
 }
 
@@ -4381,6 +4393,8 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::TaskPropose => PROPOSAL_ID_PREFIX,
         FlowAct::TaskEstimate => ESTIMATE_ID_PREFIX,
         FlowAct::TaskAccept => ITEM_ID_PREFIX,
+        // it makes no row: the id made for it is dropped
+        FlowAct::TaskRead => TICKET_ID_PREFIX,
     }
 }
 
@@ -4463,6 +4477,10 @@ pub(crate) fn seat_answer(cx: &Cx<'_>, seat: &str, body: &Value, fresh: Fresh) -
     // 3.3.5: the one act of a seat's but its tickets
     if FlowAct::of(body) == Some(FlowAct::TaskEstimate) {
         return estimate_answer(cx, seat, &who, body, fresh);
+    }
+    // 2.4.5 A: a read, nothing is filed
+    if FlowAct::of(body) == Some(FlowAct::TaskRead) {
+        return crate::dev_flow_read::task_read_answer(cx, seat, body);
     }
     file_answer(cx, Filer::Seat(seat.to_owned()), &who, body, fresh)
 }
@@ -5405,6 +5423,7 @@ mod tests {
             FlowAct::TaskAccept => {
                 known(parse::<TaskAcceptBody>(&body, TASK_ACCEPT_TAKES).map(drop))
             }
+            FlowAct::TaskRead => known(crate::dev_flow_read::parsed(&body)),
         }
     }
 
@@ -5501,8 +5520,15 @@ mod tests {
         for act in FlowAct::ALL {
             let want = if act == FlowAct::TicketFile {
                 WhoMay::PageAndSeat
-            } else if act == FlowAct::LookbackSubmit || act == FlowAct::TaskEstimate {
-                // 3.2.3: the writer's own 回頭看單; 3.3.5: the small item's writer's estimate
+            } else if [
+                FlowAct::LookbackSubmit,
+                FlowAct::TaskEstimate,
+                FlowAct::TaskRead,
+            ]
+            .contains(&act)
+            {
+                // 3.2.3: the writer's own 回頭看單; 3.3.5: the small item's writer's estimate;
+                // 2.4.5: a seat's read of its own task
                 WhoMay::SeatOnly
             } else {
                 WhoMay::PageOnly
@@ -12562,5 +12588,265 @@ mod tests {
         )
         .expect("row");
         assert!(!h.lit(&item), "reason: a_lost_no_still_lights");
+    }
+
+    // ---- 2.4.5 A: a seat reads its own task; a review names the ticket it read ----
+
+    use crate::dev_flow_read::{LISTED, READ_MAX, TASK_READ};
+
+    fn read_of(item: &str) -> Value {
+        json!({ "type": TASK_READ, "item": item })
+    }
+
+    fn read_one(item: &str, ticket: &str) -> Value {
+        json!({ "type": TASK_READ, "item": item, "ticket": ticket })
+    }
+
+    fn about(mut body: Value, ticket: &str) -> Value {
+        body["about"] = json!(ticket);
+        body
+    }
+
+    fn ticket_id(v: &Value) -> String {
+        text(&v["ticket"]["id"])
+    }
+
+    // 2.4.5 T3 the writer and the reviewer read the task; a seat not named on it, a task that is
+    // not there, a ticket of another task and a seat archived get one and the same 403; a read
+    // writes nothing; the page is told it is a seat's
+    #[test]
+    fn a_seat_reads_its_own_task_and_no_other() {
+        let h = here();
+        let item = h.done_item();
+        let other = h.another("Plum Crate", &[C], &[]);
+        let theirs = ticket_id(&ok(h.seat(C, &file(&other, "claim", "theirs", "o1"))));
+        let before = h.db.snapshot().expect("snapshot");
+        let w = ok(h.seat(A, &read_of(&item)));
+        assert_eq!(w["you"], "writer");
+        assert_eq!(w["task"]["name"], ITEM_NAME);
+        assert_eq!(w["task"]["how_to_test"][0]["text"], "open it");
+        assert_eq!(w["stands"]["cell"], json!(h.cell(&item)));
+        assert_eq!(w["claim"]["form"]["words"], "mine", "reason: no_form");
+        let done = h.db.latest_done(&item).expect("read").expect("done");
+        assert_eq!(w["about"], json!(done.id), "reason: about_not_the_done");
+        assert_eq!(w["done"]["by"], "writer");
+        assert_eq!(w["done"]["data"], true);
+        assert_eq!(ok(h.seat(B, &read_of(&item)))["you"], "reviewer");
+        let refused = |s: Said| {
+            let r = s.err().expect("reason: read");
+            (r.status, r.code, r.message)
+        };
+        let want = refused(h.seat(D, &read_of(&item)));
+        assert_eq!((want.0, want.1), (StatusCode::FORBIDDEN, "not_assigned"));
+        assert_eq!(refused(h.seat(A, &read_of("dfi_none"))), want);
+        assert_eq!(refused(h.seat(A, &read_one(&item, &theirs))), want);
+        assert_eq!(refused(h.seat(A, &read_one(&item, "dft_none"))), want);
+        assert_eq!(code(&h.page(&read_of(&item))).1, "seat_only");
+        let mut more = read_of(&item);
+        more["seat_id"] = json!(A);
+        assert_eq!(code(&h.seat(A, &more)).1, "unknown_field");
+        let gone = h.store.archive_seat(A, "ev_gone".into(), AT.into(), "page");
+        assert!(gone.is_ok(), "reason: not_archived");
+        assert_eq!(refused(h.seat(A, &read_of(&item))), want);
+        assert_eq!(h.db.snapshot().expect("snapshot"), before, "reason: wrote");
+    }
+
+    // 2.4.5 T3 (審成果) a seat named to review a task reads the others of its small item too,
+    // and none of another small item
+    #[test]
+    fn a_reviewer_reads_the_other_tasks_of_the_small_item() {
+        let h = here();
+        let (_, tasks) = h.minor("Crate", &[A, C]);
+        let (_, far) = h.minor("Barrel", &[A]);
+        let off = |t: &str, key: &str| {
+            let mut b = assign(t, "review", B, key);
+            b["cancel"] = json!(true);
+            ok(h.page(&b));
+        };
+        off(&tasks[1], "off1");
+        off(&far[0], "off2");
+        let v = ok(h.seat(B, &read_of(&tasks[1])));
+        assert_eq!(v["you"], "reviewer", "reason: sibling_not_read");
+        assert_eq!(code(&h.seat(B, &read_of(&far[0]))).1, "not_assigned");
+        // a writer reads its own only
+        assert_eq!(code(&h.seat(A, &read_of(&tasks[1]))).1, "not_assigned");
+    }
+
+    // 2.4.5 T4 (afb95 L1) a reviewer that has not handed in its own review of a done sees how
+    // many others there are and nothing of them; then it reads them; the writer always does
+    #[test]
+    fn a_reviewer_sees_anothers_review_only_after_its_own() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c0")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        let hers = ticket_id(&ok(h.seat(B, &file(&item, "review", "the lid sticks", "b1"))));
+        let v = ok(h.seat(C, &read_of(&item)));
+        assert_eq!(v["reviews_hidden"], 1);
+        assert_eq!(v["reviews"], json!([]));
+        let all = v.to_string();
+        assert!(
+            !all.contains("the lid sticks") && !all.contains(&hers) && !all.contains(B),
+            "reason: anothers_review_told {all}"
+        );
+        assert_eq!(code(&h.seat(C, &read_one(&item, &hers))).1, "review_first");
+        let w = ok(h.seat(A, &read_of(&item)));
+        assert_eq!(w["reviews"][0]["id"], json!(hers), "reason: not_the_writers");
+        assert!(!w.to_string().contains(B), "reason: reviewer_named");
+        ok(h.seat(C, &file(&item, "review", "fine", "r1")));
+        let v = ok(h.seat(C, &read_of(&item)));
+        assert_eq!(v["reviews_hidden"], 0);
+        assert_eq!(v["reviews"].as_array().map(Vec::len), Some(2));
+        let one = ok(h.seat(C, &read_one(&item, &hers)));
+        assert_eq!(one["ticket"]["form"]["lines"][0]["saw"], "the lid sticks");
+        assert_eq!(one["ticket"]["mine"], false);
+    }
+
+    // 2.4.5 T4 the person's 不對 gives its lines and never their words
+    #[test]
+    fn a_seat_never_reads_the_persons_words_of_a_not_ok() {
+        let h = here();
+        let item = h.done_item();
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        ok(h.page(&not_ok(&item, json!([1]), SAW, "n1")));
+        let v = ok(h.seat(A, &read_of(&item)));
+        assert!(!v.to_string().contains(SAW), "reason: persons_words_read");
+        let last = v["tickets"].as_array().expect("tickets").last().cloned();
+        let last = last.expect("a ticket");
+        assert_eq!((&last["kind"], &last["by"]), (&json!("verdict"), &json!("person")));
+        let one = ok(h.seat(A, &read_one(&item, &text(&last["id"]))));
+        assert!(!one.to_string().contains(SAW), "reason: persons_words_read");
+        assert_eq!(one["ticket"]["lines"], json!([1]));
+    }
+
+    // 2.4.5 T9 a read over its size gives no form and says each ticket is read by its id, where
+    // it is whole; the list keeps the last ones and says how many came before
+    #[test]
+    fn a_read_too_big_names_its_tickets_and_each_is_read_whole() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        let long = "梨".repeat(4000);
+        ok(h.seat(A, &file(&item, "claim", &long, "c0")));
+        ok(h.seat(A, &file(&item, "done", &long, "d1")));
+        ok(h.seat(B, &file(&item, "review", &long, "b1")));
+        let v = ok(h.seat(A, &read_of(&item)));
+        assert!(v.to_string().len() <= READ_MAX, "reason: over_the_size");
+        assert_eq!(v["cut"], true);
+        assert!(v["done"]["form"].is_null() && v["claim"]["form"].is_null());
+        let done = text(&v["done"]["id"]);
+        let one = ok(h.seat(A, &read_one(&item, &done)));
+        assert_eq!(one["ticket"]["form"]["did"], json!(long), "reason: cut");
+        for n in 0..LISTED {
+            // no claim is taken in this cell: the list is filled in the file itself
+            let t = NewTicket {
+                id: format!("dft_more{n}"),
+                item: item.clone(),
+                kind: TicketKind::Claim,
+                body: "{}".to_owned(),
+                at: AT.to_owned(),
+            };
+            let key = ReqKey {
+                who: PAGE.to_owned(),
+                req_key: format!("more{n}"),
+                body_sha: "x".to_owned(),
+                at: AT.to_owned(),
+            };
+            let w = h
+                .db
+                .file_ticket(t, Filer::Person, key, |_| None, |_| String::new());
+            assert!(matches!(w, Ok(Wrote::New(_))), "reason: not_filed");
+        }
+        let v = ok(h.seat(A, &read_of(&item)));
+        assert_eq!(v["tickets"].as_array().map(Vec::len), Some(LISTED));
+        assert_eq!(v["tickets_before"], 3, "reason: earlier_ones_not_said");
+    }
+
+    // 2.4.5 T8 (18992 M1) a done handed in again after the reviewer read the first: the review
+    // of the first is 409 ticket_changed naming the latest, no ticket and no step; a review
+    // without about, or about on another kind, is 400
+    #[test]
+    fn a_review_of_a_done_that_changed_is_refused() {
+        let h = here();
+        let item = h.done_item();
+        let read = text(&ok(h.seat(B, &read_of(&item)))["about"]);
+        h.repo.commit(HEAD_2);
+        let newer = ticket_id(&ok(h.seat(A, &file(&item, "done", "four pears", "d2"))));
+        let (tickets, cell) = (h.db.tickets_of(&item).expect("tickets"), h.cell(&item));
+        let body = about(file(&item, "review", "fine", "b1"), &read);
+        let got = h.seat(B, &body);
+        assert_eq!(
+            code(&got),
+            (StatusCode::CONFLICT, "ticket_changed".to_owned())
+        );
+        let Ok((_, v)) = &got else {
+            panic!("reason: no_latest");
+        };
+        assert_eq!(v["latest"], json!(newer));
+        assert_eq!(h.db.tickets_of(&item).expect("tickets"), tickets);
+        assert_eq!(h.cell(&item), cell, "reason: step_moved");
+        // the page's 代交 too: the id it shows is the one the person read (afb95 r2 N3)
+        let page = h.page(&about(file(&item, "review", "fine", "p1"), &read));
+        assert_eq!(code(&page).1, "ticket_changed", "reason: page_not_asked");
+        let none = file(&item, "review", "fine", "b2");
+        let r = seat_answer(&h.cx(true), B, &none, h.fresh_as(TICKET_ID_PREFIX));
+        assert_eq!(code(&r).1, "about_missing");
+        let extra = about(file(&item, "done", "five", "d3"), &newer);
+        assert_eq!(code(&h.seat(A, &extra)).1, "unknown_field");
+        ok(h.seat(B, &about(file(&item, "review", "fine", "b3"), &newer)));
+    }
+
+    // 2.4.5 T8 the same for a plan: the claim read, sent back by another and filed again
+    #[test]
+    fn a_review_of_a_claim_that_changed_is_refused() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        h.quiet_book(&h.project(), GENERAL);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        let read = text(&ok(h.seat(C, &read_of(&item)))["about"]);
+        ok(h.seat(B, &fail(&item, "f1")));
+        let again = ticket_id(&ok(h.seat(A, &file(&item, "claim", "mine again", "c2"))));
+        let got = h.seat(C, &about(file(&item, "review", "fine", "r1"), &read));
+        assert_eq!(code(&got).1, "ticket_changed", "reason: old_plan_passed");
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PLAN));
+        ok(h.seat(C, &about(file(&item, "review", "fine", "r2"), &again)));
+        assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+    }
+
+    // 2.4.5 T8 both places that ask: the step machine before anything is planned, and what it
+    // hands the write, whose own transaction asks again (the store's test)
+    #[test]
+    fn the_step_machine_asks_which_ticket_a_review_names_and_hands_it_on() {
+        let h = here();
+        let item = h.done_item();
+        let first = h.db.latest_done(&item).expect("read").expect("done").id;
+        let row = h.db.item(&item).expect("read").expect("item");
+        let body = form(&item, "review", "fine");
+        let asked = |about: &str| {
+            let filer = Filer::Seat(B.to_owned());
+            h.steps.prepare(&Filing {
+                item: &row,
+                kind: TicketKind::Review,
+                filer: &filer,
+                id: "dft_r",
+                body: &body,
+                about: Some(about),
+                now: AT,
+            })
+        };
+        let Ok(p) = asked(&first) else {
+            panic!("reason: latest_refused");
+        };
+        assert_eq!(
+            p.extra.about.as_deref(),
+            Some(first.as_str()),
+            "reason: the_write_does_not_ask"
+        );
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "four pears", "d2")));
+        let late = asked(&first);
+        assert!(
+            matches!(late, Err(Stop::Flow(FlowRefused::TicketChanged(_)))),
+            "reason: planned_on_an_old_done"
+        );
     }
 }

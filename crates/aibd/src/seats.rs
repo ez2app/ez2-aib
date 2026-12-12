@@ -1162,6 +1162,10 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     if crate::host_exec::mode_may_exec(Some(mode)) {
         allowed.extend(HOST_TOOLS);
     }
+    // 2.4.5 A: the seats aibd lets work the flow with their token, and no other
+    if crate::dev_flow_read::flow_mode_may(Some(mode)) {
+        allowed.push(crate::dev_flow_tool::FLOW_TOOL);
+    }
     if crate::site_seat::mode_may_site(Some(mode)) {
         allowed.extend(SITE_TOOLS);
     }
@@ -1200,14 +1204,18 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
 /// could not `ask_person`): the same server for a codex seat, as `-c` settings of
 /// `codex app-server` (keys read off codex-cli 0.167.0): `command` / `args` as for claude,
 /// `env_vars` passes the seat's own token through (codex starts an MCP server with a short
-/// default env), `enabled_tools` the same list as [`TALK_TOOLS`] and nothing else, and
+/// default env), `enabled_tools` the same list as [`TALK_TOOLS`], for a work or dgrs seat the
+/// flow's tool too (2.4.5 A) and nothing else, and
 /// `default_tools_approval_mode = "approve"` since the seat runs with `approval_policy =
 /// "never"` and nobody is there to answer. Values are TOML: a JSON string or array of strings
 /// is one, escapes included (a Windows path's backslashes).
-pub fn codex_talk_args(aibd_exe: &str, data_dir: &str) -> Vec<String> {
+pub fn codex_talk_args(aibd_exe: &str, data_dir: &str, mode: &str) -> Vec<String> {
     let q = |v: &str| serde_json::Value::from(v).to_string();
+    let flow = crate::dev_flow_read::flow_mode_may(Some(mode));
     let tools: Vec<&str> = TALK_TOOLS
         .iter()
+        .copied()
+        .chain(flow.then_some(crate::dev_flow_tool::FLOW_TOOL))
         .filter_map(|t| t.strip_prefix("mcp__aibd__"))
         .collect();
     [
@@ -3542,7 +3550,7 @@ async fn open_checked_inner(
         ) else {
             return internal();
         };
-        a.extend(codex_talk_args(exe, data));
+        a.extend(codex_talk_args(exe, data, &req.mode));
     }
     let prompt_file = if told_its_mode(&req.provider) && !req.dry_run {
         let (dir, persona, mode) = (
@@ -4966,13 +4974,37 @@ mod tests {
         );
     }
 
+    // 2.4.5 A T5: claude's --allowedTools has the flow's tool for a work and a dgrs seat only
+    #[test]
+    fn only_a_work_or_dgrs_seat_is_let_use_the_flow_tool() {
+        let modes = [
+            ("work", true),
+            ("dgrs", true),
+            ("safe", false),
+            ("host", false),
+            (crate::site_seat::MODE, false),
+        ];
+        for (mode, may) in modes {
+            let a = talk_args_with("/x/mcp.json", mode, true);
+            let has = a[3].split(',').any(|t| t == crate::dev_flow_tool::FLOW_TOOL);
+            assert_eq!(has, may, "reason: flow_tool {mode}");
+        }
+    }
+
     /// N-ws-ask-codex: a codex seat gets aibd's server as `-c` settings: the same tools as a
     /// claude seat and no other, the token passed by name (never its value), every value a
     /// quoted string or array (a Windows path's backslashes and a space stay one value), no
     /// claude flag.
     #[test]
     fn a_codex_seat_gets_the_talk_tools_as_settings() {
-        let a = codex_talk_args("C:\\Program Files\\aibd\\aibd.exe", "/var/aibd data");
+        let exe = "C:\\Program Files\\aibd\\aibd.exe";
+        // 2.4.5 A T5: the flow's tool for a work and a dgrs seat, not for a safe one
+        for (mode, may) in [("work", true), ("dgrs", true), ("safe", false)] {
+            let a = codex_talk_args(exe, "/var/aibd data", mode);
+            let has = a.iter().any(|v| v.contains("\"dev_flow\""));
+            assert_eq!(has, may, "reason: codex_flow_tool {mode}");
+        }
+        let a = codex_talk_args(exe, "/var/aibd data", "safe");
         assert!(
             a.chunks(2).all(|p| p[0] == "-c"),
             "reason: not_settings {a:?}"

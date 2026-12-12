@@ -792,7 +792,7 @@ async fn rejoin_with(
     if meta.provider == "codex" {
         // N-ws-ask-codex: codex takes the server as settings; claude's --mcp-config is no
         // codex flag
-        argv.extend(crate::seats::codex_talk_args(&exe, &data));
+        argv.extend(crate::seats::codex_talk_args(&exe, &data, &mode));
     } else if "claude" == meta.provider {
         // claude's own flags: the other programs end at once on a flag they do not know
         if aib_seatopen::sandboxed(&mode, cfg!(unix))

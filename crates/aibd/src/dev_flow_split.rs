@@ -84,6 +84,9 @@ pub const ITEM_DEFER: &str = "dev_flow_item_defer";
 pub const ITEM_UNDEFER: &str = "dev_flow_item_undefer";
 /// Name or take off a 要先有 (the built-in page).
 pub const NEEDS_SET: &str = "dev_flow_item_needs_set";
+/// The breaker reads the tree it works on (the breaker's token only, 2.4.5 A): its team and its
+/// next breakdown are made of this.
+pub const BREAKDOWN_READ: &str = "dev_flow_breakdown_read";
 /// The owner check's operation of 確認怎麼試 (on [`crate::owner_ok::WIRED`]).
 pub const OP_TESTS_CONFIRM: &str = "dev_flow.how_to_test_confirm";
 /// The window's fixed words of 確認怎麼試, before the 怎麼試's 8 characters.
@@ -148,10 +151,11 @@ pub enum SplitAct {
     Defer,
     Undefer,
     NeedsSet,
+    Read,
 }
 
 impl SplitAct {
-    pub const ALL: [SplitAct; 7] = [
+    pub const ALL: [SplitAct; 8] = [
         SplitAct::Submit,
         SplitAct::Ask,
         SplitAct::BreakerSet,
@@ -159,6 +163,7 @@ impl SplitAct {
         SplitAct::Defer,
         SplitAct::Undefer,
         SplitAct::NeedsSet,
+        SplitAct::Read,
     ];
 
     pub fn name(self) -> &'static str {
@@ -170,6 +175,7 @@ impl SplitAct {
             SplitAct::Defer => ITEM_DEFER,
             SplitAct::Undefer => ITEM_UNDEFER,
             SplitAct::NeedsSet => NEEDS_SET,
+            SplitAct::Read => BREAKDOWN_READ,
         }
     }
 
@@ -189,7 +195,7 @@ pub enum SplitWho {
     PageOnly,
 }
 
-/// The one table of who may send which: the breaker hands in the tree; the order, 先不做,
+/// The one table of who may send which: the breaker hands in the tree and reads it; the order, 先不做,
 /// 要先有, the breaker and 確認怎麼試 are the person's (第 6 節「由你決定」).
 pub fn who_may(act: SplitAct) -> SplitWho {
     match act {
@@ -200,6 +206,7 @@ pub fn who_may(act: SplitAct) -> SplitWho {
         SplitAct::Defer => SplitWho::PageOnly,
         SplitAct::Undefer => SplitWho::PageOnly,
         SplitAct::NeedsSet => SplitWho::PageOnly,
+        SplitAct::Read => SplitWho::Breaker,
     }
 }
 
@@ -548,6 +555,21 @@ struct NeedsBody {
     idem_key: String,
 }
 
+/// `dev_flow_breakdown_read`'s body: nothing is written, so no key.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TreeReadBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    project: String,
+}
+
+/// The body read as a breakdown (a test's way to ask which keys it takes).
+#[cfg(test)]
+pub(crate) fn parsed(body: &Value) -> Result<(), Refused> {
+    parse::<SubmitBody>(body, SUBMIT_TAKES).map(drop)
+}
+
 fn yes() -> bool {
     true
 }
@@ -561,6 +583,7 @@ const TESTS_TAKES: &str = "type, item, sha256, ticket, idem_key";
 const DEFER_TAKES: &str = "type, item, reason, tree_rev, running_ok, idem_key";
 const UNDEFER_TAKES: &str = "type, item, tree_rev, idem_key";
 const NEEDS_TAKES: &str = "type, item, needs, active, idem_key";
+const READ_TAKES: &str = "type, project";
 
 // ---- 5.1.1: the tree checked ----
 
@@ -1841,6 +1864,56 @@ fn read_answer(cx: &SplitCx<'_>, id: &str, version: Option<i64>) -> Said {
     Ok((StatusCode::OK, view_json(&v, breaker.as_ref())))
 }
 
+/// `dev_flow_breakdown_read`: the tree now for its breaker, a member of the thread now (2.4.5
+/// 做法 r2 §2). No project, no breaker yet and not the breaker are one and the same 403 (afb95
+/// r2 N2); who the breaker is, the page's marks and the notes of a 先不做 are not given.
+fn tree_read_answer(cx: &SplitCx<'_>, seat: &str, body: &Value) -> Said {
+    let db = cx.db()?;
+    let b: TreeReadBody = parse(body, READ_TAKES)?;
+    if !id_ok(&b.project) {
+        return Err(bad("invalid_request", "project is an id"));
+    }
+    let who = format!("seat:{seat}");
+    let breaker = breaker_now(cx, &db, &b.project)?;
+    if !breaker.is_some_and(|n| n.seat == who && n.member) {
+        return Err(not_breaker());
+    }
+    let Some(v) = db.split_view(&b.project).map_err(read_failed)? else {
+        return Err(not_breaker());
+    };
+    let out = crate::dev_flow_summary::TreeNow::of(&v).out;
+    let items: Vec<Value> = v
+        .items
+        .iter()
+        .map(|it| {
+            let needs = v.prereqs.iter().filter(|p| p.active && p.item == it.id);
+            json!({
+                "id": it.id,
+                "level": level_word(it.level),
+                "parent": it.parent,
+                "name": it.name,
+                "needs": needs.map(|p| p.needs.as_str()).collect::<Vec<_>>(),
+                "deferred": out.contains(&it.id),
+            })
+        })
+        .collect();
+    let made = v.breakdown.as_ref();
+    let v = json!({
+        "project": b.project,
+        "breakdown_version": made.map(|m| m.version),
+        "draft_version": made.map(|m| m.draft_version),
+        "items": items,
+        "data": true,
+    });
+    Ok((StatusCode::OK, v))
+}
+
+/// A level as a breakdown names it.
+fn level_word(level: i64) -> &'static str {
+    let named = LEVELS.iter().find(|(_, l)| *l == level);
+    named.map_or("", |(w, _)| w)
+}
+
 // ---- the answers by who sends ----
 
 /// A page act of the breakdown (`key` the page's in `requests`, `by` the window's).
@@ -1854,6 +1927,7 @@ pub(crate) fn page_answer(
 ) -> Said {
     match act {
         SplitAct::Submit => Err(not_breaker()),
+        SplitAct::Read => Err(not_breaker()),
         SplitAct::Ask => ask_answer(cx, key, body),
         SplitAct::BreakerSet => breaker_answer(cx, key, body, fresh),
         SplitAct::TestsConfirm => tests_answer(cx, key, by, body, fresh),
@@ -1870,6 +1944,7 @@ pub(crate) fn seat_answer(cx: &SplitCx<'_>, seat: &str, body: &Value, fresh: Fre
     }
     match SplitAct::of(body) {
         Some(SplitAct::Submit) => submit_answer(cx, seat, body, fresh),
+        Some(SplitAct::Read) => tree_read_answer(cx, seat, body),
         Some(_) => Err(page_only()),
         None => Err(bad("invalid_request", "not an act of the breakdown")),
     }
@@ -1885,6 +1960,7 @@ fn id_prefix(act: SplitAct) -> &'static str {
         SplitAct::Defer => DEFER_ID_PREFIX,
         SplitAct::Undefer => DEFER_ID_PREFIX,
         SplitAct::NeedsSet => NEEDS_ID_PREFIX,
+        SplitAct::Read => BREAKDOWN_ID_PREFIX,
     }
 }
 
@@ -3119,6 +3195,7 @@ mod tests {
             (ITEM_DEFER, DEFER_TAKES),
             (ITEM_UNDEFER, UNDEFER_TAKES),
             (NEEDS_SET, NEEDS_TAKES),
+            (BREAKDOWN_READ, READ_TAKES),
         ];
         let mut fields = 0;
         for span in doc.split('`').skip(1).step_by(2) {
@@ -3291,6 +3368,7 @@ mod tests {
                 SplitAct::Defer => json!({ "item": t1, "tree_rev": rev }),
                 SplitAct::Undefer => json!({ "item": t1, "tree_rev": rev }),
                 SplitAct::NeedsSet => json!({ "item": t1, "needs": t2 }),
+                SplitAct::Read => json!({ "project": p }),
             };
             body["type"] = json!(act.name());
             body["idem_key"] = json!(format!("s-{}", act.name()));
@@ -3302,6 +3380,38 @@ mod tests {
             before,
             "reason: written"
         );
+    }
+
+    // 2.4.5 T3 the tree now, to its breaker only: another member, the page, no such project, no
+    // breaker yet and one put out of the thread are one and the same 403, and nothing is written
+    #[test]
+    fn the_breaker_alone_reads_the_tree() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        let read = |p: &str| json!({ "type": BREAKDOWN_READ, "project": p });
+        let none = ok(h.seat(A, &read(&p)));
+        assert!(none["breakdown_version"].is_null(), "{none}");
+        ok(h.seat(A, &submit(&p, 1, tree(), "b0")));
+        let (t1, m1) = (h.id(&p, "t1"), h.id(&p, "m1"));
+        ok(h.page(&defer(&m1, h.tree_rev(&p), "d0")));
+        let before = h.db.split_view(&p).expect("view");
+        let v = ok(h.seat(A, &read(&p)));
+        assert_eq!(v["breakdown_version"], 1);
+        let items = v["items"].as_array().expect("items");
+        assert_eq!(items.len(), before.items.len(), "reason: items_left_out");
+        let one = items.iter().find(|i| i["id"] == json!(t1)).expect("t1");
+        assert_eq!(one["level"], "task");
+        assert_eq!(one["deferred"], true, "reason: not_said_deferred");
+        assert!(v.get("breaker").is_none() && v.get("defers").is_none());
+        let refused = |s: Said| {
+            let r = s.err().expect("reason: read");
+            (r.status, r.code, r.message)
+        };
+        let want = refused(h.seat(B, &read(&p)));
+        assert_eq!((want.0, want.1), (StatusCode::FORBIDDEN, "not_breaker"));
+        assert_eq!(refused(h.page(&read(&p))), want);
+        assert_eq!(refused(h.seat(A, &read("dfp_none"))), want);
+        assert_eq!(h.db.split_view(&p).expect("view"), before);
     }
 
     // DSP21 (afb95 REVIEW ef01b0ff7 N1) 確認怎麼試 of an older breakdown's minor item: 409

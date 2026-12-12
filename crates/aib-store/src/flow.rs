@@ -13092,6 +13092,45 @@ mod tests {
         }
     }
 
+    // 2.4.5 T8 (18992 M1) a done filed between a review's checks and its write: the write's own
+    // transaction sees it, and neither the review nor its check is written
+    #[test]
+    fn a_review_whose_done_changed_in_between_is_not_written() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        done_on_i1(&db, "d1");
+        done_on_i1(&db, "d2");
+        let review = |id: &str, about: &str| {
+            let t = NewTicket {
+                id: id.into(),
+                item: "i1".into(),
+                kind: TicketKind::Review,
+                body: "{}".into(),
+                at: "t".into(),
+            };
+            let extra = TicketExtra {
+                still: None,
+                need: None,
+                check: Some(checked(&"a".repeat(40))),
+                step: None,
+                review: ReviewOf::Done,
+                about: Some(about.into()),
+                wait: None,
+            };
+            let who = Filer::Person;
+            db.file_ticket_with(t, who, extra, key(id, id), keep, |r| r.id.clone())
+                .expect("file")
+        };
+        assert_eq!(
+            review("r1", "d1"),
+            Wrote::Refused(FlowRefused::TicketChanged("d2".into()))
+        );
+        assert!(db.ticket("r1").expect("read").is_none(), "reason: kept");
+        assert!(db.check("r1").expect("read").is_none(), "reason: kept");
+        assert!(matches!(review("r2", "d2"), Wrote::New(_)));
+    }
+
     // 39 (3.1 §2, 1.1) a ticket, AIB's checks of it, its step move and the spans it begins are
     // one transaction: a step planned on a last step that moved writes none of the four; a
     // version 5 file gets ticket_checks when it opens

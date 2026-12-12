@@ -309,6 +309,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_custom::EDIT,
     crate::dev_flow_custom::DECLINE,
     crate::dev_flow_custom::GUARD_OK,
+    crate::dev_flow_read::TASK_READ,
+    crate::dev_flow_split::BREAKDOWN_READ,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -563,6 +565,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "body must be JSON",
                 );
             };
+            // FLOW 2.4.5 A (做法 r2 §3): an act of AI Dev Flow from a seat whose mode may not
+            // work the flow is refused first of all, and a seat's reads of it are paced
+            if let Some(r) = crate::dev_flow_read::seat_gate(&st, &key, &body).await {
+                return r;
+            }
             // FLOW 2.4.3 (做法 r4 §3; afb95 r3 L1 L2): an act that pushes, spends, goes out or
             // changes a host, from a seat named on an open task, is let on only as its cell
             // declares and the person said yes; the gates below still ask their own window
@@ -2311,6 +2318,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_lookback::SUBMIT
             | crate::dev_flow_api::TASK_PROPOSE
             | crate::dev_flow_api::TASK_ESTIMATE
+            | crate::dev_flow_read::TASK_READ
             | crate::dev_flow_api::TASK_ACCEPT,
         ) => {
             let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
@@ -2372,6 +2380,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(
             crate::dev_flow_split::BREAKDOWN_SUBMIT
             | crate::dev_flow_split::BREAKDOWN_ASK
+            | crate::dev_flow_split::BREAKDOWN_READ
             | crate::dev_flow_split::BREAKER_SET
             | crate::dev_flow_split::TESTS_CONFIRM
             | crate::dev_flow_split::ITEM_DEFER

@@ -298,6 +298,12 @@ struct RestoreBody {
     idem_key: String,
 }
 
+/// The body read as a 組隊 proposed (a test's way to ask which keys it takes).
+#[cfg(test)]
+pub(crate) fn parsed(body: &Value) -> Result<(), Refused> {
+    parse::<ProposeBody>(body, PROPOSE_TAKES).map(drop)
+}
+
 const PROPOSE_TAKES: &str = "type, project, breakdown_version, seats, reviewer, idem_key";
 const EDIT_TAKES: &str = "type, project, breakdown_version, seats, reviewer, adds, idem_key";
 const RESTORE_TAKES: &str = "type, project, idem_key";

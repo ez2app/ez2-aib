@@ -2999,7 +2999,11 @@ pub async fn council(
     let reader = match &c {
         Caller::Page(_) if page => Reader::Page,
         Caller::Seat(k) => match crate::seat_token::tokens().seat(k) {
-            Some(seat) => Reader::Seat(seat),
+            // 2.4.5 A: this read has no act, so the seat's mode is asked here too
+            Some(seat) => match crate::dev_flow_read::mode_refusal(&st, &seat).await {
+                Some(r) => return r.into_response(),
+                None => Reader::Seat(seat),
+            },
             None => Reader::Other,
         },
         Caller::Page(_) | Caller::Anonymous | Caller::StartupToken => Reader::Other,

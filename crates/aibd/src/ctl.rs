@@ -1169,6 +1169,9 @@ fn mcp(c: &Client, input: &mut dyn std::io::BufRead, out: &mut dyn Write) -> Res
 fn mcp_tools() -> Value {
     let mut all = mcp_base_tools();
     if let (Some(a), Value::Array(more)) = (all.as_array_mut(), site_tools()) {
+        // 2.4.5 A: listed to every seat; only a work or dgrs seat is let use it
+        // (seats::talk_args) and aibd refuses any other (dev_flow_read::seat_gate)
+        a.push(aibd::dev_flow_tool::tool_json());
         a.extend(more);
     }
     all
@@ -1907,6 +1910,16 @@ fn dm_act(c: &Client, body: Value) -> Result<String, String> {
     serde_json::to_string_pretty(&r).map_err(|e| e.to_string())
 }
 
+/// `dev_flow`: the one request its `do` makes, sent with the seat's token; the answer as it is.
+fn dev_flow(c: &Client, args: &Value, id: &Value) -> Result<String, String> {
+    use aibd::dev_flow_tool::{failed, idem_of, request_of, shown};
+    let r = request_of(args, &idem_of(id))?;
+    match c.request(r.method, &r.path, r.body) {
+        Ok(v) => Ok(shown(&v)),
+        Err(e) => Err(failed(r.writes, &e)),
+    }
+}
+
 /// `dm_done`: only the fields aibd takes (the seat code is aibd's own).
 fn dm_done(c: &Client, args: &Value) -> Result<String, String> {
     let mut body = if args["items"].is_array() {
@@ -2311,6 +2324,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                 Some("dm_waiting") => dm_act(c, json!({"type": "dm_waiting"})),
                 Some("dm_show") => dm_act(c, json!({"type": "dm_show", "id": args["id"]})),
                 Some("dm_done") => dm_done(c, args),
+                Some("dev_flow") => dev_flow(c, args, &id),
                 _ => {
                     return Some(json!({"jsonrpc": "2.0", "id": id,
                         "error": {"code": -32602, "message": "unknown tool"}}))
@@ -4503,6 +4517,8 @@ mod tests {
                 // seat's claude is let use them (--allowedTools) and aibd refuses any other
                 "host_list",
                 "host_exec",
+                // 2.4.5 A: listed to every seat; only a work or dgrs seat may use it
+                "dev_flow",
                 // 管理網站 seat: listed to every seat; only a 管理網站 seat may use them
                 "site_list",
                 "site_status",

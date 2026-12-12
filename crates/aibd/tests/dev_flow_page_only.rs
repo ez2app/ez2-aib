@@ -5,39 +5,38 @@
 //! AI Dev Flow: what is the person's is refused to a seat's own token on the real route (aeb5c
 //! 2.3 L4: the source was read for the branch, the act was never sent; a branch above that takes
 //! the act first would have stayed green). The graph's places (2.3 §8), the four (6.2), the
-//! rollback acts (6.2.2) and a custom cell's making and yes (2.4 §1): 403 `page_only` each.
+//! rollback acts (6.2.2), a custom cell's making and yes (2.4 §1) and, since 2.4.5, every act that
+//! is the person's: 403 `page_only` each. A safe seat's token does nothing of the flow at all.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
 use harness::{seat_dir, Daemon};
 use serde_json::json;
 
-const THE_PERSONS: [&str; 11] = [
-    aibd::dev_flow_graph::LAYOUT_SET,
-    aibd::dev_flow_four::SMALL_ADD,
-    aibd::dev_flow_four::WAIT_ANSWER,
-    aibd::dev_flow_four::USAGE_LIMIT_SET,
-    aibd::dev_flow_rollback::ROLLBACK,
-    aibd::dev_flow_rollback::ROLLBACK_UNDO,
-    aibd::dev_flow_rollback::SNAPSHOT_RESTORE,
-    aibd::dev_flow_custom::CREATE,
-    aibd::dev_flow_custom::EDIT,
-    aibd::dev_flow_custom::DECLINE,
-    aibd::dev_flow_custom::GUARD_OK,
-];
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_seats_token_does_none_of_the_persons_dev_flow_acts() {
-    let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+async fn daemon() -> (tempfile::TempDir, Daemon) {
+    let dir = tempfile::tempdir().unwrap();
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
     let d = Daemon::start(dir.path()).await;
-    let (seat, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+    (dir, d)
+}
+
+/// Both halves in one test: the harness's aibd is one a process.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seats_token_does_none_of_the_persons_dev_flow_acts() {
+    let (dir, d) = daemon().await;
+    let (seat, _) = d.open("dgrs", &seat_dir(dir.path(), "a")).await;
     let token = aibd::seat_token::tokens().issue(&seat).unwrap();
-    for act in THE_PERSONS {
+    for act in aibd::dev_flow_read::THE_PERSONS {
         let body = json!({ "type": act, "idem_key": "k1" }).to_string();
         let r = d
             .call("POST", "/api/v1/act", Some(&token), Some(&body))
             .await;
+        // the queues say it once they run (dev_flow_queue's own tests hold their page_only):
+        // here they may not, and nothing is done all the same
+        if aibd::dev_flow_queue::is_act(&json!({ "type": act })) {
+            assert!(r.code >= 400, "reason: a_seat_reached {act} {}", r.body);
+            continue;
+        }
         assert_eq!(
             (r.code, r.json["code"].as_str()),
             (403, Some("page_only")),
@@ -45,4 +44,37 @@ async fn a_seats_token_does_none_of_the_persons_dev_flow_acts() {
             r.body
         );
     }
+    // 2.4.5 T6 (afb95 L2, N1): a safe seat's token sends none of the flow's acts, those the
+    // seat's tool sends above all, nor one made later; it reads no council
+    let (safe, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
+    let safe = aibd::seat_token::tokens().issue(&safe).unwrap();
+    let sent = aibd::dev_flow_tool::DOS.iter().filter_map(|x| x.act);
+    for act in sent.chain(["dev_flow_made_later"]) {
+        let body = json!({ "type": act }).to_string();
+        let said = |r: &harness::Reply| (r.code, r.json["code"].as_str().map(str::to_owned));
+        let r = d
+            .call("POST", "/api/v1/act", Some(&safe), Some(&body))
+            .await;
+        assert_eq!(
+            said(&r),
+            (403, Some("mode_not_allowed".to_owned())),
+            "reason: safe_seat_reached {act} {}",
+            r.body
+        );
+        // T7a: the same from a dgrs seat reaches the act's own arm
+        let r = d
+            .call("POST", "/api/v1/act", Some(&token), Some(&body))
+            .await;
+        let code = said(&r).1;
+        assert_ne!(
+            code.as_deref(),
+            Some("mode_not_allowed"),
+            "reason: dgrs_seat_refused {act}"
+        );
+    }
+    let council = "/api/v1/dev-flow/councils/dfc_1";
+    let r = d.call("GET", council, Some(&safe), None).await;
+    assert_eq!(r.json["code"], "mode_not_allowed", "{}", r.body);
+    let r = d.call("GET", council, Some(&token), None).await;
+    assert_ne!(r.json["code"], "mode_not_allowed", "{}", r.body);
 }

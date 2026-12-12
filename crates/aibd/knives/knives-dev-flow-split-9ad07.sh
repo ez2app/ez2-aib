@@ -152,8 +152,8 @@ kp '    if breaker.seat != who || !breaker.member {' \
    a_breaker_out_of_the_thread_hands_in_nothing
 # DSP33 (DSP20, afb95 L3) a seat's token names itself the breaker: both doors at once, the who_may
 # refusal seat_answer asks first and the page_only arm, in one anchor (they stand together)
-kp $'    if let Some(r) = seat_refusal(body) {\n        return Err(r);\n    }\n    match SplitAct::of(body) {\n        Some(SplitAct::Submit) => submit_answer(cx, seat, body, fresh),\n        Some(_) => Err(page_only()),' \
-   $'    match SplitAct::of(body) {\n        Some(SplitAct::Submit) => submit_answer(cx, seat, body, fresh),\n        Some(SplitAct::BreakerSet) => breaker_answer(cx, seat, body, fresh),\n        Some(_) => Err(page_only()),' \
+kp $'    if let Some(r) = seat_refusal(body) {\n        return Err(r);\n    }\n    match SplitAct::of(body) {\n        Some(SplitAct::Submit) => submit_answer(cx, seat, body, fresh),\n        Some(SplitAct::Read) => tree_read_answer(cx, seat, body),\n        Some(_) => Err(page_only()),' \
+   $'    match SplitAct::of(body) {\n        Some(SplitAct::Submit) => submit_answer(cx, seat, body, fresh),\n        Some(SplitAct::Read) => tree_read_answer(cx, seat, body),\n        Some(SplitAct::BreakerSet) => breaker_answer(cx, seat, body, fresh),\n        Some(_) => Err(page_only()),' \
    a_seat_token_sends_none_of_the_pages_acts
 # DSP34 (DSP21, afb95 N1) an older breakdown's minor item opens the owner's window
 kp '    if !in_tree {' \

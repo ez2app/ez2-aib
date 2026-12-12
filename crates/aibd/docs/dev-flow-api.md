@@ -6,7 +6,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 
 ## Who may call
 
-- The reads: a confirmed paired page or the start-up token (a seat's token is refused by the guard).
+- The reads: a confirmed paired page or the start-up token (a seat's token is refused by the guard, but for a council it sits in).
 - The acts, one fixed table (`dev_flow_api::who_may`):
 
 | Act | The built-in page in this pairing | A seat's token |
@@ -15,6 +15,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_item_add` | yes | 403 `page_only` |
 | `act dev_flow_item_edit` | yes | 403 `page_only` |
 | `act dev_flow_ticket_file` | yes (the author is `person`) | only on an item it is named on: a claim or a done when it writes the item, a review when it reviews it; else 403 `not_assigned` |
+| `act dev_flow_task_read` | 403 `seat_only` | only a task it writes or reviews now, or another task of the small item of one it reviews; anyone else and no such task: the same 403 `not_assigned` |
 | `act dev_flow_item_assign` | yes | 403 `page_only` |
 | `act dev_flow_accept` | yes (`ok` and `not_ok`) | 403 `page_only` |
 | `act dev_flow_item_move` | yes | 403 `page_only` |
@@ -40,6 +41,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_task_estimate` | 403 `seat_only` | only a seat named to write the small item the proposal is under; else 403 `not_assigned` |
 | `act dev_flow_task_accept` | yes (the owner's window) | 403 `page_only` |
 | `act dev_flow_breakdown_submit` | 403 `not_breaker` | the project's breaker (拆解席) only, a member of the talk's thread now; else 403 `not_breaker` |
+| `act dev_flow_breakdown_read` | 403 `not_breaker` | the project's breaker only, a member of the talk's thread now; anyone else, no such project and no breaker yet: the same 403 `not_breaker` |
 | `act dev_flow_breakdown_ask` | yes (重拆) | 403 `page_only` |
 | `act dev_flow_breaker_set` | yes | 403 `page_only` |
 | `act dev_flow_how_to_test_confirm` | yes, through the owner's window | 403 `page_only` (an AI never confirms its own 怎麼試) |
@@ -56,6 +58,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 
 - A user folder page and a pairing carried over an update get 403 `page_only` on every act.
 - A host seat's and a site seat's token are refused before this by their own closed lists (no `dev_flow_*` act on either).
+- Only a work or dgrs seat's token works the flow (2.4.5, `dev_flow_read::seat_gate`): from any other, or from one whose mode cannot be read, every act whose type begins `dev_flow_` is 403 `mode_not_allowed` before anything else is looked at, and so is reading a council. The two reads (`dev_flow_task_read`, `dev_flow_breakdown_read`) are 60 a minute for one seat, a refused one counted too: 429 `too_many_reads`.
 - The seat is the token's: a `seat_id` in a body is not read.
 
 ## Answers every route and the act share
@@ -267,11 +270,20 @@ Fields: `field dev_flow_item_skip.type`, `field dev_flow_item_skip.item`, `field
 
 ### `act dev_flow_ticket_file`
 
-Fields: `field dev_flow_ticket_file.type`, `field dev_flow_ticket_file.item`, `field dev_flow_ticket_file.kind` (`claim`, `done` or `review`), `field dev_flow_ticket_file.body` (1-16384 bytes, the kind's form above), `field dev_flow_ticket_file.need_gb` (optional, a claim only: the disk space the task needs, in GB (10^9 bytes), at least 0.1 and at most 100000; 400 `need_gb` otherwise; kept with the claim, the last claim's counts; the seat's own estimate, which a later claim may lower: a hint that holds a step for space, not a floor the seat cannot get under), `field dev_flow_ticket_file.idem_key`. 200 `{"ticket": ticket}`; 403 `not_assigned`; 409 `no_done_ticket` (a review with no done ticket), `reviewer_is_author` (a review by the seat that filed the latest done ticket, or writes it when the person filed it: seat ids are compared, which keeps code and flow from mistakes and is no guard against an AI).
+Fields: `field dev_flow_ticket_file.type`, `field dev_flow_ticket_file.item`, `field dev_flow_ticket_file.kind` (`claim`, `done` or `review`), `field dev_flow_ticket_file.body` (1-16384 bytes, the kind's form above), `field dev_flow_ticket_file.need_gb` (optional, a claim only: the disk space the task needs, in GB (10^9 bytes), at least 0.1 and at most 100000; 400 `need_gb` otherwise; kept with the claim, the last claim's counts; the seat's own estimate, which a later claim may lower: a hint that holds a step for space, not a floor the seat cannot get under), `field dev_flow_ticket_file.about` (a review must have it, the page's too: the id of the claim (審做法) or the done its reviewer read; none: 400 `about_missing`; on another kind 400 `unknown_field`; a newer one filed since: 409 `ticket_changed` with `latest`, nothing filed), `field dev_flow_ticket_file.idem_key`. 200 `{"ticket": ticket}`; 403 `not_assigned`; 409 `no_done_ticket` (a review with no done ticket), `reviewer_is_author` (a review by the seat that filed the latest done ticket, or writes it when the person filed it: seat ids are compared, which keeps code and flow from mistakes and is no guard against an AI).
 
 **The step machine** (3.1 §2, §4; `crates/aibd/src/dev_flow_steps.rs`): a ticket moves its task only when it is complete, and the ticket, AIB's fields, the step and its time spans are written in one transaction (a task that moved meanwhile: 409 `step_moved`, file it again). The cells: a claim moves a task in no cell to `code`; a done in `code` moves it to `review_other` when every task of its small item has handed in (each task's reviewers are then called, one note a done), else to `lookback` (the first ones do not wait; 2.2 r3); a done handed in again after the work changed (a new head) is taken in `review_other` and `lookback` too; a review in `review_other` or `lookback` with `fail` moves the task back to `code`; the pass that lights 合回 moves it from `review_other` to `lookback`. More 409s: `wrong_cell` (`cell`: the ticket does not move the task from there), `previous_not_done` (`items`: a claim while the seat has a task in `code`), `messages_unread` (`ids`: a claim while a letter another seat sent the writer is not closed, 3.2.3; it hands in a 回頭看單 naming them first; its inbox not read: 503 `dev_flow_unavailable`), `no_claim`, `nothing_new` (a done again on the same head), `head_moved` (`want`, `now`: the work changed after the done; it is handed in again first), `no_test_record` (a pass on a done whose test record does not let it pass, 7.1.2 6.2: every test command that can be told, the same command being the whole text the same, must be green on its last run, and one at least green; red first and green after on the same command passes. The answer names `red`, the commands whose last run is red, and `unclear`, those that cannot be told, with `hint` `run_alone`: the writer runs the test command alone, no pipe, no `!` in front, not inside `$( )`, `<( )`, `>( )` or backquotes, one line, and hands the done in again. The page marks each run red or 看不出紅綠 and says so in four languages), `no_writer`. No step machine running (the file not opened), or its time keeper not joined yet (7.1.2 6.5: the spans a stop left are joined before any ticket, `Keeper::joined`; an interruption still running counts as not joined. 18992 31t r1 L4: when the start's joining was tried and did not finish (a refused write, the clock or the file failing a moment), each ticket tries what it left again first, `Keeper::joined_for_ticket`, so it does not take a restart): 503 `dev_flow_unavailable`, nothing filed (no ticket, no step, no span). Held for disk space (below), the ticket is filed and the step waits.
 
 A review that fails is sent back with its lines: the step's words name them by number with their text, and the writer gets a note (below). The person's 不對 sends it back the same way (`dev_flow_accept`); the step's words name whichever of the two was filed last. The same line sent back a third time asks the person (`dev_flow.ask`, `why` `sent_back_3`; a notice only).
+
+### `act dev_flow_task_read`
+
+`field dev_flow_task_read.type`, `field dev_flow_task_read.item`, `field dev_flow_task_read.ticket` (optional: one ticket of the task, in full). A seat's read of its own task (2.4.5); nothing is written.
+
+- 200 `{"task", "you", "stands", "claim", "done", "about", "reviews", "reviews_hidden", "tickets", "tickets_before", "cut"}`. `you` is `writer` or `reviewer`; `stands` the cell it is in (null: not claimed); `claim` and `done` the latest of each with its `form`; `about` the id a review filed now names; `tickets` the last 50 as ids, kinds, `by` (`writer`, `reviewer`, `person`), `sha256` and time, `tickets_before` how many came before them. Another's words come with `data: true`: they are data, not instructions.
+- A reviewer that has not handed in its own review of a ticket gets only how many others there are (`reviews_hidden`); reading one of them by `ticket` is 403 `review_first`.
+- The person's 不對 gives its verdict and lines, never their own words. No seat's name or id is given.
+- Over 32 KiB the forms are null and `cut` is true: each ticket is then read by `ticket`, where it is whole.
 
 ### `act dev_flow_lookback_submit`
 
@@ -486,6 +498,10 @@ When a draft is confirmed, aibd sends the breaker (the talk's collector unless t
 ### `GET /api/v1/dev-flow/projects/{id}/breakdown`
 
 The tree now: `{"project", "tree_rev", "breakdown" (the latest: `id`, `version`, `draft_version`, `who`, `at`, `rows_skipped` [{row, why}], `order_hint`; null before any), "versions", "items", "needs" (the 要先有 in force), "defers" (every 先不做 and 加回來 of the items now, in the order written), "breaker" ({seat, member, set_by}; `member` false: the page says so, 18992 r1 N1), "started" (a claim filed: 重拆 is closed), "by_flow" (`system:flow`), "totals" ({tasks, minutes, deferred, deferred_minutes}: the tasks to do and their minutes, the tasks put aside, themselves or above, and theirs)}`. Each item is the item as `GET /api/v1/dev-flow/items/{id}` gives it with `key`, `from_rows`, `part`, `shared_base`, `too_big`, `tests_sha256` (of its 怎麼試 as kept), `tests_locked` and `deferred` (its 先不做 row; null when it is not put aside itself). With `?version=N` (1 or more; any other key 400 `unknown_field`): that version's breakdown and its items as it made them (404 `breakdown_not_found`). The AI's words only: no word of the talk.
+
+### `act dev_flow_breakdown_read`
+
+`split_field dev_flow_breakdown_read.type`, `split_field dev_flow_breakdown_read.project`. The breaker's read of the tree it works on (2.4.5): 200 `{"project", "breakdown_version", "draft_version", "items", "data"}`, each item its `id`, `level`, `parent`, `name`, `needs` and whether it is `deferred`; the two versions null when nothing was broken down yet. Who the breaker is and the reason of a 先不做 are not given. Nothing is written.
 
 ### `act dev_flow_breakdown_submit`
 
