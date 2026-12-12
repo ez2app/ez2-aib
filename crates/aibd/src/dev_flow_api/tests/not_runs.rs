@@ -490,5 +490,31 @@ fn the_tree_and_the_card_say_what_came_of_a_cell() {
     ok(h.seat(B, &fail(item, "f2")));
     again(&h, item, HEAD_3, "d3");
     let old = own()[0].clone();
-    assert_eq!([&old["result"], &old["again"]], [&json!("old_done"), &json!(true)]);
+    assert_eq!(old["result"], "old_done");
+    assert_eq!(old["again"], true, "reason: tested_again_unsaid");
+}
+
+// TNR17 (afb95 on 337525a65 M1) the same out of a 自查 before the cell: its step on is held for room,
+// the cell it was to go past is run after all, and with room again the task goes into it
+#[test]
+fn one_held_out_of_its_self_check_goes_into_a_cell_run_after_all() {
+    let (h, free, resource) = here_spaced();
+    let t = tested(&h, &[A], &[], false);
+    let item = &t[0];
+    let mut cells = h.cells();
+    let at = place(&cells, BACK);
+    cells.insert(at, review_cell("look", crate::dev_flow_steps::REVIEW_SELF));
+    ok(h.page(&rb_edit(2, &cells, "book2")));
+    plan_passed_needing(&h, item);
+    h.hand_in(A, item, "d1");
+    assert_eq!(h.at(item), "look", "precondition");
+    left_out(&h, item, BACK, "n1");
+    free.store(5 * GB, Ordering::SeqCst);
+    ok(h.seat(A, &file(item, "review", "checked", "s1")));
+    assert_eq!(h.at(item), "look", "precondition: held");
+    ok(said(&h, item, BACK, true, "n2"));
+    assert_eq!(h.at(item), "look", "reason: no_room_yet");
+    free.store(100 * GB, Ordering::SeqCst);
+    resource.recheck(item).expect("look");
+    assert_eq!(h.at(item), BACK, "reason: passed_over");
 }

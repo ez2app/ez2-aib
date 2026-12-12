@@ -3342,8 +3342,10 @@ impl Steps {
         self.ready_way(step, backfill, false, Vec::new())
     }
 
-    /// Where a step kept out of the own cell `from` goes now: to `kept`, unless an own cell before
-    /// it is due: one the person left out when the step was kept, and has run after all.
+    /// Where a step kept out of the own cell or the 自查 `from` goes now: to `kept`, unless an own
+    /// cell before it is due: one the person left out when the step was kept, and has run after
+    /// all. No own cell is after a review of the small item ([`rb::joined`]), so no step kept out
+    /// of one of those can go past any.
     fn kept_next(
         &self,
         snap: &Snapshot,
@@ -3364,17 +3366,14 @@ impl Steps {
         };
         let now = self.next_of(snap, item, w, here, way)?;
         let place = |key: &str| w.cells.iter().position(|c| c.key == key);
-        if now.key == kept.key {
-            return Ok(Next {
-                over: now.over,
-                ..kept
-            });
-        }
         let before = place(&now.key) < place(&kept.key);
         Ok(if before && rb::is_own(&now.kind) {
             now
         } else {
-            kept
+            Next {
+                over: now.over,
+                ..kept
+            }
         })
     }
 
@@ -3426,8 +3425,8 @@ impl Steps {
         let held = !again && !back && handed && rd(self.done_to_walk(&snap, &item.id))?;
         let target = entered(&w.cells, &next.key).to_owned();
         let left_out = !back && handed && rd(self.left_out(&snap, &item.id, &target))?;
-        // what is left of a round: out of an own cell, on from it
-        let on = !again && rb::is_own(&from_kind);
+        // what is left of a round: out of an own cell or a 自查, on from it
+        let on = !again && (rb::is_own(&from_kind) || from_kind == REVIEW_SELF);
         let next = if held {
             let way = Way {
                 past_code: true,
@@ -3454,7 +3453,7 @@ impl Steps {
             further.over.push(target);
             further
         } else if !back && handed && on {
-            // kept since the report: a cell it was to go past may be run after all by now
+            // kept since the report or the 自查: a cell it was to go past may be run after all by now
             rd(self.kept_next(&snap, &item, &w, &step.from, next))?
         } else {
             next

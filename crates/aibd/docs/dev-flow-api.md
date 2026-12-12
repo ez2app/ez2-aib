@@ -1045,7 +1045,7 @@ The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when
 - Said once the done is handed in, it is of that done; before there is one, or while a task sent back is written again, of the next done filed, and only while the cell is as it was then. Each later done is asked about again.
 - Where the task stands in the cell, or at the 問你 before it, it goes on at once, and its tester's place is free. One that waits for its tester goes past the cell at once too. While its done is held where it was filed (no room on the disk, or a wait of 等你) the word is only kept, `undo` as well: the task goes by it once it is let go. A step worked out before the word changed is not written; the next cell is looked for again.
 - A cell said `not_ok` stays `failed`, with `why` beside it: the task goes on, and the writer is not called to hand it in again.
-- `undo: true` (`why` may be left out) takes it back: the cell is run on the same done, and those after it again. Once the task is in 自查 or past it, 409 `past_the_tests`: the person says 不對 there, and the next done is tested again.
+- `undo: true` (`why` may be left out) takes it back: the cell is run on the same done, and those after it again. Of a cell before the 自查 or the review the task is in, 409 `past_the_tests` (one after the 自查 is still to come, and is taken back): the person says 不對 there, and the next done is tested again.
 
 200 `{"item", "cell", "not_run", "done"}`, `done` null when it is of the next one. 409 `not_a_testers_cell`, `left_out_already`, `nothing_left_out`, `cell_passed` (it passed on this done), `item_done`, `item_deferred`, `rollback_running`; 400 `why`. Kept in `cell_not_runs` and `cell_not_run_plans` (append-only).
 

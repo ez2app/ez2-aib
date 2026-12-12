@@ -102,7 +102,9 @@ impl At<'_> {
     }
 
     /// The wait the task goes back to the cell by once it is run after all: none while it is
-    /// still to come to it.
+    /// still to come to it. Back it goes with no room on the disk asked for: one whose later cell
+    /// is done and whose step on is held for room is tested meanwhile, not left out (aeb5c on
+    /// 337525a65 N2).
     fn back(&self) -> Result<Option<&'static str>, Refused> {
         let entry = own_entry(self.cells, self.key);
         let entry = entry.and_then(|c| self.place(&c.key));

@@ -332,16 +332,16 @@ impl Room {
     }
 }
 
-/// The tester's cell that `to` of `cells` is, or is the 問你 before, for `item`: its key, and the
-/// seat named to test the task (none: nobody). Any other cell: none; so is one that does not read,
-/// the other checks' to say (the task is stopped inside it, its place taken:
-/// [`Standing::Unread`]).
+/// The tester's cell that `to` of `cells` is, or is the 問你 before, for `item`: its key, the
+/// person's cell by it, and the seat named to test the task (none: nobody). Any other cell: none;
+/// so is one that does not read, the other checks' to say (the task is stopped inside it, its
+/// place taken: [`Standing::Unread`]).
 fn tested_at_in(
     c: &Connection,
     item: &str,
     cells: &[Cell],
     to: &str,
-) -> rusqlite::Result<Option<(String, Option<String>)>> {
+) -> rusqlite::Result<Option<(String, String, Option<String>)>> {
     let Some((key, cell, _)) = own_at(cells, to) else {
         return Ok(None);
     };
@@ -350,7 +350,7 @@ fn tested_at_in(
     };
     let worker = cell_worker_in(c, item, &cell, v.version)?;
     let tests = worker.filter(|w| w.works == Works::Tester);
-    Ok(tests.map(|w| (key, w.seat)))
+    Ok(tests.map(|w| (key, cell, w.seat)))
 }
 
 /// Whether `item` may enter the cell `to` of `cells`: one that is the tester's, or the 問你 before
@@ -364,7 +364,7 @@ pub(super) fn room_in(
     cells: &[Cell],
     to: &str,
 ) -> rusqlite::Result<Room> {
-    let Some((key, seat)) = tested_at_in(c, item, cells, to)? else {
+    let Some((key, cell, seat)) = tested_at_in(c, item, cells, to)? else {
         return Ok(Room::Free);
     };
     let Some(seat) = seat else {
@@ -373,7 +373,7 @@ pub(super) fn room_in(
     if let Some(done) = latest_done_in(c, item)? {
         // left out by the person (§5) it is not gone into, so what was said there holds nothing
         let left_out = not_runs::left_out_in(c, item, cells, &key)?;
-        if !left_out && failed_at_in(c, item, &key, &done.id)? {
+        if !left_out && failed_at_in(c, item, &key, Some(&cell), &done.id)? {
             return Ok(Room::Failed);
         }
         if dones_failed_in(c, item, &seat)? >= TESTED_DONES_MAX {
@@ -406,17 +406,15 @@ pub(super) fn room_of_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Resul
     };
     let filed = w.tested.is_none() || latest_done_in(tx, &s.item)?.map(|d| d.id) == w.tested;
     // the other way round: one it goes past is run after all (afb95 on 2a331a2e4 L1)
-    if !w.over.is_empty() {
-        let out = not_runs::not_runs_in(tx, &s.item, &cells, !filed)?;
-        if !w.over.iter().all(|k| out.iter().any(|n| n.cell == *k)) {
-            return Ok(Enter::Stale);
-        }
+    let out = not_runs::not_runs_in(tx, &s.item, &cells, !filed)?;
+    if !w.over.iter().all(|k| out.iter().any(|n| n.cell == *k)) {
+        return Ok(Enter::Stale);
     }
-    let Some((key, seat)) = tested_at_in(tx, &s.item, &cells, &s.to_cell)? else {
+    let Some((key, _, seat)) = tested_at_in(tx, &s.item, &cells, &s.to_cell)? else {
         return Ok(Enter::Goes);
     };
     // left out since the step was planned (2.4.6 §5): its next cell is looked for again
-    if filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {
+    if out.iter().any(|n| n.cell == key) {
         return Ok(Enter::Stale);
     }
     let Some(seat) = seat else {
@@ -561,24 +559,35 @@ fn dones_failed_in(c: &Connection, item: &str, seat: &str) -> rusqlite::Result<i
     )
 }
 
-/// Whether the cell `key` of `item` was said `not_ok` on `done`, in whatever step it was entered.
-fn failed_at_in(c: &Connection, item: &str, key: &str, done: &str) -> rusqlite::Result<bool> {
+/// Whether the cell `key` of `item`, the person's `cell` (none: whichever was by that key), was
+/// said `not_ok` on `done`, in whatever step it was entered.
+fn failed_at_in(
+    c: &Connection,
+    item: &str,
+    key: &str,
+    cell: Option<&str>,
+    done: &str,
+) -> rusqlite::Result<bool> {
     c.query_row(
         "SELECT EXISTS(SELECT 1 FROM steps s
          JOIN cell_reports r ON r.step = s.id AND r.result = 'not_ok'
          JOIN report_dones d ON d.report = r.id AND d.done = ?3
-         WHERE s.item = ?1 AND s.to_cell = ?2)",
-        params![item, key, done],
+         WHERE s.item = ?1 AND s.to_cell = ?2 AND (?4 IS NULL OR r.cell = ?4))",
+        params![item, key, done, cell],
         |r| r.get(0),
     )
 }
 
 /// [`failed_at_in`] of the cell the step `step` entered.
 pub(super) fn failed_on_in(c: &Connection, step: &str, done: &str) -> rusqlite::Result<bool> {
-    Ok(match step_in(c, step)? {
-        Some(s) => failed_at_in(c, &s.item, &s.to_cell, done)?,
-        None => false,
-    })
+    let Some(s) = step_in(c, step)? else {
+        return Ok(false);
+    };
+    let cells = version_in(c, &s.ruleset, Some(s.ruleset_version))?
+        .and_then(|v| cells_of_json(&v.cells_json));
+    let cell = cells.and_then(|all| own_at(&all, &s.to_cell));
+    let cell = cell.as_ref().map(|(_, id, _)| id.as_str());
+    failed_at_in(c, &s.item, &s.to_cell, cell, done)
 }
 
 /// The done the step `step` was entered to test: the one the person's yes before it was about,
@@ -2086,10 +2095,17 @@ mod tests {
     fn what_was_said_of_a_cell_is_not_of_another_by_its_key() {
         let f = flow();
         let is = |cell: &str, came: &'static str| (cell.to_owned(), came);
+        f.edit("cc_note", TESTED);
         assert_eq!(f.name("t1", "i1", "seat_t"), "new");
         assert!(f.step("a1", "i1", None, "g"));
         assert_eq!(f.yes("i1", "a1", "b1"), "new");
         assert_eq!(f.report("r1", "i1", "b1", "seat_t", REPORT_OK), "new");
+        assert_eq!(f.name("t3", "i3", "seat_u"), "new");
+        assert!(f.step("c1", "i3", None, "g"));
+        assert_eq!(f.yes("i3", "c1", "c2"), "new");
+        assert_eq!(f.report("r3", "i3", "c2", "seat_u", "not_ok"), "new");
+        let room = || f.db.tester_room("i3", RULEBOOK_GENERAL, "try");
+        assert_eq!(room().expect("read"), Room::Failed, "precondition");
         assert_eq!(word(&f, "n1", "i2", of_done("d2"), true), "new");
         assert_eq!(word(&f, "n2", "i2", ahead("d2", 1), true), "new");
         let whys = || f.db.last_whys("i2", RULEBOOK_GENERAL).expect("read");
@@ -2123,7 +2139,9 @@ mod tests {
         assert!(came(&f, "i2").is_empty(), "reason: anothers_word");
         assert_eq!(said(), [0, 0], "reason: left_out_by_its_key");
         assert!(whys().is_empty(), "reason: anothers_why");
+        assert_eq!(room().expect("read"), Room::Free, "reason: anothers_no");
         swap(3);
+        assert_eq!(room().expect("read"), Room::Failed, "reason: its_no_lost");
         let after = (came(&f, "i1"), came(&f, "i2"), said(), whys());
         assert_eq!(after, before, "reason: its_own_lost");
     }

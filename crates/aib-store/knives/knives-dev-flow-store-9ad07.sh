@@ -111,8 +111,8 @@ ct '        Some(None) => worker.works == Works::Writer,' \
 ct '    if failed_on_in(c, &r.step, done)? {' '    if failed_on_in(c, &r.step, done)? && false {' \
    a_done_said_not_ok_is_never_said_ok
 # TSK16 a cell is entered again on the done it was said not ok on: the place is taken for good
-ct '        if !left_out && failed_at_in(c, item, &key, &done.id)? {' \
-   '        if !left_out && failed_at_in(c, item, &key, &done.id)? && false {' \
+ct '        if !left_out && failed_at_in(c, item, &key, Some(&cell), &done.id)? {' \
+   '        if !left_out && failed_at_in(c, item, &key, Some(&cell), &done.id)? && false {' \
    a_done_said_not_ok_is_never_said_ok
 # TSK17 no end to the dones said not ok
 ct '        if dones_failed_in(c, item, &seat)? >= TESTED_DONES_MAX {' \
@@ -316,8 +316,8 @@ cn '    let on = on.find(|(_, d)| latest.is_some() && *d == latest);' \
    '    let on = on.find(|(_, d)| latest.is_some() || *d == latest);' \
    what_came_of_a_cell_is_one_of_five
 # TNK7 (§5) a step planned before the word goes into the cell
-ct '    if filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {' \
-   '    if !filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {' \
+ct '    if out.iter().any(|n| n.cell == key) {' \
+   '    if out.iter().any(|n| n.cell == key && n.id.is_empty()) {' \
    no_step_goes_into_a_cell_left_out
 # TNK11 a word is kept on a cell that is the writer's by now
 cn '            if cell.and_then(|v| works_of(&v.body_json)) != Some(Works::Tester) {' \
@@ -330,9 +330,12 @@ cn '    custom_id_of(cells, key) == Some(custom)' \
 # TNK9 so is a report
 cn ' AND r.cell = ?3 ORDER BY r.rowid' ' AND (r.cell = ?3 OR 1 = 1) ORDER BY r.rowid' \
    what_was_said_of_a_cell_is_not_of_another_by_its_key
+# TNK12 one said not ok keeps the next cell given its key from being gone into
+ct ' AND (?4 IS NULL OR r.cell = ?4))' ' AND (?4 IS NULL OR r.cell != ?4 OR 1 = 1))' \
+   what_was_said_of_a_cell_is_not_of_another_by_its_key
 # TNK10 a step goes past a cell that is run after all
-ct '        if !w.over.iter().all(|k| out.iter().any(|n| n.cell == *k)) {' \
-   '        if !w.over.iter().all(|k| k.is_empty() || out.iter().all(|n| n.cell == *k)) {' \
+ct '    if !w.over.iter().all(|k| out.iter().any(|n| n.cell == *k)) {' \
+   '    if !w.over.iter().all(|k| k.is_empty() || out.iter().all(|n| n.cell == *k)) {' \
    no_step_goes_past_a_cell_that_is_run_after_all
 
 # FS20 (18992 1.1 完成 L1) any UNIQUE failure read as a taken event id (lib.rs)

@@ -800,6 +800,11 @@ nn '    let goes = match (handed && !held, b.undo) {' \
 nr crates/aibd/src/dev_flow_steps.rs '        Ok(if before && rb::is_own(&now.kind) {' \
    '        Ok(if before && now.key.is_empty() {' \
    one_held_on_its_way_past_a_cell_run_after_all_goes_into_it
+# DNK29 one kept out of its 自查 does
+nr crates/aibd/src/dev_flow_steps.rs \
+   '        let on = !again && (rb::is_own(&from_kind) || from_kind == REVIEW_SELF);' \
+   '        let on = !again && rb::is_own(&from_kind);' \
+   one_held_out_of_its_self_check_goes_into_a_cell_run_after_all
 # DNK15 the step does not say what it goes past, so nothing is read again where it is written
 nr crates/aibd/src/dev_flow_steps.rs '        let over = past.filter(|(_, c)| out(&c.key));' \
    '        let over = past.filter(|(_, c)| out(&c.key) && c.key.is_empty());' \
