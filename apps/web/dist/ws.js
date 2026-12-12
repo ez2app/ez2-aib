@@ -237,6 +237,11 @@
   // (聯絡人自己那列的 name;aibd 現在給 null ⇒「你」,四語)。冠款存本機、在佈景頁選;沒選 = 兩款輪播(純 CSS 只動透明度,減少動態 16 秒一步)
   const YOU_CROWN_KEY = 'aib.you.crown';
   function youCrown() { if (S.youCrown) return S.youCrown; let v = ''; try { v = localStorage.getItem(YOU_CROWN_KEY) || ''; } catch (e) {} return (S.youCrown = /^(king|queen|auto)$/.test(v) ? v : 'auto'); }
+  // 你的照片:側欄的頭像用。128×128 的 jpeg,只存在這個瀏覽器;存不下就這一頁有,回 false 讓側欄說
+  const YOU_PHOTO_KEY = 'aib.you.photo';
+  function youPhoto() { if (S.youPhoto === undefined) { try { S.youPhoto = localStorage.getItem(YOU_PHOTO_KEY) || ''; } catch (e) { S.youPhoto = ''; } } return S.youPhoto; }
+  function youPhotoSet(v) { S.youPhoto = String(v || ''); let kept = true; try { if (S.youPhoto) localStorage.setItem(YOU_PHOTO_KEY, S.youPhoto); else localStorage.removeItem(YOU_PHOTO_KEY); } catch (e) { kept = false; } railFeed(); return kept; }
+  function youCrownSet(v) { if (!/^(king|queen|auto)$/.test(v)) return; S.youCrown = v; try { localStorage.setItem(YOU_CROWN_KEY, v); } catch (e) { /* 這一頁有效 */ } }
   const YOU_K = '<svg class="crn crk" viewBox="0 0 32 22" aria-hidden="true"><path d="M4 17 L2.5 5.5 L9.5 10.5 L16 1.8 L22.5 10.5 L29.5 5.5 L28 17 Z"/><rect x="3.6" y="16.4" width="24.8" height="4.2" rx="1.4"/></svg>';
   const YOU_Q = '<svg class="crn crq" viewBox="0 0 32 22" aria-hidden="true"><path d="M3.5 19.5 Q16 14.6 28.5 19.5 L27.4 13.6 Q24.6 9.6 21.6 12.2 Q19.4 5.2 16 2.6 Q12.6 5.2 10.4 12.2 Q7.4 9.6 4.6 13.6 Z"/></svg>';
   function youBadge() { const nm = S.meName || uiW('you'); return `<span class="lg sm you" data-crown="${youCrown()}" tabindex="0" aria-label="${esc(nm)}">${YOU_K}${YOU_Q}<span class="tip">${esc(nm)}</span></span>`; }
@@ -14127,7 +14132,7 @@
   // 連不上 / 讀取出錯(主畫面寫在頂端橫幅,收著時看不到)
   const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');
   const railApi = () => { const r = typeof window !== 'undefined' ? window.aibRail : null; return r && typeof r.feed === 'function' && !r.dead() ? r : null; };
-  const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0), off: railOff(), tools: ['shot', 'pick', 'fav'].filter((k) => (k === 'shot' ? ctHas('screen_capture') : k === 'pick' ? 'EyeDropper' in window : true)), ask: railAsk(), news: String((updNew() || {}).latest || '') }; };
+  const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0), off: railOff(), tools: ['shot', 'pick', 'fav'].filter((k) => (k === 'shot' ? ctHas('screen_capture') : k === 'pick' ? 'EyeDropper' in window : true)), ask: railAsk(), news: String((updNew() || {}).latest || ''), me: { name: S.meName || '', crown: youCrown(), photo: youPhoto() } }; };
   // 小對話框:送到主畫面正在看的那個對話,走同一個 doSend;不是對話、有沒送的附件或回信(收著看不到)⇒ 不給送,說原因
   // 收件人只有這一份:框上的字、草稿的鍵、送出都用它。對象 = 收起那一刻主畫面上的那個對話(RL.mode);開席、再啟動做完時 S.mode 會自己換,舊畫面的輸入框還是原本那席 ⇒ 不給送
   function railTo() {
@@ -14772,7 +14777,7 @@
     { const b = x.closest('[data-cschip]'); if (b) { const w = S.cs.wish ? S.cs.wish.replace(/[、,，\s]+$/, '') + '、' : ''; S.cs.wish = (w + b.dataset.cschip).slice(0, 500); return render(); } }
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
     const rlo = x.closest('button[data-rail]'); if (rlo) return railClick(rlo);
-    const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }
+    const ycb = x.closest('button[data-youcrown]'); if (ycb) { youCrownSet(ycb.dataset.youcrown); return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
     if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }
     { const b = x.closest('[data-iccopy]'); if (b) { const u = b.dataset.iccopy; try { if (navigator.clipboard) navigator.clipboard.writeText(u); } catch (e) { /* 不能複製:字還在畫面上 */ } S.icCopied = u; return render(); } }
@@ -15838,7 +15843,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
   calmWake();
   window.addEventListener('click', (e) => { if (e.detail && Date.now() < RL.eat) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // 連點兩下還原:第二下不落到主畫面同位置的鈕
-  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave, send: railSend, draft: railDraft, enter2: enter2On }); }
+  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave, send: railSend, draft: railDraft, enter2: enter2On, crown: (v) => { youCrownSet(v); railFeed(); }, photo: youPhotoSet }); }
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,

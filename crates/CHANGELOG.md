@@ -9,6 +9,9 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   shrinks to a small ball; the ball opens the sidebar, the sidebar gives the full page back. The seats,
   the event stream and the notices go on as before. Its settings are kept by aibd in `<data>/rail.json`
   (acts `rail_status`, `rail_set`, the built-in page only).
+- Page: the glass sidebar shows your picture with the owner's crown (king, queen, or the two in turn
+  until you choose) and how many seats are online. The photo is cut to 128x128 and kept in this browser
+  only; nothing is uploaded.
 - Page: the glass sidebar has a small ask box (sends to the conversation open on the page and says who
   gets it; if the page moved to another seat meanwhile, nothing is sent; Enter works as on the page),
   screenshot / colour / favourites, a card when a new version is there, and can be dragged to any side of
