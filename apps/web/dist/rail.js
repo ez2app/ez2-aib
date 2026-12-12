@@ -5,10 +5,10 @@
 'use strict';
 (function () {
   const W = {
-    'zh-TW': { nav: 'AIB 側欄', orb: '展開 AIB 側欄', full: '還原全畫面', orbNow: '縮成圓球', open: '展開側欄', close: '收起側欄', pinned: '釘選', work: '工作', decide: '等你決定', seats: '席', shared: '共同對話', inbox: '待審信件', hosts: '主機', online: '{n} 席在線', none: '現在沒有', pin: '釘選', unpin: '取消釘選', set: '側欄設定', idle: '閒置多久縮成圓球', off: '不縮', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機時頁面多久讀一次', s0: '照常', waiting: '{n} 件等你決定' },
-    en: { nav: 'AIB sidebar', orb: 'Open the AIB sidebar', full: 'Back to full screen', orbNow: 'Shrink to a ball', open: 'Expand sidebar', close: 'Collapse sidebar', pinned: 'Pinned', work: 'Work', decide: 'Waiting for you', seats: 'Seats', shared: 'Shared chat', inbox: 'Inbox', hosts: 'Hosts', online: 'Seats online: {n}', none: 'Nothing now', pin: 'Pin', unpin: 'Unpin', set: 'Sidebar settings', idle: 'Shrink to a ball after', off: 'Never', min: '{n} min', dock: 'Position', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', slow: 'How often the page reads while shrunk', s0: 'As usual', waiting: '{n} waiting for you' },
-    ja: { nav: 'AIB サイドバー', orb: 'AIB サイドバーを開く', full: '全画面に戻す', orbNow: '小さな玉にする', open: 'サイドバーを広げる', close: 'サイドバーをたたむ', pinned: 'ピン留め', work: '作業', decide: 'あなたの決定待ち', seats: '席', shared: '共有チャット', inbox: '受信箱', hosts: 'ホスト', online: '{n} 席オンライン', none: '今はありません', pin: 'ピン留めする', unpin: 'ピン留めを外す', set: 'サイドバーの設定', idle: '小さな玉になるまでの時間', off: 'しない', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機中にページが読む間隔', s0: '通常どおり', waiting: '決定待ち {n} 件' },
-    ko: { nav: 'AIB 사이드바', orb: 'AIB 사이드바 열기', full: '전체 화면으로 돌아가기', orbNow: '작은 공으로 줄이기', open: '사이드바 펼치기', close: '사이드바 접기', pinned: '고정됨', work: '작업', decide: '결정을 기다림', seats: '좌석', shared: '공동 대화', inbox: '수신함', hosts: '호스트', online: '{n}석 온라인', none: '지금은 없음', pin: '고정', unpin: '고정 해제', set: '사이드바 설정', idle: '작은 공으로 줄어드는 시간', off: '안 함', min: '{n}분', dock: '위치', left: '왼쪽', right: '오른쪽', top: '위', bottom: '아래', slow: '대기 중 페이지가 읽는 간격', s0: '평소대로', waiting: '결정 대기 {n}건' },
+    'zh-TW': { nav: 'AIB 側欄', orb: '展開 AIB 側欄', full: '還原全畫面', orbNow: '縮成圓球', open: '展開側欄', close: '收起側欄', pinned: '釘選', work: '工作', decide: '等你決定', seats: '席', shared: '共同對話', inbox: '待審信件', hosts: '主機', online: '{n} 席在線', none: '現在沒有', pin: '釘選', unpin: '取消釘選', set: '側欄設定', idle: '閒置多久縮成圓球', off: '不縮', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機時頁面多久讀一次(有新事件照樣馬上更新)', lost: '連不上 AIB,數字可能是舊的', busy: '先把開著的視窗或確認處理完,再縮成圓球', s0: '照常', waiting: '{n} 件等你決定' },
+    en: { nav: 'AIB sidebar', orb: 'Open the AIB sidebar', full: 'Back to full screen', orbNow: 'Shrink to a ball', open: 'Expand sidebar', close: 'Collapse sidebar', pinned: 'Pinned', work: 'Work', decide: 'Waiting for you', seats: 'Seats', shared: 'Shared chat', inbox: 'Inbox', hosts: 'Hosts', online: 'Seats online: {n}', none: 'Nothing now', pin: 'Pin', unpin: 'Unpin', set: 'Sidebar settings', idle: 'Shrink to a ball after', off: 'Never', min: '{n} min', dock: 'Position', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', slow: 'How often the page reads while shrunk (new events still show at once)', lost: 'AIB cannot be reached; the numbers may be old', busy: 'Finish or close what is open first, then shrink', s0: 'As usual', waiting: '{n} waiting for you' },
+    ja: { nav: 'AIB サイドバー', orb: 'AIB サイドバーを開く', full: '全画面に戻す', orbNow: '小さな玉にする', open: 'サイドバーを広げる', close: 'サイドバーをたたむ', pinned: 'ピン留め', work: '作業', decide: 'あなたの決定待ち', seats: '席', shared: '共有チャット', inbox: '受信箱', hosts: 'ホスト', online: '{n} 席オンライン', none: '今はありません', pin: 'ピン留めする', unpin: 'ピン留めを外す', set: 'サイドバーの設定', idle: '小さな玉になるまでの時間', off: 'しない', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機中にページが読む間隔(新しい出来事はすぐ反映)', lost: 'AIB に接続できません。数字は古い可能性があります', busy: '開いている画面や確認を先に終えてから縮めてください', s0: '通常どおり', waiting: '決定待ち {n} 件' },
+    ko: { nav: 'AIB 사이드바', orb: 'AIB 사이드바 열기', full: '전체 화면으로 돌아가기', orbNow: '작은 공으로 줄이기', open: '사이드바 펼치기', close: '사이드바 접기', pinned: '고정됨', work: '작업', decide: '결정을 기다림', seats: '좌석', shared: '공동 대화', inbox: '수신함', hosts: '호스트', online: '{n}석 온라인', none: '지금은 없음', pin: '고정', unpin: '고정 해제', set: '사이드바 설정', idle: '작은 공으로 줄어드는 시간', off: '안 함', min: '{n}분', dock: '위치', left: '왼쪽', right: '오른쪽', top: '위', bottom: '아래', slow: '대기 중 페이지가 읽는 간격(새 이벤트는 바로 반영)', lost: 'AIB에 연결할 수 없습니다. 숫자가 오래되었을 수 있습니다', busy: '열려 있는 창이나 확인을 먼저 마친 뒤 줄이세요', s0: '평소대로', waiting: '결정 대기 {n}건' },
   };
   const IC = {
     decide: 'M5 21V4m0 0h11l-2 4 2 4H5', seats: 'M5.8 8a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M15.1 9a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M16 14.6c2.6.1 4.4 2 5 5',
@@ -20,7 +20,7 @@
   const C = { idle: [0, 1, 3, 5, 10], slow: [0, 1, 5], dock: ['left', 'right', 'top', 'bottom'] };
   const P = { idle: 3, slow: 0, dock: 'left', open: true, kids: true, pins: ['decide'], orb: null };
   let home = P.dock; // 選定的位置;橫放時沒地方放設定,開著設定的那一下暫時靠左
-  let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0 }, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
+  let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0, off: false }, ready = false, noteT = 0, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
   const $ = (q) => root.querySelector(q);
   const lang = () => { const l = H && H.lang ? H.lang() : ''; return W[l] ? l : 'en'; };
   const w = (k, n) => String(W[lang()][k]).replace('{n}', n === undefined ? '' : String(n));
@@ -46,12 +46,14 @@
   const FRAME = `<link rel="stylesheet" href="rail.css"><div class="bg" aria-hidden="true"><svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="g0" cx="72%" cy="18%" r="85%"><stop class="b0" offset="0"/><stop class="b1" offset=".45"/><stop class="b2" offset="1"/></radialGradient><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop class="c0" offset="0"/><stop class="c1" offset=".5"/><stop class="c2" offset="1"/></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop class="d0" offset="0"/><stop class="d1" offset="1"/></linearGradient><filter id="soft"><feGaussianBlur stdDeviation="6"/></filter></defs><rect width="1600" height="1000" fill="url(#g0)"/><path d="M-50,330 C300,180 640,420 980,330 S1500,140 1700,220 L1700,-50 L-50,-50Z" fill="url(#g1)" opacity=".55"/><path d="M-50,610 C320,420 760,760 1120,560 S1520,380 1700,430 L1700,1100 L-50,1100Z" fill="url(#g2)"/><path class="ln" d="M-50,610 C320,420 760,760 1120,560 S1520,380 1700,430" stroke-width="2.2" opacity=".85"/><path class="ln" d="M-50,640 C320,450 760,790 1120,590 S1520,410 1700,460" stroke-width="18" opacity=".06" filter="url(#soft)"/><path class="ln" d="M-50,330 C300,180 640,420 980,330 S1500,140 1700,220" stroke-width="1.4" opacity=".5"/></svg></div>
 <nav class="rail" data-dock="left"><div class="drop"></div><svg class="halo" aria-hidden="true"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".4" stop-color="#b9a8ff"/><stop offset=".7" stop-color="#9ff0d8"/><stop offset="1" stop-color="#ffd6ec"/></linearGradient><filter id="hb" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs><path id="halop" stroke="url(#hg)" filter="url(#hb)"/></svg>
 <div class="shape"><div class="glass"></div><canvas class="aurora" width="36" height="96"></canvas><div class="sheen"></div></div><svg class="rim" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="#ffd9ec" stop-opacity=".55"/><stop offset=".6" stop-color="#cfe3ff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient></defs><path id="rimp" fill="none" stroke="url(#rg)" stroke-width="1.2"/><path id="rimi" fill="none" stroke-width="1"/></svg>
-<div class="in"><div class="row head"><span class="logo"><b class="glassword">AIB</b></span></div></div></nav>
-<button type="button" class="orb"><span class="oi"><span class="glow"></span><span class="ball"><b>AIB</b></span><i class="dot" hidden></i></span></button><div class="sr" role="status"></div>`;
+<div class="in"><div class="row head"><span class="logo"><b class="glassword">AIB</b></span></div><div class="msg" hidden></div></div></nav>
+<button type="button" class="orb"><span class="oi"><span class="glow"></span><span class="ball"><b>AIB</b></span><i class="dot" hidden></i><i class="lost" hidden>!</i></span></button><div class="sr" role="status"></div>`;
+  // 宿主自己的擺法寫成行內 !important:用戶樣式(user.css)蓋不掉,rail.css 還沒載到也不會露出沒樣式的側欄
+  function show(on) { for (const [k, v] of [['display', on ? 'block' : 'none'], ['visibility', 'visible'], ['opacity', '1'], ['position', 'fixed'], ['inset', '0'], ['width', 'auto'], ['height', 'auto'], ['transform', 'none'], ['clip-path', 'none'], ['pointer-events', 'auto'], ['z-index', '900']]) host.style.setProperty(k, v, 'important'); }
   function build() {
     host = document.createElement('div'); host.id = 'aibrail'; host.dataset.state = 'full';
     root = host.attachShadow({ mode: 'open' }); root.innerHTML = FRAME;
-    const css = $('link'); css.addEventListener('load', () => { cssOk = true; }); css.addEventListener('error', () => fail(new Error('rail.css')));
+    show(false); const css = $('link'); css.addEventListener('load', () => { cssOk = true; }); css.addEventListener('error', () => fail(new Error('rail.css')));
     const box = $('.in'), fold = mk('button', 'fold', [icon('fold')]); fold.dataset.k = 'fold'; $('.head').append(fold);
     const sec = (id) => { const d = mk('div', 'sec', [mk('span', 'lbl')]); d.dataset.sec = id; return d; };
     const full = row('full', 'full'), zone = (id) => { const z = mk('div', 'zone'); z.dataset.zone = id; return z; };
@@ -111,14 +113,19 @@
       for (const s of D.seats) { const b = mk('button', 'kid', [mk('i'), mk('span')]); b.lastChild.textContent = s.name; b.title = s.name; b.dataset.seat = s.id; L.append(b); }
       if (!D.seats.length) { const n = mk('div', 'none'); n.textContent = w('none'); L.append(n); }
     }
+    host.classList.toggle('off', D.off); const lost = $('.orb .lost'); if (lost.hidden !== !D.off) { lost.hidden = !D.off; draws++; } tell();
     const dot = $('.orb .dot'); if (dot.hidden !== !D.decide) { dot.hidden = !D.decide; draws++; }
-    name($('.orb'), w('orb') + (D.decide ? ' · ' + w('waiting', D.decide) : ''));
+    name($('.orb'), w('orb') + (D.off ? ' · ' + w('lost') : '') + (D.decide ? ' · ' + w('waiting', D.decide) : ''));
   }
+  // 側欄裡那一行字:連不上優先;存不進去之類的說 12 秒
+  let noteS = '';
+  function tell() { const m = $('.msg'), t = D.off ? w('lost') : noteS; put(m, t); if (m.hidden !== !t) { m.hidden = !t; draws++; shapeIt(); } }
+  function note(t) { if (!root) return; noteS = String(t || '').slice(0, 200); clearTimeout(noteT); noteT = noteS ? setTimeout(safe(() => { noteS = ''; tell(); }), 12000) : 0; tell(); }
   const num = (v) => Math.max(0, Math.min(9999, Math.floor(Number(v) || 0)));
   function feed(x) {
-    const n = { seats: (Array.isArray(x && x.seats) ? x.seats : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 80) })), decide: num(x && x.decide), inbox: num(x && x.inbox) };
-    const more = n.decide > D.decide; if (JSON.stringify(n) === JSON.stringify(D)) return; D = n;
-    if (state !== 'full') { paintData(); if (more) put($('.sr'), w('waiting', D.decide)); }
+    const n = { seats: (Array.isArray(x && x.seats) ? x.seats : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 80) })), decide: num(x && x.decide), inbox: num(x && x.inbox), off: !!(x && x.off) };
+    const more = n.decide > D.decide, cut = n.off && !D.off; if (JSON.stringify(n) === JSON.stringify(D)) return; D = n;
+    if (state !== 'full') { paintData(); if (cut) put($('.sr'), w('lost')); else if (more) put($('.sr'), w('waiting', D.decide)); }
   }
 
   // ---------- 形狀(樣稿 r16:上下圓角 28、左右中段往內彎 20)----------
@@ -152,7 +159,7 @@
   function go(s, byHand) {
     if (dead || !host || s === state) return false;
     if (state === 'full' && (!cssOk || H.held(!!byHand))) return false; // 樣式沒載到就不收主畫面;正在打字、對話框開著、配對中也不收
-    state = s; host.dataset.state = s; $('.orb').classList.toggle('show', s === 'orb');
+    state = s; host.dataset.state = s; show(s !== 'full'); $('.orb').classList.toggle('show', s === 'orb');
     if (s !== 'full') { words(); paintData(); }
     H.onState(s);
     if (s === 'orb') { $('.set').classList.remove('on'); P.dock = home; placeOrb(); $('.orb').focus({ preventScroll: true }); }
@@ -161,7 +168,7 @@
   }
   // 閒置:只記最後一次動作的時間,一支計時器睡到該看的那一刻(圓球時沒有計時器)
   function arm() {
-    clearTimeout(idleT); idleT = 0; if (dead || !P.idle || state === 'orb') return;
+    clearTimeout(idleT); idleT = 0; if (dead || !ready || !P.idle || state === 'orb') return;
     idleT = setTimeout(safe(() => { if (Date.now() - seenAt < P.idle * 60000 - 50) return arm(); if (state === 'rail') { go('orb'); return undefined; } if (!go('orb')) { seenAt = Date.now() - P.idle * 60000 + 30000; arm(); } return undefined; }), Math.max(1000, seenAt + P.idle * 60000 - Date.now()));
   }
   function set(id, v) {
@@ -172,6 +179,7 @@
   // aibd 給的設定;形狀不對的那一項不動(判斷在 aibd,這裡只擋會讓畫面壞掉的)
   function config(r) {
     if (!r || typeof r !== 'object' || !root) return;
+    if (!ready) { ready = true; seenAt = Date.now(); } // 設定讀到才開始算閒置:選「不縮」的人不會先被縮
     for (const k of ['idle', 'slow', 'dock']) if (C[k].includes(r[k])) P[k] = r[k];
     for (const k of ['open', 'kids']) if (typeof r[k] === 'boolean') P[k] = r[k];
     if (Array.isArray(r.pins)) P.pins = r.pins.filter((k) => KINDS.includes(k));
@@ -201,6 +209,8 @@
     const L = [...root.querySelectorAll('.rail button')].filter((b) => b.offsetWidth && !b.hidden), i = L.indexOf(root.activeElement); if (i < 0) return;
     e.preventDefault(); L[(i + d + L.length) % L.length].focus();
   }
+  // 現在佔的那一塊(通知堆要避開)
+  function box() { if (!root || state === 'full') return null; const b = $(state === 'orb' ? '.orb' : '.rail').getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; }
   // ---------- 圓球:可拖;放開記比例位置(換螢幕大小仍在畫面裡)----------
   function placeOrb(x, y) {
     const vw = innerWidth, vh = innerHeight, at = x === undefined ? (P.orb ? { x: P.orb[0] / 1000 * vw, y: P.orb[1] / 1000 * vh } : { x: P.dock === 'right' ? vw - 44 : P.dock === 'left' ? 44 : vw / 2, y: P.dock === 'top' ? 44 : P.dock === 'bottom' ? vh - 44 : vh / 2 }) : { x, y };
@@ -219,5 +229,5 @@
     for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) addEventListener(t, () => { seenAt = Date.now(); }, { passive: true, capture: true });
     document.addEventListener('visibilitychange', safe(beat)); arm();
   }
-  window.aibRail = { init: safe(init), feed: safe(feed), config: safe(config), go: safe(go), set: safe(set), get: () => ({ idle: P.idle, slow: P.slow }), word: w, mins: C.idle, slows: C.slow, state: () => state, dead: () => dead, slowMs: () => (state === 'full' ? 0 : P.slow * 60000), draws: () => draws, words: W, path: shapePath };
+  window.aibRail = { init: safe(init), feed: safe(feed), config: safe(config), note: safe(note), box: safe(box), go: safe(go), set: safe(set), get: () => ({ idle: P.idle, slow: P.slow }), word: w, mins: C.idle, slows: C.slow, state: () => state, dead: () => dead, slowMs: () => (state === 'full' ? 0 : P.slow * 60000), draws: () => draws, words: W, path: shapePath };
 })();

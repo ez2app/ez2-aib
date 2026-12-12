@@ -4,7 +4,8 @@
 # RL1-RL8 the sidebar's own side (idle, ball with no timer, busy page kept, errors give the page back),
 # RL9-RL17 the main page's side (nothing painted while shrunk, painted once on restore, pairing never hidden,
 # slower reads only when chosen), RL18 the home page loads it, RL19-RL20 the settings are read from aibd. All turn
-# the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
+# the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red. RL21-RL30: the settings are waited
+# for, confirmations and the countdown are never covered, no unseen sending, a lost AIB shows on the ball.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
@@ -12,7 +13,7 @@ k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # RL1 the ball keeps a timer running (red on rail_orb_has_timer)
-k apps/web/dist/rail.js "if (dead || !P.idle || state === 'orb') return;" "if (dead || !P.idle) return;"
+k apps/web/dist/rail.js "if (dead || !ready || !P.idle || state === 'orb') return;" "if (dead || !ready || !P.idle) return;"
 # RL2 activity does not start the wait again (red on rail_activity_ignored)
 k apps/web/dist/rail.js "if (Date.now() - seenAt < P.idle * 60000 - 50) return arm();" ""
 # RL3 the sidebar shrinks a busy page (red on rail_held_ignored)
@@ -32,7 +33,7 @@ k apps/web/dist/ws.js "    RL.dirty = true; railFeed(); return RL.on;" "    RL.d
 # RL10 render does not ask (red on rail_render_not_wired)
 k apps/web/dist/ws.js "    if (railHold()) return; //" "    //"
 # RL11 the page is not painted on restore (red on rail_restore_not_painted)
-k apps/web/dist/ws.js "    if (was) { RL.dirty = false; render(); tick();" "    if (was) { RL.dirty = false; tick();"
+k apps/web/dist/ws.js "b.style.top = b.style.bottom = ''; render(); tick();" "b.style.top = b.style.bottom = ''; tick();"
 # RL12 the pairing screen stays hidden (red on rail_hides_pairing)
 k apps/web/dist/ws.js "    if (S.pair) { r.go('full'); return true; }" ""
 # RL13 the page stays hidden after the sidebar is gone (red on rail_gone_page_hidden)
@@ -40,14 +41,34 @@ k apps/web/dist/ws.js "const r = railApi(); if (!r) { railState('full'); return 
 # RL14 a page with a letter half written shrinks by itself (red on rail_takes_draft)
 k apps/web/dist/ws.js " || (i && i.value.trim()));" ");"
 # RL15 an open dialog is hidden (red on rail_takes_dialog)
-k apps/web/dist/ws.js " || S.sending || document.querySelector('dialog[open],#gtour')) return true;" " || S.sending) return true;"
+k apps/web/dist/ws.js " || S.sending || document.querySelector(RL_KEEP)) return true;" " || S.sending) return true;"
 # RL16 reads are slowed though the person is looking at the page (red on rail_slow_on_full)
-k apps/web/dist/ws.js "function railSlow(k) { if (!RL.on) return false;" "function railSlow(k) {"
+k apps/web/dist/ws.js "if (!RL.on || (PUSH.up === true && !S.live)) return false;" "if (PUSH.up === true && !S.live) return false;"
 # RL17 one language misses a word (red on rail_words)
 k apps/web/dist/rail.js "full: '全画面に戻す', " ""
 # RL18 the sidebar is not loaded by the home page (red on rail_not_loaded)
 k apps/web/dist/index.html '<script src="rail.js" defer></script>' ''
-# RL19 the settings aibd keeps are never read (red on rail_settings_not_wired)
-k apps/web/dist/ws.js "      if (typeof railLoad === 'function') railLoad();" ""
-# RL20 a setting that was not kept is not told (red on rail_save_failed_silent)
-k apps/web/dist/ws.js ".catch((e) => { say(errText(e), 'err'); railLoad(true); });" ".catch(() => {});"
+# RL19 the settings wait for an event that may never come (red on rail_settings_need_event)
+k apps/web/dist/ws.js "if (typeof railLoad === 'function') queueMicrotask(railLoad); " ""
+# RL20 a setting that was not kept is not told in the sidebar (red on rail_save_failed_silent)
+k apps/web/dist/ws.js " if (r) r.note(t); railLoad(true); });" " railLoad(true); });"
+# RL21 the page shrinks before the settings are read: "never" is shrunk too (red on rail_shrinks_before_settings)
+k apps/web/dist/rail.js "if (dead || !ready || !P.idle || state === 'orb') return;" "if (dead || !P.idle || state === 'orb') return;"
+# RL22 the page shrinks over an open "end AIB" warning or a question in the page (red on rail_hides_confirm)
+k apps/web/dist/ws.js "'dialog[open],#gtour,[role=\"alertdialog\"]," "'dialog[open],#gtour,"
+# RL23 the countdown and its cancel button are under the sidebar (red on rail_hides_countdown)
+k apps/web/dist/ws.css "html.railstby .nst{z-index:901}" "html.railstby .nst{z-index:899}"
+# RL24 the countdown sits on the ball (red on rail_hides_countdown)
+k apps/web/dist/ws.js "const [x, y] = spots.find(free) || spots[0];" "const [x, y] = spots[0];"
+# RL25 a ready-made line goes to a seat nobody can see (red on rail_key_sends_unseen)
+k apps/web/dist/ws.js "    if (RL.on) return; // 收著時看不到是哪一席" "    // 收著時看不到是哪一席"
+# RL26 AIB cannot be reached and the ball looks fine (red on rail_lost_not_shown)
+k apps/web/dist/rail.js "off: !!(x && x.off) };" "off: false };"
+# RL27 the page does not say AIB cannot be reached (red on rail_lost_not_fed)
+k apps/web/dist/ws.js "const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');" "const railOff = () => false;"
+# RL28 the user's style can hide the ball while the page is hidden (red on rail_host_style)
+k apps/web/dist/rail.js "host.style.setProperty(k, v, 'important');" "host.style.setProperty(k, v);"
+# RL29 the second click of a double click lands on the page (red on rail_second_click)
+k apps/web/dist/ws.js "if (e.detail && Date.now() < RL.eat) {" "if (false) {"
+# RL30 slowed reads go on when the stream is cut, so a lost AIB is seen minutes late (red on rail_slow_hides_lost)
+k apps/web/dist/ws.js "if (!RL.on || (PUSH.up === true && !S.live)) return false;" "if (!RL.on) return false;"

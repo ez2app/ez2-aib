@@ -1,7 +1,6 @@
 /* 側欄(彎曲毛玻璃)+ 待機圓球。只在 rail.js 的 shadow root 裡載入:短類名不會碰到 ws.css,ws.css 也碰不到這裡。
    樣式照定稿樣稿 r16;待機的底、設定、還原全畫面是這裡加的。頁面 CSP 是 style-src 'self':動態值一律由 rail.js 用 CSSOM 設。 */
-:host{position:fixed;inset:0;z-index:900;display:block;color:var(--ink);font:500 14px/1.45 "SF Pro Text","Segoe UI",-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;-webkit-font-smoothing:antialiased}
-:host([data-state="full"]){display:none}
+:host{color:var(--ink);font:500 14px/1.45 "SF Pro Text","Segoe UI",-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;-webkit-font-smoothing:antialiased}
 :host{ --ink:rgb(var(--ink-rgb));--ink2:rgba(var(--ink-rgb),.72);--ink3:rgba(var(--ink-rgb),.46); --hair:rgba(var(--gl),.16);--tile:rgba(var(--gl),.07);--tileb:rgba(var(--gl),.16); --ease:cubic-bezier(.2,.8,.2,1); --w-closed:84px;--w-open:288px;}
 *{box-sizing:border-box}
 .bg svg{width:100%;height:100%;display:block}
@@ -116,6 +115,12 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radi
 .set b{flex:0 0 100%;font-weight:600}
 .set button{padding:3px 9px;border-radius:999px;border:1px solid rgba(var(--gl),.22);background:rgba(var(--gl),.06)}
 .set button[aria-pressed="true"]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);color:var(--hi)}
+.msg{display:none;margin:0 var(--ci,0px) 8px;padding:8px 10px;border-radius:12px;background:rgba(255,159,67,.16);border:1px solid rgba(255,159,67,.5);color:var(--hi);font-size:12px;line-height:1.4}
+.rail.open .msg:not([hidden]){display:block}
+.orb .lost{position:absolute;right:-3px;bottom:-3px;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;background:#ff9f43;color:#1b1206;font:800 11px/1 -apple-system,"Segoe UI",sans-serif;box-shadow:0 0 0 2px rgba(20,20,24,.85)}
+.orb .lost[hidden]{display:none}
+:host(.off) .orb .ball{filter:grayscale(1) brightness(.8)}:host(.off) .orb .glow{display:none}
+:host(.off) .kid i{background:var(--ink3)}:host(.off) .badge,:host(.off) .pip,:host(.off) .orb .dot{filter:grayscale(1)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* 停繪:ws.js 的 html.calm(閒 60 秒 / 失焦 / 分頁藏起)由 rail.js 帶到 :host */
 :host(.calm) *{animation-play-state:paused!important}

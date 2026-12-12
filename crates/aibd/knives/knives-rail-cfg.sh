@@ -15,22 +15,12 @@ kl crates/aibd/src/rail_cfg.rs 'v.as_u64().filter(|n| IDLE.contains(n))?' 'v.as_
 # RC2 a setting it does not know is passed over, not refused (red on odd_taken)
 kl crates/aibd/src/rail_cfg.rs '            _ => return None,' '            _ => {}' rail_cfg::tests::only_the_choices_are_taken
 # RC3 the settings not in the body go back to the default (red on other_field_lost)
-kl crates/aibd/src/rail_cfg.rs '    let mut r = read(data);
-    for (k, v) in &o {' '    let mut r = Rail::default();
-    for (k, v) in &o {' rail_cfg::tests::kept_over_a_restart_and_the_rest_stays
+kl crates/aibd/src/rail_cfg.rs '    let mut r = read(data);' '    let mut r = Rail { idle: read(data).idle, ..Rail::default() };' rail_cfg::tests::kept_over_a_restart_and_the_rest_stays
 # RC4 a file that is not this one is taken (red on foreign_taken)
 kl crates/aibd/src/rail_cfg.rs '.filter(|v| v["schema"] == SCHEMA)' '.filter(|v| v["schema"] != "")' rail_cfg::tests::an_odd_file_is_the_default
 # RC5 a file of any size is read (red on large_read)
 kl crates/aibd/src/rail_cfg.rs 'm.is_file() && m.len() <= 4096' 'm.is_file()' rail_cfg::tests::an_odd_file_is_the_default
-# RC6 a seat's token sets the sidebar or gets another answer than page_only (red on seat_changed_the_sidebar or its body)
+# RC6 a seat's token sets the sidebar or gets another answer than page_only (red on seat_not_told_page_only: the gate after it answers 403 in other words)
 kt crates/aibd/src/seat_input.rs '            if crate::rail_cfg::is_act(&body) {' '            if crate::rail_cfg::is_act(&body) && body.is_null() {'
 # RC7 a user folder page sets it (red on user_page_changed_the_sidebar)
-kt crates/aibd/src/seat_input.rs '            if held_as_user_page(&page).await {
-                return refuse(
-                    StatusCode::FORBIDDEN,
-                    "page_only",
-                    "the sidebar is' '            if held_as_user_page(&page).await && body.is_null() {
-                return refuse(
-                    StatusCode::FORBIDDEN,
-                    "page_only",
-                    "the sidebar is'
+kt crates/aibd/src/seat_input.rs '            if user_page {' '            if user_page && body.is_null() {'

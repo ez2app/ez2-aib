@@ -28,7 +28,11 @@ async fn only_the_built_in_page_changes_the_sidebar() {
     for b in [SET, STATUS] {
         let r = act(tok.clone(), b).await;
         assert_eq!(r.code, 403, "reason: seat_changed_the_sidebar {}", r.body);
-        assert!(r.body.contains("page_only"), "{}", r.body);
+        assert!(
+            r.body.contains("page_only"),
+            "reason: seat_not_told_page_only {}",
+            r.body
+        );
         let r = act(user.clone(), b).await;
         assert_eq!(
             r.code, 403,
