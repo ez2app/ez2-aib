@@ -168,6 +168,19 @@ pub fn find_expected(failed: &[String], expect: &str) -> Hit {
     }
 }
 
+/// Where each test went red and why: every `panicked at` line with the line after it (the
+/// assertion's message), cut to 300 characters, as receipts print them under a bite
+/// (afb95 N1 on the onekey receipt, 12-12). `None` when the panic is the last line.
+pub fn panic_lines(out: &str) -> Vec<(String, Option<String>)> {
+    let cut = |s: &str| s.trim().chars().take(300).collect::<String>();
+    let ls: Vec<&str> = out.lines().collect();
+    ls.iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains("panicked at "))
+        .map(|(i, l)| (cut(l), ls.get(i + 1).map(|n| cut(n))))
+        .collect()
+}
+
 /// The knifed code did not build (so nothing was tested).
 pub fn build_failed(out: &str) -> bool {
     if out.contains("could not compile") || out.contains("error: linking") {
@@ -195,6 +208,30 @@ fn has_lnk_code(out: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_panic_is_read_with_its_reason() {
+        let out = "running 2 tests\n\
+thread 'm::a' (81) panicked at src/m.rs:10:9:\n\
+assertion `left == right` failed: undo_min_2\n\
+other\n\
+thread 'm::b' (82) panicked at src/m.rs:20:5:";
+        let p = panic_lines(out);
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0].0, "thread 'm::a' (81) panicked at src/m.rs:10:9:");
+        assert_eq!(
+            p[0].1.as_deref(),
+            Some("assertion `left == right` failed: undo_min_2")
+        );
+        // the last line has nothing after it
+        assert_eq!(p[1].1, None);
+        assert!(panic_lines("test m::x ... FAILED\n").is_empty());
+        // cut at 300 characters, counted in characters (not bytes)
+        let long = format!("x panicked at {}\n{}", "é".repeat(400), "r".repeat(400));
+        let q = panic_lines(&long);
+        assert_eq!(q[0].0.chars().count(), 300);
+        assert_eq!(q[0].1.as_ref().map(|r| r.len()), Some(300));
+    }
 
     const CARGO: &str = "running 3 tests\n\
 test job::tests::a ... ok\n\
