@@ -333,7 +333,12 @@ fn os_if<'a>(t: &'a str, os: &str) -> Option<(bool, &'a str)> {
 }
 
 /// Commands that run no knife, passed over when the line is one command ([`one_command`]).
-const PASSED_OVER: [&str; 6] = ["set ", "umask ", "export ", "echo ", "printf ", "exit "];
+/// An `export` is not one of them: what it sets would not reach the knives here.
+const PASSED_OVER: [&str; 4] = ["set ", "echo ", "printf ", "exit "];
+
+/// The umask every knife file sets, and `aib-knife` itself ([`aib_sys::run_group::umask_022`]);
+/// another one is flagged.
+const UMASK: &str = "umask 022";
 
 /// Whether `t` starts with the shell word `w`.
 fn first_word(t: &str, w: &str) -> bool {
@@ -348,6 +353,7 @@ fn is_benign_boilerplate(line: &str) -> bool {
         || ROOT_CD.contains(&t)
         || t.starts_with('#')
         || miss_end(t)
+        || t.split('#').next().is_some_and(|c| c.trim_end() == UMASK)
         || t == "fi"
         || t == "}"
         || (one_command(t)
@@ -860,6 +866,14 @@ ez a.rs 'x' 'z' t ''
         }
     }
 
+    /// aeb5c 12-12 L4: what this program does not do itself is said, not passed over.
+    #[test]
+    fn another_umask_and_an_export_are_flagged() {
+        for line in ["umask 077", "umask 022 && true", "export A=1", "export A"] {
+            assert_eq!(parse_sh(line).len(), 1, "passed_over {line}");
+        }
+    }
+
     /// afb95 12-12 L3: nothing else on a line that is passed over.
     #[test]
     fn a_line_passed_over_holds_one_command() {
@@ -871,6 +885,7 @@ ez a.rs 'x' 'z' t ''
             "echo 'a; b | c' \"d & $e\" >&2 # and; more",
             "exit 0",
             "X=1",
+            "umask 022  # S88: as GitHub's",
         ] {
             assert_eq!(parse_sh(ok), Vec::new(), "flagged {ok}");
         }
@@ -882,6 +897,7 @@ ez a.rs 'x' 'z' t ''
                 r#"; echo "" >&2; exit 1; fi"#,
             ),
             ("set -e; ", ""),
+            ("umask 022; ", ""),
             ("echo a && ", ""),
             ("echo \"$(", ")\""),
             ("exit 0 || ", ""),

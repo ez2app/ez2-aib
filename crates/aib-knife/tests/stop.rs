@@ -90,6 +90,20 @@ mod unix {
         }
     }
 
+    /// aeb5c 12-12 L4: a command runs under 022 whatever `aib-knife` was started under.
+    #[test]
+    fn a_knifes_command_runs_under_umask_022() {
+        let t = tree("sh -c 'umask > mask; grep -q one f.txt'");
+        let o = Command::new("sh")
+            .current_dir(t.path())
+            .args(["-c", "umask 077; exec \"$0\" --in-place k.sh"])
+            .arg(env!("CARGO_BIN_EXE_aib-knife"))
+            .output()
+            .expect("aib-knife");
+        let mask = text(t.path(), "mask");
+        assert_eq!(mask.trim().trim_start_matches('0'), "22", "{o:?}");
+    }
+
     /// A hard kill leaves the knife and the note; `--restore` alone puts the file back.
     #[test]
     fn a_hard_kill_is_put_back_by_restore_alone() {

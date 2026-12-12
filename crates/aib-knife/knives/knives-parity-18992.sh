@@ -119,3 +119,20 @@ kp crates/aib-knife/src/runner.rs '        if self.control_red > 0 {' \
 kp crates/aib-knife/src/runner.rs '        Source::InPlace => None,' \
   '        Source::InPlace => Some(Place::open(repo, src)?),' \
   a_control_runs_with_the_tree_free
+# KP47-KP50 a page's test is started and read as page_static.rs does it (aeb5c 12-12 M2, L3)
+kp crates/aib-knife/src/runner.rs '    "--no-concurrent-sparkplug",' \
+  '    "--no-warnings",' \
+  page_knives_route_to_node_directly
+kp crates/aib-knife/src/runner.rs '        Noop::Green if is_page_knife(k) && !said(PAGE_PASSED) => Noop::Red,' \
+  '        Noop::Green if is_page_knife(k) && !said(PAGE_PASSED) && k.old.is_empty() => Noop::Red,' \
+  a_page_passes_only_when_it_says_so
+kp crates/aib-knife/src/runner.rs '    if r.rc == Some(0) && said(PAGE_PASSED) {' \
+  '    if r.rc == Some(0) {' \
+  a_page_passes_only_when_it_says_so
+kp crates/aib-knife/src/runner.rs '            timed_out: r.timed_out || said(PAGE_TIMEOUT),' \
+  '            timed_out: r.timed_out,' \
+  a_page_that_could_not_run_here_is_no_bite
+# KP51 another umask is passed over (aeb5c 12-12 L4)
+kp crates/aib-knife/src/read_sh.rs '        || t.split('"'"'#'"'"').next().is_some_and(|c| c.trim_end() == UMASK)' \
+  '        || t.split('"'"'#'"'"').next().is_some_and(|c| c.trim_end() == UMASK || c.starts_with("umask "))' \
+  another_umask_and_an_export_are_flagged

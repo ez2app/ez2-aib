@@ -526,10 +526,34 @@ pub fn is_page_knife(k: &Knife) -> bool {
     k.file.starts_with("apps/web/") && k.expect_fail == "the_page_is_checked_without_a_browser"
 }
 
+/// How a page knife's test is started, as `crates/aibd/tests/page_static.rs` starts it: without
+/// the flag node can deadlock on exit after a failed assertion (#907; aeb5c 12-12 M2).
+const PAGE_CMD: [&str; 3] = [
+    "node",
+    "--no-concurrent-sparkplug",
+    "apps/web/test/ws-static.test.cjs",
+];
+
+/// What ws-static says when every check ran and passed; exit 0 alone is no pass (`page_static.rs`
+/// asks for it too; aeb5c 12-12 L3).
+const PAGE_PASSED: &str = "項全部通過";
+
+/// What ws-static says when its own deadline ended it: no check said no.
+const PAGE_TIMEOUT: &str = "ws-static: TIMEOUT";
+
+/// [`decide_noop`] for the command of `k`: a page's is green only when it says all passed.
+fn baseline(k: &Knife, r: &Run) -> Noop {
+    let said = |w: &str| r.output.as_deref().unwrap_or("").contains(w);
+    match decide_noop(r, None) {
+        Noop::Green if is_page_knife(k) && !said(PAGE_PASSED) => Noop::Red,
+        n => n,
+    }
+}
+
 pub fn effective_cmd(k: &Knife) -> (Vec<String>, u64) {
     if is_page_knife(k) {
         return (
-            vec!["node".into(), "apps/web/test/ws-static.test.cjs".into()],
+            PAGE_CMD.map(str::to_owned).to_vec(),
             k.timeout_s.min(PAGE_TIMEOUT_S),
         );
     }
@@ -559,11 +583,16 @@ pub fn decide_node_page(
             "the_page_is_checked_without_a_browser",
         );
     };
-    if r.timed_out || r.output.is_none() {
+    let said = |w: &str| r.output.as_deref().unwrap_or("").contains(w);
+    if r.timed_out || r.output.is_none() || said(PAGE_TIMEOUT) {
+        let r = Run {
+            timed_out: r.timed_out || said(PAGE_TIMEOUT),
+            ..r.clone()
+        };
         return decide(
             anchor,
             restored,
-            Some(r),
+            Some(&r),
             "the_page_is_checked_without_a_browser",
         );
     }
@@ -575,7 +604,7 @@ pub fn decide_node_page(
             failed: Vec::new(),
         };
     }
-    if r.rc == Some(0) {
+    if r.rc == Some(0) && said(PAGE_PASSED) {
         return crate::outcome::Verdict {
             outcome: Outcome::Survived,
             stop: false,
@@ -775,7 +804,7 @@ fn run_worker_batch(
                 .run(&cmd, timeout_s)
                 .map_err(|e| format!("baseline spawn: {e}"))?;
             go_on()?;
-            let noop = decide_noop(&base, None);
+            let noop = baseline(k, &base);
             if noop != Noop::Green {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
@@ -1494,6 +1523,38 @@ mod tests {
         assert_eq!(said(red), Outcome::Bit);
         let not = format!("{red}{} here\n", crate::outcome::NOT_RUN[0]);
         assert_eq!(said(&not), Outcome::Undecided(Why::NotRunHere), "bit");
+        let late = format!("{red}ws-static: TIMEOUT after 90 s\n");
+        assert_eq!(said(&late), Outcome::Undecided(Why::Timeout), "late_bit");
+    }
+
+    /// aeb5c 12-12 L3: exit 0 without its own word is neither a green start nor a knife nobody
+    /// noticed.
+    #[test]
+    fn a_page_passes_only_when_it_says_so() {
+        let run = |out: &str| Run {
+            rc: Some(0),
+            timed_out: false,
+            leftovers: Leftovers::NoneSeen,
+            output: Some(out.to_owned()),
+        };
+        let mut k = Knife {
+            name: "page".into(),
+            file: "apps/web/a.js".into(),
+            old: "a".into(),
+            new: "b".into(),
+            expect_fail: "the_page_is_checked_without_a_browser".into(),
+            cmd: vec!["cargo".into()],
+            timeout_s: 60,
+        };
+        let (all, cut) = (run("ws-static: 9 項全部通過\n"), run("ws-static: 9\n"));
+        assert_eq!(baseline(&k, &all), Noop::Green);
+        assert_eq!(baseline(&k, &cut), Noop::Red, "green_start");
+        let judged = |r: &Run| decide_node_page(1, Some(true), Some(r)).outcome;
+        assert_eq!(judged(&all), Outcome::Survived);
+        assert_eq!(judged(&cut), Outcome::NotFallen, "said_nobody_noticed");
+        // another command's own words are not asked for that
+        k.file = "crates/a.rs".into();
+        assert_eq!(baseline(&k, &cut), Noop::Green);
     }
 
     #[test]
@@ -1508,7 +1569,8 @@ mod tests {
             timeout_s: 900,
         };
         let (cmd, t) = effective_cmd(&k);
-        assert_eq!(cmd, vec!["node", "apps/web/test/ws-static.test.cjs"]);
+        let want = "node --no-concurrent-sparkplug apps/web/test/ws-static.test.cjs";
+        assert_eq!(cmd.join(" "), want, "flag_off");
         assert_eq!(t, 60);
     }
 }

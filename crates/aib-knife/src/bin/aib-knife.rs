@@ -128,6 +128,8 @@ fn main() -> ExitCode {
         }
         return put_back(&repo);
     }
+    // what the knife files' own `umask 022` does under bash
+    aib_sys::run_group::umask_022();
     let Some(src) = source else {
         return usage();
     };

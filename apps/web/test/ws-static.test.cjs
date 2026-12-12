@@ -4866,7 +4866,9 @@ lateChecks.push((async () => {
 // 例外只有起一行 -e 假程式的那種(不跑頁面測試)
 { const T = 'crates/aibd/tests', bad = []; let seen = 0;
   fs.readdirSync(path.join(root, T)).filter((f) => f.endsWith('.rs')).forEach((f) => { const s = read(path.join(T, f)); for (let at = s.indexOf('Command::new("node")'); at >= 0; at = s.indexOf('Command::new("node")', at + 1)) { let seg = s.slice(at, s.indexOf(';', at) + 1); if (/let mut node = $/.test(s.slice(Math.max(0, at - 15), at))) seg += s.slice(at + seg.length, s.indexOf(';', at + seg.length) + 1); if (seg.includes('"-e"')) continue; seen++; if (!seg.includes('"--no-concurrent-sparkplug"')) bad.push(f); } });
-  ok(seen >= 4 && !bad.length, 'reason: page_node_without_sparkplug_off ' + seen + ' ' + bad.join(' ')); }
+  ok(seen >= 4 && !bad.length, 'reason: page_node_without_sparkplug_off ' + seen + ' ' + bad.join(' '));
+  // aib-knife 跑頁面的刀也直接起 node(aeb5c 12-12)
+  ok(/const PAGE_CMD: \[&str; 3\] = \[\s*"node",\s*"--no-concurrent-sparkplug",/.test(read('crates/aib-knife/src/runner.rs')), 'reason: aib_knife_node_without_sparkplug_off'); }
 // 版本號提示片 1 + 打字動畫(Andy 11-30)
 { const a = ws.indexOf('  const VER_NOW = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function brandHtml()')) + 5;
   const S = { version: { version: '0.2.0-preview.12' } }; let lang = 'zh-TW', still = false, timers = [], now = 1000000;

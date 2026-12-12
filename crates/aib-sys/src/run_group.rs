@@ -76,6 +76,16 @@ fn stop_group(pid: u32) {
     let _ = unsafe { libc::kill(-pgid, libc::SIGKILL) };
 }
 
+/// Files made from here on, by this program and what it starts, are as a GitHub runner makes them
+/// (a self-hosted one starts at 077): `umask 022`. Nothing on Windows, which has none.
+pub fn umask_022() {
+    #[cfg(unix)]
+    // SAFETY: `umask` only swaps the process's own mask and cannot fail.
+    unsafe {
+        libc::umask(0o022);
+    }
+}
+
 /// Run `program` with `args` in `cwd` (inheriting env plus `extra_env`),
 /// killing its entire process group / Job if it exceeds `timeout`. Asked to stop meanwhile
 /// ([`crate::stop`]): the tree is stopped and there is no exit code.
