@@ -285,7 +285,8 @@ fn what_is_in_hand_is_ended_or_let_go_of() {
     let w = m.window(OTHER);
     assert_eq!(w["code"], "work_not_merged", "reason: left_behind {w}");
     let row = |item: &str, at: &str, next: &str| {
-        json!([{ "item": item, "next": next, "cell": at, "kind": at }])
+        let one = json!({ "item": item, "next": next, "cell": at, "kind": at });
+        json!([one])
     };
     assert_eq!(w["tasks"], row(&in_review, "review_other", "wait_review"));
     for s in [B, C] {
