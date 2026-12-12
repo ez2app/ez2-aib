@@ -348,7 +348,9 @@ pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
     Ok(out
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| l.get(3..).unwrap_or(l).to_owned())
+        // the state before the name; git()'s trim takes the space the first line may begin with
+        .map(|l| l.trim_start().split_once(' ').map_or(l, |(_, n)| n))
+        .map(|n| n.trim_start().to_owned())
         .collect())
 }
 
@@ -640,6 +642,20 @@ pub(crate) fn recheck(
     safe(base)?;
     let diff = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", c, r];
     let paths = nul_split(&git(base, hooks, &diff).map_err(git_halt)?);
+    let in_way = in_way(base, hooks, c, &paths)?;
+    if !in_way.is_empty() {
+        return Err(Halt::WouldOverwrite(in_way));
+    }
+    Ok(())
+}
+
+/// The ones of `paths` the folder `base` has something at that its commit `c` does not track.
+pub(crate) fn in_way(
+    base: &Path,
+    hooks: &Path,
+    c: &str,
+    paths: &[String],
+) -> Result<Vec<String>, Halt> {
     let mut in_way = Vec::new();
     for chunk in paths.chunks(200) {
         safe(base)?;
@@ -655,10 +671,7 @@ pub(crate) fn recheck(
             }
         }
     }
-    if !in_way.is_empty() {
-        return Err(Halt::WouldOverwrite(in_way));
-    }
-    Ok(())
+    Ok(in_way)
 }
 
 /// R applied: `merge --ff-only R` in the author's folder (as 3.1 合回 writes it); git refuses

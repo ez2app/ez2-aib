@@ -762,7 +762,7 @@ pub const PACKED_REFS_MAX: u64 = 4 << 20;
 /// A plain file under `dot` at `rel` (`/`-separated), read when it is at most `max` bytes: no
 /// part of the way is a link (a folder that is one, or the file itself), and nothing larger is
 /// read. `None` for anything else.
-fn plain_read(dot: &Path, rel: &str, max: u64) -> Option<String> {
+pub(crate) fn plain_read(dot: &Path, rel: &str, max: u64) -> Option<String> {
     use std::io::Read;
     let mut p = dot.to_path_buf();
     for part in rel.split('/') {
@@ -1144,7 +1144,7 @@ pub fn flow_ticket_ok(id: &str) -> bool {
 }
 
 /// A full head, 40 hex: never an option, a range or a name.
-fn full_sha(s: &str) -> bool {
+pub(crate) fn full_sha(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -1480,6 +1480,22 @@ fn names_brought(
     names_by(&|args| git(dir, hooks, args), head, not, had)
 }
 
+/// The files every commit at or under `head` touched, what is under `had` left out: what a folder
+/// at `had` (none: an empty one, `nothing` the tree with no file) would take in with `head`, the
+/// repository's own HEAD holding it or not ([`names_taken_in`]'s count; after [`repo_safe`]).
+pub(crate) fn names_over(
+    dir: &Path,
+    hooks: &Path,
+    head: &str,
+    had: Option<&str>,
+    nothing: &str,
+) -> Result<Vec<String>, String> {
+    match had {
+        Some(h) => names_brought(dir, hooks, head, &[h], Some(h)),
+        None => names_brought(dir, hooks, head, &[], Some(nothing)),
+    }
+}
+
 /// A git run in the author's repository: its stdout trimmed, as [`git`] gives it.
 pub(crate) type Run<'a, E> = &'a dyn Fn(&[&str]) -> Result<String, E>;
 
@@ -1677,8 +1693,18 @@ const GITHUB_RUNS: [&str; 2] = ["workflows", "actions"];
 /// spaces and dots at a part's end, which Windows drops. White space before the whole path is
 /// what git may print between two names, never a name AIB reads (afb95 on 690b3721f N2).
 pub fn loads_as_settings(path: &str) -> bool {
+    loads_here(path) || runs_on_push(path)
+}
+
+/// The parts of `path` as [`loads_as_settings`] compares them.
+fn parts_of(path: &str) -> Vec<String> {
     let part = |p: &str| p.trim_end_matches([' ', '.']).to_ascii_lowercase();
-    let parts: Vec<String> = path.trim_start().split('/').map(part).collect();
+    path.trim_start().split('/').map(part).collect()
+}
+
+/// [`loads_as_settings`] on this computer: a provider loads it.
+pub(crate) fn loads_here(path: &str) -> bool {
+    let parts = parts_of(path);
     let dir = |p: &String| SETTINGS_DIRS.iter().any(|d| p == d);
     let file = |p: &String| {
         crate::seats::PROJECT_SETTINGS
@@ -1686,10 +1712,14 @@ pub fn loads_as_settings(path: &str) -> bool {
             .chain(SETTINGS_FILES_MORE.iter())
             .any(|f| *p == f.to_ascii_lowercase())
     };
-    let runs_on_push = parts
+    parts.iter().any(dir) || parts.last().is_some_and(file)
+}
+
+/// [`loads_as_settings`] on GitHub, once it is pushed ([`GITHUB_RUNS`]).
+pub(crate) fn runs_on_push(path: &str) -> bool {
+    parts_of(path)
         .windows(2)
-        .any(|w| w[0] == ".github" && GITHUB_RUNS.contains(&w[1].as_str()));
-    parts.iter().any(dir) || parts.last().is_some_and(file) || runs_on_push
+        .any(|w| w[0] == ".github" && GITHUB_RUNS.contains(&w[1].as_str()))
 }
 
 /// 043dd 11-20 round 2 (合回): merge the copy's committed head into the folder it came off,

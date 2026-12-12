@@ -2336,7 +2336,7 @@ pub const PROJECT_DIR: &str = ".claude";
 pub const CLAUDE_OWN_TRAIL: [&str; 2] = [".cc-writes", "scheduled_tasks.lock"];
 
 /// `dir/.claude` is there and holds something claude would load (see [`CLAUDE_OWN_TRAIL`]).
-fn project_dir_loads(d: &std::path::Path) -> bool {
+pub(crate) fn project_dir_loads(d: &std::path::Path) -> bool {
     let p = d.join(PROJECT_DIR);
     let Ok(meta) = std::fs::symlink_metadata(&p) else {
         return false;

@@ -176,3 +176,40 @@ kw 'CODE if rd(first_claim(&self.db, &other.id))?.is_none() => continue,' \
 # RDK46 and as the call sees it
 kj '                CODE => !self.let_go(id)?,' '                CODE => true,' \
    two_tasks_let_go_of_do_not_hold_each_other
+
+# ---- the work brought along (r12c §2 §3, r12d §3): dev_flow_carry.rs ----
+# Not here: both folders taken in one order (CAR8); without it the test waits for ever.
+kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_carry.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_carry::tests::; }
+# RDK47 only the old folder's settings are read
+kc '    read_plain(two.new).map_err(No::NewUnsafe)' '    Ok(())' \
+   neither_folder_is_used_unless_its_settings_are_plain
+# RDK48 nor the old one's
+kc '    read_plain(two.old).map_err(No::OldUnread)?;' '    let _ = No::OldUnread;' \
+   neither_folder_is_used_unless_its_settings_are_plain
+# RDK49 another branch, a stash are no work
+kc '&["rev-list", "--all", "HEAD"]' '&["rev-list", "HEAD"]' a_folder_with_other_work_is_not_used
+# RDK50 nor a file no commit has
+kc '(begun || bare(new)?)' '(begun || bare(new)? || true)' a_folder_with_other_work_is_not_used
+# RDK51 a head on no branch is merged into
+kc '.ok().filter(|_| on_branch) else {' '.ok().filter(|_| on_branch || true) else {' \
+   a_folder_with_other_work_is_not_used
+# RDK52 a settings file comes along
+kc '    if !loads.is_empty() {' '    if loads.len() > 9 {' settings_in_any_commit_are_not_brought
+# RDK53 it is not asked again once the commits came
+kc $'    between();\n    asked(ask)?;' '    between();' it_is_asked_again_before_it_is_merged
+# RDK54 a head that moved meanwhile is not seen
+kc '    if look(two)? != *seen {' '    if look(two)?.was != seen.was {' \
+   it_is_asked_again_before_it_is_merged
+# RDK55 a file in the way is left to git
+kc '    if !there.is_empty() {' '    if there.len() > 9 {' a_file_in_the_way_is_never_written_over
+# RDK56 a file changed is merged over
+kc '    if !changed.is_empty() {' '    if changed.len() > 9 {' a_file_in_the_way_is_never_written_over
+# RDK57 any merge left half is taken back
+kc 'ours.then_some(true).ok_or(No::HalfMerged)' 'Some(ours || true).ok_or(No::HalfMerged)' \
+   its_own_merge_left_half_is_taken_back_and_no_other
+# RDK58 the first name of the changed files loses its beginning
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
+   "        .map(|l| l.trim_start().split_once(' ').map_or(l, |(_, n)| n))" \
+   '        .map(|l| l.get(3..).unwrap_or(l))' --expect-fail a_file_in_the_way_is_never_written_over \
+   -- cargo test -p aibd --locked --lib dev_flow_carry::tests::
