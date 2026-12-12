@@ -10,15 +10,17 @@
 //! - **`passed`** is of the tasks not put aside that follow the rulebook now: the cell is before
 //!   the one the task stands in, by the version of its last step. A review or a cell of the
 //!   person's that the task was never in (it was not its turn) is `skipped`, not passed; a cell
-//!   no step goes into (寫做法, 交完成單: done in the ticket) is passed, with no `times`. One sent
-//!   back has not passed the cell it is in again. 回頭看 is passed when the task looked back, for
-//!   no step leaves it.
+//!   no step goes into (寫做法, 交完成單: done in the ticket) is passed, its `times` only how often
+//!   it was sent back to. One sent back has not passed the cell it is in again. 回頭看 is passed
+//!   when the task looked back, for no step leaves it.
 //! - **`times`** is how often a cell was gone into, again after a sending back too, by every task,
 //!   put aside since or not. **`timed`** is how many of those times have a length and are over as
 //!   a whole: the three lengths are of these alone, so a length over `timed` is the average. What
 //!   ended of a time still going on is in `running`.
-//! - **`failed`** is how often a review, or the person, sent a task back from the cell. The card
-//!   counts where one is sent back *to* (`sent_back`).
+//! - **`failed`** is how many reviews and 不對 of the person sent a task back from the cell: what
+//!   the ticket says, never that a step goes back (a 補審 does too, on one that passed). It is of
+//!   the rulebook the task was in that cell under. The card counts where one is sent back *to*
+//!   (`sent_back`).
 //! - The versions of one rulebook are added up. A cell the latest has no more is in `gone`.
 //! - All that was worked, waited and stopped is here once: `cells`, `gone`, their `running` and
 //!   `unmatched` add up to the project's ended spans (of kinds this build knows).
@@ -36,14 +38,14 @@ use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::cells::{CellSpan, CellStep};
 use aib_store::flow::custom::{KIND_ASK, KIND_CUSTOM};
-use aib_store::flow::{cells_of_json, Cell, FlowDb, Snapshot, TicketKind};
+use aib_store::flow::{cells_of_json, Cell, FlowDb, Snapshot};
 use aib_store::StoreError;
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const NOT_READ: StoreError = StoreError::Invalid("a version of a rulebook is not read");
 
@@ -113,7 +115,10 @@ fn time_at(times: &[Time<'_>], s: &CellSpan) -> Option<usize> {
     let of: Vec<usize> = (0..times.len())
         .filter(|i| times[*i].cell == s.cell)
         .collect();
-    let before = of.iter().rev().find(|i| times[**i].at <= s.start_at.as_str());
+    let before = of
+        .iter()
+        .rev()
+        .find(|i| times[**i].at <= s.start_at.as_str());
     let first = *of.first()?;
     let one = of.iter().all(|i| times[*i].ruleset == times[first].ruleset);
     before.copied().or_else(|| one.then_some(first))
@@ -142,15 +147,6 @@ fn place(cells: &[Cell], key: &str) -> Option<usize> {
     cells.iter().position(|c| c.key == key)
 }
 
-/// Whether `s` is a review's or the person's sending back, from a cell of `cells` to one before.
-fn sends_back(cells: &[Cell], s: &CellStep) -> bool {
-    let kinds = [TicketKind::Review, TicketKind::Verdict];
-    let by = s.ticket.as_deref();
-    let judged = kinds.iter().any(|k| by == Some(k.as_str()));
-    let (from, to) = (place(cells, &s.from_cell), place(cells, &s.to_cell));
-    judged && matches!((from, to), (Some(from), Some(to)) if to < from)
-}
-
 /// What is counted: by rulebook, then by cell; and the spans of no rulebook's.
 #[derive(Default)]
 struct Counts {
@@ -163,6 +159,18 @@ impl Counts {
     fn at(&mut self, rulebook: &str, cell: &str) -> &mut Tally {
         let of = self.of.entry(rulebook.to_owned()).or_default();
         of.entry(cell.to_owned()).or_default()
+    }
+
+    /// What of the steps of one task (all its own, in order) was made by a ticket that says no, a
+    /// ticket once, on the cell it stood in by the rulebook it went into it under.
+    fn sent_back(&mut self, steps: &[&CellStep]) {
+        let mut seen: HashSet<&str> = HashSet::new();
+        for (n, s) in steps.iter().enumerate() {
+            if s.no.as_deref().is_some_and(|t| seen.insert(t)) {
+                let into = n.checked_sub(1).map_or(*s, |before| steps[before]);
+                self.at(&into.ruleset, &s.from_cell).failed += 1;
+            }
+        }
     }
 
     /// How often the task of `steps` and `spans` (all its own, in order) was in each cell, and
@@ -240,11 +248,7 @@ fn counted(db: &FlowDb, snap: &Snapshot, id: &str) -> aib_store::Result<Value> {
         let walked = steps_of.get(item).map_or(&[][..], Vec::as_slice);
         let timed = spans_of.get(item).map_or(&[][..], Vec::as_slice);
         all.walk(walked, timed);
-        for s in walked {
-            if sends_back(versions.of(&s.ruleset, s.ruleset_version)?, s) {
-                all.at(&s.ruleset, &s.from_cell).failed += 1;
-            }
-        }
+        all.sent_back(walked);
     }
     let mut tasks: HashMap<String, usize> = HashMap::new();
     let every = rb::counted_tasks(snap).into_iter().map(|(t, _)| t);
@@ -353,7 +357,7 @@ mod tests {
             ruleset: book.to_owned(),
             ruleset_version: 1,
             at: at.to_owned(),
-            ticket: None,
+            no: None,
         }
     }
 
@@ -448,6 +452,29 @@ mod tests {
         assert_eq!((code.times, code.timed), (2, 1), "reason: over_times");
         assert_eq!(code.spent.json_of(), json!({"worked_ms": 10}));
         assert_eq!(all.at(ONE, "claim").times, 1, "reason: begun_not_counted");
+    }
+
+    // CEL11 (18992 on b5db33595 M1, L1) a step back on a ticket that passed is no sending back;
+    // one ticket is counted once, where the task stood, under the rulebook it came there by
+    #[test]
+    fn only_a_ticket_that_says_no_sends_back() {
+        let no = |t: &str, s: CellStep| CellStep {
+            no: Some(t.to_owned()),
+            ..s
+        };
+        let steps = [
+            step(ONE, "code", "review", "T1"),
+            no("r1", step(TWO, "review", "code", "T2")),
+            no("r1", step(TWO, "code", "plan", "T3")),
+            step(TWO, "plan", "lookback", "T4"),
+            step(TWO, "lookback", "review", "T5"),
+        ];
+        let mut all = Counts::default();
+        all.sent_back(&steps.iter().collect::<Vec<_>>());
+        assert_eq!(all.at(ONE, "review").failed, 1, "reason: another_rulebook");
+        for cell in ["review", "code", "lookback"] {
+            assert_eq!(all.at(TWO, cell).failed, 0, "reason: {cell}_said_no");
+        }
     }
 
     impl Spent {

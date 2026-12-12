@@ -97,10 +97,11 @@ fn one_sent_back_has_not_passed() {
 fn look_back_is_passed_when_it_was_done() {
     let h = here();
     h.steps.set_inbox(Arc::new(super::called::Empty));
-    let item = h.item(&[A], &[B]);
+    let item = h.item(&[A], &[B, C]);
     ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
     ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
     ok(h.seat(B, &file(&item, "review", "fine", "r1")));
+    ok(h.seat(C, &file(&item, "review", "fine", "r2")));
     assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
     assert_eq!(fast(&h, LOOKBACK), (json!(0), json!(1)), "reason: early");
     assert_eq!(fast(&h, "review_other"), (json!(1), json!(1)));
@@ -156,6 +157,46 @@ fn what_was_walked_stays_under_its_rulebook() {
     assert_eq!((&now["times"], &now["passed"]), (&json!(0), &json!(1)));
 }
 
+// CEL12 (18992 on b5db33595 M1) a 補審 is walked back to from 回頭看, on the review that passed:
+// nobody sent the task back
+#[test]
+fn a_backfill_is_no_sending_back() {
+    let h = here();
+    h.steps.set_inbox(Arc::new(super::called::Empty));
+    let (_, t) = h.minor("Fruit", &[A]);
+    ok(h.page(&assign(&t[0], "review", C, "rc")));
+    let cells = review_plan_out_and_back(&h);
+    ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d1")));
+    ok(h.seat(B, &file(&t[0], "review", "fine", "r1")));
+    ok(h.seat(C, &file(&t[0], "review", "fine", "r2")));
+    assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK), "precondition");
+    let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+    ok(h.page(&confirmed(rb_edit(2, &cells, "e3"), &count)));
+    let at = h.cell(&t[0]);
+    assert_eq!(at.as_deref(), Some("review_plan"), "precondition: back");
+    let b = book(&h, GENERAL);
+    for c in b["cells"].as_array().expect("cells") {
+        assert!(c.get("failed").is_none(), "reason: said_sent_back {c}");
+    }
+}
+
+// CEL13 (18992 on b5db33595 L1) the project follows another rulebook while the task is in
+// review, and the review fails: it failed where it stood, under the one it came there by
+#[test]
+fn it_failed_under_the_rulebook_it_stood_in() {
+    let h = here();
+    let item = h.item(&[A], &[B]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    h.quiet_book(&h.project(), RULEBOOK_STRICT);
+    ok(h.seat(B, &fail(&item, "r1")));
+    let was = cell(&book(&h, RULEBOOK_FAST), "review_other");
+    assert_eq!(was["failed"], 1, "reason: not_where_it_stood");
+    let now = cell(&book(&h, RULEBOOK_STRICT), "review_other");
+    assert!(now.get("failed").is_none(), "reason: never_there {now}");
+}
+
 // CEL10 a task put aside is not among the tasks, what was walked of it is; every ended length is
 // in the answer once: the cells, what goes on, and what is of no rulebook
 #[test]
@@ -192,10 +233,13 @@ fn every_length_is_there_once() {
 fn the_cells_of_200_tasks_are_timed() {
     let h = here();
     for t in 0..200 {
-        let item = h.another(&format!("T{t}"), &[A], &[B]);
+        let item = h.another(&format!("T{t}"), &[A], &[B, C]);
         ok(h.seat(A, &file(&item, "claim", "mine", &format!("c{t}"))));
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, &format!("d{t}"))));
-        ok(h.seat(B, &file(&item, "review", "fine", &format!("r{t}"))));
+        for s in [B, C] {
+            ok(h.seat(s, &file(&item, "review", "fine", &format!("r{t}"))));
+        }
+        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
         for (n, kind) in ["work", "wait"].into_iter().enumerate() {
             span(&h, &format!("s{t}-{n}"), &item, (CODE, kind), Some(9));
         }

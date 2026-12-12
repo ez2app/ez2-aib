@@ -1,6 +1,6 @@
 //! FLOW 2.1.4 每一格走過幾次、多久 (做法 r3 乙): what `GET …/projects/{id}/cells` is counted on, of
 //! every item of a project read at once (no read an item): its steps without their words, each
-//! with the kind of the ticket that made it, and its spans. Nothing is kept for it.
+//! with the ticket that sent the task back by it, and its spans. Nothing is kept for it.
 
 use super::*;
 
@@ -13,8 +13,9 @@ pub struct CellStep {
     pub ruleset: String,
     pub ruleset_version: i64,
     pub at: String,
-    /// The kind of the ticket that made it; none: no ticket did.
-    pub ticket: Option<String>,
+    /// The ticket it was made on, when that ticket says no: a review that fails, the person's
+    /// 不對. A step back on a ticket that passed (a 補審 is walked so) has none.
+    pub no: Option<String>,
 }
 
 /// A span as it is counted.
@@ -33,9 +34,11 @@ impl FlowDb {
     pub fn steps_in(&self, project: &str) -> Result<Vec<CellStep>> {
         let c = self.read()?;
         let mut st = c.prepare(
-            "SELECT s.item, s.from_cell, s.to_cell, s.ruleset, s.ruleset_version, s.at, t.kind
+            "SELECT s.item, s.from_cell, s.to_cell, s.ruleset, s.ruleset_version, s.at,
+                    CASE WHEN c.verdict = 'fail' OR b.id IS NOT NULL THEN s.ticket END
              FROM items i CROSS JOIN steps s ON s.item = i.id
-             LEFT JOIN tickets t ON t.id = s.ticket
+             LEFT JOIN ticket_checks c ON c.ticket = s.ticket
+             LEFT JOIN item_sendbacks b ON b.id = s.ticket
              WHERE i.project = ?1 ORDER BY s.rowid",
         )?;
         let rows = st.query_map(params![project], |r| {
@@ -46,7 +49,7 @@ impl FlowDb {
                 ruleset: r.get(3)?,
                 ruleset_version: r.get(4)?,
                 at: r.get(5)?,
-                ticket: r.get(6)?,
+                no: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
