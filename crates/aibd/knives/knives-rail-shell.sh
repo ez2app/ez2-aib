@@ -105,7 +105,7 @@ k apps/web/dist/rail.js "L.splice(Math.max(0, i + d), 0, k); pinsTo(L);" "L.spli
 # RL46 a pointer that only passes over the ball opens the sidebar (red on rail_hover_opens_early)
 k apps/web/dist/rail.js "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, off);" "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, () => {});"
 # RL47 the settings open below the fold, half a row showing (red on rail_settings_cut_off)
-k apps/web/dist/rail.js "if (!was) setSee(); }" "}"
+k apps/web/dist/rail.js "if (!was) { setSee(); shapeIt(); } }" "}"
 # RL48 the page moved to another seat while it was put away: the box names one, the line goes to the other (red on rail_ask_wrong_seat)
 k apps/web/dist/ws.js "if (moved) return { to: '', no: 'askMoved', key };" ""
 # RL49 the half-typed line follows the page to the other seat's draft (red on rail_ask_draft_moves)

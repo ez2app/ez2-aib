@@ -136,7 +136,7 @@
   }
   function frame() {
     const r = $('.rail'), flat = P.dock === 'top' || P.dock === 'bottom', open = P.open && !flat; r.dataset.dock = P.dock; r.classList.toggle('open', open);
-    const f = $('[data-k="fold"]'); name(f, w(open ? 'close' : 'open')); f.setAttribute('aria-expanded', String(open)); f.hidden = flat;
+    const f = $('[data-k="fold"]'); name(f, w(open ? 'close' : 'open')); f.setAttribute('aria-expanded', String(open)); f.hidden = flat; const me = $('[data-k="me"]'); if (flat) me.removeAttribute('aria-expanded'); else me.setAttribute('aria-expanded', String(open)); // 橫放時沒得展開
     $('.kids').classList.toggle('on', P.kids); $('[data-k="seats"]').setAttribute('aria-expanded', String(P.kids && open));
     const s = $('[data-k="set"]'); s.setAttribute('aria-expanded', String($('.set').classList.contains('on') && open)); if (open) askFly(false);
   }

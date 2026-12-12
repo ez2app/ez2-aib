@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RM1-RM12: the owner's picture and crown on the glass sidebar. The photo is a small jpeg kept in this browser, only
+# RM1-RM14: the owner's picture and crown on the glass sidebar. The photo is a small jpeg kept in this browser, only
 # such a data: address reaches the style, a file that cannot be read is said and changes nothing, the crown is one
 # of three. Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
@@ -33,3 +33,7 @@ k apps/web/dist/rail.css ".crown .shine{animation:none;opacity:0}}" "}"
 k apps/web/dist/rail.js "if (dead || n !== photoN) return;" "if (dead) return;"
 # RM12 a photo the browser did not delete is not said (red on rail_photo_left_not_said)
 k apps/web/dist/rail.js "if (H.photo('') === false) note(w('photoLeft'));" "H.photo('');"
+# RM13 the settings keep the width they had before the scroll and stick out of the glass (red on rail_settings_past_edge)
+k apps/web/dist/rail.js "if (!was) { setSee(); shapeIt(); } }" "if (!was) { setSee(); } }"
+# RM14 the picture does not say whether it opens or closes (red on rail_me_no_expanded)
+k apps/web/dist/rail.js "me.setAttribute('aria-expanded', String(open));" ""
