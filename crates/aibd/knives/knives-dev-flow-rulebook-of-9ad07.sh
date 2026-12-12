@@ -62,7 +62,7 @@ kb '        Some(w) => w.iter().map(|x| name_key(x)).collect(),' \
    a_name_is_compared_without_case_and_a_builtin_by_its_four_words
 # DRO9 (r2 M2) a small item accepted is counted for 補審 too
 kb '        if !started || done {' \
-   '        if !started {' \
+   '        let _ = done; if !started {' \
    a_review_put_back_before_work_asks_first_and_is_counted_again
 # DRO10 (r2 M2) a review that was before the task already is counted again
 kb '    !matches!((was, p_old), (Some(j), Some(q)) if is_before(j, q))' \

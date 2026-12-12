@@ -130,7 +130,7 @@ ks '            let shown = shown.filter(|e| writes.contains(&e.who));' \
 # ---- 18992 3.3 r1 L1, L2: the page hears an estimate; no undecided count from 等你 ----
 # DPT29 (L1) an estimate writes no event: 同意 stays grey on the page until another read
 ka '        estimated_told(&db, cx.store, e);' \
-   '        let _ = e;' \
+   '        let _ = (e, estimated_told);' \
    a_proposal_and_its_estimate_each_tell_the_page_with_ids_only
 # DPT30 (L1) the page does not read the tree again when its project's estimate comes
 kp "          if (sideEvent(blk)) pokeSide();" ""

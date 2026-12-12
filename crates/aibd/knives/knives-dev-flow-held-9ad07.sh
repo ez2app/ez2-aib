@@ -39,7 +39,7 @@ kq '        if now >= at {' \
    a_turn_held_30_minutes_with_someone_waiting_tells_each_coordinator_once
 # DHL5 (§2, 18992 r1 N1, r2 N1) the held_long's id is not the turn's: a turn is told of again and again
 kq '                        row.id = held_id(turn);' \
-   '                        let _ = turn;' \
+   '                        let _ = (turn, &mut row);' \
    a_turn_held_30_minutes_with_someone_waiting_tells_each_coordinator_once
 # DHL23 (18992 r2 N1) the held_long's id has a `:` (held:<turn id>): no id id_ok takes
 kq '    format!("{QUEUE_ID_PREFIX}held_{rest}")' \
