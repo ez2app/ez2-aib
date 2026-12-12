@@ -6497,7 +6497,10 @@ mod tests {
         assert_eq!(v["sent_back"]["writer"], C, "reason: writer_lost");
         assert_eq!(v["sent_back"]["told"], false, "reason: told_one_gone");
         assert_eq!(v["sent_back"]["lines"], json!([1, 2]));
-        assert!(h.called(DO_DONE).is_empty(), "reason: letter_to_a_seat_not_there");
+        assert!(
+            h.called(DO_DONE).is_empty(),
+            "reason: letter_to_a_seat_not_there"
+        );
         assert_eq!(h.backs(&item).len(), 1, "reason: the_task_did_not_go_back");
         let read = ok(item_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(read["sent_back"]["told"], false);
@@ -6561,7 +6564,10 @@ mod tests {
         h.archive(C);
         let v = ok(h.page(&not_ok(&item, json!([1]), SAW, "g1")));
         let verdict = text(&v["ticket"]["id"]);
-        assert!(h.called(DO_DONE).is_empty(), "reason: letter_to_an_archived_seat");
+        assert!(
+            h.called(DO_DONE).is_empty(),
+            "reason: letter_to_an_archived_seat"
+        );
         let read = h.read(&item);
         assert_eq!(
             read["sent_back"]["writer_archived"], true,
@@ -7608,11 +7614,7 @@ mod tests {
         );
         let steps = h.machine(None);
         steps.made_again();
-        assert_eq!(
-            h.called(DO_REVIEW),
-            [C],
-            "reason: lost_call_not_made_again"
-        );
+        assert_eq!(h.called(DO_REVIEW), [C], "reason: lost_call_not_made_again");
         assert!(h.last_letter(DO_REVIEW).contains(&h.done(&item)));
         // started again: it has its letter, nobody called twice
         steps.made_again();
@@ -9006,10 +9008,7 @@ mod tests {
             Some(LOOKBACK),
             "reason: walked_a_review_taken_out"
         );
-        assert!(
-            h.called(DO_REVIEW).is_empty(),
-            "reason: reviewers_called"
-        );
+        assert!(h.called(DO_REVIEW).is_empty(), "reason: reviewers_called");
     }
 
     /// 2.2 §2 test 4: a task in 寫程式 that never walked 審做法; 審做法 taken out and put back
@@ -9251,11 +9250,7 @@ mod tests {
         );
         let called = h.called(DO_REVIEW).len();
         steps.made_again();
-        assert_eq!(
-            h.called(DO_REVIEW).len(),
-            called,
-            "reason: called_twice"
-        );
+        assert_eq!(h.called(DO_REVIEW).len(), called, "reason: called_twice");
         let src = include_str!("dev_flow_steps.rs");
         let at = &src[src.find("pub fn start(").expect("start")..];
         let at = &at[..at.find("\n}\n").expect("end")];
@@ -9961,7 +9956,10 @@ mod tests {
         let snap = h.db.snapshot().expect("snapshot");
         assert!(snap.backfill_steps.iter().any(|(_, b)| *b == own));
         let now = h.now(A);
-        assert_eq!((&now["item"], &now["do"]), (&json!(t[0]), &json!(DO_REVIEW)));
+        assert_eq!(
+            (&now["item"], &now["do"]),
+            (&json!(t[0]), &json!(DO_REVIEW))
+        );
     }
 
     // ---- FLOW 3.2.3 (回頭看): the fifth cell, its sheet and the letters it closes ----
@@ -9969,8 +9967,7 @@ mod tests {
     mod lookback {
         use super::*;
         use crate::dev_flow_lookback::{
-            how_ok, lookbacks_answer, AibdInbox, Inbox, Letter, HOW_MAX, LOOKBACK_ID_PREFIX,
-            SUBMIT,
+            how_ok, lookbacks_answer, AibdInbox, Inbox, Letter, HOW_MAX, LOOKBACK_ID_PREFIX, SUBMIT,
         };
         use crate::dev_flow_steps::LOOKBACK;
         use aib_core::flowrec::event::LOOKBACK as LOOKBACK_EVENT;
@@ -10252,7 +10249,10 @@ mod tests {
                 assert!(words.contains(w), "reason: words_lack {w}: {words}");
             }
             let now = h.now(A);
-            assert_eq!(now["do"], DO_LOOKBACK, "reason: fifth_cell_not_called {now}");
+            assert_eq!(
+                now["do"], DO_LOOKBACK,
+                "reason: fifth_cell_not_called {now}"
+            );
             assert_eq!(now["words"], words, "reason: writer_not_given_the_words");
             let read = json!([line(&letter, l.rev(&letter), HOW)]);
             let r = ok(l.sheet(A, &sheet(&l.t1, read, "s1")));
@@ -11404,7 +11404,11 @@ mod tests {
         let steps = h.machine(None);
         steps.made_again();
         steps.made_again();
-        assert_eq!(h.called(DO_CLAIM), [A, A], "reason: lost_note_not_sent_once");
+        assert_eq!(
+            h.called(DO_CLAIM),
+            [A, A],
+            "reason: lost_note_not_sent_once"
+        );
         let words = h.last_letter(DO_CLAIM);
         assert!(
             words.contains(&format!("在 {PLAN} 格")),
@@ -11424,7 +11428,11 @@ mod tests {
         let item = h.at_person(PLAN);
         h.archive(A);
         ok(h.page(&not_ok_7(&item, "n1")));
-        assert_eq!(h.called(DO_CLAIM), [A], "reason: letter_to_an_archived_seat");
+        assert_eq!(
+            h.called(DO_CLAIM),
+            [A],
+            "reason: letter_to_an_archived_seat"
+        );
         ok(h.page(&assign(&item, "write", D, "wd")));
         assert_eq!(h.called(DO_CLAIM), [A, D], "reason: new_writer_not_told");
         let words = h.last_letter(DO_CLAIM);
@@ -12729,7 +12737,9 @@ mod tests {
         let item = h.item(&[A], &[B, C]);
         ok(h.seat(A, &file(&item, "claim", "mine", "c0")));
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
-        let hers = ticket_id(&ok(h.seat(B, &file(&item, "review", "the lid sticks", "b1"))));
+        let hers = ticket_id(&ok(
+            h.seat(B, &file(&item, "review", "the lid sticks", "b1"))
+        ));
         let v = ok(h.seat(C, &read_of(&item)));
         assert_eq!(v["reviews_hidden"], 1);
         assert_eq!(v["reviews"], json!([]));
@@ -12740,7 +12750,11 @@ mod tests {
         );
         assert_eq!(code(&h.seat(C, &read_one(&item, &hers))).1, "review_first");
         let w = ok(h.seat(A, &read_of(&item)));
-        assert_eq!(w["reviews"][0]["id"], json!(hers), "reason: not_the_writers");
+        assert_eq!(
+            w["reviews"][0]["id"],
+            json!(hers),
+            "reason: not_the_writers"
+        );
         assert!(!w.to_string().contains(B), "reason: reviewer_named");
         ok(h.seat(C, &file(&item, "review", "fine", "r1")));
         let v = ok(h.seat(C, &read_of(&item)));
@@ -12762,7 +12776,10 @@ mod tests {
         assert!(!v.to_string().contains(SAW), "reason: persons_words_read");
         let last = v["tickets"].as_array().expect("tickets").last().cloned();
         let last = last.expect("a ticket");
-        assert_eq!((&last["kind"], &last["by"]), (&json!("verdict"), &json!("person")));
+        assert_eq!(
+            (&last["kind"], &last["by"]),
+            (&json!("verdict"), &json!("person"))
+        );
         let one = ok(h.seat(A, &read_one(&item, &text(&last["id"]))));
         assert!(!one.to_string().contains(SAW), "reason: persons_words_read");
         assert_eq!(one["ticket"]["lines"], json!([1]));
@@ -12800,9 +12817,8 @@ mod tests {
                 body_sha: "x".to_owned(),
                 at: AT.to_owned(),
             };
-            let w = h
-                .db
-                .file_ticket(t, Filer::Person, key, |_| None, |_| String::new());
+            let w =
+                h.db.file_ticket(t, Filer::Person, key, |_| None, |_| String::new());
             assert!(matches!(w, Ok(Wrote::New(_))), "reason: not_filed");
         }
         let v = ok(h.seat(A, &read_of(&item)));

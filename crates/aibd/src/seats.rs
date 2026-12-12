@@ -5036,7 +5036,9 @@ mod tests {
         ];
         for (mode, may) in modes {
             let a = talk_args_with("/x/mcp.json", mode, true);
-            let has = a[3].split(',').any(|t| t == crate::dev_flow_tool::FLOW_TOOL);
+            let has = a[3]
+                .split(',')
+                .any(|t| t == crate::dev_flow_tool::FLOW_TOOL);
             assert_eq!(has, may, "reason: flow_tool {mode}");
         }
     }

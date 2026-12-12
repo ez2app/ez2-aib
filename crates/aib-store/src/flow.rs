@@ -6862,7 +6862,9 @@ impl FlowDb {
         f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     ) -> Result<mpsc::Receiver<Result<T>>> {
         if calls::judging() {
-            return Err(StoreError::Invalid("seat_calls: the judge of a turn only reads"));
+            return Err(StoreError::Invalid(
+                "seat_calls: the judge of a turn only reads",
+            ));
         }
         let (rtx, rrx) = mpsc::sync_channel(1);
         let job: Job = Box::new(move |c| {

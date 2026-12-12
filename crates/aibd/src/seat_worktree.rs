@@ -2150,7 +2150,8 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt3"), "repo");
         open_clone(r.path(), &tree, "seat/wt3-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
+        let mb =
+            |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         let before = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
         // added and taken out again: still in the history a seat can be opened at
         std::fs::create_dir_all(tree.join(".codex")).unwrap();
@@ -2185,7 +2186,8 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt2"), "repo");
         open_clone(r.path(), &tree, "seat/wt2-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
+        let mb =
+            |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         assert_eq!(mb(&tree), MergeBack::Nothing);
         std::fs::write(tree.join("a.txt"), "a").unwrap();
         g(&tree, &["add", "-A"]);
@@ -2749,7 +2751,10 @@ mod tests {
             "reason: not_the_reviewed_sha"
         );
         let said = git(r.path(), &hooks, &["log", "-1", "--format=%B"]).unwrap();
-        assert!(said.contains(t) && said.contains(&reviewed), "reason: {said}");
+        assert!(
+            said.contains(t) && said.contains(&reviewed),
+            "reason: {said}"
+        );
         assert!(r.path().join("reviewed.txt").is_file());
         for f in [".codex", "late.txt"] {
             assert!(!r.path().join(f).exists(), "reason: unreviewed_merged {f}");
@@ -2804,7 +2809,11 @@ mod tests {
         // the page's own 合回 asks too (afb95 e7b362852c646b50 L2: the author seat's turn)
         let busy = |_: &Path| Ok(Some(no("author_busy")));
         let own = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None, &busy).unwrap();
-        assert_eq!(own, MergeBack::Refused(no("author_busy")), "reason: own_not_asked");
+        assert_eq!(
+            own,
+            MergeBack::Refused(no("author_busy")),
+            "reason: own_not_asked"
+        );
         let unread = |_: &Path| Err("not read".to_owned());
         assert!(back(&tree, &hooks, (t, &h), &unread, &|| {}).is_err());
         let now = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
@@ -2821,7 +2830,8 @@ mod tests {
         let h = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
         let at = |w: &str| format!("{FLOW_REF}{w}/done");
         let go = || back(&tree, &hooks, (t, &h), &passed, &|| {}).unwrap();
-        let moved = |m: &MergeBack| matches!(m, MergeBack::Refused(x) if x.code == "done_ref_moved");
+        let moved =
+            |m: &MergeBack| matches!(m, MergeBack::Refused(x) if x.code == "done_ref_moved");
         g(r.path(), &["update-ref", &at(t), "HEAD"]);
         assert!(moved(&go()), "reason: a_moved_ref_merged");
         g(r.path(), &["update-ref", "-d", &at(t)]);

@@ -254,7 +254,11 @@ pub fn weigh(
         for i in &s.items {
             let h = lit(i)?;
             let seen = h.as_deref().map(|h| g.under(h)).unwrap_or_default();
-            add(&mut items, i, mine.iter().copied().filter(|c| !seen.contains(c)));
+            add(
+                &mut items,
+                i,
+                mine.iter().copied().filter(|c| !seen.contains(c)),
+            );
         }
         if moved {
             let (mut all, mut seen) = (true, HashSet::new());
@@ -426,7 +430,11 @@ mod tests {
         let g = graph(&["d1<base", "d2<d1", "e1<d2"]);
         let lit = [("1", "e1"), ("2", "d2")];
         let two = of("d2", &marks, &g, &lit);
-        assert_eq!(names(&two.items), ["1"], "reason: the_sent_back_work_merged");
+        assert_eq!(
+            names(&two.items),
+            ["1"],
+            "reason: the_sent_back_work_merged"
+        );
         assert!(of("e1", &marks, &g, &lit).clean(), "reason: stuck");
     }
 
@@ -532,7 +540,10 @@ mod tests {
             done("2", "n1"),
         ];
         let g = graph(&["d1<base", "n1<base"]);
-        assert!(of("n1", &reset, &g, &[("2", "n1")]).clean(), "reason: stuck");
+        assert!(
+            of("n1", &reset, &g, &[("2", "n1")]).clean(),
+            "reason: stuck"
+        );
     }
 
     // DNW-B13 (afb95 e7b362852c646b50 M1) a task passed speaks for the commits under the head it
@@ -551,7 +562,11 @@ mod tests {
         let merged = |lines: &[&str], there: &str| graph(lines).with_known(there);
         let g = merged(&["w1<base", "d2<w1"], "o1");
         let two = of("d2", &given, &g, &[("1", "o1"), ("2", "d2")]);
-        assert_eq!(names(&two.items), ["1"], "reason: a_half_left_behind_merged");
+        assert_eq!(
+            names(&two.items),
+            ["1"],
+            "reason: a_half_left_behind_merged"
+        );
         assert_eq!(two.items[0].commits, ["w1"]);
         let back_c = m(MarkOf::Back, "c", O, "");
         let rewritten = [
@@ -564,7 +579,11 @@ mod tests {
         ];
         let g = merged(&["o1<base", "w1<o1"], "o2");
         let one = of("w1", &rewritten, &g, &[("1", "w1"), ("c", "o2")]);
-        assert_eq!(names(&one.items), ["c"], "reason: the_work_sent_back_merged");
+        assert_eq!(
+            names(&one.items),
+            ["c"],
+            "reason: the_work_sent_back_merged"
+        );
         assert_eq!(one.items[0].commits, ["o1"]);
     }
 
@@ -591,15 +610,14 @@ mod tests {
         ];
         let g = graph(&["d2<base", "d1<d2", "e1<d2"]);
         let got = of("e1", &two, &g, &lit);
-        assert_eq!(names(&got.rewritten), [W], "reason: an_open_task_let_through");
+        assert_eq!(
+            names(&got.rewritten),
+            [W],
+            "reason: an_open_task_let_through"
+        );
         assert!(of("e1", &two, &g, &[("1", "e1"), ("2", "d2")]).clean());
         // y was there before 1 was claimed: no reviewer of 1 was shown it
-        let before = [
-            claim("1", "y"),
-            done("1", "d1"),
-            back("1"),
-            done("1", "e1"),
-        ];
+        let before = [claim("1", "y"), done("1", "d1"), back("1"), done("1", "e1")];
         let g = graph(&["y<base", "d1<base", "e1<y"]);
         let got = of("e1", &before, &g, &lit);
         assert_eq!(names(&got.rewritten), [W], "reason: work_not_shown_merged");
@@ -621,7 +639,10 @@ mod tests {
         let lost = [marks.as_slice(), &[claim("2", "gone")]].concat();
         let got = weigh("d1", W, &lost, &g, &lit);
         assert!(got.is_err(), "reason: an_unread_end_taken_as_nothing");
-        let other = [m(MarkOf::Claim, "z", O, "gone"), m(MarkOf::Done, "z", O, "gone2")];
+        let other = [
+            m(MarkOf::Claim, "z", O, "gone"),
+            m(MarkOf::Done, "z", O, "gone2"),
+        ];
         let both = [marks.as_slice(), &other].concat();
         assert!(weigh("d1", W, &both, &g, &lit).is_ok_and(|b| b.clean()));
         let unread = |_: &str| -> Result<Option<String>, String> { Err("no".to_owned()) };
