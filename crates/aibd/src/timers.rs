@@ -489,6 +489,22 @@ pub static SITE_APPLY_TURN_WAIT: Timer = Timer::operation(
     "only while a site apply's gate call was refused for its 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 3 times, stop at 5 s (f163c L1, 08de5 12-02)",
 );
 
+/// The system-wide keys' own process ended by itself: wait, then start it again.
+pub static HOTKEY_RESTART: Timer = Timer::operation(
+    "hotkey.restart",
+    secs(5),
+    secs(6),
+    "only after the system-wide keys' own process ended by itself: wait 5 s, then start it again, at most 3 starts",
+);
+
+/// The system-wide keys' own process closed its stdout: its exit code.
+pub static HOTKEY_END_WAIT: Timer = Timer::operation(
+    "hotkey.end_wait",
+    ms(50),
+    secs(2),
+    "only after the system-wide keys' own process closed its output: re-check it until it exits, kill it at 2 s",
+);
+
 /// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): one line to the host's entry account (a push
 /// carries its package on stdin).
 pub static SITE_SEAT_WAIT: Timer = Timer::operation(
@@ -625,6 +641,8 @@ pub static ALL: &[&Timer] = &[
     &SITE_SEAT_WAIT,
     &SITE_SEAT_OWNER,
     &SITE_APPLY_TURN_WAIT,
+    &HOTKEY_RESTART,
+    &HOTKEY_END_WAIT,
     &SITE_LOGIN_STEP,
     &SITE_SEAT_READ_TURN,
     &SITE_PUSH_STEP,

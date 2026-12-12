@@ -2747,3 +2747,9 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .outfile .k{margin-right:6px}
 .outimg{display:block;max-width:100%;max-height:480px;margin-top:6px;border:1px solid var(--line);border-radius:8px}
 .outfile .bad{color:var(--red);font-style:normal}
+/* 待機(rail.js 的圓球 / 側欄在場):主畫面留在原處、只是不畫(DOM、草稿、捲動位置都在);還原時 ws.js 拿掉這個 class 並補畫一次 */
+html.railstby #app{visibility:hidden;content-visibility:hidden}
+html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」要看得到、按得到 */
+.hrow.rlset{flex-wrap:wrap;gap:4px 8px}.hrow.rlset .hn{flex:0 0 100%}.hrow.rlset .hv{display:flex;flex-wrap:wrap;gap:4px}
+.hrow.rlset [aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
+.hrow.rlset .gkv{flex:0 0 100%;flex-flow:column nowrap}.gkr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.gkr>span:first-child{flex:0 1 9em}.gkn{color:var(--gold)}

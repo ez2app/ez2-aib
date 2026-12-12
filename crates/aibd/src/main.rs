@@ -38,6 +38,12 @@ fn main() -> ExitCode {
     if let Some(code) = platform::reaper::run_if_asked() {
         return code;
     }
+    // the system-wide keys' own process (aib_sys::hotkey): before any setting, file, key store or
+    // runtime; a wrong argument ends it, it never becomes the server
+    let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if aib_sys::hotkey::asked(&raw) {
+        return ExitCode::from(aib_sys::hotkey::run(&raw, &aibd::selfcheck::version_line()));
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // 5b560 12-09 (the owner's r7 test: ticked in System Settings, 📸 still 403): aibd re-runs
@@ -334,6 +340,9 @@ async fn run() -> ExitCode {
     // afb95 H (5b560 VERIFY 12-09): aibd itself must not hold Screen Recording; said once here
     let _ = aibd::screen_capture::warn_if_ticked(aib_sys::capture::allowed);
     aibd::dm_import::start(|k| std::env::var(k).ok(), cfg.data_dir.clone());
+    if let Ok(exe) = std::env::current_exe() {
+        aibd::hotkeys::set_exe(exe);
+    }
     let shutdown = platform::shutdown_signal();
     match server::run(cfg, shutdown, |s| {
         // Port and file locations only; the token value is never printed.

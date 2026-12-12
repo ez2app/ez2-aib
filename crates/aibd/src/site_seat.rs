@@ -889,10 +889,23 @@ pub struct Ran {
 /// `prog args`, `stdin` written whole then closed, stdout / stderr each read to [`OUT_CAP`],
 /// stopped at `secs`.
 pub fn run(prog: &Path, args: &[String], stdin: Option<Vec<u8>>, secs: u64) -> Option<Ran> {
+    run_env(prog, args, stdin, secs, &[])
+}
+
+/// [`run`] with `env` added to the child's environment after [`crate::hosts::child_env`] (a
+/// customer's sealed key: aib-askpass, PLAN-onekey-per-customer §3).
+pub fn run_env(
+    prog: &Path,
+    args: &[String],
+    stdin: Option<Vec<u8>>,
+    secs: u64,
+    env: &[(&str, std::ffi::OsString)],
+) -> Option<Ran> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
     let mut c = Command::new(prog);
     crate::hosts::child_env(&mut c);
+    c.envs(env.iter().map(|(k, v)| (*k, v)));
     let mut child = c
         .args(args)
         .stdin(if stdin.is_some() {
@@ -4468,6 +4481,7 @@ mod tests {
             key_id: "k".into(),
             expires_at,
             ca_fp: "f".into(),
+            key: None,
         }
     }
 

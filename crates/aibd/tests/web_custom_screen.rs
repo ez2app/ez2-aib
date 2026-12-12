@@ -186,6 +186,7 @@ async fn the_style_is_the_built_in_pages_and_served_only_as_a_style() {
         json!({"type": "web_preview"}),
         json!({"type": "seat_input", "seat_id": seat, "text": "hi"}),
         json!({"type": "talk_limit_set"}),
+        json!({"type": "rail_set", "idle": 0}),
     ] {
         let r = act(&d, Some(&tok), body.clone()).await;
         assert_eq!(r.code, 403, "reason: preview_wrote {body} {}", r.body);

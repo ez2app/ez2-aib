@@ -231,6 +231,8 @@ async fn the_web_build_serves_the_workspace_page() {
         "tree.js",
         "tree.css",
         "dropguard.js",
+        "rail.js",
+        "rail.css",
     ] {
         assert!(
             aibd::static_files::ASSETS.iter().any(|a| a.path == f),

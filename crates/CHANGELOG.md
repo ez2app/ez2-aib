@@ -5,6 +5,23 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: shortcuts are kept in `<data>/hotkeys.json` (acts `hotkeys_get`, `hotkeys_set`, the built-in page
+  only). Three of them may work system-wide (open the sidebar, put the cursor in its box, start a screenshot):
+  off until turned on, Windows only so far. aibd starts itself again as `aibd hotkey-run` to hold them; a press
+  goes to the page used last and is neither stored nor logged (`hotkey_used`, `hotkey_take`).
+  No screenshot key where aibd takes no screenshot (Windows today). Nobody has pressed these keys on a
+  real Windows yet: only their tests ran there.
+- aibd: the page has a glass sidebar. With nobody at it for 3 minutes (never / 1 / 3 / 5 / 10) the page
+  shrinks to a small ball; the ball opens the sidebar, the sidebar gives the full page back. The seats,
+  the event stream and the notices go on as before. Its settings are kept by aibd in `<data>/rail.json`
+  (acts `rail_status`, `rail_set`, the built-in page only).
+- Page: the glass sidebar shows your picture with the owner's crown (king, queen, or the two in turn
+  until you choose) and how many seats are online. The photo is cut to 128x128 and kept in this browser
+  only; nothing is uploaded.
+- Page: the glass sidebar has a small ask box (sends to the conversation open on the page and says who
+  gets it; if the page moved to another seat meanwhile, nothing is sent; Enter works as on the page),
+  screenshot / colour / favourites, a card when a new version is there, and can be dragged to any side of
+  the screen. Pinned rows are sorted by dragging or with Alt+Up / Down.
 - aibd: a running 管理網站 seat is no longer stopped when the Ez2 host simply could not be reached.
   Only the host's own refusal stops it at once; when the host gives no answer, the seat goes on and is
   stopped only after fifteen minutes in a row without an answer, with the last check's code
