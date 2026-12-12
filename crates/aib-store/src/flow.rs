@@ -282,6 +282,7 @@ pub mod dry;
 pub mod folders;
 pub mod layers;
 pub mod marks;
+pub mod not_runs;
 pub mod notes;
 mod reader;
 pub mod receipts;
@@ -1411,8 +1412,9 @@ CREATE INDEX tickets_of ON tickets (item, kind);
 /// ran on, `host` and `os` where, `knives` how many, `bit` how many of them were caught, `out_sha`
 /// the SHA-256 of what it wrote out. `receipt_rows`: what became of each receipt a seat asked
 /// for of a head (`read`: what AIB read in it), and the person's words to ask once more (state
-/// `again`, `run` the act's own id). A `cell_not_runs` row with `state` `off` takes the last one
-/// back; a plan's is for the first done that comes to the cell, while the cell is at `version`.
+/// `again`, `run` the act's own id). A `cell_not_runs` row (`cell` its key, of the
+/// done `done`) with `state` `off` takes the last one back; a plan's is for the first done filed
+/// after `done` (none: the first of all), while the person's cell `custom` is at `version`.
 const TABLES_TESTERS: &str = "
 CREATE TABLE item_testers (
     id     TEXT PRIMARY KEY,
@@ -1467,6 +1469,7 @@ CREATE TABLE cell_report_runs (
 CREATE TABLE cell_not_runs (
     id    TEXT PRIMARY KEY,
     item  TEXT NOT NULL,
+    cell  TEXT NOT NULL,
     step  TEXT NOT NULL,
     done  TEXT NOT NULL,
     why   TEXT NOT NULL,
@@ -1479,7 +1482,9 @@ CREATE TABLE cell_not_run_plans (
     id      TEXT PRIMARY KEY,
     item    TEXT NOT NULL,
     cell    TEXT NOT NULL,
+    custom  TEXT NOT NULL,
     version INTEGER NOT NULL,
+    done    TEXT,
     why     TEXT NOT NULL,
     by      TEXT NOT NULL,
     state   TEXT NOT NULL CHECK (state IN ('on', 'off')),
@@ -1884,8 +1889,12 @@ pub(crate) const REPORT_RUN_COLS: &[&str] = &[
     "out_sha", "at",
 ];
 const RECEIPT_COLS: &[&str] = &["id", "seat", "head", "run", "state", "why", "read", "at"];
-const NOT_RUN_COLS: &[&str] = &["id", "item", "step", "done", "why", "by", "state", "at"];
-const NOT_RUN_PLAN_COLS: &[&str] = &["id", "item", "cell", "version", "why", "by", "state", "at"];
+const NOT_RUN_COLS: &[&str] = &[
+    "id", "item", "cell", "step", "done", "why", "by", "state", "at",
+];
+const NOT_RUN_PLAN_COLS: &[&str] = &[
+    "id", "item", "cell", "custom", "version", "done", "why", "by", "state", "at",
+];
 const CU_GUARD_COLS: &[&str] = &[
     "step", "item", "cell", "version", "classes", "done", "by", "at",
 ];

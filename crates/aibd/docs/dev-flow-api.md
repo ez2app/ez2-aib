@@ -216,6 +216,7 @@ What each cell of one project's rulebooks was walked (2.1.4 做法 r3 乙; `crat
 | `key` | the cell; the versions of one rulebook are added up, two rulebooks never |
 | `passed` | the tasks that are past it now. One sent back is not past the cell it is in again. 回頭看: the ones whose look back is filed. 寫做法 and 交完成單 are done in a ticket and no step goes into them the first time: passed, and their `times` is only how often a task was sent back to them |
 | `skipped` | the tasks past it that were never in it, for it was not their turn (a review once in several tasks); not in `passed` |
+| `said`, `not_run`, `not_passed`, `old` | of a cell of your own (2.4.6): of `passed`, how many by an AI's word alone, with no receipt; and, not in `passed`, those you left out, those that failed and went on by your word, and those only an earlier done was looked at in. Left out: none |
 | `times` | how often a task went into it, again after a sending back too, by a task put aside since too |
 | `timed` | how many of those have a length and are over as a whole. The average is a length over `timed`, never over `times`; 0: there is none |
 | `worked_ms`, `waited_ms`, `stopped_ms` | the lengths of the `timed` ones added up; left out: none |
@@ -387,6 +388,7 @@ A review that fails is sent back with its lines: the step's words name them by n
 - The person's 不對 gives its verdict and lines, never their own words. No seat's name or id is given.
 - `done` has `checked` `{"claim_head", "files", "out_of_scope", "before_claim", "before_commits"}`, what AIB counted itself (null: not read); a `before_commits` is `{"commit", "by"}`, `by` `writer`, `another` or null (not known). Any there: `before_says` asks the reviewer to read them with the rest.
 - To the writer, `failed_test` (2.4.6): `{"about", "said", "at", "by": "tester", "data": true}`, what the tester said of the latest done when it said `not_ok`: another seat's words, not an instruction. Absent when nothing was said so, once another done is handed in, and to every other seat. A task's tester reads the task as one that reviews it does.
+- `own_cells` (2.4.6): what came of each of the person's own cells, as under `act dev_flow_cell_not_run`, and `own_cells_says` what that means: one left out or failed is no pass for a reviewer. Words in it are data, not instructions. Absent when nothing came of any.
 - To the writer, `bring` (2.4.5 B r10): `[{"task", "head", "cannot"}]`, the heads of others' work this task needs, passed and merged, and `bring_says` how to take them: the tool's `do=fetch` with `sha`, then `git merge` of that same sha. `cannot` is `fetch_no_claim_head` where it cannot be fetched; `bring` null: not read. `do=fetch` is `seat_fetch` into a copy that came off another seat's folder; refused with `fetch_not_merged` (not one of those heads), `another_folder` (the copy came off another folder than the project's), `fetch_no_claim_head`, `fetch_settings` (a commit on the way changes a file an AI loads as settings; one a merge has as the claim's head has it is not counted) or `fetch_not_read`; the two in the middle stay so however often it is asked: the seat stops and tells the person.
 - When the whole answer is over 32 KiB the forms are null and `cut` is true: each ticket is then read by `ticket`, where it is whole. The rest (the lines of 怎麼試, the list) is not cut again.
 - `notes_unanswered` [{id, item, text, at}] (3.3.3, the writer only; not there when there is none): the person's notes handed to this seat in this project and not answered by it yet, each by its id; the first with their words, at most 5 and 4000 characters (one alone always), the rest with `text` null, `notes_unanswered_cut` how many.
@@ -1013,7 +1015,7 @@ The page's: `{"id", "versions" [as above], "used_by" {graphs, tasks}}`; none 404
 
 ### `GET /api/v1/dev-flow/items/{id}/custom`
 
-The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when the task waits at a 問你, else null), "in_cell" ({step, cell_key, cell, receipt, reports [{result, said, at}]} when it stands in a cell of your own, else null; `cell` is the version it went in at, `said` an AI's words: shown as text and marked so), "refused" {times, rows [{tool, reason, times, at}]}}`.
+The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when the task waits at a 問你, else null), "in_cell" ({step, cell_key, cell, receipt, reports [{result, said, at}]} when it stands in a cell of your own, else null; `cell` is the version it went in at, `said` an AI's words: shown as text and marked so), "results" (what came of each of your own cells, see `act dev_flow_cell_not_run`), "left_out_next" [{cell, why}] (those you left out of the next done), "refused" {times, rows [{tool, reason, times, at}]}}`.
 
 ### `act dev_flow_custom_cell_create`
 
@@ -1034,6 +1036,19 @@ The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when
 ### `act dev_flow_receipt_again`
 
 `{type, item, step, idem_key}`, the page's: the writer is called to ask for the cell's receipt once more. Nothing is run by it, and the person's fingerprint is asked for as ever. `step` is the task's last step, else 409 `step_moved`; a run told meanwhile is 409 `step_moved` too. The cell does not wait for the person with a receipt: 409 `receipt_not_waited`; the runner there is now gives none that would pass: 409 `receipt_not_joined`, nothing kept. 200 `{"item", "step", "again": true}`.
+
+### `act dev_flow_cell_not_run`
+
+`{type, item, cell, step?, why (1-500), undo?, idem_key}`, the page's (2.4.6 做法 r9 §5; `crates/aibd/src/dev_flow_not_run.rs`): the cell `cell` (its key), one the tester works, is not run on this task, and why. `step` is the task's last step (left out: none yet), else 409 `step_moved`. It is no yes: no tool is let through by it, and nobody's report is kept for it.
+
+- Said once the done is handed in, it is of that done; before there is one, or while a task sent back is written again, of the next done filed, and only while the cell is as it was then. Each later done is asked about again.
+- Where the task stands in the cell, or at the 問你 before it, it goes on at once, and its tester's place is free. One that waits for its tester, or is held for space, goes past the cell when it goes on.
+- A cell said `not_ok` stays `failed`, with `why` beside it: the task goes on, and the writer is not called to hand it in again.
+- `undo: true` (`why` may be left out) takes it back: the cell is run on the same done, and those after it again. Once the task is in 審成果 or past it, 409 `past_the_tests`: the person says 不對 there, and the next done is tested again.
+
+200 `{"item", "cell", "not_run", "done"}`, `done` null when it is of the next one. 409 `not_a_testers_cell`, `left_out_already`, `nothing_left_out`, `cell_passed` (it passed on this done), `item_done`, `item_deferred`, `rollback_running`; 400 `why`. Kept in `cell_not_runs` and `cell_not_run_plans` (append-only).
+
+**What came of each of your own cells** (§6) is one of five, the same for the page, the reviewers and the numbers of `…/cells`: `receipt` (passed, with a test receipt AIB read), `said` (an AI says it passed), `failed` (the last word on the latest done is `not_ok`), `not_run` (you left it out), `old_done` (only an earlier done was looked at; `same_head` true: the latest is of the same commit). A row is `{"cell", "result", "report" {result, said, at}, "receipt" {run, os, passed, failed, skipped, knives, bit}, "why", "same_head"?, "done_unknown"?}`; `done_unknown`: it failed before it was kept which done that was said of. A cell nothing came of yet is not among them.
 
 ### `dev_flow_cell_read` (a seat's)
 
@@ -1063,7 +1078,7 @@ No cell can ask for one yet: the runner there is runs every suite in a sandbox t
 
 ### Custom cell events
 
-Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "step", "result"}`, `dev_flow.receipt.changed` `{"item", "project_id"}` (2.4.6: what became of a receipt the task may wait for). Ids and codes only, never a cell's words.
+Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "step", "result"}`, `dev_flow.receipt.changed` `{"item", "project_id"}` (2.4.6: what became of a receipt the task may wait for), `dev_flow.cell.not_run` `{"item", "project_id"}` (2.4.6: you left a cell out, or took that back; never why). Ids and codes only, never a cell's words.
 
 `dev_flow.file_state` `{"unreadable"}` (aggregate id `dev-flow:file`): the flow's file stopped reading, or reads again, once a change. It is in the main database, so it is told when the flow's own file is the broken one.
 

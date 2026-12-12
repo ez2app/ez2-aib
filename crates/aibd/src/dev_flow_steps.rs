@@ -581,6 +581,9 @@ struct Way {
     /// Every other task of the small item is past its own part ([`UNIT_HANDED`]): the small
     /// item's reviews after 交完成單 are due.
     all: bool,
+    /// The done this move hands in is not filed yet: what the person said ahead of it counts
+    /// ([`FlowDb::not_runs`]).
+    unfiled: bool,
 }
 
 /// The cell a move goes to: its key and kind, and the 補審 it walks (`backfill_steps`).
@@ -1856,6 +1859,7 @@ impl Steps {
             past_code: true,
             hand_in: true,
             all,
+            unfiled: true,
         };
         let next = rd(self.next_of(sn, f.item, w, HAND_IN, way))?;
         let gate = self.gate_of(f.item, f.now, &others, &next, f.id)?;
@@ -1903,7 +1907,8 @@ impl Steps {
     /// while another task sits in that one, aeb5c on e031c9f89 M1).
     /// Nothing to stop at: `lookback`. The person's own cell (2.4.4 §2) stops it once a round:
     /// before 寫程式 only while the work is not handed in, after 交完成單 only once it is, and
-    /// again at every hand-in; the 問你 before one wherever that cell would. Not handed in, yet
+    /// again at every hand-in, but for one the person left out (2.4.6 §5); the 問你 before one
+    /// wherever that cell would. Not handed in, yet
     /// already past 寫程式 in the latest cells (a version moved its cell there): `code` is next.
     fn next_of(
         &self,
@@ -1963,10 +1968,15 @@ impl Steps {
                 return Ok(fixed_next(w, CODE));
             }
         }
+        let left_out = self.db.not_runs(&item.id, way.unfiled)?;
         let own_due = |i: usize| {
             let Some(c) = w.cells.get(i).filter(|c| c.kind == KIND_CUSTOM) else {
                 return false;
             };
+            // 2.4.6 §5: the person said it is not run on this done
+            if left_out.iter().any(|n| n.cell == c.key) {
+                return false;
+            }
             let after = code.is_some_and(|code| i > code);
             let walked = rb::walked_cell(&mine, &c.key, after);
             after == way.past_code && (way.hand_in || !walked)
@@ -2118,6 +2128,7 @@ impl Steps {
                 past_code: done_after,
                 hand_in: false,
                 all,
+                unfiled: false,
             };
             rd(self.next_of(snap, f.item, w, &from, way))?
         } else {
@@ -2228,6 +2239,7 @@ impl Steps {
             past_code: true,
             hand_in: false,
             all,
+            unfiled: false,
         };
         let next = rd(self.next_of(snap, f.item, w, &from, way))?;
         let gate = self
@@ -2356,6 +2368,7 @@ impl Steps {
             past_code: handed,
             hand_in: false,
             all: all_handed(&others),
+            unfiled: false,
         };
         let from = o.w.key.clone().unwrap_or_default();
         let ask = rd(self.ask_first(&r.item.id, &o.w))?;
@@ -2786,6 +2799,12 @@ impl Steps {
         Ok((!stands).then(|| Next::at(guard, None)))
     }
 
+    /// Whether the person said the cell `key` is not run on the latest done of `item` (2.4.6 §5).
+    fn left_out(&self, item: &str, key: &str) -> aib_store::Result<bool> {
+        let all = self.db.not_runs(item, false)?;
+        Ok(all.iter().any(|n| n.cell == key))
+    }
+
     /// Whether the writer's last word on the cell `step` entered is an `ok` that still stands:
     /// one about the task's latest done, or said before any was asked for (18992 碼 L1: a done
     /// filed after it is other work).
@@ -2899,6 +2918,7 @@ impl Steps {
             past_code: true,
             hand_in: false,
             all,
+            unfiled: false,
         };
         let next = self.next_of(&snap, &it, &w, cell, way)?;
         let who = self.db.writer(item)?;
@@ -3037,6 +3057,7 @@ impl Steps {
             past_code: true,
             hand_in: false,
             all: true,
+            unfiled: false,
         };
         let next = self.next_of(snap, item, &w, HAND_IN, way)?;
         if next.kind == LOOKBACK {
@@ -3139,8 +3160,11 @@ impl Steps {
             past_code: again || rb::handed(&w.mine(&snap, &item.id)),
             hand_in: again,
             all: all_handed(&others),
+            unfiled: false,
         };
+        let left_out = self.left_out(&item.id, &wait.to)?;
         let next = match own_entry(&w.cells, &wait.to).filter(|_| again) {
+            Some(_) if left_out => self.next_of(&snap, &item, &w, &wait.to, way)?,
             Some(c) => Next::at(c, None),
             None if again => self.next_of(&snap, &item, &w, HAND_IN, way)?,
             None => self.next_of(&snap, &item, &w, &from, way)?,
@@ -3342,8 +3366,19 @@ impl Steps {
                 past_code: true,
                 hand_in: true,
                 all: all_handed(&rd(self.others_of(&snap, &item))?),
+                unfiled: false,
             };
             rd(self.next_of(&snap, &item, &w, HAND_IN, way))?
+        } else if !back && handed && rd(self.left_out(&item.id, entered(&w.cells, &next.key)))? {
+            // kept for room on the disk, say, and the cell it goes to left out meanwhile
+            let way = Way {
+                past_code: true,
+                hand_in: again,
+                all: all_handed(&rd(self.others_of(&snap, &item))?),
+                unfiled: false,
+            };
+            let after = entered(&w.cells, &next.key).to_owned();
+            rd(self.next_of(&snap, &item, &w, &after, way))?
         } else {
             next
         };
@@ -3362,7 +3397,11 @@ impl Steps {
         } else if rb::is_own(&from_kind) {
             let to_code = matches!(m.to_kind.as_str(), CODE | PLAN);
             m.back = to_code && rb::handed(&w.mine(&snap, &item.id));
-            if let (false, Some(guard)) = (m.back, rd(self.ask_first(&item.id, &w))?) {
+            // 2.4.6 §5: left by the person's word, with no yes and no `ok` of it asked for
+            let here = entered(&w.cells, &step.from);
+            let left = !m.back && rd(self.left_out(&item.id, here))?;
+            let asked = m.back || left;
+            if let (false, Some(guard)) = (asked, rd(self.ask_first(&item.id, &w))?) {
                 // whatever step was kept: the new work is asked about first
                 m = Move::to_next(&step.from, &from_kind, guard, seat);
                 ticket = rd(self.db.latest_done(&item.id))?.map(|d| d.id);
@@ -3371,6 +3410,7 @@ impl Steps {
             let to_guard = own_guard(&w).is_some_and(|g| g.key == m.to);
             if !m.back && !to_guard {
                 let stands = match &w.last {
+                    _ if left => true,
                     Some(id) if from_kind == KIND_CUSTOM => rd(self.ok_stands(&item.id, id))?,
                     _ => false,
                 };
@@ -3558,7 +3598,7 @@ fn own_guard(w: &Where) -> Option<&Cell> {
 
 /// The person's own cell `key` of `cells`, entered by the 問你 before it when it has one (or the
 /// 問你 `key` itself); none: it is there no more.
-fn own_entry<'a>(cells: &'a [Cell], key: &str) -> Option<&'a Cell> {
+pub(crate) fn own_entry<'a>(cells: &'a [Cell], key: &str) -> Option<&'a Cell> {
     let i = cells.iter().position(|c| c.key == key)?;
     if guarded_at(cells, i).is_some() {
         return cells.get(i);
@@ -3566,6 +3606,13 @@ fn own_entry<'a>(cells: &'a [Cell], key: &str) -> Option<&'a Cell> {
     let own = cells.get(i).filter(|c| c.kind == KIND_CUSTOM)?;
     let before = i.checked_sub(1).filter(|b| guarded_at(cells, *b).is_some());
     Some(before.and_then(|b| cells.get(b)).unwrap_or(own))
+}
+
+/// The person's own cell a step to `key` goes to: the one after the 問你 `key`, else `key`.
+fn entered<'a>(cells: &'a [Cell], key: &'a str) -> &'a str {
+    let i = cells.iter().position(|c| c.key == key);
+    let to = i.and_then(|i| guarded_at(cells, i));
+    to.map_or(key, |(to, _)| to)
 }
 
 /// Whether the rulebook `item` follows has a cell a tester works: a done filed again is then tested
@@ -3579,7 +3626,7 @@ fn has_tested(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<boo
 /// whatever cell it stands: it waits for its tester ([`WAIT_AGAIN`]), or the done's own step is
 /// held for room on the disk or for the person. A review or a 補審 there would take it on past the
 /// cells it is to be tested in. (A 你審 takes no done of a seat's: none waits there.)
-fn to_be_tested(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<bool> {
+pub(crate) fn to_be_tested(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<bool> {
     if db.tester_wait(item)?.is_some_and(|w| w.why == WAIT_AGAIN) {
         return Ok(true);
     }

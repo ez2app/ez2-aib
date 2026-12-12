@@ -371,7 +371,9 @@ pub(super) fn room_in(
         return Ok(Room::NoTester);
     };
     if let Some(done) = latest_done_in(c, item)? {
-        if failed_at_in(c, item, &key, &done.id)? {
+        // left out by the person (§5) it is not gone into, so what was said there holds nothing
+        let left_out = not_runs::left_out_in(c, item, &key)?;
+        if !left_out && failed_at_in(c, item, &key, &done.id)? {
             return Ok(Room::Failed);
         }
         if dones_failed_in(c, item, &seat)? >= TESTED_DONES_MAX {
@@ -388,7 +390,8 @@ pub(super) enum Enter {
     Goes,
     /// No room in the cell of this key: the task waits where it stands ([`hold_in`]).
     Waits(String),
-    /// Another seat tests the task than the one its time would begin for (18992 on 2e77ccee8 N3).
+    /// Another seat tests the task than the one its time would begin for (18992 on 2e77ccee8 N3),
+    /// or the person left the cell out.
     Stale,
 }
 
@@ -404,6 +407,11 @@ pub(super) fn room_of_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Resul
     let Some((key, seat)) = tested_at_in(tx, &s.item, &cells, &s.to_cell)? else {
         return Ok(Enter::Goes);
     };
+    // left out since the step was planned (2.4.6 §5): its next cell is looked for again
+    let filed = w.tested.is_none() || latest_done_in(tx, &s.item)?.map(|d| d.id) == w.tested;
+    if filed && not_runs::left_out_in(tx, &s.item, &key)? {
+        return Ok(Enter::Stale);
+    }
     let Some(seat) = seat else {
         return Ok(Enter::Waits(key));
     };
@@ -685,6 +693,20 @@ fn put_wait_in(tx: &Transaction<'_>, w: &TesterWait) -> rusqlite::Result<()> {
         params![w.id, w.item, w.step, w.done, w.from, w.to, w.seat, w.why, w.at],
     )?;
     Ok(())
+}
+
+/// The task of `wait` waits where it stands, and the spans it leaves end; `false`: another seat
+/// tests it than was read, or a span to end no longer runs.
+pub(super) fn hand_over_in(
+    tx: &Transaction<'_>,
+    wait: &TesterWait,
+    leaves: &Leaves,
+) -> Result<bool> {
+    if tester_in(tx, &wait.item)? != leaves.seat {
+        return Ok(false);
+    }
+    put_wait_in(tx, wait)?;
+    Ok(chain_in(tx, &leaves.close, &[])? == SpanWrite::Done)
 }
 
 /// The flow's file at one moment: what the gate on a seat's tool reads is read in one read
@@ -1072,6 +1094,7 @@ pub(super) fn has_role_in(c: &Connection, item: &str, seat: &str) -> rusqlite::R
 #[cfg(test)]
 mod tests {
     use super::custom::{CellReport, CustomEdit, GuardPass, NewCustom};
+    use super::not_runs::{NotRunOf, NotRunRow, NotRunWrite};
     use super::*;
 
     const AT: &str = "2026-12-13T01:00:00.000Z";
@@ -1918,6 +1941,122 @@ mod tests {
             assert_eq!(f.name(id, "i1", seat), "new");
             assert_eq!(f.waits(), ["t2"], "reason: turn_lost {seat}");
         }
+    }
+
+    /// The person's word that the cell `try` of `item` is not run, or (`on` false) is after all.
+    fn word(f: &Flow, id: &str, item: &str, of: NotRunOf, on: bool) -> String {
+        let row = NotRunRow {
+            id: id.into(),
+            item: item.into(),
+            cell: "try".into(),
+            of,
+            why: "no machine".into(),
+            by: "page:1".into(),
+            on,
+            at: AT.into(),
+        };
+        let leaves = f.db.tester_leaves(item).expect("read");
+        let wait = None;
+        let w = NotRunWrite { row, leaves, wait };
+        let w = f.db.cell_not_run(w, key(id), no_keep, |_| String::new());
+        code(w.expect("word"))
+    }
+
+    /// For the first done after `after`, `try` at `version`.
+    fn ahead(after: &str, version: i64) -> NotRunOf {
+        NotRunOf::Next {
+            after: Some(after.into()),
+            custom: "cc_try".into(),
+            version,
+        }
+    }
+
+    fn of_done(done: &str) -> NotRunOf {
+        NotRunOf::Done {
+            done: done.into(),
+            step: "any".into(),
+        }
+    }
+
+    /// What came of the own cells of `item`.
+    fn came(f: &Flow, item: &str) -> Vec<(String, &'static str)> {
+        let all = f.db.cell_results(item, RULEBOOK_GENERAL).expect("read");
+        all.into_iter().map(|r| (r.cell, r.came.as_str())).collect()
+    }
+
+    // TNS1 (§5) a word said ahead is for the first done filed after it and no other, and only while
+    // the cell is as it was; what is said of that done itself comes before it
+    #[test]
+    fn a_word_ahead_is_for_the_first_done_after_it() {
+        let f = flow();
+        let n = |upcoming: bool| f.db.not_runs("i1", upcoming).expect("read").len();
+        let old = word(&f, "n0", "i1", ahead("d9", 1), true);
+        assert_eq!(old, "StepMoved", "reason: of_another_done");
+        assert_eq!(word(&f, "n1", "i1", ahead("d1", 1), true), "new");
+        assert_eq!([n(false), n(true)], [0, 1]);
+        f.done("d1-2", "i1");
+        assert_eq!([n(false), n(true)], [1, 0], "reason: not_for_this_done");
+        assert_eq!(came(&f, "i1"), [("try".to_owned(), "not_run")]);
+        assert_eq!(word(&f, "n2", "i1", of_done("d1-2"), false), "new");
+        assert_eq!(n(false), 0, "reason: taken_back_and_left_out");
+        assert_eq!(word(&f, "n3", "i1", of_done("d1-2"), true), "new");
+        assert_eq!(n(false), 1);
+        f.done("d1-3", "i1");
+        assert_eq!([n(false), n(true)], [0, 0], "reason: left_out_for_good");
+        assert_eq!(word(&f, "n4", "i1", ahead("d1-3", 1), true), "new");
+        f.edit("cc_try", TESTED);
+        assert_eq!(n(true), 0, "reason: another_cell_by_now");
+        assert!(f.raw().execute("DELETE FROM cell_not_runs", []).is_err());
+    }
+
+    // TNS2 (§6) the five results: the last word said on the latest done first, then the person's
+    // word, then what was said of a done before; a cell that failed is failed, go on or not
+    #[test]
+    fn what_came_of_a_cell_is_one_of_five() {
+        let f = flow();
+        let is = |cell: &str, came: &'static str| (cell.to_owned(), came);
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(came(&f, "i1").is_empty(), "reason: nothing_yet");
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "b1"), "new");
+        assert_eq!(f.report("r1", "i1", "b1", "seat_t", "not_ok"), "new");
+        assert_eq!(came(&f, "i1"), [is("try", "failed")]);
+        assert_eq!(word(&f, "n1", "i1", of_done("d1"), true), "new");
+        let all = f.db.cell_results("i1", RULEBOOK_GENERAL).expect("read");
+        assert_eq!(all[0].came.as_str(), "failed", "reason: not_run_hides_it");
+        assert!(all[0].not_run.is_some() && all[0].report.is_some());
+        f.done("d1-2", "i1");
+        let all = f.db.cell_results("i1", RULEBOOK_GENERAL).expect("read");
+        assert_eq!(all[0].came.as_str(), "old_done");
+        assert!(!all[0].same_head, "reason: no_head_is_the_same");
+        for done in ["d1", "d1-2"] {
+            let by_hand = "INSERT INTO ticket_checks (ticket, item, head, checks, at)
+                           VALUES (?1, 'i1', 'abc', '{}', 't')";
+            f.raw().execute(by_hand, [done]).expect("checks");
+        }
+        let all = f.db.cell_results("i1", RULEBOOK_GENERAL).expect("read");
+        assert!(all[0].same_head, "reason: same_commit_unsaid");
+        // the writer's own cell: not ok first, ok after more work on it
+        assert!(f.step("c1", "i3", None, "note"));
+        assert_eq!(f.report("r2", "i3", "c1", "seat_w3", "not_ok"), "new");
+        assert_eq!(came(&f, "i3"), [is("note", "failed")]);
+        assert_eq!(f.report("r3", "i3", "c1", "seat_w3", REPORT_OK), "new");
+        assert_eq!(came(&f, "i3"), [is("note", "said")]);
+        assert_eq!(word(&f, "n2", "i3", of_done("d3"), true), "new");
+        let both = [is("note", "said"), is("try", "not_run")];
+        assert_eq!(came(&f, "i3"), both);
+    }
+
+    // TNS3 (§5) a step planned into a cell left out meanwhile is not written, nor waited with
+    #[test]
+    fn no_step_goes_into_a_cell_left_out() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert_eq!(word(&f, "n1", "i1", of_done("d1"), true), "new");
+        assert!(!f.step("a1", "i1", None, "g"), "reason: gone_into");
+        assert!(f.waits().is_empty(), "reason: waits_for_it");
+        assert_eq!(word(&f, "n2", "i1", of_done("d1"), false), "new");
+        assert!(f.step("a1", "i1", None, "g"), "reason: kept_out");
     }
 
     // TST7 (§7) a version 26 file opens with the nine tables, its rows kept

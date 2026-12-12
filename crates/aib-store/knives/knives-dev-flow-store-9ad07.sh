@@ -111,8 +111,8 @@ ct '        Some(None) => worker.works == Works::Writer,' \
 ct '    if failed_on_in(c, &r.step, done)? {' '    if failed_on_in(c, &r.step, done)? && false {' \
    a_done_said_not_ok_is_never_said_ok
 # TSK16 a cell is entered again on the done it was said not ok on: the place is taken for good
-ct '        if failed_at_in(c, item, &key, &done.id)? {' \
-   '        if failed_at_in(c, item, &key, &done.id)? && false {' \
+ct '        if !left_out && failed_at_in(c, item, &key, &done.id)? {' \
+   '        if !left_out && failed_at_in(c, item, &key, &done.id)? && false {' \
    a_done_said_not_ok_is_never_said_ok
 # TSK17 no end to the dones said not ok
 ct '        if dones_failed_in(c, item, &seat)? >= TESTED_DONES_MAX {' \
@@ -291,6 +291,35 @@ cu '            if let Some(why) = room.refused() {' \
    a_yes_on_a_done_that_failed_says_so
 
 # FS20 (18992 1.1 完成 L1) any UNIQUE failure read as a taken event id (lib.rs)
+cn() { python3 -I scripts/knife.py crates/aib-store/src/flow/not_runs.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::testers::tests::; }
+# TNK1 (2.4.6 §5) a word ahead stands though the cell is another by now
+cn '                latest_in(c, custom)?.is_some_and(|v| v.version == *version)' \
+   '                latest_in(c, custom)?.is_some_and(|v| v.version >= *version)' \
+   a_word_ahead_is_for_the_first_done_after_it
+# TNK2 a word is for every done after it
+cn '        "{select} WHERE item = ?1 AND done IS ?2 ORDER BY rowid"' \
+   '        "{select} WHERE item = ?1 AND (done IS ?2 OR 1 = 1) ORDER BY rowid"' \
+   a_word_ahead_is_for_the_first_done_after_it
+# TNK3 what was taken back holds
+cn '    out.retain(|o| o.on);' '    out.retain(|o| o.on || !o.id.is_empty());' \
+   a_word_ahead_is_for_the_first_done_after_it
+# TNK4 a word of a done that is not the latest is kept
+cn '            if last_step_in(&tx, &r.item)? != w.leaves.step || done.as_ref() != r.done() {' \
+   '            if last_step_in(&tx, &r.item)? != w.leaves.step || done.is_none() {' \
+   a_word_ahead_is_for_the_first_done_after_it
+# TNK5 (§6) one that failed and goes on is said not to have run
+cn '    if let Some((r, _)) = on.filter(|(r, _)| r.result != REPORT_OK) {' \
+   '    if let Some((r, _)) = on.filter(|(r, _)| r.result != REPORT_OK && word.is_none()) {' \
+   what_came_of_a_cell_is_one_of_five
+# TNK6 what was said of an earlier done is the latest one's
+cn '    let on = on.find(|(_, d)| latest.is_some() && *d == latest);' \
+   '    let on = on.find(|(_, d)| latest.is_some() || *d == latest);' \
+   what_came_of_a_cell_is_one_of_five
+# TNK7 (§5) a step planned before the word goes into the cell
+ct '    if filed && not_runs::left_out_in(tx, &s.item, &key)? {' \
+   '    if !filed && not_runs::left_out_in(tx, &s.item, &key)? {' \
+   no_step_goes_into_a_cell_left_out
 cl() { python3 -I scripts/knife.py crates/aib-store/src/lib.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --test store; }
 cl '                    && msg.contains("events.event_id")' \

@@ -922,8 +922,11 @@ impl<'a> Project<'a> {
             if !now && !(ahead && self.nobody_tests(id)?) {
                 continue;
             }
-            let to = self.queued(id, &s).map(|w| w.to.clone());
-            let Some(cell) = to.or_else(|| tested.first().cloned()) else {
+            // a task none of whose cells is run needs nobody (§5)
+            let left_out = self.db.not_runs(id, !s.handed)?;
+            let runs = |key: &&String| left_out.iter().all(|n| n.cell != **key);
+            let to = self.queued(id, &s).map(|w| &w.to).filter(runs);
+            let Some(cell) = to.or_else(|| tested.iter().find(runs)).cloned() else {
                 continue;
             };
             let unit = self.unit(id);

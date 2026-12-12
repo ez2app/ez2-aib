@@ -448,8 +448,8 @@ kt '            Some(guard) => guard,' \
    $'            Some(guard) if guard.key.is_empty() => guard,\n            Some(_) => rd(self.next_of(&snap, r.item, &o.w, &from, way))?,' \
    an_ok_about_new_work_goes_to_the_ask_first
 # DFO57 (aeb5c 2.4.4 code r2 M1) a held step goes on with the yes to the work before
-kt '            if let (false, Some(guard)) = (m.back, rd(self.ask_first(&item.id, &w))?) {' \
-   '            if let (true, Some(guard)) = (m.back, rd(self.ask_first(&item.id, &w))?) {' \
+kt '            if let (false, Some(guard)) = (asked, rd(self.ask_first(&item.id, &w))?) {' \
+   '            if let (true, Some(guard)) = (asked, rd(self.ask_first(&item.id, &w))?) {' \
    a_held_ok_is_not_for_the_work_handed_in_after_it
 # DFO46 (aeb5c 2.4.4 code L3) room again before the row is there: nobody makes the move
 kt '            Ok(_) => self.move_on(step),' '            Ok(_) => {}' \
@@ -499,7 +499,7 @@ ts() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" -
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
 td() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_read.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
-ta() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+tw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_not_run.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
 # DFK1 nobody is let in when a place is free
 ts '            match self.goes_in(&w) {' '            match if w.id.is_empty() { self.goes_in(&w) } else { Ok(false) } {' \
@@ -519,8 +519,8 @@ ts '    if db.tester_wait(item)?.is_some_and(|w| w.why == WAIT_AGAIN) {' \
    '    if db.tester_wait(item)?.is_some_and(|w| w.why == WAIT_AGAIN && w.id.is_empty()) {' \
    a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
 # DFK6 (18992 on r11 L3) the time of the tester before goes on
-ta '        let its = open.filter(|s| s.who == before && s.run == run);' \
-   '        let its = open.filter(|s| s.who == before && s.run != run);' \
+tw '    let its = open.filter(|s| s.who == who && s.run == run);' \
+   '    let its = open.filter(|s| s.who == who && s.run != run);' \
    another_tester_takes_the_task_over_and_is_asked_about
 # DFK7 a task with no tester is in no list
 tn '        out.retain(|n| begun || n.holds_writer);' \
@@ -736,6 +736,58 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
    $'    whoLines(box, b);\n    if (S.editing !== c.id) {' "    if (S.editing !== c.id) {" \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+
+# FLOW 2.4.6 (做法 r9 §5, §6): a cell left out, and what came of each own cell
+nr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::not_runs::; }
+N=crates/aibd/src/dev_flow_not_run.rs
+# DNK1 a cell left out is gone into all the same
+nr crates/aibd/src/dev_flow_steps.rs '            if left_out.iter().any(|n| n.cell == c.key) {' \
+   '            if left_out.iter().any(|n| n.cell == c.key && n.id.is_empty()) {' \
+   a_cell_left_out_ahead_is_for_the_next_done_only
+# DNK2 what was said ahead of a done is not read when it is handed in
+nr crates/aibd/src/dev_flow_steps.rs '            unfiled: true,' '            unfiled: false,' \
+   a_cell_left_out_ahead_is_for_the_next_done_only
+# DNK3 one held for room goes into a cell left out meanwhile
+nr crates/aibd/src/dev_flow_steps.rs \
+   '        } else if !back && handed && rd(self.left_out(&item.id, entered(&w.cells, &next.key)))? {' \
+   '        } else if back && handed && rd(self.left_out(&item.id, entered(&w.cells, &next.key)))? {' \
+   one_held_for_room_goes_past_a_cell_left_out
+# DNK4 the task stays in the cell it is let out of
+nr $N '        (here && self.wait.is_none()).then_some(WAIT_NEXT)' \
+   '        (here && self.wait.is_some()).then_some(WAIT_NEXT)' a_cell_left_out_lets_the_task_go_on
+# DNK5 one in its reviews is taken back to be tested, its reviewers not called again
+nr $N '        if queued.is_none() && kind != CODE && !rb::is_own(kind) {' \
+   '        if queued.is_none() && kind != CODE && !rb::is_own(kind) && at.is_none() {' \
+   a_cell_left_out_lets_the_task_go_on
+# DNK6 one that passed is left out
+nr $N '            if results.any(|r| r.cell == b.cell && r.came.passed()) {' \
+   '            if results.any(|r| r.cell.is_empty() && r.came.passed()) {' a_cell_run_after_all_is_gone_back_to
+# DNK7 the page counts one left out as passed
+nr crates/aibd/src/dev_flow_cells.rs '        self.passed += usize::from(came.passed());' \
+   '        self.passed += usize::from(came.passed() || came == CellCame::NotRun);' \
+   a_cell_left_out_lets_the_task_go_on
+# DNK8 nor is one that failed and goes on
+nr crates/aibd/src/dev_flow_cells.rs '        self.passed += usize::from(came.passed());' \
+   '        self.passed += usize::from(came.passed() || came == CellCame::Failed);' \
+   one_that_failed_and_goes_on_is_failed
+# DNK9 a reviewer is told of no own cell
+nr crates/aibd/src/dev_flow_read.rs '        v["own_cells"] = json!(own);' \
+   '        v["own_cells"] = json!(own.len());' a_cell_left_out_lets_the_task_go_on
+# DNK10 the person is asked to name a tester nobody needs
+nr crates/aibd/src/dev_flow_now.rs \
+   '            let runs = |key: &&String| left_out.iter().all(|n| n.cell != **key);' \
+   '            let runs = |key: &&String| left_out.iter().all(|n| n.cell != **key || n.on);' \
+   a_cell_left_out_ahead_is_for_the_next_done_only
+# DNK11 a seat's token leaves a cell out
+nr crates/aibd/src/dev_flow_custom.rs \
+   '        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN | NOT_RUN)' \
+   '        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN)' \
+   a_cell_is_left_out_by_the_person_with_why
+# DNK12 a cell the writer works, or a review, is left out
+nr $N '    let Some((custom, version)) = cell else {' \
+   '    let Some((custom, version)) = cell.or(Some((String::new(), 1))) else {' \
+   a_cell_is_left_out_by_the_person_with_why
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

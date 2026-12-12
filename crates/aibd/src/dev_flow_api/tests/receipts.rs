@@ -205,6 +205,15 @@ fn the_writer_asks_and_the_tester_names_it() {
     let of = [&kept.run, &kept.host, &kept.os].map(String::as_str);
     assert_eq!(of, ["r1", "mini", "mac"]);
     assert_eq!([kept.passed, kept.skipped], [900, 7]);
+    // §6: of the five results, the one with a receipt AIB read; an AI's word alone is `said`
+    let all = h.db.cell_results(item, GENERAL).expect("read");
+    assert_eq!(all[0].came.as_str(), "receipt", "reason: said_only");
+    let cells = crate::dev_flow_cells::cells_answer(true, Ok(h.db.clone()), &h.project());
+    let cells = ok(cells)["rulebooks"][0]["cells"].clone();
+    let cells = cells.as_array().expect("reason: no_cells").clone();
+    let row = cells.into_iter().find(|c| c["key"] == BACK);
+    let row = row.expect("reason: no_cell");
+    assert_eq!([&row["passed"], &row["said"]], [&json!(1), &Value::Null]);
 }
 
 // TRR2 (§3) a red one takes no ok and shows a not ok, and the writer hands in again

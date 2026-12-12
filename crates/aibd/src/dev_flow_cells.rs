@@ -12,7 +12,9 @@
 //!   person's that the task was never in (it was not its turn) is `skipped`, not passed; a cell
 //!   no step goes into (寫做法, 交完成單: done in the ticket) is passed, its `times` only how often
 //!   it was sent back to. One sent back has not passed the cell it is in again. 回頭看 is passed
-//!   when the task looked back, for no step leaves it.
+//!   when the task looked back, for no step leaves it. A cell of the person's own is passed by
+//!   what came of it (2.4.6, [`FlowDb::cell_results`]): `said` are those of `passed` with the
+//!   AI's word alone; `not_passed`, `not_run` and `old` (of a done before the latest) are none.
 //! - **`times`** is how often a cell was gone into, again after a sending back too, by every task,
 //!   put aside since or not. **`timed`** is how many of those times have a length and are over as
 //!   a whole: the three lengths are of these alone, so a length over `timed` is the average. What
@@ -38,6 +40,7 @@ use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::cells::{CellSpan, CellStep};
 use aib_store::flow::custom::{KIND_ASK, KIND_CUSTOM};
+use aib_store::flow::not_runs::CellCame;
 use aib_store::flow::{cells_of_json, Cell, FlowDb, Snapshot};
 use aib_store::StoreError;
 use axum::extract::Path as UrlPath;
@@ -60,16 +63,40 @@ struct Tally {
     running: usize,
     so_far: Spent,
     failed: usize,
+    said: usize,
+    not_run: usize,
+    not_passed: usize,
+    old: usize,
 }
 
 impl Tally {
+    /// The person's own cell, behind the task now, by what came of it.
+    fn came(&mut self, came: CellCame) {
+        match came {
+            CellCame::Receipt => {}
+            CellCame::Said => self.said += 1,
+            CellCame::Failed => self.not_passed += 1,
+            CellCame::NotRun => self.not_run += 1,
+            CellCame::OldDone => self.old += 1,
+        }
+        self.passed += usize::from(came.passed());
+    }
+
     /// Its row's numbers, after what names it.
     fn json(&self, mut v: Map<String, Value>) -> Value {
         v.insert("passed".to_owned(), json!(self.passed));
         v.insert("times".to_owned(), json!(self.times));
         v.insert("timed".to_owned(), json!(self.timed));
         self.spent.put(&mut v);
-        for (k, n) in [("skipped", self.skipped), ("failed", self.failed)] {
+        let some = [
+            ("skipped", self.skipped),
+            ("failed", self.failed),
+            ("said", self.said),
+            ("not_run", self.not_run),
+            ("not_passed", self.not_passed),
+            ("old", self.old),
+        ];
+        for (k, n) in some {
             if n > 0 {
                 v.insert(k.to_owned(), json!(n));
             }
@@ -272,9 +299,17 @@ fn counted(db: &FlowDb, snap: &Snapshot, id: &str) -> aib_store::Result<Value> {
         };
         let (_, latest) = rb::latest_cells(snap, &book).ok_or(NOT_READ)?;
         let same = |c: &&Cell| behind.iter().any(|b| b.key == c.key && b.kind == c.kind);
+        // 2.4.6 §6: an own cell is passed by what came of it, never because the task went on
+        let came = if latest.iter().any(|c| c.kind == KIND_CUSTOM) {
+            db.cell_results(&task, &book)?
+        } else {
+            Vec::new()
+        };
         for c in latest.iter().filter(same) {
             let of = all.at(&book, &c.key);
-            if was_in(&c.key) || !at_its_turn(&c.kind) {
+            if let Some(r) = came.iter().find(|r| r.cell == c.key) {
+                of.came(r.came);
+            } else if was_in(&c.key) || !at_its_turn(&c.kind) {
                 of.passed += 1;
             } else {
                 of.skipped += 1;

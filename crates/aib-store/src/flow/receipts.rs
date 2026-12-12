@@ -205,24 +205,29 @@ impl FlowDb {
     /// The receipt the report `report` named; none: it named none.
     pub fn report_run(&self, report: &str) -> Result<Option<ReportRun>> {
         let c = self.read()?;
-        let q = "SELECT run, head, host, os, passed, failed, skipped, knives, bit, out_sha
-                 FROM cell_report_runs WHERE report = ?1";
-        let got = c.query_row(q, params![report], |r| {
-            Ok(ReportRun {
-                run: r.get(0)?,
-                head: r.get(1)?,
-                host: r.get(2)?,
-                os: r.get(3)?,
-                passed: r.get(4)?,
-                failed: r.get(5)?,
-                skipped: r.get(6)?,
-                knives: r.get(7)?,
-                bit: r.get(8)?,
-                out_sha: r.get(9)?,
-            })
-        });
-        Ok(got.optional()?)
+        Ok(report_run_of(&c, report)?)
     }
+}
+
+/// [`FlowDb::report_run`], in the caller's transaction.
+pub(super) fn report_run_of(c: &Connection, report: &str) -> rusqlite::Result<Option<ReportRun>> {
+    let q = "SELECT run, head, host, os, passed, failed, skipped, knives, bit, out_sha
+             FROM cell_report_runs WHERE report = ?1";
+    c.query_row(q, params![report], |r| {
+        Ok(ReportRun {
+            run: r.get(0)?,
+            head: r.get(1)?,
+            host: r.get(2)?,
+            os: r.get(3)?,
+            passed: r.get(4)?,
+            failed: r.get(5)?,
+            skipped: r.get(6)?,
+            knives: r.get(7)?,
+            bit: r.get(8)?,
+            out_sha: r.get(9)?,
+        })
+    })
+    .optional()
 }
 
 #[cfg(test)]

@@ -246,7 +246,7 @@ pub const READS: [&str; 37] = [
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 67] = [
+pub const ACTS: [&str; 68] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -309,6 +309,7 @@ pub const ACTS: [&str; 67] = [
     crate::dev_flow_custom::DECLINE,
     crate::dev_flow_custom::GUARD_OK,
     crate::dev_flow_custom::RECEIPT_AGAIN,
+    crate::dev_flow_not_run::NOT_RUN,
     crate::dev_flow_custom::CELL_READ,
     crate::dev_flow_custom::CELL_REPORT,
     crate::dev_flow_read::TASK_READ,
@@ -2314,15 +2315,12 @@ fn tester_answer(
     let mut leaves = db.tester_leaves(&b.item).map_err(read_failed)?;
     let left = leaves.seat.as_ref();
     let left = left.filter(|seat| (**seat == b.seat) == b.cancel);
-    let keeper = cx.steps.as_ref().and_then(|s| s.keeper());
-    let mut planned = None;
-    if let (Some(seat), Some(k)) = (left, keeper) {
-        let (before, run) = (format!("seat:{seat}"), format!("{RUN_PREFIX}{}", b.item));
-        let open = db.open_spans().map_err(read_failed)?.into_iter();
-        let its = open.filter(|s| s.who == before && s.run == run);
-        let its: Vec<String> = its.map(|s| s.id).collect();
-        planned = Some(k.plan_end(&its, None).map_err(|_| not_finished())?);
-    }
+    let steps = cx.steps.as_deref();
+    let keeper = steps.and_then(|s| s.keeper());
+    let planned = match left {
+        Some(seat) => crate::dev_flow_not_run::spans_end(db, steps, seat, &b.item)?,
+        None => None,
+    };
     if let Some(p) = &planned {
         leaves.close.clone_from(&p.close);
     }
@@ -13298,4 +13296,7 @@ mod tests {
 
     // FLOW 2.4.6 (做法 r9 §2, §3): the receipt a tester's cell asks for
     mod receipts;
+
+    // FLOW 2.4.6 (做法 r9 §5, §6): a cell the person left out, and what came of each own cell
+    mod not_runs;
 }

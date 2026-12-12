@@ -48,11 +48,13 @@ use crate::api::AppState;
 use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed};
 use crate::dev_flow::{Opened, Refused};
 use crate::dev_flow_api::{bad, check_idem, kept, kept_text, key_of, parse, said, wrote, Said};
+use crate::dev_flow_not_run::NOT_RUN;
 use crate::dev_flow_receipt::{self as receipt, Proof};
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{Reporting, Steps, Stop, CODE};
 use aib_core::flowrec::event::{
-    CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, RECEIPT_CHANGED, TOOL_REFUSED,
+    CELL_NOT_RUN, CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, RECEIPT_CHANGED,
+    TOOL_REFUSED,
 };
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{
@@ -186,7 +188,7 @@ impl Body {
 
 /// A line of the person's (or an AI's): `1..=max` characters (`0..` when `may_be_empty`), no
 /// control or direction character but a new line.
-fn words_ok(s: &str, max: usize, may_be_empty: bool) -> bool {
+pub(crate) fn words_ok(s: &str, max: usize, may_be_empty: bool) -> bool {
     let odd = |c: char| (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c);
     let n = s.chars().count();
     let empty_ok = may_be_empty && n == 0;
@@ -1739,7 +1741,7 @@ pub(crate) fn again_answer(db: &FlowDb, who: &str, body: &Value, now: &str) -> S
 pub fn is_page_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN)
+        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN | NOT_RUN)
     )
 }
 
@@ -1766,6 +1768,7 @@ fn page_answer(
         Some(DECLINE) => decline_answer(db, store, who, body, now),
         Some(GUARD_OK) => guard_ok_answer(db, store, steps, who, body, now),
         Some(RECEIPT_AGAIN) => again_answer(db, who, body, now),
+        Some(NOT_RUN) => crate::dev_flow_not_run::answer(db, store, steps, who, body, now),
         Some(_) | None => Err(bad("invalid_request", "not an act of custom cells")),
     }
 }
@@ -1903,7 +1906,7 @@ struct ReadIn {
 }
 
 /// The step machine's answer as this part's.
-fn stopped(s: Stop) -> Said {
+pub(crate) fn stopped(s: Stop) -> Said {
     match s {
         Stop::Flow(r) => {
             let (status, v) = crate::dev_flow_api::refusal_of(&r);
@@ -1987,6 +1990,18 @@ pub(crate) fn tell_receipt(store: &Store, item: &str, project: &str, at: &str) {
         new_id("ev_"),
         format!("{REPORT_AGG_PREFIX}{item}"),
         RECEIPT_CHANGED,
+        at,
+        json!({ "item": item, "project_id": project }),
+    );
+}
+
+/// `dev_flow.cell.not_run`: the item and its project; never why (R32).
+pub(crate) fn tell_not_run(store: &Store, row: &str, item: &str, project: &str, at: &str) {
+    tell(
+        store,
+        format!("{REPORT_AGG_PREFIX}{row}"),
+        format!("{REPORT_AGG_PREFIX}{item}"),
+        CELL_NOT_RUN,
         at,
         json!({ "item": item, "project_id": project }),
     );
@@ -2155,8 +2170,9 @@ fn in_cell(db: &FlowDb, s: &aib_store::flow::StepRow) -> aib_store::Result<Value
 }
 
 /// A task's standing here: the 問你 it waits at (the cell, its latest version and classes,
-/// what the person says yes to), the own cell it is in and its reports, and how many times its
-/// seats' tools were refused (the sum).
+/// what the person says yes to), the own cell it is in and its reports, what came of each own
+/// cell, the ones the person left out of its next done (2.4.6), and how many times its seats'
+/// tools were refused (the sum).
 pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
     if db.item(item).map_err(read_failed)?.is_none() {
         return Err(Refused::new(
@@ -2167,8 +2183,11 @@ pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
     }
     let mut at_guard = Value::Null;
     let mut here = Value::Null;
+    let mut results = Vec::new();
     if let Some(s) = db.last_step(item).map_err(read_failed)? {
         here = in_cell(db, &s).map_err(read_failed)?;
+        let came = crate::dev_flow_not_run::came_of(db, item, &s.ruleset);
+        results = came.map_err(read_failed)?;
         let cells = db
             .rulebook_version(&s.ruleset, Some(s.ruleset_version))
             .map_err(read_failed)?
@@ -2192,6 +2211,11 @@ pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
             });
         }
     }
+    let ahead = db.not_runs(item, true).map_err(read_failed)?;
+    let ahead: Vec<Value> = ahead
+        .iter()
+        .map(|n| json!({ "cell": n.cell, "why": n.why }))
+        .collect();
     let rows = db.refusals_of(item).map_err(read_failed)?;
     let times: i64 = rows.iter().map(|r| r.times).sum();
     let list: Vec<Value> = rows
@@ -2204,6 +2228,8 @@ pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
             "item": item,
             "at_guard": at_guard,
             "in_cell": here,
+            "results": results,
+            "left_out_next": ahead,
             "refused": { "times": times, "rows": list },
         }),
     ))

@@ -243,6 +243,9 @@ pub mod event {
     /// A task's writer reported the person's own cell done, or not (FLOW 2.4.4): the item, the
     /// step and which of the two, never its words (R32).
     pub const CELL_REPORTED: &str = "dev_flow.cell.reported";
+    /// The person said a tester's cell is not run on a task, or is after all (FLOW 2.4.6): the
+    /// item and its project only, never why (R32).
+    pub const CELL_NOT_RUN: &str = "dev_flow.cell.not_run";
     /// What became of the test receipt a task waits for changed (FLOW 2.4.6): the item and its
     /// project only.
     pub const RECEIPT_CHANGED: &str = "dev_flow.receipt.changed";
@@ -258,7 +261,7 @@ pub mod event {
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 46] = [
+    pub const ALL: [&str; 47] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -297,6 +300,7 @@ pub mod event {
         TOOL_REFUSED,
         FILE_STATE,
         CELL_REPORTED,
+        CELL_NOT_RUN,
         RECEIPT_CHANGED,
         NOTE_PUT,
         NOTE_SENT,
