@@ -2811,6 +2811,34 @@ fn where_in(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<Where
     })
 }
 
+/// Where a task stands, as 「誰該動就叫誰」 reads it (2.4.5 B): its cell's key and kind (none: not
+/// claimed), the step that put it there and that step's place among all, whether that step sent
+/// it back, and whether its work is handed in ([`rb::handed`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Spot {
+    pub key: Option<String>,
+    pub kind: Option<String>,
+    pub step: Option<String>,
+    pub moved: usize,
+    pub back: bool,
+    pub handed: bool,
+}
+
+/// [`Spot`] of `item`.
+pub(crate) fn spot_of(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<Spot> {
+    let w = where_in(db, snap, item)?;
+    let mine = w.mine(snap, item);
+    let moved = snap.moves.iter().rposition(|m| m.item == item);
+    Ok(Spot {
+        back: mine.last().is_some_and(|m| m.back),
+        handed: rb::handed(&mine),
+        moved: moved.map_or(0, |i| i + 1),
+        key: w.key,
+        kind: w.kind,
+        step: w.last,
+    })
+}
+
 /// 2.4.5 §2b: the ticket a review names is the latest one, `now` (asked again in the write's own
 /// transaction).
 fn named_latest(f: &Filing<'_>, now: &str) -> Result<(), Stop> {

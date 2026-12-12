@@ -238,7 +238,7 @@ fn tasks_under<'a>(items: &'a [ItemRow], root: &str) -> Vec<&'a ItemRow> {
 
 /// A task is done when it is in the fifth cell and an `ok` sheet was taken there since its
 /// last step.
-fn task_done(db: &FlowDb, task: &str) -> aib_store::Result<bool> {
+pub(crate) fn task_done(db: &FlowDb, task: &str) -> aib_store::Result<bool> {
     let Some(last) = db.last_step(task)? else {
         return Ok(false);
     };

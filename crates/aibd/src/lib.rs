@@ -43,6 +43,7 @@ pub mod dev_flow_custom;
 pub mod dev_flow_four;
 pub mod dev_flow_graph;
 pub mod dev_flow_lookback;
+pub mod dev_flow_now;
 pub mod dev_flow_queue;
 pub mod dev_flow_read;
 pub mod dev_flow_resource;
