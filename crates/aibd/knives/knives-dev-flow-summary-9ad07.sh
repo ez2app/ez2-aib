@@ -177,9 +177,15 @@ kb '    if crate::workspace::brand_ready(brand, policy).is_err() {' \
    '    if crate::workspace::brand_ready(brand, policy).is_err() && brand.is_empty() {' \
    what_this_machine_has_of_a_brand_is_said dev_flow_brand::tests::
 # DTM1c (r12a §0) a brand that takes no copy writes
-kb '    if !crate::seats::works_off_another(brand) {' \
-   '    if !crate::seats::works_off_another(brand) && brand.is_empty() {' \
+kb '    if !copies {' '    if !copies && !works {' \
    who_writes_and_who_reviews dev_flow_brand::tests::
+# DTM1e (afb95 0b9a8e68e M1) a file that is not its maker's is run for its version
+kb '    if (ask.signed)(brand, &real).ok()? != listed.signer {' \
+   '    if (ask.signed)(brand, &real).ok()? != listed.signer && brand.is_empty() {' \
+   a_program_is_asked_its_version_only_when_its_maker_signed_it dev_flow_brand::tests::
+# DTM1f (afb95 0b9a8e68e N2) another version than AIB starts is taken
+kb '    (!measured).then_some(VERSION)' '    (!measured && brand.is_empty()).then_some(VERSION)' \
+   a_program_is_asked_its_version_only_when_its_maker_signed_it dev_flow_brand::tests::
 # DTM1d (r12a §0) a brand with safe seats only reviews
 kb '    (!works(brand)).then_some(READ_ONLY_HERE).or(has)' '    has' \
    who_writes_and_who_reviews dev_flow_brand::tests::

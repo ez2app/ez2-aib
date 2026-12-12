@@ -455,6 +455,7 @@ pub(crate) fn shown_to(
     let named = |role| -> aib_store::Result<bool> {
         Ok(db.seats(&item.id, role)?.iter().any(|s| s == seat))
     };
+    // one that writes it is not let on the review list: this is the second door
     if !named(Role::Review)? || named(Role::Write)? {
         return Ok(Shown::NotYours);
     }

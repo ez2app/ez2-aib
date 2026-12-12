@@ -8784,6 +8784,15 @@ const shortcutChecks = (async () => {
   const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
   ok(!inner.length, 'reason: summary_shows_internal_name ' + inner.join(' | '));
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfsumbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: summary_css_new_colour');
+  // 組隊(afb95 0b9a8e68e M2 L2):沒有版本時審的那一位選第一個能審的;開不起來的說出是哪一位、為什麼,一位都不開
+  const fns = (js.match(/  const fill = .*\n/) || [''])[0] + ['seatOf', 'editFrom', 'whyNot', 'cantOpen'].map((f) => (js.match(new RegExp('  function ' + f + '\\([\\s\\S]*?\\n  \\}\\n')) || [''])[0]).join('');
+  const tm = { W: L['zh-TW'], arr: (x) => (Array.isArray(x) ? x : []) };
+  vm.createContext(tm); vm.runInContext(fns + 'this.editFrom = editFrom; this.cantOpen = cantOpen;', tm);
+  const brands = [{ brand: 'grok', write: false, review: false, review_why: 'read_only_here' }, { brand: 'claude', write: true, review: true }];
+  ok(tm.editFrom({ brands, personas: [] }).reviewer.brand === 'claude', 'reason: reviewer_with_no_brand');
+  const cant = tm.cantOpen({ seats: [{ name: '小明', brand: 'claude' }], reviewer: { name: '小華', brand: 'grok' } }, brands);
+  ok(cant.length === 1 && cant[0].includes('小華') && cant[0].includes(L['zh-TW'].t_no_review), 'reason: cannot_open_unsaid');
+  ok(js.includes("if (cant.length) { S.note = cant.join(' '); drawTeam(); return; }") && js.indexOf('const cant = cantOpen(p, t.brands);') < js.indexOf("type: 'role_add'"), 'reason: some_opened_all_the_same');
   // 同一組字裡同一個鍵只有一個:後面的會蓋掉前面的(aeb5c 346a032e9:「第 3 版」變成「這台裝的版本還不能用」)
   for (const f of fs.readdirSync(path.join(__dirname, '../dist')).filter((x) => /^dev-flow.*\.js$/.test(x))) {
     const all = (read('apps/web/dist/' + f).match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];

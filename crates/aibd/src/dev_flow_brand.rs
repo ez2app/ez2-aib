@@ -6,13 +6,13 @@
 //! - **Reviews**: a seat that works the flow with its token (`flow_mode_may`) without the
 //!   fingerprint of a dgrs one: `work` again. It needs no copy (`do=diff`).
 //! - Both: its program is listed and there (`workspace::brand_ready`), and the version it says is
-//!   one a seat of it starts at (`session_policy_swap::says_measured`, the seat gate's). A version
-//!   that could not be read is no no: the open asks again and says it.
+//!   one a seat of it starts at (`session_policy_swap::says_measured`, the seat gate's). A file
+//!   its maker did not sign as its entry says is never run, and a version that could not be read
+//!   is no no: the open asks again and says either.
 
+use crate::allowlist::Program;
 use crate::config::SessionPolicy;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use crate::session_policy_swap::{ask_here, says_measured, Ask};
 
 /// It opens only read-only seats here (the page: 這個品牌在這台只能開只讀的 AI).
 pub const READ_ONLY_HERE: &str = "read_only_here";
@@ -28,10 +28,15 @@ pub type Has = Option<&'static str>;
 
 /// Why `brand` cannot write a task here; none: it can.
 pub fn no_write(brand: &str, has: Has) -> Option<&'static str> {
-    if !works(brand) {
+    why_not(works(brand), crate::seats::works_off_another(brand), has)
+}
+
+/// [`no_write`] of a brand that `works`, and `copies`: takes a copy off another's folder.
+fn why_not(works: bool, copies: bool, has: Has) -> Has {
+    if !works {
         return Some(READ_ONLY_HERE);
     }
-    if !crate::seats::works_off_another(brand) {
+    if !copies {
         return Some(NO_COPY);
     }
     has
@@ -49,56 +54,47 @@ fn works(brand: &str) -> bool {
         && crate::dev_flow_read::flow_mode_may(Some(mode))
 }
 
-/// [`Has`] of `brand` now. Off the async threads: it may run the program's `--version`.
+/// [`Has`] of `brand` now. Off the async threads: it may run the program's `--version`, once for
+/// the file as it is (`session_policy_swap::version_kept`).
 pub fn has_now(brand: &str, policy: &SessionPolicy) -> Has {
-    has(brand, policy, &|real| said(real, Instant::now()))
+    ask_here(|ask| has(brand, policy, ask))
 }
 
-fn has(brand: &str, policy: &SessionPolicy, says: &dyn Fn(&Path) -> String) -> Has {
+fn has(brand: &str, policy: &SessionPolicy, ask: &Ask<'_>) -> Has {
     if crate::workspace::brand_ready(brand, policy).is_err() {
         return Some(NOT_HERE);
     }
-    // a brand with no rule of its version, or one that cannot work here at all, is not asked
-    crate::session_policy_swap::says_measured(brand, "").filter(|_| works(brand))?;
-    let listed = policy.programs.iter().find(|p| p.name == brand)?;
+    // one that cannot work here at all is not asked its version
+    let listed = policy.programs.iter().find(|p| p.name == brand);
+    other_version(listed.filter(|_| works(brand))?, ask)
+}
+
+/// [`VERSION`], when the program `listed` is its maker's, as its entry says, and prints another
+/// version than AIB starts. One with no rule of its version is not asked.
+fn other_version(listed: &Program, ask: &Ask<'_>) -> Has {
+    let brand = listed.name.as_str();
+    says_measured(brand, "")?;
     let real = std::fs::canonicalize(&listed.path).ok()?;
-    let printed = says(&real);
+    // signed first: a file that is not its maker's is never run
+    if (ask.signed)(brand, &real).ok()? != listed.signer {
+        return None;
+    }
+    let printed = (ask.version)(&real);
     if printed.trim().is_empty() {
         return None;
     }
-    let measured = crate::session_policy_swap::says_measured(brand, &printed)?;
+    let measured = says_measured(brand, &printed)?;
     (!measured).then_some(VERSION)
-}
-
-/// How long what a program said of its version is kept.
-const KEPT: Duration = Duration::from_secs(60);
-
-static SAID: Mutex<Vec<(PathBuf, Instant, String)>> = Mutex::new(Vec::new());
-
-/// What `real --version` prints, asked once in [`KEPT`]; one not read is not kept.
-fn said(real: &Path, now: Instant) -> String {
-    let fresh = |at: &Instant| now.saturating_duration_since(*at) < KEPT;
-    {
-        let mut kept = SAID.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|(_, at, _)| fresh(at));
-        if let Some((_, _, s)) = kept.iter().find(|(p, _, _)| p == real) {
-            return s.clone();
-        }
-    }
-    let printed = crate::session_policy_swap::version_printed(real);
-    if !printed.trim().is_empty() {
-        let mut kept = SAID.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.push((real.to_path_buf(), now, printed.clone()));
-    }
-    printed
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::path::PathBuf;
 
     fn listed(name: &str, path: PathBuf) -> SessionPolicy {
-        let one = crate::allowlist::Program {
+        let one = Program {
             name: name.to_owned(),
             path,
             signer: None,
@@ -109,28 +105,66 @@ mod tests {
         }
     }
 
-    // BRD1 (r12b E) not listed, not there, there at another version, there; a version not read
-    // is left to the open to say
+    /// [`Ask`] of a machine where every file is signed by `signer` and prints `version`; how
+    /// many times one was run.
+    fn asked(
+        signer: Result<Option<&str>, &str>,
+        version: &str,
+        f: &dyn Fn(&Ask<'_>) -> Has,
+    ) -> (Has, usize) {
+        let ran = Cell::new(0usize);
+        let got = f(&Ask {
+            signed: &|_, _| signer.map(|s| s.map(str::to_owned)).map_err(str::to_owned),
+            version: &|_| {
+                ran.set(ran.get() + 1);
+                version.to_owned()
+            },
+            sha256: &|_| String::new(),
+        });
+        (got, ran.get())
+    }
+
+    // BRD1 (r12b E) not listed, not there, there: codex's version is asked where a seat of it
+    // can work (macOS)
     #[test]
     fn what_this_machine_has_of_a_brand_is_said() {
         let d = tempfile::tempdir().expect("tempdir");
         let file = d.path().join("program");
-        let says = |v: &'static str| move |_: &Path| v.to_owned();
-        let ok = says("codex-cli 0.167.0");
+        let other = "codex-cli 0.168.1";
+        let of = |brand: &str, policy: &SessionPolicy| {
+            asked(Ok(None), other, &|ask| has(brand, policy, ask)).0
+        };
         let none = SessionPolicy::default();
-        assert_eq!(has("claude", &none, &ok), Some(NOT_HERE));
+        assert_eq!(of("claude", &none), Some(NOT_HERE));
         let claude = listed("claude", file.clone());
-        assert_eq!(has("claude", &claude, &ok), Some(NOT_HERE));
+        assert_eq!(of("claude", &claude), Some(NOT_HERE));
         std::fs::write(&file, b"").expect("write");
-        assert_eq!(has("claude", &claude, &says("")), None);
-        // codex is asked where a seat of it can work (macOS)
-        let codex = listed("codex", file);
-        let other = has("codex", &codex, &says("codex-cli 0.168.1"));
+        assert_eq!(of("claude", &claude), None);
         let want = works("codex").then_some(VERSION);
-        assert_eq!(other, want, "reason: another_version_taken");
-        assert_eq!(has("codex", &codex, &ok), None);
-        let unread = has("codex", &codex, &says(""));
-        assert_eq!(unread, None, "reason: unread_is_a_no");
+        assert_eq!(of("codex", &listed("codex", file)), want);
+    }
+
+    // BRD3 (afb95 0b9a8e68e M1) a file that is not its maker's, as its entry says, is never run;
+    // another version is said, one not read is left to the open
+    #[test]
+    fn a_program_is_asked_its_version_only_when_its_maker_signed_it() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let file = d.path().join("program");
+        std::fs::write(&file, b"").expect("write");
+        let mut codex = listed("codex", file).programs.remove(0);
+        codex.signer = Some("TEAM".to_owned());
+        let of = |signer, version: &str| asked(signer, version, &|ask| other_version(&codex, ask));
+        let other = "codex-cli 0.168.1";
+        for bad in [Ok(Some("OTHER")), Ok(None), Err("not signed")] {
+            assert_eq!(of(bad, other), (None, 0), "reason: run_unsigned");
+        }
+        let team = Ok(Some("TEAM"));
+        assert_eq!(of(team, other), (Some(VERSION), 1), "reason: another_taken");
+        assert_eq!(of(team, "codex-cli 0.167.0"), (None, 1));
+        assert_eq!(of(team, ""), (None, 1), "reason: unread_is_a_no");
+        codex.name = "claude".to_owned();
+        let claude = asked(team, other, &|ask| other_version(&codex, ask));
+        assert_eq!(claude, (None, 0), "reason: asked_for_nothing");
     }
 
     // BRD2 (r12a §0) who may do what: claude both; codex reviews where it works and writes
@@ -149,6 +183,12 @@ mod tests {
             assert_eq!(no_write("codex", None), Some(READ_ONLY_HERE));
             assert_eq!(no_review("codex", None), Some(READ_ONLY_HERE));
         }
+        // the same on every system (afb95 0b9a8e68e M3)
+        assert_eq!(why_not(true, true, None), None);
+        assert_eq!(why_not(true, true, Some(VERSION)), Some(VERSION));
+        let no = why_not(true, false, None);
+        assert_eq!(no, Some(NO_COPY), "reason: no_copy_and_writes");
+        assert_eq!(why_not(false, true, None), Some(READ_ONLY_HERE));
         for b in ["grok", "copilot", "agy"] {
             assert_eq!(no_write(b, None), Some(READ_ONLY_HERE));
             let no = no_review(b, None);

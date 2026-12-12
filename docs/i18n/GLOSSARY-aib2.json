@@ -856,6 +856,17 @@
       "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
+      "key": "ui.devflow.t_cant_open",
+      "zh-TW": "「{name}」({brand})現在不能開:{why}。換一個品牌,存好再按一次。",
+      "en": "“{name}” ({brand}) cannot be opened now: {why}. Choose another brand, save, and press again.",
+      "ja": "「{name}」({brand})は今は開けません:{why}。別のブランドを選び、保存してからもう一度押してください。",
+      "ko": "“{name}”({brand})은(는) 지금 열 수 없습니다: {why}. 다른 브랜드를 골라 저장한 뒤 다시 누르세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按同意時有一位開不起來的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
       "key": "ui.devflow.m_ref_moved",
       "zh-TW": "沒有合回:完成單留下的版本對不上了,要重交完成單再審",
       "en": "Not merged: the version kept with the done ticket no longer matches. It must be handed in again and reviewed",
