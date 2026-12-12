@@ -26,6 +26,6 @@ ks $H '.is_none_or(|t| now.saturating_duration_since(t) >= GAP)' '.is_none_or(|t
 # HR7 a wrong argument goes on as the plain program (red on not_refused)
 kt crates/aibd/src/main.rs 'if aib_sys::hotkey::asked(&raw) {' 'if aib_sys::hotkey::asked(&raw) && raw.len() == 4 {' a_wrong_argument_ends_it_and_nothing_is_read_or_written
 # HR8 the version is not said (red on no_version)
-kt $H 'if !say(&format!("v {version}")) {' 'if version.is_empty() {' it_says_its_version_first_and_ends_with_its_stdin
+kt $H 'if !say(&format!("v {version}")) {' 'if version.is_empty() && !say(version) {' it_says_its_version_first_and_ends_with_its_stdin
 # HR9 a call that sees every key is not looked for (red on key_watcher_found)
 ks $G 'for n in names.iter().chain(&keys) {' 'for n in names.iter().chain(&keys[..1]) {' test_only_calls::the_guard_sees_a_name_planted_anywhere_but_the_measure_file

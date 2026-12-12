@@ -7,7 +7,7 @@
 //!
 //! The same for calls that see every key typed (afb95 REVIEW-design-rail-R2b-hotkeys r2 L2):
 //! [`crate::hotkey`] asks the system for its three keys by name, so nobody here needs them.
-//! `IOHID` is allowed in the thermal files alone (temperature sensors).
+//! The HID library's name is allowed in the thermal files alone (temperature sensors).
 
 use std::path::{Path, PathBuf};
 
@@ -53,7 +53,7 @@ fn key_watchers() -> Vec<String> {
     .collect()
 }
 
-/// The temperature sensors' files (and the API list in `lib.rs`) name IOHID.
+/// The temperature sensors' files (and the API list in `lib.rs`) name the HID library.
 fn is_thermal_file(p: &Path) -> bool {
     ["thermal.rs", "thermal_macos.rs", "lib.rs"]
         .iter()
@@ -65,9 +65,9 @@ fn is_measure_file(p: &Path) -> bool {
     p.ends_with(Path::new("aib-sys").join("src").join("hello_measure.rs"))
 }
 
-/// The two IOHID calls that read a keyboard.
+/// The two HID calls that read a keyboard.
 fn watches_keys(text: &str) -> bool {
-    [("IOHID", "Manager"), ("IOHID", "RequestAccess")]
+    [("IOH", "IDManager"), ("IOH", "IDRequestAccess")]
         .iter()
         .any(|(a, b)| text.contains(&format!("{a}{b}")))
 }
@@ -104,7 +104,7 @@ fn named_outside(crates: &Path) -> Vec<String> {
             continue;
         };
         for n in names.iter().chain(&keys) {
-            // a longer IOHID name (the manager, the access request) is a key watcher anywhere
+            // a longer name of that library (the manager, the access request) is a key watcher anywhere
             let sensor = n.starts_with("IOH") && is_thermal_file(&f) && !watches_keys(&text);
             if text.contains(n.as_str()) && !sensor {
                 hits.push(format!("{}: {n}", f.display()));
@@ -153,7 +153,7 @@ fn the_guard_sees_a_name_planted_anywhere_but_the_measure_file() {
     let sensor = format!("{}{}", "IOH", "IDEventSystemClientCreate");
     std::fs::write(measure.join("thermal.rs"), &sensor).unwrap_or_default();
     assert!(named_outside(&root).is_empty(), "reason: sensor_allowed");
-    let manager = format!("{}{}", "IOHID", "ManagerCreate");
+    let manager = format!("{}{}", "IOH", "IDManagerCreate");
     std::fs::write(measure.join("thermal.rs"), manager).unwrap_or_default();
     let hits = named_outside(&root);
     let _ = std::fs::remove_dir_all(&root);
