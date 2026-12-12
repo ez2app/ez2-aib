@@ -14123,7 +14123,7 @@
   // RAIL-BEGIN 側欄 / 待機圓球(rail.js):主畫面這一側。待機只停「畫」:席、事件串流、標題與系統通知照常;rail.js 不在或壞了就當沒有這個功能
   const RL = { on: false, dirty: false, at: {}, eat: 0, told: false };
   // 這些開著就不收(自動、手動都一樣):對話框、警告視窗、截圖標註、看大圖、新手指引,與頁內「要 / 不要」的確認條(人按出來的那幾條)
-  const RL_KEEP = 'dialog[open],#gtour,[role="alertdialog"],[aria-modal="true"],.dlgbg,.anndlg,.attbig,.pgbg,' + ['arch', 'mb', 'cardadd', 'fvcdel', 'fvconf', 'hoclear', 'hsdel', 'hs', 'hsrdel', 'lc', 'ptdel', 'pvstop', 'rcp', 'repair', 'rg'].map((k) => `#app [data-${k}no]`).join();
+  const RL_KEEP = 'dialog[open],#gtour,[role="alertdialog"],[aria-modal="true"],.dlgbg,.anndlg,.attbig,.pgbg,' + ['arch', 'mb', 'cardadd', 'fvcdel', 'fvconf', 'ghtok', 'hoclear', 'hsdel', 'hs', 'hsrdel', 'lc', 'om', 'pr', 'pt', 'ptdel', 'pvstop', 'rcp', 'repair', 'rg'].map((k) => `#app [data-${k}no]`).join();
   // 連不上 / 讀取出錯(主畫面寫在頂端橫幅,收著時看不到)
   const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');
   const railApi = () => { const r = typeof window !== 'undefined' ? window.aibRail : null; return r && typeof r.feed === 'function' && !r.dead() ? r : null; };

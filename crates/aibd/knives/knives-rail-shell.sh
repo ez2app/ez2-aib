@@ -78,3 +78,5 @@ k apps/web/dist/rail.js "Number(H.worked && H.worked()) || 0" "0"
 k apps/web/dist/ws.js "if (w || RL.wk) RL.workAt = Date.now();" "if (w) RL.workAt = Date.now();"
 # RL33 a seat whose model never answers keeps the page open for good (red on rail_stalled_counts)
 k apps/web/dist/ws.js "const st = stallOf(id); if (st && st.none) return false;" ""
+# RL34 the page shrinks over a half-filled GitHub token form (red on rail_hides_confirm)
+k apps/web/dist/ws.js "'fvconf', 'ghtok', 'hoclear'," "'fvconf', 'hoclear',"
