@@ -533,8 +533,22 @@ pub async fn act(
     Extension(c): Extension<Caller>,
     body: Option<Json<Value>>,
 ) -> Response {
-    let named = logged_act(body.as_ref().and_then(|Json(b)| b.get("type")));
+    let kind = body.as_ref().and_then(|Json(b)| b.get("type"));
+    let named = logged_act(kind);
+    // FLOW 2.4.5 B (做法 r5 §5): an act that may change who is to do what is followed by a look
+    // at the seats; a seat's own answer says what it is to do now
+    let kind = kind.and_then(Value::as_str);
+    let flow = kind
+        .filter(|k| crate::dev_flow_desk::follows(k))
+        .map(str::to_owned);
+    let seat = match &c {
+        Caller::Seat(key) if flow.is_some() => crate::seat_token::tokens().seat(key),
+        _ => None,
+    };
     let mut r = act_typed(st, c, body).await;
+    if let Some(kind) = flow {
+        r = crate::dev_flow_desk::after_act(kind, seat, r).await;
+    }
     if let Some(a) = named {
         r.extensions_mut().insert(crate::guard::LoggedAct(a));
     }

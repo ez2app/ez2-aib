@@ -19,9 +19,13 @@ use crate::dev_flow_now::{judge, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_R
 use crate::dev_flow_steps::{spot_of, Call, CLAIM, REVIEW_PLAN, REVIEW_SELF};
 use crate::dev_flow_tickets as tk;
 use aib_store::flow::calls::{
-    CallKey, CallRow, CallWant, CALL_LETTER, CALL_WHY_CALLED_BACK, CALL_WHY_PLUGIN_OFF,
+    CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK,
+    CALL_WHY_PLUGIN_OFF,
 };
 use aib_store::flow::FlowDb;
+use axum::body::{to_bytes, Body};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +35,94 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 pub const NOW_KEY_PREFIX: &str = "flow-now:";
 /// A call's row: this and 16 hex digits.
 pub const CALL_ID_PREFIX: &str = "dfw_";
+
+const READS: &str = "it only reads";
+const TALKS: &str = "the talk and the draft are before any task is claimed";
+const WORDS: &str = "it changes words or a place on the page, no task's cell, seat or order";
+const SUMS: &str = "the summary and the team are the breakdown's; a seat named is its own act";
+const COUNCIL: &str = "遇事不決 calls its members by its own notes";
+const CELLS: &str = "a cell not in a rulebook yet; put into one is a rulebook's own act";
+const QUEUES: &str = "the queues call by their own notes";
+
+/// The acts that change no seat's call, each with why (r5 §5, T17). Every other act of AI Dev
+/// Flow, one added later too, is followed by a look at every seat.
+pub const NO_CALLS: &[(&str, &str)] = &[
+    (crate::dev_flow_read::TASK_READ, READS),
+    (crate::dev_flow_split::BREAKDOWN_READ, READS),
+    (crate::dev_flow_custom::CELL_READ, READS),
+    (crate::dev_flow_talk::TALK_VIEW, READS),
+    (crate::dev_flow_talk::TALK_OPEN, TALKS),
+    (crate::dev_flow_talk::COLLECTOR_SET, TALKS),
+    (crate::dev_flow_talk::POINT_PUT, TALKS),
+    (crate::dev_flow_talk::DRAFT_MAKE, TALKS),
+    (crate::dev_flow_talk::DRAFT_CONFIRM, TALKS),
+    (crate::dev_flow_split::BREAKDOWN_ASK, TALKS),
+    (crate::dev_flow_split::BREAKER_SET, TALKS),
+    (crate::dev_flow::CREATE, TALKS),
+    (crate::dev_flow_split::TESTS_CONFIRM, WORDS),
+    (crate::dev_flow_api::AI_LANG_SET, WORDS),
+    (crate::dev_flow_api::RULEBOOK_RENAME, WORDS),
+    (crate::dev_flow_api::TASK_PROPOSE, WORDS),
+    (crate::dev_flow_api::TASK_ESTIMATE, WORDS),
+    (crate::dev_flow_graph::LAYOUT_SET, WORDS),
+    (crate::dev_flow_summary::SUMMARY_START, SUMS),
+    (crate::dev_flow_summary::SUMMARY_SEAT, SUMS),
+    (crate::dev_flow_summary::SUMMARY_GO, SUMS),
+    (crate::dev_flow_team::TEAM_PROPOSE, SUMS),
+    (crate::dev_flow_council::START, COUNCIL),
+    (crate::dev_flow_council::ANSWER, COUNCIL),
+    (crate::dev_flow_council::CONCLUDE, COUNCIL),
+    (crate::dev_flow_council::REVIEW, COUNCIL),
+    (crate::dev_flow_council::COMBO_ADD, COUNCIL),
+    (crate::dev_flow_council::SEND_EXTERNAL, COUNCIL),
+    (crate::dev_flow_custom::CREATE, CELLS),
+    (crate::dev_flow_custom::PROPOSE, CELLS),
+    (crate::dev_flow_custom::DECLINE, CELLS),
+    (crate::dev_flow_queue::QUEUE_JOIN, QUEUES),
+    (crate::dev_flow_queue::QUEUE_LEAVE, QUEUES),
+    (crate::dev_flow_queue::QUEUE_URGENT, QUEUES),
+];
+
+/// Why the act `kind` changes no seat's call; none: it may.
+pub fn no_calls(kind: &str) -> Option<&'static str> {
+    NO_CALLS.iter().find(|(k, _)| *k == kind).map(|(_, w)| *w)
+}
+
+/// What is not an act of AI Dev Flow and changes who is called all the same.
+const ELSEWHERE: [&str; 1] = [crate::seat_input::ARCHIVE];
+
+/// Whether `POST /api/v1/act` hands the answer of the act `kind` to [`after_act`].
+pub fn follows(kind: &str) -> bool {
+    kind.starts_with("dev_flow_") || ELSEWHERE.contains(&kind)
+}
+
+/// The answer `r` of the act `kind` ([`follows`]), [`Desk::after`] done. An answer that is not
+/// JSON goes back as it came.
+pub async fn after_act(kind: String, seat: Option<String>, r: Response) -> Response {
+    let Some(steps) = crate::dev_flow_steps::steps() else {
+        return r;
+    };
+    if no_calls(&kind).is_some() && kind != crate::dev_flow_read::TASK_READ {
+        return r;
+    }
+    let (mut parts, body) = r.into_parts();
+    let Ok(bytes) = to_bytes(body, usize::MAX).await else {
+        return crate::dev_flow::not_finished().into_response();
+    };
+    let (status, kept) = (parts.status, bytes.clone());
+    let said = tokio::task::spawn_blocking(move || {
+        let was: Value = serde_json::from_slice(&kept).unwrap_or(Value::Null);
+        let mut v = was.clone();
+        steps.desk().after(&kind, seat.as_deref(), status, &mut v);
+        (v != was).then(|| v.to_string())
+    })
+    .await;
+    let Ok(Some(text)) = said else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    parts.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(parts, Body::from(text))
+}
 
 /// The calls' desk of this aibd.
 pub struct Desk {
@@ -48,6 +140,8 @@ pub struct Desk {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct More {
     cell: String,
+    /// 回頭看: the step's own words (what AIB reckoned: ids, cells and numbers).
+    words: Option<String>,
     back: Option<(String, Vec<i64>)>,
     letters: usize,
 }
@@ -76,6 +170,7 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
         (DO_DONE, _) if k.about.is_some() => {
             format!("{item} 任務的完成單 {about} 交了之後碼又改了:照現在的碼重交")
         }
+        (DO_LOOKBACK, _) if more.words.is_some() => more.words.clone().unwrap_or_default(),
         _ => format!("{item} 任務在 {cell} 格,輪到你"),
     };
     if let Some((ticket, lines)) = &more.back {
@@ -202,9 +297,18 @@ impl Desk {
         };
         Ok(More {
             cell: self.cell_of(&k.item)?,
+            words: self.words_of(k)?,
             back: if writer { self.back_of(&k.item)? } else { None },
             letters,
         })
+    }
+
+    /// What AIB reckoned for a 回頭看: the words of the step that came to it.
+    fn words_of(&self, k: &CallKey) -> aib_store::Result<Option<String>> {
+        if k.act != DO_LOOKBACK {
+            return Ok(None);
+        }
+        Ok(self.db.last_step(&k.item)?.map(|s| s.prompt))
     }
 
     /// The send-back the task stands on: the failing review or the 不對, and its lines.
@@ -282,8 +386,34 @@ impl Desk {
         self.send_due(seat)
     }
 
-    /// What `seat` is to do now, read now: `{item, cell, do, about, more}` (`more` how many
-    /// others), or `{waits, why}`. Null: the seat may not, or it could not be read.
+    /// After the act `kind` (`seat` a seat's own, none the person's), answered `status` and
+    /// `body`: what it may have changed is looked at for every seat ([`no_calls`] says which
+    /// acts change nothing), the seat that sent it first, told in this answer's `now`.
+    pub fn after(
+        self: &Arc<Self>,
+        kind: &str,
+        seat: Option<&str>,
+        status: StatusCode,
+        body: &mut Value,
+    ) {
+        let changes = no_calls(kind).is_none();
+        let told = seat.filter(|_| status == StatusCode::OK && body.is_object());
+        if let Some(seat) = told {
+            if changes {
+                self.now_for(seat, CALL_REPLY);
+            }
+            if changes || kind == crate::dev_flow_read::TASK_READ {
+                body["now"] = self.view(seat);
+            }
+        }
+        // a refusal changes calls too: a review that met a moved head calls the writer
+        if changes && (status == StatusCode::OK || status == StatusCode::CONFLICT) {
+            self.everyone();
+        }
+    }
+
+    /// What `seat` is to do now, read now: `{item, cell, do, about, words, more}` (`words` what
+    /// AIB reckoned for a 回頭看, `more` how many others), or `{waits, why}`. Null: the seat may not, or it could not be read.
     pub fn view(&self, seat: &str) -> Value {
         if self.call.may(seat) != Some(true) {
             return Value::Null;
@@ -310,6 +440,7 @@ impl Desk {
             "cell": cell,
             "do": k.act,
             "about": k.about,
+            "words": self.words_of(k)?,
             "more": j.want.len() - 1,
         }))
     }

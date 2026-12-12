@@ -2253,28 +2253,7 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.assign(r, key, kept, role_done).map_err(read_failed)?;
-    // 18992 31t r1 L2: a writer named while a 不對's note has reached nobody (the one before
-    // archived, say) gets it, sent by page_act under the 不對's own key
-    if let (Wrote::New(row), Some(steps)) = (&w, &cx.steps) {
-        if row.active && row.role == Role::Write.as_str() {
-            *cx.tell.borrow_mut() = told_after(steps, &row.item);
-            // 2.4.4 (aeb5c r3 L2): the writer named while the task stands in the person's own
-            // cell is told too, under its own key
-            if let Err(e) = steps.call_cell_again(&row.item) {
-                tracing::warn!(error = %e, "dev-flow: the writer named not told of its own cell");
-            }
-        }
-    }
     wrote(w, |row| json!({ "role": role_json(&row) }))
-}
-
-/// The 不對 note [`Steps::back_note`] finds for the writer named now; a read that failed is
-/// logged and nothing is sent (R25).
-fn told_after(steps: &Steps, item: &str) -> Option<Note> {
-    steps.back_note(item).unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "dev-flow: a 不對 not looked at for the writer named");
-        None
-    })
 }
 
 /// The accept's body hash without `ticket` (§2A, M1): the send with the ticket is the same
@@ -2416,69 +2395,20 @@ fn passed_on(steps: &Steps, item: &str, cell: &str) {
 }
 
 /// The step back written by the step machine; not there, or the task not in a review step
-/// (held for space, say), it is only logged: the 不對 stands and the page shows it. The kind of
-/// the cell it went back to.
-fn moved_back(steps: &Steps, item: &str, who: &str, from: &str) -> Option<String> {
+/// (held for space, say), it is only logged: the 不對 stands and the page shows it.
+fn moved_back(steps: &Steps, item: &str, who: &str, from: &str) {
     match steps.step_back(item, who, from) {
         Ok(Some(to)) => {
             tracing::info!(item = %item, from = %from, to = %to, "dev-flow: 不對; sent back");
-            Some(to)
         }
-        Ok(None) => {
-            tracing::info!(item = %item, from = %from,
-                "dev-flow: 不對; the task is not in a review step, no step back");
-            None
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, "dev-flow: 不對; the step back not written");
-            None
-        }
+        Ok(None) => tracing::info!(item = %item, from = %from,
+                "dev-flow: 不對; the task is not in a review step, no step back"),
+        Err(e) => tracing::warn!(error = %e, "dev-flow: 不對; the step back not written"),
     }
-}
-
-/// The note a 不對 gives its writer in the flow's own voice, when the writer was there: ids and
-/// line numbers only, each checked again before it goes in the system's voice (R32; the person's
-/// words are not in it). Another shape: no note (R25).
-fn sendback_note(b: &SendBackRow, to: Option<&str>) -> Option<Note> {
-    let seat = b.writer.as_deref()?;
-    if !b.told {
-        return None;
-    }
-    sendback_note_to(b, seat, to)
-}
-
-/// [`sendback_note`] to `seat`: the writer named when the 不對 was written, or one named after
-/// it while its note had reached nobody (18992 31t r1 L1 / L2, [`Steps::back_note`]). `to`: the
-/// kind of the cell the task went back to, which the note names (2.3.5); none: no cell is named.
-pub(crate) fn sendback_note_to(b: &SendBackRow, seat: &str, to: Option<&str>) -> Option<Note> {
-    let ids = seat_ok(seat) && id_ok(&b.item) && id_ok(&b.done_ticket) && id_ok(&b.id);
-    let numbers = !b.lines.is_empty() && b.lines.iter().all(|n| *n >= 1);
-    if !(ids && numbers) {
-        tracing::warn!(item = %b.item, "dev-flow: a 不對's ids are not the note's shape");
-        return None;
-    }
-    let lines = b
-        .lines
-        .iter()
-        .map(i64::to_string)
-        .collect::<Vec<_>>()
-        .join("、");
-    let (item, done, id) = (&b.item, &b.done_ticket, &b.id);
-    let to = match to {
-        Some(crate::dev_flow_steps::PLAN) => ",退回寫做法",
-        Some(crate::dev_flow_steps::CODE) => ",退回寫程式",
-        _ => "",
-    };
-    let head = format!("驗收不對{to}:{item} 任務,完成單 {done}");
-    Some(Note {
-        seat: seat.to_owned(),
-        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id}"),
-        key: format!("{SENDBACK_KEY_PREFIX}{id}"),
-    })
 }
 
 /// 不對 written with its row while `done_id` is still the latest done ticket; then its two
-/// events, the step back (with its own event), and the note left for [`page_act`] to send.
+/// events and the step back (with its own event).
 fn send_back_answer(
     cx: &Cx<'_>,
     db: &FlowDb,
@@ -2508,15 +2438,11 @@ fn send_back_answer(
         journal_new(db, cx.store, FlowTable::SendBacks, &s.back.id);
         let item = &s.back.item;
         let (from, who) = back_of(db, &s.back);
-        // the step first: the note names the cell the task went to
-        let to = match &cx.steps {
+        // the writer is called to it by the act's own round (2.4.5 B)
+        match &cx.steps {
             Some(steps) => moved_back(steps, item, &who, &from),
-            None => {
-                tracing::warn!(item = %item, "dev-flow: 不對; no step machine, no step");
-                None
-            }
-        };
-        *cx.tell.borrow_mut() = sendback_note(&s.back, to.as_deref());
+            None => tracing::warn!(item = %item, "dev-flow: 不對; no step machine, no step"),
+        }
     }
     wrote(w, |s| sent_json(&s))
 }

@@ -66,8 +66,6 @@ pub const HOW_MAX: usize = 200;
 pub const TEXT_MAX: usize = 4000;
 /// The most suggestions one sheet carries.
 pub const SUGGESTIONS_MAX: usize = 50;
-/// The step's note to the writer when its task reaches the fifth cell: this and the step's id.
-pub const NOTE_KEY_PREFIX: &str = "flow-lookback:";
 
 const TAKES: &str = "type, task, adjust, suggestions, no_suggestions, read, summary, idem_key";
 

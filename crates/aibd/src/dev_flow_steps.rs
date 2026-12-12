@@ -61,12 +61,13 @@
 //! **The person's own cell** (FLOW 2.4.4 做法 r4): `custom`, worked by the task's writer between
 //! 寫做法 and 寫程式 or between 交完成單 and the small item's first review, and the 問你 that
 //! guards one (passed by the page only, `dev_flow_custom`). A task stops at each one it did not
-//! walk this round ([`rb::walked_cell`]), tells its writer once ([`Steps::call_cell`]), and goes
+//! walk this round ([`rb::walked_cell`]), is told to its writer ([`Steps::desk`]), and goes
 //! on only by the writer's report ([`Steps::cell_report`], `ok`). Whether it has handed in is
 //! read from its own steps ([`rb::handed`]), never from where the cell sits.
 
 use crate::dev_flow::Refused;
 use crate::dev_flow_api::RUN_PREFIX;
+use crate::dev_flow_desk::Desk;
 use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
@@ -127,21 +128,14 @@ pub const REVIEWS_NEEDED: usize = 2;
 pub const SENT_BACK_ASK: usize = 3;
 /// A step move's id: this and 16 hex digits.
 pub const STEP_ID_PREFIX: &str = "dfm_";
+/// A `head_seen` row's id: this and 16 hex digits.
+pub const HEAD_SEEN_ID_PREFIX: &str = "dfv_";
 /// The reason `dev_flow.ask` gives for a line sent back [`SENT_BACK_ASK`] times.
 pub const ASK_SENT_BACK: &str = "sent_back_3";
 /// The `event_id` of that ask is this and the failing review's id (one ask a review).
 pub const ASK_EVENT_PREFIX: &str = "dev-flow:sent-back:";
-/// A review call's send key: this, the done ticket and the seat (one call a done a seat).
-pub const REVIEW_KEY_PREFIX: &str = "flow-review:";
 /// A send-back note's send key: this and the failing review's id.
 pub const BACK_KEY_PREFIX: &str = "flow-sendback:";
-/// A plan's review call's send key: this, the claim and the seat (one call a claim a seat).
-pub const PLAN_KEY_PREFIX: &str = "flow-review-plan:";
-/// The writer's 自查 call's send key: this and the done (one call a done).
-pub const SELF_KEY_PREFIX: &str = "flow-self-check:";
-/// The writer's note that its task is in the person's own cell: this, the step and the seat
-/// (one a step a seat: a writer named while it stands there gets its own, aeb5c r3 L2).
-pub const CELL_KEY_PREFIX: &str = "flow-cell:";
 /// How many `not_ok` one step takes (2.4.4 §3, 18992 r2 L5).
 pub const NOT_OK_MAX: i64 = 20;
 
@@ -246,6 +240,8 @@ pub struct Steps {
     resource: Option<Arc<Resource>>,
     inspect: Arc<dyn Inspect>,
     call: Arc<dyn Call>,
+    /// What each seat is called to do (2.4.5 B): every call to a seat goes by it.
+    desk: Arc<Desk>,
     /// The seats' inboxes the fifth cell reads (3.2.3), set once at start; none: not wired
     /// (a test's machine), and no letter holds a claim.
     inbox: OnceLock<Arc<dyn Inbox>>,
@@ -543,8 +539,6 @@ pub struct After {
     /// The kinds of the cells the step left and reached (what its calls are made by).
     from_kind: String,
     to_kind: String,
-    /// The seat that works the cell the step moves to (3.2.3: told when it is `lookback`).
-    seat: Option<String>,
     /// The wait of 等你 the ticket brought ([`TicketExtra::wait`]): its event, when it was new.
     wait: Option<String>,
     /// The step an `ok` is held from for want of space (2.4.4): looked at again once its row is
@@ -825,6 +819,7 @@ impl Steps {
 
     pub fn new(p: Parts) -> Arc<Self> {
         Arc::new(Steps {
+            desk: Desk::new(Arc::clone(&p.db), Arc::clone(&p.call)),
             db: p.db,
             store: p.store,
             keeper: p.keeper,
@@ -837,9 +832,15 @@ impl Steps {
 
     /// The seats' inboxes the fifth cell reads (3.2.3); set once (a second is not taken).
     pub fn set_inbox(&self, inbox: Arc<dyn Inbox>) {
+        self.desk.set_inbox(Arc::clone(&inbox));
         if self.inbox.set(inbox).is_err() {
             tracing::warn!("dev-flow: the inbox was set already");
         }
+    }
+
+    /// What each seat is called to do.
+    pub fn desk(&self) -> &Arc<Desk> {
+        &self.desk
     }
 
     /// The seats' inboxes, once set.
@@ -1238,7 +1239,6 @@ impl Steps {
                 out = After {
                     step: Some(step),
                     planned,
-                    seat: Some(m.seat.clone()),
                     from_kind: m.from_kind,
                     to_kind: m.to_kind,
                     wait: None,
@@ -1489,6 +1489,12 @@ impl Steps {
                 None => None,
             };
             if before.is_some() && before == seen.head {
+                // put back as it was handed in: the reviewers are called to it again
+                if let (Some(d), Some(h)) = (rd(self.db.latest_done(&f.item.id))?, &before) {
+                    if rd(self.db.head_seen_of(&d.id))?.is_some() {
+                        self.seen_moved(&d.id, h, f.now);
+                    }
+                }
                 return Err(answer(
                     StatusCode::CONFLICT,
                     "nothing_new",
@@ -1684,6 +1690,26 @@ impl Steps {
         }
     }
 
+    /// The writer's head is `head`, not the one the done `done` was handed in at (or is it
+    /// again): kept, so the reviewers are called off it and its writer to it (2.4.5 B r5 §3).
+    /// Not kept, only logged: the next review that meets it keeps it.
+    fn seen_moved(&self, done: &str, head: &str, at: &str) {
+        let kept = crate::sessions::new_id(HEAD_SEEN_ID_PREFIX)
+            .map_err(|_| "no id".to_owned())
+            .and_then(|id| {
+                let r = aib_store::flow::calls::HeadSeenRow {
+                    id,
+                    done: done.to_owned(),
+                    head: head.to_owned(),
+                    at: at.to_owned(),
+                };
+                self.db.head_seen(r).map_err(|e| e.to_string())
+            });
+        if let Err(e) = kept {
+            tracing::warn!(error = %e, "dev-flow: a head that moved is not kept");
+        }
+    }
+
     /// 審做法 (2.2 r3 §2): on the task's latest claim, by a seat of its review list that does
     /// not write it (no done needed). A pass moves it on: to `code`, or past it when a done was
     /// filed after that claim (a 補審 walked after the hand-in); a fail sends it back to 寫做法.
@@ -1771,6 +1797,7 @@ impl Steps {
         };
         // §7 test 5: the work changed after the done: that done is handed in again first
         if now != head {
+            self.seen_moved(&done.id, &now, f.now);
             return Err(answer(
                 StatusCode::CONFLICT,
                 "head_moved",
@@ -1984,7 +2011,6 @@ impl Steps {
         after = After {
             step: Some(step.clone()),
             planned,
-            seat: Some(m.seat.clone()),
             from_kind: m.from_kind.clone(),
             to_kind: m.to_kind.clone(),
             wait: None,
@@ -2187,17 +2213,10 @@ impl Steps {
         if let (Some(k), Some(p)) = (&self.keeper, &after.planned) {
             k.planned_written(p);
         }
-        if calls {
-            self.after_move(&step.item, &after.from_kind, &after.to_kind);
-            // 3.2.3: the writer is given the fifth cell's words (ids and numbers only, R32)
-            if let (LOOKBACK, Some(seat)) = (after.to_kind.as_str(), &after.seat) {
-                let key = format!("{}{}", crate::dev_flow_lookback::NOTE_KEY_PREFIX, step.id);
-                self.call.note(seat, &step.prompt, &key);
+        if calls && is_back(&after.from_kind, &after.to_kind) {
+            if let Err(e) = self.stuck_ask(&step.item) {
+                tracing::warn!(error = %e, item = %step.item, "dev-flow: the sent-back ask not made");
             }
-        }
-        // 2.4.4 §2A: into the person's own cell, its writer is told, whichever way led there
-        if calls && after.to_kind == KIND_CUSTOM {
-            self.call_cell(&step);
         }
         // 18992 2.2 r1 M2: a task landing in lookback may leave its small item all waiting
         if calls && after.to_kind == LOOKBACK {
@@ -2207,93 +2226,6 @@ impl Steps {
                 Err(e) => tracing::warn!(error = %e, "dev-flow: the task not read for 補審"),
             }
         }
-    }
-
-    /// What a move makes happen besides itself, the same whether a ticket moved it or a held
-    /// step went on (by the cells' kinds): review asked when a task reaches 審成果, its plan's
-    /// review when it reaches 審做法, its writer's 自查 when it reaches 自查; the writer told
-    /// when its task is sent back (to 寫程式 or 寫做法).
-    fn after_move(&self, item: &str, from: &str, to: &str) {
-        let done = match to {
-            REVIEW => self.call_reviewers(item),
-            REVIEW_PLAN => self.call_plan_review(item),
-            REVIEW_SELF => self.call_self_check(item),
-            PLAN if from == REVIEW_PLAN => self.send_back(item, PLAN),
-            CODE | PLAN if is_back(from, to) => self.send_back(item, to),
-            _ => Ok(()),
-        };
-        if let Err(e) = done {
-            tracing::warn!(error = %e, item = %item, "dev-flow: the calls of a step not made");
-        }
-    }
-
-    /// 審做法 asked (2.2 r3 §2): each seat of the task's review list that does not write it
-    /// gets one call a claim: ids and where to read only (R32).
-    fn call_plan_review(&self, item: &str) -> aib_store::Result<()> {
-        let tickets = self.db.tickets_of(item)?;
-        let is_claim = |t: &&TicketRow| t.kind == TicketKind::Claim.as_str();
-        let Some(claim) = tickets.iter().rev().find(is_claim) else {
-            return Ok(());
-        };
-        if !crate::dev_flow_resume::note_shape_ok(item, REVIEW_PLAN, Some(&claim.id)) {
-            return Ok(());
-        }
-        let writers = self.db.seats(item, Role::Write)?;
-        for r in self.db.seats(item, Role::Review)? {
-            if writers.contains(&r) {
-                continue;
-            }
-            let text = format!(
-                "請審 {item} 任務的做法(領取單 {}):\
-                 在 GET /api/v1/dev-flow/items/{item}/tickets 讀;交重審單",
-                claim.id
-            );
-            let key = format!("{PLAN_KEY_PREFIX}{}:{r}", claim.id);
-            self.call.note(&r, &text, &key);
-        }
-        Ok(())
-    }
-
-    /// The writer told that its task is in the person's own cell (2.4.4 §2A), once a step a seat:
-    /// ids, the cell's key and the acts to read and to report with, never the cell's words (R32).
-    pub(crate) fn call_cell(&self, step: &StepRow) {
-        if !crate::dev_flow_resume::note_shape_ok(&step.item, &step.to_cell, None) {
-            tracing::warn!(step = %step.id, "dev-flow: an own cell's key is not the note's shape");
-            return;
-        }
-        let seat = match self.db.writer(&step.item) {
-            Ok(Some(s)) => s,
-            Ok(None) => return,
-            Err(e) => {
-                tracing::warn!(error = %e, "dev-flow: the writer not read for its own cell");
-                return;
-            }
-        };
-        let text = format!(
-            "{} 任務走到自訂格 {}(步 {}):要做什麼用 {} 讀;做完用 {} 報 ok,做不成報 not_ok",
-            step.item,
-            step.to_cell,
-            step.id,
-            crate::dev_flow_custom::CELL_READ,
-            crate::dev_flow_custom::CELL_REPORT,
-        );
-        let key = format!("{CELL_KEY_PREFIX}{}:{seat}", step.id);
-        self.call.note(&seat, &text, &key);
-    }
-
-    /// [`Steps::call_cell`] for the task standing in the person's own cell with no `ok` said yet
-    /// (a start, a writer named meanwhile): whether it stands in one.
-    pub(crate) fn call_cell_again(&self, item: &str) -> aib_store::Result<bool> {
-        let Some(step) = self.db.last_step(item)? else {
-            return Ok(false);
-        };
-        if self.db.step_custom(&step.id)?.is_none() {
-            return Ok(false);
-        }
-        if !self.ok_stands(item, &step.id)? {
-            self.call_cell(&step);
-        }
-        Ok(true)
     }
 
     /// The 問你 the task in the person's own cell goes back to before anything else (aeb5c 碼 r2
@@ -2323,139 +2255,23 @@ impl Steps {
         Ok(r.done.is_none() || self.db.latest_done(item)?.map(|d| d.id) == r.done)
     }
 
-    /// 自查 asked (2.2 r3 §2): the writer of the latest done, once a done.
-    fn call_self_check(&self, item: &str) -> aib_store::Result<()> {
-        let Some(done) = self.db.latest_done(item)? else {
-            return Ok(());
-        };
-        if !crate::dev_flow_resume::note_shape_ok(item, REVIEW_SELF, Some(&done.id)) {
-            return Ok(());
-        }
-        let checks = self.db.check(&done.id)?.map(|c| c.checks);
-        let writer = writer_of_done(&done, checks.as_deref());
-        let text = format!(
-            "{item} 任務自查:照怎麼試逐行再查一次完成單 {},交重審單",
-            done.id
-        );
-        let key = format!("{SELF_KEY_PREFIX}{}", done.id);
-        self.call.note(&writer, &text, &key);
-        Ok(())
-    }
-
-    /// Each task of the unit's reviewers get one call a done (2.2 r3: every done of the small
-    /// item is in the review): ids and where to read only (R32).
-    fn call_reviewers(&self, item: &str) -> aib_store::Result<()> {
-        self.call_reviewers_of(item, false)
-    }
-
-    /// 7.1.2 6.6 (R11): at start, once [`crate::dev_flow_resume::at_start`] is done, every task
-    /// waiting in `review_other` has its reviewers called again: aibd stopped between a done's
-    /// write and its call lost the call. Only the seats with no review on the done's head yet
-    /// (merge_state's `waiting`); the send key `flow-review:<done>:<seat>` is sent once, so a seat
-    /// already called is not called twice, at this start or the next. How many tasks were looked
-    /// at.
-    pub fn call_again(&self) -> aib_store::Result<usize> {
-        let mut n = 0;
-        for p in self.db.projects()? {
-            let Some(tree) = self.db.tree(&p.id)? else {
-                continue;
-            };
-            for it in &tree.items {
-                let in_review = self
-                    .db
-                    .last_step(&it.id)?
-                    .is_some_and(|s| s.to_cell == REVIEW);
-                if in_review {
-                    self.call_reviewers_of(&it.id, true)?;
-                    n += 1;
-                } else if it.skip_at.is_none() && self.call_cell_again(&it.id)? {
-                    n += 1;
-                }
-            }
-        }
-        Ok(n)
-    }
-
-    /// What a start, or the plugin switched on, makes again (R11: each send key once, so nobody
-    /// gets one twice): the calls to review a stop lost (7.1.2 6.6), the 不對 notes that reached
-    /// no writer (18992 31t r1 L1), and the 補審 asked for while a rollback held the lock (aeb5c
-    /// int6 L1). Both ways in look at the plugin first: off, no seat is called (aeb5c int7 M1).
-    /// Each failure is logged.
+    /// What a start, or the plugin switched on, makes again: the 補審 asked for while a rollback
+    /// held the lock (aeb5c int6 L1), then every seat's calls looked at (2.4.5 B): a call a stop
+    /// lost has no letter yet and goes now, under its own key (R11). Both ways in look at the
+    /// plugin first: off, no seat is called (aeb5c int7 M1).
     pub fn made_again(&self) {
-        if let Err(e) = self.call_again() {
-            tracing::warn!(error = %e, "dev-flow: reviewers not called again");
-        }
-        if let Err(e) = self.tell_again() {
-            tracing::warn!(error = %e, "dev-flow: the 不對 notes not sent again");
-        }
         self.walk_all_pending();
-    }
-
-    /// 18992 31t r1 L1: every task's 不對 note [`Steps::back_note`] finds is sent now (aibd
-    /// stopped after the 不對 was written and before its note went, or the send was refused). How
-    /// many were sent.
-    pub fn tell_again(&self) -> aib_store::Result<usize> {
-        let mut n = 0;
-        for p in self.db.projects()? {
-            let Some(tree) = self.db.tree(&p.id)? else {
-                continue;
-            };
-            for it in &tree.items {
-                if let Some(note) = self.back_note(&it.id)? {
-                    self.call.note(&note.seat, &note.text, &note.key);
-                    n += 1;
-                }
-            }
-        }
-        Ok(n)
-    }
-
-    /// The person's last 不對 on `item` whose note has reached no seat yet (its send key never
-    /// sent), still open (its done the latest) with the task still where it was sent back to, 寫做法
-    /// or 寫程式: its note to the writer named now, when that seat is there (18992 31t r1 L1; L2: a
-    /// writer named after an archived one gets it). The note names the cell the last step went to,
-    /// not the one the rulebook would give now (2.3.5). Sent already, or nobody there: none.
-    pub fn back_note(&self, item: &str) -> aib_store::Result<Option<crate::dev_flow_resume::Note>> {
-        let Some(back) = self.db.last_sendback(item)? else {
-            return Ok(None);
-        };
-        let key = format!("{BACK_KEY_PREFIX}{}", back.id);
-        if self.call.sent_to(&key).is_some() {
-            return Ok(None);
-        }
-        let open = self
-            .db
-            .latest_done(item)?
-            .is_some_and(|d| d.id == back.done_ticket);
-        let Some((from, to)) = self.last_kinds(item)? else {
-            return Ok(None);
-        };
-        // 2.4.4 r2 L3: out of the person's own cell, only its steps say which way it went
-        let back = if rb::is_own(&from) {
-            self.came_back(item)?
-        } else {
-            is_back(&from, &to)
-        };
-        if !open || !back {
-            return Ok(None);
-        }
-        let Some(seat) = self.db.writer(item)? else {
-            return Ok(None);
-        };
-        let (_, here) = crate::dev_flow_api::writer_seen(&self.store, &seat);
-        if !here {
-            return Ok(None);
-        }
-        Ok(crate::dev_flow_api::sendback_note_to(
-            &back,
-            &seat,
-            Some(&to),
-        ))
+        self.desk.everyone();
     }
 
     /// [`BackSeen`] of `b`.
     pub fn back_seen(&self, b: &aib_store::flow::SendBackRow) -> BackSeen {
-        let to = self.call.sent_to(&format!("{BACK_KEY_PREFIX}{}", b.id));
+        // since 2.4.5 B the writer's call says it; a 不對 from before has its own note
+        let told = self.db.told_of_back(&b.item, &b.id).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "dev-flow: whether a 不對 was told not read");
+            None
+        });
+        let to = told.or_else(|| self.call.sent_to(&format!("{BACK_KEY_PREFIX}{}", b.id)));
         let to_name = to
             .as_deref()
             .and_then(|s| crate::dev_flow_api::writer_seen(&self.store, s).0);
@@ -2467,75 +2283,11 @@ impl Steps {
         }
     }
 
-    /// [`Steps::call_reviewers`]; `again` (6.6): only the seats still waited for on each done.
-    fn call_reviewers_of(&self, item: &str, again: bool) -> aib_store::Result<()> {
-        let Some(it) = self.db.item(item)? else {
-            return Ok(());
-        };
-        for t in self.unit_of(&it)? {
-            let Some(done) = self.db.latest_done(&t.id)? else {
-                continue;
-            };
-            let writers = self.db.seats(&t.id, Role::Write)?;
-            let waited = if again {
-                Some(merge_state(&self.db, &t.id, None)?.waiting)
-            } else {
-                None
-            };
-            for r in self.db.seats(&t.id, Role::Review)? {
-                if writers.contains(&r) || r == done.who {
-                    continue;
-                }
-                if waited.as_ref().is_some_and(|w| !w.contains(&r)) {
-                    continue;
-                }
-                if !crate::dev_flow_resume::note_shape_ok(&t.id, REVIEW, Some(&done.id)) {
-                    continue;
-                }
-                // afb95 REVIEW 81e770d4f N1: the work is the head kept under the ticket's ref in
-                // the author's repository, not the writer's folder (its .git is the seat's file);
-                // 18992 31t r1 N1: no route to read the tickets (a seat token reads none), the
-                // ticket's words are on the AIB page
-                let text = format!(
-                    "請審 {} 任務的完成單 {}:審作者倉 {}{}/done 那一顆，不讀寫的人資料夾;\
-                     單子的字在 AIB 頁面上，席讀不到，要看請問本人;交重審單",
-                    t.id,
-                    done.id,
-                    crate::seat_worktree::FLOW_REF,
-                    done.id
-                );
-                let key = format!("{REVIEW_KEY_PREFIX}{}:{r}", done.id);
-                self.call.note(&r, &text, &key);
-            }
-        }
-        Ok(())
-    }
-
-    /// The writer is told its task came back and which lines; the same line a third time asks
-    /// the person (a notice only).
-    fn send_back(&self, item: &str, to: &str) -> aib_store::Result<()> {
+    /// A review sent the task back: the same line a third time asks the person (a notice only).
+    fn stuck_ask(&self, item: &str) -> aib_store::Result<()> {
         let Some((review, lines)) = self.last_fail(item)? else {
             return Ok(());
         };
-        // 審做法 failing: no done yet, the writer named on the task
-        let writer = match self.db.latest_done(item)? {
-            Some(done) => {
-                let checks = self.db.check(&done.id)?.map(|c| c.checks);
-                writer_of_done(&done, checks.as_deref())
-            }
-            None => match self.db.writer(item)? {
-                Some(w) => w,
-                None => return Ok(()),
-            },
-        };
-        if crate::dev_flow_resume::note_shape_ok(item, to, Some(&review)) {
-            let text = format!(
-                "{item} 任務退回到 {to} 格:第 {} 條沒過,看重審單 {review};下一張領取單照這幾條",
-                lines_text(&lines)
-            );
-            let key = format!("{BACK_KEY_PREFIX}{review}");
-            self.call.note(&writer, &text, &key);
-        }
         let times = sent_back(&self.db, item)?;
         let stuck: Vec<(i64, usize)> = times
             .into_iter()
@@ -2846,7 +2598,8 @@ pub(crate) struct Ready {
 impl Mover for Steps {
     fn move_on(&self, step: &Step) {
         match self.move_held(step) {
-            Ok(true) => {}
+            // no act made this move: the seats are told from here
+            Ok(true) => self.desk.everyone(),
             Ok(false) => tracing::info!(item = %step.item, "dev-flow: the held step had moved"),
             Err(e) => tracing::warn!(error = %e, "dev-flow: the held step not written"),
         }

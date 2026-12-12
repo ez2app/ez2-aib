@@ -488,17 +488,32 @@ pub fn ask_event(w: &BackWait, project: &str, at: &str) -> NewEvent {
     }
 }
 
-async fn send_note(st: &AppState, n: &Note) {
-    match crate::seat_send::flow_send(st, &n.seat, &n.text, &n.key).await {
-        Ok(s) => {
-            tracing::info!(seat = %n.seat, state = %s.state, again = s.again,
-                "dev-flow: the seat back at its task has the flow's note");
-            // 7.1.2 6.4: from now on the seat's first action turns its wait into work
-            if let Some(wait) = n.key.strip_prefix(NOTE_KEY_PREFIX) {
-                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339());
+/// `seat` is back after a stop: what it is called to is told again (2.4.5 B,
+/// [`crate::dev_flow_desk::Desk::called_back`]), one letter whatever number of its tasks waits.
+/// 7.1.2 6.4: from then on its first action turns each of those waits (`notes`) into work.
+async fn tell_back(seat: String, notes: Vec<Note>) {
+    let Some(steps) = crate::dev_flow_steps::steps() else {
+        return;
+    };
+    let told = tokio::task::spawn_blocking(move || {
+        match steps.desk().called_back(&seat) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!(error = %e, seat = %seat, "dev-flow: the seat back is not told");
+                return;
             }
         }
-        Err(code) => tracing::warn!(seat = %n.seat, code, "dev-flow: the flow's note not sent"),
+        let at = crate::sessions::now_rfc3339();
+        for n in &notes {
+            if let Some(wait) = n.key.strip_prefix(NOTE_KEY_PREFIX) {
+                marks().note_delivered(wait, &n.seat, &at);
+            }
+        }
+    })
+    .await;
+    if told.is_err() {
+        tracing::warn!("dev-flow: the seat back is not told");
     }
 }
 
@@ -525,6 +540,7 @@ async fn ask(st: &AppState, w: BackWait) {
 /// 18992 31t r1 L3). The file not read: no note and no mark, the calls still made.
 pub async fn at_start(st: &AppState, back: &[String]) {
     let back: HashSet<String> = back.iter().cloned().collect();
+    let revived = back.clone();
     let got = tokio::task::spawn_blocking(move || {
         if !crate::dev_flow::plugin_on() {
             return None;
@@ -542,11 +558,17 @@ pub async fn at_start(st: &AppState, back: &[String]) {
         return;
     };
     marks().apply(&acts);
+    let mut notes: HashMap<String, Vec<Note>> = HashMap::new();
     for a in acts {
         match a {
-            Act::Note(n) => send_note(st, &n).await,
+            Act::Note(n) => notes.entry(n.seat.clone()).or_default().push(n),
             Act::CallBack(w) => ask(st, w).await,
         }
+    }
+    // every seat brought back, one whose task was told in an answer too: the answer is gone
+    for seat in revived {
+        let of = notes.remove(&seat).unwrap_or_default();
+        tell_back(seat, of).await;
     }
     // 7.1.2 6.6 (R11): a call to review that a stop lost (after the done's write, before its
     // call) is made now, and a 不對's note that reached no writer is sent (18992 31t r1 L1); each
@@ -563,8 +585,9 @@ pub async fn at_start(st: &AppState, back: &[String]) {
 
 /// The person called `seat` back ([`crate::revive::restart`] started it): its tasks waiting to
 /// be called back get the note. The plugin off or the file not read: nothing, the marks stay.
-pub async fn called_back(st: &AppState, seat: &str) {
+pub async fn called_back(_st: &AppState, seat: &str) {
     let seat = seat.to_owned();
+    let who = seat.clone();
     let got = tokio::task::spawn_blocking(move || {
         if !crate::dev_flow::plugin_on() {
             return None;
@@ -575,8 +598,8 @@ pub async fn called_back(st: &AppState, seat: &str) {
             .ok()
     })
     .await;
-    for n in got.ok().flatten().unwrap_or_default() {
-        send_note(st, &n).await;
+    if let Some(notes) = got.ok().flatten() {
+        tell_back(who, notes).await;
     }
 }
 

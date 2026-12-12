@@ -313,6 +313,22 @@ impl FlowDb {
         .optional()?)
     }
 
+    /// The seat told last that `item` came back by the 不對 `verdict` (its call's letter is in the
+    /// message library); none: nobody yet.
+    pub fn told_of_back(&self, item: &str, verdict: &str) -> Result<Option<String>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT c.seat FROM seat_calls c JOIN seat_calls_sent s ON s.call = c.id
+             WHERE c.item = ?1 AND c.act IN ('claim', 'done')
+               AND c.step = (SELECT id FROM steps WHERE item = ?1 AND ticket = ?2
+                             ORDER BY rowid LIMIT 1)
+             ORDER BY c.rowid DESC LIMIT 1",
+            params![item, verdict],
+            |r| r.get(0),
+        )
+        .optional()?)
+    }
+
     /// Every seat named in a role of an item now.
     pub fn seats_named(&self) -> Result<Vec<String>> {
         let c = self.read()?;

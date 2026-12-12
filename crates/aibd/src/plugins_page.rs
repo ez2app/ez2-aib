@@ -268,6 +268,9 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
         // 18992 31t r1 L3: switched on, what a start with it off did not make is made now
         if on {
             crate::dev_flow_steps::switched_on();
+        } else if let Some(s) = crate::dev_flow_steps::steps() {
+            // 2.4.5 B: on again, each seat is told anew what it is to do
+            s.desk().plugin_off();
         }
     }
     Ok(list(home, windows))
