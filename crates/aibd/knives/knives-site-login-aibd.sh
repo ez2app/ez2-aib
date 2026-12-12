@@ -57,7 +57,7 @@ kl crates/aibd/src/ez2_host.rs "                        || (login && matches!(c,
 kl crates/aibd/src/site_login.rs '        "ops_closed" | "not_open_yet" => "login_closed",' '        "ops_closed" => "login_closed",' site_login::tests::the_domain_is_the_card_s_own_and_a_stopped_site_is_refused
 # SL23 (afb95 REVIEW M1) a work seat opened before the first login reads the last ten logins (red on login_recent_readable)
 kl crates/aibd/src/seats.rs '    crate::site_login::RECENT_FILE,' '    "site-login-recent.old",' site_login::tests::each_site_keeps_its_newest_ten_and_nothing_else
-# SL24 (afb95 REVIEW L1) a ticket not answered yet drops the token (red on login_token_dropped_pending)
-kl crates/aibd/src/site_login.rs '    if pending(ticket, by) {' '    if false && pending(ticket, by) {' site_login::tests::the_link_comes_after_the_signature_and_the_end_only
+# SL24 (afb95 REVIEW L1) a ticket not answered yet drops the token (red on login_token_dropped_pending, a behaviour test now)
+kl crates/aibd/src/site_login.rs '    if pending {' '    if false && pending {' site_login::tests::a_pending_ticket_leaves_the_token_kept
 # SL25 (afb95 Q2, the other way) the key refuses the login plan it should sign (red on login_signing_refused)
 kl crates/aibd/src/owner_ok.rs '        || (operation == crate::site_login::OP && crate::site_login::signs_login(msg))' '        || (operation == crate::site_op_web::OP && crate::site_login::signs_login(msg))' site_login::tests::the_gate_s_answer_is_read_strictly_and_signed_as_the_host_signs_it
