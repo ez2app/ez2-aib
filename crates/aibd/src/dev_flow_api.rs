@@ -12559,6 +12559,28 @@ mod tests {
         assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on");
     }
 
+    // DFO42 (2.4.6 §1) the yes was for the writer then: another one's report takes the task back to
+    // the 問你, none of it kept, and is heard after the new yes
+    #[test]
+    fn a_yes_for_the_writer_before_is_asked_again() {
+        let h = here();
+        let id = h.own("check ssl", &["push"]);
+        let item = h.item_on(&[B], &with_own(h.cells(), REVIEW, BACK, &id));
+        h.plan_passed(A, &item, "1");
+        h.hand_in(A, &item, "d1");
+        ok(h.yes(&item, "y1"));
+        assert_eq!(h.at(&item), BACK);
+        h.archive(A);
+        ok(h.page(&assign(&item, "write", D, "wd")));
+        let again = h.report(D, &item, "ok", "r1");
+        assert_eq!(code(&again).1, "ask_again", "reason: anothers_yes");
+        assert_eq!(h.at(&item), ASK_BACK, "reason: not_asked_again");
+        assert_eq!(h.reports(&item), 0, "reason: refused_and_kept");
+        ok(h.yes(&item, "y2"));
+        ok(h.report(D, &item, "ok", "r2"));
+        assert_eq!(h.at(&item), REVIEW);
+    }
+
     // DFO19 (aeb5c 碼 L3) room again after the mark and before the row of an ok: the move is made
     // once the row is there
     #[test]

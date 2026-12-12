@@ -46,6 +46,81 @@ ck '    if from < V_ITEM_INDEXES {' '    if from < V_ITEM_INDEXES && from == 0 {
 ck '        tx.execute_batch(ITEM_INDEXES)?;' \
    '        tx.execute_batch(&ITEM_INDEXES.replace("(item);", "(item); COMMIT; BEGIN IMMEDIATE;"))?;' \
    an_index_that_fails_leaves_the_file_as_it_was
+# ---- 2.4.6 測的 AI (flow/testers.rs, flow/custom.rs) ----
+ct() { python3 -I scripts/knife.py crates/aib-store/src/flow/testers.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::testers::tests::; }
+cu() { python3 -I scripts/knife.py crates/aib-store/src/flow/custom.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::testers::tests::; }
+cw() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::testers::tests::; }
+# TSK1 the writer of a task is named to test it
+ct '            if r.active && has_role_in(&tx, &r.item, &r.seat)? {' \
+   '            if r.active && has_role_in(&tx, &r.item, &r.seat)? && false {' \
+   a_task_has_one_tester_that_neither_writes_nor_reviews_it
+# TSK2 the tester is named to review it
+cw '            if r.active && testers::tester_in(&tx, &r.item)?.as_ref() == Some(&r.seat) {' \
+   '            if false && testers::tester_in(&tx, &r.item)?.as_ref() == Some(&r.seat) {' \
+   a_task_has_one_tester_that_neither_writes_nor_reviews_it
+# TSK3 a word nobody knows is the writer's
+ct '        Some(_) => None,' '        Some(_) => Some(Works::Writer),' \
+   who_works_a_cell_is_what_its_version_says
+# TSK4 the version given is not the one read
+ct '            params![cell, version],' '            params![cell, version.min(1)],' \
+   who_works_a_cell_is_what_its_version_says
+# TSK5 a task its seat only tests is not one of its open tasks: the gate lets it past
+cu '        named.extend(testers::tested_by_in(&tx, seat)?);' \
+   '        named.extend(testers::tested_by_in(&tx, "")?);' \
+   who_works_a_cell_is_what_its_version_says
+# TSK6 a step into a test cell does not look at the place
+cw '    if !testers::enter_in(tx, s)? {' '    if !testers::enter_in(tx, s)? && false {' \
+   a_tester_has_one_task_at_a_time
+# TSK7 a task said not ok keeps the place
+ct '                s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?' \
+   '                s.works == Works::Tester && !waits && (true || !said_no_in(c, &s.step)?)' \
+   a_tester_has_one_task_at_a_time
+# TSK8 one that waits takes it
+ct '                let waits = wait_in(c, &item)?.is_some_and(|w| w.step == s.step);' \
+   '                let waits = wait_in(c, &item)?.is_some_and(|w| w.step == s.cell);' \
+   a_tester_has_one_task_at_a_time
+# TSK9 the 問你 before the cell takes no place
+ct '    if let Some((target, id)) = guarded_at(cells, i) {' \
+   '    if let Some((target, id)) = guarded_at(cells, i).filter(|_| false) {' \
+   a_tester_has_one_task_at_a_time
+# TSK10 another tester is named where the task stands, nothing taken back
+ct '            if other && stands && back.is_none() {' \
+   '            if other && stands && back.is_none() && false {' \
+   another_tester_is_named_with_the_step_back_or_not_at_all
+# TSK11 the name is kept when the step back is not written
+ct '                    return Ok(Wrote::Refused(FlowRefused::StepMoved));' \
+   '                    return tx.commit().map(|()| Wrote::Refused(FlowRefused::StepMoved)).map_err(Into::into);' \
+   another_tester_is_named_with_the_step_back_or_not_at_all
+# TSK12 the yes keeps no seat
+cu '            if let Some(seat) = &worker.seat {' \
+   '            if let Some(seat) = worker.seat.as_ref().filter(|_| false) {' \
+   a_yes_is_for_the_seat_that_worked_the_cell_then
+# TSK13 a report does not look whose yes it was
+cu '            if !testers::yes_is_to_in(&tx, &r.row.item, &r.row.step, &worker)? {' \
+   '            if !testers::yes_is_to_in(&tx, &r.row.item, &r.row.step, &worker)? && false {' \
+   a_yes_is_for_the_seat_that_worked_the_cell_then
+# TSK14 a yes with no seat kept is anybody's
+ct '        Some(None) => worker.works == Works::Writer,' \
+   '        Some(None) => worker.works == Works::Writer || worker.seat.is_some(),' \
+   a_yes_is_for_the_seat_that_worked_the_cell_then
+# TSK15 a cell said not ok on a done is said ok on it
+ct '    if failed_on_in(c, &r.step, done)? {' '    if failed_on_in(c, &r.step, done)? && false {' \
+   a_done_said_not_ok_is_never_said_ok
+# TSK16 only the same step is looked at: entered again, the same done is said ok
+ct '         JOIN steps s ON s.item = now.item AND s.to_cell = now.to_cell' \
+   '         JOIN steps s ON s.id = now.id' \
+   a_done_said_not_ok_is_never_said_ok
+# TSK17 no end to the dones said not ok
+ct '    if r.result != custom::REPORT_OK && dones_failed_in(c, &r.item, &r.seat)? >= max {' \
+   '    if r.result != custom::REPORT_OK && dones_failed_in(c, &r.item, &r.seat)? >= max * 9 {' \
+   a_done_said_not_ok_is_never_said_ok
+# TSK18 a file from before gets no tables
+cw '    if from < V_TESTERS {' '    if from < V_TESTERS && from == 0 {' \
+   a_version_26_file_gets_the_testers_tables
+
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off
 ck '    sql.push_str(&reuse_trigger(t.table, t.key));' \
    '    let _ = (reuse_trigger, t.key); // knife: no reuse trigger (both still used: -Dwarnings)' \

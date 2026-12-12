@@ -13,9 +13,10 @@
 //!   N1).
 //! - The person's yes on the 問你 ([`FlowDb::guard_pass`]) writes the version shown and the step
 //!   into the custom cell in one transaction: the two versions are one (aeb5c r1 M2).
-//! - What a task's writer says of the cell it works ([`FlowDb::cell_report`], version
+//! - What the seat that works a cell says of it ([`FlowDb::cell_report`], version
 //!   [`V_REPORT`], 2.4.4) is one row, and an `ok` that moves the task is written with its step in
 //!   one transaction: neither is ever there without the other.
+//! - Who works a cell, and whose yes it was, is [`super::testers`]' one answer (2.4.6).
 //! - A refusal of the gate is a row a seat, tool, reason and minute that counts up (afb95 r4 N1;
 //!   18992 r1 N1: the total is the sum of `times`).
 
@@ -384,7 +385,7 @@ fn insert_report(tx: &Transaction<'_>, r: &CellReportRow) -> rusqlite::Result<us
 }
 
 /// A refusal kept as `{code, message}` with its status (`keep`: given again under the key).
-fn said(status: u16, code: &str, message: &str, keep: bool) -> FlowRefused {
+pub(super) fn said(status: u16, code: &str, message: &str, keep: bool) -> FlowRefused {
     FlowRefused::Answer {
         status,
         body: json!({ "code": code, "message": message }).to_string(),
@@ -392,7 +393,7 @@ fn said(status: u16, code: &str, message: &str, keep: bool) -> FlowRefused {
     }
 }
 
-fn latest_in(c: &Connection, cell: &str) -> rusqlite::Result<Option<CustomVersionRow>> {
+pub(super) fn latest_in(c: &Connection, cell: &str) -> rusqlite::Result<Option<CustomVersionRow>> {
     c.query_row(
         &format!("{CU_VERSION_SELECT} WHERE cell = ?1 ORDER BY version DESC LIMIT 1"),
         params![cell],
@@ -915,6 +916,19 @@ impl FlowDb {
                 );
                 return refused(tx, &key, keep, why);
             };
+            let Some(worker) = testers::cell_worker_in(&tx, &g.item, &id, v.version)? else {
+                let why = said(
+                    503,
+                    "dev_flow_unavailable",
+                    "the guarded cell does not read",
+                    false,
+                );
+                return refused(tx, &key, keep, why);
+            };
+            if worker.works == testers::Works::Tester && worker.seat.is_none() {
+                let why = said(409, "no_tester", "nobody is named to test this task", false);
+                return refused(tx, &key, keep, why);
+            }
             let row = GuardAnswerRow {
                 step: g.guard_step.clone(),
                 item: g.item.clone(),
@@ -939,6 +953,13 @@ impl FlowDb {
                     row.at
                 ],
             )?;
+            // 2.4.6 §1: whom this yes is for; the gate and the report hold the seat to it
+            if let Some(seat) = &worker.seat {
+                tx.execute(
+                    "INSERT INTO guard_seats (step, seat, at) VALUES (?1, ?2, ?3)",
+                    params![row.step, seat, row.at],
+                )?;
+            }
             let step = StepRow {
                 id: g.step_id,
                 item: g.item,
@@ -977,9 +998,11 @@ impl FlowDb {
     // ---- 2.4.4: what the writer says of the cell it works ----
 
     /// Keep a report (2.4.4 §3), in one IMMEDIATE transaction: the task not put aside, its last
-    /// step still the report's, its writer still the seat (403 `not_the_step_seat`), the done
-    /// compared still its latest (409 `work_changed`); a
-    /// `not_ok` past `not_ok_max` of the step is 429 `too_many_reports`. The wait, or the step, of
+    /// step still the report's, the seat still the one that works the cell (403
+    /// `not_the_step_seat`) and the one the person's yes was for (409 `ask_again`, 2.4.6), the done
+    /// compared still its latest (409 `work_changed`); a `not_ok` past `not_ok_max` of the step is
+    /// 429 `too_many_reports` (a tester's: [`testers::report_refused_in`]). The done each report is
+    /// about is kept with it (`report_dones`). The wait, or the step, of
     /// an `ok` is written with it; the step not written, nothing is ([`FlowRefused::StepMoved`]).
     /// An `ok` said again of the same done while the one before it waits for its move adds no
     /// row: that row, and the move tried again.
@@ -1001,12 +1024,22 @@ impl FlowDb {
             if last_step_in(&tx, &r.row.item)?.as_deref() != Some(r.row.step.as_str()) {
                 return refused(tx, &key, keep, FlowRefused::StepMoved);
             }
-            // the writer may have been changed since the act read it (afb95 2.4.4 碼 N1)
-            if writer_in(&tx, &r.row.item)?.as_deref() != Some(r.row.seat.as_str()) {
+            // who works it may have been changed since the act read it (afb95 2.4.4 碼 N1)
+            let worker = testers::cell_worker_in(&tx, &r.row.item, &r.row.cell, r.row.version)?;
+            let Some(worker) = worker.filter(|w| w.seat.as_ref() == Some(&r.row.seat)) else {
                 let why = said(
                     403,
                     "not_the_step_seat",
-                    "only the seat that writes the task works this cell",
+                    "only the seat that works this cell reports it",
+                    false,
+                );
+                return refused(tx, &key, keep, why);
+            };
+            if !testers::yes_is_to_in(&tx, &r.row.item, &r.row.step, &worker)? {
+                let why = said(
+                    409,
+                    "ask_again",
+                    "the person said yes to another seat; the person is asked again first",
                     false,
                 );
                 return refused(tx, &key, keep, why);
@@ -1022,7 +1055,15 @@ impl FlowDb {
                 return refused(tx, &key, keep, why);
             }
             let ok = r.row.result == REPORT_OK;
-            if !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {
+            let about = latest_done_in(&tx, &r.row.item)?.map(|d| d.id);
+            let tester = worker.works == testers::Works::Tester;
+            if tester {
+                let why = testers::report_refused_in(&tx, &r.row, about.as_deref(), r.not_ok_max)?;
+                if let Some(why) = why {
+                    return refused(tx, &key, keep, why);
+                }
+            }
+            if !tester && !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {
                 let why = said(
                     429,
                     "too_many_reports",
@@ -1037,6 +1078,12 @@ impl FlowDb {
                 Some(b) => b,
                 None => {
                     insert_report(&tx, &r.row)?;
+                    if let Some(done) = &about {
+                        tx.execute(
+                            "INSERT INTO report_dones (report, done) VALUES (?1, ?2)",
+                            params![r.row.id, done],
+                        )?;
+                    }
                     r.row
                 }
             };
@@ -1105,13 +1152,13 @@ impl FlowDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    /// The tasks a seat is named on now, to write or to review, that have not ended (做法 r4 §3,
-    /// aeb5c r1 M3: by the naming, never by a running time span): not accepted (its latest 驗收
-    /// is not `ok`) and not put aside, itself or above it. Read in one transaction.
+    /// The tasks a seat is named on now, to write, to review or to test, that have not ended (做法
+    /// r4 §3, aeb5c r1 M3: by the naming, never by a running time span): not accepted (its latest
+    /// 驗收 is not `ok`) and not put aside, itself or above it. Read in one transaction.
     pub fn seat_tasks_open(&self, seat: &str) -> Result<Vec<String>> {
         let mut c = self.read()?;
         let tx = c.transaction()?;
-        let named: Vec<String> = {
+        let mut named: Vec<String> = {
             let mut st = tx.prepare(
                 "SELECT DISTINCT r.item FROM item_roles r
                  WHERE r.seat = ?1 AND r.active = 1
@@ -1122,6 +1169,10 @@ impl FlowDb {
             let rows = st.query_map(params![seat], |r| r.get::<_, String>(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
+        // 2.4.6: one missed here is one the gate lets its seat past
+        named.extend(testers::tested_by_in(&tx, seat)?);
+        named.sort_unstable();
+        named.dedup();
         let mut out = Vec::new();
         for item in named {
             if aside_in(&tx, &item)? || accepted_in(&tx, &item)? {

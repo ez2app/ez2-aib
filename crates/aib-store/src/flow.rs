@@ -252,6 +252,12 @@
 //! no step yet was looked for through every step there is. No row and no table changes; the step
 //! after [`V_FOLDERS`].
 //!
+//! **Version 27, [`V_TESTERS`]** (FLOW 2.4.6 做法 r9 §7): `item_testers`, the seat named to test a
+//! task; `guard_seats`, the seat a yes on a 問你 was given for; `tester_waits` and their ends;
+//! `report_dones`, the done a report is about; `cell_report_runs`, the receipt it named;
+//! `cell_not_runs` and `cell_not_run_plans`, the cells the person said not to run. Only added
+//! ([`testers`]); the step after [`V_ITEM_INDEXES`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -278,6 +284,7 @@ pub mod marks;
 pub mod notes;
 mod reader;
 pub mod rounds;
+pub mod testers;
 pub mod walked;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
@@ -342,8 +349,11 @@ pub const V_FOLDERS: i64 = 25;
 /// [`V_FOLDERS`]; named so a later merge renumbers it in one place, the steps staying in
 /// [`migrate`]'s order.
 pub const V_ITEM_INDEXES: i64 = 26;
+/// The version that made the testers' tables (FLOW 2.4.6), after [`V_ITEM_INDEXES`]; named so a
+/// later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_TESTERS: i64 = 27;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_ITEM_INDEXES;
+pub const FLOW_SCHEMA: i64 = V_TESTERS;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1393,6 +1403,87 @@ CREATE INDEX steps_of ON steps (item);
 CREATE INDEX tickets_of ON tickets (item, kind);
 ";
 
+/// Version [`V_TESTERS`] (FLOW 2.4.6 做法 r9 §7). The last row of a task in `item_testers` counts.
+/// A wait's `step` was the task's last one when it began, `done` its latest done, `why` `next` or
+/// `again`. A receipt's row is what AIB read of it when the report was kept: `head` the commit it
+/// ran on, `host` and `os` where, `knives` how many, `bit` how many of them were caught, `out_sha`
+/// the SHA-256 of what it wrote out. A `cell_not_runs` row with `state` `off` takes the last one
+/// back; a plan's is for the first done that comes to the cell, while the cell is at `version`.
+const TABLES_TESTERS: &str = "
+CREATE TABLE item_testers (
+    id     TEXT PRIMARY KEY,
+    item   TEXT NOT NULL,
+    seat   TEXT NOT NULL,
+    active INTEGER NOT NULL CHECK (active IN (0, 1)),
+    set_by TEXT NOT NULL,
+    at     TEXT NOT NULL
+);
+CREATE INDEX item_testers_of ON item_testers (item);
+CREATE INDEX item_testers_by ON item_testers (seat);
+CREATE TABLE guard_seats (
+    step TEXT PRIMARY KEY,
+    seat TEXT NOT NULL,
+    at   TEXT NOT NULL
+);
+CREATE TABLE tester_waits (
+    id        TEXT PRIMARY KEY,
+    item      TEXT NOT NULL,
+    step      TEXT NOT NULL,
+    done      TEXT,
+    from_cell TEXT NOT NULL,
+    to_cell   TEXT NOT NULL,
+    seat      TEXT,
+    why       TEXT NOT NULL CHECK (why IN ('next', 'again')),
+    at        TEXT NOT NULL
+);
+CREATE INDEX tester_waits_of ON tester_waits (item);
+CREATE TABLE tester_wait_ends (
+    wait TEXT PRIMARY KEY,
+    why  TEXT NOT NULL,
+    at   TEXT NOT NULL
+);
+CREATE TABLE report_dones (
+    report TEXT PRIMARY KEY,
+    done   TEXT NOT NULL
+);
+CREATE TABLE cell_report_runs (
+    report  TEXT PRIMARY KEY,
+    run     TEXT NOT NULL,
+    head    TEXT NOT NULL,
+    host    TEXT NOT NULL,
+    os      TEXT NOT NULL,
+    passed  INTEGER NOT NULL,
+    failed  INTEGER NOT NULL,
+    skipped INTEGER NOT NULL,
+    knives  INTEGER NOT NULL,
+    bit     INTEGER NOT NULL,
+    out_sha TEXT NOT NULL,
+    at      TEXT NOT NULL
+);
+CREATE TABLE cell_not_runs (
+    id    TEXT PRIMARY KEY,
+    item  TEXT NOT NULL,
+    step  TEXT NOT NULL,
+    done  TEXT NOT NULL,
+    why   TEXT NOT NULL,
+    by    TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('on', 'off')),
+    at    TEXT NOT NULL
+);
+CREATE INDEX cell_not_runs_of ON cell_not_runs (item);
+CREATE TABLE cell_not_run_plans (
+    id      TEXT PRIMARY KEY,
+    item    TEXT NOT NULL,
+    cell    TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    why     TEXT NOT NULL,
+    by      TEXT NOT NULL,
+    state   TEXT NOT NULL CHECK (state IN ('on', 'off')),
+    at      TEXT NOT NULL
+);
+CREATE INDEX cell_not_run_plans_of ON cell_not_run_plans (item);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1757,6 +1848,28 @@ pub(crate) const FOLDER_COLS: &[&str] = &[
     "at",
     "left_claims",
 ];
+/// The testers' columns ([`V_TESTERS`]).
+pub(crate) const TESTER_COLS: &[&str] = &["id", "item", "seat", "active", "set_by", "at"];
+pub(crate) const GUARD_SEAT_COLS: &[&str] = &["step", "seat", "at"];
+pub(crate) const TESTER_WAIT_COLS: &[&str] = &[
+    "id",
+    "item",
+    "step",
+    "done",
+    "from_cell",
+    "to_cell",
+    "seat",
+    "why",
+    "at",
+];
+pub(crate) const WAIT_END_COLS: &[&str] = &["wait", "why", "at"];
+pub(crate) const REPORT_DONE_COLS: &[&str] = &["report", "done"];
+pub(crate) const REPORT_RUN_COLS: &[&str] = &[
+    "report", "run", "head", "host", "os", "passed", "failed", "skipped", "knives", "bit",
+    "out_sha", "at",
+];
+const NOT_RUN_COLS: &[&str] = &["id", "item", "step", "done", "why", "by", "state", "at"];
+const NOT_RUN_PLAN_COLS: &[&str] = &["id", "item", "cell", "version", "why", "by", "state", "at"];
 const CU_GUARD_COLS: &[&str] = &[
     "step", "item", "cell", "version", "classes", "done", "by", "at",
 ];
@@ -1833,7 +1946,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 80] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 88] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -2314,6 +2427,54 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 80] = [
         key: "id = NEW.id",
         since: V_FOLDERS,
     },
+    AppendOnly {
+        table: "item_testers",
+        cols: TESTER_COLS,
+        key: "id = NEW.id",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "guard_seats",
+        cols: GUARD_SEAT_COLS,
+        key: "step = NEW.step",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "tester_waits",
+        cols: TESTER_WAIT_COLS,
+        key: "id = NEW.id",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "tester_wait_ends",
+        cols: WAIT_END_COLS,
+        key: "wait = NEW.wait",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "report_dones",
+        cols: REPORT_DONE_COLS,
+        key: "report = NEW.report",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "cell_report_runs",
+        cols: REPORT_RUN_COLS,
+        key: "report = NEW.report",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "cell_not_runs",
+        cols: NOT_RUN_COLS,
+        key: "id = NEW.id",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "cell_not_run_plans",
+        cols: NOT_RUN_PLAN_COLS,
+        key: "id = NEW.id",
+        since: V_TESTERS,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -2543,6 +2704,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     // FLOW 3.3.10: its own step, only CREATE INDEX, after 7 to 25
     if from < V_ITEM_INDEXES {
         tx.execute_batch(ITEM_INDEXES)?;
+    }
+    // FLOW 2.4.6: its own step, only CREATE TABLE, after 7 to 26
+    if from < V_TESTERS {
+        tx.execute_batch(TABLES_TESTERS)?;
+        triggers_of(tx, V_TESTERS)?;
     }
     Ok(())
 }
@@ -6334,6 +6500,10 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
         }
     }
     let s = &w.step;
+    // 2.4.6 §1: a test cell takes one task of its seat at a time
+    if !testers::enter_in(tx, s)? {
+        return Ok(false);
+    }
     tx.execute(
         "INSERT INTO steps (id, item, from_cell, to_cell, ruleset, ruleset_version, ticket,
                             prompt, at, journaled)
@@ -7885,6 +8055,16 @@ impl FlowDb {
             let clash = r.active && seats_in(&tx, &r.item, other)?.contains(&r.seat);
             if clash {
                 return refused(tx, &key, keep, FlowRefused::ReviewerIsWriter);
+            }
+            // 2.4.6: nor does the seat that tests it
+            if r.active && testers::tester_in(&tx, &r.item)?.as_ref() == Some(&r.seat) {
+                let why = custom::said(
+                    409,
+                    "tester_has_role",
+                    "this seat tests the task: another one writes or reviews it",
+                    false,
+                );
+                return refused(tx, &key, keep, why);
             }
             let row = RoleRow {
                 id: r.id,
@@ -14552,6 +14732,7 @@ mod tests {
             V_ROUNDS,
             V_FOLDERS,
             V_ITEM_INDEXES,
+            V_TESTERS,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -14585,6 +14766,7 @@ mod tests {
             "V_ROUNDS",
             "V_FOLDERS",
             "V_ITEM_INDEXES",
+            "V_TESTERS",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -16914,7 +17096,18 @@ mod tests {
         DROP TRIGGER IF EXISTS project_folders_no_update;
         DROP TRIGGER IF EXISTS project_folders_no_delete;
         DROP TRIGGER IF EXISTS project_folders_no_reuse; DROP TABLE IF EXISTS project_folders;
-        DROP INDEX IF EXISTS steps_of; DROP INDEX IF EXISTS tickets_of;";
+        DROP INDEX IF EXISTS steps_of; DROP INDEX IF EXISTS tickets_of;
+        DROP TABLE IF EXISTS item_testers; DROP TABLE IF EXISTS guard_seats;
+        DROP TABLE IF EXISTS tester_waits; DROP TABLE IF EXISTS tester_wait_ends;
+        DROP TABLE IF EXISTS report_dones; DROP TABLE IF EXISTS cell_report_runs;
+        DROP TABLE IF EXISTS cell_not_runs; DROP TABLE IF EXISTS cell_not_run_plans;";
+
+    /// What a file below [`V_TESTERS`] does not have (FLOW 2.4.6), alone: a version 26 file keeps
+    /// its indexes. A table's triggers and indexes go with it.
+    const DROP_TESTERS: &str = "
+        DROP TABLE item_testers; DROP TABLE guard_seats; DROP TABLE tester_waits;
+        DROP TABLE tester_wait_ends; DROP TABLE report_dones; DROP TABLE cell_report_runs;
+        DROP TABLE cell_not_runs; DROP TABLE cell_not_run_plans;";
 
     /// What a file below [`V_ITEM_INDEXES`] does not have (FLOW 3.3.10), alone: a version 25 file
     /// keeps its `project_folders`.
@@ -16936,6 +17129,7 @@ mod tests {
              VALUES ('s1', 'i1', 'claim', 'code', 'builtin:fast', 1, '', 'at');",
         )
         .expect("a step and a ticket");
+        c.execute_batch(DROP_TESTERS).expect("no 2.4.6 tables");
         c.execute_batch(DROP_ITEM_INDEXES).expect("no indexes");
         c.pragma_update(None, "user_version", V_FOLDERS)
             .expect("back to 25");
@@ -16962,7 +17156,7 @@ mod tests {
         })
     }
 
-    // SIX1 (3.3.10) a version 25 file opens at 26 with both indexes, every row kept; opened again
+    // SIX1 (3.3.10) a version 25 file opens at the last version with both indexes, every row kept; opened again
     // it is the same
     #[test]
     fn a_version_25_file_gets_the_indexes_and_keeps_its_rows() {
@@ -16978,7 +17172,7 @@ mod tests {
             assert_eq!(db.tickets_of("i1").expect("read").len(), 1);
             drop(db);
             let now = indexes_at(&p);
-            assert_eq!(now, (V_ITEM_INDEXES, both.clone()), "reason: no_index");
+            assert_eq!(now, (FLOW_SCHEMA, both.clone()), "reason: no_index");
             assert!(all_kept(&p), "reason: rows_lost");
         }
     }
@@ -17020,7 +17214,7 @@ mod tests {
     }
 
     // SIX3 (3.3.10, afb95 r2 L1) the second index cannot be made: the file is refused and is as it
-    // was, the first index not in it; with what was in the way gone it opens at 26
+    // was, the first index not in it; with what was in the way gone it opens
     #[test]
     fn an_index_that_fails_leaves_the_file_as_it_was() {
         let d = tempfile::tempdir().expect("tempdir");
@@ -17037,7 +17231,7 @@ mod tests {
             .expect("out of the way");
         drop(open_at(&p));
         let (v, names) = indexes_at(&p);
-        assert_eq!((v, names.len()), (V_ITEM_INDEXES, 2));
+        assert_eq!((v, names.len()), (FLOW_SCHEMA, 2));
         assert!(all_kept(&p), "reason: rows_lost");
     }
 

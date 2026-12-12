@@ -2103,6 +2103,7 @@ impl Steps {
             return Err(Stop::Flow(FlowRefused::StepMoved));
         }
         self.only_what_is_joined(&o)?;
+        self.yes_first(r, &o)?;
         let mut out = CellReport {
             row: CellReportRow {
                 id: r.id.to_owned(),
@@ -2201,6 +2202,29 @@ impl Steps {
             gate,
         });
         Ok((out, after))
+    }
+
+    /// 2.4.6 §1: the person's yes was for another seat than the one reporting. The task goes back
+    /// to the 問你 and nothing of the report is kept (409 `ask_again`).
+    fn yes_first(&self, r: &Reporting<'_>, o: &OwnCell) -> Result<(), Stop> {
+        if rd(self.yes_stands(&r.item.id, &o.w))? {
+            return Ok(());
+        }
+        if let (Some(guard), Some(from)) = (own_guard(&o.w), &o.w.key) {
+            let step = Step {
+                item: r.item.id.clone(),
+                who: who_of(r.seat),
+                from: from.clone(),
+                to: guard.key.clone(),
+            };
+            rd(self.move_now(&step, true, None))?;
+        }
+        Err(answer(
+            StatusCode::CONFLICT,
+            "ask_again",
+            "the person said yes to another seat; the person is asked again first",
+            json!({ "cell": o.cell }),
+        ))
     }
 
     /// The version the step entered the cell at asks for nothing the flow does not do yet (§1,
@@ -2442,9 +2466,19 @@ impl Steps {
         }
     }
 
+    /// Whether the person's yes before the cell the task is in was for the seat that works it now
+    /// (2.4.6 §1).
+    fn yes_stands(&self, item: &str, w: &Where) -> aib_store::Result<bool> {
+        match &w.last {
+            Some(step) => self.db.yes_stands(item, step),
+            None => Ok(true),
+        }
+    }
+
     /// The 問你 the task in the person's own cell goes back to before anything else (aeb5c 碼 r2
     /// M1): there is one before the cell and the person's yes is not to the task's latest done
-    /// (handed in again with no room to step back, or no yes was asked for when it went in).
+    /// (handed in again with no room to step back, or no yes was asked for when it went in), or
+    /// not for the seat that works the cell now (2.4.6 §1).
     fn ask_first(&self, item: &str, w: &Where) -> aib_store::Result<Option<Next>> {
         let Some(guard) = own_guard(w).filter(|_| w.kind.as_deref() == Some(KIND_CUSTOM)) else {
             return Ok(None);
@@ -2455,7 +2489,8 @@ impl Steps {
             None => None,
         };
         let done = self.db.latest_done(item)?.map(|d| d.id);
-        Ok((yes.is_none_or(|y| y.done != done)).then(|| Next::at(guard, None)))
+        let stands = yes.is_some_and(|y| y.done == done) && self.yes_stands(item, w)?;
+        Ok((!stands).then(|| Next::at(guard, None)))
     }
 
     /// Whether the writer's last word on the cell `step` entered is an `ok` that still stands:

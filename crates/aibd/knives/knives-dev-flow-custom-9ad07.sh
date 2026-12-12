@@ -267,7 +267,7 @@ kt '                CODE | KIND_CUSTOM => &mut out.code,' '                CODE 
 kt '        if r.result != REPORT_OK {' '        if r.result != REPORT_OK && r.said.is_empty() {' \
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO17 (item 7) the limit of not_ok stops an ok
-kw '            if !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {' \
+kw '            if !tester && !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {' \
    '            if not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {' \
    twenty_not_ok_a_step_and_an_ok_after_them
 # DFO18 (item 8) another seat reports the cell
@@ -369,9 +369,14 @@ kw '    if w.own.as_ref().is_some_and(|own| *own != latest.id) {' \
 kt '            (words, Some(version))' '            (words, Some(version).filter(String::is_empty))' \
    the_words_of_an_own_cell_are_of_the_version_kept
 # DFO40 (afb95 2.4.4 code N1) the writer is not looked at again when the report is kept
-kw '            if writer_in(&tx, &r.row.item)?.as_deref() != Some(r.row.seat.as_str()) {' \
-   '            if writer_in(&tx, &r.row.item)?.is_none() {' \
+kw '            let Some(worker) = worker.filter(|w| w.seat.as_ref() == Some(&r.row.seat)) else {' \
+   '            let Some(worker) = worker.filter(|w| w.seat.is_some()) else {' \
    a_report_of_the_writer_before_is_not_kept
+
+# DFO4C (2.4.6 §1) the report of a seat the yes was not for leaves the task where it is
+kt '        if rd(self.yes_stands(&r.item.id, &o.w))? {' \
+   '        if rd(self.yes_stands(&r.item.id, &o.w))? || true {' \
+   a_yes_for_the_writer_before_is_asked_again
 
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \

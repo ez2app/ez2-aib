@@ -1,0 +1,1059 @@
+//! FLOW 2.4.6 測的 AI in the file (version [`V_TESTERS`]; 做法 r9): the seat named to test a task,
+//! who works a cell of the person's own, whose yes it was, the tasks waiting for their tester,
+//! which done a report is about, the receipt it named and the cells the person said not to run.
+//! Only added to. The rules of the page and of the steps are aibd's; what rests on what was read
+//! is decided in the transaction that writes.
+//!
+//! - **One tester a task**: the last row of a task in `item_testers` counts. `item_roles` takes
+//!   `write` and `review` only (its CHECK) and is not made again. The tester of a task neither
+//!   writes nor reviews it: both tables are read in the naming's own transaction, both ways.
+//! - **Who works a cell** has one answer ([`cell_worker_in`]): the cell's version says the writer
+//!   (an older one says nothing: the writer) or the tester. The caller gives the version; this
+//!   never takes the latest by itself. A version that does not read is nobody's ([`Worker`]
+//!   none): every caller refuses it (R25).
+//! - **One task at a time** ([`busy_in`]): a seat is taken by the task that stands in its test
+//!   cell, or at the 問你 before it, until that step was said `not_ok`. Worked out from the steps,
+//!   never kept. [`enter_in`] holds every step into such a cell to it, in the step's transaction.
+
+use super::custom::{guarded_at, latest_in, said};
+use super::*;
+
+/// A cell's version says the tester works it, by this word under [`WORKER`].
+pub const TESTER: &str = "tester";
+/// The key of a cell's body that says who works it; not there: the task's writer.
+pub const WORKER: &str = "worker";
+/// A wait's `why`: the cell it stands in is done, and the next one is the tester's.
+pub const WAIT_NEXT: &str = "next";
+/// A wait's `why`: it was said not ok and handed in again, and is tested from the start.
+pub const WAIT_AGAIN: &str = "again";
+
+/// Who is to work a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Works {
+    Writer,
+    Tester,
+}
+
+/// Who works a cell now: whose it is, and the seat (none: nobody is named).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Worker {
+    pub works: Works,
+    pub seat: Option<String>,
+}
+
+/// One row of `item_testers`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TesterRow {
+    pub id: String,
+    pub item: String,
+    pub seat: String,
+    pub active: bool,
+    pub set_by: String,
+    pub at: String,
+}
+
+/// A task that waits for its tester: `step` was its last one then, `done` its latest done, `from`
+/// and `to` cells of its rulebook. Who it waits for is read from `item_testers`, never from here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TesterWait {
+    pub id: String,
+    pub item: String,
+    pub step: String,
+    pub done: Option<String>,
+    pub from: String,
+    pub to: String,
+    pub seat: Option<String>,
+    pub why: String,
+    pub at: String,
+}
+
+/// Where a task stands, as a tester's place is counted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// Not in a cell of the person's own, nor at the 問你 before one.
+    Elsewhere,
+    /// In one, or at its 問你 (`asked`).
+    Own(Stand),
+    /// Its rulebook or its cell does not read (R25: never taken for a free place).
+    Unread,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stand {
+    pub step: String,
+    /// The cell's key in the rulebook (at the 問你: the cell after it).
+    pub key: String,
+    pub cell: String,
+    /// The version entered at; at the 問你, the one a yes would keep now.
+    pub version: i64,
+    pub asked: bool,
+    pub works: Works,
+}
+
+/// Naming a tester while the task stands in its test cell, or at its 問你: the step back to the
+/// cell before and the wait that begins there, written with the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TesterBack {
+    pub step: StepWrite,
+    pub wait: TesterWait,
+}
+
+/// Who works a cell, by its body (none: it does not read).
+pub fn works_of(body_json: &str) -> Option<Works> {
+    let v: Value = serde_json::from_str(body_json).ok()?;
+    match v.as_object()?.get(WORKER) {
+        None => Some(Works::Writer),
+        Some(w) if w == TESTER => Some(Works::Tester),
+        Some(_) => None,
+    }
+}
+
+const TESTER_SQL: &str =
+    "SELECT seat, active FROM item_testers WHERE item = ?1 ORDER BY rowid DESC LIMIT 1";
+
+/// The seat that tests `item` now.
+pub(super) fn tester_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> {
+    let last = c
+        .query_row(TESTER_SQL, params![item], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+        })
+        .optional()?;
+    Ok(last.and_then(|(seat, active)| active.then_some(seat)))
+}
+
+/// The tasks `seat` is named to test now.
+pub(super) fn tested_by_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<String>> {
+    let mut st = c.prepare(
+        "SELECT t.item FROM item_testers t
+         WHERE t.seat = ?1 AND t.active = 1
+           AND t.rowid = (SELECT MAX(q.rowid) FROM item_testers q WHERE q.item = t.item)
+         ORDER BY t.item",
+    )?;
+    let rows = st.query_map(params![seat], |r| r.get(0))?;
+    rows.collect()
+}
+
+fn works_in(c: &Connection, cell: &str, version: i64) -> rusqlite::Result<Option<Works>> {
+    let body: Option<String> = c
+        .query_row(
+            "SELECT body_json FROM custom_cell_versions WHERE cell = ?1 AND version = ?2",
+            params![cell, version],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(body.and_then(|b| works_of(&b)))
+}
+
+/// Who works `cell` at `version` in `item`: the one answer there is (module text). None: the
+/// version is not there or does not read.
+pub(super) fn cell_worker_in(
+    c: &Connection,
+    item: &str,
+    cell: &str,
+    version: i64,
+) -> rusqlite::Result<Option<Worker>> {
+    let Some(works) = works_in(c, cell, version)? else {
+        return Ok(None);
+    };
+    let seat = match works {
+        Works::Writer => writer_in(c, item)?,
+        Works::Tester => tester_in(c, item)?,
+    };
+    Ok(Some(Worker { works, seat }))
+}
+
+/// The person's own cell that `key` is, or that the 問你 `key` guards: its key, its id, and
+/// whether `key` is the 問你. Any other cell: none.
+fn own_at(cells: &[Cell], key: &str) -> Option<(String, String, bool)> {
+    let i = cells.iter().position(|c| c.key == key)?;
+    if let Some((target, id)) = guarded_at(cells, i) {
+        return Some((target.to_owned(), id.to_owned(), true));
+    }
+    let id = custom::custom_id_of(cells, key)?;
+    Some((key.to_owned(), id.to_owned(), false))
+}
+
+/// Where `item` stands now.
+pub(super) fn standing_in(c: &Connection, item: &str) -> rusqlite::Result<Standing> {
+    let Some(id) = last_step_in(c, item)? else {
+        return Ok(Standing::Elsewhere);
+    };
+    let Some(step) = step_in(c, &id)? else {
+        return Ok(Standing::Unread);
+    };
+    let cells = version_in(c, &step.ruleset, Some(step.ruleset_version))?
+        .and_then(|v| cells_of_json(&v.cells_json));
+    let Some(cells) = cells.filter(|all| all.iter().any(|c| c.key == step.to_cell)) else {
+        return Ok(Standing::Unread);
+    };
+    let Some((key, cell, asked)) = own_at(&cells, &step.to_cell) else {
+        return Ok(Standing::Elsewhere);
+    };
+    let version: Option<i64> = if asked {
+        latest_in(c, &cell)?.map(|v| v.version)
+    } else {
+        c.query_row(
+            "SELECT version FROM step_customs WHERE step = ?1 AND cell = ?2",
+            params![id, cell],
+            |r| r.get(0),
+        )
+        .optional()?
+    };
+    let works = match version {
+        Some(v) => works_in(c, &cell, v)?,
+        None => None,
+    };
+    let (Some(version), Some(works)) = (version, works) else {
+        return Ok(Standing::Unread);
+    };
+    Ok(Standing::Own(Stand {
+        step: id,
+        key,
+        cell,
+        version,
+        asked,
+        works,
+    }))
+}
+
+/// Whether the step `step` was ever said `not_ok`: it takes no place any more, and no `ok`.
+pub(super) fn said_no_in(c: &Connection, step: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM cell_reports WHERE step = ?1 AND result = 'not_ok')",
+        params![step],
+        |r| r.get(0),
+    )
+}
+
+/// The tasks that take `seat`'s place as a tester now ([`busy_in`]'s one definition): not put
+/// aside, not waiting for its tester where it stands, standing in its test cell or at the 問你
+/// before it, that step not said `not_ok`. One whose place does not read counts (R25).
+pub(super) fn busy_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for item in tested_by_in(c, seat)? {
+        if aside_in(c, &item)? {
+            continue;
+        }
+        let takes = match standing_in(c, &item)? {
+            Standing::Elsewhere => false,
+            Standing::Own(s) => {
+                let waits = wait_in(c, &item)?.is_some_and(|w| w.step == s.step);
+                s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?
+            }
+            Standing::Unread => true,
+        };
+        if takes {
+            out.push(item);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the step `w` may enter its cell: one that is the tester's, or the 問你 before it, needs
+/// a tester named whose place no other task has. Any other cell: always.
+pub(super) fn enter_in(tx: &Transaction<'_>, s: &StepRow) -> rusqlite::Result<bool> {
+    // one that begins a wait for the tester takes no place
+    if wait_in(tx, &s.item)?.is_some_and(|w| w.step == s.id) {
+        return Ok(true);
+    }
+    let cells = version_in(tx, &s.ruleset, Some(s.ruleset_version))?
+        .and_then(|v| cells_of_json(&v.cells_json));
+    // a rulebook that does not read is the other checks' to say: no test cell is known of it
+    let Some((_, cell, _)) = cells.and_then(|all| own_at(&all, &s.to_cell)) else {
+        return Ok(true);
+    };
+    let Some(v) = latest_in(tx, &cell)? else {
+        return Ok(true);
+    };
+    match cell_worker_in(tx, &s.item, &cell, v.version)? {
+        // the task is stopped inside it, its place taken ([`Standing::Unread`])
+        None => Ok(true),
+        Some(w) if w.works == Works::Writer => Ok(true),
+        Some(w) => Ok(match w.seat {
+            Some(seat) => busy_in(tx, &seat)?.iter().all(|i| *i == s.item),
+            None => false,
+        }),
+    }
+}
+
+/// The seat the yes before the step `step` of `item` was given for: `None` no yes there, `Some`
+/// the seat kept (none kept: a yes from before [`V_TESTERS`]).
+pub(super) fn yes_seat_in(
+    c: &Connection,
+    item: &str,
+    step: &str,
+) -> rusqlite::Result<Option<Option<String>>> {
+    let before: Option<String> = c
+        .query_row(
+            "SELECT id FROM steps WHERE item = ?1
+               AND rowid < (SELECT rowid FROM steps WHERE id = ?2)
+             ORDER BY rowid DESC LIMIT 1",
+            params![item, step],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(before) = before else {
+        return Ok(None);
+    };
+    c.query_row(
+        "SELECT (SELECT s.seat FROM guard_seats s WHERE s.step = g.step)
+         FROM guard_answers g WHERE g.step = ?1",
+        params![before],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// Whether the yes before the cell `step` entered is to `worker`: no yes there asks for none, one
+/// kept with no seat is the writer's only.
+pub(super) fn yes_is_to_in(
+    c: &Connection,
+    item: &str,
+    step: &str,
+    worker: &Worker,
+) -> rusqlite::Result<bool> {
+    Ok(match yes_seat_in(c, item, step)? {
+        None => true,
+        Some(None) => worker.works == Works::Writer,
+        Some(kept) => kept == worker.seat,
+    })
+}
+
+/// How many dones of `item`, handed in by its writer now, `seat` said `not_ok` to (做法 r9 §4: a
+/// tester says it once a done, and another tester or another writer counts from the start).
+fn dones_failed_in(c: &Connection, item: &str, seat: &str) -> rusqlite::Result<i64> {
+    let writer = writer_in(c, item)?.map(|w| format!("seat:{w}"));
+    c.query_row(
+        "SELECT COUNT(DISTINCT d.done) FROM cell_reports r
+         JOIN report_dones d ON d.report = r.id
+         JOIN tickets t ON t.id = d.done
+         WHERE r.item = ?1 AND r.seat = ?2 AND r.result = 'not_ok' AND t.who = ?3",
+        params![item, seat, writer],
+        |r| r.get(0),
+    )
+}
+
+/// Whether the cell `step` entered was said `not_ok` on `done`, in this step or another of the
+/// same cell.
+pub(super) fn failed_on_in(c: &Connection, step: &str, done: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM steps now
+         JOIN steps s ON s.item = now.item AND s.to_cell = now.to_cell
+         JOIN cell_reports r ON r.step = s.id AND r.result = 'not_ok'
+         JOIN report_dones d ON d.report = r.id AND d.done = ?2
+         WHERE now.id = ?1)",
+        params![step, done],
+        |r| r.get(0),
+    )
+}
+
+/// What a tester's report is refused for besides what a writer's is: said `not_ok` to this done
+/// already (409 `failed_on_this_done`), or `max` dones of it (429 `too_many_reports`).
+pub(super) fn report_refused_in(
+    c: &Connection,
+    r: &custom::CellReportRow,
+    done: Option<&str>,
+    max: i64,
+) -> rusqlite::Result<Option<FlowRefused>> {
+    let Some(done) = done else {
+        return Ok(Some(FlowRefused::NoDoneTicket));
+    };
+    if failed_on_in(c, &r.step, done)? {
+        return Ok(Some(said(
+            409,
+            "failed_on_this_done",
+            "this cell was said not ok on this done; it is tested again on the next one",
+            false,
+        )));
+    }
+    if r.result != custom::REPORT_OK && dones_failed_in(c, &r.item, &r.seat)? >= max {
+        return Ok(Some(said(
+            429,
+            "too_many_reports",
+            "this task was said not ok on as many dones as it takes; the person sees them",
+            false,
+        )));
+    }
+    Ok(None)
+}
+
+const WAIT_SELECT: &str = "SELECT id, item, step, done, from_cell, to_cell, seat, why, at
+                           FROM tester_waits";
+
+fn wait_from(r: &Row<'_>) -> rusqlite::Result<TesterWait> {
+    Ok(TesterWait {
+        id: r.get(0)?,
+        item: r.get(1)?,
+        step: r.get(2)?,
+        done: r.get(3)?,
+        from: r.get(4)?,
+        to: r.get(5)?,
+        seat: r.get(6)?,
+        why: r.get(7)?,
+        at: r.get(8)?,
+    })
+}
+
+const OPEN_WAIT: &str =
+    "NOT EXISTS (SELECT 1 FROM tester_wait_ends e WHERE e.wait = tester_waits.id)";
+
+/// The wait `item` has open, if any (one at most: [`put_wait_in`]).
+pub(super) fn wait_in(c: &Connection, item: &str) -> rusqlite::Result<Option<TesterWait>> {
+    c.query_row(
+        &format!("{WAIT_SELECT} WHERE item = ?1 AND {OPEN_WAIT} ORDER BY rowid DESC LIMIT 1"),
+        params![item],
+        wait_from,
+    )
+    .optional()
+}
+
+fn end_wait_in(tx: &Transaction<'_>, wait: &str, why: &str, at: &str) -> rusqlite::Result<bool> {
+    let n = tx.execute(
+        "INSERT INTO tester_wait_ends (wait, why, at)
+         SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM tester_wait_ends WHERE wait = ?1)",
+        params![wait, why, at],
+    )?;
+    Ok(n == 1)
+}
+
+/// Keep the wait `w`: the one open before it is ended, `another`.
+pub(super) fn put_wait_in(tx: &Transaction<'_>, w: &TesterWait) -> rusqlite::Result<()> {
+    if let Some(open) = wait_in(tx, &w.item)? {
+        end_wait_in(tx, &open.id, "another", &w.at)?;
+    }
+    tx.execute(
+        "INSERT INTO tester_waits (id, item, step, done, from_cell, to_cell, seat, why, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![w.id, w.item, w.step, w.done, w.from, w.to, w.seat, w.why, w.at],
+    )?;
+    Ok(())
+}
+
+impl FlowDb {
+    /// The seat that tests `item` now (none: nobody is named).
+    pub fn tester(&self, item: &str) -> Result<Option<String>> {
+        let c = self.read()?;
+        Ok(tester_in(&c, item)?)
+    }
+
+    /// [`cell_worker_in`], read in one transaction.
+    pub fn cell_worker(&self, item: &str, cell: &str, version: i64) -> Result<Option<Worker>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        Ok(cell_worker_in(&tx, item, cell, version)?)
+    }
+
+    /// Whether the yes before the cell the step `step` of `item` entered is to the seat that works
+    /// it now ([`yes_is_to_in`]). A step into no cell of the person's own: there is none to ask.
+    pub fn yes_stands(&self, item: &str, step: &str) -> Result<bool> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let own: Option<(String, i64)> = tx
+            .query_row(
+                "SELECT cell, version FROM step_customs WHERE step = ?1",
+                params![step],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((cell, version)) = own else {
+            return Ok(true);
+        };
+        Ok(match cell_worker_in(&tx, item, &cell, version)? {
+            Some(w) => yes_is_to_in(&tx, item, step, &w)?,
+            None => false,
+        })
+    }
+
+    /// Where `item` stands, read in one transaction.
+    pub fn standing(&self, item: &str) -> Result<Standing> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        Ok(standing_in(&tx, item)?)
+    }
+
+    /// The tasks that take `seat`'s place as a tester now ([`busy_in`]).
+    pub fn tester_busy(&self, seat: &str) -> Result<Vec<String>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        Ok(busy_in(&tx, seat)?)
+    }
+
+    /// Every wait for a tester that is open, the first begun first.
+    pub fn tester_waits_open(&self) -> Result<Vec<TesterWait>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{WAIT_SELECT} WHERE {OPEN_WAIT} ORDER BY rowid"))?;
+        let rows = st.query_map([], wait_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// `w` is kept while its step is the task's last one still (`false`: it is not).
+    pub fn tester_wait_put(&self, w: TesterWait) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if last_step_in(&tx, &w.item)?.as_deref() != Some(w.step.as_str()) {
+                return Ok(false);
+            }
+            put_wait_in(&tx, &w)?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// The wait is over, and why; once (`false`: it was over).
+    pub fn tester_wait_end(&self, wait: &str, why: &str, at: &str) -> Result<bool> {
+        let (wait, why, at) = (wait.to_owned(), why.to_owned(), at.to_owned());
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let ended = end_wait_in(&tx, &wait, &why, &at)?;
+            tx.commit()?;
+            Ok(ended)
+        })
+    }
+
+    /// Name the seat that tests a task, or take it off (`active` false), in one IMMEDIATE
+    /// transaction (做法 r9 §1): one that writes or reviews the task is 409 `tester_has_role`.
+    /// While the task stands in its test cell or at the 問你 before it, another seat than now is
+    /// written with the step back and the wait only ([`TesterBack`]): without it, or with one
+    /// planned on another step, nothing is written ([`FlowRefused::StepMoved`]).
+    pub fn tester_assign(
+        &self,
+        r: TesterRow,
+        back: Option<TesterBack>,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&TesterRow) -> String + Send + 'static,
+    ) -> Result<Wrote<TesterRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if item_in(&tx, &r.item)?.is_none() {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            }
+            if r.active && has_role_in(&tx, &r.item, &r.seat)? {
+                let why = said(
+                    409,
+                    "tester_has_role",
+                    "this seat writes or reviews the task: another one tests it",
+                    false,
+                );
+                return refused(tx, &key, keep, why);
+            }
+            let now = tester_in(&tx, &r.item)?;
+            let next = r.active.then(|| r.seat.clone());
+            // taking off a seat that does not test the task changes nothing of it
+            let other = now != next && (r.active || now.as_ref() == Some(&r.seat));
+            let stands = match standing_in(&tx, &r.item)? {
+                Standing::Own(s) => s.works == Works::Tester,
+                Standing::Elsewhere | Standing::Unread => false,
+            };
+            if other && stands && back.is_none() {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            if other {
+                tx.execute(
+                    "INSERT INTO item_testers (id, item, seat, active, set_by, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![r.id, r.item, r.seat, r.active, r.set_by, r.at],
+                )?;
+            }
+            if let Some(b) = back.filter(|_| other && stands) {
+                put_wait_in(&tx, &b.wait)?;
+                if b.wait.step != b.step.step.id || !move_in(&tx, &b.step)? {
+                    // nothing kept, the name neither: the transaction is dropped
+                    return Ok(Wrote::Refused(FlowRefused::StepMoved));
+                }
+            }
+            keep_in(&tx, &key, &answer(&r))?;
+            tx.commit()?;
+            Ok(Wrote::New(r))
+        })
+    }
+}
+
+/// Whether `seat` writes or reviews `item` now.
+pub(super) fn has_role_in(c: &Connection, item: &str, seat: &str) -> rusqlite::Result<bool> {
+    for role in [Role::Write, Role::Review] {
+        if seats_in(c, item, role)?.iter().any(|s| s == seat) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::custom::{CellReport, CellReportRow, CustomEdit, GuardPass, NewCustom, REPORT_OK};
+    use super::*;
+
+    const AT: &str = "2026-12-13T01:00:00.000Z";
+    const MAX: i64 = 2;
+    const TESTED: &str = r#"{"name":"Try it","todo":"run it","worker":"tester"}"#;
+    const WRITTEN: &str = r#"{"name":"Note it","todo":"write it down"}"#;
+
+    fn private(p: &Path) -> io::Result<()> {
+        let new = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p);
+        new.map(|_| ())
+    }
+
+    fn open_at(p: &Path) -> FlowDb {
+        match FlowDb::open(p, &private) {
+            Ok(db) => db,
+            Err(e) => panic!("open: {e}"),
+        }
+    }
+
+    fn key(k: &str) -> ReqKey {
+        ReqKey {
+            who: "page:1".into(),
+            req_key: k.into(),
+            body_sha: format!("sha-{k}"),
+            at: AT.into(),
+        }
+    }
+
+    fn no_keep(_: &FlowRefused) -> Option<String> {
+        None
+    }
+
+    /// What a write came to, as one word: its refusal's code, or `new`.
+    fn code<T: std::fmt::Debug>(w: Wrote<T>) -> String {
+        match w {
+            Wrote::Refused(FlowRefused::Answer { body, .. }) => {
+                let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                v["code"].as_str().unwrap_or_default().to_owned()
+            }
+            Wrote::Refused(other) => format!("{other:?}"),
+            Wrote::New(_) => "new".to_owned(),
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// Tasks i1 to i3 of p1, each written by its own seat (`seat_w1` …) and handed in (`d1` …), and
+    /// 一般開發 v2: after 交完成單 `note` (the writer's), then the 問你 `g` and `try` (the tester's).
+    struct Flow {
+        _dir: tempfile::TempDir,
+        path: PathBuf,
+        db: FlowDb,
+    }
+
+    fn flow() -> Flow {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(FLOW_FILE);
+        let db = open_at(&path);
+        let f = Flow {
+            _dir: dir,
+            path,
+            db,
+        };
+        f.raw()
+            .execute_batch(
+                "INSERT INTO projects (id, name, station, ruleset, rev, tree_rev, created_at)
+                 VALUES ('p1', 'P', 'draft', 'builtin:general', 1, 1, 't');",
+            )
+            .expect("project");
+        for n in 1..=3 {
+            let item = format!(
+                "INSERT INTO items (id, project, level, ord, name, how_to_test, rev)
+                 VALUES ('i{n}', 'p1', 1, {n}, 'T{n}', 'look', 1);
+                 INSERT INTO item_roles (id, item, role, seat, active, set_by, at)
+                 VALUES ('w{n}', 'i{n}', 'write', 'seat_w{n}', 1, 'page:1', 't');"
+            );
+            f.raw().execute_batch(&item).expect("item");
+            f.done(&format!("d{n}"), &format!("i{n}"));
+        }
+        for (cell, body) in [("cc_note", WRITTEN), ("cc_try", TESTED)] {
+            let n = NewCustom {
+                cell: cell.into(),
+                name_key: cell.into(),
+                body_json: body.into(),
+                by: "page:1".into(),
+                from: None,
+            };
+            let w = f.db.custom_create(n, key(cell), no_keep, |_| String::new());
+            assert_eq!(code(w.expect("create")), "new");
+        }
+        let mut cells = builtin_cells(BUILTIN_GENERAL);
+        let hand_in = cells.iter().position(|c| c.kind == "hand_in");
+        let at = hand_in.expect("hand_in") + 1;
+        let own = [
+            ("note", "custom", aib_core::graph::CUSTOM_CELL, "cc_note"),
+            ("g", "ask", aib_core::graph::GUARD_FOR, "try"),
+            ("try", "custom", aib_core::graph::CUSTOM_CELL, "cc_try"),
+        ];
+        for (n, (cell, kind, set, to)) in own.into_iter().enumerate() {
+            let c = Cell {
+                key: cell.into(),
+                kind: kind.into(),
+                todo: Vec::new(),
+                rules: Vec::new(),
+                settings: vec![(set.to_owned(), Setting::Text(to.to_owned()))],
+                exits: Exits::default(),
+            };
+            cells.insert(at + n, c);
+        }
+        let v = NewVersion {
+            rulebook: RULEBOOK_GENERAL.into(),
+            base_version: 1,
+            cells: CellsFrom::Given(cells_json(&cells)),
+            by: "page:1".into(),
+        };
+        let w = f.db.add_version(v, key("v2"), no_keep, |_| String::new());
+        assert_eq!(code(w.expect("version")), "new");
+        f
+    }
+
+    fn step_to(id: &str, item: &str, after: Option<&str>, to: &str) -> StepWrite {
+        StepWrite {
+            after: after.map(Into::into),
+            step: StepRow {
+                id: id.into(),
+                item: item.into(),
+                from_cell: "code".into(),
+                to_cell: to.into(),
+                ruleset: RULEBOOK_GENERAL.into(),
+                ruleset_version: 2,
+                ticket: None,
+                prompt: String::new(),
+                at: AT.into(),
+            },
+            close: Vec::new(),
+            open: Vec::new(),
+            lang: None,
+            own: None,
+            backfill: None,
+            gate: None,
+        }
+    }
+
+    fn wait_of(id: &str, item: &str, step: &str) -> TesterWait {
+        TesterWait {
+            id: id.into(),
+            item: item.into(),
+            step: step.into(),
+            done: None,
+            from: "note".into(),
+            to: "try".into(),
+            seat: None,
+            why: WAIT_NEXT.into(),
+            at: AT.into(),
+        }
+    }
+
+    impl Flow {
+        fn raw(&self) -> Connection {
+            let c = Connection::open(&self.path).expect("raw");
+            c.busy_timeout(Duration::from_secs(5)).expect("busy");
+            c
+        }
+
+        /// The done `id` of `item`, by the seat that writes it.
+        fn done(&self, id: &str, item: &str) {
+            self.raw()
+                .execute(
+                    "INSERT INTO tickets (id, project, item, kind, who, body, at)
+                     SELECT ?1, 'p1', ?2, 'done', 'seat:' || seat, '{}', ?3
+                     FROM item_roles WHERE item = ?2 AND role = 'write'",
+                    params![id, item, AT],
+                )
+                .expect("done");
+        }
+
+        fn step(&self, id: &str, item: &str, after: Option<&str>, to: &str) -> bool {
+            let w = self.db.move_step(step_to(id, item, after, to));
+            w.expect("move")
+        }
+
+        fn name_with(
+            &self,
+            id: &str,
+            item: &str,
+            seat: &str,
+            active: bool,
+            back: Option<TesterBack>,
+        ) -> String {
+            let r = TesterRow {
+                id: id.into(),
+                item: item.into(),
+                seat: seat.into(),
+                active,
+                set_by: "page:1".into(),
+                at: AT.into(),
+            };
+            let w = self
+                .db
+                .tester_assign(r, back, key(id), no_keep, |_| String::new());
+            code(w.expect("assign"))
+        }
+
+        fn name(&self, id: &str, item: &str, seat: &str) -> String {
+            self.name_with(id, item, seat, true, None)
+        }
+
+        /// The person's yes at the 問你 `step` entered; the step into `try` is `to`.
+        fn yes(&self, item: &str, step: &str, to: &str) -> String {
+            let g = GuardPass {
+                item: item.into(),
+                guard_step: step.into(),
+                step_id: to.into(),
+                by: "page:1".into(),
+                ..GuardPass::default()
+            };
+            let w = self.db.guard_pass(g, key(to), no_keep, |_| String::new());
+            code(w.expect("yes"))
+        }
+
+        fn report(&self, id: &str, item: &str, step: &str, seat: &str, result: &str) -> String {
+            let (cell, version) = self.db.step_custom(step).expect("read").expect("own");
+            let row = CellReportRow {
+                id: id.into(),
+                step: step.into(),
+                item: item.into(),
+                cell,
+                version,
+                result: result.into(),
+                said: "looked".into(),
+                seat: seat.into(),
+                done: None,
+                at: AT.into(),
+            };
+            let r = CellReport {
+                row,
+                step: None,
+                wait: None,
+                not_ok_max: MAX,
+            };
+            let w = self.db.cell_report(r, key(id), no_keep, |_| String::new());
+            code(w.expect("report"))
+        }
+    }
+
+    // TST1 (2.4.6 §1) the last one named tests the task and no other; one that writes or reviews it
+    // never does, and the one that tests it is named to neither; one taken off leaves nobody
+    #[test]
+    fn a_task_has_one_tester_that_neither_writes_nor_reviews_it() {
+        let f = flow();
+        assert_eq!(f.db.tester("i1").expect("read"), None);
+        let who = f.name("t0", "i1", "seat_w1");
+        assert_eq!(who, "tester_has_role", "reason: writer_tests");
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert_eq!(f.name("t2", "i1", "seat_u"), "new");
+        let now = f.db.tester("i1").expect("read");
+        assert_eq!(now.as_deref(), Some("seat_u"), "reason: not_the_last");
+        for (id, role) in [("r1", Role::Write), ("r2", Role::Review)] {
+            let r = NewRole {
+                id: id.into(),
+                item: "i1".into(),
+                role,
+                seat: "seat_u".into(),
+                active: true,
+                set_by: "page:1".into(),
+                at: AT.into(),
+            };
+            let w = f.db.assign(r, key(id), no_keep, |_| String::new());
+            let got = code(w.expect("assign"));
+            assert_eq!(got, "tester_has_role", "reason: tester_named {role:?}");
+        }
+        // one that does not test it any more is taken off: the one that does stays
+        assert_eq!(f.name_with("t3", "i1", "seat_t", false, None), "new");
+        let now = f.db.tester("i1").expect("read");
+        assert_eq!(now.as_deref(), Some("seat_u"), "reason: another_taken_off");
+        assert_eq!(f.name_with("t4", "i1", "seat_u", false, None), "new");
+        assert_eq!(f.db.tester("i1").expect("read"), None, "reason: not_off");
+        let c = f.raw();
+        assert!(c.execute("DELETE FROM item_testers", []).is_err());
+    }
+
+    // TST2 (§1, R25) who works a cell is what the version given says, never the latest; a version
+    // that is not there, or says a word nobody knows, is nobody's
+    #[test]
+    fn who_works_a_cell_is_what_its_version_says() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        let on = |cell: &str, v: i64| f.db.cell_worker("i1", cell, v).expect("read");
+        let is = |works: Works, seat: &str| {
+            Some(Worker {
+                works,
+                seat: Some(seat.into()),
+            })
+        };
+        assert_eq!(on("cc_note", 1), is(Works::Writer, "seat_w1"));
+        assert_eq!(on("cc_try", 1), is(Works::Tester, "seat_t"));
+        let e = CustomEdit {
+            cell: "cc_try".into(),
+            base_version: 1,
+            name_key: "cc_try".into(),
+            body_json: WRITTEN.into(),
+            by: "page:1".into(),
+        };
+        let w = f.db.custom_edit(e, key("e1"), no_keep, |_| String::new());
+        assert_eq!(code(w.expect("edit")), "new");
+        assert_eq!(on("cc_try", 1), is(Works::Tester, "seat_t"), "latest taken");
+        assert_eq!(on("cc_try", 2), is(Works::Writer, "seat_w1"));
+        assert_eq!(on("cc_try", 9), None, "reason: no_such_version");
+        assert_eq!(works_of(r#"{"worker":"anyone"}"#), None);
+        assert_eq!(works_of("not a body"), None);
+        let open = f.db.seat_tasks_open("seat_t").expect("read");
+        assert_eq!(open, ["i1"], "reason: the_gate_lets_it_past");
+    }
+
+    // TST3 (§1) a seat tests one task at a time: the step of a second one into its 問你 is not
+    // written; `not_ok` and 先不做 free the place, a task that waits has none, and with nobody
+    // named no task goes in
+    #[test]
+    fn a_tester_has_one_task_at_a_time() {
+        let f = flow();
+        assert!(!f.step("a0", "i1", None, "g"), "reason: nobody_named");
+        for (id, item) in [("t1", "i1"), ("t2", "i2"), ("t3", "i3")] {
+            assert_eq!(f.name(id, item, "seat_t"), "new");
+        }
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.db.tester_busy("seat_t").expect("read"), ["i1"]);
+        assert!(f.step("b1", "i2", None, "note"), "reason: writers_cell");
+        assert!(!f.step("b2", "i2", Some("b1"), "g"), "reason: two_at_once");
+        assert!(!f.step("b2", "i2", Some("b1"), "try"), "reason: past_g");
+        // the task that has the place goes on with it
+        assert_eq!(f.yes("i1", "a1", "a2"), "new");
+        assert!(!f.step("b2", "i2", Some("b1"), "g"), "reason: place_lost");
+        assert_eq!(f.report("r1", "i1", "a2", "seat_t", "not_ok"), "new");
+        let none: [&str; 0] = [];
+        assert_eq!(f.db.tester_busy("seat_t").expect("read"), none);
+        assert!(f.step("b2", "i2", Some("b1"), "g"), "reason: not_freed");
+        let aside = "UPDATE items SET skip_at = 't', skip_why = 'later' WHERE id = 'i2'";
+        f.raw().execute(aside, []).expect("aside");
+        assert!(f.step("c1", "i3", None, "g"), "reason: aside_has_it");
+        let kept = f.db.tester_wait_put(wait_of("q1", "i3", "c1"));
+        assert!(kept.expect("wait"));
+        let busy = f.db.tester_busy("seat_t").expect("read");
+        assert_eq!(busy, none, "reason: a_wait_takes_it");
+    }
+
+    // TST4 (§1) while a task stands at the 問你 or in the cell another tester is named only with
+    // the step back and its wait, all three or none; a name on a task elsewhere needs neither
+    #[test]
+    fn another_tester_is_named_with_the_step_back_or_not_at_all() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "note"));
+        assert!(f.step("a2", "i1", Some("a1"), "g"));
+        assert_eq!(f.name("t2", "i1", "seat_u"), "StepMoved");
+        let back = |after: &str, step: &str| TesterBack {
+            step: step_to(step, "i1", Some(after), "note"),
+            wait: wait_of("q1", "i1", step),
+        };
+        let late = f.name_with("t3", "i1", "seat_u", true, Some(back("a1", "a3")));
+        assert_eq!(late, "StepMoved");
+        let now = f.db.tester("i1").expect("read");
+        assert_eq!(now.as_deref(), Some("seat_t"), "reason: half_written");
+        assert!(f.db.tester_waits_open().expect("read").is_empty());
+        let went = f.name_with("t4", "i1", "seat_u", true, Some(back("a2", "a3")));
+        assert_eq!(went, "new");
+        assert_eq!(f.db.tester("i1").expect("read").as_deref(), Some("seat_u"));
+        let last = f.db.last_step("i1").expect("read").expect("a step");
+        assert_eq!((last.id.as_str(), last.to_cell.as_str()), ("a3", "note"));
+        let open = f.db.tester_waits_open().expect("read");
+        assert_eq!(open, [wait_of("q1", "i1", "a3")]);
+        assert!(f.db.tester_wait_end("q1", "went", AT).expect("end"));
+        assert!(!f.db.tester_wait_end("q1", "went", AT).expect("end"));
+        assert!(f.db.tester_waits_open().expect("read").is_empty());
+        let stale = wait_of("q2", "i1", "a2");
+        assert!(!f.db.tester_wait_put(stale).expect("put"), "step left");
+    }
+
+    // TST5 (§1 §4; afb95 r3) the yes is for the seat that works the cell then; a report of a seat
+    // it was not for is refused, and so is one of a yes with no seat kept unless the writer's
+    #[test]
+    fn a_yes_is_for_the_seat_that_worked_the_cell_then() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "a2"), "new");
+        let c = f.raw();
+        let kept: String = c
+            .query_row("SELECT seat FROM guard_seats WHERE step = 'a1'", [], |r| {
+                r.get(0)
+            })
+            .expect("kept");
+        assert_eq!(kept, "seat_t");
+        let got = f.report("r1", "i1", "a2", "seat_w1", REPORT_OK);
+        assert_eq!(got, "not_the_step_seat", "reason: writer_reports");
+        // named past the rule, as a file changed by hand would have it
+        let by_hand = "INSERT INTO item_testers (id, item, seat, active, set_by, at)
+                       VALUES ('t9', 'i1', 'seat_u', 1, 'x', 't')";
+        c.execute(by_hand, []).expect("named");
+        let got = f.report("r2", "i1", "a2", "seat_u", REPORT_OK);
+        assert_eq!(got, "ask_again", "reason: anothers_yes");
+        let w = |works: Works, seat: &str| Worker {
+            works,
+            seat: Some(seat.into()),
+        };
+        c.execute_batch("DROP TRIGGER guard_seats_no_delete; DELETE FROM guard_seats;")
+            .expect("as before version 27");
+        let to = |w: &Worker| yes_is_to_in(&c, "i1", "a2", w).expect("read");
+        assert!(to(&w(Works::Writer, "seat_w1")), "reason: old_yes_lost");
+        assert!(!to(&w(Works::Tester, "seat_t")), "reason: old_yes_taken");
+    }
+
+    // TST6 (§4) each report keeps the done it is about; a cell said not ok is not said ok on that
+    // done, and is on the next; a task takes so many dones said not ok from one tester, and
+    // another starts from the beginning
+    #[test]
+    fn a_done_said_not_ok_is_never_said_ok() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "a2"), "new");
+        assert_eq!(f.report("r1", "i1", "a2", "seat_t", "not_ok"), "new");
+        let c = f.raw();
+        let about = "SELECT done FROM report_dones WHERE report = 'r1'";
+        let about: String = c.query_row(about, [], |r| r.get(0)).expect("kept");
+        assert_eq!(about, "d1");
+        let got = f.report("r2", "i1", "a2", "seat_t", REPORT_OK);
+        assert_eq!(got, "failed_on_this_done", "reason: ok_after_not_ok");
+        // the same cell entered again on the same done: still that done
+        assert!(f.step("a3", "i1", Some("a2"), "g"));
+        assert_eq!(f.yes("i1", "a3", "a4"), "new");
+        let got = f.report("r3", "i1", "a4", "seat_t", REPORT_OK);
+        assert_eq!(got, "failed_on_this_done", "reason: by_the_step_only");
+        f.done("d1b", "i1");
+        assert_eq!(f.report("r4", "i1", "a4", "seat_t", "not_ok"), "new");
+        f.done("d1c", "i1");
+        let got = f.report("r5", "i1", "a4", "seat_t", "not_ok");
+        assert_eq!(got, "too_many_reports", "reason: no_end");
+        assert_eq!(dones_failed_in(&c, "i1", "seat_u").expect("read"), 0);
+        assert_eq!(f.report("r6", "i1", "a4", "seat_t", REPORT_OK), "new");
+    }
+
+    // TST7 (§7) a version 26 file opens with the eight tables, its rows kept
+    #[test]
+    fn a_version_26_file_gets_the_testers_tables() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "g"));
+        let Flow { _dir, path, db } = f;
+        drop(db);
+        let c = Connection::open(&path).expect("raw");
+        let mine = APPEND_ONLY.iter().filter(|t| t.since == V_TESTERS);
+        let mine: Vec<&str> = mine.map(|t| t.table).collect();
+        assert_eq!(mine.len(), 8);
+        for t in &mine {
+            c.execute_batch(&format!("DROP TABLE {t}")).expect("drop");
+        }
+        c.pragma_update(None, "user_version", V_ITEM_INDEXES)
+            .expect("back to 26");
+        drop(c);
+        let db = open_at(&path);
+        let last = db.last_step("i1").expect("read").map(|s| s.id);
+        assert_eq!(last.as_deref(), Some("a1"), "reason: rows_lost");
+        assert_eq!(db.tester("i1").expect("read"), None);
+        let c = Connection::open(&path).expect("raw");
+        for t in &mine {
+            let n = c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0));
+            assert_eq!(n, Ok(0_i64), "{t}");
+        }
+    }
+}
