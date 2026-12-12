@@ -2453,9 +2453,9 @@ mod tests {
         assert!(events.iter().any(|e| e.event_type == SUMMARY_HEARD));
         // DSM26 (R18): each row of the round, a seat's and each brand's end, has its own event
         for f in &rows {
-            let heard = events.iter().any(|e| {
-                e.event_type == SUMMARY_HEARD && e.payload["finding_id"] == f.id.as_str()
-            });
+            let heard = events
+                .iter()
+                .any(|e| e.event_type == SUMMARY_HEARD && e.payload["finding_id"] == f.id.as_str());
             assert!(heard, "reason: an_end_unheard");
         }
         let later = ok(h.start(&["claude"], "s2"));
