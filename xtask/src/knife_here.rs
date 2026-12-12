@@ -57,6 +57,8 @@ impl Os {
 pub struct Here {
     pub knives: usize,
     pub controls: usize,
+    /// It leaves on this system before its first knife (`SKIP`).
+    pub left: bool,
     /// `file:line: why`: not read, so the counts are not to be believed.
     pub unread: Vec<String>,
 }
@@ -323,6 +325,7 @@ pub fn here(name: &str, text: &str, os: Os) -> Here {
     }
     out.knives = scan.knives.len();
     out.controls = controls_in(&run);
+    out.left = r.ended && out.knives == 0;
     out
 }
 
@@ -421,6 +424,9 @@ mod tests {
         let leaves =
             "k a b c\nif [ \"$(uname -s)\" != Linux ]; then echo \"SKIP\"; exit 0; fi\nk d e f\n";
         assert_eq!(on_each(leaves), [Some(2), Some(1), Some(1)], "leaves");
+        let first = leaves.trim_start_matches("k a b c\n");
+        let left = ALL.map(|os| here("k.sh", &format!("{K}\n{first}"), os).left);
+        assert_eq!(left, [false, true, true], "leaves_before_the_first");
         let arm = "case \"$(uname -s)\" in Darwin | Linux)\nk a b c\n;; esac\nk d e f\n";
         assert_eq!(on_each(arm), [Some(2), Some(2), Some(1)], "case");
     }
