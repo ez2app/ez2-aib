@@ -252,9 +252,7 @@ pub(crate) fn choices_json(l: &Lists) -> Value {
         })
         .collect();
     let persona = |(id, name): &(String, String)| json!({ "id": id, "name": name });
-    let brand = |b: &BrandList| {
-        json!({ "id": b.id, "writer": can_write(&b.id), "reviewer": can_read(&b.id) })
-    };
+    let brand = |b: &BrandList| json!({ "id": b.id, "writer": can_write(&b.id), "reviewer": can_read(&b.id) });
     json!({
         "roles": roles,
         "personas": l.personas.iter().map(persona).collect::<Vec<_>>(),
