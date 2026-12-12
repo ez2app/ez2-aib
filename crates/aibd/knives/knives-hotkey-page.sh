@@ -52,4 +52,8 @@ k apps/web/dist/ws.js "(gkHas() && !gkSeen() &&" "(!gkSeen() &&"
 # GK21 a click elsewhere leaves it waiting for a key (red on gkey_wait_eats_a_letter click)
 k apps/web/dist/ws.js "return; GK.wait = ''; setTimeout(render, 300); }" "return; setTimeout(render, 300); }"
 # GK22 a letter typed in a box is taken for the new key (red on gkey_wait_eats_a_letter box)
-k apps/web/dist/ws.js "if (!gkSeen() || (e.target && /^(INPUT|TEXTAREA|SELECT)\$/.test(e.target.tagName || ''))) {" "if (!gkSeen()) {"
+k apps/web/dist/ws.js "if (!gkSeen() || /^(INPUT|TEXTAREA|SELECT)\$/.test(((e.composedPath && e.composedPath()[0]) || e.target || {}).tagName || '')) {" "if (!gkSeen()) {"
+# GK23 in the sidebar's own box the letter is still taken (red on gkey_wait_eats_a_letter sidebar)
+k apps/web/dist/ws.js "(e.composedPath && e.composedPath()[0]) || e.target" "e.target"
+# GK24 "asking the system" stays though it is done (red on gkey_starting_stays)
+k apps/web/dist/ws.js "GK.tries++; setTimeout(gkBack, 1500);" "GK.tries++;"

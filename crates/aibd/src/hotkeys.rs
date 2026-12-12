@@ -580,8 +580,9 @@ mod tests {
         let pid = lock(&RUN).child.as_ref().map(|k| lock(k).child.id());
         assert!(pid.is_some_and(alive), "reason: not_held");
         stop();
-        t.join().unwrap();
+        // looked at before the join: a child that goes on keeps its thread for ever
         assert!(!pid.is_some_and(alive), "reason: outlives_stop");
+        t.join().unwrap();
         assert_eq!(state(), ("off", [None; 3]), "reason: still_on");
         // no such keys on this system: said so, not tried again
         go("none", "", Then::Exits(3)).join().unwrap();

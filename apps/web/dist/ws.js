@@ -14240,7 +14240,7 @@
   // RAIL-END
   // GKEY-BEGIN 在別的程式裡也能用的快捷鍵(預設關):叫出側欄、游標放進對話框、開始截圖。只叫出畫面,不送出、不核准、不按掉任何東西。
   // 鍵由 AIB 向系統登記;按了之後 AIB 只告訴「人最後用過的那一頁」,這一頁要先問(hotkey_take),AIB 說可以才動:過期、別頁、第二次都不動
-  const GK = { page: '', at: 0, said: 0, cfg: null, asked: false, wait: '', busy: false, note: '', read: 0 }, GK_DO = ['rail', 'ask', 'shot'];
+  const GK = { page: '', at: 0, said: 0, cfg: null, asked: false, wait: '', busy: false, note: '', read: 0, tries: 0 }, GK_DO = ['rail', 'ask', 'shot'];
   const gkOn = () => hasAct('hotkey_take') === true;
   const gkBlock = (blk) => /^event: ?hotkey\r?$/m.test(blk);
   // 這一頁最後一次有人用是幾秒前:接上時說一次(電腦睡醒後也選得到),之後有動作才說,10 秒一次;剛切回這個視窗馬上說
@@ -14268,10 +14268,12 @@
   function gkBack() { if (gkOn() && gkHas() && gkSeen()) gkLoad(); }
   // 等新組合的途中離開(點到別處、切到別的視窗、那一段不在了):取消。不取消的話,下一個字會被吃掉,甚至存成新組合
   function gkDrop(e) { if (!GK.wait || (e && e.target && e.target.closest && e.target.closest('[data-gk]'))) return; GK.wait = ''; setTimeout(render, 300); } // 晚一點才重畫:不吃掉正在按的那一下
-  function gkLoad() { GK.asked = true; GK.read = Date.now(); act('hotkeys_get', {}).then((c) => { GK.cfg = c; render(); }).catch(() => { /* 不顯示這一段 */ }); }
+  // 還在登記:過一下再看,最多五次;那一段不在畫面上就不看
+  function gkAgain() { const u = (GK.cfg && GK.cfg.run) || {}; if (u.state !== 'starting' || !GK.cfg.global.on) { GK.tries = 0; return; } if (GK.tries >= 5) return; GK.tries++; setTimeout(gkBack, 1500); }
+  function gkLoad() { GK.asked = true; GK.read = Date.now(); act('hotkeys_get', {}).then((c) => { GK.cfg = c; render(); gkAgain(); }).catch(() => { /* 不顯示這一段 */ }); }
   const gkNote = () => { const r = railApi(), c = GK.cfg, u = (c && c.run) || {}; return GK.note || (!c.global.on ? '' : u.state === 'starting' ? r.word('gkStart') : u.state === 'stopped' ? r.word('gkStop') : u.state === 'other_version' ? r.word('gkVer') : u.missed ? r.word('gkMiss') : ''); };
   function gkRow() {
-    const r = railApi(); if (!r || !gkOn()) return ''; if (!GK.asked || (gkHas() && !gkSeen() && Date.now() - GK.read > 1000)) gkLoad();
+    const r = railApi(); if (!r || !gkOn()) return ''; if (!GK.asked || (gkHas() && !gkSeen() && Date.now() - GK.read > 1000)) { GK.note = ''; GK.tries = 0; gkLoad(); }
     const c = GK.cfg; if (!c || !c.global || !c.run || c.run.here !== true) return '';
     const b = (k, t, on) => `<button type="button" class="k sm2${on ? ' g' : ''}" data-gk="${k}" aria-pressed="${!!on}"${GK.busy ? ' disabled' : ''}>${esc(t)}</button>`, g = c.global, no = (k) => g.on && c.run.keys && c.run.keys[GK_DO.indexOf(k)] === false;
     const key = (k) => `<span class="gkr"><span>${esc(r.word('gk' + k))}</span>${b(k, GK.wait === k ? r.word('gkWait') : g.keys[k] ? hkShow(g.keys[k]) : r.word('gkNone'), GK.wait === k)}${no(k) ? `<span class="gkn">${esc(r.word('gkNo'))}</span>` : ''}</span>`, n = gkNote();
@@ -14279,7 +14281,7 @@
   }
   async function gkSave(g) {
     const r = railApi(), word = (k) => (r ? r.word(k) : ''); if (GK.busy) return; GK.busy = true; GK.wait = ''; GK.note = ''; render();
-    try { GK.cfg = await act('hotkeys_set', { global: g }); if (g.on) setTimeout(gkLoad, 1500); } // 登記到沒有,要等一下才知道
+    try { GK.cfg = await act('hotkeys_set', { global: g }); GK.tries = 0; if (g.on) setTimeout(gkLoad, 1500); } // 登記到沒有,要等一下才知道
     catch (e) { const c = rgCode(e); GK.note = c === 'hotkey_taken' ? word('gkTaken') : c === 'hotkey_bad' ? word('gkBad') : errText(e); }
     GK.busy = false; render();
   }
@@ -14294,7 +14296,7 @@
   }
   // 等新組合:Esc 取消、Delete / Backspace 清掉;其他的交給 AIB 檢查。回 true = 這個鍵被用掉了
   function gkKey(e) {
-    if (!GK.wait || !GK.cfg) return false; if (!gkSeen() || (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || ''))) { GK.wait = ''; return false; } if (/^(Shift|Control|Alt|Meta|OS|CapsLock)$/.test(e.key || '')) return true;
+    if (!GK.wait || !GK.cfg) return false; if (!gkSeen() || /^(INPUT|TEXTAREA|SELECT)$/.test(((e.composedPath && e.composedPath()[0]) || e.target || {}).tagName || '')) { GK.wait = ''; return false; } if (/^(Shift|Control|Alt|Meta|OS|CapsLock)$/.test(e.key || '')) return true;
     e.preventDefault(); const k = GK.wait, g = GK.cfg.global; GK.wait = '';
     if (e.key === 'Escape') { render(); return true; }
     const v = e.key === 'Delete' || e.key === 'Backspace' ? '' : hkOf(e), r = railApi();
