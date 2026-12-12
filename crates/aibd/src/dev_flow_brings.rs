@@ -1101,6 +1101,24 @@ mod tests {
         assert!(early(("1", W), "gone", "d1", &marks, &g, &none).is_err());
     }
 
+    // DNW-B20 (afb95 on fda665d43 L1) what no mark holds and another task's done lists is off
+    // this one's list only once that done passed: until then nobody was shown it
+    #[test]
+    fn what_a_done_not_passed_yet_lists_is_listed_again() {
+        let marks = [claim("2", "u1"), done("2", "d2"), claim("3", "d2")];
+        let g = graph(&["u1<base", "d2<u1", "d3<d2"]);
+        let listed = |waits: bool| {
+            let of = |i: &str| -> Result<Option<Lit>, String> {
+                let l = stands(&[("2", "d2")], &[("2", "u1")])(i)?;
+                Ok(l.map(|l| Lit { waits, ..l }))
+            };
+            let got = early(("3", W), "d2", "d3", &marks, &g, &of).expect("early");
+            got.into_iter().map(|e| e.commit).collect::<Vec<_>>()
+        };
+        assert_eq!(listed(true), ["u1"], "reason: shown_to_nobody");
+        assert!(listed(false).is_empty(), "reason: twice");
+    }
+
     // DNW-B7 a claim whose head was not read ends no segment, and its task counts in the next;
     // given to another seat, a task leaves the hand of the one before
     #[test]

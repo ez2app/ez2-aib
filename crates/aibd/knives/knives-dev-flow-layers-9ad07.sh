@@ -111,8 +111,12 @@ kb '        row.empty = empty;' \
    '        row.empty = empty; row.empty.clear();' \
    the_row_above_names_the_small_item_still_empty
 # FLY25 one put aside is named too
-kb ' && !m.task && m.state == STATE_RUNNING;' \
-   ' && !m.task && m.state != STATE_DONE;' \
+kb '        let open = !m.task && m.state == STATE_RUNNING;' \
+   '        let open = !m.task && m.state != STATE_DONE;' \
+   the_row_above_names_the_small_item_still_empty
+# FLY30 (18992 on fda665d43 L1) only an empty small item is named, not a main item
+kb '        let open = !m.task && m.state == STATE_RUNNING;' \
+   '        let open = !m.task && m.state == STATE_RUNNING && m.layer == Some(Layer::Minor);' \
    the_row_above_names_the_small_item_still_empty
 # FLY26 (N1) the small items of a tree by hand are taken for a breakdown's
 kl '        self.broken.contains(&i.project) && self.layer(i) == Some(Layer::Minor)' \

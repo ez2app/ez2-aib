@@ -53,7 +53,7 @@ pub const STATE_CANCELLED: &str = "cancelled";
 /// The board's tab of a project with something waiting for the person (等你, shown first).
 pub const TAB_WAITING: &str = "waiting";
 
-/// The most small items a row names as still empty.
+/// The most items a row names as still empty.
 const EMPTY_NAMED: usize = 5;
 
 /// A dot of the folded tree (綠做完、藍進行中、金等待、空心還沒開始).
@@ -88,7 +88,7 @@ pub(crate) struct Row<'a> {
     pub(crate) task: bool,
     done: usize,
     total: usize,
-    /// The names of the small items under it with no task to count, not put aside.
+    /// The names of the items under it, not tasks and not put aside, with nothing left under them.
     empty: Vec<String>,
 }
 
@@ -180,12 +180,13 @@ pub(crate) fn rows_of<'a>(
             empty: Vec::new(),
         });
     }
-    // the small items with no task to count: they keep what is above them from being done
-    let counted = |r: &&Row<'_>| r.task && r.state != STATE_CANCELLED;
+    // what is no task and has nothing left to do under it, of any layer: it keeps what is above
+    // it from being done (18992 on fda665d43 L1)
+    let left = |r: &&Row<'_>| r.state != STATE_CANCELLED;
     let bare = |m: &&Row<'_>| {
-        let small = m.layer == Some(Layer::Minor) && !m.task && m.state == STATE_RUNNING;
-        let mut tasks = rows.iter().filter(counted);
-        small && !tasks.any(|r| is_under(&by_id, r.item, &m.item.id))
+        let mut under = rows.iter().filter(left);
+        let open = !m.task && m.state == STATE_RUNNING;
+        open && !under.any(|r| is_under(&by_id, r.item, &m.item.id))
     };
     let bare: Vec<&ItemRow> = rows.iter().filter(bare).map(|r| r.item).collect();
     // the dot and progress of what is no task from the tasks under it (not put aside)

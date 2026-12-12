@@ -2763,9 +2763,9 @@ mod tests {
         assert_eq!(agree(), 1, "reason: not_back");
     }
 
-    // DLY11 (18992 on 690b3721f L2) a small item still empty keeps what is above it from being
-    // done: once nothing else does, the row above names it; not one put aside, nor while a task
-    // is still to do
+    // DLY11 (18992 on 690b3721f L2, fda665d43 L1) a small or a main item still empty keeps what
+    // is above it from being done: once nothing else does, the row above names it; not one put
+    // aside, nor while a task is still to do
     #[test]
     fn the_row_above_names_the_small_item_still_empty() {
         let h = here();
@@ -2777,17 +2777,28 @@ mod tests {
             "name": "not yet", "how_to_test": "open it", "idem_key": "e1",
         });
         let empty = text(&ok(h.flow_act(FlowAct::ItemAdd, &empty))["item"]["id"]);
-        let named = || {
+        let named = |id: &str| {
             let tree = left_tree(&h, &p);
             let rows = tree["rows"].as_array().expect("rows");
-            let one = rows.iter().find(|r| r["id"] == json!(m1));
+            let one = rows.iter().find(|r| r["id"] == json!(id));
             one.expect("reason: no_row").get("empty").cloned()
         };
-        assert_eq!(named(), None, "reason: named_with_tasks_to_do");
+        assert_eq!(named(&m1), None, "reason: named_with_tasks_to_do");
         ok(h.page(&defer(&s1, h.tree_rev(&p), "d1")));
-        assert_eq!(named(), Some(json!(["not yet"])), "reason: not_named");
+        assert_eq!(named(&m1), Some(json!(["not yet"])), "reason: not_named");
         ok(h.page(&defer(&empty, h.tree_rev(&p), "d2")));
-        assert_eq!(named(), None, "reason: one_put_aside_named");
+        assert_eq!(named(&m1), None, "reason: one_put_aside_named");
+        // a main item with no small item under it, the only one left
+        let o = h.id(&p, "o");
+        let major = json!({
+            "type": crate::dev_flow_api::ITEM_ADD, "project": p, "parent": o,
+            "name": "no parts", "how_to_test": "open it", "idem_key": "e2",
+        });
+        ok(h.flow_act(FlowAct::ItemAdd, &major));
+        for (k, at) in ["m1", "m2"].into_iter().zip(["d3", "d4"]) {
+            ok(h.page(&defer(&h.id(&p, k), h.tree_rev(&p), at)));
+        }
+        assert_eq!(named(&o), Some(json!(["no parts"])), "reason: main_unnamed");
     }
 
     // DLY9 (3.3.6 r3) the main item of a broken-down tree is the major one: the next task and

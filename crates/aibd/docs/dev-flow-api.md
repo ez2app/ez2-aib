@@ -177,7 +177,7 @@ The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"pr
 - `state`: `cancelled` when it or an item above it is put aside (`skip_at`, or 先不做 on the page), else `done` when the person accepted it (or every item under it not put aside), else `running`: the tabs 執行中、完成、取消.
 - `dot`: `done`, `working` (a span at work, or a step taken and no wait), `waiting` (any wait: `progress.state` `waiting`, `waiting_back`, `waiting_callback`, `interrupted`, `wait_resource`) or `idle` (nothing yet); that of an item with tasks under it is its tasks' (not put aside, not done) most waited: `waiting` over `working` over `idle`.
 - `progress` (an item with tasks under it only): those not put aside, `done` of `total`; with none there is no `progress`. The answer's `progress` is the same for every task of the project.
-- `empty` (one still `running` with every counted task under it done, or none): the names, at most 5, of the small items under it with no task to count and not put aside. They keep it from being done: a task is added under each, or it is put aside.
+- `empty` (one still `running` with every counted task under it done, or none): the names, at most 5, of the items under it that are no task, not put aside, with nothing left to do under them (a small item with no task, a main item with no small item, or all of them put aside). They keep it from being done: something is added under each, or it is put aside.
 - `at` (one with a step only): the cell of its last step, {cell, kind, name} as the card's `at` (`GET …/items/{id}/card`).
 - `ai` (an item with a seat named to write it only): `{"seat", "brand"}`; `brand` is the seat's provider when AIB 2.0 knows it, else null (the page writes 未知品牌 alone, never the seat id, R23).
 

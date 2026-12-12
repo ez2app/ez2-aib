@@ -191,6 +191,11 @@ kb '                add(&mut items, i, mine.iter().copied().filter(of));' \
    '                add(&mut items, i, mine.iter().copied().filter(of).take(0));' \
    work_listed_by_a_done_not_passed_yet_waits_for_that_task
 
+# FBR35 (afb95 on fda665d43 L1) what a done not passed yet lists goes off the next one's list
+kb '        if let Some(l) = passed(&m.item)?.filter(|l| !l.waits) {' \
+   '        if let Some(l) = passed(&m.item)?.filter(|l| !l.waits || !l.head.is_empty()) {' \
+   what_a_done_not_passed_yet_lists_is_listed_again
+
 # FBR0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_brings.rs <<'PY'
 import subprocess, sys

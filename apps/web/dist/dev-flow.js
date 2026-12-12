@@ -111,7 +111,7 @@
       dot_done: '做完了', dot_working: '進行中', dot_waiting: '等待中', dot_idle: '還沒開始', ai_unknown: '未知品牌',
       card_close: '關閉', q_add: '加一個任務', q_go: '提出', q_agree: '同意,排進去', q_proposed: '提出了,等寫這一項的 AI 估時間', q_no_ai: '這一項還沒有寫的 AI,沒有人估時間;到「組隊」指定一位',
       q_in: '排進去了', q_state_in: '已排進去', q_state_est: 'AI 估 {m} 分鐘', q_state_again: '字改過了,等 AI 重估', q_state_wait: '等 AI 估時間', q_not_est: 'AI 還沒估這一版,還不能同意',
-      q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_deferred: '這個小項目現在是先不做,要先加回來', tr_empty: '還沒做完:底下「{names}」還沒有任務,加任務或先不做', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
+      q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_deferred: '這個小項目現在是先不做,要先加回來', tr_empty: '還沒做完:底下「{names}」沒有要做的任務,加任務或先不做', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
       b_done: '完成({n})', b_cancelled: '取消({n})', b_ai: '正在做:{list}', b_no_ai: '沒有 AI 在做', b_last: '最後更新 {at}', b_accept: '等驗收 {n} 件',
       b_agree: '等同意 {n} 件', b_guard: "等你說可以 {n} 件", b_stop: '上次停在:{st}', st_dev: '開發中', st_done: '完成',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
@@ -196,7 +196,7 @@
       dot_done: 'Done', dot_working: 'In progress', dot_waiting: 'Waiting', dot_idle: 'Not started', ai_unknown: 'Unknown brand',
       card_close: 'Close', q_add: 'Add a task', q_go: 'Propose', q_agree: 'Agree, schedule it', q_proposed: 'Proposed; waiting for the AI writing this item to estimate the time', q_no_ai: 'No AI writes this item yet, so nobody estimates; pick one under “Team”',
       q_in: 'Scheduled', q_state_in: 'Scheduled', q_state_est: 'AI estimates {m} min', q_state_again: 'Wording changed; waiting for the AI to estimate again', q_state_wait: 'Waiting for the AI’s estimate', q_not_est: 'The AI has not estimated this version yet, so it cannot be agreed',
-      q_already: 'Already scheduled', q_item_done: 'This item is already accepted and takes no new task; go back to the discussion to add one', q_deferred: 'This small item is set to not now; bring it back first', tr_empty: 'Not done yet: “{names}” under it has no task; add one or set it to not now', q_not_small: 'A task can only go under a small item', q_changed: 'It changed after you pressed; look again and press once more', b_waiting: 'Waiting for you ({n})', b_running: 'In progress ({n})',
+      q_already: 'Already scheduled', q_item_done: 'This item is already accepted and takes no new task; go back to the discussion to add one', q_deferred: 'This small item is set to not now; bring it back first', tr_empty: 'Not done yet: “{names}” under it has no task to do; add one or set it to not now', q_not_small: 'A task can only go under a small item', q_changed: 'It changed after you pressed; look again and press once more', b_waiting: 'Waiting for you ({n})', b_running: 'In progress ({n})',
       b_done: 'Done ({n})', b_cancelled: 'Cancelled ({n})', b_ai: 'Working now: {list}', b_no_ai: 'No AI working', b_last: 'Last update {at}', b_accept: '{n} to accept',
       b_agree: '{n} to agree', b_guard: "{n} waiting for your yes", b_stop: 'Last stopped at: {st}', st_dev: 'In development', st_done: 'Done',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
@@ -281,7 +281,7 @@
       dot_done: '完了', dot_working: '進行中', dot_waiting: '待機中', dot_idle: '未着手', ai_unknown: '不明なブランド',
       card_close: '閉じる', q_add: 'タスクを追加', q_go: '提案する', q_agree: '同意して組み込む', q_proposed: '提案しました。この項目を書く AI の見積もりを待っています', q_no_ai: 'この項目を書く AI がまだいないため、見積もる人がいません。「チーム」で指定してください',
       q_in: '組み込みました', q_state_in: '組み込み済み', q_state_est: 'AI の見積もり {m} 分', q_state_again: '文言が変わりました。AI の再見積もり待ち', q_state_wait: 'AI の見積もり待ち', q_not_est: 'AI がこの版をまだ見積もっていないため、同意できません',
-      q_already: 'すでに組み込まれています', q_item_done: 'この項目は検収済みのため、タスクを追加できません。追加するには議論に戻ってください', q_deferred: 'この小項目は後回しになっています。先に戻してください', tr_empty: 'まだ完了していません:「{names}」にタスクがありません。追加するか後回しにしてください', q_not_small: 'タスクは小項目の下にだけ追加できます', q_changed: '押した後に内容が変わりました。確認してからもう一度押してください', b_waiting: 'あなた待ち({n})', b_running: '進行中({n})',
+      q_already: 'すでに組み込まれています', q_item_done: 'この項目は検収済みのため、タスクを追加できません。追加するには議論に戻ってください', q_deferred: 'この小項目は後回しになっています。先に戻してください', tr_empty: 'まだ完了していません:「{names}」にやるタスクがありません。追加するか後回しにしてください', q_not_small: 'タスクは小項目の下にだけ追加できます', q_changed: '押した後に内容が変わりました。確認してからもう一度押してください', b_waiting: 'あなた待ち({n})', b_running: '進行中({n})',
       b_done: '完了({n})', b_cancelled: '取り消し({n})', b_ai: '作業中:{list}', b_no_ai: '作業中の AI はいません', b_last: '最終更新 {at}', b_accept: '検収待ち {n} 件',
       b_agree: '同意待ち {n} 件', b_guard: "あなたの了承待ち {n} 件", b_stop: '前回の位置:{st}', st_dev: '開発中', st_done: '完了',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
@@ -366,7 +366,7 @@
       dot_done: '완료', dot_working: '진행 중', dot_waiting: '대기 중', dot_idle: '시작 전', ai_unknown: '알 수 없는 브랜드',
       card_close: '닫기', q_add: '작업 추가', q_go: '제안', q_agree: '동의하고 넣기', q_proposed: '제안했습니다. 이 항목을 쓰는 AI의 시간 추정을 기다립니다', q_no_ai: '이 항목을 쓰는 AI가 아직 없어 추정할 사람이 없습니다. 「팀」에서 지정하세요',
       q_in: '넣었습니다', q_state_in: '넣음', q_state_est: 'AI 추정 {m}분', q_state_again: '문구가 바뀌었습니다. AI의 재추정 대기', q_state_wait: 'AI 추정 대기', q_not_est: 'AI가 이 버전을 아직 추정하지 않아 동의할 수 없습니다',
-      q_already: '이미 넣었습니다', q_item_done: '이 항목은 이미 검수되어 작업을 더할 수 없습니다. 더하려면 논의로 돌아가세요', q_deferred: '이 작은 항목은 나중에로 되어 있습니다. 먼저 되돌려 주세요', tr_empty: '아직 끝나지 않음: 아래 「{names}」에 작업이 없습니다. 작업을 추가하거나 나중에로 두세요', q_not_small: '작업은 소항목 아래에만 더할 수 있습니다', q_changed: '누른 뒤 내용이 바뀌었습니다. 확인하고 한 번 더 누르세요', b_waiting: '당신 대기({n})', b_running: '진행 중({n})',
+      q_already: '이미 넣었습니다', q_item_done: '이 항목은 이미 검수되어 작업을 더할 수 없습니다. 더하려면 논의로 돌아가세요', q_deferred: '이 작은 항목은 나중에로 되어 있습니다. 먼저 되돌려 주세요', tr_empty: '아직 끝나지 않음: 아래 「{names}」에 할 작업이 없습니다. 작업을 추가하거나 나중에로 두세요', q_not_small: '작업은 소항목 아래에만 더할 수 있습니다', q_changed: '누른 뒤 내용이 바뀌었습니다. 확인하고 한 번 더 누르세요', b_waiting: '당신 대기({n})', b_running: '진행 중({n})',
       b_done: '완료({n})', b_cancelled: '취소({n})', b_ai: '작업 중: {list}', b_no_ai: '작업 중인 AI 없음', b_last: '마지막 업데이트 {at}', b_accept: '검수 대기 {n}건',
       b_agree: '동의 대기 {n}건', b_guard: "승낙 대기 {n}건", b_stop: '지난번 위치: {st}', st_dev: '개발 중', st_done: '완료',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
