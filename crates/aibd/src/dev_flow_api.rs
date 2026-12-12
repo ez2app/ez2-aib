@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 32] = [
+pub const READS: [&str; 33] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -222,6 +222,7 @@ pub const READS: [&str; 32] = [
     crate::guard::DEV_FLOW_ITEM_PROMPT,
     crate::guard::DEV_FLOW_ITEM_LOOKBACKS,
     crate::guard::DEV_FLOW_ITEM_TIMELINE,
+    crate::guard::DEV_FLOW_ITEM_CARD,
     crate::guard::DEV_FLOW_PROJECT_TALK,
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_BOARD,
@@ -697,7 +698,7 @@ pub(crate) fn idem_conflict() -> Refused {
     )
 }
 
-fn no_item() -> Refused {
+pub(crate) fn no_item() -> Refused {
     Refused::new(StatusCode::NOT_FOUND, "not_found", "no such item")
 }
 
@@ -12856,4 +12857,8 @@ mod tests {
     // ---- FLOW 3.3.3: the 紀錄 of an item (`timeline.rs` beside) ----
 
     mod timeline;
+
+    // ---- FLOW 3.3.2: the card of an item (`card.rs` beside) ----
+
+    mod card;
 }

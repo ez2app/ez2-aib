@@ -240,6 +240,16 @@ The 紀錄 of an item and of all under it (3.3.3; `crates/aibd/src/dev_flow_time
 - `words`: `not_ok`, the person's 不對, with `text` (what the person saw, in full: shown as plain text) and `lines`. `agree`: `ok`, the person's 對. `ticket`: `claim` or `done`. `review`: `review` with `verdict` (null: none kept). `council`: `opened` and `concluded` (with `verdict`), each with `council`.
 - What a ticket says is read with the ticket. A line's `id` is the row it is of.
 
+### `GET /api/v1/dev-flow/items/{id}/card`
+
+The card of an item (3.3.2; `crates/aibd/src/dev_flow_card.rs`), worked out at that moment. A part with nothing to say is not in the answer: never a 0, an empty list or a 「?」 in its place. 404 `not_found` for an item that is not in its project's tree now.
+
+- `id`, `project`, `name`, `level`, `rev`, `number` (its place in the tree, `2.4.1`), `state` and `dot` as the tree's, `up` [{id, name, level}] (the top one first), `skip_why`.
+- `ask` (真人需求): the draft's rows the breakdown names for it, `rows` [{point, text, quote, said_by, at}], `part`, `draft_version`, `agreed` {by, at}; `from` the item they are of, `from_parent` true: it names none itself, these are of the nearest above. Not there for an item no breakdown made.
+- A task: `at` {cell, kind, n, of} and `stations` [{cell, kind, times, sent_back, now, passed_by, worked_ms, waited_ms, stopped_ms, since {at, kind}}], each cell of its rulebook's version in order. `since`: a span runs there, its length is not known yet.
+- An item with tasks under it: `places` {done, not_begun, total, cells [{cell, kind, tasks}]} and `below` [{id, name, level, state, dot, cell}].
+- `basics`: `write` and `review` [{seat, brand}] (`brand` null: not one AIB 2.0 knows), `rulebook` {id, name, builtin, version}, `est_min`, `worked_ms`, `waited_ms`, `stopped_ms`, `last_at` (of an item above: of all its tasks), `sent_back`, `needs` [{id, name, done}], `tests` [{n, text, sent_back}].
+
 ### `GET /api/v1/dev-flow/items/{id}/spans`
 
 `{"spans": [{id, run, cell, who, kind, start_at, last_alive, end_at, ms, estimated, result}, ...]}` of the run `task:<id>`, in the order written.

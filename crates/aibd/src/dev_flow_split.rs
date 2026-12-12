@@ -2528,6 +2528,35 @@ mod tests {
         (!it["deferred"].is_null()).then(|| it["deferred"].clone())
     }
 
+    // DSP-card (3.3.2 做法 r3 §3) the card's 真人需求: a minor's own rows word for word with who
+    // agreed; a task has those of the minor above it and says so; an outline none, nothing guessed
+    #[test]
+    fn a_task_card_has_the_words_of_the_item_above_it() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let card = |k: &str| {
+            let id = h.id(&p, k);
+            let db = Ok(h.db.clone());
+            ok(crate::dev_flow_card::card_answer(true, db, &h.store, &id))
+        };
+        let s1 = card("s1")["ask"].clone();
+        assert_eq!(s1["from_parent"], false);
+        assert_eq!(s1["part"], "s1 那一部分");
+        let rows = s1["rows"].as_array().expect("reason: no_words");
+        assert_eq!(rows.len(), 1, "reason: not_its_rows_alone");
+        assert_eq!(rows[0]["quote"], "付款要串綠界。");
+        assert_eq!(rows[0]["said_by"], "you");
+        assert_eq!(s1["agreed"]["by"], PERSON);
+        let t3 = card("t3");
+        let ask = &t3["ask"];
+        assert_eq!(ask["from_parent"], true, "reason: not_said_as_from_above");
+        assert_eq!(ask["from"], json!(h.id(&p, "s2")));
+        assert_eq!(ask["rows"][0]["quote"], "要開發票。");
+        assert_eq!(t3["up"].as_array().map(Vec::len), Some(3));
+        assert!(card("o").get("ask").is_none(), "reason: words_guessed");
+    }
+
     // DSP1 (5.1.1) the breaker's breakdown is the four layers: the tree now reads them with
     // their keys, rows and part; more than 3 lines of 怎麼試 are taken and marked 太大; a
     // shared_base item goes first among its siblings with an order_hint; one event; all of it

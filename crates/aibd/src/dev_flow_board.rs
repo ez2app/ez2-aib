@@ -71,17 +71,17 @@ impl Dot {
 }
 
 /// One row of the tree as worked out now.
-struct Row<'a> {
-    item: &'a ItemRow,
-    state: &'static str,
-    dot: Dot,
-    cell: Option<String>,
+pub(crate) struct Row<'a> {
+    pub(crate) item: &'a ItemRow,
+    pub(crate) state: &'static str,
+    pub(crate) dot: Dot,
+    pub(crate) cell: Option<String>,
     done: usize,
     total: usize,
 }
 
 /// A seat as the page shows it: its id and its brand, null when AIB 2.0 does not know it.
-fn ai_json(store: &Store, seat: &str) -> Value {
+pub(crate) fn ai_json(store: &Store, seat: &str) -> Value {
     let known = |p: &str| aib_seatopen::AIB2_BRANDS.contains(&p);
     let brand = match store.seat_meta(seat) {
         Ok(Some(m)) if known(&m.provider) => Some(m.provider),
@@ -146,7 +146,7 @@ fn in_tree_order(items: &[ItemRow]) -> Vec<&ItemRow> {
 }
 
 /// The rows of a project's items, worked out now.
-fn rows_of<'a>(db: &FlowDb, items: &'a [ItemRow]) -> aib_store::Result<Vec<Row<'a>>> {
+pub(crate) fn rows_of<'a>(db: &FlowDb, items: &'a [ItemRow]) -> aib_store::Result<Vec<Row<'a>>> {
     let by_id: HashMap<&str, &ItemRow> = items.iter().map(|i| (i.id.as_str(), i)).collect();
     let order = in_tree_order(items);
     let mut rows: Vec<Row<'a>> = Vec::with_capacity(order.len());
@@ -201,7 +201,7 @@ fn rows_of<'a>(db: &FlowDb, items: &'a [ItemRow]) -> aib_store::Result<Vec<Row<'
 }
 
 /// Whether `item` sits somewhere under `top`.
-fn is_under(by_id: &HashMap<&str, &ItemRow>, item: &ItemRow, top: &str) -> bool {
+pub(crate) fn is_under(by_id: &HashMap<&str, &ItemRow>, item: &ItemRow, top: &str) -> bool {
     let mut at = item.parent.as_deref();
     let mut steps: i64 = 0;
     while let Some(p) = at {

@@ -108,7 +108,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
     use guard::{
         ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DEV_FLOW_AFTERCLEAN, DEV_FLOW_BOARD,
         DEV_FLOW_COUNCIL, DEV_FLOW_COUNCIL_OUTSIDE, DEV_FLOW_CUSTOM_CELL, DEV_FLOW_CUSTOM_CELLS,
-        DEV_FLOW_ITEM, DEV_FLOW_ITEM_CUSTOM, DEV_FLOW_ITEM_GRAPH, DEV_FLOW_ITEM_LOOKBACKS,
+        DEV_FLOW_ITEM, DEV_FLOW_ITEM_CARD, DEV_FLOW_ITEM_CUSTOM, DEV_FLOW_ITEM_GRAPH, DEV_FLOW_ITEM_LOOKBACKS,
         DEV_FLOW_ITEM_PROMPT, DEV_FLOW_ITEM_SPANS, DEV_FLOW_ITEM_STEPS, DEV_FLOW_ITEM_TICKETS,
         DEV_FLOW_ITEM_TIMELINE, DEV_FLOW_PROJECT, DEV_FLOW_PROJECTS, DEV_FLOW_PROJECT_BREAKDOWN, DEV_FLOW_PROJECT_COUNCILS,
         DEV_FLOW_PROJECT_ITEMS, DEV_FLOW_PROJECT_ROLLBACKS, DEV_FLOW_PROJECT_SETTINGS,
@@ -186,6 +186,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         DEV_FLOW_ITEM_PROMPT => get(crate::dev_flow_api::item_prompt).fallback(nope),
         DEV_FLOW_ITEM_LOOKBACKS => get(crate::dev_flow_api::lookbacks).fallback(nope),
         DEV_FLOW_ITEM_TIMELINE => get(crate::dev_flow_timeline::timeline).fallback(nope),
+        DEV_FLOW_ITEM_CARD => get(crate::dev_flow_card::card).fallback(nope),
         DEV_FLOW_PROJECT_TALK => get(crate::dev_flow_talk::talk).fallback(nope),
         DEV_FLOW_RESOURCES => get(crate::dev_flow_queue::resources).fallback(nope),
         DEV_FLOW_AFTERCLEAN => get(crate::dev_flow_afterclean::afterclean).fallback(nope),
