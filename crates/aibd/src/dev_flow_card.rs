@@ -181,6 +181,7 @@ fn stations_of(
     walk: &Walk,
     steps: &[StepRow],
     spans: &[SpanRow],
+    own: &[Value],
 ) -> aib_store::Result<Vec<Value>> {
     let begun = steps.first().map(|s| s.from_cell.as_str());
     let entered = |key: &str| {
@@ -217,6 +218,10 @@ fn stations_of(
             }
         }
         spent.put(&mut v);
+        // 2.4.6 §6: an own cell is shown by what came of it, not by having been in it
+        if let Some(came) = own.iter().find(|o| o["cell"] == c.key) {
+            v.insert("came".to_owned(), came.clone());
+        }
         out.push(Value::Object(v));
     }
     Ok(out)
@@ -506,11 +511,9 @@ fn card_of(
             v.insert("at".to_owned(), Value::Object(at));
         }
         let spans = db.spans_of(&format!("{RUN_PREFIX}{}", item.id))?;
-        put(
-            &mut v,
-            "stations",
-            json!(stations_of(db, w, &steps, &spans)?),
-        );
+        let own = crate::dev_flow_not_run::Came::new(db, &snap).of(&item.id)?;
+        let stations = stations_of(db, w, &steps, &spans, &own)?;
+        put(&mut v, "stations", json!(stations));
         let back = went_back(w, &steps).len();
         if back > 0 {
             basics.insert("sent_back".to_owned(), json!(back));

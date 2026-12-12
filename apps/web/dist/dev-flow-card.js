@@ -201,7 +201,8 @@
     const s = part(W.stations), ol = el('ol', 'dfcdst');
     for (const c of list) {
       const since = obj(c.since), n = Number(c.times) || 0;
-      const dot = c.now ? (since.kind === 'work' ? 'working' : 'waiting') : n ? 'done' : 'idle';
+      const came = H.came && c.came && typeof c.came === 'object' ? c.came : null; // 2.4.6 自己的格子:照 AIB 給的結果,進過不等於過
+      const dot = c.now ? (since.kind === 'work' ? 'working' : 'waiting') : came ? H.came.dot(came) : n ? 'done' : 'idle';
       const li = el('li', c.now ? 'now' : n ? '' : 'off');
       if (c.now) li.setAttribute('aria-current', 'step');
       li.appendChild(el('span', 'dfdot ' + dot, ''));
@@ -213,6 +214,7 @@
       if (n > 1) w.push(fill(W.times, { n }));
       if (Number(c.sent_back) > 0) w.push(fill(W.sent_back, { n: c.sent_back }));
       if (w.length) li.appendChild(meta(w));
+      if (came) for (const t of H.came.words(came)) li.appendChild(el('p', 'dfcamew', t));
       ol.appendChild(li);
     }
     s.appendChild(ol);

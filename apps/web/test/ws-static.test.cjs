@@ -393,7 +393,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const fr = read('crates/aib-core/src/flowrec.rs'), evOf = (k) => (fr.match(new RegExp(k + ': &str = "([^"]+)"')) || [])[1];
     ok(['STEP_MOVED', 'TICKET_FILED', 'ASK'].every((k) => evOf(k) && js.includes("'" + evOf(k) + "'")) && js.includes("const EV_BACK = ['seat.rejoined', 'seat.restarted'];"), 'reason: devflow_progress_event_names_differ');
     // FLOW 3.2.3 回頭看:dev_flow.lookback 也重讀進度;第五格的任務讀它的回頭看單,AI 的字只走 el(textContent)
-    ok(evOf('LOOKBACK') && js.includes("'" + evOf('LOOKBACK') + "'") && js.includes("+ '/lookbacks');") && js.includes("if (p.cell === 'lookback') lookRow(li, PROG.look[it.id]);") && js.includes("box.appendChild(el('div', 'dfbody', W.l_summary + ' ' + String(l.summary || '')));"), 'reason: devflow_lookback_not_shown');
+    ok(evOf('LOOKBACK') && js.includes("'" + evOf('LOOKBACK') + "'") && js.includes("+ '/lookbacks');") && js.includes("if (p.cell === 'lookback') lookRow(li, PROG.look[it.id], it.id);") && js.includes("box.appendChild(el('div', 'dfbody', W.l_summary + ' ' + String(l.summary || '')));"), 'reason: devflow_lookback_not_shown');
     ok(js.includes("if (progEvent(blk)) pokeProg();") && js.includes("function pokeProg() { clearTimeout(PROG.t); PROG.t = setTimeout(loadProg, 250); }") && js.includes("{ tree = r.body; drawTree(); loadProg(); loadRb(); loadSide(); }"), 'reason: devflow_progress_not_wired');
     ok(js.includes("const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));") && html.includes('id="dfProgRows"'), 'reason: devflow_progress_not_read');
     const a = js.indexOf('  // ── 進度(甲段其餘'), b = js.indexOf('  // ── 進度完 ──');
@@ -618,6 +618,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ax.calls.push(Object.assign({ url }, body));
       return ax.replies.shift() || { ok: true, status: 200, code: '', body: {} };
     };
+    ax.cameOf = (id) => { ax.cameFor = id; return node(); }; ax.cameMark = () => {}; // 2.4.6:自己的格子做得怎麼樣,另一支填(下面 15k-2b)
     vm.createContext(ax);
     vm.runInContext(js.slice(a, b) + '\nthis.ACC = ACC; this.accBox = accBox; this.accOk = accOk; this.accNotOk = accNotOk; this.accOpen = accOpen; this.accSentWords = accSentWords;', ax);
     const it = { id: 'dfi_1', tests: [{ n: 1, text: 'open it' }, { n: 3, text: 'see the list' }] };
@@ -763,6 +764,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       if (url === '/api/v1/dev-flow/board') return { ok: true, status: 200, body: { projects: JSON.parse(JSON.stringify(board)) } };
       return { ok: false, status: 404, code: 'not_found', body: {} };
     };
+    sx.came = []; sx.window = { dfCame: { put: (rows) => sx.came.push(rows), mark: () => {} } };
     vm.createContext(sx);
     vm.runInContext(js.slice(a, b) + '\nthis.SIDE = SIDE; this.BOARD = BOARD; this.CARD = CARD; this.ADD = ADD; this.qWords = qWords; this.boardEvent = boardEvent; this.sideEvent = sideEvent;', sx);
     const texts = (x) => [x.textContent, ...(x.kids || []).map(texts)].join(' ');
@@ -774,6 +776,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       await sx.loadSide();
       ok(sx.reads.length === 0 && sx.SIDE.draws === 0, 'reason: devflow_side_hidden_reads');
       sx.document.hidden = false; await sx.loadSide();
+      ok(sx.came.length === 1 && sx.came[0].length === tree.rows.length, 'reason: devflow_own_cells_not_given_the_tree');
       ok(sx.reads[0] === 'GET /api/v1/dev-flow/projects/dfp_1/tree' && sx.SIDE.draws === 1, 'reason: devflow_side_not_read ' + sx.reads[0]);
       ok(tabs().join('|') === [fill3(W.tr_running, 4), fill3(W.tr_done, 1), fill3(W.tr_cancelled, 2)].join('|'), 'reason: devflow_side_tab_counts ' + tabs().join('|'));
       // 收著:只看到小項目;展開了,執行中這一頁的列數 = 分頁上的數;展開只記 id
@@ -1161,12 +1164,14 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       if (m2 === 'POST') { ay.calls.push(Object.assign({ url }, body)); return ay.replies.shift() || ok200({}); }
       return ay.GET[url] ? ok200(JSON.parse(JSON.stringify(ay.GET[url]))) : no(404, 'not_found');
     };
+    ay.cameOf = (id) => { ay.cameFor = id; return el('div', ''); }; ay.cameMark = () => {};
     vm.createContext(ay);
     vm.runInContext(js.slice(a, b) + '\nthis.ACC = ACC; this.accBox = accBox; this.accOk = accOk; this.accOpen = accOpen; this.accLoad = accLoad; this.accFail = accFail;', ay);
     const it = { id: 'dfi_t', tests: [{ n: 1, text: 'open it' }] };
     lateChecks.push((async () => {
       ay.accOpen(it); await tick();
       ok(ay.ACC.cell === 'review_person' && texts(ay.accBox(it)).includes(W.a_head_person), 'reason: devflow_person_cell_not_found ' + ay.ACC.cell);
+      ok(ay.cameFor === it.id, 'reason: devflow_accept_with_no_word_of_the_own_cells');
       ay.ACC.checked = { 1: true };
       await ay.accOk(it);
       ok(ay.calls.length === 1 && ay.calls[0].type === 'dev_flow_accept' && ay.calls[0].verdict === 'ok' && ay.calls[0].cell === 'review_person', 'reason: devflow_person_cell_not_sent ' + JSON.stringify(ay.calls));
@@ -9450,6 +9455,58 @@ const shortcutChecks = (async () => {
     })());
   }
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
+}
+// 15k-2b. FLOW 2.4.6 自己的格子做得怎麼樣(dev-flow-came.js,做法 r9 §6;R15、R16、R22、R23、R24、R25):五種結果由 AIB 給,只有讀過收據的是綠的實心點;
+//        不讀、不送、不計時;AI 的話、你的原因、名字只走 textContent;樹、拆解頁、你試過、回頭看、完成頁同一份;讀不到說讀不到,不當成都過了
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-came.js'), css = read('apps/web/dist/dev-flow.css'), main = read('apps/web/dist/dev-flow.js'), split = read('apps/web/dist/dev-flow-split.js'), card = read('apps/web/dist/dev-flow-card.js'), rules = read('apps/web/dist/dev-flow-rules.js');
+  new vm.Script(js, { filename: 'dev-flow-came.js' }); n++;
+  ok(html.includes('"dev-flow-came.js"') && html.indexOf('"dev-flow-came.js"') < html.indexOf('"dev-flow.js"'), 'reason: came_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|fetch\(|setInterval|setTimeout|EventSource|Date\.now/.test(js), 'reason: came_reads_or_writes_markup');
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0], bx = {};
+  vm.createContext(bx); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', bx);
+  const L = bx.W_ALL || {}, langs = ['zh-TW', 'en', 'ja', 'ko'], keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  const holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
+  ok(keys.length > 0 && langs.every((l) => L[l] && Object.keys(L[l]).sort().join() === keys) && Object.keys(L['zh-TW']).every((k) => langs.every((l) => holes(L[l][k]) === holes(L['zh-TW'][k]))), 'reason: came_words_not_in_four_languages');
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.came.'));
+  ok(terms.length === Object.keys(L['zh-TW']).length && terms.every((t) => langs.every((l) => L[l][t.key.slice(16)] === t[l])), 'reason: came_glossary_differs');
+  ok(!langs.some((l) => Object.values(L[l]).some((v) => /dev[_-]flow|FlowDb|\bseat\b|席/.test(v))), 'reason: came_shows_internal_name');
+  // 五種結果和 AIB 給的同名(flow/not_runs.rs CellCame::as_str)
+  const codes = Array.from(read('crates/aib-store/src/flow/not_runs.rs').matchAll(/CellCame::\w+ => "(\w+)"/g)).map((m) => m[1]);
+  const W = L['zh-TW'], mk = () => {
+    const all = [], nd = (tag) => { const o = { tag, hidden: false, className: '', dataset: {}, attrs: {}, kids: [], _t: '', draws: 0 };
+      Object.defineProperty(o, 'textContent', { get() { return this._t + this.kids.map((k) => k.textContent).join('|'); }, set(v) { this._t = String(v); this.kids = []; this.draws++; } });
+      o.appendChild = function (k) { this.kids.push(k); return k; }; o.getAttribute = function (k) { return this.attrs[k]; }; return o; };
+    const c = { L: {}, window: {}, navigator: { language: 'zh-TW' }, localStorage: { getItem: () => null } };
+    c.document = { createElement: nd, addEventListener: (t, f) => { c.L[t] = f; }, querySelectorAll: (q) => all.filter((x) => q === '[data-came]' ? 'data-came' in x.attrs : 'data-came-box' in x.attrs) };
+    c.at = (k, id) => { const x = nd('div'); x.attrs[k] = id; all.push(x); return x; };
+    vm.createContext(c); vm.runInContext(js, c); return c;
+  };
+  const c = mk(), came = c.window.dfCame;
+  ok(codes.length === 5 && codes.filter((k) => came.dot({ result: k }) === 'done').join() === 'receipt' && came.dot({ result: 'of_a_later_aib' }) !== 'done' && new Set(codes.map((k) => came.words({ result: k, why: 'w' })[0])).size === 5, 'reason: came_green_without_a_receipt ' + codes.map((k) => k + ' ' + came.dot({ result: k })).join());
+  ok(['said', 'failed', 'notrun'].every((k) => css.includes('.dfdot.' + k + '{')) && !/\.dfdot\.(said|notrun)\{[^}]*green/.test(css), 'reason: came_dot_has_no_shape');
+  const w = (o) => came.words(o).join('|');
+  ok(w({ result: 'receipt', receipt: { os: 'mac', passed: 900, skipped: 7, knives: 3 } }) === 'AIB 讀過收據:Mac，過 900 條，跳過 7 條|故意弄壞 3 次，都抓到', 'reason: came_receipt_words ' + w({ result: 'receipt', receipt: { os: 'mac', passed: 900, skipped: 7, knives: 3 } }));
+  ok(w({ result: 'failed', why: '先出貨', report: { said: '<b>red</b>' } }) === W.failed + '|你決定先往下走:先出貨|AI 說:<b>red</b>' && w({ result: 'failed', done_unknown: true }) === W.failed + '|' + W.which, 'reason: came_failed_looks_left_out');
+  ok(w({ result: 'old_done' }) === W.old_kept && w({ result: 'old_done', again: true }) === W.old_changed && w({ result: 'old_done', again: true, same_head: true }) === W.old_same && w({ result: 'not_run', why: '沒有 Windows' }) === '沒跑:沒有 Windows', 'reason: came_old_or_not_run_words');
+  // 一棵樹:小項目底下兩個任務,一個先不做
+  const own = (result, name, o) => Object.assign({ cell: name, name, result }, o || {});
+  const rows = [{ id: 'm', parent: null, name: 'Fig' }, { id: 't1', parent: 'm', name: 'Kiwi', own: [own('not_run', 'Windows', { why: 'none' }), own('receipt', 'Mac', { receipt: { os: 'mac' } })] },
+    { id: 't2', parent: 'm', name: 'Plum', own: [own('failed', 'Windows'), own('said', 'Look')] }, { id: 't3', parent: 'm', name: 'Nut', state: 'cancelled', own: [own('failed', 'Gone')] }, { id: 'x', parent: null, name: 'Other', own: [own('receipt', 'Mac')] }];
+  const chip = c.at('data-came', 'm'), one = c.at('data-came', 'x'), box = c.at('data-came-box', 'm'), all = c.at('data-came-box', '');
+  came.put(rows);
+  ok(!chip.hidden && chip.textContent === '1 格沒過:Windows · 1 格沒跑:Windows · 1 格只有 AI 說的' && one.hidden && one.textContent === '', 'reason: came_tree_line ' + chip.textContent);
+  ok(!box.hidden && box.kids.length === 4 && box.textContent.includes('Kiwi · Windows') && box.textContent.includes('沒跑:none') && box.textContent.includes('Plum · Look') && !/Mac|Gone/.test(box.textContent) && box.textContent.startsWith(W.head), 'reason: came_list_short_of_a_cell ' + box.textContent);
+  ok(!all.hidden && all.kids.length === 4, 'reason: came_project_list');
+  const was = box.draws; came.put(rows); ok(box.draws === was, 'reason: came_redrawn_without_a_change');
+  came.put(null); ok(!box.hidden && box.textContent === W.bad && chip.hidden, 'reason: came_not_read_looks_passed');
+  came.put([]); ok(box.hidden && all.hidden, 'reason: came_empty_box_shown');
+  came.put(rows); c.L['dfw:close'](); ok(box.hidden && chip.hidden, 'reason: came_of_another_project_kept');
+  // 用到的每一處:樹、你試過、回頭看、拆解頁、完成頁;卡片用 AIB 給的結果畫點;規章頁寫出來,不併進過了
+  ok(main.includes('li.appendChild(cameOf(r.id));') && main.includes('const came = cameOf(it.id, true);') && main.includes('box.appendChild(cameOf(id, true)); cameMark(box);') && main.includes('window.dfCame.put(SIDE.bad ? null : SIDE.got.rows)') && split.includes("came.setAttribute('data-came', it.id)") && html.includes('id="dfDoneCame" data-came-box="" hidden'), 'reason: came_place_missing');
+  ok(main.indexOf('const came = cameOf(it.id, true);') < main.indexOf("const ok = btn(W.a_ok, () => accOk(it), 'g');"), 'reason: came_after_the_button');
+  ok(card.includes("came ? H.came.dot(came) : n ? 'done' : 'idle'") && card.includes("for (const t of H.came.words(came)) li.appendChild(el('p', 'dfcamew', t));"), 'reason: came_card_green_for_having_been_in');
+  ok(rules.includes("['skipped', 'said', 'not_run', 'not_passed', 'old'].filter((k) => num(c[k]))"), 'reason: came_rule_page_counts');
 }
 // 15k-3. FLOW 3.3.2 項目的卡片(dev-flow-card.js,做法 r3 §3;R2、R15、R16、R19、R22、R23):別人的字只走 textContent;不輪詢、不計時;藏起來不讀;
 //        讀的時候來的事件讀完再讀一次;換了項目,先前那一項晚回來的答案不畫;一樣不重畫;沒有資料的段不畫、不留「—」「?」;

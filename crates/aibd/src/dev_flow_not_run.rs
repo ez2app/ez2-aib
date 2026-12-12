@@ -19,14 +19,15 @@ use crate::dev_flow_custom::{new_id, stopped, tell_not_run, words_ok};
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{book_in, own_entry, spot_of, to_be_tested, Spot, Steps, Stop, CODE};
 use crate::dev_flow_time::Planned;
-use aib_store::flow::custom::CellReportRow;
+use aib_store::flow::custom::{CellReportRow, KIND_CUSTOM};
 use aib_store::flow::not_runs::{CellCame, CellResult, NotRunOf, NotRunRow, NotRunWrite};
 use aib_store::flow::testers::{Standing, TesterWait, WAIT_AGAIN, WAIT_NEXT};
-use aib_store::flow::{Cell, FlowDb, FlowRefused, Wrote};
+use aib_store::flow::{Cell, FlowDb, FlowRefused, Snapshot, Wrote};
 use aib_store::Store;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 /// The page says a tester's cell is not run on a task, or is after all.
 pub const NOT_RUN: &str = "dev_flow_cell_not_run";
@@ -302,4 +303,66 @@ pub(crate) fn came_json(r: &CellResult) -> Value {
 pub(crate) fn came_of(db: &FlowDb, item: &str, book: &str) -> aib_store::Result<Vec<Value>> {
     let all = db.cell_results(item, book)?;
     Ok(all.iter().map(came_json).collect())
+}
+
+/// The own cells of one rulebook, for the page.
+#[derive(Default)]
+struct OwnCells {
+    /// Each cell's key and the name the person gave it.
+    names: Vec<(String, Value)>,
+    /// A cell of it is the tester's: each done is tested again from the first own cell on.
+    again: bool,
+}
+
+/// [`came_of`] for the page, of many tasks: each rulebook's own cells are read once.
+pub(crate) struct Came<'a> {
+    db: &'a FlowDb,
+    snap: &'a Snapshot,
+    books: HashMap<String, OwnCells>,
+}
+
+impl<'a> Came<'a> {
+    pub(crate) fn new(db: &'a FlowDb, snap: &'a Snapshot) -> Came<'a> {
+        Came {
+            db,
+            snap,
+            books: HashMap::new(),
+        }
+    }
+
+    fn cells_of(&self, book: &str) -> aib_store::Result<OwnCells> {
+        let mut own = OwnCells::default();
+        let Some((_, cells)) = rb::latest_cells(self.snap, book) else {
+            return Ok(own);
+        };
+        for c in cells.iter().filter(|c| c.kind == KIND_CUSTOM) {
+            let named = crate::dev_flow_card::named(self.db, &cells, &c.key)?;
+            let name = named.get("name").cloned().unwrap_or_default();
+            own.names.push((c.key.clone(), name));
+            own.again |= self.db.testers_cell(book, &c.key)?.is_some();
+        }
+        Ok(own)
+    }
+
+    /// What came of each own cell of the task `item`, each with its `name`; `again` on one of an
+    /// earlier done that is tested anew.
+    pub(crate) fn of(&mut self, item: &str) -> aib_store::Result<Vec<Value>> {
+        let (book, _) = book_in(self.snap, item);
+        if !self.books.contains_key(&book) {
+            let own = self.cells_of(&book)?;
+            self.books.insert(book.clone(), own);
+        }
+        let Some(own) = self.books.get(&book).filter(|o| !o.names.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let mut all = came_of(self.db, item, &book)?;
+        for v in &mut all {
+            let name = own.names.iter().find(|(key, _)| v["cell"] == *key);
+            v["name"] = name.map(|(_, n)| n.clone()).unwrap_or_default();
+            if own.again && v["result"] == CellCame::OldDone.as_str() {
+                v["again"] = json!(true);
+            }
+        }
+        Ok(all)
+    }
 }

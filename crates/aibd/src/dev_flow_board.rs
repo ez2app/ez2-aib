@@ -295,9 +295,19 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
         ));
     };
     let rows = rows_of(&db, &t.items, &t.broken).map_err(read_failed)?;
+    let snap = db.snapshot().map_err(read_failed)?;
+    let mut came = crate::dev_flow_not_run::Came::new(&db, &snap);
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
-        out.push(row_json(&db, store, r).map_err(read_failed)?);
+        let mut v = row_json(&db, store, r).map_err(read_failed)?;
+        // 2.4.6 §6: what came of its own cells; the page shows every one that is no pass
+        if r.task && r.at.is_some() {
+            let own = came.of(&r.item.id).map_err(read_failed)?;
+            if !own.is_empty() {
+                v["own"] = json!(own);
+            }
+        }
+        out.push(v);
     }
     let (done, total) = tasks_done(&rows);
     let proposals = db.proposals_of(id).map_err(read_failed)?;

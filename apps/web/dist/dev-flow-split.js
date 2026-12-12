@@ -194,6 +194,7 @@
     if (it.too_big) head.appendChild(el('span', 'dfst bad', W.too_big));
     if (it.tests_locked) head.appendChild(el('span', 'dfst', W.tests_locked));
     if (it.est_min) head.appendChild(el('span', 'dfat', fmtMin(it.est_min)));
+    const came = el('span', 'dfcamec'); came.setAttribute('data-came', it.id); came.hidden = true; head.appendChild(came); // 2.4.6:字由 dev-flow-came.js 填
     li.appendChild(head);
     if (it.how_to_test) li.appendChild(el('p', 'dfbody', String(it.how_to_test)));
     const b = el('div', 'dfbtns');

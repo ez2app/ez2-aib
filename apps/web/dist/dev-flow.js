@@ -954,7 +954,7 @@
     if (cells.length) li.appendChild(el('span', 'dfat dfcells', cells.map((c) => cellWord(String(c.cell || '')) + ' ' + dur(c.ms)).join(' · ')));
     const m = PROG.more[it.id];
     if (m) reviewRow(li, it, m);
-    if (p.cell === 'lookback') lookRow(li, PROG.look[it.id]);
+    if (p.cell === 'lookback') lookRow(li, PROG.look[it.id], it.id);
     if (typeof AibGraph === 'object' && AibGraph) { li.appendChild(btn(PG.id === it.id ? W.gr_close : W.gr_open, () => progGraph(it.id))); if (PG.id === it.id) li.appendChild(progGraphBox()); }
     return li;
   }
@@ -991,7 +991,7 @@
   async function powerRead() { const r = await call('GET', '/api/v1/power'); return r.ok && r.body ? r.body : null; }
   // 回頭看(FLOW 3.2.3 做法 r4 §4):第五格交的單,照 GET /api/v1/dev-flow/items/{id}/lookbacks 最後一張;
   //   主項目幾 % 是 AIB 算的;調整、建議、每則訊息怎麼處理、總結是 AI 的字,只走 textContent;不寫席號、訊息號(R23)
-  function lookRow(li, l) {
+  function lookRow(li, l, id) {
     const box = el('div', 'dftk');
     box.appendChild(el('span', 'dflv', W.l_head));
     if (l === false) { box.appendChild(el('span', 'dfst bad', W.l_bad)); li.appendChild(box); return; }
@@ -1007,6 +1007,7 @@
     const read = Array.isArray(l.read) ? l.read.filter((x) => x && typeof x === 'object') : [];
     if (read.length) box.appendChild(el('div', 'dfbody', W.l_read + ' ' + read.map((x) => String(x.how || '')).join(' / ')));
     box.appendChild(el('div', 'dfbody', W.l_summary + ' ' + String(l.summary || '')));
+    box.appendChild(cameOf(id, true)); cameMark(box);
     li.appendChild(box);
   }
   // 等資源(§C):差多少(AIB 已進位到 0.1 GB)或讀不到空間;等滿 24 小時是等你按。「再看一次」每按一次新鑰匙,送完重讀
@@ -1764,6 +1765,8 @@
       const n = Number(l.n);
       box.appendChild(accCheck(fill(W.a_line, { n, text: String(l.text || '') }), ACC.checked[n], (v) => { ACC.checked[n] = v; accDraw(); }));
     }
+    const came = cameOf(it.id, true); // 按之前先看到沒過、沒跑、只有 AI 說的
+    box.appendChild(came); cameMark(box);
     const left = accLeft(it);
     const bar = el('div', 'dfbtns');
     const ok = btn(W.a_ok, () => accOk(it), 'g');
@@ -2578,6 +2581,7 @@
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/tree');
       if (r.ok && r.body && Array.isArray(r.body.rows)) { SIDE.got = r.body; SIDE.bad = false; } else SIDE.bad = true;
       drawSide();
+      if (window.dfCame) window.dfCame.put(SIDE.bad ? null : SIDE.got.rows); // 2.4.6 自己的格子做得怎麼樣:每一處都讀這一份
     } finally {
       SIDE.busy = false;
       if (SIDE.again) { SIDE.again = false; loadSide(); }
@@ -2594,6 +2598,9 @@
       bar.appendChild(b);
     }
   }
+  // 2.4.6:自己的格子做得怎麼樣,只放位置,字由 dev-flow-came.js 填(五種結果只在那裡換成字)
+  function cameOf(id, box) { const x = el(box ? 'div' : 'span', box ? 'dfcame' : 'dfcamec'); x.setAttribute(box ? 'data-came-box' : 'data-came', id); x.hidden = true; return x; }
+  const cameMark = (at) => { if (window.dfCame) window.dfCame.mark(at); };
   function sideRow(r, rows) {
     const li = el('li', 'dfsr lay' + (Number(r.level) || 1));
     li.setAttribute('role', 'treeitem'); li.setAttribute('data-item', r.id); li.setAttribute('aria-level', String(Number(r.level) || 1));
@@ -2614,6 +2621,7 @@
       li.appendChild(pg);
       li.appendChild(el('span', 'dfat', progWord(r.progress)));
     } else if (r.at) li.appendChild(el('span', 'dfat', HELP.cell(r.at)));
+    li.appendChild(cameOf(r.id));
     if (r.ai) li.appendChild(el('span', 'dfai', aiWord(r.ai)));
     if (Array.isArray(r.empty) && r.empty.length) li.appendChild(el('span', 'dfst', fill(W.tr_empty, { names: r.empty.map(String).join('、') })));
     if (r.layer === 'minor' && r.state === 'running') li.appendChild(btn(W.q_add, () => { ADD.at = ADD.at === r.id ? '' : r.id; ADD.note = ''; drawSide(); }));
@@ -2702,6 +2710,7 @@
     const empty = $('dfSideEmpty');
     empty.textContent = SIDE.bad ? W.tr_bad : W.tr_none; empty.hidden = SIDE.fold || (!SIDE.bad && shown.length > 0);
     if (SIDE.fold) miniDraw(rows);
+    cameMark(list);
     document.dispatchEvent(new CustomEvent('dfw:side')); // 等你的數字與粒子由外框放(dev-flow-shell.js)
   }
   function sideFold() { SIDE.fold = !SIDE.fold; sideKeep(); drawSide(); }
@@ -2712,6 +2721,7 @@
     cell: (c) => { if (c && c.name) return String(c.name); const k = String((c && (c.kind || c.cell)) || ''); for (const p of ['ui.devflow.cell.', 'ui.graph.cell.']) if (own(RB.words, p + k)) return rbWord(p + k); return cellWord(k); },
     at: (t) => fmtAt(t), short: (t) => fmtShort(t), dur: (ms) => dur(ms), brand: (ai) => aiWord(ai),
     dotClass: (d) => dotOf({ dot: d }), dot: (d) => W[DOT_WORD[dotOf({ dot: d })]],
+    came: window.dfCame || null, // 2.4.6:一格的點和字,和樹同一支
     book: (b) => { const n = rbName({ builtin: /^ui\./.test(String(b.name)), name: b.name }); return n && !/^ui\./.test(n) ? n : W.rbl_unknown; },
     open: (r) => openCard(r),
   };

@@ -823,6 +823,34 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_read.rs \
    '        own_words(own, Some(OWN_WORDS * 100));' \
    --expect-fail the_words_of_the_own_cells_are_cut_to_a_size \
    -- cargo test -p aibd --locked --lib dev_flow_read::tests::
+# DNK20 the tree says nothing of a task's own cells
+nr crates/aibd/src/dev_flow_board.rs '            if !own.is_empty() {' \
+   '            if own.len() > rows.len() {' the_tree_and_the_card_say_what_came_of_a_cell
+# DNK21 nor the card
+nr crates/aibd/src/dev_flow_card.rs \
+   '        if let Some(came) = own.iter().find(|o| o["cell"] == c.key) {' \
+   '        if let Some(came) = own.iter().find(|o| o["cell"] == c.kind) {' \
+   the_tree_and_the_card_say_what_came_of_a_cell
+# DNK22 the result of a done before is not said to be tested again
+nn '            own.again |= self.db.testers_cell(book, &c.key)?.is_some();' \
+   '            own.again &= self.db.testers_cell(book, &c.key)?.is_some();' \
+   the_tree_and_the_card_say_what_came_of_a_cell
+# ---- the page (dev-flow-came.js; ws-static.test.cjs came_*) ----
+nc() { python3 -I scripts/knife.py apps/web/dist/dev-flow-came.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# DNK23 the AI's word alone is a green dot
+nc "const DOT = { receipt: 'done', said: 'said'," "const DOT = { receipt: 'done', said: 'done',"
+# DNK24 what is not known to this page is a green dot
+nc "? DOT[c.result] : 'said');" "? DOT[c.result] : 'done');"
+# DNK25 the tree not read looks as if every cell passed
+nc 'S.bad = !Array.isArray(rows);' 'S.bad = false;'
+# DNK26 a task put aside is counted
+nc "if (r.state === 'cancelled' || (id && (!at || at.id !== id))) continue;" 'if (id && (!at || at.id !== id)) continue;'
+# DNK27 one that failed and goes on does not say the person let it
+nc '      if (why) out.push(fill(W.go_on, { why }));' ''
+# DNK28 the cells of the project before stay
+nc "document.addEventListener('dfw:close', () => put([]));" "document.addEventListener('dfw:close', () => {});"
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

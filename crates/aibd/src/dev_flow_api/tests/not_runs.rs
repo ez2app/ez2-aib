@@ -452,3 +452,43 @@ fn a_writer_before_reads_no_words_of_an_own_cell() {
     assert_eq!(read(D), ("failed".to_owned(), json!(OWN_SAID)));
     assert_eq!(read(A), ("failed".to_owned(), Value::Null), "reason: told");
 }
+
+// TNR16 (§6) the tree and the card say what came of an own cell by its name: one left out is not
+// shown as done for having been stood in, and one of a done before is said to be tested again
+#[test]
+fn the_tree_and_the_card_say_what_came_of_a_cell() {
+    let h = here();
+    let t = tested(&h, &[A], &[], false);
+    let item = &t[0];
+    let own = || {
+        let db = Ok(h.db.clone());
+        let v = crate::dev_flow_board::tree_answer(true, db, &h.store, &h.project());
+        let rows = ok(v)["rows"].as_array().cloned().expect("reason: no_rows");
+        let row = rows.into_iter().find(|r| r["id"] == json!(item));
+        row.expect("reason: no_row")["own"].clone()
+    };
+    let station = || {
+        let db = Ok(h.db.clone());
+        let v = crate::dev_flow_card::card_answer(true, db, &h.store, item, &|_| None);
+        let all = ok(v)["stations"].as_array().cloned();
+        let all = all.expect("reason: no_stations");
+        let one = all.into_iter().find(|c| c["cell"] == BACK);
+        one.expect("reason: no_cell")["came"].clone()
+    };
+    h.plan_passed(A, item, "1");
+    h.hand_in(A, item, "d1");
+    assert_eq!((own(), station()), (Value::Null, Value::Null));
+    left_out(&h, item, BACK, "n1");
+    for at in [own()[0].clone(), station()] {
+        assert_eq!(at["result"], "not_run", "reason: not_said");
+        assert_eq!([&at["name"], &at["why"]], [&json!("try it"), &json!(WHY)]);
+        assert!(at.get("again").is_none(), "reason: tested_again");
+    }
+    ok(h.seat(B, &fail(item, "f1")));
+    again(&h, item, HEAD_2, "d2");
+    ok(h.report(C, item, "ok", "r1"));
+    ok(h.seat(B, &fail(item, "f2")));
+    again(&h, item, HEAD_3, "d3");
+    let old = own()[0].clone();
+    assert_eq!([&old["result"], &old["again"]], [&json!("old_done"), &json!(true)]);
+}

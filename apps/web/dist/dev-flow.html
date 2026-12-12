@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="dev-flow-shell.css">
 <script src="dropguard.js" defer></script>
 <script src="graph.js" defer></script>
+<script src="dev-flow-came.js" defer></script>
 <script src="dev-flow.js" defer></script>
 <script src="dev-flow-talk.js" defer></script>
 <script src="dev-flow-split.js" defer></script>
@@ -316,6 +317,8 @@
       </div>
       <div class="dfpan" id="dfP_done" data-at="done" hidden>
         <p class="dfempty dfpane0" hidden></p>
+        <!-- FLOW 2.4.6:自己的格子沒跑、沒過、只有 AI 說的,到完成頁還在;字由 dev-flow-came.js 依語系填 -->
+        <div class="dfcame" id="dfDoneCame" data-came-box="" hidden></div>
         <section class="dfsec dffour" id="dfBackSec" hidden>
           <div class="dffd" data-fold="back">
             <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_back"><span class="dffc" aria-hidden="true"></span><span id="dfBackHead">一鍵退回</span><span class="dffs" data-sum="dfRbPast"></span></button></h2>
