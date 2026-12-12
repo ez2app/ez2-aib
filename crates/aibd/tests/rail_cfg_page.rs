@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! The glass sidebar's settings over the real act route: the built-in page reads and changes
 //! them; a seat's own token and a user folder page are refused (403 page_only) and change nothing.
