@@ -1,6 +1,6 @@
 // 側欄(彎曲毛玻璃)+ 待機圓球。樣子照定稿樣稿 r16,設計照 DESIGN-rail-aib2-1207;「還原全畫面」與待機規格是 Andy 12-12。
 // 三個狀態:full(主畫面,這裡什麼都不畫)→ orb(閒置,主畫面收起停繪,只剩圓球)→ rail(點圓球展開)→ full(按「還原全畫面」)。
-// 只管畫面:不連線、不送任何動作、不停席、不動配對。資料由 ws.js 的 feed() 給,逐項比對,只改變了的那一顆。
+// 只管畫面:不連線、不停席、不動配對。設定存在 aibd(ws.js 的 save 送 rail_set)。資料由 ws.js 的 feed() 給,逐項比對,只改變了的那一顆。
 // 這支壞了:window.aibRail 不存在或 fail() 收掉自己,ws.js 照常顯示主畫面。
 'use strict';
 (function () {
@@ -15,21 +15,17 @@
     shared: 'M4 5h16v11H9l-5 4zM8 9.5h8M8 12.5h5', inbox: 'M4 6h16v12H4zM4 7l8 6 8-6', hosts: 'M4 4h16v6.5H4zM4 13.5h16V20H4zM8 7.2h.01M8 16.7h.01',
     pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', orb: 'M6 12a6 6 0 1 0 12 0 6 6 0 1 0-12 0', set: 'M4 7h9M17 7h3M13 5v4M4 17h3M11 17h9M7 15v4', fold: 'M4 5v14M20 12H9m5-5-5 5 5 5',
   };
-  const KINDS = ['decide', 'seats', 'shared', 'inbox', 'hosts'], MINS = [0, 1, 3, 5, 10], SLOWS = [0, 1, 5], DOCKS = ['left', 'right', 'top', 'bottom'];
-  const read = (k, f) => { try { const v = JSON.parse(localStorage.getItem('aib.rail.' + k)); return f(v); } catch (e) { return f(null); } };
-  const save = (k, v) => { try { localStorage.setItem('aib.rail.' + k, JSON.stringify(v)); } catch (e) { /* 存不了就只管這一次 */ } };
-  const P = {
-    min: read('min', (v) => (MINS.includes(v) ? v : 3)), slow: read('slow', (v) => (SLOWS.includes(v) ? v : 0)), dock: read('dock', (v) => (DOCKS.includes(v) ? v : 'left')),
-    open: read('open', (v) => v !== false), pins: read('pins', (v) => (Array.isArray(v) ? v.filter((k) => KINDS.includes(k)) : ['decide'])),
-    kids: read('kids', (v) => v !== false),
-    orb: read('orb', (v) => (v && Number.isFinite(v.x) && Number.isFinite(v.y) ? { x: Math.min(1, Math.max(0, v.x)), y: Math.min(1, Math.max(0, v.y)) } : null)),
-  };
+  const KINDS = ['decide', 'seats', 'shared', 'inbox', 'hosts'];
+  // 設定由 aibd 保管、檢查(rail_status / rail_set);讀到之前先用跟 aibd 一樣的預設
+  const C = { idle: [0, 1, 3, 5, 10], slow: [0, 1, 5], dock: ['left', 'right', 'top', 'bottom'] };
+  const P = { idle: 3, slow: 0, dock: 'left', open: true, kids: true, pins: ['decide'], orb: null };
   let home = P.dock; // 選定的位置;橫放時沒地方放設定,開著設定的那一下暫時靠左
   let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0 }, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
   const $ = (q) => root.querySelector(q);
   const lang = () => { const l = H && H.lang ? H.lang() : ''; return W[l] ? l : 'en'; };
   const w = (k, n) => String(W[lang()][k]).replace('{n}', n === undefined ? '' : String(n));
   const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } };
+  const save = (k, v) => { if (H && H.save) H.save({ [k]: v }); };
   // 任何一步丟錯:收掉自己、還主畫面,不再起來
   function fail(e) {
     if (dead) return; dead = true; state = 'full';
@@ -61,7 +57,7 @@
     const full = row('full', 'full'), zone = (id) => { const z = mk('div', 'zone'); z.dataset.zone = id; return z; };
     const on = mk('div', 'sec', [mk('span', 'lbl')]); on.dataset.sec = 'online';
     const set = mk('div', 'set');
-    for (const [id, list] of [['idle', MINS], ['dock', DOCKS], ['slow', SLOWS]]) { const g = mk('div', '', [mk('b')]); g.dataset.set = id; for (const v of list) { const b = mk('button'); b.dataset.v = String(v); g.append(b); } set.append(g); }
+    for (const id of ['idle', 'dock', 'slow']) { const g = mk('div', '', [mk('b')]); g.dataset.set = id; for (const v of C[id]) { const b = mk('button'); b.dataset.v = String(v); g.append(b); } set.append(g); }
     box.append(full, on, sec('pinned'), zone('pin'), sec('work'), zone('work'), mk('div', 'grow'), set, row('set'), row('orb'));
     for (const k of KINDS) {
       const r = row(k), bd = mk('span', 'badge lbl'), pip = mk('i', 'pip'), pin = mk('button', 'pinb', [icon('pin').firstChild]); bd.hidden = pip.hidden = true; r.append(pip, bd);
@@ -88,7 +84,7 @@
     name($('[data-k="full"]'), w('full')); name($('[data-k="orb"]'), w('orbNow')); name($('[data-k="set"]'), w('set'));
     put($('[data-sec="pinned"] .lbl'), w('pinned')); put($('[data-sec="work"] .lbl'), w('work'));
     for (const g of root.querySelectorAll('[data-set]')) {
-      const id = g.dataset.set, cur = id === 'idle' ? P.min : id === 'slow' ? P.slow : P.dock; put(g.firstChild, w(id));
+      const id = g.dataset.set, cur = P[id]; put(g.firstChild, w(id));
       for (const b of g.querySelectorAll('button')) { const v = b.dataset.v; put(b, id === 'dock' ? w(v) : v === '0' ? w(id === 'idle' ? 'off' : 's0') : w('min', v)); b.setAttribute('aria-pressed', String(String(cur) === v)); }
     }
     frame();
@@ -165,12 +161,22 @@
   }
   // 閒置:只記最後一次動作的時間,一支計時器睡到該看的那一刻(圓球時沒有計時器)
   function arm() {
-    clearTimeout(idleT); idleT = 0; if (dead || !P.min || state === 'orb') return;
-    idleT = setTimeout(safe(() => { if (Date.now() - seenAt < P.min * 60000 - 50) return arm(); if (state === 'rail') { go('orb'); return undefined; } if (!go('orb')) { seenAt = Date.now() - P.min * 60000 + 30000; arm(); } return undefined; }), Math.max(1000, seenAt + P.min * 60000 - Date.now()));
+    clearTimeout(idleT); idleT = 0; if (dead || !P.idle || state === 'orb') return;
+    idleT = setTimeout(safe(() => { if (Date.now() - seenAt < P.idle * 60000 - 50) return arm(); if (state === 'rail') { go('orb'); return undefined; } if (!go('orb')) { seenAt = Date.now() - P.idle * 60000 + 30000; arm(); } return undefined; }), Math.max(1000, seenAt + P.idle * 60000 - Date.now()));
   }
   function set(id, v) {
-    if (id === 'dock' && DOCKS.includes(v)) { P.dock = home = v; save('dock', v); } else if (id === 'idle' && MINS.includes(v)) { P.min = v; save('min', v); seenAt = Date.now(); arm(); } else if (id === 'slow' && SLOWS.includes(v)) { P.slow = v; save('slow', v); } else return;
-    words(); shapeIt();
+    if (!C[id] || !C[id].includes(v)) return;
+    P[id] = v; if (id === 'dock') home = v; save(id, v);
+    if (id === 'idle') { seenAt = Date.now(); arm(); } words(); shapeIt();
+  }
+  // aibd 給的設定;形狀不對的那一項不動(判斷在 aibd,這裡只擋會讓畫面壞掉的)
+  function config(r) {
+    if (!r || typeof r !== 'object' || !root) return;
+    for (const k of ['idle', 'slow', 'dock']) if (C[k].includes(r[k])) P[k] = r[k];
+    for (const k of ['open', 'kids']) if (typeof r[k] === 'boolean') P[k] = r[k];
+    if (Array.isArray(r.pins)) P.pins = r.pins.filter((k) => KINDS.includes(k));
+    P.orb = Array.isArray(r.orb) && r.orb.length === 2 && r.orb.every((n) => n >= 0 && n <= 1000) ? r.orb : null;
+    home = P.dock; zones(); words(); paintData(); shapeIt(); if (state === 'orb') placeOrb(); arm();
   }
   function act(kind, id) { if (go('full')) H.open(kind, id); }
   function click(e) {
@@ -197,8 +203,8 @@
   }
   // ---------- 圓球:可拖;放開記比例位置(換螢幕大小仍在畫面裡)----------
   function placeOrb(x, y) {
-    const vw = innerWidth, vh = innerHeight, at = x === undefined ? (P.orb ? { x: P.orb.x * vw, y: P.orb.y * vh } : { x: P.dock === 'right' ? vw - 44 : P.dock === 'left' ? 44 : vw / 2, y: P.dock === 'top' ? 44 : P.dock === 'bottom' ? vh - 44 : vh / 2 }) : { x, y };
-    const cx = Math.max(28, Math.min(vw - 28, at.x)), cy = Math.max(28, Math.min(vh - 28, at.y)); $('.orb').style.transform = `translate3d(${(cx - 20).toFixed(1)}px,${(cy - 20).toFixed(1)}px,0)`; return { x: cx / vw, y: cy / vh };
+    const vw = innerWidth, vh = innerHeight, at = x === undefined ? (P.orb ? { x: P.orb[0] / 1000 * vw, y: P.orb[1] / 1000 * vh } : { x: P.dock === 'right' ? vw - 44 : P.dock === 'left' ? 44 : vw / 2, y: P.dock === 'top' ? 44 : P.dock === 'bottom' ? vh - 44 : vh / 2 }) : { x, y };
+    const cx = Math.max(28, Math.min(vw - 28, at.x)), cy = Math.max(28, Math.min(vh - 28, at.y)); $('.orb').style.transform = `translate3d(${(cx - 20).toFixed(1)}px,${(cy - 20).toFixed(1)}px,0)`; return [Math.round(cx / vw * 1000), Math.round(cy / vh * 1000)];
   }
   function wireOrb() {
     const o = $('.orb'); let d = null;
@@ -213,5 +219,5 @@
     for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) addEventListener(t, () => { seenAt = Date.now(); }, { passive: true, capture: true });
     document.addEventListener('visibilitychange', safe(beat)); arm();
   }
-  window.aibRail = { init: safe(init), feed: safe(feed), go: safe(go), set: safe(set), get: () => ({ idle: P.min, slow: P.slow }), word: w, mins: MINS, slows: SLOWS, state: () => state, dead: () => dead, slowMs: () => (state === 'full' ? 0 : P.slow * 60000), draws: () => draws, words: W, path: shapePath };
+  window.aibRail = { init: safe(init), feed: safe(feed), config: safe(config), go: safe(go), set: safe(set), get: () => ({ idle: P.idle, slow: P.slow }), word: w, mins: C.idle, slows: C.slow, state: () => state, dead: () => dead, slowMs: () => (state === 'full' ? 0 : P.slow * 60000), draws: () => draws, words: W, path: shapePath };
 })();

@@ -14155,6 +14155,13 @@
     return `<div class="hrow rlset"><span class="hn">${esc(r.word('idle'))}</span><span class="hv">${r.mins.map((m) => b('idle', m, m ? r.word('min', m) : r.word('off'))).join('')}<button type="button" class="k sm2" data-rail="now">${esc(r.word('orbNow'))}</button></span></div><div class="hrow rlset"><span class="hn">${esc(r.word('slow'))}</span><span class="hv">${r.slows.map((m) => b('slow', m, m ? r.word('min', m) : r.word('s0'))).join('')}</span></div>`;
   }
   function railClick(b) { const r = railApi(); if (!r) return; if (b.dataset.rail === 'now') { r.go('orb', true); return; } r.set(b.dataset.rail, Number(b.dataset.v)); render(); }
+  // 側欄設定:aibd 的 rail_status / rail_set(只限內建頁)。讀到才套;存不進去就照 aibd 那份改回來,並說一聲
+  async function railLoad(again) {
+    const r = railApi(); if (!r || RL.busy || (RL.loaded && !again) || hasAct('rail_status') !== true) return;
+    RL.busy = true; RL.loaded = true;
+    try { r.config(await act('rail_status', {})); if (S.ftab === 'theme') render(); } catch (e) { if (e && e.status === 0) RL.loaded = false; /* 連不上:下一輪再讀;其他就用預設 */ } finally { RL.busy = false; }
+  }
+  function railSave(p) { if (hasAct('rail_set') !== true) return; act('rail_set', p).catch((e) => { say(errText(e), 'err'); railLoad(true); }); }
   // RAIL-END
   function renderSoft() {
     if (S.pair || S.add || (S.upd && S.upd.dlg) || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
@@ -15614,6 +15621,7 @@
       if (S.hoFirst) hoFirstFlush();
       verCheck();
       loadTicks();
+      if (typeof railLoad === 'function') railLoad();
       if (typeof ppFirst === 'function') ppFirst(); // 9ad07 12-07:人格提案要出現在「等你決定」,開頁就讀一次(之後靠事件)
       if (S.boot) render();
       if (S.slotsDone && !S.aslots) await loadRejoin();
@@ -15756,7 +15764,7 @@
   window.addEventListener('blur', calmNow);
   document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
   calmWake();
-  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, onState: railState, open: railOpen }); }
+  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, onState: railState, open: railOpen, save: railSave }); }
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,

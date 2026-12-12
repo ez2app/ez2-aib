@@ -5,6 +5,10 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: the page has a glass sidebar. With nobody at it for 3 minutes (never / 1 / 3 / 5 / 10) the page
+  shrinks to a small ball; the ball opens the sidebar, the sidebar gives the full page back. The seats,
+  the event stream and the notices go on as before. Its settings are kept by aibd in `<data>/rail.json`
+  (acts `rail_status`, `rail_set`, the built-in page only).
 - aibd: a running 管理網站 seat is no longer stopped when the Ez2 host simply could not be reached.
   Only the host's own refusal stops it at once; when the host gives no answer, the seat goes on and is
   stopped only after fifteen minutes in a row without an answer, with the last check's code

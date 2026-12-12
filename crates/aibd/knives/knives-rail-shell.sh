@@ -3,7 +3,7 @@
 # The glass sidebar and the idle ball (rail.js, rail.css, the RAIL part of ws.js):
 # RL1-RL8 the sidebar's own side (idle, ball with no timer, busy page kept, errors give the page back),
 # RL9-RL17 the main page's side (nothing painted while shrunk, painted once on restore, pairing never hidden,
-# slower reads only when chosen), RL18 the home page loads it. All turn
+# slower reads only when chosen), RL18 the home page loads it, RL19-RL20 the settings are read from aibd. All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -12,9 +12,9 @@ k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # RL1 the ball keeps a timer running (red on rail_orb_has_timer)
-k apps/web/dist/rail.js "if (dead || !P.min || state === 'orb') return;" "if (dead || !P.min) return;"
+k apps/web/dist/rail.js "if (dead || !P.idle || state === 'orb') return;" "if (dead || !P.idle) return;"
 # RL2 activity does not start the wait again (red on rail_activity_ignored)
-k apps/web/dist/rail.js "if (Date.now() - seenAt < P.min * 60000 - 50) return arm();" ""
+k apps/web/dist/rail.js "if (Date.now() - seenAt < P.idle * 60000 - 50) return arm();" ""
 # RL3 the sidebar shrinks a busy page (red on rail_held_ignored)
 k apps/web/dist/rail.js "(!cssOk || H.held(!!byHand))" "(!cssOk)"
 # RL4 the page is hidden though the sidebar's style never came (red on rail_no_css_hides_page)
@@ -47,3 +47,7 @@ k apps/web/dist/ws.js "function railSlow(k) { if (!RL.on) return false;" "functi
 k apps/web/dist/rail.js "full: '全画面に戻す', " ""
 # RL18 the sidebar is not loaded by the home page (red on rail_not_loaded)
 k apps/web/dist/index.html '<script src="rail.js" defer></script>' ''
+# RL19 the settings aibd keeps are never read (red on rail_settings_not_wired)
+k apps/web/dist/ws.js "      if (typeof railLoad === 'function') railLoad();" ""
+# RL20 a setting that was not kept is not told (red on rail_save_failed_silent)
+k apps/web/dist/ws.js ".catch((e) => { say(errText(e), 'err'); railLoad(true); });" ".catch(() => {});"

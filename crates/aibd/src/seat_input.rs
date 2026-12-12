@@ -79,6 +79,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
     crate::talk_limit::SET,
+    crate::rail_cfg::SET,
+    crate::rail_cfg::STATUS,
     crate::web_custom::STATE,
     crate::web_custom::APPLY,
     crate::web_custom::DISCARD,
@@ -513,6 +515,14 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): the same closed list, its site tools
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
+            }
+            // the sidebar's settings are the person's screen: a seat's token neither reads nor sets them
+            if crate::rail_cfg::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the sidebar is set from the built-in page only",
+                );
             }
             // the message-limit switch is the person's: a seat's token neither moves nor reads it
             // (the level file in the data folder is a pace, not a guard: DESIGN-talk-limit-switch)
@@ -1422,6 +1432,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let (status, v) = crate::web_custom::act(data, body).await;
             return (status, Json(v)).into_response();
+        }
+        // the glass sidebar's settings: the built-in page only (a user folder page is HTML an AI
+        // can write); how the screen looks, so a pairing carried over an update may
+        Some(crate::rail_cfg::SET | crate::rail_cfg::STATUS) => {
+            if held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the sidebar is set from the built-in page only",
+                );
+            }
+            return crate::rail_cfg::act(body).await;
         }
         // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
         // only, as talk_resume; the cabin's hour and the rounds stay whatever it says

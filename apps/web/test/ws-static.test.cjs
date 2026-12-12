@@ -9599,7 +9599,7 @@ let lgChecks = Promise.resolve();
   const rj = fs2.readFileSync(path2.join(D2, 'rail.js'), 'utf8'), rc = fs2.readFileSync(path2.join(D2, 'rail.css'), 'utf8'), ih = fs2.readFileSync(path2.join(D2, 'index.html'), 'utf8'), wc = fs2.readFileSync(path2.join(D2, 'ws.css'), 'utf8');
   // 假的 DOM:querySelector 同一個選擇器給同一個假元件;計時器自己撥
   const rig = (o = {}) => {
-    const R = { now: 1e6, timers: new Map(), tid: 0, states: [], opened: [], held: false, store: new Map(Object.entries(o.store || {})), writes: 0, bad: false, focus: '', auto: [], hidden: false, reduce: !!o.reduce };
+    const R = { now: 1e6, timers: new Map(), tid: 0, states: [], opened: [], held: false, saved: [], writes: 0, bad: false, focus: '', auto: [], hidden: false, reduce: !!o.reduce };
     const mkE = (q) => { const on = {}, memo = new Map(), cls = new Set(); let txt = ''; const e = { q, on, cls, dataset: {}, hidden: false, kids: [], attrs: {}, offsetWidth: o.w || 0, offsetHeight: 0,
       style: { setProperty() {} }, get textContent() { return txt; }, set textContent(v) { R.writes++; txt = v; this.kids = []; }, get firstChild() { return this.kids[0] || mkE('fc'); }, get lastChild() { return this.kids[this.kids.length - 1]; },
       classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle: (c, v) => { const x = v === undefined ? !cls.has(c) : !!v; if (x) cls.add(c); else cls.delete(c); return x; } },
@@ -9608,12 +9608,11 @@ let lgChecks = Promise.resolve();
       Object.defineProperty(e, 'innerHTML', { set() { /* 骨架 */ } }); return e; };
     const html = mkE('html'), win = {};
     const ctx = { window: win, console: { error() {} }, JSON, Math, Number, String, Object, Array, Error, Set, Map, Date: { now: () => R.now }, performance: { now: () => R.now }, innerWidth: 1000, innerHeight: 800, matchMedia: () => ({ matches: R.reduce }),
-      localStorage: { getItem: (k) => (R.store.has(k) ? R.store.get(k) : null), setItem: (k, v) => R.store.set(k, v) },
       setTimeout: (f, ms) => { R.timers.set(++R.tid, { f, at: R.now + ms, ms }); return R.tid; }, clearTimeout: (i) => R.timers.delete(i), addEventListener: (k, f) => { (R.win = R.win || {})[k] = f; },
       ResizeObserver: class { observe() {} disconnect() {} }, MutationObserver: class { constructor(f) { R.mo = f; } observe() {} disconnect() {} },
       document: { get hidden() { return R.hidden; }, documentElement: html, body: { append: (h) => { R.host = h; } }, createElement: (g) => { if (o.boom) throw new Error('boom'); return mkE(g); }, createElementNS: (n, g) => mkE(g), addEventListener() {} } };
     vm2.createContext(ctx); vm2.runInContext(rj, ctx, { filename: 'rail.js' }); R.A = win.aibRail; R.html = html;
-    R.init = () => { R.A.init({ lang: () => R.lang || 'zh-TW', held: (h) => { R.auto.push(h); return R.held; }, onState: (s) => R.states.push(s), open: (k, i) => R.opened.push([k, i]) }); if (R.root && !o.noCss) R.root.querySelector('link').on.load(); return R; };
+    R.init = () => { R.A.init({ lang: () => R.lang || 'zh-TW', held: (h) => { R.auto.push(h); return R.held; }, onState: (s) => R.states.push(s), open: (k, i) => R.opened.push([k, i]), save: (p) => R.saved.push(p) }); if (R.root && !o.noCss) R.root.querySelector('link').on.load(); if (o.cfg) R.A.config(o.cfg); return R; };
     R.run = (ms) => { const end = R.now + ms; for (let g = 0; g < 1e5; g++) { let b = null; for (const [i, x] of R.timers) if (x.at <= end && (!b || x.at < b[1].at)) b = [i, x]; if (!b) break; R.timers.delete(b[0]); R.now = Math.max(R.now, b[1].at); b[1].f(); } R.now = end; };
     R.click = (d, up = {}) => R.root.on.click({ target: { closest: () => ({ dataset: d, focus() {}, closest: () => up.set || null }) } });
     return R;
@@ -9622,8 +9621,8 @@ let lgChecks = Promise.resolve();
   { const R = rig().init(); R.run(179000); ok(R.A.state() === 'full', 'reason: rail_idle_too_early'); R.run(2000); ok(R.A.state() === 'orb' && R.states.join() === 'orb', 'reason: rail_idle_never');
     const d = R.A.draws(); ok(R.timers.size === 0, 'reason: rail_orb_has_timer'); R.run(3e5); ok(R.A.draws() === d, 'reason: rail_orb_repaints');
     const Q = rig().init(); Q.run(170000); Q.win.keydown(); Q.run(60000); ok(Q.A.state() === 'full', 'reason: rail_activity_ignored');
-    const Z = rig({ store: { 'aib.rail.min': '0' } }).init(); Z.run(36e5); ok(Z.A.state() === 'full' && Z.timers.size === 0, 'reason: rail_off_ignored');
-    const B = rig({ store: { 'aib.rail.min': '"x"', 'aib.rail.dock': '7', 'aib.rail.pins': '{}' } }).init(); ok(B.A.get().idle === 3, 'reason: rail_bad_setting_taken'); }
+    const Z = rig({ cfg: { idle: 0 } }).init(); Z.run(36e5); ok(Z.A.state() === 'full' && Z.timers.size === 0, 'reason: rail_off_ignored');
+    const B = rig({ cfg: { idle: 'x', dock: 7, pins: {}, orb: [1], open: 'y' } }).init(); ok(B.A.get().idle === 3 && !B.A.dead(), 'reason: rail_bad_setting_taken'); B.A.set('idle', 4); B.A.set('zz', 1); ok(!B.saved.length, 'reason: rail_bad_setting_taken sent'); B.A.set('idle', 5); ok(JSON.stringify(B.saved) === '[{"idle":5}]', 'reason: rail_set_not_sent'); }
   // 正在忙(對話框、配對、草稿)不收;忙完再看一次才收。樣式沒載到也不收(不然是一片空白)
   { const R = rig().init(); R.held = true; R.run(4e5); ok(R.A.state() === 'full', 'reason: rail_held_ignored'); R.held = false; R.run(31000); ok(R.A.state() === 'orb', 'reason: rail_held_never_again');
     const N = rig({ noCss: true }).init(); N.A.go('orb', true); ok(N.A.state() === 'full' && !N.states.length, 'reason: rail_no_css_hides_page'); }
@@ -9633,7 +9632,7 @@ let lgChecks = Promise.resolve();
     R.A.go('orb', true); R.A.go('rail'); R.click({ seat: 'seat_1' }); ok(R.A.state() === 'full' && JSON.stringify(R.opened) === '[["seat","seat_1"]]', 'reason: rail_seat_not_opened');
     R.A.go('orb', true); R.A.go('rail'); R.root.on.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); ok(R.A.state() === 'orb', 'reason: rail_esc_dead'); }
   // 橫放(上 / 下)時開設定:暫時靠左,關掉設定就回原位,不改記住的位置
-  { const R = rig({ store: { 'aib.rail.dock': '"top"' } }).init(); R.A.go('orb', true); R.A.go('rail'); const q = R.root.querySelector('.rail'); R.click({ k: 'set' }); ok(q.dataset.dock === 'left' && R.root.querySelector('.set').cls.has('on') && R.store.get('aib.rail.dock') === '"top"', 'reason: rail_dock_settings'); R.click({ k: 'set' }); ok(q.dataset.dock === 'top', 'reason: rail_dock_settings back'); }
+  { const R = rig({ cfg: { dock: 'top' } }).init(); R.A.go('orb', true); R.A.go('rail'); const q = R.root.querySelector('.rail'); R.click({ k: 'set' }); ok(q.dataset.dock === 'left' && R.root.querySelector('.set').cls.has('on') && !R.saved.some((x) => 'dock' in x), 'reason: rail_dock_settings'); R.click({ k: 'set' }); ok(q.dataset.dock === 'top', 'reason: rail_dock_settings back'); }
   // 呼吸與極光:每秒 10 次;calm、減少動態、分頁藏起來就連計時器都沒有
   { const R = rig().init(); R.A.go('orb', true); R.A.go('rail'); const d = R.A.draws(); R.run(1000); const n = R.A.draws() - d; ok(n >= 5 && n <= 10, 'reason: rail_breath_rate ' + n);
     R.html.cls.add('calm'); R.mo(); const e = R.A.draws(); R.run(5000); ok(R.A.draws() === e, 'reason: rail_draws_when_calm'); ok([...R.timers.values()].every((x) => x.ms > 1000), 'reason: rail_draws_when_calm timer');
@@ -9650,17 +9649,17 @@ let lgChecks = Promise.resolve();
     ok(['en', 'ko'].every((l) => Object.values(W2[l]).every((v) => !/[一-鿿]/.test(v))), 'reason: rail_words han'); }
   // 接線:rail.js 在 ws.js 前;沒有行內樣式與行內事件(頁面 CSP 會擋);不連線;主畫面用 visibility 藏(DOM、草稿都在)
   ok(ih.indexOf('rail.js') > 0 && ih.indexOf('rail.js') < ih.indexOf('"ws.js"'), 'reason: rail_not_loaded');
-  ok(!/\sstyle="|\son[a-z]+="/.test(rj) && !/fetch\(|XMLHttpRequest|EventSource|WebSocket|sendBeacon|setInterval|requestAnimationFrame/.test(rj), 'reason: rail_inline_or_network');
+  ok(!/\sstyle="|\son[a-z]+="/.test(rj) && !/fetch\(|XMLHttpRequest|EventSource|WebSocket|sendBeacon|setInterval|requestAnimationFrame|localStorage|sessionStorage/.test(rj), 'reason: rail_inline_or_network');
   ok(!/url\(|@import|http/.test(rc) && /:host\(\.calm\) \*\{animation-play-state:paused!important\}/.test(rc), 'reason: rail_css_stop');
   ok(/html\.railstby #app\{visibility:hidden;/.test(wc), 'reason: rail_page_still_painted');
   // ws.js 那一側
   const seg = ws.slice(ws.indexOf('  // RAIL-BEGIN'), ws.indexOf('  // RAIL-END'));
   const side = () => { const X = { calls: [], now: 1e7, dlg: null, inp: null, dead: false, slow: 0, throwFeed: false }, cls = new Set(); X.cls = cls;
     X.S = { paired: true, pair: null, inbox: { counts: { unread: 2, read_open: 1 } }, mode: 'shared' };
-    const api = { feed: (d) => { X.calls.push(['feed', d]); if (X.throwFeed) throw new Error('x'); }, dead: () => X.dead, slowMs: () => X.slow, go: (s, h) => { X.calls.push(['go', s, h]); if (s === 'full') X.C.railState('full'); return true; }, get: () => ({ idle: 3, slow: 0 }), set: (k, v) => X.calls.push(['set', k, v]), word: (k, n) => k + (n || ''), mins: [0, 1, 3, 5, 10], slows: [0, 1, 5] };
+    const api = { feed: (d) => { X.calls.push(['feed', d]); if (X.throwFeed) throw new Error('x'); }, dead: () => X.dead, slowMs: () => X.slow, go: (s, h) => { X.calls.push(['go', s, h]); if (s === 'full') X.C.railState('full'); return true; }, config: (r) => X.calls.push(['config', r]), get: () => ({ idle: 3, slow: 0 }), set: (k, v) => X.calls.push(['set', k, v]), word: (k, n) => k + (n || ''), mins: [0, 1, 3, 5, 10], slows: [0, 1, 5] };
     const ctx = { window: { aibRail: api }, S: X.S, console: { error() {} }, Number, String, Object, JSON, Date: { now: () => X.now }, el: {}, esc: (s) => String(s), location: {}, present: () => [{ seat_id: 'a' }], seatShort: () => 'A', needCards: () => [1, 2], seatById: (i) => (i === 'a' ? {} : null), render: () => X.calls.push(['render']), tick: () => X.calls.push(['tick']), setMode: (m) => { X.S.mode = m; X.calls.push(['mode', m]); },
-      imeHold: () => X.ime, selHold: () => X.sel, pressHold: () => X.press, matchMedia: () => ({ matches: false }), document: { documentElement: { classList: { toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)) } }, querySelector: () => X.dlg, getElementById: () => X.inp } };
-    vm2.createContext(ctx); X.C = vm2.runInContext(seg + '\n;({ RL, railState, railHold, railHeld, railSlow, railOpen, railRow, railClick })', ctx); X.ctx = ctx; X.n = (k) => X.calls.filter((c) => c[0] === k).length; return X; };
+      hasAct: (k) => !X.noAct, act: (k, b) => { X.calls.push(['act', k, b]); return X.actErr ? Promise.reject(X.actErr) : Promise.resolve({ idle: 1 }); }, say: (s) => X.calls.push(['say', s]), errText: () => 'ERR', imeHold: () => X.ime, selHold: () => X.sel, pressHold: () => X.press, matchMedia: () => ({ matches: false }), document: { documentElement: { classList: { toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)) } }, querySelector: () => X.dlg, getElementById: () => X.inp } };
+    vm2.createContext(ctx); X.C = vm2.runInContext(seg + '\n;({ RL, railState, railHold, railHeld, railSlow, railOpen, railRow, railClick, railLoad, railSave })', ctx); X.ctx = ctx; X.n = (k) => X.calls.filter((c) => c[0] === k).length; return X; };
   { const X = side(); ok(X.C.railHold() === false && !X.calls.length, 'reason: rail_holds_full_page'); X.C.railState('orb'); ok(X.cls.has('railstby') && X.n('feed') === 1 && JSON.stringify(X.calls[0][1]) === '{"seats":[{"id":"a","name":"A"}],"decide":2,"inbox":3}', 'reason: rail_standby_not_set');
     ok(X.C.railHold() === true && X.n('feed') === 2 && X.n('render') === 0 && X.C.RL.dirty, 'reason: rail_standby_paints'); X.C.railState('rail'); X.C.railState('full'); ok(!X.cls.has('railstby') && X.n('render') === 1 && X.n('tick') === 1 && X.C.railHold() === false, 'reason: rail_restore_not_painted'); }
   { const X = side(); X.C.railState('orb'); X.S.pair = { view: 'code' }; X.C.railHold(); ok(!X.C.RL.on && X.n('render') === 1, 'reason: rail_hides_pairing'); }
@@ -9672,10 +9671,15 @@ let lgChecks = Promise.resolve();
   { const X = side(); X.slow = 60000; ok(!X.C.railSlow('tick') && !X.C.railSlow('tick'), 'reason: rail_slow_on_full'); X.C.railState('orb'); ok(!X.C.railSlow('tick') && X.C.railSlow('tick') && !X.C.railSlow('work'), 'reason: rail_slow_ignored'); X.now += 60001; ok(!X.C.railSlow('tick'), 'reason: rail_slow_never_reads'); X.slow = 0; ok(!X.C.railSlow('tick') && !X.C.railSlow('tick'), 'reason: rail_slow_default'); }
   { const X = side(); X.C.railOpen('seat', 'zz'); ok(X.S.mode === 'shared' && !X.calls.length, 'reason: rail_open_gone_seat'); X.C.railOpen('seat', 'a'); ok(X.S.mode === 'a', 'reason: rail_open'); X.C.railOpen('decide'); ok(X.S.tabPop === 'need', 'reason: rail_open decide'); X.C.railOpen('hosts'); ok(X.S.ftab === 'host', 'reason: rail_open hosts'); X.C.railOpen('inbox'); ok(X.ctx.location.href === 'contacts.html', 'reason: rail_open inbox');
     ok((X.C.railRow().match(/data-rail="/g) || []).length === 9 && /class="k sm2 g" data-rail="idle" data-v="3" aria-pressed="true"/.test(X.C.railRow()), 'reason: rail_settings_row'); X.C.railClick({ dataset: { rail: 'now' } }); ok(X.calls.some((c) => c[0] === 'go' && c[1] === 'orb' && c[2] === true), 'reason: rail_now_dead'); X.C.railClick({ dataset: { rail: 'idle', v: '0' } }); ok(X.calls.some((c) => c[0] === 'set' && c[1] === 'idle' && c[2] === 0), 'reason: rail_set_dead'); }
+  // 設定走 aibd:讀一次;沒有這個 act 就不問;存不進去說一聲並照 aibd 的改回來
+  lateChecks.push((async () => { const X = side(); await X.C.railLoad(); await X.C.railLoad(); ok(X.calls.filter((c) => c[0] === 'act').length === 1 && JSON.stringify(X.calls.find((c) => c[0] === 'config')[1]) === '{"idle":1}', 'reason: rail_settings_not_read');
+    X.actErr = { status: 500 }; X.calls.length = 0; X.C.railSave({ idle: 5 }); await new Promise((r) => setTimeout(r, 5)); ok(X.calls.some((c) => c[0] === 'act' && c[1] === 'rail_set' && c[2].idle === 5) && X.n('say') === 1 && X.calls.some((c) => c[0] === 'act' && c[1] === 'rail_status'), 'reason: rail_save_failed_silent');
+    const Y = side(); Y.noAct = true; await Y.C.railLoad(); Y.C.railSave({ idle: 1 }); ok(!Y.calls.length, 'reason: rail_asks_old_aibd'); const Z = side(); Z.actErr = { status: 0 }; await Z.C.railLoad(); Z.actErr = null; await Z.C.railLoad(); ok(Z.n('config') === 1, 'reason: rail_settings_not_read later'); })());
   // 接線:render 問 railHold(標題提醒與系統通知在它前面);兩支定時讀取問 railSlow,事件推來的 poke 不問
   const rr = ws.split('  function render() {')[1].slice(0, 900); ok(rr.includes('    if (railHold()) return;') && rr.indexOf('pnTick()') < rr.indexOf('railHold()') && rr.indexOf('askNotice()') < rr.indexOf('railHold()'), 'reason: rail_render_not_wired');
   ok(ws.includes("if (S.live || railSlow('tick')) return;") && ws.includes("if (railSlow('work')) return;") && ws.includes('function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }'), 'reason: rail_slow_not_wired');
   ok(/if \(!LOOK\) \{ const r = railApi\(\); if \(r\) r\.init\(/.test(ws), 'reason: rail_not_started');
+  ok(ws.includes("if (typeof railLoad === 'function') railLoad();"), 'reason: rail_settings_not_wired');
   console.log('rail: ok');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
