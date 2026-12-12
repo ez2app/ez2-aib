@@ -82,19 +82,21 @@ k apps/web/dist/ws.js "Math.min(now, t + RL_QUIET)" "now"
 k apps/web/dist/ws.js "'fvconf', 'ghtok', 'hoclear'," "'fvconf', 'hoclear',"
 # RL35 an AI nobody is looking at keeps the page open (red on rail_other_seat_counts)
 k apps/web/dist/ws.js "const id = S.mode, se = lastSession(id);" "const id = (present()[0] || {}).seat_id, se = lastSession(id);"
-# RL36 Enter that only picks a word in the input method sends (red on rail_ask_ime_sends)
+# RL36 a page whose first read of the settings failed never reads them again (red on rail_settings_no_retry)
+k apps/web/dist/ws.js " RL.again = setTimeout(railLoad, 60000);" ""
+# RL37 Enter that only picks a word in the input method sends (red on rail_ask_ime_sends)
 k apps/web/dist/rail.js "if (e.key === 'Enter' && e.keyCode !== 229 && !e.shiftKey" "if (e.key === 'Enter' && !e.shiftKey"
-# RL37 a second Enter while it is sending sends it twice (red on rail_ask_twice)
+# RL38 a second Enter while it is sending sends it twice (red on rail_ask_twice)
 k apps/web/dist/rail.js "if (!v || A.busy || askOff()) return;" "if (!v || askOff()) return;"
-# RL38 a line that was not sent is thrown away (red on rail_ask_fail_silent)
+# RL39 a line that was not sent is thrown away (red on rail_ask_fail_silent)
 k apps/web/dist/rail.js "if (!A.err) ta.value = '';" "ta.value = '';"
-# RL39 the box does not say who gets it (red on rail_ask_no_name)
+# RL40 the box does not say who gets it (red on rail_ask_no_name)
 k apps/web/dist/rail.js "put(\$('.askto'), to);" "put(\$('.askto'), '');"
-# RL40 attachments or a reply left on the hidden page go along unseen (red on rail_ask_sends_unseen)
+# RL41 attachments or a reply left on the hidden page go along unseen (red on rail_ask_sends_unseen)
 k apps/web/dist/ws.js "const { i, k, at } = railKind(), a = railAsk(); if (a.no) return { ok: false, key: a.no };" "const { i, k, at } = railKind();"
-# RL41 the sidebar shrinks over a half-typed line (red on rail_ask_shrinks_while_typing)
+# RL42 the sidebar shrinks over a half-typed line (red on rail_ask_shrinks_while_typing)
 k apps/web/dist/rail.js "if (\$('.askbox textarea').value.trim()) { seenAt = Date.now(); return arm(); }" ""
-# RL42 a tool this machine does not have is drawn (red on rail_tool_dead_button)
+# RL43 a tool this machine does not have is drawn (red on rail_tool_dead_button)
 k apps/web/dist/rail.js "no = !D.tools.includes(k);" "no = false;"
-# RL43 the box waits for the page's slow re-read before it says sent (red on rail_ask_hangs)
+# RL44 the box waits for the page's slow re-read before it says sent (red on rail_ask_hangs)
 k apps/web/dist/ws.js "if (RL.sent && !S.sending) RL.sent();" ""

@@ -14200,8 +14200,9 @@
     const r = railApi(); if (!r || RL.busy || (RL.loaded && !again) || !S.version) return;
     if (hasAct('rail_status') !== true) { RL.loaded = RL.here = true; r.config(railHere()); return; }
     RL.busy = true; RL.loaded = true;
+    // 連不上 / 回 5xx:1 分鐘後再讀一次(串流再接上時也讀);讀到之前不自動收,選「不縮」的人才不會先被縮
     try { r.config(await act('rail_status', {})); if (S.ftab === 'theme') render(); }
-    catch (e) { if (e && (e.status === 0 || e.status >= 500)) RL.loaded = false; /* 連不上:下一輪、串流再接上時再讀 */ else { RL.here = rgCode(e) === 'page_only'; r.config(RL.here ? railHere() : {}); } } finally { RL.busy = false; }
+    catch (e) { if (e && (e.status === 0 || e.status >= 500)) { RL.loaded = false; clearTimeout(RL.again); RL.again = setTimeout(railLoad, 60000); } else { RL.here = rgCode(e) === 'page_only'; r.config(RL.here ? railHere() : {}); } } finally { RL.busy = false; }
   }
   function railSave(p) {
     if (RL.here || hasAct('rail_set') !== true) { try { localStorage.setItem(RL_KEY, JSON.stringify(Object.assign(railHere(), p))); } catch (e) { /* 這次有效 */ } return; }
