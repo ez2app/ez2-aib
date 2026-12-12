@@ -34,6 +34,8 @@ pub(crate) const DIFF_SAFE: &[&str] = &[
 /// The most read of a list of files, and of one file (or its diff), in bytes.
 const LIST_BYTES: usize = 16 << 20;
 const TEXT_BYTES: usize = 4 << 20;
+/// Two contents are compared when neither is over this: git holds both whole.
+const COMPARED: u64 = 64 << 20;
 /// How many files a page of the list has.
 pub(crate) const LISTED: usize = 500;
 /// The most of a file in one answer, in bytes.
@@ -240,12 +242,21 @@ impl<'a> Reads<'a> {
         Ok(Text::of(&got.bytes, got.cut))
     }
 
+    /// How long the content `id` is, in bytes.
+    fn size(&self, id: &str) -> Result<u64, NoDiff> {
+        let said = git(self.dir, self.hooks, &["cat-file", "-s", id])?;
+        said.parse().map_err(|_| NoDiff::Git("no size".to_owned()))
+    }
+
     /// What changed in the file: the lines of `git diff` of its two contents; one that is new or
     /// gone, or a submodule, has every line of its side.
     pub(crate) fn change(&self, f: &File) -> Result<Text, NoDiff> {
         match (&f.old, &f.new) {
             (Some(a), Some(b)) if a.id == b.id => Ok(Text::default()),
             (Some(a), Some(b)) if a.mode != SUBMODULE && b.mode != SUBMODULE => {
+                if self.size(&a.id)?.max(self.size(&b.id)?) > COMPARED {
+                    return Ok(Text::of(b"", true));
+                }
                 let got = self.out(&[DIFF_SAFE, &[a.id.as_str(), &b.id]].concat(), TEXT_BYTES)?;
                 // before the first @@ are the two ids only, not the file's name
                 let at = got.bytes.windows(3).position(|w| w == b"\n@@");
