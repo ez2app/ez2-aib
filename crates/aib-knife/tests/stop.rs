@@ -67,9 +67,24 @@ mod unix {
         c
     }
 
+    /// What this test was started by ignores SIGHUP (`nohup`), and so does all it starts:
+    /// aib-knife leaves that as it is ([`aib_sys::stop`]), there is no stop to wait for.
+    fn hup_is_ignored() -> bool {
+        Command::new("sh")
+            .args(["-c", "kill -HUP $$; exit 7"])
+            .status()
+            .expect("sh")
+            .code()
+            == Some(7)
+    }
+
     #[test]
     fn a_stop_puts_the_file_back_and_ends_the_tree() {
         for signal in ["-INT", "-TERM", "-HUP"] {
+            if signal == "-HUP" && hup_is_ignored() {
+                eprintln!("SKIP -HUP: ignored by what started this test (nohup)");
+                continue;
+            }
             let t = tree(WAITS);
             let mut c = started(t.path());
             let pid = text(t.path(), "pid").trim().to_owned();
