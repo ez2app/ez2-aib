@@ -14,7 +14,8 @@
 //! Run it where nobody else is logged in and no seat is being opened: the watch reads the whole
 //! machine's process list. Do not stop it with Ctrl-C (it ends by itself in ten minutes): what
 //! puts the browser away does not run then, and `<work>/browser`, with the page's credential in
-//! it, is yours to take away.
+//! it, is yours to take away. If this program itself panics, `<work>/browser.err` was not looked
+//! at for a credential: do not pass the work folder on.
 //!
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment.
 
@@ -964,7 +965,12 @@ fn walk(a: &Args, work: &Path, d: &mut Aibd, tree: &Path, r: &mut Receipt) -> Re
         .map(|()| "closed, its port shut, its profile gone".into());
     check(r, "the browser put away", away, &secrets);
     let words = own_words(&work.join("browser.err"), &secrets);
-    check(r, "no credential in the browser's own words", words, &secrets);
+    check(
+        r,
+        "no credential in the browser's own words",
+        words,
+        &secrets,
+    );
     let left = d.call("GET", "/api/v1/sessions", None, 30)?;
     let none = left.json["sessions"].as_array().map(Vec::len);
     let none = same("sessions", &json!(0), &json!(none)).map(|()| "0".into());
