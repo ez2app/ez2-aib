@@ -9352,6 +9352,9 @@ const shortcutChecks = (async () => {
       ok(row('ja') === W && row('ko') === W, 'reason: cs_ja_ko_row_squeezed ' + row('ja') + '|' + row('ko'));
       ok(row('zh-TW') === '<div class="cscard csrow">', 'reason: cs_zh_row_changed ' + row('zh-TW')); }
   })());
+  // afb95 68fd N1:版本表右欄若用 class="r",會吃到全站 .r(金框圓角深底的小標籤),畫出兩條框線和一塊深底
+  { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'), a = ws.indexOf('    const rows = V.map((v) => { const isCur = mine && v.name === st.current;'), b = ws.indexOf('</table></div>`;', a), tab = a > 0 && b > a ? ws.slice(a, b) : '';
+    ok(tab && !tab.includes('class="r"') && (tab.match(/class="csr"/g) || []).length === 3 && css.includes('.cstab .csr{text-align:right}') && !css.includes('.cstab .r{'), 'reason: cs_ver_col_pill'); }
   // 接線:佈景多一個「自訂」分頁(四語)、按鈕與輸入有人接、頂端條掛在 bootBar、重畫時配對畫面關掉用戶樣式
   // r23 走查:外掛頁空清單那句跟著頁面語言(UI_W 四語都有 emptyCat,畫面經 uiW 拿)
   ok(ws.includes("|| `<div class=\"apin\">${esc(uiW('emptyCat'))}</div>`);") && !ws.includes("'<div class=\"apin\">這個分類目前沒有項目</div>'") && ['zh-TW', 'en', 'ja', 'ko'].every((L) => { const i = ws.indexOf(L === 'zh-TW' ? "    'zh-TW': { brand:" : `    ${L}: { brand:`), line = ws.slice(i, ws.indexOf('\n', i)); return i > 0 && / emptyCat: '[^']+'/.test(line) && (L === 'zh-TW' || !/emptyCat: '[^']*[\u4e00-\u9fff]/.test(line) || L === 'ja'); }), 'reason: plugin_empty_not_in_language');
