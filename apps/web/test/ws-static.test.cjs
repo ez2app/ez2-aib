@@ -10262,6 +10262,7 @@ const shortcutChecks = (async () => {
     ok(part(work, 'dfai') === 'Claude' && part(work, 'dfst') === [SW.d_done, '格code'].join() && part(work, 'dfseo') === '<b>Kiwi</b>' && part(work, 'dfat') === '1/2 03:04 起 · 前面已做 10分 · 估 30分', 'reason: seats_row ' + work.textContent);
     work.querySelector('.dfseo').click();
     ok(c.told.some((e) => e.type === 'dfw:open-card' && e.detail.id === 'i1'), 'reason: seats_row_opens_no_card');
+    c.told.length = 0; ok(part(of('merge'), 'dfseo') === '<b>Kiwi</b>', 'reason: seats_waits_for_the_person_with_no_task ' + of('merge').textContent); of('merge').querySelector('.dfseo').click(); ok(c.told.some((e) => e.type === 'dfw:open-card' && e.detail.id === 'i1'), 'reason: seats_waits_for_the_person_with_no_task');
     const call = of('back').querySelector('a'); ok(call && call.attrs.href === './#seat=s_back', 'reason: seats_cannot_call_it_back');
     // 要審的是哪幾件:點了才攤開,再點開那張卡片;別的專案讀不出名字的不列
     ok(!of('rev').querySelector('.dfsev'), 'reason: seats_reviews_open_at_first');
@@ -10272,10 +10273,11 @@ const shortcutChecks = (async () => {
     const work2 = of('work');
     // 等你的那一列帶到那顆鈕;不只一件就打開「等你」
     of('merge').querySelector('.k').click(); ok(c.open('prog') && c.$('dfProgRows').seen === 1, 'reason: seats_not_led_to_the_press');
-    c.say = { at: 'dev', working: 1, waiting: [w('merge', 'i1'), w('merge', 'i2')], n: { dev: 2 }, total: 2 };
     // 事件來了:外框重讀一次,它跟著一次;認得的人不重讀名字;一樣不重畫
     const g0 = asked(U); c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); await c.run();
     ok(asked(U) === g0 + 1 && asked('/api/v1/seats?all=1') === 1 && of('work') === work2, 'reason: seats_reads_or_draws_again ' + asked(U));
+    c.say = { at: 'dev', working: 1, waiting: [w('merge', 'i1'), w('merge', 'i2')], n: { dev: 2 }, total: 2 };
+    c.fire('dfw:did'); await c.run(); ok(!part(of('merge'), 'dfseo'), 'reason: seats_names_one_of_two');
     if (c.open('wait')) c.head('wait').click();
     of('merge').querySelector('.k').click(); ok(c.open('wait') && c.$('dfF_wait').seen === 1, 'reason: seats_picks_one_for_the_person');
     // 說得出哪一項的,不拿別項的同一種充數;退回正在做的不算等你;沒有自己資料夾的帶到組隊

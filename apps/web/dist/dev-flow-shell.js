@@ -239,6 +239,7 @@
     const g = hit.length === 1 && own(GO, d.kind) ? GO[d.kind] : null;
     if (g && (hit[0].item || !g.here)) lead(hit[0], g); else lead({ item: '' }, { at: 'dev', fold: 'wait', box: 'dfF_wait' });
   });
+  window.dfWaitOne = (k) => { const same = waits().filter((w) => w.kind === k); return same.length === 1 ? String(same[0].item || '') : ''; }; // 這一種只有一件時是哪一項:和「去看」帶到的同一件
   window.dfKind = (k) => (own(W, 'k_' + k) ? W['k_' + k] : ''); // 等你的那幾種:dev-flow-seats.js 用同一組字
 
   // ── 收著時標題旁的一句:幾項、第一項是哪一項;站裡什麼都沒有時說一聲 ──

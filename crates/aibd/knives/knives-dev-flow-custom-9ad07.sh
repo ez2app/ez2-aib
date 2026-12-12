@@ -890,6 +890,10 @@ nt apps/web/dist/dev-flow-testers.js '=> (n ? Object' '=> (n < 0 ? Object'
 nt apps/web/dist/dev-flow.js "r.role === 'tester' && !r.state" "r.role === 'tester' && r.state"
 # DNK47 the tree of the project before is put under this one
 nt apps/web/dist/dev-flow.js '      if (openId !== id) return;' ''
+# DNK48 one that waits for the person does not say for which task
+nt apps/web/dist/dev-flow-seats.js 'one: rank === YOU ? oneOf(r) : null' 'one: null'
+# DNK49 two of a kind are named as the first
+nt apps/web/dist/dev-flow-shell.js "return same.length === 1 ? String" "return same.length ? String"
 # DNK40 one named from the team takes the place of another that tests
 nt apps/web/dist/dev-flow-testers.js 'each(tasks.filter((t) => !t.tester || t.tester.gone),' 'each(tasks,'
 # DNK41 named elsewhere, the open block still says nobody tests

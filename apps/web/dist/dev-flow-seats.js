@@ -72,8 +72,10 @@
   const toReview = (r) => (S.rev === r.seat && Array.isArray(r.reviews.items) ? r.reviews.items.map((id) => [id, (window.dfName && window.dfName(id)) || '']) : null);
   const brandOf = (r) => (r.brand && window.dfHelp ? window.dfHelp.brand(r) : '');
   const cellOf = (r) => (r.cell && window.dfHelp ? window.dfHelp.cell(r.cell) : '');
+  // 等你、AIB 沒說是哪一項的:那一種只有一件就寫那一項(aeb5c ede5d241e L3)
+  const oneOf = (r) => { const id = r.why && !r.item && window.dfWaitOne ? window.dfWaitOne(r.why) : '', name = id && window.dfName ? window.dfName(id) : ''; return name ? [id, name] : null; };
   function lines() {
-    const all = S.got.map((r) => { const [rank, main] = mainOf(r); return { r, rank, main, more: moreOf(r, main), n: reviewsOf(r), open: reviewsOf(r) ? toReview(r) : null, name: nameOf(r.seat), brand: brandOf(r), cell: cellOf(r), time: timeOf(r) }; });
+    const all = S.got.map((r) => { const [rank, main] = mainOf(r); return { r, rank, main, one: rank === YOU ? oneOf(r) : null, more: moreOf(r, main), n: reviewsOf(r), open: reviewsOf(r) ? toReview(r) : null, name: nameOf(r.seat), brand: brandOf(r), cell: cellOf(r), time: timeOf(r) }; });
     return [YOU, WORK, STOP, TURN, WAIT, NONE].flatMap((k) => all.filter((x) => x.rank === k)); // 同一類照 AIB 給的順序
   }
   function rowOf(x) {
@@ -89,6 +91,7 @@
     }
     for (const t of x.more) is.appendChild(el('span', 'dfst', t));
     if (r.item) what.appendChild(btn(String(r.item_name || ''), 'dfseo', () => tell('dfw:open-card', { id: r.item }))); // 這顆鈕鋪滿整列:點哪裡都是開卡片
+    else if (x.one) what.appendChild(btn(x.one[1], 'dfseo', () => tell('dfw:open-card', { id: x.one[0] })));
     if (x.cell) what.appendChild(el('span', 'dfst', x.cell));
     if (x.time) what.appendChild(el('span', 'dfat', x.time));
     for (const e of [who, is, what]) li.appendChild(e);
