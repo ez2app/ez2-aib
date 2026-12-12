@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-count knives KC1-KC17 (18992 12-13, DESIGN-knife-count r3 §4): which knives of a file a system runs is
+# aib-xtask knife-count knives KC1-KC20 (18992 12-13, DESIGN-knife-count r3 §4): which knives of a file a system runs is
 # read off the file for the system asked for; what is not read is said, never guessed. Each turns its own test red.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh). Run from the repo root.
 set -eo pipefail
@@ -66,3 +66,11 @@ ka '                None => match through(&ws[body..], &funcs) {' \
    a_function_that_calls_a_knife_function_is_read
 ka '        if found.is_some() {' '        if found.is_some() && funcs.is_empty() {' \
    a_function_that_calls_a_knife_function_is_read
+# KC18 the lines of a quoted word are read as commands; KC19 what stands after the word is not read;
+# KC20 a quote nobody closes is not said
+kh '        quote = left_open(rest);' '        quote = left_open(rest).filter(|_| n > 99);' \
+   the_lines_of_a_quoted_word_are_no_commands
+kh '                quote = None;' '                quote = None; if n > 0 { continue; }' \
+   the_lines_of_a_quoted_word_are_no_commands
+kh '    if !r.ended && quote.is_some() {' '    if !r.ended && quote.is_some() && name.is_empty() {' \
+   the_lines_of_a_quoted_word_are_no_commands

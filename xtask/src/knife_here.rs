@@ -119,6 +119,61 @@ fn rough(t: &str) -> Vec<Head> {
     out
 }
 
+/// A quote that is open: `'`, `$'` or `"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quote {
+    Plain,
+    Ansi,
+    Double,
+}
+
+/// Where the text after the closing quote begins, when `q` is open at the start of `line`.
+fn closed_at(q: Quote, line: &str) -> Option<usize> {
+    let mut all = line.char_indices();
+    while let Some((i, c)) = all.next() {
+        match (q, c) {
+            (Quote::Ansi | Quote::Double, '\\') => {
+                all.next();
+            }
+            (Quote::Plain | Quote::Ansi, '\'') | (Quote::Double, '"') => return Some(i + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The quote still open at the end of `line`, which starts outside one. A comment opens none.
+fn left_open(line: &str) -> Option<Quote> {
+    let mut rest = line;
+    loop {
+        let mut all = rest.char_indices();
+        let mut last = ' ';
+        let (q, at) = loop {
+            let (i, c) = all.next()?;
+            match c {
+                '\\' => {
+                    all.next();
+                }
+                '#' if last.is_whitespace() => return None,
+                '\'' if last == '$' => break (Quote::Ansi, i + 1),
+                '\'' => break (Quote::Plain, i + 1),
+                '"' => break (Quote::Double, i + 1),
+                _ => {}
+            }
+            last = c;
+        };
+        let inside = rest.get(at..)?;
+        match closed_at(q, inside) {
+            Some(end) => rest = inside.get(end..)?,
+            None => return Some(q),
+        }
+        // what stands right after a quote goes on with its word: a `#` there is no comment
+        if let Some(more) = rest.strip_prefix('#') {
+            rest = more;
+        }
+    }
+}
+
 /// Whether every `exit` on the line says a number that is not 0: the file is red then whatever its
 /// count, so the knives after it are not lost without a word.
 fn ends_red(t: &str) -> bool {
@@ -263,13 +318,30 @@ pub fn here(name: &str, text: &str, os: Os) -> Here {
     // the lines that are run, the others empty: the numbers stay
     let mut run = vec![String::new(); text.lines().count()];
     let mut unsure = BTreeSet::new();
+    let mut quote = None;
     for (n, line) in logical_lines(text) {
-        let t = line.trim();
+        // the lines of a word that goes on over them (a small python program) are no commands; what
+        // stands after its quote is
+        let rest = match quote {
+            None => line.as_str(),
+            Some(q) => {
+                if let (true, Some(l)) = (r.now().0, run.get_mut(n - 1)) {
+                    l.clone_from(&line);
+                }
+                let Some(after) = closed_at(q, &line).and_then(|i| line.get(i..)) else {
+                    continue;
+                };
+                quote = None;
+                after
+            }
+        };
+        let t = rest.trim();
         if t.is_empty() || t.starts_with('#') {
             continue;
         }
+        quote = left_open(rest);
         let runs = r.now().0;
-        match r.line(n, &line) {
+        match r.line(n, rest) {
             Err(why) => {
                 out.unread.push(format!("{name}:{n}: {why}"));
                 return out;
@@ -293,6 +365,10 @@ pub fn here(name: &str, text: &str, os: Os) -> Here {
         if r.ended {
             break;
         }
+    }
+    if !r.ended && quote.is_some() {
+        out.unread
+            .push(format!("{name}: the file ends inside a quoted word"));
     }
     if !r.ended && !r.blocks.is_empty() {
         out.unread
@@ -463,6 +539,26 @@ mod tests {
         ] {
             assert_eq!(on_each(lines), [None; 3], "reason: read {lines}");
         }
+    }
+
+    /// A word over more lines (scripts/knives-errorcode.sh has small python programs): its lines
+    /// open no block and end nothing; what comes after it is read again.
+    #[test]
+    fn the_lines_of_a_quoted_word_are_no_commands() {
+        for lines in [
+            "X=$(python3 -I -c '\nif not a or not b:\n    exit 0\nfor x in y' \"$1\")\nk a b c\n",
+            "echo \"one\nif two\nexit 0\"\nk a b c # it's\n",
+            "echo $'it\\'s\nif so'\nk 'a#b' b c\n",
+        ] {
+            assert_eq!(on_each(lines), [Some(1); 3], "reason: text_read {lines}");
+        }
+        // after the closing quote there are commands again, and a quote never closed is said
+        let after = "echo 'one\ntwo'; if [ -n \"$X\" ]; then\nk a b c\nfi\n";
+        assert_eq!(on_each(after), [None; 3], "reason: after_it_not_read");
+        let leaves = "echo 'one\ntwo'; exit 0\nk a b c\n";
+        assert_eq!(on_each(leaves), [Some(0); 3], "reason: exit_after_it");
+        let open = "k a b c\necho 'one\nk a b c\n";
+        assert_eq!(on_each(open), [None; 3], "reason: open_not_said");
     }
 
     /// What ends the file red is no quiet loss of the knives after it.
