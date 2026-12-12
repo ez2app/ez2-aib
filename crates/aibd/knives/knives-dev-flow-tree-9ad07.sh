@@ -270,6 +270,12 @@ kp "CARD.from = document.activeElement; askMove(true);" "CARD.from = document.ac
 python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js 'off.dataset.of = it.id; off.dataset.needs = n.needs;' '' \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# SHK27 the whole of the card's acts is drawn again when somebody's progress moves (18992 12020eb69 M1)
+kp "if (moved && it && ACTS.row" "if (false && it && ACTS.row"
+# SHK28 what is half typed is lost when the tree is drawn again
+kp "inp.value = TYPED.skip;" "inp.value = '';"
+# SHK29 an act that is gone hands the focus to the first one there
+kp "if (!to || to.disabled) return" "if (!to || to.disabled) return all()[0].focus(); if (false) return"
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \

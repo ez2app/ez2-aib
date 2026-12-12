@@ -301,7 +301,7 @@
     if (d.fold && !S.open[d.fold]) setFold(d.fold, true);
     go(String(d.at));
   });
-  // 卡片裡:拆解(要先有、放回、確認怎麼試)與組隊那兩站的動作,關掉卡片帶過去
+  // 卡片裡:拆解(要先有、放回、確認怎麼試)與組隊那兩站的動作,關掉卡片帶過去:拆解停在那一項,組隊那一站沒有一項一列,只到那一塊
   document.addEventListener('dfw:acts', (ev) => {
     const d = ev.detail || {}, bar = el('div', 'dfbtns');
     for (const [at, box] of [['split', 'dfSplitTree'], ['team', 'dfSum']]) bar.appendChild(btn(W['st_' + at], () => {

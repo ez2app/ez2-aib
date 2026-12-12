@@ -719,7 +719,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => 'at ' + String(x),
       own: (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k), cellWord: (c) => 'cell ' + c, RB: { words: {} }, rbWord: (k) => sx.RB.words[k].en,
-      PROG: {}, askMove: (on) => { sx.askIn = on; }, drawTree: () => {}, drawActs: () => { sx.acts = (sx.acts || 0) + 1; }, loadProg: () => { sx.progs = (sx.progs || 0) + 1; },
+      PROG: {}, ui: { lines: '', skip: '' }, trDraw: () => { sx.trees = (sx.trees || 0) + 1; }, askMove: (on) => { sx.askIn = on; }, drawTree: () => {}, drawActs: () => { sx.acts = (sx.acts || 0) + 1; }, loadProg: () => { sx.progs = (sx.progs || 0) + 1; },
       layerWord: (r) => ({ outline: W.lv_outline, major: W.lv_major, minor: W.lv1, task: W.lv2, subtask: W.lv3 }[r.layer] || ''),
       $: (id) => ids[id] || (ids[id] = node()), newKey: () => 'key' + (++sx.keys), openProject: (p) => { sx.opened = p.id; }, loadTree: () => {},
       EV_PROG: ['dev_flow.step.moved', 'dev_flow.ticket.filed'], said: 'approved', ownerAnswer: () => Promise.resolve(sx.said),
@@ -8773,6 +8773,51 @@ const shortcutChecks = (async () => {
   ok(SS.includes("if (CT.att.length + CT.txt.length > ATT_MAX) throw new Error('附件超過 4 個(圖和長文合計),整封沒送;先拿掉幾個');") && !/concat\(tids\)\.slice/.test(SS), 'reason: b42_over_four_blocked');
   ok(SS.includes('CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1;'), 'reason: b42_send_clears_text'); // aeb5c #964 合入:只清這次送出的長文(送出途中再貼的留著)
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
+}
+// 15k-5. 3.3.5 點開的卡片上的動作(18992 12020eb69 M1):別人的進度一動,打到一半的字還在,焦點不跑到別的動作上(合回按了就送)
+{
+  const js = read('apps/web/dist/dev-flow.js'), take = (f) => (js.match(new RegExp('\\n  function ' + f + '\\([\\s\\S]*?\\n  \\}(?=\\n)')) || [''])[0];
+  let focus = null;
+  const mk = (tag) => {
+    const o = { tagName: tag.toUpperCase(), kids: [], attrs: {}, on: {}, value: '', hidden: false, disabled: false, own: '' };
+    o.setAttribute = (k, v) => { o.attrs[k] = v; }; o.getAttribute = (k) => (k in o.attrs ? o.attrs[k] : null); o.addEventListener = (t, f) => { o.on[t] = f; };
+    o.appendChild = (c) => { o.kids.push(c); return c; }; o.focus = () => { focus = o; }; o.setSelectionRange = (a, b) => { o.sel = [a, b]; };
+    Object.defineProperty(o, 'childNodes', { get: () => o.kids });
+    Object.defineProperty(o, 'textContent', { get: () => o.own + o.kids.map((k) => k.textContent).join(''), set: (v) => { o.own = String(v); o.kids = []; } });
+    o.querySelectorAll = () => { const out = []; const go = (n) => { for (const k of n.kids) { if (/^(BUTTON|SELECT|INPUT|TEXTAREA|SUMMARY)$/.test(k.tagName)) out.push(k); go(k); } }; go(o); return out; };
+    return o;
+  };
+  const knob = (t, f) => { const x = mk('button'); x.own = t; x.click = f; return x; };
+  const it = { id: 't', parent: null, ord: 1, level: 3, layer: 'task', tests: [{ n: 1, text: 'a' }, { n: 2, text: 'b' }] }, ids = {}, sent = [];
+  const x = { W: new Proxy({}, { get: (a, k) => String(k) }), ui: { skip: '', lines: '', team: '', accept: '', rules: '' }, TEAM: {}, TR: {}, PROG: { card: 't', got: {}, more: {} }, LAYER: {}, items: () => [it], kids: () => [it], isTask: () => false, own: (o, k) => k in o,
+    brokenDown: () => true, fill: (t) => t, send: (b, f) => { sent.push(b); f(); }, treeSay: () => {}, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
+    CustomEvent: class { constructor(t, o) { this.detail = o.detail; } }, $: (id) => ids[id] || (ids[id] = mk('div')), el: (t, c, s) => { const e = mk(t); if (s !== undefined) e.own = String(s); return e; }, btn: knob,
+    document: { get activeElement() { return focus; }, dispatchEvent: (e) => { e.detail.box.appendChild(knob('GO split')); } } };
+  x.drawTree = () => x.drawActs();
+  vm.createContext(x);
+  vm.runInContext((js.match(/\n  const TYPED = .*/) || [''])[0] + (js.match(/\n  const ACTS = .*/) || [''])[0] + ['itemActs', 'linesBox', 'skipBox', 'drawActs', 'actsRow', 'keepFocus'].map(take).join('') + '\nthis.drawActs = drawActs;', x);
+  const all = () => ids.dfCdActs.querySelectorAll(), by = (t) => all().find((k) => k.textContent === t), box = (t) => all().filter((k) => k.tagName === t), type = (e, v) => { e.value = v; e.on.input(); };
+  x.drawActs(); by('skip').click(); by('tests_btn').click();
+  ok(box('INPUT').length === 3, 'reason: card_boxes_not_open');
+  const why = () => box('INPUT').find((k) => k.placeholder === 'skip_why'), line = () => box('INPUT').filter((k) => k.placeholder !== 'skip_why');
+  type(why(), 'not this month'); type(line()[0], 'a, twice'); type(box('TEXTAREA')[0], 'two new'); all().filter((k) => k.textContent === 'del')[1].click();
+  // 進度變了(drawProg):上面的框是同一個,不是重畫出來的
+  const kept = why(); kept.focus(); x.PROG.more.t = { lit: false }; x.drawActs(true);
+  ok(why() === kept && focus === kept && by('SLIPS'), 'reason: card_redrawn_under_the_person');
+  // 樹變了整塊重畫:字、拿掉的那一條、游標都還在
+  kept.selectionStart = 3; kept.selectionEnd = 5; x.drawActs();
+  ok(why() !== kept && why().value === 'not this month' && line()[0].value === 'a, twice' && box('TEXTAREA')[0].value === 'two new', 'reason: card_typed_words_lost');
+  ok(focus === why() && why().sel.join() === '3,5', 'reason: card_caret_lost');
+  by('save').click(); ok(JSON.stringify(sent[0].tests) === JSON.stringify([{ n: 1, text: 'a, twice' }, { text: 'two new' }]), 'reason: card_sends_another_than_shown ' + JSON.stringify(sent[0].tests));
+  // 焦點在「拆解」時合回亮起:還在「拆解」;在「看單子」時多了一顆合回:還在「看單子」
+  by('GO split').focus(); x.PROG.more.t = { lit: true }; x.drawActs(true); ok(by('MERGE') && focus.textContent === 'GO split', 'reason: card_focus_on_another_act');
+  by('SLIPS').focus(); x.PROG.more.t = { lit: false }; x.drawActs(true); ok(focus === by('SLIPS'), 'reason: card_focus_on_another_act');
+  x.PROG.more.t = { lit: true }; x.drawActs(); ok(focus === by('SLIPS'), 'reason: card_focus_on_another_act');
+  // 那一顆不在了:放「關閉」,不放到別的動作
+  by('MERGE').focus(); x.PROG.more.t = { lit: false }; x.drawActs(true); ok(focus === ids.dfCardClose, 'reason: card_focus_on_another_act');
+  // 重新打開那一塊:從頭
+  by('skip').click(); ok(why().value === '', 'reason: card_old_words_back');
+  ok(js.includes("    if (PROG.card) drawActs(true);\n  }\n  async function loadProg() {"), 'reason: card_redrawn_under_the_person');
 }
 // 15e. 乙段 5.1.1–5.1.3 拆解(dev-flow-split.js,做法 r3;R15、R16、R22、R23、R24):名稱、原因、怎麼試只走 textContent;不輪詢,
 //      只在 dev_flow.breakdown.made / dev_flow.draft.locked 事件與回到前景時重讀;移動帶 tree_rev、只在同一個上層;拖曳只亮同一層;

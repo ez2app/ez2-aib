@@ -617,19 +617,24 @@
     return sel;
   }
 
+  // 打到一半的字放這裡:別人的進度一動、樹一變就重畫,字要還在(18992 12020eb69 M1);打開那一塊時從頭
+  const TYPED = { skip: '', text: {}, gone: {}, more: '' };
   function linesBox(it) {
     const box = el('div', 'dflines');
     const rows = [];
     for (const l of Array.isArray(it.tests) ? it.tests : []) {
       const r = el('div', 'dfln');
       r.appendChild(el('span', 'dfno', fill(W.line_no, { n: Number(l.n) })));
-      const inp = el('input', 'dfin'); inp.type = 'text'; inp.value = String(l.text || ''); inp.setAttribute('aria-label', fill(W.line_no, { n: Number(l.n) }));
+      const inp = el('input', 'dfin'); inp.type = 'text'; inp.value = own(TYPED.text, l.n) ? TYPED.text[l.n] : String(l.text || ''); inp.setAttribute('aria-label', fill(W.line_no, { n: Number(l.n) }));
+      inp.addEventListener('input', () => { TYPED.text[l.n] = inp.value; });
+      r.hidden = TYPED.gone[l.n] === true;
       r.appendChild(inp);
-      r.appendChild(btn(W.del, () => { r.hidden = true; }));
+      r.appendChild(btn(W.del, () => { TYPED.gone[l.n] = true; r.hidden = true; }));
       rows.push({ n: Number(l.n), inp, r });
       box.appendChild(r);
     }
-    const more = el('textarea', 'dfin dfta'); more.placeholder = W.new_lines; more.rows = 2;
+    const more = el('textarea', 'dfin dfta'); more.placeholder = W.new_lines; more.rows = 2; more.value = TYPED.more;
+    more.addEventListener('input', () => { TYPED.more = more.value; });
     box.appendChild(more);
     box.appendChild(btn(W.save, () => {
       // 留下的條帶原來的條號(改字不改號);拿掉的不送(AIB 留空號);新的不帶條號(AIB 給下一個沒用過的號)
@@ -643,7 +648,8 @@
 
   function skipBox(it) {
     const f = el('div', 'dfln');
-    const inp = el('input', 'dfin'); inp.type = 'text'; inp.placeholder = W.skip_why; inp.setAttribute('aria-label', W.skip_why);
+    const inp = el('input', 'dfin'); inp.type = 'text'; inp.placeholder = W.skip_why; inp.setAttribute('aria-label', W.skip_why); inp.value = TYPED.skip;
+    inp.addEventListener('input', () => { TYPED.skip = inp.value; });
     f.appendChild(inp);
     f.appendChild(btn(W.skip_go, () => {
       const why = inp.value.trim();
@@ -684,8 +690,8 @@
     if (!brokenDown()) bar.appendChild(moveSelect(it)); // 拆解過的樹只在同一個上層裡換順序
     if (typeof it.follows === 'string') bar.appendChild(assignSelect(it));
     const n = Array.isArray(it.tests) ? it.tests.length : 0;
-    bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; drawTree(); }));
-    if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; drawTree(); }));
+    bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; Object.assign(TYPED, { text: {}, gone: {}, more: '' }); drawTree(); }));
+    if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; TYPED.skip = ''; drawTree(); }));
     if (!card && own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
     if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
     if (!it.skip_at && n) bar.appendChild(btn(W.a_btn, () => { ui.accept = ui.accept === it.id ? '' : it.id; if (ui.accept) accOpen(it); drawTree(); }));
@@ -766,21 +772,39 @@
     drawHere();
     if (PROG.card) drawActs();
   }
-  // 點開的卡片:這一項的動作,合回、單子、等磁碟也在;重畫後焦點回到同一顆
-  function drawActs() {
-    const box = $('dfCdActs'), it = items().find((i) => i.id === PROG.card), knobs = () => Array.from(box.querySelectorAll('button, select, input, textarea, summary'));
-    const at = knobs().indexOf(document.activeElement);
-    box.textContent = ''; box.hidden = !it;
-    if (!it) return;
-    box.appendChild(el('h3', '', W.cd_acts));
-    const same = kids(it.parent);
-    itemActs(box, it, same.findIndex((i) => i.id === it.id), same.length, true);
-    const p = PROG.got[it.id], row = el('div', 'dfbtns dfcdrv');
+  // 點開的卡片:這一項的動作,合回、單子、等磁碟也在。進度變了只重畫後面這一列(row),上面打到一半的字和焦點不動
+  const ACTS = { item: '', row: null };
+  function drawActs(moved) {
+    const box = $('dfCdActs'), it = items().find((i) => i.id === PROG.card), same = it ? kids(it.parent) : [];
+    if (moved && it && ACTS.row && ACTS.item === it.id) return keepFocus(ACTS.row, () => actsRow(it));
+    keepFocus(box, () => {
+      box.textContent = ''; box.hidden = !it; ACTS.row = null;
+      if (!it) return;
+      box.appendChild(el('h3', '', W.cd_acts));
+      itemActs(box, it, same.findIndex((i) => i.id === it.id), same.length, true);
+      ACTS.item = it.id; ACTS.row = el('div', 'dfbtns dfcdrv'); box.appendChild(ACTS.row);
+      actsRow(it);
+      document.dispatchEvent(new CustomEvent('dfw:acts', { detail: { box, item: it.id } })); // 拆解、組隊那兩站的動作:外框放帶過去的鈕
+    });
+  }
+  function actsRow(it) {
+    const p = PROG.got[it.id], row = ACTS.row;
+    row.textContent = '';
     if (p && p.resource && typeof p.resource === 'object') resRow(row, it, p.resource);
     if (PROG.more[it.id]) reviewRow(row, it, PROG.more[it.id]);
-    if (row.childNodes.length) box.appendChild(row);
-    document.dispatchEvent(new CustomEvent('dfw:acts', { detail: { box, item: it.id } })); // 拆解、組隊那兩站的動作:外框放帶過去的鈕
-    if (at >= 0) (knobs()[at] || $('dfCardClose')).focus();
+    row.hidden = !row.childNodes.length;
+  }
+  // 重畫後焦點回到同名的那一顆;不在了、不能按、同名的多一顆或少一顆,就放「關閉」,不放到別的動作上
+  function keepFocus(box, redraw) {
+    const name = (x) => [x.tagName, x.getAttribute('aria-label') || x.placeholder || (x.tagName === 'SELECT' ? '' : x.textContent)].join(' ');
+    const now = document.activeElement, all = () => Array.from(box.querySelectorAll('button, select, input, textarea, summary'));
+    const had = all().includes(now), key = had ? name(now) : '', was = all().filter((x) => name(x) === key), caret = had && typeof now.selectionStart === 'number' ? [now.selectionStart, now.selectionEnd] : null;
+    redraw();
+    if (!had) return;
+    const like = all().filter((x) => name(x) === key), to = like.length === was.length ? like[was.indexOf(now)] : null;
+    if (!to || to.disabled) return $('dfCardClose').focus();
+    to.focus();
+    if (caret) to.setSelectionRange(caret[0], caret[1]);
   }
   // 卡片開著時,要你回答的確認(dfAsk)搬進卡片,關了搬回去:不問在卡片後面
   function askMove(inCard) { const a = $('dfAsk'), to = $(inCard ? 'dfCdActs' : 'dfTreeMsg'); to.parentNode.insertBefore(a, to); }
@@ -1115,7 +1139,7 @@
     rows.textContent = '';
     for (const it of list) rows.appendChild(progRow(it, PROG.got[it.id], PROG.bad[it.id]));
     $('dfProgEmpty').hidden = list.length > 0;
-    if (PROG.card) drawActs();
+    if (PROG.card) drawActs(true);
   }
   async function loadProg() {
     if (document.hidden || !openId) return; // 藏起來不讀不畫:回到前景那一下會讀
@@ -2566,6 +2590,7 @@
     if (CARD.id) askMove(false);
     CARD.id = ''; CARD.from = null; PROG.card = '';
     $('dfCard').hidden = true;
+    if (ui.lines || ui.skip) trDraw(); // 樹上也開著同一塊:字跟卡片裡打的一樣
     document.dispatchEvent(new CustomEvent('dfw:card-close'));
     if (from && from.isConnected) from.focus(); // 樹重畫過、那一顆不在了就不動
   }
