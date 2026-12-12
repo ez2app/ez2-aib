@@ -593,7 +593,10 @@ mod tests {
     fn the_repo_knives_each_have_a_step() {
         // the one such script until 11-16 was scripts/knives-presence.sh (519d0: wire it, do not
         // delete; it moved to crates/aib-sys/knives/); a script added here needs the same call
-        const RUN_BY_NO_STEP: &[&str] = &[];
+        // the one below walks the page in a real browser, which no runner has: its header says
+        // job=mac-by-hand, and a receipt from a Mac comes with the change
+        const RUN_BY_NO_STEP: &[&str] =
+            &["crates/aib-accept/knives/knives-by-hand-devflow-walk.sh"];
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let (_, knives, _) = knife_anchors::collect(&root);
         let mut stepless: Vec<&str> = knives

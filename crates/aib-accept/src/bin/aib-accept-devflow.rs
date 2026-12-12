@@ -780,6 +780,20 @@ fn check(r: &mut Receipt, step: &str, said: Said, secrets: &[String]) -> bool {
     r.check(step, said.map(clean).map_err(clean))
 }
 
+/// The file of what the browser said of itself, which stays with the work folder: one with a
+/// credential in it is taken away, and what it says is not told (afb95 REVIEW 77105d0d9 L1).
+fn own_words(file: &Path, secrets: &[String]) -> Said {
+    let all = std::fs::read(file).map_err(|e| format!("not read: {e}"))?;
+    let text = String::from_utf8_lossy(&all);
+    if without(&text, secrets) == text {
+        return Ok(format!("{} bytes, none", all.len()));
+    }
+    match std::fs::remove_file(file) {
+        Ok(()) => Err("there was one; the file is taken away".into()),
+        Err(e) => Err(format!("there is one, and the file stays: {e}")),
+    }
+}
+
 /// What the page's own acts make before it opens: the project on the fast rulebook, an item and
 /// two tasks, the seat on task one and its claim. Task one is being worked when this is through.
 fn prepare(d: &Aibd, tree: &Path) -> Result<(String, Made), String> {
@@ -921,7 +935,8 @@ fn walk(a: &Args, work: &Path, d: &mut Aibd, tree: &Path, r: &mut Receipt) -> Re
         "sessionStorage.setItem('aib.page_credential', {}); 1",
         json!(cred)
     );
-    b.ask(&key).map_err(|e| without(&e, &secrets))?;
+    let given = b.ask(&key).map(|_| "in this tab only".into());
+    let given = check(r, "the page has its credential", given, &secrets);
     let mut k = Walk {
         d,
         b: &mut b,
@@ -935,14 +950,18 @@ fn walk(a: &Args, work: &Path, d: &mut Aibd, tree: &Path, r: &mut Receipt) -> Re
         failed_at: BTreeSet::new(),
         icons: 0,
     };
-    if let Err(e) = steps(&mut k, r) {
-        r.note("walk", without(&e, &secrets));
+    if given {
+        if let Err(e) = steps(&mut k, r) {
+            r.note("walk", without(&e, &secrets));
+        }
+        k.b9(r);
     }
-    k.b9(r);
     let away = b
         .close()
         .map(|()| "closed, its port shut, its profile gone".into());
     check(r, "the browser put away", away, &secrets);
+    let words = own_words(&work.join("browser.err"), &secrets);
+    check(r, "no credential in the browser's own words", words, &secrets);
     let left = d.call("GET", "/api/v1/sessions", None, 30)?;
     let none = left.json["sessions"].as_array().map(Vec::len);
     let none = same("sessions", &json!(0), &json!(none)).map(|()| "0".into());
@@ -1073,6 +1092,22 @@ mod tests {
         assert_eq!(path, "/api/v1/dev-flow/items/{id}/card");
         assert_eq!(plain_ids("/dev-flow.html"), "/dev-flow.html");
         assert_eq!(plain_ids("/a/dfi_short"), "/a/dfi_short");
+    }
+
+    // AW8 a credential in what the browser said of itself is red, its file goes, its words are not
+    // told; a file not read is red too
+    #[test]
+    fn a_credential_in_the_browsers_own_words_is_red() {
+        let name = format!("walk-err-{}", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        let secrets = ["pear-1".to_owned()];
+        assert!(own_words(&file, &secrets).is_err(), "reason: not_read");
+        std::fs::write(&file, b"all is well \xff").unwrap();
+        assert!(own_words(&file, &secrets).is_ok(), "reason: none_there");
+        std::fs::write(&file, b"\xff said pear-1 here").unwrap();
+        let said = own_words(&file, &secrets).expect_err("reason: let_by");
+        assert!(!said.contains("pear"), "reason: told {said}");
+        assert!(!file.exists(), "reason: file_stays");
     }
 
     // AW7 the browser's own ask for an icon is let by, and nothing that only looks like it

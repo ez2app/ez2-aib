@@ -48,3 +48,6 @@ aw '        .any(|s| s["cell"] == cell && s["since"].is_object());' \
 # AWK3 any 404 let by as the browser's own ask
 aw '        && a.url.strip_prefix(origin) == Some("/favicon.ico")' \
    '        && a.url.starts_with(origin) // knife' only_the_browsers_own_icon_is_let_by
+# AWK4 a credential in the browser's own words let by
+aw '    if without(&text, secrets) == text {' '    if without(&text, secrets) == text || true { // knife' \
+   a_credential_in_the_browsers_own_words_is_red

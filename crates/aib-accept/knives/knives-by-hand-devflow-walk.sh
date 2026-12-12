@@ -33,8 +33,8 @@ wk WWK1 'reason: TYPED.skip.trim() };' 'reason: TYPED.skip.trim(), running_ok: t
 # WWK2 加回來 sends nothing
 wk WWK2 "send({ type: 'dev_flow_item_undefer', item: it.id, tree_rev: tree.tree_rev })" "treeSay('')" B5_brought_back
 # WWK3 something nobody sees lies over the page
-wk WWK3 '  const $ = (id) => document.getElementById(id);' \
-   "  const \$ = (id) => document.getElementById(id); { const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:99999'; document.body.appendChild(o); }" \
+wk WWK3 "  const STATION = { draft: 'st_draft' };" \
+   "  const STATION = { draft: 'st_draft' }; { const o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:99999'; document.body.appendChild(o); }" \
    B1_into_the_project_from_the_list
 # WWK4 the page writes its credential to the console
 wk WWK4 '    const t = token();' '    const t = token(); console.log(t);' B9_the_credential_in_a_line_of_the_page
