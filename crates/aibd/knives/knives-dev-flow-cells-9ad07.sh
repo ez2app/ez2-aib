@@ -126,6 +126,18 @@ kv "if (f) { f.scrollIntoView({ block: 'start' });" "if (f && !d.go) { f.scrollI
 # CLK27 a review takes a number of the flow
 km 'if (!rbReview(c)) no += 1;' 'no += 1;'
 # CLK28 what is being typed is lost when the same version is read again
-km "if (RB.seen !== RB.id + ':' + rbBase()) RB.edit = null;" 'RB.edit = null;'
+km "if (RB.seen !== RB.id + ':' + rbBase()) {" 'if (RB.seen) {'
 # CLK29 what the AI reads is read while folded
 km 'if (RB.wordOpen && k && RB.v && RB.preview[k] === undefined)' 'if (k && RB.v && RB.preview[k] === undefined)'
+# CLK33 the cell being typed in, pressed again, loses what was typed
+km 'if (key !== RB.open) { rbKeep(); RB.open = key; }' 'RB.edit = null; RB.open = key;'
+# CLK34 another cell looked at, what was typed in the first is gone
+km 'if (RB.edit) RB.kept[RB.open] = RB.edit; RB.edit = null;' 'RB.edit = null;'
+# CLK35 what was typed is dropped with nothing said
+km 'if (lost) rbSay(W.rb_lost); }' 'if (lost) rbSay(W.rb_back); }'
+# CLK36 it says so with nothing typed
+km 'const lost = rbTyped(); RB.edit = null;' 'const lost = true; RB.edit = null;'
+# CLK37 one press reads the words twice
+km 'if (!openId || RB.reading[one]) return;' 'if (!openId) return;'
+# CLK38 words of the version before are shown for this one
+km 'if (now() !== at) return;' 'if (!at) return;'

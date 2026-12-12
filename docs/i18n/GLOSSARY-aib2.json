@@ -12923,6 +12923,28 @@
       "scope_note": "流程規章頁六大塊(2.1.4 做法 r3 乙)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js(rb_* 同字) 同字"
     },
     {
+      "key": "ui.devflow.rulelist.lost",
+      "zh-TW": "規章換成新的一版了,還沒存的字沒有留下,請再打一次。",
+      "en": "The rulebook has a new version now. What you had not saved is gone; please type it again.",
+      "ja": "規則が新しい版になりました。保存していなかった文字は残っていません。もう一度入力してください。",
+      "ko": "규칙이 새 판으로 바뀌었습니다. 저장하지 않은 글은 남지 않았습니다. 다시 입력하세요.",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "流程規章頁六大塊(2.1.4 做法 r3 乙;aeb5c、18992 17aae63e4 L1 L3)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js(rb_* 同字) 同字"
+    },
+    {
+      "key": "ui.devflow.rulelist.both",
+      "zh-TW": "要做的事和要守的規章會一起存",
+      "en": "What to do and the rules are saved together",
+      "ja": "やることと守る規則は一緒に保存されます",
+      "ko": "할 일과 지킬 규칙은 함께 저장됩니다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "流程規章頁六大塊(2.1.4 做法 r3 乙;aeb5c、18992 17aae63e4 L1 L3)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js(rb_* 同字) 同字"
+    },
+    {
       "key": "ui.devflow.rulelist.n_reviews",
       "zh-TW": "審查 {n} 格",
       "en": "Reviews: {n}",

@@ -71,7 +71,7 @@
     p.hidden = !text;
     if (p.dataset.said === text) return;
     p.dataset.said = text; p.textContent = text;
-    if (text === W.bad) { const b = el('button', 'k', W.again); b.type = 'button'; b.addEventListener('click', load); p.appendChild(b); }
+    if (text === W.bad) { const b = el('button', 'k', W.again); b.type = 'button'; b.addEventListener('click', () => { p.tabIndex = -1; p.focus({ preventScroll: true }); load(); }); p.appendChild(b); } // 鈕會換掉:焦點留在這一句
   }
   function marks(v) { // 填進 dev-flow.js 畫好的那幾格,不重畫:打到一半的字、拖到一半的格都不動
     const b = v && bookOf(v.id), m = v ? tasksOf(v.id) : 0;

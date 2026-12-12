@@ -1028,8 +1028,15 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       card('code').on(); ok(card('code').attrs['aria-pressed'] === 'true' && !texts(TD).includes('look at 443') && all(CE).filter((x) => x.textContent === fill(W.rb_below, { n: 0, m: 0 })).length === 1, 'reason: rules_cell_not_shown');
       all(D('dfRbRules')).find((x) => x.textContent === W.rb_add_rule).on(); const inp = all(D('dfRbRules')).find((x) => x.tag === 'input'); inp.value = 'half'; inp.on();
       await ry.loadRb(); ok(all(D('dfRbRules')).includes(inp) && ry.RB.edit && ry.RB.edit.rules[0].text === 'half', 'reason: rules_typing_lost_when_read_again');
-      gen.version.version = 4; await ry.loadRb(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input'), 'reason: rules_old_words_over_a_new_version');
+      card('code').on(); ok(all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half'), 'reason: rules_typing_lost_on_the_same_cell');
+      card('plan').on(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half'), 'reason: rules_typing_in_another_cell');
+      card('code').on(); ok(all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half') && D('dfRbMsg').textContent !== W.rb_lost, 'reason: rules_typing_lost_on_the_way_back');
+      gen.version.version = 4; await ry.loadRb(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half') && D('dfRbMsg').textContent === W.rb_lost, 'reason: rules_old_words_over_a_new_version');
+      ry.rbSay(''); gen.version.version = 5; await ry.loadRb(); ok(D('dfRbMsg').textContent === '', 'reason: rules_says_lost_with_nothing_typed');
       ok(!ry.gets.some((u) => u.includes('/prompt')), 'reason: rules_words_read_while_folded');
+      // 一格同時只讀一次;存了新的一版以後才回來的舊字不畫
+      const pr = () => ry.gets.filter((u) => u.includes('/prompt')).length; ry.RB.wordOpen = true; card('plan').on(); ry.rbWordRead(); ok(pr() === 1, 'reason: rules_words_read_twice ' + pr()); await tick();
+      ry.RB.preview = {}; ry.RB.previewBad = {}; ry.rbWordRead(); ry.RB.turn += 1; await tick(); ok(ry.RB.preview.plan === undefined && !ry.RB.previewBad.plan, 'reason: rules_words_of_another_version'); ry.RB.wordOpen = false;
       // 「點開看」和「這個專案改用」是兩顆鈕;現在用的、正在看的不給鈕
       ry.calls = []; ry.replies = [dry(0, [], '')]; const uses = all(D('dfRbTable')).filter((x) => x.tag === 'button' && x.textContent === W.rb_use);
       ok(uses.length === 2 && texts(D('dfRbTable')).includes(W.rb_in_use) && all(D('dfRbTable')).filter((x) => x.textContent === W.rb_show).length === 2, 'reason: rules_list_buttons');
@@ -10026,7 +10033,7 @@ const shortcutChecks = (async () => {
   const rTerms = allTerms.filter((t) => t.key.startsWith('ui.devflow.rulepage.')), lTerms = allTerms.filter((t) => t.key.startsWith('ui.devflow.rulelist.'));
   ok(rTerms.length === Object.keys(RW).length && rTerms.every((t) => langs.every((l) => RL[l][t.key.slice(20)] === t[l])), 'reason: rules_glossary_differs');
   const mx = {}; vm.createContext(mx); vm.runInContext((main.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', mx);
-  ok(lTerms.length === 10 && lTerms.every((t) => langs.every((l) => mx.W_ALL[l]['rb_' + t.key.slice(20)] === t[l])), 'reason: rules_list_glossary_differs');
+  ok(lTerms.length === 12 && lTerms.every((t) => langs.every((l) => mx.W_ALL[l]['rb_' + t.key.slice(20)] === t[l])), 'reason: rules_list_glossary_differs');
   const RB6 = ['rb_pick', 'rb_flow', 'rb_todo', 'rb_rule', 'rb_who', 'rb_word', 'rb_time', 'rb_more'];
   ok(doc.byId.dfRb.childNodes.map((f) => f.dataset.fold).join() === RB6.join() && doc.byId.dfT_rb_who.parentNode.parentNode.parentNode.hidden, 'reason: rules_blocks_not_in_order');
   ok(/#dfCells\{grid-template-columns:repeat\(2,/.test(css) && /#dfCells \.dfdown\{display:none\}/.test(css) && /#dfCells \.dfdown\{display:block/.test(css) && /#dfRbTime \.dfwide\{display:none\}/.test(css), 'reason: rules_narrow_not_laid_out');
