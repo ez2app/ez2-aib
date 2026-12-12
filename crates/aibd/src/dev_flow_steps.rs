@@ -152,6 +152,21 @@ pub trait Call: Send + Sync {
     /// The seat the note under `key` went to, once it went (18992 31t r1 L1); not sent, or not
     /// read: none.
     fn sent_to(&self, key: &str) -> Option<String>;
+    /// The note sent before this comes back, for a caller that keeps whether it went (2.4.5 B);
+    /// `Err` why not. Never called on an async thread.
+    fn send_now(&self, seat: &str, text: &str, key: &str) -> Result<(), &'static str> {
+        self.note(seat, text, key);
+        Ok(())
+    }
+    /// Whether the seat may be told to work the flow now: the plugin on, the seat there and of a
+    /// mode that may. None: not read.
+    fn may(&self, _seat: &str) -> Option<bool> {
+        Some(true)
+    }
+    /// `job` run off this thread; a stand-in runs it here.
+    fn later(&self, job: Box<dyn FnOnce() + Send>) {
+        job();
+    }
 }
 
 /// [`crate::seat_send::flow_send`] on aibd's runtime.
@@ -189,6 +204,27 @@ impl Call for AibdCall {
                 None
             }
         }
+    }
+
+    fn send_now(&self, seat: &str, text: &str, key: &str) -> Result<(), &'static str> {
+        let sent = crate::seat_send::flow_send(&self.st, seat, text, key);
+        self.rt.block_on(sent).map(drop)
+    }
+
+    fn may(&self, seat: &str) -> Option<bool> {
+        if !crate::dev_flow::plugin_on() {
+            return Some(false);
+        }
+        let here = match self.st.store.seat(seat) {
+            Ok(s) => s.is_some_and(|s| s.state != aib_store::ARCHIVED),
+            Err(_) => return None,
+        };
+        let mode = self.st.store.seat_meta(seat).ok()?.and_then(|m| m.mode);
+        Some(here && crate::dev_flow_read::flow_mode_may(mode.as_deref()))
+    }
+
+    fn later(&self, job: Box<dyn FnOnce() + Send>) {
+        self.rt.spawn_blocking(job);
     }
 }
 

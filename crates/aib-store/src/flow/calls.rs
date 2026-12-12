@@ -313,6 +313,20 @@ impl FlowDb {
         .optional()?)
     }
 
+    /// Every seat named in a role of an item now.
+    pub fn seats_named(&self) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT DISTINCT r.seat FROM item_roles r
+             WHERE r.active = 1
+               AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
+                              WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+             ORDER BY 1",
+        )?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// Every seat with a call on.
     pub fn seats_called(&self) -> Result<Vec<String>> {
         let c = self.read()?;

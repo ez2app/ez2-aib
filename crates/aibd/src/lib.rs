@@ -40,6 +40,7 @@ pub mod dev_flow_board;
 pub mod dev_flow_clean;
 pub mod dev_flow_council;
 pub mod dev_flow_custom;
+pub mod dev_flow_desk;
 pub mod dev_flow_four;
 pub mod dev_flow_graph;
 pub mod dev_flow_lookback;
