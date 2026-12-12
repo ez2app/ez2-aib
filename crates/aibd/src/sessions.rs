@@ -642,6 +642,14 @@ fn agy_gate(
     cwd: Option<&std::path::Path>,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> Result<(), String> {
+    let here = cwd
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let folder = || crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"));
+    // first too: agy is asked below in this folder, and one the system cleared away is made
+    // again here (afb95 REVIEW-agy b7f1f68767 L1)
+    folder()?;
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::agy_version_ok(&printed) {
         let said: String = printed
@@ -662,10 +670,6 @@ fn agy_gate(
     }
     let root = crate::agy_wire::agy_root(env)
         .ok_or_else(|| "agy's home folder is not known (agy_hooks)".to_owned())?;
-    let here = cwd
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_default();
     crate::agy_wire::no_hooks(&root, &here).map_err(|why| format!("{why} (agy_hooks)"))?;
     let mcp = probe_listed(real, &["mcp", "list"].map(String::from), cwd, env);
     crate::agy_wire::no_mcp(&mcp).map_err(|why| format!("{why} (agy_mcp)"))?;
@@ -678,7 +682,7 @@ fn agy_gate(
     crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))?;
     // last, right before the program starts: the empty folder, never the project (afb95
     // REVIEW-agy-1529-empty-folder)
-    crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"))
+    folder()
 }
 
 /// [`agy_gate`] on one turn's words, with the environment that turn starts with, in the
@@ -4107,7 +4111,7 @@ mod tests {
             "#!/bin/sh\ncase \"$1\" in --version) echo {};; mcp) echo 'No MCP servers configured.';; plugin) echo '[]';; esac\n",
             aib_seatopen::AGY_MEASURED
         );
-        std::fs::write(&bin, script).unwrap();
+        std::fs::write(&bin, &script).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut argv =
             aib_seatopen::pipe_argv("agy", "safe", None, "0f1e2d3c-4b5a-4968-8776-655443322110")
@@ -4132,6 +4136,10 @@ mod tests {
         let turn = |cwd: &std::path::Path| turn_with(cwd, &[]);
         let own = crate::agy_folder::make(d.path(), &crate::agy_folder::places(d.path())).unwrap();
         turn(&own).expect("reason: empty_folder_refused");
+        // the system cleared it away between two turns: made again, not a seat that cannot go on
+        std::fs::remove_dir(&own).unwrap();
+        turn(&own).expect("reason: cleared_folder_stuck");
+        assert!(own.is_dir(), "reason: folder_not_made_again");
         // the second turn, with the conversation agy named; no other word that picks one
         turn_with(
             &own,
@@ -4155,6 +4163,20 @@ mod tests {
             e.ends_with("(agy_folder)"),
             "reason: turn_ran_in_full_folder {e}"
         );
+        std::fs::remove_file(own.join("left")).unwrap();
+        // what it leaves there while it is asked is found before the turn; and it is not asked
+        // anything in a folder that is not its own
+        std::fs::write(
+            &bin,
+            script.replacen("#!/bin/sh\n", "#!/bin/sh\n: > asked\n", 1),
+        )
+        .unwrap();
+        let e = turn(&own).unwrap_err();
+        assert!(e.ends_with("(agy_folder)"), "reason: left_unseen {e}");
+        assert!(own.join("asked").exists(), "agy was asked in its folder");
+        let e = turn(&project).unwrap_err();
+        assert!(e.ends_with("(agy_folder)"), "{e}");
+        assert!(!project.join("asked").exists(), "reason: asked_in_project");
     }
 
     /// 08de5 11-25, ebab8 q_cd554b24 condition 1 for copilot: checked at the gate, not only

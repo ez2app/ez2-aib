@@ -18,9 +18,9 @@ use crate::platform::session::{
     StopStatus,
 };
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -56,9 +56,9 @@ pub trait Brand: Send + 'static {
     fn stdin_text(&self, prompt: &str) -> String {
         prompt.to_owned()
     }
-    /// The turn must end now (asked after each output line): its tree is stopped and the rest
-    /// of its output dropped (3e53b REVIEW-agy bf196d8e M1: agy's first event is not a
-    /// `strict` init, so its tools may run unasked).
+    /// The turn must end now (asked after each output line, before what that line became is
+    /// written): its tree is stopped and the rest of its output dropped (3e53b REVIEW-agy
+    /// bf196d8e M1: agy's first event is not a `strict` init, so its tools may run unasked).
     fn stop_turn(&self) -> bool {
         false
     }
@@ -187,20 +187,25 @@ struct State {
     stopping: AtomicBool,
     /// The turn running now, as aibd's spawn returned it.
     active: Mutex<Option<Box<dyn Running>>>,
+    /// Which turn `active` is or was last; read and changed under its lock ([`stop_active`]).
+    turn: AtomicU64,
     /// A finished turn's stop that was not clean: the session's stop reports it.
     left: Mutex<Option<Stop>>,
     /// The seat's own folder ([`Turns::own_dir`]): removed at the session's stop too, since
     /// the turn thread waits on input and a stop does not end that wait (seat_copilot_home).
     own_dir: Option<PathBuf>,
-    /// A turn's stop left something of its tree running: what it may still write is not
-    /// cleared after it ([`Brand::clear_after_turn`]).
+    /// A turn's stop left something of its tree running, or could not say it did not: what it
+    /// may still write is not cleared after it ([`Brand::clear_after_turn`]), nor after any
+    /// later turn of the seat, since nobody looks again whether it ended.
     alive: AtomicBool,
 }
 
 impl State {
-    /// Keep what a turn's stop said: whether its tree is gone.
+    /// Keep what a turn's stop said: whether its tree is gone. The same question as for giving
+    /// back a session's place: a reason not known to mean gone (`stop_failed`) is not gone
+    /// (afb95 REVIEW-agy b7f1f68767 L2).
     fn stopped(&self, s: &Stop) {
-        if matches!(s.status, StopStatus::TreeNotClean) || !s.survivors.is_empty() {
+        if !s.releases_slot() {
             self.alive.store(true, Ordering::SeqCst);
         }
     }
@@ -471,6 +476,11 @@ struct TimeLimit {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+/// The most of a turn's output that waits here for its reader, in bytes; also the longest one
+/// line may be. A program that writes more than that while nobody reads is stopped (aeb5c
+/// REVIEW-agy b7f1f68767 L3).
+const OUT_WAITS_MAX: usize = 32 * 1024 * 1024;
+
 /// What a turn's output says to the turn.
 enum Msg {
     /// One line of stdout.
@@ -479,15 +489,22 @@ enum Msg {
     Closed,
     /// The line after the last one named this tool, which is on no list: the turn is stopped.
     Unlisted(String),
+    /// What came after the last line could not be looked at, for this reason: the turn is stopped.
+    Unread(&'static str),
     /// The time limit stopped the turn.
     Late,
 }
 
-/// Stop the turn's tree and keep what that said. The lock on `active` is held until both are
+/// Stop turn `turn`'s tree and keep what that said. The lock on `active` is held until both are
 /// done (aeb5c REVIEW-agy-1529 M1): a session stop that comes meanwhile waits, and then finds
-/// the report; with the lock let go before the stop it found nothing and answered clean.
-fn stop_active(st: &State) {
+/// the report; with the lock let go before the stop it found nothing and answered clean. A
+/// later turn is not touched: the reader of a turn that is over still runs while a program that
+/// got away keeps its output open (aeb5c REVIEW-agy b7f1f68767 L1).
+fn stop_active(st: &State, turn: u64) {
     let mut active = locked(&st.active);
+    if st.turn.load(Ordering::SeqCst) != turn {
+        return;
+    }
     if let Some(mut r) = active.take() {
         let s = r.stop(TURN_GRACE);
         st.stopped(&s);
@@ -498,7 +515,12 @@ fn stop_active(st: &State) {
 }
 
 impl TimeLimit {
-    fn start(st: &Arc<State>, limit: Duration, tell: mpsc::Sender<Msg>) -> Result<Self, String> {
+    fn start(
+        st: &Arc<State>,
+        turn: u64,
+        limit: Duration,
+        tell: mpsc::Sender<Msg>,
+    ) -> Result<Self, String> {
         let over = Arc::new((Mutex::new(0u64), Condvar::new()));
         let late = Arc::new(AtomicBool::new(false));
         let (o, l, st) = (over.clone(), late.clone(), st.clone());
@@ -517,7 +539,7 @@ impl TimeLimit {
                     return;
                 }
                 l.store(true, Ordering::SeqCst);
-                stop_active(&st);
+                stop_active(&st, turn);
                 let _ = tell.send(Msg::Late);
             })
             .map_err(|_| "the turn's time limit could not be started".to_owned())?;
@@ -571,13 +593,17 @@ fn run_turn(
         .map_err(|e| format!("{} spawn failed: {}", brand.name(), e.tag))?;
     let output = run.take_output();
     let input = run.take_input();
-    *locked(&st.active) = Some(run);
+    let this = {
+        let mut active = locked(&st.active);
+        *active = Some(run);
+        st.turn.fetch_add(1, Ordering::SeqCst) + 1
+    };
     let (tell, said) = mpsc::channel::<Msg>();
-    let mut limit = match TimeLimit::start(st, turns.limit, tell.clone()) {
+    let mut limit = match TimeLimit::start(st, this, turns.limit, tell.clone()) {
         Ok(l) => l,
         Err(why) => {
             // no turn without its limit
-            stop_active(st);
+            stop_active(st, this);
             return Err(format!("{} turn not started: {why}", brand.name()));
         }
     };
@@ -617,26 +643,41 @@ fn run_turn(
         let _ = err_tell.send(Msg::Closed);
     });
     let (tools, used, reader_st) = (brand.tools(), brand.tool_used(), st.clone());
+    let waits = Arc::new(AtomicUsize::new(0));
+    let reader_waits = waits.clone();
     std::thread::spawn(move || {
         let mut br = BufReader::new(stdout);
-        let mut line = String::new();
-        while br.read_line(&mut line).unwrap_or(0) > 0 {
-            // stopped here, at the line, before a word is written (afb95 L1): what the turn
-            // wrote before may still wait for a slow reader
+        // stopped here, at the line, before a word is written (afb95 L1): what the turn wrote
+        // before may still wait for a slow reader
+        let last = loop {
+            let mut line = String::new();
+            let most = u64::try_from(OUT_WAITS_MAX).unwrap_or(u64::MAX);
+            match br.by_ref().take(most).read_line(&mut line) {
+                Ok(0) => break Msg::Closed,
+                Ok(_) => {}
+                // not the end: what comes next would be looked at by nobody (afb95 N1)
+                Err(_) => break Msg::Unread("its output could not be read"),
+            }
             if let Some(tool) = tool_unlisted(tools, used, &line) {
-                stop_active(&reader_st);
-                let _ = tell.send(Msg::Unlisted(tool));
+                break Msg::Unlisted(tool);
+            }
+            let size = line.len();
+            if size + reader_waits.fetch_add(size, Ordering::SeqCst) >= OUT_WAITS_MAX {
+                break Msg::Unread("it wrote more than could be taken in");
+            }
+            if tell.send(Msg::Line(line)).is_err() {
                 return;
             }
-            if tell.send(Msg::Line(std::mem::take(&mut line))).is_err() {
-                return;
-            }
+        };
+        if !matches!(last, Msg::Closed) {
+            stop_active(&reader_st, this);
         }
-        let _ = tell.send(Msg::Closed);
+        let _ = tell.send(last);
     });
     let mut emitted_result = false;
     let mut cut = false;
     let mut unlisted = None;
+    let mut unread = None;
     let mut open = 2; // stdout and stderr
     while open > 0 {
         let line = match said.recv() {
@@ -650,9 +691,22 @@ fn run_turn(
                 cut = true;
                 break;
             }
+            Ok(Msg::Unread(why)) => {
+                unread = Some(why);
+                cut = true;
+                break;
+            }
             Ok(Msg::Late) | Err(_) => break,
         };
-        for out_line in brand.lines(&line) {
+        waits.fetch_sub(line.len(), Ordering::SeqCst);
+        let lines = brand.lines(&line);
+        // stopped before what the line became is written, which waits for its reader (aeb5c
+        // REVIEW-agy b7f1f68767 L2)
+        cut = brand.stop_turn();
+        if cut {
+            stop_active(st, this);
+        }
+        for out_line in lines {
             // a result says why in aibd's own fixed words or not at all
             let out_line = result_why_fixed(&out_line);
             emitted_result |= serde_json::from_str::<Value>(&out_line)
@@ -661,16 +715,12 @@ fn run_turn(
                 .unwrap_or(false);
             write_line(out_w, &result_timed(&out_line, ms_since(began)));
         }
-        if brand.stop_turn() {
-            cut = true;
+        if cut {
             break;
         }
     }
-    if cut {
-        // M1: the whole tree stopped now (by the reader already for a tool), and nothing more
-        // of its output read or written
-        stop_active(st);
-    }
+    // M1: a turn that is cut has its whole tree stopped by now (here, or by the thread that
+    // reads), and nothing more of its output is read or written
     drop(said);
     let late = limit.finish();
     if cut {
@@ -684,10 +734,13 @@ fn run_turn(
                     WHY_TOOL,
                     ms_since(began),
                 ),
-                None => result_timed(
-                    &error_line(&format!("{} turn stopped", brand.name())),
-                    ms_since(began),
-                ),
+                None => {
+                    let why = unread.map(|w| format!(": {w}")).unwrap_or_default();
+                    result_timed(
+                        &error_line(&format!("{} turn stopped{why}", brand.name())),
+                        ms_since(began),
+                    )
+                }
             };
             write_line(out_w, &l);
         }
@@ -756,6 +809,7 @@ pub fn spawn(
         cv: Condvar::new(),
         stopping: AtomicBool::new(false),
         active: Mutex::new(None),
+        turn: AtomicU64::new(0),
         left: Mutex::new(None),
         own_dir: turns.own_dir.clone(),
         alive: AtomicBool::new(false),
@@ -1060,9 +1114,15 @@ mod tests {
             base.iter().skip(1).cloned().collect()
         }
         fn lines(&mut self, raw: &str) -> Vec<String> {
-            if raw.trim() == "STOP" {
+            if let Some(n) = raw.trim().strip_prefix("STOP") {
                 self.0 = true;
-                return Vec::new();
+                // `STOP <n>`: the line itself becomes that much to write
+                let n = n.trim().parse().unwrap_or(0);
+                let text = "x".repeat(n);
+                return (n > 0)
+                    .then(|| json!({"type":"assistant","text":text}).to_string())
+                    .into_iter()
+                    .collect();
             }
             TestBrand(PromptBy::Stdin).lines(raw)
         }
@@ -1271,8 +1331,8 @@ mod tests {
 
     /// A turn that prints what its argv says (`out=<text>`) and then stays, its output open,
     /// until it is stopped. `lives on`: the stop leaves something running; `holds on`: and its
-    /// output open; `goes slowly`: the stop takes a while. A stop leaves `stopping`, then
-    /// `stopped`, in the test's folder.
+    /// output open; `not known`: the stop cannot say; `goes slowly`: it takes a while. A stop
+    /// leaves `stopping`, then `stopped`, in the test's folder. A line `\\xff` is that byte.
     struct StayTurn {
         out: Option<Output>,
         input: Option<Input>,
@@ -1315,8 +1375,10 @@ mod tests {
             Stop {
                 status: if self.is("lives on") || self.is("holds on") {
                     StopStatus::TreeNotClean
+                } else if self.is("not known") {
+                    StopStatus::Unverified("stop_failed".into())
                 } else {
-                    StopStatus::Unverified("test".into()) // a Mac's best
+                    StopStatus::Unverified("observed_clean".into()) // a Mac's best
                 },
                 ..idle_stop()
             }
@@ -1334,7 +1396,10 @@ mod tests {
         let (open, lines) = (w.try_clone().unwrap(), said.clone());
         std::thread::spawn(move || {
             for l in &lines {
-                let _ = writeln!(w, "{l}");
+                let _ = match l.as_str() {
+                    "\\xff" => w.write_all(b"\xff\n"),
+                    l => writeln!(w, "{l}"),
+                };
             }
         });
         Ok(Box::new(StayTurn {
@@ -1355,6 +1420,23 @@ mod tests {
         said: &[&str],
         limit: Duration,
     ) -> (Box<dyn Running>, Input, Box<dyn std::io::Read + Send>) {
+        stay_seat_of(
+            Box::new(TestBrand(PromptBy::Stdin)),
+            stay_spawn,
+            dir,
+            said,
+            limit,
+        )
+    }
+
+    /// The same for another brand or spawn.
+    fn stay_seat_of(
+        brand: Box<dyn Brand>,
+        spawn_by: SpawnFn,
+        dir: &Path,
+        said: &[&str],
+        limit: Duration,
+    ) -> (Box<dyn Running>, Input, Box<dyn std::io::Read + Send>) {
         let mut argv = vec!["/bin/brand".to_owned()];
         argv.extend(said.iter().map(|s| format!("out={s}")));
         let spec = Spec {
@@ -1366,14 +1448,14 @@ mod tests {
             input: true,
         };
         let turns = Turns {
-            spawn: stay_spawn,
+            spawn: spawn_by,
             lineage: None,
             prompt_dir: dir.join("turn-prompts"),
             check: folder_check,
             own_dir: None,
             limit,
         };
-        let mut s = spawn(&spec, None, turns, Box::new(TestBrand(PromptBy::Stdin))).unwrap();
+        let mut s = spawn(&spec, None, turns, brand).unwrap();
         let mut input = s.take_input().unwrap();
         let out = s.take_output().unwrap().stdout;
         writeln!(
@@ -1454,6 +1536,120 @@ mod tests {
         let (v, _, cleared) = stay_turn(&["lives on", r#"{"tool":"schedule"}"#], long);
         assert_eq!(v["why"], WHY_TOOL);
         assert!(!cleared, "reason: cleared_under_a_running_program");
+        // nor when the stop could not say that nothing does (afb95 REVIEW-agy b7f1f68767 L2)
+        let (v, _, cleared) = stay_turn(&["not known", r#"{"tool":"schedule"}"#], long);
+        assert_eq!(v["why"], WHY_TOOL);
+        assert!(!cleared, "reason: cleared_though_not_known_gone");
+    }
+
+    /// afb95 REVIEW-agy b7f1f68767 N1: a line that cannot be read is not the end of the output;
+    /// with nobody looking at what comes after it, the turn is stopped.
+    #[test]
+    fn a_turn_whose_output_cannot_be_read_is_stopped() {
+        let long = Duration::from_secs(60);
+        let (v, rest, _) = stay_turn(&["\\xff", r#"{"tool":"schedule"}"#], long);
+        let said = v["result"].as_str().unwrap();
+        assert!(said.contains("could not be read"), "reason: went_on {v}");
+        assert!(rest.is_empty(), "{rest}");
+    }
+
+    /// Wait for `path`, ten seconds at most; whether it came.
+    #[allow(clippy::disallowed_methods)] // waits for the stand-in on a plain sleep
+    fn comes(path: &Path) -> bool {
+        (0..500).any(|_| {
+            let here = path.exists();
+            if !here {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            here
+        })
+    }
+
+    /// aeb5c REVIEW-agy b7f1f68767 L3: what waits for a reader has an end, and so has one line.
+    #[test]
+    fn a_turn_that_floods_its_output_is_stopped() {
+        let half = "x".repeat(OUT_WAITS_MAX / 2);
+        // more than the pipes hold, so that the turn waits for its reader; then the flood
+        let talk = format!(r#"MADE {{"type":"assistant","text":"{half}"}}"#);
+        let whole = "x".repeat(OUT_WAITS_MAX);
+        for said in [vec![talk.as_str(), &half, &half], vec![whole.as_str()]] {
+            let d = tempfile::tempdir().unwrap();
+            let (_s, _input, _out) = stay_seat(d.path(), &said, Duration::from_secs(60));
+            assert!(comes(&d.path().join("stopped")), "reason: flood_kept");
+        }
+    }
+
+    /// aeb5c REVIEW-agy b7f1f68767 L2: the brand says stop at a line; the tree is stopped though
+    /// nobody reads what that line became.
+    #[test]
+    fn a_brand_that_says_stop_is_not_kept_waiting_by_its_reader() {
+        let d = tempfile::tempdir().unwrap();
+        let (_s, _input, _out) = stay_seat_of(
+            Box::new(StopBrand(false)),
+            stay_spawn,
+            d.path(),
+            &["STOP 400000"],
+            Duration::from_secs(60),
+        );
+        assert!(
+            comes(&d.path().join("stopped")),
+            "reason: stop_waits_for_a_reader"
+        );
+    }
+
+    /// The write end of the first turn's output in [`two_turns`], kept by what got away.
+    static GOT_AWAY: std::sync::Mutex<Option<std::io::PipeWriter>> = std::sync::Mutex::new(None);
+
+    /// The first turn's output stays open past its stop; every later one is a [`StayTurn`] that
+    /// says nothing.
+    fn two_turns(spec: &Spec, _l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let (r, w) = std::io::pipe().unwrap();
+        let dir = PathBuf::from(&spec.env[0].1);
+        let first = !dir.join("first").exists();
+        let mut open = Some(w);
+        if first {
+            std::fs::write(dir.join("first"), b"").unwrap();
+            *GOT_AWAY.lock().unwrap() = open.take();
+        } else {
+            let _ = std::fs::remove_file(dir.join("stopped"));
+            std::fs::write(dir.join("second"), b"").unwrap();
+        }
+        Ok(Box::new(StayTurn {
+            out: Some(Output {
+                stdout: Box::new(r),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            input: spec.input.then(|| Box::new(Vec::<u8>::new()) as Input),
+            open,
+            said: Vec::new(),
+            dir,
+        }))
+    }
+
+    /// aeb5c REVIEW-agy b7f1f68767 L1: a program that got away from the first turn says it uses
+    /// a tool while the second runs. The second is not stopped for it.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // gives the old reader its time to do harm
+    fn what_got_away_from_one_turn_does_not_stop_the_next() {
+        let d = tempfile::tempdir().unwrap();
+        let (mut s, mut input, _out) = stay_seat_of(
+            Box::new(TestBrand(PromptBy::Stdin)),
+            two_turns,
+            d.path(),
+            &[],
+            Duration::from_secs(3),
+        );
+        let hi = json!({"type":"user","message":{"role":"user","content":"again"}});
+        writeln!(input, "{hi}").unwrap();
+        assert!(comes(&d.path().join("second")), "reason: no_second_turn");
+        let mut away = GOT_AWAY.lock().unwrap().take().unwrap();
+        writeln!(away, r#"{{"tool":"schedule"}}"#).unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        assert!(
+            !d.path().join("stopped").exists(),
+            "reason: next_turn_stopped"
+        );
+        let _ = s.stop(Duration::from_millis(10));
     }
 
     /// A program that never ends its turn is stopped at the limit and the turn says so.

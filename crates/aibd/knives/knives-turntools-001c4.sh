@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TT1–TT25, EF1–EF11 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
+# TT1–TT30, EF1–EF13 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
 # a turn for (agy, grok, copilot) may be seen to use only the tools on its brand's list; anything
 # else, and a turn past its time, stops the whole tree. Each, broken, turns its own test red.
 # Run from the repo root. TT12 needs unix links.
@@ -98,8 +98,8 @@ ef '        for mark in [".git", ".agents"] {' '        for mark in [".git"] {' 
 # EF6 a folder that is not aibd's
 ef '    if !is_ours(dir) {' '    if !is_ours(dir) && false {' a_project_folder_is_never_run_in
 # EF7 the turn's check does not look at the folder
-kn aibd/src/sessions.rs '    crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"))' \
-   '    crate::agy_folder::ready(&here).or(Ok(()))' \
+kn aibd/src/sessions.rs '    let folder = || crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"));' \
+   '    let folder = || crate::agy_folder::ready(&here).or(Ok::<(), String>(()));' \
    sessions::tests::an_agy_turn_runs_in_its_empty_folder_only
 # EF8 the seat is handed the folder the request names
 kn aibd/src/sessions.rs '    req.cwd = Some(d.clone());' \
@@ -110,10 +110,12 @@ kn aibd/src/sessions.rs '    req.cwd = Some(d.clone());' \
 kn aibd/src/session_policy_setup.rs '(name == COPILOT || name == "agy")' '(name == COPILOT)' \
    session_policy_setup::tests::copilot_does_not_open_on_windows_yet
 # TT18 the limit lets go of the turn before it is stopped (aeb5c M1)
-tw '    let mut active = locked(&st.active);
-    if let Some(mut r) = active.take() {' \
-   '    let run = locked(&st.active).take();
-    if let Some(mut r) = run {' \
+tw '    if let Some(mut r) = active.take() {
+        let s' \
+   '    let run = active.take();
+    drop(active);
+    if let Some(mut r) = run {
+        let s' \
    turn_wire::tests::a_seat_stopped_while_the_limit_stops_its_turn_does_not_say_clean
 # TT20 a turn past its limit waits for its output to close (aeb5c L3)
 tw '            Ok(Msg::Late) | Err(_) => break,' \
@@ -144,10 +146,9 @@ ef '    std::fs::create_dir(dir)
         .and_then' '    std::fs::create_dir_all(dir)
         .and_then' what_is_already_there_is_not_taken_for_a_new_folder
 ;; esac
-# TT19 the turn stops it once it comes to the line, not the reader at the line
-tw '                stop_active(&reader_st);
-                let _ =' '                let _ = &reader_st;
-                let _ =' turn_wire::tests::a_turn_is_stopped_though_nobody_reads_what_it_said
+# TT19 the reader does not stop it at the line
+tw '            stop_active(&reader_st, this);' \
+   '            let _ = (&reader_st, this);' turn_wire::tests::a_turn_is_stopped_though_nobody_reads_what_it_said
 # TT24 an agy seat's second turn is refused for the word that goes on with its conversation
 kn aibd/src/sessions.rs '    let words = crate::agy_wire::seat_words(&spec.argv);' \
    '    let words = crate::agy_wire::seat_words(&spec.argv).first().map_or(&[][..], |_| &spec.argv[..]);' \
@@ -156,3 +157,37 @@ kn aibd/src/sessions.rs '    let words = crate::agy_wire::seat_words(&spec.argv)
 ag '                .is_some_and(|id| conv_id(&json!(id)).is_some()) =>' \
    '                .is_some_and(|id| conv_id(&json!(id)).is_some() || true) =>' \
    agy_wire::tests::turn_two_picks_the_conversation_up
+case "$(uname -s)" in Darwin | Linux)
+# EF12 agy is asked its version before its folder is looked at: one cleared away stays away (afb95 r2 L1)
+kn aibd/src/sessions.rs '    folder()?;
+    let printed' '    let printed' \
+   sessions::tests::an_agy_turn_runs_in_its_empty_folder_only
+# EF13 the folder is not looked at again right before the turn
+kn aibd/src/sessions.rs '(agy_plugins)"))?;
+    // last, right before the program starts: the empty folder, never the project (afb95
+    // REVIEW-agy-1529-empty-folder)
+    folder()' '(agy_plugins)"))?;
+    Ok(())' \
+   sessions::tests::an_agy_turn_runs_in_its_empty_folder_only
+;; esac
+# TT26 a stop that could not say the programs are gone counts as gone (afb95 r2 L2)
+tw '        if !s.releases_slot() {' \
+   '        if matches!(s.status, StopStatus::TreeNotClean) || !s.survivors.is_empty() {' "$ENDS"
+# TT27 the reader of a turn that is over stops the turn that runs now (aeb5c r2 L1)
+tw '    if st.turn.load(Ordering::SeqCst) != turn {' \
+   '    if st.turn.load(Ordering::SeqCst) < turn {' \
+   turn_wire::tests::what_got_away_from_one_turn_does_not_stop_the_next
+# TT28 the brand says stop and the tree is stopped after the line is written (aeb5c r2 L2)
+tw '        if cut {
+            stop_active(st, this);
+        }
+        for' '        for' \
+   turn_wire::tests::a_brand_that_says_stop_is_not_kept_waiting_by_its_reader
+# TT29 what waits for its reader has no end (aeb5c r2 L3)
+tw '            if size + reader_waits.fetch_add(size, Ordering::SeqCst) >= OUT_WAITS_MAX {' \
+   '            if size + reader_waits.fetch_add(0, Ordering::SeqCst) >= OUT_WAITS_MAX * 2 {' \
+   turn_wire::tests::a_turn_that_floods_its_output_is_stopped
+# TT30 a line that cannot be read is the end of the output (afb95 r2 N1)
+tw '                Err(_) => break Msg::Unread("its output could not be read"),' \
+   '                Err(_) => break Msg::Closed,' \
+   turn_wire::tests::a_turn_whose_output_cannot_be_read_is_stopped

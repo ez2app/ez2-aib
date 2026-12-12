@@ -93,8 +93,8 @@ aw '        .find(|(n, _)| n == home_var)' \
    '        .find(|(n, _)| n == home_var || n == "HOME" || n == "USERPROFILE")' \
    agy_wire::tests::hooks_mcp_and_plugins_of_the_user_refuse
 # AG13 (3e53b M1) a brand that says stop: the turn reads on and writes what came after
-tw '        if brand.stop_turn() {' \
-   '        if brand.stop_turn() && brand.name().is_empty() {' \
+tw '        cut = brand.stop_turn();' \
+   '        cut = brand.stop_turn() && brand.name().is_empty();' \
    turn_wire::tests::a_brand_that_says_stop_ends_the_turn_and_drops_the_rest
 # AG14 (M1) agy's result comes first (no init): the answer is taken
 aw '        if !self.seen_init && !is_init {' \
