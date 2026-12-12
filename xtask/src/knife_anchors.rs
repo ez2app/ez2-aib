@@ -772,6 +772,8 @@ pub struct Mark {
     pub at: String,
     pub file: String,
     pub text: String,
+    /// A `--mark`, whose line must be a comment; an `--insert-before` may name any line.
+    pub comment: bool,
 }
 
 /// The marks of every `knife-control` call in one workflow / script text, and the calls that
@@ -813,6 +815,7 @@ pub fn marks_in(name: &str, text: &str) -> (Vec<Mark>, Vec<String>) {
                             at: at.clone(),
                             file,
                             text,
+                            comment: is(w, "--mark"),
                         }),
                         _ => unresolved.push(format!(
                             "{at}: a knife-control mark's FILE or TEXT is missing or not plain text"
@@ -828,8 +831,8 @@ pub fn marks_in(name: &str, text: &str) -> (Vec<Mark>, Vec<String>) {
     (marks, unresolved)
 }
 
-/// [`marks_in`] every file read, each text exactly once in its file: 0, 1 (one is not), 2 (one
-/// could not be read).
+/// [`marks_in`] every file read, each text exactly once in its file and a `--mark` in a comment
+/// line: 0, 1 (one is not), 2 (one could not be read).
 fn check_marks(files: &[PathBuf], root: &Path) -> u8 {
     let (mut marks, mut unresolved) = (Vec::new(), Vec::new());
     for f in files {
@@ -843,11 +846,22 @@ fn check_marks(files: &[PathBuf], root: &Path) -> u8 {
     }
     let mut bad = 0;
     for m in &marks {
-        let found = std::fs::read_to_string(root.join(&m.file)).map(|t| count(&lf(&t), &m.text));
+        let found = std::fs::read_to_string(root.join(&m.file)).map(|t| {
+            let t = lf(&t);
+            let code = m.comment && !crate::knife_control::in_comment(&m.file, &t, &m.text);
+            (count(&t, &m.text), code)
+        });
         let shown: String = m.text.trim().chars().take(70).collect();
         match found {
-            Ok(1) => println!("ok    {}  {}  control {shown:?}", m.at, m.file),
-            Ok(n) => {
+            Ok((1, true)) => {
+                bad += 1;
+                println!(
+                    "FAIL  {}  {}  control in no comment line: {shown:?}",
+                    m.at, m.file
+                );
+            }
+            Ok((1, false)) => println!("ok    {}  {}  control {shown:?}", m.at, m.file),
+            Ok((n, _)) => {
                 bad += 1;
                 println!(
                     "FAIL  {}  {}  control found {n} times: {shown:?}",
@@ -864,7 +878,7 @@ fn check_marks(files: &[PathBuf], root: &Path) -> u8 {
         println!("UNRESOLVED  {u}");
     }
     println!(
-        "knife-controls: {} marks, {bad} not exactly once, {} unresolved",
+        "knife-controls: {} marks, {bad} not once or not in a comment, {} unresolved",
         marks.len(),
         unresolved.len()
     );
@@ -1306,16 +1320,16 @@ mod tests {
              {x} --insert-before src/a.rs $'l\\n' --text t --named a -- true\n"
         );
         let (marks, unresolved) = marks_in("k.sh", &text);
-        let got: Vec<(&str, &str, &str)> = marks
+        let got: Vec<(&str, &str, &str, bool)> = marks
             .iter()
-            .map(|m| (m.at.as_str(), m.file.as_str(), m.text.as_str()))
+            .map(|m| (m.at.as_str(), m.file.as_str(), m.text.as_str(), m.comment))
             .collect();
         assert_eq!(
             got,
             [
-                ("k.sh:3", "src/a.rs", "// one"),
-                ("k.sh:3", "src/b.js", "// two"),
-                ("k.sh:6", "src/a.rs", "l\n"),
+                ("k.sh:3", "src/a.rs", "// one", true),
+                ("k.sh:3", "src/b.js", "// two", true),
+                ("k.sh:6", "src/a.rs", "l\n", false),
             ]
         );
         assert!(unresolved.is_empty(), "{unresolved:?}");
@@ -1330,7 +1344,8 @@ mod tests {
         }
     }
 
-    /// 9: the run is red when a control's mark is gone or there twice.
+    /// 9: the run is red when a control's mark is gone, there twice, or in a line of code; the line
+    /// an `--insert-before` names may be code.
     #[test]
     fn run_is_red_when_a_controls_mark_is_not_there_once() {
         let wf = "      - name: k\n        run: |\n          python3 -I scripts/knife.py src/a.rs '    let x = 1;' 'y' -- true\n          aib-xtask knife-control --name X0 --mark src/a.rs '// m' --run 'x=1' -- true\n";
@@ -1341,6 +1356,14 @@ mod tests {
             rc
         });
         assert_eq!(rcs, [0, 1, 1]);
+        let rcs = ["--mark", "--insert-before"].map(|o| {
+            let wf = format!("      - name: k\n        run: |\n          aib-xtask knife-control --name X0 {o} src/a.rs 'let x' --run 'x=1' -- true\n          python3 -I scripts/knife.py src/a.rs '    let x = 1;' 'y' -- true\n");
+            let r = root_with(&format!("mark-code{o}"), &wf, "    let x = 1;\n");
+            let rc = run(&r);
+            let _ = std::fs::remove_dir_all(&r);
+            rc
+        });
+        assert_eq!(rcs, [1, 0], "reason: a_mark_in_code_passed");
     }
 
     /// A knife whose --expect-fail name is no test its command reaches makes the run red, though

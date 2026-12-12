@@ -261,7 +261,7 @@ struct Change {
 }
 
 /// Whether the line of `text` that `old` (there exactly once) sits in is a comment in `file`.
-fn in_comment(file: &str, text: &str, old: &str) -> bool {
+pub fn in_comment(file: &str, text: &str, old: &str) -> bool {
     let Some(at) = text.find(old) else {
         return false;
     };

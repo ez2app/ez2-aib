@@ -65,6 +65,10 @@ ka '                } else if is(w, "--mark") || is(w, "--insert-before") {' \
    '                } else if is(w, "--mark") {' \
    a_controls_marks_are_read
 # DKC15 a control's mark there twice is fine
-ka '            Ok(1) => println!("ok    {}  {}  control {shown:?}", m.at, m.file),' \
-   '            Ok(1..) => println!("ok    {}  {}  control {shown:?}", m.at, m.file),' \
+ka '            Ok((1, false)) => println!("ok    {}  {}  control {shown:?}", m.at, m.file),' \
+   '            Ok((1.., false)) => println!("ok    {}  {}  control {shown:?}", m.at, m.file),' \
+   run_is_red_when_a_controls_mark_is_not_there_once
+# DKC16 a control's mark in a line of code is fine
+ka '            let code = m.comment && !crate::knife_control' \
+   '            let code = m.text.is_empty() && !crate::knife_control' \
    run_is_red_when_a_controls_mark_is_not_there_once
