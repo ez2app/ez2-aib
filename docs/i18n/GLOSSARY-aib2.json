@@ -14243,6 +14243,61 @@
       "scope_note": "FLOW 2.4.6 誰來測、這次不跑(做法 r9 §1、§5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-testers.js 同字"
     },
     {
+      "key": "ui.devflow.testers.half",
+      "zh-TW": "「{name}」做了 {n} 格，還有 {m} 格沒做。",
+      "en": "“{name}”: {n} cells done, {m} not.",
+      "ja": "「{name}」は {n} マス済み、{m} マスはまだです。",
+      "ko": "「{name}」은 {n}칸을 했고 {m}칸이 남았습니다.",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 誰來測、這次不跑(做法 r9 §1、§5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-testers.js 同字"
+    },
+    {
+      "key": "ui.devflow.testers.its",
+      "zh-TW": "已經是它在測了。",
+      "en": "It tests this already.",
+      "ja": "すでにこの AI がテスト担当です。",
+      "ko": "이미 이 AI가 테스트합니다.",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 誰來測、這次不跑(做法 r9 §1、§5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-testers.js 同字"
+    },
+    {
+      "key": "ui.devflow.testers.swap_one",
+      "zh-TW": "「{name}」正在測這個任務。換了會從頭測，你按過的「可以」要再按一次。",
+      "en": "“{name}” tests this task. After a change it is tested from the start, and a yes you gave has to be given again.",
+      "ja": "「{name}」がこのタスクのテスト担当です。変えると最初からテストし直し、押した「よい」ももう一度必要です。",
+      "ko": "'{name}'이(가) 이 작업을 테스트합니다. 바꾸면 처음부터 다시 테스트하고, 누른 승인도 다시 눌러야 합니다.",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 誰來測、這次不跑(做法 r9 §1、§5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-testers.js 同字"
+    },
+    {
+      "key": "ui.devflow.testers.swap",
+      "zh-TW": "其中 {n} 個已經有別的 AI 在測。換了會從頭測，你按過的「可以」要再按一次。",
+      "en": "Another AI already tests {n} of them. After a change they are tested from the start, and a yes you gave has to be given again.",
+      "ja": "そのうち {n} 件はすでに別の AI がテスト担当です。変えると最初からテストし直し、押した「よい」ももう一度必要です。",
+      "ko": "그중 {n}개는 이미 다른 AI가 테스트합니다. 바꾸면 처음부터 다시 테스트하고, 누른 승인도 다시 눌러야 합니다.",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 誰來測、這次不跑(做法 r9 §1、§5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-testers.js 同字"
+    },
+    {
+      "key": "ui.devflow.testers.free",
+      "zh-TW": "只請它測還沒有人測的 {n} 個",
+      "en": "Only the {n} nobody tests yet",
+      "ja": "まだ担当のいない {n} 件だけ頼む",
+      "ko": "아직 맡은 AI가 없는 {n}개만 맡기기",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 誰來測、這次不跑(做法 r9 §1、§5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-testers.js 同字"
+    },
+    {
       "key": "ui.devflow.rulepage.said",
       "zh-TW": "AI 說的 {n}",
       "en": "On the AI's word {n}",

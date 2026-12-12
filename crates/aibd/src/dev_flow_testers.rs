@@ -149,6 +149,7 @@ impl Reads<'_> {
         Ok(Some(json!({
             "id": i.id,
             "name": i.name,
+            "over": over,
             "step": self.db.last_step(&i.id)?.map(|s| s.id),
             "tester": tester.map(|seat| json!({ "seat": seat, "gone": gone })),
             "cells": cells,

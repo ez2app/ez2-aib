@@ -65,7 +65,7 @@
     const r = await call('GET', '/api/v1/seats');
     const list = r.ok && Array.isArray(r.body.seats) ? r.body.seats : [];
     T.names = {};
-    for (const s of list) if (s && typeof s.seat_id === 'string') T.names[s.seat_id] = window.dfSeat(s) || W.who_ai;
+    for (const s of list) if (s && typeof s.seat_id === 'string') T.names[s.seat_id] = window.dfSeat(s, true) || W.who_ai;
     return list.filter((s) => s && typeof s.seat_id === 'string' && s.state !== 'archived');
   }
   async function load() {

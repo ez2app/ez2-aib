@@ -877,7 +877,19 @@ nt apps/web/dist/dev-flow.js 'RB.first === openId || rbTyped()' 'openId'
 # DNK38 a draft row that is not settled looks like the others
 nt apps/web/dist/dev-flow-talk.js "if (row.state && row.state !== 'decided')" "if (row.state === 'not_this_version')"
 # DNK39 a name the person gave is changed into the page's language
-nt apps/web/dist/dev-flow.js "s.persona_uid === 'aib000' && t === 'AIB 夥伴' ? W.def_ai : t" "s.persona_uid === 'aib000' ? W.def_ai : t"
+nt apps/web/dist/dev-flow.js "p.uid === 'aib000' && own === 'AIB 夥伴' ? W.def_ai : own" "p.uid === 'aib000' ? W.def_ai : own"
+# DNK42 the default name is looked for where /seats does not put it
+nt apps/web/dist/dev-flow.js "p.uid === 'aib000' && own" "o.persona_uid === 'aib000' && own"
+# DNK43 another is taken off a task with no word said before
+nt apps/web/dist/dev-flow-testers.js '    if (taken.length) box.appendChild(' '    if (!it) box.appendChild('
+# DNK44 those it tests already are sent again
+nt apps/web/dist/dev-flow-testers.js 'act(tasks.filter((t) => !isBy(t, seat)), ' 'act(tasks, '
+# DNK45 a task done by half is said not done
+nt apps/web/dist/dev-flow-testers.js '=> (n ? Object' '=> (n < 0 ? Object'
+# DNK46 a tester is opened in the team with no word on what that stops
+nt apps/web/dist/dev-flow.js "r.role === 'tester' && !r.state" "r.role === 'tester' && r.state"
+# DNK47 the tree of the project before is put under this one
+nt apps/web/dist/dev-flow.js '      if (openId !== id) return;' ''
 # DNK40 one named from the team takes the place of another that tests
 nt apps/web/dist/dev-flow-testers.js 'each(tasks.filter((t) => !t.tester || t.tester.gone),' 'each(tasks,'
 # DNK41 named elsewhere, the open block still says nobody tests

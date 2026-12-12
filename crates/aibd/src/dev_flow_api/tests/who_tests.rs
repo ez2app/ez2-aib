@@ -90,11 +90,14 @@ fn who_could_test_the_tasks_of_a_small_item() {
     assert_eq!(has(C), Value::Null);
     ok(h.page(&assign(&t[0], "tester", C, "on")));
     let named = json!({ "seat": C, "gone": false });
-    assert_eq!(task(&h, &t[0])["tester"], named);
+    let said = task(&h, &t[0]);
+    assert_eq!(said["tester"], named);
+    assert_eq!(said["over"], false);
     let msgs = crate::messages::scratch_db();
     put(&h, &msgs, ITEM_DEFER, &t[0], "a1");
     assert_eq!(ids(&who(&h, &small)), [t[1].clone()], "reason: put_aside");
     assert_eq!(can(&h, &t[0]), Value::Null, "reason: a_button_put_aside");
+    assert_eq!(task(&h, &t[0])["over"], true, "reason: over_unsaid");
     let none = testers_answer(true, Ok(h.db.clone()), &h.store, "dfi_none");
     assert_eq!(code(&none), (StatusCode::NOT_FOUND, "not_found".to_owned()));
 }
