@@ -562,8 +562,7 @@ pub async fn admins(st: AppState, body: Value) -> Response {
         Ok(l) => l,
         Err(why) => return web::refuse(said(why)),
     };
-    let last = Recent::load(&crate::registry::data_of(&st))
-        .last(&req.host_id, &req.site_code);
+    let last = Recent::load(&crate::registry::data_of(&st)).last(&req.host_id, &req.site_code);
     Json(list.answer(last)).into_response()
 }
 
@@ -1139,10 +1138,7 @@ mod tests {
         assert_eq!(
             got,
             Ok(Listed {
-                admins: vec![
-                    row("ops", "Ops Person"),
-                    row("Ops.Admin@shop-1", "管理員")
-                ],
+                admins: vec![row("ops", "Ops Person"), row("Ops.Admin@shop-1", "管理員")],
                 more: false
             }),
             "reason: login_admins_fixture"

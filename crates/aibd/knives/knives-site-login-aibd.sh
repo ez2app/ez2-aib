@@ -70,7 +70,7 @@ kl crates/aib-cloud/src/entryline.rs 'pub const ADMINS_OK: &str = "admins ok";' 
 # SL29 more administrators than the host lists are read (red on login_fifty_one)
 kl crates/aibd/src/site_card_read.rs '        .filter(|n| *n <= el::ADMINS_MAX)' '        .filter(|n| *n <= el::ADMINS_MAX + 1)' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
 # SL30 the host's own no is read as a list (red on login_admins_unavailable)
-kl crates/aibd/src/site_login.rs '        Read::No { code, .. } => return Err(code),' '        Read::No { code, .. } => return if code.is_empty() { Err(code) } else { Ok(Vec::new()) },' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
+kl crates/aibd/src/site_login.rs '        Read::No { code, .. } => return Err(code),' '        Read::No { code, .. } => return if code.is_empty() { Err(code) } else { Ok(Listed { admins: Vec::new(), more: false }) },' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
 # SL31 (5b560 12-12, the two halves joined) the plan is asked for in another order than the host reads (red on joined_plan_line)
 kl crates/aibd/src/site_login.rs '        .then(|| format!("site-plan {ACTION} {code} {} {login}", token_sha256(token)))' '        .then(|| format!("site-plan {ACTION} {code} {login} {}", token_sha256(token)))' site_login::tests::one_click_is_said_and_heard_as_the_host_says_and_hears_it
 # SL32 the proof goes in a line the host has no word for (red on joined_apply_line)
