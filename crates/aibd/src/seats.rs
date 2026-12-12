@@ -203,12 +203,14 @@ pub(crate) const STARTED_ANEW: &str = "agy_started_anew";
 /// before (5b560 12-12; afb95, aeb5c REVIEW-agy-1529-live L1): an agy seat that runs, or waits
 /// to, after a program of it ran earlier. Each start of an agy seat begins a new conversation,
 /// also the one aibd makes by itself after an update, while the page still shows the old words.
-/// `sessions`: the seat's, oldest first. One that never had a program (`pid` 0: it left the
-/// queue) does not count.
+/// `sessions`: the seat's, oldest first. One that left the queue or could not be started heard
+/// nothing and does not count. (Not read off `pid`: a brand that runs one program a turn has
+/// none between turns, so its row says 0.)
 fn restart_notice(provider: &str, sessions: &[aib_store::SessionRow]) -> Option<&'static str> {
     let (last, before) = sessions.split_last()?;
     let runs = last.state == "running" || last.state == "pending";
-    (provider == "agy" && runs && before.iter().any(|s| s.pid != 0)).then_some(STARTED_ANEW)
+    let heard = |s: &aib_store::SessionRow| !["cancelled", "failed"].contains(&s.state.as_str());
+    (provider == "agy" && runs && before.iter().any(heard)).then_some(STARTED_ANEW)
 }
 
 /// Why each seat's program was last refused at the gate: one of aibd's own fixed words
@@ -5096,28 +5098,31 @@ mod tests {
     /// PN10, PN11: the word the page tells the person by.
     #[test]
     fn only_an_agy_seat_that_ran_before_is_said_to_start_anew() {
-        let one = |pid: u32, state: &str| aib_store::SessionRow {
+        let one = |state: &str, by: Option<&str>| aib_store::SessionRow {
             session_id: "ses".into(),
             seat_id: Some("seat_a".into()),
-            pid,
+            pid: 0, // what an agy seat's row says: no program between turns
             argv0: None,
             argc: 0,
             state: state.into(),
             holds_slot: false,
             started_at: "2026-12-12T00:00:00Z".into(),
             ended_at: None,
-            ended_by: None,
+            ended_by: by.map(str::to_owned),
             exit_code: None,
             signal: None,
             stop_status: None,
             stop_reason: None,
             updated_at: "2026-12-12T00:00:00Z".into(),
         };
-        let (ran, now) = (one(7, "interrupted"), one(8, "running"));
+        let (ran, now) = (
+            one("interrupted", Some("aibd_restart")),
+            one("running", None),
+        );
         let told = Some(STARTED_ANEW);
         let again = [ran.clone(), now.clone()];
         assert_eq!(restart_notice("agy", &again), told, "reason: not_told");
-        let waits = [ran.clone(), one(0, "pending")];
+        let waits = [ran.clone(), one("pending", None)];
         assert_eq!(
             restart_notice("agy", &waits),
             told,
@@ -5129,15 +5134,17 @@ mod tests {
             None,
             "reason: told_at_the_first_start"
         );
-        // the one before left the queue: no program of the seat has heard anything
-        let queued = [one(0, "cancelled"), now.clone()];
-        assert_eq!(
-            restart_notice("agy", &queued),
-            None,
-            "reason: told_of_nothing"
-        );
+        // the one before left the queue or did not start: nothing was heard
+        for nothing in [
+            one("cancelled", Some("api")),
+            one("failed", Some("spawn_failed")),
+            one("failed", Some("policy_refused")),
+        ] {
+            let heard = restart_notice("agy", &[nothing, now.clone()]);
+            assert_eq!(heard, None, "reason: told_of_nothing");
+        }
         // stopped: nothing runs, nothing to say yet
-        let stopped = [ran.clone(), one(8, "stopped")];
+        let stopped = [ran.clone(), one("stopped", Some("api"))];
         assert_eq!(
             restart_notice("agy", &stopped),
             None,

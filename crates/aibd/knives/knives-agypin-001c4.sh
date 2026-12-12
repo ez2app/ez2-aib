@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PN1–PN13 (001c4 12-12, DESIGN-agy-1529-addendum-001c4-1212): an agy seat runs AIB's own copy of the
+# PN1–PN14 (001c4 12-12, DESIGN-agy-1529-addendum-001c4-1212): an agy seat runs AIB's own copy of the
 # measured agy, in a folder nobody writes, so agy does not swap it; the user's own agy is not touched.
 # Each, broken, turns its own test red. Run from the repo root. PN2, PN3 and PN7 need unix modes / links.
 set -eu
@@ -50,12 +50,12 @@ vw '        v["provider_newer"] = newer;' \
    '        let _: serde_json::Value = newer;' \
    agy_pin::tests::the_gate_runs_the_pinned_one_and_the_view_tells_of_a_newer
 # PN10 a seat whose earlier start only left the queue is told it starts without what was said
-vw '    (provider == "agy" && runs && before.iter().any(|s| s.pid != 0)).then_some(STARTED_ANEW)' \
-   '    (provider == "agy" && runs && !before.is_empty()).then_some(STARTED_ANEW)' \
+vw '    let heard = |s: &aib_store::SessionRow| !["cancelled", "failed"].contains(&s.state.as_str());' \
+   '    let heard = |s: &aib_store::SessionRow| !s.state.is_empty();' \
    seats::tests::only_an_agy_seat_that_ran_before_is_said_to_start_anew
 # PN11 a seat of any brand is told so, one that goes on with its conversation too
-vw '    (provider == "agy" && runs && before.iter().any(|s| s.pid != 0)).then_some(STARTED_ANEW)' \
-   '    (!provider.is_empty() && runs && before.iter().any(|s| s.pid != 0)).then_some(STARTED_ANEW)' \
+vw '    (provider == "agy" && runs && before.iter().any(heard)).then_some(STARTED_ANEW)' \
+   '    (!provider.is_empty() && runs && before.iter().any(heard)).then_some(STARTED_ANEW)' \
    seats::tests::only_an_agy_seat_that_ran_before_is_said_to_start_anew
 case "$(uname -s)" in Darwin)
 # PN12 the list keeps it to itself (the test is a macOS one)
@@ -71,3 +71,7 @@ python3 -I scripts/knife.py apps/web/dist/ws.js \
    '<div class="rowb">' \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# PN14 it is read off the process number, which an agy seat's row does not have (it never showed)
+vw '    let heard = |s: &aib_store::SessionRow| !["cancelled", "failed"].contains(&s.state.as_str());' \
+   '    let heard = |s: &aib_store::SessionRow| s.pid != 0;' \
+   seats::tests::only_an_agy_seat_that_ran_before_is_said_to_start_anew
