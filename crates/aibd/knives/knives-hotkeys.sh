@@ -11,6 +11,8 @@ kl() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
   -- cargo test -p aibd --locked --lib "$4"; }
 kt() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
   -- cargo test -p aibd --locked --test hotkeys_page "$4"; }
+ka() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+  -- cargo test -p aibd --locked --test hotkeys_acts "$4"; }
 # HP1 keys are held while the settings say off (red on still_on)
 kl crates/aibd/src/hotkey_cfg.rs '(self.global.on && s.iter().any(|k| !k.is_empty())).then(|| {' '(s.iter().any(|k| !k.is_empty())).then(|| {' hotkey_cfg::tests::off_until_turned_on_and_kept_over_a_restart
 # HP2 two actions share a key (red on odd_key_taken)
@@ -40,9 +42,9 @@ kl crates/aibd/src/hotkeys.rs '    if let Some(k) = old {' '    if let Some(k) =
 # HP14 it is started again for ever (red on started_for_ever)
 kl crates/aibd/src/hotkeys.rs 'const STARTS: u8 = 3;' 'const STARTS: u8 = 4;' hotkeys::tests::the_second_aibd_is_held_ended_and_not_trusted
 # HP15 a seat's token reads or sets the shortcuts (red on seat_reached_the_shortcuts)
-kt crates/aibd/src/seat_input.rs '            if crate::hotkeys::is_act(&body) {' '            if crate::hotkeys::is_act(&body) && body.is_null() {' only_the_built_in_page_sets_the_shortcuts
+ka crates/aibd/src/seat_input.rs '            if crate::hotkeys::is_act(&body) {' '            if crate::hotkeys::is_act(&body) && body.is_null() {' only_the_built_in_page_sets_the_shortcuts
 # HP16 a user folder page does (red on user_page_reached_the_shortcuts)
-kt crates/aibd/src/seat_input.rs '            if keys_from_user_page {' '            if keys_from_user_page && body.is_null() {' only_the_built_in_page_sets_the_shortcuts
+ka crates/aibd/src/seat_input.rs '            if keys_from_user_page {' '            if keys_from_user_page && body.is_null() {' only_the_built_in_page_sets_the_shortcuts
 # HP17 a user folder page's stream is told of keys (red on user_page_joined)
 kt crates/aibd/src/hotkeys.rs 'a.preview || crate::seat_input::held_as_user_page(a).await {' 'a.preview {' a_press_goes_once_to_the_page_used_last
 # HP18 a stream of one seat is told of keys (red on one_seat_stream_joined)
