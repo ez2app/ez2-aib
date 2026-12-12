@@ -85,7 +85,7 @@ use aib_store::flow::custom::{
     REPORT_OK,
 };
 use aib_store::flow::folders::FolderRow;
-use aib_store::flow::testers::{Standing, Works};
+use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
     ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra,
@@ -501,6 +501,17 @@ struct Move {
     /// `seat` is not the one whose ticket or report moves the task ([`Steps::worked_by`] put it
     /// there): what it does elsewhere goes on.
     given: bool,
+}
+
+/// Whose ticket or report takes a task on ([`Steps::worked_by`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MovedBy {
+    /// The seat the move names: it is made as that seat acts.
+    Itself,
+    /// A report kept before: the seat that works the cell the task leaves.
+    Report,
+    /// A ticket kept before: the task's writer.
+    HandIn,
 }
 
 impl Move {
@@ -1015,7 +1026,9 @@ impl Steps {
 
     /// The tasks of the item's project the seat writes and has not handed in: the ones in
     /// 寫程式 or in the person's own cell (2.4.4 r2 L2; one waiting at its 問你 is not in hand),
-    /// and the ones a review or a 不對 sent back to 寫做法 (2.3.5).
+    /// and the ones a review or a 不對 sent back to 寫做法 (2.3.5). One handed in and waiting for
+    /// its tester, or in the tester's cell, is in the tester's hand (2.4.6); one said not ok
+    /// there is its writer's again.
     fn open_elsewhere(&self, item: &ItemRow, seat: &str) -> Result<OpenTasks, Stop> {
         let mut out = OpenTasks::default();
         let Some(tree) = rd(self.db.tree(&item.project))? else {
@@ -1032,14 +1045,31 @@ impl Steps {
                 PLAN if is_back(&from, &to) => &mut out.plan,
                 _ => continue,
             };
-            if rd(self.db.seats(&other.id, Role::Write))?
-                .iter()
-                .any(|s| s == seat)
-            {
+            let writes = rd(self.db.seats(&other.id, Role::Write))?;
+            if writes.iter().any(|s| s == seat) && !rd(self.with_tester(&other.id))? {
                 open.push(other.id.clone());
             }
         }
         Ok(out)
+    }
+
+    /// Whether `item` waits for its tester, or stands in the tester's cell and was not said
+    /// `not_ok` there (2.4.6): nothing of it is its writer's to do.
+    fn with_tester(&self, item: &str) -> aib_store::Result<bool> {
+        if self.db.tester_wait(item)?.is_some() {
+            return Ok(true);
+        }
+        Ok(match self.db.standing(item)? {
+            Standing::Own(s) if s.works == Works::Tester => !self.db.said_no(&s.step)?,
+            Standing::Own(_) | Standing::Elsewhere | Standing::Unread => false,
+        })
+    }
+
+    /// Whether the rulebook of `item` has a cell a tester works: a done filed again is then tested
+    /// from the first own cell after 交完成單 on (2.4.6 做法 r9 §4), whichever it stands in.
+    fn has_tested(&self, item: &str) -> aib_store::Result<bool> {
+        let (book, _) = self.book_of(item)?;
+        Ok(!self.db.tested_cells(&book)?.is_empty())
     }
 
     /// The kinds of the cells the task's last step left and entered, each read in the version
@@ -1070,6 +1100,11 @@ impl Steps {
         )))
     }
 
+    /// The keeper of the time, when there is one.
+    pub(crate) fn keeper(&self) -> Option<&Arc<Keeper>> {
+        self.keeper.as_ref()
+    }
+
     /// The wait for space before a move (3.4.0): `false` when the task is held (the move is
     /// made by [`Mover::move_on`] once there is room). Not readable: refused (R25).
     fn go(&self, item: &str, m: &Move) -> Result<bool, Stop> {
@@ -1092,8 +1127,9 @@ impl Steps {
 
     /// `m` with the seat that works the cell it goes to (2.4.6 §1): a cell the task's tester
     /// works, and the 問你 before it, are the tester's; out of one the writer goes on (or the seat
-    /// `m` names that is not the tester). Between two other cells `m` as it is.
-    fn worked_by(&self, item: &str, mut m: Move) -> aib_store::Result<Move> {
+    /// `m` names that is not the tester). Between two other cells `m` as it is. `by`: whose
+    /// ticket or report moves it.
+    fn worked_by(&self, item: &str, mut m: Move, by: MovedBy) -> aib_store::Result<Move> {
         let tests = |w: Option<Works>| w == Some(Works::Tester);
         let stands = match self.db.standing(item)? {
             Standing::Own(s) => Some(s),
@@ -1115,7 +1151,11 @@ impl Steps {
         let tester = self.db.tester(item)?.unwrap_or_default();
         let writer = self.db.writer(item)?.unwrap_or_default();
         let left = if from { &tester } else { &writer };
-        let moved_by = m.seat.clone();
+        let moved_by = match by {
+            MovedBy::Itself => m.seat.clone(),
+            MovedBy::Report => left.clone(),
+            MovedBy::HandIn => writer.clone(),
+        };
         if to {
             m.seat.clone_from(&tester);
         } else if m.seat == tester {
@@ -1366,7 +1406,7 @@ impl Steps {
         gate: Option<UnitGate>,
     ) -> Result<Prepared, Stop> {
         let mv = match mv {
-            Some(m) => Some(rd(self.worked_by(&f.item.id, m))?),
+            Some(m) => Some(rd(self.worked_by(&f.item.id, m, MovedBy::Itself))?),
             None => None,
         };
         // FLOW 6.2.1 / 6.2.3: a wait of 等你 holds this move first, written with the ticket (R10)
@@ -1488,6 +1528,14 @@ impl Steps {
             return Err(guard_stop(w.key.as_deref()));
         }
         // 2.2 §2: what a review reviews is the cell its task is in
+        if matches!(f.kind, TicketKind::Review) && rd(self.to_be_tested(&f.item.id))? {
+            return Err(answer(
+                StatusCode::CONFLICT,
+                "waits_for_tester",
+                "this done is tested first; it is reviewed once the task is past the test cell",
+                json!({ "cell": w.key }),
+            ));
+        }
         let review = match w.kind.as_deref() {
             Some(REVIEW_PLAN) => ReviewOf::Plan,
             Some(REVIEW_SELF) => ReviewOf::SelfCheck,
@@ -1508,6 +1556,13 @@ impl Steps {
         p.extra.review = review;
         p.extra.about = f.about.map(str::to_owned);
         Ok(p)
+    }
+
+    /// Whether `item` waits to have its latest done tested (2.4.6, [`WAIT_AGAIN`]), in whatever
+    /// cell it stands: a review passed there would take it on past the cells it is to be tested in.
+    fn to_be_tested(&self, item: &str) -> aib_store::Result<bool> {
+        let wait = self.db.tester_wait(item)?;
+        Ok(wait.is_some_and(|w| w.why == WAIT_AGAIN))
     }
 
     /// The ticket a review of `item` filed now is about: its latest claim in 審做法, else its
@@ -1650,7 +1705,9 @@ impl Steps {
     /// changed since (§2 表: 頭碼對不上 → 先重交): handed in again, on its new head; with the
     /// head the same there is nothing new to hand in. Handed in again in the person's own cell
     /// (2.4.4 §4), the task stays in it: its writer reports on the new head; with an 問你 before
-    /// that cell it goes back to that 問你, the person's yes having been to the work as it was.
+    /// that cell it goes back to that 問你, the person's yes having been to the work as it was. In
+    /// a rulebook with a tester's cell ([`Steps::has_tested`]) it goes to the first own cell after
+    /// 交完成單 instead, always by a step.
     fn prepare_done(&self, f: &Filing<'_>, sn: &Snapshot, w: &Where) -> Result<Prepared, Stop> {
         let writer = self.writer_of(f)?;
         let kind = w.kind.clone().unwrap_or_default();
@@ -1731,7 +1788,7 @@ impl Steps {
             checks: seen.fields.text(),
         };
         let from = w.key.clone().unwrap_or_default();
-        if in_own {
+        if in_own && !rd(self.has_tested(&f.item.id))? {
             let mv = own_guard(w).map(|g| Move::to_next(&from, &kind, Next::at(g, None), &writer));
             let mut p = self.ready(f, check, mv, w.last.clone(), None)?;
             p.extra.still = w.last.clone();
@@ -2233,7 +2290,7 @@ impl Steps {
             _ => None,
         };
         let m = Move::to_next(&from, KIND_CUSTOM, next, r.seat);
-        let m = rd(self.worked_by(&r.item.id, m))?;
+        let m = rd(self.worked_by(&r.item.id, m, MovedBy::Itself))?;
         out.wait = self.four_held(r.item, false, r.now, &check, &m)?;
         let mut after = After {
             wait: out.wait.as_ref().map(|w| w.id.clone()),
@@ -2397,7 +2454,8 @@ impl Steps {
         };
         let writer = self.db.writer(item)?.unwrap_or_default();
         let m = Move::to_next(from, KIND_ASK, next, &writer);
-        Ok(self.plan(item, &self.worked_by(item, m)?))
+        let m = self.worked_by(item, m, MovedBy::Itself)?;
+        Ok(self.plan(item, &m))
     }
 
     /// The person's yes is written: its step's event, its spans' marks, the cell's seat told.
@@ -2540,6 +2598,19 @@ impl Steps {
         let Some(step) = after.step else {
             return;
         };
+        // 2.4.6: no room in the tester's cell, so the store kept a wait in the step's place
+        let kept = self.db.step(&step.id).unwrap_or_else(|e| {
+            let item = &step.item;
+            tracing::warn!(error = %e, %item, "dev-flow: the step not read for its event");
+            None
+        });
+        if kept.is_none() {
+            if let (Some(k), Some(mut p)) = (&self.keeper, after.planned) {
+                p.open.clear();
+                k.planned_written(&p);
+            }
+            return;
+        }
         crate::dev_flow::journal_new(&self.db, &self.store, FlowTable::Steps, &step.id);
         if let (Some(k), Some(p)) = (&self.keeper, &after.planned) {
             k.planned_written(p);
@@ -2603,6 +2674,7 @@ impl Steps {
     /// plugin first: off, no seat is called (aeb5c int7 M1).
     pub fn made_again(&self) {
         self.walk_all_pending();
+        self.let_in();
         self.desk.everyone();
     }
 
@@ -2883,7 +2955,100 @@ impl Steps {
             let item = id.and_then(|i| self.db.item(i).ok().flatten());
             self.walk_pending_of(item.as_ref().map(|i| i.project.as_str()));
         }
+        // before the seats are judged: whom the place goes to is called in the same look
+        if crate::dev_flow_desk::no_calls(kind).is_none() {
+            self.let_in();
+        }
         self.desk.after(kind, seat, status, body);
+    }
+
+    /// 2.4.6 做法 r11 §4: the tasks that wait for their tester go in while there is room, the one
+    /// that has waited longest first. Who tests a task is read now, never from the wait. Looked at
+    /// after every act that may have made room, at a start, and once a held step went on; one not
+    /// read is for the next look (R2: no timer).
+    pub(crate) fn let_in(&self) {
+        let waits = match self.db.tester_waits_open() {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: the waits for a tester not read");
+                return;
+            }
+        };
+        for w in waits {
+            match self.goes_in(&w) {
+                Ok(true) => tracing::info!(item = %w.item, "dev-flow: a task goes in to be tested"),
+                Ok(false) => {}
+                Err(e) => {
+                    let item = &w.item;
+                    tracing::warn!(error = %e, %item, "dev-flow: a waiting task not moved");
+                }
+            }
+        }
+    }
+
+    /// The task of `wait` goes on, when there is room where it goes now: the rulebook may have
+    /// changed while it waited, so its next cell is looked for again, from where it stands (`next`)
+    /// or from the cell it was to be tested from (`again`; gone from the rulebook, from 交完成單).
+    /// `false`: no room, put aside, moved, or handed in since (that hand-in has its own move, held
+    /// for room on the disk or for the person): the wait and its turn are as they were.
+    fn goes_in(&self, wait: &TesterWait) -> aib_store::Result<bool> {
+        let Some(item) = self.db.item(&wait.item)? else {
+            return Ok(false);
+        };
+        let snap = self.db.snapshot()?;
+        let w = where_in(&self.db, &snap, &item.id)?;
+        let done = self.db.latest_done(&item.id)?.map(|d| d.id);
+        if w.last.as_ref() != Some(&wait.step) || done != wait.done {
+            return Ok(false);
+        }
+        let from = w.key.clone().unwrap_or_default();
+        let again = wait.why == WAIT_AGAIN;
+        let others = self.others_of(&snap, &item)?;
+        let way = Way {
+            past_code: again || rb::handed(&w.mine(&snap, &item.id)),
+            hand_in: again,
+            all: all_handed(&others),
+        };
+        let next = match own_entry(&w.cells, &wait.to).filter(|_| again) {
+            Some(c) => Next::at(c, None),
+            None if again => self.next_of(&snap, &item, &w, HAND_IN, way)?,
+            None => self.next_of(&snap, &item, &w, &from, way)?,
+        };
+        let (book, _) = self.book_of(&item.id)?;
+        if self.db.tester_room(&item.id, &book, &next.key)? != Room::Free {
+            return Ok(false);
+        }
+        let now = crate::sessions::now_rfc3339();
+        let gate = match &done {
+            Some(d) => read_or_said(self.gate_of(&item, &now, &others, &next, d), &item.id),
+            None => None,
+        };
+        if gate.is_none() && done.is_some() {
+            return Ok(false);
+        }
+        let who = self.db.writer(&item.id)?;
+        let step = Step {
+            item: item.id.clone(),
+            who: who.map(|w| who_of(&w)).unwrap_or_default(),
+            from,
+            to: next.key,
+        };
+        let ready = self.ready_way(&step, next.backfill.as_deref(), again);
+        let Some(mut ready) = read_or_said(ready, &item.id).flatten() else {
+            return Ok(false);
+        };
+        let id = ready.write.step.id.clone();
+        ready.write.gate = gate.map(|mut g| {
+            if let Some(c) = &mut g.call {
+                c.step.clone_from(&id);
+            }
+            g
+        });
+        if !self.db.move_step(ready.write)? {
+            return Ok(false);
+        }
+        self.written(ready.after, true);
+        Ok(self.db.step(&id)?.is_some())
     }
 
     /// A 補審 walked now (2.2 §2): every task of the small item handed in and waiting in
@@ -2989,6 +3154,17 @@ impl Steps {
     /// `step` with its spans, not written: none when the task's last step no longer puts it in
     /// `step.from`.
     fn ready_move(&self, step: &Step, backfill: Option<&str>) -> Result<Option<Ready>, Stop> {
+        self.ready_way(step, backfill, false)
+    }
+
+    /// [`Steps::ready_move`]; `again`: the task waited to be tested from a cell on
+    /// ([`WAIT_AGAIN`]), and goes there by its latest done, whatever was said where it stands.
+    fn ready_way(
+        &self,
+        step: &Step,
+        backfill: Option<&str>,
+        again: bool,
+    ) -> Result<Option<Ready>, Stop> {
         let Some(item) = rd(self.db.item(&step.item))? else {
             return Ok(None);
         };
@@ -3022,7 +3198,9 @@ impl Steps {
         // own 問你 (a done filed again), or on, and on only by the writer's last word `ok` (R25:
         // a move held before the report was kept is none). No ticket made that last one: the
         // task's last ticket, often a done, would read as a hand-in
-        if rb::is_own(&from_kind) {
+        if again {
+            ticket = rd(self.db.latest_done(&item.id))?.map(|d| d.id);
+        } else if rb::is_own(&from_kind) {
             let to_code = matches!(m.to_kind.as_str(), CODE | PLAN);
             m.back = to_code && rb::handed(&w.mine(&snap, &item.id));
             if let (false, Some(guard)) = (m.back, rd(self.ask_first(&item.id, &w))?) {
@@ -3042,7 +3220,12 @@ impl Steps {
                 ticket = None;
             }
         }
-        let m = rd(self.worked_by(&item.id, m))?;
+        // 18992 on fccdd8197 L1: a kept step names who works the next cell, not who moved it
+        let by = match ticket {
+            None if from_kind == KIND_CUSTOM => MovedBy::Report,
+            _ => MovedBy::HandIn,
+        };
+        let m = rd(self.worked_by(&item.id, m, by))?;
         let now = crate::sessions::now_rfc3339();
         let (row, lang, own) = self.step_row(&item, &m, ticket.as_deref(), &now)?;
         // no seat to work it (a 不對 with no writer named): the move, and no span begins
@@ -3083,7 +3266,10 @@ impl Mover for Steps {
     fn move_on(&self, step: &Step) {
         match self.move_held(step) {
             // no act made this move: the seats are told from here
-            Ok(true) => self.desk.everyone(),
+            Ok(true) => {
+                self.let_in();
+                self.desk.everyone();
+            }
             // not held any more, whoever is to work on it is called
             Ok(false) => {
                 tracing::info!(item = %step.item, "dev-flow: the held step is not made");
@@ -3106,7 +3292,7 @@ fn step_held(item: &str, m: &Move) -> Step {
 }
 
 /// The rulebook a task follows in `snap` (一般開發 when the task is not there) and its own rules.
-fn book_in(snap: &Snapshot, item: &str) -> (String, Vec<String>) {
+pub(crate) fn book_in(snap: &Snapshot, item: &str) -> (String, Vec<String>) {
     let book = rb::rulebook_of_item(snap, item);
     let book = book.map_or_else(|| RULEBOOK_GENERAL.to_owned(), |b| b.0);
     (book, crate::dev_flow_api::task_rules_of(snap, item))
@@ -3208,9 +3394,24 @@ fn own_guard(w: &Where) -> Option<&Cell> {
     w.cells.get(before)
 }
 
+/// The person's own cell `key` of `cells`, entered by the 問你 before it when it has one (or the
+/// 問你 `key` itself); none: it is there no more.
+fn own_entry<'a>(cells: &'a [Cell], key: &str) -> Option<&'a Cell> {
+    let i = cells.iter().position(|c| c.key == key)?;
+    if guarded_at(cells, i).is_some() {
+        return cells.get(i);
+    }
+    let own = cells.get(i).filter(|c| c.kind == KIND_CUSTOM)?;
+    let before = i.checked_sub(1).filter(|b| guarded_at(cells, *b).is_some());
+    Some(before.and_then(|b| cells.get(b)).unwrap_or(own))
+}
+
 /// Whether the task is in the person's own cell or its 問你 with its work handed in (2.4.4 r2 L1:
-/// the small item's 驗收 waits for it).
+/// the small item's 驗收 waits for it), or waits to go in to be tested (2.4.6).
 pub fn in_own_handed(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<bool> {
+    if db.tester_wait(item)?.is_some() {
+        return Ok(true);
+    }
     let w = where_in(db, snap, item)?;
     let own = w.kind.as_deref().is_some_and(rb::is_own);
     Ok(own && rb::handed(&w.mine(snap, item)))

@@ -353,8 +353,8 @@ kt '            let (words, version) = rd(self.cell_prompt(&item.id, &m.to))?;' 
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO31 (item 4h) a task at the 問你 is not among what waits for the person
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs \
-   '        if awaits_yes(db, &step).map_err(unread(GUARD))? {' \
-   '        if awaits_yes(db, &step).map_err(unread(GUARD))? && item.id.is_empty() {' \
+   '        if !queued && awaits_yes(db, &step).map_err(unread(GUARD))? {' \
+   '        if queued && awaits_yes(db, &step).map_err(unread(GUARD))? {' \
    --expect-fail a_guarded_cell_asks_again_when_the_work_changed \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 # DFO32 (item 13) the page does not say the words are an AI's
@@ -491,6 +491,48 @@ ks '    if from < V_REPORT {' '    if from < V_REPORT && from < 0 {' \
 # DFO56 (item 12) a report can be rewritten: its triggers are not made
 ks '        triggers_of(tx, V_REPORT)?;' '' \
    a_version_20_file_comes_to_the_reports_version_with_its_rows
+
+# ---- 2.4.6 (做法 r9, r11): the tasks another seat tests ----
+tn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
+ts() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
+td() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_read.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
+ta() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
+# DFK1 nobody is let in when a place is free
+ts '            match self.goes_in(&w) {' '            match Ok::<bool, aib_store::StoreError>(w.id.is_empty()) {' \
+   the_tasks_of_one_tester_are_tested_one_after_another
+# DFK2 the tester is not called
+tn '                want.extend(p.tests(seat, id)?);' '                let _ = p.tests(seat, id)?;' \
+   the_tasks_of_one_tester_are_tested_one_after_another
+# DFK3 (aeb5c on r11 M1) one said not ok waits for its tester: its writer is not called
+tn '            Some(Testing::Failed) => return Ok(Ask::Back(DO_DONE)),' \
+   '            Some(Testing::Failed) => return Ok(Ask::Rest),' \
+   a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
+# DFK4 (afb95 on r11 L5) the one that reviews it is told what the tester said
+td '    if role == Reads::Writer {' '    if role == Reads::Writer || !seat.is_empty() {' \
+   a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
+# DFK5 a done to be tested again is reviewed meanwhile
+ts '        Ok(wait.is_some_and(|w| w.why == WAIT_AGAIN))' \
+   '        Ok(wait.is_some_and(|w| w.why == WAIT_AGAIN && w.id.is_empty()))' \
+   a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
+# DFK6 (18992 on r11 L3) the time of the tester before goes on
+ta '        let its = open.filter(|s| s.who == before && s.run == run);' \
+   '        let its = open.filter(|s| s.who == before && s.run != run);' \
+   another_tester_takes_the_task_over_and_is_asked_about
+# DFK7 a task with no tester is in no list
+tn '        out.retain(|n| begun || n.holds_writer);' \
+   '        out.retain(|n| begun && n.holds_writer);' \
+   tasks_with_no_tester_are_one_thing_to_name
+# DFK8 the writer of a task on its way to its tester claims another one
+tn '            if let Some(waits) = waits {' '            if let Some(waits) = waits.filter(|_| id.is_empty()) {' \
+   the_tasks_of_one_tester_are_tested_one_after_another
+# DFK9 (18992 on r11 L2) only a cell of a tester's is gone into from a wait
+ts '        if self.db.tester_room(&item.id, &book, &next.key)? != Room::Free {' \
+   '        if self.db.tester(&item.id)?.is_none() || self.db.tester_room(&item.id, &book, &next.key)? != Room::Free {' \
+   a_wait_ends_when_the_cell_is_its_writers
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

@@ -6487,6 +6487,9 @@ fn last_step_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> 
 /// `w.after`, a span to end no longer runs, or a rollback of its project runs (6.2.2 §2.1; every
 /// step of every way in is written here, so none moves under it), or the words of the person's
 /// own cell are no longer its latest version's (the caller then drops the transaction).
+///
+/// `true` is also a step into a tester's cell with no room: the wait is written in its place
+/// ([`testers::hold_in`]); [`FlowDb::step`] says whether the step was.
 fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
     if rolling_back_in(tx, &w.step.item)? {
         return Ok(false);
@@ -6500,9 +6503,11 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
         }
     }
     let s = &w.step;
-    // 2.4.6 §1: a test cell takes one task of its seat at a time
-    if !testers::enter_in(tx, s)? {
-        return Ok(false);
+    // 2.4.6 §1: a test cell takes one task of its seat at a time; the others wait where they stand
+    match testers::room_of_in(tx, w)? {
+        testers::Enter::Goes => {}
+        testers::Enter::Waits => return testers::hold_in(tx, w),
+        testers::Enter::Stale => return Ok(false),
     }
     tx.execute(
         "INSERT INTO steps (id, item, from_cell, to_cell, ruleset, ruleset_version, ticket,
@@ -6532,6 +6537,7 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
             params![s.id, b],
         )?;
     }
+    testers::went_in(tx, &s.item, &s.at)?;
     // FLOW 2.4 §1 (aeb5c r3 N1): a step into a custom cell keeps the version it entered at
     if !custom::step_custom_in(tx, w)? {
         return Ok(false);
@@ -8287,7 +8293,8 @@ impl FlowDb {
 
     /// A step move that rests on no new ticket (a held step going on, 3.4.0; a review's
     /// send-back is the review's own): all of it, or (`false`) none, as [`StepWrite`] says. A
-    /// task put aside (5.1.3) moves no step until it is brought back (18992 5.1 r1 L3).
+    /// task put aside (5.1.3) moves no step until it is brought back (18992 5.1 r1 L3). `true`
+    /// with no such step there: it waits for its tester ([`FlowDb::tester_waits_open`]).
     pub fn move_step(&self, w: StepWrite) -> Result<bool> {
         self.write(move |c| {
             let tx = c.transaction()?;

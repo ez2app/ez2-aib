@@ -15,6 +15,10 @@
 //!   In 2 and 5 the one it is called to now stays while it can still be handed in, so naming
 //!   twenty tasks one by one calls it once.
 //! - **The seat that reviews** is called to every ticket that waits for it ([`reviews`]).
+//! - **The seat that tests** (2.4.6) is called to the one task that stands in its cell
+//!   ([`Project::tests`]). Handed in, waiting for its tester, at the 問你 before that cell or in it,
+//!   a task is to its writer as one in review ([`Project::testing`]): nothing new is begun. Said
+//!   not ok, it is the writer's to hand in again.
 //! - What can be handed in is what [`crate::dev_flow_steps`] takes: the same cells, the same
 //!   上一個走完 rule. Letters not closed and the writer's repository are not read here.
 //! - 「要先有 X」 (18992): every task under X not put aside stands in 回頭看 now; X has a task to
@@ -34,6 +38,7 @@ use aib_store::flow::calls::CallKey;
 use aib_store::flow::custom::{KIND_ASK, KIND_CUSTOM};
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::layers::Layers;
+use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
     needs_round, AfterMarkRow, FlowDb, ItemRow, Role, Snapshot, SplitView, TicketKind, WaitView,
     MARK_ASKED, MARK_MERGED, MARK_WAITING,
@@ -67,6 +72,9 @@ pub enum Why {
     Writer,
     /// Fewer seats review it than have to pass it.
     Reviewers,
+    /// It is to be tested and no seat is named to ([`Project::testers_missing`]), or the one named
+    /// said not ok as often as one seat may.
+    Tester,
     /// A task in 寫程式 this seat is still named to write, another named after it: it holds the
     /// next claim; take this seat off it.
     TakeOff,
@@ -108,6 +116,7 @@ impl Why {
             Why::Empty => "needs_empty",
             Why::Writer => "assign_writer",
             Why::Reviewers => "assign_reviewers",
+            Why::Tester => "assign_tester",
             Why::TakeOff => "take_off_writer",
             Why::Merge => "merge",
             Why::MergeNotHere => "merge_not_here",
@@ -129,6 +138,8 @@ pub enum Waits {
     Needs,
     /// Another seat's review.
     Review,
+    /// The seat that tests it (2.4.6).
+    Tester,
     /// Room on the disk.
     Space,
     /// The person, and for what.
@@ -141,6 +152,7 @@ impl Waits {
             Waits::Nothing => "nothing",
             Waits::Needs => "needs",
             Waits::Review => "review",
+            Waits::Tester => "tester",
             Waits::Space => "space",
             Waits::Person(_) => "person",
         }
@@ -345,6 +357,7 @@ pub(crate) struct Named {
     writes: Vec<String>,
     reads: Vec<String>,
     wrote: Vec<String>,
+    tests: Vec<String>,
 }
 
 impl Named {
@@ -360,12 +373,18 @@ impl Named {
             writes,
             reads,
             wrote,
+            tests: db.tested_by(seat)?,
         })
     }
 
     pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
         let all = self.writes.iter().chain(&self.reads).chain(&self.wrote);
-        all.map(String::as_str)
+        all.chain(&self.tests).map(String::as_str)
+    }
+
+    /// Named on nothing now.
+    fn none(&self) -> bool {
+        self.writes.is_empty() && self.reads.is_empty() && self.tests.is_empty()
     }
 }
 
@@ -378,7 +397,7 @@ pub fn judge(
     folders: &Folders,
 ) -> aib_store::Result<Judged> {
     let named = Named::of(db, seat)?;
-    if named.writes.is_empty() && named.reads.is_empty() {
+    if named.none() {
         return Ok(Judged {
             want: Vec::new(),
             waits: Waits::Nothing,
@@ -402,6 +421,7 @@ pub(crate) fn judge_on(
         writes,
         reads,
         wrote,
+        tests,
     } = named;
     let mut mine = Vec::new();
     let mut want = Vec::new();
@@ -451,6 +471,9 @@ pub(crate) fn judge_on(
         for id in p.tasks() {
             if reads.iter().any(|r| r == id) && !writes.iter().any(|w| w == id) {
                 want.extend(p.review(seat, id)?);
+            }
+            if tests.iter().any(|t| t == id) {
+                want.extend(p.tests(seat, id)?);
             }
         }
     }
@@ -534,8 +557,9 @@ pub(crate) fn shown_to(
     let named = |role| -> aib_store::Result<bool> {
         Ok(db.seats(&item.id, role)?.iter().any(|s| s == seat))
     };
+    let tests = db.tester(&item.id)?.as_deref() == Some(seat);
     // one that writes it is not let on the review list: this is the second door
-    if !named(Role::Review)? || named(Role::Write)? {
+    if !(tests || named(Role::Review)?) || named(Role::Write)? {
         return Ok(Shown::NotYours);
     }
     let Some(p) = Project::read(db, snap, &item.project)? else {
@@ -544,7 +568,14 @@ pub(crate) fn shown_to(
     if p.rolling || p.aside(&item.id) {
         return Ok(Shown::NotNow);
     }
-    match spot_of(db, snap, &item.id)?.kind.as_deref() {
+    let s = spot_of(db, snap, &item.id)?;
+    match s.kind.as_deref() {
+        // 2.4.6: the one that tests it, while it stands in the tester's cell only
+        _ if tests => {
+            if p.testing(&item.id, &s)? != Some(Testing::In) {
+                return Ok(Shown::NotNow);
+            }
+        }
         Some(REVIEW_PLAN) => return Ok(Shown::Plan),
         Some(REVIEW | LOOKBACK) => {}
         _ => return Ok(Shown::NotNow),
@@ -560,6 +591,28 @@ pub(crate) fn shown_to(
     Ok(Shown::Done(done.id, writer))
 }
 
+/// A task handed in, on its way through a cell its tester works (2.4.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Testing {
+    /// It waits for its turn, or stands at the 問你 before the cell: for whom.
+    Waits(Waits),
+    /// In the cell, its tester at work.
+    In,
+    /// Said not ok there on its latest done: its writer hands it in again.
+    Failed,
+}
+
+/// Tasks of one small item with no seat to test them (做法 r9 §1): one thing to do, one row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoTester {
+    pub(crate) unit: String,
+    pub(crate) tasks: Vec<String>,
+    /// The first of its cells that is to be tested, by the first of the tasks.
+    pub(crate) cell: String,
+    /// One of them waits for it now, so its writer begins nothing new.
+    pub(crate) holds_writer: bool,
+}
+
 /// A project as a judgement reads it.
 pub(crate) struct Project<'a> {
     db: &'a FlowDb,
@@ -567,6 +620,8 @@ pub(crate) struct Project<'a> {
     view: SplitView,
     tree: TreeNow,
     waits: Vec<WaitView>,
+    /// The tasks that wait for their tester, of every project.
+    queue: Vec<TesterWait>,
     merged: Vec<AfterMarkRow>,
     rolling: bool,
     folders: Folders,
@@ -608,6 +663,7 @@ impl<'a> Project<'a> {
             tree,
             tasks,
             waits: db.waits_of(project)?,
+            queue: db.tester_waits_open()?,
             merged,
             rolling: db.rollback_running(project)?.is_some(),
             folders: Folders::default(),
@@ -697,10 +753,11 @@ impl<'a> Project<'a> {
         let kind = s.kind.clone().unwrap_or_default();
         // the seat named last writes it (甲段其餘 §E); one named before is asked nothing
         let passed_on = self.db.writer(id)?.is_some_and(|w| w != seat);
+        let testing = self.testing(id, &s)?;
         let ask = if passed_on {
             Ask::Rest
         } else {
-            self.ask(seat, id, &s)?
+            self.ask(seat, id, &s, testing)?
         };
         Ok(Mine {
             item: id.to_owned(),
@@ -709,18 +766,136 @@ impl<'a> Project<'a> {
             ask,
             step: s.step,
             moved: s.moved,
-            in_code: self.in_code(id, &kind)?,
+            in_code: self.in_code(id, &kind, testing)?,
             in_plan: kind == PLAN,
             passed_on,
         })
     }
 
-    /// [`Mine::in_code`], `id` in a cell of `kind`.
-    fn in_code(&self, id: &str, kind: &str) -> aib_store::Result<bool> {
+    /// [`Mine::in_code`], `id` in a cell of `kind`; with its tester, or on its way there, it is
+    /// not in its writer's hand.
+    fn in_code(
+        &self,
+        id: &str,
+        kind: &str,
+        testing: Option<Testing>,
+    ) -> aib_store::Result<bool> {
+        if matches!(testing, Some(Testing::In | Testing::Waits(_))) {
+            return Ok(false);
+        }
         Ok(match kind {
             CODE => !self.let_go(id)?,
             k => k == KIND_CUSTOM,
         })
+    }
+
+    /// Where `id`, at `s`, is on its way through its tester's cell; none: nowhere of it.
+    fn testing(&self, id: &str, s: &Spot) -> aib_store::Result<Option<Testing>> {
+        if let Some(w) = self.queued(id, s) {
+            let (book, _) = crate::dev_flow_steps::book_in(self.snap, id);
+            return Ok(Some(match self.db.tester_room(id, &book, &w.to)? {
+                Room::NoTester | Room::TooMany => Testing::Waits(Waits::Person(Why::Tester)),
+                Room::Busy | Room::Free => Testing::Waits(Waits::Tester),
+                Room::Failed => Testing::Failed,
+            }));
+        }
+        if !s.kind.as_deref().is_some_and(rb::is_own) {
+            return Ok(None);
+        }
+        let at = match self.db.standing(id)? {
+            Standing::Own(at) if at.works == Works::Tester => at,
+            // one that does not read is as before: nothing is reported of it (R25)
+            Standing::Own(_) | Standing::Elsewhere | Standing::Unread => return Ok(None),
+        };
+        Ok(Some(if self.db.said_no(&at.step)? {
+            Testing::Failed
+        } else if self.db.tester(id)?.is_none() {
+            Testing::Waits(Waits::Person(Why::Tester))
+        } else if at.asked {
+            Testing::Waits(Waits::Person(Why::Answer))
+        } else {
+            Testing::In
+        }))
+    }
+
+    /// The wait of `id` for its tester, at the step it stands at.
+    fn queued(&self, id: &str, s: &Spot) -> Option<&TesterWait> {
+        let mut of = self.queue.iter();
+        of.find(|w| w.item == id && s.step.as_deref() == Some(w.step.as_str()))
+    }
+
+    /// The report `seat` is to make of `id`: it tests it, and it stands in its cell.
+    fn tests(&self, seat: &str, id: &str) -> aib_store::Result<Option<CallKey>> {
+        if self.aside(id) || self.rolling {
+            return Ok(None);
+        }
+        let s = spot_of(self.db, self.snap, id)?;
+        if self.testing(id, &s)? != Some(Testing::In)
+            || self.db.tester(id)?.as_deref() != Some(seat)
+            || self.held(id, s.key.as_deref().unwrap_or(CLAIM))?.is_some()
+        {
+            return Ok(None);
+        }
+        Ok(Some(CallKey {
+            item: id.to_owned(),
+            act: DO_REPORT.to_owned(),
+            about: self.db.latest_done(id)?.map(|d| d.id),
+            step: s.step,
+        }))
+    }
+
+    /// The tasks that are to be tested and have no seat for it, one row a small item: said once
+    /// the project is begun, not only when a task comes to the cell (做法 r9 §1). One whose tester
+    /// said not ok as often as it may is among them once it waits.
+    pub(crate) fn testers_missing(&self) -> aib_store::Result<Vec<NoTester>> {
+        let mut out: Vec<NoTester> = Vec::new();
+        if self.rolling {
+            return Ok(out);
+        }
+        let mut books: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut begun = false;
+        for id in self.tasks() {
+            let (book, _) = crate::dev_flow_steps::book_in(self.snap, id);
+            let tested = match books.entry(book) {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    let keys = self.db.tested_cells(e.key())?;
+                    e.insert(keys)
+                }
+            };
+            if tested.is_empty() && self.queue.iter().all(|w| w.item != *id) {
+                continue;
+            }
+            let s = spot_of(self.db, self.snap, id)?;
+            begun |= s.step.is_some();
+            if self.aside(id) || self.db.done(id)? {
+                continue;
+            }
+            let now = self.testing(id, &s)? == Some(Testing::Waits(Waits::Person(Why::Tester)));
+            let ahead = !s.handed || matches!(s.kind.as_deref(), Some(REVIEW_SELF));
+            if !now && !(ahead && self.db.tester(id)?.is_none()) {
+                continue;
+            }
+            let to = self.queued(id, &s).map(|w| w.to.clone());
+            let Some(cell) = to.or_else(|| tested.first().cloned()) else {
+                continue;
+            };
+            let unit = self.unit(id);
+            match out.iter_mut().find(|n| n.unit == unit) {
+                Some(n) => {
+                    n.tasks.push(id.clone());
+                    n.holds_writer |= now;
+                }
+                None => out.push(NoTester {
+                    unit,
+                    tasks: vec![id.clone()],
+                    cell,
+                    holds_writer: now,
+                }),
+            }
+        }
+        out.retain(|n| begun || n.holds_writer);
+        Ok(out)
     }
 
     /// `id` was let go of when the project moved to another folder, and not claimed since.
@@ -728,7 +903,13 @@ impl<'a> Project<'a> {
         Ok(crate::dev_flow_folder::first_claim(self.db, id)?.is_none())
     }
 
-    fn ask(&self, seat: &str, id: &str, s: &Spot) -> aib_store::Result<Ask> {
+    fn ask(
+        &self,
+        seat: &str,
+        id: &str,
+        s: &Spot,
+        testing: Option<Testing>,
+    ) -> aib_store::Result<Ask> {
         if self.aside(id) {
             return Ok(Ask::Rest);
         }
@@ -748,6 +929,21 @@ impl<'a> Project<'a> {
         let kind = s.kind.as_deref().unwrap_or(CLAIM);
         if s.handed && self.head_moved(id, kind, done.as_deref())? {
             return Ok(Ask::Own(DO_DONE, done));
+        }
+        match testing {
+            Some(Testing::Failed) => return Ok(Ask::Back(DO_DONE)),
+            Some(Testing::In | Testing::Waits(_)) if self.db.sent_back_now(id)? => {
+                return Ok(Ask::Back(DO_DONE));
+            }
+            Some(Testing::In) => {
+                let (waits, before) = (Waits::Tester, false);
+                return Ok(Ask::Held { waits, before });
+            }
+            Some(Testing::Waits(waits)) => {
+                let before = false;
+                return Ok(Ask::Held { waits, before });
+            }
+            None => {}
         }
         Ok(match kind {
             CLAIM => Ask::Claim {
@@ -943,7 +1139,8 @@ impl<'a> Project<'a> {
             let kind = s.kind.as_deref().unwrap_or(CLAIM);
             let writer = self.db.writer(id)?;
             let aside = self.aside(id);
-            let in_hand = kind == PLAN || self.in_code(id, kind)?;
+            let testing = self.testing(id, &s)?;
+            let in_hand = kind == PLAN || self.in_code(id, kind, testing)?;
             if in_hand {
                 let mut named = self.db.seats(id, Role::Write)?;
                 let why = if aside { Why::Aside } else { Why::TakeOff };
@@ -952,6 +1149,10 @@ impl<'a> Project<'a> {
             }
             let cell = s.key.as_deref().unwrap_or(CLAIM);
             if aside || self.held(id, cell)?.is_some() {
+                continue;
+            }
+            // its 問你 is the board's `guard`, a tester that is missing a row of its own
+            if matches!(testing, Some(Testing::In | Testing::Waits(_))) {
                 continue;
             }
             let to_write = in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
@@ -1094,6 +1295,10 @@ impl<'a> Project<'a> {
         let (Some(cell), Some(kind)) = (s.key.as_deref(), s.kind.as_deref()) else {
             return Ok(None);
         };
+        // this done is tested first (`Steps::to_be_tested`)
+        if self.queued(id, &s).is_some_and(|w| w.why == WAIT_AGAIN) {
+            return Ok(None);
+        }
         if self.held(id, cell)?.is_some() {
             return Ok(None);
         }
@@ -1122,9 +1327,25 @@ impl<'a> Project<'a> {
     }
 
     /// Who the review of `id`'s latest done waits for, while its small item's review began and
-    /// 合回 is not lit; none: nothing of it is in review.
+    /// 合回 is not lit; none: nothing of it is in review. One with its tester, or on its way
+    /// there, is in review too (2.4.6 做法 r9 §3): the head under test is the same tree's.
     fn in_review(&self, id: &str) -> aib_store::Result<Option<InReview>> {
-        let kind = spot_of(self.db, self.snap, id)?.kind;
+        let s = spot_of(self.db, self.snap, id)?;
+        if !self.aside(id) {
+            let waits = match self.testing(id, &s)? {
+                Some(Testing::In) => Some(Waits::Tester),
+                Some(Testing::Waits(waits)) => Some(waits),
+                Some(Testing::Failed) | None => None,
+            };
+            if let Some(waits) = waits {
+                return Ok(Some(InReview {
+                    unit: self.unit(id),
+                    waits,
+                    early: true,
+                }));
+            }
+        }
+        let kind = s.kind;
         let there = matches!(kind.as_deref(), Some(REVIEW | LOOKBACK));
         if !there || self.aside(id) || merge_state(self.db, id, None)?.lit {
             return Ok(None);

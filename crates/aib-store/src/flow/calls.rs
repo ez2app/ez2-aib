@@ -348,6 +348,10 @@ impl FlowDb {
              WHERE r.active = 1
                AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
                               WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+             UNION
+             SELECT t.seat FROM item_testers t
+             WHERE t.active = 1
+               AND t.rowid = (SELECT MAX(q.rowid) FROM item_testers q WHERE q.item = t.item)
              ORDER BY 1",
         )?;
         let rows = st.query_map([], |r| r.get(0))?;

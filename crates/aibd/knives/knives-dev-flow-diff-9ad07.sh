@@ -54,7 +54,7 @@ kd 'let shared = r.shared(&there, &self.head).map_err(cannot)?;' \
    'let shared = self.claim.iter().cloned().collect::<Vec<_>>();' \
    a_reviewer_reads_the_work_and_what_comes_with_it
 # RDK14 a seat no longer named to review it reads it
-kn 'if !named(Role::Review)? || named(Role::Write)? {' 'if named(Role::Write)? {' \
+kn 'if !(tests || named(Role::Review)?) || named(Role::Write)? {' 'if named(Role::Write)? {' \
    only_the_seat_that_reviews_it_now_reads_the_work
 # RDK15 a key no one reads (a path) is taken and left out in silence
 kd '#[serde(deny_unknown_fields)]' '' a_wrong_number_or_word_is_refused

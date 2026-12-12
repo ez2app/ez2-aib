@@ -101,7 +101,7 @@ kd '            if self.walk_pending_in(&snap, &minor) {' \
    '            if minor.is_empty() && self.walk_pending_in(&snap, &minor) {' \
    a_backfill_asked_during_a_rollback_is_walked_after_it
 # DRO16c (aeb5c int7 M1) the switch on, or a start with it on, leaves the waiting 補審 there
-kd $'        self.walk_all_pending();\n        self.desk.everyone();' '        self.desk.everyone();' \
+kd $'        self.walk_all_pending();\n        self.let_in();' '        self.let_in();' \
    a_backfill_left_waiting_is_walked_when_the_plugin_is_on
 # DRO17 (§1) a project names no rulebook
 ka '    if is_project && b.rulebook.is_none() {' \

@@ -24,6 +24,7 @@ use crate::dev_flow_steps::{
     spot_of, Call, SeatCopy, CLAIM, CODE, LOOKBACK, REVIEW_PLAN, REVIEW_SELF,
 };
 use crate::dev_flow_tickets as tk;
+use crate::seat_worktree::FLOW_REF;
 use aib_store::flow::calls::{
     CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_PLUGIN_OFF,
 };
@@ -232,6 +233,10 @@ struct More {
     bring: Vec<String>,
     /// To review a done: how many commits it lists as there before its claim ([`tk::early_of`]).
     early: usize,
+    /// The call is its tester's (2.4.6), not its writer's.
+    tests: bool,
+    /// It is handed in again because its tester said not ok.
+    failed: bool,
 }
 
 /// How many heads a letter names; `task_read` gives them all.
@@ -268,6 +273,14 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
         (DO_DONE, _) if k.about.is_some() => {
             format!("{item} 任務的完成單 {about} 交了之後碼又改了:照現在的碼重交")
         }
+        // what the tester said is another seat's words: in no letter (R32), task_read has it
+        (DO_DONE, _) if more.failed => format!(
+            "{item} 任務在 {cell} 格測過,沒過:看 task_read 的 failed_test,改好再交一次完成單"
+        ),
+        (DO_REPORT, _) if more.tests => format!(
+            "請測 {item} 任務的 {cell} 格,完成單 {about}:要做什麼看 do=cell_read,改了什麼看 do=diff\
+             (作者倉 {FLOW_REF}{about}/done 那一顆),不改寫的人的碼"
+        ),
         (DO_LOOKBACK, _) if more.words.is_some() => more.words.clone().unwrap_or_default(),
         _ => format!("{item} 任務在 {cell} 格,輪到你"),
     };
@@ -468,7 +481,12 @@ impl Desk {
             }),
             _ => 0,
         };
+        let again = k.act == DO_DONE && k.about.is_none();
+        let failed = again && self.db.failed_test(&k.item)?.is_some();
+        let tester = self.db.tester(&k.item)?;
         Ok(Some(More {
+            tests: k.act == DO_REPORT && tester.as_deref() == Some(seat),
+            failed,
             cell,
             words,
             back: if writer { self.back_of(&k.item)? } else { None },

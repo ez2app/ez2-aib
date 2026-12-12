@@ -129,6 +129,7 @@ use aib_approve::category::Category;
 use aib_core::flowrec::event::{PROPOSAL_ESTIMATED, PROPOSAL_PUT};
 use aib_core::graph::{diff, CellView};
 use aib_store::flow::layers::Layers;
+use aib_store::flow::testers::TesterRow;
 use aib_store::flow::{
     cells_of_json, copy_source, is_copy_note, new_version_row, AssignRow, BackfillRow, CellsFrom,
     EstimateRow, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, MarkRow,
@@ -2264,9 +2265,10 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
     let b: AssignBody = parse(body, ASSIGN_TAKES)?;
     check_idem(&b.idem_key)?;
-    let Some(role) = Role::parse(&b.role) else {
-        return Err(bad("role", "role is write or review"));
-    };
+    let role = Role::parse(&b.role);
+    if role.is_none() && b.role != ROLE_TESTER {
+        return Err(bad("role", "role is write, review or tester"));
+    }
     if !id_ok(&b.item) || !seat_ok(&b.seat) {
         return Err(bad("invalid_request", "item is an id, seat a seat's id"));
     }
@@ -2275,6 +2277,10 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         // FLOW 6.2.2 §2.1: no seat named while a rollback of the project runs
         crate::dev_flow_four::not_rolling_back(&db, &b.item)?;
     }
+    let Some(role) = role else {
+        let key = key_of(who, b.idem_key.clone(), body_sha(body), &fresh.now);
+        return tester_answer(cx, &db, who, b, fresh, key);
+    };
     let r = NewRole {
         id: fresh.id,
         item: b.item,
@@ -2287,6 +2293,62 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.assign(r, key, kept, role_done).map_err(read_failed)?;
     wrote(w, |row| json!({ "role": role_json(&row) }))
+}
+
+/// The role of [`ITEM_ASSIGN`](FlowAct::ItemAssign) that is not one of [`Role`]: the seat that
+/// tests the task (2.4.6), kept in a table of its own.
+const ROLE_TESTER: &str = "tester";
+
+/// Name the seat that tests the task, or take it off. The time of the one before on this task
+/// ends with it, in the same write ([`FlowDb::tester_assign`]): read after, it would be nobody's.
+fn tester_answer(
+    cx: &Cx<'_>,
+    db: &FlowDb,
+    who: &str,
+    b: AssignBody,
+    fresh: Fresh,
+    key: ReqKey,
+) -> Said {
+    let now = db.tester(&b.item).map_err(read_failed)?;
+    let leaves = now.filter(|seat| (*seat == b.seat) == b.cancel);
+    let keeper = cx.steps.as_ref().and_then(|s| s.keeper());
+    let mut planned = None;
+    if let (Some(seat), Some(k)) = (leaves, keeper) {
+        let (before, run) = (format!("seat:{seat}"), format!("{RUN_PREFIX}{}", b.item));
+        let open = db.open_spans().map_err(read_failed)?.into_iter();
+        let its = open.filter(|s| s.who == before && s.run == run);
+        let its: Vec<String> = its.map(|s| s.id).collect();
+        planned = Some(k.plan_end(&its, None).map_err(|_| not_finished())?);
+    }
+    let close = planned.as_ref().map(|p| p.close.clone());
+    let r = TesterRow {
+        id: fresh.id,
+        item: b.item,
+        seat: b.seat,
+        active: !b.cancel,
+        set_by: who.into(),
+        at: fresh.now,
+    };
+    let said = |r: &TesterRow| {
+        json!({ "role": {
+            "id": r.id,
+            "item": r.item,
+            "role": ROLE_TESTER,
+            "seat": r.seat,
+            "active": r.active,
+            "set_by": r.set_by,
+            "at": r.at,
+        } })
+    };
+    let w = db
+        .tester_assign(r, close.unwrap_or_default(), key, kept, move |r| {
+            kept_text(StatusCode::OK, &said(r))
+        })
+        .map_err(read_failed)?;
+    if let (Wrote::New(_), Some(k), Some(p)) = (&w, keeper, &planned) {
+        k.planned_written(p);
+    }
+    wrote(w, |r| said(&r))
 }
 
 /// The accept's body hash without `ticket` (§2A, M1): the send with the ticket is the same
@@ -11771,7 +11833,8 @@ mod tests {
                 at: AT.to_owned(),
             };
             let key = key_of(PAGE, r.id.clone(), "sha".into(), AT);
-            let w = self.db.tester_assign(r, None, key, kept, |_| String::new());
+            let none = Vec::new();
+            let w = self.db.tester_assign(r, none, key, kept, |_| String::new());
             assert!(matches!(w.expect("assign"), Wrote::New(_)));
         }
 
@@ -13221,4 +13284,7 @@ mod tests {
 
     // FLOW 3.3.5 (r3 M2): what waits for the person
     mod waiting;
+
+    // FLOW 2.4.6 (做法 r9, r11): the tasks another seat tests
+    mod testers;
 }

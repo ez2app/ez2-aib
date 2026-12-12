@@ -72,7 +72,8 @@ cu '    named.extend(testers::tested_by_in(c, seat)?);' \
    '    named.extend(testers::tested_by_in(c, "")?);' \
    who_works_a_cell_is_what_its_version_says
 # TSK6 a step into a test cell does not look at the place
-cw '    if !testers::enter_in(tx, s)? {' '    if !testers::enter_in(tx, s)? && false {' \
+cw '        testers::Enter::Waits => return testers::hold_in(tx, w),' \
+   '        testers::Enter::Waits if w.after.is_none() => return testers::hold_in(tx, w), testers::Enter::Waits => {}' \
    a_tester_has_one_task_at_a_time
 # TSK7 a task said not ok keeps the place
 ct '                let takes = s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?;' \
@@ -86,14 +87,14 @@ ct '                let waits = wait_in(c, &item)?.is_some_and(|w| w.step == s.s
 ct '    if let Some((target, id)) = guarded_at(cells, i) {' \
    '    if let Some((target, id)) = guarded_at(cells, i).filter(|_| false) {' \
    a_tester_has_one_task_at_a_time
-# TSK10 another tester is named where the task stands, nothing taken back
-ct '            if other && stands && back.is_none() {' \
-   '            if other && stands && back.is_none() && false {' \
-   another_tester_is_named_with_the_step_back_or_not_at_all
-# TSK11 the name is kept when the step back is not written
-ct $'                    // nothing kept, the name neither: the transaction is dropped\n                    return Ok(Wrote::Refused(FlowRefused::StepMoved));' \
-   '                    return tx.commit().map(|()| Wrote::Refused(FlowRefused::StepMoved)).map_err(Into::into);' \
-   another_tester_is_named_with_the_step_back_or_not_at_all
+# TSK10 another tester is named where the task stands, and it does not wait
+ct '            if let Some(stand) = left.filter(|_| other) {' \
+   '            if let Some(stand) = left.filter(|_| other && r.id.is_empty()) {' \
+   another_tester_is_named_where_the_task_stands_and_it_waits
+# TSK11 the name is kept when a span to end does not run
+ct '            if other && chain_in(&tx, &close, &[])? != SpanWrite::Done {' \
+   '            if other && chain_in(&tx, &close, &[])? != SpanWrite::Done && r.id.is_empty() {' \
+   another_tester_is_named_where_the_task_stands_and_it_waits
 # TSK12 the yes keeps no seat
 cu '                "INSERT INTO guard_seats (step, seat, at) VALUES (?1, ?2, ?3)",' \
    '                "INSERT INTO guard_seats (step, seat, at) SELECT ?1, ?2, ?3 WHERE 1 = 0",' \
@@ -146,9 +147,6 @@ ct '    if said_no_in(c, &r.step)? {' '    if said_no_in(c, &r.step)? && done.is
 ct '    if done_tested_in(c, &r.item, &r.step)?.as_deref() != Some(done) {' \
    '    if done_tested_in(c, &r.item, &r.step)?.is_none() {' \
    a_report_is_not_about_a_done_filed_after_the_step
-# TSK27 (aeb5c on 0f92ae0ed M1) one that waits in the test cell keeps its tester
-ct '                    (!waits).then_some(s.key)' '                    (!waits || r.active).then_some(s.key)' \
-   a_task_that_waits_keeps_its_turn_when_its_tester_changes
 # TSK28 (18992 on 0f92ae0ed L1) another is named while the place does not read
 ct '                Standing::Unread if other => {' \
    '                Standing::Unread if other && r.id.is_empty() => {' \
@@ -156,9 +154,37 @@ ct '                Standing::Unread if other => {' \
 # TSK29 (R25) a place that does not read is free
 ct '            Standing::Unread => true,' '            Standing::Unread => false,' \
    the_place_is_by_the_version_that_counts_there
-# TSK24 (afb95 N1) the step back stays where the task was
-ct '                if back_at == left {' '                if back_at == left && r.id.is_empty() {' \
-   another_tester_is_named_with_the_step_back_or_not_at_all
+# TSK24 (做法 r11 §2) a wait asked for again as it was begins anew: its turn is lost
+ct '        if same == (&w.step, &w.done, &w.to, &w.why) {' \
+   '        if same == (&w.step, &w.done, &w.to, &w.why) && w.id.is_empty() {' \
+   a_task_with_no_room_waits_where_it_stands
+# TSK31 (18992 on 2e77ccee8 N4) a report is taken where the task waits
+ct '    let waits = wait_in(c, item)?.is_some_and(|w| w.step == step);' \
+   '    let waits = wait_in(c, item)?.is_some_and(|w| w.step == step && w.id.is_empty());' \
+   a_task_with_no_room_waits_where_it_stands
+# TSK32 the wait is not over with the step
+ct '        end_wait_in(tx, &open.id, "went", at)?;' \
+   '        if at.is_empty() { end_wait_in(tx, &open.id, "went", at)?; }' \
+   another_tester_is_named_where_the_task_stands_and_it_waits
+# TSK33 (18992 on 2e77ccee8 N3) the time of the tester before begins
+ct '    Ok(if w.open.iter().all(its) {' '    Ok(if w.open.iter().all(its) || !w.open.is_empty() {' \
+   a_step_planned_for_the_tester_before_is_not_written
+# TSK34 one said not ok waits for a tester
+ct '                    (!waits && !said_no_in(&tx, &s.step)?).then_some(s)' \
+   '                    (!waits && !said_no_in(&tx, &s.key)?).then_some(s)' \
+   a_task_that_waits_keeps_its_turn_when_its_tester_changes
+# TSK35 a done tested from the start is taken for one that goes on
+ct '    let again = done.is_some() && s.ticket == done;' \
+   '    let again = done.is_none() && s.ticket == done;' \
+   a_task_with_no_room_waits_where_it_stands
+# TSK36 (afb95 on r11 L1) a yes is taken where the task waits, past those before it
+cu '            if let Some(why) = testers::waits_here_in(&tx, &g.item, &g.guard_step)? {' \
+   '            if let Some(why) = testers::waits_here_in(&tx, &g.item, &g.by)? {' \
+   a_yes_is_not_taken_where_the_task_waits
+# TSK37 (afb95 on r11 L5) what was said of a done before is told of the one after it
+ct '        if !failed_on_in(&tx, &at.step, &done.id)? {' \
+   '        if !failed_on_in(&tx, &at.step, &done.id)? && done.id.is_empty() {' \
+   a_yes_is_not_taken_where_the_task_waits
 
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off
 ck '    sql.push_str(&reuse_trigger(t.table, t.key));' \

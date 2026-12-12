@@ -2281,7 +2281,8 @@ mod tests {
             at: AT.into(),
         };
         let k = rk(&r.id);
-        let w = h.db.tester_assign(r, None, k, kept, |_| String::new());
+        let none = Vec::new();
+        let w = h.db.tester_assign(r, none, k, kept, |_| String::new());
         assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
     }
 

@@ -362,7 +362,10 @@ fn cu_report_from(r: &Row<'_>) -> rusqlite::Result<CellReportRow> {
     })
 }
 
-fn last_report_in(c: &Connection, step: &str) -> rusqlite::Result<Option<CellReportRow>> {
+pub(super) fn last_report_in(
+    c: &Connection,
+    step: &str,
+) -> rusqlite::Result<Option<CellReportRow>> {
     c.query_row(
         &format!("{CU_REPORT_SELECT} WHERE step = ?1 ORDER BY rowid DESC LIMIT 1"),
         params![step],
@@ -944,6 +947,10 @@ impl FlowDb {
             let Some(at) = step_in(&tx, &g.guard_step)? else {
                 return refused(tx, &key, keep, FlowRefused::StepMoved);
             };
+            // 2.4.6 做法 r11: its turn comes with a step of its own, asked about anew
+            if let Some(why) = testers::waits_here_in(&tx, &g.item, &g.guard_step)? {
+                return refused(tx, &key, keep, why);
+            }
             let cells = version_in(&tx, &at.ruleset, Some(at.ruleset_version))?
                 .and_then(|v| cells_of_json(&v.cells_json));
             let Some(cells) = cells else {
@@ -1128,6 +1135,9 @@ impl FlowDb {
                 if let Some(why) = why {
                     return refused(tx, &key, keep, why);
                 }
+            }
+            if let Some(why) = testers::waits_here_in(&tx, &r.row.item, &r.row.step)? {
+                return refused(tx, &key, keep, why);
             }
             if !tester && !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {
                 let why = said(

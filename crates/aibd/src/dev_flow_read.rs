@@ -12,7 +12,9 @@
 //! - **Two reviewers read apart** (afb95 L1): until a reviewer has handed in its own review of a
 //!   ticket it is told how many other reviews of it there are, never what they say nor whose.
 //! - Another's words are in a field of their own with who wrote them (`by`) and `data: true`.
-//!   Never given: the `said` of an own cell's report, the person's own words of a 不對, paths of
+//!   `failed_test` (2.4.6) is such a field: what the tester said of the latest done when it said
+//!   not ok, to the seat that writes the task now and to no other.
+//!   Never given: the `said` of any other report of an own cell, the person's own words of a 不對, paths of
 //!   a copy, other projects, what was spent.
 //! - At most [`PER_MINUTE`] reads a seat a minute: a pace, not a defence. One refused counts.
 
@@ -252,6 +254,10 @@ fn reads_as(
     if named(db, &item.id, Role::Review, seat)? {
         return Ok(Some(Reads::Reviewer));
     }
+    // 2.4.6: the seat that tests it reads what one that reviews it reads
+    if db.tester(&item.id).map_err(read_failed)?.as_deref() == Some(seat) {
+        return Ok(Some(Reads::Reviewer));
+    }
     // 審成果 reviews the tasks of a small item together
     let tasks = rb::tasks_of(snap);
     let Some((_, minor)) = tasks.iter().find(|(t, _)| *t == item.id) else {
@@ -467,6 +473,16 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         v["notes_unanswered_cut"] = json!(cut);
     }
     if role == Reads::Writer {
+        // 2.4.6 做法 r11 §6: another seat's words, to the one that writes the task now only
+        if let Some(r) = db.failed_test(&item.id).map_err(read_failed)? {
+            v["failed_test"] = json!({
+                "about": r.done,
+                "said": r.said,
+                "at": r.at,
+                "by": "tester",
+                "data": true,
+            });
+        }
         let all = steps.desk().brings(seat).map_err(read_failed)?;
         let here = all.iter().flatten().filter(|b| b.item == item.id);
         let of = |b: &crate::dev_flow_now::Bring| {

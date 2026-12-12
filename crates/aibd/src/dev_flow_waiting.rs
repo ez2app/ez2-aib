@@ -10,6 +10,7 @@
 //! | `agree` | a proposal estimated and not taken |
 //! | [`aib_store::flow::WAIT_KINDS`] | a row of `waits`, open; of another kind `of_a_later_aib` |
 //! | [`Why`]'s words | [`Project::for_person`], the judgement the seats are called by |
+//! | `assign_tester` | [`Project::testers_missing`]: one a small item, with its `tasks` |
 //! | `space` | an item's last resource mark, of the cell it is in, once the person alone looks |
 //! | `custom_proposal` | a cell proposed by a seat: in the one project [`home`] says |
 //! | `draft` | the last one not confirmed, made after the first step or with none taken |
@@ -24,7 +25,7 @@
 
 use crate::dev_flow_board::{Row, STATE_CANCELLED, STATE_RUNNING};
 use crate::dev_flow_folder::Not;
-use crate::dev_flow_now::{Project, Why};
+use crate::dev_flow_now::{NoTester, Project, Why};
 use crate::dev_flow_rulebook::names_cell;
 use crate::dev_flow_steps::CLAIM;
 use aib_store::flow::layers::Layers;
@@ -65,17 +66,25 @@ pub(crate) struct Waiting {
     /// The row it is answered by: a wait's, a proposal's, a draft's, a summary's id.
     id: Option<String>,
     since: Option<String>,
+    /// The tasks with no seat to test them (`assign_tester`).
+    tester: Option<NoTester>,
 }
 
 impl Waiting {
     fn json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "kind": self.kind,
             "station": self.station,
             "item": self.item,
             "id": self.id,
             "since": self.since,
-        })
+        });
+        if let Some(n) = &self.tester {
+            v["tasks"] = json!(n.tasks);
+            v["cell"] = json!(n.cell);
+            v["holds_writer"] = json!(n.holds_writer);
+        }
+        v
     }
 }
 
@@ -164,13 +173,16 @@ pub(crate) fn of_project(
         item: Some(item.to_owned()),
         id: None,
         since,
+        tester: None,
     };
     for i in rows.iter().filter(|r| r.state == STATE_RUNNING) {
         let item = i.item;
         let Some(step) = db.last_step(&item.id).map_err(unread(ACCEPT))? else {
             continue;
         };
-        if awaits_yes(db, &step).map_err(unread(GUARD))? {
+        // 2.4.6: at the 問你 and waiting for its tester, its yes is asked when its turn comes
+        let queued = db.tester_wait(&item.id).map_err(unread(GUARD))?.is_some();
+        if !queued && awaits_yes(db, &step).map_err(unread(GUARD))? {
             out.push(one(GUARD, AT_DEV, &item.id, Some(step.at.clone())));
         }
         if awaits_acceptance(r, item, &step).map_err(unread(ACCEPT))? {
@@ -199,11 +211,19 @@ pub(crate) fn of_project(
             item: w.item,
             id: Some(w.id),
             since: Some(w.made_at),
+            tester: None,
         });
     }
-    for (why, item) in in_the_work(r, p).map_err(unread(WORK))? {
+    let (work, no_tester) = in_the_work(r, p).map_err(unread(WORK))?;
+    for (why, item) in work {
         let step = db.last_step(&item).map_err(unread(WORK))?;
         out.push(one(why.as_str(), AT_DEV, &item, step.map(|s| s.at)));
+    }
+    for n in no_tester {
+        out.push(Waiting {
+            tester: Some(n.clone()),
+            ..one(Why::Tester.as_str(), AT_DEV, &n.unit, None)
+        });
     }
     for i in rows.iter().filter(|r| r.task && r.state == STATE_RUNNING) {
         let mark = db.last_mark(&i.item.id).map_err(unread(SPACE))?;
@@ -226,6 +246,7 @@ pub(crate) fn of_project(
                 item: None,
                 id: Some(q.id),
                 since: Some(q.at),
+                tester: None,
             });
         }
     }
@@ -284,6 +305,7 @@ fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> 
             item: None,
             id: Some(id),
             since: Some(since),
+            tester: None,
         });
     };
     let last = db.drafts(&p.id).map_err(unread(DRAFT))?.pop();
@@ -336,12 +358,16 @@ pub(crate) fn walked(db: &FlowDb, project: &str) -> aib_store::Result<Vec<&'stat
     Ok(all.into_iter().filter(|a| a.0).map(|a| a.1).collect())
 }
 
-/// [`Project::for_person`] of `p`.
-fn in_the_work(r: &Reads<'_>, p: &ProjectRow) -> aib_store::Result<Vec<(Why, String)>> {
-    match Project::read(r.db, &r.snap, &p.id)? {
-        Some(read) => read.for_person(&|seat| r.came_off(seat)),
-        None => Ok(Vec::new()),
-    }
+/// [`Project::for_person`] and [`Project::testers_missing`] of `p`, of one reading.
+fn in_the_work(
+    r: &Reads<'_>,
+    p: &ProjectRow,
+) -> aib_store::Result<(Vec<(Why, String)>, Vec<NoTester>)> {
+    let Some(read) = Project::read(r.db, &r.snap, &p.id)? else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let work = read.for_person(&|seat| r.came_off(seat))?;
+    Ok((work, read.testers_missing()?))
 }
 
 /// The proposals estimated and not taken. One under an item put aside, or of an older breakdown,
