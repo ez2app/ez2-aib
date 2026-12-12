@@ -55,7 +55,7 @@ use crate::owner_ok::Ask;
 use aib_approve::category::Category;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
-    needs_cycle, BreakdownRow, BreakerRow, DeferAct, DeferRow, FlowDb, FlowRefused, FlowTable,
+    needs_round, BreakdownRow, BreakerRow, DeferAct, DeferRow, FlowDb, FlowRefused, FlowTable,
     ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey, SpanWrite, SplitItem,
     SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER, LEVEL_MAJOR, LEVEL_MINOR,
     LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED, MARK_TOO_BIG,
@@ -786,7 +786,11 @@ fn check_needs(items: &[ItemIn], at: &HashMap<&str, usize>) -> Result<(), (Statu
             edges.push((it.key.clone(), n.clone()));
         }
     }
-    if let Some(round) = needs_cycle(&edges) {
+    let tree: Vec<(String, Option<String>)> = items
+        .iter()
+        .map(|i| (i.key.clone(), i.parent_key.clone()))
+        .collect();
+    if let Some(round) = needs_round(&tree, &edges) {
         return Err((
             StatusCode::BAD_REQUEST,
             json!({

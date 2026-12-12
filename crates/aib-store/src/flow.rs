@@ -230,6 +230,11 @@
 //! that moves the task is written with its step in one transaction ([`FlowDb::cell_report`]).
 //! [`V_REPORT`] is the step after [`V_DRY`].
 //!
+//! **Version 22, [`V_CALLS`]** (FLOW 2.4.5 B 做法 r5 §1, §3): `seat_calls`, what each seat is
+//! called to do, a row each time a call turns on or off; `seat_calls_sent`, the calls whose
+//! letter is in the message library; `head_seen`, the head a reviewer found for a done whose
+//! work had changed. Only added ([`calls`]). [`V_CALLS`] is the step after [`V_REPORT`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -246,6 +251,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+pub mod calls;
 pub mod custom;
 pub mod dry;
 
@@ -295,8 +301,11 @@ pub const V_DRY: i64 = 20;
 /// The version that made `cell_reports` (FLOW 2.4.4 自訂格子放進規章), after [`V_DRY`]; named so
 /// a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_REPORT: i64 = 21;
+/// The version that made the calls' tables (FLOW 2.4.5 B 誰該動就叫誰), after [`V_REPORT`];
+/// named so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_CALLS: i64 = 22;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_REPORT;
+pub const FLOW_SCHEMA: i64 = V_CALLS;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1229,6 +1238,36 @@ CREATE TABLE cell_reports (
 CREATE INDEX cell_reports_of ON cell_reports (step);
 ";
 
+/// Version [`V_CALLS`] (FLOW 2.4.5 B 做法 r5 §1, §3). `act` is what the seat is to do, `about` the
+/// ticket it is about and `step` the item's last step (none: no ticket, not claimed yet). The
+/// three carry no event: who is called is no proof of the flow.
+const TABLES_CALLS: &str = "
+CREATE TABLE seat_calls (
+    id    TEXT PRIMARY KEY,
+    seat  TEXT NOT NULL,
+    item  TEXT NOT NULL,
+    act   TEXT NOT NULL,
+    about TEXT,
+    step  TEXT,
+    state TEXT NOT NULL CHECK (state IN ('on', 'off')),
+    how   TEXT NOT NULL CHECK (how IN ('letter', 'reply')),
+    why   TEXT NOT NULL,
+    at    TEXT NOT NULL
+);
+CREATE INDEX seat_calls_of ON seat_calls (seat, item, act);
+CREATE TABLE seat_calls_sent (
+    call TEXT PRIMARY KEY,
+    at   TEXT NOT NULL
+);
+CREATE TABLE head_seen (
+    id   TEXT PRIMARY KEY,
+    done TEXT NOT NULL,
+    head TEXT NOT NULL,
+    at   TEXT NOT NULL
+);
+CREATE INDEX head_seen_of ON head_seen (done);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1563,6 +1602,14 @@ pub(crate) const DRY_RECORD_COLS: &[&str] =
 pub(crate) const REPORT_COLS: &[&str] = &[
     "id", "step", "item", "cell", "version", "result", "said", "seat", "done", "at",
 ];
+/// `seat_calls`' columns ([`V_CALLS`]).
+pub(crate) const CALL_COLS: &[&str] = &[
+    "id", "seat", "item", "act", "about", "step", "state", "how", "why", "at",
+];
+/// `seat_calls_sent`'s columns ([`V_CALLS`]).
+pub(crate) const CALL_SENT_COLS: &[&str] = &["call", "at"];
+/// `head_seen`'s columns ([`V_CALLS`]).
+pub(crate) const HEAD_SEEN_COLS: &[&str] = &["id", "done", "head", "at"];
 const CU_GUARD_COLS: &[&str] = &[
     "step", "item", "cell", "version", "classes", "done", "by", "at",
 ];
@@ -1639,7 +1686,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 70] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 73] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -2060,6 +2107,24 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 70] = [
         key: "id = NEW.id",
         since: V_REPORT,
     },
+    AppendOnly {
+        table: "seat_calls",
+        cols: CALL_COLS,
+        key: "id = NEW.id",
+        since: V_CALLS,
+    },
+    AppendOnly {
+        table: "seat_calls_sent",
+        cols: CALL_SENT_COLS,
+        key: "call = NEW.call",
+        since: V_CALLS,
+    },
+    AppendOnly {
+        table: "head_seen",
+        cols: HEAD_SEEN_COLS,
+        key: "id = NEW.id",
+        since: V_CALLS,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -2265,6 +2330,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_REPORT {
         tx.execute_batch(TABLES_REPORT)?;
         triggers_of(tx, V_REPORT)?;
+    }
+    // FLOW 2.4.5 B: its own step, only CREATE TABLE (3.3 r3), after 7 to 21
+    if from < V_CALLS {
+        tx.execute_batch(TABLES_CALLS)?;
+        triggers_of(tx, V_CALLS)?;
     }
     Ok(())
 }
@@ -5048,9 +5118,38 @@ pub struct SplitView {
     pub started: bool,
 }
 
-/// A round in 要先有 (`(item, needs)` edges), from an item back to it; none when there is no
-/// round. Pure, so aibd checks a breakdown's keys with it before anything is written.
-pub fn needs_cycle(edges: &[(String, String)]) -> Option<Vec<String>> {
+/// A round in 要先有, from an item back to it; none when there is none. `items` are the tree's
+/// (an item, the one above it), `edges` the 要先有 (an item, what it needs). What an item needs is
+/// needed by every task under it, and it has what it needs only once every task under that is
+/// walked (2.4.5 B 做法 r5 §2): the round is looked for among the tasks, so two small items with
+/// a task each that needs the other small item are one. Pure, so aibd checks a breakdown's keys
+/// with it before anything is written.
+pub fn needs_round(
+    items: &[(String, Option<String>)],
+    edges: &[(String, String)],
+) -> Option<Vec<String>> {
+    // an item twice: `w` it waits for what it and those above it need, `h` all under it handed on
+    let (waits, whole) = (|id: &str| format!("w{id}"), |id: &str| format!("h{id}"));
+    let above: BTreeSet<&str> = items.iter().filter_map(|(_, up)| up.as_deref()).collect();
+    let mut ways: Vec<(String, String)> = Vec::new();
+    for (id, up) in items {
+        if let Some(up) = up {
+            ways.push((waits(id), waits(up)));
+            ways.push((whole(up), whole(id)));
+        }
+        if !above.contains(id.as_str()) {
+            ways.push((whole(id), waits(id)));
+        }
+    }
+    ways.extend(edges.iter().map(|(a, b)| (waits(a), whole(b))));
+    let round = needs_cycle(&ways)?;
+    let mut ids: Vec<String> = round.iter().map(|n| n[1..].to_owned()).collect();
+    ids.dedup();
+    Some(ids)
+}
+
+/// A round in `edges`, from one of them back to it; none when there is none.
+fn needs_cycle(edges: &[(String, String)]) -> Option<Vec<String>> {
     let mut next: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (a, b) in edges {
         next.entry(a.as_str()).or_default().push(b.as_str());
@@ -6751,6 +6850,19 @@ impl FlowDb {
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        let answer = self.write_later(f)?;
+        answer.recv().map_err(|_| StoreError::WriterGone)?
+    }
+
+    /// `f` handed to the writer; its answer comes on the channel. Refused on a thread the
+    /// writer waits for ([`FlowDb::calls_turn`]'s judge): it would never be answered.
+    fn write_later<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    ) -> Result<mpsc::Receiver<Result<T>>> {
+        if calls::judging() {
+            return Err(StoreError::Invalid("seat_calls: the judge of a turn only reads"));
+        }
         let (rtx, rrx) = mpsc::sync_channel(1);
         let job: Job = Box::new(move |c| {
             let _ = rtx.send(f(c));
@@ -6760,7 +6872,7 @@ impl FlowDb {
             .ok_or(StoreError::WriterGone)?
             .send(job)
             .map_err(|_| StoreError::WriterGone)?;
-        rrx.recv().map_err(|_| StoreError::WriterGone)?
+        Ok(rrx)
     }
 
     fn read(&self) -> Result<Connection> {
@@ -8851,7 +8963,11 @@ impl FlowDb {
                     .map(|p| (p.item, p.needs))
                     .collect();
                 edges.push((s.item.clone(), s.needs.clone()));
-                if let Some(round) = needs_cycle(&edges) {
+                let tree: Vec<(String, Option<String>)> = now
+                    .iter()
+                    .map(|i| (i.id.clone(), i.parent.clone()))
+                    .collect();
+                if let Some(round) = needs_round(&tree, &edges) {
                     return refused(tx, &key, keep, FlowRefused::NeedsCycle(round));
                 }
             }
@@ -12231,6 +12347,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12493,6 +12610,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12861,6 +12979,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -13045,6 +13164,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -13283,6 +13403,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -13390,6 +13511,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13581,6 +13703,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13823,6 +13946,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -13868,6 +13992,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -14028,6 +14153,7 @@ mod tests {
             V_CUSTOM,
             V_DRY,
             V_REPORT,
+            V_CALLS,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -14056,6 +14182,7 @@ mod tests {
             "V_CUSTOM",
             "V_DRY",
             "V_REPORT",
+            "V_CALLS",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -14084,6 +14211,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -14245,6 +14373,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -14386,6 +14515,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -14433,6 +14563,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -14649,6 +14780,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -14914,6 +15046,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -15146,6 +15279,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -15622,6 +15756,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -15814,6 +15949,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -16007,6 +16143,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -16064,6 +16201,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_DRY)
             .expect("back to 20");
         drop(c);
@@ -16093,6 +16231,238 @@ mod tests {
         assert!(refused(c.execute("DELETE FROM cell_reports", [])));
     }
 
+    /// What a file below [`V_CALLS`] does not have (FLOW 2.4.5 B): its three tables and their
+    /// triggers; every older-file test takes them away after [`DROP_REPORT`].
+    const DROP_CALLS: &str = "
+        DROP TRIGGER IF EXISTS seat_calls_no_update; DROP TRIGGER IF EXISTS seat_calls_no_delete;
+        DROP TRIGGER IF EXISTS seat_calls_no_reuse; DROP TABLE IF EXISTS seat_calls;
+        DROP TRIGGER IF EXISTS seat_calls_sent_no_update;
+        DROP TRIGGER IF EXISTS seat_calls_sent_no_delete;
+        DROP TRIGGER IF EXISTS seat_calls_sent_no_reuse; DROP TABLE IF EXISTS seat_calls_sent;
+        DROP TRIGGER IF EXISTS head_seen_no_update; DROP TRIGGER IF EXISTS head_seen_no_delete;
+        DROP TRIGGER IF EXISTS head_seen_no_reuse; DROP TABLE IF EXISTS head_seen;";
+
+    // DNW-S1 (2.4.5 B §1) a version 21 file (2.4.4's) opens at V_CALLS with the three tables and
+    // their triggers and its rows kept; the rows are only added
+    #[test]
+    fn a_version_21_file_comes_to_the_calls_version_with_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
+        c.pragma_update(None, "user_version", V_REPORT)
+            .expect("back to 21");
+        drop(c);
+        let db = open_at(&p);
+        assert!(db.item("i1").expect("item").is_some(), "reason: a_row_lost");
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        const { assert!(V_REPORT < V_CALLS && V_CALLS <= FLOW_SCHEMA) };
+        assert_eq!(table_cols(&c, "seat_calls"), CALL_COLS);
+        assert_eq!(table_cols(&c, "seat_calls_sent"), CALL_SENT_COLS);
+        assert_eq!(table_cols(&c, "head_seen"), HEAD_SEEN_COLS);
+        let turn = db
+            .calls_turn("seat_a", "t", |_| Ok(Some(vec![want("c1", "claim", "i1")])))
+            .expect("turn");
+        assert!(turn.is_some(), "reason: no_turn");
+        assert!(
+            refused(c.execute("UPDATE seat_calls SET state = 'off'", [])),
+            "reason: a_call_rewritten"
+        );
+        assert!(refused(c.execute("DELETE FROM seat_calls", [])));
+    }
+
+    fn want(id: &str, act: &str, item: &str) -> calls::CallWant {
+        calls::CallWant {
+            id: id.into(),
+            key: calls::CallKey {
+                item: item.into(),
+                act: act.into(),
+                about: None,
+                step: None,
+            },
+            how: calls::CALL_LETTER.into(),
+        }
+    }
+
+    fn turn(db: &FlowDb, seat: &str, wants: Vec<calls::CallWant>) -> calls::CallTurn {
+        db.calls_turn(seat, "t", |_| Ok(Some(wants)))
+            .expect("turn")
+            .expect("judged")
+    }
+
+    fn ids(rows: &[calls::CallRow]) -> Vec<&str> {
+        rows.iter().map(|r| r.id.as_str()).collect()
+    }
+
+    // DNW-S2 (§1) a call that still holds keeps its row; one that does not is off; holding again
+    // it is a new row with its own letter; another seat's calls are its own
+    #[test]
+    fn a_call_taken_back_and_holding_again_is_a_new_one() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let first = turn(&db, "seat_a", vec![want("c1", "claim", "i1")]);
+        assert_eq!(first.opened, ["c1"]);
+        let other = turn(&db, "seat_b", vec![want("b1", "claim", "i1")]);
+        assert_eq!(ids(&other.on), ["b1"]);
+        // wanted still, under any id offered: the row stays
+        let same = turn(&db, "seat_a", vec![want("c2", "claim", "i1")]);
+        assert_eq!(ids(&same.on), ["c1"], "reason: a_standing_call_made_again");
+        assert!(same.opened.is_empty() && same.closed.is_empty());
+        db.call_sent("c1", "t").expect("sent");
+        db.call_sent("c1", "t2").expect("sent again is nothing");
+        assert_eq!(db.call_sent_at("c1").expect("at").as_deref(), Some("t"));
+        assert!(db.calls_unsent("seat_a").expect("unsent").is_empty());
+        // taken back
+        let none = turn(&db, "seat_a", Vec::new());
+        assert_eq!(none.closed, ["c1"], "reason: no_off_row");
+        assert!(none.on.is_empty() && db.call_on("c1").expect("on").is_none());
+        // and again: a new letter
+        let again = turn(&db, "seat_a", vec![want("c3", "claim", "i1")]);
+        assert_eq!(ids(&again.on), ["c3"]);
+        assert_eq!(
+            ids(&db.calls_unsent("seat_a").expect("unsent")),
+            ["c3"],
+            "reason: the_second_time_has_no_letter"
+        );
+        assert_eq!(ids(&db.calls_on("seat_b").expect("on")), ["b1"]);
+        // the same call twice in one judgement is one
+        let twice = vec![want("d1", "done", "i2"), want("d2", "done", "i2")];
+        assert_eq!(turn(&db, "seat_c", twice).opened, ["d1"]);
+    }
+
+    // DNW-S3 (§1, §4) a call told in the answer has no letter; taken back for the plugin or a
+    // seat started again, every call of the seats named is off
+    #[test]
+    fn a_call_told_in_the_answer_has_no_letter_and_all_can_be_ended() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let mut told = want("c1", "done", "i1");
+        told.how = calls::CALL_REPLY.into();
+        turn(&db, "seat_a", vec![told, want("c2", "review", "i2")]);
+        assert_eq!(ids(&db.calls_unsent("seat_a").expect("unsent")), ["c2"]);
+        turn(&db, "seat_b", vec![want("b1", "claim", "i3")]);
+        assert_eq!(db.seats_called().expect("seats"), ["seat_a", "seat_b"]);
+        let n = db.calls_end(Some("seat_a"), calls::CALL_WHY_CALLED_BACK, "t");
+        assert_eq!(n.expect("end"), 2);
+        assert_eq!(db.seats_called().expect("seats"), ["seat_b"]);
+        let n = db.calls_end(None, calls::CALL_WHY_PLUGIN_OFF, "t");
+        assert_eq!(n.expect("end"), 1);
+        assert!(db.seats_called().expect("seats").is_empty());
+    }
+
+    // DNW-S4 (§1, R25) not read: the rows stay; an error of the judge is the answer and the rows
+    // stay; the judge reads the file, and a write or a turn from it is refused, not waited for
+    #[test]
+    fn a_turn_not_judged_writes_nothing_and_its_judge_only_reads() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        turn(&db, "seat_a", vec![want("c1", "claim", "i1")]);
+        let unread = db.calls_turn("seat_a", "t", |_| Ok(None)).expect("turn");
+        assert_eq!(unread, None);
+        let bad = db.calls_turn("seat_a", "t", |_| Err(StoreError::Invalid("x")));
+        assert!(matches!(bad, Err(StoreError::Invalid("x"))));
+        assert_eq!(ids(&db.calls_on("seat_a").expect("on")), ["c1"]);
+        let mut seen = None;
+        db.calls_turn("seat_a", "t", |on| {
+            seen = Some((
+                ids(on) == ["c1"],
+                db.item("i1")?.is_some(),
+                db.call_sent("c1", "t").is_err(),
+                db.calls_turn("seat_b", "t", |_| Ok(None)).is_err(),
+            ));
+            Ok(None)
+        })
+        .expect("turn");
+        assert_eq!(seen, Some((true, true, true, true)));
+        // the writer goes on, and so does this thread's writing
+        db.call_sent("c1", "t").expect("a write after a turn");
+    }
+
+    // DNW-S5 (§3) the head seen last for a done, kept once while it is the same, and again when
+    // the work was put back
+    #[test]
+    fn the_head_seen_last_is_kept_and_the_same_one_once() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let seen = |id: &str, head: &str| {
+            db.head_seen(calls::HeadSeenRow {
+                id: id.into(),
+                done: "t1".into(),
+                head: head.into(),
+                at: "t".into(),
+            })
+            .expect("head")
+        };
+        assert_eq!(db.head_seen_of("t1").expect("none"), None);
+        assert!(seen("h1", "aaa"));
+        assert!(!seen("h2", "aaa"), "reason: the_same_head_twice");
+        assert!(seen("h3", "bbb") && seen("h4", "aaa"));
+        assert_eq!(db.head_seen_of("t1").expect("head").as_deref(), Some("aaa"));
+        assert_eq!(db.head_seen_of("t2").expect("none"), None);
+    }
+
+    // DNW-S6 (§2) the items a seat is named for now: one it was taken off is not among them
+    #[test]
+    fn the_items_of_a_seat_are_the_ones_it_is_named_for_now() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        role(&db, "r1", Role::Write, "seat_a", true);
+        let of = |seat: &str, r: Role| db.items_of_seat(seat, r).expect("items");
+        assert_eq!(of("seat_a", Role::Write), ["i1"]);
+        assert!(of("seat_a", Role::Review).is_empty());
+        assert!(of("seat_b", Role::Write).is_empty());
+        role(&db, "r2", Role::Write, "seat_a", false);
+        assert!(
+            of("seat_a", Role::Write).is_empty(),
+            "reason: an_item_taken_off_is_still_its"
+        );
+    }
+
+    // DNW-S7 (§2; 18992 r4b L1) 要先有 goes round among the tasks: through what is above them too
+    #[test]
+    fn a_round_of_needs_is_found_through_the_items_above() {
+        let own = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            v.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect()
+        };
+        let tree: Vec<(String, Option<String>)> = [
+            ("o", None),
+            ("m1", Some("o")),
+            ("m2", Some("o")),
+            ("a1", Some("m1")),
+            ("a2", Some("m1")),
+            ("b1", Some("m2")),
+            ("b2", Some("m2")),
+        ]
+        .iter()
+        .map(|(i, up)| ((*i).to_owned(), up.map(str::to_owned)))
+        .collect();
+        let round = |v: &[(&str, &str)]| needs_round(&tree, &own(v));
+        assert_eq!(round(&[]), None);
+        assert_eq!(round(&[("a1", "b1"), ("b2", "a2")]), None);
+        assert_eq!(round(&[("m2", "m1"), ("a2", "a1")]), None);
+        let plain = round(&[("a1", "b1"), ("b1", "a1")]).expect("plain");
+        assert_eq!(plain, ["a1", "b1", "a1"]);
+        // no line goes round by itself: a1 needs all of m2, and b1 of m2 needs a1
+        let up = round(&[("a1", "m2"), ("b1", "a1")]).expect("through m2");
+        assert_eq!(up.first(), up.last(), "reason: not_a_round {up:?}");
+        for id in ["a1", "m2", "b1"] {
+            assert!(up.iter().any(|x| x == id), "reason: {id} not in {up:?}");
+        }
+        assert!(
+            round(&[("m1", "b1"), ("m2", "a1")]).is_some(),
+            "reason: what_is_above_not_counted"
+        );
+    }
+
     // DDY-S1 (2.6 §2, r2 L1) a version 19 file (2.4's) opens at V_DRY with the two tables and their
     // triggers; a task claimed before it has `real`, one never claimed has no mode; DROP_DRY names
     // 2.6's tables only
@@ -16118,6 +16488,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_CUSTOM)
             .expect("back to 19");
         drop(c);
@@ -16258,6 +16629,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
         c.pragma_update(None, "user_version", V_COUNCIL)
             .expect("back to 18");
         drop(c);

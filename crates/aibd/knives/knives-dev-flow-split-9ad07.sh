@@ -38,8 +38,8 @@ kp '    if items.is_empty() || items.len() > ITEMS_MAX {' \
    '    if items.is_empty() {' \
    a_breakdown_past_its_limits_is_refused_and_nothing_is_written
 # DSP6 (DSP6, r3) needs that go round are taken
-kp '    if let Some(round) = needs_cycle(&edges) {' \
-   '    if let Some(round) = needs_cycle(&edges).filter(|_| false) {' \
+kp '    if let Some(round) = needs_round(&tree, &edges) {' \
+   '    if let Some(round) = needs_round(&tree, &edges).filter(|_| false) {' \
    needs_are_keys_of_the_tree_and_never_a_round
 # DSP7 (DSP6, r3) an item needs its own parent
 kp '            if up.contains(n) || above(items, at, n).iter().any(|a| a == k) {' \
@@ -176,8 +176,8 @@ kf '    Ok(got.and_then(|(text, sha)| (hash(&text) == sha).then_some(text)))' \
    '    Ok(got.and_then(|(text, sha)| (hash(&text) == sha || true).then_some(text)))' \
    a_confirmed_how_to_test_is_not_the_ais_to_change
 # DSP39 (DSP6, 18992 刀) the page's 要先有 goes round (set_prereq's own check)
-kf '                if let Some(round) = needs_cycle(&edges) {' \
-   '                if let Some(round) = needs_cycle(&edges).filter(|_| false) {' \
+kf '                if let Some(round) = needs_round(&tree, &edges) {' \
+   '                if let Some(round) = needs_round(&tree, &edges).filter(|_| false) {' \
    needs_are_keys_of_the_tree_and_never_a_round
 # DSP40 (afb95 N2) a pairing carried over an update sends the breakdown's acts
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
