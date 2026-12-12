@@ -1168,6 +1168,7 @@ CREATE TABLE guard_answers (
     cell    TEXT NOT NULL,
     version INTEGER NOT NULL,
     classes TEXT NOT NULL,
+    done    TEXT,
     by      TEXT NOT NULL,
     at      TEXT NOT NULL
 );
@@ -1562,7 +1563,9 @@ pub(crate) const DRY_RECORD_COLS: &[&str] =
 pub(crate) const REPORT_COLS: &[&str] = &[
     "id", "step", "item", "cell", "version", "result", "said", "seat", "done", "at",
 ];
-const CU_GUARD_COLS: &[&str] = &["step", "item", "cell", "version", "classes", "by", "at"];
+const CU_GUARD_COLS: &[&str] = &[
+    "step", "item", "cell", "version", "classes", "done", "by", "at",
+];
 /// `tool_refusals`' columns (not in [`APPEND_ONLY`]: its row of a minute counts up,
 /// [`refusal_rules_sql`]).
 #[cfg(test)]

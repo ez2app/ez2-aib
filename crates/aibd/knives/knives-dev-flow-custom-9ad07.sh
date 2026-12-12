@@ -63,8 +63,8 @@ kc '        .custom_version(&id, Some(version))?' \
    '        .custom_version(&id, None)?' \
    the_yes_and_the_step_are_one_version
 # DCU12 (DCU-10, aeb5c r1 M2) a yes on another version counts
-kc '            .is_some_and(|a| a.cell == id && a.version == version),' \
-   '            .is_some_and(|a| a.cell == id),' \
+kc '            .filter(|a| a.cell == id && a.version == version),' \
+   '            .filter(|a| a.cell == id),' \
    the_yes_and_the_step_are_one_version
 # DCU13 (DCU-11, afb95 r3 L5) a reviewer uses the cell's classes
 kc '    if db.writer(item)?.as_deref() != Some(seat) {' \
@@ -139,8 +139,8 @@ ks '    if from < V_CUSTOM {' \
    '    if from < V_CUSTOM && from < 0 {' \
    a_version_18_file_comes_to_the_custom_version_with_every_table
 # DCU29 (DCU-S5, aeb5c r3 N1) a step into a custom cell keeps no version
-ks $'    if !custom::step_custom_in(tx, w)? {\n        return Ok(false);\n    }\n' \
-   '' \
+ks '    if !custom::step_custom_in(tx, w)? {' \
+   '    if w.step.id.is_empty() && !custom::step_custom_in(tx, w)? {' \
    a_step_into_a_custom_cell_keeps_its_version_and_the_yes_is_one_write
 # DCU30 (DCU-S4, afb95 r4 N1) a refusal's count jumps
 python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
@@ -202,8 +202,6 @@ kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rulebook.rs "$1" "$2
 kg() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_custom.rs "$1" "$2" --expect-fail "$3" \
-         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
-kz() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_resource.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/custom.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
@@ -304,11 +302,12 @@ kw '                if !move_in(&tx, w)? {' \
    '                if !move_in(&tx, w)? && w.step.id.is_empty() {' \
    a_report_and_its_step_are_one_write
 # DFO27 (item 5a) the small item is not read again
-kt '            Some(done) => Some(self.gate_of(r.item, r.now, &others, &next, done)?),' \
-   '            Some(done) => Some(self.gate_of(r.item, r.now, &others, &next, done)?).filter(|g| g.others.is_empty()),' \
+kt '            Some(done) if !asked => Some(self.gate_of(r.item, r.now, &others, &next, done)?),' \
+   '            Some(done) if !asked => Some(self.gate_of(r.item, r.now, &others, &next, done)?).filter(|g| g.others.is_empty()),' \
    a_report_and_its_step_are_one_write
 # DFO28 (item 4b, afb95 r4 L2) a done filed after the yes leaves the gate open
-kc 'is_some_and(|d| d.at >= step.at)' 'is_some_and(|d| d.at >= step.at && d.id.is_empty())' \
+kc '    if db.latest_done(item)?.map(|d| d.id) != answer.and_then(|a| a.done) {' \
+   '    if db.latest_done(item)?.is_none() && answer.and_then(|a| a.done).is_some() {' \
    a_done_filed_after_the_yes_shuts_the_gate
 # DFO29 (aeb5c r3 L2) the writer named while the task stands in the cell is not told
 kg '            if let Err(e) = steps.call_cell_again(&row.item) {' \
@@ -367,7 +366,8 @@ kw '            if writer_in(&tx, &r.row.item)?.as_deref() != Some(r.row.seat.as
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \
    a_report_is_refused_aside_and_where_the_cell_asks_more
 # DFO42 (18992 2.4.4 code M1) the person changes the cell back and the task stays stuck
-kt '        if rd(asks(None))?.is_none() {' '        if rd(asks(None))?.is_none() && o.version < 1 {' \
+kt '        if !unread && rd(asks(None))?.is_none() {' \
+   '        if !unread && rd(asks(None))?.is_none() && o.version < 1 {' \
    a_report_is_refused_aside_and_where_the_cell_asks_more
 # DFO43 (18992 2.4.4 code L1) an ok about the done before takes the task on
 kt '        Ok(r.done.is_none() || self.db.latest_done(item)?.map(|d| d.id) == r.done)' \
@@ -378,8 +378,13 @@ kw '.filter(|b| ok && b.result == REPORT_OK && b.done == r.row.done);' \
    '.filter(|b| ok && b.result == REPORT_OK);' \
    a_held_ok_is_not_for_the_work_handed_in_after_it
 
-# DFO45 (aeb5c 2.4.4 code M1) waiting already, the 問你 asked for by the new work is not kept
-kz '        if waits.is_some_and(|l| step_of(l) == *step) {' '        if waits.is_some_and(|l| l.who == step.who) {' \
+# DFO45 (aeb5c 2.4.4 code r2 M1) an ok about new work goes on with the yes to the work before
+kt '            Some(guard) => guard,' \
+   $'            Some(guard) if guard.key.is_empty() => guard,\n            Some(_) => rd(self.next_of(&snap, r.item, &o.w, &from, way))?,' \
+   an_ok_about_new_work_goes_to_the_ask_first
+# DFO57 (aeb5c 2.4.4 code r2 M1) a held step goes on with the yes to the work before
+kt '            if let (false, Some(guard)) = (m.back, rd(self.ask_first(&item.id, &w))?) {' \
+   '            if let (true, Some(guard)) = (m.back, rd(self.ask_first(&item.id, &w))?) {' \
    a_held_ok_is_not_for_the_work_handed_in_after_it
 # DFO46 (aeb5c 2.4.4 code L3) room again before the row is there: nobody makes the move
 kt '            Ok(_) => self.move_on(step),' '            Ok(_) => {}' \

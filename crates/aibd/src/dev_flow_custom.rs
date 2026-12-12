@@ -42,7 +42,7 @@
 //! first review; a cell reviewed on its own or given to a named AI; trying a cell again by itself.
 //! Before any field of [`ALLOW`] is opened, a yes must be kept with the head it was given on and
 //! the gate must hold the writer's head now to it (afb95 2.4.4 r4 L2): a yes says the cell's
-//! version only, and work not committed is seen by no check here.
+//! version and the task's latest done only, and work not committed is seen by no check here.
 
 use crate::api::AppState;
 use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed};
@@ -704,19 +704,19 @@ fn judge_classed(
         let (target, cell) = guarded_at(&cells, g)?;
         (target == key && cell == id).then(|| cells[g].key.as_str())
     });
-    let answered = match (before, guard) {
+    let answer = match (before, guard) {
         (Some(b), Some(g)) if b.to_cell == g && step.from_cell == g => db
             .guard_answer(&b.id)?
-            .is_some_and(|a| a.cell == id && a.version == version),
-        _ => false,
+            .filter(|a| a.cell == id && a.version == version),
+        _ => None,
     };
+    let answered = answer.is_some();
     if !answered {
         return Ok(no(Why::AskNotAnswered, Some(item), Some(key)));
     }
-    // afb95 2.4.4 r4 L2: a done filed since the task went in is other work than the person said
-    // yes to (the step machine asks again; here too, whatever it did). The two stamps are aibd's
-    // own, of one shape
-    if db.latest_done(item)?.is_some_and(|d| d.at >= step.at) {
+    // afb95 2.4.4 r4 L2: a done filed since is other work than the person said yes to (the step
+    // machine asks again; here too, whatever it did)
+    if db.latest_done(item)?.map(|d| d.id) != answer.and_then(|a| a.done) {
         return Ok(no(Why::AskNotAnswered, Some(item), Some(key)));
     }
     if let Some(c) = classes.iter().find(|c| !allow.lets(**c)) {

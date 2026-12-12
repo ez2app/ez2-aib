@@ -12193,13 +12193,14 @@ mod tests {
         }
     }
 
-    // DFO18 (aeb5c 碼 M1, 18992 碼 L1; §4, §6 item 4b) an ok held for space, then the work handed
-    // in again: the old ok takes the new work nowhere; with an 問你 before the cell the person is
-    // asked again; a new ok is a row of its own and takes it on
+    // DFO18 (aeb5c 碼 r1 r2 M1, 18992 碼 L1; §4, §6 item 4b) an ok held for space, then the work
+    // handed in again: the old ok takes the new work nowhere, a new ok is a row of its own. With
+    // an 問你 before the cell the person is asked about the new work first, be there room before
+    // the new ok or only after it
     #[test]
     fn a_held_ok_is_not_for_the_work_handed_in_after_it() {
         use crate::dev_flow_resource::GB;
-        for guarded in [false, true] {
+        for (guarded, late) in [(false, false), (false, true), (true, false), (true, true)] {
             let (h, free, resource) = here_spaced();
             let actions: &[&str] = if guarded { &["push"] } else { &[] };
             let id = h.own("check ssl", actions);
@@ -12216,18 +12217,48 @@ mod tests {
             h.repo.commit(HEAD_2);
             h.hand_in(A, &item, "d2");
             assert_eq!(h.at(&item), BACK);
+            let said = |k: &str| ok(h.report(A, &item, "ok", k));
+            if late {
+                said("r2");
+            }
             free.store(100 * GB, Ordering::SeqCst);
             resource.recheck(&item).expect("look");
-            let want = if guarded { ASK_BACK } else { BACK };
-            assert_eq!(h.at(&item), want, "reason: an_old_ok_counts guarded={guarded}");
+            if !late && !guarded {
+                assert_eq!(h.at(&item), BACK, "reason: an_old_ok_counts");
+                said("r2");
+            }
             if guarded {
+                assert_eq!(h.at(&item), ASK_BACK, "reason: not_asked_first late={late}");
                 ok(h.yes(&item, "y2"));
                 assert_eq!(h.at(&item), BACK);
+                said("r3");
             }
-            ok(h.report(A, &item, "ok", "r2"));
-            assert_eq!(h.reports(&item), 2, "reason: the_new_ok_was_not_kept");
-            assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on");
+            assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on {guarded} {late}");
         }
+    }
+
+    // DFO24 (aeb5c 碼 r2 M1) handed in again with no room, room again and nobody looked yet: the
+    // ok about the new work takes the task to the 問你, not on
+    #[test]
+    fn an_ok_about_new_work_goes_to_the_ask_first() {
+        use crate::dev_flow_resource::GB;
+        let (h, free, _resource) = here_spaced();
+        let id = h.own("check ssl", &["push"]);
+        let item = h.item_on(&[B], &with_own(h.cells(), REVIEW, BACK, &id));
+        plan_passed_needing(&h, &item);
+        h.hand_in(A, &item, "d1");
+        ok(h.yes(&item, "y1"));
+        free.store(5 * GB, Ordering::SeqCst);
+        h.repo.commit(HEAD_2);
+        h.hand_in(A, &item, "d2");
+        assert_eq!(h.at(&item), BACK);
+        free.store(100 * GB, Ordering::SeqCst);
+        let went = ok(h.report(A, &item, "ok", "r1"));
+        assert_eq!(went["moved_to"], json!(ASK_BACK), "reason: not_asked_first");
+        assert_eq!(h.last(&item).ticket, Some(h.done(&item)));
+        ok(h.yes(&item, "y2"));
+        ok(h.report(A, &item, "ok", "r2"));
+        assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on");
     }
 
     // DFO19 (aeb5c 碼 L3) room again after the mark and before the row of an ok: the move is made

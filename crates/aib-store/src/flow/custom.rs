@@ -119,6 +119,9 @@ pub struct GuardAnswerRow {
     pub version: i64,
     /// The version's classes as a JSON list.
     pub classes: String,
+    /// The task's latest done when the person said yes (none: not handed in yet): the yes is to
+    /// that work, and no later one (aeb5c 2.4.4 碼 r2 M1; afb95 N2: by id, never by the clock).
+    pub done: Option<String>,
     pub by: String,
     pub at: String,
 }
@@ -304,7 +307,7 @@ fn cu_mark_from(r: &Row<'_>) -> rusqlite::Result<ProposalMarkRow> {
 }
 
 const CU_GUARD_SELECT: &str =
-    "SELECT step, item, cell, version, classes, by, at FROM guard_answers";
+    "SELECT step, item, cell, version, classes, done, by, at FROM guard_answers";
 
 fn cu_guard_from(r: &Row<'_>) -> rusqlite::Result<GuardAnswerRow> {
     Ok(GuardAnswerRow {
@@ -313,8 +316,9 @@ fn cu_guard_from(r: &Row<'_>) -> rusqlite::Result<GuardAnswerRow> {
         cell: r.get(2)?,
         version: r.get(3)?,
         classes: r.get(4)?,
-        by: r.get(5)?,
-        at: r.get(6)?,
+        done: r.get(5)?,
+        by: r.get(6)?,
+        at: r.get(7)?,
     })
 }
 
@@ -857,7 +861,7 @@ impl FlowDb {
     /// The page's yes on the 問你 a task stands at (afb95 r3 L3: only the page's act calls this),
     /// in one IMMEDIATE transaction: the task's last step is still `guard_step`, that step's cell
     /// is an 問你 guarding the custom cell right after it ([`guarded_at`]); the answer keeps that
-    /// cell's latest version and classes, and the step into the custom cell is written with it
+    /// cell's latest version and classes and the task's latest done, and the step into the custom cell is written with it
     /// ([`move_in`], which keeps the same version in `step_customs`).
     pub fn guard_pass(
         &self,
@@ -917,18 +921,20 @@ impl FlowDb {
                 cell: id,
                 version: v.version,
                 classes: classes_of(&v.body_json),
+                done: latest_done_in(&tx, &g.item)?.map(|d| d.id),
                 by: g.by,
                 at: key.at.clone(),
             };
             tx.execute(
-                "INSERT INTO guard_answers (step, item, cell, version, classes, by, at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO guard_answers (step, item, cell, version, classes, done, by, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     row.step,
                     row.item,
                     row.cell,
                     row.version,
                     row.classes,
+                    row.done,
                     row.by,
                     row.at
                 ],

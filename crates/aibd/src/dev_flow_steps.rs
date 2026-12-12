@@ -1887,10 +1887,15 @@ impl Steps {
             all: all_handed(&others),
         };
         let from = o.w.key.clone().unwrap_or_default();
-        let next = rd(self.next_of(&snap, r.item, &o.w, &from, way))?;
+        let ask = rd(self.ask_first(&r.item.id, &o.w))?;
+        let asked = ask.is_some();
+        let next = match ask {
+            Some(guard) => guard,
+            None => rd(self.next_of(&snap, r.item, &o.w, &from, way))?,
+        };
         let gate = match &out.row.done {
-            Some(done) => Some(self.gate_of(r.item, r.now, &others, &next, done)?),
-            None => None,
+            Some(done) if !asked => Some(self.gate_of(r.item, r.now, &others, &next, done)?),
+            _ => None,
         };
         let m = Move::to_next(&from, KIND_CUSTOM, next, r.seat);
         out.wait = self.four_held(r.item, false, r.now, &check, &m)?;
@@ -1908,7 +1913,9 @@ impl Steps {
             return Ok((out, after));
         }
         let planned = self.plan(&r.item.id, &m);
-        let (step, lang, own) = self.step_row(r.item, &m, None, r.now)?;
+        // back to the 問你 it is the done's own step, made late ([`Steps::prepare_done`])
+        let again = out.row.done.as_deref().filter(|_| asked);
+        let (step, lang, own) = self.step_row(r.item, &m, again, r.now)?;
         let (close, open) = match &planned {
             Some(p) => (p.close.clone(), p.open.clone()),
             None => (Vec::new(), Vec::new()),
@@ -1955,7 +1962,9 @@ impl Steps {
         let Some(why) = rd(asks(Some(o.version)))? else {
             return Ok(());
         };
-        if rd(asks(None))?.is_none() {
+        // a version that does not read is never passed over (afb95 碼 N1)
+        let unread = why.code == crate::dev_flow_custom::UNREAD.code;
+        if !unread && rd(asks(None))?.is_none() {
             return Ok(());
         }
         Err(answer(
@@ -2178,6 +2187,22 @@ impl Steps {
             self.call_cell(&step);
         }
         Ok(true)
+    }
+
+    /// The 問你 the task in the person's own cell goes back to before anything else (aeb5c 碼 r2
+    /// M1): there is one before the cell and the person's yes is not to the task's latest done
+    /// (handed in again with no room to step back, or no yes was asked for when it went in).
+    fn ask_first(&self, item: &str, w: &Where) -> aib_store::Result<Option<Next>> {
+        let Some(guard) = own_guard(w).filter(|_| w.kind.as_deref() == Some(KIND_CUSTOM)) else {
+            return Ok(None);
+        };
+        let steps = self.db.steps_of(item)?;
+        let yes = match steps.iter().rev().nth(1) {
+            Some(before) => self.db.guard_answer(&before.id)?,
+            None => None,
+        };
+        let done = self.db.latest_done(item)?.map(|d| d.id);
+        Ok((yes.is_none_or(|y| y.done != done)).then(|| Next::at(guard, None)))
     }
 
     /// Whether the writer's last word on the cell `step` entered is an `ok` that still stands:
@@ -2653,6 +2678,11 @@ impl Steps {
         if rb::is_own(&from_kind) {
             let to_code = matches!(m.to_kind.as_str(), CODE | PLAN);
             m.back = to_code && rb::handed(&w.mine(&snap, &item.id));
+            if let (false, Some(guard)) = (m.back, rd(self.ask_first(&item.id, &w))?) {
+                // whatever step was kept: the new work is asked about first
+                m = Move::to_next(&step.from, &from_kind, guard, seat);
+                ticket = rd(self.db.latest_done(&item.id))?.map(|d| d.id);
+            }
             let to_guard = own_guard(&w).is_some_and(|g| g.key == m.to);
             if !m.back && !to_guard {
                 let stands = match &w.last {
