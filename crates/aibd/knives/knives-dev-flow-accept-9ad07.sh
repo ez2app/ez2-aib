@@ -75,8 +75,7 @@ ks '        let person = self.db.last_sendback(item)?.map(|b| Back {' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 # FE15 (18992 31t r1 L1) a 不對 letter a kill lost is not sent again at the next start: the writer is
 # never told, and the page would say 已退回給 it
-ks $'        self.walk_all_pending();\n        self.desk.everyone();' \
-   '        self.walk_all_pending();' \
+ks '        self.desk.everyone();' '        let _ = &self.desk;' \
    a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once
 # FE16 (L1) a letter that went is not marked: the page says for good that it reached nobody
 kk '                    self.db.call_sent(&row.id, &at)?;' \

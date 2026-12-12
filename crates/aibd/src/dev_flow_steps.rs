@@ -719,6 +719,14 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
     Ok(out)
 }
 
+/// 2.4.5 B (18992 M2, aeb5c M1): the latest done of `item`, in a cell of `kind`, passed and the
+/// task is in 回頭看: what its writer commits since is other work, and a review that comes late
+/// does not call it back. Still in 審成果 (lit by a change of the review list alone) it is not:
+/// the review that moves it on has to meet the head handed in.
+pub(crate) fn settled(db: &FlowDb, item: &str, kind: &str) -> aib_store::Result<bool> {
+    Ok(kind == LOOKBACK && merge_state(db, item, None)?.lit)
+}
+
 /// How many times each line of 怎麼試 was sent back on `item` (by number, in number order).
 pub fn sent_back(db: &FlowDb, item: &str) -> aib_store::Result<Vec<(i64, usize)>> {
     let fails: Vec<String> = db
@@ -1803,7 +1811,9 @@ impl Steps {
         };
         // §7 test 5: the work changed after the done: that done is handed in again first
         if now != head {
-            self.seen_moved(&done.id, &now, f.now);
+            if !rd(settled(&self.db, &f.item.id, &kind))? {
+                self.seen_moved(&done.id, &now, f.now);
+            }
             return Err(answer(
                 StatusCode::CONFLICT,
                 "head_moved",
@@ -2128,8 +2138,8 @@ impl Steps {
     }
 
     /// 合回 of `item` was pressed and its writer's work is in the folder it merges into (merged
-    /// now, or there already): the `merged` mark of `item` and of every other task of that
-    /// writer whose latest done passed (合回 lit) and whose head that folder holds, each once a
+    /// now, or there already): the `merged` mark of `item` and of every other task that writer
+    /// handed in last whose done passed (合回 lit) and whose head that folder holds, each once a
     /// done (aeb5c B r5 M2 a; 18992: one not reviewed gets none, the mark starts its cleanup).
     /// Whether `item` has its mark.
     pub fn record_merged(&self, item: &str) -> aib_store::Result<bool> {
@@ -2143,10 +2153,7 @@ impl Steps {
         let Some((writer, _)) = writer_at(item)? else {
             return Ok(false);
         };
-        let mut tasks = self.db.items_of_seat(&writer, Role::Write)?;
-        if !tasks.iter().any(|t| t == item) {
-            tasks.push(item.to_owned());
-        }
+        let tasks = self.db.items_done_by(&writer)?;
         let marks = self.db.after_marks()?;
         let mut kept = false;
         let mut new = false;
@@ -2162,8 +2169,10 @@ impl Steps {
             if let (false, true, Some(head)) = (there, state.lit, &state.head) {
                 match self.inspect.base_holds(&writer, head) {
                     Ok(Some(now)) => {
-                        there = crate::dev_flow_afterclean::keep_merged(&self.db, t, &now);
-                        new |= there;
+                        let put =
+                            crate::dev_flow_afterclean::keep_merged(&self.db, t, &now, &at);
+                        there = put.is_some();
+                        new |= put == Some(true);
                     }
                     Ok(None) => {}
                     Err(e) => {
@@ -2587,7 +2596,6 @@ impl Steps {
             planned,
             from_kind: m.from_kind,
             to_kind: m.to_kind,
-            seat: (!seat.is_empty()).then(|| seat.to_owned()),
             wait: None,
             held: None,
         };
@@ -2969,6 +2977,8 @@ pub(crate) mod stand {
         pub(crate) gone: Mutex<Vec<String>>,
         /// Whether a seat may be told cannot be read.
         pub(crate) unread: Mutex<bool>,
+        /// Run once, when the next letter has gone and the one after it has not.
+        pub(crate) after_one: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl Notes {
@@ -3003,6 +3013,10 @@ pub(crate) mod stand {
         fn send_now(&self, seat: &str, text: &str, key: &str) -> Result<(), &'static str> {
             self.note(seat, text, key);
             let muted = *self.mute.lock().expect("mute");
+            let then = self.after_one.lock().expect("after").take();
+            if let Some(then) = then {
+                then();
+            }
             (!muted).then_some(()).ok_or("muted")
         }
 

@@ -1430,7 +1430,8 @@ pub fn walk_backfills() {
 /// 補審 waits for the switch (`Steps::made_again`).
 pub(crate) fn walk_if(on: bool, steps: Option<&crate::dev_flow_steps::Steps>) {
     if let (true, Some(s)) = (on, steps) {
-        s.walk_all_pending();
+        // the calls a rollback took back are made again too, however it answers (afb95 2.4.5 B N2)
+        s.made_again();
     }
 }
 

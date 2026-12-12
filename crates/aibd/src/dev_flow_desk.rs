@@ -9,14 +9,15 @@
 //!   row, so one said to go twice is one letter. Each is looked at once more under the same
 //!   lock before it goes, and marked sent only once the message library has it; one that did not
 //!   go is sent by the next turn or the next start, under the same key.
-//! - A call told in the answer to the seat's own ticket ([`CALL_REPLY`]) has no letter.
+//! - A call told in the answer to the seat's own ticket ([`CALL_REPLY`]) has no letter; only the
+//!   one that answer says (18992 碼 M3), the others of the same turn get theirs.
 //! - A letter, and the `now` of an answer ([`Desk::view`]), carry ids, the cell's key, the `do`
 //!   and numbers only (R32); ids or a key of another shape: no letter. The lines and the ticket
 //!   of a send-back go to the seat that writes the task alone.
 
 use crate::dev_flow_lookback::Inbox;
-use crate::dev_flow_now::{judge, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_REVIEW};
-use crate::dev_flow_steps::{spot_of, Call, CLAIM, REVIEW_PLAN, REVIEW_SELF};
+use crate::dev_flow_now::{judge, Judged, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_REVIEW};
+use crate::dev_flow_steps::{spot_of, Call, CLAIM, LOOKBACK, REVIEW_PLAN, REVIEW_SELF};
 use crate::dev_flow_tickets as tk;
 use aib_store::flow::calls::{
     CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK,
@@ -27,7 +28,8 @@ use axum::body::{to_bytes, Body};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -88,12 +90,78 @@ pub fn no_calls(kind: &str) -> Option<&'static str> {
     NO_CALLS.iter().find(|(k, _)| *k == kind).map(|(_, w)| *w)
 }
 
-/// What is not an act of AI Dev Flow and changes who is called all the same.
+/// What is not an act of AI Dev Flow and changes who is called all the same. A seat's mode is not
+/// here: it is written when the seat is made and no act changes it.
 const ELSEWHERE: [&str; 1] = [crate::seat_input::ARCHIVE];
 
 /// Whether `POST /api/v1/act` hands the answer of the act `kind` to [`after_act`].
 pub fn follows(kind: &str) -> bool {
     kind.starts_with("dev_flow_") || ELSEWHERE.contains(&kind)
+}
+
+/// The most acts of AI Dev Flow one seat or page has running at once: one asked for again after a
+/// hang-up is not added without end.
+pub const RUNNING_MAX: usize = 4;
+
+static RUNNING: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+
+/// A place among the acts `who` has running, given back when dropped.
+struct Running(String);
+
+impl Running {
+    fn take(who: &str) -> Option<Running> {
+        let mut all = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        let n = all.entry(who.to_owned()).or_default();
+        if *n >= RUNNING_MAX {
+            return None;
+        }
+        *n += 1;
+        Some(Running(who.to_owned()))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let mut all = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        let left = all.get(&self.0).map_or(0, |n| n.saturating_sub(1));
+        if left == 0 {
+            all.remove(&self.0);
+        } else {
+            all.insert(self.0.clone(), left);
+        }
+    }
+}
+
+/// `act` asked by `who`, then `after` on its answer, in a task of their own: both are done when
+/// the one that asked hung up (18992 碼 L4). [`RUNNING_MAX`] at once, 429 over it. One that ended
+/// early is 500: whether it was done is not known, and it is not run again (the same idem_key
+/// asks). While 指紋批次簽 collects what would be asked (bound to this task; looked at here, not
+/// in the new one), `act` runs on this task and nothing follows: nothing is written then.
+pub(crate) async fn followed<A, F, R>(who: &str, act: A, after: F) -> Response
+where
+    A: Future<Output = Response> + Send + 'static,
+    F: FnOnce(Response) -> R + Send + 'static,
+    R: Future<Output = Response> + Send + 'static,
+{
+    if crate::owner_ok::is_collecting() {
+        return act.await;
+    }
+    let Some(running) = Running::take(who) else {
+        let r = crate::dev_flow::Refused::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_acts",
+            "this seat or page has too many acts running; ask again when one is done",
+        );
+        return r.into_response();
+    };
+    let both = tokio::spawn(async move {
+        let _running = running;
+        after(act.await).await
+    });
+    both.await.unwrap_or_else(|e| {
+        tracing::error!(error = %e, "dev-flow: an act ended early");
+        crate::dev_flow::not_finished().into_response()
+    })
 }
 
 /// The answer `r` of the act `kind` ([`follows`]), [`Desk::after`] done. An answer that is not
@@ -133,6 +201,8 @@ pub struct Desk {
     seats: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// A round over every seat is asked for and not begun.
     asked: AtomicBool,
+    /// Why a seat's letters do not go now, said in the log once (afb95 2.4.5 B N3).
+    stuck: Mutex<HashMap<String, &'static str>>,
 }
 
 /// What a call's letter says besides its ids: the cell the task is in, the send-back it answers
@@ -198,6 +268,7 @@ impl Desk {
             inbox: OnceLock::new(),
             seats: Mutex::new(HashMap::new()),
             asked: AtomicBool::new(false),
+            stuck: Mutex::new(HashMap::new()),
         })
     }
 
@@ -211,38 +282,54 @@ impl Desk {
         Arc::clone(all.entry(seat.to_owned()).or_default())
     }
 
-    /// One turn of `seat`'s calls, what is new told as `how`. Whether it was judged.
-    pub fn now_for(&self, seat: &str, how: &str) -> bool {
+    /// One turn of `seat`'s calls, what is new to be told by letter. Whether it was judged.
+    pub fn now_for(&self, seat: &str) -> bool {
+        self.turn(seat, false).is_some()
+    }
+
+    /// One turn of `seat`'s calls. `answer`: it is told in the answer to its own ticket, and what
+    /// that answer says ([`Desk::view`]'s shape) is given; the call said there has no letter,
+    /// every other new one has. None: not judged.
+    fn turn(&self, seat: &str, answer: bool) -> Option<Value> {
         let lock = self.lock_of(seat);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let may = self.call.may(seat);
         let at = crate::sessions::now_rfc3339();
+        let mut said = Value::Null;
         let turn = self.db.calls_turn(seat, &at, |on| {
             let keys: Vec<CallKey> = on.iter().map(|c| c.key.clone()).collect();
             let want = match may {
                 None => return Ok(None),
                 Some(false) => Vec::new(),
-                Some(true) => judge(&self.db, seat, &keys)?.want,
+                Some(true) => {
+                    let j = judge(&self.db, seat, &keys)?;
+                    if answer {
+                        said = self.said(&j)?;
+                    }
+                    j.want
+                }
             };
+            let told = said["item"].is_string();
             let mut out = Vec::new();
-            for key in want {
+            for (n, key) in want.into_iter().enumerate() {
                 let Ok(id) = crate::sessions::new_id(CALL_ID_PREFIX) else {
                     return Ok(None);
                 };
+                let how = if told && n == 0 { CALL_REPLY } else { CALL_LETTER };
                 let how = how.to_owned();
                 out.push(CallWant { id, key, how });
             }
             Ok(Some(out))
         });
         match turn {
-            Ok(Some(_)) => true,
+            Ok(Some(_)) => Some(said),
             Ok(None) => {
                 tracing::warn!(seat = %seat, "dev-flow: a seat's calls not judged; as they were");
-                false
+                None
             }
             Err(e) => {
                 tracing::warn!(error = %e, seat = %seat, "dev-flow: a seat's calls not judged");
-                false
+                None
             }
         }
     }
@@ -261,7 +348,10 @@ impl Desk {
             let Some(row) = self.db.call_on(&due.id)? else {
                 continue;
             };
-            let more = self.more_of(seat, &row)?;
+            // the task moved on since: the round that move asks for takes this call back
+            let Some(more) = self.more_of(seat, &row)? else {
+                continue;
+            };
             let Some(text) = letter(&row.key, &more) else {
                 continue;
             };
@@ -270,23 +360,54 @@ impl Desk {
                 Ok(()) => {
                     let at = crate::sessions::now_rfc3339();
                     self.db.call_sent(&row.id, &at)?;
+                    self.stuck_on(seat, None);
                     n += 1;
                 }
                 Err(code) => {
-                    tracing::warn!(seat = %seat, code, "dev-flow: a call not sent; sent again later");
+                    if self.stuck_on(seat, Some(code)) {
+                        tracing::warn!(seat = %seat, code, "dev-flow: a call waits to be sent");
+                    }
                 }
             }
         }
         Ok(n)
     }
 
-    fn cell_of(&self, item: &str) -> aib_store::Result<String> {
-        let last = self.db.last_step(item)?;
-        Ok(last.map_or_else(|| CLAIM.to_owned(), |s| s.to_cell))
+    /// Why `seat`'s letters do not go (`none`: one went); whether that is news.
+    fn stuck_on(&self, seat: &str, why: Option<&'static str>) -> bool {
+        let mut all = self.stuck.lock().unwrap_or_else(PoisonError::into_inner);
+        match why {
+            Some(w) => all.insert(seat.to_owned(), w) != Some(w),
+            None => all.remove(seat).is_some(),
+        }
     }
 
-    fn more_of(&self, seat: &str, row: &CallRow) -> aib_store::Result<More> {
+    /// The cell of the step `k` stands on and, for a 回頭看, what AIB reckoned there; none: that
+    /// step is not the task's last any more. Both from the one row (afb95 L1): another step's
+    /// words can be a person's or a seat's, and go in no letter of the flow's (R32).
+    fn at_step(&self, k: &CallKey) -> aib_store::Result<Option<(String, Option<String>)>> {
+        let last = self.db.last_step(&k.item)?;
+        if last.as_ref().map(|s| &s.id) != k.step.as_ref() {
+            return Ok(None);
+        }
+        let Some(s) = last else {
+            return Ok(Some((CLAIM.to_owned(), None)));
+        };
+        if k.act != DO_LOOKBACK {
+            return Ok(Some((s.to_cell, None)));
+        }
+        let book = self.db.rulebook_version(&s.ruleset, Some(s.ruleset_version))?;
+        let cells = book.and_then(|v| aib_store::flow::cells_of_json(&v.cells_json));
+        let cells = cells.unwrap_or_default();
+        let here = crate::dev_flow_rulebook::kind_in(&s.to_cell, &[cells.as_slice()]) == LOOKBACK;
+        Ok(here.then_some((s.to_cell, Some(s.prompt))))
+    }
+
+    fn more_of(&self, seat: &str, row: &CallRow) -> aib_store::Result<Option<More>> {
         let k = &row.key;
+        let Some((cell, words)) = self.at_step(k)? else {
+            return Ok(None);
+        };
         let writer = matches!(k.act.as_str(), DO_CLAIM | DO_DONE);
         let letters = match (k.act.as_str(), self.inbox.get()) {
             (DO_CLAIM, Some(i)) => i.open(seat).map(|l| l.len()).unwrap_or_else(|e| {
@@ -295,20 +416,12 @@ impl Desk {
             }),
             _ => 0,
         };
-        Ok(More {
-            cell: self.cell_of(&k.item)?,
-            words: self.words_of(k)?,
+        Ok(Some(More {
+            cell,
+            words,
             back: if writer { self.back_of(&k.item)? } else { None },
             letters,
-        })
-    }
-
-    /// What AIB reckoned for a 回頭看: the words of the step that came to it.
-    fn words_of(&self, k: &CallKey) -> aib_store::Result<Option<String>> {
-        if k.act != DO_LOOKBACK {
-            return Ok(None);
-        }
-        Ok(self.db.last_step(&k.item)?.map(|s| s.prompt))
+        }))
     }
 
     /// The send-back the task stands on: the failing review or the 不對, and its lines.
@@ -357,7 +470,7 @@ impl Desk {
         let mut seats: BTreeSet<String> = self.db.seats_named()?.into_iter().collect();
         seats.extend(self.db.seats_called()?);
         for seat in seats {
-            self.now_for(&seat, CALL_LETTER);
+            self.now_for(&seat);
             if let Err(e) = self.send_due(&seat) {
                 tracing::warn!(error = %e, seat = %seat, "dev-flow: a seat's letters not sent");
             }
@@ -382,7 +495,7 @@ impl Desk {
             let at = crate::sessions::now_rfc3339();
             self.db.calls_end(Some(seat), CALL_WHY_CALLED_BACK, &at)?;
         }
-        self.now_for(seat, CALL_LETTER);
+        self.now_for(seat);
         self.send_due(seat)
     }
 
@@ -399,11 +512,10 @@ impl Desk {
         let changes = no_calls(kind).is_none();
         let told = seat.filter(|_| status == StatusCode::OK && body.is_object());
         if let Some(seat) = told {
-            if changes {
-                self.now_for(seat, CALL_REPLY);
-            }
+            let judged = if changes { self.turn(seat, true) } else { None };
             if changes || kind == crate::dev_flow_read::TASK_READ {
-                body["now"] = self.view(seat);
+                let now = judged.unwrap_or_else(|| self.view(seat));
+                body["now"] = now;
             }
         }
         // a refusal changes calls too: a review that met a moved head calls the writer
@@ -413,7 +525,8 @@ impl Desk {
     }
 
     /// What `seat` is to do now, read now: `{item, cell, do, about, words, more}` (`words` what
-    /// AIB reckoned for a 回頭看, `more` how many others), or `{waits, why}`. Null: the seat may not, or it could not be read.
+    /// AIB reckoned for a 回頭看, `more` how many others), or `{waits, why}`. Null: the seat may
+    /// not, or it could not be read.
     pub fn view(&self, seat: &str) -> Value {
         if self.call.may(seat) != Some(true) {
             return Value::Null;
@@ -427,11 +540,17 @@ impl Desk {
     fn view_in(&self, seat: &str) -> aib_store::Result<Value> {
         let on = self.db.calls_on(seat)?;
         let keys: Vec<CallKey> = on.into_iter().map(|c| c.key).collect();
-        let j = judge(&self.db, seat, &keys)?;
+        self.said(&judge(&self.db, seat, &keys)?)
+    }
+
+    /// [`Desk::view`]'s answer for what was judged.
+    fn said(&self, j: &Judged) -> aib_store::Result<Value> {
         let Some(k) = j.want.first() else {
             return Ok(json!({ "waits": j.waits.as_str(), "why": j.waits.why() }));
         };
-        let cell = self.cell_of(&k.item)?;
+        let Some((cell, words)) = self.at_step(k)? else {
+            return Ok(Value::Null);
+        };
         if !crate::dev_flow_resume::note_shape_ok(&k.item, &cell, k.about.as_deref()) {
             return Ok(Value::Null);
         }
@@ -440,7 +559,7 @@ impl Desk {
             "cell": cell,
             "do": k.act,
             "about": k.about,
-            "words": self.words_of(k)?,
+            "words": words,
             "more": j.want.len() - 1,
         }))
     }
@@ -449,6 +568,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::task::Poll;
 
     fn key(act: &str, about: Option<&str>) -> CallKey {
         CallKey {
@@ -482,6 +602,85 @@ mod tests {
         let text = letter(&key(DO_DONE, None), &more).expect("a letter");
         assert!(text.contains("第 1、3 條沒過,看 dft_9"), "{text}");
         assert!(text.contains("2 則信沒關"), "{text}");
+    }
+
+    fn said(status: StatusCode) -> Response {
+        status.into_response()
+    }
+
+    // DNW31 (18992 碼 L4, afb95) the one that asked hung up before the act was done: it is done,
+    // and what follows it too
+    #[tokio::test]
+    async fn an_act_is_followed_when_the_asker_hung_up() {
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        let (tell, told) = tokio::sync::oneshot::channel::<()>();
+        let act = async move {
+            let _ = wait.await;
+            said(StatusCode::OK)
+        };
+        let after = |r: Response| async move {
+            let _ = tell.send(());
+            r
+        };
+        let mut asked = Box::pin(followed("hung_up", act, after));
+        let polled = std::future::poll_fn(|cx| Poll::Ready(asked.as_mut().poll(cx)));
+        let none = polled.await;
+        assert!(none.is_pending(), "precondition: not_done_yet");
+        drop(asked);
+        go.send(()).expect("reason: dropped_with_the_asker");
+        told.await.expect("reason: nobody_looked_after_it");
+    }
+
+    // DNW32 (afb95 e) an act that ended early is 500, never 200
+    #[tokio::test]
+    async fn an_act_that_ended_early_is_not_said_to_be_done() {
+        async fn gone() -> Response {
+            std::panic::panic_any("ended early on purpose")
+        }
+        let r = followed("ended", gone(), |r| async move { r }).await;
+        assert_eq!(r.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        // and its place is given back
+        for _ in 0..=RUNNING_MAX {
+            let act = async { said(StatusCode::OK) };
+            let r = followed("ended", act, |r| async move { r }).await;
+            assert_eq!(r.status(), StatusCode::OK, "reason: place_not_given_back");
+        }
+    }
+
+    // DNW33 (afb95 f) the fifth act at once of one seat is 429 and not run; another seat's is
+    #[tokio::test]
+    async fn acts_of_one_seat_do_not_pile_up() {
+        let held: Vec<Running> = (0..RUNNING_MAX)
+            .map(|_| Running::take("piles").expect("a place"))
+            .collect();
+        let act = async { said(StatusCode::OK) };
+        let r = followed("piles", act, |r| async move { r }).await;
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS, "reason: piled_up");
+        let act = async { said(StatusCode::OK) };
+        let r = followed("another", act, |r| async move { r }).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        drop(held);
+    }
+
+    // DNW34 (afb95 a) while asks are collected the act stays on the task they are bound to, and
+    // nothing follows it; and no act of AI Dev Flow goes in such a list
+    #[tokio::test]
+    async fn an_act_whose_asks_are_collected_stays_on_its_task() {
+        let act = async {
+            let bound = crate::owner_ok::is_collecting();
+            if bound {
+                said(StatusCode::OK)
+            } else {
+                said(StatusCode::CONFLICT)
+            }
+        };
+        let after = |_| async { said(StatusCode::GONE) };
+        let (r, _) = crate::owner_ok::collecting(followed("batch", act, after)).await;
+        assert_eq!(r.status(), StatusCode::OK, "reason: a_window_would_open");
+        for a in crate::seat_input::PAGE_ACTS.iter().filter(|a| follows(a)) {
+            let in_list = crate::owner_batch::collectable(a, &json!({}));
+            assert!(!in_list, "reason: collected {a}");
+        }
     }
 
     // DNW9 (§4, T19) an item, a ticket or a cell's key of another shape: no letter

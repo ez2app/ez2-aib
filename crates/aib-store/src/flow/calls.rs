@@ -398,6 +398,24 @@ impl FlowDb {
         Ok(head_seen_in(&self.read()?, done)?)
     }
 
+    /// The items whose latest done `seat` wrote (the done's own `writer`, else who filed it),
+    /// named to write them still or not, the one handed in first first.
+    pub fn items_done_by(&self, seat: &str) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT t.item FROM tickets t
+             LEFT JOIN ticket_checks k ON k.ticket = t.id
+             WHERE t.kind = ?2
+               AND t.rowid = (SELECT MAX(u.rowid) FROM tickets u
+                              WHERE u.item = t.item AND u.kind = ?2)
+               AND COALESCE(CASE WHEN json_valid(k.checks)
+                                 THEN json_extract(k.checks, '$.writer.value') END, t.who) = ?1
+             ORDER BY t.rowid",
+        )?;
+        let rows = st.query_map(params![seat, TicketKind::Done.as_str()], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The items `seat` is named for now as `role`, in every project, in the order named.
     pub fn items_of_seat(&self, seat: &str, role: Role) -> Result<Vec<String>> {
         let c = self.read()?;

@@ -65,8 +65,7 @@ kd '        if k.joined_for_ticket().unwrap_or(false) {' \
    '        if true || k.joined_for_ticket().unwrap_or(false) {' \
    no_ticket_is_taken_before_the_time_a_stop_left_is_joined
 # FBD9 (7.1.2 6.6) a start looks at no seat's calls again: a call a kill lost stays lost
-kd $'        self.walk_all_pending();\n        self.desk.everyone();' \
-   '        self.walk_all_pending();' \
+kd '        self.desk.everyone();' '        let _ = &self.desk;' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD10 (6.6) aibd's start does not make the lost calls again
 kr '        let _ = tokio::task::spawn_blocking(move || steps.made_again()).await;' \

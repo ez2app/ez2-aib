@@ -9796,6 +9796,28 @@ impl FlowDb {
         })
     }
 
+    /// [`FlowDb::add_after_mark`], once: `false` when the item has one of that kind written at
+    /// `since` or later, looked at in the write's own transaction (2.4.5 B, 18992 碼 L3: 合回
+    /// pressed twice at a time is one mark).
+    pub fn add_after_mark_once(&self, row: AfterMarkRow, since: &str) -> Result<bool> {
+        let since = since.to_owned();
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let had: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM afterclean_marks
+                               WHERE item = ?1 AND kind = ?2 AND at >= ?3)",
+                params![row.item, row.kind, since],
+                |r| r.get(0),
+            )?;
+            if had {
+                return Ok(false);
+            }
+            insert_after_mark(&tx, &row)?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
     /// Every mark of every item, in the order written (the timer reads them at once).
     pub fn after_marks(&self) -> Result<Vec<AfterMarkRow>> {
         let c = self.read()?;
@@ -15885,6 +15907,22 @@ mod tests {
         assert!(refused(
             c.execute("UPDATE file_trash SET orig_path = '/etc/x'", [])
         ));
+    }
+
+    // DAC-S4 (2.4.5 B, 18992 碼 L3) a mark kept once since the hand-in: pressed twice, one row; a
+    // later hand-in takes its own
+    #[test]
+    fn a_mark_kept_once_is_one_row_until_the_next_hand_in() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        let mark = |id: &str| ac_mark(id, MARK_MERGED, &"b".repeat(40));
+        let at = mark("m1").at;
+        assert!(db.add_after_mark_once(mark("m1"), &at).expect("first"));
+        let again = db.add_after_mark_once(mark("m2"), &at).expect("again");
+        assert!(!again, "reason: two_rows");
+        assert_eq!(db.after_marks().expect("marks").len(), 1);
+        let later = format!("{at}z");
+        assert!(db.add_after_mark_once(mark("m3"), &later).expect("later"));
     }
 
     // DAC-S3 (6.3 §2) accepted_at is the latest 對 while the item stands accepted; none before

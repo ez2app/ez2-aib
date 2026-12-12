@@ -1363,6 +1363,12 @@ tokio::task_local! {
 /// reading it or resending with it is never a ticket.
 pub const COLLECTED: &str = "collected.";
 
+/// Whether this task is in [`collecting`]: what runs then must stay on this task, or its asks
+/// would open windows.
+pub fn is_collecting() -> bool {
+    COLLECT.try_with(|_| ()).is_ok()
+}
+
 /// Runs `f` with its fingerprint asks kept instead of raised: what it gave and the asks.
 pub async fn collecting<F: std::future::Future>(f: F) -> (F::Output, Vec<Ask>) {
     COLLECT

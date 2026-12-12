@@ -8,8 +8,9 @@
 //!   3. its 自查, an own cell after the hand-in, its 回頭看, the one it reached first;
 //!   4. nothing, while a task not handed in waits for somebody else;
 //!   5. a task to claim, in the tree's order, once what it needs is walked ([`Project::unmet`]);
-//!      not one of another small item while a done of this seat's is in review (aeb5c r5 M1: the
-//!      seat has one tree, so its next commit would turn that review away, again and again).
+//!      not one of another small item while a done this seat wrote is in review, named to write
+//!      it still or not (aeb5c r5 M1, 18992 碼 L2: the seat has one tree, so its next commit
+//!      would turn that review away, again and again).
 //!
 //!   In 2 and 5 the one it is called to now stays while it can still be handed in, so naming
 //!   twenty tasks one by one calls it once.
@@ -17,15 +18,15 @@
 //! - What can be handed in is what [`crate::dev_flow_steps`] takes: the same cells, the same
 //!   上一個走完 rule. Letters not closed and the writer's repository are not read here.
 //! - 「要先有 X」 (18992): every task under X not put aside stands in 回頭看 now; X has a task to
-//!   do; what another seat wrote passed its review (a rulebook with 審成果) and is merged since
-//!   it was handed in last. A task not called because
-//!   of it can still be claimed: the claim is not held to it. A task alone in 回頭看 before its
-//!   small item is all handed in counts: the same seat goes on with its own work unreviewed.
+//!   do; what another seat wrote passed its review (a rulebook with 審成果) and has its own
+//!   `merged` mark since it was handed in last. A task not called because of it can still be
+//!   claimed: the claim is not held to it. A task alone in 回頭看 before its small item is all
+//!   handed in counts: the same seat goes on with its own work unreviewed.
 
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{
-    merge_state, spot_of, writer_of_done, Spot, CLAIM, CODE, LOOKBACK, PLAN, REVIEW, REVIEW_PLAN,
-    REVIEW_SELF,
+    merge_state, settled, spot_of, writer_of_done, Spot, CLAIM, CODE, LOOKBACK, PLAN, REVIEW,
+    REVIEW_PLAN, REVIEW_SELF,
 };
 use crate::dev_flow_summary::TreeNow;
 use aib_store::flow::calls::CallKey;
@@ -86,7 +87,9 @@ impl Why {
     }
 }
 
-/// What a seat with nothing to do waits for.
+/// What a seat with nothing to do waits for. The order is the rule: of several, the greatest is
+/// the one said (`max`), the person's before another seat's, and in [`Why`] likewise. A new one
+/// goes where it belongs in that order, not at the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Waits {
     /// Nothing of it is open.
@@ -146,8 +149,6 @@ pub struct Mine {
     pub project: String,
     /// Its small item (itself with none above it).
     pub unit: String,
-    /// Its done waits for a review ([`Project::in_review`]): who is waited for.
-    pub in_review: Option<Waits>,
     /// Its last step (none: not claimed) and that step's place among all.
     pub step: Option<String>,
     pub moved: usize,
@@ -172,8 +173,16 @@ impl Mine {
     }
 }
 
+/// A done the seat wrote that is in review ([`Project::in_review`]): its small item, and who is
+/// waited for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InReview {
+    pub unit: String,
+    pub waits: Waits,
+}
+
 /// What the writer is called to: one call or none, and then what it waits for.
-pub fn pick(mine: &[Mine], on: &[CallKey]) -> Result<CallKey, Waits> {
+pub fn pick(mine: &[Mine], on: &[CallKey], review: &[InReview]) -> Result<CallKey, Waits> {
     let first = |keys: Vec<(usize, CallKey)>| keys.into_iter().min_by_key(|(m, _)| *m);
     let own = mine.iter().filter_map(|m| match &m.ask {
         Ask::Own(act, about) => Some((m.moved, m.key(act, about.as_ref()))),
@@ -219,8 +228,8 @@ pub fn pick(mine: &[Mine], on: &[CallKey]) -> Result<CallKey, Waits> {
     let free = |m: &&Mine| !other(m, |o| o.in_code || o.in_plan);
     // one tree a seat, whatever the project: another small item's work moves the head under review
     let under_review = |m: &Mine| {
-        let others = mine.iter().filter(|o| o.unit != m.unit);
-        others.filter_map(|o| o.in_review).max()
+        let others = review.iter().filter(|o| o.unit != m.unit);
+        others.map(|o| o.waits).max()
     };
     let open: Vec<CallKey> = mine
         .iter()
@@ -268,8 +277,14 @@ pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judge
             waits: Waits::Nothing,
         });
     }
+    let wrote = if writes.is_empty() {
+        Vec::new()
+    } else {
+        db.items_done_by(seat)?
+    };
     let snap = db.snapshot()?;
-    let named: HashSet<&str> = writes.iter().chain(&reads).map(String::as_str).collect();
+    let named = writes.iter().chain(&reads).chain(&wrote);
+    let named: HashSet<&str> = named.map(String::as_str).collect();
     let mut projects = Vec::new();
     for p in &snap.projects {
         let here = |i: &&ItemRow| i.project == p.id && named.contains(i.id.as_str());
@@ -286,7 +301,17 @@ pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judge
             }
         }
     }
-    let waits = match pick(&mine, on) {
+    let mut review = Vec::new();
+    if mine.iter().any(|m| matches!(m.ask, Ask::Claim { .. })) {
+        for p in &projects {
+            for id in p.tasks() {
+                if wrote.iter().any(|w| w == id) {
+                    review.extend(p.in_review(id)?);
+                }
+            }
+        }
+    }
+    let waits = match pick(&mine, on, &review) {
         Ok(k) => {
             want.push(k);
             Waits::Nothing
@@ -416,11 +441,16 @@ impl<'a> Project<'a> {
         })
     }
 
+    /// The small item of the task `id` (itself with none above it).
+    fn unit(&self, id: &str) -> String {
+        let above = self.row(id).and_then(|i| i.parent.clone());
+        above.unwrap_or_else(|| id.to_owned())
+    }
+
     /// The task `id` as the seat that writes it is asked of it.
     fn mine(&self, seat: &str, id: &str) -> aib_store::Result<Mine> {
         let s = spot_of(self.db, self.snap, id)?;
         let kind = s.kind.clone().unwrap_or_default();
-        let above = self.row(id).and_then(|i| i.parent.clone());
         // the seat named last writes it (甲段其餘 §E); one named before is asked nothing
         let passed_on = self.db.writer(id)?.is_some_and(|w| w != seat);
         let ask = if passed_on {
@@ -431,8 +461,7 @@ impl<'a> Project<'a> {
         Ok(Mine {
             item: id.to_owned(),
             project: self.view.project.id.clone(),
-            unit: above.unwrap_or_else(|| id.to_owned()),
-            in_review: self.in_review(id, &kind)?,
+            unit: self.unit(id),
             ask,
             step: s.step,
             moved: s.moved,
@@ -459,10 +488,10 @@ impl<'a> Project<'a> {
             return Ok(Ask::Held { waits, before });
         }
         let done = self.db.latest_done(id)?.map(|d| d.id);
-        if s.handed && self.head_moved(done.as_deref())? {
+        let kind = s.kind.as_deref().unwrap_or(CLAIM);
+        if s.handed && self.head_moved(id, kind, done.as_deref())? {
             return Ok(Ask::Own(DO_DONE, done));
         }
-        let kind = s.kind.as_deref().unwrap_or(CLAIM);
         Ok(match kind {
             CLAIM => Ask::Claim {
                 unmet: self.unmet(seat, id)?,
@@ -491,8 +520,9 @@ impl<'a> Project<'a> {
         })
     }
 
-    /// A reviewer found the work changed after the done `done`, and it is not put back.
-    fn head_moved(&self, done: Option<&str>) -> aib_store::Result<bool> {
+    /// A reviewer found the work changed after the done `done` of `id`, in a cell of `kind`, and
+    /// it is not put back; one that passed and moved on is not asked for again ([`settled`]).
+    fn head_moved(&self, id: &str, kind: &str, done: Option<&str>) -> aib_store::Result<bool> {
         let Some(done) = done else {
             return Ok(false);
         };
@@ -500,7 +530,7 @@ impl<'a> Project<'a> {
             return Ok(false);
         };
         let head = self.db.check(done)?.and_then(|c| c.head);
-        Ok(head.as_deref() != Some(seen.as_str()))
+        Ok(head.as_deref() != Some(seen.as_str()) && !settled(self.db, id, kind)?)
     }
 
     /// What the claim of `id` by `seat` waits for; none: everything it and the items above it
@@ -552,8 +582,9 @@ impl<'a> Project<'a> {
 
     /// What keeps the work of the task `id`, in 回頭看, from `seat`; none: it is there. Its own
     /// is; another's once its latest done passed (a rulebook with no 審成果 asks for none) and
-    /// that seat's work was merged after it (18992: a merge of another task brings what nobody
-    /// reviewed too).
+    /// the task has its own `merged` mark after it (18992 碼 M1: a merge of another task of that
+    /// seat says nothing of this one; what it did bring gets its mark by
+    /// `dev_flow_steps::Steps::record_merged`).
     fn there_for(&self, seat: &str, id: &str, s: &Spot) -> aib_store::Result<Option<Waits>> {
         let Some((by, at)) = self.done_by(id)? else {
             return Ok(Some(Waits::Needs));
@@ -566,10 +597,8 @@ impl<'a> Project<'a> {
         if s.reviewed && !lit {
             return Ok(Some(reviewers));
         }
-        for m in self.merged.iter().filter(|m| m.at >= at) {
-            if self.done_by(&m.item)?.is_some_and(|(w, _)| w == by) {
-                return Ok(None);
-            }
+        if self.merged.iter().any(|m| m.item == id && m.at >= at) {
+            return Ok(None);
         }
         // 合回 itself is lit by enough reviews, whatever the rulebook
         let few = matches!(reviewers, Waits::Person(_)) && !lit;
@@ -606,7 +635,7 @@ impl<'a> Project<'a> {
                 all.into_iter().rev().find(|t| t.kind == claim).map(|t| t.id)
             }
             REVIEW | LOOKBACK if self.came_to_review(id)? => {
-                self.done_waits(seat, id, kind == REVIEW)?
+                self.done_waits(seat, id, kind)?
             }
             _ => None,
         };
@@ -620,8 +649,9 @@ impl<'a> Project<'a> {
 
     /// Who the review of `id`'s latest done waits for, while its small item's review began and
     /// 合回 is not lit; none: nothing of it is in review.
-    fn in_review(&self, id: &str, kind: &str) -> aib_store::Result<Option<Waits>> {
-        let there = matches!(kind, REVIEW | LOOKBACK);
+    fn in_review(&self, id: &str) -> aib_store::Result<Option<InReview>> {
+        let kind = spot_of(self.db, self.snap, id)?.kind;
+        let there = matches!(kind.as_deref(), Some(REVIEW | LOOKBACK));
         if !there || self.aside(id) || !self.came_to_review(id)? {
             return Ok(None);
         }
@@ -629,23 +659,26 @@ impl<'a> Project<'a> {
             return Ok(None);
         }
         let need = crate::dev_flow_steps::REVIEWS_NEEDED;
-        Ok(Some(self.review_waits(id, need)?))
+        Ok(Some(InReview {
+            unit: self.unit(id),
+            waits: self.review_waits(id, need)?,
+        }))
     }
 
-    /// The latest done of `id` while it waits for `seat`'s review. `here`: the task stands in
-    /// 審成果. Lit there by a change of the review list (a seat that passed it named again), no
+    /// The latest done of `id`, in a cell of `kind`, while it waits for `seat`'s review. Lit in
+    /// 審成果 by a change of the review list (a seat that passed it named again), no
     /// ticket moved it: the seat that passed it last reviews it once more, which does.
-    fn done_waits(&self, seat: &str, id: &str, here: bool) -> aib_store::Result<Option<String>> {
+    fn done_waits(&self, seat: &str, id: &str, kind: &str) -> aib_store::Result<Option<String>> {
         let Some(done) = self.db.latest_done(id)? else {
             return Ok(None);
         };
-        if done.who == seat || self.head_moved(Some(&done.id))? {
+        if done.who == seat || self.head_moved(id, kind, Some(&done.id))? {
             return Ok(None);
         }
         let m = merge_state(self.db, id, None)?;
         if m.lit {
             let last = m.passed.last().is_some_and(|s| s == seat);
-            return Ok((here && last).then_some(done.id));
+            return Ok((kind == REVIEW && last).then_some(done.id));
         }
         let waits = m.writer.as_deref() != Some(seat);
         Ok((waits && m.waiting.iter().any(|w| w == seat)).then_some(done.id))
@@ -698,7 +731,6 @@ mod tests {
             item: item.to_owned(),
             project: "p1".to_owned(),
             unit: "u1".to_owned(),
-            in_review: None,
             step: (moved > 0).then(|| format!("s{moved}")),
             moved,
             ask,
@@ -718,7 +750,7 @@ mod tests {
 
     /// The item and act picked, or what is waited for.
     fn picked(mine: &[Mine], on: &[CallKey]) -> Result<(String, String), Waits> {
-        pick(mine, on).map(|k| (k.item, k.act))
+        pick(mine, on, &[]).map(|k| (k.item, k.act))
     }
 
     fn call(item: &str, act: &str) -> Result<(String, String), Waits> {
@@ -746,7 +778,7 @@ mod tests {
     // sent back it works on stays when another comes back
     #[test]
     fn what_it_is_called_to_stays_while_it_can_be_handed_in() {
-        let on = pick(&[new("b")], &[]).expect("b");
+        let on = pick(&[new("b")], &[], &[]).expect("b");
         let both = [new("a"), new("b")];
         assert_eq!(picked(&both, &[]), call("a", DO_CLAIM));
         let on = [on];
@@ -755,7 +787,7 @@ mod tests {
         let gone = [new("a"), at("b", 0, Ask::Rest)];
         assert_eq!(picked(&gone, &on), call("a", DO_CLAIM));
         let later = at("c", 7, Ask::Back(DO_DONE));
-        let on = [pick(std::slice::from_ref(&later), &[]).expect("c")];
+        let on = [pick(std::slice::from_ref(&later), &[], &[]).expect("c")];
         let backs = [at("d", 3, Ask::Back(DO_DONE)), later];
         assert_eq!(picked(&backs, &[]), call("d", DO_DONE));
         assert_eq!(picked(&backs, &on), call("c", DO_DONE), "reason: pulled_off_its_work");
@@ -811,21 +843,25 @@ mod tests {
     // project (one tree a seat); one of the same small item is; reviewed, the next is called
     #[test]
     fn another_small_item_is_not_begun_while_a_done_is_in_review() {
-        let mut sent = held("a", 4, Waits::Review, false);
-        sent.in_review = Some(Waits::Review);
+        let sent = held("a", 4, Waits::Review, false);
+        let of = |mine: &[Mine], waits| {
+            let unit = "u1".to_owned();
+            pick(mine, &[], &[InReview { unit, waits }]).map(|k| (k.item, k.act))
+        };
         let mut next = new("n");
         next.unit = "u2".to_owned();
         let two = [sent.clone(), next.clone()];
-        assert_eq!(picked(&two, &[]), Err(Waits::Review), "reason: the_head_moves_on");
+        assert_eq!(of(&two, Waits::Review), Err(Waits::Review), "reason: the_head_moves_on");
         next.project = "p2".to_owned();
-        assert_eq!(picked(&[sent.clone(), next.clone()], &[]), Err(Waits::Review));
-        assert_eq!(picked(&[sent.clone(), new("b")], &[]), call("b", DO_CLAIM));
+        let two = [sent.clone(), next.clone()];
+        assert_eq!(of(&two, Waits::Review), Err(Waits::Review));
+        assert_eq!(of(&[sent, new("b")], Waits::Review), call("b", DO_CLAIM));
+        // the seat that wrote it is named to write it no more: its tree is the same one
+        assert_eq!(of(&[next], Waits::Review), Err(Waits::Review));
         // nobody to review it: the person is waited for, not a seat
-        sent.in_review = Some(Waits::Person(Why::Reviewers));
-        let got = picked(&[sent.clone(), next.clone()], &[]);
-        assert_eq!(got, Err(Waits::Person(Why::Reviewers)));
-        sent.in_review = None;
-        assert_eq!(picked(&[sent, next], &[]), call("n", DO_CLAIM));
+        let nobody = Waits::Person(Why::Reviewers);
+        assert_eq!(of(&two, nobody), Err(nobody));
+        assert_eq!(picked(&two, &[]), call("n", DO_CLAIM));
     }
 
     // DNW6 (§4) every act a call names is a `do` of the seat's tool

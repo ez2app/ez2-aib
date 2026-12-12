@@ -21,6 +21,10 @@ ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" -
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_desk.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_desk::tests::; }
+kb() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::; }
 kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 
@@ -36,6 +40,14 @@ kn '    if let Some(w) = held(true) {' '    if let Some(w) = held(true).filter(|
 kn '    if let Some((_, k)) = first(own.collect()) {' \
    '    if let Some((_, k)) = first(own.collect()).filter(|_| mine.len() < 2) {' \
    a_writer_is_called_in_the_order_of_what_it_has_in_hand
+# DNWK19 (aeb5c M1) another small item is begun while a done of this seat's is in review
+kn '        .filter(|m| m.ask == Ask::Claim { unmet: None } && free(m) && under_review(m).is_none())' \
+   '        .filter(|m| m.ask == Ask::Claim { unmet: None } && free(m))' \
+   another_small_item_is_not_begun_while_a_done_is_in_review
+# DNWK20 (18992 N1) a seat taken off a task it holds is told to add it back, not to be taken off
+kn '        let why = if passed_on { Why::TakeOff } else { Why::Aside };' \
+   '        let why = if passed_on && on.len() > 9 { Why::TakeOff } else { Why::Aside };' \
+   a_claim_that_would_be_refused_is_not_called
 # DNWK4 what a task needs is not looked at
 kc '                unmet: self.unmet(seat, id)?,' '                unmet: None,' \
    anothers_work_is_there_once_it_is_passed_and_merged
@@ -53,20 +65,45 @@ kc '        Ok(Some(Waits::Person(why)))' '        Ok(Some(Waits::Person(why)).f
 kc '        if s.reviewed && !lit {' '        if s.reviewed && !lit && id.is_empty() {' \
    anothers_work_is_there_once_it_is_passed_and_merged
 # DNWK9 合回 lit by the review list alone: nobody is called and the task stays in 審成果
-kc '            return Ok((here && last).then_some(done.id));' \
-   '            return Ok((here && last && false).then_some(done.id));' \
+kc '            return Ok((kind == REVIEW && last).then_some(done.id));' \
+   '            return Ok((kind == REVIEW && last && false).then_some(done.id));' \
    a_review_lit_by_the_list_alone_does_not_stay_there
 # DNWK10 the one who wrote the work is waited for as its reviewer
 kc '        if need > 1 {' '        if need > 9 {' \
    who_wrote_the_work_is_not_waited_for_as_its_reviewer
 # DNWK11 a head met by a reviewer does not call the writer
-kc '        if s.handed && self.head_moved(done.as_deref())? {' \
-   '        if s.handed && self.head_moved(done.as_deref())? && id.is_empty() {' \
+kc '        if s.handed && self.head_moved(id, kind, done.as_deref())? {' \
+   '        if s.handed && self.head_moved(id, kind, done.as_deref())? && id.is_empty() {' \
    a_head_that_moved_calls_the_writer_and_not_the_reviewers
+# DNWK21 (18992 M2, aeb5c M1) passed work is called back by a head seen late
+kc '        Ok(head.as_deref() != Some(seen.as_str()) && !settled(self.db, id, kind)?)' \
+   '        Ok(head.as_deref() != Some(seen.as_str()))' \
+   a_review_that_comes_late_does_not_call_passed_work_back
+# DNWK22 (18992 M1) a merge of another task of that seat counts as this one's
+kc '        if self.merged.iter().any(|m| m.item == id && m.at >= at) {' \
+   '        if self.merged.iter().any(|m| m.at >= at) {' \
+   anothers_work_is_there_once_it_is_passed_and_merged
+# DNWK23 (18992 L2) only the seat named to write it still waits for the review of what it wrote
+kc '                if wrote.iter().any(|w| w == id) {' \
+   '                if wrote.iter().any(|w| w == id) && writes.contains(id) {' \
+   the_seat_that_handed_it_in_waits_for_its_review
+
+# bitten by the walk itself (aeb5c M2 e): not called, called to what is refused, never finished
+# DNWK24 a task sent back calls nobody
+kc '            CODE if s.back => Ask::Back(DO_DONE),' '            CODE if s.back => Ask::Rest,' \
+   a_walk_never_leaves_a_seat_with_nothing_to_do_and_work_to_hand_in
+# DNWK25 a claim is called while another task is in 寫程式
+kc '    let free = |m: &&Mine| !other(m, |o| o.in_code || o.in_plan);' \
+   '    let free = |m: &&Mine| !other(m, |o| o.in_plan && o.in_code);' \
+   a_walk_never_leaves_a_seat_with_nothing_to_do_and_work_to_hand_in
+# DNWK26 the reviewers are not called to a done handed in again
+kc '        if done.who == seat || self.head_moved(id, kind, Some(&done.id))? {' \
+   '        if done.who == seat || self.db.tickets_of(id)?.iter().filter(|t| t.kind == done.kind).count() > 1 {' \
+   a_walk_never_leaves_a_seat_with_nothing_to_do_and_work_to_hand_in
 
 # ---- the letters and the now (dev_flow_desk.rs) ----
 # DNWK12 the answer does not say what is to be done now
-kk '                body["now"] = self.view(seat);' '                let _ = self.view(seat);' \
+kk '                body["now"] = now;' '                let _ = now;' \
    a_seats_answer_says_what_it_is_to_do_now
 # DNWK13 naming a seat is not followed by a look at the seats
 kk '    (crate::dev_flow_graph::LAYOUT_SET, WORDS),' \
@@ -75,11 +112,49 @@ kk '    (crate::dev_flow_graph::LAYOUT_SET, WORDS),' \
 # DNWK14 a mode not read takes the calls back, and they are told again once it is
 kk '                None => return Ok(None),' '                None => Vec::new(),' \
    a_mode_not_read_takes_no_call_back
+# DNWK27 (18992 M3) every call of the turn is taken as said by the answer: the others have no letter
+kk '                let how = if told && n == 0 { CALL_REPLY } else { CALL_LETTER };' \
+   '                let how = if told && n < 99 { CALL_REPLY } else { CALL_LETTER };' \
+   what_the_answer_does_not_say_gets_its_letter
+# DNWK28 (afb95 L1) a call's letter is made of whatever step is last now
+kk '        if last.as_ref().map(|s| &s.id) != k.step.as_ref() {' \
+   '        if last.is_none() != k.step.is_none() {' \
+   a_letter_waits_for_no_task_that_has_moved_on
+# DNWK29 (afb95 L2) a call is not looked at once more before its letter goes
+kk '            let Some(row) = self.db.call_on(&due.id)? else {' \
+   '            let Some(row) = Some(due.clone()) else {' \
+   a_call_taken_back_between_two_letters_is_not_sent
+# DNWK30 (afb95 L2) marked sent before it is sent: one that did not go never goes
+kk '            match self.call.send_now(seat, &text, &key) {' \
+   '            self.db.call_sent(&row.id, &key)?; match self.call.send_now(seat, &text, &key) {' \
+   a_call_taken_back_between_two_letters_is_not_sent
+# DNWK31 (afb95 L2) the lines of a send-back are told to whoever is called
+kk '            back: if writer { self.back_of(&k.item)? } else { None },' \
+   '            back: if writer || !k.item.is_empty() { self.back_of(&k.item)? } else { None },' \
+   a_reviewers_letter_has_no_lines_of_a_send_back
+# DNWK32 (afb95 L2) an id that is not an id goes in a letter
+kd '        if !crate::dev_flow_resume::note_shape_ok(&k.item, cell, t) {' \
+   '        if !crate::dev_flow_resume::note_shape_ok(&k.item, cell, t) && k.act.is_empty() {' \
+   a_letter_carries_ids_and_a_cells_key_only
+# DNWK33 (18992 L4) the act stops with the one that asked for it
+kd '    let both = tokio::spawn(async move {' \
+   '    async fn here<T: Future>(f: T) -> Result<T::Output, tokio::task::JoinError> { Ok(f.await) } let both = here(async move {' \
+   an_act_is_followed_when_the_asker_hung_up
+# DNWK34 (afb95 a) an act whose asks are collected goes to another task: a window would open
+kd '    if crate::owner_ok::is_collecting() {' '    if who.is_empty() && crate::owner_ok::is_collecting() {' \
+   an_act_whose_asks_are_collected_stays_on_its_task
+# DNWK35 (afb95 f) the acts of one seat pile up
+kd '        if *n >= RUNNING_MAX {' '        if *n >= RUNNING_MAX + 9 {' \
+   acts_of_one_seat_do_not_pile_up
 
 # ---- a head met, the merged marks (dev_flow_steps.rs) ----
 # DNWK15 a reviewer meets another head: not kept, the writer is never called
 ks '            self.seen_moved(&done.id, &now, f.now);' '            let _ = &now;' \
    a_head_that_moved_calls_the_writer_and_not_the_reviewers
+# DNWK36 (18992, the edge of M2) 合回 lit in 審成果 by the list alone counts as passed for good
+ks '    Ok(kind == LOOKBACK && merge_state(db, item, None)?.lit)' \
+   '    Ok(!kind.is_empty() && merge_state(db, item, None)?.lit)' \
+   lit_but_still_in_review_a_moved_head_calls_the_writer
 # DNWK16 (18992) 合回 marks work nobody reviewed as merged, and its 24 hours begin
 ks '            if let (false, true, Some(head)) = (there, state.lit, &state.head) {' \
    '            if let (false, true, Some(head)) = (there, state.lit || !t.is_empty(), &state.head) {' \
@@ -95,6 +170,14 @@ kw '        if !want.iter().any(|w| w.key == c.key) {' \
    '        if !want.iter().any(|w| w.key == c.key) && want.len() > 9 {' \
    a_seat_named_again_is_called_again
 
+# ---- the merged mark once (aib-store flow.rs) ----
+# DNWK37 (18992 L3) 合回 pressed twice at a time is two marks
+kb '                               WHERE item = ?1 AND kind = ?2 AND at >= ?3)",' \
+   '                               WHERE item = ?1 AND kind = ?2 AND at > ?3)",' \
+   a_mark_kept_once_is_one_row_until_the_next_hand_in
+
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::
 cargo test -p aibd --locked --lib dev_flow_api::tests::called::
+cargo test -p aibd --locked --lib dev_flow_desk::tests::
+cargo test -p aib-store --locked --lib flow::tests::

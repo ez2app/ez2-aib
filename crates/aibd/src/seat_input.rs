@@ -545,10 +545,20 @@ pub async fn act(
         Caller::Seat(key) if flow.is_some() => crate::seat_token::tokens().seat(key),
         _ => None,
     };
-    let mut r = act_typed(st, c, body).await;
-    if let Some(kind) = flow {
-        r = crate::dev_flow_desk::after_act(kind, seat, r).await;
-    }
+    let mut r = match flow {
+        None => act_typed(st, c, body).await,
+        // what the act wrote is followed by its look at the seats also when the page or the tool
+        // hung up meanwhile (18992 碼 L4); every gate of the act is inside it
+        Some(kind) => {
+            let who = seat
+                .clone()
+                .or_else(|| crate::contacts_api::page_key(&c))
+                .unwrap_or_default();
+            let act = act_typed(st, c, body);
+            let after = |r| crate::dev_flow_desk::after_act(kind, seat, r);
+            crate::dev_flow_desk::followed(&who, act, after).await
+        }
+    };
     if let Some(a) = named {
         r.extensions_mut().insert(crate::guard::LoggedAct(a));
     }

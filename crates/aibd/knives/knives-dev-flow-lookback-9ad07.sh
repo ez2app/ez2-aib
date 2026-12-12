@@ -101,8 +101,7 @@ kl '.filter(|t| t.skip_at.is_none())' \
    '.filter(|t| { let _ = t; true })' \
    a_sheet_with_done_pct_is_refused_and_aibd_counts_the_main_items_share
 # DLB18 (§6 1, §3) the writer is not given the fifth cell's words
-kk '            "words": self.words_of(k)?,' \
-   '            "words": self.words_of(k)?.filter(|w| w.is_empty()),' \
+kk '            "words": words,' '            "words": words.filter(|w| w.is_empty()),' \
    the_fifth_cells_words_and_the_sheets_carry_no_word_another_seat_wrote
 # DLB19 (r2 L1) the next task is another seat's
 kl '        if writers.iter().any(|s| s == seat) {' \

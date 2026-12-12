@@ -7,7 +7,7 @@ use crate::dev_flow_desk::{follows, NO_CALLS};
 use crate::dev_flow_lookback::{Inbox, Letter, LOOKBACK_ID_PREFIX, SUBMIT};
 use crate::dev_flow_split::{SplitAct, SplitCx, ITEM_DEFER, ITEM_UNDEFER, NEEDS_SET};
 use crate::dev_flow_steps::{merge_state, writer_of_done};
-use aib_store::flow::calls::CallKey;
+use aib_store::flow::calls::{CallKey, CallWant, CALL_LETTER};
 use aib_store::flow::{DEFER, MARK_MERGED};
 use aib_store::MessageDb;
 use std::collections::{BTreeMap, BTreeSet};
@@ -115,12 +115,17 @@ impl Here {
 }
 
 // ---- T6b: 20 seeds, 200 steps each ----
+//
+// Not walked here, and each has its own test: the person's own cells and their 問你
+// (`dev_flow_api` a_lost_call_to_an_own_cell_is_made_again_once and the tests beside it), 自查
+// (a_rulebook_with_self_review_walks_to_it), the wait for space (`dev_flow_resource`) and 變大就停
+// (`dev_flow_four`).
 
 /// What a step did, for the count of what was walked.
-const DID: [&str; 19] = [
+const DID: [&str; 21] = [
     "claim", "done", "pass", "fail", "lookback", "refused", "replay", "assign", "unassign",
     "reviewer", "defer", "undefer", "needs", "needs_off", "rollback", "plugin", "restart",
-    "moved_head", "put_back",
+    "moved_head", "put_back", "not_ok", "merged",
 ];
 
 struct Walk {
@@ -237,9 +242,12 @@ impl Walk {
         })
     }
 
-    /// A reviewer met another head than the done's: the done is handed in again first.
+    /// A reviewer met another head than the done's: the done is handed in again first, unless it
+    /// passed and the task is in 回頭看.
     fn met(&self, t: &str) -> bool {
-        self.done_of(t).is_some_and(|(d, _, head)| {
+        let lit = merge_state(&self.h.db, t, None).expect("state").lit;
+        let passed = lit && self.h.cell(t).as_deref() == Some(LOOKBACK);
+        !passed && self.done_of(t).is_some_and(|(d, _, head)| {
             let seen = self.h.db.head_seen_of(&d.id).expect("seen");
             seen.is_some() && seen != head
         })
@@ -486,11 +494,14 @@ impl Walk {
             }
             95..=96 => {
                 let got = self.h.page(&accept(&t, VERDICT_NOT_OK, &key));
-                self.log.push(format!("not_ok {:?}", code(&got)));
+                self.did("not_ok", &got);
             }
             _ => {
                 let kept = self.h.steps.record_merged(&t).expect("merged");
                 self.log.push(format!("merged {kept}"));
+                if kept {
+                    *self.did.entry("merged").or_default() += 1;
+                }
                 self.h.steps.desk().everyone();
             }
         }
@@ -544,28 +555,133 @@ impl Walk {
         let plan = mine
             .iter()
             .any(|m| self.h.cell(m).as_deref() == Some(REVIEW_PLAN));
-        let in_review = mine.iter().any(|m| {
-            let cell = self.h.cell(m);
-            let there = matches!(cell.as_deref(), Some(REVIEW | LOOKBACK));
-            there && self.unit(m) != unit && !merge_state(&self.h.db, m, None).expect("lit").lit
-        });
+        // what it handed in, named to write it still or not: its tree is the one under review
+        let reviewed: Vec<&str> = self
+            .tasks
+            .iter()
+            .map(|(m, _)| m.as_str())
+            .filter(|m| !self.aside(m) && self.unit(m) != unit)
+            .filter(|m| matches!(self.h.cell(m).as_deref(), Some(REVIEW | LOOKBACK)))
+            .filter(|m| self.done_of(m).is_some_and(|(_, by, _)| by == w))
+            .filter(|m| !merge_state(&self.h.db, m, None).expect("lit").lit)
+            .collect();
+        let in_review = !reviewed.is_empty();
         if !(unmet || plan || in_review) {
             return Err(format!("{w} not called to claim {t}"));
         }
         let now = self.h.now(w);
+        // every claim of it that waits can be the one spoken of
+        let all: Vec<&str> = mine
+            .iter()
+            .copied()
+            .filter(|m| self.h.cell(m).is_none())
+            .flat_map(|m| {
+                let u = self.unit(m);
+                let of = view.prereqs.iter().filter(move |p| p.item == m || p.item == u);
+                of.filter(|p| p.active).map(|p| p.needs.as_str()).collect::<Vec<_>>()
+            })
+            .flat_map(&under)
+            .collect();
         match now["waits"].as_str() {
-            Some("needs") => Ok(()),
-            Some("person") if now["why"].is_string() => Ok(()),
+            Some("needs") => {
+                // one under it not walked yet, and somebody writes it
+                let one = all.iter().any(|id| {
+                    self.h.cell(id).as_deref() != Some(LOOKBACK)
+                        && self.h.db.writer(id).expect("writer").is_some()
+                });
+                one.then_some(()).ok_or(format!("{w} waits for work that is there"))
+            }
+            Some("person") => {
+                let why = now["why"].as_str().unwrap_or_default();
+                let holds = self.person_holds(w, why, &mine, &all, &reviewed);
+                holds.then_some(()).ok_or(format!("{w} is told {why}, and it is not so"))
+            }
             Some("review") => {
+                let waited = [&mine[..], &all[..], &reviewed[..]].concat();
                 let called = |s: &&str| {
                     let on = self.h.on(s);
-                    on.iter().any(|k| k.act == DO_REVIEW && mine.contains(&k.item.as_str()))
+                    on.iter().any(|k| k.act == DO_REVIEW && waited.contains(&k.item.as_str()))
                 };
                 let one = SEATS.iter().any(|s| called(&s));
                 one.then_some(()).ok_or(format!("{w} waits for a review nobody is called to"))
             }
             _ => Err(format!("{w} is told {now} with {t} to claim")),
         }
+    }
+
+    /// Whether what `w` is told the person is to do is there to do, by what can be seen: `mine`
+    /// the tasks it is named to write, `needed` what its claims need, `reviewed` its own done in
+    /// review.
+    fn person_holds(
+        &self,
+        w: &str,
+        why: &str,
+        mine: &[&str],
+        needed: &[&str],
+        reviewed: &[&str],
+    ) -> bool {
+        let state = |id: &str| merge_state(&self.h.db, id, None).expect("state");
+        let others = |id: &&&str| self.done_of(id).is_some_and(|(_, by, _)| by != w);
+        // fewer than two seats that did not write it are named to review it
+        let short = |id: &str| {
+            let writers = self.h.db.seats(id, Role::Write).expect("seats");
+            let by = self.done_of(id).map(|(_, by, _)| by);
+            let named = self.h.db.seats(id, Role::Review).expect("seats");
+            let can = |s: &&String| !writers.contains(s) && Some(*s) != by.as_ref();
+            named.iter().filter(can).count() < 2
+        };
+        // its plan waits for a review and nobody is named to give one
+        let no_reader = |id: &str| {
+            let named = self.h.db.seats(id, Role::Review).expect("seats");
+            let writers = self.h.db.seats(id, Role::Write).expect("seats");
+            self.h.cell(id).as_deref() == Some(REVIEW_PLAN)
+                && named.iter().all(|s| writers.contains(s))
+        };
+        let last = |id: &str| self.h.db.writer(id).expect("writer");
+        match why {
+            "merge" => needed
+                .iter()
+                .filter(others)
+                .any(|id| state(id).lit && self.merged_since(id) == 0),
+            "assign_reviewers" => {
+                let waits = needed.iter().filter(others).chain(reviewed);
+                waits.into_iter().any(|id| !state(id).lit && short(id))
+                    || mine.iter().any(|id| no_reader(id))
+            }
+            "assign_writer" => needed.iter().any(|id| last(id).is_none()),
+            "needs_empty" => {
+                let view = self.h.db.split_view(&self.p).expect("view").expect("there");
+                let empty = |n: &str| {
+                    let all = self.tasks.iter().filter(|(id, u)| id == n || u == n);
+                    all.into_iter().all(|(id, _)| self.aside(id))
+                };
+                view.prereqs.iter().any(|p| p.active && empty(&p.needs))
+            }
+            // set by the person's act alone, which refuses one: never in this walk
+            "needs_round" => false,
+            "take_off_writer" | "put_aside" => self.tasks.iter().any(|(id, _)| {
+                let cell = self.h.cell(id);
+                let named = self.h.db.seats(id, Role::Write).expect("seats");
+                let holds = matches!(cell.as_deref(), Some(CODE | PLAN));
+                let gone = if why == "put_aside" {
+                    self.aside(id)
+                } else {
+                    last(id).is_some_and(|s| s != w)
+                };
+                holds && gone && named.iter().any(|s| s == w)
+            }),
+            _ => false,
+        }
+    }
+
+    /// How many `merged` marks `t` has since its latest done was handed in.
+    fn merged_since(&self, t: &str) -> usize {
+        let at = self.done_of(t).map(|(d, _, _)| d.at).unwrap_or_default();
+        let marks = self.h.db.after_marks().expect("marks");
+        let of = |m: &&aib_store::flow::AfterMarkRow| {
+            m.item == t && m.kind == MARK_MERGED && m.at >= at
+        };
+        marks.iter().filter(of).count()
     }
 
     /// 做法 r5 §7 T6b: what is called can be handed in; what could be handed in is called, or
@@ -600,12 +716,24 @@ impl Walk {
                 mine.entry(w).or_default().push(t);
             }
             let cell = self.h.cell(t);
-            if !matches!(cell.as_deref(), Some(REVIEW_PLAN | REVIEW)) || self.unseen(t) {
+            // 回頭看 too, once every task of its small item was handed in and one is in 審成果
+            let unit = self.unit(t);
+            let in_unit = |c: &str| {
+                let all = self.tasks.iter().filter(|(_, u)| *u == unit);
+                all.into_iter().any(|(id, _)| self.h.cell(id).as_deref() == Some(c))
+            };
+            let early = cell.as_deref() == Some(LOOKBACK) && in_unit(REVIEW) && !self.met(t);
+            let at_review = matches!(cell.as_deref(), Some(REVIEW_PLAN | REVIEW));
+            if !(at_review || early) || self.unseen(t) {
                 continue;
             }
-            let passed = merge_state(&self.h.db, t, None).expect("state").passed;
+            let state = merge_state(&self.h.db, t, None).expect("state");
+            if early && state.lit {
+                continue;
+            }
+            let passed = state.passed;
             for r in self.h.db.seats(t, Role::Review).expect("seats") {
-                let again = cell.as_deref() == Some(REVIEW) && passed.contains(&r);
+                let again = cell.as_deref() != Some(REVIEW_PLAN) && passed.contains(&r);
                 if again || self.h.would_take(&r, t, TicketKind::Review).is_err() {
                     continue;
                 }
@@ -985,4 +1113,226 @@ fn a_mode_not_read_takes_no_call_back() {
     *h.notes.unread.lock().expect("unread") = false;
     h.steps.desk().everyone();
     assert_eq!(h.called(DO_CLAIM), [A], "reason: told_twice {item}");
+}
+
+// DNW23 (18992 碼 M2, aeb5c 碼 M1) three seats review it, two passed, its writer commits the next
+// thing: the third's review is refused and calls nobody back, and 合回 stays lit
+#[test]
+fn a_review_that_comes_late_does_not_call_passed_work_back() {
+    let h = here();
+    let item = h.item(&[A], &[B, C, D]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    ok(h.seat(B, &file(&item, "review", "fine", "v1")));
+    ok(h.seat(C, &file(&item, "review", "fine", "v2")));
+    assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK), "precondition: passed");
+    h.repo.moved(HEAD_2);
+    let late = h.seat(D, &file(&item, "review", "fine", "v3"));
+    assert_eq!(code(&late), (StatusCode::CONFLICT, "head_moved".to_owned()));
+    assert_eq!(h.now(A)["do"], DO_LOOKBACK, "reason: called_back_to_passed_work");
+    let done = h.done(&item);
+    assert!(h.db.head_seen_of(&done).expect("seen").is_none(), "reason: kept");
+    // kept all the same, by an aibd from before this one
+    let seen = aib_store::flow::calls::HeadSeenRow {
+        id: "dfh_old".to_owned(),
+        done,
+        head: HEAD_2.to_owned(),
+        at: AT.to_owned(),
+    };
+    assert!(h.db.head_seen(seen).expect("write"));
+    assert_eq!(h.now(A)["do"], DO_LOOKBACK, "reason: an_old_row_calls_it_back");
+    assert!(h.lit(&item));
+}
+
+// DNW24 (18992, the edge of M2) lit by the review list alone and still in 審成果: the head that
+// moved calls the writer, or the seat called to pass it once more is refused for ever; held for
+// space, the wait for it comes first
+#[test]
+fn lit_but_still_in_review_a_moved_head_calls_the_writer() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    ok(h.seat(B, &file(&item, "review", "fine", "v1")));
+    ok(h.page(&cancel(&item, "review", B, "x1")));
+    ok(h.seat(C, &file(&item, "review", "fine", "v2")));
+    ok(h.page(&assign(&item, "review", B, "x2")));
+    assert!(h.lit(&item) && h.cell(&item).as_deref() == Some(REVIEW), "precondition: lit_there");
+    let last = [B, C].into_iter().find(|s| h.now(s)["do"] == DO_REVIEW);
+    let last = last.expect("reason: nobody_called");
+    h.repo.moved(HEAD_2);
+    let met = h.seat(last, &file(&item, "review", "fine", "v3"));
+    assert_eq!(code(&met).1, "head_moved");
+    assert_eq!(h.now(A)["do"], DO_DONE, "reason: writer_not_called");
+    assert!(h.on(last).is_empty(), "reason: called_to_what_is_refused");
+    let mark = aib_store::flow::ResourceMark {
+        id: "dfm_held".to_owned(),
+        item: item.clone(),
+        state: aib_store::flow::MARK_WAITING.to_owned(),
+        from_cell: REVIEW.to_owned(),
+        to_cell: LOOKBACK.to_owned(),
+        who: format!("seat:{A}"),
+        need: 2,
+        free: Some(1),
+        since_ms: 0,
+        at: AT.to_owned(),
+    };
+    assert!(h.db.add_mark(mark, None).expect("mark"));
+    assert_eq!(h.now(A)["waits"], "space", "reason: not_held_first");
+}
+
+// DNW25 (18992 碼 M3) one ticket calls its seat to two things: the answer says one, the other gets
+// its letter
+#[test]
+fn what_the_answer_does_not_say_gets_its_letter() {
+    let h = here();
+    h.steps.set_inbox(Arc::new(Empty));
+    let (_, t) = h.minor("Fruit", &[A, C, D]);
+    for other in &t[1..] {
+        ok(h.page(&assign(other, "review", A, &format!("a-{other}"))));
+    }
+    for (s, n) in [(C, 1), (D, 2), (A, 0)] {
+        ok(h.seat(s, &file(&t[n], "claim", "mine", &format!("c{n}"))));
+        ok(h.seat(s, &file(&t[n], "done", DONE_TEXT, &format!("d{n}"))));
+    }
+    let on: Vec<String> = h.on(A).into_iter().map(|k| k.item).collect();
+    assert_eq!(on, [t[1].clone(), t[2].clone()], "precondition: two_reviews");
+    let all = h.letters(DO_REVIEW).into_iter().filter(|l| l.0 == A);
+    let all: Vec<String> = all.map(|l| l.1).collect();
+    assert_eq!(all.len(), 1, "reason: not_one_letter {all:?}");
+    assert!(all[0].contains(&t[2]), "reason: the_one_said_is_sent {all:?}");
+}
+
+// DNW26 (afb95 L1) the task is sent back before the letter of its 回頭看 goes: none goes, and what
+// the step back says (a person's lines) is in no letter and in no answer
+#[test]
+fn a_lookback_letter_never_carries_another_steps_words() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    ok(h.seat(B, &file(&item, "review", "fine", "v1")));
+    *h.notes.mute.lock().expect("mute") = true;
+    ok(h.seat(C, &file(&item, "review", "fine", "v2")));
+    let on = h.on(A);
+    assert_eq!(on.len(), 1, "precondition: called");
+    assert_eq!(on[0].act, DO_LOOKBACK, "precondition: to_look_back");
+    // the 不對 is written and no round has looked at the seats yet
+    let body = accept(&item, VERDICT_NOT_OK, "n1");
+    let who = PageWho {
+        key: PAGE.to_owned(),
+        by: BY.to_owned(),
+    };
+    let act = FlowAct::of(&body).expect("act");
+    let fresh = h.fresh_as(id_prefix(act));
+    ok(page_answer(act, &h.cx(true), &who, &body, fresh));
+    let back = h.db.last_step(&item).expect("read").expect("a step");
+    assert_eq!((back.to_cell.as_str(), h.on(A)), (CODE, on), "precondition: not_looked_at");
+    *h.notes.mute.lock().expect("mute") = false;
+    let before = h.notes.texts().len();
+    assert_eq!(h.steps.desk().send_due(A).expect("send"), 0, "reason: a_letter_went");
+    assert_eq!(h.notes.texts().len(), before);
+    let now = h.now(A);
+    assert_eq!((&now["do"], &now["words"]), (&json!(DO_DONE), &Value::Null), "{now}");
+    assert!(!now.to_string().contains(&back.prompt), "reason: the_lines_are_said");
+}
+
+// DNW35 (afb95 L1) a review's letter waits while the other reviewer sends the task back: it does not
+// go for the cell the task has left
+#[test]
+fn a_letter_waits_for_no_task_that_has_moved_on() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    *h.notes.mute.lock().expect("mute") = true;
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    let body = h.naming(&fail(&item, "v1"));
+    let fresh = h.fresh_as(TICKET_ID_PREFIX);
+    // no round has looked at the seats yet
+    ok(seat_answer(&h.cx(true), C, &body, fresh));
+    assert_eq!(h.cell(&item).as_deref(), Some(CODE), "precondition: sent_back");
+    assert_eq!(h.on(B).len(), 1, "precondition: not_looked_at");
+    *h.notes.mute.lock().expect("mute") = false;
+    assert_eq!(h.steps.desk().send_due(B).expect("send"), 0, "reason: a_letter_went");
+}
+
+// DNW27 (afb95 L2) two letters wait and the first has gone when the second call is taken back: the
+// second does not go; and one that did not go is not marked sent
+#[test]
+fn a_call_taken_back_between_two_letters_is_not_sent() {
+    let h = here();
+    *h.notes.mute.lock().expect("mute") = true;
+    for (n, s) in [("Xigua", A), ("Yam", C)] {
+        let t = h.another(n, &[s], &[B]);
+        ok(h.seat(s, &file(&t, "claim", "mine", &format!("c-{n}"))));
+        ok(h.seat(s, &file(&t, "done", DONE_TEXT, &format!("d-{n}"))));
+    }
+    assert_eq!(h.on(B).len(), 2, "precondition: two_reviews");
+    *h.notes.mute.lock().expect("mute") = false;
+    let db = h.db.clone();
+    *h.notes.after_one.lock().expect("after") = Some(Box::new(move || {
+        db.calls_end(Some(B), "test", AT).expect("end");
+    }));
+    let n = h.steps.desk().send_due(B).expect("send");
+    assert_eq!(n, 1, "reason: sent_after_it_was_taken_back");
+    assert_eq!(h.called(DO_REVIEW), [B]);
+}
+
+// DNW28 (afb95 L2, §4) the ticket and the lines of a send-back go to the seat that writes it alone:
+// a reviewer's letter has neither, whatever row there is
+#[test]
+fn a_reviewers_letter_has_no_lines_of_a_send_back() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    ok(h.seat(B, &fail(&item, "v1")));
+    let back = h.db.last_step(&item).expect("read").expect("a step");
+    assert_eq!(back.to_cell, CODE, "precondition: sent_back");
+    let ticket = back.ticket.expect("a ticket");
+    assert!(h.last_letter(DO_DONE).contains(&ticket), "precondition: the_writer_is_told");
+    let key = CallKey {
+        item,
+        act: DO_REVIEW.to_owned(),
+        about: None,
+        step: Some(back.id),
+    };
+    let want = CallWant {
+        id: "dfw_forged".to_owned(),
+        key,
+        how: CALL_LETTER.to_owned(),
+    };
+    let turn = h.db.calls_turn(D, AT, |_| Ok(Some(vec![want])));
+    assert!(turn.expect("turn").is_some());
+    assert_eq!(h.steps.desk().send_due(D).expect("send"), 1);
+    let text = h.last_letter(DO_REVIEW);
+    let says = text.contains(&ticket) || text.contains("條沒過");
+    assert!(!says, "reason: a_reviewer_told_of_the_lines {text}");
+}
+
+// DNW29 (18992 碼 L2) whose tree is under review: the seat that handed it in begins no other small
+// item, named to write it still or not; the seat named after it does
+#[test]
+fn the_seat_that_handed_it_in_waits_for_its_review() {
+    let h = here();
+    let x = h.another("Xigua", &[A], &[B, D]);
+    ok(h.seat(A, &file(&x, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&x, "done", DONE_TEXT, "d1")));
+    let _y = h.another("Yam", &[A], &[B]);
+    let z = h.another("Zest", &[C], &[B]);
+    assert_eq!(h.now(A)["waits"], "review", "precondition: in_review");
+    ok(h.page(&cancel(&x, "write", A, "x1")));
+    ok(h.page(&assign(&x, "write", C, "x2")));
+    assert_eq!(h.now(A)["waits"], "review", "reason: its_tree_moves_on");
+    let now = h.now(C);
+    assert_eq!((&now["item"], &now["do"]), (&json!(z), &json!(DO_CLAIM)), "reason: held {now}");
+}
+
+// DNW30 (aeb5c L5) a seat's mode is written when the seat is made and changed by nothing: no act
+// of it has to be followed
+#[test]
+fn a_seats_mode_never_changes() {
+    let src = include_str!("../../../../aib-store/src/seat_meta.rs");
+    let sets = src.lines().filter(|l| l.contains("UPDATE seat_meta SET") && l.contains("mode ="));
+    assert_eq!(sets.count(), 0, "reason: a_mode_is_changed_and_nobody_looks");
 }

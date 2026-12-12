@@ -2478,18 +2478,24 @@ pub fn merged(item: &str, head: &str) {
     let Ok(db) = gate(plugin_on(), opened()) else {
         return;
     };
-    if keep_merged(&db, item, head) {
+    let since = match db.latest_done(item) {
+        Ok(d) => d.map(|d| d.at).unwrap_or_default(),
+        Err(e) => {
+            tracing::warn!(error = %e, "dev-flow: a 合回 not kept for the after-merge cleanup");
+            return;
+        }
+    };
+    if keep_merged(&db, item, head, &since) == Some(true) {
         kick();
     }
 }
 
-/// The `merged` mark of `item`, 合回 having left the author's branch at `head`; whether it is
+/// The `merged` mark of `item`, 合回 having left the author's branch at `head`, once since
+/// `since` (its latest done's hand-in): `true` written now, `false` there already; none: not
 /// kept.
-pub(crate) fn keep_merged(db: &FlowDb, item: &str, head: &str) -> bool {
+pub(crate) fn keep_merged(db: &FlowDb, item: &str, head: &str, since: &str) -> Option<bool> {
     let at_ms = crate::dev_flow_resource::wall_now();
-    let Ok(id) = crate::sessions::new_id(MARK_PREFIX) else {
-        return false;
-    };
+    let id = crate::sessions::new_id(MARK_PREFIX).ok()?;
     let m = AfterMarkRow {
         id,
         item: item.to_owned(),
@@ -2498,11 +2504,11 @@ pub(crate) fn keep_merged(db: &FlowDb, item: &str, head: &str) -> bool {
         at_ms,
         at: now_text(at_ms),
     };
-    if let Err(e) = db.add_after_mark(m) {
-        tracing::warn!(error = %e, "dev-flow: a 合回 not kept for the after-merge cleanup");
-        return false;
-    }
-    true
+    db.add_after_mark_once(m, since)
+        .inspect_err(|e| {
+            tracing::warn!(error = %e, "dev-flow: a 合回 not kept for the after-merge cleanup");
+        })
+        .ok()
 }
 
 // ---- the timer: dev_flow.clean_due (R2, R13) ----
