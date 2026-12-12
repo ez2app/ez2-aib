@@ -10282,8 +10282,8 @@
   function apNetWords(pv, m) {
     const base = apNetWords0(pv, m);
     if (!(pv && (pv.key === 'agy' || pv.id === 'agy'))) return base;
-    const own = AGY_WEB + ';' + agyAnewW();
-    return !base || base === NET_WORDS.off || base.includes('不能上網') ? own : base + ';' + own; // 「不能上網」對 Antigravity 不對,整句換掉
+    const t = !base || base === NET_WORDS.off || base.includes('不能上網') ? AGY_WEB : base + ';' + AGY_WEB; // 「不能上網」對 Antigravity 不對,整句換掉
+    return t + ';' + agyAnewW();
   }
   // 001c4 12-12(5b560;afb95、aeb5c L1):Antigravity 席每次重開都是新的對話,它不記得先前說的。開席前與重開後同一句。
   // 四語待 Andy 定字:發版前把 {{AGY_RESTART_NOTICE}} 換成正式字
