@@ -142,6 +142,15 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs \
 kc '        v.insert("kind".to_owned(), json!(c.kind));' \
    '        v.insert("kinds".to_owned(), json!(c.kind));' \
    an_item_above_says_where_the_tasks_under_it_stand
+# FCD36 focus is lost when its button is gone
+kp 'else if (at) $('\''dfCardClose'\'').focus();' \
+   'else if (!at) $('\''dfCardClose'\'').focus();'
+# FCD37 a kind not read yet is said to have nothing
+kp 'S.reading ? W.reading : W.line_none' \
+   'W.line_none'
+# FCD38 a note sent again after an error of AIB's own has another key
+kp 'r.status === 0 || r.status >= 500;' \
+   'r.status === 0;'
 # FCD0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_card.rs <<'PY'
 import subprocess, sys

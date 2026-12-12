@@ -9030,25 +9030,26 @@ const shortcutChecks = (async () => {
     Object.assign(c.names, { plan: '寫做法', review_plan: '審做法', hand_in: '交完成單' }); c.fire('dfw:words');
     ok(c.gets.length === 4 && texts(body).includes('審做法') && !texts(body).includes('其他步驟'), 'reason: card_cell_names_not_filled_in');
     // 往下翻,再重讀:翻過的還在、不重複;只看一種:焦點留在那一顆
-    btns(W.more)[0].on.click(); await tick(); await tick();
+    btns(W.more)[0].focus(); btns(W.more)[0].on.click(); await tick(); await tick();
     ok(texts(body).includes(W.w_revise) && !btns(W.more).length, 'reason: card_more');
+    ok(c.document.activeElement === c.ids.dfCardClose, 'reason: card_focus_lost_with_its_button');
     ok(says(W.w_revise) === 'Claude · at T2' && says(W.w_too_few) === 'AIB · at T4' && says(W.w_opened) === W.you + ' · at T5|at T3' && says(W.w_not_ok).startsWith(W.you + ' · ') && says(W.w_review_fail).startsWith('未知品牌 · '), 'reason: card_says_you_for_another ' + [says(W.w_revise), says(W.w_too_few), says(W.w_opened)].join());
     ok(!/seat[:_]|aibd|page:|person|what_is/.test(texts(body)), 'reason: card_shows_who_by_id ' + texts(body));
     c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); await tick(); await tick();
     ok(all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 7 && !btns(W.more).length, 'reason: card_earlier_lines_lost_or_twice');
-    const words = btns(W.k_words.replace('{n}', '1'))[0]; words.focus(); words.on.click(); await tick(); await tick();
+    const words = btns(W.k_words.replace('{n}', '1'))[0]; words.focus(); words.on.click(); ok(texts(body).includes(W.reading) && !texts(body).includes(W.line_none), 'reason: card_says_none_while_it_reads'); await tick(); await tick();
     ok(c.gets[c.gets.length - 1].endsWith('/timeline?kind=words') && all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 1 && c.document.activeElement.getAttribute('data-k') === 'kind:words' && c.document.activeElement !== words, 'reason: card_kind_or_focus');
     // 記一筆:空白不送;連不上再按是同一把鑰匙;記好了清掉、重讀;被拒說原因、字留著;打到一半的字換一項再回來還在
     const box = c.ids.dfCdText, send = async (v) => { box.value = v; box.on.input(); await c.ids.dfCdNote.on.submit({ preventDefault() {} }); await tick(); await tick(); };
     ok(c.ids.dfCdNote.hidden === false, 'reason: card_note_not_offered');
     await send('  '); ok(!c.posts.length, 'reason: card_empty_note_sent');
-    c.answers = [{ status: 0 }, { status: 200, body: {} }];
-    await send('blue'); ok(c.ids.dfCdSay.textContent === W.n_net && box.value === 'blue', 'reason: card_note_offline_not_said');
+    c.answers = [{ status: 500, body: {} }, { status: 0 }, { status: 200, body: {} }];
+    await send('blue'); ok(c.ids.dfCdSay.textContent === W.n_net, 'reason: card_note_error_not_said'); await send('blue'); ok(c.ids.dfCdSay.textContent === W.n_net && box.value === 'blue', 'reason: card_note_offline_not_said');
     let was = c.gets.length; await send('blue');
-    ok(c.posts.length === 2 && c.posts[0].idem_key === c.posts[1].idem_key && c.posts[1].type === 'dev_flow_note_add' && c.posts[1].item === 'dfi_1' && c.posts[1].text === 'blue', 'reason: card_note_twice');
+    ok(c.posts.length === 3 && c.posts[0].idem_key === c.posts[1].idem_key && c.posts[1].idem_key === c.posts[2].idem_key && c.posts[1].type === 'dev_flow_note_add' && c.posts[1].item === 'dfi_1' && c.posts[1].text === 'blue', 'reason: card_note_twice');
     ok(box.value === '' && c.ids.dfCdSay.textContent === W.n_ok && c.gets.length > was, 'reason: card_note_saved_not_shown');
     c.answers = [{ status: 400, body: { code: 'text_hidden' } }]; await send('red');
-    ok(c.ids.dfCdSay.textContent === W.n_hidden && box.value === 'red' && c.posts[2].idem_key !== c.posts[1].idem_key, 'reason: card_note_refusal_not_said');
+    ok(c.ids.dfCdSay.textContent === W.n_hidden && box.value === 'red' && c.posts[3].idem_key !== c.posts[2].idem_key, 'reason: card_note_refusal_not_said');
     c.fire('dfw:card-close'); c.open('dfi_1'); ok(box.value === 'red' && c.ids.dfCdSay.textContent === '', 'reason: card_note_draft_lost'); box.value = ''; box.on.input(); for (let i = 0; i < 4; i++) await tick();
     // 草稿換了一版:往下翻過的舊話不接,從最新一頁重來;斷線又接上:沒有新事件也補讀一次
     const asked = card.ask; btns(W.more)[0].on.click(); await tick(); await tick(); ok(texts(body).includes(W.w_revise), 'reason: card_more_again');

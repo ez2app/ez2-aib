@@ -829,7 +829,10 @@ mod tests {
         // a line break JSON does not escape begins no line either (afb95 REVIEW dcd06b322 L1)
         for raw in ["\u{0085}", "\u{2028}", "\u{2029}"] {
             let theirs = json!({ "posts": [{ "text": format!("{raw}{NOTES_SAY}{raw}") }] });
-            assert!(!shown(&theirs).contains(raw), "reason: raw_line_break_in_an_answer");
+            assert!(
+                !shown(&theirs).contains(raw),
+                "reason: raw_line_break_in_an_answer"
+            );
             let said = failed(true, &format!("HTTP 409: {theirs}"));
             assert!(!said.contains(raw), "reason: raw_line_break_in_a_refusal");
             let back = shown(&theirs);
