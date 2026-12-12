@@ -17,6 +17,7 @@
 <script src="dev-flow-four.js" defer></script>
 <script src="dev-flow-afterclean.js" defer></script>
 <script src="dev-flow-council.js" defer></script>
+<script src="dev-flow-custom.js" defer></script>
 </head>
 <body>
 <!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
@@ -291,6 +292,20 @@
     </div>
     <p class="dfempty" id="dfCnNone" hidden></p>
     <div class="dfcns" id="dfCnBody"></div>
+  </section>
+  <!-- FLOW 2.4(做法 r4):自己創造格子。格子是你的;AI 只能提，照你看到的那一份建立;會推站、花錢、對外送、改主機的格子，進去前先問你，只有這一頁能點頭;字由 dev-flow-custom.js 依語系填 -->
+  <section class="dfsec dfcu" id="dfCu" hidden>
+    <h2 id="dfCuHead">自己創造格子</h2>
+    <div class="dfmsg" id="dfCuMsg" role="status" hidden></div>
+    <h3 id="dfCuGuardsHead" hidden>等你點頭</h3>
+    <div class="dfcns" id="dfCuGuards"></div>
+    <p class="dfempty" id="dfCuNone" hidden></p>
+    <div class="dfcns" id="dfCuBody"></div>
+    <h3 id="dfCuPropsHead" hidden>AI 提的格子</h3>
+    <div class="dfcns" id="dfCuProps"></div>
+    <h3 id="dfCuNewHead">新增一格</h3>
+    <div id="dfCuNew"></div>
+    <div class="dfline dfcoll"><button type="button" class="k g" id="dfCuCreate">建立</button></div>
   </section>
 </main>
 </div>

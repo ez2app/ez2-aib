@@ -8853,6 +8853,33 @@ const shortcutChecks = (async () => {
   ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(19)] === t[l])), 'reason: council_glossary_differs');
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcnbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: council_css_new_colour');
 }
+// 15k. FLOW 2.4 自己創造格子(dev-flow-custom.js,做法 r4;R2、R15、R16、R22、R23、R24、R29、R33):AI 提的格子只走 textContent;
+//      不輪詢,只在 dev_flow.custom_cell.* / dev_flow.tool.refused / dev_flow.step.moved 與回到前景時重讀;頁面不替 AI 提;
+//      照提議建立帶看到的 SHA-256(afb95 r3 L4);改一格先 dry_run;「問你」的點頭只在這一頁(afb95 r3 L3);四語同一組字、類別字鍵同 Rust
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-custom.js'), css = read('apps/web/dist/dev-flow.css');
+  new vm.Script(js, { filename: 'dev-flow-custom.js' }); n++;
+  ok(/<script src="dev-flow-custom\.js" defer><\/script>/.test(html) && html.includes('id="dfCu" hidden') && !/\sstyle=/.test(html), 'reason: custom_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("box.appendChild(el('p', 'dfbody dfsaid', String(b.todo || '')));"), 'reason: custom_words_not_text');
+  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_PREFIX = 'dev_flow.custom_cell.';") && js.includes("if (blk.includes('\"type\":\"' + EV_PREFIX) || blk.includes('\"type\":\"' + EV_REFUSED + '\"') || blk.includes('\"type\":\"' + EV_STEP + '\"')) load();"), 'reason: custom_polls');
+  ok(!/dev_flow_custom_cell_propose/.test(js), 'reason: custom_page_proposes_for_an_ai');
+  ok(js.includes("{ type: 'dev_flow_custom_cell_create', from_proposal: p.id, proposal_sha256: String(p.sha256 || '') }"), 'reason: custom_proposal_taken_unseen');
+  ok(js.includes("dry_run: true };") && js.includes("body: Object.assign({}, body, { dry_run: false })"), 'reason: custom_edit_without_dry_run');
+  ok(js.includes("{ type: 'dev_flow_custom_guard_ok', item: s.item.id, step: String(g.step || '') }") && js.includes("type: 'dev_flow_custom_proposal_decline'"), 'reason: custom_acts_differ');
+  ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: custom_idem_key_reuse_wrong');
+  const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
+  vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
+  const L = box.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: custom_words_not_in_four_languages');
+  const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: custom_shows_internal_name ' + inner.join(' | '));
+  const g = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')), terms = g.terms.filter((t) => t.key.startsWith('ui.devflow.custom.'));
+  ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(18)] === t[l])), 'reason: custom_glossary_differs');
+  const rs = read('crates/aib-core/src/graph.rs');
+  ok(['push', 'spend', 'outbound', 'host'].every((c) => rs.includes('"ui.devflow.custom.class_' + c + '"') && terms.some((t) => t.key === 'ui.devflow.custom.class_' + c)), 'reason: custom_class_keys_differ');
+  ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
+}
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
   const dg = read('apps/web/dist/dropguard.js');
