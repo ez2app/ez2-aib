@@ -13,6 +13,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 # literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
 kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
@@ -67,23 +69,50 @@ kb '        TAB_WAITING => 0,' \
    '        TAB_WAITING => 9,' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT11 (§7) a kind with no code behind it is a key with 0
-kb '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard });' \
-   '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard, "resource": 0 });' \
+kw '    Value::Object(out)' \
+   '    out.insert("resource".to_owned(), json!(0)); Value::Object(out)' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT12 (§2) a proposal not estimated yet waits for the person's 同意
-kb '        .filter(|q| q.accepted.is_none() && q.estimated())' \
-   '        .filter(|q| q.accepted.is_none())' \
+kw 'q.accepted.is_none() && q.estimated()' 'q.accepted.is_none()' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT13 (§2) a project all put aside is not in 取消
 kb '    let cancelled = !top.is_empty() && top.iter().all(|r| r.state == STATE_CANCELLED);' \
    '    let cancelled = false;' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT14 (§2) a task in lookback waiting for its sibling is counted 等驗收
-kb '    if review["lit"] != json!(true) {' \
+kw '    if review["lit"] != json!(true) {' \
    '    if false && review["lit"] != json!(true) {' \
    a_task_waiting_for_its_sibling_is_no_acceptance_for_the_person
 
 # ---- the page (apps/web/test/ws-static.test.cjs, devflow_side_* / devflow_mini_* / devflow_board_*) ----
+# WTG: 3.3.5 r3 M2, what waits for the person (crates/aibd/src/dev_flow_waiting.rs)
+kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::; }
+# WTK1 work merged is still asked to be merged
+kn '        if self.merged_after(id, &at) || !merge_state(self.db, id, None)?.lit {' \
+   '        if at.is_empty() || !merge_state(self.db, id, None)?.lit {' \
+   a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done
+# WTK2 a task nobody writes is not said
+kn '                    if self.db.writer(t)?.is_none() {' \
+   '                    if self.db.writer(t)?.is_none() && t.is_empty() {' \
+   somebody_to_write_or_review_is_asked_for_where_it_is_waited_for
+# WTK3 a task put aside is said though it holds nothing
+kn '            if named.iter().any(|w| claims.contains(w)) {' \
+   '            if named.iter().any(|w| claims.contains(w) || !w.is_empty()) {' \
+   a_task_put_aside_in_hand_is_asked_for_while_it_holds_another
+# WTK4 a question of an item put aside waits for the person for good
+kw '        if of.is_some_and(|s| s.is_none_or(|s| s == STATE_CANCELLED)) {' \
+   '        if of.is_some_and(|s| s.is_none_or(|s| s == STATE_CANCELLED && s.is_empty())) {' \
+   what_has_a_row_of_its_own_is_listed_from_that_row
+# WTK5 what is not read is 0
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
+   '        Err(e) => json!({ "unreadable": e.kind }),' '        Err(_) => list_json(&[]),' \
+   --expect-fail a_project_not_read_is_said_and_the_others_are_listed \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::
+# WTK6 a disk that is looked at again by itself is the person's
+kw 'mark.filter(|m| m.state == MARK_ASKED)' 'mark.filter(|m| m.state == MARK_ASKED || m.need > 0)' \
+   what_has_a_row_of_its_own_is_listed_from_that_row
+
 # DPT15 the tab's count is every row, not the rows the tab shows
 kp "const n = rows.filter((r) => r.state === tab).length;" "const n = rows.length;"
 # DPT16 the folded view draws a dot for a row put aside
@@ -146,7 +175,7 @@ python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
    --expect-fail a_person_cells_ok_is_not_the_acceptance_on_the_tree_or_the_board \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 # DPT33 (L1) the board reads a 你審 cell's 對 as the 驗收: 等驗收 does not count the task
-kb '    let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body);' \
+kw '    let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body);' \
    '    let accepting = |t: &TicketRow| t.kind == verdict && (names_cell(&t.body) || true);' \
    a_person_cells_ok_is_not_the_acceptance_on_the_tree_or_the_board
 

@@ -176,7 +176,7 @@ kw 'CODE if rd(first_claim(&self.db, &other.id))?.is_none() => continue,' \
    'CODE if rd(first_claim(&self.db, &other.id))?.is_none() && seat.is_empty() => continue,' \
    two_tasks_let_go_of_do_not_hold_each_other
 # RDK46 and as the call sees it
-kj '                CODE => !self.let_go(id)?,' '                CODE => true,' \
+kj '            CODE => !self.let_go(id)?,' '                CODE => true,' \
    two_tasks_let_go_of_do_not_hold_each_other
 
 # RDK46b (afb95 0701e3ec3 L1) an amended work is counted from a claim the move let go of

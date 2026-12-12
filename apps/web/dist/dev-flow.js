@@ -113,7 +113,7 @@
       q_in: '排進去了', q_state_in: '已排進去', q_state_est: 'AI 估 {m} 分鐘', q_state_again: '字改過了,等 AI 重估', q_state_wait: '等 AI 估時間', q_not_est: 'AI 還沒估這一版,還不能同意',
       q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_deferred: '這個小項目現在是先不做,要先加回來', q_skipped: '這個小項目已經略過,不能再加任務;請加到別的小項目', tr_empty: '還沒做完:底下「{names}」沒有要做的任務,加任務或先不做', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
       b_done: '完成({n})', b_cancelled: '取消({n})', b_ai: '正在做:{list}', b_no_ai: '沒有 AI 在做', b_last: '最後更新 {at}', b_accept: '等驗收 {n} 件',
-      b_agree: '等同意 {n} 件', b_guard: "等你說可以 {n} 件", b_stop: '上次停在:{st}', st_dev: '開發中', st_done: '完成',
+      b_agree: '等同意 {n} 件', b_guard: "等你說可以 {n} 件", b_else: '還有 {n} 件要你處理', b_unread: '讀不到有幾件在等你', b_stop: '上次停在:{st}', st_dev: '開發中', st_done: '完成',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
       ch_head: '改過的紀錄', ch_bad: '讀不到改過的紀錄', ch_by_you: '你', ch_by_aib: 'AIB 內建', ch_by_other: '其他來源', ch_first: '一開始的版本,{n} 格',
       ch_same: '內容沒有改', ch_added: '加了「{cell}」', ch_removed: '刪了「{cell}」', ch_moved: '移了「{cell}」的位置', ch_changed: '改了「{cell}」:{parts}', ch_other: '另一種改動,要新版 AIB 才認得',
@@ -198,7 +198,7 @@
       q_in: 'Scheduled', q_state_in: 'Scheduled', q_state_est: 'AI estimates {m} min', q_state_again: 'Wording changed; waiting for the AI to estimate again', q_state_wait: 'Waiting for the AI’s estimate', q_not_est: 'The AI has not estimated this version yet, so it cannot be agreed',
       q_already: 'Already scheduled', q_item_done: 'This item is already accepted and takes no new task; go back to the discussion to add one', q_deferred: 'This small item is set to not now; bring it back first', q_skipped: 'This small item was skipped and takes no new task; add it to another small item', tr_empty: 'Not done yet: “{names}” under it has no task to do; add one or set it to not now', q_not_small: 'A task can only go under a small item', q_changed: 'It changed after you pressed; look again and press once more', b_waiting: 'Waiting for you ({n})', b_running: 'In progress ({n})',
       b_done: 'Done ({n})', b_cancelled: 'Cancelled ({n})', b_ai: 'Working now: {list}', b_no_ai: 'No AI working', b_last: 'Last update {at}', b_accept: '{n} to accept',
-      b_agree: '{n} to agree', b_guard: "{n} waiting for your yes", b_stop: 'Last stopped at: {st}', st_dev: 'In development', st_done: 'Done',
+      b_agree: '{n} to agree', b_guard: "{n} waiting for your yes", b_else: '{n} more for you to do', b_unread: 'How many wait for you could not be read', b_stop: 'Last stopped at: {st}', st_dev: 'In development', st_done: 'Done',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
       ch_head: 'What was changed', ch_bad: 'Cannot read what was changed', ch_by_you: 'You', ch_by_aib: 'Built into AIB', ch_by_other: 'Another source', ch_first: 'The first version, {n} cells',
       ch_same: 'Nothing in it changed', ch_added: 'Added “{cell}”', ch_removed: 'Deleted “{cell}”', ch_moved: 'Moved “{cell}”', ch_changed: 'Changed “{cell}”: {parts}', ch_other: 'Another kind of change that a newer AIB can read',
@@ -283,7 +283,7 @@
       q_in: '組み込みました', q_state_in: '組み込み済み', q_state_est: 'AI の見積もり {m} 分', q_state_again: '文言が変わりました。AI の再見積もり待ち', q_state_wait: 'AI の見積もり待ち', q_not_est: 'AI がこの版をまだ見積もっていないため、同意できません',
       q_already: 'すでに組み込まれています', q_item_done: 'この項目は検収済みのため、タスクを追加できません。追加するには議論に戻ってください', q_deferred: 'この小項目は後回しになっています。先に戻してください', q_skipped: 'この小項目はスキップ済みのため、タスクを追加できません。別の小項目に追加してください', tr_empty: 'まだ完了していません:「{names}」にやるタスクがありません。追加するか後回しにしてください', q_not_small: 'タスクは小項目の下にだけ追加できます', q_changed: '押した後に内容が変わりました。確認してからもう一度押してください', b_waiting: 'あなた待ち({n})', b_running: '進行中({n})',
       b_done: '完了({n})', b_cancelled: '取り消し({n})', b_ai: '作業中:{list}', b_no_ai: '作業中の AI はいません', b_last: '最終更新 {at}', b_accept: '検収待ち {n} 件',
-      b_agree: '同意待ち {n} 件', b_guard: "あなたの了承待ち {n} 件", b_stop: '前回の位置:{st}', st_dev: '開発中', st_done: '完了',
+      b_agree: '同意待ち {n} 件', b_guard: "あなたの了承待ち {n} 件", b_else: 'ほかに {n} 件の対応待ち', b_unread: '対応待ちの件数を読み取れません', b_stop: '前回の位置:{st}', st_dev: '開発中', st_done: '完了',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
       ch_head: '変更の記録', ch_bad: '変更の記録を読み込めません', ch_by_you: 'あなた', ch_by_aib: 'AIB 標準', ch_by_other: 'その他', ch_first: '最初の版、{n} マス',
       ch_same: '内容の変更なし', ch_added: '「{cell}」を追加', ch_removed: '「{cell}」を削除', ch_moved: '「{cell}」を移動', ch_changed: '「{cell}」を変更:{parts}', ch_other: '別の種類の変更(新しい AIB で読めます)',
@@ -368,7 +368,7 @@
       q_in: '넣었습니다', q_state_in: '넣음', q_state_est: 'AI 추정 {m}분', q_state_again: '문구가 바뀌었습니다. AI의 재추정 대기', q_state_wait: 'AI 추정 대기', q_not_est: 'AI가 이 버전을 아직 추정하지 않아 동의할 수 없습니다',
       q_already: '이미 넣었습니다', q_item_done: '이 항목은 이미 검수되어 작업을 더할 수 없습니다. 더하려면 논의로 돌아가세요', q_deferred: '이 작은 항목은 나중에로 되어 있습니다. 먼저 되돌려 주세요', q_skipped: '이 작은 항목은 건너뛴 상태라 작업을 더할 수 없습니다. 다른 작은 항목에 더해 주세요', tr_empty: '아직 끝나지 않음: 아래 「{names}」에 할 작업이 없습니다. 작업을 추가하거나 나중에로 두세요', q_not_small: '작업은 소항목 아래에만 더할 수 있습니다', q_changed: '누른 뒤 내용이 바뀌었습니다. 확인하고 한 번 더 누르세요', b_waiting: '당신 대기({n})', b_running: '진행 중({n})',
       b_done: '완료({n})', b_cancelled: '취소({n})', b_ai: '작업 중: {list}', b_no_ai: '작업 중인 AI 없음', b_last: '마지막 업데이트 {at}', b_accept: '검수 대기 {n}건',
-      b_agree: '동의 대기 {n}건', b_guard: "승낙 대기 {n}건", b_stop: '지난번 위치: {st}', st_dev: '개발 중', st_done: '완료',
+      b_agree: '동의 대기 {n}건', b_guard: "승낙 대기 {n}건", b_else: '그 밖에 처리할 {n}건', b_unread: '기다리는 건수를 읽지 못했습니다', b_stop: '지난번 위치: {st}', st_dev: '개발 중', st_done: '완료',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
       ch_head: '변경 기록', ch_bad: '변경 기록을 읽을 수 없습니다', ch_by_you: '당신', ch_by_aib: 'AIB 기본 제공', ch_by_other: '다른 곳', ch_first: '처음 판, 칸 {n}개',
       ch_same: '내용은 바뀌지 않음', ch_added: '「{cell}」 추가', ch_removed: '「{cell}」 삭제', ch_moved: '「{cell}」 위치 이동', ch_changed: '「{cell}」 변경: {parts}', ch_other: '다른 종류의 변경(새 버전 AIB에서 읽을 수 있음)',
@@ -2605,8 +2605,11 @@
       if (Number(w.accept)) parts.push(fill(W.b_accept, { n: Number(w.accept) }));
       if (Number(w.agree)) parts.push(fill(W.b_agree, { n: Number(w.agree) }));
       if (Number(w.guard)) parts.push(fill(W.b_guard, { n: Number(w.guard) }));
+      const more = n - (Number(w.accept) || 0) - (Number(w.agree) || 0) - (Number(w.guard) || 0);
+      if (more > 0) parts.push(fill(W.b_else, { n: more })); // 合回、派人、用量…:打開專案就看得到是哪幾件
       li.appendChild(el('span', 'dfst gold', parts.join(W.a_sep)));
     }
+    if (p.unreadable) li.appendChild(el('span', 'dfst', W.b_unread)); // 讀不到不當作 0(R25)
     if (p.tab === 'running' || p.tab === 'waiting') {
       const stop = at >= 0 ? W[ST_WORD[BOARD_ST[at]]] : W.c_other;
       li.appendChild(el('span', 'dfat dfstop', fill(W.b_stop, { st: stop }))); // 18992 r1 L2:「還有 N 件沒定」等有真的未定數(4.1 / 2.5)才寫

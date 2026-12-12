@@ -407,6 +407,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::DEV_FLOW_RESOURCES,
     crate::guard::DEV_FLOW_AFTERCLEAN,
     crate::guard::DEV_FLOW_PROJECT_TREE,
+    crate::guard::DEV_FLOW_PROJECT_WAITING,
     crate::guard::DEV_FLOW_BOARD,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
     crate::guard::DEV_FLOW_PROJECT_SUMMARY,

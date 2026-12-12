@@ -16,6 +16,8 @@ ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_split::tests::; }
+kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_split::tests::; }
 kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_split::tests::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
@@ -76,8 +78,7 @@ kc '        .filter(|r| r.state != STATE_CANCELLED && r.task)' \
    '        .filter(|r| r.state != STATE_CANCELLED)' \
    the_four_places_count_the_same_tasks_of_a_broken_down_tree
 # FLY12 what was proposed before the breakdown waits for the person for good
-kb '        .filter(|q| running.contains(q.parent.as_str()));' \
-   '        .filter(|q| running.is_empty() || !q.parent.is_empty());' \
+kw 'running.contains(q.parent.as_str()) && ' '(running.is_empty() || !q.parent.is_empty()) && ' \
    a_proposal_of_an_older_breakdown_waits_for_nobody
 # FLY13 the owner is asked for a fingerprint for one that cannot be accepted
 ka '    if let Some(r) = db.proposable_now(&q.parent).map_err(read_failed)? {' \
@@ -95,8 +96,8 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
 
 # FLY21 (aeb5c on 690b3721f M1) what waits under an item put aside waits for the person
-kb '    let running = rows.iter().filter(|r| r.state == STATE_RUNNING);' \
-   '    let running = rows.iter().filter(|r| r.state != STATE_DONE);' \
+kw '    let running = rows.iter().filter(|r| r.state == STATE_RUNNING);' \
+   '    let running = rows.iter().filter(|r| r.state != crate::dev_flow_board::STATE_DONE);' \
    a_proposal_under_a_small_item_put_aside_waits_for_nobody
 # FLY22 (M1) it is refused only after the fingerprint
 ka '    if let Some(r) = db.proposable_now(&q.parent).map_err(read_failed)? {' \

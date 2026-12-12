@@ -311,6 +311,13 @@ fn what_is_in_hand_is_ended_or_let_go_of() {
     // and as long as a seat with a copy off the old folder is to write it, that is said (aeb5c L4)
     let read = || ok(read_answer(&m.cx(&|| {}), "dfp_1", None));
     assert_eq!(read()["old_copies"], json!([writing]), "reason: unsaid");
+    // 等你 says the same, from what aibd wrote when it opened the seat (3.3.5 r3b L4)
+    let db = Ok(m.h.db.clone());
+    let all = crate::dev_flow_board::waiting_answer(true, db, &m.h.store, "dfp_1");
+    let all = ok(all)["waiting"].as_array().expect("list").clone();
+    let off = all.iter().find(|w| w["kind"] == "copy_off_old_folder");
+    let of = off.map(|w| w["item"].clone());
+    assert_eq!(of, Some(json!(writing)), "reason: not_in_the_list");
 }
 
 // MOV3 a ticket filed while it moves: the work is there, the project is not moved and the person

@@ -1,5 +1,5 @@
 //! AI Dev Flow's left tree and its board of every project (FLOW 3.3.1, 3.3.6 做法 r3 §1, §2,
-//! §7; 18992 r1 / r2, aeb5c r1 / r2 / r3). Two reads, the page's and the start-up token's (a
+//! §7; 18992 r1 / r2, aeb5c r1 / r2 / r3). Three reads, the page's and the start-up token's (a
 //! seat's token is refused by the guard):
 //!
 //! - `GET /api/v1/dev-flow/projects/{id}/tree`: every item of a project in the tree's order
@@ -11,12 +11,13 @@
 //! - `GET /api/v1/dev-flow/board`: every project as `GET /api/v1/dev-flow/projects` gives it,
 //!   with its tab (`waiting` first, then `running`, `done`, `cancelled`), its station, tasks
 //!   done of tasks, the AIs working now, its last step's time and what waits for the person.
+//! - `GET /api/v1/dev-flow/projects/{id}/waiting`: what the board counts of one project, each
+//!   thing listed ([`crate::dev_flow_waiting`], 3.3.5 r3 M2).
 //!
 //! **Nothing is kept for these** (3A 最後一條): each answer is worked out from the items, the
 //! step moves, the tickets, the time spans, the roles and the proposals at that moment. A field
 //! with nothing to say is left out (9A 「不留一排 —」): no `cell` before a first step, no `ai`
-//! with nobody named, no `last_at` before a first step. 「等資源超過 30 分鐘」 and 「遇事不決」
-//! have no key until 3.4.4 and 2.5 bring them (做法 r3 §7: no key, not 0).
+//! with nobody named, no `last_at` before a first step.
 //!
 //! **An AI is its brand and seat id**: the brand is the seat's provider when it is one AIB 2.0
 //! knows ([`aib_seatopen::AIB2_BRANDS`]); otherwise, or for a seat never opened, `brand` is null
@@ -29,11 +30,11 @@ use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::{Said, RUN_PREFIX};
 use crate::dev_flow_card::standing;
 use crate::dev_flow_resume::{marks, progress_of, TaskState};
-use crate::dev_flow_rulebook::names_cell;
+use crate::dev_flow_waiting::{counts, list_json, Reads, Unread, Waiting};
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
     layers::{Broken, Layer, Layers},
-    FlowDb, ItemRow, ProjectRow, ProposalRow, SpanRow, TicketKind, TicketRow, SPLIT_LEVEL_MAX,
+    FlowDb, ItemRow, ProjectRow, ProposalRow, SpanRow, SPLIT_LEVEL_MAX,
 };
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
@@ -41,7 +42,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// The board's station of a project once a step moved, and once every small item is done.
 pub const STATION_DEV: &str = "dev";
@@ -322,52 +323,14 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
     ))
 }
 
-/// Whether the person is waited for to accept `item` (等驗收): in `lookback` with its reviews
-/// in (合回 lit; a task that only waits there for its siblings to hand in is not yet), its
-/// latest done ticket with no verdict after it. A 你審 cell's verdict names its `cell` and is
-/// not the 驗收 (afb95 2.2 L1, the rule `dev_flow_rulebook::accepted` reads).
-fn awaits_acceptance(db: &FlowDb, item: &ItemRow) -> aib_store::Result<bool> {
-    let Some(step) = db.last_step(&item.id)? else {
-        return Ok(false);
-    };
-    if step.to_cell != crate::dev_flow_steps::LOOKBACK {
-        return Ok(false);
-    }
-    let review = crate::dev_flow_steps::review_view(db, &item.id)?;
-    if review["lit"] != json!(true) {
-        return Ok(false);
-    }
-    let tickets = db.tickets_of(&item.id)?;
-    let done = TicketKind::Done.as_str();
-    let Some(last_done) = tickets.iter().rposition(|t| t.kind == done) else {
-        return Ok(false);
-    };
-    let verdict = TicketKind::Verdict.as_str();
-    let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body);
-    Ok(!tickets[last_done..].iter().any(accepting))
-}
-
-/// Whether `item` waits at the 問你 before the person's own cell (2.4.4 §2A): its last step
-/// entered one, in the version that step was taken under.
-fn awaits_yes(db: &FlowDb, item: &ItemRow) -> aib_store::Result<bool> {
-    let Some(step) = db.last_step(&item.id)? else {
-        return Ok(false);
-    };
-    let cells = db
-        .rulebook_version(&step.ruleset, Some(step.ruleset_version))?
-        .and_then(|v| aib_store::flow::cells_of_json(&v.cells_json))
-        .unwrap_or_default();
-    let at = cells.iter().position(|c| c.key == step.to_cell);
-    Ok(at.is_some_and(|i| aib_store::flow::custom::guarded_at(&cells, i).is_some()))
-}
-
-/// One project on the board.
+/// One project on the board, and what of it waits for the person; the kind not read: the rest of
+/// the row is said all the same.
 fn board_row(
-    db: &FlowDb,
-    store: &Store,
+    r: &Reads<'_>,
     p: &ProjectRow,
     open: &[SpanRow],
-) -> aib_store::Result<Value> {
+) -> aib_store::Result<(Value, Result<Vec<Waiting>, Unread>)> {
+    let (db, store) = (r.db, r.store);
     let tree = db.tree(&p.id)?.map(|t| (t.items, t.broken));
     let (items, broken) = tree.unwrap_or_default();
     let rows = rows_of(db, &items, &broken)?;
@@ -376,28 +339,8 @@ fn board_row(
     let cancelled = !top.is_empty() && top.iter().all(|r| r.state == STATE_CANCELLED);
     let open_top: Vec<&&Row<'_>> = top.iter().filter(|r| r.state != STATE_CANCELLED).collect();
     let all_done = !open_top.is_empty() && open_top.iter().all(|r| r.state == STATE_DONE);
-    // 等你: each kind its own count, from the tables now
-    let mut accept = 0;
-    let mut guard = 0;
-    for r in rows.iter().filter(|r| r.state == STATE_RUNNING) {
-        if awaits_yes(db, r.item)? {
-            guard += 1;
-        }
-        if awaits_acceptance(db, r.item)? {
-            accept += 1;
-        }
-    }
-    let proposals = db.proposals_of(&p.id)?;
-    // one under an item put aside, or of an older breakdown, can be accepted by nobody now
-    let running = rows.iter().filter(|r| r.state == STATE_RUNNING);
-    let running: HashSet<&str> = running.map(|r| r.item.id.as_str()).collect();
-    let mine = proposals
-        .iter()
-        .filter(|q| running.contains(q.parent.as_str()));
-    let agree = mine
-        .filter(|q| q.accepted.is_none() && q.estimated())
-        .count();
-    let waiting = accept + agree + guard;
+    let list = crate::dev_flow_waiting::of_project(r, p, &rows);
+    let waiting = list.as_ref().map_or(0, Vec::len);
     let tab = if cancelled {
         STATE_CANCELLED
     } else if all_done {
@@ -435,12 +378,42 @@ fn board_row(
     v["done"] = json!(done);
     v["total"] = json!(total);
     v["ai"] = json!(ai);
-    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard });
-    v["waiting_total"] = json!(waiting);
+    match &list {
+        Ok(all) => {
+            v["waiting"] = counts(all);
+            v["waiting_total"] = json!(waiting);
+        }
+        Err(e) => {
+            e.log();
+            v["unreadable"] = json!(e.kind);
+        }
+    }
     if let Some(at) = last_at {
         v["last_at"] = json!(at);
     }
-    Ok(v)
+    Ok((v, list))
+}
+
+/// `GET /api/v1/dev-flow/projects/{id}/waiting`'s answer, or 404: what the board counts, listed.
+pub(crate) fn waiting_answer(on: bool, opened: Opened, store: &Store, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    let projects = db.projects().map_err(read_failed)?;
+    let Some(p) = projects.iter().find(|p| p.id == id) else {
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such project",
+        ));
+    };
+    let reads = Reads::new(&db, store).map_err(read_failed)?;
+    let (row, list) = board_row(&reads, p, &[]).map_err(read_failed)?;
+    let mut v = match list {
+        Ok(all) => list_json(&all),
+        Err(e) => json!({ "unreadable": e.kind }),
+    };
+    v["project"] = json!(p.id);
+    v["station_now"] = row["station_now"].clone();
+    Ok((StatusCode::OK, v))
 }
 
 /// The order of the board's tabs: 等你 first.
@@ -459,9 +432,10 @@ pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
     let db = gate(on, opened)?;
     let projects = db.projects().map_err(read_failed)?;
     let open = db.open_spans().map_err(read_failed)?;
+    let reads = Reads::new(&db, store).map_err(read_failed)?;
     let mut all = Vec::with_capacity(projects.len());
     for p in &projects {
-        all.push(board_row(&db, store, p, &open).map_err(read_failed)?);
+        all.push(board_row(&reads, p, &open).map_err(read_failed)?.0);
     }
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_owned();
     all.sort_by(|a, b| {
@@ -492,6 +466,14 @@ fn said(s: Said) -> Response {
 pub async fn tree(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
     let store = st.store.clone();
     let read = move || tree_answer(plugin_on(), opened(), &store, &id);
+    let got = tokio::task::spawn_blocking(read).await;
+    said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))
+}
+
+/// `GET /api/v1/dev-flow/projects/{id}/waiting`.
+pub async fn waiting(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
+    let store = st.store.clone();
+    let read = move || waiting_answer(plugin_on(), opened(), &store, &id);
     let got = tokio::task::spawn_blocking(read).await;
     said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))
 }

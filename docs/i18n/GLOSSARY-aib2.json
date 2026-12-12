@@ -9491,6 +9491,28 @@
       "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:專案列表等你說可以的件數。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.b_else",
+      "zh-TW": "還有 {n} 件要你處理",
+      "en": "{n} more for you to do",
+      "ja": "ほかに {n} 件の対応待ち",
+      "ko": "그 밖에 처리할 {n}건",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.5 r3 M2 等你的清單:專案列表。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.b_unread",
+      "zh-TW": "讀不到有幾件在等你",
+      "en": "How many wait for you could not be read",
+      "ja": "対応待ちの件数を読み取れません",
+      "ko": "기다리는 건수를 읽지 못했습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.5 r3 M2 等你的清單:專案列表。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.card.lv_outline",
       "zh-TW": "總綱",
       "en": "Outline",

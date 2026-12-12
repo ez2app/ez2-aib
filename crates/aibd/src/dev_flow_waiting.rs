@@ -1,0 +1,302 @@
+//! What of a project waits for the person, each thing once (FLOW 3.3.5 做法 r3 M2, r3a, r3b;
+//! aeb5c, 18992): [`of_project`] is the one answer the board counts and
+//! `GET /api/v1/dev-flow/projects/{id}/waiting` lists.
+//!
+//! Where each kind is read, and nowhere else:
+//!
+//! | kind | from |
+//! |---|---|
+//! | `accept`, `guard` | the step a running item stands at |
+//! | `agree` | a proposal estimated and not taken |
+//! | [`aib_store::flow::WAIT_KINDS`] | a row of `waits`, open |
+//! | [`Why`]'s words | [`Project::for_person`], the judgement the seats are called by |
+//! | `space` | an item's last resource mark, once only the person looks again |
+//! | `custom_proposal` | a cell proposed by a seat named on an item of the project |
+//! | `draft`, `summary` | the last draft not confirmed; the last summary not begun with |
+//!
+//! **No folder and no git is read**: which folder a seat's copy came off is what aibd wrote when it
+//! opened the seat; a seat that has no copy, or whose work can never be merged here, is written
+//! nowhere and so is not listed (r3b L4). A cleanup list is none of these: the person asks for it
+//! and answers it in one go. What cannot be read is the kind's name, never 0 (R25).
+
+use crate::dev_flow_board::{Row, STATE_CANCELLED, STATE_RUNNING};
+use crate::dev_flow_now::{Project, Why};
+use crate::dev_flow_rulebook::names_cell;
+use aib_store::flow::{FlowDb, ItemRow, ProjectRow, Role, Snapshot, TicketKind, TicketRow};
+use aib_store::flow::{ProposalRow, StepRow, MARK_ASKED, WAIT_ROLLBACK};
+use aib_store::{Store, StoreError};
+use serde_json::{json, Map, Value};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub(crate) const ACCEPT: &str = "accept";
+pub(crate) const AGREE: &str = "agree";
+pub(crate) const GUARD: &str = "guard";
+const SPACE: &str = "space";
+const CUSTOM: &str = "custom_proposal";
+const DRAFT: &str = "draft";
+const SUMMARY: &str = "summary";
+/// What [`Unread`] names when a table of several kinds is not read.
+const WAITS: &str = "waits";
+const WORK: &str = "work";
+
+/// The page's stations a thing is done at (3.3.5 r1).
+const AT_DRAFT: &str = "draft";
+const AT_TEAM: &str = "team";
+const AT_DEV: &str = crate::dev_flow_board::STATION_DEV;
+const AT_DONE: &str = crate::dev_flow_board::STATION_DONE;
+
+/// One thing the person is to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Waiting {
+    pub(crate) kind: &'static str,
+    station: &'static str,
+    item: Option<String>,
+    /// The row it is answered by: a wait's, a proposal's, a draft's, a summary's id.
+    id: Option<String>,
+    since: Option<String>,
+}
+
+impl Waiting {
+    fn json(&self) -> Value {
+        json!({
+            "kind": self.kind,
+            "station": self.station,
+            "item": self.item,
+            "id": self.id,
+            "since": self.since,
+        })
+    }
+}
+
+/// The kind that was not read.
+#[derive(Debug)]
+pub(crate) struct Unread {
+    pub(crate) kind: &'static str,
+    error: StoreError,
+}
+
+impl Unread {
+    pub(crate) fn log(&self) {
+        tracing::warn!(error = %self.error, kind = self.kind, "dev-flow: what waits not read");
+    }
+}
+
+fn unread(kind: &'static str) -> impl Fn(StoreError) -> Unread {
+    move |error| Unread { kind, error }
+}
+
+/// How many of each kind: the three the board always had, 0 too, and each other one there is.
+pub(crate) fn counts(all: &[Waiting]) -> Value {
+    let always = [ACCEPT, AGREE, GUARD].map(|k| (k.to_owned(), json!(0)));
+    let mut out: Map<String, Value> = always.into_iter().collect();
+    for k in all.iter().map(|w| w.kind) {
+        let n = out.get(k).and_then(Value::as_u64).unwrap_or(0);
+        out.insert(k.to_owned(), json!(n + 1));
+    }
+    Value::Object(out)
+}
+
+/// `{"waiting", "n", "total"}`: the list and how many each station has.
+pub(crate) fn list_json(all: &[Waiting]) -> Value {
+    let mut n: BTreeMap<&str, usize> = BTreeMap::new();
+    for w in all {
+        *n.entry(w.station).or_default() += 1;
+    }
+    let rows: Vec<Value> = all.iter().map(Waiting::json).collect();
+    json!({ "waiting": rows, "n": n, "total": all.len() })
+}
+
+/// What several projects' lists share: the file as it is now, and which seat's folder each copy
+/// came off.
+pub(crate) struct Reads<'a> {
+    pub(crate) db: &'a FlowDb,
+    pub(crate) store: &'a Store,
+    snap: Snapshot,
+    copies: RefCell<HashMap<String, Option<String>>>,
+}
+
+impl<'a> Reads<'a> {
+    pub(crate) fn new(db: &'a FlowDb, store: &'a Store) -> aib_store::Result<Reads<'a>> {
+        Ok(Reads {
+            db,
+            store,
+            snap: db.snapshot()?,
+            copies: RefCell::default(),
+        })
+    }
+
+    fn came_off(&self, seat: &str) -> Option<String> {
+        let mut kept = self.copies.borrow_mut();
+        let read = || crate::dev_flow_folder::source(self.store, seat).ok();
+        kept.entry(seat.to_owned()).or_insert_with(read).clone()
+    }
+}
+
+/// Everything of `p` that waits for the person, the items in the order of `rows`.
+pub(crate) fn of_project(
+    r: &Reads<'_>,
+    p: &ProjectRow,
+    rows: &[Row<'_>],
+) -> Result<Vec<Waiting>, Unread> {
+    let db = r.db;
+    let mut out = Vec::new();
+    let one = |kind, station, item: &str, since: Option<String>| Waiting {
+        kind,
+        station,
+        item: Some(item.to_owned()),
+        id: None,
+        since,
+    };
+    for i in rows.iter().filter(|r| r.state == STATE_RUNNING) {
+        let item = i.item;
+        let Some(step) = db.last_step(&item.id).map_err(unread(ACCEPT))? else {
+            continue;
+        };
+        if awaits_yes(db, &step).map_err(unread(GUARD))? {
+            out.push(one(GUARD, AT_DEV, &item.id, Some(step.at.clone())));
+        }
+        if awaits_acceptance(db, item, &step).map_err(unread(ACCEPT))? {
+            out.push(one(ACCEPT, AT_DEV, &item.id, Some(step.at)));
+        }
+    }
+    for q in to_agree(db, p, rows).map_err(unread(AGREE))? {
+        out.push(Waiting {
+            id: Some(q.id),
+            ..one(AGREE, AT_DEV, &q.parent, Some(q.at))
+        });
+    }
+    // one under an item put aside is answered by nobody now
+    let state = |id: &str| rows.iter().find(|r| r.item.id == id).map(|r| r.state);
+    let waits = db.waits_of(&p.id).map_err(unread(WAITS))?;
+    for w in waits.into_iter().filter(|w| w.open()).map(|w| w.wait) {
+        let of = w.item.as_deref().map(&state);
+        if of.is_some_and(|s| s.is_none_or(|s| s == STATE_CANCELLED)) {
+            continue;
+        }
+        let Some(kind) = aib_store::flow::WAIT_KINDS.into_iter().find(|k| *k == w.kind) else {
+            continue;
+        };
+        let done = kind == WAIT_ROLLBACK;
+        out.push(Waiting {
+            kind,
+            station: if done { AT_DONE } else { AT_DEV },
+            item: w.item,
+            id: Some(w.id),
+            since: Some(w.made_at),
+        });
+    }
+    for (why, item) in in_the_work(r, p).map_err(unread(WORK))? {
+        let step = db.last_step(&item).map_err(unread(WORK))?;
+        out.push(one(why.as_str(), AT_DEV, &item, step.map(|s| s.at)));
+    }
+    for i in rows.iter().filter(|r| r.task && r.state == STATE_RUNNING) {
+        let mark = db.last_mark(&i.item.id).map_err(unread(SPACE))?;
+        if let Some(m) = mark.filter(|m| m.state == MARK_ASKED) {
+            out.push(one(SPACE, AT_DEV, &i.item.id, Some(m.at)));
+        }
+    }
+    let ours: HashSet<&str> = rows.iter().map(|r| r.item.id.as_str()).collect();
+    for q in db.proposals_open().map_err(unread(CUSTOM))? {
+        let mut here = false;
+        for role in Role::ALL {
+            let of = db.items_of_seat(&q.seat, role).map_err(unread(CUSTOM))?;
+            here |= of.iter().any(|i| ours.contains(i.as_str()));
+        }
+        if here {
+            out.push(Waiting {
+                kind: CUSTOM,
+                station: AT_DEV,
+                item: None,
+                id: Some(q.id),
+                since: Some(q.at),
+            });
+        }
+    }
+    out.extend(before_the_work(db, p)?);
+    Ok(out)
+}
+
+/// The last draft while it is not confirmed, and the last summary while nobody began with it.
+fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> {
+    let mut out = Vec::new();
+    let mut add = |kind, station, id, since| {
+        out.push(Waiting {
+            kind,
+            station,
+            item: None,
+            id: Some(id),
+            since: Some(since),
+        });
+    };
+    let last = db.drafts(&p.id).map_err(unread(DRAFT))?.pop();
+    if let Some(d) = last.filter(|d| d.lock.is_none()) {
+        add(DRAFT, AT_DRAFT, d.id, d.made_at);
+    }
+    let Some(mut v) = db.summary_view(&p.id).map_err(unread(SUMMARY))? else {
+        return Ok(out);
+    };
+    if let Some(s) = v.summaries.pop() {
+        // work begun without the press is begun all the same
+        let begun = db.last_step_at(&p.id).map_err(unread(SUMMARY))?.is_some();
+        if !begun && v.goes.iter().all(|g| g.summary != s.id) {
+            add(SUMMARY, AT_TEAM, s.id, s.at);
+        }
+    }
+    Ok(out)
+}
+
+/// [`Project::for_person`] of `p`.
+fn in_the_work(r: &Reads<'_>, p: &ProjectRow) -> aib_store::Result<Vec<(Why, String)>> {
+    match Project::read(r.db, &r.snap, &p.id)? {
+        Some(read) => read.for_person(&|seat| r.came_off(seat)),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The proposals estimated and not taken. One under an item put aside, or of an older breakdown,
+/// can be accepted by nobody now.
+fn to_agree(
+    db: &FlowDb,
+    p: &ProjectRow,
+    rows: &[Row<'_>],
+) -> aib_store::Result<Vec<ProposalRow>> {
+    let running = rows.iter().filter(|r| r.state == STATE_RUNNING);
+    let running: HashSet<&str> = running.map(|r| r.item.id.as_str()).collect();
+    let mut all = db.proposals_of(&p.id)?;
+    all.retain(|q| running.contains(q.parent.as_str()) && q.accepted.is_none() && q.estimated());
+    Ok(all)
+}
+
+/// Whether the person is waited for to accept `item` (等驗收), which stands at `step`: in
+/// `lookback` with its reviews in (合回 lit; a task that only waits there for its siblings to hand
+/// in is not yet), its latest done ticket with no verdict after it. A 你審 cell's verdict names its
+/// `cell` and is not the 驗收 (afb95 2.2 L1, the rule `dev_flow_rulebook::accepted` reads).
+fn awaits_acceptance(db: &FlowDb, item: &ItemRow, step: &StepRow) -> aib_store::Result<bool> {
+    if step.to_cell != crate::dev_flow_steps::LOOKBACK {
+        return Ok(false);
+    }
+    let review = crate::dev_flow_steps::review_view(db, &item.id)?;
+    if review["lit"] != json!(true) {
+        return Ok(false);
+    }
+    let tickets = db.tickets_of(&item.id)?;
+    let done = TicketKind::Done.as_str();
+    let Some(last_done) = tickets.iter().rposition(|t| t.kind == done) else {
+        return Ok(false);
+    };
+    let verdict = TicketKind::Verdict.as_str();
+    let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body);
+    Ok(!tickets[last_done..].iter().any(accepting))
+}
+
+/// Whether an item at `step` waits at the 問你 before the person's own cell (2.4.4 §2A): the step
+/// entered one, in the version it was taken under.
+fn awaits_yes(db: &FlowDb, step: &StepRow) -> aib_store::Result<bool> {
+    let cells = db
+        .rulebook_version(&step.ruleset, Some(step.ruleset_version))?
+        .and_then(|v| aib_store::flow::cells_of_json(&v.cells_json))
+        .unwrap_or_default();
+    let at = cells.iter().position(|c| c.key == step.to_cell);
+    Ok(at.is_some_and(|i| aib_store::flow::custom::guarded_at(&cells, i).is_some()))
+}

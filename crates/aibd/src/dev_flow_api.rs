@@ -207,7 +207,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 34] = [
+pub const READS: [&str; 35] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -226,6 +226,7 @@ pub const READS: [&str; 34] = [
     crate::guard::DEV_FLOW_ITEM_CARD,
     crate::guard::DEV_FLOW_PROJECT_TALK,
     crate::guard::DEV_FLOW_PROJECT_TREE,
+    crate::guard::DEV_FLOW_PROJECT_WAITING,
     crate::guard::DEV_FLOW_BOARD,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
     crate::guard::DEV_FLOW_PROJECT_SUMMARY,
@@ -11112,9 +11113,10 @@ mod tests {
     }
 
     /// 3.3.6: a project the person is waited for in comes first with each kind counted (one
-    /// task to accept: 1, a proposal estimated: 1), with no key for 等資源 or 遇事不決 (做法 r3
-    /// §7); a project all put aside is `cancelled`, never running; the last update is the
-    /// project's last step; a task in `lookback` before its reviews are in is not waited for.
+    /// task to accept, and to merge: 1 each, a proposal estimated: 1), with no key for a kind
+    /// there is none of (做法 r3 §7); a project all put aside is `cancelled`,
+    /// never running; the last update is the project's last step; a task in `lookback` before its
+    /// reviews are in is not waited for.
     #[test]
     fn the_board_puts_what_waits_for_the_person_first_and_counts_each_kind() {
         let h = here();
@@ -11138,9 +11140,9 @@ mod tests {
         assert_eq!(board[0]["tab"], "waiting");
         assert_eq!(
             board[0]["waiting"],
-            json!({ "accept": 1, "agree": 0, "guard": 0 })
+            json!({ "accept": 1, "agree": 0, "guard": 0, "merge": 1 })
         );
-        assert_eq!(board[0]["waiting_total"], 1);
+        assert_eq!(board[0]["waiting_total"], 2);
         let last =
             h.db.last_step(&item)
                 .expect("step")
@@ -11158,11 +11160,11 @@ mod tests {
         let now = board_of(&h);
         assert_eq!(
             now[0]["waiting"],
-            json!({ "accept": 1, "agree": 1, "guard": 0 })
+            json!({ "accept": 1, "agree": 1, "guard": 0, "merge": 1 })
         );
-        assert_eq!(now[0]["waiting_total"], 2);
+        assert_eq!(now[0]["waiting_total"], 3);
         let kinds = now[0]["waiting"].as_object().expect("reason: no_waiting");
-        assert_eq!(kinds.len(), 3, "reason: a_kind_with_no_code_behind_it");
+        assert_eq!(kinds.len(), 4, "reason: a_kind_with_no_code_behind_it");
     }
 
     /// 3.3.6: a task in `lookback` that only waits there for its sibling to hand in (its
@@ -13086,4 +13088,7 @@ mod tests {
 
     // FLOW 2.4.5 B (r12c): moving it to another seat's
     mod moving;
+
+    // FLOW 3.3.5 (r3 M2): what waits for the person
+    mod waiting;
 }

@@ -185,6 +185,26 @@ The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"pr
 
 `proposals` are the tasks proposed in the project, scheduled or not (`act dev_flow_task_propose`), each as that act answers it; `stale` true on one not accepted whose small item is not in the tree now (broken down again since): it waits for nobody and is neither changed nor accepted (409 `not_current`); one proposed again since under the same name is not listed (still owed: no way to put away one nobody proposes again). Nothing is kept for this read: it is worked out at each read.
 
+### `GET /api/v1/dev-flow/projects/{id}/waiting`
+
+What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2; `crates/aibd/src/dev_flow_waiting.rs`): `{"project", "station_now", "waiting": [{"kind", "station", "item", "id", "since"}, ...], "n": {station: number}, "total"}`, or 404 `not_found`. `station` is where the page has the button (`draft`, `team`, `dev`, `done`); `item` the item it is about (null: the project's); `id` the row it is answered by (a wait's, a proposal's, a draft's, a summary's; null: the act takes the item). When a kind cannot be read: `{"project", "station_now", "unreadable": kind}` and no list, never 0. The page and the start-up token only. No folder and no git is read.
+
+| kind | the person is to |
+|---|---|
+| `accept` | accept a task in `lookback` with its reviews in and no verdict after its latest done (a 你審 cell's 對 names its `cell` and is not the 驗收) |
+| `agree` | accept a proposal estimated |
+| `guard` | say yes at the 問你 before a cell of your own |
+| `answer` | say 對 or 不對 in a 你審 cell |
+| `merge` | press 合回: passed and not merged (a task accepted already only while another seat waits for it) |
+| `merge_not_here`, `copy_off_old_folder` | name another writer: the writer's copy came off another folder than the project's |
+| `assign_writer`, `assign_reviewers` | name who writes a task another one needs; enough seats to review |
+| `put_aside`, `take_off_writer` | bring back, or take the seat off, a task that holds that seat's next claim |
+| `needs_round`, `needs_empty` | take one 要先有 off; put something to do under what is needed |
+| `small_grown`, `usage_limit`, `usage_80`, `rollback_stopped`, `council_waiting` | answer the question of `…/waits` |
+| `space` | look again: a task waited a day for the disk |
+| `custom_proposal` | take or turn down a cell a seat of the project proposed |
+| `draft`, `summary` | confirm the last draft; begin with the last summary |
+
 ### `GET /api/v1/dev-flow/board`
 
 Every project (3.3.6, 做法 r3 §2): `{"projects": [project, ...]}`, each as `GET /api/v1/dev-flow/projects` gives it with `{"tab", "station_now", "done", "total", "ai", "waiting", "waiting_total", "last_at"?}`:
@@ -193,7 +213,7 @@ Every project (3.3.6, 做法 r3 §2): `{"projects": [project, ...]}`, each as `G
 - `station_now`: `done` when `tab` is done, `dev` once a step moved, else the project's `station`.
 - `done`, `total`: its tasks (level 2 and under) not put aside, accepted of all.
 - `ai`: `[{"seat", "brand"}, ...]`, the seats with a work span running on a task of the project now.
-- `waiting`: `{"accept", "agree", "guard"}`: tasks in `lookback` with their reviews in (`review.lit`) and no verdict after their latest done (等驗收; a 你審 cell's 對 names its `cell` and is not the 驗收, afb95 2.2 L1); proposals estimated and not scheduled (等同意); tasks at the 問你 before a cell of your own (2.4.4). 等資源超過 30 分鐘 and 遇事不決 have no key until their code lands (no key, not 0). `waiting_total` is their sum.
+- `waiting`: how many of each kind wait for the person: `accept`, `agree`, `guard` always (0 too), and each other kind of `GET /api/v1/dev-flow/projects/{id}/waiting` there is one of (none: no key). `waiting_total` is their sum. What cannot be read: no `waiting` and no `waiting_total`, and `unreadable` names the kind; the other projects are listed as ever.
 - `last_at`: when a step of the project last moved; absent before any.
 
 Ordered `waiting` first (the most waiting first), then `running`, `done`, `cancelled`, each by `last_at` (else `created_at`), the latest first. Nothing is kept for this read.

@@ -87,6 +87,9 @@ pub const DEV_FLOW_AFTERCLEAN: &str = "/api/v1/dev-flow/afterclean";
 /// FLOW 3.3.1 (做法 r3 §1): a project's tree as the left tree draws it: each row's state,
 /// progress and AI, and the project's proposals (a read; `crate::dev_flow_board`).
 pub const DEV_FLOW_PROJECT_TREE: &str = "/api/v1/dev-flow/projects/{id}/tree";
+/// FLOW 3.3.5 (做法 r3 M2): what of a project waits for the person, each thing once (a read;
+/// `crate::dev_flow_waiting`).
+pub const DEV_FLOW_PROJECT_WAITING: &str = "/api/v1/dev-flow/projects/{id}/waiting";
 /// FLOW 3.3.6 (做法 r3 §2, §7): every project with its tab, station, the AIs at work and what waits
 /// for the person (a read; `crate::dev_flow_board`).
 pub const DEV_FLOW_BOARD: &str = "/api/v1/dev-flow/board";
@@ -236,6 +239,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_RESOURCES,
     DEV_FLOW_AFTERCLEAN,
     DEV_FLOW_PROJECT_TREE,
+    DEV_FLOW_PROJECT_WAITING,
     DEV_FLOW_BOARD,
     DEV_FLOW_PROJECT_BREAKDOWN,
     DEV_FLOW_PROJECT_SUMMARY,

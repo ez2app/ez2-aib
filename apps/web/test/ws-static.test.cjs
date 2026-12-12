@@ -737,9 +737,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ],
     };
     const board = [
-      { id: 'dfp_1', name: 'Kiwi', tab: 'waiting', station_now: 'dev', done: 1, total: 3, ai: [{ seat: 'seat_a1', brand: 'codex' }], waiting: { accept: 1, agree: 0, guard: 2 }, waiting_total: 3, last_at: '2026-12-12T09:00:00.000Z' },
+      { id: 'dfp_1', name: 'Kiwi', tab: 'waiting', station_now: 'dev', done: 1, total: 3, ai: [{ seat: 'seat_a1', brand: 'codex' }], waiting: { accept: 1, agree: 0, guard: 2, merge: 4 }, waiting_total: 7, last_at: '2026-12-12T09:00:00.000Z' },
       { id: 'dfp_2', name: 'Plum', tab: 'running', station_now: 'draft', done: 0, total: 0, ai: [], waiting: { accept: 0, agree: 0 }, waiting_total: 0 },
-      { id: 'dfp_3', name: 'Fig', tab: 'cancelled', station_now: 'draft', done: 0, total: 0, ai: [], waiting: { accept: 0, agree: 0 }, waiting_total: 0 },
+      { id: 'dfp_3', name: 'Fig', tab: 'cancelled', station_now: 'draft', done: 0, total: 0, ai: [], unreadable: 'work' },
     ];
     sx.answers = [];
     sx.call = async (m, url, body) => {
@@ -838,9 +838,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       const bt = ids.dfBoardTabs.kids.map((t) => t.textContent);
       ok(sx.reads[0] === 'GET /api/v1/dev-flow/board' && bt[0] === fill3(W.b_waiting, 1) && bt[1] === fill3(W.b_running, 1) && bt[3] === fill3(W.b_cancelled, 1), 'reason: devflow_board_tabs ' + bt.join('|'));
       const brow = texts(ids.dfBoardRows);
-      ok(ids.dfBoardRows.kids.length === 1 && brow.includes('Kiwi') && brow.includes(fill3(W.b_accept, 1)) && brow.includes(fill3(W.b_guard, 2)) && brow.includes('Codex') && brow.includes('at 2026-12-12T09:00:00.000Z') && !brow.includes(W.p_res) && ids.dfRows.hidden === true, 'reason: devflow_board_waiting_row ' + brow);
+      ok(ids.dfBoardRows.kids.length === 1 && brow.includes('Kiwi') && brow.includes(fill3(W.b_accept, 1)) && brow.includes(fill3(W.b_guard, 2)) && brow.includes(fill3(W.b_else, 4)) && !brow.includes(W.b_unread) && brow.includes('Codex') && brow.includes('at 2026-12-12T09:00:00.000Z') && !brow.includes(W.p_res) && ids.dfRows.hidden === true, 'reason: devflow_board_waiting_row ' + brow);
       ids.dfBoardTabs.kids[3].on.click();
-      ok(ids.dfBoardRows.kids.length === 1 && texts(ids.dfBoardRows).includes('Fig'), 'reason: devflow_board_cancelled_tab');
+      ok(ids.dfBoardRows.kids.length === 1 && texts(ids.dfBoardRows).includes('Fig') && texts(ids.dfBoardRows).includes(W.b_unread), 'reason: devflow_board_cancelled_tab');
       const ev = (type) => 'id: 9\ndata: {"type":"' + type + '","payload":{"project_id":"dfp_2"}}';
       ok(sx.boardEvent(ev('dev_flow.step.moved')) && sx.boardEvent(ev('dev_flow.proposal.estimated')) && !sx.boardEvent(ev('seat.restarted')), 'reason: devflow_board_events');
       // 18992 r1 L2:「還有 N 件沒定」不拿等你的件數來寫(四語都沒有這個字)

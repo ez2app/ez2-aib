@@ -32,7 +32,7 @@ impl Inbox for Empty {
     }
 }
 
-fn need(item: &str, needs: &str, active: bool, key: &str) -> Value {
+pub(super) fn need(item: &str, needs: &str, active: bool, key: &str) -> Value {
     json!({
         "type": NEEDS_SET, "item": item, "needs": needs, "active": active, "idem_key": key,
     })
@@ -52,7 +52,7 @@ fn sheet(task: &str, key: &str) -> Value {
 
 impl Here {
     /// The page's act on the breakdown (先不做, 加回來, 要先有), the calls looked at after.
-    fn split(&self, msgs: &MessageDb, body: &Value) -> Said {
+    pub(super) fn split(&self, msgs: &MessageDb, body: &Value) -> Said {
         let act = SplitAct::of(body).expect("reason: not_a_split_act");
         let tell = RefCell::new(Vec::new());
         let cx = SplitCx {

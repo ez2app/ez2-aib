@@ -26,7 +26,7 @@
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{
     merge_state, settled, spot_of, writer_of_done, Spot, CLAIM, CODE, LOOKBACK, PLAN, REVIEW,
-    REVIEW_PLAN, REVIEW_SELF,
+    REVIEW_PERSON, REVIEW_PLAN, REVIEW_SELF,
 };
 use crate::dev_flow_summary::TreeNow;
 use aib_store::flow::calls::CallKey;
@@ -36,7 +36,7 @@ use aib_store::flow::{
     needs_round, AfterMarkRow, FlowDb, ItemRow, Role, Snapshot, SplitView, TicketKind, WaitView,
     MARK_ASKED, MARK_MERGED, MARK_WAITING,
 };
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The `do`s of the tool a call names ([`crate::dev_flow_tool::DOS`]).
 pub const DO_CLAIM: &str = crate::dev_flow_tool::CLAIM;
@@ -619,12 +619,17 @@ impl<'a> Project<'a> {
             ask,
             step: s.step,
             moved: s.moved,
-            in_code: match kind.as_str() {
-                CODE => !self.let_go(id)?,
-                k => k == KIND_CUSTOM,
-            },
+            in_code: self.in_code(id, &kind)?,
             in_plan: kind == PLAN,
             passed_on,
+        })
+    }
+
+    /// [`Mine::in_code`], `id` in a cell of `kind`.
+    fn in_code(&self, id: &str, kind: &str) -> aib_store::Result<bool> {
+        Ok(match kind {
+            CODE => !self.let_go(id)?,
+            k => k == KIND_CUSTOM,
         })
     }
 
@@ -818,6 +823,131 @@ impl<'a> Project<'a> {
         let few = matches!(reviewers, Waits::Person(_)) && !lit;
         let why = if few { Why::MergeReviewers } else { Why::Merge };
         Ok(Some(Waits::Person(why)))
+    }
+
+    /// What the person is to do about the tasks, each with the item it is done on (3.3.5 r3 M2).
+    /// A step held by a question of 等你 or for the disk is not among it: those have rows of
+    /// their own. `came_off`: the seat whose folder a seat's copy came off, as aibd wrote it
+    /// (none: not written, and nothing is said of it).
+    pub(crate) fn for_person(
+        &self,
+        came_off: &dyn Fn(&str) -> Option<String>,
+    ) -> aib_store::Result<Vec<(Why, String)>> {
+        let mut out: BTreeSet<(Why, String)> = BTreeSet::new();
+        if self.rolling {
+            return Ok(Vec::new());
+        }
+        let kept = self.db.project_folder(&self.view.project.id)?;
+        let elsewhere = |seat: &str| {
+            let off = kept.as_ref().zip(came_off(seat));
+            off.is_some_and(|(k, s)| s != k.owner)
+        };
+        // a seat keeps its other claims waiting by a task the person took out of its hands
+        let mut holds: Vec<(Why, &String, Vec<String>)> = Vec::new();
+        let mut claims: HashSet<String> = HashSet::new();
+        for id in self.tasks() {
+            let s = spot_of(self.db, self.snap, id)?;
+            let kind = s.kind.as_deref().unwrap_or(CLAIM);
+            let writer = self.db.writer(id)?;
+            let aside = self.aside(id);
+            let in_hand = kind == PLAN || self.in_code(id, kind)?;
+            if in_hand {
+                let mut named = self.db.seats(id, Role::Write)?;
+                let why = if aside { Why::Aside } else { Why::TakeOff };
+                named.retain(|w| aside || Some(w) != writer.as_ref());
+                holds.push((why, id, named));
+            }
+            let cell = s.key.as_deref().unwrap_or(CLAIM);
+            if aside || self.held(id, cell)?.is_some() {
+                continue;
+            }
+            let to_write = in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
+            if to_write && writer.as_deref().is_some_and(elsewhere) {
+                out.insert((Why::OldFolder, id.clone()));
+                continue;
+            }
+            match kind {
+                CLAIM => {
+                    let Some(w) = writer else { continue };
+                    out.extend(self.needs_of(&w, id)?);
+                    claims.insert(w);
+                }
+                REVIEW_PLAN => {
+                    if let Waits::Person(why) = self.review_waits(id, 1)? {
+                        out.insert((why, id.clone()));
+                    }
+                }
+                REVIEW | LOOKBACK => {
+                    let waits = self.in_review(id)?.map(|r| r.waits);
+                    if let Some(Waits::Person(why)) = waits {
+                        out.insert((why, id.clone()));
+                    }
+                    if let Some(by) = self.to_merge(id)? {
+                        let there = elsewhere(&by);
+                        let why = if there { Why::MergeNotHere } else { Why::Merge };
+                        out.insert((why, id.clone()));
+                    }
+                }
+                // its 對 is the person's; the 問你 before an own cell is the board's `guard`
+                REVIEW_PERSON => {
+                    out.insert((Why::Answer, id.clone()));
+                }
+                _ => {}
+            }
+        }
+        for (why, id, named) in holds {
+            if named.iter().any(|w| claims.contains(w)) {
+                out.insert((why, id.clone()));
+            }
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    /// What the person is to do before `seat` can claim `id`: the round, something to do under
+    /// what it needs, somebody to write or to review it.
+    fn needs_of(&self, seat: &str, id: &str) -> aib_store::Result<Vec<(Why, String)>> {
+        let up: Vec<&str> = self.up(id).iter().map(|i| i.id.as_str()).collect();
+        let mut out = Vec::new();
+        for p in self.view.prereqs.iter().filter(|p| p.active) {
+            if !up.contains(&p.item.as_str()) {
+                continue;
+            }
+            if self.round {
+                return Ok(vec![(Why::Round, p.item.clone())]);
+            }
+            let under = self.under(&p.needs);
+            if under.is_empty() {
+                out.push((Why::Empty, p.needs.clone()));
+            }
+            for t in under {
+                let s = spot_of(self.db, self.snap, t)?;
+                if s.kind.as_deref() != Some(LOOKBACK) {
+                    if self.db.writer(t)?.is_none() {
+                        out.push((Why::Writer, t.clone()));
+                    }
+                } else if let Some(Waits::Person(why)) = self.there_for(seat, t, &s)? {
+                    // one thing to do, once: the merge itself is said by `to_merge`
+                    let few = matches!(why, Why::MergeReviewers | Why::Reviewers);
+                    if few {
+                        out.push((Why::Reviewers, t.clone()));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Who wrote what 合回 is lit for and has not merged: work accepted already is asked for only
+    /// while another seat waits for it.
+    fn to_merge(&self, id: &str) -> aib_store::Result<Option<String>> {
+        let Some((by, at)) = self.done_by(id)? else {
+            return Ok(None);
+        };
+        if self.merged_after(id, &at) || !merge_state(self.db, id, None)?.lit {
+            return Ok(None);
+        }
+        let asked = !self.db.done(id)? || self.waited_for(id)?;
+        Ok(asked.then_some(by))
     }
 
     /// Who wrote the latest done of `id`, and when it was filed.

@@ -322,8 +322,9 @@ kt '            let (words, version) = rd(self.cell_prompt(&item.id, &m.to))?;' 
    '            let (_, version) = rd(self.cell_prompt(&item.id, &m.to))?; let words = String::new();' \
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO31 (item 4h) a task at the 問你 is not among what waits for the person
-python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
-   '"agree": agree, "guard": guard });' '"agree": agree, "guard": guard * 0 });' \
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs \
+   '        if awaits_yes(db, &step).map_err(unread(GUARD))? {' \
+   '        if awaits_yes(db, &step).map_err(unread(GUARD))? && item.id.is_empty() {' \
    --expect-fail a_guarded_cell_asks_again_when_the_work_changed \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 # DFO32 (item 13) the page does not say the words are an AI's
