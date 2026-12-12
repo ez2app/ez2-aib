@@ -12807,7 +12807,7 @@
     ja: { page_only: 'この AIB の本人の画面からだけサイトにログインできます', role_not_allowed: 'このカードの所有者または管理者だけがログインできます', site_stopped: 'サイトが停止しているため、ログインできません', not_wordpress: 'このサイトは WordPress ではないため、パスワードなしログインはありません', not_admin: 'この方はもう管理者ではありません。一覧を読み込み直して選び直してください', not_listed: 'ホストの一覧にこの方はいません(このサイトの管理者は 50 人を超えています)。ログインしていません。サイトのログイン画面からログインしてください', host_unreachable: 'ホストにつながりません。しばらくしてからもう一度お試しください', link_failed: 'ホストがこのログインを受け付けませんでした。ログインしていません', login_closed: 'このお客様はまだ AIB からのパスワードなしログインを開放していません。サポートに連絡してください', site_address_differs: 'サイトに設定されたアドレスが AIB の記録と違うため、ログインしていません。サポートに連絡してください', ez2_too_fast: '押すのが早すぎます。少し待ってからもう一度押してください', finger: '指紋で認証しなかったため、ログインしていません', _: 'ログインしていません。しばらくしてからもう一度お試しください' },
     ko: { page_only: '이 AIB의 본인 화면에서만 사이트에 로그인할 수 있습니다', role_not_allowed: '이 카드의 소유자나 관리자만 로그인할 수 있습니다', site_stopped: '사이트가 멈춰 있어 로그인할 수 없습니다', not_wordpress: '이 사이트는 WordPress가 아니어서 비밀번호 없는 로그인이 없습니다', not_admin: '이분은 더 이상 관리자가 아닙니다. 목록을 다시 읽고 다시 고르세요', not_listed: '호스트가 준 목록에 이분이 없습니다(이 사이트의 관리자가 50명을 넘습니다). 로그인하지 않았습니다. 사이트의 로그인 화면에서 로그인하세요', host_unreachable: '호스트에 연결할 수 없습니다. 잠시 후 다시 시도하세요', link_failed: '호스트가 이번 로그인을 받지 않았습니다. 로그인하지 않았습니다', login_closed: '이 고객은 아직 AIB에서 비밀번호 없는 로그인을 열지 않았습니다. 지원팀에 문의하세요', site_address_differs: '사이트에 설정된 주소가 AIB 기록과 달라 로그인하지 않았습니다. 지원팀에 문의하세요', ez2_too_fast: '너무 빨리 눌렀습니다. 잠시 후 다시 누르세요', finger: '지문을 누르지 않아 로그인하지 않았습니다', _: '로그인하지 않았습니다. 잠시 후 다시 시도하세요' },
   };
-  const LG_KEY = ['ez2_key_unsealed', 'ez2_askpass_missing', 'ez2_key_path_long', 'ez2_card_key', 'ez2_book_unreadable'];
+  const LG_KEY = ['ez2_key_unsealed', 'ez2_askpass_missing', 'ez2_key_path_long', 'ez2_card_key', 'ez2_book_unreadable', 'ez2_expired', 'ez2_host_unknown'];
   const LG_WHY = { finger_cancelled: 'finger', host_unreachable: 'host_unreachable', not_admin: 'not_admin', link_failed: 'link_failed' };
   const lgLang = () => (LG_W[ezLang()] ? ezLang() : 'en');
   const lgW = (k, x) => (typeof fpSay === 'function' ? fpSay : (t) => t)(String(LG_W[lgLang()][k] !== undefined ? LG_W[lgLang()][k] : LG_W.en[k] || '').replace(/\{x\}/g, () => String(x == null ? '' : x))); // Windows 的「指紋」換成 Windows Hello
@@ -12817,7 +12817,7 @@
     if (cs.some((c) => /^finger_|^owner_check_not_approved$/.test(c))) return lgE('finger');
     for (const c of cs) if (c !== '_' && c !== 'finger' && Object.keys(LG_E.en).includes(c)) return lgE(c);
     if (cs.includes('site_op_needs_owner_key')) return ezW('siteKeyNeeded'); // Windows 沒有能簽章的金鑰:沿用現有那句
-    { const k = cs.find((c) => LG_KEY.includes(c)); if (k) return ezErr(k); } // 這位客戶自己的鑰匙打不開:再試也沒用,照主機卡那句說
+    { const k = cs.find((c) => LG_KEY.includes(c)); if (k) return ezErr(EZ_ALIAS[k] || k); } // 鑰匙打不開、卡過期、主機拿掉了:再試也沒用,照主機卡那句說
     return lgE('_');
   }
   const LG_LOGIN_RE = /^[A-Za-z0-9_.@-]{1,60}$/, LG_KEEP_MS = 120000;

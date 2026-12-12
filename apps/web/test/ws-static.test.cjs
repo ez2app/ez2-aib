@@ -9520,7 +9520,7 @@ let lgChecks = Promise.resolve();
     const E = { run: { h1: { got: { sites: { sites: [{ domain: 'shop.example.test', site_code: 's1', health: o.health || 'ok' }] } } } }, list: [{ id: 'h1', role: o.role || 'owner' }] };
     const reply = { site_login_admins: { admins: [{ login: 'andy', name: 'Andy' }, { login: 'ops', name: '維運' }, { login: 'bad login!', name: 'x' }], last: 'ops' }, site_login_recent: { rows: [] }, site_login_open: { url: URL1, expires_at: new Date(Date.now() + 600e3).toISOString() } };
     const box = vm.createContext({ Date, Object, Number, String, Array, Math, JSON, Error, Promise, RegExp, Map, URL,
-      ezS: () => E, ezLang: () => o.lang || 'zh-TW', ezW: (k) => ({ login: '免密登入', later: '即將開放', siteKeyNeeded: 'KEY' }[k] || k), fpSay: (t) => t, ezErr: (c) => 'EZ:' + c,
+      ezS: () => E, ezLang: () => o.lang || 'zh-TW', ezW: (k) => ({ login: '免密登入', later: '即將開放', siteKeyNeeded: 'KEY' }[k] || k), fpSay: (t) => t, ezErr: (c) => 'EZ:' + c, EZ_ALIAS: { ez2_expired: 'ez2_code_expired' },
       ezDay: (v) => (typeof v === 'string' ? v.slice(0, 10) : ''), ezSiteCode: (s) => (s && typeof s.site_code === 'string' ? s.site_code : ''), ezDom: (v) => (typeof v === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v) ? v.toLowerCase() : ''),
       hasAct: (t) => (o.acts || ['site_login_admins', 'site_login_open', 'site_login_recent']).includes(t), render: () => {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
       FP_CODE_RE: /^[0-9A-F]{4}$/, fpPairCode: async () => '', sshkS: (id, sc) => ((E.ssh = E.ssh || {})[sc] = (E.ssh || {})[sc] || {}),
@@ -9595,9 +9595,9 @@ let lgChecks = Promise.resolve();
       ok(L.every((l) => Object.keys(X.LG_W[l]).join() === kw && Object.keys(X.LG_E[l]).join() === ke), 'reason: login_words_code langs');
       ok(L.every((l) => Object.values(X.LG_W[l]).concat(Object.values(X.LG_E[l])).every((t) => !/[a-z]+_[a-z]+/.test(t))), 'reason: login_words_code shown_code');
       ok(X.lgErr({ code: 'not_admin' }) === X.LG_E['zh-TW'].not_admin && X.lgErr({ body: { reason: 'site_address_differs' } }) === X.LG_E['zh-TW'].site_address_differs && X.lgErr({ code: 'finger_timeout' }) === X.LG_E['zh-TW'].finger && X.lgErr({ code: 'zz_secret_code' }) === X.LG_E['zh-TW']._ && X.lgErr({ code: 'site_op_needs_owner_key' }) === 'KEY', 'reason: login_words_code map');
-      for (const c of ['ez2_key_unsealed', 'ez2_askpass_missing', 'ez2_key_path_long', 'ez2_card_key', 'ez2_book_unreadable']) {
+      for (const c of ['ez2_key_unsealed', 'ez2_askpass_missing', 'ez2_key_path_long', 'ez2_card_key', 'ez2_book_unreadable', 'ez2_expired', 'ez2_host_unknown']) { const say = c === 'ez2_expired' ? 'ez2_code_expired' : c;
         const T = mk({ fail: { site_login_admins: { code: c } } }); T.X.lgClick(T.btn('panel')); await tick(); await tick();
-        ok(T.X.lgHtml(T.h, T.s).includes('EZ:' + c) && ws.slice(ws.indexOf('  const EZ_CODES = ['), ws.indexOf('];', ws.indexOf('  const EZ_CODES = ['))).includes("'" + c + "'"), 'reason: login_key_word ' + c); }
+        ok(T.X.lgHtml(T.h, T.s).includes('EZ:' + say) && ws.slice(ws.indexOf('  const EZ_CODES = ['), ws.indexOf('];', ws.indexOf('  const EZ_CODES = ['))).includes("'" + say + "'"), 'reason: login_key_word ' + c); }
       const T = mk({ fail: { site_login_open: { code: 'host_unreachable' } } }); await ready(T); ok(T.X.lgHtml(T.h, T.s).includes('連不上主機,稍後再試') && T.X.LG_URL.size === 0, 'reason: login_words_code page'); }
     // 主機半還沒裝(關口只回一句拒絕):說主機可能還不支援,留一個小的「再試一次」,灰字不是紅字,不給指紋鈕、不停在讀取中(5b560 12-12 r25)
     { const T = mk({ fail: { site_login_admins: { code: 'ez2_refused' } } }); T.X.lgClick(T.btn('panel')); await tick(); await tick(); const h = T.X.lgHtml(T.h, T.s), K = T.X.lgS('h1', 's1');
