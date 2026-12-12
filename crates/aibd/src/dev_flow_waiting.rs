@@ -181,7 +181,10 @@ pub(crate) fn of_project(
         if of.is_some_and(|s| s.is_none_or(|s| s == STATE_CANCELLED)) {
             continue;
         }
-        let Some(kind) = aib_store::flow::WAIT_KINDS.into_iter().find(|k| *k == w.kind) else {
+        let Some(kind) = aib_store::flow::WAIT_KINDS
+            .into_iter()
+            .find(|k| *k == w.kind)
+        else {
             continue;
         };
         let done = kind == WAIT_ROLLBACK;
@@ -263,11 +266,7 @@ fn in_the_work(r: &Reads<'_>, p: &ProjectRow) -> aib_store::Result<Vec<(Why, Str
 
 /// The proposals estimated and not taken. One under an item put aside, or of an older breakdown,
 /// can be accepted by nobody now.
-fn to_agree(
-    db: &FlowDb,
-    p: &ProjectRow,
-    rows: &[Row<'_>],
-) -> aib_store::Result<Vec<ProposalRow>> {
+fn to_agree(db: &FlowDb, p: &ProjectRow, rows: &[Row<'_>]) -> aib_store::Result<Vec<ProposalRow>> {
     let running = rows.iter().filter(|r| r.state == STATE_RUNNING);
     let running: HashSet<&str> = running.map(|r| r.item.id.as_str()).collect();
     let mut all = db.proposals_of(&p.id)?;
