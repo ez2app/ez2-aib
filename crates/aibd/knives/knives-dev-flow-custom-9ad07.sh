@@ -499,6 +499,8 @@ ts() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" -
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
 td() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_read.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
+tf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_custom.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
 tw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_not_run.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
 # DFK1 nobody is let in when a place is free
@@ -569,8 +571,8 @@ ts '            if same && !rd(self.tested_again(&f.item.id))? {' \
    '            if same && !(rd(self.tested_again(&f.item.id))? && f.id.is_empty()) {' \
    a_done_that_failed_is_handed_in_again_as_it_is
 # DFK18 (afb95 on 5b0e160f4 L2) a writer before it is told what the tester said
-td '        let failed = if writer.as_deref() == Some(seat) {' \
-   '        let failed = if writer.as_deref() == Some(seat) || writer.is_some() {' \
+td '    let writes = role == Reads::Writer && writer.as_deref() == Some(seat);' \
+   '    let writes = role == Reads::Writer && (writer.as_deref() == Some(seat) || writer.is_some());' \
    a_done_that_failed_is_handed_in_again_as_it_is
 # DFK19 (afb95 on 5b0e160f4 L1) the work is shown to its tester before and after its turn
 tn '            if p.testing(&item.id, &s)? != Some(Testing::In) {' \
