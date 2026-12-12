@@ -3599,6 +3599,10 @@ pub struct TicketExtra {
     /// 2.4.5 §2b (afb95 M1): the claim or done the reviewer read. Not the latest one in the
     /// ticket's transaction: [`FlowRefused::TicketChanged`], nothing written.
     pub about: Option<String>,
+    /// 2.4.5 B (afb95 0701e3ec3 L2): the row of the project's folder (none: none was kept) when
+    /// the writer's copy was asked about. Another one since: [`FlowRefused::StepMoved`], nothing
+    /// written. None: not asked.
+    pub folder: Option<Option<String>>,
 }
 
 /// What a review ticket reviews (FLOW 2.2 §2): a done by another seat (審成果, the default),
@@ -7637,6 +7641,11 @@ impl FlowDb {
                 let now = reviewed_in(&tx, &item.id, extra.review)?.unwrap_or_default();
                 if now != *about {
                     return refused(tx, &key, keep, FlowRefused::TicketChanged(now));
+                }
+            }
+            if let Some(was) = &extra.folder {
+                if folders::last_in(&tx, &item.project)?.map(|r| r.id) != *was {
+                    return refused(tx, &key, keep, FlowRefused::StepMoved);
                 }
             }
             let who = filer.who().to_owned();
@@ -16781,6 +16790,7 @@ mod tests {
         assert!(!put("f3", "/c", Some("f1")), "reason: over_a_later_one");
         let now = db.project_folder("p1").expect("read");
         assert_eq!(now, Some(in_folder("f2", "/b")), "reason: not_the_last");
+        assert!(db.folders_left().expect("read").is_empty());
         let all = db.folders_of("p1").expect("read");
         let want = [in_folder("f1", "/a"), in_folder("f2", "/b")];
         assert_eq!(all, want, "reason: not_in_order");

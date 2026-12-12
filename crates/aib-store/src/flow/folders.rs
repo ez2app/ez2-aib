@@ -34,7 +34,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<FolderRow> {
     })
 }
 
-fn last_in(c: &Connection, project: &str) -> rusqlite::Result<Option<FolderRow>> {
+pub(super) fn last_in(c: &Connection, project: &str) -> rusqlite::Result<Option<FolderRow>> {
     let of = format!("{READ} WHERE project = ?1 ORDER BY rowid DESC LIMIT 1");
     c.query_row(&of, params![project], row_of).optional()
 }
@@ -50,6 +50,14 @@ impl FlowDb {
         let c = self.read()?;
         let mut st = c.prepare(&format!("{READ} WHERE project = ?1 ORDER BY rowid"))?;
         let rows = st.query_map(params![project], row_of)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every move that let go of a task, of every project, in the order written.
+    pub fn folders_left(&self) -> Result<Vec<FolderRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{READ} WHERE left_claims <> '[]' ORDER BY rowid"))?;
+        let rows = st.query_map([], row_of)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 

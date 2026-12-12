@@ -101,12 +101,13 @@ pub struct Early {
     pub seat: Option<String>,
 }
 
-/// The heads of the first claim of `item`, anybody's and `seat`'s (N2); none: one of the two has
+/// The heads of the first claim of `item`, anybody's and `seat`'s (N2), what a move of the project
+/// let go of left out ([`crate::dev_flow_folder::first_claim`]); none: one of the two has
 /// no head kept, so where its work begins is not known.
 fn first_heads<'a>(marks: &'a [SeatMark], item: &str, seat: &str) -> Option<[&'a str; 2]> {
     let mut claims = marks
         .iter()
-        .filter(|m| m.of == MarkOf::Claim && m.item == item);
+        .filter(|m| m.of == MarkOf::Claim && m.item == item && !m.let_go);
     let first = claims.clone().next()?.head.as_deref()?;
     let own = claims.find(|m| m.seat == seat)?.head.as_deref()?;
     Some([first, own])
@@ -484,7 +485,8 @@ fn read(
     base: &Path,
     hooks: &Path,
 ) -> Result<(Vec<SeatMark>, Graph), String> {
-    let marks = db.seat_marks().map_err(|e| e.to_string())?;
+    let mut marks = db.seat_marks().map_err(|e| e.to_string())?;
+    crate::dev_flow_folder::mark_let_go(db, &mut marks).map_err(|e| e.to_string())?;
     let mut heads: Vec<&str> = marks.iter().filter_map(|m| m.head.as_deref()).collect();
     heads.extend(also);
     heads.sort_unstable();
@@ -595,6 +597,7 @@ mod tests {
             item: item.into(),
             seat: seat.into(),
             head: (!head.is_empty()).then(|| head.to_owned()),
+            let_go: false,
         }
     }
 
@@ -867,6 +870,26 @@ mod tests {
         let got = of("e1", &before, &g, &lit);
         assert_eq!(names(&got.rewritten), [W], "reason: work_not_shown_merged");
         assert_eq!(got.rewritten[0].commits, ["y"]);
+    }
+
+    // FOL12 (afb95 0701e3ec3 L1) claimed again after the project moved and the first claim's head
+    // stayed behind, then amended: counted from the claim after the move, not refused for ever
+    #[test]
+    fn amended_work_is_counted_from_the_claim_after_a_move() {
+        let mut marks = [
+            m(MarkOf::Claim, "1", O, "left"),
+            claim("1", "base"),
+            done("1", "d1"),
+            back("1"),
+            done("1", "e1"),
+        ];
+        let g = graph(&["d1<base", "e1<base"]);
+        let lit = [("1", "e1")];
+        let got = of("e1", &marks, &g, &lit);
+        assert_eq!(names(&got.rewritten), [W], "precondition: the old head");
+        marks[0].let_go = true;
+        let got = of("e1", &marks, &g, &lit);
+        assert!(got.clean(), "reason: counted_from_what_stayed");
     }
 
     // DNW-B6 (afb95 L2) what was there before the flow is listed and not refused; a mark of the

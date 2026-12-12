@@ -2356,6 +2356,10 @@ mod tests {
             sent.push(n);
         }
 
+        fn off_another(&self, _: &str, _: &aib_store::flow::folders::FolderRow) -> bool {
+            false
+        }
+
         fn sent_to(&self, key: &str) -> Option<String> {
             let sent = lock(&self.0);
             sent.iter().find(|n| n.2 == key).map(|n| n.0.clone())

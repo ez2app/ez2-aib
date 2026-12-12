@@ -709,9 +709,7 @@ pub trait Inspect: Send + Sync {
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
     /// The seat's copy came off the folder the project of `item` is worked in
     /// ([`crate::dev_flow_folder::held`]).
-    fn off_kept(&self, _db: &FlowDb, _item: &str, _seat: &str) -> Result<(), Not> {
-        Ok(())
-    }
+    fn off_kept(&self, db: &FlowDb, item: &str, seat: &str) -> Result<(), Not>;
     /// The folder `kept` for the project (none: the one the seat's copy came off), and the hooks
     /// folder git runs there with.
     fn author_folder(

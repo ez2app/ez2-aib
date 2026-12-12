@@ -164,8 +164,8 @@ kd '    let cells = match rb::latest_cells(snap, &book) {' \
    '    let cells = match rb::latest_cells(snap, &book).filter(|_| book.is_empty()) {' \
    a_review_taken_out_is_not_walked_by_the_next_done
 # DRO32 (18992 L1) a done's move is not read again in its transaction
-kd '        self.ready(f, check, Some(mv), w.last.clone(), Some(gate))' \
-   '        self.ready(f, check, Some(mv), w.last.clone(), Some(gate).filter(|_| false))' \
+kd 'self.ready(f, check, Some(mv), w.last.clone(), Some(gate))?;' \
+   'self.ready(f, check, Some(mv), w.last.clone(), Some(gate).filter(|_| false))?;' \
    two_dones_decided_together_send_one_review
 # DRO33 (§2) the step names 一般開發 whatever the task follows
 kd '            ruleset: book,' \

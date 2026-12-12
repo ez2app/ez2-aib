@@ -193,11 +193,9 @@ pub trait Call: Send + Sync {
     fn copy_of(&self, _seat: &str) -> SeatCopy {
         SeatCopy::Unread
     }
-    /// The seat's copy came off another folder than the project's `_kept`
+    /// The seat's copy came off another folder than the project's, `kept`
     /// ([`crate::dev_flow_folder::off_another`]).
-    fn off_another(&self, _seat: &str, _kept: &FolderRow) -> bool {
-        false
-    }
+    fn off_another(&self, seat: &str, kept: &FolderRow) -> bool;
     /// `job` run off this thread; a stand-in runs it here.
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
         job();
@@ -1311,6 +1309,7 @@ impl Steps {
             review: ReviewOf::Done,
             about: None,
             wait,
+            folder: None,
         };
         if let Some(m) = mv {
             if !held && self.go(&f.item.id, &m)? {
@@ -1468,9 +1467,10 @@ impl Steps {
     }
 
     /// The writer's copy came off the folder the project is worked in (r12c §4); nothing of it is
-    /// kept otherwise.
-    fn in_folder(&self, item: &str, writer: &str) -> Result<(), Stop> {
-        let off = self.inspect.off_kept(&self.db, item, writer);
+    /// kept otherwise. That folder's row, read before it is asked: [`TicketExtra::folder`].
+    fn in_folder(&self, item: &ItemRow, writer: &str) -> Result<Option<String>, Stop> {
+        let kept = rd(self.db.project_folder(&item.project))?.map(|r| r.id);
+        let off = self.inspect.off_kept(&self.db, &item.id, writer);
         off.map_err(|not| {
             let said = match not {
                 Not::Another => {
@@ -1479,7 +1479,8 @@ impl Steps {
                 Not::Unread => "the project's folder, or the one this copy came off, was not read",
             };
             answer(StatusCode::CONFLICT, not.word(), said, json!({}))
-        })
+        })?;
+        Ok(kept)
     }
 
     /// 領取單: the task in no cell yet, back in `code`, or back in 寫做法 (審做法 failed); the
@@ -1505,7 +1506,7 @@ impl Steps {
             ));
         }
         let open = open.all();
-        self.in_folder(&f.item.id, &writer)?;
+        let kept = self.in_folder(f.item, &writer)?;
         self.letters_first(&writer)?;
         let head = self.inspect.keep_head(&writer, f.id, FlowHead::Claim);
         // 2.2 §2: the rulebook the task follows now and its latest version, as the step reads
@@ -1532,7 +1533,9 @@ impl Steps {
             }
             None => None,
         };
-        self.ready(f, check, mv, w.last.clone(), None)
+        let mut p = self.ready(f, check, mv, w.last.clone(), None)?;
+        p.extra.folder = Some(kept);
+        Ok(p)
     }
 
     /// 3.2.3: a letter another seat sent the writer and it has not closed holds its claim (409
@@ -1577,7 +1580,7 @@ impl Steps {
         if kind != CODE && !again {
             return Err(wrong_cell(w.key.as_deref()));
         }
-        self.in_folder(&f.item.id, &writer)?;
+        let kept = self.in_folder(f.item, &writer)?;
         let tickets = rd(self.db.tickets_of(&f.item.id))?;
         let is_claim = |t: &&TicketRow| t.kind == TicketKind::Claim.as_str();
         let claim = tickets.iter().rev().find(is_claim);
@@ -1653,6 +1656,7 @@ impl Steps {
             let mv = own_guard(w).map(|g| Move::to_next(&from, &kind, Next::at(g, None), &writer));
             let mut p = self.ready(f, check, mv, w.last.clone(), None)?;
             p.extra.still = w.last.clone();
+            p.extra.folder = Some(kept);
             return Ok(p);
         }
         let others = rd(self.others_of(sn, f.item))?;
@@ -1665,7 +1669,9 @@ impl Steps {
         let next = rd(self.next_of(sn, f.item, w, HAND_IN, way))?;
         let gate = self.gate_of(f.item, f.now, &others, &next, f.id)?;
         let mv = Move::to_next(&from, &kind, next, &writer);
-        self.ready(f, check, Some(mv), w.last.clone(), Some(gate))
+        let mut p = self.ready(f, check, Some(mv), w.last.clone(), Some(gate))?;
+        p.extra.folder = Some(kept);
+        Ok(p)
     }
 
     /// The other tasks of the item's small item ([`unit_in`]), each with the kind of its cell.

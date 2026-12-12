@@ -1337,7 +1337,7 @@
   function teamBrand(id) { return (TEAM.brands || []).find((b) => b.id === id) || null; }
   function teamPick(role) {
     const b = (TEAM.brands || [])[0] || { id: '', modes: [] };
-    const want = role === 'write' ? 'work' : 'safe'; // 預設沙盒開發;完全權限要本人自己選(afb95 CD N3)
+    const want = 'work'; // 寫的、審的都預設沙盒開發:只讀的用不了流程的工具,審不了(aeb5c 32213f64b L3);完全權限要本人自己選(afb95 CD N3)
     return { role, brand: b.id, mode: b.modes.includes(want) ? want : b.modes[0] || '', persona: ((TEAM.personas || [])[0] || {}).uid || '', model: '', state: '', why: '', seat: '', key: '', nameKey: '' };
   }
   async function teamLoad() {

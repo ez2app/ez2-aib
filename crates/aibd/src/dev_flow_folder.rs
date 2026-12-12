@@ -10,10 +10,12 @@
 
 use crate::dev_flow_brings::{Brings, Refusal, Reviewed};
 use aib_store::flow::folders::FolderRow;
+use aib_store::flow::marks::{MarkOf, SeatMark};
 use aib_store::flow::{FlowDb, TicketKind, TicketRow};
 use aib_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Why a seat's work has nothing to do with the project's folder.
@@ -137,26 +139,53 @@ pub struct Left {
     pub there: bool,
 }
 
-/// The claim the work of `item` is counted from (r12d §1), for everything that counts it: its
-/// first, or the first after the last move that let go of it and left that head behind. None: it
-/// is to be claimed (again).
-pub fn first_claim(db: &FlowDb, item: &str) -> aib_store::Result<Option<TicketRow>> {
+fn left_by(moved: &FolderRow) -> aib_store::Result<Vec<Left>> {
+    serde_json::from_str(&moved.left)
+        .map_err(|_| StoreError::Invalid("what a project's move let go of is not read"))
+}
+
+/// The claims of `item` in order, and how many of them a move let go of with their head left
+/// behind: the work is counted from the one after them (r12d §1).
+fn claims_of(db: &FlowDb, item: &str) -> aib_store::Result<(Vec<TicketRow>, usize)> {
     let mut claims = db.tickets_of(item)?;
     claims.retain(|t| t.kind == TicketKind::Claim.as_str());
     let Some(of) = db.item(item)? else {
-        return Ok(None);
+        return Ok((claims, 0));
     };
     let mut from = 0usize;
     for moved in db.folders_of(&of.project)? {
-        let left: Vec<Left> = serde_json::from_str(&moved.left)
-            .map_err(|_| StoreError::Invalid("what a project's move let go of is not read"))?;
+        let left = left_by(&moved)?;
         for l in left.iter().filter(|l| l.item == item && !l.there) {
             let at = claims.iter().position(|t| t.id == l.claim);
             let at = at.ok_or(StoreError::Invalid("a claim let go of is not the task's"))?;
             from = from.max(at + 1);
         }
     }
+    Ok((claims, from))
+}
+
+/// The claim the work of `item` is counted from, for everything that counts it: its first, or the
+/// first after the last move that let go of it and left that head behind. None: it is to be
+/// claimed (again).
+pub fn first_claim(db: &FlowDb, item: &str) -> aib_store::Result<Option<TicketRow>> {
+    let (claims, from) = claims_of(db, item)?;
     Ok(claims.into_iter().nth(from))
+}
+
+/// `marks` with each claim a move let go of, as [`first_claim`] counts, said to be.
+pub fn mark_let_go(db: &FlowDb, marks: &mut [SeatMark]) -> aib_store::Result<()> {
+    let mut items = BTreeSet::new();
+    for moved in db.folders_left()? {
+        items.extend(left_by(&moved)?.into_iter().map(|l| l.item));
+    }
+    for item in items {
+        let (_, n) = claims_of(db, &item)?;
+        let of = |m: &&mut SeatMark| m.of == MarkOf::Claim && m.item == item;
+        for m in marks.iter_mut().filter(of).take(n) {
+            m.let_go = true;
+        }
+    }
+    Ok(())
 }
 
 /// [`held`] as 合回 says it: none, go on.

@@ -8029,8 +8029,8 @@ mod tests {
         let pick = &js[from..];
         let pick = &pick[..pick.find("\n  }\n").expect("teamPick end")];
         assert!(
-            pick.contains("role === 'write' ? 'work' : 'safe'"),
-            "reason: writer_not_work_by_default {pick}"
+            pick.contains("const want = 'work';"),
+            "reason: not_work_by_default {pick}"
         );
         assert!(
             pick.contains("b.modes.includes(want) ? want : b.modes[0]"),

@@ -3124,6 +3124,10 @@ mod tests {
         fn sent_to(&self, _key: &str) -> Option<String> {
             None
         }
+
+        fn off_another(&self, _: &str, _: &aib_store::flow::folders::FolderRow) -> bool {
+            false
+        }
     }
 
     impl Notes {

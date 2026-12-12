@@ -187,7 +187,7 @@ kb '    if (ask.signed)(brand, &real).ok()? != listed.signer {' \
 kb '    (!measured).then_some(VERSION)' '    (!measured && brand.is_empty()).then_some(VERSION)' \
    a_program_is_asked_its_version_only_when_its_maker_signed_it dev_flow_brand::tests::
 # DTM1d (r12a §0) a brand with safe seats only reviews
-kb '    (!works(brand)).then_some(READ_ONLY_HERE).or(has)' '    has' \
+kb '    (!works(brand)).then_some(READ_ONLY_HERE).or(has)' '    has.filter(|_| !brand.is_empty())' \
    who_writes_and_who_reviews dev_flow_brand::tests::
 # DTM2 (DTM1) a read-only brand writes
 kt '        if let Some(why) = why {' \

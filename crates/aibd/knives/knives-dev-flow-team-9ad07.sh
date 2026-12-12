@@ -41,8 +41,7 @@ ka '        FlowAct::ItemAssign => WhoMay::PageOnly,' \
 # DFT6 (afb95 REVIEW-dev-flow-CD-a2697fd4d N3) the page starts the writer's row in full permission
 # (dgrs), not work (沙盒開發)
 python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
-   "    const want = role === 'write' ? 'work' : 'safe';" \
-   "    const want = role === 'write' ? 'dgrs' : 'safe';" \
+   "    const want = 'work';" "    const want = 'dgrs';" \
    --expect-fail the_team_writer_starts_in_work_and_full_permission_is_never_the_default \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 

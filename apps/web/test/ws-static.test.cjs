@@ -8785,11 +8785,15 @@ const shortcutChecks = (async () => {
   ok(!inner.length, 'reason: summary_shows_internal_name ' + inner.join(' | '));
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfsumbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: summary_css_new_colour');
   // 組隊(afb95 0b9a8e68e M2 L2):沒有版本時審的那一位選第一個能審的;開不起來的說出是哪一位、為什麼,一位都不開
-  const fns = (js.match(/  const fill = .*\n/) || [''])[0] + ['seatOf', 'editFrom', 'whyNot', 'cantOpen'].map((f) => (js.match(new RegExp('  function ' + f + '\\([\\s\\S]*?\\n  \\}\\n')) || [''])[0]).join('');
+  const fns = (js.match(/  const fill = .*\n/) || [''])[0] + ['seatOf', 'editFrom', 'whyNot', 'brandOpts', 'cantOpen'].map((f) => (js.match(new RegExp('  function ' + f + '\\([\\s\\S]*?\\n  \\}\\n')) || [''])[0]).join('');
   const tm = { W: L['zh-TW'], arr: (x) => (Array.isArray(x) ? x : []) };
-  vm.createContext(tm); vm.runInContext(fns + 'this.editFrom = editFrom; this.cantOpen = cantOpen;', tm);
+  vm.createContext(tm); vm.runInContext(fns + 'this.editFrom = editFrom; this.cantOpen = cantOpen; this.brandOpts = brandOpts;', tm);
   const brands = [{ brand: 'grok', write: false, review: false, review_why: 'read_only_here' }, { brand: 'claude', write: true, review: true }];
   ok(tm.editFrom({ brands, personas: [] }).reviewer.brand === 'claude', 'reason: reviewer_with_no_brand');
+  const whys = { no_copy_off_another: 't_no_copy', not_here: 't_not_here', version_not_usable: 't_ver_no', x_new: 't_read_only' };
+  tm.S = { team: { brands: Object.keys(whys).map((why) => ({ brand: why, write: false, why, review: true })) } };
+  ok(tm.brandOpts(true).every(([b, t, off]) => off && t.includes(tm.W[whys[b]])) && tm.brandOpts(false).every(([b, t, off]) => !off && t === b), 'reason: brand_without_its_why');
+  ok(js.includes("all.push({ s: p.reviewer, mode: 'work', role: 'review',"), 'reason: reviewer_opened_with_no_tools');
   const cant = tm.cantOpen({ seats: [{ name: '小明', brand: 'claude' }], reviewer: { name: '小華', brand: 'grok' } }, brands);
   ok(cant.length === 1 && cant[0].includes('小華') && cant[0].includes(L['zh-TW'].t_no_review), 'reason: cannot_open_unsaid');
   ok(js.includes("if (cant.length) { S.note = cant.join(' '); drawTeam(); return; }") && js.indexOf('const cant = cantOpen(p, t.brands);') < js.indexOf("type: 'role_add'"), 'reason: some_opened_all_the_same');

@@ -812,7 +812,7 @@
       "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
-      "key": "ui.devflow.t_no_review",
+      "key": "ui.devflow.team.no_review",
       "zh-TW": "這個品牌在這台的 AI 還不能審",
       "en": "An AI of this brand cannot review on this computer yet",
       "ja": "このブランドの AI は、このコンピューターではまだレビューできません",
@@ -823,7 +823,7 @@
       "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
-      "key": "ui.devflow.t_no_copy",
+      "key": "ui.devflow.team.no_copy",
       "zh-TW": "這個品牌還不能從別位的資料夾分一份來寫",
       "en": "This brand cannot yet write in a copy taken from another AI's folder",
       "ja": "このブランドは、ほかの AI のフォルダーから分けたコピーではまだ書けません",
@@ -834,7 +834,7 @@
       "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
-      "key": "ui.devflow.t_not_here",
+      "key": "ui.devflow.team.not_here",
       "zh-TW": "這台沒有裝",
       "en": "Not installed on this computer",
       "ja": "このコンピューターには入っていません",
@@ -845,7 +845,7 @@
       "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
-      "key": "ui.devflow.t_ver_no",
+      "key": "ui.devflow.team.version_no",
       "zh-TW": "這台裝的版本還不能用",
       "en": "The version installed here cannot be used yet",
       "ja": "入っているバージョンはまだ使えません",
@@ -856,7 +856,7 @@
       "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
-      "key": "ui.devflow.t_cant_open",
+      "key": "ui.devflow.team.cant_open",
       "zh-TW": "「{name}」({brand})現在不能開:{why}。換一個品牌,存好再按一次。",
       "en": "“{name}” ({brand}) cannot be opened now: {why}. Choose another brand, save, and press again.",
       "ja": "「{name}」({brand})は今は開けません:{why}。別のブランドを選び、保存してからもう一度押してください。",

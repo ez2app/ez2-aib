@@ -151,7 +151,8 @@ kj() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --e
 kh 'l.item == item && !l.there' 'l.item == item' \
    a_task_let_go_of_is_counted_from_its_next_claim dev_flow_api::tests::folder::
 # RDK39 a move is forgotten once another came after it
-kh 'for moved in db.folders_of(&of.project)? {' 'for moved in db.folders_of(&of.project)?.pop() {' \
+kh 'for moved in db.folders_of(&of.project)? {' \
+   'for moved in db.folders_of(&of.project)?.into_iter().rev().take(1) {' \
    a_task_let_go_of_is_counted_from_its_next_claim dev_flow_api::tests::folder::
 # RDK40 a done is counted from the task's oldest claim
 kw 'let first = rd(first_claim(&self.db, &f.item.id))?;' 'let first = tickets.iter().find(is_claim).cloned();' \
@@ -160,11 +161,12 @@ kw 'let first = rd(first_claim(&self.db, &f.item.id))?;' 'let first = tickets.it
 kj 'CODE if self.let_go(id)? => Ask::Back(DO_CLAIM),' 'CODE if self.let_go(id)? && seat.is_empty() => Ask::Back(DO_CLAIM),' \
    a_task_let_go_of_is_counted_from_its_next_claim
 # RDK42 a copy off the old folder claims
-kw $'        self.in_folder(&f.item.id, &writer)?;\n        self.letters_first(&writer)?;' \
-   '        self.letters_first(&writer)?;' \
+kw $'let kept = self.in_folder(f.item, &writer)?;\n        self.letters_first(&writer)?;' \
+   $'let kept = None;\n        self.letters_first(&writer)?;' \
    a_copy_off_the_old_folder_files_nothing
 # RDK43 it hands in
-kw $'        self.in_folder(&f.item.id, &writer)?;\n        let tickets' '        let tickets' \
+kw $'let kept = self.in_folder(f.item, &writer)?;\n        let tickets' \
+   $'let kept = None;\n        let tickets' \
    a_copy_off_the_old_folder_files_nothing
 # RDK44 it is called to write
 kj 'folders.old.contains(&m.project) && to_write(m)' 'folders.old.contains(&m.item) && to_write(m)' \
@@ -176,6 +178,24 @@ kw 'CODE if rd(first_claim(&self.db, &other.id))?.is_none() => continue,' \
 # RDK46 and as the call sees it
 kj '                CODE => !self.let_go(id)?,' '                CODE => true,' \
    two_tasks_let_go_of_do_not_hold_each_other
+
+# RDK46b (afb95 0701e3ec3 L1) an amended work is counted from a claim the move let go of
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_brings.rs \
+   'm.of == MarkOf::Claim && m.item == item && !m.let_go' 'm.of == MarkOf::Claim && m.item == item' \
+   --expect-fail amended_work_is_counted_from_the_claim_after_a_move \
+   -- cargo test -p aibd --locked --lib dev_flow_brings::tests::
+# RDK46c (L2) a ticket made ready before the move is written after it
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '            if let Some(was) = &extra.folder {' \
+   '            if let Some(was) = extra.folder.as_ref().filter(|_| key.who.is_empty()) {' \
+   --expect-fail a_ticket_made_ready_before_a_move_is_not_written \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::folder::
+# RDK46d (L3) a rollback is of the folder the writer's copy came off
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
+   'kept.or_else(|| author_repo(store, writer))' \
+   'author_repo(store, writer).or(kept)' \
+   --expect-fail a_rollback_is_of_the_folder_the_project_is_in \
+   -- cargo test -p aibd --locked --lib dev_flow_rollback::tests::
 
 # ---- the work brought along (r12c §2 §3, r12d §3): dev_flow_carry.rs ----
 # Not here: both folders taken in one order (CAR8); without it the test waits for ever.

@@ -214,8 +214,7 @@ fn a_copy_off_the_old_folder_is_not_called_to_write() {
     let moved = |off: &[&str]| {
         let off = off.iter().map(|s| (*s).to_owned()).collect();
         *h.notes.off.lock().expect("off") = off;
-        *h.notes.copies.lock().expect("copies") =
-            vec![(A.to_owned(), SeatCopy::Of("/one".into()))];
+        *h.notes.copies.lock().expect("copies") = vec![(A.to_owned(), SeatCopy::Of("/one".into()))];
         h.steps.desk().everyone();
     };
     moved(&[A]);
@@ -258,4 +257,45 @@ fn two_tasks_let_go_of_do_not_hold_each_other() {
     let other = t.iter().find(|i| **i != one).expect("other");
     let got = code(&h.seat(D, &file(other, "claim", "mine", "n2"))).1;
     assert_eq!(got, "previous_not_done", "reason: two_at_once");
+}
+
+// FOL11 (afb95 0701e3ec3 L2) the project moved between a ticket being made ready and its writing:
+// nothing is written, so no head of the old folder is the first after the move
+#[test]
+fn a_ticket_made_ready_before_a_move_is_not_written() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    let (_d, kept, other) = folders();
+    let filer = Filer::Seat(A.to_owned());
+    let row = h.db.item(&item).expect("read").expect("item");
+    let moved_after = |kind: TicketKind, words: &str, id: &str, to: &Path| {
+        let body = form(&item, kind.as_str(), words);
+        let f = Filing {
+            item: &row,
+            kind,
+            filer: &filer,
+            id,
+            body: &body,
+            about: None,
+            now: AT,
+        };
+        let p = h.steps.prepare(&f).expect("reason: not_prepared");
+        kept_at(&h, &item, to, OWNER);
+        let t = NewTicket {
+            id: id.to_owned(),
+            item: item.clone(),
+            kind,
+            body: body.clone(),
+            at: AT.to_owned(),
+        };
+        let key = key_of(A, id.into(), id.into(), AT);
+        let got =
+            h.db.file_ticket_with(t, filer.clone(), p.extra, key, super::kept, ticket_done);
+        let no = Wrote::Refused(FlowRefused::StepMoved);
+        assert_eq!(got.expect("write"), no, "reason: written {id}");
+        assert!(h.db.ticket(id).expect("read").is_none());
+    };
+    moved_after(TicketKind::Claim, "mine", "dft_claim", &kept);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    moved_after(TicketKind::Done, DONE_TEXT, "dft_done", &other);
 }

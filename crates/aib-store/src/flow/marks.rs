@@ -23,6 +23,9 @@ pub struct SeatMark {
     pub item: String,
     pub seat: String,
     pub head: Option<String>,
+    /// A [`MarkOf::Claim`] let go of when the project moved to another folder, its head left
+    /// behind: the task's work is not counted from it (aibd says so; as read here, no).
+    pub let_go: bool,
 }
 
 /// A claim or a done as read, with its time.
@@ -49,6 +52,7 @@ fn with_backs(filed: Vec<Filed>, backs: Vec<(String, String)>) -> Vec<SeatMark> 
             seat: filed[last].mark.seat.clone(),
             item,
             head: None,
+            let_go: false,
         };
         put.entry(until.max(last + 1)).or_default().push(back);
     }
@@ -90,6 +94,7 @@ impl FlowDb {
                         item: r.get(1)?,
                         seat: r.get(2)?,
                         head: r.get(3)?,
+                        let_go: false,
                     },
                     at: r.get(4)?,
                 })
@@ -119,6 +124,7 @@ mod tests {
                 item: item.into(),
                 seat: "a".into(),
                 head: Some("h".into()),
+                let_go: false,
             },
             at: at.into(),
         }

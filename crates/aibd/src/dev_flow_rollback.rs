@@ -51,6 +51,7 @@ use crate::dev_flow_api::{
     bad, check_idem, id_ok, item_of, kept_text, key_of, parse, refusal_of, replayed, said,
     window_said, with_request_id, AibdWindow, Fresh, OwnerWindow, Said, WindowSaid, VERDICT_OK,
 };
+use crate::dev_flow_folder::same_folder;
 use crate::owner_ok::Ask;
 use crate::seat_worktree::{
     base_of, git, git_bytes, git_code, git_in, keep_head, repo_safe, FlowHead, AIB_MAIL, AIB_NAME,
@@ -1040,13 +1041,31 @@ fn author_repo(store: &Store, writer: &str) -> Option<PathBuf> {
     base_of(Path::new(&meta.cwd)).map(|(b, _)| b)
 }
 
-/// A rollback runs in the repository `base` (aeb5c 6.2 M1): one not ended whose writer's copy
-/// came off it; one whose repository cannot be told counts (R25).
+/// The repository the work of `project`, `writer`'s, is in: the folder kept for the project, else
+/// the one the writer's copy came off (afb95 0701e3ec3 L3). `at`: as it was then (what a rollback
+/// kept stays in the folder it ran in); none: now.
+fn work_repo(
+    db: &FlowDb,
+    store: &Store,
+    (project, writer): (&str, &str),
+    at: Option<&str>,
+) -> aib_store::Result<Option<PathBuf>> {
+    let mut kept = db.folders_of(project)?;
+    kept.retain(|k| at.is_none_or(|at| k.at.as_str() <= at));
+    let kept = kept.pop().map(|k| PathBuf::from(k.folder));
+    Ok(kept.or_else(|| author_repo(store, writer)))
+}
+
+/// A rollback runs in the repository `base` (aeb5c 6.2 M1): one not ended whose work is in it
+/// ([`work_repo`]); one whose repository cannot be told counts (R25).
 fn rolling_in(db: &FlowDb, store: &Store, base: &Path) -> aib_store::Result<bool> {
     for r in db.rollbacks_unended()? {
         let writer = accepted_of(db, &r.item)?.map(|(_, w)| w);
-        let on = writer.and_then(|w| author_repo(store, &w));
-        if on.is_none_or(|f| f == base) {
+        let on = match writer {
+            Some(w) => work_repo(db, store, (&r.project, &w), Some(&r.at))?,
+            None => None,
+        };
+        if on.is_none_or(|f| same_folder(&f, base) != Some(false)) {
             return Ok(true);
         }
     }
@@ -1104,7 +1123,7 @@ fn target_of(cx: &RbCx<'_>, db: &FlowDb, b: &RollbackBody, undo: bool) -> Result
             ));
         };
         let item = item_of(db, &row.item).map_err(Err)?;
-        let base = base_from(cx, db, &item)?;
+        let base = base_from(cx, db, &item, None)?;
         return Ok(Target {
             item,
             base,
@@ -1124,7 +1143,7 @@ fn target_of(cx: &RbCx<'_>, db: &FlowDb, b: &RollbackBody, undo: bool) -> Result
             "only a task whose 驗收 passed is rolled back",
         ));
     };
-    let base = base_from(cx, db, &item)?;
+    let base = base_from(cx, db, &item, None)?;
     Ok(Target {
         item,
         base,
@@ -1134,9 +1153,18 @@ fn target_of(cx: &RbCx<'_>, db: &FlowDb, b: &RollbackBody, undo: bool) -> Result
     })
 }
 
-fn base_from(cx: &RbCx<'_>, db: &FlowDb, item: &ItemRow) -> Result<PathBuf, Said> {
-    let writer = accepted_of(db, &item.id).map_err(rf)?.map(|(_, w)| w);
-    match writer.and_then(|w| author_repo(cx.store, &w)) {
+/// [`work_repo`] of the task `item`, accepted.
+fn base_from(
+    cx: &RbCx<'_>,
+    db: &FlowDb,
+    item: &ItemRow,
+    at: Option<&str>,
+) -> Result<PathBuf, Said> {
+    let base = match accepted_of(db, &item.id).map_err(rf)? {
+        Some((_, w)) => work_repo(db, cx.store, (&item.project, &w), at).map_err(rf)?,
+        None => None,
+    };
+    match base {
         Some(b) => Ok(b),
         None => Err(conflict(
             "no_author_repo",
@@ -1545,7 +1573,7 @@ pub(crate) fn restore_answer(cx: &RbCx<'_>, who: &str, body: &Value, fresh: Fres
         return conflict("no_snapshot", "this rollback kept no snapshot");
     };
     let item = item_of(&db, &row.item)?;
-    let base = match base_from(cx, &db, &item) {
+    let base = match base_from(cx, &db, &item, Some(&row.at)) {
         Ok(b) => b,
         Err(s) => return s,
     };
@@ -1629,7 +1657,7 @@ pub fn start(db: &FlowDb, store: &Store, hooks: &Path, left: Vec<RollbackRow>, a
     for r in left {
         let writer = accepted_of(db, &r.item).ok().flatten().map(|(_, w)| w);
         let (snapshot, made) = writer
-            .and_then(|w| author_repo(store, &w))
+            .and_then(|w| work_repo(db, store, (&r.project, &w), Some(&r.at)).ok()?)
             .map_or((None, None), |base| left_by(&base, hooks, &r));
         let result = if made.is_some() {
             ROLLBACK_DONE
@@ -2981,5 +3009,39 @@ mod tests {
                 "reason: window_not_counted",
             );
         }
+    }
+
+    // FOL13 (afb95 0701e3ec3 L3) the project moved since it was accepted: 退回 is of the folder it
+    // is in now; what was kept before the move is in the one it was in then
+    #[test]
+    fn a_rollback_is_of_the_folder_the_project_is_in() {
+        let Some(f) = flow() else {
+            return;
+        };
+        let moved = f.repo.base.parent().expect("parent").join("moved");
+        let to = moved.display().to_string();
+        g(&f.repo.base, &["clone", "-q", ".", &to]);
+        g(&moved, &["commit", "-q", "--allow-empty", "-m", "after"]);
+        let row = aib_store::flow::folders::FolderRow {
+            id: "f1".to_owned(),
+            project: PROJECT.to_owned(),
+            folder: to,
+            owner: "seat_new".to_owned(),
+            by: "page:00".to_owned(),
+            at: "2099-01-01T00:00:00.000Z".to_owned(),
+            left: "[]".to_owned(),
+        };
+        assert!(f.db.folder_put(row, None).expect("put"));
+        let head = git(&moved, &f.repo.hooks, &["rev-parse", "HEAD"]).expect("head");
+        let list = f.read_list("r1");
+        assert_eq!(list["c"], json!(head), "reason: the_old_folder");
+        let of = (PROJECT, WRITER);
+        let then = work_repo(&f.db, &f.store, of, Some(AT)).expect("read");
+        let then = then.expect("folder");
+        assert_eq!(
+            same_folder(&then, &f.repo.base),
+            Some(true),
+            "reason: what_was_kept_looked_for_elsewhere"
+        );
     }
 }

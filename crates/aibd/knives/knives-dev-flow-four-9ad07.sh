@@ -250,8 +250,8 @@ kr '        "n": n,' \
    '        "n": n.min(1),' \
    a_run_that_stopped_used_its_yes
 # DFF49 (DFF-R21, M1) a seat's copy is merged into the folder while a rollback works in it
-kr '        if on.is_none_or(|f| f == base) {' \
-   '        if on.is_none_or(|f| f != base) {' \
+kr '        if on.is_none_or(|f| same_folder(&f, base) != Some(false)) {' \
+   '        if on.is_none_or(|f| same_folder(&f, base) == Some(false)) {' \
    a_yes_rolls_back_once_and_holds_the_project_while_it_runs
 # DFF50 (M1) 對 and 不對 are taken while a rollback runs
 kA '    crate::dev_flow_four::not_rolling_back(&db, &item.id)?;' \

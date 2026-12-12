@@ -923,6 +923,14 @@ mod tests {
         fn head_now(&self, _: &str) -> Result<String, CannotCheck> {
             Err(CannotCheck::NoBase)
         }
+        fn off_kept(
+            &self,
+            _: &FlowDb,
+            _: &str,
+            _: &str,
+        ) -> Result<(), crate::dev_flow_folder::Not> {
+            Ok(())
+        }
         fn has_mod_tests(&self, _: &str, _: &str, _: &str) -> Result<bool, CannotCheck> {
             Ok(false)
         }
