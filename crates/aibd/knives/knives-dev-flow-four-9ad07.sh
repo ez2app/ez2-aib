@@ -28,6 +28,14 @@ ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 kw() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib seat_worktree::tests::; }
+kA() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::a_running_rollback; }
+kZ() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::a_running_rollback; }
+kR() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_resource.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_resource::tests::room_again; }
+kQ() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_four::tests::; }
 kt() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib sent_trail::tests::; }
 
@@ -110,10 +118,10 @@ kz '            if !held && self.go(&f.item.id, &m)? {' \
    the_step_machine_asks_the_four_before_a_move
 
 # ---- 6.2.2 一鍵退回: the lock ----
-# DFF19 (DFF10, afb95 L3) a ticket is taken while a rollback runs
-kz '        if rd(self.db.rollback_running(&f.item.project))?.is_some() {' \
+# DFF19 (afb95 L3, aeb5c M2) a ticket is taken while a rollback runs
+kZ '        if rd(self.db.rollback_running(&f.item.project))?.is_some() {' \
    '        if false && rd(self.db.rollback_running(&f.item.project))?.is_some() {' \
-   the_step_machine_asks_the_four_before_a_move
+   a_running_rollback_is_asked_by_every_way_in
 # DFF20 (DFF10) merge back does not ask the lock
 ka '    crate::dev_flow_four::not_rolling_back(&db, &b.item).map_err(Err)?;' \
    '    let _ = crate::dev_flow_four::not_rolling_back;' \
@@ -128,14 +136,14 @@ ks '            if running_rollback_in(&tx, &r.project)?.is_some() {' \
    a_rollback_locks_its_project_until_its_end
 
 # ---- 6.2.2 一鍵退回: the list, the window, 留底, the undo, the checks ----
-# DFF23 (DFF-R17, R24) a send with another list's SHA-256 or heads goes on
+# DFF23 (DFF-R20, R24, aeb5c M2) a send with another list's SHA-256 or heads goes on
 kr $'    if !guard_heads(&b, &l) {\n        let v = json!({' \
    $'    if false && !guard_heads(&b, &l) {\n        let v = json!({' \
-   the_rollback_runs_only_after_its_window_and_lock
-# DFF24 (DFF-R17, §2.8 6) a window cancelled still rolls back
+   a_list_that_changed_rolls_nothing_back
+# DFF24 (DFF-R19, §2.8 6, aeb5c M2) a window cancelled still rolls back
 kr $'    if said != WindowSaid::Approved {\n        let (status, v) = window_end(' \
    $'    if false && said != WindowSaid::Approved {\n        let (status, v) = window_end(' \
-   the_rollback_runs_only_after_its_window_and_lock
+   no_yes_of_the_owner_rolls_nothing_back
 # DFF25 (DFF-R15, §2.8 7) the list's SHA-256 is blind to the head now
 kr '            "c": self.c,' \
    '            "c": "",' \
@@ -212,6 +220,48 @@ ks '                put_wait_in(&tx, w)?;' \
 # DFF42 (DFF10) 變大就停 writes its wait at once, in a transaction of its own before the ticket's
 kq '    let w = wait_row(item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?;' \
    '    let w = put_wait(db, item, WAIT_SMALL_GROWN, key, &content, Some(step), now)?.0;' \
+   the_step_machine_asks_the_four_before_a_move
+
+# ---- aeb5c's and afb95's review of the code (12-12) ----
+# DFF43 (DFF-S7, M1) a step is written while a rollback runs
+ks '    if rolling_back_in(tx, &w.step.item)? {' \
+   '    if false && rolling_back_in(tx, &w.step.item)? {' \
+   no_step_moves_while_a_rollback_runs
+# DFF44 (DFF-S8, M3) an answer is written though its step could not be
+ks '                Some(false) => return Ok(Wrote::Refused(FlowRefused::StepMoved)),' \
+   '                Some(false) => false,' \
+   an_answer_is_written_with_the_step_it_moves_or_not_at_all
+# DFF45 (DFF11, M3) no step machine: answered all the same, the task left where it was
+kq $'        tracing::warn!(wait = %w.id, "dev-flow: no step machine, or a held step does not read");\n        return Err(step_not_read());' \
+   $'        tracing::warn!(wait = %w.id, "dev-flow: no step machine, or a held step does not read");\n        return Ok(None);' \
+   an_answer_moves_its_task_or_is_not_written
+# DFF46 (DFF12, M1) the limit is raised while a rollback runs
+kq '        .rollback_running(&b.project)' \
+   '        .rollback_running("")' \
+   nothing_moves_a_held_task_while_a_rollback_runs
+# DFF47 (DFF13, L4) 轉一般流程 keeps the cell the fast lane named
+kq '    let ready = if anew {' \
+   '    let ready = if anew && w.id.is_empty() {' \
+   general_goes_to_its_own_next_cell
+# DFF48 (DFF-R22, afb95 N1) one yes runs the rollback again after it stopped
+kr '        "n": n,' \
+   '        "n": n.min(1),' \
+   a_run_that_stopped_used_its_yes
+# DFF49 (DFF-R21, M1) a seat's copy is merged into the folder while a rollback works in it
+kr '        if on.is_none_or(|f| f == base) {' \
+   '        if on.is_none_or(|f| f != base) {' \
+   a_yes_rolls_back_once_and_holds_the_project_while_it_runs
+# DFF50 (M1) 對 and 不對 are taken while a rollback runs
+kA '    crate::dev_flow_four::not_rolling_back(&db, &item.id)?;' \
+   '    let _ = crate::dev_flow_four::not_rolling_back(&db, &item.id);' \
+   a_running_rollback_is_asked_by_every_way_in
+# DFF51 (DFF-R23, M1) room again lets a held task go on while a rollback runs
+kR '        if self.rolling_back(&m.item)? {' \
+   '        if false && self.rolling_back(&m.item)? {' \
+   room_again_under_a_rollback_moves_nothing
+# DFF52 (DFF10, M1) 合回 of a seat's copy does not ask the rollback's folder
+kQ '        tokio::task::spawn_blocking(move || crate::dev_flow_rollback::holds_merge(&store, &at));' \
+   '        tokio::task::spawn_blocking(move || Ok::<bool, aib_store::StoreError>(store.seat_meta(&at.display().to_string()).is_err()));' \
    the_step_machine_asks_the_four_before_a_move
 
 # DFF0 the control: a change to a comment only must leave every test of the four green (R18)

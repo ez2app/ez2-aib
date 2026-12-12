@@ -1254,9 +1254,9 @@ fn close_waits(cx: &Cx<'_>, rows: &CouncilRows) {
             at: cx.at(),
         };
         let id = a.id.clone();
-        match cx.db.answer_wait_aibd(a) {
-            Ok(true) => journal_new(&cx.db, cx.store, FlowTable::WaitAnswers, &id),
-            Ok(false) => {}
+        match cx.db.answer_wait_aibd(a, None) {
+            Ok(Some(_)) => journal_new(&cx.db, cx.store, FlowTable::WaitAnswers, &id),
+            Ok(None) => {}
             Err(e) => tracing::warn!(error = %e, "dev-flow: a council's wait not closed"),
         }
     }

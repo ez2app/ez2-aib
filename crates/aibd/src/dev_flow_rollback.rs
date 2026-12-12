@@ -952,6 +952,28 @@ fn author_repo(store: &Store, writer: &str) -> Option<PathBuf> {
     base_of(Path::new(&meta.cwd)).map(|(b, _)| b)
 }
 
+/// A rollback runs in the repository `base` (aeb5c 6.2 M1): one not ended whose writer's copy
+/// came off it; one whose repository cannot be told counts (R25).
+fn rolling_in(db: &FlowDb, store: &Store, base: &Path) -> aib_store::Result<bool> {
+    for r in db.rollbacks_unended()? {
+        let writer = accepted_of(db, &r.item)?.map(|(_, w)| w);
+        let on = writer.and_then(|w| author_repo(store, &w));
+        if on.is_none_or(|f| f == base) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether merging the copy `tree` back waits: a rollback runs in the folder it came off. The
+/// flow's file not open: no rollback could have begun.
+pub(crate) fn holds_merge(store: &Store, tree: &Path) -> aib_store::Result<bool> {
+    let (Ok(db), Some((base, _))) = (opened(), base_of(tree)) else {
+        return Ok(false);
+    };
+    rolling_in(&db, store, &base)
+}
+
 /// The minor items that need this one (5.1 要先有): they look again after it goes back.
 fn needing(db: &FlowDb, item: &ItemRow) -> aib_store::Result<Vec<String>> {
     let Some(view) = db.split_view(&item.project)? else {
@@ -1050,13 +1072,22 @@ fn sha_without_ticket(body: &Value) -> String {
     body_sha(&b)
 }
 
-fn rollback_ask(project: &str, item: &ItemRow, l: &Listing, undo: Option<&str>, by: &str) -> Ask {
+/// What the owner approves: the list whole (its SHA-256 and the three heads) and which run of the
+/// item it is (`n`, afb95 6.2 r2 N1): a run that stopped used its yes; the next asks again.
+fn rollback_ask(
+    project: &str,
+    item: &ItemRow,
+    l: &Listing,
+    undo: Option<&str>,
+    n: usize,
+    by: &str,
+) -> Ask {
     let (op, words) = match undo {
         Some(_) => (OP_ROLLBACK_UNDO, UNDO_WORDS),
         None => (OP_ROLLBACK, ROLLBACK_WORDS),
     };
     let sha = l.sha256();
-    let commits = format!("反做 {} 個 commit", l.commits.len());
+    let commits = format!("反做 {} 個 commit、動 {} 個檔", l.commits.len(), l.files.len());
     let list = format!("清單 {}", sha.get(..16).unwrap_or(&sha));
     let name = crate::owner_ok::object_shown(&format!("{project} · {}", item.name));
     let fixed = [words, commits.as_str(), list.as_str()];
@@ -1064,6 +1095,7 @@ fn rollback_ask(project: &str, item: &ItemRow, l: &Listing, undo: Option<&str>, 
     let params = json!({
         "item": item.id,
         "undo_of": undo,
+        "n": n,
         "list_sha256": sha,
         "b": l.y,
         "h": l.x,
@@ -1235,7 +1267,9 @@ pub(crate) fn rollback_answer(
         .map_err(read_failed)?
         .map(|p| p.name)
         .unwrap_or_default();
-    let ask = rollback_ask(&project, &t.item, &l, t.undo_of.as_deref(), by);
+    let begun = db.rollbacks_of(&t.item.project).map_err(read_failed)?;
+    let n = begun.iter().filter(|(r, _)| r.item == t.item.id).count() + 1;
+    let ask = rollback_ask(&project, &t.item, &l, t.undo_of.as_deref(), n, by);
     let said = window_said(cx.window, b.ticket.as_deref(), &ask);
     if said != WindowSaid::Approved {
         let (status, v) = window_end(&said, &ask, &l);
@@ -1576,6 +1610,12 @@ pub async fn rollbacks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::owner_ok::{Asked, State};
+    use aib_store::flow::{
+        Filer, NewCheck, NewItem, NewProject, NewTicket, Request, StepRow, StepWrite, TicketExtra,
+        RULEBOOK_GENERAL,
+    };
+    use std::cell::{Cell, RefCell};
     use std::process::Command;
 
     const ITEM: &str = "dfi_00000000000000aa";
@@ -1673,6 +1713,12 @@ mod tests {
     fn task() -> Option<(Repo, String, String, String)> {
         let r = repo();
         if !git_new_enough(&r.base, &r.hooks) {
+            // aeb5c 6.2 L5: where the checks run, a git too old is a red, not a green that tested
+            // nothing
+            assert!(
+                std::env::var_os("CI").is_none(),
+                "reason: git_too_old_to_test"
+            );
             eprintln!("git older than 2.40: 退回 is not offered, nothing to test");
             return None;
         }
@@ -2062,7 +2108,7 @@ mod tests {
             rev: 1,
             tests: Vec::new(),
         };
-        let ask = rollback_ask("Kiwi", &item, &l, None, "page:00");
+        let ask = rollback_ask("Kiwi", &item, &l, None, 1, "page:00");
         assert_eq!(ask.operation, OP_ROLLBACK);
         let p: Value = serde_json::from_slice(&ask.params).expect("params");
         assert_eq!(p["list_sha256"], json!(l.sha256()));
@@ -2079,7 +2125,7 @@ mod tests {
             (status, v["code"].as_str()),
             (StatusCode::CONFLICT, Some("list_changed")),
         );
-        let undo = rollback_ask("Kiwi", &item, &l, Some("dfj_1"), "page:00");
+        let undo = rollback_ask("Kiwi", &item, &l, Some("dfj_1"), 2, "page:00");
         assert_eq!(undo.operation, OP_ROLLBACK_UNDO);
     }
 
@@ -2127,6 +2173,433 @@ mod tests {
                 "reason: the_folder_changed_another_way {word}"
             );
         }
+    }
+
+    // ---- the act itself, its window, lock and stop stood in (aeb5c 6.2 M2, R27) ----
+
+    const AT: &str = "2026-12-12T09:00:00.000Z";
+    const PROJECT: &str = "dfp_rb";
+    const WRITER: &str = "seat_w1";
+
+    /// The owner's window by hand: what was asked, and what the owner says of every ticket. A
+    /// ticket is good for the very ask it was made for, as owner_ok's is.
+    struct Window {
+        asked: RefCell<Vec<Vec<u8>>>,
+        says: RefCell<State>,
+    }
+
+    impl Window {
+        fn new() -> Window {
+            Window {
+                asked: RefCell::default(),
+                says: RefCell::new(State::Pending),
+            }
+        }
+
+        fn yes(&self) {
+            *self.says.borrow_mut() = State::Approved {
+                at: 0,
+                digest: String::new(),
+            };
+        }
+    }
+
+    impl OwnerWindow for Window {
+        fn ask(&self, ask: &Ask) -> Asked {
+            self.asked.borrow_mut().push(ask.params.clone());
+            Asked::Ticket(format!("{:032x}", self.asked.borrow().len()))
+        }
+
+        fn state(&self, _ticket: &str, _by: &str) -> State {
+            self.says.borrow().clone()
+        }
+
+        fn approved_for(&self, ticket: &str, ask: &Ask) -> bool {
+            let n = usize::from_str_radix(ticket, 16).unwrap_or(0);
+            let asked = self.asked.borrow();
+            n.checked_sub(1).and_then(|i| asked.get(i)) == Some(&ask.params)
+        }
+    }
+
+    /// Counts the times the sessions were stopped; `busy`: a program would not stop.
+    #[derive(Default)]
+    struct Stops {
+        n: Cell<usize>,
+        busy: Cell<bool>,
+    }
+
+    impl Stopper for Stops {
+        fn stop_in(&self, _: &Path) -> Result<Vec<String>, Halt> {
+            self.n.set(self.n.get() + 1);
+            if self.busy.get() {
+                return Err(Halt::Busy(vec!["vim".to_owned()]));
+            }
+            Ok(Vec::new())
+        }
+    }
+
+    /// A task accepted, its writer's copy off the author's repository `repo`.
+    struct Flow {
+        repo: Repo,
+        db: Arc<FlowDb>,
+        store: Store,
+        window: Window,
+        stops: Stops,
+        /// C: the author's head.
+        c: String,
+        n: Cell<usize>,
+    }
+
+    fn a_key(k: &str) -> ReqKey {
+        ReqKey {
+            who: "t".to_owned(),
+            req_key: k.to_owned(),
+            body_sha: k.to_owned(),
+            at: AT.to_owned(),
+        }
+    }
+
+    fn filed(db: &FlowDb, id: &str, kind: TicketKind, head: &str) {
+        let t = NewTicket {
+            id: id.to_owned(),
+            item: ITEM.to_owned(),
+            kind,
+            body: "{}".to_owned(),
+            at: AT.to_owned(),
+        };
+        let extra = TicketExtra {
+            check: Some(NewCheck {
+                head: Some(head.to_owned()),
+                about: None,
+                verdict: None,
+                checks: json!({ "writer": { "value": WRITER } }).to_string(),
+            }),
+            ..TicketExtra::default()
+        };
+        let w = db
+            .file_ticket_with(t, Filer::Person, extra, a_key(id), |_| None, |_| "x".into())
+            .expect("file");
+        assert!(matches!(w, Wrote::New(_)), "precondition: {id} filed");
+    }
+
+    fn writers_copy(store: &Store, d: &Path, base: &Path) {
+        let tree = d.join("copies").join("w1").join("tree");
+        std::fs::create_dir_all(&tree).expect("copy");
+        let named = json!({ "base": base.display().to_string(), "author": "seat_author" });
+        let beside = tree
+            .parent()
+            .expect("parent")
+            .join(crate::seat_worktree::BASE_FILE);
+        std::fs::write(beside, named.to_string()).expect("base file");
+        let seat = aib_store::Seat {
+            seat_id: WRITER.to_owned(),
+            name: WRITER.to_owned(),
+            state: "CREATED".to_owned(),
+            revision: 1,
+            created_at: AT.to_owned(),
+            updated_at: AT.to_owned(),
+        };
+        let meta = aib_store::SeatMeta {
+            seat_id: WRITER.to_owned(),
+            provider: "claude".to_owned(),
+            role: None,
+            cwd: tree.display().to_string(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: Some("aib000".to_owned()),
+            brain_route: None,
+            updated_at: AT.to_owned(),
+            mode: Some("work".to_owned()),
+            axis_id: None,
+            cabin: None,
+        };
+        let event = aib_store::NewEvent {
+            event_id: format!("ev_{WRITER}"),
+            aggregate_type: "seat".to_owned(),
+            aggregate_id: WRITER.to_owned(),
+            sequence: 1,
+            event_type: "seat.created".to_owned(),
+            correlation_id: None,
+            occurred_at: AT.to_owned(),
+            payload: json!({}),
+        };
+        let made = store.create_seat_with_meta(seat, meta, event, None, 201, json!({}));
+        assert!(made.is_ok(), "precondition: writer's seat");
+    }
+
+    fn flow() -> Option<Flow> {
+        let (repo, b, h, c) = task()?;
+        let d = repo.base.parent().expect("parent").to_path_buf();
+        let db = crate::dev_flow::open_at(&d.join(aib_store::flow::FLOW_FILE)).expect("flow");
+        let store = Store::open(&d.join("aibd.sqlite")).expect("store");
+        let p = NewProject {
+            id: PROJECT.to_owned(),
+            name: "Kiwi".to_owned(),
+            station: "draft".to_owned(),
+            budget_milli: None,
+            ruleset: RULEBOOK_GENERAL.to_owned(),
+            created_at: AT.to_owned(),
+        };
+        let req = Request {
+            who: "t".to_owned(),
+            req_key: "p".to_owned(),
+            body_sha: "p".to_owned(),
+            answer: "{}".to_owned(),
+            at: AT.to_owned(),
+        };
+        db.create_project(p, req).expect("project");
+        let it = NewItem {
+            id: ITEM.to_owned(),
+            project: PROJECT.to_owned(),
+            parent: None,
+            name: "改一個字".to_owned(),
+            how_to_test: "1. 看".to_owned(),
+            est_min: None,
+        };
+        let w = db
+            .add_item(it, a_key("item"), |_| None, |_| "x".into())
+            .expect("item");
+        assert!(matches!(w, Wrote::New(_)), "precondition: item");
+        filed(&db, "dft_claim", TicketKind::Claim, &b);
+        filed(&db, "dft_done", TicketKind::Done, &h);
+        let ok = NewTicket {
+            id: "dft_ok".to_owned(),
+            item: ITEM.to_owned(),
+            kind: TicketKind::Verdict,
+            body: json!({ "verdict": VERDICT_OK, "done_ticket": "dft_done" }).to_string(),
+            at: AT.to_owned(),
+        };
+        let w = db
+            .verdict(
+                ok,
+                "dft_done".to_owned(),
+                a_key("ok"),
+                |_| None,
+                |_| "x".into(),
+            )
+            .expect("verdict");
+        assert!(matches!(w, Wrote::New(_)), "precondition: accepted");
+        writers_copy(&store, &d, &repo.base);
+        Some(Flow {
+            repo,
+            db,
+            store,
+            window: Window::new(),
+            stops: Stops::default(),
+            c,
+            n: Cell::new(0),
+        })
+    }
+
+    impl Flow {
+        fn send_with(&self, body: &Value, before: &dyn Fn()) -> (StatusCode, Value) {
+            let n = self.n.get() + 1;
+            self.n.set(n);
+            let cx = RbCx {
+                on: true,
+                opened: Ok(self.db.clone()),
+                store: &self.store,
+                window: &self.window,
+                stopper: &self.stops,
+                hooks: self.repo.hooks.clone(),
+                state: self.repo.state.clone(),
+                before_apply: before,
+            };
+            let fresh = Fresh {
+                id: format!("dfj_{n}"),
+                now: AT.to_owned(),
+            };
+            match rollback_answer(&cx, "page", "page:00", body, fresh, false) {
+                Ok(v) => v,
+                Err(r) => (r.status, json!({ "code": r.code })),
+            }
+        }
+
+        fn send(&self, body: &Value) -> (StatusCode, Value) {
+            self.send_with(body, &|| {})
+        }
+
+        /// The list read, and the body that sends it on.
+        fn read_list(&self, k: &str) -> Value {
+            let (status, v) = self.send(&json!({
+                "type": ROLLBACK, "item": ITEM, "dry_run": true, "idem_key": format!("{k}-dry"),
+            }));
+            assert_eq!(status, StatusCode::OK, "precondition: list {v}");
+            json!({
+                "type": ROLLBACK, "item": ITEM, "list_sha256": v["list_sha256"],
+                "b": v["list"]["b"], "h": v["list"]["h"], "c": v["list"]["c"], "idem_key": k,
+            })
+        }
+
+        /// Sent without a ticket: the window is asked; the body with its ticket.
+        fn asked(&self, body: &Value) -> Value {
+            let (status, v) = self.send(body);
+            assert_eq!(status, StatusCode::ACCEPTED, "reason: window_not_asked {v}");
+            let mut again = body.clone();
+            again["ticket"] = v["ticket"].clone();
+            again
+        }
+
+        fn begun(&self) -> usize {
+            self.db.rollbacks_of(PROJECT).expect("read").len()
+        }
+
+        /// Nothing was rolled back: no row, no session stopped, the head where it was.
+        fn untouched(&self) -> bool {
+            self.begun() == 0 && self.stops.n.get() == 0 && self.repo.head() == self.c
+        }
+    }
+
+    // DFF-R19 (§2.2, R24; §2.8 6, aeb5c 6.2 M2) the act with no yes: the list read changes
+    // nothing; sent on, the window is asked and nothing runs; waiting, refused or out of time,
+    // nothing runs
+    #[test]
+    fn no_yes_of_the_owner_rolls_nothing_back() {
+        let Some(f) = flow() else {
+            return;
+        };
+        let with = f.asked(&f.read_list("k1"));
+        assert!(f.untouched(), "reason: ran_before_the_window");
+        let ends = [
+            (State::Pending, StatusCode::ACCEPTED),
+            (State::Refused(String::new()), StatusCode::FORBIDDEN),
+            (State::Expired, StatusCode::FORBIDDEN),
+        ];
+        for (says, want) in ends {
+            *f.window.says.borrow_mut() = says;
+            let (status, v) = f.send(&with);
+            assert_eq!(status, want, "{v}");
+            assert!(f.untouched(), "reason: ran_without_a_yes {v}");
+        }
+        assert_eq!(f.window.asked.borrow().len(), 1, "reason: asked_twice");
+    }
+
+    // DFF-R20 (§2.2, §2.8 7, aeb5c 6.2 M2) the folder moved since the list was read (or since
+    // the window was answered): 409 list_changed with the list now, nothing runs; before the
+    // window is asked at all when the body's own list is old
+    #[test]
+    fn a_list_that_changed_rolls_nothing_back() {
+        let Some(mut f) = flow() else {
+            return;
+        };
+        let with = f.asked(&f.read_list("k1"));
+        f.window.yes();
+        g(&f.repo.base, &["commit", "-q", "--allow-empty", "-m", "more"]);
+        f.c = f.repo.head();
+        let (status, v) = f.send(&with);
+        assert_eq!(
+            (status, v["code"].as_str()),
+            (StatusCode::CONFLICT, Some("list_changed")),
+            "reason: an_old_list_ran"
+        );
+        assert_eq!(
+            v["list"]["c"].as_str(),
+            Some(f.c.as_str()),
+            "reason: list_now_not_shown"
+        );
+        // the list now with the yes of the old one: the yes is not for it
+        let mut sly = f.read_list("k2");
+        sly["ticket"] = with["ticket"].clone();
+        let (status, v) = f.send(&sly);
+        assert_eq!(
+            (status, v["code"].as_str()),
+            (StatusCode::CONFLICT, Some("list_changed"))
+        );
+        assert!(f.untouched(), "reason: ran_on_another_lists_yes");
+    }
+
+    // DFF-R21 (§2.1-2.5, aeb5c 6.2 M1, M2) with the yes it runs once, from end to end: the
+    // sessions stopped, the folder at R, the end written, the lock gone; while it runs no step
+    // moves, no ticket is taken, no other rollback begins and nothing is merged into the folder;
+    // the same request sent again is answered again and runs nothing
+    #[test]
+    fn a_yes_rolls_back_once_and_holds_the_project_while_it_runs() {
+        let Some(f) = flow() else {
+            return;
+        };
+        let with = f.asked(&f.read_list("k1"));
+        f.window.yes();
+        let held = Cell::new(false);
+        let while_it_runs = || {
+            let step = StepWrite {
+                after: None,
+                step: StepRow {
+                    id: "dfs_1".to_owned(),
+                    item: ITEM.to_owned(),
+                    from_cell: "claim".to_owned(),
+                    to_cell: "code".to_owned(),
+                    ruleset: RULEBOOK_GENERAL.to_owned(),
+                    ruleset_version: 1,
+                    ticket: None,
+                    prompt: String::new(),
+                    at: AT.to_owned(),
+                },
+                close: Vec::new(),
+                open: Vec::new(),
+                lang: None,
+                backfill: None,
+                gate: None,
+            };
+            let moved = f.db.move_step(step).expect("move");
+            assert!(!moved, "reason: a_step_moved_meanwhile");
+            assert!(
+                crate::dev_flow_four::not_rolling_back(&f.db, ITEM).is_err(),
+                "reason: a_seat_named_meanwhile"
+            );
+            let merge = rolling_in(&f.db, &f.store, &f.repo.base).expect("read");
+            assert!(merge, "reason: merged_into_meanwhile");
+            let mut other = with.clone();
+            other["idem_key"] = json!("k-other");
+            let (status, v) = f.send(&other);
+            assert_eq!(
+                (status, v["code"].as_str()),
+                (StatusCode::CONFLICT, Some("rollback_running")),
+                "reason: two_at_once"
+            );
+            held.set(true);
+        };
+        let (status, v) = f.send_with(&with, &while_it_runs);
+        assert_eq!(status, StatusCode::OK, "reason: not_rolled_back {v}");
+        assert!(held.get(), "precondition: looked at while it ran");
+        assert_eq!(f.stops.n.get(), 1, "reason: sessions_not_stopped");
+        assert_eq!(v["made"].as_str(), Some(f.repo.head().as_str()));
+        assert_eq!(f.repo.read("a.txt").as_deref(), Some(&b"one\n"[..]));
+        assert!(f.db.rollback_running(PROJECT).expect("read").is_none());
+        assert!(!rolling_in(&f.db, &f.store, &f.repo.base).expect("read"));
+        let (status, again) = f.send(&with);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(again["made"], v["made"], "reason: another_answer");
+        assert_eq!((f.begun(), f.stops.n.get()), (1, 1), "reason: ran_twice");
+    }
+
+    // DFF-R22 (afb95 6.2 r2 N1) a run that stopped used its yes: the same ticket sent again
+    // under another key runs nothing, the window is asked anew
+    #[test]
+    fn a_run_that_stopped_used_its_yes() {
+        let Some(f) = flow() else {
+            return;
+        };
+        let with = f.asked(&f.read_list("k1"));
+        f.window.yes();
+        f.stops.busy.set(true);
+        let (status, v) = f.send(&with);
+        assert_eq!(
+            (status, v["code"].as_str()),
+            (StatusCode::CONFLICT, Some(Halt::Busy(Vec::new()).code()))
+        );
+        assert_eq!(f.begun(), 1);
+        f.stops.busy.set(false);
+        let mut again = with.clone();
+        again["idem_key"] = json!("k2");
+        let (status, _) = f.send(&again);
+        assert_eq!(status, StatusCode::CONFLICT, "reason: one_yes_ran_twice");
+        assert_eq!((f.begun(), f.stops.n.get()), (1, 1));
+        assert_eq!(f.repo.head(), f.c);
+        let anew = f.asked(&f.read_list("k3"));
+        let (status, v) = f.send(&anew);
+        assert_eq!(status, StatusCode::OK, "reason: cannot_try_again {v}");
     }
 
     // DFF-R18 (§2.6, afb95 N2) a name met twice (a link and a file named as its `.link`) stops

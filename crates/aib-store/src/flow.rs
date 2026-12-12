@@ -5886,8 +5886,13 @@ fn last_step_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> 
 }
 
 /// Write `w` in the caller's transaction: `false` when the item's last step is no longer
-/// `w.after` or a span to end no longer runs (the caller then drops the transaction).
+/// `w.after`, a span to end no longer runs, or a rollback of its project runs (6.2.2 §2.1; every
+/// step of every way in is written here, so none moves under it) (the caller then drops the
+/// transaction).
 fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
+    if rolling_back_in(tx, &w.step.item)? {
+        return Ok(false);
+    }
     if last_step_in(tx, &w.step.item)? != w.after {
         return Ok(false);
     }
@@ -10890,6 +10895,37 @@ fn running_rollback_in(c: &Connection, project: &str) -> rusqlite::Result<Option
     .optional()
 }
 
+/// A rollback of the item's project runs (an item not there: none).
+fn rolling_back_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM rollbacks r JOIN items i ON i.project = r.project
+                        WHERE i.id = ?1
+                          AND r.id NOT IN (SELECT rollback FROM rollback_ends))",
+        params![item],
+        |r| r.get(0),
+    )
+}
+
+/// `step` is written in the answer's own transaction (aeb5c 6.2 M3): `Some(false)`, it could not
+/// be (the caller drops the transaction); a task put aside stays where it is, as in
+/// [`FlowDb::move_step`].
+fn answer_moves_in(tx: &Transaction<'_>, step: Option<&StepWrite>) -> Result<Option<bool>> {
+    let Some(w) = step else {
+        return Ok(None);
+    };
+    if aside_in(tx, &w.step.item)? {
+        return Ok(None);
+    }
+    move_in(tx, w).map(Some)
+}
+
+/// An answer of 等你 as written, and whether the step its wait held moved with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answered {
+    pub row: WaitAnswerRow,
+    pub moved: bool,
+}
+
 impl FlowDb {
     // ---- FLOW 6.2.4: 等你, one list (做法 r2 §4) ----
 
@@ -10954,14 +10990,17 @@ impl FlowDb {
 
     /// The person's answer with the request, in one transaction: only the latest row of its key,
     /// not answered yet, with the words answered (`WaitChanged`, `WaitAnswered`, `WaitMissing`
-    /// else). An answer is a list's, never a window's (afb95 N1).
+    /// else). An answer is a list's, never a window's (afb95 N1). `step`, the step the wait held,
+    /// is written with it: both or neither (`StepMoved`, nothing kept: asked again it is read
+    /// again).
     pub fn answer_wait(
         &self,
         a: WaitAnswerRow,
+        step: Option<StepWrite>,
         key: ReqKey,
         keep: Keep,
         answer: impl FnOnce(&WaitAnswerRow) -> String + Send + 'static,
-    ) -> Result<Wrote<WaitAnswerRow>> {
+    ) -> Result<Wrote<Answered>> {
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if let Some(w) = replay(&tx, &key)? {
@@ -10970,21 +11009,36 @@ impl FlowDb {
             if let Err(why) = answer_wait_in(&tx, &a)? {
                 return refused(tx, &key, keep, why);
             }
+            let moved = match answer_moves_in(&tx, step.as_ref())? {
+                Some(false) => return Ok(Wrote::Refused(FlowRefused::StepMoved)),
+                Some(true) => true,
+                None => false,
+            };
             keep_in(&tx, &key, &answer(&a))?;
             tx.commit()?;
-            Ok(Wrote::New(a))
+            Ok(Wrote::New(Answered { row: a, moved }))
         })
     }
 
-    /// aibd's own answer (no request: a limit raised answers the waits it frees).
-    pub fn answer_wait_aibd(&self, a: WaitAnswerRow) -> Result<bool> {
+    /// aibd's own answer (no request: a limit raised answers the waits it frees), with the step
+    /// the wait held, both or neither: the wait is open still when the step could not be.
+    pub fn answer_wait_aibd(
+        &self,
+        a: WaitAnswerRow,
+        step: Option<StepWrite>,
+    ) -> Result<Option<Answered>> {
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if answer_wait_in(&tx, &a)?.is_err() {
-                return Ok(false);
+                return Ok(None);
             }
+            let moved = match answer_moves_in(&tx, step.as_ref())? {
+                Some(false) => return Ok(None),
+                Some(true) => true,
+                None => false,
+            };
             tx.commit()?;
-            Ok(true)
+            Ok(Some(Answered { row: a, moved }))
         })
     }
 
@@ -14945,7 +14999,7 @@ mod tests {
             .collect();
         assert_eq!(open, ["w2"], "reason: an_older_question_open");
         let answer = |a: WaitAnswerRow, k: &str| {
-            db.answer_wait(a, key(k, k), keep, |_| "x".into())
+            db.answer_wait(a, None, key(k, k), keep, |_| "x".into())
                 .expect("write")
         };
         assert_eq!(
@@ -14970,6 +15024,100 @@ mod tests {
             "reason: keep_not_remembered"
         );
         assert!(db.waits_of("p1").expect("waits").iter().all(|v| !v.open()));
+    }
+
+    /// `i1` moved from `from` to `to` after its step `after`.
+    fn a_move(id: &str, after: Option<&str>, from: &str, to: &str) -> StepWrite {
+        StepWrite {
+            after: after.map(Into::into),
+            step: step_row(id, from, to, None),
+            close: Vec::new(),
+            open: Vec::new(),
+            lang: None,
+            backfill: None,
+            gate: None,
+        }
+    }
+
+    // DFF-S7 (6.2.2 §2.1, aeb5c 6.2 M1) no step of the project moves while a rollback runs,
+    // whatever way in asked it: every step is written by `move_in`, which reads the lock in the
+    // step's own transaction; it moves once the rollback ended
+    #[test]
+    fn no_step_moves_while_a_rollback_runs() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let r = db.begin_rollback(a_rollback("r1", "p1")).expect("write");
+        assert!(r.is_ok(), "precondition: running");
+        let on = a_move("s1", None, "claim", "code");
+        assert!(
+            !db.move_step(on.clone()).expect("move"),
+            "reason: moved_under_a_rollback"
+        );
+        assert!(db.last_step("i1").expect("read").is_none());
+        assert!(db.end_rollback(an_end("e1", "r1")).expect("end"));
+        assert!(db.move_step(on).expect("move"), "reason: lock_left");
+        // every step is written in one place
+        let code = include_str!("flow.rs").replace("\r\n", "\n");
+        let code = code
+            .split("\n#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or_default();
+        let custom = include_str!("flow/custom.rs");
+        let into = ["INSERT INTO ", "steps (id, item"].concat();
+        assert_eq!(
+            code.matches(&into).count() + custom.matches(&into).count(),
+            1,
+            "reason: a_step_written_past_the_lock"
+        );
+    }
+
+    // DFF-S8 (6.2.4, aeb5c 6.2 M3) an answer and the step its wait held are one write: the step
+    // not written (its task moved, a rollback runs) leaves the wait open; both or neither
+    #[test]
+    fn an_answer_is_written_with_the_step_it_moves_or_not_at_all() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        assert!(db
+            .move_step(a_move("s1", None, "claim", "code"))
+            .expect("s1"));
+        db.put_wait(a_wait("w1", "small:i1", "a")).expect("put");
+        let say = |id: &str, w: StepWrite, k: &str| {
+            let a = an_answer(id, "w1", "a", SMALL_KEEP);
+            db.answer_wait(a, Some(w), key(k, k), keep, |_| "x".into())
+                .expect("write")
+        };
+        let open = || db.waits_of("p1").expect("waits").iter().any(|v| v.open());
+        let late = a_move("s2", Some("s0"), "code", "review_other");
+        assert_eq!(
+            say("a1", late, "k1"),
+            Wrote::Refused(FlowRefused::StepMoved)
+        );
+        assert!(open(), "reason: answered_without_its_step");
+        let r = db.begin_rollback(a_rollback("r1", "p1")).expect("write");
+        assert!(r.is_ok(), "precondition: running");
+        let on = a_move("s2", Some("s1"), "code", "review_other");
+        assert_eq!(
+            say("a2", on.clone(), "k2"),
+            Wrote::Refused(FlowRefused::StepMoved)
+        );
+        let aibd = an_answer("a3", "w1", "a", SMALL_KEEP);
+        let got = db.answer_wait_aibd(aibd, Some(on.clone())).expect("write");
+        assert!(got.is_none() && open(), "reason: answered_under_a_rollback");
+        assert!(db.end_rollback(an_end("e1", "r1")).expect("end"));
+        // the same request again after a refusal of the moment: not kept, so it is done now
+        match say("a2", on, "k2") {
+            Wrote::New(done) => assert!(done.moved, "reason: step_not_said"),
+            w => panic!("reason: refusal_kept {w:?}"),
+        }
+        assert!(!open());
+        let last = db.last_step("i1").expect("read").map(|s| s.id);
+        assert_eq!(
+            last.as_deref(),
+            Some("s2"),
+            "reason: answer_without_its_step"
+        );
     }
 
     fn usage(id: &str, milli: Option<i64>) -> UsageRow {

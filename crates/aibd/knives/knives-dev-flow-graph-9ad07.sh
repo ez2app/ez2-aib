@@ -95,7 +95,7 @@ kg '    if body.to_string().len() > LAYOUT_BODY_MAX {' \
    a_layout_sent_is_checked
 # DGR15 (DGR-A4, 18992 r1 L1) the act keeps a free layout unchecked
 kg '            layout_ok(&keys, &positions).map_err(|w| bad(w.code, w.message))?;' \
-   '            let _ = (&keys, &positions);' \
+   '            let _ = layout_ok(&keys, &positions);' \
    a_layout_sent_is_checked
 # DGR16 (DGR-S3, 18992 r1 L2) a layout for a version that is not the latest is kept
 ks '            if latest.version != l.version {' \
@@ -172,8 +172,8 @@ kj '      if (S.running && lit().length) startParticles();' \
    '      if (S.running && lit().length) kick();' \
    the_page_is_checked_without_a_browser
 # DGR33 (15i graph_fetch_while_dragging) can-connect asked on every move
-kj '    function dragMove(ev) { if (S.drag && S.drag.table) mark(keyAt(ev.target)); }' \
-   '    function dragMove(ev) { if (S.drag) o.canConnect(S.drag.from, S.drag.exit); if (S.drag && S.drag.table) mark(keyAt(ev.target)); }' \
+kj '      if (S.drag && S.drag.table) mark(keyAt(ev.target));' \
+   '      if (S.drag) o.canConnect(S.drag.from, S.drag.exit); if (S.drag && S.drag.table) mark(keyAt(ev.target));' \
    the_page_is_checked_without_a_browser
 # DGR34 (15i graph_words_not_text) words written as HTML
 kj $'    t.textContent = String(text);\n    parent.appendChild(t);' \
@@ -182,6 +182,20 @@ kj $'    t.textContent = String(text);\n    parent.appendChild(t);' \
 # DGR35 (15i graph_event_or_route_differs) the page listens for another event name
 kd "  const EV_GRAPH = 'dev_flow.graph.version_bumped';" \
    "  const EV_GRAPH = 'dev_flow.graph.bumped';" \
+   the_page_is_checked_without_a_browser
+
+# DGR36 (15i graph_drag_left_after_pointerup, aeb5c M1) let go outside the graph, the drag stays:
+# the next click on a cell saves a new version
+kj "    document.addEventListener('pointerup', dragDrop);" \
+   '    // not heard' \
+   the_page_is_checked_without_a_browser
+# DGR37 (15i graph_drag_left_after_release_outside_window, aeb5c M1) no button held is a drag still
+kj '      if (S.drag && ev.buttons === 0) { dragDrop(); return; }' \
+   '      if (false && ev.buttons === 0) { dragDrop(); return; }' \
+   the_page_is_checked_without_a_browser
+# DGR38 (15i graph_writes_the_done_exit, aeb5c L1) the done exit dragged is written in the rulebook
+kd "    if (exit !== 'fail') { rbSay(W.gr_ok_next); return; }" \
+   "    if (exit !== 'fail') c.exits = Object.assign({}, c.exits, { ok: to });" \
    the_page_is_checked_without_a_browser
 
 # DGR0 the control: a change to a comment only must leave every test of the graph green (R18)

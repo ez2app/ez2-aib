@@ -39,13 +39,13 @@ use crate::dev_flow_api::{
     refusal_of, replayed, said, with_request_id, wrote, Fresh, Said, ITEM_ID_PREFIX, RUN_PREFIX,
 };
 use crate::dev_flow_resource::Step;
-use crate::dev_flow_steps::Steps;
+use crate::dev_flow_steps::{After, Ready, Steps, Stop};
 use crate::dev_flow_tickets::Inspect;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
-    sha256_hex, usage_at_limit, usage_past_80, AssignRow, FlowDb, FlowRefused, FlowTable, ItemRow,
-    NewItem, ProjectRow, ReqKey, TicketKind, UsageAfter, UsageRow, WaitAnswerRow, WaitRow,
-    WaitView, Wrote, RULEBOOK_FAST, SMALL_GENERAL, SMALL_KEEP, USAGE_GO_ON, USAGE_RAISED,
+    sha256_hex, usage_at_limit, usage_past_80, Answered, AssignRow, FlowDb, FlowRefused, FlowTable,
+    ItemRow, NewItem, ProjectRow, ReqKey, StepWrite, TicketKind, UsageAfter, UsageRow,
+    WaitAnswerRow, WaitRow, WaitView, Wrote, RULEBOOK_FAST, SMALL_GENERAL, SMALL_KEEP, USAGE_GO_ON, USAGE_RAISED,
     WAIT_COUNCIL, WAIT_ROLLBACK, WAIT_SEEN, WAIT_SMALL_GROWN, WAIT_USAGE_80, WAIT_USAGE_LIMIT,
 };
 use aib_store::{Store, StoreError};
@@ -385,8 +385,8 @@ pub(crate) struct FourCx<'a> {
     pub(crate) on: bool,
     pub(crate) opened: Opened,
     pub(crate) store: &'a Store,
-    /// The step machine (a held step moves on through it); none: the answer is kept, the step
-    /// moves when it runs again.
+    /// The step machine (a held step moves on through it, in the answer's own transaction);
+    /// none: an answer that moves a step is 503 and nothing is written.
     pub(crate) steps: Option<Arc<Steps>>,
 }
 
@@ -455,15 +455,52 @@ fn moves_on(kind: &str, answer: &str) -> bool {
     )
 }
 
-/// The held step goes on through the step machine (not there: it waits for the next start).
-fn move_held(cx: &FourCx<'_>, w: &WaitRow) {
+fn step_not_read() -> Refused {
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "dev_flow_unavailable",
+        "the step this wait holds could not be made; nothing is answered, see the log",
+    )
+}
+
+/// The step the wait holds, for the answer's own transaction (aeb5c 6.2 M3: both are written or
+/// neither, so no answered wait leaves its task where it was); none: the wait holds none, or its
+/// task had moved. A step that cannot be read or made, or no step machine: nothing is answered
+/// (R25). `anew`: the task follows another rulebook now (轉一般流程).
+fn held_step(cx: &FourCx<'_>, w: &WaitRow, anew: bool) -> Result<Option<Ready>, Refused> {
+    if w.step_json.is_none() {
+        return Ok(None);
+    }
     let (Some(steps), Some(step)) = (&cx.steps, step_of(w)) else {
-        return;
+        tracing::warn!(wait = %w.id, "dev-flow: no step machine, or a held step does not read");
+        return Err(step_not_read());
     };
-    match steps.move_held(&step) {
-        Ok(true) => {}
-        Ok(false) => tracing::info!(item = %step.item, "dev-flow: the held step had moved"),
-        Err(e) => tracing::warn!(error = %e, "dev-flow: the held step not written"),
+    let ready = if anew {
+        steps.ready_held_anew(&step)
+    } else {
+        steps.ready_held(&step)
+    };
+    match ready {
+        Ok(Some(r)) => Ok(Some(r)),
+        Ok(None) => {
+            tracing::info!(item = %step.item, "dev-flow: the held step had moved");
+            Ok(None)
+        }
+        Err(Stop::Failed(r)) => Err(r),
+        Err(Stop::Flow(_) | Stop::Answer(..)) => Err(step_not_read()),
+    }
+}
+
+/// The two halves of a held step: what is written with the answer, and what follows it.
+fn halves(r: Option<Ready>) -> (Option<StepWrite>, Option<After>) {
+    r.map_or((None, None), |r| (Some(r.write), Some(r.after)))
+}
+
+/// An answer written: its event, and what its step's move makes happen when it moved.
+fn answered(cx: &FourCx<'_>, db: &FlowDb, got: &Answered, after: Option<After>) {
+    journal_new(db, cx.store, FlowTable::WaitAnswers, &got.row.id);
+    if let (true, Some(steps), Some(after)) = (got.moved, &cx.steps, after) {
+        steps.held_written(after);
     }
 }
 
@@ -633,14 +670,16 @@ fn wait_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         by: who.to_owned(),
         at: fresh.now,
     };
+    let (write, after) = if moves_on(&w.kind, &a.answer) {
+        halves(held_step(cx, &w, a.answer == SMALL_GENERAL)?)
+    } else {
+        (None, None)
+    };
     let got = db
-        .answer_wait(a, key, kept, answer_done)
+        .answer_wait(a, write, key, kept, answer_done)
         .map_err(read_failed)?;
-    if let Wrote::New(row) = &got {
-        journal_new(&db, cx.store, FlowTable::WaitAnswers, &row.id);
-        if moves_on(&w.kind, &row.answer) {
-            move_held(cx, &w);
-        }
+    if let Wrote::New(done) = &got {
+        answered(cx, &db, done, after);
     }
     if let Wrote::Refused(FlowRefused::WaitChanged) = &got {
         // 內容變了重問: the words now, to ask again with
@@ -655,7 +694,7 @@ fn wait_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         v["wait"] = latest.unwrap_or(Value::Null);
         return Ok(with_request_id(status, v));
     }
-    wrote(got, |a| json!({ "answer": answer_json(&a) }))
+    wrote(got, |a| json!({ "answer": answer_json(&a.row) }))
 }
 
 fn project_done(p: &ProjectRow) -> String {
@@ -683,10 +722,9 @@ fn free_held(cx: &FourCx<'_>, db: &FlowDb, p: &ProjectRow, now: &str) -> Result<
             by: AIBD_BY.to_owned(),
             at: now.to_owned(),
         };
-        let id = a.id.clone();
-        if db.answer_wait_aibd(a).map_err(read_failed)? {
-            journal_new(db, cx.store, FlowTable::WaitAnswers, &id);
-            move_held(cx, &v.wait);
+        let (write, after) = halves(held_step(cx, &v.wait, false)?);
+        if let Some(done) = db.answer_wait_aibd(a, write).map_err(read_failed)? {
+            answered(cx, db, &done, after);
         }
     }
     Ok(())
@@ -709,6 +747,17 @@ fn limit_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said 
         ));
     }
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    if let Some(first) = seen_before(&db, &key)? {
+        return first;
+    }
+    // 6.2.2 §2.1 (aeb5c 6.2 M1): a limit raised moves the steps it held, none while a rollback runs
+    if db
+        .rollback_running(&b.project)
+        .map_err(read_failed)?
+        .is_some()
+    {
+        return refused_as(FlowRefused::RollbackRunning);
+    }
     let w = db
         .set_budget(b.project, b.rev, b.budget_milli, key, kept, project_done)
         .map_err(read_failed)?;
@@ -828,7 +877,8 @@ pub async fn waits(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dev_flow_steps::{CODE, REVIEW};
+    use crate::dev_flow_steps::stand::{Notes, Repo};
+    use crate::dev_flow_steps::{CLAIM, CODE, REVIEW, REVIEW_PLAN};
     use crate::dev_flow_tickets::Ran;
     use crate::seat_worktree::{CannotCheck, FlowHead};
     use aib_store::flow::{NewProject, Request, RULEBOOK_GENERAL};
@@ -867,6 +917,7 @@ mod tests {
     struct Here {
         db: Arc<FlowDb>,
         store: Arc<Store>,
+        steps: Option<Arc<Steps>>,
         _dir: tempfile::TempDir,
     }
 
@@ -876,7 +927,7 @@ mod tests {
                 on: true,
                 opened: Ok(self.db.clone()),
                 store: &self.store,
-                steps: None,
+                steps: self.steps.clone(),
             }
         }
 
@@ -952,9 +1003,18 @@ mod tests {
             at: AT.to_owned(),
         };
         db.create_project(p, req).expect("project");
+        let steps = Steps::new(crate::dev_flow_steps::Parts {
+            db: db.clone(),
+            store: store.clone(),
+            keeper: None,
+            resource: None,
+            inspect: Arc::new(Repo::new()),
+            call: Arc::new(Notes::default()),
+        });
         Here {
             db,
             store,
+            steps: Some(steps),
             _dir: dir,
         }
     }
@@ -1139,6 +1199,157 @@ mod tests {
         );
     }
 
+    /// The cell `item` is in.
+    fn cell(h: &Here, item: &str) -> Option<String> {
+        h.db.last_step(item).expect("step").map(|s| s.to_cell)
+    }
+
+    /// `item` moved from `from` to `to` by the step machine.
+    fn walk(h: &Here, item: &str, from: &str, to: &str) {
+        let s = Step {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            ..step(item)
+        };
+        let steps = h.steps.as_ref().expect("steps");
+        assert!(steps.move_held(&s).expect("move"), "precondition: {to}");
+    }
+
+    fn rolling(h: &Here, item: &str, id: &str) {
+        let r = aib_store::flow::NewRollback {
+            id: id.to_owned(),
+            project: P.to_owned(),
+            item: item.to_owned(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: PAGE.to_owned(),
+            at: AT.to_owned(),
+        };
+        let row = h.db.begin_rollback(r).expect("begin");
+        assert!(row.is_ok(), "precondition: rollback running");
+    }
+
+    // DFF11 (§4, aeb5c 6.2 M3) the answer and the step it moves are one write: 照小事繼續 puts
+    // the task in its next cell; no step machine to make the step: 503 and the wait is open
+    // still, never an answered wait over a task left where it was
+    #[test]
+    fn an_answer_moves_its_task_or_is_not_written() {
+        let mut h = here();
+        let it = h.small("dfi_m1", None);
+        walk(&h, &it.id, CLAIM, CODE);
+        let w = held(&h, &it, 9, None).expect("held");
+        let steps = h.steps.take();
+        let (status, v) = answer(&h, &w, SMALL_KEEP, &w.content_sha256, "m1");
+        assert_eq!(
+            (status, v["code"].as_str()),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Some("dev_flow_unavailable")
+            )
+        );
+        assert_eq!(h.open().len(), 1, "reason: answered_without_its_step");
+        assert_eq!(cell(&h, &it.id).as_deref(), Some(CODE));
+        h.steps = steps;
+        let (status, _) = answer(&h, &w, SMALL_KEEP, &w.content_sha256, "m2");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            cell(&h, &it.id).as_deref(),
+            Some(REVIEW),
+            "reason: answered_task_left_there"
+        );
+        assert!(h.open().is_empty());
+        let moved = h.store.events_after(0, 1000).expect("events");
+        let moved = moved
+            .iter()
+            .filter(|e| e.event_type == "dev_flow.step.moved")
+            .count();
+        assert!(moved >= 2, "reason: the_step_not_told {moved}");
+    }
+
+    // DFF12 (6.2.2 §2.1, aeb5c 6.2 M1) while a rollback runs nothing of 等你 or the limit moves a
+    // task: the answer and the raised limit are 409 rollback_running, the waits open still; once
+    // it ends the raised limit answers and moves
+    #[test]
+    fn nothing_moves_a_held_task_while_a_rollback_runs() {
+        let h = here();
+        let it = h.plain("dfi_m2");
+        walk(&h, &it.id, CLAIM, CODE);
+        let set = |b: i64, k: &str| {
+            let rev = h.db.project(P).expect("read").expect("p").rev;
+            let body = json!({
+                "type": USAGE_LIMIT_SET, "project": P, "rev": rev, "budget_milli": b,
+                "idem_key": k,
+            });
+            h.act(&body, "dfo_set")
+        };
+        assert_eq!(set(10, "n1").0, StatusCode::OK);
+        record_usage(&h.db, &h.store, P, Some(&it.id), "claude", Some(10)).expect("usage");
+        let w = held(&h, &it, 0, None).expect("held at the limit");
+        rolling(&h, &it.id, "dfj_m2");
+        let (status, v) = answer(&h, &w, USAGE_GO_ON, &w.content_sha256, "n2");
+        assert_eq!(
+            (status, v["code"].as_str()),
+            (StatusCode::CONFLICT, Some("rollback_running"))
+        );
+        let (status, v) = set(1000, "n3");
+        assert_eq!(
+            (status, v["code"].as_str()),
+            (StatusCode::CONFLICT, Some("rollback_running")),
+            "reason: a_raised_limit_moves_under_a_rollback"
+        );
+        assert_eq!(cell(&h, &it.id).as_deref(), Some(CODE));
+        let end = aib_store::flow::RollbackEndRow {
+            id: "dfj_m2:end".to_owned(),
+            rollback: "dfj_m2".to_owned(),
+            result: aib_store::flow::ROLLBACK_STOPPED.to_owned(),
+            snapshot: None,
+            made: None,
+            reason: None,
+            at: AT.to_owned(),
+        };
+        assert!(h.db.end_rollback(end).expect("end"));
+        assert_eq!(set(1000, "n4").0, StatusCode::OK);
+        assert_eq!(
+            cell(&h, &it.id).as_deref(),
+            Some(REVIEW),
+            "reason: a_raised_limit_left_its_task"
+        );
+    }
+
+    // DFF13 (6.2.1, aeb5c 6.2 L4) 轉一般流程 on a claim the fast lane held goes to the next cell of
+    // 一般開發 (審做法), not to the one the fast lane named
+    #[test]
+    fn general_goes_to_its_own_next_cell() {
+        let h = here();
+        let it = h.small("dfi_m3", None);
+        let s = Step {
+            from: CLAIM.to_owned(),
+            to: CODE.to_owned(),
+            ..step(&it.id)
+        };
+        let w = hold_before_step(&h.db, &Lines(None), &it, &s, &seen(9), AT)
+            .expect("hold")
+            .expect("held");
+        let w = h.db.put_wait(w).expect("put").0;
+        let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
+        raw.execute(
+            "INSERT INTO rulebook_assigns (id, project, target, rulebook, by, at)
+             VALUES ('dfg_m3', ?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![P, it.id, RULEBOOK_GENERAL, PAGE, AT],
+        )
+        .expect("assign");
+        let (status, _) = answer(&h, &w, SMALL_GENERAL, &w.content_sha256, "g3");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            cell(&h, &it.id).as_deref(),
+            Some(REVIEW_PLAN),
+            "reason: the_fast_lanes_cell_kept"
+        );
+    }
+
     // DFF6 (§4 等太久不算同意) a wait has no time: asked long ago it is still open, nothing answers
     // it but the person, and this module arms no timer (R2, R13)
     #[test]
@@ -1254,6 +1465,14 @@ mod tests {
         let api = include_str!("dev_flow_api.rs");
         let asks = api.matches("crate::dev_flow_four::not_rolling_back(&db, &b.item)");
         assert_eq!(asks.count(), 2, "reason: merge_or_seat_while_rolling_back");
+        // aeb5c 6.2 M1: the page's other 合回 (a seat's copy) asks the folder, before it merges
+        let seats = include_str!("seats.rs");
+        let holds = seats.find("crate::dev_flow_rollback::holds_merge(&store, &at)");
+        let merges = seats.find("crate::seat_worktree::merge_back(&tree, &hooks,");
+        assert!(
+            holds.is_some() && holds < merges,
+            "reason: a_copy_merged_while_rolling_back"
+        );
     }
 
     // DFF8 (R16, R22, R24) the page: every act of the four and of 一鍵退回 sent from it, read

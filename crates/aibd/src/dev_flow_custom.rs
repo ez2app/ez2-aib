@@ -1257,6 +1257,7 @@ pub(crate) fn guard_ok_answer(
             .map(|m| m.and_then(|m| m.mode))
             .map_err(|_| ())
     };
+    crate::dev_flow_four::not_rolling_back(db, &b.item)?;
     powers_first(db, &b.item, &mode)?;
     let g = GuardPass {
         item: b.item,

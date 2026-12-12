@@ -1870,12 +1870,12 @@
     });
     RB.gview.show(RB.graph, false);
   }
-  // 拖好了:成功線在規章圖不能改(AIB 會說 no_branch_in_rulebook);失敗線 = 這一格的失敗退回到放開的那一格
+  // 拖好了:成功線在規章圖永遠是下一格,不寫進規章(aeb5c 2.3 L1:寫了,之後在中間插一格、刪一格就被拒);失敗線 = 這一格的失敗退回到放開的那一格
   function gConnect(from, exit, to) {
     const cells = strip(RB.v.cells), c = cells.find((x) => x.key === from);
     if (!c) return;
-    if (exit === 'fail') gFailTo(c, 'goto:' + to);
-    else c.exits = Object.assign({}, some(c.exits) ? c.exits : {}, { ok: to });
+    if (exit !== 'fail') { rbSay(W.gr_ok_next); return; }
+    gFailTo(c, 'goto:' + to);
     rbSave(cells, (b) => rbSay(fill(W.gr_connected, { n: b && b.version ? b.version.version : '' }), true));
   }
   function plusRow(i) {

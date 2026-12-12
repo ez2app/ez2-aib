@@ -6,10 +6,12 @@
 //! - **macOS**: `IOPSGetTimeRemainingEstimate` (IOKit `IOPowerSources.h`, public; through
 //!   `objc2-io-kit`'s checked binding): `kIOPSTimeRemainingUnlimited` (-2) is on a wall
 //!   socket, anything else on battery (-1 is on battery, the time still worked out).
-//!   `NSProcessInfo.isLowPowerModeEnabled` (Foundation, public, macOS 12+).
+//!   `NSProcessInfo.isLowPowerModeEnabled` (Foundation, public, macOS 12+;
+//!   unknown on an older one, where the method is not there to ask).
 //! - **Windows**: WinRT `Windows.System.Power.PowerManager` (public, Windows 10+):
 //!   `PowerSupplyStatus` `NotPresent` is on battery; `EnergySaverStatus` `On` is low power. A
-//!   call that fails is unknown (18992 r1 N2: unknown is never read as a wall socket). Not yet
+//!   call that fails is unknown (18992 r1 N2: kept as unknown, not as a wall socket; the page
+//!   runs its dots then and stops them when hidden, afb95 N1). Not yet
 //!   run on a Windows machine (`not_yet_windows_verified`).
 //! - **Linux** and elsewhere: unknown, both.
 //!
@@ -55,10 +57,19 @@ pub fn on_battery_of(left: f64) -> Option<bool> {
 #[cfg(target_os = "macos")]
 pub fn read() -> PowerState {
     let left = objc2_io_kit::IOPSGetTimeRemainingEstimate();
-    let low = objc2_foundation::NSProcessInfo::processInfo().isLowPowerModeEnabled();
+    let system = objc2_foundation::NSProcessInfo::processInfo();
+    // aeb5c 2.3 L5, afb95 N2: the method is macOS 12's; asked of an older one it stops the process
+    let since = objc2_foundation::NSOperatingSystemVersion {
+        majorVersion: 12,
+        minorVersion: 0,
+        patchVersion: 0,
+    };
+    let low = system
+        .isOperatingSystemAtLeastVersion(since)
+        .then(|| system.isLowPowerModeEnabled());
     PowerState {
         on_battery: on_battery_of(left),
-        low_power: Some(low),
+        low_power: low,
     }
 }
 

@@ -151,7 +151,12 @@
       if (S.drag && S.drag.from === from && S.drag.exit === exit) { S.drag.table = t && Array.isArray(t.cells) ? t.cells : []; mark(''); }
     }
     // 拖的過程:不發請求,照表亮
-    function dragMove(ev) { if (S.drag && S.drag.table) mark(keyAt(ev.target)); }
+    function dragMove(ev) {
+      if (S.drag && ev.buttons === 0) { dragDrop(); return; } // 在視窗外放開了:沒有按著就不算拖
+      if (S.drag && S.drag.table) mark(keyAt(ev.target));
+    }
+    // 不接了:圖外放開、被系統打斷、Esc(aeb5c 2.3 M1:以前留著,之後點一格就存成新的一版)
+    function dragDrop() { if (!S.drag) return; S.drag = null; mark(''); if (o.onSay) o.onSay(''); }
     function dragEnd(ev) {
       const D = S.drag;
       S.drag = null;
@@ -163,7 +168,11 @@
     }
     root.addEventListener('pointermove', dragMove);
     root.addEventListener('pointerup', dragEnd);
-    root.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.drag) { S.drag = null; mark(''); if (o.onSay) o.onSay(''); } });
+    // 圖裡放開先走 root 的 dragEnd;走到這裡還在拖 = 放開的地方不在圖裡
+    document.addEventListener('pointerup', dragDrop);
+    document.addEventListener('pointercancel', dragDrop);
+    document.addEventListener('keydown', onEsc);
+    function onEsc(ev) { if (ev.key === 'Escape') dragDrop(); }
 
     function drawEdge(e) {
       const pts = Array.isArray(e.points) ? e.points.filter((p) => Array.isArray(p) && p.length === 2) : [];
@@ -231,7 +240,7 @@
       },
       zoom(z) { S.zoom = Number(z) > 0 ? Number(z) : 1; draw(); kick(); },
       kick,
-      destroy() { stop(); document.removeEventListener('visibilitychange', onVis); if (root.parentNode) root.parentNode.removeChild(root); },
+      destroy() { stop(); S.drag = null; document.removeEventListener('visibilitychange', onVis); document.removeEventListener('pointerup', dragDrop); document.removeEventListener('pointercancel', dragDrop); document.removeEventListener('keydown', onEsc); if (root.parentNode) root.parentNode.removeChild(root); },
     };
   }
   globalThis.AibGraph = { create, FPS_MAX, LINES_MAX, ZOOM_MIN, W_ALL };

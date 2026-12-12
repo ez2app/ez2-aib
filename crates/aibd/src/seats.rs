@@ -1487,6 +1487,25 @@ pub async fn merge_back_expect(st: AppState, seat_id: String, expect: Option<Str
     }
     let hooks = seat_git_hooks(st.sessions.private_dir());
     let tree = std::path::PathBuf::from(&meta.cwd);
+    // AI Dev Flow 6.2.2 §2.1 (aeb5c 6.2 M1): 一鍵退回 works in the folder this merges into
+    let (store, at) = (st.store.clone(), tree.clone());
+    let rolling =
+        tokio::task::spawn_blocking(move || crate::dev_flow_rollback::holds_merge(&store, &at));
+    match rolling.await {
+        Ok(Ok(false)) => {}
+        Ok(Ok(true)) => {
+            return conflict(
+                "rollback_running",
+                "a rollback runs in the folder it merges into; merge back when it ends",
+                serde_json::json!({}),
+            )
+        }
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "merge back refused: the rollbacks not read");
+            return internal();
+        }
+        Err(_) => return internal(),
+    }
     let done = tokio::task::spawn_blocking(move || {
         let expect = expect.as_deref();
         crate::seat_worktree::merge_back(&tree, &hooks, "aibd 合回", "aibd@aibd.invalid", expect)

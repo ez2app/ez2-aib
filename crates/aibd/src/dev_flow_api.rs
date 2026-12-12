@@ -2530,6 +2530,8 @@ fn accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> Said
         return Err(idem_conflict());
     }
     let item = item_of(&db, &b.item)?;
+    // 6.2.2 §2.1 (aeb5c 6.2 M1): 對 and 不對 move the task; neither while a rollback runs
+    crate::dev_flow_four::not_rolling_back(&db, &item.id)?;
     let Some(done) = db.latest_done(&item.id).map_err(read_failed)? else {
         let (status, v) = refusal_of(&FlowRefused::NoDoneTicket);
         return Ok(with_request_id(status, v));
@@ -6741,6 +6743,58 @@ mod tests {
         );
         assert_eq!(code(&none), unavailable);
         assert_eq!(h.tickets(&one), 2);
+    }
+
+    /// FLOW 6.2.2 §2.1 (aeb5c 6.2 M1, M2): while a rollback of the project runs, every way in that
+    /// moves a task, names a seat or merges is 409 `rollback_running` and writes nothing; the
+    /// same requests are taken once it ended.
+    #[test]
+    fn a_running_rollback_is_asked_by_every_way_in() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        let other = h.another("Plum Crate", &[C], &[B]);
+        let roll = aib_store::flow::NewRollback {
+            id: "dfj_1".to_owned(),
+            project: h.db.item(&item).expect("read").expect("item").project,
+            item: item.clone(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: PAGE.to_owned(),
+            at: AT.to_owned(),
+        };
+        assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
+        let (tickets, cell) = (h.tickets(&item), h.cell(&item));
+        let running = (StatusCode::CONFLICT, "rollback_running".to_owned());
+        let ways = [
+            ("review", h.seat(B, &file(&item, "review", "fine", "r1"))),
+            ("claim", h.seat(C, &file(&other, "claim", "mine", "r2"))),
+            ("ok", h.page(&accept(&item, VERDICT_OK, "r3"))),
+            ("not_ok", h.page(&accept(&item, VERDICT_NOT_OK, "r4"))),
+            ("seat", h.page(&assign(&other, "write", D, "r5"))),
+        ];
+        for (way, got) in &ways {
+            assert_eq!(code(got), running, "reason: not_held {way}");
+        }
+        assert_eq!(h.tickets(&item), tickets, "reason: written_meanwhile");
+        assert_eq!(h.cell(&item), cell, "reason: moved_meanwhile");
+        assert!(h.cell(&other).is_none());
+        let end = aib_store::flow::RollbackEndRow {
+            id: "dfj_1:end".to_owned(),
+            rollback: "dfj_1".to_owned(),
+            result: aib_store::flow::ROLLBACK_STOPPED.to_owned(),
+            snapshot: None,
+            made: None,
+            reason: None,
+            at: AT.to_owned(),
+        };
+        assert!(h.db.end_rollback(end).expect("end"));
+        ok(h.seat(B, &file(&item, "review", "fine", "r1")));
+        ok(h.seat(C, &file(&other, "claim", "mine", "r2")));
     }
 
     /// §7 3, 4, 12: the done lists the files its work brings, 範圍外 the ones the claim did not

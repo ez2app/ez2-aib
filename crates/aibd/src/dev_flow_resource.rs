@@ -209,7 +209,7 @@ pub enum Looked {
     NotHeld,
     /// Room again: the held step went on.
     Resumed,
-    /// Still short: nothing written.
+    /// Still short, or a rollback of its project runs (6.2.2 §2.1): nothing written.
     Short(Room),
     /// It waited 24 hours: turned to 等你按, the person asked.
     Asked(Room),
@@ -530,6 +530,10 @@ impl Resource {
     fn look_at(self: &Arc<Self>, m: &ResourceMark, now: i64) -> Result<Looked, ResourceError> {
         let need = self.db.need_of(&m.item)?.unwrap_or(m.need);
         let room = self.room(as_u64(need));
+        // 6.2.2 §2.1 (aeb5c 6.2 M1): no step moves under a rollback; the next look sees its end
+        if self.rolling_back(&m.item)? {
+            return Ok(Looked::Short(room));
+        }
         if room.enough() {
             return self.resume(m, room, now);
         }
@@ -537,6 +541,14 @@ impl Resource {
             return self.expire(m, room, now);
         }
         Ok(Looked::Short(room))
+    }
+
+    /// A rollback of the item's project runs.
+    fn rolling_back(&self, item: &str) -> Result<bool, ResourceError> {
+        let Some(it) = self.db.item(item)? else {
+            return Ok(false);
+        };
+        Ok(self.db.rollback_running(&it.project)?.is_some())
     }
 
     /// Room again: a `resumed` mark, the wait span ends and the held step goes on through the
@@ -1128,6 +1140,50 @@ mod tests {
             need: need_gb * GB,
             free: free_gb.map(|f| f * GB),
         }
+    }
+
+    // DFF-R23 (6.2.2 §2.1, aeb5c 6.2 M1) room again while a rollback of its project runs: the
+    // task waits on, no mark written and no step moved; the look after its end lets it go
+    #[test]
+    fn room_again_under_a_rollback_moves_nothing() {
+        let h = here();
+        let r = h.resource(false);
+        h.held(&r, "dfi_a");
+        let before = h.marks();
+        *lock(&h.hands.free) = Some(20 * GB);
+        let roll = aib_store::flow::NewRollback {
+            id: "dfj_1".to_owned(),
+            project: "dfp_1".to_owned(),
+            item: "dfi_b".to_owned(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: PAGE.to_owned(),
+            at: AT.to_owned(),
+        };
+        assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
+        let looked = r.recheck("dfi_a").expect("look");
+        assert!(
+            matches!(looked, Looked::Short(_)),
+            "reason: resumed_under_a_rollback"
+        );
+        assert_eq!(h.marks(), before);
+        assert_eq!(h.moves.n.load(Ordering::SeqCst), 0);
+        let end = aib_store::flow::RollbackEndRow {
+            id: "dfj_1:end".to_owned(),
+            rollback: "dfj_1".to_owned(),
+            result: aib_store::flow::ROLLBACK_STOPPED.to_owned(),
+            snapshot: None,
+            made: None,
+            reason: None,
+            at: AT.to_owned(),
+        };
+        assert!(h.db.end_rollback(end).expect("end"));
+        let looked = r.recheck("dfi_a").expect("look");
+        assert!(matches!(looked, Looked::Resumed), "reason: left_waiting");
+        assert_eq!(h.moves.n.load(Ordering::SeqCst), 1);
     }
 
     /// End the thread: the plugin off for it, a kick, joined.

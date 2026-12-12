@@ -2007,18 +2007,70 @@ impl Steps {
         calls: bool,
         backfill: Option<&str>,
     ) -> aib_store::Result<bool> {
-        let Some(item) = self.db.item(&step.item)? else {
-            return Ok(false);
+        let ready = match self.ready_move(step, backfill) {
+            Ok(Some(r)) => r,
+            Ok(None) => return Ok(false),
+            Err(Stop::Failed(r)) => {
+                tracing::warn!(item = %step.item, code = r.code, "dev-flow: a step not made");
+                return Ok(false);
+            }
+            Err(Stop::Flow(_) | Stop::Answer(..)) => return Ok(false),
         };
-        let snap = self.db.snapshot()?;
-        let w = where_in(&self.db, &snap, &item.id)?;
+        if !self.db.move_step(ready.write)? {
+            return Ok(false);
+        }
+        self.written(ready.after, calls);
+        Ok(true)
+    }
+
+    /// The step a wait of 等你 held, for the answer's own transaction (aeb5c 6.2 M3: an answer
+    /// written without its step left the task there for good); none: the task had moved.
+    pub(crate) fn ready_held(&self, step: &Step) -> Result<Option<Ready>, Stop> {
+        self.ready_move(step, None)
+    }
+
+    /// [`Steps::ready_held`] once the task follows another rulebook (轉一般流程, aeb5c 6.2 L4): a
+    /// claim held by the fast lane goes to the next cell of the rulebook it follows now (its 審做法
+    /// when that has one due), not to the one the fast lane named; a hand-in's step as it was.
+    pub(crate) fn ready_held_anew(&self, step: &Step) -> Result<Option<Ready>, Stop> {
+        let snap = rd(self.db.snapshot())?;
+        let Some(item) = rd(self.db.item(&step.item))? else {
+            return Ok(None);
+        };
+        let w = rd(where_in(&self.db, &snap, &item.id))?;
+        let planned = w.key.is_none() || w.kind.as_deref() == Some(PLAN);
+        if !planned {
+            return self.ready_move(step, None);
+        }
+        let next = rd(self.next_of(&snap, &item, &w, &step.from, Way::default()))?;
+        let step = Step {
+            to: next.key,
+            ..step.clone()
+        };
+        self.ready_move(&step, next.backfill.as_deref())
+    }
+
+    /// The held step is written with its answer ([`Steps::ready_held`]): its event, its spans'
+    /// marks and its calls.
+    pub(crate) fn held_written(&self, after: After) {
+        self.written(after, true);
+    }
+
+    /// `step` with its spans, not written: none when the task's last step no longer puts it in
+    /// `step.from`.
+    fn ready_move(&self, step: &Step, backfill: Option<&str>) -> Result<Option<Ready>, Stop> {
+        let Some(item) = rd(self.db.item(&step.item))? else {
+            return Ok(None);
+        };
+        let snap = rd(self.db.snapshot())?;
+        let w = rd(where_in(&self.db, &snap, &item.id))?;
         let still = if step.from == CLAIM {
             w.key.is_none()
         } else {
             w.key.as_deref() == Some(step.from.as_str())
         };
         if !still {
-            return Ok(false);
+            return Ok(None);
         }
         let seat = step.who.strip_prefix("seat:").unwrap_or(&step.who);
         let next = Next {
@@ -2028,11 +2080,10 @@ impl Steps {
         };
         let from_kind = w.kind.clone().unwrap_or_else(|| step.from.clone());
         let m = Move::to_next(&step.from, &from_kind, next, seat);
-        let ticket = self.db.tickets_of(&item.id)?.last().map(|t| t.id.clone());
+        let tickets = rd(self.db.tickets_of(&item.id))?;
+        let ticket = tickets.last().map(|t| t.id.clone());
         let now = crate::sessions::now_rfc3339();
-        let Ok((row, lang)) = self.step_row(&item, &m, ticket.as_deref(), &now) else {
-            return Ok(false);
-        };
+        let (row, lang) = self.step_row(&item, &m, ticket.as_deref(), &now)?;
         // no seat to work it (a 不對 with no writer named): the move, and no span begins
         let planned = if seat.is_empty() {
             None
@@ -2043,7 +2094,7 @@ impl Steps {
             Some(p) => (p.close.clone(), p.open.clone()),
             None => (Vec::new(), Vec::new()),
         };
-        let w = StepWrite {
+        let write = StepWrite {
             after: w.last,
             step: row.clone(),
             close,
@@ -2052,9 +2103,6 @@ impl Steps {
             backfill: m.backfill.clone(),
             gate: None,
         };
-        if !self.db.move_step(w)? {
-            return Ok(false);
-        }
         let after = After {
             step: Some(row),
             planned,
@@ -2063,9 +2111,14 @@ impl Steps {
             seat: (!seat.is_empty()).then(|| seat.to_owned()),
             wait: None,
         };
-        self.written(after, calls);
-        Ok(true)
+        Ok(Some(Ready { write, after }))
     }
+}
+
+/// A step ready to be written, and what is said once it is.
+pub(crate) struct Ready {
+    pub(crate) write: StepWrite,
+    pub(crate) after: After,
 }
 
 impl Mover for Steps {

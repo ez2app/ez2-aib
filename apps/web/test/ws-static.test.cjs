@@ -8760,6 +8760,7 @@ const shortcutChecks = (async () => {
   const dm = js.slice(js.indexOf('    function dragMove('), js.indexOf('    function dragEnd(')), mk2 = js.slice(js.indexOf('    function mark('), js.indexOf('    // 按下出口點'));
   ok(dm.length > 0 && mk2.length > 0 && !/canConnect|call\(|fetch/.test(dm + mk2) && (js.match(/o\.canConnect\(/g) || []).length === 1 && js.includes("root.addEventListener('pointermove', dragMove);"), 'reason: graph_fetch_while_dragging');
   ok(df.includes("const EV_GRAPH = 'dev_flow.graph.version_bumped';") && read('crates/aib-core/src/flowrec.rs').includes('GRAPH_VERSION_BUMPED: &str = "dev_flow.graph.version_bumped";') && df.includes("/graph/can-connect?from="), 'reason: graph_event_or_route_differs');
+  ok(df.includes("if (exit !== 'fail') { rbSay(W.gr_ok_next); return; }") && !df.includes('{ ok: to }'), 'reason: graph_writes_the_done_exit'); // aeb5c 2.3 L1
   const langs = ['zh-TW', 'en', 'ja', 'ko'], g = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json'));
   const wOf = (src) => { const bx = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } }; vm.createContext(bx); vm.runInContext((src.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', bx); return bx.W_ALL || {}; };
   const L = wOf(js), keys = Object.keys(L['zh-TW'] || {}).sort().join();
@@ -8776,10 +8777,11 @@ const shortcutChecks = (async () => {
   let reduce = false, paints = 0;
   const node = () => { const x = { kids: [], attrs: {}, parentNode: null, _t: '' };
     Object.assign(x, { setAttribute(k, v) { if (k === 'cx') paints++; this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, appendChild(c) { this.kids.push(c); c.parentNode = this; return c; },
-      removeChild(c) { this.kids = this.kids.filter((y) => y !== c); c.parentNode = null; }, addEventListener() {}, querySelectorAll() { return []; } });
+      removeChild(c) { this.kids = this.kids.filter((y) => y !== c); c.parentNode = null; }, on: {}, addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); }, querySelectorAll() { return []; } });
     Object.defineProperty(x, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } }); return x; };
+  const DOC = [];
   const gx = {
-    document: { hidden: false, createElementNS: () => node(), addEventListener: (t, f) => { if (t === 'visibilitychange') VIS.push(f); }, removeEventListener: (t, f) => { const i = VIS.indexOf(f); if (i >= 0) VIS.splice(i, 1); } },
+    document: { hidden: false, createElementNS: () => node(), addEventListener: (t, f) => { if (t === 'visibilitychange') VIS.push(f); else DOC.push([t, f]); }, removeEventListener: (t, f) => { const i = VIS.indexOf(f); if (i >= 0) VIS.splice(i, 1); const j = DOC.findIndex((x) => x[0] === t && x[1] === f); if (j >= 0) DOC.splice(j, 1); } },
     requestAnimationFrame: (f) => { RAF.asked++; const id = RAF.next++; RAF.live.set(id, f); return id; },
     cancelAnimationFrame: (id) => { RAF.live.delete(id); },
     matchMedia: () => ({ matches: reduce }),
@@ -8826,6 +8828,22 @@ const shortcutChecks = (async () => {
     // 沒在跑的圖不問電源
     b.destroy(); const c = G.create(node(), { lang: 'zh-TW', power }); c.show(data(true), false); await gtick();
     ok(pw === 3 && RAF.live.size === 0, 'reason: graph_power_asked_when_idle'); c.destroy();
+    // aeb5c 2.3 M1:從出口拖到圖外放開(或被打斷、按 Esc)就不拖了,之後點一格不接、不存;圖裡放開照樣接
+    const host = node(), joined = [];
+    const e = G.create(host, { lang: 'zh-TW', editable: true, canConnect: async () => ({ cells: [{ key: 'b', ok: true }] }), onConnect: (f, x, k) => joined.push([f, x, k].join()) });
+    e.show(data(false), false);
+    const root = host.kids[0], cellG = (k) => root.kids.find((x) => x.attrs['data-key'] === k), hit = (l, t, ev) => { for (const f of l[t] || []) f(ev); };
+    const press = async () => { hit(cellG('a').kids.find((x) => x.attrs.class === 'aibg-exit fail').on, 'pointerdown', {}); await gtick(); };
+    const docs = (t, ev) => { for (const [k, f] of DOC.slice()) if (k === t) f(ev); };
+    for (const [t, ev] of [['pointerup', {}], ['pointercancel', {}], ['keydown', { key: 'Escape' }]]) {
+      await press(); docs(t, ev); hit(root.on, 'pointerup', { target: cellG('b') });
+      ok(joined.length === 0, 'reason: graph_drag_left_after_' + t);
+    }
+    await press(); hit(root.on, 'pointermove', { target: root, buttons: 0 }); hit(root.on, 'pointerup', { target: cellG('b') });
+    ok(joined.length === 0, 'reason: graph_drag_left_after_release_outside_window');
+    await press(); hit(root.on, 'pointerup', { target: cellG('b') }); docs('pointerup', {});
+    ok(joined.join() === 'a,fail,b', 'reason: graph_drag_does_not_connect ' + joined.join());
+    e.destroy(); ok(DOC.length === 0, 'reason: graph_document_listener_left');
   })());
 }
 // 15j. 乙段 2.5 遇事不決(dev-flow-council.js,做法 r3;R2、R15、R16、R22、R23、R24、R25):AI 的回答、結論只走 textContent;
