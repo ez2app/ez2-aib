@@ -12,8 +12,8 @@ cd "$(git rev-parse --show-toplevel)"
 ez() { python3 -I scripts/knife.py "crates/aibd/src/$1" "$2" "$3" --expect-fail "$4" \
   -- cargo test -p aibd --locked $5 "$4"; }
 # EZ1 a certificate for another machine's key is taken
-ez ez2_host.rs '    if key_of(this_public) != Some(c.key) {' \
-  '    if key_of(this_public).is_none() { // knife' \
+ez ez2_host.rs '            if keys.shared.as_deref().and_then(key_of) != Some(c.key) {' \
+  '            if keys.shared.as_deref().and_then(key_of).is_none() { // knife' \
   ez2_host::tests::only_this_machines_unexpired_new_code_is_taken --lib
 # EZ2 an expired certificate is taken
 ez ez2_host.rs '    if c.valid_before <= now {' \

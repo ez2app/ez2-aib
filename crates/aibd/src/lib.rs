@@ -173,6 +173,7 @@ pub mod revive;
 pub mod runinfo;
 pub mod runtime;
 pub mod screen_capture;
+pub mod sealed_key;
 pub mod search;
 pub mod seat_carry;
 pub mod seat_clear;

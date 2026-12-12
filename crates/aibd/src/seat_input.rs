@@ -1505,7 +1505,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
-                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st).await,
+                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st, body, by).await,
                 crate::ez2_host::ADD => crate::ez2_host::add(st, body, by).await,
                 crate::ez2_host::LIST => crate::ez2_host::list(st).await,
                 crate::ez2_host::RUN => crate::ez2_host::run(st, body).await,
