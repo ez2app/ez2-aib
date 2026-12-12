@@ -217,6 +217,47 @@ fn a_claims_head_that_is_gone_is_said() {
     assert_eq!(code(&h.seat(B, &ask)).1, "no_claim_head");
 }
 
+// RDF11 (aeb5c 69d83763a L3) what the two ends are is said: the work rewritten since the claim, a
+// commit that is a merge, more than one commit to count from
+#[test]
+fn what_the_ends_of_a_list_are_is_said() {
+    let h = here();
+    let f = Folder::new(&h);
+    let root = f.put(&[("r.rs", "r\n")]);
+    let a = f.put(&[("a.rs", "a\n")]);
+    f.g(&["checkout", "-q", "-b", "other", &root]);
+    let b = f.put(&[("b.rs", "b\n")]);
+    f.g(&["merge", "-q", "--no-ff", "-m", "m", &a]);
+    let theirs = f.g(&["rev-parse", "HEAD"]);
+    f.g(&["checkout", "-q", "main"]);
+    f.g(&["merge", "-q", "--no-ff", "-m", "m", &b]);
+    let merge = f.g(&["rev-parse", "HEAD"]);
+    let work = f.put(&[("c.rs", "c\n")]);
+    f.g(&["reset", "-q", "--hard", &theirs]);
+    let item = h.item(&[A], &[B]);
+    h.repo.commit(&theirs);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    let seat = Some(A.to_owned());
+    let commit = merge.clone();
+    *h.repo.early.lock().expect("early") = vec![Early { commit, seat }];
+    h.repo.commit(&work);
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    f.keep(&h.done(&item), &work);
+    let ask = |more: Value| {
+        let mut v = json!({ "type": REVIEW_DIFF, "item": item });
+        let more = more.as_object().expect("object").clone();
+        v.as_object_mut().expect("object").extend(more);
+        ok(h.seat(B, &v))
+    };
+    assert_eq!(ask(json!({}))["rewritten"], true, "reason: not_said");
+    let one = ask(json!({ "of": "commit", "n": 1 }));
+    assert_eq!(one["merge"], true, "reason: merge_not_said");
+    assert_eq!((names(&one), &one["base"]), (vec!["b.rs"], &json!(a)));
+    let all = ask(json!({ "of": "all" }));
+    let bases = all["several_bases"].as_array().expect("several").len();
+    assert_eq!(bases, 2, "reason: one_base_said");
+}
+
 // RDF4 the head is the one kept for the latest done; a file is of the list it was chosen in
 #[test]
 fn a_moved_ref_or_list_gives_nothing() {

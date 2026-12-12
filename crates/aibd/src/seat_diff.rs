@@ -553,9 +553,9 @@ fn said_in(c: char) -> usize {
 /// The `n`th (from 1) part of `text`, each of `most` bytes of JSON at most and ended at a line's
 /// end where there is one; none: there is no such part. An empty text has one.
 pub(crate) fn part(text: &str, n: usize, most: usize) -> Option<Part<'_>> {
-    let (mut from, mut of, mut got) = (0, 0, None);
+    let (mut from, mut of, mut got) = (0usize, 0usize, None);
     loop {
-        let (mut to, mut line, mut used) = (text.len(), None, 0);
+        let (mut to, mut line, mut used) = (text.len(), None, 0usize);
         for (i, c) in text[from..].char_indices() {
             used += said_in(c);
             if used > most && i > 0 {
@@ -808,6 +808,19 @@ mod tests {
             let want = format!("⟨U+{:04X}⟩", u32::from(c));
             assert_eq!(got, (want, 1), "reason: unseen_given");
         }
+        // a link is the words of where it leads, never what is there
+        let h = Here::new();
+        h.put(&[("a.txt", b"one\n"), ("to", b"a.txt")]);
+        let id = h.g(&["rev-parse", "HEAD:to"]);
+        let at = format!("{LINK},{id},l");
+        h.g(&["update-index", "--add", "--cacheinfo", &at]);
+        h.g(&["commit", "-qm", "l"]);
+        let r = h.reads();
+        let tree = r.whole_tree("HEAD").expect("tree").all;
+        let link = tree.iter().find(|f| f.name == "l").expect("a link");
+        assert_eq!(link.kind().as_deref(), Some("link"));
+        let got = r.whole(link).expect("read").text;
+        assert_eq!(got, "a.txt", "reason: link_followed");
         let side = Side::of(RUNS, "1");
         let f = File::of(b"a.sh", None, side);
         assert_eq!(f.kind().as_deref(), Some("executable"));

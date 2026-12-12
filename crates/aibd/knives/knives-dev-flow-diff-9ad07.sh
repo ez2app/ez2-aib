@@ -86,6 +86,17 @@ kn '_ => return Ok(Shown::NotNow),' '_ => {}' only_work_in_review_is_shown
 # RDK34 (afb95 N5) a claim's head that is gone is asked for again and again
 kd 'if !r.has(&claim).map_err(cannot)? {' 'if r.has(&claim).is_err() {' a_claims_head_that_is_gone_is_said
 
+# RDK35 (aeb5c L3) a refs/replace of the repository is followed
+kw() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seat_diff::tests::; }
+kw '        ("GIT_NO_REPLACE_OBJECTS".to_owned(), "1".to_owned()),' \
+   '        // knife' \
+   a_replaced_commit_is_read_as_it_is
+# RDK36 (aeb5c L3) the work rewritten since the claim is not said
+kd 'if ends.rewritten {' 'if ends.rewritten && ends.merge {' what_the_ends_of_a_list_are_is_said
+# RDK37 more than one commit to count from is not said
+kd 'if shared.len() > 1 {' 'if shared.len() > 9 {' what_the_ends_of_a_list_are_is_said
+
 # ---- the project's folder (r12b B) ----
 kh() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_folder.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib "$4"; }

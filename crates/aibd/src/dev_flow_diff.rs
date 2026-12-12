@@ -357,7 +357,7 @@ fn touched_and_back(names: &[String], files: &Files) -> Vec<String> {
 /// As many of `back` as an answer has room for, and how many more there are.
 fn touched(v: &mut Value, back: Vec<String>) {
     let count = back.len();
-    let (mut named, mut used) = (Vec::new(), 0);
+    let (mut named, mut used) = (Vec::new(), 0usize);
     for name in back.iter().take(TOUCHED_NAMED) {
         let name = json!(shown(name));
         used += name.to_string().len();
@@ -384,7 +384,7 @@ fn shown(name: &str) -> String {
 
 /// Where each page of `rows` begins: [`ROWS`] bytes a page, one row at least.
 fn pages(rows: &[Value]) -> Vec<usize> {
-    let (mut begins, mut used) = (vec![0], 0);
+    let (mut begins, mut used) = (vec![0usize], 0usize);
     for (i, row) in rows.iter().enumerate() {
         let more = row.to_string().len() + 1;
         if used > 0 && used + more > ROWS {
