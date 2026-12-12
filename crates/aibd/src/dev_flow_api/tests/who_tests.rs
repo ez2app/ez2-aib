@@ -266,3 +266,25 @@ fn behind_a_question_the_yes_is_waited_for() {
     let waits = task(&h, &next)["waits"].clone();
     assert_eq!(waits["for"], "gone", "reason: waits_for_one_put_away");
 }
+
+// WTS7 (§1; 18992 on da1614407) one tester said not ok to as many dones of a task as it may: the
+// next one waits, and says that is why; another tester named, it is tested
+#[test]
+fn a_tester_that_failed_it_so_many_times_is_not_waited_for_in_silence() {
+    let h = here();
+    let item = h.minor("Fruit", &[A]).1.remove(0);
+    tested_book(&h);
+    h.tester(&item, C);
+    h.plan_passed(A, &item, "1");
+    for n in 1..=aib_store::flow::testers::TESTED_DONES_MAX {
+        h.hand_in(A, &item, &format!("d{n}"));
+        assert_eq!(h.at(&item), BACK, "reason: stopped_early {n}");
+        ok(h.report(C, &item, "not_ok", &format!("r{n}")));
+    }
+    h.hand_in(A, &item, "last");
+    assert_ne!(h.at(&item), BACK, "reason: no_end");
+    let want = json!({ "cell": BACK, "for": "too_many" });
+    assert_eq!(task(&h, &item)["waits"], want, "reason: why_unsaid");
+    ok(h.page(&assign(&item, "tester", D, "t2")));
+    assert_eq!(h.at(&item), BACK, "reason: another_one_not_let_in");
+}

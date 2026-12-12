@@ -952,6 +952,9 @@ kw '        match self.row(id).filter(|i| i.project == self.project) {' \
 kw '        if meta.and_then(|m| m.mode).as_deref() == Some(READS_ONLY) {' \
    '        if meta.and_then(|m| m.mode).as_deref() == Some(READS_ONLY) && seat.is_empty() {' \
    a_seat_that_could_not_report_is_not_offered
+# DWT10 one tester failed it so many times: said as if nobody were named
+kw '            Room::TooMany => "too_many",' '            Room::TooMany => "nobody",' \
+   a_tester_that_failed_it_so_many_times_is_not_waited_for_in_silence
 # DWT9 so is one put away
 kw '        all.retain(|s| s.state != ARCHIVED);' '        all.retain(|s| !s.seat_id.is_empty());' \
    a_seat_that_could_not_report_is_not_offered
