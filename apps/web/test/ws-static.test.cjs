@@ -386,7 +386,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: parent || null, position, tree_rev: tree.tree_rev })") && js.includes("if (r.code === 'revision_mismatch' || r.code === 'step_moved') loadTree();"), 'reason: devflow_move_without_tree_rev');
   ok(js.includes(".map((x) => ({ n: x.n, text: x.inp.value.trim() }))") && js.includes("tests.push({ text: t });") && !/n: (i|idx|index) \+ 1/.test(js), 'reason: devflow_test_lines_renumbered');
   ok(js.includes("{ type: 'dev_flow_item_defer', item: it.id, tree_rev: tree.tree_rev, reason: TYPED.skip.trim() }") && !js.includes("'dev_flow_item_skip'") && js.includes("if (!why || [...why].length > 200) return treeSay(W.e_why);"), 'reason: devflow_skip_without_reason');
-  ok(html.includes('id="dfTree" hidden') && js.includes("const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');"), 'reason: devflow_tree_not_read');
+  ok(html.includes('id="dfTree" hidden') && js.includes("const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(of) + '/items');"), 'reason: devflow_tree_not_read');
   // 甲段其餘 §B(3.2.1 / 3.2.2)進度:樹下面直列每個任務在哪一格、花了多少時間,讀 items/{id} 的 progress;
   //   只在樹讀到、事件(這個專案的換步、交單、等你叫回,或 AI 回來)、回到前景時讀;有變才重畫,分頁藏起來不讀不畫(數重畫次數)
   {
@@ -8934,18 +8934,38 @@ const shortcutChecks = (async () => {
     const x = { S: { id: 'p', got: null, seats: [], rev: 0 }, W: {}, say: () => {}, draw: () => {}, document: { hidden: false, addEventListener: (k, f) => { on[k] = f; } },
       call: async (m, p) => { if (!p.includes('breakdown')) return { ok: true, body: { seats: [] } }; reads += 1; const at = rev; if (during) { const f = during; during = null; f(); } return { ok: true, body: { items: [], tree_rev: at } }; } };
     vm.createContext(x); vm.runInContext(take('load') + '\n' + (js.match(/\n  document\.addEventListener\('dfw:items', [\s\S]*?\n  \}\);/) || [''])[0] + '\nthis.load = load;', x);
-    const settle = async () => { for (let i = 0; i < 20; i++) await null; }, tell = (n) => { if (on['dfw:items']) on['dfw:items']({ detail: { rev: n } }); };
+    const settle = async () => { for (let i = 0; i < 20; i++) await null; }, tell = (n, of) => { if (on['dfw:items']) on['dfw:items']({ detail: { project: of || 'p', rev: n } }); };
     await x.load(); tell(1); await settle(); ok(reads === 1, 'reason: split_reads_what_it_has ' + reads);
     rev = 2; tell(2); await settle(); ok(reads === 2 && x.S.got.tree_rev === 2, 'reason: split_list_behind_the_tree ' + reads);
     rev = 3; during = () => { rev = 4; tell(4); }; tell(3); await settle(); ok(reads === 4 && x.S.got.tree_rev === 4, 'reason: split_list_behind_the_tree_while_read ' + reads);
+    // 別的專案的版次不算;同一個版次讀了還是舊的,最多補讀一次(afb95 0f6ba4991 L1:會一直讀)
+    tell(50, 'other'); await settle(); ok(reads === 4 && x.S.rev === 4, 'reason: split_reads_for_another_project ' + reads);
+    tell(50); await settle(); ok(reads === 6, 'reason: split_reads_without_end ' + reads);
+    during = () => { x.S.id = 'q'; }; await x.load(); await settle(); ok(reads === 7 && x.S.got.tree_rev === 4, 'reason: split_shows_another_project ' + reads); x.S.id = 'p';
     const main = read('apps/web/dist/dev-flow.js');
-    ok(main.includes("new CustomEvent('dfw:items', { detail: { rev: tree ? Number(tree.tree_rev) || 0 : 0 } })") && main.includes("document.addEventListener('dfw:did', () => { if (openId) loadTree(); });"), 'reason: tree_behind_the_split');
+    ok(main.includes("      if (of !== openId) return;") && main.includes("new CustomEvent('dfw:items', { detail: { project: of, rev: tree ? Number(tree.tree_rev) || 0 : 0 } })") && main.includes("document.addEventListener('dfw:did', () => { if (openId) loadTree(); });"), 'reason: tree_behind_the_split');
   })());
+  // 重畫:焦點在別處不搶;搬過的那一列只放一次;打原因的那一格連游標放回;組字到一半不畫(afb95 0f6ba4991 L2)
+  {
+    const take = (f) => (js.match(new RegExp('\\n  function ' + f + '\\([\\s\\S]*?\\n  \\}(?=\\n)')) || [''])[0], got = [];
+    const body = {}, knob = (tagName, textContent, more) => Object.assign({ tagName, textContent, id: '', dataset: {}, focus() { got.push(textContent || this.id); }, setSelectionRange(a, b) { got.push(a + '-' + b); } }, more || {});
+    const row = (id, kids) => { const li = knob('LI', 'row ' + id, { dataset: { id }, querySelectorAll: () => kids }); li.closest = () => li; for (const k of kids) k.closest = () => li; return li; };
+    const x = { S: { focus: '' }, CSS: { escape: (s) => s }, document: { body, activeElement: body } };
+    vm.createContext(x); vm.runInContext(take('keep') + '\nthis.keep = keep;', x);
+    const run = (now, goes, rows, after) => { got.length = 0; let all = rows; x.S.focus = goes; x.document.activeElement = now; const t = { contains: (n) => all.some((r) => r === now || r.querySelectorAll().includes(n)), querySelector: (q) => all.find((r) => q.includes('"' + r.dataset.id + '"')) || null }; const back = x.keep(t); all = after; back(); return got.join(); };
+    const two = () => [row('a', [knob('BUTTON', 'up'), knob('INPUT', '', { id: 'dfAskWhy', selectionStart: 2, selectionEnd: 3 })]), row('b', [knob('BUTTON', 'up')])];
+    const A = two();
+    ok(run(body, 'b', A, two()) === 'row b' && x.S.focus === '', 'reason: split_moved_row_focused_for_ever ' + got.join());
+    ok(run(knob('BUTTON', 'in the card'), 'b', A, two()) === '', 'reason: split_takes_the_focus ' + got.join());
+    ok(run(A[0].querySelectorAll()[1], '', A, two()) === 'dfAskWhy,2-3', 'reason: split_reason_box_left ' + got.join());
+    ok(run(A[1].querySelectorAll()[0], '', A, [row('b', [])]) === 'row b', 'reason: split_focus_lost ' + got.join());
+    ok(js.includes("    if (composing()) { S.due = true; return; }\n    const g = S.got;") && js.includes('held = keep(tree); tree.textContent') && js.includes('    held();\n    back();'), 'reason: split_cuts_a_word_half_composed');
+  }
   // 層級的名字照 AIB 說的那一層,不看 level:自己加的樹最上面是小項,不是總綱
   ok((js.match(/W\[LV\[it\.layer\]\]/g) || []).length === 2 && !js.includes('LV[it.level]') && js.includes("if (it.layer === 'minor' && S.got.breakdown && !it.tests_locked)"), 'reason: split_layer_by_its_number');
   // 「先不做」日文、韓文整頁同一個字
   ok(!['', '-card', '-split', '-summary'].some((f) => /今はやらない|지금은 안 /.test(read('apps/web/dist/dev-flow' + f + '.js'))), 'reason: aside_two_words_for_one');
-  ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun'));") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
+  ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun')),") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');
   ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: split_idem_key_reuse_wrong');
   // 重拆先出確認列,寫出會清掉幾項先不做、要先等(18992 REVIEW 5.1 碼 L2)

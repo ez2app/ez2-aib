@@ -54,7 +54,7 @@
   }
 
   // 一個打開的專案的拆解
-  const S = { id: '', got: null, seats: [], busy: false, again: false, pending: null, acting: false, wait: null, ask: null, drag: null, focus: '', againAsk: false };
+  const S = { id: '', got: null, seats: [], busy: false, again: false, pending: null, acting: false, wait: null, ask: null, drag: null, focus: '', againAsk: false, rev: 0, chased: 0, ime: null, due: false };
   function say(text, good) { const m = $('dfSplitMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
   const LV = { outline: 'lv_outline', major: 'lv_major', minor: 'lv_minor', task: 'lv_task', subtask: 'lv_subtask' }; // AIB 說的那一層,不看 level(自己加的樹只有三層)
   const seatName = (k) => { const id = String(k || '').replace(/^seat:/, ''); const s = S.seats.find((x) => x.seat_id === id); return s ? String(s.display || s.name || id) : id; };
@@ -63,14 +63,17 @@
     if (document.hidden || !S.id) return; // 藏起來不讀不畫
     if (S.busy) { S.again = true; return; }
     S.busy = true;
+    const of = S.id;
     try {
-      const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(S.id) + '/breakdown');
+      const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(of) + '/breakdown');
+      if (of !== S.id) return; // 讀的時候換了專案:那一個自己會再讀
       if (!r.ok || !r.body || !Array.isArray(r.body.items)) { say(W.e_read); return; }
       const s = await call('GET', '/api/v1/seats');
       S.seats = s.ok && Array.isArray(s.body.seats) ? s.body.seats.filter((x) => x && typeof x.seat_id === 'string' && x.state !== 'archived') : [];
+      if (of !== S.id) return;
       S.got = r.body;
       draw();
-      if (S.got.tree_rev < S.rev) S.again = true; // 讀的時候樹又變了
+      if (S.got.tree_rev < S.rev && S.chased !== S.rev) { S.chased = S.rev; S.again = true; } // 讀的時候樹又變了:同一個版次最多補讀一次;那一次讀不到就不再補,畫面有說,等下一次樹變了或回到前景
     } finally {
       S.busy = false;
       if (S.again) { S.again = false; load(); }
@@ -255,7 +258,27 @@
     b.appendChild(btn(W.cancel, () => { S.againAsk = false; draw(); }));
     box.appendChild(b);
   }
+  // 重畫前記住焦點,畫完放回同一列同一顆(不在了就放那一列);打原因的那一格連游標一起。焦點在別處(卡片、樹)就不動它
+  function keep(tree) {
+    const now = document.activeElement, loose = !now || now === document.body, mine = !loose && tree.contains(now), goes = S.focus;
+    const li = mine ? now.closest('[data-id]') : null, id = li ? li.dataset.id : '', caret = mine && now.id === 'dfAskWhy' ? [now.selectionStart, now.selectionEnd] : null;
+    const name = (x) => [x.tagName, x.id, x.dataset.needs || '', x.tagName === 'SELECT' ? '' : x.textContent].join(' '), was = mine ? name(now) : '';
+    S.focus = ''; // 搬過的那一列只放一次(afb95 0f6ba4991 L2)
+    return () => {
+      const at = goes && (loose || mine) ? goes : id;
+      const row = at ? tree.querySelector('[data-id="' + CSS.escape(at) + '"]') : null;
+      if (!row) return;
+      const to = at === id && now !== li && !goes ? Array.from(row.querySelectorAll('button, select, input')).find((x) => x.closest('[data-id]') === row && name(x) === was) : null;
+      (to || row).focus();
+      if (to && caret) to.setSelectionRange(caret[0], caret[1]);
+    };
+  }
+  // 中文、日文、韓文組字到一半不重畫,組完再畫(同 dev-flow.js)
+  const composing = () => !!S.ime && S.ime.isConnected && document.activeElement === S.ime;
+  document.addEventListener('compositionstart', (ev) => { S.ime = ev.target && ev.target.id === 'dfAskWhy' ? ev.target : null; });
+  document.addEventListener('compositionend', () => { S.ime = null; if (S.due) { S.due = false; setTimeout(draw, 0); } });
   function draw() {
+    if (composing()) { S.due = true; return; }
     const g = S.got;
     $('dfSplit').hidden = !S.id || !g;
     if (!g) return;
@@ -266,8 +289,9 @@
     const br = g.breaker;
     $('dfBreaker').textContent = br ? fill(W.breaker, { who: seatName(br.seat) }) : '';
     $('dfBreakerOut').hidden = !br || br.member !== false;
-    const sel = $('dfBreakerSel'); sel.textContent = '';
+    const sel = $('dfBreakerSel'), chosen = sel.dataset.of === S.id ? sel.value : ''; sel.textContent = ''; sel.dataset.of = S.id;
     for (const s of S.seats) { const o = el('option', '', String(s.display || s.name || s.seat_id)); o.value = s.seat_id; sel.appendChild(o); }
+    if (chosen && S.seats.some((s) => s.seat_id === chosen)) sel.value = chosen; // 選到一半重畫:選的還在
     $('dfBreakerLine').hidden = !br;
     $('dfSplitAgain').hidden = !bd || !!g.started;
     if (!bd || g.started) S.againAsk = false;
@@ -279,25 +303,27 @@
     const sk = $('dfSkippedRows'); sk.textContent = '';
     for (const s of skipped) sk.appendChild(el('li', 'dfempty', String(s.why || '')));
     $('dfHint').hidden = !(bd && Array.isArray(bd.order_hint) && bd.order_hint.length);
-    const tree = $('dfSplitTree'), back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun')); tree.textContent = '';
+    const tree = $('dfSplitTree'), back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun')), held = keep(tree); tree.textContent = '';
     branch(null, '', tree);
     asideRows();
     const t = g.totals || {};
     $('dfTotals').textContent = fill(W.total, { n: t.tasks || 0, t: fmtMin(t.minutes), m: t.deferred || 0, u: fmtMin(t.deferred_minutes) });
-    if (S.focus) { const f = tree.querySelector('[data-id="' + CSS.escape(S.focus) + '"]'); if (f) f.focus(); }
+    held();
     back(); // 確認列的焦點最後放
   }
 
   // ── dev-flow.js 轉來的:打開、關上一個專案,串流的每一塊 ──
   document.addEventListener('dfw:open', (ev) => {
-    S.id = String((ev.detail && ev.detail.id) || ''); S.got = null; S.pending = null; S.wait = null; S.ask = null; S.focus = ''; S.againAsk = false; S.rev = 0;
+    S.id = String((ev.detail && ev.detail.id) || ''); S.got = null; S.pending = null; S.wait = null; S.ask = null; S.focus = ''; S.againAsk = false; S.rev = 0; S.chased = 0; S.ime = null; S.due = false;
     say(''); $('dfSplit').hidden = true;
     load();
   });
   // 樹在別的地方變了(樹上、卡片裡按先不做、加回來):版次比手上的新才重讀
   document.addEventListener('dfw:items', (ev) => {
-    S.rev = Number(ev.detail && ev.detail.rev) || 0;
-    if (S.id && !S.busy && (!S.got || S.got.tree_rev < S.rev)) load();
+    const d = ev.detail || {};
+    if (!S.id || d.project !== S.id) return; // 別的專案的版次不算
+    S.rev = Number(d.rev) || 0;
+    if (!S.busy && (!S.got || S.got.tree_rev < S.rev)) load();
   });
   document.addEventListener('dfw:close', () => { S.id = ''; S.got = null; S.wait = null; S.ask = null; S.againAsk = false; $('dfSplit').hidden = true; });
   document.addEventListener('dfw:event', (ev) => {

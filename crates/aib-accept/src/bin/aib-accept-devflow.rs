@@ -678,10 +678,15 @@ impl Walk<'_> {
         Err(format!("{e}; there: {}", self.b.ask(there)?))
     }
 
-    /// How far down the window the card's buttons are.
-    fn card_at(&mut self) -> Result<Value, String> {
-        self.b
-            .ask("document.querySelector('#dfCdActs').getBoundingClientRect().top")
+    /// From now on: how far down the window the card's buttons are when it opens, before what is
+    /// in it is read (the observer's turn comes before any answer's).
+    fn watch_card(&mut self) -> Result<(), String> {
+        let js = "(() => { delete window.walkCard; const card = document.querySelector('#dfCard'); \
+                  new MutationObserver((_, o) => { if (card.hidden) return; o.disconnect(); \
+                  window.walkCard = { top: document.querySelector('#dfCdActs')\
+                  .getBoundingClientRect().top, read: document.querySelector('#dfCdBody')\
+                  .childNodes.length > 0 }; }).observe(card, { attributes: true }); return 1; })()";
+        self.b.ask(js).map(|_| ())
     }
 
     fn picture(&mut self, name: &str, css: &str) -> Result<(), String> {
@@ -775,12 +780,15 @@ impl Walk<'_> {
     fn b5a(&mut self, w: &Words) -> Said {
         self.open_side()?;
         let one = side(&self.made.one);
+        self.watch_card()?;
         self.press(&format!("{one} .dfsn"), Some(ONE))?;
         self.says("#dfCardName", ONE)?;
-        let at = self.card_at()?;
         let read = "document.querySelector('#dfCdBody').childNodes.length > 0";
         self.b.wait("the card to be read", WAIT_S, read)?;
-        same("where its buttons are", &at, &self.card_at()?)?;
+        let now = "({ top: document.querySelector('#dfCdActs').getBoundingClientRect().top, \
+                   read: false })";
+        let (was, now) = (self.b.ask("window.walkCard")?, self.b.ask(now)?);
+        same("where its buttons were before it was read", &now, &was)?;
         let put = self.put_aside_all_the_way(w, Where::Card)?;
         let back = self.bring_back(w, Where::Card)?;
         self.press("#dfCardClose", None)?;

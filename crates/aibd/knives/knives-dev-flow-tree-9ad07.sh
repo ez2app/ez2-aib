@@ -333,11 +333,23 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.css "place-items:start center
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 # SHK55 the breakdown's list stays as it was when the tree changes elsewhere (the same walk)
-kq "if (S.id && !S.busy && (!S.got || S.got.tree_rev < S.rev)) load();" ""
+kq "if (!S.busy && (!S.got || S.got.tree_rev < S.rev)) load();" ""
 # SHK56 what changes while it is read is missed
-kq "if (S.got.tree_rev < S.rev) S.again = true;" ""
+kq "if (S.got.tree_rev < S.rev && S.chased !== S.rev) { S.chased = S.rev; S.again = true; }" ""
 # SHK57 the tree stays as it was when the breakdown's list changes it
 kp "document.addEventListener('dfw:did', () => { if (openId) loadTree(); });" ""
+# SHK58 it reads for another project's rev (afb95 on 0f6ba4991 L1)
+kq "if (!S.id || d.project !== S.id) return;" "if (!S.id) return;"
+# SHK59 and the tree of another project is drawn under this one's name
+kp "      if (of !== openId) return;" ""
+# SHK60 a row once moved takes the focus at every redraw (afb95 on 0f6ba4991 L2)
+kq "    S.focus = ''; // 搬過" "    // 搬過"
+# SHK61 it is taken from the card
+kq "const at = goes && (loose || mine) ? goes : id;" "const at = goes || id;"
+# SHK62 the cursor leaves the reason when the list is drawn again
+kq "if (to && caret) to.setSelectionRange(caret[0], caret[1]);" ""
+# SHK63 a word half composed is cut by a redraw
+kq "    if (composing()) { S.due = true; return; }" ""
 # SHK51 the breakdown says a number again, not the cell's name (3.3.9, afb95 on 3.3.8 N3)
 kq "它正在做「{cell}」這一格" "它正在做第 {n} 格({cell})"
 # SHK7 an id twice on the page

@@ -558,15 +558,17 @@
     if (document.hidden || !openId) return; // 藏起來不讀不畫
     if (treeBusy) { treeAgain = true; return; }
     treeBusy = true;
+    const of = openId;
     try {
-      const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');
+      const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(of) + '/items');
+      if (of !== openId) return; // 讀的時候換了專案、關了:不畫到別的專案底下,也不說給別支聽(afb95 0f6ba4991 L1)
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
       if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRb(); loadSide(); }
       else if (r.status === 404) closeProject();
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
       } else treeSay(W.e_tree_read);
-      if (r.ok) document.dispatchEvent(new CustomEvent('dfw:items', { detail: { rev: tree ? Number(tree.tree_rev) || 0 : 0 } })); // 名字讀到了、自己做完一件事:等你的清單(dev-flow-shell.js)跟著
+      if (r.ok) document.dispatchEvent(new CustomEvent('dfw:items', { detail: { project: of, rev: tree ? Number(tree.tree_rev) || 0 : 0 } })); // 名字讀到了、自己做完一件事:等你的清單(dev-flow-shell.js)跟著
     } finally {
       treeBusy = false;
       if (treeAgain) { treeAgain = false; loadTree(); }
