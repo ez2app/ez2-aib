@@ -1,6 +1,6 @@
 // AI 開發流程(dev-flow.html)— FLOW 1.1b(做法 r2 第 1、6、7 節;規定 R14、R15、R22、R23)。從外掛頁打開,左邊選單不加。
 // 規矩:
-//   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/projects,寫 POST /api/v1/act {type:'dev_flow_project_create', name, idem_key}(docs/api/dev-flow.md)。
+//   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/projects,寫 POST /api/v1/act {type:'dev_flow_project_create', name, idem_key}(crates/aibd/docs/dev-flow-api.md)。
 //   2. 不輪詢(R15):清單只在事件串流來了 dev_flow.project.created(aib-core flowrec::event::PROJECT_CREATED)、分頁回到前景時重讀;
 //      串流斷了照 Last-Event-ID 重連(1、2、4… 秒,最多 30 秒),重連不是重讀,接回來才補讀一次。
 //   3. 有變才重畫;分頁藏起來時不讀也不畫,回到前景那一下再讀。

@@ -3108,7 +3108,7 @@ mod tests {
     // DSP16 the doc names every act and field of the breakdown that is there (`split_field`)
     #[test]
     fn every_split_act_and_field_in_the_doc_exists() {
-        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let doc = include_str!("../docs/dev-flow-api.md");
         let takes = [
             (BREAKDOWN_SUBMIT, SUBMIT_TAKES),
             (BREAKDOWN_ASK, ASK_TAKES),

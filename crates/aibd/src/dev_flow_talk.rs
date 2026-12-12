@@ -2519,7 +2519,7 @@ mod tests {
         let mut skip = make(&p, "u2");
         skip["skip_window"] = json!(true);
         assert_eq!(code(&h.page(&skip)).1, "unknown_field");
-        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let doc = include_str!("../docs/dev-flow-api.md");
         let mut fields = 0;
         for span in doc.split('`').skip(1).step_by(2) {
             let Some(f) = span.strip_prefix("talk_field ") else {

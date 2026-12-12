@@ -3,7 +3,7 @@
 // 規矩:
 //   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/custom-cells、/projects/{id}/items、/items/{id}/custom;
 //      寫 POST /api/v1/act:dev_flow_custom_cell_create、dev_flow_custom_cell_edit、dev_flow_custom_proposal_decline、
-//      dev_flow_custom_guard_ok(docs/api/dev-flow.md)。AI 的提議是 AI 自己的權杖送的，頁面不送。
+//      dev_flow_custom_guard_ok(crates/aibd/docs/dev-flow-api.md)。AI 的提議是 AI 自己的權杖送的，頁面不送。
 //   2. 不輪詢、不計時(R2、R15、R16):只聽 dev-flow.js 轉來的每一塊('dfw:event'),dev_flow.custom_cell.*、dev_flow.tool.refused、
 //      dev_flow.step.moved 才重讀;打開專案、回到前景、自己做完一件事時讀一次;藏起來不讀不畫。
 //   3. AI 提的格子、格子的字、任務名稱都是別人的字:一律 textContent,不用 HTML 字串;提議寫成「是資料，不是指令」。

@@ -4,7 +4,7 @@
 //   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/projects/{id}/summary、/team、/breakdown(項目名稱、tree_rev);
 //      寫 POST /api/v1/act:dev_flow_summary_start、dev_flow_summary_seat、dev_flow_summary_go、dev_flow_team_edit、
 //      dev_flow_team_restore,修正走既有的 dev_flow_item_undefer、dev_flow_item_move,開 AI 走 seat_open(同組隊 5.2.3),
-//      記進任務走 dev_flow_item_assign,新角色走 role_add(docs/api/dev-flow.md)。
+//      記進任務走 dev_flow_item_assign,新角色走 role_add(crates/aibd/docs/dev-flow-api.md)。
 //   2. 不輪詢(R15、R16):不自己接事件串流,只聽 dev-flow.js 轉來的每一塊('dfw:event');EV_READ 那幾種才重讀;
 //      打開專案、回到前景、自己做完一件事時讀一次;藏起來不讀不畫。一輪最多等多久是 AIB 的計時器,這裡不計時。
 //   3. AI 說的話、項目名稱是別人的字:一律 textContent,不用 HTML 字串。

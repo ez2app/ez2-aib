@@ -3633,11 +3633,11 @@ mod tests {
         assert!(named, "reason: seat_id_shown");
     }
 
-    /// `docs/api/dev-flow.md` is the contract: each `queue act` and `queue field` it lists is
+    /// `crates/aibd/docs/dev-flow-api.md` is the contract: each `queue act` and `queue field` it lists is
     /// one this module takes.
     #[test]
     fn every_queue_act_and_field_in_the_doc_exists() {
-        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let doc = include_str!("../docs/dev-flow-api.md");
         let (mut acts, mut fields) = (0, 0);
         for span in doc.split('`').skip(1).step_by(2) {
             if let Some(a) = span.strip_prefix("queue act ") {

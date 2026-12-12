@@ -1376,7 +1376,7 @@ mod tests {
     // DTM8 the doc names every act and field of the team (`team_field`)
     #[test]
     fn every_team_act_and_field_in_the_doc_exists() {
-        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let doc = include_str!("../docs/dev-flow-api.md");
         let takes = [
             (TEAM_PROPOSE, PROPOSE_TAKES),
             (TEAM_EDIT, EDIT_TAKES),

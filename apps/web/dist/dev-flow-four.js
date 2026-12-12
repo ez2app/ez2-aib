@@ -3,7 +3,7 @@
 // 規矩:
 //   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/projects/{id}/waits、/rollbacks、/items;寫 POST /api/v1/act:
 //      dev_flow_waiting_answer、dev_flow_usage_limit_set、dev_flow_small_add、dev_flow_rollback、dev_flow_rollback_undo、
-//      dev_flow_snapshot_restore(docs/api/dev-flow.md)。
+//      dev_flow_snapshot_restore(crates/aibd/docs/dev-flow-api.md)。
 //   2. 不輪詢、不計時(R2、R13、R15、R16):只聽 dev-flow.js 轉來的每一塊('dfw:event');EV_READ 那幾種才重讀;
 //      打開專案、回到前景、自己做完一件事時讀一次;藏起來不讀不畫。等你不會自己過期，等多久都不算同意。
 //   3. 等你是清單，不是同意(afb95 N1):退回、取消退回照樣要本人指紋(R24):202 帶單，等 owner.answer 那一塊，

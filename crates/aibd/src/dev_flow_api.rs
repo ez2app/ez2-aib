@@ -1,7 +1,7 @@
 //! AI Dev Flow's API past its projects (FLOW 1.2 做法 r3; 18992 r1 / r2, aeb5c r1, afb95
 //! security r1): an item with its tickets, step moves and time; the acts that add and change
 //! items, file tickets, name who writes and who reviews an item, and the person's verdict.
-//! `docs/api/dev-flow.md` is the contract: what it lists is only added to
+//! `crates/aibd/docs/dev-flow-api.md` is the contract: what it lists is only added to
 //! (`tests::every_route_act_and_field_in_the_doc_exists`).
 //!
 //! **Who sends what** ([`who_may`], afb95 L1): a seat's token sends `dev_flow_ticket_file` and
@@ -5306,11 +5306,11 @@ mod tests {
         }
     }
 
-    /// §5 9: `docs/api/dev-flow.md` is the contract: each route, act and act field it lists is
+    /// §5 9: `crates/aibd/docs/dev-flow-api.md` is the contract: each route, act and act field it lists is
     /// one aibd has (a field added passes; one taken away fails here).
     #[test]
     fn every_route_act_and_field_in_the_doc_exists() {
-        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let doc = include_str!("../docs/dev-flow-api.md");
         let (mut routes, mut acts, mut fields) = (0, 0, 0);
         for span in doc.split('`').skip(1).step_by(2) {
             if let Some(r) = span.strip_prefix("GET ") {

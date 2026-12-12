@@ -2,7 +2,7 @@
 // 規矩:
 //   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/projects/{id}/talk(討論、整理、草稿)和 GET /api/v1/threads/{id}(談話本身);
 //      寫 POST /api/v1/act:dev_flow_talk_open、thread_send、dev_flow_point_put、dev_flow_collector_set、dev_flow_draft_make、
-//      dev_flow_draft_confirm(docs/api/dev-flow.md)。
+//      dev_flow_draft_confirm(crates/aibd/docs/dev-flow-api.md)。
 //   2. 不輪詢(R15):不自己接事件串流,只聽 dev-flow.js 轉來的每一塊(document 的 'dfw:event');有 thread.posted、
 //      dev_flow.point.put(收整理寫了一條)、dev_flow.draft.made、dev_flow.draft.locked 才重讀;打開專案('dfw:open')、回到前景時讀一次;藏起來不讀不畫。
 //   3. 談話、整理、草稿裡的字都是人或 AI 的字:一律 textContent,不用 HTML 字串。

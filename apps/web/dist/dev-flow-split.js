@@ -3,7 +3,7 @@
 // 規矩:
 //   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/projects/{id}/breakdown(現在的樹、先不做、要先等、合計)和 GET /api/v1/seats(名字);
 //      寫 POST /api/v1/act:dev_flow_item_move、dev_flow_item_defer、dev_flow_item_undefer、dev_flow_item_needs_set、
-//      dev_flow_how_to_test_confirm、dev_flow_breaker_set、dev_flow_breakdown_ask(docs/api/dev-flow.md)。
+//      dev_flow_how_to_test_confirm、dev_flow_breaker_set、dev_flow_breakdown_ask(crates/aibd/docs/dev-flow-api.md)。
 //   2. 不輪詢(R15、R16):不自己接事件串流,只聽 dev-flow.js 轉來的每一塊('dfw:event');有 dev_flow.breakdown.made、
 //      dev_flow.draft.locked 才重讀;打開專案('dfw:open')、回到前景、自己做完一件事時讀一次;藏起來不讀不畫。
 //   3. 項目名稱、原因、怎麼試是 AI 或人的字:一律 textContent,不用 HTML 字串。

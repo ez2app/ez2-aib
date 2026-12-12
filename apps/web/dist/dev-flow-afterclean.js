@@ -3,7 +3,7 @@
 // 規矩:
 //   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/afterclean,項目名稱讀 GET /api/v1/dev-flow/items/{id}(一項讀一次);
 //      寫 POST /api/v1/act:dev_flow_cleanup_confirm(清單 id)、dev_flow_afterclean_list、dev_flow_afterclean_restore
-//      (docs/api/dev-flow.md)。
+//      (crates/aibd/docs/dev-flow-api.md)。
 //   2. 不輪詢(R2、R15、R16):不自己接事件串流,只聽 dev-flow.js 轉來的每一塊('dfw:event'),dev_flow.afterclean.* 才重讀;
 //      打開專案、回到前景、自己做完一件事時讀一次;藏起來不讀不畫。什麼時候到期是 AIB 的計時器(dev_flow.clean_due),這裡不計時。
 //   3. 路徑、分支名是工作夾裡的字,AI 說的話是 AI 的字:一律 textContent,不用 HTML 字串;AI 說的只寫成「AI 說」,不當成核過(R24)。

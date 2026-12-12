@@ -92,7 +92,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 // ---- names ----
 
-/// The acts (docs/api/dev-flow.md).
+/// The acts (crates/aibd/docs/dev-flow-api.md).
 pub const START: &str = "dev_flow_council_start";
 pub const ANSWER: &str = "dev_flow_council_answer";
 pub const CONCLUDE: &str = "dev_flow_council_conclude";

@@ -924,7 +924,7 @@ pub async fn create_act(st: AppState, c: Caller, body: Value) -> Response {
 }
 
 /// Whether the project create takes every key of `body` (the contract test of
-/// `docs/api/dev-flow.md`).
+/// `crates/aibd/docs/dev-flow-api.md`).
 #[cfg(test)]
 pub(crate) fn create_takes(body: &Value) -> bool {
     !matches!(parse_create(body), Err(r) if r.code == "unknown_field")
@@ -1246,11 +1246,11 @@ mod tests {
         assert!(seat < send, "reason: seat_refused_too_late");
     }
 
-    /// docs/api/dev-flow.md is the contract: each route and act it lists is one aibd has (only
+    /// crates/aibd/docs/dev-flow-api.md is the contract: each route and act it lists is one aibd has (only
     /// add: a name taken away fails here).
     #[test]
     fn every_route_and_act_in_the_doc_exists() {
-        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let doc = include_str!("../docs/dev-flow-api.md");
         let (mut routes, mut acts) = (0, 0);
         for span in doc.split('`').skip(1).step_by(2) {
             if let Some(r) = span.strip_prefix("GET ") {

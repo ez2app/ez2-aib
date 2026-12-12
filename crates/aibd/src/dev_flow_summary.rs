@@ -2624,7 +2624,7 @@ mod tests {
     // DSM13 the doc names every act and field of the summary (`summary_field`)
     #[test]
     fn every_summary_act_and_field_in_the_doc_exists() {
-        let doc = include_str!("../../../docs/api/dev-flow.md");
+        let doc = include_str!("../docs/dev-flow-api.md");
         let takes = [
             (SUMMARY_START, START_TAKES),
             (SUMMARY_SEAT, SEAT_TAKES),

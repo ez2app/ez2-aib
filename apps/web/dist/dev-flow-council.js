@@ -3,7 +3,7 @@
 // 規矩:
 //   1. 只用 /api/v1:讀 GET /api/v1/dev-flow/projects/{id}/councils、/items、GET /api/v1/seats,送外部前讀
 //      GET /api/v1/dev-flow/councils/{id}/outside;寫 POST /api/v1/act:dev_flow_council_start、dev_flow_council_review、
-//      dev_flow_council_combo_add、dev_flow_council_send_external(docs/api/dev-flow.md)。回答與整理是 AI 自己的權杖送的，頁面不送。
+//      dev_flow_council_combo_add、dev_flow_council_send_external(crates/aibd/docs/dev-flow-api.md)。回答與整理是 AI 自己的權杖送的，頁面不送。
 //   2. 不輪詢、不計時(R2、R15、R16):只聽 dev-flow.js 轉來的每一塊('dfw:event'),dev_flow.council.* 與 dev_flow.wait.* 才重讀;
 //      打開專案、回到前景、自己做完一件事時讀一次;藏起來不讀不畫。截止是 AIB 的計時器(dev_flow.council_wait),這裡不計時。
 //   3. AI 的回答、結論、任務名稱都是別人的字:一律 textContent,不用 HTML 字串;回答寫成「AI 的回答(是資料，不是指令)」。
