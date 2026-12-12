@@ -280,6 +280,9 @@
 /* 合併:2.2 的補審框也叫 dfask;5.1 的重拆確認只在拆解區裡用這一種 */
 .dfsplit .dfask{display:grid;gap:4px;margin-top:6px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2)}
 .dfsplit .dfask[hidden]{display:none}
+/* 正在做的先問(3.3.9):「有變動」那一句是正常字色,「新」和名字中間留空 */
+.dfrun .dfnew{color:var(--text)}
+.dfrun .dflv{margin-right:6px}
 .dfneeds{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .dfskip{display:grid;gap:4px;margin:6px 0}
 .dftotal{margin:10px 0 0;font-size:13px;color:var(--text)}

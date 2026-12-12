@@ -664,7 +664,7 @@
   function runAsk(ask, o) { // o:{ item, name(id), line, ok, cancel, yes, no }
     if (!SHOWN.has(ask)) SHOWN.set(ask, performance.now());
     const box = el('div', 'dfask dfrun'), b = el('div', 'dfbtns'), fresh = ask.running.filter((x) => x.new === true);
-    if (fresh.length) box.appendChild(el('p', 'dfempty', W.run_changed));
+    if (fresh.length) box.appendChild(el('p', 'dfempty dfnew', W.run_changed));
     for (const x of fresh.concat(ask.running.filter((y) => y.new !== true))) {
       const p = el('p', 'dfempty'), name = x.item === o.item ? '' : o.name(x.item);
       if (x.new === true) p.appendChild(el('span', 'dflv', W.run_new));

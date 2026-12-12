@@ -8920,6 +8920,7 @@ const shortcutChecks = (async () => {
     const ask = async () => { x.S.ask = { id: 's', running: null }; answers.push(busy([row('a')])); await x.deferNow(it, first); x.askRow(it); return x.S.ask; };
     const kept = await ask(); x.S.pending = { key: 'k' }; answers.push(null); await x.o.yes(); ok(x.S.ask === kept, 'reason: split_offline_asks_again');
     x.S.pending = null; answers.push(null); await x.o.yes(); ok(x.S.ask && x.S.ask.running === null, 'reason: split_stuck_on_the_old_tree');
+    ok(x.S.ask.why === 'later' && js.includes("inp.value = ask.why || '';"), 'reason: split_reason_lost');
   })());
   ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun'));") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');

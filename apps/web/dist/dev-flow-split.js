@@ -118,7 +118,7 @@
     const mine = S.ask, body = asked ? Object.assign({}, first, { running_ok: true, running_seen: window.dfRun.seen(asked) }) : first;
     const r = await send(body, () => { if (S.ask === mine) S.ask = null; });
     if (S.ask !== mine) return; // 等回答時按了取消、換了一項:不再問
-    if (!r && asked && !S.pending) { S.ask = { id: it.id, running: null }; return draw(); } // 沒做成:回到打原因那一步,再按照現在的樹重新問;斷線的留著,再按送同一把鑰匙
+    if (!r && asked && !S.pending) { S.ask = { id: it.id, running: null, why: first.reason || '' }; return draw(); } // 沒做成:回到打原因那一步,打好的原因還在,再按照現在的樹重新問;斷線的留著,再按送同一把鑰匙
     if (r && r.status === 409 && r.code === 'item_running') { S.ask = { id: it.id, first, running: Array.isArray(r.body.running) ? r.body.running : [] }; draw(); }
   }
   function undefer(it) { send({ type: 'dev_flow_item_undefer', item: it.id, tree_rev: S.got.tree_rev }); }
@@ -127,7 +127,7 @@
     if (ask.running) return window.dfRun.ask(ask, { item: it.id, name: (id) => String((items().find((x) => x.id === id) || {}).name || ''), line: W.running, ok: W.ok, cancel: W.cancel, yes: () => deferNow(it, ask.first, ask), no: () => { S.ask = null; draw(); } });
     const box = el('div', 'dfask dfwhy');
     const lab = el('label', 'dflab', W.reason_lab), inp = el('input', 'dfin');
-    inp.type = 'text'; inp.id = 'dfAskWhy'; lab.htmlFor = inp.id; inp.autocomplete = 'off';
+    inp.type = 'text'; inp.value = ask.why || ''; inp.id = 'dfAskWhy'; lab.htmlFor = inp.id; inp.autocomplete = 'off';
     const b = el('div', 'dfbtns');
     b.appendChild(btn(W.ok, () => { const why = inp.value.trim(); if ([...why].length > 200) return say(W.e_reason); deferNow(it, Object.assign({ type: 'dev_flow_item_defer', item: it.id, tree_rev: S.got.tree_rev }, why ? { reason: why } : {})); }, 'g'));
     b.appendChild(btn(W.cancel, () => { S.ask = null; draw(); }));
