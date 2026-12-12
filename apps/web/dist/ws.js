@@ -14127,7 +14127,7 @@
   // 連不上 / 讀取出錯(主畫面寫在頂端橫幅,收著時看不到)
   const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');
   const railApi = () => { const r = typeof window !== 'undefined' ? window.aibRail : null; return r && typeof r.feed === 'function' && !r.dead() ? r : null; };
-  const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0), off: railOff(), tools: ['shot', 'pick', 'fav'].filter((k) => (k === 'shot' ? ctHas('screen_capture') : k === 'pick' ? 'EyeDropper' in window : true)), ask: railAsk() }; };
+  const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0), off: railOff(), tools: ['shot', 'pick', 'fav'].filter((k) => (k === 'shot' ? ctHas('screen_capture') : k === 'pick' ? 'EyeDropper' in window : true)), ask: railAsk(), news: String((updNew() || {}).latest || '') }; };
   // 小對話框:送到主畫面正在看的那個對話,走同一個 doSend;不是對話、有沒送的附件或回信(收著看不到)⇒ 不給送,說原因
   const railKind = () => { const i = document.getElementById('inp'), k = i && !i.disabled ? sendKindOf(i) : ''; return { i, k, at: k === 'shared' ? 'shared' : S.mode }; };
   function railAsk() {
@@ -14181,6 +14181,7 @@
     if (kind === 'shared') return setMode('shared');
     if (kind === 'inbox') { location.href = 'contacts.html'; return; }
     if (kind === 'hosts') { S.ftab = 'host'; return render(); }
+    if (kind === 'news') return void updOpen();
     if (kind === 'shot') return void ctShot();
     if (kind === 'pick') return void ctPick();
     if (kind === 'fav') { if (S.mode === 'cat') setMode('shared'); S.tabPop = null; CT.favOpen = true; ctFavLoad(); return render(); }

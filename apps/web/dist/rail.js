@@ -5,10 +5,10 @@
 'use strict';
 (function () {
   const W = {
-    'zh-TW': { nav: 'AIB 側欄', orb: '展開 AIB 側欄', full: '還原全畫面', orbNow: '縮成圓球', open: '展開側欄', close: '收起側欄', pinned: '釘選', work: '工作', decide: '等你決定', seats: '席', shared: '共同對話', inbox: '待審信件', hosts: '主機', online: '{n} 席在線', none: '現在沒有', pin: '釘選', unpin: '取消釘選', set: '側欄設定', idle: '閒置多久縮成圓球(你正在看的 AI 有新輸出時不縮)', off: '不縮', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機時頁面多久讀一次(有新事件照樣馬上更新)', lost: '讀不到 AIB,數字可能是舊的', busy: '先把開著的視窗或確認處理完,再縮成圓球', s0: '照常', waiting: '{n} 件等你決定', tools: '工具', shot: '截圖', pick: '取色', fav: '收藏', ask: '問 AIB', askIn: '問 AIB…', askTo: '送給 {n}', askSend: '送出', askBusy: '送出中…', askNone: '先在主畫面選一席或共同對話', askMore: '主畫面還有沒送的附件或回信,請還原全畫面再送', askLong: '這句太長,請還原全畫面送', askOk: '已送給 {n}' },
-    en: { nav: 'AIB sidebar', orb: 'Open the AIB sidebar', full: 'Back to full screen', orbNow: 'Shrink to a ball', open: 'Expand sidebar', close: 'Collapse sidebar', pinned: 'Pinned', work: 'Work', decide: 'Waiting for you', seats: 'Seats', shared: 'Shared chat', inbox: 'Inbox', hosts: 'Hosts', online: 'Seats online: {n}', none: 'Nothing now', pin: 'Pin', unpin: 'Unpin', set: 'Sidebar settings', idle: 'Shrink to a ball after (not while the AI you are watching is writing)', off: 'Never', min: '{n} min', dock: 'Position', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', slow: 'How often the page reads while shrunk (new events still show at once)', lost: 'AIB cannot be read; the numbers may be old', busy: 'Finish or close what is open first, then shrink', s0: 'As usual', waiting: '{n} waiting for you', tools: 'Tools', shot: 'Screenshot', pick: 'Pick colour', fav: 'Favourites', ask: 'Ask AIB', askIn: 'Ask AIB…', askTo: 'To {n}', askSend: 'Send', askBusy: 'Sending…', askNone: 'First choose a seat or the shared chat on the main page', askMore: 'The main page has an attachment or a reply not sent yet. Go back to full screen to send', askLong: 'This is too long. Go back to full screen to send it', askOk: 'Sent to {n}' },
-    ja: { nav: 'AIB サイドバー', orb: 'AIB サイドバーを開く', full: '全画面に戻す', orbNow: '小さな玉にする', open: 'サイドバーを広げる', close: 'サイドバーをたたむ', pinned: 'ピン留め', work: '作業', decide: 'あなたの決定待ち', seats: '席', shared: '共有チャット', inbox: '受信箱', hosts: 'ホスト', online: '{n} 席オンライン', none: '今はありません', pin: 'ピン留めする', unpin: 'ピン留めを外す', set: 'サイドバーの設定', idle: '小さな玉になるまでの時間(見ている AI が出力している間は縮みません)', off: 'しない', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機中にページが読む間隔(新しい出来事はすぐ反映)', lost: 'AIB を読み取れません。数字は古い可能性があります', busy: '開いている画面や確認を先に終えてから縮めてください', s0: '通常どおり', waiting: '決定待ち {n} 件', tools: 'ツール', shot: 'スクリーンショット', pick: '色を取る', fav: 'お気に入り', ask: 'AIB に聞く', askIn: 'AIB に聞く…', askTo: '宛先:{n}', askSend: '送信', askBusy: '送信中…', askNone: '先にメイン画面で席か共有チャットを選んでください', askMore: 'メイン画面に未送信の添付か返信があります。全画面に戻して送ってください', askLong: '長すぎます。全画面に戻して送ってください', askOk: '{n} に送りました' },
-    ko: { nav: 'AIB 사이드바', orb: 'AIB 사이드바 열기', full: '전체 화면으로 돌아가기', orbNow: '작은 공으로 줄이기', open: '사이드바 펼치기', close: '사이드바 접기', pinned: '고정됨', work: '작업', decide: '결정을 기다림', seats: '좌석', shared: '공동 대화', inbox: '수신함', hosts: '호스트', online: '{n}석 온라인', none: '지금은 없음', pin: '고정', unpin: '고정 해제', set: '사이드바 설정', idle: '작은 공으로 줄어드는 시간(보고 있는 AI가 출력하는 동안은 줄지 않음)', off: '안 함', min: '{n}분', dock: '위치', left: '왼쪽', right: '오른쪽', top: '위', bottom: '아래', slow: '대기 중 페이지가 읽는 간격(새 이벤트는 바로 반영)', lost: 'AIB를 읽을 수 없습니다. 숫자가 오래되었을 수 있습니다', busy: '열려 있는 창이나 확인을 먼저 마친 뒤 줄이세요', s0: '평소대로', waiting: '결정 대기 {n}건', tools: '도구', shot: '스크린샷', pick: '색 고르기', fav: '즐겨찾기', ask: 'AIB에게 묻기', askIn: 'AIB에게 묻기…', askTo: '받는 곳: {n}', askSend: '보내기', askBusy: '보내는 중…', askNone: '먼저 메인 화면에서 좌석이나 공동 대화를 고르세요', askMore: '메인 화면에 아직 보내지 않은 첨부나 답장이 있습니다. 전체 화면으로 돌아가 보내세요', askLong: '너무 깁니다. 전체 화면으로 돌아가 보내세요', askOk: '{n}에게 보냈습니다' },
+    'zh-TW': { nav: 'AIB 側欄', orb: '展開 AIB 側欄', full: '還原全畫面', orbNow: '縮成圓球', open: '展開側欄', close: '收起側欄', pinned: '釘選', work: '工作', decide: '等你決定', seats: '席', shared: '共同對話', inbox: '待審信件', hosts: '主機', online: '{n} 席在線', none: '現在沒有', pin: '釘選', unpin: '取消釘選', set: '側欄設定', idle: '閒置多久縮成圓球(你正在看的 AI 有新輸出時不縮)', off: '不縮', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機時頁面多久讀一次(有新事件照樣馬上更新)', lost: '讀不到 AIB,數字可能是舊的', busy: '先把開著的視窗或確認處理完,再縮成圓球', s0: '照常', waiting: '{n} 件等你決定', tools: '工具', shot: '截圖', pick: '取色', fav: '收藏', ask: '問 AIB', askIn: '問 AIB…', askTo: '送給 {n}', askSend: '送出', askBusy: '送出中…', askNone: '先在主畫面選一席或共同對話', askMore: '主畫面還有沒送的附件或回信,請還原全畫面再送', askLong: '這句太長,請還原全畫面送', askOk: '已送給 {n}', news: '有新版 {n}', move: '拖到畫面一邊換位置', sort: '可拖曳排序,或按 Alt+上下' },
+    en: { nav: 'AIB sidebar', orb: 'Open the AIB sidebar', full: 'Back to full screen', orbNow: 'Shrink to a ball', open: 'Expand sidebar', close: 'Collapse sidebar', pinned: 'Pinned', work: 'Work', decide: 'Waiting for you', seats: 'Seats', shared: 'Shared chat', inbox: 'Inbox', hosts: 'Hosts', online: 'Seats online: {n}', none: 'Nothing now', pin: 'Pin', unpin: 'Unpin', set: 'Sidebar settings', idle: 'Shrink to a ball after (not while the AI you are watching is writing)', off: 'Never', min: '{n} min', dock: 'Position', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', slow: 'How often the page reads while shrunk (new events still show at once)', lost: 'AIB cannot be read; the numbers may be old', busy: 'Finish or close what is open first, then shrink', s0: 'As usual', waiting: '{n} waiting for you', tools: 'Tools', shot: 'Screenshot', pick: 'Pick colour', fav: 'Favourites', ask: 'Ask AIB', askIn: 'Ask AIB…', askTo: 'To {n}', askSend: 'Send', askBusy: 'Sending…', askNone: 'First choose a seat or the shared chat on the main page', askMore: 'The main page has an attachment or a reply not sent yet. Go back to full screen to send', askLong: 'This is too long. Go back to full screen to send it', askOk: 'Sent to {n}', news: 'New version {n}', move: 'Drag to a side of the screen', sort: 'Drag to reorder, or press Alt+Up / Down' },
+    ja: { nav: 'AIB サイドバー', orb: 'AIB サイドバーを開く', full: '全画面に戻す', orbNow: '小さな玉にする', open: 'サイドバーを広げる', close: 'サイドバーをたたむ', pinned: 'ピン留め', work: '作業', decide: 'あなたの決定待ち', seats: '席', shared: '共有チャット', inbox: '受信箱', hosts: 'ホスト', online: '{n} 席オンライン', none: '今はありません', pin: 'ピン留めする', unpin: 'ピン留めを外す', set: 'サイドバーの設定', idle: '小さな玉になるまでの時間(見ている AI が出力している間は縮みません)', off: 'しない', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機中にページが読む間隔(新しい出来事はすぐ反映)', lost: 'AIB を読み取れません。数字は古い可能性があります', busy: '開いている画面や確認を先に終えてから縮めてください', s0: '通常どおり', waiting: '決定待ち {n} 件', tools: 'ツール', shot: 'スクリーンショット', pick: '色を取る', fav: 'お気に入り', ask: 'AIB に聞く', askIn: 'AIB に聞く…', askTo: '宛先:{n}', askSend: '送信', askBusy: '送信中…', askNone: '先にメイン画面で席か共有チャットを選んでください', askMore: 'メイン画面に未送信の添付か返信があります。全画面に戻して送ってください', askLong: '長すぎます。全画面に戻して送ってください', askOk: '{n} に送りました', news: '新しい版 {n}', move: '画面の端へドラッグして移動', sort: 'ドラッグか Alt+上下 で並べ替え' },
+    ko: { nav: 'AIB 사이드바', orb: 'AIB 사이드바 열기', full: '전체 화면으로 돌아가기', orbNow: '작은 공으로 줄이기', open: '사이드바 펼치기', close: '사이드바 접기', pinned: '고정됨', work: '작업', decide: '결정을 기다림', seats: '좌석', shared: '공동 대화', inbox: '수신함', hosts: '호스트', online: '{n}석 온라인', none: '지금은 없음', pin: '고정', unpin: '고정 해제', set: '사이드바 설정', idle: '작은 공으로 줄어드는 시간(보고 있는 AI가 출력하는 동안은 줄지 않음)', off: '안 함', min: '{n}분', dock: '위치', left: '왼쪽', right: '오른쪽', top: '위', bottom: '아래', slow: '대기 중 페이지가 읽는 간격(새 이벤트는 바로 반영)', lost: 'AIB를 읽을 수 없습니다. 숫자가 오래되었을 수 있습니다', busy: '열려 있는 창이나 확인을 먼저 마친 뒤 줄이세요', s0: '평소대로', waiting: '결정 대기 {n}건', tools: '도구', shot: '스크린샷', pick: '색 고르기', fav: '즐겨찾기', ask: 'AIB에게 묻기', askIn: 'AIB에게 묻기…', askTo: '받는 곳: {n}', askSend: '보내기', askBusy: '보내는 중…', askNone: '먼저 메인 화면에서 좌석이나 공동 대화를 고르세요', askMore: '메인 화면에 아직 보내지 않은 첨부나 답장이 있습니다. 전체 화면으로 돌아가 보내세요', askLong: '너무 깁니다. 전체 화면으로 돌아가 보내세요', askOk: '{n}에게 보냈습니다', news: '새 버전 {n}', move: '화면 한쪽으로 끌어 옮기기', sort: '끌거나 Alt+위/아래로 순서 바꾸기' },
   };
   const IC = {
     decide: 'M5 21V4m0 0h11l-2 4 2 4H5', seats: 'M5.8 8a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M15.1 9a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M16 14.6c2.6.1 4.4 2 5 5',
@@ -23,7 +23,7 @@
   const C = { idle: [0, 1, 3, 5, 10], slow: [0, 1, 5], dock: ['left', 'right', 'top', 'bottom'] };
   const P = { idle: 3, slow: 0, dock: 'left', open: true, kids: true, pins: ['decide'], orb: null };
   let home = P.dock; // 選定的位置;橫放時沒地方放設定,開著設定的那一下暫時靠左
-  let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0, off: false, tools: [], ask: null }, ready = false, noteT = 0, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
+  let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0, off: false, tools: [], ask: null, news: '' }, ready = false, noteT = 0, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
   const $ = (q) => root.querySelector(q);
   const lang = () => { const l = H && H.lang ? H.lang() : ''; return W[l] ? l : 'en'; };
   const w = (k, n) => String(W[lang()][k]).replace('{n}', n === undefined ? '' : String(n));
@@ -47,10 +47,10 @@
   function row(k, cls) { const b = mk('button', 'row it ' + (cls || ''), [icon(k), mk('span', 't lbl')]); b.dataset.k = k; return b; }
   // 骨架只建一次;之後只改字與屬性
   const FRAME = `<link rel="stylesheet" href="rail.css"><div class="bg" aria-hidden="true"><svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="g0" cx="72%" cy="18%" r="85%"><stop class="b0" offset="0"/><stop class="b1" offset=".45"/><stop class="b2" offset="1"/></radialGradient><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop class="c0" offset="0"/><stop class="c1" offset=".5"/><stop class="c2" offset="1"/></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop class="d0" offset="0"/><stop class="d1" offset="1"/></linearGradient><filter id="soft"><feGaussianBlur stdDeviation="6"/></filter></defs><rect width="1600" height="1000" fill="url(#g0)"/><path d="M-50,330 C300,180 640,420 980,330 S1500,140 1700,220 L1700,-50 L-50,-50Z" fill="url(#g1)" opacity=".55"/><path d="M-50,610 C320,420 760,760 1120,560 S1520,380 1700,430 L1700,1100 L-50,1100Z" fill="url(#g2)"/><path class="ln" d="M-50,610 C320,420 760,760 1120,560 S1520,380 1700,430" stroke-width="2.2" opacity=".85"/><path class="ln" d="M-50,640 C320,450 760,790 1120,590 S1520,410 1700,460" stroke-width="18" opacity=".06" filter="url(#soft)"/><path class="ln" d="M-50,330 C300,180 640,420 980,330 S1500,140 1700,220" stroke-width="1.4" opacity=".5"/></svg></div>
-<nav class="rail" data-dock="left"><div class="drop"></div><svg class="halo" aria-hidden="true"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".4" stop-color="#b9a8ff"/><stop offset=".7" stop-color="#9ff0d8"/><stop offset="1" stop-color="#ffd6ec"/></linearGradient><filter id="hb" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs><path id="halop" stroke="url(#hg)" filter="url(#hb)"/></svg>
+<nav class="rail" data-dock="left"><div class="drop"></div><div class="handle" aria-hidden="true"><i></i></div><svg class="halo" aria-hidden="true"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".4" stop-color="#b9a8ff"/><stop offset=".7" stop-color="#9ff0d8"/><stop offset="1" stop-color="#ffd6ec"/></linearGradient><filter id="hb" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs><path id="halop" stroke="url(#hg)" filter="url(#hb)"/></svg>
 <div class="shape"><div class="glass"></div><canvas class="aurora" width="36" height="96"></canvas><div class="sheen"></div></div><svg class="rim" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="#ffd9ec" stop-opacity=".55"/><stop offset=".6" stop-color="#cfe3ff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient></defs><path id="rimp" fill="none" stroke="url(#rg)" stroke-width="1.2"/><path id="rimi" fill="none" stroke-width="1"/></svg>
 <div class="in"><div class="row head"><span class="logo"><b class="glassword">AIB</b></span></div><div class="msg" hidden></div></div></nav>
-<button type="button" class="orb"><span class="oi"><span class="glow"></span><span class="ball"><b>AIB</b></span><i class="dot" hidden></i><i class="lost" hidden>!</i></span></button><div class="askfly" hidden></div><div class="sr" role="status"></div>`;
+<button type="button" class="orb"><span class="oi"><span class="glow"></span><span class="ball"><b>AIB</b></span><i class="dot" hidden></i><i class="lost" hidden>!</i></span></button><div class="askfly" hidden></div><div class="snapbar"></div><div class="sr" role="status"></div>`;
   // 宿主自己的擺法寫成行內 !important:用戶樣式(user.css)蓋不掉,rail.css 還沒載到也不會露出沒樣式的側欄
   function show(on) { for (const [k, v] of [['display', on ? 'block' : 'none'], ['visibility', 'visible'], ['opacity', '1'], ['position', 'fixed'], ['inset', '0'], ['width', 'auto'], ['height', 'auto'], ['transform', 'none'], ['clip-path', 'none'], ['pointer-events', 'auto'], ['z-index', '900']]) host.style.setProperty(k, v, 'important'); }
   function build() {
@@ -63,13 +63,13 @@
     const on = mk('div', 'sec', [mk('span', 'lbl')]); on.dataset.sec = 'online';
     const set = mk('div', 'set');
     for (const id of ['idle', 'dock', 'slow']) { const g = mk('div', '', [mk('b')]); g.dataset.set = id; for (const v of C[id]) { const b = mk('button'); b.dataset.v = String(v); g.append(b); } set.append(g); }
-    box.append(full, mk('div', 'mid', [on, sec('pinned'), zone('pin'), sec('work'), zone('work'), sec('tools'), mk('div', 'tools', TOOLS.map((k) => row(k, 'tool'))), mk('div', 'grow'), set]), askBuild(), row('set'), row('orb')); // 視窗矮時只有中段捲,還原、輸入框、縮成圓球一直看得到
+    box.append(full, mk('div', 'mid', [on, sec('pinned'), zone('pin'), sec('work'), zone('work'), sec('tools'), mk('div', 'tools', TOOLS.map((k) => row(k, 'tool'))), mk('div', 'grow'), set]), newsBuild(), askBuild(), row('set'), row('orb')); // 視窗矮時只有中段捲,還原、輸入框、縮成圓球一直看得到
     for (const k of KINDS) {
       const r = row(k), bd = mk('span', 'badge lbl'), pip = mk('i', 'pip'), pin = mk('button', 'pinb', [icon('pin').firstChild]); bd.hidden = pip.hidden = true; r.append(pip, bd);
       const g = mk('div', 'grp', [mk('div', 'line', [r, pin])]); g.dataset.g = k; pin.dataset.pin = k; if (k === 'seats') g.append(mk('div', 'kids')); $('[data-zone="work"]').append(g);
     }
     document.body.append(host); ro = new ResizeObserver(safe(shapeIt)); ro.observe($('.rail'));
-    root.addEventListener('click', safe(click)); root.addEventListener('keydown', safe(key)); wireOrb();
+    root.addEventListener('click', safe(click)); root.addEventListener('keydown', safe(key)); wireOrb(); wireDrag();
     addEventListener('resize', safe(() => { if (state === 'orb') placeOrb(); else if (!$('.askfly').hidden) askPlace(); }));
     root.addEventListener('pointerdown', safe((e) => { if (!$('.askfly').hidden && !e.target.closest('.askfly,[data-k="ask"]')) askFly(false); }));
     // ws.js 把 html.calm / data-theme / lang 掛在 <html>:有變才跟著改
@@ -86,6 +86,7 @@
   function words() {
     host.lang = lang(); $('.rail').setAttribute('aria-label', w('nav'));
     for (const k of KINDS) { put($(`[data-k="${k}"] .t`), w(k)); const on = P.pins.includes(k), b = $(`[data-pin="${k}"]`); name(b, w(on ? 'unpin' : 'pin') + ' · ' + w(k)); b.setAttribute('aria-pressed', String(on)); }
+    $('.handle').title = w('move');
     put($('[data-k="full"] .t'), w('full')); put($('[data-k="orb"] .t'), w('orbNow')); put($('[data-k="set"] .t'), w('set'));
     put($('[data-sec="tools"] .lbl'), w('tools')); for (const k of TOOLS) { put($(`[data-k="${k}"] .t`), w(k)); name($(`[data-k="${k}"]`), w(k)); }
     name($('[data-k="full"]'), w('full')); name($('[data-k="orb"]'), w('orbNow')); name($('[data-k="set"]'), w('set'));
@@ -102,7 +103,10 @@
     $('.kids').classList.toggle('on', P.kids); $('[data-k="seats"]').setAttribute('aria-expanded', String(P.kids && open));
     const s = $('[data-k="set"]'); s.setAttribute('aria-expanded', String($('.set').classList.contains('on') && open)); if (open) askFly(false);
   }
-  function zones() { for (const k of KINDS) { const z = $(`[data-zone="${P.pins.includes(k) ? 'pin' : 'work'}"]`), g = $(`[data-g="${k}"]`); if (g.parentNode !== z) z.append(g); } $('[data-sec="pinned"]').hidden = !P.pins.length; }
+  // 釘選照釘選的順序(aibd 存的就是有順序的清單);其他照固定順序
+  const orderOf = () => P.pins.concat(KINDS.filter((k) => !P.pins.includes(k)));
+  let seen = '';
+  function zones() { const sig = P.pins.join(); if (sig === seen) return; seen = sig; draws++; for (const k of orderOf()) { const z = $(`[data-zone="${P.pins.includes(k) ? 'pin' : 'work'}"]`), g = $(`[data-g="${k}"]`); z.append(g); } $('[data-sec="pinned"]').hidden = !P.pins.length; }
   // 數字變了只改那一顆;席清單的字串沒變就不碰 DOM
   function badge(k, n) {
     const r = $(`[data-k="${k}"]`), b = r.querySelector('.badge'), t = n > 99 ? '99+' : String(n); put(b, t);
@@ -110,18 +114,19 @@
   }
   let kidSig = '';
   function paintData() {
-    if (!root) return;
+    if (!root) return; let moved = false; // 有東西冒出來 / 收掉:下面的列換了高度,順著彎的內縮要重量
     badge('decide', D.decide); badge('inbox', D.inbox); badge('seats', 0); badge('shared', 0); badge('hosts', 0); put($('[data-sec="online"] .lbl'), w('online', D.seats.length));
     const sig = lang() + JSON.stringify(D.seats);
     if (sig !== kidSig) {
-      kidSig = sig; draws++; const L = $('.kids'); L.textContent = '';
+      kidSig = sig; draws++; moved = true; const L = $('.kids'); L.textContent = '';
       for (const s of D.seats) { const b = mk('button', 'kid', [mk('i'), mk('span')]); b.lastChild.textContent = s.name; b.title = s.name; b.dataset.seat = s.id; L.append(b); }
       if (!D.seats.length) { const n = mk('div', 'none'); n.textContent = w('none'); L.append(n); }
     }
-    for (const k of TOOLS) { const b = $(`[data-k="${k}"]`), no = !D.tools.includes(k); if (b.hidden !== no) { b.hidden = no; draws++; } } $('[data-sec="tools"]').hidden = !D.tools.length; askWords();
+    for (const k of TOOLS) { const b = $(`[data-k="${k}"]`), no = !D.tools.includes(k); if (b.hidden !== no) { b.hidden = no; draws++; moved = true; } } $('[data-sec="tools"]').hidden = !D.tools.length; askWords();
+    const nw = $('.news'); if (nw.hidden !== !D.news) { nw.hidden = !D.news; draws++; moved = true; } put(nw.firstChild, D.news ? w('news', D.news) : '');
     host.classList.toggle('off', D.off); const lost = $('.orb .lost'); if (lost.hidden !== !D.off) { lost.hidden = !D.off; draws++; } tell();
     const dot = $('.orb .dot'); if (dot.hidden !== !D.decide) { dot.hidden = !D.decide; draws++; }
-    name($('.orb'), w('orb') + (D.off ? ' · ' + w('lost') : '') + (D.decide ? ' · ' + w('waiting', D.decide) : ''));
+    name($('.orb'), w('orb') + (D.off ? ' · ' + w('lost') : '') + (D.decide ? ' · ' + w('waiting', D.decide) : '')); if (moved) shapeIt();
   }
   // 側欄裡那一行字:連不上優先;存不進去之類的說 12 秒
   let noteS = '';
@@ -129,7 +134,7 @@
   function note(t) { if (!root) return; noteS = String(t || '').slice(0, 200); clearTimeout(noteT); noteT = noteS ? setTimeout(safe(() => { noteS = ''; tell(); }), 12000) : 0; tell(); }
   const num = (v) => Math.max(0, Math.min(9999, Math.floor(Number(v) || 0)));
   function feed(x) {
-    const n = { seats: (Array.isArray(x && x.seats) ? x.seats : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 80) })), decide: num(x && x.decide), inbox: num(x && x.inbox), off: !!(x && x.off), tools: TOOLS.filter((k) => Array.isArray(x && x.tools) && x.tools.includes(k)), ask: x && x.ask && typeof x.ask === 'object' ? { to: String(x.ask.to || '').slice(0, 80), no: ['askNone', 'askMore'].includes(x.ask.no) ? x.ask.no : '' } : null };
+    const n = { seats: (Array.isArray(x && x.seats) ? x.seats : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 80) })), decide: num(x && x.decide), inbox: num(x && x.inbox), off: !!(x && x.off), news: String((x && x.news) || '').slice(0, 40), tools: TOOLS.filter((k) => Array.isArray(x && x.tools) && x.tools.includes(k)), ask: x && x.ask && typeof x.ask === 'object' ? { to: String(x.ask.to || '').slice(0, 80), no: ['askNone', 'askMore'].includes(x.ask.no) ? x.ask.no : '' } : null };
     const more = n.decide > D.decide, cut = n.off && !D.off; if (JSON.stringify(n) === JSON.stringify(D)) return; D = n;
     if (state !== 'full') { paintData(); if (cut) put($('.sr'), w('lost')); else if (more) put($('.sr'), w('waiting', D.decide)); }
   }
@@ -232,9 +237,9 @@
   }
   function act(kind, id) { if (go('full')) H.open(kind, id); }
   function click(e) {
-    const t = e.target.closest('button'); if (!t) return; seenAt = Date.now();
+    const t = e.target.closest('button'); if (!t) return; seenAt = Date.now(); if (Date.now() < ate) { ate = 0; return; }
     if (t.dataset.seat) return act('seat', t.dataset.seat);
-    if (t.dataset.pin) { const k = t.dataset.pin; P.pins = P.pins.includes(k) ? P.pins.filter((x) => x !== k) : P.pins.concat(k); save('pins', P.pins); zones(); words(); paintData(); shapeIt(); t.focus(); return; }
+    if (t.dataset.pin) { const k = t.dataset.pin; pinsTo(P.pins.includes(k) ? P.pins.filter((x) => x !== k) : P.pins.concat(k)); t.focus(); return; }
     const g = t.closest('[data-set]');
     if (g) { const v = t.dataset.v; set(g.dataset.set, g.dataset.set === 'dock' ? v : Number(v)); return; }
     const k = t.dataset.k;
@@ -245,7 +250,7 @@
     else if (k === 'seats') { const flat = P.dock === 'top' || P.dock === 'bottom'; if (flat) return act('shared', ''); if (P.open) { P.kids = !P.kids; save('kids', P.kids); } else { P.open = P.kids = true; save('open', true); save('kids', true); } frame(); shapeIt(); } // 席:就地展開清單,點一席才回主畫面
     else if (k === 'ask') askOpen();
     else if (k === 'send') void askSend().catch(fail);
-    else if (KINDS.includes(k) || TOOLS.includes(k)) act(k, '');
+    else if (KINDS.includes(k) || TOOLS.includes(k) || k === 'news') act(k, '');
   }
   // 方向鍵在側欄的鈕之間走;Esc 縮回圓球
   function key(e) {
@@ -253,12 +258,44 @@
     const ta = e.target && e.target.tagName === 'TEXTAREA';
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!$('.askfly').hidden) { askFly(false); $('[data-k="ask"]').focus(); } else go('orb'); return; }
     if (ta) { e.stopPropagation(); if (e.key === 'Enter' && e.keyCode !== 229 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); void askSend().catch(fail); } return; }
+    { const a = root.activeElement, k = a && a.dataset.k; if (e.altKey && KINDS.includes(k) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); step(k, e.key === 'ArrowUp' ? -1 : 1); a.focus(); return; } }
     const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return;
     const L = [...root.querySelectorAll('.rail button')].filter((b) => b.offsetWidth && !b.hidden), i = L.indexOf(root.activeElement); if (i < 0) return;
     e.preventDefault(); L[(i + d + L.length) % L.length].focus();
   }
   // 現在佔的那一塊(通知堆要避開)
   function box() { if (!root || state === 'full') return null; const b = $(state === 'orb' ? '.orb' : '.rail').getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; }
+  // ---------- 排序與換邊:項目拖到釘選區的哪裡就排在哪裡,拖出去就取消釘選;Alt+上下同一件事。抓上緣把手或空白處,拖到哪一邊就靠哪一邊 ----------
+  function pinsTo(L) { P.pins = L; save('pins', L); zones(); words(); paintData(); shapeIt(); }
+  function step(k, d) {
+    const L = P.pins.slice(), i = L.indexOf(k);
+    if (i < 0) { if (d < 0) pinsTo(L.concat(k)); return; } // 工作區往上 = 釘到最後一個
+    L.splice(i, 1); if (i + d <= L.length) L.splice(Math.max(0, i + d), 0, k); pinsTo(L); // 最後一個再往下 = 取消釘選
+  }
+  const edgeOf = (x, y) => [['left', x], ['right', innerWidth - x], ['top', y], ['bottom', innerHeight - y]].sort((a, b) => a[1] - b[1])[0][0];
+  let ate = 0; // 拖完那一下不算點
+  function wireDrag() {
+    const r = $('.rail'); let d = null;
+    const stop = () => { if (!d) return; const e = d.g || r; e.classList.remove('moving'); e.style.translate = ''; r.classList.remove('sorting'); $('.snapbar').dataset.edge = ''; d = null; };
+    r.addEventListener('pointerdown', safe((e) => {
+      if (e.button !== 0 || d) return; const flat = P.dock === 'top' || P.dock === 'bottom', it = e.target.closest('.grp'), b = e.target.closest('button');
+      const g = it && !flat && b && KINDS.includes(b.dataset.k) ? it : null; if (!g && e.target.closest('button,textarea,.ask,.set,.kids')) return;
+      d = { x: e.clientX, y: e.clientY, g, on: false, id: e.pointerId, edge: '' };
+    }));
+    addEventListener('pointermove', safe((e) => {
+      if (!d || e.pointerId !== d.id) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; if (!d.on && Math.hypot(dx, dy) < 6) return;
+      if (!d.on) { d.on = true; (d.g || r).classList.add('moving'); if (d.g) r.classList.add('sorting'); askFly(false); }
+      if (d.g) d.g.style.translate = `0 ${dy}px`; else { r.style.translate = `${dx}px ${dy}px`; d.edge = Math.hypot(dx, dy) > 60 ? edgeOf(e.clientX, e.clientY) : ''; $('.snapbar').dataset.edge = d.edge; }
+    }));
+    const end = (drop) => safe((e) => {
+      if (!d || e.pointerId !== d.id) return; const m = d; if (!m.on) { d = null; return; } ate = Date.now() + 350;
+      if (!drop) return stop(); if (!m.g) { stop(); if (m.edge && m.edge !== home) set('dock', m.edge); return undefined; }
+      const k = m.g.dataset.g, y = e.clientY, mid = (q) => { const b = q.getBoundingClientRect(); return b.top + b.height / 2; }, L = P.pins.filter((x) => x !== k), into = y < $('[data-sec="work"]').getBoundingClientRect().top;
+      const at = L.filter((x) => mid($(`[data-g="${x}"]`)) < y).length; stop(); if (into) L.splice(at, 0, k); if (L.join() !== P.pins.join()) pinsTo(L); return undefined;
+    });
+    addEventListener('pointerup', end(true)); addEventListener('pointercancel', end(false));
+  }
+  function newsBuild() { const b = mk('button', 'news', [mk('span')]); b.dataset.k = 'news'; b.hidden = true; return b; }
   // ---------- 圓球:可拖;放開記比例位置(換螢幕大小仍在畫面裡)----------
   function placeOrb(x, y) {
     const vw = innerWidth, vh = innerHeight, at = x === undefined ? (P.orb ? { x: P.orb[0] / 1000 * vw, y: P.orb[1] / 1000 * vh } : { x: P.dock === 'right' ? vw - 44 : P.dock === 'left' ? 44 : vw / 2, y: P.dock === 'top' ? 44 : P.dock === 'bottom' ? vh - 44 : vh / 2 }) : { x, y };
@@ -270,7 +307,9 @@
     o.addEventListener('pointermove', safe((e) => { if (!d) return; if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return; d.on = true; d.at = placeOrb(e.clientX, e.clientY); }));
     const end = safe(() => { if (d && d.on && d.at) { P.orb = d.at; save('orb', P.orb); o.dataset.moved = '1'; } d = null; });
     o.addEventListener('pointerup', end); o.addEventListener('pointercancel', end);
-    o.addEventListener('click', safe((e) => { e.stopPropagation(); if (o.dataset.moved && e.detail) { delete o.dataset.moved; return; } go('rail'); }));
+    // 滑鼠停在圓球上 3 秒就展開(樣稿 r10 的預設);只有停著的時候才有這支計時器
+    let hv = 0; const off = () => { clearTimeout(hv); hv = 0; }; o.addEventListener('pointerenter', safe((e) => { off(); if (e.pointerType === 'mouse' && !e.buttons) hv = setTimeout(safe(() => { hv = 0; if (state === 'orb' && !d) go('rail'); }), 3000); })); for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, off);
+    o.addEventListener('click', safe((e) => { off(); e.stopPropagation(); if (o.dataset.moved && e.detail) { delete o.dataset.moved; return; } go('rail'); }));
   }
   function init(h) {
     if (H || dead) return; H = h; build();

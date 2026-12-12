@@ -100,3 +100,7 @@ k apps/web/dist/rail.js "if (\$('.askbox textarea').value.trim()) { seenAt = Dat
 k apps/web/dist/rail.js "no = !D.tools.includes(k);" "no = false;"
 # RL44 the box waits for the page's slow re-read before it says sent (red on rail_ask_hangs)
 k apps/web/dist/ws.js "if (RL.sent && !S.sending) RL.sent();" ""
+# RL45 Alt+Up / Down does not keep the new order (red on rail_sort_keys)
+k apps/web/dist/rail.js "L.splice(Math.max(0, i + d), 0, k); pinsTo(L);" "L.splice(Math.max(0, i + d), 0, k);"
+# RL46 a pointer that only passes over the ball opens the sidebar (red on rail_hover_opens_early)
+k apps/web/dist/rail.js "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, off);" ""

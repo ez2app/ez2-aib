@@ -9,6 +9,9 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
   shrinks to a small ball; the ball opens the sidebar, the sidebar gives the full page back. The seats,
   the event stream and the notices go on as before. Its settings are kept by aibd in `<data>/rail.json`
   (acts `rail_status`, `rail_set`, the built-in page only).
+- Page: the glass sidebar has a small ask box (sends to the conversation open on the page and says which),
+  screenshot / colour / favourites, a card when a new version is there, and can be dragged to any side of
+  the screen. Pinned rows are sorted by dragging or with Alt+Up / Down.
 - aibd: a running 管理網站 seat is no longer stopped when the Ez2 host simply could not be reached.
   Only the host's own refusal stops it at once; when the host gives no answer, the seat goes on and is
   stopped only after fifteen minutes in a row without an answer, with the last check's code
