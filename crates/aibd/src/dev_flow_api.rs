@@ -7554,7 +7554,7 @@ mod tests {
             notes[0].text
         );
         assert_eq!(progress()["state"], "waiting_back");
-        // the note delivered (send_note marks it so); 7.1.2 6.4: the wait runs on until A's
+        // the note delivered (tell_back marks it so); 7.1.2 6.4: the wait runs on until A's
         // first action, 20 s later, and the time from then is work
         marks().note_delivered(&w.wait, A, &wall_at(&hands));
         hands.pass(20_000);
@@ -7983,7 +7983,7 @@ mod tests {
         let heard = audit.contains("crate::dev_flow_resume::acted(&kind, &payload).await;");
         assert!(heard, "reason: actions_not_heard");
         let src = include_str!("dev_flow_resume.rs");
-        let send = &src[src.find("async fn send_note(").expect("send_note")..];
+        let send = &src[src.find("async fn tell_back(").expect("tell_back")..];
         let send = &send[..send.find("\n}\n").expect("end")];
         assert!(
             send.contains("marks().note_delivered("),
@@ -8054,8 +8054,8 @@ mod tests {
     #[test]
     fn a_delivered_note_turns_no_wait_into_work_by_itself() {
         let src = include_str!("dev_flow_resume.rs");
-        let send = &src[src.find("async fn send_note(").expect("send_note")..];
-        let send = &send[..send.find("\n}\n").expect("send_note end")];
+        let send = &src[src.find("async fn tell_back(").expect("tell_back")..];
+        let send = &send[..send.find("\n}\n").expect("tell_back end")];
         assert!(
             send.contains("marks().note_delivered("),
             "reason: delivery_not_marked"

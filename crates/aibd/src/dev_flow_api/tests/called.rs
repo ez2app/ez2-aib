@@ -1033,11 +1033,11 @@ fn every_act_changes_the_calls_or_says_why_not() {
             "reason: not_looked_after {a}"
         );
     }
-    let src = include_str!("../../seat_input.rs");
-    assert!(
-        src.contains("crate::dev_flow_desk::after_act("),
-        "reason: acts_not_followed"
-    );
+    // the act's answer goes by dev_flow_notes::answered, and that looks at the seats after it
+    let asked = include_str!("../../seat_input.rs").contains("crate::dev_flow_notes::answered(");
+    let notes = include_str!("../../dev_flow_notes.rs");
+    let after = notes.contains("crate::dev_flow_desk::after_act(");
+    assert!(asked && after, "reason: acts_not_followed");
 }
 
 // DNW14 (T18) a letter that did not go, its call taken back before the next start: none is sent
