@@ -1134,6 +1134,8 @@ pub enum CannotCheck {
     BadName,
     /// git did not start or said no (its words).
     Git(String),
+    /// More files, or more in them, than one look reads: the work is to be split.
+    TooBig,
 }
 
 /// A ticket id aibd puts in a ref name: 1–64 of a-z 0-9 `_` `-`, not starting with `-` (a

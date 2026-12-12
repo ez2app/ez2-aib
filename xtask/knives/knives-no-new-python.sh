@@ -24,9 +24,9 @@ np '        if list.iter().any(|e| e.path == p && e.blob == blob) {' \
    '        if list.iter().any(|e| e.path == p) {' \
    the_approved_version_passes_and_the_next_change_is_refused_again
 # NP5 the extension is compared with case
-np '    let l = path.to_ascii_lowercase();' \
-   '    let l = path.to_string();' \
-   an_upper_case_extension_is_python_too
+python3 -I scripts/knife.py crates/aib-core/src/python.rs '    let l = path.to_ascii_lowercase();' \
+   '    let l = String::from(path);' --expect-fail an_upper_case_extension_is_python_too \
+   -- cargo test -p aib-xtask --locked no_new_python::tests::an_upper_case_extension_is_python_too
 # NP6 the list is read from the change itself
 np '    let from = from.unwrap_or_else(|| base.clone());' \
    '    let from = from.unwrap_or_else(|| head.clone());' \

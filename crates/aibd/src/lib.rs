@@ -52,6 +52,7 @@ pub mod dev_flow_four;
 pub mod dev_flow_graph;
 pub mod dev_flow_lookback;
 pub mod dev_flow_move;
+pub mod dev_flow_new_python;
 pub mod dev_flow_not_run;
 pub mod dev_flow_notes;
 pub mod dev_flow_now;

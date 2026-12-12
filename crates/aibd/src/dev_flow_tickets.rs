@@ -444,6 +444,7 @@ pub fn cannot_code(why: &CannotCheck) -> &'static str {
         CannotCheck::HeadUnreadable => "head_unreadable",
         CannotCheck::BadName => "bad_name",
         CannotCheck::Git(_) => "git_failed",
+        CannotCheck::TooBig => "too_big",
     }
 }
 
