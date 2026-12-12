@@ -337,6 +337,17 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 
+# DFO35 (item 5a) an ok said again while its move waits is a second row
+kw 'filter(|b| ok && b.result == REPORT_OK);' 'filter(|b| ok && b.result != REPORT_OK);' \
+   an_ok_said_with_too_little_space_goes_on_when_there_is_room
+# DFO36 (item 5a) the held move names the task's last ticket, a hand-in to whoever reads it
+kt '                ticket = None;' '                ticket = ticket.filter(|t| !t.is_empty());' \
+   an_ok_said_with_too_little_space_goes_on_when_there_is_room
+# DFO37 (afb95 2.3.5 N1) a 不對 whose ticket is lost lights 合回
+kt '    out.lit = !lost && !sent_back && out.passed.len() >= out.need;' \
+   '    out.lit = (!lost || out.need > 0) && !sent_back && out.passed.len() >= out.need;' \
+   a_no_with_no_ticket_darkens_a_lit_merge
+
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'
 import subprocess, sys

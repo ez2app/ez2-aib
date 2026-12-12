@@ -12018,4 +12018,85 @@ mod tests {
         assert_eq!(h.at(&t[1]), REVIEW);
         assert_eq!(h.calls(&minor), [REVIEW], "reason: review_not_called_once");
     }
+
+    // DFO15 (§3; §6 item 5a, 18992 r2 L6) an ok with too little space: the row kept, the task
+    // where it is; said again, no second row; room again, one step on, and no ticket read as its
+    #[test]
+    fn an_ok_said_with_too_little_space_goes_on_when_there_is_room() {
+        use crate::dev_flow_resource::{Looked, Resource, GB};
+        let (mut h, hands, keeper) = here_timed();
+        let free = Arc::new(AtomicU64::new(100 * GB));
+        let (left, wall) = (free.clone(), hands.clone());
+        let resource = Resource::new(
+            crate::dev_flow_resource::Parts {
+                db: h.db.clone(),
+                store: h.store.clone(),
+                keeper: keeper.clone(),
+                space: Arc::new(move || {
+                    Some(crate::workspace::Disk {
+                        total: 200 * GB,
+                        available: left.load(Ordering::SeqCst),
+                    })
+                }),
+                wall: Arc::new(move || wall.wall.load(Ordering::SeqCst)),
+                on: Arc::new(|| true),
+                // the step machine with no wait for space makes the move it lets go
+                mover: h.steps.clone(),
+            },
+            false,
+        );
+        h.steps = Steps::new(crate::dev_flow_steps::Parts {
+            db: h.db.clone(),
+            store: h.store.clone(),
+            keeper: Some(keeper),
+            resource: Some(resource.clone()),
+            inspect: h.repo.clone(),
+            call: h.notes.clone(),
+        });
+        let id = h.own("check ssl", &[]);
+        let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+        let mut claim = file(&item, "claim", "mine", "c1");
+        claim["need_gb"] = json!(10.0);
+        ok(h.seat(A, &claim));
+        ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
+        assert_eq!(h.at(&item), FRONT);
+        let n = h.db.steps_of(&item).expect("steps").len();
+        free.store(5 * GB, Ordering::SeqCst);
+        let held = ok(h.report(A, &item, "ok", "r1"));
+        assert_eq!(held["moved_to"], Value::Null, "reason: not_held {held}");
+        assert_eq!((h.at(&item), h.reports(&item)), (FRONT.to_owned(), 1));
+        ok(h.report(A, &item, "ok", "r2"));
+        assert_eq!(h.reports(&item), 1, "reason: an_ok_said_twice_is_two");
+        free.store(100 * GB, Ordering::SeqCst);
+        let looked = resource.recheck(&item).expect("look");
+        assert!(matches!(looked, Looked::Resumed), "reason: left_waiting");
+        assert_eq!(h.at(&item), CODE, "reason: ok_kept_and_no_step");
+        assert_eq!(h.db.steps_of(&item).expect("steps").len(), n + 1);
+        assert_eq!(h.last(&item).ticket, None, "reason: read_as_a_tickets_step");
+    }
+
+    /// 18992 577d0f3cf N2, afb95 2.3.5 N1 (R25): two passes light 合回; a 不對 kept in the file
+    /// whose ticket is not among the item's keeps it dark.
+    #[test]
+    fn a_no_with_no_ticket_darkens_a_lit_merge() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "v1")));
+        ok(h.seat(C, &file(&item, "review", "fine", "v2")));
+        assert!(h.lit(&item), "reason: two_passes_do_not_light");
+        let done = h.done(&item);
+        let c = rusqlite::Connection::open(h.db.path()).expect("raw");
+        c.busy_timeout(std::time::Duration::from_secs(5))
+            .expect("busy");
+        c.execute(
+            "INSERT INTO item_sendbacks (id, project, item, done_ticket, lines, saw, writer, told,
+                                         at)
+             VALUES ('dft_lost', ?1, ?2, ?3, '1', 'x', ?4, 1, ?5)",
+            rusqlite::params![h.project(), item, done, A, AT],
+        )
+        .expect("row");
+        assert!(!h.lit(&item), "reason: a_lost_no_still_lights");
+    }
 }
