@@ -41,8 +41,44 @@ fn join_output(
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// How long a command's tree has to end by itself after `SIGTERM` (it may have a file of its own
+/// to put back, as `aib-xtask knife-control` has).
+#[cfg(unix)]
+const GRACE: Duration = Duration::from_secs(5);
+
+/// Our child has exited; it is not reaped, so its pid still names its group (ADR 0008 rule 3).
+#[cfg(unix)]
+fn exited(pid: u32) -> bool {
+    // SAFETY: `siginfo_t` is plain data; all zero is a value of it.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let how = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
+    // SAFETY: `info` is ours and lives over the call; WNOWAIT reaps nothing.
+    let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, how) };
+    // SAFETY: filled by a `waitid` that succeeded; 0 is "still running".
+    r != 0 || unsafe { info.si_pid() } != 0
+}
+
+/// `SIGTERM` to the group, [`GRACE`] to end, then `SIGKILL` to whatever is left of it. The caller
+/// reaps the child afterwards.
+#[cfg(unix)]
+#[allow(clippy::disallowed_methods)] // a short poll, as below
+fn stop_group(pid: u32) {
+    let Ok(pgid) = i32::try_from(pid) else {
+        return;
+    };
+    // SAFETY: pgid is our child's own process group (process_group(0)), not reaped yet.
+    let _ = unsafe { libc::kill(-pgid, libc::SIGTERM) };
+    let end = std::time::Instant::now() + GRACE;
+    while !exited(pid) && std::time::Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // SAFETY: as above: the child is not reaped, so the number is still its group's.
+    let _ = unsafe { libc::kill(-pgid, libc::SIGKILL) };
+}
+
 /// Run `program` with `args` in `cwd` (inheriting env plus `extra_env`),
-/// killing its entire process group / Job if it exceeds `timeout`.
+/// killing its entire process group / Job if it exceeds `timeout`. Asked to stop meanwhile
+/// ([`crate::stop`]): the tree is stopped and there is no exit code.
 #[cfg(unix)]
 #[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for process-group timeout
 pub fn run_with_timeout(
@@ -81,6 +117,11 @@ pub fn run_with_timeout(
         match child.try_wait()? {
             Some(status) => break status.code(),
             None => {
+                if crate::stop::asked() {
+                    stop_group(child.id());
+                    let _ = child.wait();
+                    break None;
+                }
                 if Instant::now() >= deadline {
                     timed_out = true;
                     if let Ok(pgid) = i32::try_from(child.id()) {
@@ -141,6 +182,10 @@ pub fn run_with_timeout(
     let rc = loop {
         if let Some(code) = tree.try_exit()? {
             break Some(code);
+        }
+        if crate::stop::asked() {
+            let _ = tree.kill(Duration::from_secs(2));
+            break None;
         }
         if Instant::now() >= deadline {
             timed_out = true;
