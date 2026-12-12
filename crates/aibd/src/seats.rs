@@ -9,6 +9,7 @@
 //! `409 idempotency_conflict`. Nothing is written in either case.
 
 use crate::api::AppState;
+use crate::dev_flow_steps::SeatCopy;
 use crate::personas::{PersonaCard, PersonaSourceError};
 use crate::sessions::{json_content_type, new_id, now_rfc3339, ApiError};
 use aib_core::state::SeatState;
@@ -311,7 +312,12 @@ fn mergeable_in(cwd: &str, seat: &str) -> Option<bool> {
     }
     let unread = std::cell::Cell::new(false);
     let read = |p: &std::path::Path| match std::fs::read_to_string(p) {
-        Ok(text) => Some(text),
+        // there and not a base file (half written, say) is not read either
+        Ok(text) => {
+            let reads = serde_json::from_str::<serde_json::Value>(&text).is_ok();
+            unread.set(unread.get() || !reads);
+            reads.then_some(text)
+        }
         Err(e) => {
             if e.kind() != std::io::ErrorKind::NotFound {
                 unread.set(true);
@@ -329,6 +335,34 @@ pub fn mergeable(store: &aib_store::Store, seat: &str) -> Option<bool> {
         Ok(Some(m)) => mergeable_in(&m.cwd, seat),
         Ok(None) => Some(false),
         Err(_) => None,
+    }
+}
+
+/// Where the copy a seat works in comes from: the base file beside `cwd` as it is kept.
+fn copy_in(cwd: &str) -> SeatCopy {
+    let Some(above) = std::path::Path::new(cwd).parent() else {
+        return SeatCopy::No;
+    };
+    let raw = match std::fs::read_to_string(above.join(crate::seat_worktree::BASE_FILE)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return SeatCopy::No,
+        Err(_) => return SeatCopy::Unread,
+    };
+    let v = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_default();
+    v["base"].as_str().map_or(SeatCopy::Unread, |b| {
+        let base = std::path::PathBuf::from(b);
+        // one folder, however it was named
+        SeatCopy::Of(std::fs::canonicalize(&base).unwrap_or(base))
+    })
+}
+
+/// [`copy_in`] of the folder `seat` is kept in (AI Dev Flow 2.4.5 B); a seat with none kept has
+/// none.
+pub fn copy_of(store: &aib_store::Store, seat: &str) -> SeatCopy {
+    match store.seat_meta(seat) {
+        Ok(Some(m)) => copy_in(&m.cwd),
+        Ok(None) => SeatCopy::No,
+        Err(_) => SeatCopy::Unread,
     }
 }
 
@@ -4529,7 +4563,7 @@ mod tests {
     // file that cannot be read says neither
     #[test]
     fn which_seats_work_can_be_merged_is_known_before_it_is_asked_for() {
-        use super::mergeable_in;
+        use super::{copy_in, mergeable_in, SeatCopy};
         let d = tempfile::tempdir().expect("tempdir");
         let copy = |name: &str, author: &str| {
             let cwd = d.path().join(name).join("repo");
@@ -4566,6 +4600,19 @@ mod tests {
             None,
             "reason: not_read_taken_as_never"
         );
+        let half = copy("wt04", "seat_aaaa1111");
+        std::fs::write(d.path().join("wt04").join("aibd-base.json"), "{\"ba").expect("base");
+        assert_eq!(
+            mergeable_in(&half, "seat_bbbb2222"),
+            None,
+            "reason: half_a_file_taken_as_never"
+        );
+        // and where a copy comes from: the folder, none of its own, or not read
+        assert_eq!(copy_in(&own), SeatCopy::Of("/x".into()));
+        assert_eq!(copy_in(alone), SeatCopy::No, "reason: a_copy_it_has_not");
+        for c in [cwd.to_str().expect("utf-8"), &half] {
+            assert_eq!(copy_in(c), SeatCopy::Unread, "reason: taken_as_none");
+        }
     }
 
     // #869 rust (windows-latest) round 2: `work_path` joins with the platform's separator, so on

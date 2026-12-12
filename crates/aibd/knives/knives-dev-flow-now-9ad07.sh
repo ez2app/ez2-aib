@@ -33,6 +33,12 @@ kb2() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rulebook.rs "$1" "$
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
+kf() { python3 -I scripts/knife.py crates/aibd/src/seat_fetch.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seat_fetch::; }
+kt() { python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seat_fetch::; }
+kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_read.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 
@@ -252,11 +258,12 @@ ky '             SELECT i.id FROM items i JOIN out ON i.parent = out.id)' \
    a_look_back_names_nothing_put_aside
 
 # DNWK48 (做法 r6 §2) the person is told to press a 合回 that never works
-kc '        if self.away.contains(&by) {' '        if self.away.contains(&by) && by.is_empty() {' \
+kc '        if apart || self.folders.away.contains(&by) {' \
+   '        if apart || (self.folders.away.contains(&by) && by.is_empty()) {' \
    work_that_is_never_merged_here_is_said_so
 # DNWK49 a seat's folder not read is taken as never merged here
-kk '        seats.retain(|s| s != seat && self.call.mergeable(s) == Some(false));' \
-   '        seats.retain(|s| s != seat && self.call.mergeable(s) != Some(true));' \
+kk '            if self.call.mergeable(&s) == Some(false) {' \
+   '            if self.call.mergeable(&s) != Some(true) {' \
    work_that_is_never_merged_here_is_said_so
 # DNWK50 the base file not read is the same as none
 kg '    (!unread.get()).then_some(into.is_ok())' '    Some(into.is_ok() || (unread.get() && false))' \
@@ -266,9 +273,79 @@ kg $'    if crate::repos::is_repo_copy(&author) {\n        return Err(' \
    $'    if crate::repos::is_repo_copy(&author) {\n        return Ok(author);\n    }\n    if false {\n        return Err(' \
    which_seats_work_can_be_merged_is_known_before_it_is_asked_for
 
+# ---- what a seat brings into its own copy (做法 r10) ----
+# DNWK58 (§1, afb95 M1) any head of the author's folder is fetched, not the ones the flow gives
+kf '    let b = brings.iter().find(|b| b.head == sha).ok_or(No::NotMerged)?;' \
+   '    let b = brings.first().ok_or(No::NotMerged)?;' \
+   what_passed_comes_in_and_nothing_the_author_did_since
+# DNWK59 (§1) a head the author's folder no longer holds is fetched
+kf '    if base_holds(&base, hooks, sha).map_err(cannot)?.is_none() {' \
+   '    if base_holds(&base, hooks, sha).map_err(cannot)?.is_none() && sha.is_empty() {' \
+   a_head_no_longer_there_or_with_no_claim_to_count_from_is_not_fetched
+# DNWK60 (afb95 r10 L2) no head at the claim: counted from the fetched one itself, so nothing
+kf '    let claim = b.claim.as_deref().ok_or(No::NoClaimHead)?;' \
+   '    let claim = b.claim.as_deref().unwrap_or(sha);' \
+   a_head_no_longer_there_or_with_no_claim_to_count_from_is_not_fetched
+# DNWK61 (§1) a settings file on the way is not looked for
+kf '    if names.iter().any(|p| crate::seat_worktree::loads_as_settings(p)) {' \
+   '    if names.iter().any(|p| crate::seat_worktree::loads_as_settings(p) && p.is_empty()) {' \
+   a_settings_file_on_the_way_is_the_persons_to_look_at
+# DNWK62 (§1) the author's HEAD is left out of the count: merged there, so nothing is ever found
+kt '    names_brought(base_dir, hooks, head, &[claim], true).map_err(CannotCheck::Git)' \
+   '    names_brought(base_dir, hooks, head, &[claim], false).map_err(CannotCheck::Git)' \
+   a_settings_file_on_the_way_is_the_persons_to_look_at
+# DNWK63 (afb95 r10 L1) a merge is not read against its other parents
+kt '            names.extend(nul_names(&got));' \
+   '            names.extend(nul_names(&got).into_iter().filter(|n| n.is_empty()));' \
+   a_settings_file_on_the_way_is_the_persons_to_look_at
+# DNWK64 (§2) a copy of a registered repository that is gone goes the other way
+kf '    base_of(cwd).is_some_and(|(_, author)| !crate::repos::is_repo_copy(&author))' \
+   '    base_of(cwd).is_some()' \
+   the_base_file_says_which_way_a_copy_is_fetched_into
+# DNWK65 (§2) a seat the task was taken from may still bring
+kc '        if self.rolling || self.aside(id) || self.db.writer(id)?.as_deref() != Some(seat) {' \
+   '        if self.rolling || self.aside(id) {' \
+   a_task_given_away_or_rolled_back_brings_nothing_in
+# DNWK66 (§2) during a rollback too
+kc '        if self.rolling || self.aside(id) || self.db.writer(id)?.as_deref() != Some(seat) {' \
+   '        if self.aside(id) || self.db.writer(id)?.as_deref() != Some(seat) {' \
+   a_task_given_away_or_rolled_back_brings_nothing_in
+# DNWK67 (§1, §2) a head not passed and merged since it was handed in last is given
+kc '                if own || !there {' '                if own {' \
+   a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
+# DNWK68 (§2) a seat that may not work the flow may bring all the same
+kk $'        if self.call.may(seat) != Some(true) {\n            return Ok(Vec::new());\n        }' \
+   $'        if seat.is_empty() {\n            return Ok(Vec::new());\n        }' \
+   a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
+# DNWK69 (§2) task_read gives the heads of the seat's other tasks, none of this one
+kr '        let here = all.iter().filter(|b| b.item == item.id);' \
+   '        let here = all.iter().filter(|b| b.item != item.id);' \
+   a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
+# DNWK70 (§3) a letter names what is no head
+kd '        for h in more.bring.iter().filter(full).take(BRING_SAID) {' \
+   '        for h in more.bring.iter().filter(|h| full(h) || true).take(BRING_SAID) {' \
+   a_letter_names_the_heads_to_bring_in
+# DNWK71 (§6) a seat with no copy of its own is called to write
+kc '    let picked = if folders.no_copy && mine.iter().any(to_write) {' \
+   '    let picked = if folders.no_copy && mine.is_empty() && mine.iter().any(to_write) {' \
+   a_seat_with_no_copy_of_its_own_is_not_called_to_write
+# DNWK72 (§6, R25) a copy not read is taken as none
+kk '        out.no_copy = own == SeatCopy::No;' \
+   '        out.no_copy = !matches!(own, SeatCopy::Of(_));' \
+   a_seat_with_no_copy_of_its_own_is_not_called_to_write
+# DNWK73 (r9 §3) work merged into another folder is taken as there
+kc '        if !apart && self.merged_after(id, &at) {' \
+   '        if self.merged_after(id, &at) {' \
+   work_merged_into_another_folder_is_not_there
+# DNWK74 (afb95 on 70a5719a7 N1) a base file half written is taken as a seat with none
+kg '            unread.set(unread.get() || !reads);' \
+   '            unread.set(unread.get());' \
+   which_seats_work_can_be_merged_is_known_before_it_is_asked_for
+
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::
 cargo test -p aibd --locked --lib dev_flow_api::tests::called::
 cargo test -p aibd --locked --lib dev_flow_desk::tests::
 cargo test -p aibd --locked --lib seats::tests::
+cargo test -p aibd --locked --lib seat_fetch::
 cargo test -p aib-store --locked --lib flow::tests::

@@ -147,6 +147,17 @@ pub const BACK_KEY_PREFIX: &str = "flow-sendback:";
 /// How many `not_ok` one step takes (2.4.4 §3, 18992 r2 L5).
 pub const NOT_OK_MAX: i64 = 20;
 
+/// Where a seat's copy comes from, as it is kept beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeatCopy {
+    /// Not read: nothing is said of it (R25).
+    Unread,
+    /// The seat has no copy of its own.
+    No,
+    /// The folder its copy comes off.
+    Of(PathBuf),
+}
+
 /// The flow's own voice to a seat (`system:flow`): aibd's [`AibdCall`], a stand-in in tests.
 pub trait Call: Send + Sync {
     /// A note to `seat`, sent once under `key` (the inbox keeps it for a seat not running).
@@ -169,6 +180,10 @@ pub trait Call: Send + Sync {
     /// not read.
     fn mergeable(&self, _seat: &str) -> Option<bool> {
         Some(true)
+    }
+    /// Where the seat's own copy comes from (做法 r9 §3, r10 §6).
+    fn copy_of(&self, _seat: &str) -> SeatCopy {
+        SeatCopy::Unread
     }
     /// `job` run off this thread; a stand-in runs it here.
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
@@ -232,6 +247,10 @@ impl Call for AibdCall {
 
     fn mergeable(&self, seat: &str) -> Option<bool> {
         crate::seats::mergeable(&self.st.store, seat)
+    }
+
+    fn copy_of(&self, seat: &str) -> SeatCopy {
+        crate::seats::copy_of(&self.st.store, seat)
     }
 
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
@@ -3080,6 +3099,8 @@ pub(crate) mod stand {
         pub(crate) unread: Mutex<bool>,
         /// What is said of a seat's work being mergeable (none here: it is).
         pub(crate) merges: Mutex<Vec<(String, Option<bool>)>>,
+        /// What is said of where a seat's copy comes from (none here: not read).
+        pub(crate) copies: Mutex<Vec<(String, SeatCopy)>>,
         /// Run once, when the next letter has gone and the one after it has not.
         pub(crate) after_one: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
@@ -3132,6 +3153,12 @@ pub(crate) mod stand {
             let of = self.merges.lock().expect("merges");
             let said = of.iter().find(|(s, _)| s == seat);
             said.map_or(Some(true), |(_, m)| *m)
+        }
+
+        fn copy_of(&self, seat: &str) -> SeatCopy {
+            let of = self.copies.lock().expect("copies");
+            let said = of.iter().find(|(s, _)| s == seat);
+            said.map_or(SeatCopy::Unread, |(_, c)| c.clone())
         }
 
         fn sent_to(&self, key: &str) -> Option<String> {

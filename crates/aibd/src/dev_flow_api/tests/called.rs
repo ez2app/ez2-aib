@@ -6,7 +6,7 @@ use super::*;
 use crate::dev_flow_desk::{follows, NO_CALLS};
 use crate::dev_flow_lookback::{Inbox, Letter, LOOKBACK_ID_PREFIX, SUBMIT};
 use crate::dev_flow_split::{SplitAct, SplitCx, ITEM_DEFER, ITEM_UNDEFER, NEEDS_SET};
-use crate::dev_flow_steps::{merge_state, writer_of_done};
+use crate::dev_flow_steps::{merge_state, writer_of_done, SeatCopy};
 use aib_store::flow::calls::{CallKey, CallWant, CALL_LETTER};
 use aib_store::flow::{DEFER, MARK_MERGED};
 use aib_store::MessageDb;
@@ -1898,6 +1898,145 @@ fn a_look_back_names_nothing_put_aside() {
     let out = h.db.aside_now().expect("aside");
     assert!(out.contains(&z[0]), "reason: under_a_put_aside_not_out");
     assert_eq!(out, tree);
+}
+
+/// [`two_writers`], C's Xigua handed in at [`HEAD_2`], passed and merged.
+fn xigua_merged() -> (Here, String, String) {
+    let (h, _, x1, y) = two_writers();
+    h.repo.own_at(C, HEAD_2);
+    hands_in(&h, C, &x1);
+    for (s, k) in [(B, "x1"), (D, "x2")] {
+        ok(h.seat(s, &file(&x1, "review", "fine", k)));
+    }
+    assert!(h.steps.record_merged(&x1).expect("merged"));
+    h.steps.desk().everyone();
+    (h, x1, y)
+}
+
+/// The heads `seat` may bring into its copy now.
+fn heads(h: &Here, seat: &str) -> Vec<String> {
+    let all = h.steps.desk().brings(seat).expect("brings");
+    all.into_iter().map(|b| b.head).collect()
+}
+
+// DNW47 (做法 r10 §1, §2, §3) what a seat may bring into its copy: the head that passed and was
+// merged, of what its own claimed task needs; its answer, its task's read and the fetch say the
+// same. Not before its claim, not another seat, not put aside, with the need off, given to another
+// seat, handed in again since, in a rollback, or with the plugin off
+#[test]
+fn a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else() {
+    let (h, x1, y) = xigua_merged();
+    let msgs = crate::messages::scratch_db();
+    let none = Vec::<String>::new();
+    assert_eq!(heads(&h, A), none, "reason: before_the_claim");
+    ok(h.seat(A, &file(&y, "claim", "mine", "cy")));
+    let all = h.steps.desk().brings(A).expect("brings");
+    let want = crate::dev_flow_now::Bring {
+        item: y.clone(),
+        claim: Some(HEAD_1.to_owned()),
+        needs: x1.clone(),
+        head: HEAD_2.to_owned(),
+    };
+    assert_eq!(all, [want], "reason: not_the_passed_head");
+    assert_eq!(h.now(A)["bring"], json!([HEAD_2]), "reason: not_told");
+    let read = json!({ "type": crate::dev_flow_read::TASK_READ, "item": y });
+    let read = ok(h.seat(A, &read));
+    assert_eq!(read["bring"], json!([{ "task": x1, "head": HEAD_2 }]));
+    for s in [B, C, D] {
+        assert_eq!(heads(&h, s), none, "reason: another_seat {s}");
+    }
+    h.notes.gone.lock().expect("gone").push(A.to_owned());
+    assert_eq!(heads(&h, A), none, "reason: may_not_work_the_flow");
+    h.notes.gone.lock().expect("gone").clear();
+    put(&h, &msgs, ITEM_DEFER, &y, "d1");
+    assert_eq!(heads(&h, A), none, "reason: put_aside");
+    put(&h, &msgs, ITEM_UNDEFER, &y, "u1");
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: back");
+    ok(h.split(&msgs, &need(&y, &x1, false, "n2")));
+    assert_eq!(heads(&h, A), none, "reason: not_needed");
+    ok(h.split(&msgs, &need(&y, &x1, true, "n3")));
+    h.repo.own_at(C, &"3".repeat(40));
+    ok(h.seat(C, &file(&x1, "done", "again", "dx2")));
+    assert_eq!(heads(&h, A), none, "reason: an_older_head_or_one_not_passed");
+}
+
+// DNW48 the same, the task given to another seat: neither the one before nor, unclaimed, the one
+// after; and nothing while a rollback of the project runs
+#[test]
+fn a_task_given_away_or_rolled_back_brings_nothing_in() {
+    let (h, _, y) = xigua_merged();
+    ok(h.seat(A, &file(&y, "claim", "mine", "cy")));
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: may_bring");
+    ok(h.page(&assign(&y, "write", D, "w2")));
+    for s in [A, D] {
+        assert!(heads(&h, s).is_empty(), "reason: given_away {s}");
+    }
+    ok(h.page(&cancel(&y, "write", D, "w3")));
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: its_again");
+    let roll = aib_store::flow::NewRollback {
+        id: "dfj_bring".to_owned(),
+        project: h.project(),
+        item: y,
+        undo_of: None,
+        b: "b".repeat(40),
+        h: "c".repeat(40),
+        c: "d".repeat(40),
+        list_sha256: "e".repeat(64),
+        who: PAGE.to_owned(),
+        at: AT.to_owned(),
+        nth: None,
+    };
+    assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
+    assert!(heads(&h, A).is_empty(), "reason: in_a_rollback");
+}
+
+// DNW49 (做法 r10 §6) a seat with no copy of its own is called to write nothing, named or half way
+// through, and the person is told; not read, it is called as any; what it handed in before it
+// looks back on
+#[test]
+fn a_seat_with_no_copy_of_its_own_is_not_called_to_write() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let says = |c: SeatCopy| {
+        *h.notes.copies.lock().expect("copies") = vec![(A.to_owned(), c)];
+        h.steps.desk().everyone();
+    };
+    let told = |why: &str| {
+        let now = h.now(A);
+        assert_eq!(now["why"], "no_copy_of_its_own", "reason: {why}");
+        assert!(h.on(A).is_empty(), "reason: called_all_the_same {why}");
+    };
+    says(SeatCopy::No);
+    told("named");
+    says(SeatCopy::Unread);
+    assert_eq!(h.now(A)["item"], json!(t[0]), "reason: not_called");
+    ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+    says(SeatCopy::No);
+    told("half_way");
+    says(SeatCopy::Of("/one".into()));
+    ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d1")));
+    says(SeatCopy::No);
+    assert_eq!(h.now(A)["do"], DO_LOOKBACK, "reason: not_looked_back_on");
+}
+
+// DNW50 (做法 r9 §3) what was merged into another folder than the one a seat's copy comes off is
+// not there for it: the person is told, it is not called; the same folder, it is
+#[test]
+fn work_merged_into_another_folder_is_not_there() {
+    let (h, _, y) = xigua_merged();
+    let off = |a: &str, c: &str| {
+        let of = |p: &str| SeatCopy::Of(p.into());
+        let both = vec![(A.to_owned(), of(a)), (C.to_owned(), of(c))];
+        *h.notes.copies.lock().expect("copies") = both;
+    };
+    off("/one", "/two");
+    assert_eq!(h.now(A)["why"], "merge_not_here", "reason: not_said");
+    off("/one", "/one");
+    assert_eq!(h.now(A)["item"], json!(y), "reason: not_called");
+    ok(h.seat(A, &file(&y, "claim", "mine", "cy")));
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: may_bring");
+    off("/one", "/two");
+    assert!(heads(&h, A).is_empty(), "reason: from_another_folder");
 }
 
 // DNW42 (做法 r6 §2, r7 §2) what is needed was written where 合回 never goes: its review first, as

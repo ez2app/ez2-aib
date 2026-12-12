@@ -398,11 +398,26 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         "tickets_before": from,
         "cut": false,
     });
+    if role == Reads::Writer {
+        let all = steps.desk().brings(seat).map_err(read_failed)?;
+        let here = all.iter().filter(|b| b.item == item.id);
+        let bring: Vec<Value> = here
+            .map(|b| json!({ "task": b.needs, "head": b.head }))
+            .collect();
+        if !bring.is_empty() {
+            v["bring_says"] = json!(BRING_SAYS);
+        }
+        v["bring"] = Value::Array(bring);
+    }
     if v.to_string().len() > READ_MAX {
         cut(&mut v);
     }
     Ok((StatusCode::OK, v))
 }
+
+/// What a writer does with the `bring` of its task.
+const BRING_SAYS: &str = "others' work this task needs, passed and merged: for each head not in \
+     your copy yet, do=fetch with it as sha, then git merge that same sha";
 
 /// The forms taken out of a read over [`READ_MAX`]: their tickets stay, each read in full by
 /// its own id (L3: nothing is reviewed on a ticket not seen whole).

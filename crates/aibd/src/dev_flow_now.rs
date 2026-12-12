@@ -69,8 +69,12 @@ pub enum Why {
     /// As [`Why::Merge`], and fewer seats review it than 合回 asks.
     MergeReviewers,
     /// What another seat wrote is passed and 合回 can never take it here: take the 要先有 off, or
-    /// have that seat write this one too.
+    /// have that seat write this one too. Also when it is merged into another folder than the one
+    /// this seat's copy comes off.
     MergeNotHere,
+    /// The seat has no copy of its own: what it hands in is neither checked nor merged. Another
+    /// seat is to write it.
+    NoCopy,
 }
 
 impl Why {
@@ -87,6 +91,7 @@ impl Why {
             Why::Merge => "merge",
             Why::MergeReviewers => "merge_needs_reviewers",
             Why::MergeNotHere => "merge_not_here",
+            Why::NoCopy => "no_copy_of_its_own",
         }
     }
 }
@@ -273,13 +278,26 @@ pub struct Judged {
     pub waits: Waits,
 }
 
-/// What `seat` is called to now; `on` what it is called to so far, `away` the seats whose work
-/// 合回 can never take here. Anything not read is the error, and nothing is judged (R25).
+/// What a judgement is told of the seats' folders ([`crate::dev_flow_desk::Desk`] reads them). A
+/// folder not read is in none of it: nothing is said of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Folders {
+    /// The seats whose work 合回 can never take here.
+    pub away: HashSet<String>,
+    /// The seats whose copy comes off another folder than this seat's: what is merged there is not
+    /// what this seat can bring in (做法 r9 §3).
+    pub apart: HashSet<String>,
+    /// This seat has no copy of its own (做法 r10 §6).
+    pub no_copy: bool,
+}
+
+/// What `seat` is called to now; `on` what it is called to so far. Anything not read is the error,
+/// and nothing is judged (R25).
 pub fn judge(
     db: &FlowDb,
     seat: &str,
     on: &[CallKey],
-    away: &HashSet<String>,
+    folders: &Folders,
 ) -> aib_store::Result<Judged> {
     let writes = db.items_of_seat(seat, Role::Write)?;
     let reads = db.items_of_seat(seat, Role::Review)?;
@@ -297,16 +315,7 @@ pub fn judge(
     let snap = db.snapshot()?;
     let named = writes.iter().chain(&reads).chain(&wrote);
     let named: HashSet<&str> = named.map(String::as_str).collect();
-    let mut projects = Vec::new();
-    for p in &snap.projects {
-        let here = |i: &&ItemRow| i.project == p.id && named.contains(i.id.as_str());
-        if snap.items.iter().any(|i| here(&i)) {
-            if let Some(mut read) = Project::read(db, &snap, &p.id)? {
-                read.away.clone_from(away);
-                projects.push(read);
-            }
-        }
-    }
+    let projects = projects_of(db, &snap, &named, folders)?;
     let mut mine = Vec::new();
     let mut want = Vec::new();
     for p in &projects {
@@ -326,7 +335,18 @@ pub fn judge(
             }
         }
     }
-    let waits = match pick(&mine, on, &review) {
+    // what it wrote before is looked back on all the same; nothing more is begun or handed in
+    let to_write = |m: &Mine| match m.ask {
+        Ask::Claim { .. } | Ask::Own(..) | Ask::Back(_) => true,
+        Ask::Held { before, .. } => before,
+        Ask::After(..) | Ask::Rest => false,
+    };
+    let picked = if folders.no_copy && mine.iter().any(to_write) {
+        Err(Waits::Person(Why::NoCopy))
+    } else {
+        pick(&mine, on, &review)
+    };
+    let waits = match picked {
         Ok(k) => {
             want.push(k);
             Waits::Nothing
@@ -343,6 +363,60 @@ pub fn judge(
     Ok(Judged { want, waits })
 }
 
+/// The projects with one of the items `named` in them.
+fn projects_of<'a>(
+    db: &'a FlowDb,
+    snap: &'a Snapshot,
+    named: &HashSet<&str>,
+    folders: &Folders,
+) -> aib_store::Result<Vec<Project<'a>>> {
+    let mut out = Vec::new();
+    for p in &snap.projects {
+        let here = |i: &ItemRow| i.project == p.id && named.contains(i.id.as_str());
+        if snap.items.iter().any(here) {
+            if let Some(mut read) = Project::read(db, snap, &p.id)? {
+                read.folders.clone_from(folders);
+                out.push(read);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Another seat's work a seat may bring into its own copy (做法 r10 §1, §2): the head of the done
+/// that passed, merged into the folder the copy comes off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bring {
+    /// The seat's task that needs it, and the head kept at its claim (none: it was not read).
+    pub item: String,
+    pub claim: Option<String>,
+    /// The task it was written for.
+    pub needs: String,
+    pub head: String,
+}
+
+/// What `seat` may bring into its copy now, the one answer its letter, `task_read` and `seat_fetch`
+/// go by: for each task it is the one to write and has claimed, not put aside and no rollback
+/// running, the work of every task that one or an item above it needs, once it is there for it
+/// ([`Project::there_for`]). Anything not read is the error.
+pub fn brings(db: &FlowDb, seat: &str, folders: &Folders) -> aib_store::Result<Vec<Bring>> {
+    let writes = db.items_of_seat(seat, Role::Write)?;
+    if writes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let snap = db.snapshot()?;
+    let named: HashSet<&str> = writes.iter().map(String::as_str).collect();
+    let mut out = Vec::new();
+    for p in projects_of(db, &snap, &named, folders)? {
+        for id in p.tasks() {
+            if named.contains(id.as_str()) {
+                out.extend(p.brings(seat, id)?);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// A project as a judgement reads it.
 pub(crate) struct Project<'a> {
     db: &'a FlowDb,
@@ -352,8 +426,7 @@ pub(crate) struct Project<'a> {
     waits: Vec<WaitView>,
     merged: Vec<AfterMarkRow>,
     rolling: bool,
-    /// The seats whose work 合回 can never take here.
-    away: HashSet<String>,
+    folders: Folders,
     /// The 要先有 go round among the tasks (a file from before that was looked for).
     round: bool,
 }
@@ -386,7 +459,7 @@ impl<'a> Project<'a> {
             waits: db.waits_of(project)?,
             merged,
             rolling: db.rollback_running(project)?.is_some(),
-            away: HashSet::new(),
+            folders: Folders::default(),
             round: needs_round(&items, &edges).is_some(),
             view,
         }))
@@ -571,17 +644,60 @@ impl<'a> Project<'a> {
         }))
     }
 
+    /// The tasks at or under `needs`, not put aside.
+    fn under(&self, needs: &str) -> Vec<&String> {
+        let mut all = self.tasks();
+        all.retain(|t| !self.aside(t) && self.up(t).iter().any(|i| i.id == needs));
+        all
+    }
+
+    /// [`brings`] for the one task `id`, each head once.
+    fn brings(&self, seat: &str, id: &str) -> aib_store::Result<Vec<Bring>> {
+        let mut out: Vec<Bring> = Vec::new();
+        if self.rolling || self.aside(id) || self.db.writer(id)?.as_deref() != Some(seat) {
+            return Ok(out);
+        }
+        let claim = TicketKind::Claim.as_str();
+        let tickets = self.db.tickets_of(id)?;
+        let last = tickets.iter().rev().find(|t| t.kind == claim);
+        let Some(claim) = last.filter(|t| t.who == seat) else {
+            return Ok(out);
+        };
+        let claim = self.db.check(&claim.id)?.and_then(|c| c.head);
+        let up: Vec<&str> = self.up(id).iter().map(|i| i.id.as_str()).collect();
+        for p in &self.view.prereqs {
+            if !p.active || !up.contains(&p.item.as_str()) {
+                continue;
+            }
+            for t in self.under(&p.needs) {
+                let s = spot_of(self.db, self.snap, t)?;
+                let own = self.done_by(t)?.is_none_or(|(by, _)| by == seat);
+                let there = s.kind.as_deref() == Some(LOOKBACK)
+                    && self.there_for(seat, t, &s)?.is_none();
+                if own || !there {
+                    continue;
+                }
+                let Some(head) = merge_state(self.db, t, None)?.head else {
+                    continue;
+                };
+                if out.iter().all(|b| b.head != head) {
+                    out.push(Bring {
+                        item: id.to_owned(),
+                        claim: claim.clone(),
+                        needs: t.clone(),
+                        head,
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// 「要先有 `needs`」 for `seat`; none: it is there.
     fn walked(&self, seat: &str, needs: &str) -> aib_store::Result<Option<Waits>> {
-        let under: Vec<&String> = self
-            .tasks()
-            .into_iter()
-            .filter(|t| self.up(t).iter().any(|i| i.id == needs))
-            .filter(|t| !self.aside(t))
-            .collect();
         let mut worst = None;
         let mut any = false;
-        for t in under {
+        for t in self.under(needs) {
             let s = spot_of(self.db, self.snap, t)?;
             let level = self.row(t).map(|i| i.level);
             // a main or small item with no task in it: nothing under it to do
@@ -621,10 +737,11 @@ impl<'a> Project<'a> {
         if s.reviewed && !lit {
             return Ok(Some(reviewers));
         }
-        if self.merged_after(id, &at) {
+        let apart = self.folders.apart.contains(&by);
+        if !apart && self.merged_after(id, &at) {
             return Ok(None);
         }
-        if self.away.contains(&by) {
+        if apart || self.folders.away.contains(&by) {
             return Ok(Some(Waits::Person(Why::MergeNotHere)));
         }
         // 合回 itself is lit by enough reviews, whatever the rulebook
