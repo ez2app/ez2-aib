@@ -63,7 +63,7 @@ k apps/web/dist/ws.js "const [x, y] = spots.find(free) || spots[0];" "const [x, 
 # RL25 a ready-made line goes to a seat nobody can see (red on rail_key_sends_unseen)
 k apps/web/dist/ws.js "    if (RL.on) return; // 收著時看不到是哪一席" "    // 收著時看不到是哪一席"
 # RL26 AIB cannot be reached and the ball looks fine (red on rail_lost_not_shown)
-k apps/web/dist/rail.js "off: !!(x && x.off) };" "off: false };"
+k apps/web/dist/rail.js "off: !!(x && x.off), news" "off: false, news"
 # RL27 the page does not say AIB cannot be reached (red on rail_lost_not_fed)
 k apps/web/dist/ws.js "const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');" "const railOff = () => false;"
 # RL28 the user's style can hide the ball while the page is hidden (red on rail_host_style)
@@ -84,3 +84,51 @@ k apps/web/dist/ws.js "'fvconf', 'ghtok', 'hoclear'," "'fvconf', 'hoclear',"
 k apps/web/dist/ws.js "const id = S.mode, se = lastSession(id);" "const id = (present()[0] || {}).seat_id, se = lastSession(id);"
 # RL36 a page whose first read of the settings failed never reads them again (red on rail_settings_no_retry)
 k apps/web/dist/ws.js " RL.again = setTimeout(railLoad, 60000);" ""
+# RL37 Enter that only picks a word in the input method sends (red on rail_ask_ime_sends)
+k apps/web/dist/rail.js "if (e.key !== 'Enter' || e.keyCode === 229 || e.shiftKey" "if (e.key !== 'Enter' || e.shiftKey"
+# RL38 a second Enter while it is sending sends it twice (red on rail_ask_twice)
+k apps/web/dist/rail.js "if (!v || A.busy) return;" "if (!v) return;"
+# RL39 a line that was not sent is thrown away (red on rail_ask_fail_silent)
+k apps/web/dist/rail.js "if (!A.err) ta.value = '';" "ta.value = '';"
+# RL40 the box does not say who gets it (red on rail_ask_no_name)
+k apps/web/dist/rail.js "put(\$('.askto'), to);" "put(\$('.askto'), '');"
+# RL41 attachments or a reply left on the hidden page go along unseen (red on rail_ask_sends_unseen)
+k apps/web/dist/ws.js "const a = railAsk(); if (a.no) return { ok: false, key: a.no };" "const a = { no: '' };"
+# RL42 the sidebar shrinks over a half-typed line (red on rail_ask_shrinks_while_typing)
+k apps/web/dist/rail.js "if (\$('.askbox textarea').value.trim()) { seenAt = Date.now(); return arm(); }" ""
+# RL43 a tool this machine does not have is drawn (red on rail_tool_dead_button)
+k apps/web/dist/rail.js "no = !D.tools.includes(k);" "no = false;"
+# RL44 the box waits for the page's slow re-read before it says sent (red on rail_ask_hangs)
+k apps/web/dist/ws.js "if (RL.sent && !S.sending) RL.sent();" ""
+# RL45 Alt+Up / Down does not keep the new order (red on rail_sort_keys)
+k apps/web/dist/rail.js "L.splice(Math.max(0, i + d), 0, k); pinsTo(L);" "L.splice(Math.max(0, i + d), 0, k);"
+# RL46 a pointer that only passes over the ball opens the sidebar (red on rail_hover_opens_early)
+k apps/web/dist/rail.js "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, off);" "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, () => {});"
+# RL47 the settings open below the fold, half a row showing (red on rail_settings_cut_off)
+k apps/web/dist/rail.js "if (!was) setSee(); }" "}"
+# RL48 the page moved to another seat while it was put away: the box names one, the line goes to the other (red on rail_ask_wrong_seat)
+k apps/web/dist/ws.js "if (moved) return { to: '', no: 'askMoved', key };" ""
+# RL49 the half-typed line follows the page to the other seat's draft (red on rail_ask_draft_moves)
+k apps/web/dist/ws.js "at: k === 'shared' ? 'shared' : id," "at: k === 'shared' ? 'shared' : S.mode,"
+# RL50 what the box showed is not compared when it is sent (red on rail_ask_old_box_sends)
+k apps/web/dist/ws.js "if (key !== now) return { ok: false, key: 'askMoved' };" ""
+# RL51 the send does not look again at who it goes to (red on rail_ask_sends_after_switch)
+k apps/web/dist/rail.js "if (H.draft) H.draft(ta.value, true); if (askOff()) return;" "if (askOff()) return; if (H.draft) H.draft(ta.value, true);"
+# RL52 a pairing kept from before the update sends where the page would not (red on rail_ask_carried_sends)
+k apps/web/dist/ws.js "if (k === 'shared' ? carryBlocked('shared').length : k === 'seat' && carryLock(s))" "if (false)"
+# RL53 the shared chat does not say who it goes to (red on rail_ask_shared_who)
+k apps/web/dist/ws.js "(r ? r.word('shared') : '') + railWho()" "(r ? r.word('shared') : '')"
+# RL54 one Enter sends a half-written line (red on rail_ask_one_enter_sends)
+k apps/web/dist/rail.js "if (!(now - A.at <= 500 &&" "if (!(A.at >= 0 &&"
+# RL55 a failure with no reason says nothing (red on rail_ask_fail_no_words)
+k apps/web/dist/rail.js "String((r && r.msg) || w('askFail'))" "String((r && r.msg) || '')"
+# RL56 letting go outside the window leaves the sidebar stuck to the pointer (red on rail_drag_sticks)
+k apps/web/dist/rail.js "if (e.buttons === 0) return stop(); " ""
+# RL57 a file dropped beside the sidebar replaces the whole page (red on rail_file_opens)
+k apps/web/dist/rail.js "e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect" "e.stopPropagation(); e.dataTransfer.dropEffect"
+# RL58 a long name is cut where the seat code is (red on rail_ask_name_cut)
+k apps/web/dist/rail.css "overflow:hidden auto;scrollbar-width:thin;overflow-wrap:anywhere}" "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+# RL59 the ball that appears under a pointer nobody moves opens by itself (red on rail_orb_opens_itself)
+k apps/web/dist/rail.js "if (hv || !hp || e.buttons || (e.clientX === hp[0] && e.clientY === hp[1])) return;" "if (hv || !hp || e.buttons) return;"
+# RL60 a busy AI's line waits its turn and the box says only "sent" (red on rail_ask_busy_not_said)
+k apps/web/dist/rail.js "w(r.queued ? 'askWait' : 'askOk', to)" "w('askOk', to)"

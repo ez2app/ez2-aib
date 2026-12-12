@@ -83,14 +83,14 @@
 :host([data-state="orb"]) .bg svg{display:none}
 :host(:not([data-state="rail"])) .rail{display:none}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;text-align:left;cursor:pointer}
-.in{overflow:hidden auto;scrollbar-width:none}
+.mid{flex:1 1 0!important;min-height:0;display:flex;flex-direction:column;overflow:hidden auto;scrollbar-width:none;margin:0 -4px;padding:0 4px}.mid>*{flex-shrink:0}
 .row{width:auto}
 .it,.kid{width:auto;outline:none}
 .it .t{overflow:hidden;text-overflow:ellipsis}
 .it .badge[hidden],.it .pip[hidden]{display:none}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:10px}
 button.orb:focus-visible{outline:none;border-radius:50%}
-.line{position:relative}
+.line{position:relative;display:flex}.line>.it{flex:1;min-width:0}.rail{user-select:none;-webkit-user-select:none}.askbox textarea{user-select:text;-webkit-user-select:text}
 .pinb{position:absolute;right:calc(34px + var(--ci,0px));top:11px;width:22px;height:22px;border-radius:7px;display:none;place-items:center;color:var(--ink3);opacity:0}
 .pinb svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .rail.open .pinb{display:grid}
@@ -123,6 +123,42 @@ button.orb:focus-visible{outline:none;border-radius:50%}
 :host(.off) .orb .ball{filter:grayscale(1) brightness(.8)}:host(.off) .orb .glow{display:none}
 :host(.off) .kid i{background:var(--ink3)}:host(.off) .badge,:host(.off) .pip,:host(.off) .orb .dot{filter:grayscale(1)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* 換邊、排序、按下去的回彈 */
+.handle{position:absolute;left:50%;top:3px;width:40px;height:14px;margin-left:-20px;display:grid;place-items:center;cursor:grab;z-index:3;touch-action:none}
+.handle i{width:24px;height:4px;border-radius:2px;background:rgba(var(--gl),.38)}.handle:hover i,.rail.moving .handle i{width:30px;background:var(--acc)}
+.rail.moving{cursor:grabbing;transition:none}
+.snapbar{position:fixed;z-index:46;pointer-events:none;border-radius:4px;background:var(--acc);box-shadow:0 0 18px 4px rgba(var(--acc-rgb),.55);opacity:0}
+.snapbar[data-edge="left"],.snapbar[data-edge="right"]{top:8vh;bottom:8vh;width:4px;opacity:1}.snapbar[data-edge="left"]{left:6px}.snapbar[data-edge="right"]{right:6px}
+.snapbar[data-edge="top"],.snapbar[data-edge="bottom"]{left:8vw;right:8vw;height:4px;opacity:1}.snapbar[data-edge="top"]{top:6px}.snapbar[data-edge="bottom"]{bottom:6px}
+.grp.moving{position:relative;z-index:5;opacity:.85}.rail.sorting [data-zone="pin"]{border-radius:16px;box-shadow:0 0 0 1.5px rgba(var(--acc-rgb),.5);min-height:44px}
+.it .tileic{transition:transform .45s cubic-bezier(.3,1.7,.5,1)}.it:active .tileic{transform:scale(.88);transition-duration:.08s}
+/* 有新版才出現的公告卡 */
+.news{margin:0 var(--ci,0px) 8px;padding:9px 12px;border-radius:14px;background:linear-gradient(100deg,rgba(var(--acc-rgb),.26),rgba(var(--gl),.06));box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.5);color:var(--hi);font-size:12.5px}
+.news[hidden],.rail:not(.open) .news{display:none}
+/* 工具與小對話框(樣稿 r12 / r13) */
+.tools{display:flex;flex-direction:column}.tool[hidden],.ask[hidden],.askfly[hidden]{display:none!important}
+.rail.open .tools{flex-direction:row;gap:6px;margin:0 var(--ci,0px)}
+.rail.open .tools .it{flex:1;flex-direction:column;gap:3px;min-width:0;min-height:0;margin:0;border-radius:12px}
+.rail.open .tools .tileic{flex:0 0 32px;width:32px;height:32px;border-radius:10px}
+.rail.open .tools .t{flex:none;max-width:100%;font-size:11.5px}
+.ask{display:flex;flex-direction:column;margin:0 var(--ci,0px) 6px}
+.askic .dr{position:absolute;left:32px;top:2px;width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px rgba(30,30,34,.9);display:none}
+.ask.draft .askic .dr{display:block}
+.rail.open .askic,.rail:not(.open) .askslot{display:none}
+.askto{font-size:11.5px;color:var(--ink2);padding:0 4px 4px 12px;line-height:1.4;max-height:4.2em;overflow:hidden auto;scrollbar-width:thin;overflow-wrap:anywhere}
+.askto:empty,.askmsg:empty{display:none}
+.askmsg{font-size:11.5px;line-height:1.4;color:var(--ink2);padding:5px 4px 0 12px;overflow-wrap:anywhere}
+.askmsg.bad{color:#ff9f43}:host([data-theme="light"]) .askmsg.bad{color:#9a4b00}
+.askbox{position:relative;display:flex;align-items:flex-end;gap:6px;padding:5px 5px 5px 12px;border-radius:17px;background:linear-gradient(180deg,rgba(var(--gl),.10),rgba(var(--gl),.035));box-shadow:inset 0 0 0 1px var(--tileb),inset 0 1px 0 rgba(var(--gl),.22),0 4px 10px rgba(0,0,0,.18);transition:box-shadow .25s var(--ease)}
+.askbox:focus-within{box-shadow:0 0 0 1px rgba(var(--acc-rgb),.6),0 0 18px rgba(var(--acc-rgb),.22),inset 0 1px 0 rgba(var(--gl),.3)}
+.askbox textarea{flex:1;min-width:0;height:30px;max-height:82px;resize:none;border:0;outline:0;background:transparent;color:var(--hi);font:500 13.5px/20px "SF Pro Text","Segoe UI",-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;padding:5px 0;margin:0;overflow-y:auto;scrollbar-width:thin}
+.askbox textarea::placeholder{color:var(--ink3)}
+.askbox .send{flex:0 0 30px;width:30px;height:30px;border-radius:11px;display:grid;place-items:center;color:var(--ink3);background:rgba(var(--gl),.06);box-shadow:inset 0 0 0 1px rgba(var(--gl),.12)}
+.askbox .send svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.askbox.ready .send{color:var(--selink);background:linear-gradient(180deg,var(--sel1),var(--sel2));box-shadow:0 0 0 1px rgba(var(--acc-rgb),.55),0 4px 12px rgba(var(--acc-rgb),.30)}
+.askbox .send:disabled,.askbox textarea:disabled{cursor:default}
+.askfly{position:fixed;z-index:42;width:min(340px,calc(100vw - 16px));padding:9px;border-radius:20px;background:linear-gradient(180deg,rgba(var(--gl),.19),rgba(var(--gl),.07));backdrop-filter:blur(18px) brightness(1.1);-webkit-backdrop-filter:blur(18px) brightness(1.1);box-shadow:0 14px 34px rgba(0,0,0,.4),inset 0 0 0 1px rgba(var(--gl),.26)}
+:host([data-theme="light"]) .askfly{background:linear-gradient(180deg,rgba(255,255,255,.88),rgba(255,255,255,.70))}:host([data-theme="light"]) .askbox{background:rgba(255,255,255,.55)}
 /* 停繪:ws.js 的 html.calm(閒 60 秒 / 失焦 / 分頁藏起)由 rail.js 帶到 :host */
 :host(.calm) *{animation-play-state:paused!important}
 @media (forced-colors:active){.rail .glass,.orb .ball{background:Canvas;border:1px solid CanvasText}.it,.kid{color:CanvasText}}
