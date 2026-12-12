@@ -68,10 +68,13 @@ pub enum Target<'a> {
         of: Access<'a>,
         fingerprint: &'a str,
     },
-    /// v3: one login to the site's administration; only the token's hash leaves the page
+    /// v3: one login to the site's administration; only the token's hash leaves the page.
+    /// `login` is the WordPress user it logs in ([`login_ok`]; SPEC-site-login-card r8, afb95
+    /// r4 L2), signed after the hash.
     LoginLink {
         of: Access<'a>,
         token_sha256: &'a str,
+        login: &'a str,
     },
     /// v3: a new person let into one site by ssh, with this key until `until`
     SshUserAdd {
@@ -148,6 +151,16 @@ pub fn fingerprint_ok(fp: &str) -> bool {
 pub fn until_secs(until: &str) -> Option<u64> {
     let t = aib_cloud::fresh::created_secs(until)?;
     (t % 60 == 0 && aib_cloud::fresh::utc_stamp(t) == until).then_some(t)
+}
+
+/// A WordPress `user_login` as a login card names one (SPEC-site-login-card r8, afb95 r4 L2):
+/// 1 to 60 of `A-Z a-z 0-9 _ . @ -`. Nothing else, so it is one word of a plan line and may
+/// stand inside a single-quoted PHP string.
+pub fn login_ok(login: &str) -> bool {
+    (1..=60).contains(&login.len())
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.@-".contains(&b))
 }
 
 /// A site code: 8 of `a-z` / `2-7`.
@@ -272,9 +285,14 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
             params = format!("{of_lines}fingerprint {fingerprint}\n");
             (PREFIX_V3, "ssh-key-remove", of.code)
         }
-        Target::LoginLink { of, token_sha256 } if lower_hex(token_sha256, 64) => {
+        // the login after the hash (39ac5 12-12): aibd's payload_v3 writes the same lines
+        Target::LoginLink {
+            of,
+            token_sha256,
+            login,
+        } if lower_hex(token_sha256, 64) && login_ok(login) => {
             let of_lines = of.lines().ok_or(Refusal::InvalidPlan)?;
-            params = format!("{of_lines}token_sha256 {token_sha256}\n");
+            params = format!("{of_lines}token_sha256 {token_sha256}\nlogin {login}\n");
             (PREFIX_V3, "login-link", of.code)
         }
         Target::SshUserAdd { of, who, until } => {
@@ -607,6 +625,139 @@ mod tests {
             ),
         ] {
             assert_eq!(signing_payload(&push_plan(target)).unwrap(), want);
+        }
+    }
+
+    /// The login card's v3 bytes (SPEC-site-login-card r8 §二.2, 39ac5 12-12): the login line
+    /// comes after `token_sha256`. aibd's `site_op_sign` payload_v3 pins this same vector, here
+    /// written out in full and also kept as `fixtures/site-ops/payload-login-link.txt`:
+    ///
+    /// ```text
+    /// ez2-site-op-v3
+    /// acmetrade
+    /// 0123456789abcdef
+    /// login-link
+    /// abcd2345
+    /// member m-01
+    /// domain shop.example.com
+    /// token_sha256 abab…ab (64)
+    /// login Ops.Admin@shop-1
+    /// 1111…11 (64, the plan id)
+    /// 2222…22 (64, the nonce)
+    /// 1796130605
+    /// ```
+    #[test]
+    fn login_link_payload_is_the_pinned_vector() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let hash = "ab".repeat(32);
+        let plan = push_plan(Target::LoginLink {
+            of,
+            token_sha256: &hash,
+            login: "Ops.Admin@shop-1",
+        });
+        let want = format!(
+            "ez2-site-op-v3\nacmetrade\n0123456789abcdef\nlogin-link\nabcd2345\nmember m-01\ndomain shop.example.com\ntoken_sha256 {hash}\nlogin Ops.Admin@shop-1\n{}\n{}\n1796130605\n",
+            "11".repeat(32),
+            "22".repeat(32)
+        );
+        let got = signing_payload(&plan).unwrap();
+        assert_eq!(got, want, "reason: login_payload_v3");
+        assert_eq!(
+            got,
+            include_str!("../fixtures/site-ops/payload-login-link.txt"),
+            "reason: fixture_payload_login_link"
+        );
+    }
+
+    /// Only a WordPress login's shape is signed, and a signature names one login: the same plan
+    /// for another login does not verify.
+    #[test]
+    fn login_link_fields_outside_their_shapes_are_refused() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let hash = "ab".repeat(32);
+        let at = |token_sha256: &str, login: &str| {
+            signing_payload(&push_plan(Target::LoginLink {
+                of,
+                token_sha256,
+                login,
+            }))
+        };
+        let sixty = "a".repeat(60);
+        let sixty_one = "a".repeat(61);
+        for good in [
+            "a",
+            "ops",
+            "Ops.Admin@shop-1",
+            "x_y-z.w@v",
+            "0",
+            sixty.as_str(),
+        ] {
+            assert!(login_ok(good), "reason: login_ok {good}");
+            assert!(at(&hash, good).is_ok(), "reason: signed {good}");
+        }
+        for bad in [
+            "",
+            sixty_one.as_str(),
+            "a b",
+            "a'b",
+            "a\\b",
+            "a\nb",
+            "a/b",
+            "a+b",
+            "\u{e9}t\u{e9}",
+            "a\tb",
+        ] {
+            assert!(!login_ok(bad), "reason: login_ok {bad:?}");
+            assert_eq!(
+                at(&hash, bad),
+                Err(Refusal::InvalidPlan),
+                "reason: login_refused {bad:?}"
+            );
+        }
+        for bad in [
+            "AB".repeat(32),
+            "ab".repeat(31),
+            format!("{}a", "ab".repeat(32)),
+            format!("{}g", "a".repeat(63)),
+        ] {
+            assert_eq!(
+                at(&bad, "ops"),
+                Err(Refusal::InvalidPlan),
+                "reason: hash_refused {bad}"
+            );
+        }
+        // one login's signature is not another's
+        let key = SigningKey::from_slice(&[9; 32]).unwrap();
+        let point = STANDARD.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+        let serial = fixture().serial_code;
+        let owner = owner_row(serial, &point).unwrap();
+        let signed = at(&hash, "ops").unwrap();
+        let der: Signature = key.sign(signed.as_bytes());
+        let der = der.to_der();
+        for (login, ok) in [("ops", true), ("ops2", false), ("Ops", false)] {
+            let plan = push_plan(Target::LoginLink {
+                of,
+                token_sha256: &hash,
+                login,
+            });
+            let r = verify(
+                &plan,
+                "acmetrade",
+                serial,
+                1_796_130_601,
+                &owner,
+                None,
+                der.as_bytes(),
+            );
+            assert_eq!(r.is_ok(), ok, "reason: signed_for {login}");
         }
     }
 

@@ -47,3 +47,9 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   signs about a person let in by ssh (site_operation_proof test) and the gate's `site-plan` answer for the
   same values (signedplan test; plan id `11`×32, nonce `22`×32 pinned). `name` is unpadded base64url. The
   gate moves first, aibd follows.
+- `payload-login-link.txt` / `plan-login-link.txt` (SPEC-site-login-card-39ac5-1211 r8, 001c4 12-12): the v3
+  bytes of a signed login link and the gate's `site-plan login-link <code> <sha256> <login>` answer
+  (plan id `11`×32, nonce `22`×32, hash `ab`×32, login `Ops.Admin@shop-1`). The `login` line comes
+  after `token_sha256` (39ac5). Written by `site_operation_proof` tests
+  (`login_link_payload_is_the_pinned_vector`) and `signedrun` tests (the answer's lines); aibd's
+  `site_op_sign` payload_v3 signs exactly `payload-login-link.txt`.

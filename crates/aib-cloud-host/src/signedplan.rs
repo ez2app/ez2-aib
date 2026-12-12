@@ -5,7 +5,7 @@
 //! ```text
 //! site-plan ssh-key-add <code> <YYYY-MM-DDThh:mm:00Z> <type> <base64>
 //! site-plan ssh-key-remove <code> <SHA256:…>
-//! site-plan login-link <code> <sha256 of the token>
+//! site-plan login-link <code> <sha256 of the token> <login>
 //! site-plan ssh-user-add <code> <u-…> <name> <YYYY-MM-DDThh:mm:00Z> ssh-ed25519 <base64>
 //! site-plan ssh-user-extend <code> <u-…> <name> <SHA256:…> <YYYY-MM-DDThh:mm:00Z>
 //! site-plan ssh-user-stop <code> <u-…> <name> <SHA256:…>
@@ -22,6 +22,10 @@
 //!   somebody out ([`closes`]) asks neither that nor the writing switch, and waits for nothing else
 //!   on the site.
 //! - A name is written as it is signed ([`people::name_signed`]).
+//! - A login link names the WordPress user it logs in (SPEC-site-login-card r8, afb95 r4 L2):
+//!   exactly these four words, the login one of 1 to 60 of `A-Z a-z 0-9 _ . @ -`
+//!   ([`proof::login_ok`]); another shape is `login_bad`, another count no plan at all. It is
+//!   signed after the hash.
 //!
 //! The gate's side; nothing here changes a site. Linux host only.
 
@@ -85,7 +89,8 @@ fn rest_keys(action: &str, n: usize) -> Option<Vec<&'static str>> {
             "key_base64",
         ],
         REMOVE => &["member", "domain", "fingerprint"],
-        LOGIN => &["member", "domain", "token_sha256"],
+        // the login after the hash: the signed bytes have them in this order
+        LOGIN => &["member", "domain", "token_sha256", "login"],
         USER_ADD => &[
             "member",
             "domain",
@@ -285,6 +290,7 @@ impl PlanV3 {
             LOGIN => proof::Target::LoginLink {
                 of,
                 token_sha256: self.get("token_sha256"),
+                login: self.get("login"),
             },
             USER_ADD => proof::Target::SshUserAdd {
                 of,
@@ -394,7 +400,13 @@ pub fn plan(
             (ADD, vec![code], own(&[&fp, until, kind, base64]))
         }
         [REMOVE, code, fp] => (REMOVE, vec![code], own(&[fp])),
-        [LOGIN, code, sha256] => (LOGIN, vec![code], own(&[sha256])),
+        // four words, never three: the old form without a login is no plan
+        [LOGIN, code, sha256, login] => {
+            if !proof::login_ok(login) {
+                return Some(Err("login_bad"));
+            }
+            (LOGIN, vec![code], own(&[sha256, login]))
+        }
         [USER_ADD, code, user, name, until, kind, base64] => {
             let key = aib_cloud::sshkey::valid_ssh_key(&format!("{kind} {base64}"));
             let Some(key) = key.ok().filter(|_| kind == PERSON_KEY) else {
