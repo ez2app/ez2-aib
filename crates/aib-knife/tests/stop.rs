@@ -206,30 +206,37 @@ mod unix {
 mod windows {
     use super::*;
     use aib_sys::job::Job;
-    use std::process::{Command, Stdio};
+    use aib_sys::job::Member;
+    use std::process::{Child, Command, Stdio};
 
-    #[test]
-    fn a_stop_puts_the_file_back_and_ends_the_tree() {
-        let t = tree(
-            "cmd /C 'findstr one f.txt >nul && exit 0 || (echo in> in.txt & ping -n 300 127.0.0.1 >nul)'",
-        );
-        let job = Job::new().expect("job");
+    const WAITS: &str = "cmd /C 'findstr one f.txt >nul && exit 0 || (echo in> in.txt & ping -n 300 127.0.0.1 >nul)'";
+
+    /// `aib-knife` in a Job of ours, its knife in and its command waiting.
+    fn started(root_dir: &Path, job: &Job) -> (Child, Member) {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_aib-knife"));
-        cmd.current_dir(t.path())
+        cmd.current_dir(root_dir)
             .args(["--in-place", "k.sh"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut root = None;
-        let mut c = job
+        let c = job
             .spawn_recorded(&mut cmd, |m| {
                 root = Some(m);
                 Ok(())
             })
             .expect("aib-knife");
         let root = root.expect("member");
-        until("the knife is in", || t.path().join("in.txt").exists());
-        assert_eq!(text(t.path(), "f.txt"), "KNIFE\ntwo\n", "no_knife_in");
+        until("the knife is in", || root_dir.join("in.txt").exists());
+        assert_eq!(text(root_dir, "f.txt"), "KNIFE\ntwo\n", "no_knife_in");
+        (c, root)
+    }
+
+    #[test]
+    fn a_stop_puts_the_file_back_and_ends_the_tree() {
+        let t = tree(WAITS);
+        let job = Job::new().expect("job");
+        let (mut c, root) = started(t.path(), &job);
         job.ctrl_break(root).expect("not_sent");
         until("aib-knife has ended", || {
             c.try_wait().expect("wait").is_some()
@@ -242,5 +249,31 @@ mod windows {
             job.wait_empty(Duration::from_secs(10)).expect("job"),
             "the_commands_tree_runs_on"
         );
+    }
+
+    /// Ended from outside (Task Manager's End task): the knife and the note stay, the command's
+    /// tree goes with the program, and `--restore` alone puts the file back.
+    #[test]
+    fn a_hard_kill_is_put_back_by_restore_alone() {
+        let t = tree(WAITS);
+        let job = Job::new().expect("job");
+        let (mut c, _) = started(t.path(), &job);
+        c.kill().expect("not_sent");
+        c.wait().expect("wait");
+        assert!(note(t.path()).exists(), "no_note");
+        assert_eq!(text(t.path(), "f.txt"), "KNIFE\ntwo\n", "not_killed_hard");
+        assert!(
+            job.wait_empty(Duration::from_secs(10)).expect("job"),
+            "the_commands_tree_runs_on"
+        );
+        let o = Command::new(env!("CARGO_BIN_EXE_aib-knife"))
+            .current_dir(t.path())
+            .arg("--restore")
+            .output()
+            .expect("restore");
+        assert_eq!(o.status.code(), Some(0), "{o:?}");
+        assert!(String::from_utf8_lossy(&o.stdout).contains("RESTORED f.txt"));
+        assert_eq!(text(t.path(), "f.txt"), OWN, "knife_left_in");
+        assert!(!note(t.path()).exists(), "note_left");
     }
 }
