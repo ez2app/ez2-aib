@@ -637,6 +637,31 @@ pub async fn open(st: AppState, body: Value, by: String) -> Response {
     web::asked(&a, msg)
 }
 
+/// Why the second send takes no token.
+#[derive(Debug, PartialEq)]
+enum NotTaken {
+    /// the ticket is not answered yet: nothing taken
+    Pending,
+    /// nothing kept for this site and login: the link was given already
+    Given,
+}
+
+/// The token for this site and login, taken out unless the ticket is still `pending`.
+fn take_unless_pending(
+    pending: bool,
+    host_id: &str,
+    code: &str,
+    login: &str,
+    now: u64,
+) -> Result<Kept, NotTaken> {
+    // a ticket not answered yet is sent again later: the token stays (afb95 REVIEW L1)
+    if pending {
+        return Err(NotTaken::Pending);
+    }
+    // a second send of the same ticket finds nothing: the link is given once (afb95 C1)
+    take(host_id, code, login, now).ok_or(NotTaken::Given)
+}
+
 /// The owner has not answered `ticket` yet.
 fn pending(ticket: &str, by: &str) -> bool {
     matches!(
@@ -647,13 +672,16 @@ fn pending(ticket: &str, by: &str) -> bool {
 
 /// The second send: the token leaves the store here whatever happens next (afb95 C4, C6).
 async fn finish(st: &AppState, req: &OpenRaw, ticket: &str, by: &str, now: u64) -> Response {
-    // a ticket not answered yet is sent again later: the token stays (afb95 REVIEW L1)
-    if pending(ticket, by) {
-        return crate::repos::not_approved();
-    }
-    // a second send of the same ticket finds nothing: the link is given once (afb95 C1)
-    let Some(k) = take(&req.host_id, &req.site_code, &req.login, now) else {
-        return web::refuse("login_given");
+    let k = match take_unless_pending(
+        pending(ticket, by),
+        &req.host_id,
+        &req.site_code,
+        &req.login,
+        now,
+    ) {
+        Ok(k) => k,
+        Err(NotTaken::Pending) => return crate::repos::not_approved(),
+        Err(NotTaken::Given) => return web::refuse("login_given"),
     };
     let a = ask_of(&req.host_id, &k, by);
     let Some(der) = crate::owner_ok::approved_signed_for(ticket, &a) else {
@@ -1112,6 +1140,28 @@ mod tests {
         assert!(take("z_t1", "abcd2345", "two1", 150).is_none());
     }
 
+    /// afb95 REVIEW L1: a ticket not answered yet leaves the token where it is; once answered
+    /// the token is taken, and only once.
+    #[test]
+    fn a_pending_ticket_leaves_the_token_kept() {
+        // the store is one for the whole process: the test beside this one drops what ends by 200
+        keep(kept_one("wait1", 1000), 100);
+        assert_eq!(
+            take_unless_pending(true, "z_t1", "abcd2345", "wait1", 150).err(),
+            Some(NotTaken::Pending),
+            "reason: login_token_dropped_pending"
+        );
+        assert!(
+            take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150).is_ok(),
+            "reason: login_token_dropped_pending"
+        );
+        assert_eq!(
+            take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150).err(),
+            Some(NotTaken::Given),
+            "reason: login_cached"
+        );
+    }
+
     /// the ticket is bound to the plan (its id: every byte, afb95 §3), the site and the login
     #[test]
     fn the_ticket_is_bound_to_the_plan_the_site_and_the_login() {
@@ -1154,13 +1204,18 @@ mod tests {
         );
         // afb95 C4: the token leaves the store before the ticket is looked at
         assert!(
-            at("take(") < at("approved_signed_for("),
+            at("take_unless_pending(") < at("approved_signed_for("),
             "reason: login_token_kept"
         );
-        // afb95 REVIEW L1: a ticket not answered yet leaves the token where it is
+        // afb95 REVIEW L1: the ticket's own state is what is handed in, as it is
+        let flat: String = fin.split_whitespace().collect();
         assert!(
-            at("if pending(ticket, by) {") < at("take("),
-            "reason: login_token_dropped_pending"
+            flat.contains("take_unless_pending(pending(ticket,by),&req.host_id,"),
+            "reason: login_pending_not_handed_in"
+        );
+        assert!(
+            flat.contains("Err(NotTaken::Pending)=>returncrate::repos::not_approved(),"),
+            "reason: login_pending_wrong_answer"
         );
         // afb95 C3: the plan is this site's, its domain the card's own, this login and token
         let op = &code[code.find("pub async fn open(").unwrap()..];
