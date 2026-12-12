@@ -2406,7 +2406,7 @@
     if (from && from.isConnected) from.focus(); // 樹重畫過、那一顆不在了就不動
   }
   function sideKey(ev) {
-    if (ev.key !== 'Escape') return;
+    if (ev.key !== 'Escape' || ev.isComposing || ev.keyCode === 229) return; // 組字中的 Esc 是給輸入法的
     if (!$('dfCard').hidden) closeCard();
     else if (SIDE.pop) popHide();
   }

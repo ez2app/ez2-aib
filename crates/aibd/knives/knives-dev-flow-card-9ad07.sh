@@ -97,7 +97,7 @@ kp 'else if (c.status === 404) { S.card = null; S.lines = []; S.counts = null; }
 kp 'if (arr(c.below).length) body.appendChild' \
    'if (c.id) body.appendChild'
 # FCD24 a note sent again after no answer has another key
-kp 'NOTE.pending && NOTE.pending.sig === sig ? NOTE.pending.key : newKey();' \
+kp 'was && was.text === text ? was.key : newKey();' \
    'newKey();'
 # FCD25 what was being written is lost when the card is closed
 kp '$('\''dfCdText'\'').value = NOTE.text[S.id] || '\'''\'';' \
@@ -151,6 +151,15 @@ kp 'S.reading ? W.reading : W.line_none' \
 # FCD38 a note sent again after an error of AIB's own has another key
 kp 'r.status === 0 || r.status >= 500;' \
    'r.status === 0;'
+# FCD39 a note of another item loses the key of one not known to be saved
+kp 'const was = NOTE.pending[item], key' \
+   'for (const k of Object.keys(NOTE.pending)) if (k !== item) delete NOTE.pending[k]; const was = NOTE.pending[item], key'
+# FCD40 Esc for the words being composed closes the card
+python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
+   ' || ev.isComposing || ev.keyCode === 229) return;' \
+   ') return;' \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 # FCD0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_card.rs <<'PY'
 import subprocess, sys

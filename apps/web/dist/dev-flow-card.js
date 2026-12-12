@@ -121,7 +121,7 @@
   function pick(kind) { S.kind = kind; turned(); S.lines = []; S.next = ''; S.reading = true; draw(); load(); } // 還沒讀到不說成沒有
 
   // ── 記一筆 ──
-  const NOTE = { text: {}, pending: null, sending: false, say: '' }; // text:每一項打到一半的字
+  const NOTE = { text: {}, pending: {}, sending: false, say: '' }; // 依項目各一份:text 打到一半的字;pending 不確定記下沒有的那一筆與它的鑰匙
   const NOTE_WHY = { text_hidden: 'n_hidden', item_done: 'n_closed', already_skipped: 'n_closed', not_found: 'n_closed' };
   function noteDraw() {
     $('dfCdNote').hidden = !S.card || S.card.state !== 'running';
@@ -132,13 +132,12 @@
     ev.preventDefault();
     const item = S.id, text = $('dfCdText').value;
     if (NOTE.sending || !item || !text.trim()) return;
-    const sig = JSON.stringify([item, text]);
-    const key = NOTE.pending && NOTE.pending.sig === sig ? NOTE.pending.key : newKey();
-    NOTE.pending = { sig, key }; NOTE.sending = true; NOTE.say = ''; noteDraw();
+    const was = NOTE.pending[item], key = was && was.text === text ? was.key : newKey();
+    NOTE.pending[item] = { text, key }; NOTE.sending = true; NOTE.say = ''; noteDraw();
     let r;
     try { r = await call('POST', '/api/v1/act', { type: 'dev_flow_note_add', item, text, idem_key: key }); } finally { NOTE.sending = false; }
     const unsure = r.status === 0 || r.status >= 500;
-    if (!unsure) NOTE.pending = null; // 沒有回答、AIB 自己出錯:不確定記下沒有,留著同一把
+    if (!unsure) delete NOTE.pending[item]; // 沒有回答、AIB 自己出錯:不確定記下沒有,留著同一把
     const why = r.body.code;
     const said = r.ok ? W.n_ok : unsure ? W.n_net : has(NOTE_WHY, why) ? W[NOTE_WHY[why]] : r.status === 401 || r.status === 403 ? W.n_page : W.n_bad;
     if (r.ok && NOTE.text[item] === text) delete NOTE.text[item];

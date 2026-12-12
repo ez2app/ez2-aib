@@ -753,6 +753,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       sx.$('dfCard').hidden = true; sx.document.activeElement = { isConnected: true, focus: () => { sx.focused = 'opener'; } };
       await name.on.click();
       ok(cards().join() === 'dfp_1 dfi_t2' && ids.dfCard.hidden === false && ids.dfCardName.textContent === 'N dfi_t2' && sx.focused === ids.dfCardClose, 'reason: devflow_card_not_asked_or_shown');
+      sx.sideKey({ key: 'Escape', isComposing: true }); sx.sideKey({ key: 'Escape', keyCode: 229 });
+      ok(ids.dfCard.hidden === false, 'reason: devflow_card_closed_while_composing');
       sx.sideKey({ key: 'Escape' });
       ok(sx.focused === 'opener', 'reason: devflow_card_focus_not_given_back');
       ok(ids.dfCard.hidden === true && sx.told[sx.told.length - 1].type === 'dfw:card-close', 'reason: devflow_card_not_closed_by_esc');
@@ -9094,6 +9096,14 @@ const shortcutChecks = (async () => {
     c.GET[U + 'dfi_1/card'] = card; c.hold = (u, i) => new Promise((res, rej) => { i.signal.addEventListener('abort', () => rej(new Error('stopped'))); });
     c.fire('visibilitychange'); await tick(); c.hold = null; c.open('dfi_1'); for (let i = 0; i < 6; i++) await tick();
     ok(texts(body).includes('Mango'), 'reason: card_waits_for_the_one_before'); c.open('dfi_2'); for (let i = 0; i < 6; i++) await tick();
+    // 甲項不確定記下沒有,去乙項記一筆,回甲項再按:還是甲項那一把
+    c.GET[U + 'dfi_3/card'] = Object.assign({}, card, { id: 'dfi_3', name: 'Melon' }); c.GET[U + 'dfi_3/timeline'] = { counts: {}, lines: [], next: null };
+    const turnTo = async (id) => { c.open(id); for (let i = 0; i < 6; i++) await tick(); }, p0 = c.posts.length;
+    c.answers = [{ status: 0 }, { status: 200, body: {} }, { status: 200, body: {} }];
+    await turnTo('dfi_1'); await send('green'); await turnTo('dfi_3'); await send('green'); await turnTo('dfi_1'); await send('green');
+    const ps = c.posts.slice(p0);
+    ok(ps.map((p) => p.item).join() === 'dfi_1,dfi_3,dfi_1' && ps[0].idem_key === ps[2].idem_key && ps[1].idem_key !== ps[0].idem_key, 'reason: card_note_key_lost_on_another_item');
+    await turnTo('dfi_2');
     // 不在拆解裡了:說清楚,不留舊的;關了:不再讀
     delete c.GET[U + 'dfi_2/card']; c.fire('visibilitychange'); for (let i = 0; i < 4; i++) await tick();
     ok(c.ids.dfCdMsg.textContent === W.e_gone && c.ids.dfCdMsg.hidden === false && !texts(body).includes('Grape'), 'reason: card_gone_not_said');
