@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix   # HR8's test asks Windows for a real key, so it is ignored there; the rest run anywhere
 # HR1-HR9: the system-wide keys' own process (aibd hotkey-run, aib_sys::hotkey): only an allowed key, three slots,
 # no key twice, refused before anything is read, its version first, and no call that sees every key.
 set -eu

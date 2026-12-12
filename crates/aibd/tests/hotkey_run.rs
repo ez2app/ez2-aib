@@ -61,8 +61,10 @@ fn a_wrong_argument_ends_it_and_nothing_is_read_or_written() {
     assert_eq!(left, Some(0), "reason: wrote_a_file");
 }
 
-/// Windows really asks for the key (one nobody uses), and gives it back by ending.
+/// On Windows this asks the system for a real key on whoever's desktop it runs, so there it is
+/// run only by name, with the person at that machine (the trial); the other tests ask for none.
 #[test]
+#[cfg_attr(windows, ignore = "asks the system for a real key: only with the person there")]
 fn it_says_its_version_first_and_ends_with_its_stdin() {
     let d = folder("run");
     let mut c = start(&d, &["-", "-", "C-A-S-F11"]);
