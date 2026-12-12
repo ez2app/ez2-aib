@@ -5,7 +5,7 @@
 //! - `dev_flow_summary_start {project, brands, tree_rev, chars, idem_key}` (the built-in page,
 //!   after its confirm row named the brands and 「讀 N 字 × M 家」, R24): 1-5 brands, each one
 //!   whose seats open read-only on this machine now ([`crate::dev_flow_team::can_read`]; 400
-//!   `brand_cannot_read`). `tree_rev` and `chars` are what the page showed (409
+//!   `brand_cannot_read`) and whose answer aibd reads ([`no_reader`]; 400 `no_reader_wire`). `tree_rev` and `chars` are what the page showed (409
 //!   `revision_mismatch` / `summary_changed` else). One round at a time (409
 //!   `summary_running`, 18992 r1 L1). The round keeps the tree_rev now, the words each reading
 //!   seat is given ([`input_words`]: the breakdown's own words only, R32; aeb5c r3 L1: an item's
@@ -18,6 +18,8 @@
 //!   brand, the seat and the model the seat itself has (none: null; R33) and sends the round's
 //!   words to it, once. No seat: the brand is 沒開 and the others go on.
 //! - A read-only seat has no tool and no MCP (18992 r1 M2): it reads nothing and acts nothing.
+//!   That holds as each brand's `safe` mode was measured, on the CLI it was measured on: a
+//!   brand's CLI measured again is measured for this too (afb95 5.2 N2).
 //!   aibd takes its turn's answer from the session's output ([`heard`], [`turn_ended`]), reads
 //!   one fenced json block of at most [`REPLY_MAX`] bytes ([`reply_of`]; 18992 r2 N1: more, no
 //!   block or not the shape is 讀不懂, never cut and never asked again), checks each finding
@@ -823,6 +825,16 @@ fn start_answer(cx: &SumCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
             }),
         );
     }
+    if let Some(no) = b.brands.iter().find(|x| no_reader(x)) {
+        return answer(
+            StatusCode::BAD_REQUEST,
+            json!({
+                "code": NO_READER_WIRE,
+                "message": "AIB does not read this brand's answer in this version",
+                "brand": no,
+            }),
+        );
+    }
     let key = key_of(who, b.idem_key.clone(), body_sha(body), &fresh.now);
     if let Some(first) = seen(&db, &key)? {
         return first;
@@ -946,6 +958,18 @@ fn seat_answer(cx: &SumCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     };
     if let Some(seat) = &b.seat {
         match cx.store.seat(seat) {
+            // aeb5c 5.2 N1 N2: opened for this round, never a seat the person was using (the
+            // words would go in its talk) nor another round's; both times are aibd's own,
+            // in one form (RFC 3339 UTC, milliseconds)
+            Ok(Some(s)) if s.state != aib_store::ARCHIVED && s.created_at < r.at => {
+                return answer(
+                    StatusCode::CONFLICT,
+                    json!({
+                        "code": "seat_before_round",
+                        "message": "a reading seat is opened after its round started",
+                    }),
+                );
+            }
             Ok(Some(s)) if s.state != aib_store::ARCHIVED => {}
             Ok(_) => {
                 return answer(
@@ -1109,8 +1133,12 @@ fn read_answer(cx: &SumCx<'_>, id: &str) -> Said {
     let brands: Vec<Value> = aib_seatopen::AIB2_BRANDS
         .iter()
         .map(|b| {
-            let read = crate::dev_flow_team::can_read(b);
-            json!({ "brand": b, "read": read, "why": (!read).then_some("no_read_only_here") })
+            let why = if !crate::dev_flow_team::can_read(b) {
+                Some(crate::dev_flow_team::NO_READ_ONLY_HERE)
+            } else {
+                no_reader(b).then_some(NO_READER_WIRE)
+            };
+            json!({ "brand": b, "read": why.is_none(), "why": why })
         })
         .collect();
     let done: HashSet<&str> = sv.summaries.iter().map(|z| z.round.as_str()).collect();
@@ -1310,6 +1338,14 @@ fn send(h: Heard) {
     if let Some(tx) = channel().get() {
         let _ = tx.send(h);
     }
+}
+
+/// Why a brand is not asked though its seats open read-only (afb95 5.2 N1, aeb5c N3).
+pub const NO_READER_WIRE: &str = "no_reader_wire";
+
+/// The brands whose output [`texts_of`] does not read: asked, they would only time out.
+fn no_reader(brand: &str) -> bool {
+    brand == "codex"
 }
 
 /// The text blocks of an assistant line (the Claude-shaped stream every wire but codex's gives).
@@ -1798,13 +1834,24 @@ mod tests {
 
         /// A seat of `brand` open in the main database, in `mode`, its model `model`.
         fn opened_seat(&self, id: &str, brand: &str, mode: &str, model: Option<&str>) {
+            self.opened_seat_at(id, brand, mode, model, AT);
+        }
+
+        fn opened_seat_at(
+            &self,
+            id: &str,
+            brand: &str,
+            mode: &str,
+            model: Option<&str>,
+            at: &str,
+        ) {
             let seat = Seat {
                 seat_id: id.to_owned(),
                 name: id.to_owned(),
                 state: "CREATED".to_owned(),
                 revision: 1,
-                created_at: AT.to_owned(),
-                updated_at: AT.to_owned(),
+                created_at: at.to_owned(),
+                updated_at: at.to_owned(),
             };
             let meta = SeatMeta {
                 seat_id: id.to_owned(),
@@ -2108,6 +2155,39 @@ mod tests {
         broken(&h, &[]);
         let v = ok(h.start(&["claude", "grok"], "s1"));
         assert_eq!(v["round"]["brands"], json!(["claude", "grok"]));
+    }
+
+    // DSM52 (afb95 5.2 N1, aeb5c N3) a brand whose answer aibd does not read is not asked, and
+    // the page is told why
+    #[test]
+    fn a_brand_aibd_does_not_hear_is_not_asked() {
+        let h = here();
+        broken(&h, &[]);
+        let no = h.start(&["claude", "codex"], "s1");
+        let (status, code) = code(&no);
+        assert_eq!(status, StatusCode::BAD_REQUEST, "reason: codex_asked");
+        // where codex opens no read-only seat at all, that is said first
+        let heard = crate::dev_flow_team::can_read("codex");
+        let want = if heard { NO_READER_WIRE } else { "brand_cannot_read" };
+        assert_eq!(code, want);
+        assert!(!no_reader("claude") && !no_reader("grok"));
+    }
+
+    // DSM53 (aeb5c 5.2 N1 N2) a seat the person opened before the round is not given its words
+    #[test]
+    fn a_seat_opened_before_the_round_is_not_its_reader() {
+        let h = here();
+        broken(&h, &[]);
+        let v = ok(h.start(&["claude"], "s1"));
+        let round = text(&v["round"]["id"]);
+        h.opened_seat_at("seat_old", "claude", "safe", None, "2026-12-12T08:59:59.999Z");
+        let no = h.seat(&round, "claude", Some("seat_old"), "k1");
+        assert_eq!(
+            code(&no),
+            (StatusCode::CONFLICT, "seat_before_round".to_owned()),
+            "reason: an_old_seat_read"
+        );
+        assert!(stop_waiting("seat_old").is_none());
     }
 
     // DSM4 (18992 r1 M2, R33) the seat: open, of the brand, read-only; recorded with the model

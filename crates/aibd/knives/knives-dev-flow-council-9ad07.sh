@@ -172,6 +172,15 @@ python3 -I scripts/knife.py crates/aibd/src/timers.rs \
    --expect-fail timers_every_declared_timer_is_registered \
    -- cargo test -p aibd --locked --lib timers::tests::
 
+# DCN38 (DCN-21, afb95 2.5 L1) two sends at one time: whether it went is not read again
+kc $'    if now.send(&m.member).is_some() {\n        return Err(refused_code("already_sent"));' \
+   $'    if now.send(&m.member).is_some() && now.members.is_empty() {\n        return Err(refused_code("already_sent"));' \
+   two_sends_at_one_time_open_once
+# DCN39 (DCN-21, afb95 2.5 L1) two sends at one time are not held apart
+kc $'    let _one = sending()\n        .lock()\n        .unwrap_or_else(std::sync::PoisonError::into_inner);' \
+   $'    drop(\n        sending()\n            .lock()\n            .unwrap_or_else(std::sync::PoisonError::into_inner),\n    );' \
+   two_sends_at_one_time_open_once
+
 # DCN0 the control: a change to a comment only must leave every council test green (R18)
 python3 -I - crates/aibd/src/dev_flow_council.rs <<'PY'
 import subprocess, sys

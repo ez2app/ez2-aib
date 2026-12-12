@@ -231,6 +231,15 @@ kg '                version: last.unwrap_or(0) + 1,' \
    '                version: last.unwrap_or(0) + 1 + i64::from(last.is_some()),' \
    the_breaker_proposes_and_the_person_restores
 
+# DSM52 (afb95 5.2 N1) a brand aibd does not hear is asked
+kd '    brand == "codex"' \
+   '    brand == "codex-cli"' \
+   a_brand_aibd_does_not_hear_is_not_asked
+# DSM53 (aeb5c 5.2 N1) a seat the person was using is given the round's words
+kd 's.state != aib_store::ARCHIVED && s.created_at < r.at => {' \
+   's.state != aib_store::ARCHIVED && s.created_at.is_empty() => {' \
+   a_seat_opened_before_the_round_is_not_its_reader
+
 # DSM0 the control: a change to a comment only must leave every summary and team test green (R18)
 python3 -I - crates/aibd/src/dev_flow_summary.rs <<'PY'
 import subprocess, sys

@@ -3969,6 +3969,17 @@
       "scope_note": "乙段 5.2.1–5.2.2 總結:不能選的品牌照實寫原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
+      "key": "ui.devflow.summary.no_wire",
+      "zh-TW": "這一版還讀不到這個品牌的回覆",
+      "en": "This version cannot read this brand's answer yet",
+      "ja": "このバージョンではこのブランドの返事をまだ読めません",
+      "ko": "이 버전에서는 아직 이 브랜드의 답을 읽을 수 없습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 5.2.1–5.2.2 總結:這一版讀不到回覆的品牌照實寫原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
       "key": "ui.devflow.summary.confirm",
       "zh-TW": "讀 {n} 字 × {m} 家",
       "en": "Reads {n} characters × {m} AIs",

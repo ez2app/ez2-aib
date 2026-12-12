@@ -2137,6 +2137,12 @@ fn window_end(said: &WindowSaid, ask: &Ask, b: &Built) -> (StatusCode, Value) {
     }
 }
 
+/// Held from the last look at the rows to the send's row written ([`send_act`]).
+fn sending() -> &'static Mutex<()> {
+    static ONE: OnceLock<Mutex<()>> = OnceLock::new();
+    ONE.get_or_init(|| Mutex::new(()))
+}
+
 fn send_act(cx: &Cx<'_>, who: &str, by: &str, body: &Value) -> Said {
     let b: SendBody = parse(body, SEND_TAKES)?;
     check_idem(&b.idem_key)?;
@@ -2205,6 +2211,20 @@ fn send_act(cx: &Cx<'_>, who: &str, by: &str, body: &Value) -> Said {
     if said != WindowSaid::Approved {
         let (status, v) = window_end(&said, &ask, &built);
         return Ok(with_request_id(status, v));
+    }
+    // afb95 2.5 L1: what goes outside does not come back, so one send at a time, and whether it
+    // went already is read again with the lock held: two requests on one ticket send once
+    let _one = sending()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(now) = cx.db.council(&b.council).map_err(read_failed)? else {
+        return Err(refused_code(COUNCIL_MISSING));
+    };
+    if now.ended() {
+        return Err(refused_code("council_ended"));
+    }
+    if now.send(&m.member).is_some() {
+        return Err(refused_code("already_sent"));
     }
     let dir = outside_dir(&cx.folder, &rows.council.id, &m.member);
     let unsent = |code: &'static str| {
@@ -3064,6 +3084,8 @@ mod tests {
     #[derive(Default)]
     struct Out {
         opened: Mutex<Vec<(String, String, bool)>>,
+        /// Set: an open waits for a second one to come in, half a second at most.
+        meet: Option<Condvar>,
     }
 
     impl Outside for Out {
@@ -3073,6 +3095,11 @@ mod tests {
                 .unwrap_or(false);
             let mut g = self.opened.lock().expect("opened");
             g.push((o.member.to_owned(), o.text.to_owned(), empty));
+            if let Some(cv) = &self.meet {
+                cv.notify_all();
+                let half = std::time::Duration::from_millis(500);
+                drop(cv.wait_timeout_while(g, half, |g| g.len() < 2));
+            }
             Ok(())
         }
     }
@@ -3824,6 +3851,43 @@ mod tests {
             "the bytes sent are the bytes approved"
         );
         assert!(opened[0].2, "a new empty folder");
+    }
+
+    // DCN-21 (afb95 2.5 L1): two requests on one approved ticket, at one time, send once
+    #[test]
+    fn two_sends_at_one_time_open_once() {
+        let mut h = here_with(STAND, None);
+        h.out.meet = Some(Condvar::new());
+        let rows = h.open(settings(&["seat_a", "brand:grok"], "seat_sum"));
+        let id = rows.council.id.clone();
+        let shown = outside_answer(&h.cx(T0 + 1), &id, "ext_grok", &["test".to_owned()]);
+        let sha = match shown {
+            Ok((_, v)) => v["text_sha256"].as_str().expect("sha").to_owned(),
+            Err(r) => panic!("preview: {}", r.code),
+        };
+        let (_, v) = h.page(T0 + 2, &send_body(&id, &sha, None));
+        let ticket = v["ticket"].as_str().expect("ticket").to_owned();
+        *h.win.says.lock().expect("says") = Says::Yes;
+        let mut two = [
+            send_body(&id, &sha, Some(&ticket)),
+            send_body(&id, &sha, Some(&ticket)),
+        ];
+        two[1]["idem_key"] = json!("send-2");
+        let h = &h;
+        let said: Vec<StatusCode> = std::thread::scope(|s| {
+            let runs: Vec<_> = two
+                .iter()
+                .map(|b| s.spawn(move || h.page(T0 + 3, b).0))
+                .collect();
+            runs.into_iter().map(|r| r.join().expect("run")).collect()
+        });
+        assert_eq!(
+            h.out.opened.lock().expect("opened").len(),
+            1,
+            "reason: sent_twice"
+        );
+        assert_eq!(sends(h, &id), 1);
+        assert_eq!(said.iter().filter(|s| **s == StatusCode::OK).count(), 1);
     }
 
     // DCN-15 (§3, 第 14 節): at the usage limit nothing is sent; 等你.

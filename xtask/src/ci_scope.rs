@@ -51,7 +51,7 @@ const DOC_EXCLUDE: [&str; 10] = [
 ];
 /// Every release's notes are read by aibd-release.yml and test-aibd-release (Andy 11-22: a bump no
 /// longer edits Python).
-const DOC_EXCLUDE_PREFIXES: [&str; 1] = ["docs/aibd/RELEASE-NOTES-"];
+const DOC_EXCLUDE_PREFIXES: [&str; 2] = ["docs/aibd/RELEASE-NOTES-", "docs/api/"];
 const RUST_FILES: [&str; 2] = ["Cargo.toml", "Cargo.lock"];
 const RUST_PREFIXES: [&str; 1] = ["crates/"];
 

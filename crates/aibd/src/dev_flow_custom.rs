@@ -520,7 +520,11 @@ impl Why {
                 "this seat is named on two open tasks; which cell it acts for is unknown"
             }
             Why::CellUnknown => "the cell of the task this seat is named on cannot be found",
-            Why::FlowUnread => "the flow's file could not be read",
+            Why::FlowUnread => {
+                "AI Dev Flow's file (dev-flow.sqlite) could not be opened or read, so every host \
+                 and site act of a seat is stopped; nothing is wrong with the host itself. See \
+                 aibd's log"
+            }
             Why::ModeUnread => "whether this task's run is a real or a dry one could not be read",
         }
     }
