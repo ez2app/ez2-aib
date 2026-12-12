@@ -5875,7 +5875,7 @@
   setInterval(() => { for (const b of document.querySelectorAll('[data-netexp]')) b.textContent = netLeft(Number(b.dataset.netexp)); }, 1000); // 網路例外卡倒數每秒一格
   setInterval(() => { for (const b of document.querySelectorAll('[data-since]')) { const t = Date.parse(b.dataset.since); if (t) b.textContent = durS(Date.now() - t); } }, 1000);
   // ebab8 11-29 06:06(n=61 實測 Antigravity 429):回合出錯是供應商帳號額度用完時,aibd 在 result 行給固定字詞 why;頁面寫白話 + 官方頁鈕,程式印的原始行收進可展開的細節
-  const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理' };
+  const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理', tool_not_allowed: (nm) => nm + ' 用了這一席不給用的工具,AIB 已停掉這一回合;換個說法再送一次', turn_time_limit: (nm) => nm + ' 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次' };
   function turnWhy(w, nm) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : ''; }
   // 頭像的品牌圖每張卡都是一段約 3.5 KB 的 <img src="data:…">(1000 則時頁面 465 KB;aeb5c REVIEW-seatfold-8f79bf0e67 L1):
   // 改成一張程式建的樣式表,每個品牌的圖只放一份當背景,卡片上只放同 class 的 <i>(大小、留白、位移都沿用 .lgi,畫面一樣);瀏覽器不支援就照舊用 <img>
@@ -5934,7 +5934,7 @@
         const sx = typeof seatById === 'function' ? seatById(seatId) : null, bk = sx && typeof pvKey === 'function' ? pvKey(sx.provider || 'claude') : '', bn = (typeof ADD_BRANDS !== 'undefined' && (ADD_BRANDS.find(([k]) => k === bk) || [])[1]) || 'AI';
         const tw = j.is_error ? turnWhy(j.why, bn) : '';
         if (tw && errAt.length) { const raw = errAt.map((i) => rows[i].h).join(''), at = rows[errAt[0]].t, n = errAt.length; for (const i of errAt.slice().reverse()) rows.splice(i, 1); rows.push({ t: at, h: `<details class="wkraw"><summary class="wkraws">程式印的原始訊息(${n} 行)</summary>${raw}</details>` }); }
-        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}</div>${tw && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
+        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}</div>${tw && j.why === 'provider_quota' && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
         errAt = [];
       }
     }
@@ -6120,6 +6120,7 @@
     const n = nowOf(s.seat_id);
     const se = lastSession(s.seat_id);
     const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class="srw" role="note">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : ''; // 08de5 feda50dc4a:GET /seats 的 start_refused_why(固定字詞)
+    const nv = s.provider === 'agy' && typeof s.provider_newer === 'string' && /^\d{1,6}(\.\d{1,6}){2}$/.test(s.provider_newer) ? `<span class="pnew" role="note" title="AIB 的席位固定用量過的版本;你自己裝的 Antigravity 不受影響">有新版 ${esc(s.provider_newer)},AIB 量過後可升級</span>` : ''; // 001c4 12-12:GET /seats 的 provider_newer(席位跑固定的一份,agy_pin)
     const stTxt = !se ? '沒在跑' : se.state === 'running' ? (n && n.state === 'busy' ? '在做' : n && n.state === 'reply' ? '等回應' : n && n.state === 'decide' ? '等你決定' : '在跑') : se.state === 'pending' ? srW('pending') : srStuck(s) ? srStuckSay(s) : srW('stopped');
     const steps = n && n.total ? `<progress class="ctxp" max="${Number(n.total) | 0}" value="${Number(n.done) | 0}"></progress><small>${Number(n.done) | 0}/${Number(n.total) | 0}</small>` : '';
     // 用量(7ebca GET /api/v1/usage):這一席最新一場的 pct;≥ handoff_pct 黃、≥ red_pct 紅
@@ -6129,7 +6130,7 @@
     const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id)).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
-    return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
+    return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span><small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${nv}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
       ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
       <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
       ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 @${esc(seatName(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
@@ -10174,6 +10175,7 @@
     grok_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', copilot_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', agy_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們',
     copilot_mcp: '讀不到這台 Copilot 的工具伺服器清單;重開一次,還不行請聯絡我們', copilot_hooks: '這台的 Copilot 有 hooks;重開一次,還不行請聯絡我們', copilot_home: 'Copilot 席自己的家目錄不對;重開一次,還不行請聯絡我們', copilot_pin: 'Copilot 的釘版副本不對;重開一次,還不行請聯絡我們',
     agy_hooks: '這台的 Antigravity 有你自己的 hooks;先在 Antigravity 自己的設定關掉', agy_mcp: '這台的 Antigravity 有你自己的 MCP;先在 Antigravity 自己的設定關掉', agy_plugins: '這台的 Antigravity 有你自己的外掛;到 Antigravity 的設定頁關掉這些外掛',
+    agy_folder: 'AIB 開不出給 Antigravity 用的空資料夾(裡面有東西,或上層有 .git / .agents);重開一次,還不行請聯絡我們', agy_windows: 'Windows 上還不能開 Antigravity 席(還沒量過)',
   };
   // 08de5 8dd67724f9:agy_plugins 的 message 帶「own: 名字, 名字;」(aibd 已白名單);頁面再驗一次、最多 8 個;重開回應沒有 message ⇒ 只有白話
   function agyPlugNames(m) { const x = typeof m === 'string' ? /own: ([^;]{1,600});/.exec(m) : null; return x ? x[1].split(', ').filter((n) => /^[A-Za-z0-9._-]{1,64}$/.test(n)).slice(0, 8) : []; }
@@ -11307,7 +11309,7 @@
   }
   // 08de5 A14(頭 d3dfd6b22b):capabilities.mode_net = {safe|work|dgrs: {code, words}} 是夥伴開席時被告知的同一句;有就照它寫,沒有才用上面 capabilities.net 的三句
   // 3e53b agy r3 N1(08de5 轉):Antigravity 的搜尋工具開著(只送到 Google 搜尋、不碰本機檔)⇒ 選它時照實寫會上網搜尋;原本寫「不能上網」的換掉
-  const AGY_WEB = 'Antigravity 會上網搜尋(搜尋字會送到 Google)';
+  const AGY_WEB = 'Antigravity 會上網搜尋(搜尋字會送到 Google);AIB 不把專案交給它,對話會留在你的 Antigravity 紀錄裡';
   function apNetWords(pv, m) {
     const base = apNetWords0(pv, m);
     if (!(pv && (pv.key === 'agy' || pv.id === 'agy'))) return base;

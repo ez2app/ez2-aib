@@ -5760,7 +5760,7 @@ lateChecks.push((async () => {
   const a = ws.indexOf("  const SP_FIX = "), b = ws.indexOf('  const RESET_PAGE = ', a);
   ok(a > 0 && b > a, 'reason: open_why_block_found');
   const box = {}; vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = openWhy; this.T = OPEN_WHY;', box);
-  const W15 = ['agy_version', 'grok_version', 'codex_version', 'copilot_version', 'brand_unrecognised', 'grok_user_setup', 'grok_compat_env', 'grok_safety_flags', 'copilot_safety_flags', 'agy_safety_flags', 'copilot_mcp', 'copilot_hooks', 'copilot_home', 'copilot_pin', 'agy_hooks', 'agy_mcp', 'agy_plugins'];
+  const W15 = ['agy_version', 'grok_version', 'codex_version', 'copilot_version', 'brand_unrecognised', 'grok_user_setup', 'grok_compat_env', 'grok_safety_flags', 'copilot_safety_flags', 'agy_safety_flags', 'copilot_mcp', 'copilot_hooks', 'copilot_home', 'copilot_pin', 'agy_hooks', 'agy_mcp', 'agy_plugins', 'agy_folder', 'agy_windows'];
   ok(W15.every((w) => box.f(w) === box.T[w] && box.T[w].length > 8 && !box.T[w].includes('看 AIB 的紀錄')), 'reason: open_why_word_missing ' + W15.filter((w) => box.f(w) !== box.T[w]).join(','));
   ok(['agy_version', 'grok_version', 'codex_version', 'brand_unrecognised'].every((w) => box.f(w).includes('補登到開席設定')), 'reason: open_why_version_no_next_step');
   { const m = "agy would load 3 plugin(s) of the user's own: aib-auto-distill, aib.menu_pick, bad<b>; turn them off for agy first (agy plugin disable <name>) (agy_plugins)";
@@ -5774,7 +5774,11 @@ lateChecks.push((async () => {
   ok(ws.includes("'<span class=\"spnosig\">⚠️ 只認安裝位置(這個平台沒有簽章可核)</span>'") && fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.spnosig{color:var(--gold);font-weight:700;font-size:inherit}') && ws.includes("`<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}") && ws.includes("(w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces"), 'reason: sp_would_replaces_not_drawn');
   ok(ws.includes(".filter((w) => !w.signer).map((w) => ['⚠️ ' + spName(w.name), '這一筆沒有簽章可核,只認安裝位置', true])"), 'reason: sp_nosig_not_on_confirm_card');
   { const i = ws.indexOf('  function seatWin(s) {'), body = ws.slice(i, ws.indexOf('\n  }\n', i));
-    ok(body.includes("const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class=\"srw\" role=\"note\">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : '';") && body.includes("${seatModeTag(s.mode)}${rw}${repoTag(s)}"), 'reason: seat_start_refused_why_not_shown'); }
+    ok(body.includes("const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class=\"srw\" role=\"note\">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : '';") && body.includes("${seatModeTag(s.mode)}${rw}${repoTag(s)}"), 'reason: seat_start_refused_why_not_shown');
+    // 001c4 12-12:agy 席跑固定的一份;GET /seats 的 provider_newer 有值才寫「有新版」,只收三段數字,別家不寫
+    const l = body.split('\n').find((x) => x.includes('const nv = ')) || '', nb = { esc: (x) => String(x) }; vm.createContext(nb); vm.runInContext('this.f = (s) => {' + l + '\nreturn nv; };', nb);
+    ok(nb.f({ provider: 'agy', provider_newer: '1.5.31' }).includes('>有新版 1.5.31,AIB 量過後可升級</span>') && [{ provider: 'agy' }, { provider: 'agy', provider_newer: null }, { provider: 'agy', provider_newer: '1.5.31<b>' }, { provider: 'grok', provider_newer: '1.5.31' }].every((s) => nb.f(s) === ''), 'reason: provider_newer_note');
+    ok(body.includes('${repoTag(s)}${nv}'), 'reason: provider_newer_not_shown'); }
 }
 
 // Andy 11-29 05:39「只改這個 左欄2個字」+ 05:41「這裡依照你的建議改成 模組」:左欄抬頭 = 功能(四語沿用原 func 譯字);欄裡那一塊抬頭 func = 模組;其他字不動
@@ -5834,6 +5838,8 @@ lateChecks.push((async () => {
     ok(h3.includes('程式印的原始訊息(1 行)') && h3.indexOf('cut turn noise') < h3.indexOf('▶ 開始'), 'reason: turn_quota_cut_turn_not_mixed ' + h3); } // 3e53b N2
   ok(q.includes('<div class="ev bad">✗ Antigravity 帳號額度用完了(供應商回報);等重算或到官方頁處理 · 06:05</div><rr agy Antigravity>') && q.includes('<details class="wkraw"><summary class="wkraws">程式印的原始訊息(2 行)</summary><div class="wk err"><span>error: Individual quota reached &lt;b></span>') && !q.includes('這一回合出錯') && (q.match(/class="wk err"/g) || []).length === 2 && q.indexOf('<details') < q.indexOf('✗ Antigravity'), 'reason: turn_quota_plain_words ' + q.slice(0, 500));
   ok([plain, odd].every((h) => h.includes('✗ 這一回合出錯 · 06:05') && !h.includes('<details') && !h.includes('<rr') && (h.match(/class="wk err"/g) || []).length === 2), 'reason: turn_error_without_why_unchanged');
+  // 001c4 12-12:AIB 停掉的一回合(名單外的工具 / 超過時間)說白話;跟額度無關,不畫官方頁鈕
+  ok([['tool_not_allowed', '用了這一席不給用的工具'], ['turn_time_limit', '這一回合超過 10 分鐘的時間上限']].every(([w, t]) => { const h = mk(w); return h.includes('✗ Antigravity ' + t) && !h.includes('<rr') && !h.includes('這一回合出錯'); }), 'reason: turn_stopped_by_aib_not_said');
 }
 
 // 08de5 0d2bf29e8a(ebab8 05:54 派工、Andy 05:52「模型數字還是沒出現」):/version models[] 的 seen_id ⇒ 下拉「opus · claude-opus-5-5」;沒開過就沒有(不猜);source seen 的列寫 id

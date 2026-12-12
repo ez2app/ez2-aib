@@ -581,6 +581,21 @@ impl Brand for Copilot {
             .into_iter()
             .collect()
     }
+    /// None: the seat's words take every tool away, and no measured turn printed one.
+    fn tools(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        |line| {
+            let kind = line.get("type").and_then(Value::as_str)?;
+            (kind.starts_with("tool.") || kind.starts_with("subagent.")).then(|| {
+                line.pointer("/data/toolName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(kind)
+                    .to_owned()
+            })
+        }
+    }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
     }
@@ -1223,5 +1238,20 @@ mod tests {
                 "reason: prompt_flag_in_words {a:?}"
             );
         }
+    }
+
+    /// A copilot seat has no tools: a line of a tool or a worker is on no list, named or not.
+    #[test]
+    fn any_copilot_tool_is_off_the_list() {
+        let used = |v: serde_json::Value| Copilot::default().tool_used()(&v);
+        assert!(Copilot::default().tools().is_empty());
+        assert_eq!(
+            used(json!({"type": "tool.execution_start", "data": {"toolName": "bash"}})).as_deref(),
+            Some("bash"),
+            "reason: copilot_tool_unseen"
+        );
+        assert!(used(json!({"type": "tool.execution_start"})).is_some());
+        assert!(used(json!({"type": "subagent.started", "data": {}})).is_some());
+        assert_eq!(used(json!({"type": "assistant.message", "data": {}})), None);
     }
 }

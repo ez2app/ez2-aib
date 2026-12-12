@@ -34,8 +34,10 @@
 //! `mcp list --json` an empty list, and every start appends to `fake-copilot-env.log` in the
 //! current folder one JSON line: its args, the `COPILOT_HOME` it was given (and the pin's two names) and the names in that
 //! folder (a test sees which home each probe and turn ran with). A turn is answered as
-//! [`brand_turn`] says. Called as `agy` it acts like agy 1.5.19 the same way; called as `grok`
-//! it is a grok aibd did not measure, or 1.0.70 in a folder that has `fake-grok-measured`.
+//! [`brand_turn`] says. Called as `agy` it acts like agy 1.5.29 the same way, its turns logged in
+//! its HOME (`fake-agy-turns.log`, with its folder and what is in it), and the text `@worker`
+//! makes it call a worker as agy does: a copy of its folder under its root, and it stays. `grok`
+//! is a grok aibd did not measure, or 1.0.70 in a folder that has `fake-grok-measured`.
 //!
 //! Never shipped: the release copies only `aibd` (aibd-release.yml).
 
@@ -236,7 +238,7 @@ fn copilot(args: &[String]) {
         return;
     }
     let text = stdin_text();
-    brand_turn(args, &text);
+    brand_turn(args, &text, TURNS);
     println!(
         "{}",
         serde_json::json!({"type": "assistant.message", "data": {"content": "REPLY-OK"}})
@@ -257,9 +259,9 @@ fn stdin_text() -> String {
 }
 
 /// One turn of a brand that runs one program a turn: a flag of claude's ends it (rc 2) as the
-/// real ones end on a flag they do not know; else its args and text go to `fake-turns.log`, one
-/// JSON line a turn, and the caller answers.
-fn brand_turn(args: &[String], text: &str) {
+/// real ones end on a flag they do not know; else its args, text, folder and pid go to `log`
+/// ([`TURNS`] in its folder), one JSON line a turn, and the caller answers.
+fn brand_turn(args: &[String], text: &str, log: impl AsRef<std::path::Path>) {
     if let Some(w) = args
         .iter()
         .find(|w| ["--mcp-config", "--allowedTools"].contains(&w.as_str()))
@@ -270,28 +272,51 @@ fn brand_turn(args: &[String], text: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open("fake-turns.log")
+        .open(log)
     {
-        let line = format!("{}\n", serde_json::json!({"args": args, "text": text}));
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let inside = std::fs::read_dir(&cwd).map(|d| d.count()).ok();
+        let line = format!(
+            "{}\n",
+            serde_json::json!({"args": args, "text": text, "cwd": cwd, "inside": inside,
+                "pid": std::process::id()})
+        );
         let _ = f.write_all(line.as_bytes());
     }
 }
+
+/// Where [`brand_turn`] writes, in the turn's folder.
+const TURNS: &str = "fake-turns.log";
 
 /// The `agy` stand-in (see the file's head).
 fn agy(args: &[String]) {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
-        ["--version"] => println!("1.5.19"),
+        ["--version"] => println!("{}", aib_seatopen::AGY_MEASURED),
         ["mcp", "list"] => println!("No MCP servers configured."),
         ["plugin", "list", "--json"] => println!("[]"),
         _turn => {
             let text = stdin_text();
-            brand_turn(args, &text);
+            let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+            // not in its folder: aibd runs a turn only in an empty one
+            brand_turn(args, &text, home.join("fake-agy-turns.log"));
             println!(
                 "{}",
                 serde_json::json!({"event": "init", "conversation_id": CONV,
                     "init": {"permission_mode": "strict"}})
             );
+            if text.contains("@worker") {
+                let trees = home.join(".gemini/antigravity-cli/worktrees");
+                let _ = std::fs::create_dir_all(trees.join(CONV).join("worker"));
+                println!(
+                    "{}",
+                    serde_json::json!({"event": "step_update", "step_update":
+                        {"conversation_id": CONV, "step_index": 2, "state": "ACTIVE",
+                         "step_type": "subagent", "tool_name": "invoke_subagent"}})
+                );
+                let _ = std::io::stdout().flush();
+                hold_then_exit();
+            }
             println!(
                 "{}",
                 serde_json::json!({"event": "result", "result": {"conversation_id": CONV,
@@ -326,7 +351,7 @@ fn grok_measured(args: &[String]) {
         }
         let _ = std::fs::create_dir_all(made);
     }
-    brand_turn(args, &text);
+    brand_turn(args, &text, TURNS);
     println!(
         "{}",
         serde_json::json!({"type": "text", "data": "REPLY-OK"})
