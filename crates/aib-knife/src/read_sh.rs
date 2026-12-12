@@ -92,6 +92,26 @@ fn positional(
         .ok_or_else(|| format!("missing positional arg ${n}"))
 }
 
+/// The rest of a `$'...'` string (bash's ANSI-C quotes: multi-line anchors are written so); `chars`
+/// stand just after its opening quote. An escape not listed here is refused, not guessed.
+fn ansi_c(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Result<String, String> {
+    let mut out = String::new();
+    loop {
+        match chars.next() {
+            None => return Err("unclosed $' quote".into()),
+            Some('\'') => return Ok(out),
+            Some('\\') => match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('r') => out.push('\r'),
+                Some(c @ ('\\' | '\'' | '"' | '?')) => out.push(c),
+                _ => return Err("an escape in $'...' that is not read".into()),
+            },
+            Some(c) => out.push(c),
+        }
+    }
+}
+
 /// [`split_shell_words`], with `args` put in for `$1` … `$9` as bash does: in `"..."` as they
 /// are, outside quotes cut into words at blanks (an empty one leaves no word), never in `'...'`.
 fn split_with(s: &str, args: Option<&[String]>) -> Result<Vec<String>, String> {
@@ -131,6 +151,11 @@ fn split_with(s: &str, args: Option<&[String]>) -> Result<Vec<String>, String> {
                     } else {
                         return Err("dangling backslash".into());
                     }
+                }
+                '$' if chars.peek() == Some(&'\'') => {
+                    chars.next();
+                    cur.push_str(&ansi_c(&mut chars)?);
+                    has_token = true;
                 }
                 '$' => {
                     for v in positional(&mut chars, args)?.chars() {
@@ -460,6 +485,17 @@ ez a.rs 'x' 'z' t ''
                 r#"a "b" $c"#.to_owned()
             ][..])
         );
+    }
+
+    #[test]
+    fn ansi_c_quotes_are_read_as_bash_reads_them() {
+        let w = split_shell_words(r#"k $'a\n  b\tc' $'it\'s \\n \"x\" $1' $'' end"#);
+        let want = ["k", "a\n  b\tc", "it's \\n \"x\" $1", "", "end"].map(str::to_owned);
+        assert_eq!(w, Ok(want.to_vec()), "ansi_c_words");
+        assert!(split_shell_words(r"k $'\x41'").is_err(), "unlisted_escape");
+        assert!(split_shell_words(r"k $'open").is_err(), "unclosed");
+        // inside double quotes $' is no quote: a $ that is not read
+        assert!(split_shell_words(r#"k "$'a'""#).is_err(), "in_double");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 # aib-knife's verdicts match knife.py where knife.py moved first (TODO-knife-xtask r2 items 2, 6 and 7; 18992 12-12):
 # a test that could not run here (no node) is never a bite, never survived and never a green noop (KP1, KP2, KP5),
 # every bite prints where it went red and why (KP3, KP4),
-# the root cd line is passed over and only it (KP6, KP7), $1-$9 and quotes are read as bash reads them (KP8-KP10),
+# the root cd line is passed over and only it (KP6, KP7), $1-$9 and quotes are read as bash reads them (KP8-KP10, KP13),
 # and --in-place puts back what a killed run left, one run at a time (KP11, KP12). Pure code and files: every OS.
 # Run from the repo root.
 set -eu
@@ -34,3 +34,6 @@ kp crates/aib-knife/src/runner.rs '        fs::write(&file, &note[cut + 1..]).ma
   a_killed_in_place_run_is_put_back_by_the_next
 kp crates/aib-knife/src/runner.rs '        match lock.try_lock() {' '        match lock.try_lock_shared() {' \
   a_killed_in_place_run_is_put_back_by_the_next
+kp crates/aib-knife/src/read_sh.rs '                _ => return Err("an escape in $'"'"'...'"'"' that is not read".into()),' \
+  '                c => out.extend(c), // knife: an escape not known is guessed' \
+  ansi_c_quotes_are_read_as_bash_reads_them
