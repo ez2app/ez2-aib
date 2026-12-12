@@ -27,3 +27,7 @@ python3 -I scripts/knife.py $R '    "output_cut",' '    "output_cut_never", // k
 python3 -I scripts/knife.py $R '    "log_failed",' '    "log_failed_never", // knife' \
   --expect-fail a_log_that_is_not_whole_is_said_in_the_done_record \
   -- cargo test -p aibd --locked --lib a_log_that_is_not_whole_is_said_in_the_done_record
+# LO7 the group is told to end with the line still open
+python3 -I scripts/knife.py $S '        if let Some((ctl, _)) = &cap_line {' '        if let Some((ctl, _)) = cap_line.as_ref().filter(|_| false) { // knife' \
+  --expect-fail the_line_is_shut_before_the_group_is_told_to_end \
+  -- cargo test -p aib-consent --locked --test cap the_line_is_shut_before_the_group_is_told_to_end

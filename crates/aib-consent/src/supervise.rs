@@ -433,6 +433,14 @@ pub fn supervise(job: &Job) -> Value {
         let t = thread::spawn(move || crate::cap::serve(a, &*c.0, job_pid));
         Some((ctl, t))
     });
+    // every end of the group goes through here: the line shuts before the group is told, so what
+    // does not heed TERM cannot ask for as long as it is given to end (afb95 12-13 L1)
+    let end = |child: &mut Child, status: Option<ExitStatus>| {
+        if let Some((ctl, _)) = &cap_line {
+            let _ = ctl.shutdown(std::net::Shutdown::Both);
+        }
+        stop_group(child, pg, job.grace, job.tick, status)
+    };
 
     let seen = Arc::new(Seen::default());
     {
@@ -479,7 +487,7 @@ pub fn supervise(job: &Job) -> Value {
             }
             if group_alive(pg) {
                 // the leader ended and left members of its group behind
-                let (_, k, e) = stop_group(&mut child, pg, job.grace, job.tick, Some(s));
+                let (_, k, e) = end(&mut child, Some(s));
                 result = "exited";
                 stopped_by = Some("leftovers");
                 killed = k;
@@ -496,7 +504,7 @@ pub fn supervise(job: &Job) -> Value {
             if let Some(a) = asking.take() {
                 close_asking(&a);
             }
-            let (s, k, e) = stop_group(&mut child, pg, job.grace, job.tick, None);
+            let (s, k, e) = end(&mut child, None);
             status = s;
             result = "hard_timeout";
             stopped_by = Some("hard_limit");
@@ -514,7 +522,7 @@ pub fn supervise(job: &Job) -> Value {
                 // the job may have ended while the person was answering
                 status = child.try_wait().ok().flatten();
                 if status.is_none() {
-                    let (s, k, e) = stop_group(&mut child, pg, job.grace, job.tick, None);
+                    let (s, k, e) = end(&mut child, None);
                     status = s;
                     result = "stopped";
                     stopped_by = Some("person");
