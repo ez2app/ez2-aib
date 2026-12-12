@@ -173,7 +173,7 @@ mod held {
 mod tests {
     use super::*;
 
-    /// WH1: a name that would name another file, a stream, a drive or a folder up is refused.
+    /// WHD1: a name that would name another file, a stream, a drive or a folder up is refused.
     #[test]
     fn a_name_names_itself_only() {
         for good in ["a.txt", "target", ".git", "a name with .. and 字", "x-1212"] {
@@ -186,7 +186,7 @@ mod tests {
         }
     }
 
-    /// WH7: a file opened by its short name is not the file asked for; a letter's case is.
+    /// WHD7: a file opened by its short name is not the file asked for; a letter's case is.
     #[test]
     fn a_short_name_is_not_the_files_own() {
         let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
@@ -203,7 +203,7 @@ mod tests {
         }
     }
 
-    /// WH2: a held folder can not be renamed or deleted, a junction is not held, and what is
+    /// WHD2: a held folder can not be renamed or deleted, a junction is not held, and what is
     /// opened through a junction is refused.
     #[cfg(windows)]
     #[test]
