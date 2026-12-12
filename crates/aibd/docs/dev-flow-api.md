@@ -206,7 +206,7 @@ What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2
 | `needs_round`, `needs_empty` | take one 要先有 off; put something to do under what is needed |
 | `small_grown`, `usage_limit`, `usage_80`, `rollback_stopped`, `council_waiting` | answer the question of `…/waits` |
 | `space` | look again: a task waited a day for the disk, in the cell it is still in |
-| `custom_proposal` | take or turn down a cell a seat proposed; in one project alone, of the trees as they are now: that of the seat's item still running that moved last (none moved: the one it was named on last, to write or to review); with none running of one accepted, then of one put aside |
+| `custom_proposal` | take or turn down a cell a seat proposed; in one project alone, of the trees as they are now: that of the seat's item still running that moved last (none moved: the one it was named on last, to write or to review); with none running of one accepted, then of one put aside; a cell of a seat named in no project now is in no list: it is in the project's rules |
 | `draft`, `summary` | confirm the last draft (one made before the first step was taken is gone with it); begin with the last summary (no step taken) |
 
 ### `GET /api/v1/dev-flow/board`

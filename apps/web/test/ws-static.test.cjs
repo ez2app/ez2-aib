@@ -9471,7 +9471,7 @@ const shortcutChecks = (async () => {
     Object.defineProperty(o, 'children', { get() { return this.childNodes.filter((c) => c.tagName !== '#TEXT'); } });
     Object.defineProperty(o, 'textContent', { get() { return this._t + this.childNodes.map((c) => c.textContent).join(''); }, set(v) { this._t = String(v); this.childNodes = []; } });
     o.appendChild = function (c) { c.parentNode = this; this.childNodes.push(c); return c; };
-    o.setAttribute = function (k, v) { this.attrs[k] = String(v); }; o.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; }; o.removeAttribute = function (k) { delete this.attrs[k]; };
+    o.setAttribute = function (k, v) { this.attrs[k] = String(v); }; o.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; }; o.removeAttribute = function (k) { delete this.attrs[k]; }; o.hasAttribute = function (k) { return k in this.attrs; };
     o.addEventListener = function (t, f) { this.on[t] = f; }; o.click = function () { this.on.click({ preventDefault() {} }); };
     Object.assign(o, { offsetWidth: 20, offsetHeight: 12, offsetTop: 0, clientWidth: 600, clientHeight: 30 }); Object.defineProperty(o, 'offsetLeft', { get() { return 100 * this.parentNode.childNodes.indexOf(this); } });
     o.focus = function () { this.focused++; focusNow = this; }; o.contains = function (x) { return x === this || this.childNodes.some((c) => c.contains(x)); }; o.scrollIntoView = function () { this.seen++; };
@@ -9521,6 +9521,7 @@ const shortcutChecks = (async () => {
     for (const [k, id] of said) if (!sent.has(k) || !doc.byId[id] || !src.includes("'" + id + "'")) astray.push(f + ' ' + k + ' not at ' + id);
   }
   ok(files.length > 10 && !astray.length, 'reason: shell_act_with_no_place ' + astray.join());
+  ok(html.indexOf('id="dfCdActs"') < html.indexOf('id="dfCdBody"'), 'reason: shell_acts_under_the_curve'); // 曲線在卡片最下面(Andy 12-12)
   ok(doc.byId.dfCdActs && doc.byId.dfCdActMsg && (() => { for (let x = doc.byId.dfCdActs; x; x = x.parentNode) if (x.attrs.id === 'dfCard') return true; return false; })(), 'reason: shell_card_has_no_acts');
   // 卡片開著:要你回答的確認搬進卡片,關了回原位
   ok(main.includes("if (box.hidden) { CARD.from = document.activeElement; askMove(true); }") && main.includes('if (CARD.id) askMove(false);') && main.includes("to = $(inCard ? 'dfCdActs' : 'dfTreeMsg'); to.parentNode.insertBefore(a, to);") && doc.byId.dfAsk.parentNode === doc.byId.dfTreeMsg.parentNode, 'reason: shell_asks_behind_the_card');
@@ -9605,7 +9606,7 @@ const shortcutChecks = (async () => {
     c.$('dfShWaits').childNodes[1].querySelector('button').click();
     ok(c.shown() === 'dev' && c.open('prog') && seen() === true && c.$('dfProgRows').seen === 1, 'reason: shell_merge_not_led');
     // aeb5c aff480e60 L1、L2:帶到的那一塊讀完會整塊重畫,重畫後焦點和位置再放一次;真人一動手就不再放
-    const l = mk({}); l.say.waiting = [w('accept', 'i1'), w('merge_not_here', 'i2'), w('agree', 'i3')]; l.say.n = { dev: 3 };
+    const l = mk({}); l.say.waiting = [w('accept', 'i1'), w('merge_not_here', 'i2'), w('agree', 'i3'), w('needs_round', 'i9'), w('put_aside', 'i2')]; l.say.n = { dev: 5 };
     l.fire('dfw:open', { id: 'dfp_1' }); await tick();
     const knobs = (i) => l.$('dfShWaits').childNodes[i].childNodes.filter((x) => x.tagName === 'BUTTON'), here2 = l.$('dfHere');
     const redraw = (box, cls) => { box.childNodes = []; const made = cls.map(([tag, c2, off]) => { const x = mkNode(tag); x.className = c2; x.disabled = off; return box.appendChild(x); }); l.changed(); return made; };
@@ -9613,19 +9614,39 @@ const shortcutChecks = (async () => {
     here2.hidden = false; const one = redraw(here2, [['button', 'k', false], ['input', '', true], ['input', '', false]]);
     ok(one[2].focused === 1 && !one[0].focused && here2.seen === 1, 'reason: shell_focus_not_on_what_is_done_there');
     l.changed(); ok(one[2].focused === 1 && here2.seen === 1, 'reason: shell_takes_the_focus_again');
-    const two = redraw(here2, [['button', 'k', false], ['input', '', false]]); ok(two[1].focused === 1 && here2.seen === 2, 'reason: shell_focus_lost_when_drawn_again');
-    l.fire('keydown', {}); const three = redraw(here2, [['input', '', false]]); ok(!three[0].focused && here2.seen === 2, 'reason: shell_pulls_the_person_back');
+    const two = redraw(here2, [['button', 'k', false], ['input', '', false]]); ok(two[1].focused === 1 && here2.seen === 1, 'reason: shell_focus_lost_when_drawn_again'); // 捲只捲一次
+    // afb95 83027e205 L1:按住 Enter,焦點換過去了也不算再按一次;這樣的重複也不算真人動手
+    let held = 0; for (const f of l.L.keydown) f({ repeat: true, key: 'Enter', target: two[0], preventDefault() { held++; }, stopPropagation() {} });
+    ok(held === 1, 'reason: shell_held_enter_presses_the_next');
+    const again2 = redraw(here2, [['input', '', false]]); ok(again2[0].focused === 1, 'reason: shell_held_key_is_the_person');
+    l.fire('keydown', {}); const three = redraw(here2, [['input', '', false]]); ok(!three[0].focused && here2.seen === 1, 'reason: shell_pulls_the_person_back');
     ok(knobs(1).map((x) => x.textContent).join() === [W.go, W.st_split].join(), 'reason: shell_need_not_taken_off_from_here');
-    knobs(1)[1].click(); ok(l.shown() === 'split', 'reason: shell_need_not_taken_off_from_here');
+    // aeb5c 83027e205 M1:拆解那一站的列是 dev-flow-split.js 真的畫的;停在要拿掉的那一條,不停在別項的「上移」「下移」
+    const spl = read('apps/web/dist/dev-flow-split.js'), take = (f) => (spl.match(new RegExp('\n  function ' + f + '\\([\\s\\S]*?\n  \\}(?=\n)')) || [''])[0];
+    const IT = [['i0', null, 1], ['n8', 'i0', 2], ['i2', 'n8', 3], ['i9', 'n8', 3]].map(([id, parent, level]) => ({ id, parent, level, name: id }));
+    const sb = { document: l.document, W: new Proxy({}, { get: (a, k) => String(k) }), LV: {}, S: { got: { needs: [] } }, items: () => IT, sibsOf: (p) => IT.filter((x) => (x.parent || null) === (p || null)), isOut: () => false, fill: (t) => t, fmtMin: String, send: () => {}, step: () => {}, confirmTests: () => {}, draw: () => {}, moveTo: () => {} };
+    vm.createContext(sb); vm.runInContext((spl.match(/\n  function el\(.*/) || [''])[0] + (spl.match(/\n  function btn\(.*/) || [''])[0] + take('needsLine') + take('row') + take('branch') + '\nthis.branch = branch;', sb);
+    const tree = l.$('dfSplitTree'), drawn = (needs) => { sb.S.got.needs = needs; tree.childNodes = []; sb.branch(null, '', tree); l.changed(); };
+    const on = () => tree.querySelectorAll('button').concat(tree.querySelectorAll('li')).filter((x) => x.focused).map((x) => x.textContent.slice(0, 9) + '/' + (x.dataset.of || x.dataset.id) + '/' + (x.dataset.needs || '')).join();
+    drawn([]); knobs(1)[1].click(); ok(l.shown() === 'split', 'reason: shell_need_not_taken_off_from_here');
+    ok(tree.querySelectorAll('li').length === 4 && tree.seen === 1 && on() === '', 'reason: shell_focus_on_any_button ' + on());
+    l.changed(); l.changed(); ok(tree.seen === 1, 'reason: shell_scrolls_at_every_read');
+    const link = [{ item: 'i9', needs: 'i2', active: true }, { item: 'i2', needs: 'i9', active: true }];
+    drawn(link); ok(on() === 'needs_off/i9/i2', 'reason: shell_need_of_another_row ' + on());
+    drawn(link); knobs(3)[0].click(); ok(on() === 'needs_off/i9/i2', 'reason: shell_round_at_another_row ' + on());
+    // 先不做的那一項:放在那一列,不放在它的「上移」
+    const low = l.$('dfTreeRows').appendChild(mkNode('li')), mv = low.appendChild(mkNode('button')); low.attrs['data-item'] = 'i2';
+    knobs(4)[0].click(); ok(low.focused === 1 && !mv.focused && low.attrs.tabindex === '-1', 'reason: shell_focus_on_what_moves_it');
+    l.changed(); l.changed(); ok(low.focused === 1 && low.seen === 1, 'reason: shell_scrolls_at_every_read');
     const side = l.$('dfSideRows'), r3 = side.appendChild(mkNode('li')), q3 = mkNode('div'), yes = mkNode('button'); r3.attrs['data-item'] = 'i3'; q3.className = 'dfq'; yes.className = 'k g';
     const other = mkNode('button'); other.className = 'k g'; r3.appendChild(other); r3.appendChild(q3); q3.appendChild(yes);
     knobs(2)[0].click(); ok(yes.focused === 1 && !other.focused && r3.seen === 1, 'reason: shell_agree_not_focused');
     // 點開的卡片:拆解、組隊那兩站的動作帶過去,卡片關掉、停在那一項
     const acts = mkNode('section'); l.fire('dfw:acts', { box: acts, item: 'i2' });
-    const go2 = acts.querySelectorAll('button'), sp = l.$('dfSplitTree').appendChild(mkNode('li')); sp.attrs['data-id'] = 'i2';
+    const go2 = acts.querySelectorAll('button'); drawn(link); const sp = tree.querySelectorAll('li').find((x) => x.dataset.id === 'i2');
     ok(go2.map((x) => x.textContent).join() === [W.st_split, W.st_team].join(), 'reason: shell_card_cannot_lead');
     go2[1].click(); ok(l.shown() === 'team' && l.told.some((x) => x.type === 'dfw:uncard'), 'reason: shell_card_cannot_lead');
-    go2[0].click(); ok(l.shown() === 'split' && sp.seen === 1, 'reason: shell_card_does_not_land_on_the_item');
+    go2[0].click(); ok(l.shown() === 'split' && sp.seen === 1 && sp.focused === 1 && !tree.querySelectorAll('button').some((x) => x.focused), 'reason: shell_card_does_not_land_on_the_item');
     // 沒選過語言:和同一頁的別支一樣,看瀏覽器的第一種;都不是四語就用繁中
     const langOf = (src) => (src.match(/\n  const lang = [^\n]+/) || [''])[0];
     ok(langOf(js).length > 50 && langOf(js) === langOf(read('apps/web/dist/dev-flow-four.js')), 'reason: shell_another_language_than_the_page');

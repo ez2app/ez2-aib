@@ -188,6 +188,7 @@
 .dfcds{display:grid;gap:6px;min-width:0;padding-top:12px;border-top:1px solid var(--line)}
 .dfcds h3{margin:0;font-size:13px;font-weight:600;color:var(--gold2)}
 .dfcds>.k{justify-self:start}
+.dfcdrv .dfat{font-size:12px;color:var(--dim)}
 .dfcdm{margin:0;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
 .dfcdt{margin:0;font-size:13px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
 .dfcdn{font-size:13px;color:var(--text);overflow-wrap:anywhere}

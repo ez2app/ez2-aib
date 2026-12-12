@@ -245,9 +245,31 @@ kv ' && from.offsetTop === to.offsetTop;' ';'
 # SHK14 the focus falls back to the top once the block is read and drawn again
 kv '{ sums(); land(); }' '{ sums(); }'
 # SHK15 the person who went on is pulled back
-kv "() => { S.aim = null; }, { passive" "() => {}, { passive"
+kv "(ev) => { if (!ev.repeat) S.aim = null; }, { passive" "() => {}, { passive"
 # SHK16 「等你」 is said twice in one line
 kv "key === 'wait' ? String(n) :" "key === '' ? String(n) :"
+# SHK17 拆解 stops at what is waited for, not at the link to take off (aeb5c 83027e205 M1)
+kv "off: 'needs' }" "off: 'of' }"
+# SHK18 with the row not there the focus is given to any button of the block
+kv "if (!row || (at" "if (!row && box.querySelector('button')) box.querySelector('button').focus(); if (!row || (at"
+# SHK19 the page is scrolled back at every read (18992 83027e205 N1)
+kv 'if (first) {' 'if (true) {'
+# SHK20 Enter held down presses what the focus came to (afb95 83027e205 L1)
+kv "if (ev.repeat && ev.key === 'Enter'" "if (false && ev.key === 'Enter'"
+# SHK21 a key held down is taken for the person going on
+kv 'if (!ev.repeat) S.aim = null;' 'S.aim = null;'
+# SHK22 the focus is given to the button that moves the item
+kv "? can(row, '.g') : null;" "? can(row, '.g') : can(row, 'button');"
+# SHK23 the opened card is without 驗收 (3.3.5 r3 M1)
+kp "if (!it.skip_at && n) bar.appendChild(btn(W.a_btn" "if (!card && !it.skip_at && n) bar.appendChild(btn(W.a_btn"
+# SHK24 an act the page sends has no place named for it (r3b L2)
+kp "type: 'dev_flow_coordinators_set'" "type: 'dev_flow_coordinators_setx'"
+# SHK25 a question is asked behind the opened card
+kp "CARD.from = document.activeElement; askMove(true);" "CARD.from = document.activeElement;"
+# SHK26 the rows of the split do not say which link a button takes off
+python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js 'off.dataset.of = it.id; off.dataset.needs = n.needs;' '' \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \

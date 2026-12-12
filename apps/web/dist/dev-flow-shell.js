@@ -19,10 +19,10 @@
   // 按「去看」到哪裡:here 在這一段打開那一項的驗收或組隊;side 左邊的樹;其餘是站、段、裡面哪一塊
   const GO = {
     accept: { here: 'accept' }, answer: { here: 'accept' },
-    assign_writer: { here: 'team' }, assign_reviewers: { here: 'team' }, merge_not_here: { here: 'team', also: { at: 'split', box: 'dfSplitTree' } }, cannot_merge: { here: 'team' }, copy_off_old_folder: { here: 'team' }, take_off_writer: { here: 'team' },
+    assign_writer: { here: 'team' }, assign_reviewers: { here: 'team' }, merge_not_here: { here: 'team', also: { at: 'split', box: 'dfSplitTree', off: 'needs' } }, cannot_merge: { here: 'team' }, copy_off_old_folder: { here: 'team' }, take_off_writer: { here: 'team' },
     agree: { here: 'side' },
     merge: { at: 'dev', fold: 'prog', box: 'dfProgRows' }, space: { at: 'dev', fold: 'prog', box: 'dfProgRows' },
-    put_aside: { at: 'split', box: 'dfTreeRows' }, needs_empty: { at: 'split', box: 'dfTreeRows' }, needs_round: { at: 'split', box: 'dfSplitTree' },
+    put_aside: { at: 'split', box: 'dfTreeRows' }, needs_empty: { at: 'split', box: 'dfTreeRows' }, needs_round: { at: 'split', box: 'dfSplitTree', off: 'of' },
   };
   const W_ALL = {
     'zh-TW': { st_talk: '討論', st_draft: '草稿', st_split: '拆解', st_team: '總結與組隊', st_dev: '開發', st_done: '完成', stations: '這個專案的六站', rules: '流程規章', was: '做完了', now: '現在做到這裡', n: '等你 {n}', none: '沒有等你的事。', bad: '讀不到現在有哪些事在等你。其他的照常可以用。', empty: '這一站現在沒有東西。', go: '去看', since: '{at} 起', count: '{n} 項', zero: '沒有', project: '這個專案', k_accept: '等你驗收', k_answer: '等你說對不對', k_agree: '等你同意新任務', k_merge: '等你按合回', k_merge_not_here: '要用它的 AI 拿不到:換人寫,或拿掉「要先有」', k_cannot_merge: '合不進這個專案,要換一位寫', k_of_a_later_aib: '要更新 AIB 才認得這一件', k_copy_off_old_folder: '用的是以前的資料夾,要換一位寫', k_assign_writer: '要選哪一位 AI 來寫', k_assign_reviewers: '審的 AI 不夠,要再選', k_put_aside: '先不做,但還佔著那位 AI', k_take_off_writer: '換了人,但舊的那位還佔著', k_needs_round: '「要先有」繞成一圈,要拿掉一條', k_needs_empty: '別項要先有它,但它底下沒有任務', k_space: '等磁碟空間超過一天,要你再看一次', k_other: '有一件事等你' },
@@ -195,22 +195,27 @@
       box.appendChild(li);
     }
   }
-  // 帶到那顆鈕:區塊讀完會整塊重畫,鈕換了一顆、位置也變了,重畫後再放一次;真人一動手就不再放
+  // 帶到那一項:區塊讀完會整塊重畫,鈕換了一顆,重畫後焦點再放一次;真人一動手就不再放。捲只捲一次(18992 83027e205 N1)
+  // off:要拿掉的那條「要先有」;needs = 先要有這一項的那一列,of = 這一項自己的。焦點只放在該按的那顆,沒有就放那一列;列還沒讀到只捲到那一塊(aeb5c 83027e205 M1)
   function land() {
     const a = S.aim;
     if (!a) return;
-    const box = $(a.box), row = a.item ? Array.from(box.querySelectorAll('[data-item],[data-id]')).find((x) => (x.dataset.item || x.dataset.id) === a.item) || box : box, at = document.activeElement;
-    if (row.hidden || (a.row === row && at && row.contains(at))) return;
-    a.row = row;
-    row.scrollIntoView({ block: a.box === 'dfHere' ? 'nearest' : 'center' });
-    const agree = a.box === 'dfSideRows' ? row.querySelector('.dfq') : null;
-    const can = (q) => Array.from((agree || row).querySelectorAll(q)).find((x) => !x.disabled);
-    const b = (a.box === 'dfHere' && can('input,select')) || can('.g') || can('button,select');
-    if (b) b.focus({ preventScroll: true });
+    const box = $(a.box), at = document.activeElement, find = (q, has) => Array.from(box.querySelectorAll(q)).find(has);
+    const row = a.off ? find('[data-needs]', (x) => x.dataset[a.off] === a.item) : a.item ? find('[data-item],[data-id]', (x) => (x.dataset.item || x.dataset.id) === a.item) : box;
+    if ((row || box).hidden) return;
+    const first = a.seen !== (row ? 2 : 1);
+    if (first) { a.seen = row ? 2 : 1; (row || box).scrollIntoView({ block: a.box === 'dfHere' ? 'nearest' : 'center' }); }
+    if (!row || (at && at !== row && row.contains(at))) return;
+    const can = (e, q) => e && Array.from(e.querySelectorAll(q)).find((x) => !x.disabled);
+    const b = a.off ? row : a.box === 'dfHere' ? can(row, 'input,select') || can(row, '.g') : a.box === 'dfSideRows' ? can(row.querySelector('.dfq'), '.g') : a.box === 'dfProgRows' ? can(row, '.g') : null;
+    const to = b || row;
+    if (to === at) return;
+    if (to === row && !a.off && !row.hasAttribute('tabindex')) row.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: first });
   }
   function lead(w, g) {
     S.picked = true;
-    S.aim = { box: g.here === 'side' ? 'dfSideRows' : g.here ? 'dfHere' : g.box, item: g.here && g.here !== 'side' ? '' : w.item };
+    S.aim = { box: g.here === 'side' ? 'dfSideRows' : g.here ? 'dfHere' : g.box, item: g.here && g.here !== 'side' ? '' : w.item, off: g.off };
     if (g.here) {
       document.dispatchEvent(new CustomEvent('dfw:here', { detail: { item: w.item, what: g.here } })); // dev-flow.js 打開那一項的那一塊
       land();
@@ -306,7 +311,9 @@
     }));
     d.box.appendChild(bar);
   });
-  for (const t of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(t, () => { S.aim = null; }, { passive: true });
+  for (const t of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(t, (ev) => { if (!ev.repeat) S.aim = null; }, { passive: true });
+  // 按住 Enter 不算第二次按:焦點換到下一顆,也不會一路按下去(afb95 83027e205 L1)
+  document.addEventListener('keydown', (ev) => { if (ev.repeat && ev.key === 'Enter' && ev.target.tagName !== 'TEXTAREA') { ev.preventDefault(); ev.stopPropagation(); } }, true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 
   for (const f of folds()) f.querySelector('.dffb').addEventListener('click', () => press(f.dataset.fold));

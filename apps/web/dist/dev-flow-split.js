@@ -170,7 +170,11 @@
     if (mine.length) {
       const names = mine.map((n) => { const x = items().find((y) => y.id === n.needs); return x ? String(x.name || '') : ''; });
       box.appendChild(el('span', 'dfempty', fill(W.needs, { list: names.join('、') })));
-      for (const n of mine) box.appendChild(btn(W.needs_off, () => send({ type: 'dev_flow_item_needs_set', item: it.id, needs: n.needs, active: false })));
+      for (const n of mine) {
+        const off = btn(W.needs_off, () => send({ type: 'dev_flow_item_needs_set', item: it.id, needs: n.needs, active: false }));
+        off.dataset.of = it.id; off.dataset.needs = n.needs; // 外框帶人到這一顆(3.3.5)
+        box.appendChild(off);
+      }
     }
     const sel = el('select', 'dfsel');
     sel.appendChild(el('option', '', W.needs_add)).value = '';
