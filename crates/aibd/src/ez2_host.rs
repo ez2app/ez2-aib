@@ -1820,8 +1820,20 @@ pub(crate) fn entry_read(
     site8: &aib_cloud::entryline::Code8,
     ask: &aib_cloud::entryline::EntryAsk,
 ) -> EntrySaid {
-    let line = aib_cloud::entryline::line(site8, ask).ok_or("invalid_request")?;
     let (ssh, _) = crate::test_host_web::programs()?;
+    entry_read_by(&ssh, data, row, endpoint, site8, ask)
+}
+
+/// The body of [`entry_read`] with the ssh program named (a test names its own).
+pub(crate) fn entry_read_by(
+    ssh: &Path,
+    data: &Path,
+    row: &Row,
+    endpoint: &Endpoint,
+    site8: &aib_cloud::entryline::Code8,
+    ask: &aib_cloud::entryline::EntryAsk,
+) -> EntrySaid {
+    let line = aib_cloud::entryline::line(site8, ask).ok_or("invalid_request")?;
     let trusted = data.join(crate::trusted_hosts::DIR);
     let known = trusted.join(KNOWN);
     std::fs::write(&known, format!("ez2host {}\n", endpoint.hostkey)).map_err(|_| "store")?;
@@ -1837,7 +1849,7 @@ pub(crate) fn entry_read(
     if !take_turn(&row.id, at) {
         return Err("ez2_too_fast");
     }
-    say(&ssh, &args, entry_cap(ask)).ok_or("ez2_timeout")
+    say(ssh, &args, entry_cap(ask)).ok_or("ez2_timeout")
 }
 
 /// [`gate_read`] for a command that takes bytes on stdin (the gate's `site-push-put <code> <sha256>

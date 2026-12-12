@@ -1068,10 +1068,14 @@ mod tests {
         std::fs::write(dir.join("site8.json"), "").unwrap();
         std::fs::write(dir.join("site9.json"), [0xff, 0xfe, b'{']).unwrap();
         let d = dir.to_str().unwrap();
-        let found = tenant_sites("t-aaa", None, d).unwrap();
+        let found = tenant_sites("t-aaa", None, d).expect("reason: unread_stops_everyone");
         let codes: Vec<&str> = found.sites.iter().map(|(c, _)| c.as_str()).collect();
-        assert_eq!(codes, ["site2", "site3"]);
-        assert_eq!(found.unread, ["site7.json", "site8.json", "site9.json"]);
+        assert_eq!(codes, ["site2", "site3"], "reason: readable_left_out");
+        assert_eq!(
+            found.unread,
+            ["site7.json", "site8.json", "site9.json"],
+            "reason: unread_not_counted"
+        );
         // every request that lists the folder goes on
         for line in ["sites", "usage"] {
             assert_eq!(answer_tenant("t-aaa", None, d, line, ALL), 0, "{line}");
@@ -1084,7 +1088,10 @@ mod tests {
         assert_eq!(answer_tenant("t-bbb", None, d, "sites", ALL), 0);
         // the answer says how many, never which
         let view = sites_view("t-aaa", &found.sites, found.unread.len()).to_string();
-        assert!(view.contains("\"unread\":3"), "{view}");
+        assert!(
+            view.contains("\"unread\":3"),
+            "reason: unread_not_told {view}"
+        );
         assert!(!view.contains("site7") && !view.contains("site9"), "{view}");
         // with nothing unread it still says so
         let none = sites_view("t-aaa", &found.sites, 0).to_string();
@@ -1120,9 +1127,17 @@ mod tests {
             3
         );
         // its own record only: it reads
-        assert_eq!(status_of_one_with("t-aaa", "site2", d, ALL, &mut o), 0);
+        assert_eq!(
+            status_of_one_with("t-aaa", "site2", d, ALL, &mut o),
+            0,
+            "reason: status_reads_whole_folder"
+        );
         // the record is asked whose it is again
-        assert_eq!(status_of_one_with("t-aaa", "site4", d, ALL, &mut o), 2);
+        assert_eq!(
+            status_of_one_with("t-aaa", "site4", d, ALL, &mut o),
+            2,
+            "reason: status_of_someone_elses"
+        );
         // its own record that does not read: could not, never someone else's answer
         std::fs::write(dir.join("site6.json"), "{").unwrap();
         assert_eq!(status_of_one_with("t-aaa", "site6", d, ALL, &mut o), 3);

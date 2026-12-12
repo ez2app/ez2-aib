@@ -440,28 +440,52 @@ pub struct Admin {
     pub name: String,
 }
 
+/// The administrators the host lists, and whether the site has more than that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub admins: Vec<Admin>,
+    pub more: bool,
+}
+
+impl Listed {
+    /// The name of `login` as listed. A login not in a list that was cut is `not_listed`: the
+    /// host did not say it is no administrator (aeb5c 12-12 L2).
+    fn name_of(self, login: &str) -> Result<String, &'static str> {
+        let no = if self.more { "not_listed" } else { "not_admin" };
+        let mut admins = self.admins.into_iter();
+        admins.find(|a| a.login == login).map(|a| a.name).ok_or(no)
+    }
+
+    /// What `site_login_admins` answers. The login used last is named only when listed.
+    fn answer(&self, last: Option<String>) -> Value {
+        let last = last.filter(|l| self.admins.iter().any(|a| &a.login == l));
+        json!({"admins": self.admins, "last": last, "more": self.more})
+    }
+}
+
 /// The host's list ([`crate::site_card_read::Read::Admins`]: each login's shape looked at, once
 /// each), the names as a window may show them. No e-mail and no user number is ever read.
-pub fn admins_of(read: crate::site_card_read::Read) -> Result<Vec<Admin>, &'static str> {
+pub fn admins_of(read: crate::site_card_read::Read) -> Result<Listed, &'static str> {
     use crate::site_card_read::Read;
-    let list = match read {
-        Read::Admins(list) => list,
+    let (list, more) = match read {
+        Read::Admins(list, more) => (list, more),
         Read::No { code, .. } => return Err(code),
         _ => return Err("site_op_unreadable"),
     };
     let shown = |n: &str| crate::owner_ok::object_shown(n).chars().take(200).collect();
-    Ok(list
+    let admins = list
         .into_iter()
         .map(|(login, name)| Admin {
             login,
             name: shown(&name),
         })
-        .collect())
+        .collect();
+    Ok(Listed { admins, more })
 }
 
 /// The site's administrators asked of the host now: `entry site <code> login-admins` on the owner
 /// card, the line both sides share ([`aib_cloud::entryline::line`]).
-async fn admins_now(st: &AppState, host_id: &str, code: &str) -> Result<Vec<Admin>, &'static str> {
+async fn admins_now(st: &AppState, host_id: &str, code: &str) -> Result<Listed, &'static str> {
     let site = aib_cloud::entryline::Code8::new(code).ok_or("site_op_bad_target")?;
     let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
     web::ask_entry_waiting(st, host_id.to_owned(), site, ask)
@@ -529,7 +553,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
 }
 
-/// `site_login_admins {host_id, site_code}` ⇒ `{admins, last}`.
+/// `site_login_admins {host_id, site_code}` ⇒ `{admins, last, more}`.
 pub async fn admins(st: AppState, body: Value) -> Response {
     let Ok(req) = serde_json::from_value::<SiteRaw>(body) else {
         return web::refuse("ez2_body");
@@ -539,9 +563,8 @@ pub async fn admins(st: AppState, body: Value) -> Response {
         Err(why) => return web::refuse(said(why)),
     };
     let last = Recent::load(&crate::registry::data_of(&st))
-        .last(&req.host_id, &req.site_code)
-        .filter(|l| list.iter().any(|a| &a.login == l));
-    Json(json!({"admins": list, "last": last})).into_response()
+        .last(&req.host_id, &req.site_code);
+    Json(list.answer(last)).into_response()
 }
 
 /// `site_login_recent {host_id, site_code}` ⇒ `{rows}`, newest first.
@@ -584,11 +607,7 @@ pub async fn open(st: AppState, body: Value, by: String) -> Response {
         Err(why) => return web::refuse(said(why)),
     };
     let name = match admins_now(&st, &req.host_id, &req.site_code).await {
-        Ok(l) => l
-            .into_iter()
-            .find(|a| a.login == req.login)
-            .map(|a| a.name)
-            .ok_or("not_admin"),
+        Ok(l) => l.name_of(&req.login),
         Err(why) => Err(why),
     };
     let name = match name {
@@ -1072,7 +1091,7 @@ mod tests {
         let read = crate::site_card_read::read(&ask, text.as_bytes(), Some(0));
         let list = read.and_then(admins_of).expect("reason: joined_admins");
         assert!(
-            list.iter().any(|a| a.login == login),
+            list.admins.iter().any(|a| a.login == login),
             "reason: joined_admins"
         );
         // 3. the plan, and the bytes the owner signs
@@ -1119,14 +1138,17 @@ mod tests {
         };
         assert_eq!(
             got,
-            Ok(vec![
-                row("ops", "Ops Person"),
-                row("Ops.Admin@shop-1", "管理員")
-            ]),
+            Ok(Listed {
+                admins: vec![
+                    row("ops", "Ops Person"),
+                    row("Ops.Admin@shop-1", "管理員")
+                ],
+                more: false
+            }),
             "reason: login_admins_fixture"
         );
         let hidden = read("admins ok count=1 cut=yes\nlogin ops a\u{202e}b\n", 0);
-        let name = admins_of(hidden.unwrap()).unwrap()[0].name.clone();
+        let name = admins_of(hidden.unwrap()).unwrap().admins[0].name.clone();
         assert!(!name.contains('\u{202e}'), "reason: login_name_hidden");
         assert_eq!(
             read("unavailable\n", 3).and_then(admins_of),
@@ -1165,6 +1187,45 @@ mod tests {
         let kept = crate::ez2_host::clean(b"login Mary@x.co\ndomain A@b.co\n");
         assert_eq!(kept[0], "login Mary@x.co", "reason: login_field_shape");
         assert_eq!(kept[1], "domain b.co");
+    }
+
+    /// aeb5c 12-12 L2: the host lists fifty and says there are more; that word reaches the page,
+    /// and a login it did not list is not called "no administrator".
+    #[test]
+    fn a_list_that_was_cut_says_so_and_calls_nobody_no_administrator() {
+        let listed = |cut: &str| {
+            let out = format!("admins ok count=1 cut={cut}\nlogin ops Ops\n");
+            let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+            crate::site_card_read::read(&ask, out.as_bytes(), Some(0))
+                .and_then(admins_of)
+                .expect("reason: login_more_read")
+        };
+        let last = |l: &str| Some(l.to_owned());
+        let ops = json!([{"login": "ops", "name": "Ops"}]);
+        assert_eq!(
+            listed("yes").answer(last("zoe")),
+            json!({"admins": ops, "last": null, "more": true}),
+            "reason: login_more_not_said"
+        );
+        assert_eq!(
+            listed("no").answer(last("ops")),
+            json!({"admins": ops, "last": "ops", "more": false}),
+            "reason: login_more_not_said"
+        );
+        for cut in ["yes", "no"] {
+            let name = listed(cut).name_of("ops");
+            assert_eq!(name.as_deref(), Ok("Ops"), "reason: login_listed_name");
+        }
+        assert_eq!(
+            listed("yes").name_of("zoe"),
+            Err("not_listed"),
+            "reason: login_cut_not_admin"
+        );
+        assert_eq!(
+            listed("no").name_of("zoe"),
+            Err("not_admin"),
+            "reason: login_whole_not_listed"
+        );
     }
 
     #[test]

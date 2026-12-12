@@ -58,8 +58,9 @@ pub enum Read {
         page_cache: String,
         cloudflare: String,
     },
-    /// The site's administrators (the login card): each login and its display name, [`steady`].
-    Admins(Vec<(String, String)>),
+    /// The site's administrators (the login card): each login and its display name, [`steady`];
+    /// and whether the site has more than the host lists (`cut=yes`).
+    Admins(Vec<(String, String)>, bool),
     /// The host's own no, read: a fixed code, the seconds to wait, a note.
     No {
         code: &'static str,
@@ -149,8 +150,10 @@ fn admins(out: &[u8], rc: i32) -> Result<Read, &'static str> {
     }
     let words = h.strip_prefix(el::ADMINS_OK).filter(|_| rc == 0);
     let words: Vec<&str> = words.ok_or(UNREAD)?.split(' ').collect();
-    let ["", n, "cut=yes" | "cut=no"] = words[..] else {
-        return Err(UNREAD);
+    let (n, more) = match words[..] {
+        ["", n, "cut=yes"] => (n, true),
+        ["", n, "cut=no"] => (n, false),
+        _ => return Err(UNREAD),
     };
     let n = n
         .strip_prefix("count=")
@@ -168,7 +171,7 @@ fn admins(out: &[u8], rc: i32) -> Result<Read, &'static str> {
         }
         list.push((login.to_owned(), name.to_owned()));
     }
-    Ok(Read::Admins(list))
+    Ok(Read::Admins(list, more))
 }
 
 /// `log ok lines=N cut=yes|no times=read|unread`, then exactly N lines, each ended by `\n` (an

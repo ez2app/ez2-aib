@@ -236,7 +236,11 @@ mod tests {
         assert!(logs(1, Span::Minutes(1)).is_some());
         assert!(logs(LOG_LINES_MAX, Span::Minutes(LOG_MINUTES_MAX)).is_some());
         assert_eq!(logs(0, Span::Minutes(60)), None);
-        assert_eq!(logs(LOG_LINES_MAX + 1, Span::Minutes(60)), None);
+        assert_eq!(
+            logs(LOG_LINES_MAX + 1, Span::Minutes(60)),
+            None,
+            "reason: log_lines_past_max"
+        );
         assert_eq!(logs(50, Span::Minutes(0)), None);
         assert_eq!(logs(50, Span::Minutes(LOG_MINUTES_MAX + 1)), None);
     }
@@ -265,7 +269,7 @@ mod tests {
             "0123456789abcdef\u{7}123456789abcdef",
             "0123456789abcdeg0123456789abcdef",
         ] {
-            assert_eq!(PushId::new(bad), None, "{bad:?}");
+            assert_eq!(PushId::new(bad), None, "reason: push_id_shape {bad:?}");
         }
     }
 

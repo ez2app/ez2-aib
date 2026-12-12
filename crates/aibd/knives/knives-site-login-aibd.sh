@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SL1–SL33 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
+# SL1–SL37 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
 # half of the login card. The token is 43 of 62 letters from bytes below 248 and the host gets the hash
 # of its text; a login is WordPress's shape; the window says the fixed words first; a body never carries
 # a hash; the last ten logins hold nothing else; the signed bytes are the host's v3 text and the key
@@ -77,3 +77,11 @@ kl crates/aibd/src/site_login.rs '        .then(|| format!("site-plan {ACTION} {
 kl crates/aibd/src/site_login.rs '    format!("site-apply {proof}")' '    format!("site-op-apply {proof}")' site_login::tests::one_click_is_said_and_heard_as_the_host_says_and_hears_it
 # SL33 a login with capitals is lost on the way back (red on joined_plan)
 kl crates/aibd/src/ez2_host.rs '                        || (named && c.is_ascii_uppercase())' '                        || (named && !login && c.is_ascii_uppercase())' site_login::tests::one_click_is_said_and_heard_as_the_host_says_and_hears_it
+# SL34 (aeb5c 12-12 L2) the host's "there are more" is dropped on reading (red on login_more_not_said)
+kl crates/aibd/src/site_card_read.rs '        ["", n, "cut=yes"] => (n, true),' '        ["", n, "cut=yes"] => (n, false),' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator
+# SL35 the page is not told there are more (red on login_more_not_said)
+kl crates/aibd/src/site_login.rs '"last": last, "more": self.more})' '"last": last, "more": false && self.more})' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator
+# SL36 a login not in a cut list is called no administrator (red on login_cut_not_admin)
+kl crates/aibd/src/site_login.rs '        let no = if self.more { "not_listed" } else { "not_admin" };' '        let no = if false && self.more { "not_listed" } else { "not_admin" };' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator
+# SL37 a login not in a whole list is only called not listed (red on login_whole_not_listed)
+kl crates/aibd/src/site_login.rs '        let no = if self.more { "not_listed" } else { "not_admin" };' '        let no = if true || self.more { "not_listed" } else { "not_admin" };' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator

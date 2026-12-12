@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LG1-LG22: the page half of the password-free sign-in card (SPEC-site-login-card r7): the link lives
+# LG1-LG26: the page half of the password-free sign-in card (SPEC-site-login-card r7): the link lives
 # only in a closure, is opened only on https at the site's own domain, kept at most 120 s, opened on
 # the click itself with noopener and dropped after one use, close, another admin or the SSH key card;
 # the admin used last is the default; old aibd keeps the grey button; a host that may not have its
-# half says so, with a small try-again (LG21-22). All turn
+# half says so, with a small try-again (LG21-22); a list that was cut says so (LG23-26). All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -56,3 +56,11 @@ k apps/web/dist/ws.js "  const lgE = (k) => (typeof fpSay === 'function' ? fpSay
 k apps/web/dist/ws.js "B.code, B.reason].includes('ez2_refused');" "B.code, B.reason].includes('ez2_refused_never');"
 # LG22 a host that may not have its half loses its small try-again button (red on login_host_not_ready)
 k apps/web/dist/ws.js "\${K.err && !K.ld ? \`<button type=\"button\" class=\"k sm2\" data-lg=\"retry\"" "\${K.err && !K.ld && !K.notYet ? \`<button type=\"button\" class=\"k sm2\" data-lg=\"retry\""
+# LG23 (aeb5c 12-12 L2) the page drops the host's "there are more" (red on login_more_not_shown)
+k apps/web/dist/ws.js "more: r.more === true };" "more: false && r.more === true };"
+# LG24 the line is shown for every site (red on login_more_always)
+k apps/web/dist/ws.js "more: r.more === true };" "more: true || r.more === true };"
+# LG25 an empty list that was cut reads as no administrator at all (red on login_more_empty)
+k apps/web/dist/ws.js "esc(lgW(G.more ? 'more' : 'empty'))" "esc(lgW('empty'))"
+# LG26 a login not in a cut list reads as no longer an administrator (red on login_not_listed_word)
+k apps/web/dist/ws.js "    for (const c of cs) if (c !== '_' && c !== 'finger'" "    if (cs.includes('not_listed')) return lgE('not_admin'); for (const c of cs) if (c !== '_' && c !== 'finger'"

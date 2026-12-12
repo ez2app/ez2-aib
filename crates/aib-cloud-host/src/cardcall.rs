@@ -1205,7 +1205,11 @@ pub(crate) mod tests {
         };
         let site = |ask| Some(Does::Site("xean46jw", ask));
         assert_eq!(read(&EntryAsk::Status), site(Ask::Status));
-        assert_eq!(read(&EntryAsk::CacheFlush), site(Ask::CacheFlush));
+        assert_eq!(
+            read(&EntryAsk::CacheFlush),
+            site(Ask::CacheFlush),
+            "reason: cache_line_not_read"
+        );
         assert_eq!(
             read(&EntryAsk::LoginAdmins),
             site(Ask::LoginAdmins),
@@ -1229,7 +1233,11 @@ pub(crate) mod tests {
                 lines: 50,
                 since: Since::Minutes(60),
             };
-            assert_eq!(read(&logs), site(want), "{source:?}");
+            assert_eq!(
+                read(&logs),
+                site(want),
+                "reason: logs_line_not_read {source:?}"
+            );
         }
         // the web server's file: its own word, its own source (afb95 r5 L1)
         let web = EntryAsk::Logs {

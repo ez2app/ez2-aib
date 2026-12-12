@@ -281,19 +281,31 @@ pub(crate) async fn ask_entry_waiting(
 ) -> Result<crate::site_card_read::Read, &'static str> {
     let data = crate::registry::data_of(st);
     tokio::task::spawn_blocking(move || {
-        let row = owner_row(&data, &host_id)?;
-        let e = endpoint_of(&data).ok_or("ez2_no_endpoint")?;
-        let op = crate::timers::SITE_APPLY_TURN_WAIT.begin(None);
-        waiting_turn(
-            || op.tick(),
-            || {
-                let (out, rc) = crate::ez2_host::entry_read(&data, &row, &e, &site, &ask)?;
-                crate::site_card_read::read(&ask, &out, rc)
-            },
-        )
+        let (ssh, _) = crate::test_host_web::programs()?;
+        entry_waiting_by(&ssh, &data, &host_id, &site, &ask)
     })
     .await
     .unwrap_or(Err("store"))
+}
+
+/// The body of [`ask_entry_waiting`] with the ssh program named (a test names its own).
+fn entry_waiting_by(
+    ssh: &std::path::Path,
+    data: &std::path::Path,
+    host_id: &str,
+    site: &aib_cloud::entryline::Code8,
+    ask: &aib_cloud::entryline::EntryAsk,
+) -> Result<crate::site_card_read::Read, &'static str> {
+    let row = owner_row(data, host_id)?;
+    let e = endpoint_of(data).ok_or("ez2_no_endpoint")?;
+    let op = crate::timers::SITE_APPLY_TURN_WAIT.begin(None);
+    waiting_turn(
+        || op.tick(),
+        || {
+            let (out, rc) = crate::ez2_host::entry_read_by(ssh, data, &row, &e, site, ask)?;
+            crate::site_card_read::read(ask, &out, rc)
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -719,6 +731,56 @@ pub async fn status(st: AppState, body: Value) -> Response {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// afb95 12-12 N1: the login card's question goes the whole way by the ssh program: the owner
+    /// card only, the line the host reads as ssh's last word, the host's own bytes read back; and
+    /// a second one in the same second waits for its turn. (Unix: the stand-in is a script.)
+    #[cfg(unix)]
+    #[test]
+    fn the_administrators_are_asked_for_by_ssh_on_the_owner_card() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join(crate::trusted_hosts::DIR)).unwrap();
+        let until = now_unix() + 3600;
+        let cards = [
+            ("h-n1-own", "shopco", "owner", until),
+            ("h-n1-sup", "shopco", "support", until),
+        ];
+        crate::ez2_host::test_cards(&data, &cards);
+        let asked = d.path().join("asked");
+        std::fs::write(
+            d.path().join("said"),
+            include_str!("../../aib-cloud-host/fixtures/site-ops/login-admins.txt"),
+        )
+        .unwrap();
+        let ssh = d.path().join("ssh");
+        let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nfor w; do :; done\nprintf '%s\n' \"$w\" >> \"$here/asked\"\ncat \"$here/said\"\n";
+        std::fs::write(&ssh, script).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let site = aib_cloud::entryline::Code8::new("xean46jw").unwrap();
+        let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+        let go = |id: &str| entry_waiting_by(&ssh, &data, id, &site, &ask);
+        assert_eq!(
+            go("h-n1-sup").err(),
+            Some("ez2_refused"),
+            "reason: entry_not_owner_card"
+        );
+        assert!(!asked.exists(), "reason: entry_not_owner_card");
+        for _ in 0..2 {
+            let got = go("h-n1-own").and_then(crate::site_login::admins_of);
+            let got = got.expect("reason: entry_not_read_back");
+            assert!(
+                got.admins.iter().any(|a| a.login == "ops"),
+                "reason: entry_not_read_back"
+            );
+        }
+        let said = std::fs::read_to_string(&asked).unwrap();
+        assert_eq!(
+            said, "entry site xean46jw login-admins\nentry site xean46jw login-admins\n",
+            "reason: entry_line_sent"
+        );
+    }
 
     /// f163c L1: an apply refused for its 1 s turn asks again after a wait (the plan is spent
     /// by then); other refusals are not retried, the retries stop, and so does the timer's end.

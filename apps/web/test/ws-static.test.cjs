@@ -9522,6 +9522,12 @@ let lgChecks = Promise.resolve();
       ok(/aria-checked="true" data-lg="sel" data-lglogin="ops"/.test(h) && !/data-lglogin="andy"[^>]*aria-checked="true"/.test(h) && !h.includes('bad login!'), 'reason: login_default_not_last');
       T.reply.site_login_admins = { admins: [{ login: 'andy', name: 'Andy' }], last: 'gone' }; const K = T.X.lgS('h1', 's1'); K.got = T.X.lgTake(T.reply.site_login_admins); K.sel = '';
       const h2 = T.X.lgHtml(T.h, T.s); ok(/aria-checked="true" data-lg="sel" data-lglogin="andy"/.test(h2) && h2.includes('上次用的 gone 已經不是管理員'), 'reason: login_default_not_last gone'); }
+    // 主機只列前 50 位(more):名單照列、多一句灰字;不是 more 就不說;名單空而 more 不說「沒有管理員」;清單外的人不說成「不是管理員」(aeb5c 12-12 L2)
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) { const T = mk({ lang: l }), X = T.X, K = X.lgS('h1', 's1'), say = '<div class="apn">' + X.LG_W[l].more + '</div>', a = [{ login: 'andy', name: 'Andy' }], show = (r) => { K.got = X.lgTake(r); return X.lgHtml(T.h, T.s); };
+      const h = show({ admins: a, last: null, more: true }); ok(X.LG_W[l].more.includes('50') && h.includes(say) && h.includes('data-lglogin="andy"') && h.includes('data-lg="get"'), 'reason: login_more_not_shown ' + l);
+      ok(!show({ admins: a, last: null, more: false }).includes(say) && !show({ admins: a, last: null }).includes(say), 'reason: login_more_always ' + l);
+      const e = show({ admins: [], last: null, more: true }); ok(e.includes(say) && !e.includes(X.LG_W[l].empty), 'reason: login_more_empty ' + l);
+      ok(X.lgErr({ code: 'not_listed' }) === X.LG_E[l].not_listed && X.LG_E[l].not_listed !== X.LG_E[l].not_admin && X.LG_E[l].not_listed !== X.LG_E[l]._, 'reason: login_not_listed_word ' + l); }
     // 等指紋時寫核對碼;送出的只有主機、站碼、帳號
     { const T = mk({ gate: true }); T.X.lgClick(T.btn('panel')); await tick(); await tick(); T.X.lgClick(T.btn('get')); await tick();
       const h = T.X.lgHtml(T.h, T.s); ok(h.includes('核對碼 AB12:和指紋窗裡的一樣才按') && /data-lg="get"[^>]*disabled/.test(h), 'reason: login_code_not_shown');
