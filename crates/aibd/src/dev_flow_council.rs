@@ -342,18 +342,11 @@ pub trait World: Send + Sync {
     fn version(&self, brand: &str) -> Option<String>;
     /// The table of measured outside brands.
     fn measured(&self) -> &[ExternalOk];
-    /// Whether `seat`, with no hands, could be called for `council` now: in no turn, and waited
-    /// on by no other council (18992 2.5 M1: its turn's reply is taken as its answer, so the
-    /// turn must be the note's own).
-    fn free(&self, seat: &str, council: &str) -> bool;
-    /// `seat`'s next turn's reply is `part` of `council`; false: not [`Self::free`], not taken.
-    fn take(&self, seat: &str, council: &str, part: Part) -> bool;
 }
 
 /// aibd's: the seats database, and the empty table.
 pub struct AibdWorld {
     pub store: Arc<Store>,
-    pub sessions: Arc<crate::sessions::Sessions>,
 }
 
 impl World for AibdWorld {
@@ -377,14 +370,6 @@ impl World for AibdWorld {
 
     fn measured(&self) -> &[ExternalOk] {
         EXTERNAL_OK
-    }
-
-    fn free(&self, seat: &str, council: &str) -> bool {
-        !self.sessions.in_turn(seat) && free_in(&waiting(), seat, council)
-    }
-
-    fn take(&self, seat: &str, council: &str, part: Part) -> bool {
-        wait_if_free(seat, council, part, || self.sessions.in_turn(seat))
     }
 }
 
@@ -1306,11 +1291,14 @@ fn after_write(cx: &Cx<'_>, rows: &CouncilRows, w: &CouncilWrite) {
     for m in &w.marks {
         let k = m.kind.as_str();
         if [CN_TIMED_OUT, CN_NOT_SENT].contains(&k) {
-            stop_waiting(&m.member);
+            stop_waiting(id, &m.member, Part::Member);
             remove_dir(&outside_dir(&cx.folder, id, &m.member));
         } else if k == CN_SUMMARIZER_CALLED {
             call_summarizer(cx, rows);
         } else if [CN_TOO_FEW, CN_SUMMARIZER_FAILED].contains(&k) {
+            if let Some(s) = settings_of(rows) {
+                stop_waiting(id, &s.summarizer, Part::Summarizer);
+            }
             event(cx.store, COUNCIL_STOPPED, rows, None, &at);
             wait_for_you(cx, item, Some(id), k);
         } else if [CN_YOU_OK, CN_YOU_BACK].contains(&k) {
@@ -1331,7 +1319,11 @@ fn after_write(cx: &Cx<'_>, rows: &CouncilRows, w: &CouncilWrite) {
 
 // ---- calling the seats (§2): ids only, or the words for a seat with no hands ----
 
-fn call_key(council: &str, member: &str, what: &str) -> String {
+fn call_key(council: &str, member: &str, part: Part) -> String {
+    let what = match part {
+        Part::Member => "ask",
+        Part::Summarizer => "sum",
+    };
     format!("{CALL_KEY_PREFIX}{council}:{member}:{what}")
 }
 
@@ -1399,13 +1391,9 @@ fn call_members(cx: &Cx<'_>, rows: &CouncilRows, s: &Settings) {
         if m.kind != MEMBER_SEAT {
             continue; // an outside member waits for the person's send (§3)
         }
-        let key = call_key(id, &m.member, "ask");
+        let key = call_key(id, &m.member, Part::Member);
         if seat_no_hands(cx.world, &m.member) {
-            if !cx.world.take(&m.member, id, Part::Member) {
-                // busy since the opening's check: not asked; its deadline marks it
-                tracing::warn!(council = id, "dev-flow: a council's member is busy, not asked");
-                continue;
-            }
+            wait_for(&m.member, id, Part::Member);
             cx.call
                 .note(&m.member, &member_words(id, &question, s.max_words), &key);
         } else {
@@ -1419,14 +1407,10 @@ fn call_summarizer(cx: &Cx<'_>, rows: &CouncilRows) {
         return;
     };
     let id = rows.council.id.as_str();
-    let key = call_key(id, &s.summarizer, "sum");
+    let key = call_key(id, &s.summarizer, Part::Summarizer);
     if seat_no_hands(cx.world, &s.summarizer) {
         let question = question_text(&cx.db, rows, &s).unwrap_or_default();
-        if !cx.world.take(&s.summarizer, id, Part::Summarizer) {
-            // in another turn now: that turn's reply is not a summary; 等你
-            summary_failed(cx, id, "seat_busy");
-            return;
-        }
+        wait_for(&s.summarizer, id, Part::Summarizer);
         let words = summarizer_words(id, &question, rows);
         cx.call.note(&s.summarizer, &words, &key);
     } else {
@@ -1484,18 +1468,6 @@ pub(crate) fn open_council(
             "summarizer_is_author",
             "the summarizer writes this item now; choose another",
         ));
-    }
-    // 18992 2.5 M1: a seat with no hands answers by its next turn's reply; busy, the reply of
-    // the turn it is in (or another council's) would be taken for it
-    let asked = s.members.iter().filter_map(|m| m.seat.as_ref());
-    let asked = asked.filter(|m| !authors.contains(m));
-    for seat in asked.chain([&s.summarizer]) {
-        if seat_no_hands(cx.world, seat) && !cx.world.free(seat, "") {
-            return Err(conflict(
-                "seat_busy",
-                "a seat asked is in a turn, or another council waits for it; try again later",
-            ));
-        }
     }
     let id = crate::sessions::new_id(COUNCIL_PREFIX).map_err(|_| not_finished())?;
     let at = cx.at();
@@ -1671,7 +1643,7 @@ fn answer_act(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     if let Some(first) = crate::dev_flow_queue::answered_before(&cx.db, &key)? {
         return first;
     }
-    stop_waiting(seat);
+    stop_waiting(&b.council, seat, Part::Member);
     let rows = take_answer(cx, &b.council, seat, &b.text)?;
     crate::dev_flow_queue::keep(&cx.db, key, json!({ "council": rows.council.id }))
 }
@@ -1867,7 +1839,7 @@ fn conclude_act(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         changes: b.changes,
         not_changed: b.not_changed,
     };
-    stop_waiting(seat);
+    stop_waiting(&b.council, seat, Part::Summarizer);
     let rows = take_conclusion(cx, &b.council, seat, c)?;
     let s = settings_of(&rows).ok_or_else(not_finished)?;
     let v = json!({ "council": rows.council.id, "state": state_of(&rows, &s) });
@@ -2533,10 +2505,16 @@ pub enum Part {
     Summarizer,
 }
 
+/// A seat waited on, by its note's key ([`call_key`]): its answer is the turn its note begins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Heard {
+    seat: String,
     council: String,
     part: Part,
+    /// Its note was written to the seat between turns ([`written`]): the turn under way is its
+    /// answer. Until then nothing the seat says is (18992 2.5 M1: a seat in another turn, not
+    /// running, or with older letters before this one).
+    began: bool,
     said: String,
     over: bool,
 }
@@ -2551,40 +2529,58 @@ fn waiting() -> std::sync::MutexGuard<'static, HashMap<String, Heard>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// No other council waits on `seat`.
-fn free_in(waited: &HashMap<String, Heard>, seat: &str, council: &str) -> bool {
-    waited.get(seat).is_none_or(|h| h.council == council)
-}
-
-/// `seat`'s next turn is `council`'s from here on, unless it is in a turn now or another council
-/// waits on it (decided under the one lock its turn's end takes).
-fn wait_if_free(
-    seat: &str,
-    council: &str,
-    part: Part,
-    in_turn: impl FnOnce() -> bool,
-) -> bool {
+fn wait_for(seat: &str, council: &str, part: Part) {
     let mut g = waiting();
-    if in_turn() || !free_in(&g, seat, council) {
-        return false;
-    }
     let h = Heard {
+        seat: seat.to_owned(),
         council: council.to_owned(),
         part,
+        began: false,
         said: String::new(),
         over: false,
     };
-    g.insert(seat.to_owned(), h);
+    g.insert(call_key(council, seat, part), h);
     WAITERS.store(g.len(), Ordering::Relaxed);
-    true
 }
 
-fn stop_waiting(seat: &str) -> Option<Heard> {
+/// `council` no longer waits on `seat` for `part`; what another council waits for stays.
+fn stop_waiting(council: &str, seat: &str, part: Part) {
+    if WAITERS.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    let mut g = waiting();
+    g.remove(&call_key(council, seat, part));
+    WAITERS.store(g.len(), Ordering::Relaxed);
+}
+
+/// Whether the note sent under `send_key` is one whose turn is taken as the answer
+/// ([`crate::seat_send::redeliver`] writes it between turns only, with nothing after it).
+pub fn waits_on(send_key: &str) -> bool {
+    WAITERS.load(Ordering::Relaxed) != 0 && waiting().contains_key(send_key)
+}
+
+/// The note sent under `send_key` was written to its seat between turns: the turn it begins is
+/// the answer.
+pub fn written(send_key: &str) {
+    if WAITERS.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    if let Some(h) = waiting().get_mut(send_key) {
+        h.began = true;
+    }
+}
+
+/// The wait whose turn `seat` is in, taken out: that turn is over.
+fn turn_of(seat: &str) -> Option<Heard> {
     if WAITERS.load(Ordering::Relaxed) == 0 {
         return None;
     }
     let mut g = waiting();
-    let h = g.remove(seat);
+    let key = g
+        .iter()
+        .find(|(_, h)| h.began && h.seat == seat)
+        .map(|(k, _)| k.clone())?;
+    let h = g.remove(&key);
     WAITERS.store(g.len(), Ordering::Relaxed);
     h
 }
@@ -2608,7 +2604,7 @@ pub fn heard(seat: &str, line: &[u8], cut: bool) {
         return;
     }
     let mut g = waiting();
-    let Some(h) = g.get_mut(seat) else {
+    let Some(h) = g.values_mut().find(|h| h.began && h.seat == seat) else {
         return;
     };
     if cut {
@@ -2633,7 +2629,7 @@ pub fn heard(seat: &str, line: &[u8], cut: bool) {
 /// A waited seat's turn ended: its reply is the turn's result, or its words on the way. Never
 /// blocks (the file is written on a thread of its own).
 pub fn turn_ended(seat: &str, line: &[u8], cut: bool) {
-    let Some(h) = stop_waiting(seat) else {
+    let Some(h) = turn_of(seat) else {
         return;
     };
     let v: Value = if cut {
@@ -2657,9 +2653,10 @@ pub fn turn_ended(seat: &str, line: &[u8], cut: bool) {
     took(seat, h, got);
 }
 
-/// A waited seat stopped or did not start before its turn ended.
+/// A waited seat stopped in its answer's turn. Its note not written yet, it waits on: the note
+/// goes at the seat's next start, or the deadline marks it.
 pub fn failed(seat: &str, code: &'static str) {
-    if let Some(h) = stop_waiting(seat) {
+    if let Some(h) = turn_of(seat) {
         took(seat, h, Err(code));
     }
 }
@@ -2717,7 +2714,6 @@ fn run_with<T>(
     let db = gate(plugin_on(), opened())?;
     let world = AibdWorld {
         store: st.store.clone(),
-        sessions: st.sessions.clone(),
     };
     let call = crate::dev_flow_steps::AibdCall { st: st.clone(), rt };
     let home = crate::plugins_page::home_now();
@@ -3076,8 +3072,6 @@ mod tests {
     struct Seats {
         seats: HashMap<String, SeatNow>,
         table: &'static [ExternalOk],
-        /// The seats in a turn now.
-        busy: Mutex<BTreeSet<String>>,
     }
 
     impl World for Seats {
@@ -3094,14 +3088,6 @@ mod tests {
 
         fn measured(&self) -> &[ExternalOk] {
             self.table
-        }
-
-        fn free(&self, seat: &str, _council: &str) -> bool {
-            !self.busy.lock().expect("busy").contains(seat)
-        }
-
-        fn take(&self, seat: &str, council: &str, _part: Part) -> bool {
-            self.free(seat, council)
         }
     }
 
@@ -3291,11 +3277,7 @@ mod tests {
         Here {
             db,
             store,
-            world: Seats {
-                seats,
-                table,
-                busy: Mutex::default(),
-            },
+            world: Seats { seats, table },
             notes: Notes::default(),
             win: Win {
                 says: Mutex::new(Says::Pending),
@@ -4091,64 +4073,69 @@ mod tests {
         assert_eq!(check_conclusion(&rows, &c), Err("verdict"));
     }
 
-    // DCN-22 (18992 2.5 M1) a seat with no hands in a turn now: the council is not opened; busy
-    // when its summary is due, it is not called and the council waits for the person.
+    // DCN-22 (18992 2.5 M1) the answer is the turn the note begins: what the seat says before its
+    // note is written (a person's words, an older letter, its start) is never taken
     #[test]
-    fn a_busy_seat_with_no_hands_is_not_called() {
-        let h = here();
-        let now_busy = |on: bool| {
-            let mut b = h.world.busy.lock().expect("busy");
-            if on {
-                b.insert("seat_sum".to_owned());
-            } else {
-                b.clear();
-            }
-        };
-        now_busy(true);
-        let s = settings(&["seat_a", "seat_b"], "seat_sum");
-        let got = open_council(&h.cx(T0), BY, ITEM, None, s.clone());
-        assert_eq!(
-            refusal(got),
-            (StatusCode::CONFLICT, "seat_busy"),
-            "reason: busy_seat_asked"
-        );
-        now_busy(false);
-        let id = h.open(s).council.id;
-        now_busy(true);
-        for m in ["seat_a", "seat_b"] {
-            take_answer(&h.cx(T0 + 1), &id, m, "可以").expect("answer");
-        }
-        let rows = h.rows(&id);
-        assert!(
-            rows.mark("", CN_SUMMARIZER_FAILED).is_some(),
-            "reason: busy_summarizer_called"
-        );
-        assert!(h.notes.to("seat_sum").is_empty());
-        assert!(h
-            .open_waits()
-            .iter()
-            .any(|w| w["why"] == CN_SUMMARIZER_FAILED));
+    fn only_the_turn_of_the_note_is_the_answer() {
+        let (seat, council) = ("seat_dcn22", "dfcn_dcn22");
+        let key = call_key(council, seat, Part::Member);
+        let line = json!({ "type": "assistant",
+            "message": { "content": [{ "type": "text", "text": "可以" }] } });
+        let line = line.to_string();
+        wait_for(seat, council, Part::Member);
+        assert!(waits_on(&key));
+        heard(seat, line.as_bytes(), false);
+        assert!(turn_of(seat).is_none(), "reason: another_turn_taken");
+        written(&key);
+        heard(seat, line.as_bytes(), false);
+        let h = turn_of(seat).expect("reason: its_turn_not_taken");
+        assert_eq!((h.council.as_str(), h.said.as_str()), (council, "可以"));
+        assert!(!waits_on(&key) && turn_of(seat).is_none());
     }
 
-    // DCN-23 (18992 2.5 M1) the one list of waited seats: not in a turn, not another council's;
-    // a turn's end gives the seat back.
+    // DCN-23 (18992 2.5 M1 L1 L2) two councils ask one seat: each takes its own note's turn, and
+    // one that runs out of time leaves the other's wait
     #[test]
-    fn a_seat_is_waited_on_by_one_council_and_for_its_next_turn() {
-        let (seat, member) = ("seat_dcn23", Part::Member);
+    fn two_councils_on_one_seat_do_not_mix() {
+        let (seat, a, b) = ("seat_dcn23", "dfcn_dcn23a", "dfcn_dcn23b");
+        wait_for(seat, a, Part::Member);
+        wait_for(seat, b, Part::Member);
+        written(&call_key(b, seat, Part::Member));
+        let h = turn_of(seat).expect("b's turn");
+        assert_eq!(h.council, b, "reason: the_other_councils_turn");
+        wait_for(seat, b, Part::Member);
+        stop_waiting(a, seat, Part::Member);
         assert!(
-            !wait_if_free(seat, "dfcn_1", member, || true),
-            "reason: the_turn_it_is_in"
+            waits_on(&call_key(b, seat, Part::Member)),
+            "reason: the_others_wait_dropped"
         );
-        assert!(stop_waiting(seat).is_none());
-        assert!(wait_if_free(seat, "dfcn_1", member, || false));
+        stop_waiting(b, seat, Part::Member);
+    }
+
+    // DCN-25 (18992 2.5 M1) where a note is written: the answer's turn begins only when it was
+    // written between turns and in time; a queued one goes alone (the source's order: a seat's
+    // pipe is not stood in for here)
+    #[test]
+    fn a_councils_note_is_written_alone_and_between_turns() {
+        let src = include_str!("seat_send.rs");
+        let of = |from: &str| {
+            let f = &src[src.find(from).expect("fn")..];
+            &f[..f.find("\n}\n").expect("end")]
+        };
+        let send = of("async fn voice_send(");
         assert!(
-            !wait_if_free(seat, "dfcn_2", member, || false),
-            "reason: two_councils_one_turn"
+            send.contains("if !w.late {\n                crate::dev_flow_council::written(send_key);"),
+            "reason: sent_note_not_said"
         );
-        let h = stop_waiting(seat).expect("waited on");
-        assert_eq!(h.council, "dfcn_1");
-        assert!(wait_if_free(seat, "dfcn_2", member, || false));
-        assert!(stop_waiting(seat).is_some());
+        let again = of("pub async fn redeliver(");
+        assert!(
+            again.contains("if alone {\n                s.write_input_between_turns(&t, &line)"),
+            "reason: queued_note_in_a_turn"
+        );
+        assert!(
+            again.contains("if alone {\n                    return;"),
+            "reason: another_letter_in_its_turn"
+        );
     }
 
     // DCN-24 (18992 L2, R13) a kick while the thread decides to end is looked at first

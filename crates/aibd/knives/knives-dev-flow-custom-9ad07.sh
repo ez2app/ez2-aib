@@ -87,9 +87,9 @@ kc '            return no(Why::FlowUnread, None, None);' \
    '            return Gate::Free;' \
    a_classless_act_never_opens_the_file
 # DCU18 (DCU-16, afb95 r3 L2) a push let through is answered by the gate, never reaching the window
-kc $'        Ok(Gate::Free | Gate::Through(_)) => None,\n        Ok(Gate::Refused(r)) => Some(refusal_response(&r)),' \
-   $'        Ok(Gate::Free) => None,\n        Ok(Gate::Through(_)) => Some(StatusCode::OK.into_response()),\n        Ok(Gate::Refused(r)) => Some(refusal_response(&r)),' \
-   the_gate_sits_where_a_seat_posts
+kc '        Gate::Free | Gate::Through(_) => None,' \
+   $'        Gate::Free => None,\n        Gate::Through(_) => Some(StatusCode::OK.into_response()),' \
+   a_dry_run_keeps_the_act_and_hands_it_to_no_other_gate
 # DCU19 (DCU-13, afb95 r3 L3) a seat at the 問你 proposes a cell
 kc '    if at_a_guard(db, seat).map_err(read_failed)? {' \
    '    if at_a_guard(db, seat).map_err(read_failed)? && seat.is_empty() {' \

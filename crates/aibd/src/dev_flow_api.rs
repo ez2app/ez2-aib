@@ -3766,11 +3766,33 @@ fn change_json(c: &aib_core::graph::Change) -> Value {
     }
 }
 
+/// The most versions `GET …/changes` reads at once.
+const CHANGES_MAX: i64 = 50;
+
 /// FLOW 2.6.3 (做法 r2 §3; 18992 r1 N1, r2 N2): each version of rulebook `id`, who made it and
 /// when, and what it changed from the one before (version 1: from nothing). Where cells are drawn
-/// is not a change; a cell's words are named by their part, never sent.
-fn rulebook_changes_answer(on: bool, opened: Opened, id: &str) -> Said {
+/// is not a change; a cell's words are named by their part, never sent. At most `limit` versions
+/// at a time (aeb5c 2.6 L4): the newest, or those before version `before`.
+fn rulebook_changes_answer(
+    on: bool,
+    opened: Opened,
+    id: &str,
+    q: &HashMap<String, String>,
+) -> Said {
     let db = gate(on, opened)?;
+    crate::dev_flow_graph::query_ok(q, &["limit", "before"])?;
+    let number = |k: &str, range: std::ops::RangeInclusive<i64>| match q.get(k) {
+        None => Ok(None),
+        Some(n) => match n.parse::<i64>() {
+            Ok(n) if range.contains(&n) => Ok(Some(n)),
+            _ => Err(bad(
+                "invalid_request",
+                "limit is 1 to 50, before a version from 2",
+            )),
+        },
+    };
+    let limit = number("limit", 1..=CHANGES_MAX)?.unwrap_or(CHANGES_MAX);
+    let below = number("before", 2..=i64::MAX)?;
     let Some(latest) = db.rulebook_version(id, None).map_err(read_failed)? else {
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
@@ -3778,15 +3800,22 @@ fn rulebook_changes_answer(on: bool, opened: Opened, id: &str) -> Said {
             "no such rulebook",
         ));
     };
+    let last = below.map_or(latest.version, |b| latest.version.min(b - 1));
+    let from = (last - limit + 1).max(1);
     let mut before: Vec<Viewed> = Vec::new();
     let mut list = Vec::new();
-    for n in 1..=latest.version {
+    // the one before the first is read only to be compared with
+    for n in (from - 1).max(1)..=last {
         let Some(v) = db.rulebook_version(id, Some(n)).map_err(read_failed)? else {
             return Err(unreadable("rulebook_versions"));
         };
         let Some(now) = cell_views(&v.cells_json) else {
             return Err(unreadable("cells_json"));
         };
+        if n < from {
+            before = now;
+            continue;
+        }
         let changes: Vec<Value> = diff(&views(&before), &views(&now))
             .iter()
             .map(change_json)
@@ -3807,10 +3836,9 @@ pub async fn rulebook_changes(
     UrlPath(id): UrlPath<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(r) = crate::dev_flow_graph::query_ok(&q, &[]) {
-        return said(Err(r));
-    }
-    read_off(id, rulebook_changes_answer).await
+    let read = move || rulebook_changes_answer(plugin_on(), opened(), &id, &q);
+    let got = tokio::task::spawn_blocking(read).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
 }
 
 /// `GET /api/v1/dev-flow/items/{id}/cells/{key}/prompt`: the words a task reads at a cell now,
@@ -8279,6 +8307,44 @@ mod tests {
         assert_eq!(h.versions_kept(), 2);
     }
 
+    // DDY-5 (aeb5c 2.6 L4) the changes are read a page at a time; a page's first version is still
+    // compared with the one before it; another key is refused
+    #[test]
+    fn the_changes_are_read_a_page_at_a_time() {
+        let h = here();
+        let first = h.cells();
+        ok(h.page(&rb_edit(1, &code_changed(first.clone()), "k1")));
+        ok(h.page(&rb_edit(2, &first, "k2")));
+        let read = |q: &[(&str, &str)]| {
+            let q: HashMap<String, String> = q
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            rulebook_changes_answer(true, Ok(h.db.clone()), GENERAL, &q)
+        };
+        let one = json!([{ "change": "changed", "cell": CODE_CELL, "parts": ["todo"] }]);
+        for (q, version) in [
+            (&[("limit", "1")][..], 3),
+            (&[("limit", "1"), ("before", "3")][..], 2),
+        ] {
+            let v = ok(read(q));
+            let versions = v["versions"].as_array().cloned().expect("versions");
+            assert_eq!(versions.len(), 1, "reason: not_one_page");
+            assert_eq!(versions[0]["version"], version);
+            assert_eq!(
+                versions[0]["changes"], one,
+                "reason: not_compared_with_the_one_before"
+            );
+        }
+        assert_eq!(
+            ok(read(&[("before", "2")]))["versions"][0]["version"],
+            json!(1)
+        );
+        for q in [("limit", "0"), ("limit", "51"), ("before", "1"), ("page", "1")] {
+            assert_eq!(code(&read(&[q])).0, StatusCode::BAD_REQUEST, "{q:?}");
+        }
+    }
+
     /// DDY-4 (FLOW 2.6.3 §3): each version says what it changed from the one before; a todo
     /// changed is one change naming its part, never its words; version 1 adds every cell; an
     /// unknown rulebook is 404
@@ -8287,7 +8353,8 @@ mod tests {
         let h = here();
         let before = h.cells();
         ok(h.page(&rb_edit(1, &code_changed(before.clone()), "k1")));
-        let v = ok(rulebook_changes_answer(true, Ok(h.db.clone()), GENERAL));
+        let all = HashMap::new();
+        let v = ok(rulebook_changes_answer(true, Ok(h.db.clone()), GENERAL, &all));
         let versions = v["versions"].as_array().cloned().expect("versions");
         assert_eq!(versions.len(), 2, "reason: a_version_missing");
         let first = versions[0]["changes"].as_array().cloned().expect("changes");
@@ -8300,7 +8367,7 @@ mod tests {
             "reason: changes_wrong"
         );
         assert!(!v.to_string().contains(NEW_LINE), "reason: words_sent");
-        let none = rulebook_changes_answer(true, Ok(h.db.clone()), "no_such");
+        let none = rulebook_changes_answer(true, Ok(h.db.clone()), "no_such", &all);
         assert_eq!(code(&none), (StatusCode::NOT_FOUND, "not_found".to_owned()));
     }
 
@@ -8921,11 +8988,9 @@ mod tests {
         assert!(h.shown().is_empty(), "reason: window_asked");
     }
 
-    /// aeb5c int6 L1: a 補審 asked for while a rollback holds every step is not lost: it is walked
-    /// once the rollback ended (what `dev_flow_rollback` does after its end).
-    #[test]
-    fn a_backfill_asked_during_a_rollback_is_walked_after_it() {
-        let h = here();
+    /// A 補審 asked for while a rollback held every step, the rollback ended and nothing walked
+    /// yet: the task it is for.
+    fn held_backfill(h: &Here) -> String {
         let (_, t) = h.minor("Fruit", &[A, C]);
         h.quiet_book(&h.project(), GENERAL);
         let mut cells = h.cells();
@@ -8964,11 +9029,68 @@ mod tests {
             at: AT.to_owned(),
         };
         assert!(h.db.end_rollback(end).expect("end"));
-        h.steps.walk_all_pending();
+        t[0].clone()
+    }
+
+    /// aeb5c int6 L1: a 補審 asked for while a rollback holds every step is not lost: it is walked
+    /// once the rollback ended (`dev_flow_rollback` `after_end`). int7 M1: with the plugin off no
+    /// task moves and no seat is called.
+    #[test]
+    fn a_backfill_asked_during_a_rollback_is_walked_after_it() {
+        let h = here();
+        let task = held_backfill(&h);
+        let called = h.notes.to(REVIEW_KEY_PREFIX).len();
+        crate::dev_flow_rollback::walk_if(false, Some(&h.steps));
         assert_eq!(
-            h.cell(&t[0]).as_deref(),
+            h.cell(&task).as_deref(),
+            Some(LOOKBACK),
+            "reason: moved_with_the_plugin_off"
+        );
+        assert_eq!(
+            h.notes.to(REVIEW_KEY_PREFIX).len(),
+            called,
+            "reason: called_with_the_plugin_off"
+        );
+        crate::dev_flow_rollback::walk_if(true, Some(&h.steps));
+        assert_eq!(
+            h.cell(&task).as_deref(),
             Some(REVIEW),
             "reason: backfill_never_walked"
+        );
+    }
+
+    /// aeb5c int7 M1: the 補審 left waiting while the plugin was off (or aibd stopped) is walked
+    /// when the plugin is switched on or aibd starts with it on (`made_again`, behind both
+    /// gates), once; building the machine at start walks nothing by itself.
+    #[test]
+    fn a_backfill_left_waiting_is_walked_when_the_plugin_is_on() {
+        let h = here();
+        let task = held_backfill(&h);
+        let steps = h.machine(None);
+        assert_eq!(
+            h.cell(&task).as_deref(),
+            Some(LOOKBACK),
+            "precondition: waiting"
+        );
+        steps.made_again();
+        assert_eq!(
+            h.cell(&task).as_deref(),
+            Some(REVIEW),
+            "reason: backfill_never_walked"
+        );
+        let called = h.notes.to(REVIEW_KEY_PREFIX).len();
+        steps.made_again();
+        assert_eq!(
+            h.notes.to(REVIEW_KEY_PREFIX).len(),
+            called,
+            "reason: called_twice"
+        );
+        let src = include_str!("dev_flow_steps.rs");
+        let at = &src[src.find("pub fn start(").expect("start")..];
+        let at = &at[..at.find("\n}\n").expect("end")];
+        assert!(
+            !at.contains("walk_"),
+            "reason: start_walks_without_the_switch"
         );
     }
 

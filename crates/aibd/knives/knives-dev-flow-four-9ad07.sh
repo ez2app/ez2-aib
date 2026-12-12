@@ -16,6 +16,8 @@ kq() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_four.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_four::tests::; }
 kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_rollback::tests::; }
+kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kz() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_four::tests::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
@@ -297,6 +299,22 @@ kq $'            tracing::warn!(wait = %v.wait.id, "dev-flow: a step held at the
 kr '                "100755" => "100755",' \
    '                "100755" => "100644",' \
    the_index_says_the_mode_where_the_disk_does_not
+# DFF61 (DFF-R27, afb95 int7 L2) the start reads the list again and ends a rollback just asked for
+kr '    for r in left {' \
+   '    for r in left.into_iter().chain(self::left(db)) {' \
+   a_rollback_asked_after_the_start_is_not_ended
+# DFF62 (aeb5c int7 L1) what waited for the lock is not looked at after the rollback's end
+kr '    (cx.after_end)();' \
+   '    let _ = cx.after_end;' \
+   a_run_that_stopped_used_its_yes
+# DFF63 (aeb5c int7 L1) nor after the start ended one a stop left
+kr '    after();' \
+   '    let _ = after;' \
+   a_run_cut_short_is_ended_as_the_folder_is
+# DFF64 (aeb5c int7 M1) with the plugin off the 補審 are walked and the reviewers called
+kb '    if let (true, Some(s)) = (on, steps) {' \
+   '    if let (_, Some(s)) = (on, steps) {' \
+   a_backfill_asked_during_a_rollback_is_walked_after_it
 
 # DFF0 the control: a change to a comment only must leave every test of the four green (R18)
 python3 -I - crates/aibd/src/dev_flow_four.rs <<'PY'

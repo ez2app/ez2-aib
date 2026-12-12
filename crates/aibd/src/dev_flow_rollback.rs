@@ -358,7 +358,7 @@ fn rel_ok(rel: &str) -> bool {
     let p = Path::new(rel);
     !rel.is_empty()
         && p.components().all(|c| matches!(c, Component::Normal(_)))
-        && (!cfg!(windows) || rel.split('/').all(crate::winhold::name_ok))
+        && (!cfg!(windows) || rel.split('/').all(aib_sys::winhold::name_ok))
 }
 
 /// Each folder above `rel` is a real folder, not a link (nothing is read through a link).
@@ -920,6 +920,8 @@ pub(crate) struct RbCx<'a> {
     pub(crate) state: PathBuf,
     /// A test's way in just before R is applied.
     pub(crate) before_apply: &'a dyn Fn(),
+    /// What is done once the rollback's end is written and its lock gone ([`walk_backfills`]).
+    pub(crate) after_end: &'a dyn Fn(),
 }
 
 impl RbCx<'_> {
@@ -1414,14 +1416,20 @@ pub(crate) fn rollback_answer(
         },
     };
     let (status, v) = end_with(cx, &db, &t.item, &row, &out);
-    walk_backfills();
+    (cx.after_end)();
     keep(&db, key, status, v)
 }
 
 /// aeb5c int6 L1: a 補審 asked for while the lock held every step had nothing to walk it; the
 /// ones still to walk are looked at once the lock is gone.
-fn walk_backfills() {
-    if let Some(s) = crate::dev_flow_steps::steps() {
+pub fn walk_backfills() {
+    walk_if(plugin_on(), crate::dev_flow_steps::steps().as_deref());
+}
+
+/// [`walk_backfills`]; the plugin off: no task is moved and no seat called (aeb5c int7 M1), the
+/// 補審 waits for the switch (`Steps::made_again`).
+pub(crate) fn walk_if(on: bool, steps: Option<&crate::dev_flow_steps::Steps>) {
+    if let (true, Some(s)) = (on, steps) {
         s.walk_all_pending();
     }
 }
@@ -1582,17 +1590,26 @@ fn left_by(base: &Path, hooks: &Path, r: &RollbackRow) -> (Option<String>, Optio
     (kept("snapshot"), made)
 }
 
-/// At start: a rollback with no end is ended (its lock goes with it): `done` when it had been
-/// applied, else `interrupted` (see the module text).
-pub fn start(db: &FlowDb, store: &Store, hooks: &Path) {
-    let unended = match db.rollbacks_unended() {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!(error = %e, "dev-flow: the rollbacks not read at start");
-            return;
-        }
-    };
-    for r in unended {
+/// The rollbacks a stop left with no end, read before any page or seat may ask for one (afb95
+/// int7 L2): one asked after this is running, not left.
+pub fn left(db: &FlowDb) -> Vec<RollbackRow> {
+    db.rollbacks_unended().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "dev-flow: the rollbacks not read at start");
+        Vec::new()
+    })
+}
+
+/// At start: each rollback of [`left`] is ended (its lock goes with it): `done` when it had been
+/// applied, else `interrupted` (see the module text). No other is touched. `after`: once all are
+/// ended ([`walk_backfills`]).
+pub fn start(
+    db: &FlowDb,
+    store: &Store,
+    hooks: &Path,
+    left: Vec<RollbackRow>,
+    after: &dyn Fn(),
+) {
+    for r in left {
         let writer = accepted_of(db, &r.item).ok().flatten().map(|(_, w)| w);
         let (snapshot, made) = writer
             .and_then(|w| author_repo(store, &w))
@@ -1618,7 +1635,7 @@ pub fn start(db: &FlowDb, store: &Store, hooks: &Path) {
             Err(e) => tracing::warn!(error = %e, "dev-flow: an interrupted rollback not ended"),
         }
     }
-    walk_backfills();
+    after();
 }
 
 // ---- routing ----
@@ -1692,6 +1709,7 @@ async fn with_cx(st: &AppState, f: impl FnOnce(&RbCx<'_>) -> Said + Send + 'stat
             hooks,
             state,
             before_apply: &|| {},
+            after_end: &walk_backfills,
         };
         f(&cx)
     })
@@ -2387,6 +2405,8 @@ mod tests {
         /// C: the author's head.
         c: String,
         n: Cell<usize>,
+        /// How many times what waited for the lock was looked at with no rollback running.
+        free: Cell<usize>,
     }
 
     fn a_key(k: &str) -> ReqKey {
@@ -2529,10 +2549,17 @@ mod tests {
             stops: Stops::default(),
             c,
             n: Cell::new(0),
+            free: Cell::new(0),
         })
     }
 
     impl Flow {
+        fn freed(&self) {
+            let running = self.db.rollback_running(PROJECT).expect("read");
+            assert!(running.is_none(), "reason: looked_at_while_locked");
+            self.free.set(self.free.get() + 1);
+        }
+
         fn send_with(&self, body: &Value, before: &dyn Fn()) -> (StatusCode, Value) {
             let n = self.n.get() + 1;
             self.n.set(n);
@@ -2545,6 +2572,7 @@ mod tests {
                 hooks: self.repo.hooks.clone(),
                 state: self.repo.state.clone(),
                 before_apply: before,
+                after_end: &|| self.freed(),
             };
             let fresh = Fresh {
                 id: format!("dfj_{n}"),
@@ -2732,6 +2760,8 @@ mod tests {
             (StatusCode::CONFLICT, Some(Halt::Busy(Vec::new()).code()))
         );
         assert_eq!(f.begun(), 1);
+        // aeb5c int7 L1: the 補審 that waited for the lock are looked at once it is gone
+        assert_eq!(f.free.get(), 1, "reason: backfills_not_looked_at");
         f.stops.busy.set(false);
         let mut again = with.clone();
         again["idem_key"] = json!("k2");
@@ -2742,6 +2772,7 @@ mod tests {
         let anew = f.asked(&f.read_list("k3"));
         let (status, v) = f.send(&anew);
         assert_eq!(status, StatusCode::OK, "reason: cannot_try_again {v}");
+        assert_eq!(f.free.get(), 2, "reason: backfills_not_looked_at");
     }
 
     // DFF-R24 (aeb5c 6.2 L1) aibd cut after the folder was rolled back: its start says it is
@@ -2779,7 +2810,9 @@ mod tests {
             };
             let out = f.repo.run(&l, 1, &in_the_way);
             assert_eq!(out.halt.is_none(), applied, "precondition: applied");
-            start(&f.db, &f.store, &f.repo.hooks);
+            let cut = left(&f.db);
+            start(&f.db, &f.store, &f.repo.hooks, cut, &|| f.freed());
+            assert_eq!(f.free.get(), 1, "reason: backfills_not_looked_at");
             let end = f.db.rollback_end_by_id("dfj_cut:end").expect("read");
             let end = end.expect("reason: no_end");
             let (want, made) = if applied {
@@ -2792,6 +2825,37 @@ mod tests {
             assert_eq!(end.snapshot, out.snapshot, "reason: snapshot_not_named");
             assert!(f.db.rollback_running(PROJECT).expect("read").is_none());
         }
+    }
+
+    // DFF-R27 (afb95 int7 L2) aibd's start ends only what a stop left: a rollback asked for after
+    // that list was read is running, and keeps its lock
+    #[test]
+    fn a_rollback_asked_after_the_start_is_not_ended() {
+        let Some(f) = flow() else {
+            return;
+        };
+        let of_before = left(&f.db);
+        assert!(of_before.is_empty());
+        let row = NewRollback {
+            id: "dfj_new".to_owned(),
+            project: PROJECT.to_owned(),
+            item: ITEM.to_owned(),
+            undo_of: None,
+            b: "b".to_owned(),
+            h: "h".to_owned(),
+            c: "c".to_owned(),
+            list_sha256: "0".repeat(64),
+            who: "page:00".to_owned(),
+            at: AT.to_owned(),
+            nth: None,
+        };
+        let begun = f.db.begin_rollback(row).expect("write");
+        assert!(begun.is_ok(), "precondition: begun");
+        start(&f.db, &f.store, &f.repo.hooks, of_before, &|| {});
+        assert!(
+            f.db.rollback_running(PROJECT).expect("read").is_some(),
+            "reason: a_running_one_ended"
+        );
     }
 
     // DFF-R25 (aeb5c 6.2 L3) a task accepted whose work is not in the author's head is not

@@ -15,7 +15,7 @@
 //!   `openat(O_NOFOLLOW | O_DIRECTORY)` and `unlinkat`: a link is deleted as a link, never
 //!   followed; a folder on another device is left; at most [`MAX_DEPTH`] levels and
 //!   [`MAX_SEEN`] entries; each level's folder closed once done. `remove_dir_all` is not used.
-//! - **Windows** (afb95 r1 L1): the same, by handle ([`crate::winhold`]): each folder on the way
+//! - **Windows** (afb95 r1 L1): the same, by handle ([`aib_sys::winhold`]): each folder on the way
 //!   is held so it can not be swapped, its volume and id checked on that handle, each entry
 //!   asked where it really is and deleted by its own handle; a reparse point (a junction, a
 //!   mount point, a link) is deleted as itself, never followed. Not run on a person's Windows
@@ -291,11 +291,11 @@ mod at {
 }
 
 /// Windows: each folder on the way held, each entry deleted by its own handle; no link followed
-/// ([`crate::winhold`]).
+/// ([`aib_sys::winhold`]).
 #[cfg(windows)]
 mod at {
     use super::{Changed, Tally, MAX_DEPTH, MAX_SEEN};
-    use crate::winhold::{plain_dir, Held, REMOVE};
+    use aib_sys::winhold::{plain_dir, Held, REMOVE};
     use std::ffi::OsStr;
     use std::io::ErrorKind;
     use std::path::Path;

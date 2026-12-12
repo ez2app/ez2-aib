@@ -8997,8 +8997,18 @@ const shortcutChecks = (async () => {
     cx.GET[U + '/changes'].versions = Array.from({ length: 12 }, (_, i) => ({ version: i + 1, by: BY, at: 'T', changes: [] }));
     await cx.loadCh();
     ok(R().kids.length === 10 && !cx.$('dfChMore').hidden && cx.$('dfChMore').textContent === fill(W.ch_more, { n: 2 }) && row(0).includes(W.ch_same), 'reason: changes_not_cut ' + R().kids.length);
-    cx.chMore();
+    await cx.chMore();
     ok(R().kids.length === 12 && cx.$('dfChMore').hidden, 'reason: changes_more_shows_nothing');
+    // AIB 一次只給一頁:讀過的舊版留著;沒讀過的按了才讀,接在前面
+    const full = cx.GET[U + '/changes'].versions, older = U + '/changes?before=3';
+    cx.GET[U + '/changes'].versions = full.slice(2); cx.GET[older] = { rulebook: 'rb_1', versions: full.slice(0, 2) };
+    await cx.loadCh();
+    ok(R().kids.length === 12, 'reason: changes_older_dropped ' + R().kids.length);
+    cx.CH.list = null; cx.CH.shown = 10; cx.gets = [];
+    await cx.loadCh();
+    ok(R().kids.length === 10 && !cx.$('dfChMore').hidden && cx.$('dfChMore').textContent === fill(W.ch_more, { n: 2 }), 'reason: changes_older_not_offered');
+    await cx.chMore();
+    ok(cx.gets[cx.gets.length - 1] === 'GET ' + older && R().kids.length === 12 && cx.$('dfChMore').hidden, 'reason: changes_older_not_read ' + cx.gets.join());
     // 藏起來不讀;換看別的規章:舊的清掉;讀不到說讀不到
     cx.document.hidden = true; cx.gets = []; await cx.loadCh();
     ok(!cx.gets.length, 'reason: changes_read_while_hidden');

@@ -96,6 +96,10 @@ ka $'    if let Wrote::New(row) = &w {\n        journal_new(&db, cx.store, FlowT
 kd '            self.walk_pending(&minor);' \
    '            let _ = &minor;' \
    a_backfill_asked_during_a_rollback_is_walked_after_it
+# DRO16c (aeb5c int7 M1) the switch on, or a start with it on, leaves the waiting 補審 there
+kd $'        self.walk_all_pending();\n    }\n\n    /// 18992 31t r1 L1: every' \
+   $'    }\n\n    /// 18992 31t r1 L1: every' \
+   a_backfill_left_waiting_is_walked_when_the_plugin_is_on
 # DRO17 (§1) a project names no rulebook
 ka '    if is_project && b.rulebook.is_none() {' \
    '    if false && is_project && b.rulebook.is_none() {' \

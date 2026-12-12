@@ -1079,6 +1079,11 @@ async fn voice_send(
         tokio::task::spawn_blocking(move || sessions.write_input_between_turns(&t, &line)).await;
     let state = match written {
         Ok(Ok(w)) => {
+            // FLOW 2.5: the turn this note begins is the answer (a late one may come after
+            // another text)
+            if !w.late {
+                crate::dev_flow_council::written(send_key);
+            }
             let how = if w.late {
                 Settled::Pending(&w.session_id)
             } else {
@@ -1245,8 +1250,22 @@ pub async fn redeliver(st: AppState, seat: String) {
             continue;
         };
         let (s, t) = (st.sessions.clone(), seat.clone());
-        match tokio::task::spawn_blocking(move || s.write_input(&t, &line)).await {
+        // FLOW 2.5: a note whose turn is taken as the answer begins a turn of its own: between
+        // turns only, and what waits after it goes at that turn's end
+        let flow_key = r.idem_key.as_deref().filter(|_| by_flow(&r));
+        let alone = flow_key.is_some_and(crate::dev_flow_council::waits_on);
+        let write = move || {
+            if alone {
+                s.write_input_between_turns(&t, &line)
+            } else {
+                s.write_input(&t, &line)
+            }
+        };
+        match tokio::task::spawn_blocking(write).await {
             Ok(Ok(w)) => {
+                if let (true, false, Some(k)) = (alone, w.late, flow_key) {
+                    crate::dev_flow_council::written(k);
+                }
                 // G13: this seat's turn came from that post; its answer goes back there
                 // (a late one is written at the end of another turn: that turn's answer is not
                 // its answer)
@@ -1270,6 +1289,9 @@ pub async fn redeliver(st: AppState, seat: String) {
                         "session_id": w.session_id, "late": w.late}),
                 )
                 .await;
+                if alone {
+                    return;
+                }
             }
             _ => return,
         }

@@ -837,14 +837,22 @@ pub async fn flow_tool_gate(
         tokio::task::spawn_blocking(move || gate_with(opened, &store, &seat, &act, ALLOW, at))
             .await;
     match got {
-        Ok(Gate::Free | Gate::Through(_)) => None,
-        Ok(Gate::Refused(r)) => Some(refusal_response(&r)),
-        Ok(Gate::Dry(t)) => Some(dry_response(&t, &named)),
+        Ok(g) => gate_answer(&g, &named),
         Err(_) => Some(refusal_response(&Refusal {
             why: Why::FlowUnread,
             item: None,
             cell: None,
         })),
+    }
+}
+
+/// What the gate answers the act with; `None`: it goes on to the gates after this one. A dry
+/// run's act never does (2.6.2).
+fn gate_answer(g: &Gate, act: &str) -> Option<Response> {
+    match g {
+        Gate::Free | Gate::Through(_) => None,
+        Gate::Refused(r) => Some(refusal_response(r)),
+        Gate::Dry(t) => Some(dry_response(t, act)),
     }
 }
 
@@ -2096,18 +2104,16 @@ mod tests {
         let rows = h.db.dry_records_of(&flow_run(ITEM)).expect("rows");
         assert_eq!(rows.len(), 1, "reason: dry_not_kept");
         assert_eq!(rows[0].action, "site_push");
-        let Gate::Dry(t) = &g else {
-            panic!("reason: not_dry");
-        };
-        let r = dry_response(t, "site_push");
+        // aeb5c 2.6 L5: the answer ends the act here; the same act in a real run goes on
+        let r = gate_answer(&g, "site_push").expect("reason: dry_handed_on");
         assert_eq!(r.status(), StatusCode::OK);
-        let src = include_str!("dev_flow_custom.rs");
-        let (code, _) = src.split_once("\n#[cfg(test)]").expect("tests");
-        let f = &code[code.find("pub async fn flow_tool_gate(").expect("fn")..];
-        let f = &f[..f.find("\n}\n").expect("end")];
+        let h = here_run(&["push", "outbound"], Some(RunMode::Real));
+        at_cell(&h);
+        let g = gate_with(opened_db(&h), &h.store, WRITER, "site_push", TEST_PUSH, 0);
+        assert_eq!(why(&g), "through");
         assert!(
-            f.contains("Ok(Gate::Dry(t)) => Some(dry_response(&t, &named)),"),
-            "reason: dry_handed_on"
+            gate_answer(&g, "site_push").is_none(),
+            "reason: real_held"
         );
     }
 
@@ -2379,7 +2385,7 @@ mod tests {
         let f = &code[code.find("pub async fn flow_tool_gate(").expect("fn")..];
         let f = &f[..f.find("\n}\n").expect("end")];
         assert!(
-            f.contains("Ok(Gate::Free | Gate::Through(_)) => None,"),
+            f.contains("Ok(g) => gate_answer(&g, &named),"),
             "reason: gate_answers"
         );
     }

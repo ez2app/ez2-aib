@@ -6,7 +6,7 @@
 //!   (`FILE_FLAG_OPEN_REPARSE_POINT`, so a junction or a link is seen as itself and refused).
 //!   While it is held nobody can rename it, delete it, or put another in its place.
 //! - **Checked by handle**: an empty folder can still be made a junction in place, so whatever is
-//!   opened under a held folder is asked where it really is ([`aib_sys::fileid::final_path`]): its
+//!   opened under a held folder is asked where it really is ([`crate::fileid::final_path`]): its
 //!   parent must be the held folder, else it is refused. It is then deleted or renamed by that
 //!   same handle, never by its path: what was looked at is what goes.
 
@@ -21,15 +21,27 @@ pub fn name_ok(s: &str) -> bool {
             .any(|c| c < ' ' || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'))
 }
 
+/// Whether the last step of where a file really is (UTF-16) is the name it was opened by: the
+/// same, or the same but for the case of ASCII letters. An 8.3 short name (`GIT~1` for `.git`)
+/// opens the long name's file and is not (afb95 int7 L1, 18992 int7 N1).
+pub fn same_name(real: &[u16], asked: &[u16]) -> bool {
+    let low = |c: &u16| match u8::try_from(*c) {
+        Ok(b) => u16::from(b.to_ascii_lowercase()),
+        Err(_) => *c,
+    };
+    real.len() == asked.len() && real.iter().zip(asked).all(|(a, b)| low(a) == low(b))
+}
+
 #[cfg(windows)]
 pub use held::{plain_dir, plain_file, Held, READ, REMOVE};
 
 #[cfg(windows)]
 mod held {
-    use aib_sys::fileid;
+    use crate::fileid;
     use std::ffi::{OsStr, OsString};
     use std::fs::{File, Metadata, OpenOptions};
     use std::io;
+    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use std::path::{Path, PathBuf};
 
@@ -101,23 +113,29 @@ mod held {
         pub fn down(&self, name: &OsStr) -> io::Result<Held> {
             let path = self.path.join(name);
             let (f, m) = open(&path, HOLD, STAYS)?;
-            self.is_parent_of(&f)?;
+            self.holds(&f, name)?;
             Held::of(f, &m, path)
         }
 
         /// `name` in this folder as itself (a link is the link), open with `access`.
         pub fn entry(&self, name: &OsStr, access: u32) -> io::Result<(File, Metadata)> {
             let (f, m) = open(&self.path.join(name), access, SHARED)?;
-            self.is_parent_of(&f)?;
+            self.holds(&f, name)?;
             Ok((f, m))
         }
 
-        /// The open file really is right under this folder, else `moved_elsewhere`.
-        fn is_parent_of(&self, f: &File) -> io::Result<()> {
+        /// The open file really is `name` right under this folder, else `moved_elsewhere` or
+        /// `another_name`.
+        fn holds(&self, f: &File, name: &OsStr) -> io::Result<()> {
             let at = fileid::final_path(f)?;
             let cut = at.iter().rposition(|c| *c == BACKSLASH).unwrap_or(0);
             if at.get(..cut) == Some(self.real.as_slice()) {
-                Ok(())
+                let asked: Vec<u16> = name.encode_wide().collect();
+                if super::same_name(at.get(cut + 1..).unwrap_or_default(), &asked) {
+                    Ok(())
+                } else {
+                    Err(io::Error::other("another_name"))
+                }
             } else {
                 Err(io::Error::other("moved_elsewhere"))
             }
@@ -136,7 +154,8 @@ mod held {
 
         /// `f`, open in `from` as `name`, becomes `to_name` in this folder: never over another
         /// (`AlreadyExists`), never across disks (`CrossesDevices`). When it did not land right
-        /// under this folder it is given its old name back and the move is refused.
+        /// under this folder it is given its old name back and the move is refused; when even that
+        /// fails the error says so (the caller keeps the record).
         pub fn take(
             &self,
             f: &File,
@@ -145,13 +164,13 @@ mod held {
             to_name: &OsStr,
         ) -> io::Result<()> {
             fileid::rename_open(f, &self.path.join(to_name))?;
-            let landed = self.is_parent_of(f);
-            if landed.is_err() {
-                if let Err(e) = fileid::rename_open(f, &from.path.join(name)) {
-                    tracing::warn!(error = %e, "dev-flow: a file moved to the wrong folder could not be given its name back");
-                }
+            let Err(why) = self.holds(f, to_name) else {
+                return Ok(());
+            };
+            match fileid::rename_open(f, &from.path.join(name)) {
+                Ok(()) => Err(why),
+                Err(e) => Err(io::Error::other(format!("{why}; not_put_back: {e}"))),
             }
-            landed
         }
     }
 }
@@ -173,23 +192,41 @@ mod tests {
         }
     }
 
+    /// WH7: a file opened by its short name is not the file asked for; a letter's case is.
+    #[test]
+    fn a_short_name_is_not_the_files_own() {
+        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        for (real, asked) in [("target", "Target"), ("字.txt", "字.TXT")] {
+            assert!(same_name(&w(real), &w(asked)), "reason: refused {asked}");
+        }
+        for (real, asked) in [(".git", "GIT~1"), ("target", "targe"), ("ä", "Ä"), ("a", "")] {
+            assert!(!same_name(&w(real), &w(asked)), "reason: taken {asked}");
+        }
+    }
+
     /// WH2: a held folder can not be renamed or deleted, a junction is not held, and what is
     /// opened through a junction is refused.
     #[cfg(windows)]
     #[test]
     fn a_held_folder_stays_and_a_junction_is_refused() {
         use std::ffi::OsStr;
-        let d = tempfile::tempdir().expect("tempdir");
-        let root = d.path().canonicalize().expect("real");
+        let d = std::env::temp_dir().join(format!("aib-sys-winhold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir(&d).expect("tmp");
+        let root = d.canonicalize().expect("real");
         let (a, out) = (root.join("a"), root.join("out"));
         std::fs::create_dir_all(a.join("in")).expect("a");
         std::fs::create_dir(&out).expect("out");
         std::fs::write(out.join("f"), b"f").expect("f");
-        aib_sys::winlink::junction(&a.join("ln"), &out).expect("junction");
+        crate::winlink::junction(&a.join("ln"), &out).expect("junction");
         let held = Held::root(&a).expect("held");
         assert!(
             std::fs::rename(&a, root.join("b")).is_err(),
             "reason: renamed_while_held"
+        );
+        assert!(
+            std::fs::rename(&root, root.with_extension("gone")).is_err(),
+            "reason: parent_renamed_while_held"
         );
         assert!(
             held.down(OsStr::new("ln")).is_err(),
@@ -200,14 +237,23 @@ mod tests {
             "reason: through_a_junction"
         );
         assert!(held.down(OsStr::new("in")).is_ok());
+        // where the disk makes 8.3 names, one opens the long name's folder and is refused
+        std::fs::create_dir(a.join("a-long-name")).expect("long");
+        if a.join("A-LONG~1").exists() {
+            assert!(
+                held.down(OsStr::new("A-LONG~1")).is_err(),
+                "reason: short_name_held"
+            );
+        }
         let (f, m) = held
             .entry(OsStr::new("ln"), REMOVE)
             .expect("the link itself");
         assert!(!plain_dir(&m) && !plain_file(&m));
-        aib_sys::fileid::remove_now(&f).expect("the link goes");
+        crate::fileid::remove_now(&f).expect("the link goes");
         drop(f);
         assert!(out.join("f").exists(), "reason: deleted_through_a_junction");
         drop(held);
         std::fs::rename(&a, root.join("b")).expect("free again");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

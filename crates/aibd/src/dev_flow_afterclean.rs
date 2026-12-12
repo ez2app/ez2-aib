@@ -33,7 +33,7 @@
 //! - **Where the moves are** (aeb5c N2): 做法 §4 put them in aib-sys; they are the `at` module
 //!   here, as 3.4's are in `dev_flow_clean`, because aib-sys has no nix and would have to
 //!   make the same calls by hand.
-//! - **Windows**: the same, by handle ([`crate::winhold`]): each folder on the way held, a
+//! - **Windows**: the same, by handle ([`aib_sys::winhold`]): each folder on the way held, a
 //!   reparse point refused on it, the file renamed or deleted by the handle that was looked at.
 //!   Not run on a person's Windows machine yet: the answers there say [`NOT_YET_WINDOWS`] (R19).
 
@@ -655,7 +655,7 @@ fn way_said(p: &str) -> String {
 /// A path the AI names, under its copy: relative (or the copy's own absolute path before it),
 /// no `.`, `..` or empty part, no `\`, not in `.git`; no part on the way a link (not followed).
 /// On Windows `\` is a separator and the copy's own path may be said with `\\?\` or without;
-/// a part must name itself only ([`crate::winhold::name_ok`]). `None` when it is outside.
+/// a part must name itself only ([`aib_sys::winhold::name_ok`]). `None` when it is outside.
 pub fn path_in(tree: &Path, p: &str) -> Option<String> {
     let (t, p) = if cfg!(windows) {
         (way_said(&tree.to_string_lossy()), way_said(p))
@@ -675,7 +675,7 @@ pub fn path_in(tree: &Path, p: &str) -> Option<String> {
         .iter()
         .any(|x| x.is_empty() || *x == "." || *x == "..")
         || parts[0].eq_ignore_ascii_case(".git")
-        || (cfg!(windows) && !parts.iter().all(|x| crate::winhold::name_ok(x)))
+        || (cfg!(windows) && !parts.iter().all(|x| aib_sys::winhold::name_ok(x)))
     {
         return None;
     }
@@ -1350,11 +1350,11 @@ mod at {
 }
 
 /// Windows: every folder on the way held, every file moved or removed by its own handle
-/// ([`crate::winhold`]); the same rules and the same words as the unix way.
+/// ([`aib_sys::winhold`]); the same rules and the same words as the unix way.
 #[cfg(windows)]
 mod at {
     use super::{FsWhy, NAME_TRIES, WHY_GONE, WHY_LINK_ABOVE, WHY_MOVE_FAILED, WHY_OTHER_DISK};
-    use crate::winhold::{name_ok, plain_dir, plain_file, Held, READ, REMOVE};
+    use aib_sys::winhold::{name_ok, plain_dir, plain_file, Held, READ, REMOVE};
     use std::ffi::OsStr;
     use std::fs::File;
     use std::io::{Error, ErrorKind, Read};
@@ -1449,11 +1449,11 @@ mod at {
         let name = step(item)?;
         let made = trash.join(name);
         std::fs::create_dir(&made).map_err(|_| WHY_MOVE_FAILED)?;
-        let moved = match bin.down(name) {
-            Ok(into) => into.take(&f, dir, last, OsStr::new("moved")),
-            Err(e) => Err(e),
-        };
-        if let Err(e) = moved {
+        // held until the record is written beside it (afb95 int7 N1)
+        let into = bin.down(name).map_err(|_| WHY_MOVE_FAILED)?;
+        if let Err(e) = into.take(&f, dir, last, OsStr::new("moved")) {
+            tracing::warn!(error = %e, "dev-flow: a file not moved to the trash");
+            drop(into);
             let _ = std::fs::remove_dir(&made);
             return Err(match e.kind() {
                 ErrorKind::CrossesDevices => WHY_OTHER_DISK,
@@ -1462,6 +1462,7 @@ mod at {
         }
         // the record is aibd's own, in aibd's own trash folder
         let _ = std::fs::write(made.join("item.json"), format!("{record}\n"));
+        drop(into);
         Ok((size, sha))
     }
 
@@ -1507,7 +1508,10 @@ mod at {
                 Err(e) => match e.kind() {
                     ErrorKind::AlreadyExists => continue,
                     ErrorKind::CrossesDevices => return Err(WHY_OTHER_DISK),
-                    _ => return Err(WHY_MOVE_FAILED),
+                    _ => {
+                        tracing::warn!(error = %e, "dev-flow: a file not put back");
+                        return Err(WHY_MOVE_FAILED);
+                    }
                 },
             }
         }

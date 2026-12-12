@@ -50,8 +50,8 @@ kc '        None => Ok(no(Why::ModeUnread, Some(item), Some(key))),' \
    '        None => { let _ = no(Why::ModeUnread, Some(item), Some(key)); Ok(Gate::Through(t)) }' \
    a_run_with_no_mode_is_refused_not_taken_as_real
 # DDY6 (DDY-1, r2 M1) flow_tool_gate lets a dry act on
-kc '        Ok(Gate::Dry(t)) => Some(dry_response(&t, &named)),' \
-   '        Ok(Gate::Dry(_)) => { let _ = (&named, dry_response); None }' \
+kc '        Gate::Dry(t) => Some(dry_response(t, act)),' \
+   '        Gate::Dry(_) => { let _ = (act, dry_response); None }' \
    a_dry_run_keeps_the_act_and_hands_it_to_no_other_gate
 # DDY7 (DDY-1, §2) a dry act is answered but not kept
 kc '            if !keep_dry(&db, act, t) {' \
@@ -78,6 +78,14 @@ ka '        let parts = ["kind", "todo", "rules", "settings", "exits"]' \
    '        let parts = ["kind", "rules", "settings", "exits"]' \
    each_version_says_what_it_changed_by_part
 
+# DDY19 (DDY-5, aeb5c 2.6 L4) a page's first version is compared with nothing
+ka $'            before = now;\n            continue;' \
+   $'            drop(now);\n            continue;' \
+   the_changes_are_read_a_page_at_a_time
+# DDY20 (DDY-5, aeb5c 2.6 L4) every version is read at each call
+ka '    let from = (last - limit + 1).max(1);' \
+   '    let from = (last - limit + 1).min(1);' \
+   the_changes_are_read_a_page_at_a_time
 # DDY18 (DDY-2b, 18992 r1 L1) a frozen table's line is another
 ks $'    todo: &["ui.devflow.rule.review_person.todo1"],' \
    $'    todo: &["ui.devflow.rule.review_person.todo2"],' \
@@ -100,6 +108,10 @@ kp '{ CH.sideBad = true; drawCh(); }' \
 # DDY17 (15l changes_code_shown, R23) the page's own code is shown as who changed it
 kp "const chBy = (by) => W[by === 'aib' ?" \
    "const chBy = (by) => /^page:/.test(by) ? by : W[by === 'aib' ?"
+
+# DDY21 (15l changes_older_dropped) the older versions read are dropped with each read
+kp 'CH.list = got && old.length && old[old.length - 1].version === got[0].version - 1 ? old.concat(got) : got;' \
+   'CH.list = got;'
 
 # DDY0 the control: a change to a comment only must leave every flow test green (R18)
 python3 -I - crates/aib-store/src/flow/dry.rs <<'PY'

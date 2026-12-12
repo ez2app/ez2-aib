@@ -238,10 +238,7 @@ pub fn start(st: crate::api::AppState) {
     if let Some(r) = crate::dev_flow_resource::resource() {
         r.set_mover(Arc::clone(&s) as Arc<dyn Mover>);
     }
-    // a 補審 asked for while a rollback a stop cut short held the lock (aeb5c int6 L1)
-    let walk = Arc::clone(&s);
     let _ = STEPS.set(s);
-    walk.walk_all_pending();
 }
 
 /// The plugin switched on (`plugins_page::set`, after the spans' own switch; 18992 31t r1 L3):
@@ -1729,8 +1726,10 @@ impl Steps {
     }
 
     /// What a start, or the plugin switched on, makes again (R11: each send key once, so nobody
-    /// gets one twice): the calls to review a stop lost (7.1.2 6.6) and the 不對 notes that
-    /// reached no writer (18992 31t r1 L1). Each failure is logged.
+    /// gets one twice): the calls to review a stop lost (7.1.2 6.6), the 不對 notes that reached
+    /// no writer (18992 31t r1 L1), and the 補審 asked for while a rollback held the lock (aeb5c
+    /// int6 L1). Both ways in look at the plugin first: off, no seat is called (aeb5c int7 M1).
+    /// Each failure is logged.
     pub fn made_again(&self) {
         if let Err(e) = self.call_again() {
             tracing::warn!(error = %e, "dev-flow: reviewers not called again");
@@ -1738,6 +1737,7 @@ impl Steps {
         if let Err(e) = self.tell_again() {
             tracing::warn!(error = %e, "dev-flow: the 不對 notes not sent again");
         }
+        self.walk_all_pending();
     }
 
     /// 18992 31t r1 L1: every task's 不對 note [`Steps::back_note`] finds is sent now (aibd

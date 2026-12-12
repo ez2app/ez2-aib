@@ -12,6 +12,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 # literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function
 kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_council.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_council::tests::; }
+kn() { python3 -I scripts/knife.py crates/aibd/src/seat_send.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_council::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
@@ -181,22 +183,22 @@ kc $'    let _one = sending()\n        .lock()\n        .unwrap_or_else(std::syn
    $'    drop(\n        sending()\n            .lock()\n            .unwrap_or_else(std::sync::PoisonError::into_inner),\n    );' \
    two_sends_at_one_time_open_once
 
-# DCN40 (DCN-22, 18992 2.5 M1) a busy seat with no hands is asked all the same
-kc '        if seat_no_hands(cx.world, seat) && !cx.world.free(seat, "") {' \
-   '        if seat.is_empty() && !cx.world.free(seat, "") {' \
-   a_busy_seat_with_no_hands_is_not_called
-# DCN41 (DCN-22, 18992 2.5 M1) a summarizer in another turn is called all the same
-kc '        if !cx.world.take(&s.summarizer, id, Part::Summarizer) {' \
-   '        if !cx.world.take(&s.summarizer, id, Part::Summarizer) && id.is_empty() {' \
-   a_busy_seat_with_no_hands_is_not_called
-# DCN42 (DCN-23, 18992 2.5 M1) the turn a seat is in is taken for its answer
-kc '    if in_turn() || !free_in(&g, seat, council) {' \
-   '    if (in_turn() && seat.is_empty()) || !free_in(&g, seat, council) {' \
-   a_seat_is_waited_on_by_one_council_and_for_its_next_turn
-# DCN43 (DCN-23, 18992 2.5 M1) another council's seat is waited on again
-kc '    waited.get(seat).is_none_or(|h| h.council == council)' \
-   '    waited.get(seat).is_none_or(|h| h.council == council || !council.is_empty())' \
-   a_seat_is_waited_on_by_one_council_and_for_its_next_turn
+# DCN40 (DCN-22, 18992 2.5 M1) any turn of the seat is taken for its answer
+kc '        began: false,' \
+   '        began: true,' \
+   only_the_turn_of_the_note_is_the_answer
+# DCN41 (DCN-22, 18992 2.5 M1) a note written does not begin the answer's turn
+kc '        h.began = true;' \
+   '        h.began = h.seat.is_empty();' \
+   only_the_turn_of_the_note_is_the_answer
+# DCN42 (DCN-23, 18992 2.5 L1) a council out of time drops the wait of the others on its seat
+kc '    g.remove(&call_key(council, seat, part));' \
+   '    g.retain(|k, h| h.seat != seat && *k != call_key(council, seat, part));' \
+   two_councils_on_one_seat_do_not_mix
+# DCN43 (DCN-25, 18992 2.5 M1) a queued note is written into a turn under way
+kn $'            if alone {\n                s.write_input_between_turns(&t, &line)' \
+   $'            if alone && line.is_empty() {\n                s.write_input_between_turns(&t, &line)' \
+   a_councils_note_is_written_alone_and_between_turns
 # DCN44 (DCN-24, 18992 L2) a kick while the thread ends is lost
 kc $'    if n != *seen {\n        *seen = n;\n        return false;' \
    $'    if n != *seen {\n        *seen = n;\n    }\n    if n != *seen {\n        return false;' \

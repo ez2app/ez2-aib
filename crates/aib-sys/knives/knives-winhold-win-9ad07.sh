@@ -9,14 +9,17 @@
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # knife-anchors reads only $1..$9 of a function: one wrapper per file
-wh() { python3 -I scripts/knife.py crates/aibd/src/winhold.rs "$1" "$2" --expect-fail "winhold::tests::$3" \
-  -- cargo test -p aibd --locked --lib "winhold::tests::$3"; }
+wh() { python3 -I scripts/knife.py crates/aib-sys/src/winhold.rs "$1" "$2" --expect-fail "winhold::tests::$3" \
+  -- cargo test -p aib-sys --locked --lib "winhold::tests::$3"; }
 wf() { python3 -I scripts/knife.py crates/aib-sys/src/fileid.rs "$1" "$2" --expect-fail "fileid::tests::$3" \
   -- cargo test -p aib-sys --locked --lib "fileid::tests::$3"; }
 # WH2 a held folder shares its deletion: it can be renamed and another put in its place
 wh '    const STAYS: u32 = 3;' '    const STAYS: u32 = 7;' a_held_folder_stays_and_a_junction_is_refused
 # WH3 what is opened through a junction is taken as the held folder's own
-wh '            if at.get(..cut) == Some(self.real.as_slice()) {' '            if at.get(..cut).is_some() {' a_held_folder_stays_and_a_junction_is_refused
+wh '            if at.get(..cut) == Some(self.real.as_slice()) {' '            if at.get(..cut) == Some(self.real.as_slice()) || !self.real.is_empty() {' a_held_folder_stays_and_a_junction_is_refused
+# WH7 a name that only begins as the file's own is taken as it (where it is used, Held::holds, only
+# a disk that makes short names can tell: WH2's test asks it there, no knife)
+wh '    real.len() == asked.len() && real' '    real.len() >= asked.len() && real' a_short_name_is_not_the_files_own
 # WH4 a junction is held as a folder
 wh '            if !plain_dir(m) {' '            if !plain_dir(m) && path.as_os_str().is_empty() {' a_held_folder_stays_and_a_junction_is_refused
 # WH5 a rename replaces the file there

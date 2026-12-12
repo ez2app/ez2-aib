@@ -2076,7 +2076,9 @@
       const id = RB.id;
       const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(id) + '/changes');
       if (id === RB.id && id === CH.id) { // 讀的時候換看別的了:那一份不畫
-        CH.list = r.ok ? chRead(r.body) : null;
+        const got = r.ok ? chRead(r.body) : null; // 最新的一頁(AIB 一次最多給 50 版);讀過的舊版接得上就留著(存過的不會再變)
+        const old = got && CH.list ? CH.list.filter((v) => v.version < got[0].version) : [];
+        CH.list = got && old.length && old[old.length - 1].version === got[0].version - 1 ? old.concat(got) : got;
         CH.bad = CH.list ? '' : r.code === 'offline' ? W.offline_t : W.ch_bad;
         CH.kinds = chKinds();
         drawCh();
@@ -2183,11 +2185,21 @@
     rows.textContent = '';
     const list = (CH.list || []).slice().reverse();
     for (const v of list.slice(0, CH.shown)) rows.appendChild(chRow(v));
-    const left = list.length - CH.shown;
+    const left = (list.length ? list[0].version : 0) - CH.shown; // 一版一列,第 1 版是最舊的;還沒讀到的也算
     more.hidden = left <= 0;
     if (left > 0) more.textContent = fill(W.ch_more, { n: Math.min(left, CH_STEP) });
   }
-  function chMore() { CH.shown += CH_STEP; drawCh(); }
+  async function chMore() {
+    const first = CH.list && CH.list.length ? CH.list[0].version : 1, id = CH.id;
+    if (first > 1 && CH.shown + CH_STEP > CH.list.length) { // 手上的不夠一次畫的:再讀更舊的一頁
+      const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(id) + '/changes?before=' + first);
+      if (id !== CH.id || !CH.list || CH.list[0].version !== first) return; // 換看別的,或已經接上了
+      const got = r.ok ? chRead(r.body) : null;
+      if (!got || got[got.length - 1].version !== first - 1) return rbSay(W.ch_bad);
+      CH.list = got.concat(CH.list); CH.kinds = chKinds();
+    }
+    CH.shown += CH_STEP; drawCh();
+  }
   // ── 改過的紀錄完 ──
   // ── 流程規章完 ──
 

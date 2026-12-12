@@ -124,6 +124,7 @@ pub mod thermal;
 #[cfg(target_os = "macos")]
 mod thermal_macos;
 pub mod typed;
+pub mod winhold;
 pub mod winlink;
 pub mod winrun;
 pub mod winsddl;
