@@ -5,17 +5,17 @@
 //! 2. the file did not read back byte-identical after the restore ⇒ `Undecided`, **stop**;
 //! 3. timeout, processes left behind, a process list / tree result that cannot be read,
 //!    or output that cannot be read ⇒ `Undecided`, **stop** (no knife on a dirty machine);
-//! 3b. the output says the machine could not run the test (see [`NOT_RUN`]; e.g. no node
+//! 4. the output says the machine could not run the test (see [`NOT_RUN`]; e.g. no node
 //!    for the page test) ⇒ `Undecided(NotRunHere)`, not a stop: red for want of a tool is
 //!    never a bite, green for want of a tool is never "survived" (knife.py 4ee4077e4b;
 //!    aeb5c M1 on the read-by-card receipt, 12-11: 35 page knives counted as biting on
 //!    "node not found");
-//! 4. the command passed ⇒ `Survived`;
-//! 5. the expected test is among the failed names ⇒ `Bit` (before the build check, as
+//! 5. the command passed ⇒ `Survived`;
+//! 6. the expected test is among the failed names ⇒ `Bit` (before the build check, as
 //!    knife.py: a test's own output may contain "could not compile"); two different full
 //!    names with the same short tail ⇒ `Undecided` (Codex M3), not a stop;
-//! 6. the build failed ⇒ `NotFallen`;
-//! 7. anything else (red without naming the test, "everything went red") ⇒ `Survived`.
+//! 7. the build failed ⇒ `NotFallen`;
+//! 8. anything else (red without naming the test, "everything went red") ⇒ `Survived`.
 //!
 //! rc: 0 every knife `Bit` and every noop green / 4 every knife `Bit` but the noop was
 //! skipped (`"noop": false`, a weaker proof; Codex M1) / 1 anything else, **including a
