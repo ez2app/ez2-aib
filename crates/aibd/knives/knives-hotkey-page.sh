@@ -37,7 +37,7 @@ k apps/web/dist/ws.js "|| !c.run || c.run.here !== true) return '';" "|| !c.run)
 k apps/web/dist/ws.js "g.on && c.run.keys && c.run.keys[i] === false;" "false;"
 # GK14 the settings are read on every redraw (red on gkey_settings_polls)
 k apps/web/dist/ws.js "{ GK.asked = true; act('hotkeys_get'" "{ act('hotkeys_get'"
-# GK15 Escape while waiting for new keys saves (red on gkey_esc_saved)
+# GK15 Escape while waiting for new keys is called a wrong key (red on gkey_esc_not_cancel)
 k apps/web/dist/ws.js "if (e.key === 'Escape') { render(); return true; }" ""
 # GK16 a second press closes the box it just opened (red on gkey_second_ask_closes)
 k apps/web/dist/rail.js "ask: safe(() => { if (\$('.askfly').hidden) askOpen(); else \$('.askbox textarea').focus(); })," "ask: safe(askOpen),"
