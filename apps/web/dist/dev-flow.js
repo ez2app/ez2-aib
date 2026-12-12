@@ -113,6 +113,12 @@
       q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
       b_done: '完成({n})', b_cancelled: '取消({n})', b_ai: '正在做:{list}', b_no_ai: '沒有 AI 在做', b_last: '最後更新 {at}', b_accept: '等驗收 {n} 件',
       b_agree: '等同意 {n} 件', b_stop: '上次停在:{st}', st_dev: '開發中', st_done: '完成',
+      // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
+      ch_head: '改過的紀錄', ch_bad: '讀不到改過的紀錄', ch_by_you: '你', ch_by_aib: 'AIB 內建', ch_by_other: '其他來源', ch_first: '一開始的版本,{n} 格',
+      ch_same: '內容沒有改', ch_added: '加了「{cell}」', ch_removed: '刪了「{cell}」', ch_moved: '移了「{cell}」的位置', ch_changed: '改了「{cell}」:{parts}', ch_other: '另一種改動,要新版 AIB 才認得',
+      ch_cell: '一格', ch_p_kind: '格子種類', ch_p_other: '其他部分', ch_side: '跟前一版並排看', ch_side_close: '收起並排', ch_side_note: '這裡只能看,不能改。',
+      ch_side_bad: '讀不到這兩版;收起來再打開會重讀', ch_more: '再看 {n} 版', ch_t_added: '這一版加的', ch_t_removed: '下一版刪了', ch_t_moved: '位置移了', ch_t_changed: '改了:{parts}',
+      ch_default: '照預設', ch_set_other: '另一項設定,這裡不顯示內容', ch_ok_to: '成功後到「{name}」', ch_line_unread: '這一條讀不到',
       rbl_pick: '點一列看它的流程', rbl_name_lab: '規章名字', rbl_new: '新增', rbl_copy: '複製這一種', rbl_rename: '改名', rbl_delete: '刪除這一種', rbl_undelete: '取消刪除', rbl_deleted: '已刪除', rbl_fit_fast: '小改動、急件', rbl_fit_strict: '重要、不能出錯的', rbl_fit_copied: '複製來的,還沒改過', rbl_fit_own: '自己建的', rbl_unknown: '讀不到名字', rbl_e_name: '名字重複或空白,保留舊的', rbl_e_long: '名字最多 40 字', rbl_e_builtin: '內建的三種不能刪', rbl_e_gone: '那一種已經刪了或不在了,已重新讀過', rbl_e_self: '不能換成它自己', rbl_e_name_back: '它的名字已經被別的用了:先把那一種改名', rbl_not_restored: '有 {n} 個你後來改過,沒有換回來', rbl_in_use: '還有 {p} 個專案、{i} 個項目在用。選換成哪一種:', rbl_replace_go: '換掉並刪除', rbl_replace_no: '不刪了', rbl_project: '這個專案用', bf_ask: '會補審 {n} 個小項目', bf_why: '審查放到了它們已經走過的位置,要補審一次;補審沒過之前不能驗收', bf_ok: '確認', bf_changed: '要補審的數目變了,請再看一次', as_lab: '照哪一種規章', as_follow: '跟上層:{name}', ta_btn: '另加規章({n})', ta_note: '只能加:接在規章後面,每一步都守;下一步才看到', ta_add: '加一條', ta_save: '存', ta_e_many: '最多 10 條', ta_plus: '+{n} 條', tk_rb: '照 {name} 第 {n} 版', a_head_person: '你審:照「怎麼試」看過每一條,對了才往下走', a_wait_first: '還要先過:{list}', a_backfill: '補審還沒過,還不能驗收', rbl_fit_from: '從 {name} 複製',
     },
     en: {
@@ -192,6 +198,12 @@
       q_already: 'Already scheduled', q_item_done: 'This item is already accepted and takes no new task; go back to the discussion to add one', q_not_small: 'A task can only go under a small item', q_changed: 'It changed after you pressed; look again and press once more', b_waiting: 'Waiting for you ({n})', b_running: 'In progress ({n})',
       b_done: 'Done ({n})', b_cancelled: 'Cancelled ({n})', b_ai: 'Working now: {list}', b_no_ai: 'No AI working', b_last: 'Last update {at}', b_accept: '{n} to accept',
       b_agree: '{n} to agree', b_stop: 'Last stopped at: {st}', st_dev: 'In development', st_done: 'Done',
+      // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
+      ch_head: 'What was changed', ch_bad: 'Cannot read what was changed', ch_by_you: 'You', ch_by_aib: 'Built into AIB', ch_by_other: 'Another source', ch_first: 'The first version, {n} cells',
+      ch_same: 'Nothing in it changed', ch_added: 'Added “{cell}”', ch_removed: 'Deleted “{cell}”', ch_moved: 'Moved “{cell}”', ch_changed: 'Changed “{cell}”: {parts}', ch_other: 'Another kind of change that a newer AIB can read',
+      ch_cell: 'a cell', ch_p_kind: 'kind of cell', ch_p_other: 'another part', ch_side: 'Compare with the version before', ch_side_close: 'Close the comparison', ch_side_note: 'For reading only; nothing can be changed here.',
+      ch_side_bad: 'Cannot read these two versions; close and open again to read them again', ch_more: 'Show {n} more versions', ch_t_added: 'Added in this version', ch_t_removed: 'Deleted in the next version', ch_t_moved: 'Moved', ch_t_changed: 'Changed: {parts}',
+      ch_default: 'As the default', ch_set_other: 'Another setting; its value is not shown here', ch_ok_to: 'When done, go to “{name}”', ch_line_unread: 'This line cannot be read',
       rbl_pick: 'Click a row to see its flow', rbl_name_lab: 'Rules name', rbl_new: 'New', rbl_copy: 'Copy this one', rbl_rename: 'Rename', rbl_delete: 'Delete this one', rbl_undelete: 'Undo delete', rbl_deleted: 'Deleted', rbl_fit_fast: 'Small, urgent changes', rbl_fit_strict: 'Important work that must not go wrong', rbl_fit_copied: 'A copy, not changed yet', rbl_fit_own: 'Your own', rbl_unknown: 'Name not readable', rbl_e_name: 'That name is taken or blank; the old one stays', rbl_e_long: 'A name has at most 40 characters', rbl_e_builtin: 'The three built-in ones cannot be deleted', rbl_e_gone: 'That one is deleted or gone; read again', rbl_e_self: 'It cannot be replaced by itself', rbl_e_name_back: 'Its name is used by another now: rename that one first', rbl_not_restored: '{n} you changed later were left as they are', rbl_in_use: 'Still used by {p} project(s) and {i} item(s). Choose what they use instead:', rbl_replace_go: 'Replace and delete', rbl_replace_no: 'Keep it', rbl_project: 'This project uses', bf_ask: '{n} small item(s) will be reviewed again', bf_why: 'A review now sits where they already passed, so each is reviewed once more; no acceptance until it passes', bf_ok: 'Confirm', bf_changed: 'The count to review again changed; look again', as_lab: 'Which rules', as_follow: 'Same as above: {name}', ta_btn: 'Extra rules ({n})', ta_note: 'Add only: they come after the rules and hold at every step; seen from the next step', ta_add: 'Add one', ta_save: 'Save', ta_e_many: 'At most 10', ta_plus: '+{n} rule(s)', tk_rb: 'Follows {name} version {n}', a_head_person: 'Your review: go through each “How to test” line; it moves on only once you say right', a_wait_first: 'These must pass first: {list}', a_backfill: 'The extra review has not passed; no acceptance yet', rbl_fit_from: 'Copied from {name}',
     },
     ja: {
@@ -271,6 +283,12 @@
       q_already: 'すでに組み込まれています', q_item_done: 'この項目は検収済みのため、タスクを追加できません。追加するには議論に戻ってください', q_not_small: 'タスクは小項目の下にだけ追加できます', q_changed: '押した後に内容が変わりました。確認してからもう一度押してください', b_waiting: 'あなた待ち({n})', b_running: '進行中({n})',
       b_done: '完了({n})', b_cancelled: '取り消し({n})', b_ai: '作業中:{list}', b_no_ai: '作業中の AI はいません', b_last: '最終更新 {at}', b_accept: '検収待ち {n} 件',
       b_agree: '同意待ち {n} 件', b_stop: '前回の位置:{st}', st_dev: '開発中', st_done: '完了',
+      // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
+      ch_head: '変更の記録', ch_bad: '変更の記録を読み込めません', ch_by_you: 'あなた', ch_by_aib: 'AIB 標準', ch_by_other: 'その他', ch_first: '最初の版、{n} マス',
+      ch_same: '内容の変更なし', ch_added: '「{cell}」を追加', ch_removed: '「{cell}」を削除', ch_moved: '「{cell}」を移動', ch_changed: '「{cell}」を変更:{parts}', ch_other: '別の種類の変更(新しい AIB で読めます)',
+      ch_cell: 'マス', ch_p_kind: 'マスの種類', ch_p_other: 'その他の部分', ch_side: '前の版と並べて見る', ch_side_close: '並べた表示を閉じる', ch_side_note: 'ここでは見るだけで、変更はできません。',
+      ch_side_bad: 'この 2 つの版を読み込めません。閉じてもう一度開くと読み直します', ch_more: 'さらに {n} 版を表示', ch_t_added: 'この版で追加', ch_t_removed: '次の版で削除', ch_t_moved: '位置を移動', ch_t_changed: '変更:{parts}',
+      ch_default: '既定のまま', ch_set_other: '別の設定(内容はここに表示しません)', ch_ok_to: '成功したら「{name}」へ', ch_line_unread: 'この行は読めません',
       rbl_pick: '行をクリックするとフローを表示', rbl_name_lab: '規則の名前', rbl_new: '新規作成', rbl_copy: 'これを複製', rbl_rename: '名前を変更', rbl_delete: 'これを削除', rbl_undelete: '削除を取り消す', rbl_deleted: '削除済み', rbl_fit_fast: '小さな変更・急ぎ', rbl_fit_strict: '重要で失敗できない作業', rbl_fit_copied: 'コピー(まだ変更なし)', rbl_fit_own: '自分で作成', rbl_unknown: '名前を読めません', rbl_e_name: '名前が重複か空白です。元のままです', rbl_e_long: '名前は 40 文字までです', rbl_e_builtin: '組み込みの 3 種類は削除できません', rbl_e_gone: 'それは削除済みか存在しません。読み直しました', rbl_e_self: '自分自身には置き換えられません', rbl_e_name_back: 'その名前は別の規則が使っています。先にそちらの名前を変えてください', rbl_not_restored: '後から変えた {n} 件は戻していません', rbl_in_use: 'まだ {p} 件のプロジェクトと {i} 件の項目が使っています。代わりを選んでください:', rbl_replace_go: '置き換えて削除', rbl_replace_no: '削除しない', rbl_project: 'このプロジェクトで使う', bf_ask: '{n} 件の小項目を追加でレビューします', bf_why: 'レビューがすでに通った位置に入るため、もう一度レビューします。通るまで受け入れ確認はできません', bf_ok: '確定', bf_changed: '追加レビューの数が変わりました。もう一度確認してください', as_lab: 'どの規則に従うか', as_follow: '上の階層と同じ:{name}', ta_btn: '追加の規則({n})', ta_note: '追加のみ:規則の後に付き、どのステップでも守ります。次のステップから反映', ta_add: '1 件追加', ta_save: '保存', ta_e_many: '最大 10 件', ta_plus: '+{n} 件', tk_rb: '{name} 第 {n} 版に従う', a_head_person: 'あなたのレビュー:「試し方」を一項ずつ確認し、合格なら次へ進みます', a_wait_first: '先に通す必要があります:{list}', a_backfill: '追加レビューがまだ通っていないため、受け入れ確認はできません', rbl_fit_from: '{name} からコピー',
     },
     ko: {
@@ -350,6 +368,12 @@
       q_already: '이미 넣었습니다', q_item_done: '이 항목은 이미 검수되어 작업을 더할 수 없습니다. 더하려면 논의로 돌아가세요', q_not_small: '작업은 소항목 아래에만 더할 수 있습니다', q_changed: '누른 뒤 내용이 바뀌었습니다. 확인하고 한 번 더 누르세요', b_waiting: '당신 대기({n})', b_running: '진행 중({n})',
       b_done: '완료({n})', b_cancelled: '취소({n})', b_ai: '작업 중: {list}', b_no_ai: '작업 중인 AI 없음', b_last: '마지막 업데이트 {at}', b_accept: '검수 대기 {n}건',
       b_agree: '동의 대기 {n}건', b_stop: '지난번 위치: {st}', st_dev: '개발 중', st_done: '완료',
+      // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
+      ch_head: '변경 기록', ch_bad: '변경 기록을 읽을 수 없습니다', ch_by_you: '당신', ch_by_aib: 'AIB 기본 제공', ch_by_other: '다른 곳', ch_first: '처음 판, 칸 {n}개',
+      ch_same: '내용은 바뀌지 않음', ch_added: '「{cell}」 추가', ch_removed: '「{cell}」 삭제', ch_moved: '「{cell}」 위치 이동', ch_changed: '「{cell}」 변경: {parts}', ch_other: '다른 종류의 변경(새 버전 AIB에서 읽을 수 있음)',
+      ch_cell: '칸', ch_p_kind: '칸 종류', ch_p_other: '다른 부분', ch_side: '이전 판과 나란히 보기', ch_side_close: '나란히 보기 닫기', ch_side_note: '여기서는 보기만 할 수 있고 바꿀 수 없습니다.',
+      ch_side_bad: '두 판을 읽을 수 없습니다. 닫았다가 다시 열면 다시 읽습니다', ch_more: '{n}개 판 더 보기', ch_t_added: '이 판에서 추가', ch_t_removed: '다음 판에서 삭제', ch_t_moved: '위치 이동', ch_t_changed: '변경: {parts}',
+      ch_default: '기본값대로', ch_set_other: '다른 설정(내용은 여기에 표시하지 않음)', ch_ok_to: '성공하면 「{name}」(으)로', ch_line_unread: '이 줄은 읽을 수 없습니다',
       rbl_pick: '줄을 누르면 흐름이 보입니다', rbl_name_lab: '규칙 이름', rbl_new: '새로 만들기', rbl_copy: '이것 복사', rbl_rename: '이름 바꾸기', rbl_delete: '이것 삭제', rbl_undelete: '삭제 취소', rbl_deleted: '삭제됨', rbl_fit_fast: '작은 변경, 급한 일', rbl_fit_strict: '중요하고 틀리면 안 되는 일', rbl_fit_copied: '복사본(아직 안 바꿈)', rbl_fit_own: '직접 만든 것', rbl_unknown: '이름을 읽을 수 없음', rbl_e_name: '이름이 겹치거나 비어 있어 원래대로 둡니다', rbl_e_long: '이름은 40자까지입니다', rbl_e_builtin: '기본 제공 세 가지는 삭제할 수 없습니다', rbl_e_gone: '그것은 삭제되었거나 없습니다. 다시 읽었습니다', rbl_e_self: '자기 자신으로 바꿀 수 없습니다', rbl_e_name_back: '그 이름을 다른 규칙이 쓰고 있습니다. 먼저 그쪽 이름을 바꾸세요', rbl_not_restored: '나중에 바꾼 {n}개는 되돌리지 않았습니다', rbl_in_use: '아직 프로젝트 {p}개, 항목 {i}개가 쓰고 있습니다. 대신 쓸 것을 고르세요:', rbl_replace_go: '바꾸고 삭제', rbl_replace_no: '삭제 안 함', rbl_project: '이 프로젝트가 쓰는 것', bf_ask: '소항목 {n}개를 추가로 검토합니다', bf_why: '이미 지나간 자리에 검토가 들어가서 한 번 더 검토합니다. 통과하기 전에는 인수 확인을 할 수 없습니다', bf_ok: '확인', bf_changed: '추가 검토 수가 바뀌었습니다. 다시 확인하세요', as_lab: '어떤 규칙을 따를지', as_follow: '상위와 같음: {name}', ta_btn: '추가 규칙({n})', ta_note: '추가만 가능: 규칙 뒤에 붙고 모든 단계에서 지킵니다. 다음 단계부터 반영', ta_add: '하나 추가', ta_save: '저장', ta_e_many: '최대 10개', ta_plus: '+{n}개', tk_rb: '{name} 제 {n}판을 따름', a_head_person: '직접 검토: 「테스트 방법」을 한 줄씩 보고, 맞으면 다음으로 넘어갑니다', a_wait_first: '먼저 통과해야 합니다: {list}', a_backfill: '추가 검토가 아직 통과하지 않아 인수 확인을 할 수 없습니다', rbl_fit_from: '{name}에서 복사',
     },
   };
@@ -1580,6 +1604,7 @@
       if (s.ok && s.body && typeof s.body.ai_lang === 'string') RB.lang = s.body.ai_lang;
       drawRb();
       trDraw(); // 拆解頁的選單、「跟上層:X」的名字跟著清單
+      loadCh(); // 改過的紀錄跟著規章一起重讀(2.6.3)
       if (RB.open) loadPreview(RB.open);
     } finally {
       RB.busy = false;
@@ -1999,6 +2024,164 @@
     $('dfUndoDel').hidden = !RB.undoTo;
     $('dfUndoRestore').hidden = !(v.version && v.version.note === 'restore_default');
   }
+  // ── 改過的紀錄(FLOW 2.6 做法 r2 §3)──
+  // 1. 每一版是誰、什麼時候、改了哪一格的哪一部分,都是 AIB 比好的(GET …/rulebooks/{id}/changes),頁面不自己比;只有部分的名字,沒有字。
+  // 2. 「跟前一版並排看」讀那兩版的格子(GET …/rulebooks/{id}?version=n),只能看;存過的一版不會再變,讀過的就留著。
+  // 3. 跟著規章一起重讀(打開專案、存了、事件、回到前景),不輪詢、不計時;一樣不重畫;換看別的規章就清掉。
+  // 4. 格子照「那一版」的種類叫名字(同一個 key 刪了再加可能是別種);不知道就說「一格」,不顯示 key。
+  const CH_STEP = 10; // 一次畫幾版(新的在上面)
+  const CH = { id: '', list: null, bad: '', shown: CH_STEP, open: 0, body: {}, sideBad: false, kinds: new Map(), drawn: '', busy: false, again: false };
+  const CH_PART = { kind: 'ch_p_kind', todo: 'rb_todo', rules: 'rb_rules', settings: 'gr_set', exits: 'gr_next' };
+  const CH_DID = { added: 'ch_added', removed: 'ch_removed', moved: 'ch_moved', changed: 'ch_changed' };
+  const chOwn = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : '');
+  const chParts = (c) => (Array.isArray(c.parts) ? c.parts : []).map((p) => W[chOwn(CH_PART, String(p)) || 'ch_p_other']).join(W.a_sep);
+  const chBy = (by) => W[by === 'aib' ? 'ch_by_aib' : /^page(:|$)/.test(String(by)) ? 'ch_by_you' : 'ch_by_other']; // 頁面的代號不顯示
+  const chWord = (k) => { const w = RB.words[k]; return w && typeof w[lang] === 'string' ? w[lang] : ''; };
+  const chCell = (kind) => (kind && (chWord('ui.devflow.cell.' + kind) || chWord('ui.graph.cell.' + kind))) || W.ch_cell;
+  const chRead = (b) => (b && Array.isArray(b.versions) && b.versions.length && b.versions.every((v) => v && typeof v === 'object' && Number.isInteger(v.version) && Array.isArray(v.changes)) ? b.versions : null);
+  // 從現在這一版往回走:加過的、刪過的、換過種類的格,再往前就不知道是哪一種了
+  function chKinds() {
+    const at = new Map(), now = new Map(), vs = CH.list || [];
+    if (!vs.length || rbBase() !== vs[vs.length - 1].version) return at;
+    for (const c of RB.v.cells) if (c && typeof c === 'object') now.set(String(c.key), String(c.kind || ''));
+    for (const v of vs.slice().reverse()) {
+      at.set(v.version, new Map(now));
+      for (const c of v.changes) if (c && (c.change === 'added' || c.change === 'removed' || (Array.isArray(c.parts) && c.parts.includes('kind')))) now.delete(String(c.cell));
+    }
+    return at;
+  }
+  function chName(n, key) {
+    const c = CH.body[n] ? CH.body[n].find((x) => x.key === key) : null;
+    const kind = c ? String(c.kind || '') : (CH.kinds.get(n) || new Map()).get(key);
+    return chCell(kind || (RB.v && Array.isArray(RB.v.fixed_kinds) && RB.v.fixed_kinds.includes(key) ? key : '')); // 固定格的 key 就是它的種類
+  }
+  function chLine(n, c) {
+    const did = c && typeof c === 'object' ? chOwn(CH_DID, String(c.change)) : '';
+    if (!did) return W.ch_other;
+    return fill(W[did], { cell: chName(c.change === 'removed' ? n - 1 : n, String(c.cell)), parts: chParts(c) });
+  }
+  async function loadCh() {
+    if (CH.id !== RB.id) { Object.assign(CH, { id: RB.id, list: null, bad: '', shown: CH_STEP, open: 0, body: {}, sideBad: false, kinds: new Map() }); drawCh(); }
+    if (document.hidden || !openId) return;
+    if (CH.busy) { CH.again = true; return; }
+    CH.busy = true;
+    try {
+      const id = RB.id;
+      const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(id) + '/changes');
+      if (id === RB.id && id === CH.id) { // 讀的時候換看別的了:那一份不畫
+        CH.list = r.ok ? chRead(r.body) : null;
+        CH.bad = CH.list ? '' : r.code === 'offline' ? W.offline_t : W.ch_bad;
+        CH.kinds = chKinds();
+        drawCh();
+      }
+    } finally {
+      CH.busy = false;
+      if (CH.again) { CH.again = false; loadCh(); }
+    }
+  }
+  async function chOpen(n) {
+    CH.open = CH.open === n ? 0 : n; CH.sideBad = false;
+    drawCh();
+    if (!CH.open) return;
+    const id = CH.id;
+    for (const k of [n - 1, n]) {
+      if (CH.body[k]) continue;
+      const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(id) + '?version=' + k);
+      if (id !== CH.id) return;
+      if (!(r.ok && r.body && Array.isArray(r.body.cells))) { if (CH.open === n) { CH.sideBad = true; drawCh(); } return; }
+      CH.body[k] = r.body.cells.filter((c) => c && typeof c === 'object');
+      Object.assign(RB.words, r.body.words || {}); // 那一版內建句子的四語
+    }
+    drawCh();
+  }
+  // 並排的一格:名字、這一版怎麼了、要做的事、規章、設定、接下去;都是字,沒有能按的
+  function chSideCell(n, c, i, tags, parts) {
+    const li = el('li', 'dfchcell' + (tags.length ? ' diff' : ''));
+    const head = el('div', 'dfchhead');
+    head.appendChild(el('span', 'dfgold', String(i + 1)));
+    head.appendChild(el('span', 'dfnm', chCell(String(c.kind || ''))));
+    for (const t of tags) head.appendChild(el('span', 'dfmove', t));
+    li.appendChild(head);
+    const row = (name, text) => { const p = el('div', 'dfchln'); p.appendChild(el('span', 'dfat', name)); p.appendChild(el('span', 'dfnm', text)); li.appendChild(p); };
+    const words = (l) => (l && typeof l.text === 'string' ? l.text : chWord(l && l.key) || W.ch_line_unread);
+    for (const l of Array.isArray(c.todo) ? c.todo : []) row(W.rb_todo, words(l));
+    for (const r of Array.isArray(c.rules) ? c.rules : []) row(W.rb_rules, words(r) + ' · ' + (r && r.scope === 'every' ? W.rb_every : W.rb_this));
+    const set = some(c.settings) ? c.settings : {};
+    for (const k of Object.keys(set)) {
+      if (!chOwn(S_WORD, k)) row(W.gr_set, W.ch_set_other);
+      else row(W[S_WORD[k]], set[k] === true ? W.gr_yes : set[k] === false ? W.ch_default : String(set[k]));
+    }
+    if (parts.includes('settings') && !Object.keys(set).length) row(W.gr_set, W.ch_default);
+    const ex = some(c.exits) ? c.exits : {};
+    if (typeof ex.ok === 'string') row(W.gr_next, fill(W.ch_ok_to, { name: chName(n, ex.ok) }));
+    if (ex.fail || parts.includes('exits')) {
+      const f = failSig(ex.fail);
+      row(W.gr_fail, !ex.fail ? W.ch_default : /^goto:/.test(f) ? fill(W.gr_f_goto, { name: chName(n, f.slice(5)) }) : W[{ 'retry:1': 'gr_f_retry1', 'retry:2': 'gr_f_retry2', stop: 'gr_f_stop' }[f] || 'gr_f_notify']);
+    }
+    return li;
+  }
+  function chSide(v) {
+    const box = el('div', 'dfchside');
+    const n = v.version, was = CH.body[n - 1], now = CH.body[n];
+    if (CH.sideBad) { box.appendChild(el('p', 'dfwarn', W.ch_side_bad)); return box; }
+    if (!was || !now) { box.appendChild(el('p', 'dfempty', W.loading)); return box; }
+    box.appendChild(el('p', 'dfat', W.ch_side_note));
+    const two = el('div', 'dfchtwo');
+    for (const [k, cells] of [[n - 1, was], [n, now]]) {
+      const col = el('div', 'dfchcol');
+      col.appendChild(el('h3', '', fill(W.rb_version, { n: k })));
+      const ol = el('ol', 'dfcells');
+      cells.forEach((c, i) => {
+        const tags = [], parts = [];
+        for (const x of v.changes) {
+          if (!x || x.cell !== c.key) continue;
+          if (x.change === 'added') tags.push(W.ch_t_added);
+          else if (x.change === 'removed') tags.push(W.ch_t_removed);
+          else if (x.change === 'moved') tags.push(W.ch_t_moved);
+          else if (x.change === 'changed') { tags.push(fill(W.ch_t_changed, { parts: chParts(x) })); if (Array.isArray(x.parts)) parts.push(...x.parts); }
+          else tags.push(W.ch_other);
+        }
+        ol.appendChild(chSideCell(k, c, i, tags, parts));
+      });
+      col.appendChild(ol);
+      two.appendChild(col);
+    }
+    box.appendChild(two);
+    return box;
+  }
+  function chRow(v) {
+    const li = el('li', 'dfrow dfchrow');
+    li.appendChild(el('span', 'dfst', fill(W.rb_version, { n: v.version })));
+    const what = el('div', 'dfchwhat');
+    const first = v.version === 1 && v.changes.every((c) => c && c.change === 'added');
+    const says = first ? [fill(W.ch_first, { n: v.changes.length })] : v.changes.length ? v.changes.map((c) => chLine(v.version, c)) : [W.ch_same];
+    for (const t of says) what.appendChild(el('span', 'dfnm', t));
+    li.appendChild(what);
+    li.appendChild(el('span', 'dfat', [chBy(v.by), fmtAt(v.at)].filter(Boolean).join(' · ')));
+    if (v.version > 1) {
+      const on = CH.open === v.version;
+      const b = btn(on ? W.ch_side_close : W.ch_side, () => chOpen(v.version));
+      b.setAttribute('aria-expanded', on ? 'true' : 'false');
+      li.appendChild(b);
+      if (on) li.appendChild(chSide(v));
+    }
+    return li;
+  }
+  function drawCh() {
+    const sig = JSON.stringify([CH.id, CH.list, CH.bad, CH.shown, CH.open, Object.keys(CH.body), CH.sideBad, rbBase(), Object.keys(RB.words).length]);
+    if (sig === CH.drawn) return; // 一樣不動
+    CH.drawn = sig;
+    const note = $('dfChNote'), rows = $('dfChRows'), more = $('dfChMore');
+    note.textContent = CH.bad || W.loading; note.hidden = !!CH.list;
+    rows.textContent = '';
+    const list = (CH.list || []).slice().reverse();
+    for (const v of list.slice(0, CH.shown)) rows.appendChild(chRow(v));
+    const left = list.length - CH.shown;
+    more.hidden = left <= 0;
+    if (left > 0) more.textContent = fill(W.ch_more, { n: Math.min(left, CH_STEP) });
+  }
+  function chMore() { CH.shown += CH_STEP; drawCh(); }
+  // ── 改過的紀錄完 ──
   // ── 流程規章完 ──
 
   // ── 左邊的樹與全部專案(FLOW 3.3.1、3.3.5、3.3.6;做法-9ad07 r3 §1、§2、§6、§7)──
@@ -2381,6 +2564,8 @@
   $('dfRestore').addEventListener('click', () => bfSend({ type: 'dev_flow_rulebook_edit', rulebook: RB.id, base_version: rbBase(), restore: 'default' }));
   $('dfUndoRestore').addEventListener('click', () => bfSend({ type: 'dev_flow_rulebook_edit', rulebook: RB.id, base_version: rbBase(), restore: 'undo' }));
   $('dfUndoDel').addEventListener('click', rbUndoDelete);
+  $('dfChHead').textContent = W.ch_head;
+  $('dfChMore').addEventListener('click', chMore);
   $('dfRbNewLab').textContent = W.rbl_name_lab;
   $('dfRbNewGo').textContent = W.rbl_new;
   $('dfRbCopy').textContent = W.rbl_copy;

@@ -108,6 +108,13 @@
         <button type="button" class="k" id="dfUndoRestore" hidden>取消還原</button>
       </div>
       <div class="dfmsg" id="dfRbMsg" role="alert" hidden></div>
+      <!-- FLOW 2.6.3:改過的紀錄,每一版一列;點開跟前一版並排,只能看 -->
+      <div class="dfch" id="dfCh">
+        <h3 id="dfChHead">改過的紀錄</h3>
+        <p class="dfempty" id="dfChNote" role="status" hidden></p>
+        <ol class="dfrows" id="dfChRows"></ol>
+        <button type="button" class="k" id="dfChMore" hidden></button>
+      </div>
     </div>
     <!-- 乙段 3.4 其餘:熱度(只寫字)、排隊、急件、可以叫急件的 AI、沒排隊就跑的編譯、清哪些 -->
     <div class="dfprog" id="dfRes">

@@ -8898,6 +8898,115 @@ const shortcutChecks = (async () => {
   ok(['push', 'spend', 'outbound', 'host'].every((c) => rs.includes('"ui.devflow.custom.class_' + c + '"') && terms.some((t) => t.key === 'ui.devflow.custom.class_' + c)), 'reason: custom_class_keys_differ');
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
 }
+// 15l. FLOW 2.6.3 改過的紀錄(dev-flow.js 流程規章裡那一段,做法 r2 §3;R2、R14、R15、R19、R22、R23):每一版誰、何時、改了什麼照 AIB 的
+//      …/changes 畫,頁面不自己比;跟前一版並排讀 ?version=n,只能看(框裡沒有能按的);字只走 textContent;不計時、不輪詢,跟著規章重讀,
+//      一樣不重畫;格子照那一版的種類叫名字(同一個 key 刪了再加是別種,不能拿現在的去叫),不顯示 key、頁面代號、錯誤碼;四語同 GLOSSARY
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow.js'), css = read('apps/web/dist/dev-flow.css');
+  const a = js.indexOf('  // ── 流程規章(FLOW 2.1'), b = js.indexOf('  // ── 流程規章完 ──'), c0 = js.indexOf('  // ── 改過的紀錄(FLOW 2.6'), c1 = js.indexOf('  // ── 改過的紀錄完 ──');
+  ok(a > 0 && c0 > a && c1 > c0 && b > c1, 'reason: changes_block_missing');
+  const part = js.slice(c0, c1);
+  ok(['dfCh', 'dfChHead', 'dfChNote', 'dfChRows', 'dfChMore'].every((id) => html.includes('id="' + id + '"')) && js.includes("$('dfChHead').textContent = W.ch_head;") && js.includes("$('dfChMore').addEventListener('click', chMore);"), 'reason: changes_html_missing');
+  ok(!/setInterval|setTimeout|requestAnimationFrame|Date\.now|EventSource/.test(part), 'reason: changes_polls');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|confirm\(/.test(part), 'reason: changes_words_not_text');
+  ok(!/'POST'|rbSend|bfSend|rbSave/.test(part), 'reason: changes_writes');
+  // AIB 說的四種改動、五個部分,頁面都有字
+  const rs = read('crates/aibd/src/dev_flow_api.rs');
+  ok(['added', 'removed', 'moved', 'changed'].every((k) => rs.includes('json!({ "change": "' + k + '", "cell": k') && part.includes(k + ": 'ch_" + k + "'")) && rs.includes('let parts = ["kind", "todo", "rules", "settings", "exits"]') && part.includes("const CH_PART = { kind: 'ch_p_kind', todo: 'rb_todo', rules: 'rb_rules', settings: 'gr_set', exits: 'gr_next' };"), 'reason: changes_kinds_or_parts_differ');
+  const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
+  vm.createContext(box); vm.runInContext((js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', box);
+  const L = box.W_ALL || {}, W = L['zh-TW'] || {}, langs = ['zh-TW', 'en', 'ja', 'ko'];
+  const g = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')), terms = g.terms.filter((t) => t.key.startsWith('ui.devflow.changes.'));
+  ok(terms.length > 0 && terms.length === Object.keys(W).filter((k) => k.startsWith('ch_')).length && terms.every((t) => langs.every((l) => L[l]['ch_' + t.key.slice(19)] === t[l])), 'reason: changes_glossary_differs');
+  const named = new Set(part.match(/\bch_\w+/g) || []);
+  ok([...named].every((k) => k in W) && Object.keys(W).filter((k) => k.startsWith('ch_') && k !== 'ch_head').every((k) => named.has(k)), 'reason: changes_word_missing_or_unused');
+  ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfchtwo\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/.test(css) && css.includes('@media (max-width:700px){.dfchtwo{grid-template-columns:minmax(0,1fr)}}'), 'reason: changes_css_new_colour');
+  // 替身:v3 加的 review_1 是自查、v4 刪、v5 又加的 review_1 是你審
+  const mk = () => {
+    const n = { hidden: false, disabled: false, value: '', kids: [], options: [], attrs: {}, classList: { add() {}, remove() {} }, querySelectorAll: () => [] };
+    let txt = '';
+    Object.defineProperty(n, 'textContent', { get() { return txt; }, set(v) { txt = String(v); if (txt === '') n.kids = []; }, enumerable: true });
+    n.appendChild = (c) => { n.kids.push(c); return c; };
+    n.addEventListener = (t, f) => { n.on = f; };
+    n.setAttribute = (k, v) => { n.attrs[k] = v; };
+    return n;
+  };
+  const all = (n, out = []) => { out.push(n); for (const k of n.kids || []) all(k, out); return out; };
+  const texts = (n) => all(n).map((x) => x.textContent).join(' | ');
+  const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
+  const el = (tag, cls, text) => { const e = mk(); Object.assign(e, { tag, cls: cls || '' }); if (text !== undefined) e.textContent = text; return e; };
+  const btn = (text, fn, cls) => { const x = el('button', 'k' + (cls ? ' ' + cls : ''), text); x.on = fn; return x; };
+  const tick = () => new Promise((res) => setImmediate(res));
+  const K = (key, kind, more) => Object.assign({ key, kind, fixed: key === kind, todo: [], rules: [] }, more || {});
+  const base = [K('claim', 'claim'), K('plan', 'plan'), K('code', 'code', { todo: [{ text: '<b>寫</b>' }], rules: [{ key: 'no.such.word', scope: 'every' }] }), K('hand_in', 'hand_in'), K('lookback', 'lookback')];
+  const put = (x) => base.slice(0, 4).concat([x], base.slice(4));
+  const words = {};
+  for (const [k, w] of [['claim', '領任務'], ['plan', '寫做法'], ['code', '寫程式'], ['hand_in', '交件'], ['lookback', '回頭看'], ['review_self', '自查'], ['review_person', '你審']]) words['ui.devflow.cell.' + k] = { 'zh-TW': w };
+  const body = (version, cells) => ({ rulebook: { id: 'rb_1', name: 'Mine' }, version: { version }, cells, words, kinds: ['claim', 'plan', 'code', 'hand_in', 'review_self', 'review_person', 'lookback'], fixed_kinds: ['claim', 'plan', 'code', 'hand_in', 'lookback'] });
+  const U = '/api/v1/dev-flow/rulebooks/rb_1', doms = {};
+  const BY = 'page:0011223344556677';
+  const cx = {
+    lang: 'zh-TW', W, fill, el, btn, fmtAt: (x) => 'at ' + x, document: { hidden: false }, openId: 'dfp_1', gets: [], trees: 0, tree: { rulebook: 'rb_1', items: [] }, encodeURIComponent,
+    $: (id) => doms[id] || (doms[id] = mk()), draw: () => {}, trDraw: () => {}, loadTree: () => {}, items: () => [], newKey: () => 'k',
+    GET: {
+      '/api/v1/dev-flow/rulebooks': { rulebooks: [{ id: 'rb_1', name: 'Mine', builtin: false, deleted: false, latest_version: 5, reviews: 1, minors: 0 }, { id: 'rb_2', name: 'Two', builtin: false, deleted: false, latest_version: 1, reviews: 0, minors: 0 }] },
+      [U]: body(5, put(K('review_1', 'review_person'))),
+      [U + '?version=2']: body(2, base),
+      [U + '?version=3']: body(3, put(K('review_1', 'review_self', { exits: { fail: { goto: 'plan' } }, settings: { cell: 'dfcc_secret' } }))),
+      [U + '/changes']: { rulebook: 'rb_1', versions: [
+        { version: 1, by: 'aib', at: 'T1', changes: base.map((c) => ({ change: 'added', cell: c.key })) },
+        { version: 2, by: BY, at: 'T2', changes: [{ change: 'changed', cell: 'code', parts: ['todo', 'later_part'] }, { change: 'later_change', cell: 'code' }] },
+        { version: 3, by: BY, at: 'T3', changes: [{ change: 'added', cell: 'review_1' }] },
+        { version: 4, by: BY, at: 'T4', changes: [{ change: 'removed', cell: 'review_1' }] },
+        { version: 5, by: 'other', at: 'T5', changes: [{ change: 'added', cell: 'review_1' }, { change: 'moved', cell: 'hand_in' }] },
+      ] },
+    },
+  };
+  cx.call = async (m, url) => { cx.gets.push(m + ' ' + url); return cx.GET[url] ? { ok: true, status: 200, code: '', body: JSON.parse(JSON.stringify(cx.GET[url])) } : { ok: false, status: 404, code: 'not_found', message: 'no such version', body: { code: 'not_found' } }; };
+  vm.createContext(cx);
+  vm.runInContext(js.slice(a, b) + '\nthis.RB = RB; this.CH = CH; this.loadRb = loadRb; this.loadCh = loadCh; this.chOpen = chOpen; this.chMore = chMore; this.rbPick = rbPick;', cx);
+  const R = () => cx.$('dfChRows'), row = (i) => texts(R().kids[i]);
+  const raw = () => /review_1|page:|0011|later_|not_found|no such|no\.such|dfcc_|ui\.devflow|undefined/.test(texts(R()) + texts(cx.$('dfChNote')));
+  lateChecks.push((async () => {
+    cx.RB.id = 'rb_1';
+    await cx.loadRb(); await tick();
+    ok(cx.gets.includes('GET ' + U + '/changes') && R().kids.length === 5 && cx.$('dfChNote').hidden === true, 'reason: changes_not_read_with_the_rulebook ' + cx.gets.join());
+    ok(row(0).includes(fill(W.ch_added, { cell: '你審' })) && row(0).includes(fill(W.ch_moved, { cell: '交件' })) && row(0).includes(W.ch_by_other + ' · at T5'), 'reason: changes_latest_row ' + row(0));
+    ok(row(1).includes(fill(W.ch_removed, { cell: W.ch_cell })) && row(2).includes(fill(W.ch_added, { cell: W.ch_cell })) && row(2).includes(W.ch_by_you), 'reason: changes_old_cell_named_by_todays_kind ' + row(1) + row(2));
+    ok(row(3).includes(fill(W.ch_changed, { cell: '寫程式', parts: W.rb_todo + W.a_sep + W.ch_p_other })) && row(3).includes(W.ch_other) && row(4).includes(fill(W.ch_first, { n: 5 })) && row(4).includes(W.ch_by_aib), 'reason: changes_old_rows ' + row(3) + row(4));
+    ok(!raw(), 'reason: changes_code_shown ' + texts(R()));
+    // 一樣不重畫
+    const kept = R().kids[0];
+    await cx.loadCh();
+    ok(R().kids[0] === kept, 'reason: changes_redrawn_without_a_change');
+    // 並排:讀前一版和這一版,只能看,每一格寫它怎麼了;打開之後知道是哪一種
+    cx.gets = [];
+    await cx.chOpen(3);
+    ok(cx.gets.join() === 'GET ' + U + '?version=2,GET ' + U + '?version=3', 'reason: changes_side_reads ' + cx.gets.join());
+    const side = all(R().kids[2]).find((x) => x.cls === 'dfchside'), st = side ? texts(side) : '';
+    ok(side && st.includes(fill(W.rb_version, { n: 2 })) && st.includes(fill(W.rb_version, { n: 3 })) && st.includes('自查 | ' + W.ch_t_added) && st.includes('<b>寫</b>') && st.includes(W.ch_line_unread + ' · ' + W.rb_every) && st.includes(fill(W.gr_f_goto, { name: '寫做法' })) && st.includes(W.ch_set_other) && st.includes(W.ch_side_note), 'reason: changes_side_wrong ' + st);
+    ok(side && !all(side).some((x) => ['button', 'input', 'select', 'textarea'].includes(x.tag)), 'reason: changes_side_not_read_only');
+    ok(row(2).includes(fill(W.ch_added, { cell: '自查' })) && !raw(), 'reason: changes_side_name_or_code_shown ' + texts(R()));
+    // 讀過的一版不再讀;有一版讀不到:說讀不到,不顯示代碼
+    cx.gets = [];
+    await cx.chOpen(4);
+    ok(cx.gets.join() === 'GET ' + U + '?version=4' && row(1).includes(W.ch_side_bad) && !raw(), 'reason: changes_side_bad_not_said ' + cx.gets.join() + row(1));
+    await cx.chOpen(4);
+    ok(!all(R()).some((x) => x.cls === 'dfchside') && cx.CH.open === 0, 'reason: changes_side_not_closed');
+    // 一次畫 10 版,按了再畫
+    cx.GET[U + '/changes'].versions = Array.from({ length: 12 }, (_, i) => ({ version: i + 1, by: BY, at: 'T', changes: [] }));
+    await cx.loadCh();
+    ok(R().kids.length === 10 && !cx.$('dfChMore').hidden && cx.$('dfChMore').textContent === fill(W.ch_more, { n: 2 }) && row(0).includes(W.ch_same), 'reason: changes_not_cut ' + R().kids.length);
+    cx.chMore();
+    ok(R().kids.length === 12 && cx.$('dfChMore').hidden, 'reason: changes_more_shows_nothing');
+    // 藏起來不讀;換看別的規章:舊的清掉;讀不到說讀不到
+    cx.document.hidden = true; cx.gets = []; await cx.loadCh();
+    ok(!cx.gets.length, 'reason: changes_read_while_hidden');
+    cx.document.hidden = false; cx.GET['/api/v1/dev-flow/rulebooks/rb_2'] = body(1, base);
+    cx.rbPick('rb_2'); await tick();
+    ok(R().kids.length === 0 && cx.$('dfChNote').hidden === false && cx.$('dfChNote').textContent === W.ch_bad && cx.CH.id === 'rb_2' && !Object.keys(cx.CH.body).length, 'reason: changes_unread_not_said ' + cx.$('dfChNote').textContent);
+  })());
+}
 // 全頁拖檔防護(aeb5c REVIEW-b42 N、REVIEW-dropguard-41798958e6 N1–N3;9ad07 12-07):共用 dropguard.js,每一頁都載;只有能放的地方顯示可放;提示寫原因
 {
   const dg = read('apps/web/dist/dropguard.js');

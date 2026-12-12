@@ -241,3 +241,20 @@
 .dfcu h3{margin:10px 0 0;font-size:13px;color:var(--dim);font-weight:400}
 .dfcuform{display:grid;gap:6px;margin-top:6px;min-width:0}
 .dfcuform textarea.dfin{resize:vertical;min-height:44px}
+/* FLOW 2.6.3:改過的紀錄(流程規章裡)。一版一列;並排兩欄,窄的時候上下排;有改的格金框加字 */
+.dfch{display:grid;gap:6px;margin-top:6px;min-width:0}
+.dfch h3{margin:0;font-size:13px;color:var(--dim);font-weight:400}
+.dfch .k{justify-self:start}
+.dfch .k[hidden]{display:none}
+.dfchrow{flex-wrap:wrap}
+.dfchwhat{flex:1 1 220px;min-width:0;display:grid;gap:2px;font-size:13px}
+.dfchside{flex-basis:100%;min-width:0;display:grid;gap:6px}
+.dfchrow .dfchside>p{margin:0;white-space:normal}
+.dfchtwo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.dfchcol{min-width:0;display:grid;gap:6px;align-content:start}
+.dfchcell{display:grid;gap:3px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);min-width:0}
+.dfchcell.diff{border-color:var(--gold)}
+.dfchhead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
+.dfchhead .dfmove{white-space:normal}
+.dfchln{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12.5px}
+@media (max-width:700px){.dfchtwo{grid-template-columns:minmax(0,1fr)}}
