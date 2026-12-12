@@ -233,6 +233,13 @@ Ordered `waiting` first (the most waiting first), then `running`, `done`, `cance
 
 `{"lookbacks": [{id, task, run, who, done_pct, others_now, others_moved, unread_ids, adjust, suggestions, no_suggestions, read, closed_ids, failed_ids, status, summary, at}, ...]}`, the task's 回頭看單 in the order written (`status` `partial` or `ok`; see `act dev_flow_lookback_submit`).
 
+### `GET /api/v1/dev-flow/items/{id}/timeline`
+
+The 紀錄 of an item and of all under it (3.3.3; `crates/aibd/src/dev_flow_timeline.rs`), the latest first: `{"item", "counts" {"words", "agree", "ticket", "review", "council"}, "lines" [{id, at, kind, what, item, by, ...}], "next"}`. Nothing is kept for it. Queries: `kind` one of the five (another: 400 `kind`), `before` the `next` of the page before (else 400 `before`); any other: 400 `unknown_field`. 50 lines a page; `next` is null on the last. `counts` are of the whole, whatever `kind` is asked.
+
+- `words`: `not_ok`, the person's 不對, with `text` (what the person saw, in full: shown as plain text) and `lines`. `agree`: `ok`, the person's 對. `ticket`: `claim` or `done`. `review`: `review` with `verdict` (null: none kept). `council`: `opened` and `concluded` (with `verdict`), each with `council`.
+- What a ticket says is read with the ticket. A line's `id` is the row it is of.
+
 ### `GET /api/v1/dev-flow/items/{id}/spans`
 
 `{"spans": [{id, run, cell, who, kind, start_at, last_alive, end_at, ms, estimated, result}, ...]}` of the run `task:<id>`, in the order written.

@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 31] = [
+pub const READS: [&str; 32] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -221,6 +221,7 @@ pub const READS: [&str; 31] = [
     crate::guard::DEV_FLOW_RULEBOOK_CHANGES,
     crate::guard::DEV_FLOW_ITEM_PROMPT,
     crate::guard::DEV_FLOW_ITEM_LOOKBACKS,
+    crate::guard::DEV_FLOW_ITEM_TIMELINE,
     crate::guard::DEV_FLOW_PROJECT_TALK,
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_BOARD,
@@ -12851,4 +12852,8 @@ mod tests {
     // ---- FLOW 2.4.5 B: whom the flow calls (`called.rs` beside) ----
 
     mod called;
+
+    // ---- FLOW 3.3.3: the 紀錄 of an item (`timeline.rs` beside) ----
+
+    mod timeline;
 }

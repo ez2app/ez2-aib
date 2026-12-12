@@ -72,6 +72,8 @@ pub const DEV_FLOW_RULEBOOK_CHANGES: &str = "/api/v1/dev-flow/rulebooks/{id}/cha
 pub const DEV_FLOW_ITEM_PROMPT: &str = "/api/v1/dev-flow/items/{id}/cells/{key}/prompt";
 /// FLOW 3.2.3: a task's 回頭看單 (a read; `crate::dev_flow_lookback`).
 pub const DEV_FLOW_ITEM_LOOKBACKS: &str = "/api/v1/dev-flow/items/{id}/lookbacks";
+/// FLOW 3.3.3: the 紀錄 of an item and all under it (a read; `crate::dev_flow_timeline`).
+pub const DEV_FLOW_ITEM_TIMELINE: &str = "/api/v1/dev-flow/items/{id}/timeline";
 /// FLOW 4.1: a project's talk, its points and its drafts (`dev_flow_talk::talk`).
 pub const DEV_FLOW_PROJECT_TALK: &str = "/api/v1/dev-flow/projects/{id}/talk";
 /// FLOW 乙段 3.4 其餘: the heat, the build and merge queues, the bypasses and the coordinators
@@ -224,6 +226,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_RULEBOOK_CHANGES,
     DEV_FLOW_ITEM_PROMPT,
     DEV_FLOW_ITEM_LOOKBACKS,
+    DEV_FLOW_ITEM_TIMELINE,
     DEV_FLOW_PROJECT_TALK,
     DEV_FLOW_RESOURCES,
     DEV_FLOW_AFTERCLEAN,

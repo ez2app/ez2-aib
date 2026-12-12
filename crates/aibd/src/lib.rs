@@ -59,6 +59,7 @@ pub mod dev_flow_team;
 pub mod dev_flow_tickets;
 pub mod dev_flow_tool;
 pub mod dev_flow_time;
+pub mod dev_flow_timeline;
 pub mod display;
 pub mod dm_cards;
 pub mod dm_import;
