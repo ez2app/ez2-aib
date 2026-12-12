@@ -308,6 +308,9 @@ fn what_is_in_hand_is_ended_or_let_go_of() {
     assert_eq!(from, None, "reason: its_old_claim_counts");
     let done = m.h.seat(A, &file(&writing, "done", DONE_TEXT, "d9"));
     assert_eq!(code(&done).1, "no_claim", "reason: handed_in_on_it");
+    // and as long as a seat with a copy off the old folder is to write it, that is said (aeb5c L4)
+    let read = || ok(read_answer(&m.cx(&|| {}), "dfp_1", None));
+    assert_eq!(read()["old_copies"], json!([writing]), "reason: unsaid");
 }
 
 // MOV3 a ticket filed while it moves: the work is there, the project is not moved and the person
@@ -334,6 +337,76 @@ fn a_list_that_changed_meanwhile_moves_nothing() {
     assert_eq!(now["leave"][0]["item"], json!(late));
     m.moves(OTHER, "k4");
     assert_eq!(m.owner().as_deref(), Some(OTHER));
+}
+
+/// [`Run`], with `then` done once, at the `at`th question whether a seat is in a turn.
+struct Late<'a> {
+    run: &'a Run,
+    then: &'a dyn Fn(),
+    at: usize,
+    asked: Mutex<usize>,
+}
+
+impl Seats for Late<'_> {
+    fn live(&self) -> Vec<String> {
+        self.run.live()
+    }
+
+    fn in_turn(&self, seat: &str) -> bool {
+        let n = {
+            let mut asked = self.asked.lock().expect("asked");
+            *asked += 1;
+            *asked
+        };
+        if n == self.at {
+            (self.then)();
+        }
+        self.run.in_turn(seat)
+    }
+
+    fn kept_in(&self) -> PathBuf {
+        self.run.kept_in()
+    }
+}
+
+// MOV9 (afb95 N4 on 647360b20) a task claimed after the list was agreed to and before the folders
+// are held: nothing is brought and nothing moves
+#[test]
+fn what_changes_before_the_folders_are_held_brings_nothing() {
+    let m = moving();
+    m.merged("pear", &m.at(OWNER));
+    m.moves(OWNER, "k1");
+    let late = m.h.another("late", &[A], &[B, C]);
+    let claims = || m.files(A, &late, ("claim", "mine"));
+    let seats = |at: usize| Late {
+        run: &m.run,
+        then: &claims,
+        at,
+        asked: Mutex::new(0),
+    };
+    let nothing = || {};
+    // the questions one reading of the list asks
+    let one = seats(0);
+    let mut cx = m.cx(&nothing);
+    cx.seats = &one;
+    let w = ok(read_answer(&cx, "dfp_1", Some(OTHER)));
+    let asked = *one.asked.lock().expect("asked");
+    assert!(asked > 0, "precondition: asked");
+    let two = seats(asked + 1);
+    let mut cx = m.cx(&nothing);
+    cx.seats = &two;
+    let body = json!({
+        "type": PROJECT_FOLDER,
+        "project": "dfp_1",
+        "to": OTHER,
+        "list_sha256": w["list_sha256"],
+        "idem_key": "k2",
+    });
+    let got = move_answer(&cx, (PAGE, BY), &body, m.h.fresh_as("dfw_"));
+    assert_eq!(code(&got).1, "list_changed", "reason: not_asked_again");
+    assert_eq!(got.expect("said").1["brought"], false, "reason: brought");
+    assert!(!m.at(OTHER).join("pear.rs").exists(), "reason: in_it");
+    assert_eq!(m.owner().as_deref(), Some(OWNER), "reason: moved");
 }
 
 // MOV4 nobody who works in either folder is in a turn, one who shares it too
@@ -401,6 +474,17 @@ fn the_first_folder_said_keeps_what_came_off_it() {
     m.moves(OWNER, "k1");
     let after = first_claim(&m.h.db, &writing).expect("read");
     assert!(after.is_some() && after == before, "reason: claimed_again");
+
+    // one being written off another folder is let go of, and it is said before (aeb5c M2)
+    let m = moving();
+    let here = m.claimed("plum", &m.at(OWNER));
+    let off = m.claimed("lime", &m.at(OTHER));
+    let w = m.window(OWNER);
+    let want = json!([{ "item": off, "back": false, "aside": false }]);
+    assert_eq!(w["leave"], want, "reason: let_go_unsaid {w}");
+    assert_eq!(m.moves(OWNER, "k1")["let_go"], 1, "reason: count");
+    let counts = |i: &str| first_claim(&m.h.db, i).expect("read").is_some();
+    assert!(counts(&here) && !counts(&off), "reason: which");
 }
 
 // MOV7 a seat is taken by what aibd wrote of it: one that stopped, one that shares another's
@@ -420,7 +504,8 @@ fn only_a_running_seats_own_folder_is_a_choice() {
     m.run.live.lock().expect("live").retain(|s| s != OWNER);
     let v = read();
     m.no_path(&v);
-    let want = json!({ "seat": OWNER, "runs": false, "there": true });
+    let mut want = json!({ "seat": OWNER, "name": OWNER, "runs": false, "there": true });
+    want["archived"] = json!(false);
     assert_eq!(v["owner"], want, "reason: not_told_it_stopped");
     assert_eq!(v["choices"], json!([OTHER]));
     let gone = read_answer(&m.cx(&|| {}), "dfp_none", None);

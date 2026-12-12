@@ -13,7 +13,8 @@
 //!   new folder ([`crate::dev_flow_folder::first_claim`]).
 //!
 //! A folder is read from the seats aibd opened, never from the page or from a file a seat writes.
-//! No path is in an answer, a kept answer or a log line of this file.
+//! No path is in an answer or a kept answer; git's own words, which may name one, are in the log
+//! only.
 
 use crate::api::AppState;
 use crate::dev_flow::{not_finished, opened, plugin_on, read_failed, Opened, Refused};
@@ -39,7 +40,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -193,6 +194,19 @@ struct Let {
     /// It was sent back: what was written before is not brought.
     back: bool,
     aside: bool,
+}
+
+impl Let {
+    /// Whether the head its work is counted from is under `top`, the head of the folder `new`: a
+    /// claim off it counts on ([`first_claim`]).
+    fn there(&self, db: &FlowDb, (new, hooks): (&Path, &Path), top: &str) -> Result<bool, No> {
+        let file = |e: aib_store::StoreError| No::Git(e.to_string());
+        let head = crate::dev_flow_four::first_claim_head(db, &self.item).map_err(file)?;
+        match head {
+            Some(h) => carry::holds(new, hooks, &h, top),
+            None => Ok(false),
+        }
+    }
 }
 
 /// What the person does first with a task that cannot be let go of.
@@ -354,7 +368,8 @@ impl Plan {
 
     /// What the person agreed to: from where, to whose folder, and the claims let go of.
     fn about(&self) -> Value {
-        let claims = self.tasks.lets.iter().map(|l| [&l.item, &l.claim]);
+        let claim = |l: &Let| json!([l.item, l.claim, l.back, l.aside]);
+        let claims = self.tasks.lets.iter().map(claim);
         json!({
             "was": self.was.as_ref().map(|w| &w.id),
             "to": self.to.owner,
@@ -541,20 +556,43 @@ fn ranges(db: &FlowDb) -> Read<Vec<(Option<String>, String)>> {
     Ok(of_a_task.map(|s| (s.from, s.to)).collect())
 }
 
+fn cannot(why: Refusal) -> Value {
+    let mut v = why.more;
+    v["can"] = json!(false);
+    v["code"] = json!(why.code);
+    v["message"] = json!(why.message);
+    v
+}
+
+/// The tasks in hand whose work is not counted from a head the new folder has.
+fn not_there<'a>(cx: &MvCx<'_>, db: &FlowDb, p: &'a Plan) -> Result<Vec<&'a Let>, No> {
+    let at = (p.to.folder.as_path(), cx.hooks.as_path());
+    let top = carry::head_of(at.0, at.1)?;
+    let mut out = Vec::new();
+    for l in &p.tasks.lets {
+        if !l.there(db, at, &top)? {
+            out.push(l);
+        }
+    }
+    Ok(out)
+}
+
 /// [`window`] as the page reads it.
 fn window_json(cx: &MvCx<'_>, db: &FlowDb, project: &str, to: &str) -> Said {
     let (p, way, sha) = match window(cx, db, project, to)? {
         Ok(w) => w,
-        Err(why) => {
-            let mut v = why.more;
-            v["can"] = json!(false);
-            v["code"] = json!(why.code);
-            v["message"] = json!(why.message);
-            return Ok((StatusCode::OK, v));
-        }
+        Err(why) => return Ok((StatusCode::OK, cannot(why))),
     };
-    let row = |l: &Let| json!({ "item": l.item, "back": l.back, "aside": l.aside });
-    let leave: Vec<Value> = p.tasks.lets.iter().map(row).collect();
+    // the first folder said: a claim off it counts on, and only the others are let go of
+    let mut lets: Vec<&Let> = p.tasks.lets.iter().collect();
+    if matches!(way, Way::First) {
+        lets = match not_there(cx, db, &p) {
+            Ok(l) => l,
+            Err(why) => return Ok((StatusCode::OK, cannot(said_of(why)))),
+        };
+    }
+    let row = |l: &&Let| json!({ "item": l.item, "back": l.back, "aside": l.aside });
+    let leave: Vec<Value> = lets.iter().map(row).collect();
     let mut v = json!({
         "can": true,
         "project": project,
@@ -577,7 +615,7 @@ fn window_json(cx: &MvCx<'_>, db: &FlowDb, project: &str, to: &str) -> Said {
                 let of = ranges(db).map_err(read_failed)?;
                 v["commits"] = json!(seen.commits);
                 v["on_push"] = json!(seen.on_push);
-                // not told: null, the page says nothing of it (R25)
+                // not read: null, and the page says it is not (R25)
                 v["of_no_task"] = json!(carry::loose(&two, seen, &of).ok());
                 v["not_committed"] = json!(carry::uncommitted(&two).ok());
             }
@@ -596,31 +634,31 @@ fn refused(why: Refusal) -> Said {
 }
 
 /// The row of the move, written while the folders are held: each task let go of says whether the
-/// head its work is counted from is in the new folder.
+/// head its work is counted from is in the new folder. How many have to be claimed again.
 fn put(
     cx: &MvCx<'_>,
     db: &FlowDb,
     p: Plan,
     (project, by, fresh): (&str, &str, Fresh),
     came: bool,
-) -> Result<(), No> {
+) -> Result<usize, No> {
     let file = |e: aib_store::StoreError| No::Git(e.to_string());
     let (new, hooks) = (p.to.folder.as_path(), cx.hooks.as_path());
     let top = carry::head_of(new, hooks)?;
     let mut left = Vec::new();
     for l in &p.tasks.lets {
-        let head = crate::dev_flow_four::first_claim_head(db, &l.item).map_err(file)?;
         left.push(Left {
             item: l.item.clone(),
             claim: l.claim.clone(),
-            there: match head {
-                Some(h) => carry::holds(new, hooks, &h, &top)?,
-                None => false,
-            },
+            there: l.there(db, (new, hooks), &top)?,
         });
     }
+    // moved, every one is: the copies came off the old folder
+    let again = left.iter().filter(|l| p.was.is_some() || !l.there).count();
     let left = serde_json::to_string(&left).map_err(|e| No::Git(e.to_string()))?;
-    let folder = new.to_str().ok_or_else(|| No::Git("not utf-8".to_owned()))?;
+    let folder = new
+        .to_str()
+        .ok_or_else(|| No::Git("not utf-8".to_owned()))?;
     let row = FolderRow {
         id: fresh.id,
         project: project.to_owned(),
@@ -634,7 +672,19 @@ fn put(
     let was = p.was.map(|w| w.id);
     let written = db.folder_put(row, was, &p.moment).map_err(file)?;
     let late = || No::Refused(changed(came));
-    written.then_some(()).ok_or_else(late)
+    written.then_some(again).ok_or_else(late)
+}
+
+/// Why the project is not moved, once the folders were held; `brought`: the work is in the new
+/// folder all the same, and it is said (18992 L3 on 647360b20).
+fn after_carry(why: No, brought: bool) -> Refusal {
+    match why {
+        No::Git(why) if brought => {
+            tracing::warn!(error = %why, "dev-flow: a project's work is brought, it is not moved");
+            changed(true)
+        }
+        why => said_of(why),
+    }
 }
 
 /// `dev_flow_project_folder` (the page; see the module text).
@@ -677,7 +727,7 @@ pub(crate) fn move_answer(
         *held.borrow_mut() = Some(now);
         Ok(None)
     };
-    let write = |came: usize| -> Result<(), No> {
+    let write = |came: usize| -> Result<usize, No> {
         let p = held.borrow_mut().take().ok_or(No::Moved)?;
         put(cx, &db, p, (project, by, fresh), came > 0)
     };
@@ -688,14 +738,15 @@ pub(crate) fn move_answer(
             let two = Two { old, new, hooks };
             let by = (AIB_NAME, AIB_MAIL);
             let then = |now: &Seen| write(now.commits);
-            (seen.commits, carry::carry(&two, by, &ask, &|| {}, then))
+            (seen.commits, carry::carry(&two, by, (&ask, Some(seen)), &|| {}, then))
         }
         _ => (0, carry::hold(old, new, hooks, &ask, || write(0))),
     };
-    if let Err(why) = got.and_then(|written| written) {
-        return refused(said_of(why));
-    }
-    let n = first.tasks.lets.len();
+    let n = match got {
+        Ok(Ok(n)) => n,
+        Ok(Err(why)) => return refused(after_carry(why, came > 0)),
+        Err(why) => return refused(said_of(why)),
+    };
     let v = json!({ "project": project, "to": to, "brought": came, "let_go": n });
     keep(&db, key, StatusCode::OK, v)
 }
@@ -712,8 +763,22 @@ pub(crate) fn read_answer(cx: &MvCx<'_>, project: &str, to: Option<&str>) -> Sai
     let (merged, into) = merged_into(cx, &db, project).map_err(read_failed)?;
     let owner = kept.as_ref().map(|k| {
         let place = |stopped| now.place(&k.owner, stopped).is_some();
-        json!({ "seat": k.owner, "runs": place(false), "there": place(true) })
+        let (name, archived) = match cx.store.seat(&k.owner) {
+            Ok(Some(s)) => (Some(s.name), s.state == aib_store::ARCHIVED),
+            _ => (None, false),
+        };
+        json!({
+            "seat": k.owner,
+            "name": name,
+            "runs": place(false),
+            "there": place(true),
+            "archived": archived,
+        })
     });
+    let old_copies = match &kept {
+        Some(k) => old_copies(cx, &db, project, &k.owner).map_err(read_failed)?,
+        None => Vec::new(),
+    };
     // work with no folder kept is in one already: that one is said, whether its seat runs or not
     let choices = match into {
         _ if kept.is_some() || merged == 0 => now.choices(),
@@ -724,8 +789,35 @@ pub(crate) fn read_answer(cx: &MvCx<'_>, project: &str, to: Option<&str>) -> Sai
         "owner": owner,
         "choices": choices,
         "merged": merged,
+        "old_copies": old_copies,
     });
     Ok((StatusCode::OK, v))
+}
+
+/// The tasks to write whose writer's copy came off another folder than `owner`'s: what it hands
+/// in is refused, so another seat is to write each (aeb5c L4 on 647360b20). One whose copy is not
+/// read is not named.
+fn old_copies(cx: &MvCx<'_>, db: &FlowDb, project: &str, owner: &str) -> Read<Vec<String>> {
+    let snap = db.snapshot()?;
+    let Some(p) = Project::read(db, &snap, project)? else {
+        return Ok(Vec::new());
+    };
+    let mut off: BTreeMap<String, bool> = BTreeMap::new();
+    let mut out = Vec::new();
+    for id in p.tasks().into_iter().filter(|id| !p.aside(id)) {
+        let spot = spot_of(db, &snap, id)?;
+        if spot.handed || !let_go_in(spot.kind.as_deref()) {
+            continue;
+        }
+        let Some(writer) = db.writer(id)? else {
+            continue;
+        };
+        let other = || source(cx.store, &writer).is_ok_and(|s| s != owner);
+        if *off.entry(writer.clone()).or_insert_with(other) {
+            out.push(id.clone());
+        }
+    }
+    Ok(out)
 }
 
 // ---- routing ----
@@ -802,5 +894,16 @@ mod tests {
         for kind in ended.iter().chain(&more) {
             assert!(!let_go_in(Some(kind)), "reason: let_go_of {kind}");
         }
+    }
+
+    // MOV12 (18992 L3 on 647360b20) what fails once the work is in the new folder says so
+    #[test]
+    fn a_failure_after_the_work_came_says_it_came() {
+        let why = || No::Git("the file was not read".to_owned());
+        let late = after_carry(why(), true);
+        assert_eq!(late.code, "list_changed");
+        assert_eq!(late.more["brought"], true, "reason: said_nothing_moved");
+        assert_eq!(after_carry(why(), false).code, "git_failed");
+        assert_eq!(after_carry(No::Same, true).code, "same_folder");
     }
 }

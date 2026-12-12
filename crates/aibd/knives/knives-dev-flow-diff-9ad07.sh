@@ -217,7 +217,7 @@ kc '.ok().filter(|_| on_branch) else {' '.ok().filter(|_| on_branch || true) els
 # RDK52 a settings file comes along
 kc '    if !loads.is_empty() {' '    if loads.len() > 9 {' settings_in_any_commit_are_not_brought
 # RDK53 it is not asked again once the commits came
-kc $'    between();\n    asked(ask)?;' $'    between();\n    let _ = ask;' it_is_asked_again_before_it_is_merged
+kc '    again?;' '    let _ = again;' it_is_asked_again_before_it_is_merged
 # RDK54 a head that moved meanwhile is not seen
 kc '    if look(two)? != *seen {' '    if look(two)?.was != seen.was {' \
    it_is_asked_again_before_it_is_merged
@@ -240,7 +240,10 @@ kc '    if !as_put || lines(&more).iter().any(|n| !trail(n)) {' \
 kc 'Err(if as_it_was { why }' 'Err(if as_it_was || !why.code().is_empty() { why }' \
    it_is_asked_again_before_it_is_merged
 # RDK58d two folders are taken in the order they are named
-kc $'    dirs.sort();\n    dirs.dedup();' '    dirs.dedup();' two_moves_the_other_way_round_both_end
+kc '    dirs.sort();' '    let _ = &dirs;' two_moves_the_other_way_round_both_end
+# RDK58e (afb95 L1, 18992 L1 on 647360b20) what came into the old folder since it was shown comes too
+kc 'a.main != seen.main || a.how != seen.how' 'a.main.len() != seen.main.len() || a.how != seen.how' \
+   work_merged_while_it_waited_is_not_brought_unseen
 # RDK59 (r12c, r12d §3) the project is moved over work written since its tasks were read
 python3 -I scripts/knife.py crates/aib-store/src/flow/folders.rs \
    '            if wrote_in(&tx, &row.project)? != moment {' \
@@ -250,7 +253,7 @@ python3 -I scripts/knife.py crates/aib-store/src/flow/folders.rs \
 kv() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_move.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::moving::; }
 # RDK60 an old list is taken
-kv '    if sha != b.list_sha256 {' '    if b.list_sha256.is_empty() {' \
+kv '    if sha != b.list_sha256 {' '    if sha.is_empty() || b.list_sha256.is_empty() {' \
    a_list_that_changed_meanwhile_moves_nothing
 # RDK61 only the folder's owner is asked whether it is in a turn
 kv '        let mut ids = self.metas.iter().filter(here).map(|m| &m.seat_id);' \
@@ -264,8 +267,22 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_move.rs \
    '        Some(_) => false,' '        Some(_) => true,' \
    --expect-fail only_a_task_being_written_is_let_go_of \
    -- cargo test -p aibd --locked --lib dev_flow_move::tests::
+# RDK62c (aeb5c M2 on 647360b20) the first folder said lets go of a task and does not say so
+kv '        lets = match not_there(cx, db, &p) {' '        lets = match not_there(cx, db, &p).map(|l| l.into_iter().take(0).collect::<Vec<_>>()) {' \
+   the_first_folder_said_keeps_what_came_off_it
+# RDK62d (aeb5c L4) a writer with a copy off the old folder is not said
+kv 'source(cx.store, &writer).is_ok_and(|s| s != owner)' 'source(cx.store, &writer).is_ok_and(|s| s != owner && s.is_empty())' \
+   what_is_in_hand_is_ended_or_let_go_of
+# RDK62e (18992 L3) what fails after the work came says nothing moved
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_move.rs \
+   '        No::Git(why) if brought => {' '        No::Git(why) if brought && why.is_empty() => {' \
+   --expect-fail a_failure_after_the_work_came_says_it_came \
+   -- cargo test -p aibd --locked --lib dev_flow_move::tests::
+# RDK62f (afb95 N4) what changed before the folders were held is not asked about again
+kv '        if now.about() != agreed {' '        if now.about()["to"] != agreed["to"] {' \
+   what_changes_before_the_folders_are_held_brings_nothing
 # RDK63 the old claim of a task let go of still counts
-kv 'carry::holds(new, hooks, &h, &top)?,' 'carry::holds(new, hooks, &h, &top)? || !h.is_empty(),' \
+kv '            Some(h) => carry::holds(new, hooks, &h, top),' '            Some(h) => carry::holds(new, hooks, &h, top).map(|_| true),' \
    what_is_in_hand_is_ended_or_let_go_of
 # RDK64 work merged is left behind with the rest
 kv 'Err(why) if p.merged == 0 && stays(&why) => {' 'Err(why) if p.merged < 99 && stays(&why) => {' \

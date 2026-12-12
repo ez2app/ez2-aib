@@ -8863,9 +8863,11 @@ const shortcutChecks = (async () => {
     ok(c.text().includes('做在「小明」的資料夾') && c.posts.length === 0, 'reason: folder_owner_unsaid');
     c.btn(W.f_change).on.click(); const sel = all(c.body(), (x) => x.tag === 'select')[0];
     ok(sel && sel.kids.map((o) => o.value).join() === ',seat_b', 'reason: folder_choices_wrong');
+    ok(!c.text().includes(W.f_h_redo), 'reason: folder_window_before_a_choice');
     sel.value = 'seat_b'; sel.on.change(); await tick();
     const t = c.text();
     ok(['從「小明」的資料夾換到「小華」的資料夾', '已經做好的 3 項', '2 個提交', '.github/workflows/ci.yml', 'Plum', 'Kiwi', '<b>Fig</b>', W.f_keep].every((w) => t.includes(w)), 'reason: folder_window_leaves_out ' + t);
+    ok(all(c.body(), (x) => x.tag === 'h3').map((x) => x.textContent).slice(1).join() === [W.f_h_redo, W.f_h_note].join(), 'reason: folder_window_not_in_parts');
     c.answers.push({ status: 0 }, { status: 409, body: { code: 'list_changed', brought: true } });
     c.btn(W.f_go).on.click(); await tick();
     ok(c.text().includes(W.f_e_net), 'reason: folder_no_answer_unsaid');
@@ -8883,16 +8885,35 @@ const shortcutChecks = (async () => {
     ok(no.includes(W.f_c_work_not_merged) && no.includes('Kiwi · ' + W.f_n_merge) && no.includes('<b>Fig</b> · ' + W.f_n_wait_review) && no.includes(W.f_back_warn) && no.includes('Kiwi · cell:own_1 · ' + W.f_n_finish_cell) && !c.btn(W.f_go), 'reason: folder_next_step_unsaid ' + no);
     c.win = { can: false, code: 'odd_code' }; all(c.body(), (x) => x.tag === 'select')[0].value = 'seat_b'; all(c.body(), (x) => x.tag === 'select')[0].on.change(); await tick();
     ok(c.text().includes(W.f_c_other) && !c.text().includes('odd_code'), 'reason: folder_shows_a_code');
+    // 讀不到的要說(R25);名單長只寫 5 個
+    const pick = async (w) => { c.win = w; const q = all(c.body(), (x) => x.tag === 'select')[0]; q.value = 'seat_b'; q.on.change(); await tick(); return c.text(); };
+    const un = await pick(Object.assign({}, may, { of_no_task: null, not_committed: null, also: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] }));
+    ok(un.includes(W.f_loose_unread) && un.includes('讀不到「小明」的資料夾'), 'reason: folder_unread_unsaid ' + un);
+    ok(un.includes('p5、還有 2 項') && !un.includes('p6'), 'reason: folder_list_with_no_end');
     const n0 = c.gets.length; c.document.hidden = true; c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved"}'); await tick();
     ok(c.gets.length === n0, 'reason: folder_reads_hidden');
   })());
   // 組隊之前:沒選過的把選好的那一位記下來;停著、沒有可以選的各說一句,不開人
   lateChecks.push((async () => {
-    const one = mk(at(''), { can: true, way: 'first', from: null, to: 'seat_a', merged: 0, leave: [], also: [], list_sha256: 'sha-0' });
+    const only = Object.assign(at(''), { choices: ['seat_a'] });
+    const one = mk(only, { can: true, way: 'first', from: null, to: 'seat_a', merged: 0, leave: [{ item: 'dfi_2' }], also: [], list_sha256: 'sha-0' });
     one.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok(one.text().includes('這幾項的碼不在「小明」的資料夾') && one.text().includes('<b>Fig</b>') && all(one.body(), (x) => x.tag === 'button' && x.textContent === W.f_pick).length === 1, 'reason: folder_first_leaves_out ' + one.text());
     one.answers.push({ status: 200, body: {}, then: () => { one.folder = at('seat_a'); } });
     const got = await one.dfFolder.ready();
     ok(got.owner === 'seat_a' && one.posts.length === 1 && one.posts[0].list_sha256 === 'sha-0', 'reason: folder_first_not_kept ' + JSON.stringify(got));
+    ok(one.text().includes('記好了,做在「小明」的資料夾') && !one.text().includes('換好了'), 'reason: folder_first_said_as_moved');
+    // 兩位可選、真人沒選:不替他選,一個都不記
+    const two = mk(at(''), {}); two.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    const p2 = await two.dfFolder.ready();
+    ok(!p2.owner && p2.word === W.f_need && !two.posts.length && !two.gets.some((u) => u.includes('?to=')), 'reason: folder_chosen_for_the_person ' + JSON.stringify(p2));
+    // 頁面還在讀就按組隊:等它讀完,不說讀不到
+    const soon = mk(at('seat_a'), {}); soon.fire('dfw:open', { id: 'dfp_1' });
+    ok((await soon.dfFolder.ready()).owner === 'seat_a', 'reason: folder_answer_before_it_is_read');
+    // 封存的那一位:有名字、不給一定失敗的「再啟動」;還在用舊副本的寫出來
+    const gone = mk(Object.assign(at('seat_z', { runs: false, name: '小美', archived: true }), { old_copies: ['dfi_1'] }), {}); gone.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok(gone.text().includes('「小美」已經封存') && !gone.btn(W.f_restart) && gone.btn(W.f_change) && (await gone.dfFolder.ready()).word.includes('已經封存'), 'reason: folder_archived_unsaid ' + gone.text());
+    ok(gone.text().includes('從以前的資料夾分的副本') && gone.text().includes('Kiwi'), 'reason: folder_old_copy_unsaid');
     const off = mk(at('seat_a', { runs: false }), {}); off.fire('dfw:open', { id: 'dfp_1' }); await tick();
     const s = await off.dfFolder.ready();
     ok(!s.owner && s.word.includes('小明') && off.posts.length === 0, 'reason: folder_stopped_unsaid');

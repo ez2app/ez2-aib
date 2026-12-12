@@ -1650,7 +1650,9 @@ fn other_case(dir: &Path, hooks: &Path, c: &str, name: &str) -> Result<bool, Str
         let Ok(all) = std::fs::read_dir(dir.join(&real)) else {
             return Ok(false);
         };
-        let names = all.flatten().filter_map(|e| e.file_name().into_string().ok());
+        let names = all
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok());
         let alike = names.filter(|n| n.to_lowercase() == part.to_lowercase());
         let Some(n) = alike.max_by_key(|n| n == part) else {
             return Ok(false);

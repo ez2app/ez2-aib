@@ -11359,6 +11359,127 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.choose",
+      "zh-TW": "選一位",
+      "en": "Choose one",
+      "ja": "選んでください",
+      "ko": "한 명 고르기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.kept",
+      "zh-TW": "記好了,做在「{b}」的資料夾",
+      "en": "Noted: it is made in {b}'s folder",
+      "ja": "記録しました。「{b}」のフォルダーで作ります",
+      "ko": "기록했습니다. “{b}”의 폴더에서 만듭니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.kept_some",
+      "zh-TW": "記好了,做在「{b}」的資料夾。列出來的那幾項,請換一位重新領。",
+      "en": "Noted: it is made in {b}'s folder. Have another AI claim the tasks that were listed.",
+      "ja": "記録しました。「{b}」のフォルダーで作ります。一覧にあった作業は、別の AI にもう一度引き受けてもらってください。",
+      "ko": "기록했습니다. “{b}”의 폴더에서 만듭니다. 목록에 있던 작업은 다른 AI가 다시 맡게 하세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.not_there",
+      "zh-TW": "這幾項的碼不在「{b}」的資料夾,要換一位重新領:{names}",
+      "en": "The work of these is not in {b}'s folder; another AI has to claim them again: {names}",
+      "ja": "次の作業のコードは「{b}」のフォルダーにありません。別の AI にもう一度引き受けてもらいます:{names}",
+      "ko": "다음 작업의 코드는 “{b}”의 폴더에 없습니다. 다른 AI가 다시 맡아야 합니다: {names}",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.loose_unread",
+      "zh-TW": "讀不到裡面有沒有沒人審過的提交",
+      "en": "Could not read whether some of the commits were never reviewed",
+      "ja": "だれもレビューしていないコミットがあるか読み取れません",
+      "ko": "아무도 검토하지 않은 커밋이 있는지 읽지 못했습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.dirty_unread",
+      "zh-TW": "讀不到「{a}」的資料夾有沒有還沒提交的改動;有的話不會帶過去",
+      "en": "Could not read whether {a}'s folder has changes not committed; any would stay there",
+      "ja": "「{a}」のフォルダーにまだコミットしていない変更があるか読み取れません。あっても移りません",
+      "ko": "“{a}”의 폴더에 커밋하지 않은 변경이 있는지 읽지 못했습니다. 있어도 옮기지 않습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.h_redo",
+      "zh-TW": "不會過去、要重來的",
+      "en": "Stays behind or is done again",
+      "ja": "移らないもの・やり直すもの",
+      "ko": "옮기지 않거나 다시 해야 하는 것",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.h_note",
+      "zh-TW": "知道一下",
+      "en": "Good to know",
+      "ja": "知っておくこと",
+      "ko": "알아 둘 것",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.archived",
+      "zh-TW": "「{name}」已經封存。按「換資料夾」選別位。",
+      "en": "{name} is archived. Press “Change folder” and choose another.",
+      "ja": "「{name}」はアーカイブ済みです。「フォルダーを変える」を押して別の AI を選んでください。",
+      "ko": "“{name}”은(는) 보관되었습니다. ‘폴더 바꾸기’를 눌러 다른 AI를 고르세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.old_copies",
+      "zh-TW": "這幾項的 AI 用的還是從以前的資料夾分的副本,請換一位重新領:{names}",
+      "en": "The AI on these still works in a copy of the earlier folder; have another AI claim them again: {names}",
+      "ja": "次の作業の AI は、まだ以前のフォルダーのコピーを使っています。別の AI にもう一度引き受けてもらってください:{names}",
+      "ko": "다음 작업의 AI는 아직 예전 폴더의 사본을 쓰고 있습니다. 다른 AI가 다시 맡게 하세요: {names}",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
+    },
+    {
+      "key": "ui.devflow.folder.more",
+      "zh-TW": "還有 {n} 項",
+      "en": "{n} more",
+      "ja": "ほか {n} 件",
+      "ko": "외 {n}개",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "專案做在誰的資料夾、換資料夾(2.4.5 B r12c)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-folder.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

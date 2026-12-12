@@ -344,32 +344,34 @@ pub(crate) fn hold<T>(
 }
 
 /// How many of the commits [`look`] saw coming are of no task: in none of `of`, what each claim
-/// and done put on the one before it. An error when one of them does not say where it began.
+/// and done put on the one before it. An error when one of them does not say where it began. Git
+/// is asked of those that are among what comes only, and of none once all are found (18992 L2).
 pub(crate) fn loose(
     two: &Two<'_>,
     seen: &Seen,
     of: &[(Option<String>, String)],
 ) -> Result<usize, No> {
     let (old, hooks) = (two.old, two.hooks);
-    let list = |to: &str, from: Option<&str>| -> Result<Vec<String>, No> {
+    let list = |to: &str, from: Option<&str>, merges: &str| -> Result<BTreeSet<String>, No> {
         let not = from.map(|f| format!("^{f}"));
-        let mut args = vec!["rev-list", "--no-merges", to];
+        let mut args = vec!["rev-list", merges, to];
         args.extend(not.as_deref());
         let out = says(old, hooks, &args)?;
         Ok(out.lines().map(str::to_owned).collect())
     };
+    if seen.how == How::There {
+        return Ok(0);
+    }
     let had = (seen.how == How::Ahead).then_some(seen.was.as_str());
-    let mut rest: BTreeSet<String> = match seen.how {
-        How::There => return Ok(0),
-        _ => list(&seen.main, had)?.into_iter().collect(),
-    };
-    for (from, to) in of {
-        if !holds(old, hooks, to, &seen.main)? {
-            continue;
+    let comes = list(&seen.main, had, "--min-parents=0")?;
+    let mut rest = list(&seen.main, had, "--no-merges")?;
+    for (from, to) in of.iter().filter(|(_, to)| comes.contains(to)) {
+        if rest.is_empty() {
+            break;
         }
         let from = from.as_deref();
         let from = from.ok_or_else(|| No::Git("a claim with no head".to_owned()))?;
-        for c in list(to, Some(from))? {
+        for c in list(to, Some(from), "--no-merges")? {
             rest.remove(&c);
         }
     }
@@ -389,11 +391,13 @@ pub(crate) fn uncommitted(two: &Two<'_>) -> Result<bool, No> {
 
 /// The work of `old` brought into `new` by `who` (name, mail), both held from before it is asked
 /// till `then` is done (the flow's file: folders first, then the file). `between` runs after the
-/// commits came and before they are asked about again (a test's way in).
+/// commits came and before they are asked about again (a test's way in). `agreed`: what the
+/// person was shown: the folder is waited for, and another project's work may be merged into it
+/// meanwhile, which nobody agreed to (afb95 L1, 18992 L1 on 647360b20).
 pub(crate) fn carry<T>(
     two: &Two<'_>,
     who: (&str, &str),
-    ask: Ask<'_>,
+    (ask, agreed): (Ask<'_>, Option<&Seen>),
     between: &dyn Fn(),
     then: impl FnOnce(&Seen) -> T,
 ) -> Result<T, No> {
@@ -406,6 +410,9 @@ pub(crate) fn carry<T>(
     asked(ask)?;
     take_back(two)?;
     let seen = look(two)?;
+    if agreed.is_some_and(|a| a.main != seen.main || a.how != seen.how) {
+        return Err(No::Moved);
+    }
     if seen.how != How::There {
         bring(two, who, ask, between, &seen)?;
     }
@@ -444,8 +451,8 @@ fn abort(two: &Two<'_>, main: &str) -> Result<(), No> {
 
 /// A file nobody wrote as work: claude's own trail, or [`LEFT_BY_A_WINDOW`].
 fn trail(name: &str) -> bool {
-    let top = name.split('/').next();
-    top == Some(crate::seats::PROJECT_DIR) || LEFT_BY_A_WINDOW.contains(&name)
+    let (top, last) = (name.split('/').next(), name.rsplit('/').next());
+    top == Some(crate::seats::PROJECT_DIR) || last.is_some_and(|n| LEFT_BY_A_WINDOW.contains(&n))
 }
 
 fn bring(
@@ -461,7 +468,8 @@ fn bring(
     args.extend(["--no-tags", "--no-recurse-submodules", &from, main]);
     says(new, hooks, &args)?;
     between();
-    asked(ask)?;
+    let again = asked(ask);
+    again?;
     if look(two)? != *seen {
         return Err(No::Moved);
     }
@@ -576,7 +584,7 @@ mod tests {
                 new: &new,
                 hooks: &hooks,
             };
-            carry(&two, ("AIB", "aib@example.com"), ask, between, |s| s.how)
+            carry(&two, ("AIB", "aib@example.com"), (ask, None), between, |s| s.how)
         }
 
         fn code(&self) -> &'static str {
@@ -778,6 +786,32 @@ mod tests {
         h.g("new", &["checkout", "-q", "--", "a.rs"]);
         assert_eq!(h.code(), "carried", "reason: stays_half");
         assert_eq!(h.g("new", &["status", "--porcelain"]), "");
+    }
+
+    // CAR9 (afb95 L1, 18992 L1 on 647360b20) while the folder was waited for another project's
+    // work was merged into it: what the person saw is not what would come, and nothing does
+    #[test]
+    fn work_merged_while_it_waited_is_not_brought_unseen() {
+        let h = Here::new();
+        let (old, new, hooks) = (h.at("old"), h.at("new"), h.at("hooks"));
+        let two = Two {
+            old: &old,
+            new: &new,
+            hooks: &hooks,
+        };
+        let begun = h.head("new");
+        let agreed = look(&two).expect("look");
+        let late = || {
+            h.put("old", &[("late.rs", "late\n")]);
+            Ok(None)
+        };
+        let who = ("AIB", "aib@example.com");
+        let got = carry(&two, who, (&late, Some(&agreed)), &|| {}, |s| s.how);
+        assert_eq!(got, Err(No::Moved), "reason: brought_unseen");
+        assert_eq!(h.head("new"), begun);
+        let now = look(&two).expect("look");
+        let got = carry(&two, who, (FREE, Some(&now)), &|| {}, |s| s.how);
+        assert_eq!(got, Ok(How::Empty));
     }
 
     // CAR8 two at once, each the other way, do not wait for each other for ever
