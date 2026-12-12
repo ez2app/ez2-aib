@@ -1837,14 +1837,7 @@ mod tests {
             self.opened_seat_at(id, brand, mode, model, AT);
         }
 
-        fn opened_seat_at(
-            &self,
-            id: &str,
-            brand: &str,
-            mode: &str,
-            model: Option<&str>,
-            at: &str,
-        ) {
+        fn opened_seat_at(&self, id: &str, brand: &str, mode: &str, model: Option<&str>, at: &str) {
             let seat = Seat {
                 seat_id: id.to_owned(),
                 name: id.to_owned(),
@@ -2168,7 +2161,11 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST, "reason: codex_asked");
         // where codex opens no read-only seat at all, that is said first
         let heard = crate::dev_flow_team::can_read("codex");
-        let want = if heard { NO_READER_WIRE } else { "brand_cannot_read" };
+        let want = if heard {
+            NO_READER_WIRE
+        } else {
+            "brand_cannot_read"
+        };
         assert_eq!(code, want);
         assert!(!no_reader("claude") && !no_reader("grok"));
     }
@@ -2180,7 +2177,13 @@ mod tests {
         broken(&h, &[]);
         let v = ok(h.start(&["claude"], "s1"));
         let round = text(&v["round"]["id"]);
-        h.opened_seat_at("seat_old", "claude", "safe", None, "2026-12-12T08:59:59.999Z");
+        h.opened_seat_at(
+            "seat_old",
+            "claude",
+            "safe",
+            None,
+            "2026-12-12T08:59:59.999Z",
+        );
         let no = h.seat(&round, "claude", Some("seat_old"), "k1");
         assert_eq!(
             code(&no),

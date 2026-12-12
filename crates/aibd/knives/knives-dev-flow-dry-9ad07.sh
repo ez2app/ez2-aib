@@ -78,6 +78,11 @@ ka '        let parts = ["kind", "todo", "rules", "settings", "exits"]' \
    '        let parts = ["kind", "rules", "settings", "exits"]' \
    each_version_says_what_it_changed_by_part
 
+# DDY18 (DDY-2b, 18992 r1 L1) a frozen table's line is another
+ks $'    todo: &["ui.devflow.rule.review_person.todo1"],' \
+   $'    todo: &["ui.devflow.rule.review_person.todo2"],' \
+   the_built_in_tables_are_frozen
+
 # ---- the page (ws-static 15l, 2.6.3) ----
 # DDY13 (15l changes_not_read_with_the_rulebook) the changes are not read again with the rulebook
 kp '      loadCh(); // 改過的紀錄跟著規章一起重讀(2.6.3)' \

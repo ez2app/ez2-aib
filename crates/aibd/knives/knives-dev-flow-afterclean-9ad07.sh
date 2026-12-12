@@ -82,8 +82,8 @@ ka '    Some(m.max(a.saturating_add(WATCH_MS)))' \
    '    Some(m.max(a))' \
    due_is_merged_accepted_and_24_hours_after
 # DAC17 (DAC-6, R13) a timer runs with nothing waiting
-ka '        None => Next::Stop,' \
-   '        None => Next::Wait(WATCH_MS),' \
+ka $'        None => Next::Stop,\n        Some(at) if at <= now' \
+   $'        None => Next::Wait(WATCH_MS),\n        Some(at) if at <= now' \
    due_is_merged_accepted_and_24_hours_after
 # DAC18 (DAC-7, afb95 r2 N2) a branch whose head moved is deleted
 ka '        Some(_) => return Some(WHY_HEAD_MOVED),' \

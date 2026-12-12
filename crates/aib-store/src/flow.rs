@@ -1533,6 +1533,7 @@ pub(crate) const DRY_RECORD_COLS: &[&str] =
 const CU_GUARD_COLS: &[&str] = &["step", "item", "cell", "version", "classes", "by", "at"];
 /// `tool_refusals`' columns (not in [`APPEND_ONLY`]: its row of a minute counts up,
 /// [`refusal_rules_sql`]).
+#[cfg(test)]
 pub(crate) const CU_REFUSAL_COLS: &[&str] = &[
     "id", "seat", "item", "cell", "tool", "classes", "reason", "minute", "times", "at",
 ];
@@ -1603,7 +1604,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 67] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 69] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -3748,7 +3749,8 @@ pub struct Template {
     pub cells: &'static [BuiltinCell],
 }
 
-/// The templates (2.6.1). 從範本新增 and 還原預設 read these; the version steps that wrote the
+/// The templates (2.6.1), for what starts a graph from one; 還原預設 takes the version 1 kept in
+/// the file, which came from the same tables. The version steps that wrote the
 /// built-in rulebooks' version 1 read [`BUILTIN_GENERAL`], [`BUILTIN_FAST`] and
 /// [`BUILTIN_STRICT`], which are frozen as every step is (18992 2.6 r1 L1): a template whose
 /// cells change gets a constant of its own here, and the built-ins a new step writing their next
@@ -11393,6 +11395,26 @@ mod tests {
         matches!(r, Err(e) if e.to_string().contains("append_only"))
     }
 
+    /// `t` keeps its rows: a delete of one is refused; with no row (none fires the trigger) the
+    /// trigger is there.
+    fn keeps_rows(c: &Connection, t: &str) -> bool {
+        let n: i64 = c
+            .query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))
+            .expect("count");
+        if n > 0 {
+            return refused(c.execute(&format!("DELETE FROM {t}"), []));
+        }
+        let on: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = ?1
+                 AND tbl_name = ?2",
+                [&format!("{t}_no_delete"), t],
+                |r| r.get(0),
+            )
+            .expect("triggers");
+        on == 1
+    }
+
     fn project(id: &str) -> NewProject {
         NewProject {
             id: id.into(),
@@ -14721,7 +14743,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert!(V_SUMMARY < FLOW_SCHEMA);
+        const { assert!(V_SUMMARY < FLOW_SCHEMA) };
         assert_eq!(table_cols(&c, "summary_rounds"), ROUND_COLS);
         assert_eq!(table_cols(&c, "summary_findings"), FINDING_COLS);
         assert_eq!(table_cols(&c, "summaries"), SUMMARY_COLS);
@@ -14952,7 +14974,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert!(V_FOUR < FLOW_SCHEMA);
+        const { assert!(V_FOUR < FLOW_SCHEMA) };
         assert_eq!(table_cols(&c, "waits"), WAIT_COLS);
         assert_eq!(table_cols(&c, "wait_answers"), WAIT_ANSWER_COLS);
         assert_eq!(table_cols(&c, "usage_counts"), USAGE_COLS);
@@ -15425,7 +15447,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert!(V_CLEAN_DUE < FLOW_SCHEMA);
+        const { assert!(V_CLEAN_DUE < FLOW_SCHEMA) };
         assert_eq!(table_cols(&c, "worktree_lists"), WT_LIST_COLS);
         assert_eq!(table_cols(&c, "afterclean_marks"), AC_MARK_COLS);
         assert_eq!(table_cols(&c, "file_trash"), FILE_TRASH_COLS);
@@ -15538,7 +15560,7 @@ mod tests {
         assert_eq!(db.trash_ends().expect("ends").len(), 1);
         let c = raw(&p);
         for t in CLEAN_DUE_TABLES {
-            assert!(refused(c.execute(&format!("DELETE FROM {t}"), [])), "{t}");
+            assert!(keeps_rows(&c, t), "{t}");
         }
         assert!(refused(c.execute("UPDATE branch_trash SET sha = 'x'", [])));
         assert!(refused(
@@ -15808,7 +15830,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert!(V_COUNCIL < FLOW_SCHEMA);
+        const { assert!(V_COUNCIL < FLOW_SCHEMA) };
         assert_eq!(table_cols(&c, "councils"), COUNCIL_COLS);
         assert_eq!(table_cols(&c, "council_members"), CN_MEMBER_COLS);
         assert_eq!(table_cols(&c, "council_answers"), CN_ANSWER_COLS);
@@ -15844,8 +15866,14 @@ mod tests {
     // 2.6's tables only
     #[test]
     fn a_version_19_file_comes_to_the_dry_version_and_its_started_tasks_are_real() {
-        for t in DROP_DRY.split(';').filter_map(|s| s.trim().strip_prefix("DROP TABLE ")) {
-            assert!(DRY_TABLES.contains(&t), "reason: drops_another_features_table {t}");
+        for t in DROP_DRY
+            .split(';')
+            .filter_map(|s| s.trim().strip_prefix("DROP TABLE "))
+        {
+            assert!(
+                DRY_TABLES.contains(&t),
+                "reason: drops_another_features_table {t}"
+            );
         }
         let d = tempfile::tempdir().expect("tempdir");
         let p = d.path().join(FLOW_FILE);
@@ -15866,7 +15894,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert!(V_CUSTOM < V_DRY && V_DRY <= FLOW_SCHEMA);
+        const { assert!(V_CUSTOM < V_DRY && V_DRY <= FLOW_SCHEMA) };
         assert_eq!(table_cols(&c, "run_modes"), RUN_MODE_COLS);
         assert_eq!(table_cols(&c, "dry_records"), DRY_RECORD_COLS);
         for t in DRY_TABLES {
@@ -15877,7 +15905,11 @@ mod tests {
             );
         }
         let real = db.run_mode(&dry::flow_run("i1")).expect("mode");
-        assert_eq!(real, Some(dry::RunMode::Real), "reason: started_task_has_no_mode");
+        assert_eq!(
+            real,
+            Some(dry::RunMode::Real),
+            "reason: started_task_has_no_mode"
+        );
         let none = db.run_mode(&dry::flow_run("i_never")).expect("mode");
         assert_eq!(none, None, "reason: a_mode_made_up");
     }
@@ -15892,13 +15924,15 @@ mod tests {
         with_item(&db);
         role(&db, "r1", Role::Write, "seat_a", true);
         let run = dry::flow_run("i1");
-        assert_eq!(db.run_mode(&run).expect("mode"), None, "reason: mode_before_claim");
+        assert_eq!(
+            db.run_mode(&run).expect("mode"),
+            None,
+            "reason: mode_before_claim"
+        );
         let claim = file(&db, "t1", TicketKind::Claim, seat("seat_a"));
         assert!(matches!(claim, Wrote::New(_)), "reason: claim_refused");
         assert_eq!(db.run_mode(&run).expect("mode"), Some(dry::RunMode::Real));
-        let kept = db
-            .run_start(&run, dry::RunMode::Dry, "t")
-            .expect("start");
+        let kept = db.run_start(&run, dry::RunMode::Dry, "t").expect("start");
         assert_eq!(kept, dry::RunMode::Real, "reason: mode_changed");
         let c = raw(&p);
         assert!(refused(c.execute("UPDATE run_modes SET mode = 'dry'", [])));
@@ -15999,7 +16033,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert!(V_COUNCIL < V_CUSTOM && V_CUSTOM <= FLOW_SCHEMA);
+        const { assert!(V_COUNCIL < V_CUSTOM && V_CUSTOM <= FLOW_SCHEMA) };
         assert_eq!(table_cols(&c, "custom_cells"), CU_CELL_COLS);
         assert_eq!(table_cols(&c, "custom_cell_versions"), CU_VERSION_COLS);
         assert_eq!(table_cols(&c, "custom_cell_proposals"), CU_PROPOSAL_COLS);
@@ -16135,7 +16169,7 @@ mod tests {
             cell: "cc_1".into(),
             base_version: 1,
             name_key: "ssl".into(),
-            body_json: body.replace("outbound\"", "outbound\",\"push\"").into(),
+            body_json: body.replace("outbound\"", "outbound\",\"push\""),
             by: "page:1".into(),
         };
         let w = db.custom_edit(e, key("e1", "e1"), keep, |_| String::new());
@@ -16282,7 +16316,7 @@ mod tests {
         );
         assert!(refused(twice), "reason: a_mark_twice");
         for t in COUNCIL_TABLES {
-            assert!(refused(c.execute(&format!("DELETE FROM {t}"), [])), "{t}");
+            assert!(keeps_rows(&c, t), "{t}");
         }
         assert!(refused(
             c.execute("UPDATE council_answers SET text = 'y'", [])
@@ -16290,6 +16324,33 @@ mod tests {
         assert!(refused(
             c.execute("UPDATE councils SET settings_json = '[]'", [])
         ));
+    }
+
+    // DDY-2b (18992 2.6 r1 L1, aeb5c 2.6 L3) the tables the version steps write version 1 from
+    // never change: a file made today starts as one made before. A change is a new constant.
+    #[test]
+    fn the_built_in_tables_are_frozen() {
+        let was = [
+            (
+                BUILTIN_GENERAL,
+                "19978186d5b41ad1acf6e9945a0a2ff8621a3585a5760446dff5672028ba6cdf",
+            ),
+            (
+                BUILTIN_FAST,
+                "290ba422c8c11aa511101e47ce9f3e0746b446c4cdbfc903d27dbc36441da8da",
+            ),
+            (
+                BUILTIN_STRICT,
+                "ff2af4448ed4061e6c1904889fdb118f2094658b77f09305aed0d072c90df7b7",
+            ),
+        ];
+        for (table, sha) in was {
+            assert_eq!(
+                sha256_hex(&builtin_json(table)),
+                sha,
+                "reason: frozen_table_changed"
+            );
+        }
     }
 
     // DCN-S3 (2.5 §2) a council is open until one of its ends is written; combos keep a name once

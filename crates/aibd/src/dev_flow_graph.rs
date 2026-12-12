@@ -34,11 +34,11 @@ use crate::dev_flow_rulebook as rb;
 use aib_core::flowrec::event::GRAPH_VERSION_BUMPED;
 use aib_core::graph::{
     can_connect, carry, check, fail_of, kinds_for, layout, layout_ok, paint, spec, Edge, EdgeKind,
-    ExitName, Fail, GraphKind, Label, Layout, Node, Now, Spent, Walked,
+    ExitName, Exits, Fail, GraphKind, Label, Layout, Node, Now, Spent, Walked,
 };
 use aib_store::flow::{
-    cells_of_json, exits_value, positions_of, rulebook_graph_ref, settings_value, Cell, Exits,
-    FlowDb, LayoutRow, NewLayout, RulebookVersion, StepRow, LAYOUT_FREE, LAYOUT_SNAP,
+    cells_of_json, exits_value, positions_of, rulebook_graph_ref, settings_value, Cell, FlowDb,
+    LayoutRow, NewLayout, RulebookVersion, StepRow, LAYOUT_FREE, LAYOUT_SNAP,
 };
 use aib_store::{NewEvent, Store};
 use axum::extract::{Path as UrlPath, Query};
@@ -85,7 +85,7 @@ fn unreadable() -> Refused {
     )
 }
 
-fn query_ok(q: &HashMap<String, String>, takes: &[&str]) -> Result<(), Refused> {
+pub(crate) fn query_ok(q: &HashMap<String, String>, takes: &[&str]) -> Result<(), Refused> {
     match q.keys().find(|k| !takes.contains(&k.as_str())) {
         Some(_) => Err(bad(
             "unknown_field",
@@ -316,6 +316,7 @@ fn graph_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String>)
             "cells": cells.iter().map(cell_json).collect::<Vec<_>>(),
             "layout": layout_json(&l),
             "palette": palette_json(),
+            "exits_joined": rb::EXITS_JOINED,
             "words": words_json(&l),
         }),
     ))

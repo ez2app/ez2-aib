@@ -696,6 +696,31 @@ pub fn check(cells: &[Cell], before: &[Cell]) -> Result<(), Wrong> {
     crate::dev_flow_graph::rulebook_ok(cells).map_err(|w| wrong(w.code, w.message))
 }
 
+/// Whether the step machine reads a cell's written failure (2.3.5); the graph's answer says it, so
+/// the page shows the failure in force and offers no other.
+pub const EXITS_JOINED: bool = false;
+
+/// What the step machine does not do yet is refused when it is sent, never kept and walked past
+/// (18992 2.3 M2, L1; R25): a kind it does not stop at, and a failure other than the default.
+pub fn joined(cells: &[Cell]) -> Result<(), Wrong> {
+    for c in cells {
+        if !KINDS.contains(&c.kind.as_str()) {
+            return Err(wrong(
+                "kind_not_joined",
+                "the flow does not stop at this kind of cell yet",
+            ));
+        }
+        let usual = aib_core::graph::default_fail(&c.kind);
+        if !EXITS_JOINED && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {
+            return Err(wrong(
+                "exit_not_joined",
+                "the flow does not follow a written failure yet; only the default is taken",
+            ));
+        }
+    }
+    Ok(())
+}
+
 // ---- the body's cells (R29: a key not named here is 400 unknown_field) ----
 
 #[derive(Debug, Deserialize)]
@@ -1830,18 +1855,37 @@ mod tests {
         use aib_store::flow::{builtin_table, template, TEMPLATES};
         assert!(!TEMPLATES.is_empty());
         for t in TEMPLATES {
-            assert_eq!(t.graph, GraphKind::Rulebook, "reason: not_a_rulebook {}", t.key);
+            assert_eq!(
+                t.graph,
+                GraphKind::Rulebook,
+                "reason: not_a_rulebook {}",
+                t.key
+            );
             let cells = builtin_cells(t.cells);
-            assert!(check(&cells, &[]).is_ok(), "reason: template_wrong {}", t.key);
-            assert!(words(t.name_key).is_some(), "reason: template_unnamed {}", t.key);
+            assert!(
+                check(&cells, &[]).is_ok() && joined(&cells).is_ok(),
+                "reason: template_wrong {}",
+                t.key
+            );
+            assert!(
+                words(t.name_key).is_some(),
+                "reason: template_unnamed {}",
+                t.key
+            );
             let restored = builtin_table(t.key).map(builtin_cells);
             assert_eq!(restored, Some(cells), "reason: restore_not_the_template");
         }
         assert!(template("no_such").is_none());
         let mut wrong = builtin_cells(BUILTIN_GENERAL);
-        let review = wrong.iter().position(|c| is_review(&c.kind)).expect("review");
+        let review = wrong
+            .iter()
+            .position(|c| is_review(&c.kind))
+            .expect("review");
         let r = wrong.remove(review);
         wrong.insert(1, r);
-        assert!(check(&wrong, &[]).is_err(), "reason: review_before_plan_taken");
+        assert!(
+            check(&wrong, &[]).is_err(),
+            "reason: review_before_plan_taken"
+        );
     }
 }

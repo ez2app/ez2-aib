@@ -2936,6 +2936,7 @@ fn rulebook_edit_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
                 None => Vec::new(),
             };
             rb::check(&cells, &before).map_err(wrong_cells)?;
+            rb::joined(&cells).map_err(wrong_cells)?;
             CellsFrom::Given(aib_store::flow::cells_json(&cells))
         }
         (None, Some(RESTORE_DEFAULT)) => CellsFrom::Default,
@@ -3771,7 +3772,11 @@ fn change_json(c: &aib_core::graph::Change) -> Value {
 fn rulebook_changes_answer(on: bool, opened: Opened, id: &str) -> Said {
     let db = gate(on, opened)?;
     let Some(latest) = db.rulebook_version(id, None).map_err(read_failed)? else {
-        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such rulebook"));
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such rulebook",
+        ));
     };
     let mut before: Vec<Viewed> = Vec::new();
     let mut list = Vec::new();
@@ -3798,7 +3803,13 @@ fn rulebook_changes_answer(on: bool, opened: Opened, id: &str) -> Said {
 }
 
 /// `GET /api/v1/dev-flow/rulebooks/{id}/changes` (FLOW 2.6.3).
-pub async fn rulebook_changes(UrlPath(id): UrlPath<String>) -> Response {
+pub async fn rulebook_changes(
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(r) = crate::dev_flow_graph::query_ok(&q, &[]) {
+        return said(Err(r));
+    }
     read_off(id, rulebook_changes_answer).await
 }
 
@@ -7911,6 +7922,34 @@ mod tests {
         let at = place(&cells, CODE_CELL);
         cells[at]["todo"] = json!([{ "text": NEW_LINE }]);
         cells
+    }
+
+    // DRB29 DRB30 (18992 2.3 M2, L1; R25) a failure the step machine does not follow, and a kind
+    // it walks past, are refused and no version is made; the default written out is taken
+    #[test]
+    fn what_the_steps_do_not_follow_is_refused() {
+        let h = here();
+        let at = place(&h.cells(), CODE_CELL);
+        let mut cells = h.cells();
+        cells[at]["exits"] = json!({ "fail": { "retry": 1 } });
+        let r = h.page(&rb_edit(1, &cells, "n1"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "exit_not_joined".to_owned()),
+            "reason: failure_kept_not_followed"
+        );
+        let mut cells = h.cells();
+        cells.insert(at + 1, json!({ "key": "tell_1", "kind": "notify" }));
+        let r = h.page(&rb_edit(1, &cells, "n2"));
+        assert_eq!(
+            code(&r),
+            (StatusCode::BAD_REQUEST, "kind_not_joined".to_owned()),
+            "reason: kind_kept_walked_past"
+        );
+        assert_eq!(h.latest(), 1);
+        let mut cells = h.cells();
+        cells[at]["exits"] = json!({ "fail": { "notify": true } });
+        ok(h.page(&rb_edit(1, &cells, "n3")));
     }
 
     /// 2.1 §1: 一般開發 reads as the five fixed cells and 審做法, 審成果(另一個 AI) in spec 10.1's

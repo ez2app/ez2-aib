@@ -82,7 +82,7 @@ use aib_store::flow::{
 use aib_store::{NewEvent, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -342,11 +342,18 @@ pub trait World: Send + Sync {
     fn version(&self, brand: &str) -> Option<String>;
     /// The table of measured outside brands.
     fn measured(&self) -> &[ExternalOk];
+    /// Whether `seat`, with no hands, could be called for `council` now: in no turn, and waited
+    /// on by no other council (18992 2.5 M1: its turn's reply is taken as its answer, so the
+    /// turn must be the note's own).
+    fn free(&self, seat: &str, council: &str) -> bool;
+    /// `seat`'s next turn's reply is `part` of `council`; false: not [`Self::free`], not taken.
+    fn take(&self, seat: &str, council: &str, part: Part) -> bool;
 }
 
 /// aibd's: the seats database, and the empty table.
 pub struct AibdWorld {
     pub store: Arc<Store>,
+    pub sessions: Arc<crate::sessions::Sessions>,
 }
 
 impl World for AibdWorld {
@@ -370,6 +377,14 @@ impl World for AibdWorld {
 
     fn measured(&self) -> &[ExternalOk] {
         EXTERNAL_OK
+    }
+
+    fn free(&self, seat: &str, council: &str) -> bool {
+        !self.sessions.in_turn(seat) && free_in(&waiting(), seat, council)
+    }
+
+    fn take(&self, seat: &str, council: &str, part: Part) -> bool {
+        wait_if_free(seat, council, part, || self.sessions.in_turn(seat))
     }
 }
 
@@ -838,7 +853,7 @@ pub fn private_now(home: &Path) -> Result<Private, &'static str> {
             }
         }
     }
-    if let Some(h) = sysinfo::System::host_name() {
+    if let Ok(h) = sysinfo::System::host_name() {
         words.push(h);
     }
     let hosts = match read(ez.join("hosts.json"))? {
@@ -1386,7 +1401,11 @@ fn call_members(cx: &Cx<'_>, rows: &CouncilRows, s: &Settings) {
         }
         let key = call_key(id, &m.member, "ask");
         if seat_no_hands(cx.world, &m.member) {
-            wait_for(&m.member, id, Role::Member);
+            if !cx.world.take(&m.member, id, Part::Member) {
+                // busy since the opening's check: not asked; its deadline marks it
+                tracing::warn!(council = id, "dev-flow: a council's member is busy, not asked");
+                continue;
+            }
             cx.call
                 .note(&m.member, &member_words(id, &question, s.max_words), &key);
         } else {
@@ -1403,7 +1422,11 @@ fn call_summarizer(cx: &Cx<'_>, rows: &CouncilRows) {
     let key = call_key(id, &s.summarizer, "sum");
     if seat_no_hands(cx.world, &s.summarizer) {
         let question = question_text(&cx.db, rows, &s).unwrap_or_default();
-        wait_for(&s.summarizer, id, Role::Summarizer);
+        if !cx.world.take(&s.summarizer, id, Part::Summarizer) {
+            // in another turn now: that turn's reply is not a summary; 等你
+            summary_failed(cx, id, "seat_busy");
+            return;
+        }
         let words = summarizer_words(id, &question, rows);
         cx.call.note(&s.summarizer, &words, &key);
     } else {
@@ -1461,6 +1484,18 @@ pub(crate) fn open_council(
             "summarizer_is_author",
             "the summarizer writes this item now; choose another",
         ));
+    }
+    // 18992 2.5 M1: a seat with no hands answers by its next turn's reply; busy, the reply of
+    // the turn it is in (or another council's) would be taken for it
+    let asked = s.members.iter().filter_map(|m| m.seat.as_ref());
+    let asked = asked.filter(|m| !authors.contains(m));
+    for seat in asked.chain([&s.summarizer]) {
+        if seat_no_hands(cx.world, seat) && !cx.world.free(seat, "") {
+            return Err(conflict(
+                "seat_busy",
+                "a seat asked is in a turn, or another council waits for it; try again later",
+            ));
+        }
     }
     let id = crate::sessions::new_id(COUNCIL_PREFIX).map_err(|_| not_finished())?;
     let at = cx.at();
@@ -2516,8 +2551,23 @@ fn waiting() -> std::sync::MutexGuard<'static, HashMap<String, Heard>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn wait_for(seat: &str, council: &str, part: Part) {
+/// No other council waits on `seat`.
+fn free_in(waited: &HashMap<String, Heard>, seat: &str, council: &str) -> bool {
+    waited.get(seat).is_none_or(|h| h.council == council)
+}
+
+/// `seat`'s next turn is `council`'s from here on, unless it is in a turn now or another council
+/// waits on it (decided under the one lock its turn's end takes).
+fn wait_if_free(
+    seat: &str,
+    council: &str,
+    part: Part,
+    in_turn: impl FnOnce() -> bool,
+) -> bool {
     let mut g = waiting();
+    if in_turn() || !free_in(&g, seat, council) {
+        return false;
+    }
     let h = Heard {
         council: council.to_owned(),
         part,
@@ -2526,6 +2576,7 @@ fn wait_for(seat: &str, council: &str, part: Part) {
     };
     g.insert(seat.to_owned(), h);
     WAITERS.store(g.len(), Ordering::Relaxed);
+    true
 }
 
 fn stop_waiting(seat: &str) -> Option<Heard> {
@@ -2666,6 +2717,7 @@ fn run_with<T>(
     let db = gate(plugin_on(), opened())?;
     let world = AibdWorld {
         store: st.store.clone(),
+        sessions: st.sessions.clone(),
     };
     let call = crate::dev_flow_steps::AibdCall { st: st.clone(), rt };
     let home = crate::plugins_page::home_now();
@@ -2704,7 +2756,10 @@ pub(crate) fn tick(cx: &Cx<'_>) -> Result<Option<i64>, Refused> {
         let after = match apply(cx, &rows.council.id, move |r| Ok(settle(r, &s2, now))) {
             Ok(r) => r,
             Err(r) => {
+                // not written now: the thread stays and tries it again (18992 L2)
                 tracing::warn!(code = r.code, "dev-flow: a council's clock not written");
+                let again = cx.now.saturating_add(AGAIN_MS);
+                first = Some(first.map_or(again, |f| f.min(again)));
                 continue;
             }
         };
@@ -2723,6 +2778,27 @@ fn woke() -> &'static (Mutex<u64>, Condvar) {
 fn running() -> &'static Mutex<bool> {
     static RUNNING: OnceLock<Mutex<bool>> = OnceLock::new();
     RUNNING.get_or_init(|| Mutex::new(false))
+}
+
+/// How long a timer thread waits after the file could not be read or written.
+pub(crate) const AGAIN_MS: i64 = 60_000;
+
+/// Whether a timer thread with nothing left to wait for may end (18992 L2): a kick since `seen`
+/// is looked at first, so one that came while the thread decided is never lost. `running` is
+/// put down under the same lock a kick reads it with.
+pub(crate) fn may_stop(woke: &Mutex<u64>, running: &Mutex<bool>, seen: &mut u64) -> bool {
+    let mut r = running
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let n = *woke
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if n != *seen {
+        *seen = n;
+        return false;
+    }
+    *r = false;
+    true
 }
 
 /// Something changed (a council opened, an answer, a send, a conclusion): the thread looks
@@ -2750,20 +2826,29 @@ pub fn kick() {
     }
 }
 
-/// The thread: works out the deadlines from the file each round; nothing open: it ends (R13).
+/// The thread: works out the deadlines from the file each round; nothing open, or the plugin
+/// off: it ends (R13). A file not read: once more [`AGAIN_MS`] later.
 fn run() {
     let (m, cv) = woke();
     let mut seen = *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut spun = 0u32;
     loop {
-        let first = match live(tick) {
-            Ok(Ok(f)) => f,
-            Ok(Err(_)) | Err(_) => None,
-        };
-        let Some(at) = first else {
-            break;
-        };
+        let got = live(tick);
         let now = crate::dev_flow_resource::wall_now();
+        let at = match got {
+            Ok(Ok(Some(at))) => at,
+            Ok(Err(r)) => {
+                tracing::warn!(code = r.code, "dev-flow: the open councils not read");
+                now.saturating_add(AGAIN_MS)
+            }
+            Ok(Ok(None)) | Err(_) => {
+                if may_stop(m, running(), &mut seen) {
+                    return;
+                }
+                spun = 0;
+                continue;
+            }
+        };
         // a deadline the round did not mark: once again at once, then a second later
         let ms = if at > now {
             spun = 0;
@@ -2780,9 +2865,6 @@ fn run() {
         let op = crate::timers::DEV_FLOW_COUNCIL_WAIT.begin(end);
         let _ = op.tick_or_wake(m, cv, &mut seen);
     }
-    *running()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
 }
 
 /// At start, once the file is open: aibd's context kept, the folders a stop left removed
@@ -2994,6 +3076,8 @@ mod tests {
     struct Seats {
         seats: HashMap<String, SeatNow>,
         table: &'static [ExternalOk],
+        /// The seats in a turn now.
+        busy: Mutex<BTreeSet<String>>,
     }
 
     impl World for Seats {
@@ -3010,6 +3094,14 @@ mod tests {
 
         fn measured(&self) -> &[ExternalOk] {
             self.table
+        }
+
+        fn free(&self, seat: &str, _council: &str) -> bool {
+            !self.busy.lock().expect("busy").contains(seat)
+        }
+
+        fn take(&self, seat: &str, council: &str, _part: Part) -> bool {
+            self.free(seat, council)
         }
     }
 
@@ -3199,7 +3291,11 @@ mod tests {
         Here {
             db,
             store,
-            world: Seats { seats, table },
+            world: Seats {
+                seats,
+                table,
+                busy: Mutex::default(),
+            },
             notes: Notes::default(),
             win: Win {
                 says: Mutex::new(Says::Pending),
@@ -3993,6 +4089,79 @@ mod tests {
         c.per_member[0].said = "可以".to_owned();
         c.verdict = "maybe".to_owned();
         assert_eq!(check_conclusion(&rows, &c), Err("verdict"));
+    }
+
+    // DCN-22 (18992 2.5 M1) a seat with no hands in a turn now: the council is not opened; busy
+    // when its summary is due, it is not called and the council waits for the person.
+    #[test]
+    fn a_busy_seat_with_no_hands_is_not_called() {
+        let h = here();
+        let now_busy = |on: bool| {
+            let mut b = h.world.busy.lock().expect("busy");
+            if on {
+                b.insert("seat_sum".to_owned());
+            } else {
+                b.clear();
+            }
+        };
+        now_busy(true);
+        let s = settings(&["seat_a", "seat_b"], "seat_sum");
+        let got = open_council(&h.cx(T0), BY, ITEM, None, s.clone());
+        assert_eq!(
+            refusal(got),
+            (StatusCode::CONFLICT, "seat_busy"),
+            "reason: busy_seat_asked"
+        );
+        now_busy(false);
+        let id = h.open(s).council.id;
+        now_busy(true);
+        for m in ["seat_a", "seat_b"] {
+            take_answer(&h.cx(T0 + 1), &id, m, "可以").expect("answer");
+        }
+        let rows = h.rows(&id);
+        assert!(
+            rows.mark("", CN_SUMMARIZER_FAILED).is_some(),
+            "reason: busy_summarizer_called"
+        );
+        assert!(h.notes.to("seat_sum").is_empty());
+        assert!(h
+            .open_waits()
+            .iter()
+            .any(|w| w["why"] == CN_SUMMARIZER_FAILED));
+    }
+
+    // DCN-23 (18992 2.5 M1) the one list of waited seats: not in a turn, not another council's;
+    // a turn's end gives the seat back.
+    #[test]
+    fn a_seat_is_waited_on_by_one_council_and_for_its_next_turn() {
+        let (seat, member) = ("seat_dcn23", Part::Member);
+        assert!(
+            !wait_if_free(seat, "dfcn_1", member, || true),
+            "reason: the_turn_it_is_in"
+        );
+        assert!(stop_waiting(seat).is_none());
+        assert!(wait_if_free(seat, "dfcn_1", member, || false));
+        assert!(
+            !wait_if_free(seat, "dfcn_2", member, || false),
+            "reason: two_councils_one_turn"
+        );
+        let h = stop_waiting(seat).expect("waited on");
+        assert_eq!(h.council, "dfcn_1");
+        assert!(wait_if_free(seat, "dfcn_2", member, || false));
+        assert!(stop_waiting(seat).is_some());
+    }
+
+    // DCN-24 (18992 L2, R13) a kick while the thread decides to end is looked at first
+    #[test]
+    fn a_kick_while_the_thread_ends_is_not_lost() {
+        let (woke, running, mut seen) = (Mutex::new(3), Mutex::new(true), 2);
+        assert!(
+            !may_stop(&woke, &running, &mut seen),
+            "reason: kick_lost"
+        );
+        assert!(*running.lock().expect("running"));
+        assert!(may_stop(&woke, &running, &mut seen));
+        assert!(!*running.lock().expect("running"));
     }
 
     // DCN-20 (§3, R2 R15 R24): the page reads on events only, never sends an answer or a

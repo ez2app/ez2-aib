@@ -138,6 +138,15 @@ kg '            || (path == ACT && *req.method() == Method::POST);' \
    '            || (path == ACT && *req.method() == Method::POST) || path.starts_with("/api/v1/dev-flow/");' \
    a_projects_settings_are_read_by_the_page_and_never_by_a_seat
 
+# DRB29 (18992 2.3 M2) a failure the steps do not follow is kept
+kb '        if !EXITS_JOINED && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {' \
+   '        if EXITS_JOINED && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {' \
+   what_the_steps_do_not_follow_is_refused
+# DRB30 (18992 2.3 L1) a kind the steps walk past is kept
+kb '        if !KINDS.contains(&c.kind.as_str()) {' \
+   '        if c.kind.is_empty() && !KINDS.contains(&c.kind.as_str()) {' \
+   what_the_steps_do_not_follow_is_refused
+
 # DRB0 the control: a change to a comment only must leave every rulebook test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys

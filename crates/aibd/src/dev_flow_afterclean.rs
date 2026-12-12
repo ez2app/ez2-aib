@@ -2538,29 +2538,35 @@ pub fn kick() {
     }
 }
 
-/// The thread: works out what waits from the file each round; nothing: it ends.
+/// The thread: works out what waits from the file each round; nothing, or the plugin off: it
+/// ends, unless a kick came while it decided (18992 L2). A file not read: once more a minute
+/// later.
 fn run(h: &Hands) {
     let (m, cv) = woke();
     let mut seen = *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut last: Option<Swept> = None;
     loop {
-        let db = match gate(plugin_on(), opened()) {
-            Ok(db) => db,
-            Err(_) => break,
+        let db = gate(plugin_on(), opened()).ok();
+        let step = match db.as_ref().map(|db| work_of(db)) {
+            // the plugin off, or the file not open
+            None => Next::Stop,
+            Some(Err(_)) => Next::Wait(crate::dev_flow_council::AGAIN_MS),
+            Some(Ok(work)) => match next(&work, (h.wall)()) {
+                // a sweep that did nothing: wait one period of the timer, or the next kick (a
+                // 合回, a verdict, a confirm, a restore), rather than spin
+                Next::Sweep if last == Some(Swept::default()) => Next::Wait(i64::MAX),
+                n => n,
+            },
         };
-        let Ok(work) = work_of(&db) else {
-            break;
-        };
-        let step = match next(&work, (h.wall)()) {
-            // a sweep that did nothing twice: wait for the next kick (a 合回, a verdict, a
-            // confirm, a restore) rather than spin
-            Next::Sweep if last == Some(Swept::default()) => Next::Wait(i64::MAX),
-            n => n,
-        };
-        match step {
-            Next::Stop => break,
-            Next::Sweep => last = Some(sweep(&db, h)),
-            Next::Wait(ms) => {
+        match (step, &db) {
+            (Next::Sweep, Some(db)) => last = Some(sweep(db, h)),
+            (Next::Stop | Next::Sweep, _) => {
+                last = None;
+                if crate::dev_flow_council::may_stop(m, running(), &mut seen) {
+                    return;
+                }
+            }
+            (Next::Wait(ms), _) => {
                 last = None;
                 let ms = u64::try_from(ms).unwrap_or(u64::MAX);
                 let end =
@@ -2570,9 +2576,6 @@ fn run(h: &Hands) {
             }
         }
     }
-    *running()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
 }
 
 /// At start, once the file is open: the hands set, and what waits worked out again (missed

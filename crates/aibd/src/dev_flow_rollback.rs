@@ -1151,7 +1151,11 @@ fn rollback_ask(
         None => (OP_ROLLBACK, ROLLBACK_WORDS),
     };
     let sha = l.sha256();
-    let commits = format!("反做 {} 個 commit、動 {} 個檔", l.commits.len(), l.files.len());
+    let commits = format!(
+        "反做 {} 個 commit、動 {} 個檔",
+        l.commits.len(),
+        l.files.len()
+    );
     let list = format!("清單 {}", sha.get(..16).unwrap_or(&sha));
     let name = crate::owner_ok::object_shown(&format!("{project} · {}", item.name));
     let fixed = [words, commits.as_str(), list.as_str()];
@@ -1509,7 +1513,7 @@ pub(crate) fn restore_answer(cx: &RbCx<'_>, who: &str, body: &Value, fresh: Fres
     let Some(s) = end.and_then(|e| e.snapshot) else {
         return conflict("no_snapshot", "this rollback kept no snapshot");
     };
-    let item = item_of(&db, &row.item).map_err(Err)?;
+    let item = item_of(&db, &row.item)?;
     let base = match base_from(cx, &db, &item) {
         Ok(b) => b,
         Err(s) => return s,
@@ -2621,7 +2625,10 @@ mod tests {
         };
         let with = f.asked(&f.read_list("k1"));
         f.window.yes();
-        g(&f.repo.base, &["commit", "-q", "--allow-empty", "-m", "more"]);
+        g(
+            &f.repo.base,
+            &["commit", "-q", "--allow-empty", "-m", "more"],
+        );
         f.c = f.repo.head();
         let (status, v) = f.send(&with);
         assert_eq!(
@@ -2794,7 +2801,10 @@ mod tests {
         let Some(mut f) = flow() else {
             return;
         };
-        g(&f.repo.base, &["checkout", "-q", "-b", "without-it", "HEAD~3"]);
+        g(
+            &f.repo.base,
+            &["checkout", "-q", "-b", "without-it", "HEAD~3"],
+        );
         f.c = f.repo.head();
         let body = json!({ "type": ROLLBACK, "item": ITEM, "dry_run": true, "idem_key": "k1" });
         let (status, v) = f.send(&body);

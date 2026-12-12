@@ -2120,7 +2120,11 @@ mod tests {
             why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
             "run_mode_unreadable"
         );
-        assert!(h.db.dry_records_of(&flow_run(ITEM)).expect("rows").is_empty());
+        assert!(h
+            .db
+            .dry_records_of(&flow_run(ITEM))
+            .expect("rows")
+            .is_empty());
     }
 
     // DCU-9 (§3 test 8; aeb5c r1 M1) the yes holds for the entry right after it: back to 寫程式

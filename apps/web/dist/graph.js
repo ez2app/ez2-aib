@@ -3,8 +3,8 @@
 // 規矩:
 //   1. 只畫、只收手勢:格子座標、線的每一個點、能不能接、每格的顏色和時間都是 AIB 算好給的(GET …/graph、…/can-connect、
 //      items/{id}/graph);這裡不算位置、不判斷規則(做法 §0)。
-//   2. 字只走 textContent / createTextNode,沒有 innerHTML;格子名稱用 AIB 給的四語詞(data.words),元件自己的字在 W_ALL(R22)。
-//   3. 不計時:沒有 setInterval / setTimeout(R2)。粒子用 requestAnimationFrame,用它的時間戳跳格(最多 FPS_MAX 格一秒);
+//   2. 字只走 textContent / createTextNode,不把字當網頁碼放進去;格子名稱用 AIB 給的四語詞(data.words),元件自己的字在 W_ALL(R22)。
+//   3. 不計時:不用任何計時器(R2)。粒子用 requestAnimationFrame,用它的時間戳跳格(最多 FPS_MAX 格一秒);
 //      一輪結束、沒有亮的線、分頁藏起來、節能(電池 / 低電量)、系統要少動畫、縮放小於 ZOOM_MIN,這一格就不再要下一格(aeb5c r3 L6)。
 //   4. 電源只在兩個時刻問一次(做法 §6,ADR 0005 §4):開始畫粒子時、回到看得見而且有一輪在跑時;AIB 那邊快取 5 秒。
 //   5. 拖出口:按下那一刻問一次 can-connect(aeb5c r1 L1、18992 r1 L3),拖的過程不發請求,照表亮金框或灰、說原因;放開在空白 = 取消。

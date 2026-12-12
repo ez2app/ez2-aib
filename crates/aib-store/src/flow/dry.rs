@@ -1,7 +1,7 @@
 //! FLOW 2.6 共用乾跑引擎 in the file (version [`V_DRY`]; 做法 r2 §2, aeb5c r1/r2, 18992 r1): a
 //! run's mode, written once when it starts, and what a dry run would have done. The rules are
-//! aibd's (`dev_flow_custom`'s gate reads the mode; aibd's own actions call
-//! `aib_core::graph::act_or_list`): this part reads and writes.
+//! aibd's (`dev_flow_custom`'s gate reads the mode; no action of aibd's goes through
+//! `aib_core::graph::act_or_list` yet, see dev-flow-api.md 2.6): this part reads and writes.
 //!
 //! - A dev flow task's run is `task:<item>` ([`FLOW_RUN_PREFIX`], aibd's `RUN_PREFIX`), started
 //!   by its claim: the claim's own transaction writes `real` ([`run_starts_in`]); the flow has no
@@ -113,7 +113,9 @@ impl FlowDb {
                 }
             };
             tx.commit()?;
-            kept.ok_or(StoreError::Invalid("run_modes: a mode this build does not know"))
+            kept.ok_or(StoreError::Invalid(
+                "run_modes: a mode this build does not know",
+            ))
         })
     }
 

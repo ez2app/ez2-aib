@@ -7192,6 +7192,17 @@
       "scope_note": "FLOW 2.3 圖與格子:開發流程頁的圖、卡片設定、接下去、核對原因(dev-flow.js W_ALL 的 gr_* 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
     },
     {
+      "key": "ui.devflow.graph.e_joined",
+      "zh-TW": "流程還不會照這裡寫的失敗走,先用預設的",
+      "en": "The flow does not follow a written failure yet; the default is used",
+      "ja": "フローはここに書いた失敗の行き先にまだ従いません。既定のままです",
+      "ko": "흐름이 아직 여기 적은 실패를 따르지 않아 기본값을 씁니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.3 圖與格子:開發流程頁的圖、卡片設定、接下去、核對原因(dev-flow.js W_ALL 的 gr_* 同字)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)"
+    },
+    {
       "key": "ui.devflow.council.head",
       "zh-TW": "遇事不決",
       "en": "Ask the council",
@@ -7960,6 +7971,17 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 2.5 遇事不決:頁面字(e_author)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-council.js 同字"
+    },
+    {
+      "key": "ui.devflow.council.e_busy",
+      "zh-TW": "要問的 AI 正在忙,或在等另一場的回答，晚點再開。",
+      "en": "An AI you ask is busy, or another council waits for it; open this later.",
+      "ja": "相談先の AI が作業中か、別の相談の返事待ちです。あとで開いてください。",
+      "ko": "물어볼 AI가 일하는 중이거나 다른 자문의 답을 기다리고 있습니다. 나중에 여세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 2.5 遇事不決:頁面字(e_busy)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-council.js 同字"
     },
     {
       "key": "ui.devflow.council.e_changed",
