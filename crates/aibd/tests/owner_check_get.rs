@@ -20,11 +20,26 @@ async fn a_paired_page_reads_the_owner_check_class_and_nothing_else_does() {
     assert_eq!(r.code, 200, "{}", r.body);
     if cfg!(windows) {
         // which class depends on the machine and on who started the test (over ssh: not_at_desk):
-        // one is said, with its words
+        // one of the six is said (owner_probe_win WinClass::word), with its words
         assert_eq!(r.json["platform"], "windows", "{}", r.body);
         assert!(
-            r.json["class"].is_string() && r.json["words"].is_string(),
-            "reason: no_class_on_windows {}",
+            matches!(
+                r.json["class"].as_str(),
+                Some(
+                    "not_at_desk"
+                        | "hello_hardware"
+                        | "hello_software"
+                        | "hello_key_unknown"
+                        | "no_hello"
+                        | "unknown"
+                )
+            ),
+            "reason: class_not_one_of_the_six {}",
+            r.body
+        );
+        assert!(
+            r.json["words"].as_str().is_some_and(|w| !w.is_empty()),
+            "reason: no_words_on_windows {}",
             r.body
         );
     } else {
