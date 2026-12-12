@@ -420,8 +420,8 @@ pub(super) fn room_of_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Resul
 
 /// Whether the step of `w` is none the task may take now: where it stands its latest done waits to
 /// be tested ([`WAIT_AGAIN`]), and it is neither that done's own step ([`StepWrite::tested`]) nor
-/// one back to the writing. Any other would end the wait and leave the done untested: a 對 on a
-/// 你審, a 補審, a step kept for room on the disk since before it (afb95 on 5b0e160f4 M1).
+/// one back to the writing. Any other would end the wait and leave the done untested: a 補審, a
+/// review of its small item, a step kept for room on the disk since before it (afb95 on 5b0e160f4 M1).
 pub(super) fn kept_here_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Result<bool> {
     let s = &w.step;
     let waits = wait_in(tx, &s.item)?.filter(|o| o.why == WAIT_AGAIN);

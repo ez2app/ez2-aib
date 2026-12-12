@@ -85,6 +85,7 @@ use aib_store::flow::custom::{
     REPORT_OK,
 };
 use aib_store::flow::folders::FolderRow;
+use aib_store::flow::layers::Layers;
 use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
@@ -1045,6 +1046,8 @@ impl Steps {
         let Some(tree) = rd(self.db.tree(&item.project))? else {
             return Ok(out);
         };
+        let aside = rd(self.db.aside_now())?;
+        let layers = Layers::of(&tree.items, &tree.broken);
         for other in tree.items.iter().filter(|i| i.id != item.id) {
             let Some((from, to)) = rd(self.last_kinds(&other.id))? else {
                 continue;
@@ -1055,7 +1058,9 @@ impl Steps {
             }
             if rd(self.with_tester(&other.id))? {
                 // as a seat is judged: the one named to write it now is held by it, no other
-                if rd(self.db.writer(&other.id))?.as_deref() == Some(seat) {
+                // and while it is put aside nothing of it is waited for (aeb5c on 132745838 M3)
+                let named = rd(self.db.writer(&other.id))?.as_deref() == Some(seat);
+                if named && !layers.out(other, &aside) {
                     out.tested.push(other.id.clone());
                 }
                 continue;
@@ -3251,7 +3256,10 @@ impl Steps {
         };
         let from_kind = w.kind.clone().unwrap_or_else(|| step.from.clone());
         let back = matches!(next.kind.as_str(), CODE | PLAN);
-        let handed = rb::HANDED_KINDS.contains(&from_kind.as_str())
+        // out of 寫程式 a step not back is its done's own, held since it was filed: handed in for the
+        // first time it is tested the same (aeb5c on 132745838 M2)
+        let handed = from_kind == CODE
+            || rb::HANDED_KINDS.contains(&from_kind.as_str())
             || (rb::is_own(&from_kind) && rb::handed(&w.mine(&snap, &item.id)));
         let held = !again && !back && handed && rd(self.done_to_walk(&snap, &item.id))?;
         let next = if held {

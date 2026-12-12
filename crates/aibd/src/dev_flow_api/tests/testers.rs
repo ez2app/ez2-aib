@@ -20,7 +20,7 @@ fn tested_tasks(h: &Here, writers: &[&str], actions: &[&str]) -> Vec<String> {
     let id = h.tested("try it", actions);
     let mut t = Vec::new();
     for (n, w) in writers.iter().enumerate() {
-        t.extend(h.minor(&format!("Fruit {n}"), &[*w]).1);
+        t.extend(h.minor(&format!("Fruit{n}"), &[*w]).1);
     }
     h.quiet_book(&h.project(), GENERAL);
     ok(h.page(&rb_edit(1, &with_own(h.cells(), REVIEW, BACK, &id), "book")));
@@ -354,6 +354,59 @@ fn a_done_held_for_room_is_tested_all_the_same() {
         }
         ok(h.report(C, &item, "ok", "r3"));
         assert_ne!(h.at(&item), BACK, "reason: never_goes_on");
+    }
+}
+
+// DFT17 (aeb5c on 132745838 M2) handed in for the first time with no room on the disk, and the
+// tester at work on another task once there is: it waits to be tested, and is
+#[test]
+fn a_first_done_held_for_room_waits_for_its_tester() {
+    use crate::dev_flow_resource::GB;
+    let (h, free, resource) = here_spaced();
+    let t = tested_tasks(&h, &[A, D], &[]);
+    for item in &t {
+        h.tester(item, C);
+    }
+    plan_passed_needing(&h, &t[0]);
+    h.plan_passed(D, &t[1], "2");
+    h.hand_in(D, &t[1], "d2");
+    assert_eq!(h.at(&t[1]), BACK, "precondition");
+    free.store(5 * GB, Ordering::SeqCst);
+    h.hand_in(A, &t[0], "d1");
+    assert_eq!(h.at(&t[0]), CODE, "precondition: held");
+    assert_eq!(why_waits(&h, &t[0]), None, "precondition: for room");
+    free.store(100 * GB, Ordering::SeqCst);
+    resource.recheck(&t[0]).expect("look");
+    assert_eq!(h.at(&t[0]), CODE, "reason: not_tested");
+    assert_eq!(why_waits(&h, &t[0]).as_deref(), Some(WAIT_AGAIN));
+    ok(h.report(C, &t[1], "ok", "r2"));
+    assert_eq!(h.at(&t[0]), BACK, "reason: not_let_in");
+    assert_eq!(h.last(&t[0]).ticket, Some(h.done(&t[0])));
+}
+
+// DFT18 (aeb5c on 132745838 M3) one with its tester, or waiting for it, put aside: its writer is
+// called to the next one, and may claim it
+#[test]
+fn one_put_aside_while_it_is_tested_holds_no_claim() {
+    for queued in [false, true] {
+        let h = here();
+        let msgs = crate::messages::scratch_db();
+        let t = tested_tasks(&h, &[D, A, A], &[]);
+        for item in &t {
+            h.tester(item, C);
+        }
+        if queued {
+            h.plan_passed(D, &t[0], "0");
+            h.hand_in(D, &t[0], "d0");
+        }
+        h.plan_passed(A, &t[1], "1");
+        h.hand_in(A, &t[1], "d1");
+        assert_eq!(h.at(&t[1]) == BACK, !queued, "precondition");
+        let claim = |key: &str| h.seat(A, &file(&t[2], "claim", "mine", key));
+        assert_eq!(code(&claim("c1")).1, "previous_in_test", "precondition");
+        put(&h, &msgs, ITEM_DEFER, &t[1], "a1");
+        assert_eq!(doing(&h, A), to_do(DO_CLAIM, &t[2]));
+        ok(claim("c2"));
     }
 }
 

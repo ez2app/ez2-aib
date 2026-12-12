@@ -14380,6 +14380,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         };
         for (id, item) in [("a1", "i1"), ("b1", "i2")] {
             let first = mv(id, item, "claim", "code", None);

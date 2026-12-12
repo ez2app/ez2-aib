@@ -199,9 +199,8 @@ ct '    Ok(!to.is_some_and(|c| matches!(c.kind.as_str(), "code" | "plan")))' \
    '    Ok(!to.is_some_and(|c| matches!(c.kind.as_str(), "no_kind")))' \
    nothing_goes_past_a_done_that_waits_to_be_tested
 # TSK41 (18992 on 5b0e160f4 L1) a wait is kept for the 問你, not for the cell it is before
-ct '        to,
-        seat: tester_in(tx, &s.item)?,' '        to: if to.is_empty() { to } else { s.to_cell.clone() },
-        seat: tester_in(tx, &s.item)?,' \
+ct $'        to,\n        seat: tester_in(tx, &s.item)?,' \
+   $'        to: if to.is_empty() { to } else { s.to_cell.clone() },\n        seat: tester_in(tx, &s.item)?,' \
    a_wait_is_the_same_one_whoever_writes_it
 # TSK42 (afb95 N2, 18992 N2 on 5b0e160f4) a naming planned on another tester or step is kept
 ct '            if now != leaves.seat || last_step_in(&tx, &r.item)? != leaves.step {' \

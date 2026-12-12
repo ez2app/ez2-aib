@@ -578,12 +578,16 @@ tn '            if p.testing(&item.id, &s)? != Some(Testing::In) {' \
 ts '        if new && !open.tested.is_empty() {' '        if replan && !open.tested.is_empty() {' \
    the_tasks_of_one_tester_are_tested_one_after_another
 # DFK21 (aeb5c on 5b0e160f4 L4) with nobody to write it, nobody is asked to name one
-tn '                    nobodys = nobodys.or(Some(id));
-                }
-                continue;' '                    nobodys = nobodys.or(None);
-                }
-                continue;' \
+tn $'                    nobodys = nobodys.or(Some(id));\n                }\n                continue;' \
+   $'                    nobodys = nobodys.or(None);\n                }\n                continue;' \
    a_task_tested_with_nobody_to_write_it_is_the_persons
+# DFK22 (aeb5c on 132745838 M2) a first done held for room goes past the one that tests it
+ts '        let handed = from_kind == CODE' '        let handed = from_kind == CLAIM' \
+   a_first_done_held_for_room_waits_for_its_tester
+# DFK23 (aeb5c on 132745838 M3) one put aside while it is tested still holds the next claim
+ts '                if named && !layers.out(other, &aside) {' \
+   '                if named && (!layers.out(other, &aside) || !seat.is_empty()) {' \
+   one_put_aside_while_it_is_tested_holds_no_claim
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'
