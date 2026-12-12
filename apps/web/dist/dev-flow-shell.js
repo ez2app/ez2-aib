@@ -98,8 +98,8 @@
   // ── 站 ──
   function go(at) { S.at = at; seen(); draw(); }
   // 逐項讀的那兩段(進度、卡在資源上)看得到才讀(L5)
-  // seats:「每個 AI 走到哪」看不看得到;fresh:等你的剛重讀過,它也該重讀(3.3.7)
-  function seen(fresh) { document.dispatchEvent(new CustomEvent('dfw:seen', { detail: { items: S.at === 'dev' && !!(S.open.prog || S.open.res), seats: S.at === 'dev' && !!S.open.seats, fresh: fresh === true } })); }
+  // rules:流程規章那一頁開著哪幾塊(dev-flow.js、dev-flow-rules.js 照它決定讀不讀;2.1.4);seats:「每個 AI 走到哪」看不看得到;fresh:等你的剛重讀過,它也該重讀(3.3.7)
+  function seen(fresh) { document.dispatchEvent(new CustomEvent('dfw:seen', { detail: { items: S.at === 'dev' && !!(S.open.prog || S.open.res), seats: S.at === 'dev' && !!S.open.seats, rules: S.at === RULES ? Object.keys(S.open).filter((k) => S.open[k]) : [], fresh: fresh === true } })); }
   function pick(at) { S.picked = true; go(at); }
   const countAt = (at) => { const n = S.got && S.got.n && typeof S.got.n === 'object' ? Number(S.got.n[at]) : 0; return Number.isInteger(n) && n > 0 ? n : 0; };
   function drawStations() {
@@ -260,7 +260,7 @@
       const from = s.dataset.sum ? $(s.dataset.sum) : null;
       const cls = 'dffs' + (n ? ' gold' : '');
       if (s.className !== cls) s.className = cls;
-      put(s, key === 'seats' ? seatsSum() : n ? (key === 'wait' ? String(n) : fill(W.n, { n })) : from ? sumOf(from) : '');
+      put(s, key === 'seats' ? seatsSum() : window.dfRules && key in window.dfRules.sums ? window.dfRules.sums[key] : n ? (key === 'wait' ? String(n) : fill(W.n, { n })) : from ? sumOf(from) : '');
     }
     for (const p of pans()) {
       const none = p.querySelector('.dfpane0'), empty = !Array.from(p.children).some((c) => c.tagName === 'SECTION' && !c.hidden);
@@ -315,6 +315,16 @@
   document.addEventListener('dfw:items', () => { if (S.id) { drawWaits(); poke(); } }); // 名字讀到了;自己改了樹、派了人也會走到這裡
   document.addEventListener('dfw:side', () => { if (S.id) { marks(); flows(); land(); } }); // 左邊的樹重畫了
   window.addEventListener('resize', () => { if (S.id) flows(); });
+  // 流程規章點一格(2.1.4):那幾塊自己打開,不算真人打開的,不記;go:先打開、再捲過去、焦點放標題(18992 L1)
+  document.addEventListener('dfw:unfold', (ev) => {
+    const d = ev.detail || {};
+    if (!S.id) return;
+    for (const k of arr(d.keys)) if (!S.open[k]) setFold(k, true);
+    seen();
+    const f = d.go && folds().find((x) => x.dataset.fold === d.keys[0]);
+    if (f) { f.scrollIntoView({ block: 'start' }); f.querySelector('.dffb').focus({ preventScroll: true }); }
+  });
+  document.addEventListener('dfw:sums', () => { if (S.id) sums(); });
   document.addEventListener('dfw:at', (ev) => { // dev-flow.js 要人看某一站的某一段
     const d = ev.detail || {};
     if (!S.id) return;

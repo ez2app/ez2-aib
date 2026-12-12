@@ -237,6 +237,7 @@ async fn the_web_build_serves_the_workspace_page() {
         "dev-flow-shell.js",
         "dev-flow-shell.css",
         "dev-flow-seats.js",
+        "dev-flow-rules.js",
     ] {
         assert!(
             aibd::static_files::ASSETS.iter().any(|a| a.path == f),

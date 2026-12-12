@@ -22,6 +22,7 @@
 <script src="dev-flow-custom.js" defer></script>
 <script src="dev-flow-card.js" defer></script>
 <script src="dev-flow-seats.js" defer></script>
+<script src="dev-flow-rules.js" defer></script>
 <script src="dev-flow-shell.js" defer></script>
 </head>
 <body>
@@ -344,12 +345,14 @@
       </div>
       <div class="dfpan" id="dfP_rules" data-at="rules" hidden>
         <p class="dfempty dfpane0" hidden></p>
-        <!-- FLOW 2.1(做法 r2,草圖 18):流程規章,一格一列;AI 會讀到的字由 AIB 給,頁面不組 -->
+        <!-- FLOW 2.1.4(做法 r3 乙、補 r3):流程規章,六大塊都能收合、預設收起;規章的格子由 dev-flow.js 畫,數字和標題旁的字由 dev-flow-rules.js 畫 -->
+        <div class="dfmsg" id="dfRbMsg" role="alert" hidden></div>
         <section class="dfsec dfrb" id="dfRb">
-          <div class="dffd" data-fold="rules">
-            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rules"><span class="dffc" aria-hidden="true"></span><span id="dfRbHead">流程規章</span><span class="dffs"></span></button></h2>
-            <div class="dffx" id="dfF_rules" hidden>
-              <table class="dfrbt" id="dfRbTable"></table>
+          <div class="dffd" data-fold="rb_pick">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_pick"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_pick">1 選一種規章</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_pick" hidden>
+              <p class="dfempty" id="dfRbNums1" hidden></p>
+              <ul class="dfrows" id="dfRbTable"></ul>
               <!-- FLOW 2.2.4:新增、複製、改名、刪除(有人在用先選換成哪一種) -->
               <div class="dfline">
                 <label class="dflab" for="dfRbNew" id="dfRbNewLab">規章名字</label>
@@ -362,23 +365,62 @@
                 <button type="button" class="k" id="dfRbDel" hidden>刪除這一種</button>
               </div>
               <div class="dfask" id="dfRbDelBox" hidden></div>
-              <div class="dfline" id="dfRbProjLine" hidden>
-                <label class="dflab" for="dfRbProj" id="dfRbProjLab">這個專案用</label>
-                <select class="dfsel" id="dfRbProj"></select>
-              </div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_flow">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_flow"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_flow">2 流程</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_flow" hidden>
+              <div class="dfrbtop"><p class="dfempty" id="dfRbNums2" hidden></p><button type="button" class="k" id="dfRbMap" hidden>看圖</button></div>
+              <div class="df-graph" id="dfGraph" hidden></div>
+              <ol class="dfcells" id="dfCells"></ol>
+              <p class="dfwarn" id="dfNoReview" hidden></p>
+              <div class="dfbtns"><button type="button" class="k" id="dfUndoDel" hidden>取消刪除</button></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_todo">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_todo"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_todo">3 要做的事</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_todo" hidden>
+              <div class="dfrbat"><b id="dfRbAt"></b><button type="button" class="k" id="dfRbBack">回到流程</button></div>
+              <div class="dfcellbody" id="dfRbTodo"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_rule">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_rule"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_rule">4 要守的規章</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_rule" hidden>
+              <div class="dfcellbody" id="dfRbRules"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_who" hidden>
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_who"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_who">什麼時候、誰來審</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_who" hidden>
+              <div class="dfcellbody" id="dfRbWho"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_word">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_word"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_word">5 AI 會讀到的字</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_word" hidden>
               <div class="dfline">
                 <label class="dflab" for="dfLang" id="dfLangLab">AI 讀的語言</label>
                 <select class="dfsel" id="dfLang"></select>
               </div>
-              <div class="df-graph" id="dfGraph" hidden></div>
-              <ol class="dfcells" id="dfCells"></ol>
-              <p class="dfwarn" id="dfNoReview" hidden></p>
+              <pre class="dfbody" id="dfRbWord"></pre>
+              <span class="dfat" id="dfRbWordNote"></span>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_time">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_time"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_time">6 每一格花多久</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_time" hidden>
+              <p class="dfempty" id="dfRbNums6" hidden></p>
+              <div id="dfRbTime"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_more">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_more"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_more">還原與改過的紀錄</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_more" hidden>
               <div class="dfbtns">
-                <button type="button" class="k" id="dfUndoDel" hidden>取消刪除</button>
                 <button type="button" class="k" id="dfRestore">還原預設</button>
                 <button type="button" class="k" id="dfUndoRestore" hidden>取消還原</button>
               </div>
-              <div class="dfmsg" id="dfRbMsg" role="alert" hidden></div>
               <!-- FLOW 2.6.3:改過的紀錄,每一版一列;點開跟前一版並排,只能看 -->
               <div class="dfch" id="dfCh">
                 <h3 id="dfChHead">改過的紀錄</h3>

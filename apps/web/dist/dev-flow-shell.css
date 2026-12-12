@@ -119,3 +119,72 @@
   .dfpan .dfse .dfnm{flex:0 1 auto}
   .dfsei:not(:has(*)){display:none}
 }
+/* 流程規章(2.1.4):六大塊都能收合;3 要做的事、4 要守的規章並排,其餘一塊一列 */
+#dfRb{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+#dfRb>.dffd{grid-column:1/-1}
+#dfRb>.dffd[data-fold="rb_todo"],#dfRb>.dffd[data-fold="rb_rule"]{grid-column:auto}
+#dfRb>.dffd[hidden]{display:none}
+#dfP_rules>.dfmsg{margin-bottom:12px}
+.dfrow.dfrbl{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,.7fr) minmax(0,1.1fr) minmax(0,1.4fr);align-items:center;gap:6px 12px}
+.dfrbl.on{border-color:var(--gold)}
+.dfrbl.gone .dfnm{color:var(--dim)}
+.dfrbl .dfnm,.dfrbl .dfat{white-space:normal;overflow-wrap:anywhere}
+.dfrbl .dfbtns{margin:0;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.dfrbl .dfst{white-space:normal}
+.dfrbl .dfst.gold{color:var(--gold2);border-color:var(--gold)}
+.dfrbtop{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dfrbtop .dfempty,#dfRbNums1,#dfRbNums6{margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dfrbtop .k{margin-left:auto}
+#dfRb .dfempty[hidden],#dfCells[hidden]{display:none}
+/* 一格一張卡;兩張中間留 22px 放「+」 */
+#dfCells{grid-template-columns:repeat(auto-fill,minmax(166px,1fr));gap:14px 22px;padding-left:22px;align-items:stretch}
+#dfCells .dfcell{position:relative;display:flex;flex-direction:column;padding:0;border-color:var(--line2);transition:border-color .2s}
+#dfCells .dfcell.rv{border-color:color-mix(in srgb,var(--gold) 55%,var(--line2))}
+#dfCells .dfcell.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+#dfCells .dfcell.over{box-shadow:-3px 0 0 0 var(--gold)}
+#dfCells .dfcellhead{flex:1;display:flex;flex-wrap:wrap;align-content:flex-start;align-items:center;gap:4px 8px;width:100%;padding:10px 12px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--text);font:inherit;text-align:left;white-space:normal}
+#dfCells .dfcellhead:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+#dfCells .dfcellhead .dfgold{flex:1 0 auto;min-width:0}
+#dfCells .dfcellhead .dfnm,#dfCells .dfcellhead .dfpassed{order:1;flex:1 0 100%}
+#dfCells .dfcellhead .dfnm{font-weight:600}
+#dfCells .dfpassed:empty{display:none}
+#dfCells .dfcell>.dfbtns{margin:0;padding:0 10px 10px;gap:4px;flex-wrap:wrap}
+#dfCells .dfcell>.dfbtns .k{padding:3px 8px;font-size:11.5px}
+#dfCells .dfadd{position:absolute;left:-22px;top:50%;width:20px;height:20px;margin-top:-10px;padding:0;display:grid;place-items:center;border-radius:50%;line-height:1}
+#dfCells .dfplus{grid-column:1/-1;flex-wrap:wrap}
+#dfCells .dfdown{display:none}
+.dfrbat{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#dfRbBack{display:none}
+.dfrb .dfcellbody{margin-top:0}
+.dfrb .dfcellbody>.dfat,.dfrb .dfcellbody label .dfat{font-size:12.5px;color:var(--dim)}
+#dfRbTodo>.dfln,#dfRbRules>.dfln{flex-wrap:wrap;margin-bottom:6px}
+#dfRbTodo>.dfln>.dfin[type="text"],#dfRbRules>.dfln>.dfin{flex:1 1 100%}
+.dfrbwho{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:0;font-size:13px}
+.dfrbwho dt{color:var(--dim)}
+.dfrbwho dd{margin:0;overflow-wrap:anywhere}
+#dfRbTime .dfrbt th,#dfRbTime .dfrbt td{text-align:right;padding:6px 0 6px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:top}
+#dfRbTime .dfrbt th:first-child,#dfRbTime .dfrbt td:first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
+#dfRbTime .dfno{color:var(--gold2)}
+.dfrbsub{display:none}
+#dfRbWordNote{font-size:12.5px;color:var(--dim)}
+#dfRbWord{max-height:360px;overflow:auto;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+@media (max-width:1023px){
+  .dfrow.dfrbl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .dfrbl .dfnm,.dfrbl .dfnm+.dfat,.dfrbl .dfbtns{grid-column:1/-1}
+  .dfrbl .dfbtns{justify-content:flex-start}
+}
+@media (max-width:800px){
+  #dfRb{grid-template-columns:minmax(0,1fr)}
+  #dfRb .dffb{flex-wrap:wrap}
+  #dfRb .dffs{flex-basis:100%;padding-left:17px;white-space:normal;overflow-wrap:anywhere}
+  #dfRb .dffs:empty,#dfRb .dffb[aria-expanded="true"] .dffs{display:none}
+  #dfCells{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dfCells .dfdown{display:block;grid-column:1/-1}
+  .dfdown .k{width:100%;white-space:normal}
+  #dfRbBack{display:inline-block}
+  #dfRbTime .dfwide{display:none}
+  .dfrbsub{display:block;margin-top:2px;font-size:11.5px;color:var(--dim)}
+  .dfrbwho{grid-template-columns:minmax(0,1fr);gap:2px}
+  .dfrbwho dd{margin-bottom:8px}
+}
+@media (prefers-reduced-motion:reduce){#dfCells .dfcell{transition:none}}

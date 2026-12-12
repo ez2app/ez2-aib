@@ -926,7 +926,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const ok200 = (body) => ({ ok: true, status: 200, code: '', body });
     const no = (status, code, more) => ({ ok: false, status, code, body: Object.assign({ code }, more || {}) });
     const NAMES = { 'builtin:general': '一般開發', 'builtin:fast': '快速通道', 'builtin:strict': '嚴格' };
-    ok(html.includes('id="dfAsk" role="alertdialog"') && ['dfRbNew', 'dfRbNewGo', 'dfRbCopy', 'dfRbRename', 'dfRbDel', 'dfRbDelBox', 'dfRbProj'].every((id) => html.includes('id="' + id + '"')), 'reason: devflow_22_html_missing');
+    ok(html.includes('id="dfAsk" role="alertdialog"') && ['dfRbNew', 'dfRbNewGo', 'dfRbCopy', 'dfRbRename', 'dfRbDel', 'dfRbDelBox', 'dfRbMap'].every((id) => html.includes('id="' + id + '"')), 'reason: devflow_22_html_missing');
     const fr = read('crates/aib-core/src/flowrec.rs');
     ok(fr.includes('RULEBOOK_ASSIGNED: &str = "dev_flow.rulebook.assigned";') && fr.includes('RULEBOOK_LIST_CHANGED: &str = "dev_flow.rulebook.list_changed";') && js.includes("const EV_ASSIGNED = 'dev_flow.rulebook.assigned';") && js.includes("'dev_flow.rulebook.list_changed'];"), 'reason: devflow_22_event_names_differ');
     ok(js.includes("if (openId && blk.includes('\"type\":\"' + EV_ASSIGNED + '\"')) loadTree();"), 'reason: devflow_assigned_event_not_read');
@@ -952,7 +952,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
         '/api/v1/dev-flow/rulebooks/builtin%3Ageneral': { rulebook: { id: 'builtin:general', name: 'ui.devflow.rulebook.general' }, version: { version: 3 }, cells: [cell('claim', true), cell('plan', true), cell('code', true), cell('hand_in', true), cell('review_other', false), cell('lookback', true)], words: { 'ui.devflow.rulebook.general': { 'zh-TW': '一般開發' } } },
         '/api/v1/dev-flow/projects/dfp_1/settings': { project: 'dfp_1', ai_lang: 'zh-TW', set: false },
       },
-      encodeURIComponent,
+      encodeURIComponent, window: {},
     };
     ry.items = () => ry.tree.items;
     ry.newKey = () => 'k' + ++ry.keys;
@@ -1020,7 +1020,20 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(D('dfRbMsg').textContent === W.gr_own_where, 'reason: devflow_own_cell_refused_without_why ' + D('dfRbMsg').textContent);
       gen.cells.splice(4, 0, { key: 'own_1', kind: 'custom', fixed: false, todo: [], rules: [], settings: { cell: 'cc_1' } });
       ry.RB.adding = -1; ry.RB.open = 'own_1'; await ry.loadRb();
-      ok(texts(CE).includes('<b>查 SSL</b>') && texts(CE).includes('look at 443') && !texts(CE).includes('cc_1') && !all(CE).some((x) => x.value === 'cc_1'), 'reason: devflow_own_cell_shown_by_its_id ' + texts(CE));
+      const TD = D('dfRbTodo');
+      ok(texts(CE).includes('<b>查 SSL</b>') && texts(TD).includes('look at 443') && texts(TD).includes(W.gr_own_todo) && !texts(CE).includes('cc_1') && !all(CE).some((x) => x.value === 'cc_1'), 'reason: devflow_own_cell_shown_by_its_id ' + texts(CE));
+      // 2.1.4:點一格換 3、4;同一版重讀,打到一半的字留著、不重畫;審查不佔站號;收著不讀 AI 會讀到的字
+      const heads = () => all(CE).filter((x) => /dfcellhead/.test(x.cls)), card = (k) => heads().find((x) => x.attrs['data-k'] === 'cell:' + k);
+      ok(heads().map((x) => x.kids[0].textContent).join() === ['1', '2', '3', '4', '5', W.rb_review, '6'].join(), 'reason: rules_review_takes_a_number ' + heads().map((x) => x.kids[0].textContent).join());
+      card('code').on(); ok(card('code').attrs['aria-pressed'] === 'true' && !texts(TD).includes('look at 443') && all(CE).filter((x) => x.textContent === fill(W.rb_below, { n: 0, m: 0 })).length === 1, 'reason: rules_cell_not_shown');
+      all(D('dfRbRules')).find((x) => x.textContent === W.rb_add_rule).on(); const inp = all(D('dfRbRules')).find((x) => x.tag === 'input'); inp.value = 'half'; inp.on();
+      await ry.loadRb(); ok(all(D('dfRbRules')).includes(inp) && ry.RB.edit && ry.RB.edit.rules[0].text === 'half', 'reason: rules_typing_lost_when_read_again');
+      gen.version.version = 4; await ry.loadRb(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input'), 'reason: rules_old_words_over_a_new_version');
+      ok(!ry.gets.some((u) => u.includes('/prompt')), 'reason: rules_words_read_while_folded');
+      // 「點開看」和「這個專案改用」是兩顆鈕;現在用的、正在看的不給鈕
+      ry.calls = []; ry.replies = [dry(0, [], '')]; const uses = all(D('dfRbTable')).filter((x) => x.tag === 'button' && x.textContent === W.rb_use);
+      ok(uses.length === 2 && texts(D('dfRbTable')).includes(W.rb_in_use) && all(D('dfRbTable')).filter((x) => x.textContent === W.rb_show).length === 2, 'reason: rules_list_buttons');
+      uses[0].on(); await tick(); ok(ry.calls[1] && ry.calls[1].type === 'dev_flow_rulebook_assign' && ry.calls[1].target.project === 'dfp_1' && ry.calls[1].rulebook === 'builtin:fast', 'reason: rules_not_assigned ' + JSON.stringify(ry.calls));
     })());
     }
   {
@@ -9762,7 +9775,7 @@ const shortcutChecks = (async () => {
     c.fire('dfw:open', { id: 'dfp_1' }); await tick();
     ok(c.gets.join() === '/api/v1/dev-flow/projects/dfp_1/waiting' && c.shown() === 'dev', 'reason: shell_not_at_its_station ' + c.shown());
     ok(c.dots().map((x) => x.replace('dfdot ', '')).join() === 'done,done,done,done,working live,idle', 'reason: shell_dots ' + c.dots().join());
-    ok(c.open('wait') && c.open('cells') && !['prog', 'usage', 'small', 'res', 'council', 'back', 'clean', 'rules'].some(c.open), 'reason: shell_waits_folded_or_others_open');
+    ok(c.open('wait') && c.open('cells') && !['prog', 'usage', 'small', 'res', 'council', 'back', 'clean', 'rb_pick', 'rb_flow', 'rb_time'].some(c.open), 'reason: shell_waits_folded_or_others_open');
     const li = c.$('dfShWaits').childNodes;
     ok(li.length === 1 && li[0].childNodes[0].textContent === '<b>Kiwi</b>' && li[0].textContent.includes(W.k_accept), 'reason: shell_list ' + c.$('dfShWaits').textContent);
     ok(c.$('dfStations').textContent.includes('等你 2') && c.$('dfRulesN').textContent === '等你 1' && !c.$('dfRulesN').hidden, 'reason: shell_station_without_its_number');
@@ -9929,7 +9942,7 @@ const shortcutChecks = (async () => {
   lateChecks.push((async () => {
     const U = '/api/v1/dev-flow/projects/dfp_1/seats', c = mk({ 'aib.devflow.shell': JSON.stringify({ dfp_9: { o: ['seats'], s: [] } }) }, sj), at = '2026-12-13T01:00:00Z';
     c.dfHelp = { short: () => '1/2 03:04', dur: (ms) => Math.round(ms / 60000) + '分', brand: (r) => (r.brand === 'claude' ? 'Claude' : ''), cell: (x) => '格' + x.kind };
-    let rows = [{ seat: 's_no', roles: ['write'] }, { seat: 's_rev', roles: ['review'], reviews: { n: 3, items: ['i1'] } }, { seat: 's_else', roles: ['write'], elsewhere: true }, { seat: 's_wait', roles: ['write'], waits: 'needs' }, { seat: 's_turn', roles: ['write'], do: 'claim', item: 'i2', item_name: 'Fig' },
+    let rows = [{ seat: 's_no', roles: ['write'] }, { seat: 's_rev', roles: ['review'], reviews: { n: 3, items: ['i1', 'i8', 'i9'] } }, { seat: 's_else', roles: ['write'], elsewhere: true }, { seat: 's_wait', roles: ['write'], waits: 'needs' }, { seat: 's_turn', roles: ['write'], do: 'claim', item: 'i2', item_name: 'Fig' },
       { seat: 's_stop', roles: ['write'], state: 'interrupted', since: at, item: 'i2', item_name: 'Fig' }, { seat: 's_gone', roles: ['write'], gone: true }, { seat: 's_work', brand: 'claude', roles: ['write'], state: 'working', since: at, do: 'done', item: 'i1', item_name: '<b>Kiwi</b>', cell: { kind: 'code' }, task_ms: 900000, worked_ms: 600000, est_min: 30 },
       { seat: 's_merge', roles: ['write'], waits: 'person', why: 'merge' }, { seat: 's_back', roles: [], removed: true, state: 'waiting_callback', since: at, item: 'i1', item_name: 'x' }, { seat: 's_later', roles: ['write'], state: 'of_tomorrow', item: 'i1', item_name: 'x' }];
     c.say = { at: 'dev', working: 1, waiting: [w('merge', 'i1')], n: { dev: 1 }, total: 1, call_back: 1 };
@@ -9954,7 +9967,7 @@ const shortcutChecks = (async () => {
     // 要審的是哪幾件:點了才攤開,再點開那張卡片;別的專案讀不出名字的不列
     ok(!of('rev').querySelector('.dfsev'), 'reason: seats_reviews_open_at_first');
     of('rev').querySelector('.dfser').focus(); of('rev').querySelector('.dfser').click(); ok(of('rev').querySelector('.dfser').focused === 1, 'reason: seats_focus_lost_when_drawn_again');
-    const what = of('rev').querySelector('.dfsev'); ok(what && what.childNodes.map((b) => b.textContent).join() === '<b>Kiwi</b>' && of('rev').querySelector('.dfser').attrs['aria-expanded'] === 'true', 'reason: seats_reviews_not_named');
+    const what = of('rev').querySelector('.dfsev'); ok(what && what.childNodes.map((b) => b.textContent).join() === '<b>Kiwi</b>,' + SW.unnamed.replace('{n}', '2') && of('rev').querySelector('.dfser').attrs['aria-expanded'] === 'true', 'reason: seats_reviews_not_named');
     c.told.length = 0; what.childNodes[0].click(); ok(c.told.some((e) => e.type === 'dfw:open-card' && e.detail.id === 'i1'), 'reason: seats_review_opens_no_card');
     of('rev').querySelector('.dfser').click(); ok(!of('rev').querySelector('.dfsev'), 'reason: seats_reviews_stay_open');
     const work2 = of('work');
@@ -10000,6 +10013,69 @@ const shortcutChecks = (async () => {
     c.$('dfStations').childNodes[4].childNodes[0].click(); await tick(); c.fire('dfw:open', { id: 'dfp_9' }); await tick();
     ok(c.open('seats') && c.$('dfSeatsNote').textContent === SW.reading, 'reason: seats_open_fold_not_remembered'); free(); await tick();
     ok(!body().length && c.$('dfSeatsNote').textContent === SW.reading && c.gets.some((u) => u.endsWith('/dfp_9/seats')), 'reason: seats_draws_another_project');
+  })());
+  // 2.1.4 流程規章頁(dev-flow-rules.js;做法 r3 乙、補 r3):六塊都收著、都說得出一句;1、2、6 開著才讀數字,共用一份;點一格 3、4 打開;沒數字寫「—」
+  const rj = read('apps/web/dist/dev-flow-rules.js');
+  new vm.Script(rj, { filename: 'dev-flow-rules.js' }); n++;
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(rj) && !/setInterval|setTimeout|EventSource|Date\.now|'POST'/.test(rj), 'reason: rules_polls_or_writes');
+  ok(html.indexOf('"dev-flow-rules.js"') > html.indexOf('"dev-flow.js"') && html.indexOf('"dev-flow-rules.js"') < html.indexOf('"dev-flow-shell.js"'), 'reason: rules_not_loaded_before_the_shell');
+  const rx = {}; vm.createContext(rx); vm.runInContext((rj.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', rx);
+  const RL = rx.W_ALL || {}, RW = RL['zh-TW'] || {}, rKeys = Object.keys(RW).sort().join(), allTerms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms;
+  ok(rKeys.length > 0 && langs.every((l) => Object.keys(RL[l] || {}).sort().join() === rKeys && Object.keys(RW).every((k) => RL[l][k] && holes(RL[l][k]) === holes(RW[k]))), 'reason: rules_words_not_in_four_languages');
+  ok(!langs.flatMap((l) => Object.values(RL[l])).some((v) => /dev[_-]flow|ai-dev-flow|\bseats?\b|席/.test(v)), 'reason: rules_shows_internal_name');
+  const rTerms = allTerms.filter((t) => t.key.startsWith('ui.devflow.rulepage.')), lTerms = allTerms.filter((t) => t.key.startsWith('ui.devflow.rulelist.'));
+  ok(rTerms.length === Object.keys(RW).length && rTerms.every((t) => langs.every((l) => RL[l][t.key.slice(20)] === t[l])), 'reason: rules_glossary_differs');
+  const mx = {}; vm.createContext(mx); vm.runInContext((main.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', mx);
+  ok(lTerms.length === 10 && lTerms.every((t) => langs.every((l) => mx.W_ALL[l]['rb_' + t.key.slice(20)] === t[l])), 'reason: rules_list_glossary_differs');
+  const RB6 = ['rb_pick', 'rb_flow', 'rb_todo', 'rb_rule', 'rb_who', 'rb_word', 'rb_time', 'rb_more'];
+  ok(doc.byId.dfRb.childNodes.map((f) => f.dataset.fold).join() === RB6.join() && doc.byId.dfT_rb_who.parentNode.parentNode.parentNode.hidden, 'reason: rules_blocks_not_in_order');
+  ok(/#dfCells\{grid-template-columns:repeat\(2,/.test(css) && /#dfCells \.dfdown\{display:none\}/.test(css) && /#dfCells \.dfdown\{display:block/.test(css) && /#dfRbTime \.dfwide\{display:none\}/.test(css), 'reason: rules_narrow_not_laid_out');
+  lateChecks.push((async () => {
+    const U = '/api/v1/dev-flow/projects/dfp_1/cells', store = {}, c = mk(store, rj), asked = () => c.gets.filter((x) => x === U).length;
+    c.dfHelp = { dur: (ms) => ms / 60000 + '分', cell: (x) => (x.name ? x.name : '格' + x.kind) };
+    const CELLS = [{ key: 'claim', kind: 'claim', name: '領任務', review: false }, { key: 'code', name: '寫程式', review: false }, { key: 'review_other', name: '審成果', review: true }, { key: 'plan', kind: 'plan', name: '寫做法', review: false }];
+    let rv = { id: 'g', name: '<b>一般</b>', kinds: 3, project: 'g', cells: CELLS, at: { name: '領任務', review: false, kind: 'claim', todo: 3, rules: 7 } };
+    c.dfRulebook = () => rv;
+    const span = (box, k, v) => { const e = mkNode('span'); e.setAttribute('data-' + k, v); if (k === 'used') e.setAttribute('data-minors', '一共 9 個'); c.$(box).appendChild(e); return e; };
+    const marksOf = CELLS.map((x) => span('dfCells', 'passed', x.key)), used = ['g', 'fast'].map((x) => span('dfRbTable', 'used', x));
+    let nums = { rulebooks: [{ ruleset: 'g', tasks: 8, cells: [{ key: 'claim', passed: 5, skipped: 2, times: 9, timed: 4, worked_ms: 240000, waited_ms: 480000 }, { key: 'code', passed: 0, times: 3, timed: 0, running: { n: 1, worked_ms: 600000 } }, { key: 'review_other', passed: 1, times: 2, timed: 2, stopped_ms: 120000, failed: 2 }, { key: 'plan', passed: 2, times: 1, timed: 0 }], gone: [{ key: 'own_1', kind: 'custom', name: '<i>查 SSL</i>', passed: 0, times: 1, timed: 0 }] }], unmatched: { times: 3 } };
+    c.on = (u) => (u === U ? nums : c.say);
+    const said = (k) => c.head(k).querySelector('.dffs').textContent, foldOf = (k) => c.$('dfF_' + k).parentNode, tds = (box, i) => c.$(box).querySelectorAll('tr')[i].childNodes.map((x) => x.textContent);
+    c.fire('dfw:open', { id: 'dfp_1' }); await tick(); c.$('dfRulesGo').click(); c.fire('dfw:rules'); await tick();
+    ok(RB6.every((k) => !c.open(k)) && asked() === 0, 'reason: rules_read_while_folded');
+    ok(said('rb_pick') === '<b>一般</b> · 一共 3 種' && said('rb_flow') === '4 格' && said('rb_todo') === '領任務 · 3 件' && said('rb_rule') === '領任務 · 7 條' && said('rb_word') === '領任務' && said('rb_time') === '', 'reason: rules_folded_says_nothing ' + RB6.map(said).join('|'));
+    ok(c.$('dfT_rb_word').textContent === '5 AI 會讀到的字' && c.$('dfT_rb_who').textContent === RW.t_rb_who && foldOf('rb_who').hidden, 'reason: rules_review_block_takes_a_number');
+    // 開兩塊只讀一次;「過了 N / 全部」填進那幾格,不重畫
+    c.head('rb_flow').click(); ok(c.$('dfRbNums2').textContent === RW.reading, 'reason: rules_says_nothing_while_it_reads'); await tick(); c.head('rb_pick').click(); c.head('rb_time').click(); await tick();
+    ok(asked() === 1, 'reason: rules_read_for_each_block ' + asked());
+    ok(marksOf.map((x) => x.textContent).join() === '過了 5 / 8 · 跳過 2,過了 0 / 8,過了 1 / 8,過了 2 / 8' && used.map((x) => x.textContent).join() === '這個專案 8 個任務,' + RW.unused, 'reason: rules_passed ' + marksOf.map((x) => x.textContent).join() + used.map((x) => x.textContent).join());
+    // 平均除以有時間的次數;沒有就「—」;正在走的另外說;拿掉的格收著;對不出來的說一聲
+    ok(tds('dfRbTime', 1).slice(1).join() === '9,1分,2分,—,—' && tds('dfRbTime', 2).slice(1).join() === '3 · 正在走 1,—,—,—,—' && tds('dfRbTime', 3).slice(1).join() === '2,—,—,1分,2' && tds('dfRbTime', 4).slice(1).join() === '—,—,—,—,—' && !c.$('dfRbTime').textContent.includes(RW.moved), 'reason: rules_time ' + c.$('dfRbTime').textContent);
+    ok(!c.$('dfRbTime').textContent.includes('查 SSL') && c.$('dfRbTime').textContent.includes('有 3 次'), 'reason: rules_gone_open_at_first');
+    c.$('dfRbTime').querySelector('button').click(); ok(c.$('dfRbTime').textContent.includes('<i>查 SSL</i>') && c.$('dfRbTime').querySelector('button').focused === 1, 'reason: rules_gone_not_shown');
+    // 點審查格:3、4、誰來審打開,不記成真人打開的;5 不動
+    rv = Object.assign({}, rv, { at: { name: '審成果', review: true, kind: 'review_other', todo: 1, rules: 2 } });
+    c.fire('dfw:unfold', { keys: ['rb_todo', 'rb_rule', 'rb_who'] }); c.fire('dfw:rules');
+    ok(c.open('rb_todo') && c.open('rb_rule') && c.open('rb_who') && !foldOf('rb_who').hidden && !c.open('rb_word') && c.open('rb_time'), 'reason: rules_a_cell_opens_nothing');
+    c.head('rb_more').click(); const kept = JSON.parse(store['aib.devflow.shell']).dfp_1.o; ok(kept.includes('rb_more') && !kept.includes('rb_todo') && kept.includes('rb_flow'), 'reason: rules_opened_by_itself_is_kept ' + kept.join());
+    const w0 = mkNode('div'); c.dfRules.who(w0, 'review_other'); c.dfRules.who(w0, 'review_self'); ok(w0.textContent.includes(RW.when_all) && w0.textContent.includes(RW.who_other) && w0.textContent.includes(RW.who_self), 'reason: rules_who_unsaid');
+    // 窄畫面那一行:打開、捲過去、焦點放標題
+    c.fire('dfw:unfold', { keys: ['rb_todo'], go: true }); ok(foldOf('rb_todo').seen === 1 && c.head('rb_todo').focused === 1, 'reason: rules_not_led_to_the_block');
+    // 沒有任務照它、讀不到
+    rv = Object.assign({}, rv, { id: 'fast' }); c.fire('dfw:rules'); ok(c.$('dfRbNums6').textContent === RW.unused && marksOf.every((x) => x.textContent === '') && said('rb_time') === RW.unused, 'reason: rules_unused_not_said ' + said('rb_time'));
+    rv = Object.assign({}, rv, { id: 'g' }); nums = null; c.fire('dfw:did'); await c.run();
+    ok(c.$('dfRbNums2').textContent === RW.bad + RW.again && marksOf.every((x) => x.textContent === '') && !c.$('dfRbTime').querySelector('table') && used[0].textContent === '一共 9 個', 'reason: rules_unread_is_old_or_zero');
+    nums = { rulebooks: [{ ruleset: 'g', tasks: 1, cells: [{ key: 'code', passed: 1, times: 0, timed: 0 }] }] }; c.fire('dfw:did'); await c.run(); ok(c.$('dfRbTime').textContent.includes(RW.moved), 'reason: rules_moved_task_unsaid');
+    nums = null; c.fire('dfw:did'); await c.run();
+    nums = { rulebooks: [{ ruleset: 'g', tasks: 0, cells: [] }] }; const g0 = asked(); c.$('dfRbNums2').querySelector('button').click(); await tick(); ok(asked() === g0 + 1 && c.$('dfRbNums6').textContent === RW.before, 'reason: rules_no_way_to_read_again');
+    // 都收著:事件來了不讀;再打開讀新的
+    for (const k of ['rb_flow', 'rb_pick', 'rb_time']) c.head(k).click(); const g1 = asked(); c.fire('dfw:did'); await c.run(); ok(asked() === g1, 'reason: rules_read_while_folded');
+    c.head('rb_time').click(); await tick(); ok(asked() === g1 + 1, 'reason: rules_old_numbers_when_opened');
+    // 別的專案:晚回來的不畫
+    let free; const late = new Promise((res) => { free = () => res({ rulebooks: [{ ruleset: 'g', tasks: 4, cells: [{ key: 'claim', passed: 4, times: 4, timed: 0 }] }] }); }), was = c.on;
+    c.on = (u) => (u === U ? late : u.endsWith('/dfp_2/cells') ? null : was(u)); c.fire('dfw:did'); await c.run(); c.fire('dfw:open', { id: 'dfp_2' }); free(); await tick();
+    ok(marksOf[0].textContent === '', 'reason: rules_draws_another_project');
+    c.fire('dfw:open', { id: 'dfp_1' }); ok(c.open('rb_time') && !c.open('rb_todo') && c.open('rb_more'), 'reason: rules_open_blocks_not_remembered');
   })());
   ok(main.includes("if (PROG.shut && !list.length) return drawProg();") && main.includes("if (ui.accept === it.id) box.appendChild(accBox(it));") && main.includes("if (ui.team === it.id) box.appendChild(teamBox(it));"), 'reason: shell_here_is_a_second_copy');
 }

@@ -60,8 +60,8 @@ kc '        all.walk(walked, timed);' \
    '        let now = rb::rulebook_of_item(snap, item).map_or_else(String::new, |(b, _)| b); let moved: Vec<CellStep> = walked.iter().map(|s| CellStep { ruleset: now.clone(), ..(*s).clone() }).collect(); all.walk(&moved.iter().collect::<Vec<_>>(), timed);' \
    what_was_walked_stays_under_its_rulebook
 # CLK12 a sending back is counted on the cell the task is sent back to
-kc '                all.at(&s.ruleset, &s.from_cell).failed += 1;' \
-   '                all.at(&s.ruleset, &s.to_cell).failed += 1;' \
+kc '                self.at(&into.ruleset, &s.from_cell).failed += 1;' \
+   '                self.at(&into.ruleset, &s.to_cell).failed += 1;' \
    one_sent_back_has_not_passed
 # CLK13 a cell with nothing done has no row
 kc '            rows.push(of.remove(&c.key).unwrap_or_default().json(v));' \
@@ -79,3 +79,53 @@ kc '    if all.lost > 0 {' \
 kd 'WHERE substr(s.run, 1, length(?2)) = ?2 AND i.project = ?1 ORDER BY s.rowid"' \
    'WHERE substr(s.run, 1, length(?2)) = ?2 AND i.project <> ?1 ORDER BY s.rowid"' \
    every_length_is_there_once
+
+# CLK30 a step back on a ticket that passed is a sending back (18992 M1)
+kd "CASE WHEN c.verdict = 'fail' OR b.id IS NOT NULL THEN s.ticket END" \
+   "CASE WHEN c.verdict IS NOT NULL OR b.id IS NOT NULL THEN s.ticket END" \
+   a_backfill_is_no_sending_back
+# CLK31 it failed under the rulebook the task goes on by (18992 L1)
+kc '                self.at(&into.ruleset, &s.from_cell).failed += 1;' \
+   '                self.at(if n > 0 { &s.ruleset } else { &into.ruleset }, &s.from_cell).failed += 1;' \
+   it_failed_under_the_rulebook_it_stood_in
+# CLK32 one ticket is counted at each step made on it
+ku '            if s.no.as_deref().is_some_and(|t| seen.insert(t)) {' \
+   '            if s.no.as_deref().is_some_and(|t| seen.insert(t) || n > 0) {' \
+   only_a_ticket_that_says_no_sends_back
+
+# ---- the page (dev-flow-rules.js, dev-flow.js, dev-flow-shell.js; ws-static.test.cjs rules_*) ----
+kr() { python3 -I scripts/knife.py apps/web/dist/dev-flow-rules.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+km() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+kv() { python3 -I scripts/knife.py apps/web/dist/dev-flow-shell.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# CLK17 it is read while every block is folded
+kr 'd.rules.some((k) => NEED.includes(k));' 'd.rules.length >= 0;'
+# CLK18 each block that is opened reads it again
+kr 'if (!was || d.fresh) load();' 'load();'
+# CLK19 the average is over every time, not the ones with a length
+kr 'window.dfHelp.dur(num(c[k]) / num(c.timed))' 'window.dfHelp.dur(num(c[k]) / num(c.times))'
+# CLK20 what could not be read leaves the numbers read before
+kr 'S.got = b; S.bad = !b;' 'S.got = b || S.got; S.bad = !b;'
+# CLK21 another project's late answer is drawn
+kr '      if (S.id !== id) return; // 讀的時候換了專案' '      if (!S.id) return;'
+# CLK22 a rulebook this project does not use says it has real records
+kr '(bookOf(v.id) ? W.s_real : W.unused)' '(bookOf(v.id) ? W.s_real : W.s_real)'
+# CLK23 the review's own block is there for every cell
+kr "parentNode.hidden = !(v && v.at && v.at.review);" "parentNode.hidden = !(v && v.at);"
+# CLK24 a cell pressed opens nothing
+kv 'for (const k of arr(d.keys)) if (!S.open[k]) setFold(k, true);' 'for (const k of arr(d.keys)) if (S.open[k]) setFold(k, true);'
+# CLK25 what opened by itself is remembered as if the person had
+kv 'for (const k of arr(d.keys)) if (!S.open[k]) setFold(k, true);' 'for (const k of arr(d.keys)) if (!S.open[k]) { S.mine[k] = true; setFold(k, true); }'
+# CLK26 the person is not led to the block
+kv "if (f) { f.scrollIntoView({ block: 'start' });" "if (f && !d.go) { f.scrollIntoView({ block: 'start' });"
+# CLK27 a review takes a number of the flow
+km 'if (!rbReview(c)) no += 1;' 'no += 1;'
+# CLK28 what is being typed is lost when the same version is read again
+km "if (RB.seen !== RB.id + ':' + rbBase()) RB.edit = null;" 'RB.edit = null;'
+# CLK29 what the AI reads is read while folded
+km 'if (RB.wordOpen && k && RB.v && RB.preview[k] === undefined)' 'if (k && RB.v && RB.preview[k] === undefined)'

@@ -209,20 +209,22 @@ The page: a fold of 開發 (`apps/web/dist/dev-flow-seats.js`), closed at first 
 
 ### `GET /api/v1/dev-flow/projects/{id}/cells`
 
-What each cell of one project's rulebooks was walked (2.1.4 做法 r3 乙; `crates/aibd/src/dev_flow_cells.rs`): `{"project", "rulebooks": [{"ruleset", "tasks", "cells": [row, ...], "gone"?: [row, ...]}], "unmatched"?}`, 404 `not_found`. The page and the start-up token only. Nothing is kept for this read: the steps, their tickets' kinds and the spans are read once each for the whole project. A rulebook no task follows and none was walked under is not listed. `tasks` is how many tasks follow it now, one put aside not counted. `cells` has a row for every cell of its latest version, in order, with nothing done too: 0 is said, so that it is not taken for what was not read. `gone` has the cells an earlier version had and the latest has not, each with `kind` and, one the person made, `name`.
+What each cell of one project's rulebooks was walked (2.1.4 做法 r3 乙; `crates/aibd/src/dev_flow_cells.rs`): `{"project", "rulebooks": [{"ruleset", "tasks", "cells": [row, ...], "gone"?: [row, ...]}], "unmatched"?}`, 404 `not_found`. The page and the start-up token only. Nothing is kept for this read: the steps, what their tickets say and the spans are read once each for the whole project. A rulebook no task follows and none was walked under is not listed. `tasks` is how many tasks follow it now, one put aside not counted. `cells` has a row for every cell of its latest version, in order, with nothing done too: 0 is said, so that it is not taken for what was not read. `gone` has the cells an earlier version had and the latest has not, each with `kind` and, one the person made, `name`.
 
 | key of a row | what |
 |---|---|
 | `key` | the cell; the versions of one rulebook are added up, two rulebooks never |
-| `passed` | the tasks that are past it now. One sent back is not past the cell it is in again. 回頭看: the ones whose look back is filed. 寫做法 and 交完成單 are done in a ticket and no step goes into them: passed, with `times` 0 |
+| `passed` | the tasks that are past it now. One sent back is not past the cell it is in again. 回頭看: the ones whose look back is filed. 寫做法 and 交完成單 are done in a ticket and no step goes into them the first time: passed, and their `times` is only how often a task was sent back to them |
 | `skipped` | the tasks past it that were never in it, for it was not their turn (a review once in several tasks); not in `passed` |
 | `times` | how often a task went into it, again after a sending back too, by a task put aside since too |
 | `timed` | how many of those have a length and are over as a whole. The average is a length over `timed`, never over `times`; 0: there is none |
 | `worked_ms`, `waited_ms`, `stopped_ms` | the lengths of the `timed` ones added up; left out: none |
 | `running` | `{"n", "worked_ms"?, "waited_ms"?, "stopped_ms"?}`: the times that go on, and what of them has ended; not in the average |
-| `failed` | how often a review or the person sent a task back from it (the card's `sent_back` counts where to) |
+| `failed` | how many reviews that fail and 不對 of the person sent a task back from it, under the rulebook it came there by; a 補審 walked back to is none (the card's `sent_back` counts where to) |
 
 A span names no rulebook: it is of the last time its task went into that cell before it began. With two rulebooks to choose from and none before it, it is in `unmatched` (`{"times", ...lengths}`), in none of them. `cells`, `gone`, their `running` and `unmatched` add up to the project's ended spans, of the kinds this AIB knows. What is not read is an error, never a 0.
+
+The page: 流程規章 (`apps/web/dist/dev-flow-rules.js`, the cells by `dev-flow.js`), six blocks and the review's own, all folded at first. It is read once for all blocks while any of 1 (which rulebook), 2 (the flow) and 6 (the time) is open, again when something of the project moved, and afresh when one is opened after all were folded. The averages are the page's: a length over `timed`, 「—」 with none.
 
 ### `GET /api/v1/dev-flow/projects/{id}/waiting`
 
