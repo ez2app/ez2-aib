@@ -383,9 +383,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   // 甲段其餘 §A(5.1.4)專案裡的樹:項目名稱、原因、怎麼試只走 textContent;移動帶讀到的 tree_rev,別處先改了就重讀;
   //   怎麼試留下的條帶原來的條號、新的不帶(條號是 AIB 給的,不在頁面重排);先不做要寫原因
   ok(js.includes("function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }") && js.includes("head.appendChild(el('span', 'dfnm', String(it.name || '')));"), 'reason: devflow_item_name_not_text');
-  ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: parent || null, position, tree_rev: tree.tree_rev })") && js.includes("if (r.code === 'revision_mismatch') loadTree();"), 'reason: devflow_move_without_tree_rev');
+  ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: parent || null, position, tree_rev: tree.tree_rev })") && js.includes("if (r.code === 'revision_mismatch' || r.code === 'step_moved') loadTree();"), 'reason: devflow_move_without_tree_rev');
   ok(js.includes(".map((x) => ({ n: x.n, text: x.inp.value.trim() }))") && js.includes("tests.push({ text: t });") && !/n: (i|idx|index) \+ 1/.test(js), 'reason: devflow_test_lines_renumbered');
-  ok(js.includes("send({ type: 'dev_flow_item_skip', item: it.id, rev: it.rev, why }") && js.includes("if (!why || [...why].length > 200) return treeSay(W.e_why);"), 'reason: devflow_skip_without_reason');
+  ok(js.includes("{ type: 'dev_flow_item_defer', item: it.id, tree_rev: tree.tree_rev, reason: TYPED.skip.trim() }") && !js.includes("'dev_flow_item_skip'") && js.includes("if (!why || [...why].length > 200) return treeSay(W.e_why);"), 'reason: devflow_skip_without_reason');
   ok(html.includes('id="dfTree" hidden') && js.includes("const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(openId) + '/items');"), 'reason: devflow_tree_not_read');
   // 甲段其餘 §B(3.2.1 / 3.2.2)進度:樹下面直列每個任務在哪一格、花了多少時間,讀 items/{id} 的 progress;
   //   只在樹讀到、事件(這個專案的換步、交單、等你叫回,或 AI 回來)、回到前景時讀;有變才重畫,分頁藏起來不讀不畫(數重畫次數)
@@ -8795,13 +8795,13 @@ const shortcutChecks = (async () => {
   };
   const knob = (t, f) => { const x = mk('button'); x.own = t; x.click = f; return x; };
   const it = { id: 't', parent: null, ord: 1, level: 3, layer: 'task', tests: [{ n: 1, text: 'a' }, { n: 2, text: 'b' }] }, ids = {}, sent = [];
-  const x = { W: new Proxy({}, { get: (a, k) => String(k) }), ui: { skip: '', lines: '', team: '', accept: '', rules: '' }, TEAM: {}, TR: {}, PROG: { card: 't', got: {}, more: {} }, LAYER: {}, items: () => [it], kids: () => [it], isTask: () => false, own: (o, k) => k in o,
-    brokenDown: () => true, fill: (t) => t, send: (b, f) => { sent.push(b); if (f) f(); }, treeSay: (t) => { x.told = t; }, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
+  const x = { W: new Proxy({}, { get: (a, k) => String(k) }), ui: { skip: '', lines: '', team: '', accept: '', rules: '' }, TEAM: {}, TR: {}, PROG: { card: 't', got: {}, more: {} }, LAYER: {}, items: () => [it].concat(x.kin), kids: () => [it], isTask: () => false, own: (o, k) => k in o, under: () => new Set(x.kin.map((i) => i.id)), kin: [], HELP: { cell: (c) => 'cell ' + c.cell }, tree: { tree_rev: 7 },
+    brokenDown: () => true, fill: (t) => t, send: (b, f, ask) => { sent.push(b); if (ask) x.ask = ask; else if (f) f(); }, treeSay: (t) => { x.told = t; }, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
     CustomEvent: class { constructor(t, o) { this.detail = o.detail; } }, $: (id) => ids[id] || (ids[id] = mk('div')), el: (t, c, s) => { const e = mk(t); if (s !== undefined) e.own = String(s); return e; }, btn: knob,
     document: { get activeElement() { return focus; }, dispatchEvent: (e) => { e.detail.box.appendChild(knob('GO split')); } } };
   x.drawTree = () => x.drawActs();
   vm.createContext(x);
-  vm.runInContext((js.match(/\n  const TYPED = .*/) || [''])[0] + (js.match(/\n  const ACTS = .*/) || [''])[0] + ['itemActs', 'linesBox', 'skipBox', 'drawActs', 'actsRow', 'keepFocus'].map(take).join('') + '\nthis.drawActs = drawActs;', x);
+  vm.runInContext((js.match(/\n  const TYPED = .*/) || [''])[0] + (js.match(/\n  const ACTS = .*/) || [''])[0] + (js.match(/\n  const itemOf = .*\n  const upAside = .*\n  const held = .*/) || [''])[0] + ['itemActs', 'linesBox', 'skipSend', 'skipBox', 'drawActs', 'actsRow', 'keepFocus'].map(take).join('') + '\nthis.drawActs = drawActs;', x);
   const all = () => ids.dfCdActs.querySelectorAll(), by = (t) => all().find((k) => k.textContent === t), box = (t) => all().filter((k) => k.tagName === t), type = (e, v) => { e.value = v; e.on.input(); };
   x.drawActs(); by('skip').click(); by('tests_btn').click();
   ok(box('INPUT').length === 3, 'reason: card_boxes_not_open');
@@ -8827,8 +8827,27 @@ const shortcutChecks = (async () => {
   by('skip').click(); ok(why().value === '', 'reason: card_old_words_back');
   ok(js.includes("    if (PROG.card) drawActs(true);\n  }\n  async function loadProg() {"), 'reason: card_redrawn_under_the_person');
   // 先不做的一項:同一個地方有「加回來」,沒有第二次先不做(afb95 f89aa58c6 M1)
-  it.skip_at = 't1'; x.tree = { tree_rev: 7 }; x.drawActs(); by('unskip') && by('unskip').click();
+  // 正在做的先問:確定才帶 running_ok,取消不送;等回答時換了卡片就不問(3.3.8,SHK38、40)
+  type(why(), 'not this month'); by('skip_go').click();
+  const first = sent[sent.length - 1], said = sent.length, run = [{ item: 't', cell: 'code', n: 2 }, { item: 'u', cell: 'plan', n: 0 }];
+  ok(JSON.stringify(first) === JSON.stringify({ type: 'dev_flow_item_defer', item: 't', tree_rev: 7, reason: 'not this month' }), 'reason: card_stops_it_unasked ' + JSON.stringify(first));
+  x.kin = [{ id: 'u', parent: 't', name: 'Fig' }]; x.fill = (t, v) => t + ' ' + Object.values(v || {}).join();
+  x.PROG.card = 'b'; x.ask(run); ok(!x.ui.skipAsk, 'reason: running_asked_in_anothers_card');
+  x.PROG.card = 't'; x.ask(run);
+  ok(ids.dfCdActs.textContent.includes('running cell code') && ids.dfCdActs.textContent.includes('Fig:running cell plan') && sent.length === said, 'reason: card_running_not_said ' + ids.dfCdActs.textContent);
+  by('cancel').click(); ok(sent.length === said && !x.ui.skip && !x.ui.skipAsk && !by('skip_go'), 'reason: card_cancel_sends');
+  by('skip').click(); type(why(), 'not this month'); by('skip_go').click(); x.ask(run); by('skip_go').click();
+  ok(JSON.stringify(sent[sent.length - 1]) === JSON.stringify(Object.assign({}, first, { running_ok: true })), 'reason: card_running_without_the_yes');
+  x.ui.skip = ''; x.ui.skipAsk = null; x.kin = [];
+  it.aside = { reason: 'later', at: 't1', by_flow: false }; x.drawActs(); by('unskip') && by('unskip').click();
   ok(!by('skip') && JSON.stringify(sent[sent.length - 1]) === JSON.stringify({ type: 'dev_flow_item_undefer', item: 't', tree_rev: 7 }), 'reason: card_put_aside_for_good');
+  // AIB 自己跟著先不做的:下面還有人先不做的才沒有「加回來」,寫為什麼;都不在了就加得回來(3.3.8,SHK39)
+  it.aside = { by_flow: true }; x.kin = [{ id: 'u', parent: 't', aside: { by_flow: false } }]; x.drawActs(); ok(!by('unskip') && ids.dfCdActs.textContent.includes('back_below'), 'reason: card_brings_back_for_nothing');
+  x.kin = [{ id: 'u', parent: 't' }]; x.drawActs(); ok(by('unskip') && !ids.dfCdActs.textContent.includes('back_below'), 'reason: card_put_aside_for_good');
+  // 上層先不做了:沒有先不做、組隊、驗收,也沒有加回來(SHK41)
+  ok(['skip', 't_team', 'a_btn'].every((t) => !by(t)), 'reason: card_acts_on_what_is_put_aside');
+  it.aside = undefined; it.parent = 'u'; x.kin = [{ id: 'u', parent: null, aside: { by_flow: false } }]; x.drawActs(); ok(['skip', 'unskip', 't_team', 'a_btn'].every((t) => !by(t)), 'reason: card_acts_under_what_is_put_aside');
+  x.kin[0].aside = undefined; x.drawActs(); ok(['skip', 't_team', 'a_btn'].every((t) => by(t)), 'reason: card_lost_its_acts'); it.parent = null; x.kin = [];
   // 等 AIB 回答會補審幾個的時候換了卡片:不問在別項的卡片裡(afb95 f89aa58c6 L1)
   const q = vm.createContext({ PROG: { card: 'b' }, drew: [], drawAsk: () => q.drew.push('ask'), trDraw: () => q.drew.push('tree') });
   vm.runInContext((js.match(/\n  const BF = .*/) || [''])[0] + take('bfAsk') + '\nthis.BF = BF; this.bfAsk = bfAsk;', q);
@@ -9424,7 +9443,7 @@ const shortcutChecks = (async () => {
     // 上面、要先等的點得過去;換項目:前一項晚回來的答案不畫
     btns('Fig')[0].on.click(); btns('Pear')[0].on.click();
     ok(c.opened.join() === 'dfi_0,dfi_9', 'reason: card_others_not_opened');
-    c.GET[U + 'dfi_2/card'] = { id: 'dfi_2', name: 'Lemon', level: 2, number: '2', state: 'cancelled', dot: 'idle', skip_why: 'later', basics: {}, places: { done: 1, not_begun: 1, total: 3, cells: [{ cell: 'own_1', kind: 'custom', name: 'Check-ssl', tasks: 1 }] }, below: [{ id: 'dfi_5', name: 'Grape', state: 'done', dot: 'done', at: { cell: 'review_2', kind: 'review_merge' } }] };
+    c.GET[U + 'dfi_2/card'] = { id: 'dfi_2', name: 'Lemon', level: 2, number: '2', state: 'cancelled', dot: 'idle', aside: { reason: 'later', at: 'T4', by_flow: false }, basics: {}, places: { done: 1, not_begun: 1, total: 3, cells: [{ cell: 'own_1', kind: 'custom', name: 'Check-ssl', tasks: 1 }] }, below: [{ id: 'dfi_5', name: 'Grape', state: 'done', dot: 'done', at: { cell: 'review_2', kind: 'review_merge' } }] };
     c.GET[U + 'dfi_2/timeline'] = { counts: {}, lines: [], next: null };
     c.GET[U + 'dfi_1/card'] = Object.assign({}, card, { name: 'Late' });
     let gos = []; c.hold = () => new Promise((res) => { gos.push(res); });
@@ -9570,7 +9589,7 @@ const shortcutChecks = (async () => {
   // 3.3.5 r3 M1、r3b L2:頁面會送的每一種動作都有地方按:哪一支檔、畫在哪一塊;少一種、多一種都紅。多處有的寫最常用的那一處
   const ACTS = {
     'dev-flow.js': { dfForm: 'project_create', dfResBody: 'queue_urgent queue_let_go wait_answer cleanup_list cleanup_confirm coordinators_set', dfAddForm: 'item_add', dfProgRows: 'merge_back item_recheck', dfHere: 'accept item_assign',
-      dfCdActs: 'item_edit item_move item_skip item_undefer task_rules_set rulebook_assign', dfSideRows: 'task_propose task_accept', dfRb: 'rulebook_create rulebook_edit rulebook_rename rulebook_delete rulebook_undelete ai_lang_set' },
+      dfCdActs: 'item_edit item_move item_defer item_undefer task_rules_set rulebook_assign', dfSideRows: 'task_propose task_accept', dfRb: 'rulebook_create rulebook_edit rulebook_rename rulebook_delete rulebook_undelete ai_lang_set' },
     'dev-flow-talk.js': { dfTalk: 'talk_open point_put collector_set draft_make', dfDraft: 'draft_confirm' },
     'dev-flow-split.js': { dfSplit: 'breaker_set breakdown_ask how_to_test_confirm item_needs_set item_defer item_undefer item_move' },
     'dev-flow-summary.js': { dfSum: 'summary_start summary_seat summary_go item_undefer item_move', dfTeam: 'team_edit team_restore item_assign' },
@@ -9708,6 +9727,10 @@ const shortcutChecks = (async () => {
     // 先不做、還佔著 AI:焦點在「加回來」,先不做的是它的上層也一樣(aeb5c 12020eb69 L2)
     IT.push({ id: 'n7', parent: 'i0', level: 2, name: 'n7', deferred: { at: '', who: 'x' } }, { id: 'm1', parent: null, level: 1, name: 'm1', deferred: { at: '', who: 'x' } }); sb.asideRows();
     knobs(5)[0].click(); const backs = l.$('dfAside').querySelectorAll('button'); ok(backs.map((x) => x.focused + x.dataset.back).join() === '0n7,1m1', 'reason: shell_no_way_to_put_it_back');
+    // AIB 自己跟著先不做的那一列:下面還有人先不做的就沒有「加回來」(3.3.8,SHK42)
+    sb.S.got.by_flow = 'flow'; const asideOf = (who) => { IT.length = 4; IT[1].deferred = { at: '', who: 'flow' }; if (who) IT[2].deferred = { at: '', who }; else delete IT[2].deferred; sb.asideRows(); return l.$('dfAside').querySelectorAll('button').map((x) => x.dataset.back).join(); };
+    ok(asideOf('x') === 'i2' && l.$('dfAside').textContent.includes('back_below') && asideOf('') === 'n8', 'reason: split_brings_back_for_nothing');
+    delete IT[1].deferred; delete IT[2].deferred;
     IT.length = 4;
     // 要先有它、它底下沒有任務:放在那一列,不放在它的「上移」
     const low = l.$('dfTreeRows').appendChild(mkNode('li')), mv = low.appendChild(mkNode('button')); low.attrs['data-item'] = 'i2';

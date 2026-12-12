@@ -1934,7 +1934,7 @@ mod tests {
                 id: format!("dfx_{item}"),
                 item: item.to_owned(),
                 reason: None,
-                tree_rev: self.tree_rev(),
+                at: aib_store::flow::DeferAt::Tree(self.tree_rev()),
                 who: PERSON.to_owned(),
                 close: Vec::new(),
                 runs: Vec::new(),

@@ -261,7 +261,7 @@ kv 'if (!ev.repeat) S.aim = null;' 'S.aim = null;'
 # SHK22 the focus is given to the button that moves the item
 kv "? can(row, '.g') : null;" "? can(row, '.g') : can(row, 'button');"
 # SHK23 the opened card is without 驗收 (3.3.5 r3 M1)
-kp "if (!it.skip_at && n) bar.appendChild(btn(W.a_btn" "if (!card && !it.skip_at && n) bar.appendChild(btn(W.a_btn"
+kp "if (free && n) bar.appendChild(btn(W.a_btn" "if (!card && free && n) bar.appendChild(btn(W.a_btn"
 # SHK24 an act the page sends has no place named for it (r3b L2)
 kp "type: 'dev_flow_coordinators_set'" "type: 'dev_flow_coordinators_setx'"
 # SHK25 a question is asked behind the opened card
@@ -287,11 +287,19 @@ kp "if (o && !list.includes(o)) list.push(o);" ""
 # SHK37 of the links only those on the item itself are found (18992 e7391c281 L1)
 kv "const ups = a.off && window.dfUp " "const ups = a.off && a.off !== 'needs' && window.dfUp "
 # SHK34 what the card puts aside has no way back on the card (afb95 f89aa58c6 M1)
-kp "    else bar.appendChild(btn(W.unskip, " "    else if (false) bar.appendChild(btn(W.unskip, "
+kp "    else if (it.aside) bar.appendChild(btn(W.unskip, " "    else if (false) bar.appendChild(btn(W.unskip, "
 # SHK35 the question comes late, into the card of another (afb95 f89aa58c6 L1)
 kp "if (PROG.card && PROG.card !== of) return trDraw();" ""
 # SHK36 a word half composed is cut by a redraw (afb95 0e43706a7 N1)
 kp "if (composing()) { IME.due = true; return; }" ""
+# SHK38 a task worked now is stopped without asking (3.3.8)
+kp "if (sure) body.running_ok = true;" "body.running_ok = true;"
+# SHK39 (DSKK7; aeb5c r3 M1) what the flow put aside itself never comes back by its own button
+kp "else if (held(it)) bar." "else if (it.aside && it.aside.by_flow) bar."
+# SHK40 the question comes late, into the card of another (3.3.8)
+kp "if (ui.skip !== it.id || PROG.card !== at) return;" ""
+# SHK41 under an item put aside: 先不做, 組隊 and 驗收 are still there (3.3.8)
+kp "const free = !it.aside && !upAside(it);" "const free = !it.aside;"
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \

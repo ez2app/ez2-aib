@@ -1065,6 +1065,83 @@
       "scope_note": "AI 回來後等它第一個動作才算做事;7.1.2 6.4。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.why_all",
+      "zh-TW": "任務都先不做",
+      "en": "All its tasks are set to not now",
+      "ja": "タスクがすべて後回し",
+      "ko": "작업이 모두 나중에",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "AIB 自己跟著先不做的那一項的原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.back_below",
+      "zh-TW": "下面都先不做了;加回下面任一項,它就跟著回來",
+      "en": "Everything under it is set to not now; bring any one back and this comes back with it",
+      "ja": "この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります",
+      "ko": "아래가 모두 나중에로 되어 있습니다. 하나를 되돌리면 이것도 함께 돌아옵니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "AIB 自己跟著先不做的那一項,在「加回來」的位置。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.running",
+      "zh-TW": "它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。",
+      "en": "It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.",
+      "ja": "「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。",
+      "ko": "「{cell}」 단계를 하는 중입니다. 나중에로 두면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "樹與卡片:正在做的任務先不做的確認列。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.e_last",
+      "zh-TW": "至少要留一個大項。",
+      "en": "At least one major item stays.",
+      "ja": "大項目は少なくとも 1 つ残します。",
+      "ko": "큰 항목은 적어도 하나 남겨야 합니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "樹與卡片:最後一個大項不能先不做。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.e_moved",
+      "zh-TW": "這一項剛好動了,已重新讀過;請再按一次",
+      "en": "This item just moved on and was read again; press once more",
+      "ja": "この項目がちょうど動いたため、読み直しました。もう一度押してください",
+      "ko": "이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按先不做的那一刻,這一項換了一格。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.split.back_below",
+      "zh-TW": "下面都先不做了;加回下面任一項,它就跟著回來",
+      "en": "Everything under it is set aside; bring any one back and this comes back with it",
+      "ja": "この下はすべて「今はやらない」です。どれか 1 つを戻すと、これも一緒に戻ります",
+      "ko": "아래가 모두 지금은 안 함입니다. 하나를 되돌리면 이것도 함께 돌아옵니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 5.1 拆解:AIB 自己跟著先不做的那一項,在「加回來」的位置。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.why_all",
+      "zh-TW": "任務都先不做",
+      "en": "All its tasks are set aside",
+      "ja": "タスクがすべて今はやらない",
+      "ko": "작업이 모두 지금은 안 함",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "點開的卡片:AIB 自己跟著先不做的原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
       "key": "ui.devflow.unskip",
       "zh-TW": "加回來",
       "en": "Bring back",

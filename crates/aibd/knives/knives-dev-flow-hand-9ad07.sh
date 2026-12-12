@@ -13,6 +13,10 @@ ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kd() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
@@ -45,14 +49,14 @@ ks '        "SELECT COALESCE(MAX(n), 0) + 1 FROM item_tests WHERE item = ?1",' \
 ks '                insert_line(tx, item, l.n, rev, &l.text, false, at)?;' \
    '                insert_line(tx, item, l.n, rev, &l.text, true, at)?;' \
    test_lines_keep_their_numbers_and_one_taken_off_leaves_a_gap
-# FH8 先不做真的刪: putting an item aside deletes it
-ks '                "UPDATE items SET skip_at = ?2, skip_why = ?3, rev = rev + 1 WHERE id = ?1",' \
-   '                "DELETE FROM items WHERE id = ?1 AND (?2 IS NOT NULL OR ?3 IS NOT NULL)",' \
-   a_skip_keeps_the_item_with_its_time_and_reason
-# FH9 an item put aside already is put aside again (its time and reason written over)
-ks '            if now.skip_at.is_some() {' \
-   '            if now.skip_at.is_some() && false {' \
-   a_skip_keeps_the_item_with_its_time_and_reason
+# FH8 先不做真的刪: the project's read has no item that is put aside
+ka '            v["aside"] = a;' \
+   '            let _ = a; return Value::Null;' \
+   three_levels_reordered_and_put_aside_are_there_after_a_reopen
+# FH9 an item put aside already is put aside again (another row, its time and reason the new ones)
+kd '                return refused(tx, &key, keep, FlowRefused::AlreadyDeferred);' \
+   '                let _ = FlowRefused::AlreadyDeferred;' \
+   the_same_key_moves_and_puts_aside_once
 # FH10 a version 2 file opens with no lines: 怎麼試 is not cut into numbered lines
 ks '        lines_from_text(tx)?;' \
    '        let _ = lines_from_text; // knife' \
@@ -67,8 +71,8 @@ ka '        FlowAct::ItemMove => WhoMay::PageOnly,' \
    '        FlowAct::ItemMove => WhoMay::PageAndSeat,' \
    a_seat_sends_none_of_the_hand_acts
 # FH13 席能送: a seat's token puts an item aside
-ka '        FlowAct::ItemSkip => WhoMay::PageOnly,' \
-   '        FlowAct::ItemSkip => WhoMay::PageAndSeat,' \
+kf '        SplitAct::Skip => SplitWho::PageOnly,' \
+   '        SplitAct::Skip => SplitWho::Breaker,' \
    a_seat_sends_none_of_the_hand_acts
 # FH14 a move refused for its tree_rev is not kept under its key (the same send is tried again)
 ka '        FlowRefused::TreeStale(_) => KeptUnderKey::Yes,' \
@@ -87,8 +91,8 @@ ka '    if b.position < 1 {' \
    '    if b.position < i64::MIN + 1 {' \
    a_key_the_hand_acts_do_not_take_is_unknown_field
 # FH18 先不做 with no reason is taken
-ka '    if !name_ok(&b.why) {' \
-   '    if false && !name_ok(&b.why) {' \
+kf '    if !line_ok(&b.why, REASON_MAX) {' \
+   '    if false && !line_ok(&b.why, REASON_MAX) {' \
    a_key_the_hand_acts_do_not_take_is_unknown_field
 # FH19 a line with a line break in it is taken
 ka "    let odd = |c: char| c.is_control() || aib_plugin::info::is_direction_control(c);" \

@@ -309,6 +309,28 @@ fn a_note_above_goes_to_each_writer_under_it() {
     assert!(got.is_null(), "reason: for_a_task_done");
 }
 
+// DSK6 (3.3.8; aeb5c on its 做法 r1 M1) a task put aside on the page: no note is written on it, its
+// writer gets none and is not woken; brought back, both
+#[test]
+fn a_task_put_aside_takes_and_gives_no_note_until_it_is_back() {
+    use super::called::put;
+    use crate::dev_flow_split::{ITEM_DEFER, ITEM_UNDEFER};
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let pear = h.another("Pear", &[A], &[B]);
+    h.another("Fig", &[C], &[B]);
+    ok(h.page(&note(&pear, "n1")));
+    put(&h, &msgs, ITEM_DEFER, &pear, "d1");
+    let no = code(&h.page(&note(&pear, "n2")));
+    assert_eq!(no.1, "already_skipped", "reason: note_taken_while_aside");
+    assert!(!woken(&h, A), "reason: woken_for_a_task_put_aside");
+    let next = || left_with(&h, A, StatusCode::OK, json!({ "done": true }));
+    assert!(next().is_null(), "reason: given_for_a_task_put_aside");
+    put(&h, &msgs, ITEM_UNDEFER, &pear, "u1");
+    assert_eq!(next()[0]["text"], WORDS, "reason: lost_with_it");
+    ok(h.page(&note(&pear, "n3")));
+}
+
 // DNT4 (補 r4a, r5 L1, L2) the sheet is refused while a note was not handed over; then it names
 // the note, and one that leaves it out gets its words; the answer is on the card
 #[test]

@@ -32,6 +32,8 @@
 //!   with its cell (第 N 格) until the page sends `running_ok: true` (the person's 確認, aeb5c r1
 //!   M1); then its spans end as `interrupted` in the 先不做's own transaction (18992 r1 L3) and
 //!   the seat gets a 請停 note. 加回來 opens the cell's span again and tells the seat.
+//! - `dev_flow_item_skip {item, rev, why, idem_key}` (the built-in page): the same 先不做, asked
+//!   by a page opened before 3.3.8, at the item's own rev; nothing writes `skip_at` any more.
 //! - `dev_flow_item_needs_set {item, needs, active?, idem_key}` (the built-in page).
 //! - Read: `GET /api/v1/dev-flow/projects/{id}/breakdown[?version=N]`: the tree now (the one
 //!   function [`current_tree`] the tree read, the claims and 5.2 use, 18992 r1 L1) with the
@@ -55,10 +57,11 @@ use crate::owner_ok::Ask;
 use aib_approve::category::Category;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
-    layers::Layers, needs_round, BreakdownRow, BreakerRow, DeferAct, DeferRow, FlowDb, FlowRefused,
-    FlowTable, ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey, SpanWrite,
-    SplitItem, SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER, LEVEL_MAJOR,
-    LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED, MARK_TOO_BIG,
+    layers::Layers, needs_round, BreakdownRow, BreakerRow, DeferAct, DeferAt, DeferRow, FlowDb,
+    FlowRefused, FlowTable, ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey,
+    SpanWrite, SplitItem, SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER,
+    LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED,
+    MARK_TOO_BIG,
 };
 use aib_store::{MessageDb, Store};
 use axum::extract::Path as UrlPath;
@@ -80,6 +83,8 @@ pub const BREAKER_SET: &str = "dev_flow_breaker_set";
 pub const TESTS_CONFIRM: &str = "dev_flow_how_to_test_confirm";
 /// 先不做 an item and all under it (the built-in page).
 pub const ITEM_DEFER: &str = "dev_flow_item_defer";
+/// 先不做 as a page opened before 3.3.8 sends it: done as [`ITEM_DEFER`] (the built-in page).
+pub const ITEM_SKIP: &str = "dev_flow_item_skip";
 /// 加回來 (the built-in page).
 pub const ITEM_UNDEFER: &str = "dev_flow_item_undefer";
 /// Name or take off a 要先有 (the built-in page).
@@ -147,18 +152,20 @@ pub enum SplitAct {
     BreakerSet,
     TestsConfirm,
     Defer,
+    Skip,
     Undefer,
     NeedsSet,
     Read,
 }
 
 impl SplitAct {
-    pub const ALL: [SplitAct; 8] = [
+    pub const ALL: [SplitAct; 9] = [
         SplitAct::Submit,
         SplitAct::Ask,
         SplitAct::BreakerSet,
         SplitAct::TestsConfirm,
         SplitAct::Defer,
+        SplitAct::Skip,
         SplitAct::Undefer,
         SplitAct::NeedsSet,
         SplitAct::Read,
@@ -171,6 +178,7 @@ impl SplitAct {
             SplitAct::BreakerSet => BREAKER_SET,
             SplitAct::TestsConfirm => TESTS_CONFIRM,
             SplitAct::Defer => ITEM_DEFER,
+            SplitAct::Skip => ITEM_SKIP,
             SplitAct::Undefer => ITEM_UNDEFER,
             SplitAct::NeedsSet => NEEDS_SET,
             SplitAct::Read => BREAKDOWN_READ,
@@ -202,6 +210,7 @@ pub fn who_may(act: SplitAct) -> SplitWho {
         SplitAct::BreakerSet => SplitWho::PageOnly,
         SplitAct::TestsConfirm => SplitWho::PageOnly,
         SplitAct::Defer => SplitWho::PageOnly,
+        SplitAct::Skip => SplitWho::PageOnly,
         SplitAct::Undefer => SplitWho::PageOnly,
         SplitAct::NeedsSet => SplitWho::PageOnly,
         SplitAct::Read => SplitWho::Breaker,
@@ -234,6 +243,17 @@ thread_local! {
     /// Tests only: what happens between an act's checks and its write (afb95 REVIEW ef01b0ff7
     /// L1, 18992 REVIEW 5.1 碼 L1), once.
     static BETWEEN: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
+/// Tests only: `item` put aside as before 3.3.8, by `skip_at`, which nothing writes any more.
+#[cfg(test)]
+pub(crate) fn skip_the_older_way(db: &FlowDb, item: &str, why: &str) {
+    let c = rusqlite::Connection::open(db.path()).expect("raw");
+    let wait = std::time::Duration::from_secs(5);
+    c.busy_timeout(wait).expect("busy");
+    let q = "UPDATE items SET skip_at = 't', skip_why = ?2, rev = rev + 1 WHERE id = ?1";
+    let n = c.execute(q, rusqlite::params![item, why]).expect("write");
+    assert_eq!(n, 1, "reason: no_such_item");
 }
 
 #[cfg(test)]
@@ -529,6 +549,18 @@ struct DeferBody {
     idem_key: String,
 }
 
+/// `dev_flow_item_skip`'s body: the item put aside at its own `rev`, and why.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkipBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    rev: i64,
+    why: String,
+    idem_key: String,
+}
+
 /// `dev_flow_item_undefer`'s body.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -579,6 +611,7 @@ const ASK_TAKES: &str = "type, project, idem_key";
 const BREAKER_TAKES: &str = "type, project, seat, idem_key";
 const TESTS_TAKES: &str = "type, item, sha256, ticket, idem_key";
 const DEFER_TAKES: &str = "type, item, reason, tree_rev, running_ok, idem_key";
+const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const UNDEFER_TAKES: &str = "type, item, tree_rev, idem_key";
 const NEEDS_TAKES: &str = "type, item, needs, active, idem_key";
 const READ_TAKES: &str = "type, project";
@@ -1458,15 +1491,66 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
             "item is an id, reason 0-200 characters on one line",
         ));
     }
-    let reason = reason.map(str::to_owned);
+    let asked = PutAside {
+        item: b.item,
+        reason: reason.map(str::to_owned),
+        at: DeferAt::Tree(b.tree_rev),
+        running_ok: b.running_ok,
+    };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
-    if let Some(first) = seen(&db, &key)? {
+    put_aside(cx, &db, who, asked, key, fresh.id)
+}
+
+/// `dev_flow_item_skip` (3.3.8): what a page opened before it still sends. It is a 先不做 as the
+/// other: the item's own rev is checked in its write, its reason is needed, and it has no way to
+/// say `running_ok`, so a task worked now stays 409 `item_running`.
+fn skip_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+    let db = cx.db()?;
+    let b: SkipBody = parse(body, SKIP_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !id_ok(&b.item) {
+        return Err(bad("invalid_request", "item is an id"));
+    }
+    if !line_ok(&b.why, REASON_MAX) {
+        return Err(bad(
+            "why",
+            "why is 1-200 characters, trimmed, no control characters",
+        ));
+    }
+    let asked = PutAside {
+        item: b.item,
+        reason: Some(b.why),
+        at: DeferAt::Item(b.rev),
+        running_ok: false,
+    };
+    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
+    put_aside(cx, &db, who, asked, key, fresh.id)
+}
+
+/// A 先不做 as either act asks it.
+struct PutAside {
+    item: String,
+    reason: Option<String>,
+    at: DeferAt,
+    running_ok: bool,
+}
+
+/// The one 先不做 (3.3.8): `id` the first row's.
+fn put_aside(
+    cx: &SplitCx<'_>,
+    db: &FlowDb,
+    who: &str,
+    b: PutAside,
+    key: ReqKey,
+    id: String,
+) -> Said {
+    if let Some(first) = seen(db, &key)? {
         return first;
     }
     let Some(item) = db.item(&b.item).map_err(read_failed)? else {
         return refused_as(FlowRefused::ItemMissing);
     };
-    let (running, runs) = running_under(&db, &item)?;
+    let (running, runs) = running_under(db, &item)?;
     let shown: Vec<Value> = running.iter().map(Running::json).collect();
     if !running.is_empty() && !b.running_ok {
         return answer(
@@ -1501,10 +1585,10 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
         .map(str::to_owned)
         .collect();
     let d = DeferAct {
-        id: fresh.id,
+        id,
         item: item.id,
-        reason,
-        tree_rev: b.tree_rev,
+        reason: b.reason,
+        at: b.at,
         who: who.to_owned(),
         close: planned
             .as_ref()
@@ -1713,6 +1797,19 @@ fn last_defers(defers: &[DeferRow]) -> HashMap<&str, &DeferRow> {
         last.insert(d.item.as_str(), d);
     }
     last
+}
+
+/// How `it` is put aside itself, as the project's read and the card say it (3.3.8): its reason,
+/// when, and whether the flow did it on its own (`by_flow`). `defers` in the order written.
+pub(crate) fn aside_of(it: &ItemRow, defers: &[DeferRow]) -> Option<Value> {
+    let last = defers.iter().rev().find(|d| d.item == it.id);
+    if let Some(d) = last.filter(|d| d.action == DEFER) {
+        let by_flow = d.who == BY_FLOW;
+        return Some(json!({ "reason": d.reason, "at": d.at, "by_flow": by_flow }));
+    }
+    // by the older way (`skip_at`)
+    let at = it.skip_at.as_ref()?;
+    Some(json!({ "reason": it.skip_why, "at": at, "by_flow": false }))
 }
 
 /// Whether `id` or an item above it is put aside now.
@@ -1926,6 +2023,7 @@ pub(crate) fn page_answer(
         SplitAct::BreakerSet => breaker_answer(cx, key, body, fresh),
         SplitAct::TestsConfirm => tests_answer(cx, key, by, body, fresh),
         SplitAct::Defer => defer_answer(cx, key, body, fresh),
+        SplitAct::Skip => skip_answer(cx, key, body, fresh),
         SplitAct::Undefer => undefer_answer(cx, key, body, fresh),
         SplitAct::NeedsSet => needs_answer(cx, key, body, fresh),
     }
@@ -1952,6 +2050,7 @@ pub(crate) fn id_prefix(act: SplitAct) -> &'static str {
         SplitAct::BreakerSet => BREAKER_ID_PREFIX,
         SplitAct::TestsConfirm => LOCK_ID_PREFIX,
         SplitAct::Defer => DEFER_ID_PREFIX,
+        SplitAct::Skip => DEFER_ID_PREFIX,
         SplitAct::Undefer => DEFER_ID_PREFIX,
         SplitAct::NeedsSet => NEEDS_ID_PREFIX,
         SplitAct::Read => BREAKDOWN_ID_PREFIX,
@@ -3581,6 +3680,7 @@ mod tests {
             (BREAKER_SET, BREAKER_TAKES),
             (TESTS_CONFIRM, TESTS_TAKES),
             (ITEM_DEFER, DEFER_TAKES),
+            (ITEM_SKIP, SKIP_TAKES),
             (ITEM_UNDEFER, UNDEFER_TAKES),
             (NEEDS_SET, NEEDS_TAKES),
             (BREAKDOWN_READ, READ_TAKES),
@@ -3974,5 +4074,81 @@ mod tests {
         ok(h.page(&undefer(&s1, h.tree_rev(&p), "u1")));
         let again = h.db.queue_events().expect("queue");
         assert_eq!(again.len(), n, "reason: joined_again");
+    }
+
+    fn skip(item: &str, rev: i64, k: &str) -> Value {
+        json!({ "type": ITEM_SKIP, "item": item, "rev": rev, "why": "later", "idem_key": k })
+    }
+
+    // DSK2 (3.3.8) what a page opened before 3.3.8 sends is the same 先不做: at another rev of the
+    // item 409 revision_mismatch, on a task worked now 409 item_running, neither writes; taken,
+    // a row of `defers` and never `skip_at`, and the same key has the first answer again
+    #[test]
+    fn an_older_pages_act_is_the_same_put_aside() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let (t1, t2) = (h.id(&p, "t1"), h.id(&p, "t2"));
+        let row = |id: &str| h.db.item(id).expect("read").expect("reason: no_item");
+        let rows = || h.view(&p)["defers"].as_array().map(Vec::len);
+        let rev = row(&t1).rev;
+        let stale = h.page(&skip(&t1, rev + 1, "k1"));
+        let want = (StatusCode::CONFLICT, "revision_mismatch".to_owned());
+        assert_eq!(code(&stale), want, "reason: old_rev_taken");
+        assert_eq!(rows(), Some(0), "reason: written");
+        h.working(&t1, REVIEW, A);
+        let busy = h.page(&skip(&t1, rev, "k2"));
+        let want = (StatusCode::CONFLICT, "item_running".to_owned());
+        assert_eq!(code(&busy), want, "reason: stopped_unasked");
+        assert_eq!(rows(), Some(0), "reason: written");
+        assert_eq!(h.db.open_spans().expect("spans").len(), 1);
+        let body = skip(&t2, row(&t2).rev, "k3");
+        let first = ok(h.page(&body));
+        assert_eq!(first["defers"][0]["reason"], "later");
+        assert_eq!(row(&t2).skip_at, None, "reason: the_older_way_written");
+        assert_eq!(ok(h.page(&body)), first, "reason: another_answer");
+        assert_eq!(rows(), Some(1), "reason: put_aside_twice");
+    }
+
+    // DSK4, DSK5 (3.3.8) what was put aside by the older way counts: the other task put aside, all
+    // above goes too; the other major put aside, the last one stays
+    #[test]
+    fn what_was_put_aside_the_older_way_counts() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        skip_the_older_way(&h.db, &h.id(&p, "t1"), "later");
+        ok(h.page(&defer(&h.id(&p, "t2"), h.tree_rev(&p), "d1")));
+        let s1 = deferred(&h.view(&p), "s1").expect("reason: minor_not_aside");
+        assert_eq!(s1["who"], BY_FLOW);
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        skip_the_older_way(&h.db, &h.id(&p, "m1"), "later");
+        let last = h.page(&defer(&h.id(&p, "m2"), h.tree_rev(&p), "d1"));
+        let want = (StatusCode::CONFLICT, "last_major".to_owned());
+        assert_eq!(code(&last), want, "reason: no_major_left");
+    }
+
+    // DSK8 (3.3.8) a small item with two tasks worked now: both cells are in the question, both
+    // seats are told to stop and neither span runs on (the queue places: DSP42)
+    #[test]
+    fn both_seats_at_work_under_it_are_told_to_stop() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        h.working(&h.id(&p, "t1"), REVIEW, A);
+        h.working(&h.id(&p, "t2"), CODE, B);
+        let mut body = defer(&h.id(&p, "s1"), h.tree_rev(&p), "d1");
+        let asked = h.page(&body).expect("answer").1;
+        assert_eq!(asked["running"].as_array().map(Vec::len), Some(2));
+        body["running_ok"] = json!(true);
+        body["idem_key"] = json!("d2");
+        ok(h.page(&body));
+        let notes = h.notes();
+        let told: BTreeSet<&str> = notes.iter().map(|n| n.seat.as_str()).collect();
+        assert_eq!(told, BTreeSet::from([A, B]), "reason: one_not_told");
+        let open = h.db.open_spans().expect("spans");
+        assert!(open.is_empty(), "reason: one_runs_on");
     }
 }

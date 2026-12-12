@@ -53,20 +53,35 @@ fn sheet(task: &str, key: &str) -> Value {
 impl Here {
     /// The page's act on the breakdown (先不做, 加回來, 要先有), the calls looked at after.
     pub(super) fn split(&self, msgs: &MessageDb, body: &Value) -> Said {
+        self.split_on(true, None, msgs, body)
+    }
+
+    /// [`Here::split`] with the plugin `on` or off, and the spans' keeper.
+    pub(super) fn split_on(
+        &self,
+        on: bool,
+        keeper: Option<Arc<Keeper>>,
+        msgs: &MessageDb,
+        body: &Value,
+    ) -> Said {
         let act = SplitAct::of(body).expect("reason: not_a_split_act");
         let tell = RefCell::new(Vec::new());
         let cx = SplitCx {
-            on: true,
+            on,
             opened: Ok(self.db.clone()),
             store: &self.store,
             msgs,
             window: &self.stand,
-            keeper: None,
+            keeper,
             tell: &tell,
         };
         let fresh = self.fresh_as(crate::dev_flow_split::id_prefix(act));
         let s = crate::dev_flow_split::page_answer(act, &cx, PAGE, BY, body, fresh);
-        looked(&self.steps, None, body, s)
+        if on {
+            looked(&self.steps, None, body, s)
+        } else {
+            s
+        }
     }
 
     /// `seat`'s 回頭看單 on `task`.
@@ -1931,8 +1946,8 @@ fn what_is_put_aside_owes_its_review_when_the_rest_is_accepted() {
     );
 }
 
-// DNW53 (afb95 on f89aa58c6 M1) 先不做 on the card while a seat writes it (`skip_at`): nothing is
-// taken, the seat waits for the person; 加回來 on that same row and it hands in, then goes on
+// DNW53 (afb95 on f89aa58c6 M1) put aside before 3.3.8 (`skip_at`) while a seat writes it:
+// nothing is taken, the seat waits for the person; 加回來 on that same row and it hands in, then goes on
 #[test]
 fn what_the_card_puts_aside_while_it_is_written_comes_back() {
     let h = here();
@@ -1941,8 +1956,7 @@ fn what_the_card_puts_aside_while_it_is_written_comes_back() {
     let pear = h.another("Pear", &[A], &[B, D]);
     let fig = h.another("Fig", &[A], &[B, D]);
     ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
-    let rev = h.db.item(&pear).expect("read").expect("pear").rev;
-    ok(h.page(&skip(&pear, rev, "later", "k1")));
+    skip_the_older_way(&h.db, &pear, "later");
     let no = h.seat(A, &file(&pear, "done", DONE_TEXT, "d1"));
     assert_eq!(code(&no).1, "item_deferred", "reason: taken_while_aside");
     assert_eq!(h.now(A)["why"], "put_aside", "reason: person_not_asked");

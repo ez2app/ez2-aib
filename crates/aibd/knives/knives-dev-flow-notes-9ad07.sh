@@ -25,6 +25,10 @@ kx() { python3 -I scripts/knife.py crates/aib-store/src/flow/notes.rs "$1" "$2" 
 kd() { python3 -I scripts/knife.py crates/aib-store/src/flow/notes.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::; }
 
+# DSKK5 (3.3.8) a task put aside on the page still takes notes, and gives them to its writer
+kx '    if aside_in(c, item)? {' \
+   '    if item.is_empty() && aside_in(c, item)? {' \
+   a_task_put_aside_takes_and_gives_no_note_until_it_is_back
 # FNT1 a 202, or another answer not done, carries notes
 kn 'body.is_object() && (status == StatusCode::OK || first)' \
    'body.is_object() && (status.is_success() || first)' \

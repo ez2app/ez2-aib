@@ -149,8 +149,7 @@ fn an_item_above_adds_up_and_the_alike_are_told_apart() {
     assert_eq!(b["rounds"], 1, "reason: one_turn_twice");
     assert_eq!(b["n"], 1);
     assert_eq!(seat_of(&v, C)["n"], 2, "reason: running_not_in_the_order");
-    let rev = h.db.item(&plum).expect("read").expect("plum").rev;
-    ok(h.page(&skip(&plum, rev, "later", "k1")));
+    skip_the_older_way(&h.db, &plum, "later");
     let b = seat_of(&still(&h, &fruit), B);
     assert_eq!(b["output"], 101, "reason: spent_on_one_put_aside_lost");
 }

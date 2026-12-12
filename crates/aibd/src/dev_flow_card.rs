@@ -468,7 +468,8 @@ fn card_of(
         u
     });
     put(&mut v, "up", trail.collect());
-    put(&mut v, "skip_why", json!(item.skip_why));
+    let aside = crate::dev_flow_split::aside_of(item, &view.defers);
+    put(&mut v, "aside", json!(aside));
     put(&mut v, "ask", json!(ask_of(db, &view, &up, item)?));
     let mut basics = basics_of(db, store, &view, item, &tasks)?;
     if let Some(w) = &walk {

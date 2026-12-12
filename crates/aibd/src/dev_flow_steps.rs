@@ -138,7 +138,7 @@ const UNIT_HANDED: [&str; 3] = [REVIEW, REVIEW_PERSON, LOOKBACK];
 const CHANGES_UNIT: [&str; 4] = [
     crate::dev_flow_split::ITEM_DEFER,
     crate::dev_flow_split::ITEM_UNDEFER,
-    crate::dev_flow_api::ITEM_SKIP,
+    crate::dev_flow_split::ITEM_SKIP,
     crate::dev_flow_api::ITEM_MOVE,
 ];
 /// The kinds a review that fails, or a 不對, sends a task back from, to the cell [`back_next`]

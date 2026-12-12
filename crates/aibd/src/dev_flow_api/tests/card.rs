@@ -24,7 +24,7 @@ fn a_part_with_nothing_to_say_is_not_in_the_card() {
     let item = h.item(&[A], &[B]);
     let v = read(&h, &item);
     assert_eq!(v["number"], "1");
-    for k in ["ask", "up", "at", "places", "below", "skip_why"] {
+    for k in ["ask", "up", "at", "places", "below", "aside"] {
         assert!(v.get(k).is_none(), "reason: {k}_with_nothing_to_say");
     }
     for k in [

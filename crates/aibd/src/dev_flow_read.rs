@@ -54,7 +54,7 @@ pub const THE_PERSONS: [&str; 57] = [
     crate::dev_flow_api::ITEM_ASSIGN,
     crate::dev_flow_api::ACCEPT,
     crate::dev_flow_api::ITEM_MOVE,
-    crate::dev_flow_api::ITEM_SKIP,
+    crate::dev_flow_split::ITEM_SKIP,
     crate::dev_flow_api::ITEM_RECHECK,
     crate::dev_flow_api::MERGE_BACK,
     crate::dev_flow_api::RULEBOOK_EDIT,

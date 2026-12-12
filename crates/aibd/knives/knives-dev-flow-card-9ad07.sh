@@ -12,10 +12,16 @@ kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::card::; }
 ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_split::tests::a_task_card_; }
+ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
 kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow-card.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
+# DSKK6 (3.3.8) the card has the reason only when it was put aside by the older way
+ka '    put(&mut v, "aside", json!(aside));' \
+   '    put(&mut v, "aside", json!(aside.filter(|_| item.skip_at.is_some())));' \
+   the_read_and_the_card_say_how_it_is_put_aside
 # FCD1 a part with nothing to say is an empty one
 kc '    if !empty {' \
    '    if !empty || x.is_array() {' \

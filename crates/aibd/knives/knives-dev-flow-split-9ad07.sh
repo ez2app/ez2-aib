@@ -210,6 +210,22 @@ kp '        .filter_map(|r| r.strip_prefix(crate::dev_flow_api::RUN_PREFIX))' \
 # (R18): the 24 of dev_flow_split, seat_input's and the store's flow tests. Plain bash, no
 # Python of its own (18992 REVIEW 5.1 碼 N4); the file is written back, never copied back (a
 # new mtime, as knife.py does).
+# DSKK1 (3.3.8) 先不做 writes `skip_at` as well, as the older act did
+kf '            // 18992 r1 L3: its queue places go with the spans, read and written in this one' \
+   '            tx.execute("UPDATE items SET skip_at = ?2 WHERE id = ?1", params![d.item, key.at])?;' \
+   an_older_pages_act_is_the_same_put_aside
+# DSKK2 (3.3.8) the older act stops a task worked now without asking
+kp '        running_ok: false,' \
+   '        running_ok: true,' \
+   an_older_pages_act_is_the_same_put_aside
+# DSKK3 (3.3.8; 18992 on its 做法 L1) the item's own rev is not checked in the write
+kf '                DeferAt::Item(r) if r != item.rev => Some(FlowRefused::Stale(item.rev)),' \
+   '                DeferAt::Item(r) if r < 0 => Some(FlowRefused::Stale(item.rev)),' \
+   an_older_pages_act_is_the_same_put_aside
+# DSKK4 (3.3.8) what was put aside by the older way is not counted
+kf '                if i.skip_at.is_some() || deferred_in(&tx, &i.id)?.is_some() {' \
+   '                if deferred_in(&tx, &i.id)?.is_some() {' \
+   what_was_put_aside_the_older_way_counts
 dsp0() {
   local f=crates/aibd/src/dev_flow_split.rs old='/// The longest name or part, in characters.'
   local orig n out rc ran bad=0

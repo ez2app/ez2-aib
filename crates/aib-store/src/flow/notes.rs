@@ -100,17 +100,15 @@ fn note_from(r: &Row<'_>) -> rusqlite::Result<NoteRow> {
 
 /// `item` and every item above it; none: one of them is put aside, or is not there.
 fn chain_in(c: &Connection, item: &str) -> rusqlite::Result<Option<Vec<String>>> {
+    if aside_in(c, item)? {
+        return Ok(None);
+    }
     let mut out: Vec<String> = Vec::new();
     let mut at = Some(item.to_owned());
     while let Some(id) = at {
-        let row: Option<(Option<String>, bool)> = c
-            .query_row(
-                "SELECT parent, skip_at IS NOT NULL FROM items WHERE id = ?1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((parent, false)) = row else {
+        let q = "SELECT parent FROM items WHERE id = ?1";
+        let row: Option<Option<String>> = c.query_row(q, params![id], |r| r.get(0)).optional()?;
+        let Some(parent) = row else {
             return Ok(None);
         };
         if out.contains(&id) {

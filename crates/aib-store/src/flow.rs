@@ -2998,15 +2998,6 @@ pub struct ItemMove {
     pub tree_rev: i64,
 }
 
-/// An item put aside (先不做) if it is still at `rev`: when (the request's time) and why. The
-/// item stays; nothing under it changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ItemSkip {
-    pub id: String,
-    pub rev: i64,
-    pub why: String,
-}
-
 /// A project and its items, read at one moment: by level, then parent, then place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
@@ -3014,6 +3005,8 @@ pub struct Tree {
     pub items: Vec<ItemRow>,
     /// The projects broken down, for [`layers::Layers`].
     pub broken: layers::Broken,
+    /// The 先不做 of each item put aside itself by a row of `defers` (its last one).
+    pub defers: Vec<DeferRow>,
 }
 
 /// One ticket as the file holds it (`kind` as written, so a newer kind still reads).
@@ -5271,7 +5264,15 @@ pub struct BreakerRow {
     pub at: String,
 }
 
-/// A 先不做 (5.1.3) at the tree_rev read: the item, the person's reason, and the running spans
+/// What a 先不做 was decided on, checked in its own write: the tree as read (the page), or the
+/// item's own rev (`dev_flow_item_skip`, what a page opened before 3.3.8 sends).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeferAt {
+    Tree(i64),
+    Item(i64),
+}
+
+/// A 先不做 (5.1.3) at what was read: the item, the person's reason, and the running spans
 /// of the tasks it puts aside, ended in its own transaction (18992 r1 L3: aibd ends them, it
 /// does not wait for the AI). Each row after the first is `<id>.<n>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5279,7 +5280,7 @@ pub struct DeferAct {
     pub id: String,
     pub item: String,
     pub reason: Option<String>,
-    pub tree_rev: i64,
+    pub at: DeferAt,
     pub who: String,
     pub close: Vec<SpanClose>,
     /// Every task run under the item (aibd's names): a span of one that runs and `close` does
@@ -7557,43 +7558,6 @@ impl FlowDb {
         })
     }
 
-    /// Put an item aside (先不做) if it is still at `rev`: `skip_at` the request's time,
-    /// `skip_why` the person's reason, the rev moves on. The item is never deleted and nothing
-    /// under it changes; one put aside already is `AlreadySkipped`. [`FlowDb::undefer_item`]
-    /// brings it back.
-    pub fn skip_item(
-        &self,
-        s: ItemSkip,
-        key: ReqKey,
-        keep: Keep,
-        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
-    ) -> Result<Wrote<ItemRow>> {
-        self.write(move |c| {
-            let tx = c.transaction()?;
-            if let Some(w) = replay(&tx, &key)? {
-                return Ok(w);
-            }
-            let found = item_in(&tx, &s.id)?;
-            let Some(now) = found else {
-                return refused(tx, &key, keep, FlowRefused::ItemMissing);
-            };
-            if now.rev != s.rev {
-                return refused(tx, &key, keep, FlowRefused::Stale(now.rev));
-            }
-            if now.skip_at.is_some() {
-                return refused(tx, &key, keep, FlowRefused::AlreadySkipped);
-            }
-            tx.execute(
-                "UPDATE items SET skip_at = ?2, skip_why = ?3, rev = rev + 1 WHERE id = ?1",
-                params![s.id, key.at, s.why],
-            )?;
-            let row = item_in(&tx, &s.id)?.ok_or(StoreError::Invalid("item not written"))?;
-            keep_in(&tx, &key, &answer(&row))?;
-            tx.commit()?;
-            Ok(Wrote::New(row))
-        })
-    }
-
     /// File a claim, done or review ticket (`journaled` 0). A seat files a claim or a done only
     /// on an item it is named to write, a review only on one it is named to review, never a
     /// verdict (`NotAssigned`); a review needs a done ticket and is not by its author
@@ -7939,10 +7903,20 @@ impl FlowDb {
             return Ok(None);
         };
         let items = current_items_in(&tx, project)?;
+        let defers: Vec<DeferRow> = {
+            let q = format!(
+                "{DEFER_SELECT} WHERE project = ?1 AND action = ?2
+                    AND rowid = (SELECT MAX(q.rowid) FROM defers q WHERE q.item = defers.item)"
+            );
+            let mut st = tx.prepare(&q)?;
+            let rows = st.query_map(params![project, DEFER], defer_from)?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
         Ok(Some(Tree {
             project: p,
             items,
             broken: layers::broken_in(&tx)?,
+            defers,
         }))
     }
 
@@ -9017,11 +8991,11 @@ impl FlowDb {
         })
     }
 
-    /// 先不做 (5.1.3) at the tree_rev read (else `TreeStale`): the item and all under it go
-    /// aside; each item above whose every child is then aside goes too, as the flow's own
-    /// ([`BY_FLOW`], [`WHY_ALL_TASKS`]); a broken-down tree keeps one major item (`LastMajor`,
-    /// nothing written, aeb5c r1 L1). A row each with the parent and place it had, and the
-    /// spans `d.close` ends, in one transaction (18992 r1 L3; a span no longer running:
+    /// 先不做 (5.1.3) at what was read ([`DeferAt`]; else `TreeStale` or `Stale`): the item and all
+    /// under it go aside; each item above whose every child is then aside goes too, as the flow's
+    /// own ([`BY_FLOW`], [`WHY_ALL_TASKS`]); a broken-down tree keeps one major item
+    /// (`LastMajor`, nothing written, aeb5c r1 L1). A row each with the parent and place it had,
+    /// and the spans `d.close` ends, in one transaction (18992 r1 L3; a span no longer running:
     /// `StepMoved`, nothing written). The item's step and work stay as they are. A place the
     /// tasks put aside hold in a 3.4 queue (waiting or with the turn) goes in the same
     /// transaction (18992 r1 L3): `release` reads the queue as it is in it and says the rows to
@@ -9045,8 +9019,15 @@ impl FlowDb {
             let Some(project) = project_in(&tx, &item.project)? else {
                 return refused(tx, &key, keep, FlowRefused::ProjectMissing);
             };
-            if d.tree_rev != project.tree_rev {
-                return refused(tx, &key, keep, FlowRefused::TreeStale(project.tree_rev));
+            let stale = match d.at {
+                DeferAt::Tree(r) if r != project.tree_rev => {
+                    Some(FlowRefused::TreeStale(project.tree_rev))
+                }
+                DeferAt::Item(r) if r != item.rev => Some(FlowRefused::Stale(item.rev)),
+                _ => None,
+            };
+            if let Some(why) = stale {
+                return refused(tx, &key, keep, why);
             }
             let now = current_items_in(&tx, &item.project)?;
             if !now.iter().any(|i| i.id == item.id) {
@@ -9057,7 +9038,8 @@ impl FlowDb {
             }
             let mut aside: Vec<String> = Vec::new();
             for i in &now {
-                if deferred_in(&tx, &i.id)?.is_some() {
+                // by the older way too: above it and the last major are counted the same
+                if i.skip_at.is_some() || deferred_in(&tx, &i.id)?.is_some() {
                     aside.push(i.id.clone());
                 }
             }
@@ -9113,8 +9095,8 @@ impl FlowDb {
     /// 加回來 (5.1.3) at the tree_rev read: an item put aside itself comes back to the place it
     /// had. An item above it put aside by the flow's own 先不做 comes back with it, a row each
     /// (aeb5c r1 M3, reason [`WHY_WITH_TASK`]); one the person put aside is `ParentDeferred`
-    /// (bring that one back first) and nothing is written. One put aside by `skip_at`
-    /// ([`FlowDb::skip_item`]) comes back the same way, where it is (afb95 on f89aa58c6 M1).
+    /// (bring that one back first) and nothing is written. One put aside by `skip_at` (the way
+    /// before 3.3.8) comes back the same way, where it is (afb95 on f89aa58c6 M1).
     pub fn undefer_item(
         &self,
         d: UndeferAct,
@@ -13126,37 +13108,6 @@ mod tests {
         let i2 = db.item("i2").expect("read").expect("i2");
         assert_eq!(i2.ord, 2, "reason: siblings_not_placed_again");
         assert_eq!(tree_rev(), 7);
-    }
-
-    // 34 (甲段其餘 §A) 先不做 writes the time and the reason and keeps the item; at a stale rev,
-    // or put aside already, nothing changes; still so reopened
-    #[test]
-    fn a_skip_keeps_the_item_with_its_time_and_reason() {
-        let d = tempfile::tempdir().expect("tempdir");
-        let p = d.path().join(FLOW_FILE);
-        let db = open_at(&p);
-        with_item(&db);
-        let skip = |k: &str, rev: i64| {
-            let s = ItemSkip {
-                id: "i1".into(),
-                rev,
-                why: "later".into(),
-            };
-            db.skip_item(s, key(k, k), keep, |r| r.id.clone())
-                .expect("skip")
-        };
-        assert_eq!(skip("s0", 9), Wrote::Refused(FlowRefused::Stale(1)));
-        let row = added(skip("s1", 1));
-        assert_eq!(row.skip_at.as_deref(), Some("2026-12-11T09:00:00.000Z"));
-        assert_eq!((row.skip_why.as_deref(), row.rev), (Some("later"), 2));
-        assert_eq!(skip("s2", 2), Wrote::Refused(FlowRefused::AlreadySkipped));
-        drop(db);
-        let db = open_at(&p);
-        let row = db
-            .item("i1")
-            .expect("read")
-            .expect("reason: skipped_item_gone");
-        assert_eq!(row.skip_why.as_deref(), Some("later"));
     }
 
     // 35 (甲段其餘 §A) a project's tree: by level, parent and place, each item with its lines

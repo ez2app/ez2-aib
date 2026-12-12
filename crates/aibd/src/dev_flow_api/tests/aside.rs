@@ -1,0 +1,113 @@
+//! FLOW 3.3.8 (做法 r1, r1a-r1c): 先不做 is one act wherever it is pressed: the time, how it is
+//! read again, and the old pages' act (`dev_flow_split`'s own tests have what it writes).
+
+use super::called::put;
+use super::*;
+use crate::dev_flow_card::card_answer;
+use crate::dev_flow_split::{ITEM_DEFER, ITEM_UNDEFER};
+
+/// The card of `item` now.
+fn card(h: &Here, item: &str) -> Value {
+    let got = card_answer(true, Ok(h.db.clone()), &h.store, item, &|_| None);
+    ok(got)
+}
+
+/// `item` as the project's read has it.
+fn in_tree(h: &Here, item: &str) -> Value {
+    let v = ok(project_items_answer(true, Ok(h.db.clone()), &h.project()));
+    let all = v["items"].as_array().expect("reason: no_items");
+    let one = all.iter().find(|i| i["id"] == item);
+    one.expect("reason: not_in_the_tree").clone()
+}
+
+// DSK1, DSK9 a task worked now: asked first, its time stops where it was stopped and what it lay
+// aside is not counted; 加回來 puts it back in the same cell and the time goes on from there
+#[test]
+fn what_is_put_aside_stops_its_time_and_goes_on_where_it_stopped() {
+    let (h, hands, k) = here_timed();
+    let msgs = crate::messages::scratch_db();
+    let item = h.item(&[A], &[B]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    hands.pass(30_000);
+    let act = |kind: &str, key: &str| {
+        let rev = tree_rev_of(&h, &h.project());
+        json!({ "type": kind, "item": item, "tree_rev": rev, "idem_key": key })
+    };
+    let send = |body: &Value| h.split_on(true, Some(k.clone()), &msgs, body);
+    let worked = || card(&h, &item)["basics"]["worked_ms"].clone();
+    let mut body = act(ITEM_DEFER, "d1");
+    body["reason"] = json!("later");
+    assert_eq!(code(&send(&body)).1, "item_running", "reason: not_asked");
+    let open = h.db.open_spans().expect("spans").len();
+    assert_eq!(open, 1, "reason: stopped_unasked");
+    body["running_ok"] = json!(true);
+    body["idem_key"] = json!("d2");
+    ok(send(&body));
+    assert_eq!(worked(), 30_000, "reason: time_not_stopped");
+    hands.pass(600_000);
+    assert_eq!(worked(), 30_000, "reason: time_put_aside_counted");
+    ok(send(&act(ITEM_UNDEFER, "u1")));
+    assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: cell_lost");
+    hands.pass(20_000);
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d3")));
+    assert_eq!(worked(), 50_000, "reason: not_from_where_it_stopped");
+}
+
+// DSK3, DSK7 the read and the card say how an item is put aside itself: by the person, by the
+// flow (all under it are), by the older way; brought back, nothing
+#[test]
+fn the_read_and_the_card_say_how_it_is_put_aside() {
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let p = h.project();
+    let main = id_of(h.page(&add(&p, "Main", "m")));
+    let pear = id_of(h.page(&add_under(&p, &main, "Pear", "t1")));
+    let plum = id_of(h.page(&add(&p, "Plum", "i2")));
+    let fig = id_of(h.page(&add(&p, "Fig", "i3")));
+    ok(h.page(&skip(&pear, 1, "after the demo", "k1")));
+    skip_the_older_way(&h.db, &plum, "later");
+    let all = aib_store::flow::WHY_ALL_TASKS;
+    let how = |why: &str, at: &str, by_flow: bool| {
+        json!({ "reason": why, "at": at, "by_flow": by_flow })
+    };
+    let want = [
+        (&pear, how("after the demo", AT, false)),
+        (&main, how(all, AT, true)),
+        (&plum, how("later", "t", false)),
+        (&fig, Value::Null),
+    ];
+    for (id, how) in &want {
+        assert_eq!(in_tree(&h, id)["aside"], *how, "reason: read {id}");
+        assert_eq!(card(&h, id)["aside"], *how, "reason: card {id}");
+    }
+    put(&h, &msgs, ITEM_UNDEFER, &pear, "u1");
+    put(&h, &msgs, ITEM_UNDEFER, &plum, "u2");
+    for (id, _) in &want {
+        assert!(in_tree(&h, id).get("aside").is_none(), "reason: back {id}");
+        assert!(card(&h, id).get("aside").is_none(), "reason: back {id}");
+    }
+}
+
+// DSK10 (aeb5c r3 M1) the only task put aside takes its small item with it; moved to another
+// one, nothing under the small item is left to bring back: it comes back itself, and takes a
+// task again
+#[test]
+fn a_small_item_whose_only_task_went_away_comes_back_itself() {
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let p = h.project();
+    let fruit = id_of(h.page(&add(&p, "Fruit", "s1")));
+    let greens = id_of(h.page(&add(&p, "Greens", "s2")));
+    let pear = id_of(h.page(&add_under(&p, &fruit, "Pear", "t1")));
+    id_of(h.page(&add_under(&p, &greens, "Kale", "t2")));
+    put(&h, &msgs, ITEM_DEFER, &pear, "d1");
+    assert_eq!(in_tree(&h, &fruit)["aside"]["by_flow"], true);
+    let rev = tree_rev_of(&h, &p);
+    ok(h.page(&move_to(&pear, Some(&greens), 2, rev, "m1")));
+    put(&h, &msgs, ITEM_UNDEFER, &fruit, "u1");
+    let plum = id_of(h.page(&add_under(&p, &fruit, "Plum", "t3")));
+    ok(h.page(&assign(&plum, "write", A, "w1")));
+    ok(h.seat(A, &file(&plum, "claim", "mine", "c1")));
+    let still = in_tree(&h, &pear)["aside"]["by_flow"].clone();
+    assert_eq!(still, false, "reason: the_task_came_back_too");
+}

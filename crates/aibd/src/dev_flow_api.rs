@@ -35,7 +35,7 @@
 //! **The tree by hand** (FLOW 甲段其餘 做法 r2 §A, 5.1.4; 18992 r1 核過): the page builds the
 //! project's levels, moves an item (`dev_flow_item_move`, with the project's `tree_rev`; under
 //! itself or anything under it is refused in the file's transaction), puts one aside
-//! (`dev_flow_item_skip`: time and reason, the item stays) and keeps 怎麼試 a line a number
+//! (`dev_flow_item_defer`, [`crate::dev_flow_split`]: the item stays) and keeps 怎麼試 a line a number
 //! (`tests` of `dev_flow_item_edit`: a number stays with its line, one taken off stays empty;
 //! 3.1 r2's 「同一行」 is this number). All page only. `GET /api/v1/dev-flow/projects/{id}/items`
 //! reads the tree with its tree_rev. Answers carry codes and numbers only; the page has the
@@ -131,9 +131,9 @@ use aib_core::graph::{diff, CellView};
 use aib_store::flow::layers::Layers;
 use aib_store::flow::{
     cells_of_json, copy_source, is_copy_note, new_version_row, AssignRow, BackfillRow, CellsFrom,
-    EstimateRow, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip,
-    MarkRow, NameRow, NewEstimate, NewItem, NewProposal, NewRole, NewSendBack, NewTicket,
-    NewVersion, Planned, ProposalAccept, ProposalEdit, ProposalRow, ReqKey, Role, RoleRow, Row8,
+    EstimateRow, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, MarkRow,
+    NameRow, NewEstimate, NewItem, NewProposal, NewRole, NewSendBack, NewTicket, NewVersion,
+    Planned, ProposalAccept, ProposalEdit, ProposalRow, ReqKey, Role, RoleRow, Row8,
     RulebookVersion, SendBackRow, SentBack, SettingRow, Snapshot, SpanRow, StepRow, TaskRulesRow,
     TestEdit, TicketKind, TicketRow, VersionCheck, Wrote, MARK_DELETED, MARK_UNDELETED,
     RULEBOOK_GENERAL, UNIT_MINOR, UNIT_TASK,
@@ -166,8 +166,6 @@ pub const OP_ACCEPT: &str = "dev_flow.accept";
 /// Put an item under another, or in another place among its siblings, at the project's
 /// tree_rev (page only; 甲段其餘 §A).
 pub const ITEM_MOVE: &str = "dev_flow_item_move";
-/// Put an item aside (先不做) with its reason, at its rev (page only; 甲段其餘 §A).
-pub const ITEM_SKIP: &str = "dev_flow_item_skip";
 /// The person's 「再看一次」 on a task waiting for disk space (page only; 甲段其餘 §C).
 pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
 /// The person's 合回 of an item whose reviews light it (page only; 3.1 §5): aibd merges the
@@ -253,7 +251,7 @@ pub const ACTS: [&str; 66] = [
     ITEM_ASSIGN,
     ACCEPT,
     ITEM_MOVE,
-    ITEM_SKIP,
+    crate::dev_flow_split::ITEM_SKIP,
     ITEM_RECHECK,
     MERGE_BACK,
     RULEBOOK_EDIT,
@@ -385,7 +383,6 @@ pub enum FlowAct {
     ItemAssign,
     Accept,
     ItemMove,
-    ItemSkip,
     ItemRecheck,
     MergeBack,
     RulebookEdit,
@@ -408,7 +405,7 @@ pub enum FlowAct {
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 25] = [
+    pub const ALL: [FlowAct; 24] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -416,7 +413,6 @@ impl FlowAct {
         FlowAct::ItemAssign,
         FlowAct::Accept,
         FlowAct::ItemMove,
-        FlowAct::ItemSkip,
         FlowAct::ItemRecheck,
         FlowAct::MergeBack,
         FlowAct::RulebookEdit,
@@ -445,7 +441,6 @@ impl FlowAct {
             FlowAct::ItemAssign => ITEM_ASSIGN,
             FlowAct::Accept => ACCEPT,
             FlowAct::ItemMove => ITEM_MOVE,
-            FlowAct::ItemSkip => ITEM_SKIP,
             FlowAct::ItemRecheck => ITEM_RECHECK,
             FlowAct::MergeBack => MERGE_BACK,
             FlowAct::RulebookEdit => RULEBOOK_EDIT,
@@ -497,7 +492,6 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::ItemAssign => WhoMay::PageOnly,
         FlowAct::Accept => WhoMay::PageOnly,
         FlowAct::ItemMove => WhoMay::PageOnly,
-        FlowAct::ItemSkip => WhoMay::PageOnly,
         FlowAct::ItemRecheck => WhoMay::PageOnly,
         // 3.1 §5: AI 不能自己合 (規格 8)
         FlowAct::MergeBack => WhoMay::PageOnly,
@@ -1319,7 +1313,13 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
     };
     let snap = db.snapshot().map_err(read_failed)?;
     let layers = Layers::of(&t.items, &t.broken);
-    let view = |i: &ItemRow| item_view(i, &snap, &layers);
+    let view = |i: &ItemRow| {
+        let mut v = item_view(i, &snap, &layers);
+        if let Some(a) = crate::dev_flow_split::aside_of(i, &t.defers) {
+            v["aside"] = a;
+        }
+        v
+    };
     let items: Vec<Value> = t.items.iter().map(view).collect();
     let rulebook = rb::project_rulebook(&snap, &t.project.id);
     Ok((
@@ -1438,18 +1438,6 @@ struct ItemMoveBody {
     idem_key: String,
 }
 
-/// `dev_flow_item_skip`'s body: the item put aside at its `rev`, and why.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ItemSkipBody {
-    #[serde(rename = "type")]
-    _kind: String,
-    item: String,
-    rev: i64,
-    why: String,
-    idem_key: String,
-}
-
 /// `dev_flow_ticket_file`'s body. `seat_id` is taken and never read (做法 r3 §5 6): the seat is
 /// the token's.
 #[derive(Debug, Deserialize)]
@@ -1525,7 +1513,6 @@ const FILE_TAKES: &str = "type, item, kind, body, need_gb, about, idem_key";
 const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
 const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, cell, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
-const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
 const MERGE_TAKES: &str = "type, item, idem_key";
 const RULEBOOK_TAKES: &str =
@@ -1949,30 +1936,6 @@ fn move_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.move_item(m, key, kept, item_done).map_err(read_failed)?;
-    wrote(w, |row| json!({ "item": item_json(&row) }))
-}
-
-/// 先不做: the time is the request's, the reason the person's; the item stays.
-fn skip_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
-    let db = cx.db()?;
-    let b: ItemSkipBody = parse(body, SKIP_TAKES)?;
-    check_idem(&b.idem_key)?;
-    if !id_ok(&b.item) {
-        return Err(bad("invalid_request", "item is an id"));
-    }
-    if !name_ok(&b.why) {
-        return Err(bad(
-            "why",
-            "why is 1-200 characters, trimmed, no control characters",
-        ));
-    }
-    let s = ItemSkip {
-        id: b.item,
-        rev: b.rev,
-        why: b.why,
-    };
-    let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
-    let w = db.skip_item(s, key, kept, item_done).map_err(read_failed)?;
     wrote(w, |row| json!({ "item": item_json(&row) }))
 }
 
@@ -4350,7 +4313,6 @@ pub(crate) fn page_answer(
         FlowAct::ItemAssign => assign_answer(cx, &who.key, body, fresh),
         FlowAct::Accept => accept_answer(cx, who, body, fresh),
         FlowAct::ItemMove => move_answer(cx, &who.key, body, fresh),
-        FlowAct::ItemSkip => skip_answer(cx, &who.key, body, fresh),
         FlowAct::ItemRecheck => recheck_answer(cx, &who.key, body, fresh),
         FlowAct::MergeBack => Err(bad(
             "invalid_request",
@@ -4396,7 +4358,6 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::ItemAssign => ROLE_ID_PREFIX,
         FlowAct::Accept => TICKET_ID_PREFIX,
         FlowAct::ItemMove => ITEM_ID_PREFIX,
-        FlowAct::ItemSkip => ITEM_ID_PREFIX,
         FlowAct::ItemRecheck => ITEM_ID_PREFIX,
         FlowAct::MergeBack => ITEM_ID_PREFIX,
         FlowAct::RulebookEdit => BACKFILL_ID_PREFIX,
@@ -4542,6 +4503,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dev_flow_split::{skip_the_older_way, ITEM_SKIP};
     use crate::dev_flow_resume::{first_action, plan_at_start, plan_called_back, Act, Marks};
     use crate::dev_flow_steps::stand::{Notes, Repo, HEAD_1, HEAD_2};
     use crate::dev_flow_time::{Keeper, Wall};
@@ -4804,6 +4766,10 @@ mod tests {
                 by: BY.to_owned(),
             };
             let body = &self.naming(body);
+            // 先不做 goes where seat_input sends it: the breakdown's own acts
+            if crate::dev_flow_split::is_split_act(body) {
+                return self.split_on(on, None, &crate::messages::scratch_db(), body);
+            }
             let act = FlowAct::of(body).expect("reason: not_a_flow_act");
             let s = page_answer(act, &self.cx(on), &who, body, self.fresh_as(id_prefix(act)));
             if on {
@@ -4816,6 +4782,9 @@ mod tests {
         /// A seat token's act.
         fn seat(&self, seat: &str, body: &Value) -> Said {
             let body = &self.naming(body);
+            if let Some(r) = crate::dev_flow_split::seat_refusal(body) {
+                return Err(r);
+            }
             let s = seat_answer(&self.cx(true), seat, body, self.fresh_as(TICKET_ID_PREFIX));
             looked(&self.steps, Some(seat), body, s)
         }
@@ -5471,7 +5440,6 @@ mod tests {
             FlowAct::ItemAssign => known(parse::<AssignBody>(&body, ASSIGN_TAKES).map(drop)),
             FlowAct::Accept => known(parse::<AcceptBody>(&body, ACCEPT_TAKES).map(drop)),
             FlowAct::ItemMove => known(parse::<ItemMoveBody>(&body, MOVE_TAKES).map(drop)),
-            FlowAct::ItemSkip => known(parse::<ItemSkipBody>(&body, SKIP_TAKES).map(drop)),
             FlowAct::ItemRecheck => known(parse::<RecheckBody>(&body, RECHECK_TAKES).map(drop)),
             FlowAct::MergeBack => known(parse::<MergeBody>(&body, MERGE_TAKES).map(drop)),
             FlowAct::RulebookEdit => known(parse::<RulebookBody>(&body, RULEBOOK_TAKES).map(drop)),
@@ -5965,6 +5933,12 @@ mod tests {
         v["tree_rev"].as_i64().expect("reason: no_tree_rev")
     }
 
+    /// How many rows of 先不做 and 加回來 the project has.
+    fn defers_of(h: &Here, project: &str) -> usize {
+        let view = h.db.split_view(project).expect("read").expect("view");
+        view.defers.len()
+    }
+
     /// The numbers of an item's lines as the answer gives them.
     fn numbers(item: &Value) -> Vec<i64> {
         let all = item["tests"].as_array().expect("reason: no_tests");
@@ -5984,8 +5958,8 @@ mod tests {
         let read = tree_rev_of(&h, &p);
         ok(h.page(&move_to(&other, None, 1, read, "m1")));
         let put = ok(h.page(&skip(&step, 1, "after the demo", "s1")));
-        assert_eq!(put["item"]["skip_why"], "after the demo");
-        assert_eq!(put["item"]["skip_at"], AT, "reason: skip_time_not_written");
+        assert_eq!(put["defers"][0]["reason"], "after the demo");
+        assert_eq!(put["defers"][0]["at"], AT, "reason: time_not_written");
         let path = h.db.path().to_path_buf();
         let Here { db, _dir, .. } = h;
         drop(db);
@@ -5994,14 +5968,16 @@ mod tests {
         let rows = v["items"].as_array().expect("items");
         let shape: Vec<Value> = rows
             .iter()
-            .map(|i| json!([i["name"], i["level"], i["ord"], i["skip_why"]]))
+            .map(|i| json!([i["name"], i["level"], i["ord"], i["aside"]["reason"]]))
             .collect();
+        // the two above it have nothing else under them: the flow puts them aside with it
+        let all = aib_store::flow::WHY_ALL_TASKS;
         assert_eq!(
             shape,
             [
                 json!(["other", 1, 1, null]),
-                json!(["small", 1, 2, null]),
-                json!(["task", 2, 1, null]),
+                json!(["small", 1, 2, all]),
+                json!(["task", 2, 1, all]),
                 json!(["step", 3, 1, "after the demo"]),
             ],
             "reason: not_there_after_a_reopen"
@@ -6064,16 +6040,13 @@ mod tests {
         }
         let row = h.db.item(&item).expect("read").expect("item");
         assert_eq!((row.rev, row.skip_at), (1, None), "reason: seat_changed_it");
+        assert_eq!(defers_of(&h, &p), 0, "reason: seat_put_it_aside");
         assert_eq!(tree_rev_of(&h, &p), read);
-        for act in [FlowAct::ItemMove, FlowAct::ItemSkip] {
-            assert_eq!(
-                who_may(act),
-                WhoMay::PageOnly,
-                "reason: who_may {}",
-                act.name()
-            );
-            assert!(crate::seat_input::PAGE_ACTS.contains(&act.name()));
-            assert!(ACTS.contains(&act.name()));
+        let of_move = who_may(FlowAct::ItemMove);
+        assert_eq!(of_move, WhoMay::PageOnly, "reason: who_may");
+        for act in [ITEM_MOVE, ITEM_SKIP] {
+            assert!(crate::seat_input::PAGE_ACTS.contains(&act));
+            assert!(ACTS.contains(&act));
         }
     }
 
@@ -6157,6 +6130,7 @@ mod tests {
         }
         let row = h.db.item(&item).expect("read").expect("item");
         assert_eq!((row.rev, row.skip_at), (1, None), "reason: bad_body_wrote");
+        assert_eq!(defers_of(&h, &p), 0, "reason: bad_body_wrote");
         assert_eq!(tree_rev_of(&h, &p), read);
     }
 
@@ -6180,12 +6154,11 @@ mod tests {
         );
         let put = ok(h.page(&skip(&a, 1, "later", "s1")));
         assert_eq!(ok(h.page(&skip(&a, 1, "later", "s1"))), put);
-        let row = h.db.item(&a).expect("read").expect("a");
-        assert_eq!(row.rev, 2, "reason: put_aside_twice");
-        let twice = h.page(&skip(&a, 2, "later", "s2"));
+        assert_eq!(defers_of(&h, &p), 1, "reason: put_aside_twice");
+        let twice = h.page(&skip(&a, 1, "later", "s2"));
         assert_eq!(
             code(&twice),
-            (StatusCode::CONFLICT, "already_skipped".to_owned())
+            (StatusCode::CONFLICT, "already_deferred".to_owned())
         );
     }
 
@@ -12300,8 +12273,7 @@ mod tests {
         let id = h.own("check ssl", &[]);
         let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
         h.plan_passed(A, &item, "1");
-        let rev = h.db.item(&item).expect("read").expect("item").rev;
-        ok(h.page(&skip(&item, rev, "later", "k1")));
+        skip_the_older_way(&h.db, &item, "later");
         let r = h.report(A, &item, "not_ok", "r2");
         assert_eq!(code(&r).1, "item_deferred", "reason: taken_while_aside");
         assert_eq!(h.reports(&item), 0);
@@ -13065,6 +13037,10 @@ mod tests {
     // ---- FLOW 2.4.5 B: whom the flow calls (`called.rs` beside) ----
 
     mod called;
+
+    // ---- FLOW 3.3.8: 先不做, one act (`aside.rs` beside) ----
+
+    mod aside;
 
     // ---- FLOW 3.3.3: the 紀錄 of an item (`timeline.rs` beside) ----
 

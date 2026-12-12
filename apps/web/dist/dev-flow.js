@@ -8,7 +8,7 @@
 //   5. 每按一次「建立」一把新的 idem_key;連不上之後同一個名字再按,送同一把(不會建出兩個)。
 //   6. 畫面不出現內部名字(外掛代號、資料庫、席號,R23);字四語(R22),語系同工作區(aib.ws.lang)。
 //   7. 專案裡的樹(甲段其餘 做法 r2 §A,5.1.4):讀 GET /api/v1/dev-flow/projects/{id}/items(帶 tree_rev);手填小項目、任務、子任務
-//      (dev_flow_item_add)、調順序與移到別處(dev_flow_item_move,帶讀到的 tree_rev)、先不做(dev_flow_item_skip,寫原因)、
+//      (dev_flow_item_add)、調順序與移到別處(dev_flow_item_move,帶讀到的 tree_rev)、先不做(dev_flow_item_defer,寫原因;正在做的先問)、
 //      怎麼試一行一條(dev_flow_item_edit 的 tests,條號是 AIB 給的,改字不改號,刪一條留空號)。AIB 只回代碼和數字,字在這裡組(R22)。
 //      樹只在打開專案、改完、回到前景、事件來時重讀;不輪詢。
 //   8. 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):樹下面直列每個任務在哪一格、做到哪、花了多少時間(不畫圖);讀 GET /api/v1/dev-flow/items/{id}
@@ -53,7 +53,7 @@
       open: '打開', back_all: '全部專案', tree_empty: '還沒有小項。在下面加第一個。',
       add_top: '加一個小項', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
       lv1: '小項', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
-      skip: '先不做', unskip: '加回來', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
+      skip: '先不做', unskip: '加回來', why_all: '任務都先不做', back_below: '下面都先不做了;加回下面任一項,它就跟著回來', running: '它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。', e_last: '至少要留一個大項。', e_moved: '這一項剛好動了,已重新讀過;請再按一次', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
       tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
       e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
       e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
@@ -138,7 +138,7 @@
       open: 'Open', back_all: 'All projects', tree_empty: 'No small items yet. Add the first one below.',
       add_top: 'Add a small item', add_under: 'Add under “{name}”', add_name: 'Name', add_tests: 'How to test (one per line)', add_est: 'Expected minutes (optional)', add_go: 'Add',
       lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', lv_outline: 'Outline', lv_major: 'Major item', e_not_current: 'This item is no longer part of the current breakdown; refresh and try again', q_state_old: 'This part was broken down again; please propose it anew', e_empty_item: 'There is no task under this small item yet; add one first', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
-      skip: 'Not now', unskip: 'Bring back', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
+      skip: 'Not now', unskip: 'Bring back', why_all: 'All its tasks are set to not now', back_below: 'Everything under it is set to not now; bring any one back and this comes back with it', running: 'It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.', e_last: 'At least one major item stays.', e_moved: 'This item just moved on and was read again; press once more', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
       tests_btn: 'How to test ({n})', line_no: 'No. {n}', del: 'Remove this one', new_lines: 'New ones (one per line)', save: 'Save', min: '{n} min',
       e_stale: 'Another page changed this first; it has been read again. Please do it once more', e_cycle: 'An item cannot go under itself or under its own items', e_deep: 'Three levels at most: this would go deeper',
       e_skipped: 'This item is already set to not now', e_line_gone: 'No. {n} is no longer there; it has been read again', e_test: 'How to test needs at least one line; no line breaks inside a line, 4000 characters in all',
@@ -223,7 +223,7 @@
       open: '開く', back_all: 'すべてのプロジェクト', tree_empty: '小項目はまだありません。下で最初の一つを追加してください。',
       add_top: '小項目を追加', add_under: '「{name}」の下に追加', add_name: '名前', add_tests: '試し方(1 行に 1 つ)', add_est: '見込み時間・分(省略可)', add_go: '追加',
       lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', lv_outline: '総綱', lv_major: '大項目', e_not_current: 'この項目は今の分解に含まれていません。再読み込みしてもう一度お試しください', q_state_old: 'この項目は分解し直されました。もう一度提案してください', e_empty_item: 'この小項目にはまだタスクがありません。先にタスクを追加してください', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
-      skip: '後回し', unskip: '戻す', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
+      skip: '後回し', unskip: '戻す', why_all: 'タスクがすべて後回し', back_below: 'この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります', running: '「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。', e_last: '大項目は少なくとも 1 つ残します。', e_moved: 'この項目がちょうど動いたため、読み直しました。もう一度押してください', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
       tests_btn: '試し方({n} 件)', line_no: '第 {n} 項', del: 'この項を削除', new_lines: '追加する項(1 行に 1 つ)', save: '保存', min: '{n} 分',
       e_stale: '別のページが先に変更しました。読み直したので、もう一度操作してください', e_cycle: '自分自身や自分の下には移動できません', e_deep: '最大 3 階層です。この操作では超えてしまいます',
       e_skipped: 'この項目はすでに後回しです', e_line_gone: '第 {n} 項はもうありません。読み直しました', e_test: '試し方は 1 項以上、各項は改行なし、合計 4000 文字までです',
@@ -308,7 +308,7 @@
       open: '열기', back_all: '전체 프로젝트', tree_empty: '아직 작은 항목이 없습니다. 아래에서 첫 항목을 추가하세요.',
       add_top: '작은 항목 추가', add_under: '“{name}” 아래에 추가', add_name: '이름', add_tests: '테스트 방법(한 줄에 하나)', add_est: '예상 시간·분(선택)', add_go: '추가',
       lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', lv_outline: '총강', lv_major: '큰 항목', e_not_current: '이 항목은 지금 분해에 없습니다. 새로 고친 뒤 다시 시도해 주세요', q_state_old: '이 항목은 다시 분해되었습니다. 다시 제안해 주세요', e_empty_item: '이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
-      skip: '나중에', unskip: '되돌리기', e_up_aside: '위 항목도 나중에로 되어 있습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
+      skip: '나중에', unskip: '되돌리기', why_all: '작업이 모두 나중에', back_below: '아래가 모두 나중에로 되어 있습니다. 하나를 되돌리면 이것도 함께 돌아옵니다', running: '「{cell}」 단계를 하는 중입니다. 나중에로 두면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.', e_last: '큰 항목은 적어도 하나 남겨야 합니다.', e_moved: '이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요', e_up_aside: '위 항목도 나중에로 되어 있습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
       tests_btn: '테스트 방법({n}개)', line_no: '{n}번', del: '이 줄 삭제', new_lines: '새로 추가할 줄(한 줄에 하나)', save: '저장', min: '{n}분',
       e_stale: '다른 페이지가 먼저 바꿨습니다. 다시 읽었으니 한 번 더 해 주세요', e_cycle: '자기 자신이나 자기 아래로는 옮길 수 없습니다', e_deep: '최대 3단계입니다. 이렇게 하면 넘습니다',
       e_skipped: '이 항목은 이미 나중에로 되어 있습니다', e_line_gone: '{n}번은 이제 없습니다. 다시 읽었습니다', e_test: '테스트 방법은 한 줄 이상, 줄 안에 줄바꿈 없이, 모두 4000자까지입니다',
@@ -518,7 +518,7 @@
   // ── 專案裡的樹:手填小項目、任務、子任務與怎麼試(甲段其餘 §A,5.1.4)──
   let openId = '', openName = '', tree = null, drawnTree = null, treeBusy = false, treeAgain = false;
   // 畫面上開著的:展開「怎麼試」的那一項、正在寫「先不做」原因的那一項、「加在這下面」的那一項(空字串:沒有 / 最上層)
-  const ui = { lines: '', skip: '', under: '', team: '', accept: '', rules: '', here: '' }; // here:從「等你」按「去看」打開的那一項(3.3.5)
+  const ui = { lines: '', skip: '', skipAsk: null, under: '', team: '', accept: '', rules: '', here: '' }; // here:從「等你」按「去看」打開的那一項(3.3.5)
   const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function btn(text, fn, cls) { const b = el('button', 'k' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; }
@@ -575,8 +575,9 @@
 
   // 改樹的一次:每次新鑰匙;連不上之後同一件事再按,送同一把(不會改兩次)
   let actPending = null, acting = false;
-  const WHY_WORDS = { not_current: 'e_not_current', empty_small_item: 'e_empty_item', revision_mismatch: 'e_stale', item_cycle: 'e_cycle', too_deep: 'e_deep', already_skipped: 'e_skipped', parent_deferred: 'e_up_aside', name: 'e_name', how_to_test: 'e_test', est_min: 'e_est', why: 'e_why', idem_conflict: 'e_conflict', task_rules_too_many: 'ta_e_many', line_text: 'rb_e_line' };
-  async function send(body, done) {
+  const WHY_WORDS = { not_current: 'e_not_current', empty_small_item: 'e_empty_item', revision_mismatch: 'e_stale', item_cycle: 'e_cycle', too_deep: 'e_deep', already_skipped: 'e_skipped', already_deferred: 'e_skipped', last_major: 'e_last', step_moved: 'e_moved', parent_deferred: 'e_up_aside', name: 'e_name', how_to_test: 'e_test', est_min: 'e_est', why: 'e_why', idem_conflict: 'e_conflict', task_rules_too_many: 'ta_e_many', line_text: 'rb_e_line' };
+  // ask:正在做的先問(409 item_running),什麼都還沒寫
+  async function send(body, done, ask) {
     if (acting) return;
     const sig = JSON.stringify(body);
     const key = actPending && actPending.sig === sig ? actPending.key : newKey();
@@ -587,13 +588,15 @@
     if (r.code === 'offline') return treeSay(W.e_net_act); // 不確定改了沒:留著同一把鑰匙
     actPending = null;
     if (r.ok) { treeSay(''); if (done) done(); drawnTree = null; return loadTree(); }
+    if (ask && r.status === 409 && r.code === 'item_running') { treeSay(''); return ask(Array.isArray(r.body.running) ? r.body.running : []); }
+    if (ui.skipAsk) { ui.skipAsk = null; drawTree(); } // 沒做成:回到打原因那一步,再按會重新問
     if (r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
     if (r.status === 401) return draw('no_credential');
     if (r.status === 403) return treeSay(W.e_page_act);
     if (r.code === 'test_line_missing') { treeSay(fill(W.e_line_gone, { n: Number(r.body.line) || '' })); return loadTree(); }
     const w = Object.prototype.hasOwnProperty.call(WHY_WORDS, r.code) ? WHY_WORDS[r.code] : '';
     treeSay(w ? W[w] : W.e_other_act);
-    if (r.code === 'revision_mismatch') loadTree(); // 別處先改了:重讀
+    if (r.code === 'revision_mismatch' || r.code === 'step_moved') loadTree(); // 別處先改了:重讀
   }
 
   const moveTo = (it, parent, position) => send({ type: 'dev_flow_item_move', item: it.id, parent: parent || null, position, tree_rev: tree.tree_rev });
@@ -648,7 +651,28 @@
     return box;
   }
 
+  // 先不做(3.3.8):哪裡按都是同一個動作。自己的看 aside;upAside:上層先不做了;
+  //   held:AIB 自己跟著先不做、下面還有人先不做的,加回下面任一項它就回來,單獨加回它沒有用
+  const itemOf = (id) => items().find((i) => i.id === id);
+  const upAside = (it) => { for (let p = itemOf(it.parent), n = 0; p && n < 6; p = itemOf(p.parent), n++) if (p.aside) return true; return false; };
+  const held = (it) => !!it.aside && it.aside.by_flow === true && [...under(it.id)].some((id) => { const a = itemOf(id).aside; return !!a && a.by_flow !== true; });
+  function skipSend(it, sure) {
+    const body = { type: 'dev_flow_item_defer', item: it.id, tree_rev: tree.tree_rev, reason: TYPED.skip.trim() }, at = PROG.card;
+    if (sure) body.running_ok = true;
+    send(body, () => { ui.skip = ''; ui.skipAsk = null; }, (running) => {
+      if (ui.skip !== it.id || PROG.card !== at) return; // 等回答時換了或關了卡片:不問,當作取消
+      ui.skipAsk = { item: it.id, running }; drawTree();
+    });
+  }
   function skipBox(it) {
+    if (ui.skipAsk && ui.skipAsk.item === it.id) {
+      const box = el('div', 'dfask'), b = el('div', 'dfbtns');
+      for (const x of ui.skipAsk.running) { const o = x.item === it.id ? null : itemOf(x.item); box.appendChild(el('p', 'dfempty', (o ? String(o.name || '') + ':' : '') + fill(W.running, { cell: HELP.cell({ cell: x.cell }) }))); }
+      b.appendChild(btn(W.skip_go, () => skipSend(it, true), 'g'));
+      b.appendChild(btn(W.cancel, () => { ui.skip = ''; ui.skipAsk = null; drawTree(); }));
+      box.appendChild(b);
+      return box;
+    }
     const f = el('div', 'dfln');
     const inp = el('input', 'dfin'); inp.type = 'text'; inp.placeholder = W.skip_why; inp.setAttribute('aria-label', W.skip_why); inp.value = TYPED.skip;
     inp.addEventListener('input', () => { TYPED.skip = inp.value; });
@@ -656,22 +680,23 @@
     f.appendChild(btn(W.skip_go, () => {
       const why = inp.value.trim();
       if (!why || [...why].length > 200) return treeSay(W.e_why);
-      send({ type: 'dev_flow_item_skip', item: it.id, rev: it.rev, why }, () => { ui.skip = ''; });
+      skipSend(it, false);
     }, 'g'));
     f.appendChild(btn(W.cancel, () => { ui.skip = ''; drawTree(); }));
     return f;
   }
 
   function itemRow(it, idx, count) {
-    const li = el('li', 'dfit' + (it.skip_at ? ' skip' : ''));
+    const li = el('li', 'dfit' + (it.aside ? ' skip' : ''));
     li.setAttribute('data-item', it.id);
     const head = el('div', 'dfithead');
     if (layerWord(it)) head.appendChild(el('span', 'dflv', layerWord(it)));
     head.appendChild(el('span', 'dfnm', String(it.name || '')));
     if (it.est_min) head.appendChild(el('span', 'dfat', fill(W.min, { n: Number(it.est_min) })));
-    if (it.skip_at) {
-      const sk = el('span', 'dfst', fill(W.skipped, { why: String(it.skip_why || '') }));
-      sk.title = fmtAt(it.skip_at);
+    if (it.aside) {
+      const why = it.aside.by_flow === true ? W.why_all : String(it.aside.reason || '');
+      const sk = el('span', 'dfst', why ? fill(W.skipped, { why }) : W.skip);
+      sk.title = fmtAt(it.aside.at);
       head.appendChild(sk);
     }
     li.appendChild(head);
@@ -693,11 +718,13 @@
     if (typeof it.follows === 'string') bar.appendChild(assignSelect(it));
     const n = Array.isArray(it.tests) ? it.tests.length : 0;
     bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; Object.assign(TYPED, { text: {}, gone: {}, more: '', was: JSON.stringify(it.tests) }); drawTree(); }));
-    if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; TYPED.skip = ''; drawTree(); }));
-    else bar.appendChild(btn(W.unskip, () => send({ type: 'dev_flow_item_undefer', item: it.id, tree_rev: tree.tree_rev })));
+    const free = !it.aside && !upAside(it); // 自己或上層先不做了:沒有先不做、組隊、驗收
+    if (free) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; ui.skipAsk = null; TYPED.skip = ''; drawTree(); }));
+    else if (held(it)) bar.appendChild(el('span', 'dfat', W.back_below));
+    else if (it.aside) bar.appendChild(btn(W.unskip, () => send({ type: 'dev_flow_item_undefer', item: it.id, tree_rev: tree.tree_rev })));
     if (!card && own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
-    if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
-    if (!it.skip_at && n) bar.appendChild(btn(W.a_btn, () => { ui.accept = ui.accept === it.id ? '' : it.id; if (ui.accept) accOpen(it); drawTree(); }));
+    if (free) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
+    if (free && n) bar.appendChild(btn(W.a_btn, () => { ui.accept = ui.accept === it.id ? '' : it.id; if (ui.accept) accOpen(it); drawTree(); }));
     if (Array.isArray(it.task_rules) && isTask(it)) bar.appendChild(btn(fill(W.ta_btn, { n: it.task_rules.length }), () => { ui.rules = ui.rules === it.id ? '' : it.id; TR.item = ''; drawTree(); }));
     li.appendChild(bar);
     if (ui.rules === it.id) li.appendChild(taskRulesBox(it));
@@ -2596,6 +2623,7 @@
     CARD.id = r.id; PROG.card = r.id;
     const box = $('dfCard');
     if (BF.ask && bfItem() !== r.id) bfNo(); // 別項的問題不帶進這張卡片(afb95 12020eb69 L3)
+    if (ui.skipAsk && ui.skipAsk.item !== r.id) ui.skipAsk = null;
     if (box.hidden) { CARD.from = document.activeElement; askMove(true); }
     $('dfCardName').textContent = String(r.name || '');
     box.hidden = false;
@@ -2607,7 +2635,7 @@
     const from = CARD.from;
     if (CARD.id) askMove(false);
     if (BF.ask) bfNo(); // 沒按確認就關掉:當作取消
-    CARD.id = ''; CARD.from = null; PROG.card = '';
+    CARD.id = ''; CARD.from = null; PROG.card = ''; ui.skipAsk = null;
     $('dfCard').hidden = true;
     if (ui.lines || ui.skip) trDraw(); // 樹上也開著同一塊:字跟卡片裡打的一樣
     document.dispatchEvent(new CustomEvent('dfw:card-close'));

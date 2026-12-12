@@ -125,9 +125,10 @@ Body: `{"type": "dev_flow_project_create", "name": text, "idem_key": text}`; no 
 | `name` | text | 1-200 characters |
 | `how_to_test` | text | 1-4000 characters, lines allowed; the lines of `tests` in force, one a line |
 | `est_min` | number or null | expected minutes, 1-10000 |
-| `skip_at`, `skip_why` | text or null | when and why the item was put aside (先不做); null while it is not |
+| `skip_at`, `skip_why` | text or null | when and why the item was put aside (先不做) before 3.3.8; nothing writes them any more, 加回來 clears them |
+| `aside` | object | `{"reason": text or null, "at": text, "by_flow": true or false}`: put aside (先不做) itself, whichever way; `by_flow`: the flow did it, all under it being aside. In the project's read and on the card; not there otherwise |
 | `ruleset` | text or null | null: the project's |
-| `rev` | number | 1 when added, one more each edit and when put aside (a move leaves it) |
+| `rev` | number | 1 when added, one more each edit (a move and 先不做 leave it) |
 | `tests` | array | 怎麼試 a line a number: `[{"n": number, "text": text}, ...]` by `n` (see below) |
 
 ### The lines of 怎麼試 (`tests`)
@@ -276,7 +277,7 @@ The 紀錄 of an item and of all under it (3.3.3; `crates/aibd/src/dev_flow_time
 
 The card of an item (3.3.2; `crates/aibd/src/dev_flow_card.rs`), worked out at that moment. A part with nothing to say is not in the answer: never a 0, an empty list or a 「?」 in its place. 404 `not_found` for an item that is not in its project's tree now.
 
-- `id`, `project`, `name`, `level`, `layer`, `task`, `rev`, `number` (its place in the tree, `2.4.1`), `state` and `dot` as the tree's, `up` [{id, name, level, layer}] (the top one first), `skip_why`.
+- `id`, `project`, `name`, `level`, `layer`, `task`, `rev`, `number` (its place in the tree, `2.4.1`), `state` and `dot` as the tree's, `up` [{id, name, level, layer}] (the top one first), `aside` (as the project's read).
 - `ask` (真人需求): the draft's rows the breakdown names for it, `rows` [{point, text, quote, said_by, at}], `part`, `draft_version`, `agreed` {by, at}; `from` the item they are of, `from_parent` true: it names none itself, these are of the nearest above. Not there when neither it nor an item above it names any.
 - A task: `at` {cell, kind, name, n, of} and `stations` [{cell, kind, name, times, sent_back, now, passed_by, worked_ms, waited_ms, stopped_ms, since {at, kind}}], each cell of its rulebook's version in order. `since`: a span runs there, its length is not known yet.
 - An item with tasks under it: `places` {done, not_begun, total, cells [{cell, kind, name, tasks}]} and `below` [{id, name, level, layer, state, dot, at {cell, kind, name}}] (`at`: one that has begun).
@@ -319,10 +320,10 @@ Fields: `field dev_flow_item_move.type`, `field dev_flow_item_move.item`, `field
 
 ### `act dev_flow_item_skip`
 
-Fields: `field dev_flow_item_skip.type`, `field dev_flow_item_skip.item`, `field dev_flow_item_skip.rev`, `field dev_flow_item_skip.why` (1-200 characters, no space at either end, no control character; 400 `why`), `field dev_flow_item_skip.idem_key`. The page only.
+What a page opened before 3.3.8 sends; done as `dev_flow_item_defer` (below). Fields: `split_field dev_flow_item_skip.type`, `split_field dev_flow_item_skip.item`, `split_field dev_flow_item_skip.rev` (the item's own), `split_field dev_flow_item_skip.why` (1-200 characters, no space at either end, no control character; 400 `why`), `split_field dev_flow_item_skip.idem_key`. The page only.
 
-- 200 `{"item": item}` with `skip_at` (the time of the request) and `skip_why`; `rev` one more. The item is never deleted and nothing under it changes.
-- 409 `revision_mismatch` with `expected_revision`; 409 `already_skipped` (put aside already). This part has no way back from 先不做 (§A names time and reason only).
+- 200 `{"defers", "stopped"}`, as `dev_flow_item_defer`. The item is never deleted; `dev_flow_item_undefer` brings it back.
+- 409 `revision_mismatch` with `expected_revision` (the item's `rev` now); 409 `item_running` while a seat works it: this act has no `running_ok`, the page is to be opened again; 409 `already_deferred`, `last_major`, `not_current` as there.
 
 ### `act dev_flow_ticket_file`
 

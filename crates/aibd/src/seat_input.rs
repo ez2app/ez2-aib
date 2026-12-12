@@ -250,7 +250,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_api::ITEM_ASSIGN,
     crate::dev_flow_api::ACCEPT,
     crate::dev_flow_api::ITEM_MOVE,
-    crate::dev_flow_api::ITEM_SKIP,
+    crate::dev_flow_split::ITEM_SKIP,
     crate::dev_flow_api::ITEM_RECHECK,
     crate::dev_flow_api::MERGE_BACK,
     crate::dev_flow_api::RULEBOOK_EDIT,
@@ -2336,7 +2336,6 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::ITEM_ASSIGN
             | crate::dev_flow_api::ACCEPT
             | crate::dev_flow_api::ITEM_MOVE
-            | crate::dev_flow_api::ITEM_SKIP
             | crate::dev_flow_api::ITEM_RECHECK
             | crate::dev_flow_api::MERGE_BACK
             | crate::dev_flow_api::RULEBOOK_EDIT
@@ -2418,6 +2417,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_split::BREAKER_SET
             | crate::dev_flow_split::TESTS_CONFIRM
             | crate::dev_flow_split::ITEM_DEFER
+            | crate::dev_flow_split::ITEM_SKIP
             | crate::dev_flow_split::ITEM_UNDEFER
             | crate::dev_flow_split::NEEDS_SET,
         ) => {
