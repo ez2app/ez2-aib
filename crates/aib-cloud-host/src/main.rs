@@ -97,6 +97,8 @@ mod errorscmd;
 #[cfg(unix)]
 mod factscmd;
 #[cfg(unix)]
+mod siteinfocmd;
+#[cfg(unix)]
 mod hostneutral;
 #[cfg(unix)]
 mod hostread;

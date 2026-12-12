@@ -79,6 +79,7 @@ pub mod sitecopy;
 pub mod sitecreate;
 pub mod sitedefaults;
 pub mod sitedns;
+pub mod siteinfo;
 pub mod siteremove;
 pub mod sshkey;
 pub mod sshkeyplan;

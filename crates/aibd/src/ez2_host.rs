@@ -1800,6 +1800,7 @@ pub(crate) fn entry_cap(ask: &aib_cloud::entryline::EntryAsk) -> u64 {
         }
         // a login of 60 and a name of 80 characters, 4 bytes each, and the words: under 400 a row
         EntryAsk::LoginAdmins => u64::from(aib_cloud::entryline::ADMINS_MAX) * 400 + ENTRY_HEAD_MAX,
+        EntryAsk::Info => aib_cloud::siteinfo::ANSWER_MAX,
         EntryAsk::Status | EntryAsk::CacheFlush => ENTRY_SMALL_MAX,
     }
 }

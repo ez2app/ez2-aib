@@ -11,6 +11,7 @@
 //! entry site <code> logs <nginx|php|db|wp|web> lines <1..=2000> minutes <1..=10080>
 //! entry site <code> logs <nginx|php|db|wp|web> lines <1..=2000> since-push <push id>
 //! entry site <code> login-admins
+//! entry site <code> info
 //! ```
 //!
 //! `lines` and the span are always written: the host's defaults (200 lines, 60 minutes) are
@@ -130,6 +131,8 @@ pub enum EntryAsk {
     CacheFlush,
     /// The site's administrators, for the login card: the owner's page only, no seat asks it.
     LoginAdmins,
+    /// What the site was given, what it uses, which versions it runs ([`crate::siteinfo`]).
+    Info,
 }
 
 /// The entry's line for `ask` of the site `code`, or `None` when a number is outside what the
@@ -140,6 +143,7 @@ pub fn line(code: &Code8, ask: &EntryAsk) -> Option<String> {
         EntryAsk::Status => format!("entry site {c} status"),
         EntryAsk::CacheFlush => format!("entry site {c} cache flush"),
         EntryAsk::LoginAdmins => format!("entry site {c} login-admins"),
+        EntryAsk::Info => format!("entry site {c} info"),
         EntryAsk::Logs {
             source,
             lines,
@@ -199,6 +203,11 @@ mod tests {
             line(&c, &EntryAsk::LoginAdmins).unwrap(),
             "entry site xean46jw login-admins",
             "reason: admins_line"
+        );
+        assert_eq!(
+            line(&c, &EntryAsk::Info).unwrap(),
+            "entry site xean46jw info",
+            "reason: info_line"
         );
         let logs = |source, lines, span| {
             line(

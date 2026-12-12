@@ -1159,6 +1159,7 @@ fn limits_step(
     runner: &mut impl Runner,
     paths: &HostPaths,
     spec: &aib_cloud::site::SiteSpec,
+    record: &mut Value,
 ) -> Result<(), String> {
     let set = aib_cloud::site::plan(spec)
         .into_iter()
@@ -1229,6 +1230,7 @@ fn limits_step(
     let mask_keys: Vec<String> = still.iter().map(|f| format!("mask:{}", f.key)).collect();
     keys.extend(mask_keys.iter().map(String::as_str));
     if keys.is_empty() {
+        crate::siteinfocmd::note_disk(&shown, spec.ct, record);
         Ok(())
     } else {
         Err(format!("limits_not_applied: {}", keys.join(",")))
@@ -1425,7 +1427,7 @@ pub fn continue_steps(
             }
         }
         let done = match step {
-            CreateStep::Limits => limits_step(runner, paths, &spec),
+            CreateStep::Limits => limits_step(runner, paths, &spec, &mut record),
             CreateStep::Firewall => firewall_step(paths, &spec),
             // the mask's files inside, the hook's verdict and the namespace limit read
             // back, right after the first start: a failure here is undone like the start's
@@ -3185,6 +3187,7 @@ mod tests {
             mask::NEUTRAL_RESOLVER,
             aib_cloud::verify::SEARCH_DOMAIN
         ));
+        shown.push_str("rootfs: local-lvm:vm-131-disk-0,size=20G\n");
         shown
     }
 
@@ -3278,6 +3281,8 @@ mod tests {
         .unwrap();
         assert_eq!(rec["step"], "start");
         assert_eq!(rec["fw_group"], NEW_SITE_FW_GROUP);
+        // the disk the container has, not the one a plan names
+        assert_eq!(rec["disk_gb"], 20, "reason: opening_disk");
         assert_eq!(record_of(&paths), rec, "the record on disk moved on");
         assert!(rec["at"].as_u64().unwrap() > 1);
         let set = aib_cloud::site::plan(&spec131())

@@ -423,7 +423,7 @@ pub fn planned_here(p: &Planned) -> Result<(), &'static str> {
 
 /// What this program answers on a card beyond its first version, for a page that meets hosts of
 /// several: a word is here only once its line is answered.
-const OFFERS: &str = "status logs since-push cache-flush code-list code-get login-admins";
+const OFFERS: &str = "status logs since-push cache-flush code-list code-get login-admins info";
 
 /// `card`'s four lines: until when the computer comes in (the sooner of its own end and this
 /// certificate's), as what, which computer it is, and [`OFFERS`].
@@ -1152,7 +1152,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(does, Does::Card);
         let says = |end| {
-            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush code-list code-get login-admins\n")
+            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush code-list code-get login-admins info\n")
         };
         assert_eq!(card_lines(&who), says(NOW + 500));
         who.computer.end = NOW + 5000;
@@ -1214,6 +1214,11 @@ pub(crate) mod tests {
             read(&EntryAsk::LoginAdmins),
             site(Ask::LoginAdmins),
             "reason: admins_line_not_read"
+        );
+        assert_eq!(
+            read(&EntryAsk::Info),
+            site(Ask::Info),
+            "reason: info_line_not_read"
         );
         let sources = [
             Source::Of(LogSource::Nginx),

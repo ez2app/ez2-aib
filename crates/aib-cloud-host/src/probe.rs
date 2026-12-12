@@ -399,19 +399,44 @@ pub(crate) fn run_rc(cmd: &mut Command, timeout: Duration) -> Ran {
 /// 33e28, #631 seg. 5 M1: `pct exec <ct> -- journalctl -n N` leaves the counting to a
 /// program inside the customer's container; whoever replaces that program must not be
 /// able to fill this host's memory.
-#[allow(clippy::disallowed_methods)] // the same short poll as wait_with_timeout
 pub(crate) fn run_capture_bounded(
     cmd: &mut Command,
     timeout: Duration,
     max_bytes: usize,
 ) -> Result<(String, bool), String> {
+    capture_bounded(cmd, timeout, max_bytes, Says::Output)
+}
+
+/// Which of a child's two outputs is read; the other one is thrown away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Says {
+    Output,
+    /// Standard error: where `nginx -v` says its version.
+    Error,
+}
+
+/// [`run_capture_bounded`] of the output `says`.
+#[allow(clippy::disallowed_methods)] // the same short poll as wait_with_timeout
+pub(crate) fn capture_bounded(
+    cmd: &mut Command,
+    timeout: Duration,
+    max_bytes: usize,
+    says: Says,
+) -> Result<(String, bool), String> {
+    let (out, err) = match says {
+        Says::Output => (Stdio::piped(), Stdio::null()),
+        Says::Error => (Stdio::null(), Stdio::piped()),
+    };
     let mut child = own_group(cmd)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stdout(out)
+        .stderr(err)
         .spawn()
         .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
-    let pipe = child.stdout.take();
+    let pipe: Option<Box<dyn Read + Send>> = match says {
+        Says::Output => child.stdout.take().map(|p| Box::new(p) as _),
+        Says::Error => child.stderr.take().map(|p| Box::new(p) as _),
+    };
     let cap = u64::try_from(max_bytes).unwrap_or(u64::MAX);
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();

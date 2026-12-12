@@ -20,13 +20,23 @@ pub const MODE: &str = "site";
 pub const LIST: &str = "site_list";
 pub const STATUS: &str = "site_status";
 pub const LOGS: &str = "site_logs";
+pub const INFO: &str = "site_info";
 pub const PUSH: &str = "site_push";
 pub const PUSH_LIST: &str = "site_push_list";
 pub const PUSH_UNDO: &str = "site_push_undo";
 pub const CACHE_FLUSH: &str = "site_cache_flush";
 
 /// Every act a 管理網站 seat's token makes (a closed list, as `host_exec::HOST_SEAT_ACTS`).
-pub const SITE_SEAT_ACTS: [&str; 7] = [LIST, STATUS, LOGS, PUSH, PUSH_LIST, PUSH_UNDO, CACHE_FLUSH];
+pub const SITE_SEAT_ACTS: [&str; 8] = [
+    LIST,
+    STATUS,
+    LOGS,
+    INFO,
+    PUSH,
+    PUSH_LIST,
+    PUSH_UNDO,
+    CACHE_FLUSH,
+];
 
 /// Whether a seat opened in `mode` has the site tools.
 pub fn mode_may_site(mode: Option<&str>) -> bool {
@@ -74,6 +84,10 @@ pub enum Ask {
     CacheFlush {
         site: String,
     },
+    /// What the site was given, what it uses, which versions it runs.
+    Info {
+        site: String,
+    },
 }
 
 impl Ask {
@@ -94,7 +108,7 @@ impl Ask {
     pub fn need(&self) -> crate::site_bind::Need {
         use crate::site_bind::Need;
         match self {
-            Ask::Status { .. } | Ask::Logs { .. } => Need::Read,
+            Ask::Status { .. } | Ask::Logs { .. } | Ask::Info { .. } => Need::Read,
             Ask::CacheFlush { .. } => Need::Act,
             Ask::List | Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => {
                 Need::Card
@@ -109,7 +123,8 @@ impl Ask {
             | Ask::Push { site, .. }
             | Ask::PushList { site, .. }
             | Ask::PushUndo { site, .. }
-            | Ask::CacheFlush { site } => Some(site),
+            | Ask::CacheFlush { site }
+            | Ask::Info { site } => Some(site),
         }
     }
 }
@@ -158,7 +173,7 @@ pub fn parse(body: &Value) -> Result<Ask, &'static str> {
         .ok_or("invalid_request")?;
     let fields: &[&str] = match t {
         LIST => &[],
-        STATUS | CACHE_FLUSH => &["site"],
+        STATUS | CACHE_FLUSH | INFO => &["site"],
         LOGS => &["site", "source", "lines", "minutes", "since_push"],
         PUSH => &["site", "kind", "slug", "dir"],
         PUSH_LIST => &["site"],
@@ -175,6 +190,7 @@ pub fn parse(body: &Value) -> Result<Ask, &'static str> {
         LIST => Ask::List,
         STATUS => Ask::Status { site: site_of(o)? },
         CACHE_FLUSH => Ask::CacheFlush { site: site_of(o)? },
+        INFO => Ask::Info { site: site_of(o)? },
         LOGS => {
             let source = o.get("source").and_then(Value::as_str).ok_or("source")?;
             // the card entry's sources: the host's four and its web server's errors (aeb5c r5 L10)
@@ -259,6 +275,8 @@ pub fn line(ask: &Ask) -> Option<String> {
             }
             s(site, r)
         }
+        // a word of the card entry only
+        Ask::Info { .. } => return None,
         Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => return None,
     })
 }
@@ -455,6 +473,12 @@ pub fn shown(ask: &Ask, answer: &Value, hide: &[&str]) -> Value {
         Ask::CacheFlush { .. } => {
             for k in ["wordpress", "page_cache", "cloudflare"] {
                 keep(&mut out, k);
+            }
+        }
+        Ask::Info { .. } => {
+            // the agreed fields only, whatever the answer has beside them
+            if let Some(i) = aib_cloud::siteinfo::Info::of_json(&answer["info"]) {
+                out.insert("info".into(), i.to_json());
             }
         }
     }
@@ -1349,6 +1373,7 @@ fn entry_ask(ask: &Ask) -> Result<aib_cloud::entryline::EntryAsk, &'static str> 
     match ask {
         Ask::Status { .. } => Ok(EntryAsk::Status),
         Ask::CacheFlush { .. } => Ok(EntryAsk::CacheFlush),
+        Ask::Info { .. } => Ok(EntryAsk::Info),
         Ask::Logs {
             source,
             lines,
@@ -1381,6 +1406,7 @@ fn offer_words(ask: &aib_cloud::entryline::EntryAsk) -> &'static [&'static str] 
         EntryAsk::Status => &["status"],
         EntryAsk::CacheFlush => &["cache-flush"],
         EntryAsk::LoginAdmins => &["login-admins"],
+        EntryAsk::Info => &["info"],
         EntryAsk::Logs {
             span: Span::Minutes(_),
             ..
@@ -1466,12 +1492,19 @@ fn card_read(
     let kind = match ask {
         Ask::Logs { .. } => Some("logs"),
         Ask::Status { .. } => Some("status"),
+        Ask::Info { .. } => Some("info"),
         // the host spaces its own flushes (cache_too_soon)
         Ask::CacheFlush { .. } => None,
         Ask::List | Ask::Push { .. } | Ask::PushList { .. } | Ask::PushUndo { .. } => {
             return Err("invalid_request")
         }
     };
+    // the right to this site was asked for before this (`call`), so a kept answer is this seat's too
+    if matches!(ask, Ask::Info { .. }) {
+        if let Some(v) = kept_info(card, &held.site, at) {
+            return Ok(v);
+        }
+    }
     if let Some(kind) = kind {
         let mut last = LAST_READ.lock().unwrap_or_else(|e| e.into_inner());
         // this seat's past reads, and anyone's of long ago (another seat's are its own)
@@ -1533,6 +1566,7 @@ fn card_read(
             cloudflare,
         } => json!({"done": true, "wordpress": wordpress, "page_cache": page_cache,
             "cloudflare": cloudflare}),
+        Read::Info(i) => json!({"done": true, "info": i.to_json()}),
         // the owner's page only (crate::site_login): no seat asks this
         Read::Admins(..) => return Err("invalid_request"),
         Read::No {
@@ -1553,7 +1587,32 @@ fn card_read(
     if let Some(w) = wait_secs {
         v["wait_secs"] = json!(w);
     }
+    if matches!(&read, Read::Info(i) if !i.empty()) {
+        keep_info(card, &held.site, at, &v);
+    }
     Ok(v)
+}
+
+/// How long a site's info is kept: `wp plugin list` loads the site, so it is not loaded again for
+/// an AI that asks twice.
+pub const INFO_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The info last read, by the card it was read on and the site (another card or another site is
+/// asked anew). Never a refusal, a busy host or an answer with nothing in it.
+static INFO_KEPT: std::sync::Mutex<Vec<(String, String, std::time::Instant, Value)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn kept_info(card: &str, site: &str, at: std::time::Instant) -> Option<Value> {
+    let mut kept = INFO_KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(_, _, t, _)| at.saturating_duration_since(*t) < INFO_FOR);
+    let row = kept.iter().find(|(c, s, _, _)| c == card && s == site);
+    row.map(|(_, _, _, v)| v.clone())
+}
+
+fn keep_info(card: &str, site: &str, at: std::time::Instant, v: &Value) {
+    let mut kept = INFO_KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(c, s, _, _)| c != card || s != site);
+    kept.push((card.to_owned(), site.to_owned(), at, v.clone()));
 }
 
 /// The entry's list of sites could not be read whole, so no site is picked from it.
@@ -2750,6 +2809,11 @@ mod tests {
         assert!(!st.asks_owner() && !st.writes());
         let cf = parse(&json!({"type": CACHE_FLUSH, "site": "s-a1"})).unwrap();
         assert!(cf.writes() && !cf.asks_owner());
+        let i = parse(&json!({"type": INFO, "site": "s-a1"})).unwrap();
+        assert!(!i.writes() && !i.asks_owner(), "reason: info_writes");
+        assert_eq!(line(&i), None, "reason: info_on_the_customer_entry");
+        let more = json!({"type": INFO, "site": "s-a1", "host": "x"});
+        assert_eq!(parse(&more), Err("unknown_field"));
         assert_eq!(line(&cf).unwrap(), "site s-a1 cache flush");
         // the host does not do it yet: no tool, not one that always fails
         let php = json!({"type": "site_php_reload", "site": "s-a1"});
@@ -3117,7 +3181,7 @@ mod tests {
         (l, Some(0))
     }
 
-    const OFFERS_NOW: &str = "status logs since-push cache-flush code-list code-get";
+    const OFFERS_NOW: &str = "status logs since-push cache-flush code-list code-get info";
     const ADDR: &str = "198.51.100.7";
     const FATAL: &str = "[11-Dec-2026 12:00:00 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function ez2_x() in /var/www/s-mine01/wp-content/plugins/p/p.php:15 from 198.51.100.7";
 
@@ -3337,6 +3401,70 @@ mod tests {
             json!({"done": false, "site": "abcd2345", "code": crate::site_card_read::CACHE_TOO_SOON, "wait_secs": 42}),
             "reason: flush_not_spaced_by_aibd"
         );
+    }
+
+    /// A site's info on its card: the agreed fields; kept half a minute for the card and the site,
+    /// unless there was nothing in it or the host was busy; nothing asked of an older host.
+    #[test]
+    fn a_site_s_info_is_read_once_in_half_a_minute() {
+        let t = std::time::Instant::now();
+        let s = std::time::Duration::from_secs;
+        let ask = parse(&json!({"type": INFO, "site": "abcd2345"})).unwrap();
+        let php = "info ok\n{\"v\":1,\"host\":\"eu02node\",\"versions\":{\"php\":\"8.4.11\"}}\n";
+        let mut f = Fake::new(Some(OFFERS_NOW), vec![ok(php, 0)]);
+        let v = f.read("in-s1", "in-card1", &ask, t).unwrap();
+        assert_eq!(
+            f.asked,
+            ["card", "entry site abcd2345 info"],
+            "reason: info_line_sent"
+        );
+        assert_eq!(
+            v["info"]["versions"]["php"], "8.4.11",
+            "reason: info_answer"
+        );
+        assert_eq!(v["info"]["memory"]["used_bytes"], "unread");
+        assert!(
+            !v.to_string().contains("eu02"),
+            "reason: info_more_than_agreed"
+        );
+        assert_eq!((&v["done"], &v["site"]), (&json!(true), &json!("abcd2345")));
+        // again within the half minute, another seat of this site too: the host is not asked
+        for (seat, at) in [("in-s1", t + s(1)), ("in-s2", t + s(29))] {
+            let mut f = Fake::new(Some(OFFERS_NOW), vec![]);
+            assert_eq!(
+                f.read(seat, "in-card1", &ask, at).unwrap(),
+                v,
+                "reason: info_not_kept"
+            );
+            assert!(f.asked.is_empty(), "reason: info_not_kept");
+        }
+        // another card, and half a minute on: asked
+        let mut f = Fake::new(Some(OFFERS_NOW), vec![ok(php, 0)]);
+        f.read("in-s3", "in-card2", &ask, t + s(1)).unwrap();
+        assert_eq!(f.asked.len(), 2, "reason: info_of_another_card");
+        let mut f = Fake::new(Some(OFFERS_NOW), vec![ok(php, 0)]);
+        f.read("in-s1", "in-card1", &ask, t + s(30)).unwrap();
+        assert_eq!(f.asked.len(), 1, "reason: info_kept_too_long");
+        // busy, and nothing read: said, not kept
+        let none = "info ok\n{\"v\":1,\"cpu\":{\"plan_cpu_millicores\":2000}}\n";
+        let mut f = Fake::new(Some(OFFERS_NOW), vec![ok("info busy\n", 3)]);
+        let b = f.read("in-s4", "in-card3", &ask, t).unwrap();
+        assert_eq!(
+            b["code"],
+            crate::site_card_read::INFO_BUSY,
+            "reason: info_busy"
+        );
+        assert_eq!(b["done"], false, "reason: info_busy");
+        let mut f = Fake::new(Some(OFFERS_NOW), vec![ok(none, 0)]);
+        f.read("in-s4", "in-card3", &ask, t + s(5)).unwrap();
+        let mut f = Fake::new(Some(OFFERS_NOW), vec![ok(php, 0)]);
+        f.read("in-s4", "in-card3", &ask, t + s(10)).unwrap();
+        assert_eq!(f.asked.len(), 1, "reason: info_empty_kept");
+        // a host that does not know the word is not sent it
+        let mut f = Fake::new(Some("status logs since-push cache-flush"), vec![]);
+        let old = f.read("in-s5", "in-card4", &ask, t);
+        assert_eq!(old, Err(HOST_TOO_OLD), "reason: info_old_host");
+        assert_eq!(f.asked, ["card"], "reason: info_old_host");
     }
 
     /// Nothing is sent that the card's entry does not offer (an older host); what it offers is
@@ -3860,6 +3988,7 @@ mod tests {
             json!({"type": LIST}),
             json!({"type": STATUS, "site": "s-a1"}),
             json!({"type": LOGS, "site": "s-a1", "source": "nginx"}),
+            json!({"type": INFO, "site": "s-a1"}),
             json!({"type": CACHE_FLUSH, "site": "s-a1"}),
             json!({"type": PUSH_LIST, "site": "s-a1"}),
             json!({"type": PUSH, "site": "s-a1", "kind": "plugin", "slug": "x", "dir": "x"}),
@@ -4031,6 +4160,7 @@ mod tests {
         );
         for (t, need) in [
             (STATUS, crate::site_bind::Need::Read),
+            (INFO, crate::site_bind::Need::Read),
             (CACHE_FLUSH, crate::site_bind::Need::Act),
         ] {
             let a = parse(&json!({"type": t, "site": "s-e5"})).unwrap();

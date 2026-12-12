@@ -31,6 +31,8 @@ pub const PUSH_ID_UNKNOWN: &str = "site_push_id_unknown";
 pub const LOG_UNREAD: &str = "site_log_unread";
 /// `cache_too_soon <seconds>`.
 pub const CACHE_TOO_SOON: &str = "site_cache_too_soon";
+/// `info busy`: another reading of the site is under way on the host.
+pub const INFO_BUSY: &str = "site_info_busy";
 /// Beside [`UNREAD`]: a status answered with another shape, an opening site's (afb95 r3 N2).
 pub const MAY_BE_OPENING: &str = "site_may_be_opening";
 
@@ -61,6 +63,8 @@ pub enum Read {
     /// The site's administrators (the login card): each login and its display name, [`steady`];
     /// and whether the site has more than the host lists (`cut=yes`).
     Admins(Vec<(String, String)>, bool),
+    /// What the site was given, uses and runs: the agreed fields only, each checked again.
+    Info(Box<aib_cloud::siteinfo::Info>),
     /// The host's own no, read: a fixed code, the seconds to wait, a note.
     No {
         code: &'static str,
@@ -110,6 +114,7 @@ pub fn read(ask: &EntryAsk, out: &[u8], rc: Option<i32>) -> Result<Read, &'stati
         EntryAsk::Status => status(out, rc),
         EntryAsk::CacheFlush => cache(out, rc),
         EntryAsk::LoginAdmins => admins(out, rc),
+        EntryAsk::Info => info(out, rc),
     }
 }
 
@@ -172,6 +177,27 @@ fn admins(out: &[u8], rc: i32) -> Result<Read, &'static str> {
         list.push((login.to_owned(), name.to_owned()));
     }
     Ok(Read::Admins(list, more))
+}
+
+/// `info ok`, then one line of JSON, read field by field ([`aib_cloud::siteinfo::Info::of_json`]:
+/// a field it does not know is dropped, one not of its shape is `unread`); or `info busy` /
+/// `unavailable` alone (exit 3).
+fn info(out: &[u8], rc: i32) -> Result<Read, &'static str> {
+    use aib_cloud::siteinfo as si;
+    let (h, rest) = head(out).ok_or(UNREAD)?;
+    match (h, rc) {
+        (si::INFO_BUSY, 3) if rest.is_empty() => return Ok(no(INFO_BUSY)),
+        ("unavailable", 3) if rest.is_empty() => return Ok(no(UNAVAILABLE)),
+        (si::INFO_OK, 0) => {}
+        _ => return Err(UNREAD),
+    }
+    let line = rest.strip_suffix(b"\n").ok_or(UNREAD)?;
+    if line.contains(&b'\n') {
+        return Err(UNREAD);
+    }
+    let v: Value = serde_json::from_slice(line).map_err(|_| UNREAD)?;
+    let i = si::Info::of_json(&v).ok_or(UNREAD)?;
+    Ok(Read::Info(Box::new(i)))
 }
 
 /// `log ok lines=N cut=yes|no times=read|unread`, then exactly N lines, each ended by `\n` (an
@@ -703,6 +729,47 @@ mod tests {
     }
 
     /// The size is looked at before anything is decoded (afb95 r4 condition 1), at exactly
+    /// The host's answer to `info`, read strictly: its first line with its exit, one line of JSON,
+    /// and of that only the agreed fields.
+    #[test]
+    fn a_site_s_info_is_read_as_the_agreed_fields_only() {
+        let i = |out: &str, rc| read(&EntryAsk::Info, out.as_bytes(), Some(rc));
+        let js = |o: &str| format!("info ok\n{o}\n");
+        let php = |r: Result<Read, &'static str>| match r {
+            Ok(Read::Info(i)) => i.to_json()["versions"]["php"].clone(),
+            r => panic!("reason: info_read {r:?}"),
+        };
+        let good = r#"{"v":1,"versions":{"php":"8.4.11"}}"#;
+        assert_eq!(php(i(&js(good), 0)), "8.4.11", "reason: info_read");
+        let odd = r#"{"v":1,"host":"eu02node","versions":{"php":"10.77.0.5","kernel":"7.0-pve"}}"#;
+        let Ok(Read::Info(got)) = i(&js(odd), 0) else {
+            panic!("reason: info_read");
+        };
+        let text = got.to_json().to_string();
+        assert!(
+            !text.contains("eu02") && !text.contains("pve") && !text.contains("10.77"),
+            "reason: info_more_than_agreed {text}"
+        );
+        assert_eq!(i("info busy\n", 3), Ok(no(INFO_BUSY)), "reason: info_busy");
+        assert_eq!(i("unavailable\n", 3), Ok(no(UNAVAILABLE)));
+        assert_eq!(i("", 3), Ok(no(UNAVAILABLE)));
+        for (bad, rc) in [
+            (js(good), 3),
+            ("info busy\n".to_owned(), 0),
+            ("info busy\nx\n".to_owned(), 3),
+            (format!("info ok\n{good}"), 0),
+            (format!("info ok\n{good}\n{good}\n"), 0),
+            (format!("{good}\n"), 0),
+            (js("eu02node"), 0),
+            (js(r#"{"v":2}"#), 0),
+        ] {
+            assert_eq!(i(&bad, rc), Err(UNREAD), "reason: info_shape {rc} {bad:?}");
+        }
+        let cap = aib_cloud::siteinfo::ANSWER_MAX as usize;
+        let long = vec![b' '; cap + 1];
+        assert_eq!(read(&EntryAsk::Info, &long, Some(0)), Err(TOO_LONG));
+    }
+
     /// `entry_cap`: one more is too long, the cap itself is read.
     #[test]
     fn an_answer_past_its_cap_is_too_long_and_one_at_it_is_read() {
