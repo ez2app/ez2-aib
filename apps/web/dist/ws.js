@@ -2376,13 +2376,14 @@
   }
   const brandWords = () => ['AI Basic', 'AI Best', uiW('brand')];
   function brandMayPlay() {
-    if (typeof document === 'undefined' || document.hidden) return false;
+    if (typeof document === 'undefined' || document.hidden || (typeof RL !== 'undefined' && RL.on)) return false; // 待機不跑品牌字動畫
     try { if (typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) return false; } catch (e) { return false; }
     const a = document.activeElement;
     if (a && (a.isContentEditable || ((a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.value))) return false;
     return !S.add && !(S.upd && S.upd.dlg) && !(document.querySelector && document.querySelector('dialog[open]'));
   }
   function brandPaint() {
+    if (typeof RL !== 'undefined' && RL.on) return;
     const box = document.querySelector && document.querySelector('.brandt .btype'); if (!box) return;
     const on = S.brandText != null, hide = !!S.brandHide;
     box.hidden = !on; box.querySelector('.btx').textContent = on ? S.brandText : '';
@@ -2467,7 +2468,7 @@
     const tpg = sub === 'on' && Array.isArray(S.themeCards) && typeof ivPage === 'function' ? ivPage('theme', S.themeCards, sub) : { items: S.themeCards, nav: '' }; // 內建 4 款固定;外加的佈景卡分頁
     const extra = sub === 'on' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '';
     const yc = typeof youCrown === 'function' ? youCrown() : '', crownRow = sub === 'on' && yc ? `<div class="hrow ycrown"><span class="hn">${youBadge()} ${esc(uiW('crown'))}</span><span class="hv">${['auto', 'king', 'queen'].map((k) => `<button type="button" class="k sm2" data-youcrown="${k}" aria-pressed="${yc === k}">${esc(uiW('crown_' + k))}</button>`).join('')}</span></div>` : '';
-    return tabs + bar + built + extra + crownRow + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
+    return tabs + bar + built + extra + crownRow + (sub === 'on' && typeof railRow === 'function' ? railRow() : '') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   // ---------- 自訂畫面(DECISION-custom-screen-5b560-1211 甲;SPEC-custom-screen r2;畫面照 VIEW r2)----------
   // 佈景 →「自訂」分頁三區:① 跟 AI 說想怎麼改 ② 看改好的、套用 / 不要 ③ 版本(只增不刪)。只改樣式 user.css,功能照常。
@@ -14116,6 +14117,45 @@
     }
     return pairL(pairSay(`<form class="pairbox" id="pairf" method="post" action="/api/v1/pair/redeem"><h2>配對這一頁</h2>${P.code || CODE.cur || PREFILL ? '<p>' + PAIR_GET + '</p>' : PAIR_NOCODE + pairHowHtml(P.how)}${P.msg ? `<p class="bad">${esc(P.msg)}</p>` : ''}${P.ok ? `<p class="aok" role="status">${esc(P.ok)}</p>` : ''}${PAIR_RE.no ? '' : `<button type="button" class="ib" data-pairre="1" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}<p class="pcd" id="pcd" aria-live="polite">${esc(cdText())}</p><input class="pcode" name="code" id="pcode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE-FGHJK" maxlength="40" value="${esc(P.code || CODE.cur || PREFILL)}" ${P.code || CODE.cur || PREFILL ? 'autofocus' : ''}>${S.pairNew ? `<label class="cip"><input type="checkbox" class="ck" id="pcip" ${S.cip === false ? '' : 'checked'}> 在這一頁確認就好</label>` : ''}<button type="submit" class="go" ${PAIRING.on ? 'disabled' : ''}>${PAIRING.on ? '配對中…' : '配對'}</button></form>`));
   }
+  // RAIL-BEGIN 側欄 / 待機圓球(rail.js):主畫面這一側。待機只停「畫」:席、事件串流、標題與系統通知照常;rail.js 不在或壞了就當沒有這個功能
+  const RL = { on: false, dirty: false, at: {} };
+  const railApi = () => { const r = typeof window !== 'undefined' ? window.aibRail : null; return r && typeof r.feed === 'function' && !r.dead() ? r : null; };
+  const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0) }; };
+  function railState(s) {
+    const was = RL.on; RL.on = s !== 'full'; RL.at = {}; document.documentElement.classList.toggle('railstby', RL.on);
+    if (RL.on) { if (!was) railFeed(); return; }
+    if (was) { RL.dirty = false; render(); tick(); const i = document.getElementById('inp'); if (i && typeof matchMedia === 'function' && matchMedia('(hover:hover)').matches) i.focus({ preventScroll: true }); }
+  }
+  function railFeed() { const r = railApi(); if (!r) return railState('full'); try { r.feed(railData()); } catch (e) { console.error('[ws] rail', e); r.go('full'); } }
+  // 待機時 render() 走到這裡就停:只更新側欄的數字、記「欠一次重畫」;要重新配對時立刻還原
+  function railHold() {
+    if (!RL.on) return false;
+    const r = railApi(); if (!r) { railState('full'); return true; }
+    if (S.pair) { r.go('full'); return true; }
+    RL.dirty = true; railFeed(); return RL.on;
+  }
+  // 自動收(byHand = false)多擋:打字中、選字中、按著鈕、輸入框有草稿
+  function railHeld(byHand) {
+    if (S.pair || !S.paired || S.boot || S.add || (S.upd && S.upd.dlg) || S.sending || document.querySelector('dialog[open],#gtour')) return true; // #gtour:新手指引的框蓋在最上面
+    if (byHand) return false;
+    const i = document.getElementById('inp'); return !!(imeHold(el) || selHold() || pressHold() || (i && i.value.trim()));
+  }
+  // 待機讀取放慢(設定「1 分 / 5 分」,預設照常):只管頁面自己的定時讀取;事件推來的照讀
+  function railSlow(k) { if (!RL.on) return false; const r = railApi(), ms = r ? r.slowMs() : 0; if (!ms) return false; if (Date.now() - (RL.at[k] || 0) < ms) return true; RL.at[k] = Date.now(); return false; }
+  function railOpen(kind, id) {
+    if (kind === 'seat') { if (seatById(id)) setMode(id); return; }
+    if (kind === 'shared') return setMode('shared');
+    if (kind === 'inbox') { location.href = 'contacts.html'; return; }
+    if (kind === 'hosts') { S.ftab = 'host'; return render(); }
+    if (kind === 'decide') { if (S.mode === 'cat') setMode('shared'); S.tabPop = 'need'; render(); }
+  }
+  function railRow() {
+    const r = railApi(); if (!r) return '';
+    const g = r.get(), b = (k, v, t) => `<button type="button" class="k sm2${g[k] === v ? ' g' : ''}" data-rail="${k}" data-v="${v}" aria-pressed="${g[k] === v}">${esc(t)}</button>`;
+    return `<div class="hrow rlset"><span class="hn">${esc(r.word('idle'))}</span><span class="hv">${r.mins.map((m) => b('idle', m, m ? r.word('min', m) : r.word('off'))).join('')}<button type="button" class="k sm2" data-rail="now">${esc(r.word('orbNow'))}</button></span></div><div class="hrow rlset"><span class="hn">${esc(r.word('slow'))}</span><span class="hv">${r.slows.map((m) => b('slow', m, m ? r.word('min', m) : r.word('s0'))).join('')}</span></div>`;
+  }
+  function railClick(b) { const r = railApi(); if (!r) return; if (b.dataset.rail === 'now') { r.go('orb', true); return; } r.set(b.dataset.rail, Number(b.dataset.v)); render(); }
+  // RAIL-END
   function renderSoft() {
     if (S.pair || S.add || (S.upd && S.upd.dlg) || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
       const gb = typeof document !== 'undefined' && document.querySelector && document.querySelector('.gbox');
@@ -14138,6 +14178,7 @@
     if (imeHold(el)) return; // 組字中不換掉輸入框;組字結束後 imeWire 補畫
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (pressHold()) return; // 按住一顆鈕時不換掉它
+    if (railHold()) return; // 待機(圓球 / 側欄在場):不畫主畫面,還原時補一次
     CSU.pair(!!S.pair); // 配對畫面不套用戶樣式
     if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
@@ -14651,6 +14692,7 @@
     { const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }
     { const b = x.closest('[data-cschip]'); if (b) { const w = S.cs.wish ? S.cs.wish.replace(/[、,，\s]+$/, '') + '、' : ''; S.cs.wish = (w + b.dataset.cschip).slice(0, 500); return render(); } }
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
+    const rlo = x.closest('button[data-rail]'); if (rlo) return railClick(rlo);
     const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
     if (x.closest('[data-sknew]')) { if (!(S.sk && S.sk.busy) && hasAct('skill_save') === true) skDlg({ mode: 'new' }); return; }
@@ -15596,6 +15638,7 @@
   }
   let workPullBusy = false;
   setInterval(async () => {
+    if (railSlow('work')) return;
     if (workPullBusy || S.add || (S.mode !== 'shared' && S.mode !== 'node')) return;
     if (!workSeats().length && !Object.keys(S.wait || {}).length) return;
     workPullBusy = true;
@@ -15691,7 +15734,7 @@
   pvPass().then(shortcutPair).finally(() => tick(true));
   setInterval(() => {
     if (S.paired && !PUSH.started && !PUSH.off) { PUSH.started = true; pushLoop(); }
-    if (S.live) return;
+    if (S.live || railSlow('tick')) return;
     if (PUSH.busy && Date.now() - lastTick < 15000) return;
     lastTick = Date.now();
     tick();
@@ -15713,6 +15756,7 @@
   window.addEventListener('blur', calmNow);
   document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
   calmWake();
+  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, onState: railState, open: railOpen }); }
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,

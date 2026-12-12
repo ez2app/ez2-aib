@@ -1,0 +1,217 @@
+// 側欄(彎曲毛玻璃)+ 待機圓球。樣子照定稿樣稿 r16,設計照 DESIGN-rail-aib2-1207;「還原全畫面」與待機規格是 Andy 12-12。
+// 三個狀態:full(主畫面,這裡什麼都不畫)→ orb(閒置,主畫面收起停繪,只剩圓球)→ rail(點圓球展開)→ full(按「還原全畫面」)。
+// 只管畫面:不連線、不送任何動作、不停席、不動配對。資料由 ws.js 的 feed() 給,逐項比對,只改變了的那一顆。
+// 這支壞了:window.aibRail 不存在或 fail() 收掉自己,ws.js 照常顯示主畫面。
+'use strict';
+(function () {
+  const W = {
+    'zh-TW': { nav: 'AIB 側欄', orb: '展開 AIB 側欄', full: '還原全畫面', orbNow: '縮成圓球', open: '展開側欄', close: '收起側欄', pinned: '釘選', work: '工作', decide: '等你決定', seats: '席', shared: '共同對話', inbox: '待審信件', hosts: '主機', online: '{n} 席在線', none: '現在沒有', pin: '釘選', unpin: '取消釘選', set: '側欄設定', idle: '閒置多久縮成圓球', off: '不縮', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機時頁面多久讀一次', s0: '照常', waiting: '{n} 件等你決定' },
+    en: { nav: 'AIB sidebar', orb: 'Open the AIB sidebar', full: 'Back to full screen', orbNow: 'Shrink to a ball', open: 'Expand sidebar', close: 'Collapse sidebar', pinned: 'Pinned', work: 'Work', decide: 'Waiting for you', seats: 'Seats', shared: 'Shared chat', inbox: 'Inbox', hosts: 'Hosts', online: 'Seats online: {n}', none: 'Nothing now', pin: 'Pin', unpin: 'Unpin', set: 'Sidebar settings', idle: 'Shrink to a ball after', off: 'Never', min: '{n} min', dock: 'Position', left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', slow: 'How often the page reads while shrunk', s0: 'As usual', waiting: '{n} waiting for you' },
+    ja: { nav: 'AIB サイドバー', orb: 'AIB サイドバーを開く', full: '全画面に戻す', orbNow: '小さな玉にする', open: 'サイドバーを広げる', close: 'サイドバーをたたむ', pinned: 'ピン留め', work: '作業', decide: 'あなたの決定待ち', seats: '席', shared: '共有チャット', inbox: '受信箱', hosts: 'ホスト', online: '{n} 席オンライン', none: '今はありません', pin: 'ピン留めする', unpin: 'ピン留めを外す', set: 'サイドバーの設定', idle: '小さな玉になるまでの時間', off: 'しない', min: '{n} 分', dock: '位置', left: '左', right: '右', top: '上', bottom: '下', slow: '待機中にページが読む間隔', s0: '通常どおり', waiting: '決定待ち {n} 件' },
+    ko: { nav: 'AIB 사이드바', orb: 'AIB 사이드바 열기', full: '전체 화면으로 돌아가기', orbNow: '작은 공으로 줄이기', open: '사이드바 펼치기', close: '사이드바 접기', pinned: '고정됨', work: '작업', decide: '결정을 기다림', seats: '좌석', shared: '공동 대화', inbox: '수신함', hosts: '호스트', online: '{n}석 온라인', none: '지금은 없음', pin: '고정', unpin: '고정 해제', set: '사이드바 설정', idle: '작은 공으로 줄어드는 시간', off: '안 함', min: '{n}분', dock: '위치', left: '왼쪽', right: '오른쪽', top: '위', bottom: '아래', slow: '대기 중 페이지가 읽는 간격', s0: '평소대로', waiting: '결정 대기 {n}건' },
+  };
+  const IC = {
+    decide: 'M5 21V4m0 0h11l-2 4 2 4H5', seats: 'M5.8 8a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M15.1 9a2.4 2.4 0 1 0 4.8 0 2.4 2.4 0 1 0-4.8 0M16 14.6c2.6.1 4.4 2 5 5',
+    shared: 'M4 5h16v11H9l-5 4zM8 9.5h8M8 12.5h5', inbox: 'M4 6h16v12H4zM4 7l8 6 8-6', hosts: 'M4 4h16v6.5H4zM4 13.5h16V20H4zM8 7.2h.01M8 16.7h.01',
+    pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', orb: 'M6 12a6 6 0 1 0 12 0 6 6 0 1 0-12 0', set: 'M4 7h9M17 7h3M13 5v4M4 17h3M11 17h9M7 15v4', fold: 'M4 5v14M20 12H9m5-5-5 5 5 5',
+  };
+  const KINDS = ['decide', 'seats', 'shared', 'inbox', 'hosts'], MINS = [0, 1, 3, 5, 10], SLOWS = [0, 1, 5], DOCKS = ['left', 'right', 'top', 'bottom'];
+  const read = (k, f) => { try { const v = JSON.parse(localStorage.getItem('aib.rail.' + k)); return f(v); } catch (e) { return f(null); } };
+  const save = (k, v) => { try { localStorage.setItem('aib.rail.' + k, JSON.stringify(v)); } catch (e) { /* 存不了就只管這一次 */ } };
+  const P = {
+    min: read('min', (v) => (MINS.includes(v) ? v : 3)), slow: read('slow', (v) => (SLOWS.includes(v) ? v : 0)), dock: read('dock', (v) => (DOCKS.includes(v) ? v : 'left')),
+    open: read('open', (v) => v !== false), pins: read('pins', (v) => (Array.isArray(v) ? v.filter((k) => KINDS.includes(k)) : ['decide'])),
+    kids: read('kids', (v) => v !== false),
+    orb: read('orb', (v) => (v && Number.isFinite(v.x) && Number.isFinite(v.y) ? { x: Math.min(1, Math.max(0, v.x)), y: Math.min(1, Math.max(0, v.y)) } : null)),
+  };
+  let home = P.dock; // 選定的位置;橫放時沒地方放設定,開著設定的那一下暫時靠左
+  let H = null, host = null, root = null, state = 'full', dead = false, cssOk = false, D = { seats: [], decide: 0, inbox: 0 }, idleT = 0, seenAt = Date.now(), draws = 0, beatT = 0, mo = null, ro = null;
+  const $ = (q) => root.querySelector(q);
+  const lang = () => { const l = H && H.lang ? H.lang() : ''; return W[l] ? l : 'en'; };
+  const w = (k, n) => String(W[lang()][k]).replace('{n}', n === undefined ? '' : String(n));
+  const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } };
+  // 任何一步丟錯:收掉自己、還主畫面,不再起來
+  function fail(e) {
+    if (dead) return; dead = true; state = 'full';
+    clearTimeout(idleT); clearTimeout(beatT); if (mo) mo.disconnect(); if (ro) ro.disconnect();
+    try { if (host) host.remove(); } catch (x) { /* 已經不在 */ }
+    try { if (H) H.onState('full'); } catch (x) { /* 主畫面那側自己會收 */ }
+    try { console.error('[rail]', e); } catch (x) { /* 沒有 console */ }
+  }
+  const safe = (f) => function (...a) { if (dead) return undefined; try { return f.apply(this, a); } catch (e) { fail(e); return undefined; } };
+
+  function mk(tag, cls, kids) { const e = document.createElement(tag); if (cls) e.className = cls; if (tag === 'button') e.type = 'button'; for (const k of kids || []) e.append(k); return e; }
+  function icon(k) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', IC[k]); s.append(p); return mk('span', 'tileic', [s]);
+  }
+  function row(k, cls) { const b = mk('button', 'row it ' + (cls || ''), [icon(k), mk('span', 't lbl')]); b.dataset.k = k; return b; }
+  // 骨架只建一次;之後只改字與屬性
+  const FRAME = `<link rel="stylesheet" href="rail.css"><div class="bg" aria-hidden="true"><svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="g0" cx="72%" cy="18%" r="85%"><stop class="b0" offset="0"/><stop class="b1" offset=".45"/><stop class="b2" offset="1"/></radialGradient><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop class="c0" offset="0"/><stop class="c1" offset=".5"/><stop class="c2" offset="1"/></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop class="d0" offset="0"/><stop class="d1" offset="1"/></linearGradient><filter id="soft"><feGaussianBlur stdDeviation="6"/></filter></defs><rect width="1600" height="1000" fill="url(#g0)"/><path d="M-50,330 C300,180 640,420 980,330 S1500,140 1700,220 L1700,-50 L-50,-50Z" fill="url(#g1)" opacity=".55"/><path d="M-50,610 C320,420 760,760 1120,560 S1520,380 1700,430 L1700,1100 L-50,1100Z" fill="url(#g2)"/><path class="ln" d="M-50,610 C320,420 760,760 1120,560 S1520,380 1700,430" stroke-width="2.2" opacity=".85"/><path class="ln" d="M-50,640 C320,450 760,790 1120,590 S1520,410 1700,460" stroke-width="18" opacity=".06" filter="url(#soft)"/><path class="ln" d="M-50,330 C300,180 640,420 980,330 S1500,140 1700,220" stroke-width="1.4" opacity=".5"/></svg></div>
+<nav class="rail" data-dock="left"><div class="drop"></div><svg class="halo" aria-hidden="true"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8f6ff"/><stop offset=".4" stop-color="#b9a8ff"/><stop offset=".7" stop-color="#9ff0d8"/><stop offset="1" stop-color="#ffd6ec"/></linearGradient><filter id="hb" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs><path id="halop" stroke="url(#hg)" filter="url(#hb)"/></svg>
+<div class="shape"><div class="glass"></div><canvas class="aurora" width="36" height="96"></canvas><div class="sheen"></div></div><svg class="rim" aria-hidden="true"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="#ffd9ec" stop-opacity=".55"/><stop offset=".6" stop-color="#cfe3ff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient></defs><path id="rimp" fill="none" stroke="url(#rg)" stroke-width="1.2"/><path id="rimi" fill="none" stroke-width="1"/></svg>
+<div class="in"><div class="row head"><span class="logo"><b class="glassword">AIB</b></span></div></div></nav>
+<button type="button" class="orb"><span class="oi"><span class="glow"></span><span class="ball"><b>AIB</b></span><i class="dot" hidden></i></span></button><div class="sr" role="status"></div>`;
+  function build() {
+    host = document.createElement('div'); host.id = 'aibrail'; host.dataset.state = 'full';
+    root = host.attachShadow({ mode: 'open' }); root.innerHTML = FRAME;
+    const css = $('link'); css.addEventListener('load', () => { cssOk = true; }); css.addEventListener('error', () => fail(new Error('rail.css')));
+    const box = $('.in'), fold = mk('button', 'fold', [icon('fold')]); fold.dataset.k = 'fold'; $('.head').append(fold);
+    const sec = (id) => { const d = mk('div', 'sec', [mk('span', 'lbl')]); d.dataset.sec = id; return d; };
+    const full = row('full', 'full'), zone = (id) => { const z = mk('div', 'zone'); z.dataset.zone = id; return z; };
+    const on = mk('div', 'sec', [mk('span', 'lbl')]); on.dataset.sec = 'online';
+    const set = mk('div', 'set');
+    for (const [id, list] of [['idle', MINS], ['dock', DOCKS], ['slow', SLOWS]]) { const g = mk('div', '', [mk('b')]); g.dataset.set = id; for (const v of list) { const b = mk('button'); b.dataset.v = String(v); g.append(b); } set.append(g); }
+    box.append(full, on, sec('pinned'), zone('pin'), sec('work'), zone('work'), mk('div', 'grow'), set, row('set'), row('orb'));
+    for (const k of KINDS) {
+      const r = row(k), bd = mk('span', 'badge lbl'), pip = mk('i', 'pip'), pin = mk('button', 'pinb', [icon('pin').firstChild]); bd.hidden = pip.hidden = true; r.append(pip, bd);
+      const g = mk('div', 'grp', [mk('div', 'line', [r, pin])]); g.dataset.g = k; pin.dataset.pin = k; if (k === 'seats') g.append(mk('div', 'kids')); $('[data-zone="work"]').append(g);
+    }
+    document.body.append(host); ro = new ResizeObserver(safe(shapeIt)); ro.observe($('.rail'));
+    root.addEventListener('click', safe(click)); root.addEventListener('keydown', safe(key)); wireOrb();
+    addEventListener('resize', safe(() => { if (state === 'orb') placeOrb(); }));
+    // ws.js 把 html.calm / data-theme / lang 掛在 <html>:有變才跟著改
+    mo = new MutationObserver(safe(follow)); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'lang'] });
+    follow(); words(); zones(); paintData();
+  }
+  function follow() {
+    const r = document.documentElement, th = r.dataset.theme || '';
+    if ((host.dataset.theme || '') !== th) { if (th) host.dataset.theme = th; else delete host.dataset.theme; }
+    host.classList.toggle('calm', r.classList.contains('calm')); beat();
+  }
+  const put = (e, t) => { if (e && e.textContent !== t) { e.textContent = t; draws++; } };
+  const name = (e, t) => { if (e && e.getAttribute('aria-label') !== t) { e.setAttribute('aria-label', t); e.title = t; } };
+  function words() {
+    host.lang = lang(); $('.rail').setAttribute('aria-label', w('nav'));
+    for (const k of KINDS) { put($(`[data-k="${k}"] .t`), w(k)); const on = P.pins.includes(k), b = $(`[data-pin="${k}"]`); name(b, w(on ? 'unpin' : 'pin') + ' · ' + w(k)); b.setAttribute('aria-pressed', String(on)); }
+    put($('[data-k="full"] .t'), w('full')); put($('[data-k="orb"] .t'), w('orbNow')); put($('[data-k="set"] .t'), w('set'));
+    name($('[data-k="full"]'), w('full')); name($('[data-k="orb"]'), w('orbNow')); name($('[data-k="set"]'), w('set'));
+    put($('[data-sec="pinned"] .lbl'), w('pinned')); put($('[data-sec="work"] .lbl'), w('work'));
+    for (const g of root.querySelectorAll('[data-set]')) {
+      const id = g.dataset.set, cur = id === 'idle' ? P.min : id === 'slow' ? P.slow : P.dock; put(g.firstChild, w(id));
+      for (const b of g.querySelectorAll('button')) { const v = b.dataset.v; put(b, id === 'dock' ? w(v) : v === '0' ? w(id === 'idle' ? 'off' : 's0') : w('min', v)); b.setAttribute('aria-pressed', String(String(cur) === v)); }
+    }
+    frame();
+  }
+  function frame() {
+    const r = $('.rail'), flat = P.dock === 'top' || P.dock === 'bottom', open = P.open && !flat; r.dataset.dock = P.dock; r.classList.toggle('open', open);
+    const f = $('[data-k="fold"]'); name(f, w(open ? 'close' : 'open')); f.setAttribute('aria-expanded', String(open)); f.hidden = flat;
+    $('.kids').classList.toggle('on', P.kids); $('[data-k="seats"]').setAttribute('aria-expanded', String(P.kids && open));
+    const s = $('[data-k="set"]'); s.setAttribute('aria-expanded', String($('.set').classList.contains('on') && open));
+  }
+  function zones() { for (const k of KINDS) { const z = $(`[data-zone="${P.pins.includes(k) ? 'pin' : 'work'}"]`), g = $(`[data-g="${k}"]`); if (g.parentNode !== z) z.append(g); } $('[data-sec="pinned"]').hidden = !P.pins.length; }
+  // 數字變了只改那一顆;席清單的字串沒變就不碰 DOM
+  function badge(k, n) {
+    const r = $(`[data-k="${k}"]`), b = r.querySelector('.badge'), t = n > 99 ? '99+' : String(n); put(b, t);
+    if (b.hidden !== !n) { b.hidden = !n; r.querySelector('.pip').hidden = !n; draws++; } name(r, n ? w(k) + ' · ' + t : w(k));
+  }
+  let kidSig = '';
+  function paintData() {
+    if (!root) return;
+    badge('decide', D.decide); badge('inbox', D.inbox); badge('seats', 0); badge('shared', 0); badge('hosts', 0); put($('[data-sec="online"] .lbl'), w('online', D.seats.length));
+    const sig = lang() + JSON.stringify(D.seats);
+    if (sig !== kidSig) {
+      kidSig = sig; draws++; const L = $('.kids'); L.textContent = '';
+      for (const s of D.seats) { const b = mk('button', 'kid', [mk('i'), mk('span')]); b.lastChild.textContent = s.name; b.title = s.name; b.dataset.seat = s.id; L.append(b); }
+      if (!D.seats.length) { const n = mk('div', 'none'); n.textContent = w('none'); L.append(n); }
+    }
+    const dot = $('.orb .dot'); if (dot.hidden !== !D.decide) { dot.hidden = !D.decide; draws++; }
+    name($('.orb'), w('orb') + (D.decide ? ' · ' + w('waiting', D.decide) : ''));
+  }
+  const num = (v) => Math.max(0, Math.min(9999, Math.floor(Number(v) || 0)));
+  function feed(x) {
+    const n = { seats: (Array.isArray(x && x.seats) ? x.seats : []).filter((s) => s && typeof s.id === 'string').map((s) => ({ id: s.id, name: String(s.name || s.id).slice(0, 80) })), decide: num(x && x.decide), inbox: num(x && x.inbox) };
+    const more = n.decide > D.decide; if (JSON.stringify(n) === JSON.stringify(D)) return; D = n;
+    if (state !== 'full') { paintData(); if (more) put($('.sr'), w('waiting', D.decide)); }
+  }
+
+  // ---------- 形狀(樣稿 r16:上下圓角 28、左右中段往內彎 20)----------
+  const R = 28, B = 20;
+  function shapePath(W0, h, i) {
+    const r = R - i, x = W0 - i, y = h - i;
+    return `M${i + r},${i} H${x - r} Q${x},${i} ${x},${i + r} C${x - B},${h * 0.35} ${x - B},${h * 0.65} ${x},${y - r} Q${x},${y} ${x - r},${y} H${i + r} Q${i},${y} ${i},${y - r} C${i + B},${h * 0.65} ${i + B},${h * 0.35} ${i},${i + r} Q${i},${i} ${i + r},${i} Z`;
+  }
+  function inAt(y, h) {
+    if (y <= R || y >= h - R) return 0; let lo = 0, hi = 1;
+    for (let i = 0; i < 20; i++) { const t = (lo + hi) / 2, u = 1 - t; if (u * u * u * R + 3 * u * u * t * h * 0.35 + 3 * u * t * t * h * 0.65 + t * t * t * (h - R) < y) lo = t; else hi = t; }
+    return 3 * B * lo * (1 - lo);
+  }
+  function shapeIt() {
+    if (state !== 'rail') return; const r = $('.rail'), W0 = r.offsetWidth, h = r.offsetHeight; if (!W0 || !h) return; draws++;
+    $('.shape').style.clipPath = `path('${shapePath(W0, h, 0)}')`; $('#rimp').setAttribute('d', shapePath(W0, h, 0.6)); $('#rimi').setAttribute('d', shapePath(W0, h, 2.2));
+    $('#halop').setAttribute('d', shapePath(W0, h, 0)); $('#halop').setAttribute('transform', 'translate(30 30)');
+    const open = r.classList.contains('open'), top = r.getBoundingClientRect().top;
+    for (const e of r.querySelectorAll('.in > *, .grp > *')) { const b = e.getBoundingClientRect(); e.style.setProperty('--ci', (open ? inAt(b.top - top + b.height / 2, h) : 0).toFixed(1) + 'px'); }
+  }
+  // 極光與呼吸:每秒 10 次;只在側欄開著、沒有 calm、分頁看得到、沒要求減少動態時跑,否則連計時器都沒有
+  const lights = [[120, 255, 214], [150, 130, 255], [255, 150, 210], [120, 190, 255], [190, 255, 160]].map((c, i) => ({ c, p: i * 1.7, q: 9000 + i * 1900 }));
+  const moving = () => !dead && state === 'rail' && !document.hidden && !host.classList.contains('calm') && !still();
+  function light(now) {
+    const cv = $('.aurora'), g = cv.getContext('2d'); if (g) { g.clearRect(0, 0, cv.width, cv.height); for (const b of lights) { const a = now / b.q * 2 * Math.PI + b.p, x = (0.5 + 0.5 * Math.sin(a)) * cv.width, y = (0.5 + 0.45 * Math.cos(a * 0.7 + b.p)) * cv.height, f = g.createRadialGradient(x, y, 0, x, y, cv.width * 0.6); f.addColorStop(0, `rgba(${b.c},${(0.3 + 0.16 * Math.sin(a * 1.3)).toFixed(3)})`); f.addColorStop(1, `rgba(${b.c},0)`); g.fillStyle = f; g.fillRect(0, 0, cv.width, cv.height); } }
+    const k = (1 - Math.cos(now / 7500 * 2 * Math.PI)) / 2; $('.halo').style.opacity = (0.38 + 0.57 * k).toFixed(3); $('.rim').style.opacity = (0.7 + 0.3 * k).toFixed(3); draws++;
+  }
+  function beat() { clearTimeout(beatT); beatT = 0; if (moving()) beatT = setTimeout(safe(() => { light(performance.now()); beat(); }), 100); }
+
+  // ---------- 狀態 ----------
+  function go(s, byHand) {
+    if (dead || !host || s === state) return false;
+    if (state === 'full' && (!cssOk || H.held(!!byHand))) return false; // 樣式沒載到就不收主畫面;正在打字、對話框開著、配對中也不收
+    state = s; host.dataset.state = s; $('.orb').classList.toggle('show', s === 'orb');
+    if (s !== 'full') { words(); paintData(); }
+    H.onState(s);
+    if (s === 'orb') { $('.set').classList.remove('on'); P.dock = home; placeOrb(); $('.orb').focus({ preventScroll: true }); }
+    if (s === 'rail') { frame(); shapeIt(); light(performance.now()); $('[data-k="full"]').focus({ preventScroll: true }); }
+    seenAt = Date.now(); beat(); arm(); return true;
+  }
+  // 閒置:只記最後一次動作的時間,一支計時器睡到該看的那一刻(圓球時沒有計時器)
+  function arm() {
+    clearTimeout(idleT); idleT = 0; if (dead || !P.min || state === 'orb') return;
+    idleT = setTimeout(safe(() => { if (Date.now() - seenAt < P.min * 60000 - 50) return arm(); if (state === 'rail') { go('orb'); return undefined; } if (!go('orb')) { seenAt = Date.now() - P.min * 60000 + 30000; arm(); } return undefined; }), Math.max(1000, seenAt + P.min * 60000 - Date.now()));
+  }
+  function set(id, v) {
+    if (id === 'dock' && DOCKS.includes(v)) { P.dock = home = v; save('dock', v); } else if (id === 'idle' && MINS.includes(v)) { P.min = v; save('min', v); seenAt = Date.now(); arm(); } else if (id === 'slow' && SLOWS.includes(v)) { P.slow = v; save('slow', v); } else return;
+    words(); shapeIt();
+  }
+  function act(kind, id) { if (go('full')) H.open(kind, id); }
+  function click(e) {
+    const t = e.target.closest('button'); if (!t) return; seenAt = Date.now();
+    if (t.dataset.seat) return act('seat', t.dataset.seat);
+    if (t.dataset.pin) { const k = t.dataset.pin; P.pins = P.pins.includes(k) ? P.pins.filter((x) => x !== k) : P.pins.concat(k); save('pins', P.pins); zones(); words(); paintData(); shapeIt(); t.focus(); return; }
+    const g = t.closest('[data-set]');
+    if (g) { const v = t.dataset.v; set(g.dataset.set, g.dataset.set === 'dock' ? v : Number(v)); return; }
+    const k = t.dataset.k;
+    if (k === 'full') go('full');
+    else if (k === 'orb') go('orb');
+    else if (k === 'fold') { P.open = !P.open; save('open', P.open); frame(); shapeIt(); }
+    else if (k === 'set') { const s = $('.set'), was = P.open && P.dock !== 'top' && P.dock !== 'bottom' && s.classList.contains('on'); if (was) P.dock = home; else { if (home === 'top' || home === 'bottom') P.dock = 'left'; P.open = true; save('open', true); } s.classList.toggle('on', !was); words(); shapeIt(); }
+    else if (k === 'seats') { const flat = P.dock === 'top' || P.dock === 'bottom'; if (flat) return act('shared', ''); if (P.open) { P.kids = !P.kids; save('kids', P.kids); } else { P.open = P.kids = true; save('open', true); save('kids', true); } frame(); shapeIt(); } // 席:就地展開清單,點一席才回主畫面
+    else if (KINDS.includes(k)) act(k, '');
+  }
+  // 方向鍵在側欄的鈕之間走;Esc 縮回圓球
+  function key(e) {
+    if (e.isComposing || state !== 'rail') return; seenAt = Date.now();
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); go('orb'); return; }
+    const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return;
+    const L = [...root.querySelectorAll('.rail button')].filter((b) => b.offsetWidth && !b.hidden), i = L.indexOf(root.activeElement); if (i < 0) return;
+    e.preventDefault(); L[(i + d + L.length) % L.length].focus();
+  }
+  // ---------- 圓球:可拖;放開記比例位置(換螢幕大小仍在畫面裡)----------
+  function placeOrb(x, y) {
+    const vw = innerWidth, vh = innerHeight, at = x === undefined ? (P.orb ? { x: P.orb.x * vw, y: P.orb.y * vh } : { x: P.dock === 'right' ? vw - 44 : P.dock === 'left' ? 44 : vw / 2, y: P.dock === 'top' ? 44 : P.dock === 'bottom' ? vh - 44 : vh / 2 }) : { x, y };
+    const cx = Math.max(28, Math.min(vw - 28, at.x)), cy = Math.max(28, Math.min(vh - 28, at.y)); $('.orb').style.transform = `translate3d(${(cx - 20).toFixed(1)}px,${(cy - 20).toFixed(1)}px,0)`; return { x: cx / vw, y: cy / vh };
+  }
+  function wireOrb() {
+    const o = $('.orb'); let d = null;
+    o.addEventListener('pointerdown', safe((e) => { delete o.dataset.moved; if (e.button === 0) { d = { x: e.clientX, y: e.clientY, on: false, at: null }; o.setPointerCapture(e.pointerId); } }));
+    o.addEventListener('pointermove', safe((e) => { if (!d) return; if (!d.on && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return; d.on = true; d.at = placeOrb(e.clientX, e.clientY); }));
+    const end = safe(() => { if (d && d.on && d.at) { P.orb = d.at; save('orb', P.orb); o.dataset.moved = '1'; } d = null; });
+    o.addEventListener('pointerup', end); o.addEventListener('pointercancel', end);
+    o.addEventListener('click', safe((e) => { e.stopPropagation(); if (o.dataset.moved && e.detail) { delete o.dataset.moved; return; } go('rail'); }));
+  }
+  function init(h) {
+    if (H || dead) return; H = h; build();
+    for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focus']) addEventListener(t, () => { seenAt = Date.now(); }, { passive: true, capture: true });
+    document.addEventListener('visibilitychange', safe(beat)); arm();
+  }
+  window.aibRail = { init: safe(init), feed: safe(feed), go: safe(go), set: safe(set), get: () => ({ idle: P.min, slow: P.slow }), word: w, mins: MINS, slows: SLOWS, state: () => state, dead: () => dead, slowMs: () => (state === 'full' ? 0 : P.slow * 60000), draws: () => draws, words: W, path: shapePath };
+})();
