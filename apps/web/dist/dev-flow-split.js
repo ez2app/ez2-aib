@@ -128,6 +128,7 @@
     const box = el('div', 'dfask dfwhy');
     const lab = el('label', 'dflab', W.reason_lab), inp = el('input', 'dfin');
     inp.type = 'text'; inp.value = ask.why || ''; inp.id = 'dfAskWhy'; lab.htmlFor = inp.id; inp.autocomplete = 'off';
+    inp.addEventListener('input', () => { ask.why = inp.value; }); // 打到一半別人讓樹重畫:字還在(18992 55e755936 N1)
     const b = el('div', 'dfbtns');
     b.appendChild(btn(W.ok, () => { const why = inp.value.trim(); if ([...why].length > 200) return say(W.e_reason); deferNow(it, Object.assign({ type: 'dev_flow_item_defer', item: it.id, tree_rev: S.got.tree_rev }, why ? { reason: why } : {})); }, 'g'));
     b.appendChild(btn(W.cancel, () => { S.ask = null; draw(); }));

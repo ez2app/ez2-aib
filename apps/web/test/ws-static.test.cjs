@@ -8921,6 +8921,11 @@ const shortcutChecks = (async () => {
     const kept = await ask(); x.S.pending = { key: 'k' }; answers.push(null); await x.o.yes(); ok(x.S.ask === kept, 'reason: split_offline_asks_again');
     x.S.pending = null; answers.push(null); await x.o.yes(); ok(x.S.ask && x.S.ask.running === null, 'reason: split_stuck_on_the_old_tree');
     ok(x.S.ask.why === 'later' && js.includes("inp.value = ask.why || '';"), 'reason: split_reason_lost');
+    // 打到一半重畫:打好的字還在(18992 55e755936 N1)
+    const made = (tag) => ({ tag, on: {}, append() {}, appendChild() {}, addEventListener(k, f) { this.on[k] = f; } });
+    let inp = null; x.el = (tag) => { const e = made(tag); if (tag === 'input') inp = e; return e; }; x.btn = () => made('button');
+    x.S.ask = { id: 's', running: null }; x.askRow(it); inp.value = 'half'; if (inp.on.input) inp.on.input(); const was = inp; x.askRow(it);
+    ok(inp !== was && inp.value === 'half', 'reason: split_half_typed_lost');
   })());
   ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun'));") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');

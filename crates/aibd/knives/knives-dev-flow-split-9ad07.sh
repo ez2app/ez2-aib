@@ -228,7 +228,7 @@ kf '                if i.skip_at.is_some() || deferred_in(&tx, &i.id)?.is_some()
    what_was_put_aside_the_older_way_counts
 # DSKK8 (3.3.9, afb95 on 3.3.8 N2) a task the question did not name is stopped without asking
 kp '    if named.is_some_and(|n| not_named(&running, n, &mut shown)) {' \
-   '    if named.is_some_and(|n| not_named(&running, n, &mut shown) && n.len() > 99) {' \
+   '    if named.is_some_and(|n| not_named(&running, n, &mut shown) && false) {' \
    a_seat_the_question_did_not_name_is_asked_about
 # DSKK9 (3.3.9, aeb5c r1 L5) the question's seat is not held against who works it now
 kp '        if !named.contains(&(r.item.as_str(), r.who.as_str(), r.cell.as_str())) {' \
