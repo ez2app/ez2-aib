@@ -450,11 +450,7 @@ pub fn admins_of(read: crate::site_card_read::Read) -> Result<Vec<Admin>, &'stat
 
 /// The site's administrators asked of the host now: `entry site <code> login-admins` on the owner
 /// card, the line both sides share ([`aib_cloud::entryline::line`]).
-async fn admins_now(
-    st: &AppState,
-    host_id: &str,
-    code: &str,
-) -> Result<Vec<Admin>, &'static str> {
+async fn admins_now(st: &AppState, host_id: &str, code: &str) -> Result<Vec<Admin>, &'static str> {
     let site = aib_cloud::entryline::Code8::new(code).ok_or("site_op_bad_target")?;
     let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
     web::ask_entry_waiting(st, host_id.to_owned(), site, ask)
