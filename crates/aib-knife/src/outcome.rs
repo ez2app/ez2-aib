@@ -34,6 +34,9 @@ pub enum Why {
     Ambiguous,
     /// The output carries one of [`NOT_RUN`]: the test could not run on this machine.
     NotRunHere,
+    /// The file no longer held the knife when the command had ended: the command put it back, so
+    /// what it saw is not known (afb95 12-12 5330ea214e L3).
+    KnifeGone,
 }
 
 /// What a test prints when the machine could not run it; each one makes the verdict
@@ -77,6 +80,9 @@ impl fmt::Display for Outcome {
         match self {
             Outcome::AnchorMissing(n) => {
                 write!(f, "ANCHOR-MISSING (old occurs {n} times, must be 1)")
+            }
+            Outcome::Undecided(Why::KnifeGone) => {
+                f.write_str("UNDECIDED (KnifeGone: the file was put back by the command)")
             }
             Outcome::Undecided(w) => write!(f, "UNDECIDED ({w:?})"),
             o => f.write_str(o.tag()),

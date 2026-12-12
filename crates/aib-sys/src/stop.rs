@@ -3,7 +3,7 @@
 //!
 //! [`catch`] only records: no work is done in a handler (ADR 0008). [`crate::run_group`] looks at
 //! it while a command runs and stops the command's whole tree. A hard kill (`SIGKILL`, End task,
-//! a power cut) is seen by nobody: what must survive that is noted on the disk first.
+//! a power cut) is seen by nobody, and Ctrl-\\ (`SIGQUIT`) is left to end the program at once: what must survive that is noted on the disk first.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
