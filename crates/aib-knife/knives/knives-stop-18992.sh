@@ -33,8 +33,8 @@ kt crates/aib-sys/src/run_group.rs '        libc::umask(0o022);' \
   '        libc::umask(0o077); // knife' \
   a_knifes_command_runs_under_umask_022
 # ST8 what the command left running in its tree is waited for (afb95 12-12 5330ea214e L1)
-python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        if exited(pid) {' \
-  '        if exited(pid) { let kill_group = |_: u32| ();' \
+python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        if exited(pid)? {' \
+  '        if exited(pid)? { let kill_group = |_: u32| ();' \
   --expect-fail what_a_command_leaves_in_its_tree_is_ended_with_it -- cargo test -p aib-sys --locked --lib run_group::
 # ST9 output held open from outside the tree: the time limit does not count; ST10 a stop is not heard
 python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        if Instant::now() >= end {' \
@@ -60,3 +60,7 @@ kr '        let files = read_note(&note).map_err(|e| self.with_note(&e))?;' \
 kr '                    g.not_run += 1; // not here' \
   '                    g.not_run += 0;' \
   a_program_not_here_is_each_knifes_not_run
+# ST15 a number that is no child of ours is called ended, and its group is killed (afb95 12-12 0f85f94c7d N1)
+python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        return Err(std::io::Error::last_os_error());' \
+  '        return Ok(true);' \
+  --expect-fail a_pid_not_our_child_is_not_called_ended -- cargo test -p aib-sys --locked --lib run_group::
