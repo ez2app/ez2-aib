@@ -71,6 +71,9 @@ fn since_last(v: &Value) -> Option<Tokens> {
         "cacheReadInputTokens",
     ];
     let models = v.get("model_usage_since_last_result")?.as_object()?;
+    if models.is_empty() {
+        return None;
+    }
     let mut all = Tokens::default();
     for m in models.values() {
         all = all.plus(counts(m, keys)?);
@@ -663,6 +666,9 @@ mod tests {
     fn a_turn_with_no_count_has_none() {
         let t = told("seat_a", &result(None, 160, None), false);
         assert_eq!(t.tokens, None, "reason: a_zero");
+        // it names no model: no count, not one of 0 (aeb5c L2)
+        let empty = told("seat_a", &result(Some(json!({})), 160, None), false);
+        assert_eq!(empty.tokens, None, "reason: a_zero_of_no_model");
         let cut = told("seat_a", DONE, true);
         assert_eq!(cut.tokens, None, "reason: a_zero_for_a_cut_line");
         let failed = told("seat_a", br#"{"type":"result","is_error":true}"#, false);

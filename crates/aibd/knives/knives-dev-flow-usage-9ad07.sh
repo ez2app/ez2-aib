@@ -41,6 +41,8 @@ ku 'let since = since.filter(|t| believed(seat, t));' \
    a_count_that_cannot_be_is_not_taken
 # FUS41 (afb95 L3) the line's own count is not held to it
 ku 'usage.filter(|t| believed(seat, t))' 'usage' a_count_over_its_bound_is_no_number
+# FUS43 (aeb5c L2) a count that names no model is 0
+ku '    if models.is_empty() {' '    if models.len() > 99 {' a_turn_with_no_count_has_none
 # FUS42 only what was written has a bound
 ku ' && t.fresh <= FRESH_MAX && t.reread <= REREAD_MAX;' ';' a_count_over_its_bound_is_no_number
 # FUS5 no count is 0

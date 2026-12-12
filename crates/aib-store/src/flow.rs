@@ -1702,16 +1702,7 @@ pub(crate) const NOTE_ACK_COLS: &[&str] = &["note", "seat", "how", "lookback", "
 pub(crate) const NOTE_WAKE_COLS: &[&str] = &["id", "seat", "at"];
 /// The rounds' columns ([`V_ROUNDS`]).
 pub(crate) const ROUND_COLS: &[&str] = &[
-    "id",
-    "seat",
-    "brand",
-    "start_at",
-    "end_at",
-    "why",
-    "output",
-    "fresh",
-    "reread",
-    "helpers",
+    "id", "seat", "brand", "start_at", "end_at", "why", "output", "fresh", "reread", "helpers",
 ];
 pub(crate) const ROUND_SHARE_COLS: &[&str] = &[
     "round", "item", "cell", "role", "output", "fresh", "reread", "split",
@@ -1792,7 +1783,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 77] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 79] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
