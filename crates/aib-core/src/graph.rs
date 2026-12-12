@@ -1220,6 +1220,150 @@ pub fn paint(
     }
 }
 
+// ---- FLOW 2.6 (做法 r2 §2, §3): the shared dry run engine and what changed between versions ----
+
+/// A run's mode (2.6.2): set when the run starts and never changed in it (r2 M1). Kept as
+/// `real` / `dry`; another word is none (R25, r2 L1: neither).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunMode {
+    Real,
+    Dry,
+}
+
+impl RunMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunMode::Real => "real",
+            RunMode::Dry => "dry",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<RunMode> {
+        match s {
+            "real" => Some(RunMode::Real),
+            "dry" => Some(RunMode::Dry),
+            _ => None,
+        }
+    }
+}
+
+/// What one of AIB's own actions would do: what, where, how much (none: not counted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WouldDo {
+    pub what: String,
+    pub place: String,
+    pub size: Option<i64>,
+}
+
+/// What [`act_or_list`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Did<T> {
+    /// A real run: the action ran, this is its answer.
+    Done(T),
+    /// A dry run: nothing ran; this is what would have (the caller keeps it, `dry_records`).
+    WouldDo(WouldDo),
+}
+
+/// The one way AIB's own actions run (2.6.2 §2): in a dry run `act` is never called and the
+/// answer says what it would have done; in a real run it is called. Every action of AIB's own
+/// goes through here (r2 M1, a scan test in aibd).
+pub fn act_or_list<T>(mode: RunMode, would: WouldDo, act: impl FnOnce() -> T) -> Did<T> {
+    match mode {
+        RunMode::Real => Did::Done(act()),
+        RunMode::Dry => Did::WouldDo(would),
+    }
+}
+
+/// A cell as [`diff`] compares it: its key and, for each part (todo, rules, settings, exits),
+/// that part's text as kept (JSON or words). Where it is drawn is not here (r2 N2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellView<'a> {
+    pub key: &'a str,
+    pub parts: Vec<(&'static str, String)>,
+}
+
+/// One change between two versions of a graph (2.6.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    Added(String),
+    Removed(String),
+    /// Its place among the others changed (18992 r1 N1: not in the keys' longest common
+    /// subsequence, in both versions).
+    Moved(String),
+    /// These parts of the cell changed (their names only, never their words).
+    Changed(String, Vec<&'static str>),
+}
+
+/// The keys in both `a` and `b` that keep their order: their longest common subsequence.
+fn kept_order<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<&'a str> {
+    let (n, m) = (a.len(), b.len());
+    let mut t = alloc::vec![0usize; (n + 1) * (m + 1)];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            t[at(i, j)] = if a[i] == b[j] {
+                t[at(i + 1, j + 1)] + 1
+            } else {
+                t[at(i + 1, j)].max(t[at(i, j + 1)])
+            };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < n && j < m {
+        if a[i] == b[j] {
+            out.push(a[i]);
+            i += 1;
+            j += 1;
+        } else if t[at(i + 1, j)] >= t[at(i, j + 1)] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+/// What changed from version `a` to version `b` (2.6.3): added, removed, moved (by the longest
+/// common subsequence of the keys, 18992 r1 N1) and the parts changed of each cell in both, in
+/// `b`'s order then the removed in `a`'s. Same contents saved again: nothing (r2 N2: where a cell
+/// is drawn is not a change).
+pub fn diff(a: &[CellView<'_>], b: &[CellView<'_>]) -> Vec<Change> {
+    let ka: Vec<&str> = a.iter().map(|c| c.key).collect();
+    let kb: Vec<&str> = b.iter().map(|c| c.key).collect();
+    let kept = kept_order(&ka, &kb);
+    let mut out = Vec::new();
+    for c in b {
+        let Some(old) = a.iter().find(|o| o.key == c.key) else {
+            out.push(Change::Added(c.key.to_owned()));
+            continue;
+        };
+        if !kept.contains(&c.key) {
+            out.push(Change::Moved(c.key.to_owned()));
+        }
+        let mut parts: Vec<&'static str> = Vec::new();
+        for (name, text) in &c.parts {
+            let was = old.parts.iter().find(|(n, _)| n == name).map(|(_, t)| t);
+            if was != Some(text) {
+                parts.push(*name);
+            }
+        }
+        for (name, _) in &old.parts {
+            if !c.parts.iter().any(|(n, _)| n == name) && !parts.contains(name) {
+                parts.push(*name);
+            }
+        }
+        if !parts.is_empty() {
+            out.push(Change::Changed(c.key.to_owned(), parts));
+        }
+    }
+    for o in a {
+        if !kb.contains(&o.key) {
+            out.push(Change::Removed(o.key.to_owned()));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1748,5 +1892,76 @@ mod tests {
         assert_eq!(code(&[p("claim", 0)]), "layout_key_missing");
         assert_eq!(code(&[p("claim", -1), p("plan", 8)]), "layout_out_of_range");
         assert_eq!(code(&[p("claim", 100_001), p("plan", 8)]), "layout_out_of_range");
+    }
+
+    // ---- FLOW 2.6 ----
+
+    fn view<'a>(key: &'a str, todo: &str, exits: &str) -> CellView<'a> {
+        CellView {
+            key,
+            parts: alloc::vec![("todo", todo.to_owned()), ("exits", exits.to_owned())],
+        }
+    }
+
+    // DDY-C1 (2.6 §2) a dry run never calls the action and says what it would do; a real one
+    // calls it
+    #[test]
+    fn a_dry_run_lists_and_a_real_one_acts() {
+        let would = || WouldDo {
+            what: "a.log".to_owned(),
+            place: "/w".to_owned(),
+            size: Some(3),
+        };
+        let mut called = 0;
+        let dry = act_or_list(RunMode::Dry, would(), || {
+            called += 1;
+        });
+        assert_eq!(dry, Did::WouldDo(would()));
+        assert_eq!(called, 0, "reason: dry_run_acted");
+        let real = act_or_list(RunMode::Real, would(), || 7);
+        assert_eq!(real, Did::Done(7));
+        assert_eq!(RunMode::parse("dry"), Some(RunMode::Dry));
+        assert_eq!(RunMode::parse(RunMode::Real.as_str()), Some(RunMode::Real));
+        assert_eq!(RunMode::parse("Real"), None, "reason: a_mode_guessed");
+    }
+
+    // DDY-C2 (2.6 §3; 18992 r1 N1, r2 N2) a cell put after plan is one added and nothing moved;
+    // a todo changed is one changed (todo); review dragged before code is moved; exits are
+    // compared; the same saved again is nothing
+    #[test]
+    fn a_diff_names_added_moved_and_changed_by_their_parts() {
+        let a = [
+            view("claim", "c", "{}"),
+            view("plan", "p", "{}"),
+            view("code", "w", "{}"),
+            view("review", "r", "{}"),
+        ];
+        let b = [
+            view("claim", "c", "{}"),
+            view("plan", "p", "{}"),
+            view("ask", "?", "{}"),
+            view("code", "w", "{}"),
+            view("review", "r", "{}"),
+        ];
+        assert_eq!(diff(&a, &b), [Change::Added("ask".to_owned())]);
+        assert!(diff(&a, &a).is_empty(), "reason: same_is_a_change");
+        let mut c = a.clone();
+        c[2] = view("code", "w2", "{}");
+        assert_eq!(
+            diff(&a, &c),
+            [Change::Changed("code".to_owned(), alloc::vec!["todo"])]
+        );
+        let d = [a[0].clone(), a[1].clone(), a[3].clone(), a[2].clone()];
+        let moved = diff(&a, &d);
+        assert_eq!(moved.len(), 1, "reason: one_move_is_many {moved:?}");
+        assert!(matches!(&moved[0], Change::Moved(_)));
+        let mut e = a.clone();
+        e[3] = view("review", "r", "{\"fail\":\"stop\"}");
+        assert_eq!(
+            diff(&a, &e),
+            [Change::Changed("review".to_owned(), alloc::vec!["exits"])]
+        );
+        let f = [a[0].clone(), a[1].clone(), a[3].clone()];
+        assert_eq!(diff(&a, &f), [Change::Removed("code".to_owned())]);
     }
 }

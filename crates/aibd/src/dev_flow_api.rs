@@ -128,6 +128,7 @@ use crate::guard::{request_id, Caller};
 use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_core::flowrec::event::{PROPOSAL_ESTIMATED, PROPOSAL_PUT};
+use aib_core::graph::{diff, CellView};
 use aib_store::flow::{
     cells_of_json, copy_source, is_copy_note, new_version_row, AssignRow, BackfillRow, CellsFrom,
     EstimateRow, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip,
@@ -206,7 +207,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 30] = [
+pub const READS: [&str; 31] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -218,6 +219,7 @@ pub const READS: [&str; 30] = [
     crate::guard::DEV_FLOW_RULEBOOK_PROMPT,
     crate::guard::DEV_FLOW_PROJECT_SETTINGS,
     crate::guard::DEV_FLOW_RULEBOOKS,
+    crate::guard::DEV_FLOW_RULEBOOK_CHANGES,
     crate::guard::DEV_FLOW_ITEM_PROMPT,
     crate::guard::DEV_FLOW_ITEM_LOOKBACKS,
     crate::guard::DEV_FLOW_PROJECT_TALK,
@@ -3731,6 +3733,80 @@ fn rulebooks_answer(on: bool, opened: Opened, _id: &str) -> Said {
 /// `GET /api/v1/dev-flow/rulebooks`.
 pub async fn rulebooks() -> Response {
     read_off(String::new(), rulebooks_answer).await
+}
+
+/// A version's cells as [`aib_core::graph::diff`] compares them: each part's JSON as kept (the
+/// words only compared, never sent); none: the cells cannot be read (R25).
+fn cell_views(cells_json: &str) -> Option<Vec<Viewed>> {
+    let v: Value = serde_json::from_str(cells_json).ok()?;
+    let mut out = Vec::new();
+    for c in v.as_array()? {
+        let key = c.get("key")?.as_str()?.to_owned();
+        let parts = ["kind", "todo", "rules", "settings", "exits"]
+            .into_iter()
+            .map(|p| (p, c.get(p).map_or_else(String::new, Value::to_string)))
+            .collect();
+        out.push((key, parts));
+    }
+    Some(out)
+}
+
+type Viewed = (String, Vec<(&'static str, String)>);
+
+fn views(c: &[Viewed]) -> Vec<CellView<'_>> {
+    c.iter()
+        .map(|(key, parts)| CellView {
+            key: key.as_str(),
+            parts: parts.clone(),
+        })
+        .collect()
+}
+
+fn change_json(c: &aib_core::graph::Change) -> Value {
+    use aib_core::graph::Change;
+    match c {
+        Change::Added(k) => json!({ "change": "added", "cell": k }),
+        Change::Removed(k) => json!({ "change": "removed", "cell": k }),
+        Change::Moved(k) => json!({ "change": "moved", "cell": k }),
+        Change::Changed(k, parts) => json!({ "change": "changed", "cell": k, "parts": parts }),
+    }
+}
+
+/// FLOW 2.6.3 (做法 r2 §3; 18992 r1 N1, r2 N2): each version of rulebook `id`, who made it and
+/// when, and what it changed from the one before (version 1: from nothing). Where cells are drawn
+/// is not a change; a cell's words are named by their part, never sent.
+fn rulebook_changes_answer(on: bool, opened: Opened, id: &str) -> Said {
+    let db = gate(on, opened)?;
+    let Some(latest) = db.rulebook_version(id, None).map_err(read_failed)? else {
+        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such rulebook"));
+    };
+    let mut before: Vec<Viewed> = Vec::new();
+    let mut list = Vec::new();
+    for n in 1..=latest.version {
+        let Some(v) = db.rulebook_version(id, Some(n)).map_err(read_failed)? else {
+            return Err(unreadable("rulebook_versions"));
+        };
+        let Some(now) = cell_views(&v.cells_json) else {
+            return Err(unreadable("cells_json"));
+        };
+        let changes: Vec<Value> = diff(&views(&before), &views(&now))
+            .iter()
+            .map(change_json)
+            .collect();
+        list.push(json!({
+            "version": v.version,
+            "by": v.by,
+            "at": v.at,
+            "changes": changes,
+        }));
+        before = now;
+    }
+    Ok((StatusCode::OK, json!({ "rulebook": id, "versions": list })))
+}
+
+/// `GET /api/v1/dev-flow/rulebooks/{id}/changes` (FLOW 2.6.3).
+pub async fn rulebook_changes(UrlPath(id): UrlPath<String>) -> Response {
+    read_off(id, rulebook_changes_answer).await
 }
 
 /// `GET /api/v1/dev-flow/items/{id}/cells/{key}/prompt`: the words a task reads at a cell now,
@@ -8116,6 +8192,31 @@ mod tests {
             (StatusCode::CONFLICT, "idem_conflict".to_owned())
         );
         assert_eq!(h.versions_kept(), 2);
+    }
+
+    /// DDY-4 (FLOW 2.6.3 §3): each version says what it changed from the one before; a todo
+    /// changed is one change naming its part, never its words; version 1 adds every cell; an
+    /// unknown rulebook is 404
+    #[test]
+    fn each_version_says_what_it_changed_by_part() {
+        let h = here();
+        let before = h.cells();
+        ok(h.page(&rb_edit(1, &code_changed(before.clone()), "k1")));
+        let v = ok(rulebook_changes_answer(true, Ok(h.db.clone()), GENERAL));
+        let versions = v["versions"].as_array().cloned().expect("versions");
+        assert_eq!(versions.len(), 2, "reason: a_version_missing");
+        let first = versions[0]["changes"].as_array().cloned().expect("changes");
+        assert_eq!(first.len(), before.len(), "reason: version_1_not_all_added");
+        assert!(first.iter().all(|c| c["change"] == "added"));
+        let second = &versions[1]["changes"];
+        assert_eq!(
+            second,
+            &json!([{ "change": "changed", "cell": CODE_CELL, "parts": ["todo"] }]),
+            "reason: changes_wrong"
+        );
+        assert!(!v.to_string().contains(NEW_LINE), "reason: words_sent");
+        let none = rulebook_changes_answer(true, Ok(h.db.clone()), "no_such");
+        assert_eq!(code(&none), (StatusCode::NOT_FOUND, "not_found".to_owned()));
     }
 
     /// 2.1 §3, aeb5c r2 L1 (1): a cell sent with `fixed` is 400 unknown_field, its own reason.

@@ -398,6 +398,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::DEV_FLOW_RULEBOOK_PROMPT,
     crate::guard::DEV_FLOW_PROJECT_SETTINGS,
     crate::guard::DEV_FLOW_RULEBOOKS,
+    crate::guard::DEV_FLOW_RULEBOOK_CHANGES,
     crate::guard::DEV_FLOW_ITEM_PROMPT,
     crate::guard::DEV_FLOW_ITEM_LOOKBACKS,
     crate::guard::DEV_FLOW_PROJECT_TALK,

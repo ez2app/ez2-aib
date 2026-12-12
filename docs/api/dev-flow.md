@@ -850,3 +850,34 @@ The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when
 ### Custom cell events
 
 Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute. Ids and codes only, never a cell's words.
+
+## 範本、乾跑、改圖留版本 (FLOW 2.6, dev-flow.sqlite version 20)
+
+The parts of 2.6 that are AI Dev Flow's after the split into two plugins (做法 r2 §0): the shared
+template format, the shared dry run engine and what each version of a rulebook changed. The daily
+/ weekly / monthly templates, the dry run button and sending a read-only seat are the AI
+schedule's (NOTE-ai-schedule-from-flow-2.6).
+
+- **Templates** (2.6.1): `aib_store::flow::TEMPLATES`, program constants nobody changes or
+  deletes: 一般開發, 快速通道, 嚴格 for rulebooks. 從範本新增 and 還原預設 read them; the version
+  steps that wrote the built-ins' version 1 read their own frozen tables (18992 r1 L1), so a
+  version kept is never written again.
+- **A run's mode** (2.6.2): `real` or `dry`, written once when the run starts (a dev flow task's at
+  its claim, `real`: the flow has no dry run button) and never changed. Version 20 writes `real`
+  for each task that started before it. A run with no mode is refused, never read as either
+  (R25): a seat's act with a class on such a task is 403 `run_mode_unreadable`.
+- **A seat's act in a dry run** (r2 M1): an act with a class that would go through the flow's gate
+  (FLOW 2.4) is kept in `dry_records` (the act's type and classes, nothing read from its body) and
+  answered `200 {"dry_run": true, "done": false, "act", "item", "cell", "request_id"}`; the gates
+  after this one (a host's, a site's) are never reached. A record not kept is 403
+  `flow_unreadable`.
+
+### `GET /api/v1/dev-flow/rulebooks/{id}/changes`
+
+Each version of rulebook `id`, oldest first: `{"rulebook", "versions": [{"version", "by", "at",
+"changes": [...]}]}`. A change is `{"change": "added" | "removed" | "moved", "cell"}` or
+`{"change": "changed", "cell", "parts": ["kind" | "todo" | "rules" | "settings" | "exits", ...]}`:
+the parts' names only, never their words (R32). Version 1 adds every cell. Moved is read by the
+cells' keys' longest common subsequence (18992 r1 N1: a cell put in moves no other). Where a cell
+is drawn (`graph_layouts`) is not a change (r2 N2). 404 `not_found`: no such rulebook. Read only;
+no event.

@@ -46,6 +46,7 @@ use aib_store::flow::custom::{
     FromProposal, GuardPass, GuardPassed, NewCustom, ProposalLimits, ProposalMarkRow, ProposalRow,
     RefusalRow, KIND_ASK, KIND_CUSTOM, MINUTE_MS,
 };
+use aib_store::flow::dry::{flow_run, DryRecordRow, RunMode, DRY_ID_PREFIX};
 use aib_store::flow::{cells_of_json, rulebook_graph_ref, sha256_hex, Cell, FlowDb, FlowTable};
 use aib_store::{NewEvent, Store};
 use axum::extract::Path as UrlPath;
@@ -469,6 +470,8 @@ pub enum Why {
     CellUnknown,
     /// The flow's file could not be read (R25).
     FlowUnread,
+    /// FLOW 2.6 (r2 L1): the task's run has no mode this build reads (R25: neither real nor dry).
+    ModeUnread,
 }
 
 impl Why {
@@ -482,6 +485,7 @@ impl Why {
             Why::TwoTasksOpen => "two_tasks_open",
             Why::CellUnknown => "flow_cell_unknown",
             Why::FlowUnread => "flow_unreadable",
+            Why::ModeUnread => "run_mode_unreadable",
         }
     }
 
@@ -497,6 +501,7 @@ impl Why {
             }
             Why::CellUnknown => "the cell of the task this seat is named on cannot be found",
             Why::FlowUnread => "the flow's file could not be read",
+            Why::ModeUnread => "whether this task's run is a real or a dry one could not be read",
         }
     }
 }
@@ -527,6 +532,9 @@ pub enum Gate {
     Free,
     /// Let on to the existing gates, which ask their own window as before (afb95 r3 L2).
     Through(Through),
+    /// FLOW 2.6.2 (做法 r2 §2, M1): it would have gone through, but its run is a dry one: kept as
+    /// what it would have done and answered so, never handed to the gates after this one.
+    Dry(Through),
     Refused(Refusal),
 }
 
@@ -616,13 +624,19 @@ fn judge_classed(
         };
         return Ok(no(why, Some(item), Some(key)));
     }
-    Ok(Gate::Through(Through {
+    let t = Through {
         item: item.to_owned(),
         step: step.id,
         cell: id,
         version,
         classes: classes.to_vec(),
-    }))
+    };
+    // FLOW 2.6.2 (r2 M1, L1): the run's mode, set when it started; none is refused (R25)
+    match db.run_mode(&flow_run(item))? {
+        Some(RunMode::Real) => Ok(Gate::Through(t)),
+        Some(RunMode::Dry) => Ok(Gate::Dry(t)),
+        None => Ok(no(Why::ModeUnread, Some(item), Some(key))),
+    }
 }
 
 /// The gate on a seat's act of `act` (做法 r4 §3), on the file: [`Gate::Free`] for an act with no
@@ -710,10 +724,55 @@ pub fn gate_with(
         }
     };
     let g = judge(&db, seat, act, allow);
-    if let Gate::Refused(r) = &g {
-        keep_refusal(&db, store, seat, act, r, now_ms);
+    match &g {
+        Gate::Refused(r) => keep_refusal(&db, store, seat, act, r, now_ms),
+        Gate::Dry(t) => {
+            // a record not kept is refused: a dry run never answers for what it did not keep
+            if !keep_dry(&db, act, t) {
+                return no(Why::FlowUnread, Some(&t.item), Some(&t.cell));
+            }
+        }
+        Gate::Free | Gate::Through(_) => {}
     }
     g
+}
+
+/// FLOW 2.6.2 (r2 M1): keep what a seat's act would have done in a dry run (`dry_records`):
+/// the act's type and classes, nothing it would act on read from its body (R32).
+fn keep_dry(db: &FlowDb, act: &str, t: &Through) -> bool {
+    let row = DryRecordRow {
+        id: new_id(DRY_ID_PREFIX),
+        run: flow_run(&t.item),
+        cell: Some(t.cell.clone()),
+        action: act.to_owned(),
+        what: classes_json(&t.classes),
+        place: t.item.clone(),
+        size: None,
+        at: crate::sessions::now_rfc3339(),
+    };
+    match db.dry_record(row) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(error = %e, "dev-flow gate: a dry record not kept");
+            false
+        }
+    }
+}
+
+/// The answer of a seat's act in a dry run (r2 M1): 200, 「乾跑：只記不做」, done nothing.
+fn dry_response(t: &Through, act: &str) -> Response {
+    (
+        StatusCode::OK,
+        axum::Json(json!({
+            "dry_run": true,
+            "done": false,
+            "act": act,
+            "item": t.item,
+            "cell": t.cell,
+            "request_id": crate::guard::request_id(),
+        })),
+    )
+        .into_response()
 }
 
 /// The answer of a refusal: 403 with its code and where the seat stood.
@@ -749,6 +808,7 @@ pub async fn flow_tool_gate(
     let seat = crate::seat_token::tokens().seat(key)?;
     let (store, act) = (st.store.clone(), act.to_owned());
     let at = now_ms();
+    let named = act.clone();
     let got = tokio::task::spawn_blocking(move || {
         gate_with(opened, &store, &seat, &act, ALLOW, at)
     })
@@ -756,6 +816,7 @@ pub async fn flow_tool_gate(
     match got {
         Ok(Gate::Free | Gate::Through(_)) => None,
         Ok(Gate::Refused(r)) => Some(refusal_response(&r)),
+        Ok(Gate::Dry(t)) => Some(dry_response(&t, &named)),
         Err(_) => Some(refusal_response(&Refusal {
             why: Why::FlowUnread,
             item: None,
@@ -1539,6 +1600,11 @@ mod tests {
     /// A project, the task `i1` written by [`WRITER`] and reviewed by [`REVIEWER`], 一般開發 v2
     /// with `ask_ssl` and `ssl` after 寫程式, and `cc_1` declaring `actions`.
     fn here(actions: &[&str]) -> Here {
+        here_run(actions, Some(RunMode::Real))
+    }
+
+    /// A project whose task's run started as `mode` (none: never started, FLOW 2.6 r2 L1).
+    fn here_run(actions: &[&str], mode: Option<RunMode>) -> Here {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join(aib_store::flow::FLOW_FILE);
         let db = crate::dev_flow::open_at(&path).expect("flow open");
@@ -1569,6 +1635,10 @@ mod tests {
         role(&h, "rr", ITEM, Role::Review, REVIEWER, true);
         book(&h, RULEBOOK_GENERAL, builtin_cells(BUILTIN_GENERAL));
         put_cell(&h, actions);
+        if let Some(m) = mode {
+            let kept = h.db.run_start(&flow_run(ITEM), m, AT).expect("run");
+            assert_eq!(kept, m, "reason: run_not_started");
+        }
         h
     }
 
@@ -1614,6 +1684,7 @@ mod tests {
         match g {
             Gate::Refused(r) => r.why.code(),
             Gate::Through(_) => "through",
+            Gate::Dry(_) => "dry",
             Gate::Free => "free",
         }
     }
@@ -1860,6 +1931,44 @@ mod tests {
         let body = &src[src.find("fn judge_classed(").expect("judge")..];
         let body = &body[..body.find("\n}\n").expect("end")];
         assert!(!body.contains("span"), "reason: gate_reads_spans");
+    }
+
+    // DDY-1 (FLOW 2.6.2 §2, r2 M1) in a dry run the act that would go through is kept as what it
+    // would have done and answered 200 dry_run: the gates after this one are never reached
+    #[test]
+    fn a_dry_run_keeps_the_act_and_hands_it_to_no_other_gate() {
+        let h = here_run(&["push", "outbound"], Some(RunMode::Dry));
+        at_cell(&h);
+        let g = gate_with(opened_db(&h), &h.store, WRITER, "site_push", TEST_PUSH, 0);
+        assert_eq!(why(&g), "dry", "reason: dry_run_handed_on");
+        let rows = h.db.dry_records_of(&flow_run(ITEM)).expect("rows");
+        assert_eq!(rows.len(), 1, "reason: dry_not_kept");
+        assert_eq!(rows[0].action, "site_push");
+        let Gate::Dry(t) = &g else {
+            panic!("reason: not_dry");
+        };
+        let r = dry_response(t, "site_push");
+        assert_eq!(r.status(), StatusCode::OK);
+        let src = include_str!("dev_flow_custom.rs");
+        let (code, _) = src.split_once("\n#[cfg(test)]").expect("tests");
+        let f = &code[code.find("pub async fn flow_tool_gate(").expect("fn")..];
+        let f = &f[..f.find("\n}\n").expect("end")];
+        assert!(
+            f.contains("Ok(Gate::Dry(t)) => Some(dry_response(&t, &named)),"),
+            "reason: dry_handed_on"
+        );
+    }
+
+    // DDY-2 (FLOW 2.6.2 §2, r2 L1) a task whose run has no mode is refused, never read as real
+    #[test]
+    fn a_run_with_no_mode_is_refused_not_taken_as_real() {
+        let h = here_run(&["push", "outbound"], None);
+        at_cell(&h);
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "run_mode_unreadable"
+        );
+        assert!(h.db.dry_records_of(&flow_run(ITEM)).expect("rows").is_empty());
     }
 
     // DCU-9 (§3 test 8; aeb5c r1 M1) the yes holds for the entry right after it: back to 寫程式

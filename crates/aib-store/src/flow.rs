@@ -217,6 +217,13 @@
 //! earlier minute's row never changes). The first six only added, with the same three
 //! triggers. [`V_CUSTOM`] is the step after [`V_COUNCIL`] (`from < V_CUSTOM`).
 //!
+//! **Version 20, [`V_DRY`]** (FLOW 2.6 做法 r2 §2; aeb5c r1/r2, 18992 r1): the shared dry run
+//! engine's two tables ([`dry`]). `run_modes`: a run's mode (`real` or `dry`), written once when
+//! the run starts (a task's claim) and never again; a run with no row is refused by whatever
+//! reads it (R25, r2 L1). The step itself writes `real` for every task that started before it,
+//! so no running task is left with no mode. `dry_records`: what a dry run would have done, one
+//! row an action, nothing done. Both only added. [`V_DRY`] is the step after [`V_CUSTOM`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -234,6 +241,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub mod custom;
+pub mod dry;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
 pub const V_RULEBOOKS: i64 = 7;
@@ -275,8 +283,11 @@ pub const V_COUNCIL: i64 = 18;
 /// [`V_COUNCIL`]; named so a later merge renumbers it in one place, the steps staying in
 /// [`migrate`]'s order.
 pub const V_CUSTOM: i64 = 19;
+/// The version that made the dry run tables (FLOW 2.6 乾跑), after [`V_CUSTOM`]; named so a
+/// later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_DRY: i64 = 20;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_CUSTOM;
+pub const FLOW_SCHEMA: i64 = V_DRY;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1102,6 +1113,28 @@ CREATE TABLE council_sends (
 /// it made) or `declined`. A guard answer's `step` is the step that entered the 問你, `classes`
 /// the JSON list of the version's classes shown. A refusal's `minute` is the wall clock's minute
 /// (ms / 60000), `times` how many times in it; `item` and `cell` those of the first one.
+/// Version [`V_DRY`] (FLOW 2.6 做法 r2 §2). `run_modes.mode` is `real` or `dry`; `at` when the
+/// run started. A dry record's `action` is the class or aibd's own action, `what` / `place` /
+/// `size` what it would have done, where and how much (`size` none: not counted).
+const TABLES_DRY: &str = "
+CREATE TABLE run_modes (
+    run  TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK (mode IN ('real', 'dry')),
+    at   TEXT NOT NULL
+);
+CREATE TABLE dry_records (
+    id     TEXT PRIMARY KEY,
+    run    TEXT NOT NULL,
+    cell   TEXT,
+    action TEXT NOT NULL,
+    what   TEXT NOT NULL,
+    place  TEXT NOT NULL,
+    size   INTEGER,
+    at     TEXT NOT NULL
+);
+CREATE INDEX dry_records_of ON dry_records (run);
+";
+
 const TABLES_CUSTOM: &str = "
 CREATE TABLE custom_cells (
     id TEXT PRIMARY KEY,
@@ -1496,6 +1529,11 @@ const CU_VERSION_COLS: &[&str] = &[
 const CU_PROPOSAL_COLS: &[&str] = &["id", "seat", "body_json", "sha256", "at_ms", "at"];
 const CU_MARK_COLS: &[&str] = &["id", "proposal", "kind", "cell", "by", "at"];
 const CU_STEP_COLS: &[&str] = &["step", "cell", "version"];
+/// `run_modes`' columns ([`V_DRY`]).
+pub(crate) const RUN_MODE_COLS: &[&str] = &["run", "mode", "at"];
+/// `dry_records`' columns ([`V_DRY`]).
+pub(crate) const DRY_RECORD_COLS: &[&str] =
+    &["id", "run", "cell", "action", "what", "place", "size", "at"];
 const CU_GUARD_COLS: &[&str] = &["step", "item", "cell", "version", "classes", "by", "at"];
 /// `tool_refusals`' columns (not in [`APPEND_ONLY`]: its row of a minute counts up,
 /// [`refusal_rules_sql`]).
@@ -1972,6 +2010,18 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 67] = [
         key: "step = NEW.step",
         since: V_CUSTOM,
     },
+    AppendOnly {
+        table: "run_modes",
+        cols: RUN_MODE_COLS,
+        key: "run = NEW.run",
+        since: V_DRY,
+    },
+    AppendOnly {
+        table: "dry_records",
+        cols: DRY_RECORD_COLS,
+        key: "id = NEW.id",
+        since: V_DRY,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -2160,6 +2210,13 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_CUSTOM)?;
         triggers_of(tx, V_CUSTOM)?;
         tx.execute_batch(&refusal_rules_sql())?;
+    }
+    // FLOW 2.6: its own step, CREATE TABLE and the modes of the tasks started before it, after 7
+    // to 19 (r2 L1: no running task is left with no mode)
+    if from < V_DRY {
+        tx.execute_batch(TABLES_DRY)?;
+        tx.execute_batch(dry::RUN_MODES_BEFORE)?;
+        triggers_of(tx, V_DRY)?;
     }
     Ok(())
 }
@@ -3679,14 +3736,51 @@ pub const BUILTIN_STRICT: &[BuiltinCell] = &[
     LOOKBACK_CELL,
 ];
 
-/// The built-in table of a built-in rulebook (還原預設 of it is its version 1).
+/// FLOW 2.6.1 共用範本格式 (做法 r2 §1): a graph to start from, a program constant, never
+/// changed or deleted by anyone. `name_key` is its GLOSSARY word; `graph` the kind of graph it
+/// is for (the AI schedule's are `Schedule`, its own to add).
+#[derive(Debug, Clone, Copy)]
+pub struct Template {
+    pub key: &'static str,
+    pub name_key: &'static str,
+    pub graph: aib_core::graph::GraphKind,
+    pub cells: &'static [BuiltinCell],
+}
+
+/// The templates (2.6.1). 從範本新增 and 還原預設 read these; the version steps that wrote the
+/// built-in rulebooks' version 1 read [`BUILTIN_GENERAL`], [`BUILTIN_FAST`] and
+/// [`BUILTIN_STRICT`], which are frozen as every step is (18992 2.6 r1 L1): a template whose
+/// cells change gets a constant of its own here, and the built-ins a new step writing their next
+/// version; a version kept is never written again (r2 N1).
+pub const TEMPLATES: &[Template] = &[
+    Template {
+        key: RULEBOOK_GENERAL,
+        name_key: GENERAL_NAME_KEY,
+        graph: aib_core::graph::GraphKind::Rulebook,
+        cells: BUILTIN_GENERAL,
+    },
+    Template {
+        key: RULEBOOK_FAST,
+        name_key: FAST_NAME_KEY,
+        graph: aib_core::graph::GraphKind::Rulebook,
+        cells: BUILTIN_FAST,
+    },
+    Template {
+        key: RULEBOOK_STRICT,
+        name_key: STRICT_NAME_KEY,
+        graph: aib_core::graph::GraphKind::Rulebook,
+        cells: BUILTIN_STRICT,
+    },
+];
+
+/// The template `key` (2.6.1); none: not one.
+pub fn template(key: &str) -> Option<&'static Template> {
+    TEMPLATES.iter().find(|t| t.key == key)
+}
+
+/// The built-in table of a built-in rulebook, as 還原預設 takes it: its template's cells (2.6.1).
 pub fn builtin_table(rulebook: &str) -> Option<&'static [BuiltinCell]> {
-    match rulebook {
-        RULEBOOK_GENERAL => Some(BUILTIN_GENERAL),
-        RULEBOOK_FAST => Some(BUILTIN_FAST),
-        RULEBOOK_STRICT => Some(BUILTIN_STRICT),
-        _ => None,
-    }
+    template(rulebook).map(|t| t.cells)
 }
 
 /// The cells of a built-in table.
@@ -7136,6 +7230,11 @@ impl FlowDb {
                     "INSERT INTO item_needs (ticket, item, bytes, at) VALUES (?1, ?2, ?3, ?4)",
                     params![row.id, row.item, bytes, row.at],
                 )?;
+            }
+            // FLOW 2.6 (r2 M1, L1): a task's run starts at its claim, a real one (the flow has no
+            // dry run of its own); written once, in the claim's own transaction
+            if matches!(t.kind, TicketKind::Claim) {
+                dry::run_starts_in(&tx, &row.item, dry::RunMode::Real, &row.at)?;
             }
             if let Some(ch) = &extra.check {
                 tx.execute(
@@ -11938,6 +12037,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12198,6 +12298,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12564,6 +12665,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -12746,6 +12848,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -12914,6 +13017,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -13019,6 +13123,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13208,6 +13313,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13447,6 +13553,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -13490,6 +13597,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13648,6 +13756,7 @@ mod tests {
             V_GRAPH,
             V_COUNCIL,
             V_CUSTOM,
+            V_DRY,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -13674,6 +13783,7 @@ mod tests {
             "V_GRAPH",
             "V_COUNCIL",
             "V_CUSTOM",
+            "V_DRY",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -13700,6 +13810,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -13859,6 +13970,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13998,6 +14110,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -14043,6 +14156,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -14257,6 +14371,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -14520,6 +14635,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -14750,6 +14866,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -15067,6 +15184,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -15244,6 +15362,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -15426,6 +15545,7 @@ mod tests {
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -15452,6 +15572,115 @@ mod tests {
         }
         assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
         assert!(db.councils_open().expect("open").is_empty());
+    }
+
+    // ---- FLOW 2.6: 乾跑 (version V_DRY) ----
+
+    /// What a file below [`V_DRY`] does not have (FLOW 2.6): only 2.6's own tables and triggers;
+    /// every older-file test takes it away after [`DROP_CUSTOM`].
+    const DROP_DRY: &str = "
+        DROP TRIGGER run_modes_no_update; DROP TRIGGER run_modes_no_delete;
+        DROP TRIGGER run_modes_no_reuse; DROP TABLE run_modes;
+        DROP TRIGGER dry_records_no_update; DROP TRIGGER dry_records_no_delete;
+        DROP TRIGGER dry_records_no_reuse; DROP TABLE dry_records;";
+
+    const DRY_TABLES: [&str; 2] = ["run_modes", "dry_records"];
+
+    // DDY-S1 (2.6 §2, r2 L1) a version 19 file (2.4's) opens at V_DRY with the two tables and their
+    // triggers; a task claimed before it has `real`, one never claimed has no mode; DROP_DRY names
+    // 2.6's tables only
+    #[test]
+    fn a_version_19_file_comes_to_the_dry_version_and_its_started_tasks_are_real() {
+        for t in DROP_DRY.split(';').filter_map(|s| s.trim().strip_prefix("DROP TABLE ")) {
+            assert!(DRY_TABLES.contains(&t), "reason: drops_another_features_table {t}");
+        }
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        role(&db, "r1", Role::Write, "seat_a", true);
+        let claim = file(&db, "t1", TicketKind::Claim, seat("seat_a"));
+        assert!(matches!(claim, Wrote::New(_)), "reason: claim_refused");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.pragma_update(None, "user_version", V_CUSTOM)
+            .expect("back to 19");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert!(V_CUSTOM < V_DRY && V_DRY <= FLOW_SCHEMA);
+        assert_eq!(table_cols(&c, "run_modes"), RUN_MODE_COLS);
+        assert_eq!(table_cols(&c, "dry_records"), DRY_RECORD_COLS);
+        for t in DRY_TABLES {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
+        }
+        let real = db.run_mode(&dry::flow_run("i1")).expect("mode");
+        assert_eq!(real, Some(dry::RunMode::Real), "reason: started_task_has_no_mode");
+        let none = db.run_mode(&dry::flow_run("i_never")).expect("mode");
+        assert_eq!(none, None, "reason: a_mode_made_up");
+    }
+
+    // DDY-S2 (2.6 §2, r2 M1) a claim starts its task's run as real, once: a claim again keeps it;
+    // the row is only added (no UPDATE, no DELETE)
+    #[test]
+    fn a_claim_starts_its_run_real_once_and_the_mode_never_changes() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        role(&db, "r1", Role::Write, "seat_a", true);
+        let run = dry::flow_run("i1");
+        assert_eq!(db.run_mode(&run).expect("mode"), None, "reason: mode_before_claim");
+        let claim = file(&db, "t1", TicketKind::Claim, seat("seat_a"));
+        assert!(matches!(claim, Wrote::New(_)), "reason: claim_refused");
+        assert_eq!(db.run_mode(&run).expect("mode"), Some(dry::RunMode::Real));
+        let kept = db
+            .run_start(&run, dry::RunMode::Dry, "t")
+            .expect("start");
+        assert_eq!(kept, dry::RunMode::Real, "reason: mode_changed");
+        let c = raw(&p);
+        assert!(refused(c.execute("UPDATE run_modes SET mode = 'dry'", [])));
+        assert!(refused(c.execute("DELETE FROM run_modes", [])));
+    }
+
+    // DDY-S3 (2.6 §2) a dry run's records are kept in order, only added; a run started dry stays
+    // dry
+    #[test]
+    fn a_dry_run_keeps_what_it_would_have_done() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        let started = db
+            .run_start("schedule:s1:1", dry::RunMode::Dry, "t")
+            .expect("start");
+        assert_eq!(started, dry::RunMode::Dry);
+        for (n, what) in ["a.log", "b.log"].iter().enumerate() {
+            db.dry_record(dry::DryRecordRow {
+                id: format!("{}{n}", dry::DRY_ID_PREFIX),
+                run: "schedule:s1:1".to_owned(),
+                cell: Some("clean".to_owned()),
+                action: "trash".to_owned(),
+                what: (*what).to_owned(),
+                place: "/w".to_owned(),
+                size: Some(10),
+                at: "t".to_owned(),
+            })
+            .expect("record");
+        }
+        let rows = db.dry_records_of("schedule:s1:1").expect("rows");
+        let whats: Vec<&str> = rows.iter().map(|r| r.what.as_str()).collect();
+        assert_eq!(whats, ["a.log", "b.log"]);
+        let c = raw(&p);
+        assert!(refused(c.execute("DELETE FROM dry_records", [])));
     }
 
     // ---- FLOW 2.4: 自己創造格子 (version V_CUSTOM) ----
@@ -15501,6 +15730,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.pragma_update(None, "user_version", V_COUNCIL)
             .expect("back to 18");
         drop(c);

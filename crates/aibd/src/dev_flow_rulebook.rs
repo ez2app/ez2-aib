@@ -1835,4 +1835,28 @@ mod tests {
             "reason: own_name_taken"
         );
     }
+
+    // DDY-3 (FLOW 2.6.1 做法 r2 §1) every template checks as the graph it is for; a rulebook's is
+    // never a schedule's; 還原預設 reads the template; a template with a review before plan is
+    // refused by the same check
+    #[test]
+    fn every_template_checks_as_its_graph_and_restore_reads_it() {
+        use aib_core::graph::GraphKind;
+        use aib_store::flow::{builtin_table, template, TEMPLATES};
+        assert!(!TEMPLATES.is_empty());
+        for t in TEMPLATES {
+            assert_eq!(t.graph, GraphKind::Rulebook, "reason: not_a_rulebook {}", t.key);
+            let cells = builtin_cells(t.cells);
+            assert!(check(&cells, &[]).is_ok(), "reason: template_wrong {}", t.key);
+            assert!(words(t.name_key).is_some(), "reason: template_unnamed {}", t.key);
+            let restored = builtin_table(t.key).map(builtin_cells);
+            assert_eq!(restored, Some(cells), "reason: restore_not_the_template");
+        }
+        assert!(template("no_such").is_none());
+        let mut wrong = builtin_cells(BUILTIN_GENERAL);
+        let review = wrong.iter().position(|c| is_review(&c.kind)).expect("review");
+        let r = wrong.remove(review);
+        wrong.insert(1, r);
+        assert!(check(&wrong, &[]).is_err(), "reason: review_before_plan_taken");
+    }
 }

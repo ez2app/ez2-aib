@@ -67,6 +67,8 @@ pub const DEV_FLOW_PROJECT_SETTINGS: &str = "/api/v1/dev-flow/projects/{id}/sett
 /// FLOW 2.2 (做法 r3 §3, §4): the rulebook list, and the words a task reads at a cell with its
 /// own added rules (reads; `crate::dev_flow_api`).
 pub const DEV_FLOW_RULEBOOKS: &str = "/api/v1/dev-flow/rulebooks";
+/// FLOW 2.6.3: what each version of a rulebook changed from the one before.
+pub const DEV_FLOW_RULEBOOK_CHANGES: &str = "/api/v1/dev-flow/rulebooks/{id}/changes";
 pub const DEV_FLOW_ITEM_PROMPT: &str = "/api/v1/dev-flow/items/{id}/cells/{key}/prompt";
 /// FLOW 3.2.3: a task's 回頭看單 (a read; `crate::dev_flow_lookback`).
 pub const DEV_FLOW_ITEM_LOOKBACKS: &str = "/api/v1/dev-flow/items/{id}/lookbacks";
@@ -219,6 +221,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_RULEBOOK_PROMPT,
     DEV_FLOW_PROJECT_SETTINGS,
     DEV_FLOW_RULEBOOKS,
+    DEV_FLOW_RULEBOOK_CHANGES,
     DEV_FLOW_ITEM_PROMPT,
     DEV_FLOW_ITEM_LOOKBACKS,
     DEV_FLOW_PROJECT_TALK,
