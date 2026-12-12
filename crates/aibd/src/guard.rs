@@ -109,6 +109,13 @@ pub const DEV_FLOW_COUNCIL: &str = "/api/v1/dev-flow/councils/{id}";
 pub const DEV_FLOW_COUNCIL_OUTSIDE: &str = "/api/v1/dev-flow/councils/{id}/outside";
 /// FLOW 乙段 2.5: a project's councils and the combos kept (the page's).
 pub const DEV_FLOW_PROJECT_COUNCILS: &str = "/api/v1/dev-flow/projects/{id}/councils";
+/// FLOW 2.4: the person's cells (latest versions), the proposals not handled and the four
+/// classes (`dev_flow_custom::cells`; the page's).
+pub const DEV_FLOW_CUSTOM_CELLS: &str = "/api/v1/dev-flow/custom-cells";
+/// FLOW 2.4: one cell's versions and what uses it (`dev_flow_custom::cell`; the page's).
+pub const DEV_FLOW_CUSTOM_CELL: &str = "/api/v1/dev-flow/custom-cells/{id}";
+/// FLOW 2.4: the 問你 a task waits at and its seats' refused tools (`dev_flow_custom::item`).
+pub const DEV_FLOW_ITEM_CUSTOM: &str = "/api/v1/dev-flow/items/{id}/custom";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -231,6 +238,9 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_COUNCIL,
     DEV_FLOW_COUNCIL_OUTSIDE,
     DEV_FLOW_PROJECT_COUNCILS,
+    DEV_FLOW_CUSTOM_CELLS,
+    DEV_FLOW_CUSTOM_CELL,
+    DEV_FLOW_ITEM_CUSTOM,
     NODES_PLAN,
     NODE,
     HOSTS,

@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 27] = [
+pub const READS: [&str; 30] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -234,9 +234,12 @@ pub const READS: [&str; 27] = [
     crate::guard::DEV_FLOW_COUNCIL,
     crate::guard::DEV_FLOW_COUNCIL_OUTSIDE,
     crate::guard::DEV_FLOW_PROJECT_COUNCILS,
+    crate::guard::DEV_FLOW_CUSTOM_CELLS,
+    crate::guard::DEV_FLOW_CUSTOM_CELL,
+    crate::guard::DEV_FLOW_ITEM_CUSTOM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 54] = [
+pub const ACTS: [&str; 59] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -291,6 +294,11 @@ pub const ACTS: [&str; 54] = [
     crate::dev_flow_council::REVIEW,
     crate::dev_flow_council::COMBO_ADD,
     crate::dev_flow_council::SEND_EXTERNAL,
+    crate::dev_flow_custom::CREATE,
+    crate::dev_flow_custom::EDIT,
+    crate::dev_flow_custom::PROPOSE,
+    crate::dev_flow_custom::DECLINE,
+    crate::dev_flow_custom::GUARD_OK,
 ];
 
 /// A new `rulebook_assigns` row's id (2.2).
@@ -2913,6 +2921,9 @@ fn rulebook_edit_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) 
     let cells = match (b.cells, b.restore.as_deref()) {
         (Some(sent), None) => {
             let cells = rb::cells_of_body(&sent).map_err(wrong_cells)?;
+            // FLOW 2.4 (做法 r4 §1, aeb5c r1 L1): the 問你 before a cell that declares, put back if
+            // the page sent it without; one that guards nothing any more taken out
+            let cells = crate::dev_flow_custom::guarded(&db, cells)?;
             let before = db
                 .rulebook_version(&b.rulebook, Some(b.base_version))
                 .map_err(read_failed)?;

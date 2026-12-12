@@ -3183,6 +3183,51 @@ mod tests {
         );
     }
 
+    /// FLOW 2.4 (afb95 r3 L2): the flow's gate only refuses or lets an act on; a push it lets
+    /// through still waits for the owner's window, once, and a no sends nothing.
+    #[test]
+    fn a_push_the_flow_lets_through_still_asks_the_window_once() {
+        assert!(!crate::dev_flow_custom::tool_class(PUSH_UNDO).is_empty());
+        let far = now() + 3600;
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().to_path_buf();
+        crate::ez2_host::test_cards(&data, &[("z_a", "t-a", "owner", far)]);
+        let seat = "flow_through";
+        set_seat_held(&data, seat, &held("t-a", "s-a1")).unwrap();
+        let (d2, s2) = (data.clone(), seat.to_owned());
+        let t = std::thread::spawn(move || {
+            let undo = Ask::PushUndo {
+                site: "s-a1".into(),
+                push_id: "20261210T000000Z-0a1b2c3d".into(),
+            };
+            call(&d2, &s2, None, &undo, &alone())
+        });
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let id = loop {
+            let w = windows();
+            let mine: Vec<String> = w
+                .waiting
+                .iter()
+                .filter(|c| c.seat == seat)
+                .map(|c| c.id.clone())
+                .collect();
+            drop(w);
+            if let [one] = mine.as_slice() {
+                break one.clone();
+            }
+            assert!(mine.is_empty(), "reason: window_asked_twice");
+            assert!(
+                !t.is_finished() && std::time::Instant::now() < limit,
+                "reason: never_waited"
+            );
+            std::thread::yield_now();
+        };
+        assert!(windows().deny(&id, now()));
+        let got = t.join().unwrap();
+        let sent = windows().sent.iter().filter(|x| x.0 == "s-a1").count();
+        assert_eq!((got, sent), (Err(SAID_NO), 0), "reason: pushed_after_a_no");
+    }
+
     /// No tool of a seat runs without its right to the site, its own list included; and a right
     /// taken back while the owner's window is waited for stops the push.
     #[test]

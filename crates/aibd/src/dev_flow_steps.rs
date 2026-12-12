@@ -1090,6 +1090,14 @@ impl Steps {
                 json!({ "cell": w.key }),
             ));
         }
+        // FLOW 2.4 (afb95 r3 L3): the 問你 before a custom cell is passed by the person's page
+        // only (dev_flow_custom_guard_ok); a seat's ticket there passes nothing
+        let at = w.key.as_deref().and_then(|k| w.cells.iter().position(|c| c.key == k));
+        let guards = at.and_then(|i| aib_store::flow::custom::guarded_at(&w.cells, i));
+        if guards.is_some() && matches!(f.filer, Filer::Seat(_)) {
+            let r = crate::dev_flow_custom::guard_owner_only();
+            return Err(answer(r.status, r.code, &r.message, json!({ "cell": w.key })));
+        }
         // 2.2 §2: what a review reviews is the cell its task is in
         let review = match w.kind.as_deref() {
             Some(REVIEW_PLAN) => ReviewOf::Plan,

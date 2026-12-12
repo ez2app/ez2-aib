@@ -305,6 +305,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_council::REVIEW,
     crate::dev_flow_council::COMBO_ADD,
     crate::dev_flow_council::SEND_EXTERNAL,
+    crate::dev_flow_custom::CREATE,
+    crate::dev_flow_custom::EDIT,
+    crate::dev_flow_custom::DECLINE,
+    crate::dev_flow_custom::GUARD_OK,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -559,6 +563,12 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "body must be JSON",
                 );
             };
+            // FLOW 2.4.3 (做法 r4 §3; afb95 r3 L1 L2): an act that pushes, spends, goes out or
+            // changes a host, from a seat named on an open task, is let on only as its cell
+            // declares and the person said yes; the gates below still ask their own window
+            if let Some(r) = crate::dev_flow_custom::flow_tool_gate(&st, &key, &body).await {
+                return r;
+            }
             // C18 (LIST-host-seat-outbound-tools r1): before any act below, a host seat
             // reaches its two host acts only (a closed list: an act added later is refused)
             if let Some(r) = crate::host_exec::host_seat_gate(&st, &key, &body).await {
@@ -665,6 +675,21 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::dev_flow_council::seat_act(st, seat, body).await;
+            }
+            // FLOW 2.4 (做法 r4 §1, R24): a seat's token proposes a cell; making, changing and
+            // the yes before a cell are the person's
+            if crate::dev_flow_custom::is_page_act(&body) {
+                return crate::dev_flow_four::page_only().into_response();
+            }
+            if crate::dev_flow_custom::is_seat_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_custom::seat_act(st, seat, body).await;
             }
             // FLOW 6.2 (做法 r2): 小事, 等你's answers and the usage limit are the person's
             let four = crate::dev_flow_four::is_four_act(&body);
@@ -2454,6 +2479,23 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_council::page_act(st, page, body).await;
+        }
+        // FLOW 2.4: the person's cells and the yes before one are the built-in page's (afb95 r3 L3)
+        Some(
+            crate::dev_flow_custom::CREATE
+            | crate::dev_flow_custom::EDIT
+            | crate::dev_flow_custom::DECLINE
+            | crate::dev_flow_custom::GUARD_OK,
+        ) => {
+            let custom_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if custom_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_custom::page_act(st, page, body).await;
         }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):
