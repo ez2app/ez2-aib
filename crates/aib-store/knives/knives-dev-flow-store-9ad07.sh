@@ -32,6 +32,20 @@ python3 -I scripts/knife.py crates/aib-store/src/flow.rs '        self.idle.clos
    '        let _ = (&self.idle, reader::Idle::close);' --expect-fail a_file_closed_after_reads_leaves_no_wal \
    -- cargo test -p aib-store --locked --lib flow::reader::tests::
 
+# ---- 3.3.10 an item's steps and tickets are found by the item ----
+# IXK1 no index of the steps: an item with no step is looked for through them all
+ck 'CREATE INDEX steps_of ON steps (item);' '' \
+   an_items_steps_and_tickets_are_found_by_the_indexes
+# IXK2 nor of the tickets
+ck 'CREATE INDEX tickets_of ON tickets (item, kind);' '' \
+   an_items_steps_and_tickets_are_found_by_the_indexes
+# IXK3 a file from before gets none
+ck '    if from < V_ITEM_INDEXES {' '    if from < V_ITEM_INDEXES && from == 0 {' \
+   a_version_25_file_gets_the_indexes_and_keeps_its_rows
+# IXK4 the first index is kept when the second cannot be made (afb95 r2 L1)
+ck '        tx.execute_batch(ITEM_INDEXES)?;' \
+   '        tx.execute_batch(&ITEM_INDEXES.replace("(item);", "(item); COMMIT; BEGIN IMMEDIATE;"))?;' \
+   an_index_that_fails_leaves_the_file_as_it_was
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off
 ck '    sql.push_str(&reuse_trigger(t.table, t.key));' \
    '    let _ = (reuse_trigger, t.key); // knife: no reuse trigger (both still used: -Dwarnings)' \

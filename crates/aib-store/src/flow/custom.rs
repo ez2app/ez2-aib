@@ -523,11 +523,13 @@ pub(super) fn step_custom_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool
     Ok(true)
 }
 
+/// An item's verdict tickets, the latest first.
+pub(super) const ACCEPTED_SQL: &str =
+    "SELECT body FROM tickets WHERE item = ?1 AND kind = 'verdict' ORDER BY rowid DESC";
+
 /// Whether the person accepted the task (its latest 驗收 verdict, not a 你審 cell's, is `ok`).
 fn accepted_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
-    let mut st = c.prepare(
-        "SELECT body FROM tickets WHERE item = ?1 AND kind = 'verdict' ORDER BY rowid DESC",
-    )?;
+    let mut st = c.prepare(ACCEPTED_SQL)?;
     let bodies = st.query_map(params![item], |r| r.get::<_, String>(0))?;
     for b in bodies {
         let v: Value = serde_json::from_str(&b?).unwrap_or(Value::Null);

@@ -247,6 +247,11 @@
 //! **Version 25, [`V_FOLDERS`]** (FLOW 2.4.5 B 做法 r12a to r12c): `project_folders`, the folder a
 //! project's work is merged into. Only added ([`folders`]); the step after [`V_ROUNDS`].
 //!
+//! **Version 26, [`V_ITEM_INDEXES`]** (FLOW 3.3.10 做法 r2): the indexes `steps_of` and
+//! `tickets_of`, so an item's steps and tickets are found by the item: without them an item with
+//! no step yet was looked for through every step there is. No row and no table changes; the step
+//! after [`V_FOLDERS`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -331,8 +336,12 @@ pub const V_ROUNDS: i64 = 24;
 /// The version that made `project_folders` (FLOW 2.4.5 B), after [`V_ROUNDS`]; named so a later
 /// merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_FOLDERS: i64 = 25;
+/// The version that made the indexes of `steps` and `tickets` by item (FLOW 3.3.10), after
+/// [`V_FOLDERS`]; named so a later merge renumbers it in one place, the steps staying in
+/// [`migrate`]'s order.
+pub const V_ITEM_INDEXES: i64 = 26;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_FOLDERS;
+pub const FLOW_SCHEMA: i64 = V_ITEM_INDEXES;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1373,6 +1382,13 @@ CREATE TABLE project_folders (
     left_claims TEXT NOT NULL
 );
 CREATE INDEX project_folders_of ON project_folders (project);
+";
+
+/// Version [`V_ITEM_INDEXES`] (FLOW 3.3.10): an index ends with the rowid, so the last row of an
+/// item is read off its end.
+const ITEM_INDEXES: &str = "
+CREATE INDEX steps_of ON steps (item);
+CREATE INDEX tickets_of ON tickets (item, kind);
 ";
 
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
@@ -2521,6 +2537,10 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_FOLDERS {
         tx.execute_batch(TABLES_FOLDERS)?;
         triggers_of(tx, V_FOLDERS)?;
+    }
+    // FLOW 3.3.10: its own step, only CREATE INDEX, after 7 to 25
+    if from < V_ITEM_INDEXES {
+        tx.execute_batch(ITEM_INDEXES)?;
     }
     Ok(())
 }
@@ -5894,6 +5914,16 @@ fn number_places(tx: &Transaction<'_>, ids: &[String]) -> rusqlite::Result<()> {
 
 const TICKET_SELECT: &str = "SELECT id, project, item, kind, who, body, at FROM tickets";
 
+/// An item's tickets in the order filed.
+fn tickets_sql() -> String {
+    format!("{TICKET_SELECT} WHERE item = ?1 ORDER BY rowid")
+}
+
+/// An item's latest ticket of a kind.
+fn last_ticket_sql() -> String {
+    format!("{TICKET_SELECT} WHERE item = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1")
+}
+
 fn ticket_from(r: &Row<'_>) -> rusqlite::Result<TicketRow> {
     Ok(TicketRow {
         id: r.get(0)?,
@@ -5918,12 +5948,15 @@ fn ticket_in(c: &Connection, id: &str) -> rusqlite::Result<Option<TicketRow>> {
 /// The item's latest done ticket (the one a review or a verdict is about).
 fn latest_done_in(c: &Connection, item: &str) -> rusqlite::Result<Option<TicketRow>> {
     c.query_row(
-        &format!("{TICKET_SELECT} WHERE item = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1"),
+        &last_ticket_sql(),
         params![item, TicketKind::Done.as_str()],
         ticket_from,
     )
     .optional()
 }
+
+const REVIEWED_SQL: &str =
+    "SELECT id FROM tickets WHERE item = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1";
 
 /// The id of the ticket a review filed now is about: the latest claim (審做法), else the latest
 /// done.
@@ -5932,12 +5965,8 @@ fn reviewed_in(c: &Connection, item: &str, of: ReviewOf) -> rusqlite::Result<Opt
         ReviewOf::Plan => TicketKind::Claim,
         ReviewOf::Done | ReviewOf::SelfCheck => TicketKind::Done,
     };
-    c.query_row(
-        "SELECT id FROM tickets WHERE item = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1",
-        params![item, kind.as_str()],
-        |r| r.get(0),
-    )
-    .optional()
+    c.query_row(REVIEWED_SQL, params![item, kind.as_str()], |r| r.get(0))
+        .optional()
 }
 
 /// An after-merge mark's kinds ([`V_CLEAN_DUE`]).
@@ -6019,6 +6048,16 @@ fn insert_ticket(tx: &Transaction<'_>, t: &TicketRow) -> rusqlite::Result<usize>
 
 const STEP_SELECT: &str = "SELECT id, item, from_cell, to_cell, ruleset, ruleset_version, \
                            ticket, prompt, at FROM steps";
+
+/// An item's steps in the order taken.
+fn steps_sql() -> String {
+    format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid")
+}
+
+/// An item's last `n` steps, the last one first.
+fn last_steps_sql(n: u8) -> String {
+    format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT {n}")
+}
 
 fn step_from(r: &Row<'_>) -> rusqlite::Result<StepRow> {
     Ok(StepRow {
@@ -7923,7 +7962,7 @@ impl FlowDb {
     /// An item's tickets in the order filed.
     pub fn tickets_of(&self, item: &str) -> Result<Vec<TicketRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(&format!("{TICKET_SELECT} WHERE item = ?1 ORDER BY rowid"))?;
+        let mut st = c.prepare(&tickets_sql())?;
         let rows = st.query_map(params![item], ticket_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -7942,7 +7981,7 @@ impl FlowDb {
     /// An item's step moves in the order written.
     pub fn steps_of(&self, item: &str) -> Result<Vec<StepRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(&format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid"))?;
+        let mut st = c.prepare(&steps_sql())?;
         let rows = st.query_map(params![item], step_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -8036,19 +8075,14 @@ impl FlowDb {
     /// The item's last step move, if it has any.
     pub fn last_step(&self, item: &str) -> Result<Option<StepRow>> {
         let c = self.read()?;
-        Ok(c.query_row(
-            &format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT 1"),
-            params![item],
-            step_from,
-        )
-        .optional()?)
+        Ok(c.query_row(&last_steps_sql(1), params![item], step_from)
+            .optional()?)
     }
 
     /// The item's last two step moves, the last one first.
     pub fn last_two_steps(&self, item: &str) -> Result<Vec<StepRow>> {
         let c = self.read()?;
-        let q = format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT 2");
-        let mut st = c.prepare(&q)?;
+        let mut st = c.prepare(&last_steps_sql(2))?;
         let rows = st.query_map(params![item], step_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -10754,6 +10788,15 @@ fn insert_proposal(tx: &Transaction<'_>, r: &ProposalRow) -> rusqlite::Result<us
     )
 }
 
+/// The person's latest verdict on an item, not a 你審 cell's, since its latest done.
+const DONE_SQL: &str = "SELECT CASE WHEN json_valid(body) THEN json_extract(body, '$.verdict') END
+             FROM tickets
+             WHERE item = ?1 AND kind = ?2
+               AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM tickets
+                            WHERE item = ?1 AND kind = ?3)
+               AND CASE WHEN json_valid(body) THEN json_type(body, ?4) END IS NULL
+             ORDER BY rowid DESC LIMIT 1";
+
 /// Whether the person accepted `item`: its last verdict, filed after its latest done ticket,
 /// is 對; or every item under it not put aside is (at least one). A body that is not JSON is
 /// no 對. A verdict that names a `cell` (a 你審 cell's 對 or 不對, FLOW 2.2) is not the 驗收
@@ -10762,13 +10805,7 @@ fn done_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
     let (verdict, done) = (TicketKind::Verdict.as_str(), TicketKind::Done.as_str());
     let said: Option<String> = c
         .query_row(
-            "SELECT CASE WHEN json_valid(body) THEN json_extract(body, '$.verdict') END
-             FROM tickets
-             WHERE item = ?1 AND kind = ?2
-               AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM tickets
-                            WHERE item = ?1 AND kind = ?3)
-               AND CASE WHEN json_valid(body) THEN json_type(body, ?4) END IS NULL
-             ORDER BY rowid DESC LIMIT 1",
+            DONE_SQL,
             params![item, verdict, done, "$.cell"],
             |r| r.get::<_, Option<String>>(0),
         )
@@ -14498,6 +14535,7 @@ mod tests {
             V_NOTES,
             V_ROUNDS,
             V_FOLDERS,
+            V_ITEM_INDEXES,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -14530,6 +14568,7 @@ mod tests {
             "V_NOTES",
             "V_ROUNDS",
             "V_FOLDERS",
+            "V_ITEM_INDEXES",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -16758,7 +16797,133 @@ mod tests {
     const DROP_FOLDERS: &str = "
         DROP TRIGGER IF EXISTS project_folders_no_update;
         DROP TRIGGER IF EXISTS project_folders_no_delete;
-        DROP TRIGGER IF EXISTS project_folders_no_reuse; DROP TABLE IF EXISTS project_folders;";
+        DROP TRIGGER IF EXISTS project_folders_no_reuse; DROP TABLE IF EXISTS project_folders;
+        DROP INDEX IF EXISTS steps_of; DROP INDEX IF EXISTS tickets_of;";
+
+    /// What a file below [`V_ITEM_INDEXES`] does not have (FLOW 3.3.10), alone: a version 25 file
+    /// keeps its `project_folders`.
+    const DROP_ITEM_INDEXES: &str = "DROP INDEX steps_of; DROP INDEX tickets_of;";
+
+    /// A version 25 file at `p`: item i1 with a step and a ticket, and project p1's folder.
+    fn without_indexes(p: &Path) {
+        let db = open_at(p);
+        with_item(&db);
+        let folder = in_folder("f1", "/a");
+        let now = db.folder_moment("p1").expect("read");
+        assert!(db.folder_put(folder, None, &now).expect("put"));
+        drop(db);
+        let c = raw(p);
+        c.execute_batch(
+            "INSERT INTO tickets (id, project, item, kind, who, body, at)
+             VALUES ('t1', 'p1', 'i1', 'claim', 'seat:a', '{}', 'at');
+             INSERT INTO steps (id, item, from_cell, to_cell, ruleset, ruleset_version, prompt, at)
+             VALUES ('s1', 'i1', 'claim', 'code', 'builtin:fast', 1, '', 'at');",
+        )
+        .expect("a step and a ticket");
+        c.execute_batch(DROP_ITEM_INDEXES).expect("no indexes");
+        c.pragma_update(None, "user_version", V_FOLDERS)
+            .expect("back to 25");
+    }
+
+    /// The file's version and which of the two indexes are in it.
+    fn indexes_at(p: &Path) -> (i64, Vec<String>) {
+        let c = raw(p);
+        let v = c.query_row("PRAGMA user_version", [], |r| r.get(0));
+        let sql = "SELECT name FROM sqlite_master WHERE type = 'index'
+                   AND name IN ('steps_of', 'tickets_of') ORDER BY name";
+        let mut st = c.prepare(sql).expect("indexes");
+        let names = st.query_map([], |r| r.get(0)).expect("rows");
+        let names = names.collect::<rusqlite::Result<_>>().expect("names");
+        (v.expect("version"), names)
+    }
+
+    /// The step, the ticket and the folder of [`without_indexes`] are all there, each once.
+    fn all_kept(p: &Path) -> bool {
+        let c = raw(p);
+        ["steps", "tickets", "project_folders"].iter().all(|t| {
+            let n = c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0));
+            n == Ok(1_i64)
+        })
+    }
+
+    // SIX1 (3.3.10) a version 25 file opens at 26 with both indexes, every row kept; opened again
+    // it is the same
+    #[test]
+    fn a_version_25_file_gets_the_indexes_and_keeps_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        without_indexes(&p);
+        assert_eq!(indexes_at(&p), (V_FOLDERS, Vec::new()), "precondition");
+        let both = vec!["steps_of".to_owned(), "tickets_of".to_owned()];
+        for _ in 0..2 {
+            let db = open_at(&p);
+            let step = db.last_step("i1").expect("read").map(|s| s.id);
+            assert_eq!(step.as_deref(), Some("s1"), "reason: step_lost");
+            assert_eq!(db.tickets_of("i1").expect("read").len(), 1);
+            drop(db);
+            let now = indexes_at(&p);
+            assert_eq!(now, (V_ITEM_INDEXES, both.clone()), "reason: no_index");
+            assert!(all_kept(&p), "reason: rows_lost");
+        }
+    }
+
+    // SIX2 (3.3.10) an item's steps and tickets are found by the indexes, never by reading the
+    // table through, in the very words the reads use
+    #[test]
+    fn an_items_steps_and_tickets_are_found_by_the_indexes() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        drop(open_at(&p));
+        let c = raw(&p);
+        let plan = |sql: &str| -> Vec<String> {
+            let mut st = c
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .expect("plan");
+            let given = vec!["x"; st.parameter_count()];
+            let given = rusqlite::params_from_iter(given);
+            let lines = st.query_map(given, |r| r.get(3)).expect("lines");
+            lines.collect::<rusqlite::Result<_>>().expect("text")
+        };
+        let asked = [
+            ("steps_of", steps_sql()),
+            ("steps_of", last_steps_sql(1)),
+            ("steps_of", last_steps_sql(2)),
+            ("tickets_of", tickets_sql()),
+            ("tickets_of", last_ticket_sql()),
+            ("tickets_of", REVIEWED_SQL.to_owned()),
+            ("tickets_of", DONE_SQL.to_owned()),
+            ("tickets_of", custom::ACCEPTED_SQL.to_owned()),
+        ];
+        for (index, sql) in asked {
+            let lines = plan(&sql);
+            let by = lines.iter().any(|l| l.contains(index));
+            assert!(by, "reason: not_by_the_index {sql} {lines:?}");
+            let through = lines.iter().any(|l| l.starts_with("SCAN"));
+            assert!(!through, "reason: read_through {sql} {lines:?}");
+        }
+    }
+
+    // SIX3 (3.3.10, afb95 r2 L1) the second index cannot be made: the file is refused and is as it
+    // was, the first index not in it; with what was in the way gone it opens at 26
+    #[test]
+    fn an_index_that_fails_leaves_the_file_as_it_was() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        without_indexes(&p);
+        raw(&p)
+            .execute_batch("CREATE TABLE tickets_of (x TEXT)")
+            .expect("in the way");
+        let _ = refused_with(&p);
+        assert_eq!(indexes_at(&p), (V_FOLDERS, Vec::new()), "reason: half_done");
+        assert!(all_kept(&p), "reason: rows_lost");
+        raw(&p)
+            .execute_batch("DROP TABLE tickets_of")
+            .expect("out of the way");
+        drop(open_at(&p));
+        let (v, names) = indexes_at(&p);
+        assert_eq!((v, names.len()), (V_ITEM_INDEXES, 2));
+        assert!(all_kept(&p), "reason: rows_lost");
+    }
 
     /// Project p1's folder said to be `folder`, by the row `id`.
     fn in_folder(id: &str, folder: &str) -> folders::FolderRow {
