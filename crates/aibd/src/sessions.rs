@@ -483,6 +483,16 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
             program: name(&real),
         });
     }
+    // 001c4 12-12: agy updates the very file it runs from; a seat runs AIB's own copy of the
+    // measured one, the same bytes, checked below like any other (agy_pin)
+    let real = if crate::agy_wire::is_agy(&real) {
+        crate::agy_pin::program_for_seat(Path::new(&real))
+            .into_os_string()
+            .into_string()
+            .map_err(|_| refuse(allowlist::Refused::Program, argv0))?
+    } else {
+        real
+    };
     // S89-live-2: codex speaks a protocol aibd measured on one version (app-server is marked
     // experimental); another version is refused, saying which, before anything starts
     if crate::codex_wire::is_codex(&real) {

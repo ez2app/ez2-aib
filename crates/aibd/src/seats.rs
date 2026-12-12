@@ -187,6 +187,9 @@ pub fn view_with(
         // ([`crate::usage::Board::seat_models`]); null here, as the three above, and for a
         // seat that has not said (`model` is what it was opened with, an alias maybe)
         "model_seen": serde_json::Value::Null,
+        // filled by the list for an agy seat when the user's own agy is newer than the measured
+        // one seats run ([`crate::agy_pin`]): that version; null here, as the four above
+        "provider_newer": serde_json::Value::Null,
     })
 }
 
@@ -438,6 +441,11 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
         v["repo_copy"] = copy;
         v["start_refused_why"] = why;
         v["model_seen"] = seen;
+        let newer = match v["provider"].as_str() {
+            Some("agy") => serde_json::json!(crate::agy_pin::newer()),
+            _ => serde_json::Value::Null,
+        };
+        v["provider_newer"] = newer;
     }
     // second slice: what each such seat sent back and the step it stands at (sent_trail)
     let private = st.sessions.private_dir().to_path_buf();

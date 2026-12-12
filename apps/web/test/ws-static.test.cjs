@@ -5496,7 +5496,11 @@ lateChecks.push((async () => {
   ok(ws.includes("'<span class=\"spnosig\">⚠️ 只認安裝位置(這個平台沒有簽章可核)</span>'") && fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('.spnosig{color:var(--gold);font-weight:700;font-size:inherit}') && ws.includes("`<li>${w.replaces ? `🔁 換掉 ${esc(spName(w.name))}") && ws.includes("(w.replaces ? '換掉 ' + spName(w.name) + '(' + w.replaces"), 'reason: sp_would_replaces_not_drawn');
   ok(ws.includes(".filter((w) => !w.signer).map((w) => ['⚠️ ' + spName(w.name), '這一筆沒有簽章可核,只認安裝位置', true])"), 'reason: sp_nosig_not_on_confirm_card');
   { const i = ws.indexOf('  function seatWin(s) {'), body = ws.slice(i, ws.indexOf('\n  }\n', i));
-    ok(body.includes("const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class=\"srw\" role=\"note\">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : '';") && body.includes("${seatModeTag(s.mode)}${rw}${repoTag(s)}"), 'reason: seat_start_refused_why_not_shown'); }
+    ok(body.includes("const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class=\"srw\" role=\"note\">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : '';") && body.includes("${seatModeTag(s.mode)}${rw}${repoTag(s)}"), 'reason: seat_start_refused_why_not_shown');
+    // 001c4 12-12:agy 席跑固定的一份;GET /seats 的 provider_newer 有值才寫「有新版」,只收三段數字,別家不寫
+    const l = body.split('\n').find((x) => x.includes('const nv = ')) || '', nb = { esc: (x) => String(x) }; vm.createContext(nb); vm.runInContext('this.f = (s) => {' + l + '\nreturn nv; };', nb);
+    ok(nb.f({ provider: 'agy', provider_newer: '1.5.31' }).includes('>有新版 1.5.31,AIB 量過後可升級</span>') && [{ provider: 'agy' }, { provider: 'agy', provider_newer: null }, { provider: 'agy', provider_newer: '1.5.31<b>' }, { provider: 'grok', provider_newer: '1.5.31' }].every((s) => nb.f(s) === ''), 'reason: provider_newer_note');
+    ok(body.includes('${repoTag(s)}${nv}'), 'reason: provider_newer_not_shown'); }
 }
 
 // Andy 11-29 05:39「只改這個 左欄2個字」+ 05:41「這裡依照你的建議改成 模組」:左欄抬頭 = 功能(四語沿用原 func 譯字);欄裡那一塊抬頭 func = 模組;其他字不動
