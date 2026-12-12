@@ -34,7 +34,7 @@
 //! `mcp list --json` an empty list, and every start appends to `fake-copilot-env.log` in the
 //! current folder one JSON line: its args, the `COPILOT_HOME` it was given (and the pin's two names) and the names in that
 //! folder (a test sees which home each probe and turn ran with). A turn is answered as
-//! [`brand_turn`] says. Called as `agy` it acts like agy 1.5.19 the same way; called as `grok`
+//! [`brand_turn`] says. Called as `agy` it acts like agy 1.5.29 the same way; called as `grok`
 //! it is a grok aibd did not measure, or 1.0.70 in a folder that has `fake-grok-measured`.
 //!
 //! Never shipped: the release copies only `aibd` (aibd-release.yml).
@@ -281,7 +281,7 @@ fn brand_turn(args: &[String], text: &str) {
 fn agy(args: &[String]) {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
-        ["--version"] => println!("1.5.19"),
+        ["--version"] => println!("{}", aib_seatopen::AGY_MEASURED),
         ["mcp", "list"] => println!("No MCP servers configured."),
         ["plugin", "list", "--json"] => println!("[]"),
         _turn => {

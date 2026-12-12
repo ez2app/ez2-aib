@@ -5125,7 +5125,7 @@ mod tests {
     fn a_gate_refusal_says_why_in_a_fixed_word() {
         let said = |m: &str| session_refused(&ApiError::new(ErrorCode::ProgramNotAllowed, m));
         let v = said(
-            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)",
+            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.29 only) (agy_version)",
         );
         assert_eq!(v["why"], "agy_version", "reason: why_not_said {v}");
         assert_eq!(v["code"], "program_not_allowed");

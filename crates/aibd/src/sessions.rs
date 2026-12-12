@@ -622,7 +622,7 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
 }
 
 /// The agy seat's gate, at its start and again before every turn (agy starts anew each turn
-/// and reads its set-up again): `agy --version` is 1.5.19, the words pass
+/// and reads its set-up again): `agy --version` is [`aib_seatopen::AGY_MEASURED`], the words pass
 /// [`aib_seatopen::agy_safe_refusal`], no `hooks.json` agy would run, `agy mcp list` lists
 /// none and `agy plugin list --json` has none on (each read with `env` in `cwd`, cut after
 /// [`MCP_LIST_WAIT`]).
@@ -643,7 +643,8 @@ fn agy_gate(
             .take(60)
             .collect();
         return Err(format!(
-            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"
+            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs {} only) (agy_version)",
+            aib_seatopen::AGY_MEASURED
         ));
     }
     if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {

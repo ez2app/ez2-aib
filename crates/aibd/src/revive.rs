@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(said("(codex_version) in front only"), "start_failed");
         // Andy 11-29 (n=60): the other brands' gates are named too, as the gate writes them
         assert_eq!(
-            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"),
+            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.29 only) (agy_version)"),
             "agy_version",
             "reason: agy_version_not_named"
         );

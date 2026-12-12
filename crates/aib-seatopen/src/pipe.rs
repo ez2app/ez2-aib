@@ -107,13 +107,17 @@ pub const GROK_SAFE_FORBIDDEN: &[&str] = &[
     "--cwd",
 ];
 
-/// The agy versions whose words were measured (08de5 11-28, DESIGN-agy-wire-08de5-1128):
-/// `agy --version` prints `1.5.19` alone on its line.
+/// The one agy version aibd starts: its words and the settings below were measured on it
+/// (001c4 12-12, MEASURE-agy-1529-001c4-1212; 1.5.19 before it, 08de5 11-28,
+/// DESIGN-agy-wire-08de5-1128). A newer one is refused until it is measured the same way.
+pub const AGY_MEASURED: &str = "1.5.29";
+
+/// Is `out` (what `agy --version` printed: the number alone on its line) [`AGY_MEASURED`]?
 pub fn agy_version_ok(out: &str) -> bool {
-    out.lines().any(|l| l.trim() == "1.5.19")
+    out.lines().any(|l| l.trim() == AGY_MEASURED)
 }
 
-/// What an agy safe seat must be started with, each exactly once (agy 1.5.19): the prompt
+/// What an agy safe seat must be started with, each exactly once (agy 1.5.29): the prompt
 /// read from stdin as stream-json, the output as stream-json, no slash command or skill
 /// expanded from a prompt. `--print=` (empty) and `--settings=` [`AGY_SAFE_SETTINGS`] are
 /// checked by [`agy_safe_refusal`] itself.
@@ -129,7 +133,11 @@ pub const AGY_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
 /// `--mode=plan` too); with it `write_file`, `run_command`, `read_file` and a subagent's tools
 /// all come back `ERROR` "matches user-configured deny rule", even over a user settings.json of
 /// `always-proceed` + allow everything, and `init` says `permission_mode` `strict`. Left on:
-/// `search_web` (Google's search, nothing on this machine).
+/// `search_web` (Google's search, nothing on this machine). Measured again 001c4 12-12 on
+/// 1.5.29: the same, and the two tools that came in between are stopped by the same rules:
+/// `edit_file` by `write_file`, `run_workflow` by `read_file` (a script's file) and
+/// `unsandboxed` (a script given inline). Also left on, and not tried there: `schedule`,
+/// `manage_task`, `swarm`.
 pub const AGY_SAFE_SETTINGS: &str = r#"{"toolPermission":"strict","agentMode":"","permissions":{"allow":[],"ask":[],"deny":["read_file(*)","write_file(*)","command(*)","read_url(*)","execute_url(*)","mcp(*)","unsandboxed(*)"]}}"#;
 
 /// Words that would give an agy safe seat tools that run without asking, another folder,
@@ -1172,7 +1180,7 @@ mod tests {
             ]
         );
         assert_eq!(agy_safe_refusal(&a), None);
-        // the deny list is every local action agy 1.5.19 names, and nothing is allowed
+        // the deny list is every local action agy 1.5.29 names, and nothing is allowed
         for action in [
             "read_file",
             "write_file",
@@ -1252,9 +1260,12 @@ mod tests {
             })
             .collect();
         assert!(agy_safe_refusal(&text_out).is_some());
-        assert!(agy_version_ok("1.5.19\n"));
-        assert!(!agy_version_ok("1.5.20"));
-        assert!(!agy_version_ok("agy 1.5.19"));
+        // the measured version only: not the one before it, not a later one
+        assert_eq!(AGY_MEASURED, "1.5.29");
+        assert!(agy_version_ok("1.5.29\n"));
+        for other in ["1.5.19\n", "1.5.28", "1.5.30", "1.5.290", "agy 1.5.29", ""] {
+            assert!(!agy_version_ok(other), "{other}");
+        }
     }
 
     #[test]
