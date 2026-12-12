@@ -112,6 +112,21 @@ pub const REVIEW_PERSON: &str = "review_person";
 /// `dev_flow_accept`'s `cell` for the small item's own 驗收 (18992 L3); else the key of the
 /// 你審 cell its task waits in.
 pub const MINOR_ACCEPT: &str = "minor_accept";
+/// Whether this build knows what a cell of `kind` is for.
+pub(crate) fn known_kind(kind: &str) -> bool {
+    let ours = [
+        CLAIM,
+        PLAN,
+        CODE,
+        HAND_IN,
+        REVIEW_PLAN,
+        REVIEW_SELF,
+        REVIEW,
+        REVIEW_PERSON,
+        LOOKBACK,
+    ];
+    ours.contains(&kind) || rb::is_own(kind)
+}
 /// The kinds a task waits in: another seat or the person reviews it, or the person says whether
 /// its own cell may begin (2.4.4: 守門算「等」).
 const WAIT_KINDS: [&str; 4] = [REVIEW_PLAN, REVIEW, REVIEW_PERSON, KIND_ASK];
@@ -3028,6 +3043,28 @@ pub fn in_own_handed(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Res
 fn unit_in(snap: &Snapshot, minor: &str) -> Vec<String> {
     let all = rb::counted_tasks(snap).into_iter();
     all.filter(|(_, m)| m == minor).map(|(t, _)| t).collect()
+}
+
+/// Whether the small item of `item`, in a rulebook with no 審成果, is all in 回頭看: nobody is called
+/// to review it and 合回 is never lit, so its 驗收 does not wait for that (aeb5c on b21db0038 M1).
+pub(crate) fn walked_unreviewed(
+    db: &FlowDb,
+    snap: &Snapshot,
+    item: &str,
+) -> aib_store::Result<bool> {
+    if spot_of(db, snap, item)?.reviewed {
+        return Ok(false);
+    }
+    let tasks = rb::counted_tasks(snap);
+    let Some((_, minor)) = tasks.iter().find(|(t, _)| t == item) else {
+        return Ok(false);
+    };
+    for t in unit_in(snap, minor) {
+        if spot_of(db, snap, &t)?.kind.as_deref() != Some(LOOKBACK) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Every other task of the small item is past its own part ([`UNIT_HANDED`]).

@@ -114,7 +114,7 @@
   function drawWaits() {
     const box = $('dfWaitList'), g = S.waits;
     box.textContent = '';
-    const open = g ? arr(g.waits).filter((w) => w.open) : [];
+    const open = g ? arr(g.waits).filter((w) => w.open && Object.prototype.hasOwnProperty.call(ANSWERS, w.kind)) : []; // 不認得的種類外框會列
     for (const w of open) {
       const li = el('li', 'dfrow');
       li.appendChild(el('span', 'dfnm', waitWords(w)));

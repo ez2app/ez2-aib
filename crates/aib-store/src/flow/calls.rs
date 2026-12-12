@@ -416,6 +416,21 @@ impl FlowDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// The items `seat` is named on now in any role, in every project, in the order named; one it
+    /// both writes and reviews twice.
+    pub fn items_named(&self, seat: &str) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT r.item FROM item_roles r
+             WHERE r.seat = ?1 AND r.active = 1
+               AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
+                              WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+             ORDER BY r.rowid",
+        )?;
+        let rows = st.query_map(params![seat], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The items `seat` is named for now as `role`, in every project, in the order named.
     pub fn items_of_seat(&self, seat: &str, role: Role) -> Result<Vec<String>> {
         let c = self.read()?;

@@ -779,9 +779,7 @@
       for (let p = byId[id], n = 0; p && n < 6; p = byId[p.parent || ''], n++) SIDE.open[p.id] = true;
       SIDE.fold = false; SIDE.tab = 'running'; ADD.at = id; ADD.note = '';
       sideKeep(); drawSide();
-      const row = Array.from($('dfSideRows').children).find((x) => x.getAttribute('data-item') === id);
-      if (row) row.scrollIntoView({ block: 'center' });
-      return;
+      return; // 捲到哪、焦點放哪:外框做(dev-flow-shell.js 的 land)
     }
     const it = items().find((i) => i.id === id);
     if (!it) return;
@@ -789,8 +787,6 @@
     if (what === 'accept') { ui.accept = id; accOpen(it); } else if (!TEAM.running) ui.team = id;
     drawTree();
     document.dispatchEvent(new CustomEvent('dfw:at', { detail: { at: 'dev', fold: 'wait' } }));
-    $('dfHere').scrollIntoView({ block: 'nearest' });
-    const b = $('dfHere').querySelector('button'); if (b) b.focus({ preventScroll: true });
   }
 
   function addItem(ev) {

@@ -8975,6 +8975,8 @@ const shortcutChecks = (async () => {
   ok(!/setInterval|setTimeout|EventSource|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_READ = ['dev_flow.wait.made', 'dev_flow.wait.answered', 'dev_flow.rollback.started', 'dev_flow.rollback.ended', 'dev_flow.step.moved'];") && js.includes("document.addEventListener('dfw:event', (ev) => {"), 'reason: four_polls');
   ok(js.includes("send({ type: 'dev_flow_waiting_answer', wait: w.id, answer: a, content_sha256: w.content_sha256 })"), 'reason: four_answer_without_words_sha');
   ok(js.includes("Object.assign(body, { dry_run: false, list_sha256: L.sha, b: L.got.b, h: L.got.h, c: L.got.c });") && js.includes("const again = Object.assign({}, w.body, { ticket: w.ticket });") && js.includes("S.pending = { sig: JSON.stringify(again), key: w.key };"), 'reason: four_rollback_without_window');
+  ok(js.includes('(w) => w.open && Object.prototype.hasOwnProperty.call(ANSWERS, w.kind)'), 'reason: four_a_row_with_no_words'); // 不認得的種類:外框列一次就好
+  ok(/\.dfsr \.dfqbox \.dfat,\.dfqbox \.dfst\{white-space:normal/.test(css), 'reason: four_agree_box_over_the_list'); // aeb5c aff480e60 M1
   ok(js.includes("if (!test.trim()) { say(W.small_need_test); return; }"), 'reason: four_small_without_tests');
   ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: four_idem_key_reuse_wrong');
   const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
@@ -9447,6 +9449,7 @@ const shortcutChecks = (async () => {
   ok(new Set(ids).size === ids.length, 'reason: shell_one_id_twice ' + ids.filter((x, i) => ids.indexOf(x) !== i).join());
   // 真的頁面檔變成一棵樹:只有這裡要用的那幾樣
   const VOID = ['meta', 'link', 'input', 'br'];
+  let focusNow = null;
   const mkNode = (tag) => {
     const o = { tagName: String(tag).toUpperCase(), attrs: {}, childNodes: [], parentNode: null, hidden: false, className: '', on: {}, _t: '', focused: 0, seen: 0 };
     o.dataset = new Proxy(o.attrs, { get: (a, k) => a['data-' + String(k)], set: (a, k, v) => { a['data-' + String(k)] = String(v); return true; } });
@@ -9456,7 +9459,7 @@ const shortcutChecks = (async () => {
     o.setAttribute = function (k, v) { this.attrs[k] = String(v); }; o.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; }; o.removeAttribute = function (k) { delete this.attrs[k]; };
     o.addEventListener = function (t, f) { this.on[t] = f; }; o.click = function () { this.on.click({ preventDefault() {} }); };
     Object.assign(o, { offsetWidth: 20, offsetHeight: 12, offsetTop: 0, clientWidth: 600, clientHeight: 30 }); Object.defineProperty(o, 'offsetLeft', { get() { return 100 * this.parentNode.childNodes.indexOf(this); } });
-    o.focus = function () { this.focused++; }; o.scrollIntoView = function () { this.seen++; };
+    o.focus = function () { this.focused++; focusNow = this; }; o.contains = function (x) { return x === this || this.childNodes.some((c) => c.contains(x)); }; o.scrollIntoView = function () { this.seen++; };
     const is = (x, q) => q.split(',').some((p) => { const t = p.trim(); return t[0] === '.' ? x.className.split(' ').includes(t.slice(1)) : t[0] === '[' ? t.slice(1, -1) in x.attrs : x.tagName === t.toUpperCase(); });
     o.querySelectorAll = function (q) { const out = []; const walk = (x) => { for (const c of x.childNodes) { if (is(c, q)) out.push(c); walk(c); } }; walk(this); return out; };
     o.querySelector = function (q) { return this.querySelectorAll(q)[0] || null; };
@@ -9494,8 +9497,9 @@ const shortcutChecks = (async () => {
   ok(terms.length === Object.keys(W).length && terms.every((t) => langs.every((l) => L[l][t.key.slice(17)] === t[l])), 'reason: shell_glossary_differs');
   const doc2 = read('crates/aibd/docs/dev-flow-api.md'), table = doc2.slice(doc2.indexOf('| kind | the person is to |'), doc2.indexOf('### `GET /api/v1/dev-flow/board`'));
   const kinds = (table.match(/^\| (`[^|]+) \|/gm) || []).flatMap((l) => l.match(/`(\w+)`/g).map((k) => k.slice(1, -1)));
-  const AT_STATION = ['draft', 'summary', 'custom_proposal'];
-  const lost = kinds.filter((k) => !AT_STATION.includes(k) && !bx.OWN_ROW.includes(k) && !(k in bx.GO && 'k_' + k in W));
+  const AT_STATION = ['draft', 'summary', 'custom_proposal'], LATER = 'of_a_later_aib'; // 這一版不認得的:說得出來,沒有地方可去
+  ok(kinds.includes(LATER) && W['k_' + LATER] && !(LATER in bx.GO), 'reason: shell_sends_to_what_it_does_not_know');
+  const lost = kinds.filter((k) => k !== LATER && !AT_STATION.includes(k) && !bx.OWN_ROW.includes(k) && !(k in bx.GO && 'k_' + k in W));
   ok(kinds.length > 20 && !lost.length && Object.keys(bx.GO).every((k) => kinds.includes(k)), 'reason: shell_kind_with_no_way ' + lost.join());
   // 跑真的程式
   const tick = async () => { for (let i = 0; i < 8; i++) await new Promise((res) => setImmediate(res)); };
@@ -9506,6 +9510,7 @@ const shortcutChecks = (async () => {
     c.CustomEvent = class { constructor(type, o) { this.type = type; Object.assign(this, o); } };
     c.MutationObserver = class { constructor(f) { c.changed = f; } observe() {} };
     c.document = { hidden: false, getElementById: (id) => byId[id] || null, createElement: mkNode, querySelectorAll: (q) => root.querySelectorAll(q), querySelector: (q) => root.querySelector(q), addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); }, dispatchEvent: (e) => { c.told.push(e); for (const f of c.L[e.type] || []) f(e); } };
+    Object.defineProperty(c.document, 'activeElement', { get: () => focusNow });
     c.localStorage = { getItem: (k) => (k === 'aib.ws.lang' ? 'zh-TW' : k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } };
     c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: 'zh-TW' };
     c.setTimeout = (f) => { c.timers.push(f); return c.timers.length; }; c.clearTimeout = (i) => { if (i) c.timers[i - 1] = null; };
@@ -9535,10 +9540,12 @@ const shortcutChecks = (async () => {
     const here = c.told.find((e) => e.type === 'dfw:here');
     ok(here && here.detail.item === 'i1' && here.detail.what === 'accept', 'reason: shell_leads_nowhere');
     // 這一版不認得的題目沒有項目:照樣列出來,不給按了沒反應的鈕
-    c.say.waiting = [w('answer', null, 'dfy_9')]; c.say.n = { dev: 1 };
+    ok(c.head('wait').querySelector('.dffs').textContent === '2', 'reason: shell_says_waiting_twice ' + c.head('wait').textContent);
+    c.say.waiting = [w('of_a_later_aib', null, 'dfy_9'), w('of_a_later_aib', 'i1')]; c.say.n = { dev: 2 };
     c.fire('dfw:open', { id: 'dfp_1' }); await tick();
     const q = c.$('dfShWaits').childNodes;
-    ok(q.length === 1 && q[0].textContent.includes(W.k_answer) && !q[0].querySelector('button'), 'reason: shell_button_that_does_nothing');
+    ok(q.length === 2 && q.every((x) => x.textContent.includes(W.k_of_a_later_aib) && !x.querySelector('button')), 'reason: shell_button_that_does_nothing');
+    c.say.waiting.pop(); c.say.n = { dev: 1 }; c.fire('dfw:did'); await c.run();
     // 真人收起來:同樣的事再讀到不彈開;有新的才開;做完又來一次算新的
     c.head('wait').click(); ok(!c.open('wait'), 'reason: shell_fold_dead');
     c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); c.fire('dfw:event', 'data: {"type":"dev_flow.wait.made"}');
@@ -9557,6 +9564,25 @@ const shortcutChecks = (async () => {
     ok(seen() === false, 'reason: shell_folded_rows_read');
     c.$('dfShWaits').childNodes[1].querySelector('button').click();
     ok(c.shown() === 'dev' && c.open('prog') && seen() === true && c.$('dfProgRows').seen === 1, 'reason: shell_merge_not_led');
+    // aeb5c aff480e60 L1、L2:帶到的那一塊讀完會整塊重畫,重畫後焦點和位置再放一次;真人一動手就不再放
+    const l = mk({}); l.say.waiting = [w('accept', 'i1'), w('merge_not_here', 'i2'), w('agree', 'i3')]; l.say.n = { dev: 3 };
+    l.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    const knobs = (i) => l.$('dfShWaits').childNodes[i].childNodes.filter((x) => x.tagName === 'BUTTON'), here2 = l.$('dfHere');
+    const redraw = (box, cls) => { box.childNodes = []; const made = cls.map(([tag, c2, off]) => { const x = mkNode(tag); x.className = c2; x.disabled = off; return box.appendChild(x); }); l.changed(); return made; };
+    here2.hidden = true; knobs(0)[0].click(); ok(here2.seen === 0, 'reason: shell_lands_on_what_is_not_there');
+    here2.hidden = false; const one = redraw(here2, [['button', 'k', false], ['input', '', true], ['input', '', false]]);
+    ok(one[2].focused === 1 && !one[0].focused && here2.seen === 1, 'reason: shell_focus_not_on_what_is_done_there');
+    l.changed(); ok(one[2].focused === 1 && here2.seen === 1, 'reason: shell_takes_the_focus_again');
+    const two = redraw(here2, [['button', 'k', false], ['input', '', false]]); ok(two[1].focused === 1 && here2.seen === 2, 'reason: shell_focus_lost_when_drawn_again');
+    l.fire('keydown', {}); const three = redraw(here2, [['input', '', false]]); ok(!three[0].focused && here2.seen === 2, 'reason: shell_pulls_the_person_back');
+    ok(knobs(1).map((x) => x.textContent).join() === [W.go, W.st_split].join(), 'reason: shell_need_not_taken_off_from_here');
+    knobs(1)[1].click(); ok(l.shown() === 'split', 'reason: shell_need_not_taken_off_from_here');
+    const side = l.$('dfSideRows'), r3 = side.appendChild(mkNode('li')), q3 = mkNode('div'), yes = mkNode('button'); r3.attrs['data-item'] = 'i3'; q3.className = 'dfq'; yes.className = 'k g';
+    const other = mkNode('button'); other.className = 'k g'; r3.appendChild(other); r3.appendChild(q3); q3.appendChild(yes);
+    knobs(2)[0].click(); ok(yes.focused === 1 && !other.focused && r3.seen === 1, 'reason: shell_agree_not_focused');
+    // 沒選過語言:和同一頁的別支一樣,看瀏覽器的第一種;都不是四語就用繁中
+    const langOf = (src) => (src.match(/\n  const lang = [^\n]+/) || [''])[0];
+    ok(langOf(js).length > 50 && langOf(js) === langOf(read('apps/web/dist/dev-flow-four.js')), 'reason: shell_another_language_than_the_page');
     // 打開過的段重新整理還開著;站裡沒有東西時說一聲
     const d = mk(store); d.say.waiting = []; d.say.at = 'draft'; d.fire('dfw:open', { id: 'dfp_1' }); await tick();
     ok(d.open('prog') && !d.open('wait') && d.shown() === 'draft', 'reason: shell_forgets_what_was_open');

@@ -11059,6 +11059,17 @@ impl FlowDb {
         Ok(done_in(&c, item)?)
     }
 
+    /// When the first step of any item of `project` was taken; none: no step yet.
+    pub fn first_step_at(&self, project: &str) -> Result<Option<String>> {
+        let c = self.read()?;
+        let at: Option<String> = c.query_row(
+            "SELECT MIN(s.at) FROM steps s JOIN items i ON i.id = s.item WHERE i.project = ?1",
+            params![project],
+            |r| r.get(0),
+        )?;
+        Ok(at)
+    }
+
     /// When a step of any item of `project` last moved; none: no step yet (3.3.6 最後更新).
     pub fn last_step_at(&self, project: &str) -> Result<Option<String>> {
         let c = self.read()?;
@@ -17410,6 +17421,8 @@ mod tests {
         role(&db, "r1", Role::Write, "seat_a", true);
         let of = |seat: &str, r: Role| db.items_of_seat(seat, r).expect("items");
         assert_eq!(of("seat_a", Role::Write), ["i1"]);
+        let named = || db.items_named("seat_a").expect("items");
+        assert_eq!(named(), ["i1"]);
         assert!(of("seat_a", Role::Review).is_empty());
         assert!(of("seat_b", Role::Write).is_empty());
         role(&db, "r2", Role::Write, "seat_a", false);
@@ -17417,6 +17430,7 @@ mod tests {
             of("seat_a", Role::Write).is_empty(),
             "reason: an_item_taken_off_is_still_its"
         );
+        assert!(named().is_empty(), "reason: still_named_in_no_role");
     }
 
     // DNW-S7 (§2; 18992 r4b L1) 要先有 goes round among the tasks: through what is above them too

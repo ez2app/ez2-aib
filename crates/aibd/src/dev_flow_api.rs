@@ -2403,7 +2403,8 @@ fn back_of(db: &FlowDb, b: &SendBackRow) -> (String, String) {
 /// cell the task is in now: the 409 `not_waiting_on_this`, with what the small item waits on.
 /// 2.4.4 (aeb5c r1 L1): a task handed in and in the person's own cell, or at its 問你, holds the
 /// 驗收 too; `back` (不對) on that very task is let through: it sends the work back from there.
-/// A task put aside holds nothing ([`rb::counted_tasks`]).
+/// A task put aside holds nothing ([`rb::counted_tasks`]). One in a cell of a kind this build does
+/// not know holds the 驗收 too (afb95 on b21db0038 L1): what it waits on is not known here.
 fn not_waiting(
     db: &FlowDb,
     item: &ItemRow,
@@ -2423,7 +2424,8 @@ fn not_waiting(
             };
             let review_out = kind == REVIEW && db.called_at(&step)?;
             let own = crate::dev_flow_steps::in_own_handed(db, &snap, &t)?;
-            if kind == REVIEW_PERSON || review_out || (own && !(back && t == item.id)) {
+            let held = kind == REVIEW_PERSON || !crate::dev_flow_steps::known_kind(&kind);
+            if held || review_out || (own && !(back && t == item.id)) {
                 waits.push(json!({ "item": t, "cell": key }));
             }
         }

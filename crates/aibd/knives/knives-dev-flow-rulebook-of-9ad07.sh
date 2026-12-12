@@ -229,8 +229,8 @@ kd '        if w.kind.as_deref() == Some(REVIEW_PERSON) && matches!(f.filer, Fil
    '        if w.kind.as_deref() == Some(REVIEW_PERSON) && matches!(f.filer, Filer::Seat(_)) && false {' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO48 (18992 L3) the 驗收 passes while a task waits in 你審
-ka '            if kind == REVIEW_PERSON || review_out || (own && !(back && t == item.id)) {' \
-   '            if ((kind == REVIEW_PERSON || review_out) && false) || (own && !(back && t == item.id)) {' \
+ka '            if held || review_out || (own && !(back && t == item.id)) {' \
+   '            if ((held || review_out) && false) || (own && !(back && t == item.id)) {' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO49 (18992 L3) the person's 對 on 你審 leaves the task there
 ka '            passed_on(steps, &item.id, c);' \

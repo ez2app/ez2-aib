@@ -8,11 +8,11 @@
 //! |---|---|
 //! | `accept`, `guard` | the step a running item stands at |
 //! | `agree` | a proposal estimated and not taken |
-//! | [`aib_store::flow::WAIT_KINDS`] | a row of `waits`, open; of a kind not among them `answer` |
+//! | [`aib_store::flow::WAIT_KINDS`] | a row of `waits`, open; of another kind `of_a_later_aib` |
 //! | [`Why`]'s words | [`Project::for_person`], the judgement the seats are called by |
 //! | `space` | an item's last resource mark, of the cell it is in, once the person alone looks |
 //! | `custom_proposal` | a cell proposed by a seat: in the one project [`home`] says |
-//! | `draft` | the last one not confirmed, no step taken after it was made |
+//! | `draft` | the last one not confirmed, made after the first step or with none taken |
 //! | `summary` | the last one not begun with, no step taken at all |
 //!
 //! **No folder and no git is read**: which folder a seat's copy came off is what aibd wrote when it
@@ -27,11 +27,13 @@ use crate::dev_flow_folder::Not;
 use crate::dev_flow_now::{Project, Why};
 use crate::dev_flow_rulebook::names_cell;
 use crate::dev_flow_steps::CLAIM;
-use aib_store::flow::{FlowDb, ItemRow, ProjectRow, Role, Snapshot, TicketKind, TicketRow};
+use aib_store::flow::layers::Layers;
+use aib_store::flow::{FlowDb, ItemRow, ProjectRow, Snapshot, TicketKind, TicketRow};
 use aib_store::flow::{ProposalRow, StepRow, MARK_ASKED};
 use aib_store::{Store, StoreError};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(crate) const ACCEPT: &str = "accept";
@@ -122,6 +124,8 @@ pub(crate) struct Reads<'a> {
     pub(crate) store: &'a Store,
     snap: Snapshot,
     copies: RefCell<HashMap<String, Result<String, Not>>>,
+    /// [`home`] of each seat asked for.
+    homes: RefCell<HashMap<String, Option<String>>>,
 }
 
 impl<'a> Reads<'a> {
@@ -131,6 +135,7 @@ impl<'a> Reads<'a> {
             store,
             snap: db.snapshot()?,
             copies: RefCell::default(),
+            homes: RefCell::default(),
         })
     }
 
@@ -168,7 +173,7 @@ pub(crate) fn of_project(
         if awaits_yes(db, &step).map_err(unread(GUARD))? {
             out.push(one(GUARD, AT_DEV, &item.id, Some(step.at.clone())));
         }
-        if awaits_acceptance(db, item, &step).map_err(unread(ACCEPT))? {
+        if awaits_acceptance(r, item, &step).map_err(unread(ACCEPT))? {
             out.push(one(ACCEPT, AT_DEV, &item.id, Some(step.at)));
         }
     }
@@ -189,7 +194,7 @@ pub(crate) fn of_project(
         let mut kinds = aib_store::flow::WAIT_KINDS.into_iter();
         let kind = kinds.find(|k| *k == w.kind);
         out.push(Waiting {
-            kind: kind.unwrap_or(Why::Answer.as_str()),
+            kind: kind.unwrap_or(Why::Later.as_str()),
             station: AT_DEV,
             item: w.item,
             id: Some(w.id),
@@ -229,18 +234,47 @@ pub(crate) fn of_project(
 }
 
 /// The item a seat's proposal is listed with, so that it waits in one project alone: of those it
-/// is named on, done or not, the one that moved last; none moved, the one it was named on last.
+/// is named on in the projects' trees as they are now, one still running before one accepted, one
+/// put aside last of all (18992 on b21db0038 L1); of these the one that moved last, with none
+/// moved the one it was named on last.
 fn home(r: &Reads<'_>, seat: &str) -> aib_store::Result<Option<String>> {
-    let mut named = Vec::new();
-    for role in Role::ALL {
-        named.extend(r.db.items_of_seat(seat, role)?);
+    if let Some(of) = r.homes.borrow().get(seat) {
+        return Ok(of.clone());
     }
-    let moved = |id: &String| r.snap.moves.iter().rposition(|m| m.item == *id);
-    Ok(named.into_iter().max_by_key(moved))
+    let named = r.db.items_named(seat)?;
+    let mut trees = HashMap::new();
+    let mut best = None;
+    for (n, id) in named.iter().enumerate() {
+        let Some(of) = r.snap.items.iter().find(|i| i.id == *id) else {
+            continue;
+        };
+        let t = match trees.entry(of.project.clone()) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => e.insert(r.db.tree(&of.project)?),
+        };
+        let Some(t) = t else { continue };
+        // of an older breakdown: in no project's list
+        let Some(i) = t.items.iter().find(|i| i.id == *id) else {
+            continue;
+        };
+        let going = if Layers::of(&t.items, &t.broken).out(i, &r.snap.aside) {
+            0
+        } else if r.db.done(id)? {
+            1
+        } else {
+            2
+        };
+        let moved = r.snap.moves.iter().rposition(|m| m.item == *id);
+        best = best.max(Some((going, moved, n)));
+    }
+    let home = best.and_then(|(_, _, n)| named.get(n).cloned());
+    let mut kept = r.homes.borrow_mut();
+    kept.insert(seat.to_owned(), home.clone());
+    Ok(home)
 }
 
-/// The last draft while it is not confirmed and no step was taken after it, and the last summary
-/// while nobody began with it and no work is begun.
+/// The last draft while it is not confirmed, unless the work was begun without it, and the last
+/// summary while nobody began with it and no work is begun.
 fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> {
     let mut out = Vec::new();
     let mut add = |kind, station, id, since| {
@@ -253,8 +287,9 @@ fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> 
         });
     };
     let last = db.drafts(&p.id).map_err(unread(DRAFT))?.pop();
-    let moved = db.last_step_at(&p.id).map_err(unread(DRAFT))?;
-    let passed = |at: &str| moved.as_deref().is_some_and(|m| m > at);
+    // the first step, not the last: one made since the work began is not yet seen (aeb5c L1)
+    let begun = db.first_step_at(&p.id).map_err(unread(DRAFT))?;
+    let passed = |at: &str| begun.as_deref().is_some_and(|b| b > at);
     if let Some(d) = last.filter(|d| d.lock.is_none() && !passed(&d.made_at)) {
         add(DRAFT, AT_DRAFT, d.id, d.made_at);
     }
@@ -263,7 +298,7 @@ fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> 
     };
     if let Some(s) = v.summaries.pop() {
         // work begun without the press is begun all the same
-        if moved.is_none() && v.goes.iter().all(|g| g.summary != s.id) {
+        if begun.is_none() && v.goes.iter().all(|g| g.summary != s.id) {
             add(SUMMARY, AT_TEAM, s.id, s.at);
         }
     }
@@ -308,14 +343,17 @@ fn to_agree(db: &FlowDb, p: &ProjectRow, rows: &[Row<'_>]) -> aib_store::Result<
 
 /// Whether the person is waited for to accept `item` (等驗收), which stands at `step`: in
 /// `lookback` with its reviews in (合回 lit; a task that only waits there for its siblings to hand
-/// in is not yet), its latest done ticket with no verdict after it. A 你審 cell's verdict names its
+/// in is not yet; in a rulebook with no 審成果, once they all have), its latest done ticket with no
+/// verdict after it. A 你審 cell's verdict names its
 /// `cell` and is not the 驗收 (afb95 2.2 L1, the rule `dev_flow_rulebook::accepted` reads).
-fn awaits_acceptance(db: &FlowDb, item: &ItemRow, step: &StepRow) -> aib_store::Result<bool> {
+fn awaits_acceptance(r: &Reads<'_>, item: &ItemRow, step: &StepRow) -> aib_store::Result<bool> {
+    let db = r.db;
     if step.to_cell != crate::dev_flow_steps::LOOKBACK {
         return Ok(false);
     }
     let review = crate::dev_flow_steps::review_view(db, &item.id)?;
-    if review["lit"] != json!(true) {
+    let lit = review["lit"] == json!(true);
+    if !lit && !crate::dev_flow_steps::walked_unreviewed(db, &r.snap, &item.id)? {
         return Ok(false);
     }
     let tickets = db.tickets_of(&item.id)?;

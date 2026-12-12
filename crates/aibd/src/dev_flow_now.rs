@@ -50,6 +50,9 @@ pub const DO_REPORT: &str = "cell_report";
 /// What the person is to do, when a seat waits for the person: a fixed word for the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Why {
+    /// The cell, or the question of 等你, is of a kind this build does not know: a later AIB does
+    /// (afb95 on b21db0038 L1). Nothing on this page answers it.
+    Later,
     /// 等你 asks something (變大就停, a limit), or the cell is the person's (你審, 問你).
     Answer,
     /// A task in 寫程式 is put aside and holds the next claim: add it back.
@@ -74,6 +77,9 @@ pub enum Why {
     /// this seat's copy comes off, and when its rulebook has no 審成果 and it did not pass: nobody
     /// is called to review it, so 合回 is never lit.
     MergeNotHere,
+    /// What is passed can never be merged here, and no seat is known to wait for it: another seat
+    /// is to write it. Said of the list alone, a seat is told [`Why::MergeNotHere`].
+    CannotMerge,
     /// The project moved to another folder than the one this seat's copy came off (r12c §4):
     /// another seat is to write it.
     OldFolder,
@@ -83,8 +89,18 @@ pub enum Why {
 }
 
 impl Why {
+    /// What a task in a cell of this kind, of which no seat has the next step, waits for.
+    fn of_cell(kind: &str) -> Why {
+        if crate::dev_flow_steps::known_kind(kind) {
+            Why::Answer
+        } else {
+            Why::Later
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
+            Why::Later => "of_a_later_aib",
             Why::Answer => "answer",
             Why::Aside => "put_aside",
             Why::Rollback => "rollback_running",
@@ -95,6 +111,7 @@ impl Why {
             Why::TakeOff => "take_off_writer",
             Why::Merge => "merge",
             Why::MergeNotHere => "merge_not_here",
+            Why::CannotMerge => "cannot_merge",
             Why::OldFolder => "copy_off_old_folder",
             Why::NoCopy => "no_copy_of_its_own",
         }
@@ -587,12 +604,14 @@ impl<'a> Project<'a> {
 
     /// What holds the step the task's ticket asked for: room on the disk, or the person.
     fn held(&self, id: &str, cell: &str) -> aib_store::Result<Option<Waits>> {
-        let asked = self.waits.iter().filter(|w| w.open()).any(|w| {
+        let asked = self.waits.iter().filter(|w| w.open()).find(|w| {
             w.wait.item.as_deref() == Some(id)
                 && crate::dev_flow_four::step_of(&w.wait).is_some_and(|s| s.from == cell)
         });
-        if asked {
-            return Ok(Some(Waits::Person(Why::Answer)));
+        if let Some(w) = asked {
+            let known = aib_store::flow::WAIT_KINDS.contains(&w.wait.kind.as_str());
+            let why = if known { Why::Answer } else { Why::Later };
+            return Ok(Some(Waits::Person(why)));
         }
         let waiting = [MARK_WAITING, MARK_ASKED];
         let mark = self.db.last_mark(id)?;
@@ -705,7 +724,7 @@ impl<'a> Project<'a> {
             },
             // 你審, the 問你 before an own cell, and a cell this build does not know (R25)
             _ => Ask::Held {
-                waits: Waits::Person(Why::Answer),
+                waits: Waits::Person(Why::of_cell(kind)),
                 before: !s.handed,
             },
         })
@@ -912,7 +931,7 @@ impl<'a> Project<'a> {
                     }
                     if let Some(by) = self.to_merge(id)? {
                         let never = never_here(&by, kept, came_off)?;
-                        let why = if never { Why::MergeNotHere } else { Why::Merge };
+                        let why = if never { Why::CannotMerge } else { Why::Merge };
                         out.insert((why, id.clone()));
                     }
                 }
@@ -920,7 +939,7 @@ impl<'a> Project<'a> {
                 PLAN | CODE | REVIEW_SELF | KIND_CUSTOM | KIND_ASK => {}
                 // 你審, its 對 the person's, and a cell this build does not know (R25), as `ask`
                 _ => {
-                    out.insert((Why::Answer, id.clone()));
+                    out.insert((Why::of_cell(kind), id.clone()));
                 }
             }
         }
@@ -932,6 +951,11 @@ impl<'a> Project<'a> {
             if named.iter().any(|w| claims.contains(w)) {
                 out.insert((why, id.clone()));
             }
+        }
+        // a seat waits for it: said as that seat is told, once
+        let all: Vec<(Why, String)> = out.iter().cloned().collect();
+        for (_, id) in all.iter().filter(|(why, _)| *why == Why::MergeNotHere) {
+            out.remove(&(Why::CannotMerge, id.clone()));
         }
         Ok(out.into_iter().collect())
     }

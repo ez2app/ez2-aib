@@ -83,5 +83,9 @@
 @media (max-width:719px){
   .dfstn{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:4px}
   .dfst1:nth-child(4)::before,.dfmini::before{display:none}
+  /* 名字自己一行,說明和鈕在下一行 */
+  .dfpan .dfrow{flex-wrap:wrap}
+  .dfpan .dfrow .dfnm{flex:1 0 100%}
+  .dfpan .dfrow .dfst{white-space:normal}
 }
 .dfcns:empty{display:none}

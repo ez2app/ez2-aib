@@ -11865,6 +11865,28 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
+      "key": "ui.devflow.shell.k_cannot_merge",
+      "zh-TW": "合不進這個專案,要換一位寫",
+      "en": "It cannot be merged into this project; choose another writer",
+      "ja": "このプロジェクトにマージできません。書く AI を替えてください",
+      "ko": "이 프로젝트에 병합할 수 없습니다. 작성할 AI를 바꾸세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
+      "key": "ui.devflow.shell.k_of_a_later_aib",
+      "zh-TW": "要更新 AIB 才認得這一件",
+      "en": "Update AIB to see what this one is",
+      "ja": "AIB を更新しないと内容が分からない項目です",
+      "ko": "AIB를 업데이트해야 알 수 있는 항목입니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

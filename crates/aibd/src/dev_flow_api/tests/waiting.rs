@@ -145,7 +145,8 @@ fn a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done() {
 }
 
 // WTG7 (afb95 on 91bba8274 L1) a writer with no copy off a seat's folder is never merged here;
-// one of which too little was written is asked for as any; a store not read is no list
+// one of which too little was written is asked for as any; a store not read is no list; a seat that
+// waits for it is why the 要先有 is said of it, once (aeb5c on b21db0038 L3)
 #[test]
 fn work_that_cannot_be_merged_here_is_not_said_to_be_merged() {
     let h = here();
@@ -166,19 +167,32 @@ fn work_that_cannot_be_merged_here_is_not_said_to_be_merged() {
     };
     let moment = h.db.folder_moment("dfp_1").expect("moment");
     assert!(h.db.folder_put(row, None, &moment).expect("put"));
-    let snap = h.db.snapshot().expect("snapshot");
-    let said = |off: Result<String, Not>| {
+    let said_of = |off: &dyn Fn(&str) -> Result<String, Not>| {
+        let snap = h.db.snapshot().expect("snapshot");
         let p = Project::read(&h.db, &snap, "dfp_1").expect("read");
         let p = p.expect("reason: no_project");
-        let all = p.for_person(&|_| Ok(off.clone())).expect("said");
+        let all = p.for_person(&|s| Ok(off(s))).expect("said");
         let words: Vec<&str> = all.iter().map(|(why, _)| why.as_str()).collect();
         words.join(",")
     };
+    let said = |off: Result<String, Not>| said_of(&|_| off.clone());
     assert_eq!(said(Ok(D.to_owned())), "merge");
-    assert_eq!(said(Ok(B.to_owned())), "merge_not_here");
+    assert_eq!(said(Ok(B.to_owned())), "cannot_merge");
     let shared = said(Err(Not::Another));
-    assert_eq!(shared, "merge_not_here", "reason: a_press_that_fails");
+    assert_eq!(shared, "cannot_merge", "reason: a_press_that_fails");
     assert_eq!(said(Err(Not::Unread)), "merge", "reason: guessed");
+    let yam = h.another("Yam", &[D], &[]);
+    let msgs = crate::messages::scratch_db();
+    ok(h.split(&msgs, &need(&yam, &item, true, "n1")));
+    let waited = said_of(&|s| {
+        if s == D {
+            Ok(D.to_owned())
+        } else {
+            Err(Not::Another)
+        }
+    });
+    assert_eq!(waited, "merge_not_here", "reason: said_twice_or_not");
+    let snap = h.db.snapshot().expect("snapshot");
     let p = Project::read(&h.db, &snap, "dfp_1").expect("read");
     let p = p.expect("reason: no_project");
     let gone = p.for_person(&|_| Err(StoreError::Invalid("x")));
@@ -231,7 +245,7 @@ fn a_task_put_aside_in_hand_is_asked_for_while_it_holds_another() {
 
 // WTG4 a question of 等你 is listed with its id, at the station it is answered at; answered or of
 // an item put aside it is not; a wait for the disk only once the person alone looks again, of
-// the cell it is in; one of a kind this build does not know is said all the same
+// the cell it is in; one of a kind this build does not know is said to be of a later AIB
 #[test]
 fn what_has_a_row_of_its_own_is_listed_from_that_row() {
     let h = here();
@@ -247,7 +261,7 @@ fn what_has_a_row_of_its_own_is_listed_from_that_row() {
     assert_eq!(v["n"], json!({ "dev": 6 }), "reason: station");
     for (i, k) in kinds.iter().enumerate() {
         let row = &v["waiting"][i];
-        let said = if *k == later { "answer" } else { *k };
+        let said = if *k == later { "of_a_later_aib" } else { *k };
         assert_eq!(row["kind"], json!(said), "reason: {k}_unsaid");
         assert_eq!(row["station"], "dev");
         let id = json!(format!("dfy_{k}"));
@@ -298,7 +312,8 @@ fn drafted(h: &Here, id: &str, at: &str) {
     made.expect("draft");
 }
 
-// WTG9 (aeb5c on 91bba8274 L2) a draft waits until it is confirmed, or the work went on without it
+// WTG9 (aeb5c on 91bba8274 L2, on b21db0038 L1) a draft waits until it is confirmed, or the work
+// was begun without it; one made since the work began waits however many steps follow
 #[test]
 fn a_draft_waits_until_the_work_goes_on_without_it() {
     let h = here();
@@ -312,6 +327,8 @@ fn a_draft_waits_until_the_work_goes_on_without_it() {
     assert_eq!(waits(&h, "dfp_1"), of(&[]), "reason: went_on_without_it");
     drafted(&h, "dfd_2", "2026-12-12T09:00:00.000Z");
     assert!(has(), "reason: made_since_and_unsaid");
+    steps_on(&h, &item, "dfm_9", "code", "2026-12-12T10:00:00.000Z");
+    assert!(has(), "reason: gone_at_the_next_step");
 }
 
 /// A round of the project's summary, and its summary `id`.
@@ -461,7 +478,9 @@ fn work_merged_into_another_folder_is_listed_as_the_seat_is_told() {
 }
 
 // WTG16 (aeb5c on 91bba8274 M1) with no 審成果 in its rulebook nobody is called to review it, so
-// 合回 is never lit: the seat that needs it is not told to have it pressed, nor is the person
+// 合回 is never lit: the seat that needs it is not told to have it pressed, nor is the person. Its
+// 驗收 waits for the person all the same, once its small item is all handed in (aeb5c on b21db0038
+// M1)
 #[test]
 fn work_nobody_is_called_to_review_is_not_asked_to_be_merged() {
     let h = here();
@@ -478,11 +497,46 @@ fn work_nobody_is_called_to_review_is_not_asked_to_be_merged() {
     assert_eq!(h.cell(&pear).as_deref(), Some(LOOKBACK), "precondition: 1");
     assert!(h.on(B).is_empty() && h.on(D).is_empty(), "precondition: 2");
     assert_eq!(h.now(A)["why"], "merge_not_here", "reason: told_to_press");
+    let both = of(&[("accept", &pear), ("merge_not_here", &pear)]);
+    assert_eq!(waits(&h, &p), both, "reason: nobody_asked_to_accept");
+    h.accepted(&pear, "v1");
     assert_eq!(waits(&h, &p), of(&[("merge_not_here", &pear)]));
+    let (_, t) = h.minor("Fruit", &[B, D]);
+    let to_accept = || {
+        let all = waits(&h, &p).into_iter();
+        let one = all.filter(|(k, _)| k == "accept").map(|(_, i)| i);
+        one.collect::<Vec<String>>()
+    };
+    hands_in(&h, B, &t[0]);
+    assert!(to_accept().is_empty(), "reason: before_the_other_handed_in");
+    hands_in(&h, D, &t[1]);
+    assert_eq!(to_accept(), t, "reason: all_handed_in");
+}
+
+// WTG18 (afb95 on b21db0038 L1) a task in a cell only a later AIB knows is said to be so, to the
+// seat and to the person; its small item's 驗收 is not asked for and not taken
+#[test]
+fn work_in_a_cell_of_a_later_aib_is_not_accepted_for_it() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    hands_in(&h, A, &item);
+    for s in [B, C] {
+        ok(h.seat(s, &file(&item, "review", "fine", "r1")));
+    }
+    steps_on(&h, &item, "dfm_9", "cell_of_tomorrow", AT);
+    let all = waits(&h, "dfp_1");
+    let asks = |k: &str| all.contains(&(k.to_owned(), item.clone()));
+    assert!(asks("of_a_later_aib"), "reason: unsaid {all:?}");
+    assert!(!asks("answer") && !asks("accept"), "reason: {all:?}");
+    assert_eq!(h.now(A)["why"], "of_a_later_aib");
+    let r = h.page(&accept(&item, VERDICT_OK, "v1"));
+    let held = (StatusCode::CONFLICT, "not_waiting_on_this".to_owned());
+    assert_eq!(code(&r), held, "reason: accepted_past_it");
 }
 
 // WTG17 (aeb5c, 18992 on 91bba8274) a cell a seat proposed is answered once, so it waits in one
-// project: that of its item that moved last, with none moved the one it was named on last
+// project: that of its item that moved last, with none moved the one it was named on last, to write
+// or to review it; one put aside only when there is no other (18992 on b21db0038 L1)
 #[test]
 fn a_proposal_of_a_seat_in_two_projects_waits_in_one() {
     let h = here();
@@ -490,7 +544,10 @@ fn a_proposal_of_a_seat_in_two_projects_waits_in_one() {
     let item = h.item(&[A], &[B, C]);
     let plum = id_of(h.page(&add(&other, "Plum", "i2")));
     ok(h.page(&assign(&plum, "write", A, "w2")));
-    for (n, s) in [A, D].into_iter().enumerate() {
+    let fig = id_of(h.page(&add(&other, "Fig", "i3")));
+    ok(h.page(&assign(&item, "review", D, "r3")));
+    ok(h.page(&assign(&fig, "write", D, "w3")));
+    for (n, s) in [A, D, "seat_on_nothing"].into_iter().enumerate() {
         let q = aib_store::flow::custom::ProposalRow {
             id: format!("dfq_{n}"),
             seat: s.to_owned(),
@@ -504,13 +561,25 @@ fn a_proposal_of_a_seat_in_two_projects_waits_in_one() {
         let put = h.db.custom_propose(q, limits, key, kept, |q| q.id.clone());
         assert!(matches!(put.expect("proposal"), Wrote::New(_)));
     }
-    let one = of(&[("custom_proposal", &String::new())]);
+    let nothing = String::new();
+    let one = of(&[("custom_proposal", &nothing), ("custom_proposal", &nothing)]);
     assert_eq!(waits(&h, &other), one, "reason: named_last");
     assert_eq!(waits(&h, "dfp_1"), of(&[]), "reason: answered_twice");
-    assert_eq!(listed(&h, &other)["n"], json!({ "rules": 1 }));
+    assert_eq!(listed(&h, &other)["n"], json!({ "rules": 2 }));
     ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
     assert_eq!(waits(&h, "dfp_1"), one, "reason: moved_last");
     assert_eq!(waits(&h, &other), of(&[]), "reason: answered_twice");
+    let msgs = crate::messages::scratch_db();
+    let body = json!({
+        "type": crate::dev_flow_split::ITEM_DEFER,
+        "item": item,
+        "tree_rev": tree_rev_of(&h, "dfp_1"),
+        "running_ok": true,
+        "idem_key": "o1",
+    });
+    ok(h.split(&msgs, &body));
+    assert_eq!(waits(&h, &other), one, "reason: where_nobody_looks");
+    assert_eq!(waits(&h, "dfp_1"), of(&[]), "reason: answered_twice");
 }
 
 // WTG8 where the page stops: the talk with nothing yet, the items made by hand, the work once a
@@ -571,33 +640,36 @@ fn a_project_not_read_is_said_and_the_others_are_listed() {
     assert_eq!(waits(&h, &other), of(&[]));
 }
 
+/// One more step of `item`, to the cell `to`, at `at`.
+fn steps_on(h: &Here, item: &str, id: &str, to: &str, at: &str) {
+    let last = h.db.last_step(item).expect("step").expect("a step");
+    let step = StepRow {
+        id: id.to_owned(),
+        from_cell: last.to_cell.clone(),
+        to_cell: to.to_owned(),
+        ticket: None,
+        at: at.to_owned(),
+        ..last.clone()
+    };
+    let w = StepWrite {
+        after: Some(last.id),
+        step,
+        close: Vec::new(),
+        open: Vec::new(),
+        lang: None,
+        own: None,
+        backfill: None,
+        gate: None,
+    };
+    assert!(h.db.move_step(w).expect("move"), "reason: not_moved");
+}
+
 /// `n` more steps of `item`, from 審成果 to 回頭看 and back.
 fn walks(h: &Here, item: &str, n: usize) {
     for i in 0..n {
-        let last = h.db.last_step(item).expect("step").expect("a step");
-        let to = if last.to_cell == REVIEW {
-            LOOKBACK
-        } else {
-            REVIEW
-        };
-        let step = StepRow {
-            id: format!("dfm_{item}_{i}"),
-            from_cell: last.to_cell.clone(),
-            to_cell: to.to_owned(),
-            ticket: None,
-            ..last.clone()
-        };
-        let w = StepWrite {
-            after: Some(last.id),
-            step,
-            close: Vec::new(),
-            open: Vec::new(),
-            lang: None,
-            own: None,
-            backfill: None,
-            gate: None,
-        };
-        assert!(h.db.move_step(w).expect("move"), "reason: not_moved");
+        let in_review = h.cell(item).as_deref() == Some(REVIEW);
+        let to = if in_review { LOOKBACK } else { REVIEW };
+        steps_on(h, item, &format!("dfm_{item}_{i}"), to, AT);
     }
 }
 

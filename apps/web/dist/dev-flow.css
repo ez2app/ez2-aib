@@ -166,7 +166,9 @@
 .dfring .bg{stroke:var(--line2)}
 .dfring .fg{stroke:var(--green)}
 .dfpop{position:absolute;left:44px;top:40px;z-index:5;width:max-content;max-width:240px;display:grid;gap:2px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--text);font-size:12px;overflow-wrap:anywhere}
+.dfqbox{flex:1 1 100%;min-width:0;grid-template-columns:minmax(0,1fr)}
 .dfqbox .dfq{flex-wrap:wrap}
+.dfsr .dfqbox .dfat,.dfqbox .dfst{white-space:normal;overflow-wrap:anywhere}
 .dfst.gold{border-color:var(--gold);color:var(--gold)}
 .dfsts{display:inline-flex;gap:3px;align-items:center}
 .dfbd{flex-wrap:wrap}

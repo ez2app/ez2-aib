@@ -80,13 +80,15 @@ kb '    let cancelled = !top.is_empty() && top.iter().all(|r| r.state == STATE_C
    '    let cancelled = false;' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT14 (§2) a task in lookback waiting for its sibling is counted 等驗收
-kw '    if review["lit"] != json!(true) {' \
-   '    if false && review["lit"] != json!(true) {' \
+kw '    let lit = review["lit"] == json!(true);' \
+   '    let lit = review["lit"] == json!(true) || !item.id.is_empty();' \
    a_task_waiting_for_its_sibling_is_no_acceptance_for_the_person
 
 # ---- the page (apps/web/test/ws-static.test.cjs, devflow_side_* / devflow_mini_* / devflow_board_*) ----
 # WTG: 3.3.5 r3 M2, what waits for the person (crates/aibd/src/dev_flow_waiting.rs)
 kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::; }
+kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::; }
 # WTK1 work merged is still asked to be merged
 kn '        if self.merged_after(id, &at) || !merge_state(self.db, id, None)?.lit {' \
@@ -152,12 +154,12 @@ kn '                    out.push((why, t.clone()));' \
    '                    out.extend((!t.is_empty()).then_some((why, t.clone())).filter(|w| w.0 == Why::Empty));' \
    work_nobody_is_called_to_review_is_not_asked_to_be_merged
 # WTK17 a summary waits though the work is begun
-kw 'if moved.is_none() && v.goes' \
+kw 'if begun.is_none() && v.goes' \
    'if v.goes' \
    a_summary_waits_until_the_work_is_begun
 # WTK18 a draft the work went on without waits for good
-kw 'is_some_and(|m| m > at)' \
-   'is_some_and(|m| m > at && at.is_empty())' \
+kw 'is_some_and(|b| b > at)' \
+   'is_some_and(|b| b > at && at.is_empty())' \
    a_draft_waits_until_the_work_goes_on_without_it
 # WTK19 a project not begun asks for every writer
 kn 'nobodys.filter(|_| begun && !named)' \
@@ -168,7 +170,7 @@ kn 'nobodys.filter(|_| begun && !named)' \
    'nobodys.filter(|_| begun && named)' \
    work_nobody_writes_is_asked_for_once_the_project_is_begun
 # WTK21 a question of a later kind is said as another thing
-kw 'kind.unwrap_or(Why::Answer.as_str())' \
+kw 'kind.unwrap_or(Why::Later.as_str())' \
    'kind.unwrap_or(AGREE)' \
    what_has_a_row_of_its_own_is_listed_from_that_row
 # WTK22 a disk mark of a cell the task left is the person
@@ -176,20 +178,48 @@ kw '|s| s.to_cell) == m.from_cell {' \
    '|s| s.to_cell) == m.from_cell || m.need > 0 {' \
    what_has_a_row_of_its_own_is_listed_from_that_row
 # WTK23 a proposal waits where the seat worked first
-kw 'named.into_iter().max_by_key(moved)' \
-   'named.into_iter().min_by_key(moved)' \
+kw 'best.max(Some((going, moved, n)))' \
+   'best.max(Some((going, moved.filter(|m| *m > 9999), n)))' \
    a_proposal_of_a_seat_in_two_projects_waits_in_one
 # WTK24 the person is not asked at their own review
-kn '                    out.insert((Why::Answer, id.clone()));' \
+kn '                    out.insert((Why::of_cell(kind), id.clone()));' \
    '                    out.insert((Why::Empty, id.clone()));' \
    the_persons_own_review_is_listed_when_the_work_is_there
+# WTK25 a draft made since the work began is gone at the next step
+kw 'db.first_step_at(&p.id)' 'db.last_step_at(&p.id)' \
+   a_draft_waits_until_the_work_goes_on_without_it
+# WTK26 with no 審成果 nobody is asked to accept the work
+kw 'if !lit && !crate::' 'if !lit || !crate::' \
+   work_nobody_is_called_to_review_is_not_asked_to_be_merged
+# WTK27 it is asked for before the small item is all handed in
+kt "spot_of(db, snap, &t)?.kind.as_deref() != Some(LOOKBACK) {" \
+   "spot_of(db, snap, &t)?.kind.as_deref() != Some(LOOKBACK) && t == item {" \
+   work_nobody_is_called_to_review_is_not_asked_to_be_merged
+# WTK28 a cell of a later AIB is said to be the person's to answer
+kn 'if crate::dev_flow_steps::known_kind(kind) {' \
+   'if crate::dev_flow_steps::known_kind(kind) || !kind.is_empty() {' \
+   work_in_a_cell_of_a_later_aib_is_not_accepted_for_it
+# WTK29 the 驗收 is taken while a task is in such a cell
+ka '|| !crate::dev_flow_steps::known_kind(&kind);' \
+   '|| (kind.is_empty() && !crate::dev_flow_steps::known_kind(&kind));' \
+   work_in_a_cell_of_a_later_aib_is_not_accepted_for_it
+# WTK30 a proposal waits in a project put aside
+kw '.out(i, &r.snap.aside) {' '.out(i, &r.snap.aside) && n > 9999 {' \
+   a_proposal_of_a_seat_in_two_projects_waits_in_one
+# WTK31 work no seat waits for is said to have a 要先有 to take off
+kn '{ Why::CannotMerge } else { Why::Merge }' '{ Why::MergeNotHere } else { Why::Merge }' \
+   work_that_cannot_be_merged_here_is_not_said_to_be_merged
+# WTK32 one that cannot be merged is listed twice
+kn '            out.remove(&(Why::CannotMerge, id.clone()));' \
+   '            out.remove(&(Why::Later, id.clone()));' \
+   work_that_cannot_be_merged_here_is_not_said_to_be_merged
 
 # ---- the six stations (dev-flow-shell.js, ws-static.test.cjs shell_*) ----
 kv() { python3 -I scripts/knife.py apps/web/dist/dev-flow-shell.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # SHK8 a question with no item has a button that does nothing
-kv ' && (w.item || !GO[w.kind].here)' ''
+kv 'if (g && (w.item || !g.here))' 'if (g || !w.item)'
 # SHK1 what waits for the person stays folded
 kv '      if (S.got) openWaits();' '      if (false) openWaits();'
 # SHK2 a fold the person closed springs open at every read
@@ -212,6 +242,12 @@ kv "b.hidden = !k; put(b, k ? String(k) : '');" "if (k) { b.hidden = false; put(
 kv '.filter((x) => x.dataset && x.dataset.live).pop();' '.filter((x) => x.dataset && x.dataset.live)[0];'
 # SHK13 a line is drawn over the two rows of a narrow page
 kv ' && from.offsetTop === to.offsetTop;' ';'
+# SHK14 the focus falls back to the top once the block is read and drawn again
+kv '{ sums(); land(); }' '{ sums(); }'
+# SHK15 the person who went on is pulled back
+kv "() => { S.aim = null; }, { passive" "() => {}, { passive"
+# SHK16 「等你」 is said twice in one line
+kv "key === 'wait' ? String(n) :" "key === '' ? String(n) :"
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \
