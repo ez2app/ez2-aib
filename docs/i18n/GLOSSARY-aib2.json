@@ -1098,6 +1098,28 @@
       "scope_note": "樹與卡片:正在做的任務先不做的確認列。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.run_changed",
+      "zh-TW": "正在做的有變動,下面是現在的,請再看一次",
+      "en": "What is being worked on has changed. This is the list now; please look again",
+      "ja": "作業中の内容が変わりました。今の一覧です。もう一度確認してください",
+      "ko": "작업 중인 내용이 바뀌었습니다. 지금 목록이니 다시 확인해 주세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "先不做的確認列:確定時正在做的和問過的不一樣,再問一次(3.3.9;aeb5c 擬)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.run_new",
+      "zh-TW": "新",
+      "en": "New",
+      "ja": "新規",
+      "ko": "신규",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "先不做的確認列:上一次沒問到的那一個(3.3.9)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.e_last",
       "zh-TW": "至少要留一個大項。",
       "en": "At least one major item stays.",
@@ -4058,58 +4080,14 @@
     },
     {
       "key": "ui.devflow.split.running",
-      "zh-TW": "它正在做第 {n} 格({cell}),先不做會請它停在下一個能停的地方,工作夾留著。",
-      "en": "It is working on step {n} ({cell}); Not now asks it to stop at the next place it can, and keeps its work folder.",
-      "ja": "第 {n} 段階({cell})を作業中です。今はやらないにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。",
-      "ko": "{n}번째 단계({cell})를 하는 중입니다. 지금은 안 함으로 하면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.",
+      "zh-TW": "它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。",
+      "en": "It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.",
+      "ja": "「{cell}」を作業中です。今はやらないにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。",
+      "ko": "「{cell}」 단계를 하는 중입니다. 지금은 안 함으로 하면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 5.1 拆解:正在做的任務先不做的確認列(aeb5c r1 M1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
-    },
-    {
-      "key": "ui.devflow.split.cell_claim",
-      "zh-TW": "領取",
-      "en": "Claim",
-      "ja": "受け取り",
-      "ko": "가져가기",
-      "source": "9ad07",
-      "date": "2026-12-12",
-      "status": "pending_andy",
-      "scope_note": "乙段 5.1 拆解:第 1 格名。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
-    },
-    {
-      "key": "ui.devflow.split.cell_code",
-      "zh-TW": "寫程式",
-      "en": "Code",
-      "ja": "コード",
-      "ko": "코드",
-      "source": "9ad07",
-      "date": "2026-12-12",
-      "status": "pending_andy",
-      "scope_note": "乙段 5.1 拆解:第 2 格名。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
-    },
-    {
-      "key": "ui.devflow.split.cell_review_other",
-      "zh-TW": "互審",
-      "en": "Review",
-      "ja": "相互レビュー",
-      "ko": "서로 검토",
-      "source": "9ad07",
-      "date": "2026-12-12",
-      "status": "pending_andy",
-      "scope_note": "乙段 5.1 拆解:第 3 格名。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
-    },
-    {
-      "key": "ui.devflow.split.cell_lookback",
-      "zh-TW": "回頭看",
-      "en": "Look back",
-      "ja": "振り返り",
-      "ko": "돌아보기",
-      "source": "9ad07",
-      "date": "2026-12-12",
-      "status": "pending_andy",
-      "scope_note": "乙段 5.1 拆解:第 4 格名。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
     },
     {
       "key": "ui.devflow.split.tests_go",

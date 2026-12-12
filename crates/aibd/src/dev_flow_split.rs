@@ -26,12 +26,13 @@
 //!   changes it is 403 `how_to_test_locked`.
 //! - The order: `dev_flow_item_move` (甲段 5.1.4) keeps a broken-down item among its siblings
 //!   (400 `move_across_parents`); numbers 1, 1.1, 1.1.1 are counted by the page, never kept.
-//! - `dev_flow_item_defer {item, reason?, tree_rev, running_ok?, idem_key}` and
+//! - `dev_flow_item_defer {item, reason?, tree_rev, running_ok?, running_seen?, idem_key}` and
 //!   `dev_flow_item_undefer {item, tree_rev, idem_key}` (the built-in page): 先不做 and 加回來, a
 //!   row each, in the store's one transaction. A task a seat works now is 409 `item_running`
-//!   with its cell (第 N 格) until the page sends `running_ok: true` (the person's 確認, aeb5c r1
-//!   M1); then its spans end as `interrupted` in the 先不做's own transaction (18992 r1 L3) and
-//!   the seat gets a 請停 note. 加回來 opens the cell's span again and tells the seat.
+//!   with its cell until the page sends `running_ok: true` (the person's 確認, aeb5c r1 M1) with
+//!   the tasks the question named (`running_seen`, 3.3.9: one it did not name is asked about
+//!   again); then its spans end as `interrupted` in the 先不做's own transaction (18992 r1 L3)
+//!   and the seat gets a 請停 note. 加回來 opens the cell's span again and tells the seat.
 //! - `dev_flow_item_skip {item, rev, why, idem_key}` (the built-in page): the same 先不做, asked
 //!   by a page opened before 3.3.8, at the item's own rev; nothing writes `skip_at` any more.
 //! - `dev_flow_item_needs_set {item, needs, active?, idem_key}` (the built-in page).
@@ -50,6 +51,7 @@ use crate::dev_flow_api::{
     AibdWindow, Fresh, OwnerWindow, Said, WindowSaid,
 };
 use crate::dev_flow_resume::Note;
+use crate::dev_flow_rulebook::{word, Lang, AI_LANG_DEFAULT};
 use crate::dev_flow_steps::{CLAIM, CODE, LOOKBACK, REVIEW};
 use crate::dev_flow_time::{Keeper, SpanAt};
 use crate::guard::Caller;
@@ -243,6 +245,9 @@ thread_local! {
     /// Tests only: what happens between an act's checks and its write (afb95 REVIEW ef01b0ff7
     /// L1, 18992 REVIEW 5.1 碼 L1), once.
     static BETWEEN: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    /// Tests only: what happens between the question's check and the plan of what ends (afb95
+    /// 3.3.9 做法 r1 M1), once.
+    static BEFORE_PLAN: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
 }
 
 /// Tests only: `item` put aside as before 3.3.8, by `skip_at`, which nothing writes any more.
@@ -259,6 +264,13 @@ pub(crate) fn skip_the_older_way(db: &FlowDb, item: &str, why: &str) {
 #[cfg(test)]
 fn between() {
     if let Some(f) = BETWEEN.with(|b| b.borrow_mut().take()) {
+        f();
+    }
+}
+
+#[cfg(test)]
+fn before_plan() {
+    if let Some(f) = BEFORE_PLAN.with(|b| b.borrow_mut().take()) {
         f();
     }
 }
@@ -546,7 +558,19 @@ struct DeferBody {
     tree_rev: i64,
     #[serde(default)]
     running_ok: bool,
+    #[serde(default)]
+    running_seen: Option<Vec<Named>>,
     idem_key: String,
+}
+
+/// A task as the page's question named it (3.3.9): only held against what is worked now, word
+/// for word; never kept, never logged.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Named {
+    item: String,
+    who: String,
+    cell: String,
 }
 
 /// `dev_flow_item_skip`'s body: the item put aside at its own `rev`, and why.
@@ -610,7 +634,7 @@ const SUBMIT_TAKES: &str = "type, project, draft_version, items (key, parent_key
 const ASK_TAKES: &str = "type, project, idem_key";
 const BREAKER_TAKES: &str = "type, project, seat, idem_key";
 const TESTS_TAKES: &str = "type, item, sha256, ticket, idem_key";
-const DEFER_TAKES: &str = "type, item, reason, tree_rev, running_ok, idem_key";
+const DEFER_TAKES: &str = "type, item, reason, tree_rev, running_ok, running_seen, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
 const UNDEFER_TAKES: &str = "type, item, tree_rev, idem_key";
 const NEEDS_TAKES: &str = "type, item, needs, active, idem_key";
@@ -1380,7 +1404,6 @@ fn tests_answer(cx: &SplitCx<'_>, key_who: &str, by: &str, body: &Value, fresh: 
 pub(crate) struct Running {
     pub(crate) item: String,
     pub(crate) span: String,
-    pub(crate) run: String,
     pub(crate) who: String,
     pub(crate) cell: String,
     pub(crate) n: usize,
@@ -1454,7 +1477,6 @@ fn running_under(db: &FlowDb, item: &ItemRow) -> Result<(Vec<Running>, Vec<Strin
                 .to_owned(),
             span: s.id,
             n: cell_n(&s.cell),
-            run: s.run,
             who: s.who,
             cell: s.cell,
         })
@@ -1484,17 +1506,60 @@ fn defers_said(rows: &[DeferRow], also: (&str, &Value)) -> Value {
 
 /// The 請停 to a seat whose task was put aside (aeb5c r1 M1, as 3.4's urgent stop: not a hard
 /// stop; the work folder and branch stay).
-pub fn stop_words(item: &str, n: usize, cell: &str) -> String {
+pub fn stop_words(item: &str, cell: &str) -> String {
     format!(
-        "請停：任務 {item} 先不做了，你正在做第 {n} 格({cell})。停在下一個能停的地方，\
+        "請停：任務 {item} 先不做了，你正在做「{cell}」。停在下一個能停的地方，\
          工作夾和分支照留，不要刪。加回來時會再通知你，回到同一格接著做。"
     )
 }
 
+/// A cell as the 請停 names it: the name the person gave it, else the built-in word, else its
+/// key (3.3.9, aeb5c r1 L4). `v`: [`running_json`]'s.
+fn cell_said(v: &Value) -> String {
+    if let Some(own) = v["name"].as_str() {
+        return own.to_owned();
+    }
+    let key = v["kind"].as_str().or(v["cell"].as_str());
+    let key = key.unwrap_or_default();
+    let zh = Lang::parse(AI_LANG_DEFAULT);
+    let said = zh.and_then(|l| word(&format!("ui.devflow.cell.{key}"), l));
+    said.unwrap_or(key).to_owned()
+}
+
+/// 409 `item_running`: the tasks worked now; nothing written.
+fn still_running(shown: &[Value]) -> Said {
+    answer(
+        StatusCode::CONFLICT,
+        json!({
+            "code": "item_running",
+            "message": "a seat works this task now; confirm to stop it and put it aside",
+            "running": shown,
+        }),
+    )
+}
+
+/// 3.3.9: whether a task worked now is not among those the question named, by the task, the
+/// seat and the cell; each such one is marked `new` in `shown`.
+fn not_named(running: &[Running], named: &[Named], shown: &mut [Value]) -> bool {
+    let named: BTreeSet<(&str, &str, &str)> = named
+        .iter()
+        .map(|n| (n.item.as_str(), n.who.as_str(), n.cell.as_str()))
+        .collect();
+    let mut any = false;
+    for (r, v) in running.iter().zip(shown) {
+        if !named.contains(&(r.item.as_str(), r.who.as_str(), r.cell.as_str())) {
+            v["new"] = json!(true);
+            any = true;
+        }
+    }
+    any
+}
+
 /// `dev_flow_item_defer` (the page). A task a seat works now is 409 `item_running` with its
-/// cells until the page sends `running_ok` (the person's 確認, the confirm row names 第 N 格);
-/// then its spans end as [`INTERRUPTED`] in the 先不做's own transaction (18992 r1 L3), and
-/// once that committed the seat gets 請停.
+/// cells until the page sends `running_ok` (the person's 確認) with what the question named
+/// ([`not_named`]; a page opened before 3.3.9 names nothing); then its spans end as
+/// [`INTERRUPTED`] in the 先不做's own transaction (18992 r1 L3), and once that committed the
+/// seat gets 請停.
 fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
     let b: DeferBody = parse(body, DEFER_TAKES)?;
@@ -1506,11 +1571,18 @@ fn defer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said
             "item is an id, reason 0-200 characters on one line",
         ));
     }
+    if b.running_seen.is_some() && !b.running_ok {
+        return Err(bad(
+            "invalid_request",
+            "running_seen goes with running_ok only",
+        ));
+    }
     let asked = PutAside {
         item: b.item,
         reason: reason.map(str::to_owned),
         at: DeferAt::Tree(b.tree_rev),
         running_ok: b.running_ok,
+        named: b.running_seen,
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     put_aside(cx, &db, who, asked, key, fresh.id)
@@ -1537,6 +1609,7 @@ fn skip_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said 
         reason: Some(b.why),
         at: DeferAt::Item(b.rev),
         running_ok: false,
+        named: None,
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     put_aside(cx, &db, who, asked, key, fresh.id)
@@ -1548,6 +1621,8 @@ struct PutAside {
     reason: Option<String>,
     at: DeferAt,
     running_ok: bool,
+    /// What the question named; None: a page opened before 3.3.9.
+    named: Option<Vec<Named>>,
 }
 
 /// The one 先不做 (3.3.8): `id` the first row's.
@@ -1571,15 +1646,14 @@ fn put_aside(
         shown.push(running_json(db, r)?);
     }
     if !running.is_empty() && !b.running_ok {
-        return answer(
-            StatusCode::CONFLICT,
-            json!({
-                "code": "item_running",
-                "message": "a seat works this task now; confirm to stop it and put it aside",
-                "running": shown,
-            }),
-        );
+        return still_running(&shown);
     }
+    let named = b.named.as_deref();
+    if named.is_some_and(|n| not_named(&running, n, &mut shown)) {
+        return still_running(&shown);
+    }
+    #[cfg(test)]
+    before_plan();
     let planned = if running.is_empty() {
         None
     } else {
@@ -1590,12 +1664,23 @@ fn put_aside(
                 "the spans' keeper is not running; a task worked now is not put aside",
             ));
         };
-        let runs: Vec<String> = running.iter().map(|r| r.run.clone()).collect();
+        let spans: Vec<String> = running.iter().map(|r| r.span.clone()).collect();
         let p = k
-            .plan_end(&runs, Some(INTERRUPTED.to_owned()))
+            .plan_end(&spans, Some(INTERRUPTED.to_owned()))
             .map_err(|_| not_finished())?;
         Some(p)
     };
+    // one that ended by itself since the read is not stopped, nor told to (afb95 3.3.9 r3 N1)
+    let ends = |r: &Running| {
+        let p = planned.as_ref();
+        p.is_some_and(|p| p.close.iter().any(|c| c.id == r.span))
+    };
+    let (running, shown): (Vec<Running>, Vec<Value>) = running
+        .into_iter()
+        .zip(shown)
+        .filter(|(r, _)| ends(r))
+        .unzip();
+    let cells: Vec<String> = shown.iter().map(cell_said).collect();
     // 18992 r1 L3: the places these tasks hold in a 3.4 queue go in the 先不做's own write
     let tasks: BTreeSet<String> = runs
         .iter()
@@ -1645,13 +1730,13 @@ fn put_aside(
         drop(seen);
         crate::dev_flow_queue::deferred_released(gone);
         let first = rows.first().map(|r| r.id.clone()).unwrap_or_default();
-        for r in &running {
+        for (r, cell) in running.iter().zip(&cells) {
             let Some(seat) = r.who.strip_prefix("seat:") else {
                 continue;
             };
             cx.tell(Note {
                 seat: seat.to_owned(),
-                text: stop_words(&r.item, r.n, &r.cell),
+                text: stop_words(&r.item, cell),
                 key: format!("{STOP_KEY_PREFIX}{first}:{}", r.span),
             });
         }
@@ -1676,7 +1761,7 @@ fn resume(db: &FlowDb, keeper: &Arc<Keeper>, item: &str) -> Option<Running> {
         return None;
     }
     let at = SpanAt {
-        run: run.clone(),
+        run,
         cell: last.cell.clone(),
         who: last.who.clone(),
     };
@@ -1685,7 +1770,6 @@ fn resume(db: &FlowDb, keeper: &Arc<Keeper>, item: &str) -> Option<Running> {
             item: item.to_owned(),
             span: String::new(),
             n: cell_n(&last.cell),
-            run,
             who: last.who,
             cell: last.cell,
         }),
@@ -3600,8 +3684,9 @@ mod tests {
         assert_eq!(notes.len(), 1, "reason: no_stop");
         assert_eq!(notes[0].seat, A);
         assert!(
-            notes[0].text.contains("第 3 格"),
-            "reason: stop_without_cell"
+            notes[0].text.contains("你正在做「審成果(另一個 AI)」"),
+            "reason: stop_without_cell {}",
+            notes[0].text
         );
         let t = NewTicket {
             id: "dft_9".to_owned(),
@@ -4172,5 +4257,217 @@ mod tests {
         assert_eq!(told, BTreeSet::from([A, B]), "reason: one_not_told");
         let open = h.db.open_spans().expect("spans");
         assert!(open.is_empty(), "reason: one_runs_on");
+    }
+
+    impl Here {
+        /// `seat` begins to work `cell` of `item` (the one it worked ends), no step moved.
+        fn at_work(&self, item: &str, cell: &str, seat: &str) {
+            let at = work_at(item, cell, seat);
+            let opened = self.keeper.open(&at, SpanKind::Work).expect("span");
+            assert_eq!(opened, SpanWrite::Done, "reason: span_not_opened");
+        }
+
+        /// What is worked now: the seat and the cell, in order.
+        fn at(&self) -> BTreeSet<(String, String)> {
+            let open = self.db.open_spans().expect("spans");
+            open.into_iter().map(|s| (s.who, s.cell)).collect()
+        }
+    }
+
+    fn work_at(item: &str, cell: &str, seat: &str) -> SpanAt {
+        SpanAt {
+            run: format!("{}{item}", crate::dev_flow_api::RUN_PREFIX),
+            cell: cell.to_owned(),
+            who: format!("seat:{seat}"),
+        }
+    }
+
+    fn who_at(all: &[(&str, &str)]) -> BTreeSet<(String, String)> {
+        all.iter()
+            .map(|(seat, cell)| (format!("seat:{seat}"), (*cell).to_owned()))
+            .collect()
+    }
+
+    /// `body` as the page sends it after its question: the three words of each row of `asked`.
+    fn sure_of(body: &Value, asked: &Value, k: &str) -> Value {
+        let mut sure = body.clone();
+        let rows = asked["running"].as_array().expect("reason: not_asked");
+        let mut seen: Vec<Value> = Vec::new();
+        for r in rows {
+            seen.push(json!({ "item": r["item"], "who": r["who"], "cell": r["cell"] }));
+        }
+        sure["running_ok"] = json!(true);
+        sure["running_seen"] = json!(seen);
+        sure["idem_key"] = json!(k);
+        sure
+    }
+
+    /// The 409 `item_running` to `body`; the seats of its rows marked `new`.
+    fn asked_again(h: &Here, body: &Value) -> (Value, Vec<String>) {
+        let (status, v) = h.page(body).expect("answer");
+        let code = v["code"].as_str().unwrap_or_default();
+        let want = (StatusCode::CONFLICT, "item_running");
+        assert_eq!((status, code), want, "reason: stopped_unasked");
+        let rows = v["running"].as_array().expect("rows");
+        let new = rows.iter().filter(|r| r["new"] == true);
+        let mut who: Vec<String> = new.map(|r| text(&r["who"])).collect();
+        who.sort();
+        (v, who)
+    }
+
+    // DSK11 (3.3.9, afb95 on 3.3.8 N2) another seat began while the question was open: the yes
+    // stops nobody, the question comes again with the one it did not name marked; the yes to
+    // that one stops both
+    #[test]
+    fn a_seat_the_question_did_not_name_is_asked_about() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        h.working(&h.id(&p, "t1"), REVIEW, A);
+        let body = defer(&h.id(&p, "s1"), h.tree_rev(&p), "d1");
+        let (asked, new) = asked_again(&h, &body);
+        assert!(new.is_empty(), "reason: first_question_marked");
+        h.working(&h.id(&p, "t2"), CODE, B);
+        let (asked, new) = asked_again(&h, &sure_of(&body, &asked, "d2"));
+        assert_eq!(new, [format!("seat:{B}")], "reason: not_marked");
+        assert_eq!(h.at(), who_at(&[(A, REVIEW), (B, CODE)]));
+        assert_eq!(h.view(&p)["defers"], json!([]), "reason: written");
+        assert!(h.notes().is_empty(), "reason: told_unasked");
+        let v = ok(h.page(&sure_of(&body, &asked, "d3")));
+        assert_eq!(v["stopped"].as_array().map(Vec::len), Some(2));
+        assert!(h.at().is_empty(), "reason: one_runs_on");
+        assert_eq!(h.notes().len(), 2, "reason: one_not_told");
+    }
+
+    // DSK12 (3.3.9) one the question named is done meanwhile: the yes holds for the other
+    #[test]
+    fn one_done_since_the_question_is_not_asked_about() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        h.working(&h.id(&p, "t1"), REVIEW, A);
+        h.working(&h.id(&p, "t2"), CODE, B);
+        let body = defer(&h.id(&p, "s1"), h.tree_rev(&p), "d1");
+        let (asked, _) = asked_again(&h, &body);
+        assert!(h.keeper.end(&format!("seat:{A}"), None).expect("end"));
+        let v = ok(h.page(&sure_of(&body, &asked, "d2")));
+        assert_eq!(v["stopped"].as_array().map(Vec::len), Some(1));
+        let notes = h.notes();
+        let told: Vec<&str> = notes.iter().map(|n| n.seat.as_str()).collect();
+        assert_eq!(told, [B], "reason: told_though_done");
+        assert!(h.at().is_empty(), "reason: one_runs_on");
+    }
+
+    // DSK13, DSK17 (3.3.9, aeb5c r1 L5) the same task in another cell, then by a second seat in
+    // the same cell: asked again each time, twice in a row too
+    #[test]
+    fn another_cell_or_another_seat_is_asked_about_again() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let t1 = h.id(&p, "t1");
+        h.working(&t1, CODE, A);
+        let body = defer(&t1, h.tree_rev(&p), "d1");
+        let (asked, _) = asked_again(&h, &body);
+        h.at_work(&t1, REVIEW, A);
+        let (asked, new) = asked_again(&h, &sure_of(&body, &asked, "d2"));
+        assert_eq!(new, [format!("seat:{A}")], "reason: cell_not_held");
+        h.at_work(&t1, REVIEW, B);
+        let (asked, new) = asked_again(&h, &sure_of(&body, &asked, "d3"));
+        assert_eq!(new, [format!("seat:{B}")], "reason: seat_not_held");
+        assert_eq!(h.at(), who_at(&[(A, REVIEW), (B, REVIEW)]));
+        ok(h.page(&sure_of(&body, &asked, "d4")));
+        assert!(h.at().is_empty(), "reason: one_runs_on");
+    }
+
+    // DSK14 (3.3.9) naming nobody is said as such and asked about; the names go with the yes
+    // only and are whole; a page opened before 3.3.9 sends the yes alone, taken as before
+    #[test]
+    fn an_empty_list_names_nobody_and_no_list_is_an_older_page() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let t1 = h.id(&p, "t1");
+        h.working(&t1, CODE, A);
+        let mut body = defer(&t1, h.tree_rev(&p), "d1");
+        body["running_seen"] = json!([]);
+        let wrong = (StatusCode::BAD_REQUEST, "invalid_request".to_owned());
+        assert_eq!(code(&h.page(&body)), wrong, "reason: names_without_the_yes");
+        body["running_ok"] = json!(true);
+        let (_, new) = asked_again(&h, &body);
+        assert_eq!(new, [format!("seat:{A}")], "reason: not_marked");
+        body["running_seen"] = json!([{ "item": t1, "who": format!("seat:{A}") }]);
+        assert_eq!(code(&h.page(&body)), wrong, "reason: half_a_name_taken");
+        assert_eq!(h.at(), who_at(&[(A, CODE)]), "reason: stopped");
+        let older = body.as_object_mut().expect("object");
+        older.remove("running_seen");
+        ok(h.page(&body));
+        assert!(h.at().is_empty(), "reason: older_page_refused");
+    }
+
+    // DSK15 (3.3.9, afb95 做法 r1 M1) the task goes to another seat between the question's check
+    // and the plan of what ends: 409 step_moved, the new one works on, nobody is told to stop
+    #[test]
+    fn a_seat_that_took_over_after_the_check_is_not_stopped() {
+        let h = here();
+        let p = h.ready(&[A, B]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let t1 = h.id(&p, "t1");
+        h.working(&t1, CODE, A);
+        let body = defer(&t1, h.tree_rev(&p), "d1");
+        let (asked, _) = asked_again(&h, &body);
+        let (keeper, at) = (h.keeper.clone(), work_at(&t1, CODE, B));
+        BEFORE_PLAN.with(|b| {
+            *b.borrow_mut() = Some(Box::new(move || {
+                assert!(keeper.end(&format!("seat:{A}"), None).expect("end"));
+                let opened = keeper.open(&at, SpanKind::Work).expect("span");
+                assert_eq!(opened, SpanWrite::Done, "reason: span_not_opened");
+            }));
+        });
+        let got = h.page(&sure_of(&body, &asked, "d2"));
+        let moved = (StatusCode::CONFLICT, "step_moved".to_owned());
+        assert_eq!(code(&got), moved, "reason: stopped_unasked");
+        assert_eq!(h.at(), who_at(&[(B, CODE)]), "reason: span_ended");
+        assert_eq!(h.view(&p)["defers"], json!([]), "reason: written");
+        assert!(h.notes().is_empty(), "reason: told_unasked");
+    }
+
+    // DSK19 (3.3.9, afb95 r3 N1) the seat is done by itself between the check and the plan: put
+    // aside, and nobody is told to stop
+    #[test]
+    fn a_seat_done_after_the_check_is_not_told_to_stop() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let t1 = h.id(&p, "t1");
+        h.working(&t1, CODE, A);
+        let body = defer(&t1, h.tree_rev(&p), "d1");
+        let (asked, _) = asked_again(&h, &body);
+        let keeper = h.keeper.clone();
+        BEFORE_PLAN.with(|b| {
+            *b.borrow_mut() = Some(Box::new(move || {
+                assert!(keeper.end(&format!("seat:{A}"), None).expect("end"));
+            }));
+        });
+        let v = ok(h.page(&sure_of(&body, &asked, "d2")));
+        assert_eq!(v["stopped"], json!([]), "reason: said_stopped");
+        assert!(h.notes().is_empty(), "reason: told_though_done");
+        assert!(deferred(&h.view(&p), "t1").is_some(), "reason: not_aside");
+    }
+
+    // DSK18 (3.3.9, aeb5c r1 L4) the 請停 says the cell by its name, never by a number: the
+    // person's own name first, the built-in word, the key of one this build does not know
+    #[test]
+    fn the_stop_says_the_cells_name() {
+        let said = |v: Value| cell_said(&v);
+        let own = json!({ "cell": "c9", "kind": "custom", "name": "查 SSL" });
+        assert_eq!(said(own), "查 SSL", "reason: own_name_lost");
+        let code_2 = json!({ "cell": "code_2", "kind": CODE });
+        assert_eq!(said(code_2), "寫程式", "reason: kind_not_read");
+        assert_eq!(said(json!({ "cell": CLAIM })), "領任務");
+        assert_eq!(said(json!({ "cell": "later_on" })), "later_on");
+        let w = stop_words("dfi_1", "查 SSL");
+        assert!(w.contains("你正在做「查 SSL」"), "reason: cell_not_said {w}");
+        assert!(!w.contains("第 "), "reason: numbered {w}");
     }
 }

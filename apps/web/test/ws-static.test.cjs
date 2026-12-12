@@ -8785,23 +8785,28 @@ const shortcutChecks = (async () => {
   const js = read('apps/web/dist/dev-flow.js'), take = (f) => (js.match(new RegExp('\\n  function ' + f + '\\([\\s\\S]*?\\n  \\}(?=\\n)')) || [''])[0];
   let focus = null;
   const mk = (tag) => {
-    const o = { tagName: tag.toUpperCase(), kids: [], attrs: {}, on: {}, value: '', hidden: false, disabled: false, own: '' };
+    const o = { tagName: tag.toUpperCase(), kids: [], attrs: {}, on: {}, value: '', hidden: false, disabled: false, own: '', cls: '', up: null };
     o.setAttribute = (k, v) => { o.attrs[k] = v; }; o.getAttribute = (k) => (k in o.attrs ? o.attrs[k] : null); o.addEventListener = (t, f) => { o.on[t] = f; };
-    o.appendChild = (c) => { o.kids.push(c); return c; }; o.focus = () => { focus = o; }; o.setSelectionRange = (a, b) => { o.sel = [a, b]; };
+    o.appendChild = (c) => { o.kids.push(c); c.up = o; return c; };
+    const is = (e, s) => s.split(', ').some((w) => (w === '[tabindex]' ? 'tabIndex' in e : w[0] === '.' ? e.cls.split(' ').includes(w.slice(1)) : e.tagName === w.toUpperCase()));
+    o.closest = (s) => { for (let e = o; e; e = e.up) if (is(e, s)) return e; return null; };
+    o.querySelector = (s) => o.querySelectorAll(s)[0] || null; o.focus = () => { focus = o; }; o.setSelectionRange = (a, b) => { o.sel = [a, b]; };
     Object.defineProperty(o, 'childNodes', { get: () => o.kids });
     Object.defineProperty(o, 'textContent', { get: () => o.own + o.kids.map((k) => k.textContent).join(''), set: (v) => { o.own = String(v); o.kids = []; } });
-    o.querySelectorAll = () => { const out = []; const go = (n) => { for (const k of n.kids) { if (/^(BUTTON|SELECT|INPUT|TEXTAREA|SUMMARY)$/.test(k.tagName)) out.push(k); go(k); } }; go(o); return out; };
+    o.querySelectorAll = (s) => { const out = [], want = s || 'button, select, input, textarea, summary'; const go = (n) => { for (const k of n.kids) { if (is(k, want)) out.push(k); go(k); } }; go(o); return out; };
     return o;
   };
+  let clock = 5000; const timers = []; // 1 秒的鐘:自己撥
   const knob = (t, f) => { const x = mk('button'); x.own = t; x.click = f; return x; };
   const it = { id: 't', parent: null, ord: 1, level: 3, layer: 'task', tests: [{ n: 1, text: 'a' }, { n: 2, text: 'b' }] }, ids = {}, sent = [];
   const x = { W: new Proxy({}, { get: (a, k) => String(k) }), ui: { skip: '', lines: '', team: '', accept: '', rules: '' }, TEAM: {}, TR: {}, PROG: { card: 't', got: {}, more: {} }, LAYER: {}, items: () => [it].concat(x.kin), kids: () => [it], isTask: () => false, own: (o, k) => k in o, under: () => new Set(x.kin.map((i) => i.id)), kin: [], HELP: { cell: (c) => 'cell ' + c.cell }, tree: { tree_rev: 7 },
     brokenDown: () => true, fill: (t) => t, send: (b, f, ask) => { sent.push(b); if (ask) x.ask = ask; else if (f) f(); }, treeSay: (t) => { x.told = t; }, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
-    CustomEvent: class { constructor(t, o) { this.detail = o.detail; } }, $: (id) => ids[id] || (ids[id] = mk('div')), el: (t, c, s) => { const e = mk(t); if (s !== undefined) e.own = String(s); return e; }, btn: knob,
-    document: { get activeElement() { return focus; }, dispatchEvent: (e) => { e.detail.box.appendChild(knob('GO split')); } } };
-  x.drawTree = () => x.drawActs();
+    CustomEvent: class { constructor(t, o) { this.detail = o.detail; } }, $: (id) => ids[id] || (ids[id] = mk('div')), el: (t, c, s) => { const e = mk(t); e.cls = c || ''; if (s !== undefined) e.own = String(s); return e; }, btn: knob,
+    performance: { now: () => clock }, setTimeout: (f, ms) => { timers.push({ f, at: clock + ms }); },
+    document: { body: null, get activeElement() { return focus; }, dispatchEvent: (e) => { e.detail.box.appendChild(knob('GO split')); } } };
+  x.drawTree = () => { const back = x.runHold(x.ui.skipAsk, () => ids.dfCdActs.querySelector('.dfrun')); x.drawActs(); back(); }; // 同 drawTree 的頭尾
   vm.createContext(x);
-  vm.runInContext((js.match(/\n  const TYPED = .*/) || [''])[0] + (js.match(/\n  const ACTS = .*/) || [''])[0] + (js.match(/\n  const itemOf = .*\n  const upAside = .*\n  const held = .*/) || [''])[0] + ['itemActs', 'linesBox', 'skipSend', 'skipBox', 'drawActs', 'actsRow', 'keepFocus'].map(take).join('') + '\nthis.drawActs = drawActs; this.TYPED = TYPED;', x);
+  vm.runInContext((js.match(/\n  const TYPED = .*/) || [''])[0] + (js.match(/\n  const ACTS = .*/) || [''])[0] + (js.match(/\n  const itemOf = .*\n  const upAside = .*\n  const held = .*/) || [''])[0] + (js.match(/\n  const SHOWN = .*\n  const runSeen = .*/) || [''])[0] + (js.match(/\n  const runParts = .*/) || [''])[0] + ['runAsk', 'runHold', 'itemActs', 'linesBox', 'skipSend', 'skipBox', 'drawActs', 'actsRow', 'keepFocus'].map(take).join('') + '\nthis.drawActs = drawActs; this.TYPED = TYPED; this.runHold = runHold;', x);
   const all = () => ids.dfCdActs.querySelectorAll(), by = (t) => all().find((k) => k.textContent === t), box = (t) => all().filter((k) => k.tagName === t), type = (e, v) => { e.value = v; e.on.input(); };
   x.drawActs(); by('skip').click(); by('tests_btn').click();
   ok(box('INPUT').length === 3, 'reason: card_boxes_not_open');
@@ -8827,17 +8832,39 @@ const shortcutChecks = (async () => {
   by('skip').click(); ok(why().value === '', 'reason: card_old_words_back');
   ok(js.includes("    if (PROG.card) drawActs(true);\n  }\n  async function loadProg() {"), 'reason: card_redrawn_under_the_person');
   // 先不做的一項:同一個地方有「加回來」,沒有第二次先不做(afb95 f89aa58c6 M1)
-  // 正在做的先問:確定才帶 running_ok,取消不送;等回答時換了卡片就不問(3.3.8,SHK38、40)
+  // 正在做的先問:確定才帶 running_ok,取消不送;等回答時換了卡片就不問(3.3.8,SHK38、40);確定帶的是問過的那幾個(3.3.9)
+  const press = (k) => { if (!k.disabled) k.click(); }, wait = (ms) => { clock += ms; for (const t of timers.splice(0)) if (t.at <= clock) t.f(); else timers.push(t); }, text = () => ids.dfCdActs.textContent;
   type(why(), 'not this month'); by('skip_go').click();
-  const first = sent[sent.length - 1], said = sent.length, run = [{ item: 't', cell: 'code', n: 2 }, { item: 'u', cell: 'plan', n: 0 }];
+  const first = sent[sent.length - 1], said = sent.length, run = [{ item: 't', who: 'seat:a', cell: 'code', n: 2 }, { item: 'u', who: 'seat:b', cell: 'plan', n: 0 }];
   ok(JSON.stringify(first) === JSON.stringify({ type: 'dev_flow_item_defer', item: 't', tree_rev: 7, reason: 'not this month' }), 'reason: card_stops_it_unasked ' + JSON.stringify(first));
   x.kin = [{ id: 'u', parent: 't', name: 'Fig' }]; x.fill = (t, v) => t + ' ' + Object.values(v || {}).join();
   x.PROG.card = 'b'; x.ask(run); ok(!x.ui.skipAsk, 'reason: running_asked_in_anothers_card');
   x.PROG.card = 't'; x.ask(run);
   ok(ids.dfCdActs.textContent.includes('running cell code') && ids.dfCdActs.textContent.includes('Fig:running cell plan') && sent.length === said, 'reason: card_running_not_said ' + ids.dfCdActs.textContent);
   by('cancel').click(); ok(sent.length === said && !x.ui.skip && !x.ui.skipAsk && !by('skip_go'), 'reason: card_cancel_sends');
-  by('skip').click(); type(why(), 'not this month'); by('skip_go').click(); x.ask(run); x.tree = { tree_rev: 9 }; x.TYPED.skip = ''; by('skip_go').click(); x.tree = { tree_rev: 7 };
-  ok(JSON.stringify(sent[sent.length - 1]) === JSON.stringify(Object.assign({}, first, { running_ok: true })), 'reason: card_running_without_the_yes');
+  by('skip').click(); type(why(), 'not this month'); by('skip_go').focus(); by('skip_go').click(); const ask1 = x.ask; x.ask(run); const asked = sent.length;
+  // 剛問的 1 秒內按不到,焦點在那一句;中間重畫一次不重算、焦點還在;移到取消就留在取消
+  const line1 = () => ids.dfCdActs.querySelector('.dfrun').kids[0];
+  ok(focus === line1() && by('skip_go').disabled && !by('cancel').disabled, 'reason: yes_before_it_is_read'); press(by('skip_go')); ok(sent.length === asked, 'reason: yes_before_it_is_read');
+  wait(600); x.drawTree(); ok(focus === line1() && by('skip_go').disabled, 'reason: question_lost_the_focus');
+  by('cancel').focus(); x.drawTree(); ok(focus === by('cancel'), 'reason: question_took_the_focus_back'); wait(400); ok(!by('skip_go').disabled, 'reason: counted_again_by_a_redraw');
+  by('skip_go').focus(); x.drawTree(); ok(focus === by('skip_go') && !by('skip_go').disabled, 'reason: question_lost_the_focus');
+  x.tree = { tree_rev: 9 }; x.TYPED.skip = ''; press(by('skip_go')); x.tree = { tree_rev: 7 };
+  const seen = (r) => Object.assign({}, first, { running_ok: true, running_seen: r.map((v) => ({ item: v.item, who: v.who, cell: v.cell })) });
+  ok(JSON.stringify(sent[sent.length - 1]) === JSON.stringify(seen(run)), 'reason: card_running_without_the_yes ' + JSON.stringify(sent[sent.length - 1]));
+  // 又有沒問過的:再問一次,不自己再送;沒問過的在最前面、有「新」,又要等 1 秒;確定帶的是新的那一份,照 AIB 的順序
+  const yes1 = sent.length, run2 = [run[0], { item: 'u', who: 'seat:c', cell: 'plan', n: 0, new: true }]; x.ask(run2);
+  const says = () => ids.dfCdActs.querySelector('.dfrun').kids.slice(0, -1).map((k) => k.textContent.trim());
+  ok(sent.length === yes1, 'reason: sent_again_by_itself'); ok(says().join('|') === 'run_changed|run_newFig:running cell plan|running cell code', 'reason: new_one_not_marked ' + says().join('|'));
+  ok(focus === line1(), 'reason: question_lost_the_focus'); press(by('skip_go')); ok(sent.length === yes1, 'reason: yes_before_it_is_read');
+  ok(!/seat:/.test(text()), 'reason: seat_id_on_the_page');
+  wait(1000); press(by('skip_go')); ok(JSON.stringify(sent[sent.length - 1]) === JSON.stringify(seen(run2)), 'reason: says_yes_to_another_list ' + JSON.stringify(sent[sent.length - 1]));
+  // 等回答時按了取消,再打開同一項:晚到的 409 不把詢問叫回來
+  const late = x.ask; by('cancel').click(); late(run2); ok(!x.ui.skipAsk, 'reason: cancelled_question_back');
+  by('skip').click(); late(run2); ask1(run2); ok(!x.ui.skipAsk && !ids.dfCdActs.querySelector('.dfrun'), 'reason: cancelled_question_back');
+  // 在別的框打字時問題才到:不搶焦點
+  type(why(), 'not this month'); by('skip_go').click(); if (!box('TEXTAREA').length) all().find((k) => k.textContent.startsWith('tests_btn')).click(); box('TEXTAREA')[0].focus(); x.ask(run); ok(focus === box('TEXTAREA')[0], 'reason: question_took_the_focus'); by('cancel').click();
+  ok(js.includes("    const back = runHold(ui.skipAsk, () => $(PROG.card ? 'dfCdActs' : 'dfTreeRows').querySelector('.dfrun'));\n") && js.includes("    if (PROG.card) drawActs();\n    back();\n  }\n"), 'reason: question_lost_the_focus');
   x.ui.skip = ''; x.ui.skipAsk = null; x.kin = [];
   it.aside = { reason: 'later', at: 't1', by_flow: false }; x.drawActs(); by('unskip') && by('unskip').click();
   ok(!by('skip') && JSON.stringify(sent[sent.length - 1]) === JSON.stringify({ type: 'dev_flow_item_undefer', item: 't', tree_rev: 7 }), 'reason: card_put_aside_for_good');
@@ -8873,7 +8900,24 @@ const shortcutChecks = (async () => {
   ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: it.parent || null, position, tree_rev: S.got.tree_rev });") && js.includes("if (r.code === 'revision_mismatch' || r.code === 'how_to_test_changed') load();"), 'reason: split_move_without_tree_rev');
   ok(js.includes("if (!S.drag || S.drag.id === it.id || (S.drag.parent || null) !== (it.parent || null)) return; e.preventDefault();"), 'reason: split_drop_across_layers');
   ok(js.includes("if (e.target !== li || !e.altKey) return; if (e.key === 'ArrowUp')"), 'reason: split_no_alt_keys');
-  ok(js.includes("if (r.status === 409 && r.code === 'item_running') return r;") && js.includes("if (sure) body.running_ok = true;") && js.includes("fill(W.running, { n: x.n, cell: cellWord(x.cell) })"), 'reason: split_running_without_confirm');
+  ok(js.includes("if (r.status === 409 && r.code === 'item_running') return r;") && !/cell_claim|\{n\} 格|step \{n\}/.test(js), 'reason: split_running_without_confirm');
+  // 3.3.9:確定照第一次那一份送(不重讀現在的樹)、帶問過的那幾個;又有沒問過的再問;按了取消、換了一項,晚到的 409 不叫回來
+  lateChecks.push((async () => {
+    const take = (f) => (js.match(new RegExp('\\n  (?:async )?function ' + f + '\\([\\s\\S]*?\\n  \\}(?=\\n)')) || [''])[0], sent = [], answers = [];
+    const row = (who) => ({ item: 't', who, cell: 'code', n: 2, kind: 'code' }), busy = (r) => ({ status: 409, code: 'item_running', body: { running: r } });
+    const x = { S: { ask: null, got: { tree_rev: 7 } }, W: { running: 'RUN {cell}', ok: 'OK', cancel: 'NO' }, items: () => [{ id: 't', name: 'Pear' }, { id: 's', name: 'Fruit' }], draw: () => {}, document: {},
+      window: { dfRun: { seen: (ask) => ask.running.map((r) => r.who), ask: (ask, o) => { x.shown = ask; x.o = o; return 'ROW'; } } }, send: async (body, done) => { sent.push(body); const r = await answers.shift(); if (r === 'ok') { done(); return { ok: true }; } return r; } };
+    vm.createContext(x); vm.runInContext(take('deferNow') + take('askRow') + '\nthis.deferNow = deferNow; this.askRow = askRow;', x);
+    const it = { id: 's' }, first = { type: 'dev_flow_item_defer', item: 's', tree_rev: 7, reason: 'later' };
+    x.S.ask = { id: 's', running: null }; answers.push(busy([row('a')])); await x.deferNow(it, first);
+    ok(x.askRow(it) === 'ROW' && x.shown === x.S.ask && x.o.line === 'RUN {cell}' && x.o.name('t') === 'Pear', 'reason: split_task_not_named');
+    x.S.got = { tree_rev: 9 }; answers.push(busy([row('b')])); await x.o.yes();
+    ok(JSON.stringify(sent[1]) === JSON.stringify(Object.assign({}, first, { running_ok: true, running_seen: ['a'] })), 'reason: split_says_yes_to_another_tree ' + JSON.stringify(sent[1]));
+    ok(sent.length === 2 && x.S.ask && x.S.ask.running[0].who === 'b', 'reason: split_sent_again_by_itself');
+    let go; answers.push(new Promise((r) => { go = r; })); x.askRow(it); const p = x.o.yes(); x.o.no(); go(busy([row('c')])); await p; ok(!x.S.ask, 'reason: split_cancelled_question_back');
+    x.S.ask = { id: 's', running: null }; answers.push(busy([row('a')])); await x.deferNow(it, first); x.askRow(it); answers.push('ok'); await x.o.yes(); ok(!x.S.ask && sent.length === 5, 'reason: split_question_stays');
+  })());
+  ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun'));") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');
   ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: split_idem_key_reuse_wrong');
   // 重拆先出確認列,寫出會清掉幾項先不做、要先等(18992 REVIEW 5.1 碼 L2)

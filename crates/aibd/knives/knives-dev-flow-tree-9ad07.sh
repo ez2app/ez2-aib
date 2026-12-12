@@ -218,6 +218,9 @@ kn '            out.remove(&(Why::CannotMerge, id.clone()));' \
 kv() { python3 -I scripts/knife.py apps/web/dist/dev-flow-shell.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \
          -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+kq() { python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # SHK8 a question with no item has a button that does nothing
 kv 'if (g && (w.item || !g.here))' 'if (g || !w.item)'
 # SHK1 what waits for the person stays folded
@@ -297,7 +300,7 @@ kp "reason: TYPED.skip.trim() }" "reason: TYPED.skip.trim(), running_ok: true }"
 # SHK39 (DSKK7; aeb5c r3 M1) what the flow put aside itself never comes back by its own button
 kp "else if (held(it)) bar." "else if (it.aside && it.aside.by_flow) bar."
 # SHK40 the question comes late, into the card of another (3.3.8)
-kp "if (ui.skip !== it.id || PROG.card !== at) return;" ""
+kp "if (ui.skip !== it.id || PROG.card !== at || TYPED.turn !== turn) return;" "if (TYPED.turn !== turn) return;"
 # SHK41 under an item put aside: 先不做, 組隊 and 驗收 are still there (3.3.8)
 kp "const free = !it.aside && !upAside(it);" "const free = !it.aside;"
 # SHK42 the breakdown's list gives what the flow put aside a button that does nothing (3.3.8)
@@ -305,6 +308,24 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
    "if (d.who === S.got.by_flow && held(it.id)) {" "if (d.who === S.got.by_flow && false) {" \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# SHK43 the yes does not say what the question named (3.3.9)
+kp ", running_seen: runSeen(asked) }" " }"
+# SHK44 another one began: the page says yes again by itself (3.3.9)
+kp "body: asked ? asked.body : body }; drawTree();" "body: asked ? asked.body : body }; drawTree(); if (asked) skipSend(it, ui.skipAsk);"
+# SHK45 a second press at once says yes to a question nobody read (3.3.9, 18992 r1 L1)
+kp "if (left > 0) { go.disabled = true;" "if (false) { go.disabled = true;"
+# SHK46 the focus is not put on what is asked, nor kept where it was (3.3.9, 18992 r1 L1)
+kp "if (at) (at.disabled ? all[0] : at).focus();" ""
+# SHK47 the one it did not ask about is not marked (3.3.9, 18992 r1 L2)
+kp "if (x.new === true) p.appendChild(" "if (false) p.appendChild("
+# SHK48 a late answer brings back the question the person cancelled (3.3.9, aeb5c r1 L5)
+kp " || TYPED.turn !== turn) return;" ") return;"
+# SHK49 the breakdown's yes goes to the tree as it is now, not as it was asked (3.3.9, afb95 r1 L2)
+kq "Object.assign({}, first, { running_ok: true," "Object.assign({}, first, { tree_rev: S.got.tree_rev, running_ok: true,"
+# SHK50 the breakdown brings back the question the person cancelled (3.3.9, afb95 r1 L2)
+kq "    if (S.ask !== mine) return;" "    if (false) return;"
+# SHK51 the breakdown says a number again, not the cell's name (3.3.9, afb95 on 3.3.8 N3)
+kq "它正在做「{cell}」這一格" "它正在做第 {n} 格({cell})"
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \

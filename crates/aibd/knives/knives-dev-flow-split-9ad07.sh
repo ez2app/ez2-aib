@@ -78,8 +78,8 @@ kp '            .map(|p| p.close.clone())' \
    '            .map(|p| { let _ = p; Vec::new() })' \
    a_task_worked_now_is_stopped_and_comes_back_to_its_cell
 # DSP16 (DSP13, aeb5c r1 M1) the 請停 does not say the cell
-kp '                text: stop_words(&r.item, r.n, &r.cell),' \
-   '                text: String::new(),' \
+kp '                text: stop_words(&r.item, cell),' \
+   '                text: cell.chars().take(0).collect(),' \
    a_task_worked_now_is_stopped_and_comes_back_to_its_cell
 # DSP17 (DSP13, aeb5c r1 M1) 加回來 does not open the cell it was in again
 kp '    if last.end_at.is_none() || last.result.as_deref() != Some(INTERRUPTED) {' \
@@ -226,6 +226,30 @@ kf '                DeferAt::Item(r) if r != item.rev => Some(FlowRefused::Stale
 kf '                if i.skip_at.is_some() || deferred_in(&tx, &i.id)?.is_some() {' \
    '                if deferred_in(&tx, &i.id)?.is_some() {' \
    what_was_put_aside_the_older_way_counts
+# DSKK8 (3.3.9, afb95 on 3.3.8 N2) a task the question did not name is stopped without asking
+kp '    if named.is_some_and(|n| not_named(&running, n, &mut shown)) {' \
+   '    if named.is_some_and(|n| not_named(&running, n, &mut shown) && n.len() > 99) {' \
+   a_seat_the_question_did_not_name_is_asked_about
+# DSKK9 (3.3.9, aeb5c r1 L5) the question's seat is not held against who works it now
+kp '        if !named.contains(&(r.item.as_str(), r.who.as_str(), r.cell.as_str())) {' \
+   '        if !named.iter().any(|n| (n.0, n.2) == (r.item.as_str(), r.cell.as_str())) {' \
+   another_cell_or_another_seat_is_asked_about_again
+# DSKK10 (3.3.9) nor its cell
+kp '        if !named.contains(&(r.item.as_str(), r.who.as_str(), r.cell.as_str())) {' \
+   '        if !named.iter().any(|n| (n.0, n.1) == (r.item.as_str(), r.who.as_str())) {' \
+   another_cell_or_another_seat_is_asked_about_again
+# DSKK11 (3.3.9, afb95 做法 r1 M1) what ends is found by the task again, not by the spans checked
+kp '        let spans: Vec<String> = running.iter().map(|r| r.span.clone()).collect();' \
+   '        let spans = db.open_spans().map_err(read_failed)?.into_iter().filter(|s| runs.contains(&s.run)).map(|s| s.id).collect::<Vec<String>>();' \
+   a_seat_that_took_over_after_the_check_is_not_stopped
+# DSKK12 (3.3.9, afb95 r3 N1) one that ended by itself is told to stop
+kp '        .filter(|(r, _)| ends(r))' \
+   '        .filter(|(r, _)| ends(r) || !r.span.is_empty())' \
+   a_seat_done_after_the_check_is_not_told_to_stop
+# DSKK13 (3.3.9, aeb5c r1 L4) the 請停 does not say the person's own name of the cell
+kp '    if let Some(own) = v["name"].as_str() {' \
+   '    if let Some(own) = v["name"].as_str().filter(|_| false) {' \
+   the_stop_says_the_cells_name
 dsp0() {
   local f=crates/aibd/src/dev_flow_split.rs old='/// The longest name or part, in characters.'
   local orig n out rc ran bad=0

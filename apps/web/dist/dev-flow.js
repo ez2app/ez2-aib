@@ -53,7 +53,7 @@
       open: '打開', back_all: '全部專案', tree_empty: '還沒有小項。在下面加第一個。',
       add_top: '加一個小項', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
       lv1: '小項', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
-      skip: '先不做', unskip: '加回來', why_all: '任務都先不做', back_below: '下面都先不做了;加回下面任一項,它就跟著回來', running: '它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。', e_last: '至少要留一個大項。', e_moved: '這一項剛好動了,已重新讀過;請再按一次', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
+      skip: '先不做', unskip: '加回來', why_all: '任務都先不做', back_below: '下面都先不做了;加回下面任一項,它就跟著回來', running: '它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。', run_changed: '正在做的有變動,下面是現在的,請再看一次', run_new: '新', e_last: '至少要留一個大項。', e_moved: '這一項剛好動了,已重新讀過;請再按一次', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
       tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
       e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
       e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
@@ -138,7 +138,7 @@
       open: 'Open', back_all: 'All projects', tree_empty: 'No small items yet. Add the first one below.',
       add_top: 'Add a small item', add_under: 'Add under “{name}”', add_name: 'Name', add_tests: 'How to test (one per line)', add_est: 'Expected minutes (optional)', add_go: 'Add',
       lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', lv_outline: 'Outline', lv_major: 'Major item', e_not_current: 'This item is no longer part of the current breakdown; refresh and try again', q_state_old: 'This part was broken down again; please propose it anew', e_empty_item: 'There is no task under this small item yet; add one first', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
-      skip: 'Not now', unskip: 'Bring back', why_all: 'All its tasks are set to not now', back_below: 'Everything under it is set to not now; bring any one back and this comes back with it', running: 'It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.', e_last: 'At least one major item stays.', e_moved: 'This item just moved on and was read again; press once more', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
+      skip: 'Not now', unskip: 'Bring back', why_all: 'All its tasks are set to not now', back_below: 'Everything under it is set to not now; bring any one back and this comes back with it', running: 'It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.', run_changed: 'What is being worked on has changed. This is the list now; please look again', run_new: 'New', e_last: 'At least one major item stays.', e_moved: 'This item just moved on and was read again; press once more', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
       tests_btn: 'How to test ({n})', line_no: 'No. {n}', del: 'Remove this one', new_lines: 'New ones (one per line)', save: 'Save', min: '{n} min',
       e_stale: 'Another page changed this first; it has been read again. Please do it once more', e_cycle: 'An item cannot go under itself or under its own items', e_deep: 'Three levels at most: this would go deeper',
       e_skipped: 'This item is already set to not now', e_line_gone: 'No. {n} is no longer there; it has been read again', e_test: 'How to test needs at least one line; no line breaks inside a line, 4000 characters in all',
@@ -223,7 +223,7 @@
       open: '開く', back_all: 'すべてのプロジェクト', tree_empty: '小項目はまだありません。下で最初の一つを追加してください。',
       add_top: '小項目を追加', add_under: '「{name}」の下に追加', add_name: '名前', add_tests: '試し方(1 行に 1 つ)', add_est: '見込み時間・分(省略可)', add_go: '追加',
       lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', lv_outline: '総綱', lv_major: '大項目', e_not_current: 'この項目は今の分解に含まれていません。再読み込みしてもう一度お試しください', q_state_old: 'この項目は分解し直されました。もう一度提案してください', e_empty_item: 'この小項目にはまだタスクがありません。先にタスクを追加してください', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
-      skip: '後回し', unskip: '戻す', why_all: 'タスクがすべて後回し', back_below: 'この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります', running: '「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。', e_last: '大項目は少なくとも 1 つ残します。', e_moved: 'この項目がちょうど動いたため、読み直しました。もう一度押してください', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
+      skip: '後回し', unskip: '戻す', why_all: 'タスクがすべて後回し', back_below: 'この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります', running: '「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。', run_changed: '作業中の内容が変わりました。今の一覧です。もう一度確認してください', run_new: '新規', e_last: '大項目は少なくとも 1 つ残します。', e_moved: 'この項目がちょうど動いたため、読み直しました。もう一度押してください', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
       tests_btn: '試し方({n} 件)', line_no: '第 {n} 項', del: 'この項を削除', new_lines: '追加する項(1 行に 1 つ)', save: '保存', min: '{n} 分',
       e_stale: '別のページが先に変更しました。読み直したので、もう一度操作してください', e_cycle: '自分自身や自分の下には移動できません', e_deep: '最大 3 階層です。この操作では超えてしまいます',
       e_skipped: 'この項目はすでに後回しです', e_line_gone: '第 {n} 項はもうありません。読み直しました', e_test: '試し方は 1 項以上、各項は改行なし、合計 4000 文字までです',
@@ -308,7 +308,7 @@
       open: '열기', back_all: '전체 프로젝트', tree_empty: '아직 작은 항목이 없습니다. 아래에서 첫 항목을 추가하세요.',
       add_top: '작은 항목 추가', add_under: '“{name}” 아래에 추가', add_name: '이름', add_tests: '테스트 방법(한 줄에 하나)', add_est: '예상 시간·분(선택)', add_go: '추가',
       lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', lv_outline: '총강', lv_major: '큰 항목', e_not_current: '이 항목은 지금 분해에 없습니다. 새로 고친 뒤 다시 시도해 주세요', q_state_old: '이 항목은 다시 분해되었습니다. 다시 제안해 주세요', e_empty_item: '이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
-      skip: '나중에', unskip: '되돌리기', why_all: '작업이 모두 나중에', back_below: '아래가 모두 나중에로 되어 있습니다. 하나를 되돌리면 이것도 함께 돌아옵니다', running: '「{cell}」 단계를 하는 중입니다. 나중에로 두면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.', e_last: '큰 항목은 적어도 하나 남겨야 합니다.', e_moved: '이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요', e_up_aside: '위 항목도 나중에로 되어 있습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
+      skip: '나중에', unskip: '되돌리기', why_all: '작업이 모두 나중에', back_below: '아래가 모두 나중에로 되어 있습니다. 하나를 되돌리면 이것도 함께 돌아옵니다', running: '「{cell}」 단계를 하는 중입니다. 나중에로 두면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.', run_changed: '작업 중인 내용이 바뀌었습니다. 지금 목록이니 다시 확인해 주세요', run_new: '신규', e_last: '큰 항목은 적어도 하나 남겨야 합니다.', e_moved: '이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요', e_up_aside: '위 항목도 나중에로 되어 있습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
       tests_btn: '테스트 방법({n}개)', line_no: '{n}번', del: '이 줄 삭제', new_lines: '새로 추가할 줄(한 줄에 하나)', save: '저장', min: '{n}분',
       e_stale: '다른 페이지가 먼저 바꿨습니다. 다시 읽었으니 한 번 더 해 주세요', e_cycle: '자기 자신이나 자기 아래로는 옮길 수 없습니다', e_deep: '최대 3단계입니다. 이렇게 하면 넘습니다',
       e_skipped: '이 항목은 이미 나중에로 되어 있습니다', e_line_gone: '{n}번은 이제 없습니다. 다시 읽었습니다', e_test: '테스트 방법은 한 줄 이상, 줄 안에 줄바꿈 없이, 모두 4000자까지입니다',
@@ -621,7 +621,7 @@
   }
 
   // 打到一半的字放這裡:別人的進度一動、樹一變就重畫,字要還在(18992 12020eb69 M1);打開那一塊時從頭
-  const TYPED = { skip: '', text: {}, gone: {}, more: '', was: '' }; // was:打開時那幾條的樣子
+  const TYPED = { skip: '', text: {}, gone: {}, more: '', was: '', turn: 0 }; // was:打開時那幾條的樣子;turn:每開、每關一次「先不做」加一,晚到的回答認得出不是這一次
   function linesBox(it) {
     const box = el('div', 'dflines');
     const rows = [];
@@ -656,23 +656,55 @@
   const itemOf = (id) => items().find((i) => i.id === id);
   const upAside = (it) => { for (let p = itemOf(it.parent), n = 0; p && n < 6; p = itemOf(p.parent), n++) if (p.aside) return true; return false; };
   const held = (it) => !!it.aside && it.aside.by_flow === true && [...under(it.id)].some((id) => { const a = itemOf(id).aside; return !!a && a.by_flow !== true; });
-  function skipSend(it, asked) { // asked:第一次問的那一份,確定時照它送,不重讀輸入框(18992 780960807 N2)
-    const at = PROG.card, body = asked ? Object.assign({}, asked, { running_ok: true }) : { type: 'dev_flow_item_defer', item: it.id, tree_rev: tree.tree_rev, reason: TYPED.skip.trim() };
+  // 正在做的先問的那一列(3.3.9):樹、卡片、拆解頁同一支。確定要看過才按得到:
+  //   真的畫出來 1 秒內「確定」不能按,焦點放第一句;時間到只把鈕打開,不重畫;別人讓畫面重畫,從第一次畫出來算起。
+  //   席的代號不上畫面。送回去的是問過的那幾個(item / who / cell),照 AIB 給的順序,多了沒問過的 AIB 會再問
+  const SHOWN = new WeakMap(), HOLD_MS = 1000;
+  const runSeen = (ask) => ask.running.map((x) => ({ item: x.item, who: x.who, cell: x.cell }));
+  function runAsk(ask, o) { // o:{ item, name(id), line, ok, cancel, yes, no }
+    if (!SHOWN.has(ask)) SHOWN.set(ask, performance.now());
+    const box = el('div', 'dfask dfrun'), b = el('div', 'dfbtns'), fresh = ask.running.filter((x) => x.new === true);
+    if (fresh.length) box.appendChild(el('p', 'dfempty', W.run_changed));
+    for (const x of fresh.concat(ask.running.filter((y) => y.new !== true))) {
+      const p = el('p', 'dfempty'), name = x.item === o.item ? '' : o.name(x.item);
+      if (x.new === true) p.appendChild(el('span', 'dflv', W.run_new));
+      p.appendChild(el('span', '', (name ? name + ':' : '') + fill(o.line, { cell: HELP.cell(x) })));
+      box.appendChild(p);
+    }
+    const first = box.querySelector('p'), left = SHOWN.get(ask) + HOLD_MS - performance.now(), go = btn(o.ok, o.yes, 'g');
+    if (first) first.tabIndex = -1;
+    if (left > 0) { go.disabled = true; setTimeout(() => { go.disabled = false; }, left); }
+    b.appendChild(go); b.appendChild(btn(o.cancel, o.no));
+    box.appendChild(b);
+    return box;
+  }
+  // 重畫前先記焦點,畫完放回:剛問的放第一句(在別的框打字就不搶);問過的留在原來那一個(那一句、確定、取消)
+  const runParts = (box) => Array.from(box.querySelectorAll('[tabindex], button'));
+  function runHold(ask, find) {
+    const now = document.activeElement, loose = !now || now === document.body, box = loose ? null : now.closest('.dfrun, .dfwhy');
+    const i = box ? runParts(box).indexOf(now) : -1, fresh = !!ask && !SHOWN.has(ask);
+    return () => {
+      const to = ask && (box || (loose && fresh)) ? find() : null;
+      if (!to) return;
+      const all = runParts(to), at = fresh ? all[0] : all[i];
+      if (at) (at.disabled ? all[0] : at).focus();
+    };
+  }
+  function skipSend(it, asked) { // asked:問的那一次,確定時照它第一次送的那一份送,不重讀輸入框(18992 780960807 N2)
+    const at = PROG.card, turn = TYPED.turn, body = asked ? Object.assign({}, asked.body, { running_ok: true, running_seen: runSeen(asked) }) : { type: 'dev_flow_item_defer', item: it.id, tree_rev: tree.tree_rev, reason: TYPED.skip.trim() };
     send(body, () => { ui.skip = ''; ui.skipAsk = null; }, (running) => {
-      if (ui.skip !== it.id || PROG.card !== at) return; // 等回答時換了或關了卡片:不問,當作取消
-      ui.skipAsk = { item: it.id, running, body }; drawTree();
+      if (ui.skip !== it.id || PROG.card !== at || TYPED.turn !== turn) return; // 等回答時按了取消、換了或關了卡片:不問,當作取消
+      ui.skipAsk = { item: it.id, running, body: asked ? asked.body : body }; drawTree();
     });
   }
   function skipBox(it) {
     if (ui.skipAsk && ui.skipAsk.item === it.id) {
-      const box = el('div', 'dfask'), b = el('div', 'dfbtns');
-      for (const x of ui.skipAsk.running) { const o = x.item === it.id ? null : itemOf(x.item); box.appendChild(el('p', 'dfempty', (o ? String(o.name || '') + ':' : '') + fill(W.running, { cell: HELP.cell(x) }))); }
-      b.appendChild(btn(W.skip_go, () => { if (ui.skipAsk) skipSend(it, ui.skipAsk.body); }, 'g'));
-      b.appendChild(btn(W.cancel, () => { ui.skip = ''; ui.skipAsk = null; drawTree(); }));
-      box.appendChild(b);
-      return box;
+      return runAsk(ui.skipAsk, {
+        item: it.id, name: (id) => String((itemOf(id) || {}).name || ''), line: W.running, ok: W.skip_go, cancel: W.cancel,
+        yes: () => { if (ui.skipAsk) skipSend(it, ui.skipAsk); }, no: () => { ui.skip = ''; ui.skipAsk = null; TYPED.turn += 1; drawTree(); },
+      });
     }
-    const f = el('div', 'dfln');
+    const f = el('div', 'dfln dfwhy');
     const inp = el('input', 'dfin'); inp.type = 'text'; inp.placeholder = W.skip_why; inp.setAttribute('aria-label', W.skip_why); inp.value = TYPED.skip;
     inp.addEventListener('input', () => { TYPED.skip = inp.value; });
     f.appendChild(inp);
@@ -681,7 +713,7 @@
       if (!why || [...why].length > 200) return treeSay(W.e_why);
       skipSend(it);
     }, 'g'));
-    f.appendChild(btn(W.cancel, () => { ui.skip = ''; drawTree(); }));
+    f.appendChild(btn(W.cancel, () => { ui.skip = ''; TYPED.turn += 1; drawTree(); }));
     return f;
   }
 
@@ -718,7 +750,7 @@
     const n = Array.isArray(it.tests) ? it.tests.length : 0;
     bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; Object.assign(TYPED, { text: {}, gone: {}, more: '', was: JSON.stringify(it.tests) }); drawTree(); }));
     const free = !it.aside && !upAside(it); // 自己或上層先不做了:沒有先不做、組隊、驗收
-    if (free) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; ui.skipAsk = null; TYPED.skip = ''; drawTree(); }));
+    if (free) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; ui.skipAsk = null; TYPED.skip = ''; TYPED.turn += 1; drawTree(); }));
     else if (held(it)) bar.appendChild(el('span', 'dfat', W.back_below));
     else if (it.aside) bar.appendChild(btn(W.unskip, () => send({ type: 'dev_flow_item_undefer', item: it.id, tree_rev: tree.tree_rev })));
     if (!card && own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
@@ -791,6 +823,7 @@
     if (document.hidden || sig === drawnTree || !tree) return; // 藏起來不畫;一樣不動
     drawnTree = sig;
     drawn = null;
+    const back = runHold(ui.skipAsk, () => $(PROG.card ? 'dfCdActs' : 'dfTreeRows').querySelector('.dfrun'));
     $('dfNote').hidden = true; $('dfList').hidden = true; $('dfForm').hidden = true; $('dfTree').hidden = false;
     $('dfTreeName').textContent = openName;
     const rows = $('dfTreeRows');
@@ -804,6 +837,7 @@
     $('dfAddTop').hidden = !at;
     drawHere();
     if (PROG.card) drawActs();
+    back();
   }
   // 點開的卡片:這一項的動作,合回、單子、等磁碟也在。進度變了只重畫後面這一列(row),上面打到一半的字和焦點不動
   const ACTS = { item: '', row: null };
@@ -2903,4 +2937,5 @@
   window.dfUp = upOf;
   window.dfName = (id) => { const it = items().find((i) => i.id === id); return it ? String(it.name || '') : ''; };
   window.dfCell = HELP.cell; // 格子的名字:dev-flow-folder.js 也用這一支
+  window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen }; // 正在做的先問的那一列:dev-flow-split.js 也用這一支
 })();
