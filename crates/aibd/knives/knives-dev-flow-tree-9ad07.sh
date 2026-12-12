@@ -340,6 +340,10 @@ kq "if (S.got.tree_rev < S.rev && S.chased !== S.rev) { S.chased = S.rev; S.agai
 kp "document.addEventListener('dfw:did', () => { if (openId) loadTree(); });" ""
 # SHK58 it reads for another project's rev (afb95 on 0f6ba4991 L1)
 kq "if (!S.id || d.project !== S.id) return;" "if (!S.id) return;"
+# SHK64 a rev it never reaches is read for without end (18992 on 815c4c90a N1)
+kq "if (S.got.tree_rev < S.rev && S.chased !== S.rev) {" "if (S.got.tree_rev < S.rev) {"
+# SHK65 a project left while it is read, and not read: the words stand on the next one (18992 on 815c4c90a N2)
+kq "      if (of !== S.id) return; // 讀的時候換了專案" "      // 讀的時候換了專案"
 # SHK59 and the tree of another project is drawn under this one's name
 kp "      if (of !== openId) return;" ""
 # SHK60 a row once moved takes the focus at every redraw (afb95 on 0f6ba4991 L2)

@@ -681,7 +681,8 @@ impl Walk<'_> {
     /// From now on: how far down the window the card's buttons are when it opens, before what is
     /// in it is read (the observer's turn comes before any answer's).
     fn watch_card(&mut self) -> Result<(), String> {
-        let js = "(() => { delete window.walkCard; const card = document.querySelector('#dfCard'); \
+        let js =
+            "(() => { delete window.walkCard; const card = document.querySelector('#dfCard'); \
                   new MutationObserver((_, o) => { if (card.hidden) return; o.disconnect(); \
                   window.walkCard = { top: document.querySelector('#dfCdActs')\
                   .getBoundingClientRect().top, read: document.querySelector('#dfCdBody')\

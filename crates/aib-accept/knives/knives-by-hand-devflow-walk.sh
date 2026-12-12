@@ -32,7 +32,7 @@ wk() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$2" "$3" --expect-
 # the same for aibd's own code
 wd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs "$2" "$3" --expect-fail "walk::$4" \
         -- bash crates/aib-accept/knives/knives-by-hand-devflow-walk.sh one "$1"; }
-wc() { python3 -I scripts/knife.py apps/web/dist/dev-flow.css "$2" "$3" --expect-fail "walk::$4" \
+wy() { python3 -I scripts/knife.py apps/web/dist/dev-flow.css "$2" "$3" --expect-fail "walk::$4" \
         -- bash crates/aib-accept/knives/knives-by-hand-devflow-walk.sh one "$1"; }
 ws() { python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js "$2" "$3" --expect-fail "walk::$4" \
         -- bash crates/aib-accept/knives/knives-by-hand-devflow-walk.sh one "$1"; }
@@ -70,6 +70,6 @@ wk WWK12 'if (left > 0) { go.disabled = true;' 'if (left > 9999) { go.disabled =
 # WWK13 the one not asked about is not marked
 wk WWK13 "if (x.new === true) p.appendChild(el('span', 'dflv', W.run_new));" '' C3_asked_again_zh-TW
 # WWK14 the card's buttons go up when it is read (aeb5c on 0f6ba4991 N1)
-wc WWK14 'place-items:start center;padding-top:6vh' 'place-items:center' B5a_the_same_in_the_card
+wy WWK14 'place-items:start center;padding-top:6vh' 'place-items:center' B5a_the_same_in_the_card
 # WWK15 the breakdown's list stays as it was
 ws WWK15 'if (!S.busy && (!S.got || S.got.tree_rev < S.rev)) load();' '' B4_put_aside

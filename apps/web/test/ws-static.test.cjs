@@ -8931,8 +8931,8 @@ const shortcutChecks = (async () => {
   lateChecks.push((async () => {
     const take = (f) => (js.match(new RegExp('\\n  (?:async )?function ' + f + '\\([\\s\\S]*?\\n  \\}(?=\\n)')) || [''])[0], on = {};
     let reads = 0, rev = 1, during = null;
-    const x = { S: { id: 'p', got: null, seats: [], rev: 0 }, W: {}, say: () => {}, draw: () => {}, document: { hidden: false, addEventListener: (k, f) => { on[k] = f; } },
-      call: async (m, p) => { if (!p.includes('breakdown')) return { ok: true, body: { seats: [] } }; reads += 1; const at = rev; if (during) { const f = during; during = null; f(); } return { ok: true, body: { items: [], tree_rev: at } }; } };
+    const x = { S: { id: 'p', got: null, seats: [], rev: 0 }, W: {}, said: 0, say: () => { x.said += 1; }, draw: () => {}, document: { hidden: false, addEventListener: (k, f) => { on[k] = f; } },
+      call: async (m, p) => { if (!p.includes('breakdown')) return { ok: true, body: { seats: [] } }; reads += 1; const at = rev; if (during) { const f = during; during = null; f(); } return { ok: reads < 40 && !x.bad, body: { items: [], tree_rev: at } }; } }; // 讀到 40 次就當讀不到:一直讀的刀也會停
     vm.createContext(x); vm.runInContext(take('load') + '\n' + (js.match(/\n  document\.addEventListener\('dfw:items', [\s\S]*?\n  \}\);/) || [''])[0] + '\nthis.load = load;', x);
     const settle = async () => { for (let i = 0; i < 20; i++) await null; }, tell = (n, of) => { if (on['dfw:items']) on['dfw:items']({ detail: { project: of || 'p', rev: n } }); };
     await x.load(); tell(1); await settle(); ok(reads === 1, 'reason: split_reads_what_it_has ' + reads);
@@ -8942,6 +8942,7 @@ const shortcutChecks = (async () => {
     tell(50, 'other'); await settle(); ok(reads === 4 && x.S.rev === 4, 'reason: split_reads_for_another_project ' + reads);
     tell(50); await settle(); ok(reads === 6, 'reason: split_reads_without_end ' + reads);
     during = () => { x.S.id = 'q'; }; await x.load(); await settle(); ok(reads === 7 && x.S.got.tree_rev === 4, 'reason: split_shows_another_project ' + reads); x.S.id = 'p';
+    const said = x.said; x.bad = true; during = () => { x.S.id = 'q'; }; await x.load(); ok(x.said === said, 'reason: split_says_it_of_another_project'); x.S.id = 'p'; x.bad = false;
     const main = read('apps/web/dist/dev-flow.js');
     ok(main.includes("      if (of !== openId) return;") && main.includes("new CustomEvent('dfw:items', { detail: { project: of, rev: tree ? Number(tree.tree_rev) || 0 : 0 } })") && main.includes("document.addEventListener('dfw:did', () => { if (openId) loadTree(); });"), 'reason: tree_behind_the_split');
   })());
