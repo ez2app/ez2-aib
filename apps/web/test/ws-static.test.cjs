@@ -9652,6 +9652,9 @@ let lgChecks = Promise.resolve();
     R.A.go('orb', true); R.A.go('rail'); R.click({ seat: 'seat_1' }); ok(R.A.state() === 'full' && JSON.stringify(R.opened) === '[["seat","seat_1"]]', 'reason: rail_seat_not_opened');
     R.A.go('orb', true); R.A.go('rail'); R.root.on.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); ok(R.A.state() === 'orb', 'reason: rail_esc_dead'); }
   // 橫放(上 / 下)時開設定:暫時靠左,關掉設定就回原位,不改記住的位置
+  // 打開設定就捲到它的第一行(中段矮時它在看不到的地方);收回設定時不捲
+  { const R = rig().init(); R.A.go('orb', true); R.A.go('rail'); const m = R.root.querySelector('.mid'); m.scrollTop = 10; m.getBoundingClientRect = () => ({ top: 100, height: 300 }); R.root.querySelector('.set').getBoundingClientRect = () => ({ top: 380, height: 200 });
+    R.click({ k: 'set' }); ok(m.scrollTop === 290, 'reason: rail_settings_cut_off ' + m.scrollTop); R.click({ k: 'set' }); ok(m.scrollTop === 290 && !R.A.dead(), 'reason: rail_settings_cut_off close'); }
   { const R = rig({ cfg: { dock: 'top' } }).init(); R.A.go('orb', true); R.A.go('rail'); const q = R.root.querySelector('.rail'); R.click({ k: 'set' }); ok(q.dataset.dock === 'left' && R.root.querySelector('.set').cls.has('on') && !R.saved.some((x) => 'dock' in x), 'reason: rail_dock_settings'); R.click({ k: 'set' }); ok(q.dataset.dock === 'top', 'reason: rail_dock_settings back'); }
   // 呼吸與極光:每秒 10 次;calm、減少動態、分頁藏起來就連計時器都沒有
   { const R = rig().init(); R.A.go('orb', true); R.A.go('rail'); const d = R.A.draws(); R.run(1000); const n = R.A.draws() - d; ok(n >= 5 && n <= 10, 'reason: rail_breath_rate ' + n);

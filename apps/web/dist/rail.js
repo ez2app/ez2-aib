@@ -235,6 +235,8 @@
     P.orb = Array.isArray(r.orb) && r.orb.length === 2 && r.orb.every((n) => n >= 0 && n <= 1000) ? r.orb : null;
     home = P.dock; zones(); words(); paintData(); shapeIt(); if (state === 'orb') placeOrb(); arm();
   }
+  // 設定在中段最下面:打開時捲到它的第一行,不然只露出半排
+  function setSee() { const m = $('.mid'); m.scrollTop += $('.set').getBoundingClientRect().top - m.getBoundingClientRect().top; }
   function act(kind, id) { if (go('full')) H.open(kind, id); }
   function click(e) {
     const t = e.target.closest('button'); if (!t) return; seenAt = Date.now(); if (Date.now() < ate) { ate = 0; return; }
@@ -246,7 +248,7 @@
     if (k === 'full') go('full');
     else if (k === 'orb') go('orb');
     else if (k === 'fold') { P.open = !P.open; save('open', P.open); frame(); shapeIt(); }
-    else if (k === 'set') { const s = $('.set'), was = P.open && P.dock !== 'top' && P.dock !== 'bottom' && s.classList.contains('on'); if (was) P.dock = home; else { if (home === 'top' || home === 'bottom') P.dock = 'left'; P.open = true; save('open', true); } s.classList.toggle('on', !was); words(); shapeIt(); }
+    else if (k === 'set') { const s = $('.set'), was = P.open && P.dock !== 'top' && P.dock !== 'bottom' && s.classList.contains('on'); if (was) P.dock = home; else { if (home === 'top' || home === 'bottom') P.dock = 'left'; P.open = true; save('open', true); } s.classList.toggle('on', !was); words(); shapeIt(); if (!was) setSee(); }
     else if (k === 'seats') { const flat = P.dock === 'top' || P.dock === 'bottom'; if (flat) return act('shared', ''); if (P.open) { P.kids = !P.kids; save('kids', P.kids); } else { P.open = P.kids = true; save('open', true); save('kids', true); } frame(); shapeIt(); } // 席:就地展開清單,點一席才回主畫面
     else if (k === 'ask') askOpen();
     else if (k === 'send') void askSend().catch(fail);
