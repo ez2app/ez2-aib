@@ -14,6 +14,11 @@
 //!   carries none, but for `dev_flow_task_read`.
 //! - A note is no approval: what asks the person's own window asks it still. `page_only` holds a
 //!   seat's token; a program of the same user that has the page's key is not held by it.
+//! - **Told of them** ([`wake`], 補 r5 L3, L4): a seat that is idle when a note is written, or
+//!   that ends a turn with notes still waiting, gets a letter in the flow's own voice: a task's
+//!   id and how many, never a word of them (R32). One letter for all that wait, three times at
+//!   most for the same ones; none to a seat in a turn (its next act carries them) or whose task
+//!   has not begun. On the event only: nothing is timed or polled (R2, R13).
 //! - Not found, not written: the answer goes as it was and the log says why; an act that was
 //!   done is never answered as one that was not.
 
@@ -21,8 +26,11 @@ use crate::dev_flow::{body_sha, Opened, Refused};
 use crate::dev_flow_api::{
     bad, check_idem, id_ok, kept, kept_text, key_of, parse, tell_page, wrote, Cx, Fresh, Said,
 };
+use crate::dev_flow_steps::{Call, CLAIM};
 use aib_core::flowrec::event::{NOTE_PUT, NOTE_SENT};
-use aib_store::flow::notes::{fits, NewNote, NoteGiven, NoteRow, NoteWith, NOTE_TEXT_MAX};
+use aib_store::flow::notes::{
+    fits, NewNote, NoteGiven, NoteRow, NoteWith, NOTE_TEXT_MAX, NOTE_WAKES,
+};
 use aib_store::flow::{FlowDb, Wrote};
 use aib_store::{NewEvent, Store};
 use axum::body::{to_bytes, Body};
@@ -30,6 +38,7 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -39,6 +48,8 @@ pub const NOTE_ADD: &str = "dev_flow_note_add";
 pub const NOTE_ID_PREFIX: &str = "dfo_";
 /// The 回頭看單 is refused with this while a note on the task was not handed to the seat.
 pub const NOTES_FIRST: &str = "notes_first";
+/// The send key of a letter that tells a seat notes wait: this and the letter's id.
+pub const WAKE_KEY_PREFIX: &str = "flow-note:";
 const PUT_EVENT_PREFIX: &str = "dev-flow:note-put:";
 const SENT_EVENT_PREFIX: &str = "dev-flow:note-sent:";
 
@@ -158,6 +169,9 @@ pub(crate) fn add_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> 
     if let Wrote::New(n) = &w {
         let id = format!("{PUT_EVENT_PREFIX}{}", n.id);
         tell_page(cx.store, note_event(NOTE_PUT, id, n, &n.at));
+        if let Some(steps) = crate::dev_flow_steps::steps() {
+            steps.note_put(&n.item);
+        }
     }
     wrote(w, |n| json!({ "note": note_json(&n) }))
 }
@@ -172,6 +186,67 @@ pub(crate) fn session_of(store: &Store, seat: &str) -> Option<String> {
             None
         }
     }
+}
+
+/// The letter that tells a seat `n` notes wait: a task's id and the number only (R32).
+fn wake_text(task: &str, n: usize) -> String {
+    format!(
+        "有 {n} 則真人寫給你的記一筆還沒看({task} 任務)。\
+         用 dev_flow 工具:先 do=task_read 看這一項,記一筆會附在回應裡"
+    )
+}
+
+/// Tells `seat` by a letter that notes wait for it, if it is idle and was not told of the same
+/// ones [`NOTE_WAKES`] times; whether one went. Never on an async thread ([`Call::send_now`]).
+/// Kept once it went: lost between the two, the next look sends under the same key, one letter.
+pub(crate) fn wake(
+    db: &FlowDb,
+    store: &Store,
+    call: &dyn Call,
+    seat: &str,
+    at: &str,
+) -> aib_store::Result<bool> {
+    if call.may(seat) != Some(true) || !call.idle(seat) {
+        return Ok(false);
+    }
+    let Some(w) = db.notes_waiting(seat, session_of(store, seat).as_deref())? else {
+        return Ok(false);
+    };
+    if w.told >= NOTE_WAKES || !crate::dev_flow_resume::note_shape_ok(&w.task, CLAIM, None) {
+        return Ok(false);
+    }
+    let key = format!("{WAKE_KEY_PREFIX}{}", w.next_id(seat));
+    if let Err(code) = call.send_now(seat, &wake_text(&w.task, w.notes.len()), &key) {
+        tracing::warn!(seat = %seat, code, "dev-flow: a seat not told of its notes");
+        return Ok(false);
+    }
+    db.note_woken(seat, &w, at)
+}
+
+/// `seat` ended a turn, or was started: the notes that still wait are told ([`wake`]).
+pub async fn turn_over(seat: String) {
+    let Some(steps) = crate::dev_flow_steps::steps() else {
+        return;
+    };
+    let told = tokio::task::spawn_blocking(move || steps.wake_for_notes(&seat)).await;
+    if told.is_err() {
+        tracing::warn!("dev-flow: a seat's notes not looked at after its turn");
+    }
+}
+
+/// The notes not handed over although each of `seats` that writes for them was told
+/// [`NOTE_WAKES`] times, for the card.
+pub(crate) fn told_in_vain(
+    db: &FlowDb,
+    store: &Store,
+    seats: &BTreeSet<String>,
+) -> aib_store::Result<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
+    for seat in seats {
+        let w = db.notes_waiting(seat, session_of(store, seat).as_deref())?;
+        out.extend(w.filter(|w| w.told >= NOTE_WAKES).into_iter().flat_map(|w| w.notes));
+    }
+    Ok(out)
 }
 
 /// Whether an answer of `status` with `body` may carry notes.

@@ -571,7 +571,9 @@ pub async fn run(
         while let Some(seat) = started_rx.recv().await {
             crate::seat_send::redeliver(redeliver_state.clone(), seat.clone()).await;
             // N-webonly-c32: then its open messages that are due are named once more
-            crate::mail_nudge::nudge(redeliver_state.clone(), seat).await;
+            crate::mail_nudge::nudge(redeliver_state.clone(), seat.clone()).await;
+            // FLOW 3.3.3: then, still idle, it is told of the person's notes that wait for it
+            crate::dev_flow_notes::turn_over(seat).await;
         }
     });
     // 5d33a REVIEW-d3wake L1: every seat looked at once, a look-again lost with the stop

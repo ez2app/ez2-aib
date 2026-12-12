@@ -251,7 +251,7 @@ The card of an item (3.3.2; `crates/aibd/src/dev_flow_card.rs`), worked out at t
 - A task: `at` {cell, kind, n, of} and `stations` [{cell, kind, times, sent_back, now, passed_by, worked_ms, waited_ms, stopped_ms, since {at, kind}}], each cell of its rulebook's version in order. `since`: a span runs there, its length is not known yet.
 - An item with tasks under it: `places` {done, not_begun, total, cells [{cell, kind, tasks}]} and `below` [{id, name, level, state, dot, cell}].
 - `basics`: `write` and `review` [{seat, brand}] (`brand` null: not one AIB 2.0 knows), `rulebook` {id, name, builtin, version}, `est_min`, `est_missing` (of an item above: how many of its tasks have no estimate), `worked_ms`, `waited_ms`, `stopped_ms`, `last_at` (of an item above: of all its tasks), `sent_back`, `needs` [{id, name, done}], `tests` [{n, text, sent_back}].
-- `notes` (記一筆, 3.3.3): the person's notes on this item, oldest first, [{id, item, text, at, with}]; `with` [{seat, sent_at, acked_at, how, lookback}], one for each seat it was handed to (none yet: `with` is not there). `sent_at` says aibd put it in an answer, never that the AI read it; `acked_at`, `how` and `lookback` come with the seat's answer on its 回頭看單.
+- `notes` (記一筆, 3.3.3): the person's notes on this item, oldest first, [{id, item, text, at, with}]; `with` [{seat, sent_at, acked_at, how, lookback}], one for each seat it was handed to (none yet: `with` is not there). `woken` 3, on one not handed over yet: its writer was told by a letter that many times and did not come for it. `sent_at` says aibd put it in an answer, never that the AI read it; `acked_at`, `how` and `lookback` come with the seat's answer on its 回頭看單.
 
 ### `GET /api/v1/dev-flow/items/{id}/spans`
 
@@ -323,6 +323,7 @@ Fields: `field dev_flow_note_add.type`, `field dev_flow_note_add.item`, `field d
 - The seat's tool says the notes apart from the data, as the person's: only those aibd put at the top of its own answer, never a `notes` in another's ticket.
 - **Who gets it**: the seat that writes the task now, for a note on the task or on an item above it; a writer named later gets it too. A reviewer gets none.
 - **How**: with the answer to the seat's next act here, as `notes` [{id, item, text, at, again}]: a 200, or the 409 `notes_first`. At most 5 notes and 4000 characters in one answer (a single longer one goes alone), the ones not handed over yet first. Not answered, it goes once more (`again` true) and no third time in one conversation; another conversation of the seat starts again. An act that only reads or that changes no seat's work carries none, but for `dev_flow_task_read`.
+- A seat that is idle when a note is written, or that ends a turn with notes still waiting, is told by one letter from `system:flow`: a task's id and how many, never the words. Its send key is `flow-note:<seat>:<the notes' hash>:<n>`; at most 3 for the same notes, anew when there is one more. None goes to a seat in a turn, or whose task has not begun and that is not called to it.
 - The notes are looked up and written as handed over as the answer leaves, after the act: an asker that hung up is gone by then and nothing is written for it. If they cannot be read or written the answer goes without them and the log says so; the act's own answer is not changed.
 
 ### `act dev_flow_merge_back`

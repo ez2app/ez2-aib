@@ -5,7 +5,7 @@
 use super::*;
 use crate::dev_flow_card::card_answer;
 use crate::dev_flow_lookback::{Inbox, Letter, LOOKBACK_ID_PREFIX, SUBMIT};
-use crate::dev_flow_notes::{answered, put_in, NOTE_ADD};
+use crate::dev_flow_notes::{answered, put_in, wake, NOTE_ADD, WAKE_KEY_PREFIX};
 use aib_core::flowrec::event::{NOTE_PUT, NOTE_SENT};
 use axum::response::IntoResponse;
 use std::future::Future;
@@ -25,6 +25,64 @@ fn left_with(h: &Here, seat: &str, status: StatusCode, mut body: Value) -> Value
 
 fn card_notes(h: &Here, item: &str) -> Value {
     ok(card_answer(true, Ok(h.db.clone()), &h.store, item))["notes"].clone()
+}
+
+/// Whether a letter told `seat` now that notes wait for it.
+fn woken(h: &Here, seat: &str) -> bool {
+    wake(&h.db, &h.store, &*h.notes, seat, AT).expect("wake")
+}
+
+// DNT8 (補 r5 L3) an idle seat is told that notes wait, one letter for all, how many and never a
+// word; three times for the same ones, anew for one more; not in a turn, not a reviewer, and no
+// more once they are handed over
+#[test]
+fn an_idle_writer_is_told_notes_wait_and_not_what_they_say() {
+    let h = here();
+    let item = h.item(&[A], &[B]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.page(&note(&item, "n1")));
+    ok(h.page(&note(&item, "n2")));
+    h.notes.busy.lock().expect("busy").push(A.to_owned());
+    assert!(!woken(&h, A), "reason: told_in_a_turn");
+    h.notes.busy.lock().expect("busy").clear();
+    assert!(!woken(&h, B), "reason: a_reviewer_told");
+    let letters = || h.notes.to(WAKE_KEY_PREFIX).len();
+    assert!(woken(&h, A) && letters() == 1, "reason: not_told");
+    let text = h.notes.texts().pop().expect("a letter");
+    assert!(text.contains(&item) && text.contains("2 則"), "{text}");
+    assert!(!text.contains("Mango-7731"), "reason: words_in_a_letter");
+    assert!(card_notes(&h, &item)[0].get("woken").is_none());
+    assert!(woken(&h, A) && woken(&h, A), "reason: not_told_again");
+    assert!(!woken(&h, A) && letters() == 3, "reason: told_without_end");
+    let card = card_notes(&h, &item);
+    assert_eq!(card[1]["woken"], 3, "reason: card_does_not_say");
+    ok(h.page(&note(&item, "n3")));
+    assert!(woken(&h, A) && letters() == 4, "reason: one_more_not_told");
+    let left = left_with(&h, A, StatusCode::OK, json!({ "done": true }));
+    assert_eq!(left.as_array().map(Vec::len), Some(3));
+    assert!(!woken(&h, A), "reason: told_of_what_it_has");
+}
+
+// DNT9 (補 r5 L4) a seat whose task has not begun and that is not called to it is not told; the
+// call there, it is. A letter that did not go is not counted
+#[test]
+fn a_seat_whose_turn_it_is_not_is_not_told() {
+    let h = here();
+    let item = h.item(&[A], &[B]);
+    ok(h.page(&note(&item, "n1")));
+    assert!(!woken(&h, A), "reason: told_before_its_turn");
+    assert!(h.steps.desk().now_for(A), "precondition: not_judged");
+    *h.notes.mute.lock().expect("mute") = true;
+    assert!(!woken(&h, A), "reason: one_not_sent_counted");
+    *h.notes.mute.lock().expect("mute") = false;
+    for n in 0..3 {
+        assert!(woken(&h, A), "reason: not_told {n}");
+    }
+    assert!(!woken(&h, A));
+    assert_eq!(
+        h.db.writers_under(&item).expect("writers"),
+        std::collections::BTreeSet::from([A.to_owned()])
+    );
 }
 
 /// No letter of another seat's.

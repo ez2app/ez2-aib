@@ -31,6 +31,7 @@ use crate::dev_flow_board::{ai_json, is_under, rows_of, Row, STATE_CANCELLED, ST
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
+use aib_store::flow::notes::NOTE_WAKES;
 use aib_store::flow::{
     Cell, DraftRow, FlowDb, ItemRow, Role, Snapshot, SpanRow, SplitView, StepRow,
 };
@@ -40,7 +41,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The rulebook an item goes by: the version its last step was taken under, or the latest of
 /// the one it follows when no step was.
@@ -455,9 +456,18 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     });
     put(&mut v, "below", below.collect());
     let notes = db.notes_on(&item.id)?;
-    let notes = notes
-        .iter()
-        .map(|(n, w)| crate::dev_flow_notes::with_json(n, w));
+    let vain = if notes.iter().any(|(_, with)| with.is_empty()) {
+        crate::dev_flow_notes::told_in_vain(db, store, &db.writers_under(&item.id)?)?
+    } else {
+        BTreeSet::new()
+    };
+    let notes = notes.iter().map(|(n, with)| {
+        let mut v = crate::dev_flow_notes::with_json(n, with);
+        if with.is_empty() && vain.contains(&n.id) {
+            v["woken"] = json!(NOTE_WAKES);
+        }
+        v
+    });
     put(&mut v, "notes", notes.collect());
     Ok(Some(Value::Object(v)))
 }

@@ -8990,7 +8990,7 @@ const shortcutChecks = (async () => {
     at: { cell: 'code', kind: 'code', n: 4, of: 9 },
     stations: [{ cell: 'plan', kind: 'plan', times: 2, sent_back: 1, worked_ms: 120000 }, { cell: 'review_plan', kind: 'review_plan', passed_by: true }, { cell: 'code', kind: 'code', times: 1, now: true, since: { at: 'T3', kind: 'wait' } }, { cell: 'hand_in', kind: 'hand_in' }],
     basics: { write: [{ seat: 'seat_a1', brand: 'claude' }], review: [{ seat: 'seat_x9', brand: null }], tests: [{ n: 1, text: 'open it', sent_back: 1 }], needs: [{ id: 'dfi_9', name: 'Pear', done: false }] },
-    notes: [{ id: 'n1', text: 'Note-one', at: 'T4' }, { id: 'n2', text: 'Note-two', at: 'T5', with: [{ seat: 'seat_a1', sent_at: 'T6', acked_at: 'T7', how: 'bigger' }, { seat: 'seat_zz', sent_at: 'T8' }] }] };
+    notes: [{ id: 'n1', text: 'Note-one', at: 'T4' }, { id: 'n3', text: 'Note-three', at: 'T4', woken: 3 }, { id: 'n2', text: 'Note-two', at: 'T5', with: [{ seat: 'seat_a1', sent_at: 'T6', acked_at: 'T7', how: 'bigger' }, { seat: 'seat_zz', sent_at: 'T8' }] }] };
   const line = (i, kind, what, more) => Object.assign({ id: 'l' + i, at: 'T' + i, kind, what, item: 'dfi_1', by: 'page:1' }, more || {});
   const lines = [line(9, 'review', 'review', { by: 'seat_x9', verdict: 'fail' }), line(8, 'words', 'not_ok', { text: '<i>no</i>', lines: [1] }), line(7, 'ticket', 'claim', { by: 'seat_q', item: 'dfi_z' })];
   const old = [line(2, 'council', 'concluded', { by: 'seat_a1', verdict: 'revise' })];
@@ -9007,7 +9007,7 @@ const shortcutChecks = (async () => {
     ok(t.includes('Claude') && t.includes('未知品牌') && !/seat_|page:|undefined|NaN|\[object|—|\?/.test(t), 'reason: card_shows_an_id_or_a_gap ' + t);
     const heads = () => all(body, (x) => x.tag === 'h3').map((x) => x.textContent).join();
     ok(heads() === [W.ask, W.stations, W.basics, W.notes, W.line].join() && !t.includes(W.b_est) && !t.includes(W.skip_why.split('{')[0]), 'reason: card_empty_part_drawn ' + heads());
-    ok(t.includes(W.note_waits) && t.includes('at T7 Claude 回應:bigger') && t.includes(W.note_sent.replace('{at}', 'at T8').replace('{who}', W.an_ai)), 'reason: card_notes ' + t);
+    ok(t.includes(W.note_waits) && t.includes(W.note_woken.replace('{n}', '3')) && t.includes('at T7 Claude 回應:bigger') && t.includes(W.note_sent.replace('{at}', 'at T8').replace('{who}', W.an_ai)), 'reason: card_notes ' + t);
     ok(t.includes(W.w_review_fail) && t.includes('<i>no</i>') && t.includes(W.lines_bad.replace('{list}', '1')) && t.includes(W.on_below) && !btns('同意 0').length, 'reason: card_timeline ' + t);
     // 一樣的答案:不重畫;格子的名字晚到:不重讀,補上
     const first = body.kids[0]; c.fire('visibilitychange'); await tick(); await tick();

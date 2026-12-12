@@ -79,8 +79,8 @@ kp 'if (a.from_parent) s.appendChild(el('\''p'\'', '\''dfcdm'\'', W.ask_up));' \
 kp 'const you = r.said_by === '\''you'\'' && r.quote;' \
    'const you = true;'
 # FCD18 a note given to nobody says nothing
-kp 'if (!w.length) q.appendChild(el('\''p'\'', '\''dfcdm'\'', W.note_waits));' \
-   ''
+kp 'W.note_woken, { n: n.woken }) : W.note_waits));' \
+   'W.note_woken, { n: n.woken }) : ""));'
 # FCD19 the lines read before are lost when it reads again
 kp 'const old = meet ? S.lines.filter((l) => !ids.has(l.id)) : [];' \
    'const old = [];'

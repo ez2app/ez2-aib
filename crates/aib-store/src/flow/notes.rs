@@ -12,6 +12,9 @@
 //!   again; one not known (its id not reported yet) is taken as the same.
 //! - [`FlowDb::notes_take`] picks and writes in one transaction: two answers at once never both
 //!   count a note as the same time.
+//! - `note_wakes`: a letter that told an idle seat notes wait for it, a row each; its id names
+//!   the seat, the notes it was for and which time it is ([`NOTE_WAKES`] at most). A note more
+//!   is another lot, counted anew.
 
 use super::*;
 
@@ -22,6 +25,8 @@ pub const NOTES_AT_ONCE: usize = 5;
 pub const NOTES_CHARS: usize = 4000;
 /// How many times a note goes to a seat in one conversation while it is not answered.
 pub const NOTE_TIMES: usize = 2;
+/// How many letters tell a seat of the same notes while it takes none of them.
+pub const NOTE_WAKES: usize = 3;
 
 /// One note, the person's words as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +75,16 @@ pub struct NoteWith {
     pub ack: Option<NoteAck>,
 }
 
+/// The notes that wait for a seat: `task` one it works, `lot` what names these notes together,
+/// `told` how many letters told it of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotesWaiting {
+    pub task: String,
+    pub notes: Vec<String>,
+    pub lot: String,
+    pub told: usize,
+}
+
 const NOTE_SELECT: &str = "SELECT n.id, n.project, n.item, n.text, n.by, n.at FROM notes n";
 
 fn note_from(r: &Row<'_>) -> rusqlite::Result<NoteRow> {
@@ -107,23 +122,38 @@ fn chain_in(c: &Connection, item: &str) -> rusqlite::Result<Option<Vec<String>>>
     Ok(Some(out))
 }
 
-/// The items whose notes `seat` gets now: each task it writes, not done nor put aside, and what
-/// is above it.
-fn items_of_writer_in(c: &Connection, seat: &str) -> rusqlite::Result<BTreeSet<String>> {
+/// The tasks `seat` writes now, not done nor put aside, each with what is above it (itself the
+/// first).
+fn tasks_of_writer_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<Vec<String>>> {
     let named: Vec<String> = {
         let sql = "SELECT DISTINCT item FROM item_roles WHERE seat = ?1 AND role = ?2";
         let mut st = c.prepare(sql)?;
         let rows = st.query_map(params![seat, Role::Write.as_str()], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    let mut out = BTreeSet::new();
+    let mut out = Vec::new();
     for item in named {
         if writer_in(c, &item)?.as_deref() != Some(seat) || done_in(c, &item)? {
             continue;
         }
-        out.extend(chain_in(c, &item)?.unwrap_or_default());
+        out.extend(chain_in(c, &item)?);
     }
     Ok(out)
+}
+
+/// The items whose notes `seat` gets now: [`tasks_of_writer_in`] and what is above each.
+fn items_of_writer_in(c: &Connection, seat: &str) -> rusqlite::Result<BTreeSet<String>> {
+    let tasks = tasks_of_writer_in(c, seat)?;
+    Ok(tasks.into_iter().flatten().collect())
+}
+
+/// Whether it is `seat`'s turn at the task `item`: begun, or called to it. One that waits for
+/// what it needs is neither, and no letter is sent for its notes: they go with its first act.
+fn at_work_in(c: &Connection, seat: &str, item: &str) -> rusqlite::Result<bool> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM steps WHERE item = ?1)";
+    let begun: bool = c.query_row(sql, params![item], |r| r.get(0))?;
+    let called = || calls::calls_on_in(c, seat);
+    Ok(begun || called()?.iter().any(|w| w.key.item == item))
 }
 
 /// The notes on `items` that `seat` has not answered, oldest first, each with how many times it
@@ -194,6 +224,13 @@ pub(super) fn ack_in(tx: &Transaction<'_>, a: &NoteAck) -> rusqlite::Result<usiz
          WHERE NOT EXISTS (SELECT 1 FROM note_acks WHERE note = ?1 AND seat = ?2)",
         params![a.note, a.seat, a.how, a.lookback, a.at],
     )
+}
+
+impl NotesWaiting {
+    /// The id of the letter that tells `seat` of them next, and what its send key ends with.
+    pub fn next_id(&self, seat: &str) -> String {
+        format!("{seat}:{}:{}", self.lot, self.told + 1)
+    }
 }
 
 impl FlowDb {
@@ -297,6 +334,79 @@ impl FlowDb {
         let open = open_in(&c, seat, session, &items)?;
         let unseen = open.into_iter().filter(|(_, _, here)| *here == 0);
         Ok(unseen.map(|(n, _, _)| n).collect())
+    }
+
+    /// The notes `seat` was not handed in this conversation, of the tasks it is its turn at;
+    /// none: no such note.
+    pub fn notes_waiting(&self, seat: &str, session: Option<&str>) -> Result<Option<NotesWaiting>> {
+        let c = self.read()?;
+        let mut tasks = Vec::new();
+        for t in tasks_of_writer_in(&c, seat)? {
+            let Some(task) = t.first() else {
+                continue;
+            };
+            if at_work_in(&c, seat, task)? {
+                tasks.push(t);
+            }
+        }
+        let items: BTreeSet<String> = tasks.iter().flatten().cloned().collect();
+        let open = open_in(&c, seat, session, &items)?;
+        let fresh = open.into_iter().filter(|(_, _, here)| *here == 0);
+        let due: Vec<NoteRow> = fresh.map(|(n, _, _)| n).collect();
+        let Some(first) = due.first() else {
+            return Ok(None);
+        };
+        let of = tasks.iter().find(|t| t.contains(&first.item));
+        let Some(task) = of.and_then(|t| t.first()).cloned() else {
+            return Ok(None);
+        };
+        let mut notes: Vec<String> = due.into_iter().map(|n| n.id).collect();
+        notes.sort();
+        let mut lot = sha256_hex(&notes.join("\n"));
+        lot.truncate(16);
+        let told: i64 = c.query_row(
+            "SELECT COUNT(*) FROM note_wakes WHERE seat = ?1 AND substr(id, 1, length(?2)) = ?2",
+            params![seat, format!("{seat}:{lot}:")],
+            |r| r.get(0),
+        )?;
+        Ok(Some(NotesWaiting {
+            task,
+            notes,
+            lot,
+            told: usize::try_from(told).unwrap_or(NOTE_WAKES),
+        }))
+    }
+
+    /// Keeps that a letter told `seat` of the notes `w`, its next time; whether it was not kept
+    /// before (two looks at once name the same one).
+    pub fn note_woken(&self, seat: &str, w: &NotesWaiting, at: &str) -> Result<bool> {
+        let (id, seat, at) = (w.next_id(seat), seat.to_owned(), at.to_owned());
+        self.write(move |c| {
+            let n = c.execute(
+                "INSERT INTO note_wakes (id, seat, at)
+                 SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM note_wakes WHERE id = ?1)",
+                params![id, seat, at],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    /// The seats a note on `item` goes to: the writers of it and of what is under it.
+    pub fn writers_under(&self, item: &str) -> Result<BTreeSet<String>> {
+        let c = self.read()?;
+        let named: Vec<String> = {
+            let mut st = c.prepare("SELECT DISTINCT seat FROM item_roles WHERE role = ?1")?;
+            let rows = st.query_map(params![Role::Write.as_str()], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut out = BTreeSet::new();
+        for seat in named {
+            let tasks = tasks_of_writer_in(&c, &seat)?;
+            if tasks.iter().flatten().any(|i| i == item) {
+                out.insert(seat);
+            }
+        }
+        Ok(out)
     }
 
     /// The project's notes handed to `seat` and not answered by it, oldest first.

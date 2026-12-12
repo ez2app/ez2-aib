@@ -103,7 +103,7 @@ fn call_from(r: &Row<'_>) -> rusqlite::Result<CallRow> {
     })
 }
 
-fn calls_on_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<CallRow>> {
+pub(super) fn calls_on_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<CallRow>> {
     let sql = format!("{CALL_SELECT} WHERE c.seat = ?1 AND {CALL_IS_ON} ORDER BY c.rowid");
     let mut st = c.prepare(&sql)?;
     let rows = st.query_map(params![seat], call_from)?;

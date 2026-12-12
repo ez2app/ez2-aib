@@ -147,6 +147,26 @@ python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
    '            for a in acks.iter().filter(|_| row.status != LOOKBACK_PARTIAL) {' \
    --expect-fail a_partial_sheet_keeps_the_answer_to_a_note \
    -- cargo test -p aibd --locked --lib a_partial_sheet_keeps_the_answer_to_a_note
+# FNT31 a seat in a turn is told by a letter
+kn 'call.may(seat) != Some(true) || !call.idle(seat)' \
+   'call.may(seat) != Some(true)' \
+   an_idle_writer_is_told_notes_wait_and_not_what_they_say
+# FNT32 the letters for the same notes have no end
+kn 'if w.told >= NOTE_WAKES || !crate' \
+   'if w.told > 99 || !crate' \
+   an_idle_writer_is_told_notes_wait_and_not_what_they_say
+# FNT33 a letter that did not go is counted
+kn '        tracing::warn!(seat = %seat, code, "dev-flow: a seat not told of its notes");' \
+   '        db.note_woken(seat, &w, at)?; tracing::warn!(code, "not told");' \
+   a_seat_whose_turn_it_is_not_is_not_told
+# FNT34 a seat is told of the notes of a task that is not its turn
+kx '            if at_work_in(&c, seat, task)? {' \
+   '            if at_work_in(&c, seat, task)? || !task.is_empty() {' \
+   a_seat_whose_turn_it_is_not_is_not_told
+# FNT35 what was handed over is told of again
+kx '        let fresh = open.into_iter().filter(|(_, _, here)| *here == 0);' \
+   '        let fresh = open.into_iter().filter(|(_, _, here)| *here < 9);' \
+   an_idle_writer_is_told_notes_wait_and_not_what_they_say
 # FNT0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_notes.rs <<'PY'
 import subprocess, sys

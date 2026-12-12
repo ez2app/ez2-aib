@@ -9931,6 +9931,17 @@
       "scope_note": "FLOW 3.3.2 項目的卡片:頁面字(note_waits)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
     },
     {
+      "key": "ui.devflow.card.note_woken",
+      "zh-TW": "叫了 {n} 次,還沒送到",
+      "en": "Told {n} times, not delivered yet",
+      "ja": "{n} 回知らせましたが、まだ届いていません",
+      "ko": "{n}번 알렸지만 아직 전달되지 않음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 3.3.2 項目的卡片:頁面字(note_woken)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
       "key": "ui.devflow.card.reading",
       "zh-TW": "讀取中…",
       "en": "Reading…",

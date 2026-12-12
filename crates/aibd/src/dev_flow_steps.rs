@@ -157,6 +157,10 @@ pub trait Call: Send + Sync {
     fn may(&self, _seat: &str) -> Option<bool> {
         Some(true)
     }
+    /// Whether the seat is in no turn now.
+    fn idle(&self, _seat: &str) -> bool {
+        true
+    }
     /// `job` run off this thread; a stand-in runs it here.
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
         job();
@@ -215,6 +219,10 @@ impl Call for AibdCall {
         };
         let mode = self.st.store.seat_meta(seat).ok()?.and_then(|m| m.mode);
         Some(here && crate::dev_flow_read::flow_mode_may(mode.as_deref()))
+    }
+
+    fn idle(&self, seat: &str) -> bool {
+        !self.st.sessions.in_turn(seat)
     }
 
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
@@ -855,6 +863,25 @@ impl Steps {
     /// What each seat is called to do.
     pub fn desk(&self) -> &Arc<Desk> {
         &self.desk
+    }
+
+    /// Tells `seat` of the notes that wait for it, when it is idle (3.3.3 補 r5 L3).
+    pub fn wake_for_notes(&self, seat: &str) {
+        let at = crate::sessions::now_rfc3339();
+        let told = crate::dev_flow_notes::wake(&self.db, &self.store, &*self.call, seat, &at);
+        if let Err(e) = told {
+            tracing::warn!(error = %e, seat = %seat, "dev-flow: a seat's notes not looked at");
+        }
+    }
+
+    /// A note was written on `item`: the seats that write for it are told, off this thread.
+    pub fn note_put(self: &Arc<Self>, item: &str) {
+        let (steps, item) = (Arc::clone(self), item.to_owned());
+        self.call
+            .later(Box::new(move || match steps.db.writers_under(&item) {
+                Ok(seats) => seats.iter().for_each(|s| steps.wake_for_notes(s)),
+                Err(e) => tracing::warn!(error = %e, "dev-flow: whom a note goes to not read"),
+            }));
     }
 
     /// The seats' inboxes, once set.
@@ -2978,6 +3005,8 @@ pub(crate) mod stand {
         pub(crate) mute: Mutex<bool>,
         /// The seats put away: told nothing (2.4.5 B).
         pub(crate) gone: Mutex<Vec<String>>,
+        /// The seats in a turn (3.3.3).
+        pub(crate) busy: Mutex<Vec<String>>,
         /// Whether a seat may be told cannot be read.
         pub(crate) unread: Mutex<bool>,
         /// Run once, when the next letter has gone and the one after it has not.
@@ -3026,6 +3055,10 @@ pub(crate) mod stand {
         fn may(&self, seat: &str) -> Option<bool> {
             let gone = self.gone.lock().expect("gone").iter().any(|s| s == seat);
             (!*self.unread.lock().expect("unread")).then_some(!gone)
+        }
+
+        fn idle(&self, seat: &str) -> bool {
+            !self.busy.lock().expect("busy").iter().any(|s| s == seat)
         }
 
         fn sent_to(&self, key: &str) -> Option<String> {
