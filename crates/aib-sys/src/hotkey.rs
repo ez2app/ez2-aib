@@ -22,6 +22,8 @@ pub const ACTIONS: [&str; 3] = ["rail", "ask", "shot"];
 pub const GAP: Duration = Duration::from_millis(500);
 /// Exit: the arguments are not exactly a version this understands.
 pub const BAD_ARGS: u8 = 64;
+/// Whether this platform has them.
+pub const HERE: bool = cfg!(windows);
 /// Exit: no system-wide keys on this platform (yet).
 pub const NOT_HERE: u8 = 3;
 

@@ -5,6 +5,10 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: shortcuts are kept in `<data>/hotkeys.json` (acts `hotkeys_get`, `hotkeys_set`, the built-in page
+  only). Three of them may work system-wide (open the sidebar, put the cursor in its box, start a screenshot):
+  off until turned on, Windows only so far. aibd starts itself again as `aibd hotkey-run` to hold them; a press
+  goes to the page used last and is neither stored nor logged (`hotkey_used`, `hotkey_take`).
 - aibd: the page has a glass sidebar. With nobody at it for 3 minutes (never / 1 / 3 / 5 / 10) the page
   shrinks to a small ball; the ball opens the sidebar, the sidebar gives the full page back. The seats,
   the event stream and the notices go on as before. Its settings are kept by aibd in `<data>/rail.json`

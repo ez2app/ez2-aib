@@ -49,6 +49,8 @@ run `AIBD_WRITE_TIMERS_DOC=1 cargo test -p aibd timers`.
 | `site_seat.wait` | operation | 200 ms | 300 s | only while one site_* line runs on the host's entry: re-check its ssh until it ends, stop it at the line's limit (40 s a read, 300 s a push) |
 | `site_seat.owner` | operation | 500 ms | 300 s | only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, the owner said no, the AI hung up, or 300 s |
 | `site_apply.turn_wait` | operation | 1 s | 5 s | only while a site apply's gate call was refused for its 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 3 times, stop at 5 s (f163c L1, 08de5 12-02) |
+| `hotkey.restart` | operation | 5 s | 6 s | only after the system-wide keys' own process ended by itself: wait 5 s, then start it again, at most 3 starts |
+| `hotkey.end_wait` | operation | 50 ms | 2 s | only after the system-wide keys' own process closed its output: re-check it until it exits, kill it at 2 s |
 | `site_login.step` | operation | 1 s | 60 s | only while one login link is being made through the owner card's gate: wait one gate turn (1.1 s) between its calls and re-ask the operation's status until it ends, stop at 60 s (SPEC-site-login-card r7, afb95 C6) |
 | `site_push.step` | operation | 1 s | 300 s | only while one stage push / undo runs through the owner card's gate: wait one gate turn (1.1 s) between its calls and re-ask the operation's status until it ends, stop at 300 s (DESIGN-site-push-aibd-18992-1208) |
 | `site_bind.watch` | operation | 100 s | 12 h | only while an AI that manages a site runs: ask the host whether its right still stands and stop it when not, within 5 minutes; begun again at 12 h |

@@ -11,7 +11,7 @@
 //! stream first, so the graceful stop does not wait on an open page.
 
 use crate::api::AppState;
-use axum::extract::{Query, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
@@ -129,6 +129,9 @@ pub fn close() {
 pub struct StreamQuery {
     cursor: Option<i64>,
     aggregate_id: Option<String>,
+    /// The built-in page asks to be told of the system-wide keys ([`crate::hotkeys`]).
+    #[serde(default)]
+    keys: u8,
 }
 
 /// Where a stream starts: `Last-Event-ID` (a reconnect) wins over `?cursor=`; neither ⇒ 0.
@@ -173,6 +176,7 @@ pub fn sse_of(e: &aib_store::StoredEvent) -> Event {
 /// `GET /api/v1/events/stream`.
 pub async fn stream(
     State(st): State<AppState>,
+    Extension(c): Extension<crate::guard::Caller>,
     headers: HeaderMap,
     Query(q): Query<StreamQuery>,
 ) -> Response {
@@ -197,8 +201,14 @@ pub async fn stream(
     let (tx, rx) = mpsc::channel(BUFFER);
     let store = st.store.clone();
     let only = q.aggregate_id;
+    let joined = if q.keys == 1 {
+        crate::hotkeys::join(&c, only.is_some(), &tx).await
+    } else {
+        None
+    };
     tokio::spawn(async move {
         let _slot = slot;
+        let _joined = joined;
         loop {
             if CLOSING.load(Ordering::SeqCst) {
                 return;

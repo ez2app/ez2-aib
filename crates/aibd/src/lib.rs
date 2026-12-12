@@ -74,6 +74,7 @@ pub mod host_ssh;
 pub mod hosts;
 pub mod hotkey_cfg;
 pub mod hotkey_pages;
+pub mod hotkeys;
 pub mod idem;
 pub mod import;
 pub mod import_more;

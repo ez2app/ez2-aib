@@ -81,6 +81,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::talk_limit::SET,
     crate::rail_cfg::SET,
     crate::rail_cfg::STATUS,
+    crate::hotkeys::GET,
+    crate::hotkeys::SET,
+    crate::hotkeys::USED,
+    crate::hotkeys::TAKE,
     crate::web_custom::STATE,
     crate::web_custom::APPLY,
     crate::web_custom::DISCARD,
@@ -522,6 +526,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     StatusCode::FORBIDDEN,
                     "page_only",
                     "the sidebar is set from the built-in page only",
+                );
+            }
+            // the shortcuts are the person's keyboard: a seat's token neither reads nor sets them
+            // and never speaks for a page
+            if crate::hotkeys::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the shortcuts are set from the built-in page only",
                 );
             }
             // the message-limit switch is the person's: a seat's token neither moves nor reads it
@@ -1445,6 +1458,23 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::rail_cfg::act(body).await;
+        }
+        // the shortcuts and the keys' way to a page: the built-in page only, as the sidebar's
+        Some(
+            crate::hotkeys::GET
+            | crate::hotkeys::SET
+            | crate::hotkeys::USED
+            | crate::hotkeys::TAKE,
+        ) => {
+            let keys_from_user_page = held_as_user_page(&page).await;
+            if keys_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the shortcuts are set from the built-in page only",
+                );
+            }
+            return crate::hotkeys::act(&page, body).await;
         }
         // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
         // only, as talk_resume; the cabin's hour and the rounds stay whatever it says
