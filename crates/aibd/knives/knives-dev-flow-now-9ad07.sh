@@ -113,8 +113,8 @@ kk '    (crate::dev_flow_graph::LAYOUT_SET, WORDS),' \
 kk '                None => return Ok(None),' '                None => Vec::new(),' \
    a_mode_not_read_takes_no_call_back
 # DNWK27 (18992 M3) every call of the turn is taken as said by the answer: the others have no letter
-kk '                let how = if told && n == 0 { CALL_REPLY } else { CALL_LETTER };' \
-   '                let how = if told && n < 99 { CALL_REPLY } else { CALL_LETTER };' \
+kk '                let how = if told && n == 0 {' \
+   '                let how = if told && n < 99 {' \
    what_the_answer_does_not_say_gets_its_letter
 # DNWK28 (afb95 L1) a call's letter is made of whatever step is last now
 kk '        if last.as_ref().map(|s| &s.id) != k.step.as_ref() {' \

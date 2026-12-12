@@ -1354,7 +1354,11 @@ impl Steps {
         }
         let claim = TicketKind::Claim.as_str();
         let all = self.db.tickets_of(item)?;
-        Ok(all.into_iter().rev().find(|t| t.kind == claim).map(|t| t.id))
+        Ok(all
+            .into_iter()
+            .rev()
+            .find(|t| t.kind == claim)
+            .map(|t| t.id))
     }
 
     /// 7.1.2 6.5: with a time keeper, a ticket is taken only once it says it is joined
@@ -2169,8 +2173,7 @@ impl Steps {
             if let (false, true, Some(head)) = (there, state.lit, &state.head) {
                 match self.inspect.base_holds(&writer, head) {
                     Ok(Some(now)) => {
-                        let put =
-                            crate::dev_flow_afterclean::keep_merged(&self.db, t, &now, &at);
+                        let put = crate::dev_flow_afterclean::keep_merged(&self.db, t, &now, &at);
                         there = put.is_some();
                         new |= put == Some(true);
                     }

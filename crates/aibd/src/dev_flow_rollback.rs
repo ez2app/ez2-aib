@@ -701,6 +701,15 @@ pub(crate) fn run_locked(
     before_apply: &dyn Fn(),
 ) -> Outcome {
     let mut out = Outcome::default();
+    // a 合回 into the folder is done before its HEAD is read here, or waits for the end of this
+    let lock = match crate::seat_worktree::base_lock(base) {
+        Ok(l) => l,
+        Err(e) => {
+            out.halt = Some(Halt::Git(e));
+            return out;
+        }
+    };
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     match head_of(base, hooks) {
         Ok(now) if now == l.c => {}
         Ok(now) => {
@@ -2021,6 +2030,36 @@ mod tests {
         assert_eq!(out.made, None, "reason: rolled_back_without_snapshot");
         assert_eq!(r.head(), c);
         assert!(no_index_left(&r));
+    }
+
+    // DNW-B15 (afb95 e7b362852c646b50 N4) a 合回 has the folder: the rollback waits, and reads the
+    // head only after it, so one moved meanwhile stops it
+    #[test]
+    fn a_rollback_waits_for_the_folder_before_it_reads_its_head() {
+        let Some((r, b, h, _)) = task() else {
+            return;
+        };
+        let l = r.list(&b, &h);
+        let held = crate::seat_worktree::base_lock(&r.base).expect("lock");
+        std::thread::scope(|s| {
+            let one = held.lock().expect("held");
+            let (base, hooks, index) = (r.base.clone(), r.hooks.clone(), r.index_dir());
+            let l = &l;
+            let back = s.spawn(move || run_locked(&base, &hooks, &index, ITEM, 1, l, &|| {}));
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let early = back.is_finished();
+            r.put("late.txt", b"late\n");
+            g(&r.base, &["add", "late.txt"]);
+            g(&r.base, &["commit", "-q", "-m", "late"]);
+            drop(one);
+            let out = back.join().expect("join");
+            assert!(!early, "reason: did_not_wait");
+            assert!(
+                matches!(out.halt, Some(Halt::HeadMoved { .. })) && out.snapshot.is_none(),
+                "reason: read_before_it_waited {:?}",
+                out.halt
+            );
+        });
     }
 
     // DFF-R7 (§2.8 7, 18992 L1) after S and R, before applying: a head moved, a kept file

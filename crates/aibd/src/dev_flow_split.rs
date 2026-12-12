@@ -2042,9 +2042,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
         if !reads {
             return got;
         }
-        with_choices(got, || {
-            crate::dev_flow_team::choices_now(&data, &*personas)
-        })
+        with_choices(got, || crate::dev_flow_team::choices_now(&data, &*personas))
     };
     said(with_cx(&st, work).await)
 }
@@ -3450,7 +3448,10 @@ mod tests {
         assert_eq!(h.db.split_view(&p).expect("view"), before);
         // the roles and personas to choose from come with a read answered, and are not even
         // asked for when it is refused (afb95 L1)
-        let with = ok(with_choices(h.seat(A, &read(&p)), || json!({ "roles": [] })));
+        let with = ok(with_choices(
+            h.seat(A, &read(&p)),
+            || json!({ "roles": [] }),
+        ));
         assert_eq!(with["choices"], json!({ "roles": [] }));
         let no = with_choices(h.seat(B, &read(&p)), || panic!("reason: choices_read"));
         assert_eq!(refused(no), want);

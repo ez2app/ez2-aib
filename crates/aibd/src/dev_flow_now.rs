@@ -544,7 +544,13 @@ impl<'a> Project<'a> {
             }
         }
         // a round ends by the person's hand only
-        Ok(worst.map(|w| if self.round { Waits::Person(Why::Round) } else { w }))
+        Ok(worst.map(|w| {
+            if self.round {
+                Waits::Person(Why::Round)
+            } else {
+                w
+            }
+        }))
     }
 
     /// 「要先有 `needs`」 for `seat`; none: it is there.
@@ -632,11 +638,12 @@ impl<'a> Project<'a> {
             REVIEW_PLAN => {
                 let claim = TicketKind::Claim.as_str();
                 let all = self.db.tickets_of(id)?;
-                all.into_iter().rev().find(|t| t.kind == claim).map(|t| t.id)
+                all.into_iter()
+                    .rev()
+                    .find(|t| t.kind == claim)
+                    .map(|t| t.id)
             }
-            REVIEW | LOOKBACK if self.came_to_review(id)? => {
-                self.done_waits(seat, id, kind)?
-            }
+            REVIEW | LOOKBACK if self.came_to_review(id)? => self.done_waits(seat, id, kind)?,
             _ => None,
         };
         Ok(about.map(|about| CallKey {
@@ -765,12 +772,24 @@ mod tests {
         let back = |i: &str, n| at(i, n, Ask::Back(DO_DONE));
         let look = |i: &str, n| at(i, n, Ask::After(DO_LOOKBACK, None));
         let all = [new("n"), look("l", 1), back("b", 2), own()];
-        assert_eq!(picked(&all, &[]), call("a", DO_DONE), "reason: not_in_hand_first");
-        assert_eq!(picked(&all[..3], &[]), call("b", DO_DONE), "reason: not_back_first");
+        assert_eq!(
+            picked(&all, &[]),
+            call("a", DO_DONE),
+            "reason: not_in_hand_first"
+        );
+        assert_eq!(
+            picked(&all[..3], &[]),
+            call("b", DO_DONE),
+            "reason: not_back_first"
+        );
         assert_eq!(picked(&all[..2], &[]), call("l", DO_LOOKBACK));
         assert_eq!(picked(&all[..1], &[]), call("n", DO_CLAIM));
         let two = [look("l2", 9), look("l1", 4)];
-        assert_eq!(picked(&two, &[]), call("l1", DO_LOOKBACK), "reason: not_the_first_reached");
+        assert_eq!(
+            picked(&two, &[]),
+            call("l1", DO_LOOKBACK),
+            "reason: not_the_first_reached"
+        );
         assert_eq!(picked(&[], &[]), Err(Waits::Nothing));
     }
 
@@ -782,7 +801,11 @@ mod tests {
         let both = [new("a"), new("b")];
         assert_eq!(picked(&both, &[]), call("a", DO_CLAIM));
         let on = [on];
-        assert_eq!(picked(&both, &on), call("b", DO_CLAIM), "reason: called_to_another");
+        assert_eq!(
+            picked(&both, &on),
+            call("b", DO_CLAIM),
+            "reason: called_to_another"
+        );
         // not to be claimed any more: the first one again
         let gone = [new("a"), at("b", 0, Ask::Rest)];
         assert_eq!(picked(&gone, &on), call("a", DO_CLAIM));
@@ -790,7 +813,11 @@ mod tests {
         let on = [pick(std::slice::from_ref(&later), &[], &[]).expect("c")];
         let backs = [at("d", 3, Ask::Back(DO_DONE)), later];
         assert_eq!(picked(&backs, &[]), call("d", DO_DONE));
-        assert_eq!(picked(&backs, &on), call("c", DO_DONE), "reason: pulled_off_its_work");
+        assert_eq!(
+            picked(&backs, &on),
+            call("c", DO_DONE),
+            "reason: pulled_off_its_work"
+        );
     }
 
     // DNW3 (T14) while a task not handed in waits for somebody, no new one is claimed; one that
@@ -817,10 +844,17 @@ mod tests {
         // put aside while in 寫程式: it still holds the claims, and the person is waited for
         let mut aside = at("c", 9, Ask::Rest);
         aside.in_code = true;
-        assert_eq!(picked(&[aside.clone(), new("n")], &[]), Err(Waits::Person(Why::Aside)));
+        assert_eq!(
+            picked(&[aside.clone(), new("n")], &[]),
+            Err(Waits::Person(Why::Aside))
+        );
         aside.passed_on = true;
         let off = Waits::Person(Why::TakeOff);
-        assert_eq!(picked(&[aside.clone(), new("n")], &[]), Err(off), "reason: add_back_asked");
+        assert_eq!(
+            picked(&[aside.clone(), new("n")], &[]),
+            Err(off),
+            "reason: add_back_asked"
+        );
         aside.project = "p2".to_owned();
         assert_eq!(picked(&[aside, new("n")], &[]), call("n", DO_CLAIM));
     }
@@ -831,7 +865,11 @@ mod tests {
     fn a_claim_waits_for_what_it_needs() {
         let needs = |i: &str, w| at(i, 0, Ask::Claim { unmet: Some(w) });
         let some = [needs("a", Waits::Needs), new("b")];
-        assert_eq!(picked(&some, &[]), call("b", DO_CLAIM), "reason: needs_not_looked_at");
+        assert_eq!(
+            picked(&some, &[]),
+            call("b", DO_CLAIM),
+            "reason: needs_not_looked_at"
+        );
         assert_eq!(picked(&some[..1], &[]), Err(Waits::Needs));
         let merge = Waits::Person(Why::Merge);
         let two = [needs("a", Waits::Needs), needs("b", merge)];
@@ -851,7 +889,11 @@ mod tests {
         let mut next = new("n");
         next.unit = "u2".to_owned();
         let two = [sent.clone(), next.clone()];
-        assert_eq!(of(&two, Waits::Review), Err(Waits::Review), "reason: the_head_moves_on");
+        assert_eq!(
+            of(&two, Waits::Review),
+            Err(Waits::Review),
+            "reason: the_head_moves_on"
+        );
         next.project = "p2".to_owned();
         let two = [sent.clone(), next.clone()];
         assert_eq!(of(&two, Waits::Review), Err(Waits::Review));

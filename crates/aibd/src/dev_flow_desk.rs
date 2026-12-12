@@ -20,8 +20,7 @@ use crate::dev_flow_now::{judge, Judged, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPO
 use crate::dev_flow_steps::{spot_of, Call, CLAIM, LOOKBACK, REVIEW_PLAN, REVIEW_SELF};
 use crate::dev_flow_tickets as tk;
 use aib_store::flow::calls::{
-    CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK,
-    CALL_WHY_PLUGIN_OFF,
+    CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_PLUGIN_OFF,
 };
 use aib_store::flow::FlowDb;
 use axum::body::{to_bytes, Body};
@@ -245,10 +244,7 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
     };
     if let Some((ticket, lines)) = &more.back {
         let lines: Vec<String> = lines.iter().map(i64::to_string).collect();
-        text.push_str(&format!(
-            ";退回:第 {} 條沒過,看 {ticket}",
-            lines.join("、")
-        ));
+        text.push_str(&format!(";退回:第 {} 條沒過,看 {ticket}", lines.join("、")));
     }
     if more.letters > 0 {
         text.push_str(&format!(";你有 {} 則信沒關,先處理", more.letters));
@@ -315,7 +311,11 @@ impl Desk {
                 let Ok(id) = crate::sessions::new_id(CALL_ID_PREFIX) else {
                     return Ok(None);
                 };
-                let how = if told && n == 0 { CALL_REPLY } else { CALL_LETTER };
+                let how = if told && n == 0 {
+                    CALL_REPLY
+                } else {
+                    CALL_LETTER
+                };
                 let how = how.to_owned();
                 out.push(CallWant { id, key, how });
             }
@@ -396,7 +396,9 @@ impl Desk {
         if k.act != DO_LOOKBACK {
             return Ok(Some((s.to_cell, None)));
         }
-        let book = self.db.rulebook_version(&s.ruleset, Some(s.ruleset_version))?;
+        let book = self
+            .db
+            .rulebook_version(&s.ruleset, Some(s.ruleset_version))?;
         let cells = book.and_then(|v| aib_store::flow::cells_of_json(&v.cells_json));
         let cells = cells.unwrap_or_default();
         let here = crate::dev_flow_rulebook::kind_in(&s.to_cell, &[cells.as_slice()]) == LOOKBACK;
@@ -655,7 +657,11 @@ mod tests {
             .collect();
         let act = async { said(StatusCode::OK) };
         let r = followed("piles", act, |r| async move { r }).await;
-        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS, "reason: piled_up");
+        assert_eq!(
+            r.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "reason: piled_up"
+        );
         let act = async { said(StatusCode::OK) };
         let r = followed("another", act, |r| async move { r }).await;
         assert_eq!(r.status(), StatusCode::OK);

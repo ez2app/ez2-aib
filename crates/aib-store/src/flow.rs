@@ -254,6 +254,7 @@ use std::time::Duration;
 pub mod calls;
 pub mod custom;
 pub mod dry;
+pub mod marks;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
 pub const V_RULEBOOKS: i64 = 7;
@@ -6861,7 +6862,9 @@ impl FlowDb {
         f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     ) -> Result<mpsc::Receiver<Result<T>>> {
         if calls::judging() {
-            return Err(StoreError::Invalid("seat_calls: the judge of a turn only reads"));
+            return Err(StoreError::Invalid(
+                "seat_calls: the judge of a turn only reads",
+            ));
         }
         let (rtx, rrx) = mpsc::sync_channel(1);
         let job: Job = Box::new(move |c| {

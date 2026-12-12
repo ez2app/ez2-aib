@@ -11,9 +11,12 @@
 //! A worktree is not a sandbox: a same-user AI can still reach other folders, so no page
 //! text built from here says "isolated" (decision Q1 point 5).
 
+use crate::dev_flow_brings::Refusal;
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 /// Top-level files the providers load as project settings (the same names as
 /// [`crate::seats::PROJECT_SETTINGS`]) plus every file under [`crate::seats::PROJECT_DIR`].
@@ -444,6 +447,9 @@ fn git_env(home: &Path) -> Vec<(String, String)> {
         ("HOME".to_owned(), home.to_string_lossy().into_owned()),
         ("GIT_CONFIG_NOSYSTEM".to_owned(), "1".to_owned()),
         ("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned()),
+        // afb95 2de0bc92223ea8ad 4: a commit is read as it is, never as a refs/replace/ of the
+        // repository (a seat writes there) says it is
+        ("GIT_NO_REPLACE_OBJECTS".to_owned(), "1".to_owned()),
         ("LC_ALL".to_owned(), "C".to_owned()),
     ];
     if let Ok(p) = std::env::var("PATH") {
@@ -548,6 +554,9 @@ fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
         .arg("-c")
         .arg(format!("core.hooksPath={}", hooks.display()))
         .args(["-c", "core.fsmonitor=false", "-c", "protocol.allow=never"])
+        // afb95 e7b362852c646b50 N3: a commit's parents are read of the commit, never of a
+        // commit-graph file beside it
+        .args(["-c", "core.commitGraph=false"])
         // a repo may say rerere.enabled (the real ez2-aib does, so it is on the list); aibd
         // never replays resolutions recorded in a seat-writable .git/rr-cache into a 合回
         .args(["-c", "rerere.enabled=false"])
@@ -1291,6 +1300,93 @@ pub fn base_holds(
     }
 }
 
+/// The commits heads stand on that the author's HEAD does not hold (2.4.5 B 做法 r8 §1).
+#[derive(Debug, Clone, Default)]
+pub struct Graph {
+    /// Each such commit and its parents.
+    parents: HashMap<String, Vec<String>>,
+    /// Every head asked for that the repository has.
+    known: HashSet<String>,
+}
+
+impl Graph {
+    pub fn new(parents: HashMap<String, Vec<String>>, known: HashSet<String>) -> Graph {
+        Graph { parents, known }
+    }
+
+    /// `head` is in the repository (a test's way to say the author's folder has it).
+    #[cfg(test)]
+    pub(crate) fn with_known(mut self, head: &str) -> Graph {
+        self.known.insert(head.to_owned());
+        self
+    }
+
+    /// The repository has it: a head asked for, or a commit of the graph.
+    pub fn known(&self, head: &str) -> bool {
+        self.known.contains(head) || self.fresh(head)
+    }
+
+    /// The author's HEAD does not hold it.
+    pub fn fresh(&self, commit: &str) -> bool {
+        self.parents.contains_key(commit)
+    }
+
+    /// `head` and all it stands on, without what the author's HEAD holds.
+    pub fn under(&self, head: &str) -> HashSet<&str> {
+        let mut out = HashSet::new();
+        let mut next = vec![head];
+        while let Some(c) = next.pop() {
+            if let Some((c, parents)) = self.parents.get_key_value(c) {
+                if out.insert(c.as_str()) {
+                    next.extend(parents.iter().map(String::as_str));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Heads in one run of git: its input is written whole before its output is read ([`git_in`]),
+/// so one run takes no more than a pipe holds.
+const HEADS_A_RUN: usize = 100;
+
+/// [`Graph`] of `heads` in the author's repository at `base_dir` (after [`repo_safe`]); the
+/// author's HEAD read once. A head that is not a full head is an error; one the repository does
+/// not have is not [`Graph::known`].
+pub fn graph_of(base_dir: &Path, hooks: &Path, heads: &[&str]) -> Result<Graph, String> {
+    if let Some(bad) = heads.iter().find(|h| !full_sha(h)) {
+        return Err(format!("not a full head: {bad}"));
+    }
+    let now = git(base_dir, hooks, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+    let mut g = Graph::default();
+    for some in heads.chunks(HEADS_A_RUN) {
+        let asked = format!("{}\n", some.join("\n"));
+        let args = ["cat-file", "--batch-check=%(objectname) %(objecttype)"];
+        let said = git_in(base_dir, hooks, &args, Some(asked.as_bytes()), None)?;
+        let there: Vec<&str> = said
+            .lines()
+            .filter_map(|l| l.strip_suffix(" commit"))
+            .collect();
+        if said.lines().count() != some.len() {
+            return Err("cat-file did not answer for every head".to_owned());
+        }
+        if there.is_empty() {
+            continue;
+        }
+        let asked = format!("{}\n^{now}\n", there.join("\n"));
+        let args = ["rev-list", "--parents", "--stdin"];
+        let said = git_in(base_dir, hooks, &args, Some(asked.as_bytes()), None)?;
+        for l in said.lines() {
+            let mut ids = l.split_whitespace().map(str::to_owned);
+            if let Some(c) = ids.next() {
+                g.parents.insert(c, ids.collect());
+            }
+        }
+        g.known.extend(there.into_iter().map(str::to_owned));
+    }
+    Ok(g)
+}
+
 /// FLOW 6.2.1 (做法 r2 §1 變大就停): the lines added and taken away between two full heads, read
 /// in the author's repository at `base_dir` (after [`repo_safe`]; `diff --numstat` with no
 /// external diff and no textconv); a binary file counts 0.
@@ -1409,9 +1505,81 @@ pub enum MergeBack {
     /// A commit to merge adds, changes or removes a file a provider loads as settings
     /// ([`loads_as_settings`]): nothing merged (519d0 N-webonly-c23, 5d33a H1).
     SettingsTouched(Vec<String>),
-    /// Only with an expected head (3.1 做法 r3 §5): the copy's head read now (`now`) is not the
-    /// one the reviews passed (`want`), so the work changed after review: nothing merged.
+    /// Only with [`Expect`]: the copy's head read now (`now`) does not stand on the one the
+    /// reviews passed (`want`), so the seat rewrote it: nothing merged.
     HeadMoved { want: String, now: String },
+    /// Not merged, and why: [`Ask`]'s no, or the done's ref is not the head expected.
+    Refused(Refusal),
+}
+
+/// 合回 of the head the reviews passed (3.1 做法 r3 §5; 2.4.5 B 做法 r8 §1).
+pub struct Expect<'a> {
+    /// The done whose head it is: [`FLOW_REF`]`<done>/done` has to name it still.
+    pub done: &'a str,
+    pub head: &'a str,
+}
+
+/// What 合回 asks in the author's folder while it holds it (the author seat's turn, the flow's
+/// file): before anything is read of the commits, and again just before git merges. None: go on.
+pub type Ask<'a> = &'a dyn Fn(&Path) -> Result<Option<Refusal>, String>;
+
+/// The lock of each author's folder, by its real path.
+type BaseLocks = HashMap<PathBuf, Arc<Mutex<()>>>;
+
+/// One at a time moves an author's HEAD: every 合回 into it, and a 一鍵退回 of it (afb95
+/// 9d52f6a1001ef43a L4). Taken where git runs (a blocking thread), so a caller gone does not let
+/// go of it; never taken twice on one way.
+pub(crate) fn base_lock(base_dir: &Path) -> Result<Arc<Mutex<()>>, String> {
+    static HELD: Mutex<Option<BaseLocks>> = Mutex::new(None);
+    let key = std::fs::canonicalize(base_dir).map_err(|e| e.to_string())?;
+    let mut all = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let all = all.get_or_insert_with(HashMap::new);
+    Ok(Arc::clone(all.entry(key).or_default()))
+}
+
+/// The head `e` names, when it can be merged as the seat's: the history is whole (a graft or a
+/// shallow file says what is under a commit), the done's ref names it still, and `now`, the
+/// copy's head, stands on it.
+fn head_expected(
+    base_dir: &Path,
+    hooks: &Path,
+    now: &str,
+    e: &Expect<'_>,
+) -> Result<Result<String, MergeBack>, String> {
+    for f in ["info/grafts", "shallow"] {
+        if std::fs::symlink_metadata(base_dir.join(".git").join(f)).is_ok() {
+            let why = format!("repo_unsafe: .git/{f}");
+            return Ok(Err(MergeBack::BaseUnsafe(why)));
+        }
+    }
+    if !full_sha(e.head) || !flow_ticket_ok(e.done) {
+        return Err("not a done and its head".to_owned());
+    }
+    let name = format!("{FLOW_REF}{}/done", e.done);
+    let kept = git_code(
+        base_dir,
+        hooks,
+        &["rev-parse", "--verify", "--quiet", &name],
+    )?;
+    if kept.0 != 0 || kept.1.trim() != e.head {
+        return Ok(Err(MergeBack::Refused(Refusal {
+            code: "done_ref_moved",
+            message: "the head kept for the done ticket is not the one the passes are on",
+            more: serde_json::json!({}),
+        })));
+    }
+    match git_code(
+        base_dir,
+        hooks,
+        &["merge-base", "--is-ancestor", e.head, now],
+    )? {
+        (0, _) => Ok(Ok(e.head.to_owned())),
+        (1, _) => Ok(Err(MergeBack::HeadMoved {
+            want: e.head.to_owned(),
+            now: now.to_owned(),
+        })),
+        (c, _) => Err(format!("merge-base said {c}")),
+    }
 }
 
 /// Folders a provider loads as project settings wherever they sit in a repo: a seat opened in
@@ -1453,17 +1621,18 @@ pub fn loads_as_settings(path: &str) -> bool {
 /// when the base has no tracked change; a conflict is taken back at once, so the base folder
 /// (where its owner seat works) is never left half-merged.
 ///
-/// `expect` (3.1 做法 r3 §5, r2 M2; `gh pr merge --match-head-commit`): the head the reviews
-/// passed. The head read now must be it or nothing is merged ([`MergeBack::HeadMoved`]); the sha
-/// itself is merged, never a name. `None` (the page's own 合回): the head read now, as before.
+/// `expect` (3.1 做法 r3 §5, r2 M2; 2.4.5 B 做法 r8 §1): the head the reviews passed, the one
+/// merged: what the seat committed since stays in its copy. `ask`: [`Ask`]. The sha itself is merged, never a name. `None` (the page's own 合回): the
+/// head read now, as before.
 pub fn merge_back(
     tree: &Path,
     hooks: &Path,
     name: &str,
     mail: &str,
-    expect: Option<&str>,
+    expect: Option<&Expect<'_>>,
+    ask: Ask<'_>,
 ) -> Result<MergeBack, String> {
-    merge_back_at(tree, hooks, name, mail, expect, &|| {})
+    merge_back_at(tree, hooks, (name, mail), expect, ask, &|| {})
 }
 
 /// [`merge_back`], with `before_merge` run after every check and just before git merges (a
@@ -1471,27 +1640,33 @@ pub fn merge_back(
 fn merge_back_at(
     tree: &Path,
     hooks: &Path,
-    name: &str,
-    mail: &str,
-    expect: Option<&str>,
+    (name, mail): (&str, &str),
+    expect: Option<&Expect<'_>>,
+    ask: Ask<'_>,
     before_merge: &dyn Fn(),
 ) -> Result<MergeBack, String> {
     let (base_dir, _) = base_of(tree).ok_or("no base file beside the copy")?;
     if let Err(why) = repo_safe(&base_dir) {
         return Ok(MergeBack::BaseUnsafe(why));
     }
-    let (base_dir, sha, base) = take_head(tree, hooks)?;
-    // 3.1 做法 r3 §5 (r2 M2): the seat committed again after the head the reviews passed
-    if let Some(want) = expect.filter(|w| *w != sha) {
-        return Ok(MergeBack::HeadMoved {
-            want: want.to_owned(),
-            now: sha,
-        });
-    }
+    let lock = base_lock(&base_dir)?;
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let (base_dir, now, base) = take_head(tree, hooks)?;
+    let sha = match expect {
+        None => now,
+        Some(e) => match head_expected(&base_dir, hooks, &now, e)? {
+            Ok(sha) => sha,
+            Err(not) => return Ok(not),
+        },
+    };
     let n = git(&base_dir, hooks, &["rev-list", "--count", &sha, "^HEAD"])?;
     let unmerged = n.trim().parse::<usize>().map_err(|e| e.to_string())?;
     if unmerged == 0 {
         return Ok(MergeBack::Nothing);
+    }
+    // 2.4.5 B (afb95 1): what it brings with it is passed too
+    if let Some(no) = ask(&base_dir)? {
+        return Ok(MergeBack::Refused(no));
     }
     // a commit that touched settings and was undone later still sits in history a seat could be
     // opened at (e6615ec630 從哪一顆開始): every commit is read ([`names_brought`])
@@ -1518,12 +1693,19 @@ fn merge_back_at(
         return Ok(MergeBack::BaseDirty);
     }
     before_merge();
+    // afb95 2: asked again, a 不對 or a new done said since
+    if let Some(no) = ask(&base_dir)? {
+        return Ok(MergeBack::Refused(no));
+    }
     // 3.1 做法 r3 §5 (r2 M2): the sha read (and compared) above, never a name that can move under
     // it: refs/aibd/seat/<wt> is fetched again by every read of the copy ([`take_head`])
     let merge_this: &str = &sha;
     let who_name = format!("user.name={name}");
     let who_mail = format!("user.email={mail}");
-    let msg = format!("合回 {branch} → {base}");
+    let mut msg = format!("合回 {branch} → {base}");
+    if let Some(e) = expect {
+        msg.push_str(&format!("\n\n完成單 {} · {}", e.done, e.head));
+    }
     let merged = git(
         &base_dir,
         hooks,
@@ -1918,7 +2100,7 @@ mod tests {
             &["hash-object", "--stdin", "--path", "a.txt"],
             &mark,
         );
-        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         assert!(
             matches!(&got, MergeBack::BaseUnsafe(w) if w.contains("filter")),
             "reason: unsafe_base_merged {got:?}"
@@ -1968,7 +2150,8 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt3"), "repo");
         open_clone(r.path(), &tree, "seat/wt3-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        let mb =
+            |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         let before = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
         // added and taken out again: still in the history a seat can be opened at
         std::fs::create_dir_all(tree.join(".codex")).unwrap();
@@ -2003,7 +2186,8 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt2"), "repo");
         open_clone(r.path(), &tree, "seat/wt2-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        let mb =
+            |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         assert_eq!(mb(&tree), MergeBack::Nothing);
         std::fs::write(tree.join("a.txt"), "a").unwrap();
         g(&tree, &["add", "-A"]);
@@ -2452,13 +2636,12 @@ mod tests {
         let kept = git(r.path(), &hooks, &["for-each-ref", FLOW_REF]).unwrap();
         assert_eq!(kept, "", "reason: redirected_head_kept");
         let reviewed = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
-        let got = merge_back(
-            &tree,
-            &hooks,
-            "aibd",
-            "aibd@aibd.invalid",
-            Some(reviewed.as_str()),
-        );
+        let expect = Expect {
+            done: t,
+            head: &reviewed,
+        };
+        let mail = "aibd@aibd.invalid";
+        let got = merge_back(&tree, &hooks, "aibd", mail, Some(&expect), &passed);
         assert_eq!(
             got,
             Err(COPY_HEAD_UNREADABLE.to_owned()),
@@ -2513,76 +2696,224 @@ mod tests {
         );
     }
 
-    /// §5 (r2 M2, aeb5c L2): 合回 with the reviewed head merges that head and nothing else. A
-    /// head read now that is not it merges nothing; a commit landing after the check and before
-    /// the merge is not brought, even with the copy's hidden ref fetched to it meanwhile. With
-    /// no expected head (the page's own 合回) it is as before: the head read now.
+    /// [`Ask`] that lets all through.
+    fn passed(_: &Path) -> Result<Option<Refusal>, String> {
+        Ok(None)
+    }
+
+    /// A no of the flow's file.
+    fn no(code: &'static str) -> Refusal {
+        Refusal {
+            code,
+            message: "no",
+            more: serde_json::json!({}),
+        }
+    }
+
+    /// 合回 of the head kept for the done `t`.
+    fn back(
+        tree: &Path,
+        hooks: &Path,
+        (done, head): (&str, &str),
+        ask: Ask<'_>,
+        before_merge: &dyn Fn(),
+    ) -> Result<MergeBack, String> {
+        let e = Expect { done, head };
+        let who = ("aibd", "aibd@aibd.invalid");
+        merge_back_at(tree, hooks, who, Some(&e), ask, before_merge)
+    }
+
+    /// §5 (r2 M2, aeb5c L2; 2.4.5 B 做法 r8 §1): 合回 with the reviewed head merges that head and
+    /// nothing else: what the seat committed since stays in its copy, a commit landing after the
+    /// check and before the merge too, even with the copy's hidden ref fetched to it meanwhile.
+    /// Pressed again: nothing. With none (the page's own 合回) it is as before: the head now.
     #[test]
     fn merge_back_with_the_reviewed_head_merges_that_head_only() {
         let (r, _data, hooks, tree) = flow_copy("wt9");
+        let t = "dft_00000000000000ee";
         commit_file(&tree, "reviewed.txt");
-        let reviewed = clone_head(&tree).unwrap().1;
-        commit_file(&tree, "after.txt");
-        let now = clone_head(&tree).unwrap().1;
-        let before = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
-        let got = merge_back(
-            &tree,
-            &hooks,
-            "aibd",
-            "aibd@aibd.invalid",
-            Some(reviewed.as_str()),
-        )
-        .unwrap();
-        assert_eq!(
-            got,
-            MergeBack::HeadMoved {
-                want: reviewed,
-                now: now.clone()
-            },
-            "reason: changed_after_review_merged"
-        );
-        assert_eq!(
-            git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap(),
-            before,
-            "reason: base_moved"
-        );
-        // reviewed again at `now`; one more commit lands after the check, and a read of the copy
-        // fetches it into refs/aibd/seat/<wt> before git merges
+        let reviewed = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        // settings in what is not merged do not stop it
+        commit_file(&tree, ".codex/config.toml");
         let landed = || {
             commit_file(&tree, "late.txt");
             take_head(&tree, &hooks).unwrap();
         };
-        let got = merge_back_at(
-            &tree,
-            &hooks,
-            "aibd",
-            "aibd@aibd.invalid",
-            Some(now.as_str()),
-            &landed,
-        )
-        .unwrap();
+        let got = back(&tree, &hooks, (t, &reviewed), &passed, &landed).unwrap();
         let MergeBack::Merged { n, head } = &got else {
             panic!("reason: reviewed_not_merged {got:?}")
         };
-        assert_eq!(*n, 2);
+        assert_eq!(*n, 1);
         let second = format!("{head}^2");
         assert_eq!(
             git(r.path(), &hooks, &["rev-parse", &second]).unwrap(),
-            now,
+            reviewed,
             "reason: not_the_reviewed_sha"
         );
-        assert!(r.path().join("after.txt").is_file());
+        let said = git(r.path(), &hooks, &["log", "-1", "--format=%B"]).unwrap();
         assert!(
-            !r.path().join("late.txt").exists(),
-            "reason: late_commit_merged"
+            said.contains(t) && said.contains(&reviewed),
+            "reason: {said}"
         );
-        // no expected head: the head read now, as before
-        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        assert!(r.path().join("reviewed.txt").is_file());
+        for f in [".codex", "late.txt"] {
+            assert!(!r.path().join(f).exists(), "reason: unreviewed_merged {f}");
+        }
+        let again = back(&tree, &hooks, (t, &reviewed), &passed, &|| {}).unwrap();
+        assert_eq!(again, MergeBack::Nothing, "reason: merged_twice");
+        // settings under the head merged do
+        let t2 = "dft_00000000000000ef";
+        let now = keep_head(&tree, &hooks, t2, FlowHead::Done).unwrap();
+        let got = back(&tree, &hooks, (t2, &now), &passed, &|| {}).unwrap();
         assert!(
-            matches!(got, MergeBack::Merged { n: 1, .. }),
+            matches!(got, MergeBack::SettingsTouched(_)),
+            "reason: settings_merged {got:?}"
+        );
+    }
+
+    /// With none, 合回 takes the head read now, whatever the flow says (the page's own).
+    #[test]
+    fn merge_back_with_no_reviewed_head_merges_the_head_now() {
+        let (r, _data, hooks, tree) = flow_copy("wt9b");
+        commit_file(&tree, "a.txt");
+        commit_file(&tree, "b.txt");
+        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
+        assert!(
+            matches!(got, MergeBack::Merged { n: 2, .. }),
             "reason: none_not_as_before {got:?}"
         );
-        assert!(r.path().join("late.txt").is_file());
+        assert!(r.path().join("b.txt").is_file());
+    }
+
+    /// DNW-B8 (afb95 2de0bc92223ea8ad 1, 2) the flow's file says no, at first or only once every
+    /// other check is done: nothing is merged; it cannot be read: an error, nothing merged
+    #[test]
+    fn a_no_of_the_flow_at_either_time_merges_nothing() {
+        let (r, _data, hooks, tree) = flow_copy("wt12");
+        let t = "dft_00000000000000f0";
+        commit_file(&tree, "a.txt");
+        let h = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        let before = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let says = |_: &Path| Ok(Some(no("brings_unreviewed")));
+        let got = back(&tree, &hooks, (t, &h), &says, &|| {}).unwrap();
+        assert_eq!(got, MergeBack::Refused(no("brings_unreviewed")));
+        // sent back while the checks ran
+        let late = std::cell::Cell::new(false);
+        let says = |_: &Path| Ok(late.get().then(|| no("merge_not_ready")));
+        let got = back(&tree, &hooks, (t, &h), &says, &|| late.set(true)).unwrap();
+        assert_eq!(
+            got,
+            MergeBack::Refused(no("merge_not_ready")),
+            "reason: not_asked_again_before_the_merge"
+        );
+        // the page's own 合回 asks too (afb95 e7b362852c646b50 L2: the author seat's turn)
+        let busy = |_: &Path| Ok(Some(no("author_busy")));
+        let own = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None, &busy).unwrap();
+        assert_eq!(
+            own,
+            MergeBack::Refused(no("author_busy")),
+            "reason: own_not_asked"
+        );
+        let unread = |_: &Path| Err("not read".to_owned());
+        assert!(back(&tree, &hooks, (t, &h), &unread, &|| {}).is_err());
+        let now = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(now, before, "reason: base_moved");
+    }
+
+    /// DNW-B9 (afb95 2de0bc92223ea8ad 3, 4, 6) the done's ref moved or gone, the seat's history
+    /// rewritten, a graft or a shallow file: nothing merged. A replace object changes nothing
+    #[test]
+    fn a_head_that_is_not_the_one_kept_or_stands_on_a_changed_history_is_not_merged() {
+        let (r, _data, hooks, tree) = flow_copy("wt13");
+        let t = "dft_00000000000000f1";
+        commit_file(&tree, "a.txt");
+        let h = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        let at = |w: &str| format!("{FLOW_REF}{w}/done");
+        let go = || back(&tree, &hooks, (t, &h), &passed, &|| {}).unwrap();
+        let moved =
+            |m: &MergeBack| matches!(m, MergeBack::Refused(x) if x.code == "done_ref_moved");
+        g(r.path(), &["update-ref", &at(t), "HEAD"]);
+        assert!(moved(&go()), "reason: a_moved_ref_merged");
+        g(r.path(), &["update-ref", "-d", &at(t)]);
+        assert!(moved(&go()), "reason: a_gone_ref_merged");
+        g(r.path(), &["update-ref", &at(t), &h]);
+        for f in ["info/grafts", "shallow"] {
+            let p = r.path().join(".git").join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+            let got = go();
+            std::fs::remove_file(&p).unwrap();
+            assert!(
+                matches!(&got, MergeBack::BaseUnsafe(w) if w.ends_with(f)),
+                "reason: merged_with_{f} {got:?}"
+            );
+        }
+        // rewritten: the copy no longer stands on what was passed
+        g(&tree, &["commit", "-q", "--amend", "-m", "other words"]);
+        let got = go();
+        assert!(
+            matches!(got, MergeBack::HeadMoved { .. }),
+            "reason: rewritten_work_merged {got:?}"
+        );
+        // and a replace object of the author's repository does not say it does
+        let now = clone_head(&tree).unwrap().1;
+        g(r.path(), &["replace", "-f", "--graft", &now, &h]);
+        let got = go();
+        assert!(
+            matches!(got, MergeBack::HeadMoved { .. }),
+            "reason: a_replaced_commit_believed {got:?}"
+        );
+    }
+
+    /// DNW-B11 (afb95 9d52f6a1001ef43a L4) another has the folder: 合回 waits, and reads nothing of
+    /// it before it has it
+    #[test]
+    fn a_merge_back_waits_for_the_folder_before_it_reads_it() {
+        let (r, _data, hooks, tree) = flow_copy("wt15");
+        let t = "dft_00000000000000f3";
+        commit_file(&tree, "a.txt");
+        let h = keep_head(&tree, &hooks, t, FlowHead::Done).unwrap();
+        let held = base_lock(r.path()).unwrap();
+        let asked = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let one = held.lock().unwrap();
+            let merging = s.spawn(|| {
+                let says = |_: &Path| {
+                    asked.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Ok(None)
+                };
+                back(&tree, &hooks, (t, &h), &says, &|| {}).unwrap()
+            });
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let early = asked.load(std::sync::atomic::Ordering::SeqCst) || merging.is_finished();
+            // the other one moved the author's HEAD meanwhile
+            commit_file(r.path(), "other.txt");
+            drop(one);
+            assert!(!early, "reason: did_not_wait");
+            let got = merging.join().unwrap();
+            assert!(matches!(got, MergeBack::Merged { n: 1, .. }), "{got:?}");
+        });
+        assert!(r.path().join("a.txt").is_file() && r.path().join("other.txt").is_file());
+        assert!(base_lock(&r.path().join("not-there")).is_err());
+    }
+
+    /// DNW-B10 the graph holds what the author's HEAD does not, a merge's every parent, and says
+    /// which heads the repository does not have
+    #[test]
+    fn the_graph_is_what_the_authors_head_does_not_hold() {
+        let (r, _data, hooks, tree) = flow_copy("wt14");
+        let base = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        commit_file(&tree, "a.txt");
+        let a = keep_head(&tree, &hooks, "dft_00000000000000f2", FlowHead::Claim).unwrap();
+        commit_file(&tree, "b.txt");
+        let b = keep_head(&tree, &hooks, "dft_00000000000000f2", FlowHead::Done).unwrap();
+        let gone = "a".repeat(40);
+        let graph = graph_of(r.path(), &hooks, &[&base, &a, &b, &gone]).unwrap();
+        assert!(graph.known(&base) && !graph.fresh(&base), "reason: base");
+        assert!(!graph.known(&gone), "reason: a_head_not_there_known");
+        assert_eq!(graph.under(&b), [a.as_str(), b.as_str()].into());
+        assert_eq!(graph.under(&a), [a.as_str()].into());
+        assert!(graph_of(r.path(), &hooks, &["HEAD"]).is_err());
     }
 
     #[test]

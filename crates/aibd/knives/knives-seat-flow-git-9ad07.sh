@@ -28,9 +28,9 @@ ck '            let parent_diff = ["diff", "--no-renames", "--name-only", "-z", 
 ck '    range.push("^HEAD");' \
    '    // knife: no ^HEAD' \
    names_between_lists_what_the_seat_committed_and_not_the_base_it_took
-# DSG2 (r2 M2) the expected head is not compared: work changed after review is merged
-ck '    if let Some(want) = expect.filter(|w| *w != sha) {' \
-   '    if let Some(want) = expect.filter(|_| false) {' \
+# DSG2 (r2 M2) the head passed is not the one merged: what the seat committed since is merged
+ck '        (0, _) => Ok(Ok(e.head.to_owned())),' \
+   '        (0, _) => Ok(Ok(now.to_owned())),' \
    merge_back_with_the_reviewed_head_merges_that_head_only
 # DSG3 (r2 M2) a name is merged, not the sha checked: the copy's hidden ref, which a read of the
 # copy fetches again, brings a commit made after the check
@@ -115,6 +115,36 @@ ck_st $'    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadNam
       $'    let (base_dir, sha) = head_to_keep(tree, hooks, ticket, &which)?;\n    let name = format!("{FLOW_REF}{ticket}/{}", which.word());\n    git(&base_dir, hooks, &["update-ref", &name, &sha]).map_err(CannotCheck::Git)?;\n    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadName);\n    }\n    Ok(sha) // knife: checked after the write' \
       main_is_reached_through_a_pull_request_only
 
+# DSG22 (2.4.5 B r8 §1; afb95 2de0bc92223ea8ad 2) not asked again just before git merges
+ck $'    // afb95 2: asked again, a 不對 or a new done said since\n    if let Some(no) = ask(&base_dir)? {' \
+   $'    if let Some(no) = ask(&base_dir)?.filter(|_| false) { // knife' \
+   a_no_of_the_flow_at_either_time_merges_nothing
+# DSG23 (afb95 3) the ref kept for the done is not read
+ck '    if kept.0 != 0 || kept.1.trim() != e.head {' \
+   '    if false && (kept.0 != 0 || kept.1.trim() != e.head) {' \
+   a_head_that_is_not_the_one_kept_or_stands_on_a_changed_history_is_not_merged
+# DSG24 (afb95 4) a grafts file of the author's repository is let be
+ck '    for f in ["info/grafts", "shallow"] {
+        if std::fs::symlink_metadata(base_dir' \
+   '    for f in ["shallow"] {
+        if std::fs::symlink_metadata(base_dir' \
+   a_head_that_is_not_the_one_kept_or_stands_on_a_changed_history_is_not_merged
+# DSG25 (afb95 6) the copy is not asked whether it stands on the head passed
+ck '        &["merge-base", "--is-ancestor", e.head, now],' \
+   '        &["merge-base", "--is-ancestor", e.head, e.head],' \
+   a_head_that_is_not_the_one_kept_or_stands_on_a_changed_history_is_not_merged
+# DSG26 (afb95 4) a replace object of the author's repository is believed
+ck '        ("GIT_NO_REPLACE_OBJECTS".to_owned(), "1".to_owned()),' \
+   '        ("AIB_KNIFE".to_owned(), "1".to_owned()),' \
+   a_head_that_is_not_the_one_kept_or_stands_on_a_changed_history_is_not_merged
+# DSG27 the graph holds what the author's HEAD has too
+ck '        let asked = format!("{}\n^{now}\n", there.join("\n"));' \
+   '        let asked = format!("{}\n", { let _ = &now; there.join("\n") });' \
+   the_graph_is_what_the_authors_head_does_not_hold
+# DSG28 (afb95 9d52f6a1001ef43a L4) two at once move the author's HEAD
+ck '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());' \
+   '    let _ = lock.lock().is_ok(); // knife: let go at once' \
+   a_merge_back_waits_for_the_folder_before_it_reads_it
 # DSG0 the control: a change to a comment only must leave every seat_worktree test green (R18)
 python3 -I - crates/aibd/src/seat_worktree.rs <<'PY'
 import subprocess, sys
