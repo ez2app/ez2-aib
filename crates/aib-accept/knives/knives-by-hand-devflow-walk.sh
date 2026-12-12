@@ -28,6 +28,9 @@ exit "$rc"
 W
 wk() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$2" "$3" --expect-fail "walk::$4" \
         -- bash "$WALK_OUT/walk.sh" "$1"; }
+# the same for aibd's own code
+wd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs "$2" "$3" --expect-fail "walk::$4" \
+        -- bash "$WALK_OUT/walk.sh" "$1"; }
 # WWK1 the page says yes for the person: the question never comes
 wk WWK1 'reason: TYPED.skip.trim() };' 'reason: TYPED.skip.trim(), running_ok: true };' B2_asked_first
 # WWK2 加回來 sends nothing
@@ -50,3 +53,14 @@ wk WWK8 '  function openProject(p) {' "  function openProject(p) { console.error
 # WWK9 the question is there and cannot be seen
 wk WWK9 'if (first) first.tabIndex = -1;' "if (first) first.style.display = 'none';" \
    B2_asked_first
+# WWK10 aibd stops a seat the question did not name (as before 3.3.9): the person is not asked again
+wd WWK10 '    if named.is_some_and(|n| not_named(&running, n, &mut shown)) {' \
+   '    if named.is_some_and(|n| not_named(&running, n, &mut shown) && false) {' C3_asked_again_zh-TW
+# WWK11 the page says yes to the second question for the person
+wk WWK11 'ui.skipAsk = { item: it.id, running, body: asked ? asked.body : body }; drawTree();' \
+   'ui.skipAsk = { item: it.id, running, body: asked ? asked.body : body }; if (asked) return skipSend(it, ui.skipAsk); drawTree();' \
+   C3_asked_again_zh-TW
+# WWK12 確定 can be pressed as soon as it is there
+wk WWK12 'if (left > 0) { go.disabled = true;' 'if (left > 9999) { go.disabled = true;' C4_pressed_at_once_zh-TW
+# WWK13 the one not asked about is not marked
+wk WWK13 "if (x.new === true) p.appendChild(el('span', 'dflv', W.run_new));" '' C3_asked_again_zh-TW

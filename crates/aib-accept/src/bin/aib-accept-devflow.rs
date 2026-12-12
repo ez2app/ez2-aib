@@ -1,6 +1,8 @@
 //! `aib-accept-devflow`: 先不做 walked on a built aibd in a real browser, with real presses
 //! (做法-真畫面走一遍-9ad07 r3). One project, one small item, two tasks; a seat works the first.
-//! The steps are B1-B9 of that file, one `STEP` line each.
+//! The steps are B1-B9 of that file, one `STEP` line each. After B8 each language has a project
+//! of its own with two seats, for what a second seat does while the person is being asked
+//! (做法-走查-問的時候又有人開工-9ad07 r2, C0-C5); B9 looks over it all at the end.
 //!
 //! The seat is opened by aibd itself, but nothing of it can start: no session policy, no login,
 //! and no claude / codex on the PATH (looked for before anything starts, and watched for all the
@@ -47,6 +49,12 @@ const SMALL: &str = "Basket";
 const ONE: &str = "Count the pears";
 const TWO: &str = "Count the plums";
 const WHY: &str = "After the demo";
+/// What task one and task two are on.
+const FILES: [&str; 2] = ["pears.txt", "plums.txt"];
+/// The page keeps its 確定 shut this long after the question is drawn.
+const HOLD_MS: f64 = 1000.0;
+/// The walk sees the question drawn a little after the page does.
+const SEEN_LATE_MS: f64 = 50.0;
 
 /// What the page is to say, written here and not read off the page's own table: a wrong word
 /// there must be red here.
@@ -62,6 +70,8 @@ struct Words {
     no_why: &'static str,
     aside: &'static str,
     aside_all: &'static str,
+    changed: &'static str,
+    new: &'static str,
 }
 
 const WORDS: [Words; 4] = [
@@ -78,6 +88,8 @@ const WORDS: [Words; 4] = [
         no_why: "原因 1–200 字,前後不能有空白",
         aside: "先不做:After the demo",
         aside_all: "先不做:任務都先不做",
+        changed: "正在做的有變動,下面是現在的,請再看一次",
+        new: "新",
     },
     Words {
         lang: "en",
@@ -93,6 +105,9 @@ const WORDS: [Words; 4] = [
         no_why: "A reason has 1–200 characters, no space at either end",
         aside: "Not now: After the demo",
         aside_all: "Not now: All its tasks are set to not now",
+        changed: "What is being worked on has changed. This is the list now; please look \
+                  again",
+        new: "New",
     },
     Words {
         lang: "ja",
@@ -107,6 +122,8 @@ const WORDS: [Words; 4] = [
         no_why: "理由は 1〜200 文字、前後に空白なしです",
         aside: "後回し:After the demo",
         aside_all: "後回し:タスクがすべて後回し",
+        changed: "作業中の内容が変わりました。今の一覧です。もう一度確認してください",
+        new: "新規",
     },
     Words {
         lang: "ko",
@@ -121,6 +138,8 @@ const WORDS: [Words; 4] = [
         no_why: "이유는 1–200자, 앞뒤 공백 없이 써야 합니다",
         aside: "나중에: After the demo",
         aside_all: "나중에: 작업이 모두 나중에",
+        changed: "작업 중인 내용이 바뀌었습니다. 지금 목록이니 다시 확인해 주세요",
+        new: "신규",
     },
 ];
 
@@ -129,9 +148,9 @@ const LOOKS: [(&str, &str); 2] = [("ocean", "dark"), ("light", "light")];
 
 /// The failed requests the steps bring, all of them, counted before the first run: 先不做 of the
 /// task being worked is asked once each time (B2, B4, B5a, B6, and twice for each of the eight
-/// looks of B8).
+/// looks of B8), and 先不做 of a small item twice in each language (C1, C3).
 fn meant() -> Vec<String> {
-    let asked = 4 + 2 * WORDS.len() * LOOKS.len();
+    let asked = 4 + 2 * WORDS.len() * LOOKS.len() + 2 * WORDS.len();
     vec!["POST /api/v1/act dev_flow_item_defer 409 item_running".to_owned(); asked]
 }
 
@@ -248,19 +267,21 @@ fn git(exe: &Path, work: &Path, at: &Path, args: &[&str]) -> Result<(), String> 
     Err(format!("git {}: {said}", args.join(" ")))
 }
 
-/// A seat's copy as aibd makes one: a repository of one commit, a clone of it on a branch of its
-/// own, and the base file beside the clone. The copy's folder is answered, its real path.
-fn make_copy(exe: &Path, work: &Path, data: &Path) -> Result<PathBuf, String> {
+/// The seats' copies as aibd makes them: a repository of one commit, and for each seat a clone of
+/// it on a branch of its own with the base file beside it. The clones are answered, their real
+/// paths.
+fn make_copies(exe: &Path, work: &Path, data: &Path, n: usize) -> Result<Vec<PathBuf>, String> {
     let root = data.join("seat-work").join("walk");
-    let seat = root.join("w1");
-    std::fs::create_dir_all(&seat).map_err(|e| format!("seat folder: {e}"))?;
+    std::fs::create_dir_all(&root).map_err(|e| format!("seat folder: {e}"))?;
     let root = plain_path(std::fs::canonicalize(&root).map_err(|e| format!("seat folder: {e}"))?);
-    let (base, seat) = (root.join("base"), root.join("w1"));
+    let base = root.join("base");
     std::fs::create_dir(&base).map_err(|e| format!("base folder: {e}"))?;
     let run = |at: &Path, args: &[&str]| git(exe, work, at, args);
     run(&base, &["init", "-q", "-b", "main"])?;
-    std::fs::write(base.join("pears.txt"), "three\n").map_err(|e| format!("base file: {e}"))?;
-    run(&base, &["add", "pears.txt"])?;
+    for file in FILES {
+        std::fs::write(base.join(file), "three\n").map_err(|e| format!("base file: {e}"))?;
+        run(&base, &["add", file])?;
+    }
     run(&base, &["commit", "-q", "-m", "walk"])?;
     let clone = [
         "clone",
@@ -270,12 +291,19 @@ fn make_copy(exe: &Path, work: &Path, data: &Path) -> Result<PathBuf, String> {
         "../base",
         "tree",
     ];
-    run(&seat, &clone)?;
-    let tree = seat.join("tree");
-    run(&tree, &["checkout", "-q", "-b", "seat/walk-1212"])?;
     let said = json!({ "base": base, "author": "walk" }).to_string();
-    std::fs::write(seat.join("aibd-base.json"), said).map_err(|e| format!("base file: {e}"))?;
-    Ok(tree)
+    let mut all = Vec::new();
+    for i in 1..=n {
+        let seat = root.join(format!("w{i}"));
+        std::fs::create_dir(&seat).map_err(|e| format!("seat folder: {e}"))?;
+        run(&seat, &clone)?;
+        let tree = seat.join("tree");
+        let branch = format!("seat/w{i}-1212");
+        run(&tree, &["checkout", "-q", "-b", &branch])?;
+        std::fs::write(seat.join("aibd-base.json"), &said).map_err(|e| format!("base file: {e}"))?;
+        all.push(tree);
+    }
+    Ok(all)
 }
 
 /// Where a press is to land: the row of an item in the tree (its own, not of what is under it),
@@ -302,6 +330,8 @@ const ASK: &str = " > .dfask";
 
 /// The project as the steps know it.
 struct Made {
+    name: String,
+    project: String,
     small: String,
     one: String,
     two: String,
@@ -314,7 +344,9 @@ struct Walk<'a> {
     origin: String,
     secrets: Vec<String>,
     shots: &'a Path,
-    project: String,
+    /// The seats' copies no seat was opened on yet.
+    trees: &'a [PathBuf],
+    until: Instant,
     made: Made,
     /// The requests whose end was looked at, by the browser's id.
     looked: BTreeSet<String>,
@@ -368,7 +400,7 @@ impl Walk<'_> {
 
     /// The project's whole tree as aibd has it.
     fn tree(&self) -> Result<Value, String> {
-        self.get(&format!("/api/v1/dev-flow/projects/{}/items", self.project))
+        self.get(&format!("/api/v1/dev-flow/projects/{}/items", self.made.project))
     }
 
     fn item(&self, id: &str) -> Result<Value, String> {
@@ -378,9 +410,20 @@ impl Walk<'_> {
         one.cloned().ok_or_else(|| "not in the tree".to_owned())
     }
 
-    /// Where task one is: its cell, and whether its time runs there.
+    /// Where a task is: its cell, and whether its time runs there.
+    fn place(&self, id: &str) -> Result<Value, String> {
+        at_work(&self.get(&format!("/api/v1/dev-flow/items/{id}/card"))?)
+    }
+
     fn at_work(&self) -> Result<Value, String> {
-        at_work(&self.get(&format!("/api/v1/dev-flow/items/{}/card", self.made.one))?)
+        self.place(&self.made.one)
+    }
+
+    /// Both tasks' places.
+    fn both(&self) -> Result<Value, String> {
+        let one = self.place(&self.made.one)?;
+        let two = self.place(&self.made.two)?;
+        Ok(json!([one, two]))
     }
 
     /// All a step may not change: the tree and task one's place in it.
@@ -508,6 +551,31 @@ impl Walk<'_> {
             .map(|_| ())
     }
 
+    /// The place in the list of the project's own row, found by its name under whichever tab it
+    /// is: the one first shown, then each.
+    fn row_of_project(&mut self) -> Result<u64, String> {
+        let tabs = "#dfBoardTabs button";
+        let there = format!("document.querySelectorAll({}).length || null", json!(tabs));
+        let n = self.b.wait("the list", WAIT_S, &there)?;
+        let js = format!(
+            "[...document.querySelectorAll('#dfBoardRows > .dfrow')].flatMap((e, i) => \
+             e.querySelector('.dfnm').textContent === {} ? [i + 1] : [])",
+            json!(self.made.name)
+        );
+        for tab in 0..=n.as_u64().unwrap_or(0) {
+            if tab > 0 {
+                self.press(&format!("{tabs}:nth-child({tab})"), None)?;
+            }
+            let at = self.b.ask(&js)?;
+            match at.as_array().map(Vec::as_slice) {
+                Some([one]) => return one.as_u64().ok_or_else(|| "no place".to_owned()),
+                Some([]) => {}
+                _ => return Err(format!("{}: in the list at {at}", self.made.name)),
+            }
+        }
+        Err(format!("{} is under no tab of the list", self.made.name))
+    }
+
     /// Opens the page again in the look and the language given, and goes into the project from
     /// the list, as a person does.
     fn enter(&mut self, w: &Words, look: &str) -> Result<(), String> {
@@ -520,10 +588,14 @@ impl Walk<'_> {
         self.b.ask(&set)?;
         self.b.open(&format!("{}/dev-flow.html", self.origin))?;
         // the list with the board's counts: the plain one is hidden once the board is read
-        self.press("#dfBoardRows .dfrow button", Some(w.open))?;
+        let at = self.row_of_project()?;
+        let row = format!("#dfBoardRows > .dfrow:nth-child({at})");
+        self.press(&format!("{row} button"), Some(w.open))?;
+        let name = self.made.name.clone();
+        self.says("#dfTreeName", &name)?;
         self.press(".dfstb[data-at=\"split\"]", None)?;
-        let Made { small, one, two } = &self.made;
-        let rows = [(small, SMALL), (one, ONE), (two, TWO)];
+        let m = &self.made;
+        let rows = [(&m.small, SMALL), (&m.one, ONE), (&m.two, TWO)];
         let rows = rows.map(|(id, name)| (Where::Row(id).css(), name));
         for (row, name) in rows {
             self.says(&format!("{row} > .dfithead > .dfnm"), name)?;
@@ -647,18 +719,24 @@ impl Walk<'_> {
         Ok("nothing changed, nothing sent".into())
     }
 
-    /// The same in the card, opened by the task's name in the left tree.
-    fn b5a(&mut self, w: &Words) -> Said {
-        let side = |id: &str| format!("#dfSideRows li[data-item=\"{id}\"] >");
-        let (small, one) = (side(&self.made.small), side(&self.made.one));
-        let shut = format!("{small} .dftg[aria-expanded=\"false\"]");
-        if self
-            .b
-            .ask(&format!("!!document.querySelector({})", json!(shut)))?
-            == true
-        {
+    fn there(&mut self, css: &str) -> Result<bool, String> {
+        let js = format!("!!document.querySelector({})", json!(css));
+        Ok(self.b.ask(&js)? == true)
+    }
+
+    /// The tasks under the small item are shown in the left tree.
+    fn open_side(&mut self) -> Result<(), String> {
+        let shut = side(&self.made.small) + " .dftg[aria-expanded=\"false\"]";
+        if self.there(&shut)? {
             self.press(&shut, None)?;
         }
+        Ok(())
+    }
+
+    /// The same in the card, opened by the task's name in the left tree.
+    fn b5a(&mut self, w: &Words) -> Said {
+        self.open_side()?;
+        let one = side(&self.made.one);
         self.press(&format!("{one} .dfsn"), Some(ONE))?;
         self.says("#dfCardName", ONE)?;
         let put = self.put_aside_all_the_way(w, Where::Card)?;
@@ -718,6 +796,204 @@ impl Walk<'_> {
         Ok("both sentences word for word, two pictures".into())
     }
 
+    /// The small item's question, which names the tasks under it.
+    fn ask_box(&self) -> String {
+        format!("{}{ASK}", Where::Row(&self.made.small).css())
+    }
+
+    /// Waits until the question's sentences that can be seen are just `want`, each in its parts.
+    fn asks(&mut self, want: &Value) -> Result<(), String> {
+        let lines = format!(
+            "[...document.querySelectorAll({})].filter((e) => {{ const r = \
+             e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && \
+             getComputedStyle(e).visibility !== 'hidden'; }}).map((e) => \
+             [...e.childNodes].map((n) => n.textContent))",
+            json!(self.ask_box() + " > p")
+        );
+        let js = format!("JSON.stringify({lines}) === JSON.stringify({want})");
+        match self.b.wait("the question", WAIT_S, &js) {
+            Ok(_) => Ok(()),
+            Err(e) => Err(format!("{e}: want {want}, there: {}", self.b.ask(&lines)?)),
+        }
+    }
+
+    /// The question's 確定: where it is, whether it is shut, whether the page's cursor is on the
+    /// question's first sentence, and the page's clock since the question that was watched for.
+    fn yes_button(&mut self, w: &Words) -> Result<Value, String> {
+        let js = format!(
+            "(() => {{ const all = [...document.querySelectorAll({})].filter((e) => \
+             e.textContent.trim() === {}); if (all.length !== 1) return null; const e = all[0]; \
+             const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; \
+             const t = document.elementFromPoint(x, y); return {{ x, y, off: !!e.disabled, \
+             on: !!t && (t === e || e.contains(t)), ms: performance.now() - (window.walkSaw || 0), \
+             first: document.activeElement === document.querySelector({}) }}; }})()",
+            json!(self.ask_box() + " button"),
+            json!(w.go),
+            json!(self.ask_box() + " > p")
+        );
+        match self.b.ask(&js)? {
+            Value::Null => Err(format!("no one 「{}」 in the question", w.go)),
+            v => Ok(v),
+        }
+    }
+
+    /// Waits until the question's 確定 can be pressed.
+    fn yes_opens(&mut self, w: &Words) -> Result<(), String> {
+        let end = Instant::now() + Duration::from_secs(WAIT_S);
+        while self.yes_button(w)?["off"] == true {
+            if Instant::now() >= end {
+                return Err(format!("「{}」 stays shut", w.go));
+            }
+            daemon::pause(50);
+        }
+        Ok(())
+    }
+
+    /// One sentence of the question in its parts; `new`: marked as not asked about before.
+    fn line(w: &Words, task: &str, new: bool) -> Value {
+        let said = format!("{task}:{}", w.running);
+        match new {
+            true => json!([w.new, said]),
+            false => json!([said]),
+        }
+    }
+
+    /// The project of this language, the one the steps walk in from now on: a seat at work on
+    /// task one, another that has task two and did not begin.
+    fn c0(&mut self, w: &Words) -> Said {
+        if self.trees.len() < 2 {
+            return Err("no copy left for two seats".into());
+        }
+        let (mine, rest) = self.trees.split_at(2);
+        self.trees = rest;
+        self.made = prepare(self.d, self.until, &format!("Walk-{}", w.lang), mine)?;
+        Ok("one at work, one not begun".into())
+    }
+
+    fn c1(&mut self, w: &Words) -> Said {
+        self.enter(w, LOOKS[0].0)?;
+        let was = self.now()?;
+        let small = self.made.small.clone();
+        self.put_aside(w, Where::Row(&small), WHY)?;
+        self.asks(&json!([Self::line(w, ONE, false)]))?;
+        same("aibd", &was, &self.now()?)?;
+        Ok("task one named, nothing marked new".into())
+    }
+
+    /// The other seat begins while the person reads. The page hears of it (its left tree shows
+    /// it) and the question stands, its 確定 not shut again.
+    fn c2(&mut self, w: &Words) -> Said {
+        self.yes_opens(w)?;
+        self.open_side()?;
+        let Made { name, two, .. } = &self.made;
+        let (key, two) = (format!("{name}-two"), two.clone());
+        let live = side(&two) + " .dfdot.working";
+        same(
+            "task two shown at work",
+            &json!(false),
+            &json!(self.there(&live)?),
+        )?;
+        claim(self.d, &key, &two, FILES[1])?;
+        let js = format!("!!document.querySelector({})", json!(live));
+        self.b.wait("task two shown at work", WAIT_S, &js)?;
+        same("the two tasks", &both_at(true), &self.both()?)?;
+        self.asks(&json!([Self::line(w, ONE, false)]))?;
+        let off = self.yes_button(w)?["off"].clone();
+        same("確定 shut", &json!(false), &off)?;
+        Ok("both at work, the question stands".into())
+    }
+
+    /// Says yes to the question as it was, and presses again as soon as there is a new one: what
+    /// that press found is the inner answer (C4). The press is between two looks at the button:
+    /// shut in both, it was shut when it was pressed.
+    fn c3_again(&mut self, w: &Words, sent: usize) -> Result<Said, String> {
+        let new = json!(self.ask_box() + " > .dfnew");
+        let watch = format!(
+            "(() => {{ delete window.walkSaw; new MutationObserver((_, o) => {{ if \
+             (!document.querySelector({new})) return; window.walkSaw = performance.now(); \
+             o.disconnect(); }}).observe(document.body, {{ childList: true, subtree: true }}); \
+             return 1; }})()"
+        );
+        self.b.ask(&watch)?;
+        let small = self.made.small.clone();
+        self.button(Where::Row(&small), ASK, w.go)?;
+        let saw = "typeof window.walkSaw === 'number'";
+        self.b.wait("to be asked again", WAIT_S, saw)?;
+        let before = self.yes_button(w)?;
+        if before["on"] != true {
+            return Ok(Err(format!("「{}」 cannot be seen", w.go)));
+        }
+        if let Err(e) = still_shut(&before) {
+            return Ok(Err(e));
+        }
+        if before["first"] != true {
+            return Ok(Err("the cursor is not on the first sentence".into()));
+        }
+        let place = |k: &str| before[k].as_f64().ok_or("no place to press");
+        self.b.press(place("x")?, place("y")?)?;
+        let after = self.yes_button(w)?;
+        if self.posts() != sent + 1 {
+            return Ok(Err(format!("pressed and sent, {} ms after", after["ms"])));
+        }
+        let shut = still_shut(&after);
+        Ok(shut.map(|()| format!("shut, {} ms after it too", after["ms"])))
+    }
+
+    /// The new question: what changed is said, the one not asked about is first and marked; `was`
+    /// is aibd before it and `sent` how much the page had sent.
+    fn c3(&mut self, w: &Words, was: &Value, sent: usize) -> Said {
+        let want = json!([
+            [w.changed],
+            Self::line(w, TWO, true),
+            Self::line(w, ONE, false),
+        ]);
+        self.asks(&want)?;
+        self.yes_opens(w)?;
+        same("aibd", was, &self.now()?)?;
+        same("the two tasks", &both_at(true), &self.both()?)?;
+        same(
+            "requests that write",
+            &json!(sent + 1),
+            &json!(self.posts()),
+        )?;
+        let ask = self.ask_box();
+        self.picture(&format!("C3-{}", w.lang), &ask)?;
+        Ok("task two new and first, both still at work, sent once".into())
+    }
+
+    /// Says yes to both: what is sent is what the question named, and both seats are stopped.
+    fn c5(&mut self, w: &Words) -> Said {
+        let (id, _) = self.last_defer()?;
+        let asked: Value = serde_json::from_str(&self.b.answer_of(&id)?)
+            .map_err(|_| "the question's answer is not JSON")?;
+        let small = self.made.small.clone();
+        self.button(Where::Row(&small), ASK, w.go)?;
+        let ask = self.ask_box();
+        self.gone(&ask)?;
+        self.row_aside(&small, w.aside)?;
+        let got = self.taken("dev_flow_item_defer")?;
+        let (_, body) = self.last_defer()?;
+        let body: Value = serde_json::from_str(&body).map_err(|_| "what was sent is not JSON")?;
+        let (one, two) = (self.made.one.clone(), self.made.two.clone());
+        let both = BTreeSet::from([one, two]);
+        let told = named(&asked["running"])?;
+        same("named", &json!(both), &json!(items_of(&told)))?;
+        same("running_seen", &json!(told), &body["running_seen"])?;
+        let stopped = named(&got["stopped"])?;
+        same("stopped", &json!(both), &json!(items_of(&stopped)))?;
+        same("how many stopped", &json!(2), &json!(stopped.len()))?;
+        same("the two tasks", &both_at(false), &self.both()?)?;
+        Ok("both stopped, as named in the question".into())
+    }
+
+    /// The last 先不做 the page sent: the browser's id of it and its body.
+    fn last_defer(&self) -> Result<(String, String), String> {
+        let mut all = self.b.told.asked.iter().rev();
+        let last = all.find(|a| act_of(&a.body) == "dev_flow_item_defer");
+        last.map(|a| (a.id.clone(), a.body.clone()))
+            .ok_or_else(|| "not sent".to_owned())
+    }
+
     /// What the browser told of the whole walk, kind by kind.
     fn b9(&mut self, r: &mut Receipt) {
         self.look();
@@ -768,7 +1044,41 @@ impl Walk<'_> {
     }
 }
 
-/// The cell task one is in and whether its time runs there, off its card.
+/// An item's row in the left tree; what is in it follows.
+fn side(id: &str) -> String {
+    format!("#dfSideRows li[data-item=\"{id}\"] >")
+}
+
+/// Both tasks in the cell they were claimed into, their time running or not.
+fn both_at(runs: bool) -> Value {
+    json!([["code", runs], ["code", runs]])
+}
+
+/// A 確定 read by [`Walk::yes_button`] is still shut. One that is open within the page's own
+/// second is the page's fault; one read later says nothing of the page, which is red as well.
+fn still_shut(b: &Value) -> Result<(), String> {
+    let ms = b["ms"].as_f64().ok_or("no time of the question")?;
+    if b["off"] == true {
+        return Ok(());
+    }
+    match ms < HOLD_MS - SEEN_LATE_MS {
+        true => Err(format!("open {ms:.0} ms after the question")),
+        false => Err(format!("not looked at: the walk came {ms:.0} ms after it")),
+    }
+}
+
+/// Who works on what in which cell, as the page is to send it back.
+fn named(running: &Value) -> Result<Vec<Value>, String> {
+    let all = running.as_array().ok_or("no list of the tasks")?.iter();
+    let one = |x: &Value| json!({ "item": x["item"], "who": x["who"], "cell": x["cell"] });
+    Ok(all.map(one).collect())
+}
+
+fn items_of(named: &[Value]) -> BTreeSet<&str> {
+    named.iter().filter_map(|x| x["item"].as_str()).collect()
+}
+
+/// The cell a task is in and whether its time runs there, off its card.
 fn at_work(card: &Value) -> Result<Value, String> {
     let cell = card["at"]["cell"].as_str().ok_or("in no cell")?;
     let all = card["stations"].as_array().ok_or("no cells on the card")?;
@@ -798,44 +1108,34 @@ fn own_words(file: &Path, secrets: &[String]) -> Said {
     }
 }
 
-/// What the page's own acts make before it opens: the project on the fast rulebook, an item and
-/// two tasks, the seat on task one and its claim. Task one is being worked when this is through.
-fn prepare(d: &Aibd, tree: &Path) -> Result<(String, Made), String> {
-    let mut n = 0;
-    let mut act = |kind: &str, mut body: Value| -> Result<Value, String> {
-        n += 1;
-        body["type"] = json!(kind);
-        body["idem_key"] = json!(format!("walk-{n}"));
-        let a = d.act(&body, 60)?;
-        match a.code {
-            200 => Ok(a.json),
-            c => Err(format!("{kind}: http {c} {}", a.json)),
-        }
-    };
-    let id = |v: &Value| {
-        v["id"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or("no id in an answer")
-    };
-    let project = id(&act("dev_flow_project_create", json!({ "name": "Walk" }))?["project"])?;
-    let fast = json!({
-        "target": { "project": project },
-        "rulebook": "builtin:fast",
-        "dry_run": false,
+/// One act as the page sends it, under a key of its own.
+fn act(d: &Aibd, key: &str, kind: &str, mut body: Value) -> Result<Value, String> {
+    body["type"] = json!(kind);
+    body["idem_key"] = json!(key);
+    let a = d.act(&body, 60)?;
+    match a.code {
+        200 => Ok(a.json),
+        c => Err(format!("{kind}: http {c} {}", a.json)),
+    }
+}
+
+/// The claim of `task`, which its writer begins with.
+fn claim(d: &Aibd, key: &str, task: &str, file: &str) -> Result<(), String> {
+    let form = json!({
+        "task": task,
+        "words": "Count them",
+        "how_to_test": "Open it and count",
+        "files": [file],
+        "rules": ["R25"],
     });
-    act("dev_flow_rulebook_assign", fast)?;
-    let mut add = |parent: Option<&str>, name: &str| -> Result<String, String> {
-        let mut b = json!({ "project": project, "name": name, "how_to_test": "Open it and count" });
-        if let Some(p) = parent {
-            b["parent"] = json!(p);
-        }
-        Ok(id(&act("dev_flow_item_add", b)?["item"])?)
-    };
-    let small = add(None, SMALL)?;
-    let (one, two) = (add(Some(&small), ONE)?, add(Some(&small), TWO)?);
+    let body = json!({ "item": task, "kind": "claim", "body": form.to_string() });
+    act(d, key, "dev_flow_ticket_file", body).map(|_| ())
+}
+
+/// A seat on its copy `tree`, its program not started: its id.
+fn seat_on(d: &Aibd, key: &str, tree: &Path) -> Result<String, String> {
     let open = json!({ "persona_uid": PERSONA, "provider": "claude", "mode": "work", "cwd": tree });
-    let a = d.open_seat("walk-seat", &open)?;
+    let a = d.open_seat(key, &open)?;
     if !a.json["session"].is_null() {
         // not one with no id either: aibd's own end takes it down then
         let s = a.json["session"]["id"].as_str().unwrap_or("");
@@ -847,17 +1147,51 @@ fn prepare(d: &Aibd, tree: &Path) -> Result<(String, Made), String> {
         return Err(format!("open the seat: http {} {}", a.code, a.json));
     }
     let seat = a.json["seat"]["seat_id"].as_str().ok_or("no seat id")?;
-    let write = json!({ "item": one, "role": "write", "seat": seat });
-    act("dev_flow_item_assign", write)?;
-    let form = json!({
-        "task": one,
-        "words": "Count them",
-        "how_to_test": "Open it and count",
-        "files": ["pears.txt"],
-        "rules": ["R25"],
+    Ok(seat.to_owned())
+}
+
+/// What the page's own acts make before it opens: the project `name` on the fast rulebook, an
+/// item and two tasks, a seat on each copy of `trees` as the writer of a task, task one first,
+/// and the claim of task one. It alone is being worked when this is through. `name` is in every
+/// key too; nothing is begun past `until`.
+fn prepare(d: &Aibd, until: Instant, name: &str, trees: &[PathBuf]) -> Result<Made, String> {
+    let mut n = 0;
+    let mut key = || match Instant::now() < until {
+        true => {
+            n += 1;
+            Ok(format!("{name}-{n}"))
+        }
+        false => Err("the walk's time is over".to_owned()),
+    };
+    let id = |v: &Value| {
+        v["id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or("no id in an answer")
+    };
+    let new = json!({ "name": name });
+    let project = id(&act(d, &key()?, "dev_flow_project_create", new)?["project"])?;
+    let fast = json!({
+        "target": { "project": project },
+        "rulebook": "builtin:fast",
+        "dry_run": false,
     });
-    let claim = json!({ "item": one, "kind": "claim", "body": form.to_string() });
-    act("dev_flow_ticket_file", claim)?;
+    act(d, &key()?, "dev_flow_rulebook_assign", fast)?;
+    let mut add = |parent: Option<&str>, name: &str| -> Result<String, String> {
+        let mut b = json!({ "project": project, "name": name, "how_to_test": "Open it and count" });
+        if let Some(p) = parent {
+            b["parent"] = json!(p);
+        }
+        Ok(id(&act(d, &key()?, "dev_flow_item_add", b)?["item"])?)
+    };
+    let small = add(None, SMALL)?;
+    let (one, two) = (add(Some(&small), ONE)?, add(Some(&small), TWO)?);
+    for (task, tree) in [&one, &two].into_iter().zip(trees) {
+        let seat = seat_on(d, &key()?, tree)?;
+        let write = json!({ "item": task, "role": "write", "seat": seat });
+        act(d, &key()?, "dev_flow_item_assign", write)?;
+    }
+    claim(d, &key()?, &one, FILES[0])?;
     let card = d.call(
         "GET",
         &format!("/api/v1/dev-flow/items/{one}/card"),
@@ -869,7 +1203,13 @@ fn prepare(d: &Aibd, tree: &Path) -> Result<(String, Made), String> {
         &json!(["code", true]),
         &at_work(&card.json)?,
     )?;
-    Ok((project, Made { small, one, two }))
+    Ok(Made {
+        name: name.to_owned(),
+        project,
+        small,
+        one,
+        two,
+    })
 }
 
 fn steps(k: &mut Walk<'_>, r: &mut Receipt) -> Result<(), String> {
@@ -909,14 +1249,35 @@ fn steps(k: &mut Walk<'_>, r: &mut Receipt) -> Result<(), String> {
             go(r, &step, k.b8(w, look))?;
         }
     }
+    for w in &WORDS {
+        let step = |what: &str| format!("{what} {}", w.lang);
+        go(r, &step("C0 two seats"), k.c0(w))?;
+        go(r, &step("C1 asked of the small item"), k.c1(w))?;
+        go(r, &step("C2 the other seat begins"), k.c2(w))?;
+        let (was, sent) = (k.now()?, k.posts());
+        let again = step("C3 asked again");
+        match k.c3_again(w, sent) {
+            Ok(early) => go(r, &step("C4 pressed at once"), early)?,
+            Err(e) => go(r, &again, Err(e))?,
+        }
+        go(r, &again, k.c3(w, &was, sent))?;
+        go(r, &step("C5 both stopped"), k.c5(w))?;
+    }
     Ok(())
 }
 
 /// The walk on a running aibd; `Err` is what no step could say.
-fn walk(a: &Args, work: &Path, d: &mut Aibd, tree: &Path, r: &mut Receipt) -> Result<(), String> {
+fn walk(
+    a: &Args,
+    work: &Path,
+    d: &mut Aibd,
+    trees: &[PathBuf],
+    r: &mut Receipt,
+) -> Result<(), String> {
     let until = Instant::now() + Duration::from_secs(LIMIT_S);
     d.pair()?;
-    let (project, made) = match prepare(d, tree) {
+    let (mine, rest) = trees.split_at(trees.len().min(1));
+    let made = match prepare(d, until, "Walk", mine) {
         Ok(x) => {
             r.pass("A task one is being worked", "claimed, in code");
             x
@@ -947,7 +1308,8 @@ fn walk(a: &Args, work: &Path, d: &mut Aibd, tree: &Path, r: &mut Receipt) -> Re
         origin,
         secrets: secrets.clone(),
         shots: &a.shots,
-        project,
+        trees: rest,
+        until,
         made,
         looked: BTreeSet::new(),
         failed: Vec::new(),
@@ -987,13 +1349,16 @@ fn run(a: &Args, work: &Path, path: OsString, r: &mut Receipt) -> Result<(), Str
     std::fs::write(switches.join("switches.json"), "{\"ai-dev-flow\":\"on\"}\n")
         .map_err(|e| format!("write switches: {e}"))?;
     let git = a.git.clone().unwrap_or_else(|| "/usr/bin/git".into());
-    let tree = make_copy(&git, work, &data)?;
+    // a seat of the first project, two in each language's own
+    let trees = make_copies(&git, work, &data, 1 + 2 * WORDS.len())?;
     let path = path.into_string().map_err(|_| "a PATH that is not text")?;
     r.note("aibd's PATH", &path);
     let hand = "made by hand here; the copy aibd makes for a seat itself is not walked";
-    r.note("the seat's copy", hand);
+    r.note("the seats' copies", hand);
+    let who = "filed by the walk as the page files them; a seat's own credential is not walked";
+    r.note("the claims", who);
     let mut d = Aibd::start_in(&a.aibd, work, &data, "aibd", &[("PATH", path.as_str())])?;
-    let walked = walk(a, work, &mut d, &tree, r);
+    let walked = walk(a, work, &mut d, &trees, r);
     d.finish();
     walked
 }
@@ -1074,7 +1439,17 @@ mod tests {
     // AW1 the four languages are four: no sentence of one is another's, none has a hole left
     #[test]
     fn no_language_says_anothers_sentence() {
-        let long = |w: &Words| [w.running, w.below, w.no_why, w.aside, w.aside_all];
+        let long = |w: &Words| {
+            [
+                w.running,
+                w.below,
+                w.no_why,
+                w.aside,
+                w.aside_all,
+                w.changed,
+                w.new,
+            ]
+        };
         let mut all = BTreeSet::new();
         for w in &WORDS {
             for s in long(w) {
@@ -1083,14 +1458,14 @@ mod tests {
             }
             assert!(w.aside.ends_with(WHY), "reason: reason_not_said {}", w.lang);
         }
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 28);
     }
 
     // AW2 the questions are counted before the walk, one kind of failure and no other
     #[test]
     fn the_failed_requests_are_counted_beforehand() {
         let all = meant();
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 28);
         assert!(all.iter().all(|f| f.ends_with(" 409 item_running")));
     }
 
@@ -1176,6 +1551,30 @@ mod tests {
         assert_eq!(on, Ok(json!(["code", true])));
         assert_eq!(at_work(&card(Value::Null)), Ok(json!(["code", false])));
         assert!(at_work(&json!({})).is_err(), "reason: no_cell_taken");
+    }
+
+    // AW9 a 確定 open too early is the page's fault, one read too late is the walk's, and both
+    // are red
+    #[test]
+    fn an_early_yes_and_a_late_look_are_told_apart() {
+        let read = |off: bool, ms: f64| still_shut(&json!({ "off": off, "ms": ms }));
+        assert!(read(true, 5.0).is_ok(), "reason: shut");
+        assert!(read(true, 1200.0).is_ok(), "reason: shut_is_shut");
+        let early = read(false, 400.0).expect_err("reason: early_let_by");
+        assert!(early.starts_with("open 400 ms"), "reason: told {early}");
+        let late = read(false, 1100.0).expect_err("reason: late_let_by");
+        assert!(late.starts_with("not looked at"), "reason: told {late}");
+        assert!(still_shut(&json!({ "off": true })).is_err(), "reason: no_time");
+    }
+
+    // AW10 what is sent back is the task, the seat and the cell, and nothing else
+    #[test]
+    fn what_the_question_named_is_three_words_a_task() {
+        let asked = json!([{ "item": "a", "who": "seat:s", "cell": "code", "n": 2, "new": true }]);
+        let all = named(&asked).unwrap();
+        assert_eq!(all, [json!({ "item": "a", "who": "seat:s", "cell": "code" })]);
+        assert_eq!(items_of(&all), BTreeSet::from(["a"]));
+        assert!(named(&Value::Null).is_err(), "reason: no_list_taken");
     }
 
     // AW6 a folder with something in it is not written into
