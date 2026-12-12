@@ -11360,7 +11360,11 @@ mod tests {
         ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d0")));
         ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d1")));
         assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
-        assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW));
+        assert_eq!(
+            h.cell(&t[1]).as_deref(),
+            Some(REVIEW),
+            "reason: one_waiting_is_not_handed_in"
+        );
         let steps = |h: &Here| h.db.steps_of(&t[0]).expect("steps").len();
         let told = |h: &Here| h.notes.to("").iter().filter(|s| *s == A).count();
         let before = (steps(&h), told(&h));
@@ -11404,7 +11408,14 @@ mod tests {
         let items = held(h.seat(A, &file(new, "claim", "mine", "n1")));
         assert_eq!(items.len(), 2);
         assert!(items.contains(&json!(one)) && items.contains(&json!(two)));
-        h.planned(A, one, "again");
+        let r = h.seat(A, &file(one, "claim", "mine", "again"));
+        assert_eq!(
+            code(&r).0,
+            StatusCode::OK,
+            "reason: two_plans_hold_each_other"
+        );
+        ok(h.seat(B, &file(one, "review", "a plan", "p-again")));
+        assert_eq!(h.cell(one).as_deref(), Some(CODE));
         let tickets = h.db.tickets_of(one).expect("tickets");
         let claim = tickets.iter().rev().find(|t| t.kind == "claim");
         let fields = h.fields(one, &claim.expect("claim").id);

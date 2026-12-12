@@ -7615,6 +7615,15 @@ impl FlowDb {
         .optional()?)
     }
 
+    /// The item's last two step moves, the last one first.
+    pub fn last_two_steps(&self, item: &str) -> Result<Vec<StepRow>> {
+        let c = self.read()?;
+        let q = format!("{STEP_SELECT} WHERE item = ?1 ORDER BY rowid DESC LIMIT 2");
+        let mut st = c.prepare(&q)?;
+        let rows = st.query_map(params![item], step_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// A step move that rests on no new ticket (a held step going on, 3.4.0; a review's
     /// send-back is the review's own): all of it, or (`false`) none, as [`StepWrite`] says. A
     /// task put aside (5.1.3) moves no step until it is brought back (18992 5.1 r1 L3).

@@ -802,10 +802,11 @@ impl Steps {
     /// The kinds of the cells the task's last step left and entered, each read in the version
     /// that step was taken under, else in the one before it. No step: none.
     fn last_kinds(&self, item: &str) -> aib_store::Result<Option<(String, String)>> {
-        let steps = self.db.steps_of(item)?;
-        let Some(last) = steps.last() else {
+        let mut steps = self.db.last_two_steps(item)?.into_iter();
+        let Some(last) = steps.next() else {
             return Ok(None);
         };
+        let before = steps.next();
         let cells = |s: Option<&StepRow>| -> aib_store::Result<Vec<Cell>> {
             let Some(s) = s else {
                 return Ok(Vec::new());
@@ -818,8 +819,7 @@ impl Steps {
                     .unwrap_or_default(),
             )
         };
-        let before = steps.len().checked_sub(2).and_then(|i| steps.get(i));
-        let (now, was) = (cells(Some(last))?, cells(before)?);
+        let (now, was) = (cells(Some(&last))?, cells(before.as_ref())?);
         let both = [now.as_slice(), was.as_slice()];
         Ok(Some((
             rb::kind_in(&last.from_cell, &both),
