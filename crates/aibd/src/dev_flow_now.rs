@@ -907,7 +907,8 @@ impl<'a> Project<'a> {
                 continue;
             }
             let to_write = in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
-            if to_write && writer.is_none() {
+            // in 審做法 too: its plan is reviewed for who writes it (see `review`)
+            if (to_write || kind == REVIEW_PLAN) && writer.is_none() {
                 nobodys = nobodys.or(Some(id));
             }
             let off = match writer.as_deref() {
@@ -1049,6 +1050,8 @@ impl<'a> Project<'a> {
             return Ok(None);
         }
         let about = match kind {
+            // nobody writes it now: no review of its plan is taken until somebody does
+            REVIEW_PLAN if self.db.writer(id)?.is_none() => None,
             REVIEW_PLAN => {
                 let claim = TicketKind::Claim.as_str();
                 let all = self.db.tickets_of(id)?;

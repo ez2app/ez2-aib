@@ -387,6 +387,29 @@ fn a_summary_waits_until_the_work_is_begun() {
     assert_eq!(left, of(&[]), "reason: begun_without_the_press");
 }
 
+// WTG19 (001c4 on 55e755936, the long walk's seed 5) its plan in review and its writer taken off:
+// nobody is called to a review that is refused, the person is asked who writes it; one named, the
+// review is called and taken
+#[test]
+fn a_plan_nobody_writes_waits_for_a_writer_not_for_its_review() {
+    let h = here();
+    let p = h.project();
+    h.quiet_book(&p, GENERAL);
+    let item = h.item(&[A], &[B]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PLAN));
+    assert_eq!(h.now(B)["do"], DO_REVIEW, "precondition: not_called");
+    let mut off = assign(&item, "write", A, "x1");
+    off["cancel"] = json!(true);
+    ok(h.page(&off));
+    assert_ne!(h.now(B)["do"], DO_REVIEW, "reason: called_and_refused");
+    assert_eq!(waits(&h, &p), of(&[("assign_writer", &item)]));
+    ok(h.page(&assign(&item, "write", C, "x2")));
+    assert_eq!(waits(&h, &p), of(&[]), "reason: a_writer_is_named");
+    assert_eq!(h.now(B)["do"], DO_REVIEW, "reason: not_called_again");
+    ok(h.seat(B, &file(&item, "review", "a plan", "r1")));
+}
+
 // WTG11 (18992 on 91bba8274 M1) once the project is begun, a task nobody is named to write stands
 // still though nobody waits for it: the first of them, one row; before it is begun, none
 #[test]

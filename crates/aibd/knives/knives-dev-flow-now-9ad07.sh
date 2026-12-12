@@ -408,6 +408,18 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs \
 kc '            if w == Waits::Review && !self.came_to_review(id)? && !self.early(id)? {' \
    '            if w == Waits::Nothing && !self.came_to_review(id)? && !self.early(id)? {' \
    a_small_item_half_handed_in_is_waited_for_as_work
+# DNWK95 (001c4 on 55e755936, the long walk) a plan whose writer was taken off is reviewed: the
+# seat is called, and refused
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs \
+   '            REVIEW_PLAN if self.db.writer(id)?.is_none() => None,' '' \
+   --expect-fail a_plan_nobody_writes_waits_for_a_writer_not_for_its_review \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::
+# DNWK96 and the person is not asked who writes it
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs \
+   '            if (to_write || kind == REVIEW_PLAN) && writer.is_none() {' \
+   '            if to_write && writer.is_none() {' \
+   --expect-fail a_plan_nobody_writes_waits_for_a_writer_not_for_its_review \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::
 # DNWK90 (001c4 on 83027e205) the claim's own step is read as a way back
 python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs \
    " AND from_cell <> 'claim' ORDER BY rowid" \
