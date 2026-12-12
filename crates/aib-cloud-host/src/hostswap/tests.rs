@@ -956,8 +956,14 @@ fn the_build_info_is_read_word_by_word() {
     assert!(build_info_names(&ok, v, COMMIT), "reason: clean");
     let dirty = ok.replace("dirty=0;", "dirty=1;");
     assert!(!build_info_names(&dirty, v, COMMIT), "reason: dirty_1");
-    assert!(!build_info_names(&ok, v, &"f".repeat(40)), "reason: other_commit");
-    assert!(!build_info_names(&ok, "0.2.0", COMMIT), "reason: other_version");
+    assert!(
+        !build_info_names(&ok, v, &"f".repeat(40)),
+        "reason: other_commit"
+    );
+    assert!(
+        !build_info_names(&ok, "0.2.0", COMMIT),
+        "reason: other_version"
+    );
     let more = ok.replace(" dirty=0;", " extra=1 dirty=0;");
     assert!(!build_info_names(&more, v, COMMIT), "reason: a_word_more");
 }
