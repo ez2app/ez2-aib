@@ -39,7 +39,7 @@ kn '            link_refused(name, &to).then_some("symlink")' '            (link
 kn '                FirstLine::Python => Some("python_line"),' '                FirstLine::Python => None,' \
    a_first_line_that_runs_python_is_refused
 # DCK6 a first line cut short is let through
-kn '                FirstLine::CutShort => return Err(CannotCheck::TooBig),' '                FirstLine::CutShort => None,' \
+kn '                FirstLine::CutShort => return Err(CannotCheck::LongLine),' '                FirstLine::CutShort => None,' \
    what_cannot_be_read_is_not_passed
 # DCK7 too many files: those over are not looked at
 kn '    if names.len() > lim.files {' '    if names.len() > lim.files.saturating_mul(1_000_000) {' \
@@ -72,7 +72,7 @@ ks '            rules_in(&need, &[&r.rules, &r.rules_not_yet])?;' '            r
 ks '        if !r.rules_not_yet.is_empty() {' '        if !r.rules_not_yet.is_empty() && false {' \
    the_works_review_names_the_claims_rules_and_a_pages
 # DCK17 a page committed before the claim asks for no more rules
-kt '    ["files", "before_claim"].iter().any(|k| {' '    ["files", "files"].iter().any(|k| {' \
+kt '    for k in ["files", "before_claim"] {' '    for k in ["files", "files"] {' \
    the_works_review_names_the_claims_rules_and_a_pages
 # DCK18 a rule in both lists is taken
 kt '!rule_ok(r.trim()) || both(r)) {' '!rule_ok(r.trim()) || (both(r) && false)) {' \
@@ -92,6 +92,26 @@ ks '            let same = before.is_some() && before == seen.head && listed && 
 # DCK23 the same work is handed in again with no better record
 ks '            let run_since = was_short && !short(&seen.runs);' '            let run_since = was_short;' \
    the_same_work_is_handed_in_again_only_for_a_test_record_it_had_not
+ku() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aibd --locked --lib dev_flow_; }
+# DCK27 (afb95 M1) a review filed before the small item is whole is not looked at
+ks '        if kind != REVIEW_SELF {' '        if kind == REVIEW {' \
+   a_review_before_the_small_item_is_whole_names_every_rule
+# DCK28 two reviews of the work: the second asks for what the first does
+ku crates/aibd/src/dev_flow_steps.rs '        let cells = cells.filter(move |c| here.is_none_or(|h| h.key == c.key));' \
+   '        let cells = cells.filter(move |c| here.is_none_or(|h| h.kind == c.kind)).take(1);' \
+   the_cell_the_task_is_in_says_what_it_asks_for
+# DCK29 (afb95 L1) a claim that does not read back asks for nothing
+ku crates/aibd/src/dev_flow_tickets.rs '    serde_json::from_str::<ClaimForm>(body).ok().map(|f| f.rules)' \
+   '    Some(serde_json::from_str::<ClaimForm>(body).map_or_else(|_| Vec::new(), |f| f.rules))' \
+   a_record_that_does_not_read_back_is_not_read_as_empty
+# DCK30 a done's list that is not there is one with no page in it
+ku crates/aibd/src/dev_flow_tickets.rs '        for name in v[k]["value"].as_array()? {' \
+   '        for name in v[k]["value"].as_array().into_iter().flatten() {' \
+   a_record_that_does_not_read_back_is_not_read_as_empty
+# DCK31 what is checked of a review is not told where the early ones are filed
+kr '    if cell.kind == "lookback" {' '    if cell.kind == "lookback" && cell.key.is_empty() {' \
+   the_ai_reads_what_is_checked_before_it_files
 # the page
 nt() { python3 -I scripts/knife.py "$1" "$2" "$3" \
          --expect-fail the_page_is_checked_without_a_browser \

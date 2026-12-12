@@ -952,10 +952,21 @@ fn list(out: &mut String, head: &str, lines: &[String]) {
 }
 
 /// What AIB checks by itself when the ticket of `cell` is filed, as the AI reads it before
-/// (2.1.5): never that a person may turn it off.
-fn checks_of(cell: &Cell, lang: Lang) -> Option<Vec<String>> {
+/// (2.1.5): never that a person may turn it off. At 回頭看 a review may be filed too, of a task
+/// handed in before the last of its small item: what the reviews of the work are checked for.
+fn checks_of(cells: &[Cell], cell: &Cell, lang: Lang) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    if cell.kind == "lookback" {
+        for review in cells.iter().filter(|c| c.kind == "review_other") {
+            for line in checks_of(cells, review, lang)? {
+                if !out.contains(&line) {
+                    out.push(line);
+                }
+            }
+        }
+        return Some(out);
+    }
     let say = |key: &str| word(&format!("{CHECK_PREFIX}{key}"), lang).map(str::to_owned);
-    let mut out = Vec::new();
     for rule in words_of(&cell.settings, RULES_CHECKED) {
         out.push(say(rule)?);
     }
@@ -1002,7 +1013,8 @@ pub fn compose(cells: &[Cell], key: &str, lang: Lang, extra: &[String]) -> Optio
     let mut out = format!("【{name}】\n");
     list(&mut out, word(LABEL_TODO, lang)?, &todo);
     list(&mut out, word(LABEL_THIS, lang)?, &this);
-    list(&mut out, word(LABEL_CHECK, lang)?, &checks_of(cell, lang)?);
+    let checks = checks_of(cells, cell, lang)?;
+    list(&mut out, word(LABEL_CHECK, lang)?, &checks);
     list(&mut out, word(LABEL_EVERY, lang)?, &every);
     list(&mut out, word(LABEL_EXTRA, lang)?, extra);
     Some(out.trim_end().to_owned())

@@ -987,6 +987,10 @@ kp crates/aibd/src/dev_flow_template.rs 'hand.map_or(all.len(), |i| i + 1);' \
 nt apps/web/dist/dev-flow.js "r.body.what === 'cell') return" "r.body.what === 'book') return"
 # DTP8 the template is offered though it was added
 nt apps/web/dist/dev-flow.js "b.copied_from === 'template:aib_dev')" "b.copied_from === 'aib_dev')"
+# DNK50 a cell that could not be sent any more is counted as left out
+nt apps/web/dist/dev-flow-testers.js '      } else missed = true;' '      }'
+# DNK51 a task that is over still says its result is to come
+nt apps/web/dist/dev-flow-came.js "over: r.state === 'done' }" "over: false }"
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'
 import subprocess, sys

@@ -120,20 +120,22 @@
   };
   // 一個任務的每一個還能不跑的格:做完一格,任務可能往前走了,下一格照新讀到的送
   async function leaveTask(t, why) {
-    let at = t, last = { ok: true, status: 200, code: '' }, n = 0;
+    let at = t, n = 0, missed = false;
     const keys = arr(t.cells).filter((c) => c.can === 'leave').map((c) => c.cell);
     const bad = (r) => (n ? Object.assign({}, r, { half: { name: String(t.name || ''), n, m: keys.length - n } }) : r); // 前面的格已經標了,不能說整個沒做
     for (const key of keys) {
       const c = arr(at.cells).find((x) => x.cell === key && x.can === 'leave');
-      if (c) last = await word(at, c, why, false);
-      if (!last.ok) return bad(last);
-      n++;
-      if (n === keys.length) break;
+      if (c) {
+        const r = await word(at, c, why, false);
+        if (!r.ok) return bad(r);
+        n++;
+      } else missed = true; // 讀的時候這一格已經不能標了:沒有送,不算做了
+      if (key === keys[keys.length - 1]) break;
       const r = await call('GET', testersUrl(t.id));
       if (!r.ok) return bad(r);
       at = obj(arr(r.body.tasks)[0]);
     }
-    return last;
+    return missed ? bad({ ok: false, status: 409, code: 'step_moved' }) : { ok: true, status: 200, code: '' };
   }
   function sure() {
     const a = S.ask, why = S.why.trim(), tasks = arr(obj(S.got).tasks);

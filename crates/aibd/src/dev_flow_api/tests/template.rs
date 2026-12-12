@@ -228,9 +228,12 @@ fn with_rules(item: &str, kind: &str, rules: &[&str], not_yet: &[&str], key: &st
     file_form(item, kind, &v, key)
 }
 
+/// The rules of [`at_code`]'s claim.
+const NAMED: [&str; 4] = ["R16", "R18", "R21", "R25"];
+
 /// `A` claims `item` with the rules asked for and one more, and the plan is passed.
 fn at_code(h: &Here, item: &str) {
-    let named = ["R16", "R18", "R21", "R25"];
+    let named = NAMED;
     ok(h.seat(A, &with_rules(item, "claim", &named, &[], "c1")));
     ok(h.seat(B, &with_rules(item, "review", &named, &[], "p1")));
     assert_eq!(h.at(item), CODE_CELL, "reason: plan_not_passed");
@@ -239,7 +242,12 @@ fn at_code(h: &Here, item: &str) {
 /// A task of a project that follows the template without its own cells: what AIB checks by itself
 /// is left.
 fn checked_task(h: &Here) -> String {
-    let (_, t) = h.minor("Fruit", &[A]);
+    checked_tasks(h, &[A]).remove(0)
+}
+
+/// [`checked_task`], one for each of `writers` in one small item.
+fn checked_tasks(h: &Here, writers: &[&str]) -> Vec<String> {
+    let (_, t) = h.minor("Fruit", writers);
     let id = made(&ok(h.page(&add_it(NAME, "en", "t1"))));
     let v = h.db.rulebook_version(&id, None).expect("read");
     let text = v.expect("reason: no_version").cells_json;
@@ -247,7 +255,7 @@ fn checked_task(h: &Here) -> String {
     cells.retain(|c| c["kind"] != KIND_CUSTOM);
     ok(h.page(&book_edit(&id, &cells, "e1")));
     h.quiet_book(&h.project(), &id);
-    t[0].clone()
+    t
 }
 
 /// The rules a 400 `rules_short` names.
@@ -357,7 +365,7 @@ fn the_works_review_names_the_claims_rules_and_a_pages() {
     let page = vec!["apps/web/dist/dev-flow.js".to_owned()];
     *h.repo.before.lock().expect("before") = page;
     h.hand_in(A, &t, "d1");
-    let named = ["R16", "R18", "R21", "R25"];
+    let named = NAMED;
     let s = h.seat(B, &with_rules(&t, "review", &named[..3], &["R25"], "v1"));
     let later = (StatusCode::BAD_REQUEST, "ticket_rules".to_owned());
     assert_eq!(code(&s), later, "reason: left_for_later");
@@ -366,6 +374,24 @@ fn the_works_review_names_the_claims_rules_and_a_pages() {
     assert_eq!(missing(&s), want, "reason: short_review_taken");
     let all = [&named[..], &["R19", "R22", "R23"]].concat();
     ok(h.seat(B, &with_rules(&t, "review", &all, &[], "v3")));
+}
+
+// TPL13 (§3, afb95 on 7742a6679 M1) a task handed in before the last of its small item is reviewed
+// at 回頭看: that review counts for 合回, and names every rule all the same
+#[test]
+fn a_review_before_the_small_item_is_whole_names_every_rule() {
+    let h = here();
+    let t = checked_tasks(&h, &[A, C]);
+    at_code(&h, &t[0]);
+    h.hand_in(A, &t[0], "d1");
+    assert_eq!(h.at(&t[0]), "lookback", "reason: not_waiting_for_the_other");
+    let review = |rules: &[&str], key: &str| {
+        let form = with_rules(&t[0], "review", rules, &[], key);
+        h.seat(B, &form)
+    };
+    let s = review(&NAMED[..3], "v1");
+    assert_eq!(missing(&s), json!(["R25"]), "reason: short_review_taken");
+    ok(review(&NAMED, "v2"));
 }
 
 // TPL12 what AIB checks at a cell is in the words the AI reads there, and only there; that the
@@ -384,6 +410,7 @@ fn the_ai_reads_what_is_checked_before_it_files() {
         ("review_plan", "rules_not_yet"),
         ("hand_in", ".pyw"),
         ("review_other", "R19、R22、R23"),
+        ("lookback", "R19、R22、R23"),
     ] {
         let w = words(&id, cell);
         let told = w.contains(label) && w.contains(says);

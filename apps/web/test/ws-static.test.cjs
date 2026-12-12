@@ -804,6 +804,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(rowsShown().length === 2 && texts(ids.dfSideRows).includes('N dfi_t3') && !texts(ids.dfSideRows).includes('N dfi_s1'), 'reason: devflow_side_cancelled_is_running');
       ok([2, 3, 4].every((l) => css.includes('.dfsr.lay' + l + '{padding-left:')), 'reason: devflow_side_level_not_set_in');
       ok(['outline', 'major', 'minor'].every((l) => css.includes('.dfly.' + l + '{')), 'reason: devflow_side_layer_has_no_look');
+      // 讀到一半換了專案:舊的那份不畫,再讀的是新的那個
+      { const c0 = sx.came.length, at0 = sx.reads.length, call0 = sx.call;
+      sx.call = async (m, url) => { const r = await call0(m, url); if (url.includes('dfp_1')) { vm.runInContext("openId = 'dfp_2'", sx); r.body.rows = [R('dfi_old', null, 1, 'running', 'idle')]; } return r; };
+      await sx.loadSide(); await new Promise((res) => setImmediate(res)); await new Promise((res) => setImmediate(res)); sx.call = call0;
+      ok(sx.reads.slice(at0).join() === 'GET /api/v1/dev-flow/projects/dfp_1/tree,GET /api/v1/dev-flow/projects/dfp_2/tree' && sx.came.length === c0 + 1 && !sx.SIDE.got.rows.some((r) => r.id === 'dfi_old'), 'reason: devflow_side_of_the_project_before ' + sx.reads.slice(at0).join()); }
+      vm.runInContext("openId = 'dfp_1'", sx); await sx.loadSide();
       // 一樣的樹再讀一次:不重畫
       const d0 = sx.SIDE.draws; await sx.loadSide();
       ok(sx.SIDE.draws === d0, 'reason: devflow_side_redraws_without_a_change');
@@ -9556,7 +9562,7 @@ const shortcutChecks = (async () => {
   c.L['dfw:open'](); ok(!box.hidden && !all.hidden && box.textContent === W.reading && chip.hidden, 'reason: came_reading_looks_passed ' + box.textContent);
   came.put([rows[0], { id: 't1', parent: 'm', name: 'Kiwi', own: [own('receipt', 'Mac')], own_none: ['Nuts'] }]);
   ok(!box.hidden && box.kids.length === 2 && box.textContent.includes('Kiwi · Nuts') && box.textContent.includes(W.none_yet) && box.kids[1].kids[0].className === 'dfdot idle' && all.hidden && chip.hidden, 'reason: came_no_result_unsaid ' + box.textContent);
-  came.put([{ id: 't1', parent: null, name: 'Kiwi', state: 'done', own_none: ['Nuts'] }]); ok(!all.hidden && all.textContent.includes('Kiwi · Nuts'), 'reason: came_done_with_no_result_unsaid');
+  came.put([{ id: 't1', parent: null, name: 'Kiwi', state: 'done', own_none: ['Nuts'] }]); ok(!all.hidden && all.textContent.includes('Kiwi · Nuts') && all.textContent.includes(W.none_then) && !all.textContent.includes(W.none_yet), 'reason: came_done_with_no_result_unsaid ' + all.textContent);
   ok(card.includes("came ? H.came.dot(came) : n && !none") && card.includes("for (const t of H.came.words(came)) li.appendChild(el('p', 'dfcamew', t));"), 'reason: came_card_green_for_having_been_in');
   ok(css.includes('.dfcdst li>.dfcamew{grid-column:2/-1'), 'reason: came_card_words_in_the_dots_column');
   ok(rules.includes("['skipped', 'said', 'not_run', 'not_passed', 'old'].filter((k) => num(c[k]))"), 'reason: came_rule_page_counts');
@@ -9702,6 +9708,10 @@ const shortcutChecks = (async () => {
     const f1 = c.fetch; c.fetch = (p, o) => (o.body && JSON.parse(o.body).cell === 'mac' ? Promise.resolve({ ok: false, status: 409, json: async () => ({ code: 'cell_passed' }) }) : f1(p, o));
     await c.press('all'); const t4 = c.document.getElementById('dfTeWhy'); t4.value = 'y'; t4.L.input(); await c.press('sure'); c.fetch = f1;
     ok(c.box.textContent.includes(W.half.replace('{name}', 'T1').replace('{n}', 1).replace('{m}', 1)), 'reason: testers_half_done_unsaid ' + c.box.textContent);
+    // 第二格在讀的時候已經不能標了:沒有送,不算做了
+    const gone = [cell(), cell({ cell: 'mac' })]; c.got = (p) => ({ tasks: [task('1', { cells: c.calls.length ? [gone[0], cell({ cell: 'mac', can: null })] : gone }), task('2')], seats });
+    await c.press('cancel'); c.calls = []; c.window.dfTesters.open('m'); await c.tick(); await c.press('all'); const t5 = c.document.getElementById('dfTeWhy'); t5.value = 'y'; t5.L.input(); await c.press('sure');
+    ok(c.calls.map((x) => x.item + x.cell).join() === '1win,2win' && c.box.textContent.includes(W.e_moved) && c.box.textContent.includes(W.half.replace('{name}', 'T1').replace('{n}', 1).replace('{m}', 1)) && !c.box.textContent.includes(W.left_done), 'reason: testers_not_sent_counted_as_done ' + c.box.textContent);
     // 驗收過、先不做的:不叫人去按那裡沒有的「不對」
     c.got = { tasks: [task('1', { over: true, cells: [cell({ can: null, left_out: 'z' })] })], seats }; c.window.dfTesters.open('1'); await c.tick();
     ok(!c.box.textContent.includes(W.late) && c.box.textContent.includes(W.left.replace('{why}', 'z')), 'reason: testers_sent_to_no_button');

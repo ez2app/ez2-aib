@@ -476,6 +476,18 @@ fn cannot_stop(f: &tk::Fields) -> Result<(), Stop> {
     ))
 }
 
+/// What a ticket or a record kept says; one that does not read back is 沒辦法核, never taken as
+/// asking for nothing (R25; afb95 on 7742a6679 L1).
+fn read_back<T>(field: &'static str, got: Option<T>) -> Result<T, Stop> {
+    got.ok_or_else(|| {
+        let why = tk::cannot(&crate::seat_worktree::CannotCheck::RecordUnreadable);
+        match cannot_stop(&tk::Fields(vec![(field, why)])) {
+            Err(stop) => stop,
+            Ok(()) => Stop::Failed(crate::dev_flow::not_finished()),
+        }
+    })
+}
+
 /// The most files a refusal names one by one.
 const REFUSED_NAMED: usize = 50;
 
@@ -647,11 +659,16 @@ impl Where {
         rb::walks_of(snap, &[item], &[self.old.as_slice(), self.cells.as_slice()])
     }
 
-    /// The words the setting `key` of the latest cell of `kind` holds (2.1.5).
-    fn words<'a>(&'a self, kind: &str, key: &str) -> impl Iterator<Item = &'a str> {
-        let cell = self.cells.iter().find(|c| c.kind == kind);
-        let words = cell.map(|c| words_of(&c.settings, key)).unwrap_or_default();
-        words.iter().map(String::as_str)
+    /// The words the setting `key` of the latest cells of `kind` holds (2.1.5): of the one the
+    /// task is in, or, in none of them, of every one (afb95 on 7742a6679 N3).
+    fn words<'a>(&'a self, kind: &'a str, key: &'a str) -> impl Iterator<Item = &'a str> {
+        let of_kind = move |c: &&Cell| c.kind == kind;
+        let mut all = self.cells.iter().filter(of_kind);
+        let here = all.find(|c| Some(&c.key) == self.key.as_ref());
+        let cells = self.cells.iter().filter(of_kind);
+        let cells = cells.filter(move |c| here.is_none_or(|h| h.key == c.key));
+        let words = cells.flat_map(move |c| words_of(&c.settings, key));
+        words.map(String::as_str)
     }
 }
 
@@ -1947,7 +1964,8 @@ impl Steps {
             StatusCode::CONFLICT,
             "rule_broken",
             "the work brings Python files (R1: Rust only): write them in Rust or take them out, \
-             commit, and hand the done in again",
+             commit, and hand the done in again; if a file came with a merge, merge the latest \
+             main once more",
             json!({
                 "rules": [{ "rule": CHECK_R1, "files": files, "more": found.len() - files.len() }],
             }),
@@ -2196,7 +2214,7 @@ impl Steps {
             .iter()
             .any(|t| t.kind == TicketKind::Done.as_str());
         if w.words(REVIEW_PLAN, RULES_ALL).any(|o| o == ALL_OF_CLAIM) {
-            let named = tk::rules_of_claim(&claim.body);
+            let named = read_back(RULES_ALL, tk::rules_of_claim(&claim.body))?;
             let need: Vec<&str> = named.iter().map(String::as_str).collect();
             rules_in(&need, &[&r.rules, &r.rules_not_yet])?;
         }
@@ -2264,7 +2282,9 @@ impl Steps {
                 json!({ "field": "rules_not_yet" }),
             ));
         }
-        if kind == REVIEW {
+        // another seat's review, at 回頭看 too: there a task handed in before the last of its small
+        // item is reviewed, and it counts for 合回 all the same (afb95 on 7742a6679 M1)
+        if kind != REVIEW_SELF {
             let checks = done_check.as_ref().map_or("", |c| c.checks.as_str());
             self.review_rules(f, w, checks, &r.rules)?;
         }
@@ -2380,10 +2400,13 @@ impl Steps {
                     let tickets = rd(self.db.tickets_of(&f.item.id))?;
                     let is_claim = |t: &&TicketRow| t.kind == TicketKind::Claim.as_str();
                     let claim = tickets.iter().rev().find(is_claim);
-                    need.extend(claim.iter().flat_map(|t| tk::rules_of_claim(&t.body)));
+                    let named = claim.and_then(|t| tk::rules_of_claim(&t.body));
+                    need.extend(read_back(RULES_ALL, named)?);
                 }
-                ALL_OF_WEB if tk::touches_pages(checks) => {
-                    need.extend(tk::PAGE_RULES.map(str::to_owned));
+                ALL_OF_WEB => {
+                    if read_back(RULES_ALL, tk::touches_pages(checks))? {
+                        need.extend(tk::PAGE_RULES.map(str::to_owned));
+                    }
                 }
                 _ => {}
             }
@@ -4268,6 +4291,67 @@ pub(crate) mod stand {
             sent.iter()
                 .find(|(_, _, k)| k == key)
                 .map(|(s, _, _)| s.clone())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aib_core::graph::{Exits, Setting};
+
+    fn cell(key: &str, kind: &str, asks: &[&str]) -> Cell {
+        let words = asks.iter().map(|w| (*w).to_owned()).collect();
+        Cell {
+            key: key.to_owned(),
+            kind: kind.to_owned(),
+            todo: Vec::new(),
+            rules: Vec::new(),
+            settings: vec![(RULES_ALL.to_owned(), Setting::Words(words))],
+            exits: Exits::default(),
+        }
+    }
+
+    // 2.1.5 (afb95 on 7742a6679 N3) two cells of a kind: the one the task is in says what it asks
+    // for; in none of them (回頭看) every one does
+    #[test]
+    fn the_cell_the_task_is_in_says_what_it_asks_for() {
+        let at = |key: &str| Where {
+            cells: vec![
+                cell("one", REVIEW, &[ALL_OF_CLAIM]),
+                cell("two", REVIEW, &[ALL_OF_WEB]),
+            ],
+            old: Vec::new(),
+            key: Some(key.to_owned()),
+            kind: None,
+            last: None,
+        };
+        let asks = |key: &str| -> Vec<String> {
+            let w = at(key);
+            w.words(REVIEW, RULES_ALL).map(str::to_owned).collect()
+        };
+        assert_eq!(asks("one"), [ALL_OF_CLAIM], "reason: the_others_too");
+        assert_eq!(asks("two"), [ALL_OF_WEB], "reason: the_first_for_both");
+        let both = [ALL_OF_CLAIM, ALL_OF_WEB];
+        assert_eq!(asks(LOOKBACK), both, "reason: one_left_out");
+    }
+
+    // 2.1.5 (R25; afb95 on 7742a6679 L1) a claim or a done's record that does not read back is
+    // 沒辦法核, not one that asks for nothing
+    #[test]
+    fn what_does_not_read_back_is_not_taken_as_asking_for_nothing() {
+        for got in [
+            read_back(RULES_ALL, tk::rules_of_claim("{").map(|_| ())),
+            read_back(RULES_ALL, tk::touches_pages("{}").map(|_| ())),
+        ] {
+            match got {
+                Err(Stop::Answer(StatusCode::CONFLICT, v)) => {
+                    assert_eq!(v["code"], "cannot_check");
+                    let why = json!({ "rules_all": "record_unreadable" });
+                    assert_eq!(v["fields"], why, "reason: not_said_why");
+                }
+                _ => panic!("reason: not_read_passed"),
+            }
         }
     }
 }

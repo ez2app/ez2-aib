@@ -9,6 +9,9 @@
 //! - **Not told is not passed** (R25): a name that is not UTF-8, too many files, too much to
 //!   read, a `#!` line with no end: [`CannotCheck`].
 //!
+//! The time is looked at between one content and the next; the steps of git before them (the log,
+//! the two trees) have none of their own, as every other git AIB runs.
+//!
 //! It catches what was missed, not a writer set on hiding it: a Python archive, a notebook or
 //! Python inside a shell file is not seen.
 
@@ -118,13 +121,13 @@ fn brought_in(dir: &Path, hooks: &Path, done: &str, lim: Limits) -> Result<Broug
         let whole = start.size <= LINE_MAX;
         let why = if e.mode == "120000" {
             if !whole {
-                return Err(CannotCheck::TooBig);
+                return Err(CannotCheck::LongLine);
             }
             let to = String::from_utf8(start.bytes).map_err(|_| CannotCheck::BadName)?;
             link_refused(name, &to).then_some("symlink")
         } else {
             match first_line(&start.bytes, whole) {
-                FirstLine::CutShort => return Err(CannotCheck::TooBig),
+                FirstLine::CutShort => return Err(CannotCheck::LongLine),
                 FirstLine::Python => Some("python_line"),
                 FirstLine::Other => None,
             }
@@ -438,7 +441,10 @@ mod tests {
         assert_eq!(of(&two, late), big, "reason: too_long_passed");
         let endless = [b"#!/bin/sh".as_slice(), &[b' '; 5000]].concat();
         let cut = r.commit(Some(&first), &[(b"run", FILE, &endless)]);
-        assert_eq!(of(&cut, LIMITS), big, "reason: cut_line_passed");
+        let long = Err(CannotCheck::LongLine);
+        assert_eq!(of(&cut, LIMITS), long, "reason: cut_line_passed");
+        let far = r.commit(Some(&first), &[(b"to", LINK, &[b'x'; 5000])]);
+        assert_eq!(of(&far, LIMITS), long, "reason: cut_link_passed");
         assert_eq!(of("HEAD", LIMITS), Err(CannotCheck::BadName));
         let absent = of(&"a".repeat(40), LIMITS);
         assert!(absent.is_err(), "reason: absent_head_passed");

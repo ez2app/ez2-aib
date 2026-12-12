@@ -385,23 +385,25 @@ pub fn read_form(
     }
 }
 
-/// The rules the claim `body` names.
-pub fn rules_of_claim(body: &str) -> Vec<String> {
-    serde_json::from_str::<ClaimForm>(body).map_or_else(|_| Vec::new(), |f| f.rules)
+/// The rules the claim `body` names; none: it does not read back.
+pub fn rules_of_claim(body: &str) -> Option<Vec<String>> {
+    serde_json::from_str::<ClaimForm>(body).ok().map(|f| f.rules)
 }
 
 /// The rules of a page (2.1.5 §3): real web page and four languages, words, one entrance.
 pub const PAGE_RULES: [&str; 3] = ["R19", "R22", "R23"];
 
 /// A done's checks list a file of the web page among what 合回 would bring, committed before the
-/// claim or after (afb95 r2 L3).
-pub fn touches_pages(checks: &str) -> bool {
-    let v: Value = serde_json::from_str(checks).unwrap_or_default();
-    ["files", "before_claim"].iter().any(|k| {
-        let names = v[*k]["value"].as_array();
-        let page = |n: &Value| n.as_str().is_some_and(|n| n.starts_with("apps/web/"));
-        names.is_some_and(|all| all.iter().any(page))
-    })
+/// claim or after (afb95 r2 L3); none: a list is not there or does not read back.
+pub fn touches_pages(checks: &str) -> Option<bool> {
+    let v: Value = serde_json::from_str(checks).ok()?;
+    let mut any = false;
+    for k in ["files", "before_claim"] {
+        for name in v[k]["value"].as_array()? {
+            any |= name.as_str()?.starts_with("apps/web/");
+        }
+    }
+    Some(any)
 }
 
 /// The rules of `need` that none of `said` is: by their numbers, never by how many there are.
@@ -480,6 +482,8 @@ pub fn cannot_code(why: &CannotCheck) -> &'static str {
         CannotCheck::BadName => "bad_name",
         CannotCheck::Git(_) => "git_failed",
         CannotCheck::TooBig => "too_big",
+        CannotCheck::LongLine => "line_too_long",
+        CannotCheck::RecordUnreadable => "record_unreadable",
     }
 }
 
@@ -1445,6 +1449,26 @@ mod tests {
             ..none
         };
         assert_eq!(seen_of(&piped), RunSeen::Running);
+    }
+
+    // 2.1.5 (R25; afb95 on 7742a6679 L1) what a claim asks for and whether a page is touched: read
+    // whole, or not read
+    #[test]
+    fn a_record_that_does_not_read_back_is_not_read_as_empty() {
+        let claim = r#"{"task":"t","words":"w","how_to_test":"h","files":["a"],"rules":["R1"]}"#;
+        assert_eq!(rules_of_claim(claim), Some(vec!["R1".to_owned()]));
+        assert_eq!(rules_of_claim("{}"), None, "reason: a_claim_read_as_empty");
+        let of = |files: Value, before: Value| {
+            let all = json!({ "files": { "value": files }, "before_claim": { "value": before } });
+            touches_pages(&all.to_string())
+        };
+        let page = json!(["apps/web/dist/a.js"]);
+        assert_eq!(of(json!(["a.rs"]), json!([])), Some(false));
+        assert_eq!(of(page.clone(), json!([])), Some(true));
+        assert_eq!(of(json!([]), page.clone()), Some(true));
+        assert_eq!(of(page, Value::Null), None, "reason: a_list_not_there");
+        assert_eq!(of(json!([1]), json!([])), None, "reason: a_name_not_read");
+        assert_eq!(touches_pages("not json"), None);
     }
 
     /// 7.1.2 6.2: every command that can be told is green on its last run, at least one green

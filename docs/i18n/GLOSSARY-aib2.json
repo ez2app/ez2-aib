@@ -13814,6 +13814,17 @@
       "scope_note": "FLOW 2.4.6 自己的格子還沒有結果。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-came.js 同字"
     },
     {
+      "key": "ui.devflow.came.none_then",
+      "zh-TW": "這一項完成時沒有這一格的結果（格子可能是後來才加的）",
+      "en": "No result when this was completed (the cell may have been added later)",
+      "ja": "完了した時点でこのマスの結果はありません（マスは後から追加された可能性があります）",
+      "ko": "완료할 때 이 칸의 결과가 없었음(칸이 나중에 추가되었을 수 있음)",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 任務做完了，規章後來才加的格沒有結果(18992 N6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-came.js 同字"
+    },
+    {
       "key": "ui.devflow.came.reading",
       "zh-TW": "還在讀，先不要當成都過了。",
       "en": "Still reading; do not take them as passed yet.",

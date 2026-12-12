@@ -1136,6 +1136,10 @@ pub enum CannotCheck {
     Git(String),
     /// More files, or more in them, than one look reads: the work is to be split.
     TooBig,
+    /// A `#!` line, or where a link leads, longer than one look reads: splitting does not help.
+    LongLine,
+    /// What AIB kept itself (a ticket, what it read of a done) does not read back.
+    RecordUnreadable,
 }
 
 /// A ticket id aibd puts in a ref name: 1–64 of a-z 0-9 `_` `-`, not starting with `-` (a
