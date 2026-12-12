@@ -95,12 +95,14 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 /// Run as a child by [`the_line_closes_when_the_sheet_ends`]: leave the job's session (so the
-/// end of the job's group does not take it along), wait until the main process is gone, then
-/// ask on the inherited line; write what came back to `late.txt` in the current folder.
+/// end of the job's group does not take it along), say so in `left.txt`, wait until the main
+/// process is gone, then ask on the inherited line; write what came back to `late.txt` in the
+/// current folder.
 #[test]
 #[ignore = "run by the_line_closes_when_the_sheet_ends as the late child"]
 fn late_child() {
-    let _ = nix::unistd::setsid();
+    nix::unistd::setsid().unwrap();
+    std::fs::write("left.txt", "").unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     let fd: i32 = std::env::var(cap::CAP_ENV).unwrap().parse().unwrap();
     let got = match cap::ask(fd, b"late") {
@@ -122,8 +124,11 @@ fn the_line_closes_when_the_sheet_ends() {
         argv: vec![
             "/bin/sh".into(),
             "-c".into(),
-            // the main process starts the late child in the background and ends at once
-            "\"$ME\" --exact late_child --ignored --test-threads=1 >/dev/null 2>&1 & exit 0".into(),
+            // the main process starts the late child in the background and ends once it has left
+            // the group: ended sooner, the child is cleared away with the group, as it should be
+            "\"$ME\" --exact late_child --ignored --test-threads=1 >/dev/null 2>&1 & \
+             until [ -e left.txt ]; do /bin/sleep 0.05; done; exit 0"
+                .into(),
         ],
         env: vec![("ME".into(), me.display().to_string())],
         cwd: d.clone(),
