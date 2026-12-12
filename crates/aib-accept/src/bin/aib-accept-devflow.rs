@@ -1329,7 +1329,10 @@ fn walk(
         k.b9(r);
     }
     let left = until.saturating_duration_since(Instant::now()).as_secs();
-    r.note("the walk took", format!("{} of {LIMIT_S} s", LIMIT_S - left));
+    r.note(
+        "the walk took",
+        format!("{} of {LIMIT_S} s", LIMIT_S - left),
+    );
     let away = b
         .close()
         .map(|()| "closed, its port shut, its profile gone".into());
