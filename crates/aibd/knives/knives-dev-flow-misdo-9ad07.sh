@@ -110,8 +110,8 @@ kt '        match claim_head.map(|c| inspect.before_claim(seat, c)) {' \
    '        match claim_head.map(|_| Ok::<Vec<String>, CannotCheck>(Vec::new())) {' \
    work_committed_before_the_claim_is_listed_on_the_done
 # FBD20 (6.1) the work is counted from the last claim: what came before a claim filed again is lost
-kd '        let first = tickets.iter().find(is_claim).unwrap_or(claim);' \
-   '        let first = claim;' \
+kd '        let first = rd(first_claim(&self.db, &f.item.id))?;' \
+   '        let first = claim.cloned();' \
    work_committed_before_the_claim_is_listed_on_the_done
 # FBD21 (7.1.2 6.4, aeb5c r1) an action heard before the note was delivered turns the wait into
 # work: the time is work from the call back, not from the AI's first action

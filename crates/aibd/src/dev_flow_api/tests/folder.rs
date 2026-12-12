@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::dev_flow_brings::Reviewed;
-use crate::dev_flow_folder::{asks, held, refusal, Not};
+use crate::dev_flow_folder::{asks, first_claim, held, refusal, Not};
+use crate::dev_flow_steps::SeatCopy;
 use aib_store::flow::folders::FolderRow;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,11 @@ const OWNER: &str = "seat_aaaaa1111";
 
 /// The project of `item` is worked in `folder`, `owner`'s, from now on.
 pub(super) fn kept_at(h: &Here, item: &str, folder: &Path, owner: &str) {
+    moves(h, item, (folder, owner), &json!([]));
+}
+
+/// As [`kept_at`], letting go of the claims `left` says.
+fn moves(h: &Here, item: &str, (folder, owner): (&Path, &str), left: &Value) {
     let project = h.db.item(item).expect("read").expect("item").project;
     let was = h.db.project_folder(&project).expect("read").map(|r| r.id);
     let row = FolderRow {
@@ -19,7 +25,7 @@ pub(super) fn kept_at(h: &Here, item: &str, folder: &Path, owner: &str) {
         owner: owner.to_owned(),
         by: PAGE.to_owned(),
         at: AT.to_owned(),
-        left: "[]".to_owned(),
+        left: left.to_string(),
     };
     assert!(h.db.folder_put(row, was).expect("put"), "reason: not_kept");
 }
@@ -127,4 +133,129 @@ fn the_folder_and_its_seat_are_asked_while_it_is_held() {
     kept_at(&h, &item, &other, OWNER);
     let moved = asked(OWNER, "").0;
     assert_eq!(moved, "another_folder", "reason: not_asked_again");
+}
+
+/// The last claim of `item` as a move lets go of it.
+fn let_go(h: &Here, item: &str, there: bool) -> Value {
+    let all = h.db.tickets_of(item).expect("read");
+    let last = all.iter().rev().find(|t| t.kind == "claim").expect("claim");
+    json!({ "item": item, "claim": last.id, "there": there })
+}
+
+fn counted_from(h: &Here, item: &str) -> Option<String> {
+    first_claim(&h.db, item).expect("read").map(|t| t.id)
+}
+
+// FOL7 (r12d §1) a task let go of whose head stayed behind is claimed again and counted from
+// there, through any later move; one whose head went along is counted as before
+#[test]
+fn a_task_let_go_of_is_counted_from_its_next_claim() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    let (_d, kept, other) = folders();
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    let first = counted_from(&h, &item);
+    moves(&h, &item, (&kept, OWNER), &json!([let_go(&h, &item, true)]));
+    assert_eq!(counted_from(&h, &item), first, "reason: what_went_along");
+    moves(
+        &h,
+        &item,
+        (&other, OWNER),
+        &json!([let_go(&h, &item, false)]),
+    );
+    assert_eq!(counted_from(&h, &item), None, "reason: the_old_claim");
+    let done = h.seat(A, &file(&item, "done", DONE_TEXT, "d1"));
+    assert_eq!(code(&done).1, "no_claim", "reason: handed_in_on_it");
+    assert_eq!(h.now(A)["do"], DO_CLAIM, "reason: not_told_to_claim");
+    h.repo.commit(&"2".repeat(40));
+    ok(h.seat(A, &file(&item, "claim", "mine", "c2")));
+    let second = counted_from(&h, &item);
+    assert!(second.is_some() && second != first);
+    moves(&h, &item, (&kept, OWNER), &json!([let_go(&h, &item, true)]));
+    assert_eq!(counted_from(&h, &item), second, "reason: only_the_last");
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d2")));
+    let asked = h.repo.asked.lock().expect("asked").clone();
+    let old = asked.iter().any(|(_, c)| *c != "2".repeat(40));
+    assert!(!asked.is_empty() && !old, "reason: counted_from_the_old");
+}
+
+// FOL8 (r12c §4) a copy off the folder the project left neither claims nor hands in, and nothing
+// is kept of it
+#[test]
+fn a_copy_off_the_old_folder_files_nothing() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    let off = |not: Option<Not>| {
+        *h.repo.off.lock().expect("off") = not.map(|n| (A.to_owned(), n));
+    };
+    let files = |kind: &str, words: &str, key: &str| h.seat(A, &file(&item, kind, words, key));
+    off(Some(Not::Another));
+    let got = code(&files("claim", "mine", "c1"));
+    assert_eq!(got, (StatusCode::CONFLICT, "another_folder".to_owned()));
+    off(Some(Not::Unread));
+    assert_eq!(code(&files("claim", "mine", "c2")).1, "folder_not_read");
+    let none = h.db.tickets_of(&item).expect("read");
+    assert!(none.is_empty(), "reason: claimed");
+    off(None);
+    ok(files("claim", "mine", "c3"));
+    off(Some(Not::Another));
+    let got = code(&files("done", DONE_TEXT, "d1")).1;
+    assert_eq!(got, "another_folder", "reason: handed_in");
+    off(None);
+    ok(files("done", DONE_TEXT, "d2"));
+}
+
+// FOL9 the seat is called to write nothing of that project, and the person is told
+#[test]
+fn a_copy_off_the_old_folder_is_not_called_to_write() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    let (_d, kept, _) = folders();
+    let moved = |off: &[&str]| {
+        let off = off.iter().map(|s| (*s).to_owned()).collect();
+        *h.notes.off.lock().expect("off") = off;
+        *h.notes.copies.lock().expect("copies") =
+            vec![(A.to_owned(), SeatCopy::Of("/one".into()))];
+        h.steps.desk().everyone();
+    };
+    moved(&[A]);
+    assert_eq!(h.now(A)["do"], DO_CLAIM, "reason: none_kept_and_held");
+    kept_at(&h, &item, &kept, OWNER);
+    moved(&[A]);
+    assert_eq!(h.now(A)["why"], "copy_off_old_folder", "reason: not_said");
+    let on = h.db.calls_on(A).expect("calls");
+    assert!(on.is_empty(), "reason: called_all_the_same");
+    moved(&[]);
+    assert_eq!(h.now(A)["do"], DO_CLAIM, "reason: held_all_the_same");
+}
+
+// FOL10 two tasks let go of and given to one seat: it claims one, then the other, neither waiting
+// for the other
+#[test]
+fn two_tasks_let_go_of_do_not_hold_each_other() {
+    let h = here();
+    let p = h.project();
+    let t: Vec<String> = [A, C]
+        .iter()
+        .map(|w| {
+            let it = text(&ok(h.page(&add(&p, w, &format!("a-{w}"))))["item"]["id"]);
+            ok(h.page(&assign(&it, "write", w, &format!("w-{w}"))));
+            ok(h.seat(w, &file(&it, "claim", "mine", &format!("c-{w}"))));
+            it
+        })
+        .collect();
+    let (_d, kept, _) = folders();
+    let left = json!([let_go(&h, &t[0], false), let_go(&h, &t[1], false)]);
+    moves(&h, &t[0], (&kept, OWNER), &left);
+    for it in &t {
+        ok(h.page(&assign(it, "write", D, &format!("n-{it}"))));
+    }
+    let now = h.now(D);
+    assert_eq!(now["do"], DO_CLAIM, "reason: waits_for_the_other");
+    let one = text(&now["item"]);
+    ok(h.seat(D, &file(&one, "claim", "mine", "n1")));
+    assert_eq!(h.now(D)["do"], DO_DONE, "reason: called_away");
+    let other = t.iter().find(|i| **i != one).expect("other");
+    let got = code(&h.seat(D, &file(other, "claim", "mine", "n2"))).1;
+    assert_eq!(got, "previous_not_done", "reason: two_at_once");
 }

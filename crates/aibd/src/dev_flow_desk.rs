@@ -19,7 +19,9 @@ use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_now::{
     brings, judge, Bring, Folders, Judged, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_REVIEW,
 };
-use crate::dev_flow_steps::{spot_of, Call, SeatCopy, CLAIM, LOOKBACK, REVIEW_PLAN, REVIEW_SELF};
+use crate::dev_flow_steps::{
+    spot_of, Call, SeatCopy, CLAIM, CODE, LOOKBACK, REVIEW_PLAN, REVIEW_SELF,
+};
 use crate::dev_flow_tickets as tk;
 use aib_store::flow::calls::{
     CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_PLUGIN_OFF,
@@ -261,6 +263,7 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
             crate::seat_worktree::FLOW_REF
         ),
         (DO_CLAIM, CLAIM) => format!("{item} 任務輪到你領"),
+        (DO_CLAIM, CODE) => format!("{item} 任務的專案換了資料夾:重新領,從你現在的碼算起"),
         (DO_DONE, _) if k.about.is_some() => {
             format!("{item} 任務的完成單 {about} 交了之後碼又改了:照現在的碼重交")
         }
@@ -617,6 +620,9 @@ impl Desk {
         }
         let own = self.call.copy_of(seat);
         out.no_copy = own == SeatCopy::No;
+        if let SeatCopy::Of(_) = own {
+            out.old = self.old_of(seat)?;
+        }
         let marks = self.db.seat_marks()?;
         let done = marks.into_iter().filter(|m| m.of == MarkOf::Done);
         let mut seats: HashSet<String> = done.map(|m| m.seat).collect();
@@ -631,6 +637,23 @@ impl Desk {
             }
             if self.call.mergeable(&s) == Some(false) {
                 out.away.insert(s);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The projects `seat` writes in that are worked in another folder than the one its copy came
+    /// off.
+    fn old_of(&self, seat: &str) -> aib_store::Result<HashSet<String>> {
+        let mut of = HashSet::new();
+        for id in self.db.items_of_seat(seat, Role::Write)? {
+            of.extend(self.db.item(&id)?.map(|i| i.project));
+        }
+        let mut out = HashSet::new();
+        for p in of {
+            let kept = self.db.project_folder(&p)?;
+            if kept.is_some_and(|k| self.call.off_another(seat, &k)) {
+                out.insert(p);
             }
         }
         Ok(out)

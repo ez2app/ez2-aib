@@ -69,6 +69,7 @@ use crate::dev_flow::Refused;
 use crate::dev_flow_api::RUN_PREFIX;
 use crate::dev_flow_brings::Reviewed;
 use crate::dev_flow_desk::Desk;
+use crate::dev_flow_folder::{first_claim, Not};
 use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
@@ -83,6 +84,7 @@ use aib_store::flow::custom::{
     cell_words, custom_id_of, guarded_at, CellReport, CellReportRow, KIND_ASK, KIND_CUSTOM,
     REPORT_OK,
 };
+use aib_store::flow::folders::FolderRow;
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
     ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra,
@@ -191,6 +193,11 @@ pub trait Call: Send + Sync {
     fn copy_of(&self, _seat: &str) -> SeatCopy {
         SeatCopy::Unread
     }
+    /// The seat's copy came off another folder than the project's `_kept`
+    /// ([`crate::dev_flow_folder::off_another`]).
+    fn off_another(&self, _seat: &str, _kept: &FolderRow) -> bool {
+        false
+    }
     /// `job` run off this thread; a stand-in runs it here.
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
         job();
@@ -261,6 +268,10 @@ impl Call for AibdCall {
 
     fn copy_of(&self, seat: &str) -> SeatCopy {
         crate::seats::copy_of(&self.st.store, seat)
+    }
+
+    fn off_another(&self, seat: &str, kept: &FolderRow) -> bool {
+        crate::dev_flow_folder::off_another(&self.st.store, seat, kept)
     }
 
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
@@ -987,6 +998,8 @@ impl Steps {
                 continue;
             };
             let open = match to.as_str() {
+                // let go of when the project moved: not in hand till it is claimed again
+                CODE if rd(first_claim(&self.db, &other.id))?.is_none() => continue,
                 CODE | KIND_CUSTOM => &mut out.code,
                 PLAN if is_back(&from, &to) => &mut out.plan,
                 _ => continue,
@@ -1454,6 +1467,21 @@ impl Steps {
         )))
     }
 
+    /// The writer's copy came off the folder the project is worked in (r12c §4); nothing of it is
+    /// kept otherwise.
+    fn in_folder(&self, item: &str, writer: &str) -> Result<(), Stop> {
+        let off = self.inspect.off_kept(&self.db, item, writer);
+        off.map_err(|not| {
+            let said = match not {
+                Not::Another => {
+                    "this copy came off a folder the project left; another seat is to write it"
+                }
+                Not::Unread => "the project's folder, or the one this copy came off, was not read",
+            };
+            answer(StatusCode::CONFLICT, not.word(), said, json!({}))
+        })
+    }
+
     /// 領取單: the task in no cell yet, back in `code`, or back in 寫做法 (審做法 failed); the
     /// seat has no other task in `code` (上一個走完); its head kept under the claim's ref. From
     /// no cell or 寫做法 it moves to the next cell (2.2: 審做法 when it is due, else `code`).
@@ -1477,6 +1505,7 @@ impl Steps {
             ));
         }
         let open = open.all();
+        self.in_folder(&f.item.id, &writer)?;
         self.letters_first(&writer)?;
         let head = self.inspect.keep_head(&writer, f.id, FlowHead::Claim);
         // 2.2 §2: the rulebook the task follows now and its latest version, as the step reads
@@ -1548,10 +1577,14 @@ impl Steps {
         if kind != CODE && !again {
             return Err(wrong_cell(w.key.as_deref()));
         }
+        self.in_folder(&f.item.id, &writer)?;
         let tickets = rd(self.db.tickets_of(&f.item.id))?;
         let is_claim = |t: &&TicketRow| t.kind == TicketKind::Claim.as_str();
         let claim = tickets.iter().rev().find(is_claim);
-        let Some(claim) = claim else {
+        // 7.1.2 6.1: what the work brings is counted from the task's first claim (合回 brings
+        // all of it, a claim filed again after a send-back included)
+        let first = rd(first_claim(&self.db, &f.item.id))?;
+        let (Some(claim), Some(first)) = (claim, first) else {
             return Err(answer(
                 StatusCode::CONFLICT,
                 "no_claim",
@@ -1559,9 +1592,6 @@ impl Steps {
                 json!({}),
             ));
         };
-        // 7.1.2 6.1: what the work brings is counted from the task's first claim (合回 brings
-        // all of it, a claim filed again after a send-back included)
-        let first = tickets.iter().find(is_claim).unwrap_or(claim);
         let claim_head = rd(self.db.check(&first.id))?.and_then(|c| c.head);
         let files = tk::files_of_claim(&claim.body);
         let mut seen = tk::done_fields(
@@ -3123,6 +3153,8 @@ pub(crate) mod stand {
         pub(crate) merged: Mutex<bool>,
         /// The author's folder and the hooks folder, where a test has real ones.
         pub(crate) folder: Mutex<Option<(PathBuf, PathBuf)>>,
+        /// Why a seat's copy is not of the project's folder (none here: it is).
+        pub(crate) off: Mutex<Option<(String, Not)>>,
     }
 
     impl Repo {
@@ -3141,6 +3173,7 @@ pub(crate) mod stand {
                 own: Mutex::new(HashMap::new()),
                 merged: Mutex::new(false),
                 folder: Mutex::new(None),
+                off: Mutex::new(None),
             }
         }
 
@@ -3240,6 +3273,12 @@ pub(crate) mod stand {
             Ok(self.now.lock().expect("now").clone().unwrap_or(head))
         }
 
+        fn off_kept(&self, _: &FlowDb, _: &str, seat: &str) -> Result<(), Not> {
+            let off = self.off.lock().expect("off").clone();
+            let not = off.filter(|(s, _)| s == seat).map(|(_, not)| not);
+            not.map_or(Ok(()), Err)
+        }
+
         fn author_folder(
             &self,
             _: &str,
@@ -3281,6 +3320,8 @@ pub(crate) mod stand {
         pub(crate) merges: Mutex<Vec<(String, Option<bool>)>>,
         /// What is said of where a seat's copy comes from (none here: not read).
         pub(crate) copies: Mutex<Vec<(String, SeatCopy)>>,
+        /// The seats whose copy came off another folder than the one kept for their project.
+        pub(crate) off: Mutex<Vec<String>>,
         /// Run once, when the next letter has gone and the one after it has not.
         pub(crate) after_one: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
@@ -3343,6 +3384,10 @@ pub(crate) mod stand {
             let of = self.copies.lock().expect("copies");
             let said = of.iter().find(|(s, _)| s == seat);
             said.map_or(SeatCopy::Unread, |(_, c)| c.clone())
+        }
+
+        fn off_another(&self, seat: &str, _: &FolderRow) -> bool {
+            self.off.lock().expect("off").iter().any(|s| s == seat)
         }
 
         fn sent_to(&self, key: &str) -> Option<String> {

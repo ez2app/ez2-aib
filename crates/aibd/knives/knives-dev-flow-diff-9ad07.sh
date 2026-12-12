@@ -141,3 +141,38 @@ kd 'author_folder(&writer, kept);' 'author_folder(&writer, kept.filter(|_| false
 kl 'if last_in(&tx, &row.project)?.map(|r| r.id) != was {' \
    'if last_in(&tx, &row.project)?.map(|r| r.id) != was && row.id.is_empty() {' \
    a_projects_last_folder_counts
+
+# ---- a project moved to another folder (r12c §4, r12d §1) ----
+kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::folder::; }
+kj() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::folder::; }
+# RDK38 a head that went along is left behind all the same
+kh 'l.item == item && !l.there' 'l.item == item' \
+   a_task_let_go_of_is_counted_from_its_next_claim dev_flow_api::tests::folder::
+# RDK39 a move is forgotten once another came after it
+kh 'for moved in db.folders_of(&of.project)? {' 'for moved in db.folders_of(&of.project)?.pop() {' \
+   a_task_let_go_of_is_counted_from_its_next_claim dev_flow_api::tests::folder::
+# RDK40 a done is counted from the task's oldest claim
+kw 'let first = rd(first_claim(&self.db, &f.item.id))?;' 'let first = tickets.iter().find(is_claim).cloned();' \
+   a_task_let_go_of_is_counted_from_its_next_claim
+# RDK41 the writer of a task let go of is called to hand it in
+kj 'CODE if self.let_go(id)? => Ask::Back(DO_CLAIM),' 'CODE if self.let_go(id)? && seat.is_empty() => Ask::Back(DO_CLAIM),' \
+   a_task_let_go_of_is_counted_from_its_next_claim
+# RDK42 a copy off the old folder claims
+kw $'        self.in_folder(&f.item.id, &writer)?;\n        self.letters_first(&writer)?;' \
+   '        self.letters_first(&writer)?;' \
+   a_copy_off_the_old_folder_files_nothing
+# RDK43 it hands in
+kw $'        self.in_folder(&f.item.id, &writer)?;\n        let tickets' '        let tickets' \
+   a_copy_off_the_old_folder_files_nothing
+# RDK44 it is called to write
+kj 'folders.old.contains(&m.project) && to_write(m)' 'folders.old.contains(&m.item) && to_write(m)' \
+   a_copy_off_the_old_folder_is_not_called_to_write
+# RDK45 two tasks let go of wait for each other, as the claim sees it
+kw 'CODE if rd(first_claim(&self.db, &other.id))?.is_none() => continue,' \
+   'CODE if rd(first_claim(&self.db, &other.id))?.is_none() && seat.is_empty() => continue,' \
+   two_tasks_let_go_of_do_not_hold_each_other
+# RDK46 and as the call sees it
+kj '                CODE => !self.let_go(id)?,' '                CODE => true,' \
+   two_tasks_let_go_of_do_not_hold_each_other

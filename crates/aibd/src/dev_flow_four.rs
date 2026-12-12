@@ -44,10 +44,9 @@ use crate::dev_flow_tickets::Inspect;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
     sha256_hex, usage_at_limit, usage_past_80, Answered, AssignRow, FlowDb, FlowRefused, FlowTable,
-    ItemRow, NewItem, ProjectRow, ReqKey, StepWrite, TicketKind, UsageAfter, UsageRow,
-    WaitAnswerRow, WaitRow, WaitView, Wrote, RULEBOOK_FAST, SMALL_GENERAL, SMALL_KEEP, USAGE_GO_ON,
-    USAGE_RAISED, WAIT_COUNCIL, WAIT_ROLLBACK, WAIT_SEEN, WAIT_SMALL_GROWN, WAIT_USAGE_80,
-    WAIT_USAGE_LIMIT,
+    ItemRow, NewItem, ProjectRow, ReqKey, StepWrite, UsageAfter, UsageRow, WaitAnswerRow, WaitRow,
+    WaitView, Wrote, RULEBOOK_FAST, SMALL_GENERAL, SMALL_KEEP, USAGE_GO_ON, USAGE_RAISED,
+    WAIT_COUNCIL, WAIT_ROLLBACK, WAIT_SEEN, WAIT_SMALL_GROWN, WAIT_USAGE_80, WAIT_USAGE_LIMIT,
 };
 use aib_store::{Store, StoreError};
 use axum::extract::Path as UrlPath;
@@ -189,13 +188,10 @@ impl Size {
     }
 }
 
-/// The head of the task's first claim, as AIB kept it.
+/// The head the task's work is counted from, as AIB kept it
+/// ([`crate::dev_flow_folder::first_claim`]).
 pub(crate) fn first_claim_head(db: &FlowDb, item: &str) -> aib_store::Result<Option<String>> {
-    let tickets = db.tickets_of(item)?;
-    let first = tickets
-        .iter()
-        .find(|t| t.kind == TicketKind::Claim.as_str());
-    match first {
+    match crate::dev_flow_folder::first_claim(db, item)? {
         Some(t) => Ok(db.check(&t.id)?.and_then(|c| c.head)),
         None => Ok(None),
     }

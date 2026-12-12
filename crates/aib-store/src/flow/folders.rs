@@ -45,6 +45,14 @@ impl FlowDb {
         Ok(last_in(&*self.read()?, project)?)
     }
 
+    /// Every folder `project` was ever worked in, the first said first.
+    pub fn folders_of(&self, project: &str) -> Result<Vec<FolderRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{READ} WHERE project = ?1 ORDER BY rowid"))?;
+        let rows = st.query_map(params![project], row_of)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The project's folder is `row`'s from now on, when its last one is `was` still (its id;
     /// none: it had none). `false`: another was said meanwhile, nothing is written.
     pub fn folder_put(&self, row: FolderRow, was: Option<String>) -> Result<bool> {

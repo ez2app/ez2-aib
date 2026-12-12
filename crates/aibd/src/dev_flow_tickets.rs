@@ -29,6 +29,7 @@
 //! with a stand-in (R27); the git itself is tested in `seat_worktree`.
 
 use crate::dev_flow_brings::{Brings, Early, Reviewed};
+use crate::dev_flow_folder::Not;
 use crate::seat_worktree::{CannotCheck, FlowHead};
 use aib_core::flowrec::FieldKind;
 use aib_store::flow::{FlowDb, TicketKind};
@@ -706,6 +707,11 @@ pub trait Inspect: Send + Sync {
     /// The seat's head now, its `.git` read as plain files (no git run anywhere, no link
     /// followed, bounded: `seat_worktree::head_now`).
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
+    /// The seat's copy came off the folder the project of `item` is worked in
+    /// ([`crate::dev_flow_folder::held`]).
+    fn off_kept(&self, _db: &FlowDb, _item: &str, _seat: &str) -> Result<(), Not> {
+        Ok(())
+    }
     /// The folder `kept` for the project (none: the one the seat's copy came off), and the hooks
     /// folder git runs there with.
     fn author_folder(
@@ -803,6 +809,10 @@ impl Inspect for AibdInspect {
         let tree = self.tree_of(seat)?;
         // 7.1.2 6.3 (18992 N3): plain files only, no link followed, bounded
         crate::seat_worktree::head_now(&tree).ok_or(CannotCheck::HeadUnreadable)
+    }
+
+    fn off_kept(&self, db: &FlowDb, item: &str, seat: &str) -> Result<(), Not> {
+        crate::dev_flow_folder::held(db, &self.store, item, seat, None).map(drop)
     }
 
     fn base_holds(&self, seat: &str, head: &str) -> Result<Option<String>, CannotCheck> {

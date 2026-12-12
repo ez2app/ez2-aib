@@ -73,6 +73,9 @@ pub enum Why {
     /// have that seat write this one too. Also when it is merged into another folder than the one
     /// this seat's copy comes off.
     MergeNotHere,
+    /// The project moved to another folder than the one this seat's copy came off (r12c §4):
+    /// another seat is to write it.
+    OldFolder,
     /// The seat has no copy of its own: what it hands in is neither checked nor merged. Another
     /// seat is to write it.
     NoCopy,
@@ -92,6 +95,7 @@ impl Why {
             Why::Merge => "merge",
             Why::MergeReviewers => "merge_needs_reviewers",
             Why::MergeNotHere => "merge_not_here",
+            Why::OldFolder => "copy_off_old_folder",
             Why::NoCopy => "no_copy_of_its_own",
         }
     }
@@ -164,7 +168,8 @@ pub struct Mine {
     pub moved: usize,
     pub ask: Ask,
     /// In 寫程式 or in the person's own cell: no other task of the project is claimed (the claim's
-    /// own rule, whatever else the task waits for).
+    /// own rule, whatever else the task waits for). Not one to be claimed again
+    /// ([`Project::let_go`]).
     pub in_code: bool,
     /// Sent back to 寫做法: no new task of the project is claimed.
     pub in_plan: bool,
@@ -290,6 +295,8 @@ pub struct Folders {
     pub apart: HashSet<String>,
     /// This seat has no copy of its own (做法 r10 §6).
     pub no_copy: bool,
+    /// The projects worked in another folder than the one this seat's copy came off (r12c §4).
+    pub old: HashSet<String>,
 }
 
 /// What `seat` is called to now; `on` what it is called to so far. Anything not read is the error,
@@ -342,6 +349,10 @@ pub fn judge(
         Ask::Held { before, .. } => before,
         Ask::After(..) | Ask::Rest => false,
     };
+    // what it is still named to write of a project that moved on is another's; the rest goes on
+    let named_of = mine.len();
+    mine.retain(|m| !(folders.old.contains(&m.project) && to_write(m)));
+    let moved_on = mine.len() < named_of;
     let picked = if folders.no_copy && mine.iter().any(to_write) {
         // aeb5c on b6d2093fd L4: first what is left to do on what it handed in
         mine.retain(|m| matches!(m.ask, Ask::After(..)));
@@ -354,6 +365,7 @@ pub fn judge(
             want.push(k);
             Waits::Nothing
         }
+        Err(w) if moved_on => w.max(Waits::Person(Why::OldFolder)),
         Err(w) => w,
     };
     for p in &projects {
@@ -606,10 +618,18 @@ impl<'a> Project<'a> {
             ask,
             step: s.step,
             moved: s.moved,
-            in_code: matches!(kind.as_str(), CODE | KIND_CUSTOM),
+            in_code: match kind.as_str() {
+                CODE => !self.let_go(id)?,
+                k => k == KIND_CUSTOM,
+            },
             in_plan: kind == PLAN,
             passed_on,
         })
+    }
+
+    /// `id` was let go of when the project moved to another folder, and not claimed since.
+    fn let_go(&self, id: &str) -> aib_store::Result<bool> {
+        Ok(crate::dev_flow_folder::first_claim(self.db, id)?.is_none())
     }
 
     fn ask(&self, seat: &str, id: &str, s: &Spot) -> aib_store::Result<Ask> {
@@ -638,6 +658,7 @@ impl<'a> Project<'a> {
                 unmet: self.unmet(seat, id)?,
             },
             PLAN => Ask::Back(DO_CLAIM),
+            CODE if self.let_go(id)? => Ask::Back(DO_CLAIM),
             CODE if s.back => Ask::Back(DO_DONE),
             CODE => Ask::Own(DO_DONE, None),
             KIND_CUSTOM if s.handed => Ask::After(DO_REPORT, done),
@@ -713,6 +734,9 @@ impl<'a> Project<'a> {
         let Some(claim) = last.filter(|t| t.who == seat) else {
             return Ok(out);
         };
+        if self.let_go(id)? {
+            return Ok(out);
+        }
         let claim = self.db.check(&claim.id)?.and_then(|c| c.head);
         let up: Vec<&str> = self.up(id).iter().map(|i| i.id.as_str()).collect();
         for p in &self.view.prereqs {

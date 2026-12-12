@@ -16781,6 +16781,9 @@ mod tests {
         assert!(!put("f3", "/c", Some("f1")), "reason: over_a_later_one");
         let now = db.project_folder("p1").expect("read");
         assert_eq!(now, Some(in_folder("f2", "/b")), "reason: not_the_last");
+        let all = db.folders_of("p1").expect("read");
+        let want = [in_folder("f1", "/a"), in_folder("f2", "/b")];
+        assert_eq!(all, want, "reason: not_in_order");
         assert_eq!(db.project_folder("p2").expect("read"), None);
         let c = raw(&p);
         assert!(refused(c.execute("DELETE FROM project_folders", [])));

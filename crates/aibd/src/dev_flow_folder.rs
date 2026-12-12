@@ -9,8 +9,10 @@
 //! No path is in an answer or a log line of this file.
 
 use crate::dev_flow_brings::{Brings, Refusal, Reviewed};
-use aib_store::flow::FlowDb;
-use aib_store::Store;
+use aib_store::flow::folders::FolderRow;
+use aib_store::flow::{FlowDb, TicketKind, TicketRow};
+use aib_store::{Store, StoreError};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -98,6 +100,12 @@ pub fn held(
     let Some(kept) = db.project_folder(&of.project).map_err(unread)? else {
         return Ok(None);
     };
+    came_to(store, seat, base, &kept)?;
+    Ok(Some(kept.owner))
+}
+
+/// Whether the copy of `seat` came off the folder `kept`, as [`held`] says it.
+fn came_to(store: &Store, seat: &str, base: Option<&Path>, kept: &FolderRow) -> Result<(), Not> {
     if source(store, seat)? != kept.owner {
         return Err(Not::Another);
     }
@@ -107,10 +115,48 @@ pub fn held(
     };
     let base = base.map(Path::to_path_buf).or_else(read);
     match same_folder(&base.ok_or(Not::Unread)?, Path::new(&kept.folder)) {
-        Some(true) => Ok(Some(kept.owner)),
+        Some(true) => Ok(()),
         Some(false) => Err(Not::Another),
         None => Err(Not::Unread),
     }
+}
+
+/// The copy of `seat` came off another folder than `kept`: it writes nothing more of that project.
+/// Not read is not said (R25): it is called as any, and refused when it files.
+pub fn off_another(store: &Store, seat: &str, kept: &FolderRow) -> bool {
+    came_to(store, seat, None, kept) == Err(Not::Another)
+}
+
+/// A task let go of when its project moved to another folder, as `project_folders.left_claims`
+/// has it (r12d §1): its last claim then, and whether the head its work was counted from went
+/// along. Only aibd writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Left {
+    pub item: String,
+    pub claim: String,
+    pub there: bool,
+}
+
+/// The claim the work of `item` is counted from (r12d §1), for everything that counts it: its
+/// first, or the first after the last move that let go of it and left that head behind. None: it
+/// is to be claimed (again).
+pub fn first_claim(db: &FlowDb, item: &str) -> aib_store::Result<Option<TicketRow>> {
+    let mut claims = db.tickets_of(item)?;
+    claims.retain(|t| t.kind == TicketKind::Claim.as_str());
+    let Some(of) = db.item(item)? else {
+        return Ok(None);
+    };
+    let mut from = 0usize;
+    for moved in db.folders_of(&of.project)? {
+        let left: Vec<Left> = serde_json::from_str(&moved.left)
+            .map_err(|_| StoreError::Invalid("what a project's move let go of is not read"))?;
+        for l in left.iter().filter(|l| l.item == item && !l.there) {
+            let at = claims.iter().position(|t| t.id == l.claim);
+            let at = at.ok_or(StoreError::Invalid("a claim let go of is not the task's"))?;
+            from = from.max(at + 1);
+        }
+    }
+    Ok(claims.into_iter().nth(from))
 }
 
 /// [`held`] as 合回 says it: none, go on.
