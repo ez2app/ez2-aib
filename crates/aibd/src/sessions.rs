@@ -4341,15 +4341,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_agy_turn_runs_in_its_empty_folder_only() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("agy");
         let script = format!(
             "#!/bin/sh\ncase \"$1\" in --version) echo {};; mcp) echo 'No MCP servers configured.';; plugin) echo '[]';; esac\n",
             aib_seatopen::AGY_MEASURED
         );
-        std::fs::write(&bin, &script).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&bin, &script);
         let mut argv =
             aib_seatopen::pipe_argv("agy", "safe", None, "0f1e2d3c-4b5a-4968-8776-655443322110")
                 .unwrap();
@@ -4403,11 +4401,10 @@ mod tests {
         std::fs::remove_file(own.join("left")).unwrap();
         // what it leaves there while it is asked is found before the turn; and it is not asked
         // anything in a folder that is not its own
-        std::fs::write(
+        crate::test_script::write(
             &bin,
-            script.replacen("#!/bin/sh\n", "#!/bin/sh\n: > asked\n", 1),
-        )
-        .unwrap();
+            &script.replacen("#!/bin/sh\n", "#!/bin/sh\n: > asked\n", 1),
+        );
         let e = turn(&own).unwrap_err();
         assert!(e.ends_with("(agy_folder)"), "reason: left_unseen {e}");
         assert!(own.join("asked").exists(), "agy was asked in its folder");
