@@ -1873,6 +1873,35 @@ fn a_review_owed_by_what_is_put_aside_holds_no_accept() {
     );
 }
 
+// DNW52 (aeb5c on 2f6c9fa01 L2) the rest is accepted, then a review is put before work done: what
+// is put aside still owes its own, brought back it is walked; what is accepted is asked nothing
+#[test]
+fn what_is_put_aside_owes_its_review_when_the_rest_is_accepted() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    hands_in(&h, C, &t[1]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[1], "review", "fine", k)));
+    }
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    h.accepted(&t[0], "v1");
+    let minor = above(&h, &t[0]);
+    follows_with(&h, &minor, "hand_in", review_cell("look", REVIEW_SELF));
+    assert_ne!(
+        h.cell(&t[0]).as_deref(),
+        Some("look"),
+        "reason: accepted_work_asked_again"
+    );
+    put(&h, &msgs, ITEM_UNDEFER, &t[1], "u1");
+    assert_eq!(
+        h.cell(&t[1]).as_deref(),
+        Some("look"),
+        "reason: back_and_never_checked"
+    );
+}
+
 // DNW46 (aeb5c on e031c9f89 L4) the fifth cell counts and names no task put aside; what is put
 // aside is read the same from the whole file and from one project's tree
 #[test]
@@ -2062,8 +2091,15 @@ fn work_that_is_never_merged_here_is_said_so() {
         "merge_not_here",
         "reason: told_to_press_what_never_works"
     );
+    let page = || {
+        let read = item_answer_on(true, Ok(h.db.clone()), &t[0], Some(&*h.steps));
+        let v = ok(read);
+        (v["review"]["lit"].clone(), v["review"]["not_here"].clone())
+    };
+    assert_eq!(page(), (json!(false), json!(true)), "reason: lit");
     says(None);
     assert_eq!(h.now(A)["why"], "merge", "reason: not_read_taken_as_never");
+    assert_eq!(page(), (json!(true), json!(false)));
     says(Some(false));
     ok(h.page(&assign(&t[1], "write", C, "x1")));
     h.steps.set_inbox(Arc::new(Empty));

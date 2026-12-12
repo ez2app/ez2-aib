@@ -1327,19 +1327,21 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
             let now = ts.iter().filter_map(|t| task_now(before, after, t));
             now.collect()
         };
-        let now = of(&ids);
+        let all_now = of(&every);
+        let counted = all_now.iter().filter(|t| ids.contains(&t.id.as_str()));
+        let now: Vec<&TaskNow> = counted.collect();
         let started = now.iter().any(|t| t.at.is_some());
         let done = ids.iter().all(|t| accepted(after, t));
-        if !started || done {
-            continue;
-        }
+        // aeb5c on 2f6c9fa01 L2: then only what is put aside still owes, its own steps
+        let rest = !started || done;
         let project = after
             .items
             .iter()
             .find(|i| i.id == minor)
             .map(|i| i.project.clone())
             .unwrap_or_default();
-        let all_cells: Vec<&[Cell]> = now.iter().flat_map(|t| [&t.new[..], &t.old[..]]).collect();
+        let cells = all_now.iter().flat_map(|t| [&t.new[..], &t.old[..]]);
+        let all_cells: Vec<&[Cell]> = cells.collect();
         let kind_at = |t: &TaskNow| t.at.as_deref().map(|k| kind_in(k, &all_cells));
         // 2.4.4 r2 L1: in the person's own cell or its 問你, the task's steps say it
         let is_handed = |t: &TaskNow| match kind_at(t) {
@@ -1347,10 +1349,10 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
             Some(k) => HANDED_KINDS.contains(&k.as_str()),
             None => false,
         };
-        let all_in = now.iter().all(is_handed);
+        let all_in = now.iter().copied().all(is_handed);
         let unit_walks = walks_of(after, &ids, &all_cells);
-        let changed: Vec<&TaskNow> = now.iter().filter(|t| t.changed).collect();
-        let front = changed.iter().copied().max_by_key(|t| {
+        let changed = now.iter().copied().filter(|t| t.changed && !rest);
+        let front = changed.max_by_key(|t| {
             let p = t.at.as_deref().and_then(|a| place_in(&t.old, &t.new, a));
             p.map_or(0, |p| p.at * 2 + usize::from(!p.exact))
         });
@@ -1377,7 +1379,11 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
                 }
             }
         }
-        for t in of(&every).iter().filter(|t| t.changed) {
+        for t in &all_now {
+            let owes = after.aside.contains(&t.id) && !accepted(after, &t.id);
+            if !t.changed || (rest && !owes) {
+                continue;
+            }
             let own = walks_of(after, &[t.id.as_str()], &all_cells);
             for (i, c) in t.new.iter().enumerate() {
                 if unit_of_kind(&c.kind) != Some(Unit::Task) || !newly_before(t, i, c) {

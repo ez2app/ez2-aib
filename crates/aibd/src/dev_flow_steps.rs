@@ -2216,6 +2216,26 @@ impl Steps {
         Ok(kept)
     }
 
+    /// `review` ([`review_now`]'s) with `not_here`: 合回 can never take the work of `item` here
+    /// ([`Call::mergeable`]; not read: it is not said) and it is not merged yet. Then not lit.
+    pub fn merge_here(&self, item: &str, mut review: Value) -> aib_store::Result<Value> {
+        let state = merge_state(&self.db, item, None)?;
+        let writer = state.writer.filter(|_| review["lit"] == true);
+        let mut never = writer.is_some_and(|w| self.call.mergeable(&w) == Some(false));
+        if never {
+            let at = self.db.latest_done(item)?.map(|d| d.at).unwrap_or_default();
+            let marks = self.db.after_marks()?;
+            let merged = aib_store::flow::MARK_MERGED;
+            let of = |m: &aib_store::flow::AfterMarkRow| m.item == item && m.kind == merged;
+            never = !marks.iter().any(|m| of(m) && m.at >= at);
+        }
+        if never {
+            review["lit"] = json!(false);
+        }
+        review["not_here"] = json!(never);
+        Ok(review)
+    }
+
     /// The ticket is written: its step's event, its spans' marks, then the calls its move makes.
     pub fn filed(&self, after: After) {
         self.written(after, true);

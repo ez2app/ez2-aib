@@ -1207,6 +1207,10 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
     let checks = crate::dev_flow_steps::checks_view(&db, id).map_err(read_failed)?;
     // 7.1.2 6.3: not lit when the writer's head now is not the one the passes are on
     let merge = crate::dev_flow_steps::review_now(&db, id, inspect).map_err(read_failed)?;
+    let merge = match steps {
+        Some(s) => s.merge_here(id, merge).map_err(read_failed)?,
+        None => merge,
+    };
     let mut out = (
         StatusCode::OK,
         json!({
@@ -2155,8 +2159,10 @@ async fn merged_mark(item: Option<String>, r: Response) -> Response {
     .await
     .unwrap_or(false);
     if had {
+        // still not kept (aeb5c on 70a5719a7 L5): the one who pressed again to keep it is told
         if !kept {
-            return Response::from_parts(parts, axum::body::Body::from(bytes));
+            v["recorded"] = json!(false);
+            return (parts.status, axum::Json(v)).into_response();
         }
         let v = json!({ "merged": 0, "recorded": true });
         return said(Ok(with_request_id(StatusCode::OK, v)));

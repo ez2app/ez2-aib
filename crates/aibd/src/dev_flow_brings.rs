@@ -164,16 +164,22 @@ impl Brings {
         self.items.is_empty() && self.nobody.is_empty() && self.rewritten.is_empty()
     }
 
-    pub fn json(&self) -> Value {
+    /// `writer`: the seat whose work is merged; a rewritten part says whether it is that one's
+    /// (`own`), or another seat's that comes with it (aeb5c on 70a5719a7 L4).
+    pub fn json(&self, writer: &str) -> Value {
         let list = |v: &[Of], key: &str| -> Vec<Value> {
             v.iter()
                 .map(|o| json!({ key: o.id, "n": o.commits.len(), "commits": short(&o.commits) }))
                 .collect()
         };
+        let mut rewritten = list(&self.rewritten, "seat");
+        for r in &mut rewritten {
+            r["own"] = json!(r["seat"] == writer);
+        }
         json!({
             "items": list(&self.items, "item"),
             "nobody": list(&self.nobody, "seat"),
-            "rewritten": list(&self.rewritten, "seat"),
+            "rewritten": rewritten,
             "unmarked": self.unmarked_json(),
         })
     }
@@ -360,7 +366,7 @@ pub fn check(
     Ok(Err(Refusal {
         code: "brings_unreviewed",
         message: "merging it would bring work nobody passed; nothing merged",
-        more: json!({ "brings": b.json() }),
+        more: json!({ "brings": b.json(&want.writer) }),
     }))
 }
 
@@ -513,6 +519,9 @@ mod tests {
         let g = graph(&["d1<base", "r1<base", "r2<r1"]);
         let two = of("r2", &marks, &g, &[("1", "d1"), ("2", "r2")]);
         assert_eq!(names(&two.rewritten), [W], "reason: rewritten_work_merged");
+        let own = |writer: &str| two.json(writer)["rewritten"][0]["own"].clone();
+        assert_eq!(own(W), json!(true));
+        assert_eq!(own(O), json!(false), "reason: said_as_the_writers");
         assert!(!two.clean(), "reason: rewritten_work_let_through");
         let gap = [
             claim("1", "base"),

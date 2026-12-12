@@ -234,7 +234,7 @@ ky '        if deferred_in(c, &id)?.is_none() {' \
 
 # DNWK52 (aeb5c on e031c9f89 M1) 你審 is due while another task is still in 審成果
 ks '            kinds.any(|k| rb::after_hand_in(k) && place(k) <= place(&c.kind))' \
-   '            kinds.any(|k| k == c.kind)' \
+   '            kinds.any(|k| k == c.kind && place(k) <= place(&c.kind))' \
    the_persons_review_waits_for_the_seats_review
 # DNWK53 (aeb5c on e031c9f89 L2) nothing is looked at when a small item is brought back
 ks $'const CHANGES_UNIT: [&str; 4] = [\n    crate::dev_flow_split::ITEM_DEFER,\n    crate::dev_flow_split::ITEM_UNDEFER,' \
@@ -245,9 +245,17 @@ kb2 '    let tasks: Vec<String> = counted_tasks(snap)' \
    '    let tasks: Vec<String> = tasks_of(snap)' \
    a_review_owed_by_what_is_put_aside_holds_no_accept
 # DNWK55 what is put aside is asked for no 自查 of its own, and comes back without one
-kb2 '        for t in of(&every).iter().filter(|t| t.changed) {' \
-   '        for t in of(&ids).iter().filter(|t| t.changed) {' \
+kb2 '            if !t.changed || (rest && !owes) {' \
+   '            if !t.changed || rest || owes {' \
    a_review_owed_by_what_is_put_aside_holds_no_accept
+# DNWK75 (aeb5c on 2f6c9fa01 L2) nothing is asked of what is put aside once the rest is accepted
+kb2 '            if !t.changed || (rest && !owes) {' \
+   '            if !t.changed || (rest && (!owes || !t.id.is_empty())) {' \
+   what_is_put_aside_owes_its_review_when_the_rest_is_accepted
+# DNWK76 (aeb5c on 70a5719a7 L2) 合回 is lit where it can never merge
+ks '        let mut never = writer.is_some_and(|w| self.call.mergeable(&w) == Some(false));' \
+   '        let mut never = writer.is_some_and(|w| w.is_empty());' \
+   work_that_is_never_merged_here_is_said_so
 # DNWK56 (aeb5c on e031c9f89 L4) the next task named is one put aside
 kl '        let out = t.skip_at.is_some() || aside.contains(&t.id);' \
    '        let out = t.skip_at.is_some() || (aside.contains(&t.id) && t.id.is_empty());' \
@@ -311,7 +319,7 @@ kc '        if self.rolling || self.aside(id) || self.db.writer(id)?.as_deref() 
    '        if self.aside(id) || self.db.writer(id)?.as_deref() != Some(seat) {' \
    a_task_given_away_or_rolled_back_brings_nothing_in
 # DNWK67 (§1, §2) a head not passed and merged since it was handed in last is given
-kc '                if own || !there {' '                if own {' \
+kc '                if own || !there {' '                if own || (!there && t.is_empty()) {' \
    a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else
 # DNWK68 (§2) a seat that may not work the flow may bring all the same
 kk $'        if self.call.may(seat) != Some(true) {\n            return Ok(Vec::new());\n        }' \

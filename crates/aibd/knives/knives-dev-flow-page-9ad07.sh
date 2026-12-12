@@ -21,3 +21,9 @@ kf dev-flow.js "    if (names.length) out.push(fill(W.m_brings, { names: names.j
 kf dev-flow.js "    if (b.recorded === false) out.push(W.m_unkept);" ""
 # DFP7 不認得的代號直接寫上畫面
 kf dev-flow.js "return W[own(MERGE_WHY, code) ? MERGE_WHY[code] : 'm_bad'];" "return own(MERGE_WHY, code) ? W[MERGE_WHY[code]] : code;"
+# DFP8 (aeb5c 4fb4b121a4598a96 L1) 沒等到結果,寫成沒有合回
+kf dev-flow.js "    if (!status || status >= 500) return W.m_unsure;" "    if (status === 501) return W.m_unsure;"
+# DFP9 (L4) 別位 AI 改寫的,叫寫這一項的那位重交
+kf dev-flow.js "    if (redone.some((x) => x.own !== false)) out.push(W.m_rewritten);" "    if (redone.length) out.push(W.m_rewritten);"
+# DFP10 (L2) 這裡合不了,頁面不說
+kf dev-flow.js "      else if (v.not_here === true) li.appendChild(el('span', 'dfst bad', W.m_not_here));" ""

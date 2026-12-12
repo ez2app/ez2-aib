@@ -483,10 +483,22 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       const Z = L['zh-TW'];
       const no = { items: [{ item: 'dfi_1', n: 2, commits: ['abc1234567'] }, { item: 'dfi_gone', n: 1 }], nobody: [{ seat: 'seat_zz', n: 3 }], rewritten: [] };
       px.items = () => [{ id: 'dfi_1', name: '小提示 <i>' }];
-      const why = px.mergeWhy({ code: 'brings_unreviewed', body: { brings: no } });
+      const says = (code, body, status) => px.mergeWhy({ code, body, status: status || 409 });
+      const why = says('brings_unreviewed', { brings: no });
       ok(why.includes('「小提示 <i>」') && why.includes('3') && !/dfi_|seat_|abc1234567|undefined/.test(why), 'reason: devflow_merge_brings_not_named ' + why);
-      ok(px.mergeWhy({ code: 'brings_unreviewed', body: {} }) === Z.m_bad && px.mergeWhy({ code: 'odd_code' }) === Z.m_bad && px.mergeWhy(undefined) === Z.m_bad, 'reason: devflow_merge_odd_answer_shown');
-      ok(px.mergeWhy({ code: 'author_busy' }) === Z.m_base_busy && px.mergeWhy({ code: 'rollback_running' }) === Z.m_rolling, 'reason: devflow_merge_reason_not_said');
+      ok(says('brings_unreviewed', {}) === Z.m_bad && says('odd_code') === Z.m_bad, 'reason: devflow_merge_odd_answer_shown');
+      ok(says('author_busy') === Z.m_base_busy && says('rollback_running') === Z.m_rolling, 'reason: devflow_merge_reason_not_said');
+      // aeb5c 4fb4b121a4598a96:卡在合併中、設定檔、倉不安全各有自己的話;沒等到結果不說沒有合回;這裡合不了要說
+      ok(says('settings_touched') === Z.m_settings && says('merge_left_half') === Z.m_half && says('base_unsafe') === Z.m_base_unsafe, 'reason: devflow_merge_stop_said_as_changed');
+      ok([undefined, { code: 'offline', status: 0 }, { code: 'internal', status: 500 }].every((x) => px.mergeWhy(x) === Z.m_unsure), 'reason: devflow_merge_no_answer_said_not_merged');
+      ok(says('invalid_request', {}, 400) === Z.m_not_here, 'reason: devflow_merge_never_here_not_said');
+      const only = (of) => says('brings_unreviewed', { brings: of });
+      const mine = only({ rewritten: [{ seat: 'seat_w', n: 1, own: true }] }), others = only({ rewritten: [{ seat: 'seat_o', n: 1, own: false }] });
+      ok([why, mine, others, only({ nobody: no.nobody })].every((x) => x.startsWith(Z.m_no) && x.endsWith(Z.m_then)), 'reason: devflow_merge_not_said_or_no_next_step');
+      ok(mine.includes(Z.m_rewritten) && !mine.includes(Z.m_rewritten_other) && others.includes(Z.m_rewritten_other) && !others.includes(Z.m_rewritten), 'reason: devflow_merge_wrong_ai_called');
+      ok(says('nothing_to_merge') === Z.m_nothing && says('nothing_to_merge', { recorded: false }).includes(Z.m_unkept), 'reason: devflow_merge_still_not_kept_not_said');
+      px.more = more(false); px.more.review.not_here = true; await px.loadProg();
+      ok(shown().includes(Z.m_not_here), 'reason: devflow_merge_never_here_not_shown');
       ok(px.mergedWord({ merged: 1, recorded: true }) === Z.m_merged, 'reason: devflow_merge_plain_word_changed');
       const said = px.mergedWord({ merged: 1, recorded: false, unmarked: { n: 4 } });
       ok(said.includes(Z.m_unkept) && said.includes('4'), 'reason: devflow_merge_not_kept_not_said');
