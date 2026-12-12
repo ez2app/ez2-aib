@@ -133,6 +133,7 @@ pub fn clear_left(places: &[PathBuf]) -> usize {
 }
 
 #[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)] // the helpers below; clippy knows only a bare cfg(test)
 mod tests {
     use super::*;
 
