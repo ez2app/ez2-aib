@@ -935,10 +935,12 @@ impl Walk<'_> {
         }
         let place = |k: &str| before[k].as_f64().ok_or("no place to press");
         self.b.press(place("x")?, place("y")?)?;
-        let after = self.yes_button(w)?;
+        // a press that was taken may have put the question away: what was sent is said first
+        let after = self.yes_button(w);
         if self.posts() != sent + 1 {
-            return Ok(Err(format!("pressed and sent, {} ms after", after["ms"])));
+            return Ok(Err("the press was taken and sent".into()));
         }
+        let after = after?;
         let shut = still_shut(&after);
         Ok(shut.map(|()| format!("shut, {} ms after it too", after["ms"])))
     }
@@ -1326,6 +1328,8 @@ fn walk(
         }
         k.b9(r);
     }
+    let left = until.saturating_duration_since(Instant::now()).as_secs();
+    r.note("the walk took", format!("{} of {LIMIT_S} s", LIMIT_S - left));
     let away = b
         .close()
         .map(|()| "closed, its port shut, its profile gone".into());
