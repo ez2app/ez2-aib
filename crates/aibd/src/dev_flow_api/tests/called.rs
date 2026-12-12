@@ -1257,11 +1257,7 @@ fn what_needs_an_item_with_nothing_to_do_waits_for_the_person() {
     ok(h.seat(A, &file(&x, "claim", "mine", "c1")));
     ok(h.seat(A, &file(&x, "done", DONE_TEXT, "d2")));
     // its own look back, and not yet what needs it
-    assert_eq!(
-        h.now(A)["item"],
-        json!(x),
-        "reason: begun_while_in_review"
-    );
+    assert_eq!(h.now(A)["item"], json!(x), "reason: begun_while_in_review");
 }
 
 // DNW59 (3.3.6, 做法 r1 §6) by hand a task sits on the second layer: one needed and not begun is
