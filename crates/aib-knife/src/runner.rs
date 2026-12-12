@@ -814,9 +814,20 @@ fn run_worker_batch(
     for k in &knives {
         let (cmd, timeout_s) = effective_cmd(k);
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
-            let base = place
-                .run(&cmd, timeout_s)
-                .map_err(|e| format!("baseline spawn: {e}"))?;
+            let base = match place.run(&cmd, timeout_s) {
+                Ok(r) => r,
+                // a program that is not here: each knife of it is counted, and the rest go on
+                Err(e) => {
+                    go_on()?;
+                    let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    g.not_run += 1; // not here
+                    println!(
+                        "NOT-RUN {} reason=baseline_spawn_error({}: {e})",
+                        k.name, cmd[0]
+                    );
+                    continue;
+                }
+            };
             go_on()?;
             let noop = baseline(k, &base);
             if noop != Noop::Green {
@@ -1402,6 +1413,34 @@ mod tests {
             assert_eq!((sum.bit, sum.not_run), (1, 1), "put_back_and_bit {src:?}");
             assert_eq!(at(&t.path, "f.txt"), "one\n", "{src:?}");
         }
+    }
+
+    /// aeb5c 12-12 5330ea214e L1: a program that is not on this machine leaves every knife of it
+    /// NOT-RUN and counted, and the knives of another program still run.
+    #[test]
+    fn a_program_not_here_is_each_knifes_not_run() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("f.txt"), "one\n").unwrap();
+        let knife = |name: &str, cmd: &[&str]| Knife {
+            name: name.into(),
+            file: "f.txt".into(),
+            old: "one".into(),
+            new: "cut".into(),
+            expect_fail: "t".into(),
+            cmd: cmd.iter().map(|c| (*c).to_owned()).collect(),
+            timeout_s: 60,
+        };
+        let here: &[&str] = if cfg!(windows) {
+            &["cmd", "/C", "exit 0"]
+        } else {
+            &["sh", "-c", "exit 0"]
+        };
+        let gone: &[&str] = &["aib-no-such-program"];
+        let knives = vec![knife("a", gone), knife("b", gone), knife("c", here)];
+        let sum = run_knives_with_workers(&t.path, &Source::InPlace, knives, true, 1, 0)
+            .expect("stopped_whole");
+        assert_eq!((sum.not_run, sum.survived), (2, 1), "not_counted");
+        assert_eq!(at(&t.path, "f.txt"), "one\n");
     }
 
     /// The knife's text could not be written: said, and the file is as it was with no note left.

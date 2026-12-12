@@ -56,3 +56,7 @@ kr '                let held = fs::read(&target_path).is_ok_and(|b| b == mutated
 kr '        let files = read_note(&note).map_err(|e| self.with_note(&e))?;' \
   '        let files = read_note(&note)?;' \
   a_note_is_read_whole_before_the_first_file_is_written
+# ST14 a program that is not here leaves its knives out of the count (aeb5c 12-12 5330ea214e L1)
+kr '                    g.not_run += 1; // not here' \
+  '                    g.not_run += 0;' \
+  a_program_not_here_is_each_knifes_not_run
