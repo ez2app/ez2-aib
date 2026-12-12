@@ -539,7 +539,7 @@ pub fn is_review(kind: &str) -> bool {
 }
 
 /// A kind's name key (the catalog's; FLOW 2.3.2).
-pub fn name_key(kind: &str) -> String {
+pub fn kind_name_key(kind: &str) -> String {
     match aib_core::graph::spec(kind) {
         Some(s) => s.name_key.to_owned(),
         None => format!("{CELL_NAME_PREFIX}{kind}"),
@@ -845,7 +845,7 @@ fn list(out: &mut String, head: &str, lines: &[String]) {
 /// caller refuses, R25: never a guessed word).
 pub fn compose(cells: &[Cell], key: &str, lang: Lang, extra: &[String]) -> Option<String> {
     let cell = cells.iter().find(|c| c.key == key)?;
-    let name = word(&name_key(&cell.kind), lang)?;
+    let name = word(&kind_name_key(&cell.kind), lang)?;
     let todo = cell
         .todo
         .iter()
