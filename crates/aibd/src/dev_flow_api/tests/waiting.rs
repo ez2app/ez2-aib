@@ -501,15 +501,15 @@ fn work_nobody_is_called_to_review_is_not_asked_to_be_merged() {
     assert_eq!(waits(&h, &p), both, "reason: nobody_asked_to_accept");
     h.accepted(&pear, "v1");
     assert_eq!(waits(&h, &p), of(&[("merge_not_here", &pear)]));
-    let (_, t) = h.minor("Fruit", &[B, D]);
+    let (_, t) = h.minor("Fruit", &[D, C]); // B reviews both
     let to_accept = || {
         let all = waits(&h, &p).into_iter();
         let one = all.filter(|(k, _)| k == "accept").map(|(_, i)| i);
         one.collect::<Vec<String>>()
     };
-    hands_in(&h, B, &t[0]);
+    hands_in(&h, D, &t[0]);
     assert!(to_accept().is_empty(), "reason: before_the_other_handed_in");
-    hands_in(&h, D, &t[1]);
+    hands_in(&h, C, &t[1]);
     assert_eq!(to_accept(), t, "reason: all_handed_in");
 }
 
