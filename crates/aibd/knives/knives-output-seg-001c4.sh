@@ -114,3 +114,7 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
   '            (b.saturating_sub(limit).max(1), b.wrapping_sub(1)) // knife' \
   --expect-fail sessions::tests::an_output_window_is_never_more_than_its_limit \
   -- cargo test -p aibd --locked --lib sessions::tests::an_output_window_is_never_more_than_its_limit
+# OS23 a segment told while the events are read is not looked for: a quick program's lines are lost
+os '    Ok(match told(store, session_id)? {' \
+   '    Ok(match told(store, session_id)?.filter(|_| false) { // knife' \
+   a_segment_that_comes_while_the_events_are_read_is_read

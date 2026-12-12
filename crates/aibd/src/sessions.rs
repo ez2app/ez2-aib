@@ -3572,12 +3572,18 @@ pub async fn output(
             if !live && store.session_row(&id)?.is_none() {
                 return Ok(None);
             }
-            let seg = match crate::output_seg::session_dir(&store, &id) {
-                Some(dir) => crate::output_seg::told(&store, &id)?.map(|t| (dir, t)),
-                None => None,
-            };
-            let (items, first) = match seg {
-                Some((dir, told)) => {
+            let kept = crate::output_seg::kept(&store, &id, || {
+                let agg = crate::session_output::aggregate_id(&id);
+                let max = u32::try_from(limit).unwrap_or(500);
+                let evs = match (q.after, q.before) {
+                    (Some(a), _) => store.events_of(&agg, a.max(0), max)?,
+                    (None, b) => store.events_of_before(&agg, b.unwrap_or(i64::MAX), max)?,
+                };
+                let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
+                Ok((evs, first))
+            })?;
+            let (items, first) = match kept {
+                crate::output_seg::Kept::Segments(dir, told) => {
                     let segs = crate::output_seg::segments(&dir, &told, live);
                     let last = crate::output_seg::last_n(&segs);
                     let (lo, hi) = output_window(&q, limit, last);
@@ -3586,19 +3592,7 @@ pub async fn output(
                         crate::output_seg::first_n(&segs),
                     )
                 }
-                None => {
-                    let agg = crate::session_output::aggregate_id(&id);
-                    let evs = match (q.after, q.before) {
-                        (Some(a), _) => {
-                            store.events_of(&agg, a.max(0), u32::try_from(limit).unwrap_or(500))?
-                        }
-                        (None, b) => store.events_of_before(
-                            &agg,
-                            b.unwrap_or(i64::MAX),
-                            u32::try_from(limit).unwrap_or(500),
-                        )?,
-                    };
-                    let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
+                crate::output_seg::Kept::Events((evs, first)) => {
                     let items = evs
                         .into_iter()
                         .map(|e| {
@@ -3648,12 +3642,14 @@ pub async fn output_segments(State(st): State<AppState>, UrlPath(id): UrlPath<St
             if !live && store.session_row(&id)?.is_none() {
                 return Ok(None);
             }
-            let seg = match crate::output_seg::session_dir(&store, &id) {
-                Some(dir) => crate::output_seg::told(&store, &id)?.map(|t| (dir, t)),
-                None => None,
-            };
-            let (list, last, paused) = match seg {
-                Some((dir, told)) => {
+            let kept = crate::output_seg::kept(&store, &id, || {
+                let agg = crate::session_output::aggregate_id(&id);
+                let first = store.events_of(&agg, 0, 1)?.into_iter().next();
+                let last = store.events_of_before(&agg, i64::MAX, 1)?;
+                Ok((first, last.into_iter().next()))
+            })?;
+            let (list, last, paused) = match kept {
+                crate::output_seg::Kept::Segments(dir, told) => {
                     let segs = crate::output_seg::segments(&dir, &told, live);
                     let list: Vec<serde_json::Value> = segs
                         .iter()
@@ -3668,13 +3664,7 @@ pub async fn output_segments(State(st): State<AppState>, UrlPath(id): UrlPath<St
                         .collect();
                     (list, crate::output_seg::last_n(&segs), told.store)
                 }
-                None => {
-                    let agg = crate::session_output::aggregate_id(&id);
-                    let first = store.events_of(&agg, 0, 1)?.into_iter().next();
-                    let last = store
-                        .events_of_before(&agg, i64::MAX, 1)?
-                        .into_iter()
-                        .next();
+                crate::output_seg::Kept::Events((first, last)) => {
                     let list = match (first, &last) {
                         (Some(f), Some(l)) => vec![serde_json::json!({
                             "seg": 0, "first": f.sequence, "last": l.sequence, "bytes": null,
