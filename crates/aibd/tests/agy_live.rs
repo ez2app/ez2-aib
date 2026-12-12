@@ -290,7 +290,7 @@ async fn a_real_agy_seat_is_refused_its_tools_and_answers_after_aibd_starts_agai
     assert!(v["is_error"] != true, "reason: no_answer_after_start {v}");
     let list = d.call("GET", "/api/v1/seats", None, None).await;
     let told = list.json["seats"][0]["restart_notice"].clone();
-    assert_eq!(told, "agy_started_anew", "reason: not_told");
+    assert_eq!(told, "started_anew", "reason: not_told");
     println!(
         "== the session after aibd started again (knows the word: {})\n{}",
         v.to_string().contains("MANGO"),

@@ -210,15 +210,10 @@ async fn a_seat_of_each_turn_brand_answers_after_it_is_started_again() {
         .await;
         let all = turns(cwd, 3, &format!("after_aibd_starts_again_{b}"));
         answered(&d, seat, 3, &format!("after_aibd_starts_again_{b}")).await;
-        // an agy seat does not know the first two: the page is told, and of no other brand
-        let want = if *b == "agy" {
-            json!("agy_started_anew")
-        } else {
-            Value::Null
-        };
+        // none of the three knows the first two: the page is told
         assert_eq!(
             notice(&d, seat).await,
-            want,
+            "started_anew",
             "reason: not_told_it_starts_anew_{b}"
         );
         let (opened, _) = words(&all[0].0);

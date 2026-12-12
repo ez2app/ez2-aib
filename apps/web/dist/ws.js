@@ -10279,18 +10279,21 @@
   // 08de5 A14(頭 d3dfd6b22b):capabilities.mode_net = {safe|work|dgrs: {code, words}} 是夥伴開席時被告知的同一句;有就照它寫,沒有才用上面 capabilities.net 的三句
   // 3e53b agy r3 N1(08de5 轉):Antigravity 的搜尋工具開著(只送到 Google 搜尋、不碰本機檔)⇒ 選它時照實寫會上網搜尋;原本寫「不能上網」的換掉
   const AGY_WEB = 'Antigravity 會上網搜尋(搜尋字會送到 Google);AIB 不把專案交給它,對話會留在你的 Antigravity 紀錄裡';
-  function apNetWords(pv, m) {
+  function apNetWords1(pv, m) {
     const base = apNetWords0(pv, m);
     if (!(pv && (pv.key === 'agy' || pv.id === 'agy'))) return base;
-    const t = !base || base === NET_WORDS.off || base.includes('不能上網') ? AGY_WEB : base + ';' + AGY_WEB; // 「不能上網」對 Antigravity 不對,整句換掉
-    return t + ';' + agyAnewW();
+    return !base || base === NET_WORDS.off || base.includes('不能上網') ? AGY_WEB : base + ';' + AGY_WEB; // 「不能上網」對 Antigravity 不對,整句換掉
   }
-  // 001c4 12-12(5b560;afb95、aeb5c L1):Antigravity 席每次重開都是新的對話,它不記得先前說的。開席前與重開後同一句。
+  // 001c4 12-12(5b560;afb95、aeb5c L1):Antigravity、Copilot、Grok 席每次重開都是新的對話,不記得重開前說的。開席前與重開後同一句。
   // 四語待 Andy 定字:發版前把 {{AGY_RESTART_NOTICE}} 換成正式字
-  const AGY_ANEW = { 'zh-TW': '{{AGY_RESTART_NOTICE}}', en: '{{AGY_RESTART_NOTICE}}', ja: '{{AGY_RESTART_NOTICE}}', ko: '{{AGY_RESTART_NOTICE}}' };
-  function agyAnewW() { const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return AGY_ANEW[l] || AGY_ANEW['zh-TW']; }
-  // 說不說由 aibd 定(GET /seats 的 restart_notice,固定字詞),頁面只照著畫
-  function seatAnew(s) { return s && s.restart_notice === 'agy_started_anew' ? `<div class="sanew" role="note">${esc(agyAnewW())}</div>` : ''; }
+  const ANEW = { 'zh-TW': '{{AGY_RESTART_NOTICE}}', en: '{{AGY_RESTART_NOTICE}}', ja: '{{AGY_RESTART_NOTICE}}', ko: '{{AGY_RESTART_NOTICE}}' };
+  function anewW() { const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return ANEW[l] || ANEW['zh-TW']; }
+  // 重開後說不說由 aibd 定(GET /seats 的 restart_notice,固定字詞),頁面只照著畫
+  function seatAnew(s) { return s && s.restart_notice === 'started_anew' ? `<div class="sanew" role="note">${esc(anewW())}</div>` : ''; }
+  function apNetWords(pv, m) {
+    const w = apNetWords1(pv, m), own = !!pv && ['agy', 'copilot', 'grok'].some((b) => pv.key === b || pv.id === b);
+    return own ? (w ? w + ';' : '') + anewW() : w;
+  }
   function apNetWords0(pv, m) {
     const c = S.version && S.version.capabilities, w = c && c.mode_net && c.mode_net[m] && c.mode_net[m].words;
     if (typeof w === 'string' && w.trim()) return w.trim().slice(0, 200);
