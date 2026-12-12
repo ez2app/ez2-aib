@@ -3268,7 +3268,8 @@ impl Mover for Steps {
             // no act made this move: the seats are told from here
             Ok(true) => {
                 self.let_in();
-                self.desk.everyone();
+                let all = &self.desk;
+                all.everyone();
             }
             // not held any more, whoever is to work on it is called
             Ok(false) => {

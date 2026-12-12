@@ -774,12 +774,7 @@ impl<'a> Project<'a> {
 
     /// [`Mine::in_code`], `id` in a cell of `kind`; with its tester, or on its way there, it is
     /// not in its writer's hand.
-    fn in_code(
-        &self,
-        id: &str,
-        kind: &str,
-        testing: Option<Testing>,
-    ) -> aib_store::Result<bool> {
+    fn in_code(&self, id: &str, kind: &str, testing: Option<Testing>) -> aib_store::Result<bool> {
         if matches!(testing, Some(Testing::In | Testing::Waits(_))) {
             return Ok(false);
         }
