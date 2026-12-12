@@ -1,0 +1,62 @@
+/* AI 開發流程的外框(dev-flow.html 打開一個專案後的右邊;FLOW 3.3.5 做法 r1–r3b):六站、收合的段、等你的清單。
+   完成的綠是 Andy 12-12 定的;只在這一頁(.dfw)蓋過 --green,不改 ws.css、graph.css。對比(最差的底):深色三種 6.9:1,淺色 4.6:1。
+   CSP 是 style-src 'self':頁面不寫 style="",顯示 / 隱藏一律用 hidden。 */
+.dfw{--green:#54bf84}
+:root[data-theme="light"] .dfw{--green:#227a4b}
+.dfw.frame{max-width:1440px}
+.dfpan[hidden],.dffx[hidden],.dfwn[hidden],.dffour[hidden],.dfhere[hidden]{display:none}
+.dfpan{display:grid;gap:12px;min-width:0;animation:dfshin .22s ease-out}
+.dfpane{display:grid;gap:10px;align-content:start}
+.dfpane>.dftop{align-items:center;margin:0}
+.dfrules{margin-left:auto;display:inline-flex;align-items:center;gap:6px}
+.dfrules[aria-pressed="true"]{border-color:var(--gold);color:var(--gold2)}
+.dfwn{font-size:11px;font-weight:600;line-height:16px;padding:0 7px;border-radius:9px;background:var(--gold);color:var(--gold-ink);white-space:nowrap}
+/* 六站:一條線串起來;做完的線和圈是綠、現在做到的是藍圈、看的那一站是金框 */
+.dfstn{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.dfst1{position:relative;min-width:0}
+.dfst1+.dfst1::before{content:"";position:absolute;top:17px;left:calc(-50% + 12px);right:calc(50% + 12px);height:2px;background:var(--line2);transition:background .25s}
+.dfst1.done+.dfst1.done::before,.dfst1.done+.dfst1.working::before{background:var(--green)}
+.dfstb{position:relative;width:100%;min-height:64px;display:grid;justify-items:center;align-content:start;gap:4px;padding:9px 4px 6px;border:1px solid transparent;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13px;cursor:pointer;transition:border-color .22s,background .22s,color .22s}
+.dfstb:hover{background:var(--panel2);color:var(--text)}
+.dfstb.on{border-color:var(--gold);background:var(--panel2);color:var(--text)}
+.dfstb:focus-visible,.dffb:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.dfstb .dfdot{width:16px;height:16px;background-color:var(--bg);transition:background-color .25s,border-color .25s}
+.dfst1.done .dfstb .dfdot{background-color:var(--green)}
+.dfst1.working .dfstb .dfdot{border-color:var(--blue);background-color:var(--bg);box-shadow:inset 0 0 0 3px var(--bg),inset 0 0 0 8px var(--blue)}
+.dfst1.working .dfstb{color:var(--text)}
+.dfstb .dfdot.live{animation:dfshlive 1.2s ease-in-out infinite}
+.dfstw{overflow-wrap:anywhere;text-align:center}
+.dfvh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* 收合的段:標題列就是鈕 */
+.dfpan .dfsec{padding:0;background:none;border:0}
+.dfpan .dfsec:not(:has(>.dffd)){padding:12px 14px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.dfpan .dfprog,.dfpan .dfrb,.dfpan .dfdraft{margin-top:0}
+.dfpan .dffour{display:grid;gap:12px}
+.dfpan .dffour[hidden]{display:none}
+.dffd{border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0;transition:border-color .22s}
+.dffd:hover{border-color:var(--line2)}
+.dfsec h2.dffh{margin:0;font-size:14px}
+.dffb{width:100%;min-height:40px;display:flex;align-items:center;gap:8px;padding:8px 14px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;font-weight:600;text-align:left;cursor:pointer}
+.dffc{flex:none;width:7px;height:7px;margin-right:2px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(-45deg);transition:transform .2s}
+.dffb[aria-expanded="true"] .dffc{transform:translateY(-2px) rotate(45deg)}
+.dffs{flex:1;min-width:0;font-weight:400;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dffs.gold{color:var(--gold2);font-weight:600}
+.dffb[aria-expanded="true"] .dffs:not(.gold){visibility:hidden}
+.dffx{padding:2px 14px 14px;min-width:0;animation:dfshin .22s ease-out}
+.dfrb .dffx{display:grid;gap:8px}
+.dfrb .dffx[hidden]{display:none}
+.dfwt{flex-wrap:wrap;align-items:center}
+.dfwt .dfst{white-space:normal}
+.dfhere{margin-top:8px;border-color:var(--gold)}
+.dffx>.dfrows+.dfempty,.dffx>.dffour,.dffx>.dfcu{margin-top:8px}
+@keyframes dfshin{from{opacity:0;transform:translateY(-4px)}}
+@keyframes dfshlive{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){
+  .dfpan,.dffx,.dfstb .dfdot.live{animation:none}
+  .dfstb,.dfst1+.dfst1::before,.dfstb .dfdot,.dffc,.dffd{transition:none}
+}
+@media (max-width:719px){
+  .dfstn{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:4px}
+  .dfst1:nth-child(4)::before{display:none}
+}
+.dfcns:empty{display:none}

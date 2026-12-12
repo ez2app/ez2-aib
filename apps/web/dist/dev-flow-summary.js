@@ -326,6 +326,7 @@
         for (const task of x.tasks) await call('POST', '/api/v1/act', { type: 'dev_flow_item_assign', item: task, role: x.role, seat: id, idem_key: newKey() });
       }
     } finally { S.going = false; }
+    document.dispatchEvent(new CustomEvent('dfw:did')); // 派了人:等你的清單重讀
     S.note = [fill(W.t_done, { ok, no })].concat(notes).join(' ');
     load();
   }

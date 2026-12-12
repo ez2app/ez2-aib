@@ -124,6 +124,34 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
    '    let read = |v: &Value| v.get("unreadable").is_none();' '    let read = |_: &Value| true;' \
    --expect-fail a_project_not_read_comes_right_after_what_waits \
    -- cargo test -p aibd --locked --lib dev_flow_board::tests::
+# WTK10 a project with a step taken is opened at its talk
+kb '    let at = if [STATION_DEV, STATION_DONE].contains(&now) {' \
+   '    let at = if [STATION_DONE].contains(&now) {' \
+   a_project_is_opened_where_it_stands
+# WTK11 an item made by hand with no draft is opened at an empty talk
+kw '        None if items => AT_SPLIT,' '        None if items => AT_TALK,' \
+   a_project_is_opened_where_it_stands
+
+# ---- the six stations (dev-flow-shell.js, ws-static.test.cjs shell_*) ----
+kv() { python3 -I scripts/knife.py apps/web/dist/dev-flow-shell.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# SHK1 what waits for the person stays folded
+kv '      if (S.got) openWaits();' '      if (false) openWaits();'
+# SHK2 a fold the person closed springs open at every read
+kv '!S.shut.includes(sigOf(w))' 'true'
+# SHK3 the person is moved to the station of the work
+kv 'if (!S.set && !S.picked) S.at' 'if (S.now) S.at'
+# SHK4 the dot breathes with nobody at work
+kv "(how === 'working' && busy ? ' live' : '')" "(how === 'working' ? ' live' : '')"
+# SHK5 what is not read is nothing that waits
+kv 'bad = S.asked && !S.got;' 'bad = false;'
+# SHK6 the folded rows are read one by one
+kv "S.at === 'dev' && !!(S.open.prog || S.open.res)" "S.at === 'dev' || true"
+# SHK7 an id twice on the page
+python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 
 # DPT15 the tab's count is every row, not the rows the tab shows
 kp "const n = rows.filter((r) => r.state === tab).length;" "const n = rows.length;"

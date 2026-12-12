@@ -156,6 +156,7 @@
     if (!r) return false;
     if (r.ok) {
       S.win = null; S.open = false; S.to = ''; await load();
+      document.dispatchEvent(new CustomEvent('dfw:did')); // 換了夾:等你的清單重讀
       const some = r.body.let_go > 0;
       say(v.way === 'first' ? fill(some ? W.f_kept_some : W.f_kept, { b: nameOf(to) }) : some ? W.f_moved : W.f_moved_all, true);
       return true;

@@ -409,13 +409,24 @@ pub(crate) fn waiting_answer(on: bool, opened: Opened, store: &Store, id: &str) 
         ));
     };
     let reads = Reads::new(&db, store).map_err(read_failed)?;
-    let (row, list) = board_row(&reads, p, &[]).map_err(read_failed)?;
+    let open = db.open_spans().map_err(read_failed)?;
+    let (row, list) = board_row(&reads, p, &open).map_err(read_failed)?;
     let mut v = match list {
         Ok(all) => list_json(&all),
         Err(e) => json!({ "unreadable": e.kind }),
     };
     v["project"] = json!(p.id);
     v["station_now"] = row["station_now"].clone();
+    let now = row["station_now"].as_str().unwrap_or_default();
+    let at = if [STATION_DEV, STATION_DONE].contains(&now) {
+        now
+    } else {
+        let tree = db.tree(id).map_err(read_failed)?;
+        let items = tree.is_some_and(|t| !t.items.is_empty());
+        crate::dev_flow_waiting::before_dev(&db, p, items).map_err(read_failed)?
+    };
+    v["at"] = json!(at);
+    v["working"] = json!(row["ai"].as_array().map_or(0, Vec::len));
     Ok((StatusCode::OK, v))
 }
 

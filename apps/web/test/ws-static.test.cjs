@@ -398,7 +398,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(js.includes("const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(it.id));") && html.includes('id="dfProgRows"'), 'reason: devflow_progress_not_read');
     const a = js.indexOf('  // ── 進度(甲段其餘'), b = js.indexOf('  // ── 進度完 ──');
     ok(a > 0 && b > a, 'reason: devflow_progress_block_missing');
-    const node = () => ({ textContent: '', hidden: false, kids: [], appendChild(c) { this.kids.push(c); return c; }, addEventListener(t, f) { this.on = f; } });
+    const node = () => ({ textContent: '', hidden: false, kids: [], attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.kids.push(c); return c; }, addEventListener(t, f) { this.on = f; } });
     const rows = node();
     // 3.1s pro13 紅(devflow_recheck_button_missing):drawProg 先 rows.textContent = '' 再畫;真的 DOM 會清掉舊列,這個樁要跟著清,
     //   不然 rows.kids[0] 一直是第一次畫的那列
@@ -782,7 +782,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(rowsShown().length === 1 && texts(ids.dfSideRows).includes('Claude'), 'reason: devflow_side_done_tab');
       ids.dfSideTabs.kids[2].on.click(); toggle(rowsShown()[0]).on.click();
       ok(rowsShown().length === 2 && texts(ids.dfSideRows).includes('N dfi_t3') && !texts(ids.dfSideRows).includes('N dfi_s1'), 'reason: devflow_side_cancelled_is_running');
-      ok([2, 3, 4].every((l) => css.includes('.dfsr.l' + l + '{padding-left:')), 'reason: devflow_side_level_not_set_in');
+      ok([2, 3, 4].every((l) => css.includes('.dfsr.lay' + l + '{padding-left:')), 'reason: devflow_side_level_not_set_in');
       // 一樣的樹再讀一次:不重畫
       const d0 = sx.SIDE.draws; await sx.loadSide();
       ok(sx.SIDE.draws === d0, 'reason: devflow_side_redraws_without_a_change');
@@ -8836,7 +8836,8 @@ const shortcutChecks = (async () => {
   const mk = (folder, win) => {
     const c = { ids: {}, L: {}, gets: [], posts: [], answers: [], keys: 0, encodeURIComponent };
     c.window = c;
-    c.document = { hidden: false, getElementById: (id) => c.ids[id] || (c.ids[id] = node()), createElement: node, addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); } };
+    c.document = { hidden: false, getElementById: (id) => c.ids[id] || (c.ids[id] = node()), createElement: node, addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); }, dispatchEvent: (e) => { c.told.push(e.type); } };
+    c.told = []; c.CustomEvent = class { constructor(type, o) { this.type = type; Object.assign(this, o); } };
     c.localStorage = { getItem: () => 'zh-TW' }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: 'zh-TW' };
     c.crypto = { randomUUID: () => 'key' + (++c.keys) };
     c.folder = folder; c.win = win;
@@ -8879,6 +8880,7 @@ const shortcutChecks = (async () => {
     ok(c.text().includes('碼已經放進「小華」的資料夾') && c.btn(W.f_go), 'reason: folder_list_not_seen_again');
     c.btn(W.f_go).on.click(); await tick();
     ok(c.posts.length === 3 && c.posts[2].idem_key !== a.idem_key && c.text().includes(W.f_moved_all), 'reason: folder_new_press_old_key');
+    ok(c.told.join() === 'dfw:did', 'reason: folder_moved_and_the_list_not_told');
     // 不能換:一句話加每一項自己的下一步;沒寫過的原因不露代號
     c.win = { can: false, code: 'work_not_merged', tasks: [{ item: 'dfi_1', next: 'merge' }, { item: 'dfi_2', next: 'wait_review' }, { item: 'dfi_1', next: 'finish_cell', cell: 'own_1', kind: 'custom' }] };
     c.dfCell = (x) => 'cell:' + x.cell;
@@ -9397,6 +9399,145 @@ const shortcutChecks = (async () => {
   })());
   // 看的時候有人要少動:直接是畫好的
   ok(/@media \(prefers-reduced-motion:reduce\)\{\n {2}\.dfcdgb\.uwait \.run,\.dfcdgb\.ugo \.run\{animation:none;stroke-dasharray:none;stroke-dashoffset:0\}/.test(css), 'reason: usage_moves_when_asked_not_to');
+}
+// 15k-4. FLOW 3.3.5 六站的外框(dev-flow-shell.js、dev-flow-shell.css、dev-flow.html;做法 r1–r3b;R2、R15、R16、R19、R22、R23、R25):拿真的 dev-flow.html 當畫面跑;
+//        一次只看一站、每一塊在對的站;停哪一站照 AIB 說的、只決定一次;等你的段自己開、真人收了不再彈、有新的才再開;讀不到寫讀不到,不寫 0
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-shell.js'), css = read('apps/web/dist/dev-flow-shell.css'), main = read('apps/web/dist/dev-flow.js');
+  new vm.Script(js, { filename: 'dev-flow-shell.js' }); n++;
+  ok(html.includes('<link rel="stylesheet" href="dev-flow-shell.css">') && html.indexOf('<script src="dev-flow.js" defer></script>') < html.indexOf('<script src="dev-flow-shell.js" defer></script>'), 'reason: shell_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && !/setInterval|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && (js.match(/setTimeout/g) || []).length === 1 && !js.includes("'POST'"), 'reason: shell_polls_or_not_text');
+  ok(/@media \(prefers-reduced-motion:reduce\)\{\s*\.dfpan,\.dffx,\.dfstb \.dfdot\.live\{animation:none\}/.test(css) && css.includes('.dfw{--green:#54bf84}') && (css.match(/#[0-9a-fA-F]{3,8}\b/g) || []).length === 2, 'reason: shell_css');
+  const ids = html.match(/\bid="[^"]+"/g) || [];
+  ok(new Set(ids).size === ids.length, 'reason: shell_one_id_twice ' + ids.filter((x, i) => ids.indexOf(x) !== i).join());
+  // 真的頁面檔變成一棵樹:只有這裡要用的那幾樣
+  const VOID = ['meta', 'link', 'input', 'br'];
+  const mkNode = (tag) => {
+    const o = { tagName: String(tag).toUpperCase(), attrs: {}, childNodes: [], parentNode: null, hidden: false, className: '', on: {}, _t: '', focused: 0, seen: 0 };
+    o.dataset = new Proxy(o.attrs, { get: (a, k) => a['data-' + String(k)], set: (a, k, v) => { a['data-' + String(k)] = String(v); return true; } });
+    Object.defineProperty(o, 'children', { get() { return this.childNodes.filter((c) => c.tagName !== '#TEXT'); } });
+    Object.defineProperty(o, 'textContent', { get() { return this._t + this.childNodes.map((c) => c.textContent).join(''); }, set(v) { this._t = String(v); this.childNodes = []; } });
+    o.appendChild = function (c) { c.parentNode = this; this.childNodes.push(c); return c; };
+    o.setAttribute = function (k, v) { this.attrs[k] = String(v); }; o.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; }; o.removeAttribute = function (k) { delete this.attrs[k]; };
+    o.addEventListener = function (t, f) { this.on[t] = f; }; o.click = function () { this.on.click({ preventDefault() {} }); };
+    o.focus = function () { this.focused++; }; o.scrollIntoView = function () { this.seen++; };
+    const is = (x, q) => q.split(',').some((p) => { const t = p.trim(); return t[0] === '.' ? x.className.split(' ').includes(t.slice(1)) : t[0] === '[' ? t.slice(1, -1) in x.attrs : x.tagName === t.toUpperCase(); });
+    o.querySelectorAll = function (q) { const out = []; const walk = (x) => { for (const c of x.childNodes) { if (is(c, q)) out.push(c); walk(c); } }; walk(this); return out; };
+    o.querySelector = function (q) { return this.querySelectorAll(q)[0] || null; };
+    return o;
+  };
+  const parse = (src) => {
+    const root = mkNode('root'), byId = {}; let at = root;
+    for (const m of src.replace(/<!--[\s\S]*?-->|<!doctype[^>]*>/gi, '').matchAll(/<(\/?)(\w+)([^>]*)>|([^<]+)/g)) {
+      if (m[4] !== undefined) { if (m[4].trim()) { const t = mkNode('#text'); t._t = m[4].trim(); at.appendChild(t); } continue; }
+      if (m[1]) { at = at.parentNode; continue; }
+      const x = at.appendChild(mkNode(m[2]));
+      for (const a of m[3].matchAll(/([\w-]+)(?:="([^"]*)")?/g)) { const v = a[2] || ''; if (a[1] === 'hidden') x.hidden = true; else if (a[1] === 'class') x.className = v; else x.attrs[a[1]] = v; if (a[1] === 'id') byId[v] = x; }
+      if (!VOID.includes(m[2])) at = x;
+    }
+    ok(at === root, 'reason: shell_html_not_closed');
+    return { root, byId };
+  };
+  // 每一塊在哪一站(做法 r1 的表、r2 M1)
+  const doc = parse(html), panOf = (id) => { for (let x = doc.byId[id]; x; x = x.parentNode) if (x.className === 'dfpan') return x.dataset.at; return ''; };
+  const PLACE = { talk: ['dfTalk'], draft: ['dfDraft'], split: ['dfSplit', 'dfTreeRows', 'dfAddForm'], team: ['dfSum', 'dfPlace', 'dfTeam'], dev: ['dfShWaits', 'dfHere', 'dfWaitList', 'dfCuGuards', 'dfCuIn', 'dfProg', 'dfUsageLine', 'dfSmallName', 'dfRes', 'dfCn'], done: ['dfRbPick', 'dfAc'], rules: ['dfRb', 'dfCu'] };
+  const wrong = Object.entries(PLACE).flatMap(([at, l]) => l.filter((id) => panOf(id) !== at));
+  ok(!wrong.length && doc.root.querySelectorAll('.dfpan').map((p) => p.dataset.at).join() === Object.keys(PLACE).join() && ['dfAsk', 'dfTreeMsg', 'dfFourMsg', 'dfCuMsg'].every((id) => panOf(id) === ''), 'reason: shell_block_at_another_station ' + wrong.join());
+  ok(['dev', 'done', 'rules'].every((at) => { const s = doc.byId['dfP_' + at].children.filter((x) => x.tagName === 'SECTION'); return s.length > 1 && s.every((x) => x.children.every((c) => c.className === 'dffd')); }) && ['talk', 'draft', 'split', 'team'].every((at) => !doc.byId['dfP_' + at].querySelector('.dffd')), 'reason: shell_fold_where_none_belongs');
+  ok(doc.root.querySelectorAll('.dffd').every((f) => { const b = f.querySelector('.dffb'), x = f.querySelector('.dffx'); return b.attrs['aria-expanded'] === 'false' && b.attrs['aria-controls'] === x.attrs.id && x.hidden; }), 'reason: shell_fold_not_closed_at_first');
+  // 四語、字彙表、每一種等你都有話和去處
+  const bx = {}; vm.createContext(bx);
+  const grab = (re) => (js.match(re) || [''])[0];
+  vm.runInContext(grab(/  const OWN_ROW = [^\n]*\n/) + grab(/  const GO = \{[\s\S]*?\n  \};\n/) + grab(/  const W_ALL = \{[\s\S]*?\n  \};\n/) + 'this.W_ALL = W_ALL; this.GO = GO; this.OWN_ROW = OWN_ROW;', bx);
+  const L = bx.W_ALL || {}, W = L['zh-TW'] || {}, langs = ['zh-TW', 'en', 'ja', 'ko'], keys = Object.keys(W).sort().join();
+  const holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
+  ok(keys.length > 0 && langs.every((l) => Object.keys(L[l] || {}).sort().join() === keys && Object.keys(W).every((k) => holes(L[l][k]) === holes(W[k]))), 'reason: shell_words_not_in_four_languages');
+  const inner = langs.flatMap((l) => Object.values(L[l])).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: shell_shows_internal_name ' + inner.join(' | '));
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.shell.'));
+  ok(terms.length === Object.keys(W).length && terms.every((t) => langs.every((l) => L[l][t.key.slice(17)] === t[l])), 'reason: shell_glossary_differs');
+  const doc2 = read('crates/aibd/docs/dev-flow-api.md'), table = doc2.slice(doc2.indexOf('| kind | the person is to |'), doc2.indexOf('### `GET /api/v1/dev-flow/board`'));
+  const kinds = (table.match(/^\| (`[^|]+) \|/gm) || []).flatMap((l) => l.match(/`(\w+)`/g).map((k) => k.slice(1, -1)));
+  const AT_STATION = ['draft', 'summary', 'custom_proposal'];
+  const lost = kinds.filter((k) => !AT_STATION.includes(k) && !bx.OWN_ROW.includes(k) && !(k in bx.GO && 'k_' + k in W));
+  ok(kinds.length > 20 && !lost.length && Object.keys(bx.GO).every((k) => kinds.includes(k)), 'reason: shell_kind_with_no_way ' + lost.join());
+  // 跑真的程式
+  const tick = async () => { for (let i = 0; i < 8; i++) await new Promise((res) => setImmediate(res)); };
+  const mk = (store) => {
+    const { root, byId } = parse(html), c = { L: {}, gets: [], timers: [], told: [], store, encodeURIComponent, isNaN };
+    c.window = c; c.dfName = (id) => ({ i1: '<b>Kiwi</b>', i2: 'Fig' }[id] || '');
+    c.CustomEvent = class { constructor(type, o) { this.type = type; Object.assign(this, o); } };
+    c.MutationObserver = class { constructor(f) { c.changed = f; } observe() {} };
+    c.document = { hidden: false, getElementById: (id) => byId[id] || null, createElement: mkNode, querySelectorAll: (q) => root.querySelectorAll(q), querySelector: (q) => root.querySelector(q), addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); }, dispatchEvent: (e) => { c.told.push(e); for (const f of c.L[e.type] || []) f(e); } };
+    c.localStorage = { getItem: (k) => (k === 'aib.ws.lang' ? 'zh-TW' : k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } };
+    c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: 'zh-TW' };
+    c.setTimeout = (f) => { c.timers.push(f); return c.timers.length; }; c.clearTimeout = (i) => { if (i) c.timers[i - 1] = null; };
+    c.run = async () => { const t = c.timers.filter(Boolean); c.timers = []; for (const f of t) f(); await tick(); };
+    c.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0 };
+    c.fetch = async (u) => { c.gets.push(u); if (c.hold) await c.hold; const b = c.say; return { ok: !!b, json: async () => JSON.parse(JSON.stringify(b)) }; };
+    vm.createContext(c); vm.runInContext(js, c);
+    c.$ = (id) => byId[id]; c.fire = (t, detail) => c.document.dispatchEvent(new c.CustomEvent(t, { detail }));
+    c.shown = () => root.querySelectorAll('.dfpan').filter((p) => !p.hidden).map((p) => p.dataset.at).join();
+    c.open = (k) => !byId['dfF_' + k].hidden; c.head = (k) => root.querySelectorAll('.dffd').find((f) => f.dataset.fold === k).querySelector('.dffb');
+    c.dots = () => byId.dfStations.childNodes.map((li) => li.childNodes[0].childNodes[0].className);
+    return c;
+  };
+  const w = (kind, item, id, station) => ({ kind, station: station || 'dev', item: item || null, id: id || null, since: '2026-12-12T09:00:00Z' });
+  lateChecks.push((async () => {
+    const store = {}, c = mk(store);
+    c.say.waiting = [w('accept', 'i1'), w('usage_80', null, 'dfy_1'), w('custom_proposal', null, 'q1', 'rules')]; c.say.n = { dev: 2, rules: 1 }; c.say.working = 1;
+    c.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok(c.gets.join() === '/api/v1/dev-flow/projects/dfp_1/waiting' && c.shown() === 'dev', 'reason: shell_not_at_its_station ' + c.shown());
+    ok(c.dots().map((x) => x.replace('dfdot ', '')).join() === 'done,done,done,done,working live,idle', 'reason: shell_dots ' + c.dots().join());
+    ok(c.open('wait') && c.open('cells') && !['prog', 'usage', 'small', 'res', 'council', 'back', 'clean', 'rules'].some(c.open), 'reason: shell_waits_folded_or_others_open');
+    const li = c.$('dfShWaits').childNodes;
+    ok(li.length === 1 && li[0].childNodes[0].textContent === '<b>Kiwi</b>' && li[0].textContent.includes(W.k_accept), 'reason: shell_list ' + c.$('dfShWaits').textContent);
+    ok(c.$('dfStations').textContent.includes('等你 2') && c.$('dfRulesN').textContent === '等你 1' && !c.$('dfRulesN').hidden, 'reason: shell_station_without_its_number');
+    // 去看:同一支事件叫 dev-flow.js 打開那一項的驗收
+    li[0].querySelector('button').click();
+    const here = c.told.find((e) => e.type === 'dfw:here');
+    ok(here && here.detail.item === 'i1' && here.detail.what === 'accept', 'reason: shell_leads_nowhere');
+    // 真人收起來:同樣的事再讀到不彈開;有新的才開;做完又來一次算新的
+    c.head('wait').click(); ok(!c.open('wait'), 'reason: shell_fold_dead');
+    c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); c.fire('dfw:event', 'data: {"type":"dev_flow.wait.made"}');
+    const g0 = c.gets.length; await c.run();
+    ok(c.gets.length === g0 + 1 && !c.open('wait'), 'reason: shell_springs_open_or_reads_twice');
+    c.say.waiting.push(w('merge', 'i2')); c.fire('dfw:did'); await c.run();
+    ok(c.open('wait'), 'reason: shell_new_thing_folded');
+    c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_9"}'); c.fire('dfw:event', 'data: {"type":"seat.row"}');
+    ok(!c.timers.some(Boolean), 'reason: shell_reads_for_another_project');
+    // 真人去了別站:再讀到不替他換站
+    c.$('dfStations').childNodes[0].childNodes[0].click(); c.say.at = 'done'; c.fire('dfw:did'); await c.run();
+    ok(c.shown() === 'talk' && c.dots()[4] === 'dfdot done', 'reason: shell_moves_the_person');
+    c.$('dfRulesGo').click(); ok(c.shown() === 'rules' && c.$('dfRulesGo').attrs['aria-pressed'] === 'true', 'reason: shell_rules_button');
+    // 合回在進度那一段:帶過去、打開;逐項讀的那兩段看得到才叫 dev-flow.js 讀
+    const seen = () => c.told.filter((e) => e.type === 'dfw:seen').pop().detail.items;
+    ok(seen() === false, 'reason: shell_folded_rows_read');
+    c.$('dfShWaits').childNodes[1].querySelector('button').click();
+    ok(c.shown() === 'dev' && c.open('prog') && seen() === true && c.$('dfProgRows').seen === 1, 'reason: shell_merge_not_led');
+    // 打開過的段重新整理還開著;站裡沒有東西時說一聲
+    const d = mk(store); d.say.waiting = []; d.say.at = 'draft'; d.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok(d.open('prog') && !d.open('wait') && d.shown() === 'draft', 'reason: shell_forgets_what_was_open');
+    ok(!d.$('dfP_draft').querySelector('.dfpane0').hidden && d.$('dfP_draft').querySelector('.dfpane0').textContent === W.empty, 'reason: shell_empty_station_unsaid');
+    d.$('dfDraft').hidden = false; d.changed(); ok(d.$('dfP_draft').querySelector('.dfpane0').hidden, 'reason: shell_says_empty_over_a_draft');
+    ok(!d.$('dfShNone').hidden && d.$('dfShMsg').hidden, 'reason: shell_nothing_waits_unsaid');
+    // 沒有 AI 在做:沒有東西在動
+    ok(!d.dots().some((x) => x.includes('live')), 'reason: shell_moves_with_nobody_at_work');
+    // 讀不到:寫讀不到,不寫沒有;站照 AIB 給的;整份讀不到就停在第一站
+    d.say = { at: 'team', working: 0, unreadable: 'merge' }; d.fire('dfw:open', { id: 'dfp_2' }); await tick();
+    ok(d.shown() === 'team' && !d.$('dfShMsg').hidden && d.$('dfShMsg').textContent === W.bad && d.$('dfShNone').hidden, 'reason: shell_unread_is_nothing');
+    d.say = null; d.fire('dfw:open', { id: 'dfp_3' }); await tick();
+    ok(d.shown() === 'talk' && !d.$('dfShMsg').hidden, 'reason: shell_unread_shows_no_station');
+    d.say = { at: 'done', working: 0, waiting: [], n: {}, total: 0 }; d.fire('dfw:did'); await d.run();
+    ok(d.shown() === 'done' && d.$('dfShMsg').hidden, 'reason: shell_never_reads_its_station');
+    // 讀的時候換了專案:晚回來的不算;藏起來不讀
+    let free; d.hold = new Promise((res) => { free = res; }); d.say = { at: 'dev', working: 0, waiting: [w('accept', 'i1')], n: { dev: 1 }, total: 1 };
+    d.fire('dfw:open', { id: 'dfp_4' }); d.fire('dfw:close'); free(); await tick();
+    ok(!d.$('dfStations').textContent.includes('等你 1'), 'reason: shell_draws_a_closed_project');
+    d.hold = null; d.document.hidden = true; const k = d.gets.length; d.fire('dfw:open', { id: 'dfp_5' }); await tick();
+    ok(d.gets.length === k, 'reason: shell_reads_hidden');
+  })());
+  ok(main.includes("if (PROG.shut) return drawProg();") && main.includes("if (ui.accept === it.id) box.appendChild(accBox(it));") && main.includes("if (ui.team === it.id) box.appendChild(teamBox(it));"), 'reason: shell_here_is_a_second_copy');
 }
 // 15k-2. FLOW 2.4 流程檔打不開要讓人看到(ws.js,做法 r3 §2;R2、R15、R22、R23):dev_flow_file 是 unreadable 才有頂上那一條,沒有關閉鈕;
 //        ok 或舊版沒有這一欄 ⇒ 沒有;四語同 GLOSSARY;事件來了、串流又接上才重讀版本,不輪詢

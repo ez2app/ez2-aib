@@ -214,11 +214,16 @@
     if (clear || !at.firstChild) { at.textContent = ''; at.appendChild(form('dfCuNew_', null)); }
     $('dfCuCreate').disabled = S.acting;
   }
+  // 等你點頭、正在裡面的在「開發」那一站(3.3.5),不在自己創造格子的框裡:換專案時自己清
+  function clear() {
+    $('dfCu').hidden = true;
+    for (const id of ['dfCuGuards', 'dfCuIn']) { $(id).textContent = ''; $(id + 'Head').hidden = true; }
+  }
   function draw() {
     const sec = $('dfCu'), body = $('dfCuBody'), props = $('dfCuProps'), guards = $('dfCuGuards'), ins = $('dfCuIn');
     sec.hidden = !S.id || !S.got;
     body.textContent = ''; props.textContent = ''; guards.textContent = ''; ins.textContent = '';
-    if (!S.got) return;
+    if (!S.got) return clear();
     drawNew(false);
     const cells = arr(S.got.cells);
     $('dfCuNone').hidden = cells.length > 0;
@@ -241,10 +246,10 @@
   // ── dev-flow.js 轉來的:打開、關上一個專案，串流的每一塊 ──
   document.addEventListener('dfw:open', (ev) => {
     S.id = String((ev.detail && ev.detail.id) || ''); S.got = null; S.pending = null; S.dry = null; S.editing = ''; S.stand = [];
-    say(''); $('dfCu').hidden = true;
+    say(''); clear();
     load();
   });
-  document.addEventListener('dfw:close', () => { S.id = ''; S.got = null; S.dry = null; S.editing = ''; S.stand = []; $('dfCu').hidden = true; });
+  document.addEventListener('dfw:close', () => { S.id = ''; S.got = null; S.dry = null; S.editing = ''; S.stand = []; clear(); });
   document.addEventListener('dfw:event', (ev) => {
     const blk = String(ev.detail || '');
     if (!S.id || !/^data:/m.test(blk)) return;

@@ -8,7 +8,8 @@ use crate::dev_flow_folder::Not;
 use crate::dev_flow_now::Project;
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::{
-    DraftRow, ResourceMark, WaitRow, MARK_ASKED, MARK_WAITING, WAIT_ROLLBACK, WAIT_USAGE_80,
+    DraftRow, NewSpan, ResourceMark, WaitRow, MARK_ASKED, MARK_WAITING, WAIT_ROLLBACK,
+    WAIT_USAGE_80,
 };
 use aib_store::StoreError;
 
@@ -195,7 +196,7 @@ fn what_has_a_row_of_its_own_is_listed_from_that_row() {
         assert!(h.db.put_wait(w).expect("wait").1);
     }
     let v = listed(&h, "dfp_1");
-    assert_eq!(v["n"], json!({ "dev": 1, "done": 1 }), "reason: station");
+    assert_eq!(v["n"], json!({ "dev": 2 }), "reason: station");
     assert_eq!(v["waiting"][0]["id"], "dfy_1", "reason: cannot_be_answered");
     let mark = |id: &str, state: &str| ResourceMark {
         id: id.to_owned(),
@@ -233,6 +234,37 @@ fn what_has_a_row_of_its_own_is_listed_from_that_row() {
     made.expect("draft");
     let v = listed(&h, "dfp_1");
     assert_eq!(v["n"]["draft"], 1, "reason: not_confirmed");
+    assert_eq!(v["at"], "draft");
+}
+
+// WTG8 where the page stops: the talk with nothing yet, the items made by hand, the work once a
+// step moved, 完成 at the end; how many work now
+#[test]
+fn a_project_is_opened_where_it_stands() {
+    let h = here();
+    let other = second_project(&h);
+    let at = |p: &str| listed(&h, p)["at"].clone();
+    assert_eq!(at(&other), "talk", "reason: nothing_yet");
+    ok(h.page(&add(&other, "Plum", "i2")));
+    assert_eq!(at(&other), "split", "reason: by_hand");
+    let item = h.item(&[A], &[B, C]);
+    assert_eq!(at("dfp_1"), "split");
+    assert_eq!(listed(&h, "dfp_1")["working"], 0);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    assert_eq!(listed(&h, "dfp_1")["at"], "dev", "reason: begun");
+    let work = NewSpan {
+        id: "s9".to_owned(),
+        run: format!("{}{item}", crate::dev_flow_api::RUN_PREFIX),
+        cell: "code".to_owned(),
+        who: format!("seat:{B}"),
+        kind: "work".to_owned(),
+        start_at: AT.to_owned(),
+        ended: None,
+    };
+    let before = listed(&h, "dfp_1")["working"].as_u64();
+    h.db.open_span(work).expect("span");
+    let now = listed(&h, "dfp_1")["working"].as_u64();
+    assert_eq!(now, before.map(|n| n + 1), "reason: nobody_at_work");
 }
 
 // WTG5 what cannot be read is said by its name and never 0; the other projects are listed as ever

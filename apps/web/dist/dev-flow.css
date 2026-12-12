@@ -137,9 +137,9 @@
 .dftabs[hidden],.dfsrows[hidden],.dfmini[hidden],.dfpop[hidden],.dfcard[hidden],.dfrows[hidden]{display:none}
 .dfsrows{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .dfsr{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:3px 4px;border-radius:6px;min-width:0}
-.dfsr.l2{padding-left:18px}
-.dfsr.l3{padding-left:32px}
-.dfsr.l4{padding-left:46px}
+.dfsr.lay2{padding-left:18px}
+.dfsr.lay3{padding-left:32px}
+.dfsr.lay4{padding-left:46px}
 .dfsr .k.dfsn{flex:1 1 8em;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:none;border:0;box-shadow:none;padding:2px 0;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 .dfsr .k.dfsn:focus-visible,.dfmini .k.dfdot:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 .dfsr .k.dftg{padding:0 6px;font-size:11px}
@@ -151,7 +151,7 @@
 .dfdot.waiting{background:var(--gold);border-color:var(--gold)}
 .dfmini{display:flex;flex-direction:column;align-items:center;gap:6px;width:40px}
 .dfmini .k.dfdot{width:12px;height:12px;padding:0;border-radius:50%;box-shadow:none;cursor:pointer}
-.dfmini .k.dfdot.l1{width:14px;height:14px}
+.dfmini .k.dfdot.lay1{width:14px;height:14px}
 .dfring{width:32px;height:32px;transform:rotate(-90deg)}
 .dfring circle{fill:none;stroke-width:4}
 .dfring .bg{stroke:var(--line2)}

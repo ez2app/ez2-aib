@@ -26,7 +26,7 @@ use crate::dev_flow_folder::Not;
 use crate::dev_flow_now::{Project, Why};
 use crate::dev_flow_rulebook::names_cell;
 use aib_store::flow::{FlowDb, ItemRow, ProjectRow, Role, Snapshot, TicketKind, TicketRow};
-use aib_store::flow::{ProposalRow, StepRow, MARK_ASKED, WAIT_ROLLBACK};
+use aib_store::flow::{ProposalRow, StepRow, MARK_ASKED};
 use aib_store::{Store, StoreError};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
@@ -43,11 +43,14 @@ const SUMMARY: &str = "summary";
 const WAITS: &str = "waits";
 const WORK: &str = "work";
 
-/// The page's stations a thing is done at (3.3.5 r1).
+/// The page's stations a thing is done at (3.3.5 r1), and one a project may stand at.
+const AT_TALK: &str = "talk";
 const AT_DRAFT: &str = "draft";
+const AT_SPLIT: &str = "split";
 const AT_TEAM: &str = "team";
 const AT_DEV: &str = crate::dev_flow_board::STATION_DEV;
-const AT_DONE: &str = crate::dev_flow_board::STATION_DONE;
+/// 流程規章: no station of the line, the button beside it.
+const AT_RULES: &str = "rules";
 
 /// One thing the person is to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,10 +190,9 @@ pub(crate) fn of_project(
         else {
             continue;
         };
-        let done = kind == WAIT_ROLLBACK;
         out.push(Waiting {
             kind,
-            station: if done { AT_DONE } else { AT_DEV },
+            station: AT_DEV,
             item: w.item,
             id: Some(w.id),
             since: Some(w.made_at),
@@ -216,7 +218,7 @@ pub(crate) fn of_project(
         if here {
             out.push(Waiting {
                 kind: CUSTOM,
-                station: AT_DEV,
+                station: AT_RULES,
                 item: None,
                 id: Some(q.id),
                 since: Some(q.at),
@@ -254,6 +256,24 @@ fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> 
         }
     }
     Ok(out)
+}
+
+/// The station the page stops at when a project not begun is opened (3.3.5 r1, r3a): the talk, its
+/// draft until it is confirmed, the breakdown until there is something to do, then the team.
+/// `items`: whether it has any. One made by hand with no draft is at its items.
+pub(crate) fn before_dev(
+    db: &FlowDb,
+    p: &ProjectRow,
+    items: bool,
+) -> aib_store::Result<&'static str> {
+    let last = db.drafts(&p.id)?.pop();
+    Ok(match last {
+        None if items => AT_SPLIT,
+        None => AT_TALK,
+        Some(d) if d.lock.is_none() => AT_DRAFT,
+        Some(_) if items => AT_TEAM,
+        Some(_) => AT_SPLIT,
+    })
 }
 
 /// [`Project::for_person`] of `p`.

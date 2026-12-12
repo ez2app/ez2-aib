@@ -91,7 +91,7 @@
     if (r.status === 202 && typeof r.body.ticket === 'string') return Object.assign(r, { key });
     S.pending = null;
     if (r.status === 409 && r.code === 'item_running') return r; // 正在做:出確認列,什麼都沒寫
-    if (r.ok) { say(''); if (done) done(r.body); load(); return r; }
+    if (r.ok) { say(''); if (done) done(r.body); load(); document.dispatchEvent(new CustomEvent('dfw:did')); return r; }
     const w = Object.prototype.hasOwnProperty.call(WHY, r.code) ? WHY[r.code] : r.status === 403 ? 'e_page' : 'e_act';
     say(W[w]);
     if (r.code === 'revision_mismatch' || r.code === 'how_to_test_changed') load();

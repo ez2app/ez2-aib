@@ -518,7 +518,7 @@
   // ── 專案裡的樹:手填小項目、任務、子任務與怎麼試(甲段其餘 §A,5.1.4)──
   let openId = '', openName = '', tree = null, drawnTree = null, treeBusy = false, treeAgain = false;
   // 畫面上開著的:展開「怎麼試」的那一項、正在寫「先不做」原因的那一項、「加在這下面」的那一項(空字串:沒有 / 最上層)
-  const ui = { lines: '', skip: '', under: '', team: '', accept: '', rules: '' };
+  const ui = { lines: '', skip: '', under: '', team: '', accept: '', rules: '', here: '' }; // here:從「等你」按「去看」打開的那一項(3.3.5)
   const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function btn(text, fn, cls) { const b = el('button', 'k' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; }
@@ -534,7 +534,7 @@
 
   function openProject(p) {
     openId = String(p.id || ''); openName = String(p.name || '');
-    ui.lines = ''; ui.skip = ''; ui.under = ''; ui.accept = ''; ui.rules = ''; if (!TEAM.running) ui.team = '';
+    ui.lines = ''; ui.skip = ''; ui.under = ''; ui.accept = ''; ui.rules = ''; ui.here = ''; if (!TEAM.running) ui.team = '';
     tree = null; drawnTree = null; treeSay('');
     PROG.got = {}; PROG.bad = {}; PROG.drawn = null;
     Object.assign(RB, { open: '', edit: null, preview: {}, previewBad: {}, undoTo: 0, adding: -1, shake: '' }); rbSay('');
@@ -565,6 +565,7 @@
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
       } else treeSay(W.e_tree_read);
+      if (r.ok) document.dispatchEvent(new CustomEvent('dfw:items')); // 名字讀到了、自己做完一件事:等你的清單(dev-flow-shell.js)跟著
     } finally {
       treeBusy = false;
       if (treeAgain) { treeAgain = false; loadTree(); }
@@ -654,6 +655,7 @@
 
   function itemRow(it, idx, count) {
     const li = el('li', 'dfit' + (it.skip_at ? ' skip' : ''));
+    li.setAttribute('data-item', it.id);
     const head = el('div', 'dfithead');
     if (layerWord(it)) head.appendChild(el('span', 'dflv', layerWord(it)));
     head.appendChild(el('span', 'dfnm', String(it.name || '')));
@@ -756,6 +758,39 @@
     if (!at) ui.under = '';
     $('dfAddHead').textContent = at ? fill(W.add_under, { name: String(at.name || '') }) : W.add_top;
     $('dfAddTop').hidden = !at;
+    drawHere();
+  }
+  // 3.3.5「等你」那一段按「去看」:那一項的驗收、組隊就在那裡打開;同一支 accBox、teamBox,不另寫一份
+  function drawHere() {
+    const box = $('dfHere'), it = items().find((i) => i.id === ui.here);
+    box.textContent = ''; box.hidden = !it;
+    if (!it) return;
+    const top = el('div', 'dfithead');
+    top.appendChild(el('span', 'dfnm', String(it.name || '')));
+    top.appendChild(btn(W.tr_fold, () => { ui.here = ''; ui.accept = ''; if (!TEAM.running) ui.team = ''; drawTree(); }));
+    box.appendChild(top);
+    if (ui.accept === it.id) box.appendChild(accBox(it));
+    if (ui.team === it.id) box.appendChild(teamBox(it));
+  }
+  function showHere(id, what) {
+    if (what === 'side') { // 同意新任務的鈕在左邊的樹,那個小項目的「加一個任務」裡
+      const byId = {};
+      for (const r of sideRows()) byId[r.id] = r;
+      for (let p = byId[id], n = 0; p && n < 6; p = byId[p.parent || ''], n++) SIDE.open[p.id] = true;
+      SIDE.fold = false; SIDE.tab = 'running'; ADD.at = id; ADD.note = '';
+      sideKeep(); drawSide();
+      const row = Array.from($('dfSideRows').children).find((x) => x.getAttribute('data-item') === id);
+      if (row) row.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const it = items().find((i) => i.id === id);
+    if (!it) return;
+    ui.here = id; ui.accept = ''; if (!TEAM.running) ui.team = '';
+    if (what === 'accept') { ui.accept = id; accOpen(it); } else if (!TEAM.running) ui.team = id;
+    drawTree();
+    document.dispatchEvent(new CustomEvent('dfw:at', { detail: { at: 'dev', fold: 'wait' } }));
+    $('dfHere').scrollIntoView({ block: 'nearest' });
+    const b = $('dfHere').querySelector('button'); if (b) b.focus({ preventScroll: true });
   }
 
   function addItem(ev) {
@@ -780,7 +815,7 @@
   const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back', 'dev_flow.lookback']; // aib-core flowrec::event;帶 project_id
   const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
   const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res', waiting_you: 'p_you' };
-  const PROG = { got: {}, bad: {}, more: {}, look: {}, roles: {}, drawn: null, draws: 0, busy: false, again: false, t: 0 };
+  const PROG = { got: {}, bad: {}, more: {}, look: {}, roles: {}, drawn: null, draws: 0, busy: false, again: false, t: 0, shut: false }; // shut:那一段收著或不在那一站(3.3.5 L5),不逐項讀
   // R23:格的內部代號不上畫面;認得的換成四語的字,不認得的(新版規章的格)說「其他步驟」
   const CELL_WORD = { claim: 'c_claim', code: 'c_code', review_other: 'c_review', lookback: 'c_lookback' };
   const cellWord = (c) => W[Object.prototype.hasOwnProperty.call(CELL_WORD, c) ? CELL_WORD[c] : 'c_other'];
@@ -789,10 +824,11 @@
   function dur(ms) { const m = Math.floor((Number(ms) || 0) / 60000); if (m < 1) return W.d_lt1; const h = Math.floor(m / 60); return h ? fill(W.d_hm, { h, m: m % 60 }) : fill(W.d_m, { m }); }
   function progRow(it, p, bad) {
     const li = el('li', 'dfrow dfpg');
+    li.setAttribute('data-item', it.id);
     li.appendChild(el('span', 'dfnm', String(it.name || '')));
     const extra = Array.isArray(it.task_rules) ? it.task_rules.length : 0; // 2.2.3 任務名旁「+N 條」
     if (extra) li.appendChild(el('span', 'dfst', fill(W.ta_plus, { n: extra })));
-    if (bad || !p) { li.appendChild(el('span', 'dfat', W.p_bad)); return li; }
+    if (bad || !p) { li.appendChild(el('span', 'dfat', bad ? W.p_bad : W.loading)); return li; }
     const k = Object.prototype.hasOwnProperty.call(PROG_STATE, p.state) ? PROG_STATE[p.state] : 'p_unknown';
     li.appendChild(el('span', 'dfst' + (p.state === 'waiting_callback' || p.state === 'waiting_you' ? ' bad' : ''), W[k]));
     if (p.resource && typeof p.resource === 'object') resRow(li, it, p.resource);
@@ -1062,6 +1098,7 @@
   }
   async function loadProg() {
     if (document.hidden || !openId) return; // 藏起來不讀不畫:回到前景那一下會讀
+    if (PROG.shut) return drawProg(); // 只有名字,打開那一段才逐項讀
     if (PROG.busy) { PROG.again = true; return; }
     PROG.busy = true;
     try {
@@ -2372,8 +2409,8 @@
     }
   }
   function sideRow(r, rows) {
-    const li = el('li', 'dfsr l' + (Number(r.level) || 1));
-    li.setAttribute('role', 'treeitem');
+    const li = el('li', 'dfsr lay' + (Number(r.level) || 1));
+    li.setAttribute('role', 'treeitem'); li.setAttribute('data-item', r.id);
     const has = rows.some((c) => c.parent === r.id && c.state === SIDE.tab);
     if (has) {
       const t = btn(SIDE.open[r.id] ? W.tr_close : W.tr_open, () => { SIDE.open[r.id] = !SIDE.open[r.id]; sideKeep(); drawSide(); }, 'dftg');
@@ -2425,7 +2462,7 @@
     m.appendChild(ring(SIDE.got && SIDE.got.progress));
     for (const r of rows) {
       if (r.state === 'cancelled') continue;
-      const d = btn('', () => openCard(r), 'dfdot ' + dotOf(r) + ' l' + (Number(r.level) || 1));
+      const d = btn('', () => openCard(r), 'dfdot ' + dotOf(r) + ' lay' + (Number(r.level) || 1));
       d.setAttribute('aria-label', String(r.name || '') + ' · ' + W[DOT_WORD[dotOf(r)]]);
       d.addEventListener('mouseenter', () => popShow(r, d));
       d.addEventListener('focus', () => popShow(r, d));
@@ -2742,5 +2779,12 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   load();
   pushLoop();
+  document.addEventListener('dfw:here', (ev) => { const d = ev.detail || {}; showHere(String(d.item || ''), String(d.what || '')); });
+  document.addEventListener('dfw:seen', (ev) => { // 外框:進度、卡在資源上那兩段現在看不看得到(都要逐項讀的那一份)
+    const was = PROG.shut;
+    PROG.shut = !(ev.detail && ev.detail.items === true);
+    if (was && !PROG.shut) loadProg();
+  });
+  window.dfName = (id) => { const it = items().find((i) => i.id === id); return it ? String(it.name || '') : ''; };
   window.dfCell = HELP.cell; // 格子的名字:dev-flow-folder.js 也用這一支
 })();

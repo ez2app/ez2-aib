@@ -260,10 +260,10 @@
   // ── dev-flow.js 轉來的:打開、關上一個專案,串流的每一塊 ──
   document.addEventListener('dfw:open', (ev) => {
     T.id = String((ev.detail && ev.detail.id) || ''); T.got = null; T.lit = ''; T.pending = null; T.wait = null;
-    say(''); $('dfTalk').hidden = !T.id;
+    say(''); $('dfTalk').hidden = !T.id; $('dfDraft').hidden = true; // 草稿自己一站(3.3.5)
     load();
   });
-  document.addEventListener('dfw:close', () => { T.id = ''; T.got = null; T.wait = null; $('dfTalk').hidden = true; });
+  document.addEventListener('dfw:close', () => { T.id = ''; T.got = null; T.wait = null; $('dfTalk').hidden = true; $('dfDraft').hidden = true; });
   document.addEventListener('dfw:event', (ev) => {
     const blk = String(ev.detail || '');
     if (!T.id || !/^data:/m.test(blk)) return;
