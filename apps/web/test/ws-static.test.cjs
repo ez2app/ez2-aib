@@ -375,6 +375,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
   const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
   vm.createContext(box); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', box);
   const L = box.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  { const at = js.indexOf('  function dur(ms)'), dx = { W: L['zh-TW'], fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)) };
+    vm.createContext(dx); vm.runInContext(js.slice(at, js.indexOf('\n', at)) + '\nthis.dur = dur;', dx);
+    const said = [59999, 60000, 3600000, 3660000].map((ms) => dx.dur(ms)).join('|');
+    ok(said === L['zh-TW'].d_lt1 + '|1 分鐘|1 小時|1 小時 1 分鐘', 'reason: devflow_time_says_0_minutes ' + said); }
   ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: devflow_words_not_in_four_languages');
   const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
   ok(!inner.length, 'reason: devflow_shows_internal_name ' + inner.join(' | '));
