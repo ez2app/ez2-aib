@@ -37,3 +37,18 @@ kp crates/aib-knife/src/runner.rs '        match lock.try_lock() {' '        mat
 kp crates/aib-knife/src/read_sh.rs '                _ => return Err("an escape in $'"'"'...'"'"' that is not read".into()),' \
   '                c => out.extend(c), // knife: an escape not known is guessed' \
   ansi_c_quotes_are_read_as_bash_reads_them
+# KP14-KP20 what bash does not run here is not read as a knife, and an `if` that is not read is flagged
+kp crates/aib-knife/src/read_sh.rs '                if holds {' '                if holds && false {' \
+  a_file_that_leaves_on_this_system_is_read_up_to_there
+kp crates/aib-knife/src/read_sh.rs '                branch = Some(!runs);' '                branch = Some(runs);' \
+  an_if_on_the_system_reads_the_branch_bash_runs
+kp crates/aib-knife/src/read_sh.rs '        || MISS_ENDS.iter().any(|m| t.starts_with(m))' '        || MISS_ENDS.iter().any(|m| t.starts_with(m)) || t.starts_with("if ")' \
+  an_if_that_is_not_read_is_flagged
+kp crates/aib-knife/src/read_sh.rs '            (Some(false), _) if !t.starts_with("if ") => continue,' '            (Some(false), _) => continue,' \
+  an_if_that_is_not_read_is_flagged
+kp crates/aib-knife/src/read_sh.rs '    for _ in 0..4 {' '    for _ in 0..1 {' \
+  a_wrapper_may_call_a_wrapper
+kp crates/aib-knife/src/runner.rs '        if total == 0 && self.left_here {' '        if total == 0 {' \
+  a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite
+kp crates/aib-knife/src/runner.rs '    if left_here && knives.is_empty() && pre_not_run == 0 {' '    if left_here && knives.is_empty() {' \
+  a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite

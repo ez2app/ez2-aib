@@ -39,12 +39,18 @@ pub struct Summary {
     pub survived: usize,
     pub not_fallen: usize,
     pub not_run: usize,
+    /// The file left on this system before its first knife (an [`ShItem::EndsHere`]), as bash
+    /// does: nothing ran and nothing is wrong. Said on a line of its own, never as BIT.
+    pub left_here: bool,
 }
 
 impl Summary {
     /// Exit code aligned with `outcome::exit_code`:
     /// 0 = all BIT and noop ran; 4 = all BIT and noop skipped; 1 = any red / not-run / empty.
     pub fn exit_code(&self, noop_ran: bool, total: usize) -> i32 {
+        if total == 0 && self.left_here {
+            return 0;
+        }
         if total == 0 || self.not_run > 0 || self.survived > 0 || self.not_fallen > 0 {
             return 1;
         }
@@ -719,6 +725,7 @@ pub fn run_sh_file(
     let items = parse_sh(&sh_text);
     let mut knives = Vec::new();
     let mut pre_not_run = 0usize;
+    let mut left_here = false;
     for item in items {
         match item {
             ShItem::Knife(k) => knives.push(k),
@@ -730,7 +737,18 @@ pub fn run_sh_file(
                 pre_not_run += 1;
                 println!("NOT-RUN line={line} reason=non_knife_action raw={raw}");
             }
+            ShItem::EndsHere { line, raw } => {
+                println!("ENDS-HERE line={line} raw={raw}");
+                left_here = true;
+            }
         }
+    }
+    if left_here && knives.is_empty() && pre_not_run == 0 {
+        println!("NO-KNIVES-HERE file={}", sh_path.display());
+        return Ok(Summary {
+            left_here,
+            ..Summary::default()
+        });
     }
     run_knives_with_workers(repo, src, knives, true, workers, pre_not_run)
 }
@@ -808,6 +826,23 @@ mod tests {
     /// In place: the note is there while the knife is in, the file is as it was afterwards, and a
     /// knife nothing notices is not a bite.
     #[cfg(unix)]
+    #[test]
+    fn a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite() {
+        // a system no test runs on, so the file leaves on every one of them
+        let leave = "if [ \"$(uname -s)\" != Plan9 ]; then echo \"SKIP\"; exit 0; fi\n";
+        let t = TempRoot::create("aib-knife-leave").unwrap();
+        for (sh, code, why) in [
+            (leave.to_owned(), 0, "left_at_once"),
+            (format!("cp a b\n{leave}"), 1, "a_line_not_read_before"),
+            ("set -eu\n".to_owned(), 1, "no_knife_and_no_leave"),
+        ] {
+            let f = t.path.join("k.sh");
+            fs::write(&f, sh).unwrap();
+            let sum = run_sh_file(&t.path, &f, &Source::InPlace, 1).unwrap();
+            assert_eq!((sum.bit, sum.exit_code(true, 0)), (0, code), "{why}");
+        }
+    }
+
     #[test]
     fn in_place_bites_survives_and_puts_the_file_back() {
         let t = TempRoot::create("aib-knife-test").unwrap();

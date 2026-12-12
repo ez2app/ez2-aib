@@ -47,6 +47,8 @@ pub fn verify_bash_parity(sh_path: &Path) -> Result<usize, String> {
             ShItem::NonKnifeAction { line, raw } => {
                 return Err(format!("read_sh non-knife action at line {line}: {raw}"));
             }
+            // bash leaves at the same line: the counts below say whether it did
+            ShItem::EndsHere { .. } => {}
         }
     }
 

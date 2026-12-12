@@ -24,6 +24,11 @@ pub enum ShItem {
         line: usize,
         raw: String,
     },
+    /// The file leaves here on this system (`uname -s`): what follows is not run by bash either.
+    EndsHere {
+        line: usize,
+        raw: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -233,6 +238,33 @@ const ROOT_CD: [&str; 2] = [
     r#"cd "$(git rev-parse --show-toplevel)" || exit 2"#,
 ];
 
+/// The line a page knife file ends with when one of its knives missed (36 files). Nothing to run.
+const MISS_ENDS: [&str; 2] = [
+    r#"if [ -n "$KNIFE_MISS" ]; then"#,
+    r#"[ -z "${KNIFE_MISS}" ]"#,
+];
+
+/// What `uname -s` says here.
+fn uname() -> &'static str {
+    match std::env::consts::OS {
+        "linux" => "Linux",
+        "macos" => "Darwin",
+        other => other,
+    }
+}
+
+/// `if [ "$(uname -s)" = X ]; then` read as (does it hold, what stands after `then`).
+fn os_if<'a>(t: &'a str, os: &str) -> Option<(bool, &'a str)> {
+    let rest = t.strip_prefix(r#"if [ "$(uname -s)" "#)?;
+    let (cond, then) = rest.split_once(" ]; then")?;
+    let holds = match cond.split_once(' ')? {
+        ("=", x) if !x.contains(' ') => x == os,
+        ("!=", x) if !x.contains(' ') => x != os,
+        _ => return None,
+    };
+    Some((holds, then.trim()))
+}
+
 fn is_benign_boilerplate(line: &str) -> bool {
     let t = line.trim();
     t.is_empty()
@@ -241,7 +273,7 @@ fn is_benign_boilerplate(line: &str) -> bool {
         || t.starts_with("set ")
         || t.starts_with("umask ")
         || t.starts_with("export ")
-        || t.starts_with("if ")
+        || MISS_ENDS.iter().any(|m| t.starts_with(m))
         || t == "fi"
         || t.starts_with("fi ")
         || t.starts_with("fi;")
@@ -303,14 +335,65 @@ fn parse_knife_py_tokens(tokens: &[String], name: String) -> Result<Knife, Strin
     })
 }
 
-/// Parse a `knives-*.sh` script into [`ShItem`]s.
+/// The words of one knife.py call: a wrapper's body with the call's arguments put in, again while
+/// the body itself calls a wrapper (knives-site-bind-args.sh: `a() { f "$1" file.rs "$2" "$3"; }`).
+fn expand(
+    wrappers: &BTreeMap<String, Wrapper>,
+    mut words: Vec<String>,
+) -> Result<Vec<String>, String> {
+    for _ in 0..4 {
+        let Some(w) = words.first().and_then(|f| wrappers.get(f)) else {
+            return Ok(words);
+        };
+        words = split_with(&w.body, Some(&words[1..]))?;
+    }
+    Err("wrappers call each other more than 4 deep".into())
+}
+
+/// Parse a `knives-*.sh` script into [`ShItem`]s, as bash would run it on this system.
 pub fn parse_sh(src: &str) -> Vec<ShItem> {
+    parse_sh_on(src, uname())
+}
+
+fn parse_sh_on(src: &str, os: &str) -> Vec<ShItem> {
     let mut items = Vec::new();
     let mut wrappers: BTreeMap<String, Wrapper> = BTreeMap::new();
     let mut knife_idx = 0usize;
+    // inside an `if` on uname: whether the lines now read are the ones bash runs
+    let mut branch: Option<bool> = None;
 
     for (lineno, line) in logical_lines(src) {
         let t = line.trim();
+        match (branch, t) {
+            (Some(_), "fi") => {
+                branch = None;
+                continue;
+            }
+            (Some(runs), "else") => {
+                branch = Some(!runs);
+                continue;
+            }
+            // an `if` inside is flagged below even where it is not run: its `fi` would end ours
+            (Some(false), _) if !t.starts_with("if ") => continue,
+            _ => {}
+        }
+        match os_if(t, os) {
+            Some((holds, "")) if branch.is_none() => {
+                branch = Some(holds);
+                continue;
+            }
+            Some((holds, then)) if then.starts_with("echo ") && then.ends_with("; exit 0; fi") => {
+                if holds {
+                    items.push(ShItem::EndsHere {
+                        line: lineno,
+                        raw: t.to_owned(),
+                    });
+                    return items;
+                }
+                continue;
+            }
+            _ => {}
+        }
         if is_benign_boilerplate(t) {
             continue;
         }
@@ -328,7 +411,10 @@ pub fn parse_sh(src: &str) -> Vec<ShItem> {
                 // each call are put in when it is called)
                 let marks: Vec<String> = (1..=9).map(|n| format!("${n}")).collect();
                 match split_with(inner, Some(&marks)) {
-                    Ok(tokens) if tokens.iter().any(|x| x == "scripts/knife.py") => {
+                    Ok(tokens)
+                        if tokens.iter().any(|x| x == "scripts/knife.py")
+                            || tokens.first().is_some_and(|f| wrappers.contains_key(f)) =>
+                    {
                         wrappers.insert(
                             fname.to_owned(),
                             Wrapper {
@@ -372,12 +458,10 @@ pub fn parse_sh(src: &str) -> Vec<ShItem> {
             continue;
         }
 
-        if let Some(w) = wrappers.get(&words[0]) {
+        if wrappers.contains_key(&words[0]) {
             knife_idx += 1;
             let name = format!("k{knife_idx:03}@L{lineno}");
-            match split_with(&w.body, Some(&words[1..]))
-                .and_then(|toks| parse_knife_py_tokens(&toks, name))
-            {
+            match expand(&wrappers, words).and_then(|toks| parse_knife_py_tokens(&toks, name)) {
                 Ok(k) => items.push(ShItem::Knife(k)),
                 Err(why) => items.push(ShItem::Unparseable {
                     line: lineno,
@@ -539,6 +623,103 @@ ez a.rs 'x' 'z' t ''
                 "other_cd {other}: {items:?}"
             );
         }
+    }
+
+    /// The test names of the knives read, and how many lines were flagged.
+    fn names_on(sh: &str, os: &str) -> (Vec<String>, usize) {
+        let items = parse_sh_on(sh, os);
+        let flagged = items.iter().filter(|i| {
+            matches!(
+                i,
+                ShItem::Unparseable { .. } | ShItem::NonKnifeAction { .. }
+            )
+        });
+        let flagged = flagged.count();
+        let names = items.iter().filter_map(|i| match i {
+            ShItem::Knife(k) => Some(k.expect_fail.clone()),
+            _ => None,
+        });
+        (names.collect(), flagged)
+    }
+
+    const K: &str = r#"k() { python3 -I scripts/knife.py a.rs "$1" "$2" --expect-fail "$3" -- cargo test "$3"; }"#;
+
+    #[test]
+    fn a_file_that_leaves_on_this_system_is_read_up_to_there() {
+        // knives-orphans-6770f.sh
+        let sh = format!(
+            "{K}\nk a b first\nif [ \"$(uname -s)\" != Linux ]; then echo \"SKIP: x\"; exit 0; fi\nk a b second\n"
+        );
+        let want = |n: &[&str]| (n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(), 0);
+        assert_eq!(
+            names_on(&sh, "Linux"),
+            want(&["first", "second"]),
+            "goes_on"
+        );
+        assert_eq!(names_on(&sh, "Darwin"), want(&["first"]), "leaves");
+        assert!(
+            matches!(
+                parse_sh_on(&sh, "Darwin").last(),
+                Some(ShItem::EndsHere { line: 3, .. })
+            ),
+            "says_where_it_left"
+        );
+    }
+
+    #[test]
+    fn an_if_on_the_system_reads_the_branch_bash_runs() {
+        // knives-any-file.sh AF4
+        let sh = format!(
+            "{K}\nif [ \"$(uname -s)\" = Darwin ]; then\n  k a b mac\nelse\n  k a b other\nfi\nk a b after\n"
+        );
+        let want = |n: &[&str]| (n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(), 0);
+        assert_eq!(
+            names_on(&sh, "Darwin"),
+            want(&["mac", "after"]),
+            "on_darwin"
+        );
+        assert_eq!(
+            names_on(&sh, "Linux"),
+            want(&["other", "after"]),
+            "on_linux"
+        );
+    }
+
+    #[test]
+    fn an_if_that_is_not_read_is_flagged() {
+        // knives-presence.sh, knives-09-wake.sh: what decides them is not in the file
+        for head in ["if ! no_se x; then", "if [ \"$e0\" -ne 1 ]; then"] {
+            let (_, flagged) = names_on(&format!("{K}\n{head}\n  k a b t\nfi\n"), "Linux");
+            assert_eq!(flagged, 1, "other_if {head}");
+        }
+        // one inside a branch, run or not, would take our `fi`
+        for os in ["Linux", "Darwin"] {
+            let sh = format!("{K}\nif [ \"$(uname -s)\" = Darwin ]; then\nif x; then\nfi\nfi\n");
+            assert_eq!(names_on(&sh, os).1, 1, "if_in_if {os}");
+        }
+        // the two ends of the page files are no such if
+        let ends = "if [ -n \"$KNIFE_MISS\" ]; then echo \"x: ${#KNIFE_MISS}\" >&2; exit 1; fi\n[ -z \"${KNIFE_MISS}\" ]\n[ -z \"${KNIFE_MISS}\" ] || { echo x; exit 1; }\n";
+        assert_eq!(names_on(ends, "Linux"), (Vec::new(), 0), "miss_ends");
+    }
+
+    #[test]
+    fn a_wrapper_may_call_a_wrapper() {
+        // knives-site-bind-args.sh
+        let sh = "f() { python3 -I scripts/knife.py \"src/$2\" \"$3\" \"$4\" --expect-fail \"$1\" -- cargo test \"$1\"; }\na() { f \"$1\" a.rs \"$2\" \"$3\"; }\na t \"x y\" '$1 y'\nl() { l \"$1\"; }\n";
+        let items = parse_sh_on(sh, "Linux");
+        let Some(ShItem::Knife(k)) = items.first() else {
+            panic!("nested wrapper: {items:?}");
+        };
+        assert_eq!(
+            (k.file.as_str(), k.new.as_str()),
+            ("src/a.rs", "$1 y"),
+            "nested_args"
+        );
+        // one that calls itself is not known when it is read: flagged, no endless loop
+        assert!(
+            matches!(items.last(), Some(ShItem::Unparseable { line: 4, .. })),
+            "self_call"
+        );
     }
 
     #[test]
