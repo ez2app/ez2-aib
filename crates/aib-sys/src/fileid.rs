@@ -212,7 +212,12 @@ pub fn rename_open(f: &std::fs::File, to: &Path) -> io::Result<()> {
     // SAFETY: the handle is `f`'s, open for the call; `words` is `len` readable bytes, aligned
     // to 8, laid out as a FILE_RENAME_INFO followed by its name, for FileRenameInfo.
     let ok = unsafe {
-        SetFileInformationByHandle(f.as_raw_handle(), FileRenameInfo, words.as_ptr().cast(), len)
+        SetFileInformationByHandle(
+            f.as_raw_handle(),
+            FileRenameInfo,
+            words.as_ptr().cast(),
+            len,
+        )
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());

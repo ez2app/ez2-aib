@@ -291,13 +291,16 @@ fn layout_json(l: &Layout) -> Value {
     })
 }
 
+/// Saved places: each cell's key, x and y.
+type Places = Vec<(String, i64, i64)>;
+
 /// The free places in force for a version (18992 r1 L2): the nearest saved row at or before
 /// it; `snap` or none: none (snapped places are worked out every time).
 fn saved_for(
     db: &FlowDb,
     graph_ref: &str,
     version: i64,
-) -> Result<Option<Vec<(String, i64, i64)>>, Refused> {
+) -> Result<Option<Places>, Refused> {
     let Some(row) = db.layout_for(graph_ref, version).map_err(read_failed)? else {
         return Ok(None);
     };
@@ -372,7 +375,10 @@ fn connect_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String
         ));
     };
     // a failure the steps do not follow lands nowhere (2.3.5 §3)
-    let kind = cells.iter().find(|c| c.key == from).map(|c| c.kind.as_str());
+    let kind = cells
+        .iter()
+        .find(|c| c.key == from)
+        .map(|c| c.kind.as_str());
     let closed = matches!(exit, ExitName::Fail) && !kind.is_some_and(rb::exit_joined);
     let no = rb::EXIT_NOT_JOINED;
     let rows: Vec<Value> = table

@@ -156,13 +156,7 @@ mod held {
         /// (`AlreadyExists`), never across disks (`CrossesDevices`). When it did not land right
         /// under this folder it is given its old name back and the move is refused; when even that
         /// fails the error says so (the caller keeps the record).
-        pub fn take(
-            &self,
-            f: &File,
-            from: &Held,
-            name: &OsStr,
-            to_name: &OsStr,
-        ) -> io::Result<()> {
+        pub fn take(&self, f: &File, from: &Held, name: &OsStr, to_name: &OsStr) -> io::Result<()> {
             fileid::rename_open(f, &self.path.join(to_name))?;
             let Err(why) = self.holds(f, to_name) else {
                 return Ok(());
@@ -199,7 +193,12 @@ mod tests {
         for (real, asked) in [("target", "Target"), ("字.txt", "字.TXT")] {
             assert!(same_name(&w(real), &w(asked)), "reason: refused {asked}");
         }
-        for (real, asked) in [(".git", "GIT~1"), ("target", "targe"), ("ä", "Ä"), ("a", "")] {
+        for (real, asked) in [
+            (".git", "GIT~1"),
+            ("target", "targe"),
+            ("ä", "Ä"),
+            ("a", ""),
+        ] {
             assert!(!same_name(&w(real), &w(asked)), "reason: taken {asked}");
         }
     }

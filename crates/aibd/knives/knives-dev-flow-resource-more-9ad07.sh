@@ -225,7 +225,7 @@ python3 -I - crates/aibd/src/dev_flow_queue.rs crates/aibd/src/dev_flow_clean.rs
 import subprocess, sys
 queue, clean, flow = sys.argv[1], sys.argv[2], sys.argv[3]
 marks = [(queue, "/// One cleaning at a time (a list is confirmed once)."),
-         (clean, "/// The Windows way has not run on a Windows machine."),
+         (clean, "/// The paths every running program shows; `None` when they could not be read."),
          (flow, "/// One row of `cleanups`: one entry of a list, deleted or left (`result`), and its size.")]
 origs = {}
 for f, old in marks:

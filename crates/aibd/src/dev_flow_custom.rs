@@ -2111,10 +2111,7 @@ mod tests {
         at_cell(&h);
         let g = gate_with(opened_db(&h), &h.store, WRITER, "site_push", TEST_PUSH, 0);
         assert_eq!(why(&g), "through");
-        assert!(
-            gate_answer(&g, "site_push").is_none(),
-            "reason: real_held"
-        );
+        assert!(gate_answer(&g, "site_push").is_none(), "reason: real_held");
     }
 
     // DDY-2 (FLOW 2.6.2 §2, r2 L1) a task whose run has no mode is refused, never read as real

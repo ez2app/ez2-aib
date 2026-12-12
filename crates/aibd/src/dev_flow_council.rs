@@ -1648,8 +1648,10 @@ fn answer_act(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     crate::dev_flow_queue::keep(&cx.db, key, json!({ "council": rows.council.id }))
 }
 
-/// An outside member's reply (the wiring of a measured brand's seat calls it): kept as it was
-/// written, given to the summarizer as data only (§3).
+/// An outside member's reply (the wiring of a measured brand's seat calls it; no brand is
+/// measured yet, so only the tests do): kept as it was written, given to the summarizer as data
+/// only (§3).
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn outside_answered(
     cx: &Cx<'_>,
     council: &str,
@@ -3181,6 +3183,8 @@ mod tests {
     }
 
     impl Outside for Out {
+        // a named exception (ADR 0005): the test's own bound on a second open that may never come
+        #[allow(clippy::disallowed_methods)]
         fn open(&self, o: &OutsideOpen<'_>) -> Result<(), &'static str> {
             let empty = std::fs::read_dir(o.dir)
                 .map(|d| d.count() == 0)
@@ -4200,8 +4204,7 @@ mod tests {
     // and a queued one goes alone (the source's order: a seat's pipe is not stood in for here)
     #[test]
     fn a_councils_note_is_written_alone_and_between_turns() {
-        const SAYS: &str =
-            ".write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));";
+        const SAYS: &str = ".write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));";
         let src = include_str!("seat_send.rs");
         let of = |from: &str| {
             let f = &src[src.find(from).expect("fn")..];
@@ -4224,10 +4227,7 @@ mod tests {
     #[test]
     fn a_kick_while_the_thread_ends_is_not_lost() {
         let (woke, running, mut seen) = (Mutex::new(3), Mutex::new(true), 2);
-        assert!(
-            !may_stop(&woke, &running, &mut seen),
-            "reason: kick_lost"
-        );
+        assert!(!may_stop(&woke, &running, &mut seen), "reason: kick_lost");
         assert!(*running.lock().expect("running"));
         assert!(may_stop(&woke, &running, &mut seen));
         assert!(!*running.lock().expect("running"));

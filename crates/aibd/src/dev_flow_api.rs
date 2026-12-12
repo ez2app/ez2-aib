@@ -8356,7 +8356,12 @@ mod tests {
             ok(read(&[("before", "2")]))["versions"][0]["version"],
             json!(1)
         );
-        for q in [("limit", "0"), ("limit", "51"), ("before", "1"), ("page", "1")] {
+        for q in [
+            ("limit", "0"),
+            ("limit", "51"),
+            ("before", "1"),
+            ("page", "1"),
+        ] {
             assert_eq!(code(&read(&[q])).0, StatusCode::BAD_REQUEST, "{q:?}");
         }
     }
@@ -8370,7 +8375,12 @@ mod tests {
         let before = h.cells();
         ok(h.page(&rb_edit(1, &code_changed(before.clone()), "k1")));
         let all = HashMap::new();
-        let v = ok(rulebook_changes_answer(true, Ok(h.db.clone()), GENERAL, &all));
+        let v = ok(rulebook_changes_answer(
+            true,
+            Ok(h.db.clone()),
+            GENERAL,
+            &all,
+        ));
         let versions = v["versions"].as_array().cloned().expect("versions");
         assert_eq!(versions.len(), 2, "reason: a_version_missing");
         let first = versions[0]["changes"].as_array().cloned().expect("changes");
@@ -9034,7 +9044,11 @@ mod tests {
         cells.insert(place(&cells, "hand_in") + 1, ro);
         let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
         ok(h.page(&confirmed(rb_edit(2, &cells, "e3"), &count)));
-        assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK), "precondition: held");
+        assert_eq!(
+            h.cell(&t[0]).as_deref(),
+            Some(LOOKBACK),
+            "precondition: held"
+        );
         let end = aib_store::flow::RollbackEndRow {
             id: "dfj_1:end".to_owned(),
             rollback: "dfj_1".to_owned(),

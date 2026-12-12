@@ -172,7 +172,9 @@ impl FormRefused {
             FormRefused::UnknownKey => {
                 "a key the ticket's form does not take; a field's kind is AIB's, never sent"
             }
-            FormRefused::Shape => "the body is the ticket's form as JSON (crates/aibd/docs/dev-flow-api.md)",
+            FormRefused::Shape => {
+                "the body is the ticket's form as JSON (crates/aibd/docs/dev-flow-api.md)"
+            }
             FormRefused::Blank(_) => "a field of the ticket is blank or longer than 4000",
             FormRefused::LinesShort(_) => "every line of how_to_test needs its own line",
             FormRefused::LineUnknown(_) => "a line names a number not in force, or one twice",

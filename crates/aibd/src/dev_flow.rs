@@ -649,7 +649,7 @@ pub fn reconcile(db: &FlowDb, store: &Store) -> aib_store::Result<Reconciled> {
 
 /// A refusal: `{code, message, request_id}` with its status.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Refused {
+pub struct Refused {
     pub(crate) status: StatusCode,
     pub(crate) code: &'static str,
     pub(crate) message: String,

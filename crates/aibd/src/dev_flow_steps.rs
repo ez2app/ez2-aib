@@ -813,8 +813,10 @@ impl Steps {
             let v = self
                 .db
                 .rulebook_version(&s.ruleset, Some(s.ruleset_version))?;
-            Ok(v.and_then(|v| aib_store::flow::cells_of_json(&v.cells_json))
-                .unwrap_or_default())
+            Ok(
+                v.and_then(|v| aib_store::flow::cells_of_json(&v.cells_json))
+                    .unwrap_or_default(),
+            )
         };
         let before = steps.len().checked_sub(2).and_then(|i| steps.get(i));
         let (now, was) = (cells(Some(last))?, cells(before)?);

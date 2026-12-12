@@ -1594,18 +1594,23 @@ pub fn delete_branch(copy: &Path, branch: &str, sha: &str) -> Result<(), FsWhy> 
 
 // ---- what aibd does: the hands, the listings, the list, the confirm, the sweep ----
 
+/// A seat's copy: none when it has none, the reason when it was not read.
+pub type CopyOf = dyn Fn(&str) -> Result<Option<PathBuf>, String> + Send + Sync;
+/// An event written: its aggregate, its type, its payload.
+pub type EventOf = dyn Fn(String, &str, Value) + Send + Sync;
+
 /// What this module reads and does besides the file: the copies (the main database's seats),
 /// the running programs, the author's repository, AIB's trash, the clock, the events.
 pub struct Hands {
     /// A seat's copy (its folder as aibd keeps it, checked as 3.4.4 checks it).
-    pub copy_of: Arc<dyn Fn(&str) -> Result<Option<PathBuf>, String> + Send + Sync>,
+    pub copy_of: Arc<CopyOf>,
     /// Every seat's copy.
     pub copies: Arc<dyn Fn() -> Result<Vec<PathBuf>, String> + Send + Sync>,
     pub procs: Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>,
     pub author: Arc<dyn Author>,
     pub trash: PathBuf,
     pub wall: Arc<dyn Fn() -> i64 + Send + Sync>,
-    pub event: Arc<dyn Fn(String, &str, Value) + Send + Sync>,
+    pub event: Arc<EventOf>,
 }
 
 static HANDS: OnceLock<Arc<Hands>> = OnceLock::new();
@@ -2194,9 +2199,7 @@ fn tracked_as(known: &Known, rel: &str) -> Option<&'static str> {
     if known.names.contains(rel) {
         return Some(WHY_TRACKED);
     }
-    let marks = |c: char| {
-        matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}' | '\u{1100}'..='\u{11ff}')
-    };
+    let marks = |c: char| matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}' | '\u{1100}'..='\u{11ff}');
     if rel.chars().any(marks) {
         return Some(WHY_CANNOT_CHECK);
     }
@@ -2962,7 +2965,10 @@ mod tests {
     // stream, a drive or a name Windows reads as another is outside
     #[test]
     fn a_windows_path_is_read_as_the_copys_own() {
-        assert_eq!(way_said(r"\\?\C:\w\t1\repo\a\b.txt"), "C:/w/t1/repo/a/b.txt");
+        assert_eq!(
+            way_said(r"\\?\C:\w\t1\repo\a\b.txt"),
+            "C:/w/t1/repo/a/b.txt"
+        );
         assert_eq!(way_said("a/b.txt"), "a/b.txt");
         #[cfg(windows)]
         {

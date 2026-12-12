@@ -1602,13 +1602,7 @@ pub fn left(db: &FlowDb) -> Vec<RollbackRow> {
 /// At start: each rollback of [`left`] is ended (its lock goes with it): `done` when it had been
 /// applied, else `interrupted` (see the module text). No other is touched. `after`: once all are
 /// ended ([`walk_backfills`]).
-pub fn start(
-    db: &FlowDb,
-    store: &Store,
-    hooks: &Path,
-    left: Vec<RollbackRow>,
-    after: &dyn Fn(),
-) {
+pub fn start(db: &FlowDb, store: &Store, hooks: &Path, left: Vec<RollbackRow>, after: &dyn Fn()) {
     for r in left {
         let writer = accepted_of(db, &r.item).ok().flatten().map(|(_, w)| w);
         let (snapshot, made) = writer
@@ -2083,7 +2077,7 @@ mod tests {
         };
         let made = r.run(&r.list(&b, &h), 1, &|| {}).made.expect("R");
         let undo = r.list(&c, &made);
-        assert_eq!(undo.commits, [made.clone()]);
+        assert_eq!(undo.commits, std::slice::from_ref(&made));
         let out = r.run(&undo, 2, &|| {});
         assert_eq!(out.halt, None, "reason: undo_failed");
         assert_eq!(r.git(&["rev-parse", "HEAD^"]).as_deref(), Ok(made.as_str()));
@@ -2906,9 +2900,7 @@ mod tests {
     #[test]
     fn the_index_says_the_mode_where_the_disk_does_not() {
         let sha = "a".repeat(40);
-        let out = format!(
-            "100755 {sha} 0\trun.sh\0120000 {sha} 0\tln\0100644 {sha} 0\ta b.txt\0"
-        );
+        let out = format!("100755 {sha} 0\trun.sh\0120000 {sha} 0\tln\0100644 {sha} 0\ta b.txt\0");
         let modes = index_modes(&out);
         assert_eq!(modes.get("run.sh"), Some(&"100755"), "reason: not_run");
         assert_eq!(modes.get("ln"), Some(&"120000"), "reason: link_lost");
