@@ -2041,12 +2041,14 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
     };
     let reads = SplitAct::of(&body) == Some(SplitAct::Read);
     let (data, personas) = (crate::registry::data_of(&st), st.personas.clone());
+    let policy = st.policy();
     let work = move |cx: &SplitCx<'_>| {
         let got = seat_answer(cx, &seat, &body, fresh);
         if !reads {
             return got;
         }
-        with_choices(got, || crate::dev_flow_team::choices_now(&data, &*personas))
+        let choices = || crate::dev_flow_team::choices_now(&data, &*personas, &policy);
+        with_choices(got, choices)
     };
     said(with_cx(&st, work).await)
 }

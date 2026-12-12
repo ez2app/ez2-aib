@@ -2096,6 +2096,12 @@ fn open_refused_early(provider: &str, mode: &str, in_preview: bool) -> Option<Re
     None
 }
 
+/// Whether a work seat of `provider` opens off another's folder or a registered repo: not codex
+/// yet (the two refusals `codex_work_own_folder` and AI Dev Flow's team ask this one).
+pub fn works_off_another(provider: &str) -> bool {
+    provider != "codex"
+}
+
 fn check_open(r: &RawOpen) -> Result<(), Refusal> {
     if let Some(refused) = open_refused_early(&r.provider, &r.mode, crate::preview::is_preview()) {
         return Err(refused);
@@ -2606,7 +2612,7 @@ pub async fn page_open(
     }
     // N-ws-codex-work (5d33a PREREAD-codexwork-1a40bef6 L1): refused before a tree is opened
     // (own_tree / repo register one in the person's .git/worktrees); check_open says it again
-    if req.provider == "codex"
+    if !works_off_another(&req.provider)
         && req.mode == "work"
         && (req.with_seat.is_some() || req.repo.is_some() || req.own_tree)
     {

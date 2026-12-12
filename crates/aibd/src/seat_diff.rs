@@ -803,7 +803,9 @@ mod tests {
     // said to
     #[test]
     fn what_is_drawn_as_nothing_and_what_runs_is_said() {
-        for c in ['\u{2062}', '\u{206a}', '\u{34f}', '\u{1160}', '\u{3164}', '\u{fffa}'] {
+        for c in [
+            '\u{2062}', '\u{206a}', '\u{34f}', '\u{1160}', '\u{3164}', '\u{fffa}',
+        ] {
             let got = seen(c.to_string().as_bytes());
             let want = format!("⟨U+{:04X}⟩", u32::from(c));
             assert_eq!(got, (want, 1), "reason: unseen_given");

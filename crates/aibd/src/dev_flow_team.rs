@@ -13,8 +13,9 @@
 //! - `dev_flow_team_restore {project, idem_key}` (the page): 還原 AI 的建議, a new version with
 //!   the AI's latest plan.
 //! - Each seat is checked (R29): a known brand; a writer's brand opens a seat that changes
-//!   files on this machine now ([`can_write`]: `pipe_modes` has `work`, counted live, never
-//!   `PIPE_PROVIDERS`; 18992 r1 M1), the reviewer's a read-only one ([`can_read`]); a model of
+//!   files on this machine now ([`no_write`]: `pipe_modes` has `work`, counted live, never
+//!   `PIPE_PROVIDERS`; 18992 r1 M1), the reviewer's one that works the flow ([`no_review`], 2.4.5 B
+//!   r12b E); a model of
 //!   the brand's list; a writer's role not 審查 nor 旁聽, the reviewer's 審查, 驗收 or one the
 //!   person added; a persona and a brain of the lists; each minor item of the tree now in one
 //!   seat only, and every minor item not put aside in one.
@@ -22,6 +23,7 @@
 //!   AI's latest, and the lists to choose from with why a brand cannot write here.
 
 use crate::api::AppState;
+use crate::config::SessionPolicy;
 use crate::dev_flow::{
     body_sha, gate, journal_new, name_ok, not_finished, opened, plugin_on, read_failed, Opened,
     Refused,
@@ -30,6 +32,7 @@ use crate::dev_flow_api::{
     bad, check_idem, id_ok, kept, kept_text, key_of, parse, refusal_of, replayed, said,
     with_request_id, wrote, Fresh, Said,
 };
+use crate::dev_flow_brand::{has_now, no_review, no_write, Has};
 use crate::dev_flow_summary::TreeNow;
 use aib_store::flow::{
     layers::Layers, FlowDb, FlowRefused, FlowTable, NewTeamPlan, ReqKey, SplitView, TeamPlanRow,
@@ -59,19 +62,12 @@ pub const ADD_NAME_MAX: usize = crate::registry::NAME_MAX;
 pub const ADD_WHAT_MAX: usize = crate::registry::WHAT_MAX;
 /// A seat naming what the person adds in this version: this and the add's name.
 pub const NEW_PREFIX: &str = "new:";
-/// Why a brand cannot be the writer here (the page: 這個品牌在這台只能開只讀席).
-pub const READ_ONLY_HERE: &str = "read_only_here";
-/// Why a brand cannot be the reviewer here.
+/// Why a brand reads nothing here (the summary's readers).
 pub const NO_READ_ONLY_HERE: &str = "no_read_only_here";
 /// The built-in roles a writer may not have (審查, 旁聽).
 pub const NOT_FOR_WRITER: [&str; 2] = ["reviewer", "observer"];
 /// The built-in roles the reviewer may have (審查, 驗收); a role the person added is fine too.
 pub const FOR_REVIEWER: [&str; 2] = ["reviewer", "verifier"];
-
-/// Whether a seat of `brand` that changes files opens on this machine now (18992 r1 M1).
-pub fn can_write(brand: &str) -> bool {
-    aib_seatopen::pipe_modes(brand).contains(&"work")
-}
 
 /// Whether a read-only seat of `brand` opens on this machine now.
 pub fn can_read(brand: &str) -> bool {
@@ -156,6 +152,18 @@ pub(crate) struct BrandList {
     pub(crate) id: String,
     pub(crate) models: Vec<String>,
     pub(crate) default: Option<String>,
+    /// What this machine has of it (r12b E).
+    pub(crate) has: Has,
+}
+
+impl BrandList {
+    fn no_write(&self) -> Option<&'static str> {
+        no_write(&self.id, self.has)
+    }
+
+    fn no_review(&self) -> Option<&'static str> {
+        no_review(&self.id, self.has)
+    }
 }
 
 /// What a seat may choose from, read when the act comes (aibd's lists, R33).
@@ -172,7 +180,11 @@ pub(crate) struct Lists {
 
 /// The lists now: the brands' models and defaults (`model_list`, `default_model`), the roles
 /// and brains of `registry.json` and the persona cards.
-fn lists_now(data: &std::path::Path, personas: &dyn crate::personas::PersonaSource) -> Lists {
+fn lists_now(
+    data: &std::path::Path,
+    personas: &dyn crate::personas::PersonaSource,
+    policy: &SessionPolicy,
+) -> Lists {
     let mut unread = false;
     let reg = crate::registry::load(data).unwrap_or_else(|e| {
         tracing::warn!(error = %e, "dev-flow: the team's lists not read");
@@ -191,6 +203,7 @@ fn lists_now(data: &std::path::Path, personas: &dyn crate::personas::PersonaSour
                 id: (*b).to_owned(),
                 models: rows.iter().filter_map(id_of).collect(),
                 default: rows.iter().find(|r| r["default"] == true).and_then(id_of),
+                has: has_now(b, policy),
             }
         })
         .collect();
@@ -252,7 +265,10 @@ pub(crate) fn choices_json(l: &Lists) -> Value {
         })
         .collect();
     let persona = |(id, name): &(String, String)| json!({ "id": id, "name": name });
-    let brand = |b: &BrandList| json!({ "id": b.id, "writer": can_write(&b.id), "reviewer": can_read(&b.id) });
+    let brand = |b: &BrandList| {
+        let (w, r) = (b.no_write().is_none(), b.no_review().is_none());
+        json!({ "id": b.id, "writer": w, "reviewer": r })
+    };
     json!({
         "roles": roles,
         "personas": l.personas.iter().map(persona).collect::<Vec<_>>(),
@@ -266,8 +282,9 @@ pub(crate) fn choices_json(l: &Lists) -> Value {
 pub(crate) fn choices_now(
     data: &std::path::Path,
     personas: &dyn crate::personas::PersonaSource,
+    policy: &SessionPolicy,
 ) -> Value {
-    choices_json(&lists_now(data, personas))
+    choices_json(&lists_now(data, personas, policy))
 }
 
 // ---- the bodies ----
@@ -415,25 +432,24 @@ impl Check<'_> {
         let Some(b) = self.lists.brands.iter().find(|b| b.id == brand) else {
             return Err(off("brand_unknown", "not a brand of AIB", name, brand));
         };
-        if writes && !can_write(brand) {
+        let (code, message, why) = if writes {
+            let msg = "a seat of this brand writes no task on this machine now";
+            ("brand_cannot_write", msg, b.no_write())
+        } else {
+            let msg = "a seat of this brand reviews no task on this machine now";
+            ("brand_cannot_review", msg, b.no_review())
+        };
+        if let Some(why) = why {
             return Err(Ok(with_request_id(
                 StatusCode::BAD_REQUEST,
                 json!({
-                    "code": "brand_cannot_write",
-                    "message": "this brand opens only read-only seats on this machine",
-                    "why": READ_ONLY_HERE,
+                    "code": code,
+                    "message": message,
+                    "why": why,
                     "seat": name,
                     "value": brand,
                 }),
             )));
-        }
-        if !writes && !can_read(brand) {
-            return Err(off(
-                "brand_cannot_read",
-                "this brand opens no read-only seat on this machine",
-                name,
-                brand,
-            ));
         }
         let model = match model.filter(|m| !m.is_empty()) {
             Some(m) if b.models.iter().any(|x| x == m) => Some(m.to_owned()),
@@ -784,14 +800,15 @@ fn read_answer(cx: &TeamCx<'_>, project: &str) -> Said {
         .brands
         .iter()
         .map(|b| {
-            let (w, r) = (can_write(&b.id), can_read(&b.id));
+            let (w, r) = (b.no_write(), b.no_review());
             json!({
                 "brand": b.id,
                 "models": b.models,
                 "default": b.default,
-                "write": w,
-                "read": r,
-                "why": if w { None } else { Some(READ_ONLY_HERE) },
+                "write": w.is_none(),
+                "why": w,
+                "review": r.is_none(),
+                "review_why": r,
             })
         })
         .collect();
@@ -859,8 +876,9 @@ fn fresh_now() -> Option<Fresh> {
 async fn with_cx(st: &AppState, f: impl FnOnce(&TeamCx<'_>) -> Said + Send + 'static) -> Said {
     let (store, msgs, personas) = (st.store.clone(), st.messages.clone(), st.personas.clone());
     let data = crate::registry::data_of(st);
+    let policy = st.policy();
     let got = tokio::task::spawn_blocking(move || {
-        let lists = lists_now(&data, &*personas);
+        let lists = lists_now(&data, &*personas, &policy);
         let cx = TeamCx {
             on: plugin_on(),
             opened: opened(),
@@ -921,6 +939,7 @@ pub async fn team(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dev_flow_brand::{NOT_HERE, READ_ONLY_HERE};
     use aib_core::flowrec::event::TEAM_PLANNED;
     use aib_store::flow::{
         DeferAct, DraftLock, DraftRow, NewBreakdown, NewProject, Put, Request, SplitItem, TalkRow,
@@ -1028,6 +1047,7 @@ mod tests {
             id: id.to_owned(),
             models: models.iter().map(|m| (*m).to_owned()).collect(),
             default: default.map(str::to_owned),
+            has: None,
         };
         Lists {
             brands: vec![
@@ -1267,13 +1287,8 @@ mod tests {
     // has work, counted live; grok is read-only here: 400 brand_cannot_write, why read_only_here
     #[test]
     fn a_writer_is_a_brand_that_writes_on_this_machine() {
-        for b in aib_seatopen::AIB2_BRANDS {
-            let live = aib_seatopen::pipe_modes(b).contains(&"work");
-            assert_eq!(can_write(b), live, "reason: write_not_live {b}");
-        }
-        assert!(!can_write("grok"), "reason: grok_writes");
-        let h = here();
-        let s = h.page(&edit(one("grok"), reviewer("grok"), "e1"));
+        let mut h = here();
+        let s = h.page(&edit(one("grok"), reviewer("claude"), "e1"));
         assert_eq!(
             code(&s),
             (StatusCode::BAD_REQUEST, "brand_cannot_write".to_owned())
@@ -1282,58 +1297,60 @@ mod tests {
             panic!("reason: no_answer");
         };
         assert_eq!(v["why"], READ_ONLY_HERE);
-        let good = h.page(&edit(one("claude"), reviewer("grok"), "e2"));
+        let good = h.page(&edit(one("claude"), reviewer("claude"), "e2"));
         assert_eq!(ok(good)["team"]["version"], 1);
-        let read = h.view();
-        let grok = read["brands"]
-            .as_array()
-            .expect("brands")
-            .iter()
-            .find(|b| b["brand"] == "grok")
-            .cloned()
-            .expect("grok");
+        let row = |v: &Value, id: &str| {
+            let all = v["brands"].as_array().expect("brands");
+            let one = all.iter().find(|b| b["brand"] == id);
+            one.cloned().expect("reason: brand_not_listed")
+        };
+        let grok = row(&h.view(), "grok");
         assert_eq!(grok["write"], false);
         assert_eq!(grok["why"], READ_ONLY_HERE);
+        // (r12b E) what this machine lacks is said of one that could, and it is not taken
+        h.lists.brands[0].has = Some(NOT_HERE);
+        let claude = row(&h.view(), "claude");
+        assert_eq!(claude["write"], false);
+        assert_eq!(claude["review"], false);
+        assert_eq!(claude["review_why"], "not_here");
+        let Ok((_, v)) = h.page(&edit(one("claude"), reviewer("claude"), "e3")) else {
+            panic!("reason: no_answer");
+        };
+        assert_eq!(v["why"], "not_here", "reason: taken_though_not_here");
     }
 
-    // DTM2 (18992 r1 M1, by platform) codex writes on macOS only
-    #[cfg(target_os = "macos")]
+    // DTM2 (r12a §0, by platform) a codex seat writes no task anywhere yet (no copy off another's
+    // folder), and reviews one where it opens a work seat (macOS)
     #[test]
-    fn codex_writes_on_macos() {
+    fn codex_reviews_where_it_works_and_writes_nowhere() {
         let h = here();
         let s = h.page(&edit(one("codex"), reviewer("claude"), "e1"));
-        assert_eq!(ok(s)["team"]["plan"]["seats"][0]["brand"], "codex");
-    }
-
-    // DTM2 (18992 r1 M1, by platform) codex writes on macOS only
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn codex_does_not_write_off_macos() {
-        let h = here();
-        let s = h.page(&edit(one("codex"), reviewer("claude"), "e1"));
-        assert_eq!(
-            code(&s),
-            (StatusCode::BAD_REQUEST, "brand_cannot_write".to_owned())
-        );
+        assert_eq!(code(&s).1, "brand_cannot_write");
+        let s = h.page(&edit(one("claude"), reviewer("codex"), "e2"));
+        if aib_seatopen::pipe_modes("codex").contains(&"work") {
+            assert_eq!(ok(s)["team"]["plan"]["reviewer"]["brand"], "codex");
+        } else {
+            assert_eq!(code(&s).1, "brand_cannot_review");
+        }
     }
 
     // DTM3 (r3 L2) a brand changed with no model gets its default; one that never said one is
     // null, not made up; a model not of the brand is 400
     #[test]
     fn a_new_brand_gets_its_default_model_or_null() {
-        let h = here();
-        let v = ok(h.page(&edit(one("claude"), reviewer("grok"), "e1")));
+        let mut h = here();
+        let v = ok(h.page(&edit(one("claude"), reviewer("claude"), "e1")));
         let plan = &v["team"]["plan"];
         assert_eq!(plan["seats"][0]["model"], "opus", "reason: not_the_default");
         assert_eq!(plan["seats"][0]["model_default"], true);
-        assert_eq!(
-            plan["reviewer"]["model"],
-            Value::Null,
-            "reason: model_made_up"
-        );
+        let said = h.lists.brands[0].default.take();
+        let v = ok(h.page(&edit(one("claude"), reviewer("claude"), "e1b")));
+        let model = &v["team"]["plan"]["reviewer"]["model"];
+        assert_eq!(model, &Value::Null, "reason: model_made_up");
+        h.lists.brands[0].default = said;
         let mut w = writer("寫一", "claude", &["s1", "s2"]);
         w["model"] = json!("gpt-5");
-        let s = h.page(&edit(json!([w]), reviewer("grok"), "e2"));
+        let s = h.page(&edit(json!([w]), reviewer("claude"), "e2"));
         assert_eq!(
             code(&s),
             (StatusCode::BAD_REQUEST, "model_unknown".to_owned())
@@ -1347,19 +1364,19 @@ mod tests {
         let h = here();
         let mut w = writer("寫一", "claude", &["s1", "s2"]);
         w["role"] = json!("reviewer");
-        let s = h.page(&edit(json!([w]), reviewer("grok"), "e1"));
+        let s = h.page(&edit(json!([w]), reviewer("claude"), "e1"));
         assert_eq!(
             code(&s),
             (StatusCode::BAD_REQUEST, "role_not_for_writer".to_owned())
         );
-        let mut r = reviewer("grok");
+        let mut r = reviewer("claude");
         r["role"] = json!("author");
         let s = h.page(&edit(one("claude"), r, "e2"));
         assert_eq!(
             code(&s),
             (StatusCode::BAD_REQUEST, "role_not_for_reviewer".to_owned())
         );
-        let mut r = reviewer("grok");
+        let mut r = reviewer("claude");
         r["role"] = json!("rol_1");
         ok(h.page(&edit(one("claude"), r, "e3")));
     }
@@ -1373,14 +1390,14 @@ mod tests {
             writer("寫一", "claude", &["s1"]),
             writer("寫二", "claude", &["s1", "s2"])
         ]);
-        let s = h.page(&edit(two, reviewer("grok"), "e1"));
+        let s = h.page(&edit(two, reviewer("claude"), "e1"));
         assert_eq!(
             code(&s),
             (StatusCode::BAD_REQUEST, "minor_twice".to_owned())
         );
         let s = h.page(&edit(
             json!([writer("寫一", "claude", &["s1"])]),
-            reviewer("grok"),
+            reviewer("claude"),
             "e2",
         ));
         assert_eq!(
@@ -1389,7 +1406,7 @@ mod tests {
         );
         let s = h.page(&edit(
             json!([writer("寫一", "claude", &["t1"])]),
-            reviewer("grok"),
+            reviewer("claude"),
             "e3",
         ));
         assert_eq!(
@@ -1399,7 +1416,7 @@ mod tests {
         h.defer("s2");
         ok(h.page(&edit(
             json!([writer("寫一", "claude", &["s1"])]),
-            reviewer("grok"),
+            reviewer("claude"),
             "e4",
         )));
     }
@@ -1409,7 +1426,7 @@ mod tests {
     #[test]
     fn the_breaker_proposes_and_the_person_restores() {
         let h = here();
-        let mut body = edit(one("claude"), reviewer("grok"), "p1");
+        let mut body = edit(one("claude"), reviewer("claude"), "p1");
         body["type"] = json!(TEAM_PROPOSE);
         assert_eq!(
             code(&h.page(&body)),
@@ -1425,13 +1442,13 @@ mod tests {
         assert_eq!(ai["team"]["from_ai"], true);
         let mut w = writer("寫一", "claude", &["s1", "s2"]);
         w["persona"] = json!("new:阿果");
-        let mut e = edit(json!([w]), reviewer("grok"), "e1");
+        let mut e = edit(json!([w]), reviewer("claude"), "e1");
         e["adds"] = json!({ "personas": [{ "name": "阿果", "what": "寫網頁的" }] });
         let mine = ok(h.page(&e));
         assert_eq!(mine["team"]["version"], 2);
         assert_eq!(mine["team"]["plan"]["adds"]["personas"][0]["name"], "阿果");
         assert_eq!(h.lists.personas.len(), 1, "reason: persona_made_before_go");
-        let mut no_add = edit(json!([w.clone()]), reviewer("grok"), "e2");
+        let mut no_add = edit(json!([w.clone()]), reviewer("claude"), "e2");
         no_add["seats"][0]["persona"] = json!("new:沒有");
         let s = h.page(&no_add);
         assert_eq!(

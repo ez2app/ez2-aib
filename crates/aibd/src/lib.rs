@@ -37,6 +37,7 @@ pub mod dev_flow;
 pub mod dev_flow_afterclean;
 pub mod dev_flow_api;
 pub mod dev_flow_board;
+mod dev_flow_brand;
 pub mod dev_flow_brings;
 pub mod dev_flow_card;
 pub mod dev_flow_clean;

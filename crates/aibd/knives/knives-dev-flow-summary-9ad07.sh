@@ -167,12 +167,25 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-summary.js \
    -- cargo test -p aibd --locked --lib dev_flow_summary::tests::
 
 # DTM1 (DTM1, 18992 r1 M1 knife) a writer's brand is read from the list of brands, not pipe_modes
-kt '    aib_seatopen::pipe_modes(brand).contains(&"work")' \
+kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_brand.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib "$4"; }
+kb '    aib_seatopen::pipe_modes(brand).contains(&mode)' \
    '    aib_seatopen::PIPE_PROVIDERS.contains(&brand)' \
-   a_writer_is_a_brand_that_writes_on_this_machine
+   a_writer_is_a_brand_that_writes_on_this_machine dev_flow_team::tests::
+# DTM1b (r12b E) a program not on this machine is taken as there
+kb '    if crate::workspace::brand_ready(brand, policy).is_err() {' \
+   '    if crate::workspace::brand_ready(brand, policy).is_err() && brand.is_empty() {' \
+   what_this_machine_has_of_a_brand_is_said dev_flow_brand::tests::
+# DTM1c (r12a §0) a brand that takes no copy writes
+kb '    if !crate::seats::works_off_another(brand) {' \
+   '    if !crate::seats::works_off_another(brand) && brand.is_empty() {' \
+   who_writes_and_who_reviews dev_flow_brand::tests::
+# DTM1d (r12a §0) a brand with safe seats only reviews
+kb '    (!works(brand)).then_some(READ_ONLY_HERE).or(has)' '    has' \
+   who_writes_and_who_reviews dev_flow_brand::tests::
 # DTM2 (DTM1) a read-only brand writes
-kt '        if writes && !can_write(brand) {' \
-   '        if false && writes && !can_write(brand) {' \
+kt '        if let Some(why) = why {' \
+   '        if let Some(why) = why.filter(|w| w.is_empty()) {' \
    a_writer_is_a_brand_that_writes_on_this_machine
 # DTM3 (DTM3, r3 L2) a brand with no model said gets one made up
 kt '            None => b.default.clone(),' \

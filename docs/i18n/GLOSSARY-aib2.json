@@ -812,6 +812,50 @@
       "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.t_no_review",
+      "zh-TW": "這個品牌在這台的 AI 還不能審",
+      "en": "An AI of this brand cannot review on this computer yet",
+      "ja": "このブランドの AI は、このコンピューターではまだレビューできません",
+      "ko": "이 브랜드의 AI는 이 컴퓨터에서 아직 검토할 수 없습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.t_no_copy",
+      "zh-TW": "這個品牌還不能從別位的資料夾分一份來寫",
+      "en": "This brand cannot yet write in a copy taken from another AI's folder",
+      "ja": "このブランドは、ほかの AI のフォルダーから分けたコピーではまだ書けません",
+      "ko": "이 브랜드는 아직 다른 AI의 폴더에서 나눈 사본에 쓸 수 없습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.t_not_here",
+      "zh-TW": "這台沒有裝",
+      "en": "Not installed on this computer",
+      "ja": "このコンピューターには入っていません",
+      "ko": "이 컴퓨터에 설치되어 있지 않음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.t_version",
+      "zh-TW": "這台裝的版本還不能用",
+      "en": "The version installed here cannot be used yet",
+      "ja": "入っているバージョンはまだ使えません",
+      "ko": "설치된 버전은 아직 쓸 수 없음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "組隊時品牌旁的原因(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
       "key": "ui.devflow.m_ref_moved",
       "zh-TW": "沒有合回:完成單留下的版本對不上了,要重交完成單再審",
       "en": "Not merged: the version kept with the done ticket no longer matches. It must be handed in again and reviewed",
