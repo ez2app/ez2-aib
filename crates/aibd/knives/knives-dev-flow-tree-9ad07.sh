@@ -67,8 +67,8 @@ kb '        TAB_WAITING => 0,' \
    '        TAB_WAITING => 9,' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT11 (§7) a kind with no code behind it is a key with 0
-kb '    v["waiting"] = json!({ "accept": accept, "agree": agree });' \
-   '    v["waiting"] = json!({ "accept": accept, "agree": agree, "resource": 0 });' \
+kb '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard });' \
+   '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard, "resource": 0 });' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT12 (§2) a proposal not estimated yet waits for the person's 同意
 kb '        .filter(|q| q.accepted.is_none() && q.estimated())' \

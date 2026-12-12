@@ -25,11 +25,13 @@
 //! The words of the built-in sentences are [`WORDS`] here, four languages each (R22), the same
 //! as `docs/i18n/GLOSSARY-aib2.json` has them (`tests::every_word_is_in_the_glossary_as_here`).
 
+use aib_store::flow::custom::{guarded_at, KIND_ASK, KIND_CUSTOM};
 use aib_store::flow::{
     BackfillRow, Cell, ItemRow, Line, Row8, Rule, RulebookRow, Scope, Snapshot, TicketRow,
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::HashMap;
 
 pub use aib_store::flow::{BUILTIN_GENERAL, RULEBOOK_GENERAL};
 
@@ -710,15 +712,39 @@ pub const EXIT_NOT_JOINED: Wrong = Wrong {
     message: "the flow does not follow this cell's written failure yet; only the default is taken",
 };
 
+/// Whether the person's own cell at `i` sits where the flow stops at it (2.4.4 §1): after 寫做法
+/// and before 寫程式, or after 交完成單 and before the first review of the small item there, 回頭看
+/// when there is none. Between 寫程式 and 交完成單 a done is past it at once; after that review
+/// the small item goes as one, and nothing says which task would work it.
+fn own_cell_fits(cells: &[Cell], i: usize) -> bool {
+    let at = |k: &str| cells.iter().position(|c| c.kind == k);
+    let (Some(plan), Some(code), Some(hand)) = (at("plan"), at("code"), at("hand_in")) else {
+        return false;
+    };
+    let ends = |c: &Cell| after_hand_in(&c.kind) || c.kind == "lookback";
+    let tail = cells.get(hand + 1..).unwrap_or_default();
+    let end = tail.iter().position(ends).map(|n| hand + 1 + n);
+    (plan < i && i < code) || (hand < i && end.is_some_and(|e| i < e))
+}
+
 /// What the step machine does not do yet is refused when it is sent, never kept and walked past
-/// (18992 2.3 M2, L1; R25): a kind it does not stop at, and a fixed cell's failure other than the
+/// (18992 2.3 M2, L1; R25): a kind it does not stop at, the person's own cell where it does not
+/// stop at one (2.4.4 §1), an 問你 that guards none, and a fixed cell's failure other than the
 /// default.
 pub fn joined(cells: &[Cell]) -> Result<(), Wrong> {
-    for c in cells {
-        if !KINDS.contains(&c.kind.as_str()) {
+    for (i, c) in cells.iter().enumerate() {
+        let own = c.kind == KIND_CUSTOM || guarded_at(cells, i).is_some();
+        if !own && !KINDS.contains(&c.kind.as_str()) {
             return Err(wrong(
                 "kind_not_joined",
                 "the flow does not stop at this kind of cell yet",
+            ));
+        }
+        if c.kind == KIND_CUSTOM && !own_cell_fits(cells, i) {
+            return Err(wrong(
+                "custom_place_not_joined",
+                "your own cell goes between the plan and the code, or between the hand-in and \
+                 the first review after it",
             ));
         }
         let usual = aib_core::graph::default_fail(&c.kind);
@@ -916,6 +942,12 @@ pub fn after_hand_in(kind: &str) -> bool {
     matches!(kind, "review_other" | "review_person")
 }
 
+/// Whether a kind is the person's own cell's or the 問你's before it (2.4.4): where a task stands
+/// in one, only its steps say whether it has handed in ([`handed`]).
+pub fn is_own(kind: &str) -> bool {
+    matches!(kind, KIND_CUSTOM | KIND_ASK)
+}
+
 /// The kinds a task sits in once it has handed in.
 pub const HANDED_KINDS: [&str; 5] = [
     "hand_in",
@@ -925,19 +957,68 @@ pub const HANDED_KINDS: [&str; 5] = [
     "lookback",
 ];
 
-/// One step of a unit, its cells as kinds, and whether a done ticket made it (a hand-in).
+/// One step of a task, its cells as kinds, and whether a done ticket made it (a hand-in).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Walk {
+    /// The task that took it.
+    pub item: String,
     pub from: String,
+    /// The key of the cell it left (2.4.4: a custom cell is one by its key, never by its kind).
+    pub from_key: String,
     pub to: String,
     pub hand_in: bool,
+    /// It sent the task back ([`mark_back`]).
+    pub back: bool,
 }
 
-/// A step that sends a task back: to 寫做法 from anything but 領任務, to 寫程式 from a cell after
-/// it (a review failing, a 不對).
-fn sent_back(w: &Walk) -> bool {
-    (w.to == "plan" && w.from != "claim")
-        || (w.to == "code" && !matches!(w.from.as_str(), "claim" | "plan" | "review_plan"))
+/// Whether a step from a `from` cell to a `to` cell (kinds) sends a task back, `handed` whether
+/// it had handed in: to 寫做法 from anything but 領任務, to 寫程式 from a cell after it (a review
+/// failing, a 不對). From a kind the flow does not name (the person's own cell, its 問你, a cell
+/// taken away since) to one of the two it is a send-back only once the task handed in: before,
+/// it goes forward (2.4.4 r2 M1).
+pub fn is_back(from: &str, to: &str, handed: bool) -> bool {
+    let named = KINDS.contains(&from);
+    match to {
+        "plan" | "code" if !named => handed,
+        "plan" => from != "claim",
+        "code" => !matches!(from, "claim" | "plan" | "review_plan"),
+        _ => false,
+    }
+}
+
+/// Each step's `back` filled in, oldest first, each task on its own: the one place it is said
+/// (2.4.4 r4, 18992 N1).
+pub fn mark_back(mut walks: Vec<Walk>) -> Vec<Walk> {
+    let mut in_hand: HashMap<String, bool> = HashMap::new();
+    for w in &mut walks {
+        let handed = in_hand.entry(w.item.clone()).or_insert(false);
+        w.back = is_back(&w.from, &w.to, *handed);
+        *handed = !w.back && (w.hand_in || *handed);
+    }
+    walks
+}
+
+/// `handed` (2.4.4 r2 M1, L1): whether the task of `mine` (one task's steps, oldest first, as
+/// [`walks_of`] gives them) has handed in since it was last sent back. Read from its own steps,
+/// never from where its cell sits: a later version may move that cell across 寫程式.
+pub fn handed(mine: &[Walk]) -> bool {
+    let next = |was: bool, w: &Walk| !w.back && (w.hand_in || was);
+    mine.iter().fold(false, next)
+}
+
+/// Whether the task of `mine` walked the custom cell `key` this round (2.4.4 r2 L4): a step left
+/// it, not back and not by a done filed in it, since the last send-back; `after` (it sits after
+/// 交完成單): since the last hand-in too.
+pub fn walked_cell(mine: &[Walk], key: &str, after: bool) -> bool {
+    let mut seen = false;
+    for w in mine {
+        if w.back || (w.hand_in && after) {
+            seen = false;
+        } else if w.from_key == key && !w.hand_in {
+            seen = true;
+        }
+    }
+    seen
 }
 
 /// `walked(unit, kind)` (r2 M1, r3 M1, 2.2 做法 §0: next cell and 補審 ask it): in the unit's
@@ -947,7 +1028,7 @@ fn sent_back(w: &Walk) -> bool {
 pub fn walked(steps: &[Walk], kind: &str) -> bool {
     let mut seen = false;
     for w in steps {
-        if sent_back(w) {
+        if w.back {
             seen = false;
             continue;
         }
@@ -1111,17 +1192,22 @@ pub fn kind_in(key: &str, cells: &[&[Cell]]) -> String {
         .map_or_else(|| key.to_owned(), |c| c.kind.clone())
 }
 
-/// The steps of `items`, oldest first, as kinds.
+/// The steps of `items`, oldest first, as kinds, each one's `back` filled in.
 pub fn walks_of(snap: &Snapshot, items: &[&str], cells: &[&[Cell]]) -> Vec<Walk> {
-    snap.moves
+    let walks = snap
+        .moves
         .iter()
         .filter(|m| items.contains(&m.item.as_str()))
         .map(|m| Walk {
+            item: m.item.clone(),
             from: kind_in(&m.from, cells),
+            from_key: m.from.clone(),
             to: kind_in(&m.to, cells),
             hand_in: m.ticket_kind.as_deref() == Some("done"),
+            back: false,
         })
-        .collect()
+        .collect();
+    mark_back(walks)
 }
 
 /// The verdict of a verdict ticket's body (`ok` / `not_ok`).
@@ -1239,8 +1325,13 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
             .unwrap_or_default();
         let all_cells: Vec<&[Cell]> = now.iter().flat_map(|t| [&t.new[..], &t.old[..]]).collect();
         let kind_at = |t: &TaskNow| t.at.as_deref().map(|k| kind_in(k, &all_cells));
-        let is_handed = |k: String| HANDED_KINDS.contains(&k.as_str());
-        let handed = now.iter().all(|t| kind_at(t).is_some_and(is_handed));
+        // 2.4.4 r2 L1: in the person's own cell or its 問你, the task's steps say it
+        let is_handed = |t: &TaskNow| match kind_at(t) {
+            Some(k) if is_own(&k) => handed(&walks_of(after, &[t.id.as_str()], &all_cells)),
+            Some(k) => HANDED_KINDS.contains(&k.as_str()),
+            None => false,
+        };
+        let all_in = now.iter().all(is_handed);
         let unit_walks = walks_of(after, &ids, &all_cells);
         let changed: Vec<&TaskNow> = now.iter().filter(|t| t.changed).collect();
         let front = changed.iter().copied().max_by_key(|t| {
@@ -1253,7 +1344,7 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
                     continue;
                 }
                 let someone_at = now.iter().any(|t| t.at.as_deref() == Some(c.key.as_str()));
-                if (after_hand_in(&c.kind) && !handed) || someone_at {
+                if (after_hand_in(&c.kind) && !all_in) || someone_at {
                     continue;
                 }
                 if !walked(&unit_walks, &c.kind) {
@@ -1352,13 +1443,8 @@ pub fn pending_backfills<'a>(snap: &'a Snapshot, minor: &str) -> Vec<&'a Backfil
                 };
                 let s = &snap.moves[i];
                 snap.moves[i + 1..].iter().any(|m| {
-                    m.item == s.item
-                        && m.from == s.to
-                        && !sent_back(&Walk {
-                            from: m.from.clone(),
-                            to: m.to.clone(),
-                            hand_in: false,
-                        })
+                    // the cell left is the review's: its kind, whatever its key
+                    m.item == s.item && m.from == s.to && !is_back(&b.cell, &m.to, true)
                 })
             })
     };
@@ -1594,11 +1680,16 @@ mod tests {
         }
     }
 
+    /// A step of the task `t`; its `back` as if it stood alone and the task had not handed in
+    /// (the built-in kinds do not ask).
     fn walk(from: &str, to: &str, hand_in: bool) -> Walk {
         Walk {
+            item: "t".to_owned(),
             from: from.to_owned(),
+            from_key: from.to_owned(),
             to: to.to_owned(),
             hand_in,
+            back: is_back(from, to, false),
         }
     }
 
@@ -1894,6 +1985,52 @@ mod tests {
         assert!(
             check(&wrong, &[]).is_err(),
             "reason: review_before_plan_taken"
+        );
+    }
+
+    // DFO14 (2.4.4 r2 M1 L1 L4) what a task's own steps say: out of an own cell to 寫程式 is back
+    // only once it handed in; walked cells are of this round, a back cell's since the last hand-in;
+    // one task's steps say nothing of another's
+    #[test]
+    fn an_own_cells_steps_are_read_by_the_task_and_the_round() {
+        let of = |item: &str, steps: &[(&str, &str, bool)]| -> Vec<Walk> {
+            steps
+                .iter()
+                .map(|(from, to, hand_in)| Walk {
+                    item: item.to_owned(),
+                    from_key: format!("{from}_key"),
+                    ..walk(from, to, *hand_in)
+                })
+                .collect()
+        };
+        let front = [("review_plan", "custom", false), ("custom", "code", false)];
+        let mine = mark_back(of("t", &front));
+        assert!(!mine[1].back, "reason: forward_read_as_back");
+        assert!(!handed(&mine) && walked_cell(&mine, "custom_key", false));
+        let mut steps = front.to_vec();
+        steps.push(("code", "custom", true));
+        let mine = mark_back(of("t", &steps));
+        assert!(handed(&mine), "reason: hand_in_not_read");
+        assert!(
+            !walked_cell(&mine, "custom_key", true) && walked_cell(&mine, "custom_key", false),
+            "reason: an_earlier_round_counted"
+        );
+        steps.push(("custom", "code", false));
+        let mine = mark_back(of("t", &steps));
+        assert!(
+            mine[3].back && !handed(&mine),
+            "reason: send_back_not_read"
+        );
+        assert!(!walked_cell(&mine, "custom_key", false));
+        // a done filed again inside the cell did not walk it
+        let again = mark_back(of("t", &[("code", "custom", true), ("custom", "ask", true)]));
+        assert!(!walked_cell(&again, "custom_key", true));
+        // another task's hand-in is not this one's
+        let mut both = of("u", &[("code", "custom", true)]);
+        both.extend(of("t", &front));
+        assert!(
+            !mark_back(both)[2].back,
+            "reason: anothers_hand_in_counted"
         );
     }
 }

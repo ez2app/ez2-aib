@@ -701,7 +701,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ],
     };
     const board = [
-      { id: 'dfp_1', name: 'Kiwi', tab: 'waiting', station_now: 'dev', done: 1, total: 3, ai: [{ seat: 'seat_a1', brand: 'codex' }], waiting: { accept: 1, agree: 0 }, waiting_total: 1, last_at: '2026-12-12T09:00:00.000Z' },
+      { id: 'dfp_1', name: 'Kiwi', tab: 'waiting', station_now: 'dev', done: 1, total: 3, ai: [{ seat: 'seat_a1', brand: 'codex' }], waiting: { accept: 1, agree: 0, guard: 2 }, waiting_total: 3, last_at: '2026-12-12T09:00:00.000Z' },
       { id: 'dfp_2', name: 'Plum', tab: 'running', station_now: 'draft', done: 0, total: 0, ai: [], waiting: { accept: 0, agree: 0 }, waiting_total: 0 },
       { id: 'dfp_3', name: 'Fig', tab: 'cancelled', station_now: 'draft', done: 0, total: 0, ai: [], waiting: { accept: 0, agree: 0 }, waiting_total: 0 },
     ];
@@ -785,7 +785,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       const bt = ids.dfBoardTabs.kids.map((t) => t.textContent);
       ok(sx.reads[0] === 'GET /api/v1/dev-flow/board' && bt[0] === fill3(W.b_waiting, 1) && bt[1] === fill3(W.b_running, 1) && bt[3] === fill3(W.b_cancelled, 1), 'reason: devflow_board_tabs ' + bt.join('|'));
       const brow = texts(ids.dfBoardRows);
-      ok(ids.dfBoardRows.kids.length === 1 && brow.includes('Kiwi') && brow.includes(fill3(W.b_accept, 1)) && brow.includes('Codex') && brow.includes('at 2026-12-12T09:00:00.000Z') && !brow.includes(W.p_res) && ids.dfRows.hidden === true, 'reason: devflow_board_waiting_row ' + brow);
+      ok(ids.dfBoardRows.kids.length === 1 && brow.includes('Kiwi') && brow.includes(fill3(W.b_accept, 1)) && brow.includes(fill3(W.b_guard, 2)) && brow.includes('Codex') && brow.includes('at 2026-12-12T09:00:00.000Z') && !brow.includes(W.p_res) && ids.dfRows.hidden === true, 'reason: devflow_board_waiting_row ' + brow);
       ids.dfBoardTabs.kids[3].on.click();
       ok(ids.dfBoardRows.kids.length === 1 && texts(ids.dfBoardRows).includes('Fig'), 'reason: devflow_board_cancelled_tab');
       const ev = (type) => 'id: 9\ndata: {"type":"' + type + '","payload":{"project_id":"dfp_2"}}';
@@ -908,6 +908,20 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       D('dfRbNew').value = ' Pear rules ';
       ry.rblCreate('rb_mine'); await tick();
       ok(ry.calls.length === 1 && ry.calls[0].type === 'dev_flow_rulebook_create' && ry.calls[0].name === 'Pear rules' && ry.calls[0].from === 'rb_mine', 'reason: devflow_copy_not_from ' + JSON.stringify(ry.calls));
+      // 2.4.4 自己的格子:清單多一組,名字當字;可以放哪裡寫在旁邊;加進去只送種類和它的代號,「問你」由 AIB 補;被拒說得出原因
+      const gen = ry.GET['/api/v1/dev-flow/rulebooks/builtin%3Ageneral'];
+      ry.GET['/api/v1/dev-flow/custom-cells'] = { cells: [{ id: 'cc_1', version: 2, body: { name: '<b>查 SSL</b>', todo: 'look at 443' } }] };
+      ry.RB.id = 'builtin:general'; ry.RB.adding = 4; await ry.loadRb();
+      const CE = D('dfCells'), sel = all(CE).find((x) => x.tag === 'select'), own = all(CE).find((x) => x.tag === 'option' && x.value === 'own:cc_1');
+      ok(sel && own && own.textContent === '<b>查 SSL</b>' && texts(CE).includes(W.gr_own_where) && all(CE).some((x) => x.tag === 'optgroup' && x.label === W.gr_own), 'reason: devflow_own_cells_not_listed ' + texts(CE));
+      ry.calls = []; ry.replies = [no(400, 'custom_place_not_joined')]; sel.value = 'own:cc_1';
+      all(CE).find((x) => x.tag === 'button' && x.textContent === W.rb_add_go).on(); await tick();
+      const sent = ry.calls[0] && ry.calls[0].cells[4];
+      ok(sent && sent.kind === 'custom' && sent.key === 'own_1' && JSON.stringify(sent.settings) === '{"cell":"cc_1"}' && ry.calls[0].cells.length === gen.cells.length + 1, 'reason: devflow_own_cell_sent_wrong ' + JSON.stringify(sent));
+      ok(D('dfRbMsg').textContent === W.gr_own_where, 'reason: devflow_own_cell_refused_without_why ' + D('dfRbMsg').textContent);
+      gen.cells.splice(4, 0, { key: 'own_1', kind: 'custom', fixed: false, todo: [], rules: [], settings: { cell: 'cc_1' } });
+      ry.RB.adding = -1; ry.RB.open = 'own_1'; await ry.loadRb();
+      ok(texts(CE).includes('<b>查 SSL</b>') && texts(CE).includes('look at 443') && !texts(CE).includes('cc_1') && !all(CE).some((x) => x.value === 'cc_1'), 'reason: devflow_own_cell_shown_by_its_id ' + texts(CE));
     })());
     }
   {
@@ -8885,7 +8899,7 @@ const shortcutChecks = (async () => {
   new vm.Script(js, { filename: 'dev-flow-custom.js' }); n++;
   ok(/<script src="dev-flow-custom\.js" defer><\/script>/.test(html) && html.includes('id="dfCu" hidden') && !/\sstyle=/.test(html), 'reason: custom_page_not_loaded');
   ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("box.appendChild(el('p', 'dfbody dfsaid', String(b.todo || '')));"), 'reason: custom_words_not_text');
-  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_PREFIX = 'dev_flow.custom_cell.';") && js.includes("if (blk.includes('\"type\":\"' + EV_PREFIX) || blk.includes('\"type\":\"' + EV_REFUSED + '\"') || blk.includes('\"type\":\"' + EV_STEP + '\"')) load();"), 'reason: custom_polls');
+  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_PREFIX = 'dev_flow.custom_cell.';") && js.includes("if (blk.includes('\"type\":\"' + EV_PREFIX) || blk.includes('\"type\":\"' + EV_REFUSED + '\"') || blk.includes('\"type\":\"' + EV_STEP + '\"') || blk.includes('\"type\":\"' + EV_REPORTED + '\"')) load();") && js.includes("const EV_REPORTED = 'dev_flow.cell.reported';") && read('crates/aib-core/src/flowrec.rs').includes('CELL_REPORTED: &str = "dev_flow.cell.reported";'), 'reason: custom_polls');
   ok(!/dev_flow_custom_cell_propose/.test(js), 'reason: custom_page_proposes_for_an_ai');
   ok(js.includes("{ type: 'dev_flow_custom_cell_create', from_proposal: p.id, proposal_sha256: String(p.sha256 || '') }"), 'reason: custom_proposal_taken_unseen');
   ok(js.includes("dry_run: true };") && js.includes("body: Object.assign({}, body, { dry_run: false })"), 'reason: custom_edit_without_dry_run');
@@ -8902,6 +8916,20 @@ const shortcutChecks = (async () => {
   ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(18)] === t[l])), 'reason: custom_glossary_differs');
   const rs = read('crates/aib-core/src/graph.rs');
   ok(['push', 'spend', 'outbound', 'host'].every((c) => rs.includes('"ui.devflow.custom.class_' + c + '"') && terms.some((t) => t.key === 'ui.devflow.custom.class_' + c)), 'reason: custom_class_keys_differ');
+  // 2.4.4 任務在自己的格子裡:AI 回報的話當字、標明是 AI 說的;「可以」的旁邊先說按了也還不能動手(afb95 N4)
+  {
+    const a = js.indexOf('  function guardBox(s) {'), b = js.indexOf('  function drawNew(');
+    ok(a > 0 && b > a, 'reason: custom_boxes_missing');
+    const nd = () => ({ kids: [], textContent: '', appendChild(k) { this.kids.push(k); return k; } });
+    const bx = { W: L['zh-TW'], S: { acting: false }, send: async () => null, say: () => {}, keyWord: () => 'W', actsOf: (x) => x.join(), arr: (v) => (Array.isArray(v) ? v : []),
+      fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), el: (t, c, x) => { const e = nd(); e.cls = c; if (x !== undefined) e.textContent = x; return e; }, btn: (x) => { const e = nd(); e.textContent = x; return e; } };
+    vm.createContext(bx); vm.runInContext(js.slice(a, b) + '\nthis.guardBox = guardBox; this.inBox = inBox;', bx);
+    const said = (n) => n.kids.map((k) => k.textContent), cell = { version: 2, body: { name: '查 SSL', todo: 't' } };
+    const at = said(bx.inBox({ item: { name: 'A' }, got: { in_cell: { cell, reports: [{ result: 'not_ok', said: '<i>no</i>' }, { result: 'ok', said: 'yes' }] } } }));
+    ok(at[0].includes('查 SSL') && at[1] === L['zh-TW'].rep_not_ok && at[2] === '<i>no</i>' && at[3] === L['zh-TW'].rep_ok && at[4] === 'yes', 'reason: custom_report_not_marked_as_an_ais ' + at.join('|'));
+    ok(said(bx.inBox({ item: { name: 'A' }, got: { in_cell: { cell, reports: [] } } }))[1] === L['zh-TW'].in_none, 'reason: custom_no_report_not_said');
+    ok(said(bx.guardBox({ item: { id: 'i', name: 'A' }, got: { at_guard: { step: 's', cell, class_keys: ['k'] } } })).includes(L['zh-TW'].yes_note) && html.includes('id="dfCuIn"') && js.includes("'dfCuInHead', 'in_head'"), 'reason: custom_yes_looks_like_a_permission');
+  }
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
 }
 // 15k-2. FLOW 2.4 流程檔打不開要讓人看到(ws.js,做法 r3 §2;R2、R15、R22、R23):dev_flow_file 是 unreadable 才有頂上那一條,沒有關閉鈕;

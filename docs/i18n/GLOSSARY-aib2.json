@@ -8884,6 +8884,149 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "FLOW 2.4 流程檔打不開時頂上那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/ws.js 同字(FLOW_FILE_W)"
+    },
+    {
+      "key": "ui.devflow.graph.own",
+      "zh-TW": "我的格子",
+      "en": "Your own cells",
+      "ja": "自分のマス",
+      "ko": "내 칸",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:流程規章的格子清單與原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.own_where",
+      "zh-TW": "自己的格子可以放在「寫做法」和「寫程式」之間，或「交完成單」之後、「審成果」或「你審」之前；兩種審查都沒有時，放在「回頭看」之前。",
+      "en": "Your own cell goes between \"Write the plan\" and \"Write the code\", or after \"Hand in the done report\" and before \"Review the result\" or \"Your review\"; with neither review, before \"Look back\".",
+      "ja": "自分のマスは「やり方を書く」と「コードを書く」の間、または「完了票を出す」の後で「成果のレビュー」か「あなたのレビュー」の前に置けます。どちらのレビューもないときは「振り返る」の前です。",
+      "ko": "직접 만든 칸은 \"방법 쓰기\"와 \"코드 쓰기\" 사이, 또는 \"완료표 내기\" 뒤에서 \"결과 검토\"나 \"당신의 검토\" 앞에 둘 수 있습니다. 두 검토가 모두 없으면 \"돌아보기\" 앞입니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:流程規章的格子清單與原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.own_todo",
+      "zh-TW": "要做什麼在「自己創造格子」那裡改。",
+      "en": "Change what it does under \"Your own cells\".",
+      "ja": "やることは「自分で作るマス」で変更します。",
+      "ko": "할 일은 \"직접 만드는 칸\"에서 바꿉니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:流程規章的格子清單與原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.e_own_review",
+      "zh-TW": "這一格設了「做完要審查」，現在還不能放進流程。請先關掉，再另外加一格審查。",
+      "en": "This cell asks for a review when done, which a flow cannot do yet. Turn that off and add a review cell after it.",
+      "ja": "このマスは「終わったらレビュー」がオンで、まだフローに置けません。オフにして、別にレビューのマスを追加してください。",
+      "ko": "이 칸은 \"끝나면 검토\"가 켜져 있어 아직 흐름에 둘 수 없습니다. 끄고 검토 칸을 따로 추가하세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:流程規章的格子清單與原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.e_own_ai",
+      "zh-TW": "這一格指定了要哪一個 AI 做，現在還不能放進流程。",
+      "en": "This cell names the AI that does it, which a flow cannot do yet.",
+      "ja": "このマスは担当の AI を指定しているため、まだフローに置けません。",
+      "ko": "이 칸은 맡을 AI를 지정해서 아직 흐름에 둘 수 없습니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:流程規章的格子清單與原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.e_own_gone",
+      "zh-TW": "找不到這個格子，請重新選一個。",
+      "en": "That cell is not there. Choose another.",
+      "ja": "そのマスが見つかりません。選び直してください。",
+      "ko": "그 칸을 찾을 수 없습니다. 다시 고르세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:流程規章的格子清單與原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.custom.in_head",
+      "zh-TW": "正在你自己的格子裡",
+      "en": "In your own cells",
+      "ja": "自分のマスで作業中",
+      "ko": "직접 만든 칸에서 작업 중",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:任務在自己的格子裡、按可以前的說明。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
+      "key": "ui.devflow.custom.in_line",
+      "zh-TW": "「{item}」在「{cell}」({ver})",
+      "en": "\"{item}\" is in \"{cell}\" ({ver})",
+      "ja": "「{item}」は「{cell}」にあります({ver})",
+      "ko": "\"{item}\"이(가) \"{cell}\"에 있습니다({ver})",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:任務在自己的格子裡、按可以前的說明。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
+      "key": "ui.devflow.custom.in_none",
+      "zh-TW": "AI 還沒有回報。",
+      "en": "The AI has not reported yet.",
+      "ja": "AI からの報告はまだありません。",
+      "ko": "AI가 아직 보고하지 않았습니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:任務在自己的格子裡、按可以前的說明。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
+      "key": "ui.devflow.custom.rep_ok",
+      "zh-TW": "AI 說這一格做好了:",
+      "en": "The AI says this cell is done:",
+      "ja": "AI はこのマスが終わったと言っています:",
+      "ko": "AI가 이 칸을 끝냈다고 합니다:",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:任務在自己的格子裡、按可以前的說明。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
+      "key": "ui.devflow.custom.rep_not_ok",
+      "zh-TW": "AI 說這一格沒做成:",
+      "en": "The AI says this cell did not work out:",
+      "ja": "AI はこのマスがうまくいかなかったと言っています:",
+      "ko": "AI가 이 칸을 해내지 못했다고 합니다:",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:任務在自己的格子裡、按可以前的說明。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
+      "key": "ui.devflow.custom.yes_note",
+      "zh-TW": "按了可以，AI 在這一版也還不能推上網站、花錢、對外送出或改主機；要用時會被擋下。",
+      "en": "Even after yes, in this version the AI still cannot push to a site, spend, send outside or change a host; it is stopped when it tries.",
+      "ja": "了承しても、この版では AI はサイトへの反映、支払い、外部への送信、ホストの変更ができません。使おうとすると止められます。",
+      "ko": "승낙해도 이번 버전에서는 AI가 사이트 반영, 결제, 외부 전송, 호스트 변경을 할 수 없습니다. 쓰려고 하면 막힙니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:任務在自己的格子裡、按可以前的說明。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
+      "key": "ui.devflow.b_guard",
+      "zh-TW": "等你說可以 {n} 件",
+      "en": "{n} waiting for your yes",
+      "ja": "あなたの了承待ち {n} 件",
+      "ko": "승낙 대기 {n}건",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:專案列表等你說可以的件數。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

@@ -31,20 +31,34 @@
 //!   for powers its cell is not let through (`host`, `site`: 409 `seat_has_undeclared_powers`,
 //!   R33), then the answer and the step into the cell are one write.
 //!
-//! Not here (gaps said in the hand-in): the step machine walking a custom cell's own work and
-//! the move after it (2.2's machine walks the fixed cells and the reviews, `RUN_KINDS`).
+//! - **In a rulebook** (2.4.4 做法 r4): the step machine stops at the cell and its 問你
+//!   (`dev_flow_steps`); the task's writer reads what to do there ([`CELL_READ`]) and reports it
+//!   done or not ([`CELL_REPORT`]), the two last acts a seat sends here. A report's words are the
+//!   seat's: kept, given to the page only, in no event, note or other seat's words (R32). A cell
+//!   that asks to be reviewed or names an AI is not joined yet ([`not_joined`]): refused when the
+//!   rulebook is edited, and again where the task stands in one changed since.
+//!
+//! Not here (gaps said in the hand-in): an 問你 that guards nothing; a cell after the small item's
+//! first review; a cell reviewed on its own or given to a named AI; trying a cell again by itself.
+//! Before any field of [`ALLOW`] is opened, a yes must be kept with the head it was given on and
+//! the gate must hold the writer's head now to it (afb95 2.4.4 r4 L2): a yes says the cell's
+//! version only, and work not committed is seen by no check here.
 
 use crate::api::AppState;
 use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed};
 use crate::dev_flow::{Opened, Refused};
 use crate::dev_flow_api::{bad, check_idem, kept, kept_text, key_of, parse, said, wrote, Said};
 use crate::dev_flow_rulebook as rb;
-use aib_core::flowrec::event::{CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, TOOL_REFUSED};
+use crate::dev_flow_steps::{Reporting, Steps, Stop};
+use aib_core::flowrec::event::{
+    CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, TOOL_REFUSED,
+};
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{
-    custom_id_of, guarded_at, refusal_id, text_setting, CustomEdit, CustomVersionRow, FromProposal,
-    GuardPass, GuardPassed, NewCustom, ProposalLimits, ProposalMarkRow, ProposalRow, RefusalRow,
-    KIND_ASK, KIND_CUSTOM, MINUTE_MS,
+    custom_id_of, guarded_at, refusal_id, text_setting, CellReportRow, CustomEdit,
+    CustomVersionRow, FromProposal, GuardPass, GuardPassed, NewCustom, ProposalLimits,
+    ProposalMarkRow, ProposalRow, RefusalRow, KIND_ASK, KIND_CUSTOM, MINUTE_MS, REPORT_NOT_OK,
+    REPORT_OK,
 };
 use aib_store::flow::dry::{flow_run, DryRecordRow, RunMode, DRY_ID_PREFIX};
 use aib_store::flow::{cells_of_json, rulebook_graph_ref, sha256_hex, Cell, FlowDb, FlowTable};
@@ -67,6 +81,10 @@ pub const PROPOSE: &str = "dev_flow_custom_cell_propose";
 pub const DECLINE: &str = "dev_flow_custom_proposal_decline";
 /// The page says yes on the 問你 before a custom cell.
 pub const GUARD_OK: &str = "dev_flow_custom_guard_ok";
+/// The task's writer reads what to do in the person's own cell it stands in (2.4.4 §2A).
+pub const CELL_READ: &str = "dev_flow_cell_read";
+/// The task's writer reports that cell done, or not (2.4.4 §3).
+pub const CELL_REPORT: &str = "dev_flow_cell_report";
 
 /// The longest name, in characters (the rulebooks' too).
 pub const NAME_MAX: usize = 40;
@@ -76,6 +94,12 @@ pub const TODO_MAX: usize = 2000;
 pub const NOTE_MAX: usize = 500;
 /// The longest brand or model named, in characters.
 pub const AI_MAX: usize = 60;
+/// The longest words of a report, in characters.
+pub const SAID_MAX: usize = 2000;
+/// A report's id is this and 16 hex digits; its event's aggregate id [`REPORT_AGG_PREFIX`] and
+/// the item.
+pub const REPORT_PREFIX: &str = "cr_";
+pub const REPORT_AGG_PREFIX: &str = "dev-flow:cell:";
 /// The most bytes of a proposal's body as sent (aeb5c r1 L3).
 pub const PROPOSAL_BYTES: usize = 8 * 1024;
 /// A seat's proposals the person has not handled, at most; and one a minute (aeb5c r1 L3).
@@ -210,6 +234,46 @@ pub fn actions_of(body_json: &str) -> Option<Vec<ActionClass>> {
     serde_json::from_str::<Body>(body_json)
         .ok()
         .map(|b| b.actions)
+}
+
+/// A kept body that does not read, or is not there (R25).
+pub const UNREAD: rb::Wrong = rb::Wrong {
+    code: "cannot_check",
+    message: "your own cell's words could not be read",
+};
+
+/// What a cell asks that the flow does not do yet (2.4.4 §1): to be reviewed on its own, or to
+/// be worked by a named AI. Taken and not done would be walking past it (R25).
+pub fn not_joined(body_json: &str) -> Option<rb::Wrong> {
+    let Ok(b) = serde_json::from_str::<Body>(body_json) else {
+        return Some(UNREAD);
+    };
+    if b.review {
+        return Some(rb::Wrong {
+            code: "custom_review_not_joined",
+            message: "a cell reviewed on its own is not followed yet: put a review cell after it",
+        });
+    }
+    if b.ai.brand.is_some() || b.ai.model.is_some() {
+        return Some(rb::Wrong {
+            code: "custom_ai_not_joined",
+            message: "a cell given to a named AI is not followed yet: the task's writer works it",
+        });
+    }
+    None
+}
+
+/// [`not_joined`] on every custom cell of an edit's cells, each one's latest version.
+pub(crate) fn bodies_joined(db: &FlowDb, cells: &[Cell]) -> Result<(), Refused> {
+    let latest = db.custom_latest().map_err(read_failed)?;
+    for c in cells.iter().filter(|c| c.kind == KIND_CUSTOM) {
+        let id = text_setting(c, CUSTOM_CELL);
+        let v = latest.iter().find(|v| Some(v.cell.as_str()) == id);
+        if let Some(w) = v.map_or(Some(UNREAD), |v| not_joined(&v.body_json)) {
+            return Err(bad(w.code, w.message));
+        }
+    }
+    Ok(())
 }
 
 /// The names a built-in cell answers to, as compared: each kind's and each tile's four words.
@@ -386,7 +450,7 @@ const LOCAL: ToolKind = ToolKind::Classless("between seats and the person on thi
 /// Every tool of `ctl.rs` (its list and its calls) and every act a host or site seat's token
 /// makes, by name, with its class or why it has none. A tool named nowhere here turns the scan
 /// test red (a mail or payment tool added later is classed before it ships).
-pub const TOOLS: [(&str, ToolKind); 35] = [
+pub const TOOLS: [(&str, ToolKind); 37] = [
     ("seat_list", READS),
     ("seat_send", LOCAL),
     ("seat_inbox", READS),
@@ -434,6 +498,11 @@ pub const TOOLS: [(&str, ToolKind); 35] = [
     (crate::site_seat::CACHE_FLUSH, ToolKind::Classed(OUT)),
     (crate::messages::INBOX, READS),
     (crate::messages::READ, READS),
+    (CELL_READ, READS),
+    (
+        CELL_REPORT,
+        ToolKind::Classless("writes what the task's writer says of its cell in the flow's file"),
+    ),
 ];
 
 /// A tool's or act's row of [`TOOLS`].
@@ -642,6 +711,12 @@ fn judge_classed(
         _ => false,
     };
     if !answered {
+        return Ok(no(Why::AskNotAnswered, Some(item), Some(key)));
+    }
+    // afb95 2.4.4 r4 L2: a done filed since the task went in is other work than the person said
+    // yes to (the step machine asks again; here too, whatever it did). The two stamps are aibd's
+    // own, of one shape
+    if db.latest_done(item)?.is_some_and(|d| d.at >= step.at) {
         return Ok(no(Why::AskNotAnswered, Some(item), Some(key)));
     }
     if let Some(c) = classes.iter().find(|c| !allow.lets(**c)) {
@@ -1317,10 +1392,12 @@ fn powers_first(
 }
 
 /// `dev_flow_custom_guard_ok` (the page's only, afb95 r3 L3): the seat checked for powers, then
-/// the yes and the step into the cell in one write; the step's event as every step's.
+/// the yes and the step into the cell in one write; the step's event as every step's, the wait's
+/// span ended and the writer told (2.4.4 §2A) by the step machine.
 pub(crate) fn guard_ok_answer(
     db: &FlowDb,
     store: &Store,
+    steps: Option<&Steps>,
     who: &str,
     body: &Value,
     now: &str,
@@ -1338,7 +1415,14 @@ pub(crate) fn guard_ok_answer(
     };
     crate::dev_flow_four::not_rolling_back(db, &b.item)?;
     powers_first(db, &b.item, &mode)?;
+    let planned = match steps {
+        Some(s) => s.guard_spans(&b.item).map_err(read_failed)?,
+        None => None,
+    };
+    let spans = planned.clone();
     let g = GuardPass {
+        close: spans.as_ref().map(|p| p.close.clone()).unwrap_or_default(),
+        open: spans.map(|p| p.open).unwrap_or_default(),
         item: b.item,
         guard_step: b.step,
         step_id: new_id("st_"),
@@ -1348,7 +1432,10 @@ pub(crate) fn guard_ok_answer(
     let done = |p: &GuardPassed| kept_text(StatusCode::OK, &passed_json(p));
     let w = db.guard_pass(g, key, kept, done).map_err(read_failed)?;
     if let aib_store::flow::Wrote::New(p) = &w {
-        journal_new(db, store, FlowTable::Steps, &p.step.id);
+        match steps {
+            Some(s) => s.guard_passed(&p.step, planned),
+            None => journal_new(db, store, FlowTable::Steps, &p.step.id),
+        }
     }
     wrote(w, |p| passed_json(&p))
 }
@@ -1361,18 +1448,28 @@ pub fn is_page_act(body: &Value) -> bool {
     )
 }
 
-/// Whether `body` is the seat's act here ([`PROPOSE`]).
+/// Whether `body` is one of a seat's acts here.
 pub fn is_seat_act(body: &Value) -> bool {
-    body.get("type").and_then(Value::as_str) == Some(PROPOSE)
+    matches!(
+        body.get("type").and_then(Value::as_str),
+        Some(PROPOSE | CELL_READ | CELL_REPORT)
+    )
 }
 
 /// The page's act, blocking.
-fn page_answer(db: &FlowDb, store: &Store, who: &str, body: &Value, now: &str) -> Said {
+fn page_answer(
+    db: &FlowDb,
+    store: &Store,
+    steps: Option<&Steps>,
+    who: &str,
+    body: &Value,
+    now: &str,
+) -> Said {
     match body.get("type").and_then(Value::as_str) {
         Some(CREATE) => create_answer(db, store, who, body, now),
         Some(EDIT) => edit_answer(db, store, who, body, now),
         Some(DECLINE) => decline_answer(db, store, who, body, now),
-        Some(GUARD_OK) => guard_ok_answer(db, store, who, body, now),
+        Some(GUARD_OK) => guard_ok_answer(db, store, steps, who, body, now),
         Some(_) | None => Err(bad("invalid_request", "not an act of custom cells")),
     }
 }
@@ -1390,7 +1487,9 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     let store = st.store.clone();
     let got = tokio::task::spawn_blocking(move || {
         let db = gate(plugin_on(), opened())?;
-        page_answer(&db, &store, &key, &body, &crate::sessions::now_rfc3339())
+        let steps = crate::dev_flow_steps::steps();
+        let now = crate::sessions::now_rfc3339();
+        page_answer(&db, &store, steps.as_deref(), &key, &body, &now)
     })
     .await;
     said(got.unwrap_or_else(|_| Err(not_finished())))
@@ -1495,13 +1594,177 @@ pub(crate) fn propose_answer(
     wrote(w, |p| json!({ "proposal": proposal_json(&p) }))
 }
 
-/// A seat token's [`PROPOSE`] (the seat is the token's, never the body's).
+// ---- 2.4.4: the writer in the cell (做法 r4 §2A, §3) ----
+
+const READ_TAKES: &str = "type, item";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadIn {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+}
+
+/// The step machine's answer as this part's.
+fn stopped(s: Stop) -> Said {
+    match s {
+        Stop::Flow(r) => {
+            let (status, v) = crate::dev_flow_api::refusal_of(&r);
+            Ok(crate::dev_flow_api::with_request_id(status, v))
+        }
+        Stop::Answer(status, v) => Ok(crate::dev_flow_api::with_request_id(status, v)),
+        Stop::Failed(r) => Err(r),
+    }
+}
+
+fn no_steps() -> Refused {
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "dev_flow_unavailable",
+        "the step machine is not running; nothing was done (see the log)",
+    )
+}
+
+/// `dev_flow_cell_read` (a seat's, the task's writer's only): what the step gave it to do in the
+/// person's own cell the task stands in. The words are the person's, kept with the step.
+pub(crate) fn read_answer(db: &FlowDb, steps: Option<&Steps>, seat: &str, body: &Value) -> Said {
+    let b: ReadIn = parse(body, READ_TAKES)?;
+    if !crate::dev_flow_api::id_ok(&b.item) {
+        return Err(bad("invalid_request", "item is an id"));
+    }
+    let steps = steps.ok_or_else(no_steps)?;
+    let snap = db.snapshot().map_err(read_failed)?;
+    let o = match steps.own_cell(&snap, &b.item, seat) {
+        Ok(o) => o,
+        Err(s) => return stopped(s),
+    };
+    let step = db
+        .step(&o.step)
+        .map_err(read_failed)?
+        .ok_or_else(not_finished)?;
+    Ok((
+        StatusCode::OK,
+        json!({
+            "item": b.item,
+            "step": step.id,
+            "cell_key": step.to_cell,
+            "version": o.version,
+            "prompt": step.prompt,
+        }),
+    ))
+}
+
+const REPORT_TAKES: &str = "type, item, step, result, said, idem_key";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportIn {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    step: String,
+    result: String,
+    said: String,
+    idem_key: String,
+}
+
+/// `dev_flow.cell.reported`: the item, the step and the result; never what was said (R32).
+fn tell_reported(store: &Store, r: &CellReportRow) {
+    tell(
+        store,
+        format!("{REPORT_AGG_PREFIX}{}", r.id),
+        format!("{REPORT_AGG_PREFIX}{}", r.item),
+        CELL_REPORTED,
+        &r.at,
+        json!({ "item": r.item, "step": r.step, "result": r.result }),
+    );
+}
+
+/// `dev_flow_cell_report` (a seat's, the task's writer's only): `ok` and the task goes on, or
+/// `not_ok` and it stays ([`Steps::cell_report`]). A key answered before is that answer, before
+/// the task is looked at (afb95 2.4.4 r4 N2).
+pub(crate) fn report_answer(
+    db: &FlowDb,
+    store: &Store,
+    steps: Option<&Steps>,
+    seat: &str,
+    body: &Value,
+    now: &str,
+) -> Said {
+    let b: ReportIn = parse(body, REPORT_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !crate::dev_flow_api::id_ok(&b.item) || b.step.is_empty() || b.step.len() > 200 {
+        return Err(bad("invalid_request", "item is an id, step a step's id"));
+    }
+    if ![REPORT_OK, REPORT_NOT_OK].contains(&b.result.as_str()) {
+        return Err(bad("result", "result is ok or not_ok"));
+    }
+    if !words_ok(&b.said, SAID_MAX, false) {
+        return Err(bad(
+            "said",
+            "said is 1-2000 characters, no control or direction character",
+        ));
+    }
+    let who = format!("seat:{seat}");
+    let key = key_of(&who, b.idem_key, body_sha(body), now);
+    if let Some((sha, first)) = db.request(&who, &key.req_key).map_err(read_failed)? {
+        if sha != key.body_sha {
+            return Err(crate::dev_flow_api::idem_conflict());
+        }
+        return crate::dev_flow_api::replayed(&first);
+    }
+    let steps = steps.ok_or_else(no_steps)?;
+    let item = crate::dev_flow_api::item_of(db, &b.item)?;
+    let id = new_id(REPORT_PREFIX);
+    let r = Reporting {
+        item: &item,
+        step: &b.step,
+        seat,
+        result: &b.result,
+        said: &b.said,
+        id: &id,
+        now,
+    };
+    let (write, after) = match steps.cell_report(&r) {
+        Ok(x) => x,
+        Err(s) => return stopped(s),
+    };
+    let to = write.step.as_ref().map(|s| s.step.to_cell.clone());
+    let answer = move |r: &CellReportRow| {
+        json!({
+            "report": { "id": r.id, "item": r.item, "step": r.step, "result": r.result, "at": r.at },
+            "moved_to": to,
+        })
+    };
+    let done = answer.clone();
+    let keep_answer = move |r: &CellReportRow| kept_text(StatusCode::OK, &done(r));
+    let w = db
+        .cell_report(write, key, kept, keep_answer)
+        .map_err(read_failed)?;
+    if let aib_store::flow::Wrote::New(row) = &w {
+        tell_reported(store, row);
+        steps.filed(after);
+        // a task held for space is looked at again, as after a ticket (甲段其餘 §C)
+        crate::dev_flow_resource::ticket_filed(&row.item);
+    }
+    wrote(w, |row| answer(&row))
+}
+
+/// A seat token's act here (the seat is the token's, never the body's).
 pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
     let store = st.store.clone();
     let got = tokio::task::spawn_blocking(move || {
         let db = gate(plugin_on(), opened())?;
         let now = (crate::sessions::now_rfc3339(), now_ms());
-        propose_answer(&db, &store, &seat, &body, (&now.0, now.1))
+        let steps = crate::dev_flow_steps::steps();
+        match body.get("type").and_then(Value::as_str) {
+            Some(CELL_READ) => read_answer(&db, steps.as_deref(), &seat, &body),
+            Some(CELL_REPORT) => {
+                report_answer(&db, &store, steps.as_deref(), &seat, &body, &now.0)
+            }
+            Some(_) | None => propose_answer(&db, &store, &seat, &body, (&now.0, now.1)),
+        }
     })
     .await;
     said(got.unwrap_or_else(|_| Err(not_finished())))
@@ -1549,9 +1812,30 @@ fn cell_answer(db: &FlowDb, id: &str) -> Said {
     ))
 }
 
+/// The person's own cell a task stands in, for the page (2.4.4 §5): the version it entered at,
+/// its name, and what its writer reported there (an AI's words: the page marks them so).
+fn in_cell(db: &FlowDb, s: &aib_store::flow::StepRow) -> aib_store::Result<Value> {
+    let Some((cell, version)) = db.step_custom(&s.id)? else {
+        return Ok(Value::Null);
+    };
+    let v = db.custom_version(&cell, Some(version))?;
+    let reports: Vec<Value> = db
+        .cell_reports(&s.id)?
+        .iter()
+        .map(|r| json!({ "result": r.result, "said": r.said, "at": r.at }))
+        .collect();
+    Ok(json!({
+        "step": s.id,
+        "cell_key": s.to_cell,
+        "cell": v.as_ref().map(version_json),
+        "reports": reports,
+    }))
+}
+
 /// A task's standing here: the 問你 it waits at (the cell, its latest version and classes,
-/// what the person says yes to) and how many times its seats' tools were refused (the sum).
-fn item_answer(db: &FlowDb, item: &str) -> Said {
+/// what the person says yes to), the own cell it is in and its reports, and how many times its
+/// seats' tools were refused (the sum).
+pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
     if db.item(item).map_err(read_failed)?.is_none() {
         return Err(Refused::new(
             StatusCode::NOT_FOUND,
@@ -1560,7 +1844,9 @@ fn item_answer(db: &FlowDb, item: &str) -> Said {
         ));
     }
     let mut at_guard = Value::Null;
+    let mut here = Value::Null;
     if let Some(s) = db.last_step(item).map_err(read_failed)? {
+        here = in_cell(db, &s).map_err(read_failed)?;
         let cells = db
             .rulebook_version(&s.ruleset, Some(s.ruleset_version))
             .map_err(read_failed)?
@@ -1592,7 +1878,12 @@ fn item_answer(db: &FlowDb, item: &str) -> Said {
         .collect();
     Ok((
         StatusCode::OK,
-        json!({ "item": item, "at_guard": at_guard, "refused": { "times": times, "rows": list } }),
+        json!({
+            "item": item,
+            "at_guard": at_guard,
+            "in_cell": here,
+            "refused": { "times": times, "rows": list },
+        }),
     ))
 }
 
@@ -1625,8 +1916,8 @@ pub async fn item(UrlPath(id): UrlPath<String>) -> Response {
 mod tests {
     use super::*;
     use aib_store::flow::{
-        builtin_cells, cells_json, CellsFrom, NewItem, NewProject, NewRole, NewVersion, ReqKey,
-        Request, Role, StepRow, StepWrite, Wrote, BUILTIN_FAST, BUILTIN_GENERAL, RULEBOOK_FAST,
+        builtin_cells, cells_json, CellsFrom, Filer, NewItem, NewProject, NewRole, NewTicket,
+        NewVersion, ReqKey, Request, Role, StepRow, StepWrite, TicketKind, Wrote, BUILTIN_FAST, BUILTIN_GENERAL, RULEBOOK_FAST,
         RULEBOOK_GENERAL,
     };
 
@@ -1809,7 +2100,7 @@ mod tests {
     /// The page's yes on the 問你 the task stands at, by its act.
     fn yes(h: &Here, guard_step: &str, k: &str) -> Said {
         let b = json!({ "type": GUARD_OK, "item": ITEM, "step": guard_step, "idem_key": k });
-        guard_ok_answer(&h.db, &h.store, PAGE, &b, AT)
+        guard_ok_answer(&h.db, &h.store, None, PAGE, &b, AT)
     }
 
     /// The task in `ssl` after the person's yes: s1 claim -> code, s2 code -> ask_ssl, yes.
@@ -2106,6 +2397,36 @@ mod tests {
         assert_eq!(why(&judge(&h.db, WRITER, "site_status", ALLOW)), "free");
     }
 
+    // DFO13 (2.4.4; afb95 r4 L2) a done filed after the person's yes: the yes was to other work
+    #[test]
+    fn a_done_filed_after_the_yes_shuts_the_gate() {
+        let h = here(&["push", "outbound"]);
+        at_cell(&h);
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "through"
+        );
+        for (kind, id) in [(TicketKind::Claim, "dft_c"), (TicketKind::Done, "dft_d")] {
+            let t = NewTicket {
+                id: id.into(),
+                item: ITEM.into(),
+                kind,
+                body: "{}".into(),
+                at: "2026-12-12T10:00:00.000Z".into(),
+            };
+            let filer = Filer::Seat(WRITER.into());
+            let w =
+                h.db.file_ticket(t, filer, rk(id), kept, |_| String::new())
+                    .expect("ticket");
+            assert!(matches!(w, Wrote::New(_)), "reason: not_filed {w:?}");
+        }
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "ask_not_answered",
+            "reason: an_old_yes_still_counts"
+        );
+    }
+
     // DCU-6 (§3 test 2b, R33) host declared and answered: host_exec is refused host_not_in_flow,
     // with every field of the table on; the table has no host
     #[test]
@@ -2359,7 +2680,7 @@ mod tests {
         let steps = include_str!("dev_flow_steps.rs").replace("\r\n", "\n");
         let prep = &steps[steps.find("pub(crate) fn prepare(").expect("prepare")..];
         let guard = prep
-            .find("crate::dev_flow_custom::guard_owner_only()")
+            .find("if w.kind.as_deref() == Some(KIND_ASK) && matches!(f.filer, Filer::Seat(_)) {")
             .expect("guard");
         let filed = prep.find("self.db.may_file_as(").expect("may_file_as");
         assert!(guard < filed, "reason: ticket_passes_the_ask");

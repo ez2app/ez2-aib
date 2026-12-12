@@ -129,8 +129,8 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs \
    -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
 # DCU27 (DCU-13, afb95 r3 L3) a seat's ticket at the 問你 is let on
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs \
-   $'            let r = crate::dev_flow_custom::guard_owner_only();\n            return Err(answer(\n                r.status,\n                r.code,\n                &r.message,\n                json!({ "cell": w.key }),\n            ));\n' \
-   $'            let _ = &w.key;\n' \
+   '        if w.kind.as_deref() == Some(KIND_ASK) && matches!(f.filer, Filer::Seat(_)) {' \
+   '        if w.key.is_none() && w.kind.as_deref() == Some(KIND_ASK) && matches!(f.filer, Filer::Seat(_)) {' \
    --expect-fail the_ask_is_the_pages_only \
    -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
 
@@ -191,6 +191,149 @@ python3 -I scripts/knife.py crates/aibd/src/workspace.rs \
 # DCU41 (ws-static 15k-2) the page draws nothing
 python3 -I scripts/knife.py apps/web/dist/ws.js \
    "S.version.dev_flow_file === 'unreadable' ?" "S.version.dev_flow_file === 'broken' ?" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+
+# ---- FLOW 2.4.4: the person's own cell in the flow (做法 r4 §6) ----
+kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rulebook.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_; }
+kg() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_custom.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/custom.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+# DFO1 (item 1) the cell's place is not checked
+kr '        if c.kind == KIND_CUSTOM && !own_cell_fits(cells, i) {' \
+   '        if c.kind == KIND_CUSTOM && !own_cell_fits(cells, i) && cells.is_empty() {' \
+   an_own_cell_goes_where_the_flow_stops_at_it
+# DFO2 (item 2) a cell that asks to be reviewed is taken and not reviewed
+kf '    if b.review {' '    if b.review && b.name.is_empty() {' \
+   an_own_cell_goes_where_the_flow_stops_at_it
+# DFO3 (item 2) a cell given to a named AI is taken and worked by another
+kf '    if b.ai.brand.is_some() || b.ai.model.is_some() {' \
+   '    if b.ai.brand.is_none() && b.ai.model.is_some() {' \
+   an_own_cell_goes_where_the_flow_stops_at_it
+# DFO4 (item 3) one own cell walked is every own cell walked
+kr '        } else if w.from_key == key && !w.hand_in {' \
+   '        } else if !key.is_empty() && w.from == KIND_CUSTOM && !w.hand_in {' \
+   a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
+# DFO5 (item 4) a send-back forgets no cell walked
+kr '        if w.back || (w.hand_in && after) {' '        if w.hand_in && after {' \
+   a_task_sent_back_to_the_plan_walks_its_front_cell_again
+# DFO6 (item 4a) out of a front cell to 寫程式 is always a send-back
+kr '        "plan" | "code" if !named => handed,' \
+   '        "plan" | "code" if !named => handed || !to.is_empty(),' \
+   an_own_cells_steps_are_read_by_the_task_and_the_round
+# DFO7 (item 4c) an ok is always past 寫程式
+kt '            past_code: handed,' '            past_code: true,' \
+   a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
+# DFO8 (item 4c) an ok is never past 寫程式
+kt '            past_code: handed,' '            past_code: false,' \
+   a_cell_moved_across_the_code_does_not_change_whether_it_is_handed_in
+# DFO9 (item 4d) the cell moved past 寫程式 takes its task past it
+kt '            if p.at > code || (p.at == code && !p.exact) {' \
+   '            if p.at > code && !p.exact {' \
+   a_cell_moved_across_the_code_does_not_change_whether_it_is_handed_in
+# DFO10 (item 4b) the work changed in the cell is not looked at
+kt '        if now != want {' '        if now != want && now.is_empty() {' \
+   a_guarded_cell_asks_again_when_the_work_changed
+# DFO11 (item 4b) handed in again, the person's old yes stands
+kt '            let mv = own_guard(w).map(' \
+   '            let mv = own_guard(w).filter(|g| g.key.is_empty()).map(' \
+   a_guarded_cell_asks_again_when_the_work_changed
+# DFO12 (item 4c) no done is taken in a back cell
+kt '        let again = in_own || rb::HANDED_KINDS.contains(&kind.as_str());' \
+   '        let again = rb::HANDED_KINDS.contains(&kind.as_str());' \
+   a_done_filed_again_in_an_own_cell_stays_in_it
+# DFO13 (item 4f) the 不對 is not known in an own cell
+kt '        let own = rb::is_own(kind) && rb::handed(&w.mine(&snap, item));' \
+   '        let own = kind.is_empty() && rb::handed(&w.mine(&snap, item));' \
+   a_not_ok_in_an_own_cell_sends_the_task_back
+# DFO14 (item 5) the small item's 驗收 does not wait for a task in an own cell
+kg '            let own = crate::dev_flow_steps::in_own_handed(db, &snap, &t)?;' \
+   '            let own = crate::dev_flow_steps::in_own_handed(db, &snap, &t)? && t.is_empty();' \
+   a_small_item_waits_for_the_task_in_an_own_cell
+# DFO15 (item 4e) a task in an own cell is not in its writer's hand
+kt '                CODE | KIND_CUSTOM => &mut out.code,' '                CODE => &mut out.code,' \
+   a_small_item_waits_for_the_task_in_an_own_cell
+# DFO16 (item 7) a not_ok moves the task
+kt '        if r.result != REPORT_OK {' '        if r.result != REPORT_OK && r.said.is_empty() {' \
+   a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
+# DFO17 (item 7) the limit of not_ok stops an ok
+kw '            if !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {' \
+   '            if not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {' \
+   twenty_not_ok_a_step_and_an_ok_after_them
+# DFO18 (item 8) another seat reports the cell
+kt '        if rd(self.db.writer(item))?.as_deref() != Some(seat) {' \
+   '        if rd(self.db.writer(item))?.as_deref() != Some(seat) && seat.is_empty() {' \
+   a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
+# DFO19 (item 4g) nobody is told after the person's yes
+kt '        if calls && after.to_kind == KIND_CUSTOM {' \
+   '        if calls && after.to_kind == KIND_CUSTOM && after.from_kind != KIND_ASK {' \
+   a_guarded_cell_asks_again_when_the_work_changed
+# DFO20 (item 4g) a note a stop lost stays lost
+kt '        if self.db.step_custom(&step.id)?.is_none() {' \
+   '        if self.db.step_custom(&step.id)?.is_none() || !step.id.is_empty() {' \
+   a_lost_call_to_an_own_cell_is_made_again_once
+# DFO21 (item 5a) a held move goes on with no ok kept
+kt '            if !m.back && !to_guard {' '            if !m.back && !to_guard && m.to.is_empty() {' \
+   a_lost_call_to_an_own_cell_is_made_again_once
+# DFO22 (item 11) the event carries what was said
+kf '        json!({ "item": r.item, "step": r.step, "result": r.result }),' \
+   '        json!({ "item": r.item, "step": r.step, "result": r.result, "said": r.said }),' \
+   a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
+# DFO23 (item 9) a cell changed to be reviewed is walked past
+kt '        self.only_what_is_joined(&o)?;' \
+   '        if r.said.is_empty() { self.only_what_is_joined(&o)?; }' \
+   a_report_is_refused_aside_and_where_the_cell_asks_more
+# DFO24 (item 8) a task put aside takes a report
+kw '            if aside_in(&tx, &r.row.item)? {' \
+   '            if aside_in(&tx, &r.row.item)? && r.row.id.is_empty() {' \
+   a_report_is_refused_aside_and_where_the_cell_asks_more
+# DFO25 (18992 r3 N1) a done filed after the comparing is not seen
+kw '            if r.done.is_some() && latest_done_in(' \
+   '            if r.done.is_none() && latest_done_in(' \
+   a_report_and_its_step_are_one_write
+# DFO26 (item 6) the row stays when its step is not written
+kw '                if !move_in(&tx, w)? {' \
+   '                if !move_in(&tx, w)? && w.step.id.is_empty() {' \
+   a_report_and_its_step_are_one_write
+# DFO27 (item 5a) the small item is not read again
+kt '            Some(done) => Some(self.gate_of(r.item, r.now, &others, &next, done)?),' \
+   '            Some(done) => Some(self.gate_of(r.item, r.now, &others, &next, done)?).filter(|g| g.others.is_empty()),' \
+   a_report_and_its_step_are_one_write
+# DFO28 (item 4b, afb95 r4 L2) a done filed after the yes leaves the gate open
+kc 'is_some_and(|d| d.at >= step.at)' 'is_some_and(|d| d.at >= step.at && d.id.is_empty())' \
+   a_done_filed_after_the_yes_shuts_the_gate
+# DFO29 (aeb5c r3 L2) the writer named while the task stands in the cell is not told
+kg '            if let Err(e) = steps.call_cell_again(&row.item) {' \
+   '            if let Err(e) = steps.call_cell_again("") {' \
+   a_lost_call_to_an_own_cell_is_made_again_once
+# DFO30 the step does not say what the cell asks
+kt '            KIND_CUSTOM => self.cell_prompt(&item.id, &m.to)?,' \
+   '            KIND_CUSTOM => self.cell_prompt(&item.id, "")?,' \
+   a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
+# DFO31 (item 4h) a task at the 問你 is not among what waits for the person
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
+   '"agree": agree, "guard": guard });' '"agree": agree, "guard": guard * 0 });' \
+   --expect-fail a_guarded_cell_asks_again_when_the_work_changed \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
+# DFO32 (item 13) the page does not say the words are an AI's
+python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
+   "r.result === 'ok' ? W.rep_ok : W.rep_not_ok" "''" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# DFO33 (afb95 r4 N4) the yes is shown as if the tools then worked
+python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
+   "    box.appendChild(el('p', 'dfat', W.yes_note));" "" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# DFO34 (item 13) the person's own cells are not in the list
+python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
+   "      for (const x of RB.own) {" "      for (const x of []) {" \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 

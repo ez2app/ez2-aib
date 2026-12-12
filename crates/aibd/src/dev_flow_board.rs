@@ -307,6 +307,20 @@ fn awaits_acceptance(db: &FlowDb, item: &ItemRow) -> aib_store::Result<bool> {
     Ok(!tickets[last_done..].iter().any(accepting))
 }
 
+/// Whether `item` waits at the 問你 before the person's own cell (2.4.4 §2A): its last step
+/// entered one, in the version that step was taken under.
+fn awaits_yes(db: &FlowDb, item: &ItemRow) -> aib_store::Result<bool> {
+    let Some(step) = db.last_step(&item.id)? else {
+        return Ok(false);
+    };
+    let cells = db
+        .rulebook_version(&step.ruleset, Some(step.ruleset_version))?
+        .and_then(|v| aib_store::flow::cells_of_json(&v.cells_json))
+        .unwrap_or_default();
+    let at = cells.iter().position(|c| c.key == step.to_cell);
+    Ok(at.is_some_and(|i| aib_store::flow::custom::guarded_at(&cells, i).is_some()))
+}
+
 /// One project on the board.
 fn board_row(
     db: &FlowDb,
@@ -323,7 +337,11 @@ fn board_row(
     let all_done = !open_top.is_empty() && open_top.iter().all(|r| r.state == STATE_DONE);
     // 等你: each kind its own count, from the tables now
     let mut accept = 0;
+    let mut guard = 0;
     for r in rows.iter().filter(|r| r.state == STATE_RUNNING) {
+        if awaits_yes(db, r.item)? {
+            guard += 1;
+        }
         if awaits_acceptance(db, r.item)? {
             accept += 1;
         }
@@ -333,7 +351,7 @@ fn board_row(
         .iter()
         .filter(|q| q.accepted.is_none() && q.estimated())
         .count();
-    let waiting = accept + agree;
+    let waiting = accept + agree + guard;
     let tab = if cancelled {
         STATE_CANCELLED
     } else if all_done {
@@ -371,7 +389,7 @@ fn board_row(
     v["done"] = json!(done);
     v["total"] = json!(total);
     v["ai"] = json!(ai);
-    v["waiting"] = json!({ "accept": accept, "agree": agree });
+    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard });
     v["waiting_total"] = json!(waiting);
     if let Some(at) = last_at {
         v["last_at"] = json!(at);

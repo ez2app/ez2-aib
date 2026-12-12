@@ -143,8 +143,8 @@ kb '        if !exit_joined(&c.kind) && c.exits.fail.as_ref().is_some_and(|f| *f
    '        if exit_joined(&c.kind) && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {' \
    what_the_steps_do_not_follow_is_refused
 # DRB30 (18992 2.3 L1) a kind the steps walk past is kept
-kb '        if !KINDS.contains(&c.kind.as_str()) {' \
-   '        if c.kind.is_empty() && !KINDS.contains(&c.kind.as_str()) {' \
+kb '        if !own && !KINDS.contains(&c.kind.as_str()) {' \
+   '        if !own && c.kind.is_empty() && !KINDS.contains(&c.kind.as_str()) {' \
    what_the_steps_do_not_follow_is_refused
 
 # DRB0 the control: a change to a comment only must leave every rulebook test green (R18)

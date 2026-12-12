@@ -95,7 +95,7 @@
     const lit = () => (S.data && S.data.layout && Array.isArray(S.data.layout.edges) ? S.data.layout.edges.filter((e) => e && e.lit === true).slice(0, LINES_MAX) : []);
     const canRun = () => S.running && lit().length > 0 && !document.hidden && !S.saving && !reduced() && S.zoom >= ZOOM_MIN;
     const word = (k) => { const w = S.data && S.data.words && S.data.words[k]; return w && typeof w[o.lang] === 'string' ? w[o.lang] : ''; };
-    const nameOf = (c) => word(String(c.name_key || '')) || W.graph;
+    const nameOf = (c) => (typeof c.name === 'string' && c.name) || word(String(c.name_key || '')) || W.graph;
     function clearDots() { for (const d of S.dots) if (d.parentNode) d.parentNode.removeChild(d); S.dots = []; }
     function stop() { if (S.raf) cancelAnimationFrame(S.raf); S.raf = 0; clearDots(); }
     // 粒子:這一格能跑才要下一格;不能跑就停在這裡,不再 requestAnimationFrame

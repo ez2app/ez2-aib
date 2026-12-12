@@ -224,6 +224,12 @@
 //! so no running task is left with no mode. `dry_records`: what a dry run would have done, one
 //! row an action, nothing done. Both only added. [`V_DRY`] is the step after [`V_CUSTOM`].
 //!
+//! **Version 21, [`V_REPORT`]** (FLOW 2.4.4 做法 r4 §3; 18992 r2 L5 L6): `cell_reports`, what a
+//! task's writer said of the person's own cell it works (`ok` or `not_ok`, in its own words),
+//! the step that entered the cell, the cell and the version it entered at. Only added; an `ok`
+//! that moves the task is written with its step in one transaction ([`FlowDb::cell_report`]).
+//! [`V_REPORT`] is the step after [`V_DRY`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -286,8 +292,11 @@ pub const V_CUSTOM: i64 = 19;
 /// The version that made the dry run tables (FLOW 2.6 乾跑), after [`V_CUSTOM`]; named so a
 /// later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_DRY: i64 = 20;
+/// The version that made `cell_reports` (FLOW 2.4.4 自訂格子放進規章), after [`V_DRY`]; named so
+/// a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_REPORT: i64 = 21;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_DRY;
+pub const FLOW_SCHEMA: i64 = V_REPORT;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1200,6 +1209,23 @@ CREATE TABLE dry_records (
 CREATE INDEX dry_records_of ON dry_records (run);
 ";
 
+/// Version [`V_REPORT`] (FLOW 2.4.4 做法 r4 §3). `step` is the step that entered the cell, `cell`
+/// and `version` the person's cell as that step kept them, `said` the seat's own words.
+const TABLES_REPORT: &str = "
+CREATE TABLE cell_reports (
+    id      TEXT PRIMARY KEY,
+    step    TEXT NOT NULL,
+    item    TEXT NOT NULL,
+    cell    TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    result  TEXT NOT NULL CHECK (result IN ('ok', 'not_ok')),
+    said    TEXT NOT NULL,
+    seat    TEXT NOT NULL,
+    at      TEXT NOT NULL
+);
+CREATE INDEX cell_reports_of ON cell_reports (step);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1530,6 +1556,10 @@ pub(crate) const RUN_MODE_COLS: &[&str] = &["run", "mode", "at"];
 /// `dry_records`' columns ([`V_DRY`]).
 pub(crate) const DRY_RECORD_COLS: &[&str] =
     &["id", "run", "cell", "action", "what", "place", "size", "at"];
+/// `cell_reports`' columns ([`V_REPORT`]).
+pub(crate) const REPORT_COLS: &[&str] = &[
+    "id", "step", "item", "cell", "version", "result", "said", "seat", "at",
+];
 const CU_GUARD_COLS: &[&str] = &["step", "item", "cell", "version", "classes", "by", "at"];
 /// `tool_refusals`' columns (not in [`APPEND_ONLY`]: its row of a minute counts up,
 /// [`refusal_rules_sql`]).
@@ -1604,7 +1634,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 69] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 70] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -2019,6 +2049,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 69] = [
         key: "id = NEW.id",
         since: V_DRY,
     },
+    AppendOnly {
+        table: "cell_reports",
+        cols: REPORT_COLS,
+        key: "id = NEW.id",
+        since: V_REPORT,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -2219,6 +2255,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
         tx.execute_batch(TABLES_DRY)?;
         tx.execute_batch(dry::RUN_MODES_BEFORE)?;
         triggers_of(tx, V_DRY)?;
+    }
+    // FLOW 2.4.4: its own step, only CREATE TABLE (3.3 r3), after 7 to 20
+    if from < V_REPORT {
+        tx.execute_batch(TABLES_REPORT)?;
+        triggers_of(tx, V_REPORT)?;
     }
     Ok(())
 }
@@ -3278,6 +3319,9 @@ pub struct ReviewCall {
 /// in bytes, AIB's own checks, the step it moves, and the wait of 等你 that holds its move.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TicketExtra {
+    /// The step the ticket was read at and does not move (2.4.4 §4: a done filed again inside
+    /// the person's own cell): the task's last step still, else [`FlowRefused::StepMoved`].
+    pub still: Option<String>,
     pub need: Option<i64>,
     pub check: Option<NewCheck>,
     pub step: Option<StepWrite>,
@@ -7250,6 +7294,9 @@ impl FlowDb {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![row.id, row.item, ch.head, ch.about, ch.verdict, ch.checks, row.at],
                 )?;
+            }
+            if extra.still.is_some() && last_step_in(&tx, &row.item)? != extra.still {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
             }
             // FLOW 6.2 (R10): the wait that holds the move is the ticket's, written or not with it
             if let Some(w) = &extra.wait {
@@ -12145,6 +12192,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12406,6 +12454,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12773,6 +12822,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -12956,6 +13006,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -13021,6 +13072,7 @@ mod tests {
             at: "t".into(),
         };
         let extra = TicketExtra {
+            still: None,
             need: None,
             check: Some(checked(&head)),
             step: Some(StepWrite {
@@ -13051,6 +13103,7 @@ mod tests {
         assert_eq!(db.open_spans().expect("spans").len(), 1);
         // the same plan again: its last step is s1 now, so nothing of the second is written
         let stale = TicketExtra {
+            still: None,
             need: None,
             check: Some(checked(&head)),
             step: Some(StepWrite {
@@ -13125,6 +13178,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -13231,6 +13285,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13421,6 +13476,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13661,6 +13717,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -13705,6 +13762,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13864,6 +13922,7 @@ mod tests {
             V_COUNCIL,
             V_CUSTOM,
             V_DRY,
+            V_REPORT,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -13891,6 +13950,7 @@ mod tests {
             "V_COUNCIL",
             "V_CUSTOM",
             "V_DRY",
+            "V_REPORT",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -13918,6 +13978,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -14078,6 +14139,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -14218,6 +14280,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -14264,6 +14327,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -14479,6 +14543,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -14743,6 +14808,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -14974,6 +15040,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -15447,6 +15514,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -15638,6 +15706,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -15830,6 +15899,7 @@ mod tests {
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -15870,6 +15940,51 @@ mod tests {
 
     const DRY_TABLES: [&str; 2] = ["run_modes", "dry_records"];
 
+    /// What a file below [`V_REPORT`] does not have (FLOW 2.4.4): only 2.4.4's own table and
+    /// triggers; every older-file test takes it away after [`DROP_DRY`].
+    const DROP_REPORT: &str = "
+        DROP TRIGGER cell_reports_no_update; DROP TRIGGER cell_reports_no_delete;
+        DROP TRIGGER cell_reports_no_reuse; DROP TABLE cell_reports;";
+
+    // DFO-S1 (2.4.4 §3, test 12) a version 20 file (2.6's) opens at V_REPORT with its table and
+    // triggers and its rows kept; the rows are only added
+    #[test]
+    fn a_version_20_file_comes_to_the_reports_version_with_its_rows() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.pragma_update(None, "user_version", V_DRY)
+            .expect("back to 20");
+        drop(c);
+        let db = open_at(&p);
+        assert!(
+            db.item("i1").expect("item").is_some(),
+            "reason: a_row_lost"
+        );
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        const { assert!(V_DRY < V_REPORT && V_REPORT <= FLOW_SCHEMA) };
+        assert_eq!(table_cols(&c, "cell_reports"), REPORT_COLS);
+        c.execute(
+            "INSERT INTO cell_reports (id, step, item, cell, version, result, said, seat, at)
+             VALUES ('cr1', 's1', 'i1', 'cc_a', 1, 'ok', 'done', 'seat_a', 't')",
+            [],
+        )
+        .expect("a report");
+        assert!(
+            refused(c.execute("UPDATE cell_reports SET said = 'x'", [])),
+            "reason: a_report_rewritten"
+        );
+        assert!(refused(c.execute("DELETE FROM cell_reports", [])));
+    }
+
     // DDY-S1 (2.6 §2, r2 L1) a version 19 file (2.4's) opens at V_DRY with the two tables and their
     // triggers; a task claimed before it has `real`, one never claimed has no mode; DROP_DRY names
     // 2.6's tables only
@@ -15894,6 +16009,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_CUSTOM)
             .expect("back to 19");
         drop(c);
@@ -16033,6 +16149,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
+        c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
         c.pragma_update(None, "user_version", V_COUNCIL)
             .expect("back to 18");
         drop(c);
@@ -16156,6 +16273,7 @@ mod tests {
                 guard_step: step.into(),
                 step_id: format!("s_{k}"),
                 by: "page:1".into(),
+                ..GuardPass::default()
             };
             db.guard_pass(g, key(k, k), keep, |_| String::new())
                 .expect("guard")

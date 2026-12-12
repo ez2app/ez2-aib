@@ -33,8 +33,8 @@ kb '        .find_map(|(i, l)| l.set.as_deref().map(|r| (r, i)))' \
    '        .find_map(|(i, l)| l.set.as_deref().map(|r| (r, i)).filter(|_| i == 0))' \
    rulebook_of_is_the_first_level_up_that_names_one
 # DRO2 (r2 M1) a send-back does not undo a review walked
-kb '        if sent_back(w) {' \
-   '        if false && sent_back(w) {' \
+kb '        if w.back {' \
+   '        if false && w.back {' \
    walked_is_undone_by_a_send_back_and_a_review_after_hand_in_by_a_hand_in
 # DRO3 (r3 M1, spec 543) a hand-in after 審成果 passed leaves it walked
 kb '        } else if w.hand_in && after_hand_in(kind) {' \
@@ -226,7 +226,7 @@ kd '        if w.kind.as_deref() == Some(REVIEW_PERSON) && matches!(f.filer, Fil
    '        if w.kind.as_deref() == Some(REVIEW_PERSON) && matches!(f.filer, Filer::Seat(_)) && false {' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO48 (18992 L3) the 驗收 passes while a task waits in 你審
-ka '            if kind == REVIEW_PERSON || review_out {' \
+ka '            if kind == REVIEW_PERSON || review_out || (own && !(back && t == item.id)) {' \
    '            if (kind == REVIEW_PERSON || review_out) && false {' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO49 (18992 L3) the person's 對 on 你審 leaves the task there
@@ -254,8 +254,8 @@ kd '            ruleset_version: rules.version,' \
    '            ruleset_version: rules.version.min(1),' \
    a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen
 # DRO55 (afb95 N2, r3 §2 rule 2) the next cell is looked for in the cells the task moved under
-kd '        let found = w.cells.get(after..).unwrap_or_default().iter().find(stop);' \
-   '        let found = w.old.get(after..).unwrap_or_default().iter().find(stop);' \
+kd '        let mut ahead = w.cells.iter().enumerate().skip(after);' \
+   '        let mut ahead = w.old.iter().enumerate().skip(after);' \
    strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases
 
 # DRO56 (18992 2.2 r1 M1) a 補審 of cells the rulebook in force has not stays pending
@@ -365,8 +365,8 @@ kp "    if (!b.builtin && typeof b.copied_from === 'string' && b.copied_from) re
    "    if (false) return fill(W.rbl_fit_from, { name: rbNameOf(b.copied_from) });"
 # ---- FLOW 2.3.5 (做法 r2 §4): where a review's failure sends the work ----
 # DRO87 (test 1) a review's written failure is not read: the default
-kd '        .filter(|_| kind != LOOKBACK)' \
-   '        .filter(|_| kind != LOOKBACK && false)' \
+kd '        .filter(|_| rb::exit_joined(kind))' \
+   '        .filter(|_| rb::exit_joined(kind) && false)' \
    a_reviews_written_failure_sends_the_work_back_to_the_plan
 # DRO88 (test 1) the writer is not told its work went back to 寫做法
 kd '            CODE | PLAN if is_back(from, to) => self.send_back(item, to),' \
@@ -377,8 +377,8 @@ kd '            CODE | PLAN if m.sent_back() => {' \
    '            CODE if m.sent_back() => {' \
    a_reviews_written_failure_sends_the_work_back_to_the_plan
 # DRO90 (test 2) a fail to 寫做法 is no send-back: 審做法 is skipped the second time
-kb '    (w.to == "plan" && w.from != "claim")' \
-   '    (w.to == "plan" && w.from == "review_plan")' \
+kb '        "plan" => from != "claim",' \
+   '        "plan" => from == "review_plan",' \
    a_reviews_written_failure_sends_the_work_back_to_the_plan
 # DRO91 (test 3) 不對 always goes to 寫程式
 kd '        let next = back_next(&w);' \
@@ -393,8 +393,8 @@ kd '            Some(&to),' \
    '            Some(CODE),' \
    a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
 # DRO94 (test 9) a note about work in 寫做法 is never sent again
-kd '        if !open || !is_back(&from, &to) {' \
-   '        if !open || !is_back(&from, &to) || to != CODE {' \
+kd '        if !open || !back {' \
+   '        if !open || !back || to != CODE {' \
    a_plan_sent_back_reaches_the_writer_named_after
 # DRO95 (test 4) a done the person sent back still lights 合回
 kd '    out.lit = !lost && !sent_back && out.passed.len() >= out.need;' \

@@ -264,16 +264,16 @@ fn note_id_ok(s: &str, prefix: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// A cell's code the note may carry: 1-32 ASCII letters, digits, `_`, `-` or `.`.
+/// A cell's code the note may carry: 1-[`KEY_MAX`](crate::dev_flow_rulebook::KEY_MAX) ASCII letters, digits, `_`, `-` or `.`.
 fn note_cell_ok(s: &str) -> bool {
-    (1..=32).contains(&s.len())
+    (1..=crate::dev_flow_rulebook::KEY_MAX).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
 }
 
 /// What a note carries is checked again before it goes in the system's voice (afb95
-/// REVIEW-dev-flow-resume-e280cb0c9 L2): the item `dfi_…`, the ticket `dft_…`, the cell 1-32
-/// ASCII. Any other shape: no note (R25).
+/// REVIEW-dev-flow-resume-e280cb0c9 L2): the item `dfi_…`, the ticket `dft_…`, the cell a
+/// key of at most [`crate::dev_flow_rulebook::KEY_MAX`] ASCII. Any other shape: no note (R25).
 pub fn note_shape_ok(item: &str, cell: &str, ticket: Option<&str>) -> bool {
     note_id_ok(item, crate::dev_flow_api::ITEM_ID_PREFIX)
         && note_cell_ok(cell)
@@ -1016,7 +1016,9 @@ mod tests {
     fn a_note_goes_only_with_ids_of_its_shape() {
         assert!(note_shape_ok("dfi_1", "build", Some("dft_1")));
         assert!(note_shape_ok("dfi_1", "review.2", None));
-        let long = "c".repeat(33);
+        let most = "c".repeat(crate::dev_flow_rulebook::KEY_MAX);
+        assert!(note_shape_ok("dfi_1", &most, None), "reason: a_cells_key_refused");
+        let long = format!("{most}c");
         let cases: [(&str, &str, Option<&str>); 9] = [
             ("dfx_1", "build", None),
             ("dfi_", "build", None),

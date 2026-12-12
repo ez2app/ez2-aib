@@ -13,6 +13,9 @@
 //!   N1).
 //! - The person's yes on the 問你 ([`FlowDb::guard_pass`]) writes the version shown and the step
 //!   into the custom cell in one transaction: the two versions are one (aeb5c r1 M2).
+//! - What a task's writer says of the cell it works ([`FlowDb::cell_report`], version
+//!   [`V_REPORT`], 2.4.4) is one row, and an `ok` that moves the task is written with its step in
+//!   one transaction: neither is ever there without the other.
 //! - A refusal of the gate is a row a seat, tool, reason and minute that counts up (afb95 r4 N1;
 //!   18992 r1 N1: the total is the sum of `times`).
 
@@ -120,13 +123,54 @@ pub struct GuardAnswerRow {
     pub at: String,
 }
 
-/// The page's yes on the 問你 a task stands at: the step that put it there and the new step's id.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The page's yes on the 問你 a task stands at: the step that put it there and the new step's id,
+/// with the spans that step ends and begins (2.4.4 §2: waiting for the person ends, the writer's
+/// work begins; none without a time keeper).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuardPass {
     pub item: String,
     pub guard_step: String,
     pub step_id: String,
     pub by: String,
+    pub close: Vec<SpanClose>,
+    pub open: Vec<NewSpan>,
+}
+
+/// A report that the cell's work is done.
+pub const REPORT_OK: &str = "ok";
+/// A report that it is not: the task stays where it is.
+pub const REPORT_NOT_OK: &str = "not_ok";
+
+/// What a task's writer said of the person's own cell it works ([`V_REPORT`]): `said` is the
+/// seat's words and only the page shows them, marked as an AI's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellReportRow {
+    pub id: String,
+    /// The step that entered the cell.
+    pub step: String,
+    pub item: String,
+    pub cell: String,
+    pub version: i64,
+    pub result: String,
+    pub said: String,
+    pub seat: String,
+    pub at: String,
+}
+
+/// A report and what is written with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellReport {
+    pub row: CellReportRow,
+    /// The done whose head the work was compared with (none: the task had not handed in): the
+    /// task's latest still, read again here (18992 r3 N1).
+    pub done: Option<String>,
+    /// The step an `ok` moves the task by; none: held (its wait, or its resource mark, has it),
+    /// or `not_ok`.
+    pub step: Option<StepWrite>,
+    /// The wait of 等你 that holds the move (R10).
+    pub wait: Option<WaitRow>,
+    /// How many `not_ok` a step takes (18992 r2 L5); an `ok` is never counted.
+    pub not_ok_max: i64,
 }
 
 /// What a yes wrote: the answer and the step into the custom cell.
@@ -201,12 +245,18 @@ pub fn classes_of(body_json: &str) -> String {
     }
 }
 
-fn todo_of(body_json: &str) -> String {
+/// The words a step into a custom cell gives the AI (2.4.4 §2): the version's 要做什麼, then
+/// 做完怎麼算 and 交出什麼 where the person wrote them. Every way into the cell asks this one.
+pub fn cell_words(body_json: &str) -> String {
     let v: Value = serde_json::from_str(body_json).unwrap_or(Value::Null);
-    v.get("todo")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned()
+    let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
+    let mut out = text("todo").to_owned();
+    for (key, label) in [("done_when", "做完怎麼算"), ("deliver", "交出什麼")] {
+        if !text(key).trim().is_empty() {
+            out.push_str(&format!("\n\n{label}:{}", text(key)));
+        }
+    }
+    out
 }
 
 const CU_VERSION_SELECT: &str = "SELECT id, cell, version, name_key, body_json, sha256, by, at \
@@ -283,6 +333,48 @@ fn cu_refusal_from(r: &Row<'_>) -> rusqlite::Result<RefusalRow> {
         times: r.get(8)?,
         at: r.get(9)?,
     })
+}
+
+const CU_REPORT_SELECT: &str = "SELECT id, step, item, cell, version, result, said, seat, at \
+                                FROM cell_reports";
+
+fn cu_report_from(r: &Row<'_>) -> rusqlite::Result<CellReportRow> {
+    Ok(CellReportRow {
+        id: r.get(0)?,
+        step: r.get(1)?,
+        item: r.get(2)?,
+        cell: r.get(3)?,
+        version: r.get(4)?,
+        result: r.get(5)?,
+        said: r.get(6)?,
+        seat: r.get(7)?,
+        at: r.get(8)?,
+    })
+}
+
+fn last_report_in(c: &Connection, step: &str) -> rusqlite::Result<Option<CellReportRow>> {
+    c.query_row(
+        &format!("{CU_REPORT_SELECT} WHERE step = ?1 ORDER BY rowid DESC LIMIT 1"),
+        params![step],
+        cu_report_from,
+    )
+    .optional()
+}
+
+fn not_ok_in(c: &Connection, step: &str) -> rusqlite::Result<i64> {
+    c.query_row(
+        "SELECT COUNT(*) FROM cell_reports WHERE step = ?1 AND result = 'not_ok'",
+        params![step],
+        |r| r.get(0),
+    )
+}
+
+fn insert_report(tx: &Transaction<'_>, r: &CellReportRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO cell_reports (id, step, item, cell, version, result, said, seat, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![r.id, r.step, r.item, r.cell, r.version, r.result, r.said, r.seat, r.at],
+    )
 }
 
 /// A refusal kept as `{code, message}` with its status (`keep`: given again under the key).
@@ -839,14 +931,14 @@ impl FlowDb {
                 ruleset: at.ruleset,
                 ruleset_version: at.ruleset_version,
                 ticket: None,
-                prompt: todo_of(&v.body_json),
+                prompt: cell_words(&v.body_json),
                 at: key.at.clone(),
             };
             let w = StepWrite {
                 after: Some(g.guard_step),
                 step,
-                close: Vec::new(),
-                open: Vec::new(),
+                close: g.close,
+                open: g.open,
                 lang: None,
                 backfill: None,
                 gate: None,
@@ -863,6 +955,89 @@ impl FlowDb {
             tx.commit()?;
             Ok(Wrote::New(done))
         })
+    }
+
+    // ---- 2.4.4: what the writer says of the cell it works ----
+
+    /// Keep a report (2.4.4 §3), in one IMMEDIATE transaction: the task not put aside, its last
+    /// step still the report's, the done compared still its latest (409 `work_changed`); a
+    /// `not_ok` past `not_ok_max` of the step is 429 `too_many_reports`. The wait, or the step, of
+    /// an `ok` is written with it; the step not written, nothing is ([`FlowRefused::StepMoved`]).
+    /// An `ok` said again while the one before it waits for its move adds no row: that row, and
+    /// the move tried again.
+    pub fn cell_report(
+        &self,
+        r: CellReport,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&CellReportRow) -> String + Send + 'static,
+    ) -> Result<Wrote<CellReportRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if aside_in(&tx, &r.row.item)? {
+                return refused(tx, &key, keep, FlowRefused::ItemDeferred);
+            }
+            if last_step_in(&tx, &r.row.item)?.as_deref() != Some(r.row.step.as_str()) {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            if r.done.is_some() && latest_done_in(&tx, &r.row.item)?.map(|d| d.id) != r.done {
+                let why = said(
+                    409,
+                    "work_changed",
+                    "a done was filed after the work was compared; report again",
+                    false,
+                );
+                return refused(tx, &key, keep, why);
+            }
+            let ok = r.row.result == REPORT_OK;
+            if !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {
+                let why = said(
+                    429,
+                    "too_many_reports",
+                    "this step has as many not_ok as it takes; the person sees them",
+                    false,
+                );
+                return refused(tx, &key, keep, why);
+            }
+            let before = last_report_in(&tx, &r.row.step)?.filter(|b| ok && b.result == REPORT_OK);
+            let row = match before {
+                Some(b) => b,
+                None => {
+                    insert_report(&tx, &r.row)?;
+                    r.row
+                }
+            };
+            if let Some(w) = &r.wait {
+                put_wait_in(&tx, w)?;
+            }
+            if let Some(w) = &r.step {
+                if !move_in(&tx, w)? {
+                    return refused(tx, &key, keep, FlowRefused::StepMoved);
+                }
+            }
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// The reports of the cell a step entered, oldest first.
+    pub fn cell_reports(&self, step: &str) -> Result<Vec<CellReportRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "{CU_REPORT_SELECT} WHERE step = ?1 ORDER BY rowid"
+        ))?;
+        let rows = st.query_map(params![step], cu_report_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The last report of the cell a step entered (none: not said yet).
+    pub fn last_report(&self, step: &str) -> Result<Option<CellReportRow>> {
+        let c = self.read()?;
+        Ok(last_report_in(&c, step)?)
     }
 
     /// A refusal of the gate (afb95 r4 N1): the row of this seat, tool, reason and minute counts
