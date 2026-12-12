@@ -65,6 +65,7 @@ pub const NO_CALLS: &[(&str, &str)] = &[
     (crate::dev_flow_api::RULEBOOK_RENAME, WORDS),
     (crate::dev_flow_api::TASK_PROPOSE, WORDS),
     (crate::dev_flow_api::TASK_ESTIMATE, WORDS),
+    (crate::dev_flow_notes::NOTE_ADD, WORDS),
     (crate::dev_flow_graph::LAYOUT_SET, WORDS),
     (crate::dev_flow_summary::SUMMARY_START, SUMS),
     (crate::dev_flow_summary::SUMMARY_SEAT, SUMS),

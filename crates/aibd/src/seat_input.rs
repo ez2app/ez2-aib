@@ -279,6 +279,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_api::TASK_PROPOSE,
     crate::dev_flow_api::TASK_ESTIMATE,
     crate::dev_flow_api::TASK_ACCEPT,
+    crate::dev_flow_notes::NOTE_ADD,
     crate::dev_flow_split::BREAKDOWN_SUBMIT,
     crate::dev_flow_split::BREAKDOWN_ASK,
     crate::dev_flow_split::BREAKER_SET,
@@ -554,9 +555,9 @@ pub async fn act(
                 .clone()
                 .or_else(|| crate::contacts_api::page_key(&c))
                 .unwrap_or_default();
+            let here = (crate::dev_flow::opened(), st.store.clone());
             let act = act_typed(st, c, body);
-            let after = |r| crate::dev_flow_desk::after_act(kind, seat, r);
-            crate::dev_flow_desk::followed(&who, act, after).await
+            crate::dev_flow_notes::answered(&who, kind, seat, here, act).await
         }
     };
     if let Some(a) = named {
@@ -2343,7 +2344,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::TASK_PROPOSE
             | crate::dev_flow_api::TASK_ESTIMATE
             | crate::dev_flow_read::TASK_READ
-            | crate::dev_flow_api::TASK_ACCEPT,
+            | crate::dev_flow_api::TASK_ACCEPT
+            | crate::dev_flow_notes::NOTE_ADD,
         ) => {
             let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
             if flow_page_elsewhere {

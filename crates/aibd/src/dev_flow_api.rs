@@ -242,7 +242,7 @@ pub const READS: [&str; 33] = [
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 63] = [
+pub const ACTS: [&str; 64] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -271,6 +271,7 @@ pub const ACTS: [&str; 63] = [
     TASK_PROPOSE,
     TASK_ESTIMATE,
     TASK_ACCEPT,
+    crate::dev_flow_notes::NOTE_ADD,
     crate::dev_flow_split::BREAKDOWN_SUBMIT,
     crate::dev_flow_split::BREAKDOWN_ASK,
     crate::dev_flow_split::BREAKER_SET,
@@ -395,10 +396,12 @@ pub enum FlowAct {
     TaskEstimate,
     TaskAccept,
     TaskRead,
+    /// 記一筆 (3.3.3).
+    NoteAdd,
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 23] = [
+    pub const ALL: [FlowAct; 24] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -422,6 +425,7 @@ impl FlowAct {
         FlowAct::TaskEstimate,
         FlowAct::TaskAccept,
         FlowAct::TaskRead,
+        FlowAct::NoteAdd,
     ];
 
     pub fn name(self) -> &'static str {
@@ -449,6 +453,7 @@ impl FlowAct {
             FlowAct::TaskEstimate => TASK_ESTIMATE,
             FlowAct::TaskAccept => TASK_ACCEPT,
             FlowAct::TaskRead => crate::dev_flow_read::TASK_READ,
+            FlowAct::NoteAdd => crate::dev_flow_notes::NOTE_ADD,
         }
     }
 
@@ -504,6 +509,8 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::TaskAccept => WhoMay::PageOnly,
         // 2.4.5 A: the seat named on it reads its own task; the page has its own routes
         FlowAct::TaskRead => WhoMay::SeatOnly,
+        // 3.3.3: the person's own words
+        FlowAct::NoteAdd => WhoMay::PageOnly,
     }
 }
 
@@ -4154,11 +4161,11 @@ fn proposal_event(
 }
 
 /// The event written; not written, the log says so and the page reads on its next event.
-fn tell_page(store: &Store, ev: NewEvent) {
+pub(crate) fn tell_page(store: &Store, ev: NewEvent) {
     match store.append_next(ev) {
         Ok(_) => {}
         Err(e) if e.is_event_id_taken() => {}
-        Err(e) => tracing::warn!(error = %e, "dev-flow: a proposal's event not written"),
+        Err(e) => tracing::warn!(error = %e, "dev-flow: an event not written"),
     }
 }
 
@@ -4320,6 +4327,7 @@ pub(crate) fn page_answer(
             "seat_only",
             "this read is a seat's of its own task; the page reads the item's routes",
         )),
+        FlowAct::NoteAdd => crate::dev_flow_notes::add_answer(cx, &who.key, body, fresh),
     }
 }
 
@@ -4346,6 +4354,7 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::RulebookUndelete => MARK_ID_PREFIX,
         FlowAct::LookbackSubmit => crate::dev_flow_lookback::LOOKBACK_ID_PREFIX,
         FlowAct::TaskPropose => PROPOSAL_ID_PREFIX,
+        FlowAct::NoteAdd => crate::dev_flow_notes::NOTE_ID_PREFIX,
         FlowAct::TaskEstimate => ESTIMATE_ID_PREFIX,
         FlowAct::TaskAccept => ITEM_ID_PREFIX,
         // it makes no row: the id made for it is dropped
@@ -5429,6 +5438,7 @@ mod tests {
                 known(r.map(drop))
             }
             FlowAct::LookbackSubmit => known(crate::dev_flow_lookback::parsed(&body)),
+            FlowAct::NoteAdd => known(crate::dev_flow_notes::parsed(&body)),
             FlowAct::TaskPropose => known(parse::<ProposeBody>(&body, PROPOSE_TAKES).map(drop)),
             FlowAct::TaskEstimate => known(parse::<EstimateBody>(&body, ESTIMATE_TAKES).map(drop)),
             FlowAct::TaskAccept => {
@@ -12959,4 +12969,8 @@ mod tests {
     // ---- FLOW 3.3.2: the card of an item (`card.rs` beside) ----
 
     mod card;
+
+    // ---- FLOW 3.3.3: 記一筆 (`notes.rs` beside) ----
+
+    mod notes;
 }

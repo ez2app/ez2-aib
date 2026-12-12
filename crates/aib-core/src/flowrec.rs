@@ -243,12 +243,16 @@ pub mod event {
     /// A task's writer reported the person's own cell done, or not (FLOW 2.4.4): the item, the
     /// step and which of the two, never its words (R32).
     pub const CELL_REPORTED: &str = "dev_flow.cell.reported";
+    /// The person wrote a note on an item (記一筆, FLOW 3.3.3): ids only, never its words (R32).
+    pub const NOTE_PUT: &str = "dev_flow.note.put";
+    /// A note went with an answer to a seat (3.3.3): ids only.
+    pub const NOTE_SENT: &str = "dev_flow.note.sent";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 42] = [
+    pub const ALL: [&str; 44] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -287,6 +291,8 @@ pub mod event {
         TOOL_REFUSED,
         FILE_STATE,
         CELL_REPORTED,
+        NOTE_PUT,
+        NOTE_SENT,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

@@ -47,7 +47,7 @@ pub const PER_MINUTE: usize = 60;
 /// The acts the person alone sends, from the built-in page: a seat's token does none of them.
 /// With the seat's tool's table and what it does not give, every act there is
 /// (`dev_flow_tool::tests`).
-pub const THE_PERSONS: [&str; 55] = [
+pub const THE_PERSONS: [&str; 56] = [
     crate::dev_flow::CREATE,
     crate::dev_flow_api::ITEM_ADD,
     crate::dev_flow_api::ITEM_EDIT,
@@ -67,6 +67,7 @@ pub const THE_PERSONS: [&str; 55] = [
     crate::dev_flow_api::RULEBOOK_UNDELETE,
     crate::dev_flow_api::TASK_PROPOSE,
     crate::dev_flow_api::TASK_ACCEPT,
+    crate::dev_flow_notes::NOTE_ADD,
     crate::dev_flow_talk::TALK_OPEN,
     crate::dev_flow_talk::COLLECTOR_SET,
     crate::dev_flow_talk::DRAFT_MAKE,
@@ -398,6 +399,14 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         "tickets_before": from,
         "cut": false,
     });
+    // 3.3.3: the person's notes handed to the writer and not answered yet, in full again
+    if role == Reads::Writer {
+        let open = db.notes_unanswered(seat, &item.project).map_err(read_failed)?;
+        if !open.is_empty() {
+            let open: Vec<Value> = open.iter().map(crate::dev_flow_notes::note_json).collect();
+            v["notes_unanswered"] = json!(open);
+        }
+    }
     if v.to_string().len() > READ_MAX {
         cut(&mut v);
     }

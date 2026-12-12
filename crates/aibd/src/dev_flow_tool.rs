@@ -435,7 +435,11 @@ const SHAPES: [(&str, &str, &str); 41] = [
     ("adjust", "string", ""),
     ("suggestions", "array", "texts"),
     ("no_suggestions", "boolean", "true when there are none"),
-    ("read", "array", "{id, rev, how} for each open letter"),
+    (
+        "read",
+        "array",
+        "{id, rev, how} for each open letter; {kind: note, id, how} for each of the person's notes",
+    ),
     ("summary", "string", "20 characters or more"),
     ("proposal", "string", ""),
     ("proposal_rev", "integer", ""),

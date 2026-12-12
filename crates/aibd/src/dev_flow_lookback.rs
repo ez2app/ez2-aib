@@ -35,6 +35,11 @@
 //! only those left (r3 L1). The same `idem_key` again gives the first answer, a `partial` one
 //! too, and closes nothing more (r4 L3).
 //!
+//! **The person's notes** (記一筆, FLOW 3.3.3; [`crate::dev_flow_notes`]) are lines of `read` too,
+//! `{kind: "note", id, how}`: every note handed to the seat in this project and not answered, once.
+//! One on this task not handed to it yet is 409 `notes_first`, with the note. The answers are kept
+//! with the sheet, a `partial` one too.
+//!
 //! **A claim with a letter left** is 409 `messages_unread` ([`crate::dev_flow_steps`]): the seat
 //! hands in a sheet again (naming only the new ones) or closes them itself.
 
@@ -43,7 +48,9 @@ use crate::dev_flow_api::{
     bad, check_idem, id_ok, idem_conflict, item_of, kept_text, key_of, parse, replayed,
     with_request_id, Cx, Fresh, Said, RUN_PREFIX,
 };
+use crate::dev_flow_notes::{note_json, NOTES_FIRST};
 use crate::dev_flow_steps::LOOKBACK;
+use aib_store::flow::notes::NoteAck;
 use aib_store::flow::{
     FlowDb, FlowTable, ItemRow, LookbackRow, Role, TicketKind, Wrote, LOOKBACK_OK, LOOKBACK_PARTIAL,
 };
@@ -479,13 +486,37 @@ struct SubmitBody {
     idem_key: String,
 }
 
-/// One letter of `read`: its id, the rev the AI saw, how it handled it.
+/// One line of `read`: a letter (`kind` `msg`, or not given) by its id and the rev the AI saw,
+/// or a note of the person's (`kind` `note`, no `rev`: its words never change); and how the AI
+/// handled it.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ReadLine {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
     id: String,
-    rev: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rev: Option<i64>,
     how: String,
+}
+
+/// A line of `read` that answers a note.
+const NOTE: &str = "note";
+/// A line of `read` that closes a letter; what a line with no `kind` is.
+const MSG: &str = "msg";
+
+impl ReadLine {
+    fn is_note(&self) -> bool {
+        self.kind.as_deref() == Some(NOTE)
+    }
+
+    /// A letter's line has a rev and a note's none.
+    fn shape_ok(&self) -> bool {
+        matches!(
+            (self.kind.as_deref(), self.rev),
+            (None | Some(MSG), Some(_)) | (Some(NOTE), None)
+        )
+    }
 }
 
 /// The body read as the sheet (a test's way to ask which keys it takes).
@@ -529,6 +560,10 @@ fn words_refused(b: &SubmitBody, id: &str) -> Option<Said> {
     }
     if !b.read.iter().all(|l| id_ok(&l.id)) {
         return Some(Err(bad("invalid_request", "each read id is an id")));
+    }
+    if !b.read.iter().all(ReadLine::shape_ok) {
+        let msg = "a read line is a letter {id, rev, how} or a note {kind: note, id, how}";
+        return Some(Err(bad("invalid_request", msg)));
     }
     // r4 M1: each how before anything is closed (with the revs, in the check of all)
     let bad_how = b.read.iter().find(|l| !how_ok(id, &l.how))?;
@@ -635,8 +670,38 @@ pub(crate) fn submit_answer(
         tracing::warn!(error = %e, "dev-flow: the inbox not read for a lookback");
         unavailable("the inbox could not be read")
     })?;
+    // 3.3.3 (補 r4a, r5 L1): a note on this task the seat was not handed comes first; it goes
+    // with this refusal, written as handed over where the answer leaves, not here
+    let session = crate::dev_flow_notes::session_of(cx.store, seat);
+    let unseen = db
+        .notes_unseen(seat, session.as_deref(), &item.id)
+        .map_err(read_failed)?;
+    if !unseen.is_empty() {
+        let more = json!({ "waiting": unseen.len() });
+        let msg = "the person wrote a note on this task: read it (notes), then hand in again";
+        return answer_with(StatusCode::CONFLICT, NOTES_FIRST, msg, more);
+    }
+    let open = db
+        .notes_unanswered(seat, &item.project)
+        .map_err(read_failed)?;
+    let (answers, letters): (Vec<&ReadLine>, Vec<&ReadLine>) =
+        b.read.iter().partition(|l| l.is_note());
+    let answered: HashSet<&str> = answers.iter().map(|l| l.id.as_str()).collect();
+    // with their words (r5 L2): an id alone is no note read; they were handed over before, so
+    // this counts as no other time
+    let left: Vec<Value> = open
+        .iter()
+        .filter(|n| !answered.contains(n.id.as_str()))
+        .map(note_json)
+        .collect();
+    let strange: Vec<&str> = answered
+        .iter()
+        .copied()
+        .filter(|id| !open.iter().any(|n| n.id == *id))
+        .collect();
+    let notes_off = !left.is_empty() || !strange.is_empty() || answered.len() != answers.len();
     // the check of all, before anything is closed (r3 M1): the ids, then the revs
-    let named: Vec<&str> = b.read.iter().map(|l| l.id.as_str()).collect();
+    let named: Vec<&str> = letters.iter().map(|l| l.id.as_str()).collect();
     let named_set: HashSet<&str> = named.iter().copied().collect();
     let now_of: HashMap<&str, &Letter> = now.iter().map(|l| (l.id.as_str(), l)).collect();
     let missing: Vec<Value> = now
@@ -649,15 +714,20 @@ pub(crate) fn submit_answer(
         .copied()
         .filter(|id| !now_of.contains_key(id))
         .collect();
-    if !missing.is_empty() || !extra.is_empty() || named_set.len() != named.len() {
-        let more = json!({ "missing": missing, "extra": extra });
-        let msg = "read names every letter not read now, once, and no other";
+    let letters_off = !missing.is_empty() || !extra.is_empty() || named_set.len() != named.len();
+    if letters_off || notes_off {
+        let mut more = json!({ "missing": missing, "extra": extra });
+        if notes_off {
+            more["missing_notes"] = json!(left);
+            more["extra_notes"] = json!(strange);
+        }
+        let msg = "read names every letter not read now and every note not answered, each once, \
+                   and no other";
         return answer_with(StatusCode::BAD_REQUEST, "read_mismatch", msg, more);
     }
-    let stale: Vec<Value> = b
-        .read
+    let stale: Vec<Value> = letters
         .iter()
-        .filter(|l| now_of.get(l.id.as_str()).map(|n| n.rev) != Some(l.rev))
+        .filter(|l| now_of.get(l.id.as_str()).map(|n| n.rev) != l.rev)
         .map(|l| json!({ "id": l.id, "rev": now_of.get(l.id.as_str()).map(|n| n.rev) }))
         .collect();
     if !stale.is_empty() {
@@ -669,11 +739,11 @@ pub(crate) fn submit_answer(
     // each letter on its own, at the rev the AI gave (made read first when it is not yet), with
     // its own reason (r4 L1)
     let (mut closed, mut failed) = (Vec::new(), Vec::new());
-    for l in &b.read {
+    for l in &letters {
         let why = why_of(&fresh.id, l.how.trim());
-        let shut = match now_of.get(l.id.as_str()) {
-            Some(n) => close_rev(&*inbox, seat, n, l.rev),
-            None => Err("not open now".to_owned()),
+        let shut = match (now_of.get(l.id.as_str()), l.rev) {
+            (Some(n), Some(rev)) => close_rev(&*inbox, seat, n, rev),
+            _ => Err("not open now".to_owned()),
         };
         match shut.and_then(|rev| inbox.close(seat, &l.id, rev, &why)) {
             Ok(()) => closed.push(l.id.clone()),
@@ -732,7 +802,14 @@ pub(crate) fn submit_answer(
         let id = &fresh.id;
         tracing::warn!(lookback = %id, closed = %ids, why, "dev-flow: a lookback not written");
     };
-    let wrote = match db.add_lookback(row, key, move |_| kept) {
+    let acks = answers.iter().map(|l| NoteAck {
+        note: l.id.clone(),
+        seat: seat.to_owned(),
+        how: l.how.trim().to_owned(),
+        lookback: fresh.id.clone(),
+        at: fresh.now.clone(),
+    });
+    let wrote = match db.add_lookback(row, acks.collect(), key, move |_| kept) {
         Ok(w) => w,
         Err(e) => {
             unwritten("store");

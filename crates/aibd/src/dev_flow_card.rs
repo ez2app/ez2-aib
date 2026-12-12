@@ -393,6 +393,9 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
         b
     });
     put(&mut v, "below", below.collect());
+    let notes = db.notes_on(&item.id)?;
+    let notes = notes.iter().map(|(n, w)| crate::dev_flow_notes::with_json(n, w));
+    put(&mut v, "notes", notes.collect());
     Ok(Some(Value::Object(v)))
 }
 

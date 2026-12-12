@@ -61,8 +61,8 @@ kl '    from.starts_with("seat:") && from != me' \
    '    from.starts_with("seat:") && from != me && false' \
    every_letter_is_named_and_each_is_closed_with_its_own_reason
 # DLB8 (§6 4) a sheet that leaves a letter out is taken (only the extra ones refused)
-kl '    if !missing.is_empty() || !extra.is_empty() || named_set.len() != named.len() {' \
-   '    if !extra.is_empty() || named_set.len() != named.len() {' \
+kl '    let letters_off = !missing.is_empty() || !extra.is_empty() || named_set.len() != named.len();' \
+   '    let letters_off = !extra.is_empty() || named_set.len() != named.len();' \
    every_letter_is_named_and_each_is_closed_with_its_own_reason
 # DLB9 (§6 5) a letter after the sheet does not hold the next claim
 kd '        if open.is_empty() {' \
