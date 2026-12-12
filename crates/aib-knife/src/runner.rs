@@ -1498,15 +1498,28 @@ mod tests {
     fn in_place_bites_survives_and_puts_the_file_back() {
         let t = TempRoot::create("aib-knife-test").unwrap();
         fs::write(t.path.join("f.txt"), "one\nspare\n").unwrap();
-        let sh = "grep -q one f.txt && exit 0; test -f target/aib-knife/restore \
-                  && echo 'test m::t ... FAILED'; exit 1";
+        // each system's own shell: no `sh` on a Windows PATH (aeb5c 2f4687f93e L1)
+        let cmd = if cfg!(windows) {
+            [
+                "cmd",
+                "/C",
+                r"findstr one f.txt >nul && exit 0 & (if exist target\aib-knife\restore echo test m::t ... FAILED) & exit 1",
+            ]
+        } else {
+            [
+                "sh",
+                "-c",
+                "grep -q one f.txt && exit 0; test -f target/aib-knife/restore \
+                 && echo 'test m::t ... FAILED'; exit 1",
+            ]
+        };
         let knife = |name: &str, old: &str| Knife {
             name: name.into(),
             file: "f.txt".into(),
             old: old.into(),
             new: "cut".into(),
             expect_fail: "t".into(),
-            cmd: vec!["sh".into(), "-c".into(), sh.into()],
+            cmd: cmd.map(str::to_owned).into(),
             timeout_s: 60,
         };
         let knives = vec![knife("bites", "one"), knife("survives", "spare")];

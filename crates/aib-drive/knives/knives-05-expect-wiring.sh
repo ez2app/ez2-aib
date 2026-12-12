@@ -76,7 +76,8 @@ python3 -I scripts/knife.py crates/aib-drive/src/observe.rs '    let evidence_re
    -- cargo test -p aib-drive --locked --test observe the_report_says_how_many_evidence_lines_were_unreadable
 # W15 (a9136 N1), W7 (a9136 item 5) without the pub use, drive's own old paths are gone. The callers (main.rs,
 # tests/snapshot.rs) then no longer build, which is no test's failure: a test of the library reads the two lines.
+# W15 keeps it pub(crate): the library's own snapshot.rs takes run_fixed from there (aeb5c bd63928ccd M1).
 wo() { python3 -I scripts/knife.py "crates/aib-drive/src/$1" "$2" "$3" --expect-fail the_readers_old_paths_stay \
          -- cargo test -p aib-drive --locked --lib the_readers_old_paths_stay; }
-wo source.rs 'pub use aib_ghread::{run_fixed, CALL_TIMEOUT};' 'use aib_ghread::{run_fixed, CALL_TIMEOUT}; // knife'
+wo source.rs 'pub use aib_ghread::{run_fixed, CALL_TIMEOUT};' 'pub(crate) use aib_ghread::{run_fixed, CALL_TIMEOUT}; // knife'
 wo snapshot.rs 'pub use aib_ghread::{GhRead, Read};' 'use aib_ghread::Read; // knife'

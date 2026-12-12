@@ -7,7 +7,7 @@ set -eu
 # scripts/knife.py call and only understands plain text and $1..$9.
 ks() { python3 -I scripts/knife.py crates/aib-sys/src/presence_macos.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-sys --locked --lib "$3"; }
-# KS1, KS7 need a Secure Enclave: knives-by-hand-presence-se.sh
+# KS1 needs a Secure Enclave: knives-by-hand-presence-se.sh (KS7 is there too, against a key made on that Mac)
 # KS2 the probe lets an unknown failure through (here: the key does not restore)
 ks '    let key = restore(blob, Some(&*ctx)).map_err(|_| SeError::KeyProbeFailed)?;' \
    '    let Ok(key) = restore(blob, Some(&*ctx)) else { return Ok(()) }; // knife' \
@@ -28,6 +28,10 @@ ks '    if reason.trim().is_empty() {' \
 ks '    if msg.is_empty() || msg.len() > SIGN_MAX {' \
    '    if msg.is_empty() { // knife' \
    bad_arguments_are_refused_before_the_secure_enclave_is_asked
+# KS7 every signature verifies: a fixed vector, no Secure Enclave asked (afb95 bd63928ccd L1)
+ks '    Ok(ok != 0)' \
+   '    Ok(ok != 0 || true) // knife' \
+   the_shared_fixed_vector_verifies_on_macos_too
 # KS8 errSecAuthFailed falls to se_error (c477a T135-b L1)
 ks '        ("NSOSStatusErrorDomain", -25293) => SeError::AuthFailed,' \
    '        ("NSOSStatusErrorDomain", -25292) => SeError::AuthFailed, // knife' \
