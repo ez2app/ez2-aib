@@ -1510,6 +1510,22 @@ fn undo_timer(places: &Places, bk: &Path, sha: &str) -> u8 {
     undo_held(places, bk, crate::probe::unix_now())
 }
 
+/// `build-info` names this build's version and `commit`, clean. Read word by word: the whole line is
+/// never written here, so the file carries no second, unreadable copy of the build-info mark
+/// (`aib-release`'s `info_in_binary` reads every copy and refuses the file if one does not read;
+/// the 77ccfbf893 build had `… version=?? commit=?? dirty=0;` from a format string here).
+pub fn build_info_names(info: &str, version: &str, commit: &str) -> bool {
+    let Some((_mark, rest)) = info.split_once(' ') else {
+        return false;
+    };
+    let want = [
+        format!("version={version}"),
+        format!("commit={commit}"),
+        "dirty=0;".to_owned(),
+    ];
+    rest.split(' ').eq(want.iter().map(String::as_str))
+}
+
 // ------------------------------------------------------------------ the swap
 
 const STOPPED: u8 = 10;
@@ -1541,12 +1557,8 @@ pub fn run(places: &Places, sys: &mut dyn Sys, w: &Want, undo_min: Option<u64>) 
     if sha_bytes(&me) != w.new_sha {
         return stopb(sys, "this binary is not --new-sha");
     }
-    let bi = format!(
-        "aib-build-info version={} commit={} dirty=0;",
-        places.version_line.split(' ').nth(1).unwrap_or("unread"),
-        w.commit
-    );
-    if places.build_info != bi {
+    let version = places.version_line.split(' ').nth(1).unwrap_or("unread");
+    if !build_info_names(&places.build_info, version, &w.commit) {
         return stopb(
             sys,
             &format!(

@@ -948,3 +948,28 @@ fn a_keep_dir_others_may_write_stops_before_the_timer() {
     assert!(!t.root.join("sd/unit").exists(), "never armed");
     assert_eq!(sha(&t.places.hc), w.old_sha, "unchanged");
 }
+
+#[test]
+fn the_build_info_is_read_word_by_word() {
+    let v = "0.2.0-preview.20";
+    let ok = build_info();
+    assert!(build_info_names(&ok, v, COMMIT), "reason: clean");
+    let dirty = ok.replace("dirty=0;", "dirty=1;");
+    assert!(!build_info_names(&dirty, v, COMMIT), "reason: dirty_1");
+    assert!(!build_info_names(&ok, v, &"f".repeat(40)), "reason: other_commit");
+    assert!(!build_info_names(&ok, "0.2.0", COMMIT), "reason: other_version");
+    let more = ok.replace(" dirty=0;", " extra=1 dirty=0;");
+    assert!(!build_info_names(&more, v, COMMIT), "reason: a_word_more");
+}
+
+#[test]
+fn this_module_writes_no_build_info_mark() {
+    // aib-release reads every copy of the mark in the built file; one that does not read whole
+    // makes it refuse the file (77ccfbf893: a format string here left `version=?? commit=??`)
+    let src = include_str!("../hostswap.rs");
+    let bad: Vec<&str> = src
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//") && l.contains("aib-build-info"))
+        .collect();
+    assert!(bad.is_empty(), "reason: mark_in_code {bad:?}");
+}

@@ -120,3 +120,10 @@ k hostswap.rs '.iter().all(|d| rootdir(places, d));' '.iter().all(|d| rootdir(pl
 # HSWP32 "no-hash" is taken as known: every plan without a hash would pass (reason: known_no_hash; afb95 L1)
 k hostswap.rs '        if !known_id(id) || id == "no-hash" {' '        if !known_id(id) || id == "no-hash!" { // knife' \
   hostswap::tests::the_arguments_are_read_exactly
+# HSWP33 the build info mark is written in the code again (reason: mark_in_code; the 77ccfbf893 build)
+k hostswap.rs 'not commit {} with dirty=0",' 'not commit {} with dirty=0 aib-build-info", // knife' \
+  hostswap::tests::this_module_writes_no_build_info_mark
+# HSWP34 a build with dirty=1 is taken: only the first two words are read (reason: dirty_1)
+k hostswap.rs "    rest.split(' ').eq(want.iter().map(String::as_str))" \
+  "    rest.split(' ').take(2).eq(want.iter().take(2).map(String::as_str)) // knife" \
+  hostswap::tests::the_build_info_is_read_word_by_word
