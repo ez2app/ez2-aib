@@ -484,7 +484,7 @@ fn described() -> String {
 }
 
 /// Each key's shape in the tool's schema.
-const SHAPES: [(&str, &str, &str); 49] = [
+const SHAPES: [(&str, &str, &str); 50] = [
     ("item", "string", "a task's id"),
     ("ticket", "string", "one of the task's ticket ids"),
     (
