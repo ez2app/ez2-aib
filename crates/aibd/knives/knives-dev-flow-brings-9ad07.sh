@@ -92,8 +92,8 @@ kb '.filter(|c| !placed.contains(*c))' \
    work_no_mark_holds_is_listed_and_an_unread_mark_is_an_error
 
 # FBR15 a task given to another seat stays in the hand of the one before
-kb '                if h.now.remove(&m.item) {' \
-   '                if false && h.now.remove(&m.item) {' \
+kb '        if !self.now.remove(item) {' \
+   '        if true || !self.now.remove(item) {' \
    a_mark_with_no_head_and_a_task_given_away
 
 # FBR16 (afb95 2) another done than the one pressed, or a 不對 since
@@ -127,8 +127,8 @@ ks $'WHERE to_cell IN (\'plan\', \'code\')' \
    what_was_said_since_the_press_stops_the_merge
 
 # FBR22 (r10a 2) what a seat made with no task in hand goes though no list has it
-kb '            mine.retain(|c| !(under.contains(c) && shown.early.iter().any(|e| e == *c)));' \
-   '            mine.retain(|c| !(under.contains(c) || shown.early.iter().any(|e| e == *c)));' \
+kb '            let of = |c: &&str| under.contains(c) && shown.early.iter().any(|e| e == *c);' \
+   '            let of = |c: &&str| under.contains(c) || shown.early.iter().any(|e| e == *c);' \
    work_of_no_task_is_merged_only_as_its_reviewers_were_shown_it
 
 # FBR23 (r10a 4, afb95 on 44092c195 L3) the list of another seat's done is taken
@@ -142,8 +142,8 @@ kb '        if s.loose && !moved {' \
    what_is_left_of_a_task_given_away_goes_by_the_next_list
 
 # FBR25 (r10a 6) what is left of a task given away has no way out
-kb '                        h.away.insert(m.item.clone());' \
-   '                        h.away.remove(&m.item);' \
+kb '            self.away.insert(item.to_owned());' \
+   '            self.away.remove(item);' \
    what_is_left_of_a_task_given_away_goes_by_the_next_list
 
 # FBR26 (r10b, afb95 L1) what no mark holds is not listed on the done
@@ -165,6 +165,31 @@ kb '    let other = |i: &str| if i == item { Ok(None) } else { passed(i) };' \
 kb '    let (under, brought) = (g.under(claim), g.under(head));' \
    '    let (under, brought) = (g.under(claim), g.under(claim));' \
    a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
+
+# FBR30 (aeb5c on 28938b4e7 L3) the task claimed at the end is given away, and no done lists it
+kb '            out[n].claim = Some(item.to_owned());' \
+   '            out[n].claim = Some(item.to_owned()).filter(|_| false);' \
+   what_was_there_before_a_task_given_away_goes_to_the_seats_next_one
+
+# FBR31 with another task in hand it waits for the next claim
+kb '            self.settle(out, &next);' \
+   '            let _ = next; // knife' \
+   what_was_there_before_a_task_given_away_goes_to_the_seats_next_one
+
+# FBR32 one the seat handed in itself moves too
+kb '        if !self.now.remove(item) {' \
+   '        if !self.now.remove(item) && item.is_empty() {' \
+   what_was_there_before_a_task_given_away_goes_to_the_seats_next_one
+
+# FBR33 (L4) listed and waiting for its passes: merged
+kb 'handed(item).map(|l| l.filter(|l| !l.waits));' \
+   'handed(item).map(|l| l.filter(|l| !l.waits || !l.head.is_empty()));' \
+   work_listed_by_a_done_not_passed_yet_waits_for_that_task
+
+# FBR34 and not said as that task's
+kb '                add(&mut items, i, mine.iter().copied().filter(of));' \
+   '                add(&mut items, i, mine.iter().copied().filter(of).take(0));' \
+   work_listed_by_a_done_not_passed_yet_waits_for_that_task
 
 # FBR0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_brings.rs <<'PY'

@@ -10681,6 +10681,16 @@ fn proposable(c: &Connection, parent: &ItemRow) -> rusqlite::Result<Option<FlowR
 }
 
 impl FlowDb {
+    /// Why a proposal under `parent` could not be accepted now, by the check its write makes
+    /// ([`proposable`]); read before a window is asked for (aeb5c on 690b3721f M1).
+    pub fn proposable_now(&self, parent: &str) -> Result<Option<FlowRefused>> {
+        let c = self.read()?;
+        let Some(parent) = item_in(&c, parent)? else {
+            return Ok(Some(FlowRefused::ItemMissing));
+        };
+        Ok(proposable(&c, &parent)?)
+    }
+
     /// Propose a task under the small item `p.parent` (3.3.5), rev 1, in the parent's project.
     /// Nothing is added to `items`: a proposal is no task until it is accepted.
     pub fn propose(

@@ -41,7 +41,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The board's station of a project once a step moved, and once every small item is done.
 pub const STATION_DEV: &str = "dev";
@@ -52,6 +52,9 @@ pub const STATE_DONE: &str = "done";
 pub const STATE_CANCELLED: &str = "cancelled";
 /// The board's tab of a project with something waiting for the person (等你, shown first).
 pub const TAB_WAITING: &str = "waiting";
+
+/// The most small items a row names as still empty.
+const EMPTY_NAMED: usize = 5;
 
 /// A dot of the folded tree (綠做完、藍進行中、金等待、空心還沒開始).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -85,6 +88,8 @@ pub(crate) struct Row<'a> {
     pub(crate) task: bool,
     done: usize,
     total: usize,
+    /// The names of the small items under it with no task to count, not put aside.
+    empty: Vec<String>,
 }
 
 /// A seat as the page shows it: its id and its brand, null when AIB 2.0 does not know it.
@@ -172,8 +177,17 @@ pub(crate) fn rows_of<'a>(
             task,
             done: 0,
             total: 0,
+            empty: Vec::new(),
         });
     }
+    // the small items with no task to count: they keep what is above them from being done
+    let counted = |r: &&Row<'_>| r.task && r.state != STATE_CANCELLED;
+    let bare = |m: &&Row<'_>| {
+        let small = m.layer == Some(Layer::Minor) && !m.task && m.state == STATE_RUNNING;
+        let mut tasks = rows.iter().filter(counted);
+        small && !tasks.any(|r| is_under(&by_id, r.item, &m.item.id))
+    };
+    let bare: Vec<&ItemRow> = rows.iter().filter(bare).map(|r| r.item).collect();
     // the dot and progress of what is no task from the tasks under it (not put aside)
     for at in 0..rows.len() {
         if rows[at].task {
@@ -188,7 +202,11 @@ pub(crate) fn rows_of<'a>(
         let done = tasks.iter().filter(|(s, _)| *s == STATE_DONE).count();
         let not_done = tasks.iter().filter(|(_, d)| *d != Dot::Done);
         let most = not_done.map(|(_, d)| *d).max();
+        let top = &rows[at].item.id;
+        let empty = bare.iter().filter(|i| is_under(&by_id, i, top));
+        let empty = empty.map(|i| i.name.clone()).take(EMPTY_NAMED).collect();
         let row = &mut rows[at];
+        row.empty = empty;
         row.done = done;
         row.total = tasks.len();
         if row.dot != Dot::Done && row.total > 0 {
@@ -242,6 +260,10 @@ fn row_json(db: &FlowDb, store: &Store, r: &Row<'_>) -> aib_store::Result<Value>
     if r.total > 0 {
         v["progress"] = json!({ "done": r.done, "total": r.total });
     }
+    // every task done and still not done: what it waits for (18992 on 690b3721f L2)
+    if r.state == STATE_RUNNING && r.done == r.total && !r.empty.is_empty() {
+        v["empty"] = json!(r.empty);
+    }
     if let Some(at) = &r.at {
         v["at"] = json!(at);
     }
@@ -281,7 +303,12 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
         }
         v
     };
-    let proposals: Vec<Value> = proposals.iter().map(shown).collect();
+    // proposed again since under the same name: the old one is not listed
+    let again = |n: usize, q: &ProposalRow| {
+        stale(&t.items, q) && proposals[n + 1..].iter().any(|x| x.name == q.name)
+    };
+    let left = proposals.iter().enumerate().filter(|(n, q)| !again(*n, q));
+    let proposals: Vec<Value> = left.map(|(_, q)| shown(q)).collect();
     Ok((
         StatusCode::OK,
         json!({
@@ -360,9 +387,14 @@ fn board_row(
         }
     }
     let proposals = db.proposals_of(&p.id)?;
-    let agree = proposals
+    // one under an item put aside, or of an older breakdown, can be accepted by nobody now
+    let running = rows.iter().filter(|r| r.state == STATE_RUNNING);
+    let running: HashSet<&str> = running.map(|r| r.item.id.as_str()).collect();
+    let mine = proposals
         .iter()
-        .filter(|q| q.accepted.is_none() && q.estimated() && !stale(&items, q))
+        .filter(|q| running.contains(q.parent.as_str()));
+    let agree = mine
+        .filter(|q| q.accepted.is_none() && q.estimated())
         .count();
     let waiting = accept + agree + guard;
     let tab = if cancelled {

@@ -55,10 +55,10 @@ use crate::owner_ok::Ask;
 use aib_approve::category::Category;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
-    needs_round, BreakdownRow, BreakerRow, DeferAct, DeferRow, FlowDb, FlowRefused, FlowTable,
-    ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey, SpanWrite, SplitItem,
-    SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER, LEVEL_MAJOR, LEVEL_MINOR,
-    LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED, MARK_TOO_BIG,
+    layers::Layers, needs_round, BreakdownRow, BreakerRow, DeferAct, DeferRow, FlowDb, FlowRefused,
+    FlowTable, ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey, SpanWrite,
+    SplitItem, SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER, LEVEL_MAJOR,
+    LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED, MARK_TOO_BIG,
 };
 use aib_store::{MessageDb, Store};
 use axum::extract::Path as UrlPath;
@@ -1294,14 +1294,15 @@ fn tests_answer(cx: &SplitCx<'_>, key_who: &str, by: &str, body: &Value, fresh: 
     let Some(item) = db.item(&b.item).map_err(read_failed)? else {
         return refused_as(FlowRefused::ItemMissing);
     };
-    if item.level != LEVEL_MINOR {
+    let tree = current_tree(&db, &item.project).map_err(read_failed)?;
+    let minor = |t: &Tree| Layers::of(&t.items, &t.broken).is_split_minor(&item);
+    if !tree.as_ref().is_some_and(minor) {
         return Err(bad(
             "not_minor",
             "怎麼試 is confirmed on a minor item (小項目)",
         ));
     }
     // afb95 REVIEW ef01b0ff7 N1: an older breakdown's item opens no window
-    let tree = current_tree(&db, &item.project).map_err(read_failed)?;
     let in_tree = tree.is_some_and(|t| t.items.iter().any(|i| i.id == item.id));
     if !in_tree {
         return refused_as(FlowRefused::NotCurrent);
@@ -2711,6 +2712,82 @@ mod tests {
         let got = code(&h.flow_act(FlowAct::TaskAccept, &take));
         let gone = (StatusCode::CONFLICT, "not_current".to_owned());
         assert_eq!(got, gone, "reason: a_window_for_an_old_one");
+        // proposed again under the new small item: the old one is not listed any more
+        let s1 = h.id(&p, "s1");
+        let b = json!({
+            "type": crate::dev_flow_api::TASK_PROPOSE, "parent": s1, "name": "one more",
+            "how_to_test": "open it", "idem_key": "q2",
+        });
+        ok(h.flow_act(FlowAct::TaskPropose, &b));
+        let left = left_tree(&h, &p)["proposals"].clone();
+        let left = left.as_array().expect("proposals");
+        assert_eq!(left.len(), 1, "reason: the_old_one_stays");
+        assert!(left[0].get("stale").is_none(), "reason: the_new_one_gone");
+    }
+
+    // DLY10 (aeb5c on 690b3721f M1) a small item put aside: what was proposed under it waits for
+    // nobody and opens no window, by the check the write makes; brought back, it waits again
+    #[test]
+    fn a_proposal_under_a_small_item_put_aside_waits_for_nobody() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let s1 = h.id(&p, "s1");
+        writes(&h, &s1, A);
+        let b = json!({
+            "type": crate::dev_flow_api::TASK_PROPOSE, "parent": s1, "name": "one more",
+            "how_to_test": "open it", "idem_key": "q1",
+        });
+        let q = text(&ok(h.flow_act(FlowAct::TaskPropose, &b))["proposal"]["id"]);
+        let e = NewEstimate {
+            id: "e1".to_owned(),
+            proposal: q.clone(),
+            proposal_rev: 1,
+            minutes: 30,
+            why: "one file".to_owned(),
+            who: A.to_owned(),
+        };
+        let w = h.db.estimate(e, key(A, "e1"), kept, |r| r.id.clone());
+        assert!(matches!(w.expect("estimate"), Wrote::New(_)));
+        let agree = || on_board(&h)["waiting"]["agree"].clone();
+        assert_eq!(agree(), 1);
+        ok(h.page(&defer(&s1, h.tree_rev(&p), "d1")));
+        assert_eq!(agree(), 0, "reason: waits_with_no_button");
+        let take = json!({
+            "type": crate::dev_flow_api::TASK_ACCEPT, "proposal": q, "rev": 1, "idem_key": "a1",
+        });
+        let got = code(&h.flow_act(FlowAct::TaskAccept, &take));
+        let aside = (StatusCode::CONFLICT, "item_deferred".to_owned());
+        assert_eq!(got, aside, "reason: refused_after_the_fingerprint");
+        ok(h.page(&undefer(&s1, h.tree_rev(&p), "u1")));
+        assert_eq!(agree(), 1, "reason: not_back");
+    }
+
+    // DLY11 (18992 on 690b3721f L2) a small item still empty keeps what is above it from being
+    // done: once nothing else does, the row above names it; not one put aside, nor while a task
+    // is still to do
+    #[test]
+    fn the_row_above_names_the_small_item_still_empty() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let (m1, s1) = (h.id(&p, "m1"), h.id(&p, "s1"));
+        let empty = json!({
+            "type": crate::dev_flow_api::ITEM_ADD, "project": p, "parent": m1,
+            "name": "not yet", "how_to_test": "open it", "idem_key": "e1",
+        });
+        let empty = text(&ok(h.flow_act(FlowAct::ItemAdd, &empty))["item"]["id"]);
+        let named = || {
+            let tree = left_tree(&h, &p);
+            let rows = tree["rows"].as_array().expect("rows");
+            let one = rows.iter().find(|r| r["id"] == json!(m1));
+            one.expect("reason: no_row").get("empty").cloned()
+        };
+        assert_eq!(named(), None, "reason: named_with_tasks_to_do");
+        ok(h.page(&defer(&s1, h.tree_rev(&p), "d1")));
+        assert_eq!(named(), Some(json!(["not yet"])), "reason: not_named");
+        ok(h.page(&defer(&empty, h.tree_rev(&p), "d2")));
+        assert_eq!(named(), None, "reason: one_put_aside_named");
     }
 
     // DLY9 (3.3.6 r3) the main item of a broken-down tree is the major one: the next task and

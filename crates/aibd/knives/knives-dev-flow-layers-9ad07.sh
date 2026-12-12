@@ -36,8 +36,8 @@ kl '        at && !self.over.contains(i.id.as_str())' \
    '        at && (i.id.is_empty() || !self.over.is_empty())' \
    a_task_has_nothing_under_it_and_is_at_the_task_layer_of_a_broken_down_tree
 # FLY3 what sits under an item put aside is still counted
-kl '        up.iter().any(|x| x.skip_at.is_some() || aside.contains(&x.id))' \
-   '        up.iter().take(1).any(|x| x.skip_at.is_some() || aside.contains(&x.id))' \
+kl '            .any(|x| x.skip_at.is_some() || aside.contains(&x.id))' \
+   '            .take(1).any(|x| x.skip_at.is_some() || aside.contains(&x.id))' \
    a_task_has_nothing_under_it_and_is_at_the_task_layer_of_a_broken_down_tree
 # FLY4 a level no such tree has is guessed to be a task
 kl '            _ => None,' \
@@ -76,12 +76,12 @@ kc '        .filter(|r| r.state != STATE_CANCELLED && r.task)' \
    '        .filter(|r| r.state != STATE_CANCELLED)' \
    the_four_places_count_the_same_tasks_of_a_broken_down_tree
 # FLY12 what was proposed before the breakdown waits for the person for good
-kb '        .filter(|q| q.accepted.is_none() && q.estimated() && !stale(&items, q))' \
-   '        .filter(|q| q.accepted.is_none() && q.estimated())' \
+kb '        .filter(|q| running.contains(q.parent.as_str()));' \
+   '        .filter(|q| running.is_empty() || !q.parent.is_empty());' \
    a_proposal_of_an_older_breakdown_waits_for_nobody
 # FLY13 the owner is asked for a fingerprint for one that cannot be accepted
-ka '    if !tree.is_some_and(|t| t.items.iter().any(|i| i.id == q.parent)) {' \
-   '    if false && !tree.is_some_and(|t| t.items.iter().any(|i| i.id == q.parent)) {' \
+ka '    if let Some(r) = db.proposable_now(&q.parent).map_err(read_failed)? {' \
+   '    if let Some(r) = None::<FlowRefused> {' \
    a_proposal_of_an_older_breakdown_waits_for_nobody
 # FLY14 a needed task not begun is passed over, and what it is under taken as empty
 kn '            any = true;' \
@@ -94,6 +94,31 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs \
    --expect-fail a_lookback_keeps_to_the_major_item_of_the_task \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
 
+# FLY21 (aeb5c on 690b3721f M1) what waits under an item put aside waits for the person
+kb '    let running = rows.iter().filter(|r| r.state == STATE_RUNNING);' \
+   '    let running = rows.iter().filter(|r| r.state != STATE_DONE);' \
+   a_proposal_under_a_small_item_put_aside_waits_for_nobody
+# FLY22 (M1) it is refused only after the fingerprint
+ka '    if let Some(r) = db.proposable_now(&q.parent).map_err(read_failed)? {' \
+   '    if let Some(r) = db.proposable_now(&q.parent).map_err(read_failed)?.filter(|r| matches!(r, FlowRefused::NotCurrent)) {' \
+   a_proposal_under_a_small_item_put_aside_waits_for_nobody
+# FLY23 (L2) what was proposed again is still listed
+kb '        stale(&t.items, q) && proposals[n + 1..].iter().any(|x| x.name == q.name)' \
+   '        stale(&t.items, q) && proposals[n + 1..].is_empty() && q.name.is_empty()' \
+   a_proposal_of_an_older_breakdown_waits_for_nobody
+# FLY24 (18992 L2) the empty small item is not named
+kb '        row.empty = empty;' \
+   '        row.empty = empty; row.empty.clear();' \
+   the_row_above_names_the_small_item_still_empty
+# FLY25 one put aside is named too
+kb ' && !m.task && m.state == STATE_RUNNING;' \
+   ' && !m.task && m.state != STATE_DONE;' \
+   the_row_above_names_the_small_item_still_empty
+# FLY26 (N1) the small items of a tree by hand are taken for a breakdown's
+kl '        self.broken.contains(&i.project) && self.layer(i) == Some(Layer::Minor)' \
+   '        self.layer(i) == Some(Layer::Minor)' \
+   a_task_has_nothing_under_it_and_is_at_the_task_layer_of_a_broken_down_tree
+
 # ---- the page (apps/web/test/ws-static.test.cjs, devflow_layer_* / devflow_old_proposal_*) ----
 # FLY16 a row with no layer is given one
 kp "const layerWord = (it) => (own(LAYER, it.layer) ? W[LAYER[it.layer]] : '');" \
@@ -104,6 +129,12 @@ kp "if (!brokenDown()) bar.appendChild(moveSelect(it));" "bar.appendChild(moveSe
 kp "(brokenDown() ? 'task' : 'subtask')" "'subtask'"
 # FLY19 what was proposed before the breakdown is not shown: gone with no word
 kp "if (q && q.stale === true) list.appendChild(oldProposal(q));" ";"
+# FLY27 the small item still empty is not said on the page
+kp "if (Array.isArray(r.empty) && r.empty.length) li" "if (false) li"
+# FLY28 one put aside has no words of its own
+kp "item_deferred: 'q_deferred', " ""
+# FLY29 the list of progress has what is put aside above it
+kp "if (c.task === true && !c.put_aside) out.push(c);" "if (c.task === true && !c.skip_at) out.push(c);"
 # FLY20 the card names the layer by the level of a broken-down tree
 python3 -I scripts/knife.py apps/web/dist/dev-flow-card.js \
    "has(LV, c.layer) ? W[LV[c.layer]] : ''" "W.lv_minor" \

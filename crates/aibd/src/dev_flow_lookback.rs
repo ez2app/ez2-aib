@@ -236,12 +236,7 @@ pub(crate) fn task_done(db: &FlowDb, task: &str) -> aib_store::Result<bool> {
 
 /// When `seat` last looked back on this project's tasks; else when it first claimed a task
 /// under `main`; else none (everything counts).
-fn since_of(
-    db: &FlowDb,
-    tree: &Tree,
-    main: &str,
-    seat: &str,
-) -> aib_store::Result<Option<String>> {
+fn since_of(db: &FlowDb, tree: &Tree, main: &str, seat: &str) -> aib_store::Result<Option<String>> {
     let ids: HashSet<&str> = tree.items.iter().map(|i| i.id.as_str()).collect();
     let last = db
         .lookbacks_by(seat)?

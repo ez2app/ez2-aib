@@ -1094,6 +1094,9 @@ fn item_view(i: &ItemRow, snap: &Snapshot, layers: &Layers<'_>) -> Value {
     if let Some(l) = layers.layer(i) {
         v["layer"] = json!(l.as_str());
     }
+    if layers.out(i, &snap.aside) {
+        v["put_aside"] = json!(true);
+    }
     let rules: Vec<Value> = task_rules_of(snap, &i.id)
         .into_iter()
         .map(|text| json!({ "text": text }))
@@ -1234,10 +1237,19 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
         Some(s) => s.merge_here(id, merge).map_err(read_failed)?,
         None => merge,
     };
+    let mut view = item_view(&item, &snap, &Layers::of(&snap.items, &snap.broken));
+    // an older breakdown's, or added before there was one: no layer of the tree now (18992 on
+    // 690b3721f N2)
+    let tree = crate::dev_flow_split::current_tree(&db, &item.project).map_err(read_failed)?;
+    if !tree.is_some_and(|t| t.items.iter().any(|i| i.id == item.id)) {
+        if let Some(o) = view.as_object_mut() {
+            o.remove("layer");
+        }
+    }
     let mut out = (
         StatusCode::OK,
         json!({
-            "item": item_view(&item, &snap, &Layers::of(&snap.items, &snap.broken)),
+            "item": view,
             "cell": rows.last().map(|s| s.to_cell.clone()),
             "ruleset": ruleset,
             "tickets": last,
@@ -4266,10 +4278,9 @@ fn task_accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
         let (status, v) = refusal_of(&r);
         return Ok(with_request_id(status, v));
     }
-    // 3.3.6: no window for one under an item an older breakdown left
-    let tree = db.tree(&q.project).map_err(read_failed)?;
-    if !tree.is_some_and(|t| t.items.iter().any(|i| i.id == q.parent)) {
-        let (status, v) = refusal_of(&FlowRefused::NotCurrent);
+    // 3.3.6: no window for one the file would not take now
+    if let Some(r) = db.proposable_now(&q.parent).map_err(read_failed)? {
+        let (status, v) = refusal_of(&r);
         return Ok(with_request_id(status, v));
     }
     let Some(e) = q.estimate.as_ref() else {

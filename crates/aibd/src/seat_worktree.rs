@@ -847,6 +847,9 @@ pub struct TreeState {
 /// another file — and no `-c` turns those off as a class (b4297 probes 11-20: filter on status,
 /// smudge on merge, alternateRefsCommand on fetch and a redirected `.git` file on diff all ran).
 /// So before any git there the settings are read as plain text and only these keys may appear.
+///
+/// Never a `log.*` key here: `log.showSignature` prints lines before the names `git log` lists,
+/// and the first name would be read with them (afb95 on 690b3721f N2).
 const CONFIG_OK: &[&str] = &[
     "core.repositoryformatversion",
     "core.filemode",
@@ -1633,10 +1636,11 @@ const GITHUB_RUNS: [&str; 2] = ["workflows", "actions"];
 /// named `.codex` / `.claude`, or a file named as in [`crate::seats::PROJECT_SETTINGS`] at any
 /// depth (a seat may open a sub-folder, and the files are looked for upward from there). Compared
 /// without case: macOS and Windows folders are case-insensitive by default; and without the
-/// spaces and dots at a part's end, which Windows drops.
+/// spaces and dots at a part's end, which Windows drops. White space before the whole path is
+/// what git may print between two names, never a name AIB reads (afb95 on 690b3721f N2).
 pub fn loads_as_settings(path: &str) -> bool {
     let part = |p: &str| p.trim_end_matches([' ', '.']).to_ascii_lowercase();
-    let parts: Vec<String> = path.split('/').map(part).collect();
+    let parts: Vec<String> = path.trim_start().split('/').map(part).collect();
     let dir = |p: &String| SETTINGS_DIRS.iter().any(|d| p == d);
     let file = |p: &String| {
         crate::seats::PROJECT_SETTINGS
@@ -2165,6 +2169,8 @@ mod tests {
             ".GitHub/Actions/a/action.yml",
             "CLAUDE.md ",
             "sub/.claude./settings.json",
+            "\nCLAUDE.md",
+            " .codex/config.toml",
         ] {
             assert!(loads_as_settings(p), "reason: settings_missed {p}");
         }

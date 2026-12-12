@@ -32,7 +32,7 @@ use crate::dev_flow_api::{
 };
 use crate::dev_flow_summary::TreeNow;
 use aib_store::flow::{
-    FlowDb, FlowRefused, FlowTable, NewTeamPlan, ReqKey, SplitView, TeamPlanRow, LEVEL_MINOR,
+    layers::Layers, FlowDb, FlowRefused, FlowTable, NewTeamPlan, ReqKey, SplitView, TeamPlanRow,
 };
 use aib_store::{MessageDb, Store};
 use axum::extract::Path as UrlPath;
@@ -504,10 +504,11 @@ fn adds_json(a: &Adds) -> Value {
 /// The minor items of the tree now and those put aside.
 fn minors_of(v: &SplitView) -> (Vec<String>, HashSet<String>) {
     let now = TreeNow::of(v);
+    let layers = Layers::of(&v.items, &v.broken);
     let minors = v
         .items
         .iter()
-        .filter(|i| i.level == LEVEL_MINOR)
+        .filter(|i| layers.is_split_minor(i))
         .map(|i| i.id.clone())
         .collect();
     (minors, now.out)
@@ -923,7 +924,7 @@ mod tests {
     use aib_core::flowrec::event::TEAM_PLANNED;
     use aib_store::flow::{
         DeferAct, DraftLock, DraftRow, NewBreakdown, NewProject, Put, Request, SplitItem, TalkRow,
-        Wrote, LEVEL_MAJOR, LEVEL_OUTLINE, LEVEL_TASK, PERSON,
+        Wrote, LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, PERSON,
     };
     use aib_store::{Member, ThreadRow};
     use std::sync::atomic::{AtomicUsize, Ordering};

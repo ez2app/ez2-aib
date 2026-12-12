@@ -1593,7 +1593,9 @@ impl Steps {
             };
             // one that lists less, or was filed before there was a list, is handed in again for
             // it (aeb5c r10 L2, afb95 on 44092c195 L1)
-            let listed = last.as_ref().is_some_and(|c| tk::lists_all(&c.checks, &shown));
+            let listed = last
+                .as_ref()
+                .is_some_and(|c| tk::lists_all(&c.checks, &shown));
             let before = last.and_then(|c| c.head);
             if before.is_some() && before == seen.head && listed {
                 // put back as it was handed in: the reviewers are called to it again

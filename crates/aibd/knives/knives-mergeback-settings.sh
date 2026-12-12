@@ -10,8 +10,8 @@ k crates/aibd/src/seat_worktree.rs '    parts.iter().any(dir) || parts.last().is
      '    parts.first().is_some_and(dir) || parts.last().is_some_and(file)' \
      settings_paths_are_found_at_any_depth_and_case
 # MS2 case matters (.Claude on a case-insensitive folder)
-k crates/aibd/src/seat_worktree.rs "    let parts: Vec<String> = path.split('/').map(str::to_ascii_lowercase).collect();" \
-     "    let parts: Vec<String> = path.split('/').map(str::to_owned).collect(); // knife" \
+k crates/aibd/src/seat_worktree.rs "    let part = |p: &str| p.trim_end_matches([' ', '.']).to_ascii_lowercase();" \
+     "    let part = |p: &str| p.trim_end_matches([' ', '.']).to_owned(); // knife" \
      settings_paths_are_found_at_any_depth_and_case
 # MS3 AGENTS.override.md is not looked at
 k crates/aibd/src/seat_worktree.rs '            .chain(SETTINGS_FILES_MORE.iter())' \

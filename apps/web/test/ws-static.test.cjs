@@ -407,7 +407,8 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       document: { hidden: true }, W: L['zh-TW'], openId: 'dfp_1', reads: 0, setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => String(x),
       $: (id) => (id === 'dfProgRows' ? rows : node()), el: (tag, cls, text) => Object.assign(node(), { tag, cls, textContent: text === undefined ? '' : text }),
-      tree: [{ id: 'dfi_s', level: 1, task: false, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, task: true, ord: 1, parent: 'dfi_s', name: 'Pear' }],
+      tree: [{ id: 'dfi_s', level: 1, task: false, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, task: true, ord: 1, parent: 'dfi_s', name: 'Pear' },
+        { id: 'dfi_2', level: 2, task: true, ord: 2, parent: 'dfi_s', name: 'Fig', put_aside: true }], // 先不做的:不讀、不畫
     };
     px.kids = (p) => px.tree.filter((i) => (i.parent || '') === (p || ''));
     const P = (o) => Object.assign({ cell: 'code', state: 'working', since: '2026-12-11T09:00:00.000Z', ms: 0, work_ms: 0, estimated: false, cells: [] }, o);
@@ -717,7 +718,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const tree = {
       project: 'dfp_1', tree_rev: 3, progress: { done: 1, total: 3 },
       rows: [
-        R('dfi_s1', null, 1, 'running', 'waiting', { progress: { done: 1, total: 3 } }),
+        R('dfi_s1', null, 1, 'running', 'waiting', { progress: { done: 1, total: 3 }, empty: ['Not-yet-<b>'] }),
         R('dfi_t1', 'dfi_s1', 2, 'done', 'done', { ai: { seat: 'seat_a1', brand: 'claude' } }),
         R('dfi_t2', 'dfi_s1', 2, 'running', 'waiting', { at: { cell: 'code', kind: 'code' }, ai: { seat: 'seat_x9', brand: null } }),
         R('dfi_t4', 'dfi_t2', 3, 'running', 'working', { at: { cell: 'own_1', kind: 'custom', name: 'Check-ssl' } }),
@@ -745,7 +746,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       return { ok: false, status: 404, code: 'not_found', body: {} };
     };
     vm.createContext(sx);
-    vm.runInContext(js.slice(a, b) + '\nthis.SIDE = SIDE; this.BOARD = BOARD; this.CARD = CARD; this.ADD = ADD; this.boardEvent = boardEvent; this.sideEvent = sideEvent;', sx);
+    vm.runInContext(js.slice(a, b) + '\nthis.SIDE = SIDE; this.BOARD = BOARD; this.CARD = CARD; this.ADD = ADD; this.qWords = qWords; this.boardEvent = boardEvent; this.sideEvent = sideEvent;', sx);
     const texts = (x) => [x.textContent, ...(x.kids || []).map(texts)].join(' ');
     const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids || []) all(k, f, out); return out; };
     const rowsShown = () => ids.dfSideRows.kids;
@@ -760,6 +761,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       // 收著:只看到小項目;展開了,執行中這一頁的列數 = 分頁上的數;展開只記 id
       const oldRow = rowsShown().find((r) => texts(r).includes('Old-fig'));
       ok(rowsShown().length === 2 && texts(rowsShown()[0]).includes('N dfi_s1'), 'reason: devflow_side_collapsed_rows');
+      // 做完的都做完了還沒算完成:寫出是哪個小項目還沒有任務
+      ok(texts(rowsShown()[0]).includes(W.tr_empty.replace('{names}', 'Not-yet-<b>')), 'reason: devflow_side_empty_small_item_not_named');
+      // 指紋前就擋下的兩種:有自己的字,不寫「沒做成」
+      ok(sx.qWords({ code: 'item_deferred', status: 409 }) === W.q_deferred && sx.qWords({ code: 'already_skipped', status: 409 }) === W.q_deferred, 'reason: devflow_put_aside_has_no_words');
       // 3.3.6:重新拆過以前提的,寫出來請重新提,沒有「同意」
       ok(oldRow && texts(oldRow).includes(W.q_state_old) && !all(oldRow, (x) => x.tag === 'button').length, 'reason: devflow_old_proposal_offered');
       const toggle = (r) => all(r, (x) => x.tag === 'button' && /dftg/.test(x.className))[0];

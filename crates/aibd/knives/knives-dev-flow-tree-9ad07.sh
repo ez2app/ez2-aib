@@ -71,8 +71,8 @@ kb '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard 
    '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard, "resource": 0 });' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT12 (§2) a proposal not estimated yet waits for the person's 同意
-kb '        .filter(|q| q.accepted.is_none() && q.estimated() && !stale(&items, q))' \
-   '        .filter(|q| q.accepted.is_none() && !stale(&items, q))' \
+kb '        .filter(|q| q.accepted.is_none() && q.estimated())' \
+   '        .filter(|q| q.accepted.is_none())' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT13 (§2) a project all put aside is not in 取消
 kb '    let cancelled = !top.is_empty() && top.iter().all(|r| r.state == STATE_CANCELLED);' \

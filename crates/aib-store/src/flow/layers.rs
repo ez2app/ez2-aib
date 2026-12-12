@@ -1,7 +1,9 @@
 //! FLOW 3.3.6 兩種樹的層級 (做法 r2, r3): what an item is in its project's tree, the one place
 //! that says it. A tree by hand has three layers (小項目, 任務, 子任務); a broken-down one has
 //! four (總綱, 大項目, 小項目, 任務). Every count of tasks and every choice of the next one reads
-//! [`Layers`], never an item's level.
+//! [`Layers`], never an item's level. Two reads go by the level alone, as they are of a
+//! breakdown's own items, whose levels are its layers: `majors_left` (one major item stays) and
+//! the view of a breakdown's tasks and what they need (`dev_flow_split::view_json`).
 
 use super::*;
 
@@ -105,7 +107,14 @@ impl<'a> Layers<'a> {
     /// [`FlowDb::aside_now`] reads it).
     pub fn out(&self, i: &'a ItemRow, aside: &BTreeSet<String>) -> bool {
         let up = self.up(i);
-        up.iter().any(|x| x.skip_at.is_some() || aside.contains(&x.id))
+        up.iter()
+            .any(|x| x.skip_at.is_some() || aside.contains(&x.id))
+    }
+
+    /// A small item of a broken-down tree: what a team plan names its seats for, and whose 怎麼試
+    /// the person confirms. By hand there is neither.
+    pub fn is_split_minor(&self, i: &ItemRow) -> bool {
+        self.broken.contains(&i.project) && self.layer(i) == Some(Layer::Minor)
     }
 
     /// The tasks a 「完成幾個/共幾個」 counts: not put aside.
@@ -208,6 +217,12 @@ mod tests {
         let l = Layers::of(&broken, &p1);
         let got: Vec<&ItemRow> = l.tasks().collect();
         assert_eq!(ids(&got), ["t3"], "reason: an_empty_item_is_a_task");
+        let minors = broken.iter().filter(|i| l.is_split_minor(i));
+        let minors: Vec<&ItemRow> = minors.collect();
+        assert_eq!(ids(&minors), ["s3", "s4"], "reason: not_its_small_items");
+        let l = Layers::of(&hand, &none);
+        let any = hand.iter().any(|i| l.is_split_minor(i));
+        assert!(!any, "reason: one_by_hand_named");
     }
 
     // DLY3 (3.3.6 r3) the main item: the major one of a broken-down tree, the top one by hand
