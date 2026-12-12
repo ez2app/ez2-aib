@@ -347,20 +347,37 @@ fn commits(root: &Path) -> Result<String, String> {
     git(root, None, &["log", "--format=%B", of])
 }
 
-/// The lines every cell of `os` left; `None`: there is no such folder or nothing in it.
+/// A cell's name and the attempt its lines are of: `linux-3-a2` is the second of `linux-3`; a name
+/// that does not end so is a first one.
+fn attempt(stem: &str) -> (&str, u32) {
+    let of = |(cell, n)| Some((cell, str::parse(n).ok()?));
+    stem.rsplit_once("-a").and_then(of).unwrap_or((stem, 1))
+}
+
+/// The lines every cell of `os` left, the last attempt of each (a cell run again leaves both);
+/// `None`: there is no such folder or nothing in it.
 fn lines_of(cells: &Path, os: &str) -> Result<Option<String>, String> {
     let at = cells.join(os);
     if !at.is_dir() {
         return Ok(None);
     }
     let bad = |e: std::io::Error| format!("{}: {e}", at.display());
-    let mut out = String::new();
+    let mut last: BTreeMap<String, (u32, std::path::PathBuf)> = BTreeMap::new();
     for e in std::fs::read_dir(&at).map_err(bad)? {
         let p = e.map_err(bad)?.path();
-        if p.extension().is_some_and(|x| x == "txt") {
-            out.push_str(&std::fs::read_to_string(p).map_err(bad)?);
-            out.push('\n');
+        if p.extension().is_none_or(|x| x != "txt") {
+            continue;
         }
+        let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+        let (cell, n) = attempt(&stem);
+        if last.get(cell).is_none_or(|(was, _)| *was < n) {
+            last.insert(cell.to_owned(), (n, p.clone()));
+        }
+    }
+    let mut out = String::new();
+    for (_, p) in last.into_values() {
+        out.push_str(&std::fs::read_to_string(p).map_err(bad)?);
+        out.push('\n');
     }
     Ok((!out.trim().is_empty()).then_some(out))
 }
@@ -594,6 +611,29 @@ mod tests {
             let got = cell_says(&lines);
             assert_eq!(got.len(), n, "reason: {why} {got:?}");
         }
+    }
+
+    #[test]
+    fn a_cell_run_again_is_read_from_its_last_attempt() {
+        let t = TempRoot::create("aib-knife-count-test").unwrap();
+        let at = t.path.join("linux");
+        std::fs::create_dir(&at).unwrap();
+        for (name, said) in [
+            ("linux-0-a2.txt", "zero, second"),
+            ("linux-0-a1.txt", "zero, first"),
+            ("linux-0-a10.txt", "zero, tenth"),
+            ("linux-1-a1.txt", "one, first"),
+            ("linux-1-a3.out", "not ours"),
+        ] {
+            std::fs::write(at.join(name), said).unwrap();
+        }
+        let got = lines_of(&t.path, "linux").unwrap().unwrap();
+        assert_eq!(
+            got, "zero, tenth\none, first\n",
+            "reason: last_attempt_of_each"
+        );
+        assert_eq!(lines_of(&t.path, "macos").unwrap(), None, "reason: none");
+        assert_eq!(attempt("windows-0"), ("windows-0", 1), "reason: no_attempt");
     }
 
     #[test]

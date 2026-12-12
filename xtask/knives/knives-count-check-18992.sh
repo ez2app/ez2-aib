@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-count check knives KG1-KG19 (18992 12-13, DESIGN-knife-count r2 §3, r3): a knife that did not run, did
+# aib-xtask knife-count check knives KG1-KG21 (18992 12-13, DESIGN-knife-count r2 §3, r3): a knife that did not run, did
 # not bite or is gone without a word is red. Each turns its own test red.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh). Run from the repo root.
 set -eo pipefail
@@ -55,3 +55,8 @@ kg '        "HEAD^1..HEAD^2"' '        "HEAD"' \
 # KG19 a file that leaves is like any other with nothing in it
 python3 -I scripts/knife.py xtask/src/knife_here.rs '    out.left = r.ended && out.knives == 0;' '    out.left = r.ended && out.knives > 0;' \
   --expect-fail uname_is_the_one_asked_for -- cargo test -p aib-xtask --locked knife_here::tests::uname_is_the_one_asked_for
+# KG20 the first attempt stays; KG21 every attempt is a cell of its own
+kg '        if last.get(cell).is_none_or(|(was, _)| *was < n) {' '        if last.get(cell).is_none_or(|(was, _)| *was > n) {' \
+   a_cell_run_again_is_read_from_its_last_attempt
+kg '    stem.rsplit_once("-a").and_then(of).unwrap_or((stem, 1))' '    stem.rsplit_once("-A").and_then(of).unwrap_or((stem, 1))' \
+   a_cell_run_again_is_read_from_its_last_attempt

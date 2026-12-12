@@ -1933,7 +1933,28 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-          bash crates/aib-knife/run-knives.sh rust-windows
+          # as the Linux and macOS cells: one aib-knife out of the tree (this path as Git's bash writes it)
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          cargo build -q --locked -p aib-knife
+          mkdir -p "$tmp/knife-runner"
+          cp "${CARGO_TARGET_DIR:-target}/debug/aib-knife.exe" "$tmp/knife-runner/aib-knife.exe"
+          sha256sum "$tmp/knife-runner/aib-knife.exe"
+          export AIB_KNIVES_RUNNER="$tmp/knife-runner/aib-knife.exe"
+          bash crates/aib-knife/run-knives.sh rust-windows 2>&1 | tee "$tmp/knives-run.out"
+      - name: keep what each script's knives came to
+        if: env.RUN == 'true' && runner.os == 'Windows' && always()
+        shell: bash
+        run: |
+          mkdir -p knife-count
+          grep -E '^KNIVES-' "$(cygpath -u "$RUNNER_TEMP")/knives-run.out" > "knife-count/windows-0-a${{ github.run_attempt }}.txt" || true
+      - uses: actions/upload-artifact@v4
+        if: env.RUN == 'true' && runner.os == 'Windows' && always()
+        timeout-minutes: 3
+        with:
+          name: knife-count-windows-0-a${{ github.run_attempt }}
+          path: knife-count/*.txt
+          if-no-files-found: warn
+          retention-days: 30
       # B4-1a aib-seatopen (a9136): the 1.x seat-open word rules as one pure function; each
       # rule broken on purpose turns its own test red, and the provider list pinned to 1.x drifts red
       - name: aib-seatopen knives (macOS)
@@ -4312,6 +4333,13 @@ jobs:
           export AIB_KNIVES_LIMITS="$RUNNER_TEMP/knives-limits.tsv"
           # every script's seconds are kept (the artifact below): the table the plan is made from
           # is the median of several runs, and it is only as fresh as the runs it can read
+          # the knives are run by an aib-knife out of the tree (its own knives would build it again), the same
+          # one for the whole cell; run-knives.sh says what each file's knives came to (KNIVES-COUNT)
+          cargo build -q --locked -p aib-knife
+          mkdir -p "$RUNNER_TEMP/knife-runner"
+          cp "${CARGO_TARGET_DIR:-target}/debug/aib-knife" "$RUNNER_TEMP/knife-runner/aib-knife"
+          shasum -a 256 "$RUNNER_TEMP/knife-runner/aib-knife"
+          export AIB_KNIVES_RUNNER="$RUNNER_TEMP/knife-runner/aib-knife"
           bash crates/aib-knife/run-knives.sh rust 2>&1 | tee "$RUNNER_TEMP/knives-run.out"
       - name: keep each script's seconds
         if: env.RUN == 'true' && always()
@@ -4330,6 +4358,21 @@ jobs:
         with:
           name: knife-secs-${{ strategy.job-index }}
           path: knife-secs/*.txt
+          if-no-files-found: warn
+          retention-days: 30
+      # every line of run-knives.sh, for the count below; the attempt in the name, so a cell run again leaves both
+      - name: keep what each script's knives came to
+        if: env.RUN == 'true' && always()
+        shell: bash
+        run: |
+          mkdir -p knife-count
+          grep -E '^KNIVES-' "$RUNNER_TEMP/knives-run.out" > "knife-count/linux-${{ strategy.job-index }}-a${{ github.run_attempt }}.txt" || true
+      - uses: actions/upload-artifact@v4
+        if: env.RUN == 'true' && always()
+        timeout-minutes: 3
+        with:
+          name: knife-count-linux-${{ strategy.job-index }}-a${{ github.run_attempt }}
+          path: knife-count/*.txt
           if-no-files-found: warn
           retention-days: 30
       - name: knife-affected (shadow)
@@ -4486,6 +4529,13 @@ jobs:
           test -s "$RUNNER_TEMP/knives-limits.tsv"
           export AIB_KNIVES_PLAN="$RUNNER_TEMP/knives-plan.tsv"
           export AIB_KNIVES_LIMITS="$RUNNER_TEMP/knives-limits.tsv"
+          # the knives are run by an aib-knife out of the tree (its own knives would build it again), the same
+          # one for the whole cell; run-knives.sh says what each file's knives came to (KNIVES-COUNT)
+          cargo build -q --locked -p aib-knife
+          mkdir -p "$RUNNER_TEMP/knife-runner"
+          cp "${CARGO_TARGET_DIR:-target}/debug/aib-knife" "$RUNNER_TEMP/knife-runner/aib-knife"
+          shasum -a 256 "$RUNNER_TEMP/knife-runner/aib-knife"
+          export AIB_KNIVES_RUNNER="$RUNNER_TEMP/knife-runner/aib-knife"
           bash crates/aib-knife/run-knives.sh rust 2>&1 | tee "$RUNNER_TEMP/knives-run.out"
       - name: keep each script's seconds
         if: env.RUN == 'true' && always()
@@ -4500,6 +4550,21 @@ jobs:
         with:
           name: knife-secs-macos-${{ strategy.job-index }}
           path: knife-secs/*.txt
+          if-no-files-found: warn
+          retention-days: 30
+      # every line of run-knives.sh, for the count below; the attempt in the name, so a cell run again leaves both
+      - name: keep what each script's knives came to
+        if: env.RUN == 'true' && always()
+        shell: bash
+        run: |
+          mkdir -p knife-count
+          grep -E '^KNIVES-' "$RUNNER_TEMP/knives-run.out" > "knife-count/macos-${{ strategy.job-index }}-a${{ github.run_attempt }}.txt" || true
+      - uses: actions/upload-artifact@v4
+        if: env.RUN == 'true' && always()
+        timeout-minutes: 3
+        with:
+          name: knife-count-macos-${{ strategy.job-index }}-a${{ github.run_attempt }}
+          path: knife-count/*.txt
           if-no-files-found: warn
           retention-days: 30
       # f163c a5f760d2af N3: the macOS cells keep the shadow / ledger too (aib-cireuse pull lists these names)
@@ -4597,6 +4662,52 @@ jobs:
             exit 1
           fi
           echo "crate knives: linux=$ok/$SHARDS + macos=$mok/$MAC_SHARDS success" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Did every knife that should have run, bite? (DESIGN-knife-count r3 §3: what the cells said against what the
+  # files hold, and the files against those of the commit before.) The first round only says it: red here is a
+  # warning in the summary, the job is green, and it is not a required check. It needs `rust` for the Windows
+  # cell's lines and reads the lines, not that job's result.
+  knife-count:
+    name: knife count (says only)
+    needs: [changes, rust, crate-knives, crate-knives-macos]
+    if: ${{ !cancelled() && needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: upstream job (changes) must have passed
+        if: needs.changes.result != 'success'
+        run: |
+          echo "::error::changes=${{ needs.changes.result }}: the knives were not counted"
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: knife-count-*
+          path: knife-count-got
+          merge-multiple: true
+      - name: count the knives
+        shell: bash
+        env:
+          MAC: ${{ needs.changes.outputs.mac }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          for os in linux macos windows; do
+            mkdir -p "knife-count-cells/$os"
+            find knife-count-got -name "$os-*.txt" -exec cp {} "knife-count-cells/$os/" \;
+          done
+          ls -l knife-count-cells/*
+          args=()
+          if [ "$MAC" = false ]; then args+=(--not-run "macos=draft"); fi
+          if [ "$EVENT" = push ]; then args+=(--main); fi
+          rc=0
+          cargo run -q --locked -p aib-xtask -- knife-count check --cells knife-count-cells "${args[@]}" \
+            > knife-count.out 2>&1 || rc=$?
+          cat knife-count.out
+          { echo "knife count rc=$rc (said only, not yet a gate)"; echo '```'; tail -c 60000 knife-count.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then echo "::warning::knife count is not right (rc=$rc); see the summary"; fi
 
   knife-summary:
     name: knife summary
