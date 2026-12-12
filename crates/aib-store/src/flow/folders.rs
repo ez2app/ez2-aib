@@ -58,12 +58,14 @@ impl FlowDb {
     /// Where the file stands for a move of `project` (r12d §3): read before its tasks are, and
     /// given back to [`FlowDb::folder_put`].
     pub fn folder_moment(&self, project: &str) -> Result<String> {
-        Ok(wrote_in(&self.read()?, project)?)
+        let c = self.read()?;
+        Ok(wrote_in(&c, project)?)
     }
 
     /// The folder `project` is worked in now; none: it was never said.
     pub fn project_folder(&self, project: &str) -> Result<Option<FolderRow>> {
-        Ok(last_in(&self.read()?, project)?)
+        let c = self.read()?;
+        Ok(last_in(&c, project)?)
     }
 
     /// Every folder `project` was ever worked in, the first said first.

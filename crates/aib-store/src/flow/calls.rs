@@ -258,7 +258,8 @@ impl FlowDb {
 
     /// The seat's calls on now, oldest first.
     pub fn calls_on(&self, seat: &str) -> Result<Vec<CallRow>> {
-        Ok(calls_on_in(&self.read()?, seat)?)
+        let c = self.read()?;
+        Ok(calls_on_in(&c, seat)?)
     }
 
     /// The call row `id` while its call is on by it.
@@ -395,7 +396,8 @@ impl FlowDb {
 
     /// The head seen last for a done; none: no reviewer found it changed.
     pub fn head_seen_of(&self, done: &str) -> Result<Option<String>> {
-        Ok(head_seen_in(&self.read()?, done)?)
+        let c = self.read()?;
+        Ok(head_seen_in(&c, done)?)
     }
 
     /// The items whose latest done `seat` wrote (the done's own `writer`, else who filed it),
