@@ -508,14 +508,19 @@ impl Resource {
     }
 
     /// The task waits for space: a `waiting` mark (once a wait), its work span ends and a
-    /// `wait_resource` span runs, the timer looks again.
+    /// `wait_resource` span runs, the timer looks again. Waiting already, for another step: the
+    /// step asked for now takes its place, the 24 hours still counted from the first one in the
+    /// same cell (aeb5c 2.4.4 碼 M1: the work handed in again goes to the 問你, not on).
     fn hold(self: &Arc<Self>, step: &Step, room: Room) -> Result<(), ResourceError> {
         let last = self.db.last_mark(&step.item)?;
-        if last.as_ref().is_some_and(|l| l.state == MARK_WAITING) {
+        let waits = last.as_ref().filter(|l| l.state == MARK_WAITING);
+        if waits.is_some_and(|l| step_of(l) == *step) {
             return Ok(());
         }
         let now = (self.wall)();
-        let m = self.new_mark(step, MARK_WAITING, room, now, now)?;
+        let first = waits.filter(|l| l.from_cell == step.from);
+        let since = first.map_or(now, |l| l.since_ms);
+        let m = self.new_mark(step, MARK_WAITING, room, since, now)?;
         if !self.db.add_mark(m, last.map(|l| l.id))? {
             return Ok(());
         }

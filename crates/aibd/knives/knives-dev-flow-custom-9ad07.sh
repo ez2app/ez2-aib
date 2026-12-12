@@ -203,6 +203,8 @@ kg() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --e
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_custom.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kz() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_resource.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/custom.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 # DFO1 (item 1) the cell's place is not checked
@@ -370,11 +372,54 @@ kt '        if rd(asks(None))?.is_none() {' '        if rd(asks(None))?.is_none(
 # DFO43 (18992 2.4.4 code L1) an ok about the done before takes the task on
 kt '        Ok(r.done.is_none() || self.db.latest_done(item)?.map(|d| d.id) == r.done)' \
    '        Ok(r.done.is_none() || self.db.latest_done(item)?.is_some())' \
-   an_ok_said_with_too_little_space_goes_on_when_there_is_room
+   a_held_ok_is_not_for_the_work_handed_in_after_it
 # DFO44 (18992 2.4.4 code L1) an ok about the new done is not kept: the task never goes on
 kw '.filter(|b| ok && b.result == REPORT_OK && b.done == r.row.done);' \
    '.filter(|b| ok && b.result == REPORT_OK);' \
-   an_ok_said_with_too_little_space_goes_on_when_there_is_room
+   a_held_ok_is_not_for_the_work_handed_in_after_it
+
+# DFO45 (aeb5c 2.4.4 code M1) waiting already, the 問你 asked for by the new work is not kept
+kz '        if waits.is_some_and(|l| step_of(l) == *step) {' '        if waits.is_some_and(|l| l.who == step.who) {' \
+   a_held_ok_is_not_for_the_work_handed_in_after_it
+# DFO46 (aeb5c 2.4.4 code L3) room again before the row is there: nobody makes the move
+kt '            Ok(_) => self.move_on(step),' '            Ok(_) => {}' \
+   room_again_before_the_row_of_an_ok_still_takes_it_on
+# DFO47 (item 4d3) a front cell stops a task that handed in long ago
+kt '            after == way.past_code && (way.hand_in || !walked)' \
+   '            (after == way.past_code || !after) && (way.hand_in || !walked)' \
+   a_front_cell_added_after_the_hand_in_is_not_stopped_at
+# DFO48 (item 4e) a task at the 問你 is in its writer's hand
+kt '                CODE | KIND_CUSTOM => &mut out.code,' \
+   '                CODE | KIND_CUSTOM | KIND_ASK => &mut out.code,' \
+   a_task_at_the_ask_leaves_its_writer_free_and_takes_a_not_ok
+# DFO49 (item 5) a task in an own cell is past its part: the small item is reviewed without it
+kt 'const UNIT_HANDED: [&str; 3] = [REVIEW, REVIEW_PERSON, LOOKBACK];' \
+   'const UNIT_HANDED: [&str; 4] = [REVIEW, REVIEW_PERSON, LOOKBACK, KIND_CUSTOM];' \
+   a_small_item_waits_for_the_task_in_an_own_cell
+# DFO50 (item 5) the 補審 count takes a task in a back cell as not handed in
+kr '            Some(k) if is_own(&k) => handed(' '            Some(k) if is_own(&k) => k.is_empty() && handed(' \
+   a_task_in_a_back_cell_counts_as_handed_in_for_a_review_put_back
+# DFO51 (item 8) a report is taken while a rollback runs
+kt '        if rd(self.db.rollback_running(&r.item.project))?.is_some() {' \
+   '        if rd(self.db.rollback_running(&r.item.project))?.is_some() && r.said.is_empty() {' \
+   a_report_is_refused_in_a_rollback_and_with_odd_characters
+# DFO52 (afb95 r4 L1) control and direction characters in a report are taken
+kf '    if !words_ok(&b.said, SAID_MAX, false) {' '    if b.said.is_empty() {' \
+   a_report_is_refused_in_a_rollback_and_with_odd_characters
+# DFO53 (item 4b) a head that cannot be read is not said as that
+kt $'        let fields = tk::review_fields(&done.id, want.as_deref(), &now, r.seat);\n        cannot_stop(&fields)?;\n' '' \
+   a_guarded_cell_asks_again_when_the_work_changed
+# DFO54 (item 4g) a cell's key of 40 characters gets no note
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_resume.rs \
+   '    (1..=crate::dev_flow_rulebook::KEY_MAX).contains(&s.len())' '    (1..=32).contains(&s.len())' \
+   --expect-fail a_note_goes_only_with_ids_of_its_shape \
+   -- cargo test -p aibd --locked --lib dev_flow_resume::tests::
+# DFO55 (item 12) a version 20 file gets no table for the reports
+ks '    if from < V_REPORT {' '    if from < V_REPORT && from < 0 {' \
+   a_version_20_file_comes_to_the_reports_version_with_its_rows
+# DFO56 (item 12) a report can be rewritten: its triggers are not made
+ks '        triggers_of(tx, V_REPORT)?;' '' \
+   a_version_20_file_comes_to_the_reports_version_with_its_rows
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

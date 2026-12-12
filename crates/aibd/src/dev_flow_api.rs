@@ -11741,7 +11741,7 @@ mod tests {
         assert_eq!(h.at(&item), FRONT, "reason: front_not_walked_again");
     }
 
-    // DFO4 (§4; §6 items 4b, 4h, 10) the 問你 before a cell that declares: the person's alone; work
+    // DFO4 (§4; §6 items 4b, 4h) the 問你 before a cell that declares: the person's alone; work
     // changed in the cell is handed in again and asked again; a head not read is refused
     #[test]
     fn a_guarded_cell_asks_again_when_the_work_changed() {
@@ -12130,11 +12130,13 @@ mod tests {
         assert_eq!(h.reports(&item), 1);
     }
 
-    // DFO15 (§3; §6 item 5a, 18992 r2 L6) an ok with too little space: the row kept, the task
-    // where it is; said again, no second row; room again, one step on, and no ticket read as its
-    #[test]
-    fn an_ok_said_with_too_little_space_goes_on_when_there_is_room() {
-        use crate::dev_flow_resource::{Looked, Resource, GB};
+    /// [`here_timed`] with a disk the test empties and fills, its step machine asking it first.
+    fn here_spaced() -> (
+        Here,
+        Arc<AtomicU64>,
+        Arc<crate::dev_flow_resource::Resource>,
+    ) {
+        use crate::dev_flow_resource::{Resource, GB};
         let (mut h, hands, keeper) = here_timed();
         let free = Arc::new(AtomicU64::new(100 * GB));
         let (left, wall) = (free.clone(), hands.clone());
@@ -12164,13 +12166,204 @@ mod tests {
             inspect: h.repo.clone(),
             call: h.notes.clone(),
         });
-        let id = h.own("check ssl", &[]);
-        let cells = with_own(h.cells(), CODE, FRONT, &id);
-        let item = h.item_on(&[B], &with_own(cells, REVIEW, BACK, &id));
-        let mut claim = file(&item, "claim", "mine", "c1");
+        (h, free, resource)
+    }
+
+    /// `item` claimed by `A` with the space it needs, its plan passed by `B`.
+    fn plan_passed_needing(h: &Here, item: &str) {
+        let mut claim = file(item, "claim", "mine", "c1");
         claim["need_gb"] = json!(10.0);
         ok(h.seat(A, &claim));
+        ok(h.seat(B, &file(item, "review", "a plan", "p1")));
+    }
+
+    fn rolling(h: &Here, item: &str) -> aib_store::flow::NewRollback {
+        aib_store::flow::NewRollback {
+            id: "dfj_1".to_owned(),
+            project: h.project(),
+            item: item.to_owned(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: PAGE.to_owned(),
+            at: AT.to_owned(),
+            nth: None,
+        }
+    }
+
+    // DFO18 (aeb5c 碼 M1, 18992 碼 L1; §4, §6 item 4b) an ok held for space, then the work handed
+    // in again: the old ok takes the new work nowhere; with an 問你 before the cell the person is
+    // asked again; a new ok is a row of its own and takes it on
+    #[test]
+    fn a_held_ok_is_not_for_the_work_handed_in_after_it() {
+        use crate::dev_flow_resource::GB;
+        for guarded in [false, true] {
+            let (h, free, resource) = here_spaced();
+            let actions: &[&str] = if guarded { &["push"] } else { &[] };
+            let id = h.own("check ssl", actions);
+            let item = h.item_on(&[B], &with_own(h.cells(), REVIEW, BACK, &id));
+            plan_passed_needing(&h, &item);
+            h.hand_in(A, &item, "d1");
+            if guarded {
+                ok(h.yes(&item, "y1"));
+            }
+            assert_eq!(h.at(&item), BACK);
+            free.store(5 * GB, Ordering::SeqCst);
+            let held = ok(h.report(A, &item, "ok", "r1"));
+            assert_eq!(held["moved_to"], Value::Null, "reason: not_held {held}");
+            h.repo.commit(HEAD_2);
+            h.hand_in(A, &item, "d2");
+            assert_eq!(h.at(&item), BACK);
+            free.store(100 * GB, Ordering::SeqCst);
+            resource.recheck(&item).expect("look");
+            let want = if guarded { ASK_BACK } else { BACK };
+            assert_eq!(h.at(&item), want, "reason: an_old_ok_counts guarded={guarded}");
+            if guarded {
+                ok(h.yes(&item, "y2"));
+                assert_eq!(h.at(&item), BACK);
+            }
+            ok(h.report(A, &item, "ok", "r2"));
+            assert_eq!(h.reports(&item), 2, "reason: the_new_ok_was_not_kept");
+            assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on");
+        }
+    }
+
+    // DFO19 (aeb5c 碼 L3) room again after the mark and before the row of an ok: the move is made
+    // once the row is there
+    #[test]
+    fn room_again_before_the_row_of_an_ok_still_takes_it_on() {
+        use crate::dev_flow_resource::GB;
+        let (h, free, resource) = here_spaced();
+        let id = h.own("check ssl", &[]);
+        let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+        plan_passed_needing(&h, &item);
+        free.store(5 * GB, Ordering::SeqCst);
+        let row = h.db.item(&item).expect("read").expect("item");
+        let step = h.last(&item).id;
+        let r = crate::dev_flow_steps::Reporting {
+            item: &row,
+            step: &step,
+            seat: A,
+            result: "ok",
+            said: "fine",
+            id: "cr_1",
+            now: AT,
+        };
+        let Ok((write, after)) = h.steps.cell_report(&r) else {
+            panic!("reason: not_decided");
+        };
+        free.store(100 * GB, Ordering::SeqCst);
+        resource.recheck(&item).expect("look");
+        assert_eq!(h.at(&item), FRONT, "reason: moved_with_no_ok");
+        let key = key_of(A, "k1".into(), "sha-k1".into(), AT);
+        let w = h.db.cell_report(write, key, kept, |_| String::new());
+        assert!(matches!(w.expect("write"), Wrote::New(_)));
+        h.steps.filed(after);
+        assert_eq!(h.at(&item), CODE, "reason: stopped_and_nobody_told");
+    }
+
+    // DFO20 (§6 item 4d3) handed in and in 回頭看, the rulebook gets 審做法 and a front cell: the
+    // 補審 is walked and the front cell is not stopped at
+    #[test]
+    fn a_front_cell_added_after_the_hand_in_is_not_stopped_at() {
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        let cells = review_plan_out_and_back(&h);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        h.hand_in(A, &item, "d1");
+        ok(h.seat(B, &file(&item, "review", "fine", "v1")));
+        ok(h.seat(C, &file(&item, "review", "fine", "v2")));
+        assert_eq!(h.at(&item), LOOKBACK);
+        let id = h.own("check ssl", &[]);
+        let cells = with_own(cells, CODE, FRONT, &id);
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        ok(h.page(&confirmed(rb_edit(2, &cells, "e3"), &count)));
+        assert_eq!(h.at(&item), REVIEW_PLAN, "precondition: backfill_walked");
         ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
+        assert_ne!(h.at(&item), FRONT, "reason: stopped_at_a_cell_long_past");
+        assert!(h.cell_notes().is_empty());
+    }
+
+    // DFO21 (§6 items 4e, 5) a task at the 問你 is not in its writer's hand; the person's 對 is
+    // not taken there and the 不對 sends it back to 寫程式
+    #[test]
+    fn a_task_at_the_ask_leaves_its_writer_free_and_takes_a_not_ok() {
+        let h = here();
+        let id = h.own("push it", &["push"]);
+        let (_, t) = h.minor("Fruit", &[A]);
+        let (_, next) = h.minor("Nuts", &[A]);
+        h.quiet_book(&h.project(), GENERAL);
+        ok(h.page(&rb_edit(1, &with_own(h.cells(), REVIEW, BACK, &id), "book")));
+        h.plan_passed(A, &t[0], "1");
+        h.hand_in(A, &t[0], "d1");
+        assert_eq!(h.at(&t[0]), ASK_BACK);
+        ok(h.seat(A, &file(&next[0], "claim", "mine", "c2")));
+        let yes = h.page(&accept(&t[0], VERDICT_OK, "o1"));
+        assert_eq!(code(&yes).1, "not_waiting_on_this", "reason: accepted_at_the_ask");
+        ok(h.page(&accept(&t[0], VERDICT_NOT_OK, "n1")));
+        assert_eq!(h.at(&t[0]), CODE, "reason: not_ok_did_not_send_it_back");
+    }
+
+    // DFO22 (§6 item 5) the 補審 count takes a task in a back cell as handed in
+    #[test]
+    fn a_task_in_a_back_cell_counts_as_handed_in_for_a_review_put_back() {
+        let h = here();
+        let id = h.own("check ssl", &[]);
+        let (minor, t) = h.minor("Fruit", &[A, C]);
+        h.quiet_book(&h.project(), GENERAL);
+        let mut cells = without(h.cells(), REVIEW_PLAN);
+        let review = cells.remove(place(&cells, REVIEW));
+        let cells = with_own(cells, LOOKBACK, BACK, &id);
+        ok(h.page(&rb_edit(1, &cells, "e1")));
+        for (w, task, k) in [(A, &t[0], "1"), (C, &t[1], "2")] {
+            ok(h.seat(w, &file(task, "claim", "mine", &format!("c{k}"))));
+            h.hand_in(w, task, &format!("d{k}"));
+            assert_eq!(h.at(task), BACK);
+        }
+        ok(h.report(C, &t[1], "ok", "r1"));
+        assert_eq!(h.at(&t[1]), LOOKBACK);
+        let mut cells = cells;
+        cells.insert(place(&cells, LOOKBACK), review);
+        let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
+        assert_eq!(count["items"], json!([minor]), "reason: not_counted {count}");
+    }
+
+    // DFO23 (§6 item 8; afb95 r4 L1) a report while a rollback runs, or with a control or
+    // direction character in its words, is refused and nothing kept
+    #[test]
+    fn a_report_is_refused_in_a_rollback_and_with_odd_characters() {
+        let h = here();
+        let id = h.own("check ssl", &[]);
+        let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+        h.plan_passed(A, &item, "1");
+        for (n, said) in ["a\u{202e}b", "a\u{7}b"].iter().enumerate() {
+            let b = json!({
+                "type": crate::dev_flow_custom::CELL_REPORT, "item": item,
+                "step": h.last(&item).id, "result": "not_ok", "said": said,
+                "idem_key": format!("s{n}"),
+            });
+            let (db, steps) = (&h.db, Some(&*h.steps));
+            let r = crate::dev_flow_custom::report_answer(db, &h.store, steps, A, &b, AT);
+            assert_eq!(code(&r), (StatusCode::BAD_REQUEST, "said".to_owned()));
+        }
+        let roll = rolling(&h, &item);
+        assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
+        let r = h.report(A, &item, "not_ok", "r1");
+        assert_eq!(code(&r).1, "rollback_running");
+        assert_eq!(h.reports(&item), 0, "reason: refused_and_kept");
+    }
+
+    // DFO15 (§3; §6 item 5a, 18992 r2 L6) an ok with too little space: the row kept, the task
+    // where it is; said again, no second row; room again, one step on, and no ticket read as its
+    #[test]
+    fn an_ok_said_with_too_little_space_goes_on_when_there_is_room() {
+        use crate::dev_flow_resource::{Looked, GB};
+        let (h, free, resource) = here_spaced();
+        let id = h.own("check ssl", &[]);
+        let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+        plan_passed_needing(&h, &item);
         assert_eq!(h.at(&item), FRONT);
         let n = h.db.steps_of(&item).expect("steps").len();
         free.store(5 * GB, Ordering::SeqCst);
@@ -12185,22 +12378,6 @@ mod tests {
         assert_eq!(h.at(&item), CODE, "reason: ok_kept_and_no_step");
         assert_eq!(h.db.steps_of(&item).expect("steps").len(), n + 1);
         assert_eq!(h.last(&item).ticket, None, "reason: read_as_a_tickets_step");
-        // 18992 碼 L1: an ok held, then the work handed in again: the old ok takes it nowhere,
-        // and one about the new done is a row of its own
-        h.hand_in(A, &item, "d1");
-        assert_eq!(h.at(&item), BACK);
-        free.store(5 * GB, Ordering::SeqCst);
-        let held = ok(h.report(A, &item, "ok", "r3"));
-        assert_eq!(held["moved_to"], Value::Null, "reason: not_held {held}");
-        h.repo.commit(HEAD_2);
-        h.hand_in(A, &item, "d2");
-        free.store(100 * GB, Ordering::SeqCst);
-        resource.recheck(&item).expect("look");
-        assert_eq!(h.at(&item), BACK, "reason: an_ok_about_the_work_before");
-        assert_eq!(h.reports(&item), 2);
-        ok(h.report(A, &item, "ok", "r4"));
-        assert_eq!(h.reports(&item), 3, "reason: the_new_ok_was_not_kept");
-        assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on");
     }
 
     /// 18992 577d0f3cf N2, afb95 2.3.5 N1 (R25): two passes light 合回; a 不對 kept in the file

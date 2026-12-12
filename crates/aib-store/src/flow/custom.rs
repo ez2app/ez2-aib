@@ -971,7 +971,8 @@ impl FlowDb {
     // ---- 2.4.4: what the writer says of the cell it works ----
 
     /// Keep a report (2.4.4 §3), in one IMMEDIATE transaction: the task not put aside, its last
-    /// step still the report's, its writer still the seat (403 `not_the_step_seat`), the done compared still its latest (409 `work_changed`); a
+    /// step still the report's, its writer still the seat (403 `not_the_step_seat`), the done
+    /// compared still its latest (409 `work_changed`); a
     /// `not_ok` past `not_ok_max` of the step is 429 `too_many_reports`. The wait, or the step, of
     /// an `ok` is written with it; the step not written, nothing is ([`FlowRefused::StepMoved`]).
     /// An `ok` said again of the same done while the one before it waits for its move adds no

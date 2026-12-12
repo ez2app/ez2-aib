@@ -83,8 +83,8 @@ use aib_store::flow::custom::{
 };
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
-    ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra, TicketKind, TicketRow,
-    UnitGate, WaitRow, BUILTIN_GENERAL, RULEBOOK_GENERAL,
+    ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra, TicketKind,
+    TicketRow, UnitGate, WaitRow, BUILTIN_GENERAL, MARK_ASKED, MARK_WAITING, RULEBOOK_GENERAL,
 };
 use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
@@ -508,6 +508,9 @@ pub struct After {
     seat: Option<String>,
     /// The wait of 等你 the ticket brought ([`TicketExtra::wait`]): its event, when it was new.
     wait: Option<String>,
+    /// The step an `ok` is held from for want of space (2.4.4): looked at again once its row is
+    /// there ([`Steps::held_ok`]).
+    held: Option<Step>,
 }
 
 /// What a ticket brings into its transaction ([`TicketExtra`]: the act adds a claim's need),
@@ -911,13 +914,7 @@ impl Steps {
         let Some(r) = &self.resource else {
             return Ok(true);
         };
-        let step = Step {
-            item: item.to_owned(),
-            who: who_of(&m.seat),
-            from: m.from.clone(),
-            to: m.to.clone(),
-        };
-        match r.check_before_step(&step) {
+        match r.check_before_step(&step_held(item, m)) {
             Ok(Before::Go) => Ok(true),
             Ok(Before::Held(_)) => Ok(false),
             Err(e) => {
@@ -1205,6 +1202,7 @@ impl Steps {
                     from_kind: m.from_kind,
                     to_kind: m.to_kind,
                     wait: None,
+                    held: None,
                 };
             }
         }
@@ -1890,7 +1888,7 @@ impl Steps {
         };
         let from = o.w.key.clone().unwrap_or_default();
         let next = rd(self.next_of(&snap, r.item, &o.w, &from, way))?;
-        let gate = match &out.done {
+        let gate = match &out.row.done {
             Some(done) => Some(self.gate_of(r.item, r.now, &others, &next, done)?),
             None => None,
         };
@@ -1902,7 +1900,11 @@ impl Steps {
         };
         // held for space: the mark is kept first, the row with the answer; the move is made when
         // there is room, and only with that row there ([`Steps::ready_move`])
-        if out.wait.is_some() || !self.go(&r.item.id, &m)? {
+        if out.wait.is_some() {
+            return Ok((out, after));
+        }
+        if !self.go(&r.item.id, &m)? {
+            after.held = Some(step_held(&r.item.id, &m));
             return Ok((out, after));
         }
         let planned = self.plan(&r.item.id, &m);
@@ -1924,6 +1926,7 @@ impl Steps {
             from_kind: m.from_kind.clone(),
             to_kind: m.to_kind.clone(),
             wait: None,
+            held: None,
         };
         out.step = Some(StepWrite {
             after: Some(o.step),
@@ -2033,6 +2036,18 @@ impl Steps {
         self.written(after, true);
     }
 
+    /// The row of an `ok` held for space is there now: when the wait was let go meanwhile (room
+    /// again between the mark and the row: the move saw no `ok` and stayed), the move is made
+    /// here, else nobody makes it (aeb5c 2.4.4 碼 L3).
+    fn held_ok(&self, step: &Step) {
+        let waits = |m: &ResourceMark| m.state == MARK_WAITING || m.state == MARK_ASKED;
+        match self.db.last_mark(&step.item) {
+            Ok(m) if m.as_ref().is_some_and(waits) => {}
+            Ok(_) => self.move_on(step),
+            Err(e) => tracing::warn!(error = %e, "dev-flow: the wait of an ok not read"),
+        }
+    }
+
     /// [`Steps::filed`]; `calls` false for the person's own step back (§E tells the writer).
     fn written(&self, after: After, calls: bool) {
         // the wait the ticket brought: its row is there when it was new (the same words asked
@@ -2045,6 +2060,9 @@ impl Steps {
                 Ok(None) => {}
                 Err(e) => tracing::warn!(error = %e, "dev-flow: the wait not read for its event"),
             }
+        }
+        if let Some(step) = &after.held {
+            self.held_ok(step);
         }
         let Some(step) = after.step else {
             return;
@@ -2676,6 +2694,7 @@ impl Steps {
             to_kind: m.to_kind,
             seat: (!seat.is_empty()).then(|| seat.to_owned()),
             wait: None,
+            held: None,
         };
         Ok(Some(Ready { write, after }))
     }
@@ -2694,6 +2713,16 @@ impl Mover for Steps {
             Ok(false) => tracing::info!(item = %step.item, "dev-flow: the held step had moved"),
             Err(e) => tracing::warn!(error = %e, "dev-flow: the held step not written"),
         }
+    }
+}
+
+/// The step `m` is, as the wait for space keeps it.
+fn step_held(item: &str, m: &Move) -> Step {
+    Step {
+        item: item.to_owned(),
+        who: who_of(&m.seat),
+        from: m.from.clone(),
+        to: m.to.clone(),
     }
 }
 
