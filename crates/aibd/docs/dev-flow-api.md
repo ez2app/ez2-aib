@@ -205,7 +205,7 @@ How far every AI of one project is (3.3.7 做法 r3 甲; `crates/aibd/src/dev_fl
 
 A seat at work here is here, whatever it is called to next. What a seat waits for in another project is not said. Whether a seat may be called, the folders or the project not read: 503 `dev_flow_unavailable`, never a row with nothing in it. A reviewer has no work span: what it is to do is `reviews`.
 
-The page: a fold of 開發 (`apps/web/dist/dev-flow-seats.js`), closed at first and not read while closed; its title says how many work, how many things wait for the person and how many were cut off and wait to be called back, all `…/waiting`'s. Names are `GET /api/v1/seats?all=1`'s, read once each time it is opened and for a seat not known; a name not read is said so, not that there is none. `rollback_running` is AIB's own to finish: it is among what is waited for, not what the person is to do.
+The page: a fold of 開發 (`apps/web/dist/dev-flow-seats.js`), closed at first and not read while closed; its title says how many work, how many things wait for the person and how many were cut off and wait to be called back, all `…/waiting`'s. Names are `GET /api/v1/seats` with `all=1`'s, read once each time it is opened and for a seat not known; a name not read is said so, not that there is none. `rollback_running` is AIB's own to finish: it is among what is waited for, not what the person is to do.
 
 ### `GET /api/v1/dev-flow/projects/{id}/cells`
 
