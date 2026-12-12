@@ -92,15 +92,20 @@ fn read_out(mut run: GroupRun, streams: &[Reading], deadline: Instant) -> GroupR
 const GRACE: Duration = Duration::from_secs(5);
 
 /// Our child has exited; it is not reaped, so its pid still names its group (ADR 0008 rule 3).
+/// An error (it is no child of ours any more): the number may be somebody else's by now, so
+/// nothing is sent to it (afb95 12-12 0f85f94c7d N1).
 #[cfg(unix)]
-fn exited(pid: u32) -> bool {
+fn exited(pid: u32) -> std::io::Result<bool> {
     // SAFETY: `siginfo_t` is plain data; all zero is a value of it.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     let how = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
     // SAFETY: `info` is ours and lives over the call; WNOWAIT reaps nothing.
     let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, how) };
-    // SAFETY: filled by a `waitid` that succeeded; 0 is "still running".
-    r != 0 || unsafe { info.si_pid() } != 0
+    if r != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: filled by the `waitid` that succeeded; 0 is "still running".
+    Ok(unsafe { info.si_pid() } != 0)
 }
 
 /// `SIGKILL` to whatever is left of our child's group. The child is not reaped yet (the caller
@@ -124,8 +129,12 @@ fn stop_group(pid: u32) {
     // SAFETY: pgid is our child's own process group (process_group(0)), not reaped yet.
     let _ = unsafe { libc::kill(-pgid, libc::SIGTERM) };
     let end = Instant::now() + GRACE;
-    while !exited(pid) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(20));
+    while Instant::now() < end {
+        match exited(pid) {
+            Ok(true) => break,
+            Ok(false) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return,
+        }
     }
     kill_group(pid);
 }
@@ -175,7 +184,7 @@ pub fn run_with_timeout(
     let pid = child.id();
     let rc = loop {
         // looked at without reaping: what it left running in its group is killed by that number
-        if exited(pid) {
+        if exited(pid)? {
             kill_group(pid);
             break child.wait()?.code();
         }
@@ -330,6 +339,15 @@ mod tests {
             // gone, or dead and not yet taken by its new parent
             assert!(state.is_empty() || state.starts_with('Z'), "left: {state}");
         }
+    }
+
+    /// A pid that is no child of ours is an error, not "ended": the group of it would be killed.
+    #[cfg(unix)]
+    #[test]
+    fn a_pid_not_our_child_is_not_called_ended() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        assert!(exited(child.id()).is_err(), "reason: another_pid_ended");
     }
 
     /// The same child in a group of its own is out of the tree: the time limit still counts, and
