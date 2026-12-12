@@ -1073,8 +1073,8 @@ impl FlowDb {
     /// step still the report's, the seat still the one that works the cell (403
     /// `not_the_step_seat`) and the one the person's yes was for (409 `ask_again`, 2.4.6), the done
     /// compared still its latest (409 `work_changed`); a `not_ok` past `not_ok_max` of the step is
-    /// 429 `too_many_reports` (a tester's: [`testers::report_refused_in`]). The done each report is
-    /// about is kept with it (`report_dones`). The wait, or the step, of
+    /// 429 `too_many_reports` (a tester's is held by [`testers::report_refused_in`] instead). The
+    /// done each report is about is kept with it (`report_dones`). The wait, or the step, of
     /// an `ok` is written with it; the step not written, nothing is ([`FlowRefused::StepMoved`]).
     /// An `ok` said again of the same done while the one before it waits for its move adds no
     /// row: that row, and the move tried again.
@@ -1130,7 +1130,7 @@ impl FlowDb {
             let about = latest_done_in(&tx, &r.row.item)?.map(|d| d.id);
             let tester = worker.works == testers::Works::Tester;
             if tester {
-                let why = testers::report_refused_in(&tx, &r.row, about.as_deref(), r.not_ok_max)?;
+                let why = testers::report_refused_in(&tx, &r.row, about.as_deref())?;
                 if let Some(why) = why {
                     return refused(tx, &key, keep, why);
                 }

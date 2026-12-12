@@ -109,13 +109,13 @@ ct '        Some(None) => worker.works == Works::Writer,' \
 # TSK15 a cell said not ok on a done is said ok on it
 ct '    if failed_on_in(c, &r.step, done)? {' '    if failed_on_in(c, &r.step, done)? && false {' \
    a_done_said_not_ok_is_never_said_ok
-# TSK16 only the same step is looked at: entered again, the same done is said ok
-ct '         JOIN steps s ON s.item = now.item AND s.to_cell = now.to_cell' \
-   '         JOIN steps s ON s.id = now.id' \
+# TSK16 a cell is entered again on the done it was said not ok on: the place is taken for good
+ct '                if failed_at_in(tx, &s.item, &key, &done.id)?' \
+   '                if failed_at_in(tx, &s.item, &s.id, &done.id)?' \
    a_done_said_not_ok_is_never_said_ok
 # TSK17 no end to the dones said not ok
-ct '    if r.result != custom::REPORT_OK && dones_failed_in(c, &r.item, &r.seat)? >= max {' \
-   '    if r.result != custom::REPORT_OK && dones_failed_in(c, &r.item, &r.seat)? >= max * 9 {' \
+ct '                    || dones_failed_in(tx, &s.item, &seat)? >= TESTED_DONES_MAX' \
+   '                    || dones_failed_in(tx, &s.item, &seat)? > TESTED_DONES_MAX' \
    a_done_said_not_ok_is_never_said_ok
 # TSK18 a file from before gets no tables
 cw '    if from < V_TESTERS {' '    if from < V_TESTERS && from == 0 {' \
@@ -139,6 +139,23 @@ cu '            if g.checked.as_ref().is_some_and(|c| *c != read) {' \
 cu '            let Some(seat) = worker.seat else {' \
    '            let Some(seat) = worker.seat.or(Some(String::new())) else {' \
    the_yes_is_for_the_seat_that_was_looked_at
+# TSK25 (18992 on 0f92ae0ed M1) the step said not ok is said ok once there is a new done
+ct '    if said_no_in(c, &r.step)? {' '    if said_no_in(c, &r.step)? && done.is_empty() {' \
+   a_done_said_not_ok_is_never_said_ok
+# TSK26 (aeb5c on 0f92ae0ed L3) a report is kept as about a done nobody tested
+ct '    if done_tested_in(c, &r.item, &r.step)?.as_deref() != Some(done) {' \
+   '    if done_tested_in(c, &r.item, &r.step)?.is_none() {' \
+   a_report_is_not_about_a_done_filed_after_the_step
+# TSK27 (aeb5c on 0f92ae0ed M1) one that waits in the test cell keeps its tester
+ct '                    (!waits).then_some(s.key)' '                    (!waits || r.active).then_some(s.key)' \
+   a_task_that_waits_keeps_its_turn_when_its_tester_changes
+# TSK28 (18992 on 0f92ae0ed L1) another is named while the place does not read
+ct '                Standing::Unread if other => {' \
+   '                Standing::Unread if other && r.id.is_empty() => {' \
+   the_place_is_by_the_version_that_counts_there
+# TSK29 (R25) a place that does not read is free
+ct '            Standing::Unread => true,' '            Standing::Unread => false,' \
+   the_place_is_by_the_version_that_counts_there
 # TSK24 (afb95 N1) the step back stays where the task was
 ct '                if back_at == left {' '                if back_at == left && r.id.is_empty() {' \
    another_tester_is_named_with_the_step_back_or_not_at_all

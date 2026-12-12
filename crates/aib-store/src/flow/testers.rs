@@ -22,6 +22,8 @@ use super::*;
 pub const TESTER: &str = "tester";
 /// The key of a cell's body that says who works it; not there: the task's writer.
 pub const WORKER: &str = "worker";
+/// The dones of a task one tester says `not_ok` to, at most; then the person decides (§4).
+pub const TESTED_DONES_MAX: i64 = 20;
 /// A wait's `why`: the cell it stands in is done, and the next one is the tester's.
 pub const WAIT_NEXT: &str = "next";
 /// A wait's `why`: it was said not ok and handed in again, and is tested from the start.
@@ -284,8 +286,10 @@ fn step_place_in(c: &Connection, step: &str) -> rusqlite::Result<i64> {
     c.query_row(q, params![step], |r| r.get(0))
 }
 
-/// Whether the step `w` may enter its cell: one that is the tester's, or the 問你 before it, needs
-/// a tester named whose place no other task has. Any other cell: always.
+/// Whether the step `s` may enter its cell: one that is the tester's, or the 問你 before it, needs
+/// a tester named whose place no other task has, and a done this cell was not said `not_ok` on by
+/// anyone, of a task this tester did not say it to [`TESTED_DONES_MAX`] of already (nothing could
+/// be reported there, and the place would be taken for good). Any other cell: always.
 pub(super) fn enter_in(tx: &Transaction<'_>, s: &StepRow) -> rusqlite::Result<bool> {
     // one that begins a wait for the tester takes no place
     if wait_in(tx, &s.item)?.is_some_and(|w| w.step == s.id) {
@@ -294,7 +298,7 @@ pub(super) fn enter_in(tx: &Transaction<'_>, s: &StepRow) -> rusqlite::Result<bo
     let cells = version_in(tx, &s.ruleset, Some(s.ruleset_version))?
         .and_then(|v| cells_of_json(&v.cells_json));
     // a rulebook that does not read is the other checks' to say: no test cell is known of it
-    let Some((_, cell, _)) = cells.and_then(|all| own_at(&all, &s.to_cell)) else {
+    let Some((key, cell, _)) = cells.and_then(|all| own_at(&all, &s.to_cell)) else {
         return Ok(true);
     };
     let Some(v) = latest_in(tx, &cell)? else {
@@ -304,10 +308,19 @@ pub(super) fn enter_in(tx: &Transaction<'_>, s: &StepRow) -> rusqlite::Result<bo
         // the task is stopped inside it, its place taken ([`Standing::Unread`])
         None => Ok(true),
         Some(w) if w.works == Works::Writer => Ok(true),
-        Some(w) => Ok(match w.seat {
-            Some(seat) => busy_in(tx, &seat)?.iter().all(|i| *i == s.item),
-            None => false,
-        }),
+        Some(w) => {
+            let Some(seat) = w.seat else {
+                return Ok(false);
+            };
+            if let Some(done) = latest_done_in(tx, &s.item)? {
+                if failed_at_in(tx, &s.item, &key, &done.id)?
+                    || dones_failed_in(tx, &s.item, &seat)? >= TESTED_DONES_MAX
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(busy_in(tx, &seat)?.iter().all(|i| *i == s.item))
+        }
     }
 }
 
@@ -368,27 +381,60 @@ fn dones_failed_in(c: &Connection, item: &str, seat: &str) -> rusqlite::Result<i
     )
 }
 
-/// Whether the cell `step` entered was said `not_ok` on `done`, in this step or another of the
-/// same cell.
-pub(super) fn failed_on_in(c: &Connection, step: &str, done: &str) -> rusqlite::Result<bool> {
+/// Whether the cell `key` of `item` was said `not_ok` on `done`, in whatever step it was entered.
+fn failed_at_in(c: &Connection, item: &str, key: &str, done: &str) -> rusqlite::Result<bool> {
     c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM steps now
-         JOIN steps s ON s.item = now.item AND s.to_cell = now.to_cell
+        "SELECT EXISTS(SELECT 1 FROM steps s
          JOIN cell_reports r ON r.step = s.id AND r.result = 'not_ok'
-         JOIN report_dones d ON d.report = r.id AND d.done = ?2
-         WHERE now.id = ?1)",
-        params![step, done],
+         JOIN report_dones d ON d.report = r.id AND d.done = ?3
+         WHERE s.item = ?1 AND s.to_cell = ?2)",
+        params![item, key, done],
         |r| r.get(0),
     )
 }
 
-/// What a tester's report is refused for besides what a writer's is: said `not_ok` to this done
-/// already (409 `failed_on_this_done`), or `max` dones of it (429 `too_many_reports`).
+/// [`failed_at_in`] of the cell the step `step` entered.
+pub(super) fn failed_on_in(c: &Connection, step: &str, done: &str) -> rusqlite::Result<bool> {
+    Ok(match step_in(c, step)? {
+        Some(s) => failed_at_in(c, &s.item, &s.to_cell, done)?,
+        None => false,
+    })
+}
+
+/// The done the step `step` was entered to test: the one the person's yes before it was about,
+/// else the last one filed when it was entered.
+fn done_tested_in(c: &Connection, item: &str, step: &str) -> rusqlite::Result<Option<String>> {
+    let yes: Option<Option<String>> = c
+        .query_row(
+            "SELECT g.done FROM guard_answers g WHERE g.step =
+               (SELECT b.id FROM steps b WHERE b.item = ?1
+                  AND b.rowid < (SELECT rowid FROM steps WHERE id = ?2)
+                ORDER BY b.rowid DESC LIMIT 1)",
+            params![item, step],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(done) = yes {
+        return Ok(done);
+    }
+    c.query_row(
+        "SELECT t.id FROM tickets t WHERE t.item = ?1 AND t.kind = 'done'
+           AND t.at <= (SELECT at FROM steps WHERE id = ?2)
+         ORDER BY t.rowid DESC LIMIT 1",
+        params![item, step],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// What a tester's report is refused for besides what a writer's is: the cell was said `not_ok`
+/// on this done (409 `failed_on_this_done`); this step was said `not_ok`, whatever was handed in
+/// since (409 `step_failed`: it has no place any more, and is tested again in a new step); a done
+/// was filed after the step (409 `work_changed`: what was tested is another one).
 pub(super) fn report_refused_in(
     c: &Connection,
     r: &custom::CellReportRow,
     done: Option<&str>,
-    max: i64,
 ) -> rusqlite::Result<Option<FlowRefused>> {
     let Some(done) = done else {
         return Ok(Some(FlowRefused::NoDoneTicket));
@@ -401,11 +447,19 @@ pub(super) fn report_refused_in(
             false,
         )));
     }
-    if r.result != custom::REPORT_OK && dones_failed_in(c, &r.item, &r.seat)? >= max {
+    if said_no_in(c, &r.step)? {
         return Ok(Some(said(
-            429,
-            "too_many_reports",
-            "this task was said not ok on as many dones as it takes; the person sees them",
+            409,
+            "step_failed",
+            "this step was said not ok; the new done is tested in a new step",
+            false,
+        )));
+    }
+    if done_tested_in(c, &r.item, &r.step)?.as_deref() != Some(done) {
+        return Ok(Some(said(
+            409,
+            "work_changed",
+            "the task was handed in again after this step; the new done is tested again",
             false,
         )));
     }
@@ -646,7 +700,9 @@ impl FlowDb {
     /// While the task stands in its test cell or at the 問你 before it, another seat than now is
     /// written with the step back and the wait only ([`TesterBack`]): without it, or with one
     /// planned on another step or another task, or that leaves the task at the same cell, nothing
-    /// is written ([`FlowRefused::StepMoved`]).
+    /// is written ([`FlowRefused::StepMoved`]). One that waits for its tester there has no place:
+    /// only the name is written, its wait as it was. Where it stands not read: 409 `cannot_check`
+    /// (R25: a yes for the seat before would count again once it reads).
     pub fn tester_assign(
         &self,
         r: TesterRow,
@@ -677,8 +733,21 @@ impl FlowDb {
             // taking off a seat that does not test the task changes nothing of it
             let other = now != next && (r.active || now.as_ref() == Some(&r.seat));
             let left = match standing_in(&tx, &r.item)? {
-                Standing::Own(s) if s.works == Works::Tester => Some(s.key),
-                Standing::Own(_) | Standing::Elsewhere | Standing::Unread => None,
+                Standing::Own(s) if s.works == Works::Tester => {
+                    let waits = wait_in(&tx, &r.item)?.is_some_and(|w| w.step == s.step);
+                    (!waits).then_some(s.key)
+                }
+                Standing::Own(_) | Standing::Elsewhere => None,
+                Standing::Unread if other => {
+                    let why = said(
+                        409,
+                        "cannot_check",
+                        "where this task stands could not be read; nobody is named meanwhile",
+                        false,
+                    );
+                    return refused(tx, &key, keep, why);
+                }
+                Standing::Unread => None,
             };
             let stands = left.is_some();
             if other && stands && back.is_none() {
@@ -731,7 +800,6 @@ mod tests {
     use super::*;
 
     const AT: &str = "2026-12-13T01:00:00.000Z";
-    const MAX: i64 = 2;
     const TESTED: &str = r#"{"name":"Try it","todo":"run it","worker":"tester"}"#;
     const WRITTEN: &str = r#"{"name":"Note it","todo":"write it down"}"#;
 
@@ -906,6 +974,22 @@ mod tests {
                 .expect("done");
         }
 
+        /// `cell`'s words are `body` from its next version on.
+        fn edit(&self, cell: &str, body: &str) {
+            let v = self.db.custom_version(cell, None).expect("read");
+            let base = v.expect("a version").version;
+            let e = CustomEdit {
+                cell: cell.into(),
+                base_version: base,
+                name_key: cell.into(),
+                body_json: body.into(),
+                by: "page:1".into(),
+            };
+            let k = key(&format!("edit-{cell}-{base}"));
+            let w = self.db.custom_edit(e, k, no_keep, |_| String::new());
+            assert_eq!(code(w.expect("edit")), "new");
+        }
+
         fn step(&self, id: &str, item: &str, after: Option<&str>, to: &str) -> bool {
             let w = self.db.move_step(step_to(id, item, after, to));
             w.expect("move")
@@ -968,7 +1052,7 @@ mod tests {
                 row,
                 step: None,
                 wait: None,
-                not_ok_max: MAX,
+                not_ok_max: 20,
             };
             let w = self.db.cell_report(r, key(id), no_keep, |_| String::new());
             code(w.expect("report"))
@@ -1026,15 +1110,7 @@ mod tests {
         };
         assert_eq!(on("cc_note", 1), is(Works::Writer, "seat_w1"));
         assert_eq!(on("cc_try", 1), is(Works::Tester, "seat_t"));
-        let e = CustomEdit {
-            cell: "cc_try".into(),
-            base_version: 1,
-            name_key: "cc_try".into(),
-            body_json: WRITTEN.into(),
-            by: "page:1".into(),
-        };
-        let w = f.db.custom_edit(e, key("e1"), no_keep, |_| String::new());
-        assert_eq!(code(w.expect("edit")), "new");
+        f.edit("cc_try", WRITTEN);
         assert_eq!(on("cc_try", 1), is(Works::Tester, "seat_t"), "latest taken");
         assert_eq!(on("cc_try", 2), is(Works::Writer, "seat_w1"));
         assert_eq!(on("cc_try", 9), None, "reason: no_such_version");
@@ -1080,25 +1156,13 @@ mod tests {
     #[test]
     fn two_tasks_at_one_ask_are_tested_one_after_the_other() {
         let f = flow();
-        let edit = |base: i64, body: &str| {
-            let e = CustomEdit {
-                cell: "cc_try".into(),
-                base_version: base,
-                name_key: "cc_try".into(),
-                body_json: body.into(),
-                by: "page:1".into(),
-            };
-            let k = key(&format!("e{base}"));
-            let w = f.db.custom_edit(e, k, no_keep, |_| String::new());
-            assert_eq!(code(w.expect("edit")), "new");
-        };
-        edit(1, WRITTEN);
+        f.edit("cc_try", WRITTEN);
         for (id, item) in [("t1", "i1"), ("t2", "i2")] {
             assert_eq!(f.name(id, item, "seat_t"), "new");
         }
         assert!(f.step("b1", "i2", None, "g"));
         assert!(f.step("a1", "i1", None, "g"));
-        edit(2, TESTED);
+        f.edit("cc_try", TESTED);
         assert_eq!(f.db.tester_busy("seat_t").expect("read"), ["i2"]);
         assert_eq!(f.yes("i1", "a1", "a2"), "tester_busy", "reason: both_in");
         assert_eq!(f.yes("i2", "b1", "b2"), "new", "reason: both_wait");
@@ -1132,21 +1196,19 @@ mod tests {
         assert_eq!(f.db.guard_answer("a1").expect("read"), None);
         assert_eq!(yes("y3", "seat_t", 1), "new");
         // a cell the writer works, and nobody writes the task
-        let e = CustomEdit {
-            cell: "cc_try".into(),
-            base_version: 1,
-            name_key: "cc_try".into(),
-            body_json: WRITTEN.into(),
-            by: "page:1".into(),
-        };
-        let w = f.db.custom_edit(e, key("e1"), no_keep, |_| String::new());
-        assert_eq!(code(w.expect("edit")), "new");
+        f.edit("cc_try", WRITTEN);
         let off = "INSERT INTO item_roles (id, item, role, seat, active, set_by, at)
                    VALUES ('w2x', 'i2', 'write', 'seat_w2', 0, 'page:1', 't')";
         f.raw().execute(off, []).expect("off");
         assert!(f.step("b1", "i2", None, "g"));
         assert_eq!(f.yes("i2", "b1", "b2"), "no_writer", "reason: for_nobody");
         assert_eq!(f.db.guard_answer("b1").expect("read"), None);
+        // a yes on a cell the writer works keeps whom it was for too
+        assert!(f.step("c1", "i3", None, "g"));
+        assert_eq!(f.yes("i3", "c1", "c2"), "new");
+        let seat = "SELECT seat FROM guard_seats WHERE step = 'c1'";
+        let seat = f.raw().query_row(seat, [], |r| r.get::<_, String>(0));
+        assert_eq!(seat.as_deref(), Ok("seat_w3"), "reason: writers_not_kept");
     }
 
     // TST4 (§1) while a task stands at the 問你 or in the cell another tester is named only with
@@ -1224,34 +1286,152 @@ mod tests {
         assert!(!to(&w(Works::Tester, "seat_t")), "reason: old_yes_taken");
     }
 
-    // TST6 (§4) each report keeps the done it is about; a cell said not ok is not said ok on that
-    // done, and is on the next; a task takes so many dones said not ok from one tester, and
-    // another starts from the beginning
+    // TST6 (§1 §4) each report keeps the done it is about; a cell said not ok is not said ok on
+    // that done, nor entered on it again, and the step it was said in is never said ok whatever is
+    // handed in after it; a task takes so many dones said not ok from one tester, then it does not
+    // go in, and another tester starts from the beginning
     #[test]
     fn a_done_said_not_ok_is_never_said_ok() {
         let f = flow();
         assert_eq!(f.name("t1", "i1", "seat_t"), "new");
         assert!(f.step("a1", "i1", None, "g"));
-        assert_eq!(f.yes("i1", "a1", "a2"), "new");
-        assert_eq!(f.report("r1", "i1", "a2", "seat_t", "not_ok"), "new");
+        assert_eq!(f.yes("i1", "a1", "b1"), "new");
+        assert_eq!(f.report("r1", "i1", "b1", "seat_t", "not_ok"), "new");
         let c = f.raw();
         let about = "SELECT done FROM report_dones WHERE report = 'r1'";
         let about: String = c.query_row(about, [], |r| r.get(0)).expect("kept");
         assert_eq!(about, "d1");
-        let got = f.report("r2", "i1", "a2", "seat_t", REPORT_OK);
+        let got = f.report("x1", "i1", "b1", "seat_t", REPORT_OK);
         assert_eq!(got, "failed_on_this_done", "reason: ok_after_not_ok");
-        // the same cell entered again on the same done: still that done
-        assert!(f.step("a3", "i1", Some("a2"), "g"));
-        assert_eq!(f.yes("i1", "a3", "a4"), "new");
-        let got = f.report("r3", "i1", "a4", "seat_t", REPORT_OK);
-        assert_eq!(got, "failed_on_this_done", "reason: by_the_step_only");
-        f.done("d1b", "i1");
-        assert_eq!(f.report("r4", "i1", "a4", "seat_t", "not_ok"), "new");
-        f.done("d1c", "i1");
-        let got = f.report("r5", "i1", "a4", "seat_t", "not_ok");
-        assert_eq!(got, "too_many_reports", "reason: no_end");
-        assert_eq!(dones_failed_in(&c, "i1", "seat_u").expect("read"), 0);
-        assert_eq!(f.report("r6", "i1", "a4", "seat_t", REPORT_OK), "new");
+        assert!(!f.step("a2", "i1", Some("b1"), "g"), "reason: in_again");
+        for n in 2..=TESTED_DONES_MAX {
+            f.done(&format!("d1-{n}"), "i1");
+            let was = format!("b{}", n - 1);
+            for (k, how) in [("x", REPORT_OK), ("y", "not_ok")] {
+                let got = f.report(&format!("{k}{n}"), "i1", &was, "seat_t", how);
+                assert_eq!(got, "step_failed", "reason: the_step_goes_on {how}");
+            }
+            let (a, b) = (format!("a{n}"), format!("b{n}"));
+            assert!(f.step(&a, "i1", Some(&was), "g"), "reason: kept_out {n}");
+            assert_eq!(f.yes("i1", &a, &b), "new");
+            let id = format!("r{n}");
+            assert_eq!(f.report(&id, "i1", &b, "seat_t", "not_ok"), "new");
+        }
+        f.done("d1-last", "i1");
+        let last = format!("b{TESTED_DONES_MAX}");
+        assert!(!f.step("z1", "i1", Some(&last), "g"), "reason: no_end");
+        let none: [&str; 0] = [];
+        assert_eq!(f.db.tester_busy("seat_t").expect("read"), none);
+        let by_hand = "INSERT INTO item_testers (id, item, seat, active, set_by, at)
+                       VALUES ('t9', 'i1', 'seat_u', 1, 'x', 't')";
+        c.execute(by_hand, []).expect("named");
+        assert!(f.step("z1", "i1", Some(&last), "g"), "reason: not_from_0");
+    }
+
+    // TST10 (§4; aeb5c on 0f92ae0ed L3) a report is about the done the step was entered to test:
+    // one filed after it is neither said ok nor not ok there, be there a yes before the cell or not
+    #[test]
+    fn a_report_is_not_about_a_done_filed_after_the_step() {
+        let f = flow();
+        f.edit("cc_note", TESTED);
+        for (id, item, seat) in [("t1", "i1", "seat_t"), ("t2", "i2", "seat_u")] {
+            assert_eq!(f.name(id, item, seat), "new");
+        }
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "a2"), "new");
+        assert!(f.step("b2", "i2", None, "note"));
+        for (n, (item, step, seat)) in [("i1", "a2", "seat_t"), ("i2", "b2", "seat_u")]
+            .into_iter()
+            .enumerate()
+        {
+            f.raw()
+                .execute(
+                    "INSERT INTO tickets (id, project, item, kind, who, body, at)
+                     SELECT ?1, 'p1', ?2, 'done', who, '{}', '2026-12-13T02:00:00.000Z'
+                     FROM tickets WHERE item = ?2 LIMIT 1",
+                    params![format!("later{n}"), item],
+                )
+                .expect("later");
+            for how in [REPORT_OK, "not_ok"] {
+                let got = f.report(&format!("r{n}{how}"), item, step, seat, how);
+                assert_eq!(got, "work_changed", "reason: of_another_done {item}");
+            }
+        }
+        let c = f.raw();
+        let kept = c.query_row("SELECT COUNT(*) FROM cell_reports", [], |r| r.get(0));
+        assert_eq!(kept, Ok(0_i64));
+    }
+
+    // TST11 (§1, r8) with two cells of the tester's, the first one said not ok and gone past, the
+    // next is a place and a report of its own
+    #[test]
+    fn the_next_test_cell_is_not_held_by_the_one_that_failed() {
+        let f = flow();
+        f.edit("cc_note", TESTED);
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "note"));
+        assert_eq!(f.report("r1", "i1", "a1", "seat_t", "not_ok"), "new");
+        let none: [&str; 0] = [];
+        assert_eq!(f.db.tester_busy("seat_t").expect("read"), none);
+        assert!(f.step("a2", "i1", Some("a1"), "g"), "reason: held_by_note");
+        assert_eq!(f.db.tester_busy("seat_t").expect("read"), ["i1"]);
+        assert_eq!(f.yes("i1", "a2", "a3"), "new");
+        assert_eq!(f.report("r2", "i1", "a3", "seat_t", REPORT_OK), "new");
+    }
+
+    // TST12 (§1, R25) the place is by the version the step entered at, at the 問你 by the latest;
+    // a version that does not read takes it, and nobody else is named meanwhile
+    #[test]
+    fn the_place_is_by_the_version_that_counts_there() {
+        let f = flow();
+        for (id, item, seat) in [("t1", "i1", "seat_t"), ("t2", "i2", "seat_u")] {
+            assert_eq!(f.name(id, item, seat), "new");
+        }
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "a2"), "new");
+        assert!(f.step("b1", "i2", None, "g"));
+        f.edit("cc_try", WRITTEN);
+        let busy = |seat: &str| f.db.tester_busy(seat).expect("read");
+        let none: [&str; 0] = [];
+        assert_eq!(busy("seat_t"), ["i1"], "reason: in_it_by_the_latest");
+        assert_eq!(busy("seat_u"), none, "reason: at_the_ask_by_the_old");
+        let unread = "INSERT INTO custom_cell_versions
+                        (id, cell, version, name_key, body_json, sha256, by, at)
+                      VALUES ('cc_try@3', 'cc_try', 3, 'cc_try', 'x', 'x', 'x', 't')";
+        f.raw().execute(unread, []).expect("unread");
+        assert_eq!(busy("seat_u"), ["i2"], "reason: unread_is_free");
+        assert_eq!(f.name("t3", "i2", "seat_v"), "cannot_check");
+        let now = f.db.tester("i2").expect("read");
+        assert_eq!(now.as_deref(), Some("seat_u"), "reason: named_unread");
+    }
+
+    // TST13 (§1, r8; aeb5c on 0f92ae0ed M1) while a task waits for its tester, also in the test
+    // cell itself, another one is named or the one there taken off with no step, its wait and its
+    // turn as they were; a second wait ends the first
+    #[test]
+    fn a_task_that_waits_keeps_its_turn_when_its_tester_changes() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "g"));
+        let off = f.name_with("t0", "i1", "seat_t", false, None);
+        assert_eq!(off, "StepMoved", "reason: taken_off_where_it_stands");
+        assert_eq!(f.yes("i1", "a1", "a2"), "new");
+        assert_eq!(f.report("r1", "i1", "a2", "seat_t", "not_ok"), "new");
+        for q in ["q0", "q1"] {
+            let mut w = wait_of(q, "i1", "a2");
+            w.why = WAIT_AGAIN.into();
+            assert!(f.db.tester_wait_put(w).expect("put"));
+        }
+        let open = f.db.tester_waits_open().expect("read");
+        let ids: Vec<&str> = open.iter().map(|w| w.id.as_str()).collect();
+        assert_eq!(ids, ["q1"], "reason: two_waits");
+        assert_eq!(f.name("t2", "i1", "seat_u"), "new", "reason: held");
+        let off = f.name_with("t3", "i1", "seat_u", false, None);
+        assert_eq!(off, "new", "reason: not_taken_off");
+        assert_eq!(f.db.tester("i1").expect("read"), None);
+        assert_eq!(f.db.tester_waits_open().expect("read"), open);
+        let last = f.db.last_step("i1").expect("read").map(|s| s.id);
+        assert_eq!(last.as_deref(), Some("a2"), "reason: stepped");
     }
 
     // TST7 (§7) a version 26 file opens with the eight tables, its rows kept
