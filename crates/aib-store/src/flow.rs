@@ -244,6 +244,9 @@
 //! the flow, with its times and its tokens; `round_shares`, what of them goes to an item and a
 //! cell. Only added ([`rounds`]). [`V_ROUNDS`] is the step after [`V_NOTES`].
 //!
+//! **Version 25, [`V_FOLDERS`]** (FLOW 2.4.5 B 做法 r12a to r12c): `project_folders`, the folder a
+//! project's work is merged into. Only added ([`folders`]); the step after [`V_ROUNDS`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -263,6 +266,7 @@ use std::time::Duration;
 pub mod calls;
 pub mod custom;
 pub mod dry;
+pub mod folders;
 pub mod layers;
 pub mod marks;
 pub mod notes;
@@ -323,8 +327,11 @@ pub const V_NOTES: i64 = 23;
 /// The version that made the rounds' tables (FLOW 3.3.4 每一席的用量), after [`V_NOTES`]; named
 /// so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_ROUNDS: i64 = 24;
+/// The version that made `project_folders` (FLOW 2.4.5 B), after [`V_ROUNDS`]; named so a later
+/// merge renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_FOLDERS: i64 = 25;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_ROUNDS;
+pub const FLOW_SCHEMA: i64 = V_FOLDERS;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1353,6 +1360,20 @@ CREATE TABLE round_shares (
 CREATE INDEX round_shares_of ON round_shares (item);
 ";
 
+/// Version [`V_FOLDERS`] (FLOW 2.4.5 B): the last row of a project counts.
+const TABLES_FOLDERS: &str = "
+CREATE TABLE project_folders (
+    id          TEXT PRIMARY KEY,
+    project     TEXT NOT NULL,
+    folder      TEXT NOT NULL,
+    owner       TEXT NOT NULL,
+    by          TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    left_claims TEXT NOT NULL
+);
+CREATE INDEX project_folders_of ON project_folders (project);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1707,6 +1728,16 @@ pub(crate) const ROUND_COLS: &[&str] = &[
 pub(crate) const ROUND_SHARE_COLS: &[&str] = &[
     "round", "item", "cell", "role", "output", "fresh", "reread", "split",
 ];
+/// `project_folders`' columns ([`V_FOLDERS`]).
+pub(crate) const FOLDER_COLS: &[&str] = &[
+    "id",
+    "project",
+    "folder",
+    "owner",
+    "by",
+    "at",
+    "left_claims",
+];
 const CU_GUARD_COLS: &[&str] = &[
     "step", "item", "cell", "version", "classes", "done", "by", "at",
 ];
@@ -1783,7 +1814,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 79] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 80] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -2258,6 +2289,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 79] = [
         key: "round = NEW.round AND item = NEW.item AND cell = NEW.cell AND role = NEW.role",
         since: V_ROUNDS,
     },
+    AppendOnly {
+        table: "project_folders",
+        cols: FOLDER_COLS,
+        key: "id = NEW.id",
+        since: V_FOLDERS,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -2478,6 +2515,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_ROUNDS {
         tx.execute_batch(TABLES_ROUNDS)?;
         triggers_of(tx, V_ROUNDS)?;
+    }
+    // FLOW 2.4.5 B: its own step, only CREATE TABLE, after 7 to 24
+    if from < V_FOLDERS {
+        tx.execute_batch(TABLES_FOLDERS)?;
+        triggers_of(tx, V_FOLDERS)?;
     }
     Ok(())
 }
@@ -12592,6 +12634,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -12857,6 +12900,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -13228,6 +13272,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -13415,6 +13460,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -13656,6 +13702,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -13766,6 +13813,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -13960,6 +14008,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -14210,6 +14259,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -14258,6 +14308,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -14424,6 +14475,7 @@ mod tests {
             V_CALLS,
             V_NOTES,
             V_ROUNDS,
+            V_FOLDERS,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -14455,6 +14507,7 @@ mod tests {
             "V_CALLS",
             "V_NOTES",
             "V_ROUNDS",
+            "V_FOLDERS",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -14483,6 +14536,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -14647,6 +14701,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -14791,6 +14846,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -14841,6 +14897,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -15060,6 +15117,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -15431,6 +15489,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -15666,6 +15725,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -16145,6 +16205,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -16356,6 +16417,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -16552,6 +16614,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -16612,6 +16675,7 @@ mod tests {
         drop(db);
         let c = raw(&p);
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -16666,6 +16730,61 @@ mod tests {
         DROP TRIGGER IF EXISTS note_acks_no_reuse; DROP TABLE IF EXISTS note_acks;
         DROP TRIGGER IF EXISTS note_wakes_no_update; DROP TRIGGER IF EXISTS note_wakes_no_delete;
         DROP TRIGGER IF EXISTS note_wakes_no_reuse; DROP TABLE IF EXISTS note_wakes;";
+
+    /// What a file below [`V_FOLDERS`] does not have (FLOW 2.4.5 B); every older-file test takes it
+    /// away first.
+    const DROP_FOLDERS: &str = "
+        DROP TRIGGER IF EXISTS project_folders_no_update;
+        DROP TRIGGER IF EXISTS project_folders_no_delete;
+        DROP TRIGGER IF EXISTS project_folders_no_reuse; DROP TABLE IF EXISTS project_folders;";
+
+    /// Project p1's folder said to be `folder`, by the row `id`.
+    fn in_folder(id: &str, folder: &str) -> folders::FolderRow {
+        folders::FolderRow {
+            id: id.into(),
+            project: "p1".into(),
+            folder: folder.into(),
+            owner: "seat_a".into(),
+            by: "page:1".into(),
+            at: TEN.into(),
+            left: "[]".into(),
+        }
+    }
+
+    // FLD1 (2.4.5 B) a version 24 file opens at V_FOLDERS with the table and its triggers, its
+    // rows kept; a project's last folder counts, and one said after another read is not written
+    #[test]
+    fn a_projects_last_folder_counts() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        at_work(&db, "w1", "i1", TEN);
+        db.round_ended(a_round("r1", 7)).expect("round");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
+        c.pragma_update(None, "user_version", V_ROUNDS)
+            .expect("back to 24");
+        drop(c);
+        let db = open_at(&p);
+        assert_eq!(outputs_on(&db, "i1").len(), 1, "reason: rows_lost");
+        assert_eq!(table_cols(&raw(&p), "project_folders"), FOLDER_COLS);
+        assert_eq!(db.project_folder("p1").expect("read"), None);
+        let put = |id: &str, folder: &str, was: Option<&str>| {
+            db.folder_put(in_folder(id, folder), was.map(str::to_owned))
+                .expect("put")
+        };
+        assert!(put("f1", "/a", None));
+        assert!(!put("f2", "/b", None), "reason: over_one_not_read");
+        assert!(put("f2", "/b", Some("f1")));
+        assert!(!put("f3", "/c", Some("f1")), "reason: over_a_later_one");
+        let now = db.project_folder("p1").expect("read");
+        assert_eq!(now, Some(in_folder("f2", "/b")), "reason: not_the_last");
+        assert_eq!(db.project_folder("p2").expect("read"), None);
+        let c = raw(&p);
+        assert!(refused(c.execute("DELETE FROM project_folders", [])));
+    }
 
     /// What a file below [`V_ROUNDS`] does not have (FLOW 3.3.4): its two tables and their
     /// triggers; every older-file test takes them away before [`DROP_NOTES`].
@@ -16726,6 +16845,7 @@ mod tests {
         noted(&db, "n1", "kept");
         drop(db);
         let c = raw(&p);
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.pragma_update(None, "user_version", V_NOTES)
             .expect("back to 23");
@@ -16896,6 +17016,7 @@ mod tests {
         turn(&db, "seat_a", vec![want("c1", "claim", "i1")]);
         drop(db);
         let c = raw(&p);
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.pragma_update(None, "user_version", V_CALLS)
@@ -17088,6 +17209,7 @@ mod tests {
         with_item(&db);
         drop(db);
         let c = raw(&p);
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -17326,6 +17448,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");
@@ -17469,6 +17592,7 @@ mod tests {
         c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.execute_batch(DROP_DRY).expect("no 2.6 tables");
         c.execute_batch(DROP_REPORT).expect("no 2.4.4 table");
+        c.execute_batch(DROP_FOLDERS).expect("no 2.4.5 B table");
         c.execute_batch(DROP_ROUNDS).expect("no 3.3.4 tables");
         c.execute_batch(DROP_NOTES).expect("no 3.3.3 tables");
         c.execute_batch(DROP_CALLS).expect("no 2.4.5 tables");

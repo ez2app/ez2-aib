@@ -238,7 +238,11 @@ pub(crate) fn diff_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         claim: claim.filter(|c| sha_ok(c)).map(str::to_owned),
         before: early_of(&checks).unwrap_or_default(),
     };
-    let (dir, hooks) = steps.inspect().author_folder(&writer).map_err(|_| {
+    // the project's folder, where one is kept: not what the base file beside a copy says
+    let kept = db.project_folder(&item.project).map_err(read_failed)?;
+    let kept = kept.map(|k| k.folder.into());
+    let folder = steps.inspect().author_folder(&writer, kept);
+    let (dir, hooks) = folder.map_err(|_| {
         let msg = "the folder the writer's copy came off was not read";
         no("no_author_folder", msg)
     })?;

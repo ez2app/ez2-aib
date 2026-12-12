@@ -1,0 +1,72 @@
+//! FLOW 2.4.5 B in the file (version [`V_FOLDERS`]; 做法 r12a §2, r12c): the folder a project's
+//! work is merged into. `project_folders`, only added to: the last row of a project counts.
+//!
+//! A row's `folder` is a path of this computer as aibd read it of its own seats; who may be told
+//! it is the caller's to see to.
+
+use super::*;
+
+/// Where a project's work goes from `at` on. `owner`: the seat whose own folder it is. `left`:
+/// the claims of the tasks the person let go of when it moved there, as JSON (a record only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderRow {
+    pub id: String,
+    pub project: String,
+    pub folder: String,
+    pub owner: String,
+    pub by: String,
+    pub at: String,
+    pub left: String,
+}
+
+const READ: &str = "SELECT id, project, folder, owner, by, at, left_claims FROM project_folders";
+
+fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<FolderRow> {
+    Ok(FolderRow {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        folder: r.get(2)?,
+        owner: r.get(3)?,
+        by: r.get(4)?,
+        at: r.get(5)?,
+        left: r.get(6)?,
+    })
+}
+
+fn last_in(c: &Connection, project: &str) -> rusqlite::Result<Option<FolderRow>> {
+    let of = format!("{READ} WHERE project = ?1 ORDER BY rowid DESC LIMIT 1");
+    c.query_row(&of, params![project], row_of).optional()
+}
+
+impl FlowDb {
+    /// The folder `project` is worked in now; none: it was never said.
+    pub fn project_folder(&self, project: &str) -> Result<Option<FolderRow>> {
+        Ok(last_in(&*self.read()?, project)?)
+    }
+
+    /// The project's folder is `row`'s from now on, when its last one is `was` still (its id;
+    /// none: it had none). `false`: another was said meanwhile, nothing is written.
+    pub fn folder_put(&self, row: FolderRow, was: Option<String>) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if last_in(&tx, &row.project)?.map(|r| r.id) != was {
+                return Ok(false);
+            }
+            tx.execute(
+                "INSERT INTO project_folders (id, project, folder, owner, by, at, left_claims)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    row.id,
+                    row.project,
+                    row.folder,
+                    row.owner,
+                    row.by,
+                    row.at,
+                    row.left
+                ],
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+}

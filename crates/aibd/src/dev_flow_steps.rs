@@ -3240,9 +3240,14 @@ pub(crate) mod stand {
             Ok(self.now.lock().expect("now").clone().unwrap_or(head))
         }
 
-        fn author_folder(&self, _: &str) -> Result<(PathBuf, PathBuf), CannotCheck> {
+        fn author_folder(
+            &self,
+            _: &str,
+            kept: Option<PathBuf>,
+        ) -> Result<(PathBuf, PathBuf), CannotCheck> {
             let folder = self.folder.lock().expect("folder").clone();
-            folder.ok_or(CannotCheck::NoBase)
+            let (dir, hooks) = folder.ok_or(CannotCheck::NoBase)?;
+            Ok((kept.unwrap_or(dir), hooks))
         }
 
         fn has_mod_tests(&self, _: &str, _: &str, path: &str) -> Result<bool, CannotCheck> {

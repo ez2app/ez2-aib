@@ -55,3 +55,42 @@ kn 'if !named(Role::Review)? || named(Role::Write)? {' 'if named(Role::Write)? {
    only_the_seat_that_reviews_it_now_reads_the_work
 # RDK15 a key no one reads (a path) is taken and left out in silence
 kd '#[serde(deny_unknown_fields)]' '' a_wrong_number_or_word_is_refused
+
+# ---- the project's folder (r12b B) ----
+kh() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_folder.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib "$4"; }
+kf() { python3 -I scripts/knife.py crates/aibd/src/seat_fetch.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seat_fetch::from_an_author::; }
+kq() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::folder::; }
+kl() { python3 -I scripts/knife.py crates/aib-store/src/flow/folders.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::a_projects_last_folder_counts; }
+# RDK16 a folder not there is taken as compared
+kh 'Some(real(a)? == real(b)?)' 'Some(real(a) == real(b))' \
+   one_folder_by_two_names_is_one_and_a_gone_one_is_not_read dev_flow_folder::tests::
+# RDK17 a code two seats have is given to the first
+kh '(Some(one), None) => Ok(one.clone()),' '(Some(one), _) => Ok(one.clone()),' \
+   a_copys_seat_is_read_as_aibd_wrote_it_or_not_at_all dev_flow_folder::tests::
+# RDK18 the whole id is not held to its code
+kh 'return Some(id).filter(|s| is(&s)).ok_or(Not::Unread);' 'return Ok(id);' \
+   a_copys_seat_is_read_as_aibd_wrote_it_or_not_at_all dev_flow_folder::tests::
+# RDK19 how the seat was opened is not asked
+kh 'if source(store, seat)? != kept.owner {' 'if source(store, seat).is_err() && seat.is_empty() {' \
+   work_goes_into_the_projects_folder_and_no_other dev_flow_api::tests::folder::
+# RDK20 the folder git goes to is not asked
+kh '        Some(false) => Err(Not::Another),' '        Some(false) => Ok(()),' \
+   work_goes_into_the_projects_folder_and_no_other dev_flow_api::tests::folder::
+# RDK21 合回 does not say it before it begins
+kq 'refusal(&db, cx.store, (&b.item, &writer), None) {' \
+   'refusal(&db, cx.store, (&b.item, &writer), None).filter(|_| false) {' \
+   merge_back_into_another_folder_is_refused
+# RDK22 a fetch does not ask whose folder it is
+kf '    held(&b.item, &base)?;' '    let _ = held;' \
+   nothing_comes_from_another_folder_than_the_projects
+# RDK23 the work is read where the base file says
+kd 'author_folder(&writer, kept);' 'author_folder(&writer, kept.filter(|_| false));' \
+   the_work_is_read_in_the_projects_folder
+# RDK24 a folder is said over one said meanwhile
+kl 'if last_in(&tx, &row.project)?.map(|r| r.id) != was {' \
+   'if last_in(&tx, &row.project)?.map(|r| r.id) != was && row.id.is_empty() {' \
+   a_projects_last_folder_counts

@@ -2130,6 +2130,11 @@ pub(crate) fn merge_ready(
             "the done ticket names no seat whose work is merged",
         )));
     };
+    // 2.4.5 B (r12b B): said early; asked again while the folder is held
+    if let Some(no) = crate::dev_flow_folder::refusal(&db, cx.store, (&b.item, &writer), None) {
+        let v = json!({ "code": no.code, "message": no.message });
+        return Err(Ok(with_request_id(StatusCode::CONFLICT, v)));
+    }
     Ok(crate::dev_flow_brings::Reviewed {
         item: b.item,
         done: done.id,
@@ -13073,4 +13078,7 @@ mod tests {
 
     /// 2.4.5 B (做法 r12b D): what a reviewer sees of the work.
     mod diff;
+
+    // FLOW 2.4.5 B (r12b B): the project's folder
+    mod folder;
 }

@@ -1590,6 +1590,7 @@ pub async fn merge_back_expect(
         Err(_) => return internal(),
     }
     let (sessions, into) = (st.sessions.clone(), author.clone());
+    let main_db = st.store.clone();
     let done = tokio::task::spawn_blocking(move || {
         // said with the merge: the commits no mark of the flow holds
         let unmarked = std::cell::RefCell::new(None);
@@ -1608,6 +1609,11 @@ pub async fn merge_back_expect(
                 return Ok(None);
             };
             let db = crate::dev_flow::opened()?;
+            let of = (want.item.as_str(), want.writer.as_str());
+            // 2.4.5 B (r12b B): `base` is the project's folder, asked while it is held
+            if let Some(no) = crate::dev_flow_folder::refusal(&db, &main_db, of, Some(base)) {
+                return Ok(Some(no));
+            }
             Ok(
                 match crate::dev_flow_brings::check(&db, want, base, &hooks)? {
                     Ok(brings) => {
@@ -2827,6 +2833,7 @@ pub async fn page_open(
             Some((c, owner)) => {
                 // 5d33a r2 5: the event says whose folder it is (its owner's)
                 opened_by["with_seat"] = serde_json::json!(seat_code(&owner));
+                opened_by["with_seat_id"] = serde_json::json!(owner);
                 join_of = Some(owner);
                 Some(c)
             }
@@ -3325,6 +3332,7 @@ async fn own_tree_of(
     match opened {
         Ok(Ok(head)) => {
             opened_by["with_seat"] = serde_json::json!(seat_code(other));
+            opened_by["with_seat_id"] = serde_json::json!(other);
             opened_by["repo"] = serde_json::json!(format!("with:{}", seat_code(other)));
             opened_by["base_head"] = serde_json::json!(head);
             tree.to_str()

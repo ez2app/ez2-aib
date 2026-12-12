@@ -706,8 +706,13 @@ pub trait Inspect: Send + Sync {
     /// The seat's head now, its `.git` read as plain files (no git run anywhere, no link
     /// followed, bounded: `seat_worktree::head_now`).
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
-    /// The folder the seat's copy came off, and the hooks folder git runs there with.
-    fn author_folder(&self, _seat: &str) -> Result<(PathBuf, PathBuf), CannotCheck> {
+    /// The folder `kept` for the project (none: the one the seat's copy came off), and the hooks
+    /// folder git runs there with.
+    fn author_folder(
+        &self,
+        _seat: &str,
+        _kept: Option<PathBuf>,
+    ) -> Result<(PathBuf, PathBuf), CannotCheck> {
         Err(CannotCheck::NoBase)
     }
     /// The Rust file `path` at `head` has `mod tests` in it (read in the author's repository).
@@ -805,8 +810,13 @@ impl Inspect for AibdInspect {
         crate::seat_worktree::base_holds(&base, &self.hooks, head)
     }
 
-    fn author_folder(&self, seat: &str) -> Result<(PathBuf, PathBuf), CannotCheck> {
-        Ok((self.base_of(seat)?, self.hooks.clone()))
+    fn author_folder(
+        &self,
+        seat: &str,
+        kept: Option<PathBuf>,
+    ) -> Result<(PathBuf, PathBuf), CannotCheck> {
+        let dir = kept.map_or_else(|| self.base_of(seat), Ok)?;
+        Ok((dir, self.hooks.clone()))
     }
 
     fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck> {

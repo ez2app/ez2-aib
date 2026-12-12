@@ -1,0 +1,182 @@
+//! FLOW 2.4.5 B (做法 r12a §2 §5, r12b B; 18992, afb95, aeb5c): a project's work is merged into the
+//! folder kept for it and into no other, and a seat brings into its copy only what is there.
+//!
+//! Which seat's folder a copy came off is what aibd wrote when it opened the seat (`seat.opened`
+//! in the main database). The base file beside the copy, which git goes by, can be written by the
+//! seat: it has to be that same folder, or nothing is done. A project with no folder kept is
+//! worked as before.
+//!
+//! No path is in an answer or a log line of this file.
+
+use crate::dev_flow_brings::Refusal;
+use aib_store::flow::FlowDb;
+use aib_store::Store;
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// Why a seat's work has nothing to do with the project's folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Not {
+    /// It came off another folder.
+    Another,
+    /// Which folder was not read: never guessed.
+    Unread,
+}
+
+impl Not {
+    pub fn word(self) -> &'static str {
+        match self {
+            Not::Another => "another_folder",
+            Not::Unread => "folder_not_read",
+        }
+    }
+
+    fn says(self) -> &'static str {
+        match self {
+            Not::Another => "its copy came off another folder than the project's; nothing merged",
+            Not::Unread => "the project's folder, or the one its copy came off, was not read",
+        }
+    }
+}
+
+/// Whether `a` and `b` are one folder, as the system names them; none: one of them is not there
+/// or was not read, so nothing is done in either.
+pub fn same_folder(a: &Path, b: &Path) -> Option<bool> {
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    Some(real(a)? == real(b)?)
+}
+
+/// The seat whose folder the copy of a seat came off, by how it was opened (`opened_by` of its
+/// `seat.opened`). Before `with_seat_id` was kept only the code was: it names one of `seats` or
+/// it is not read. A seat that shares a folder (`with_seat` and no `repo`) has no copy, and one
+/// of a registered repository came off no seat.
+fn came_off(opened_by: &Value, seats: &[String]) -> Result<String, Not> {
+    let repo = opened_by["repo"].as_str().ok_or(Not::Another)?;
+    let code = repo.strip_prefix("with:").ok_or(Not::Another)?;
+    let is = |s: &&String| crate::seats::seat_code(s) == code;
+    if let Some(id) = opened_by["with_seat_id"].as_str() {
+        let id = id.to_owned();
+        return Some(id).filter(|s| is(&s)).ok_or(Not::Unread);
+    }
+    let mut named = seats.iter().filter(is);
+    match (named.next(), named.next()) {
+        (Some(one), None) => Ok(one.clone()),
+        _ => Err(Not::Unread),
+    }
+}
+
+/// [`came_off`] of `seat`, from the first `seat.opened` aibd wrote of it.
+fn source(store: &Store, seat: &str) -> Result<String, Not> {
+    let unread = |e: aib_store::StoreError| {
+        tracing::warn!(error = %e, seat = %seat, "dev-flow: how a seat was opened not read");
+        Not::Unread
+    };
+    let first = store.events_for_after(seat, 0, 50).map_err(unread)?;
+    let opened = first.iter().find(|e| e.event_type == "seat.opened");
+    let by = &opened.ok_or(Not::Unread)?.payload["opened_by"];
+    let seats = store.seat_metas().map_err(unread)?;
+    let seats: Vec<String> = seats.into_iter().map(|m| m.seat_id).collect();
+    came_off(by, &seats)
+}
+
+/// Whether the copy of `seat`, whose base is `base` (none: read beside its copy now), came off
+/// the folder kept for the project of `item`. With none kept it is as before.
+pub fn held(
+    db: &FlowDb,
+    store: &Store,
+    item: &str,
+    seat: &str,
+    base: Option<&Path>,
+) -> Result<(), Not> {
+    let unread = |e: aib_store::StoreError| {
+        tracing::warn!(error = %e, item = %item, "dev-flow: a project's folder not read");
+        Not::Unread
+    };
+    let of = db.item(item).map_err(unread)?.ok_or(Not::Unread)?;
+    let Some(kept) = db.project_folder(&of.project).map_err(unread)? else {
+        return Ok(());
+    };
+    if source(store, seat)? != kept.owner {
+        return Err(Not::Another);
+    }
+    let read = || {
+        let meta = store.seat_meta(seat).ok()??;
+        Some(crate::seat_worktree::base_of(Path::new(&meta.cwd))?.0)
+    };
+    let base = base.map(Path::to_path_buf).or_else(read);
+    match same_folder(&base.ok_or(Not::Unread)?, Path::new(&kept.folder)) {
+        Some(true) => Ok(()),
+        Some(false) => Err(Not::Another),
+        None => Err(Not::Unread),
+    }
+}
+
+/// [`held`] as 合回 says it: none, go on.
+pub fn refusal(
+    db: &FlowDb,
+    store: &Store,
+    (item, writer): (&str, &str),
+    base: Option<&Path>,
+) -> Option<Refusal> {
+    let not = held(db, store, item, writer, base).err()?;
+    Some(Refusal {
+        code: not.word(),
+        message: not.says(),
+        more: json!({}),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: &str = "seat_bbbbb2222";
+    const OWNER: &str = "seat_aaaaa1111";
+
+    // FOL1 a link to a folder is that folder; one that is not there is not another, it is unread
+    #[test]
+    fn one_folder_by_two_names_is_one_and_a_gone_one_is_not_read() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        for p in [&a, &b] {
+            std::fs::create_dir_all(p).expect("folder");
+        }
+        let round = b.join("..").join("a");
+        assert_eq!(same_folder(&a, &round), Some(true), "reason: by_its_text");
+        assert_eq!(same_folder(&a, &b), Some(false));
+        let gone = d.path().join("gone");
+        assert_eq!(same_folder(&gone, &gone), None, "reason: gone_is_the_same");
+    }
+
+    // FOL2 whose folder a copy came off: the whole id; a code alone when it names one seat
+    #[test]
+    fn a_copys_seat_is_read_as_aibd_wrote_it_or_not_at_all() {
+        let seats = [OWNER.to_owned(), W.to_owned()];
+        let old = json!({"with_seat": "aaaaa", "repo": "with:aaaaa"});
+        assert_eq!(came_off(&old, &seats), Ok(OWNER.to_owned()));
+        let twins = [OWNER.to_owned(), "seat_aaaaa3333".to_owned()];
+        assert_eq!(
+            came_off(&old, &twins),
+            Err(Not::Unread),
+            "reason: one_of_two_guessed"
+        );
+        assert_eq!(came_off(&old, &[]), Err(Not::Unread));
+        let mut whole = old.clone();
+        whole["with_seat_id"] = json!(OWNER);
+        assert_eq!(
+            came_off(&whole, &twins),
+            Ok(OWNER.to_owned()),
+            "reason: the_id_not_used"
+        );
+        whole["with_seat_id"] = json!(W);
+        assert_eq!(came_off(&whole, &seats), Err(Not::Unread));
+        let shared = json!({"with_seat": "aaaaa", "with_seat_id": OWNER});
+        assert_eq!(
+            came_off(&shared, &seats),
+            Err(Not::Another),
+            "reason: a_shared_folder_is_a_copy"
+        );
+        let repo = json!({"repo": "aaaaa"});
+        assert_eq!(came_off(&repo, &seats), Err(Not::Another));
+    }
+}

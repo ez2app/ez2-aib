@@ -182,6 +182,19 @@ fn a_moved_ref_or_list_gives_nothing() {
     assert_eq!(code(&w.ask(B, json!({}))).1, "ref_moved");
 }
 
+// RDF7 (r12b B) it is read in the folder kept for the project, whatever the copy's base file says
+#[test]
+fn the_work_is_read_in_the_projects_folder() {
+    let w = work();
+    folder::kept_at(&w.h, &w.item, &w.f.dir, "seat_aaaaa1111");
+    ok(w.ask(B, json!({})));
+    let other = tempfile::tempdir().expect("tempdir");
+    w.f.g(&["init", "-q", other.path().to_str().expect("utf-8")]);
+    folder::kept_at(&w.h, &w.item, other.path(), "seat_aaaaa1111");
+    let got = code(&w.ask(B, json!({}))).1;
+    assert_eq!(got, "ref_moved", "reason: read_by_the_base_file");
+}
+
 // RDF5 git is not run where a setting could name a program; nothing is said of where it is
 #[test]
 fn a_repository_with_other_settings_is_not_read() {

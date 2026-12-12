@@ -44,6 +44,7 @@ pub mod dev_flow_council;
 pub mod dev_flow_custom;
 pub mod dev_flow_desk;
 mod dev_flow_diff;
+mod dev_flow_folder;
 pub mod dev_flow_four;
 pub mod dev_flow_graph;
 pub mod dev_flow_lookback;

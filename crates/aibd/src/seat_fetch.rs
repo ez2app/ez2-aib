@@ -66,6 +66,8 @@ pub enum No {
     NoClaimHead,
     /// It brings a change of a file a session loads as settings: the person's to look at.
     Settings,
+    /// The copy came off another folder than the one the project is worked in.
+    AnotherFolder,
     /// The flow's file was not read.
     Unread,
     Failed,
@@ -81,6 +83,7 @@ impl No {
             No::NotMerged => "fetch_not_merged",
             No::NoClaimHead => "fetch_no_claim_head",
             No::Settings => "fetch_settings",
+            No::AnotherFolder => "another_folder",
             No::Unread => "fetch_not_read",
             No::Failed => "fetch_failed",
         }
@@ -99,6 +102,10 @@ impl No {
             No::Settings => {
                 "nothing was fetched: it changes files an AI loads as settings, which the person \
                  reads first; stop and tell the person, and do not bring it in another way"
+            }
+            No::AnotherFolder => {
+                "nothing was fetched: your copy came off another folder than the one the project \
+                 is worked in now; stop and tell the person, and do not bring it in another way"
             }
             No::Unread => "nothing was fetched: what you may bring was not read; try once more",
             _ => "nothing was fetched",
@@ -146,8 +153,15 @@ pub fn fetch_into(copy: &Path, repo: &Path, sha: &str, hooks: &Path) -> Result<(
 }
 
 /// Brings `sha` of the folder the copy `copy` comes off into it, when it is one of `brings` (2.4.5
-/// B 做法 r10 §1); the task it is for.
-fn bring_into(copy: &Path, brings: &[Bring], sha: &str, hooks: &Path) -> Result<String, No> {
+/// B 做法 r10 §1) and `held` (r12b B) says of that task that this folder is its project's; the task
+/// it is for.
+fn bring_into(
+    copy: &Path,
+    brings: &[Bring],
+    sha: &str,
+    hooks: &Path,
+    held: &dyn Fn(&str, &Path) -> Result<(), No>,
+) -> Result<String, No> {
     let full = crate::send_back::sha_ok(sha);
     if !full {
         return Err(No::Shape);
@@ -155,6 +169,7 @@ fn bring_into(copy: &Path, brings: &[Bring], sha: &str, hooks: &Path) -> Result<
     let b = brings.iter().find(|b| b.head == sha).ok_or(No::NotMerged)?;
     let claim = b.claim.as_deref().ok_or(No::NoClaimHead)?;
     let (base, _) = base_of(copy).ok_or(No::CopyUnsafe)?;
+    held(&b.item, &base)?;
     let cannot = |e: CannotCheck| match e {
         CannotCheck::RepoUnsafe(_) => No::RepoUnsafe,
         _ => No::Failed,
@@ -172,14 +187,27 @@ fn bring_into(copy: &Path, brings: &[Bring], sha: &str, hooks: &Path) -> Result<
 }
 
 /// [`bring_into`] for `seat`, by what the flow lets it bring now. Off the async threads.
-fn bring_now(seat: &str, copy: &Path, sha: &str, hooks: &Path) -> Result<String, No> {
+fn bring_now(
+    main_db: &aib_store::Store,
+    seat: &str,
+    copy: &Path,
+    sha: &str,
+    hooks: &Path,
+) -> Result<String, No> {
     let steps = crate::dev_flow_steps::steps().ok_or(No::Unread)?;
     let brings = steps.desk().brings(seat).map_err(|e| {
         tracing::warn!(error = %e, seat = %seat, "seat_fetch: what a seat may bring not read");
         No::Unread
     })?;
     let brings = brings.ok_or(No::Unread)?;
-    bring_into(copy, &brings, sha, hooks)
+    let db = crate::dev_flow::opened().map_err(|_| No::Unread)?;
+    let held = |item: &str, base: &Path| {
+        crate::dev_flow_folder::held(&db, main_db, item, seat, Some(base)).map_err(|e| match e {
+            crate::dev_flow_folder::Not::Another => No::AnotherFolder,
+            crate::dev_flow_folder::Not::Unread => No::Unread,
+        })
+    };
+    bring_into(copy, &brings, sha, hooks, &held)
 }
 
 /// The seat a fetch is for (5d33a L2): a seat's token fetches for that seat only, and a body
@@ -342,9 +370,10 @@ async fn act_from_author(
     hooks: PathBuf,
 ) -> Response {
     let (who, want) = (seat.clone(), sha.clone());
+    let main_db = st.store.clone();
     let done = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&hooks).map_err(|_| No::Failed)?;
-        bring_now(&who, &copy, &want, &hooks)
+        bring_now(&main_db, &who, &copy, &want, &hooks)
     })
     .await
     .unwrap_or(Err(No::Failed));
@@ -428,7 +457,7 @@ mod from_an_author {
                 head: (*h).to_owned(),
             };
             let brings: Vec<Bring> = heads.iter().map(of).collect();
-            bring_into(&self.copy, &brings, sha, &self.hooks)
+            bring_into(&self.copy, &brings, sha, &self.hooks, &|_, _| Ok(()))
         }
 
         fn has(&self, sha: &str) -> bool {
@@ -476,11 +505,33 @@ mod from_an_author {
             head: side.clone(),
         };
         assert_eq!(
-            bring_into(&w.copy, &[b], &side, &w.hooks),
+            bring_into(&w.copy, &[b], &side, &w.hooks, &|_, _| Ok(())),
             Err(No::NoClaimHead),
             "reason: counted_from_somewhere_else"
         );
         assert!(!w.has(&side));
+    }
+
+    // FOL5 (2.4.5 B r12b B) the folder it is fetched from is asked about, as it is read
+    #[test]
+    fn nothing_comes_from_another_folder_than_the_projects() {
+        let w = world();
+        let passed = commit(&w.author, "b.txt");
+        let b = Bring {
+            item: "dfi_2".to_owned(),
+            claim: Some(w.claim.clone()),
+            needs: "dfi_1".to_owned(),
+            head: passed.clone(),
+        };
+        let held = |item: &str, base: &Path| {
+            assert_eq!(item, "dfi_2");
+            let same = crate::dev_flow_folder::same_folder(base, &w.author);
+            assert_eq!(same, Some(true));
+            Err(No::AnotherFolder)
+        };
+        let got = bring_into(&w.copy, &[b], &passed, &w.hooks, &held);
+        assert_eq!(got, Err(No::AnotherFolder), "reason: not_asked");
+        assert!(!w.has(&passed), "reason: brought_all_the_same");
     }
 
     // (afb95 r10 L1) the settings file is in a commit, undone again, or only in the merge itself

@@ -790,6 +790,28 @@
       "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.m_other_folder",
+      "zh-TW": "沒有合回:寫的那位 AI 的碼,不是從這個專案現在用的資料夾分出來的",
+      "en": "Not merged: the writing AI's copy did not come off the folder this project uses now",
+      "ja": "マージしませんでした:書いた AI のコードは、このプロジェクトが今使っているフォルダーから分けたものではありません",
+      "ko": "병합하지 않음: 작성한 AI의 코드가 이 프로젝트가 지금 쓰는 폴더에서 나온 것이 아님",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_no_folder",
+      "zh-TW": "沒有合回:讀不到這個專案用的資料夾,或讀不到那位 AI 的碼從哪裡分出來",
+      "en": "Not merged: could not read the folder this project uses, or where that AI's copy came from",
+      "ja": "マージしませんでした:このプロジェクトのフォルダー、またはその AI のコードの分岐元を読み取れませんでした",
+      "ko": "병합하지 않음: 이 프로젝트의 폴더 또는 그 AI 코드가 나온 곳을 읽지 못함",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.m_ref_moved",
       "zh-TW": "沒有合回:完成單留下的版本對不上了,要重交完成單再審",
       "en": "Not merged: the version kept with the done ticket no longer matches. It must be handed in again and reviewed",
