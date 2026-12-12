@@ -5324,7 +5324,7 @@
   setInterval(() => { for (const b of document.querySelectorAll('[data-netexp]')) b.textContent = netLeft(Number(b.dataset.netexp)); }, 1000); // 網路例外卡倒數每秒一格
   setInterval(() => { for (const b of document.querySelectorAll('[data-since]')) { const t = Date.parse(b.dataset.since); if (t) b.textContent = durS(Date.now() - t); } }, 1000);
   // ebab8 11-29 06:06(n=61 實測 Antigravity 429):回合出錯是供應商帳號額度用完時,aibd 在 result 行給固定字詞 why;頁面寫白話 + 官方頁鈕,程式印的原始行收進可展開的細節
-  const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理', tool_not_allowed: (nm) => nm + ' 用了這一席不給用的工具,AIB 已停掉這一回合;換個說法再送一次', turn_time_limit: (nm) => nm + ' 這一回合超過時間上限,AIB 已停掉;把事情拆小再送一次' };
+  const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理', tool_not_allowed: (nm) => nm + ' 用了這一席不給用的工具,AIB 已停掉這一回合;換個說法再送一次', turn_time_limit: (nm) => nm + ' 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次' };
   function turnWhy(w, nm) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : ''; }
   // 頭像的品牌圖每張卡都是一段約 3.5 KB 的 <img src="data:…">(1000 則時頁面 465 KB;aeb5c REVIEW-seatfold-8f79bf0e67 L1):
   // 改成一張程式建的樣式表,每個品牌的圖只放一份當背景,卡片上只放同 class 的 <i>(大小、留白、位移都沿用 .lgi,畫面一樣);瀏覽器不支援就照舊用 <img>
@@ -9170,6 +9170,7 @@
     grok_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', copilot_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們', agy_safety_flags: '這一席的安全參數不齊(AIB 的問題),請聯絡我們',
     copilot_mcp: '讀不到這台 Copilot 的工具伺服器清單;重開一次,還不行請聯絡我們', copilot_hooks: '這台的 Copilot 有 hooks;重開一次,還不行請聯絡我們', copilot_home: 'Copilot 席自己的家目錄不對;重開一次,還不行請聯絡我們', copilot_pin: 'Copilot 的釘版副本不對;重開一次,還不行請聯絡我們',
     agy_hooks: '這台的 Antigravity 有你自己的 hooks;先在 Antigravity 自己的設定關掉', agy_mcp: '這台的 Antigravity 有你自己的 MCP;先在 Antigravity 自己的設定關掉', agy_plugins: '這台的 Antigravity 有你自己的外掛;到 Antigravity 的設定頁關掉這些外掛',
+    agy_folder: 'AIB 開不出給 Antigravity 用的空資料夾(裡面有東西,或上層有 .git / .agents);重開一次,還不行請聯絡我們', agy_windows: 'Windows 上還不能開 Antigravity 席(還沒量過)',
   };
   // 08de5 8dd67724f9:agy_plugins 的 message 帶「own: 名字, 名字;」(aibd 已白名單);頁面再驗一次、最多 8 個;重開回應沒有 message ⇒ 只有白話
   function agyPlugNames(m) { const x = typeof m === 'string' ? /own: ([^;]{1,600});/.exec(m) : null; return x ? x[1].split(', ').filter((n) => /^[A-Za-z0-9._-]{1,64}$/.test(n)).slice(0, 8) : []; }
@@ -10277,7 +10278,7 @@
   }
   // 08de5 A14(頭 d3dfd6b22b):capabilities.mode_net = {safe|work|dgrs: {code, words}} 是夥伴開席時被告知的同一句;有就照它寫,沒有才用上面 capabilities.net 的三句
   // 3e53b agy r3 N1(08de5 轉):Antigravity 的搜尋工具開著(只送到 Google 搜尋、不碰本機檔)⇒ 選它時照實寫會上網搜尋;原本寫「不能上網」的換掉
-  const AGY_WEB = 'Antigravity 會上網搜尋(搜尋字會送到 Google)';
+  const AGY_WEB = 'Antigravity 會上網搜尋(搜尋字會送到 Google);AIB 不把專案交給它,對話會留在你的 Antigravity 紀錄裡';
   function apNetWords(pv, m) {
     const base = apNetWords0(pv, m);
     if (!(pv && (pv.key === 'agy' || pv.id === 'agy'))) return base;

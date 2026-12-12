@@ -527,8 +527,8 @@ pub static AGENTS_LOOK: Timer = Timer::resident(
 pub static TURN_LIMIT_WAIT: Timer = Timer::operation(
     "turn_wire.limit",
     secs(60),
-    secs(30 * 60),
-    "only while one turn of a one-program-a-turn seat (agy, grok, copilot) runs: stop the turn's programs at 30 min; woken when the turn ends (afb95 REVIEW-agy-1529-schedule-swarm A, 001c4 12-12)",
+    secs(10 * 60),
+    "only while one turn of a one-program-a-turn seat (agy, grok, copilot) runs: stop the turn's programs at 10 min; woken when the turn ends (afb95 REVIEW-agy-1529-schedule-swarm A, 001c4 12-12)",
 );
 
 pub static ALL: &[&Timer] = &[

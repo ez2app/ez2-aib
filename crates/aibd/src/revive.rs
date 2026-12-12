@@ -899,6 +899,8 @@ pub const START_REASONS: &[&str] = &[
     "agy_hooks",
     "agy_mcp",
     "agy_plugins",
+    "agy_folder",
+    "agy_windows",
     "brand_unrecognised",
 ];
 

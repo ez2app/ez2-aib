@@ -69,9 +69,15 @@ pub trait Brand: Send + 'static {
     /// The tool one output line says the program uses, `None` for a line that is about none. A
     /// line that is about a tool and does not say which is answered with [`UNNAMED`].
     fn tool_used(&self, line: &Value) -> Option<String>;
-    /// A turn was stopped for its tool or its time: take away what the program may have left
-    /// for this seat outside its folder (`env` is what the program ran with).
-    fn clear_after_stop(&self, _env: &[(std::ffi::OsString, std::ffi::OsString)]) {}
+    /// A turn is over, however it ended, and its programs are gone: take away what the program
+    /// may have left for this conversation outside the seat's folder (`env` is what it ran
+    /// with). What was there and could not be taken away is said to the person in the answer.
+    fn clear_after_turn(
+        &self,
+        _env: &[(std::ffi::OsString, std::ffi::OsString)],
+    ) -> Option<String> {
+        None
+    }
 }
 
 /// What [`Brand::tool_used`] answers for a tool with no name: on no brand's list.
@@ -122,7 +128,7 @@ pub struct Turns {
 /// The longest one turn may take; then its tree is stopped. A program that waits for something
 /// of its own (agy: a timer that repeats) would else keep the turn, and the account's quota,
 /// without an end.
-pub const TURN_LIMIT: Duration = Duration::from_secs(30 * 60);
+pub const TURN_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 /// Extract the plain user text from one Claude-style `stream-json` user line.
 pub fn user_text(line: &[u8]) -> Option<String> {
@@ -184,6 +190,18 @@ struct State {
     /// The seat's own folder ([`Turns::own_dir`]): removed at the session's stop too, since
     /// the turn thread waits on input and a stop does not end that wait (seat_copilot_home).
     own_dir: Option<PathBuf>,
+    /// A turn's stop left something of its tree running: what it may still write is not
+    /// cleared after it ([`Brand::clear_after_turn`]).
+    alive: AtomicBool,
+}
+
+impl State {
+    /// Keep what a turn's stop said: whether its tree is gone.
+    fn stopped(&self, s: &Stop) {
+        if matches!(s.status, StopStatus::TreeNotClean) || !s.survivors.is_empty() {
+            self.alive.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -283,7 +301,11 @@ impl Running for TurnRunning {
     /// whose stop was not clean is reported; else nothing is alive.
     fn stop(&mut self, grace: Duration) -> Stop {
         self.state.stopping.store(true, Ordering::SeqCst);
-        let turn = locked(&self.state.active).take().map(|mut r| r.stop(grace));
+        let turn = locked(&self.state.active).take().map(|mut r| {
+            let s = r.stop(grace);
+            self.state.stopped(&s);
+            s
+        });
         let left = locked(&self.state.left).take();
         {
             let mut ex = locked(&self.state.exit);
@@ -469,6 +491,7 @@ impl TimeLimit {
                 let run = locked(&st.active).take();
                 if let Some(mut r) = run {
                     let s = r.stop(TURN_GRACE);
+                    st.stopped(&s);
                     if !matches!(s.status, StopStatus::Clean) {
                         *locked(&st.left) = Some(s);
                     }
@@ -532,7 +555,9 @@ fn run_turn(
             // no turn without its limit
             let run = locked(&st.active).take();
             if let Some(mut r) = run {
-                *locked(&st.left) = Some(r.stop(TURN_GRACE));
+                let s = r.stop(TURN_GRACE);
+                st.stopped(&s);
+                *locked(&st.left) = Some(s);
             }
             return Err(format!("{} turn not started: {why}", brand.name()));
         }
@@ -541,6 +566,7 @@ fn run_turn(
     if st.stopping.load(Ordering::SeqCst) {
         if let Some(mut r) = locked(&st.active).take() {
             let s = r.stop(TURN_GRACE);
+            st.stopped(&s);
             *locked(&st.left) = Some(s);
         }
         return Ok(false);
@@ -571,7 +597,6 @@ fn run_turn(
     });
     let mut emitted_result = false;
     let mut cut = false;
-    let mut unlisted = false;
     let mut br = BufReader::new(stdout);
     let mut line = String::new();
     while br.read_line(&mut line).unwrap_or(0) > 0 {
@@ -585,7 +610,6 @@ fn run_turn(
                 write_line(out_w, &stopped_line(&why, WHY_TOOL, ms_since(began)));
             }
             cut = true;
-            unlisted = true;
             break;
         }
         for out_line in brand.lines(&line) {
@@ -607,6 +631,7 @@ fn run_turn(
         // M1: the whole tree stopped now, nothing more of its output read or written
         if let Some(mut r) = locked(&st.active).take() {
             let s = r.stop(TURN_GRACE);
+            st.stopped(&s);
             if !matches!(s.status, StopStatus::Clean) {
                 *locked(&st.left) = Some(s);
             }
@@ -614,9 +639,6 @@ fn run_turn(
         drop(br);
         let _ = err_copy.join();
         limit.finish();
-        if unlisted {
-            brand.clear_after_stop(&crate::sessions::seat_env(&turn_spec, std::env::vars_os()));
-        }
         if !emitted_result {
             write_line(
                 out_w,
@@ -627,7 +649,6 @@ fn run_turn(
     }
     let _ = err_copy.join();
     if limit.finish() {
-        brand.clear_after_stop(&crate::sessions::seat_env(&turn_spec, std::env::vars_os()));
         if !emitted_result {
             for l in brand.finish() {
                 write_line(out_w, &result_timed(&result_why_fixed(&l), ms_since(began)));
@@ -647,6 +668,7 @@ fn run_turn(
         Some(mut r) => {
             let ex = r.exit_wait().wait(TURN_EXIT_WAIT);
             let s = r.stop(TURN_GRACE);
+            st.stopped(&s);
             if !matches!(s.status, StopStatus::Clean) {
                 *locked(&st.left) = Some(s);
             }
@@ -691,6 +713,7 @@ pub fn spawn(
         active: Mutex::new(None),
         left: Mutex::new(None),
         own_dir: turns.own_dir.clone(),
+        alive: AtomicBool::new(false),
     });
     let st_bg = state.clone();
     let spec_bg = spec.clone();
@@ -746,6 +769,14 @@ pub fn spawn(
                     &err_w,
                 );
                 drop(file);
+                // the lock waits for a stop that is under way, so the programs are gone here
+                let over = locked(&st_bg.active).is_none() && !st_bg.alive.load(Ordering::SeqCst);
+                if over {
+                    let env = crate::sessions::seat_env(&spec_bg, std::env::vars_os());
+                    if let Some(said) = brand.clear_after_turn(&env) {
+                        let _ = writeln!(&err_w, "{said}");
+                    }
+                }
                 // 3e53b REVIEW-copilot 02622f46 L1: a stop that came while this turn was
                 // starting (after the check above, before the turn was kept) removed the seat's
                 // folder before the program ran, and the program may have made it again; the
@@ -942,11 +973,13 @@ mod tests {
             line.get("tool")
                 .map(|t| t.as_str().unwrap_or(UNNAMED).to_owned())
         }
-        fn clear_after_stop(&self, env: &[(std::ffi::OsString, std::ffi::OsString)]) {
-            let dir = env.iter().find(|(k, _)| k == "TEST_CLEARED");
-            if let Some((_, d)) = dir {
-                std::fs::write(Path::new(d).join("cleared"), b"").unwrap();
-            }
+        fn clear_after_turn(
+            &self,
+            env: &[(std::ffi::OsString, std::ffi::OsString)],
+        ) -> Option<String> {
+            let (_, d) = env.iter().find(|(k, _)| k == "TEST_CLEARED")?;
+            std::fs::write(Path::new(d).join("cleared"), b"").unwrap();
+            None
         }
         fn finish(&mut self) -> Vec<String> {
             Vec::new()
@@ -1190,7 +1223,12 @@ mod tests {
 
     /// A turn that prints what its argv says (`out=<text>`) and then stays, its output open,
     /// until it is stopped.
-    struct StayTurn(Option<Output>, Option<Input>, Option<std::io::PipeWriter>);
+    struct StayTurn(
+        Option<Output>,
+        Option<Input>,
+        Option<std::io::PipeWriter>,
+        StopStatus,
+    );
     impl Running for StayTurn {
         fn pid(&self) -> u32 {
             4244
@@ -1209,7 +1247,10 @@ mod tests {
         }
         fn stop(&mut self, _grace: Duration) -> Stop {
             self.2 = None;
-            idle_stop()
+            Stop {
+                status: self.3.clone(),
+                ..idle_stop()
+            }
         }
     }
 
@@ -1226,6 +1267,11 @@ mod tests {
             }),
             input,
             Some(w),
+            if spec.argv.iter().any(|a| a == "out=lives on") {
+                StopStatus::TreeNotClean
+            } else {
+                StopStatus::Unverified("test".into()) // a Mac's best
+            },
         )))
     }
 
@@ -1308,6 +1354,10 @@ mod tests {
             cleared,
             "the program stayed after its answer: its time ends it"
         );
+        // something of the turn still runs: nothing is taken from under it
+        let (v, _, cleared) = stay_turn(&["lives on", r#"{"tool":"schedule"}"#], long);
+        assert_eq!(v["why"], WHY_TOOL);
+        assert!(!cleared, "reason: cleared_under_a_running_program");
     }
 
     /// A program that never ends its turn is stopped at the limit and the turn says so.
@@ -1325,7 +1375,7 @@ mod tests {
             took < Duration::from_secs(15),
             "reason: limit_late {took:?}"
         );
-        assert_eq!(TURN_LIMIT, Duration::from_secs(1800));
+        assert_eq!(TURN_LIMIT, Duration::from_secs(600));
     }
 
     fn one_turn(by: PromptBy, dir: &Path) -> (Box<dyn Running>, (Spec, String, String)) {

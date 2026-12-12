@@ -675,7 +675,10 @@ fn agy_gate(
         cwd,
         env,
     );
-    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))
+    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))?;
+    // last, right before the program starts: the empty folder, never the project (afb95
+    // REVIEW-agy-1529-empty-folder)
+    crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"))
 }
 
 /// [`agy_gate`] on one turn's words, with the environment that turn starts with, in the
@@ -1946,7 +1949,13 @@ impl Sessions {
                         .iter()
                         .find(|(k, _)| k == "COPILOT_HOME")
                         .map(|(_, v)| std::path::PathBuf::from(v))
-                        .filter(|h| h.starts_with(copilot_homes(&self.default_cwd))),
+                        .filter(|h| h.starts_with(copilot_homes(&self.default_cwd)))
+                        // and so does the agy seat's empty folder
+                        .or_else(|| {
+                            (crate::agy_wire::is_agy(first)
+                                && crate::agy_folder::is_ours(&spec.cwd))
+                            .then(|| spec.cwd.clone())
+                        }),
                     limit: crate::turn_wire::TURN_LIMIT,
                 };
                 crate::turn_wire::spawn(&spec, persona, turns, brand)
@@ -3211,6 +3220,8 @@ pub(crate) async fn gate(
     let audit = st.sessions.clone();
     let asked = req.argv.first().cloned();
     let homes = copilot_homes(st.sessions.private_dir());
+    let private = st.sessions.private_dir();
+    let places = crate::agy_folder::places(private.parent().unwrap_or(private));
     let run = move || {
         // a copilot seat runs in a home of its own, never the user's (DESIGN-copilot-seat-home)
         let own = if asked
@@ -3241,6 +3252,24 @@ pub(crate) async fn gate(
                     return Err(ApiError::new(
                         ErrorCode::ProgramNotAllowed,
                         format!("copilot seat not started: {why} (copilot_home)"),
+                    ));
+                }
+            }
+        } else if asked.as_deref().is_some_and(crate::agy_wire::is_agy) {
+            // an agy seat is not handed the project: an empty folder of its own (agy_folder.rs)
+            match agy_seat_folder(&mut req, &places) {
+                Ok(d) => Some(d),
+                Err(why) => {
+                    let program = asked.clone().unwrap_or_default();
+                    audit.record_rejection(
+                        Instant::now(),
+                        TOKEN_ID_STARTUP,
+                        ErrorCode::ProgramNotAllowed,
+                        &program,
+                    );
+                    return Err(ApiError::new(
+                        ErrorCode::ProgramNotAllowed,
+                        format!("agy seat not started: {why}"),
                     ));
                 }
             }
@@ -3275,6 +3304,16 @@ pub(crate) async fn gate(
         Ok(Err(e)) => Err(e),
         Err(_) => Err(ApiError::new(ErrorCode::Internal, "internal error")),
     }
+}
+
+/// An agy seat's folder: the empty one made for it, whatever folder the request names.
+fn agy_seat_folder(
+    req: &mut Request,
+    places: &[std::path::PathBuf],
+) -> Result<std::path::PathBuf, String> {
+    let d = crate::agy_folder::make(places)?;
+    req.cwd = Some(d.clone());
+    Ok(d)
 }
 
 /// Where each copilot seat's own home is made: beside aibd's private sessions folder.
@@ -4027,6 +4066,78 @@ mod tests {
         assert!(
             e.contains("(brand_unrecognised)") && e.contains("tool-9"),
             "reason: unknown_real_file_started {e}"
+        );
+    }
+
+    /// afb95 REVIEW-agy-1529-empty-folder: the project the request names is not agy's folder.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_seat_is_not_handed_the_project() {
+        let d = tempfile::tempdir().unwrap();
+        let project = d.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut r = Request {
+            argv: vec!["/x/agy".into()],
+            cwd: Some(project.clone()),
+            env: Vec::new(),
+            timeout: None,
+            withhold: Vec::new(),
+            input: true,
+        };
+        let got = agy_seat_folder(&mut r, &[d.path().join(crate::agy_folder::FOLDERS)]).unwrap();
+        assert_eq!(
+            r.cwd.as_deref(),
+            Some(got.as_path()),
+            "reason: project_handed_over"
+        );
+        assert!(crate::agy_folder::is_ours(&got) && got != project);
+    }
+
+    /// Every turn looks at the folder again, right before agy starts: a stand-in `agy` that
+    /// passes all else runs in its empty folder, not once there is something in it, and not in
+    /// a project.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_turn_runs_in_its_empty_folder_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("agy");
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in --version) echo {};; mcp) echo 'No MCP servers configured.';; plugin) echo '[]';; esac\n",
+            aib_seatopen::AGY_MEASURED
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut argv =
+            aib_seatopen::pipe_argv("agy", "safe", None, "0f1e2d3c-4b5a-4968-8776-655443322110")
+                .unwrap();
+        argv[0] = bin.to_string_lossy().into_owned();
+        let home = d.path().join("h");
+        std::fs::create_dir(&home).unwrap();
+        let turn = |cwd: &std::path::Path| {
+            agy_turn_check(&Spec {
+                id: "s_0123456789abcdef".into(),
+                argv: argv.clone(),
+                cwd: cwd.to_path_buf(),
+                env: vec![("HOME".into(), home.to_string_lossy().into_owned())],
+                pass: Vec::new(),
+                input: true,
+            })
+        };
+        let own = crate::agy_folder::make(&[d.path().join(crate::agy_folder::FOLDERS)]).unwrap();
+        turn(&own).expect("reason: empty_folder_refused");
+        let project = d.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let e = turn(&project).unwrap_err();
+        assert!(
+            e.ends_with("(agy_folder)"),
+            "reason: turn_ran_in_project {e}"
+        );
+        std::fs::write(own.join("left"), b"").unwrap();
+        let e = turn(&own).unwrap_err();
+        assert!(
+            e.ends_with("(agy_folder)"),
+            "reason: turn_ran_in_full_folder {e}"
         );
     }
 

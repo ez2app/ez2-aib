@@ -127,7 +127,7 @@ pub const AGY_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
     ("--disable-slash-commands", None),
     // the turn ends by itself: without it agy waits for its own timers without an end
     // (measured 1.5.29; aibd stops the turn too, a little later: turn_wire::TURN_LIMIT)
-    ("--print-timeout", Some("25m")),
+    ("--print-timeout", Some("9m30s")),
 ];
 
 /// The settings an agy safe seat runs with, given as this one `--settings=` word (this session
@@ -678,7 +678,7 @@ fn argv_with(
                 "--print=",
                 "--disable-slash-commands",
                 "--print-timeout",
-                "25m",
+                "9m30s",
             ]
             .iter()
             .map(|s| (*s).to_owned())
@@ -1180,7 +1180,7 @@ mod tests {
                 "--print=",
                 "--disable-slash-commands",
                 "--print-timeout",
-                "25m",
+                "9m30s",
                 settings.as_str(),
                 "--model",
                 "gemini-3.8-flash-low"

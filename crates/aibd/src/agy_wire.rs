@@ -375,29 +375,42 @@ fn step_tool(v: &Value) -> Option<String> {
     }
 }
 
-/// agy's copies of the seat's folder for the workers of conversation `conv`
+/// Take away agy's copies of the seat's folder for the workers of conversation `conv`
 /// (`<agy root>/antigravity-cli/worktrees/<conv>`; measured: they stay after the turn). Only
-/// this conversation's, and no step of the way a link. What agy wrote in the seat's own
-/// repository for such a copy (a branch, a `.git/worktrees` entry) is left: aibd runs no git
-/// there; none was seen when the turn was stopped at the worker's first line.
-fn clear_copies(root: &Path, conv: &str) {
+/// this conversation's, by the id agy's `init` gave, and only when every folder from agy's
+/// root down is a real one and the path is the one it says; else nothing is touched and the
+/// answer says so. No copies, the usual case: nothing to do and nothing said.
+fn clear_copies(root: &Path, conv: &str) -> Option<String> {
+    conv_id(&json!(conv))?;
+    let trees = root.join("antigravity-cli").join("worktrees");
+    let dir = trees.join(conv);
+    if let Err(e) = std::fs::symlink_metadata(&dir) {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            return None;
+        }
+    }
     let own = |p: &Path| {
         std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
     };
-    if conv_id(&json!(conv)).is_none() {
-        return;
+    let real = match (std::fs::canonicalize(root), std::fs::canonicalize(&dir)) {
+        (Ok(r), Ok(d)) => d == r.join("antigravity-cli").join("worktrees").join(conv),
+        _ => false,
+    };
+    if [root, &root.join("antigravity-cli"), &trees, &dir]
+        .into_iter()
+        .all(own)
+        && real
+        && std::fs::remove_dir_all(&dir).is_ok()
+    {
+        tracing::info!("agy's copies of the seat's folder removed after the turn");
+        return None;
     }
-    let mut dir = root.to_path_buf();
-    for step in ["antigravity-cli", "worktrees", conv] {
-        dir.push(step);
-        if !own(&dir) {
-            return;
-        }
-    }
-    match std::fs::remove_dir_all(&dir) {
-        Ok(()) => tracing::info!("agy's copies of the seat's folder removed after the stop"),
-        Err(e) => tracing::warn!(error = %e, "agy's copies of the seat's folder not removed"),
-    }
+    tracing::warn!(
+        "agy's copies of the seat's folder not removed: a link on the way, or not removable"
+    );
+    Some(format!(
+        "AIB 沒有清掉 Antigravity 替這個對話做的副本:~/.gemini/antigravity-cli/worktrees/{conv}"
+    ))
 }
 
 impl Brand for Agy {
@@ -448,10 +461,8 @@ impl Brand for Agy {
     fn tool_used(&self, line: &Value) -> Option<String> {
         step_tool(line)
     }
-    fn clear_after_stop(&self, env: &[(std::ffi::OsString, std::ffi::OsString)]) {
-        if let (Some(root), Some(conv)) = (agy_root(env), self.conv.as_deref()) {
-            clear_copies(&root, conv);
-        }
+    fn clear_after_turn(&self, env: &[(std::ffi::OsString, std::ffi::OsString)]) -> Option<String> {
+        clear_copies(&agy_root(env)?, self.conv.as_deref()?)
     }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
@@ -867,11 +878,16 @@ mod tests {
         }
         // no conversation of agy's: nothing is touched
         for bad in ["..", "", "worker", "../worktrees"] {
-            clear_copies(d.path(), bad);
+            assert_eq!(clear_copies(d.path(), bad), None);
         }
         assert!(trees.join(ID).exists());
-        clear_copies(d.path(), ID);
+        assert_eq!(clear_copies(d.path(), ID), None);
         assert!(!trees.join(ID).exists(), "reason: copy_left");
+        assert_eq!(
+            clear_copies(d.path(), ID),
+            None,
+            "nothing there, nothing said"
+        );
         assert!(other.exists(), "reason: another_seats_copy_removed");
     }
 
@@ -884,7 +900,8 @@ mod tests {
         std::fs::create_dir_all(d.path().join("antigravity-cli")).unwrap();
         std::os::unix::fs::symlink(&real, d.path().join("antigravity-cli").join("worktrees"))
             .unwrap();
-        clear_copies(d.path(), ID);
+        let said = clear_copies(d.path(), ID);
         assert!(real.join(ID).exists(), "reason: link_followed");
+        assert!(said.is_some_and(|s| s.contains(ID)), "reason: not_told");
     }
 }

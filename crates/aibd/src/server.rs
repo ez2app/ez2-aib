@@ -398,6 +398,11 @@ pub async fn run(
     if left > 0 {
         tracing::info!(left, "copilot seat homes left by an earlier aibd removed");
     }
+    // the same for the empty folders of agy seats
+    let left = crate::agy_folder::clear_left(&crate::agy_folder::places(dirs.data_dir()));
+    if left > 0 {
+        tracing::info!(left, "agy seat folders left by an earlier aibd removed");
+    }
     let sessions = crate::sessions::Sessions::new(
         store.clone(),
         Some(lineage.clone()),

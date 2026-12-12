@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TT1–TT16 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
+# TT1–TT17, EF1–EF9 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
 # a turn for (agy, grok, copilot) may be seen to use only the tools on its brand's list; anything
 # else, and a turn past its time, stops the whole tree. Each, broken, turns its own test red.
 # Run from the repo root. TT12 needs unix links.
@@ -44,16 +44,21 @@ tw '        let end = Instant::now().checked_add(limit);' \
 # TT9 a turn cut at its limit does not say so
 tw '            write_line(out_w, &stopped_line(&why, WHY_TIME, ms_since(began)));' \
    '            write_line(out_w, &stopped_line(&why, "", ms_since(began)));' "$LATE"
-# TT10 nothing is cleared after a tool stop
-tw '        if unlisted {' '        if unlisted && false {' "$ENDS"
+# TT10 nothing is cleared after a turn
+tw '                if over {' '                if over && false {' "$ENDS"
+# TT17 it is cleared while something of the turn still runs
+tw '            self.alive.store(true, Ordering::SeqCst);' \
+   '            self.alive.store(false, Ordering::SeqCst);' "$ENDS"
 # TT11 another conversation's copies are removed with this one's
-ag '    for step in ["antigravity-cli", "worktrees", conv] {' \
-   '    for step in ["antigravity-cli", "worktrees", conv].into_iter().take(2) {' \
+ag '        && std::fs::remove_dir_all(&dir).is_ok()' \
+   '        && std::fs::remove_dir_all(&trees).is_ok()' \
    agy_wire::tests::only_this_conversations_copies_are_removed
 case "$(uname -s)" in Darwin | Linux)
-# TT12 a link in the way is followed
-ag '        std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())' \
-   '        std::fs::metadata(p).is_ok_and(|m| m.is_dir())' \
+# TT12 a link in the way is followed (the two checks that see it, both gone)
+ag '        .all(own)
+        && real
+' '        .all(|p| own(p) || real || true)
+' \
    agy_wire::tests::a_linked_copies_folder_is_not_followed
 ;; esac
 # TT13 a turn agy cut itself reads as an answer
@@ -68,5 +73,38 @@ kn aibd/src/grok_wire.rs '                .unwrap_or(crate::turn_wire::UNNAMED)'
 kn aibd/src/copilot_wire.rs 'kind.starts_with("subagent.")' 'kind.starts_with("sub-agent.")' \
    copilot_wire::tests::any_copilot_tool_is_off_the_list
 # TT16 an agy turn starts without its own time limit
-kn aib-seatopen/src/pipe.rs '    ("--print-timeout", Some("25m")),
+kn aib-seatopen/src/pipe.rs '    ("--print-timeout", Some("9m30s")),
 ' '' pipe::tests::agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back aib-seatopen
+# EF (afb95 REVIEW-agy-1529-empty-folder): an agy seat's turns run in an empty folder aibd made,
+# never in the project; a folder that does not pass, and the turn does not run
+case "$(uname -s)" in Darwin | Linux)
+ef() { kn aibd/src/agy_folder.rs "$1" "$2" "agy_folder::tests::$3"; }
+# EF1 something in it
+ef '    if inside.next().is_some() {' '    if inside.next().is_some() && false {' \
+   a_folder_with_something_in_it_is_not_run_in
+# EF2 a link in its place (the link's own check and the whole path's)
+ef '        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}' \
+   '        Ok(m) if m.is_dir() || m.file_type().is_symlink() => return Ok(()),' a_link_is_not_run_in
+# EF3 behind a link
+ef '    if std::fs::canonicalize(dir).ok().as_deref() != Some(dir) {' \
+   '    if std::fs::canonicalize(dir).is_err() {' a_folder_behind_a_link_is_not_run_in
+# EF4 a .git above
+ef '        for mark in [".git", ".agents"] {' '        for mark in [".agents"] {' \
+   a_git_above_it_is_refused_and_the_next_place_used
+# EF5 a .agents above
+ef '        for mark in [".git", ".agents"] {' '        for mark in [".git"] {' \
+   an_agents_above_it_is_refused_and_the_next_place_used
+# EF6 a folder that is not aibd's
+ef '    if !is_ours(dir) {' '    if !is_ours(dir) && false {' a_project_folder_is_never_run_in
+# EF7 the turn's check does not look at the folder
+kn aibd/src/sessions.rs '    crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"))' \
+   '    crate::agy_folder::ready(&here).or(Ok(()))' \
+   sessions::tests::an_agy_turn_runs_in_its_empty_folder_only
+# EF8 the seat is handed the folder the request names
+kn aibd/src/sessions.rs '    req.cwd = Some(d.clone());' \
+   '    req.cwd = req.cwd.take().or(Some(d.clone()));' \
+   sessions::tests::an_agy_seat_is_not_handed_the_project
+;; esac
+# EF9 agy counts as one that opens on Windows
+kn aibd/src/session_policy_setup.rs '(name == COPILOT || name == "agy")' '(name == COPILOT)' \
+   session_policy_setup::tests::copilot_does_not_open_on_windows_yet
