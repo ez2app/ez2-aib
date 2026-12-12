@@ -45,3 +45,6 @@ aw '    for dir in std::env::split_paths(path).chain([own]) {' \
 # AWK2 a task at rest taken for one at work
 aw '        .any(|s| s["cell"] == cell && s["since"].is_object());' \
    '        .any(|s| s["cell"] == cell); // knife' a_task_at_rest_is_not_at_work
+# AWK3 any 404 let by as the browser's own ask
+aw '        && a.url.strip_prefix(origin) == Some("/favicon.ico")' \
+   '        && a.url.starts_with(origin) // knife' only_the_browsers_own_icon_is_let_by

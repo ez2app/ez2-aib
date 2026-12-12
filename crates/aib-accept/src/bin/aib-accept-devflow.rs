@@ -18,7 +18,7 @@
 //!
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment.
 
-use aib_accept::browser::{differs, without, Browser};
+use aib_accept::browser::{differs, without, Asked, Browser};
 use aib_accept::daemon::{self, aib_home, run_home, spaced_root, Aibd};
 use aib_accept::{aiwatch, plain_path, Receipt};
 use serde_json::{json, Value};
@@ -319,6 +319,8 @@ struct Walk<'a> {
     looked: BTreeSet<String>,
     failed: Vec<String>,
     failed_at: BTreeSet<String>,
+    /// How often the browser asked for an icon of its own accord.
+    icons: usize,
 }
 
 type Said = Result<String, String>;
@@ -337,6 +339,15 @@ fn plain_ids(path: &str) -> String {
         _ => s.to_owned(),
     };
     path.split('/').map(one).collect::<Vec<_>>().join("/")
+}
+
+/// The browser's own ask for an icon aibd has none of: no page asked for it. This one address,
+/// asked plainly and not found; any other 404 is a failed request (aeb5c REVIEW 8163cb8e6 M2).
+fn own_icon(a: &Asked, origin: &str) -> bool {
+    a.method == "GET"
+        && a.url.strip_prefix(origin) == Some("/favicon.ico")
+        && a.status == 404
+        && a.lost.is_none()
 }
 
 /// The `type` of an act's body.
@@ -382,6 +393,11 @@ impl Walk<'_> {
         let all = self.b.told.asked.clone();
         for a in all.iter().filter(|a| a.status >= 400 || a.lost.is_some()) {
             if !self.looked.insert(a.id.clone()) {
+                continue;
+            }
+            if own_icon(a, &self.origin) {
+                self.icons += 1;
+                self.failed_at.insert(a.url.clone());
                 continue;
             }
             let path = a.url.strip_prefix(&self.origin).unwrap_or(&a.url);
@@ -502,7 +518,8 @@ impl Walk<'_> {
         );
         self.b.ask(&set)?;
         self.b.open(&format!("{}/dev-flow.html", self.origin))?;
-        self.press("#dfRows .dfrow button", Some(w.open))?;
+        // the list with the board's counts: the plain one is hidden once the board is read
+        self.press("#dfBoardRows .dfrow button", Some(w.open))?;
         self.press(".dfstb[data-at=\"split\"]", None)?;
         let Made { small, one, two } = &self.made;
         let rows = [(small, SMALL), (one, ONE), (two, TWO)];
@@ -703,6 +720,8 @@ impl Walk<'_> {
     /// What the browser told of the whole walk, kind by kind.
     fn b9(&mut self, r: &mut Receipt) {
         self.look();
+        let icons = format!("{} times, 404 (the browser's own ask)", self.icons);
+        r.note("B9 /favicon.ico", icons);
         let t = &self.b.told;
         let said = |lines: &[String]| -> Said {
             match lines {
@@ -914,6 +933,7 @@ fn walk(a: &Args, work: &Path, d: &mut Aibd, tree: &Path, r: &mut Receipt) -> Re
         looked: BTreeSet::new(),
         failed: Vec::new(),
         failed_at: BTreeSet::new(),
+        icons: 0,
     };
     if let Err(e) = steps(&mut k, r) {
         r.note("walk", without(&e, &secrets));
@@ -1053,6 +1073,32 @@ mod tests {
         assert_eq!(path, "/api/v1/dev-flow/items/{id}/card");
         assert_eq!(plain_ids("/dev-flow.html"), "/dev-flow.html");
         assert_eq!(plain_ids("/a/dfi_short"), "/a/dfi_short");
+    }
+
+    // AW7 the browser's own ask for an icon is let by, and nothing that only looks like it
+    #[test]
+    fn only_the_browsers_own_icon_is_let_by() {
+        let here = "http://127.0.0.1:80";
+        let ask = |method: &str, url: &str, status: u16| Asked {
+            id: "1".into(),
+            method: method.into(),
+            url: url.into(),
+            body: String::new(),
+            status,
+            lost: None,
+        };
+        let icon = format!("{here}/favicon.ico");
+        assert!(own_icon(&ask("GET", &icon, 404), here), "reason: icon");
+        for (method, url, status) in [
+            ("GET", format!("{here}/ws.css"), 404),
+            ("GET", format!("{here}/x/favicon.ico"), 404),
+            ("GET", "http://127.0.0.1:8080/favicon.ico".into(), 404),
+            ("POST", icon.clone(), 404),
+            ("GET", icon.clone(), 500),
+        ] {
+            let by = own_icon(&ask(method, &url, status), here);
+            assert!(!by, "reason: let_by {method} {url} {status}");
+        }
     }
 
     // AW4 a program of an AI in any folder aibd looks in is found, a link to nowhere too
