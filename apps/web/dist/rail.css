@@ -162,4 +162,4 @@ button.orb:focus-visible{outline:none;border-radius:50%}
 /* 停繪:ws.js 的 html.calm(閒 60 秒 / 失焦 / 分頁藏起)由 rail.js 帶到 :host */
 :host(.calm) *{animation-play-state:paused!important}
 @media (forced-colors:active){.rail .glass,.orb .ball{background:Canvas;border:1px solid CanvasText}.it,.kid{color:CanvasText}}
-@media (max-height:820px){.rail.open .sec{margin:3px 2px 4px}}
+@media (max-height:820px){.rail.open .sec{margin-top:3px;margin-bottom:4px}}
