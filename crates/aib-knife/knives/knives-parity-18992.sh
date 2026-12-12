@@ -52,3 +52,6 @@ kp crates/aib-knife/src/runner.rs '        if total == 0 && self.left_here {' ' 
   a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite
 kp crates/aib-knife/src/runner.rs '    if left_here && knives.is_empty() && pre_not_run == 0 {' '    if left_here && knives.is_empty() {' \
   a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite
+# KP26 a tree that is not there is taken (and would be made by the note's folder)
+kp crates/aib-knife/src/runner.rs '    if !root.is_dir() {' '    if !root.is_dir() && root.as_os_str().is_empty() {' \
+  a_command_runs_in_the_callers_tree

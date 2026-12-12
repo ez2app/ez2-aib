@@ -176,6 +176,17 @@ impl Journal {
     }
 }
 
+/// The caller's tree as the folder commands run in: a whole path, never the `\\?\C:\...` form
+/// `canonicalize` gives on Windows (cmd.exe refuses it as its folder, and a `..` in it is not
+/// followed). [`resolve_safe_target`] still checks each file by its real path.
+pub fn work_root(repo: &Path) -> Result<PathBuf, String> {
+    let root = std::path::absolute(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
+    if !root.is_dir() {
+        return Err(format!("{}: not a folder", repo.display()));
+    }
+    Ok(root)
+}
+
 /// Where a batch runs: a root of its own, or the caller's tree.
 enum Place {
     Temp(TempRoot),
@@ -185,7 +196,7 @@ enum Place {
 impl Place {
     fn open(repo: &Path, src: &Source) -> Result<Self, String> {
         if *src == Source::InPlace {
-            let root = fs::canonicalize(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
+            let root = work_root(repo)?;
             let (j, back) = Journal::open(&root)?;
             if let Some(rel) = back {
                 println!("RESTORED {rel} (an earlier run was stopped with its knife in)");
@@ -786,6 +797,27 @@ mod tests {
                 r => return r.expect("open_when_free"),
             }
         }
+    }
+
+    /// The shell of this system starts in the caller's tree and finds its file there (Windows:
+    /// cmd.exe goes to another folder when given a `\\?\` one); a folder not there is refused, not made.
+    #[test]
+    fn a_command_runs_in_the_callers_tree() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("here.txt"), "found it\n").unwrap();
+        let root = work_root(&t.path).unwrap();
+        assert!(root.is_absolute() && !root.to_string_lossy().starts_with(r"\\?\"));
+        let show = if cfg!(windows) {
+            ["cmd", "/C", "type here.txt"]
+        } else {
+            ["sh", "-c", "cat here.txt"]
+        };
+        let r = run_plain(&root, &show.map(str::to_owned), 60).unwrap();
+        assert_eq!(r.rc, Some(0), "{r:?}");
+        assert!(r.output.unwrap().contains("found it"), "ran_elsewhere");
+        let gone = t.path.join("gone");
+        assert!(work_root(&gone).is_err(), "taken");
+        assert!(!gone.exists(), "made");
     }
 
     #[test]
