@@ -10804,11 +10804,9 @@ const DONE_SQL: &str = "SELECT CASE WHEN json_valid(body) THEN json_extract(body
 fn done_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
     let (verdict, done) = (TicketKind::Verdict.as_str(), TicketKind::Done.as_str());
     let said: Option<String> = c
-        .query_row(
-            DONE_SQL,
-            params![item, verdict, done, "$.cell"],
-            |r| r.get::<_, Option<String>>(0),
-        )
+        .query_row(DONE_SQL, params![item, verdict, done, "$.cell"], |r| {
+            r.get::<_, Option<String>>(0)
+        })
         .optional()?
         .flatten();
     if said.as_deref() == Some(VERDICT_PASS) {
