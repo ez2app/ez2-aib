@@ -448,9 +448,10 @@ fn task_json(db: &FlowDb, snap: &Snapshot, item: &ItemRow) -> Result<Value, Refu
 /// The cell the task is in and the step that put it there; null: not claimed yet.
 fn stands(db: &FlowDb, snap: &Snapshot, item: &ItemRow) -> Result<Value, Refused> {
     let now = cell_now(db, snap, &item.id).map_err(read_failed)?;
-    Ok(now.map_or(Value::Null, |(key, kind, step)| {
-        json!({ "cell": key, "kind": kind, "step": step })
-    }))
+    Ok(now.map_or(
+        Value::Null,
+        |(key, kind, step)| json!({ "cell": key, "kind": kind, "step": step }),
+    ))
 }
 
 #[cfg(test)]
