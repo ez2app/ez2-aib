@@ -202,6 +202,21 @@
 //! written in one IMMEDIATE transaction that read the council first ([`FlowDb::council_apply`],
 //! 18992 r1 L2). [`V_COUNCIL`] is the step after [`V_GRAPH`] (`from < V_COUNCIL`).
 //!
+//! **Version 19, [`V_CUSTOM`]** (FLOW 2.4 自己創造格子 做法 r4; afb95 r1/r3/r4, aeb5c r1/r3, 18992
+//! r1): the person's own cells and the flow's gate on a seat's tools ([`custom`]).
+//! `custom_cells`: a cell made, its id. `custom_cell_versions`: every version of it whole (its body
+//! as JSON and the SHA-256 of those bytes, its name as names are compared), numbered in one
+//! IMMEDIATE transaction under the primary key (cell, version) (18992 2.1 L1).
+//! `custom_cell_proposals`: a cell an AI seat proposed; `proposal_marks`: the person took it (the
+//! cell it made) or turned it down, once a proposal. `step_customs`: the version of a custom cell a
+//! step entered it at, written by the step's own write ([`move_in`]). `guard_answers`: the person
+//! let the 問你 before a custom cell go, the step that entered that 問你, the cell, the version
+//! shown and its classes; only the page's act writes it (afb95 r3 L3). `tool_refusals`: a
+//! seat's tool refused by the gate, a row a seat, tool, reason and minute with how many times
+//! (afb95 r4 N1: the row of the minute counts up, the one change its triggers let through; an
+//! earlier minute's row never changes). The first six only added, with the same three
+//! triggers. [`V_CUSTOM`] is the step after [`V_COUNCIL`] (`from < V_CUSTOM`).
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -217,6 +232,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+pub mod custom;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
 pub const V_RULEBOOKS: i64 = 7;
@@ -254,8 +271,12 @@ pub const V_GRAPH: i64 = 17;
 /// The version that made the council tables (FLOW 乙段 2.5 遇事不決), after [`V_GRAPH`];
 /// named so a later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_COUNCIL: i64 = 18;
+/// The version that made the custom cell and tool gate tables (FLOW 2.4 自己創造格子), after
+/// [`V_COUNCIL`]; named so a later merge renumbers it in one place, the steps staying in
+/// [`migrate`]'s order.
+pub const V_CUSTOM: i64 = 19;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_COUNCIL;
+pub const FLOW_SCHEMA: i64 = V_CUSTOM;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1074,6 +1095,78 @@ CREATE TABLE council_sends (
 );
 ";
 
+/// Version [`V_CUSTOM`] (FLOW 2.4 做法 r4 §1-§3). A version's `id` is `<cell>@<version>`,
+/// `name_key` its name as names are compared (trim, lower case, the rulebooks' one function),
+/// `body_json` the body aibd checked and `sha256` that of those bytes. A proposal's `at_ms` is the
+/// wall clock its minute is counted from (no timer). A mark's `kind` is `accepted` (with the cell
+/// it made) or `declined`. A guard answer's `step` is the step that entered the 問你, `classes`
+/// the JSON list of the version's classes shown. A refusal's `minute` is the wall clock's minute
+/// (ms / 60000), `times` how many times in it; `item` and `cell` those of the first one.
+const TABLES_CUSTOM: &str = "
+CREATE TABLE custom_cells (
+    id TEXT PRIMARY KEY,
+    by TEXT NOT NULL,
+    at TEXT NOT NULL
+);
+CREATE TABLE custom_cell_versions (
+    id        TEXT NOT NULL UNIQUE,
+    cell      TEXT NOT NULL,
+    version   INTEGER NOT NULL,
+    name_key  TEXT NOT NULL,
+    body_json TEXT NOT NULL,
+    sha256    TEXT NOT NULL,
+    by        TEXT NOT NULL,
+    at        TEXT NOT NULL,
+    PRIMARY KEY (cell, version)
+);
+CREATE INDEX custom_cell_versions_name ON custom_cell_versions (name_key);
+CREATE TABLE custom_cell_proposals (
+    id        TEXT PRIMARY KEY,
+    seat      TEXT NOT NULL,
+    body_json TEXT NOT NULL,
+    sha256    TEXT NOT NULL,
+    at_ms     INTEGER NOT NULL,
+    at        TEXT NOT NULL
+);
+CREATE INDEX custom_cell_proposals_of ON custom_cell_proposals (seat);
+CREATE TABLE proposal_marks (
+    id       TEXT PRIMARY KEY,
+    proposal TEXT NOT NULL UNIQUE,
+    kind     TEXT NOT NULL,
+    cell     TEXT,
+    by       TEXT NOT NULL,
+    at       TEXT NOT NULL
+);
+CREATE TABLE step_customs (
+    step    TEXT PRIMARY KEY,
+    cell    TEXT NOT NULL,
+    version INTEGER NOT NULL
+);
+CREATE TABLE guard_answers (
+    step    TEXT PRIMARY KEY,
+    item    TEXT NOT NULL,
+    cell    TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    classes TEXT NOT NULL,
+    by      TEXT NOT NULL,
+    at      TEXT NOT NULL
+);
+CREATE TABLE tool_refusals (
+    id      TEXT PRIMARY KEY,
+    seat    TEXT NOT NULL,
+    item    TEXT,
+    cell    TEXT,
+    tool    TEXT NOT NULL,
+    classes TEXT NOT NULL,
+    reason  TEXT NOT NULL,
+    minute  INTEGER NOT NULL,
+    times   INTEGER NOT NULL,
+    at      TEXT NOT NULL,
+    UNIQUE (seat, tool, reason, minute)
+);
+CREATE INDEX tool_refusals_of ON tool_refusals (item);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1389,6 +1482,30 @@ const CN_SEND_COLS: &[&str] = &[
     "at_ms",
     "at",
 ];
+const CU_CELL_COLS: &[&str] = &["id", "by", "at"];
+const CU_VERSION_COLS: &[&str] = &[
+    "id",
+    "cell",
+    "version",
+    "name_key",
+    "body_json",
+    "sha256",
+    "by",
+    "at",
+];
+const CU_PROPOSAL_COLS: &[&str] = &["id", "seat", "body_json", "sha256", "at_ms", "at"];
+const CU_MARK_COLS: &[&str] = &["id", "proposal", "kind", "cell", "by", "at"];
+const CU_STEP_COLS: &[&str] = &["step", "cell", "version"];
+const CU_GUARD_COLS: &[&str] = &["step", "item", "cell", "version", "classes", "by", "at"];
+/// `tool_refusals`' columns (not in [`APPEND_ONLY`]: its row of a minute counts up,
+/// [`refusal_rules_sql`]).
+pub(crate) const CU_REFUSAL_COLS: &[&str] = &[
+    "id", "seat", "item", "cell", "tool", "classes", "reason", "minute", "times", "at",
+];
+/// The columns of a refusal that never change; `times` only goes up by one.
+pub(crate) const CU_REFUSAL_FIXED: &[&str] = &[
+    "id", "seat", "item", "cell", "tool", "classes", "reason", "minute", "at",
+];
 const PLAN_COLS: &[&str] = &[
     "id",
     "project",
@@ -1452,7 +1569,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 61] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 67] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -1819,6 +1936,42 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 61] = [
         key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",
         since: V_COUNCIL,
     },
+    AppendOnly {
+        table: "custom_cells",
+        cols: CU_CELL_COLS,
+        key: "id = NEW.id",
+        since: V_CUSTOM,
+    },
+    AppendOnly {
+        table: "custom_cell_versions",
+        cols: CU_VERSION_COLS,
+        key: "id = NEW.id OR (cell = NEW.cell AND version = NEW.version)",
+        since: V_CUSTOM,
+    },
+    AppendOnly {
+        table: "custom_cell_proposals",
+        cols: CU_PROPOSAL_COLS,
+        key: "id = NEW.id",
+        since: V_CUSTOM,
+    },
+    AppendOnly {
+        table: "proposal_marks",
+        cols: CU_MARK_COLS,
+        key: "id = NEW.id OR proposal = NEW.proposal",
+        since: V_CUSTOM,
+    },
+    AppendOnly {
+        table: "step_customs",
+        cols: CU_STEP_COLS,
+        key: "step = NEW.step",
+        since: V_CUSTOM,
+    },
+    AppendOnly {
+        table: "guard_answers",
+        cols: CU_GUARD_COLS,
+        key: "step = NEW.step",
+        since: V_CUSTOM,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -1884,6 +2037,26 @@ fn span_rules_sql() -> String {
     );
     sql.push_str(&raise_on("spans_no_delete", "DELETE", "spans", ""));
     sql.push_str(&reuse_trigger("spans", "id = NEW.id"));
+    sql
+}
+
+/// `tool_refusals` (FLOW 2.4, afb95 r4 N1): a row changes only by its `times` going up by one,
+/// every other column the same; none is deleted; a second row of a seat, tool, reason and minute
+/// is refused.
+fn refusal_rules_sql() -> String {
+    let fixed = same_cols(CU_REFUSAL_FIXED);
+    let mut sql = raise_on(
+        "tool_refusals_no_update",
+        "UPDATE",
+        "tool_refusals",
+        &format!("WHEN NOT (NEW.times = OLD.times + 1 AND {fixed})"),
+    );
+    sql.push_str(&raise_on("tool_refusals_no_delete", "DELETE", "tool_refusals", ""));
+    sql.push_str(&reuse_trigger(
+        "tool_refusals",
+        "id = NEW.id OR (seat = NEW.seat AND tool = NEW.tool AND reason = NEW.reason \
+         AND minute = NEW.minute)",
+    ));
     sql
 }
 
@@ -1981,6 +2154,12 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_COUNCIL {
         tx.execute_batch(TABLES_COUNCIL)?;
         triggers_of(tx, V_COUNCIL)?;
+    }
+    // FLOW 2.4: its own step, only CREATE TABLE (3.3 r3), after 7 to 18
+    if from < V_CUSTOM {
+        tx.execute_batch(TABLES_CUSTOM)?;
+        triggers_of(tx, V_CUSTOM)?;
+        tx.execute_batch(&refusal_rules_sql())?;
     }
     Ok(())
 }
@@ -5651,6 +5830,8 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
             params![s.id, b],
         )?;
     }
+    // FLOW 2.4 §1 (aeb5c r3 N1): a step into a custom cell keeps the version it entered at
+    custom::step_custom_in(tx, s)?;
     Ok(chain_in(tx, &w.close, &w.open)? == SpanWrite::Done)
 }
 
@@ -11296,6 +11477,15 @@ mod tests {
                 "spans {col}"
             );
         }
+        // FLOW 2.4 (afb95 r4 N1): a refusal's row changes only by counting up
+        assert_eq!(table_cols(&c, "tool_refusals"), CU_REFUSAL_COLS);
+        let sql = trigger_sql(&c, "tool_refusals_no_update");
+        for col in CU_REFUSAL_FIXED {
+            assert!(
+                sql.contains(&format!("NEW.{col} IS OLD.{col}")),
+                "tool_refusals {col}"
+            );
+        }
     }
 
     // 11
@@ -11747,6 +11937,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12006,6 +12197,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         drop(c);
         let db = open_at(&p);
         let c = raw(&p);
@@ -12371,6 +12563,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", 3).expect("back to 3");
         drop(c);
         let db = open_at(&p);
@@ -12552,6 +12745,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", 4).expect("back to 4");
         drop(c);
         let db = open_at(&p);
@@ -12719,6 +12913,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         // the version before ticket_checks: 5, 甲段其餘 §E's item_sendbacks stays
         c.pragma_update(None, "user_version", 5).expect("back to 5");
         drop(c);
@@ -12823,6 +13018,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13011,6 +13207,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13249,6 +13446,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", V_LOOKBACKS - 1)
             .expect("back one");
         drop(c);
@@ -13291,6 +13489,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13448,6 +13647,7 @@ mod tests {
             V_CLEAN_DUE,
             V_GRAPH,
             V_COUNCIL,
+            V_CUSTOM,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -13473,6 +13673,7 @@ mod tests {
             "V_CLEAN_DUE",
             "V_GRAPH",
             "V_COUNCIL",
+            "V_CUSTOM",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -13498,6 +13699,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         let tx = c.transaction().expect("tx");
         tx.execute_batch(TABLES_V7).expect("7");
         triggers_of(&tx, V_RULEBOOKS).expect("7 triggers");
@@ -13656,6 +13858,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13794,6 +13997,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", 6).expect("back to 6");
         drop(c);
         let db = open_at(&p);
@@ -13838,6 +14042,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         // proposals is made first; a table already named estimates stops the second CREATE
         c.execute_batch("CREATE TABLE estimates (x INTEGER); PRAGMA user_version = 6;")
             .expect("in the way");
@@ -14051,6 +14256,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", V_DRAFTS)
             .expect("back to 10");
         drop(c);
@@ -14313,6 +14519,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", V_SPLIT)
             .expect("back to 13");
         drop(c);
@@ -14542,6 +14749,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -14858,6 +15066,7 @@ mod tests {
         c.execute_batch(DROP_CLEAN_DUE).expect("no 6.3 tables");
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", V_SUMMARY)
             .expect("back to 14");
         drop(c);
@@ -15034,6 +15243,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -15215,6 +15425,7 @@ mod tests {
         let c = raw(&p);
         c.execute_batch(DROP_GRAPH).expect("no 2.3 table");
         c.execute_batch(DROP_COUNCIL).expect("no 2.5 tables");
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
         c.pragma_update(None, "user_version", V_CLEAN_DUE)
             .expect("back to 16");
         drop(c);
@@ -15224,7 +15435,7 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
-        assert_eq!(FLOW_SCHEMA, V_COUNCIL);
+        assert!(V_COUNCIL < FLOW_SCHEMA);
         assert_eq!(table_cols(&c, "councils"), COUNCIL_COLS);
         assert_eq!(table_cols(&c, "council_members"), CN_MEMBER_COLS);
         assert_eq!(table_cols(&c, "council_answers"), CN_ANSWER_COLS);
@@ -15241,6 +15452,198 @@ mod tests {
         }
         assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
         assert!(db.councils_open().expect("open").is_empty());
+    }
+
+    // ---- FLOW 2.4: 自己創造格子 (version V_CUSTOM) ----
+
+    /// What a file below [`V_CUSTOM`] does not have (FLOW 2.4): only 2.4's own tables and
+    /// triggers; every older-file test takes it away after [`DROP_COUNCIL`].
+    const DROP_CUSTOM: &str = "
+        DROP TRIGGER custom_cells_no_update; DROP TRIGGER custom_cells_no_delete;
+        DROP TRIGGER custom_cells_no_reuse; DROP TABLE custom_cells;
+        DROP TRIGGER custom_cell_versions_no_update;
+        DROP TRIGGER custom_cell_versions_no_delete;
+        DROP TRIGGER custom_cell_versions_no_reuse; DROP TABLE custom_cell_versions;
+        DROP TRIGGER custom_cell_proposals_no_update;
+        DROP TRIGGER custom_cell_proposals_no_delete;
+        DROP TRIGGER custom_cell_proposals_no_reuse; DROP TABLE custom_cell_proposals;
+        DROP TRIGGER proposal_marks_no_update; DROP TRIGGER proposal_marks_no_delete;
+        DROP TRIGGER proposal_marks_no_reuse; DROP TABLE proposal_marks;
+        DROP TRIGGER step_customs_no_update; DROP TRIGGER step_customs_no_delete;
+        DROP TRIGGER step_customs_no_reuse; DROP TABLE step_customs;
+        DROP TRIGGER guard_answers_no_update; DROP TRIGGER guard_answers_no_delete;
+        DROP TRIGGER guard_answers_no_reuse; DROP TABLE guard_answers;
+        DROP TRIGGER tool_refusals_no_update; DROP TRIGGER tool_refusals_no_delete;
+        DROP TRIGGER tool_refusals_no_reuse; DROP TABLE tool_refusals;";
+
+    const CUSTOM_TABLES: [&str; 7] = [
+        "custom_cells",
+        "custom_cell_versions",
+        "custom_cell_proposals",
+        "proposal_marks",
+        "step_customs",
+        "guard_answers",
+        "tool_refusals",
+    ];
+
+    // DCU-S1 (2.4 §4) a version 18 file (2.5's) opens at V_CUSTOM with the seven tables and
+    // their triggers, its rows kept; DROP_CUSTOM names 2.4's tables only
+    #[test]
+    fn a_version_18_file_comes_to_the_custom_version_with_every_table() {
+        for t in DROP_CUSTOM.split(';').filter_map(|s| s.trim().strip_prefix("DROP TABLE ")) {
+            assert!(CUSTOM_TABLES.contains(&t), "reason: drops_another_features_table {t}");
+        }
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        db.create_project(project("p1"), request("k1", "h1"))
+            .expect("create");
+        drop(db);
+        let c = raw(&p);
+        c.execute_batch(DROP_CUSTOM).expect("no 2.4 tables");
+        c.pragma_update(None, "user_version", V_COUNCIL)
+            .expect("back to 18");
+        drop(c);
+        let db = open_at(&p);
+        let c = raw(&p);
+        let v: i64 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("version");
+        assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
+        assert!(V_COUNCIL < V_CUSTOM && V_CUSTOM <= FLOW_SCHEMA);
+        assert_eq!(table_cols(&c, "custom_cells"), CU_CELL_COLS);
+        assert_eq!(table_cols(&c, "custom_cell_versions"), CU_VERSION_COLS);
+        assert_eq!(table_cols(&c, "custom_cell_proposals"), CU_PROPOSAL_COLS);
+        assert_eq!(table_cols(&c, "proposal_marks"), CU_MARK_COLS);
+        assert_eq!(table_cols(&c, "step_customs"), CU_STEP_COLS);
+        assert_eq!(table_cols(&c, "guard_answers"), CU_GUARD_COLS);
+        assert_eq!(table_cols(&c, "tool_refusals"), CU_REFUSAL_COLS);
+        for t in CUSTOM_TABLES {
+            let reuse = trigger_sql(&c, &format!("{t}_no_reuse"));
+            assert!(
+                reuse.contains("append_only"),
+                "reason: no_reuse_trigger {t}"
+            );
+        }
+        assert_eq!(db.projects().expect("list").len(), 1, "reason: rows_lost");
+        assert!(db.custom_latest().expect("cells").is_empty());
+    }
+
+    /// The general rulebook with an 問你 guarding a custom cell after 寫程式, as version 2.
+    fn guarded_book(db: &FlowDb) {
+        let mut cells = builtin_cells(BUILTIN_GENERAL);
+        let at = cells.iter().position(|c| c.kind == "code").expect("code") + 1;
+        let cell = |key: &str, kind: &str, set: (&str, &str)| Cell {
+            key: key.into(),
+            kind: kind.into(),
+            todo: Vec::new(),
+            rules: Vec::new(),
+            settings: vec![(set.0.to_string(), Setting::Text(set.1.to_string()))],
+            exits: Exits::default(),
+        };
+        cells.insert(at, cell("g_ssl", "ask", (aib_core::graph::GUARD_FOR, "ssl")));
+        cells.insert(at + 1, cell("ssl", "custom", (aib_core::graph::CUSTOM_CELL, "cc_1")));
+        let v = NewVersion {
+            rulebook: RULEBOOK_GENERAL.into(),
+            base_version: 1,
+            cells: CellsFrom::Given(cells_json(&cells)),
+            by: "page:1".into(),
+        };
+        let w = db.add_version(v, key("v2", "v2"), keep, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+    }
+
+    fn step_to(id: &str, after: Option<&str>, from: &str, to: &str) -> StepWrite {
+        StepWrite {
+            after: after.map(Into::into),
+            step: StepRow {
+                id: id.into(),
+                item: "i1".into(),
+                from_cell: from.into(),
+                to_cell: to.into(),
+                ruleset: RULEBOOK_GENERAL.into(),
+                ruleset_version: 2,
+                ticket: None,
+                prompt: String::new(),
+                at: "t".into(),
+            },
+            close: Vec::new(),
+            open: Vec::new(),
+            lang: None,
+            backfill: None,
+            gate: None,
+        }
+    }
+
+    // DCU-S5 (2.4 §1 §3; aeb5c r1 M2, r3 N1, afb95 r3 L3) a step into a custom cell keeps the
+    // version it entered at, in its own write; the page's yes on the 問你 keeps the version
+    // shown and moves the task into the cell in one transaction, the two versions one; a yes
+    // on a step the task left, or on a cell that guards nothing, writes nothing
+    #[test]
+    fn a_step_into_a_custom_cell_keeps_its_version_and_the_yes_is_one_write() {
+        use super::custom::{CustomEdit, GuardPass, NewCustom};
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        let db = open_at(&p);
+        with_item(&db);
+        guarded_book(&db);
+        assert_eq!(db.seat_tasks_open("seat_a").expect("open"), Vec::<String>::new());
+        assert!(matches!(role(&db, "r1", Role::Write, "seat_a", true), Wrote::New(_)));
+        assert_eq!(db.seat_tasks_open("seat_a").expect("open"), vec!["i1".to_string()]);
+        let body = r#"{"name":"SSL","todo":"check the date","actions":["outbound"]}"#;
+        let n = NewCustom {
+            cell: "cc_1".into(),
+            name_key: "ssl".into(),
+            body_json: body.into(),
+            by: "page:1".into(),
+            from: None,
+        };
+        let w = db.custom_create(n, key("c1", "c1"), keep, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+        assert!(db.move_step(step_to("s1", None, "claim", "code")).expect("s1"));
+        let yes = |k: &str, step: &str| {
+            let g = GuardPass {
+                item: "i1".into(),
+                guard_step: step.into(),
+                step_id: format!("s_{k}"),
+                by: "page:1".into(),
+            };
+            db.guard_pass(g, key(k, k), keep, |_| String::new())
+                .expect("guard")
+        };
+        assert!(
+            matches!(yes("y0", "s1"), Wrote::Refused(FlowRefused::Answer { status: 409, .. })),
+            "reason: yes_on_a_cell_that_guards_nothing"
+        );
+        let s2 = step_to("s2", Some("s1"), "code", "g_ssl");
+        assert!(db.move_step(s2).expect("s2"));
+        assert_eq!(db.step_custom("s2").expect("read"), None, "reason: ask_kept_a_version");
+        let e = CustomEdit {
+            cell: "cc_1".into(),
+            base_version: 1,
+            name_key: "ssl".into(),
+            body_json: body.replace("outbound\"", "outbound\",\"push\"").into(),
+            by: "page:1".into(),
+        };
+        let w = db.custom_edit(e, key("e1", "e1"), keep, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+        let Wrote::New(done) = yes("y1", "s2") else {
+            panic!("reason: yes_refused");
+        };
+        assert_eq!(done.answer.version, 2);
+        assert_eq!(done.answer.classes, r#"["outbound","push"]"#);
+        assert_eq!(done.step.to_cell, "ssl");
+        let kept = db.step_custom(&done.step.id).expect("read");
+        assert_eq!(kept, Some(("cc_1".to_string(), 2)), "reason: versions_differ");
+        let answer = db.guard_answer("s2").expect("read").expect("answer");
+        assert_eq!(answer.version, 2);
+        assert!(
+            matches!(yes("y2", "s2"), Wrote::Refused(FlowRefused::StepMoved)),
+            "reason: yes_on_a_step_left"
+        );
+        let c = raw(&p);
+        assert!(refused(c.execute("UPDATE guard_answers SET version = 1", [])));
+        assert!(refused(c.execute("DELETE FROM step_customs", [])));
     }
 
     fn cn_row(id: &str) -> CouncilRow {

@@ -1,0 +1,1057 @@
+//! FLOW 2.4 自己創造格子 in the file (version [`V_CUSTOM`]; 做法 r4 §1-§3, afb95 r1/r3/r4, aeb5c
+//! r1/r3, 18992 r1): the person's own cells and their versions, an AI seat's proposals, the
+//! version a step entered a custom cell at, the person's yes on the 問你 before it, and the tools
+//! of a seat the flow's gate refused. The rules are aibd's (`dev_flow_custom`): this part reads and
+//! writes, and each decision that rests on what was read is taken in the transaction that writes.
+//!
+//! - A version is numbered in one IMMEDIATE transaction under the primary key (cell, version)
+//!   (18992 2.1 L1): two pages on the same base give one version and one `revision_mismatch`.
+//! - A name is taken by another cell's latest version only (the person renames a cell by a new
+//!   version); the built-in kinds' names are aibd's to refuse before.
+//! - A step into a custom cell keeps the version it entered at ([`step_custom_in`], called by the
+//!   one function that writes a step), so the gate reads that version and never 「now」 (aeb5c r3
+//!   N1).
+//! - The person's yes on the 問你 ([`FlowDb::guard_pass`]) writes the version shown and the step
+//!   into the custom cell in one transaction: the two versions are one (aeb5c r1 M2).
+//! - A refusal of the gate is a row a seat, tool, reason and minute that counts up (afb95 r4 N1;
+//!   18992 r1 N1: the total is the sum of `times`).
+
+use super::*;
+
+/// A proposal the person took: a cell was made of it.
+pub const PROPOSAL_ACCEPTED: &str = "accepted";
+/// A proposal the person turned down.
+pub const PROPOSAL_DECLINED: &str = "declined";
+/// The kind of the person's own cell in a rulebook's cells.
+pub const KIND_CUSTOM: &str = "custom";
+/// 問你's kind.
+pub const KIND_ASK: &str = "ask";
+/// A refusal row's minute is the wall clock's milliseconds over this.
+pub const MINUTE_MS: i64 = 60_000;
+
+/// One version of a custom cell ([`V_CUSTOM`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomVersionRow {
+    pub id: String,
+    pub cell: String,
+    pub version: i64,
+    pub name_key: String,
+    pub body_json: String,
+    pub sha256: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// A version's id: its cell and number (`cc_0a1b@2`).
+pub fn custom_version_id(cell: &str, version: i64) -> String {
+    format!("{cell}@{version}")
+}
+
+/// A new custom cell: its id (aibd's), its name as compared, its body as aibd checked it, and
+/// the proposal it is made of when the person took one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewCustom {
+    pub cell: String,
+    pub name_key: String,
+    pub body_json: String,
+    pub by: String,
+    pub from: Option<FromProposal>,
+}
+
+/// The proposal a new cell is made of, and the SHA-256 of the body the page showed (afb95 r3
+/// L4: another than the kept one is 409 `proposal_changed`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromProposal {
+    pub proposal: String,
+    pub sha256: String,
+}
+
+/// A custom cell's next version, on the version the page read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomEdit {
+    pub cell: String,
+    pub base_version: i64,
+    pub name_key: String,
+    pub body_json: String,
+    pub by: String,
+}
+
+/// A cell an AI seat proposed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalRow {
+    pub id: String,
+    pub seat: String,
+    pub body_json: String,
+    pub sha256: String,
+    pub at_ms: i64,
+    pub at: String,
+}
+
+/// What the person did with a proposal, once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalMarkRow {
+    pub id: String,
+    pub proposal: String,
+    pub kind: String,
+    pub cell: Option<String>,
+    pub by: String,
+    pub at: String,
+}
+
+/// How many proposals a seat may have that the person has not handled, and how long after its
+/// last one it may send the next (aeb5c r1 L3; worked out from `at_ms`, no timer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProposalLimits {
+    pub open_max: i64,
+    pub gap_ms: i64,
+}
+
+/// The person's yes on a 問你 that guards a custom cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuardAnswerRow {
+    /// The step that entered the 問你.
+    pub step: String,
+    pub item: String,
+    pub cell: String,
+    pub version: i64,
+    /// The version's classes as a JSON list.
+    pub classes: String,
+    pub by: String,
+    pub at: String,
+}
+
+/// The page's yes on the 問你 a task stands at: the step that put it there and the new step's id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuardPass {
+    pub item: String,
+    pub guard_step: String,
+    pub step_id: String,
+    pub by: String,
+}
+
+/// What a yes wrote: the answer and the step into the custom cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuardPassed {
+    pub answer: GuardAnswerRow,
+    pub step: StepRow,
+}
+
+/// A seat's tool the gate refused, a row a seat, tool, reason and minute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusalRow {
+    pub id: String,
+    pub seat: String,
+    pub item: Option<String>,
+    pub cell: Option<String>,
+    pub tool: String,
+    pub classes: String,
+    pub reason: String,
+    pub minute: i64,
+    pub times: i64,
+    pub at: String,
+}
+
+/// A refusal's row id: its seat, tool, reason and minute (one row of them).
+pub fn refusal_id(seat: &str, tool: &str, reason: &str, minute: i64) -> String {
+    format!("{seat}:{tool}:{reason}:{minute}")
+}
+
+// ---- a rulebook's cells, as the gate and the yes read them ----
+
+/// A cell's text setting.
+pub fn text_setting<'a>(c: &'a Cell, key: &str) -> Option<&'a str> {
+    c.settings.iter().find_map(|(k, v)| match v {
+        Setting::Text(t) if k == key => Some(t.as_str()),
+        _ => None,
+    })
+}
+
+/// The person's cell a custom cell at `key` runs: its id.
+pub fn custom_id_of<'a>(cells: &'a [Cell], key: &str) -> Option<&'a str> {
+    let c = cells.iter().find(|c| c.key == key && c.kind == KIND_CUSTOM)?;
+    text_setting(c, aib_core::graph::CUSTOM_CELL)
+}
+
+/// The custom cell the 問你 at `i` guards: the cell right after it, custom, the one its
+/// `guard_for` names; that cell's key and the person's cell id. Any other 問你: none.
+pub fn guarded_at(cells: &[Cell], i: usize) -> Option<(&str, &str)> {
+    let ask = cells.get(i)?;
+    if ask.kind != KIND_ASK {
+        return None;
+    }
+    let target = text_setting(ask, aib_core::graph::GUARD_FOR)?;
+    let next = cells.get(i + 1)?;
+    if next.key != target || next.kind != KIND_CUSTOM {
+        return None;
+    }
+    Some((next.key.as_str(), text_setting(next, aib_core::graph::CUSTOM_CELL)?))
+}
+
+/// A body's classes (`actions`) as a JSON list, as kept with a yes and a refusal.
+pub fn classes_of(body_json: &str) -> String {
+    let v: Value = serde_json::from_str(body_json).unwrap_or(Value::Null);
+    match v.get("actions") {
+        Some(Value::Array(a)) => Value::Array(a.clone()).to_string(),
+        _ => "[]".to_owned(),
+    }
+}
+
+fn todo_of(body_json: &str) -> String {
+    let v: Value = serde_json::from_str(body_json).unwrap_or(Value::Null);
+    v.get("todo").and_then(Value::as_str).unwrap_or("").to_owned()
+}
+
+const CU_VERSION_SELECT: &str = "SELECT id, cell, version, name_key, body_json, sha256, by, at \
+                                 FROM custom_cell_versions";
+
+fn cu_version_from(r: &Row<'_>) -> rusqlite::Result<CustomVersionRow> {
+    Ok(CustomVersionRow {
+        id: r.get(0)?,
+        cell: r.get(1)?,
+        version: r.get(2)?,
+        name_key: r.get(3)?,
+        body_json: r.get(4)?,
+        sha256: r.get(5)?,
+        by: r.get(6)?,
+        at: r.get(7)?,
+    })
+}
+
+const CU_PROPOSAL_SELECT: &str =
+    "SELECT id, seat, body_json, sha256, at_ms, at FROM custom_cell_proposals";
+
+fn cu_proposal_from(r: &Row<'_>) -> rusqlite::Result<ProposalRow> {
+    Ok(ProposalRow {
+        id: r.get(0)?,
+        seat: r.get(1)?,
+        body_json: r.get(2)?,
+        sha256: r.get(3)?,
+        at_ms: r.get(4)?,
+        at: r.get(5)?,
+    })
+}
+
+const CU_MARK_SELECT: &str = "SELECT id, proposal, kind, cell, by, at FROM proposal_marks";
+
+fn cu_mark_from(r: &Row<'_>) -> rusqlite::Result<ProposalMarkRow> {
+    Ok(ProposalMarkRow {
+        id: r.get(0)?,
+        proposal: r.get(1)?,
+        kind: r.get(2)?,
+        cell: r.get(3)?,
+        by: r.get(4)?,
+        at: r.get(5)?,
+    })
+}
+
+const CU_GUARD_SELECT: &str =
+    "SELECT step, item, cell, version, classes, by, at FROM guard_answers";
+
+fn cu_guard_from(r: &Row<'_>) -> rusqlite::Result<GuardAnswerRow> {
+    Ok(GuardAnswerRow {
+        step: r.get(0)?,
+        item: r.get(1)?,
+        cell: r.get(2)?,
+        version: r.get(3)?,
+        classes: r.get(4)?,
+        by: r.get(5)?,
+        at: r.get(6)?,
+    })
+}
+
+const CU_REFUSAL_SELECT: &str = "SELECT id, seat, item, cell, tool, classes, reason, minute, \
+                                 times, at FROM tool_refusals";
+
+fn cu_refusal_from(r: &Row<'_>) -> rusqlite::Result<RefusalRow> {
+    Ok(RefusalRow {
+        id: r.get(0)?,
+        seat: r.get(1)?,
+        item: r.get(2)?,
+        cell: r.get(3)?,
+        tool: r.get(4)?,
+        classes: r.get(5)?,
+        reason: r.get(6)?,
+        minute: r.get(7)?,
+        times: r.get(8)?,
+        at: r.get(9)?,
+    })
+}
+
+/// A refusal kept as `{code, message}` with its status (`keep`: given again under the key).
+fn said(status: u16, code: &str, message: &str, keep: bool) -> FlowRefused {
+    FlowRefused::Answer {
+        status,
+        body: json!({ "code": code, "message": message }).to_string(),
+        keep,
+    }
+}
+
+fn latest_in(c: &Connection, cell: &str) -> rusqlite::Result<Option<CustomVersionRow>> {
+    c.query_row(
+        &format!("{CU_VERSION_SELECT} WHERE cell = ?1 ORDER BY version DESC LIMIT 1"),
+        params![cell],
+        cu_version_from,
+    )
+    .optional()
+}
+
+/// Whether another cell's latest version has this name (as compared).
+fn name_taken_in(
+    c: &Connection,
+    name_key: &str,
+    other_than: Option<&str>,
+) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM custom_cell_versions v
+                       WHERE v.name_key = ?1 AND v.cell IS NOT ?2
+                         AND v.version = (SELECT MAX(w.version) FROM custom_cell_versions w
+                                          WHERE w.cell = v.cell))",
+        params![name_key, other_than],
+        |r| r.get(0),
+    )
+}
+
+fn insert_version_in(tx: &Transaction<'_>, v: &CustomVersionRow) -> rusqlite::Result<usize> {
+    tx.execute(
+        "INSERT INTO custom_cell_versions (id, cell, version, name_key, body_json, sha256, by, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![v.id, v.cell, v.version, v.name_key, v.body_json, v.sha256, v.by, v.at],
+    )
+}
+
+/// A version's row: (cell, version), its name as compared, its body, who and when.
+fn version_of(
+    at: (&str, i64),
+    name_key: &str,
+    body_json: &str,
+    by: &str,
+    when: &str,
+) -> CustomVersionRow {
+    CustomVersionRow {
+        id: custom_version_id(at.0, at.1),
+        cell: at.0.to_owned(),
+        version: at.1,
+        name_key: name_key.to_owned(),
+        sha256: sha256_hex(body_json),
+        body_json: body_json.to_owned(),
+        by: by.to_owned(),
+        at: when.to_owned(),
+    }
+}
+
+fn name_taken() -> FlowRefused {
+    said(400, "name_taken", "another cell has this name", false)
+}
+
+/// Why a proposal may not be taken: not there, handled already, or not the body the page showed.
+fn proposal_refusal_in(c: &Connection, f: &FromProposal) -> rusqlite::Result<Option<FlowRefused>> {
+    let kept: Option<String> = c
+        .query_row(
+            "SELECT sha256 FROM custom_cell_proposals WHERE id = ?1",
+            params![f.proposal],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(kept) = kept else {
+        return Ok(Some(said(404, "not_found", "no such proposal", false)));
+    };
+    let handled: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM proposal_marks WHERE proposal = ?1)",
+        params![f.proposal],
+        |r| r.get(0),
+    )?;
+    if handled {
+        return Ok(Some(said(409, "proposal_handled", "this proposal was handled already", true)));
+    }
+    if kept != f.sha256 {
+        return Ok(Some(said(
+            409,
+            "proposal_changed",
+            "the proposal is not the one the page showed",
+            false,
+        )));
+    }
+    Ok(None)
+}
+
+/// A step into a custom cell (FLOW 2.4 §1): the version of the person's cell it entered at, its
+/// latest now, written in the step's own transaction ([`move_in`]). A step into any other cell,
+/// or into a custom cell naming no cell there is, writes nothing (the gate then refuses, R25).
+pub(super) fn step_custom_in(tx: &Transaction<'_>, s: &StepRow) -> Result<()> {
+    let Some(v) = version_in(tx, &s.ruleset, Some(s.ruleset_version))? else {
+        return Ok(());
+    };
+    let Some(cells) = cells_of_json(&v.cells_json) else {
+        return Ok(());
+    };
+    let Some(id) = custom_id_of(&cells, &s.to_cell) else {
+        return Ok(());
+    };
+    let Some(latest) = latest_in(tx, id)? else {
+        return Ok(());
+    };
+    tx.execute(
+        "INSERT INTO step_customs (step, cell, version) VALUES (?1, ?2, ?3)",
+        params![s.id, id, latest.version],
+    )?;
+    Ok(())
+}
+
+/// Whether the person accepted the task (its latest 驗收 verdict, not a 你審 cell's, is `ok`).
+fn accepted_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
+    let mut st = c.prepare(
+        "SELECT body FROM tickets WHERE item = ?1 AND kind = 'verdict' ORDER BY rowid DESC",
+    )?;
+    let bodies = st.query_map(params![item], |r| r.get::<_, String>(0))?;
+    for b in bodies {
+        let v: Value = serde_json::from_str(&b?).unwrap_or(Value::Null);
+        if v.get("cell").is_some() {
+            continue;
+        }
+        return Ok(v.get("verdict").and_then(Value::as_str) == Some("ok"));
+    }
+    Ok(false)
+}
+
+impl FlowDb {
+    // ---- FLOW 2.4: the person's own cells (version V_CUSTOM) ----
+
+    /// Make a custom cell and its version 1 (做法 r4 §1), in one IMMEDIATE transaction: a name
+    /// another cell's latest version has is 400 `name_taken`; a proposal taken is checked and
+    /// marked `accepted` with the cell in the same transaction (afb95 r3 L4).
+    pub fn custom_create(
+        &self,
+        n: NewCustom,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&CustomVersionRow) -> String + Send + 'static,
+    ) -> Result<Wrote<CustomVersionRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if name_taken_in(&tx, &n.name_key, None)? {
+                return refused(tx, &key, keep, name_taken());
+            }
+            if let Some(f) = &n.from {
+                if let Some(why) = proposal_refusal_in(&tx, f)? {
+                    return refused(tx, &key, keep, why);
+                }
+            }
+            tx.execute(
+                "INSERT INTO custom_cells (id, by, at) VALUES (?1, ?2, ?3)",
+                params![n.cell, n.by, key.at],
+            )?;
+            let row = version_of((&n.cell, 1), &n.name_key, &n.body_json, &n.by, &key.at);
+            insert_version_in(&tx, &row)?;
+            if let Some(f) = &n.from {
+                tx.execute(
+                    "INSERT INTO proposal_marks (id, proposal, kind, cell, by, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        format!("{}:{PROPOSAL_ACCEPTED}", f.proposal),
+                        f.proposal,
+                        PROPOSAL_ACCEPTED,
+                        n.cell,
+                        n.by,
+                        key.at
+                    ],
+                )?;
+            }
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// A custom cell's next version on `base_version`, read and numbered in one IMMEDIATE
+    /// transaction (18992 2.1 L1): not the latest is 409 `revision_mismatch` with the latest.
+    pub fn custom_edit(
+        &self,
+        e: CustomEdit,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&CustomVersionRow) -> String + Send + 'static,
+    ) -> Result<Wrote<CustomVersionRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let Some(latest) = latest_in(&tx, &e.cell)? else {
+                return refused(tx, &key, keep, said(404, "not_found", "no such cell", false));
+            };
+            if latest.version != e.base_version {
+                let body = json!({
+                    "code": "revision_mismatch",
+                    "message": "the cell has a later version",
+                    "latest": latest.version,
+                });
+                let why = FlowRefused::Answer {
+                    status: 409,
+                    body: body.to_string(),
+                    keep: false,
+                };
+                return refused(tx, &key, keep, why);
+            }
+            if name_taken_in(&tx, &e.name_key, Some(&e.cell))? {
+                return refused(tx, &key, keep, name_taken());
+            }
+            let v = latest.version + 1;
+            let row = version_of((&e.cell, v), &e.name_key, &e.body_json, &e.by, &key.at);
+            insert_version_in(&tx, &row)?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// Every custom cell's latest version, oldest cell first.
+    pub fn custom_latest(&self) -> Result<Vec<CustomVersionRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT v.id, v.cell, v.version, v.name_key, v.body_json, v.sha256, v.by, v.at
+             FROM custom_cell_versions v
+             WHERE v.version = (SELECT MAX(w.version) FROM custom_cell_versions w
+                                WHERE w.cell = v.cell)
+             ORDER BY v.rowid",
+        )?;
+        let rows = st.query_map([], cu_version_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// A custom cell's `version`, or its latest when none.
+    pub fn custom_version(
+        &self,
+        cell: &str,
+        version: Option<i64>,
+    ) -> Result<Option<CustomVersionRow>> {
+        let c = self.read()?;
+        Ok(match version {
+            None => latest_in(&c, cell)?,
+            Some(v) => c
+                .query_row(
+                    &format!("{CU_VERSION_SELECT} WHERE cell = ?1 AND version = ?2"),
+                    params![cell, v],
+                    cu_version_from,
+                )
+                .optional()?,
+        })
+    }
+
+    /// Every version of a custom cell, the first first.
+    pub fn custom_versions(&self, cell: &str) -> Result<Vec<CustomVersionRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{CU_VERSION_SELECT} WHERE cell = ?1 ORDER BY version"))?;
+        let rows = st.query_map(params![cell], cu_version_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    // ---- an AI seat's proposals (做法 r4 §1; aeb5c r1 L3, afb95 r3 L4) ----
+
+    /// Keep a proposal of a seat's, in one IMMEDIATE transaction: `limits.open_max` not handled
+    /// already is 429 `too_many_proposals`, its last within `limits.gap_ms` 429
+    /// `proposal_too_soon` (from the rows' `at_ms`: no timer).
+    pub fn custom_propose(
+        &self,
+        p: ProposalRow,
+        limits: ProposalLimits,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ProposalRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ProposalRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let open: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM custom_cell_proposals p
+                 WHERE p.seat = ?1
+                   AND NOT EXISTS (SELECT 1 FROM proposal_marks m WHERE m.proposal = p.id)",
+                params![p.seat],
+                |r| r.get(0),
+            )?;
+            if open >= limits.open_max {
+                let why = said(429, "too_many_proposals", "the person has not handled them", false);
+                return refused(tx, &key, keep, why);
+            }
+            let last: Option<i64> = tx.query_row(
+                "SELECT MAX(at_ms) FROM custom_cell_proposals WHERE seat = ?1",
+                params![p.seat],
+                |r| r.get(0),
+            )?;
+            if last.is_some_and(|l| p.at_ms.saturating_sub(l) < limits.gap_ms) {
+                let why = said(429, "proposal_too_soon", "one proposal a minute", false);
+                return refused(tx, &key, keep, why);
+            }
+            tx.execute(
+                "INSERT INTO custom_cell_proposals (id, seat, body_json, sha256, at_ms, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![p.id, p.seat, p.body_json, p.sha256, p.at_ms, p.at],
+            )?;
+            keep_in(&tx, &key, &answer(&p))?;
+            tx.commit()?;
+            Ok(Wrote::New(p))
+        })
+    }
+
+    /// The person turns a proposal down: marked `declined`, once.
+    pub fn proposal_decline(
+        &self,
+        proposal: String,
+        by: String,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ProposalMarkRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ProposalMarkRow>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            let there: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM custom_cell_proposals WHERE id = ?1)",
+                params![proposal],
+                |r| r.get(0),
+            )?;
+            if !there {
+                return refused(tx, &key, keep, said(404, "not_found", "no such proposal", false));
+            }
+            let handled: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM proposal_marks WHERE proposal = ?1)",
+                params![proposal],
+                |r| r.get(0),
+            )?;
+            if handled {
+                let why = said(409, "proposal_handled", "this proposal was handled already", true);
+                return refused(tx, &key, keep, why);
+            }
+            let row = ProposalMarkRow {
+                id: format!("{proposal}:{PROPOSAL_DECLINED}"),
+                proposal,
+                kind: PROPOSAL_DECLINED.to_owned(),
+                cell: None,
+                by,
+                at: key.at.clone(),
+            };
+            tx.execute(
+                "INSERT INTO proposal_marks (id, proposal, kind, cell, by, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![row.id, row.proposal, row.kind, row.cell, row.by, row.at],
+            )?;
+            keep_in(&tx, &key, &answer(&row))?;
+            tx.commit()?;
+            Ok(Wrote::New(row))
+        })
+    }
+
+    /// A proposal and what the person did with it (none: not handled).
+    pub fn proposal(&self, id: &str) -> Result<Option<(ProposalRow, Option<ProposalMarkRow>)>> {
+        let c = self.read()?;
+        let p = c
+            .query_row(
+                &format!("{CU_PROPOSAL_SELECT} WHERE id = ?1"),
+                params![id],
+                cu_proposal_from,
+            )
+            .optional()?;
+        let Some(p) = p else {
+            return Ok(None);
+        };
+        let m = c
+            .query_row(
+                &format!("{CU_MARK_SELECT} WHERE proposal = ?1"),
+                params![id],
+                cu_mark_from,
+            )
+            .optional()?;
+        Ok(Some((p, m)))
+    }
+
+    /// The proposals the person has not handled, oldest first.
+    pub fn proposals_open(&self) -> Result<Vec<ProposalRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "{CU_PROPOSAL_SELECT} p WHERE NOT EXISTS \
+             (SELECT 1 FROM proposal_marks m WHERE m.proposal = p.id) ORDER BY p.rowid"
+        ))?;
+        let rows = st.query_map([], cu_proposal_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    // ---- the gate's rows (做法 r4 §3) ----
+
+    /// The custom cell and version a step entered at (none: not a step into a custom cell).
+    pub fn step_custom(&self, step: &str) -> Result<Option<(String, i64)>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT cell, version FROM step_customs WHERE step = ?1",
+            params![step],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+    }
+
+    /// The person's yes on the 問你 the step `step` entered (none: not answered).
+    pub fn guard_answer(&self, step: &str) -> Result<Option<GuardAnswerRow>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            &format!("{CU_GUARD_SELECT} WHERE step = ?1"),
+            params![step],
+            cu_guard_from,
+        )
+        .optional()?)
+    }
+
+    /// The page's yes on the 問你 a task stands at (afb95 r3 L3: only the page's act calls this),
+    /// in one IMMEDIATE transaction: the task's last step is still `guard_step`, that step's cell
+    /// is an 問你 guarding the custom cell right after it ([`guarded_at`]); the answer keeps that
+    /// cell's latest version and classes, and the step into the custom cell is written with it
+    /// ([`move_in`], which keeps the same version in `step_customs`).
+    pub fn guard_pass(
+        &self,
+        g: GuardPass,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&GuardPassed) -> String + Send + 'static,
+    ) -> Result<Wrote<GuardPassed>> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(w) = replay(&tx, &key)? {
+                return Ok(w);
+            }
+            if aside_in(&tx, &g.item)? {
+                return refused(tx, &key, keep, FlowRefused::ItemDeferred);
+            }
+            if last_step_in(&tx, &g.item)?.as_deref() != Some(g.guard_step.as_str()) {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            let Some(at) = step_in(&tx, &g.guard_step)? else {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            };
+            let cells = version_in(&tx, &at.ruleset, Some(at.ruleset_version))?
+                .and_then(|v| cells_of_json(&v.cells_json));
+            let Some(cells) = cells else {
+                let why = said(503, "dev_flow_unavailable", "the rulebook does not read", false);
+                return refused(tx, &key, keep, why);
+            };
+            let i = cells.iter().position(|c| c.key == at.to_cell);
+            let Some((target, id)) = i.and_then(|i| guarded_at(&cells, i)) else {
+                let why = said(409, "not_a_guard", "the task is not at a guarding ask", false);
+                return refused(tx, &key, keep, why);
+            };
+            let (target, id) = (target.to_owned(), id.to_owned());
+            let Some(v) = latest_in(&tx, &id)? else {
+                let why = said(409, "custom_cell_unknown", "the guarded cell is not there", false);
+                return refused(tx, &key, keep, why);
+            };
+            let row = GuardAnswerRow {
+                step: g.guard_step.clone(),
+                item: g.item.clone(),
+                cell: id,
+                version: v.version,
+                classes: classes_of(&v.body_json),
+                by: g.by,
+                at: key.at.clone(),
+            };
+            tx.execute(
+                "INSERT INTO guard_answers (step, item, cell, version, classes, by, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    row.step,
+                    row.item,
+                    row.cell,
+                    row.version,
+                    row.classes,
+                    row.by,
+                    row.at
+                ],
+            )?;
+            let step = StepRow {
+                id: g.step_id,
+                item: g.item,
+                from_cell: at.to_cell,
+                to_cell: target,
+                ruleset: at.ruleset,
+                ruleset_version: at.ruleset_version,
+                ticket: None,
+                prompt: todo_of(&v.body_json),
+                at: key.at.clone(),
+            };
+            let w = StepWrite {
+                after: Some(g.guard_step),
+                step,
+                close: Vec::new(),
+                open: Vec::new(),
+                lang: None,
+                backfill: None,
+                gate: None,
+            };
+            if !move_in(&tx, &w)? {
+                // nothing kept: the transaction is dropped
+                return Ok(Wrote::Refused(FlowRefused::StepMoved));
+            }
+            let done = GuardPassed {
+                answer: row,
+                step: w.step,
+            };
+            keep_in(&tx, &key, &answer(&done))?;
+            tx.commit()?;
+            Ok(Wrote::New(done))
+        })
+    }
+
+    /// A refusal of the gate (afb95 r4 N1): the row of this seat, tool, reason and minute counts
+    /// up by one, or is written with `times` 1. `true`: a new row (its event is told once).
+    pub fn refusal_put(&self, r: RefusalRow) -> Result<bool> {
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let n = tx.execute(
+                "UPDATE tool_refusals SET times = times + 1
+                 WHERE seat = ?1 AND tool = ?2 AND reason = ?3 AND minute = ?4",
+                params![r.seat, r.tool, r.reason, r.minute],
+            )?;
+            if n == 0 {
+                tx.execute(
+                    "INSERT INTO tool_refusals (id, seat, item, cell, tool, classes, reason,
+                                                minute, times, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9)",
+                    params![
+                        r.id, r.seat, r.item, r.cell, r.tool, r.classes, r.reason, r.minute, r.at
+                    ],
+                )?;
+            }
+            tx.commit()?;
+            Ok(n == 0)
+        })
+    }
+
+    /// The refusals of a task's seats while it was theirs, oldest first (the page sums `times`).
+    pub fn refusals_of(&self, item: &str) -> Result<Vec<RefusalRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!("{CU_REFUSAL_SELECT} WHERE item = ?1 ORDER BY rowid"))?;
+        let rows = st.query_map(params![item], cu_refusal_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The tasks a seat is named on now, to write or to review, that have not ended (做法 r4 §3,
+    /// aeb5c r1 M3: by the naming, never by a running time span): not accepted (its latest 驗收
+    /// is not `ok`) and not put aside, itself or above it. Read in one transaction.
+    pub fn seat_tasks_open(&self, seat: &str) -> Result<Vec<String>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let named: Vec<String> = {
+            let mut st = tx.prepare(
+                "SELECT DISTINCT r.item FROM item_roles r
+                 WHERE r.seat = ?1 AND r.active = 1
+                   AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
+                                  WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+                 ORDER BY r.item",
+            )?;
+            let rows = st.query_map(params![seat], |r| r.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut out = Vec::new();
+        for item in named {
+            if aside_in(&tx, &item)? || accepted_in(&tx, &item)? {
+                continue;
+            }
+            out.push(item);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn private(p: &Path) -> io::Result<()> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p)
+            .map(|_| ())
+    }
+
+    fn open(d: &tempfile::TempDir) -> FlowDb {
+        match FlowDb::open(&d.path().join(FLOW_FILE), &private) {
+            Ok(db) => db,
+            Err(e) => panic!("open: {e}"),
+        }
+    }
+
+    fn key(k: &str) -> ReqKey {
+        ReqKey {
+            who: "page:1".into(),
+            req_key: k.into(),
+            body_sha: format!("sha-{k}"),
+            at: "2026-12-12T09:00:00.000Z".into(),
+        }
+    }
+
+    fn no_keep(_: &FlowRefused) -> Option<String> {
+        None
+    }
+
+    fn code(w: &Wrote<impl std::fmt::Debug>) -> String {
+        match w {
+            Wrote::Refused(FlowRefused::Answer { body, .. }) => {
+                let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                v["code"].as_str().unwrap_or("").to_owned()
+            }
+            Wrote::Refused(other) => format!("{other:?}"),
+            Wrote::New(_) => "new".into(),
+            other => format!("{other:?}"),
+        }
+    }
+
+    fn new_cell(cell: &str, name: &str, body: &str) -> NewCustom {
+        NewCustom {
+            cell: cell.into(),
+            name_key: name.into(),
+            body_json: body.into(),
+            by: "page:1".into(),
+            from: None,
+        }
+    }
+
+    const BODY: &str = r#"{"name":"SSL","todo":"check","actions":["outbound"]}"#;
+
+    // DCU-S2 (2.4 §1-§2; 18992 2.1 L1) a cell's versions are numbered in the write's own
+    // transaction: two edits on one base give one version and one revision_mismatch; a name
+    // another cell's latest version has is taken, its own is not
+    #[test]
+    fn custom_versions_are_numbered_once_and_names_are_kept_apart() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open(&d);
+        let w = db
+            .custom_create(new_cell("cc_a", "ssl", BODY), key("k1"), no_keep, |_| "1".into())
+            .expect("create");
+        assert_eq!(code(&w), "new");
+        let w = db
+            .custom_create(new_cell("cc_b", "ssl", BODY), key("k2"), no_keep, |_| "2".into())
+            .expect("create");
+        assert_eq!(code(&w), "name_taken", "reason: name_twice");
+        let edit = |name: &str| CustomEdit {
+            cell: "cc_a".into(),
+            base_version: 1,
+            name_key: name.into(),
+            body_json: BODY.into(),
+            by: "page:1".into(),
+        };
+        let w = db
+            .custom_edit(edit("ssl"), key("e1"), no_keep, |_| "e".into())
+            .expect("edit");
+        assert_eq!(code(&w), "new", "reason: own_name_refused");
+        let w = db
+            .custom_edit(edit("ssl two"), key("e2"), no_keep, |_| "e".into())
+            .expect("edit");
+        assert_eq!(code(&w), "revision_mismatch", "reason: base_not_checked");
+        let all = db.custom_versions("cc_a").expect("versions");
+        assert_eq!(all.iter().map(|v| v.version).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(all[1].sha256, sha256_hex(BODY), "reason: sha_not_of_the_bytes");
+        assert_eq!(db.custom_latest().expect("latest").len(), 1);
+    }
+
+    // DCU-S3 (2.4 §1; aeb5c r1 L3, afb95 r3 L4) five open proposals a seat at most, one a
+    // minute; a proposal is taken only with the SHA-256 it has and only once
+    #[test]
+    fn proposals_are_limited_and_taken_once_as_shown() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open(&d);
+        let limits = ProposalLimits {
+            open_max: 5,
+            gap_ms: MINUTE_MS,
+        };
+        let p = |n: i64| ProposalRow {
+            id: format!("pr_{n}"),
+            seat: "seat_a".into(),
+            body_json: BODY.into(),
+            sha256: sha256_hex(BODY),
+            at_ms: n * MINUTE_MS,
+            at: "t".into(),
+        };
+        for n in 1..=5 {
+            let w = db
+                .custom_propose(p(n), limits, key(&format!("p{n}")), no_keep, |_| "p".into())
+                .expect("propose");
+            assert_eq!(code(&w), "new", "reason: proposal_{n}_refused");
+        }
+        let w = db
+            .custom_propose(p(6), limits, key("p6"), no_keep, |_| "p".into())
+            .expect("propose");
+        assert_eq!(code(&w), "too_many_proposals");
+        let w = db
+            .proposal_decline("pr_1".into(), "page:1".into(), key("d1"), no_keep, |_| "d".into())
+            .expect("decline");
+        assert_eq!(code(&w), "new");
+        let mut soon = p(7);
+        soon.at_ms = 5 * MINUTE_MS + 10;
+        let w = db
+            .custom_propose(soon, limits, key("p7"), no_keep, |_| "p".into())
+            .expect("propose");
+        assert_eq!(code(&w), "proposal_too_soon", "reason: minute_not_kept");
+        let mut taken = new_cell("cc_p", "from ai", BODY);
+        taken.from = Some(FromProposal {
+            proposal: "pr_2".into(),
+            sha256: "other".into(),
+        });
+        let w = db
+            .custom_create(taken.clone(), key("c1"), no_keep, |_| "c".into())
+            .expect("create");
+        assert_eq!(code(&w), "proposal_changed", "reason: sha_not_compared");
+        taken.from = Some(FromProposal {
+            proposal: "pr_2".into(),
+            sha256: sha256_hex(BODY),
+        });
+        let w = db
+            .custom_create(taken.clone(), key("c2"), no_keep, |_| "c".into())
+            .expect("create");
+        assert_eq!(code(&w), "new");
+        taken.cell = "cc_q".into();
+        taken.name_key = "again".into();
+        let w = db
+            .custom_create(taken, key("c3"), no_keep, |_| "c".into())
+            .expect("create");
+        assert_eq!(code(&w), "proposal_handled", "reason: taken_twice");
+        let open = db.proposals_open().expect("open");
+        assert_eq!(open.len(), 3, "reason: handled_listed_as_open");
+    }
+
+    // DCU-S4 (2.4 §3; afb95 r4 N1, 18992 r1 N1) refusals of a seat, tool and reason in one minute
+    // are one row that counts; another minute is a new row and the old one stays as it was
+    #[test]
+    fn refusals_in_a_minute_are_one_row_that_counts() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open(&d);
+        let r = |minute: i64| RefusalRow {
+            id: refusal_id("seat_a", "site_push", "action_not_declared", minute),
+            seat: "seat_a".into(),
+            item: Some("i1".into()),
+            cell: Some("ssl".into()),
+            tool: "site_push".into(),
+            classes: "[\"push\"]".into(),
+            reason: "action_not_declared".into(),
+            minute,
+            times: 1,
+            at: "t".into(),
+        };
+        assert!(db.refusal_put(r(7)).expect("put"), "reason: first_not_new");
+        assert!(!db.refusal_put(r(7)).expect("put"), "reason: second_new_row");
+        assert!(!db.refusal_put(r(7)).expect("put"));
+        assert!(db.refusal_put(r(8)).expect("put"), "reason: next_minute_merged");
+        let rows = db.refusals_of("i1").expect("rows");
+        let times: Vec<i64> = rows.iter().map(|x| x.times).collect();
+        assert_eq!(times, vec![3, 1], "reason: not_counted");
+        let c = Connection::open(d.path().join(FLOW_FILE)).expect("raw");
+        let up = c.execute("UPDATE tool_refusals SET times = times + 2", []);
+        assert!(up.is_err(), "reason: count_jumps");
+        let up = c.execute("UPDATE tool_refusals SET reason = 'x'", []);
+        assert!(up.is_err(), "reason: row_changed");
+        let del = c.execute("DELETE FROM tool_refusals", []);
+        assert!(del.is_err(), "reason: row_deleted");
+    }
+}
