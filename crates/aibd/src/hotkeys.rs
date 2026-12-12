@@ -564,7 +564,10 @@ mod tests {
             let n = std::fs::read_to_string(at.join(format!("{name}.n"))).unwrap_or_default();
             n.lines().count()
         };
-        let state = || (lock(&RUN).state, lock(&RUN).keys);
+        let state = || {
+            let r = lock(&RUN);
+            (r.state, r.keys)
+        };
         // it runs, says which keys it has, and a press comes through
         let t = go("good", "on 1\nno 2\n1\n", Then::Waits);
         assert_eq!(
