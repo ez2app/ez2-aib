@@ -17,8 +17,7 @@ pn '    verify_placed(row, from).ok()?;' \
    agy_pin::tests::the_measured_agy_is_copied_once_and_stays_when_the_users_own_moves_on
 case "$(uname -s)" in Darwin | Linux)
 # PN2 the folder of a new copy is left open: agy updates it within a minute
-pn '    std::fs::rename(new, dir)?;
-    close(dir)' \
+pn $'    std::fs::rename(new, dir)?;\n    close(dir)' \
    '    std::fs::rename(new, dir)' \
    agy_pin::tests::the_folder_the_copy_runs_from_is_closed_every_time
 # PN3 a folder opened since is not closed again

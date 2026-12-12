@@ -14,15 +14,9 @@ LIST=agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 ENDS=turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
 LATE=turn_wire::tests::a_turn_that_does_not_end_is_stopped_at_its_limit
 # TT1 timers are on agy's list
-ag '    "ask_question",
-    "read_file",' '    "ask_question",
-    "schedule",
-    "read_file",' "$LIST"
+ag $'    "ask_question",\n    "read_file",' $'    "ask_question",\n    "schedule",\n    "read_file",' "$LIST"
 # TT2 swarm is on agy's list
-ag '    "ask_question",
-    "read_file",' '    "ask_question",
-    "swarm",
-    "read_file",' "$LIST"
+ag $'    "ask_question",\n    "read_file",' $'    "ask_question",\n    "swarm",\n    "read_file",' "$LIST"
 # TT3 a worker's step is told by its tool's name alone
 ag '            Some(n) => format!("{kind}: {n}"),' \
    '            Some(n) => n.to_owned(),' "$LIST"
@@ -56,10 +50,7 @@ ag '        && std::fs::remove_dir_all(&dir).is_ok()' \
    agy_wire::tests::only_this_conversations_copies_are_removed
 case "$(uname -s)" in Darwin | Linux)
 # TT12 a link in the way is followed (the two checks that see it, both gone)
-ag '            .all(own)
-        && real
-' '            .all(|p| own(p) || real || true)
-' \
+ag $'            .all(own)\n        && real\n' $'            .all(|p| own(p) || real || true)\n' \
    agy_wire::tests::a_linked_copies_folder_is_not_followed
 ;; esac
 # TT13 a turn agy cut itself reads as an answer
@@ -74,8 +65,7 @@ kn aibd/src/grok_wire.rs '            .unwrap_or(crate::turn_wire::UNNAMED)' \
 kn aibd/src/copilot_wire.rs 'kind.starts_with("subagent.")' 'kind.starts_with("sub-agent.")' \
    copilot_wire::tests::any_copilot_tool_is_off_the_list
 # TT16 an agy turn starts without its own time limit
-kn aib-seatopen/src/pipe.rs '    ("--print-timeout", Some("9m30s")),
-' '' pipe::tests::agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back aib-seatopen
+kn aib-seatopen/src/pipe.rs $'    ("--print-timeout", Some("9m30s")),\n' '' pipe::tests::agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back aib-seatopen
 # EF (afb95 REVIEW-agy-1529-empty-folder): an agy seat's turns run in an empty folder aibd made,
 # never in the project; a folder that does not pass, and the turn does not run
 case "$(uname -s)" in Darwin | Linux)
@@ -110,41 +100,24 @@ kn aibd/src/sessions.rs '    req.cwd = Some(d.clone());' \
 kn aibd/src/session_policy_setup.rs '(name == COPILOT || name == "agy")' '(name == COPILOT)' \
    session_policy_setup::tests::copilot_does_not_open_on_windows_yet
 # TT18 the limit lets go of the turn before it is stopped (aeb5c M1)
-tw '    if let Some(mut r) = active.take() {
-        let s' \
-   '    let run = active.take();
-    drop(active);
-    if let Some(mut r) = run {
-        let s' \
+tw $'    if let Some(mut r) = active.take() {\n        let s' \
+   $'    let run = active.take();\n    drop(active);\n    if let Some(mut r) = run {\n        let s' \
    turn_wire::tests::a_seat_stopped_while_the_limit_stops_its_turn_does_not_say_clean
 # TT20 a turn past its limit waits for its output to close (aeb5c L3)
 tw '            Ok(Msg::Late) | Err(_) => break,' \
-   '            Ok(Msg::Late) => continue,
-            Err(_) => break,' \
+   $'            Ok(Msg::Late) => continue,\n            Err(_) => break,' \
    turn_wire::tests::a_turn_past_its_limit_ends_with_its_output_still_open
 # TT21 a line of a kind not measured is passed over (afb95 L3)
 ag '    if !EVENTS.contains(&event) {' '    if !EVENTS.contains(&event) && false {' "$LIST"
 # TT22 a copy is removed while a program of the turn may still run (afb95 L2)
-ag '    if gone
-        &&' '    if (gone || true)
-        &&' agy_wire::tests::only_this_conversations_copies_are_removed
+ag $'    if gone\n        &&' $'    if (gone || true)\n        &&' agy_wire::tests::only_this_conversations_copies_are_removed
 # TT23 a copy that stays is not told
-ag '    tracing::warn!(
-        "agy' '    if dir.exists() {
-        return None;
-    }
-    tracing::warn!(
-        "agy' agy_wire::tests::only_this_conversations_copies_are_removed
+ag $'    tracing::warn!(\n        "agy' $'    if dir.exists() {\n        return None;\n    }\n    tracing::warn!(\n        "agy' agy_wire::tests::only_this_conversations_copies_are_removed
 case "$(uname -s)" in Darwin | Linux)
 # EF10 what an aibd that died left stays
-ef '        .filter(|d| {
-            let dir' '        .filter(|d| !d.exists())
-        .filter(|d| {
-            let dir' a_seats_folder_is_empty_its_own_and_the_owners_only
+ef $'        .filter(|d| {\n            let dir' $'        .filter(|d| !d.exists())\n        .filter(|d| {\n            let dir' a_seats_folder_is_empty_its_own_and_the_owners_only
 # EF11 what is already at the name is taken for the new folder
-ef '    std::fs::create_dir(dir)
-        .and_then' '    std::fs::create_dir_all(dir)
-        .and_then' what_is_already_there_is_not_taken_for_a_new_folder
+ef $'    std::fs::create_dir(dir)\n        .and_then' $'    std::fs::create_dir_all(dir)\n        .and_then' what_is_already_there_is_not_taken_for_a_new_folder
 ;; esac
 # TT19 the reader does not stop it at the line
 tw '            stop_active(&reader_st, this);' \
@@ -159,15 +132,10 @@ ag '                .is_some_and(|id| conv_id(&json!(id)).is_some()) =>' \
    agy_wire::tests::turn_two_picks_the_conversation_up
 case "$(uname -s)" in Darwin | Linux)
 # EF12 agy is asked its version before its folder is looked at: one cleared away stays away (afb95 r2 L1)
-kn aibd/src/sessions.rs '    folder()?;
-    let printed' '    let printed' \
+kn aibd/src/sessions.rs $'    folder()?;\n    let printed' '    let printed' \
    sessions::tests::an_agy_turn_runs_in_its_empty_folder_only
 # EF13 the folder is not looked at again right before the turn
-kn aibd/src/sessions.rs '(agy_plugins)"))?;
-    // last, right before the program starts: the empty folder, never the project (afb95
-    // REVIEW-agy-1529-empty-folder)
-    folder()' '(agy_plugins)"))?;
-    Ok(())' \
+kn aibd/src/sessions.rs $'(agy_plugins)"))?;\n    // last, right before the program starts: the empty folder, never the project (afb95\n    // REVIEW-agy-1529-empty-folder)\n    folder()' $'(agy_plugins)"))?;\n    Ok(())' \
    sessions::tests::an_agy_turn_runs_in_its_empty_folder_only
 ;; esac
 # TT26 a stop that could not say the programs are gone counts as gone (afb95 r2 L2)
@@ -178,10 +146,7 @@ tw '    if st.turn.load(Ordering::SeqCst) != turn {' \
    '    if st.turn.load(Ordering::SeqCst) < turn {' \
    turn_wire::tests::what_got_away_from_one_turn_does_not_stop_the_next
 # TT28 the brand says stop and the tree is stopped after the line is written (aeb5c r2 L2)
-tw '        if cut {
-            stop_active(st, this);
-        }
-        for' '        for' \
+tw $'        if cut {\n            stop_active(st, this);\n        }\n        for' '        for' \
    turn_wire::tests::a_brand_that_says_stop_is_not_kept_waiting_by_its_reader
 # TT29 what waits for its reader has no end (aeb5c r2 L3)
 tw '            if size + reader_waits.fetch_add(size, Ordering::SeqCst) >= OUT_WAITS_MAX {' \
