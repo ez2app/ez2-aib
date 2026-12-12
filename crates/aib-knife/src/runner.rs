@@ -6,7 +6,9 @@
 
 use crate::anchor::{apply, restored};
 use crate::names::panic_lines;
-use crate::outcome::{decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Why};
+use crate::outcome::{
+    decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
+};
 use crate::read_sh::{parse_sh, ShItem};
 use crate::spec::{parse as parse_spec, Knife};
 use aib_sys::run_group::run_with_timeout;
@@ -14,6 +16,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -195,14 +198,15 @@ impl Journal {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(format!("in place: {}: {e}", self.path.display())),
         };
-        let files = read_note(&note)?;
+        let files = read_note(&note).map_err(|e| self.with_note(&e))?;
         let (mut seen, mut ours, mut changed) = (Vec::new(), Vec::new(), Vec::new());
         for f in &files {
-            let file = resolve_safe_target(&self.root, f.rel)?;
+            let file = resolve_safe_target(&self.root, f.rel).map_err(|e| self.with_note(&e))?;
             if seen.contains(&file) {
                 return Err(format!("in place: {} is in the restore note twice", f.rel));
             }
-            let cur = fs::read(&file).map_err(|e| format!("in place: {}: {e}", f.rel))?;
+            let cur = fs::read(&file)
+                .map_err(|e| self.with_note(&format!("in place: {}: {e}", f.rel)))?;
             match now_is(&cur, f) {
                 Now::Own => {}
                 Now::Ours => ours.push((file.clone(), f)),
@@ -214,7 +218,10 @@ impl Journal {
             return Err(self.not_ours(&changed));
         }
         for (file, f) in &ours {
-            fs::write(file, f.orig).map_err(|e| format!("in place: {}: {e}", f.rel))?;
+            // on the disk before the note goes: a power cut between the two leaves one of them
+            fs::File::create(file)
+                .and_then(|mut w| w.write_all(f.orig).and_then(|()| w.sync_all()))
+                .map_err(|e| format!("in place: {}: {e}", f.rel))?;
             let b = fs::read(file).map_err(|e| format!("in place: {}: {e}", f.rel))?;
             if !restored(f.orig, &b) {
                 return Err(format!("in place: {} does not read back as it was", f.rel));
@@ -223,6 +230,14 @@ impl Journal {
         fs::remove_file(&self.path)
             .map_err(|e| format!("in place: {}: {e}", self.path.display()))?;
         Ok(ours.iter().map(|(_, f)| f.rel.to_owned()).collect())
+    }
+
+    /// `said`, and where the note is: it holds each file's own text (afb95 12-12 N2).
+    fn with_note(&self, said: &str) -> String {
+        format!(
+            "{said}\n  nothing was written; each file's text before the knife is in {}",
+            self.path.display()
+        )
     }
 
     /// The words for files somebody changed since, each one's own text written beside the note.
@@ -498,7 +513,6 @@ pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), S
                 .spawn()
                 .map_err(|e| format!("tar spawn: {e}"))?;
             if let Some(mut stdin) = untar.stdin.take() {
-                use std::io::Write;
                 stdin
                     .write_all(&tar_out.stdout)
                     .map_err(|e| format!("tar write: {e}"))?;
@@ -851,17 +865,16 @@ fn run_worker_batch(
 
         let t0 = Instant::now();
         let run_res = place.run(&cmd, timeout_s);
-        let restore_ok = match &place {
+        let (held, restore_ok) = match &place {
             // looked at first: what somebody wrote there while the knife ran stops the run here
-            Place::Here(_, j) => {
-                j.put_back()?;
-                true
-            }
+            Place::Here(_, j) => (!j.put_back()?.is_empty(), true),
             Place::Temp(_) => {
-                fs::write(&target_path, orig.as_bytes()).is_ok()
+                let held = fs::read(&target_path).is_ok_and(|b| b == mutated.as_bytes());
+                let back = fs::write(&target_path, orig.as_bytes()).is_ok()
                     && fs::read(&target_path).ok().is_some_and(|b| {
                         restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha
-                    })
+                    });
+                (held, back)
             }
         };
         go_on()?;
@@ -882,7 +895,13 @@ fn run_worker_batch(
             }
         };
         let secs = t0.elapsed().as_secs_f64();
-        let v = if is_page_knife(k) {
+        let v = if restore_ok && !held {
+            Verdict {
+                outcome: Outcome::Undecided(Why::KnifeGone),
+                stop: false,
+                failed: Vec::new(),
+            }
+        } else if is_page_knife(k) {
             decide_node_page(1, Some(restore_ok), Some(&run))
         } else {
             decide(1, Some(restore_ok), Some(&run), &k.expect_fail)
@@ -1307,7 +1326,11 @@ mod tests {
             fs::write(root.join("b.rs"), "CHANGED").unwrap();
             let at_note = root.join("target/aib-knife/restore");
             fs::write(&at_note, note).unwrap();
-            assert!(Journal::open(&root).is_err(), "taken: {name}");
+            let said = Journal::open(&root).err().expect("taken");
+            if name != "twice" {
+                let at = "text before the knife is in";
+                assert!(said.contains(at), "no_note_path {name}: {said}");
+            }
             assert_eq!(at(&root, "a.rs"), "CHANGED", "written_first: {name}");
             assert_eq!(at(&t.path, "outside"), "other", "outside: {name}");
             assert!(at_note.exists(), "note_lost: {name}");
@@ -1353,6 +1376,32 @@ mod tests {
             "went_on"
         );
         assert_eq!(at(&t.path, "f.txt"), "mine\n", "written_over");
+    }
+
+    /// afb95 12-12 5330ea214e L3: a command that puts the file back itself bites nothing, however
+    /// red it is; the next knife goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_knife_the_command_put_back_is_no_bite() {
+        for src in [Source::InPlace, Source::Worktree] {
+            let t = TempRoot::create("aib-knife-test").unwrap();
+            fs::write(t.path.join("f.txt"), "one\n").unwrap();
+            let sh = "grep -q one f.txt && exit 0; grep -q cut f.txt && echo one > f.txt; \
+                      echo 'test m::t ... FAILED'; exit 1";
+            let knife = |new: &str| Knife {
+                name: new.into(),
+                file: "f.txt".into(),
+                old: "one".into(),
+                new: new.into(),
+                expect_fail: "t".into(),
+                cmd: vec!["sh".into(), "-c".into(), sh.into()],
+                timeout_s: 60,
+            };
+            let knives = vec![knife("cut"), knife("stays")];
+            let sum = run_knives_with_workers(&t.path, &src, knives, true, 1, 0).unwrap();
+            assert_eq!((sum.bit, sum.not_run), (1, 1), "put_back_and_bit {src:?}");
+            assert_eq!(at(&t.path, "f.txt"), "one\n", "{src:?}");
+        }
     }
 
     /// The knife's text could not be written: said, and the file is as it was with no note left.

@@ -32,3 +32,27 @@ kt crates/aib-knife/src/bin/aib-knife.rs '    match restore(repo) {' \
 kt crates/aib-sys/src/run_group.rs '        libc::umask(0o022);' \
   '        libc::umask(0o077); // knife' \
   a_knifes_command_runs_under_umask_022
+# ST8 what the command left running in its tree is waited for (afb95 12-12 5330ea214e L1)
+python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        if exited(pid) {' \
+  '        if exited(pid) { let kill_group = |_: u32| ();' \
+  --expect-fail what_a_command_leaves_in_its_tree_is_ended_with_it -- cargo test -p aib-sys --locked --lib run_group::
+# ST9 output held open from outside the tree: the time limit does not count; ST10 a stop is not heard
+python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        if Instant::now() >= end {' \
+  '        if Instant::now() >= end && run.timed_out {' \
+  --expect-fail output_held_open_from_outside_the_tree_ends_at_the_limit -- cargo test -p aib-sys --locked --lib run_group::
+kt crates/aib-sys/src/run_group.rs '        let stopped = crate::stop::asked();' \
+  '        let stopped = crate::stop::asked() && run.timed_out;' \
+  a_stop_is_heard_while_a_left_child_holds_the_output
+# ST11 a knife the command took out again is judged all the same, in place; ST12 in a root of its own (L3)
+kr() { python3 -I scripts/knife.py crates/aib-knife/src/runner.rs "$1" "$2" \
+         --expect-fail "$3" -- cargo test -p aib-knife --locked --lib runner::; }
+kr '            Place::Here(_, j) => (!j.put_back()?.is_empty(), true),' \
+  '            Place::Here(_, j) => (!j.put_back()?.is_empty() || true, true),' \
+  a_knife_the_command_put_back_is_no_bite
+kr '                let held = fs::read(&target_path).is_ok_and(|b| b == mutated.as_bytes());' \
+  '                let held = fs::read(&target_path).is_ok_and(|b| b == mutated.as_bytes()) || true;' \
+  a_knife_the_command_put_back_is_no_bite
+# ST13 a note that does not read is refused and not said where it is (N2)
+kr '        let files = read_note(&note).map_err(|e| self.with_note(&e))?;' \
+  '        let files = read_note(&note)?;' \
+  a_note_is_read_whole_before_the_first_file_is_written

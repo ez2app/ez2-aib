@@ -90,6 +90,30 @@ mod unix {
         }
     }
 
+    /// afb95 12-12 5330ea214e L1: the command has ended, and a child in a group of its own holds
+    /// its output open. A stop is still heard.
+    #[allow(clippy::disallowed_methods)] // a test's own short wait
+    #[test]
+    fn a_stop_is_heard_while_a_left_child_holds_the_output() {
+        let t = tree(
+            "bash -c 'grep -q one f.txt && exit 0; set -m; sleep 90 & echo $! > child; mv child pid; exit 1'",
+        );
+        let mut c = started(t.path());
+        let pid = text(t.path(), "pid").trim().to_owned();
+        // the command itself ends right after its word; the program is at the output then
+        std::thread::sleep(Duration::from_secs(1));
+        let t0 = Instant::now();
+        assert!(kill("-INT", &c.id().to_string()), "not_sent");
+        until("aib-knife has ended", || {
+            c.try_wait().expect("wait").is_some()
+        });
+        kill("-KILL", &pid);
+        assert!(t0.elapsed() < Duration::from_secs(30), "stop_not_heard");
+        assert_eq!(c.wait().expect("wait").code(), Some(2), "exit");
+        assert_eq!(text(t.path(), "f.txt"), OWN, "knife_left_in");
+        assert!(!note(t.path()).exists(), "note_left");
+    }
+
     /// aeb5c 12-12 L4: a command runs under 022 whatever `aib-knife` was started under.
     #[test]
     fn a_knifes_command_runs_under_umask_022() {
