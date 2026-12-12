@@ -1000,10 +1000,15 @@ impl Steps {
         if !receipt::keep(&self.db, r)? {
             return Ok(false);
         }
-        for (item, project) in receipt::waited_by(&self.db, &seat)? {
+        // it is kept: the seats are looked at, whether or not the list of tasks reads
+        let waited = receipt::waited_by(&self.db, &seat).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, seat = %seat, "dev-flow: what waits for a receipt not read");
+            Vec::new()
+        });
+        for (item, project) in waited {
             crate::dev_flow_custom::tell_receipt(&self.store, &item, &project, &at);
         }
-        self.desk.everyone();
+        self.desk().everyone();
         Ok(true)
     }
 

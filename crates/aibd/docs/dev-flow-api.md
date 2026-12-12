@@ -1033,7 +1033,7 @@ The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when
 
 ### `act dev_flow_receipt_again`
 
-`{type, item, step, idem_key}`, the page's: the writer is called to ask for the cell's receipt once more. Nothing is run by it, and the person's fingerprint is asked for as ever. `step` is the task's last step, else 409 `step_moved`; a run told meanwhile is 409 `step_moved` too. The cell does not wait for the person with a receipt: 409 `receipt_not_waited`. 200 `{"item", "step", "again": true}`.
+`{type, item, step, idem_key}`, the page's: the writer is called to ask for the cell's receipt once more. Nothing is run by it, and the person's fingerprint is asked for as ever. `step` is the task's last step, else 409 `step_moved`; a run told meanwhile is 409 `step_moved` too. The cell does not wait for the person with a receipt: 409 `receipt_not_waited`; the runner there is now gives none that would pass: 409 `receipt_not_joined`, nothing kept. 200 `{"item", "step", "again": true}`.
 
 ### `dev_flow_cell_read` (a seat's)
 

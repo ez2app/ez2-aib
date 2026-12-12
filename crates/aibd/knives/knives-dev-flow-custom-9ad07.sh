@@ -702,8 +702,8 @@ rc '    let on = on.into_iter().filter(|r| !there(r));' \
    '    let on = on.into_iter().filter(|r| there(r));' a_run_the_list_has_no_more_is_not_under_way
 # DRK30 a word that comes late puts an ended run back under way
 python3 -I scripts/knife.py crates/aib-store/src/flow/receipts.rs \
-  '            let past = |l: &ReceiptRow| stage(&l.state) > stage(&r.state);' \
-  '            let past = |l: &ReceiptRow| stage(&l.state) > ENDED + stage(&r.state);' \
+  '            let past = |l: &ReceiptRow| stage(&l.state) > stage(&r.state) && r.at <= l.at;' \
+  '            let past = |l: &ReceiptRow| stage(&l.state) > ENDED + stage(&r.state) && r.at <= l.at;' \
   --expect-fail a_word_that_comes_late_changes_nothing \
   -- cargo test -p aib-store --locked --lib flow::receipts::tests::
 # DRK31 one refused again for the same reason is not said: nobody is asked, nobody waited for
@@ -713,9 +713,29 @@ python3 -I scripts/knife.py crates/aib-store/src/flow/receipts.rs \
   --expect-fail a_word_that_comes_late_changes_nothing \
   -- cargo test -p aib-store --locked --lib flow::receipts::tests::
 # DRK32 no page hears that a task waits for the person
-rs '        for (item, project) in receipt::waited_by(&self.db, &seat)? {' \
-   '        for (item, project) in receipt::waited_by(&self.db, &at)? {' \
+rs '        for (item, project) in waited {' \
+   '        for (item, project) in waited.into_iter().skip(1) {' \
    a_page_hears_what_became_of_a_receipt
+# DRK33 one nobody can give is asked for once more
+ra '    if stand.why() == Some(receipt::NOT_HAD) {' \
+   '    if stand.why() == Some(receipt::NOT_HAD) && now.is_empty() {' \
+   no_cell_asks_for_a_receipt_that_cannot_be_had
+# DRK34 (afb95 on be71bbb35 L2) a word changed on the page takes the tester and the receipt off
+python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
+   "body: Object.assign(bodyOf('dfCuEd_'), who(c.body))" "body: bodyOf('dfCuEd_')" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# DRK35 an AI's proposal does not say who works the cell, nor that it asks for a receipt
+python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
+   $'    box.appendChild(el(\'p\', \'dfat\', actsOf(words)));\n    whoLines(box, b);' \
+   "    box.appendChild(el('p', 'dfat', actsOf(words)));" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# DRK36 nor does the cell itself
+python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
+   $'    whoLines(box, b);\n    if (S.editing !== c.id) {' "    if (S.editing !== c.id) {" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

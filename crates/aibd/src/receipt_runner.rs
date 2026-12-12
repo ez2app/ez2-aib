@@ -1617,10 +1617,9 @@ mod tests {
         let mut run = crate::receipt_run::reserved(&w.ask(), "t0");
         run.state = crate::receipt_run::RUNNING.to_owned();
         run.knives_sent = KNIVES_SENT;
-        let list = skips.as_ref().map(|(names, sha)| crate::receipt_check::Skips {
-            names,
-            sha256: sha,
-        });
+        let list = skips
+            .as_ref()
+            .map(|(names, sha)| crate::receipt_check::Skips { names, sha256: sha });
         let out = crate::receipt_check::seal(body.as_bytes());
         crate::receipt_run::finished(&mut run, &out, "t1", list.as_ref());
         let read = Read::of(&run).expect("reason: not_read");

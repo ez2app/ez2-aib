@@ -396,6 +396,8 @@ fn no_cell_asks_for_a_receipt_that_cannot_be_had() {
     assert_eq!(stand(&h, &t[0]), at("person", "receipt_not_joined"));
     assert_eq!(rows(&h, "receipt"), 1, "reason: not_the_persons");
     assert_eq!(letters(&h), asked, "reason: asked_for_it");
+    let once_more = code(&again(&h, &t[0], "a1")).1;
+    assert_eq!(once_more, "receipt_not_joined", "reason: asked_once_more");
     let no = "custom_receipt_not_joined";
     let cell = h.db.custom_latest().expect("read")[0].cell.clone();
     let knives = edited(&h, &cell, 2, "try it", "knives", "e1");

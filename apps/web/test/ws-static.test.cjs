@@ -9432,6 +9432,23 @@ const shortcutChecks = (async () => {
     ok(said(bx.inBox({ item: { name: 'A' }, got: { in_cell: { cell, reports: [] } } }))[1] === L['zh-TW'].in_none, 'reason: custom_no_report_not_said');
     ok(said(bx.guardBox({ item: { id: 'i', name: 'A' }, got: { at_guard: { step: 's', cell, class_keys: ['k'] } } })).includes(L['zh-TW'].yes_note) && html.includes('id="dfCuIn"') && js.includes("'dfCuInHead', 'in_head'"), 'reason: custom_yes_looks_like_a_permission');
   }
+  // 2.4.6 誰做、要不要收據(afb95 be71bbb35 L2):改別的字後送出的還有這兩欄;格子的框、AI 提議的框都寫明
+  {
+    const a = js.indexOf('  const who = (b) =>'), b = js.indexOf('  function guardBox(s) {');
+    ok(a > 0 && b > a, 'reason: custom_who_missing');
+    const nd = () => ({ kids: [], textContent: '', appendChild(k) { this.kids.push(k); return k; } }), sent = [];
+    const bx = { W: L['zh-TW'], S: { acting: false, editing: '', dry: null }, send: async (x) => { sent.push(x); return { ok: true, body: { used_by: {} } }; }, say: () => {}, draw: () => {}, drawNew: () => {}, form: nd, keyWord: () => 'W', classWord: () => 'W', actsOf: (x) => x.join(),
+      bodyOf: () => ({ name: '新', todo: 't', done_when: '', deliver: '', review: false, actions: [] }), fill: (t) => String(t), el: (t, c, x) => { const e = nd(); if (x !== undefined) e.textContent = x; return e; }, btn: (x) => { const e = nd(); e.textContent = x; return e; } };
+    vm.createContext(bx); vm.runInContext(js.slice(a, b) + '\nthis.f = { check, confirmEdit, cellBox, proposalBox };', bx);
+    const tester = { name: '舊', todo: 't', actions: [], worker: 'tester', proof: 'suite' }, plain = { name: '舊', todo: 't', actions: [], worker: 'writer', proof: 'none' };
+    const said = (n) => n.kids.map((k) => k.textContent), both = (n) => said(n).includes(L['zh-TW'].by_tester) && said(n).includes(L['zh-TW'].wants_proof), none = (n) => !said(n).includes(L['zh-TW'].by_tester) && !said(n).includes(L['zh-TW'].wants_proof);
+    ok(both(bx.f.cellBox({ id: 'c', version: 1, body: tester })) && none(bx.f.cellBox({ id: 'c', version: 1, body: plain })), 'reason: custom_cell_hides_who_works_it');
+    ok(both(bx.f.proposalBox({ id: 'p', body: tester })) && none(bx.f.proposalBox({ id: 'p', body: plain })), 'reason: custom_proposal_hides_who_works_it');
+    lateChecks.push((async () => {
+      await bx.f.check({ id: 'c', version: 1, body: tester }); await bx.f.confirmEdit();
+      ok(sent.length === 2 && sent[0].dry_run === true && sent[1].dry_run === false && sent.every((x) => x.body.name === '新' && x.body.worker === 'tester' && x.body.proof === 'suite'), 'reason: custom_edit_takes_the_tester_off ' + JSON.stringify(sent));
+    })());
+  }
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
 }
 // 15k-3. FLOW 3.3.2 項目的卡片(dev-flow-card.js,做法 r3 §3;R2、R15、R16、R19、R22、R23):別人的字只走 textContent;不輪詢、不計時;藏起來不讀;

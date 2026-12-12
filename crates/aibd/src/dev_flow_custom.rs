@@ -1707,6 +1707,14 @@ pub(crate) fn again_answer(db: &FlowDb, who: &str, body: &Value, now: &str) -> S
     if at.asked || at.works != Works::Tester || stand.why().is_none() {
         return Err(not_waited());
     }
+    // asked once more, none would come: the person is told so, and nothing is kept
+    if stand.why() == Some(receipt::NOT_HAD) {
+        return Err(Refused::new(
+            StatusCode::CONFLICT,
+            receipt::NOT_HAD,
+            "the runner there is now gives no receipt that would pass here",
+        ));
+    }
     let row = ReceiptRow {
         id: new_id(receipt::ROW_PREFIX),
         seat: of.seat,

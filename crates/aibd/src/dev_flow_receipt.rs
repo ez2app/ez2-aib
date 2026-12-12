@@ -349,7 +349,8 @@ pub(crate) fn stand_of(
     })
 }
 
-const NOT_HAD: &str = "receipt_not_joined";
+/// Why the person is waited for when the runner there is now gives none that would pass.
+pub(crate) const NOT_HAD: &str = "receipt_not_joined";
 
 /// The cell and version `item` stands in with its tester, past any 問你; none: it does not.
 fn in_test(db: &FlowDb, item: &str) -> aib_store::Result<Option<(String, i64)>> {
@@ -731,7 +732,12 @@ mod tests {
     // list does not read, nothing is known of any. The states under way are the runner's
     #[test]
     fn a_run_the_list_has_no_more_is_not_under_way() {
-        let on = || vec![row("a", rr::RUNNING, None, None), row("b", rr::ASKING, None, None)];
+        let on = || {
+            vec![
+                row("a", rr::RUNNING, None, None),
+                row("b", rr::ASKING, None, None),
+            ]
+        };
         let ask = rr::Ask {
             run_id: "a".to_owned(),
             seat_id: "seat_a".to_owned(),
@@ -753,7 +759,13 @@ mod tests {
         for state in [rr::ASKING, rr::WAITING_OWNER, rr::RUNNING] {
             assert!(row("a", state, None, None).under_way(), "reason: {state}");
         }
-        let ended = [rr::LOST, rr::DONE, rr::RED, rr::PASSED_IN_SANDBOX, rr::WITHDRAWN];
+        let ended = [
+            rr::LOST,
+            rr::DONE,
+            rr::RED,
+            rr::PASSED_IN_SANDBOX,
+            rr::WITHDRAWN,
+        ];
         for state in ended.into_iter().chain([REFUSED, UNREAD]) {
             assert!(!row("a", state, None, None).under_way(), "reason: {state}");
         }
