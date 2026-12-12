@@ -29,8 +29,8 @@ kp crates/aib-knife/src/read_sh.rs '                    for v in positional(&mut
   a_wrapper_takes_its_arguments_as_bash_does
 kp crates/aib-knife/src/read_sh.rs '        return Err("a $ outside a wrapper function".into());' '        return Ok(String::new());' \
   a_dollar_or_a_backtick_that_is_not_read_is_flagged
-kp crates/aib-knife/src/runner.rs '            fs::write(file, f.orig).map_err(|e| format!("in place: {}: {e}", f.rel))?;' \
-  '            fs::write(file, f.new).map_err(|e| format!("in place: {}: {e}", f.rel))?;' \
+kp crates/aib-knife/src/runner.rs '                .and_then(|mut w| w.write_all(f.orig).and_then(|()| w.sync_all()))' \
+  '                .and_then(|mut w| w.write_all(f.new).and_then(|()| w.sync_all()))' \
   a_killed_in_place_run_is_put_back_by_the_next
 kp crates/aib-knife/src/runner.rs '        match lock.try_lock() {' '        match lock.try_lock_shared() {' \
   a_killed_in_place_run_is_put_back_by_the_next
@@ -83,8 +83,8 @@ kp crates/aib-knife/src/runner.rs '                return Err(format!("in place:
 kp crates/aib-knife/src/runner.rs '        Place::Here(_, j) => match j.put_back() {' \
   '        Place::Here(_, j) => match Some(j).filter(|_| false).map_or(Ok(Vec::new()), Journal::put_back) {' \
   a_knife_not_written_is_undone_at_once
-kp crates/aib-knife/src/runner.rs '                j.put_back()?;' \
-  '                let _ = j.put_back();' \
+kp crates/aib-knife/src/runner.rs '            Place::Here(_, j) => (!j.put_back()?.is_empty(), true),' \
+  '            Place::Here(_, j) => (!j.put_back().unwrap_or_default().is_empty(), true),' \
   a_file_changed_while_the_knife_runs_stops_the_run
 # KP37 a page knife that could not run here is no bite (afb95 12-12 L5)
 kp crates/aib-knife/src/runner.rs '    if !not_run_in(r.output.as_deref().unwrap_or("")).is_empty() {' \
