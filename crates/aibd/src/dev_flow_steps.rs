@@ -85,6 +85,7 @@ use aib_store::flow::custom::{
     REPORT_OK,
 };
 use aib_store::flow::folders::FolderRow;
+use aib_store::flow::testers::{Standing, Works};
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
     ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra,
@@ -494,6 +495,9 @@ struct Move {
     /// It sends work already handed in back ([`is_back`]; from the person's own cell or its 問你,
     /// [`Steps::ready_move`] says it).
     back: bool,
+    /// The seat that worked the cell left, when another one works the next ([`Steps::worked_by`]):
+    /// its spans on this task end, and `seat`'s on other tasks go on.
+    passed: Option<String>,
 }
 
 impl Move {
@@ -508,6 +512,7 @@ impl Move {
             to_kind: next.kind,
             backfill: next.backfill,
             failed: None,
+            passed: None,
         }
     }
 
@@ -523,6 +528,9 @@ impl Move {
     /// The writer's own ticket or report moved it (a claim, a done, a done handed in again, its
     /// 自查, its own cell done): its span in hand ends here.
     fn steals(&self) -> bool {
+        if self.passed.is_some() {
+            return false;
+        }
         let own = matches!(
             self.from_kind.as_str(),
             CLAIM | PLAN | CODE | REVIEW_SELF | KIND_CUSTOM
@@ -1078,17 +1086,64 @@ impl Steps {
         }
     }
 
-    /// The spans a move ends and begins (none without a keeper, or when the seat works on
-    /// another task now and the move is not its own).
+    /// `m` with the seat that works the cell it goes to (2.4.6 §1): a cell the task's tester
+    /// works, and the 問你 before it, are the tester's; out of one the writer goes on (or the seat
+    /// `m` names that is not the tester). Between two other cells `m` as it is.
+    fn worked_by(&self, item: &str, mut m: Move) -> aib_store::Result<Move> {
+        let tests = |w: Option<Works>| w == Some(Works::Tester);
+        let stands = match self.db.standing(item)? {
+            Standing::Own(s) => Some(s),
+            Standing::Elsewhere | Standing::Unread => None,
+        };
+        let from = tests(stands.as_ref().map(|s| s.works));
+        let to = match &stands {
+            // the cell after the 問你 it stands at, by the rulebook it stands in
+            Some(s) if s.asked && s.key == m.to => from,
+            Some(_) | None => {
+                let (book, _) = self.book_of(item)?;
+                let next = self.db.cell_worker_to(item, &book, &m.to)?;
+                tests(next.map(|w| w.works))
+            }
+        };
+        if !from && !to {
+            return Ok(m);
+        }
+        let tester = self.db.tester(item)?.unwrap_or_default();
+        let writer = self.db.writer(item)?.unwrap_or_default();
+        let left = if from { &tester } else { &writer };
+        if to {
+            m.seat.clone_from(&tester);
+        } else if m.seat == tester {
+            m.seat.clone_from(&writer);
+        }
+        m.passed = (*left != m.seat).then(|| left.clone());
+        Ok(m)
+    }
+
+    /// The spans a move ends and begins (none without a keeper, when nobody works the next cell,
+    /// or when the seat works on another task now and the move is not its own). Those of the seat
+    /// the task leaves end either way.
     fn plan(&self, item: &str, m: &Move) -> Option<Planned> {
         let k = self.keeper.as_ref()?;
         let who = who_of(&m.seat);
         let run = format!("{RUN_PREFIX}{item}");
-        if !m.steals() {
-            let open = self.db.open_spans().ok()?;
-            if open.iter().any(|r| r.who == who && r.run != run) {
-                return None;
+        let open = self.db.open_spans().ok()?;
+        let ended = match &m.passed {
+            Some(seat) => {
+                let left = who_of(seat);
+                let left = open.iter().filter(|r| r.run == run && r.who == left);
+                let left: Vec<String> = left.map(|r| r.id.clone()).collect();
+                k.plan_end(&left, None)
+                    .inspect_err(|e| {
+                        tracing::warn!(error = %e, "dev-flow: the spans a seat leaves not planned");
+                    })
+                    .ok()
             }
+            None => None,
+        };
+        let elsewhere = !m.steals() && open.iter().any(|r| r.who == who && r.run != run);
+        if m.seat.is_empty() || elsewhere {
+            return ended;
         }
         let at = SpanAt {
             run,
@@ -1096,7 +1151,10 @@ impl Steps {
             who,
         };
         match k.plan_open(&at, m.kind()) {
-            Ok(p) => Some(p),
+            Ok(mut p) => {
+                p.close.extend(ended.into_iter().flat_map(|e| e.close));
+                Some(p)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "dev-flow: the step's spans not planned");
                 None
@@ -1301,6 +1359,10 @@ impl Steps {
         after: Option<String>,
         gate: Option<UnitGate>,
     ) -> Result<Prepared, Stop> {
+        let mv = match mv {
+            Some(m) => Some(rd(self.worked_by(&f.item.id, m))?),
+            None => None,
+        };
         // FLOW 6.2.1 / 6.2.3: a wait of 等你 holds this move first, written with the ticket (R10)
         let claim = matches!(f.kind, TicketKind::Claim);
         let wait = match &mv {
@@ -2047,9 +2109,10 @@ impl Steps {
         self.ready(f, check, Some(mv), w.last.clone(), gate)
     }
 
-    // ---- 2.4.4: the person's own cell, worked and reported by the task's writer ----
+    // ---- 2.4.4: the person's own cell, worked and reported by the task's writer (2.4.6: or its
+    // tester) ----
 
-    /// The person's own cell the task stands in, for the seat that writes it: another seat is 403
+    /// The person's own cell the task stands in, for the seat that works it: another seat is 403
     /// `not_the_step_seat`, a task at the 問你 403 `guard_is_owner_only`, one not in such a cell
     /// 409 `wrong_cell`.
     pub(crate) fn own_cell(
@@ -2058,11 +2121,20 @@ impl Steps {
         item: &str,
         seat: &str,
     ) -> Result<OwnCell, Stop> {
-        if rd(self.db.writer(item))?.as_deref() != Some(seat) {
+        // one that does not read is the writer's here; the report then says it cannot be read
+        let works = match rd(self.db.standing(item))? {
+            Standing::Own(s) => s.works,
+            Standing::Elsewhere | Standing::Unread => Works::Writer,
+        };
+        let worker = match works {
+            Works::Writer => rd(self.db.writer(item))?,
+            Works::Tester => rd(self.db.tester(item))?,
+        };
+        if worker.as_deref() != Some(seat) {
             return Err(answer(
                 StatusCode::FORBIDDEN,
                 "not_the_step_seat",
-                "only the seat that writes the task works this cell",
+                "only the seat that works this cell reads and reports it",
                 json!({}),
             ));
         }
@@ -2085,12 +2157,12 @@ impl Steps {
         })
     }
 
-    /// What the writer says of the person's own cell its task stands in (2.4.4 §3, §4), read and
-    /// decided; [`FlowDb::cell_report`] keeps it. `not_ok`: a row, the task stays. `ok`: the next
-    /// cell ([`Steps::next_of`]) with everything a done's move has (the small item read again,
-    /// its review asked once, the waits for space and of 等你 first); held, the row is kept and
-    /// the move waits. Once the work is handed in, the writer's head must be the one its latest
-    /// done was filed at: else 409 `work_changed` (hand it in again first), and 409
+    /// What the seat that works it says of the person's own cell its task stands in (2.4.4 §3,
+    /// §4), read and decided; [`FlowDb::cell_report`] keeps it. `not_ok`: a row, the task stays.
+    /// `ok`: the next cell ([`Steps::next_of`]) with everything a done's move has (the small item
+    /// read again, its review asked once, the waits for space and of 等你 first); held, the row is
+    /// kept and the move waits. Once the work is handed in, the writer's head must be the one its
+    /// latest done was filed at: else 409 `work_changed` (hand it in again first), and 409
     /// `cannot_check` when it cannot be read (R25).
     pub(crate) fn cell_report(&self, r: &Reporting<'_>) -> Result<(CellReport, After), Stop> {
         if rd(self.db.rollback_running(&r.item.project))?.is_some() {
@@ -2155,6 +2227,7 @@ impl Steps {
             _ => None,
         };
         let m = Move::to_next(&from, KIND_CUSTOM, next, r.seat);
+        let m = rd(self.worked_by(&r.item.id, m))?;
         out.wait = self.four_held(r.item, false, r.now, &check, &m)?;
         let mut after = After {
             wait: out.wait.as_ref().map(|w| w.id.clone()),
@@ -2255,20 +2328,32 @@ impl Steps {
     }
 
     /// 2.4.4 §4: the writer's head now is the head its latest done was filed at; that done's id
-    /// and its check (what the waits of 等你 count).
+    /// and its check (what the waits of 等你 count). The writer's whoever reports (2.4.6 §1): a
+    /// tester has no work of its own in the task, and the writer is called to a head that moved.
     fn head_still(&self, r: &Reporting<'_>) -> Result<(String, NewCheck), Stop> {
         let Some(done) = rd(self.db.latest_done(&r.item.id))? else {
             return Err(Stop::Flow(FlowRefused::NoDoneTicket));
         };
         let check = rd(self.db.check(&done.id))?;
         let want = check.as_ref().and_then(|c| c.head.clone());
-        let now = self.inspect.head_now(r.seat);
-        let fields = tk::review_fields(&done.id, want.as_deref(), &now, r.seat);
+        let Some(writer) = rd(self.db.writer(&r.item.id))? else {
+            return Err(answer(
+                StatusCode::CONFLICT,
+                "no_writer",
+                "no seat writes this task now; its work is compared once the person names one",
+                json!({}),
+            ));
+        };
+        let now = self.inspect.head_now(&writer);
+        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);
         cannot_stop(&fields)?;
         let (Some(want), Ok(now)) = (want, now) else {
             return Err(Stop::Failed(crate::dev_flow::not_finished()));
         };
         if now != want {
+            if writer != r.seat {
+                self.seen_moved(&done.id, &now, r.now);
+            }
             return Err(answer(
                 StatusCode::CONFLICT,
                 "work_changed",
@@ -2287,13 +2372,13 @@ impl Steps {
     }
 
     /// The spans the person's yes ends and begins ([`FlowDb::guard_pass`]): the wait at the 問你
-    /// ends, the writer's work in the cell after it begins. None without a time keeper or a
-    /// writer.
+    /// ends, the work in the cell after it begins, of the seat that works it. None without a time
+    /// keeper or such a seat.
     pub(crate) fn guard_spans(&self, item: &str) -> aib_store::Result<Option<Planned>> {
         let snap = self.db.snapshot()?;
         let w = where_in(&self.db, &snap, item)?;
         let i = w.old.iter().position(|c| Some(&c.key) == w.key.as_ref());
-        let (Some(i), Some(from), Some(seat)) = (i, &w.key, self.db.writer(item)?) else {
+        let (Some(i), Some(from)) = (i, &w.key) else {
             return Ok(None);
         };
         let Some((to, _)) = guarded_at(&w.old, i) else {
@@ -2304,10 +2389,12 @@ impl Steps {
             kind: KIND_CUSTOM.to_owned(),
             backfill: None,
         };
-        Ok(self.plan(item, &Move::to_next(from, KIND_ASK, next, &seat)))
+        let writer = self.db.writer(item)?.unwrap_or_default();
+        let m = Move::to_next(from, KIND_ASK, next, &writer);
+        Ok(self.plan(item, &self.worked_by(item, m)?))
     }
 
-    /// The person's yes is written: its step's event, its spans' marks, the writer told.
+    /// The person's yes is written: its step's event, its spans' marks, the cell's seat told.
     pub(crate) fn guard_passed(&self, step: &StepRow, planned: Option<Planned>) {
         let after = After {
             step: Some(step.clone()),
@@ -2949,14 +3036,11 @@ impl Steps {
                 ticket = None;
             }
         }
+        let m = rd(self.worked_by(&item.id, m))?;
         let now = crate::sessions::now_rfc3339();
         let (row, lang, own) = self.step_row(&item, &m, ticket.as_deref(), &now)?;
         // no seat to work it (a 不對 with no writer named): the move, and no span begins
-        let planned = if seat.is_empty() {
-            None
-        } else {
-            self.plan(&item.id, &m)
-        };
+        let planned = self.plan(&item.id, &m);
         let (close, open) = match &planned {
             Some(p) => (p.close.clone(), p.open.clone()),
             None => (Vec::new(), Vec::new()),

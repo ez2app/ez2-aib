@@ -61,6 +61,7 @@ use aib_store::flow::custom::{
     REPORT_OK,
 };
 use aib_store::flow::dry::{flow_run, DryRecordRow, RunMode, DRY_ID_PREFIX};
+use aib_store::flow::testers::Moment;
 use aib_store::flow::{cells_of_json, rulebook_graph_ref, sha256_hex, Cell, FlowDb, FlowTable};
 use aib_store::{NewEvent, Store};
 use axum::extract::Path as UrlPath;
@@ -615,6 +616,9 @@ pub enum Why {
     PushNotInFlowYet,
     NotTheStepSeat,
     TwoTasksOpen,
+    /// 2.4.6: named on tasks, and standing in no cell that is its to work (all put aside, waiting
+    /// for their turn, or said not ok).
+    NoCellNow,
     /// Named on a task whose cell could not be found (R25).
     CellUnknown,
     /// The flow's file could not be read (R25).
@@ -632,6 +636,7 @@ impl Why {
             Why::PushNotInFlowYet => "push_not_in_flow_yet",
             Why::NotTheStepSeat => "not_the_step_seat",
             Why::TwoTasksOpen => "two_tasks_open",
+            Why::NoCellNow => "no_cell_now",
             Why::CellUnknown => "flow_cell_unknown",
             Why::FlowUnread => "flow_unreadable",
             Why::ModeUnread => "run_mode_unreadable",
@@ -648,6 +653,7 @@ impl Why {
             Why::TwoTasksOpen => {
                 "this seat is named on two open tasks; which cell it acts for is unknown"
             }
+            Why::NoCellNow => "this seat stands in no cell that is its to work now",
             Why::CellUnknown => "the cell of the task this seat is named on cannot be found",
             Why::FlowUnread => {
                 "AI Dev Flow's file (dev-flow.sqlite) could not be opened or read, so every host \
@@ -699,25 +705,56 @@ fn no(why: Why, item: Option<&str>, cell: Option<&str>) -> Gate {
     })
 }
 
-/// [`judge`] once the act is known to have classes: every read refused when it fails (R25).
+/// The one task of the seat's open `tasks` its tools are for: the only one open, or, of a seat
+/// that only tests (做法 2.4.6 r9 §1, afb95's three conditions), the one that takes its place as a
+/// tester. One it writes or reviews besides makes them two.
+fn task_of<'a>(now: &Moment<'_>, seat: &str, tasks: &'a [String]) -> Picked<'a> {
+    let tested = now.tested_by(seat)?;
+    if !tasks.iter().any(|t| tested.contains(t)) {
+        return Ok(match tasks {
+            [one] => Ok(one),
+            _ => Err(Why::TwoTasksOpen),
+        });
+    }
+    if tasks.iter().any(|t| !tested.contains(t)) {
+        return Ok(Err(Why::TwoTasksOpen));
+    }
+    // every one counts, whatever its cell declares
+    let busy = now.tester_busy(seat)?;
+    Ok(match busy.as_slice() {
+        [] => Err(Why::NoCellNow),
+        [one] => tasks.iter().find(|t| *t == one).ok_or(Why::CellUnknown),
+        _ => Err(Why::TwoTasksOpen),
+    })
+}
+
+type Picked<'a> = aib_store::Result<Result<&'a String, Why>>;
+
+/// [`judge`] once the act is known to have classes, on the file as it is at one moment
+/// ([`FlowDb::at_once`]): every read refused when it fails (R25).
 fn judge_classed(
-    db: &FlowDb,
+    db: &Moment<'_>,
     seat: &str,
     classes: &[ActionClass],
     allow: Allow,
 ) -> aib_store::Result<Gate> {
     let tasks = db.seat_tasks_open(seat)?;
-    let Some(item) = tasks.first().map(String::as_str) else {
-        return Ok(Gate::Free);
+    let Some(first) = tasks.first() else {
+        // afb95 2.4.6: one put aside is not outside the flow
+        return Ok(match db.seat_tasks_aside(seat)?.first() {
+            Some(item) => no(Why::NoCellNow, Some(item), None),
+            None => Gate::Free,
+        });
     };
     // R33: a seat of the flow never acts on a host, whatever its cell says
     if classes.contains(&ActionClass::Host) {
-        return Ok(no(Why::HostNotInFlow, Some(item), None));
+        return Ok(no(Why::HostNotInFlow, Some(first), None));
     }
     // aeb5c r3 L4: a call names no task; with two open, which cell it is for is unknown
-    if tasks.len() > 1 {
-        return Ok(no(Why::TwoTasksOpen, None, None));
-    }
+    let item = match task_of(db, seat, &tasks)? {
+        Ok(item) => item,
+        Err(why) => return Ok(no(why, None, None)),
+    };
     let Some(step) = db.last_step(item)? else {
         return Ok(no(Why::CellUnknown, Some(item), None));
     };
@@ -735,16 +772,19 @@ fn judge_classed(
     if cells[i].kind != KIND_CUSTOM {
         return Ok(no(Why::ActionNotDeclared, Some(item), Some(key)));
     }
-    // afb95 r3 L5: the task's writer works its cell; a reviewer of it does not
-    if db.writer(item)?.as_deref() != Some(seat) {
-        return Ok(no(Why::NotTheStepSeat, Some(item), Some(key)));
-    }
     // aeb5c r3 N1: the version this step entered at, never 「the latest now」
     let Some((id, version)) = db.step_custom(&step.id)? else {
         return Ok(no(Why::CellUnknown, Some(item), Some(key)));
     };
+    // afb95 r3 L5: the seat that works the cell, its writer or (2.4.6) its tester; no other
+    let Some(worker) = db.cell_worker(item, &id, version)? else {
+        return Ok(no(Why::CellUnknown, Some(item), Some(key)));
+    };
+    if worker.seat.as_deref() != Some(seat) {
+        return Ok(no(Why::NotTheStepSeat, Some(item), Some(key)));
+    }
     let declared = db
-        .custom_version(&id, Some(version))?
+        .custom_version(&id, version)?
         .and_then(|v| actions_of(&v.body_json));
     let Some(declared) = declared else {
         return Ok(no(Why::CellUnknown, Some(item), Some(key)));
@@ -771,6 +811,10 @@ fn judge_classed(
     if !answered {
         return Ok(no(Why::AskNotAnswered, Some(item), Some(key)));
     }
+    // afb95 2.4.6 r3: the yes was for the seat that worked the cell then
+    if !db.yes_is_to(item, &step.id, &worker)? {
+        return Ok(no(Why::AskNotAnswered, Some(item), Some(key)));
+    }
     // afb95 2.4.4 r4 L2: a done filed since is other work than the person said yes to (the step
     // machine asks again; here too, whatever it did)
     if db.latest_done(item)?.map(|d| d.id) != answer.and_then(|a| a.done) {
@@ -784,7 +828,7 @@ fn judge_classed(
         return Ok(no(why, Some(item), Some(key)));
     }
     let t = Through {
-        item: item.to_owned(),
+        item: item.clone(),
         step: step.id,
         cell: id,
         version,
@@ -805,7 +849,7 @@ pub fn judge(db: &FlowDb, seat: &str, act: &str, allow: Allow) -> Gate {
     if classes.is_empty() {
         return Gate::Free;
     }
-    match judge_classed(db, seat, classes, allow) {
+    match db.at_once(|now| judge_classed(now, seat, classes, allow)) {
         Ok(g) => g,
         Err(e) => {
             tracing::warn!(error = %e, "dev-flow gate: the flow's file not read");
@@ -1407,18 +1451,17 @@ fn passed_json(p: &GuardPassed) -> Value {
     })
 }
 
-/// The seat that would work the custom cell after the 問你 `step` stands at, and the classes
-/// that cell's latest version declares: refused when the seat has powers the cell is not let
-/// through (做法 r4 §3 第 2 道, R33: `seat_has_undeclared_powers`; the task stays at the 問你
-/// until the person names another seat). `mode` reads a seat's mode.
+/// The seat that would work the custom cell after the 問你 the task stands at, held to the
+/// classes that cell's latest version declares: refused when the seat has powers the cell is not
+/// let through (做法 r4 §3 第 2 道, R33: `seat_has_undeclared_powers`; the task stays at the 問你
+/// until the person names another seat). Answered: that seat and that version, for the yes to be
+/// written for them only. None: the task is at no such 問你, or nobody works the cell; the yes is
+/// refused where it would be written ([`FlowDb::guard_pass`]). `mode` reads a seat's mode.
 fn powers_first(
     db: &FlowDb,
     item: &str,
     mode: &dyn Fn(&str) -> Result<Option<String>, ()>,
-) -> Result<(), Refused> {
-    let Some(writer) = db.writer(item).map_err(read_failed)? else {
-        return Ok(());
-    };
+) -> Result<Option<(String, i64)>, Refused> {
     let step = db.last_step(item).map_err(read_failed)?;
     let cells = match &step {
         Some(s) => db
@@ -1428,17 +1471,23 @@ fn powers_first(
         None => None,
     };
     let (Some(s), Some(cells)) = (step, cells) else {
-        return Ok(());
+        return Ok(None);
     };
     let i = cells.iter().position(|c| c.key == s.to_cell);
     let Some((_, id)) = i.and_then(|i| guarded_at(&cells, i)) else {
-        return Ok(());
+        return Ok(None);
     };
-    let latest = db.custom_version(id, None).map_err(read_failed)?;
-    let declared = latest
-        .and_then(|v| actions_of(&v.body_json))
-        .unwrap_or_default();
-    let Ok(m) = mode(&writer) else {
+    let Some(latest) = db.custom_version(id, None).map_err(read_failed)? else {
+        return Ok(None);
+    };
+    let worker = db
+        .cell_worker(item, id, latest.version)
+        .map_err(read_failed)?;
+    let Some(seat) = worker.and_then(|w| w.seat) else {
+        return Ok(None);
+    };
+    let declared = actions_of(&latest.body_json).unwrap_or_default();
+    let Ok(m) = mode(&seat) else {
         return Err(Refused::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "dev_flow_unavailable",
@@ -1449,10 +1498,10 @@ fn powers_first(
         return Err(Refused::new(
             StatusCode::CONFLICT,
             "seat_has_undeclared_powers",
-            "this seat can do more than the cell is let do: name another seat to write the task",
+            "this seat can do more than the cell is let do: name another seat to work it",
         ));
     }
-    Ok(())
+    Ok(Some((seat, latest.version)))
 }
 
 /// `dev_flow_custom_guard_ok` (the page's only, afb95 r3 L3): the seat checked for powers, then
@@ -1478,7 +1527,7 @@ pub(crate) fn guard_ok_answer(
             .map_err(|_| ())
     };
     crate::dev_flow_four::not_rolling_back(db, &b.item)?;
-    powers_first(db, &b.item, &mode)?;
+    let checked = powers_first(db, &b.item, &mode)?;
     let planned = match steps {
         Some(s) => s.guard_spans(&b.item).map_err(read_failed)?,
         None => None,
@@ -1491,6 +1540,9 @@ pub(crate) fn guard_ok_answer(
         guard_step: b.step,
         step_id: new_id("st_"),
         by: who.to_owned(),
+        // nobody looked at is nobody's: a task that came to the 問你, or a seat named, since then
+        // is not let in unchecked
+        checked: Some(checked.unwrap_or_default()),
     };
     let key = key_of(who, b.idem_key, body_sha(body), now);
     let done = |p: &GuardPassed| kept_text(StatusCode::OK, &passed_json(p));
@@ -2134,11 +2186,15 @@ mod tests {
     }
 
     fn step(h: &Here, id: &str, after: Option<&str>, from: &str, to: &str) {
+        step_of(h, ITEM, id, after, (from, to));
+    }
+
+    fn step_of(h: &Here, item: &str, id: &str, after: Option<&str>, (from, to): (&str, &str)) {
         let w = StepWrite {
             after: after.map(Into::into),
             step: StepRow {
                 id: id.into(),
-                item: ITEM.into(),
+                item: item.into(),
                 from_cell: from.into(),
                 to_cell: to.into(),
                 ruleset: RULEBOOK_GENERAL.into(),
@@ -2162,7 +2218,11 @@ mod tests {
 
     /// The page's yes on the 問你 the task stands at, by its act.
     fn yes(h: &Here, guard_step: &str, k: &str) -> Said {
-        let b = json!({ "type": GUARD_OK, "item": ITEM, "step": guard_step, "idem_key": k });
+        yes_on(h, ITEM, guard_step, k)
+    }
+
+    fn yes_on(h: &Here, item: &str, guard_step: &str, k: &str) -> Said {
+        let b = json!({ "type": GUARD_OK, "item": item, "step": guard_step, "idem_key": k });
         guard_ok_answer(&h.db, &h.store, None, PAGE, &b, AT)
     }
 
@@ -2173,6 +2233,95 @@ mod tests {
         let got = yes(h, "s2", "y1").expect("yes");
         assert_eq!(got.0, StatusCode::OK, "reason: yes_refused {:?}", got.1);
         got.1["step"]["id"].as_str().expect("step id").to_owned()
+    }
+
+    const TESTS: &str = "seat_t";
+
+    /// `cc_1` is worked by the task's tester from here on.
+    fn tested_cell(h: &Here, actions: &[&str]) {
+        let checked = check_body(&serde_json::from_str(&body(actions)).expect("json")).expect("ok");
+        let mut kept_body: Value = serde_json::from_str(&checked.json()).expect("json");
+        kept_body[aib_store::flow::testers::WORKER] = json!(aib_store::flow::testers::TESTER);
+        let e = CustomEdit {
+            cell: "cc_1".into(),
+            base_version: 1,
+            name_key: rb::name_key(&checked.name),
+            body_json: kept_body.to_string(),
+            by: PAGE.into(),
+        };
+        let w = h.db.custom_edit(e, rk("tested"), kept, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+    }
+
+    /// `seat` is named to test `item`.
+    fn tests(h: &Here, item: &str, seat: &str) {
+        let r = aib_store::flow::testers::TesterRow {
+            id: format!("t-{item}-{seat}"),
+            item: item.into(),
+            seat: seat.into(),
+            active: true,
+            set_by: PAGE.into(),
+            at: AT.into(),
+        };
+        let k = rk(&r.id);
+        let w = h.db.tester_assign(r, None, k, kept, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+    }
+
+    /// Two more tasks; each of the three handed in, its run started, tested by [`TESTS`].
+    fn three_tested() -> Here {
+        let h = here(&["push", "outbound"]);
+        tested_cell(&h, &["push", "outbound"]);
+        for n in ["i2", "i3"] {
+            item(&h, n);
+            h.db.run_start(&flow_run(n), RunMode::Real, AT)
+                .expect("run");
+        }
+        for n in [ITEM, "i2", "i3"] {
+            let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
+            raw.execute(
+                "INSERT INTO tickets (id, project, item, kind, who, body, at)
+                 VALUES (?1, 'p1', ?2, 'done', 'seat:seat_w', '{}', ?3)",
+                rusqlite::params![format!("d-{n}"), n, AT],
+            )
+            .expect("done");
+            tests(&h, n, TESTS);
+        }
+        h
+    }
+
+    /// `item` in the cell `ssl` after the person's yes; the step it is there by.
+    fn in_cell(h: &Here, item: &str) -> String {
+        let (s1, s2) = (format!("{item}-1"), format!("{item}-2"));
+        step_of(h, item, &s1, None, ("claim", "code"));
+        step_of(h, item, &s2, Some(&s1), ("code", "ask_ssl"));
+        let got = yes_on(h, item, &s2, &format!("y-{item}")).expect("yes");
+        assert_eq!(got.0, StatusCode::OK, "reason: yes_refused {:?}", got.1);
+        got.1["step"]["id"].as_str().expect("step id").to_owned()
+    }
+
+    fn not_ok(h: &Here, item: &str, step: &str) {
+        let (cell, version) = h.db.step_custom(step).expect("read").expect("own");
+        let r = aib_store::flow::custom::CellReport {
+            row: CellReportRow {
+                id: format!("cr-{step}"),
+                step: step.into(),
+                item: item.into(),
+                cell,
+                version,
+                result: REPORT_NOT_OK.into(),
+                said: "it did not start".into(),
+                seat: TESTS.into(),
+                done: None,
+                at: AT.into(),
+            },
+            step: None,
+            wait: None,
+            not_ok_max: 20,
+        };
+        let k = rk(&format!("r-{step}"));
+        let w = h.db.cell_report(r, k, kept, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
     }
 
     fn why(g: &Gate) -> &'static str {
@@ -2732,6 +2881,128 @@ mod tests {
         );
     }
 
+    // DCU-22 (2.4.6 r9 §1, afb95's conditions 2 and 3) named to test three tasks, a seat uses the
+    // tools of the one it stands in, and the task's writer does not; that one said not ok, it has
+    // none until it is in the next
+    #[test]
+    fn a_tester_acts_on_the_one_task_it_stands_in() {
+        let h = three_tested();
+        let push = |seat: &str| judge(&h.db, seat, "site_push", TEST_PUSH);
+        assert_eq!(why(&push(TESTS)), "no_cell_now", "reason: not_there_yet");
+        let s = in_cell(&h, ITEM);
+        let Gate::Through(t) = push(TESTS) else {
+            panic!("reason: tester_held {:?}", push(TESTS));
+        };
+        assert_eq!((t.item.as_str(), t.version), (ITEM, 2));
+        assert_eq!(why(&push(WRITER)), "not_the_step_seat");
+        not_ok(&h, ITEM, &s);
+        assert_eq!(why(&push(TESTS)), "no_cell_now", "reason: acts_after_no");
+        assert_eq!(
+            why(&judge(&h.db, TESTS, "host_exec", TEST_PUSH)),
+            "host_not_in_flow"
+        );
+        in_cell(&h, "i2");
+        let Gate::Through(t) = push(TESTS) else {
+            panic!("reason: the_next_held {:?}", push(TESTS));
+        };
+        assert_eq!(t.item, "i2");
+    }
+
+    // DCU-23 (2.4.6 r9 §1, afb95's condition 1) a tester that writes or reviews another open task
+    // has no tools of the flow
+    #[test]
+    fn a_tester_with_another_task_in_hand_has_no_tools() {
+        for as_role in [Role::Write, Role::Review] {
+            let h = three_tested();
+            in_cell(&h, ITEM);
+            item(&h, "i4");
+            role(&h, "other", "i4", as_role, TESTS, true);
+            assert_eq!(
+                why(&judge(&h.db, TESTS, "site_push", TEST_PUSH)),
+                "two_tasks_open",
+                "reason: not_counted {as_role:?}"
+            );
+            role(&h, "off", "i4", as_role, TESTS, false);
+            assert_eq!(
+                why(&judge(&h.db, TESTS, "site_push", TEST_PUSH)),
+                "through"
+            );
+        }
+    }
+
+    // DCU-24 (2.4.6 r9 §1, condition 2) a file that has one tester in two cells: which one a call
+    // is for is unknown
+    #[test]
+    fn a_tester_in_two_cells_has_no_tools() {
+        let h = three_tested();
+        in_cell(&h, ITEM);
+        tests(&h, "i2", "seat_u");
+        in_cell(&h, "i2");
+        let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
+        let by_hand = "INSERT INTO item_testers (id, item, seat, active, set_by, at)
+                       VALUES ('x', 'i2', 'seat_t', 1, 'x', 't')";
+        raw.execute(by_hand, []).expect("named");
+        assert_eq!(
+            why(&judge(&h.db, TESTS, "site_push", TEST_PUSH)),
+            "two_tasks_open"
+        );
+    }
+
+    // DCU-25 (2.4.6 r9 §1; afb95 on 0f92ae0ed) a seat whose tasks are all put aside is in the flow
+    // still: no tool of its own, and no host; one never named is the existing gates'
+    #[test]
+    fn a_seat_whose_tasks_are_put_aside_is_not_outside_the_flow() {
+        let h = three_tested();
+        in_cell(&h, ITEM);
+        let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
+        raw.execute("UPDATE items SET skip_at = 't', skip_why = 'later'", [])
+            .expect("aside");
+        for seat in [TESTS, WRITER] {
+            for act in ["site_push", "host_exec"] {
+                let got = judge(&h.db, seat, act, TEST_PUSH);
+                assert_eq!(why(&got), "no_cell_now", "reason: let_past {seat} {act}");
+            }
+        }
+        let got = judge(&h.db, "seat_never", "site_push", TEST_PUSH);
+        assert_eq!(why(&got), "free");
+    }
+
+    // DCU-26 (2.4.6 r3, afb95) the person's yes was for the writer then: the one named after it
+    // has no tools on it
+    #[test]
+    fn a_yes_for_another_seat_gives_no_tools() {
+        let h = here(&["push", "outbound"]);
+        at_cell(&h);
+        role(&h, "rw-off", ITEM, Role::Write, WRITER, false);
+        role(&h, "rw-on", ITEM, Role::Write, "seat_w2", true);
+        assert_eq!(
+            why(&judge(&h.db, "seat_w2", "site_push", TEST_PUSH)),
+            "ask_not_answered"
+        );
+    }
+
+    // DCU-27 (2.4.6 r9 §1) before the yes the powers of the seat that will work the cell are
+    // looked at, and that seat and version are what the yes is written for
+    #[test]
+    fn the_powers_looked_at_are_those_of_the_seat_that_works_the_cell() {
+        let h = three_tested();
+        step(&h, "s1", None, "claim", "code");
+        step(&h, "s2", Some("s1"), "code", "ask_ssl");
+        let of = |who: &'static str| {
+            move |seat: &str| -> Result<Option<String>, ()> {
+                Ok((seat == who).then(|| "host".to_owned()))
+            }
+        };
+        let got = powers_first(&h.db, ITEM, &of(TESTS));
+        assert_eq!(
+            got.err().map(|r| r.code),
+            Some("seat_has_undeclared_powers"),
+            "reason: another_seat_looked_at"
+        );
+        let got = powers_first(&h.db, ITEM, &of(WRITER)).ok().flatten();
+        assert_eq!(got, Some((TESTS.to_owned(), 2)));
+    }
+
     // DCU-12 (§3 test 15; afb95 r4 N1, 18992 r1 N1) three refusals in a minute are one row that
     // counts three and one event; the next minute is a new row
     #[test]
@@ -2976,7 +3247,7 @@ mod tests {
         let own = include_str!("dev_flow_custom.rs");
         let f = &own[own.find("pub(crate) fn guard_ok_answer(").expect("fn")..];
         let checked = f
-            .find("powers_first(db, &b.item, &mode)?;")
+            .find("let checked = powers_first(db, &b.item, &mode)?;")
             .expect("powers");
         assert!(
             checked < f.find(".guard_pass(").expect("pass"),

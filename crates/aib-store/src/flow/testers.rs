@@ -225,11 +225,29 @@ pub(super) fn said_no_in(c: &Connection, step: &str) -> rusqlite::Result<bool> {
     )
 }
 
+/// The refusal of a yes before a cell nobody is named to work.
+pub(super) fn nobody_works(works: Works) -> FlowRefused {
+    match works {
+        Works::Writer => said(
+            409,
+            "no_writer",
+            "nobody is named to write this task",
+            false,
+        ),
+        Works::Tester => said(409, "no_tester", "nobody is named to test this task", false),
+    }
+}
+
 /// The tasks that take `seat`'s place as a tester now ([`busy_in`]'s one definition): not put
 /// aside, not waiting for its tester where it stands, standing in its test cell or at the 問你
 /// before it, that step not said `not_ok`. One whose place does not read counts (R25).
+///
+/// Of those at a 問你 one takes the place at most: none while a task is in the cell, else the one
+/// that came there first. A cell given to the tester while two tasks stand at its 問你 would
+/// have each wait for the other (afb95 L2).
 pub(super) fn busy_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<String>> {
     let mut out = Vec::new();
+    let mut asked: Option<(i64, String)> = None;
     for item in tested_by_in(c, seat)? {
         if aside_in(c, &item)? {
             continue;
@@ -238,7 +256,15 @@ pub(super) fn busy_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<String
             Standing::Elsewhere => false,
             Standing::Own(s) => {
                 let waits = wait_in(c, &item)?.is_some_and(|w| w.step == s.step);
-                s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?
+                let takes = s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?;
+                if takes && s.asked {
+                    let at = step_place_in(c, &s.step)?;
+                    if asked.as_ref().is_none_or(|(first, _)| at < *first) {
+                        asked = Some((at, item));
+                    }
+                    continue;
+                }
+                takes
             }
             Standing::Unread => true,
         };
@@ -246,7 +272,16 @@ pub(super) fn busy_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<String
             out.push(item);
         }
     }
+    if out.is_empty() {
+        out.extend(asked.map(|(_, item)| item));
+    }
     Ok(out)
+}
+
+/// Where the step `step` is in the order all steps were written in.
+fn step_place_in(c: &Connection, step: &str) -> rusqlite::Result<i64> {
+    let q = "SELECT rowid FROM steps WHERE id = ?1";
+    c.query_row(q, params![step], |r| r.get(0))
 }
 
 /// Whether the step `w` may enter its cell: one that is the tester's, or the 問你 before it, needs
@@ -429,7 +464,110 @@ pub(super) fn put_wait_in(tx: &Transaction<'_>, w: &TesterWait) -> rusqlite::Res
     Ok(())
 }
 
+/// The flow's file at one moment: what the gate on a seat's tool reads is read in one read
+/// transaction ([`FlowDb::at_once`]), so the task it picks, the cell it stands in and the person's
+/// yes are of one another (做法 r9 §1, afb95).
+pub struct Moment<'a>(&'a Connection);
+
+impl Moment<'_> {
+    /// [`FlowDb::seat_tasks_open`].
+    pub fn seat_tasks_open(&self, seat: &str) -> Result<Vec<String>> {
+        Ok(custom::tasks_named_in(self.0, seat)?.0)
+    }
+
+    /// The tasks a seat is named on that are put aside, not accepted.
+    pub fn seat_tasks_aside(&self, seat: &str) -> Result<Vec<String>> {
+        Ok(custom::tasks_named_in(self.0, seat)?.1)
+    }
+
+    /// The tasks `seat` is named to test now, ended or not.
+    pub fn tested_by(&self, seat: &str) -> Result<Vec<String>> {
+        Ok(tested_by_in(self.0, seat)?)
+    }
+
+    /// [`FlowDb::tester_busy`].
+    pub fn tester_busy(&self, seat: &str) -> Result<Vec<String>> {
+        Ok(busy_in(self.0, seat)?)
+    }
+
+    pub fn cell_worker(&self, item: &str, cell: &str, version: i64) -> Result<Option<Worker>> {
+        Ok(cell_worker_in(self.0, item, cell, version)?)
+    }
+
+    /// [`yes_is_to_in`].
+    pub fn yes_is_to(&self, item: &str, step: &str, worker: &Worker) -> Result<bool> {
+        Ok(yes_is_to_in(self.0, item, step, worker)?)
+    }
+
+    pub fn last_step(&self, item: &str) -> Result<Option<StepRow>> {
+        let last = last_steps_sql(1);
+        let row = self.0.query_row(&last, params![item], step_from);
+        Ok(row.optional()?)
+    }
+
+    pub fn steps_of(&self, item: &str) -> Result<Vec<StepRow>> {
+        let mut st = self.0.prepare(&steps_sql())?;
+        let rows = st.query_map(params![item], step_from)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn rulebook_version(
+        &self,
+        book: &str,
+        version: Option<i64>,
+    ) -> Result<Option<RulebookVersion>> {
+        Ok(version_in(self.0, book, version)?)
+    }
+
+    pub fn step_custom(&self, step: &str) -> Result<Option<(String, i64)>> {
+        Ok(custom::step_version_in(self.0, step)?)
+    }
+
+    pub fn custom_version(
+        &self,
+        cell: &str,
+        version: i64,
+    ) -> Result<Option<custom::CustomVersionRow>> {
+        Ok(custom::one_version_in(self.0, cell, version)?)
+    }
+
+    pub fn guard_answer(&self, step: &str) -> Result<Option<custom::GuardAnswerRow>> {
+        Ok(custom::answer_in(self.0, step)?)
+    }
+
+    pub fn latest_done(&self, item: &str) -> Result<Option<TicketRow>> {
+        Ok(latest_done_in(self.0, item)?)
+    }
+
+    pub fn run_mode(&self, run: &str) -> Result<Option<dry::RunMode>> {
+        Ok(dry::mode_in(self.0, run)?)
+    }
+}
+
 impl FlowDb {
+    /// What `f` reads, all of one moment ([`Moment`]).
+    pub fn at_once<T>(&self, f: impl FnOnce(&Moment<'_>) -> Result<T>) -> Result<T> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        f(&Moment(&tx))
+    }
+
+    /// Who works the person's own cell a step of `item` to `key` goes to, or the one after the
+    /// 問你 `key`: by the latest version of the rulebook `book` and of the cell, the ones such a
+    /// step is written with. Any other cell, or one that does not read: none.
+    pub fn cell_worker_to(&self, item: &str, book: &str, key: &str) -> Result<Option<Worker>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let cells = version_in(&tx, book, None)?.and_then(|v| cells_of_json(&v.cells_json));
+        let Some((_, cell, _)) = cells.and_then(|all| own_at(&all, key)) else {
+            return Ok(None);
+        };
+        let Some(v) = latest_in(&tx, &cell)? else {
+            return Ok(None);
+        };
+        Ok(cell_worker_in(&tx, item, &cell, v.version)?)
+    }
+
     /// The seat that tests `item` now (none: nobody is named).
     pub fn tester(&self, item: &str) -> Result<Option<String>> {
         let c = self.read()?;
@@ -448,14 +586,7 @@ impl FlowDb {
     pub fn yes_stands(&self, item: &str, step: &str) -> Result<bool> {
         let mut c = self.read()?;
         let tx = c.transaction()?;
-        let own: Option<(String, i64)> = tx
-            .query_row(
-                "SELECT cell, version FROM step_customs WHERE step = ?1",
-                params![step],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((cell, version)) = own else {
+        let Some((cell, version)) = custom::step_version_in(&tx, step)? else {
             return Ok(true);
         };
         Ok(match cell_worker_in(&tx, item, &cell, version)? {
@@ -514,7 +645,8 @@ impl FlowDb {
     /// transaction (做法 r9 §1): one that writes or reviews the task is 409 `tester_has_role`.
     /// While the task stands in its test cell or at the 問你 before it, another seat than now is
     /// written with the step back and the wait only ([`TesterBack`]): without it, or with one
-    /// planned on another step, nothing is written ([`FlowRefused::StepMoved`]).
+    /// planned on another step or another task, or that leaves the task at the same cell, nothing
+    /// is written ([`FlowRefused::StepMoved`]).
     pub fn tester_assign(
         &self,
         r: TesterRow,
@@ -544,10 +676,11 @@ impl FlowDb {
             let next = r.active.then(|| r.seat.clone());
             // taking off a seat that does not test the task changes nothing of it
             let other = now != next && (r.active || now.as_ref() == Some(&r.seat));
-            let stands = match standing_in(&tx, &r.item)? {
-                Standing::Own(s) => s.works == Works::Tester,
-                Standing::Elsewhere | Standing::Unread => false,
+            let left = match standing_in(&tx, &r.item)? {
+                Standing::Own(s) if s.works == Works::Tester => Some(s.key),
+                Standing::Own(_) | Standing::Elsewhere | Standing::Unread => None,
             };
+            let stands = left.is_some();
             if other && stands && back.is_none() {
                 return refused(tx, &key, keep, FlowRefused::StepMoved);
             }
@@ -559,9 +692,19 @@ impl FlowDb {
                 )?;
             }
             if let Some(b) = back.filter(|_| other && stands) {
+                // another task's, or a step kept before: `move_in` does not look at these
+                let mine = b.step.step.item == r.item && b.wait.item == r.item;
                 put_wait_in(&tx, &b.wait)?;
-                if b.wait.step != b.step.step.id || !move_in(&tx, &b.step)? {
+                if !mine || b.wait.step != b.step.step.id || !move_in(&tx, &b.step)? {
                     // nothing kept, the name neither: the transaction is dropped
+                    return Ok(Wrote::Refused(FlowRefused::StepMoved));
+                }
+                // afb95 N1: the cell left, or its 問你, is not the one before it
+                let back_at = match standing_in(&tx, &r.item)? {
+                    Standing::Own(s) => Some(s.key),
+                    Standing::Elsewhere | Standing::Unread => None,
+                };
+                if back_at == left {
                     return Ok(Wrote::Refused(FlowRefused::StepMoved));
                 }
             }
@@ -932,6 +1075,80 @@ mod tests {
         assert_eq!(busy, none, "reason: a_wait_takes_it");
     }
 
+    // TST8 (§1, afb95 L2) a cell given to the tester while two tasks stand at its 問你: the first
+    // one goes in, the other is asked after it, and neither stays there for good
+    #[test]
+    fn two_tasks_at_one_ask_are_tested_one_after_the_other() {
+        let f = flow();
+        let edit = |base: i64, body: &str| {
+            let e = CustomEdit {
+                cell: "cc_try".into(),
+                base_version: base,
+                name_key: "cc_try".into(),
+                body_json: body.into(),
+                by: "page:1".into(),
+            };
+            let k = key(&format!("e{base}"));
+            let w = f.db.custom_edit(e, k, no_keep, |_| String::new());
+            assert_eq!(code(w.expect("edit")), "new");
+        };
+        edit(1, WRITTEN);
+        for (id, item) in [("t1", "i1"), ("t2", "i2")] {
+            assert_eq!(f.name(id, item, "seat_t"), "new");
+        }
+        assert!(f.step("b1", "i2", None, "g"));
+        assert!(f.step("a1", "i1", None, "g"));
+        edit(2, TESTED);
+        assert_eq!(f.db.tester_busy("seat_t").expect("read"), ["i2"]);
+        assert_eq!(f.yes("i1", "a1", "a2"), "tester_busy", "reason: both_in");
+        assert_eq!(f.yes("i2", "b1", "b2"), "new", "reason: both_wait");
+        assert_eq!(f.yes("i1", "a1", "a3"), "tester_busy", "reason: second_in");
+        assert_eq!(f.report("r1", "i2", "b2", "seat_t", "not_ok"), "new");
+        assert_eq!(f.yes("i1", "a1", "a4"), "new", "reason: stays_for_good");
+        assert_eq!(f.db.tester_busy("seat_t").expect("read"), ["i1"]);
+    }
+
+    // TST9 (§1, afb95 L1) the yes is written for the seat and the version looked at only, and for
+    // nobody when nobody is named
+    #[test]
+    fn the_yes_is_for_the_seat_that_was_looked_at() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "g"));
+        let yes = |k: &str, seat: &str, version: i64| {
+            let g = GuardPass {
+                item: "i1".into(),
+                guard_step: "a1".into(),
+                step_id: k.into(),
+                by: "page:1".into(),
+                checked: Some((seat.into(), version)),
+                ..GuardPass::default()
+            };
+            let w = f.db.guard_pass(g, key(k), no_keep, |_| String::new());
+            code(w.expect("yes"))
+        };
+        assert_eq!(yes("y1", "seat_u", 1), "StepMoved", "reason: another_seat");
+        assert_eq!(yes("y2", "seat_t", 2), "StepMoved", "reason: another_text");
+        assert_eq!(f.db.guard_answer("a1").expect("read"), None);
+        assert_eq!(yes("y3", "seat_t", 1), "new");
+        // a cell the writer works, and nobody writes the task
+        let e = CustomEdit {
+            cell: "cc_try".into(),
+            base_version: 1,
+            name_key: "cc_try".into(),
+            body_json: WRITTEN.into(),
+            by: "page:1".into(),
+        };
+        let w = f.db.custom_edit(e, key("e1"), no_keep, |_| String::new());
+        assert_eq!(code(w.expect("edit")), "new");
+        let off = "INSERT INTO item_roles (id, item, role, seat, active, set_by, at)
+                   VALUES ('w2x', 'i2', 'write', 'seat_w2', 0, 'page:1', 't')";
+        f.raw().execute(off, []).expect("off");
+        assert!(f.step("b1", "i2", None, "g"));
+        assert_eq!(f.yes("i2", "b1", "b2"), "no_writer", "reason: for_nobody");
+        assert_eq!(f.db.guard_answer("b1").expect("read"), None);
+    }
+
     // TST4 (§1) while a task stands at the 問你 or in the cell another tester is named only with
     // the step back and its wait, all three or none; a name on a task elsewhere needs neither
     #[test]
@@ -950,6 +1167,15 @@ mod tests {
         let now = f.db.tester("i1").expect("read");
         assert_eq!(now.as_deref(), Some("seat_t"), "reason: half_written");
         assert!(f.db.tester_waits_open().expect("read").is_empty());
+        // afb95 N1: another task's step, and one that stays at the cell's 問你
+        let mut of_i2 = back("a2", "a3");
+        of_i2.step.step.item = "i2".into();
+        let mut stays = back("a2", "a3");
+        stays.step.step.to_cell = "g".into();
+        for (id, b) in [("t5", of_i2), ("t6", stays)] {
+            let got = f.name_with(id, "i1", "seat_u", true, Some(b));
+            assert_eq!(got, "StepMoved", "reason: back_to_where_it_was {id}");
+        }
         let went = f.name_with("t4", "i1", "seat_u", true, Some(back("a2", "a3")));
         assert_eq!(went, "new");
         assert_eq!(f.db.tester("i1").expect("read").as_deref(), Some("seat_u"));

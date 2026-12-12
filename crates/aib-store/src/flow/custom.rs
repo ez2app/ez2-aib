@@ -136,6 +136,9 @@ pub struct GuardPass {
     pub guard_step: String,
     pub step_id: String,
     pub by: String,
+    /// The seat whose powers were looked at before this, and the version of the cell they were
+    /// held to: not the two read here, nothing is written (2.4.6; afb95 L1). None: not looked at.
+    pub checked: Option<(String, i64)>,
     pub close: Vec<SpanClose>,
     pub open: Vec<NewSpan>,
 }
@@ -542,6 +545,78 @@ fn accepted_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
     Ok(false)
 }
 
+/// The tasks a seat is named on that are not accepted: those going on
+/// ([`FlowDb::seat_tasks_open`]), and those put aside.
+pub(super) fn tasks_named_in(
+    c: &Connection,
+    seat: &str,
+) -> rusqlite::Result<(Vec<String>, Vec<String>)> {
+    let mut named: Vec<String> = {
+        let mut st = c.prepare(
+            "SELECT DISTINCT r.item FROM item_roles r
+             WHERE r.seat = ?1 AND r.active = 1
+               AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
+                              WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+             ORDER BY r.item",
+        )?;
+        let rows = st.query_map(params![seat], |r| r.get::<_, String>(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    // 2.4.6: one missed here is one the gate lets its seat past
+    named.extend(testers::tested_by_in(c, seat)?);
+    named.sort_unstable();
+    named.dedup();
+    let (mut open, mut aside) = (Vec::new(), Vec::new());
+    for item in named {
+        if accepted_in(c, &item)? {
+            continue;
+        }
+        if aside_in(c, &item)? {
+            aside.push(item);
+        } else {
+            open.push(item);
+        }
+    }
+    Ok((open, aside))
+}
+
+/// The cell and version a step entered at ([`FlowDb::step_custom`]).
+pub(super) fn step_version_in(
+    c: &Connection,
+    step: &str,
+) -> rusqlite::Result<Option<(String, i64)>> {
+    c.query_row(
+        "SELECT cell, version FROM step_customs WHERE step = ?1",
+        params![step],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
+/// One version of a cell.
+pub(super) fn one_version_in(
+    c: &Connection,
+    cell: &str,
+    version: i64,
+) -> rusqlite::Result<Option<CustomVersionRow>> {
+    c.query_row(
+        &format!("{CU_VERSION_SELECT} WHERE cell = ?1 AND version = ?2"),
+        params![cell, version],
+        cu_version_from,
+    )
+    .optional()
+}
+
+/// The yes on the 問你 a step entered ([`FlowDb::guard_answer`]).
+pub(super) fn answer_in(c: &Connection, step: &str) -> rusqlite::Result<Option<GuardAnswerRow>> {
+    c.query_row(
+        &format!("{CU_GUARD_SELECT} WHERE step = ?1"),
+        params![step],
+        cu_guard_from,
+    )
+    .optional()
+}
+
 impl FlowDb {
     // ---- FLOW 2.4: the person's own cells (version V_CUSTOM) ----
 
@@ -664,13 +739,7 @@ impl FlowDb {
         let c = self.read()?;
         Ok(match version {
             None => latest_in(&c, cell)?,
-            Some(v) => c
-                .query_row(
-                    &format!("{CU_VERSION_SELECT} WHERE cell = ?1 AND version = ?2"),
-                    params![cell, v],
-                    cu_version_from,
-                )
-                .optional()?,
+            Some(v) => one_version_in(&c, cell, v)?,
         })
     }
 
@@ -840,23 +909,13 @@ impl FlowDb {
     /// The custom cell and version a step entered at (none: not a step into a custom cell).
     pub fn step_custom(&self, step: &str) -> Result<Option<(String, i64)>> {
         let c = self.read()?;
-        Ok(c.query_row(
-            "SELECT cell, version FROM step_customs WHERE step = ?1",
-            params![step],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?)
+        Ok(step_version_in(&c, step)?)
     }
 
     /// The person's yes on the 問你 the step `step` entered (none: not answered).
     pub fn guard_answer(&self, step: &str) -> Result<Option<GuardAnswerRow>> {
         let c = self.read()?;
-        Ok(c.query_row(
-            &format!("{CU_GUARD_SELECT} WHERE step = ?1"),
-            params![step],
-            cu_guard_from,
-        )
-        .optional()?)
+        Ok(answer_in(&c, step)?)
     }
 
     /// The page's yes on the 問你 a task stands at (afb95 r3 L3: only the page's act calls this),
@@ -925,8 +984,23 @@ impl FlowDb {
                 );
                 return refused(tx, &key, keep, why);
             };
-            if worker.works == testers::Works::Tester && worker.seat.is_none() {
-                let why = said(409, "no_tester", "nobody is named to test this task", false);
+            // afb95 L1: a yes is always for a seat; one kept with none is from before version 27
+            let Some(seat) = worker.seat else {
+                return refused(tx, &key, keep, testers::nobody_works(worker.works));
+            };
+            let read = (seat.clone(), v.version);
+            if g.checked.as_ref().is_some_and(|c| *c != read) {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            if worker.works == testers::Works::Tester
+                && testers::busy_in(&tx, &seat)?.iter().any(|i| *i != g.item)
+            {
+                let why = said(
+                    409,
+                    "tester_busy",
+                    "the seat that tests this task has another one to test first",
+                    false,
+                );
                 return refused(tx, &key, keep, why);
             }
             let row = GuardAnswerRow {
@@ -954,12 +1028,10 @@ impl FlowDb {
                 ],
             )?;
             // 2.4.6 §1: whom this yes is for; the gate and the report hold the seat to it
-            if let Some(seat) = &worker.seat {
-                tx.execute(
-                    "INSERT INTO guard_seats (step, seat, at) VALUES (?1, ?2, ?3)",
-                    params![row.step, seat, row.at],
-                )?;
-            }
+            tx.execute(
+                "INSERT INTO guard_seats (step, seat, at) VALUES (?1, ?2, ?3)",
+                params![row.step, seat, row.at],
+            )?;
             let step = StepRow {
                 id: g.step_id,
                 item: g.item,
@@ -1158,29 +1230,7 @@ impl FlowDb {
     pub fn seat_tasks_open(&self, seat: &str) -> Result<Vec<String>> {
         let mut c = self.read()?;
         let tx = c.transaction()?;
-        let mut named: Vec<String> = {
-            let mut st = tx.prepare(
-                "SELECT DISTINCT r.item FROM item_roles r
-                 WHERE r.seat = ?1 AND r.active = 1
-                   AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
-                                  WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
-                 ORDER BY r.item",
-            )?;
-            let rows = st.query_map(params![seat], |r| r.get::<_, String>(0))?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        // 2.4.6: one missed here is one the gate lets its seat past
-        named.extend(testers::tested_by_in(&tx, seat)?);
-        named.sort_unstable();
-        named.dedup();
-        let mut out = Vec::new();
-        for item in named {
-            if aside_in(&tx, &item)? || accepted_in(&tx, &item)? {
-                continue;
-            }
-            out.push(item);
-        }
-        Ok(out)
+        Ok(tasks_named_in(&tx, seat)?.0)
     }
 }
 

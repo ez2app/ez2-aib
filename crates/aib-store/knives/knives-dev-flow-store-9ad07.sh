@@ -68,15 +68,15 @@ ct '        Some(_) => None,' '        Some(_) => Some(Works::Writer),' \
 ct '            params![cell, version],' '            params![cell, version.min(1)],' \
    who_works_a_cell_is_what_its_version_says
 # TSK5 a task its seat only tests is not one of its open tasks: the gate lets it past
-cu '        named.extend(testers::tested_by_in(&tx, seat)?);' \
-   '        named.extend(testers::tested_by_in(&tx, "")?);' \
+cu '    named.extend(testers::tested_by_in(c, seat)?);' \
+   '    named.extend(testers::tested_by_in(c, "")?);' \
    who_works_a_cell_is_what_its_version_says
 # TSK6 a step into a test cell does not look at the place
 cw '    if !testers::enter_in(tx, s)? {' '    if !testers::enter_in(tx, s)? && false {' \
    a_tester_has_one_task_at_a_time
 # TSK7 a task said not ok keeps the place
-ct '                s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?' \
-   '                s.works == Works::Tester && !waits && (true || !said_no_in(c, &s.step)?)' \
+ct '                let takes = s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?;' \
+   '                let takes = s.works == Works::Tester && !waits && !said_no_in(c, &s.key)?;' \
    a_tester_has_one_task_at_a_time
 # TSK8 one that waits takes it
 ct '                let waits = wait_in(c, &item)?.is_some_and(|w| w.step == s.step);' \
@@ -91,12 +91,12 @@ ct '            if other && stands && back.is_none() {' \
    '            if other && stands && back.is_none() && false {' \
    another_tester_is_named_with_the_step_back_or_not_at_all
 # TSK11 the name is kept when the step back is not written
-ct '                    return Ok(Wrote::Refused(FlowRefused::StepMoved));' \
+ct $'                    // nothing kept, the name neither: the transaction is dropped\n                    return Ok(Wrote::Refused(FlowRefused::StepMoved));' \
    '                    return tx.commit().map(|()| Wrote::Refused(FlowRefused::StepMoved)).map_err(Into::into);' \
    another_tester_is_named_with_the_step_back_or_not_at_all
 # TSK12 the yes keeps no seat
-cu '            if let Some(seat) = &worker.seat {' \
-   '            if let Some(seat) = worker.seat.as_ref().filter(|_| false) {' \
+cu '                "INSERT INTO guard_seats (step, seat, at) VALUES (?1, ?2, ?3)",' \
+   '                "INSERT INTO guard_seats (step, seat, at) SELECT ?1, ?2, ?3 WHERE 1 = 0",' \
    a_yes_is_for_the_seat_that_worked_the_cell_then
 # TSK13 a report does not look whose yes it was
 cu '            if !testers::yes_is_to_in(&tx, &r.row.item, &r.row.step, &worker)? {' \
@@ -120,6 +120,28 @@ ct '    if r.result != custom::REPORT_OK && dones_failed_in(c, &r.item, &r.seat)
 # TSK18 a file from before gets no tables
 cw '    if from < V_TESTERS {' '    if from < V_TESTERS && from == 0 {' \
    a_version_26_file_gets_the_testers_tables
+# TSK19 (afb95 L2) every task at a 問你 takes the place: two of them wait for each other
+ct '                if takes && s.asked {' '                if takes && s.asked && s.step.is_empty() {' \
+   two_tasks_at_one_ask_are_tested_one_after_the_other
+# TSK20 (afb95 L2) the last one there has it, not the first
+ct '                    if asked.as_ref().is_none_or(|(first, _)| at < *first) {' \
+   '                    if asked.as_ref().is_none_or(|(first, _)| at > *first) {' \
+   two_tasks_at_one_ask_are_tested_one_after_the_other
+# TSK21 (afb95 L1) the seat looked at is not held to the one the yes is for
+cu '            if g.checked.as_ref().is_some_and(|c| *c != read) {' \
+   '            if g.checked.as_ref().is_some_and(|c| c.1 != read.1) {' \
+   the_yes_is_for_the_seat_that_was_looked_at
+# TSK22 (afb95 L1) nor the version its powers were held to
+cu '            if g.checked.as_ref().is_some_and(|c| *c != read) {' \
+   '            if g.checked.as_ref().is_some_and(|c| c.0 != read.0) {' \
+   the_yes_is_for_the_seat_that_was_looked_at
+# TSK23 (afb95 L1) with nobody to write the task, the yes is kept for nobody
+cu '            let Some(seat) = worker.seat else {' \
+   '            let Some(seat) = worker.seat.or(Some(String::new())) else {' \
+   the_yes_is_for_the_seat_that_was_looked_at
+# TSK24 (afb95 N1) the step back stays where the task was
+ct '                if back_at == left {' '                if back_at == left && r.id.is_empty() {' \
+   another_tester_is_named_with_the_step_back_or_not_at_all
 
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off
 ck '    sql.push_str(&reuse_trigger(t.table, t.key));' \

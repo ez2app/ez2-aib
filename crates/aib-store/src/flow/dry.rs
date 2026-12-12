@@ -88,6 +88,18 @@ fn dry_from(r: &Row<'_>) -> rusqlite::Result<DryRecordRow> {
     })
 }
 
+/// [`FlowDb::run_mode`].
+pub(super) fn mode_in(c: &Connection, run: &str) -> rusqlite::Result<Option<RunMode>> {
+    let m: Option<String> = c
+        .query_row(
+            "SELECT mode FROM run_modes WHERE run = ?1",
+            params![run],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(m.as_deref().and_then(RunMode::parse))
+}
+
 impl FlowDb {
     /// A run starts as `mode` (the AI schedule's runs; a dev flow task's starts at its claim):
     /// once; a run that has a mode keeps it, and the answer is the kept one.
@@ -123,14 +135,7 @@ impl FlowDb {
     /// refuses, R25).
     pub fn run_mode(&self, run: &str) -> Result<Option<RunMode>> {
         let c = self.read()?;
-        let m: Option<String> = c
-            .query_row(
-                "SELECT mode FROM run_modes WHERE run = ?1",
-                params![run],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(m.as_deref().and_then(RunMode::parse))
+        Ok(mode_in(&c, run)?)
     }
 
     /// Keep what a dry run would have done (only added).

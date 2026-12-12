@@ -11739,6 +11739,49 @@ mod tests {
             text(&ok(v)["cell"]["id"])
         }
 
+        /// A cell the task's tester works (2.4.6 §1); its id.
+        fn tested(&self, name: &str, actions: &[&str]) -> String {
+            use aib_store::flow::testers::{TESTER, WORKER};
+            let id = self.own(name, actions);
+            let v = self.db.custom_version(&id, None).expect("read");
+            let v = v.expect("a version");
+            let mut body: Value = serde_json::from_str(&v.body_json).expect("json");
+            body[WORKER] = json!(TESTER);
+            let e = aib_store::flow::custom::CustomEdit {
+                cell: id.clone(),
+                base_version: v.version,
+                name_key: rb::name_key(name),
+                body_json: body.to_string(),
+                by: PAGE.to_owned(),
+            };
+            let key = key_of(PAGE, format!("tested-{id}"), "sha".into(), AT);
+            let w = self.db.custom_edit(e, key, kept, |_| String::new());
+            assert!(matches!(w.expect("edit"), Wrote::New(_)));
+            id
+        }
+
+        /// `seat` is named to test `item`.
+        fn tester(&self, item: &str, seat: &str) {
+            let r = aib_store::flow::testers::TesterRow {
+                id: format!("t-{item}"),
+                item: item.to_owned(),
+                seat: seat.to_owned(),
+                active: true,
+                set_by: PAGE.to_owned(),
+                at: AT.to_owned(),
+            };
+            let key = key_of(PAGE, r.id.clone(), "sha".into(), AT);
+            let w = self.db.tester_assign(r, None, key, kept, |_| String::new());
+            assert!(matches!(w.expect("assign"), Wrote::New(_)));
+        }
+
+        /// Where `seat` has a span running: the task's run and the cell.
+        fn running(&self, seat: &str) -> Vec<(String, String)> {
+            let open = self.db.open_spans().expect("open").into_iter();
+            let mine = open.filter(|s| s.who == format!("seat:{seat}"));
+            mine.map(|s| (s.run, s.cell)).collect()
+        }
+
         fn at(&self, item: &str) -> String {
             self.cell(item).expect("reason: no_step")
         }
@@ -12579,6 +12622,72 @@ mod tests {
         ok(h.yes(&item, "y2"));
         ok(h.report(D, &item, "ok", "r2"));
         assert_eq!(h.at(&item), REVIEW);
+    }
+
+    // DFO43 (2.4.6 §1) a cell the tester works is read and reported by the tester only; what is
+    // compared is the writer's head, whatever the tester's own copy is at, and the writer's that
+    // moved is kept for the call to hand it in again
+    #[test]
+    fn a_testers_cell_is_the_testers_and_the_head_is_the_writers() {
+        let h = here();
+        let id = h.tested("try it", &["push"]);
+        let item = h.item_on(&[B], &with_own(h.cells(), REVIEW, BACK, &id));
+        h.tester(&item, C);
+        h.plan_passed(A, &item, "1");
+        h.hand_in(A, &item, "d1");
+        assert_eq!(h.at(&item), ASK_BACK);
+        ok(h.yes(&item, "y1"));
+        assert_eq!(h.at(&item), BACK);
+        let by_writer = h.report(A, &item, "ok", "r1");
+        assert_eq!(code(&by_writer).1, "not_the_step_seat", "writer reports");
+        assert_eq!(code(&h.read_own(A, &item)).1, "not_the_step_seat");
+        ok(h.read_own(C, &item));
+        h.repo.own_at(C, HEAD_2);
+        h.repo.own_at(A, "3333333333333333333333333333333333333333");
+        let moved = h.report(C, &item, "ok", "r2");
+        assert_eq!(code(&moved).1, "work_changed", "reason: not_the_writers");
+        let seen = h.db.head_seen_of(&h.done(&item)).expect("read");
+        assert!(seen.is_some(), "reason: writer_not_called_to_it");
+        h.repo.own_at(A, HEAD_1);
+        ok(h.report(C, &item, "ok", "r3"));
+        assert_eq!(h.at(&item), REVIEW, "reason: testers_head_compared");
+    }
+
+    // DFO44 (2.4.6 §1) the time of a cell the tester works, and of the 問你 before it, is the
+    // tester's: the writer's ends when the task leaves it and begins again after the tester's ok.
+    // A tester at work on a task of its own is not taken off it
+    #[test]
+    fn the_time_of_a_testers_cell_is_the_testers() {
+        for busy in [false, true] {
+            let (h, _hands, _keeper) = here_timed();
+            let id = h.tested("try it", &["push"]);
+            let (_, t) = h.minor("Fruit", &[A]);
+            let (_, other) = h.minor("Nuts", &[C]);
+            let (item, other) = (&t[0], &other[0]);
+            h.quiet_book(&h.project(), GENERAL);
+            ok(h.page(&rb_edit(1, &with_own(h.cells(), REVIEW, BACK, &id), "book")));
+            h.tester(item, C);
+            h.plan_passed(A, item, "1");
+            if busy {
+                h.plan_passed(C, other, "2");
+            }
+            let run = |item: &str, cell: &str| (format!("{RUN_PREFIX}{item}"), cell.to_owned());
+            let own = busy.then(|| run(other, CODE));
+            let there = |cell: &str| [own.clone().unwrap_or_else(|| run(item, cell))];
+            assert_eq!(h.running(A), [run(item, CODE)], "precondition");
+            h.hand_in(A, item, "d1");
+            assert_eq!(h.at(item), ASK_BACK);
+            assert!(h.running(A).is_empty(), "reason: writers_time {busy}");
+            assert_eq!(h.running(C), there(ASK_BACK), "reason: not_the_testers");
+            ok(h.yes(item, "y1"));
+            assert!(h.running(A).is_empty(), "reason: given_back {busy}");
+            assert_eq!(h.running(C), there(BACK));
+            ok(h.report(C, item, "ok", "r1"));
+            assert_eq!(h.at(item), REVIEW);
+            assert_eq!(h.running(A), [run(item, REVIEW)], "reason: not_back");
+            let left: Vec<_> = own.into_iter().collect();
+            assert_eq!(h.running(C), left, "reason: testers_time_goes_on");
+        }
     }
 
     // DFO19 (aeb5c 碼 L3) room again after the mark and before the row of an ok: the move is made

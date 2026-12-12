@@ -59,20 +59,20 @@ kc '    let before = at.and_then(|n| n.checked_sub(1)).and_then(|n| steps.get(n)
    '    let before = steps.iter().find(|s| s.to_cell == step.from_cell && at.is_some());' \
    a_yes_holds_for_the_next_entry_only
 # DCU11 (DCU-10, aeb5c r3 N1) the latest version is read, not the step's
-kc '        .custom_version(&id, Some(version))?' \
-   '        .custom_version(&id, None)?' \
+kc '        .custom_version(&id, version)?' \
+   '        .custom_version(&id, version + 1)?' \
    the_yes_and_the_step_are_one_version
 # DCU12 (DCU-10, aeb5c r1 M2) a yes on another version counts
 kc '            .filter(|a| a.cell == id && a.version == version),' \
    '            .filter(|a| a.cell == id),' \
    the_yes_and_the_step_are_one_version
 # DCU13 (DCU-11, afb95 r3 L5) a reviewer uses the cell's classes
-kc '    if db.writer(item)?.as_deref() != Some(seat) {' \
-   '    if db.writer(item)?.is_none() {' \
+kc '    if worker.seat.as_deref() != Some(seat) {' \
+   '    if worker.seat.is_none() {' \
    only_the_steps_seat_on_one_task_uses_the_cells_classes
 # DCU14 (DCU-11, aeb5c r3 L4) a seat on two open tasks is judged by the first
-kc '    if tasks.len() > 1 {' \
-   '    if tasks.len() > 2 {' \
+kc '            [one] => Ok(one),' \
+   '            [one, ..] => Ok(one),' \
    only_the_steps_seat_on_one_task_uses_the_cells_classes
 # DCU15 (DCU-12, afb95 r4 N1) every minute's refusals fall in one row
 kc '    let minute = now_ms / MINUTE_MS;' \
@@ -193,6 +193,30 @@ python3 -I scripts/knife.py apps/web/dist/ws.js \
    "S.version.dev_flow_file === 'unreadable' ?" "S.version.dev_flow_file === 'broken' ?" \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# DCU42 (DCU-23; 2.4.6, afb95 condition 1) another task the tester writes or reviews is not counted
+kc '    if tasks.iter().any(|t| !tested.contains(t)) {' \
+   '    if tasks.iter().all(|t| !tested.contains(t)) {' \
+   a_tester_with_another_task_in_hand_has_no_tools
+# DCU43 (DCU-24; condition 2) in two cells, the first one counts
+kc '        [one] => tasks.iter().find(|t| *t == one).ok_or(Why::CellUnknown),' \
+   '        [one, ..] => tasks.iter().find(|t| *t == one).ok_or(Why::CellUnknown),' \
+   a_tester_in_two_cells_has_no_tools
+# DCU44 (DCU-22) standing in no cell, the tester is outside the flow
+kc '        Err(why) => return Ok(no(why, None, None)),' \
+   $'        Err(Why::NoCellNow) => return Ok(Gate::Free),\n        Err(why) => return Ok(no(why, None, None)),' \
+   a_tester_acts_on_the_one_task_it_stands_in
+# DCU45 (DCU-25; afb95 on 0f92ae0ed) every task put aside, the seat is outside the flow
+kc '            Some(item) => no(Why::NoCellNow, Some(item), None),' \
+   '            Some(item) if item.is_empty() => no(Why::NoCellNow, Some(item), None), Some(_) => Gate::Free,' \
+   a_seat_whose_tasks_are_put_aside_is_not_outside_the_flow
+# DCU46 (DCU-26; afb95 2.4.6 r3) whose yes it was is not looked at
+kc '    if !db.yes_is_to(item, &step.id, &worker)? {' \
+   '    if !db.yes_is_to(item, &step.id, &worker)? && version < 0 {' \
+   a_yes_for_another_seat_gives_no_tools
+# DCU47 (DCU-27) the writer's powers are looked at, whoever works the cell
+kc '    let Some(seat) = worker.and_then(|w| w.seat) else {' \
+   '    let Some(seat) = worker.and(db.writer(item).map_err(read_failed)?) else {' \
+   the_powers_looked_at_are_those_of_the_seat_that_works_the_cell
 
 # ---- FLOW 2.4.4: the person's own cell in the flow (做法 r4 §6) ----
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
@@ -271,8 +295,8 @@ kw '            if !tester && !ok && not_ok_in(&tx, &r.row.step)? >= r.not_ok_ma
    '            if not_ok_in(&tx, &r.row.step)? >= r.not_ok_max {' \
    twenty_not_ok_a_step_and_an_ok_after_them
 # DFO18 (item 8) another seat reports the cell
-kt '        if rd(self.db.writer(item))?.as_deref() != Some(seat) {' \
-   '        if rd(self.db.writer(item))?.as_deref() != Some(seat) && seat.is_empty() {' \
+kt '        if worker.as_deref() != Some(seat) {' \
+   '        if worker.as_deref() != Some(seat) && seat.is_empty() {' \
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO19 (item 4g) nobody is told after the person's yes
 kn '            KIND_CUSTOM if s.handed => Ask::After(DO_REPORT, done),' \
@@ -378,6 +402,30 @@ kt '        if rd(self.yes_stands(&r.item.id, &o.w))? {' \
    '        if rd(self.yes_stands(&r.item.id, &o.w))? || true {' \
    a_yes_for_the_writer_before_is_asked_again
 
+# TSW1 (2.4.6 §1) the tester's cell is the writer's to read and report
+kt '            Works::Tester => rd(self.db.tester(item))?,' \
+   '            Works::Tester => rd(self.db.writer(item))?,' \
+   a_testers_cell_is_the_testers_and_the_head_is_the_writers
+# TSW2 (2.4.6 §1) the head of the one that reports is compared
+kt '        let now = self.inspect.head_now(&writer);
+        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
+   '        let now = self.inspect.head_now(r.seat);
+        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
+   a_testers_cell_is_the_testers_and_the_head_is_the_writers
+# TSW3 (2.4.6 §1) the writer's head that moved is not kept
+kt '            if writer != r.seat {' '            if writer.is_empty() {' \
+   a_testers_cell_is_the_testers_and_the_head_is_the_writers
+# TSW4 (2.4.6 §1) the time of a tester's cell stays the writer's
+kt '        if !from && !to {' '        if !from && !to || m.passed.is_none() {' \
+   the_time_of_a_testers_cell_is_the_testers
+# TSW5 (2.4.6 §1) the time of the seat the task leaves goes on
+kt '                let left = open.iter().filter(|r| r.run == run && r.who == left);' \
+   '                let left = open.iter().filter(|r| r.run == run && r.who == left && r.id.is_empty());' \
+   the_time_of_a_testers_cell_is_the_testers
+# TSW6 (2.4.6 §1) the tester is taken off the task of its own
+kt '        if self.passed.is_some() {' '        if self.passed.as_deref() == Some("") {' \
+   the_time_of_a_testers_cell_is_the_testers
+
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \
    a_report_is_refused_aside_and_where_the_cell_asks_more
@@ -428,8 +476,10 @@ kt '        if rd(self.db.rollback_running(&r.item.project))?.is_some() {' \
 kf '    if !words_ok(&b.said, SAID_MAX, false) {' '    if b.said.is_empty() {' \
    a_report_is_refused_in_a_rollback_and_with_odd_characters
 # DFO53 (item 4b) a head that cannot be read is taken as the same
-kt '        let now = self.inspect.head_now(r.seat);' \
-   '        let now = self.inspect.head_now(r.seat).or_else(|e| want.clone().ok_or(e));' \
+kt '        let now = self.inspect.head_now(&writer);
+        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
+   '        let now = self.inspect.head_now(&writer).or_else(|e| want.clone().ok_or(e));
+        let fields = tk::review_fields(&done.id, want.as_deref(), &now, &writer);' \
    a_guarded_cell_asks_again_when_the_work_changed
 # DFO54 (item 4g) a cell's key of 40 characters gets no note
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_resume.rs \
