@@ -152,7 +152,9 @@ pub(crate) fn add_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> 
         by: who.to_owned(),
     };
     let done = |n: &NoteRow| kept_text(StatusCode::OK, &json!({ "note": note_json(n) }));
-    let w = db.add_note(n, key, kept, done).map_err(crate::dev_flow::read_failed)?;
+    let w = db
+        .add_note(n, key, kept, done)
+        .map_err(crate::dev_flow::read_failed)?;
     if let Wrote::New(n) = &w {
         let id = format!("{PUT_EVENT_PREFIX}{}", n.id);
         tell_page(cx.store, note_event(NOTE_PUT, id, n, &n.at));

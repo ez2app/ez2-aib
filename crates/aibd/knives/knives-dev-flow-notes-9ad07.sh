@@ -135,12 +135,18 @@ kd '         WHERE NOT EXISTS (SELECT 1 FROM note_acks WHERE note = ?1 AND seat 
    two_at_once_are_two_times_and_the_first_answer_stays
 # FNT28 another's words begin a line of their own by a break JSON leaves
 kt '        s = s.replace(raw, said);' \
-   '        let _ = (raw, said);' \
+   '        s = s.replace(raw, raw); let _ = said;' \
    the_persons_notes_are_said_apart_and_a_tickets_own_are_not
 # FNT29 a refusal's notes are said among its data
 kt '        Some((status, (data, notes))) if !notes.is_empty() => {' \
    '        Some((status, (data, notes))) if notes.len() == 1 => {' \
    the_persons_notes_are_said_apart_and_a_tickets_own_are_not
+# FNT30 a partial sheet keeps no answer to a note
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '            for a in &acks {' \
+   '            for a in acks.iter().filter(|_| row.status != LOOKBACK_PARTIAL) {' \
+   --expect-fail a_partial_sheet_keeps_the_answer_to_a_note \
+   -- cargo test -p aibd --locked --lib a_partial_sheet_keeps_the_answer_to_a_note
 # FNT0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_notes.rs <<'PY'
 import subprocess, sys

@@ -14001,13 +14001,18 @@ mod tests {
         let db = open_at(&p);
         let k = || key("lb1", "h1");
         let w = db
-            .add_lookback(lookback_row("dfl_1", LOOKBACK_PARTIAL), Vec::new(), k(), |r| {
-                r.id.clone()
-            })
+            .add_lookback(
+                lookback_row("dfl_1", LOOKBACK_PARTIAL),
+                Vec::new(),
+                k(),
+                |r| r.id.clone(),
+            )
             .expect("write");
         assert!(matches!(w, Wrote::New(_)), "reason: not_written");
         let again = db
-            .add_lookback(lookback_row("dfl_2", LOOKBACK_OK), Vec::new(), k(), |r| r.id.clone())
+            .add_lookback(lookback_row("dfl_2", LOOKBACK_OK), Vec::new(), k(), |r| {
+                r.id.clone()
+            })
             .expect("again");
         assert!(
             matches!(again, Wrote::Replayed(ref a) if a == "dfl_1"),
@@ -16462,16 +16467,28 @@ mod tests {
         role(&db, "r1", Role::Write, "seat_a", true);
         role(&db, "r2", Role::Review, "seat_b", true);
         noted(&db, "n1", "blue, not red");
-        assert_eq!(db.notes_unseen("seat_a", None, "i1").expect("unseen").len(), 1);
-        assert!(taken(&db, "seat_b", None).is_empty(), "reason: to_a_reviewer");
+        assert_eq!(
+            db.notes_unseen("seat_a", None, "i1").expect("unseen").len(),
+            1
+        );
+        assert!(
+            taken(&db, "seat_b", None).is_empty(),
+            "reason: to_a_reviewer"
+        );
         assert_eq!(taken(&db, "seat_a", None), [one("n1", false)]);
-        assert!(db.notes_unseen("seat_a", None, "i1").expect("unseen").is_empty());
+        assert!(db
+            .notes_unseen("seat_a", None, "i1")
+            .expect("unseen")
+            .is_empty());
         assert_eq!(
             taken(&db, "seat_a", Some("s1")),
             [one("n1", true)],
             "reason: not_given_again_or_said_as_new"
         );
-        assert!(taken(&db, "seat_a", Some("s1")).is_empty(), "reason: a_third_time");
+        assert!(
+            taken(&db, "seat_a", Some("s1")).is_empty(),
+            "reason: a_third_time"
+        );
         // no answer yet, and the session's id only came to be known: not another conversation
         let open = db.notes_unanswered("seat_a", "p1").expect("open");
         assert_eq!(open.len(), 1);
@@ -16480,16 +16497,28 @@ mod tests {
         // twice in s2: the first of s3 is none of s3's again
         taken(&db, "seat_a", Some("s2"));
         let of_s3 = db.notes_unseen("seat_a", Some("s3"), "i1").expect("unseen");
-        assert!(of_s3.is_empty(), "precondition: the_first_had_no_conversation");
+        assert!(
+            of_s3.is_empty(),
+            "precondition: the_first_had_no_conversation"
+        );
         noted(&db, "n2", "round, not square");
         for (s, again) in [("s1", false), ("s1", true), ("s2", false)] {
             let got = taken(&db, "seat_a", Some(s));
-            assert!(got.contains(&one("n2", again)), "reason: again_of_another_conversation {s}");
+            assert!(
+                got.contains(&one("n2", again)),
+                "reason: again_of_another_conversation {s}"
+            );
         }
         // another writer: it has its own count
         role(&db, "r3", Role::Write, "seat_c", true);
-        assert_eq!(taken(&db, "seat_c", None), [one("n1", false), one("n2", false)]);
-        assert!(taken(&db, "seat_a", Some("s9")).is_empty(), "reason: to_the_one_before");
+        assert_eq!(
+            taken(&db, "seat_c", None),
+            [one("n1", false), one("n2", false)]
+        );
+        assert!(
+            taken(&db, "seat_a", Some("s9")).is_empty(),
+            "reason: to_the_one_before"
+        );
         // and none is said to wait for it: no answer would carry one
         let waits = db.notes_unseen("seat_a", Some("s9"), "i1").expect("unseen");
         assert!(waits.is_empty(), "reason: waits_for_what_never_comes");
@@ -16509,10 +16538,16 @@ mod tests {
         noted(&db, "n1", "blue, not red");
         let mut got: Vec<(String, bool)> = std::thread::scope(|s| {
             let both = [(); 2].map(|()| s.spawn(|| taken(&db, "seat_a", None)));
-            both.into_iter().flat_map(|t| t.join().expect("join")).collect()
+            both.into_iter()
+                .flat_map(|t| t.join().expect("join"))
+                .collect()
         });
         got.sort();
-        assert_eq!(got, [one("n1", false), one("n1", true)], "reason: the_same_time_twice");
+        assert_eq!(
+            got,
+            [one("n1", false), one("n1", true)],
+            "reason: the_same_time_twice"
+        );
         for (n, how) in [("1", "made it blue"), ("2", "another word")] {
             let ack = notes::NoteAck {
                 note: "n1".into(),
@@ -16523,7 +16558,7 @@ mod tests {
             };
             let row = lookback_row(&format!("dfl_{n}"), LOOKBACK_OK);
             db.add_lookback(row, vec![ack], key(n, n), |r| r.id.clone())
-                .expect("sheet");
+                .expect("reason: the_second_sheet_refused");
         }
         let with = db.notes_on("i1").expect("on");
         let ack = with[0].1[0].ack.as_ref().expect("reason: no_answer");
@@ -16543,7 +16578,11 @@ mod tests {
         }
         assert_eq!(taken(&db, "seat_a", None).len(), notes::NOTES_AT_ONCE);
         let next = taken(&db, "seat_a", None);
-        assert_eq!(next[0], one("n6", false), "reason: a_new_one_waits_for_an_old");
+        assert_eq!(
+            next[0],
+            one("n6", false),
+            "reason: a_new_one_waits_for_an_old"
+        );
         let d = tempfile::tempdir().expect("tempdir");
         let db = open_at(&d.path().join(FLOW_FILE));
         with_item(&db);
@@ -16551,7 +16590,11 @@ mod tests {
         for n in 1..=3 {
             noted(&db, &format!("n{n}"), &"字".repeat(notes::NOTE_TEXT_MAX));
         }
-        assert_eq!(taken(&db, "seat_a", None).len(), 2, "reason: too_many_characters");
+        assert_eq!(
+            taken(&db, "seat_a", None).len(),
+            2,
+            "reason: too_many_characters"
+        );
     }
 
     // DNW-S1 (2.4.5 B §1) a version 21 file (2.4.4's) opens at V_CALLS with the three tables and

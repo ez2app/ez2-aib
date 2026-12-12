@@ -290,7 +290,10 @@ impl FlowDb {
         if writer_in(&c, item)?.as_deref() != Some(seat) || done_in(&c, item)? {
             return Ok(Vec::new());
         }
-        let items = chain_in(&c, item)?.unwrap_or_default().into_iter().collect();
+        let items = chain_in(&c, item)?
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
         let open = open_in(&c, seat, session, &items)?;
         let unseen = open.into_iter().filter(|(_, _, here)| *here == 0);
         Ok(unseen.map(|(n, _, _)| n).collect())

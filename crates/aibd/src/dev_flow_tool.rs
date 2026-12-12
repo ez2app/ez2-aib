@@ -384,7 +384,11 @@ fn pretty(v: &Value) -> String {
 
 /// The line breaks JSON leaves as they are, said as JSON escapes: nobody's words begin a line.
 fn one_line(s: &str) -> String {
-    let breaks = [("\u{0085}", "\\u0085"), ("\u{2028}", "\\u2028"), ("\u{2029}", "\\u2029")];
+    let breaks = [
+        ("\u{0085}", "\\u0085"),
+        ("\u{2028}", "\\u2028"),
+        ("\u{2029}", "\\u2029"),
+    ];
     let mut s = s.to_owned();
     for (raw, said) in breaks {
         s = s.replace(raw, said);
@@ -470,7 +474,11 @@ fn described() -> String {
 const SHAPES: [(&str, &str, &str); 42] = [
     ("item", "string", "a task's id"),
     ("ticket", "string", "one of the task's ticket ids"),
-    ("note", "string", "one of the person's notes, by id, in full"),
+    (
+        "note",
+        "string",
+        "one of the person's notes, by id, in full",
+    ),
     ("form", "object", "the ticket's form"),
     (
         "need_gb",
@@ -795,19 +803,27 @@ mod tests {
         let mut v = json!({ "ticket": { "data": true, "form": theirs } });
         let plain = shown(&v);
         let apart_at = format!("\n{NOTES_SAY}\n");
-        assert!(!plain.contains(&apart_at), "reason: anothers_words_as_the_persons");
+        assert!(
+            !plain.contains(&apart_at),
+            "reason: anothers_words_as_the_persons"
+        );
         for k in NOTE_KEYS {
             v[k] = json!([{ "id": "dfo_1", "text": "Mango-true" }]);
             let said = shown(&v);
             let (data, notes) = said.split_once(&apart_at).expect("reason: not_apart");
             assert!(data.contains("Kiwi-false") && !data.contains("Mango-true"));
-            assert!(notes.contains("Mango-true") && !notes.contains("Kiwi-false"), "reason: {k}");
+            assert!(
+                notes.contains("Mango-true") && !notes.contains("Kiwi-false"),
+                "reason: {k}"
+            );
             v[k] = Value::Null;
             v.as_object_mut().expect("object").remove(k);
         }
         let refused = json!({ "code": "notes_first", "notes": [{ "text": "Mango-true" }] });
         let said = failed(true, &format!("HTTP 409: {refused}"));
-        let (data, notes) = said.split_once(&apart_at).expect("reason: not_apart_in_a_refusal");
+        let (data, notes) = said
+            .split_once(&apart_at)
+            .expect("reason: not_apart_in_a_refusal");
         assert!(data.starts_with("HTTP 409: ") && data.contains("notes_first"));
         assert!(notes.contains("Mango-true"));
         // a line break JSON does not escape begins no line either (afb95 REVIEW dcd06b322 L1)

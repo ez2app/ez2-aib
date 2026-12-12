@@ -26,14 +26,27 @@ fn a_part_with_nothing_to_say_is_not_in_the_card() {
     for k in ["ask", "up", "at", "places", "below", "skip_why"] {
         assert!(v.get(k).is_none(), "reason: {k}_with_nothing_to_say");
     }
-    for k in ["worked_ms", "waited_ms", "stopped_ms", "last_at", "needs", "sent_back", "est_min"] {
-        assert!(v["basics"].get(k).is_none(), "reason: {k}_with_nothing_to_say");
+    for k in [
+        "worked_ms",
+        "waited_ms",
+        "stopped_ms",
+        "last_at",
+        "needs",
+        "sent_back",
+        "est_min",
+    ] {
+        assert!(
+            v["basics"].get(k).is_none(),
+            "reason: {k}_with_nothing_to_say"
+        );
     }
     assert_eq!(v["basics"]["write"], json!([{ "seat": A, "brand": null }]));
     assert_eq!(v["basics"]["review"], json!([{ "seat": B, "brand": null }]));
     assert!(!v.to_string().contains('?'), "reason: a_question_mark");
     let cells = v["stations"].as_array().expect("reason: no_stations");
-    assert!(cells.iter().all(|c| c.get("times").is_none() && c.get("passed_by").is_none()));
+    assert!(cells
+        .iter()
+        .all(|c| c.get("times").is_none() && c.get("passed_by").is_none()));
     let book = &v["basics"]["rulebook"];
     assert_eq!(book["id"], GENERAL);
     assert_eq!(book["builtin"], true);
@@ -73,7 +86,11 @@ fn what_was_sent_back_is_counted_where_it_went() {
     ok(h.seat(B, &fail(&item, "r1")));
     let v = read(&h, &item);
     let now = h.cell(&item).expect("reason: no_cell");
-    assert_eq!(station(&v, &now)["sent_back"], 1, "reason: not_where_it_went");
+    assert_eq!(
+        station(&v, &now)["sent_back"],
+        1,
+        "reason: not_where_it_went"
+    );
     assert_eq!(v["basics"]["sent_back"], 1);
     assert_eq!(v["basics"]["tests"][0]["sent_back"], 1);
 }
@@ -93,7 +110,10 @@ fn an_item_above_says_where_the_tasks_under_it_stand() {
     ok(h.page(&assign(&pear, "review", B, "r1")));
     ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
     let v = read(&h, &fruit);
-    assert!(v.get("stations").is_none(), "reason: stations_of_an_item_above");
+    assert!(
+        v.get("stations").is_none(),
+        "reason: stations_of_an_item_above"
+    );
     let places = &v["places"];
     assert_eq!(places["total"], 2, "reason: counts_what_is_beside");
     assert_eq!(places["not_begun"], 1);
@@ -104,7 +124,10 @@ fn an_item_above_says_where_the_tasks_under_it_stand() {
     assert_eq!(below[0]["id"], json!(pear));
     let v = read(&h, &plum);
     assert_eq!(v["number"], "1.2", "reason: not_its_place");
-    assert_eq!(v["up"], json!([{ "id": fruit, "name": "Fruit", "level": 1 }]));
+    assert_eq!(
+        v["up"],
+        json!([{ "id": fruit, "name": "Fruit", "level": 1 }])
+    );
 }
 
 // DCD-5 an item that is not there is 404, the plugin off is refused as every read

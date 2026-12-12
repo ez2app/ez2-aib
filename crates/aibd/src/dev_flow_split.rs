@@ -2578,9 +2578,15 @@ mod tests {
             ok(crate::dev_flow_card::card_answer(true, db, &h.store, &id))
         };
         let added = by_hand("s1", 4, "a1");
-        assert_eq!(added["ask"]["from_parent"], true, "reason: not_said_as_from_above");
+        assert_eq!(
+            added["ask"]["from_parent"], true,
+            "reason: not_said_as_from_above"
+        );
         assert_eq!(added["ask"]["from"], json!(h.id(&p, "s1")));
-        assert!(by_hand("o", 2, "a2").get("ask").is_none(), "reason: words_guessed");
+        assert!(
+            by_hand("o", 2, "a2").get("ask").is_none(),
+            "reason: words_guessed"
+        );
         // L4: the estimate says how many tasks have none
         let s1 = card("s1")["basics"].clone();
         assert_eq!(s1["est_min"], 60);
@@ -2611,7 +2617,11 @@ mod tests {
         assert_eq!(ok(line(&new))["counts"]["words"], 1);
         let gone = (StatusCode::NOT_FOUND, "not_found".to_owned());
         assert_eq!(code(&card(&old)), gone);
-        assert_eq!(code(&line(&old)), gone, "reason: a_timeline_of_what_is_not_there");
+        assert_eq!(
+            code(&line(&old)),
+            gone,
+            "reason: a_timeline_of_what_is_not_there"
+        );
         // a page left open on the old one writes no note nobody would read (18992 r2 L2)
         let note = |id: &str, k: &str| {
             let b = json!({
@@ -2637,7 +2647,12 @@ mod tests {
         let read = |k: &str| {
             let db = Ok(h.db.clone());
             let id = h.id(&p, k);
-            ok(crate::dev_flow_timeline::timeline_answer(true, db, &id, &HashMap::new()))
+            ok(crate::dev_flow_timeline::timeline_answer(
+                true,
+                db,
+                &id,
+                &HashMap::new(),
+            ))
         };
         let s1 = read("s1");
         assert_eq!(s1["counts"]["words"], 1, "reason: not_what_was_said");
@@ -2647,12 +2662,18 @@ mod tests {
         assert_eq!(said.expect("reason: no_said")["text"], "付款要串綠界。");
         let agreed = lines.iter().find(|l| l["what"] == "draft_ok");
         let agreed = agreed.expect("reason: no_draft_ok");
-        assert_eq!((&agreed["by"], &agreed["version"]), (&json!(PERSON), &json!(1)));
+        assert_eq!(
+            (&agreed["by"], &agreed["version"]),
+            (&json!(PERSON), &json!(1))
+        );
         let o = read("o");
         assert_eq!(o["counts"]["words"], 2, "reason: the_same_words_twice");
         assert_eq!(o["counts"]["agree"], 1);
         let t1 = read("t1");
-        assert_eq!(t1["counts"]["words"], 0, "reason: the_words_of_the_item_above");
+        assert_eq!(
+            t1["counts"]["words"], 0,
+            "reason: the_words_of_the_item_above"
+        );
         assert_eq!(t1["counts"]["agree"], 0);
     }
 

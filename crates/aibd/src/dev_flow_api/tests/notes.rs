@@ -58,7 +58,11 @@ fn at_lookback() -> (Here, String) {
     }
     ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
     ok(h.seat(A, &file(&pear, "done", DONE_TEXT, "d1")));
-    assert_eq!(h.cell(&pear).as_deref(), Some(LOOKBACK), "precondition: not_there");
+    assert_eq!(
+        h.cell(&pear).as_deref(),
+        Some(LOOKBACK),
+        "precondition: not_there"
+    );
     (h, pear)
 }
 
@@ -103,10 +107,17 @@ fn the_page_writes_a_note_and_a_seat_does_not() {
     let none = code(&h.page(&note("dfi_nope", "n3")));
     assert_eq!(none.0, StatusCode::NOT_FOUND);
     let on_card = card_notes(&h, &item);
-    assert_eq!(on_card.as_array().map(Vec::len), Some(1), "reason: written_twice");
+    assert_eq!(
+        on_card.as_array().map(Vec::len),
+        Some(1),
+        "reason: written_twice"
+    );
     ok(on_text(&"字".repeat(2000), "t7"));
     ok(on_text("first\n\tsecond 👨\u{200d}👩 ❤\u{fe0f}", "t8"));
-    assert!(on_card[0].get("with").is_none(), "reason: said_as_handed_over");
+    assert!(
+        on_card[0].get("with").is_none(),
+        "reason: said_as_handed_over"
+    );
 }
 
 // DNT2 the writer's next answer carries it, said as again the second time; a reviewer's, a
@@ -117,18 +128,34 @@ fn the_writers_next_answer_carries_the_note() {
     let item = h.item(&[A], &[B]);
     ok(h.page(&note(&item, "n1")));
     let said = || json!({ "ticket": {} });
-    assert!(left_with(&h, B, StatusCode::OK, said()).is_null(), "reason: to_a_reviewer");
+    assert!(
+        left_with(&h, B, StatusCode::OK, said()).is_null(),
+        "reason: to_a_reviewer"
+    );
     let refused = json!({ "code": "not_at_step" });
-    assert!(left_with(&h, A, StatusCode::CONFLICT, refused).is_null(), "reason: on_a_refusal");
-    assert!(left_with(&h, A, StatusCode::ACCEPTED, said()).is_null(), "reason: on_a_202");
+    assert!(
+        left_with(&h, A, StatusCode::CONFLICT, refused).is_null(),
+        "reason: on_a_refusal"
+    );
+    assert!(
+        left_with(&h, A, StatusCode::ACCEPTED, said()).is_null(),
+        "reason: on_a_202"
+    );
     let got = left_with(&h, A, StatusCode::OK, said());
     assert_eq!(got[0]["text"], WORDS, "reason: no_note");
     assert_eq!(got[0]["again"], false);
     let twice = left_with(&h, A, StatusCode::OK, said());
     assert_eq!(twice[0]["again"], true, "reason: again_not_said");
-    assert!(left_with(&h, A, StatusCode::OK, said()).is_null(), "reason: a_third_time");
+    assert!(
+        left_with(&h, A, StatusCode::OK, said()).is_null(),
+        "reason: a_third_time"
+    );
     let with = card_notes(&h, &item)[0]["with"].clone();
-    assert_eq!(with, json!([{ "seat": A, "sent_at": AT }]), "reason: not_whom_or_when");
+    assert_eq!(
+        with,
+        json!([{ "seat": A, "sent_at": AT }]),
+        "reason: not_whom_or_when"
+    );
 }
 
 // DNT3 (補 r5 M1) the asker hung up: the act is done, and no note is written as handed over; one
@@ -155,10 +182,19 @@ async fn a_note_is_not_handed_to_an_asker_that_hung_up() {
     go.send(()).expect("reason: dropped_with_the_asker");
     told.await.expect("reason: the_act_not_done");
     // what follows the act is done too before the look
-    while crate::dev_flow_desk::running("dnt3") > 0 {
+    for n in 0.. {
+        if crate::dev_flow_desk::running("dnt3") == 0 {
+            break;
+        }
+        assert!(n < 5_000, "reason: the_act_never_ended");
+        // a test's short poll of at most 10 s, no timer to register (ADR 0005 named exception)
+        #[allow(clippy::disallowed_methods)]
         tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     }
-    assert!(card_notes(&h, &item)[0].get("with").is_none(), "reason: handed_to_nobody");
+    assert!(
+        card_notes(&h, &item)[0].get("with").is_none(),
+        "reason: handed_to_nobody"
+    );
     // one that waits has it, once more with its next, and no third time
     let mut got = Vec::new();
     for _ in 0..3 {
@@ -221,7 +257,11 @@ fn the_sheet_waits_for_the_note_and_answers_it() {
     let v = got.expect("answer").1;
     assert_eq!(v["waiting"], 1);
     let carried = left_with(&h, A, StatusCode::CONFLICT, v);
-    assert_eq!(carried[0]["id"], json!(n), "reason: refused_without_the_note");
+    assert_eq!(
+        carried[0]["id"],
+        json!(n),
+        "reason: refused_without_the_note"
+    );
     let got = hand_in(&h, &pear, json!([]), "s2");
     assert_eq!(code(&got).1, "read_mismatch", "reason: a_note_left_out");
     let v = got.expect("answer").1;
@@ -264,21 +304,39 @@ fn many_notes_are_all_named_and_their_words_held_to_one_answer() {
     let held = |list: &Value, cut: &Value| {
         let list = list.as_array().expect("reason: no_list").clone();
         let named: HashSet<String> = list.iter().map(|n| text(&n["id"])).collect();
-        assert_eq!(named, ids.iter().cloned().collect(), "reason: a_note_not_named");
+        assert_eq!(
+            named,
+            ids.iter().cloned().collect(),
+            "reason: a_note_not_named"
+        );
         let whole = list.iter().filter(|n| n["text"].is_string()).count();
-        assert_eq!((whole, cut), (2, &json!(2)), "reason: not_held_to_one_answer");
+        assert_eq!(
+            (whole, cut),
+            (2, &json!(2)),
+            "reason: not_held_to_one_answer"
+        );
         text(&list[3]["id"])
     };
     let v = ok(see(A, json!({})));
     let last = held(&v["notes_unanswered"], &v["notes_unanswered_cut"]);
     let one = ok(see(A, json!({ "note": last })));
-    assert_eq!(one["note"]["text"], "字".repeat(1900), "reason: the_rest_not_read");
+    assert_eq!(
+        one["note"]["text"],
+        "字".repeat(1900),
+        "reason: the_rest_not_read"
+    );
     let got = hand_in(&h, &pear, json!([]), "s1").expect("answer").1;
     assert_eq!(got["code"], "read_mismatch");
     held(&got["missing_notes"], &got["missing_notes_cut"]);
     let theirs = ok(see(B, json!({})));
-    assert!(theirs.get("notes_unanswered").is_none(), "reason: to_a_reviewer");
-    assert!(see(B, json!({ "note": ids[0] })).is_err(), "reason: to_a_reviewer");
+    assert!(
+        theirs.get("notes_unanswered").is_none(),
+        "reason: to_a_reviewer"
+    );
+    assert!(
+        see(B, json!({ "note": ids[0] })).is_err(),
+        "reason: to_a_reviewer"
+    );
 }
 
 // DNT5 (R32) the events of a note have its id and never its words

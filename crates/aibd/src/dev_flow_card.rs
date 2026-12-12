@@ -31,7 +31,9 @@ use crate::dev_flow_board::{ai_json, is_under, rows_of, Row, STATE_CANCELLED, ST
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
-use aib_store::flow::{Cell, DraftRow, FlowDb, ItemRow, Role, Snapshot, SpanRow, SplitView, StepRow};
+use aib_store::flow::{
+    Cell, DraftRow, FlowDb, ItemRow, Role, Snapshot, SpanRow, SplitView, StepRow,
+};
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
@@ -63,7 +65,11 @@ fn walk_of(
     let Some(s) = last else {
         let found = rb::rulebook_of_item(snap, item).and_then(|(rulebook, _)| {
             let (version, cells) = rb::latest_cells(snap, &rulebook)?;
-            Some(Walk { rulebook, version, cells })
+            Some(Walk {
+                rulebook,
+                version,
+                cells,
+            })
         });
         return Ok(found);
     };
@@ -156,7 +162,10 @@ fn stations_of(walk: &Walk, steps: &[StepRow], spans: &[SpanRow]) -> Vec<Value> 
         for s in spans.iter().filter(|s| s.cell == c.key) {
             spent.add(s);
             if s.end_at.is_none() {
-                v.insert("since".to_owned(), json!({ "at": s.start_at, "kind": s.kind }));
+                v.insert(
+                    "since".to_owned(),
+                    json!({ "at": s.start_at, "kind": s.kind }),
+                );
             }
         }
         spent.put(&mut v);
@@ -281,7 +290,12 @@ fn ask_of(
     v.insert("from_parent".to_owned(), json!(from.id != item.id));
     v.insert("draft_version".to_owned(), json!(b.draft_version));
     v.insert("rows".to_owned(), json!(rows));
-    put(&mut v, "part", kept.get(&from.id).map_or(Value::Null, |k| k["part"].clone()));
+    put(
+        &mut v,
+        "part",
+        kept.get(&from.id)
+            .map_or(Value::Null, |k| k["part"].clone()),
+    );
     if let Some(l) = &draft.lock {
         v.insert("agreed".to_owned(), json!({ "by": l.who, "at": l.at }));
     }
@@ -329,7 +343,11 @@ fn basics_of(
     spent.put(&mut v);
     put(&mut v, "last_at", json!(last));
     let mut needs = Vec::new();
-    for p in view.prereqs.iter().filter(|p| p.active && p.item == item.id) {
+    for p in view
+        .prereqs
+        .iter()
+        .filter(|p| p.active && p.item == item.id)
+    {
         if let Some(n) = view.items.iter().find(|i| i.id == p.needs) {
             needs.push(json!({ "id": n.id, "name": n.name, "done": db.done(&n.id)? }));
         }
@@ -379,10 +397,15 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     v.insert("name".to_owned(), json!(item.name));
     v.insert("level".to_owned(), json!(item.level));
     v.insert("rev".to_owned(), json!(item.rev));
-    v.insert("number".to_owned(), json!(number_of(&view.items, &up, item)));
+    v.insert(
+        "number".to_owned(),
+        json!(number_of(&view.items, &up, item)),
+    );
     v.insert("state".to_owned(), json!(row.state));
     v.insert("dot".to_owned(), json!(row.dot.as_str()));
-    let trail = up.iter().map(|i| json!({ "id": i.id, "name": i.name, "level": i.level }));
+    let trail = up
+        .iter()
+        .map(|i| json!({ "id": i.id, "name": i.name, "level": i.level }));
     put(&mut v, "up", trail.collect());
     put(&mut v, "skip_why", json!(item.skip_why));
     put(&mut v, "ask", json!(ask_of(db, &view, &up, item)?));
@@ -414,7 +437,9 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
         }
     }
     v.insert("basics".to_owned(), Value::Object(basics));
-    let below = rows.iter().filter(|r| r.item.parent.as_deref() == Some(&*item.id));
+    let below = rows
+        .iter()
+        .filter(|r| r.item.parent.as_deref() == Some(&*item.id));
     let below = below.map(|r| {
         let mut b = json!({
             "id": r.item.id,
@@ -430,7 +455,9 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     });
     put(&mut v, "below", below.collect());
     let notes = db.notes_on(&item.id)?;
-    let notes = notes.iter().map(|(n, w)| crate::dev_flow_notes::with_json(n, w));
+    let notes = notes
+        .iter()
+        .map(|(n, w)| crate::dev_flow_notes::with_json(n, w));
     put(&mut v, "notes", notes.collect());
     Ok(Some(Value::Object(v)))
 }

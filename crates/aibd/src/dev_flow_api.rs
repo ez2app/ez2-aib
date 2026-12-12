@@ -10650,13 +10650,23 @@ mod tests {
             let n = text(&ok(l.h.page(&b))["note"]["id"]);
             let mut v = json!({ "done": true });
             let (db, store) = (&l.h.db, &l.h.store);
-            assert!(crate::dev_flow_notes::put_in(db, store, A, StatusCode::OK, &mut v, AT));
+            assert!(crate::dev_flow_notes::put_in(
+                db,
+                store,
+                A,
+                StatusCode::OK,
+                &mut v,
+                AT
+            ));
             let read = json!([
                 line(&one, l.rev(&one), HOW),
                 line(&two, l.rev(&two), HOW),
                 { "kind": "note", "id": n, "how": HOW },
             ]);
-            assert_eq!(code(&l.sheet(A, &sheet(&l.t1, read, "s1"))).1, "read_partial");
+            assert_eq!(
+                code(&l.sheet(A, &sheet(&l.t1, read, "s1"))).1,
+                "read_partial"
+            );
             let rest = json!([line(&two, l.rev(&two), HOW)]);
             let r = l.sheet(A, &sheet(&l.t1, rest, "s2"));
             assert_eq!(code(&r).0, StatusCode::OK, "reason: the_answer_not_kept");

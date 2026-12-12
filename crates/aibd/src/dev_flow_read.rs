@@ -345,7 +345,9 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     };
     // 3.3.3: the person's notes handed to the writer and not answered yet; a reviewer has none
     let notes = match role {
-        Reads::Writer => db.notes_unanswered(seat, &item.project).map_err(read_failed)?,
+        Reads::Writer => db
+            .notes_unanswered(seat, &item.project)
+            .map_err(read_failed)?,
         Reads::Reviewer => Vec::new(),
     };
     if let Some(id) = &b.note {

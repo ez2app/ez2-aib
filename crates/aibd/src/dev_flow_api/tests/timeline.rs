@@ -137,7 +137,10 @@ fn a_council_that_ended_with_no_conclusion_and_a_note_are_lines_too() {
     assert_eq!(all[0]["council"], "dfc_1");
     let said = all.iter().find(|l| l["kind"] == WORDS);
     let said = said.expect("reason: no_note");
-    assert_eq!((&said["what"], &said["text"]), (&json!("note"), &json!("blue, not red")));
+    assert_eq!(
+        (&said["what"], &said["text"]),
+        (&json!("note"), &json!("blue, not red"))
+    );
 }
 
 // DTL-4 what is asked in another shape is refused, an item that is not there is 404, the plugin

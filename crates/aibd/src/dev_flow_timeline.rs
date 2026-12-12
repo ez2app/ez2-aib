@@ -128,11 +128,7 @@ fn of_ticket(db: &FlowDb, t: TicketRow) -> aib_store::Result<Option<Line>> {
 
 /// The person's own words the breakdown names for the items `ids`, each once, and the draft
 /// they agreed to when any of `ids` names a row of it.
-fn of_draft(
-    db: &FlowDb,
-    view: &SplitView,
-    ids: &BTreeSet<String>,
-) -> aib_store::Result<Vec<Line>> {
+fn of_draft(db: &FlowDb, view: &SplitView, ids: &BTreeSet<String>) -> aib_store::Result<Vec<Line>> {
     let Some((draft, rows)) = draft_now(db, view)? else {
         return Ok(Vec::new());
     };
@@ -213,11 +209,7 @@ fn of_council(c: CouncilRows) -> Vec<Line> {
 }
 
 /// Every line of `ids`, the latest first.
-fn lines_of(
-    db: &FlowDb,
-    view: &SplitView,
-    ids: &BTreeSet<String>,
-) -> aib_store::Result<Vec<Line>> {
+fn lines_of(db: &FlowDb, view: &SplitView, ids: &BTreeSet<String>) -> aib_store::Result<Vec<Line>> {
     let mut out = of_draft(db, view, ids)?;
     for id in ids {
         for t in db.tickets_of(id)? {
@@ -262,7 +254,9 @@ fn asked(q: &HashMap<String, String>) -> Result<Asked, Refused> {
                 out.kind = Some(known.ok_or_else(|| bad("kind", msg))?);
             }
             "before" => {
-                let at = v.split_once(CUT).filter(|(a, i)| !a.is_empty() && !i.is_empty());
+                let at = v
+                    .split_once(CUT)
+                    .filter(|(a, i)| !a.is_empty() && !i.is_empty());
                 let (at, id) = at.ok_or_else(|| bad("before", "before is the next of a page"))?;
                 out.before = Some((at.to_owned(), id.to_owned()));
             }
