@@ -126,7 +126,7 @@ mod held {
 
         /// The open file really is `name` right under this folder, else `moved_elsewhere` or
         /// `another_name`.
-        fn holds(&self, f: &File, name: &OsStr) -> io::Result<()> {
+        pub(super) fn holds(&self, f: &File, name: &OsStr) -> io::Result<()> {
             let at = fileid::final_path(f)?;
             let cut = at.iter().rposition(|c| *c == BACKSLASH).unwrap_or(0);
             if at.get(..cut) == Some(self.real.as_slice()) {
@@ -210,6 +210,7 @@ mod tests {
     #[test]
     fn a_held_folder_stays_and_a_junction_is_refused() {
         use std::ffi::OsStr;
+        use std::fs::File;
         let d = std::env::temp_dir().join(format!("aib-sys-winhold-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir(&d).expect("tmp");
@@ -236,6 +237,16 @@ mod tests {
             held.entry(OsStr::new("ln\\f"), REMOVE).is_err(),
             "reason: through_a_junction"
         );
+        // the same name under another folder: the folder itself is looked at, not the name only
+        // (aeb5c int8 M1)
+        let elsewhere = File::open(out.join("f")).expect("open");
+        let said = held.holds(&elsewhere, OsStr::new("f"));
+        assert_eq!(
+            said.map_err(|e| e.to_string()),
+            Err("moved_elsewhere".to_owned()),
+            "reason: another_folders_file_held"
+        );
+        drop(elsewhere);
         assert!(held.down(OsStr::new("in")).is_ok());
         // where the disk makes 8.3 names, one opens the long name's folder and is refused
         std::fs::create_dir(a.join("a-long-name")).expect("long");

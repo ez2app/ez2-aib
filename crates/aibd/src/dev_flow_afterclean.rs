@@ -1450,7 +1450,10 @@ mod at {
         let made = trash.join(name);
         std::fs::create_dir(&made).map_err(|_| WHY_MOVE_FAILED)?;
         // held until the record is written beside it (afb95 int7 N1)
-        let into = bin.down(name).map_err(|_| WHY_MOVE_FAILED)?;
+        let Ok(into) = bin.down(name) else {
+            let _ = std::fs::remove_dir(&made);
+            return Err(WHY_MOVE_FAILED);
+        };
         if let Err(e) = into.take(&f, dir, last, OsStr::new("moved")) {
             tracing::warn!(error = %e, "dev-flow: a file not moved to the trash");
             if std::fs::symlink_metadata(made.join("moved")).is_ok() {
