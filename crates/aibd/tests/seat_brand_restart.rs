@@ -228,9 +228,17 @@ async fn a_seat_of_each_turn_brand_answers_after_it_is_started_again() {
     }
     assert_eq!(folders.len(), 3, "one for each start of the seat");
 
+    // a second turn of the same start goes on with agy's conversation (refused until 12-12)
+    say(&d, &page, seat, "four @again", "at_second_turn").await;
+    let all = turns(cwd, 4, "at_second_turn");
+    assert!(
+        all[3].0.iter().any(|w| w.starts_with("--conversation=")),
+        "reason: second_turn_starts_anew {:?}",
+        all[3].0
+    );
+
     // a worker: the turn's program is stopped there, its copy of the folder goes, the page is told
-    say(&d, &page, seat, "four @worker", "at_worker").await;
-    turns(cwd, 4, "at_worker");
+    say(&d, &page, seat, "five @worker", "at_worker").await;
     let r = d
         .call("GET", &format!("/api/v1/seats/{seat}/sessions"), None, None)
         .await;
@@ -240,6 +248,7 @@ async fn a_seat_of_each_turn_brand_answers_after_it_is_started_again() {
         .iter()
         .map(|s| s["id"].as_str().unwrap().to_owned())
         .collect();
+    turns(cwd, 5, "at_worker");
     let trees = cwd
         .with_file_name("user")
         .join(".gemini/antigravity-cli/worktrees");

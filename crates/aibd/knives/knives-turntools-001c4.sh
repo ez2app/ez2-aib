@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TT1–TT23, EF1–EF11 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
+# TT1–TT25, EF1–EF11 (001c4 12-12, afb95 REVIEW-agy-1529-schedule-swarm A): a seat aibd starts one program
 # a turn for (agy, grok, copilot) may be seen to use only the tools on its brand's list; anything
 # else, and a turn past its time, stops the whole tree. Each, broken, turns its own test red.
 # Run from the repo root. TT12 needs unix links.
@@ -148,3 +148,11 @@ ef '    std::fs::create_dir(dir)
 tw '                stop_active(&reader_st);
                 let _ =' '                let _ = &reader_st;
                 let _ =' turn_wire::tests::a_turn_is_stopped_though_nobody_reads_what_it_said
+# TT24 an agy seat's second turn is refused for the word that goes on with its conversation
+kn aibd/src/sessions.rs '    let words = crate::agy_wire::seat_words(&spec.argv);' \
+   '    let words = crate::agy_wire::seat_words(&spec.argv).first().map_or(&[][..], |_| &spec.argv[..]);' \
+   sessions::tests::an_agy_turn_runs_in_its_empty_folder_only
+# TT25 any word that names a conversation is let in
+ag '                .is_some_and(|id| conv_id(&json!(id)).is_some()) =>' \
+   '                .is_some_and(|id| conv_id(&json!(id)).is_some() || true) =>' \
+   agy_wire::tests::turn_two_picks_the_conversation_up

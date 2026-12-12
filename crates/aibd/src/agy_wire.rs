@@ -159,6 +159,23 @@ pub fn turn_args(base: &[String], conv: Option<&str>) -> Vec<String> {
     out
 }
 
+/// A turn's words (the program first) without the `--conversation=<id>` [`turn_args`] put last:
+/// the seat's own, which the gate reads. The flag is forbidden in a seat's words, so the gate
+/// refused every second turn of an agy seat until 001c4 12-12. Only a last word with an id of
+/// agy's form goes; anywhere else, twice or with another value the gate still sees it.
+pub fn seat_words(turn: &[String]) -> &[String] {
+    match turn.split_last() {
+        Some((last, rest))
+            if last
+                .strip_prefix("--conversation=")
+                .is_some_and(|id| conv_id(&json!(id)).is_some()) =>
+        {
+            rest
+        }
+        _ => turn,
+    }
+}
+
 /// agy's own folder for a seat's environment: `.gemini` in `HOME` (`USERPROFILE` on
 /// Windows, where agy's Go runtime reads the home from it). `GEMINI_CLI_HOME` is not read by
 /// agy 1.5.19 (08de5 11-28: with it set, agy still made `$HOME/.gemini/config`), so it is not
@@ -732,6 +749,18 @@ mod tests {
         assert_eq!(turn_args(&base, None), base[1..].to_vec());
         let t2 = turn_args(&base, Some(ID));
         assert_eq!(t2.last().unwrap(), &format!("--conversation={ID}"));
+        // the gate reads the seat's words: the turn's without the one word put last
+        assert_eq!(seat_words(&t2), &t2[..t2.len() - 1]);
+        for other in ["--conversation=x", "--conversation", "--continue"] {
+            let w = vec![other.to_owned()];
+            assert_eq!(
+                seat_words(&w),
+                &w[..],
+                "reason: other_word_taken_out {other}"
+            );
+        }
+        let twice = [t2.as_slice(), &t2[t2.len() - 1..]].concat();
+        assert!(seat_words(&twice).contains(&format!("--conversation={ID}")));
         assert_eq!(t2.len(), base.len());
     }
 

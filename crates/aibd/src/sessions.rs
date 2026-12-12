@@ -686,7 +686,8 @@ fn agy_gate(
 pub(crate) fn agy_turn_check(spec: &Spec) -> Result<(), String> {
     let env = seat_env(spec, std::env::vars_os());
     let real = spec.argv.first().map(String::as_str).unwrap_or_default();
-    agy_gate(real, &spec.argv, Some(&spec.cwd), &env)
+    let words = crate::agy_wire::seat_words(&spec.argv);
+    agy_gate(real, words, Some(&spec.cwd), &env)
 }
 
 /// The grok seat's gate, at its start and again before every turn (3e53b REVIEW-grok M1: grok
@@ -4114,18 +4115,33 @@ mod tests {
         argv[0] = bin.to_string_lossy().into_owned();
         let home = d.path().join("h");
         std::fs::create_dir(&home).unwrap();
-        let turn = |cwd: &std::path::Path| {
+        let turn_with = |cwd: &std::path::Path, more: &[&str]| {
             agy_turn_check(&Spec {
                 id: "s_0123456789abcdef".into(),
-                argv: argv.clone(),
+                argv: argv
+                    .iter()
+                    .cloned()
+                    .chain(more.iter().map(|w| (*w).to_owned()))
+                    .collect(),
                 cwd: cwd.to_path_buf(),
                 env: vec![("HOME".into(), home.to_string_lossy().into_owned())],
                 pass: Vec::new(),
                 input: true,
             })
         };
+        let turn = |cwd: &std::path::Path| turn_with(cwd, &[]);
         let own = crate::agy_folder::make(d.path(), &crate::agy_folder::places(d.path())).unwrap();
         turn(&own).expect("reason: empty_folder_refused");
+        // the second turn, with the conversation agy named; no other word that picks one
+        turn_with(
+            &own,
+            &["--conversation=0f1e2d3c-4b5a-4968-8776-655443322110"],
+        )
+        .expect("reason: second_turn_refused");
+        for w in ["--conversation=latest", "--continue"] {
+            let e = turn_with(&own, &[w]).unwrap_err();
+            assert!(e.ends_with("(agy_safety_flags)"), "reason: {w} let in {e}");
+        }
         let project = d.path().join("project");
         std::fs::create_dir(&project).unwrap();
         let e = turn(&project).unwrap_err();
