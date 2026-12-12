@@ -57,7 +57,10 @@
     'test_host_add', 'test_host_remove', 'host_add', 'managed_host_add', 'managed_host_remove', // Andy 11-29 15:0x:加完主機指引要立刻進下一步(開席視窗裡加、拿掉也算)
     'thread_send', 'message_send',
   ]);
-  const act = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
+  // 還沒回來的 act:超過 1.5 秒沒回的多半在等人(指紋、框選)
+  const ACTS = new Set(), actsLong = (now) => [...ACTS].some((t) => now - t.at > 1500);
+  const act = (type, f) => { const t = { at: Date.now() }, p = act1(type, f), off = () => ACTS.delete(t); ACTS.add(t); p.then(off, off); return p; };
+  const act1 = (type, f) => call('POST', '/api/v1/act', Object.assign({ type }, f)).then((r) => {
     if (type === 'thread_send' || type === 'message_send') T404.clear();
     if (GUIDE_ACTS.has(type) && S.gInit && typeof guideLoad === 'function') guideLoad(true).then(() => renderSoft()).catch(() => {});
     return r;
@@ -2470,7 +2473,7 @@
     const tpg = sub === 'on' && Array.isArray(S.themeCards) && typeof ivPage === 'function' ? ivPage('theme', S.themeCards, sub) : { items: S.themeCards, nav: '' }; // 內建 4 款固定;外加的佈景卡分頁
     const extra = sub === 'on' ? themeCardsHtml(tpg.items, grid) + tpg.nav : '';
     const yc = typeof youCrown === 'function' ? youCrown() : '', crownRow = sub === 'on' && yc ? `<div class="hrow ycrown"><span class="hn">${youBadge()} ${esc(uiW('crown'))}</span><span class="hv">${['auto', 'king', 'queen'].map((k) => `<button type="button" class="k sm2" data-youcrown="${k}" aria-pressed="${yc === k}">${esc(uiW('crown_' + k))}</button>`).join('')}</span></div>` : '';
-    return tabs + bar + built + extra + crownRow + (sub === 'on' && typeof railRow === 'function' ? railRow() : '') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
+    return tabs + bar + built + extra + crownRow + (sub === 'on' && typeof railRow === 'function' ? railRow() + gkRow() : '') + `<div class="apin">${esc(uiW('themeTip'))}</div>`;
   }
   // ---------- 自訂畫面(DECISION-custom-screen-5b560-1211 甲;SPEC-custom-screen r2;畫面照 VIEW r2)----------
   // 佈景 →「自訂」分頁三區:① 跟 AI 說想怎麼改 ② 看改好的、套用 / 不要 ③ 版本(只增不刪)。只改樣式 user.css,功能照常。
@@ -14230,6 +14233,60 @@
   }
   const railBack = () => { const r = RL.on && railApi(); if (r) r.go('full'); };
   // RAIL-END
+  // GKEY-BEGIN 在別的程式裡也能用的快捷鍵(預設關):叫出側欄、游標放進對話框、開始截圖。只叫出畫面,不送出、不核准、不按掉任何東西。
+  // 鍵由 AIB 向系統登記;按了之後 AIB 只告訴「人最後用過的那一頁」,這一頁要先問(hotkey_take),AIB 說可以才動:過期、別頁、第二次都不動
+  const GK = { page: '', at: 0, said: 0, cfg: null, asked: false, wait: '', busy: false, note: '' }, GK_DO = ['rail', 'ask', 'shot'];
+  const gkOn = () => hasAct('hotkey_take') === true;
+  const gkBlock = (blk) => /^event: ?hotkey\r?$/m.test(blk);
+  // 這一頁最後一次有人用是幾秒前:接上時說一次(電腦睡醒後也選得到),之後有動作才說,10 秒一次;剛切回這個視窗馬上說
+  function gkUsed() { if (!GK.page || !GK.at || !gkOn()) return; const now = Date.now(); GK.said = now; act('hotkey_used', { page: GK.page, ago_s: Math.min(604800, Math.max(0, Math.round((now - GK.at) / 1000))) }).catch(() => { /* 下一次動作再說 */ }); }
+  function gkTouch(now) { GK.at = Date.now(); if (now || GK.at - GK.said >= 10000) gkUsed(); }
+  // 警告、確認、配對、加一席、正在送、等指紋或框選:三個動作都不做,也不動游標
+  const gkHeld = () => railHeld(true) || actsLong(Date.now());
+  async function gkHear(blk) {
+    let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('\n')); } catch (e) { return; }
+    if (o && typeof o.page === 'string') { GK.page = o.page; gkUsed(); return; }
+    if (!o || !GK_DO.includes(o.do) || typeof o.n !== 'string' || gkHeld()) return;
+    let r = null; try { r = await act('hotkey_take', { page: GK.page, n: o.n }); } catch (e) { return; }
+    if (r && r.ok === true && !gkHeld()) gkDo(o.do);
+  }
+  function gkDo(k) {
+    const r = railApi();
+    if (k === 'shot') { if (!ctHas('screen_capture') || CT.shooting) return; railBack(); if (document.getElementById('inp')) ctShot(); return; }
+    if (k === 'ask' && !RL.on) { const i = document.getElementById('inp'); if (i) i.focus(); return; }
+    if (!r) return; if (r.state() !== 'rail') r.go('rail', true); if (k === 'ask') r.ask();
+  }
+  function gkLoad() { GK.asked = true; act('hotkeys_get', {}).then((c) => { GK.cfg = c; render(); }).catch(() => { /* 不顯示這一段 */ }); }
+  const gkNote = () => { const r = railApi(), c = GK.cfg, u = (c && c.run) || {}; return GK.note || (!c.global.on ? '' : u.state === 'stopped' ? r.word('gkStop') : u.state === 'other_version' ? r.word('gkVer') : u.missed ? r.word('gkMiss') : ''); };
+  function gkRow() {
+    const r = railApi(); if (!r || !gkOn()) return ''; if (!GK.asked) gkLoad();
+    const c = GK.cfg; if (!c || !c.global || !c.run || c.run.here !== true) return '';
+    const b = (k, t, on) => `<button type="button" class="k sm2${on ? ' g' : ''}" data-gk="${k}" aria-pressed="${!!on}"${GK.busy ? ' disabled' : ''}>${esc(t)}</button>`, g = c.global, no = (i) => g.on && c.run.keys && c.run.keys[i] === false;
+    const key = (k, i) => `<span class="gkr"><span>${esc(r.word('gk' + k))}</span>${b(k, GK.wait === k ? r.word('gkWait') : g.keys[k] ? hkShow(g.keys[k]) : r.word('gkNone'), GK.wait === k)}${no(i) ? `<span class="gkn">${esc(r.word('gkNo'))}</span>` : ''}</span>`, n = gkNote();
+    return `<div class="hrow rlset"><span class="hn">${esc(r.word('gk'))}</span><span class="hv">${b('off', r.word('gkOff'), !g.on)}${b('on', r.word('gkOn'), g.on)}</span>${g.on ? `<span class="hv gkv">${GK_DO.map(key).join('')}</span>` : ''}${n ? `<span class="hn gkn" role="status">${esc(n)}</span>` : ''}</div>`;
+  }
+  async function gkSave(g) {
+    const r = railApi(), word = (k) => (r ? r.word(k) : ''); if (GK.busy) return; GK.busy = true; GK.wait = ''; GK.note = ''; render();
+    try { GK.cfg = await act('hotkeys_set', { global: g }); if (g.on) setTimeout(gkLoad, 1500); } // 登記到沒有,要等一下才知道
+    catch (e) { const c = rgCode(e); GK.note = c === 'hotkey_taken' ? word('gkTaken') : c === 'hotkey_bad' ? word('gkBad') : errText(e); }
+    GK.busy = false; render();
+  }
+  function gkClick(b) {
+    const k = b.dataset.gk, g = GK.cfg && GK.cfg.global; if (!g) return;
+    if (GK_DO.includes(k)) { GK.wait = GK.wait === k ? '' : k; GK.note = ''; return render(); }
+    const none = GK_DO.every((x) => !g.keys[x]); // 第一次打開:用建議的那三組
+    return gkSave({ on: k === 'on', keys: k === 'on' && none ? Object.assign({}, GK.cfg.offer) : g.keys });
+  }
+  // 等新組合:Esc 取消、Delete / Backspace 清掉;其他的交給 AIB 檢查。回 true = 這個鍵被用掉了
+  function gkKey(e) {
+    if (!GK.wait || !GK.cfg) return false; if (/^(Shift|Control|Alt|Meta|OS|CapsLock)$/.test(e.key || '')) return true;
+    e.preventDefault(); const k = GK.wait, g = GK.cfg.global; GK.wait = '';
+    if (e.key === 'Escape') { render(); return true; }
+    const v = e.key === 'Delete' || e.key === 'Backspace' ? '' : hkOf(e), r = railApi();
+    if (!v && e.key !== 'Delete' && e.key !== 'Backspace') { GK.note = r ? r.word('gkBad') : ''; render(); return true; }
+    gkSave({ on: g.on, keys: Object.assign({}, g.keys, { [k]: v }) }); return true;
+  }
+  // GKEY-END
   function renderSoft() {
     if (S.pair || S.add || (S.upd && S.upd.dlg) || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
       const gb = typeof document !== 'undefined' && document.querySelector && document.querySelector('.gbox');
@@ -14771,6 +14828,7 @@
     { const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }
     { const b = x.closest('[data-cschip]'); if (b) { const w = S.cs.wish ? S.cs.wish.replace(/[、,，\s]+$/, '') + '、' : ''; S.cs.wish = (w + b.dataset.cschip).slice(0, 500); return render(); } }
     const fsb = x.closest('[data-fsub]'); if (fsb) { const [k, v] = fsb.dataset.fsub.split(':'); S[k] = v; return render(); }
+    const gko = x.closest('button[data-gk]'); if (gko) return gkClick(gko);
     const rlo = x.closest('button[data-rail]'); if (rlo) return railClick(rlo);
     const ycb = x.closest('button[data-youcrown]'); if (ycb && /^(king|queen|auto)$/.test(ycb.dataset.youcrown)) { S.youCrown = ycb.dataset.youcrown; try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }
     const thb = x.closest('button[data-theme]'); if (thb) { applyTheme(thb.dataset.theme); return render(); }
@@ -15738,7 +15796,7 @@
     try {
       const h = { Accept: 'text/event-stream', Authorization: 'Bearer ' + token() };
       if (PUSH.last) h['Last-Event-ID'] = PUSH.last;
-      const r = await fetch('/api/v1/events/stream', { headers: h, cache: 'no-store', credentials: 'omit' });
+      const r = await fetch('/api/v1/events/stream?keys=1', { headers: h, cache: 'no-store', credentials: 'omit' });
       if (r.status === 404 || r.status === 405 || r.status === 501) { PUSH.off = true; PUSH.started = false; return; }
       PUSH.busy = r.status === 429;
       if (!r.ok || !r.body) throw new Error(String(r.status));
@@ -15758,6 +15816,7 @@
         let i;
         while ((i = buf.indexOf('\n\n')) >= 0) {
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (gkBlock(blk)) { gkHear(blk); continue; } // 在別的程式裡按的快捷鍵:不是事件,不存、不重讀
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
             if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
@@ -15858,6 +15917,9 @@
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget && (S.cmdHov || S.cmdT)) cmdHover(false); });
   document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-shotzone]'); if (z || S.shotHov || S.shotT) shotHover(!!z); }); // r10 截圖:滑過才浮出錄影 / 取色 / 附件
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget && (S.shotHov || S.shotT)) shotHover(false); });
+  for (const k of ['pointerdown', 'keydown']) document.addEventListener(k, () => gkTouch(), { capture: true, passive: true });
+  window.addEventListener('focus', () => gkTouch(true)); if (document.hasFocus()) gkTouch();
+  document.addEventListener('keydown', (e) => { if (gkKey(e)) e.stopImmediatePropagation(); }, true); // 等「別的程式裡」那幾顆的新組合
   document.addEventListener('keydown', (e) => { hkKey(e); }, true); // r10 截圖 / 錄影 / 取色的快捷鍵,與等新組合(capture:輸入框自己的鍵處理之前)
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ppHover(null); }); // 滑出視窗
   document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });

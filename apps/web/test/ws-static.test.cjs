@@ -9593,6 +9593,44 @@ let lgChecks = Promise.resolve();
     console.log('login card: ok');
   })();
 }
+// ---------- 在別的程式裡也能用的快捷鍵(ws.js GKEY 段)----------
+{
+  const fs3 = require('fs'), vm3 = require('vm'), pj = (f) => fs3.readFileSync(require('path').join(__dirname, '..', 'dist', f), 'utf8'), rj = pj('rail.js');
+  const seg = ws.slice(ws.indexOf('  // GKEY-BEGIN'), ws.indexOf('  // GKEY-END'));
+  const mk = (o) => { const X = Object.assign({ calls: [], now: 1e7, take: true, held: false, long: false, st: 'orb', on: true, has: true, caps: ['screen_capture'], later: [] }, o);
+    const inp = { focus: () => X.calls.push(['inp']) }, api = { state: () => X.st, go: (s, h) => { X.calls.push(['go', s, h]); X.st = s; }, ask: () => X.calls.push(['ask']), word: (k) => k };
+    X.cfg = X.cfg || { keys: {}, global: { on: false, keys: { rail: '', ask: '', shot: '' } }, offer: { rail: 'C-A-a', ask: 'C-A-k', shot: 'C-A-x' }, run: { here: true, state: 'off', keys: [null, null, null], missed: false } };
+    const ctx = { Date: { now: () => X.now }, RL: { on: X.on }, CT: {}, document: { getElementById: () => inp }, railApi: () => (X.norail ? null : api), railHeld: (h) => X.held && h === true, actsLong: () => X.long, railBack: () => X.calls.push(['back']), ctHas: (k) => X.caps.includes(k), ctShot: () => X.calls.push(['shot']), hasAct: () => X.has, esc: (t) => String(t), hkShow: (v) => '<' + v + '>', hkOf: (e) => e.v || '', rgCode: (e) => e.code, errText: () => 'ERR', render: () => X.calls.push(['render']), setTimeout: (f, ms) => X.later.push([f, ms]), console,
+      act: async (k, b) => { X.calls.push([k, b]); if (X.err) throw X.err; if (k === 'hotkey_take') { if (X.onTake) X.onTake(); return { ok: X.take }; } if (k === 'hotkeys_set') X.cfg = Object.assign({}, X.cfg, { global: b.global }); return X.cfg; } };
+    vm3.createContext(ctx); X.C = vm3.runInContext(seg + '\n;({ GK, gkBlock, gkHear, gkTouch, gkRow, gkClick, gkKey, gkLoad })', ctx); X.ctx = ctx; X.did = () => X.calls.filter((c) => ['go', 'ask', 'shot', 'back', 'inp'].includes(c[0])).map((c) => c.slice(0, 2).join(':')).join(); return X; };
+  const blk = (o) => 'event: hotkey\ndata: ' + JSON.stringify(o), press = async (X, k) => { X.C.GK.page = 'p1'; await X.C.gkHear(blk({ do: k, n: 'n1' })); };
+  ok(seg.length > 2000 && /for \(const k of \['pointerdown', 'keydown'\]\) document\.addEventListener\(k, \(\) => gkTouch\(\)/.test(ws) && ws.includes("window.addEventListener('focus', () => gkTouch(true))") && ws.includes("'/api/v1/events/stream?keys=1'"), 'reason: gkey_not_wired');
+  ok(ws.includes('if (gkBlock(blk)) { gkHear(blk); continue; }') && ws.indexOf('if (gkBlock(blk))') < ws.indexOf("if (ln.startsWith('id:')) PUSH.last"), 'reason: gkey_taken_as_event');
+  ok(!/doSend|railSend|seat_input|thread_send|message_send|dq|approve|clipboard/.test(seg), 'reason: gkey_does_more_than_show');
+  lateChecks.push((async () => {
+    { const X = mk(); ok(X.C.gkBlock(blk({})) && !X.C.gkBlock('id: 4\ndata: {"type":"x","payload":"event: hotkey"}'), 'reason: gkey_taken_as_event stored'); }
+    // AIB 說可以才動;說不行、問不到、那一刻開著確認或在等指紋 ⇒ 三個都不動
+    for (const k of ['rail', 'ask', 'shot']) {
+      const Y = mk(); await press(Y, k); ok(JSON.stringify(Y.calls[0]) === '["hotkey_take",{"page":"p1","n":"n1"}]' && Y.did() === { rail: 'go:rail', ask: 'go:rail,ask', shot: 'back,shot' }[k], 'reason: gkey_does_nothing ' + k + ' ' + Y.did());
+      const N = mk({ take: false }); await press(N, k); ok(N.calls.length === 1 && !N.did(), 'reason: gkey_acts_without_yes ' + k); const E = mk({ err: { code: 'x' } }); await press(E, k); ok(!E.did(), 'reason: gkey_acts_without_yes error ' + k);
+      const H = mk({ held: true }); await press(H, k); ok(!H.calls.length, 'reason: gkey_over_a_question ' + k); const F = mk({ long: true }); await press(F, k); ok(!F.calls.length, 'reason: gkey_over_a_question finger ' + k);
+      const L = mk(); L.onTake = () => { L.held = true; }; await press(L, k); ok(!L.did(), 'reason: gkey_over_a_question late ' + k); }
+    { const X = mk(); await press(X, 'send'); await X.C.gkHear('event: hotkey\ndata: {"do":"rail"}'); await X.C.gkHear('event: hotkey\ndata: no'); ok(!X.calls.length, 'reason: gkey_unknown_taken'); }
+    { const X = mk({ on: false, st: 'full' }); await press(X, 'ask'); ok(X.did() === 'inp', 'reason: gkey_ask_full_page'); const Y = mk({ st: 'rail' }); await press(Y, 'rail'); ok(!Y.did(), 'reason: gkey_rail_again'); const Z = mk({ caps: [] }); await press(Z, 'shot'); ok(!Z.did(), 'reason: gkey_shot_not_here'); }
+    // 接上就說上次有人用是幾秒前;沒人動過不說;有動作 10 秒說一次,切回視窗馬上說;沒有這個功能的 AIB 不問
+    { const X = mk(), u = () => X.calls.filter((c) => c[0] === 'hotkey_used').map((c) => c[1].ago_s).join(); await X.C.gkHear(blk({ page: 'p1' })); ok(u() === '', 'reason: gkey_used_by_nobody'); X.C.gkTouch(); X.now += 4000; X.C.gkTouch(); ok(u() === '0', 'reason: gkey_used_too_often ' + u()); X.C.gkTouch(true); ok(u() === '0,0', 'reason: gkey_back_not_said'); X.now += 65000; await X.C.gkHear(blk({ page: 'p2' })); ok(u() === '0,0,65' && X.calls.pop()[1].page === 'p2', 'reason: gkey_not_said_on_connect ' + u());
+      const Y = mk({ has: false }); Y.C.GK.page = 'p'; Y.C.gkTouch(true); ok(Y.C.gkRow() === '' && !Y.calls.length, 'reason: gkey_asks_old_aibd'); }
+    // 設定列:這台沒有就不畫;第一次打開用建議的;改一顆整組送;被別的程式用了、停了、沒頁面收到都寫出來
+    { const X = mk(), z = () => new Promise((r) => setTimeout(r, 2)), btn = (k) => ({ dataset: { gk: k } }); X.C.gkRow(); X.C.gkRow(); await z(); ok(X.calls.filter((c) => c[0] === 'hotkeys_get').length === 1, 'reason: gkey_settings_polls'); ok(/data-gk="off" aria-pressed="true"/.test(X.C.gkRow()) && !/data-gk="rail"/.test(X.C.gkRow()), 'reason: gkey_settings_row');
+      await X.C.gkClick(btn('on')); ok(JSON.stringify(X.calls.find((c) => c[0] === 'hotkeys_set')[1]) === '{"global":{"on":true,"keys":{"rail":"C-A-a","ask":"C-A-k","shot":"C-A-x"}}}' && X.later.length === 1, 'reason: gkey_on_body'); ok(/<C-A-a>/.test(X.C.gkRow()), 'reason: gkey_settings_row on');
+      X.C.gkClick(btn('ask')); ok(/gkWait/.test(X.C.gkRow()) && X.C.gkKey({ key: 'Alt' }) === true && X.C.GK.wait === 'ask', 'reason: gkey_wait'); let pd = 0; const ev = (key, v) => ({ key, v, preventDefault: () => { pd++; } }); X.calls.length = 0; ok(X.C.gkKey(ev('F9', 'C-A-F9')) && pd === 1, 'reason: gkey_wait key'); await z(); ok(X.calls.find((c) => c[0] === 'hotkeys_set')[1].global.keys.ask === 'C-A-F9' && !X.C.gkKey(ev('a', 'a')), 'reason: gkey_set_one');
+      X.calls.length = 0; X.C.gkClick(btn('ask')); X.C.gkKey(ev('Escape')); await z(); ok(!X.calls.some((c) => c[0] === 'hotkeys_set'), 'reason: gkey_esc_saved'); X.err = { code: 'hotkey_taken' }; X.C.gkClick(btn('ask')); X.C.gkKey(ev('F8', 'C-A-F8')); await z(); ok(/gkTaken/.test(X.C.gkRow()) && X.C.GK.cfg.global.keys.ask === 'C-A-F9', 'reason: gkey_refused_silent'); X.err = null; X.C.GK.note = '';
+      const say = (run) => { X.C.GK.cfg = Object.assign({}, X.C.GK.cfg, { run: Object.assign({ here: true, state: 'on', keys: [true, true, true], missed: false }, run) }); return X.C.gkRow(); }; ok(/gkNo</.test(say({ keys: [false, true, true] })) && !/gkNo</.test(say({})), 'reason: gkey_not_given_unsaid'); ok(/gkStop/.test(say({ state: 'stopped' })) && /gkVer/.test(say({ state: 'other_version' })) && /gkMiss/.test(say({ missed: true })), 'reason: gkey_stopped_unsaid'); ok(say({ here: false }) === '', 'reason: gkey_settings_where_none'); }
+  })());
+  { const i = ws.indexOf('  const ACTS = new Set()'), e = ws.indexOf('\n  const act1 = ', i), c = { Date: { now: () => c.t }, t: 0, p: null, act1: () => c.p }; let done = null; c.p = new Promise((r) => { done = r; }); vm3.createContext(c); const A = vm3.runInContext(ws.slice(i, e) + '\n;({ act, actsLong })', c); A.act('x'); ok(!A.actsLong(1500) && A.actsLong(1501), 'reason: gkey_waiting_not_seen'); done(); lateChecks.push(c.p.then(() => 0).then(() => ok(!A.actsLong(9e9), 'reason: gkey_waiting_for_ever'))); }
+  ok(/ask: safe\(\(\) => \{ if \(\$\('\.askfly'\)\.hidden\) askOpen\(\); else/.test(rj), 'reason: gkey_second_ask_closes');
+}
+
 // ---------- 側欄 + 待機圓球(rail.js / rail.css / ws.js RAIL 段;Andy 12-12)----------
 {
   const fs2 = require('fs'), path2 = require('path'), vm2 = require('vm'), D2 = path2.join(__dirname, '..', 'dist');
