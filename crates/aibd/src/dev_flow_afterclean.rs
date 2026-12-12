@@ -31,8 +31,8 @@
 //!   upstream to it) and its loose ref file is unlinked; a branch also in `packed-refs` is never
 //!   deleted here (aeb5c r2 L3): it is listed for the person.
 //! - **Where the moves are** (aeb5c N2): 做法 §4 put them in aib-sys; they are the `at` module
-//!   here, as 3.4's are in `dev_flow_clean`, because aib-sys has no nix and the same calls would
-//!   there be `unsafe` ones.
+//!   here, as 3.4's are in `dev_flow_clean`, because aib-sys has no nix and would have to
+//!   make the same calls by hand.
 //! - **Windows**: listing only; nothing is moved, restored or deleted ([`NOT_YET_WINDOWS`]).
 
 use crate::dev_flow::{body_sha, gate, not_finished, opened, plugin_on, read_failed, Refused};
