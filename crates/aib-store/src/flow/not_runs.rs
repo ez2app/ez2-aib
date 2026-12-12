@@ -19,6 +19,8 @@ pub struct NotRunRow {
     pub item: String,
     /// The cell's key.
     pub cell: String,
+    /// The person's cell it was of then: a key is given to another once its cell is taken out.
+    pub custom: String,
     pub of: NotRunOf,
     pub why: String,
     pub by: String,
@@ -33,12 +35,8 @@ pub enum NotRunOf {
     /// Of this done, said while the task stood at `step`.
     Done { done: String, step: String },
     /// Before its done: the first one filed after `after` (none: the first of all), while the
-    /// person's cell `custom` is at `version`.
-    Next {
-        after: Option<String>,
-        custom: String,
-        version: i64,
-    },
+    /// person's cell is at `version`.
+    Next { after: Option<String>, version: i64 },
 }
 
 impl NotRunRow {
@@ -106,24 +104,26 @@ pub struct CellResult {
     pub done_unknown: bool,
 }
 
-const RUN_SELECT: &str = "SELECT id, item, cell, done, step, why, by, state, at FROM cell_not_runs";
+const RUN_SELECT: &str =
+    "SELECT id, item, cell, custom, done, step, why, by, state, at FROM cell_not_runs";
 const PLAN_SELECT: &str =
-    "SELECT id, item, cell, done, custom, version, why, by, state, at FROM cell_not_run_plans";
+    "SELECT id, item, cell, custom, done, version, why, by, state, at FROM cell_not_run_plans";
 
 fn run_from(r: &Row<'_>) -> rusqlite::Result<NotRunRow> {
-    let state: String = r.get(7)?;
+    let state: String = r.get(8)?;
     Ok(NotRunRow {
         id: r.get(0)?,
         item: r.get(1)?,
         cell: r.get(2)?,
+        custom: r.get(3)?,
         of: NotRunOf::Done {
-            done: r.get(3)?,
-            step: r.get(4)?,
+            done: r.get(4)?,
+            step: r.get(5)?,
         },
-        why: r.get(5)?,
-        by: r.get(6)?,
+        why: r.get(6)?,
+        by: r.get(7)?,
         on: state == "on",
-        at: r.get(8)?,
+        at: r.get(9)?,
     })
 }
 
@@ -133,9 +133,9 @@ fn plan_from(r: &Row<'_>) -> rusqlite::Result<NotRunRow> {
         id: r.get(0)?,
         item: r.get(1)?,
         cell: r.get(2)?,
+        custom: r.get(3)?,
         of: NotRunOf::Next {
-            after: r.get(3)?,
-            custom: r.get(4)?,
+            after: r.get(4)?,
             version: r.get(5)?,
         },
         why: r.get(6)?,
@@ -145,9 +145,16 @@ fn plan_from(r: &Row<'_>) -> rusqlite::Result<NotRunRow> {
     })
 }
 
-/// The last word of each cell of `item` in the table of `select`, of those whose done is `done`.
+/// Whether the cell `key` of `cells` is the person's cell `custom`, not another by that key.
+fn is_cell(cells: &[Cell], key: &str, custom: &str) -> bool {
+    custom_id_of(cells, key) == Some(custom)
+}
+
+/// The last word of each of `cells` of `item` in the table of `select`, of those whose done is
+/// `done`.
 fn last_words_in(
     c: &Connection,
+    cells: &[Cell],
     select: &str,
     from: fn(&Row<'_>) -> rusqlite::Result<NotRunRow>,
     item: &str,
@@ -159,8 +166,10 @@ fn last_words_in(
     let mut out: Vec<NotRunRow> = Vec::new();
     for row in st.query_map(params![item, done], from)? {
         let row = row?;
-        out.retain(|o| o.cell != row.cell);
-        out.push(row);
+        if is_cell(cells, &row.cell, &row.custom) {
+            out.retain(|o| o.cell != row.cell);
+            out.push(row);
+        }
     }
     Ok(out)
 }
@@ -176,10 +185,15 @@ fn done_before_in(c: &Connection, item: &str, done: &str) -> rusqlite::Result<Op
     .optional()
 }
 
-/// The cells of `item` the person said not to run, of its latest done; `upcoming`: of the one
-/// about to be filed. What was said of a done is before what was said ahead of it, and a word
+/// Those of `cells` the person said not to run on `item`, of its latest done; `upcoming`: of the
+/// one about to be filed. What was said of a done is before what was said ahead of it, and a word
 /// ahead is for the one done after it, while the cell is as it was then.
-fn not_runs_in(c: &Connection, item: &str, upcoming: bool) -> rusqlite::Result<Vec<NotRunRow>> {
+pub(super) fn not_runs_in(
+    c: &Connection,
+    item: &str,
+    cells: &[Cell],
+    upcoming: bool,
+) -> rusqlite::Result<Vec<NotRunRow>> {
     let latest = latest_done_in(c, item)?.map(|d| d.id);
     let (of, before) = match (upcoming, latest) {
         (true, latest) => (None, latest),
@@ -189,20 +203,20 @@ fn not_runs_in(c: &Connection, item: &str, upcoming: bool) -> rusqlite::Result<V
         }
         (false, None) => return Ok(Vec::new()),
     };
-    let mut out = last_words_in(c, PLAN_SELECT, plan_from, item, before.as_deref())?;
+    let mut out = last_words_in(c, cells, PLAN_SELECT, plan_from, item, before.as_deref())?;
     let mut stands = Vec::new();
     for p in &out {
         stands.push(match &p.of {
-            NotRunOf::Next {
-                custom, version, ..
-            } => latest_in(c, custom)?.is_some_and(|v| v.version == *version),
+            NotRunOf::Next { version, .. } => {
+                latest_in(c, &p.custom)?.is_some_and(|v| v.version == *version)
+            }
             NotRunOf::Done { .. } => true,
         });
     }
     let mut stands = stands.into_iter();
     out.retain(|_| stands.next() == Some(true));
     if let Some(d) = &of {
-        for row in last_words_in(c, RUN_SELECT, run_from, item, Some(d))? {
+        for row in last_words_in(c, cells, RUN_SELECT, run_from, item, Some(d))? {
             out.retain(|o| o.cell != row.cell);
             out.push(row);
         }
@@ -211,24 +225,62 @@ fn not_runs_in(c: &Connection, item: &str, upcoming: bool) -> rusqlite::Result<V
     Ok(out)
 }
 
-/// Whether the person said the cell `key` of `item` is not run on its latest done.
-pub(super) fn left_out_in(c: &Connection, item: &str, key: &str) -> rusqlite::Result<bool> {
-    Ok(not_runs_in(c, item, false)?.iter().any(|w| w.cell == key))
+/// Whether the person said the cell `key` of `cells` is not run on the latest done of `item`.
+pub(super) fn left_out_in(
+    c: &Connection,
+    item: &str,
+    cells: &[Cell],
+    key: &str,
+) -> rusqlite::Result<bool> {
+    let words = not_runs_in(c, item, cells, false)?;
+    Ok(words.iter().any(|w| w.cell == key))
 }
 
-/// Every report of the cell `key` of `item`, oldest first, with the done it is about.
+/// Why the person last left each of `cells` out of a done of `item`, whichever that was: its key
+/// and the words, in the order of `cells`.
+fn last_whys_in(
+    c: &Connection,
+    item: &str,
+    cells: &[Cell],
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut st = c.prepare(
+        "SELECT cell, custom, why FROM
+           (SELECT cell, custom, why, at, rowid AS n FROM cell_not_runs
+              WHERE item = ?1 AND state = 'on'
+            UNION ALL
+            SELECT cell, custom, why, at, rowid AS n FROM cell_not_run_plans
+              WHERE item = ?1 AND state = 'on')
+         ORDER BY at DESC, n DESC",
+    )?;
+    let mut whys: BTreeMap<String, String> = BTreeMap::new();
+    let mut rows = st.query([item])?;
+    while let Some(r) = rows.next()? {
+        let (key, custom): (String, String) = (r.get(0)?, r.get(1)?);
+        if is_cell(cells, &key, &custom) && !whys.contains_key(&key) {
+            whys.insert(key, r.get(2)?);
+        }
+    }
+    let keys = cells.iter().map(|c| c.key.clone());
+    Ok(keys
+        .filter_map(|k| whys.remove(&k).map(|why| (k, why)))
+        .collect())
+}
+
+/// Every report of the person's cell `custom` as the cell `key` of `item`, oldest first, with the
+/// done it is about.
 fn reports_in(
     c: &Connection,
     item: &str,
     key: &str,
+    custom: &str,
 ) -> rusqlite::Result<Vec<(CellReportRow, Option<String>)>> {
     let mut st = c.prepare(
         "SELECT r.id, r.step, r.item, r.cell, r.version, r.result, r.said, r.seat, r.done, r.at,
                 COALESCE((SELECT d.done FROM report_dones d WHERE d.report = r.id), r.done)
          FROM cell_reports r JOIN steps s ON s.id = r.step
-         WHERE r.item = ?1 AND s.to_cell = ?2 ORDER BY r.rowid",
+         WHERE r.item = ?1 AND s.to_cell = ?2 AND r.cell = ?3 ORDER BY r.rowid",
     )?;
-    let rows = st.query_map(params![item, key], |r| {
+    let rows = st.query_map(params![item, key, custom], |r| {
         let row = CellReportRow {
             id: r.get(0)?,
             step: r.get(1)?,
@@ -252,16 +304,17 @@ fn head_in(c: &Connection, done: &str) -> rusqlite::Result<Option<String>> {
     Ok(head.flatten())
 }
 
-/// What came of the cell `key` (§6): what was said on the latest done first; then the person's
-/// word; then what was said before. None: nothing yet.
+/// What came of the cell `key`, the person's `custom` (§6): what was said on the latest
+/// done first; then the person's word; then what was said before. None: nothing yet.
 fn result_in(
     c: &Connection,
     item: &str,
     key: &str,
+    custom: &str,
     words: &[NotRunRow],
 ) -> rusqlite::Result<Option<CellResult>> {
     let latest = latest_done_in(c, item)?.map(|d| d.id);
-    let all = reports_in(c, item, key)?;
+    let all = reports_in(c, item, key, custom)?;
     let word = words.iter().find(|w| w.cell == key).cloned();
     let of = |came, report: Option<&CellReportRow>| CellResult {
         cell: key.to_owned(),
@@ -318,11 +371,25 @@ fn result_in(
 }
 
 impl FlowDb {
-    /// [`not_runs_in`], read now.
-    pub fn not_runs(&self, item: &str, upcoming: bool) -> Result<Vec<NotRunRow>> {
+    /// [`not_runs_in`] of the rulebook `book` as it is now.
+    pub fn not_runs(&self, item: &str, book: &str, upcoming: bool) -> Result<Vec<NotRunRow>> {
         let mut c = self.read()?;
         let tx = c.transaction()?;
-        Ok(not_runs_in(&tx, item, upcoming)?)
+        let cells = version_in(&tx, book, None)?.and_then(|v| cells_of_json(&v.cells_json));
+        Ok(not_runs_in(
+            &tx,
+            item,
+            &cells.unwrap_or_default(),
+            upcoming,
+        )?)
+    }
+
+    /// [`last_whys_in`] of the rulebook `book` as it is now.
+    pub fn last_whys(&self, item: &str, book: &str) -> Result<Vec<(String, String)>> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let cells = version_in(&tx, book, None)?.and_then(|v| cells_of_json(&v.cells_json));
+        Ok(last_whys_in(&tx, item, &cells.unwrap_or_default())?)
     }
 
     /// What came of each of the person's own cells of the rulebook `book` on the task `item`, in
@@ -332,11 +399,11 @@ impl FlowDb {
         let tx = c.transaction()?;
         let cells = version_in(&tx, book, None)?.and_then(|v| cells_of_json(&v.cells_json));
         let cells = cells.unwrap_or_default();
-        let words = not_runs_in(&tx, item, false)?;
+        let words = not_runs_in(&tx, item, &cells, false)?;
         let mut out = Vec::new();
         for c in &cells {
-            if custom_id_of(&cells, &c.key).is_some() {
-                out.extend(result_in(&tx, item, &c.key, &words)?);
+            if let Some(custom) = custom_id_of(&cells, &c.key) {
+                out.extend(result_in(&tx, item, &c.key, custom, &words)?);
             }
         }
         Ok(out)
@@ -389,19 +456,18 @@ impl FlowDb {
             let state = if r.on { "on" } else { "off" };
             match &r.of {
                 NotRunOf::Done { done, step } => tx.execute(
-                    "INSERT INTO cell_not_runs (id, item, cell, step, done, why, by, state, at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                    params![r.id, r.item, r.cell, step, done, r.why, r.by, state, r.at],
+                    "INSERT INTO cell_not_runs
+                       (id, item, cell, custom, step, done, why, by, state, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![r.id, r.item, r.cell, r.custom, step, done, r.why, r.by, state, r.at],
                 )?,
-                NotRunOf::Next {
-                    after,
-                    custom,
-                    version,
-                } => tx.execute(
+                NotRunOf::Next { after, version } => tx.execute(
                     "INSERT INTO cell_not_run_plans
                        (id, item, cell, custom, version, done, why, by, state, at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                    params![r.id, r.item, r.cell, custom, version, after, r.why, r.by, state, r.at],
+                    params![
+                        r.id, r.item, r.cell, r.custom, version, after, r.why, r.by, state, r.at
+                    ],
                 )?,
             };
             if let Some(wait) = &w.wait {

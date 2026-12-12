@@ -1064,6 +1064,7 @@ impl FlowDb {
                 backfill: None,
                 gate: None,
                 tested: None,
+                over: Vec::new(),
             };
             if !move_in(&tx, &w)? {
                 // nothing kept: the transaction is dropped

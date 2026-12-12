@@ -773,6 +773,7 @@ fn steps_on(h: &Here, item: &str, id: &str, to: &str, at: &str) {
         backfill: None,
         gate: None,
         tested: None,
+        over: Vec::new(),
     };
     assert!(h.db.move_step(w).expect("move"), "reason: not_moved");
 }

@@ -372,7 +372,7 @@ pub(super) fn room_in(
     };
     if let Some(done) = latest_done_in(c, item)? {
         // left out by the person (§5) it is not gone into, so what was said there holds nothing
-        let left_out = not_runs::left_out_in(c, item, &key)?;
+        let left_out = not_runs::left_out_in(c, item, cells, &key)?;
         if !left_out && failed_at_in(c, item, &key, &done.id)? {
             return Ok(Room::Failed);
         }
@@ -391,7 +391,7 @@ pub(super) enum Enter {
     /// No room in the cell of this key: the task waits where it stands ([`hold_in`]).
     Waits(String),
     /// Another seat tests the task than the one its time would begin for (18992 on 2e77ccee8 N3),
-    /// or the person left the cell out.
+    /// or the person left the cell out, or has one run the step goes past.
     Stale,
 }
 
@@ -404,12 +404,19 @@ pub(super) fn room_of_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Resul
     let Some(cells) = cells else {
         return Ok(Enter::Goes);
     };
+    let filed = w.tested.is_none() || latest_done_in(tx, &s.item)?.map(|d| d.id) == w.tested;
+    // the other way round: one it goes past is run after all (afb95 on 2a331a2e4 L1)
+    if !w.over.is_empty() {
+        let out = not_runs::not_runs_in(tx, &s.item, &cells, !filed)?;
+        if !w.over.iter().all(|k| out.iter().any(|n| n.cell == *k)) {
+            return Ok(Enter::Stale);
+        }
+    }
     let Some((key, seat)) = tested_at_in(tx, &s.item, &cells, &s.to_cell)? else {
         return Ok(Enter::Goes);
     };
     // left out since the step was planned (2.4.6 §5): its next cell is looked for again
-    let filed = w.tested.is_none() || latest_done_in(tx, &s.item)?.map(|d| d.id) == w.tested;
-    if filed && not_runs::left_out_in(tx, &s.item, &key)? {
+    if filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {
         return Ok(Enter::Stale);
     }
     let Some(seat) = seat else {
@@ -1237,6 +1244,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         }
     }
 
@@ -1949,6 +1957,7 @@ mod tests {
             id: id.into(),
             item: item.into(),
             cell: "try".into(),
+            custom: "cc_try".into(),
             of,
             why: "no machine".into(),
             by: "page:1".into(),
@@ -1966,7 +1975,6 @@ mod tests {
     fn ahead(after: &str, version: i64) -> NotRunOf {
         NotRunOf::Next {
             after: Some(after.into()),
-            custom: "cc_try".into(),
             version,
         }
     }
@@ -1976,6 +1984,12 @@ mod tests {
             done: done.into(),
             step: "any".into(),
         }
+    }
+
+    /// How many cells of `item` are left out.
+    fn left_out(f: &Flow, item: &str, upcoming: bool) -> usize {
+        let all = f.db.not_runs(item, RULEBOOK_GENERAL, upcoming);
+        all.expect("read").len()
     }
 
     /// What came of the own cells of `item`.
@@ -1989,7 +2003,7 @@ mod tests {
     #[test]
     fn a_word_ahead_is_for_the_first_done_after_it() {
         let f = flow();
-        let n = |upcoming: bool| f.db.not_runs("i1", upcoming).expect("read").len();
+        let n = |upcoming: bool| left_out(&f, "i1", upcoming);
         let old = word(&f, "n0", "i1", ahead("d9", 1), true);
         assert_eq!(old, "StepMoved", "reason: of_another_done");
         assert_eq!(word(&f, "n1", "i1", ahead("d1", 1), true), "new");
@@ -2057,6 +2071,73 @@ mod tests {
         assert!(f.waits().is_empty(), "reason: waits_for_it");
         assert_eq!(word(&f, "n2", "i1", of_done("d1"), false), "new");
         assert!(f.step("a1", "i1", None, "g"), "reason: kept_out");
+    }
+
+    // TNS4 (afb95 on 2a331a2e4 M1) the key `try` is given to another cell of the person's: what was
+    // said of the one before it, by an AI or by the person, is not of it
+    #[test]
+    fn what_was_said_of_a_cell_is_not_of_another_by_its_key() {
+        let f = flow();
+        let is = |cell: &str, came: &'static str| (cell.to_owned(), came);
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "b1"), "new");
+        assert_eq!(f.report("r1", "i1", "b1", "seat_t", REPORT_OK), "new");
+        assert_eq!(word(&f, "n1", "i2", of_done("d2"), true), "new");
+        assert_eq!(word(&f, "n2", "i2", ahead("d2", 1), true), "new");
+        let whys = || f.db.last_whys("i2", RULEBOOK_GENERAL).expect("read");
+        let said = || [left_out(&f, "i2", false), left_out(&f, "i2", true)];
+        let swap = |base: i64| {
+            let v = f.db.rulebook_version(RULEBOOK_GENERAL, None).expect("read");
+            let cells = cells_of_json(&v.expect("a version").cells_json);
+            let mut cells = cells.expect("cells");
+            let own = |key: &str| cells.iter().position(|c| c.key == key).expect("a cell");
+            let (a, b) = (own("note"), own("try"));
+            let of_a = std::mem::take(&mut cells[a].settings);
+            let of_b = std::mem::replace(&mut cells[b].settings, of_a);
+            cells[a].settings = of_b;
+            let v = NewVersion {
+                rulebook: RULEBOOK_GENERAL.into(),
+                base_version: base,
+                cells: CellsFrom::Given(cells_json(&cells)),
+                by: "page:1".into(),
+            };
+            let k = key(&format!("swap{base}"));
+            let w = f.db.add_version(v, k, no_keep, |_| String::new());
+            assert_eq!(code(w.expect("version")), "new");
+        };
+        let before = (came(&f, "i1"), came(&f, "i2"), said(), whys());
+        assert_eq!(before.0, [is("try", "said")], "precondition");
+        assert_eq!(before.1, [is("try", "not_run")], "precondition");
+        assert_eq!(before.2, [1, 1], "precondition");
+        assert_eq!(before.3, [("try".to_owned(), "no machine".to_owned())]);
+        swap(2);
+        assert!(came(&f, "i1").is_empty(), "reason: anothers_report");
+        assert!(came(&f, "i2").is_empty(), "reason: anothers_word");
+        assert_eq!(said(), [0, 0], "reason: left_out_by_its_key");
+        assert!(whys().is_empty(), "reason: anothers_why");
+        swap(3);
+        let after = (came(&f, "i1"), came(&f, "i2"), said(), whys());
+        assert_eq!(after, before, "reason: its_own_lost");
+    }
+
+    // TNS5 (afb95 on 2a331a2e4 L1) a step that goes past a cell by the person's word, or leaves it
+    // so, is not written once that cell is run after all
+    #[test]
+    fn no_step_goes_past_a_cell_that_is_run_after_all() {
+        let f = flow();
+        assert_eq!(f.name("t1", "i1", "seat_t"), "new");
+        let past = |id: &str| {
+            let mut w = step_to(id, "i1", None, "review");
+            w.over = vec!["try".to_owned()];
+            f.db.move_step(w).expect("move")
+        };
+        assert_eq!(word(&f, "n1", "i1", of_done("d1"), true), "new");
+        assert_eq!(word(&f, "n2", "i1", of_done("d1"), false), "new");
+        assert!(!past("a1"), "reason: passed_over");
+        assert!(f.waits().is_empty());
+        assert_eq!(word(&f, "n3", "i1", of_done("d1"), true), "new");
+        assert!(past("a1"), "reason: kept_back");
     }
 
     // TST7 (§7) a version 26 file opens with the nine tables, its rows kept

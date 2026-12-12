@@ -902,7 +902,7 @@ impl<'a> Project<'a> {
         let mut begun = false;
         for id in self.tasks() {
             let (book, _) = crate::dev_flow_steps::book_in(self.snap, id);
-            let tested = match books.entry(book) {
+            let tested = match books.entry(book.clone()) {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => {
                     let keys = self.db.tested_cells(e.key())?;
@@ -923,7 +923,7 @@ impl<'a> Project<'a> {
                 continue;
             }
             // a task none of whose cells is run needs nobody (§5)
-            let left_out = self.db.not_runs(id, !s.handed)?;
+            let left_out = self.db.not_runs(id, &book, !s.handed)?;
             let runs = |key: &&String| left_out.iter().all(|n| n.cell != **key);
             let to = self.queued(id, &s).map(|w| &w.to).filter(runs);
             let Some(cell) = to.or_else(|| tested.iter().find(runs)).cloned() else {

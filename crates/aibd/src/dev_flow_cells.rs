@@ -15,6 +15,8 @@
 //!   when the task looked back, for no step leaves it. A cell of the person's own is passed by
 //!   what came of it (2.4.6, [`FlowDb::cell_results`]): `said` are those of `passed` with the
 //!   AI's word alone; `not_passed`, `not_run` and `old` (of a done before the latest) are none.
+//!   One nothing came of, put in by the key of another say, is `skipped`; so is the 問你 before a
+//!   cell that was not run.
 //! - **`times`** is how often a cell was gone into, again after a sending back too, by every task,
 //!   put aside since or not. **`timed`** is how many of those times have a length and are over as
 //!   a whole: the three lengths are of these alone, so a length over `timed` is the average. What
@@ -39,7 +41,7 @@ use crate::dev_flow_steps::LOOKBACK;
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::cells::{CellSpan, CellStep};
-use aib_store::flow::custom::{KIND_ASK, KIND_CUSTOM};
+use aib_store::flow::custom::{guarded_at, KIND_ASK, KIND_CUSTOM};
 use aib_store::flow::not_runs::CellCame;
 use aib_store::flow::{cells_of_json, Cell, FlowDb, Snapshot};
 use aib_store::StoreError;
@@ -305,11 +307,15 @@ fn counted(db: &FlowDb, snap: &Snapshot, id: &str) -> aib_store::Result<Value> {
         } else {
             Vec::new()
         };
-        for c in latest.iter().filter(same) {
+        let result = |key: &str| came.iter().find(|r| r.cell == key).map(|r| r.came);
+        for (i, c) in latest.iter().enumerate().filter(|(_, c)| same(c)) {
             let of = all.at(&book, &c.key);
-            if let Some(r) = came.iter().find(|r| r.cell == c.key) {
-                of.came(r.came);
-            } else if was_in(&c.key) || !at_its_turn(&c.kind) {
+            let asks = guarded_at(&latest, i).map(|(key, _)| result(key));
+            let unasked = matches!(asks, Some(None | Some(CellCame::NotRun)));
+            let nothing = c.kind == KIND_CUSTOM || unasked;
+            if let Some(r) = result(&c.key) {
+                of.came(r);
+            } else if !nothing && (was_in(&c.key) || !at_its_turn(&c.kind)) {
                 of.passed += 1;
             } else {
                 of.skipped += 1;

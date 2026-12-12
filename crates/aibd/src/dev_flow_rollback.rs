@@ -2817,6 +2817,7 @@ mod tests {
                 backfill: None,
                 gate: None,
                 tested: None,
+                over: Vec::new(),
             };
             let moved = f.db.move_step(step).expect("move");
             assert!(!moved, "reason: a_step_moved_meanwhile");

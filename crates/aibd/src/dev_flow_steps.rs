@@ -501,6 +501,8 @@ struct Move {
     from_kind: String,
     to_kind: String,
     backfill: Option<String>,
+    /// [`StepWrite::over`].
+    over: Vec<String>,
     /// The failing review that sends it back: its ticket and step are written together, so the
     /// step's words take its lines from here, not from the file (001c4 int12).
     failed: Option<Back>,
@@ -537,6 +539,7 @@ impl Move {
             from_kind: kind.to_owned(),
             to_kind: next.kind,
             backfill: next.backfill,
+            over: next.over,
             failed: None,
             passed: None,
             given: false,
@@ -586,12 +589,14 @@ struct Way {
     unfiled: bool,
 }
 
-/// The cell a move goes to: its key and kind, and the 補審 it walks (`backfill_steps`).
+/// The cell a move goes to: its key and kind, the 補審 it walks (`backfill_steps`), and the cells
+/// it goes past by the person's word ([`StepWrite::over`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Next {
     key: String,
     kind: String,
     backfill: Option<String>,
+    over: Vec<String>,
 }
 
 impl Next {
@@ -600,6 +605,7 @@ impl Next {
             key: c.key.clone(),
             kind: c.kind.clone(),
             backfill,
+            over: Vec::new(),
         }
     }
 }
@@ -1505,6 +1511,7 @@ impl Steps {
                     backfill: m.backfill.clone(),
                     gate,
                     tested: matches!(f.kind, TicketKind::Done).then(|| f.id.to_owned()),
+                    over: m.over.clone(),
                 });
                 out = After {
                     step: Some(step),
@@ -1968,7 +1975,8 @@ impl Steps {
                 return Ok(fixed_next(w, CODE));
             }
         }
-        let left_out = self.db.not_runs(&item.id, way.unfiled)?;
+        let (book, _) = book_in(snap, &item.id);
+        let left_out = self.db.not_runs(&item.id, &book, way.unfiled)?;
         let own_due = |i: usize| {
             let Some(c) = w.cells.get(i).filter(|c| c.kind == KIND_CUSTOM) else {
                 return false;
@@ -1989,16 +1997,26 @@ impl Steps {
             _ => due(c),
         };
         let after = at.map_or(0, |p| p.at + 1);
-        let mut ahead = w.cells.iter().enumerate().skip(after);
-        let Some((_, c)) = ahead.find(|(i, c)| stop(*i, c)) else {
+        let ahead = || w.cells.iter().enumerate().skip(after);
+        let found = ahead().find(|(i, c)| stop(*i, c));
+        let to = found.map_or(w.cells.len(), |(i, _)| i);
+        let past = ahead().take_while(|(i, _)| *i < to);
+        let out = |key: &str| left_out.iter().any(|n| n.cell == key);
+        let over = past.filter(|(_, c)| out(&c.key));
+        let over = over.map(|(_, c)| c.key.clone()).collect();
+        let Some((_, c)) = found else {
             return Ok(Next {
                 key: LOOKBACK.to_owned(),
                 kind: LOOKBACK.to_owned(),
                 backfill: None,
+                over,
             });
         };
         let walks_one = ours.iter().find(|b| b.cell == c.kind);
-        Ok(Next::at(c, walks_one.map(|b| b.id.clone())))
+        Ok(Next {
+            over,
+            ..Next::at(c, walks_one.map(|b| b.id.clone()))
+        })
     }
 
     /// What a move is decided on (18992 L1, 2.2 r1 L1), read again where it is written: each
@@ -2430,6 +2448,7 @@ impl Steps {
             backfill: m.backfill,
             gate,
             tested,
+            over: m.over,
         });
         Ok((out, after))
     }
@@ -2593,6 +2612,7 @@ impl Steps {
             key: to.to_owned(),
             kind: KIND_CUSTOM.to_owned(),
             backfill: None,
+            over: Vec::new(),
         };
         let writer = self.db.writer(item)?.unwrap_or_default();
         let m = Move::to_next(from, KIND_ASK, next, &writer);
@@ -2800,8 +2820,9 @@ impl Steps {
     }
 
     /// Whether the person said the cell `key` is not run on the latest done of `item` (2.4.6 §5).
-    fn left_out(&self, item: &str, key: &str) -> aib_store::Result<bool> {
-        let all = self.db.not_runs(item, false)?;
+    fn left_out(&self, snap: &Snapshot, item: &str, key: &str) -> aib_store::Result<bool> {
+        let (book, _) = book_in(snap, item);
+        let all = self.db.not_runs(item, &book, false)?;
         Ok(all.iter().any(|n| n.cell == key))
     }
 
@@ -3162,13 +3183,16 @@ impl Steps {
             all: all_handed(&others),
             unfiled: false,
         };
-        let left_out = self.left_out(&item.id, &wait.to)?;
-        let next = match own_entry(&w.cells, &wait.to).filter(|_| again) {
+        let left_out = self.left_out(&snap, &item.id, &wait.to)?;
+        let mut next = match own_entry(&w.cells, &wait.to).filter(|_| again) {
             Some(_) if left_out => self.next_of(&snap, &item, &w, &wait.to, way)?,
             Some(c) => Next::at(c, None),
             None if again => self.next_of(&snap, &item, &w, HAND_IN, way)?,
             None => self.next_of(&snap, &item, &w, &from, way)?,
         };
+        if again && left_out {
+            next.over.push(wait.to.clone());
+        }
         let (book, _) = self.book_of(&item.id)?;
         if self.db.tester_room(&item.id, &book, &next.key)? != Room::Free {
             return Ok(false);
@@ -3194,7 +3218,7 @@ impl Steps {
             from,
             to: next.key,
         };
-        let ready = self.ready_way(&step, next.backfill.as_deref(), again);
+        let ready = self.ready_way(&step, next.backfill.as_deref(), again, next.over);
         let Some(mut ready) = read_or_said(ready, &item.id).flatten() else {
             return Ok(false);
         };
@@ -3315,18 +3339,56 @@ impl Steps {
     /// `step` with its spans, not written: none when the task's last step no longer puts it in
     /// `step.from`.
     fn ready_move(&self, step: &Step, backfill: Option<&str>) -> Result<Option<Ready>, Stop> {
-        self.ready_way(step, backfill, false)
+        self.ready_way(step, backfill, false, Vec::new())
+    }
+
+    /// Where a step kept out of the own cell `from` goes now: to `kept`, unless an own cell before
+    /// it is due: one the person left out when the step was kept, and has run after all.
+    fn kept_next(
+        &self,
+        snap: &Snapshot,
+        item: &ItemRow,
+        w: &Where,
+        from: &str,
+        kept: Next,
+    ) -> aib_store::Result<Next> {
+        let here = entered(&w.cells, from);
+        if entered(&w.cells, &kept.key) == here {
+            return Ok(kept);
+        }
+        let way = Way {
+            past_code: true,
+            hand_in: false,
+            all: all_handed(&self.others_of(snap, item)?),
+            unfiled: false,
+        };
+        let now = self.next_of(snap, item, w, here, way)?;
+        let place = |key: &str| w.cells.iter().position(|c| c.key == key);
+        if now.key == kept.key {
+            return Ok(Next {
+                over: now.over,
+                ..kept
+            });
+        }
+        let before = place(&now.key) < place(&kept.key);
+        Ok(if before && rb::is_own(&now.kind) {
+            now
+        } else {
+            kept
+        })
     }
 
     /// [`Steps::ready_move`]; `again`: the task waited to be tested from a cell on
     /// ([`WAIT_AGAIN`]), and goes there by its latest done, whatever was said where it stands. So
     /// does one handed in again whose own step was held until now: from the cell a done goes to,
-    /// not to where the kept step says nor past it (18992 on 5b0e160f4 M1).
+    /// not to where the kept step says nor past it (18992 on 5b0e160f4 M1). `over`: the cells the
+    /// step goes past by the person's word, where that is known ([`StepWrite::over`]).
     fn ready_way(
         &self,
         step: &Step,
         backfill: Option<&str>,
         again: bool,
+        over: Vec<String>,
     ) -> Result<Option<Ready>, Stop> {
         let Some(item) = rd(self.db.item(&step.item))? else {
             return Ok(None);
@@ -3352,6 +3414,7 @@ impl Steps {
             key: step.to.clone(),
             kind: rb::kind_in(&step.to, &[w.cells.as_slice(), w.old.as_slice()]),
             backfill: backfill.map(str::to_owned),
+            over,
         };
         let from_kind = w.kind.clone().unwrap_or_else(|| step.from.clone());
         let back = matches!(next.kind.as_str(), CODE | PLAN);
@@ -3361,6 +3424,10 @@ impl Steps {
             || rb::HANDED_KINDS.contains(&from_kind.as_str())
             || (rb::is_own(&from_kind) && rb::handed(&w.mine(&snap, &item.id)));
         let held = !again && !back && handed && rd(self.done_to_walk(&snap, &item.id))?;
+        let target = entered(&w.cells, &next.key).to_owned();
+        let left_out = !back && handed && rd(self.left_out(&snap, &item.id, &target))?;
+        // what is left of a round: out of an own cell, on from it
+        let on = !again && rb::is_own(&from_kind);
         let next = if held {
             let way = Way {
                 past_code: true,
@@ -3369,7 +3436,7 @@ impl Steps {
                 unfiled: false,
             };
             rd(self.next_of(&snap, &item, &w, HAND_IN, way))?
-        } else if !back && handed && rd(self.left_out(&item.id, entered(&w.cells, &next.key)))? {
+        } else if left_out {
             // kept for room on the disk, say, and the cell it goes to left out meanwhile
             let way = Way {
                 past_code: true,
@@ -3377,8 +3444,18 @@ impl Steps {
                 all: all_handed(&rd(self.others_of(&snap, &item))?),
                 unfiled: false,
             };
-            let after = entered(&w.cells, &next.key).to_owned();
-            rd(self.next_of(&snap, &item, &w, &after, way))?
+            let after = if on {
+                entered(&w.cells, &step.from)
+            } else {
+                target.as_str()
+            };
+            let mut further = rd(self.next_of(&snap, &item, &w, after, way))?;
+            further.over.extend(next.over);
+            further.over.push(target);
+            further
+        } else if !back && handed && on {
+            // kept since the report: a cell it was to go past may be run after all by now
+            rd(self.kept_next(&snap, &item, &w, &step.from, next))?
         } else {
             next
         };
@@ -3399,7 +3476,10 @@ impl Steps {
             m.back = to_code && rb::handed(&w.mine(&snap, &item.id));
             // 2.4.6 §5: left by the person's word, with no yes and no `ok` of it asked for
             let here = entered(&w.cells, &step.from);
-            let left = !m.back && rd(self.left_out(&item.id, here))?;
+            let left = !m.back && rd(self.left_out(&snap, &item.id, here))?;
+            if left {
+                m.over.push(here.to_owned());
+            }
             let asked = m.back || left;
             if let (false, Some(guard)) = (asked, rd(self.ask_first(&item.id, &w))?) {
                 // whatever step was kept: the new work is asked about first
@@ -3444,6 +3524,7 @@ impl Steps {
             backfill: m.backfill.clone(),
             gate: None,
             tested,
+            over: m.over.clone(),
         };
         let after = After {
             step: Some(row),
@@ -3696,6 +3777,7 @@ fn fixed_next(w: &Where, kind: &str) -> Next {
         key: key.map_or_else(|| kind.to_owned(), |c| c.key.clone()),
         kind: kind.to_owned(),
         backfill: None,
+        over: Vec::new(),
     }
 }
 
@@ -3723,6 +3805,7 @@ fn back_next(w: &Where) -> Next {
             key: c.key.clone(),
             kind: c.kind.clone(),
             backfill: None,
+            over: Vec::new(),
         },
         _ => {
             tracing::warn!(cell = %kind, "dev-flow: a review's failure not followed; the default");

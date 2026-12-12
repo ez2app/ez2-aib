@@ -753,8 +753,8 @@ nr crates/aibd/src/dev_flow_steps.rs '            unfiled: true,' '            u
    a_cell_left_out_ahead_is_for_the_next_done_only
 # DNK3 one held for room goes into a cell left out meanwhile
 nr crates/aibd/src/dev_flow_steps.rs \
-   '        } else if !back && handed && rd(self.left_out(&item.id, entered(&w.cells, &next.key)))? {' \
-   '        } else if back && handed && rd(self.left_out(&item.id, entered(&w.cells, &next.key)))? {' \
+   '        let left_out = !back && handed && rd(self.left_out(&snap, &item.id, &target))?;' \
+   '        let left_out = back && handed && rd(self.left_out(&snap, &item.id, &target))?;' \
    one_held_for_room_goes_past_a_cell_left_out
 # DNK4 the task stays in the cell it is let out of
 nn '        (here && self.wait.is_none()).then_some(WAIT_NEXT)' \
@@ -791,6 +791,36 @@ nr crates/aibd/src/dev_flow_custom.rs \
 nn '    let Some((custom, version)) = cell else {' \
    '    let Some((custom, version)) = cell.or(Some((String::new(), 1))) else {' \
    a_cell_is_left_out_by_the_person_with_why
+# DNK13 a word on a done held for room on the disk lets it go with none
+nn '    let goes = match (handed && !held, b.undo) {' \
+   '    let goes = match (handed || held, b.undo) {' a_word_on_a_done_held_for_room_moves_nothing
+# DNK14 one kept on its way goes past a cell that is run after all
+nr crates/aibd/src/dev_flow_steps.rs '        Ok(if before && rb::is_own(&now.kind) {' \
+   '        Ok(if before && now.key.is_empty() {' \
+   one_held_on_its_way_past_a_cell_run_after_all_goes_into_it
+# DNK15 the step does not say what it goes past, so nothing is read again where it is written
+nr crates/aibd/src/dev_flow_steps.rs '        let over = past.filter(|(_, c)| out(&c.key));' \
+   '        let over = past.filter(|(_, c)| out(&c.key) && c.key.is_empty());' \
+   one_held_for_room_goes_past_a_cell_left_out
+# DNK16 a cell put in by the key of one that was tested is counted as passed
+nr crates/aibd/src/dev_flow_cells.rs '            let nothing = c.kind == KIND_CUSTOM || unasked;' \
+   '            let nothing = c.kind != KIND_CUSTOM && unasked;' \
+   what_came_of_a_cell_is_not_of_the_next_by_its_key
+# DNK17 so is the question before a cell that was not run
+nr crates/aibd/src/dev_flow_cells.rs \
+   '            let unasked = matches!(asks, Some(None | Some(CellCame::NotRun)));' \
+   '            let unasked = matches!(asks, Some(None));' \
+   a_cell_left_out_at_its_question_keeps_no_yes
+# DNK18 a writer before reads the words said of an own cell
+nr crates/aibd/src/dev_flow_read.rs '    if role == Reads::Writer && !writes {' \
+   '    if role == Reads::Writer && !writes && own.is_empty() {' \
+   a_writer_before_reads_no_words_of_an_own_cell
+# DNK19 the words of the own cells are as long as they come
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_read.rs \
+   '        own_words(own, Some(OWN_WORDS));' \
+   '        own_words(own, Some(OWN_WORDS * 100));' \
+   --expect-fail the_words_of_the_own_cells_are_cut_to_a_size \
+   -- cargo test -p aibd --locked --lib dev_flow_read::tests::
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

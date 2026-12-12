@@ -13,9 +13,10 @@
 //!   ticket it is told how many other reviews of it there are, never what they say nor whose.
 //! - Another's words are in a field of their own with who wrote them (`by`) and `data: true`.
 //!   `failed_test` (2.4.6) is such a field: what the tester said of the latest done when it said
-//!   not ok, to the seat that writes the task now and to no other.
-//!   Never given: the `said` of any other report of an own cell, the person's own words of a 不對, paths of
-//!   a copy, other projects, what was spent.
+//!   not ok, to the seat that writes the task now. `own_cells` is another: to that seat and to the
+//!   reviewers with the words, to a writer before this one only what came of each cell.
+//!   Never given: the `said` of an own cell's other reports, the person's own words of a 不對,
+//!   paths of a copy, other projects, what was spent.
 //! - At most [`PER_MINUTE`] reads a seat a minute: a pace, not a defence. One refused counts.
 
 use crate::api::AppState;
@@ -471,7 +472,13 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     });
     // 2.4.6 §6: what each own cell came to; one left out or failed is no pass for a reviewer
     let (book, _) = crate::dev_flow_steps::book_in(&snap, &item.id);
-    let own = crate::dev_flow_not_run::came_of(&db, &item.id, &book).map_err(read_failed)?;
+    let mut own = crate::dev_flow_not_run::came_of(&db, &item.id, &book).map_err(read_failed)?;
+    // a writer before may still be named (afb95 on 5b0e160f4 L2, on 2a331a2e4 L2)
+    let writer = db.writer(&item.id).map_err(read_failed)?;
+    let writes = role == Reads::Writer && writer.as_deref() == Some(seat);
+    if role == Reads::Writer && !writes {
+        own_words(&mut own, None);
+    }
     if !own.is_empty() {
         v["own_cells"] = json!(own);
         v["own_cells_says"] = json!(OWN_CELLS_SAYS);
@@ -482,10 +489,8 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         v["notes_unanswered_cut"] = json!(cut);
     }
     if role == Reads::Writer {
-        // 2.4.6 做法 r11 §6: another seat's words, to the one that writes the task now only (a
-        // writer before may still be named, afb95 on 5b0e160f4 L2)
-        let writer = db.writer(&item.id).map_err(read_failed)?;
-        let failed = if writer.as_deref() == Some(seat) {
+        // 2.4.6 做法 r11 §6: another seat's words, to the one that writes the task now only
+        let failed = if writes {
             db.failed_test(&item.id).map_err(read_failed)?
         } else {
             None
@@ -518,6 +523,10 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     Ok((StatusCode::OK, v))
 }
 
+/// How much of each word of an own cell a read over [`READ_MAX`] keeps: a rulebook's 24 cells with
+/// these fit in half of it.
+const OWN_WORDS: usize = 100;
+
 /// What `own_cells` is, for the seat that reads it.
 const OWN_CELLS_SAYS: &str =
     "the person's own cells of this task on its latest done: receipt is a \
@@ -529,9 +538,38 @@ const BRING_SAYS: &str = "others' work this task needs, passed and merged: for e
      your copy yet, do=fetch with it as sha, then git merge that same sha; one with cannot is not \
      fetched: stop and tell the person";
 
+/// The words of `own_cells` (an AI's `said`, the person's `why`), each cut to `keep` characters, a
+/// cell so cut with `words_cut`; `None`: taken out.
+fn own_words(own: &mut [Value], keep: Option<usize>) {
+    for r in own {
+        let mut short = false;
+        for at in ["/why", "/report/said"] {
+            let Some(words) = r.pointer_mut(at) else {
+                continue;
+            };
+            let Some(n) = keep else {
+                *words = Value::Null;
+                continue;
+            };
+            let all = words.as_str().unwrap_or_default();
+            if all.chars().count() > n {
+                *words = all.chars().take(n).collect::<String>().into();
+                short = true;
+            }
+        }
+        if short {
+            r["words_cut"] = json!(true);
+        }
+    }
+}
+
 /// The forms taken out of a read over [`READ_MAX`]: their tickets stay, each read in full by
-/// its own id (L3: nothing is reviewed on a ticket not seen whole).
+/// its own id (L3: nothing is reviewed on a ticket not seen whole). The words of the own cells are
+/// cut to [`OWN_WORDS`] characters.
 fn cut(v: &mut Value) {
+    if let Some(own) = v.get_mut("own_cells").and_then(Value::as_array_mut) {
+        own_words(own, Some(OWN_WORDS));
+    }
     for k in ["claim", "done"] {
         if v[k].is_object() {
             v[k]["form"] = Value::Null;
@@ -602,6 +640,35 @@ mod tests {
             .collect();
         assert_eq!(may, ["work", "dgrs"], "reason: mode_let_through");
         assert!(!flow_mode_may(None), "reason: unknown_mode_let_through");
+    }
+
+    // RDC1 (aeb5c on cf39af327 L2) the words of every own cell, as long as they may be, do not take
+    // a read over its size; each cell and its result stay, and one cut says so
+    #[test]
+    fn the_words_of_the_own_cells_are_cut_to_a_size() {
+        let cell = |n: usize, long: usize| {
+            json!({
+                "cell": format!("own_{n}"),
+                "result": "failed",
+                "why": "字".repeat(long / 4),
+                "report": { "result": "not_ok", "said": "字".repeat(long), "at": "t" },
+            })
+        };
+        let mut all: Vec<Value> = (0..23).map(|n| cell(n, 2000)).collect();
+        all.push(cell(23, 4));
+        let mut v = json!({ "claim": null, "done": null, "own_cells": all });
+        assert!(v.to_string().len() > READ_MAX, "precondition");
+        cut(&mut v);
+        assert!(v.to_string().len() < READ_MAX, "reason: too_long");
+        let own = v["own_cells"].as_array().expect("reason: no_cells");
+        assert_eq!(own.len(), 24);
+        assert_eq!(own[0]["result"], "failed");
+        assert_eq!(own[0]["words_cut"], true, "reason: cut_unsaid");
+        assert_eq!(own[23]["report"]["said"], "字字字字");
+        assert!(own[23].get("words_cut").is_none());
+        let mut none = json!({ "claim": null, "done": null });
+        cut(&mut none);
+        assert!(none.get("own_cells").is_none(), "reason: cells_made_up");
     }
 
     // 2.4.5 T9 the 61st read in a minute is refused, another seat's is not; a write is no read

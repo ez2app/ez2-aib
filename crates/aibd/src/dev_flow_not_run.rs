@@ -7,6 +7,8 @@
 //! - It is no yes: no tool is let through by it, and a cell that was said not ok stays failed.
 //! - Where the task stands in the cell, or at the 問你 before it, it goes on: by a wait, as a task
 //!   with no room does ([`Steps::let_in`]), so there is one way out of a cell and not two.
+//! - Where the done's own step is held (no room on the disk, say) the word is kept and nothing
+//!   goes: that step goes by it once it is let go ([`Steps::ready_way`]).
 //! - Taken back before the reviews, the cell is tested on the same done. Past them it is not: what
 //!   they passed would be walked again with nobody called to it. The person says 不對, and the
 //!   done that follows asks for every cell again.
@@ -172,9 +174,14 @@ pub(crate) fn answer(
     let cells = rb::latest_cells(&snap, &book).map(|(_, cells)| cells);
     let cells = cells.unwrap_or_default();
     let spot = spot_of(db, &snap, &b.item).map_err(read_failed)?;
-    let handed = spot.handed || to_be_tested(db, &snap, &b.item).map_err(read_failed)?;
+    let wait = db.tester_wait(&b.item).map_err(read_failed)?;
+    let to_test = to_be_tested(db, &snap, &b.item).map_err(read_failed)?;
+    let handed = spot.handed || to_test;
+    // the done's own step is held where it was filed: a wait would let it go with no room
+    // (aeb5c on cf39af327 M2)
+    let held = to_test && wait.as_ref().is_none_or(|w| w.why != WAIT_AGAIN);
     let done = db.latest_done(&b.item).map_err(read_failed)?.map(|d| d.id);
-    let words = db.not_runs(&b.item, !handed).map_err(read_failed)?;
+    let words = db.not_runs(&b.item, &book, !handed).map_err(read_failed)?;
     if words.iter().any(|w| w.cell == b.cell) != b.undo {
         return Err(if b.undo {
             no("nothing_left_out", "this cell is run as it is")
@@ -182,7 +189,6 @@ pub(crate) fn answer(
             no("left_out_already", "this cell is not run this time already")
         });
     }
-    let wait = db.tester_wait(&b.item).map_err(read_failed)?;
     let at = At {
         spot: &spot,
         cells: &cells,
@@ -190,7 +196,7 @@ pub(crate) fn answer(
         wait: wait.as_ref(),
         standing: &db.standing(&b.item).map_err(read_failed)?,
     };
-    let goes = match (handed, b.undo) {
+    let goes = match (handed && !held, b.undo) {
         (false, _) => None,
         (true, true) => at.back()?,
         (true, false) => {
@@ -210,7 +216,6 @@ pub(crate) fn answer(
         },
         _ => NotRunOf::Next {
             after: done.clone(),
-            custom,
             version,
         },
     };
@@ -236,6 +241,7 @@ pub(crate) fn answer(
         id,
         item: b.item,
         cell: b.cell,
+        custom,
         of,
         why: b.why,
         by: who.to_owned(),

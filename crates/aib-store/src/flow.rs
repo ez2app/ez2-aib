@@ -1412,9 +1412,10 @@ CREATE INDEX tickets_of ON tickets (item, kind);
 /// ran on, `host` and `os` where, `knives` how many, `bit` how many of them were caught, `out_sha`
 /// the SHA-256 of what it wrote out. `receipt_rows`: what became of each receipt a seat asked
 /// for of a head (`read`: what AIB read in it), and the person's words to ask once more (state
-/// `again`, `run` the act's own id). A `cell_not_runs` row (`cell` its key, of the
-/// done `done`) with `state` `off` takes the last one back; a plan's is for the first done filed
-/// after `done` (none: the first of all), while the person's cell `custom` is at `version`.
+/// `again`, `run` the act's own id). A `cell_not_runs` row (`cell` its key,
+/// `custom` the person's cell by it, of the done `done`) with `state` `off` takes the last one
+/// back; a plan's is for the first done filed after `done` (none: the first of all), while that
+/// cell is at `version`.
 const TABLES_TESTERS: &str = "
 CREATE TABLE item_testers (
     id     TEXT PRIMARY KEY,
@@ -1467,15 +1468,16 @@ CREATE TABLE cell_report_runs (
     at      TEXT NOT NULL
 );
 CREATE TABLE cell_not_runs (
-    id    TEXT PRIMARY KEY,
-    item  TEXT NOT NULL,
-    cell  TEXT NOT NULL,
-    step  TEXT NOT NULL,
-    done  TEXT NOT NULL,
-    why   TEXT NOT NULL,
-    by    TEXT NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('on', 'off')),
-    at    TEXT NOT NULL
+    id     TEXT PRIMARY KEY,
+    item   TEXT NOT NULL,
+    cell   TEXT NOT NULL,
+    custom TEXT NOT NULL,
+    step   TEXT NOT NULL,
+    done   TEXT NOT NULL,
+    why    TEXT NOT NULL,
+    by     TEXT NOT NULL,
+    state  TEXT NOT NULL CHECK (state IN ('on', 'off')),
+    at     TEXT NOT NULL
 );
 CREATE INDEX cell_not_runs_of ON cell_not_runs (item);
 CREATE TABLE cell_not_run_plans (
@@ -1890,7 +1892,7 @@ pub(crate) const REPORT_RUN_COLS: &[&str] = &[
 ];
 const RECEIPT_COLS: &[&str] = &["id", "seat", "head", "run", "state", "why", "read", "at"];
 const NOT_RUN_COLS: &[&str] = &[
-    "id", "item", "cell", "step", "done", "why", "by", "state", "at",
+    "id", "item", "cell", "custom", "step", "done", "why", "by", "state", "at",
 ];
 const NOT_RUN_PLAN_COLS: &[&str] = &[
     "id", "item", "cell", "custom", "version", "done", "why", "by", "state", "at",
@@ -3773,6 +3775,9 @@ pub struct StepWrite {
     /// The done this step is to have tested, from the first cell after 交完成單 on (2.4.6): a
     /// hand-in's own step, also one made late. `None`: any other move.
     pub tested: Option<String>,
+    /// The cells it goes past, or leaves with no report, by the person's word alone (2.4.6 §5):
+    /// their keys. One of them run after all by then: nothing is written.
+    pub over: Vec<String>,
 }
 
 /// What a move was decided on (FLOW 2.2, 18992 L1, 18992 2.2 r1 L1): every other task of its
@@ -13901,6 +13906,7 @@ mod tests {
                 backfill: None,
                 gate: None,
                 tested: None,
+                over: Vec::new(),
             }),
             review: ReviewOf::Done,
             about: None,
@@ -13936,6 +13942,7 @@ mod tests {
                 backfill: None,
                 gate: None,
                 tested: None,
+                over: Vec::new(),
             }),
             review: ReviewOf::Done,
             about: None,
@@ -13978,6 +13985,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         };
         assert!(db.move_step(on.clone()).expect("move"));
         assert!(
@@ -14412,6 +14420,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         };
         for (id, item) in [("a1", "i1"), ("b1", "i2")] {
             let first = mv(id, item, "claim", "code", None);
@@ -16250,6 +16259,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         }
     }
 
@@ -16530,6 +16540,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         };
         let file = |id: &str, extra: TicketExtra| {
             db.file_ticket_with(t(id), Filer::Person, extra, key(id, id), keep, |r| {
@@ -18247,6 +18258,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         }
     }
 

@@ -2613,6 +2613,7 @@ mod tests {
                 backfill: None,
                 gate: None,
                 tested: None,
+                over: Vec::new(),
             };
             assert!(
                 self.db.move_step(w).expect("step"),
@@ -3733,6 +3734,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         };
         assert!(
             !h.db.move_step(held).expect("step"),

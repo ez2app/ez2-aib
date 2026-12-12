@@ -2171,8 +2171,8 @@ fn in_cell(db: &FlowDb, s: &aib_store::flow::StepRow) -> aib_store::Result<Value
 
 /// A task's standing here: the 問你 it waits at (the cell, its latest version and classes,
 /// what the person says yes to), the own cell it is in and its reports, what came of each own
-/// cell, the ones the person left out of its next done (2.4.6), and how many times its seats'
-/// tools were refused (the sum).
+/// cell, the ones the person left out of its next done and why each was left out last (2.4.6), and
+/// how many times its seats' tools were refused (the sum).
 pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
     if db.item(item).map_err(read_failed)?.is_none() {
         return Err(Refused::new(
@@ -2183,11 +2183,12 @@ pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
     }
     let mut at_guard = Value::Null;
     let mut here = Value::Null;
-    let mut results = Vec::new();
+    // by the rulebook as it is now, as the reviewers and the counts read them
+    let snap = db.snapshot().map_err(read_failed)?;
+    let (book, _) = crate::dev_flow_steps::book_in(&snap, item);
+    let results = crate::dev_flow_not_run::came_of(db, item, &book).map_err(read_failed)?;
     if let Some(s) = db.last_step(item).map_err(read_failed)? {
         here = in_cell(db, &s).map_err(read_failed)?;
-        let came = crate::dev_flow_not_run::came_of(db, item, &s.ruleset);
-        results = came.map_err(read_failed)?;
         let cells = db
             .rulebook_version(&s.ruleset, Some(s.ruleset_version))
             .map_err(read_failed)?
@@ -2211,10 +2212,15 @@ pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
             });
         }
     }
-    let ahead = db.not_runs(item, true).map_err(read_failed)?;
+    let ahead = db.not_runs(item, &book, true).map_err(read_failed)?;
     let ahead: Vec<Value> = ahead
         .iter()
         .map(|n| json!({ "cell": n.cell, "why": n.why }))
+        .collect();
+    let whys = db.last_whys(item, &book).map_err(read_failed)?;
+    let whys: Vec<Value> = whys
+        .iter()
+        .map(|(cell, why)| json!({ "cell": cell, "why": why }))
         .collect();
     let rows = db.refusals_of(item).map_err(read_failed)?;
     let times: i64 = rows.iter().map(|r| r.times).sum();
@@ -2230,6 +2236,7 @@ pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
             "in_cell": here,
             "results": results,
             "left_out_next": ahead,
+            "left_out_last": whys,
             "refused": { "times": times, "rows": list },
         }),
     ))
@@ -2444,6 +2451,7 @@ mod tests {
             backfill: None,
             gate: None,
             tested: None,
+            over: Vec::new(),
         };
         assert!(
             h.db.move_step(w).expect("step"),

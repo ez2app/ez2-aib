@@ -290,12 +290,11 @@ cu '            if let Some(why) = room.refused() {' \
    '            if let Some(why) = room.refused().filter(|_| room == testers::Room::Busy) {' \
    a_yes_on_a_done_that_failed_says_so
 
-# FS20 (18992 1.1 完成 L1) any UNIQUE failure read as a taken event id (lib.rs)
 cn() { python3 -I scripts/knife.py crates/aib-store/src/flow/not_runs.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::testers::tests::; }
 # TNK1 (2.4.6 §5) a word ahead stands though the cell is another by now
-cn '            } => latest_in(c, custom)?.is_some_and(|v| v.version == *version),' \
-   '            } => latest_in(c, custom)?.is_some_and(|v| v.version >= *version),' \
+cn '                latest_in(c, &p.custom)?.is_some_and(|v| v.version == *version)' \
+   '                latest_in(c, &p.custom)?.is_some_and(|v| v.version >= *version)' \
    a_word_ahead_is_for_the_first_done_after_it
 # TNK2 a word is for every done after it
 cn '        "{select} WHERE item = ?1 AND done IS ?2 ORDER BY rowid"' \
@@ -306,7 +305,7 @@ cn '    out.retain(|o| o.on);' '    out.retain(|o| o.on || !o.id.is_empty());' \
    a_word_ahead_is_for_the_first_done_after_it
 # TNK4 a word of a done that is not the latest is kept
 cn '            if last_step_in(&tx, &r.item)? != w.leaves.step || done.as_ref() != r.done() {' \
-   '            if last_step_in(&tx, &r.item)? != w.leaves.step || done.is_none() {' \
+   '            if last_step_in(&tx, &r.item)? != w.leaves.step || (done.as_ref() != r.done() && done.is_none()) {' \
    a_word_ahead_is_for_the_first_done_after_it
 # TNK5 (§6) one that failed and goes on is said not to have run
 cn '    if let Some((r, _)) = on.filter(|(r, _)| r.result != REPORT_OK) {' \
@@ -317,9 +316,22 @@ cn '    let on = on.find(|(_, d)| latest.is_some() && *d == latest);' \
    '    let on = on.find(|(_, d)| latest.is_some() || *d == latest);' \
    what_came_of_a_cell_is_one_of_five
 # TNK7 (§5) a step planned before the word goes into the cell
-ct '    if filed && not_runs::left_out_in(tx, &s.item, &key)? {' \
-   '    if !filed && not_runs::left_out_in(tx, &s.item, &key)? {' \
+ct '    if filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {' \
+   '    if !filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {' \
    no_step_goes_into_a_cell_left_out
+# TNK8 a word on a cell is of any other that is given its key
+cn '    custom_id_of(cells, key) == Some(custom)' \
+   '    custom_id_of(cells, key).is_some_and(|c| c == custom || !c.is_empty())' \
+   what_was_said_of_a_cell_is_not_of_another_by_its_key
+# TNK9 so is a report
+cn ' AND r.cell = ?3 ORDER BY r.rowid' ' AND (r.cell = ?3 OR 1 = 1) ORDER BY r.rowid' \
+   what_was_said_of_a_cell_is_not_of_another_by_its_key
+# TNK10 a step goes past a cell that is run after all
+ct '        if !w.over.iter().all(|k| out.iter().any(|n| n.cell == *k)) {' \
+   '        if !w.over.iter().all(|k| k.is_empty() || out.iter().all(|n| n.cell == *k)) {' \
+   no_step_goes_past_a_cell_that_is_run_after_all
+
+# FS20 (18992 1.1 完成 L1) any UNIQUE failure read as a taken event id (lib.rs)
 cl() { python3 -I scripts/knife.py crates/aib-store/src/lib.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --test store; }
 cl '                    && msg.contains("events.event_id")' \

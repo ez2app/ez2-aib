@@ -118,6 +118,9 @@ fn a_cell_left_out_lets_the_task_go_on() {
     ok(h.report(C, &t[1], "ok", "r1"));
     again(&h, item, HEAD_2, "d3");
     assert_eq!(h.at(item), BACK, "reason: not_asked_again");
+    // why it was left out of the done before is there to say again
+    let v = ok(crate::dev_flow_custom::item_answer(&h.db, item));
+    assert_eq!(v["left_out_last"], json!([{ "cell": BACK, "why": WHY }]));
     ok(h.report(C, item, "ok", "r2"));
     assert_eq!(came(&h, item, BACK), is("said", ""));
     assert_eq!(counted(&h, BACK, "said"), counted(&h, BACK, "passed"));
@@ -137,6 +140,9 @@ fn a_cell_left_out_at_its_question_keeps_no_yes() {
     assert_eq!(h.at(item), REVIEW);
     let yes = h.db.guard_answer(&asked).expect("read");
     assert!(yes.is_none(), "reason: a_yes");
+    // nor is the 問你 one that passed (aeb5c on cf39af327 L1)
+    let ask = |what: &str| counted(&h, ASK_BACK, what);
+    assert_eq!([ask("passed"), ask("skipped")], [0, 1]);
 }
 
 // TNR3 (§4, §5, §6) said not ok, and the person has it go on: it is a failed one still, with why,
@@ -297,6 +303,15 @@ fn one_held_for_room_goes_past_a_cell_left_out() {
     assert_eq!(h.at(item), CODE, "precondition: held");
     left_out(&h, item, BACK, "n1");
     assert_eq!(h.at(item), CODE, "reason: no_room_yet");
+    let step = crate::dev_flow_resource::Step {
+        item: item.clone(),
+        who: format!("seat:{A}"),
+        from: CODE.to_owned(),
+        to: BACK.to_owned(),
+    };
+    let ready = h.steps.ready_held(&step).ok().flatten();
+    let write = ready.expect("reason: not_made").write;
+    assert_eq!(write.over, [BACK], "reason: goes_past_it_unsaid");
     free.store(100 * GB, Ordering::SeqCst);
     resource.recheck(item).expect("look");
     assert_eq!(h.at(item), REVIEW, "reason: gone_into");
@@ -318,4 +333,122 @@ fn a_report_on_work_that_changed_while_aside_is_not_taken() {
     assert_eq!(h.at(&t[0]), BACK, "precondition");
     let late = code(&h.report(C, &t[0], "ok", "r1")).1;
     assert_eq!(late, "work_changed", "reason: other_work_tested");
+}
+
+// TNR11 (afb95 on 2a331a2e4 M1) the key of a cell that was tested is given to another cell: nothing
+// came of that one, nobody reads that it passed, and it is counted as skipped
+#[test]
+fn what_came_of_a_cell_is_not_of_the_next_by_its_key() {
+    for left in [false, true] {
+        let h = here();
+        let t = tested(&h, &[A], &[], false);
+        let item = &t[0];
+        h.plan_passed(A, item, "1");
+        h.hand_in(A, item, "d1");
+        if left {
+            left_out(&h, item, BACK, "n1");
+        } else {
+            ok(h.report(C, item, "ok", "r1"));
+        }
+        assert_eq!(h.at(item), REVIEW);
+        assert_ne!(came(&h, item, BACK), is("", ""), "precondition");
+        let other = h.tested("try that", &[]);
+        let cells = with_own(without(h.cells(), BACK), REVIEW, BACK, &other);
+        ok(h.page(&rb_edit(2, &cells, "book2")));
+        assert_eq!(came(&h, item, BACK), is("", ""), "reason: anothers {left}");
+        let read = ok(h.seat(B, &json!({ "type": TASK_READ, "item": item })));
+        assert!(read.get("own_cells").is_none(), "reason: read {left}");
+        let n = |what: &str| counted(&h, BACK, what);
+        assert_eq!([n("passed"), n("not_run"), n("skipped")], [0, 0, 1]);
+    }
+}
+
+// TNR12 (aeb5c on cf39af327 M2) said not ok, and handed in again with no room on the disk: the
+// person's word, or taking it back, is kept and takes the task nowhere until there is room
+#[test]
+fn a_word_on_a_done_held_for_room_moves_nothing() {
+    for undo in [false, true] {
+        let (h, free, resource) = here_spaced();
+        let t = tested(&h, &[A], &[], true);
+        let item = &t[0];
+        plan_passed_needing(&h, item);
+        h.hand_in(A, item, "d1");
+        ok(h.report(C, item, "not_ok", "r1"));
+        let stood = h.last(item).id;
+        free.store(5 * GB, Ordering::SeqCst);
+        again(&h, item, HEAD_2, "d2");
+        assert_eq!(h.last(item).id, stood, "precondition: held");
+        let v = left_out(&h, item, BACK, "n1");
+        assert_eq!(v["done"], json!(h.done(item)));
+        if undo {
+            ok(said(&h, item, BACK, true, "n2"));
+        }
+        let waits = h.db.tester_wait(item).expect("read");
+        assert!(waits.is_none(), "reason: a_wait {undo}");
+        assert_eq!(h.last(item).id, stood, "reason: no_room_yet {undo}");
+        free.store(100 * GB, Ordering::SeqCst);
+        resource.recheck(item).expect("look");
+        assert_ne!(h.last(item).id, stood, "reason: never_goes_on {undo}");
+        let to = if undo { BACK } else { SECOND };
+        assert_eq!(h.at(item), to, "reason: word_not_read {undo}");
+    }
+}
+
+// TNR13 (afb95 on 2a331a2e4 L1) tested, and held for room on its way past the next cell, which is
+// run after all meanwhile: with room again the task goes into it
+#[test]
+fn one_held_on_its_way_past_a_cell_run_after_all_goes_into_it() {
+    let (h, free, resource) = here_spaced();
+    let t = tested(&h, &[A], &[], true);
+    let item = &t[0];
+    plan_passed_needing(&h, item);
+    h.hand_in(A, item, "d1");
+    left_out(&h, item, SECOND, "n1");
+    free.store(5 * GB, Ordering::SeqCst);
+    ok(h.report(C, item, "ok", "r1"));
+    assert_eq!(h.at(item), BACK, "precondition: held");
+    ok(said(&h, item, SECOND, true, "n2"));
+    assert_eq!(h.at(item), BACK, "reason: no_room_yet");
+    free.store(100 * GB, Ordering::SeqCst);
+    resource.recheck(item).expect("look");
+    assert_eq!(h.at(item), SECOND, "reason: passed_over");
+}
+
+// TNR14 (afb95 on 2a331a2e4 N1) said not ok, let go on, and taken back: it failed, and its writer
+// is the one to hand it in again
+#[test]
+fn one_that_failed_and_is_run_after_all_is_its_writers() {
+    let h = here();
+    let t = tested(&h, &[A], &[], true);
+    let item = &t[0];
+    h.plan_passed(A, item, "1");
+    h.hand_in(A, item, "d1");
+    ok(h.report(C, item, "not_ok", "r1"));
+    left_out(&h, item, BACK, "n1");
+    assert_eq!(h.at(item), SECOND, "precondition");
+    ok(said(&h, item, BACK, true, "n2"));
+    assert_eq!(came(&h, item, BACK), is("failed", ""));
+    assert_eq!(h.now(A)["do"], DO_DONE, "reason: waits_for_nobody");
+    again(&h, item, HEAD_2, "d2");
+    assert_eq!(h.at(item), BACK, "reason: not_tested_again");
+}
+
+// TNR15 (afb95 on 2a331a2e4 L2) the words said of an own cell are for the seat that writes the task
+// now and its reviewers; one that wrote it before reads what came of the cell alone
+#[test]
+fn a_writer_before_reads_no_words_of_an_own_cell() {
+    let h = here();
+    let t = tested(&h, &[A], &[], false);
+    let item = &t[0];
+    h.plan_passed(A, item, "1");
+    h.hand_in(A, item, "d1");
+    ok(h.report(C, item, "not_ok", "r1"));
+    ok(h.page(&assign(item, "write", D, "w2")));
+    let read = |seat: &str| {
+        let v = ok(h.seat(seat, &json!({ "type": TASK_READ, "item": item })));
+        let r = v["own_cells"][0].clone();
+        (text_or_empty(&r["result"]), r["report"]["said"].clone())
+    };
+    assert_eq!(read(D), ("failed".to_owned(), json!(OWN_SAID)));
+    assert_eq!(read(A), ("failed".to_owned(), Value::Null), "reason: told");
 }
