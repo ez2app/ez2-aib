@@ -80,7 +80,7 @@ kl crates/aibd/src/ez2_host.rs '                        || (named && c.is_ascii_
 # SL34 (aeb5c 12-12 L2) the host's "there are more" is dropped on reading (red on login_more_not_said)
 kl crates/aibd/src/site_card_read.rs '        ["", n, "cut=yes"] => (n, true),' '        ["", n, "cut=yes"] => (n, false),' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator
 # SL35 the page is not told there are more (red on login_more_not_said)
-kl crates/aibd/src/site_login.rs '"last": last, "more": self.more})' '"last": last, "more": false && self.more})' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator
+kl crates/aibd/src/site_login.rs '"last": last, "more": self.more})' '"last": last, "more": self.more && false})' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator
 # SL36 a login not in a cut list is called no administrator (red on login_cut_not_admin)
 kl crates/aibd/src/site_login.rs '        let no = if self.more { "not_listed" } else { "not_admin" };' '        let no = if false && self.more { "not_listed" } else { "not_admin" };' site_login::tests::a_list_that_was_cut_says_so_and_calls_nobody_no_administrator
 # SL37 a login not in a whole list is only called not listed (red on login_whole_not_listed)
