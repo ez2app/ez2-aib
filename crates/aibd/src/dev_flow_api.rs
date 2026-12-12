@@ -205,7 +205,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 35] = [
+pub const READS: [&str; 36] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -225,6 +225,7 @@ pub const READS: [&str; 35] = [
     crate::guard::DEV_FLOW_PROJECT_TALK,
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_PROJECT_WAITING,
+    crate::guard::DEV_FLOW_PROJECT_SEATS,
     crate::guard::DEV_FLOW_BOARD,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
     crate::guard::DEV_FLOW_PROJECT_SUMMARY,
@@ -13058,6 +13059,10 @@ mod tests {
     // ---- FLOW 3.3.3: 記一筆 (`notes.rs` beside) ----
 
     mod notes;
+
+    // ---- FLOW 3.3.7: how far every AI is (`seats.rs` beside) ----
+
+    mod seats;
 
     // ---- FLOW 3.3.4: what each seat took (`usage.rs` beside) ----
 

@@ -430,6 +430,8 @@ pub(crate) fn waiting_answer(on: bool, opened: Opened, store: &Store, id: &str) 
     };
     v["at"] = json!(at);
     v["working"] = json!(row["ai"].as_array().map_or(0, Vec::len));
+    let back = crate::dev_flow_seats::called_back(&db, id, &open).map_err(read_failed)?;
+    v["call_back"] = json!(back);
     Ok((StatusCode::OK, v))
 }
 
@@ -492,7 +494,7 @@ pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
     Ok((StatusCode::OK, json!({ "projects": all })))
 }
 
-fn said(s: Said) -> Response {
+pub(crate) fn said(s: Said) -> Response {
     match s {
         Ok((status, v)) => (status, Json(v)).into_response(),
         Err(r) => r.into_response(),

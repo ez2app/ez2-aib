@@ -67,6 +67,14 @@ pub struct CallTurn {
     pub closed: Vec<String>,
 }
 
+/// A seat named for an item now, and as what (3.3.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedRow {
+    pub item: String,
+    pub role: Role,
+    pub seat: String,
+}
+
 /// One row of `head_seen`: `head` is what the writer's branch was at for the done `done`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadSeenRow {
@@ -431,6 +439,30 @@ impl FlowDb {
         )?;
         let rows = st.query_map(params![seat], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Who is named for what in `project` now, in the order named (3.3.7). A role of another word
+    /// is of none here.
+    pub fn named_in(&self, project: &str) -> Result<Vec<NamedRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT r.item, r.role, r.seat FROM items i CROSS JOIN item_roles r
+             WHERE i.project = ?1 AND r.item = i.id AND r.active = 1
+               AND r.rowid = (SELECT MAX(q.rowid) FROM item_roles q
+                              WHERE q.item = r.item AND q.role = r.role AND q.seat = r.seat)
+             ORDER BY r.rowid",
+        )?;
+        let rows = st.query_map(params![project], |r| {
+            Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (item, role, seat) = row?;
+            if let Some(role) = Role::parse(&role) {
+                out.push(NamedRow { item, role, seat });
+            }
+        }
+        Ok(out)
     }
 
     /// The items `seat` is named for now as `role`, in every project, in the order named.

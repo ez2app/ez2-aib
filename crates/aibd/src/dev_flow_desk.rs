@@ -17,7 +17,8 @@
 
 use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_now::{
-    brings, judge, Bring, Folders, Judged, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_REVIEW,
+    brings, judge, judge_on, Bring, Folders, Judged, Named, Project, Waits, DO_CLAIM, DO_DONE,
+    DO_LOOKBACK, DO_REPORT, DO_REVIEW,
 };
 use crate::dev_flow_steps::{
     spot_of, Call, SeatCopy, CLAIM, CODE, LOOKBACK, REVIEW_PLAN, REVIEW_SELF,
@@ -28,6 +29,7 @@ use aib_store::flow::calls::{
 };
 use aib_store::flow::marks::MarkOf;
 use aib_store::flow::{FlowDb, Role};
+use aib_store::StoreError;
 use axum::body::{to_bytes, Body};
 use axum::http::{header, StatusCode};
 use axum::response::Response;
@@ -609,6 +611,35 @@ impl Desk {
         let keys: Vec<CallKey> = on.into_iter().map(|c| c.key).collect();
         let folders = self.folders(seat)?;
         self.said(seat, &judge(&self.db, seat, &keys, &folders)?, &folders)
+    }
+
+    /// What `seat` is called to now, judged on projects read before, and what it waits for of
+    /// `project` alone (what it waits for elsewhere is not said there); none: it may not work the
+    /// flow. Whether it may not read: the error (3.3.7; R25).
+    pub(crate) fn judged_in(
+        &self,
+        seat: &str,
+        projects: &mut [Project<'_>],
+        project: &str,
+    ) -> aib_store::Result<Option<(Judged, Waits)>> {
+        match self.call.may(seat) {
+            Some(true) => {}
+            Some(false) => return Ok(None),
+            None => return Err(StoreError::Invalid("a seat's mode was not read")),
+        }
+        let on = self.db.calls_on(seat)?;
+        let on: Vec<CallKey> = on.into_iter().map(|c| c.key).collect();
+        let folders = self.folders(seat)?;
+        for p in projects.iter_mut() {
+            p.with_folders(&folders);
+        }
+        let named = Named::of(&self.db, seat)?;
+        let all = judge_on(projects, seat, &on, &named, &folders)?;
+        let here = match projects.iter().position(|p| p.id() == project) {
+            Some(i) => judge_on(&projects[i..=i], seat, &on, &named, &folders)?.waits,
+            None => Waits::Nothing,
+        };
+        Ok(Some((all, here)))
     }
 
     /// What is kept of the folders of a seat that writes and of the seats that handed in work it

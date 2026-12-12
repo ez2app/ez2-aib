@@ -339,6 +339,36 @@ fn apart_of(a: &Result<String, Not>, b: &Result<String, Not>) -> bool {
     matches!((a, b), (Ok(a), Ok(b)) if a != b)
 }
 
+/// The items a judgement of one seat is of: those it is named to write and to review now, and
+/// those it wrote.
+pub(crate) struct Named {
+    writes: Vec<String>,
+    reads: Vec<String>,
+    wrote: Vec<String>,
+}
+
+impl Named {
+    pub(crate) fn of(db: &FlowDb, seat: &str) -> aib_store::Result<Named> {
+        let writes = db.items_of_seat(seat, Role::Write)?;
+        let reads = db.items_of_seat(seat, Role::Review)?;
+        let wrote = if writes.is_empty() {
+            Vec::new()
+        } else {
+            db.items_done_by(seat)?
+        };
+        Ok(Named {
+            writes,
+            reads,
+            wrote,
+        })
+    }
+
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
+        let all = self.writes.iter().chain(&self.reads).chain(&self.wrote);
+        all.map(String::as_str)
+    }
+}
+
 /// What `seat` is called to now; `on` what it is called to so far. Anything not read is the error,
 /// and nothing is judged (R25).
 pub fn judge(
@@ -347,26 +377,35 @@ pub fn judge(
     on: &[CallKey],
     folders: &Folders,
 ) -> aib_store::Result<Judged> {
-    let writes = db.items_of_seat(seat, Role::Write)?;
-    let reads = db.items_of_seat(seat, Role::Review)?;
-    if writes.is_empty() && reads.is_empty() {
+    let named = Named::of(db, seat)?;
+    if named.writes.is_empty() && named.reads.is_empty() {
         return Ok(Judged {
             want: Vec::new(),
             waits: Waits::Nothing,
         });
     }
-    let wrote = if writes.is_empty() {
-        Vec::new()
-    } else {
-        db.items_done_by(seat)?
-    };
     let snap = db.snapshot()?;
-    let named = writes.iter().chain(&reads).chain(&wrote);
-    let named: HashSet<&str> = named.map(String::as_str).collect();
-    let projects = projects_of(db, &snap, &named, folders)?;
+    let projects = projects_of(db, &snap, &named.ids().collect(), folders)?;
+    judge_on(&projects, seat, on, &named, folders)
+}
+
+/// [`judge`] on projects read before, each told `folders` ([`Project::with_folders`]): several
+/// seats are judged on the one reading of them (3.3.7 L3).
+pub(crate) fn judge_on(
+    projects: &[Project<'_>],
+    seat: &str,
+    on: &[CallKey],
+    named: &Named,
+    folders: &Folders,
+) -> aib_store::Result<Judged> {
+    let Named {
+        writes,
+        reads,
+        wrote,
+    } = named;
     let mut mine = Vec::new();
     let mut want = Vec::new();
-    for p in &projects {
+    for p in projects {
         for id in p.tasks() {
             if writes.iter().any(|w| w == id) {
                 mine.push(p.mine(seat, id)?);
@@ -375,7 +414,7 @@ pub fn judge(
     }
     let mut review = Vec::new();
     if mine.iter().any(|m| matches!(m.ask, Ask::Claim { .. })) {
-        for p in &projects {
+        for p in projects {
             for id in p.tasks() {
                 if wrote.iter().any(|w| w == id) {
                     review.extend(p.in_review(id)?);
@@ -408,7 +447,7 @@ pub fn judge(
         Err(w) if moved_on => w.max(Waits::Person(Why::OldFolder)),
         Err(w) => w,
     };
-    for p in &projects {
+    for p in projects {
         for id in p.tasks() {
             if reads.iter().any(|r| r == id) && !writes.iter().any(|w| w == id) {
                 want.extend(p.review(seat, id)?);
@@ -419,7 +458,7 @@ pub fn judge(
 }
 
 /// The projects with one of the items `named` in them.
-fn projects_of<'a>(
+pub(crate) fn projects_of<'a>(
     db: &'a FlowDb,
     snap: &'a Snapshot,
     named: &HashSet<&str>,
@@ -575,6 +614,15 @@ impl<'a> Project<'a> {
             round: needs_round(&items, &edges).is_some(),
             view,
         }))
+    }
+
+    pub(crate) fn id(&self) -> &str {
+        &self.view.project.id
+    }
+
+    /// The folders the next judgement is told of.
+    pub(crate) fn with_folders(&mut self, folders: &Folders) {
+        self.folders.clone_from(folders);
     }
 
     /// The tasks ([`Layers::is_task`]), in the tree's order.
