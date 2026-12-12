@@ -425,8 +425,8 @@ impl FlowDb {
     }
 
     /// The person's word on a cell, with the wait the task goes on by, in one IMMEDIATE
-    /// transaction: the task's last step, its tester and its latest done as they were read, else
-    /// 409 `step_moved` and nothing kept.
+    /// transaction: the task's last step, its tester and its latest done as they were read, and the
+    /// cell a tester's still, else 409 `step_moved` and nothing kept.
     pub fn cell_not_run(
         &self,
         w: NotRunWrite,
@@ -451,6 +451,10 @@ impl FlowDb {
             }
             let done = latest_done_in(&tx, &r.item)?.map(|d| d.id);
             if last_step_in(&tx, &r.item)? != w.leaves.step || done.as_ref() != r.done() {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            let cell = latest_in(&tx, &r.custom)?;
+            if cell.and_then(|v| works_of(&v.body_json)) != Some(Works::Tester) {
                 return refused(tx, &key, keep, FlowRefused::StepMoved);
             }
             let state = if r.on { "on" } else { "off" };

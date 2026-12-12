@@ -179,7 +179,8 @@ fn the_writer_asks_and_the_tester_names_it() {
     assert_eq!(now["do"], DO_RECEIPT, "reason: not_asked {now}");
     let words = text_or_empty(&now["words"]);
     assert!(words.contains(&head_of(&h, item)), "reason: {words}");
-    assert_eq!(letters(&h), 1, "reason: no_letter");
+    // the answer to its own done said so, so no letter says it again
+    assert_eq!(letters(&h), 0, "reason: told_twice");
     assert_eq!(act_of(&h, C), "", "reason: tested_with_none");
     let claim = h.seat(A, &file(&t[1], "claim", "mine", "c2"));
     assert_eq!(code(&claim).1, "previous_in_test");
@@ -195,7 +196,7 @@ fn the_writer_asks_and_the_tester_names_it() {
     told(&h, item, "r1", rr::DONE, Some(&read_of(0, 0, 0)));
     assert_eq!(act_of(&h, C), DO_REPORT, "reason: tester_not_called");
     assert_eq!(h.now(A)["waits"], "tester");
-    assert_eq!(letters(&h), 1, "reason: asked_twice");
+    assert_eq!(letters(&h), 0, "reason: asked_twice");
     let other = says(&h, item, "ok", Some("r9"), "s3");
     assert_eq!(code(&other).1, "receipt_not_of_this_work");
     let got = ok(says(&h, item, "ok", Some("r1"), "s4"));
@@ -263,8 +264,9 @@ fn a_receipt_lost_twice_is_the_persons_to_ask_for() {
     let t = asked_for(&h, "suite");
     let item = &t[0];
     assert_eq!(code(&again(&h, item, "a0")).1, "receipt_not_waited");
+    // the first is asked for in the answer to its own done, each after it by letter
     for (n, run) in ["r1", "r2"].iter().enumerate() {
-        assert_eq!(letters(&h), n + 1);
+        assert_eq!(letters(&h), n, "reason: no_letter {run}");
         assert_eq!(act_of(&h, A), DO_RECEIPT, "reason: not_asked {run}");
         told(&h, item, run, rr::RUNNING, None);
         told(&h, item, run, rr::LOST, None);
@@ -275,7 +277,7 @@ fn a_receipt_lost_twice_is_the_persons_to_ask_for() {
     let same = ok(again(&h, item, "a1"));
     assert_eq!(same, said, "reason: not_the_same_answer");
     assert_eq!(act_of(&h, A), DO_RECEIPT, "reason: not_asked");
-    assert_eq!(letters(&h), 3);
+    assert_eq!(letters(&h), 2, "reason: no_letter");
     assert_eq!(rows(&h, "receipt"), 0);
     let twice = code(&again(&h, item, "a2")).1;
     assert_eq!(twice, "receipt_not_waited", "reason: pressed_twice");

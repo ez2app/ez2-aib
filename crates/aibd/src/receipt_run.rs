@@ -427,7 +427,8 @@ pub fn finished(run: &mut Run, out: &[u8], at: &str, skips: Option<&crate::recei
     };
     run.state = ended.to_owned();
     run.verdict = Some(v);
-    run.out_sha = Some(crate::dev_flow_api::sha256_hex(out));
+    let sha = <sha2::Sha256 as sha2::Digest>::digest(out);
+    run.out_sha = Some(crate::picks_sign::hex(&sha));
     run.ended_at = Some(at.to_owned());
 }
 

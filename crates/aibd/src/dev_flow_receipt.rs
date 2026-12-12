@@ -498,7 +498,7 @@ pub(crate) fn keep(db: &FlowDb, mut r: ReceiptRow) -> aib_store::Result<bool> {
 }
 
 /// aibd's file, while the plugin is on: off, a start or its switch catches up.
-fn file() -> Option<FlowDb> {
+fn file() -> Option<std::sync::Arc<FlowDb>> {
     if !crate::dev_flow::plugin_on() {
         return None;
     }

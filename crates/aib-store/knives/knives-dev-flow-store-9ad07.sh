@@ -319,6 +319,10 @@ cn '    let on = on.find(|(_, d)| latest.is_some() && *d == latest);' \
 ct '    if filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {' \
    '    if !filed && not_runs::left_out_in(tx, &s.item, &cells, &key)? {' \
    no_step_goes_into_a_cell_left_out
+# TNK11 a word is kept on a cell that is the writer's by now
+cn '            if cell.and_then(|v| works_of(&v.body_json)) != Some(Works::Tester) {' \
+   '            if cell.and_then(|v| works_of(&v.body_json)).is_none() {' \
+   a_word_is_not_kept_on_a_cell_no_tester_works
 # TNK8 a word on a cell is of any other that is given its key
 cn '    custom_id_of(cells, key) == Some(custom)' \
    '    custom_id_of(cells, key).is_some_and(|c| c == custom || !c.is_empty())' \

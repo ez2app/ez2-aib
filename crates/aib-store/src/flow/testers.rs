@@ -1809,6 +1809,13 @@ mod tests {
         assert!(!f.step("z1", "i1", Some(&last), "g"), "reason: no_end");
         let none: [&str; 0] = [];
         assert_eq!(f.db.tester_busy("seat_t").expect("read"), none);
+        // this cell left out, the next of the same tester is not gone into either (18992 on
+        // 2a331a2e4 N1): the person names another, or leaves that one out too
+        f.edit("cc_note", TESTED);
+        assert_eq!(word(&f, "n1", "i1", of_done("d1-last"), true), "new");
+        let next = f.db.tester_room("i1", RULEBOOK_GENERAL, "note");
+        assert_eq!(next.expect("read"), Room::TooMany, "reason: no_end_next");
+        assert_eq!(word(&f, "n2", "i1", of_done("d1-last"), false), "new");
         let by_hand = "INSERT INTO item_testers (id, item, seat, active, set_by, at)
                        VALUES ('t9', 'i1', 'seat_u', 1, 'x', 't')";
         c.execute(by_hand, []).expect("named");
@@ -2138,6 +2145,16 @@ mod tests {
         assert!(f.waits().is_empty());
         assert_eq!(word(&f, "n3", "i1", of_done("d1"), true), "new");
         assert!(past("a1"), "reason: kept_back");
+    }
+
+    // TNS6 (18992 on 2a331a2e4 N2) the cell is the writer's by the time the word is written
+    #[test]
+    fn a_word_is_not_kept_on_a_cell_no_tester_works() {
+        let f = flow();
+        f.edit("cc_try", WRITTEN);
+        let got = word(&f, "n1", "i1", of_done("d1"), true);
+        assert_eq!(got, "StepMoved", "reason: not_a_testers");
+        assert!(came(&f, "i1").is_empty());
     }
 
     // TST7 (§7) a version 26 file opens with the nine tables, its rows kept
