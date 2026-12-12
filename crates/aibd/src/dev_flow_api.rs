@@ -11297,6 +11297,16 @@ mod tests {
         let note = h.told().expect("reason: no_note_left");
         assert!(note.text.contains("退回寫程式"), "{}", note.text);
         assert!(!h.lit(&item), "reason: a_done_sent_back_is_merged");
+        // 18992 2.3.5 L1: handed in again on the same head, both seats pass it anew
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d2")));
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+        assert!(!h.lit(&item), "reason: passes_before_the_not_ok_counted");
+        ok(h.seat(B, &file(&item, "review", "looks right now", "v3")));
+        assert!(!h.lit(&item), "reason: one_new_pass_lit");
+        assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
+        ok(h.seat(C, &file(&item, "review", "looks right now", "v4")));
+        assert!(h.lit(&item), "reason: two_new_passes_do_not_light");
+        assert_eq!(h.cell(&item).as_deref(), Some(LOOKBACK));
     }
 
     /// 2.3.5 test 5 (aeb5c L4): the cell the work is in is gone from the latest version: its

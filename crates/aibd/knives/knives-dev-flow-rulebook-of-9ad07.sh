@@ -417,6 +417,11 @@ kd '            PLAN if is_back(&from, &to) => &mut out.plan,' \
    '            PLAN if is_back(&from, &to) && from == LOOKBACK => &mut out.plan,' \
    two_plans_sent_back_do_not_hold_each_other_and_hold_a_new_task
 
+# DRO100 (18992 L1) passes from before the person's 不對 light 合回 on the done handed in again
+kd '        if !sent_back && c.about.as_deref().is_some_and(before_back) {' \
+   '        if sent_back && c.about.as_deref().is_some_and(before_back) {' \
+   a_not_ok_in_the_lookback_goes_to_the_code
+
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
 import subprocess, sys

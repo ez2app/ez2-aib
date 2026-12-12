@@ -544,21 +544,29 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
     // aeb5c r2 L1: the review list as it is now, not as it was when each review was filed
     let reviewers = db.seats(item, Role::Review)?;
     let writers = db.seats(item, Role::Write)?;
-    let who: HashMap<String, String> = db
-        .tickets_of(item)?
-        .into_iter()
-        .map(|t| (t.id, t.who))
+    let tickets = db.tickets_of(item)?;
+    // 2.3.5: a done the person said 不對 to is handed in again first, whoever passed it, and what
+    // was passed before that 不對 does not count on the next done, its head the same or not
+    let back = db.last_sendback(item)?.map(|b| b.id);
+    let back = back.and_then(|id| tickets.iter().position(|t| t.id == id));
+    let before_back = |id: &str| back.is_some_and(|at| tickets[..at].iter().any(|t| t.id == id));
+    let sent_back = before_back(&done.id);
+    let who: HashMap<String, String> = tickets
+        .iter()
+        .map(|t| (t.id.clone(), t.who.clone()))
         .collect();
-    let claims: Vec<String> = db
-        .tickets_of(item)?
-        .into_iter()
+    let claims: Vec<String> = tickets
+        .iter()
         .filter(|t| t.kind == TicketKind::Claim.as_str())
-        .map(|t| t.id)
+        .map(|t| t.id.clone())
         .collect();
     let mut votes: Vec<(String, bool)> = Vec::new();
     for c in db.checks_of(item)?.iter().filter(|c| c.verdict.is_some()) {
         // 2.2: a review of a plan (審做法, about a claim) is not a review of the work
         if c.about.as_ref().is_some_and(|a| claims.contains(a)) {
+            continue;
+        }
+        if !sent_back && c.about.as_deref().is_some_and(before_back) {
             continue;
         }
         // aeb5c r1 L1: a pass on an older head is not a pass on this one
@@ -593,10 +601,6 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         .filter(|r| !writers.contains(r) && !reviewed.contains(r))
         .cloned()
         .collect();
-    // 2.3.5: a done the person said 不對 to is handed in again first, whoever passed it
-    let sent_back = db
-        .last_sendback(item)?
-        .is_some_and(|b| b.done_ticket == done.id);
     // (a) different seats, as many as the rules want
     out.lit = !sent_back && out.passed.len() >= out.need;
     out.head = Some(head);
