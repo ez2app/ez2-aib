@@ -43,11 +43,13 @@ pub struct NewNote {
     pub by: String,
 }
 
-/// A note put in an answer to a seat, for the `times`th time.
+/// A note put in an answer to a seat, for the `times`th time in all; `again`: it was in this
+/// conversation already.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteGiven {
     pub note: NoteRow,
     pub times: usize,
+    pub again: bool,
 }
 
 /// How a seat says it took a note, on its 回頭看單 `lookback`.
@@ -157,11 +159,16 @@ fn open_in(
 
 /// What one answer carries of `open`: those not handed in this conversation first, then those
 /// handed fewer than [`NOTE_TIMES`] times, within the two limits.
-fn picked(mut open: Vec<(NoteRow, usize, usize)>) -> Vec<(NoteRow, usize)> {
+fn picked(mut open: Vec<(NoteRow, usize, usize)>) -> Vec<NoteGiven> {
     open.retain(|(_, _, here)| *here < NOTE_TIMES);
     open.sort_by_key(|(_, _, here)| *here > 0);
     open.truncate(fits(open.iter().map(|(n, _, _)| n)));
-    open.into_iter().map(|(n, all, _)| (n, all)).collect()
+    let given = open.into_iter().map(|(note, all, here)| NoteGiven {
+        note,
+        times: all + 1,
+        again: here > 0,
+    });
+    given.collect()
 }
 
 /// How many of `notes`, from the first, go in one answer with their words: [`NOTES_AT_ONCE`]
@@ -252,19 +259,21 @@ impl FlowDb {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let items = items_of_writer_in(&tx, &seat)?;
             let due = picked(open_in(&tx, &seat, session.as_deref(), &items)?);
-            for (n, had) in &due {
+            for g in &due {
                 tx.execute(
                     "INSERT INTO note_sent (id, note, seat, session, at)
                      VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![format!("{}:{seat}:{}", n.id, had + 1), n.id, seat, session, at],
+                    params![
+                        format!("{}:{seat}:{}", g.note.id, g.times),
+                        g.note.id,
+                        seat,
+                        session,
+                        at
+                    ],
                 )?;
             }
             tx.commit()?;
-            let given = due.into_iter().map(|(note, had)| NoteGiven {
-                note,
-                times: had + 1,
-            });
-            Ok(given.collect())
+            Ok(due)
         })
     }
 

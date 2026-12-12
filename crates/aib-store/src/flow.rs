@@ -16444,7 +16444,7 @@ mod tests {
 
     fn taken(db: &FlowDb, seat: &str, session: Option<&str>) -> Vec<(String, bool)> {
         let all = db.notes_take(seat, session, "t").expect("take");
-        all.into_iter().map(|g| (g.note.id, g.times > 1)).collect()
+        all.into_iter().map(|g| (g.note.id, g.again)).collect()
     }
 
     fn one(id: &str, again: bool) -> (String, bool) {
@@ -16477,9 +16477,18 @@ mod tests {
         assert_eq!(open.len(), 1);
         // in s2 the one of s1 does not count; the one of no known conversation does
         assert_eq!(taken(&db, "seat_a", Some("s2")), [one("n1", true)]);
+        // twice in s2: the first of s3 is none of s3's again
+        taken(&db, "seat_a", Some("s2"));
+        let of_s3 = db.notes_unseen("seat_a", Some("s3"), "i1").expect("unseen");
+        assert!(of_s3.is_empty(), "precondition: the_first_had_no_conversation");
+        noted(&db, "n2", "round, not square");
+        for (s, again) in [("s1", false), ("s1", true), ("s2", false)] {
+            let got = taken(&db, "seat_a", Some(s));
+            assert!(got.contains(&one("n2", again)), "reason: again_of_another_conversation {s}");
+        }
         // another writer: it has its own count
         role(&db, "r3", Role::Write, "seat_c", true);
-        assert_eq!(taken(&db, "seat_c", None), [one("n1", false)]);
+        assert_eq!(taken(&db, "seat_c", None), [one("n1", false), one("n2", false)]);
         assert!(taken(&db, "seat_a", Some("s9")).is_empty(), "reason: to_the_one_before");
         // and none is said to wait for it: no answer would carry one
         let waits = db.notes_unseen("seat_a", Some("s9"), "i1").expect("unseen");
@@ -16487,6 +16496,38 @@ mod tests {
         let with = db.notes_on("i1").expect("on");
         let seats: Vec<&str> = with[0].1.iter().map(|w| w.seat.as_str()).collect();
         assert_eq!(seats, ["seat_a", "seat_c"]);
+    }
+
+    // NTS4 (aeb5c cb8179402 L5) two answers at once never count a note as the same time; of two
+    // sheets that answer one note the first answer stays
+    #[test]
+    fn two_at_once_are_two_times_and_the_first_answer_stays() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        role(&db, "r1", Role::Write, "seat_a", true);
+        noted(&db, "n1", "blue, not red");
+        let mut got: Vec<(String, bool)> = std::thread::scope(|s| {
+            let both = [(); 2].map(|()| s.spawn(|| taken(&db, "seat_a", None)));
+            both.into_iter().flat_map(|t| t.join().expect("join")).collect()
+        });
+        got.sort();
+        assert_eq!(got, [one("n1", false), one("n1", true)], "reason: the_same_time_twice");
+        for (n, how) in [("1", "made it blue"), ("2", "another word")] {
+            let ack = notes::NoteAck {
+                note: "n1".into(),
+                seat: "seat_a".into(),
+                how: how.into(),
+                lookback: format!("dfl_{n}"),
+                at: "t".into(),
+            };
+            let row = lookback_row(&format!("dfl_{n}"), LOOKBACK_OK);
+            db.add_lookback(row, vec![ack], key(n, n), |r| r.id.clone())
+                .expect("sheet");
+        }
+        let with = db.notes_on("i1").expect("on");
+        let ack = with[0].1[0].ack.as_ref().expect("reason: no_answer");
+        assert_eq!(ack.how, "made it blue", "reason: the_first_answer_lost");
     }
 
     // NTS3 (3.3 r3 §4) six notes: five in one answer and the sixth, new, before any again; the

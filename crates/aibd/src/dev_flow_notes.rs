@@ -200,7 +200,7 @@ pub(crate) fn put_in(
     };
     let one = |g: &NoteGiven| {
         let mut v = note_json(&g.note);
-        v["again"] = json!(g.times > 1);
+        v["again"] = json!(g.again);
         v
     };
     for g in &given {

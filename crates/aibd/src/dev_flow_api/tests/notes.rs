@@ -98,7 +98,7 @@ fn the_page_writes_a_note_and_a_seat_does_not() {
         ("t5", "blue\u{200b}".to_owned(), "text_hidden"),
         ("t6", "blue\u{e0041}".to_owned(), "text_hidden"),
     ] {
-        assert_eq!(code(&on_text(&words, k)).1, why, "reason: taken {k}");
+        assert_eq!(code(&on_text(&words, k)).1, why, "reason: text_taken {k}");
     }
     let none = code(&h.page(&note("dfi_nope", "n3")));
     assert_eq!(none.0, StatusCode::NOT_FOUND);
@@ -124,7 +124,8 @@ fn the_writers_next_answer_carries_the_note() {
     let got = left_with(&h, A, StatusCode::OK, said());
     assert_eq!(got[0]["text"], WORDS, "reason: no_note");
     assert_eq!(got[0]["again"], false);
-    assert_eq!(left_with(&h, A, StatusCode::OK, said())[0]["again"], true);
+    let twice = left_with(&h, A, StatusCode::OK, said());
+    assert_eq!(twice[0]["again"], true, "reason: again_not_said");
     assert!(left_with(&h, A, StatusCode::OK, said()).is_null(), "reason: a_third_time");
     let with = card_notes(&h, &item)[0]["with"].clone();
     assert_eq!(with, json!([{ "seat": A, "sent_at": AT }]), "reason: not_whom_or_when");
@@ -158,12 +159,54 @@ async fn a_note_is_not_handed_to_an_asker_that_hung_up() {
         tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     }
     assert!(card_notes(&h, &item)[0].get("with").is_none(), "reason: handed_to_nobody");
-    let r = answered("dnt3b", kind(), Some(A.to_owned()), at(), async move { said() }).await;
-    let bytes = axum::body::to_bytes(r.into_body(), usize::MAX).await.expect("body");
-    let v: Value = serde_json::from_slice(&bytes).expect("json");
-    assert_eq!(v["done"], true, "reason: the_acts_own_answer_changed");
-    assert_eq!(v["notes"][0]["text"], WORDS, "reason: no_note");
-    assert_eq!(v["notes"][0]["again"], false, "reason: the_lost_one_counted");
+    // one that waits has it, once more with its next, and no third time
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        let act = async move { said() };
+        let r = answered("dnt3b", kind(), Some(A.to_owned()), at(), act).await;
+        let bytes = axum::body::to_bytes(r.into_body(), usize::MAX).await;
+        let v: Value = serde_json::from_slice(&bytes.expect("body")).expect("json");
+        assert_eq!(v["done"], true, "reason: the_acts_own_answer_changed");
+        got.push(v["notes"].clone());
+    }
+    assert_eq!(got[0][0]["text"], WORDS, "reason: no_note");
+    assert_eq!(got[0][0]["again"], false, "reason: the_lost_one_counted");
+    assert_eq!(got[1][0]["again"], true, "reason: not_once_more");
+    assert!(got[2].is_null(), "reason: a_third_time");
+}
+
+// DNT7 (補 r4 2; aeb5c cb8179402 L1) a note on an item above goes to each seat that writes a
+// task under it, each with its own count; not for a task put aside or done
+#[test]
+fn a_note_above_goes_to_each_writer_under_it() {
+    let h = here();
+    let p = h.project();
+    let main = id_of(h.page(&add(&p, "Main", "m")));
+    let pear = id_of(h.page(&add_under(&p, &main, "Pear", "t1")));
+    let plum = id_of(h.page(&add_under(&p, &main, "Plum", "t2")));
+    let fig = id_of(h.page(&add_under(&p, &main, "Fig", "t3")));
+    for (t, w) in [(&pear, A), (&plum, C), (&fig, D)] {
+        ok(h.page(&assign(t, "write", w, &format!("w-{t}"))));
+    }
+    ok(h.page(&skip(&fig, 1, "later", "k1")));
+    let n = text(&ok(h.page(&note(&main, "n1")))["note"]["id"]);
+    let next = |seat: &str| left_with(&h, seat, StatusCode::OK, json!({ "done": true }));
+    for seat in [A, C] {
+        let got = next(seat);
+        assert_eq!(got[0]["id"], json!(n), "reason: not_from_above {seat}");
+        assert_eq!(got[0]["item"], json!(main));
+        assert_eq!(got[0]["again"], false, "reason: anothers_count {seat}");
+    }
+    assert!(next(D).is_null(), "reason: for_a_task_put_aside");
+    // accepted: nothing more goes to its writer
+    let h = here();
+    let item = h.done_item();
+    ok(h.page(&note(&item, "n1")));
+    let yes = accept(&item, VERDICT_OK, "v1");
+    let ticket = asked(h.page(&yes));
+    ok(h.page(&with_ticket(&yes, &ticket)));
+    let got = left_with(&h, A, StatusCode::OK, json!({ "done": true }));
+    assert!(got.is_null(), "reason: for_a_task_done");
 }
 
 // DNT4 (補 r4a, r5 L1, L2) the sheet is refused while a note was not handed over; then it names
@@ -173,17 +216,19 @@ fn the_sheet_waits_for_the_note_and_answers_it() {
     let (h, pear) = at_lookback();
     let n = text(&ok(h.page(&note(&pear, "n1")))["note"]["id"]);
     let got = hand_in(&h, &pear, json!([]), "s1");
-    assert_eq!(code(&got), (StatusCode::CONFLICT, "notes_first".to_owned()));
+    let first = (StatusCode::CONFLICT, "notes_first".to_owned());
+    assert_eq!(code(&got), first, "reason: a_note_not_seen_let_by");
     let v = got.expect("answer").1;
     assert_eq!(v["waiting"], 1);
     let carried = left_with(&h, A, StatusCode::CONFLICT, v);
     assert_eq!(carried[0]["id"], json!(n), "reason: refused_without_the_note");
     let got = hand_in(&h, &pear, json!([]), "s2");
-    assert_eq!(code(&got).1, "read_mismatch");
+    assert_eq!(code(&got).1, "read_mismatch", "reason: a_note_left_out");
     let v = got.expect("answer").1;
     assert_eq!(v["missing_notes"][0]["text"], WORDS, "reason: an_id_alone");
     let odd = json!([{ "kind": "note", "id": n, "rev": 1, "how": "改藍色" }]);
-    assert_eq!(code(&hand_in(&h, &pear, odd, "s3")).1, "invalid_request");
+    let odd = code(&hand_in(&h, &pear, odd, "s3")).1;
+    assert_eq!(odd, "invalid_request", "reason: a_note_with_a_rev");
     let read = json!([{ "kind": "note", "id": n, "how": "改藍色" }]);
     let r = ok(hand_in(&h, &pear, read, "s4"));
     assert_eq!(r["lookback"]["status"], "ok");

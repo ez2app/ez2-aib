@@ -20,6 +20,8 @@ ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --e
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::notes::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow/notes.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_split::tests::; }
+kx() { python3 -I scripts/knife.py crates/aib-store/src/flow/notes.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::notes::; }
 kd() { python3 -I scripts/knife.py crates/aib-store/src/flow/notes.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::; }
 
@@ -32,8 +34,8 @@ kn 'status == StatusCode::CONFLICT && body["code"] == NOTES_FIRST' \
    'status == StatusCode::CONFLICT || body["code"] == NOTES_FIRST' \
    the_writers_next_answer_carries_the_note
 # FNT3 a note given again is said as new
-kn 'json!(g.times > 1)' \
-   'json!(g.times > 9)' \
+kn 'json!(g.again)' \
+   'json!(g.again && false)' \
    the_writers_next_answer_carries_the_note
 # FNT4 a blank note is taken
 kn '    if s.trim().is_empty() || s' \
@@ -119,6 +121,18 @@ kt '    if notes.is_empty() {' \
 ks '            if !now.iter().any(|i| i.id == item.id) {' \
    '            if false && !now.iter().any(|i| i.id == item.id) {' \
    an_item_of_the_breakdown_before_has_no_card_and_no_timeline
+# FNT25 a note on an item above goes to nobody
+kx '        at = parent;' \
+   '        at = parent.filter(|_| false);' \
+   a_note_above_goes_to_each_writer_under_it
+# FNT26 the first time in another conversation is said as again
+kd '        again: here > 0,' \
+   '        again: all > 0 || here > 0,' \
+   a_note_goes_twice_in_one_conversation_and_to_the_writer_alone
+# FNT27 the answer of a later sheet is written too
+kd '         WHERE NOT EXISTS (SELECT 1 FROM note_acks WHERE note = ?1 AND seat = ?2)",' \
+   '         WHERE ?1 IS NOT NULL",' \
+   two_at_once_are_two_times_and_the_first_answer_stays
 # FNT0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_notes.rs <<'PY'
 import subprocess, sys
