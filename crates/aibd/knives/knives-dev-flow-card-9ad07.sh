@@ -27,8 +27,8 @@ kc '    if !empty {' \
    '    if !empty || x.is_array() {' \
    a_part_with_nothing_to_say_is_not_in_the_card
 # FCD2 a running cell has a length
-kc '        let ms = s.ms.unwrap_or(0);' \
-   '        let ms = s.ms.unwrap_or(1);' \
+kc '        self.count(kind_of(&s.kind), s.ms.unwrap_or(0));' \
+   '        self.count(kind_of(&s.kind), s.ms.unwrap_or(1));' \
    a_cell_says_how_long_it_was_worked_and_a_running_one_since_when
 # FCD3 a running cell does not say since when
 kc '            if s.end_at.is_none() {' \

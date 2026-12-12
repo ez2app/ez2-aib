@@ -269,6 +269,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub mod calls;
+pub mod cells;
 pub mod custom;
 pub mod dry;
 pub mod folders;

@@ -86,16 +86,30 @@ kp '      S.got = rows; S.bad' '      S.got = rows || S.got; S.bad'
 # SEK17 another project's late answer is drawn
 kp '      if (S.id !== id) return; // 讀的時候換了專案' '      if (!S.id) return;'
 # SEK18 one that has reviews to do is said to have nothing to do
-kp '    return n ? [TURN, fill(W.reviews, { n })] : [NONE, W.idle];' '    return [NONE, W.idle];'
+kp "    return n ? [TURN, ''] : [NONE, W.idle];" "    return n ? [NONE, W.idle] : [NONE, W.idle];"
 # SEK19 one cut off is not among what waits for the person
 kp "    if (st === 'waiting_callback') return [YOU," "    if (st === 'waiting_callback') return [STOP,"
 # SEK20 all that was waited is put beside the estimate
 kp 'if (Number(r.worked_ms) > 0) out.push(fill(W.before, { d: H.dur(r.worked_ms) }));' 'if (Number(r.task_ms) > 0) out.push(fill(W.before, { d: H.dur(r.task_ms) }));'
 # SEK21 the names are read at every event
-kp 'if (rows && rows.some((r) => !own(S.names, r.seat))) {' 'if (rows) {'
-# SEK22 the title does not count the ones cut off
-kv 'you = num(S.got.total) + num(S.got.call_back);' 'you = num(S.got.total);'
+kp 'if (rows && rows.length && (S.ask || rows.some((r) => !own(S.names, r.seat)))) {' 'if (rows) {'
+# SEK22 the ones cut off are counted among what waits: a number the station does not say
+kv 'you = num(S.got.total), back = num(S.got.call_back);' 'you = num(S.got.total) + num(S.got.call_back), back = 0;'
 # SEK23 of two things that wait for the person the first is picked for them
 kv 'const g = hit.length === 1 && own(GO, d.kind)' 'const g = hit.length && own(GO, d.kind)'
 # SEK24 the list is not read again when something moved
 kv '      seen(true);' '      seen();'
+# SEK25 a row that says its item is led to another item's
+kv 'hit = d.item ? of : same;' 'hit = of.length ? of : same;'
+# SEK26 a rollback that goes on is said to wait for the person
+kp "return [NOT_YOURS.includes(String(r.why)) ? WAIT : YOU," "return [NOT_YOURS.includes('') ? WAIT : YOU,"
+# SEK27 the names are not read again when it is opened: a seat's new name is not seen
+kp "S.bad = ''; S.ask = true; draw();" "S.bad = ''; draw();"
+# SEK28 a name that could not be read is said to be none
+kp "(S.names[id] === '' ? W.someone : W.unread)" "(S.names[id] !== 0 ? W.someone : W.unread)"
+# SEK29 which ones it is to review is not said
+kp 'if (name) of.appendChild(' 'if (!name) of.appendChild('
+# SEK30 one with no folder of its own is led to 等你, where it is not
+kv "if (d.kind === 'no_copy_of_its_own') return" "if (d.kind === 'no_copy') return"
+# SEK31 the keyboard's place is lost when the list is drawn again
+kp 'if (to) to.focus(' 'if (to && !now) to.focus('

@@ -90,7 +90,7 @@ fn walk_of(
 
 /// What spans add up to, each kind its own; a running one has no length and adds nothing.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct Spent {
+pub(crate) struct Spent {
     worked: i64,
     waited: i64,
     stopped: i64,
@@ -98,8 +98,11 @@ struct Spent {
 
 impl Spent {
     fn add(&mut self, s: &SpanRow) {
-        let ms = s.ms.unwrap_or(0);
-        match kind_of(&s.kind) {
+        self.count(kind_of(&s.kind), s.ms.unwrap_or(0));
+    }
+
+    pub(crate) fn count(&mut self, kind: SpanKind, ms: i64) {
+        match kind {
             SpanKind::Work => self.worked += ms,
             SpanKind::Wait | SpanKind::WaitResource => self.waited += ms,
             SpanKind::Interrupted => self.stopped += ms,
@@ -107,7 +110,13 @@ impl Spent {
         }
     }
 
-    fn put(self, v: &mut Map<String, Value>) {
+    pub(crate) fn add_all(&mut self, x: Spent) {
+        self.worked += x.worked;
+        self.waited += x.waited;
+        self.stopped += x.stopped;
+    }
+
+    pub(crate) fn put(self, v: &mut Map<String, Value>) {
         let all = [
             ("worked_ms", self.worked),
             ("waited_ms", self.waited),
@@ -138,7 +147,11 @@ fn went_back<'a>(walk: &Walk, steps: &'a [StepRow]) -> Vec<&'a StepRow> {
 
 /// How the card names the cell `key` of a rulebook's version `cells`: its key, its kind, and for
 /// a cell the person made the person's own name of it now. One not in `cells`: its key alone.
-fn named(db: &FlowDb, cells: &[Cell], key: &str) -> aib_store::Result<Map<String, Value>> {
+pub(crate) fn named(
+    db: &FlowDb,
+    cells: &[Cell],
+    key: &str,
+) -> aib_store::Result<Map<String, Value>> {
     let mut v = Map::new();
     v.insert("cell".to_owned(), json!(key));
     if let Some(c) = cells.iter().find(|c| c.key == key) {

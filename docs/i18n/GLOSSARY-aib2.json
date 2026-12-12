@@ -12021,6 +12021,17 @@
       "scope_note": "「每個 AI 走到哪」標題旁的一句(3.3.7)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
     },
     {
+      "key": "ui.devflow.shell.sum_back",
+      "zh-TW": "{n} 位等你叫回",
+      "en": "{n} for you to call back",
+      "ja": "呼び戻し待ち {n} 人",
+      "ko": "다시 부르기를 기다리는 AI {n}명",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」標題旁的一句(3.3.7)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
       "key": "ui.devflow.seats.head",
       "zh-TW": "每個 AI 走到哪",
       "en": "Where each AI is",
@@ -12092,6 +12103,17 @@
       "en": "An AI with no name",
       "ja": "名前のない AI",
       "ko": "이름 없는 AI",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.unread",
+      "zh-TW": "讀不到名字",
+      "en": "Name could not be read",
+      "ja": "名前を読み取れません",
+      "ko": "이름을 읽지 못함",
       "source": "9ad07",
       "date": "2026-12-13",
       "status": "pending_andy",
