@@ -48,8 +48,8 @@ kd '        if now != head {' \
    '        if false && now != head {' \
    work_changed_after_the_passes_is_not_merged_back
 # FBD5 (§3) the page's 合回 merges the seat's head now, not the head the passes are on
-ka 'crate::seats::merge_back_expect(st, seat, Some(head)).await' \
-   'crate::seats::merge_back_expect(st, seat, { let _ = head; None }).await' \
+ka 'crate::seats::merge_back_expect(st, want.writer.clone(), Some(want)).await' \
+   'crate::seats::merge_back_expect(st, want.writer.clone(), None).await' \
    work_changed_after_the_passes_is_not_merged_back
 # FBD6 (§4 強制結束, L3) after a crash the flow reaches the seat by itself
 kr '            if back.contains(&w.seat) {' \

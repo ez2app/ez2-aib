@@ -1434,10 +1434,17 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     merge_back_expect(st, seat_id, None).await
 }
 
-/// [`merge_back`] of the head the reviews passed (AI Dev Flow 3.1 做法 r3 §5, r2 M2): `expect`
-/// is aibd's own (the head 合回 was lit on, `dev_flow_steps::merge_state`), never a page's; the
-/// head read now not being it is 409 `head_moved` and nothing is merged.
-pub async fn merge_back_expect(st: AppState, seat_id: String, expect: Option<String>) -> Response {
+/// [`merge_back`] of the head the reviews passed (AI Dev Flow 3.1 做法 r3 §5, r2 M2; 2.4.5 B 做法
+/// r8 §1): `expect` is aibd's own (the done 合回 was lit on and its head,
+/// `dev_flow_steps::merge_state`), never a page's. That head is merged, whatever the seat commits
+/// since, so its turn does not matter; `head_moved` when its copy no longer stands on it,
+/// `merge_not_ready`, `brings_unreviewed {brings}` and `done_ref_moved` merge nothing
+/// ([`crate::dev_flow_brings`]).
+pub async fn merge_back_expect(
+    st: AppState,
+    seat_id: String,
+    expect: Option<crate::dev_flow_brings::Reviewed>,
+) -> Response {
     use crate::seat_worktree::MergeBack as M;
     let conflict = |code: &str, msg: &str, extra: serde_json::Value| {
         let mut body = serde_json::json!({"code": code, "message": msg,
@@ -1449,7 +1456,7 @@ pub async fn merge_back_expect(st: AppState, seat_id: String, expect: Option<Str
     };
     // 519d0 11-21 10:11 (放寬, with 送回倉): open and idle is merged back; only a seat in a turn
     // is refused. take_head reads its committed head once and only that commit is merged.
-    if st.sessions.in_turn(&seat_id) {
+    if expect.is_none() && st.sessions.in_turn(&seat_id) {
         return conflict(
             "seat_busy",
             "the seat is in a turn; merge back when it is done",
@@ -1515,8 +1522,20 @@ pub async fn merge_back_expect(st: AppState, seat_id: String, expect: Option<Str
         Err(_) => return internal(),
     }
     let done = tokio::task::spawn_blocking(move || {
-        let expect = expect.as_deref();
-        crate::seat_worktree::merge_back(&tree, &hooks, "aibd 合回", "aibd@aibd.invalid", expect)
+        let check = |base: &std::path::Path| match &expect {
+            Some(want) => {
+                let db = crate::dev_flow::opened()?;
+                crate::dev_flow_brings::check(&db, want, base, &hooks)
+            }
+            None => Ok(None),
+        };
+        let expect = expect.as_ref().map(|w| crate::seat_worktree::Expect {
+            done: &w.done,
+            head: &w.head,
+            check: &check,
+        });
+        let (name, mail) = ("aibd 合回", "aibd@aibd.invalid");
+        crate::seat_worktree::merge_back(&tree, &hooks, name, mail, expect.as_ref())
     })
     .await;
     match done {
@@ -1591,9 +1610,10 @@ pub async fn merge_back_expect(st: AppState, seat_id: String, expect: Option<Str
         // 3.1 做法 r3 §5: only with an expected head, which the page's own 合回 never passes
         Ok(Ok(M::HeadMoved { want, now })) => conflict(
             "head_moved",
-            "the seat's work changed after it was reviewed; nothing merged",
+            "the seat rewrote its work after it was reviewed; nothing merged",
             serde_json::json!({"want": want, "now": now}),
         ),
+        Ok(Ok(M::Refused(no))) => conflict(no.code, no.message, no.more),
         Ok(Ok(M::Conflict(files))) => {
             // a 決定 card (slot 1) whose id is the event's: who resolves it is the person's call
             let card = side_event(

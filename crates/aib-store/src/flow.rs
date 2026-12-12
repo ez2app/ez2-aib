@@ -254,6 +254,7 @@ use std::time::Duration;
 pub mod calls;
 pub mod custom;
 pub mod dry;
+pub mod marks;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
 pub const V_RULEBOOKS: i64 = 7;

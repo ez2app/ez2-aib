@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# AI Dev Flow 2.4.5 B, 合回 merges only what was passed (做法 r8 §1; afb95 2de0bc92223ea8ad,
+# 20ee79eb206bd8ad; 18992): whose a commit can be (crates/aibd/src/dev_flow_brings.rs), the marks
+# of the seats (crates/aib-store/src/flow/marks.rs) and what is asked of the file while the folder
+# is held. Each knife breaks one rule and must turn its own test red (scripts/knife.py: BITES only
+# when the named test is among the failed); each still builds under RUSTFLAGS=-Dwarnings. Run from
+# the repo root. Picked up by the crate-knives job (job rust, the default), as
+# knives-dev-flow-misdo-9ad07.sh.
+set -euo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
+kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_brings.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_brings::tests::; }
+kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_brings.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::what_was_said; }
+km() { python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::marks::tests::; }
+ks() { python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::what_was_said; }
+
+# FBR1 (afb95 M1) a task passed on a head that is not brought counts as passed
+kb '.is_some_and(|h| there(&h))' \
+   '.is_some()' \
+   a_task_passed_on_a_head_not_brought_is_not_passed
+
+# FBR2 (18992 M1) a segment is of the task handed in at its end only
+kb 'h.now.union(&h.since).cloned().collect()' \
+   'h.since.clone()' \
+   a_segment_is_of_every_task_in_hand
+
+# FBR3 (afb95 r8 L1) a send-back is not read
+kb '    for m in marks {' \
+   '    for m in marks.iter().filter(|m| m.of != MarkOf::Back) {' \
+   a_task_sent_back_in_the_middle_counts
+
+# FBR4 (afb95 r8 L2) only the writer's own segments count
+kb '    let segments = segments(marks);' \
+   $'    let mut segments = segments(marks);\n    segments.retain(|s| s.seat == writer);' \
+   another_seats_work_taken_in_is_held_to_its_task
+
+# FBR5 (afb95 N1) rewritten work is taken for the next task
+kb '            moved = g.fresh(from)' \
+   '            moved = false && g.fresh(from)' \
+   rewritten_work_and_work_of_no_task_are_not_merged
+
+# FBR6 (afb95 L1) what a seat made with no task in hand is not said
+kb '            if !mine.is_empty() {' \
+   '            if false && !mine.is_empty() {' \
+   rewritten_work_and_work_of_no_task_are_not_merged
+
+# FBR7 said, and let through
+kb 'self.items.is_empty() && self.nobody.is_empty() && self.rewritten.is_empty()' \
+   'self.items.is_empty()' \
+   rewritten_work_and_work_of_no_task_are_not_merged
+
+# FBR8 taken in by a task not passed yet
+kb 'passed(i)?.filter(|h|' \
+   'passed(i)?.or_else(|| Some(head.to_owned())).filter(|h|' \
+   rewritten_work_and_work_of_no_task_are_not_merged
+
+# FBR9 (afb95 L2) the writer's mark git does not have, at a segment's start
+kb '            if !g.known(from) && s.seat == writer {' \
+   '            if false && !g.known(from) && s.seat == writer {' \
+   work_of_before_the_flow_is_listed_and_an_unread_mark_is_an_error
+
+# FBR10 and at its end
+kb '            if s.seat == writer {' \
+   '            if false && s.seat == writer {' \
+   work_of_before_the_flow_is_listed_and_an_unread_mark_is_an_error
+
+# FBR11 what was there before the flow is not listed
+kb '.filter(|c| !placed.contains(*c))' \
+   '.filter(|c| false && !placed.contains(*c))' \
+   work_of_before_the_flow_is_listed_and_an_unread_mark_is_an_error
+
+# FBR12 a task given to another seat stays in the hand of the one before
+kb '                if h.now.remove(&m.item) {' \
+   '                if false && h.now.remove(&m.item) {' \
+   a_mark_with_no_head_and_a_task_given_away
+
+# FBR13 (afb95 2) another done than the one pressed, or a 不對 since
+kf '    if !(m.lit && same) {' \
+   '    if false && !(m.lit && same) {' \
+   what_was_said_since_the_press_stops_the_merge
+
+# FBR14 the done pressed is not compared
+kf '    if !(m.lit && same) {' \
+   $'    let _ = same;\n    if !m.lit {' \
+   what_was_said_since_the_press_stops_the_merge
+
+# FBR15 a rollback that runs is not asked
+kf '    if db.rollback_running(&project).map_err(text)?.is_some() {' \
+   '    if false && db.rollback_running(&project).map_err(text)?.is_some() {' \
+   what_was_said_since_the_press_stops_the_merge
+
+# FBR16 (afb95 r8 L3) a send-back of the same millisecond as its done is lost
+km 'f.mark.item == item && f.at <= at)' \
+   'f.mark.item == item && f.at < at)' \
+   a_send_back_is_put_after_its_done_and_as_early_as_it_can_be
+
+# FBR17 a send-back is put last, after what was claimed since
+km 'put.entry(until.max(last + 1))' \
+   'put.entry(until.max(last + 1).max(filed.len()))' \
+   a_send_back_is_put_after_its_done_and_as_early_as_it_can_be
+
+# FBR18 the cell a task goes back to is not read
+ks $'WHERE to_cell IN (\'plan\', \'code\')' \
+   $'WHERE to_cell IN (\'no_cell\')' \
+   what_was_said_since_the_press_stops_the_merge
+
+# FBR0 the control: a change to a comment only must leave every test of it green (R18)
+python3 -I - crates/aibd/src/dev_flow_brings.rs <<'PY'
+import subprocess, sys
+f = sys.argv[1]
+old = "/// The most commits an answer names one by one."
+orig = open(f, encoding="utf-8").read()
+if orig.count(old) != 1:
+    print("KNIFE FBR0 control: pattern not found once; nothing changed"); sys.exit(2)
+try:
+    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
+    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_brings::tests::"],
+                       capture_output=True, text=True)
+finally:
+    open(f, "w", encoding="utf-8").write(orig)
+out = p.stdout + p.stderr
+ran = sum(1 for ln in out.splitlines()
+          if ln.startswith("test dev_flow_brings::tests::") and ln.rstrip().endswith(" ok"))
+ok = p.returncode == 0 and ran >= 7
+print(f"KNIFE FBR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
+sys.exit(0 if ok else 1)
+PY

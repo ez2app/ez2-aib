@@ -701,6 +701,15 @@ pub(crate) fn run_locked(
     before_apply: &dyn Fn(),
 ) -> Outcome {
     let mut out = Outcome::default();
+    // a 合回 into the folder is done before its HEAD is read here, or waits for the end of this
+    let lock = match crate::seat_worktree::base_lock(base) {
+        Ok(l) => l,
+        Err(e) => {
+            out.halt = Some(Halt::Git(e));
+            return out;
+        }
+    };
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     match head_of(base, hooks) {
         Ok(now) if now == l.c => {}
         Ok(now) => {

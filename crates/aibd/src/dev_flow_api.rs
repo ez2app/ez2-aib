@@ -2039,8 +2039,12 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
 }
 
 /// 合回 (3.1 §5): lit for the item now (`dev_flow_steps::merge_state`, the review list read at
-/// this moment), its writer seat and the head the passes are on; else the answer to give.
-pub(crate) fn merge_ready(cx: &Cx<'_>, body: &Value) -> Result<(String, String), Said> {
+/// this moment), its done, its writer seat and the head the passes are on; else the answer to
+/// give.
+pub(crate) fn merge_ready(
+    cx: &Cx<'_>,
+    body: &Value,
+) -> Result<crate::dev_flow_brings::Reviewed, Said> {
     let db = cx.db().map_err(Err)?;
     let b: MergeBody = parse(body, MERGE_TAKES).map_err(Err)?;
     check_idem(&b.idem_key).map_err(Err)?;
@@ -2072,14 +2076,19 @@ pub(crate) fn merge_ready(cx: &Cx<'_>, body: &Value) -> Result<(String, String),
         .as_ref()
         .map(|d| crate::dev_flow_steps::writer_of_done(d, checks))
         .filter(|w| w.starts_with("seat_"));
-    let Some(writer) = writer else {
+    let (Some(writer), Some(done)) = (writer, done) else {
         return Err(Err(Refused::new(
             StatusCode::CONFLICT,
             "no_writer",
             "the done ticket names no seat whose work is merged",
         )));
     };
-    Ok((writer, head))
+    Ok(crate::dev_flow_brings::Reviewed {
+        item: b.item,
+        done: done.id,
+        head,
+        writer,
+    })
 }
 
 /// The page's 合回 of an item (3.1 §5): checked off the async threads, then the seat's own 合回
@@ -2102,8 +2111,8 @@ async fn merge_act(st: AppState, body: Value) -> Response {
     })
     .await;
     match ready {
-        Ok(Ok((seat, head))) => {
-            let r = crate::seats::merge_back_expect(st, seat, Some(head)).await;
+        Ok(Ok(want)) => {
+            let r = crate::seats::merge_back_expect(st, want.writer.clone(), Some(want)).await;
             merged_mark(item, r).await
         }
         Ok(Err(s)) => said(s),
@@ -7101,9 +7110,10 @@ mod tests {
         ok(h.seat(B, &file(&item, "review", "fine", "b2")));
         assert!(h.lit(&item));
         match merge_ready(&h.cx(true), &merge(&item, "m2")) {
-            Ok((seat, head)) => {
-                assert_eq!(seat, A);
-                assert_eq!(head, HEAD_2, "reason: not_the_head_the_passes_are_on");
+            Ok(want) => {
+                assert_eq!(want.writer, A);
+                assert_eq!(want.done, h.done(&item));
+                assert_eq!(want.head, HEAD_2, "reason: not_the_head_the_passes_are_on");
             }
             Err(_) => panic!("reason: lit_but_not_ready"),
         }
@@ -7283,6 +7293,78 @@ mod tests {
         );
     }
 
+    /// DNW-B12 (2.4.5 B 做法 r8 §1; afb95 2de0bc92223ea8ad 2): what 合回 asks of the flow's file
+    /// while it holds the folder: the marks as the tickets say them; a 不對, a new done or a
+    /// rollback said since it was pressed merges nothing, and lit on the same done it goes on to
+    /// read the commits (no repository here: an error, never a yes).
+    #[test]
+    fn what_was_said_since_the_press_stops_the_merge() {
+        use aib_store::flow::marks::MarkOf;
+        let h = here();
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        ok(h.seat(C, &file(&item, "review", "fine", "v1")));
+        let want = match merge_ready(&h.cx(true), &merge(&item, "m1")) {
+            Ok(want) => want,
+            Err(_) => panic!("reason: lit_but_not_ready"),
+        };
+        let none = std::path::Path::new("/nonexistent-9ad07");
+        let asked = || crate::dev_flow_brings::check(&h.db, &want, none, none);
+        assert!(asked().is_err(), "reason: merged_with_no_commit_read");
+        let no = |why: &str| match asked() {
+            Ok(Some(no)) => assert_eq!(no.code, why),
+            got => panic!("reason: not_stopped {why} {got:?}"),
+        };
+        let of = || -> Vec<MarkOf> {
+            let marks = h.db.seat_marks().expect("marks");
+            assert!(marks.iter().all(|m| m.item == item && m.seat == A));
+            marks.iter().map(|m| m.of).collect()
+        };
+        assert_eq!(of(), [MarkOf::Claim, MarkOf::Done]);
+        let roll = aib_store::flow::NewRollback {
+            id: "dfj_1".to_owned(),
+            project: h.db.item(&item).expect("read").expect("item").project,
+            item: item.clone(),
+            undo_of: None,
+            b: "b".repeat(40),
+            h: "c".repeat(40),
+            c: "d".repeat(40),
+            list_sha256: "e".repeat(64),
+            who: PAGE.to_owned(),
+            at: AT.to_owned(),
+            nth: None,
+        };
+        assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
+        no("rollback_running");
+        let end = aib_store::flow::RollbackEndRow {
+            id: "dfj_1:end".to_owned(),
+            rollback: "dfj_1".to_owned(),
+            result: aib_store::flow::ROLLBACK_STOPPED.to_owned(),
+            snapshot: None,
+            made: None,
+            reason: None,
+            at: AT.to_owned(),
+        };
+        assert!(h.db.end_rollback(end).expect("end"));
+        assert!(asked().is_err());
+        ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
+        no("merge_not_ready");
+        assert_eq!(
+            of(),
+            [MarkOf::Claim, MarkOf::Done, MarkOf::Back],
+            "reason: a_send_back_not_marked"
+        );
+        // passed anew on another done: the one pressed is not it
+        h.repo.commit(HEAD_2);
+        ok(h.seat(A, &file(&item, "done", "again", "d2")));
+        ok(h.seat(B, &file(&item, "review", "fine", "b2")));
+        ok(h.seat(C, &file(&item, "review", "fine", "v2")));
+        assert!(h.lit(&item));
+        no("merge_not_ready");
+    }
+
     /// 7.1.2 3 審過偷改: a review on work that moved after the done is refused; 合回 merges
     /// the head the passes are on, not one committed after them (the page's act hands that head
     /// to the seat's merge, which merges it only); handed in again, the old passes do not count.
@@ -7315,9 +7397,9 @@ mod tests {
         );
         assert_eq!(read["moved"], json!(true), "reason: moved_not_said");
         match merge_ready(&h.cx(true), &merge(&item, "m1")) {
-            Ok((seat, head)) => {
-                assert_eq!(seat, A);
-                assert_eq!(head, HEAD_1, "reason: merges_the_head_now");
+            Ok(want) => {
+                assert_eq!(want.writer, A);
+                assert_eq!(want.head, HEAD_1, "reason: merges_the_head_now");
             }
             Err(_) => panic!("reason: lit_but_not_ready"),
         }
@@ -7326,7 +7408,7 @@ mod tests {
         let src = include_str!("dev_flow_api.rs");
         let act = &src[src.find("async fn merge_act(").expect("merge_act")..];
         let act = &act[..act.find("\n}\n").expect("end")];
-        let expects = act.contains("merge_back_expect(st, seat, Some(head))");
+        let expects = act.contains("merge_back_expect(st, want.writer.clone(), Some(want))");
         assert!(expects, "reason: merge_act_not_expecting_the_reviewed_head");
         // handed in again on the new head: the passes on the old one do not count
         h.repo.commit(HEAD_2);
