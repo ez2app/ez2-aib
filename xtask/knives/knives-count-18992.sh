@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-count knives KC1-KC15 (18992 12-13, DESIGN-knife-count r3 §4): which knives of a file a system runs is
+# aib-xtask knife-count knives KC1-KC17 (18992 12-13, DESIGN-knife-count r3 §4): which knives of a file a system runs is
 # read off the file for the system asked for; what is not read is said, never guessed. Each turns its own test red.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh). Run from the repo root.
 set -eo pipefail
@@ -58,3 +58,11 @@ kh '                if !ends_red(t) {' '                if !ends_red(t) || n > 0
 # KC15 a call that the other scan reads as no knife is passed over
 kh '        } else if before.0 && calls > 0 {' '        } else if before.0 && calls > 99 {' \
    a_knife_in_a_block_nobody_can_read_is_said
+# KC16 a knife called through two functions is passed over; KC17 two of them in one are read as one
+ka() { python3 -I scripts/knife.py xtask/src/knife_anchors.rs "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aib-xtask --locked "$3"; }
+ka '                None => match through(&ws[body..], &funcs) {' \
+   '                None => match through(&ws[body..], &funcs).map(|t| t.filter(|t| t.rest.is_empty())) {' \
+   a_function_that_calls_a_knife_function_is_read
+ka '        if found.is_some() {' '        if found.is_some() && funcs.is_empty() {' \
+   a_function_that_calls_a_knife_function_is_read

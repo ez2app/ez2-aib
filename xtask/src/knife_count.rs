@@ -262,8 +262,11 @@ pub fn fewer(
     wrong
 }
 
+/// Files by their path from the root, each with its text.
+type Texts = Vec<(String, String)>;
+
 /// The workflows and the knife files under `root`.
-fn read(root: &Path) -> Result<(Vec<(String, String)>, Vec<(String, String)>), String> {
+fn read(root: &Path) -> Result<(Texts, Texts), String> {
     let dir = |rel: &str| -> Result<Vec<String>, String> {
         let at = root.join(rel);
         if !at.is_dir() {
@@ -290,7 +293,7 @@ fn read(root: &Path) -> Result<(Vec<(String, String)>, Vec<(String, String)>), S
     names.retain(|f| f.ends_with(".sh"));
     let mut flows = dir(".github/workflows")?;
     flows.retain(|f| f.ends_with(".yml") || f.ends_with(".yaml"));
-    let text = |all: Vec<String>| -> Result<Vec<(String, String)>, String> {
+    let text = |all: Vec<String>| -> Result<Texts, String> {
         all.into_iter()
             .map(|f| {
                 let t = std::fs::read_to_string(root.join(&f)).map_err(|e| format!("{f}: {e}"))?;
