@@ -364,7 +364,16 @@ mod tests {
             may_enter: &|_| true,
             hide: &hidden,
         };
-        answer_at("s-abc123", &at, cells)
+        // another test of this program starting a child has our lock's file until that child is
+        // another program: busy for a moment, and nothing was asked yet
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let said = answer_at("s-abc123", &at, cells);
+            if said.0 != "info busy\n" || std::time::Instant::now() > end {
+                return said;
+            }
+            std::thread::yield_now();
+        }
     }
 
     fn json_of(answer: &(String, u8)) -> Value {
