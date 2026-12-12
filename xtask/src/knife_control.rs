@@ -104,19 +104,21 @@ fn parse(args: &[String]) -> Result<Call, String> {
     let mut inserts = false;
     let mut raws: Vec<Raw> = Vec::new();
     let mut raw = Raw::default();
+    // a `--then` that no `-- COMMAND` came after yet
+    let mut then = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--" {
-            let mut more = false;
+            then = false;
             for w in it.by_ref() {
                 if w == "--then" {
-                    more = true;
+                    then = true;
                     break;
                 }
                 raw.cmd.push(w.clone());
             }
             raws.push(std::mem::take(&mut raw));
-            if !more {
+            if !then {
                 break;
             }
             continue;
@@ -171,6 +173,9 @@ fn parse(args: &[String]) -> Result<Call, String> {
     }
     if !raw.runs.is_empty() || !raw.named.is_empty() {
         return Err("the last --run / --named has no -- COMMAND".into());
+    }
+    if then {
+        return Err("nothing is run after the last --then".into());
     }
     if inserts && edits.iter().any(|e| e.comment) {
         return Err("--mark and --insert-before do not go together".into());
@@ -822,6 +827,9 @@ mod tests {
             "reason: not_the_last_equals"
         );
         assert_eq!(c.timeout_s, TIMEOUT_S);
+        let two = ["--", "true", "--then", "--run", "y=1", "--", "true"];
+        let two = call(&["--run", "x=1"], &two).map(|c| c.segments.len());
+        assert_eq!(two, Ok(2), "reason: a_second_command_refused");
         let refused: &[(&[&str], &[&str])] = &[
             (&["--run", "x=0"], &cmd),
             (&["--run", "x"], &cmd),
@@ -838,6 +846,10 @@ mod tests {
             (&["--run", "x=1"], &[]),
             (&["--run", "x=1"], &["--"]),
             (&["--run", "x=1"], &["--", "true", "--then"]),
+            (
+                &["--run", "x=1"],
+                &["--", "true", "--then", "--timeout", "5"],
+            ),
             (&[], &cmd),
             (&["--other"], &cmd),
             (
