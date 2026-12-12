@@ -736,8 +736,8 @@ impl Walk {
             of.any(|id| {
                 let under = *id == p.item || self.unit(id) == p.item;
                 let open = id != t && !self.aside(id) && self.h.cell(id).is_none();
-                let other = || self.h.db.writer(id).expect("writer").is_some_and(|w| w != by);
-                under && open && other()
+                let writer = self.h.db.writer(id).expect("writer");
+                under && open && writer.is_some_and(|w| w != by)
             })
         })
     }
@@ -1758,11 +1758,146 @@ fn a_small_item_is_done_without_what_is_put_aside() {
     let minor = h.db.item(&t[0]).expect("read").expect("item").parent;
     let minor = minor.expect("reason: no_small_item");
     assert!(!h.db.done(&minor).expect("done"));
-    ok(h.page(&accept(&t[0], VERDICT_OK, "v1")));
+    h.accepted(&t[0], "v1");
     assert!(
         h.db.done(&minor).expect("done"),
         "reason: waits_for_what_is_put_aside"
     );
+}
+
+/// The small item `t` is under.
+fn above(h: &Here, t: &str) -> String {
+    let item = h.db.item(t).expect("read").expect("item");
+    item.parent.expect("reason: no_small_item")
+}
+
+/// The small item `minor` follows a rulebook of its own: 快速通道's cells and `cell`, after the
+/// cell `after`. With work in it already, what that puts before the work is confirmed.
+fn follows_with(h: &Here, minor: &str, after: &str, cell: Value) {
+    let mut cells = h.cells();
+    cells.remove(place(&cells, "review_plan"));
+    let at = place(&cells, after) + 1;
+    cells.insert(at, cell);
+    let book = h.created("Mine", "n1");
+    ok(h.page(&book_edit(&book, &cells, "n2")));
+    let count = ok(h.page(&dry(on_item(minor, Some(book.as_str()), "n3"))));
+    let named = confirmed(on_item(minor, Some(book.as_str()), "n4"), &count);
+    ok(h.page(&named));
+}
+
+// DNW43 (aeb5c on e031c9f89 M1) 審成果 then 你審: while one task is in 審成果, the other, in
+// 回頭看, is not taken to 你審, at a start, after a 先不做 of another small item, or handed in
+// again; once it passed, 你審 is walked, once
+#[test]
+fn the_persons_review_waits_for_the_seats_review() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let z = read_by_two(&h, "Zest", &[A, A]);
+    let minor = above(&h, &t[0]);
+    let by_me = review_cell("by_me", REVIEW_PERSON);
+    follows_with(&h, &minor, "review_other", by_me);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    hands_in(&h, C, &t[1]);
+    let first = || (h.cell(&t[0]), h.calls(&minor));
+    let still = (Some(LOOKBACK.to_owned()), vec![REVIEW.to_owned()]);
+    assert_eq!(first(), still, "precondition: one_review");
+    h.steps.made_again();
+    assert_eq!(first(), still, "reason: the_person_asked_at_a_start");
+    put(&h, &msgs, ITEM_DEFER, &z[0], "d1");
+    assert_eq!(first(), still, "reason: the_person_asked_by_a_put_aside");
+    h.repo.own_at(A, HEAD_2);
+    ok(h.seat(A, &file(&t[0], "done", "again", "d2")));
+    assert_eq!(first(), still, "reason: the_person_asked_by_a_hand_in");
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[1], "review", "fine", k)));
+    }
+    assert_eq!(
+        (h.cell(&t[1]).as_deref(), h.calls(&minor)),
+        (Some("by_me"), vec![REVIEW.to_owned(), "by_me".to_owned()]),
+        "reason: the_person_never_asked"
+    );
+}
+
+// DNW44 (aeb5c on e031c9f89 L2) the open task is taken out while its small item is put aside:
+// brought back, the small item goes to its review
+#[test]
+fn a_small_item_brought_back_goes_to_its_review() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let z = read_by_two(&h, "Zest", &[A]);
+    let (minor, other) = (above(&h, &t[0]), above(&h, &z[0]));
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    put(&h, &msgs, ITEM_DEFER, &minor, "d1");
+    let rev = tree_rev_of(&h, &h.project());
+    ok(h.page(&move_to(&t[1], Some(other.as_str()), 1, rev, "m1")));
+    assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+    put(&h, &msgs, ITEM_UNDEFER, &minor, "u1");
+    assert_eq!(
+        h.cell(&t[0]).as_deref(),
+        Some(REVIEW),
+        "reason: never_reviewed"
+    );
+}
+
+// DNW45 (aeb5c on e031c9f89 L3) a review put before work done, asked of a task put aside too: the
+// small item is accepted without that one's; brought back, it is walked
+#[test]
+fn a_review_owed_by_what_is_put_aside_holds_no_accept() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    hands_in(&h, C, &t[1]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[1], "review", "fine", k)));
+    }
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    let minor = above(&h, &t[0]);
+    follows_with(&h, &minor, "hand_in", review_cell("look", REVIEW_SELF));
+    assert_eq!(h.cell(&t[0]).as_deref(), Some("look"));
+    ok(h.seat(A, &file(&t[0], "review", "checked", "s1")));
+    assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+    let snap = h.db.snapshot().expect("snapshot");
+    assert!(
+        rb::pending_backfills(&snap, &minor).is_empty(),
+        "reason: pending_for_what_is_put_aside"
+    );
+    h.accepted(&t[0], "v1");
+    put(&h, &msgs, ITEM_UNDEFER, &t[1], "u1");
+    assert_eq!(
+        h.cell(&t[1]).as_deref(),
+        Some("look"),
+        "reason: back_and_never_checked"
+    );
+}
+
+// DNW46 (aeb5c on e031c9f89 L4) the fifth cell counts and names no task put aside; what is put
+// aside is read the same from the whole file and from one project's tree
+#[test]
+fn a_look_back_names_nothing_put_aside() {
+    use crate::dev_flow_lookback::{next_task, reckon};
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, A, A]);
+    let z = read_by_two(&h, "Zest", &[C]);
+    let msgs = crate::messages::scratch_db();
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    let item = h.db.item(&t[0]).expect("read").expect("item");
+    assert_eq!(
+        next_task(&h.db, &item, A).expect("read"),
+        Some(t[2].clone()),
+        "reason: called_next_to_what_is_put_aside"
+    );
+    let of_a = reckon(&h.db, &item, C).expect("read").others_now;
+    assert_eq!(of_a[0]["total"], 2, "reason: counted_though_put_aside");
+    put(&h, &msgs, ITEM_DEFER, &above(&h, &z[0]), "d2");
+    let view = h.db.split_view(&h.project()).expect("view").expect("there");
+    let tree = crate::dev_flow_summary::TreeNow::of(&view).out;
+    let tree: BTreeSet<String> = tree.into_iter().collect();
+    let out = h.db.aside_now().expect("aside");
+    assert!(out.contains(&z[0]), "reason: under_a_put_aside_not_out");
+    assert_eq!(out, tree);
 }
 
 // DNW42 (做法 r6 §2, r7 §2) what is needed was written where 合回 never goes: its review first, as

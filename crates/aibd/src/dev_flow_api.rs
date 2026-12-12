@@ -2346,6 +2346,7 @@ fn back_of(db: &FlowDb, b: &SendBackRow) -> (String, String) {
 /// cell the task is in now: the 409 `not_waiting_on_this`, with what the small item waits on.
 /// 2.4.4 (aeb5c r1 L1): a task handed in and in the person's own cell, or at its 問你, holds the
 /// 驗收 too; `back` (不對) on that very task is let through: it sends the work back from there.
+/// A task put aside holds nothing ([`rb::counted_tasks`]).
 fn not_waiting(
     db: &FlowDb,
     item: &ItemRow,
@@ -2356,7 +2357,7 @@ fn not_waiting(
     let minor = item.parent.clone().unwrap_or_else(|| item.id.clone());
     let mut waits = Vec::new();
     if cell == MINOR_ACCEPT {
-        for (t, m) in rb::tasks_of(&snap) {
+        for (t, m) in rb::counted_tasks(&snap) {
             if m != minor {
                 continue;
             }

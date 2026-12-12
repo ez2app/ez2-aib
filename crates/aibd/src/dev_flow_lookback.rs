@@ -287,6 +287,8 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
         return Ok(Reckoned::default());
     };
     let items = &tree.items;
+    let aside = db.aside_now()?;
+    let out = |t: &ItemRow| t.skip_at.is_some() || aside.contains(&t.id);
     let main = main_of(items, item);
     let mut done_of: HashMap<String, bool> = HashMap::new();
     let mut done = |id: &str| -> aib_store::Result<bool> {
@@ -300,7 +302,7 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
     // the main item's share: its tasks not put aside
     let mine: Vec<&ItemRow> = tasks_under(items, &main.id)
         .into_iter()
-        .filter(|t| t.skip_at.is_none())
+        .filter(|t| !out(t))
         .collect();
     let mut n_done = 0_i64;
     for t in &mine {
@@ -313,7 +315,7 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
     // the project's seats and the tasks each writes (tree order)
     let all: Vec<&ItemRow> = items
         .iter()
-        .filter(|i| i.skip_at.is_none())
+        .filter(|i| !out(i))
         .filter(|i| {
             !items
                 .iter()
@@ -392,8 +394,10 @@ pub fn next_task(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<O
         return Ok(None);
     };
     let main = main_of(&tree.items, item);
+    let aside = db.aside_now()?;
     for t in tasks_under(&tree.items, &main.id) {
-        if t.id == item.id || t.skip_at.is_some() || db.last_step(&t.id)?.is_some() {
+        let out = t.skip_at.is_some() || aside.contains(&t.id);
+        if out || t.id == item.id || db.last_step(&t.id)?.is_some() {
             continue;
         }
         let writers = db.seats(&t.id, Role::Write)?;

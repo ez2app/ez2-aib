@@ -72,7 +72,6 @@ use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
 use crate::dev_flow_rulebook as rb;
-use crate::dev_flow_summary::TreeNow;
 use crate::dev_flow_tickets::{self as tk, Form, Inspect};
 use crate::dev_flow_time::{Keeper, Planned, SpanAt};
 use crate::seat_worktree::FlowHead;
@@ -115,9 +114,11 @@ const WAIT_KINDS: [&str; 4] = [REVIEW_PLAN, REVIEW, REVIEW_PERSON, KIND_ASK];
 /// The kinds a task of a small item is in once its own part is done (handed in, its 自查
 /// passed): the small item's reviews after 交完成單 wait for every task to be in one.
 const UNIT_HANDED: [&str; 3] = [REVIEW, REVIEW_PERSON, LOOKBACK];
-/// The acts that take a task out of its small item ([`Steps::after_act`]).
-const TAKES_OUT: [&str; 3] = [
+/// The acts after which a small item may have no task left to hand in ([`Steps::after_act`]): a
+/// task taken out of it, or the small item brought back with the open one put aside meanwhile.
+const CHANGES_UNIT: [&str; 4] = [
     crate::dev_flow_split::ITEM_DEFER,
+    crate::dev_flow_split::ITEM_UNDEFER,
     crate::dev_flow_api::ITEM_SKIP,
     crate::dev_flow_api::ITEM_MOVE,
 ];
@@ -897,32 +898,6 @@ impl Steps {
         }
     }
 
-    /// The tasks of the item's unit (2.2 r3 §2): the tasks under the same small item, not put
-    /// aside; a task with no small item above it is its own unit.
-    fn unit_of(&self, item: &ItemRow) -> aib_store::Result<Vec<ItemRow>> {
-        let Some(parent) = &item.parent else {
-            return Ok(vec![item.clone()]);
-        };
-        let under = self.tasks_in(&item.project, parent)?;
-        Ok(under.unwrap_or_else(|| vec![item.clone()]))
-    }
-
-    /// The tasks under the small item `minor` in the project's tree now, not put aside: by the
-    /// page's 先不做 (`defers`), on them or on an item above them, or by the older skip. None: no
-    /// such project.
-    fn tasks_in(&self, project: &str, minor: &str) -> aib_store::Result<Option<Vec<ItemRow>>> {
-        let Some(view) = self.db.split_view(project)? else {
-            return Ok(None);
-        };
-        let out = TreeNow::of(&view).out;
-        let has_under = |id: &str| view.items.iter().any(|i| i.parent.as_deref() == Some(id));
-        let under = view.items.iter().filter(|i| {
-            let here = i.parent.as_deref() == Some(minor) && i.skip_at.is_none();
-            here && !out.contains(&i.id) && !has_under(&i.id)
-        });
-        Ok(Some(under.cloned().collect()))
-    }
-
     /// The tasks of the item's project the seat writes and has not handed in: the ones in
     /// 寫程式 or in the person's own cell (2.4.4 r2 L2; one waiting at its 問你 is not in hand),
     /// and the ones a review or a 不對 sent back to 寫做法 (2.3.5).
@@ -1570,16 +1545,17 @@ impl Steps {
         self.ready(f, check, Some(mv), w.last.clone(), Some(gate))
     }
 
-    /// The other tasks of the item's small item, each with the kind of its cell.
+    /// The other tasks of the item's small item ([`unit_in`]), each with the kind of its cell.
     fn others_of(&self, snap: &Snapshot, item: &ItemRow) -> aib_store::Result<Vec<Other>> {
         let mut out = Vec::new();
-        for t in self.unit_of(item)? {
-            if t.id == item.id {
+        let minor = item.parent.as_deref().unwrap_or(&item.id);
+        for t in unit_in(snap, minor) {
+            if t == item.id {
                 continue;
             }
-            let w = where_in(&self.db, snap, &t.id)?;
+            let w = where_in(&self.db, snap, &t)?;
             out.push(Other {
-                id: t.id,
+                id: t,
                 kind: w.kind,
                 last: w.last,
             });
@@ -1593,7 +1569,8 @@ impl Steps {
     /// `from` it stops at, one cell at a time: `code` unless the work is handed in, `lookback`,
     /// its 自查 not walked, a small item's review the small item did not walk with no other
     /// task of it there (審做法 on the first task that reaches it; 審成果 and 你審 once every
-    /// task handed in, in the rulebook's order: the next only after the one before passed).
+    /// task handed in, in the rulebook's order: the next only after the one before passed, also
+    /// while another task sits in that one, aeb5c on e031c9f89 M1).
     /// Nothing to stop at: `lookback`. The person's own cell (2.4.4 §2) stops it once a round:
     /// before 寫程式 only while the work is not handed in, after 交完成單 only once it is, and
     /// again at every hand-in; the 問你 before one wherever that cell would. Not handed in, yet
@@ -1623,10 +1600,16 @@ impl Steps {
             });
         }
         let there = |kind: &str| others.iter().any(|o| o.kind.as_deref() == Some(kind));
+        // another task is in the review `c`, or in one before it (or of no cell any more)
+        let review_held = |c: &Cell| {
+            let place = |kind: &str| w.cells.iter().position(|x| x.kind == kind);
+            let mut kinds = others.iter().filter_map(|o| o.kind.as_deref());
+            kinds.any(|k| rb::after_hand_in(k) && place(k) <= place(&c.kind))
+        };
         let due = |c: &Cell| match c.kind.as_str() {
             REVIEW_SELF => !rb::walked(&mine, REVIEW_SELF),
             REVIEW_PLAN => !rb::walked(&walks, REVIEW_PLAN) && !there(REVIEW_PLAN),
-            k if rb::after_hand_in(k) => way.all && !rb::walked(&walks, k) && !there(k),
+            k if rb::after_hand_in(k) => way.all && !rb::walked(&walks, k) && !review_held(c),
             _ => false,
         };
         let minor = item.parent.clone().unwrap_or_else(|| item.id.clone());
@@ -2448,39 +2431,39 @@ impl Steps {
     /// 2.4.5 B 做法 r8 §3: the small item whose last task not handed in was put aside or moved
     /// away. No ticket takes the others to the review they were handed in for, so the task handed
     /// in last is taken there now, by the way its own hand-in would have gone ([`Steps::next_of`],
-    /// every task handed in). `false`: a task is still to hand in, no review is owed since the
-    /// last hand-in by the version they were handed in under (a version added later asks with a
-    /// 補審), the person accepted the small item, or it moved meanwhile.
+    /// every task handed in). `false`: a task is still to hand in or is in a review (that one's
+    /// pass takes the small item on), no review is owed since the last hand-in by the version they
+    /// were handed in under (a version added later asks with a 補審), the person accepted the small
+    /// item, or it moved meanwhile.
     fn walk_handed(&self, minor: &str) -> aib_store::Result<bool> {
-        let Some(top) = self.db.item(minor)? else {
-            return Ok(false);
-        };
-        let unit = self.tasks_in(&top.project, minor)?.unwrap_or_default();
+        let snap = self.db.snapshot()?;
+        let unit = unit_in(&snap, minor);
         if unit.is_empty() || self.db.done(minor)? {
             return Ok(false);
         }
-        let snap = self.db.snapshot()?;
         let done = TicketKind::Done.as_str();
-        let mut last: Option<(usize, &ItemRow, Where)> = None;
+        let mut last: Option<(usize, &String, Where)> = None;
         for t in &unit {
-            let w = where_in(&self.db, &snap, &t.id)?;
-            let kind = w.kind.as_deref().unwrap_or(CLAIM);
-            if !UNIT_HANDED.contains(&kind) {
+            let w = where_in(&self.db, &snap, t)?;
+            if w.kind.as_deref() != Some(LOOKBACK) {
                 return Ok(false);
             }
             let handed = snap
                 .moves
                 .iter()
-                .rposition(|m| m.item == t.id && m.ticket_kind.as_deref() == Some(done));
+                .rposition(|m| m.item == *t && m.ticket_kind.as_deref() == Some(done));
             let later = last.as_ref().map(|(n, ..)| *n) < handed;
-            if let (LOOKBACK, true, Some(at)) = (kind, later, handed) {
+            if let (true, Some(at)) = (later, handed) {
                 last = Some((at, t, w));
             }
         }
-        let Some((_, item, w)) = last else {
+        let Some((_, t, w)) = last else {
             return Ok(false);
         };
-        let ids: Vec<&str> = unit.iter().map(|t| t.id.as_str()).collect();
+        let Some(item) = snap.items.iter().find(|i| i.id == *t) else {
+            return Ok(false);
+        };
+        let ids: Vec<&str> = unit.iter().map(String::as_str).collect();
         let walks = rb::walks_of(&snap, &ids, &[w.old.as_slice(), w.cells.as_slice()]);
         let owed = |c: &Cell| rb::after_hand_in(&c.kind) && !rb::walked(&walks, &c.kind);
         if !w.old.iter().any(owed) {
@@ -2521,16 +2504,10 @@ impl Steps {
         Ok(true)
     }
 
-    /// After the act `kind` (as [`Desk::after`]): one that takes a task out of its small item may
-    /// have left the rest handed in ([`Steps::walk_handed`]), then the seats' calls.
-    pub fn after_act(
-        &self,
-        kind: &str,
-        seat: Option<&str>,
-        status: StatusCode,
-        body: &mut Value,
-    ) {
-        if status == StatusCode::OK && TAKES_OUT.contains(&kind) {
+    /// After the act `kind` (as [`Desk::after`]): one of [`CHANGES_UNIT`] may have left every task
+    /// of a small item handed in ([`Steps::walk_handed`]); then the seats' calls.
+    pub fn after_act(&self, kind: &str, seat: Option<&str>, status: StatusCode, body: &mut Value) {
+        if status == StatusCode::OK && CHANGES_UNIT.contains(&kind) {
             self.walk_all_pending();
         }
         self.desk.after(kind, seat, status, body);
@@ -2549,17 +2526,8 @@ impl Steps {
         let Some(b) = snap.backfills.iter().find(|b| b.id == backfill) else {
             return Ok(false);
         };
-        let unit = match self.db.item(minor)? {
-            Some(top) => self.tasks_in(&top.project, minor)?.unwrap_or_default(),
-            None => Vec::new(),
-        };
-        let mut unit: Vec<String> = unit.into_iter().map(|t| t.id).collect();
-        if unit.is_empty() {
-            // a task with no small item above it is its own unit
-            unit.push(minor.to_owned());
-        }
         let mut first = None;
-        for t in unit {
+        for t in unit_in(snap, minor) {
             let w = where_in(&self.db, snap, &t)?;
             if w.kind.as_deref() != Some(LOOKBACK) {
                 return Ok(false);
@@ -2865,6 +2833,13 @@ pub fn in_own_handed(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Res
     let w = where_in(db, snap, item)?;
     let own = w.kind.as_deref().is_some_and(rb::is_own);
     Ok(own && rb::handed(&w.mine(snap, item)))
+}
+
+/// The tasks of the small item `minor` ([`rb::counted_tasks`]; a task with no small item above
+/// it is its own, 2.2 r3 §2).
+fn unit_in(snap: &Snapshot, minor: &str) -> Vec<String> {
+    let all = rb::counted_tasks(snap).into_iter();
+    all.filter(|(_, m)| m == minor).map(|(t, _)| t).collect()
 }
 
 /// Every other task of the small item is past its own part ([`UNIT_HANDED`]).

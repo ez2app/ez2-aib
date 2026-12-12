@@ -717,21 +717,18 @@ impl<'a> Project<'a> {
         if self.merged_after(id, &at) {
             return Ok(false);
         }
-        let claim = TicketKind::Claim.as_str();
-        let first = |m: &aib_store::flow::UnitMove| {
-            m.item == id && m.ticket_kind.as_deref() == Some(claim)
-        };
-        let Some(claimed) = self.snap.moves.iter().position(first) else {
+        let claim = Some(TicketKind::Claim.as_str());
+        let mut moves = self.snap.moves.iter();
+        let first = moves.position(|m| m.item == id && m.ticket_kind.as_deref() == claim);
+        let Some(claimed) = first else {
             return Ok(false);
         };
-        let done = TicketKind::Done.as_str();
+        let done = Some(TicketKind::Done.as_str());
         let active = self.view.prereqs.iter().filter(|p| p.active);
         let needed: HashSet<&str> = active.map(|p| p.needs.as_str()).collect();
         for x in needed.into_iter().filter(|x| *x != id) {
-            let last = |m: &aib_store::flow::UnitMove| {
-                m.item == x && m.ticket_kind.as_deref() == Some(done)
-            };
-            let handed = self.snap.moves.iter().rposition(last);
+            let mut moves = self.snap.moves.iter();
+            let handed = moves.rposition(|m| m.item == x && m.ticket_kind.as_deref() == done);
             if handed.is_some_and(|h| claimed < h)
                 && self.done_by(x)?.is_some_and(|(w, _)| w == by)
                 && self.waited_for(x)?

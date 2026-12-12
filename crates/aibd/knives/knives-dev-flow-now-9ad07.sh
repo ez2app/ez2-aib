@@ -29,6 +29,10 @@ ky() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 kg() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib seats::tests::; }
+kb2() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rulebook.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
+kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 
@@ -206,21 +210,46 @@ kc '            if handed == Some(i) && !there.is_empty() {' \
    '            if handed == Some(i) && there.len() > 9 {' \
    the_last_open_task_put_aside_begins_the_review
 # DNWK44 the last open task is put aside and the review never begins
-ks '        if status == StatusCode::OK && TAKES_OUT.contains(&kind) {' \
-   '        if status != StatusCode::OK && TAKES_OUT.contains(&kind) {' \
+ks '        if status == StatusCode::OK && CHANGES_UNIT.contains(&kind) {' \
+   '        if status != StatusCode::OK && CHANGES_UNIT.contains(&kind) {' \
    the_last_open_task_put_aside_begins_the_review
 # DNWK45 it begins while another task is still to hand in
-ks $'            if !UNIT_HANDED.contains(&kind) {\n                return Ok(false);\n            }' \
-   $'            if !UNIT_HANDED.contains(&kind) {\n                continue;\n            }' \
+ks $'            if w.kind.as_deref() != Some(LOOKBACK) {\n                return Ok(false);\n            }\n            let handed' \
+   $'            if w.kind.as_deref() != Some(LOOKBACK) {\n                continue;\n            }\n            let handed' \
    the_last_open_task_put_aside_begins_the_review
 # DNWK46 a task put aside on the page still counts as one of its small item
-ks '            here && !out.contains(&i.id) && !has_under(&i.id)' \
-   '            here && !(out.contains(&i.id) && i.id.is_empty()) && !has_under(&i.id)' \
+kb2 '    all.retain(|(t, _)| !snap.aside.contains(t));' \
+   '    all.retain(|(t, _)| !(snap.aside.contains(t) && t.is_empty()));' \
    a_task_put_aside_is_no_part_of_the_hand_in
 # DNWK47 a small item waits for good for the 驗收 of what is put aside
 ky '        if deferred_in(c, &id)?.is_none() {' \
    '        if deferred_in(c, &id)?.is_none() || !id.is_empty() {' \
    a_small_item_is_done_without_what_is_put_aside
+
+# DNWK52 (aeb5c on e031c9f89 M1) 你審 is due while another task is still in 審成果
+ks '            kinds.any(|k| rb::after_hand_in(k) && place(k) <= place(&c.kind))' \
+   '            kinds.any(|k| k == c.kind)' \
+   the_persons_review_waits_for_the_seats_review
+# DNWK53 (aeb5c on e031c9f89 L2) nothing is looked at when a small item is brought back
+ks $'const CHANGES_UNIT: [&str; 4] = [\n    crate::dev_flow_split::ITEM_DEFER,\n    crate::dev_flow_split::ITEM_UNDEFER,' \
+   $'const CHANGES_UNIT: [&str; 3] = [\n    crate::dev_flow_split::ITEM_DEFER,' \
+   a_small_item_brought_back_goes_to_its_review
+# DNWK54 (aeb5c on e031c9f89 L3) a 補審 of what is put aside holds the 驗收
+kb2 '    let tasks: Vec<String> = counted_tasks(snap)' \
+   '    let tasks: Vec<String> = tasks_of(snap)' \
+   a_review_owed_by_what_is_put_aside_holds_no_accept
+# DNWK55 what is put aside is asked for no 自查 of its own, and comes back without one
+kb2 '        for t in of(&every).iter().filter(|t| t.changed) {' \
+   '        for t in of(&ids).iter().filter(|t| t.changed) {' \
+   a_review_owed_by_what_is_put_aside_holds_no_accept
+# DNWK56 (aeb5c on e031c9f89 L4) the next task named is one put aside
+kl '        let out = t.skip_at.is_some() || aside.contains(&t.id);' \
+   '        let out = t.skip_at.is_some() || (aside.contains(&t.id) && t.id.is_empty());' \
+   a_look_back_names_nothing_put_aside
+# DNWK57 what is under an item put aside is not out
+ky '             SELECT i.id FROM items i JOIN out ON i.parent = out.id)' \
+   "             SELECT i.id FROM items i JOIN out ON i.parent = out.id AND i.id = '')" \
+   a_look_back_names_nothing_put_aside
 
 # DNWK48 (做法 r6 §2) the person is told to press a 合回 that never works
 kc '        if self.away.contains(&by) {' '        if self.away.contains(&by) && by.is_empty() {' \

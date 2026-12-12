@@ -241,8 +241,8 @@ kf '            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, R
    '            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, Role::Review)?,' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO51 (aeb5c r3 L1) the small item's reviews after 交完成單 are not walked one at a time
-kd '            k if rb::after_hand_in(k) => way.all && !rb::walked(&walks, k) && !there(k),' \
-   '            k if rb::after_hand_in(k) => k == REVIEW_PERSON && way.all && !rb::walked(&walks, k) && !there(k),' \
+kd '            k if rb::after_hand_in(k) => way.all && !rb::walked(&walks, k) && !review_held(c),' \
+   '            k if rb::after_hand_in(k) => k == REVIEW_PERSON && way.all && !rb::walked(&walks, k) && !review_held(c),' \
    after_the_last_hand_in_the_small_items_reviews_go_one_at_a_time
 # DRO52 (aeb5c N2, 18992 L3) the 驗收 does not wait for a small item's review sent
 ka '            let review_out = kind == REVIEW && db.called_at(&step)?;' \

@@ -4519,6 +4519,8 @@ pub struct Snapshot {
     pub backfills: Vec<BackfillRow>,
     /// (step, backfill).
     pub backfill_steps: Vec<(String, String)>,
+    /// The items put aside on the page now (先不做, `defers`), and every item under one.
+    pub aside: BTreeSet<String>,
 }
 
 /// A refusal of [`FlowDb::plan_write`]'s plan, or [`FlowDb::add_version_checked`]'s check.
@@ -4690,7 +4692,22 @@ fn snapshot_in(c: &Connection) -> rusqlite::Result<Snapshot> {
         verdicts,
         backfills,
         backfill_steps,
+        aside: aside_now_in(c)?,
     })
+}
+
+/// The items whose last 先不做 or 加回來 is a 先不做, and every item under one.
+fn aside_now_in(c: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    let mut st = c.prepare(
+        "WITH RECURSIVE out(id) AS (
+             SELECT d.item FROM defers d WHERE d.action = ?1
+                AND d.rowid = (SELECT MAX(q.rowid) FROM defers q WHERE q.item = d.item)
+             UNION
+             SELECT i.id FROM items i JOIN out ON i.parent = out.id)
+         SELECT id FROM out",
+    )?;
+    let ids = st.query_map(params![DEFER], |r| r.get(0))?;
+    ids.collect()
 }
 
 /// One of 2.2's rows written in the caller's transaction (`journaled` 0 where it has an event).
@@ -8160,6 +8177,12 @@ impl FlowDb {
     pub fn snapshot(&self) -> Result<Snapshot> {
         let c = self.read()?;
         Ok(snapshot_in(&c)?)
+    }
+
+    /// [`Snapshot::aside`] alone.
+    pub fn aside_now(&self) -> Result<BTreeSet<String>> {
+        let c = self.read()?;
+        Ok(aside_now_in(&c)?)
     }
 
     /// 2.2's acts (指定, 另加規章, 新增, 改名, 刪掉, 取消刪除): `plan` is asked on what one
