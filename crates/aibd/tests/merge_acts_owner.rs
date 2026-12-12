@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! aibd §8 8b-3 (IFACE-merge r3, REVIEW-mpname pre N1, standing owner-gate rule):
 //! merge_find -> merge_preview -> merge_run -> merge_log -> merge_undo; built-in page only,

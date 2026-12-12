@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! ebab8 11-26 03:28: the page reads this machine's owner-check class from a GET (the
 //! "check again" button is the same GET). Only a paired page reads it; it changes nothing.
