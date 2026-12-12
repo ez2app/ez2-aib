@@ -421,6 +421,12 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs \
    '    v["deferred"] = deferred.or_else(|| skipped().filter(|_| false)).unwrap_or(Value::Null);' \
    --expect-fail what_the_card_puts_aside_while_it_is_written_comes_back \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::
+# DNWK93 (aeb5c on f89aa58c6 L2) a safe seat is let on to another seat's work
+python3 -I scripts/knife.py crates/aibd/src/seat_fetch.rs \
+   '            if !crate::dev_flow_read::flow_mode_may(meta.mode.as_deref()) {' \
+   '            if seat.is_empty() && !crate::dev_flow_read::flow_mode_may(meta.mode.as_deref()) {' \
+   --expect-fail a_seats_token_does_none_of_the_persons_dev_flow_acts \
+   -- cargo test -p aibd --locked --test dev_flow_page_only
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::
 cargo test -p aibd --locked --lib dev_flow_api::tests::called::
