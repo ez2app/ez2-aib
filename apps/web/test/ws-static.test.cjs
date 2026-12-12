@@ -9821,6 +9821,12 @@ const shortcutChecks = (async () => {
     ok(heads() === [W.ask, W.stations, W.basics, W.notes, W.line].join() && !t.includes(W.b_est) && !t.includes(W.skip_why.split('{')[0]), 'reason: card_empty_part_drawn ' + heads());
     ok(all(body, (x) => x.textContent === W.note_waits).length === 1 && t.includes(W.note_woken.replace('{n}', '3')) && t.includes('at T7 Claude 回應:bigger') && t.includes(W.note_sent.replace('{at}', 'at T8').replace('{who}', W.an_ai)), 'reason: card_notes ' + t);
     ok(t.includes(W.w_review_fail) && t.includes('<i>no</i>') && t.includes(W.lines_bad.replace('{list}', '1')) && t.includes(W.on_below) && !btns('同意 0').length, 'reason: card_timeline ' + t);
+    // 2.1.5 完成單 AIB 沒有收:寫出為什麼,不認得的原因也說沒有收;原因的字和 AIB 給的同名
+    { const k = mk('zh-TW'), no = (i, why, files) => line(i, 'ticket', 'not_taken', { by: 'seat_a1', why, files });
+      Object.assign(k.GET, { [U + 'dfi_1/card']: card, [U + 'dfi_1/timeline']: () => ({ counts: { ticket: 3 }, lines: [no(3, 'python', 2), no(2, 'not_read', 0), no(1, 'of_a_later_aib', 0)], next: null }) });
+      k.open('dfi_1'); await tick(); await tick(); const li = all(k.document.getElementById('dfCdBody'), (x) => x.tag === 'li' && x.className === 'k-ticket').map((x) => x.kids[0].textContent);
+      ok(li.join('|') === [W.w_not_python.replace('{n}', '2'), W.w_not_read, W.w_not_taken].join('|'), 'reason: card_not_taken_unsaid ' + li.join('|'));
+      const st = read('crates/aibd/src/dev_flow_steps.rs'); ok(st.includes('BRINGS_PYTHON: &str = "python"') && st.includes('NOT_READ: &str = "not_read"') && read('crates/aibd/src/dev_flow_timeline.rs').includes('what: "not_taken"'), 'reason: card_not_taken_names_differ'); }
     // 2.4.6 自己的格子:進去過但沒有結果、沒跑、那一支沒載到,都不是綠的點;它前面的問你也不是(afb95 0faff441e M1)
     const K = (came) => [{ cell: 'code', kind: 'code', times: 1 }, { cell: 'ask', kind: 'ask', times: 1 }, Object.assign({ cell: 'x', kind: 'custom', name: 'Try', times: 1 }, came ? { came } : {}), { cell: 'hand_in', kind: 'hand_in', now: true, times: 1 }];
     const dots = async (came, help) => { const k = mk('zh-TW'); k.help.came = help; Object.assign(k.GET, { [U + 'dfi_1/card']: Object.assign({}, card, { stations: K(came) }), [U + 'dfi_1/timeline']: timeline });

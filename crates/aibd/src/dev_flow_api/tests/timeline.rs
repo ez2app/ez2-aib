@@ -6,7 +6,7 @@ use aib_store::flow::{CouncilMarkRow, CouncilRow, CouncilWrite, CN_TOO_FEW};
 
 fn read(h: &Here, item: &str, q: &[(&str, &str)]) -> Said {
     let q = q.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
-    timeline_answer(true, Ok(h.db.clone()), item, &q.collect())
+    timeline_answer(true, Ok(h.db.clone()), &h.store, item, &q.collect())
 }
 
 fn lines(v: &Value) -> Vec<Value> {
@@ -160,6 +160,6 @@ fn what_is_not_a_timeline_read_is_refused() {
     }
     let none = code(&read(&h, "dfi_nope", &[]));
     assert_eq!(none, (StatusCode::NOT_FOUND, "not_found".to_owned()));
-    let off = timeline_answer(false, Ok(h.db.clone()), &item, &HashMap::new());
+    let off = timeline_answer(false, Ok(h.db.clone()), &h.store, &item, &HashMap::new());
     assert_eq!(code(&off).1, "plugin_off");
 }

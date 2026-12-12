@@ -3051,7 +3051,7 @@ mod tests {
         };
         let line = |id: &str| {
             let db = Ok(h.db.clone());
-            crate::dev_flow_timeline::timeline_answer(true, db, id, &HashMap::new())
+            crate::dev_flow_timeline::timeline_answer(true, db, &h.store, id, &HashMap::new())
         };
         assert_eq!(ok(card(&new))["ask"]["rows"][0]["quote"], "付款要串綠界。");
         assert_eq!(ok(line(&new))["counts"]["words"], 1);
@@ -3090,6 +3090,7 @@ mod tests {
             ok(crate::dev_flow_timeline::timeline_answer(
                 true,
                 db,
+                &h.store,
                 &id,
                 &HashMap::new(),
             ))

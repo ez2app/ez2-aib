@@ -3,8 +3,8 @@
 //!
 //! `GET /api/v1/dev-flow/items/{id}/timeline?kind=&before=`: the page's and the start-up token's
 //! (a seat's token is refused by the guard, as the tree's). **Nothing is kept for it**: each
-//! line is worked out from the draft, the notes, the tickets, the send-backs and the councils at
-//! that moment.
+//! line is worked out from the draft, the notes, the tickets, the send-backs, the councils and
+//! (2.1.5 §6) the events of the hand-ins not taken at that moment.
 //!
 //! - A line says what happened, to which item, who did it, when, and the id of the row it is
 //!   of; what a ticket says is read with the ticket. The person's own words of a 不對 are there
@@ -19,6 +19,7 @@
 //! - [`PAGE`] lines a page. `next` is the last one's time and id: asked again with it as
 //!   `before`, the lines go on after it, whatever was written meanwhile.
 
+use crate::api::AppState;
 use crate::dev_flow::{gate, not_finished, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::{bad, item_of, no_item, Said};
 use crate::dev_flow_card::{draft_now, points_of};
@@ -26,7 +27,8 @@ use aib_store::flow::{
     CouncilRows, FlowDb, ItemRow, SplitView, TicketKind, TicketRow, CN_SUMMARIZER_FAILED,
     CN_TOO_FEW, CN_YOU_BACK, CN_YOU_OK,
 };
-use axum::extract::{Path as UrlPath, Query};
+use aib_store::Store;
+use axum::extract::{Path as UrlPath, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
@@ -34,11 +36,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How many lines a page has.
 pub const PAGE: usize = 50;
+/// The most hand-ins not taken read of one item.
+const NOT_TAKEN_MAX: u32 = 500;
 /// What the person said of it: in the talk, in a note (記一筆), in a 不對 with what they saw.
 pub const WORDS: &str = "words";
 /// What the person agreed to: the draft, a 對.
 pub const AGREE: &str = "agree";
-/// A claim or a done.
+/// A claim, a done, or one AIB did not take.
 pub const TICKET: &str = "ticket";
 pub const REVIEW: &str = "review";
 /// 遇事不決, begun, concluded and ended.
@@ -208,10 +212,32 @@ fn of_council(c: CouncilRows) -> Vec<Line> {
     out
 }
 
+/// The hand-ins of `item` AIB did not take, with why and how many files.
+fn not_taken(store: &Store, item: &str) -> aib_store::Result<Vec<Line>> {
+    let of = crate::dev_flow_steps::not_taken_of(item);
+    let all = store.events_of(&of, 0, NOT_TAKEN_MAX)?;
+    let line = |e: aib_store::StoredEvent| Line {
+        at: e.occurred_at,
+        id: e.event_id,
+        kind: TICKET,
+        what: "not_taken",
+        item: item.to_owned(),
+        by: e.payload["seat"].as_str().unwrap_or_default().to_owned(),
+        more: ["why", "files"].map(|k| (k, e.payload[k].clone())).into(),
+    };
+    Ok(all.into_iter().map(line).collect())
+}
+
 /// Every line of `ids`, the latest first.
-fn lines_of(db: &FlowDb, view: &SplitView, ids: &BTreeSet<String>) -> aib_store::Result<Vec<Line>> {
+fn lines_of(
+    db: &FlowDb,
+    store: &Store,
+    view: &SplitView,
+    ids: &BTreeSet<String>,
+) -> aib_store::Result<Vec<Line>> {
     let mut out = of_draft(db, view, ids)?;
     for id in ids {
+        out.extend(not_taken(store, id)?);
         for t in db.tickets_of(id)? {
             out.extend(of_ticket(db, t)?);
         }
@@ -270,6 +296,7 @@ fn asked(q: &HashMap<String, String>) -> Result<Asked, Refused> {
 pub(crate) fn timeline_answer(
     on: bool,
     opened: Opened,
+    store: &Store,
     id: &str,
     q: &HashMap<String, String>,
 ) -> Said {
@@ -282,7 +309,7 @@ pub(crate) fn timeline_answer(
         return Err(no_item());
     }
     let ids = with_under(&view.items, &item.id);
-    let all = lines_of(&db, &view, &ids).map_err(read_failed)?;
+    let all = lines_of(&db, store, &view, &ids).map_err(read_failed)?;
     let mut counts: BTreeMap<&str, usize> = KINDS.into_iter().map(|k| (k, 0)).collect();
     for l in &all {
         *counts.entry(l.kind).or_default() += 1;
@@ -309,10 +336,12 @@ pub(crate) fn timeline_answer(
 
 /// `GET /api/v1/dev-flow/items/{id}/timeline`.
 pub async fn timeline(
+    State(st): State<AppState>,
     UrlPath(id): UrlPath<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    let read = move || timeline_answer(plugin_on(), opened(), &id, &q);
+    let store = st.store.clone();
+    let read = move || timeline_answer(plugin_on(), opened(), &store, &id, &q);
     let got = tokio::task::spawn_blocking(read).await;
     match got.unwrap_or_else(|_| Err(not_finished())) {
         Ok((status, v)) => (status, Json(v)).into_response(),

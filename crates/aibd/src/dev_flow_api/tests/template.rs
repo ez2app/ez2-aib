@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::dev_flow_template::{body, AIB_DEV, OWN, WORDS};
+use crate::dev_flow_timeline::timeline_answer;
 use aib_store::flow::custom::KIND_CUSTOM;
 
 const NAME: &str = "AIB 開發";
@@ -299,6 +300,26 @@ fn a_done_that_brings_python_is_not_taken() {
     assert_eq!(code(&s), not_read, "reason: not_read_passed");
     assert_eq!(h.tickets(&t), before, "reason: a_refused_done_kept");
     assert_eq!(h.at(&t), CODE_CELL, "reason: moved_on");
+    // the person sees why it is still with its writer, once for the same work and reason
+    python(&h, Some(&[("a.py", "python"), ("run", "python_line")]));
+    let again = h.seat(A, &file(&t, "done", DONE_TEXT, "d2b"));
+    assert_eq!(code(&again).1, "rule_broken");
+    let seen = || -> Vec<Value> {
+        let (db, q) = (Ok(h.db.clone()), HashMap::new());
+        let v = ok(timeline_answer(true, db, &h.store, &t, &q));
+        assert_eq!(v["counts"]["ticket"], 3, "reason: not_counted");
+        let mut all = v["lines"].as_array().expect("reason: no_lines").clone();
+        all.retain(|l| l["what"] == "not_taken");
+        all
+    };
+    let why = |l: &Value| json!([l["why"], l["files"]]);
+    let mut whys: Vec<Value> = seen().iter().map(why).collect();
+    whys.sort_by_key(Value::to_string);
+    let want = [json!(["not_read", 0]), json!(["python", 2])];
+    assert_eq!(whys, want, "reason: not_on_the_card");
+    let whole = json!(seen()).to_string();
+    assert!(!whole.contains("a.py"), "reason: a_file_named");
+    assert!(seen().iter().all(|l| l["by"] == A && l["item"] == json!(t)));
     python(&h, Some(&[]));
     ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d3")));
     let f = h.fields(&t, &h.done(&t));
@@ -306,7 +327,7 @@ fn a_done_that_brings_python_is_not_taken() {
     assert_eq!(f["rules_checked"], read, "reason: not_said");
     let asked = h.repo.asked.lock().expect("asked").clone();
     let heads = asked.iter().filter(|(what, _)| *what == "python");
-    assert_eq!(heads.count(), 3, "reason: not_read_again");
+    assert_eq!(heads.count(), 4, "reason: not_read_again");
 }
 
 // TPL8 (R18, the other side) a rulebook that does not ask for it: AIB does not read it

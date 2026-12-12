@@ -112,6 +112,13 @@ ku crates/aibd/src/dev_flow_tickets.rs '        for name in v[k]["value"].as_arr
 # DCK31 what is checked of a review is not told where the early ones are filed
 kr '    if cell.kind == "lookback" {' '    if cell.kind == "lookback" && cell.key.is_empty() {' \
    the_ai_reads_what_is_checked_before_it_files
+# DCK32 a hand-in not taken is not on the card
+ks '        self.tell_not_taken(f, seen.head.as_deref(), BRINGS_PYTHON, found.len());' '' \
+   a_done_that_brings_python_is_not_taken
+# DCK33 each try at the same work is a line of its own
+ks '            event_id: format!("{of}:{}:{why}", head.unwrap_or("none")),' \
+   '            event_id: format!("{of}:{}:{why}:{}", head.unwrap_or("none"), f.id),' \
+   a_done_that_brings_python_is_not_taken
 # the page
 nt() { python3 -I scripts/knife.py "$1" "$2" "$3" \
          --expect-fail the_page_is_checked_without_a_browser \
@@ -122,6 +129,8 @@ nt apps/web/dist/dev-flow.js "k = [g.palette, g.fixed].map(" "k = [g.palette].ma
 nt apps/web/dist/dev-flow.js "if (all.length) E.settings[sk.key] = all; else" "if (all) E.settings[sk.key] = all; else"
 # DCK26 a test that has not ended is shown as one that cannot be told
 nt apps/web/dist/dev-flow.js "unclear: 'r_unclear', running: 'r_running' };" "unclear: 'r_unclear', running: 'r_unclear' };"
+# DCK34 one not taken is shown as some other line
+nt apps/web/dist/dev-flow-card.js "if (l.what === 'not_taken') return" "if (l.what === 'not_took') return"
 # DCK0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_new_python.rs <<'PY'
 import subprocess, sys

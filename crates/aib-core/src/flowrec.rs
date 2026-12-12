@@ -249,6 +249,9 @@ pub mod event {
     /// What became of the test receipt a task waits for changed (FLOW 2.4.6): the item and its
     /// project only.
     pub const RECEIPT_CHANGED: &str = "dev_flow.receipt.changed";
+    /// A hand-in not taken for what AIB checks by itself (FLOW 2.1.5 §6): ids, the reason's code
+    /// and how many files only, never a file's name (R32).
+    pub const HAND_IN_REFUSED: &str = "dev_flow.hand_in.refused";
     /// The person wrote a note on an item (記一筆, FLOW 3.3.3): ids only, never its words (R32).
     pub const NOTE_PUT: &str = "dev_flow.note.put";
     /// A note went with an answer to a seat (3.3.3): ids only.
@@ -261,7 +264,7 @@ pub mod event {
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 47] = [
+    pub const ALL: [&str; 48] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -302,6 +305,7 @@ pub mod event {
         CELL_REPORTED,
         CELL_NOT_RUN,
         RECEIPT_CHANGED,
+        HAND_IN_REFUSED,
         NOTE_PUT,
         NOTE_SENT,
         ROUND_ENDED,

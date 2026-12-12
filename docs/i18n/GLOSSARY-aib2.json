@@ -11438,6 +11438,39 @@
       "scope_note": "FLOW 2.4.6 卡片站點:自己的格子還沒有結果。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
     },
     {
+      "key": "ui.devflow.card.w_not_python",
+      "zh-TW": "交了完成單，AIB 沒有收：多了 {n} 個 Python 檔，做的 AI 要改掉再交",
+      "en": "Handed in, and AIB did not take it: it brings {n} Python file(s); the AI doing it changes them and hands in again",
+      "ja": "完了票を出しましたが AIB は受け取りませんでした：Python ファイルが {n} 個増えています。担当の AI が直して出し直します",
+      "ko": "완료표를 냈지만 AIB가 받지 않음: Python 파일이 {n}개 늘었음. 맡은 AI가 고쳐서 다시 냄",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 卡片的時間線:完成單 AIB 自己查了不收(w_not_python)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.w_not_read",
+      "zh-TW": "交了完成單，AIB 沒有收：讀不到它帶進來的檔",
+      "en": "Handed in, and AIB did not take it: the files it brings could not be read",
+      "ja": "完了票を出しましたが AIB は受け取りませんでした：持ち込むファイルを読めません",
+      "ko": "완료표를 냈지만 AIB가 받지 않음: 들어올 파일을 읽지 못함",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 卡片的時間線:完成單 AIB 自己查了不收(w_not_read)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.w_not_taken",
+      "zh-TW": "交了完成單，AIB 沒有收",
+      "en": "Handed in, and AIB did not take it",
+      "ja": "完了票を出しましたが AIB は受け取りませんでした",
+      "ko": "완료표를 냈지만 AIB가 받지 않음",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 卡片的時間線:完成單 AIB 自己查了不收(w_not_taken)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
       "key": "ui.devflow.folder.head",
       "zh-TW": "做在誰的資料夾",
       "en": "Whose folder it is made in",

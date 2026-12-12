@@ -79,7 +79,7 @@ use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_tickets::{self as tk, Form, Inspect};
 use crate::dev_flow_time::{Keeper, Planned, SpanAt};
 use crate::seat_worktree::FlowHead;
-use aib_core::flowrec::event::ASK;
+use aib_core::flowrec::event::{ASK, HAND_IN_REFUSED};
 use aib_core::flowrec::SpanKind;
 use aib_core::graph::{
     words_of, Fail, ALL_OF_CLAIM, ALL_OF_WEB, CHECK_R1, RULES_ALL, RULES_CHECKED, RULES_LEAST,
@@ -486,6 +486,16 @@ fn read_back<T>(field: &'static str, got: Option<T>) -> Result<T, Stop> {
             Ok(()) => Stop::Failed(crate::dev_flow::not_finished()),
         }
     })
+}
+
+/// Why a hand-in was not taken ([`HAND_IN_REFUSED`]): it brings Python files, or what it brings
+/// could not be read.
+pub const BRINGS_PYTHON: &str = "python";
+pub const NOT_READ: &str = "not_read";
+
+/// The `aggregate_id` of an item's hand-ins not taken.
+pub fn not_taken_of(item: &str) -> String {
+    format!("dev-flow:hand-in:{item}")
 }
 
 /// The most files a refusal names one by one.
@@ -1906,7 +1916,7 @@ impl Steps {
             }
         }
         if w.words(HAND_IN, RULES_CHECKED).any(|r| r == CHECK_R1) {
-            self.no_new_python(&writer, &mut seen)?;
+            self.no_new_python(f, &writer, &mut seen)?;
         }
         let check = NewCheck {
             head: seen.head.clone(),
@@ -1941,7 +1951,12 @@ impl Steps {
     /// 2.1.5 §2: what the done would bring holds no Python file added or changed, read by AIB at
     /// the head it keeps of it, again at every hand-in; else 409 `rule_broken` naming them, and
     /// the task stays with its writer. What cannot be read is 沒辦法核, not passed (R25).
-    fn no_new_python(&self, writer: &str, seen: &mut tk::DoneSeen) -> Result<(), Stop> {
+    fn no_new_python(
+        &self,
+        f: &Filing<'_>,
+        writer: &str,
+        seen: &mut tk::DoneSeen,
+    ) -> Result<(), Stop> {
         let got = match &seen.head {
             Some(h) => self.inspect.new_python(writer, h),
             None => Err(crate::seat_worktree::CannotCheck::HeadUnreadable),
@@ -1949,6 +1964,7 @@ impl Steps {
         let found = match got {
             Ok(found) => found,
             Err(e) => {
+                self.tell_not_taken(f, seen.head.as_deref(), NOT_READ, 0);
                 seen.fields.put(RULES_CHECKED, tk::cannot(&e));
                 return cannot_stop(&seen.fields);
             }
@@ -1958,6 +1974,7 @@ impl Steps {
             seen.fields.put(RULES_CHECKED, checked);
             return Ok(());
         }
+        self.tell_not_taken(f, seen.head.as_deref(), BRINGS_PYTHON, found.len());
         let one = |r: &Refused| json!({ "path": r.path, "why": r.why });
         let files: Vec<Value> = found.iter().take(REFUSED_NAMED).map(one).collect();
         Err(answer(
@@ -1970,6 +1987,34 @@ impl Steps {
                 "rules": [{ "rule": CHECK_R1, "files": files, "more": found.len() - files.len() }],
             }),
         ))
+    }
+
+    /// 2.1.5 §6: a hand-in not taken, so that the person sees on the card why the task is still with
+    /// its writer: once for the same work and reason. Not written, only logged: the refusal is said
+    /// to the seat all the same.
+    fn tell_not_taken(&self, f: &Filing<'_>, head: Option<&str>, why: &str, files: usize) {
+        let of = not_taken_of(&f.item.id);
+        let ev = NewEvent {
+            event_id: format!("{of}:{}:{why}", head.unwrap_or("none")),
+            aggregate_type: crate::dev_flow::AGGREGATE_PROJECT.into(),
+            aggregate_id: of,
+            sequence: 1,
+            event_type: HAND_IN_REFUSED.into(),
+            correlation_id: None,
+            occurred_at: f.now.to_owned(),
+            payload: json!({
+                "project_id": f.item.project,
+                "item_id": f.item.id,
+                "seat": f.filer.who(),
+                "why": why,
+                "files": files,
+            }),
+        };
+        match self.store.append_next(ev) {
+            Ok(_) => {}
+            Err(e) if e.is_event_id_taken() => {}
+            Err(e) => tracing::warn!(error = %e, "dev-flow: a hand-in not taken is not written"),
+        }
     }
 
     /// Whether the latest done of `item` is to be handed in again though the work is the same: a
