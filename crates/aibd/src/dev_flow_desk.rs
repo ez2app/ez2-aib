@@ -257,7 +257,7 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
         }
         (DO_REVIEW, _) => format!(
             "請審 {item} 任務的完成單 {about}:用 do=diff 看改了什麼,of=tree 看整個檔\
-             (作者倉 {}{about}/done 那一顆),不讀寫的人資料夾",
+             (作者倉 {}{about}/done 那一顆),不讀寫的人資料夾;回答寫 cut 的沒給完,審查單要寫沒看完",
             crate::seat_worktree::FLOW_REF
         ),
         (DO_CLAIM, CLAIM) => format!("{item} 任務輪到你領"),

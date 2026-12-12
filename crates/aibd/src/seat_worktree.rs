@@ -1469,6 +1469,19 @@ fn names_brought(
     not: &[&str],
     had: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    names_by(&|args| git(dir, hooks, args), head, not, had)
+}
+
+/// A git run in the author's repository: its stdout trimmed, as [`git`] gives it.
+pub(crate) type Run<'a, E> = &'a dyn Fn(&[&str]) -> Result<String, E>;
+
+/// [`names_brought`] by `run` (a reader in its time gives its own, `seat_diff`).
+pub(crate) fn names_by<E>(
+    run: Run<'_, E>,
+    head: &str,
+    not: &[&str],
+    had: Option<&str>,
+) -> Result<Vec<String>, E> {
     let nots: Vec<String> = not.iter().map(|n| format!("^{n}")).collect();
     let mut range = vec![head];
     range.extend(nots.iter().map(String::as_str));
@@ -1485,10 +1498,10 @@ fn names_brought(
         "-z",
     ];
     args.extend(range.iter().copied());
-    let mut names = nul_names(&git(dir, hooks, &args)?);
+    let mut names = nul_names(&run(&args)?);
     let mut args = vec!["rev-list", "--merges", "--parents"];
     args.extend(range.iter().copied());
-    let merges = git(dir, hooks, &args)?;
+    let merges = run(&args)?;
     for line in merges.lines() {
         let mut ids = line.split_whitespace();
         let Some(merge) = ids.next() else {
@@ -1496,10 +1509,10 @@ fn names_brought(
         };
         for parent in ids.skip(1) {
             let parent_diff = ["diff", "--no-renames", "--name-only", "-z", parent, merge];
-            let got = git(dir, hooks, &[&parent_diff[..], &[IGNORES_NONE]].concat())?;
+            let got = run(&[&parent_diff[..], &[IGNORES_NONE]].concat())?;
             for p in nul_names(&got) {
                 let same = match had {
-                    Some(h) if loads_as_settings(&p) => same_in(dir, hooks, h, merge, &p)?,
+                    Some(h) if loads_as_settings(&p) => same_in(run, h, merge, &p)?,
                     _ => false,
                 };
                 if !same {
@@ -1514,8 +1527,8 @@ fn names_brought(
 }
 
 /// The file `path` is the same in the commits `a` and `b` (or in neither).
-fn same_in(dir: &Path, hooks: &Path, a: &str, b: &str, path: &str) -> Result<bool, String> {
-    let of = |c: &str| git(dir, hooks, &["ls-tree", "-z", "--full-tree", c, "--", path]);
+fn same_in<E>(run: Run<'_, E>, a: &str, b: &str, path: &str) -> Result<bool, E> {
+    let of = |c: &str| run(&["ls-tree", "-z", "--full-tree", c, "--", path]);
     Ok(of(a)? == of(b)?)
 }
 

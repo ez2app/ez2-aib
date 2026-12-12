@@ -357,8 +357,8 @@ kd '        for h in more.bring.iter().filter(full).take(BRING_SAID) {' \
    '        for h in more.bring.iter().filter(|h| full(h) || true).take(BRING_SAID) {' \
    a_letter_names_the_heads_to_bring_in
 # DNWK82 (afb95 on b6d2093fd L2) a settings file the seat had at its claim stops the work
-kt '                    Some(h) if loads_as_settings(&p) => same_in(dir, hooks, h, merge, &p)?,' \
-   '                    Some(h) if p.is_empty() => same_in(dir, hooks, h, merge, &p)?,' \
+kt '                    Some(h) if loads_as_settings(&p) => same_in(run, h, merge, &p)?,' \
+   '                    Some(h) if p.is_empty() => same_in(run, h, merge, &p)?,' \
    a_settings_file_the_seat_has_already_stops_nothing
 # DNWK83 one that is another text in the merge is taken as the same
 kt '    Ok(of(a)? == of(b)?)' '    Ok(of(a)?.is_empty() == of(b)?.is_empty())' \

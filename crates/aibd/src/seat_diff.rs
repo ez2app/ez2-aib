@@ -6,12 +6,13 @@
 //!   `.gitmodules` says, a commit is read as it is (`GIT_NO_REPLACE_OBJECTS`), and a character
 //!   nobody sees is written out ([`seen`]).
 //! - **No name is given to git**: files are found in the list by number, read by their ids.
-//! - **Bounded**: git's output is counted as it comes and git is ended at the bound; [`AT_ONCE`]
-//!   at a time, each for [`LONGEST`] at most. A file is given in [`PART`] bytes.
+//! - **Bounded**: every git here is run by [`Reads::ended`]: its output is counted as it comes and
+//!   it is ended at the bound; [`AT_ONCE`] at a time, each for [`LONGEST`] at most, all it runs
+//!   counted together. A file is given in [`PART`] bytes.
 //! - The caller has read the repository's settings as files first (`repo_safe`).
 
 use crate::dev_flow_tickets::unseen;
-use crate::seat_worktree::{git, git_code, git_command, loads_as_settings};
+use crate::seat_worktree::{git_command, loads_as_settings, names_by};
 use std::fmt::Write as _;
 use std::io::Read;
 use std::path::Path;
@@ -21,7 +22,7 @@ use std::sync::mpsc::{self, TryRecvError};
 use std::time::Duration;
 
 /// `git diff` that runs no program the repository names and hides nothing it would hide.
-pub(crate) const DIFF_SAFE: &[&str] = &[
+const DIFF_SAFE: &[&str] = &[
     "diff",
     "--no-ext-diff",
     "--no-textconv",
@@ -36,16 +37,16 @@ const LIST_BYTES: usize = 16 << 20;
 const TEXT_BYTES: usize = 4 << 20;
 /// Two contents are compared when neither is over this: git holds both whole.
 const COMPARED: u64 = 64 << 20;
-/// How many files a page of the list has.
-pub(crate) const LISTED: usize = 500;
-/// The most of a file in one answer, in bytes.
-pub(crate) const PART: usize = 48 << 10;
+/// The most of a file in one answer, in bytes of JSON ([`said_in`]): with the rest of the answer it
+/// is within what a seat is given at a time (`dev_flow_read::READ_MAX`, afb95 69d83763a L3).
+pub(crate) const PART: usize = 26 << 10;
 /// How many are read at a time on this computer.
 const AT_ONCE: usize = 2;
 /// How long one waits for its turn, and how long its reading takes, at most.
 pub(crate) const LONGEST: Duration = Duration::from_secs(15);
 
 const LINK: &str = "120000";
+const RUNS: &str = "100755";
 const SUBMODULE: &str = "160000";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +56,22 @@ pub(crate) enum NoDiff {
     /// Not read in [`LONGEST`].
     Slow,
     Git(String),
+}
+
+/// [`unseen`], and what else is drawn as nothing or a blank: the invisible operators, the old
+/// format characters, the joiner, the hangul fillers and the interlinear ones (afb95 69d83763a N2).
+fn hidden(c: char) -> bool {
+    let more = matches!(
+        c,
+        '\u{34f}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{2061}'..='\u{2064}'
+            | '\u{206a}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}'
+    );
+    more || unseen(c)
 }
 
 impl From<String> for NoDiff {
@@ -150,8 +167,33 @@ impl<'a> Reads<'a> {
         })
     }
 
-    /// git's stdout, `most` bytes of it: one that says more is ended there.
+    /// git's stdout, `most` bytes of it, of one that ended well.
     fn out(&self, args: &[&str], most: usize) -> Result<Out, NoDiff> {
+        match self.ended(args, most)? {
+            (got, 0) => Ok(got),
+            (_, code) => Err(NoDiff::Git(format!("git said {code}"))),
+        }
+    }
+
+    /// What git said, whole, and the code it ended with.
+    fn said(&self, args: &[&str]) -> Result<(String, i32), NoDiff> {
+        let (got, code) = self.ended(args, LIST_BYTES)?;
+        if got.cut {
+            return Err(NoDiff::Git("git said too much".to_owned()));
+        }
+        Ok((String::from_utf8_lossy(&got.bytes).into_owned(), code))
+    }
+
+    /// [`Reads::said`] of one that ended well, trimmed.
+    fn line(&self, args: &[&str]) -> Result<String, NoDiff> {
+        match self.said(args)? {
+            (said, 0) => Ok(said.trim().to_owned()),
+            (_, code) => Err(NoDiff::Git(format!("git said {code}"))),
+        }
+    }
+
+    /// git's stdout, `most` bytes of it, and its code: one that says more is ended there.
+    fn ended(&self, args: &[&str], most: usize) -> Result<(Out, i32), NoDiff> {
         let mut c = git_command(self.dir, self.hooks, args);
         c.stdout(Stdio::piped()).stderr(Stdio::null());
         let mut run = Running::start(&mut c)?;
@@ -177,14 +219,17 @@ impl<'a> Reads<'a> {
         let mut bytes = got.ok_or_else(unread)?;
         if bytes.len() > most {
             bytes.truncate(most);
-            return Ok(Out { bytes, cut: true });
+            return Ok((Out { bytes, cut: true }, 0));
         }
         loop {
             match run.child.try_wait() {
-                Ok(Some(s)) if s.success() => return Ok(Out { bytes, cut: false }),
+                Ok(Some(s)) => {
+                    let by_signal = || NoDiff::Git("git ended by a signal".to_owned());
+                    let code = s.code().ok_or_else(by_signal)?;
+                    return Ok((Out { bytes, cut: false }, code));
+                }
                 Ok(None) if self.time.tick() => {}
                 Ok(None) => return Err(NoDiff::Slow),
-                Ok(Some(s)) => return Err(NoDiff::Git(format!("git ended with {s}"))),
                 Err(e) => return Err(NoDiff::Git(e.to_string())),
             }
         }
@@ -193,22 +238,36 @@ impl<'a> Reads<'a> {
     /// The one commit `name` names now (a ref or a full id).
     pub(crate) fn commit(&self, name: &str) -> Result<String, NoDiff> {
         let of = format!("{name}^{{commit}}");
-        Ok(git(self.dir, self.hooks, &["rev-parse", "--verify", &of])?)
+        self.line(&["rev-parse", "--verify", &of])
+    }
+
+    /// Whether the commit `sha` (a full id) is in the repository.
+    pub(crate) fn has(&self, sha: &str) -> Result<bool, NoDiff> {
+        match self.said(&["cat-file", "-e", sha])? {
+            (_, 0) => Ok(true),
+            (_, 1) => Ok(false),
+            (_, code) => Err(NoDiff::Git(format!("cat-file said {code}"))),
+        }
+    }
+
+    /// The files touched on the way to `head` since `since`, as 合回 counts them
+    /// (`seat_worktree::names_between`).
+    pub(crate) fn touched(&self, since: &str, head: &str) -> Result<Vec<String>, NoDiff> {
+        names_by(&|args| self.line(args), head, &[since], None)
     }
 
     /// Every best commit both `a` and `b` stand on; none: they share no history.
     pub(crate) fn shared(&self, a: &str, b: &str) -> Result<Vec<String>, NoDiff> {
-        match git_code(self.dir, self.hooks, &["merge-base", "--all", a, b])? {
-            (0, said) => Ok(said.split_whitespace().map(str::to_owned).collect()),
-            (1, _) => Ok(Vec::new()),
-            (c, _) => Err(NoDiff::Git(format!("merge-base said {c}"))),
+        match self.said(&["merge-base", "--all", a, b])? {
+            (said, 0) => Ok(said.split_whitespace().map(str::to_owned).collect()),
+            (_, 1) => Ok(Vec::new()),
+            (_, c) => Err(NoDiff::Git(format!("merge-base said {c}"))),
         }
     }
 
     /// The parents of the commit `c`.
     pub(crate) fn parents(&self, c: &str) -> Result<Vec<String>, NoDiff> {
-        let args = ["rev-list", "--parents", "--max-count=1", c];
-        let said = git(self.dir, self.hooks, &args)?;
+        let said = self.line(&["rev-list", "--parents", "--max-count=1", c])?;
         Ok(said.split_whitespace().skip(1).map(str::to_owned).collect())
     }
 
@@ -236,7 +295,8 @@ impl<'a> Reads<'a> {
 
     fn content(&self, s: &Side) -> Result<Text, NoDiff> {
         if s.mode == SUBMODULE {
-            return Ok(Text::of(format!("Subproject commit {}\n", s.id).as_bytes(), false));
+            let said = format!("Subproject commit {}\n", s.id);
+            return Ok(Text::of(said.as_bytes(), false));
         }
         let got = self.out(&["cat-file", "blob", &s.id], TEXT_BYTES)?;
         Ok(Text::of(&got.bytes, got.cut))
@@ -244,7 +304,7 @@ impl<'a> Reads<'a> {
 
     /// How long the content `id` is, in bytes.
     fn size(&self, id: &str) -> Result<u64, NoDiff> {
-        let said = git(self.dir, self.hooks, &["cat-file", "-s", id])?;
+        let said = self.line(&["cat-file", "-s", id])?;
         said.parse().map_err(|_| NoDiff::Git("no size".to_owned()))
     }
 
@@ -337,7 +397,7 @@ impl File {
         }
     }
 
-    /// What it is when not a plain file, or how its mode changed.
+    /// What it is when not a plain file (one that runs is none), or how its mode changed.
     pub(crate) fn kind(&self) -> Option<String> {
         let mode = |s: &Option<Side>| s.as_ref().map(|s| s.mode.clone());
         let (old, new) = (mode(&self.old), mode(&self.new));
@@ -346,6 +406,7 @@ impl File {
             _ => match new.or(old).as_deref() {
                 Some(LINK) => Some("link".to_owned()),
                 Some(SUBMODULE) => Some("submodule".to_owned()),
+                Some(RUNS) => Some("executable".to_owned()),
                 _ => None,
             },
         }
@@ -415,7 +476,7 @@ pub(crate) fn seen(bytes: &[u8]) -> (String, usize) {
     let mut n = 0;
     for chunk in bytes.utf8_chunks() {
         for c in chunk.valid().chars() {
-            if unseen(c) && c != '\r' {
+            if hidden(c) && c != '\r' {
                 let _ = write!(s, "⟨U+{:04X}⟩", u32::from(c));
                 n += 1;
             } else {
@@ -481,19 +542,34 @@ pub(crate) struct Part<'a> {
     pub(crate) mid_line: bool,
 }
 
-/// The `n`th (from 1) part of `text`, each of `most` bytes at most and ended at a line's end
-/// where there is one; none: there is no such part. An empty text has one.
+/// How many bytes `c` is in JSON (what is written out of [`seen`] has no other one to escape).
+fn said_in(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' => 2,
+        c => c.len_utf8(),
+    }
+}
+
+/// The `n`th (from 1) part of `text`, each of `most` bytes of JSON at most and ended at a line's
+/// end where there is one; none: there is no such part. An empty text has one.
 pub(crate) fn part(text: &str, n: usize, most: usize) -> Option<Part<'_>> {
     let (mut from, mut of, mut got) = (0, 0, None);
     loop {
-        let mut to = text.len().min(from.saturating_add(most));
+        let (mut to, mut line, mut used) = (text.len(), None, 0);
+        for (i, c) in text[from..].char_indices() {
+            used += said_in(c);
+            if used > most && i > 0 {
+                to = from + i;
+                break;
+            }
+            if c == '\n' {
+                line = Some(from + i + 1);
+            }
+        }
         let mut mid_line = false;
         if to < text.len() {
-            while !text.is_char_boundary(to) {
-                to -= 1;
-            }
-            match text[from..to].rfind('\n') {
-                Some(end) => to = from + end + 1,
+            match line {
+                Some(end) => to = end,
                 None => mid_line = true,
             }
         }
@@ -501,7 +577,7 @@ pub(crate) fn part(text: &str, n: usize, most: usize) -> Option<Part<'_>> {
         if of == n {
             got = Some((&text[from..to], mid_line));
         }
-        if to >= text.len() || to == from {
+        if to >= text.len() {
             break;
         }
         from = to;
@@ -696,6 +772,45 @@ mod tests {
         assert_eq!(part(&long, of + 1, 32), None);
         assert_eq!(part("", 1, 32).map(|p| p.of), Some(1));
         assert_eq!(part("", 2, 32), None);
+    }
+
+    // SDF8 (afb95 69d83763a L2, 18992 L1) the time is of every git it runs, not of the lists alone
+    #[test]
+    fn every_git_is_held_to_the_time() {
+        let h = Here::new();
+        let a = h.put(&[("a.txt", b"one\n")]);
+        let b = h.put(&[("a.txt", b"two\n")]);
+        let mut r = h.reads();
+        assert_eq!(r.touched(&a, &b), Ok(Vec::new()), "precondition: in_time");
+        assert_eq!((r.has(&a), r.has(&"1".repeat(40))), (Ok(true), Ok(false)));
+        let over = std::time::Instant::now();
+        r.time = crate::timers::DEV_FLOW_DIFF_WAIT.begin(Some(over));
+        let all = [
+            r.commit("HEAD").map(drop),
+            r.has(&a).map(drop),
+            r.shared(&a, &b).map(drop),
+            r.parents(&b).map(drop),
+            r.touched(&a, &b).map(drop),
+            r.size(&a).map(drop),
+            r.changed(&a, &b).map(drop),
+        ];
+        for (n, got) in all.iter().enumerate() {
+            assert_eq!(*got, Err(NoDiff::Slow), "reason: no_time_for {n}");
+        }
+    }
+
+    // SDF9 (afb95 69d83763a N2 N3) what is drawn as nothing is written out; a file that runs is
+    // said to
+    #[test]
+    fn what_is_drawn_as_nothing_and_what_runs_is_said() {
+        for c in ['\u{2062}', '\u{206a}', '\u{34f}', '\u{1160}', '\u{3164}', '\u{fffa}'] {
+            let got = seen(c.to_string().as_bytes());
+            let want = format!("⟨U+{:04X}⟩", u32::from(c));
+            assert_eq!(got, (want, 1), "reason: unseen_given");
+        }
+        let side = Side::of(RUNS, "1");
+        let f = File::of(b"a.sh", None, side);
+        assert_eq!(f.kind().as_deref(), Some("executable"));
     }
 
     // SDF7 two at a time; the place is given back

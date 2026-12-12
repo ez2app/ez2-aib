@@ -123,6 +123,7 @@ fn a_reviewer_reads_the_work_and_what_comes_with_it() {
     assert_eq!(v["base"], json!(w.heads[1]));
     assert_eq!(v["head"], json!(w.heads[2]));
     assert_eq!(v["done"], json!(w.done));
+    assert_eq!(v["before_commits"], 1, "reason: the_early_one_not_said");
     assert_eq!(v["data"], true);
     let one = w.list(json!({ "list": v["list"], "file": 2 }));
     assert_eq!(one["name"], "a.rs");
@@ -165,6 +166,55 @@ fn only_the_seat_that_reviews_it_now_reads_the_work() {
     off["cancel"] = json!(true);
     ok(w.h.page(&off));
     assert_eq!(code(&w.ask(B, json!({}))).1, "not_assigned");
+}
+
+// RDF8 (afb95 69d83763a L5) the work is never shown to the seat that did it, named to review it
+// now; nor to one that writes the task now too
+#[test]
+fn nobody_reviews_its_own_work() {
+    let w = work();
+    let mut off = assign(&w.item, "write", A, "off1");
+    off["cancel"] = json!(true);
+    ok(w.h.page(&off));
+    ok(w.h.page(&assign(&w.item, "review", A, "on1")));
+    let got = code(&w.ask(A, json!({}))).1;
+    assert_eq!(got, "not_assigned", "reason: its_own_work");
+    ok(w.ask(B, json!({})));
+    ok(w.h.page(&assign(&w.item, "write", B, "on2")));
+    let got = code(&w.ask(B, json!({}))).1;
+    assert_eq!(got, "not_assigned", "reason: it_writes_it_now");
+}
+
+// RDF9 (afb95 69d83763a L5) a plan in review has no work to show; sent back, none is in review
+#[test]
+fn only_work_in_review_is_shown() {
+    let h = here();
+    let item = h.item(&[A], &[B]);
+    h.quiet_book(&h.project(), GENERAL);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    let ask = json!({ "type": REVIEW_DIFF, "item": item });
+    let got = code(&h.seat(B, &ask)).1;
+    assert_eq!(got, "nothing_to_show", "reason: a_plan_is_work");
+    let w = work();
+    ok(w.h.seat(B, &fail(&w.item, "f1")));
+    let got = code(&w.ask(B, json!({}))).1;
+    assert_eq!(got, "not_in_review", "reason: shown_sent_back");
+}
+
+// RDF10 (afb95 69d83763a N5) the claim's head is no longer in the folder: said, not 「try again」
+#[test]
+fn a_claims_head_that_is_gone_is_said() {
+    let h = here();
+    let f = Folder::new(&h);
+    let head = f.put(&[("a.rs", "one\n")]);
+    let item = h.item(&[A], &[B]);
+    h.repo.commit(&"9".repeat(40));
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    h.repo.commit(&head);
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    f.keep(&h.done(&item), &head);
+    let ask = json!({ "type": REVIEW_DIFF, "item": item });
+    assert_eq!(code(&h.seat(B, &ask)).1, "no_claim_head");
 }
 
 // RDF4 the head is the one kept for the latest done; a file is of the list it was chosen in

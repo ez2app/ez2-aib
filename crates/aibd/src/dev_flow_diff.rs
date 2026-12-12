@@ -13,8 +13,8 @@ use crate::dev_flow::{gate, read_failed, Refused};
 use crate::dev_flow_api::{bad, id_ok, parse, sha256_hex, writer_seen, Cx, Said};
 use crate::dev_flow_now::{shown_to, Shown};
 use crate::dev_flow_tickets::early_of;
-use crate::seat_diff::{part, File, Files, NoDiff, Reads, Text, LISTED, PART};
-use crate::seat_worktree::{loads_as_settings, names_between, read_plain, FLOW_REF};
+use crate::seat_diff::{part, seen, File, Files, NoDiff, Reads, Text, PART};
+use crate::seat_worktree::{loads_as_settings, read_plain, FLOW_REF};
 use crate::send_back::sha_ok;
 use axum::http::StatusCode;
 use serde::Deserialize;
@@ -31,6 +31,19 @@ const NO_FILES: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const LIST_SAYS: &str = "one file: the same of (and n) with this list and its file number; whole: \
      true gives it as it is at the head; a longer one comes in parts (part). of=all is what 合回 \
      brings, of=commit with n one of the done's before_commits, of=tree every file at the head";
+
+/// Said wherever `cut` is true (afb95 69d83763a L4): what is past the bound is never given.
+const CUT_SAYS: &str = "there is more that cannot be given to you: say in your review that it was \
+     not all read; it does not count as read";
+
+/// The most of a page of the list, and of the files touched on the way, in bytes of JSON.
+const ROWS: usize = 22 << 10;
+const TOUCHED: usize = 4 << 10;
+/// How many of those are named, and how much of one name is shown, in bytes.
+const TOUCHED_NAMED: usize = 50;
+const NAME: usize = 1 << 10;
+/// How many of the commits that could be the base are named.
+const SEVERAL: usize = 20;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,12 +153,14 @@ impl Work {
         match of {
             Of::Tree => out.base = self.head.clone(),
             Of::Task => {
-                let claim = self.claim.clone().ok_or_else(|| {
-                    no(
-                        "no_claim_head",
-                        "the head at the task's claim was not kept: read of=all",
-                    )
-                })?;
+                let gone = || {
+                    let msg = "the head at the task's claim is not there: read of=all";
+                    no("no_claim_head", msg)
+                };
+                let claim = self.claim.clone().ok_or_else(gone)?;
+                if !r.has(&claim).map_err(cannot)? {
+                    return Err(gone());
+                }
                 let shared = r.shared(&claim, &self.head).map_err(cannot)?;
                 out.rewritten = shared != [claim.clone()];
                 out.touched_from = Some(claim.clone());
@@ -258,7 +273,10 @@ fn read(w: &Work, (dir, hooks): (&Path, &Path), of: Of, b: &DiffIn, item: &str) 
         return Err(no("repo_unsafe", msg));
     }
     let r = Reads::begin(dir, hooks).map_err(cannot)?;
-    let kept = r.commit(&format!("{FLOW_REF}{}/done", w.done)).ok();
+    let kept = match r.commit(&format!("{FLOW_REF}{}/done", w.done)) {
+        Err(NoDiff::Git(_)) => None,
+        got => Some(got.map_err(cannot)?),
+    };
     if kept.as_deref() != Some(w.head.as_str()) {
         let msg = "the head kept for the done is not there as it was: the writer hands in again";
         return Err(no("ref_moved", msg));
@@ -283,8 +301,11 @@ fn read(w: &Work, (dir, hooks): (&Path, &Path), of: Of, b: &DiffIn, item: &str) 
         "list": list,
         "data": true,
     });
-    if let Of::Commit(n) = of {
-        v["n"] = json!(n);
+    match of {
+        Of::Commit(n) => v["n"] = json!(n),
+        // there before the claim and brought by 合回 too: of=all has them (afb95 N4)
+        Of::Task => v["before_commits"] = json!(w.before.len()),
+        _ => {}
     }
     let at = b.part.unwrap_or(1);
     let no_part = || bad("no_such_part", "there is no such part; parts says how many");
@@ -299,11 +320,7 @@ fn read(w: &Work, (dir, hooks): (&Path, &Path), of: Of, b: &DiffIn, item: &str) 
         one_file(&mut v, (n, f), whole, (&text, at)).ok_or_else(no_part)?;
         return Ok((StatusCode::OK, v));
     }
-    let from = (at - 1).saturating_mul(LISTED);
-    if from > 0 && from >= files.all.len() {
-        return Err(no_part());
-    }
-    listed(&mut v, &files, at, from);
+    listed(&mut v, &files, at).ok_or_else(no_part)?;
     if ends.rewritten {
         v["rewritten"] = json!(true);
     }
@@ -311,16 +328,17 @@ fn read(w: &Work, (dir, hooks): (&Path, &Path), of: Of, b: &DiffIn, item: &str) 
         v["merge"] = json!(true);
     }
     if !ends.several.is_empty() {
-        v["several_bases"] = json!(ends.several);
+        let some = ends.several.iter().take(SEVERAL);
+        v["several_bases"] = json!(some.collect::<Vec<_>>());
     }
-    if let Some(since) = &ends.touched_from {
-        let names = names_between(dir, hooks, since, &ends.head).map_err(|e| {
-            let e = NoDiff::Git(crate::dev_flow_tickets::cannot_code(&e).to_owned());
-            not_read(&w.done, &e)
-        })?;
-        let back = touched_and_back(&names, &files);
-        if !back.is_empty() {
-            v["touched_between"] = json!(back);
+    if let Some(since) = ends.touched_from.as_ref().filter(|_| at == 1) {
+        match r.touched(since, &ends.head) {
+            Ok(names) => touched(&mut v, touched_and_back(&names, &files)),
+            // the list is there all the same; never as if there were none (18992 L1)
+            Err(e) => {
+                let _ = not_read(&w.done, &e);
+                v["touched_unread"] = json!(true);
+            }
         }
     }
     Ok((StatusCode::OK, v))
@@ -330,15 +348,58 @@ fn read(w: &Work, (dir, hooks): (&Path, &Path), of: Of, b: &DiffIn, item: &str) 
 /// no to them, and the list alone would not tell.
 fn touched_and_back(names: &[String], files: &Files) -> Vec<String> {
     let settings = names.iter().filter(|n| loads_as_settings(n));
-    let seen = settings.map(|n| crate::seat_diff::seen(n.as_bytes()).0);
-    seen.filter(|n| !files.all.iter().any(|f| f.name == *n))
+    let names = settings.map(|n| seen(n.as_bytes()).0);
+    names
+        .filter(|n| !files.all.iter().any(|f| f.name == *n))
         .collect()
 }
 
-fn listed(v: &mut Value, files: &Files, at: usize, from: usize) {
-    let count = files.all.len();
+/// As many of `back` as an answer has room for, and how many more there are.
+fn touched(v: &mut Value, back: Vec<String>) {
+    let count = back.len();
+    let (mut named, mut used) = (Vec::new(), 0);
+    for name in back.iter().take(TOUCHED_NAMED) {
+        let name = json!(shown(name));
+        used += name.to_string().len();
+        if used > TOUCHED {
+            break;
+        }
+        named.push(name);
+    }
+    if count > named.len() {
+        v["touched_more"] = json!(count - named.len());
+    }
+    if count > 0 {
+        v["touched_between"] = json!(named);
+    }
+}
+
+/// `name`, its end left out when it is longer than [`NAME`].
+fn shown(name: &str) -> String {
+    match name.char_indices().find(|(i, c)| i + c.len_utf8() > NAME) {
+        Some((at, _)) => format!("{}…", &name[..at]),
+        None => name.to_owned(),
+    }
+}
+
+/// Where each page of `rows` begins: [`ROWS`] bytes a page, one row at least.
+fn pages(rows: &[Value]) -> Vec<usize> {
+    let (mut begins, mut used) = (vec![0], 0);
+    for (i, row) in rows.iter().enumerate() {
+        let more = row.to_string().len() + 1;
+        if used > 0 && used + more > ROWS {
+            begins.push(i);
+            used = 0;
+        }
+        used += more;
+    }
+    begins
+}
+
+/// The page `at` of the list put into `v`; none: it has no such page.
+fn listed(v: &mut Value, files: &Files, at: usize) -> Option<()> {
     let one = |(i, f): (usize, &File)| {
-        let mut row = json!({ "n": i + 1, "name": f.name, "status": f.status() });
+        let mut row = json!({ "n": i + 1, "name": shown(&f.name), "status": f.status() });
         if v["of"] == Of::Tree.word() {
             row["status"] = Value::Null;
         }
@@ -352,14 +413,24 @@ fn listed(v: &mut Value, files: &Files, at: usize, from: usize) {
         }
         row
     };
-    let page = files.all.iter().enumerate().skip(from).take(LISTED);
-    let rows: Vec<Value> = page.map(one).collect();
-    v["files"] = json!(rows);
-    v["count"] = json!(count);
+    let rows: Vec<Value> = files.all.iter().enumerate().map(one).collect();
+    let begins = pages(&rows);
+    let from = *begins.get(at.checked_sub(1)?)?;
+    let to = begins.get(at).copied().unwrap_or(rows.len());
+    v["files"] = json!(rows[from..to]);
+    v["count"] = json!(rows.len());
     v["part"] = json!(at);
-    v["parts"] = json!(count.div_ceil(LISTED).max(1));
-    v["cut"] = json!(files.cut);
+    v["parts"] = json!(begins.len());
     v["says"] = json!(LIST_SAYS);
+    cut(v, files.cut);
+    Some(())
+}
+
+fn cut(v: &mut Value, is: bool) {
+    v["cut"] = json!(is);
+    if is {
+        v["cut_says"] = json!(CUT_SAYS);
+    }
 }
 
 /// The file's part `at` put into `v`; none: it has no such part.
@@ -371,12 +442,12 @@ fn one_file(
 ) -> Option<()> {
     let p = part(&text.text, at, PART)?;
     v["file"] = json!(n);
-    v["name"] = json!(f.name);
+    v["name"] = json!(shown(&f.name));
     v["whole"] = json!(whole);
     v["text"] = json!(p.text);
     v["part"] = json!(at);
     v["parts"] = json!(p.of);
-    v["cut"] = json!(text.cut);
+    cut(v, text.cut);
     if let Some(k) = f.kind() {
         v["kind"] = json!(k);
     }
@@ -393,4 +464,83 @@ fn one_file(
         v["written_out"] = json!(text.written_out);
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dev_flow_read::READ_MAX;
+
+    fn files(names: impl Iterator<Item = String>) -> Files {
+        let one = |name| File {
+            name,
+            old: None,
+            new: None,
+            settings: true,
+            hides: true,
+        };
+        Files {
+            all: names.map(one).collect(),
+            cut: true,
+        }
+    }
+
+    fn head() -> Value {
+        let sha = "a".repeat(40);
+        let id = "dft_0123456789abcdef";
+        json!({ "item": id, "done": id, "of": "all", "base": sha, "head": sha, "list": "a",
+            "data": true, "several_bases": vec![sha.clone(); SEVERAL] })
+    }
+
+    // SDP1 (afb95 69d83763a L3) a page of any names is within what a seat is given at a time, with
+    // the settings touched on the way; the pages have every file once, in its place
+    #[test]
+    fn every_page_of_a_list_fits_and_none_is_left_out() {
+        let name = |n: usize| format!("{n}/{}", "\"梨".repeat(n % 400));
+        let all = files((0..900).map(name));
+        let mut next = 1;
+        for at in 1.. {
+            let mut v = head();
+            touched(&mut v, (0..900).map(name).collect());
+            let Some(()) = listed(&mut v, &all, at) else {
+                break;
+            };
+            let long = v.to_string().len();
+            assert!(long <= READ_MAX, "reason: over_the_size {at} {long}");
+            assert_eq!(v["cut_says"], CUT_SAYS, "reason: cut_not_said");
+            for row in v["files"].as_array().expect("files") {
+                assert_eq!(row["n"], json!(next), "reason: left_out");
+                next += 1;
+            }
+            let named = v["touched_between"].as_array().expect("named").len();
+            assert_eq!(v["touched_more"], json!(900 - named), "reason: more_unsaid");
+        }
+        assert_eq!(next, 901, "reason: not_all_listed");
+        let none = files(std::iter::empty());
+        assert_eq!(listed(&mut head(), &none, 1), Some(()));
+        assert_eq!(listed(&mut head(), &none, 2), None);
+    }
+
+    // SDP2 so is every part of a file, whatever JSON writes twice as long
+    #[test]
+    fn every_part_of_a_file_fits() {
+        let all = files(std::iter::once("\"".repeat(5000)));
+        let text = Text {
+            text: "\"\\\t\r\n".repeat(20_000),
+            cut: true,
+            ..Text::default()
+        };
+        let mut whole = String::new();
+        for at in 1.. {
+            let mut v = head();
+            let got = one_file(&mut v, (1, &all.all[0]), true, (&text, at));
+            if got.is_none() {
+                break;
+            }
+            let long = v.to_string().len();
+            assert!(long <= READ_MAX, "reason: over_the_size {at} {long}");
+            whole.push_str(v["text"].as_str().expect("text"));
+        }
+        assert_eq!(whole, text.text, "reason: not_the_text");
+    }
 }
