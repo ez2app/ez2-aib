@@ -97,8 +97,6 @@ mod errorscmd;
 #[cfg(unix)]
 mod factscmd;
 #[cfg(unix)]
-mod siteinfocmd;
-#[cfg(unix)]
 mod hostneutral;
 #[cfg(unix)]
 mod hostread;
@@ -133,6 +131,8 @@ mod rostercmd;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod signedplan;
+#[cfg(unix)]
+mod siteinfocmd;
 // its first users, the key and the login, come next
 #[cfg(unix)]
 #[allow(dead_code)]

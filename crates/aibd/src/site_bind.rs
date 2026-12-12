@@ -751,6 +751,11 @@ mod tests {
     }
 
     fn kept() -> Kept {
+        kept_at(1)
+    }
+
+    /// The owner's yes to what a seat could do at `rights`.
+    fn kept_at(rights: u32) -> Kept {
         let grant = Grant {
             v: V,
             id: "g_1".into(),
@@ -760,7 +765,7 @@ mod tests {
             domain: "shop.flower.example".into(),
             seat: "seat_a".into(),
             provider: "claude".into(),
-            rights: 1,
+            rights,
         };
         let (ticket, resource, by) = ("t1", "claude shop.flower.example", "page:p1");
         let sig = sign(&owner_ok::binding(
@@ -905,7 +910,7 @@ mod tests {
     #[test]
     fn a_tool_needs_the_grant_and_the_card() {
         let d = tempfile::tempdir().unwrap();
-        let k = kept();
+        let k = kept_at(rights_now());
         let held = crate::site_seat::Held {
             customer: "c-1".into(),
             site: "abcd2345".into(),
@@ -1177,7 +1182,7 @@ mod tests {
 
     #[test]
     fn a_new_fingerprint_only_where_it_helps() {
-        let k = kept();
+        let k = kept_at(rights_now());
         let (g, provider) = (k.grant.clone(), k.grant.provider.clone());
         let lists = |domain: &str| Host::Lists {
             customer: g.customer.clone(),

@@ -549,15 +549,24 @@ mod tests {
         );
         assert!(cells.asked.is_empty(), "reason: info_twice_at_once");
         drop(held);
-        assert_eq!(
-            answer_at("s-abc123", &at, &mut cells).1,
-            0,
-            "reason: info_lock_left"
-        );
+        // a child another test starts holds every open file of this process until it runs its own
+        // program, so a lock let go can look held for a moment
+        let when_free = |at: &Places<'_>, cells: &mut Stand| {
+            let end = Instant::now() + Duration::from_secs(10);
+            loop {
+                let a = answer_at("s-abc123", at, cells);
+                if a != busy {
+                    return a;
+                }
+                assert!(Instant::now() < end, "reason: info_lock_left");
+                std::thread::yield_now();
+            }
+        };
+        assert_eq!(when_free(&at, &mut cells).1, 0, "reason: info_lock_left");
         // the host's words do not read: no plugin is asked for, the rest is
         at.hide = &|_| None;
         let mut cells = good();
-        let v = json_of(&answer_at("s-abc123", &at, &mut cells));
+        let v = json_of(&when_free(&at, &mut cells));
         assert_eq!(v["plugins"], "unread", "reason: info_no_words");
         assert_eq!(v["versions"]["wordpress"], "6.8.3");
         assert!(
