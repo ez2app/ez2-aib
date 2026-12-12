@@ -1598,31 +1598,24 @@ pub async fn merge_back_expect(
             // again while the folder is held (afb95 e7b362852c646b50 L2): the author seat may
             // have begun a turn while this waited for it
             if !into.is_empty() && sessions.in_turn(&into) {
-                return Ok(Some(crate::dev_flow_brings::Refusal {
-                    code: "author_busy",
-                    message: "the seat whose folder it merges into is in a turn; merge back when \
-                              it is done",
-                    more: serde_json::json!({"author": seat_code(&into)}),
-                }));
+                return Ok(Some(crate::dev_flow_folder::busy(&into)));
             }
             let Some(want) = &expect else {
                 return Ok(None);
             };
             let db = crate::dev_flow::opened()?;
-            let of = (want.item.as_str(), want.writer.as_str());
             // 2.4.5 B (r12b B): `base` is the project's folder, asked while it is held
-            if let Some(no) = crate::dev_flow_folder::refusal(&db, &main_db, of, Some(base)) {
-                return Ok(Some(no));
-            }
-            Ok(
-                match crate::dev_flow_brings::check(&db, want, base, &hooks)? {
-                    Ok(brings) => {
-                        *unmarked.borrow_mut() = Some(brings.unmarked_json());
-                        None
-                    }
-                    Err(no) => Some(no),
-                },
-            )
+            let dbs = (&*db, &*main_db);
+            let in_turn = |seat: &str| sessions.in_turn(seat);
+            let to = (base, into.as_str());
+            let got = crate::dev_flow_folder::asks(dbs, want, to, &hooks, &in_turn)?;
+            Ok(match got {
+                Ok(brings) => {
+                    *unmarked.borrow_mut() = Some(brings.unmarked_json());
+                    None
+                }
+                Err(no) => Some(no),
+            })
         };
         let expect = expect.as_ref().map(|w| crate::seat_worktree::Expect {
             done: &w.done,

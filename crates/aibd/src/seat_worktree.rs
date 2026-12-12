@@ -1001,13 +1001,21 @@ pub const COPY_HEAD_UNREADABLE: &str = "repo_unsafe: the copy's .git names no re
 /// repository; the copy only serves the fetch. `(base folder, sha, base branch)`.
 pub(crate) fn take_head(tree: &Path, hooks: &Path) -> Result<(PathBuf, String, String), String> {
     let (base_dir, _) = base_of(tree).ok_or("no base file beside the copy")?;
+    let (sha, base) = take_head_into(&base_dir, tree, hooks)?;
+    Ok((base_dir, sha, base))
+}
+
+/// [`take_head`] into the folder `base_dir`, the one its caller read (and holds, 合回): the base
+/// file is not read again, the seat can write it meanwhile (afb95 449ff0a17 L2). `(sha, base
+/// branch)`.
+fn take_head_into(base_dir: &Path, tree: &Path, hooks: &Path) -> Result<(String, String), String> {
     // 5d33a M1: the author's folder is one a seat writes; no git there unless its settings are plain
-    repo_safe(&base_dir)?;
+    repo_safe(base_dir)?;
     // 5d33a N7 L1: the copy's .git is in the seat's folder; one pointed elsewhere is a settings
     // problem the person fixes (a 壞了 card), not a git failure
     let (branch, sha) = clone_head(tree).ok_or(COPY_HEAD_UNREADABLE)?;
     let have = git(
-        &base_dir,
+        base_dir,
         hooks,
         &["cat-file", "-e", &format!("{sha}^{{commit}}")],
     )
@@ -1021,7 +1029,7 @@ pub(crate) fn take_head(tree: &Path, hooks: &Path) -> Result<(PathBuf, String, S
         let tree_s = tree.to_string_lossy().into_owned();
         let spec = format!("+refs/heads/{branch}:{TAKEN_REF}{wt}");
         git(
-            &base_dir,
+            base_dir,
             hooks,
             &[
                 "-c",
@@ -1034,8 +1042,8 @@ pub(crate) fn take_head(tree: &Path, hooks: &Path) -> Result<(PathBuf, String, S
             ],
         )?;
     }
-    let base = git(&base_dir, hooks, &["rev-parse", "--abbrev-ref", "HEAD"])?;
-    Ok((base_dir, sha, base))
+    let base = git(base_dir, hooks, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    Ok((sha, base))
 }
 
 /// [`TreeState`] of the copy at `tree`.
@@ -1720,7 +1728,7 @@ fn merge_back_at(
     }
     let lock = base_lock(&base_dir)?;
     let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let (base_dir, now, base) = take_head(tree, hooks)?;
+    let (now, base) = take_head_into(&base_dir, tree, hooks)?;
     let sha = match expect {
         None => now,
         Some(e) => match head_expected(&base_dir, hooks, &now, e)? {

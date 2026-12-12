@@ -7,7 +7,8 @@
 use super::*;
 
 /// Where a project's work goes from `at` on. `owner`: the seat whose own folder it is. `left`:
-/// the claims of the tasks the person let go of when it moved there, as JSON (a record only).
+/// the tasks the person let go of when it moved there, as JSON (r12d §1: where a task's first claim
+/// is counted from).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderRow {
     pub id: String,

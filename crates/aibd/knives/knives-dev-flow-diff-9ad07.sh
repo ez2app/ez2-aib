@@ -125,6 +125,15 @@ kh '        Some(false) => Err(Not::Another),' '        Some(false) => Ok(()),' 
 kq 'refusal(&db, cx.store, (&b.item, &writer), None) {' \
    'refusal(&db, cx.store, (&b.item, &writer), None).filter(|_| false) {' \
    merge_back_into_another_folder_is_refused
+# RDK21b (afb95 449ff0a17 L3) nor is it asked while the folder is held
+kh '        Err(not) => return Ok(Err(said(not))),' '        Err(_) => None,' \
+   the_folder_and_its_seat_are_asked_while_it_is_held dev_flow_api::tests::folder::
+# RDK21c (L1) the seat the base file names is asked, not the folder's own
+kh '        if owner != author {' '        if owner != author && author.is_empty() {' \
+   the_folder_and_its_seat_are_asked_while_it_is_held dev_flow_api::tests::folder::
+# RDK21d whose folder it is is not asked whether it is in a turn
+kh '        if in_turn(&owner) {' '        if in_turn(&owner) && owner.is_empty() {' \
+   the_folder_and_its_seat_are_asked_while_it_is_held dev_flow_api::tests::folder::
 # RDK22 a fetch does not ask whose folder it is
 kf '    held(&b.item, &base)?;' '    let _ = held;' \
    nothing_comes_from_another_folder_than_the_projects

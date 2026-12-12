@@ -284,6 +284,11 @@ fn the_work_is_read_in_the_projects_folder() {
     folder::kept_at(&w.h, &w.item, other.path(), "seat_aaaaa1111");
     let got = code(&w.ask(B, json!({}))).1;
     assert_eq!(got, "ref_moved", "reason: read_by_the_base_file");
+    // the writer's copy is known to be off another: not 「hand in again」
+    folder::opened_off(&w.h, A);
+    folder::kept_at(&w.h, &w.item, other.path(), "seat_ddddd4444");
+    let got = code(&w.ask(B, json!({}))).1;
+    assert_eq!(got, "another_folder", "reason: told_to_hand_in_again");
 }
 
 // RDF5 git is not run where a setting could name a program; nothing is said of where it is
@@ -291,7 +296,7 @@ fn the_work_is_read_in_the_projects_folder() {
 fn a_repository_with_other_settings_is_not_read() {
     let w = work();
     w.f.g(&["config", "diff.external", "touch ran"]);
-    let r = w.ask(B, json!({})).err().expect("reason: read");
+    let r = w.ask(B, json!({})).expect_err("reason: read");
     assert_eq!(r.code, "repo_unsafe");
     let dir = w.f.dir.to_string_lossy().into_owned();
     assert!(!r.message.contains(&dir), "reason: path_said");

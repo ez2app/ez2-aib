@@ -8,7 +8,7 @@
 //!
 //! No path is in an answer or a log line of this file.
 
-use crate::dev_flow_brings::Refusal;
+use crate::dev_flow_brings::{Brings, Refusal, Reviewed};
 use aib_store::flow::FlowDb;
 use aib_store::Store;
 use serde_json::{json, Value};
@@ -65,7 +65,8 @@ fn came_off(opened_by: &Value, seats: &[String]) -> Result<String, Not> {
     }
 }
 
-/// [`came_off`] of `seat`, from the first `seat.opened` aibd wrote of it.
+/// [`came_off`] of `seat`, from the first `seat.opened` aibd wrote of it: its open's own (one seat
+/// has one; were another written later, the copy is still the first's).
 fn source(store: &Store, seat: &str) -> Result<String, Not> {
     let unread = |e: aib_store::StoreError| {
         tracing::warn!(error = %e, seat = %seat, "dev-flow: how a seat was opened not read");
@@ -80,21 +81,22 @@ fn source(store: &Store, seat: &str) -> Result<String, Not> {
 }
 
 /// Whether the copy of `seat`, whose base is `base` (none: read beside its copy now), came off
-/// the folder kept for the project of `item`. With none kept it is as before.
+/// the folder kept for the project of `item`: the seat whose folder that is. With none kept it is
+/// as before, and none is said.
 pub fn held(
     db: &FlowDb,
     store: &Store,
     item: &str,
     seat: &str,
     base: Option<&Path>,
-) -> Result<(), Not> {
+) -> Result<Option<String>, Not> {
     let unread = |e: aib_store::StoreError| {
         tracing::warn!(error = %e, item = %item, "dev-flow: a project's folder not read");
         Not::Unread
     };
     let of = db.item(item).map_err(unread)?.ok_or(Not::Unread)?;
     let Some(kept) = db.project_folder(&of.project).map_err(unread)? else {
-        return Ok(());
+        return Ok(None);
     };
     if source(store, seat)? != kept.owner {
         return Err(Not::Another);
@@ -105,7 +107,7 @@ pub fn held(
     };
     let base = base.map(Path::to_path_buf).or_else(read);
     match same_folder(&base.ok_or(Not::Unread)?, Path::new(&kept.folder)) {
-        Some(true) => Ok(()),
+        Some(true) => Ok(Some(kept.owner)),
         Some(false) => Err(Not::Another),
         None => Err(Not::Unread),
     }
@@ -118,12 +120,50 @@ pub fn refusal(
     (item, writer): (&str, &str),
     base: Option<&Path>,
 ) -> Option<Refusal> {
-    let not = held(db, store, item, writer, base).err()?;
-    Some(Refusal {
+    held(db, store, item, writer, base).err().map(said)
+}
+
+fn said(not: Not) -> Refusal {
+    Refusal {
         code: not.word(),
         message: not.says(),
         more: json!({}),
-    })
+    }
+}
+
+/// What 合回 asks of the flow while it holds the folder `base`, before git reads the commits and
+/// again before it merges: `base` is the project's folder, the seat whose folder aibd says that is
+/// is not in a turn (`author`, the base file's word for it, has to be that seat: afb95 449ff0a17
+/// L1), and [`crate::dev_flow_brings::check`].
+pub fn asks(
+    (db, store): (&FlowDb, &Store),
+    want: &Reviewed,
+    (base, author): (&Path, &str),
+    hooks: &Path,
+    in_turn: &dyn Fn(&str) -> bool,
+) -> Result<Result<Brings, Refusal>, String> {
+    let owner = match held(db, store, &want.item, &want.writer, Some(base)) {
+        Ok(owner) => owner,
+        Err(not) => return Ok(Err(said(not))),
+    };
+    if let Some(owner) = owner {
+        if owner != author {
+            return Ok(Err(said(Not::Another)));
+        }
+        if in_turn(&owner) {
+            return Ok(Err(busy(&owner)));
+        }
+    }
+    crate::dev_flow_brings::check(db, want, base, hooks)
+}
+
+/// The seat whose folder 合回 merges into is in a turn.
+pub fn busy(owner: &str) -> Refusal {
+    Refusal {
+        code: "author_busy",
+        message: "the seat whose folder it merges into is in a turn; merge back when it is done",
+        more: json!({ "author": crate::seats::seat_code(owner) }),
+    }
 }
 
 #[cfg(test)]

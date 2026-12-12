@@ -202,7 +202,8 @@ fn bring_now(
     let brings = brings.ok_or(No::Unread)?;
     let db = crate::dev_flow::opened().map_err(|_| No::Unread)?;
     let held = |item: &str, base: &Path| {
-        crate::dev_flow_folder::held(&db, main_db, item, seat, Some(base)).map_err(|e| match e {
+        let got = crate::dev_flow_folder::held(&db, main_db, item, seat, Some(base));
+        got.map(drop).map_err(|e| match e {
             crate::dev_flow_folder::Not::Another => No::AnotherFolder,
             crate::dev_flow_folder::Not::Unread => No::Unread,
         })

@@ -261,7 +261,16 @@ pub(crate) fn diff_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         let msg = "the folder the writer's copy came off was not read";
         no("no_author_folder", msg)
     })?;
-    read(&work, (&dir, &hooks), of, &b, &item.id)
+    let got = read(&work, (&dir, &hooks), of, &b, &item.id);
+    // the writer's copy came off another folder: handing in again would not bring it here
+    let moved = matches!(&got, Err(r) if r.code == "ref_moved");
+    let off = || crate::dev_flow_folder::held(&db, cx.store, &item.id, &writer, None);
+    if moved && off() == Err(crate::dev_flow_folder::Not::Another) {
+        let msg = "the writer's copy came off another folder than the project's: another seat \
+                   takes the task again";
+        return Err(no("another_folder", msg));
+    }
+    got
 }
 
 fn read(w: &Work, (dir, hooks): (&Path, &Path), of: Of, b: &DiffIn, item: &str) -> Said {
