@@ -126,6 +126,7 @@ pub mod site_bind;
 pub mod site_bind_args;
 pub mod site_bind_page;
 pub mod site_bind_watch;
+pub mod site_card_read;
 pub mod site_login;
 pub mod site_push;
 pub mod site_seat;

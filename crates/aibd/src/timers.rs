@@ -515,6 +515,15 @@ pub static SITE_LOGIN_STEP: Timer = Timer::operation(
     "only while one login link is being made through the owner card's gate: wait one gate turn (1.1 s) between its calls and re-ask the operation's status until it ends, stop at 60 s (SPEC-site-login-card r7, afb95 C6)",
 );
 
+/// DESIGN-site-seat-read-by-card r3 §10.4: a seat's status / logs / cache flush on its customer's
+/// card waits for the card's one-a-second turn (shared with the page and pushes).
+pub static SITE_SEAT_READ_TURN: Timer = Timer::operation(
+    "site_seat.read_turn",
+    ms(1100),
+    secs(15),
+    "only while a 管理網站 seat's read on its customer's card was refused for the card's 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 5 times for the card's offers and 5 for the read, stop at 15 s (DESIGN-site-seat-read-by-card r3 §10.4)",
+);
+
 /// 乙 (IFACE-site-push-host-aibd-001c4-1208): a stage push's gate calls (put, plan, apply, then
 /// the operation's status) one gate turn apart, until the operation ends.
 pub static SITE_PUSH_STEP: Timer = Timer::operation(
@@ -617,6 +626,7 @@ pub static ALL: &[&Timer] = &[
     &SITE_SEAT_OWNER,
     &SITE_APPLY_TURN_WAIT,
     &SITE_LOGIN_STEP,
+    &SITE_SEAT_READ_TURN,
     &SITE_PUSH_STEP,
     &SITE_BIND_WATCH,
     &TEST_HOST_WAIT,

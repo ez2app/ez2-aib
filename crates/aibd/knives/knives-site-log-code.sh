@@ -3,6 +3,9 @@
 # LC1-LC12 (LC1, LC2, LC3, LC11 anchored again on entry_match, 18992 12-11; same breaks): a site seat's reading goes to the customer entry with the entry's own code for the seat's
 # one site, matched by domain and never guessed; the AI sees its seat's code; a log that is empty or
 # was not read never looks like "no errors". Broken, its test turns red. Run from the repo root.
+# LC6-LC9 and LC12 retired with seat_read (18992 12-11, DESIGN-site-seat-read-by-card r4/r5: a seat reads on its card,
+# no entry code; the entry code is now the backup's only): what they kept is kept by RB knives in
+# knives-site-read-by-card-18992.sh.
 set -eo pipefail
 set -eu
 umask 022
@@ -28,22 +31,6 @@ k '    if ran.rc != Some(0) {' \
 k "        Value::String(s) => Some(s.split(',').collect())," \
   "        Value::String(s) => Some(s.split(',').take(1).collect())," \
   the_entrys_code_is_the_one_site_at_the_seats_domain
-# LC6 the entry is asked with the seat's code
-k '    let there = ask.at(&code);' \
-  '    let there = ask.at(if code.is_empty() { &code } else { &held.site });' \
-  a_seats_reading_uses_the_entrys_code_and_shows_its_own
-# LC7 the AI is shown the entry's code
-k '    v["site"] = json!(held.site);' \
-  '    v["site"] = json!(there.site());' \
-  a_seats_reading_uses_the_entrys_code_and_shows_its_own
-# LC8 an empty log says nothing about itself
-k '    if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty {' \
-  '    if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty && false {' \
-  a_seats_reading_uses_the_entrys_code_and_shows_its_own
-# LC9 a log that was not read is called empty
-k '    if matches!(ask, Ask::Logs { .. }) && v["done"] == true && empty {' \
-  '    if matches!(ask, Ask::Logs { .. }) && v["done"].is_boolean() && empty {' \
-  a_seats_reading_uses_the_entrys_code_and_shows_its_own
 # LC10 the push's time does not reach the AI
 k '                "pushed_at",' \
   '                "pushed_at_",' \
@@ -52,8 +39,4 @@ k '                "pushed_at",' \
 k '        return Err(Miss::Read(MAP_OTHER));' \
   '        let _ = MAP_OTHER;' \
   the_entrys_code_is_the_one_site_at_the_seats_domain
-# LC12 a log line's path gives the AI the entry's code
-k '    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).collect();' \
-  '    let hide: Vec<&str> = hide.iter().copied().chain([code.as_str()]).take(0).collect();' \
-  a_seats_reading_uses_the_entrys_code_and_shows_its_own
 echo "knives-site-log-code: all bite"

@@ -1658,10 +1658,10 @@ struct IdRaw {
     id: String,
 }
 
-/// Run one prepared ssh and read at most [`MAX_ANSWER`] and one byte more (so [`too_long`] can
-/// tell), stopped at [`RUN_SECS`]: what it
+/// Run one prepared ssh and read at most `cap` ([`MAX_ANSWER`] for a gate's own words) and one
+/// byte more (so [`too_long`] can tell), stopped at [`RUN_SECS`]: what it
 /// printed and its exit code (`None` = not started, or stopped at the limit).
-fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
+fn say(ssh: &Path, args: &[String], cap: u64) -> Option<(Vec<u8>, Option<i32>)> {
     let mut c = Command::new(ssh);
     crate::hosts::child_env(&mut c);
     let mut child = c
@@ -1678,8 +1678,8 @@ fn say(ssh: &Path, args: &[String]) -> Option<(Vec<u8>, Option<i32>)> {
         .name("aibd-ez2-host".into())
         .spawn(move || {
             let mut bytes = Vec::new();
-            let _ = out.take(MAX_ANSWER + 1).read_to_end(&mut bytes);
-            if bytes.len() as u64 > MAX_ANSWER {
+            let _ = out.take(cap + 1).read_to_end(&mut bytes);
+            if bytes.len() as u64 > cap {
                 seen.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             bytes
@@ -1782,8 +1782,62 @@ pub(crate) fn gate_read(
     if !take_turn(&row.id, std::time::Instant::now()) {
         return Err("ez2_too_fast");
     }
-    let (out, rc) = say(&ssh, &args).ok_or("ez2_timeout")?;
+    let (out, rc) = say(&ssh, &args, MAX_ANSWER).ok_or("ez2_timeout")?;
     answer_of(&out, rc)
+}
+
+/// The most a card entry's status or cache flush answer may be: one JSON line (DESIGN-site-seat-
+/// read-by-card r5 §12.5; the receipt measures it against the host's real views).
+pub(crate) const ENTRY_SMALL_MAX: u64 = 16 * 1024;
+/// The most a log answer's first line (`log ok lines=N cut=… times=…`) may be.
+pub(crate) const ENTRY_HEAD_MAX: u64 = 128;
+
+/// The most [`entry_read`] reads for `ask`: a log's `lines` lines each at most the host's own
+/// [`aib_cloud::svc::LOG_LINE_MAX`] and its `\n`, after its first line; else [`ENTRY_SMALL_MAX`].
+pub(crate) fn entry_cap(ask: &aib_cloud::entryline::EntryAsk) -> u64 {
+    use aib_cloud::entryline::EntryAsk;
+    match ask {
+        EntryAsk::Logs { lines, .. } => {
+            u64::from(*lines) * (aib_cloud::svc::LOG_LINE_MAX as u64 + 1) + ENTRY_HEAD_MAX
+        }
+        EntryAsk::Status | EntryAsk::CacheFlush => ENTRY_SMALL_MAX,
+    }
+}
+
+/// What [`entry_read`] gives back: the raw answer and its exit code, or why nothing was said.
+pub(crate) type EntrySaid = Result<(Vec<u8>, Option<i32>), &'static str>;
+
+/// One `entry site <code> …` line on the card's gate (DESIGN-site-seat-read-by-card r4 §11.2, r5
+/// §12.1): the same card, certificate, known host and one-a-second turn as [`gate_read`], but its
+/// answer is not [`clean`]ed (that drops a log's `=`, a JSON's quotes, a PHP error's capitals):
+/// the raw bytes, at most [`entry_cap`] and one more, and the exit code, for
+/// `site_card_read::read` to read strictly. The line is only ever [`aib_cloud::entryline::line`]'s,
+/// from types, never a text from the AI or the page.
+pub(crate) fn entry_read(
+    data: &Path,
+    row: &Row,
+    endpoint: &Endpoint,
+    site8: &aib_cloud::entryline::Code8,
+    ask: &aib_cloud::entryline::EntryAsk,
+) -> EntrySaid {
+    let line = aib_cloud::entryline::line(site8, ask).ok_or("invalid_request")?;
+    let (ssh, _) = crate::test_host_web::programs()?;
+    let trusted = data.join(crate::trusted_hosts::DIR);
+    let known = trusted.join(KNOWN);
+    std::fs::write(&known, format!("ez2host {}\n", endpoint.hostkey)).map_err(|_| "store")?;
+    let args = ssh_args(
+        endpoint,
+        &known,
+        &trusted.join(KEY),
+        &cert_file(data, &row.id),
+        &line,
+    )?;
+    // one call a second per card, shared with gate_read (the page, a push and a seat alike)
+    let at = std::time::Instant::now();
+    if !take_turn(&row.id, at) {
+        return Err("ez2_too_fast");
+    }
+    say(&ssh, &args, entry_cap(ask)).ok_or("ez2_timeout")
 }
 
 /// [`gate_read`] for a command that takes bytes on stdin (the gate's `site-push-put <code> <sha256>
@@ -1925,7 +1979,7 @@ pub async fn run(st: AppState, body: Value) -> Response {
                 // itself answered for (ebab8 23:27:55 / 3e53b: never a name only the page sent)
                 let web = look_for(look_at, &lines).map(|d| {
                     let (curl, null_device) = crate::platform::system_curl();
-                    say(&curl, &web_args(&d, null_device))
+                    say(&curl, &web_args(&d, null_device), MAX_ANSWER)
                         .map_or_else(web_stopped, |(o, rc)| web_of(&o, rc))
                 });
                 Ok((lines, web, row.customer))
@@ -2363,7 +2417,7 @@ mod tests {
             "status",
         )
         .unwrap();
-        let (out, rc) = say(&ssh, &args).expect("reason: ssh_stopped_at_limit");
+        let (out, rc) = say(&ssh, &args, MAX_ANSWER).expect("reason: ssh_stopped_at_limit");
         assert_eq!(
             (clean(&out), rc),
             (vec![], Some(255)),
@@ -3516,7 +3570,8 @@ mod tests {
             "trap '' PIPE; /usr/bin/head -c 1048576 /dev/zero; exec /bin/sleep 30".to_string(),
         ];
         let t0 = std::time::Instant::now();
-        let (out, _) = say(Path::new("/bin/sh"), &args).expect("reason: stopped_not_timed_out");
+        let (out, _) =
+            say(Path::new("/bin/sh"), &args, MAX_ANSWER).expect("reason: stopped_not_timed_out");
         assert!(
             t0.elapsed() < std::time::Duration::from_secs(10),
             "reason: stopped_once_full {:?}",
@@ -3528,7 +3583,7 @@ mod tests {
             "-c".to_string(),
             "printf 'site a.example running\\n'".to_string(),
         ];
-        let (out, rc) = say(Path::new("/bin/sh"), &args).expect("reason: sh_ran");
+        let (out, rc) = say(Path::new("/bin/sh"), &args, MAX_ANSWER).expect("reason: sh_ran");
         assert_eq!(
             (clean(&out), rc),
             (vec!["site a.example running".to_string()], Some(0)),
