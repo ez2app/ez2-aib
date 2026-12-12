@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SL1–SL26 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
+# SL1–SL27 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
 # half of the login card. The token is 43 of 62 letters from bytes below 248 and the host gets the hash
 # of its text; a login is WordPress's shape; the window says the fixed words first; a body never carries
 # a hash; the last ten logins hold nothing else; the signed bytes are the host's v3 text and the key
@@ -61,5 +61,7 @@ kl crates/aibd/src/seats.rs '    crate::site_login::RECENT_FILE,' '    "site-log
 kl crates/aibd/src/site_login.rs '    if pending {' '    if false && pending {' site_login::tests::a_pending_ticket_leaves_the_token_kept
 # SL25 (afb95 Q2, the other way) the key refuses the login plan it should sign (red on login_signing_refused)
 kl crates/aibd/src/owner_ok.rs '        || (operation == crate::site_login::OP && crate::site_login::signs_login(msg))' '        || (operation == crate::site_op_web::OP && crate::site_login::signs_login(msg))' site_login::tests::the_gate_s_answer_is_read_strictly_and_signed_as_the_host_signs_it
-# SL26 (afb95 SL24 L1) the second send does not hand in the ticket's own state (red on login_token_dropped_pending)
+# SL26 (afb95 SL24 L1) the second send does not hand in the ticket's own state (red on login_pending_not_handed_in)
 kl crates/aibd/src/site_login.rs '        pending(ticket, by),' '        false && pending(ticket, by),' site_login::tests::the_link_comes_after_the_signature_and_the_end_only
+# SL27 (aeb5c SL24 M1) a ticket still waiting is told the link was given (red on login_pending_wrong_answer)
+kl crates/aibd/src/site_login.rs '        Err(NotTaken::Pending) => return crate::repos::not_approved(),' '        Err(NotTaken::Pending) => return web::refuse("login_given"),' site_login::tests::the_link_comes_after_the_signature_and_the_end_only

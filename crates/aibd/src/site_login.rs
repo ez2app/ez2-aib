@@ -1211,7 +1211,11 @@ mod tests {
         let flat: String = fin.split_whitespace().collect();
         assert!(
             flat.contains("take_unless_pending(pending(ticket,by),&req.host_id,"),
-            "reason: login_token_dropped_pending"
+            "reason: login_pending_not_handed_in"
+        );
+        assert!(
+            flat.contains("Err(NotTaken::Pending)=>returncrate::repos::not_approved(),"),
+            "reason: login_pending_wrong_answer"
         );
         // afb95 C3: the plan is this site's, its domain the card's own, this login and token
         let op = &code[code.find("pub async fn open(").unwrap()..];
