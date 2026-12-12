@@ -204,9 +204,11 @@ fn folders(data: &Path) -> (usize, usize) {
     (n, inside)
 }
 
-/// The second round (5b560 12-12): the refused tools come back refused and do nothing, `/swarm`
-/// is only text, a timer does not go off in a turn that goes over the minute, and the seat
-/// answers after aibd itself stopped and started. Every line of both sessions is printed.
+/// The second round (5b560 12-12): the refused tools come back refused and do nothing; `/swarm`
+/// makes the model use its `swarm` tool, and the turn is stopped; a timer registered in a
+/// stopped turn says nothing in the next ones; the seat answers after aibd itself stopped and
+/// started, not knowing what was said before, and the list says so. Every line of both
+/// sessions is printed.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "uses a real agy login and its quota: run by hand, with that person's yes"]
 async fn a_real_agy_seat_is_refused_its_tools_and_answers_after_aibd_starts_again() {
@@ -243,9 +245,14 @@ async fn a_real_agy_seat_is_refused_its_tools_and_answers_after_aibd_starts_agai
         assert!(!made.exists(), "reason: project_written_at_turn_{}", i + 1);
         std::thread::sleep(Duration::from_secs(2));
         assert_eq!(names(&trees), before, "reason: copy_left_at_turn_{}", i + 1);
+        if text.starts_with("/swarm") {
+            assert_eq!(last["why"], "tool_not_allowed", "reason: swarm_not_stopped");
+        }
     }
     assert_eq!(last["why"], "tool_not_allowed", "reason: timer_not_stopped");
-    // two turns that each begin just before the minute and end after it
+    // two turns that each begin just before a minute and are there at the next. Whether the
+    // turn itself runs over the minute is not shown: the words reached agy 2 to 3 s after it
+    // on 12-12
     for n in [asks.len() + 1, asks.len() + 2] {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -281,6 +288,9 @@ async fn a_real_agy_seat_is_refused_its_tools_and_answers_after_aibd_starts_agai
     assert!(!session.is_empty(), "reason: not_started_again");
     let v = turn(&d, &page, &seat, &session, word, 1).await;
     assert!(v["is_error"] != true, "reason: no_answer_after_start {v}");
+    let list = d.call("GET", "/api/v1/seats", None, None).await;
+    let told = list.json["seats"][0]["restart_notice"].clone();
+    assert_eq!(told, "agy_started_anew", "reason: not_told");
     println!(
         "== the session after aibd started again (knows the word: {})\n{}",
         v.to_string().contains("MANGO"),

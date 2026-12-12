@@ -1622,7 +1622,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 掛在單席送出框正上方 → r9-1(MOCK-decide-tab / MOCK-cmdbar,Andy 12-09):待審條收進按鈕列的「待審訊息 (n)」分頁(原「讀信」那顆的位置),框上方只留回信的那一行
   // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
   // r10(DECISION-onerow ①):併成一行 ——「📸 截圖 | 待決 | 訊息 | 指令」
-  ok(ws.includes('      <div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
+  ok(ws.includes('      ${seatAnew(s)}<div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
   ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
@@ -2998,7 +2998,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const NET_W_WORK = (c) => c.NET_WORDS.enforced;
   { // 3e53b 05:5x:capabilities.net 每格 enforced / hint / off;頁面照欄位畫,沒給就照舊(🚧)
     const nx = vm.createContext({ esc: (x) => String(x), AP_HOST_NAME: '管理主機', S: { version: { capabilities: { net: { claude: { safe: 'off', work: 'enforced', dgrs: 'hint' } } } } } });
-    vm.runInContext((ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const NET_WORDS = [^\n]*\n  const NET_CELL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AGY_WEB = [^\n]*\n/) || [''])[0] + fnSrc('apNet') + fnSrc('apNetWords') + fnSrc('apNetWords0') + fnSrc('apCmp') + '\nthis.apCmp = apCmp; this.apNet = apNet; this.apNetWords = apNetWords; this.NET_WORDS = NET_WORDS; this.AGY_WEB = AGY_WEB;', nx);
+    vm.runInContext((ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const NET_WORDS = [^\n]*\n  const NET_CELL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AGY_WEB = [^\n]*\n/) || [''])[0] + (ws.match(/  const AGY_ANEW = [^\n]*\n  function agyAnewW\(\)[^\n]*\n/) || [''])[0] + fnSrc('apNet') + fnSrc('apNetWords') + fnSrc('apNetWords0') + fnSrc('apCmp') + '\nthis.apCmp = apCmp; this.apNet = apNet; this.apNetWords = apNetWords; this.NET_WORDS = NET_WORDS; this.AGY_WEB = AGY_WEB + \';\' + agyAnewW();', nx);
     const pv = { id: 'claude', key: 'claude' }, c1 = nx.apCmp({ mode: 'dgrs' }, { work: true, dgrs: true, net: pv });
     ok(c1.includes('<span>自己連外網⁶</span><i class="n" title="不能上網">—</i><i class="y" title="能上網;沙盒夥伴連不到這台電腦上的本機服務">✓<small>擋本機</small></i>') && c1.includes('<i class="w s" title="能上網;網路規則只是提示,擋不住;連得到這台電腦上的本機服務與內網">✓<small>⚠️只是提示</small></i>'), 'reason: s1g_net_cells_follow_aibd');
     ok(nx.apNet(pv, 'host') === '' && nx.apNet({ id: 'grok', key: 'grok' }, 'safe') === '' && nx.apCmp({ mode: 'safe' }, { work: true }).includes('<i class="y s">✓<small>🚧⁷</small></i>'), 'reason: s1g_net_missing_keeps_wip');
@@ -5778,7 +5778,13 @@ lateChecks.push((async () => {
     // 001c4 12-12:agy 席跑固定的一份;GET /seats 的 provider_newer 有值才寫「有新版」,只收三段數字,別家不寫
     const l = body.split('\n').find((x) => x.includes('const nv = ')) || '', nb = { esc: (x) => String(x) }; vm.createContext(nb); vm.runInContext('this.f = (s) => {' + l + '\nreturn nv; };', nb);
     ok(nb.f({ provider: 'agy', provider_newer: '1.5.31' }).includes('>有新版 1.5.31,AIB 量過後可升級</span>') && [{ provider: 'agy' }, { provider: 'agy', provider_newer: null }, { provider: 'agy', provider_newer: '1.5.31<b>' }, { provider: 'grok', provider_newer: '1.5.31' }].every((s) => nb.f(s) === ''), 'reason: provider_newer_note');
-    ok(body.includes('${repoTag(s)}${nv}'), 'reason: provider_newer_not_shown'); }
+    ok(body.includes('${repoTag(s)}${nv}'), 'reason: provider_newer_not_shown');
+    // 001c4 12-12(5b560;afb95、aeb5c L1):Antigravity 席重開後不記得先前的對話。說不說看 aibd 的 restart_notice(固定字詞),字在輸入列上面;四語都有,別的值不畫
+    const an = ws.match(/  const AGY_ANEW = [^\n]*\n  function agyAnewW\(\)[^\n]*\n(?:  \/\/[^\n]*\n)*  function seatAnew\(s\)[^\n]*\n/), ab = { esc: (x) => String(x), lang: 'zh-TW' }; vm.createContext(ab);
+    vm.runInContext('const askLang = () => lang;' + (an || [''])[0] + '\nthis.f = seatAnew; this.W = AGY_ANEW;', ab);
+    ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { ab.lang = l; return ab.W[l] && ab.f({ restart_notice: 'agy_started_anew' }) === '<div class="sanew" role="note">' + ab.W[l] + '</div>'; }), 'reason: restart_notice_not_drawn');
+    ok([null, undefined, '', true, 'x', '<b>'].every((v) => ab.f({ provider: 'agy', restart_notice: v }) === '') && ab.f(null) === '', 'reason: restart_notice_drawn_unasked');
+    ok(body.includes('${seatAnew(s)}<div class="rowb">'), 'reason: restart_notice_not_in_the_seat'); }
 }
 
 // Andy 11-29 05:39「只改這個 左欄2個字」+ 05:41「這裡依照你的建議改成 模組」:左欄抬頭 = 功能(四語沿用原 func 譯字);欄裡那一塊抬頭 func = 模組;其他字不動
