@@ -3339,6 +3339,9 @@ pub struct TicketExtra {
     pub wait: Option<WaitRow>,
     /// What a review ticket reviews (2.2: the cell the task is in says).
     pub review: ReviewOf,
+    /// 2.4.5 §2b (afb95 M1): the claim or done the reviewer read. Not the latest one in the
+    /// ticket's transaction: [`FlowRefused::TicketChanged`], nothing written.
+    pub about: Option<String>,
 }
 
 /// What a review ticket reviews (FLOW 2.2 §2): a done by another seat (審成果, the default),
@@ -3464,6 +3467,8 @@ pub enum FlowRefused {
     ReviewerIsWriter,
     /// A verdict whose done ticket is no longer the latest.
     DoneChanged,
+    /// A review that names a ticket (2.4.5 §2b) another has been filed after: the latest now.
+    TicketChanged(String),
     /// The project's `tree_rev` moved on since the caller read it (`revision_mismatch`): the
     /// tree_rev now.
     TreeStale(i64),
@@ -5604,6 +5609,21 @@ fn latest_done_in(c: &Connection, item: &str) -> rusqlite::Result<Option<TicketR
     .optional()
 }
 
+/// The id of the ticket a review filed now is about: the latest claim (審做法), else the latest
+/// done.
+fn reviewed_in(c: &Connection, item: &str, of: ReviewOf) -> rusqlite::Result<Option<String>> {
+    let kind = match of {
+        ReviewOf::Plan => TicketKind::Claim,
+        ReviewOf::Done | ReviewOf::SelfCheck => TicketKind::Done,
+    };
+    c.query_row(
+        "SELECT id FROM tickets WHERE item = ?1 AND kind = ?2 ORDER BY rowid DESC LIMIT 1",
+        params![item, kind.as_str()],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 /// An after-merge mark's kinds ([`V_CLEAN_DUE`]).
 pub const MARK_MERGED: &str = "merged";
 pub const MARK_LISTED: &str = "listed";
@@ -7276,6 +7296,12 @@ impl FlowDb {
             }
             if let Some(r) = may_file_in(&tx, &item.id, t.kind, &filer, extra.review)? {
                 return refused(tx, &key, keep, r);
+            }
+            if let (TicketKind::Review, Some(about)) = (t.kind, &extra.about) {
+                let now = reviewed_in(&tx, &item.id, extra.review)?.unwrap_or_default();
+                if now != *about {
+                    return refused(tx, &key, keep, FlowRefused::TicketChanged(now));
+                }
             }
             let who = filer.who().to_owned();
             let row = TicketRow {
@@ -12072,6 +12098,7 @@ mod tests {
             | FlowRefused::NoDoneTicket
             | FlowRefused::ReviewerIsWriter
             | FlowRefused::DoneChanged
+            | FlowRefused::TicketChanged(_)
             | FlowRefused::TreeStale(_)
             | FlowRefused::Cycle
             | FlowRefused::AlreadySkipped
@@ -13097,6 +13124,7 @@ mod tests {
                 gate: None,
             }),
             review: ReviewOf::Done,
+            about: None,
             wait: None,
         };
         let w = db
@@ -13129,6 +13157,7 @@ mod tests {
                 gate: None,
             }),
             review: ReviewOf::Done,
+            about: None,
             wait: None,
         };
         let w = db

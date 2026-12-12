@@ -749,6 +749,11 @@ pub(crate) fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
             "content_changed",
             "a done ticket was filed after the window was asked; press again",
         ),
+        FlowRefused::TicketChanged(_) => (
+            StatusCode::CONFLICT,
+            "ticket_changed",
+            "a newer ticket was filed after the one this review names; read that one first",
+        ),
         FlowRefused::TreeStale(_) => (
             StatusCode::CONFLICT,
             "revision_mismatch",
@@ -918,6 +923,9 @@ pub(crate) fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
     if let FlowRefused::Stale(rev) | FlowRefused::TreeStale(rev) = r {
         v["expected_revision"] = json!(rev);
     }
+    if let FlowRefused::TicketChanged(latest) = r {
+        v["latest"] = json!(latest);
+    }
     if let FlowRefused::LineMissing(n) = r {
         v["line"] = json!(n);
     }
@@ -949,6 +957,8 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::NotAssigned => KeptUnderKey::No,
         FlowRefused::NoDoneTicket => KeptUnderKey::No,
         FlowRefused::DoneChanged => KeptUnderKey::No,
+        // the review names that ticket for good
+        FlowRefused::TicketChanged(_) => KeptUnderKey::Yes,
         FlowRefused::TreeStale(_) => KeptUnderKey::Yes,
         FlowRefused::Cycle => KeptUnderKey::Yes,
         FlowRefused::AlreadySkipped => KeptUnderKey::Yes,
@@ -1401,6 +1411,10 @@ struct TicketBody {
     /// A claim's disk space its task needs, in GB (甲段其餘 §C); a claim only.
     #[serde(default)]
     need_gb: Option<f64>,
+    /// The claim or done a review reviews, as its reviewer read it (2.4.5 §2b); a review only,
+    /// and there always.
+    #[serde(default)]
+    about: Option<String>,
     idem_key: String,
 }
 
@@ -1453,7 +1467,7 @@ struct AcceptBody {
 
 const ADD_TAKES: &str = "type, project, parent, name, how_to_test, est_min, idem_key";
 const EDIT_TAKES: &str = "type, item, rev, name, how_to_test, est_min, tests, idem_key";
-const FILE_TAKES: &str = "type, item, kind, body, need_gb, idem_key";
+const FILE_TAKES: &str = "type, item, kind, body, need_gb, about, idem_key";
 const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
 const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, cell, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
@@ -1938,6 +1952,19 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         (Some(gb), TicketKind::Claim) => Some(need_of_gb(gb)?),
         (Some(_), _) => return Err(bad("need_gb", "need_gb goes on a claim ticket only")),
     };
+    // 2.4.5 §2b (afb95 M1): a review says which ticket its reviewer read, whoever files it
+    match (&b.about, kind) {
+        (Some(a), TicketKind::Review) if id_ok(a) => {}
+        (Some(_), TicketKind::Review) => return Err(bad("invalid_request", "about is an id")),
+        (None, TicketKind::Review) => {
+            return Err(bad(
+                "about_missing",
+                "a review names the ticket it read (about: the claim's or the done's id)",
+            ))
+        }
+        (Some(_), _) => return Err(bad("unknown_field", "about goes on a review ticket only")),
+        (None, _) => {}
+    }
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     // answered before: that answer, and nothing is checked or moved again
     if let Some((sha, first)) = db.request(who, &key.req_key).map_err(read_failed)? {
@@ -1960,6 +1987,7 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         filer: &filer,
         id: &fresh.id,
         body: &b.body,
+        about: b.about.as_deref(),
         now: &fresh.now,
     };
     // 3.1 §2, §3: the form complete and AIB's own fields filled in, or nothing is filed
@@ -4735,13 +4763,26 @@ mod tests {
                 key: PAGE.to_owned(),
                 by: BY.to_owned(),
             };
+            let body = &self.naming(body);
             let act = FlowAct::of(body).expect("reason: not_a_flow_act");
             page_answer(act, &self.cx(on), &who, body, self.fresh_as(id_prefix(act)))
         }
 
         /// A seat token's act.
         fn seat(&self, seat: &str, body: &Value) -> Said {
+            let body = &self.naming(body);
             seat_answer(&self.cx(true), seat, body, self.fresh_as(TICKET_ID_PREFIX))
+        }
+
+        /// A review in a test that names no ticket names the one there is now, as a reviewer
+        /// that just read it would; the tests of `about` itself call [`seat_answer`].
+        fn naming(&self, body: &Value) -> Value {
+            let mut b = body.clone();
+            if b["type"] == TICKET_FILE && b["kind"] == "review" && b["about"].is_null() {
+                let now = self.steps.review_about(&text(&b["item"])).expect("read");
+                b["about"] = json!(now.unwrap_or_else(|| "dft_none".to_owned()));
+            }
+            b
         }
 
         fn project(&self) -> String {
@@ -6663,6 +6704,7 @@ mod tests {
                 steps: Some(steps.clone()),
                 ..self.cx(true)
             };
+            let body = &self.naming(body);
             seat_answer(&cx, seat, body, self.fresh_as(TICKET_ID_PREFIX))
         }
 
@@ -9161,6 +9203,7 @@ mod tests {
                 filer: &filer,
                 id,
                 body: &body,
+                about: None,
                 now: AT,
             };
             let p = h.steps.prepare(&f).expect("reason: not_prepared");
@@ -9922,6 +9965,7 @@ mod tests {
             fn seat_at(&self, seat: &str, body: &Value, at: &str, prefix: &str) -> Said {
                 let mut f = self.h.fresh_as(prefix);
                 f.now = at.to_owned();
+                let body = &self.h.naming(body);
                 seat_answer(&self.h.cx(true), seat, body, f)
             }
 

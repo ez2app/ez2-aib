@@ -356,6 +356,8 @@ pub struct Filing<'a> {
     pub filer: &'a Filer,
     pub id: &'a str,
     pub body: &'a str,
+    /// The ticket a review says it read (2.4.5 §2b); none: not asked (a claim, a done).
+    pub about: Option<&'a str>,
     pub now: &'a str,
 }
 
@@ -1169,6 +1171,7 @@ impl Steps {
             check: Some(check),
             step: None,
             review: ReviewOf::Done,
+            about: None,
             wait,
         };
         if let Some(m) = mv {
@@ -1288,7 +1291,20 @@ impl Steps {
             Form::Review(r) => self.prepare_review(f, &snap, &w, &r),
         }?;
         p.extra.review = review;
+        p.extra.about = f.about.map(str::to_owned);
         Ok(p)
+    }
+
+    /// The ticket a review of `item` filed now is about: its latest claim in 審做法, else its
+    /// latest done (2.4.5 §2).
+    pub(crate) fn review_about(&self, item: &str) -> aib_store::Result<Option<String>> {
+        let w = where_in(&self.db, &self.db.snapshot()?, item)?;
+        if w.kind.as_deref() != Some(REVIEW_PLAN) {
+            return Ok(self.db.latest_done(item)?.map(|d| d.id));
+        }
+        let claim = TicketKind::Claim.as_str();
+        let all = self.db.tickets_of(item)?;
+        Ok(all.into_iter().rev().find(|t| t.kind == claim).map(|t| t.id))
     }
 
     /// 7.1.2 6.5: with a time keeper, a ticket is taken only once it says it is joined
@@ -1653,6 +1669,7 @@ impl Steps {
             ));
         };
         let claim = &tickets[at];
+        named_latest(f, &claim.id)?;
         let done_after = tickets[at + 1..]
             .iter()
             .any(|t| t.kind == TicketKind::Done.as_str());
@@ -1700,6 +1717,7 @@ impl Steps {
         let Some(done) = rd(self.db.latest_done(&f.item.id))? else {
             return Err(Stop::Flow(FlowRefused::NoDoneTicket));
         };
+        named_latest(f, &done.id)?;
         let kind = w.kind.clone().unwrap_or_default();
         let done_check = rd(self.db.check(&done.id))?;
         let writer = writer_of_done(&done, done_check.as_ref().map(|c| c.checks.as_str()));
@@ -2791,6 +2809,15 @@ fn where_in(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<Where
         kind,
         last: last.map(|s| s.id),
     })
+}
+
+/// 2.4.5 §2b: the ticket a review names is the latest one, `now` (asked again in the write's own
+/// transaction).
+fn named_latest(f: &Filing<'_>, now: &str) -> Result<(), Stop> {
+    match f.about {
+        Some(a) if a != now => Err(Stop::Flow(FlowRefused::TicketChanged(now.to_owned()))),
+        _ => Ok(()),
+    }
 }
 
 /// The key and kind of the cell a task is in now (none: not claimed yet), as the step machine
