@@ -224,6 +224,8 @@ fn ai_programs(path: &OsString, home: &Path) -> Vec<PathBuf> {
 
 /// One git command of the preparation: no settings but the ones given here.
 fn git(exe: &Path, work: &Path, at: &Path, args: &[&str]) -> Result<(), String> {
+    let hooks = work.join("no-hooks");
+    std::fs::create_dir_all(&hooks).map_err(|e| format!("hooks folder: {e}"))?;
     let mut c = Command::new(exe);
     c.env_clear()
         .envs(daemon::run_env(work))
@@ -233,6 +235,8 @@ fn git(exe: &Path, work: &Path, at: &Path, args: &[&str]) -> Result<(), String> 
         .args(["-c", "user.name=walk"])
         .args(["-c", "user.email=walk@example.invalid"])
         .args(["-c", "commit.gpgsign=false"])
+        .arg("-c")
+        .arg(format!("core.hooksPath={}", hooks.display()))
         .args(args)
         .stdin(Stdio::null());
     let o = c.output().map_err(|e| format!("git did not start: {e}"))?;
@@ -383,7 +387,11 @@ impl Walk<'_> {
             let path = a.url.strip_prefix(&self.origin).unwrap_or(&a.url);
             let path = plain_ids(path.split('?').next().unwrap_or(path));
             let act = act_of(&a.body);
-            let act = if act.is_empty() { act } else { format!(" {act}") };
+            let act = if act.is_empty() {
+                act
+            } else {
+                format!(" {act}")
+            };
             let end = match &a.lost {
                 Some(why) => why.clone(),
                 None => {
@@ -456,15 +464,17 @@ impl Walk<'_> {
         self.press(&format!("{}{part} button", at.css()), Some(words))
     }
 
-    /// Waits until the one `css` finds says just `words`.
+    /// Waits until the one `css` finds says just `words`, where it can be seen.
     fn says(&mut self, css: &str, words: &str) -> Result<(), String> {
         let js = format!(
-            "(() => {{ const a = document.querySelectorAll({}); return a.length === 1 && \
+            "(() => {{ const a = document.querySelectorAll({}); if (a.length !== 1) return false; \
+             const r = a[0].getBoundingClientRect(); return r.width > 0 && r.height > 0 && \
+             getComputedStyle(a[0]).visibility !== 'hidden' && \
              a[0].textContent.trim() === {}; }})()",
             json!(css),
             json!(words)
         );
-        let Err(e) = self.b.wait(&format!("「{words}」"), WAIT_S, &js) else {
+        let Err(e) = self.b.wait(&format!("「{words}」 seen"), WAIT_S, &js) else {
             return Ok(());
         };
         let there = format!(
@@ -624,7 +634,11 @@ impl Walk<'_> {
         let side = |id: &str| format!("#dfSideRows li[data-item=\"{id}\"] >");
         let (small, one) = (side(&self.made.small), side(&self.made.one));
         let shut = format!("{small} .dftg[aria-expanded=\"false\"]");
-        if self.b.ask(&format!("!!document.querySelector({})", json!(shut)))? == true {
+        if self
+            .b
+            .ask(&format!("!!document.querySelector({})", json!(shut)))?
+            == true
+        {
             self.press(&shut, None)?;
         }
         self.press(&format!("{one} .dfsn"), Some(ONE))?;
@@ -714,7 +728,10 @@ impl Walk<'_> {
             ("B9 console errors", said(&t.console)),
             ("B9 stopped by the page's rules", said(&t.stopped)),
             ("B9 network errors of no failed request", said(&net)),
-            ("B9 requests to anywhere else", said(&t.outside(&self.origin))),
+            (
+                "B9 requests to anywhere else",
+                said(&t.outside(&self.origin)),
+            ),
             ("B9 failed requests, one by one", fails),
             (
                 "B9 the credential in a line of the page",
@@ -732,7 +749,9 @@ impl Walk<'_> {
 fn at_work(card: &Value) -> Result<Value, String> {
     let cell = card["at"]["cell"].as_str().ok_or("in no cell")?;
     let all = card["stations"].as_array().ok_or("no cells on the card")?;
-    let runs = all.iter().any(|s| s["cell"] == cell && s["since"].is_object());
+    let runs = all
+        .iter()
+        .any(|s| s["cell"] == cell && s["since"].is_object());
     Ok(json!([cell, runs]))
 }
 
@@ -756,7 +775,12 @@ fn prepare(d: &Aibd, tree: &Path) -> Result<(String, Made), String> {
             c => Err(format!("{kind}: http {c} {}", a.json)),
         }
     };
-    let id = |v: &Value| v["id"].as_str().map(str::to_owned).ok_or("no id in an answer");
+    let id = |v: &Value| {
+        v["id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or("no id in an answer")
+    };
     let project = id(&act("dev_flow_project_create", json!({ "name": "Walk" }))?["project"])?;
     let fast = json!({
         "target": { "project": project },
@@ -775,9 +799,11 @@ fn prepare(d: &Aibd, tree: &Path) -> Result<(String, Made), String> {
     let (one, two) = (add(Some(&small), ONE)?, add(Some(&small), TWO)?);
     let open = json!({ "persona_uid": PERSONA, "provider": "claude", "mode": "work", "cwd": tree });
     let a = d.open_seat("walk-seat", &open)?;
-    if let Some(s) = a.json["session"]["id"].as_str() {
+    if !a.json["session"].is_null() {
+        // not one with no id either: aibd's own end takes it down then
+        let s = a.json["session"]["id"].as_str().unwrap_or("");
         let _ = d.call("DELETE", &format!("/api/v1/sessions/{s}"), None, 30);
-        return Err("the seat's program started; stopped again".into());
+        return Err("the seat's program started; stopped again, or with aibd".into());
     }
     let why = &a.json["session_error"]["code"];
     if a.code != 201 || why != "program_not_allowed" {
@@ -795,8 +821,17 @@ fn prepare(d: &Aibd, tree: &Path) -> Result<(String, Made), String> {
     });
     let claim = json!({ "item": one, "kind": "claim", "body": form.to_string() });
     act("dev_flow_ticket_file", claim)?;
-    let card = d.call("GET", &format!("/api/v1/dev-flow/items/{one}/card"), None, 30)?;
-    same("task one after its claim", &json!(["code", true]), &at_work(&card.json)?)?;
+    let card = d.call(
+        "GET",
+        &format!("/api/v1/dev-flow/items/{one}/card"),
+        None,
+        30,
+    )?;
+    same(
+        "task one after its claim",
+        &json!(["code", true]),
+        &at_work(&card.json)?,
+    )?;
     Ok((project, Made { small, one, two }))
 }
 
@@ -809,15 +844,23 @@ fn steps(k: &mut Walk<'_>, r: &mut Receipt) -> Result<(), String> {
         }
     };
     let (w, dark) = (&WORDS[0], LOOKS[0].0);
-    let said = k.enter(w, dark).map(|()| "the item and its two tasks".into());
+    let said = k
+        .enter(w, dark)
+        .map(|()| "the item and its two tasks".into());
     go(r, "B1 into the project from the list", said)?;
     go(r, "B1a no reason, nothing sent", k.b1a(w))?;
     let was = k.now()?;
     go(r, "B2 asked first", k.b2(w, &was))?;
     go(r, "B3 cancelled", k.b3(w, &was))?;
     let row = k.made.one.clone();
-    go(r, "B4 put aside", k.put_aside_all_the_way(w, Where::Row(&row)))?;
-    let shot = k.picture("B4", &Where::Row(&row).css()).map(|()| "B4.png".into());
+    go(
+        r,
+        "B4 put aside",
+        k.put_aside_all_the_way(w, Where::Row(&row)),
+    )?;
+    let shot = k
+        .picture("B4", &Where::Row(&row).css())
+        .map(|()| "B4.png".into());
     go(r, "B4 picture", shot)?;
     go(r, "B5 brought back", k.bring_back(w, Where::Row(&row)))?;
     go(r, "B5a the same in the card", k.b5a(w))?;
@@ -876,7 +919,9 @@ fn walk(a: &Args, work: &Path, d: &mut Aibd, tree: &Path, r: &mut Receipt) -> Re
         r.note("walk", without(&e, &secrets));
     }
     k.b9(r);
-    let away = b.close().map(|()| "closed, its port shut, its profile gone".into());
+    let away = b
+        .close()
+        .map(|()| "closed, its port shut, its profile gone".into());
     check(r, "the browser put away", away, &secrets);
     let left = d.call("GET", "/api/v1/sessions", None, 30)?;
     let none = left.json["sessions"].as_array().map(Vec::len);

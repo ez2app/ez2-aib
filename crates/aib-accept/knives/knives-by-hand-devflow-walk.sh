@@ -47,3 +47,7 @@ wk WWK6 "const why = it.aside.by_flow === true ? W.why_all : String(it.aside.rea
 wk WWK7 '「{cell}」を作業中です。' '正在做「{cell}」。' B8_ja_dark
 # WWK8 an error on the console
 wk WWK8 '  function openProject(p) {' "  function openProject(p) { console.error('knife');" B9_console_errors
+# WWK9 the question is there and cannot be seen
+wk WWK9 "b.appendChild(btn(W.skip_go, () => { if (ui.skipAsk) skipSend(it, ui.skipAsk.body); }, 'g'));" \
+   "box.firstChild.style.display = 'none'; b.appendChild(btn(W.skip_go, () => { if (ui.skipAsk) skipSend(it, ui.skipAsk.body); }, 'g'));" \
+   B2_asked_first

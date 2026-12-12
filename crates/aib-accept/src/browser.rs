@@ -513,13 +513,16 @@ impl Browser {
         let profile = profile_of(work);
         std::fs::create_dir_all(work).map_err(|e| format!("work folder: {e}"))?;
         std::fs::create_dir(&profile).map_err(|e| format!("the browser's profile: {e}"))?;
+        // what it says of itself: why it did not start, on a machine it was never tried on
+        let said = work.join("browser.err");
+        let err = std::fs::File::create(&said).map_err(|e| format!("log file: {e}"))?;
         let mut child = Command::new(exe)
             .env_clear()
             .envs(run_env(work))
             .args(flags(&profile, std::env::consts::OS))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(err)
             .spawn()
             .map_err(|e| format!("start the browser: {e}"))?;
         let mut at = None;
@@ -541,6 +544,7 @@ impl Browser {
                 Ok(b)
             }
             Err(e) => {
+                let e = format!("{e} (see {})", said.display());
                 let _ = child.kill();
                 match put_away(&mut child, at, &profile) {
                     Ok(()) => Err(e),
@@ -614,7 +618,10 @@ impl Browser {
         let p = json!({ "expression": js, "returnByValue": true, "awaitPromise": true });
         let got = self.call("Runtime.evaluate", p)?;
         match got.get("exceptionDetails") {
-            Some(d) => Err(format!("in the page: {}", text_of(&d["exception"]["description"]))),
+            Some(d) => Err(format!(
+                "in the page: {}",
+                text_of(&d["exception"]["description"])
+            )),
             None => Ok(got["result"]["value"].clone()),
         }
     }
@@ -738,7 +745,9 @@ fn reach(
         .and_then(|()| s.set_write_timeout(Some(Duration::from_secs(5))))
         .and_then(|()| s.set_nodelay(true))
         .map_err(|e| format!("reach the browser: {e}"))?;
-    let reads = s.try_clone().map_err(|e| format!("the browser's line: {e}"))?;
+    let reads = s
+        .try_clone()
+        .map_err(|e| format!("the browser's line: {e}"))?;
     let socket = Socket::open(s, at, &path, MESSAGE_MAX)?;
     // from here a read comes back soon, so a wait can look at its clock
     reads
@@ -1014,16 +1023,19 @@ mod tests {
         }
     }
 
+    /// An error the browser itself logged.
+    fn logged(source: &str, text: &str) -> Value {
+        let e = json!({ "source": source, "level": "error", "text": text, "url": "u" });
+        json!({ "entry": e })
+    }
+
     // AB12 the kinds are kept apart: thrown, console, the safety rules, the network
     #[test]
     fn what_went_wrong_is_told_apart() {
         let mut t = Told::default();
-        let log = |source: &str, text: &str| {
-            json!({ "entry": { "source": source, "level": "error", "text": text, "url": "u" } })
-        };
-        t.note("Log.entryAdded", &log("network", "409"));
-        t.note("Log.entryAdded", &log("security", "blocked"));
-        t.note("Log.entryAdded", &log("other", "odd"));
+        t.note("Log.entryAdded", &logged("network", "409"));
+        t.note("Log.entryAdded", &logged("security", "blocked"));
+        t.note("Log.entryAdded", &logged("other", "odd"));
         let thrown = json!({ "exceptionDetails": { "text": "Uncaught" } });
         t.note("Runtime.exceptionThrown", &thrown);
         for kind in ["error", "log"] {

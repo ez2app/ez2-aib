@@ -43,5 +43,5 @@ ab '    if !gone {' '    if !gone && port { // knife' all_that_stays_is_said
 aw '    for dir in std::env::split_paths(path).chain([own]) {' \
    '    let _ = own; for dir in std::env::split_paths(path) { // knife' an_ai_program_is_found_wherever_aibd_looks
 # AWK2 a task at rest taken for one at work
-aw '    let runs = all.iter().any(|s| s["cell"] == cell && s["since"].is_object());' \
-   '    let runs = all.iter().any(|s| s["cell"] == cell); // knife' a_task_at_rest_is_not_at_work
+aw '        .any(|s| s["cell"] == cell && s["since"].is_object());' \
+   '        .any(|s| s["cell"] == cell); // knife' a_task_at_rest_is_not_at_work
