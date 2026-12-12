@@ -98,10 +98,10 @@ pub fn is_code(s: &str) -> bool {
 pub(crate) async fn persona_name_or_uid(st: &AppState, uid: &str) -> String {
     let (personas, u) = (st.personas.clone(), uid.to_owned());
     tokio::task::spawn_blocking(move || {
-        personas
-            .cards()
-            .ok()
-            .and_then(|c| c.into_iter().find(|x| x.uid == u).map(|x| x.name))
+        crate::personas::shown_cards(personas.as_ref())
+            .into_iter()
+            .find(|x| x.uid == u)
+            .map(|x| x.name)
     })
     .await
     .ok()
@@ -415,10 +415,7 @@ pub async fn create(State(st): State<AppState>, headers: HeaderMap, body: Body) 
 pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value>> {
     let seats = st.store.seats()?;
     let metas = st.store.seat_metas()?;
-    let cards = st.personas.cards().unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "persona cards unreadable; seat names shown without them");
-        Vec::new()
-    });
+    let cards = crate::personas::shown_cards(st.personas.as_ref());
     let mut out = views(&seats, &metas, &cards);
     // 519d0 自測 r3 M3: a seat waiting for a session slot says where it stands and the limit
     let queued = st.sessions.queued_seats();
