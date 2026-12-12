@@ -197,20 +197,26 @@ pub fn view_with(
 }
 
 /// The word [`restart_notice`] gives.
-pub(crate) const STARTED_ANEW: &str = "agy_started_anew";
+pub(crate) const STARTED_ANEW: &str = "started_anew";
+
+/// The brands whose every start is a new conversation (`revive::rejoin_with`; claude and codex
+/// go on with theirs).
+const ANEW_BRANDS: &[&str] = &["agy", "copilot", "grok"];
 
 /// Whether the person is told that the program behind a seat does not know what was said
-/// before (5b560 12-12; afb95, aeb5c REVIEW-agy-1529-live L1): an agy seat that runs, or waits
-/// to, after a program of it ran earlier. Each start of an agy seat begins a new conversation,
-/// also the one aibd makes by itself after an update, while the page still shows the old words.
+/// before (5b560 12-12; afb95, aeb5c REVIEW-agy-1529-live L1): a seat of [`ANEW_BRANDS`] that
+/// runs, or waits to, after a program of it ran earlier. Each start of such a seat begins a new
+/// conversation, also the one aibd makes by itself after an update, while the page still shows
+/// the old words.
 /// `sessions`: the seat's, oldest first. One that left the queue or could not be started heard
 /// nothing and does not count. (Not read off `pid`: a brand that runs one program a turn has
-/// none between turns, so its row says 0.)
+/// none between turns, so its row says 0.) One that was still in the queue when aibd stopped is
+/// `interrupted` as one that ran is, and counts: the person is told once too often (afb95 N1).
 fn restart_notice(provider: &str, sessions: &[aib_store::SessionRow]) -> Option<&'static str> {
     let (last, before) = sessions.split_last()?;
     let runs = last.state == "running" || last.state == "pending";
     let heard = |s: &aib_store::SessionRow| !["cancelled", "failed"].contains(&s.state.as_str());
-    (provider == "agy" && runs && before.iter().any(heard)).then_some(STARTED_ANEW)
+    (ANEW_BRANDS.contains(&provider) && runs && before.iter().any(heard)).then_some(STARTED_ANEW)
 }
 
 /// Why each seat's program was last refused at the gate: one of aibd's own fixed words
@@ -473,9 +479,10 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
             _ => serde_json::Value::Null,
         };
         v["provider_newer"] = newer;
-        if v["provider"] == "agy" {
+        let provider = v["provider"].as_str().unwrap_or_default().to_owned();
+        if ANEW_BRANDS.contains(&provider.as_str()) {
             let id = v["seat_id"].as_str().unwrap_or_default().to_owned();
-            let notice = restart_notice("agy", &st.store.sessions_of_seat(&id)?);
+            let notice = restart_notice(&provider, &st.store.sessions_of_seat(&id)?);
             v["restart_notice"] = serde_json::json!(notice);
         }
     }
@@ -5288,11 +5295,11 @@ mod tests {
 
     /// PN10, PN11: the word the page tells the person by.
     #[test]
-    fn only_an_agy_seat_that_ran_before_is_said_to_start_anew() {
+    fn only_a_seat_that_ran_before_is_said_to_start_anew() {
         let one = |state: &str, by: Option<&str>| aib_store::SessionRow {
             session_id: "ses".into(),
             seat_id: Some("seat_a".into()),
-            pid: 0, // what an agy seat's row says: no program between turns
+            pid: 0, // what such a seat's row says: no program between turns
             argv0: None,
             argc: 0,
             state: state.into(),
@@ -5312,7 +5319,10 @@ mod tests {
         );
         let told = Some(STARTED_ANEW);
         let again = [ran.clone(), now.clone()];
-        assert_eq!(restart_notice("agy", &again), told, "reason: not_told");
+        for brand in ["agy", "copilot", "grok"] {
+            let said = restart_notice(brand, &again);
+            assert_eq!(said, told, "reason: not_told_{brand}");
+        }
         let waits = [ran.clone(), one("pending", None)];
         assert_eq!(
             restart_notice("agy", &waits),
@@ -5341,11 +5351,10 @@ mod tests {
             None,
             "reason: told_stopped"
         );
-        assert_eq!(
-            restart_notice("claude", &again),
-            None,
-            "reason: told_of_a_seat_that_knows"
-        );
+        for brand in ["claude", "codex"] {
+            let said = restart_notice(brand, &again);
+            assert_eq!(said, None, "reason: told_of_a_seat_that_knows_{brand}");
+        }
     }
 
     /// Andy 11-29 (n=60; 3e53b 04:50): a gate's refusal carries `why`, one of aibd's own fixed

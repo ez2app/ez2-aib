@@ -2998,7 +2998,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const NET_W_WORK = (c) => c.NET_WORDS.enforced;
   { // 3e53b 05:5x:capabilities.net 每格 enforced / hint / off;頁面照欄位畫,沒給就照舊(🚧)
     const nx = vm.createContext({ esc: (x) => String(x), AP_HOST_NAME: '管理主機', S: { version: { capabilities: { net: { claude: { safe: 'off', work: 'enforced', dgrs: 'hint' } } } } } });
-    vm.runInContext((ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const NET_WORDS = [^\n]*\n  const NET_CELL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AGY_WEB = [^\n]*\n/) || [''])[0] + (ws.match(/  const AGY_ANEW = [^\n]*\n  function agyAnewW\(\)[^\n]*\n/) || [''])[0] + fnSrc('apNet') + fnSrc('apNetWords') + fnSrc('apNetWords0') + fnSrc('apCmp') + '\nthis.apCmp = apCmp; this.apNet = apNet; this.apNetWords = apNetWords; this.NET_WORDS = NET_WORDS; this.AGY_WEB = AGY_WEB + \';\' + agyAnewW();', nx);
+    vm.runInContext((ws.match(/  const AP_PERMS = [^\n]*\n  const AP_LEVEL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AP_NOTE = [^\n]*\n/) || [''])[0] + (ws.match(/  const NET_WORDS = [^\n]*\n  const NET_CELL = [^\n]*\n/) || [''])[0] + (ws.match(/  const AGY_WEB = [^\n]*\n/) || [''])[0] + (ws.match(/  const ANEW = [^\n]*\n  function anewW\(\)[^\n]*\n/) || [''])[0] + fnSrc('apNet') + fnSrc('apNetWords') + fnSrc('apNetWords1') + fnSrc('apNetWords0') + fnSrc('apCmp') + '\nthis.apCmp = apCmp; this.apNet = apNet; this.apNetWords = apNetWords; this.NET_WORDS = NET_WORDS; this.AGY_WEB = AGY_WEB + \';\' + anewW(); this.anewW = anewW;', nx);
     const pv = { id: 'claude', key: 'claude' }, c1 = nx.apCmp({ mode: 'dgrs' }, { work: true, dgrs: true, net: pv });
     ok(c1.includes('<span>自己連外網⁶</span><i class="n" title="不能上網">—</i><i class="y" title="能上網;沙盒夥伴連不到這台電腦上的本機服務">✓<small>擋本機</small></i>') && c1.includes('<i class="w s" title="能上網;網路規則只是提示,擋不住;連得到這台電腦上的本機服務與內網">✓<small>⚠️只是提示</small></i>'), 'reason: s1g_net_cells_follow_aibd');
     ok(nx.apNet(pv, 'host') === '' && nx.apNet({ id: 'grok', key: 'grok' }, 'safe') === '' && nx.apCmp({ mode: 'safe' }, { work: true }).includes('<i class="y s">✓<small>🚧⁷</small></i>'), 'reason: s1g_net_missing_keeps_wip');
@@ -3007,6 +3007,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       const ag = { id: 'agy', key: 'agy' }, gs = nx.apNetWords(ag, 'safe'), other = nx.apNetWords({ id: 'grok', key: 'grok' }, 'safe');
       ok(gs === nx.AGY_WEB && !other.includes('Antigravity') && (nx.S.version.capabilities.mode_net = { safe: { code: 'x', words: '只能讀網頁' } }, nx.apNetWords(ag, 'safe') === '只能讀網頁;' + nx.AGY_WEB), 'reason: agy_web_search_words ' + gs);
       nx.S.version.capabilities.mode_net = {}; nx.S.version.capabilities.net = { agy: { safe: 'off' } }; ok(nx.apNetWords(ag, 'safe') === nx.AGY_WEB, 'reason: agy_web_replaces_off ' + nx.apNetWords(ag, 'safe'));
+      // 001c4 12-12:重開後不記得的那句,開席時三個品牌都說,沒有上網那句也說;Claude、Codex 會接回去,不說
+      nx.S.version.capabilities.net = {}; ok(['copilot', 'grok'].every((b) => nx.apNetWords({ id: b, key: b }, 'safe') === nx.anewW()) && ['claude', 'codex'].every((b) => nx.apNetWords({ id: b, key: b }, 'safe') === ''), 'reason: anew_words_at_open');
       nx.S.version.capabilities.mode_net = sv; }
     ok(ws.includes("<i>不碰檔案、不跑指令${apNetWords(pv, 'safe') ? ';' + esc(apNetWords(pv, 'safe')) : ''}</i>") && ws.includes("'只動自己的資料夾,不推送' + (apNetWords(pv, 'work') ? ") && ws.includes("'跟你本人一樣,每次開都要驗證' + (apNetWords(pv, 'dgrs') ? "), 'reason: s1g_net_on_mode_cards');
   }
@@ -5779,11 +5781,11 @@ lateChecks.push((async () => {
     const l = body.split('\n').find((x) => x.includes('const nv = ')) || '', nb = { esc: (x) => String(x) }; vm.createContext(nb); vm.runInContext('this.f = (s) => {' + l + '\nreturn nv; };', nb);
     ok(nb.f({ provider: 'agy', provider_newer: '1.5.31' }).includes('>有新版 1.5.31,AIB 量過後可升級</span>') && [{ provider: 'agy' }, { provider: 'agy', provider_newer: null }, { provider: 'agy', provider_newer: '1.5.31<b>' }, { provider: 'grok', provider_newer: '1.5.31' }].every((s) => nb.f(s) === ''), 'reason: provider_newer_note');
     ok(body.includes('${repoTag(s)}${nv}'), 'reason: provider_newer_not_shown');
-    // 001c4 12-12(5b560;afb95、aeb5c L1):Antigravity 席重開後不記得先前的對話。說不說看 aibd 的 restart_notice(固定字詞),字在輸入列上面;四語都有,別的值不畫
-    const an = ws.match(/  const AGY_ANEW = [^\n]*\n  function agyAnewW\(\)[^\n]*\n(?:  \/\/[^\n]*\n)*  function seatAnew\(s\)[^\n]*\n/), ab = { esc: (x) => String(x), lang: 'zh-TW' }; vm.createContext(ab);
-    vm.runInContext('const askLang = () => lang;' + (an || [''])[0] + '\nthis.f = seatAnew; this.W = AGY_ANEW;', ab);
-    ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { ab.lang = l; return ab.W[l] && ab.f({ restart_notice: 'agy_started_anew' }) === '<div class="sanew" role="note">' + ab.W[l] + '</div>'; }), 'reason: restart_notice_not_drawn');
-    ok([null, undefined, '', true, 'x', '<b>'].every((v) => ab.f({ provider: 'agy', restart_notice: v }) === '') && ab.f(null) === '', 'reason: restart_notice_drawn_unasked');
+    // 001c4 12-12(5b560;afb95、aeb5c L1):Antigravity、Copilot、Grok 席重開後不記得重開前說的。說不說看 aibd 的 restart_notice(固定字詞),字在輸入列上面;四語都有,別的值不畫
+    const an = ws.match(/  const ANEW = [^\n]*\n  function anewW\(\)[^\n]*\n(?:  \/\/[^\n]*\n)*  function seatAnew\(s\)[^\n]*\n/), ab = { esc: (x) => String(x), lang: 'zh-TW' }; vm.createContext(ab);
+    vm.runInContext('const askLang = () => lang;' + (an || [''])[0] + '\nthis.f = seatAnew; this.W = ANEW;', ab);
+    ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => { ab.lang = l; return ab.W[l] && ab.f({ restart_notice: 'started_anew' }) === '<div class="sanew" role="note">' + ab.W[l] + '</div>'; }), 'reason: restart_notice_not_drawn');
+    ok([null, undefined, '', true, 'x', '<b>', 'agy_started_anew'].every((v) => ab.f({ provider: 'agy', restart_notice: v }) === '') && ab.f(null) === '', 'reason: restart_notice_drawn_unasked');
     ok(body.includes('${seatAnew(s)}<div class="rowb">'), 'reason: restart_notice_not_in_the_seat'); }
 }
 
