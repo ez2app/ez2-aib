@@ -5,6 +5,8 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- Page: when a customer's own Ez2 host key cannot be opened, the password-free sign-in card says so (the host
+  card's words) instead of "try again later".
 - aibd: shortcuts are kept in `<data>/hotkeys.json` (acts `hotkeys_get`, `hotkeys_set`, the built-in page
   only). Three of them may work system-wide (open the sidebar, put the cursor in its box, start a screenshot):
   off until turned on, Windows only so far. aibd starts itself again as `aibd hotkey-run` to hold them; a press

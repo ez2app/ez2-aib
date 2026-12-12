@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LG1-LG26: the page half of the password-free sign-in card (SPEC-site-login-card r7): the link lives
+# LG1-LG27: the page half of the password-free sign-in card (SPEC-site-login-card r7): the link lives
 # only in a closure, is opened only on https at the site's own domain, kept at most 120 s, opened on
 # the click itself with noopener and dropped after one use, close, another admin or the SSH key card;
 # the admin used last is the default; old aibd keeps the grey button; a host that may not have its
-# half says so, with a small try-again (LG21-22); a list that was cut says so (LG23-26). All turn
+# half says so, with a small try-again (LG21-22); a list that was cut says so (LG23-26); a key that cannot be opened is said (LG27). All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -64,3 +64,5 @@ k apps/web/dist/ws.js "more: r.more === true };" "more: true || r.more === true 
 k apps/web/dist/ws.js "esc(lgW(G.more ? 'more' : 'empty'))" "esc(lgW('empty'))"
 # LG26 a login not in a cut list reads as no longer an administrator (red on login_not_listed_word)
 k apps/web/dist/ws.js "    for (const c of cs) if (c !== '_' && c !== 'finger'" "    if (cs.includes('not_listed')) return lgE('not_admin'); for (const c of cs) if (c !== '_' && c !== 'finger'"
+# LG27 a customer's key that cannot be opened reads as "try again later" (red on login_key_word)
+k apps/web/dist/ws.js "if (k) return ezErr(k); }" "if (k && !LG_KEY.length) return ezErr(k); }"
