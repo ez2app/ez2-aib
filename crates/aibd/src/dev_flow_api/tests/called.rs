@@ -661,6 +661,8 @@ impl Walk {
             for s in SEATS {
                 let (one, two) = (self.key(), self.key());
                 if s == writer {
+                    // a seat reviewing it is not named to write it
+                    let _ = self.h.page(&cancel(&t, "review", s, &two));
                     ok(self.h.page(&assign(&t, "write", s, &one)));
                     continue;
                 }
