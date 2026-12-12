@@ -219,7 +219,10 @@ thread 'm::b' (82) panicked at src/m.rs:20:5:";
         let p = panic_lines(out);
         assert_eq!(p.len(), 2);
         assert_eq!(p[0].0, "thread 'm::a' (81) panicked at src/m.rs:10:9:");
-        assert_eq!(p[0].1.as_deref(), Some("assertion `left == right` failed: undo_min_2"));
+        assert_eq!(
+            p[0].1.as_deref(),
+            Some("assertion `left == right` failed: undo_min_2")
+        );
         // the last line has nothing after it
         assert_eq!(p[1].1, None);
         assert!(panic_lines("test m::x ... FAILED\n").is_empty());

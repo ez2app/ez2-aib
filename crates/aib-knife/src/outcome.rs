@@ -448,10 +448,20 @@ mod tests {
         assert_eq!(red.outcome, Outcome::Undecided(Why::NotRunHere));
         assert!(!red.stop);
         // green with the skip message: not "survived" either
-        let green = decide(1, Some(true), Some(&run(0, "skipped: node not found (x)\n")), "page");
+        let green = decide(
+            1,
+            Some(true),
+            Some(&run(0, "skipped: node not found (x)\n")),
+            "page",
+        );
         assert_eq!(green.outcome, Outcome::Undecided(Why::NotRunHere));
         // the same red run without the words is still a bite (the rule is the words, not the test)
-        let real = decide(1, Some(true), Some(&run(101, "test page_static::page ... FAILED\n")), "page");
+        let real = decide(
+            1,
+            Some(true),
+            Some(&run(101, "test page_static::page ... FAILED\n")),
+            "page",
+        );
         assert_eq!(real.outcome, Outcome::Bit);
         assert_eq!(not_run_in(NO_NODE), vec!["node not found"]);
         assert!(not_run_in("node found (v24)").is_empty());
@@ -463,7 +473,10 @@ mod tests {
             decide_noop(&run(0, "skipped: node not found (x)\n"), None),
             Noop::Dirty(Why::NotRunHere)
         );
-        assert_eq!(decide_noop(&run(0, "test page ... ok\n"), None), Noop::Green);
+        assert_eq!(
+            decide_noop(&run(0, "test page ... ok\n"), None),
+            Noop::Green
+        );
     }
 
     #[test]
