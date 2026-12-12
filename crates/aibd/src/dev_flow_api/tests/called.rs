@@ -85,7 +85,7 @@ impl Here {
     }
 
     /// `seat`'s 回頭看單 on `task`.
-    fn look_back(&self, seat: &str, task: &str, key: &str) -> Said {
+    pub(super) fn look_back(&self, seat: &str, task: &str, key: &str) -> Said {
         let body = sheet(task, key);
         let s = seat_answer(
             &self.cx(true),
