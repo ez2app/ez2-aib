@@ -262,7 +262,23 @@ struct Ticket<'a> {
     about: Option<String>,
     /// The writer's head AIB read when a done was filed.
     head: Option<String>,
+    /// What AIB checked itself when it was filed.
+    checks: Value,
 }
+
+/// AIB's own fields of a done its readers are given (r10a): what it is counted from, what it
+/// changed, and what was there before the claim.
+const DONE_CHECKED: [&str; 5] = [
+    "claim_head",
+    "files",
+    "out_of_scope",
+    "before_claim",
+    "before_commits",
+];
+
+/// What a reviewer does with the `before_commits` of a done.
+const BEFORE_SAYS: &str = "checked.before_commits were there before this task's claim and are of \
+     no task: nobody reviewed them and 合回 brings them, so read them together with this done";
 
 fn is(t: &TicketRow, kind: TicketKind) -> bool {
     t.kind == kind.as_str()
@@ -311,6 +327,13 @@ fn in_full(t: &Ticket<'_>, writers: &[String], seat: &str) -> Value {
     };
     if is(t.row, TicketKind::Done) {
         v["head"] = json!(t.head);
+        for f in DONE_CHECKED {
+            v["checked"][f] = t.checks[f]["value"].clone();
+        }
+        let early = v["checked"]["before_commits"].as_array();
+        if early.is_some_and(|e| !e.is_empty()) {
+            v["before_says"] = json!(BEFORE_SAYS);
+        }
     }
     v
 }
@@ -341,8 +364,16 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     let mut all = Vec::with_capacity(rows.len());
     for row in &rows {
         let check = db.check(&row.id).map_err(read_failed)?;
-        let (about, head) = check.map_or((None, None), |c| (c.about, c.head));
-        all.push(Ticket { row, about, head });
+        let (about, head, checks) = check.map_or((None, None, Value::Null), |c| {
+            let checks = serde_json::from_str(&c.checks).unwrap_or(Value::Null);
+            (c.about, c.head, checks)
+        });
+        all.push(Ticket {
+            row,
+            about,
+            head,
+            checks,
+        });
     }
     // L1: the tickets this seat has reviewed; another's review of any other is not shown to it
     let mine: BTreeSet<&str> = all
@@ -426,6 +457,9 @@ fn cut(v: &mut Value) {
         if v[k].is_object() {
             v[k]["form"] = Value::Null;
         }
+    }
+    if v["done"].is_object() {
+        v["done"]["checked"] = Value::Null;
     }
     if let Some(all) = v["reviews"].as_array_mut() {
         for r in all {

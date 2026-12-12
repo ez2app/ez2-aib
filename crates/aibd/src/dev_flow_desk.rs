@@ -218,6 +218,8 @@ struct More {
     letters: usize,
     /// The heads of others' work the task needs ([`brings`]).
     bring: Vec<String>,
+    /// To review a done: how many commits it lists as there before its claim ([`tk::early_of`]).
+    early: usize,
 }
 
 /// How many heads a letter names; `task_read` gives them all.
@@ -263,6 +265,12 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
         if more.bring.len() > BRING_SAID {
             text.push_str(";其餘看 task_read 的 bring");
         }
+    }
+    if more.early > 0 {
+        text.push_str(&format!(
+            ";有 {} 顆提交領取前就有,沒有人審過,請一起看(task_read 的 before_commits)",
+            more.early
+        ));
     }
     if more.letters > 0 {
         text.push_str(&format!(";你有 {} 則信沒關,先處理", more.letters));
@@ -447,7 +455,18 @@ impl Desk {
             back: if writer { self.back_of(&k.item)? } else { None },
             letters,
             bring: self.heads_for(seat, k, &self.folders(seat)?)?,
+            early: self.early_for(k)?,
         }))
+    }
+
+    /// How many commits the done the call `k` asks a review of lists as there before its claim.
+    fn early_for(&self, k: &CallKey) -> aib_store::Result<usize> {
+        let Some(about) = k.about.as_deref().filter(|_| k.act == DO_REVIEW) else {
+            return Ok(0);
+        };
+        let check = self.db.check(about)?;
+        let early = check.and_then(|c| tk::early_of(&c.checks));
+        Ok(early.map_or(0, |e| e.len()))
     }
 
     /// The send-back the task stands on: the failing review or the 不對, and its lines.

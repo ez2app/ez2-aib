@@ -253,9 +253,29 @@ kb2 '            if !t.changed || (rest && !owes) {' \
    '            if !t.changed || (rest && (!owes || !t.id.is_empty())) {' \
    what_is_put_aside_owes_its_review_when_the_rest_is_accepted
 # DNWK76 (aeb5c on 70a5719a7 L2) 合回 is lit where it can never merge
-ks '        let mut never = writer.is_some_and(|w| self.call.mergeable(&w) == Some(false));' \
-   '        let mut never = writer.is_some_and(|w| w.is_empty());' \
+ks '        if self.call.mergeable(&writer) == Some(false) {' \
+   '        if self.call.mergeable(&writer) == Some(false) && item.is_empty() {' \
    work_that_is_never_merged_here_is_said_so
+# DNWK77 (做法 r10a 1) the reviewers are not told of what was there before the claim
+kk '        Ok(early.map_or(0, |e| e.len()))' \
+   '        Ok(early.map_or(0, |e| e.len().min(0)))' \
+   what_was_there_before_the_claim_is_shown_to_the_reviewers
+# DNWK78 and do not read it
+kr '            v["checked"][f] = t.checks[f]["value"].clone();' \
+   '            v["checked"][f] = t.checks[f]["none"].clone();' \
+   what_was_there_before_the_claim_is_shown_to_the_reviewers
+# DNWK79 (aeb5c r10 L2) what was passed without the list counts
+ks '        if c.about.as_deref().is_some_and(unshown) {' \
+   '        if c.about.as_deref().is_some_and(|id| id.is_empty() && unshown(id)) {' \
+   a_done_with_no_list_is_handed_in_again_and_reviewed_again
+# DNWK80 a done with no list cannot be handed in again
+ks '            if before.is_some() && before == seen.head && listed {' \
+   '            if before.is_some() && before == seen.head && (listed || !writer.is_empty()) {' \
+   a_done_with_no_list_is_handed_in_again_and_reviewed_again
+# DNWK81 (aeb5c r10 L3) what it would bring is said only after it is pressed
+ks '            Ok(b) => review["brings"] = b.json(&want.writer),' \
+   '            Ok(b) => tracing::debug!(n = b.items.len(), "knife"),' \
+   what_merging_would_bring_is_said_before_it_is_pressed
 # DNWK56 (aeb5c on e031c9f89 L4) the next task named is one put aside
 kl '        let out = t.skip_at.is_some() || aside.contains(&t.id);' \
    '        let out = t.skip_at.is_some() || (aside.contains(&t.id) && t.id.is_empty());' \

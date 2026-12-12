@@ -915,6 +915,15 @@ mod tests {
         fn before_claim(&self, _: &str, _: &str) -> Result<Vec<String>, CannotCheck> {
             Ok(Vec::new())
         }
+        fn early(
+            &self,
+            _: &FlowDb,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<Vec<crate::dev_flow_brings::Early>, CannotCheck> {
+            Ok(Vec::new())
+        }
         fn head_now(&self, _: &str) -> Result<String, CannotCheck> {
             Err(CannotCheck::NoBase)
         }

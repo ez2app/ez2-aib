@@ -499,6 +499,13 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(says('nothing_to_merge') === Z.m_nothing && says('nothing_to_merge', { recorded: false }).includes(Z.m_unkept), 'reason: devflow_merge_still_not_kept_not_said');
       px.more = more(false); px.more.review.not_here = true; await px.loadProg();
       ok(shown().includes(Z.m_not_here), 'reason: devflow_merge_never_here_not_shown');
+      // r10b:按之前就說。等哪一項審過(點了打開它的單子)、沒人認的提交 ⇒ 不亮合回;只有沒記錄的 ⇒ 照亮,旁邊先說
+      const lit = async (brings) => { px.more = more(true); if (brings) px.more.review.brings = brings; await px.loadProg(); return btns().some((x) => x.textContent === Z.m_merge); };
+      ok(!(await lit({ items: [{ item: 'dfi_1', n: 1 }, { item: 'dfi_gone', n: 1 }], nobody: [], rewritten: [], unmarked: { n: 0, commits: [] } })) && shown().includes('等「小提示 <i>」審過') && shown().includes(Z.m_waits_other) && !/dfi_gone/.test(shown()), 'reason: devflow_merge_wait_not_said_before_the_press');
+      ok(btns().some((x) => x.textContent === '等「小提示 <i>」審過'), 'reason: devflow_merge_wait_not_opened_from_here');
+      ok(!(await lit({ items: [], nobody: [{ seat: 'seat_zz', n: 3 }], rewritten: [] })) && !shown().includes('seat_zz') && shown().includes(Z.m_loose.replace('{n}', '3')), 'reason: devflow_merge_lit_with_work_of_no_task');
+      ok((await lit({ items: [], nobody: [], rewritten: [], unmarked: { n: 2, commits: ['abc1234567', 'def1234567'] } })) && shown().includes(Z.m_unseen.replace('{n}', '2')) && shown().includes('def1234567'), 'reason: devflow_merge_unseen_not_said_before_the_press');
+      ok((await lit(null)) && !shown().includes(Z.m_unseen.slice(0, 5)), 'reason: devflow_merge_off_when_not_read');
       ok(px.mergedWord({ merged: 1, recorded: true }) === Z.m_merged, 'reason: devflow_merge_plain_word_changed');
       const said = px.mergedWord({ merged: 1, recorded: false, unmarked: { n: 4 } });
       ok(said.includes(Z.m_unkept) && said.includes('4'), 'reason: devflow_merge_not_kept_not_said');

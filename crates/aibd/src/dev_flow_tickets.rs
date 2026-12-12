@@ -28,9 +28,10 @@
 //! The I/O is behind [`Inspect`] (git, the main database's records), so the rules are tested
 //! with a stand-in (R27); the git itself is tested in `seat_worktree`.
 
+use crate::dev_flow_brings::{Brings, Early, Reviewed};
 use crate::seat_worktree::{CannotCheck, FlowHead};
 use aib_core::flowrec::FieldKind;
-use aib_store::flow::TicketKind;
+use aib_store::flow::{FlowDb, TicketKind};
 use aib_store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -683,6 +684,19 @@ pub trait Inspect: Send + Sync {
     /// 7.1.2 6.1: the files committed before the claim whose head is `claim` that 合回 would
     /// bring too (`<claim> ^HEAD`, in the author's repository).
     fn before_claim(&self, seat: &str, claim: &str) -> Result<Vec<String>, CannotCheck>;
+    /// 2.4.5 B r10a: the commits under the first claim's head `claim` of `item` that are of no
+    /// task ([`crate::dev_flow_brings::early`]).
+    fn early(
+        &self,
+        db: &FlowDb,
+        seat: &str,
+        item: &str,
+        claim: &str,
+    ) -> Result<Vec<Early>, CannotCheck>;
+    /// What 合回 of `want` would bring now ([`crate::dev_flow_brings::brings`]).
+    fn brings(&self, _db: &FlowDb, _want: &Reviewed) -> Result<Brings, CannotCheck> {
+        Err(CannotCheck::NoBase)
+    }
     /// The seat's head now, its `.git` read as plain files (no git run anywhere, no link
     /// followed, bounded: `seat_worktree::head_now`).
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck>;
@@ -749,6 +763,25 @@ impl Inspect for AibdInspect {
         let base = self.base_of(seat)?;
         // 18992 N1: names_between itself, in the author's repository (repo_safe first)
         crate::seat_worktree::before_claim(&base, &self.hooks, claim)
+    }
+
+    fn early(
+        &self,
+        db: &FlowDb,
+        seat: &str,
+        item: &str,
+        claim: &str,
+    ) -> Result<Vec<Early>, CannotCheck> {
+        let base = self.base_of(seat)?;
+        crate::seat_worktree::repo_safe(&base).map_err(CannotCheck::RepoUnsafe)?;
+        crate::dev_flow_brings::early_now(db, item, claim, &base, &self.hooks)
+            .map_err(CannotCheck::Git)
+    }
+
+    fn brings(&self, db: &FlowDb, want: &Reviewed) -> Result<Brings, CannotCheck> {
+        let base = self.base_of(&want.writer)?;
+        crate::seat_worktree::repo_safe(&base).map_err(CannotCheck::RepoUnsafe)?;
+        crate::dev_flow_brings::brings(db, want, &base, &self.hooks).map_err(CannotCheck::Git)
     }
 
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {
@@ -911,6 +944,26 @@ pub fn done_fields(
         head: head.ok(),
         runs,
     }
+}
+
+/// [`Early`] as a done keeps it (`before_commits`).
+pub fn early_field(got: Result<Vec<Early>, CannotCheck>) -> Field {
+    match got {
+        Ok(all) => {
+            let of = |e: &Early| json!({ "commit": e.commit, "seat": e.seat });
+            checked(Value::Array(all.iter().map(of).collect()))
+        }
+        Err(e) => cannot(&e),
+    }
+}
+
+/// The commits a done's checks list as there before its claim; none: it has no such list (filed
+/// before there was one).
+pub fn early_of(checks: &str) -> Option<Vec<String>> {
+    let v: Value = serde_json::from_str(checks).ok()?;
+    let all = v["before_commits"]["value"].as_array()?;
+    let of = |c: &Value| c["commit"].as_str().map(str::to_owned);
+    all.iter().map(of).collect()
 }
 
 /// The test files among `names` (§3): by their path, or a Rust file with `mod tests` at `head`.

@@ -3,6 +3,7 @@
 //! nothing filed), never of `dev_flow_now`, so the two are held against each other (aeb5c M1 4).
 
 use super::*;
+use crate::dev_flow_brings::{Brings, Early, Of};
 use crate::dev_flow_desk::{follows, NO_CALLS};
 use crate::dev_flow_lookback::{Inbox, Letter, LOOKBACK_ID_PREFIX, SUBMIT};
 use crate::dev_flow_split::{SplitAct, SplitCx, ITEM_DEFER, ITEM_UNDEFER, NEEDS_SET};
@@ -2046,6 +2047,100 @@ fn a_seat_with_no_copy_of_its_own_is_not_called_to_write() {
     ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d1")));
     says(SeatCopy::No);
     assert_eq!(h.now(A)["do"], DO_LOOKBACK, "reason: not_looked_back_on");
+}
+
+// DNW53 (做法 r10a 1) the reviewers are told of the commits there before the claim, and read them
+// with the rest AIB checked; none there, nothing is said
+#[test]
+fn what_was_there_before_the_claim_is_shown_to_the_reviewers() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let commit = "9".repeat(40);
+    let seat = Some(A.to_owned());
+    *h.repo.early.lock().expect("early") = vec![Early { commit, seat }];
+    hands_in(&h, A, &t[0]);
+    h.repo.early.lock().expect("early").clear();
+    hands_in(&h, C, &t[1]);
+    let read = |task: &str| {
+        let act = json!({ "type": crate::dev_flow_read::TASK_READ, "item": task });
+        ok(h.seat(B, &act))["done"].clone()
+    };
+    let (one, two) = (read(&t[0]), read(&t[1]));
+    let want = json!([{ "commit": "9".repeat(40), "seat": A }]);
+    let got = &one["checked"];
+    assert_eq!(got["before_commits"], want, "reason: not_shown");
+    assert_eq!(got["claim_head"], HEAD_1);
+    assert!(got["files"].is_array() && one["before_says"].is_string());
+    assert_eq!(two["checked"]["before_commits"], json!([]));
+    assert!(two["before_says"].is_null(), "reason: said_of_nothing");
+    let told = h.letters(DO_REVIEW);
+    let says = |task: &str| {
+        let of = |(_, x, _): &&(String, String, String)| x.contains(task);
+        let l = told.iter().find(of).expect("a letter");
+        l.1.contains("有 1 顆提交領取前就有")
+    };
+    assert!(says(&t[0]), "reason: the_reviewer_not_told");
+    assert!(!says(&t[1]), "reason: told_of_nothing");
+}
+
+// DNW54 (做法 r10b, aeb5c r10 L2) a done filed before there was a list is handed in again on the
+// same head; what was passed without the list does not count on it, and is asked anew
+#[test]
+fn a_done_with_no_list_is_handed_in_again_and_reviewed_again() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A]);
+    hands_in(&h, A, &t[0]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "precondition: lit");
+    let again = |k: &str| h.seat(A, &file(&t[0], "done", "again", k));
+    assert_eq!(code(&again("d2")).1, "nothing_new");
+    let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
+    let wait = std::time::Duration::from_secs(5);
+    raw.busy_timeout(wait).expect("busy");
+    raw.execute_batch("DROP TRIGGER ticket_checks_no_update")
+        .expect("drop");
+    let sql = "UPDATE ticket_checks SET checks = json_remove(checks, '$.before_commits')
+               WHERE ticket = ?1";
+    let n = raw.execute(sql, [h.done(&t[0])]).expect("update");
+    assert_eq!((n, h.lit(&t[0])), (1, true), "precondition: an_old_done");
+    ok(again("d3"));
+    assert!(!h.lit(&t[0]), "reason: passed_without_the_list");
+    for (s, k) in [(B, "r3"), (D, "r4")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "reason: never_passed_again");
+}
+
+// DNW55 (做法 r10b, aeb5c r10 L3, afb95 L1) what 合回 would bring that is not passed is there
+// before it is pressed; not read, nothing is said and 合回 is as it was; merged, nothing is
+#[test]
+fn what_merging_would_bring_is_said_before_it_is_pressed() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A]);
+    hands_in(&h, A, &t[0]);
+    let brings = || h.review_read(&t[0])["brings"].clone();
+    let of = Of {
+        id: "dfi_other".to_owned(),
+        commits: vec!["8".repeat(40)],
+    };
+    let b = Brings {
+        items: vec![of],
+        unmarked: vec!["7".repeat(40)],
+        ..Brings::default()
+    };
+    *h.repo.brings.lock().expect("brings") = Some(b);
+    assert!(brings().is_null(), "reason: said_of_what_is_not_passed");
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    let got = brings();
+    assert_eq!(got["items"][0]["item"], "dfi_other", "reason: not_said");
+    assert_eq!(got["unmarked"]["n"], 1, "reason: unmarked_not_said");
+    *h.repo.brings.lock().expect("brings") = None;
+    let read = h.review_read(&t[0]);
+    assert!(read["brings"].is_null() && read["lit"] == true);
 }
 
 // DNW50 (做法 r9 §3) what was merged into another folder than the one a seat's copy comes off is

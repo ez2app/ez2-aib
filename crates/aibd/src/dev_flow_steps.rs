@@ -67,6 +67,7 @@
 
 use crate::dev_flow::Refused;
 use crate::dev_flow_api::RUN_PREFIX;
+use crate::dev_flow_brings::Reviewed;
 use crate::dev_flow_desk::Desk;
 use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
@@ -667,6 +668,11 @@ pub(crate) fn place_of_no(said_no: Option<&str>, ids: &[&str]) -> (Option<usize>
     (at, said_no.is_some() && at.is_none())
 }
 
+/// A done's checks say what was there before its claim ([`tk::early_of`]).
+fn has_list(checks: &str) -> bool {
+    tk::early_of(checks).is_some()
+}
+
 /// §5: 合回 lit or not for `item` at this moment, with `vote` counted as filed.
 pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::Result<MergeState> {
     let mut out = MergeState {
@@ -680,6 +686,7 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
     let check = db.check(&done.id)?;
     let writer = writer_of_done(&done, check.as_ref().map(|c| c.checks.as_str()));
     out.writer = Some(writer.clone());
+    let listed = check.as_ref().is_some_and(|c| has_list(&c.checks));
     let Some(head) = check.and_then(|c| c.head) else {
         return Ok(out);
     };
@@ -703,13 +710,20 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         .filter(|t| t.kind == TicketKind::Claim.as_str())
         .map(|t| t.id.clone())
         .collect();
+    let checks = db.checks_of(item)?;
+    // r10b: a review of a done with no list did not see what the latest one lists
+    let of = |id: &str| checks.iter().find(|c| c.ticket == id);
+    let unshown = |id: &str| listed && of(id).is_some_and(|c| !has_list(&c.checks));
     let mut votes: Vec<(String, bool, bool)> = Vec::new();
-    for c in db.checks_of(item)?.iter().filter(|c| c.verdict.is_some()) {
+    for c in checks.iter().filter(|c| c.verdict.is_some()) {
         // 2.2: a review of a plan (審做法, about a claim) is not a review of the work
         if c.about.as_ref().is_some_and(|a| claims.contains(a)) {
             continue;
         }
         if !sent_back && c.about.as_deref().is_some_and(before_back) {
+            continue;
+        }
+        if c.about.as_deref().is_some_and(unshown) {
             continue;
         }
         // aeb5c r1 L1: a pass on an older head is not a pass on this one
@@ -1517,13 +1531,23 @@ impl Steps {
             f.now,
         );
         seen.fields.put("writer", tk::checked(json!(writer)));
+        // r10a: what was there before and is of no task, for the reviewers to read too
+        let early = match claim_head.as_deref() {
+            Some(c) => self.inspect.early(&self.db, &writer, &f.item.id, c),
+            None => Err(crate::seat_worktree::CannotCheck::HeadUnreadable),
+        };
+        let early = tk::early_field(early);
+        seen.fields.put("before_commits", early);
         cannot_stop(&seen.fields)?;
         if again {
-            let before = match rd(self.db.latest_done(&f.item.id))? {
-                Some(d) => rd(self.db.check(&d.id))?.and_then(|c| c.head),
+            let last = match rd(self.db.latest_done(&f.item.id))? {
+                Some(d) => rd(self.db.check(&d.id))?,
                 None => None,
             };
-            if before.is_some() && before == seen.head {
+            // a done filed before there was a list is handed in again for one (aeb5c r10 L2)
+            let listed = last.as_ref().is_some_and(|c| has_list(&c.checks));
+            let before = last.and_then(|c| c.head);
+            if before.is_some() && before == seen.head && listed {
                 // put back as it was handed in: the reviewers are called to it again
                 if let (Some(d), Some(h)) = (rd(self.db.latest_done(&f.item.id))?, &before) {
                     if rd(self.db.head_seen_of(&d.id))?.is_some() {
@@ -2216,23 +2240,41 @@ impl Steps {
         Ok(kept)
     }
 
-    /// `review` ([`review_now`]'s) with `not_here`: 合回 can never take the work of `item` here
-    /// ([`Call::mergeable`]; not read: it is not said) and it is not merged yet. Then not lit.
+    /// `review` ([`review_now`]'s) of work 合回 is lit for and that is not merged yet, with
+    /// `not_here`: 合回 can never take it here ([`Call::mergeable`]; not read: it is not said),
+    /// and then not lit; else with `brings`: what it would bring that is not passed, for the
+    /// person to see before pressing (r10b; not read: not there, and 合回 asks again).
     pub fn merge_here(&self, item: &str, mut review: Value) -> aib_store::Result<Value> {
-        let state = merge_state(&self.db, item, None)?;
-        let writer = state.writer.filter(|_| review["lit"] == true);
-        let mut never = writer.is_some_and(|w| self.call.mergeable(&w) == Some(false));
-        if never {
-            let at = self.db.latest_done(item)?.map(|d| d.at).unwrap_or_default();
-            let marks = self.db.after_marks()?;
-            let merged = aib_store::flow::MARK_MERGED;
-            let of = |m: &aib_store::flow::AfterMarkRow| m.item == item && m.kind == merged;
-            never = !marks.iter().any(|m| of(m) && m.at >= at);
+        review["not_here"] = json!(false);
+        if review["lit"] != true {
+            return Ok(review);
         }
-        if never {
+        let m = merge_state(&self.db, item, None)?;
+        let (Some(done), Some(head), Some(writer)) = (m.done, m.head, m.writer) else {
+            return Ok(review);
+        };
+        let at = self.db.latest_done(item)?.map(|d| d.at).unwrap_or_default();
+        let merged = aib_store::flow::MARK_MERGED;
+        let marks = self.db.after_marks()?;
+        let mut of = marks.iter().filter(|m| m.item == item && m.kind == merged);
+        if of.any(|m| m.at >= at) {
+            return Ok(review);
+        }
+        if self.call.mergeable(&writer) == Some(false) {
             review["lit"] = json!(false);
+            review["not_here"] = json!(true);
+            return Ok(review);
         }
-        review["not_here"] = json!(never);
+        let want = Reviewed {
+            item: item.to_owned(),
+            done,
+            head,
+            writer,
+        };
+        match self.inspect.brings(&self.db, &want) {
+            Ok(b) => review["brings"] = b.json(&want.writer),
+            Err(e) => tracing::debug!(why = ?e, "dev-flow: what 合回 would bring not read"),
+        }
         Ok(review)
     }
 
@@ -2992,6 +3034,10 @@ pub(crate) mod stand {
         pub(crate) unreadable: Mutex<bool>,
         /// What was committed before a claim (7.1.2 6.1).
         pub(crate) before: Mutex<Vec<String>>,
+        /// What a done lists as there before its claim and of no task (r10a).
+        pub(crate) early: Mutex<Vec<crate::dev_flow_brings::Early>>,
+        /// What 合回 would bring; none: not read.
+        pub(crate) brings: Mutex<Option<crate::dev_flow_brings::Brings>>,
         /// The claim heads the count was asked from: `("files", claim)`, `("before", claim)`.
         pub(crate) asked: Mutex<Vec<(&'static str, String)>>,
         /// The head of a seat's own copy, where seats have one each (2.4.5 B).
@@ -3010,6 +3056,8 @@ pub(crate) mod stand {
                 mod_tests: Mutex::new(vec!["crates/basket/src/lib.rs".to_owned()]),
                 unreadable: Mutex::new(false),
                 before: Mutex::new(Vec::new()),
+                early: Mutex::new(Vec::new()),
+                brings: Mutex::new(None),
                 asked: Mutex::new(Vec::new()),
                 own: Mutex::new(HashMap::new()),
                 merged: Mutex::new(false),
@@ -3082,6 +3130,26 @@ pub(crate) mod stand {
                 .expect("asked")
                 .push(("before", claim.to_owned()));
             Ok(self.before.lock().expect("before").clone())
+        }
+
+        fn early(
+            &self,
+            _: &FlowDb,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> Result<Vec<crate::dev_flow_brings::Early>, CannotCheck> {
+            self.read()?;
+            Ok(self.early.lock().expect("early").clone())
+        }
+
+        fn brings(
+            &self,
+            _: &FlowDb,
+            _: &Reviewed,
+        ) -> Result<crate::dev_flow_brings::Brings, CannotCheck> {
+            let of = self.brings.lock().expect("brings").clone();
+            of.ok_or(CannotCheck::NoBase)
         }
 
         fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {
