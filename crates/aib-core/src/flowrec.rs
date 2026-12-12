@@ -237,12 +237,15 @@ pub mod event {
     /// A seat's tool call refused by the flow's gate (FLOW 2.4.3): the seat, task and cell ids, the
     /// tool and the reason's code; once a minute for a seat, tool and reason (18992 r1 N1).
     pub const TOOL_REFUSED: &str = "dev_flow.tool.refused";
+    /// The flow's file stopped reading, or reads again (FLOW 2.4): `unreadable` true or false only;
+    /// a page reads `GET /api/v1/version` again.
+    pub const FILE_STATE: &str = "dev_flow.file_state";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 40] = [
+    pub const ALL: [&str; 41] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -279,6 +282,7 @@ pub mod event {
         CUSTOM_CELL_CHANGED,
         CUSTOM_PROPOSAL,
         TOOL_REFUSED,
+        FILE_STATE,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

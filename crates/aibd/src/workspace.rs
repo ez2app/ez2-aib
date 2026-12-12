@@ -494,6 +494,9 @@ pub async fn version(State(st): State<AppState>) -> Response {
     // N-web-worktree: the registered repos a dgrs seat may be opened with, names only
     let p = st.sessions.private_dir();
     body["repos"] = Value::Array(crate::repos::names(p.parent().unwrap_or(p)));
+    // AI Dev Flow's file not read stops every seat's host and site acts, the plugin on or off:
+    // the page says so (2.4 「流程檔打不開要讓人看到」 r3 §1)
+    body["dev_flow_file"] = json!(crate::dev_flow_custom::file_state());
     // 043dd 9ea086eb81: the seat modes a repo may be given to
     body["repo_modes"] = json!(crate::repos::REPO_MODES);
     // 043dd (519d0 自測 r3 M3): sessions running at once, so the page says a new seat will

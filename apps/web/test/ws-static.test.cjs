@@ -8904,6 +8904,28 @@ const shortcutChecks = (async () => {
   ok(['push', 'spend', 'outbound', 'host'].every((c) => rs.includes('"ui.devflow.custom.class_' + c + '"') && terms.some((t) => t.key === 'ui.devflow.custom.class_' + c)), 'reason: custom_class_keys_differ');
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
 }
+// 15k-2. FLOW 2.4 流程檔打不開要讓人看到(ws.js,做法 r3 §2;R2、R15、R22、R23):dev_flow_file 是 unreadable 才有頂上那一條,沒有關閉鈕;
+//        ok 或舊版沒有這一欄 ⇒ 沒有;四語同 GLOSSARY;事件來了、串流又接上才重讀版本,不輪詢
+{
+  const a = ws.indexOf('  const FLOW_FILE_W = {'), b = ws.indexOf('\n', ws.indexOf('  async function flowFileRead('));
+  ok(a > 0 && b > a, 'reason: flow_file_block_missing');
+  const part = ws.slice(a, b), c = { S: {}, esc: (t) => String(t).replace(/</g, '&lt;'), lang: 'zh-TW', drawn: 0, gets: [] };
+  c.askLang = () => c.lang; c.soft = (p) => p; c.renderSoft = () => { c.drawn += 1; };
+  c.get = async (u) => { c.gets.push(u); if (c.fail) throw new Error('x'); return c.reply; };
+  vm.createContext(c); vm.runInContext(part + '\nthis.F = { FLOW_FILE_W, flowFileBar, flowFileRead };', c);
+  for (const v of [undefined, null, {}, { dev_flow_file: 'ok' }]) { c.S.version = v; ok(c.F.flowFileBar() === '', 'reason: flow_file_bar_for_no_reason ' + JSON.stringify(v)); }
+  c.S.version = { dev_flow_file: 'unreadable' };
+  const term = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.find((t) => t.key === 'ui.ws.flow_file_unread') || {};
+  for (const l of ['zh-TW', 'en', 'ja', 'ko']) { c.lang = l; const h = c.F.flowFileBar(); ok(!!term[l] && h.includes('>' + term[l] + '</div>') && h.includes('role="alert"'), 'reason: flow_file_words_differ ' + l); ok(!/<button|data-/.test(h), 'reason: flow_file_bar_can_be_closed'); ok(!/aibd|dev[_-]flow|sqlite/.test(h), 'reason: flow_file_shows_internal_name'); }
+  ok(ws.includes('${bootBar()}${flowFileBar()}'), 'reason: flow_file_bar_not_drawn');
+  ok(!/setInterval|setTimeout/.test(part) && ws.includes("if (blk.includes('\"type\":\"dev_flow.file_state\"')) flowFileRead();") && ws.includes('if (PUSH.up) flowFileRead();') && read('crates/aib-core/src/flowrec.rs').includes('pub const FILE_STATE: &str = "dev_flow.file_state";'), 'reason: flow_file_not_read_again');
+  ok(/\.ffbar\{[^}]*var\(--red\)/.test(read('apps/web/dist/ws.css')), 'reason: flow_file_css');
+  lateChecks.push((async () => {
+    c.reply = { dev_flow_file: 'ok' }; await c.F.flowFileRead();
+    ok(c.gets.join() === '/api/v1/version' && c.F.flowFileBar() === '' && c.drawn === 1, 'reason: flow_file_bar_stays');
+    c.fail = true; await c.F.flowFileRead(); ok(c.S.version.dev_flow_file === 'ok' && c.drawn === 1, 'reason: flow_file_lost_version');
+  })());
+}
 // 15l. FLOW 2.6.3 改過的紀錄(dev-flow.js 流程規章裡那一段,做法 r2 §3;R2、R14、R15、R19、R22、R23):每一版誰、何時、改了什麼照 AIB 的
 //      …/changes 畫,頁面不自己比;跟前一版並排讀 ?version=n,只能看(框裡沒有能按的);字只走 textContent;不計時、不輪詢,跟著規章重讀,
 //      一樣不重畫;格子照那一版的種類叫名字(同一個 key 刪了再加是別種,不能拿現在的去叫),不顯示 key、頁面代號、錯誤碼;四語同 GLOSSARY

@@ -525,6 +525,14 @@ pub fn writer_of_done(done: &TicketRow, checks: Option<&str>) -> String {
         .map_or_else(|| done.who.clone(), str::to_owned)
 }
 
+/// Where the person's last 不對 (`said_no`, its ticket) is among the item's tickets `ids`, oldest
+/// first; `true` when one was said and its ticket is not there: 合回 is not lit then (afb95 2.3.5
+/// N1, R25).
+pub(crate) fn place_of_no(said_no: Option<&str>, ids: &[&str]) -> (Option<usize>, bool) {
+    let at = said_no.and_then(|no| ids.iter().position(|id| *id == no));
+    (at, said_no.is_some() && at.is_none())
+}
+
 /// §5: 合回 lit or not for `item` at this moment, with `vote` counted as filed.
 pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::Result<MergeState> {
     let mut out = MergeState {
@@ -547,8 +555,9 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
     let tickets = db.tickets_of(item)?;
     // 2.3.5: a done the person said 不對 to is handed in again first, whoever passed it, and what
     // was passed before that 不對 does not count on the next done, its head the same or not
-    let back = db.last_sendback(item)?.map(|b| b.id);
-    let back = back.and_then(|id| tickets.iter().position(|t| t.id == id));
+    let said_no = db.last_sendback(item)?.map(|b| b.id);
+    let ids: Vec<&str> = tickets.iter().map(|t| t.id.as_str()).collect();
+    let (back, lost) = place_of_no(said_no.as_deref(), &ids);
     let before_back = |id: &str| back.is_some_and(|at| tickets[..at].iter().any(|t| t.id == id));
     let sent_back = before_back(&done.id);
     let who: HashMap<String, String> = tickets
@@ -602,7 +611,7 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         .cloned()
         .collect();
     // (a) different seats, as many as the rules want
-    out.lit = !sent_back && out.passed.len() >= out.need;
+    out.lit = !lost && !sent_back && out.passed.len() >= out.need;
     out.head = Some(head);
     Ok(out)
 }

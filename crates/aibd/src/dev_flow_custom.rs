@@ -39,7 +39,7 @@ use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_
 use crate::dev_flow::{Opened, Refused};
 use crate::dev_flow_api::{bad, check_idem, kept, kept_text, key_of, parse, said, wrote, Said};
 use crate::dev_flow_rulebook as rb;
-use aib_core::flowrec::event::{CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, TOOL_REFUSED};
+use aib_core::flowrec::event::{CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, TOOL_REFUSED};
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{
     custom_id_of, guarded_at, refusal_id, text_setting, CustomEdit, CustomVersionRow, FromProposal,
@@ -54,6 +54,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// The page makes a cell.
@@ -91,6 +92,8 @@ pub const AGGREGATE: &str = "dev_flow_custom";
 pub const CELL_AGG_PREFIX: &str = "dev-flow:custom:";
 /// A seat's refusals' aggregate id is this and the seat.
 pub const TOOL_AGG_PREFIX: &str = "dev-flow:tool:";
+/// The flow's file's own aggregate id (its [`FILE_STATE`] events).
+pub const FILE_AGG: &str = "dev-flow:file";
 
 // ---- 2.4.1: a cell's body (做法 r4 §1, R29) ----
 
@@ -727,9 +730,69 @@ fn keep_refusal(db: &FlowDb, store: &Store, seat: &str, act: &str, r: &Refusal, 
     }
 }
 
+/// Whether the gate's last read of the flow's file failed (2.4 「流程檔打不開要讓人看到」 r3 §1).
+/// Set by [`gate_with`] alone; the server's is one ([`FILE_UNREAD`]), a test has its own.
+#[derive(Debug, Default)]
+pub struct FileFlag(AtomicBool);
+
+impl FileFlag {
+    pub const fn new() -> Self {
+        FileFlag(AtomicBool::new(false))
+    }
+
+    pub fn unread(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// The last read's result. Read and set in one swap, so two acts at once tell one change
+    /// (afb95 r2): `true` for the one that changed it.
+    fn put(&self, unread: bool) -> bool {
+        self.0.swap(unread, Ordering::SeqCst) != unread
+    }
+}
+
+static FILE_UNREAD: FileFlag = FileFlag::new();
+
+/// `dev_flow_file` of `GET /api/v1/version`: `ok` or `unreadable`, always one of the two, so a
+/// version that does not know the field is never read as a good one (afb95 r2 M1). Never why,
+/// nor where the file is: that is in aibd's log.
+fn file_word(open: bool, unread: bool) -> &'static str {
+    if open && !unread {
+        "ok"
+    } else {
+        "unreadable"
+    }
+}
+
+/// [`file_word`] of the server's file now, the plugin on or off: not open since the start, or the
+/// gate's last read of it failed.
+pub fn file_state() -> &'static str {
+    file_word(opened().is_ok(), FILE_UNREAD.unread())
+}
+
+/// Keep what a read of the file came to; a change tells the open pages once (they read the
+/// version again). The event is in the main database, not in the flow's file, and says only
+/// which of the two it is.
+fn file_read(flag: &FileFlag, store: &Store, unread: bool) {
+    if !flag.put(unread) {
+        return;
+    }
+    tell(
+        store,
+        new_id("ff_"),
+        FILE_AGG.to_owned(),
+        FILE_STATE,
+        &crate::sessions::now_rfc3339(),
+        json!({ "unreadable": unread }),
+    );
+}
+
 /// The gate with the file as `open` gives it (the server's, or a test's): opened only for an act
-/// with classes (18992 r1 L1); not open, refused (R25). A refusal is kept.
+/// with classes (18992 r1 L1); not open, refused (R25). A refusal is kept. `flag` keeps whether
+/// the file read: an act with no class read nothing and leaves it; a dry record not kept is
+/// refused, but the file did read.
 pub fn gate_with(
+    flag: &FileFlag,
     open: impl FnOnce() -> Opened,
     store: &Store,
     seat: &str,
@@ -744,10 +807,13 @@ pub fn gate_with(
         Ok(db) => db,
         Err(reason) => {
             tracing::warn!(reason = %reason, "dev-flow gate: the flow's file is not open");
+            file_read(flag, store, true);
             return no(Why::FlowUnread, None, None);
         }
     };
     let g = judge(&db, seat, act, allow);
+    let unread = matches!(&g, Gate::Refused(r) if r.why == Why::FlowUnread);
+    file_read(flag, store, unread);
     match &g {
         Gate::Refused(r) => keep_refusal(&db, store, seat, act, r, now_ms),
         Gate::Dry(t) => {
@@ -833,9 +899,10 @@ pub async fn flow_tool_gate(
     let (store, act) = (st.store.clone(), act.to_owned());
     let at = now_ms();
     let named = act.clone();
-    let got =
-        tokio::task::spawn_blocking(move || gate_with(opened, &store, &seat, &act, ALLOW, at))
-            .await;
+    let got = tokio::task::spawn_blocking(move || {
+        gate_with(&FILE_UNREAD, opened, &store, &seat, &act, ALLOW, at)
+    })
+    .await;
     match got {
         Ok(g) => gate_answer(&g, &named),
         Err(_) => Some(refusal_response(&Refusal {
@@ -1995,7 +2062,15 @@ mod tests {
     fn a_tool_its_cell_does_not_declare_is_refused_and_kept() {
         let h = here(&["outbound"]);
         at_cell(&h);
-        let g = gate_with(opened_db(&h), &h.store, WRITER, "site_push", TEST_PUSH, 0);
+        let g = gate_with(
+            &FileFlag::new(),
+            opened_db(&h),
+            &h.store,
+            WRITER,
+            "site_push",
+            TEST_PUSH,
+            0,
+        );
         assert_eq!(why(&g), "action_not_declared");
         let rows = h.db.refusals_of(ITEM).expect("rows");
         assert_eq!(rows.len(), 1, "reason: refusal_not_kept");
@@ -2099,7 +2174,15 @@ mod tests {
     fn a_dry_run_keeps_the_act_and_hands_it_to_no_other_gate() {
         let h = here_run(&["push", "outbound"], Some(RunMode::Dry));
         at_cell(&h);
-        let g = gate_with(opened_db(&h), &h.store, WRITER, "site_push", TEST_PUSH, 0);
+        let g = gate_with(
+            &FileFlag::new(),
+            opened_db(&h),
+            &h.store,
+            WRITER,
+            "site_push",
+            TEST_PUSH,
+            0,
+        );
         assert_eq!(why(&g), "dry", "reason: dry_run_handed_on");
         let rows = h.db.dry_records_of(&flow_run(ITEM)).expect("rows");
         assert_eq!(rows.len(), 1, "reason: dry_not_kept");
@@ -2109,7 +2192,15 @@ mod tests {
         assert_eq!(r.status(), StatusCode::OK);
         let h = here_run(&["push", "outbound"], Some(RunMode::Real));
         at_cell(&h);
-        let g = gate_with(opened_db(&h), &h.store, WRITER, "site_push", TEST_PUSH, 0);
+        let g = gate_with(
+            &FileFlag::new(),
+            opened_db(&h),
+            &h.store,
+            WRITER,
+            "site_push",
+            TEST_PUSH,
+            0,
+        );
         assert_eq!(why(&g), "through");
         assert!(gate_answer(&g, "site_push").is_none(), "reason: real_held");
     }
@@ -2222,13 +2313,29 @@ mod tests {
         let h = here(&["outbound"]);
         at_cell(&h);
         for _ in 0..3 {
-            let g = gate_with(opened_db(&h), &h.store, WRITER, "site_push", ALLOW, 120_000);
+            let g = gate_with(
+                &FileFlag::new(),
+                opened_db(&h),
+                &h.store,
+                WRITER,
+                "site_push",
+                ALLOW,
+                120_000,
+            );
             assert_eq!(why(&g), "action_not_declared");
         }
         let rows = h.db.refusals_of(ITEM).expect("rows");
         assert_eq!(rows.iter().map(|r| r.times).collect::<Vec<_>>(), vec![3]);
         assert_eq!(events(&h, TOOL_REFUSED), 1, "reason: event_each_time");
-        gate_with(opened_db(&h), &h.store, WRITER, "site_push", ALLOW, 180_000);
+        gate_with(
+            &FileFlag::new(),
+            opened_db(&h),
+            &h.store,
+            WRITER,
+            "site_push",
+            ALLOW,
+            180_000,
+        );
         assert_eq!(h.db.refusals_of(ITEM).expect("rows").len(), 2);
     }
 
@@ -2342,12 +2449,20 @@ mod tests {
             "site_status",
         ] {
             assert_eq!(
-                why(&gate_with(open, &h.store, WRITER, act, ALLOW, 0)),
+                why(&gate_with(&FileFlag::new(), open, &h.store, WRITER, act, ALLOW, 0)),
                 "free"
             );
         }
         assert_eq!(opened_n.get(), 0, "reason: file_opened_for_a_classless_act");
-        let g = gate_with(open, &h.store, WRITER, "site_push", ALLOW, 0);
+        let g = gate_with(
+            &FileFlag::new(),
+            open,
+            &h.store,
+            WRITER,
+            "site_push",
+            ALLOW,
+            0,
+        );
         assert_eq!(why(&g), "flow_unreadable", "reason: unread_let_through");
         assert_eq!(opened_n.get(), 1);
     }
@@ -2504,5 +2619,127 @@ mod tests {
             h.db.step_custom(id).expect("read"),
             Some(("cc_1".into(), 2))
         );
+    }
+
+    fn file_states(h: &Here) -> Vec<Value> {
+        let all = h.store.events_after(0, 1000).expect("events");
+        all.iter()
+            .filter(|e| e.event_type == FILE_STATE)
+            .map(|e| e.payload.clone())
+            .collect()
+    }
+
+    // DCU-18 (流程檔打不開 r3 §1 §2, test 2, 2c, 3) the flag follows the last read of the file and
+    // each change tells the pages once; what is told is the one word, no path and no reason
+    #[test]
+    fn a_file_that_does_not_read_is_told_once_and_so_is_its_return() {
+        let h = here(&["outbound"]);
+        at_cell(&h);
+        let flag = FileFlag::new();
+        let broken = || Err("/secret/dev-flow.sqlite is broken".to_string());
+        let bad = || gate_with(&flag, broken, &h.store, WRITER, "site_push", ALLOW, 0);
+        let good = || {
+            gate_with(
+                &flag,
+                opened_db(&h),
+                &h.store,
+                WRITER,
+                "site_push",
+                ALLOW,
+                0,
+            )
+        };
+        assert_eq!(why(&good()), "action_not_declared");
+        assert!(file_states(&h).is_empty(), "reason: told_with_no_change");
+        assert_eq!(why(&bad()), "flow_unreadable");
+        assert!(flag.unread(), "reason: flag_not_up");
+        assert_eq!(why(&bad()), "flow_unreadable");
+        let up = json!({ "unreadable": true });
+        assert_eq!(
+            file_states(&h),
+            vec![up.clone()],
+            "reason: told_each_time_or_more_than_the_word"
+        );
+        assert_eq!(why(&good()), "action_not_declared");
+        assert!(!flag.unread(), "reason: flag_not_down");
+        good();
+        assert_eq!(
+            file_states(&h),
+            vec![up, json!({ "unreadable": false })],
+            "reason: return_not_told_once"
+        );
+    }
+
+    // DCU-19 (r3 test 2a; 18992 r1 L1) an act with no class read nothing: the flag stays up
+    #[test]
+    fn an_act_that_reads_nothing_leaves_the_flag() {
+        let h = here(&["outbound"]);
+        let flag = FileFlag::new();
+        let broken = || Err("broken".to_string());
+        gate_with(&flag, broken, &h.store, WRITER, "site_push", ALLOW, 0);
+        let g = gate_with(
+            &flag,
+            opened_db(&h),
+            &h.store,
+            WRITER,
+            "seat_send",
+            ALLOW,
+            0,
+        );
+        assert_eq!(why(&g), "free");
+        assert!(flag.unread(), "reason: flag_down_with_nothing_read");
+        assert_eq!(file_states(&h).len(), 1);
+    }
+
+    // DCU-20 (r3 test 2, 2b; 18992 r1 L1) the file open but its tables not reading puts the flag
+    // up; a dry record not kept is refused all the same, but the file read: the flag stays down
+    #[test]
+    fn a_dry_record_not_kept_is_not_a_file_unread() {
+        let h = here_run(&["push", "outbound"], Some(RunMode::Dry));
+        at_cell(&h);
+        let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
+        raw.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON dry_records
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .expect("trigger");
+        let flag = FileFlag::new();
+        let go = || {
+            gate_with(
+                &flag,
+                opened_db(&h),
+                &h.store,
+                WRITER,
+                "site_push",
+                TEST_PUSH,
+                0,
+            )
+        };
+        assert_eq!(why(&go()), "flow_unreadable", "reason: unkept_let_through");
+        assert!(!flag.unread(), "reason: flag_up_for_a_record_not_kept");
+        raw.execute_batch("ALTER TABLE item_roles RENAME TO item_roles_gone;")
+            .expect("rename");
+        assert_eq!(why(&go()), "flow_unreadable");
+        assert!(flag.unread(), "reason: unread_table_not_seen");
+    }
+
+    // DCU-21 (r3 test 1; afb95 r2 M1) the version always says one of the two words, the plugin on
+    // or off, on its fallback too
+    #[test]
+    fn the_version_always_says_whether_the_file_reads() {
+        assert_eq!(file_word(true, false), "ok", "reason: ok_not_said");
+        for (open, unread) in [(false, false), (false, true), (true, true)] {
+            assert_eq!(file_word(open, unread), "unreadable", "reason: bad_as_ok");
+        }
+        let src = include_str!("workspace.rs").replace("\r\n", "\n");
+        let f = &src[src.find("pub async fn version(").expect("route")..];
+        let f = &f[..f.find("\n}\n").expect("end")];
+        assert!(
+            f.contains(
+                "\n    body[\"dev_flow_file\"] = json!(crate::dev_flow_custom::file_state());\n"
+            ),
+            "reason: version_says_nothing"
+        );
+        assert!(!f.contains("plugin_on"), "reason: only_while_on");
     }
 }

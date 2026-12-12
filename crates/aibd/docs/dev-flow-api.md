@@ -862,6 +862,14 @@ The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when
 
 Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute. Ids and codes only, never a cell's words.
 
+`dev_flow.file_state` `{"unreadable"}` (aggregate id `dev-flow:file`): the flow's file stopped reading, or reads again, once a change. It is in the main database, so it is told when the flow's own file is the broken one.
+
+### `dev_flow_file` of `GET /api/v1/version`
+
+`"ok"` or `"unreadable"`, always there, the plugin on or off: what the **last** read came to (not opened at aibd's start, or the gate's last read failed). It goes back to `ok` with the next read that works, which may be a while when no seat acts. A dry record that could not be kept, or a gate that did not finish, refuses the act and does not change it. No reason and no path: aibd's log has them. The page shows a line at its top while it is `unreadable`.
+
+After an update or a rollback the sheet reads it: only `"ok"` passes. An aibd older than this field has none: read its log for `AI Dev Flow file not opened` instead, and when that cannot be read write "not checked", never "passed".
+
 ### Two notes on the gate (afb95 2.4 N1 N2)
 
 - `flow_unreadable`: `dev-flow.sqlite` not opened or not read (an older aibd on a newer file, a broken file, a full disk) stops **every** host and site act of every seat, the plugin on or off, and there is no switch to let them pass: a seat could else break the file to get past the gate. The refusal says so, and aibd's log has the reason. After going back to an older aibd, see first that it opens the file.

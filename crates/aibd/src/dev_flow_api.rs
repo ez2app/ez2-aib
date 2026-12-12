@@ -11429,4 +11429,18 @@ mod tests {
         ok(h.seat(A, &file(one, "done", DONE_TEXT, "d-one-2")));
         h.planned(A, two, "last");
     }
+
+    /// afb95 2.3.5 N1 (R25): a 不對 whose ticket is not among the item's is not read as no 不對.
+    #[test]
+    fn a_no_whose_ticket_is_not_there_keeps_the_merge_dark() {
+        let at = crate::dev_flow_steps::place_of_no;
+        assert_eq!(at(None, &["t1"]), (None, false));
+        assert_eq!(at(Some("t2"), &["t1", "t2", "t3"]), (Some(1), false));
+        assert_eq!(at(Some("t9"), &["t1"]), (None, true), "reason: taken_as_none");
+        let src = include_str!("dev_flow_steps.rs");
+        assert!(
+            src.contains("    out.lit = !lost && !sent_back && "),
+            "reason: lit_all_the_same"
+        );
+    }
 }

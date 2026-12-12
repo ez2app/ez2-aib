@@ -2023,6 +2023,7 @@ label.rvr{cursor:pointer}
 .heatr{background:var(--card);border-color:var(--line)}
 .heatr .hbar{background:var(--line2)}
 
+.ffbar{padding:8px 14px;text-align:center;font-weight:600;background:color-mix(in srgb,var(--red) 24%,var(--panel));color:var(--text);border-bottom:1px solid var(--red)}
 .wlbar{font-size:11px;line-height:18px;text-align:center;letter-spacing:.04em;background:repeating-linear-gradient(135deg,rgba(240,190,70,.16) 0 8px,transparent 8px 16px);color:var(--dim);border-bottom:1px solid var(--line2)}
 
 /* Andy 11-27 20:2x:AI 登入 = 用量方格(同終端機用量面板)+ 重綁 */

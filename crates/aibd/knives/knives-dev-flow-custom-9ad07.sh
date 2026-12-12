@@ -157,6 +157,43 @@ ku '            if open >= limits.open_max {' \
    '            if open > limits.open_max {' \
    proposals_are_limited_and_taken_once_as_shown
 
+# ---- 2.4 流程檔打不開要讓人看到 (做法 r3 §4) ----
+# DCU33 (DCU-18) the flag never goes up
+kc '    file_read(flag, store, unread);' '    file_read(flag, store, unread && act.is_empty());' \
+   a_dry_record_not_kept_is_not_a_file_unread
+# DCU34 (DCU-18) the flag never comes down
+kc '        self.0.swap(unread, Ordering::SeqCst) != unread' \
+   '        unread && !self.0.swap(true, Ordering::SeqCst)' \
+   a_file_that_does_not_read_is_told_once_and_so_is_its_return
+# DCU35 (DCU-18, test 2c) told at every refusal, not at a change
+kc '    if !flag.put(unread) {' '    if !flag.put(unread) && !unread {' \
+   a_file_that_does_not_read_is_told_once_and_so_is_its_return
+# DCU36 (DCU-18, test 3) the event brings more than the word
+kc '        json!({ "unreadable": unread }),' '        json!({ "unreadable": unread, "why": opened().err() }),' \
+   a_file_that_does_not_read_is_told_once_and_so_is_its_return
+# DCU37 (DCU-19, test 2a) an act with no class puts the flag down
+kc $'    if tool_class(act).is_empty() {\n        return Gate::Free;\n    }\n    let db = match open() {' \
+   $'    if tool_class(act).is_empty() {\n        file_read(flag, store, false);\n        return Gate::Free;\n    }\n    let db = match open() {' \
+   an_act_that_reads_nothing_leaves_the_flag
+# DCU38 (DCU-20, test 2b) a dry record not kept puts the flag up
+kc '            if !keep_dry(&db, act, t) {' \
+   '            if !keep_dry(&db, act, t) { file_read(flag, store, true);' \
+   a_dry_record_not_kept_is_not_a_file_unread
+# DCU39 (DCU-21, afb95 r2 M1) a file that does not read is said as ok
+kc '    if open && !unread {' '    if open {' \
+   the_version_always_says_whether_the_file_reads
+# DCU40 (DCU-21, test 1) the version says it only while the plugin is on
+python3 -I scripts/knife.py crates/aibd/src/workspace.rs \
+   '    body["dev_flow_file"] = json!(crate::dev_flow_custom::file_state());' \
+   '    if crate::dev_flow::plugin_on() { body["dev_flow_file"] = json!(crate::dev_flow_custom::file_state()); }' \
+   --expect-fail the_version_always_says_whether_the_file_reads \
+   -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
+# DCU41 (ws-static 15k-2) the page draws nothing
+python3 -I scripts/knife.py apps/web/dist/ws.js \
+   "S.version.dev_flow_file === 'unreadable' ?" "S.version.dev_flow_file === 'broken' ?" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'
 import subprocess, sys

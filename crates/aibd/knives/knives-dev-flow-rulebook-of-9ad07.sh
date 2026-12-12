@@ -397,7 +397,7 @@ kd '        if !open || !is_back(&from, &to) {' \
    '        if !open || !is_back(&from, &to) || to != CODE {' \
    a_plan_sent_back_reaches_the_writer_named_after
 # DRO95 (test 4) a done the person sent back still lights 合回
-kd '    out.lit = !sent_back && out.passed.len() >= out.need;' \
+kd '    out.lit = !lost && !sent_back && out.passed.len() >= out.need;' \
    '    out.lit = (!sent_back || !out.passed.is_empty()) && out.passed.len() >= out.need;' \
    a_not_ok_in_the_lookback_goes_to_the_code
 # DRO96 (test 5) a cell gone takes another kind's default
@@ -421,6 +421,10 @@ kd '            PLAN if is_back(&from, &to) => &mut out.plan,' \
 kd '        if !sent_back && c.about.as_deref().is_some_and(before_back) {' \
    '        if sent_back && c.about.as_deref().is_some_and(before_back) {' \
    a_not_ok_in_the_lookback_goes_to_the_code
+
+# DRO101 (afb95 2.3.5 N1) a 不對 whose ticket is not there is taken for none
+kd '    (at, said_no.is_some() && at.is_none())' '    (at, said_no.is_some() && at.is_some() && ids.is_empty())' \
+   a_no_whose_ticket_is_not_there_keeps_the_merge_dark
 
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
 python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'

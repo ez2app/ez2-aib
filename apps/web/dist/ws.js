@@ -1490,6 +1490,11 @@
   async function dryCheck() { if (hasAct('dryrun_state') !== true) return; try { await act('dryrun_state', {}); } catch (e) { /* 讀不到就照舊,不猜 */ } }
   const dryBar = () => { if (S.dryRun !== true) return ''; const f = typeof fpSay === 'function' ? fpSay : (t) => t, hm = Number.isInteger(S.dryUntil) ? new Date(S.dryUntil * 1000).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''; return `<div class="drybar" role="status"><b>🧪 ${esc(f(S.dryBand || (typeof fpSay === 'function' ? fpSay : (t) => t)('試跑中:不會跳指紋、不會寫入')))}</b><span>只有清理、清空垃圾桶、優化能試跑;其他會寫東西的動作這段時間都不會做${hm ? ' · ' + esc(hm) + ' 自動關' : ''}</span></div>`; };
   const pvBar = () => wlBar() + dryBar() + pvBar0();
+  // AI 開發流程的檔打不開(FLOW 2.4「流程檔打不開要讓人看到」做法 r3 §2):GET /api/v1/version 的 dev_flow_file 是 unreadable ⇒ 頂上一條,
+  // 沒有關閉鈕;舊版 AIB 沒有這一欄 ⇒ 不出。不輪詢(R2):開頁讀版本那一次、串流斷了又接上、dev_flow.file_state 來了才重讀
+  const FLOW_FILE_W = { 'zh-TW': "AI 開發流程的檔打不開，所以每一個 AI 的主機和網站動作都先停住。這不代表主機壞了。請看 AIB 的紀錄；檔修好後沒有恢復的話，重開 AIB。", en: "The AI Dev Flow file can't be opened, so every AI's host and website actions are stopped. This doesn't mean the host is broken. Check AIB's log; if it doesn't recover after the file is fixed, restart AIB.", ja: "AI 開発フローのファイルを開けないため、すべての AI のホスト操作とサイト操作を止めています。ホストが壊れたわけではありません。AIB のログを確認し、ファイルを直しても戻らないときは AIB を再起動してください。", ko: "AI 개발 플로우 파일을 열 수 없어 모든 AI의 호스트 작업과 사이트 작업을 멈췄습니다. 호스트가 고장 났다는 뜻은 아닙니다. AIB 로그를 확인하고, 파일을 고친 뒤에도 돌아오지 않으면 AIB를 다시 시작하세요." };
+  const flowFileBar = () => (S.version && S.version.dev_flow_file === 'unreadable' ? `<div class="ffbar" role="alert">${esc(FLOW_FILE_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || FLOW_FILE_W['zh-TW'])}</div>` : '');
+  async function flowFileRead() { const v = await soft(get('/api/v1/version')).catch(() => null); if (!v) return; S.version = v; renderSoft(); }
   const pvBar0 = () => {
     if (!inPreview()) return '';
     const nag = pvNag(), bh = S.pvBehind > 0 ? `落後 ${S.pvBehind} 版 · ` : '';
@@ -13669,7 +13674,7 @@
         ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
-    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}${flowFileBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
@@ -15062,6 +15067,7 @@
       // 人格提案(aeb5c REVIEW-ppdecide-ea3390dabd M1):第一輪 tick 走配對分支、接上後不再 tick ⇒ 開頁那一次也要在這裡;
       // 第一次接上 = 開頁那一次(讀過就不重讀),之後每次接上 = 斷線又接上,斷著時的事件可能漏了,重讀一次
       if (PUSH.up && typeof swRead === 'function') swRead(); // 斷著時的事件可能漏了
+      if (PUSH.up) flowFileRead(); // 換版或退版後接上:流程檔打不打得開重看一次
       if (PUSH.up) { if (typeof ppRead === 'function') ppRead(); } else if (typeof ppFirst === 'function') ppFirst();
       PUSH.up = true;
       const rd = r.body.getReader(), dec = new TextDecoder();
@@ -15078,6 +15084,7 @@
             if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
+            if (blk.includes('"type":"dev_flow.file_state"')) flowFileRead(); // 流程檔打不開了 / 又讀得到了
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();
