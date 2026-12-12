@@ -160,16 +160,22 @@ fn open_in(
 fn picked(mut open: Vec<(NoteRow, usize, usize)>) -> Vec<(NoteRow, usize)> {
     open.retain(|(_, _, here)| *here < NOTE_TIMES);
     open.sort_by_key(|(_, _, here)| *here > 0);
-    let mut out: Vec<(NoteRow, usize)> = Vec::new();
-    let mut chars = 0;
-    for (n, all, _) in open {
-        chars += n.text.chars().count();
-        if out.len() == NOTES_AT_ONCE || (chars > NOTES_CHARS && !out.is_empty()) {
+    open.truncate(fits(open.iter().map(|(n, _, _)| n)));
+    open.into_iter().map(|(n, all, _)| (n, all)).collect()
+}
+
+/// How many of `notes`, from the first, go in one answer with their words: [`NOTES_AT_ONCE`]
+/// and [`NOTES_CHARS`]; one alone always goes.
+pub fn fits<'a>(notes: impl Iterator<Item = &'a NoteRow>) -> usize {
+    let (mut n, mut chars) = (0, 0);
+    for r in notes {
+        chars += r.text.chars().count();
+        if n == NOTES_AT_ONCE || (chars > NOTES_CHARS && n > 0) {
             break;
         }
-        out.push((n, all));
+        n += 1;
     }
-    out
+    n
 }
 
 /// Keeps how a seat took a note, once: another sheet that named it was first, and its answer
@@ -184,7 +190,10 @@ pub(super) fn ack_in(tx: &Transaction<'_>, a: &NoteAck) -> rusqlite::Result<usiz
 }
 
 impl FlowDb {
-    /// Write a note on an item that is neither done nor put aside (itself or above it).
+    /// Write a note on an item of the tree now (one of a breakdown before is [`ItemMissing`]: no
+    /// card shows it and no seat writes it), neither done nor put aside (itself or above it).
+    ///
+    /// [`ItemMissing`]: FlowRefused::ItemMissing
     pub fn add_note(
         &self,
         n: NewNote,
@@ -200,6 +209,10 @@ impl FlowDb {
             let Some(item) = item_in(&tx, &n.item)? else {
                 return refused(tx, &key, keep, FlowRefused::ItemMissing);
             };
+            let now = current_items_in(&tx, &item.project)?;
+            if !now.iter().any(|i| i.id == item.id) {
+                return refused(tx, &key, keep, FlowRefused::ItemMissing);
+            }
             if chain_in(&tx, &item.id)?.is_none() {
                 return refused(tx, &key, keep, FlowRefused::AlreadySkipped);
             }

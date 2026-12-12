@@ -120,6 +120,13 @@ impl Running {
     }
 }
 
+/// How many acts of `who` run now.
+#[cfg(test)]
+pub(crate) fn running(who: &str) -> usize {
+    let all = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    all.get(who).copied().unwrap_or(0)
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         let mut all = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);

@@ -34,7 +34,7 @@ use std::time::Instant;
 
 /// A seat reads its own task (a seat's token only).
 pub const TASK_READ: &str = "dev_flow_task_read";
-pub(crate) const TASK_READ_TAKES: &str = "type, item, ticket?";
+pub(crate) const TASK_READ_TAKES: &str = "type, item, ticket?, note?";
 
 /// A read over this many bytes, unless it is of one ticket, gives no form; what is left (the
 /// lines of 怎麼試, the list) is not cut again. A size to keep reads short, not a defence.
@@ -197,6 +197,9 @@ pub(crate) struct ReadIn {
     item: String,
     #[serde(default)]
     ticket: Option<String>,
+    /// One of the person's notes (3.3.3), in full.
+    #[serde(default)]
+    note: Option<String>,
 }
 
 /// The body read (a test's way to ask which keys it takes).
@@ -321,8 +324,10 @@ fn in_full(t: &Ticket<'_>, writers: &[String], seat: &str) -> Value {
 pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     let db = gate(cx.on, cx.opened.clone())?;
     let b: ReadIn = parse(body, TASK_READ_TAKES)?;
-    if !id_ok(&b.item) || b.ticket.as_deref().is_some_and(|t| !id_ok(t)) {
-        return Err(bad("invalid_request", "item and ticket are ids"));
+    let ids = [Some(&b.item), b.ticket.as_ref(), b.note.as_ref()];
+    if !ids.into_iter().flatten().all(|i| id_ok(i)) || (b.ticket.is_some() && b.note.is_some()) {
+        let msg = "item, ticket and note are ids, and one of ticket and note at most";
+        return Err(bad("invalid_request", msg));
     }
     let Some(steps) = &cx.steps else {
         return Err(Refused::new(
@@ -338,6 +343,16 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     let Some(role) = reads_as(&db, cx.store, &snap, &item, seat)? else {
         return Err(not_yours());
     };
+    // 3.3.3: the person's notes handed to the writer and not answered yet; a reviewer has none
+    let notes = match role {
+        Reads::Writer => db.notes_unanswered(seat, &item.project).map_err(read_failed)?,
+        Reads::Reviewer => Vec::new(),
+    };
+    if let Some(id) = &b.note {
+        let n = notes.iter().find(|n| n.id == *id).ok_or_else(not_yours)?;
+        let v = json!({ "item": item.id, "note": crate::dev_flow_notes::note_json(n) });
+        return Ok((StatusCode::OK, v));
+    }
     let rows = db.tickets_of(&item.id).map_err(read_failed)?;
     let mut all = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -399,13 +414,10 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         "tickets_before": from,
         "cut": false,
     });
-    // 3.3.3: the person's notes handed to the writer and not answered yet, in full again
-    if role == Reads::Writer {
-        let open = db.notes_unanswered(seat, &item.project).map_err(read_failed)?;
-        if !open.is_empty() {
-            let open: Vec<Value> = open.iter().map(crate::dev_flow_notes::note_json).collect();
-            v["notes_unanswered"] = json!(open);
-        }
+    if !notes.is_empty() {
+        let (list, cut) = crate::dev_flow_notes::within(&notes.iter().collect::<Vec<_>>());
+        v["notes_unanswered"] = json!(list);
+        v["notes_unanswered_cut"] = json!(cut);
     }
     if v.to_string().len() > READ_MAX {
         cut(&mut v);

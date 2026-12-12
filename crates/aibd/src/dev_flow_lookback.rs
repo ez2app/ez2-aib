@@ -48,7 +48,7 @@ use crate::dev_flow_api::{
     bad, check_idem, id_ok, idem_conflict, item_of, kept_text, key_of, parse, replayed,
     with_request_id, Cx, Fresh, Said, RUN_PREFIX,
 };
-use crate::dev_flow_notes::{note_json, NOTES_FIRST};
+use crate::dev_flow_notes::{within, NOTES_FIRST};
 use crate::dev_flow_steps::LOOKBACK;
 use aib_store::flow::notes::NoteAck;
 use aib_store::flow::{
@@ -187,6 +187,7 @@ pub fn how_ok(lookback: &str, how: &str) -> bool {
         && !how.trim().is_empty()
         && t.chars().count() <= crate::seat_dm::NOTE_MAX
         && !t.chars().any(char::is_control)
+        && !t.chars().any(crate::dev_flow_tickets::hidden)
 }
 
 /// A text the AI writes on the sheet: 1-[`TEXT_MAX`] characters, lines allowed, no other control
@@ -678,7 +679,8 @@ pub(crate) fn submit_answer(
         .map_err(read_failed)?;
     if !unseen.is_empty() {
         let more = json!({ "waiting": unseen.len() });
-        let msg = "the person wrote a note on this task: read it (notes), then hand in again";
+        let msg = "the person wrote a note on this task you were not handed yet: read the notes \
+                   here, then hand in again; more may come";
         return answer_with(StatusCode::CONFLICT, NOTES_FIRST, msg, more);
     }
     let open = db
@@ -687,12 +689,9 @@ pub(crate) fn submit_answer(
     let (answers, letters): (Vec<&ReadLine>, Vec<&ReadLine>) =
         b.read.iter().partition(|l| l.is_note());
     let answered: HashSet<&str> = answers.iter().map(|l| l.id.as_str()).collect();
-    // with their words (r5 L2): an id alone is no note read; they were handed over before, so
-    // this counts as no other time
-    let left: Vec<Value> = open
+    let left: Vec<_> = open
         .iter()
         .filter(|n| !answered.contains(n.id.as_str()))
-        .map(note_json)
         .collect();
     let strange: Vec<&str> = answered
         .iter()
@@ -718,7 +717,11 @@ pub(crate) fn submit_answer(
     if letters_off || notes_off {
         let mut more = json!({ "missing": missing, "extra": extra });
         if notes_off {
-            more["missing_notes"] = json!(left);
+            // with their words (r5 L2): an id alone is no note read; they were handed over
+            // before, so this counts as no other time
+            let (list, cut) = within(&left);
+            more["missing_notes"] = json!(list);
+            more["missing_notes_cut"] = json!(cut);
             more["extra_notes"] = json!(strange);
         }
         let msg = "read names every letter not read now and every note not answered, each once, \

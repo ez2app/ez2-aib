@@ -2612,6 +2612,15 @@ mod tests {
         let gone = (StatusCode::NOT_FOUND, "not_found".to_owned());
         assert_eq!(code(&card(&old)), gone);
         assert_eq!(code(&line(&old)), gone, "reason: a_timeline_of_what_is_not_there");
+        // a page left open on the old one writes no note nobody would read (18992 r2 L2)
+        let note = |id: &str, k: &str| {
+            let b = json!({
+                "type": crate::dev_flow_notes::NOTE_ADD, "item": id, "text": "blue", "idem_key": k,
+            });
+            h.flow_act(FlowAct::NoteAdd, &b)
+        };
+        assert_eq!(code(&note(&old, "n1")), gone, "reason: a_note_nobody_reads");
+        ok(note(&new, "n2"));
     }
 
     // DSP-line (3.3.3 做法 r3 §4; 18992 讀取碼 r1 M1) the 紀錄 has the person's words the

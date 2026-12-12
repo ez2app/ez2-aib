@@ -195,7 +195,7 @@ fn text_ok(s: &str) -> bool {
 /// L1): the set of `site_card_read::steers`, the newline and the tab kept. C0 but `\t` `\n`, DEL,
 /// C1; the bidirectional controls; zero widths and the BOM; the soft hyphen, U+061C, U+180E, line
 /// and paragraph separators, variation selectors and the tag characters.
-fn unseen(c: char) -> bool {
+pub(crate) fn unseen(c: char) -> bool {
     matches!(
         c,
         '\u{0}'..='\u{8}'
@@ -214,6 +214,12 @@ fn unseen(c: char) -> bool {
             | '\u{e0000}'..='\u{e007f}'
             | '\u{e0100}'..='\u{e01ef}'
     )
+}
+
+/// [`unseen`] but for the two an emoji is written with (U+FE0F, U+200D): for a text the person
+/// wrote or pasted, and what is shown to them beside it (afb95 REVIEW cb8179402 L1).
+pub(crate) fn hidden(c: char) -> bool {
+    unseen(c) && !matches!(c, '\u{fe0f}' | '\u{200d}')
 }
 
 /// A text the AI wrote with a character nobody sees: not the form (`ticket_form`).

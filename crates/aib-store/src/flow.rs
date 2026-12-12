@@ -1737,7 +1737,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 73] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 77] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,

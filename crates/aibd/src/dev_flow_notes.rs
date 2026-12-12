@@ -12,6 +12,8 @@
 //! - An act that was done carries them (200), and one refused with [`NOTES_FIRST`]; no other.
 //!   202 is not done yet (the person's window). One that only reads or changes no seat's work
 //!   carries none, but for `dev_flow_task_read`.
+//! - A note is no approval: what asks the person's own window asks it still. `page_only` holds a
+//!   seat's token; a program of the same user that has the page's key is not held by it.
 //! - Not found, not written: the answer goes as it was and the log says why; an act that was
 //!   done is never answered as one that was not.
 
@@ -20,7 +22,7 @@ use crate::dev_flow_api::{
     bad, check_idem, id_ok, kept, kept_text, key_of, parse, tell_page, wrote, Cx, Fresh, Said,
 };
 use aib_core::flowrec::event::{NOTE_PUT, NOTE_SENT};
-use aib_store::flow::notes::{NewNote, NoteGiven, NoteRow, NoteWith, NOTE_TEXT_MAX};
+use aib_store::flow::notes::{fits, NewNote, NoteGiven, NoteRow, NoteWith, NOTE_TEXT_MAX};
 use aib_store::flow::{FlowDb, Wrote};
 use aib_store::{NewEvent, Store};
 use axum::body::{to_bytes, Body};
@@ -58,16 +60,38 @@ pub(crate) fn parsed(body: &Value) -> Result<(), Refused> {
     parse::<NoteBody>(body, TAKES).map(drop)
 }
 
-/// The person's words: 1-[`NOTE_TEXT_MAX`] characters, lines allowed, no other control or
-/// direction character.
-fn text_ok(s: &str) -> bool {
-    let odd = |c: char| (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c);
-    !s.trim().is_empty() && s.chars().count() <= NOTE_TEXT_MAX && !s.chars().any(odd)
+/// The person's words: 1-[`NOTE_TEXT_MAX`] characters, new lines and tabs allowed, none that the
+/// person does not see and the AI would read (pasted from a page, in the person's name).
+fn text_ok(s: &str) -> Result<(), Refused> {
+    if s.trim().is_empty() || s.chars().count() > NOTE_TEXT_MAX {
+        return Err(bad("text", "text is 1-2000 characters"));
+    }
+    if s.chars().any(crate::dev_flow_tickets::hidden) {
+        let msg = "text has a character nobody sees (often from a paste): write that part by hand";
+        return Err(bad("text_hidden", msg));
+    }
+    Ok(())
 }
 
 /// A note as an answer gives it.
 pub fn note_json(n: &NoteRow) -> Value {
     json!({ "id": n.id, "item": n.item, "text": n.text, "at": n.at })
+}
+
+/// `notes` as one answer lists them all: the first with their words, within the limits of one
+/// answer, and the rest by id; and how many have no words here (read one by its id:
+/// `dev_flow_task_read`'s `note`).
+pub(crate) fn within(notes: &[&NoteRow]) -> (Vec<Value>, usize) {
+    let whole = fits(notes.iter().copied());
+    let one = |(i, n): (usize, &&NoteRow)| {
+        let mut v = note_json(n);
+        if i >= whole {
+            v["text"] = Value::Null;
+        }
+        v
+    };
+    let all = notes.iter().enumerate().map(one).collect();
+    (all, notes.len() - whole)
 }
 
 /// A note on the card: what became of it with each seat it was handed to (none yet: `with` is
@@ -119,12 +143,7 @@ pub(crate) fn add_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> 
     if !id_ok(&b.item) {
         return Err(bad("invalid_request", "item is an id"));
     }
-    if !text_ok(&b.text) {
-        return Err(bad(
-            "text",
-            "text is 1-2000 characters, no control character but a new line",
-        ));
-    }
+    text_ok(&b.text)?;
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let n = NewNote {
         id: fresh.id,
@@ -235,6 +254,7 @@ async fn hand_over(
         return r;
     }
     let (mut parts, body) = r.into_parts();
+    // a body of this process, in memory: it does not fail; were it to, what was done is not known
     let Ok(bytes) = to_bytes(body, usize::MAX).await else {
         return crate::dev_flow::not_finished().into_response();
     };
