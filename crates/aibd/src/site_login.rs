@@ -1207,6 +1207,12 @@ mod tests {
             at("take_unless_pending(") < at("approved_signed_for("),
             "reason: login_token_kept"
         );
+        // afb95 REVIEW L1: the ticket's own state is what is handed in, as it is
+        let flat: String = fin.split_whitespace().collect();
+        assert!(
+            flat.contains("take_unless_pending(pending(ticket,by),&req.host_id,"),
+            "reason: login_token_dropped_pending"
+        );
         // afb95 C3: the plan is this site's, its domain the card's own, this login and token
         let op = &code[code.find("pub async fn open(").unwrap()..];
         let op = &op[..op.find("\n}\n").unwrap()];
