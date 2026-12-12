@@ -246,7 +246,7 @@ pub const READS: [&str; 37] = [
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 66] = [
+pub const ACTS: [&str; 67] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
