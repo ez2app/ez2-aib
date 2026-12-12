@@ -279,7 +279,7 @@ fn words(line: &str) -> Result<Vec<Word>, String> {
 
 /// Lines joined at a trailing backslash (backslash and newline removed, no
 /// space added, as bash does); each keeps the number of its first line.
-fn logical_lines(text: &str) -> Vec<(usize, String)> {
+pub(crate) fn logical_lines(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut cur: Option<(usize, String)> = None;
     for (n, raw) in text.lines().enumerate() {
@@ -301,6 +301,67 @@ fn logical_lines(text: &str) -> Vec<(usize, String)> {
         out.push(last);
     }
     out
+}
+
+/// What a line of commands starts with, command by command ([`crate::knife_here`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Head {
+    /// A command's first word (what stands after `then` / `do` / `{` / `!` is one too), or `else`.
+    Word(String),
+    /// `&&` or `||`.
+    Chain,
+    /// `;;`
+    Arm,
+}
+
+/// The [`Head`]s of one logical line, and the name when the line defines a function (the heads are
+/// its body's then).
+pub(crate) fn heads(line: &str) -> Result<(Option<String>, Vec<Head>), String> {
+    let ws = words(line)?;
+    let (def, body) = match func_def(&ws) {
+        Some((name, at)) => (Some(name), at),
+        None => (None, 0),
+    };
+    let ws = &ws[body..];
+    let op = |i: usize| {
+        let w = ws.get(i).filter(|w: &&Word| w.op)?;
+        w.literal()
+    };
+    let mut out = Vec::new();
+    let mut at_head = true;
+    let mut i = 0;
+    while i < ws.len() {
+        if let Some(o) = op(i) {
+            let twice = op(i + 1).is_some_and(|n| n == o);
+            match (o.as_str(), twice) {
+                (";", true) => out.push(Head::Arm),
+                (_, true) => out.push(Head::Chain),
+                _ => {}
+            }
+            i += if twice { 2 } else { 1 };
+            at_head = true;
+            continue;
+        }
+        if at_head {
+            // a word that is not plain text names no keyword
+            let w = ws[i].literal().unwrap_or_default();
+            at_head = ["then", "do", "else", "{", "!"].contains(&w.as_str());
+            if !at_head || w == "else" {
+                out.push(Head::Word(w));
+            }
+        }
+        i += 1;
+    }
+    Ok((def, out))
+}
+
+/// How many commands of `text` call `aib-xtask knife-control`.
+pub(crate) fn controls_in(text: &str) -> usize {
+    let is = |w: &Word| w.literal().is_some_and(|l| l == "knife-control");
+    let lines = logical_lines(text);
+    let read = lines.iter().filter_map(|(_, l)| words(l).ok());
+    read.map(|ws| ws.split(|w| w.op).filter(|c| c.iter().any(is)).count())
+        .sum()
 }
 
 /// A knife found in a file: where, the target file, the anchor text.
@@ -566,7 +627,7 @@ pub fn count(text: &str, old: &str) -> usize {
 }
 
 /// CRLF read as LF, as knife.py's text mode reads it.
-fn lf(t: &str) -> String {
+pub(crate) fn lf(t: &str) -> String {
     t.replace("\r\n", "\n")
 }
 
