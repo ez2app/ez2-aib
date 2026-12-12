@@ -531,7 +531,14 @@ fn event_of(db: &FlowDb, row: &Unjournaled) -> aib_store::Result<Option<NewEvent
                 "undo_of": r.undo_of,
                 "at": r.at,
             });
-            let ev = flow_event(row.table, &r.id, &r.project, ROLLBACK_STARTED, &r.at, payload);
+            let ev = flow_event(
+                row.table,
+                &r.id,
+                &r.project,
+                ROLLBACK_STARTED,
+                &r.at,
+                payload,
+            );
             Ok(Some(ev))
         }
         FlowTable::RollbackEnds => {

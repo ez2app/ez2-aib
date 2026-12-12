@@ -314,7 +314,10 @@ impl ActionClass {
 
     /// One of the four words exactly; anything else none.
     pub fn parse(word: &str) -> Option<ActionClass> {
-        ActionClass::ALL.iter().copied().find(|c| c.as_str() == word)
+        ActionClass::ALL
+            .iter()
+            .copied()
+            .find(|c| c.as_str() == word)
     }
 
     /// Its name's word key (four languages in the glossary, R22).
@@ -698,10 +701,13 @@ pub fn output_ok(o: &Output) -> Result<(), &'static str> {
     if o.items.len() > OUTPUT_ITEMS_MAX {
         return Err("output_too_many");
     }
-    let field_ok = |s: &str| {
-        s.chars().count() <= OUTPUT_FIELD_MAX && !s.chars().any(char::is_control)
-    };
-    if !o.items.iter().all(|i| field_ok(&i.what) && field_ok(&i.r#where)) {
+    let field_ok =
+        |s: &str| s.chars().count() <= OUTPUT_FIELD_MAX && !s.chars().any(char::is_control);
+    if !o
+        .items
+        .iter()
+        .all(|i| field_ok(&i.what) && field_ok(&i.r#where))
+    {
         return Err("output_field");
     }
     Ok(())
@@ -1004,7 +1010,10 @@ pub fn layout(
                 lane += 1;
                 if narrow {
                     let lx = right_x + GAP_M * lane;
-                    let (a, b) = ((fx + CELL_W, fy + CELL_H / 2), (tx + CELL_W, ty + CELL_H / 2));
+                    let (a, b) = (
+                        (fx + CELL_W, fy + CELL_H / 2),
+                        (tx + CELL_W, ty + CELL_H / 2),
+                    );
                     Vec::from([a, (lx, a.1), (lx, b.1), b])
                 } else {
                     let ly = top_y - GAP_M * lane;
@@ -1439,7 +1448,14 @@ mod tests {
             assert!(tile.is_some(), "reason: palette_tile_without_kind {p}");
         }
         let into_rulebook = |k: &str| spec(k).is_some_and(|s| s.rulebook);
-        for k in ["review_plan", "review_other", "ask", "notify", "unsure", "custom"] {
+        for k in [
+            "review_plan",
+            "review_other",
+            "ask",
+            "notify",
+            "unsure",
+            "custom",
+        ] {
             assert!(into_rulebook(k), "reason: not_in_rulebook {k}");
         }
         for k in ["branch", "trash", "report", "ai_step"] {
@@ -1449,7 +1465,10 @@ mod tests {
             let s = spec(k).map(|s| s.schedule);
             assert_eq!(s, Some(true), "reason: not_in_schedule {k}");
         }
-        assert!(CATALOG.iter().all(|k| !k.needs_ask), "reason: needs_ask_before_2_4");
+        assert!(
+            CATALOG.iter().all(|k| !k.needs_ask),
+            "reason: needs_ask_before_2_4"
+        );
         let mut cs = general();
         cs.insert(2, c("branch_1", "branch"));
         assert_eq!(code_of(rb(&cs)), "kind_not_in_rulebook");
@@ -1485,7 +1504,11 @@ mod tests {
     #[test]
     fn the_four_action_classes_are_the_only_words() {
         for c in ActionClass::ALL {
-            assert_eq!(ActionClass::parse(c.as_str()), Some(c), "reason: class_round_trip");
+            assert_eq!(
+                ActionClass::parse(c.as_str()),
+                Some(c),
+                "reason: class_round_trip"
+            );
             assert!(c.word_key().starts_with("ui.devflow.custom.class_"));
         }
         for w in ["", "Push", "push ", "mail", "pay", "deploy"] {
@@ -1527,7 +1550,10 @@ mod tests {
         assert_eq!(goto("plan", "code"), "exit_out_of_range");
         assert_eq!(goto("code", "nowhere"), "exit_out_of_range");
         let fail = |k: &str, f: Fail| code_of(rb(&with_fail(general(), k, f)));
-        assert_eq!(fail("review_other", Fail::Retry(1)), "review_fail_is_return");
+        assert_eq!(
+            fail("review_other", Fail::Retry(1)),
+            "review_fail_is_return"
+        );
         assert_eq!(fail("review_other", Fail::Notify), "review_fail_is_return");
         assert_eq!(fail("review_other", Fail::Stop), "review_fail_is_return");
         assert_eq!(fail("code", Fail::Retry(3)), "retry_out_of_range");
@@ -1603,10 +1629,19 @@ mod tests {
         assert_eq!(code_of(check(&nodes(&cs), GraphKind::Schedule)), "ok");
         let e = &cs[1].exits;
         let f = Fail::Notify;
-        assert_eq!(route(Got::Done(&out(0)), e, &f), Target::To("report".to_string()));
-        assert_eq!(route(Got::Done(&out(3)), e, &f), Target::To("notify".to_string()));
+        assert_eq!(
+            route(Got::Done(&out(0)), e, &f),
+            Target::To("report".to_string())
+        );
+        assert_eq!(
+            route(Got::Done(&out(3)), e, &f),
+            Target::To("notify".to_string())
+        );
         // 7 meets count_at_least(5) and list_nonempty: the first in order
-        assert_eq!(route(Got::Done(&out(7)), e, &f), Target::To("trash".to_string()));
+        assert_eq!(
+            route(Got::Done(&out(7)), e, &f),
+            Target::To("trash".to_string())
+        );
         let none = Exits {
             results: vec![Branch {
                 when: When::CountAtLeast(5),
@@ -1657,7 +1692,11 @@ mod tests {
         assert_eq!(table.len(), cs.len());
         for (k, got) in &table {
             let e = with_exit(&cs[5].exits, ExitName::Fail, k);
-            assert_eq!(*got, exits_ok(&ns, 5, &e, GraphKind::Rulebook), "reason: differs {k}");
+            assert_eq!(
+                *got,
+                exits_ok(&ns, 5, &e, GraphKind::Rulebook),
+                "reason: differs {k}"
+            );
         }
         let ok: Vec<&str> = table.iter().filter(|x| x.1.is_ok()).map(|x| x.0).collect();
         assert_eq!(ok, vec!["plan", "code"]);
@@ -1749,7 +1788,11 @@ mod tests {
             let b = layout(&ns, None, narrow, &[]);
             assert_eq!(a, b, "reason: snap_not_the_same");
             for p in &a.positions {
-                assert!(p.x % GRID == 0 && p.y % GRID == 0, "reason: off_grid {}", p.key);
+                assert!(
+                    p.x % GRID == 0 && p.y % GRID == 0,
+                    "reason: off_grid {}",
+                    p.key
+                );
             }
         }
         let snapped = layout(&ns, None, false, &[]);
@@ -1768,7 +1811,11 @@ mod tests {
         }
         let fresh = layout(&ns2, None, false, &[]);
         let at_snap = |l: &Layout| l.positions.iter().find(|p| p.key == "ask_1").map(|p| p.x);
-        assert_eq!(at_snap(&carried), at_snap(&fresh), "reason: new_cell_not_snapped");
+        assert_eq!(
+            at_snap(&carried),
+            at_snap(&fresh),
+            "reason: new_cell_not_snapped"
+        );
     }
 
     // DGR-C11 (§5) only the default failure: no line and a red dot; a review's return is a red
@@ -1778,12 +1825,21 @@ mod tests {
         let cs = with_fail(general(), "hand_in", Fail::Retry(2));
         let l = layout(&nodes(&cs), None, false, &[]);
         assert!(l.fail_dots.contains(&"code".to_string()), "reason: no_dot");
-        let fails: Vec<&Edge> = l.edges.iter().filter(|e| e.kind == EdgeKind::Fail).collect();
+        let fails: Vec<&Edge> = l
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Fail)
+            .collect();
         assert!(fails.iter().all(|e| e.dashed), "reason: fail_not_dashed");
         let back = |f: &str, t: &str| fails.iter().any(|e| e.from == f && e.to == t);
         assert!(back("review_plan", "plan") && back("review_other", "code"));
-        assert!(fails.iter().any(|e| e.from == "hand_in" && e.retry == Some(2)));
-        assert!(!fails.iter().any(|e| e.from == "code"), "reason: default_drawn");
+        assert!(fails
+            .iter()
+            .any(|e| e.from == "hand_in" && e.retry == Some(2)));
+        assert!(
+            !fails.iter().any(|e| e.from == "code"),
+            "reason: default_drawn"
+        );
     }
 
     // DGR-C12 (§4, aeb5c r2 L5) a round at 寫程式 under a version with 問你 after it: 寫程式 runs,
@@ -1876,7 +1932,13 @@ mod tests {
         assert_eq!(st("review_plan"), Some(State::Skipped));
         assert_eq!(p.missing, vec!["review_self".to_string()]);
         let ended = paint(&ns, &walked, &[], Now::Ended);
-        let st = |k: &str| ended.cells.iter().find(|c| c.key == k).and_then(|c| c.state);
+        let st = |k: &str| {
+            ended
+                .cells
+                .iter()
+                .find(|c| c.key == k)
+                .and_then(|c| c.state)
+        };
         assert_eq!(st("lookback"), Some(State::Skipped));
     }
 
@@ -1891,7 +1953,10 @@ mod tests {
         assert_eq!(code(&[p("claim", 0), p("claim", 8)]), "layout_key_twice");
         assert_eq!(code(&[p("claim", 0)]), "layout_key_missing");
         assert_eq!(code(&[p("claim", -1), p("plan", 8)]), "layout_out_of_range");
-        assert_eq!(code(&[p("claim", 100_001), p("plan", 8)]), "layout_out_of_range");
+        assert_eq!(
+            code(&[p("claim", 100_001), p("plan", 8)]),
+            "layout_out_of_range"
+        );
     }
 
     // ---- FLOW 2.6 ----

@@ -408,7 +408,11 @@ fn item_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String>) 
     query_ok(q, &["narrow"])?;
     let narrow = narrow_of(q)?;
     if db.item(id).map_err(read_failed)?.is_none() {
-        return Err(refused_as(StatusCode::NOT_FOUND, "not_found", "no such item"));
+        return Err(refused_as(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such item",
+        ));
     }
     let steps = db.steps_of(id).map_err(read_failed)?;
     let ended = !db.lookbacks_of(id).map_err(read_failed)?.is_empty();
@@ -597,7 +601,9 @@ pub(crate) fn layout_answer(
         by: who.to_owned(),
     };
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
-    let w = db.put_layout(l, key, kept, layout_done).map_err(read_failed)?;
+    let w = db
+        .put_layout(l, key, kept, layout_done)
+        .map_err(read_failed)?;
     wrote(w, |r| layout_row_json(&r))
 }
 
@@ -792,7 +798,10 @@ mod tests {
         }
 
         fn cells(&self) -> Vec<Cell> {
-            let v = self.db.rulebook_version(RULEBOOK_GENERAL, None).expect("read");
+            let v = self
+                .db
+                .rulebook_version(RULEBOOK_GENERAL, None)
+                .expect("read");
             cells_of_json(&v.expect("version").cells_json).expect("cells")
         }
 
@@ -811,7 +820,10 @@ mod tests {
                 at: AT.into(),
             };
             let w = self.db.add_version(v, k, kept, |r| r.id.clone());
-            assert!(matches!(w.expect("edit"), Wrote::New(_)), "precondition: version");
+            assert!(
+                matches!(w.expect("edit"), Wrote::New(_)),
+                "precondition: version"
+            );
         }
 
         fn set(&self, body: &Value) -> (StatusCode, Value) {
@@ -886,7 +898,10 @@ mod tests {
         let after = h.db.rulebook_version(RULEBOOK_GENERAL, None).expect("read");
         assert_eq!(before, after, "reason: get_wrote_a_version");
         let g = rulebook_graph_ref(RULEBOOK_GENERAL);
-        assert!(h.db.layouts_of(&g).expect("rows").is_empty(), "reason: get_wrote");
+        assert!(
+            h.db.layouts_of(&g).expect("rows").is_empty(),
+            "reason: get_wrote"
+        );
         assert!(h.db.request(PAGE, "k").expect("read").is_none());
     }
 
@@ -904,7 +919,10 @@ mod tests {
         assert_eq!(v["version"], 3);
         assert_eq!(v["mode"], "free", "reason: v1_not_carried");
         let claim = &v["layout"]["positions"][0];
-        assert_eq!((claim["x"].clone(), claim["y"].clone()), (json!(400), json!(40)));
+        assert_eq!(
+            (claim["x"].clone(), claim["y"].clone()),
+            (json!(400), json!(40))
+        );
         let (status, v) = h.set(&free(2, all_at(&cells, 48), "l2"));
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(v["code"], "layout_version_stale");
@@ -942,7 +960,10 @@ mod tests {
         let (status, _) = h.set(&snap_with);
         assert_eq!(status, StatusCode::BAD_REQUEST);
         let g = rulebook_graph_ref(RULEBOOK_GENERAL);
-        assert!(h.db.layouts_of(&g).expect("rows").is_empty(), "reason: refused_but_kept");
+        assert!(
+            h.db.layouts_of(&g).expect("rows").is_empty(),
+            "reason: refused_but_kept"
+        );
     }
 
     // DGR-A5 (§8, 18992 r1 L2) free places carried to a version with 問你 inserted: the old
@@ -969,7 +990,11 @@ mod tests {
             let s = saved.iter().find(|s| s.0 == c.key).expect("saved");
             assert_eq!(at[i], (s.1, s.2), "reason: moved {}", c.key);
         }
-        assert_eq!(at[2], snapped(&more, false)[2], "reason: new_cell_not_snapped");
+        assert_eq!(
+            at[2],
+            snapped(&more, false)[2],
+            "reason: new_cell_not_snapped"
+        );
         let (_, never) = h.read(graph_answer, RULEBOOK_GENERAL, &[]);
         h.set(&free(1, all_at(&cells, 400), "f"));
         let back = json!({
@@ -979,7 +1004,10 @@ mod tests {
         assert_eq!(h.set(&back).0, StatusCode::OK);
         let (_, again) = h.read(graph_answer, RULEBOOK_GENERAL, &[]);
         assert_eq!(again["mode"], "snap");
-        assert_eq!(again["layout"], never["layout"], "reason: snap_not_as_never_saved");
+        assert_eq!(
+            again["layout"], never["layout"],
+            "reason: snap_not_as_never_saved"
+        );
     }
 
     fn step(to: &str, book: &str, v: i64) -> StepRow {

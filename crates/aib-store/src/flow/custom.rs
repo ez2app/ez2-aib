@@ -168,7 +168,9 @@ pub fn text_setting<'a>(c: &'a Cell, key: &str) -> Option<&'a str> {
 
 /// The person's cell a custom cell at `key` runs: its id.
 pub fn custom_id_of<'a>(cells: &'a [Cell], key: &str) -> Option<&'a str> {
-    let c = cells.iter().find(|c| c.key == key && c.kind == KIND_CUSTOM)?;
+    let c = cells
+        .iter()
+        .find(|c| c.key == key && c.kind == KIND_CUSTOM)?;
     text_setting(c, aib_core::graph::CUSTOM_CELL)
 }
 
@@ -184,7 +186,10 @@ pub fn guarded_at(cells: &[Cell], i: usize) -> Option<(&str, &str)> {
     if next.key != target || next.kind != KIND_CUSTOM {
         return None;
     }
-    Some((next.key.as_str(), text_setting(next, aib_core::graph::CUSTOM_CELL)?))
+    Some((
+        next.key.as_str(),
+        text_setting(next, aib_core::graph::CUSTOM_CELL)?,
+    ))
 }
 
 /// A body's classes (`actions`) as a JSON list, as kept with a yes and a refusal.
@@ -198,7 +203,10 @@ pub fn classes_of(body_json: &str) -> String {
 
 fn todo_of(body_json: &str) -> String {
     let v: Value = serde_json::from_str(body_json).unwrap_or(Value::Null);
-    v.get("todo").and_then(Value::as_str).unwrap_or("").to_owned()
+    v.get("todo")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned()
 }
 
 const CU_VERSION_SELECT: &str = "SELECT id, cell, version, name_key, body_json, sha256, by, at \
@@ -315,7 +323,16 @@ fn insert_version_in(tx: &Transaction<'_>, v: &CustomVersionRow) -> rusqlite::Re
     tx.execute(
         "INSERT INTO custom_cell_versions (id, cell, version, name_key, body_json, sha256, by, at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![v.id, v.cell, v.version, v.name_key, v.body_json, v.sha256, v.by, v.at],
+        params![
+            v.id,
+            v.cell,
+            v.version,
+            v.name_key,
+            v.body_json,
+            v.sha256,
+            v.by,
+            v.at
+        ],
     )
 }
 
@@ -361,7 +378,12 @@ fn proposal_refusal_in(c: &Connection, f: &FromProposal) -> rusqlite::Result<Opt
         |r| r.get(0),
     )?;
     if handled {
-        return Ok(Some(said(409, "proposal_handled", "this proposal was handled already", true)));
+        return Ok(Some(said(
+            409,
+            "proposal_handled",
+            "this proposal was handled already",
+            true,
+        )));
     }
     if kept != f.sha256 {
         return Ok(Some(said(
@@ -480,7 +502,12 @@ impl FlowDb {
                 return Ok(w);
             }
             let Some(latest) = latest_in(&tx, &e.cell)? else {
-                return refused(tx, &key, keep, said(404, "not_found", "no such cell", false));
+                return refused(
+                    tx,
+                    &key,
+                    keep,
+                    said(404, "not_found", "no such cell", false),
+                );
             };
             if latest.version != e.base_version {
                 let body = json!({
@@ -543,7 +570,9 @@ impl FlowDb {
     /// Every version of a custom cell, the first first.
     pub fn custom_versions(&self, cell: &str) -> Result<Vec<CustomVersionRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(&format!("{CU_VERSION_SELECT} WHERE cell = ?1 ORDER BY version"))?;
+        let mut st = c.prepare(&format!(
+            "{CU_VERSION_SELECT} WHERE cell = ?1 ORDER BY version"
+        ))?;
         let rows = st.query_map(params![cell], cu_version_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -574,7 +603,12 @@ impl FlowDb {
                 |r| r.get(0),
             )?;
             if open >= limits.open_max {
-                let why = said(429, "too_many_proposals", "the person has not handled them", false);
+                let why = said(
+                    429,
+                    "too_many_proposals",
+                    "the person has not handled them",
+                    false,
+                );
                 return refused(tx, &key, keep, why);
             }
             let last: Option<i64> = tx.query_row(
@@ -617,7 +651,12 @@ impl FlowDb {
                 |r| r.get(0),
             )?;
             if !there {
-                return refused(tx, &key, keep, said(404, "not_found", "no such proposal", false));
+                return refused(
+                    tx,
+                    &key,
+                    keep,
+                    said(404, "not_found", "no such proposal", false),
+                );
             }
             let handled: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM proposal_marks WHERE proposal = ?1)",
@@ -625,7 +664,12 @@ impl FlowDb {
                 |r| r.get(0),
             )?;
             if handled {
-                let why = said(409, "proposal_handled", "this proposal was handled already", true);
+                let why = said(
+                    409,
+                    "proposal_handled",
+                    "this proposal was handled already",
+                    true,
+                );
                 return refused(tx, &key, keep, why);
             }
             let row = ProposalMarkRow {
@@ -648,7 +692,10 @@ impl FlowDb {
     }
 
     /// A proposal and what the person did with it (none: not handled).
-    pub fn proposal(&self, id: &str) -> Result<Option<(ProposalRow, Option<ProposalMarkRow>)>> {
+    pub fn custom_proposal(
+        &self,
+        id: &str,
+    ) -> Result<Option<(ProposalRow, Option<ProposalMarkRow>)>> {
         let c = self.read()?;
         let p = c
             .query_row(
@@ -734,17 +781,32 @@ impl FlowDb {
             let cells = version_in(&tx, &at.ruleset, Some(at.ruleset_version))?
                 .and_then(|v| cells_of_json(&v.cells_json));
             let Some(cells) = cells else {
-                let why = said(503, "dev_flow_unavailable", "the rulebook does not read", false);
+                let why = said(
+                    503,
+                    "dev_flow_unavailable",
+                    "the rulebook does not read",
+                    false,
+                );
                 return refused(tx, &key, keep, why);
             };
             let i = cells.iter().position(|c| c.key == at.to_cell);
             let Some((target, id)) = i.and_then(|i| guarded_at(&cells, i)) else {
-                let why = said(409, "not_a_guard", "the task is not at a guarding ask", false);
+                let why = said(
+                    409,
+                    "not_a_guard",
+                    "the task is not at a guarding ask",
+                    false,
+                );
                 return refused(tx, &key, keep, why);
             };
             let (target, id) = (target.to_owned(), id.to_owned());
             let Some(v) = latest_in(&tx, &id)? else {
-                let why = said(409, "custom_cell_unknown", "the guarded cell is not there", false);
+                let why = said(
+                    409,
+                    "custom_cell_unknown",
+                    "the guarded cell is not there",
+                    false,
+                );
                 return refused(tx, &key, keep, why);
             };
             let row = GuardAnswerRow {
@@ -831,7 +893,9 @@ impl FlowDb {
     /// The refusals of a task's seats while it was theirs, oldest first (the page sums `times`).
     pub fn refusals_of(&self, item: &str) -> Result<Vec<RefusalRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(&format!("{CU_REFUSAL_SELECT} WHERE item = ?1 ORDER BY rowid"))?;
+        let mut st = c.prepare(&format!(
+            "{CU_REFUSAL_SELECT} WHERE item = ?1 ORDER BY rowid"
+        ))?;
         let rows = st.query_map(params![item], cu_refusal_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
@@ -928,11 +992,15 @@ mod tests {
         let d = tempfile::tempdir().expect("tempdir");
         let db = open(&d);
         let w = db
-            .custom_create(new_cell("cc_a", "ssl", BODY), key("k1"), no_keep, |_| "1".into())
+            .custom_create(new_cell("cc_a", "ssl", BODY), key("k1"), no_keep, |_| {
+                "1".into()
+            })
             .expect("create");
         assert_eq!(code(&w), "new");
         let w = db
-            .custom_create(new_cell("cc_b", "ssl", BODY), key("k2"), no_keep, |_| "2".into())
+            .custom_create(new_cell("cc_b", "ssl", BODY), key("k2"), no_keep, |_| {
+                "2".into()
+            })
             .expect("create");
         assert_eq!(code(&w), "name_taken", "reason: name_twice");
         let edit = |name: &str| CustomEdit {
@@ -951,8 +1019,15 @@ mod tests {
             .expect("edit");
         assert_eq!(code(&w), "revision_mismatch", "reason: base_not_checked");
         let all = db.custom_versions("cc_a").expect("versions");
-        assert_eq!(all.iter().map(|v| v.version).collect::<Vec<_>>(), vec![1, 2]);
-        assert_eq!(all[1].sha256, sha256_hex(BODY), "reason: sha_not_of_the_bytes");
+        assert_eq!(
+            all.iter().map(|v| v.version).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            all[1].sha256,
+            sha256_hex(BODY),
+            "reason: sha_not_of_the_bytes"
+        );
         assert_eq!(db.custom_latest().expect("latest").len(), 1);
     }
 
@@ -985,7 +1060,9 @@ mod tests {
             .expect("propose");
         assert_eq!(code(&w), "too_many_proposals");
         let w = db
-            .proposal_decline("pr_1".into(), "page:1".into(), key("d1"), no_keep, |_| "d".into())
+            .proposal_decline("pr_1".into(), "page:1".into(), key("d1"), no_keep, |_| {
+                "d".into()
+            })
             .expect("decline");
         assert_eq!(code(&w), "new");
         let mut soon = p(7);
@@ -1040,9 +1117,15 @@ mod tests {
             at: "t".into(),
         };
         assert!(db.refusal_put(r(7)).expect("put"), "reason: first_not_new");
-        assert!(!db.refusal_put(r(7)).expect("put"), "reason: second_new_row");
+        assert!(
+            !db.refusal_put(r(7)).expect("put"),
+            "reason: second_new_row"
+        );
         assert!(!db.refusal_put(r(7)).expect("put"));
-        assert!(db.refusal_put(r(8)).expect("put"), "reason: next_minute_merged");
+        assert!(
+            db.refusal_put(r(8)).expect("put"),
+            "reason: next_minute_merged"
+        );
         let rows = db.refusals_of("i1").expect("rows");
         let times: Vec<i64> = rows.iter().map(|x| x.times).collect();
         assert_eq!(times, vec![3, 1], "reason: not_counted");

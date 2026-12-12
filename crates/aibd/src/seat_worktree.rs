@@ -2379,7 +2379,10 @@ mod tests {
         let listed = git(r.path(), &hooks, &["ls-tree", "--name-only", &tree]).unwrap();
         assert_eq!(listed, "made.txt");
         let theirs = git(r.path(), &hooks, &["ls-files"]).unwrap();
-        assert!(!theirs.contains("made.txt"), "reason: authors_index_written");
+        assert!(
+            !theirs.contains("made.txt"),
+            "reason: authors_index_written"
+        );
         let first = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
         std::fs::write(r.path().join("x.txt"), "1\n2\n").unwrap();
         g(r.path(), &["commit", "-q", "-am", "two"]);

@@ -145,7 +145,10 @@ mod tests {
     fn words_are_characters_and_english_words_both() {
         let zh = "遇".repeat(100);
         assert!(words_ok(&zh, 100));
-        assert!(!words_ok(&(zh.clone() + "事"), 100), "reason: chinese_not_counted");
+        assert!(
+            !words_ok(&(zh.clone() + "事"), 100),
+            "reason: chinese_not_counted"
+        );
         assert_eq!(chars("遇事不決"), 4);
         assert!(words_ok("go on", 5));
         assert!(!words_ok("a b c", 2), "reason: words_not_counted");
@@ -155,7 +158,10 @@ mod tests {
     #[test]
     fn a_verdict_takes_one_exit_and_no_custom_cell_is_a_council() {
         assert_eq!(exit_of(Verdict::Go, BackTo::Code), Exit::Next);
-        assert_eq!(exit_of(Verdict::Revise, BackTo::Plan), Exit::Back(BackTo::Plan));
+        assert_eq!(
+            exit_of(Verdict::Revise, BackTo::Plan),
+            Exit::Back(BackTo::Plan)
+        );
         assert_eq!(exit_of(Verdict::Stop, BackTo::Plan), Exit::Stop);
         for v in Verdict::ALL {
             assert_eq!(Verdict::parse(v.as_str()), Some(v));

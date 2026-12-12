@@ -95,8 +95,8 @@ kc '    if at_a_guard(db, seat).map_err(read_failed)? {' \
    '    if at_a_guard(db, seat).map_err(read_failed)? && seat.is_empty() {' \
    the_ask_is_the_pages_only
 # DCU20 (DCU-14, aeb5c r1 L3) a proposal past 8 KiB is read
-kc '    if body.get("body").is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES) {' \
-   '    if body.get("body").is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES * 4) {' \
+kc '        .is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES)' \
+   '        .is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES * 4)' \
    a_proposal_is_shown_with_its_classes_and_taken_as_shown
 # DCU21 (DCU-17, R33) a host or site seat is given the cell
 kc '    if !powers_fit(m.as_deref(), &declared, ALLOW) {' \
@@ -129,7 +129,7 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs \
    -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
 # DCU27 (DCU-13, afb95 r3 L3) a seat's ticket at the 問你 is let on
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs \
-   $'            let r = crate::dev_flow_custom::guard_owner_only();\n            return Err(answer(r.status, r.code, &r.message, json!({ "cell": w.key })));\n' \
+   $'            let r = crate::dev_flow_custom::guard_owner_only();\n            return Err(answer(\n                r.status,\n                r.code,\n                &r.message,\n                json!({ "cell": w.key }),\n            ));\n' \
    $'            let _ = &w.key;\n' \
    --expect-fail the_ask_is_the_pages_only \
    -- cargo test -p aibd --locked --lib dev_flow_custom::tests::

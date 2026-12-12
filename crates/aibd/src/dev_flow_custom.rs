@@ -42,9 +42,9 @@ use crate::dev_flow_rulebook as rb;
 use aib_core::flowrec::event::{CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, TOOL_REFUSED};
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{
-    custom_id_of, guarded_at, refusal_id, text_setting, CustomEdit, CustomVersionRow,
-    FromProposal, GuardPass, GuardPassed, NewCustom, ProposalLimits, ProposalMarkRow, ProposalRow,
-    RefusalRow, KIND_ASK, KIND_CUSTOM, MINUTE_MS,
+    custom_id_of, guarded_at, refusal_id, text_setting, CustomEdit, CustomVersionRow, FromProposal,
+    GuardPass, GuardPassed, NewCustom, ProposalLimits, ProposalMarkRow, ProposalRow, RefusalRow,
+    KIND_ASK, KIND_CUSTOM, MINUTE_MS,
 };
 use aib_store::flow::dry::{flow_run, DryRecordRow, RunMode, DRY_ID_PREFIX};
 use aib_store::flow::{cells_of_json, rulebook_graph_ref, sha256_hex, Cell, FlowDb, FlowTable};
@@ -142,9 +142,7 @@ impl Body {
 /// A line of the person's (or an AI's): `1..=max` characters (`0..` when `may_be_empty`), no
 /// control or direction character but a new line.
 fn words_ok(s: &str, max: usize, may_be_empty: bool) -> bool {
-    let odd = |c: char| {
-        (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c)
-    };
+    let odd = |c: char| (c.is_control() && c != '\n') || aib_plugin::info::is_direction_control(c);
     let n = s.chars().count();
     let empty_ok = may_be_empty && n == 0;
     empty_ok || ((1..=max).contains(&n) && !s.trim().is_empty() && !s.chars().any(odd))
@@ -169,7 +167,10 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
         return Err(bad("todo", "what to do is 1-2000 characters"));
     }
     if !words_ok(&b.done_when, NOTE_MAX, true) || !words_ok(&b.deliver, NOTE_MAX, true) {
-        return Err(bad("note_too_long", "done_when and deliver are at most 500 characters"));
+        return Err(bad(
+            "note_too_long",
+            "done_when and deliver are at most 500 characters",
+        ));
     }
     for w in [&b.ai.brand, &b.ai.model].into_iter().flatten() {
         if !words_ok(w, AI_MAX, false) || w.contains('\n') {
@@ -179,7 +180,10 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
     let mut actions = Vec::new();
     for w in &b.actions {
         let Some(c) = ActionClass::parse(w) else {
-            return Err(bad("action_unknown", "an action is push, spend, outbound or host"));
+            return Err(bad(
+                "action_unknown",
+                "an action is push, spend, outbound or host",
+            ));
         };
         if actions.contains(&c) {
             return Err(bad("action_twice", "each action is named once"));
@@ -200,7 +204,9 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
 
 /// A kept body's classes (none when it does not read: the gate then refuses, R25).
 pub fn actions_of(body_json: &str) -> Option<Vec<ActionClass>> {
-    serde_json::from_str::<Body>(body_json).ok().map(|b| b.actions)
+    serde_json::from_str::<Body>(body_json)
+        .ok()
+        .map(|b| b.actions)
 }
 
 /// The names a built-in cell answers to, as compared: each kind's and each tile's four words.
@@ -264,7 +270,9 @@ fn guard_key(keys: &[String], key: &str) -> String {
 
 /// An exit's target moved: `to` replaced by what `map` says.
 fn moved(to: &str, map: &[(String, String)]) -> Option<String> {
-    map.iter().find(|(from, _)| from == to).map(|(_, t)| t.clone())
+    map.iter()
+        .find(|(from, _)| from == to)
+        .map(|(_, t)| t.clone())
 }
 
 fn redirect(e: &mut Exits, map: &[(String, String)]) {
@@ -386,8 +394,14 @@ pub const TOOLS: [(&str, ToolKind); 35] = [
     ("thread_send", LOCAL),
     ("ask_person", LOCAL),
     ("plan_note", LOCAL),
-    ("seat_receipt", ToolKind::Classless("runs this computer's own check of a head")),
-    ("seat_verify", ToolKind::Classless("runs this computer's own check")),
+    (
+        "seat_receipt",
+        ToolKind::Classless("runs this computer's own check of a head"),
+    ),
+    (
+        "seat_verify",
+        ToolKind::Classless("runs this computer's own check"),
+    ),
     ("seat_tree", READS),
     ("seat_now", LOCAL),
     ("seat_now_all", READS),
@@ -403,8 +417,14 @@ pub const TOOLS: [(&str, ToolKind); 35] = [
     ("host_list", READS),
     (crate::host_exec::EXEC, ToolKind::Classed(HOST)),
     (crate::site_seat::LIST, READS),
-    (crate::site_seat::STATUS, ToolKind::Classless("reads a site, changes nothing")),
-    (crate::site_seat::LOGS, ToolKind::Classless("reads a site's logs, changes nothing")),
+    (
+        crate::site_seat::STATUS,
+        ToolKind::Classless("reads a site, changes nothing"),
+    ),
+    (
+        crate::site_seat::LOGS,
+        ToolKind::Classless("reads a site's logs, changes nothing"),
+    ),
     (crate::site_seat::PUSH, ToolKind::Classed(PUSH_OUT)),
     (crate::site_seat::PUSH_LIST, READS),
     (crate::site_seat::PUSH_UNDO, ToolKind::Classed(PUSH_OUT)),
@@ -809,10 +829,9 @@ pub async fn flow_tool_gate(
     let (store, act) = (st.store.clone(), act.to_owned());
     let at = now_ms();
     let named = act.clone();
-    let got = tokio::task::spawn_blocking(move || {
-        gate_with(opened, &store, &seat, &act, ALLOW, at)
-    })
-    .await;
+    let got =
+        tokio::task::spawn_blocking(move || gate_with(opened, &store, &seat, &act, ALLOW, at))
+            .await;
     match got {
         Ok(Gate::Free | Gate::Through(_)) => None,
         Ok(Gate::Refused(r)) => Some(refusal_response(&r)),
@@ -928,7 +947,9 @@ pub(crate) fn used_by(db: &FlowDb, id: &str) -> aib_store::Result<UsedBy> {
             .unwrap_or_default();
         let at = cells.iter().position(|c| c.key == step.to_cell);
         let here = custom_id_of(&cells, &step.to_cell) == Some(id)
-            || at.and_then(|i| guarded_at(&cells, i)).is_some_and(|(_, c)| c == id);
+            || at
+                .and_then(|i| guarded_at(&cells, i))
+                .is_some_and(|(_, c)| c == id);
         if here {
             out.tasks.push(item.id.clone());
         }
@@ -996,9 +1017,13 @@ pub(crate) fn create_answer(
     let (checked, from) = match (b.body, b.from_proposal, b.proposal_sha256) {
         (Some(v), None, None) => (check_body(&v)?, None),
         (None, Some(p), Some(sha)) => {
-            let got = db.proposal(&p).map_err(read_failed)?;
+            let got = db.custom_proposal(&p).map_err(read_failed)?;
             let Some((row, _)) = got else {
-                return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such proposal"));
+                return Err(Refused::new(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    "no such proposal",
+                ));
             };
             let v: Value = serde_json::from_str(&row.body_json).map_err(|_| not_finished())?;
             let from = FromProposal {
@@ -1024,11 +1049,18 @@ pub(crate) fn create_answer(
         from,
     };
     let key = key_of(who, b.idem_key, body_sha(body), now);
-    let w = db.custom_create(n, key, kept, version_done).map_err(read_failed)?;
+    let w = db
+        .custom_create(n, key, kept, version_done)
+        .map_err(read_failed)?;
     if let aib_store::flow::Wrote::New(row) = &w {
         tell_changed(store, row, &[]);
         if let Some(p) = &taken {
-            tell_proposal(store, p, aib_store::flow::custom::PROPOSAL_ACCEPTED, &row.at);
+            tell_proposal(
+                store,
+                p,
+                aib_store::flow::custom::PROPOSAL_ACCEPTED,
+                &row.at,
+            );
         }
     }
     wrote(w, |row| json!({ "cell": version_json(&row) }))
@@ -1065,9 +1097,16 @@ pub(crate) fn edit_answer(db: &FlowDb, store: &Store, who: &str, body: &Value, n
     if b.dry_run {
         let latest = db.custom_version(&b.cell, None).map_err(read_failed)?;
         if latest.is_none() {
-            return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such cell"));
+            return Err(Refused::new(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "no such cell",
+            ));
         }
-        return Ok((StatusCode::OK, json!({ "dry_run": true, "used_by": used_json(&used) })));
+        return Ok((
+            StatusCode::OK,
+            json!({ "dry_run": true, "used_by": used_json(&used) }),
+        ));
     }
     let e = CustomEdit {
         cell: b.cell,
@@ -1077,11 +1116,16 @@ pub(crate) fn edit_answer(db: &FlowDb, store: &Store, who: &str, body: &Value, n
         by: who.to_owned(),
     };
     let key = key_of(who, b.idem_key, body_sha(body), now);
-    let w = db.custom_edit(e, key, kept, version_done).map_err(read_failed)?;
+    let w = db
+        .custom_edit(e, key, kept, version_done)
+        .map_err(read_failed)?;
     if let aib_store::flow::Wrote::New(row) = &w {
         tell_changed(store, row, &used.graphs);
     }
-    wrote(w, |row| json!({ "cell": version_json(&row), "used_by": used_json(&used) }))
+    wrote(
+        w,
+        |row| json!({ "cell": version_json(&row), "used_by": used_json(&used) }),
+    )
 }
 
 const DECLINE_TAKES: &str = "type, proposal, idem_key";
@@ -1173,7 +1217,9 @@ fn powers_first(
         return Ok(());
     };
     let latest = db.custom_version(id, None).map_err(read_failed)?;
-    let declared = latest.and_then(|v| actions_of(&v.body_json)).unwrap_or_default();
+    let declared = latest
+        .and_then(|v| actions_of(&v.body_json))
+        .unwrap_or_default();
     let Ok(m) = mode(&writer) else {
         return Err(Refused::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1206,7 +1252,10 @@ pub(crate) fn guard_ok_answer(
         return Err(bad("invalid_request", "item is an id, step a step's id"));
     }
     let mode = |seat: &str| -> Result<Option<String>, ()> {
-        store.seat_meta(seat).map(|m| m.and_then(|m| m.mode)).map_err(|_| ())
+        store
+            .seat_meta(seat)
+            .map(|m| m.and_then(|m| m.mode))
+            .map_err(|_| ())
     };
     powers_first(db, &b.item, &mode)?;
     let g = GuardPass {
@@ -1332,7 +1381,10 @@ pub(crate) fn propose_answer(
     body: &Value,
     now: (&str, i64),
 ) -> Said {
-    if body.get("body").is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES) {
+    if body
+        .get("body")
+        .is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES)
+    {
         return Err(bad("proposal_too_big", "a proposal is at most 8 KiB"));
     }
     let b: ProposeIn = parse(body, PROPOSE_TAKES)?;
@@ -1403,7 +1455,11 @@ fn cells_answer(db: &FlowDb) -> Said {
 fn cell_answer(db: &FlowDb, id: &str) -> Said {
     let versions = db.custom_versions(id).map_err(read_failed)?;
     if versions.is_empty() {
-        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such cell"));
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such cell",
+        ));
     }
     let used = used_by(db, id).map_err(read_failed)?;
     let all: Vec<Value> = versions.iter().map(version_json).collect();
@@ -1417,7 +1473,11 @@ fn cell_answer(db: &FlowDb, id: &str) -> Said {
 /// what the person says yes to) and how many times its seats' tools were refused (the sum).
 fn item_answer(db: &FlowDb, item: &str) -> Said {
     if db.item(item).map_err(read_failed)?.is_none() {
-        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such item"));
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such item",
+        ));
     }
     let mut at_guard = Value::Null;
     if let Some(s) = db.last_step(item).map_err(read_failed)? {
@@ -1562,7 +1622,8 @@ mod tests {
             cells: CellsFrom::Given(cells_json(&guarded(base))),
             by: PAGE.into(),
         };
-        let w = h.db.add_version(v, rk(&format!("v-{rulebook}")), kept, |_| String::new());
+        let w =
+            h.db.add_version(v, rk(&format!("v-{rulebook}")), kept, |_| String::new());
         assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
     }
 
@@ -1593,7 +1654,8 @@ mod tests {
             body_json: checked.json(),
             by: PAGE.into(),
         };
-        let w = h.db.custom_edit(e, rk(&format!("edit{base}")), kept, |_| String::new());
+        let w =
+            h.db.custom_edit(e, rk(&format!("edit{base}")), kept, |_| String::new());
         assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
     }
 
@@ -1625,11 +1687,7 @@ mod tests {
             at: AT.into(),
         };
         db.create_project(p, req).expect("project");
-        let h = Here {
-            dir,
-            db,
-            store,
-        };
+        let h = Here { dir, db, store };
         item(&h, ITEM);
         role(&h, "rw", ITEM, Role::Write, WRITER, true);
         role(&h, "rr", ITEM, Role::Review, REVIEWER, true);
@@ -1662,7 +1720,10 @@ mod tests {
             backfill: None,
             gate: None,
         };
-        assert!(h.db.move_step(w).expect("step"), "reason: step_not_written {id}");
+        assert!(
+            h.db.move_step(w).expect("step"),
+            "reason: step_not_written {id}"
+        );
     }
 
     /// The page's yes on the 問你 the task stands at, by its act.
@@ -1713,11 +1774,17 @@ mod tests {
         let b = check_body(&ok).expect("ok");
         assert_eq!(b.actions, vec![ActionClass::Push, ActionClass::Outbound]);
         let code = |v: Value| check_body(&v).err().map(|r| r.code).unwrap_or("ok");
-        assert_eq!(code(json!({ "name": "a", "todo": "x", "colour": 1 })), "unknown_field");
+        assert_eq!(
+            code(json!({ "name": "a", "todo": "x", "colour": 1 })),
+            "unknown_field"
+        );
         let acts = |a: Value| json!({ "name": "a", "todo": "x", "actions": a });
         assert_eq!(code(acts(json!(["mail"]))), "action_unknown");
         assert_eq!(code(acts(json!(["push", "push"]))), "action_twice");
-        assert_eq!(code(json!({ "name": "a", "todo": "x".repeat(2001) })), "todo");
+        assert_eq!(
+            code(json!({ "name": "a", "todo": "x".repeat(2001) })),
+            "todo"
+        );
         assert_eq!(code(json!({ "name": "", "todo": "x" })), "name");
         let long = json!({ "name": "a", "todo": "x", "deliver": "y".repeat(501) });
         assert_eq!(code(long), "note_too_long");
@@ -1725,7 +1792,9 @@ mod tests {
         for name in ["審查", "REVIEW", " review ", "問你"] {
             let cell = json!({ "name": name, "todo": "x" });
             let b = json!({ "type": CREATE, "body": cell, "idem_key": name });
-            let r = create_answer(&h.db, &h.store, PAGE, &b, AT).err().map(|r| r.code);
+            let r = create_answer(&h.db, &h.store, PAGE, &b, AT)
+                .err()
+                .map(|r| r.code);
             assert_eq!(r, Some("name_taken"), "reason: builtin_name_free {name}");
         }
         let cell = json!({ "name": "查 SSL 到期", "todo": "x" });
@@ -1736,7 +1805,9 @@ mod tests {
         assert!(!is_seat_act(&json!({ "type": CREATE })));
         assert!(is_seat_act(&json!({ "type": PROPOSE })));
         let src = include_str!("seat_input.rs").replace("\r\n", "\n");
-        let seat_arm = &src[src.find("        Caller::Seat(key) => {").expect("seat arm")..];
+        let seat_arm = &src[src
+            .find("        Caller::Seat(key) => {")
+            .expect("seat arm")..];
         let seat_arm = &seat_arm[..seat_arm.find("        Caller::StartupToken").expect("end")];
         let refused = "if crate::dev_flow_custom::is_page_act(&body) {\n                \
                        return crate::dev_flow_four::page_only().into_response();";
@@ -1771,24 +1842,44 @@ mod tests {
             _ => None,
         };
         let ssl = || cell("ssl", KIND_CUSTOM, Some((CUSTOM_CELL, "cc_out")));
-        let base = vec![cell("code", "code", None), ssl(), cell("hand_in", "hand_in", None)];
+        let base = vec![
+            cell("code", "code", None),
+            ssl(),
+            cell("hand_in", "hand_in", None),
+        ];
         let got = guard_cells(base, &declares).expect("guarded");
-        assert_eq!(keys(&got), ["code", "ask_ssl", "ssl", "hand_in"], "reason: no_ask_put");
+        assert_eq!(
+            keys(&got),
+            ["code", "ask_ssl", "ssl", "hand_in"],
+            "reason: no_ask_put"
+        );
         assert_eq!(text_setting(&got[1], GUARD_FOR), Some("ssl"));
         let again = guard_cells(got.clone(), &declares).expect("again");
         assert_eq!(keys(&again), keys(&got), "reason: ask_put_twice");
         let mut sent = got.clone();
         sent.remove(1);
         let back = guard_cells(sent, &declares).expect("back");
-        assert_eq!(keys(&back), keys(&got), "reason: ask_taken_away_by_the_page");
+        assert_eq!(
+            keys(&back),
+            keys(&got),
+            "reason: ask_taken_away_by_the_page"
+        );
         let mut none = got.clone();
         none[2] = cell("ssl", KIND_CUSTOM, Some((CUSTOM_CELL, "cc_none")));
         let gone = guard_cells(none, &declares).expect("none");
-        assert_eq!(keys(&gone), ["code", "ssl", "hand_in"], "reason: ask_kept_for_nothing");
+        assert_eq!(
+            keys(&gone),
+            ["code", "ssl", "hand_in"],
+            "reason: ask_kept_for_nothing"
+        );
         let mut deleted = got.clone();
         deleted.remove(2);
         let gone = guard_cells(deleted, &declares).expect("deleted");
-        assert_eq!(keys(&gone), ["code", "hand_in"], "reason: ask_left_for_a_deleted_cell");
+        assert_eq!(
+            keys(&gone),
+            ["code", "hand_in"],
+            "reason: ask_left_for_a_deleted_cell"
+        );
         let mut moved = got.clone();
         moved.insert(2, cell("review_other", "review_other", None));
         let fixed = guard_cells(moved, &declares).expect("moved");
@@ -1800,12 +1891,18 @@ mod tests {
         let mut jump = got.clone();
         jump[0].exits.ok = Some("ssl".into());
         let fixed = guard_cells(jump, &declares).expect("jump");
-        assert_eq!(fixed[0].exits.ok.as_deref(), Some("ask_ssl"), "reason: line_jumps_the_ask");
+        assert_eq!(
+            fixed[0].exits.ok.as_deref(),
+            Some("ask_ssl"),
+            "reason: line_jumps_the_ask"
+        );
         let lost = vec![cell("x", KIND_CUSTOM, Some((CUSTOM_CELL, "cc_gone")))];
         assert_eq!(guard_cells(lost, &declares).err(), Some(CUSTOM_UNKNOWN));
         let src = include_str!("dev_flow_api.rs").replace("\r\n", "\n");
         let edit = &src[src.find("fn rulebook_edit_answer(").expect("edit")..];
-        let call = edit.find("crate::dev_flow_custom::guarded(&db, cells)?").expect("guarded");
+        let call = edit
+            .find("crate::dev_flow_custom::guarded(&db, cells)?")
+            .expect("guarded");
         let check = edit.find("rb::check(&cells, &before)").expect("check");
         assert!(call < check, "reason: edit_kept_without_its_asks");
     }
@@ -1828,10 +1925,23 @@ mod tests {
     #[test]
     fn every_tool_and_seat_act_has_its_class() {
         let ctl = include_str!("ctl.rs").replace("\r\n", "\n");
-        let listed = names_in(&ctl, "fn mcp_base_tools() -> Value {", "\n}\n", "\"name\": \"");
+        let listed = names_in(
+            &ctl,
+            "fn mcp_base_tools() -> Value {",
+            "\n}\n",
+            "\"name\": \"",
+        );
         let site = names_in(&ctl, "fn site_tools() -> Value {", "\n}\n", "\"name\": \"");
-        let called = names_in(&ctl, "\"tools/call\" => {", "let (text, is_error)", "Some(\"");
-        assert!(listed.len() > 20 && site.len() == 7 && called.len() > 20, "reason: scan_empty");
+        let called = names_in(
+            &ctl,
+            "\"tools/call\" => {",
+            "let (text, is_error)",
+            "Some(\"",
+        );
+        assert!(
+            listed.len() > 20 && site.len() == 7 && called.len() > 20,
+            "reason: scan_empty"
+        );
         for n in listed.iter().chain(&site).chain(&called) {
             assert!(tool_row(n).is_some(), "reason: tool_without_class {n}");
         }
@@ -1842,14 +1952,25 @@ mod tests {
             assert!(tool_row(a).is_some(), "reason: seat_act_without_class {a}");
         }
         for (i, (n, _)) in TOOLS.iter().enumerate() {
-            assert!(!TOOLS[..i].iter().any(|(m, _)| m == n), "reason: row_twice {n}");
+            assert!(
+                !TOOLS[..i].iter().any(|(m, _)| m == n),
+                "reason: row_twice {n}"
+            );
         }
         let classed: Vec<&str> = TOOLS
             .iter()
             .filter(|(_, k)| matches!(k, ToolKind::Classed(_)))
             .map(|(n, _)| *n)
             .collect();
-        assert_eq!(classed, ["host_exec", "site_push", "site_push_undo", "site_cache_flush"]);
+        assert_eq!(
+            classed,
+            [
+                "host_exec",
+                "site_push",
+                "site_push_undo",
+                "site_cache_flush"
+            ]
+        );
         assert_eq!(tool_class("site_push"), PUSH_OUT);
         assert_eq!(tool_class("host_exec"), HOST);
         assert!(tool_class("seat_send").is_empty() && tool_class("no_such").is_empty());
@@ -1877,14 +1998,23 @@ mod tests {
         step(&h, "s1", None, "claim", "code");
         step(&h, "s2", Some("s1"), "code", "ask_ssl");
         step(&h, "s3", Some("s2"), "ask_ssl", "ssl");
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "ask_not_answered");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "ask_not_answered"
+        );
         let h = here(&["push", "outbound"]);
         let entered = at_cell(&h);
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", ALLOW)), "push_not_in_flow_yet");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", ALLOW)),
+            "push_not_in_flow_yet"
+        );
         let Gate::Through(t) = judge(&h.db, WRITER, "site_push", TEST_PUSH) else {
             panic!("reason: test_table_refused");
         };
-        assert_eq!((t.item.as_str(), t.step.as_str(), t.version), (ITEM, entered.as_str(), 1));
+        assert_eq!(
+            (t.item.as_str(), t.step.as_str(), t.version),
+            (ITEM, entered.as_str(), 1)
+        );
         assert_eq!(why(&judge(&h.db, WRITER, "site_status", ALLOW)), "free");
     }
 
@@ -1899,8 +2029,13 @@ mod tests {
             outbound: true,
             spend: true,
         };
-        assert_eq!(why(&judge(&h.db, WRITER, "host_exec", all)), "host_not_in_flow");
-        assert!(ActionClass::ALL.iter().all(|c| *c == ActionClass::Host || all.lets(*c)));
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "host_exec", all)),
+            "host_not_in_flow"
+        );
+        assert!(ActionClass::ALL
+            .iter()
+            .all(|c| *c == ActionClass::Host || all.lets(*c)));
         assert!(!all.lets(ActionClass::Host), "reason: host_in_the_table");
     }
 
@@ -1910,7 +2045,10 @@ mod tests {
     fn a_built_in_cell_lets_no_classed_tool_through() {
         let h = here(&["push", "outbound"]);
         step(&h, "s1", None, "claim", "code");
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "action_not_declared");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "action_not_declared"
+        );
         let flush = judge(&h.db, WRITER, "site_cache_flush", TEST_PUSH);
         assert_eq!(why(&flush), "action_not_declared");
         assert_eq!(why(&judge(&h.db, WRITER, "seat_send", TEST_PUSH)), "free");
@@ -1921,10 +2059,19 @@ mod tests {
     #[test]
     fn the_naming_decides_never_a_time_span() {
         let h = here(&["push", "outbound"]);
-        assert_eq!(why(&judge(&h.db, "seat_never", "site_push", TEST_PUSH)), "free");
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "flow_cell_unknown");
+        assert_eq!(
+            why(&judge(&h.db, "seat_never", "site_push", TEST_PUSH)),
+            "free"
+        );
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "flow_cell_unknown"
+        );
         step(&h, "s1", None, "claim", "code");
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "action_not_declared");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "action_not_declared"
+        );
         role(&h, "rw0", ITEM, Role::Write, WRITER, false);
         assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "free");
         let src = include_str!("dev_flow_custom.rs");
@@ -1977,16 +2124,25 @@ mod tests {
     fn a_yes_holds_for_the_next_entry_only() {
         let h = here(&["push", "outbound"]);
         let s3 = at_cell(&h);
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "through");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "through"
+        );
         step(&h, "s4", Some(&s3), "ssl", "code");
         step(&h, "s5", Some("s4"), "code", "ask_ssl");
         step(&h, "s6", Some("s5"), "ask_ssl", "ssl");
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "ask_not_answered");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "ask_not_answered"
+        );
         step(&h, "s7", Some("s6"), "ssl", "code");
         step(&h, "s8", Some("s7"), "code", "ask_ssl");
         let got = yes(&h, "s8", "y2").expect("yes");
         assert_eq!(got.0, StatusCode::OK);
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "through");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "through"
+        );
     }
 
     // DCU-10 (§3 test 9; aeb5c r1 M2, r3 N1) the version the step entered at is the one checked:
@@ -1997,7 +2153,10 @@ mod tests {
         let h = here(&["outbound"]);
         let s3 = at_cell(&h);
         edit_cell(&h, 1, &["outbound", "push"]);
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "action_not_declared");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "action_not_declared"
+        );
         step(&h, "s4", Some(&s3), "ssl", "code");
         step(&h, "s5", Some("s4"), "code", "ask_ssl");
         let path = h.dir.path().join(aib_store::flow::FLOW_FILE);
@@ -2009,12 +2168,21 @@ mod tests {
         )
         .expect("old yes");
         step(&h, "s6", Some("s5"), "ask_ssl", "ssl");
-        assert_eq!(h.db.step_custom("s6").expect("read"), Some(("cc_1".into(), 2)));
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "ask_not_answered");
+        assert_eq!(
+            h.db.step_custom("s6").expect("read"),
+            Some(("cc_1".into(), 2))
+        );
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "ask_not_answered"
+        );
         step(&h, "s7", Some("s6"), "ssl", "code");
         step(&h, "s8", Some("s7"), "code", "ask_ssl");
         assert_eq!(yes(&h, "s8", "y2").expect("yes").0, StatusCode::OK);
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "through");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "through"
+        );
     }
 
     // DCU-11 (§3 test 14; afb95 r3 L5, aeb5c r3 L4) the task's reviewer is not the step's seat;
@@ -2023,10 +2191,16 @@ mod tests {
     fn only_the_steps_seat_on_one_task_uses_the_cells_classes() {
         let h = here(&["push", "outbound"]);
         at_cell(&h);
-        assert_eq!(why(&judge(&h.db, REVIEWER, "site_push", TEST_PUSH)), "not_the_step_seat");
+        assert_eq!(
+            why(&judge(&h.db, REVIEWER, "site_push", TEST_PUSH)),
+            "not_the_step_seat"
+        );
         item(&h, "i2");
         role(&h, "rw2", "i2", Role::Write, WRITER, true);
-        assert_eq!(why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)), "two_tasks_open");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "site_push", TEST_PUSH)),
+            "two_tasks_open"
+        );
     }
 
     // DCU-12 (§3 test 15; afb95 r4 N1, 18992 r1 N1) three refusals in a minute are one row that
@@ -2055,20 +2229,35 @@ mod tests {
         step(&h, "s1", None, "claim", "code");
         step(&h, "s2", Some("s1"), "code", "ask_ssl");
         let b = json!({ "type": PROPOSE, "body": { "name": "x", "todo": "y" }, "idem_key": "k" });
-        let r = propose_answer(&h.db, &h.store, WRITER, &b, (AT, 0)).err().map(|r| r.code);
+        let r = propose_answer(&h.db, &h.store, WRITER, &b, (AT, 0))
+            .err()
+            .map(|r| r.code);
         assert_eq!(r, Some("guard_is_owner_only"));
-        assert!(h.db.guard_answer("s2").expect("read").is_none(), "reason: seat_wrote_a_yes");
+        assert!(
+            h.db.guard_answer("s2").expect("read").is_none(),
+            "reason: seat_wrote_a_yes"
+        );
         let steps = include_str!("dev_flow_steps.rs").replace("\r\n", "\n");
         let prep = &steps[steps.find("pub(crate) fn prepare(").expect("prepare")..];
-        let guard = prep.find("crate::dev_flow_custom::guard_owner_only()").expect("guard");
+        let guard = prep
+            .find("crate::dev_flow_custom::guard_owner_only()")
+            .expect("guard");
         let filed = prep.find("self.db.may_file_as(").expect("may_file_as");
         assert!(guard < filed, "reason: ticket_passes_the_ask");
-        for f in [include_str!("seat_input.rs"), include_str!("dev_flow_api.rs"), steps.as_str()] {
+        for f in [
+            include_str!("seat_input.rs"),
+            include_str!("dev_flow_api.rs"),
+            steps.as_str(),
+        ] {
             assert!(!f.contains(".guard_pass("), "reason: guard_pass_elsewhere");
         }
         let own = include_str!("dev_flow_custom.rs");
         let (code, _) = own.split_once("\n#[cfg(test)]").expect("tests");
-        assert_eq!(code.matches(".guard_pass(").count(), 1, "reason: guard_pass_twice");
+        assert_eq!(
+            code.matches(".guard_pass(").count(),
+            1,
+            "reason: guard_pass_twice"
+        );
         let at = code.find("fn guard_ok_answer(").expect("answer");
         assert!(code.find(".guard_pass(").expect("call") > at);
     }
@@ -2086,10 +2275,16 @@ mod tests {
         let got = propose_answer(&h.db, &h.store, REVIEWER, &b, (AT, 1_000)).expect("proposed");
         assert_eq!(got.0, StatusCode::OK);
         let id = got.1["proposal"]["id"].as_str().expect("id").to_owned();
-        let sha = got.1["proposal"]["sha256"].as_str().expect("sha").to_owned();
+        let sha = got.1["proposal"]["sha256"]
+            .as_str()
+            .expect("sha")
+            .to_owned();
         let list = cells_answer(&h.db).expect("cells").1;
         let keys = &list["proposals"][0]["class_keys"];
-        let want = ["ui.devflow.custom.class_push", "ui.devflow.custom.class_outbound"];
+        let want = [
+            "ui.devflow.custom.class_push",
+            "ui.devflow.custom.class_outbound",
+        ];
         assert_eq!(keys, &json!(want));
         let small = json!({ "name": "b", "todo": "c" });
         let again = json!({ "type": PROPOSE, "body": small, "idem_key": "k2" });
@@ -2097,7 +2292,9 @@ mod tests {
         assert_eq!(soon.1["code"], "proposal_too_soon");
         let large = json!({ "name": "b", "todo": "c".repeat(9000) });
         let big = json!({ "type": PROPOSE, "body": large, "idem_key": "k3" });
-        let r = propose_answer(&h.db, &h.store, REVIEWER, &big, (AT, 90_000)).err().map(|r| r.code);
+        let r = propose_answer(&h.db, &h.store, REVIEWER, &big, (AT, 90_000))
+            .err()
+            .map(|r| r.code);
         assert_eq!(r, Some("proposal_too_big"));
         let take = |sha: &str, k: &str| {
             let b = json!({
@@ -2105,7 +2302,10 @@ mod tests {
             });
             create_answer(&h.db, &h.store, PAGE, &b, AT).expect("answer")
         };
-        assert_eq!(take("0".repeat(64).as_str(), "t1").1["code"], "proposal_changed");
+        assert_eq!(
+            take("0".repeat(64).as_str(), "t1").1["code"],
+            "proposal_changed"
+        );
         let made = take(&sha, "t2");
         assert_eq!(made.0, StatusCode::OK, "{:?}", made.1);
         assert_eq!(made.1["cell"]["version"], 1);
@@ -2122,8 +2322,17 @@ mod tests {
             opened_n.set(opened_n.get() + 1);
             Err("broken".to_string())
         };
-        for act in ["seat_send", "seat_now", "thread_send", "message_inbox", "site_status"] {
-            assert_eq!(why(&gate_with(open, &h.store, WRITER, act, ALLOW, 0)), "free");
+        for act in [
+            "seat_send",
+            "seat_now",
+            "thread_send",
+            "message_inbox",
+            "site_status",
+        ] {
+            assert_eq!(
+                why(&gate_with(open, &h.store, WRITER, act, ALLOW, 0)),
+                "free"
+            );
         }
         assert_eq!(opened_n.get(), 0, "reason: file_opened_for_a_classless_act");
         let g = gate_with(open, &h.store, WRITER, "site_push", ALLOW, 0);
@@ -2136,22 +2345,34 @@ mod tests {
     #[test]
     fn the_gate_sits_where_a_seat_posts() {
         let src = include_str!("seat_input.rs").replace("\r\n", "\n");
-        let arm = &src[src.find("        Caller::Seat(key) => {").expect("seat arm")..];
+        let arm = &src[src
+            .find("        Caller::Seat(key) => {")
+            .expect("seat arm")..];
         let arm = &arm[..arm.find("        Caller::StartupToken").expect("end")];
         let gate = arm
             .find("crate::dev_flow_custom::flow_tool_gate(&st, &key, &body).await")
             .expect("reason: gate_not_in_seat_input");
-        let host = arm.find("crate::host_exec::host_seat_gate(").expect("host gate");
-        let site = arm.find("crate::site_seat::site_seat_gate(").expect("site gate");
+        let host = arm
+            .find("crate::host_exec::host_seat_gate(")
+            .expect("host gate");
+        let site = arm
+            .find("crate::site_seat::site_seat_gate(")
+            .expect("site gate");
         let first_arm = arm.find("is_seat_act(&body)").expect("arms");
-        assert!(gate < host && gate < site && gate < first_arm, "reason: gate_after_another");
+        assert!(
+            gate < host && gate < site && gate < first_arm,
+            "reason: gate_after_another"
+        );
         let ctl = include_str!("ctl.rs");
         assert!(!ctl.contains("flow_tool_gate"), "reason: gate_in_ctl");
         let own = include_str!("dev_flow_custom.rs");
         let (code, _) = own.split_once("\n#[cfg(test)]").expect("tests");
         let f = &code[code.find("pub async fn flow_tool_gate(").expect("fn")..];
         let f = &f[..f.find("\n}\n").expect("end")];
-        assert!(f.contains("Ok(Gate::Free | Gate::Through(_)) => None,"), "reason: gate_answers");
+        assert!(
+            f.contains("Ok(Gate::Free | Gate::Through(_)) => None,"),
+            "reason: gate_answers"
+        );
     }
 
     // DCU-17 (§3 test 6, 18992 r1 N2; R33) a host seat and a 管理網站 seat are never given a cell
@@ -2160,9 +2381,18 @@ mod tests {
     #[test]
     fn a_seat_with_powers_is_not_given_the_cell() {
         let all = [ActionClass::Push, ActionClass::Outbound, ActionClass::Host];
-        assert!(!powers_fit(Some("host"), &all, TEST_PUSH), "reason: host_seat_given");
-        assert!(!powers_fit(Some("site"), &all, ALLOW), "reason: site_seat_given");
-        assert!(powers_fit(Some("site"), &all, TEST_PUSH), "reason: test_table_not_read");
+        assert!(
+            !powers_fit(Some("host"), &all, TEST_PUSH),
+            "reason: host_seat_given"
+        );
+        assert!(
+            !powers_fit(Some("site"), &all, ALLOW),
+            "reason: site_seat_given"
+        );
+        assert!(
+            powers_fit(Some("site"), &all, TEST_PUSH),
+            "reason: test_table_not_read"
+        );
         assert!(powers_fit(Some("work"), &[], ALLOW) && powers_fit(None, &[], ALLOW));
         let h = here(&["push", "outbound"]);
         step(&h, "s1", None, "claim", "code");
@@ -2172,13 +2402,25 @@ mod tests {
         assert_eq!(r, Some("seat_has_undeclared_powers"));
         let unread = |_: &str| -> Result<Option<String>, ()> { Err(()) };
         let r = powers_first(&h.db, ITEM, &unread).err().map(|r| r.code);
-        assert_eq!(r, Some("dev_flow_unavailable"), "reason: unread_record_let_through");
+        assert_eq!(
+            r,
+            Some("dev_flow_unavailable"),
+            "reason: unread_record_let_through"
+        );
         assert_eq!(yes(&h, "s2", "y1").expect("yes").0, StatusCode::OK);
-        assert_eq!(why(&judge(&h.db, WRITER, "host_exec", TEST_PUSH)), "host_not_in_flow");
+        assert_eq!(
+            why(&judge(&h.db, WRITER, "host_exec", TEST_PUSH)),
+            "host_not_in_flow"
+        );
         let own = include_str!("dev_flow_custom.rs");
         let f = &own[own.find("pub(crate) fn guard_ok_answer(").expect("fn")..];
-        let checked = f.find("powers_first(db, &b.item, &mode)?;").expect("powers");
-        assert!(checked < f.find(".guard_pass(").expect("pass"), "reason: given_unchecked");
+        let checked = f
+            .find("powers_first(db, &b.item, &mode)?;")
+            .expect("powers");
+        assert!(
+            checked < f.find(".guard_pass(").expect("pass"),
+            "reason: given_unchecked"
+        );
     }
 
     // DCU-18 (§2; aeb5c r1 M2) a change lists the two rulebooks and the task in the cell first and
@@ -2195,30 +2437,60 @@ mod tests {
                 "body": { "name": "查 SSL 到期", "todo": "check again", "actions": ["outbound"] },
             })
         };
-        let dry = edit_answer(&h.db, &h.store, PAGE, &b(true, "d"), AT).expect("dry").1;
+        let dry = edit_answer(&h.db, &h.store, PAGE, &b(true, "d"), AT)
+            .expect("dry")
+            .1;
         let sorted = |v: &Value| {
             let mut g: Vec<String> = v
                 .as_array()
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .unwrap_or_default();
             g.sort();
             g
         };
-        let graphs = vec!["rulebook:builtin:fast".to_string(), "rulebook:builtin:general".into()];
-        assert_eq!(sorted(&dry["used_by"]["graphs"]), graphs, "reason: first_rulebook_only");
+        let graphs = vec![
+            "rulebook:builtin:fast".to_string(),
+            "rulebook:builtin:general".into(),
+        ];
+        assert_eq!(
+            sorted(&dry["used_by"]["graphs"]),
+            graphs,
+            "reason: first_rulebook_only"
+        );
         assert_eq!(dry["used_by"]["tasks"], json!([ITEM]));
-        assert_eq!(h.db.custom_versions("cc_1").expect("v").len(), 1, "reason: dry_run_wrote");
+        assert_eq!(
+            h.db.custom_versions("cc_1").expect("v").len(),
+            1,
+            "reason: dry_run_wrote"
+        );
         let before = events(&h, CUSTOM_CELL_CHANGED);
-        let done = edit_answer(&h.db, &h.store, PAGE, &b(false, "e"), AT).expect("edit").1;
+        let done = edit_answer(&h.db, &h.store, PAGE, &b(false, "e"), AT)
+            .expect("edit")
+            .1;
         assert_eq!(done["cell"]["version"], 2);
-        assert_eq!(events(&h, CUSTOM_CELL_CHANGED), before + 1, "reason: event_not_once");
+        assert_eq!(
+            events(&h, CUSTOM_CELL_CHANGED),
+            before + 1,
+            "reason: event_not_once"
+        );
         let all = h.store.events_after(0, 1000).expect("events");
-        let last = all.iter().rev().find(|e| e.event_type == CUSTOM_CELL_CHANGED).expect("ev");
+        let last = all
+            .iter()
+            .rev()
+            .find(|e| e.event_type == CUSTOM_CELL_CHANGED)
+            .expect("ev");
         assert_eq!(sorted(&last.payload["used_by"]), graphs);
         step(&h, "s4", Some(&s3), "ssl", "code");
         step(&h, "s5", Some("s4"), "code", "ask_ssl");
         let got = yes(&h, "s5", "y2").expect("yes").1;
         let id = got["step"]["id"].as_str().expect("id");
-        assert_eq!(h.db.step_custom(id).expect("read"), Some(("cc_1".into(), 2)));
+        assert_eq!(
+            h.db.step_custom(id).expect("read"),
+            Some(("cc_1".into(), 2))
+        );
     }
 }

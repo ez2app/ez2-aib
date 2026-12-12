@@ -654,7 +654,11 @@ pub fn path_in(tree: &Path, p: &str) -> Option<String> {
         return None;
     }
     let parts: Vec<&str> = rel.split('/').collect();
-    if parts.iter().any(|x| x.is_empty() || *x == "." || *x == "..") || parts[0] == ".git" {
+    if parts
+        .iter()
+        .any(|x| x.is_empty() || *x == "." || *x == "..")
+        || parts[0] == ".git"
+    {
         return None;
     }
     let mut q = tree.to_path_buf();
@@ -1245,7 +1249,10 @@ mod at {
         step_ok(last)?;
         let (dir, prefix) = match walk(&root, up) {
             Ok(fd) => (fd, up.join("/")),
-            Err(_) => (root.try_clone().map_err(|_| WHY_MOVE_FAILED)?, String::new()),
+            Err(_) => (
+                root.try_clone().map_err(|_| WHY_MOVE_FAILED)?,
+                String::new(),
+            ),
         };
         let at_top = prefix.is_empty() && !up.is_empty();
         let base = if last.len() > 200 { "flow" } else { last };
@@ -1258,11 +1265,7 @@ mod at {
             match move_no_replace(ifd.as_fd(), "moved", dir.as_fd(), &name) {
                 Ok(()) => {
                     let _ = std::fs::remove_file(trash.join(item).join("item.json"));
-                    let _ = unlinkat(
-                        tfd.as_fd(),
-                        c(item)?.as_c_str(),
-                        UnlinkatFlags::RemoveDir,
-                    );
+                    let _ = unlinkat(tfd.as_fd(), c(item)?.as_c_str(), UnlinkatFlags::RemoveDir);
                     return Ok(if prefix.is_empty() {
                         name
                     } else {
@@ -1463,16 +1466,18 @@ pub fn done_listing(
         Ok(l) => l,
         Err(c) => return Ok(Err(c)),
     };
-    let rows = db
-        .worktree_lists(&[item.to_owned()])
-        .map_err(read_failed)?;
+    let rows = db.worktree_lists(&[item.to_owned()]).map_err(read_failed)?;
     let claim = rows
         .iter()
         .find(|r| r.seat == seat && r.kind == "claim")
         .and_then(|r| serde_json::from_str::<Listing>(&r.list_json).ok())
         .unwrap_or_default();
-    done.extra = extra_check(copy, extra, &claim, &done)
-        .map_err(|code| bad(code, "extra_left names only the seat's own copy and branches"))?;
+    done.extra = extra_check(copy, extra, &claim, &done).map_err(|code| {
+        bad(
+            code,
+            "extra_left names only the seat's own copy and branches",
+        )
+    })?;
     Ok(Ok(done))
 }
 
@@ -1553,8 +1558,7 @@ fn read_listing(r: &WorktreeListRow) -> Result<Listing, String> {
     if sha_hex(&r.list_json) != r.sha256 {
         return Err(WHY_CANNOT_CHECK.to_owned());
     }
-    let v: Value =
-        serde_json::from_str(&r.list_json).map_err(|_| WHY_CANNOT_CHECK.to_owned())?;
+    let v: Value = serde_json::from_str(&r.list_json).map_err(|_| WHY_CANNOT_CHECK.to_owned())?;
     if let Some(c) = v.get("cannot").and_then(Value::as_str) {
         return Err(c.to_owned());
     }
@@ -1777,7 +1781,11 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
         return Err(conflict("list_expired", "the list is too old; list again"));
     }
     let Some(item) = item_of_list(db, &list.id)? else {
-        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such list"));
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such list",
+        ));
     };
     // R25: a list not read as written is refused, never guessed
     let entries: Vec<Left> = serde_json::from_str(&list.entries).map_err(|_| not_finished())?;
@@ -1803,7 +1811,10 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
         return Err(changed());
     }
     let Ok(known) = tracked(&copy) else {
-        return Err(conflict(WHY_CANNOT_CHECK, "the copy's index could not be read"));
+        return Err(conflict(
+            WHY_CANNOT_CHECK,
+            "the copy's index could not be read",
+        ));
     };
     let procs = (h.procs)();
     let work = working(db).map_err(|_| not_finished())?;
@@ -1898,8 +1909,10 @@ pub fn confirm(db: &FlowDb, h: &Hands, list: &CleanListRow) -> Result<Value, Ref
             result: result.to_owned(),
             at: now.clone(),
         });
-        out.push(json!({ "kind": e.kind, "name": e.name, "bytes": bytes, "result": result,
-                         "why": e.why }));
+        out.push(
+            json!({ "kind": e.kind, "name": e.name, "bytes": bytes, "result": result,
+                         "why": e.why }),
+        );
     }
     let (trashed, waiting) = (w.files.len(), w.branches.len());
     if !db.after_confirm(&list.id, w).map_err(read_failed)? {
@@ -2027,7 +2040,9 @@ pub fn sweep(db: &FlowDb, h: &Hands) -> Swept {
             (0, true) => (LEFT, Some(WHY_MOVE_FAILED)),
         };
         let name = &f.orig_path;
-        let ended = end_row(db, h, &f.id, &f.item, &f.list, &f.seat, name, f.size, result, why);
+        let ended = end_row(
+            db, h, &f.id, &f.item, &f.list, &f.seat, name, f.size, result, why,
+        );
         if ended.is_ok_and(|e| e) && result == PURGED {
             s.purged += 1;
         }
@@ -2052,7 +2067,9 @@ pub fn sweep(db: &FlowDb, h: &Hands) -> Swept {
             _ => Some(WHY_CANNOT_CHECK),
         };
         let result = if why.is_none() { BRANCH_DELETED } else { KEPT };
-        let ended = end_row(db, h, &b.id, &b.item, &b.list, &b.seat, &b.branch, 0, result, why);
+        let ended = end_row(
+            db, h, &b.id, &b.item, &b.list, &b.seat, &b.branch, 0, result, why,
+        );
         if ended.is_ok_and(|e| e) && why.is_none() {
             s.branches += 1;
         }
@@ -2065,21 +2082,35 @@ pub fn sweep(db: &FlowDb, h: &Hands) -> Swept {
 pub fn restore_one(db: &FlowDb, h: &Hands, id: &str) -> Result<Value, Refused> {
     let ended = db.trash_ends().map_err(read_failed)?;
     if ended.iter().any(|e| e.row == id) {
-        return Err(conflict("already_ended", "this one was restored or deleted already"));
+        return Err(conflict(
+            "already_ended",
+            "this one was restored or deleted already",
+        ));
     }
     if id.starts_with(BRANCH_PREFIX) {
         let Some(b) = db.branch_trash(id).map_err(read_failed)? else {
-            return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such entry"));
+            return Err(Refused::new(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "no such entry",
+            ));
         };
         let (item, list, seat, br) = (&b.item, &b.list, &b.seat, &b.branch);
         if !end_row(db, h, &b.id, item, list, seat, br, 0, BRANCH_RESTORED, None)? {
-            return Err(conflict("already_ended", "this one was restored or deleted already"));
+            return Err(conflict(
+                "already_ended",
+                "this one was restored or deleted already",
+            ));
         }
         kick();
         return Ok(json!({ "id": id, "result": BRANCH_RESTORED, "branch": b.branch }));
     }
     let Some(f) = db.file_trash(id).map_err(read_failed)? else {
-        return Err(Refused::new(StatusCode::NOT_FOUND, "not_found", "no such entry"));
+        return Err(Refused::new(
+            StatusCode::NOT_FOUND,
+            "not_found",
+            "no such entry",
+        ));
     };
     let Ok(Some(copy)) = (h.copy_of)(&f.seat) else {
         return Err(conflict("no_workdir", "the seat's copy is not there"));
@@ -2100,7 +2131,12 @@ pub fn view(db: &FlowDb, h: Option<&Hands>) -> Result<Value, Refused> {
     let marks = db.after_marks().map_err(read_failed)?;
     let now = h.map_or_else(crate::dev_flow_resource::wall_now, |h| (h.wall)());
     let mut lists = Vec::new();
-    for m in marks.iter().rev().filter(|m| m.kind == MARK_LISTED).take(50) {
+    for m in marks
+        .iter()
+        .rev()
+        .filter(|m| m.kind == MARK_LISTED)
+        .take(50)
+    {
         let Some(l) = db.clean_list(&m.r#ref).map_err(read_failed)? else {
             continue;
         };
@@ -2258,8 +2294,8 @@ fn run(h: &Hands) {
             Next::Wait(ms) => {
                 last = None;
                 let ms = u64::try_from(ms).unwrap_or(u64::MAX);
-                let end = std::time::Instant::now()
-                    .checked_add(std::time::Duration::from_millis(ms));
+                let end =
+                    std::time::Instant::now().checked_add(std::time::Duration::from_millis(ms));
                 let op = crate::timers::DEV_FLOW_CLEAN_DUE.begin(end);
                 let _ = op.tick_or_wake(m, cv, &mut seen);
             }
@@ -2399,7 +2435,10 @@ pub(crate) fn list_answer(
     let accepted = db.accepted_at(&b.item).map_err(read_failed)?;
     let due = due_at(merged_ms, accepted.as_deref().and_then(ms_of));
     if !due.is_some_and(|d| d <= (h.wall)()) {
-        return Err(conflict("not_due", "not merged, accepted and 24 hours past yet"));
+        return Err(conflict(
+            "not_due",
+            "not merged, accepted and 24 hours past yet",
+        ));
     }
     let lists = make_lists(db, h, &b.item)?;
     crate::dev_flow_queue::keep(db, key, json!({ "item_id": b.item, "lists": lists }))
@@ -2416,7 +2455,10 @@ pub(crate) fn restore_answer(
     let b: RestoreBody = parse(body, RESTORE_TAKES)?;
     check_idem(&b.idem_key)?;
     if !id_ok(&b.id) || !(b.id.starts_with(FILE_PREFIX) || b.id.starts_with(BRANCH_PREFIX)) {
-        return Err(bad("invalid_request", "id is a file's or a branch's in the trash"));
+        return Err(bad(
+            "invalid_request",
+            "id is a file's or a branch's in the trash",
+        ));
     }
     let key = key_of(page, b.idem_key, body_sha(body), now);
     if let Some(first) = crate::dev_flow_queue::answered_before(db, &key)? {
@@ -2487,7 +2529,10 @@ mod tests {
     fn copy(root: &Path, id: &str, tracked: &[&str]) -> PathBuf {
         let tree = root.join(id).join("repo");
         let dot = tree.join(".git");
-        put(&dot.join("HEAD"), &format!("ref: refs/heads/seat/{id}-1212\n"));
+        put(
+            &dot.join("HEAD"),
+            &format!("ref: refs/heads/seat/{id}-1212\n"),
+        );
         put(
             &dot.join(format!("refs/heads/seat/{id}-1212")),
             &format!("{}\n", sha('a')),
@@ -2566,8 +2611,14 @@ mod tests {
         assert_eq!(left.iter().filter(|e| e.can).count(), 4, "reason: not_four");
         let ghost = &left[4];
         assert!(!ghost.can && ghost.why.as_deref() == Some(WHY_AI_SAID));
-        assert!(!left.iter().any(|e| e.name == "a.txt"), "reason: tracked_left");
-        assert!(!left.iter().any(|e| e.name == "old.log"), "reason: claim_not_taken_away");
+        assert!(
+            !left.iter().any(|e| e.name == "a.txt"),
+            "reason: tracked_left"
+        );
+        assert!(
+            !left.iter().any(|e| e.name == "old.log"),
+            "reason: claim_not_taken_away"
+        );
     }
 
     // DAC-2 (§1): extra_left is the seat's own copy and its own new branches only
@@ -2587,12 +2638,23 @@ mod tests {
         assert_eq!(check(extra(Some("/tmp/x"), None, "w")), out);
         assert_eq!(check(extra(Some("../x"), None, "w")), out);
         assert_eq!(check(extra(Some(".git/config"), None, "w")), out);
-        assert_eq!(check(extra(Some("ln/f"), None, "w")), out, "reason: through_a_link");
+        assert_eq!(
+            check(extra(Some("ln/f"), None, "w")),
+            out,
+            "reason: through_a_link"
+        );
         assert_eq!(check(extra(None, Some("seat/t9-1213"), "w")), out);
-        assert_eq!(check(extra(None, Some("seat/t1-1212"), "w")), out, "reason: before_claim");
+        assert_eq!(
+            check(extra(None, Some("seat/t1-1212"), "w")),
+            out,
+            "reason: before_claim"
+        );
         let long: String = "字".repeat(WHY_MAX + 1);
         assert_eq!(check(extra(Some("b.txt"), None, &long)), Err("extra_left"));
-        assert_eq!(check(extra(Some("b"), Some("seat/t1-1213"), "w")), Err("extra_left"));
+        assert_eq!(
+            check(extra(Some("b"), Some("seat/t1-1213"), "w")),
+            Err("extra_left")
+        );
         let many = vec![extra(Some("b.txt"), None, "w"); EXTRA_MAX + 1];
         assert_eq!(extra_check(&tree, &many, &claim, &done), Err("extra_left"));
         let own = tree.to_string_lossy().into_owned() + "/b.txt";
@@ -2616,30 +2678,50 @@ mod tests {
         lie[8..12].copy_from_slice(&1000u32.to_be_bytes());
         assert_eq!(index_paths(&lie), Err(Cannot::Index), "reason: count_lie");
         for cut in [13, 40, 70, good.len() - 21] {
-            assert_eq!(index_paths(&good[..cut]), Err(Cannot::Index), "reason: cut {cut}");
+            assert_eq!(
+                index_paths(&good[..cut]),
+                Err(Cannot::Index),
+                "reason: cut {cut}"
+            );
         }
         let mut wide = good.clone();
         wide[12 + 60] |= 0x40;
-        assert_eq!(index_paths(&wide), Err(Cannot::Index), "reason: extended_in_v2");
+        assert_eq!(
+            index_paths(&wide),
+            Err(Cannot::Index),
+            "reason: extended_in_v2"
+        );
         let mut split = index_v2(&["a.txt"]);
         let tail = split.split_off(split.len() - 20);
         split.extend_from_slice(b"link");
         split.extend_from_slice(&0u32.to_be_bytes());
         split.extend_from_slice(&tail);
-        assert_eq!(index_paths(&split), Err(Cannot::Index), "reason: split_index");
+        assert_eq!(
+            index_paths(&split),
+            Err(Cannot::Index),
+            "reason: split_index"
+        );
         let mut past = index_v2(&["a.txt"]);
         let tail = past.split_off(past.len() - 20);
         past.extend_from_slice(b"TREE");
         past.extend_from_slice(&u32::MAX.to_be_bytes());
         past.extend_from_slice(&tail);
-        assert_eq!(index_paths(&past), Err(Cannot::Index), "reason: extension_past_end");
+        assert_eq!(
+            index_paths(&past),
+            Err(Cannot::Index),
+            "reason: extension_past_end"
+        );
         let mut v4 = b"DIRC".to_vec();
         v4.extend_from_slice(&4u32.to_be_bytes());
         v4.extend_from_slice(&1u32.to_be_bytes());
         v4.extend_from_slice(&[0u8; 62]);
         v4.extend_from_slice(&[5, b'x', 0]);
         v4.extend_from_slice(&[0u8; 20]);
-        assert_eq!(index_paths(&v4), Err(Cannot::Index), "reason: v4_strip_past_prev");
+        assert_eq!(
+            index_paths(&v4),
+            Err(Cannot::Index),
+            "reason: v4_strip_past_prev"
+        );
     }
 
     // DAC-4 (afb95 r2 N3): two broken index files in a copy: nothing listed
@@ -2654,7 +2736,11 @@ mod tests {
         assert_eq!(list_copy(&tree), Err(Cannot::Index), "reason: cut_file");
         let f = std::fs::File::create(&idx).expect("big");
         f.set_len(INDEX_MAX + 1).expect("sparse");
-        assert_eq!(list_copy(&tree), Err(Cannot::Index), "reason: over_the_bound");
+        assert_eq!(
+            list_copy(&tree),
+            Err(Cannot::Index),
+            "reason: over_the_bound"
+        );
         std::fs::remove_file(&idx).expect("rm");
         std::os::unix::fs::symlink(root.join("elsewhere"), &idx).expect("link");
         assert_eq!(list_copy(&tree), Err(Cannot::Index), "reason: a_link_read");
@@ -2678,7 +2764,10 @@ mod tests {
         let tree = copy(&root, "t1", &[]);
         put(&tree.join(".git/config"), "[include]\n\tpath = ../../x\n");
         assert_eq!(copy_upstreams(&tree), Err(Cannot::Config));
-        put(&tree.join(".git/config"), "[extensions]\n\tobjectformat = sha256\n");
+        put(
+            &tree.join(".git/config"),
+            "[extensions]\n\tobjectformat = sha256\n",
+        );
         assert_eq!(tracked(&tree), Err(Cannot::Index), "reason: sha256_read");
     }
 
@@ -2689,7 +2778,11 @@ mod tests {
         assert_eq!(due_at(Some(0), None), None, "reason: not_accepted");
         assert_eq!(due_at(Some(5), Some(10)), Some(10 + WATCH_MS));
         assert_eq!(due_at(Some(WATCH_MS * 3), Some(0)), Some(WATCH_MS * 3));
-        assert_eq!(next(&Work::default(), 0), Next::Stop, "reason: a_timer_with_nothing");
+        assert_eq!(
+            next(&Work::default(), 0),
+            Next::Stop,
+            "reason: a_timer_with_nothing"
+        );
         let w = Work {
             items: vec![("i1".into(), 100)],
             ..Work::default()
@@ -2741,24 +2834,46 @@ mod tests {
         assert_eq!(hold(&fake(), &free), None, "reason: a_free_branch_held");
         let moved = branch_hold(&fake(), &tree, "seat_w", b, &sha('c'), &main, &free);
         assert_eq!(moved, Some(WHY_HEAD_MOVED));
-        let not_in = Fake { ancestor: Ok(false), ..fake() };
+        let not_in = Fake {
+            ancestor: Ok(false),
+            ..fake()
+        };
         assert_eq!(hold(&not_in, &free), Some(WHY_NOT_ANCESTOR));
-        let broke = Fake { ancestor: Err("git".into()), ..fake() };
+        let broke = Fake {
+            ancestor: Err("git".into()),
+            ..fake()
+        };
         assert_eq!(hold(&broke, &free), Some(WHY_CANNOT_CHECK));
-        let copy_on = Ok(InUse { copies_on: [b.to_owned()].into(), ..InUse::default() });
+        let copy_on = Ok(InUse {
+            copies_on: [b.to_owned()].into(),
+            ..InUse::default()
+        });
         assert_eq!(hold(&fake(), &copy_on), Some(WHY_COPY_ON_IT));
-        let author_on = Fake { on: [b.to_owned()].into(), ..fake() };
+        let author_on = Fake {
+            on: [b.to_owned()].into(),
+            ..fake()
+        };
         assert_eq!(hold(&author_on, &free), Some(WHY_AUTHOR_ON_IT));
-        let busy = Ok(InUse { working: ["seat_w".to_owned()].into(), ..InUse::default() });
+        let busy = Ok(InUse {
+            working: ["seat_w".to_owned()].into(),
+            ..InUse::default()
+        });
         assert_eq!(hold(&fake(), &busy), Some(WHY_WORK_OPEN));
         assert_eq!(hold(&fake(), &Err("unread".into())), Some(WHY_CANNOT_CHECK));
-        let author_up = Fake { up: [b.to_owned()].into(), ..fake() };
+        let author_up = Fake {
+            up: [b.to_owned()].into(),
+            ..fake()
+        };
         assert_eq!(hold(&author_up, &free), Some(WHY_UPSTREAM));
         put(
             &tree.join(".git/config"),
             &format!("[branch \"x\"]\n\tmerge = refs/heads/{b}\n"),
         );
-        assert_eq!(hold(&fake(), &free), Some(WHY_UPSTREAM), "reason: copy_upstream");
+        assert_eq!(
+            hold(&fake(), &free),
+            Some(WHY_UPSTREAM),
+            "reason: copy_upstream"
+        );
         std::fs::remove_file(tree.join(".git/config")).expect("rm");
         put(&root.join("author/.git/commondir"), "../..\n");
         assert_eq!(hold(&fake(), &free), Some(WHY_REPO_UNSAFE));
@@ -2820,7 +2935,10 @@ mod tests {
         let again = to_trash(&tree, "b.txt", &t, &name, "{}");
         assert_eq!(again, Err(WHY_MOVE_FAILED), "reason: an_item_replaced");
         assert!(tree.join("b.txt").exists());
-        assert_eq!(to_trash(&tree, "../x", &t, "1-flow-i1-2", "{}"), Err(WHY_LINK_ABOVE));
+        assert_eq!(
+            to_trash(&tree, "../x", &t, "1-flow-i1-2", "{}"),
+            Err(WHY_LINK_ABOVE)
+        );
         let long = "n".repeat(300);
         assert!(to_trash(&tree, &long, &t, "1-flow-i1-3", "{}").is_err());
     }
@@ -2836,7 +2954,10 @@ mod tests {
         std::os::unix::fs::symlink(root.join("outside"), tree.join("sub")).expect("link");
         let got = to_trash(&tree, "sub/f.txt", &t, "1-flow-i1-1", "{}");
         assert_eq!(got, Err(WHY_LINK_ABOVE));
-        assert!(root.join("outside/f.txt").exists(), "reason: followed_a_link");
+        assert!(
+            root.join("outside/f.txt").exists(),
+            "reason: followed_a_link"
+        );
         assert!(!t.join("1-flow-i1-1").exists());
     }
 
@@ -2864,7 +2985,10 @@ mod tests {
         let top = restore(&tree, "c/d.txt", &t, "1-flow-i1-2").expect("top");
         assert_eq!(top, "d.txt.restored-1");
         assert!(tree.join("d.txt.restored-1").exists());
-        assert!(!root.join("outside/d.txt").exists(), "reason: followed_a_link");
+        assert!(
+            !root.join("outside/d.txt").exists(),
+            "reason: followed_a_link"
+        );
     }
 
     // DAC-14 (R2, R15, R16, R24): the page reads on the after-merge events only, confirms in two
@@ -2874,15 +2998,30 @@ mod tests {
         let js = include_str!("../../../apps/web/dist/dev-flow-afterclean.js");
         let html = include_str!("../../../apps/web/dist/dev-flow.html");
         assert!(html.contains("<script src=\"dev-flow-afterclean.js\" defer></script>"));
-        for poll in ["setInterval", "setTimeout", "Date.now()", "window.confirm", "innerHTML"] {
+        for poll in [
+            "setInterval",
+            "setTimeout",
+            "Date.now()",
+            "window.confirm",
+            "innerHTML",
+        ] {
             assert!(!js.contains(poll), "reason: page_polls_or_confirms {poll}");
         }
         let prefix = AFTERCLEAN_DUE.trim_end_matches("due");
         assert_eq!(prefix, AFTERCLEAN_CHANGED.trim_end_matches("changed"));
-        assert!(js.contains(&format!("const EV_PREFIX = '{prefix}';")), "reason: event_name");
+        assert!(
+            js.contains(&format!("const EV_PREFIX = '{prefix}';")),
+            "reason: event_name"
+        );
         assert!(js.contains("{ type: 'dev_flow_cleanup_confirm', list_id: l.list_id }"));
-        assert!(js.contains("else if (S.sure === l.list_id) {"), "reason: one_step_confirm");
-        assert!(js.contains("fill(W.said, { text: e.said })"), "reason: ai_said_not_text");
+        assert!(
+            js.contains("else if (S.sure === l.list_id) {"),
+            "reason: one_step_confirm"
+        );
+        assert!(
+            js.contains("fill(W.said, { text: e.said })"),
+            "reason: ai_said_not_text"
+        );
     }
 
     // DAC-12 (§0, R34): git runs in the author's repository only, after repo_safe; never a
@@ -2891,14 +3030,23 @@ mod tests {
     fn git_runs_only_in_the_author_repository() {
         let src = include_str!("dev_flow_afterclean.rs");
         let body = src.split("#[cfg(test)]\nmod tests").next().unwrap_or(src);
-        assert!(!body.contains(concat!("Command", "::new")), "reason: own_process");
+        assert!(
+            !body.contains(concat!("Command", "::new")),
+            "reason: own_process"
+        );
         let calls = body.matches("crate::seat_worktree::git(").count()
             + body.matches("crate::seat_worktree::git_code(").count();
-        let on_base = body.matches("crate::seat_worktree::git(base, &self.hooks").count()
-            + body.matches("crate::seat_worktree::git_code(base, &self.hooks").count();
+        let on_base = body
+            .matches("crate::seat_worktree::git(base, &self.hooks")
+            .count()
+            + body
+                .matches("crate::seat_worktree::git_code(base, &self.hooks")
+                .count();
         assert_eq!(calls, 4, "reason: git_calls_counted");
         assert_eq!(on_base, calls, "reason: git_not_in_the_author_repository");
-        let safe = body.matches("crate::seat_worktree::repo_safe(base)?;").count();
+        let safe = body
+            .matches("crate::seat_worktree::repo_safe(base)?;")
+            .count();
         assert_eq!(safe, 3, "reason: repo_safe_not_each_time");
     }
 }

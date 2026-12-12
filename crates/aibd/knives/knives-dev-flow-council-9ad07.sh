@@ -44,8 +44,8 @@ kc '    if named.len() != c.per_member.len() || named != answered {' \
    '    if named.len() != c.per_member.len() {' \
    two_answers_call_the_summarizer_and_the_person_reads_first
 # DCN8 (DCN-6, R25) too few answers are summarized all the same
-kc '        let k = if answered < min { CN_TOO_FEW } else { CN_SUMMARIZER_CALLED };' \
-   '        let k = if answered < min && min == 0 { CN_TOO_FEW } else { CN_SUMMARIZER_CALLED };' \
+kc '        let k = if answered < min {' \
+   '        let k = if answered < min && min == 0 {' \
    too_few_answers_stop_without_a_summary
 # DCN9 (DCN-7, afb95 r1 L3) a seat that is no member answers
 kc $'    if let Some(r) = member_refusal(&rows, member) {\n        return Err(r);\n    }\n    let s = settings_of(&rows).ok_or_else(not_finished)?;\n    answer_text_ok(text, s.max_words)?;' \
@@ -128,8 +128,8 @@ kc '    if !cx.db.add_council_combo(row).map_err(read_failed)? {' \
    '    if !cx.db.add_council_combo(row).map_err(read_failed)? && id.is_empty() {' \
    a_combo_name_is_kept_once
 # DCN29 (DCN-18, §2) a line of the conclusion past 300 characters is taken
-kc '    if c.per_member.iter().any(|p| !text_ok(&p.said, core::SAID_MAX)) {' \
-   '    if c.per_member.iter().any(|p| !text_ok(&p.said, core::SAID_MAX * 2)) {' \
+kc '        .any(|p| !text_ok(&p.said, core::SAID_MAX))' \
+   '        .any(|p| !text_ok(&p.said, core::SAID_MAX * 2))' \
    a_reply_without_its_json_block_is_a_failed_summary
 # DCN30 (DCN-19, R32) the page answers for a seat
 kc '        CouncilAct::Answer => WhoMay::SeatOnly,' \

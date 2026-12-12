@@ -34,8 +34,8 @@ ka '            why: Some(WHY_AI_SAID.to_owned()),' \
    '            why: None,' \
    the_left_over_is_the_done_minus_the_claim
 # DAC5 (DAC-2) a path that climbs out of the copy is taken
-ka '    if parts.iter().any(|x| x.is_empty() || *x == "." || *x == "..") || parts[0] == ".git" {' \
-   '    if parts.iter().any(|x| x.is_empty() || *x == ".") || parts[0] == ".git" {' \
+ka '        .any(|x| x.is_empty() || *x == "." || *x == "..")' \
+   '        .any(|x| x.is_empty() || *x == ".")' \
    extra_left_outside_the_copy_or_another_seats_branch_is_out_of_scope
 # DAC6 (DAC-2, afb95 L1) a path through a link is taken
 ka '            Ok(md) if md.file_type().is_symlink() && i + 1 < parts.len() => return None,' \

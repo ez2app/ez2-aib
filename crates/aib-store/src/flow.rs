@@ -1469,9 +1469,7 @@ const FILE_TRASH_COLS: &[&str] = &[
     "at_ms",
     "at",
 ];
-const BRANCH_TRASH_COLS: &[&str] = &[
-    "id", "item", "list", "seat", "branch", "sha", "at_ms", "at",
-];
+const BRANCH_TRASH_COLS: &[&str] = &["id", "item", "list", "seat", "branch", "sha", "at_ms", "at"];
 const TRASH_END_COLS: &[&str] = &["id", "trash_row", "result", "why", "at"];
 
 const GRAPH_LAYOUT_COLS: &[&str] = &[
@@ -1494,9 +1492,7 @@ const COUNCIL_COLS: &[&str] = &[
     "opened_ms",
     "opened_at",
 ];
-const CN_MEMBER_COLS: &[&str] = &[
-    "id", "council", "member", "kind", "brand", "excluded", "at",
-];
+const CN_MEMBER_COLS: &[&str] = &["id", "council", "member", "kind", "brand", "excluded", "at"];
 const CN_ANSWER_COLS: &[&str] = &["id", "council", "member", "text", "words", "at_ms", "at"];
 const CN_MARK_COLS: &[&str] = &["id", "council", "member", "kind", "by", "at_ms", "at"];
 const CN_CONCLUSION_COLS: &[&str] = &["id", "council", "verdict", "body_json", "by", "at"];
@@ -2101,7 +2097,12 @@ fn refusal_rules_sql() -> String {
         "tool_refusals",
         &format!("WHEN NOT (NEW.times = OLD.times + 1 AND {fixed})"),
     );
-    sql.push_str(&raise_on("tool_refusals_no_delete", "DELETE", "tool_refusals", ""));
+    sql.push_str(&raise_on(
+        "tool_refusals_no_delete",
+        "DELETE",
+        "tool_refusals",
+        "",
+    ));
     sql.push_str(&reuse_trigger(
         "tool_refusals",
         "id = NEW.id OR (seat = NEW.seat AND tool = NEW.tool AND reason = NEW.reason \
@@ -7880,7 +7881,9 @@ impl FlowDb {
     /// Every row of a graph's layouts, oldest first (tests and the audit).
     pub fn layouts_of(&self, graph_ref: &str) -> Result<Vec<LayoutRow>> {
         let c = self.read()?;
-        let mut st = c.prepare(&format!("{LAYOUT_SELECT} WHERE graph_ref = ?1 ORDER BY rowid"))?;
+        let mut st = c.prepare(&format!(
+            "{LAYOUT_SELECT} WHERE graph_ref = ?1 ORDER BY rowid"
+        ))?;
         let rows = st
             .query_map(params![graph_ref], layout_from)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -9811,9 +9814,7 @@ impl FlowDb {
     /// refusal (or no such council: [`COUNCIL_MISSING`]) writes nothing.
     pub fn council_apply<F>(&self, id: &str, decide: F) -> Result<CouncilApplied>
     where
-        F: FnOnce(&CouncilRows) -> std::result::Result<CouncilWrite, &'static str>
-            + Send
-            + 'static,
+        F: FnOnce(&CouncilRows) -> std::result::Result<CouncilWrite, &'static str> + Send + 'static,
     {
         let id = id.to_owned();
         self.write(move |c| {
@@ -9894,7 +9895,14 @@ impl FlowDb {
             tx.execute(
                 "INSERT INTO council_combos (id, name, name_key, members_json, by, at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![row.id, row.name, row.name_key, row.members_json, row.by, row.at],
+                params![
+                    row.id,
+                    row.name,
+                    row.name_key,
+                    row.members_json,
+                    row.by,
+                    row.at
+                ],
             )?;
             tx.commit()?;
             Ok(true)
@@ -10766,11 +10774,7 @@ fn rollback_end_from(r: &Row<'_>) -> rusqlite::Result<RollbackEndRow> {
 }
 
 /// The latest row of a wait's key in its project.
-fn latest_wait_in(
-    c: &Connection,
-    project: &str,
-    key: &str,
-) -> rusqlite::Result<Option<WaitRow>> {
+fn latest_wait_in(c: &Connection, project: &str, key: &str) -> rusqlite::Result<Option<WaitRow>> {
     c.query_row(
         &format!("{WAIT_SELECT} WHERE project = ?1 AND key = ?2 ORDER BY rowid DESC LIMIT 1"),
         params![project, key],
@@ -14961,7 +14965,10 @@ mod tests {
             answer(an_answer("a4", "w2", "b", SMALL_KEEP), "kd"),
             Wrote::Refused(FlowRefused::WaitAnswered)
         );
-        assert!(db.small_kept("i1").expect("read"), "reason: keep_not_remembered");
+        assert!(
+            db.small_kept("i1").expect("read"),
+            "reason: keep_not_remembered"
+        );
         assert!(db.waits_of("p1").expect("waits").iter().all(|v| !v.open()));
     }
 
@@ -14989,13 +14996,22 @@ mod tests {
         };
         let rev = db.project("p1").expect("read").expect("p").rev;
         assert!(matches!(budget(rev, Some(100), "kl"), Wrote::New(_)));
-        let a = db.add_usage(usage("u1", Some(70)), "w1".into()).expect("add");
+        let a = db
+            .add_usage(usage("u1", Some(70)), "w1".into())
+            .expect("add");
         assert!(a.warned.is_none() && a.total == 70);
         let b = db.add_usage(usage("u2", None), "w2".into()).expect("add");
-        assert!(b.warned.is_none() && b.total == 70, "reason: unconverted_counted");
-        let c = db.add_usage(usage("u3", Some(10)), "w3".into()).expect("add");
+        assert!(
+            b.warned.is_none() && b.total == 70,
+            "reason: unconverted_counted"
+        );
+        let c = db
+            .add_usage(usage("u3", Some(10)), "w3".into())
+            .expect("add");
         assert_eq!(c.warned.map(|w| w.kind), Some(WAIT_USAGE_80.to_owned()));
-        let e = db.add_usage(usage("u4", Some(5)), "w4".into()).expect("add");
+        let e = db
+            .add_usage(usage("u4", Some(5)), "w4".into())
+            .expect("add");
         assert!(e.warned.is_none(), "reason: reminded_twice");
         assert!(usage_at_limit(100, Some(100)) && !usage_at_limit(99, Some(100)));
         assert!(!usage_at_limit(500, None) && !usage_at_limit(5, Some(0)));
@@ -15005,7 +15021,9 @@ mod tests {
             Wrote::Refused(FlowRefused::Stale(rev))
         );
         assert!(matches!(budget(rev, Some(100_000), "kn"), Wrote::New(_)));
-        let f = db.add_usage(usage("u5", Some(1)), "w5".into()).expect("add");
+        let f = db
+            .add_usage(usage("u5", Some(1)), "w5".into())
+            .expect("add");
         assert!(f.warned.is_none() && f.total == 86);
     }
 
@@ -15050,7 +15068,10 @@ mod tests {
         assert_eq!(r2, Err(FlowRefused::RollbackRunning), "reason: two_at_once");
         assert_eq!(db.rollbacks_unended().expect("read").len(), 1);
         assert!(db.end_rollback(an_end("e1", "r1")).expect("end"));
-        assert!(!db.end_rollback(an_end("e1b", "r1")).expect("end"), "reason: two_ends");
+        assert!(
+            !db.end_rollback(an_end("e1b", "r1")).expect("end"),
+            "reason: two_ends"
+        );
         assert!(db.rollback_running("p1").expect("read").is_none());
         let r3 = db.begin_rollback(a_rollback("r3", "p1")).expect("write");
         assert_eq!(r3.map(|r| r.n), Ok(2));
@@ -15074,11 +15095,16 @@ mod tests {
             at: "t".into(),
         };
         let got = db
-            .add_small_item(new_item("s1", None), a, key("ks", "hs"), keep, |_| "x".into())
+            .add_small_item(new_item("s1", None), a, key("ks", "hs"), keep, |_| {
+                "x".into()
+            })
             .expect("write");
         assert!(matches!(got, Wrote::New(_)));
         assert!(db.is_small("s1").expect("read"));
-        assert!(!db.is_small("i1").expect("read"), "reason: every_item_small");
+        assert!(
+            !db.is_small("i1").expect("read"),
+            "reason: every_item_small"
+        );
         let assigned = db.assign_row("as1").expect("read").expect("row");
         assert_eq!(assigned.rulebook.as_deref(), Some(RULEBOOK_FAST));
     }
@@ -15108,8 +15134,10 @@ mod tests {
             gate: None,
         };
         let file = |id: &str, extra: TicketExtra| {
-            db.file_ticket_with(t(id), Filer::Person, extra, key(id, id), keep, |r| r.id.clone())
-                .expect("file")
+            db.file_ticket_with(t(id), Filer::Person, extra, key(id, id), keep, |r| {
+                r.id.clone()
+            })
+            .expect("file")
         };
         let first = TicketExtra {
             step: Some(moved("s1", "c1")),
@@ -15123,7 +15151,10 @@ mod tests {
             ..TicketExtra::default()
         };
         assert_eq!(file("c2", stale), Wrote::Refused(FlowRefused::StepMoved));
-        assert!(db.ticket("c2").expect("read").is_none(), "reason: ticket_kept");
+        assert!(
+            db.ticket("c2").expect("read").is_none(),
+            "reason: ticket_kept"
+        );
         assert!(
             db.waits_of("p1").expect("waits").is_empty(),
             "reason: a_wait_without_its_ticket"
@@ -15292,7 +15323,10 @@ mod tests {
         again.branches[0].id = "bt2".into();
         again.cleanups[0].id = "cx2".into();
         again.mark.id = "m2".into();
-        assert!(!db.after_confirm("dfa_1", again).expect("second"), "reason: confirmed_twice");
+        assert!(
+            !db.after_confirm("dfa_1", again).expect("second"),
+            "reason: confirmed_twice"
+        );
         let (files, branches) = db.trash_waiting().expect("waiting");
         assert_eq!((files.len(), branches.len()), (1, 1));
         let first = db.end_trash(ac_end("e1", "ft1", "restored"), ac_log("cx3", "dfa_1"));
@@ -15307,7 +15341,9 @@ mod tests {
             assert!(refused(c.execute(&format!("DELETE FROM {t}"), [])), "{t}");
         }
         assert!(refused(c.execute("UPDATE branch_trash SET sha = 'x'", [])));
-        assert!(refused(c.execute("UPDATE file_trash SET orig_path = '/etc/x'", [])));
+        assert!(refused(
+            c.execute("UPDATE file_trash SET orig_path = '/etc/x'", [])
+        ));
     }
 
     // DAC-S3 (6.3 §2) accepted_at is the latest 對 while the item stands accepted; none before
@@ -15322,7 +15358,11 @@ mod tests {
         assert_eq!(db.accepted_at("nobody").expect("read"), None);
         with_item(&db);
         done_on_i1(&db, "d1");
-        assert_eq!(db.accepted_at("i1").expect("read"), None, "reason: done_is_accepted");
+        assert_eq!(
+            db.accepted_at("i1").expect("read"),
+            None,
+            "reason: done_is_accepted"
+        );
         let t = NewTicket {
             id: "v1".into(),
             item: "i1".into(),
@@ -15337,7 +15377,11 @@ mod tests {
         assert_eq!(db.accepted_at("i1").expect("read").as_deref(), Some("t2"));
         // handed in again after the 對: not accepted, not due
         done_on_i1(&db, "d2");
-        assert_eq!(db.accepted_at("i1").expect("read"), None, "reason: old_ok_counts");
+        assert_eq!(
+            db.accepted_at("i1").expect("read"),
+            None,
+            "reason: old_ok_counts"
+        );
     }
 
     // ---- FLOW 2.3: graph layouts (version V_GRAPH) ----
@@ -15486,7 +15530,10 @@ mod tests {
             other => panic!("reason: stale_layout_saved {other:?}"),
         }
         let w = db.put_layout(layout_at(3, 56), key("l3", "l3"), keep, |r| r.id.clone());
-        assert!(matches!(w.expect("put"), Wrote::New(_)), "reason: latest_refused");
+        assert!(
+            matches!(w.expect("put"), Wrote::New(_)),
+            "reason: latest_refused"
+        );
         let now = db.layout_for(&g, 3).expect("read").map(|r| r.version);
         assert_eq!(now, Some(3));
         let c = raw(&d.path().join(FLOW_FILE));
@@ -15532,8 +15579,14 @@ mod tests {
     // only
     #[test]
     fn a_version_16_file_comes_to_the_council_version_with_every_table() {
-        for t in DROP_COUNCIL.split(';').filter_map(|s| s.trim().strip_prefix("DROP TABLE ")) {
-            assert!(COUNCIL_TABLES.contains(&t), "reason: drops_another_features_table {t}");
+        for t in DROP_COUNCIL
+            .split(';')
+            .filter_map(|s| s.trim().strip_prefix("DROP TABLE "))
+        {
+            assert!(
+                COUNCIL_TABLES.contains(&t),
+                "reason: drops_another_features_table {t}"
+            );
         }
         let d = tempfile::tempdir().expect("tempdir");
         let p = d.path().join(FLOW_FILE);
@@ -15719,8 +15772,14 @@ mod tests {
     // their triggers, its rows kept; DROP_CUSTOM names 2.4's tables only
     #[test]
     fn a_version_18_file_comes_to_the_custom_version_with_every_table() {
-        for t in DROP_CUSTOM.split(';').filter_map(|s| s.trim().strip_prefix("DROP TABLE ")) {
-            assert!(CUSTOM_TABLES.contains(&t), "reason: drops_another_features_table {t}");
+        for t in DROP_CUSTOM
+            .split(';')
+            .filter_map(|s| s.trim().strip_prefix("DROP TABLE "))
+        {
+            assert!(
+                CUSTOM_TABLES.contains(&t),
+                "reason: drops_another_features_table {t}"
+            );
         }
         let d = tempfile::tempdir().expect("tempdir");
         let p = d.path().join(FLOW_FILE);
@@ -15771,8 +15830,14 @@ mod tests {
             settings: vec![(set.0.to_string(), Setting::Text(set.1.to_string()))],
             exits: Exits::default(),
         };
-        cells.insert(at, cell("g_ssl", "ask", (aib_core::graph::GUARD_FOR, "ssl")));
-        cells.insert(at + 1, cell("ssl", "custom", (aib_core::graph::CUSTOM_CELL, "cc_1")));
+        cells.insert(
+            at,
+            cell("g_ssl", "ask", (aib_core::graph::GUARD_FOR, "ssl")),
+        );
+        cells.insert(
+            at + 1,
+            cell("ssl", "custom", (aib_core::graph::CUSTOM_CELL, "cc_1")),
+        );
         let v = NewVersion {
             rulebook: RULEBOOK_GENERAL.into(),
             base_version: 1,
@@ -15817,9 +15882,18 @@ mod tests {
         let db = open_at(&p);
         with_item(&db);
         guarded_book(&db);
-        assert_eq!(db.seat_tasks_open("seat_a").expect("open"), Vec::<String>::new());
-        assert!(matches!(role(&db, "r1", Role::Write, "seat_a", true), Wrote::New(_)));
-        assert_eq!(db.seat_tasks_open("seat_a").expect("open"), vec!["i1".to_string()]);
+        assert_eq!(
+            db.seat_tasks_open("seat_a").expect("open"),
+            Vec::<String>::new()
+        );
+        assert!(matches!(
+            role(&db, "r1", Role::Write, "seat_a", true),
+            Wrote::New(_)
+        ));
+        assert_eq!(
+            db.seat_tasks_open("seat_a").expect("open"),
+            vec!["i1".to_string()]
+        );
         let body = r#"{"name":"SSL","todo":"check the date","actions":["outbound"]}"#;
         let n = NewCustom {
             cell: "cc_1".into(),
@@ -15830,7 +15904,9 @@ mod tests {
         };
         let w = db.custom_create(n, key("c1", "c1"), keep, |_| String::new());
         assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
-        assert!(db.move_step(step_to("s1", None, "claim", "code")).expect("s1"));
+        assert!(db
+            .move_step(step_to("s1", None, "claim", "code"))
+            .expect("s1"));
         let yes = |k: &str, step: &str| {
             let g = GuardPass {
                 item: "i1".into(),
@@ -15842,12 +15918,19 @@ mod tests {
                 .expect("guard")
         };
         assert!(
-            matches!(yes("y0", "s1"), Wrote::Refused(FlowRefused::Answer { status: 409, .. })),
+            matches!(
+                yes("y0", "s1"),
+                Wrote::Refused(FlowRefused::Answer { status: 409, .. })
+            ),
             "reason: yes_on_a_cell_that_guards_nothing"
         );
         let s2 = step_to("s2", Some("s1"), "code", "g_ssl");
         assert!(db.move_step(s2).expect("s2"));
-        assert_eq!(db.step_custom("s2").expect("read"), None, "reason: ask_kept_a_version");
+        assert_eq!(
+            db.step_custom("s2").expect("read"),
+            None,
+            "reason: ask_kept_a_version"
+        );
         let e = CustomEdit {
             cell: "cc_1".into(),
             base_version: 1,
@@ -15864,7 +15947,11 @@ mod tests {
         assert_eq!(done.answer.classes, r#"["outbound","push"]"#);
         assert_eq!(done.step.to_cell, "ssl");
         let kept = db.step_custom(&done.step.id).expect("read");
-        assert_eq!(kept, Some(("cc_1".to_string(), 2)), "reason: versions_differ");
+        assert_eq!(
+            kept,
+            Some(("cc_1".to_string(), 2)),
+            "reason: versions_differ"
+        );
         let answer = db.guard_answer("s2").expect("read").expect("answer");
         assert_eq!(answer.version, 2);
         assert!(
@@ -15872,7 +15959,9 @@ mod tests {
             "reason: yes_on_a_step_left"
         );
         let c = raw(&p);
-        assert!(refused(c.execute("UPDATE guard_answers SET version = 1", [])));
+        assert!(refused(
+            c.execute("UPDATE guard_answers SET version = 1", [])
+        ));
         assert!(refused(c.execute("DELETE FROM step_customs", [])));
     }
 
@@ -15948,7 +16037,12 @@ mod tests {
         assert_eq!(none.expect("apply"), Err(COUNCIL_MISSING));
         let no = db.council_apply("c1", |_| Err("answer_too_late"));
         assert_eq!(no.expect("apply"), Err("answer_too_late"));
-        assert!(db.council("c1").expect("read").expect("c1").answers.is_empty());
+        assert!(db
+            .council("c1")
+            .expect("read")
+            .expect("c1")
+            .answers
+            .is_empty());
         let w = CouncilWrite {
             answers: vec![cn_answer("c1", "seat_a")],
             ..CouncilWrite::default()
@@ -15990,8 +16084,12 @@ mod tests {
         for t in COUNCIL_TABLES {
             assert!(refused(c.execute(&format!("DELETE FROM {t}"), [])), "{t}");
         }
-        assert!(refused(c.execute("UPDATE council_answers SET text = 'y'", [])));
-        assert!(refused(c.execute("UPDATE councils SET settings_json = '[]'", [])));
+        assert!(refused(
+            c.execute("UPDATE council_answers SET text = 'y'", [])
+        ));
+        assert!(refused(
+            c.execute("UPDATE councils SET settings_json = '[]'", [])
+        ));
     }
 
     // DCN-S3 (2.5 §2) a council is open until one of its ends is written; combos keep a name once

@@ -35,7 +35,7 @@ use crate::dev_flow::{
     Refused,
 };
 use crate::dev_flow_api::{
-    bad, check_idem, est_ok, how_to_test_ok, id_ok, item_json, key_of, kept, kept_text, parse,
+    bad, check_idem, est_ok, how_to_test_ok, id_ok, item_json, kept, kept_text, key_of, parse,
     refusal_of, replayed, said, with_request_id, wrote, Fresh, Said, ITEM_ID_PREFIX, RUN_PREFIX,
 };
 use crate::dev_flow_resource::Step;
@@ -208,7 +208,11 @@ fn minutes_of(db: &FlowDb, item: &str, now: &str) -> aib_store::Result<i64> {
         if crate::dev_flow_time::kind_of(&s.kind) != SpanKind::Work {
             continue;
         }
-        let took = match (s.ms, now_ms, crate::dev_flow_time::parse_utc_ms(&s.start_at)) {
+        let took = match (
+            s.ms,
+            now_ms,
+            crate::dev_flow_time::parse_utc_ms(&s.start_at),
+        ) {
             (Some(m), _, _) => m,
             (None, Some(n), Some(start)) => n.saturating_sub(start).max(0),
             (None, _, _) => 0,
@@ -559,7 +563,12 @@ fn small_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said 
         .add_small_item(it, assign, key, kept, small_done)
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
-        journal_new(&db, cx.store, FlowTable::Assigns, &format!("{}:fast", row.id));
+        journal_new(
+            &db,
+            cx.store,
+            FlowTable::Assigns,
+            &format!("{}:fast", row.id),
+        );
     }
     wrote(w, |row| json!({ "item": item_json(&row), "small": true }))
 }
@@ -594,7 +603,11 @@ fn wait_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         return refused_as(FlowRefused::WaitMissing);
     };
     // 6.2.2 §2.1: no step moves while a rollback of the project runs
-    if db.rollback_running(&w.project).map_err(read_failed)?.is_some() {
+    if db
+        .rollback_running(&w.project)
+        .map_err(read_failed)?
+        .is_some()
+    {
         return refused_as(FlowRefused::RollbackRunning);
     }
     if !answers_of(&w.kind).contains(&b.answer.as_str()) {
@@ -687,7 +700,9 @@ fn limit_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said 
     if !id_ok(&b.project) {
         return Err(bad("invalid_request", "project is an id"));
     }
-    if b.budget_milli.is_some_and(|m| !(1..=BUDGET_MAX).contains(&m)) {
+    if b.budget_milli
+        .is_some_and(|m| !(1..=BUDGET_MAX).contains(&m))
+    {
         return Err(bad(
             "budget_milli",
             "budget_milli is 1 or more (thousandths), or null for no limit",
@@ -700,7 +715,10 @@ fn limit_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said 
     if let Wrote::New(p) = &w {
         free_held(cx, &db, p, &fresh.now)?;
     }
-    wrote(w, |p| json!({ "project": p.id, "rev": p.rev, "budget_milli": p.budget_milli }))
+    wrote(
+        w,
+        |p| json!({ "project": p.id, "rev": p.rev, "budget_milli": p.budget_milli }),
+    )
 }
 
 /// `GET /api/v1/dev-flow/projects/{id}/waits`: 等你, the usage and its limit, the fast lane's
@@ -899,7 +917,10 @@ mod tests {
                 body_sha: id.to_owned(),
                 at: AT.to_owned(),
             };
-            let w = self.db.add_item(it, k, kept, |_| String::new()).expect("add");
+            let w = self
+                .db
+                .add_item(it, k, kept, |_| String::new())
+                .expect("add");
             assert!(matches!(w, Wrote::New(_)), "precondition: item");
             self.db.item(id).expect("read").expect("item")
         }
@@ -988,11 +1009,18 @@ mod tests {
         }
         assert!(h.db.item("dfi_empty").expect("read").is_none());
         let it = h.small("dfi_s1", Some(10));
-        assert!(h.db.is_small(&it.id).expect("read"), "reason: no_small_mark");
+        assert!(
+            h.db.is_small(&it.id).expect("read"),
+            "reason: no_small_mark"
+        );
         let snap = h.db.snapshot().expect("snap");
         let book = crate::dev_flow_rulebook::rulebook_of_item(&snap, &it.id);
         let book = book.map(|b| b.0);
-        assert_eq!(book.as_deref(), Some(RULEBOOK_FAST), "reason: not_fast_lane");
+        assert_eq!(
+            book.as_deref(),
+            Some(RULEBOOK_FAST),
+            "reason: not_fast_lane"
+        );
     }
 
     // DFF2 (§1 測試 2, 怎麼試) a small task past a limit is held and 等你 says how big; at the
@@ -1029,10 +1057,17 @@ mod tests {
         let (status, v) = answer(&h, &second, SMALL_KEEP, &first.content_sha256, "a1");
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(v["code"], "wait_changed", "reason: old_words_taken");
-        assert_eq!(v["wait"]["id"], json!(second.id), "reason: new_words_not_shown");
+        assert_eq!(
+            v["wait"]["id"],
+            json!(second.id),
+            "reason: new_words_not_shown"
+        );
         let (status, _) = answer(&h, &second, SMALL_KEEP, &second.content_sha256, "a2");
         assert_eq!(status, StatusCode::OK);
-        assert!(held(&h, &it, 40, None).is_none(), "reason: asked_again_after_keep");
+        assert!(
+            held(&h, &it, 40, None).is_none(),
+            "reason: asked_again_after_keep"
+        );
         let (status, v) = answer(&h, &second, SMALL_KEEP, &second.content_sha256, "a3");
         assert_eq!(
             (status, v["code"].as_str()),
@@ -1080,7 +1115,10 @@ mod tests {
         };
         assert!(add(80).warned.is_some(), "reason: no_80_reminder");
         assert!(add(5).warned.is_none(), "reason: reminded_every_time");
-        assert!(held(&h, &it, 0, None).is_none(), "reason: held_below_the_limit");
+        assert!(
+            held(&h, &it, 0, None).is_none(),
+            "reason: held_below_the_limit"
+        );
         assert!(add(15).warned.is_none());
         let w = held(&h, &it, 0, None).expect("reason: next_step_handed_out_at_the_limit");
         assert_eq!(w.kind, WAIT_USAGE_LIMIT);
@@ -1136,9 +1174,7 @@ mod tests {
             assert!(crate::seat_input::PAGE_ACTS.contains(&act.name()));
             assert!(crate::dev_flow_api::ACTS.contains(&act.name()));
         }
-        assert!(
-            crate::dev_flow_api::READS.contains(&crate::guard::DEV_FLOW_PROJECT_WAITS),
-        );
+        assert!(crate::dev_flow_api::READS.contains(&crate::guard::DEV_FLOW_PROJECT_WAITS),);
         assert!(crate::guard::ROUTES.contains(&crate::guard::DEV_FLOW_PROJECT_WAITS));
         assert_eq!(page_only().status, StatusCode::FORBIDDEN);
     }
@@ -1197,10 +1233,17 @@ mod tests {
             "reason: a_move_not_held_by_a_wait"
         );
         let to_ticket = ready.find("            wait,\n        };");
-        assert!(to_ticket.is_some() && to_ticket < go, "reason: a_wait_not_the_tickets");
+        assert!(
+            to_ticket.is_some() && to_ticket < go,
+            "reason: a_wait_not_the_tickets"
+        );
         let src = include_str!("dev_flow_four.rs");
-        let hold = src.split_once("pub(crate) fn hold_before_step(").map_or("", |(_, r)| r);
-        let hold = hold.split_once("pub fn record_usage(").map_or("", |(h, _)| h);
+        let hold = src
+            .split_once("pub(crate) fn hold_before_step(")
+            .map_or("", |(_, r)| r);
+        let hold = hold
+            .split_once("pub fn record_usage(")
+            .map_or("", |(h, _)| h);
         assert!(
             !hold.is_empty() && !hold.contains("put_wait(") && !steps.contains("put_wait("),
             "reason: a_wait_written_before_its_ticket"
@@ -1221,14 +1264,23 @@ mod tests {
         let js = include_str!("../../../apps/web/dist/dev-flow-four.js");
         let html = include_str!("../../../apps/web/dist/dev-flow.html");
         assert!(html.contains("dev-flow-four.js"), "reason: page_not_loaded");
-        assert!(js.contains("/waits") && js.contains("/rollbacks"), "reason: route_not_read");
+        assert!(
+            js.contains("/waits") && js.contains("/rollbacks"),
+            "reason: route_not_read"
+        );
         let rollback = crate::dev_flow_rollback::RollbackAct::ALL.map(|a| a.name());
         for act in FourAct::ALL.map(FourAct::name).into_iter().chain(rollback) {
             assert!(js.contains(&format!("'{act}'")), "reason: act {act}");
         }
-        assert!(js.contains("content_sha256: w.content_sha256"), "reason: answer_blind");
+        assert!(
+            js.contains("content_sha256: w.content_sha256"),
+            "reason: answer_blind"
+        );
         assert!(js.contains("'dev_flow.wait.made'") && js.contains("'dev_flow.rollback.ended'"));
-        assert!(!js.contains("setInterval") && !js.contains("setTimeout"), "reason: polls");
+        assert!(
+            !js.contains("setInterval") && !js.contains("setTimeout"),
+            "reason: polls"
+        );
         assert!(!js.contains("innerHTML"), "reason: html_from_words");
         let glossary = include_str!("../../../docs/i18n/GLOSSARY-aib2.json");
         let g: Value = serde_json::from_str(glossary).expect("json");
@@ -1238,7 +1290,11 @@ mod tests {
         for t in terms.iter().filter(|t| t["key"].as_str().is_some_and(ours)) {
             for lang in ["zh-TW", "en", "ja", "ko"] {
                 let w = t[lang].as_str().expect("reason: term_without_lang");
-                assert!(js.contains(w), "reason: page_word_differs {} {lang}", t["key"]);
+                assert!(
+                    js.contains(w),
+                    "reason: page_word_differs {} {lang}",
+                    t["key"]
+                );
             }
             n += 1;
         }

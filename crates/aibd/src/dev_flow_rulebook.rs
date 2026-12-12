@@ -441,21 +441,11 @@ pub const WORDS: &[Word] = &[
     ),
     (
         "ui.graph.cell.report",
-        [
-            "寫報告",
-            "Write a report",
-            "レポートを書く",
-            "보고서 쓰기",
-        ],
+        ["寫報告", "Write a report", "レポートを書く", "보고서 쓰기"],
     ),
     (
         "ui.graph.cell.notify",
-        [
-            "通知你",
-            "Tell you",
-            "あなたに知らせる",
-            "당신에게 알리기",
-        ],
+        ["通知你", "Tell you", "あなたに知らせる", "당신에게 알리기"],
     ),
     (
         "ui.graph.cell.unsure",
@@ -493,12 +483,7 @@ pub const WORDS: &[Word] = &[
     ),
     (
         "ui.graph.when.verdict_fail",
-        [
-            "審查沒過",
-            "Review failed",
-            "レビュー不合格",
-            "검토 불합격",
-        ],
+        ["審查沒過", "Review failed", "レビュー不合格", "검토 불합격"],
     ),
 ];
 

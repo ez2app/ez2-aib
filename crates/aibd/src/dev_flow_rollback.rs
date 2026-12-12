@@ -44,7 +44,7 @@ use crate::api::AppState;
 use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed};
 use crate::dev_flow::{Opened, Refused};
 use crate::dev_flow_api::{
-    bad, check_idem, id_ok, item_of, key_of, kept_text, parse, refusal_of, replayed, said,
+    bad, check_idem, id_ok, item_of, kept_text, key_of, parse, refusal_of, replayed, said,
     window_said, with_request_id, AibdWindow, Fresh, OwnerWindow, Said, WindowSaid, VERDICT_OK,
 };
 use crate::owner_ok::Ask;
@@ -171,8 +171,7 @@ fn safe(base: &Path) -> Result<(), Halt> {
 
 fn full_sha(s: &str) -> bool {
     s.len() == 40
-        && s
-            .bytes()
+        && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
@@ -441,15 +440,17 @@ pub(crate) fn snapshot(
     let mut total: u64 = 0;
     for rel in &listed {
         if !rel_ok(rel) || !parents_real(base, rel) {
-            return Err(Halt::Unreadable(format!("{rel}: not a path inside the folder")));
+            return Err(Halt::Unreadable(format!(
+                "{rel}: not a path inside the folder"
+            )));
         }
         let full = base.join(rel);
         let m = std::fs::symlink_metadata(&full)
             .map_err(|e| Halt::Unreadable(format!("{rel}: {e}")))?;
         let (mode, bytes, m) = if m.file_type().is_symlink() {
             // afb95 L1: a link is kept as itself, never followed
-            let target = std::fs::read_link(&full)
-                .map_err(|e| Halt::Unreadable(format!("{rel}: {e}")))?;
+            let target =
+                std::fs::read_link(&full).map_err(|e| Halt::Unreadable(format!("{rel}: {e}")))?;
             ("120000", link_bytes(&target), m)
         } else if m.is_file() {
             let (bytes, m) = read_plain(&full, rel)?;
@@ -592,15 +593,7 @@ pub(crate) fn recheck(
         return Err(Halt::Changed(moved));
     }
     safe(base)?;
-    let diff = [
-        "diff-tree",
-        "-r",
-        "-z",
-        "--name-only",
-        "--no-renames",
-        c,
-        r,
-    ];
+    let diff = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", c, r];
     let paths = nul_split(&git(base, hooks, &diff).map_err(git_halt)?);
     let mut in_way = Vec::new();
     for chunk in paths.chunks(200) {
@@ -636,7 +629,9 @@ pub(crate) fn apply(base: &Path, hooks: &Path, r: &str) -> Result<(), Halt> {
         "--ff-only",
         r,
     ];
-    git(base, hooks, &args).map(|_| ()).map_err(Halt::NotFastForward)
+    git(base, hooks, &args)
+        .map(|_| ())
+        .map_err(Halt::NotFastForward)
 }
 
 /// What one locked run left: S when kept, R when made, the stop when one came.
@@ -733,7 +728,9 @@ pub(crate) struct Restored {
 /// `<name>.link`, each file made new (a name met twice stops). No ref, nothing in the folder.
 pub(crate) fn restore(base: &Path, hooks: &Path, s: &str, to: &Path) -> Result<Restored, Halt> {
     if !full_sha(s) {
-        return Err(Halt::Git("the snapshot is not 40 lower-case hex".to_owned()));
+        return Err(Halt::Git(
+            "the snapshot is not 40 lower-case hex".to_owned(),
+        ));
     }
     safe(base)?;
     let listed = git(base, hooks, &["ls-tree", "-r", "-z", "--full-tree", s]).map_err(git_halt)?;
@@ -758,10 +755,16 @@ pub(crate) fn restore(base: &Path, hooks: &Path, s: &str, to: &Path) -> Result<R
             continue;
         };
         if !rel_ok(rel) || !full_sha(oid) {
-            return Err(Halt::Unreadable(format!("{rel}: not a name inside the folder")));
+            return Err(Halt::Unreadable(format!(
+                "{rel}: not a name inside the folder"
+            )));
         }
         let link = mode == "120000";
-        let name = if link { format!("{rel}.link") } else { rel.to_owned() };
+        let name = if link {
+            format!("{rel}.link")
+        } else {
+            rel.to_owned()
+        };
         let dest = to.join(&name);
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Halt::Unreadable(format!("{rel}: {e}")))?;
@@ -826,7 +829,9 @@ impl Stopper for AibdStopper {
             return Err(Halt::Busy(not));
         }
         let Some(paths) = crate::dev_flow_clean::procs_now() else {
-            return Err(Halt::Busy(vec!["(the running programs could not be read)".to_owned()]));
+            return Err(Halt::Busy(vec![
+                "(the running programs could not be read)".to_owned()
+            ]));
         };
         let left: Vec<String> = paths
             .iter()
@@ -1127,9 +1132,7 @@ fn keep(db: &FlowDb, key: ReqKey, status: StatusCode, v: Value) -> Said {
         .map_err(read_failed)?;
     match w {
         Wrote::Replayed(first) => replayed(&first),
-        Wrote::New(()) | Wrote::Conflict | Wrote::Refused(_) => {
-            Ok(with_request_id(status, v))
-        }
+        Wrote::New(()) | Wrote::Conflict | Wrote::Refused(_) => Ok(with_request_id(status, v)),
     }
 }
 
@@ -1184,7 +1187,12 @@ pub(crate) fn rollback_answer(
             "item (or rollback for its undo) is an id, ticket a ticket",
         ));
     }
-    let key = key_of(who, b.idem_key.clone(), sha_without_ticket(body), &fresh.now);
+    let key = key_of(
+        who,
+        b.idem_key.clone(),
+        sha_without_ticket(body),
+        &fresh.now,
+    );
     if !b.dry_run {
         if let Some(first) = seen(&db, &key)? {
             return first;
@@ -1254,10 +1262,20 @@ pub(crate) fn rollback_answer(
         Ok(_) => match u16::try_from(row.n) {
             Ok(n) => {
                 let index_dir = cx.state.join("rollback");
-                run_locked(&t.base, &cx.hooks, &index_dir, &t.item.id, n, &l, cx.before_apply)
+                run_locked(
+                    &t.base,
+                    &cx.hooks,
+                    &index_dir,
+                    &t.item.id,
+                    n,
+                    &l,
+                    cx.before_apply,
+                )
             }
             Err(_) => Outcome {
-                halt: Some(Halt::Git("the rollback's number is out of range".to_owned())),
+                halt: Some(Halt::Git(
+                    "the rollback's number is out of range".to_owned(),
+                )),
                 ..Outcome::default()
             },
         },
@@ -1357,7 +1375,10 @@ pub(crate) fn restore_answer(cx: &RbCx<'_>, who: &str, body: &Value, fresh: Fres
         Ok(b) => b,
         Err(s) => return s,
     };
-    let to = cx.state.join("restore").join(format!("{}-{}", row.item, row.n));
+    let to = cx
+        .state
+        .join("restore")
+        .join(format!("{}-{}", row.item, row.n));
     if std::fs::symlink_metadata(&to).is_ok() {
         return conflict(
             "restore_exists",
@@ -1615,7 +1636,15 @@ mod tests {
         }
 
         fn run(&self, l: &Listing, n: u16, before: &dyn Fn()) -> Outcome {
-            run_locked(&self.base, &self.hooks, &self.index_dir(), ITEM, n, l, before)
+            run_locked(
+                &self.base,
+                &self.hooks,
+                &self.index_dir(),
+                ITEM,
+                n,
+                l,
+                before,
+            )
         }
 
         fn list(&self, y: &str, x: &str) -> Listing {
@@ -1716,8 +1745,13 @@ mod tests {
         std::os::unix::fs::symlink("new.txt", r.base.join("ln")).expect("link");
         let out = r.run(&r.list(&b, &h), 1, &|| {});
         let s = out.snapshot.expect("S");
-        let names = r.git(&["ls-tree", "-r", "--name-only", &s]).expect("ls-tree");
-        assert!(names.lines().any(|n| n == "new.txt"), "reason: untracked_not_kept");
+        let names = r
+            .git(&["ls-tree", "-r", "--name-only", &s])
+            .expect("ls-tree");
+        assert!(
+            names.lines().any(|n| n == "new.txt"),
+            "reason: untracked_not_kept"
+        );
         assert!(!names.lines().any(|n| n == ".env"), "reason: ignored_kept");
         let to = r.state.join("restore").join("t-1");
         let done = restore(&r.base, &r.hooks, &s, &to).expect("restore");
@@ -1746,7 +1780,10 @@ mod tests {
         };
         r.put("c.txt", b"mine, not saved\n");
         let out = r.run(&r.list(&b, &h), 1, &|| {});
-        assert!(matches!(out.halt, Some(Halt::Dirty(_))), "reason: dirty_rolled_back");
+        assert!(
+            matches!(out.halt, Some(Halt::Dirty(_))),
+            "reason: dirty_rolled_back"
+        );
         assert_eq!((out.snapshot, out.made), (None, None));
         assert_eq!(r.head(), c);
         assert_eq!(r.read("c.txt").as_deref(), Some(&b"mine, not saved\n"[..]));
@@ -1810,7 +1847,10 @@ mod tests {
             return;
         };
         let changed = r.run(&r.list(&b, &h), 1, &|| r.put("new.txt", b"changed after\n"));
-        assert_eq!(changed.halt, Some(Halt::Changed(vec!["new.txt".to_owned()])));
+        assert_eq!(
+            changed.halt,
+            Some(Halt::Changed(vec!["new.txt".to_owned()]))
+        );
         assert_eq!(r.head(), c, "reason: applied_after_a_change");
         // 18992 L1: the task took keep.txt away and ignored it; an ignored keep.txt is there now
         let r2 = repo();
@@ -1821,9 +1861,15 @@ mod tests {
         let h2 = r2.commit("task");
         r2.put("keep.txt", b"mine, ignored\n");
         let out = r2.run(&r2.list(&b2, &h2), 1, &|| {});
-        assert_eq!(out.halt, Some(Halt::WouldOverwrite(vec!["keep.txt".to_owned()])));
+        assert_eq!(
+            out.halt,
+            Some(Halt::WouldOverwrite(vec!["keep.txt".to_owned()]))
+        );
         assert_eq!(r2.head(), h2);
-        assert_eq!(r2.read("keep.txt").as_deref(), Some(&b"mine, ignored\n"[..]));
+        assert_eq!(
+            r2.read("keep.txt").as_deref(),
+            Some(&b"mine, ignored\n"[..])
+        );
     }
 
     // DFF-R8 (§2.8 8) the rollback undone: the content as before it, one more commit
@@ -1884,7 +1930,10 @@ mod tests {
         g(&r.base, &["config", "filter.x.clean", &clean]);
         r.put(".gitattributes", b"* filter=x\n");
         let l = listing(&r.base, &r.hooks, &b, &h, Vec::new());
-        assert!(matches!(l, Err(Halt::Unsafe(_))), "reason: unsafe_repository_listed");
+        assert!(
+            matches!(l, Err(Halt::Unsafe(_))),
+            "reason: unsafe_repository_listed"
+        );
         assert!(!mark.exists(), "reason: the_filter_ran");
     }
 
@@ -1904,7 +1953,10 @@ mod tests {
         let out = r.run(&r.list(&b, &h), 1, &|| {});
         let s = out.snapshot.expect("reason: a_link_stopped_the_snapshot");
         let entry = r.git(&["ls-tree", &s, "to-secret"]).expect("entry");
-        assert!(entry.starts_with("120000 "), "reason: link_followed {entry}");
+        assert!(
+            entry.starts_with("120000 "),
+            "reason: link_followed {entry}"
+        );
         let oid = entry.split_whitespace().nth(2).expect("oid");
         let blob = r.git(&["cat-file", "blob", oid]).expect("blob");
         assert_eq!(blob, outside.display().to_string());
@@ -1920,7 +1972,10 @@ mod tests {
         r.put("side.txt", b"side\n");
         r.commit("side");
         g(&r.base, &["checkout", "-q", "main"]);
-        g(&r.base, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+        g(
+            &r.base,
+            &["merge", "-q", "--no-ff", "-m", "merge side", "side"],
+        );
         let h = r.head();
         let l = r.list(&b, &h);
         assert!(l.commits.len() >= 2, "reason: merge_not_listed");
@@ -1976,7 +2031,11 @@ mod tests {
         assert_eq!(out.halt, None);
         assert!(!mark.exists(), "reason: aibd_read_the_persons_home");
         let who = r.git(&["log", "-1", "--format=%an <%ae>"]).expect("log");
-        assert_eq!(who, format!("{AIB_NAME} <{AIB_MAIL}>"), "reason: identity_not_fixed");
+        assert_eq!(
+            who,
+            format!("{AIB_NAME} <{AIB_MAIL}>"),
+            "reason: identity_not_fixed"
+        );
     }
 
     // DFF-R15 (§2.2, R24) the window binds the list's SHA-256 and the three heads; a list that
@@ -2007,7 +2066,10 @@ mod tests {
         assert_eq!(ask.operation, OP_ROLLBACK);
         let p: Value = serde_json::from_slice(&ask.params).expect("params");
         assert_eq!(p["list_sha256"], json!(l.sha256()));
-        assert_eq!((&p["b"], &p["h"], &p["c"]), (&json!(b), &json!(h), &json!(l.c)));
+        assert_eq!(
+            (&p["b"], &p["h"], &p["c"]),
+            (&json!(b), &json!(h), &json!(l.c))
+        );
         r.put("more.txt", b"more\n");
         r.commit("one more");
         let again = r.list(&b, &h);
@@ -2027,8 +2089,14 @@ mod tests {
     #[test]
     fn the_rollback_runs_only_after_its_window_and_lock() {
         let src = include_str!("dev_flow_rollback.rs");
-        let code = src.split("\n#[cfg(test)]\nmod tests").next().unwrap_or_default();
-        let at = |s: &str| code.find(s).unwrap_or_else(|| panic!("reason: step_missing {s}"));
+        let code = src
+            .split("\n#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or_default();
+        let at = |s: &str| {
+            code.find(s)
+                .unwrap_or_else(|| panic!("reason: step_missing {s}"))
+        };
         let order = [
             "    if !guard_heads(&b, &l) {",
             "    let said = window_said(cx.window, b.ticket.as_deref(), &ask);",
@@ -2091,11 +2159,12 @@ mod tests {
             assert!(crate::seat_input::PAGE_ACTS.contains(&act.name()));
             assert!(crate::dev_flow_api::ACTS.contains(&act.name()));
         }
-        assert!(
-            crate::dev_flow_api::READS.contains(&crate::guard::DEV_FLOW_PROJECT_ROLLBACKS),
-        );
+        assert!(crate::dev_flow_api::READS.contains(&crate::guard::DEV_FLOW_PROJECT_ROLLBACKS),);
         for op in [OP_ROLLBACK, OP_ROLLBACK_UNDO] {
-            assert!(crate::owner_ok::WIRED.contains(&op), "reason: window_not_wired {op}");
+            assert!(
+                crate::owner_ok::WIRED.contains(&op),
+                "reason: window_not_wired {op}"
+            );
             assert!(
                 !crate::owner_ok::UNCOUNTED.contains(&op),
                 "reason: window_not_counted",
