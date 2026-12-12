@@ -82,6 +82,8 @@ pub fn verify_bash_parity(sh_path: &Path) -> Result<usize, String> {
 
     let status = bash(sh_path, &tmp.path, &bin_dir)?
         .env("AIB_KNIFE_PARITY", slashed(&said))
+        // a file of the caller's that every bash reads first could put another PATH in front
+        .env_remove("BASH_ENV")
         .output()
         .map_err(|e| format!("bash spawn: {e}"))?;
     let raw = fs::read_to_string(&said).unwrap_or_default();
@@ -141,6 +143,8 @@ fn bash(sh_path: &Path, tmp: &Path, bin_dir: &Path) -> Result<Command, String> {
     let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     let exe = git_bash(&dirs, &system, |p| p.is_file())
         .ok_or("Git's bash is not in PATH, nor git.exe to find it by")?;
+    // a receipt says which one it was (afb95 953733b65f N2)
+    eprintln!("bash: {}", exe.display());
     let start = tmp.join("start.sh");
     fs::write(&start, START).map_err(|e| format!("write start.sh: {e}"))?;
     let mut c = Command::new(exe);
