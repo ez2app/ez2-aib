@@ -199,12 +199,16 @@
       }
       if (o.editable) {
         const ok = node('circle', 'aibg-exit ok', { cx: p.x + cell.w, cy: p.y + cell.h / 2, r: DOT });
-        const bad = node('circle', 'aibg-exit fail', { cx: p.x + cell.w - 12, cy: p.y + cell.h, r: DOT });
-        tip(ok, W.exit_ok); tip(bad, W.exit_fail);
+        tip(ok, W.exit_ok);
         ok.addEventListener('pointerdown', (ev) => dragStart(c.key, 'ok', ev));
-        for (const x of [ok, bad]) x.addEventListener('click', (ev) => ev.stopPropagation()); // 按出口不是打開卡片
-        bad.addEventListener('pointerdown', (ev) => dragStart(c.key, 'fail', ev));
-        g.appendChild(ok); g.appendChild(bad);
+        const dots = [ok];
+        if (c.exit_joined !== false) { // AIB 說這一格寫下的失敗流程還不照走:不畫失敗的出口點
+          const bad = node('circle', 'aibg-exit fail', { cx: p.x + cell.w - 12, cy: p.y + cell.h, r: DOT });
+          tip(bad, W.exit_fail);
+          bad.addEventListener('pointerdown', (ev) => dragStart(c.key, 'fail', ev));
+          dots.push(bad);
+        }
+        for (const x of dots) { x.addEventListener('click', (ev) => ev.stopPropagation()); g.appendChild(x); } // 按出口不是打開卡片
       }
       root.appendChild(g);
     }

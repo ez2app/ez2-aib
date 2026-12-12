@@ -8760,6 +8760,8 @@ const shortcutChecks = (async () => {
   const dm = js.slice(js.indexOf('    function dragMove('), js.indexOf('    function dragEnd(')), mk2 = js.slice(js.indexOf('    function mark('), js.indexOf('    // 按下出口點'));
   ok(dm.length > 0 && mk2.length > 0 && !/canConnect|call\(|fetch/.test(dm + mk2) && (js.match(/o\.canConnect\(/g) || []).length === 1 && js.includes("root.addEventListener('pointermove', dragMove);"), 'reason: graph_fetch_while_dragging');
   ok(df.includes("const EV_GRAPH = 'dev_flow.graph.version_bumped';") && read('crates/aib-core/src/flowrec.rs').includes('GRAPH_VERSION_BUMPED: &str = "dev_flow.graph.version_bumped";') && df.includes("/graph/can-connect?from="), 'reason: graph_event_or_route_differs');
+  // 2.3.5:失敗選單只列 AIB 給的格(fail_to),能不能寫看那一格的 exit_joined,頁面自己不寫種類清單
+  ok(df.includes("if (g.exit_joined !== true) {") && df.includes('if (x && to.includes(x.key)) opts.push(') && df.includes("if (exit === 'fail' && !(g && g.exit_joined === true)) {") && !df.includes('exits_joined'), 'reason: graph_fail_choices_not_aibs');
   ok(df.includes("if (exit !== 'fail') { rbSay(W.gr_ok_next); return; }") && !df.includes('{ ok: to }'), 'reason: graph_writes_the_done_exit'); // aeb5c 2.3 L1
   const langs = ['zh-TW', 'en', 'ja', 'ko'], g = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json'));
   const wOf = (src) => { const bx = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } }; vm.createContext(bx); vm.runInContext((src.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', bx); return bx.W_ALL || {}; };
@@ -8843,6 +8845,10 @@ const shortcutChecks = (async () => {
     ok(joined.length === 0, 'reason: graph_drag_left_after_release_outside_window');
     await press(); hit(root.on, 'pointerup', { target: cellG('b') }); docs('pointerup', {});
     ok(joined.join() === 'a,fail,b', 'reason: graph_drag_does_not_connect ' + joined.join());
+    // 2.3.5:AIB 說這一格寫下的失敗流程還不照走(exit_joined false)→ 沒有失敗的出口點;其他格照樣有
+    const off = data(false); off.cells[0].exit_joined = false; off.cells[1].exit_joined = true; e.show(off, false);
+    const bads = (k) => cellG(k).kids.filter((x) => x.attrs.class === 'aibg-exit fail').length;
+    ok(bads('a') === 0 && bads('b') === 1, 'reason: graph_fail_exit_not_followed_is_drawn ' + bads('a') + bads('b'));
     e.destroy(); ok(DOC.length === 0, 'reason: graph_document_listener_left');
   })());
 }

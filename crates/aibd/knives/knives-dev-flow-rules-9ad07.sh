@@ -139,8 +139,8 @@ kg '            || (path == ACT && *req.method() == Method::POST);' \
    a_projects_settings_are_read_by_the_page_and_never_by_a_seat
 
 # DRB29 (18992 2.3 M2) a failure the steps do not follow is kept
-kb '        if !EXITS_JOINED && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {' \
-   '        if EXITS_JOINED && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {' \
+kb '        if !exit_joined(&c.kind) && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {' \
+   '        if exit_joined(&c.kind) && c.exits.fail.as_ref().is_some_and(|f| *f != usual) {' \
    what_the_steps_do_not_follow_is_refused
 # DRB30 (18992 2.3 L1) a kind the steps walk past is kept
 kb '        if !KINDS.contains(&c.kind.as_str()) {' \

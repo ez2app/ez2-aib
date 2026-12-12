@@ -205,6 +205,16 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
    --expect-fail a_seats_token_does_none_of_the_persons_dev_flow_acts \
    -- cargo test -p aibd --locked --test dev_flow_page_only
 
+# DGR40 (2.3.5 §3) can-connect takes a fixed cell's failure the steps do not follow
+kg '            _ if closed => {' \
+   '            _ if closed && k.is_empty() => {' \
+   only_a_reviews_failure_is_offered
+# DGR41 (2.3.5 §3) the page is offered cells the edit refuses
+kg '                .filter(|(_, r)| r.is_ok())' \
+   '                .filter(|(_, r)| r.is_ok() || r.is_err())' \
+   only_a_reviews_failure_is_offered
+# DGR42 (2.3.5 §3, 15i graph_fail_exit_not_followed_is_drawn) a failure not followed can be dragged
+kj '        if (c.exit_joined !== false) {' '        if (c.exit_joined !== undefined || true) {'
 # DGR0 the control: a change to a comment only must leave every test of the graph green (R18)
 python3 -I - crates/aib-core/src/graph.rs <<'PY'
 import subprocess, sys

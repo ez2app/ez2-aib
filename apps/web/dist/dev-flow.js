@@ -1875,7 +1875,8 @@
     const sel = el('select', 'dfsel');
     const opts = [];
     if (g.review !== true) { opts.push(['notify', W.gr_f_notify], ['retry:1', W.gr_f_retry1], ['retry:2', W.gr_f_retry2]); if (g.can_stop === true) opts.push(['stop', W.gr_f_stop]); }
-    for (const x of RB.v.cells.slice(0, i)) if (x && typeof x.key === 'string') opts.push(['goto:' + x.key, g.review === true ? cellName(x) : fill(W.gr_f_goto, { name: cellName(x) })]);
+    const to = Array.isArray(g.fail_to) ? g.fail_to : []; // 能退回到哪幾格由 AIB 給
+    for (const x of RB.v.cells) if (x && to.includes(x.key)) opts.push(['goto:' + x.key, g.review === true ? cellName(x) : fill(W.gr_f_goto, { name: cellName(x) })]);
     for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; sel.appendChild(o); }
     sel.value = E.fail !== undefined ? E.fail : failSig(g.fail);
     sel.addEventListener('change', () => { E.fail = sel.value; });

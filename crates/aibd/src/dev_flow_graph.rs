@@ -193,6 +193,29 @@ fn cell_json(c: &Cell) -> Value {
     })
 }
 
+/// A version's cells, each with the cells its failure may go to (2.3.5 §3: the list the page
+/// offers; empty where the steps do not follow a written failure), by the check an edit meets.
+fn cells_json(cells: &[Cell]) -> Vec<Value> {
+    let ns = nodes(cells);
+    cells
+        .iter()
+        .map(|c| {
+            let mut v = cell_json(c);
+            let table = rb::exit_joined(&c.kind)
+                .then(|| can_connect(&ns, GraphKind::Rulebook, &c.key, ExitName::Fail))
+                .flatten()
+                .unwrap_or_default();
+            let to: Vec<&str> = table
+                .iter()
+                .filter(|(_, r)| r.is_ok())
+                .map(|(k, _)| *k)
+                .collect();
+            v["fail_to"] = json!(to);
+            v
+        })
+        .collect()
+}
+
 /// The kinds a rulebook takes (the page's left list), with their settings' keys and limits.
 fn palette_json() -> Value {
     let all: Vec<Value> = kinds_for(GraphKind::Rulebook)
@@ -314,7 +337,7 @@ fn graph_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String>)
             "latest_version": latest,
             "mode": mode,
             "narrow": narrow,
-            "cells": cells.iter().map(cell_json).collect::<Vec<_>>(),
+            "cells": cells_json(&cells),
             "layout": layout_json(&l),
             "palette": palette_json(),
             "words": words_json(&l),
@@ -883,6 +906,40 @@ mod tests {
         }
         let lookback = rows.iter().find(|r| r["key"] == "lookback").expect("row");
         assert_eq!(lookback["code"], "exit_out_of_range");
+    }
+
+    // DGR-A8 (2.3.5 §3, 18992 N1 N3) a fixed cell's failure is not followed yet: it lands nowhere,
+    // and the graph says so and offers none; a review's may go where can-connect says
+    #[test]
+    fn only_a_reviews_failure_is_offered() {
+        let h = here();
+        let pairs = [("from", "code"), ("exit", "fail")];
+        let (status, v) = h.read(connect_answer, RULEBOOK_GENERAL, &pairs);
+        assert_eq!(status, StatusCode::OK);
+        let rows = v["cells"].as_array().expect("rows");
+        assert_eq!(rows.len(), h.cells().len());
+        for row in rows {
+            assert_eq!(
+                (row["ok"].clone(), row["code"].clone()),
+                (json!(false), json!("exit_not_joined")),
+                "reason: a_fixed_failure_lands {row}"
+            );
+        }
+        let (_, v) = h.read(graph_answer, RULEBOOK_GENERAL, &[]);
+        let cell = |key: &str| {
+            let all = v["cells"].as_array().expect("cells");
+            all.iter().find(|c| c["key"] == key).cloned().expect("cell")
+        };
+        for (key, joined, to) in [
+            ("code", false, json!([])),
+            ("lookback", false, json!([])),
+            ("review_plan", true, json!(["plan"])),
+            ("review_other", true, json!(["plan", "code"])),
+        ] {
+            let c = cell(key);
+            assert_eq!(c["exit_joined"], json!(joined), "reason: joined {key}");
+            assert_eq!(c["fail_to"], to, "reason: offered {key}");
+        }
     }
 
     // DGR-A2 (18992 r1 L3) exit is ok or fail only; from a cell; the GET writes nothing
