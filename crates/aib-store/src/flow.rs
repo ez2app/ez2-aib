@@ -11245,6 +11245,17 @@ impl FlowDb {
 
     /// A rollback's end, once (`false`: it has one; the lock is gone either way).
     pub fn end_rollback(&self, e: RollbackEndRow) -> Result<bool> {
+        Ok(self.end_rollback_asking(e, None)?.0)
+    }
+
+    /// [`Self::end_rollback`] with the question it leaves for the person, in one transaction
+    /// (aeb5c 6.2 L2): a stop is never ended with its 等你 missing. The wait as
+    /// [`Self::put_wait`] gives it; none when the rollback had its end.
+    pub fn end_rollback_asking(
+        &self,
+        e: RollbackEndRow,
+        wait: Option<WaitRow>,
+    ) -> Result<(bool, Option<(WaitRow, bool)>)> {
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let had: bool = tx.query_row(
@@ -11253,7 +11264,7 @@ impl FlowDb {
                 |r| r.get(0),
             )?;
             if had {
-                return Ok(false);
+                return Ok((false, None));
             }
             tx.execute(
                 "INSERT INTO rollback_ends (id, rollback, result, snapshot, made, reason, at,
@@ -11261,8 +11272,9 @@ impl FlowDb {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
                 params![e.id, e.rollback, e.result, e.snapshot, e.made, e.reason, e.at],
             )?;
+            let put = wait.map(|w| put_wait_in(&tx, &w)).transpose()?;
             tx.commit()?;
-            Ok(true)
+            Ok((true, put))
         })
     }
 

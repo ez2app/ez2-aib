@@ -264,6 +264,23 @@ kQ '        tokio::task::spawn_blocking(move || crate::dev_flow_rollback::holds_
    '        tokio::task::spawn_blocking(move || Ok::<bool, aib_store::StoreError>(store.seat_meta(&at.display().to_string()).is_err()));' \
    the_step_machine_asks_the_four_before_a_move
 
+# DFF53 (DFF-R24, aeb5c 6.2 L1) a rollback applied before aibd was cut is ended interrupted
+kr '        let result = if made.is_some() {' \
+   '        let result = if made.is_some() && r.n < 0 {' \
+   a_run_cut_short_is_ended_as_the_folder_is
+# DFF54 (DFF-R24, aeb5c 6.2 L1) R kept but never applied counts as applied
+kr 'git_code(base, hooks, &within).is_ok_and(|(n, _)| n == 0)' \
+   'git_code(base, hooks, &within).is_ok_and(|(n, _)| n >= 0)' \
+   a_run_cut_short_is_ended_as_the_folder_is
+# DFF55 (DFF-R25, aeb5c 6.2 L3) a task not merged back is listed to roll back
+kr $'        Ok((1, _)) => {\n            return conflict(\n                "not_merged_back",' \
+   $'        Ok((1, _)) if l.x.is_empty() => {\n            return conflict(\n                "not_merged_back",' \
+   a_task_not_merged_back_is_not_rolled_back
+# DFF56 (DFF-R18, aeb5c 6.2 N4) a restore that stopped leaves half of it
+kr '    if done.is_err() {' \
+   '    if done.is_err() && s.is_empty() {' \
+   a_name_met_twice_stops_the_restore
+
 # DFF0 the control: a change to a comment only must leave every test of the four green (R18)
 python3 -I - crates/aibd/src/dev_flow_four.rs <<'PY'
 import subprocess, sys

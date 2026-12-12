@@ -266,7 +266,7 @@ fn new_id(prefix: &str) -> aib_store::Result<String> {
 }
 
 /// A question for 等你, not written yet (a fresh id).
-fn wait_row(
+pub(crate) fn wait_row(
     item: &ItemRow,
     kind: &str,
     key: String,
@@ -409,8 +409,12 @@ fn refused_as(r: FlowRefused) -> Said {
     Ok(with_request_id(status, v))
 }
 
+/// A SHA-256 as aibd writes it: lower case (aeb5c 6.2 N1: an upper-case one would only ever be
+/// `wait_changed`).
 fn sha_ok(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// A wait as the page reads it: its words (the page has the sentences, R22), whether it is open.

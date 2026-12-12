@@ -37,8 +37,12 @@
 //!   nothing in the author's folder; the page shows S for a branch made by hand (18992 N1).
 //! - `GET /api/v1/dev-flow/projects/{id}/rollbacks`: every rollback and its end.
 //! - git 2.40 or later (`merge-tree --merge-base`); older: 409 `git_too_old` (R25).
-//! - aibd started again with a rollback that has no end: ended `interrupted` (nothing is
-//!   applied but the last fast-forward, so there is nothing to take back).
+//! - aibd started again with a rollback that has no end ([`start`]): the last fast-forward had
+//!   been applied (R kept, made on C, and in the head): ended `done` with its R, so it is undone
+//!   like any other (aeb5c 6.2 L1); else `interrupted`. Either way with its snapshot when one
+//!   was kept. The author's folder not read: `interrupted`, with nothing said of it.
+//! - A task whose head is not in the author's head (accepted, not merged back): 409
+//!   `not_merged_back`, nothing to take back (aeb5c 6.2 L3).
 
 use crate::api::AppState;
 use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed};
@@ -50,6 +54,7 @@ use crate::dev_flow_api::{
 use crate::owner_ok::Ask;
 use crate::seat_worktree::{
     base_of, git, git_bytes, git_code, git_in, keep_head, repo_safe, FlowHead, AIB_MAIL, AIB_NAME,
+    FLOW_REF,
 };
 use aib_approve::category::Category;
 use aib_store::flow::{
@@ -326,7 +331,13 @@ impl Drop for TempIndex {
 /// The tracked files with changes not committed (`status --porcelain --untracked-files=no`).
 pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
     safe(base)?;
-    let args = ["status", "--porcelain", "--untracked-files=no"];
+    // aeb5c 6.2 N3: never rewrites the author's index to refresh what it knows of the files
+    let args = [
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--untracked-files=no",
+    ];
     let out = git(base, hooks, &args).map_err(git_halt)?;
     Ok(out
         .lines()
@@ -738,13 +749,26 @@ pub(crate) fn restore(base: &Path, hooks: &Path, s: &str, to: &Path) -> Result<R
         std::fs::create_dir_all(parent).map_err(|e| Halt::Unreadable(e.to_string()))?;
     }
     std::fs::create_dir(to).map_err(|e| Halt::Unreadable(format!("restore folder: {e}")))?;
+    let done = restore_into(base, hooks, &listed, to);
+    if done.is_err() {
+        // the folder is this call's own, made above: half of it left would refuse every next one
+        // (`restore_exists`, aeb5c 6.2 N4)
+        if let Err(e) = std::fs::remove_dir_all(to) {
+            tracing::warn!(error = %e, "dev-flow: a restore not finished was not removed");
+        }
+    }
+    done
+}
+
+/// The files of `listed` (`ls-tree -r -z`) written under `to`, which is new and empty.
+fn restore_into(base: &Path, hooks: &Path, listed: &str, to: &Path) -> Result<Restored, Halt> {
     let mut done = Restored {
         folder: to.to_path_buf(),
         files: 0,
         links: 0,
         skipped: Vec::new(),
     };
-    for line in nul_split(&listed) {
+    for line in nul_split(listed) {
         let Some((head, rel)) = line.split_once('\t') else {
             continue;
         };
@@ -1249,6 +1273,25 @@ pub(crate) fn rollback_answer(
         Ok(l) => l,
         Err(h) => return halt_said(StatusCode::CONFLICT, &h),
     };
+    // aeb5c 6.2 L3: what is taken back is in the author's head (its undo: R is)
+    if let Err(h) = safe(&t.base) {
+        return halt_said(StatusCode::CONFLICT, &h);
+    }
+    let within = ["merge-base", "--is-ancestor", l.x.as_str(), l.c.as_str()];
+    match git_code(&t.base, &cx.hooks, &within) {
+        Ok((0, _)) => {}
+        Ok((1, _)) => {
+            return conflict(
+                "not_merged_back",
+                "the task's work is not in the author's folder; there is nothing to take back",
+            );
+        }
+        Ok((n, _)) => {
+            let h = Halt::Git(format!("merge-base said {n}"));
+            return halt_said(StatusCode::CONFLICT, &h);
+        }
+        Err(e) => return halt_said(StatusCode::CONFLICT, &Halt::Git(e)),
+    }
     if b.dry_run {
         let v = json!({ "list": l.json(), "list_sha256": l.sha256() });
         return Ok((StatusCode::OK, v));
@@ -1346,12 +1389,8 @@ fn end_with(
         at: now.clone(),
     };
     let end_id = end.id.clone();
-    match db.end_rollback(end) {
-        Ok(true) => journal_new(db, cx.store, FlowTable::RollbackEnds, &end_id),
-        Ok(false) => tracing::warn!(rollback = %row.id, "dev-flow: the rollback had an end"),
-        Err(e) => tracing::warn!(error = %e, "dev-flow: the rollback's end not written"),
-    }
-    if let Some(h) = &out.halt {
+    // aeb5c 6.2 L2: the end and the question it leaves are one write
+    let wait = out.halt.as_ref().and_then(|h| {
         let content = json!({
             "rollback": row.id,
             "item": item.id,
@@ -1360,12 +1399,21 @@ fn end_with(
             "stop": h.json(),
         });
         let key = format!("{WAIT_ROLLBACK}:{}", row.id);
-        let put = crate::dev_flow_four::put_wait;
-        match put(db, item, WAIT_ROLLBACK, key, &content, None, &now) {
-            Ok((w, true)) => journal_new(db, cx.store, FlowTable::Waits, &w.id),
-            Ok((_, false)) => {}
-            Err(e) => tracing::warn!(error = %e, "dev-flow: the rollback's stop not put in 等你"),
+        crate::dev_flow_four::wait_row(item, WAIT_ROLLBACK, key, &content, None, &now)
+            .inspect_err(|e| tracing::warn!(error = %e, "dev-flow: a rollback's stop has no 等你"))
+            .ok()
+    });
+    match db.end_rollback_asking(end, wait) {
+        Ok((true, put)) => {
+            journal_new(db, cx.store, FlowTable::RollbackEnds, &end_id);
+            if let Some((w, true)) = put {
+                journal_new(db, cx.store, FlowTable::Waits, &w.id);
+            }
         }
+        Ok((false, _)) => tracing::warn!(rollback = %row.id, "dev-flow: the rollback had an end"),
+        Err(e) => tracing::warn!(error = %e, "dev-flow: the rollback's end not written"),
+    }
+    if let Some(h) = &out.halt {
         let mut v = h.json();
         v["message"] = json!("not rolled back; it waits for you (等你)");
         v["rollback"] = json!(row.id);
@@ -1454,8 +1502,28 @@ fn read_answer(cx: &RbCx<'_>, project: &str) -> Said {
     Ok((StatusCode::OK, v))
 }
 
-/// At start: a rollback with no end is ended `interrupted` (its lock goes with it).
-pub fn start(db: &FlowDb, store: &Store) {
+/// What a run cut short left in the author's repository: its snapshot when kept, and R when it
+/// was applied (R kept, made on the rollback's C, in the head now). Read only.
+fn left_by(base: &Path, hooks: &Path, r: &RollbackRow) -> (Option<String>, Option<String>) {
+    let kept = |word: &str| {
+        safe(base).ok()?;
+        let name = format!("{FLOW_REF}{}/{word}/{}", r.item, r.n);
+        git(base, hooks, &["rev-parse", "--verify", "--quiet", &name])
+            .ok()
+            .filter(|s| full_sha(s))
+    };
+    let made = kept("rollback").filter(|made| {
+        let parent = format!("{made}^");
+        let on_c = git(base, hooks, &["rev-parse", "--verify", "--quiet", &parent]);
+        let within = ["merge-base", "--is-ancestor", made.as_str(), "HEAD"];
+        on_c.is_ok_and(|p| p == r.c) && git_code(base, hooks, &within).is_ok_and(|(n, _)| n == 0)
+    });
+    (kept("snapshot"), made)
+}
+
+/// At start: a rollback with no end is ended (its lock goes with it): `done` when it had been
+/// applied, else `interrupted` (see the module text).
+pub fn start(db: &FlowDb, store: &Store, hooks: &Path) {
     let unended = match db.rollbacks_unended() {
         Ok(v) => v,
         Err(e) => {
@@ -1464,12 +1532,21 @@ pub fn start(db: &FlowDb, store: &Store) {
         }
     };
     for r in unended {
+        let writer = accepted_of(db, &r.item).ok().flatten().map(|(_, w)| w);
+        let (snapshot, made) = writer
+            .and_then(|w| author_repo(store, &w))
+            .map_or((None, None), |base| left_by(&base, hooks, &r));
+        let result = if made.is_some() {
+            ROLLBACK_DONE
+        } else {
+            ROLLBACK_INTERRUPTED
+        };
         let end = RollbackEndRow {
             id: format!("{}:end", r.id),
             rollback: r.id.clone(),
-            result: ROLLBACK_INTERRUPTED.to_owned(),
-            snapshot: None,
-            made: None,
+            result: result.to_owned(),
+            snapshot,
+            made,
             reason: Some(json!({ "code": "aibd_restarted" }).to_string()),
             at: crate::sessions::now_rfc3339(),
         };
@@ -2602,6 +2679,74 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "reason: cannot_try_again {v}");
     }
 
+    // DFF-R24 (aeb5c 6.2 L1) aibd cut after the folder was rolled back: its start says it is
+    // done, with R and the snapshot, so it can be undone; cut before: interrupted, the snapshot
+    // named; the lock is gone both times
+    #[test]
+    fn a_run_cut_short_is_ended_as_the_folder_is() {
+        for applied in [true, false] {
+            let Some(f) = flow() else {
+                return;
+            };
+            let body = f.read_list("k1");
+            let word = |k: &str| body[k].as_str().expect("head").to_owned();
+            let l = f.repo.list(&word("b"), &word("h"));
+            let row = NewRollback {
+                id: "dfj_cut".to_owned(),
+                project: PROJECT.to_owned(),
+                item: ITEM.to_owned(),
+                undo_of: None,
+                b: l.y.clone(),
+                h: l.x.clone(),
+                c: l.c.clone(),
+                list_sha256: l.sha256(),
+                who: "page:00".to_owned(),
+                at: AT.to_owned(),
+            };
+            let begun = f.db.begin_rollback(row).expect("write");
+            assert!(begun.is_ok(), "precondition: begun");
+            // not applied: a file put where R would write stops the last step
+            let in_the_way = || {
+                if !applied {
+                    f.repo.put("a.txt", b"mine\n");
+                }
+            };
+            let out = f.repo.run(&l, 1, &in_the_way);
+            assert_eq!(out.halt.is_none(), applied, "precondition: applied");
+            start(&f.db, &f.store, &f.repo.hooks);
+            let end = f.db.rollback_end_by_id("dfj_cut:end").expect("read");
+            let end = end.expect("reason: no_end");
+            let (want, made) = if applied {
+                (ROLLBACK_DONE, out.made.clone())
+            } else {
+                (ROLLBACK_INTERRUPTED, None)
+            };
+            assert_eq!(end.result, want, "reason: not_as_the_folder_is");
+            assert_eq!(end.made, made);
+            assert_eq!(end.snapshot, out.snapshot, "reason: snapshot_not_named");
+            assert!(f.db.rollback_running(PROJECT).expect("read").is_none());
+        }
+    }
+
+    // DFF-R25 (aeb5c 6.2 L3) a task accepted whose work is not in the author's head is not
+    // rolled back, and no window is asked
+    #[test]
+    fn a_task_not_merged_back_is_not_rolled_back() {
+        let Some(mut f) = flow() else {
+            return;
+        };
+        g(&f.repo.base, &["checkout", "-q", "-b", "without-it", "HEAD~3"]);
+        f.c = f.repo.head();
+        let body = json!({ "type": ROLLBACK, "item": ITEM, "dry_run": true, "idem_key": "k1" });
+        let (status, v) = f.send(&body);
+        assert_eq!(
+            (status, v["code"].as_str()),
+            (StatusCode::CONFLICT, Some("not_merged_back")),
+            "reason: listed_all_the_same"
+        );
+        assert!(f.untouched());
+    }
+
     // DFF-R18 (§2.6, afb95 N2) a name met twice (a link and a file named as its `.link`) stops
     // the restore; nothing is written over
     #[cfg(unix)]
@@ -2620,6 +2765,7 @@ mod tests {
             matches!(got, Err(Halt::Unreadable(_))),
             "reason: written_over {got:?}"
         );
+        assert!(!to.exists(), "reason: half_a_restore_left");
         let first = std::fs::read(to.join("ln.link")).expect("first");
         assert_eq!(first, b"a.txt", "reason: the_first_written_over");
     }

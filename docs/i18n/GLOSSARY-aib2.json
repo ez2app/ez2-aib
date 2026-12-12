@@ -5377,6 +5377,17 @@
       "scope_note": "乙段 6.2 四個功能:一鍵退回(rb_changed)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
     },
     {
+      "key": "ui.devflow.four.rb_not_merged",
+      "zh-TW": "這個任務還沒合回，沒有東西可以退。",
+      "en": "This task is not merged back yet; there is nothing to roll back.",
+      "ja": "この作業はまだ統合されていないので、差し戻すものがありません。",
+      "ko": "이 작업은 아직 합쳐지지 않아 되돌릴 것이 없습니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 6.2 四個功能:一鍵退回(rb_not_merged)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
       "key": "ui.devflow.four.rb_running",
       "zh-TW": "這個專案正在退回，等它做完。",
       "en": "A rollback of this project is running; wait for it to end.",

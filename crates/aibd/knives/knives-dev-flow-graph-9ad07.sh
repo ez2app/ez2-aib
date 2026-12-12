@@ -198,6 +198,13 @@ kd "    if (exit !== 'fail') { rbSay(W.gr_ok_next); return; }" \
    "    if (exit !== 'fail') c.exits = Object.assign({}, c.exits, { ok: to });" \
    the_page_is_checked_without_a_browser
 
+# DGR39 (aeb5c 2.3 L4) a seat's token reaches the layout act on the real route
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+   $'            if crate::dev_flow_graph::is_graph_act(&body) {\n' \
+   $'            if crate::dev_flow_graph::is_graph_act(&body) && body.get("type").is_none() {\n' \
+   --expect-fail a_seats_token_does_none_of_the_persons_dev_flow_acts \
+   -- cargo test -p aibd --locked --test dev_flow_page_only
+
 # DGR0 the control: a change to a comment only must leave every test of the graph green (R18)
 python3 -I - crates/aib-core/src/graph.rs <<'PY'
 import subprocess, sys
