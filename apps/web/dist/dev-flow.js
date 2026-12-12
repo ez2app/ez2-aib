@@ -566,7 +566,7 @@
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);
       } else treeSay(W.e_tree_read);
-      if (r.ok) document.dispatchEvent(new CustomEvent('dfw:items')); // 名字讀到了、自己做完一件事:等你的清單(dev-flow-shell.js)跟著
+      if (r.ok) document.dispatchEvent(new CustomEvent('dfw:items', { detail: { rev: tree ? Number(tree.tree_rev) || 0 : 0 } })); // 名字讀到了、自己做完一件事:等你的清單(dev-flow-shell.js)跟著
     } finally {
       treeBusy = false;
       if (treeAgain) { treeAgain = false; loadTree(); }
@@ -2928,6 +2928,7 @@
   load();
   pushLoop();
   document.addEventListener('dfw:here', (ev) => { const d = ev.detail || {}; showHere(String(d.item || ''), String(d.what || '')); });
+  document.addEventListener('dfw:did', () => { if (openId) loadTree(); }); // 別支程式改了樹(拆解那一站的先不做、加回來、調順序):這裡的樹也重讀
   document.addEventListener('dfw:uncard', closeCard); // 外框把人帶到別站
   document.addEventListener('dfw:seen', (ev) => { // 外框:進度、卡在資源上那兩段現在看不看得到(都要逐項讀的那一份)
     const was = PROG.shut;

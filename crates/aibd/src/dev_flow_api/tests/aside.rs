@@ -149,3 +149,25 @@ fn a_small_item_whose_only_task_went_away_comes_back_itself() {
     let still = in_tree(&h, &pear)["aside"]["by_flow"].clone();
     assert_eq!(still, false, "reason: the_task_came_back_too");
 }
+
+// DSK20 (001c4's walk of 55e755936) a tree by hand has three layers: the breakdown's read names
+// them so, not as a breakdown's four, and counts its tasks, the one put aside too
+#[test]
+fn a_tree_by_hand_has_its_own_layers_and_its_tasks_count() {
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let p = h.project();
+    let fruit = id_of(h.page(&add(&p, "Fruit", "s1")));
+    let pear = id_of(h.page(&add_under(&p, &fruit, "Pear", "t1")));
+    id_of(h.page(&add_under(&p, &fruit, "Plum", "t2")));
+    put(&h, &msgs, ITEM_DEFER, &pear, "d1");
+    let view = h.db.split_view(&p).expect("read").expect("view");
+    let said = crate::dev_flow_split::view_json(&view, None);
+    let rows = said["items"].as_array().expect("items").iter();
+    let mut layers: Vec<_> = rows.map(|i| i["layer"].as_str()).collect();
+    layers.sort_unstable();
+    let want = [Some("minor"), Some("task"), Some("task")];
+    assert_eq!(layers, want, "reason: wrong_layers");
+    assert_eq!(said["totals"]["tasks"], 1, "reason: not_counted");
+    assert_eq!(said["totals"]["deferred"], 1, "reason: aside_not_counted");
+}

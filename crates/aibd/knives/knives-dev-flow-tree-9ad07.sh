@@ -328,6 +328,16 @@ kq "    if (S.ask !== mine) return;" "    if (false) return;"
 kq "    if (!r && asked && !S.pending) {" "    if (false) {"
 # SHK53 a reason half typed is lost when somebody else's work draws the tree again (18992 on 55e755936 N1)
 kq "inp.addEventListener('input', () => { ask.why = inp.value; });" ""
+# SHK54 the card's buttons move away under the hand when its content is read (001c4's walk of 55e755936)
+python3 -I scripts/knife.py apps/web/dist/dev-flow.css "place-items:start center;padding-top:6vh" "place-items:center" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# SHK55 the breakdown's list stays as it was when the tree changes elsewhere (the same walk)
+kq "if (S.id && !S.busy && (!S.got || S.got.tree_rev < S.rev)) load();" ""
+# SHK56 what changes while it is read is missed
+kq "if (S.got.tree_rev < S.rev) S.again = true;" ""
+# SHK57 the tree stays as it was when the breakdown's list changes it
+kp "document.addEventListener('dfw:did', () => { if (openId) loadTree(); });" ""
 # SHK51 the breakdown says a number again, not the cell's name (3.3.9, afb95 on 3.3.8 N3)
 kq "它正在做「{cell}」這一格" "它正在做第 {n} 格({cell})"
 # SHK7 an id twice on the page

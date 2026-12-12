@@ -1,9 +1,8 @@
 //! FLOW 3.3.6 兩種樹的層級 (做法 r2, r3): what an item is in its project's tree, the one place
 //! that says it. A tree by hand has three layers (小項目, 任務, 子任務); a broken-down one has
 //! four (總綱, 大項目, 小項目, 任務). Every count of tasks and every choice of the next one reads
-//! [`Layers`], never an item's level. Two reads go by the level alone, as they are of a
-//! breakdown's own items, whose levels are its layers: `majors_left` (one major item stays) and
-//! the view of a breakdown's tasks and what they need (`dev_flow_split::view_json`).
+//! [`Layers`], never an item's level. One read goes by the level alone, as it is of a
+//! breakdown's own items, whose levels are its layers: `majors_left` (one major item stays).
 
 use super::*;
 

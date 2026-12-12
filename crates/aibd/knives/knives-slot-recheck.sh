@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # A stopped seat only unreadable processes keep the slot of is looked at again after the first window (Andy 12-10).
 # Run from the repo root: bash crates/aibd/knives/knives-slot-recheck.sh
 set -eu

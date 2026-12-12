@@ -1946,12 +1946,14 @@ fn breakdown_json(b: &BreakdownRow) -> Value {
     })
 }
 
-/// One item as the page shows it: the item, its breakdown's words and its marks, and its 先不做.
+/// One item as the page shows it: the item, what it is in the tree (`layer`), its breakdown's
+/// words and its marks, and its 先不做.
 fn split_item_json(
     it: &ItemRow,
     kept: &HashMap<String, Value>,
     marks: &[ItemMark],
     last: &HashMap<&str, &DeferRow>,
+    layers: &Layers<'_>,
 ) -> Value {
     let mark = |kind: &str| {
         marks
@@ -1973,6 +1975,9 @@ fn split_item_json(
     let sha = tests_sha(it);
     let locked = lock_of(marks, &it.id).is_some_and(|m| m.value == sha);
     let mut v = item_json(it);
+    if let Some(l) = layers.layer(it) {
+        v["layer"] = json!(l.as_str());
+    }
     v["key"] = json!(mark(MARK_SPLIT_KEY));
     v["from_rows"] = own.map_or(json!([]), |o| o["from_rows"].clone());
     v["part"] = own.map_or(Value::Null, |o| o["part"].clone());
@@ -1989,13 +1994,14 @@ fn split_item_json(
 pub(crate) fn view_json(v: &SplitView, breaker: Option<&BreakerNow>) -> Value {
     let kept = kept_of(v.breakdown.as_ref());
     let last = last_defers(&v.defers);
+    let layers = Layers::of(&v.items, &v.broken);
     let items: Vec<Value> = v
         .items
         .iter()
-        .map(|it| split_item_json(it, &kept, &v.marks, &last))
+        .map(|it| split_item_json(it, &kept, &v.marks, &last, &layers))
         .collect();
     let (mut tasks, mut minutes, mut aside, mut aside_minutes) = (0, 0, 0, 0);
-    for it in v.items.iter().filter(|i| i.level == LEVEL_TASK) {
+    for it in layers.tasks() {
         if out_now(&v.items, &last, &it.id) {
             aside += 1;
             aside_minutes += it.est_min.unwrap_or(0);

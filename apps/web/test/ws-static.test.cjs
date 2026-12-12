@@ -8927,6 +8927,24 @@ const shortcutChecks = (async () => {
     x.S.ask = { id: 's', running: null }; x.askRow(it); inp.value = 'half'; if (inp.on.input) inp.on.input(); const was = inp; x.askRow(it);
     ok(inp !== was && inp.value === 'half', 'reason: split_half_typed_lost');
   })());
+  // 樹在別的地方變了就重讀,一樣新的不重讀;讀到一半又變了,讀完再讀一次(001c4 真瀏覽器走查 55e755936)
+  lateChecks.push((async () => {
+    const take = (f) => (js.match(new RegExp('\\n  (?:async )?function ' + f + '\\([\\s\\S]*?\\n  \\}(?=\\n)')) || [''])[0], on = {};
+    let reads = 0, rev = 1, during = null;
+    const x = { S: { id: 'p', got: null, seats: [], rev: 0 }, W: {}, say: () => {}, draw: () => {}, document: { hidden: false, addEventListener: (k, f) => { on[k] = f; } },
+      call: async (m, p) => { if (!p.includes('breakdown')) return { ok: true, body: { seats: [] } }; reads += 1; const at = rev; if (during) { const f = during; during = null; f(); } return { ok: true, body: { items: [], tree_rev: at } }; } };
+    vm.createContext(x); vm.runInContext(take('load') + '\n' + (js.match(/\n  document\.addEventListener\('dfw:items', [\s\S]*?\n  \}\);/) || [''])[0] + '\nthis.load = load;', x);
+    const settle = async () => { for (let i = 0; i < 20; i++) await null; }, tell = (n) => { if (on['dfw:items']) on['dfw:items']({ detail: { rev: n } }); };
+    await x.load(); tell(1); await settle(); ok(reads === 1, 'reason: split_reads_what_it_has ' + reads);
+    rev = 2; tell(2); await settle(); ok(reads === 2 && x.S.got.tree_rev === 2, 'reason: split_list_behind_the_tree ' + reads);
+    rev = 3; during = () => { rev = 4; tell(4); }; tell(3); await settle(); ok(reads === 4 && x.S.got.tree_rev === 4, 'reason: split_list_behind_the_tree_while_read ' + reads);
+    const main = read('apps/web/dist/dev-flow.js');
+    ok(main.includes("new CustomEvent('dfw:items', { detail: { rev: tree ? Number(tree.tree_rev) || 0 : 0 } })") && main.includes("document.addEventListener('dfw:did', () => { if (openId) loadTree(); });"), 'reason: tree_behind_the_split');
+  })());
+  // 層級的名字照 AIB 說的那一層,不看 level:自己加的樹最上面是小項,不是總綱
+  ok((js.match(/W\[LV\[it\.layer\]\]/g) || []).length === 2 && !js.includes('LV[it.level]') && js.includes("if (it.layer === 'minor' && S.got.breakdown && !it.tests_locked)"), 'reason: split_layer_by_its_number');
+  // 「先不做」日文、韓文整頁同一個字
+  ok(!['', '-card', '-split', '-summary'].some((f) => /今はやらない|지금은 안 /.test(read('apps/web/dist/dev-flow' + f + '.js'))), 'reason: aside_two_words_for_one');
   ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun'));") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');
   ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: split_idem_key_reuse_wrong');
@@ -9662,6 +9680,8 @@ const shortcutChecks = (async () => {
     for (const [k, id] of said) if (!sent.has(k) || !doc.byId[id] || !src.includes("'" + id + "'")) astray.push(f + ' ' + k + ' not at ' + id);
   }
   ok(files.length > 10 && !astray.length, 'reason: shell_act_with_no_place ' + astray.join());
+  // 卡片的內容讀到時,動作那一排不動:卡片靠上放,「讀取中」和讀不到的字在動作下面(不然按下去落空;001c4 真瀏覽器走查 55e755936)
+  ok(/\.dfcard\{[^}]*place-items:start center/.test(read('apps/web/dist/dev-flow.css')) && ['dfCardNote', 'dfCdMsg'].every((k) => html.indexOf('id="' + k + '"') > html.indexOf('id="dfCdActs"')), 'reason: card_buttons_move_when_it_is_read');
   ok(html.indexOf('id="dfCdActs"') < html.indexOf('id="dfCdBody"'), 'reason: shell_acts_under_the_curve'); // 曲線在卡片最下面(Andy 12-12)
   ok(doc.byId.dfCdActs && doc.byId.dfCdActMsg && (() => { for (let x = doc.byId.dfCdActs; x; x = x.parentNode) if (x.attrs.id === 'dfCard') return true; return false; })(), 'reason: shell_card_has_no_acts');
   // 卡片開著:要你回答的確認搬進卡片,關了回原位

@@ -403,11 +403,12 @@
         <h2 id="dfCardName"></h2>
         <button type="button" class="k" id="dfCardClose">關閉</button>
       </div>
-      <p class="dfempty" id="dfCardNote"></p>
-      <div class="dfmsg" id="dfCdMsg" role="alert" hidden></div>
       <!-- 3.3.5 r3 M1:這一項的動作,和第 3 站那一列同一支(dev-flow.js 的 itemActs);確認的話開著卡片時搬到這裡。在內容上面:最下面是用量的曲線(Andy 12-12) -->
       <section class="dfcds" id="dfCdActs" hidden></section>
       <div class="dfmsg" id="dfCdActMsg" role="alert" hidden></div>
+      <!-- 讀的時候的字在動作下面:讀完換成內容,上面的鈕不動(001c4 真瀏覽器走查 55e755936) -->
+      <p class="dfempty" id="dfCardNote"></p>
+      <div class="dfmsg" id="dfCdMsg" role="alert" hidden></div>
       <div id="dfCdBody"></div>
       <form class="dfcdnote" id="dfCdNote" hidden>
         <label for="dfCdText" id="dfCdLab">記一筆</label>

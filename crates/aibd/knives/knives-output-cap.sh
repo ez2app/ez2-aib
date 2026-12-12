@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # A full store still keeps what the seat says; a picture is left out; what is stored counts (5b560 12-10, Andy's question).
 # Run from the repo root: bash crates/aibd/knives/knives-output-cap.sh
 set -eu

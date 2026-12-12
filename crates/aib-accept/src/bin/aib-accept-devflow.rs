@@ -657,6 +657,33 @@ impl Walk<'_> {
         same("加回來 on the small item", &json!(0), &self.b.ask(&back)?)
     }
 
+    /// What the breakdown's list says is put aside: just `ids`, each under the layer the tree
+    /// gives it (001c4's walk of 55e755936: it stayed as it was when the tree changed).
+    fn split_list(&mut self, ids: &[&str]) -> Result<(), String> {
+        let js = format!(
+            "(() => {{ const ids = {}; const word = (e) => {{ const l = e && \
+             e.querySelector('.dflv'); return l ? l.textContent : ''; }}; const rows = \
+             document.querySelectorAll('#dfAside > li').length; return rows === ids.length && \
+             ids.every((id) => {{ const b = document.querySelector(`#dfAside \
+             [data-back=\"${{id}}\"]`), t = document.querySelector(`#dfTreeRows \
+             li[data-item=\"${{id}}\"] > .dfithead`); return !!b && word(b.closest('li')) !== '' \
+             && word(b.closest('li')) === word(t); }}); }})()",
+            json!(ids)
+        );
+        let what = format!("{} in the breakdown's list, as in the tree", ids.len());
+        let Err(e) = self.b.wait(&what, WAIT_S, &js) else {
+            return Ok(());
+        };
+        let there = "[...document.querySelectorAll('#dfAside > li')].map((e) => e.textContent)";
+        Err(format!("{e}; there: {}", self.b.ask(there)?))
+    }
+
+    /// How far down the window the card's buttons are.
+    fn card_at(&mut self) -> Result<Value, String> {
+        self.b
+            .ask("document.querySelector('#dfCdActs').getBoundingClientRect().top")
+    }
+
     fn picture(&mut self, name: &str, css: &str) -> Result<(), String> {
         let show = format!(
             "document.querySelector({}).scrollIntoView({{ block: 'center', behavior: 'instant' \
@@ -664,6 +691,11 @@ impl Walk<'_> {
             json!(css)
         );
         self.b.ask(&show)?;
+        // what comes in slowly is all there; what goes on for ever (the dot of one at work) is not
+        // waited for
+        let still = "document.getAnimations().every((a) => a.playState !== 'running' || \
+                     a.effect.getComputedTiming().endTime === Infinity)";
+        self.b.wait("the page to be still", WAIT_S, still)?;
         self.b.picture(&self.shots.join(format!("{name}.png")))
     }
 
@@ -679,6 +711,7 @@ impl Walk<'_> {
         let got = self.taken("dev_flow_item_defer")?;
         same("stopped", &json!(one), &got["stopped"][0]["item"])?;
         same("its time", &json!(["code", false]), &self.at_work()?)?;
+        self.split_list(&[&one])?;
         Ok(format!("{aside}; stopped {}", got["stopped"]))
     }
 
@@ -689,6 +722,7 @@ impl Walk<'_> {
         self.gone(&format!("{} > .dfithead > .dfst", Where::Row(&one).css()))?;
         same("aside", &Value::Null, &self.item(&one)?["aside"])?;
         same("its time", &json!(["code", true]), &self.at_work()?)?;
+        self.gone(&format!("#dfAside [data-back=\"{one}\"]"))?;
         Ok("in code, at work again".into())
     }
 
@@ -743,6 +777,10 @@ impl Walk<'_> {
         let one = side(&self.made.one);
         self.press(&format!("{one} .dfsn"), Some(ONE))?;
         self.says("#dfCardName", ONE)?;
+        let at = self.card_at()?;
+        let read = "document.querySelector('#dfCdBody').childNodes.length > 0";
+        self.b.wait("the card to be read", WAIT_S, read)?;
+        same("where its buttons are", &at, &self.card_at()?)?;
         let put = self.put_aside_all_the_way(w, Where::Card)?;
         let back = self.bring_back(w, Where::Card)?;
         self.press("#dfCardClose", None)?;
@@ -759,6 +797,8 @@ impl Walk<'_> {
         self.small_aside(w)?;
         let aside = self.item(&self.made.small)?["aside"].clone();
         same("by_flow", &json!(true), &aside["by_flow"])?;
+        let (small, two) = (self.made.small.clone(), self.made.two.clone());
+        self.split_list(&[&small, &one, &two])?;
         self.picture("B6", &Where::Row(&self.made.small).css())?;
         Ok(format!("{aside}; {}", w.aside_all))
     }

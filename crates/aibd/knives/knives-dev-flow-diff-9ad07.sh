@@ -8,7 +8,10 @@
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 ks() { python3 -I scripts/knife.py crates/aibd/src/seat_diff.rs "$1" "$2" --expect-fail "$3" \
-         -- cargo test -p aibd --locked --lib "${4:-seat_diff::tests::}"; }
+         -- cargo test -p aibd --locked --lib seat_diff::tests::; }
+# the same file, a test of the act's own
+kl() { python3 -I scripts/knife.py crates/aibd/src/seat_diff.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_diff::tests::; }
 kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_diff.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::diff::; }
 kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
@@ -71,8 +74,8 @@ kp 'if used > 0 && used + more > ROWS {' 'if i % 500 == 0 && used > 0 {' \
 kp 'json!({ "n": i + 1, "name": shown(&f.name),' 'json!({ "n": i + 1, "name": f.name.repeat(9),' \
    every_page_of_a_list_fits_and_none_is_left_out
 # RDK29 what JSON writes twice as long is counted once
-ks "'\"' | '\\\\' | '\\n' | '\\r' | '\\t' => 2," "'\"' | '\\\\' | '\\n' | '\\r' | '\\t' => 1," \
-   every_part_of_a_file_fits dev_flow_diff::tests::
+kl "'\"' | '\\\\' | '\\n' | '\\r' | '\\t' => 2," "'\"' | '\\\\' | '\\n' | '\\r' | '\\t' => 1," \
+   every_part_of_a_file_fits
 # RDK30 (afb95 L4) what was not given is not said
 kp 'v["cut_says"] = json!(CUT_SAYS);' 'let _ = CUT_SAYS;' every_page_of_a_list_fits_and_none_is_left_out
 # RDK31 (afb95 L5) the seat that did the work reviews it

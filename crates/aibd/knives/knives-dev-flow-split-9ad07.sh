@@ -250,6 +250,16 @@ kp '        .filter(|(r, _)| ends(r))' \
 kp '    if let Some(own) = v["name"].as_str() {' \
    '    if let Some(own) = v["name"].as_str().filter(|_| false) {' \
    the_stop_says_the_cells_name
+ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
+# DSKK14 (DSK20, 001c4's walk of 55e755936) a tree by hand named by its level: its small item is 總綱
+ka '    if let Some(l) = layers.layer(it) {' \
+   '    if let Some(l) = layers.layer(it).and(aib_store::flow::layers::Layer::of(it.level, true)) {' \
+   a_tree_by_hand_has_its_own_layers_and_its_tasks_count
+# DSKK15 (DSK20) its tasks are not counted
+ka '    for it in layers.tasks() {' \
+   '    for it in v.items.iter().filter(|i| i.level == LEVEL_TASK) {' \
+   a_tree_by_hand_has_its_own_layers_and_its_tasks_count
 dsp0() {
   local f=crates/aibd/src/dev_flow_split.rs old='/// The longest name or part, in characters.'
   local orig n out rc ran bad=0
