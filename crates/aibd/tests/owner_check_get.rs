@@ -18,13 +18,24 @@ async fn a_paired_page_reads_the_owner_check_class_and_nothing_else_does() {
         .call("GET", "/api/v1/owner-check", Some(&page), None)
         .await;
     assert_eq!(r.code, 200, "{}", r.body);
-    // not Windows here: the platform, no class, no words
-    assert_ne!(r.json["platform"], "windows", "{}", r.body);
-    assert!(
-        r.json["class"].is_null(),
-        "reason: class_off_windows {}",
-        r.body
-    );
+    if cfg!(windows) {
+        // which class depends on the machine and on who started the test (over ssh: not_at_desk):
+        // one is said, with its words
+        assert_eq!(r.json["platform"], "windows", "{}", r.body);
+        assert!(
+            r.json["class"].is_string() && r.json["words"].is_string(),
+            "reason: no_class_on_windows {}",
+            r.body
+        );
+    } else {
+        // not Windows: the platform, no class, no words
+        assert_ne!(r.json["platform"], "windows", "{}", r.body);
+        assert!(
+            r.json["class"].is_null(),
+            "reason: class_off_windows {}",
+            r.body
+        );
+    }
     assert_eq!(r.json["class_is_final"], false, "{}", r.body);
 
     // (the harness sends its start-up token when given none: a wrong one is the case here)
