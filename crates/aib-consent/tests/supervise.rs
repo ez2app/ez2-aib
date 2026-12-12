@@ -241,6 +241,22 @@ fn requests_right_after_keep_waiting_are_not_asked() {
     assert!(r["requests_ignored"].as_u64().unwrap_or(0) >= 1, "{r}");
 }
 
+// knife: what a job wrote last is in the log and the record when its end is told. The end is
+// looked for without a pause between, so it is seen while the pipe is still full.
+#[test]
+fn the_last_output_is_there_when_the_end_is_told() {
+    let d = scratch("last");
+    let mut j = job(&d, "printf '%060000d' 0; echo; echo last", NO);
+    j.tick = Duration::ZERO;
+    for i in 0..60 {
+        let r = supervise(&j);
+        assert_eq!(s(&r, "result"), "exited", "{r}");
+        assert_eq!(r["bytes"], 60006, "reason: every_byte_counted run {i}: {r}");
+        let log = std::fs::metadata(d.join("job.log")).expect("log").len();
+        assert_eq!(log, 60006, "reason: every_byte_in_the_log run {i}");
+    }
+}
+
 // knife: a pinned program runs from the checked bytes, not from a path that can change
 #[test]
 fn the_checked_script_runs_from_a_pipe() {
