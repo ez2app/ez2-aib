@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-control knives DKC1-DKC19 (9ad07 12-12; 18992 and aeb5c r1-r3): a knife file's control is one xtask
+# aib-xtask knife-control knives DKC1-DKC20 (9ad07 12-12; 18992 and aeb5c r1-r3): a knife file's control is one xtask
 # command, no inline Python (R1): it changes a comment only, puts each file back byte for byte and gives no verdict
 # when a command did not finish; knife-anchors reads its marks.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh).
@@ -66,6 +66,9 @@ kc '        Ok(n) if n > 0 => Ok(n),' '        Ok(n) => Ok(n),' \
 # DKC12 --mark and --insert-before go together
 kc '    if inserts && edits.iter().any(|e| e.comment) {' \
    '    if inserts && edits.iter().all(|e| e.comment) {' \
+   a_bad_call_is_refused
+# DKC20 (001c4, afb95 12-13) a call that ends in --then is taken: one command fewer runs than was meant
+kc '    if then {' '    if then && raws.is_empty() {' \
    a_bad_call_is_refused
 # DKC13 the word after `control` is not said
 kc '                    said.say(&c.name, w.tail.as_deref(), ok, &rest);' \
