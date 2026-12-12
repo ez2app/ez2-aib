@@ -15960,8 +15960,8 @@ mod tests {
     /// What a file below [`V_REPORT`] does not have (FLOW 2.4.4): only 2.4.4's own table and
     /// triggers; every older-file test takes it away after [`DROP_DRY`].
     const DROP_REPORT: &str = "
-        DROP TRIGGER cell_reports_no_update; DROP TRIGGER cell_reports_no_delete;
-        DROP TRIGGER cell_reports_no_reuse; DROP TABLE cell_reports;";
+        DROP TRIGGER IF EXISTS cell_reports_no_update; DROP TRIGGER IF EXISTS cell_reports_no_delete;
+        DROP TRIGGER IF EXISTS cell_reports_no_reuse; DROP TABLE IF EXISTS cell_reports;";
 
     // DFO-S1 (2.4.4 §3, test 12) a version 20 file (2.6's) opens at V_REPORT with its table and
     // triggers and its rows kept; the rows are only added
@@ -15978,17 +15978,18 @@ mod tests {
             .expect("back to 20");
         drop(c);
         let db = open_at(&p);
-        assert!(
-            db.item("i1").expect("item").is_some(),
-            "reason: a_row_lost"
-        );
+        assert!(db.item("i1").expect("item").is_some(), "reason: a_row_lost");
         let c = raw(&p);
         let v: i64 = c
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .expect("version");
         assert_eq!(v, FLOW_SCHEMA, "reason: not_upgraded");
         const { assert!(V_DRY < V_REPORT && V_REPORT <= FLOW_SCHEMA) };
-        assert_eq!(table_cols(&c, "cell_reports"), REPORT_COLS);
+        assert_eq!(
+            table_cols(&c, "cell_reports"),
+            REPORT_COLS,
+            "reason: no_reports_table"
+        );
         c.execute(
             "INSERT INTO cell_reports (id, step, item, cell, version, result, said, seat, at)
              VALUES ('cr1', 's1', 'i1', 'cc_a', 1, 'ok', 'done', 'seat_a', 't')",

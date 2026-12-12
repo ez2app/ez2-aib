@@ -429,7 +429,10 @@ fn now_of<'a>(cells: &[Cell], steps: &'a [StepRow], ended: bool) -> Now<'a> {
         .find(|c| c.key == last.to_cell)
         .map(|c| c.kind.as_str());
     // the person's turn: a 你審, or the 問你 before their own cell (2.4.4 §2)
-    if matches!(kind, Some("review_person" | aib_store::flow::custom::KIND_ASK)) {
+    if matches!(
+        kind,
+        Some("review_person" | aib_store::flow::custom::KIND_ASK)
+    ) {
         Now::Waiting(&last.to_cell)
     } else {
         Now::Working(&last.to_cell)

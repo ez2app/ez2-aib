@@ -379,9 +379,7 @@ fn insert_report(tx: &Transaction<'_>, r: &CellReportRow) -> rusqlite::Result<us
     tx.execute(
         "INSERT INTO cell_reports (id, step, item, cell, version, result, said, seat, done, at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            r.id, r.step, r.item, r.cell, r.version, r.result, r.said, r.seat, r.done, r.at
-        ],
+        params![r.id, r.step, r.item, r.cell, r.version, r.result, r.said, r.seat, r.done, r.at],
     )
 }
 
@@ -1011,8 +1009,7 @@ impl FlowDb {
                 );
                 return refused(tx, &key, keep, why);
             }
-            if r.row.done.is_some()
-                && latest_done_in(&tx, &r.row.item)?.map(|d| d.id) != r.row.done
+            if r.row.done.is_some() && latest_done_in(&tx, &r.row.item)?.map(|d| d.id) != r.row.done
             {
                 let why = said(
                     409,

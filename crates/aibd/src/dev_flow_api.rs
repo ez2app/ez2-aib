@@ -11599,14 +11599,27 @@ mod tests {
             code(&h.page(&b))
         };
         for (n, before) in [REVIEW_PLAN, CODE, REVIEW].iter().enumerate() {
-            let got = sent(&with_own(base.clone(), before, "own_1", &id), &format!("y{n}"));
-            assert_eq!(got.0, StatusCode::OK, "reason: place_refused {before} {got:?}");
+            let got = sent(
+                &with_own(base.clone(), before, "own_1", &id),
+                &format!("y{n}"),
+            );
+            assert_eq!(
+                got.0,
+                StatusCode::OK,
+                "reason: place_refused {before} {got:?}"
+            );
         }
         for (n, before) in ["plan", "hand_in", LOOKBACK].iter().enumerate() {
-            let got = sent(&with_own(base.clone(), before, "own_1", &id), &format!("n{n}"));
+            let got = sent(
+                &with_own(base.clone(), before, "own_1", &id),
+                &format!("n{n}"),
+            );
             assert_eq!(
                 got,
-                (StatusCode::BAD_REQUEST, "custom_place_not_joined".to_owned()),
+                (
+                    StatusCode::BAD_REQUEST,
+                    "custom_place_not_joined".to_owned()
+                ),
                 "reason: place_taken {before}"
             );
         }
@@ -11615,14 +11628,28 @@ mod tests {
         let got = sent(&with_own(bare.clone(), LOOKBACK, "own_1", &id), "b1");
         assert_eq!(got.0, StatusCode::OK, "reason: no_review_no_place {got:?}");
         let mut selfs = bare;
-        selfs.insert(place(&selfs, LOOKBACK), review_cell("review_s", REVIEW_SELF));
+        selfs.insert(
+            place(&selfs, LOOKBACK),
+            review_cell("review_s", REVIEW_SELF),
+        );
         for (n, before) in ["review_s", LOOKBACK].iter().enumerate() {
-            let got = sent(&with_own(selfs.clone(), before, "own_1", &id), &format!("s{n}"));
+            let got = sent(
+                &with_own(selfs.clone(), before, "own_1", &id),
+                &format!("s{n}"),
+            );
             assert_eq!(got.0, StatusCode::OK, "reason: self_check {before} {got:?}");
         }
         for (name, more, why) in [
-            ("reviewed", json!({ "review": true }), "custom_review_not_joined"),
-            ("anothers", json!({ "ai": { "brand": "codex" } }), "custom_ai_not_joined"),
+            (
+                "reviewed",
+                json!({ "review": true }),
+                "custom_review_not_joined",
+            ),
+            (
+                "anothers",
+                json!({ "ai": { "brand": "codex" } }),
+                "custom_ai_not_joined",
+            ),
         ] {
             let mut body = json!({ "name": name, "todo": "x" });
             for (k, v) in more.as_object().expect("more") {
@@ -11634,7 +11661,11 @@ mod tests {
             let v = crate::dev_flow_custom::create_answer(&h.db, &h.store, PAGE, &b, AT);
             let id = text(&ok(v)["cell"]["id"]);
             let got = sent(&with_own(base.clone(), CODE, "own_1", &id), name);
-            assert_eq!(got, (StatusCode::BAD_REQUEST, why.to_owned()), "reason: {name}");
+            assert_eq!(
+                got,
+                (StatusCode::BAD_REQUEST, why.to_owned()),
+                "reason: {name}"
+            );
         }
     }
 
@@ -11666,7 +11697,11 @@ mod tests {
         assert_eq!(code(&h.read_own(B, &item)).1, "not_the_step_seat");
         assert_eq!(code(&h.report(B, &item, "ok", "b1")).1, "not_the_step_seat");
         let done = h.seat(A, &file(&item, "done", DONE_TEXT, "early"));
-        assert_eq!(code(&done).1, "wrong_cell", "reason: handed_in_before_the_code");
+        assert_eq!(
+            code(&done).1,
+            "wrong_cell",
+            "reason: handed_in_before_the_code"
+        );
         let gone = h.report_at(A, &item, "st_gone", "ok", "g1");
         assert_eq!(code(&gone).1, "step_moved");
         assert_eq!(h.reports(&item), 0, "reason: refused_and_kept");
@@ -11685,7 +11720,11 @@ mod tests {
         h.hand_in(A, &item, "d1");
         assert_eq!(h.at(&item), BACK);
         let early = h.seat(B, &file(&item, "review", "fine", "v0"));
-        assert_eq!(code(&early).1, "wrong_cell", "reason: reviewed_in_an_own_cell");
+        assert_eq!(
+            code(&early).1,
+            "wrong_cell",
+            "reason: reviewed_in_an_own_cell"
+        );
         ok(h.report(A, &item, "ok", "r3"));
         assert_eq!(h.at(&item), "back_2", "reason: walked_by_kind");
         ok(h.report(A, &item, "ok", "r4"));
@@ -11752,10 +11791,16 @@ mod tests {
         h.hand_in(A, &item, "d1");
         assert_eq!(h.at(&item), ASK_BACK, "reason: guard_walked_past");
         let board = board_of(&h);
-        assert_eq!(board[0]["waiting"]["guard"], 1, "reason: guard_not_waited_for");
+        assert_eq!(
+            board[0]["waiting"]["guard"], 1,
+            "reason: guard_not_waited_for"
+        );
         assert_eq!(board[0]["tab"], "waiting");
         assert!(h.cell_notes().is_empty());
-        assert_eq!(code(&h.report(A, &item, "ok", "g1")).1, "guard_is_owner_only");
+        assert_eq!(
+            code(&h.report(A, &item, "ok", "g1")).1,
+            "guard_is_owner_only"
+        );
         let done = h.seat(A, &file(&item, "done", DONE_TEXT, "g2"));
         assert_eq!(code(&done).1, "guard_is_owner_only");
         ok(h.yes(&item, "y1"));
@@ -11771,7 +11816,11 @@ mod tests {
         assert_eq!(h.reports(&item), 0, "reason: refused_and_kept");
         h.repo.commit(HEAD_2);
         h.hand_in(A, &item, "d2");
-        assert_eq!(h.at(&item), ASK_BACK, "reason: not_asked_about_the_new_work");
+        assert_eq!(
+            h.at(&item),
+            ASK_BACK,
+            "reason: not_asked_about_the_new_work"
+        );
         ok(h.yes(&item, "y2"));
         ok(h.report(A, &item, "ok", "r3"));
         assert_eq!(h.at(&item), REVIEW);
@@ -11814,7 +11863,11 @@ mod tests {
         h.hand_in(A, &item, "d1");
         assert_eq!(h.at(&item), BACK);
         let yes = h.page(&accept(&item, VERDICT_OK, "o1"));
-        assert_eq!(code(&yes).1, "not_waiting_on_this", "reason: accepted_in_an_own_cell");
+        assert_eq!(
+            code(&yes).1,
+            "not_waiting_on_this",
+            "reason: accepted_in_an_own_cell"
+        );
         ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
         assert_eq!(h.at(&item), CODE, "reason: not_ok_did_not_send_it_back");
         assert!(h.told().is_some(), "reason: writer_not_told");
@@ -11888,16 +11941,27 @@ mod tests {
         ok(h.report(A, &t[0], "ok", "a1"));
         assert_eq!(h.at(&t[0]), CODE);
         ok(h.seat(C, &file(&t[1], "claim", "mine", "c2")));
-        assert_eq!(h.at(&t[1]), FRONT, "reason: a_front_cell_read_as_a_send_back");
+        assert_eq!(
+            h.at(&t[1]),
+            FRONT,
+            "reason: a_front_cell_read_as_a_send_back"
+        );
         assert_eq!(h.notes.to(PLAN_KEY_PREFIX), [B]);
         let held = h.seat(C, &file(&next[0], "claim", "mine", "c3"));
-        assert_eq!(code(&held).1, "previous_not_done", "reason: own_cell_not_in_hand");
+        assert_eq!(
+            code(&held).1,
+            "previous_not_done",
+            "reason: own_cell_not_in_hand"
+        );
         ok(h.report(C, &t[1], "ok", "a2"));
         h.hand_in(A, &t[0], "d1");
         h.hand_in(C, &t[1], "d2");
         ok(h.report(A, &t[0], "ok", "a3"));
-        assert_eq!(h.at(&t[0]), LOOKBACK);
-        assert!(h.calls(&minor).is_empty(), "reason: reviewed_before_the_other");
+        assert_eq!(h.at(&t[0]), LOOKBACK, "reason: did_not_wait_for_the_other");
+        assert!(
+            h.calls(&minor).is_empty(),
+            "reason: reviewed_before_the_other"
+        );
         for verdict in [VERDICT_OK, VERDICT_NOT_OK] {
             let r = h.page(&accept(&t[0], verdict, &format!("e-{verdict}")));
             assert_eq!(code(&r).1, "not_waiting_on_this", "reason: {verdict}");
@@ -11917,14 +11981,22 @@ mod tests {
         let item = h.item_on(&[B], &with_own(plain.clone(), CODE, "own_1", &id));
         h.plan_passed(A, &item, "1");
         assert_eq!(h.at(&item), "own_1");
-        ok(h.page(&rb_edit(2, &with_own(plain.clone(), REVIEW, "own_1", &id), "b3")));
+        ok(h.page(&rb_edit(
+            2,
+            &with_own(plain.clone(), REVIEW, "own_1", &id),
+            "b3",
+        )));
         ok(h.report(A, &item, "ok", "r1"));
         assert_eq!(h.at(&item), CODE, "reason: the_code_was_walked_past");
         h.hand_in(A, &item, "d1");
         assert_eq!(h.at(&item), "own_1");
         ok(h.page(&rb_edit(3, &with_own(plain, CODE, "own_1", &id), "b4")));
         ok(h.report(A, &item, "ok", "r2"));
-        assert_eq!(h.at(&item), REVIEW, "reason: handed_in_work_sent_to_the_code");
+        assert_eq!(
+            h.at(&item),
+            REVIEW,
+            "reason: handed_in_work_sent_to_the_code"
+        );
     }
 
     // DFO11 (§3; §6 items 8, 9) put aside: nothing kept; the cell changed to be reviewed after it
@@ -11947,7 +12019,10 @@ mod tests {
             let r = edit(1, true, dry, &format!("e-{dry}"));
             assert_eq!(
                 code(&r),
-                (StatusCode::BAD_REQUEST, "custom_review_not_joined".to_owned()),
+                (
+                    StatusCode::BAD_REQUEST,
+                    "custom_review_not_joined".to_owned()
+                ),
                 "reason: taken_while_in_a_rulebook dry_run={dry}"
             );
         }
@@ -12026,10 +12101,7 @@ mod tests {
         let two = decided(C, &t[1], "cr_2");
         assert!(matches!(keep(one, A, "k1"), Wrote::New(_)));
         assert!(
-            matches!(
-                keep(two, C, "k2"),
-                Wrote::Refused(FlowRefused::StepMoved)
-            ),
+            matches!(keep(two, C, "k2"), Wrote::Refused(FlowRefused::StepMoved)),
             "reason: written_on_what_changed"
         );
         assert_eq!(h.reports(&t[1]), 0, "reason: a_row_with_no_step");
@@ -12233,7 +12305,11 @@ mod tests {
                 assert_eq!(h.at(&item), BACK);
                 said("r3");
             }
-            assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on {guarded} {late}");
+            assert_eq!(
+                h.at(&item),
+                REVIEW,
+                "reason: never_goes_on {guarded} {late}"
+            );
         }
     }
 
@@ -12332,7 +12408,11 @@ mod tests {
         assert_eq!(h.at(&t[0]), ASK_BACK);
         ok(h.seat(A, &file(&next[0], "claim", "mine", "c2")));
         let yes = h.page(&accept(&t[0], VERDICT_OK, "o1"));
-        assert_eq!(code(&yes).1, "not_waiting_on_this", "reason: accepted_at_the_ask");
+        assert_eq!(
+            code(&yes).1,
+            "not_waiting_on_this",
+            "reason: accepted_at_the_ask"
+        );
         ok(h.page(&accept(&t[0], VERDICT_NOT_OK, "n1")));
         assert_eq!(h.at(&t[0]), CODE, "reason: not_ok_did_not_send_it_back");
     }
@@ -12358,7 +12438,11 @@ mod tests {
         let mut cells = cells;
         cells.insert(place(&cells, LOOKBACK), review);
         let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
-        assert_eq!(count["items"], json!([minor]), "reason: not_counted {count}");
+        assert_eq!(
+            count["items"],
+            json!([minor]),
+            "reason: not_counted {count}"
+        );
     }
 
     // DFO23 (§6 item 8; afb95 r4 L1) a report while a rollback runs, or with a control or

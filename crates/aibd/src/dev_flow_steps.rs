@@ -83,8 +83,9 @@ use aib_store::flow::custom::{
 };
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
-    ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra, TicketKind,
-    TicketRow, UnitGate, WaitRow, BUILTIN_GENERAL, MARK_ASKED, MARK_WAITING, RULEBOOK_GENERAL,
+    ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra,
+    TicketKind, TicketRow, UnitGate, WaitRow, BUILTIN_GENERAL, MARK_ASKED, MARK_WAITING,
+    RULEBOOK_GENERAL,
 };
 use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
@@ -2810,7 +2811,10 @@ pub fn cell_now(
 /// The 問你 right before the person's own cell the task is in, in the latest cells (18992 r4 N2):
 /// none when it has none there, or the cell itself is gone.
 fn own_guard(w: &Where) -> Option<&Cell> {
-    let at = w.cells.iter().position(|c| Some(&c.key) == w.key.as_ref())?;
+    let at = w
+        .cells
+        .iter()
+        .position(|c| Some(&c.key) == w.key.as_ref())?;
     let before = at.checked_sub(1)?;
     guarded_at(&w.cells, before)?;
     w.cells.get(before)

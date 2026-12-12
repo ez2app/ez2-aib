@@ -1017,7 +1017,10 @@ mod tests {
         assert!(note_shape_ok("dfi_1", "build", Some("dft_1")));
         assert!(note_shape_ok("dfi_1", "review.2", None));
         let most = "c".repeat(crate::dev_flow_rulebook::KEY_MAX);
-        assert!(note_shape_ok("dfi_1", &most, None), "reason: a_cells_key_refused");
+        assert!(
+            note_shape_ok("dfi_1", &most, None),
+            "reason: a_cells_key_refused"
+        );
         let long = format!("{most}c");
         let cases: [(&str, &str, Option<&str>); 9] = [
             ("dfx_1", "build", None),

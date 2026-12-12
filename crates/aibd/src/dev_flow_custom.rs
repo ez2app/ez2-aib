@@ -1767,9 +1767,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
         let steps = crate::dev_flow_steps::steps();
         match body.get("type").and_then(Value::as_str) {
             Some(CELL_READ) => read_answer(&db, steps.as_deref(), &seat, &body),
-            Some(CELL_REPORT) => {
-                report_answer(&db, &store, steps.as_deref(), &seat, &body, &now.0)
-            }
+            Some(CELL_REPORT) => report_answer(&db, &store, steps.as_deref(), &seat, &body, &now.0),
             Some(_) | None => propose_answer(&db, &store, &seat, &body, (&now.0, now.1)),
         }
     })
@@ -1924,8 +1922,8 @@ mod tests {
     use super::*;
     use aib_store::flow::{
         builtin_cells, cells_json, CellsFrom, Filer, NewItem, NewProject, NewRole, NewTicket,
-        NewVersion, ReqKey, Request, Role, StepRow, StepWrite, TicketKind, Wrote, BUILTIN_FAST, BUILTIN_GENERAL, RULEBOOK_FAST,
-        RULEBOOK_GENERAL,
+        NewVersion, ReqKey, Request, Role, StepRow, StepWrite, TicketKind, Wrote, BUILTIN_FAST,
+        BUILTIN_GENERAL, RULEBOOK_FAST, RULEBOOK_GENERAL,
     };
 
     const AT: &str = "2026-12-12T09:00:00.000Z";

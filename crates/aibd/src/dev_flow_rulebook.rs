@@ -2017,20 +2017,17 @@ mod tests {
         );
         steps.push(("custom", "code", false));
         let mine = mark_back(of("t", &steps));
-        assert!(
-            mine[3].back && !handed(&mine),
-            "reason: send_back_not_read"
-        );
+        assert!(mine[3].back && !handed(&mine), "reason: send_back_not_read");
         assert!(!walked_cell(&mine, "custom_key", false));
         // a done filed again inside the cell did not walk it
-        let again = mark_back(of("t", &[("code", "custom", true), ("custom", "ask", true)]));
+        let again = mark_back(of(
+            "t",
+            &[("code", "custom", true), ("custom", "ask", true)],
+        ));
         assert!(!walked_cell(&again, "custom_key", true));
         // another task's hand-in is not this one's
         let mut both = of("u", &[("code", "custom", true)]);
         both.extend(of("t", &front));
-        assert!(
-            !mark_back(both)[2].back,
-            "reason: anothers_hand_in_counted"
-        );
+        assert!(!mark_back(both)[2].back, "reason: anothers_hand_in_counted");
     }
 }
