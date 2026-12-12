@@ -52,6 +52,11 @@ pub struct Summary {
 }
 
 impl Summary {
+    /// Every knife of the file, whatever became of it, and each control with no verdict.
+    pub fn total(&self) -> usize {
+        self.bit + self.survived + self.not_fallen + self.not_run
+    }
+
     /// Exit code aligned with `outcome::exit_code`:
     /// 0 = all BIT and noop ran; 4 = all BIT and noop skipped; 1 = any red / not-run / empty.
     pub fn exit_code(&self, noop_ran: bool, total: usize) -> i32 {
@@ -354,7 +359,7 @@ pub fn restore(repo: &Path) -> Result<Vec<String>, String> {
 const STOPPED: &str = "asked to stop; no file is left changed";
 
 /// Asked to stop: an error, so nothing more is started and the exit is not 0.
-fn go_on() -> Result<(), String> {
+pub fn go_on() -> Result<(), String> {
     let stop = aib_sys::stop::asked();
     if stop {
         return Err(STOPPED.into());

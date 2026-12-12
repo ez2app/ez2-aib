@@ -129,6 +129,41 @@ mod unix {
         assert!(!note(t.path()).exists(), "note_left");
     }
 
+    /// DESIGN-knife-count r3: the count is there once the run has ended, and never of one that was
+    /// stopped.
+    #[test]
+    fn a_count_is_left_only_by_a_run_that_ended() {
+        let bites =
+            "sh -c 'grep -q one f.txt && exit 0; ls out/* > seen; echo \"test t ... FAILED\"; exit 1'";
+        for (command, stops, code) in [(bites, false, 0), (WAITS, true, 2)] {
+            let (t, out) = (tree(command), tempfile::tempdir().expect("out"));
+            let at = out.path().join("count");
+            std::os::unix::fs::symlink(out.path(), t.path().join("out")).expect("link");
+            let mut c = Command::new(env!("CARGO_BIN_EXE_aib-knife"))
+                .current_dir(t.path())
+                .args(["--in-place", "--count-file"])
+                .arg(&at)
+                .arg("k.sh")
+                .stdout(Stdio::null())
+                .spawn()
+                .expect("aib-knife");
+            if stops {
+                until("the knife is in", || t.path().join("pid").exists());
+                assert!(kill("-TERM", &c.id().to_string()), "not_sent");
+            }
+            assert_eq!(c.wait().expect("wait").code(), Some(code), "exit");
+            assert_eq!(text(t.path(), "f.txt"), OWN, "knife_left_in");
+            assert_eq!(text(t.path(), "seen"), "", "reason: before_the_end");
+            let want = if stops {
+                ""
+            } else {
+                "aib-knife count 1\tk.sh\t1\t1\t0\there\n"
+            };
+            assert_eq!(text(out.path(), "count"), want, "reason: stopped={stops}");
+            assert_eq!(at.exists(), !stops, "reason: file stopped={stops}");
+        }
+    }
+
     /// aeb5c 12-12 L4: a command runs under 022 whatever `aib-knife` was started under.
     #[test]
     fn a_knifes_command_runs_under_umask_022() {
