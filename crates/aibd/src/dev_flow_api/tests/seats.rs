@@ -350,6 +350,7 @@ fn what_was_waited_is_not_worked() {
 #[ignore = "measured by hand: cargo test --release"]
 fn the_seats_of_200_tasks_are_timed() {
     let h = here();
+    let first = h.project();
     let other = second_project(&h);
     let names: Vec<String> = (0..6).map(|n| format!("seat_more{n}")).collect();
     for s in &names {
@@ -357,7 +358,7 @@ fn the_seats_of_200_tasks_are_timed() {
     }
     let mut all = vec![A, B, C, D];
     all.extend(names.iter().map(String::as_str));
-    for (n, p) in ["dfp_1", other.as_str()].into_iter().enumerate() {
+    for (n, p) in [&first, &other].into_iter().enumerate() {
         for t in 0..100 {
             let k = format!("{n}-{t}");
             let item = id_of(h.page(&add(p, &format!("T{k}"), &format!("i{k}"))));
@@ -368,14 +369,14 @@ fn the_seats_of_200_tasks_are_timed() {
         }
     }
     let begun = std::time::Instant::now();
-    let v = ok(read(&h, Some(h.steps.desk().as_ref()), "dfp_1"));
+    let v = ok(read(&h, Some(h.steps.desk().as_ref()), &first));
     let ms = begun.elapsed().as_millis();
     println!(
         "seats of 200 tasks: {ms} ms, {} rows",
         v["seats"].as_array().map_or(0, Vec::len)
     );
     let begun = std::time::Instant::now();
-    ok(waiting_answer(true, Ok(h.db.clone()), &h.store, "dfp_1"));
+    ok(waiting_answer(true, Ok(h.db.clone()), &h.store, &first));
     let waits = begun.elapsed().as_millis();
     println!("waiting of 200 tasks: {waits} ms");
     assert!(ms < 50, "reason: slow {ms} ms");
