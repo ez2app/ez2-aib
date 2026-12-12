@@ -70,9 +70,24 @@ mod unix {
     /// listen, so the whole tree has to be ended.
     const WAITS: &str = r#"echo "test a ... ok"; trap "exit 0" TERM; (trap "" TERM; exec sleep 90) & echo $! > child; mv child pid; wait"#;
 
+    /// What this test was started by ignores SIGINT (a shell's `&`), and so may all it starts:
+    /// such a stop proves nothing here (18992 79358520d N3).
+    fn int_is_ignored() -> bool {
+        Command::new("sh")
+            .args(["-c", "kill -INT $$; exit 7"])
+            .status()
+            .expect("sh")
+            .code()
+            == Some(7)
+    }
+
     #[test]
     fn a_stop_puts_the_file_back_and_says_no_verdict() {
         for signal in ["-INT", "-TERM"] {
+            if signal == "-INT" && int_is_ignored() {
+                eprintln!("SKIP -INT: ignored by what started this test (a shell's &)");
+                continue;
+            }
             let t = tree();
             let second = ["sh", "-c", "echo > second; echo 'test b ... ok'"];
             let mut c = control(t.path(), &["sh", "-c", WAITS], &second)

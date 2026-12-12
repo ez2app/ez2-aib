@@ -19,7 +19,10 @@
 //! The files are changed once, every command runs, then they are put back and read back. What was
 //! changed is noted first ([`Journal`]): a run that was killed is put back by the next one. Asked to
 //! stop ([`aib_knife::stop`]), it ends the command's whole tree, puts the files back and says no
-//! verdict (afb95, 18992 12-12).
+//! verdict (afb95, 18992 12-12). Run by `aib-knife`, both have 5 s from one stop: a command that does
+//! not listen to `SIGTERM` can run that out, and `aib-knife` ends this program first. The files are
+//! then put back by `aib-knife` from the note, but what did not listen may be left running;
+//! `cargo test` listens (18992 79358520d N2).
 //!
 //! Exit: 0 every line GREEN; 1 one is RED; 2 no verdict (a bad call, a mark not there once, a
 //! command that did not start, was killed, ran out of time or could not run its tests here, a file
@@ -432,11 +435,7 @@ fn control(c: &Call, before: &mut Vec<String>) -> Result<Said, String> {
     }
 }
 
-fn change_and_run(
-    c: &Call,
-    root: &Path,
-    files: &[Change],
-) -> Result<Vec<(i32, String)>, String> {
+fn change_and_run(c: &Call, root: &Path, files: &[Change]) -> Result<Vec<(i32, String)>, String> {
     for f in files {
         std::fs::write(&f.path, &f.new).map_err(|e| format!("{}: {e}", f.rel))?;
     }
@@ -569,7 +568,11 @@ mod tests {
         s.lines.iter().map(String::as_str).collect()
     }
 
-    const TWO_OK: &[&str] = &["test m::a ... ok", "test m::b ... ok", "test n::c ... FAILED"];
+    const TWO_OK: &[&str] = &[
+        "test m::a ... ok",
+        "test m::b ... ok",
+        "test n::c ... FAILED",
+    ];
 
     // 1A 1C 1D 1E: one line a --run, the word given after `control` as it is, the file put back
     #[test]
@@ -637,17 +640,18 @@ mod tests {
         let t = Tree::new("named");
         let out = t.says(
             "o1",
-            &["test m::a ... ok", "test m::bc ... ok", "test m::b ... FAILED"],
+            &[
+                "test m::a ... ok",
+                "test m::bc ... ok",
+                "test m::b ... FAILED",
+            ],
             0,
         );
         let both = w(&["--named", "m::a", "--named", "m::b", "--"]);
         let s = t.run(&[&mark(), &both, &out]).unwrap();
         assert_eq!(
             lines(&s),
-            [
-                "KNIFE X0 control: RED rc=0 ran_ok=1",
-                "  not passed: m::b",
-            ]
+            ["KNIFE X0 control: RED rc=0 ran_ok=1", "  not passed: m::b",]
         );
         assert!(s.red);
         let two = w(&["--named", "m::a", "--named", "m::bc", "--"]);
@@ -667,7 +671,10 @@ mod tests {
             "put in ok\n",
         ]);
         let s = t.run(&[&put, &w(&["--run", "put in=1", "--"]), &t.prints(A, 0)]);
-        assert_eq!(lines(&s.unwrap()), ["KNIFE X0 control: GREEN rc=0 ran_ok=1"]);
+        assert_eq!(
+            lines(&s.unwrap()),
+            ["KNIFE X0 control: GREEN rc=0 ran_ok=1"]
+        );
         assert!(t.as_it_was());
     }
 
