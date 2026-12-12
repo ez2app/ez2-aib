@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const SEATS: [&str; 4] = [A, B, C, D];
 
 /// An inbox with no letter in it.
-struct Empty;
+pub(super) struct Empty;
 
 impl Inbox for Empty {
     fn open(&self, _: &str) -> Result<Vec<Letter>, String> {

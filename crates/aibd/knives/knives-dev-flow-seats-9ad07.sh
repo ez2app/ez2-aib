@@ -17,8 +17,7 @@ kf() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" 
 
 # SEK1 a span that runs is said to be work, whatever it is
 ks '    Ok(progress(&steps, &spans, |id| marks().waits_call(id)).state)' \
-   '    let state = progress(&steps, &spans, |id| marks().waits_call(id)).state;
-    Ok(if state == TaskState::WaitingCallback { TaskState::Working } else { state })' \
+   '    Ok(progress(&steps, &spans, |id| marks().waits_call(id)).state).map(|s| if s == TaskState::WaitingCallback { TaskState::Working } else { s })' \
    a_seat_cut_off_waits_to_be_called_back
 # SEK2 the work of another project is taken for one here
 ks '            Some(_) => here.is_none(),' \
@@ -33,25 +32,20 @@ ks '            if left {' \
    '            if left && false {' \
    a_seat_taken_off_at_work_is_still_listed
 # SEK5 one put away is not said to be
-ks '        if gone {
-            v.insert(' \
-   '        if gone && false {
-            v.insert(' \
+ks '        if gone {' \
+   '        if gone && false {' \
    a_seat_put_away_is_said_to_be_gone
 # SEK6 what is waited for in another project is said here
 kd '        Ok(Some((all, here)))' \
-   '        let here = if here == Waits::Nothing { all.waits } else { here };
-        Ok(Some((all, here)))' \
+   '        Ok(Some((all.clone(), here.max(all.waits))))' \
    what_is_waited_for_elsewhere_is_not_said_here
 # SEK7 a seat not read is called to nothing
-kd '            None => return Err(StoreError::Invalid("a seat'"'"'s mode was not read")),' \
+kd '            None => return Err(StoreError::Invalid("the mode of a seat was not read")),' \
    '            None => return Ok(None),' \
    what_is_not_read_is_an_error
-# SEK8 the ones taken off are listed as named
-kf 'WHERE i.project = ?1 AND r.item = i.id AND r.active = 1
-               AND r.rowid' \
-   'WHERE i.project != ?1 AND r.item = i.id AND r.active = 1
-               AND r.rowid' \
+# SEK8 the seats of other projects are listed, not this one's
+kf 'WHERE i.project = ?1 AND r.item = i.id AND r.active = 1' \
+   'WHERE i.project != ?1 AND r.item = i.id AND r.active = 1' \
    every_ai_of_a_project_is_said_where_it_is
 # SEK9 the reviews that wait for it are not counted
 ks '        if !reviews.is_empty() {' \

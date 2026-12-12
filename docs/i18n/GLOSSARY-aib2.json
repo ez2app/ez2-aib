@@ -3298,6 +3298,17 @@
       "scope_note": "同一張完成單按過「不對」之後不能再按「對」,等寫的 AI 交新的完成單(18992 31t r1 N3)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js a_sent_back_first 同字"
     },
     {
+      "key": "ui.devflow.page.a_deferred",
+      "zh-TW": "這一項(或它上面的小項)現在是先不做,「不對」沒有記下;先加回來再按",
+      "en": "This item, or the one above it, is set to not now, so it was not sent back; bring it back first",
+      "ja": "この項目か上の項目が後回しになっているため、差し戻しは記録されませんでした。先に戻してください",
+      "ko": "이 항목이나 위 항목을 나중에 하기로 해서 되돌려 보내지 않았습니다. 먼저 되돌려 주세요",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "驗收按「不對」時這一項(或上一層)是先不做:不記下,要先加回來(001c4 12-13 長走種子 13;aeb5c c8462063d L1)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js a_deferred 同字"
+    },
+    {
       "key": "ui.devflow.page.rbl_pick",
       "zh-TW": "點一列看它的流程",
       "en": "Click a row to see its flow",

@@ -220,7 +220,7 @@ fn tasks_under<'a>(layers: &Layers<'a>, root: &str) -> Vec<&'a ItemRow> {
 }
 
 /// A task is done when it is in the fifth cell and an `ok` sheet was taken there since its
-/// last step.
+/// last step; not while the person's 不對 stands on its latest done (afb95 on c8462063d L1).
 pub(crate) fn task_done(db: &FlowDb, task: &str) -> aib_store::Result<bool> {
     let Some(last) = db.last_step(task)? else {
         return Ok(false);
@@ -228,10 +228,11 @@ pub(crate) fn task_done(db: &FlowDb, task: &str) -> aib_store::Result<bool> {
     if last.to_cell != LOOKBACK {
         return Ok(false);
     }
-    Ok(db
-        .lookbacks_of(task)?
+    let all = db.lookbacks_of(task)?;
+    let walked = all
         .iter()
-        .any(|l| l.status == LOOKBACK_OK && l.at >= last.at))
+        .any(|l| l.status == LOOKBACK_OK && l.at >= last.at);
+    Ok(walked && !db.sent_back_now(task)?)
 }
 
 /// When `seat` last looked back on this project's tasks; else when it first claimed a task

@@ -137,7 +137,9 @@ kp "if (q && q.stale === true) list.appendChild(oldProposal(q));" ";"
 # FLY27 the small item still empty is not said on the page
 kp "if (Array.isArray(r.empty) && r.empty.length) li" "if (false) li"
 # FLY28 one put aside has no words of its own
-kp "item_deferred: 'q_deferred', " ""
+kp "item_done: 'q_item_done', item_deferred: 'q_deferred', " "item_done: 'q_item_done', "
+# FLY28a (3.3.6, 001c4's long walk) nor when it is 不對 that is refused
+kp "item_deferred: 'a_deferred', " ""
 # FLY29 the list of progress has what is put aside above it
 kp "if (c.task === true && !c.put_aside) out.push(c);" "if (c.task === true && !c.skip_at) out.push(c);"
 # FLY31 a small item skipped is told to be brought back, which nothing does

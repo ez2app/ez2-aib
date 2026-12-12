@@ -692,6 +692,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ax.calls = []; ax.answer = 'approved'; ax.replies = [{ ok: false, status: 409, code: 'done_sent_back', body: { code: 'done_sent_back' } }];
       await ax.accOk(it);
       ok(ax.ACC.note === W.a_sent_back_first, 'reason: devflow_done_sent_back_not_said ' + ax.ACC.note);
+      // 這一項或上一層是先不做:「不對」沒有記下,說要先加回來(不是「這個小項」,aeb5c c8462063d L1)
+      ax.accFail({ ok: false, status: 409, code: 'item_deferred', body: { code: 'item_deferred' } });
+      ok(ax.ACC.note === W.a_deferred, 'reason: devflow_put_aside_not_said ' + ax.ACC.note);
     })());
   }
   // FLOW 3.3.1 / 3.3.5 / 3.3.6(做法-9ad07 r3 §1、§2、§6、§7):左邊的樹讀 projects/{id}/tree,分頁的數 = 那一頁的列;收起來是 40px 小樹,

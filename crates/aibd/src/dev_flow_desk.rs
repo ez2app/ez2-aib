@@ -625,7 +625,7 @@ impl Desk {
         match self.call.may(seat) {
             Some(true) => {}
             Some(false) => return Ok(None),
-            None => return Err(StoreError::Invalid("a seat's mode was not read")),
+            None => return Err(StoreError::Invalid("the mode of a seat was not read")),
         }
         let on = self.db.calls_on(seat)?;
         let on: Vec<CallKey> = on.into_iter().map(|c| c.key).collect();

@@ -1,9 +1,10 @@
 //! FLOW 3.3.8 (做法 r1, r1a-r1c): 先不做 is one act wherever it is pressed: the time, how it is
 //! read again, and the old pages' act (`dev_flow_split`'s own tests have what it writes).
 
-use super::called::put;
+use super::called::{put, Empty};
 use super::*;
 use crate::dev_flow_card::card_answer;
+use crate::dev_flow_lookback::task_done;
 use crate::dev_flow_split::{ITEM_DEFER, ITEM_UNDEFER};
 
 /// The card of `item` now.
@@ -197,4 +198,103 @@ fn a_task_put_aside_takes_no_send_back() {
     ok(h.page(&no));
     assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_back");
     assert_eq!(h.now(A)["do"], DO_DONE, "reason: its_writer_not_called");
+}
+
+/// `item` handed in by A, passed by two, looked back on: nothing left to do of it.
+fn walked(h: &Here) -> String {
+    let item = h.item(&[A], &[B, D]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&item, "review", "fine", k)));
+    }
+    ok(h.look_back(A, &item, "l1"));
+    assert!(task_done(&h.db, &item).expect("read"), "precondition: done");
+    item
+}
+
+/// The person's 不對 on `item`, its step not made: what a stop between the two writes leaves.
+fn said_only(h: &Here, item: &str) {
+    let done = h.db.latest_done(item).expect("read").expect("a done").id;
+    let t = NewTicket {
+        id: "dft_said".to_owned(),
+        item: item.to_owned(),
+        kind: TicketKind::Verdict,
+        body: json!({ "verdict": VERDICT_NOT_OK, "done_ticket": done }).to_string(),
+        at: AT.to_owned(),
+    };
+    let back = NewSendBack {
+        lines: vec![1],
+        saw: "two pears".to_owned(),
+        writer: Some(A.to_owned()),
+        writer_name: None,
+        told: true,
+    };
+    let key = key_of(PAGE, "n1".to_owned(), "n1".to_owned(), AT);
+    let w = h.db.send_back(t, done, back, key, kept, |_| "{}".to_owned());
+    assert!(matches!(w.expect("write"), Wrote::New(_)));
+    assert_eq!(h.cell(item).as_deref(), Some(LOOKBACK), "precondition");
+}
+
+// DSK22 (afb95 on c8462063d L1) a 不對 written and no step made: not done work, and the next start,
+// or 加回來, sends it back and calls its writer
+#[test]
+fn a_send_back_with_no_step_is_made_good() {
+    for by_start in [true, false] {
+        let h = here();
+        let msgs = crate::messages::scratch_db();
+        h.steps.set_inbox(Arc::new(Empty));
+        let item = walked(&h);
+        said_only(&h, &item);
+        let done = task_done(&h.db, &item).expect("read");
+        assert!(!done, "reason: sent_back_is_done");
+        if by_start {
+            h.steps.made_again();
+        } else {
+            put(&h, &msgs, ITEM_DEFER, &item, "x1");
+            h.steps.made_again();
+            let at = h.cell(&item);
+            assert_eq!(at.as_deref(), Some(LOOKBACK), "reason: moved_put_aside");
+            put(&h, &msgs, ITEM_UNDEFER, &item, "x2");
+        }
+        let at = h.cell(&item);
+        assert_eq!(at.as_deref(), Some(CODE), "reason: left_there {by_start}");
+        assert_eq!(h.now(A)["do"], DO_DONE, "reason: its_writer_not_called");
+    }
+}
+
+// DSK23 (18992 on c8462063d) 不對 said while the hand-in waited for room: it is not sent on to the
+// reviewers when there is room, who could never light it
+#[test]
+fn what_was_sent_back_while_held_is_not_sent_on() {
+    let h = here();
+    h.steps.set_inbox(Arc::new(Empty));
+    let item = walked(&h);
+    said_only(&h, &item);
+    h.steps.made_again();
+    let held = crate::dev_flow_resource::Step {
+        item: item.clone(),
+        who: format!("seat:{A}"),
+        from: CODE.to_owned(),
+        to: REVIEW.to_owned(),
+    };
+    let moved = h.steps.move_held(&held).expect("held");
+    assert!(!moved, "reason: sent_on");
+    assert_eq!(h.cell(&item).as_deref(), Some(CODE));
+    assert_eq!(h.now(A)["do"], DO_DONE, "reason: its_writer_not_called");
+}
+
+// DSK24 (afb95 on de4274c6a's long walk N1) who handed the work in, named to review it once another
+// writes it: not among those waited for
+#[test]
+fn who_handed_it_in_is_not_waited_for_to_review_it() {
+    let h = here();
+    let item = h.item(&[A], &[B, D]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    ok(h.page(&cancel(&item, "write", A, "x1")));
+    ok(h.page(&assign(&item, "write", C, "x2")));
+    ok(h.page(&assign(&item, "review", A, "x3")));
+    let v = crate::dev_flow_steps::review_view(&h.db, &item).expect("review");
+    assert_eq!(v["waiting"], json!([B, D]), "reason: waits_for_its_author");
 }

@@ -263,11 +263,29 @@ ka '    for it in layers.tasks() {' \
 # DSKK16 (DSK21, the long walk's seed 13) a 不對 is taken on a task put aside
 kz() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
-kz '            if aside_in(&tx, &item.id)? {
-                return refused(tx, &key, keep, FlowRefused::ItemDeferred);' \
-   '            if aside_in(&tx, &item.id)? && false {
-                return refused(tx, &key, keep, FlowRefused::ItemDeferred);' \
+kz '            let put_aside = aside_in(&tx, &item.id)?;' \
+   '            let put_aside = aside_in(&tx, &item.id)? && false;' \
    a_task_put_aside_takes_no_send_back
+kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
+# DSKK17 (DSK22, afb95 on c8462063d L1) a 不對 whose step was not made stays so for good
+kt '        self.sent_back_owed(project);' \
+   '        if false { self.sent_back_owed(project); }' \
+   a_send_back_with_no_step_is_made_good
+# DSKK18 (DSK23, 18992 on c8462063d) what was held is sent on to the reviewers after a 不對
+kt '        if held_done && rd(self.db.sent_back_now(&item.id))? {' \
+   '        if held_done && rd(self.db.sent_back_now(&item.id))? && false {' \
+   what_was_sent_back_while_held_is_not_sent_on
+# DSKK20 (DSK24) who handed it in is waited for to review it
+kt '        .filter(|r| **r != writer && **r != done.who)' \
+   '        .filter(|r| **r != writer || **r == done.who)' \
+   who_handed_it_in_is_not_waited_for_to_review_it
+kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
+# DSKK19 (DSK22) the work sent back is counted as done
+kl '    Ok(walked && !db.sent_back_now(task)?)' \
+   '    Ok(walked)' \
+   a_send_back_with_no_step_is_made_good
 dsp0() {
   local f=crates/aibd/src/dev_flow_split.rs old='/// The longest name or part, in characters.'
   local orig n out rc ran bad=0

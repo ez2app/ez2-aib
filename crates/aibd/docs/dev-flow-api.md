@@ -186,6 +186,25 @@ The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"pr
 
 `proposals` are the tasks proposed in the project, scheduled or not (`act dev_flow_task_propose`), each as that act answers it; `stale` true on one not accepted whose small item is not in the tree now (broken down again since): it waits for nobody and is neither changed nor accepted (409 `not_current`); one proposed again since under the same name is not listed (still owed: no way to put away one nobody proposes again). Nothing is kept for this read: it is worked out at each read.
 
+### `GET /api/v1/dev-flow/projects/{id}/seats`
+
+How far every AI of one project is (3.3.7 做法 r3 甲; `crates/aibd/src/dev_flow_seats.rs`): `{"project", "working", "seats": [row, ...]}`, 404 `not_found`, or 503 `dev_flow_unavailable` (no step machine: who is to do what is not judged). The page and the start-up token only. `working` is the one `…/waiting` says. The rows: the seats named to write or to review an item of the project now, in the order named, then the ones taken off whose work still runs. Nothing is kept for this read, and nothing a seat says of itself is in it. A key with nothing to say is left out, never 0:
+
+| key | what |
+|---|---|
+| `seat`, `brand` | as `ai` of the tree |
+| `roles` | `write`, `review`: what it is named for in this project |
+| `removed` | true: named for nothing here any more, its work still runs |
+| `gone` | true: the seat is put away or not there; name another |
+| `state`, `since` | what it is doing on `item`, since when: `working`, `waiting`, `waiting_back`, `waiting_callback` (cut off: the person calls it back), `interrupted`, `wait_resource`, `unknown` (a later AIB's) |
+| `do` | what it is to do on `item`, the one judgement the seats are called by: `claim`, `done`, `report`, `lookback`, or `review` (its own work looked at again) |
+| `item`, `item_name`, `cell`, `task_ms`, `est_min` | the task of `state` or `do`; its cell as the card's `at`; how long its ended spans are in all, and its estimate in minutes |
+| `reviews` | `{"n", "items"}`: the tasks here that wait for its review |
+| `waits`, `why` | with nothing to do and not at work: `needs`, `review`, `space` or `person`, and what the person is to do (a kind of `…/waiting`, or a later AIB's) |
+| `elsewhere` | true: it is at work in another project, or not at work and next called there. Nothing else of that project is said, and none of the five rows above this one |
+
+A seat at work here is here, whatever it is called to next. What a seat waits for in another project is not said. Whether a seat may be called, the folders or the project not read: 503 `dev_flow_unavailable`, never a row with nothing in it.
+
 ### `GET /api/v1/dev-flow/projects/{id}/waiting`
 
 What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2; `crates/aibd/src/dev_flow_waiting.rs`): `{"project", "station_now", "walked", "at", "working", "waiting": [{"kind", "station", "item", "id", "since"}, ...], "n": {station: number}, "total"}`, or 404 `not_found`. `at` is the station the page stops at when the project is opened: `station_now` once a step moved, before it `talk` (nothing yet), `draft` (the last one not confirmed), `split` (confirmed and nothing to do yet, or items made by hand with no draft) or `team`. `walked`: the stations before `dev` the project has been through, the board's (below). `working`: how many AIs work on it now. `call_back`: how many of its AIs were cut off and wait to be called back (opened again from the workspace; not among `waiting`). `station` is where the page has the button (`draft`, `team`, `dev`, `rules`); `item` the item it is about (null: the project's); `id` the row it is answered by (a wait's, a proposal's, a draft's, a summary's; null: the act takes the item). When a kind cannot be read: `{"project", "station_now", "walked", "at", "working", "unreadable": kind}` and no list, never 0. The page and the start-up token only. No folder and no git is read. Not listed: a breakdown (nothing waits for a press on it), a cleanup list (asked for and answered in one go). The page reads the board again on every `dev_flow.*` event and `seat.merged_back`, and when a project is left; naming a seat and moving the folder have no event of their own and are the page's own acts.
@@ -209,25 +228,6 @@ What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2
 | `space` | look again: a task waited a day for the disk, in the cell it is still in |
 | `custom_proposal` | take or turn down a cell a seat proposed; in one project alone, of the trees as they are now: that of the seat's item still running that moved last (none moved: the one it was named on last, to write or to review); with none running of one accepted, then of one put aside; a cell of a seat named in no project now is in no list: it is in the project's rules |
 | `draft`, `summary` | confirm the last draft (one made before the first step was taken is gone with it); begin with the last summary (no step taken) |
-
-### `GET /api/v1/dev-flow/projects/{id}/seats`
-
-How far every AI of one project is (3.3.7 做法 r3 甲; `crates/aibd/src/dev_flow_seats.rs`): `{"project", "working", "seats": [row, ...]}`, 404 `not_found`, or 503 `dev_flow_unavailable` (no step machine: who is to do what is not judged). The page and the start-up token only. `working` is the one `…/waiting` says. The rows: the seats named to write or to review an item of the project now, in the order named, then the ones taken off whose work still runs. Nothing is kept for this read, and nothing a seat says of itself is in it. A key with nothing to say is left out, never 0:
-
-| key | what |
-|---|---|
-| `seat`, `brand` | as `ai` of the tree |
-| `roles` | `write`, `review`: what it is named for in this project |
-| `removed` | true: named for nothing here any more, its work still runs |
-| `gone` | true: the seat is put away or not there; name another |
-| `state`, `since` | what it is doing on `item`, since when: `working`, `waiting`, `waiting_back`, `waiting_callback` (cut off: the person calls it back), `interrupted`, `wait_resource`, `unknown` (a later AIB's) |
-| `do` | what it is to do on `item`, the one judgement the seats are called by: `claim`, `done`, `report`, `lookback`, or `review` (its own work looked at again) |
-| `item`, `item_name`, `cell`, `task_ms`, `est_min` | the task of `state` or `do`; its cell as the card's `at`; how long its ended spans are in all, and its estimate in minutes |
-| `reviews` | `{"n", "items"}`: the tasks here that wait for its review |
-| `waits`, `why` | with nothing to do and not at work: `needs`, `review`, `space` or `person`, and what the person is to do (a kind of `…/waiting`, or a later AIB's) |
-| `elsewhere` | true: it is at work in another project, or not at work and next called there. Nothing else of that project is said, and none of the five rows above this one |
-
-A seat at work here is here, whatever it is called to next. What a seat waits for in another project is not said. Whether a seat may be called, the folders or the project not read: 503 `dev_flow_unavailable`, never a row with nothing in it.
 
 ### `GET /api/v1/dev-flow/board`
 
@@ -428,7 +428,7 @@ Fields: `field dev_flow_accept.type`, `field dev_flow_accept.item`, `field dev_f
 - The verdict is on the item's latest done ticket, which aibd finds itself; 409 `no_done_ticket` when there is none.
 - `not_ok` (不對, 甲段其餘 §E): no window. `lines` names the lines of 怎麼試 that failed, 1-100 numbers, each 1 or more and once (400 `lines`); `saw` what the person saw, 1-2000 characters, lines allowed, no other control or direction character (400 `saw`); either missing is 400. A number not in force on the item is 409 `test_line_missing` with `line`, nothing written. `lines` or `saw` with `ok` is 400 `invalid_request`.
   - 200 `{"ticket": verdict, "sent_back": sent_back}` (see `GET /api/v1/dev-flow/items/{id}`): the verdict and its row are written in one transaction, then `dev_flow.ticket.filed` (`kind` `verdict`) and `dev_flow.item.sent_back`.
-  - The task goes back to `code` (寫程式): the step machine moves it from the review step it waits in (`review_other` or `lookback`), with its own `dev_flow.step.moved`, worked by the writer. The step's words name the lines that failed by number with their text and the verdict's id, never what the person saw. On a task put aside (先不做) the 不對 is 409 `item_deferred` and nothing is written: bring it back first. A task in no review step (its done held for disk space, say) is not moved; the 不對 stands. No step machine running: only logged. The writer is the seat named to write most lately.
+  - The task goes back to `code` (寫程式): the step machine moves it from the review step it waits in (`review_other` or `lookback`), with its own `dev_flow.step.moved`, worked by the writer. The step's words name the lines that failed by number with their text and the verdict's id, never what the person saw. On a task put aside (先不做) the 不對 is 409 `item_deferred` and nothing is written: bring it back first. A task in no review step (its done held for disk space, say) is not moved; the 不對 stands, its done is not sent on to the reviewers once there is room, and its writer is called to hand it in again. A 不對 whose step could not be written with it (a stop between the two) gets it at the next start, or when the task is brought back; until then the task is not done. No step machine running: only logged. The writer is the seat named to write most lately.
   - `told`: whether that seat was there (open, not archived). It is called to the task sent back (2.4.5 B, below), or the writer named after it is; `delivered_to` is the seat the call reached.
 - `ok` on a done ticket the person sent back (`not_ok` on it already) is 409 `done_sent_back`, before any window and again in the verdict's own transaction (a 你審 cell's `ok` too, before its gate is asked: not `not_waiting_on_this`, afb95 31t), nothing written and nothing kept under the key: the writer's next done ticket is the one to accept (18992 31t r1 N3). 對 before the reviews pass is not refused (甲段其餘 做法 r2 §E, 3.1 做法 r3 do not ask it).
 - `ok`: the owner's OS window only (owner check `dev_flow.accept`, category ProjectRuling). The first send is 202 `{"done": false, "ticket", "reason": "owner_check_pending", "sha8", "words", "object", "wait_event": "owner.answer"}` and is kept nowhere. The page waits for the `owner.answer` event on `/api/v1/events/stream` (no polling) and sends the same body with `ticket`; the key's hash leaves `ticket` out, so it is the same request. Then 200 `{"ticket": verdict}`, once.

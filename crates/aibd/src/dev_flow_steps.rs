@@ -809,6 +809,8 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         .collect();
     out.waiting = reviewers
         .iter()
+        // who handed it in never reviews it, named to write it still or not (afb95 N1)
+        .filter(|r| **r != writer && **r != done.who)
         .filter(|r| !writers.contains(r) && !reviewed.contains(r))
         .cloned()
         .collect();
@@ -2610,9 +2612,37 @@ impl Steps {
         self.walk_pending_of(None);
     }
 
+    /// The tasks of `project` (none: of all) the person said 不對 to and no step took back (the
+    /// 不對 and its step are two writes: a stop came between them, or the task was put aside): taken
+    /// back now. One put aside, or under a rollback, moves at the next look ([`Steps::step_back`]).
+    fn sent_back_owed(&self, project: Option<&str>) {
+        let look = || -> aib_store::Result<()> {
+            let snap = self.db.snapshot()?;
+            let here = |i: &&ItemRow| project.is_none_or(|p| i.project == p);
+            for i in snap.items.iter().filter(here) {
+                if !self.db.sent_back_now(&i.id)? {
+                    continue;
+                }
+                let Some(at) = where_in(&self.db, &snap, &i.id)?.key else {
+                    continue;
+                };
+                let who = self.db.writer(&i.id)?;
+                let who = who.map(|w| who_of(&w)).unwrap_or_default();
+                if self.step_back(&i.id, &who, &at)?.is_some() {
+                    tracing::info!(item = %i.id, "dev-flow: 不對 from before; sent back now");
+                }
+            }
+            Ok(())
+        };
+        if let Err(e) = look() {
+            tracing::warn!(error = %e, "dev-flow: whether a 不對 is owed its step not read");
+        }
+    }
+
     /// [`Steps::walk_all_pending`] of the small items of `project` (none: of all), by one
     /// snapshot (18992 on e031c9f89 L1): what moved since stops a step by its own gate.
     fn walk_pending_of(&self, project: Option<&str>) {
+        self.sent_back_owed(project);
         let Ok(snap) = self.db.snapshot() else {
             return;
         };
@@ -2844,6 +2874,12 @@ impl Steps {
         if !still {
             return Ok(None);
         }
+        // 18992 on c8462063d: the person said 不對 while the hand-in waited (for space, say): it is
+        // not sent to the reviewers any more, its writer hands it in again
+        let held_done = w.kind.as_deref() == Some(CODE);
+        if held_done && rd(self.db.sent_back_now(&item.id))? {
+            return Ok(None);
+        }
         let seat = step.who.strip_prefix("seat:").unwrap_or(&step.who);
         let next = Next {
             key: step.to.clone(),
@@ -2923,7 +2959,11 @@ impl Mover for Steps {
         match self.move_held(step) {
             // no act made this move: the seats are told from here
             Ok(true) => self.desk.everyone(),
-            Ok(false) => tracing::info!(item = %step.item, "dev-flow: the held step had moved"),
+            // not held any more, whoever is to work on it is called
+            Ok(false) => {
+                tracing::info!(item = %step.item, "dev-flow: the held step is not made");
+                self.desk.everyone();
+            }
             Err(e) => tracing::warn!(error = %e, "dev-flow: the held step not written"),
         }
     }
