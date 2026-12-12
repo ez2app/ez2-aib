@@ -1720,17 +1720,16 @@ fn out_now(items: &[ItemRow], aside: &HashMap<&str, &DeferRow>, id: &str) -> boo
     let mut at = Some(id.to_owned());
     let mut steps = 0;
     while let Some(x) = at {
-        if aside.get(x.as_str()).is_some_and(|d| d.action == DEFER) {
+        let row = items.iter().find(|i| i.id == x);
+        let skipped = row.is_some_and(|i| i.skip_at.is_some());
+        if skipped || aside.get(x.as_str()).is_some_and(|d| d.action == DEFER) {
             return true;
         }
         steps += 1;
         if steps > LEVELS.len() {
             return false;
         }
-        at = items
-            .iter()
-            .find(|i| i.id == x)
-            .and_then(|i| i.parent.clone());
+        at = row.and_then(|i| i.parent.clone());
     }
     false
 }
@@ -1767,6 +1766,11 @@ fn split_item_json(
         .get(it.id.as_str())
         .filter(|d| d.action == DEFER)
         .map(|d| defer_json(d));
+    // put aside by the older way: said the same, so 加回來 is there for it too
+    let skipped = || {
+        let at = it.skip_at.as_ref()?;
+        Some(json!({ "item": it.id, "action": DEFER, "reason": it.skip_why, "at": at }))
+    };
     let sha = tests_sha(it);
     let locked = lock_of(marks, &it.id).is_some_and(|m| m.value == sha);
     let mut v = item_json(it);
@@ -1777,7 +1781,7 @@ fn split_item_json(
     v["too_big"] = json!(mark(MARK_TOO_BIG).is_some());
     v["tests_sha256"] = json!(sha);
     v["tests_locked"] = json!(locked);
-    v["deferred"] = deferred.unwrap_or(Value::Null);
+    v["deferred"] = deferred.or_else(skipped).unwrap_or(Value::Null);
     v
 }
 

@@ -46,7 +46,8 @@ async fn a_seats_token_does_none_of_the_persons_dev_flow_acts() {
     }
     // 2.4.5 T6 (afb95 L2, N1): a safe seat's token sends none of the flow's acts, those the
     // seat's tool sends above all, nor one made later; it reads no council
-    let (safe, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
+    let copy = seat_dir(dir.path(), "wt01/b");
+    let (safe, _) = d.open("safe", &copy).await;
     let safe = aibd::seat_token::tokens().issue(&safe).unwrap();
     // (seat_fetch is no act of the flow alone: a safe seat may fetch its registered repo. Another
     // seat's work it may not: seat_fetch.rs, a_safe_seat_brings_no_other_seats_work)
@@ -75,6 +76,15 @@ async fn a_seats_token_does_none_of_the_persons_dev_flow_acts() {
             "reason: dgrs_seat_refused {act}"
         );
     }
+    // a safe seat whose folder is a copy off another seat's brings none of that one's work
+    let base = json!({ "base": dir.path().join("a"), "author": seat }).to_string();
+    std::fs::write(copy.parent().unwrap().join("aibd-base.json"), base).unwrap();
+    let body = json!({ "type": "seat_fetch", "sha": "0".repeat(40) }).to_string();
+    let r = d
+        .call("POST", "/api/v1/act", Some(&safe), Some(&body))
+        .await;
+    assert_eq!(r.code, 403, "reason: safe_seat_brought_work {}", r.body);
+    assert!(r.body.contains("mode_not_allowed"), "{}", r.body);
     // 3.3.5: what waits for the person is the page's to read (afb95 on 91bba8274 N3)
     let waiting = "/api/v1/dev-flow/projects/dfp_1/waiting";
     for seat in [&token, &safe] {

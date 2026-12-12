@@ -299,8 +299,8 @@ kw '            if aside_in(&tx, &r.row.item)? {' \
    a_report_is_refused_aside_and_where_the_cell_asks_more
 # DFO24b (001c4 on 83027e205) one put aside by the older way is taken on
 python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
-   '        if skipped {' \
-   '        if skipped && id.is_empty() {' \
+   $'        if skipped {\n            return Ok(true);' \
+   $'        if skipped && id.is_empty() {\n            return Ok(true);' \
    --expect-fail a_report_is_refused_aside_and_where_the_cell_asks_more \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 # DFO25 (18992 r3 N1) a done filed after the comparing is not seen

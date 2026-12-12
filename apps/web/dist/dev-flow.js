@@ -53,7 +53,7 @@
       open: '打開', back_all: '全部專案', tree_empty: '還沒有小項。在下面加第一個。',
       add_top: '加一個小項', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
       lv1: '小項', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
-      skip: '先不做', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
+      skip: '先不做', unskip: '加回來', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
       tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
       e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
       e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
@@ -138,7 +138,7 @@
       open: 'Open', back_all: 'All projects', tree_empty: 'No small items yet. Add the first one below.',
       add_top: 'Add a small item', add_under: 'Add under “{name}”', add_name: 'Name', add_tests: 'How to test (one per line)', add_est: 'Expected minutes (optional)', add_go: 'Add',
       lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', lv_outline: 'Outline', lv_major: 'Major item', e_not_current: 'This item is no longer part of the current breakdown; refresh and try again', q_state_old: 'This part was broken down again; please propose it anew', e_empty_item: 'There is no task under this small item yet; add one first', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
-      skip: 'Not now', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
+      skip: 'Not now', unskip: 'Bring back', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
       tests_btn: 'How to test ({n})', line_no: 'No. {n}', del: 'Remove this one', new_lines: 'New ones (one per line)', save: 'Save', min: '{n} min',
       e_stale: 'Another page changed this first; it has been read again. Please do it once more', e_cycle: 'An item cannot go under itself or under its own items', e_deep: 'Three levels at most: this would go deeper',
       e_skipped: 'This item is already set to not now', e_line_gone: 'No. {n} is no longer there; it has been read again', e_test: 'How to test needs at least one line; no line breaks inside a line, 4000 characters in all',
@@ -223,7 +223,7 @@
       open: '開く', back_all: 'すべてのプロジェクト', tree_empty: '小項目はまだありません。下で最初の一つを追加してください。',
       add_top: '小項目を追加', add_under: '「{name}」の下に追加', add_name: '名前', add_tests: '試し方(1 行に 1 つ)', add_est: '見込み時間・分(省略可)', add_go: '追加',
       lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', lv_outline: '総綱', lv_major: '大項目', e_not_current: 'この項目は今の分解に含まれていません。再読み込みしてもう一度お試しください', q_state_old: 'この項目は分解し直されました。もう一度提案してください', e_empty_item: 'この小項目にはまだタスクがありません。先にタスクを追加してください', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
-      skip: '後回し', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
+      skip: '後回し', unskip: '戻す', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
       tests_btn: '試し方({n} 件)', line_no: '第 {n} 項', del: 'この項を削除', new_lines: '追加する項(1 行に 1 つ)', save: '保存', min: '{n} 分',
       e_stale: '別のページが先に変更しました。読み直したので、もう一度操作してください', e_cycle: '自分自身や自分の下には移動できません', e_deep: '最大 3 階層です。この操作では超えてしまいます',
       e_skipped: 'この項目はすでに後回しです', e_line_gone: '第 {n} 項はもうありません。読み直しました', e_test: '試し方は 1 項以上、各項は改行なし、合計 4000 文字までです',
@@ -308,7 +308,7 @@
       open: '열기', back_all: '전체 프로젝트', tree_empty: '아직 작은 항목이 없습니다. 아래에서 첫 항목을 추가하세요.',
       add_top: '작은 항목 추가', add_under: '“{name}” 아래에 추가', add_name: '이름', add_tests: '테스트 방법(한 줄에 하나)', add_est: '예상 시간·분(선택)', add_go: '추가',
       lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', lv_outline: '총강', lv_major: '큰 항목', e_not_current: '이 항목은 지금 분해에 없습니다. 새로 고친 뒤 다시 시도해 주세요', q_state_old: '이 항목은 다시 분해되었습니다. 다시 제안해 주세요', e_empty_item: '이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
-      skip: '나중에', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
+      skip: '나중에', unskip: '되돌리기', e_up_aside: '위 항목도 나중에로 되어 있습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
       tests_btn: '테스트 방법({n}개)', line_no: '{n}번', del: '이 줄 삭제', new_lines: '새로 추가할 줄(한 줄에 하나)', save: '저장', min: '{n}분',
       e_stale: '다른 페이지가 먼저 바꿨습니다. 다시 읽었으니 한 번 더 해 주세요', e_cycle: '자기 자신이나 자기 아래로는 옮길 수 없습니다', e_deep: '최대 3단계입니다. 이렇게 하면 넘습니다',
       e_skipped: '이 항목은 이미 나중에로 되어 있습니다', e_line_gone: '{n}번은 이제 없습니다. 다시 읽었습니다', e_test: '테스트 방법은 한 줄 이상, 줄 안에 줄바꿈 없이, 모두 4000자까지입니다',
@@ -575,7 +575,7 @@
 
   // 改樹的一次:每次新鑰匙;連不上之後同一件事再按,送同一把(不會改兩次)
   let actPending = null, acting = false;
-  const WHY_WORDS = { not_current: 'e_not_current', empty_small_item: 'e_empty_item', revision_mismatch: 'e_stale', item_cycle: 'e_cycle', too_deep: 'e_deep', already_skipped: 'e_skipped', name: 'e_name', how_to_test: 'e_test', est_min: 'e_est', why: 'e_why', idem_conflict: 'e_conflict', task_rules_too_many: 'ta_e_many', line_text: 'rb_e_line' };
+  const WHY_WORDS = { not_current: 'e_not_current', empty_small_item: 'e_empty_item', revision_mismatch: 'e_stale', item_cycle: 'e_cycle', too_deep: 'e_deep', already_skipped: 'e_skipped', parent_deferred: 'e_up_aside', name: 'e_name', how_to_test: 'e_test', est_min: 'e_est', why: 'e_why', idem_conflict: 'e_conflict', task_rules_too_many: 'ta_e_many', line_text: 'rb_e_line' };
   async function send(body, done) {
     if (acting) return;
     const sig = JSON.stringify(body);
@@ -694,6 +694,7 @@
     const n = Array.isArray(it.tests) ? it.tests.length : 0;
     bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; Object.assign(TYPED, { text: {}, gone: {}, more: '', was: JSON.stringify(it.tests) }); drawTree(); }));
     if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; TYPED.skip = ''; drawTree(); }));
+    else bar.appendChild(btn(W.unskip, () => send({ type: 'dev_flow_item_undefer', item: it.id, tree_rev: tree.tree_rev })));
     if (!card && own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
     if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
     if (!it.skip_at && n) bar.appendChild(btn(W.a_btn, () => { ui.accept = ui.accept === it.id ? '' : it.id; if (ui.accept) accOpen(it); drawTree(); }));
@@ -755,7 +756,11 @@
   }
   // ── 規章選單完 ──
 
+  // 中文、日文、韓文組字到一半不重畫(重畫會斷),組完再畫(afb95 0e43706a7 N1)
+  const IME = { el: null, due: false };
+  const composing = () => !!IME.el && IME.el.isConnected && document.activeElement === IME.el;
   function drawTree() {
+    if (composing()) { IME.due = true; return; }
     const sig = JSON.stringify([openId, tree, ui, TEAM.rows, TEAM.note, !!TEAM.brands, TEAM.fail]);
     if (document.hidden || sig === drawnTree || !tree) return; // 藏起來不畫;一樣不動
     drawnTree = sig;
@@ -1845,6 +1850,8 @@
     rbSend(body, done);
   }
   function bfAsk(body, c, done) {
+    const of = (body.target && body.target.item) || '';
+    if (PROG.card && PROG.card !== of) return trDraw(); // 等回答時換了卡片:不問,當作取消(afb95 f89aa58c6 L1)
     BF.ask = { body, done, n: Number(c && c.backfill) || 0, items: c && Array.isArray(c.items) ? c.items.map(String) : [], sha: String((c && c.items_sha) || '') };
     drawAsk();
   }
@@ -2853,6 +2860,8 @@
   $('dfCardClose').addEventListener('click', closeCard);
   $('dfCard').addEventListener('click', (ev) => { if (ev.target === $('dfCard')) closeCard(); }); // 點外面收
   document.addEventListener('keydown', sideKey);
+  document.addEventListener('compositionstart', (ev) => { IME.el = ev.target; });
+  document.addEventListener('compositionend', () => { IME.el = null; if (IME.due) { IME.due = false; setTimeout(drawTree, 0); } });
   sideRestore();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   load();

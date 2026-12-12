@@ -1256,9 +1256,10 @@ fn what_needs_an_item_with_nothing_to_do_waits_for_the_person() {
     assert_eq!(h.now(A)["item"], json!(x), "reason: not_called_back");
     ok(h.seat(A, &file(&x, "claim", "mine", "c1")));
     ok(h.seat(A, &file(&x, "done", DONE_TEXT, "d2")));
-    assert_ne!(
+    // its own look back, and not yet what needs it
+    assert_eq!(
         h.now(A)["item"],
-        json!(under),
+        json!(x),
         "reason: begun_while_in_review"
     );
 }
@@ -1932,6 +1933,39 @@ fn what_is_put_aside_owes_its_review_when_the_rest_is_accepted() {
         Some("look"),
         "reason: back_and_never_checked"
     );
+}
+
+// DNW53 (afb95 on f89aa58c6 M1) 先不做 on the card while a seat writes it (`skip_at`): nothing is
+// taken, the seat waits for the person; 加回來 on that same row and it hands in, then goes on
+#[test]
+fn what_the_card_puts_aside_while_it_is_written_comes_back() {
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let p = h.project();
+    let pear = h.another("Pear", &[A], &[B, D]);
+    let fig = h.another("Fig", &[A], &[B, D]);
+    ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
+    let rev = h.db.item(&pear).expect("read").expect("pear").rev;
+    ok(h.page(&skip(&pear, rev, "later", "k1")));
+    let no = h.seat(A, &file(&pear, "done", DONE_TEXT, "d1"));
+    assert_eq!(code(&no).1, "item_deferred", "reason: taken_while_aside");
+    assert_eq!(h.now(A)["why"], "put_aside", "reason: person_not_asked");
+    // the part where things come back has it, with the words it was put aside with
+    let view = h.db.split_view(&p).expect("read").expect("view");
+    let said = crate::dev_flow_split::view_json(&view, None);
+    let rows = said["items"].as_array().expect("items");
+    let row = rows.iter().find(|r| r["id"] == json!(pear)).expect("row");
+    assert_eq!(row["deferred"]["reason"], "later", "reason: not_listed");
+    put(&h, &msgs, ITEM_UNDEFER, &pear, "u1");
+    let row = h.db.item(&pear).expect("read").expect("pear");
+    assert_eq!((row.skip_at, row.skip_why), (None, None));
+    assert_eq!(h.now(A)["item"], json!(pear), "reason: not_called_back");
+    ok(h.seat(A, &file(&pear, "done", DONE_TEXT, "d2")));
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&pear, "review", "fine", k)));
+    }
+    h.accepted(&pear, "v1");
+    ok(h.seat(A, &file(&fig, "claim", "mine", "c2")));
 }
 
 // DNW46 (aeb5c on e031c9f89 L4) the fifth cell counts and names no task put aside; what is put

@@ -8796,7 +8796,7 @@ const shortcutChecks = (async () => {
   const knob = (t, f) => { const x = mk('button'); x.own = t; x.click = f; return x; };
   const it = { id: 't', parent: null, ord: 1, level: 3, layer: 'task', tests: [{ n: 1, text: 'a' }, { n: 2, text: 'b' }] }, ids = {}, sent = [];
   const x = { W: new Proxy({}, { get: (a, k) => String(k) }), ui: { skip: '', lines: '', team: '', accept: '', rules: '' }, TEAM: {}, TR: {}, PROG: { card: 't', got: {}, more: {} }, LAYER: {}, items: () => [it], kids: () => [it], isTask: () => false, own: (o, k) => k in o,
-    brokenDown: () => true, fill: (t) => t, send: (b, f) => { sent.push(b); f(); }, treeSay: (t) => { x.told = t; }, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
+    brokenDown: () => true, fill: (t) => t, send: (b, f) => { sent.push(b); if (f) f(); }, treeSay: (t) => { x.told = t; }, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
     CustomEvent: class { constructor(t, o) { this.detail = o.detail; } }, $: (id) => ids[id] || (ids[id] = mk('div')), el: (t, c, s) => { const e = mk(t); if (s !== undefined) e.own = String(s); return e; }, btn: knob,
     document: { get activeElement() { return focus; }, dispatchEvent: (e) => { e.detail.box.appendChild(knob('GO split')); } } };
   x.drawTree = () => x.drawActs();
@@ -8826,6 +8826,21 @@ const shortcutChecks = (async () => {
   // 重新打開那一塊:從頭
   by('skip').click(); ok(why().value === '', 'reason: card_old_words_back');
   ok(js.includes("    if (PROG.card) drawActs(true);\n  }\n  async function loadProg() {"), 'reason: card_redrawn_under_the_person');
+  // 先不做的一項:同一個地方有「加回來」,沒有第二次先不做(afb95 f89aa58c6 M1)
+  it.skip_at = 't1'; x.tree = { tree_rev: 7 }; x.drawActs(); by('unskip') && by('unskip').click();
+  ok(!by('skip') && JSON.stringify(sent[sent.length - 1]) === JSON.stringify({ type: 'dev_flow_item_undefer', item: 't', tree_rev: 7 }), 'reason: card_put_aside_for_good');
+  // 等 AIB 回答會補審幾個的時候換了卡片:不問在別項的卡片裡(afb95 f89aa58c6 L1)
+  const q = vm.createContext({ PROG: { card: 'b' }, drew: [], drawAsk: () => q.drew.push('ask'), trDraw: () => q.drew.push('tree') });
+  vm.runInContext((js.match(/\n  const BF = .*/) || [''])[0] + take('bfAsk') + '\nthis.BF = BF; this.bfAsk = bfAsk;', q);
+  q.bfAsk({ target: { item: 'a' } }, { backfill: 2 }); ok(!q.BF.ask && q.drew.join() === 'tree', 'reason: asked_in_anothers_card');
+  q.bfAsk({ target: { item: 'b' } }, { backfill: 2 }); ok(q.BF.ask && q.BF.ask.n === 2, 'reason: not_asked_in_its_own_card');
+  q.BF.ask = null; q.PROG.card = ''; q.bfAsk({ target: { project: 'p' } }, { backfill: 1 }); ok(q.BF.ask, 'reason: not_asked_with_no_card');
+  // 組字到一半不重畫,組完才畫;那一格不在了就照畫(afb95 0e43706a7 N1)
+  const el = { isConnected: true }, m = vm.createContext({ document: { activeElement: el, hidden: true }, openId: '', tree: null, ui: {}, TEAM: {}, drawnTree: '' });
+  vm.runInContext((js.match(/\n  const IME = .*\n  const composing = .*/) || [''])[0] + take('drawTree') + '\nthis.IME = IME; this.drawTree = drawTree;', m);
+  m.drawTree(); ok(m.IME.due === false, 'reason: never_drawn'); m.IME.el = el; m.drawTree(); ok(m.IME.due === true, 'reason: drawn_while_composing');
+  m.IME.due = false; el.isConnected = false; m.drawTree(); ok(m.IME.due === false, 'reason: never_drawn_again');
+  ok(js.includes("document.addEventListener('compositionend', () => { IME.el = null; if (IME.due) { IME.due = false; setTimeout(drawTree, 0); } });"), 'reason: never_drawn_again');
 }
 // 15e. 乙段 5.1.1–5.1.3 拆解(dev-flow-split.js,做法 r3;R15、R16、R22、R23、R24):名稱、原因、怎麼試只走 textContent;不輪詢,
 //      只在 dev_flow.breakdown.made / dev_flow.draft.locked 事件與回到前景時重讀;移動帶 tree_rev、只在同一個上層;拖曳只亮同一層;
@@ -9555,7 +9570,7 @@ const shortcutChecks = (async () => {
   // 3.3.5 r3 M1、r3b L2:頁面會送的每一種動作都有地方按:哪一支檔、畫在哪一塊;少一種、多一種都紅。多處有的寫最常用的那一處
   const ACTS = {
     'dev-flow.js': { dfForm: 'project_create', dfResBody: 'queue_urgent queue_let_go wait_answer cleanup_list cleanup_confirm coordinators_set', dfAddForm: 'item_add', dfProgRows: 'merge_back item_recheck', dfHere: 'accept item_assign',
-      dfCdActs: 'item_edit item_move item_skip task_rules_set rulebook_assign', dfSideRows: 'task_propose task_accept', dfRb: 'rulebook_create rulebook_edit rulebook_rename rulebook_delete rulebook_undelete ai_lang_set' },
+      dfCdActs: 'item_edit item_move item_skip item_undefer task_rules_set rulebook_assign', dfSideRows: 'task_propose task_accept', dfRb: 'rulebook_create rulebook_edit rulebook_rename rulebook_delete rulebook_undelete ai_lang_set' },
     'dev-flow-talk.js': { dfTalk: 'talk_open point_put collector_set draft_make', dfDraft: 'draft_confirm' },
     'dev-flow-split.js': { dfSplit: 'breaker_set breakdown_ask how_to_test_confirm item_needs_set item_defer item_undefer item_move' },
     'dev-flow-summary.js': { dfSum: 'summary_start summary_seat summary_go item_undefer item_move', dfTeam: 'team_edit team_restore item_assign' },
@@ -9688,7 +9703,8 @@ const shortcutChecks = (async () => {
     drawn(link); ok(on() === 'needs_off/i9/i2', 'reason: shell_need_of_another_row ' + on());
     drawn(link); knobs(3)[0].click(); ok(on() === 'needs_off/i9/i2', 'reason: shell_round_at_another_row ' + on());
     // 「要先有」記在上層(m1 是 i2 的上層):就近找到那一條(aeb5c 12020eb69 L1)
-    drawn([{ item: 'i9', needs: 'm1', active: true }]); knobs(1)[1].click(); ok(on() === 'needs_off/i9/m1', 'reason: shell_need_above_not_found ' + on());
+    l.fire('keydown', {}); // 前一次「去看」放掉,不然焦點早就在那一顆(18992 e7391c281 L1)
+    drawn([{ item: 'i9', needs: 'm1', active: true }]); ok(on() === '', 'reason: shell_need_found_before_the_press ' + on()); knobs(1)[1].click(); ok(on() === 'needs_off/i9/m1', 'reason: shell_need_above_not_found ' + on());
     // 先不做、還佔著 AI:焦點在「加回來」,先不做的是它的上層也一樣(aeb5c 12020eb69 L2)
     IT.push({ id: 'n7', parent: 'i0', level: 2, name: 'n7', deferred: { at: '', who: 'x' } }, { id: 'm1', parent: null, level: 1, name: 'm1', deferred: { at: '', who: 'x' } }); sb.asideRows();
     knobs(5)[0].click(); const backs = l.$('dfAside').querySelectorAll('button'); ok(backs.map((x) => x.focused + x.dataset.back).join() === '0n7,1m1', 'reason: shell_no_way_to_put_it_back');

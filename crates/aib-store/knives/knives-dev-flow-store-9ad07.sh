@@ -29,7 +29,7 @@ cr '            if idle.len() < IDLE_MAX {' \
    no_more_than_eight_are_kept
 # FRK4 the idle ones are closed after the writer's: -wal is left
 python3 -I scripts/knife.py crates/aib-store/src/flow.rs '        self.idle.close();' \
-   '        let _ = &self.idle;' --expect-fail a_file_closed_after_reads_leaves_no_wal \
+   '        let _ = (&self.idle, reader::Idle::close);' --expect-fail a_file_closed_after_reads_leaves_no_wal \
    -- cargo test -p aib-store --locked --lib flow::reader::tests::
 
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off

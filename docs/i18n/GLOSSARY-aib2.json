@@ -1065,6 +1065,28 @@
       "scope_note": "AI 回來後等它第一個動作才算做事;7.1.2 6.4。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.unskip",
+      "zh-TW": "加回來",
+      "en": "Bring back",
+      "ja": "戻す",
+      "ko": "되돌리기",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "先不做的一項加回來:樹上那一列與卡片的鈕。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.e_up_aside",
+      "zh-TW": "上一層也先不做了,請先把上一層加回來。",
+      "en": "The item above is also marked Not now; bring that one back first.",
+      "ja": "上の項目も後回しになっています。先に上を戻してください。",
+      "ko": "위 항목도 나중에로 되어 있습니다. 먼저 위를 되돌리세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "加回來時上一層也先不做。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.skip",
       "zh-TW": "先不做",
       "en": "Not now",

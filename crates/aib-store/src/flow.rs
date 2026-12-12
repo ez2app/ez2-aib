@@ -7559,8 +7559,8 @@ impl FlowDb {
 
     /// Put an item aside (先不做) if it is still at `rev`: `skip_at` the request's time,
     /// `skip_why` the person's reason, the rev moves on. The item is never deleted and nothing
-    /// under it changes; one put aside already is `AlreadySkipped` (no way back in this part:
-    /// 做法 r2 §A says time and reason only).
+    /// under it changes; one put aside already is `AlreadySkipped`. [`FlowDb::undefer_item`]
+    /// brings it back.
     pub fn skip_item(
         &self,
         s: ItemSkip,
@@ -9113,7 +9113,8 @@ impl FlowDb {
     /// 加回來 (5.1.3) at the tree_rev read: an item put aside itself comes back to the place it
     /// had. An item above it put aside by the flow's own 先不做 comes back with it, a row each
     /// (aeb5c r1 M3, reason [`WHY_WITH_TASK`]); one the person put aside is `ParentDeferred`
-    /// (bring that one back first) and nothing is written.
+    /// (bring that one back first) and nothing is written. One put aside by `skip_at`
+    /// ([`FlowDb::skip_item`]) comes back the same way, where it is (afb95 on f89aa58c6 M1).
     pub fn undefer_item(
         &self,
         d: UndeferAct,
@@ -9139,8 +9140,24 @@ impl FlowDb {
             if !now.iter().any(|i| i.id == item.id) {
                 return refused(tx, &key, keep, FlowRefused::NotCurrent);
             }
-            let Some(first) = deferred_in(&tx, &item.id)? else {
-                return refused(tx, &key, keep, FlowRefused::NotDeferred);
+            let skipped = item.skip_at.is_some();
+            let first = match deferred_in(&tx, &item.id)? {
+                Some(was) => was,
+                None if skipped => {
+                    let sibs = current_siblings_of(&now, item.parent.as_deref());
+                    DeferRow {
+                        id: String::new(),
+                        project: item.project.clone(),
+                        item: item.id.clone(),
+                        action: DEFER.to_owned(),
+                        reason: None,
+                        parent: item.parent.clone(),
+                        position: place_of(&sibs, &item.id),
+                        who: d.who.clone(),
+                        at: key.at.clone(),
+                    }
+                }
+                None => return refused(tx, &key, keep, FlowRefused::NotDeferred),
             };
             let mut back: Vec<DeferRow> = vec![first];
             let mut up = item.parent.clone();
@@ -9157,10 +9174,17 @@ impl FlowDb {
                     }
                     back.push(was);
                 }
-                up = now
-                    .iter()
-                    .find(|i| i.id == p)
-                    .and_then(|i| i.parent.clone());
+                let above = now.iter().find(|i| i.id == p);
+                if above.is_some_and(|i| i.skip_at.is_some()) {
+                    return refused(tx, &key, keep, FlowRefused::ParentDeferred);
+                }
+                up = above.and_then(|i| i.parent.clone());
+            }
+            if skipped {
+                tx.execute(
+                    "UPDATE items SET skip_at = NULL, skip_why = NULL, rev = rev + 1 WHERE id = ?1",
+                    params![item.id],
+                )?;
             }
             let mut rows: Vec<DeferRow> = Vec::new();
             for (n, was) in back.iter().enumerate() {

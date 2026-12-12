@@ -409,6 +409,18 @@ python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs \
    ' ORDER BY rowid' \
    --expect-fail what_was_said_since_the_press_stops_the_merge \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::
+# DNWK91 (afb95 on f89aa58c6 M1) what the card puts aside does not come back
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '                None if skipped => {' \
+   '                None if skipped && item.id.is_empty() => {' \
+   --expect-fail what_the_card_puts_aside_while_it_is_written_comes_back \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::
+# DNWK92 (afb95 on f89aa58c6 M1) it is not in the list of what can be brought back
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs \
+   '    v["deferred"] = deferred.or_else(skipped).unwrap_or(Value::Null);' \
+   '    v["deferred"] = deferred.or_else(|| skipped().filter(|_| false)).unwrap_or(Value::Null);' \
+   --expect-fail what_the_card_puts_aside_while_it_is_written_comes_back \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::
 cargo test -p aibd --locked --lib dev_flow_api::tests::called::

@@ -284,6 +284,14 @@ kp "if (TYPED.was !== now)" "if (false)"
 kp "if (BF.ask && bfItem() !== r.id) bfNo();" ""
 # SHK33 the card does not read what its item waits for (aeb5c 12020eb69 L4)
 kp "if (o && !list.includes(o)) list.push(o);" ""
+# SHK37 of the links only those on the item itself are found (18992 e7391c281 L1)
+kv "const ups = a.off && window.dfUp " "const ups = a.off && a.off !== 'needs' && window.dfUp "
+# SHK34 what the card puts aside has no way back on the card (afb95 f89aa58c6 M1)
+kp "    else bar.appendChild(btn(W.unskip, " "    else if (false) bar.appendChild(btn(W.unskip, "
+# SHK35 the question comes late, into the card of another (afb95 f89aa58c6 L1)
+kp "if (PROG.card && PROG.card !== of) return trDraw();" ""
+# SHK36 a word half composed is cut by a redraw (afb95 0e43706a7 N1)
+kp "if (composing()) { IME.due = true; return; }" ""
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \
