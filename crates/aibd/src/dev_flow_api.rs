@@ -128,6 +128,7 @@ use crate::owner_ok::{Ask, Asked, State};
 use aib_approve::category::Category;
 use aib_core::flowrec::event::{PROPOSAL_ESTIMATED, PROPOSAL_PUT};
 use aib_core::graph::{diff, CellView};
+use aib_store::flow::layers::Layers;
 use aib_store::flow::{
     cells_of_json, copy_source, is_copy_note, new_version_row, AssignRow, BackfillRow, CellsFrom,
     EstimateRow, Filer, FlowDb, FlowRefused, FlowTable, ItemEdit, ItemMove, ItemRow, ItemSkip,
@@ -812,7 +813,12 @@ pub(crate) fn refusal_of(r: &FlowRefused) -> (StatusCode, Value) {
         FlowRefused::NotSmallItem => (
             StatusCode::BAD_REQUEST,
             "not_small_item",
-            "a task is proposed under a small item (level 1)",
+            "a task is proposed under a small item",
+        ),
+        FlowRefused::EmptySmallItem => (
+            StatusCode::CONFLICT,
+            "empty_small_item",
+            "there is no task under this item yet; add one, then claim that task",
         ),
         FlowRefused::ProposalMissing => (StatusCode::NOT_FOUND, "not_found", "no such proposal"),
         FlowRefused::AlreadyAccepted => (
@@ -985,6 +991,8 @@ fn kept_under_key(r: &FlowRefused) -> KeptUnderKey {
         FlowRefused::Answer { keep: false, .. } => KeptUnderKey::No,
         FlowRefused::ItemDone => KeptUnderKey::No,
         FlowRefused::NotSmallItem => KeptUnderKey::Yes,
+        // a task may be added under it
+        FlowRefused::EmptySmallItem => KeptUnderKey::No,
         FlowRefused::ProposalMissing => KeptUnderKey::No,
         FlowRefused::AlreadyAccepted => KeptUnderKey::Yes,
         FlowRefused::NotEstimated => KeptUnderKey::No,
@@ -1078,8 +1086,14 @@ pub(crate) fn item_json(i: &ItemRow) -> Value {
 /// An item as a read shows it (2.2 page): what it names itself (`assigned`, null: it follows
 /// the level above), the rulebook `rulebook_of` finds for it (`follows`) and its own added
 /// rules (`task_rules`, a task's; `[]`: none).
-fn item_view(i: &ItemRow, snap: &Snapshot) -> Value {
+/// What it is in the tree (`layer`, left out for a level no such tree has) and whether it is a
+/// `task` are said here, not worked out from `level` (3.3.6).
+fn item_view(i: &ItemRow, snap: &Snapshot, layers: &Layers<'_>) -> Value {
     let mut v = item_json(i);
+    v["task"] = json!(layers.is_task(i));
+    if let Some(l) = layers.layer(i) {
+        v["layer"] = json!(l.as_str());
+    }
     let rules: Vec<Value> = task_rules_of(snap, &i.id)
         .into_iter()
         .map(|text| json!({ "text": text }))
@@ -1223,7 +1237,7 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
     let mut out = (
         StatusCode::OK,
         json!({
-            "item": item_view(&item, &snap),
+            "item": item_view(&item, &snap, &Layers::of(&snap.items, &snap.broken)),
             "cell": rows.last().map(|s| s.to_cell.clone()),
             "ruleset": ruleset,
             "tickets": last,
@@ -1283,7 +1297,9 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
         ));
     };
     let snap = db.snapshot().map_err(read_failed)?;
-    let items: Vec<Value> = t.items.iter().map(|i| item_view(i, &snap)).collect();
+    let layers = Layers::of(&t.items, &t.broken);
+    let view = |i: &ItemRow| item_view(i, &snap, &layers);
+    let items: Vec<Value> = t.items.iter().map(view).collect();
     let rulebook = rb::project_rulebook(&snap, &t.project.id);
     Ok((
         StatusCode::OK,
@@ -3376,11 +3392,10 @@ fn task_rules_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) -> 
     let key = key_of(&who.key, b.idem_key, body_sha(body), &fresh.now);
     let (item, by, id, now) = (b.item, who.by.clone(), fresh.id, fresh.now);
     let plan = move |snap: &Snapshot| -> Planned {
-        if !snap.items.iter().any(|i| i.id == item) {
+        let Some(i) = snap.items.iter().find(|i| i.id == item) else {
             return Err(FlowRefused::ItemMissing);
-        }
-        let under = |i: &ItemRow| i.parent.as_deref() == Some(item.as_str());
-        if snap.items.iter().any(under) {
+        };
+        if !Layers::of(&snap.items, &snap.broken).is_task(i) {
             return Err(gone_400("not_a_task", "only a task adds its own rules"));
         }
         Ok(vec![Row8::TaskRules(TaskRulesRow {
@@ -4249,6 +4264,12 @@ fn task_accept_answer(cx: &Cx<'_>, who: &PageWho, body: &Value, fresh: Fresh) ->
     };
     if let Some(r) = accept_early(&q, b.rev) {
         let (status, v) = refusal_of(&r);
+        return Ok(with_request_id(status, v));
+    }
+    // 3.3.6: no window for one under an item an older breakdown left
+    let tree = db.tree(&q.project).map_err(read_failed)?;
+    if !tree.is_some_and(|t| t.items.iter().any(|i| i.id == q.parent)) {
+        let (status, v) = refusal_of(&FlowRefused::NotCurrent);
         return Ok(with_request_id(status, v));
     }
     let Some(e) = q.estimate.as_ref() else {
@@ -11041,12 +11062,16 @@ mod tests {
         assert_eq!(row(&tree, &pear)["dot"], "done");
         assert_eq!(row(&tree, &plum)["state"], "running");
         assert_eq!(row(&tree, &plum)["dot"], "idle");
-        let (one, none) = (
-            json!({ "done": 1, "total": 2 }),
-            json!({ "done": 0, "total": 0 }),
-        );
+        let one = json!({ "done": 1, "total": 2 });
         assert_eq!(row(&tree, &fruit)["progress"], one);
-        assert_eq!(row(&tree, &greens)["progress"], none);
+        let greens_row = row(&tree, &greens);
+        assert!(greens_row.get("progress").is_none(), "reason: bar_of_none");
+        let is = |id: &str| {
+            let r = row(&tree, id);
+            (r["layer"].clone(), r["task"].clone())
+        };
+        assert_eq!(is(&fruit), (json!("minor"), json!(false)));
+        assert_eq!(is(&pear), (json!("task"), json!(true)));
         assert_eq!(tree["progress"], json!({ "done": 1, "total": 2 }));
         assert_eq!(row(&tree, &pear)["ai"], json!({ "seat": A, "brand": null }));
         let plum_row = row(&tree, &plum);

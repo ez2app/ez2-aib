@@ -259,6 +259,7 @@ use std::time::Duration;
 pub mod calls;
 pub mod custom;
 pub mod dry;
+pub mod layers;
 pub mod marks;
 pub mod notes;
 
@@ -2906,6 +2907,8 @@ pub struct ItemSkip {
 pub struct Tree {
     pub project: ProjectRow,
     pub items: Vec<ItemRow>,
+    /// The projects broken down, for [`layers::Layers`].
+    pub broken: layers::Broken,
 }
 
 /// One ticket as the file holds it (`kind` as written, so a newer kind still reads).
@@ -3648,8 +3651,10 @@ pub enum FlowRefused {
     /// A task proposed under a small item the person already accepted (3.3.5: back to the
     /// discussion to add more).
     ItemDone,
-    /// A proposal under an item that is not a small item (level 1).
+    /// A proposal under an item that is not a small item ([`layers::Layer::Minor`]).
     NotSmallItem,
+    /// A claim on an item of a broken-down tree that is no task and has none (3.3.6).
+    EmptySmallItem,
     /// No such proposal.
     ProposalMissing,
     /// A proposal accepted (or estimated, or changed) after it became an item.
@@ -4600,6 +4605,8 @@ pub struct Snapshot {
     pub backfill_steps: Vec<(String, String)>,
     /// The items put aside on the page now (先不做, `defers`), and every item under one.
     pub aside: BTreeSet<String>,
+    /// The projects broken down, for [`layers::Layers`].
+    pub broken: layers::Broken,
 }
 
 /// A refusal of [`FlowDb::plan_write`]'s plan, or [`FlowDb::add_version_checked`]'s check.
@@ -4772,6 +4779,7 @@ fn snapshot_in(c: &Connection) -> rusqlite::Result<Snapshot> {
         backfills,
         backfill_steps,
         aside: aside_now_in(c)?,
+        broken: layers::broken_in(c)?,
     })
 }
 
@@ -5213,6 +5221,8 @@ pub struct SplitView {
     pub defers: Vec<DeferRow>,
     pub breaker: Option<BreakerRow>,
     pub started: bool,
+    /// The projects broken down, for [`layers::Layers`].
+    pub broken: layers::Broken,
 }
 
 /// A round in 要先有, from an item back to it; none when there is none. `items` are the tree's
@@ -6434,6 +6444,21 @@ fn mark_in(
     )
 }
 
+/// An item added beside a breakdown is of its latest version (18992 r1 L1: in the tree now);
+/// `latest` none: never broken down, nothing to mark.
+fn mark_latest_in(
+    tx: &Transaction<'_>,
+    latest: Option<i64>,
+    item: &str,
+    at: &str,
+) -> rusqlite::Result<()> {
+    if let Some(v) = latest {
+        let id = format!("{item}:{MARK_FROM_BREAKDOWN}");
+        mark_in(tx, &id, item, MARK_FROM_BREAKDOWN, &v.to_string(), at)?;
+    }
+    Ok(())
+}
+
 /// The 怎麼試 of the item of version `latest` the AI keyed `key`, when the person confirmed it
 /// (5.1.1 第 2 條) and the lock is in force: its value is `hash` of the text now, as the page
 /// reads `tests_locked` (18992 REVIEW 5.1 碼 N2: a 怎麼試 changed on the page since is not).
@@ -6556,6 +6581,12 @@ fn split_bar_in(
         let now = current_items_in(c, &item.project)?;
         if !now.iter().any(|i| i.id == item.id) {
             return Ok(Some(FlowRefused::NotCurrent));
+        }
+        // 3.3.6: no task and nothing under it, it would be counted nowhere and called by nobody
+        let broken = layers::broken_in(c)?;
+        let under = now.iter().any(|i| i.parent.as_ref() == Some(&item.id));
+        if !under && !layers::Layers::of(&now, &broken).is_task(item) {
+            return Ok(Some(FlowRefused::EmptySmallItem));
         }
     }
     Ok(None)
@@ -7232,17 +7263,7 @@ impl FlowDb {
             if write_lines(&tx, &it.id, 1, &key.at, &lines)?.is_err() {
                 return Err(StoreError::Invalid("a new item's lines were refused"));
             }
-            if let Some(v) = split {
-                let id = format!("{}:{MARK_FROM_BREAKDOWN}", it.id);
-                mark_in(
-                    &tx,
-                    &id,
-                    &it.id,
-                    MARK_FROM_BREAKDOWN,
-                    &v.to_string(),
-                    &key.at,
-                )?;
-            }
+            mark_latest_in(&tx, split, &it.id, &key.at)?;
             if let Some(a) = &small {
                 let id = format!("{}:{MARK_SMALL}", it.id);
                 mark_in(&tx, &id, &it.id, MARK_SMALL, "1", &key.at)?;
@@ -7783,7 +7804,11 @@ impl FlowDb {
             return Ok(None);
         };
         let items = current_items_in(&tx, project)?;
-        Ok(Some(Tree { project: p, items }))
+        Ok(Some(Tree {
+            project: p,
+            items,
+            broken: layers::broken_in(&tx)?,
+        }))
     }
 
     /// An item's tickets in the order filed.
@@ -9281,6 +9306,7 @@ impl FlowDb {
             defers,
             breaker,
             started,
+            broken: layers::broken_in(&tx)?,
         }))
     }
 
@@ -10630,14 +10656,23 @@ fn done_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
-/// Why a task may not be proposed (or accepted) under `parent` now: not a small item, put
-/// aside, or accepted already (3.3.5: back to the discussion to add more).
+/// Why a task may not be proposed (or accepted) under `parent` now: not in the tree now (an
+/// older breakdown's, 3.3.6), not a small item, put aside, or accepted already (3.3.5: back to
+/// the discussion to add more).
 fn proposable(c: &Connection, parent: &ItemRow) -> rusqlite::Result<Option<FlowRefused>> {
-    if parent.level != 1 {
+    let broken_down = latest_split_in(c, &parent.project)?.is_some();
+    let now = current_items_in(c, &parent.project)?;
+    if !now.iter().any(|i| i.id == parent.id) {
+        return Ok(Some(FlowRefused::NotCurrent));
+    }
+    if layers::Layer::of(parent.level, broken_down) != Some(layers::Layer::Minor) {
         return Ok(Some(FlowRefused::NotSmallItem));
     }
     if parent.skip_at.is_some() {
         return Ok(Some(FlowRefused::AlreadySkipped));
+    }
+    if aside_in(c, &parent.id)? {
+        return Ok(Some(FlowRefused::ItemDeferred));
     }
     if done_in(c, &parent.id)? {
         return Ok(Some(FlowRefused::ItemDone));
@@ -10858,6 +10893,8 @@ impl FlowDb {
             if write_lines(&tx, &id, 1, &key.at, &lines)?.is_err() {
                 return Err(StoreError::Invalid("an accepted task's lines were refused"));
             }
+            let split = latest_split_in(&tx, &parent.project)?;
+            mark_latest_in(&tx, split, &id, &key.at)?;
             tx.execute(
                 "UPDATE projects SET tree_rev = tree_rev + 1
                  WHERE id = (SELECT project FROM items WHERE id = ?1)",
@@ -12360,6 +12397,7 @@ mod tests {
             | FlowRefused::NothingToUndo
             | FlowRefused::ItemDone
             | FlowRefused::NotSmallItem
+            | FlowRefused::EmptySmallItem
             | FlowRefused::ProposalMissing
             | FlowRefused::AlreadyAccepted
             | FlowRefused::NotEstimated
@@ -15118,6 +15156,109 @@ mod tests {
             )
             .expect("count");
         assert_eq!(events, 2, "reason: one_row_a_breakdown");
+    }
+
+    fn broken_down_as(db: &FlowDb, v: &str) {
+        let b = breakdown(&format!("b-{v}"), four(v));
+        let k = format!("s-{v}");
+        let w = db
+            .submit_breakdown(b, key(&k, &k), keep, bd_hash, bd_done)
+            .expect("submit");
+        assert!(matches!(w, Wrote::New(_)), "reason: not_broken_down");
+    }
+
+    fn writes(db: &FlowDb, item: &str, seat: &str) {
+        let r = NewRole {
+            id: format!("r-{item}"),
+            item: item.into(),
+            role: Role::Write,
+            seat: seat.into(),
+            active: true,
+            set_by: "page:1".into(),
+            at: "t".into(),
+        };
+        let k = format!("r-{item}");
+        let w = db.assign(r, key(&k, &k), keep, |r| r.id.clone());
+        assert!(matches!(w.expect("assign"), Wrote::New(_)));
+    }
+
+    fn broken_db() -> (tempfile::TempDir, FlowDb) {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        db.create_project(project("p1"), request("kp", "hp"))
+            .expect("project");
+        split_ready(&db);
+        broken_down_as(&db, "a");
+        (d, db)
+    }
+
+    // DLY4 (3.3.6; aeb5c r1 M2) in a broken-down tree a task is proposed under a small item (the
+    // third layer) only, and once accepted it is in the tree now
+    #[test]
+    fn a_task_accepted_into_a_broken_down_tree_is_in_the_tree_now() {
+        let (_d, db) = broken_db();
+        for (n, at) in ["ao", "am", "at"].into_iter().enumerate() {
+            let w = proposed(&db, proposal(&format!("w{n}"), at), &format!("w{n}"));
+            let no = Wrote::Refused(FlowRefused::NotSmallItem);
+            assert_eq!(w, no, "reason: proposed_under {at}");
+        }
+        writes(&db, "as", "s1");
+        let w = proposed(&db, proposal("q1", "as"), "k1");
+        assert!(matches!(w, Wrote::New(_)), "reason: small_item_refused");
+        assert!(matches!(estimated(&db, "q1", 1, "s1"), Wrote::New(_)));
+        let Wrote::New(task) = accepted(&db, 1, "e-q1-1-s1", "a1") else {
+            panic!("reason: not_accepted");
+        };
+        assert_eq!((task.parent.as_deref(), task.level), (Some("as"), 4));
+        assert!(
+            tree_ids(&db).contains(&task.id),
+            "reason: accepted_and_not_in_the_tree"
+        );
+        assert!(matches!(claim_on(&db, "c1", &task.id), Wrote::New(_)));
+    }
+
+    // DLY5 (3.3.6; aeb5c r1 M2) broken down again, what was proposed under the old small item
+    // is accepted, changed and added to no more, and nothing is written
+    #[test]
+    fn a_proposal_of_an_older_breakdown_writes_nothing() {
+        let (_d, db) = broken_db();
+        writes(&db, "as", "s1");
+        assert!(matches!(
+            proposed(&db, proposal("q1", "as"), "k1"),
+            Wrote::New(_)
+        ));
+        assert!(matches!(estimated(&db, "q1", 1, "s1"), Wrote::New(_)));
+        broken_down_as(&db, "b");
+        let old = accepted(&db, 1, "e-q1-1-s1", "a1");
+        assert_eq!(
+            old,
+            Wrote::Refused(FlowRefused::NotCurrent),
+            "reason: accepted_into_the_old_tree"
+        );
+        let more = proposed(&db, proposal("q2", "as"), "k2");
+        assert_eq!(
+            more,
+            Wrote::Refused(FlowRefused::NotCurrent),
+            "reason: proposed_into_the_old_tree"
+        );
+        let task = db.item(&item_of_proposal("q1")).expect("read");
+        assert!(task.is_none(), "reason: written_all_the_same");
+        assert_eq!(tree_ids(&db), ["bo", "bm", "bs", "bt"]);
+    }
+
+    // DLY6 (3.3.6; aeb5c r2 L2) a small item of a broken-down tree with no task yet is claimed
+    // by nobody; a task added under it is
+    #[test]
+    fn an_empty_small_item_of_a_broken_down_tree_is_not_claimed() {
+        let (_d, db) = broken_db();
+        added(add(&db, new_item("e", Some("am"))));
+        assert_eq!(
+            claim_on(&db, "c1", "e"),
+            Wrote::Refused(FlowRefused::EmptySmallItem),
+            "reason: an_empty_small_item_claimed"
+        );
+        added(add(&db, new_item("f", Some("e"))));
+        assert!(matches!(claim_on(&db, "c2", "f"), Wrote::New(_)));
     }
 
     // DSS3 (5.1 §4, R14) the five tables are only added to

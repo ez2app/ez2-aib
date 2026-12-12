@@ -1512,13 +1512,10 @@ fn same_in(dir: &Path, hooks: &Path, a: &str, b: &str, path: &str) -> Result<boo
     Ok(of(a)? == of(b)?)
 }
 
-/// Names git wrote with `-z`.
+/// Names git wrote with `-z`, each as it is: a name may end in a space (afb95 on 28938b4e7 N1).
 fn nul_names(out: &str) -> Vec<String> {
-    out.split('\0')
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_owned)
-        .collect()
+    let names = out.split('\0').filter(|p| !p.is_empty());
+    names.map(str::to_owned).collect()
 }
 
 /// What [`merge_back`] did.
@@ -1635,9 +1632,11 @@ const GITHUB_RUNS: [&str; 2] = ["workflows", "actions"];
 /// A repo path (`/`-separated, as git prints it) a provider would load as settings: any part
 /// named `.codex` / `.claude`, or a file named as in [`crate::seats::PROJECT_SETTINGS`] at any
 /// depth (a seat may open a sub-folder, and the files are looked for upward from there). Compared
-/// without case: macOS and Windows folders are case-insensitive by default.
+/// without case: macOS and Windows folders are case-insensitive by default; and without the
+/// spaces and dots at a part's end, which Windows drops.
 pub fn loads_as_settings(path: &str) -> bool {
-    let parts: Vec<String> = path.split('/').map(str::to_ascii_lowercase).collect();
+    let part = |p: &str| p.trim_end_matches([' ', '.']).to_ascii_lowercase();
+    let parts: Vec<String> = path.split('/').map(part).collect();
     let dir = |p: &String| SETTINGS_DIRS.iter().any(|d| p == d);
     let file = |p: &String| {
         crate::seats::PROJECT_SETTINGS
@@ -2164,6 +2163,8 @@ mod tests {
             "x/.CODEX",
             ".github/workflows/ci.yml",
             ".GitHub/Actions/a/action.yml",
+            "CLAUDE.md ",
+            "sub/.claude./settings.json",
         ] {
             assert!(loads_as_settings(p), "reason: settings_missed {p}");
         }

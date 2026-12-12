@@ -120,8 +120,8 @@ ka '            Row8::Assign(a) => journal_new(db, cx.store, FlowTable::Assigns,
    '            Row8::Assign(a) => drop(a.id.clone()),' \
    a_task_follows_the_first_level_up_that_names_a_rulebook
 # DRO21 (§3) a small item takes a task's own rules
-ka '        if snap.items.iter().any(under) {' \
-   '        if false && snap.items.iter().any(under) {' \
+ka '        if !Layers::of(&snap.items, &snap.broken).is_task(i) {' \
+   '        if false && !Layers::of(&snap.items, &snap.broken).is_task(i) {' \
    a_tasks_own_rules_are_read_at_every_cell_after_the_rulebooks
 # DRO22 (§3) 11 rules of a task's own are taken
 ka '    if b.rules.len() > TASK_RULES_MAX {' \

@@ -581,6 +581,72 @@
       "scope_note": "兩位審過、頭碼沒變才出現的按鈕;只合進本機分支，不推(3.1 §5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.lv_outline",
+      "zh-TW": "總綱",
+      "en": "Outline",
+      "ja": "総綱",
+      "ko": "총강",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "樹上一列的層級名(拆解過的專案)(FLOW 3.3.6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.lv_major",
+      "zh-TW": "大項目",
+      "en": "Major item",
+      "ja": "大項目",
+      "ko": "큰 항목",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "樹上一列的層級名(拆解過的專案)(FLOW 3.3.6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.e_not_current",
+      "zh-TW": "這一項已經不在現在的拆解裡,重新整理再試",
+      "en": "This item is no longer part of the current breakdown; refresh and try again",
+      "ja": "この項目は今の分解に含まれていません。再読み込みしてもう一度お試しください",
+      "ko": "이 항목은 지금 분해에 없습니다. 새로 고친 뒤 다시 시도해 주세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按了舊拆解的項目之後的話(FLOW 3.3.6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.q_state_old",
+      "zh-TW": "這一項已經重新拆過,請重新提",
+      "en": "This part was broken down again; please propose it anew",
+      "ja": "この項目は分解し直されました。もう一度提案してください",
+      "ko": "이 항목은 다시 분해되었습니다. 다시 제안해 주세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "重新拆解以前提的任務,左樹最下面(FLOW 3.3.6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.e_empty_item",
+      "zh-TW": "這個小項目底下還沒有任務,先加任務再領",
+      "en": "There is no task under this small item yet; add one first",
+      "ja": "この小項目にはまだタスクがありません。先にタスクを追加してください",
+      "ko": "이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "空的小項目不能領(FLOW 3.3.6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.card.lv_subtask",
+      "zh-TW": "子任務",
+      "en": "Subtask",
+      "ja": "サブタスク",
+      "ko": "하위 작업",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "項目的卡片上的層級名(FLOW 3.3.6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-card.js 同字"
+    },
+    {
       "key": "ui.devflow.m_brings",
       "zh-TW": "會一起帶進還沒審過的 {names}",
       "en": "It would also bring {names}, not passed yet",

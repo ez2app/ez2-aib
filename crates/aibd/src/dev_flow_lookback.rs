@@ -50,9 +50,11 @@ use crate::dev_flow_api::{
 };
 use crate::dev_flow_notes::{within, NOTES_FIRST};
 use crate::dev_flow_steps::LOOKBACK;
+use aib_store::flow::layers::Layers;
 use aib_store::flow::notes::NoteAck;
 use aib_store::flow::{
-    FlowDb, FlowTable, ItemRow, LookbackRow, Role, TicketKind, Wrote, LOOKBACK_OK, LOOKBACK_PARTIAL,
+    FlowDb, FlowTable, ItemRow, LookbackRow, Role, TicketKind, Tree, Wrote, LOOKBACK_OK,
+    LOOKBACK_PARTIAL,
 };
 use aib_store::{MessageDb, Store};
 use axum::http::StatusCode;
@@ -211,35 +213,10 @@ pub struct Reckoned {
     pub others_moved: Vec<String>,
 }
 
-/// The main item of `item`: the item at level 1 above it (itself at level 1).
-fn main_of<'a>(items: &'a [ItemRow], item: &'a ItemRow) -> &'a ItemRow {
-    let mut at = item;
-    for _ in 0..=aib_store::flow::ITEM_LEVEL_MAX {
-        let Some(p) = at.parent.as_deref() else {
-            break;
-        };
-        match items.iter().find(|i| i.id == p) {
-            Some(up) => at = up,
-            None => break,
-        }
-    }
-    at
-}
-
-/// The tasks (items with nothing under them) under `root`, itself included, in tree order.
-fn tasks_under<'a>(items: &'a [ItemRow], root: &str) -> Vec<&'a ItemRow> {
-    let has_under = |id: &str| items.iter().any(|i| i.parent.as_deref() == Some(id));
-    let mut inside: HashSet<&str> = HashSet::from([root]);
-    // parents come before their children in the tree's order (by level)
-    for i in items {
-        if i.parent.as_deref().is_some_and(|p| inside.contains(p)) {
-            inside.insert(i.id.as_str());
-        }
-    }
-    items
-        .iter()
-        .filter(|i| inside.contains(i.id.as_str()) && !has_under(&i.id))
-        .collect()
+/// The tasks at or under `root`, in the order of the items.
+fn tasks_under<'a>(layers: &Layers<'a>, root: &str) -> Vec<&'a ItemRow> {
+    let under = |i: &&'a ItemRow| layers.up(i).iter().any(|x| x.id == root);
+    layers.tasks().filter(under).collect()
 }
 
 /// A task is done when it is in the fifth cell and an `ok` sheet was taken there since its
@@ -261,11 +238,11 @@ pub(crate) fn task_done(db: &FlowDb, task: &str) -> aib_store::Result<bool> {
 /// under `main`; else none (everything counts).
 fn since_of(
     db: &FlowDb,
-    items: &[ItemRow],
+    tree: &Tree,
     main: &str,
     seat: &str,
 ) -> aib_store::Result<Option<String>> {
-    let ids: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    let ids: HashSet<&str> = tree.items.iter().map(|i| i.id.as_str()).collect();
     let last = db
         .lookbacks_by(seat)?
         .into_iter()
@@ -275,7 +252,7 @@ fn since_of(
         return Ok(Some(l.at));
     }
     let mut first: Option<String> = None;
-    for t in tasks_under(items, main) {
+    for t in tasks_under(&Layers::of(&tree.items, &tree.broken), main) {
         for k in db.tickets_of(&t.id)? {
             if k.kind == TicketKind::Claim.as_str() && k.who == seat {
                 first = match first {
@@ -294,10 +271,9 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
     let Some(tree) = db.tree(&item.project)? else {
         return Ok(Reckoned::default());
     };
-    let items = &tree.items;
+    let layers = Layers::of(&tree.items, &tree.broken);
     let aside = db.aside_now()?;
-    let out = |t: &ItemRow| t.skip_at.is_some() || aside.contains(&t.id);
-    let main = main_of(items, item);
+    let main = layers.main(item);
     let mut done_of: HashMap<String, bool> = HashMap::new();
     let mut done = |id: &str| -> aib_store::Result<bool> {
         if let Some(d) = done_of.get(id) {
@@ -308,10 +284,8 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
         Ok(d)
     };
     // the main item's share: its tasks not put aside
-    let mine: Vec<&ItemRow> = tasks_under(items, &main.id)
-        .into_iter()
-        .filter(|t| !out(t))
-        .collect();
+    let mut mine = tasks_under(&layers, &main.id);
+    mine.retain(|t| !layers.out(t, &aside));
     let mut n_done = 0_i64;
     for t in &mine {
         if done(&t.id)? {
@@ -321,15 +295,7 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
     let total = i64::try_from(mine.len()).unwrap_or(i64::MAX);
     let done_pct = if total == 0 { 0 } else { n_done * 100 / total };
     // the project's seats and the tasks each writes (tree order)
-    let all: Vec<&ItemRow> = items
-        .iter()
-        .filter(|i| !out(i))
-        .filter(|i| {
-            !items
-                .iter()
-                .any(|c| c.parent.as_deref() == Some(i.id.as_str()))
-        })
-        .collect();
+    let all = layers.counted(&aside);
     let mut by_seat: BTreeMap<String, Vec<&ItemRow>> = BTreeMap::new();
     for t in &all {
         for s in db.seats(&t.id, Role::Write)? {
@@ -376,7 +342,7 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
         }));
     }
     // what other seats moved since this seat last looked back
-    let since = since_of(db, items, &main.id, seat)?.unwrap_or_default();
+    let since = since_of(db, &tree, &main.id, seat)?.unwrap_or_default();
     let mut others_moved = Vec::new();
     for t in &all {
         if db.seats(&t.id, Role::Write)?.iter().any(|s| s == seat) {
@@ -396,16 +362,17 @@ pub fn reckon(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Reck
 }
 
 /// The next task `seat` writes under the same main item, with no step yet and not put aside
-/// (test 9: the same seat, the same main item).
+/// (test 9: the same seat, the same main item). None: no more of that main item (3.3.6 r3);
+/// `dev_flow_now` still calls the seat to its next one under another.
 pub fn next_task(db: &FlowDb, item: &ItemRow, seat: &str) -> aib_store::Result<Option<String>> {
     let Some(tree) = db.tree(&item.project)? else {
         return Ok(None);
     };
-    let main = main_of(&tree.items, item);
+    let layers = Layers::of(&tree.items, &tree.broken);
+    let main = layers.main(item);
     let aside = db.aside_now()?;
-    for t in tasks_under(&tree.items, &main.id) {
-        let out = t.skip_at.is_some() || aside.contains(&t.id);
-        if out || t.id == item.id || db.last_step(&t.id)?.is_some() {
+    for t in tasks_under(&layers, &main.id) {
+        if layers.out(t, &aside) || t.id == item.id || db.last_step(&t.id)?.is_some() {
             continue;
         }
         let writers = db.seats(&t.id, Role::Write)?;
@@ -460,9 +427,14 @@ pub fn prompt(
         }
         None => "收件匣讀不到,交單時 AIB 再核".to_owned(),
     };
+    // none under this main item: `dev_flow_now` calls the seat to what it has elsewhere
+    let next = match next_task(db, item, seat)? {
+        Some(t) => format!("你的下一件是 {t}"),
+        None => "這個主項目裡沒有你的下一件,別處有的會再叫你".to_owned(),
+    };
     Ok(format!(
-        "{} 任務:回頭看,看完再領下一個任務。主項目 {}%;同專案的席:{};你上次回頭看以後動過的:{};\
-         {}。交回頭看單 {SUBMIT}:每則訊息一行 {{id, rev, how}}",
+        "{} 任務:回頭看,看完再領下一個任務。主項目 {}%,{next};同專案的席:{};\
+         你上次回頭看以後動過的:{};{}。交回頭看單 {SUBMIT}:每則訊息一行 {{id, rev, how}}",
         item.id,
         r.done_pct,
         list(&now),

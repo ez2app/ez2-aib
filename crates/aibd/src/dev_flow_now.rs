@@ -31,9 +31,10 @@ use crate::dev_flow_steps::{
 use crate::dev_flow_summary::TreeNow;
 use aib_store::flow::calls::CallKey;
 use aib_store::flow::custom::KIND_CUSTOM;
+use aib_store::flow::layers::Layers;
 use aib_store::flow::{
     needs_round, AfterMarkRow, FlowDb, ItemRow, Role, Snapshot, SplitView, TicketKind, WaitView,
-    LEVEL_TASK, MARK_ASKED, MARK_MERGED, MARK_WAITING,
+    MARK_ASKED, MARK_MERGED, MARK_WAITING,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -431,6 +432,8 @@ pub(crate) struct Project<'a> {
     folders: Folders,
     /// The 要先有 go round among the tasks (a file from before that was looked for).
     round: bool,
+    /// The tasks ([`Layers`]), in the tree's order.
+    tasks: Vec<String>,
 }
 
 impl<'a> Project<'a> {
@@ -454,10 +457,16 @@ impl<'a> Project<'a> {
             .collect();
         let mut merged = db.after_marks()?;
         merged.retain(|m| m.kind == MARK_MERGED);
+        let tree = TreeNow::of(&view);
+        let layers = Layers::of(&view.items, &view.broken);
+        let is: HashSet<&str> = layers.tasks().map(|i| i.id.as_str()).collect();
+        let mut tasks = tree.order.clone();
+        tasks.retain(|id| is.contains(id.as_str()));
         Ok(Some(Project {
             db,
             snap,
-            tree: TreeNow::of(&view),
+            tree,
+            tasks,
             waits: db.waits_of(project)?,
             merged,
             rolling: db.rollback_running(project)?.is_some(),
@@ -467,18 +476,9 @@ impl<'a> Project<'a> {
         }))
     }
 
-    /// The items with nothing under them, in the tree's order.
+    /// The tasks ([`Layers::is_task`]), in the tree's order.
     pub(crate) fn tasks(&self) -> Vec<&String> {
-        let all = self.tree.order.iter();
-        all.filter(|id| self.is_task(id)).collect()
-    }
-
-    fn is_task(&self, id: &str) -> bool {
-        !self
-            .view
-            .items
-            .iter()
-            .any(|i| i.parent.as_deref() == Some(id))
+        self.tasks.iter().collect()
     }
 
     fn row(&self, id: &str) -> Option<&ItemRow> {
@@ -701,11 +701,6 @@ impl<'a> Project<'a> {
         let mut any = false;
         for t in self.under(needs) {
             let s = spot_of(self.db, self.snap, t)?;
-            let level = self.row(t).map(|i| i.level);
-            // a main or small item with no task in it: nothing under it to do
-            if s.kind.is_none() && level != Some(LEVEL_TASK) {
-                continue;
-            }
             any = true;
             let writer = self.db.writer(t)?;
             let w = if s.kind.as_deref() != Some(LOOKBACK) {

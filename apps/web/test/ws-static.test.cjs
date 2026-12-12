@@ -407,7 +407,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       document: { hidden: true }, W: L['zh-TW'], openId: 'dfp_1', reads: 0, setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => String(x),
       $: (id) => (id === 'dfProgRows' ? rows : node()), el: (tag, cls, text) => Object.assign(node(), { tag, cls, textContent: text === undefined ? '' : text }),
-      tree: [{ id: 'dfi_s', level: 1, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, ord: 1, parent: 'dfi_s', name: 'Pear' }],
+      tree: [{ id: 'dfi_s', level: 1, task: false, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, task: true, ord: 1, parent: 'dfi_s', name: 'Pear' }],
     };
     px.kids = (p) => px.tree.filter((i) => (i.parent || '') === (p || ''));
     const P = (o) => Object.assign({ cell: 'code', state: 'working', since: '2026-12-11T09:00:00.000Z', ms: 0, work_ms: 0, estimated: false, cells: [] }, o);
@@ -713,7 +713,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     };
     sx.el = (tag, cls, text) => { const e = node(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
     sx.btn = (text, fn, cls) => { const e = sx.el('button', 'k' + (cls ? ' ' + cls : ''), text); e.addEventListener('click', fn); return e; };
-    const R = (id, parent, level, state, dot, more) => Object.assign({ id, parent, level, ord: 1, name: 'N ' + id, rev: 1, state, dot }, more || {});
+    const R = (id, parent, level, state, dot, more) => Object.assign({ id, parent, level, layer: ['', 'minor', 'task', 'subtask'][level], ord: 1, name: 'N ' + id, rev: 1, state, dot }, more || {});
     const tree = {
       project: 'dfp_1', tree_rev: 3, progress: { done: 1, total: 3 },
       rows: [
@@ -722,12 +722,13 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
         R('dfi_t2', 'dfi_s1', 2, 'running', 'waiting', { at: { cell: 'code', kind: 'code' }, ai: { seat: 'seat_x9', brand: null } }),
         R('dfi_t4', 'dfi_t2', 3, 'running', 'working', { at: { cell: 'own_1', kind: 'custom', name: 'Check-ssl' } }),
         R('dfi_t5', 'dfi_s1', 2, 'running', 'idle'),
-        R('dfi_s2', null, 1, 'cancelled', 'idle', { progress: { done: 0, total: 0 } }),
+        R('dfi_s2', null, 1, 'cancelled', 'idle'),
         R('dfi_t3', 'dfi_s2', 2, 'cancelled', 'idle'),
       ],
       proposals: [
         { id: 'dfq_1', rev: 2, parent: 'dfi_s1', name: 'Peel', estimated: true, estimate: { minutes: 30, why: '<b>one page</b>' } },
         { id: 'dfq_2', rev: 1, parent: 'dfi_s1', name: 'Plum', estimated: false },
+        { id: 'dfq_3', rev: 1, parent: 'dfi_gone', name: 'Old-fig', estimated: true, estimate: { minutes: 5, why: 'w' }, stale: true },
       ],
     };
     const board = [
@@ -757,11 +758,14 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(sx.reads[0] === 'GET /api/v1/dev-flow/projects/dfp_1/tree' && sx.SIDE.draws === 1, 'reason: devflow_side_not_read ' + sx.reads[0]);
       ok(tabs().join('|') === [fill3(W.tr_running, 4), fill3(W.tr_done, 1), fill3(W.tr_cancelled, 2)].join('|'), 'reason: devflow_side_tab_counts ' + tabs().join('|'));
       // 收著:只看到小項目;展開了,執行中這一頁的列數 = 分頁上的數;展開只記 id
-      ok(rowsShown().length === 1 && texts(rowsShown()[0]).includes('N dfi_s1'), 'reason: devflow_side_collapsed_rows');
+      const oldRow = rowsShown().find((r) => texts(r).includes('Old-fig'));
+      ok(rowsShown().length === 2 && texts(rowsShown()[0]).includes('N dfi_s1'), 'reason: devflow_side_collapsed_rows');
+      // 3.3.6:重新拆過以前提的,寫出來請重新提,沒有「同意」
+      ok(oldRow && texts(oldRow).includes(W.q_state_old) && !all(oldRow, (x) => x.tag === 'button').length, 'reason: devflow_old_proposal_offered');
       const toggle = (r) => all(r, (x) => x.tag === 'button' && /dftg/.test(x.className))[0];
       toggle(rowsShown()[0]).on.click();
       toggle(rowsShown().find((r) => texts(r).includes('N dfi_t2'))).on.click();
-      ok(rowsShown().length === 4 && !texts(ids.dfSideRows).includes('N dfi_t1') && !texts(ids.dfSideRows).includes('N dfi_s2'), 'reason: devflow_side_running_rows_not_the_count ' + rowsShown().length);
+      ok(rowsShown().length === 5 && !texts(ids.dfSideRows).includes('N dfi_t1') && !texts(ids.dfSideRows).includes('N dfi_s2'), 'reason: devflow_side_running_rows_not_the_count ' + rowsShown().length);
       const kept = store['aib.devflow.tree'] || '';
       ok(kept.includes('dfi_s1') && kept.includes('dfi_t2') && !kept.includes('N dfi'), 'reason: devflow_side_keeps_names_or_not_ids ' + kept);
       ok(texts(ids.dfSideRows).includes(W.ai_unknown) && !texts(ids.dfSideRows).includes('seat_x9') && texts(ids.dfSideRows).includes('cell code') && texts(ids.dfSideRows).includes('Check-ssl') && texts(ids.dfSideRows).includes('做完 1 / 3'), 'reason: devflow_side_row_words');
@@ -1003,6 +1007,28 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     for (let i = 0; i < 10; i++) tz.TR.lines.push('r' + i);
     tz.taskRulesSave(i4);
     ok(tz.posts.length === 1 && tz.said === W.ta_e_many, 'reason: devflow_task_rules_over_ten_sent');
+  }
+  {
+    // 3.3.6 兩種樹的層級:名字與按鈕照 AIB 給的 layer;拆解過的樹沒有「移到…」;沒有 layer 就不寫層級
+    const a = js.indexOf('  // 是總綱、大項目、小項目、任務還是子任務'), b = js.indexOf('  // ── 規章選單與另加規章(FLOW 2.2');
+    ok(a > 0 && b > a, 'reason: devflow_layer_block_missing');
+    const draw = (tree) => {
+      const lx = { W, fill, el, btn, document: { addEventListener() {} }, ui: {}, TEAM: {}, TR: {}, fmtAt: (x) => String(x), isTask: (i) => i.task === true, own: (o, k) => Object.prototype.hasOwnProperty.call(o, k), tree: { items: tree }, $: () => mk(), WeakMap };
+      lx.items = () => tree; lx.kids = (p) => tree.filter((i) => (i.parent || '') === (p || ''));
+      vm.createContext(lx);
+      vm.runInContext(js.slice(a, b) + '\nthis.itemRow = itemRow;', lx);
+      const top = lx.kids('');
+      return top.map((i, n) => lx.itemRow(i, n, top.length));
+    };
+    const I = (id, parent, level, layer, task) => Object.assign({ id, parent, level, ord: 1, rev: 1, name: 'N ' + id, tests: [], task }, layer ? { layer } : {});
+    const heads = (x, out = []) => { if (x.cls === 'dflv') out.push(x.textContent); for (const k of x.kids || []) heads(k, out); return out; };
+    const of = (rows, f) => rows.map((x) => { const go = (y) => (f(y) ? 1 : 0) + (y.kids || []).map(go).reduce((m, n) => m + n, 0); return go(x); }).reduce((m, n) => m + n, 0);
+    const split = draw([I('o', null, 1, 'outline', false), I('m', 'o', 2, 'major', false), I('s', 'm', 3, 'minor', false), I('t', 's', 4, 'task', true)]);
+    ok(split.flatMap((x) => heads(x)).join() === [W.lv_outline, W.lv_major, W.lv1, W.lv2].join(), 'reason: devflow_layer_words_of_a_broken_down_tree ' + split.flatMap((x) => heads(x)).join());
+    ok(!of(split, (y) => y.cls === 'dfsel') && of(split, (y) => y.textContent === W.under_here) === 3, 'reason: devflow_broken_down_item_moved_across');
+    const hand = draw([I('s', null, 1, 'minor', false), I('t', 's', 2, 'task', false), I('u', 't', 3, 'subtask', true)]);
+    ok(hand.flatMap((x) => heads(x)).join() === [W.lv1, W.lv2, W.lv3].join() && of(hand, (y) => y.cls === 'dfsel') === 3 && of(hand, (y) => y.textContent === W.under_here) === 2, 'reason: devflow_layer_words_of_a_tree_by_hand');
+    ok(!draw([I('x', null, 1, '', true)]).flatMap((x) => heads(x)).length, 'reason: devflow_layer_guessed_from_the_level');
   }
   {
     // 任務名旁「+N 條」、單子照的版本與語言:進度那一段
@@ -9034,7 +9060,7 @@ const shortcutChecks = (async () => {
   const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.card.'));
   ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(16)] === t[l])), 'reason: card_glossary_differs');
   const W = L['zh-TW'], U = '/api/v1/dev-flow/items/';
-  const card = { id: 'dfi_1', project: 'dfp_1', name: 'Kiwi', level: 4, number: '1.2.1.3', state: 'running', dot: 'working', up: [{ id: 'dfi_0', name: 'Fig', level: 3 }],
+  const card = { id: 'dfi_1', project: 'dfp_1', name: 'Kiwi', level: 4, layer: 'task', task: true, number: '1.2.1.3', state: 'running', dot: 'working', up: [{ id: 'dfi_0', name: 'Fig', level: 3 }],
     ask: { from: 'dfi_0', from_parent: true, rows: [{ point: 'p1', text: 'sum', quote: '<b>Mango</b>', said_by: 'you', at: 'T1' }, { point: 'p2', text: 'Plum-idea', said_by: 'ai' }], agreed: { by: 'page:1', at: 'T2' } },
     at: { cell: 'code', kind: 'code', n: 4, of: 9 },
     stations: [{ cell: 'plan', kind: 'plan', times: 2, sent_back: 1, worked_ms: 120000 }, { cell: 'review_plan', kind: 'review_plan', passed_by: true }, { cell: 'code', kind: 'code', times: 1, now: true, since: { at: 'T3', kind: 'wait' } }, { cell: 'hand_in', kind: 'hand_in' }],
@@ -9053,7 +9079,7 @@ const shortcutChecks = (async () => {
     let t = texts(body);
     ok(c.gets.join() === U + 'dfi_1/card,' + U + 'dfi_1/timeline' && c.inits.every((i) => i.method === 'GET' && i.headers.Authorization === 'Bearer tok'), 'reason: card_reads ' + c.gets.join());
     ok(t.includes('<b>Mango</b>') && t.includes(W.ask_up) && t.includes('Plum-idea') && t.includes(W.ai_says) && t.includes(W.agreed.replace('{at}', 'at T2')), 'reason: card_ask ' + t);
-    ok(t.includes('1.2.1.3') && t.includes('第 4 格,共 9 格') && t.includes(W.passed_by) && t.includes(W.sent_back.replace('{n}', '1')) && t.includes(W.since_wait.replace('{at}', 'at T3')) && t.includes('2 分'), 'reason: card_stations ' + t);
+    ok(t.includes(' · ' + W.lv_task + ' · ') && t.includes('1.2.1.3') && t.includes('第 4 格,共 9 格') && t.includes(W.passed_by) && t.includes(W.sent_back.replace('{n}', '1')) && t.includes(W.since_wait.replace('{at}', 'at T3')) && t.includes('2 分'), 'reason: card_stations ' + t);
     ok(t.includes('Claude') && t.includes('未知品牌') && !/seat_|page:|undefined|NaN|\[object|—|\?/.test(t), 'reason: card_shows_an_id_or_a_gap ' + t);
     const says = (what) => { const li = all(body, (x) => x.tag === 'li' && /^k-/.test(x.className) && x.kids[0].textContent === what); return li.map((x) => x.kids[1].textContent).join('|'); };
     const heads = () => all(body, (x) => x.tag === 'h3').map((x) => x.textContent).join();

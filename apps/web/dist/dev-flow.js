@@ -52,7 +52,7 @@
       e_other: '沒有建立',
       open: '打開', back_all: '全部專案', tree_empty: '還沒有小項目。在下面加第一個。',
       add_top: '加一個小項目', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
-      lv1: '小項目', lv2: '任務', lv3: '子任務', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
+      lv1: '小項目', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項目', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項目底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
       skip: '先不做', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
       tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
       e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
@@ -137,7 +137,7 @@
       e_other: 'Not created',
       open: 'Open', back_all: 'All projects', tree_empty: 'No small items yet. Add the first one below.',
       add_top: 'Add a small item', add_under: 'Add under “{name}”', add_name: 'Name', add_tests: 'How to test (one per line)', add_est: 'Expected minutes (optional)', add_go: 'Add',
-      lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
+      lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', lv_outline: 'Outline', lv_major: 'Major item', e_not_current: 'This item is no longer part of the current breakdown; refresh and try again', q_state_old: 'This part was broken down again; please propose it anew', e_empty_item: 'There is no task under this small item yet; add one first', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
       skip: 'Not now', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
       tests_btn: 'How to test ({n})', line_no: 'No. {n}', del: 'Remove this one', new_lines: 'New ones (one per line)', save: 'Save', min: '{n} min',
       e_stale: 'Another page changed this first; it has been read again. Please do it once more', e_cycle: 'An item cannot go under itself or under its own items', e_deep: 'Three levels at most: this would go deeper',
@@ -222,7 +222,7 @@
       e_other: '作成されませんでした',
       open: '開く', back_all: 'すべてのプロジェクト', tree_empty: '小項目はまだありません。下で最初の一つを追加してください。',
       add_top: '小項目を追加', add_under: '「{name}」の下に追加', add_name: '名前', add_tests: '試し方(1 行に 1 つ)', add_est: '見込み時間・分(省略可)', add_go: '追加',
-      lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
+      lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', lv_outline: '総綱', lv_major: '大項目', e_not_current: 'この項目は今の分解に含まれていません。再読み込みしてもう一度お試しください', q_state_old: 'この項目は分解し直されました。もう一度提案してください', e_empty_item: 'この小項目にはまだタスクがありません。先にタスクを追加してください', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
       skip: '後回し', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
       tests_btn: '試し方({n} 件)', line_no: '第 {n} 項', del: 'この項を削除', new_lines: '追加する項(1 行に 1 つ)', save: '保存', min: '{n} 分',
       e_stale: '別のページが先に変更しました。読み直したので、もう一度操作してください', e_cycle: '自分自身や自分の下には移動できません', e_deep: '最大 3 階層です。この操作では超えてしまいます',
@@ -307,7 +307,7 @@
       e_other: '만들지 못했습니다',
       open: '열기', back_all: '전체 프로젝트', tree_empty: '아직 작은 항목이 없습니다. 아래에서 첫 항목을 추가하세요.',
       add_top: '작은 항목 추가', add_under: '“{name}” 아래에 추가', add_name: '이름', add_tests: '테스트 방법(한 줄에 하나)', add_est: '예상 시간·분(선택)', add_go: '추가',
-      lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
+      lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', lv_outline: '총강', lv_major: '큰 항목', e_not_current: '이 항목은 지금 분해에 없습니다. 새로 고친 뒤 다시 시도해 주세요', q_state_old: '이 항목은 다시 분해되었습니다. 다시 제안해 주세요', e_empty_item: '이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
       skip: '나중에', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
       tests_btn: '테스트 방법({n}개)', line_no: '{n}번', del: '이 줄 삭제', new_lines: '새로 추가할 줄(한 줄에 하나)', save: '저장', min: '{n}분',
       e_stale: '다른 페이지가 먼저 바꿨습니다. 다시 읽었으니 한 번 더 해 주세요', e_cycle: '자기 자신이나 자기 아래로는 옮길 수 없습니다', e_deep: '최대 3단계입니다. 이렇게 하면 넘습니다',
@@ -523,6 +523,10 @@
   function treeSay(text, good) { const m = $('dfTreeMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
   const items = () => (tree && Array.isArray(tree.items) ? tree.items.filter((i) => i && typeof i === 'object') : []);
   const kids = (parent) => items().filter((i) => (i.parent || '') === (parent || '')).sort((a, b) => a.ord - b.ord);
+  // 是總綱、大項目、小項目、任務還是子任務,是不是任務:都照 AIB 給的 layer、task,不照 level 猜(3.3.6);沒有 layer 就不寫
+  const LAYER = { outline: 'lv_outline', major: 'lv_major', minor: 'lv1', task: 'lv2', subtask: 'lv3' };
+  const layerWord = (it) => (own(LAYER, it.layer) ? W[LAYER[it.layer]] : '');
+  const brokenDown = () => items().some((i) => i.layer === 'outline');
   const depthUnder = (id) => kids(id).reduce((d, c) => Math.max(d, 1 + depthUnder(c.id)), 0);
   function under(id) { const out = new Set(); const walk = (p) => { for (const c of kids(p)) { out.add(c.id); walk(c.id); } }; walk(id); return out; }
 
@@ -567,7 +571,7 @@
 
   // 改樹的一次:每次新鑰匙;連不上之後同一件事再按,送同一把(不會改兩次)
   let actPending = null, acting = false;
-  const WHY_WORDS = { revision_mismatch: 'e_stale', item_cycle: 'e_cycle', too_deep: 'e_deep', already_skipped: 'e_skipped', name: 'e_name', how_to_test: 'e_test', est_min: 'e_est', why: 'e_why', idem_conflict: 'e_conflict', task_rules_too_many: 'ta_e_many', line_text: 'rb_e_line' };
+  const WHY_WORDS = { not_current: 'e_not_current', empty_small_item: 'e_empty_item', revision_mismatch: 'e_stale', item_cycle: 'e_cycle', too_deep: 'e_deep', already_skipped: 'e_skipped', name: 'e_name', how_to_test: 'e_test', est_min: 'e_est', why: 'e_why', idem_conflict: 'e_conflict', task_rules_too_many: 'ta_e_many', line_text: 'rb_e_line' };
   async function send(body, done) {
     if (acting) return;
     const sig = JSON.stringify(body);
@@ -599,7 +603,7 @@
     if (it.parent) add('', W.top);
     for (const c of items().slice().sort((a, b) => a.level - b.level || a.ord - b.ord)) {
       if (c.id === it.id || mine.has(c.id) || c.id === (it.parent || '') || c.level + 1 + deep > 3) continue;
-      add(c.id, (W['lv' + c.level] || '') + ' · ' + String(c.name || ''));
+      add(c.id, [layerWord(c), String(c.name || '')].filter(Boolean).join(' · '));
     }
     sel.addEventListener('change', () => {
       if (sel.value === '#') return;
@@ -649,7 +653,7 @@
   function itemRow(it, idx, count) {
     const li = el('li', 'dfit' + (it.skip_at ? ' skip' : ''));
     const head = el('div', 'dfithead');
-    head.appendChild(el('span', 'dflv', W['lv' + it.level] || ''));
+    if (layerWord(it)) head.appendChild(el('span', 'dflv', layerWord(it)));
     head.appendChild(el('span', 'dfnm', String(it.name || '')));
     if (it.est_min) head.appendChild(el('span', 'dfat', fill(W.min, { n: Number(it.est_min) })));
     if (it.skip_at) {
@@ -661,12 +665,12 @@
     const bar = el('div', 'dfbtns');
     const up = btn(W.up, () => moveTo(it, it.parent, idx)); up.disabled = idx === 0; bar.appendChild(up);
     const down = btn(W.down, () => moveTo(it, it.parent, idx + 2)); down.disabled = idx === count - 1; bar.appendChild(down);
-    bar.appendChild(moveSelect(it));
+    if (!brokenDown()) bar.appendChild(moveSelect(it)); // 拆解過的樹只在同一個上層裡換順序
     if (typeof it.follows === 'string') bar.appendChild(assignSelect(it));
     const n = Array.isArray(it.tests) ? it.tests.length : 0;
     bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; drawTree(); }));
     if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; drawTree(); }));
-    if (it.level < 3) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
+    if (own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
     if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
     if (!it.skip_at && n) bar.appendChild(btn(W.a_btn, () => { ui.accept = ui.accept === it.id ? '' : it.id; if (ui.accept) accOpen(it); drawTree(); }));
     if (Array.isArray(it.task_rules) && isTask(it)) bar.appendChild(btn(fill(W.ta_btn, { n: it.task_rules.length }), () => { ui.rules = ui.rules === it.id ? '' : it.id; TR.item = ''; drawTree(); }));
@@ -701,9 +705,9 @@
     sel.addEventListener('change', () => bfSend({ type: 'dev_flow_rulebook_assign', target: { item: it.id }, rulebook: sel.value || null }, loadTree));
     return sel;
   }
-  // 2.2.3 任務另加規章:只有任務(底下沒有東西的第二、三層);只收 {text}、整份送、最多 10 條;只能加,下一步才看到
+  // 2.2.3 任務另加規章:只有任務;只收 {text}、整份送、最多 10 條;只能加,下一步才看到
   const TR = { item: '', lines: [] };
-  const isTask = (it) => it.level >= 2 && !kids(it.id).length;
+  const isTask = (it) => it.task === true;
   function trDraw() { drawnTree = null; drawTree(); }
   function taskRulesBox(it) {
     if (TR.item !== it.id) { TR.item = it.id; TR.lines = it.task_rules.map((r) => String((r && r.text) || '')); }
@@ -778,8 +782,8 @@
   // R23:格的內部代號不上畫面;認得的換成四語的字,不認得的(新版規章的格)說「其他步驟」
   const CELL_WORD = { claim: 'c_claim', code: 'c_code', review_other: 'c_review', lookback: 'c_lookback' };
   const cellWord = (c) => W[Object.prototype.hasOwnProperty.call(CELL_WORD, c) ? CELL_WORD[c] : 'c_other'];
-  // 任務 = 第二、三層(小項目底下的任務、子任務),照樹的順序;先不做的不列
-  function tasks() { const out = []; const walk = (p) => { for (const c of kids(p)) { if (c.level >= 2 && !c.skip_at) out.push(c); walk(c.id); } }; walk(''); return out; }
+  // 任務照樹的順序;先不做的不列
+  function tasks() { const out = []; const walk = (p) => { for (const c of kids(p)) { if (c.task === true && !c.skip_at) out.push(c); walk(c.id); } }; walk(''); return out; }
   function dur(ms) { const m = Math.floor((Number(ms) || 0) / 60000); if (m < 1) return W.d_lt1; const h = Math.floor(m / 60); return h ? fill(W.d_hm, { h, m: m % 60 }) : fill(W.d_m, { m }); }
   function progRow(it, p, bad) {
     const li = el('li', 'dfrow dfpg');
@@ -2367,7 +2371,7 @@
     }
     li.appendChild(el('span', 'dfdot ' + dotOf(r), ''));
     li.appendChild(btn(String(r.name || ''), () => openCard(r), 'dfsn'));
-    if (Number(r.level) === 1 && r.progress) {
+    if (r.progress) {
       const pg = el('progress', 'dfpbar');
       pg.max = Math.max(1, Number(r.progress.total) || 0); pg.value = Number(r.progress.done) || 0;
       pg.setAttribute('aria-label', progWord(r.progress));
@@ -2375,7 +2379,7 @@
       li.appendChild(el('span', 'dfat', progWord(r.progress)));
     } else if (r.at) li.appendChild(el('span', 'dfat', HELP.cell(r.at)));
     if (r.ai) li.appendChild(el('span', 'dfai', aiWord(r.ai)));
-    if (Number(r.level) === 1 && r.state === 'running') li.appendChild(btn(W.q_add, () => { ADD.at = ADD.at === r.id ? '' : r.id; ADD.note = ''; drawSide(); }));
+    if (r.layer === 'minor' && r.state === 'running') li.appendChild(btn(W.q_add, () => { ADD.at = ADD.at === r.id ? '' : r.id; ADD.note = ''; drawSide(); }));
     if (ADD.at === r.id) li.appendChild(addBox(r));
     return li;
   }
@@ -2418,6 +2422,14 @@
       m.appendChild(d);
     }
   }
+  // 重新拆過以前提的任務:它的小項目已經不在樹裡,排不進去,只說要重新提
+  function oldProposal(q) {
+    const li = el('li', 'dfsr');
+    li.setAttribute('role', 'treeitem');
+    li.appendChild(el('span', 'dfsn', String(q.name || '')));
+    li.appendChild(el('span', 'dfat', W.q_state_old));
+    return li;
+  }
   function drawSide() {
     const sig = JSON.stringify([openId, SIDE.got, SIDE.bad, SIDE.tab, SIDE.open, SIDE.fold, ADD.at, ADD.note, ADD.busy, sideRows().map((r) => (r.at ? HELP.cell(r.at) : ''))]);
     if (document.hidden || sig === SIDE.drawn) return; // 藏起來不畫;一樣不動
@@ -2435,6 +2447,7 @@
     sideTabs(rows);
     const shown = rows.filter((r) => sideShown(r, byId));
     for (const r of shown) list.appendChild(sideRow(r, rows));
+    if (SIDE.tab === 'running') for (const q of SIDE.got && Array.isArray(SIDE.got.proposals) ? SIDE.got.proposals : []) if (q && q.stale === true) list.appendChild(oldProposal(q));
     const empty = $('dfSideEmpty');
     empty.textContent = SIDE.bad ? W.tr_bad : W.tr_none; empty.hidden = SIDE.fold || (!SIDE.bad && shown.length > 0);
     if (SIDE.fold) miniDraw(rows);
@@ -2473,7 +2486,7 @@
   }
 
   // 3.3.5 加一個任務:提出 → 寫這一項的 AI 估時間 → 本人「同意」(確認的窗)→ AIB 排進樹裡
-  const Q_WHY = { not_estimated: 'q_not_est', already_accepted: 'q_already', revision_mismatch: 'e_stale', item_done: 'q_item_done', not_small_item: 'q_not_small', name: 'e_name', how_to_test: 'e_test', owner_check_unavailable: 'a_nowin', denied: 'a_denied', expired: 'a_denied', content_changed: 'q_changed', idem_conflict: 'e_conflict' };
+  const Q_WHY = { not_current: 'e_not_current', not_estimated: 'q_not_est', already_accepted: 'q_already', revision_mismatch: 'e_stale', item_done: 'q_item_done', not_small_item: 'q_not_small', name: 'e_name', how_to_test: 'e_test', owner_check_unavailable: 'a_nowin', denied: 'a_denied', expired: 'a_denied', content_changed: 'q_changed', idem_conflict: 'e_conflict' };
   const qWords = (r) => W[own(Q_WHY, r.code) ? Q_WHY[r.code] : r.status === 403 ? 'e_page_act' : 'e_other_act'];
   function addSay(t) { ADD.note = t; SIDE.drawn = null; drawSide(); }
   async function addSend(body, keyOf) {

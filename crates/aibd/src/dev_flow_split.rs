@@ -2079,8 +2079,9 @@ mod tests {
     use aib_core::flowrec::event::BREAKDOWN_MADE;
     use aib_core::ports::BootClock;
     use aib_store::flow::{
-        DraftLock, DraftRow, Filer, ItemEdit, NewPoint, NewTicket, PointRow, Put, StepRow,
-        StepWrite, TalkRow, TicketKind, PERSON, POINT_DECIDED, POINT_NOT_THIS, SOURCE_HUMAN_PAGE,
+        DraftLock, DraftRow, Filer, ItemEdit, NewEstimate, NewPoint, NewRole, NewTicket, PointRow,
+        Put, Role, StepRow, StepWrite, TalkRow, TicketKind, PERSON, POINT_DECIDED, POINT_NOT_THIS,
+        SOURCE_HUMAN_PAGE,
     };
     use aib_store::{Member, ThreadRow};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -2592,6 +2593,140 @@ mod tests {
         assert_eq!(s1["est_min"], 60);
         assert_eq!(s1["est_missing"], 1, "reason: estimate_taken_as_whole");
         assert!(card("s2")["basics"].get("est_missing").is_none());
+    }
+
+    /// `seat` named to write `item`.
+    fn writes(h: &Here, item: &str, seat: &str) {
+        let r = NewRole {
+            id: format!("r-{item}"),
+            item: item.to_owned(),
+            role: Role::Write,
+            seat: seat.to_owned(),
+            active: true,
+            set_by: BY.to_owned(),
+            at: AT.to_owned(),
+        };
+        let k = format!("r-{item}");
+        let w = h.db.assign(r, key(PAGE, &k), kept, |r| r.id.clone());
+        assert!(matches!(w.expect("assign"), Wrote::New(_)));
+    }
+
+    fn left_tree(h: &Here, p: &str) -> Value {
+        let db = Ok(h.db.clone());
+        ok(crate::dev_flow_board::tree_answer(true, db, &h.store, p))
+    }
+
+    fn on_board(h: &Here) -> Value {
+        let db = Ok(h.db.clone());
+        ok(crate::dev_flow_board::board_answer(true, db, &h.store))["projects"][0].clone()
+    }
+
+    // DLY7 (3.3.6; aeb5c r1 L4, r2 L1) how many tasks there are is one number in the left tree,
+    // on the board, on the card and in a 回頭看: a small item still empty is none, one put aside
+    // by the person, itself or above it, is not counted. Each row says its own layer
+    #[test]
+    fn the_four_places_count_the_same_tasks_of_a_broken_down_tree() {
+        let h = here();
+        let p = h.ready(&[A]);
+        let mut items = tree();
+        items.push(item("t4", Some("s1"), "task"));
+        ok(h.seat(A, &submit(&p, 1, items, "b1")));
+        let empty = json!({
+            "type": crate::dev_flow_api::ITEM_ADD, "project": p, "parent": h.id(&p, "m1"),
+            "name": "not yet", "how_to_test": "open it", "idem_key": "e1",
+        });
+        let empty = text(&ok(h.flow_act(FlowAct::ItemAdd, &empty))["item"]["id"]);
+        for k in ["t1", "t2", "t3", "t4"] {
+            writes(&h, &h.id(&p, k), B);
+        }
+        ok(h.page(&defer(&h.id(&p, "t2"), h.tree_rev(&p), "d1")));
+        ok(h.page(&defer(&h.id(&p, "s2"), h.tree_rev(&p), "d2")));
+        let tree = left_tree(&h, &p);
+        assert_eq!(tree["progress"]["total"], 2, "reason: left_tree_count");
+        assert_eq!(on_board(&h)["total"], 2, "reason: board_count");
+        let o = h.id(&p, "o");
+        let db = Ok(h.db.clone());
+        let card = ok(crate::dev_flow_card::card_answer(true, db, &h.store, &o));
+        assert_eq!(card["places"]["total"], 2, "reason: card_count");
+        let t1 = h.db.item(&h.id(&p, "t1")).expect("read").expect("t1");
+        let now = crate::dev_flow_lookback::reckon(&h.db, &t1, A).expect("reckon");
+        assert_eq!(now.others_now[0]["total"], 2, "reason: lookback_count");
+        let row = |id: &str| {
+            let rows = tree["rows"].as_array().expect("rows");
+            let one = rows.iter().find(|r| r["id"] == id);
+            one.expect("reason: no_row").clone()
+        };
+        let layers: Vec<Value> = ["o", "m1", "s1", "t1"]
+            .iter()
+            .map(|k| row(&h.id(&p, k))["layer"].clone())
+            .collect();
+        assert_eq!(json!(layers), json!(["outline", "major", "minor", "task"]));
+        for k in ["o", "m1", "s1"] {
+            let has = row(&h.id(&p, k))["progress"]["total"].clone();
+            assert_eq!(has, 2, "reason: no_progress_of {k}");
+        }
+        assert_eq!(row(&empty)["task"], false, "reason: empty_taken_as_a_task");
+        assert!(row(&empty).get("progress").is_none(), "reason: bar_of_none");
+        let aside = row(&h.id(&p, "t3"))["state"].clone();
+        assert_eq!(aside, "cancelled", "reason: put_aside_still_running");
+    }
+
+    // DLY8 (3.3.6) what was proposed under a small item broken down again since is `stale`: it
+    // waits for nobody, and no window is asked for it
+    #[test]
+    fn a_proposal_of_an_older_breakdown_waits_for_nobody() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let s1 = h.id(&p, "s1");
+        writes(&h, &s1, A);
+        let b = json!({
+            "type": crate::dev_flow_api::TASK_PROPOSE, "parent": s1, "name": "one more",
+            "how_to_test": "open it", "idem_key": "q1",
+        });
+        let q = text(&ok(h.flow_act(FlowAct::TaskPropose, &b))["proposal"]["id"]);
+        let e = NewEstimate {
+            id: "e1".to_owned(),
+            proposal: q.clone(),
+            proposal_rev: 1,
+            minutes: 30,
+            why: "one file".to_owned(),
+            who: A.to_owned(),
+        };
+        let w = h.db.estimate(e, key(A, "e1"), kept, |r| r.id.clone());
+        assert!(matches!(w.expect("estimate"), Wrote::New(_)));
+        assert!(left_tree(&h, &p)["proposals"][0].get("stale").is_none());
+        assert_eq!(on_board(&h)["waiting"]["agree"], 1);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b2")));
+        let shown = left_tree(&h, &p)["proposals"][0].clone();
+        assert_eq!(shown["stale"], true, "reason: not_said_as_old");
+        assert_eq!(
+            on_board(&h)["waiting"]["agree"],
+            0,
+            "reason: still_waited_for"
+        );
+        let take = json!({
+            "type": crate::dev_flow_api::TASK_ACCEPT, "proposal": q, "rev": 1, "idem_key": "a1",
+        });
+        let got = code(&h.flow_act(FlowAct::TaskAccept, &take));
+        let gone = (StatusCode::CONFLICT, "not_current".to_owned());
+        assert_eq!(got, gone, "reason: a_window_for_an_old_one");
+    }
+
+    // DLY9 (3.3.6 r3) the main item of a broken-down tree is the major one: the next task and
+    // the share done are of that one; a task of the same seat under another is not its next
+    #[test]
+    fn a_lookback_keeps_to_the_major_item_of_the_task() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let of = |k: &str| h.db.item(&h.id(&p, k)).expect("read").expect("item");
+        writes(&h, &of("t1").id, A);
+        writes(&h, &of("t3").id, A);
+        let next = |k: &str| crate::dev_flow_lookback::next_task(&h.db, &of(k), A).expect("next");
+        assert_eq!(next("t1"), None, "reason: next_under_another_major");
+        writes(&h, &of("t2").id, A);
+        assert_eq!(next("t1"), Some(of("t2").id), "reason: not_its_next");
     }
 
     // DSP-again (18992 讀取碼 r1 L1, N2) after a 重拆 the new item has the words, and the old one

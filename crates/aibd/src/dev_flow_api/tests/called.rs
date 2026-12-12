@@ -1263,6 +1263,26 @@ fn what_needs_an_item_with_nothing_to_do_waits_for_the_person() {
     );
 }
 
+// DNW59 (3.3.6, 做法 r1 §6) by hand a task sits on the second layer: one needed and not begun is
+// waited for, the item it is under is not taken as empty
+#[test]
+fn a_needed_task_by_hand_not_begun_is_waited_for() {
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let p = h.project();
+    let orchard = id_of(h.page(&add(&p, "Orchard", "o")));
+    let x = id_of(h.page(&add_under(&p, &orchard, "Xigua", "x")));
+    let field = id_of(h.page(&add(&p, "Field", "f")));
+    let yam = id_of(h.page(&add_under(&p, &field, "Yam", "y")));
+    ok(h.page(&assign(&x, "write", A, "wx")));
+    ok(h.page(&assign(&yam, "write", B, "wy")));
+    ok(h.split(&msgs, &need(&field, &orchard, true, "n1")));
+    let now = h.now(B);
+    assert_eq!(now["item"], Value::Null, "reason: begun_before_it");
+    assert_eq!(now["waits"], "needs", "reason: taken_as_empty {now}");
+    assert_eq!(h.now(A)["item"], json!(x), "reason: not_called");
+}
+
 // DNW22 (T18) the seat's mode not read: its calls stay as they are, nothing is told twice
 #[test]
 fn a_mode_not_read_takes_no_call_back() {

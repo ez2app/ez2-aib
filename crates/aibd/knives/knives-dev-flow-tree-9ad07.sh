@@ -55,8 +55,8 @@ ka '    if matches!(said, WindowSaid::Approved) {' \
 
 # ---- 3.3.1 the left tree, 3.3.6 the board (reads) ----
 # DPT8 (§1) an item put aside is read as running
-kb '        if i.skip_at.is_some() {' \
-   '        if false && i.skip_at.is_some() {' \
+kb '        let state = if layers.out(item, &aside) {' \
+   '        let state = if false && layers.out(item, &aside) {' \
    the_tree_reads_each_item_once_under_its_parent_and_a_cancelled_one_is_not_running
 # DPT9 (§1) siblings come out last place first: not the order 5.1.4 reads
 kb '        stack.extend(kids(Some(i.id.as_str())).into_iter().rev());' \
@@ -71,8 +71,8 @@ kb '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard 
    '    v["waiting"] = json!({ "accept": accept, "agree": agree, "guard": guard, "resource": 0 });' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT12 (§2) a proposal not estimated yet waits for the person's 同意
-kb '        .filter(|q| q.accepted.is_none() && q.estimated())' \
-   '        .filter(|q| q.accepted.is_none())' \
+kb '        .filter(|q| q.accepted.is_none() && q.estimated() && !stale(&items, q))' \
+   '        .filter(|q| q.accepted.is_none() && !stale(&items, q))' \
    the_board_puts_what_waits_for_the_person_first_and_counts_each_kind
 # DPT13 (§2) a project all put aside is not in 取消
 kb '    let cancelled = !top.is_empty() && top.iter().all(|r| r.state == STATE_CANCELLED);' \

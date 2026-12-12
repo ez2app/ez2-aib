@@ -4,9 +4,10 @@
 //!
 //! - `GET /api/v1/dev-flow/projects/{id}/tree`: every item of a project in the tree's order
 //!   (each parent before what is under it, siblings by place), each with its state (`running`,
-//!   `done`, `cancelled`), its dot (`done`, `working`, `waiting`, `idle`), its progress (a small
-//!   item: tasks done of tasks) or cell (a task), and the AI that writes it; the project's own
-//!   progress; its proposals (3.3.5).
+//!   `done`, `cancelled`), its dot (`done`, `working`, `waiting`, `idle`), what it is in the
+//!   tree (`layer`, and `task`), its progress (an item with tasks under it: done of all) or cell
+//!   (a task), and the AI that writes it; the project's own progress; its proposals (3.3.5), one
+//!   under an item an older breakdown left `stale` (3.3.6).
 //! - `GET /api/v1/dev-flow/board`: every project as `GET /api/v1/dev-flow/projects` gives it,
 //!   with its tab (`waiting` first, then `running`, `done`, `cancelled`), its station, tasks
 //!   done of tasks, the AIs working now, its last step's time and what waits for the person.
@@ -31,7 +32,8 @@ use crate::dev_flow_resume::{marks, progress_of, TaskState};
 use crate::dev_flow_rulebook::names_cell;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
-    FlowDb, ItemRow, ProjectRow, SpanRow, TicketKind, TicketRow, ITEM_LEVEL_MAX,
+    layers::{Broken, Layer, Layers},
+    FlowDb, ItemRow, ProjectRow, ProposalRow, SpanRow, TicketKind, TicketRow, SPLIT_LEVEL_MAX,
 };
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
@@ -76,8 +78,11 @@ pub(crate) struct Row<'a> {
     pub(crate) item: &'a ItemRow,
     pub(crate) state: &'static str,
     pub(crate) dot: Dot,
-    /// The cell a task stands in, as its card names it; none: no step yet, or a small item.
+    /// The cell it stands in, as its card names it; none: no step yet.
     pub(crate) at: Option<Map<String, Value>>,
+    /// What it is in the tree, and whether it is a task ([`Layers`], 3.3.6).
+    pub(crate) layer: Option<Layer>,
+    pub(crate) task: bool,
     done: usize,
     total: usize,
 }
@@ -94,23 +99,6 @@ pub(crate) fn ai_json(store: &Store, seat: &str) -> Value {
         }
     };
     json!({ "seat": seat, "brand": brand })
-}
-
-/// Whether `item` or an item above it is put aside (先不做).
-fn put_aside(by_id: &HashMap<&str, &ItemRow>, item: &ItemRow) -> bool {
-    let mut at = Some(item);
-    let mut steps: i64 = 0;
-    while let Some(i) = at {
-        if i.skip_at.is_some() {
-            return true;
-        }
-        steps += 1;
-        if steps > ITEM_LEVEL_MAX {
-            return false;
-        }
-        at = i.parent.as_deref().and_then(|p| by_id.get(p).copied());
-    }
-    false
 }
 
 /// The dot of a task from its progress: waiting of any kind is gold, a span at work or a step
@@ -148,45 +136,53 @@ fn in_tree_order(items: &[ItemRow]) -> Vec<&ItemRow> {
 }
 
 /// The rows of a project's items, worked out now.
-pub(crate) fn rows_of<'a>(db: &FlowDb, items: &'a [ItemRow]) -> aib_store::Result<Vec<Row<'a>>> {
+pub(crate) fn rows_of<'a>(
+    db: &FlowDb,
+    items: &'a [ItemRow],
+    broken: &Broken,
+) -> aib_store::Result<Vec<Row<'a>>> {
+    let layers = Layers::of(items, broken);
+    let aside = db.aside_now()?;
     let by_id: HashMap<&str, &ItemRow> = items.iter().map(|i| (i.id.as_str(), i)).collect();
     let order = in_tree_order(items);
     let mut rows: Vec<Row<'a>> = Vec::with_capacity(order.len());
     for item in order {
-        let state = if put_aside(&by_id, item) {
+        let state = if layers.out(item, &aside) {
             STATE_CANCELLED
         } else if db.done(&item.id)? {
             STATE_DONE
         } else {
             STATE_RUNNING
         };
-        let at = match item.level {
-            1 => None,
-            _ => standing(db, &item.id)?,
-        };
-        let dot = match (state, item.level) {
-            (STATE_DONE, _) => Dot::Done,
-            (_, 1) => Dot::Idle,
-            _ => task_dot(db, &item.id, at.is_some())?,
+        let at = standing(db, &item.id)?;
+        let task = layers.is_task(item);
+        let dot = if state == STATE_DONE {
+            Dot::Done
+        } else if task || at.is_some() {
+            task_dot(db, &item.id, at.is_some())?
+        } else {
+            Dot::Idle
         };
         rows.push(Row {
             item,
             state,
             dot,
             at,
+            layer: layers.layer(item),
+            task,
             done: 0,
             total: 0,
         });
     }
-    // a small item's dot and progress from the tasks under it (not put aside)
+    // the dot and progress of what is no task from the tasks under it (not put aside)
     for at in 0..rows.len() {
-        if rows[at].item.level != 1 {
+        if rows[at].task {
             continue;
         }
         let under = |r: &Row<'_>| is_under(&by_id, r.item, &rows[at].item.id);
         let tasks: Vec<(&'static str, Dot)> = rows
             .iter()
-            .filter(|r| r.state != STATE_CANCELLED && under(r))
+            .filter(|r| r.task && r.state != STATE_CANCELLED && under(r))
             .map(|r| (r.state, r.dot))
             .collect();
         let done = tasks.iter().filter(|(s, _)| *s == STATE_DONE).count();
@@ -195,7 +191,7 @@ pub(crate) fn rows_of<'a>(db: &FlowDb, items: &'a [ItemRow]) -> aib_store::Resul
         let row = &mut rows[at];
         row.done = done;
         row.total = tasks.len();
-        if row.dot != Dot::Done {
+        if row.dot != Dot::Done && row.total > 0 {
             row.dot = most.unwrap_or(Dot::Idle);
         }
     }
@@ -211,7 +207,7 @@ pub(crate) fn is_under(by_id: &HashMap<&str, &ItemRow>, item: &ItemRow, top: &st
             return true;
         }
         steps += 1;
-        if steps > ITEM_LEVEL_MAX {
+        if steps > SPLIT_LEVEL_MAX {
             return false;
         }
         at = by_id.get(p).and_then(|i| i.parent.as_deref());
@@ -219,9 +215,9 @@ pub(crate) fn is_under(by_id: &HashMap<&str, &ItemRow>, item: &ItemRow, top: &st
     false
 }
 
-/// A project's tasks (level 2 and under) not put aside: (done, all).
+/// A project's tasks not put aside: (done, all).
 fn tasks_done(rows: &[Row<'_>]) -> (usize, usize) {
-    let open = |r: &&Row<'_>| r.item.level >= 2 && r.state != STATE_CANCELLED;
+    let open = |r: &&Row<'_>| r.task && r.state != STATE_CANCELLED;
     let all: Vec<&Row<'_>> = rows.iter().filter(open).collect();
     let done = all.iter().filter(|r| r.state == STATE_DONE).count();
     (done, all.len())
@@ -238,8 +234,12 @@ fn row_json(db: &FlowDb, store: &Store, r: &Row<'_>) -> aib_store::Result<Value>
         "rev": i.rev,
         "state": r.state,
         "dot": r.dot.as_str(),
+        "task": r.task,
     });
-    if i.level == 1 {
+    if let Some(l) = r.layer {
+        v["layer"] = json!(l.as_str());
+    }
+    if r.total > 0 {
         v["progress"] = json!({ "done": r.done, "total": r.total });
     }
     if let Some(at) = &r.at {
@@ -249,6 +249,12 @@ fn row_json(db: &FlowDb, store: &Store, r: &Row<'_>) -> aib_store::Result<Value>
         v["ai"] = ai_json(store, &seat);
     }
     Ok(v)
+}
+
+/// A proposal not taken yet whose item is not in the tree now (broken down again since): it can
+/// be neither changed nor accepted, and waits for nobody (3.3.6).
+fn stale(items: &[ItemRow], q: &ProposalRow) -> bool {
+    q.accepted.is_none() && !items.iter().any(|i| i.id == q.parent)
 }
 
 /// `GET /api/v1/dev-flow/projects/{id}/tree`'s answer, or 404.
@@ -261,17 +267,21 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
             "no such project",
         ));
     };
-    let rows = rows_of(&db, &t.items).map_err(read_failed)?;
+    let rows = rows_of(&db, &t.items, &t.broken).map_err(read_failed)?;
     let mut out = Vec::with_capacity(rows.len());
     for r in &rows {
         out.push(row_json(&db, store, r).map_err(read_failed)?);
     }
     let (done, total) = tasks_done(&rows);
     let proposals = db.proposals_of(id).map_err(read_failed)?;
-    let proposals: Vec<Value> = proposals
-        .iter()
-        .map(crate::dev_flow_api::proposal_json)
-        .collect();
+    let shown = |q: &ProposalRow| {
+        let mut v = crate::dev_flow_api::proposal_json(q);
+        if stale(&t.items, q) {
+            v["stale"] = json!(true);
+        }
+        v
+    };
+    let proposals: Vec<Value> = proposals.iter().map(shown).collect();
     Ok((
         StatusCode::OK,
         json!({
@@ -330,8 +340,9 @@ fn board_row(
     p: &ProjectRow,
     open: &[SpanRow],
 ) -> aib_store::Result<Value> {
-    let items = db.tree(&p.id)?.map(|t| t.items).unwrap_or_default();
-    let rows = rows_of(db, &items)?;
+    let tree = db.tree(&p.id)?.map(|t| (t.items, t.broken));
+    let (items, broken) = tree.unwrap_or_default();
+    let rows = rows_of(db, &items, &broken)?;
     let (done, total) = tasks_done(&rows);
     let top: Vec<&Row<'_>> = rows.iter().filter(|r| r.item.level == 1).collect();
     let cancelled = !top.is_empty() && top.iter().all(|r| r.state == STATE_CANCELLED);
@@ -351,7 +362,7 @@ fn board_row(
     let proposals = db.proposals_of(&p.id)?;
     let agree = proposals
         .iter()
-        .filter(|q| q.accepted.is_none() && q.estimated())
+        .filter(|q| q.accepted.is_none() && q.estimated() && !stale(&items, q))
         .count();
     let waiting = accept + agree + guard;
     let tab = if cancelled {

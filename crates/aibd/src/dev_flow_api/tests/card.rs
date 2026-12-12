@@ -129,7 +129,7 @@ fn an_item_above_says_where_the_tasks_under_it_stand() {
     assert_eq!(v["number"], "1.2", "reason: not_its_place");
     assert_eq!(
         v["up"],
-        json!([{ "id": fruit, "name": "Fruit", "level": 1 }])
+        json!([{ "id": fruit, "name": "Fruit", "level": 1, "layer": "minor" }])
     );
 }
 

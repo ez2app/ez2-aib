@@ -26,6 +26,7 @@
 //! as `docs/i18n/GLOSSARY-aib2.json` has them (`tests::every_word_is_in_the_glossary_as_here`).
 
 use aib_store::flow::custom::{guarded_at, KIND_ASK, KIND_CUSTOM};
+use aib_store::flow::layers::Layers;
 use aib_store::flow::{
     BackfillRow, Cell, ItemRow, Line, Row8, Rule, RulebookRow, Scope, Snapshot, TicketRow,
 };
@@ -1171,24 +1172,26 @@ pub fn latest_cells(snap: &Snapshot, rulebook: &str) -> Option<(i64, Vec<Cell>)>
     Some((v.version, aib_store::flow::cells_of_json(&v.cells_json)?))
 }
 
-/// The tasks of a project (items nothing sits under, not put aside), each with its small item
-/// (its parent; a task with no small item above it is its own, 2.2 r3 §2).
+/// A task with its small item (its parent; a task with no small item above it is its own,
+/// 2.2 r3 §2).
+fn with_minor(i: &ItemRow) -> (String, String) {
+    let minor = i.parent.as_ref().unwrap_or(&i.id);
+    (i.id.clone(), minor.clone())
+}
+
+/// The tasks ([`Layers::is_task`], not skipped), each with its small item.
 pub fn tasks_of(snap: &Snapshot) -> Vec<(String, String)> {
-    let has_under = |id: &str| snap.items.iter().any(|i| i.parent.as_deref() == Some(id));
-    let minor = |i: &ItemRow| i.parent.clone().unwrap_or_else(|| i.id.clone());
-    snap.items
-        .iter()
-        .filter(|i| i.skip_at.is_none() && !has_under(&i.id))
-        .map(|i| (i.id.clone(), minor(i)))
-        .collect()
+    let layers = Layers::of(&snap.items, &snap.broken);
+    let tasks = layers.tasks().filter(|i| i.skip_at.is_none());
+    tasks.map(with_minor).collect()
 }
 
 /// [`tasks_of`] without the ones put aside on the page now, themselves or an item above them:
 /// the tasks a small item's hand-in, its reviews, its 補審 and its 驗收 count (2.4.5 B).
 pub fn counted_tasks(snap: &Snapshot) -> Vec<(String, String)> {
-    let mut all = tasks_of(snap);
-    all.retain(|(t, _)| !snap.aside.contains(t));
-    all
+    let layers = Layers::of(&snap.items, &snap.broken);
+    let counted = layers.counted(&snap.aside);
+    counted.into_iter().map(with_minor).collect()
 }
 
 /// A key as a kind: the kind of the cell of that key in `cells`, else the key (a built-in

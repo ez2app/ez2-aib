@@ -224,8 +224,8 @@ ks $'            if w.kind.as_deref() != Some(LOOKBACK) {\n                retur
    $'            if w.kind.as_deref() != Some(LOOKBACK) {\n                continue;\n            }\n            let handed' \
    the_last_open_task_put_aside_begins_the_review
 # DNWK46 a task put aside on the page still counts as one of its small item
-kb2 '    all.retain(|(t, _)| !snap.aside.contains(t));' \
-   '    all.retain(|(t, _)| !(snap.aside.contains(t) && t.is_empty()));' \
+kb2 '    let counted = layers.counted(&snap.aside);' \
+   '    let counted = layers.counted(&Default::default());' \
    a_task_put_aside_is_no_part_of_the_hand_in
 # DNWK47 a small item waits for good for the 驗收 of what is put aside
 ky '        if deferred_in(c, &id)?.is_none() {' \
@@ -281,8 +281,8 @@ ks '            Ok(b) => review["brings"] = b.json(&want.writer),' \
    '            Ok(b) => tracing::debug!(n = b.items.len(), "knife"),' \
    what_merging_would_bring_is_said_before_it_is_pressed
 # DNWK56 (aeb5c on e031c9f89 L4) the next task named is one put aside
-kl '        let out = t.skip_at.is_some() || aside.contains(&t.id);' \
-   '        let out = t.skip_at.is_some() || (aside.contains(&t.id) && t.id.is_empty());' \
+kl '        if layers.out(t, &aside) || t.id' \
+   '        if (layers.out(t, &aside) && t.id.is_empty()) || t.id' \
    a_look_back_names_nothing_put_aside
 # DNWK57 what is under an item put aside is not out
 ky '             SELECT i.id FROM items i JOIN out ON i.parent = out.id)' \
@@ -390,6 +390,13 @@ kg '            unread.set(unread.get() || !reads);' \
    '            unread.set(unread.get());' \
    which_seats_work_can_be_merged_is_known_before_it_is_asked_for
 
+# DNWK88 (afb95 on 28938b4e7 N1) a settings file named with a space at its end, which Windows
+# drops, is taken as another file
+python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs \
+   $'    let part = |p: &str| p.trim_end_matches([\' \', \'.\']).to_ascii_lowercase();' \
+   '    let part = |p: &str| p.to_ascii_lowercase();' \
+   --expect-fail settings_paths_are_found_at_any_depth_and_case \
+   -- cargo test -p aibd --locked --lib seat_worktree::
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::
 cargo test -p aibd --locked --lib dev_flow_api::tests::called::

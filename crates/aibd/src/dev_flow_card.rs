@@ -32,6 +32,7 @@ use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::custom::custom_id_of;
+use aib_store::flow::layers::Layer;
 use aib_store::flow::notes::NOTE_WAKES;
 use aib_store::flow::{
     Cell, DraftRow, FlowDb, ItemRow, Role, Snapshot, SpanRow, SplitView, StepRow,
@@ -416,7 +417,7 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     let Some(view) = db.split_view(&item.project)? else {
         return Ok(None);
     };
-    let rows = rows_of(db, &view.items)?;
+    let rows = rows_of(db, &view.items, &view.broken)?;
     let Some(row) = rows.iter().find(|r| r.item.id == item.id) else {
         return Ok(None);
     };
@@ -424,10 +425,10 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     let by_id: HashMap<&str, &ItemRow> = view.items.iter().map(|i| (i.id.as_str(), i)).collect();
     let up = above(&by_id, item);
     let has_under = |id: &str| view.items.iter().any(|i| i.parent.as_deref() == Some(id));
-    // the tasks under it: nothing sits under them, and they are not put aside
+    // the tasks under it, not put aside
     let tasks: Vec<&Row<'_>> = rows
         .iter()
-        .filter(|r| r.state != STATE_CANCELLED && !has_under(&r.item.id))
+        .filter(|r| r.state != STATE_CANCELLED && r.task)
         .filter(|r| is_under(&by_id, r.item, &item.id))
         .collect();
     let snap = db.snapshot()?;
@@ -438,6 +439,8 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     v.insert("project".to_owned(), json!(item.project));
     v.insert("name".to_owned(), json!(item.name));
     v.insert("level".to_owned(), json!(item.level));
+    put(&mut v, "layer", json!(row.layer.map(Layer::as_str)));
+    v.insert("task".to_owned(), json!(row.task));
     v.insert("rev".to_owned(), json!(item.rev));
     v.insert(
         "number".to_owned(),
@@ -445,9 +448,17 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
     );
     v.insert("state".to_owned(), json!(row.state));
     v.insert("dot".to_owned(), json!(row.dot.as_str()));
-    let trail = up
-        .iter()
-        .map(|i| json!({ "id": i.id, "name": i.name, "level": i.level }));
+    let layer_of = |id: &str| {
+        let row = rows.iter().find(|r| r.item.id == id);
+        row.and_then(|r| r.layer).map(Layer::as_str)
+    };
+    let trail = up.iter().map(|i| {
+        let mut u = json!({ "id": i.id, "name": i.name, "level": i.level });
+        if let Some(l) = layer_of(&i.id) {
+            u["layer"] = json!(l);
+        }
+        u
+    });
     put(&mut v, "up", trail.collect());
     put(&mut v, "skip_why", json!(item.skip_why));
     put(&mut v, "ask", json!(ask_of(db, &view, &up, item)?));
@@ -496,6 +507,9 @@ fn card_of(db: &FlowDb, store: &Store, item: &ItemRow) -> aib_store::Result<Opti
             "state": r.state,
             "dot": r.dot.as_str(),
         });
+        if let Some(l) = r.layer {
+            b["layer"] = json!(l.as_str());
+        }
         if let Some(at) = &r.at {
             b["at"] = json!(at);
         }
