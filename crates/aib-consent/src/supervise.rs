@@ -435,10 +435,13 @@ pub fn supervise(job: &Job) -> Value {
     });
     // every end of the group goes through here: the line shuts before the group is told, so what
     // does not heed TERM cannot ask for as long as it is given to end (afb95 12-13 L1)
-    let end = |child: &mut Child, status: Option<ExitStatus>| {
+    let shut = || {
         if let Some((ctl, _)) = &cap_line {
             let _ = ctl.shutdown(std::net::Shutdown::Both);
         }
+    };
+    let end = |child: &mut Child, status: Option<ExitStatus>| {
+        shut();
         stop_group(child, pg, job.grace, job.tick, status)
     };
 
@@ -585,8 +588,8 @@ pub fn supervise(job: &Job) -> Value {
     }
 
     // the main process is gone: the line shuts, so nothing it left behind can ask any more
-    if let Some((ctl, t)) = cap_line {
-        let _ = ctl.shutdown(std::net::Shutdown::Both);
+    shut();
+    if let Some((_, t)) = cap_line {
         let _ = t.join();
     }
     // what it wrote last may still be in the pipe: the log and the record are read after this
