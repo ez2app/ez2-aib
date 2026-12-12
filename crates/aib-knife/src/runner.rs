@@ -5,6 +5,7 @@
 //! page knives (`apps/web/...` -> `node apps/web/test/ws-static.test.cjs`).
 
 use crate::anchor::{apply, restored};
+use crate::names::panic_lines;
 use crate::outcome::{decide, decide_noop, Leftovers, Noop, Outcome, Run};
 use crate::read_sh::{parse_sh, ShItem};
 use crate::spec::{parse as parse_spec, Knife};
@@ -494,6 +495,12 @@ fn run_worker_batch(
                 Outcome::Bit => {
                     g.bit += 1;
                     println!("BIT {} secs={secs:.1} failed={:?}", k.name, v.failed);
+                    for (at, why) in panic_lines(run.output.as_deref().unwrap_or("")) {
+                        println!("  PANIC {at}");
+                        if let Some(why) = why {
+                            println!("  REASON {why}");
+                        }
+                    }
                 }
                 Outcome::Survived => {
                     g.survived += 1;
