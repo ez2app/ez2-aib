@@ -92,8 +92,8 @@ kp "if (r.state === 'cancelled') continue;" ""
 kp "d.addEventListener('focus', () => popShow(r, d));" ""
 # DPT18 Esc leaves the popover up
 kp "else if (SIDE.pop) popHide();" ""
-# DPT19 a row clicked sends no card request
-kp "await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(r.id) + '/card');" ""
+# DPT19 a row clicked asks for no card
+kp "document.dispatchEvent(new CustomEvent('dfw:card', { detail: { id: r.id, project: openId, help: HELP } }));" ""
 # DPT20 what is kept in localStorage holds the items' names
 kp "open: Object.keys(SIDE.open).filter((k) => SIDE.open[k]).slice(0, 500)" \
    "open: sideRows().map((r) => r.id + ' ' + r.name)"

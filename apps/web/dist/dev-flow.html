@@ -18,6 +18,7 @@
 <script src="dev-flow-afterclean.js" defer></script>
 <script src="dev-flow-council.js" defer></script>
 <script src="dev-flow-custom.js" defer></script>
+<script src="dev-flow-card.js" defer></script>
 </head>
 <body>
 <!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
@@ -178,12 +179,16 @@
       <div class="dfdrafts" id="dfDrafts"></div>
     </div>
   </section>
-  <!-- FLOW 3.3.1:點一列開的卡片;內容是 3.3.2,這裡只有殼(Esc、點外面、關閉都收) -->
+  <!-- FLOW 3.3.1:點一列開的卡片(Esc、點外面、關閉都收);內容(3.3.2、3.3.3)由 dev-flow-card.js 畫 -->
   <div class="dfcard" id="dfCard" role="dialog" aria-modal="true" aria-labelledby="dfCardName" hidden>
-    <div class="dfcardin">
-      <h2 id="dfCardName"></h2>
+    <div class="dfcardin" id="dfCardIn">
+      <div class="dfcdhead">
+        <h2 id="dfCardName"></h2>
+        <button type="button" class="k" id="dfCardClose">關閉</button>
+      </div>
       <p class="dfempty" id="dfCardNote"></p>
-      <button type="button" class="k" id="dfCardClose">關閉</button>
+      <div class="dfmsg" id="dfCdMsg" role="alert" hidden></div>
+      <div id="dfCdBody"></div>
     </div>
   </div>
   <!-- 乙段 5.1.1–5.1.3(做法 r3):草稿拆成四層、同一層裡調順序、先不做;字由 dev-flow-split.js 依語系填 -->

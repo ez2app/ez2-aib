@@ -162,14 +162,47 @@
 .dfbd{flex-wrap:wrap}
 .dfbd .dfstop{flex-basis:100%}
 .dfcard{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent)}
-.dfcardin{width:min(520px,92vw);display:grid;gap:8px;padding:14px;border:1px solid var(--line2);border-radius:12px;background:var(--panel)}
-.dfcardin h2{margin:0;font-size:15px;color:var(--text);overflow-wrap:anywhere}
-.dfcardin .k{justify-self:end}
+.dfcardin{width:min(760px,94vw);max-height:88vh;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:8px;padding:0 16px 16px;border:1px solid var(--line2);border-radius:12px;background:var(--panel)}
+.dfcardin h2{margin:0;font-size:16px;color:var(--text);overflow-wrap:anywhere}
+.dfcard[hidden],.dfcardin [hidden]{display:none}
+.dfcdhead{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 0 8px;background:var(--panel);border-bottom:1px solid var(--line)}
+.dfcdhead .k{flex:none}
+#dfCdBody{display:grid;gap:14px;min-width:0}
+/* 3.3.2 卡片的內容(dev-flow-card.js):一段一段,字小一級的是補充 */
+.dfcdtop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.dfcdup,.dfcdtop>.dfcdt{flex-basis:100%}
+.dfcdup{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.dfcds{display:grid;gap:6px;min-width:0;padding-top:12px;border-top:1px solid var(--line)}
+.dfcds h3{margin:0;font-size:13px;font-weight:600;color:var(--gold2)}
+.dfcds>.k{justify-self:start}
+.dfcdm{margin:0;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.dfcdt{margin:0;font-size:13px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.dfcdn{font-size:13px;color:var(--text);overflow-wrap:anywhere}
+.dfcdq{margin:0;display:grid;gap:3px;padding:6px 10px;border-left:3px solid var(--gold);border-radius:0 8px 8px 0;background:var(--panel2)}
+.dfcdq.ai{border-left-color:var(--line2)}
+.dfcdst,.dfcdl{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.dfcdst li{display:grid;grid-template-columns:10px minmax(0,180px) minmax(0,1fr);align-items:center;gap:10px;padding:4px 8px;border-radius:8px}
+.dfcdst li.now{background:var(--panel2)}
+.dfcdst li.off .dfcdn{color:var(--dim)}
+.k.dfcdgo{justify-self:start;max-width:100%;padding:2px 8px;font-size:12px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.dfcdb{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:13px}
+.dfcdb dt{color:var(--dim)}
+.dfcdb dd{margin:0;display:grid;gap:3px;color:var(--text);overflow-wrap:anywhere}
+.dfcdneed{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dfcdk{display:flex;flex-wrap:wrap;gap:6px}
+.dfcdk .k{padding:2px 9px;font-size:12px}
+.dfcdk .k.on{border-color:var(--gold);color:var(--gold2)}
+.dfcdl li{display:grid;gap:2px;padding:6px 0 6px 12px;border-left:2px solid var(--line2)}
+.dfcdl li.k-words,.dfcdl li.k-agree{border-left-color:var(--gold)}
+.dfcdl li.k-review{border-left-color:var(--blue)}
+.dfcardin .k:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 @media (max-width:719px){
   .dfopen:not([hidden]){grid-template-columns:minmax(0,1fr)}
   .dfside,.dfside.fold{width:auto}
   .dfmini{flex-direction:row;flex-wrap:wrap;width:auto;min-height:40px}
   .dfpop{left:0;top:84px}
+  .dfcdst li{grid-template-columns:10px minmax(0,1fr)}
+  .dfcdst li>.dfcdm{grid-column:2}
 }
 /* 合併:4.1 討論的兩欄也叫 dfside,寬度與定位跟 3.3.1 的左樹分開 */
 .dftwo>.dfside{width:auto;position:static;gap:8px}

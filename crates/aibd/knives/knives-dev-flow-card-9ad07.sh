@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# AI Dev Flow 3.3.2, the card of an item (做法 r3 §3; crates/aibd/src/dev_flow_card.rs). Each
+# AI Dev Flow 3.3.2, the card of an item (做法 r3 §3; crates/aibd/src/dev_flow_card.rs,
+# apps/web/dist/dev-flow-card.js). Each
 # knife breaks one rule and must turn its own test red (scripts/knife.py: BITES only when the named
 # test is among the failed); each still builds under RUSTFLAGS=-Dwarnings. Run from the repo root.
 # Picked up by the crate-knives job (job rust, the default), as knives-dev-flow-misdo-9ad07.sh.
@@ -11,6 +12,9 @@ kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::card::; }
 ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_card.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_split::tests::a_task_card_; }
+kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow-card.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
 # FCD1 a part with nothing to say is an empty one
 kc '    if !empty {' \
@@ -48,6 +52,50 @@ ks 'all.iter().find(|r| r["point"] == id.as_str())' \
 ks '    if est.is_some() && missing > 0 {' \
    '    if est.is_some() && missing > 9 {' \
    a_task_card_has_the_words_of_the_item_above_it
+
+# ---- the page (apps/web/test/ws-static.test.cjs 15k-3, card_*) ----
+# FCD10 a seat's id is shown where the brand is not known
+kp 'return has(b, id) ? b[id] : W.an_ai;' \
+   'return has(b, id) ? b[id] : String(id);'
+# FCD11 an answer that comes late is drawn on another item's card
+kp 'if (turn !== S.turn) return; // 換了項目或種類:這個答案晚了' \
+   'S.late = turn !== S.turn;'
+# FCD12 an event that comes while it reads is lost
+kp 'if (S.busy) { S.again = true; return; } // 讀完再讀一次' \
+   'if (S.busy) return;'
+# FCD13 it draws again with nothing changed
+kp 'if (now === S.drawn) return; // 一樣不重畫' \
+   'if (!now) return;'
+# FCD14 another project's event reads the card
+kp '|| blk.includes('\''"project_id":"'\'' + S.project + '\''"'\'')) load();' \
+   '|| S.project) load();'
+# FCD15 it reads while hidden
+kp 'if (document.hidden || !S.id) return; // 藏起來不讀不畫' \
+   'if (!S.id) return;'
+# FCD16 the words of the item above are said as its own
+kp 'if (a.from_parent) s.appendChild(el('\''p'\'', '\''dfcdm'\'', W.ask_up));' \
+   ''
+# FCD17 what an AI suggests is said as yours
+kp 'const you = r.said_by === '\''you'\'' && r.quote;' \
+   'const you = true;'
+# FCD18 a note given to nobody says nothing
+kp 'if (!w.length) q.appendChild(el('\''p'\'', '\''dfcdm'\'', W.note_waits));' \
+   ''
+# FCD19 the lines read before are lost when it reads again
+kp 'const old = meet ? S.lines.filter((l) => !ids.has(l.id)) : [];' \
+   'const old = [];'
+# FCD20 focus is lost when it draws again
+kp 'if (at && KEYS[at]) KEYS[at].focus();' \
+   'if (at && KEYS[at]) S.at = at;'
+# FCD21 the cells' names that come late are not filled in
+kp 'document.addEventListener('\''dfw:words'\'', draw);' \
+   'document.addEventListener('\''dfw:word'\'', draw);'
+# FCD22 an item gone from the breakdown keeps its old card
+kp 'else if (c.status === 404) { S.card = null; S.lines = []; S.counts = null; }' \
+   ''
+# FCD23 a part with nothing in it is drawn
+kp 'if (arr(c.below).length) body.appendChild' \
+   'if (c.id) body.appendChild'
 # FCD0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_card.rs <<'PY'
 import subprocess, sys

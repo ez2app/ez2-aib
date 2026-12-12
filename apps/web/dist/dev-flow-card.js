@@ -1,0 +1,314 @@
+// AI 開發流程:一個項目的卡片(dev-flow.html 的 #dfCard;FLOW 3.3.2、3.3.3 做法 r3 與補 r4;規定 R2、R15、R16、R19、R22、R23、R24)。
+// 規矩:
+//   1. 只讀,只用 /api/v1:GET /api/v1/dev-flow/items/{id}/card、…/items/{id}/timeline?kind=&before=(crates/aibd/docs/dev-flow-api.md)。
+//      這裡沒有「換到下一格」的按鈕:換格只憑單子(規格 9A)。「記一筆」的輸入等叫醒信做好才開(18992 記一筆 L4),先只看交給誰、回了什麼。
+//   2. 不輪詢、不計時(R2、R15、R16):卡片打開('dfw:card')、這個專案的事件('dfw:event')、回到前景時讀;藏起來不讀不畫;一樣不重畫。
+//   3. 一次只讀一輪;讀的時候又有事件,讀完再讀一次;換了項目或種類(S.turn 不同),先前還沒回來的答案一律不畫。
+//   4. 沒有資料的段不畫,不留一排「—」(9A)。原話、單子、任務名稱都是別人的字:一律 textContent。
+//   5. 格子名、時間、多久、AI 的品牌、狀態的字由 dev-flow.js 隨 'dfw:card' 給(R24 同一處算);不認得的品牌寫「未知品牌」,不寫 id(R23)。
+//   6. 字四語(R22),四語同 docs/i18n/GLOSSARY-aib2.json 的 ui.devflow.card.*。
+'use strict';
+(() => {
+  const KEY = 'aib.page_credential'; // 同 dev-flow.js:配對交換頁存在這個分頁的 sessionStorage
+  const EV = '"type":"dev_flow.';
+  const KINDS = ['words', 'agree', 'ticket', 'review', 'council']; // dev_flow_timeline.rs KINDS
+  const LV = { 1: 'lv_outline', 2: 'lv_major', 3: 'lv_minor', 4: 'lv_task' };
+  const WHAT = ['said', 'note', 'not_ok', 'ok', 'claim', 'done', 'opened', 'too_few', 'summarizer_failed', 'you_ok', 'you_back'];
+  const W_ALL = {
+    'zh-TW': { lv_outline: "總綱", lv_major: "大項目", lv_minor: "小項目", lv_task: "任務", number: "編號 {n}", cell_of: "在「{cell}」,第 {n} 格,共 {of} 格", up: "上面", below: "底下的項目", st_cancelled: "先不做", skip_why: "先不做的原因:{why}", ask: "真人需求", ask_up: "這一項沒有自己的原話,這是上一層的。", you: "你", ai_says: "AI 建議", an_ai: "一個 AI", agreed: "{at} 你同意了這份草稿", part: "這一項負責的部分:{text}", stations: "走到哪一格", passed_by: "這次不用", times: "進來 {n} 次", sent_back: "退回 {n} 次", worked: "做了 {t}", waited: "等了 {t}", stopped: "中斷 {t}", since_work: "{at} 開始做,還在做", since_wait: "{at} 開始等,還在等", since_wait_resource: "{at} 開始等電腦有空間,還在等", since_interrupted: "{at} 中斷,還沒接著做", places: "底下的任務在哪一格", tasks: "{n} 個任務", done_of: "做完 {done} 個,共 {total} 個", not_begun: "還沒開始 {n} 個", basics: "基本資料", b_write: "負責", b_review: "審查", b_rulebook: "流程規章", b_est: "預計", est_missing: "還有 {n} 個任務沒有估", b_spent: "實際", b_back: "退回", n_times: "{n} 次", b_last: "最後更新", b_needs: "要先等", need_done: "做完了", need_open: "還沒做完", b_tests: "怎麼試", line: "時間線", k_all: "全部 {n}", k_words: "你的話 {n}", k_agree: "同意 {n}", k_ticket: "單子 {n}", k_review: "審查 {n}", k_council: "遇事不決 {n}", line_none: "這一種還沒有紀錄。", more: "看更早的", w_said: "討論裡說", w_note: "記一筆", w_not_ok: "驗收說不對", w_draft_ok: "同意草稿第 {n} 版", w_ok: "驗收說對", w_claim: "交了領取單", w_done: "交了完成單", w_review_pass: "審查:通過", w_review_fail: "審查:退回", w_review_none: "審查:還沒有結論", w_opened: "開始問幾個 AI", w_go: "結論:可以開工", w_revise: "結論:改了再開工", w_stop: "結論:不要開工", w_concluded: "有了結論", w_too_few: "回答不夠,沒有結論", w_summarizer_failed: "整理沒有完成,沒有結論", w_you_ok: "照結論走", w_you_back: "退回重問", w_other: "其他紀錄", on_item: "在「{name}」", on_below: "在底下的項目", lines_bad: "不對的是第 {list} 條", notes: "你記的一筆", note_sent: "{at} 交給 {who},還沒回應", note_acked: "{at} {who} 回應:{how}", note_waits: "還沒送到", reading: "讀取中…", e_read: "讀不到這張卡片,連上後會再讀。", e_gone: "這一項已經不在現在的拆解裡。", e_line: "時間線讀不到,連上後會再讀。" },
+    'en': { lv_outline: "Outline", lv_major: "Major item", lv_minor: "Minor item", lv_task: "Task", number: "No. {n}", cell_of: "At “{cell}”, cell {n} of {of}", up: "Above", below: "Items below", st_cancelled: "Not now", skip_why: "Why not now: {why}", ask: "What you asked for", ask_up: "This item has no words of its own; these are from the item above.", you: "You", ai_says: "AI suggests", an_ai: "An AI", agreed: "You agreed to this draft, {at}", part: "This item’s part: {text}", stations: "Where it is", passed_by: "Not needed this time", times: "Entered ×{n}", sent_back: "Sent back ×{n}", worked: "Worked {t}", waited: "Waited {t}", stopped: "Interrupted {t}", since_work: "Working since {at}", since_wait: "Waiting since {at}", since_wait_resource: "Waiting for room on the computer since {at}", since_interrupted: "Interrupted since {at}, not taken up again", places: "Where the tasks below are", tasks: "Tasks: {n}", done_of: "{done} of {total} done", not_begun: "{n} not started", basics: "Basics", b_write: "Does it", b_review: "Reviews it", b_rulebook: "Rules", b_est: "Estimate", est_missing: "{n} tasks not estimated", b_spent: "Actual", b_back: "Sent back", n_times: "×{n}", b_last: "Last change", b_needs: "Waits for", need_done: "done", need_open: "not done yet", b_tests: "How to test", line: "Timeline", k_all: "All {n}", k_words: "Your words {n}", k_agree: "Agreed {n}", k_ticket: "Tickets {n}", k_review: "Reviews {n}", k_council: "Council {n}", line_none: "Nothing of this kind yet.", more: "Show earlier", w_said: "Said in the discussion", w_note: "Left a note", w_not_ok: "Said it is not right", w_draft_ok: "Agreed to draft {n}", w_ok: "Said it is right", w_claim: "Handed in the claim", w_done: "Handed in the done report", w_review_pass: "Review: passed", w_review_fail: "Review: sent back", w_review_none: "Review: no result yet", w_opened: "Asked several AIs", w_go: "Conclusion: go", w_revise: "Conclusion: revise first", w_stop: "Conclusion: do not start", w_concluded: "Concluded", w_too_few: "Too few answers, no conclusion", w_summarizer_failed: "Not summed up, no conclusion", w_you_ok: "Going by the conclusion", w_you_back: "To be asked again", w_other: "Another record", on_item: "On “{name}”", on_below: "On an item below", lines_bad: "Not right: {list}", notes: "Your notes", note_sent: "Given to {who} {at}, no answer yet", note_acked: "{who} answered {at}: {how}", note_waits: "Not delivered yet", reading: "Reading…", e_read: "This card could not be read; it is read again once connected.", e_gone: "This item is no longer in the breakdown.", e_line: "The timeline could not be read; it is read again once connected." },
+    'ja': { lv_outline: "総綱", lv_major: "大項目", lv_minor: "小項目", lv_task: "タスク", number: "番号 {n}", cell_of: "「{cell}」、{of} マス中 {n} マス目", up: "上の項目", below: "下の項目", st_cancelled: "今はやらない", skip_why: "今はやらない理由:{why}", ask: "あなたの要望", ask_up: "この項目自体の言葉はありません。上の項目のものです。", you: "あなた", ai_says: "AI の提案", an_ai: "ある AI", agreed: "{at} にこの下書きを承認しました", part: "この項目の担当部分:{text}", stations: "いまどのマスか", passed_by: "今回は不要", times: "{n} 回入った", sent_back: "差し戻し {n} 回", worked: "作業 {t}", waited: "待ち {t}", stopped: "中断 {t}", since_work: "{at} から作業中", since_wait: "{at} から待機中", since_wait_resource: "{at} からコンピューターの空き待ち", since_interrupted: "{at} に中断、まだ再開していません", places: "下のタスクがいるマス", tasks: "{n} 件のタスク", done_of: "{total} 件中 {done} 件完了", not_begun: "未着手 {n} 件", basics: "基本情報", b_write: "担当", b_review: "レビュー", b_rulebook: "規則", b_est: "見積もり", est_missing: "見積もりなし {n} 件", b_spent: "実際", b_back: "差し戻し", n_times: "{n} 回", b_last: "最終更新", b_needs: "先に必要", need_done: "完了", need_open: "未完了", b_tests: "試し方", line: "タイムライン", k_all: "すべて {n}", k_words: "あなたの言葉 {n}", k_agree: "承認 {n}", k_ticket: "票 {n}", k_review: "レビュー {n}", k_council: "相談 {n}", line_none: "この種類の記録はまだありません。", more: "前の記録を見る", w_said: "話し合いでの発言", w_note: "メモを残した", w_not_ok: "確認で「違う」と回答", w_draft_ok: "下書き第 {n} 版を承認", w_ok: "確認で「正しい」と回答", w_claim: "受け取り票を提出", w_done: "完了票を提出", w_review_pass: "レビュー:合格", w_review_fail: "レビュー:差し戻し", w_review_none: "レビュー:結論はまだ", w_opened: "いくつかの AI に相談を開始", w_go: "結論:着手してよい", w_revise: "結論:直してから着手", w_stop: "結論:着手しない", w_concluded: "結論が出た", w_too_few: "回答不足で結論なし", w_summarizer_failed: "まとめられず結論なし", w_you_ok: "結論どおり進む", w_you_back: "聞き直し", w_other: "その他の記録", on_item: "「{name}」で", on_below: "下の項目で", lines_bad: "違うのは {list} 番", notes: "あなたのメモ", note_sent: "{at} に {who} へ渡した、まだ返事なし", note_acked: "{at} {who} の返事:{how}", note_waits: "まだ届いていません", reading: "読み込み中…", e_read: "このカードを読めません。つながったらもう一度読みます。", e_gone: "この項目は今の分解にありません。", e_line: "タイムラインを読めません。つながったらもう一度読みます。" },
+    'ko': { lv_outline: "총강", lv_major: "큰 항목", lv_minor: "작은 항목", lv_task: "작업", number: "번호 {n}", cell_of: "“{cell}”, {of}칸 중 {n}번째", up: "위 항목", below: "아래 항목", st_cancelled: "지금은 안 함", skip_why: "지금은 안 하는 이유: {why}", ask: "당신의 요구", ask_up: "이 항목에는 따로 하신 말이 없어 위 항목의 것을 보여 줍니다.", you: "당신", ai_says: "AI 제안", an_ai: "한 AI", agreed: "{at}에 이 초안에 동의했습니다", part: "이 항목이 맡은 부분: {text}", stations: "지금 어느 칸인지", passed_by: "이번에는 필요 없음", times: "{n}번 들어옴", sent_back: "반려 {n}번", worked: "작업 {t}", waited: "대기 {t}", stopped: "중단 {t}", since_work: "{at}부터 작업 중", since_wait: "{at}부터 대기 중", since_wait_resource: "{at}부터 컴퓨터의 빈자리를 기다리는 중", since_interrupted: "{at}에 중단됨, 아직 이어서 하지 않음", places: "아래 작업이 있는 칸", tasks: "작업 {n}개", done_of: "{total}개 중 {done}개 완료", not_begun: "시작 전 {n}개", basics: "기본 정보", b_write: "담당", b_review: "검토", b_rulebook: "규칙", b_est: "예상", est_missing: "예상 없는 작업 {n}개", b_spent: "실제", b_back: "반려", n_times: "{n}번", b_last: "마지막 변경", b_needs: "먼저 필요", need_done: "완료", need_open: "아직 안 끝남", b_tests: "시험 방법", line: "타임라인", k_all: "전체 {n}", k_words: "당신의 말 {n}", k_agree: "동의 {n}", k_ticket: "표 {n}", k_review: "검토 {n}", k_council: "자문 {n}", line_none: "이 종류의 기록은 아직 없습니다.", more: "이전 기록 보기", w_said: "논의에서 한 말", w_note: "메모를 남김", w_not_ok: "확인에서 아니라고 함", w_draft_ok: "초안 {n}판에 동의", w_ok: "확인에서 맞다고 함", w_claim: "수령표를 냄", w_done: "완료표를 냄", w_review_pass: "검토: 통과", w_review_fail: "검토: 반려", w_review_none: "검토: 아직 결론 없음", w_opened: "여러 AI에게 묻기 시작", w_go: "결론: 시작해도 됨", w_revise: "결론: 고친 뒤 시작", w_stop: "결론: 시작하지 않음", w_concluded: "결론이 나옴", w_too_few: "답이 모자라 결론 없음", w_summarizer_failed: "정리하지 못해 결론 없음", w_you_ok: "결론대로 진행", w_you_back: "다시 묻기", w_other: "기타 기록", on_item: "“{name}”에서", on_below: "아래 항목에서", lines_bad: "틀린 항목: {list}", notes: "당신의 메모", note_sent: "{at}에 {who}에게 전달, 아직 답 없음", note_acked: "{at} {who}의 답: {how}", note_waits: "아직 전달되지 않음", reading: "읽는 중…", e_read: "이 카드를 읽을 수 없습니다. 연결되면 다시 읽습니다.", e_gone: "이 항목은 지금 분해에 없습니다.", e_line: "타임라인을 읽을 수 없습니다. 연결되면 다시 읽습니다." },
+  };
+  const lang = (() => { try { const v = localStorage.getItem('aib.ws.lang'); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) { /* 讀不到就看瀏覽器 */ } const l = String((navigator.languages && navigator.languages[0]) || navigator.language || ''); return /^ja/i.test(l) ? 'ja' : /^ko/i.test(l) ? 'ko' : /^zh/i.test(l) ? 'zh-TW' : 'en'; })();
+  const W = W_ALL[lang];
+  const $ = (id) => document.getElementById(id);
+  const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
+  const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+  const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function token() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+  async function get(path) {
+    const t = token();
+    if (!t) return { ok: false, status: 401, body: {} };
+    let r;
+    try { r = await fetch(path, { method: 'GET', headers: { Accept: 'application/json', Authorization: 'Bearer ' + t }, cache: 'no-store', credentials: 'omit' }); } catch (e) { return { ok: false, status: 0, body: {} }; }
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    return { ok: r.ok, status: r.status, body: obj(j) };
+  }
+
+  // H = dev-flow.js 給的小幫手 { cell, at, dur, brand, dot, book, open };S.turn:換項目、換種類就加一
+  let H = null;
+  const S = { id: '', project: '', turn: 0, card: null, kind: '', lines: [], counts: null, next: '', busy: false, again: false, paging: false, drawn: '', err: '', lineErr: '' };
+  const KEYS = {}; // 畫出來的按鈕,依它做什麼記:重畫後焦點回到同一顆
+  function btn(key, text, fn, cls) {
+    const b = el('button', 'k' + (cls ? ' ' + cls : ''), text);
+    b.type = 'button'; b.setAttribute('data-k', key); b.addEventListener('click', fn); KEYS[key] = b;
+    return b;
+  }
+  const lineUrl = (before) => {
+    const q = [];
+    if (S.kind) q.push('kind=' + encodeURIComponent(S.kind));
+    if (before) q.push('before=' + encodeURIComponent(before));
+    return '/api/v1/dev-flow/items/' + encodeURIComponent(S.id) + '/timeline' + (q.length ? '?' + q.join('&') : '');
+  };
+  // 重讀只拿最新一頁;先前往下翻過的接在後面(紀錄只加不改),兩頁接不上就從最新一頁重來
+  function taken(b) {
+    const got = arr(b.lines), ids = new Set(got.map((l) => l.id));
+    const meet = S.lines.some((l) => ids.has(l.id));
+    const old = meet ? S.lines.filter((l) => !ids.has(l.id)) : [];
+    if (!old.length) S.next = typeof b.next === 'string' ? b.next : '';
+    S.lines = got.concat(old);
+    S.counts = obj(b.counts);
+  }
+  async function load() {
+    if (document.hidden || !S.id) return; // 藏起來不讀不畫
+    if (S.busy) { S.again = true; return; } // 讀完再讀一次
+    S.busy = true;
+    const turn = S.turn;
+    try {
+      const c = await get('/api/v1/dev-flow/items/' + encodeURIComponent(S.id) + '/card');
+      if (turn !== S.turn) return; // 換了項目或種類:這個答案晚了
+      S.err = c.ok ? '' : c.status === 404 ? W.e_gone : W.e_read;
+      if (c.ok) S.card = c.body;
+      else if (c.status === 404) { S.card = null; S.lines = []; S.counts = null; }
+      if (S.card) {
+        const t = await get(lineUrl(''));
+        if (turn !== S.turn) return;
+        S.lineErr = t.ok ? '' : W.e_line;
+        if (t.ok) taken(t.body);
+      }
+      draw();
+    } finally {
+      S.busy = false;
+      if (S.again || (S.id && turn !== S.turn)) { S.again = false; load(); }
+    }
+  }
+  async function more() {
+    if (S.paging || !S.next) return;
+    S.paging = true;
+    const turn = S.turn, from = S.next;
+    try {
+      const t = await get(lineUrl(from));
+      if (turn !== S.turn || from !== S.next) return;
+      S.lineErr = t.ok ? '' : W.e_line;
+      if (t.ok) {
+        const ids = new Set(S.lines.map((l) => l.id));
+        S.lines = S.lines.concat(arr(t.body.lines).filter((l) => !ids.has(l.id)));
+        S.next = typeof t.body.next === 'string' ? t.body.next : '';
+      }
+      draw();
+    } finally { S.paging = false; }
+  }
+  function pick(kind) { S.kind = kind; S.turn++; S.lines = []; S.next = ''; load(); }
+
+  // ── 畫 ──
+  const brands = () => { const b = obj(obj(S.card).basics), out = {}; for (const a of arr(b.write).concat(arr(b.review))) out[a.seat] = H.brand(a); return out; };
+  const aiOf = (id) => { const b = brands(); return has(b, id) ? b[id] : W.an_ai; };
+  const whoOf = (l) => (l.kind === 'ticket' || l.kind === 'review' || /^(seat|ext)_/.test(String(l.by || '')) ? aiOf(l.by) : W.you);
+  function spent(o) {
+    const out = [];
+    for (const k of ['worked', 'waited', 'stopped']) if (Number(o[k + '_ms']) > 0) out.push(fill(W[k], { t: H.dur(o[k + '_ms']) }));
+    return out;
+  }
+  function part(head) { const s = el('section', 'dfcds'); s.appendChild(el('h3', '', head)); return s; }
+  const meta = (words) => el('span', 'dfcdm', words.filter(Boolean).join(' · '));
+  function go(key, i) { return btn(key + ':' + i.id, String(i.name || ''), () => H.open({ id: i.id, name: i.name, dot: i.dot }), 'dfcdgo'); }
+
+  function topOf(c) {
+    const s = el('div', 'dfcdtop');
+    const words = [c.state === 'cancelled' ? W.st_cancelled : H.dot(c.dot), W[LV[c.level] || 'lv_task'], fill(W.number, { n: String(c.number || '') })];
+    const at = obj(c.at);
+    if (at.cell) words.push(fill(W.cell_of, { cell: H.cell(at), n: Number(at.n) || 0, of: Number(at.of) || 0 }));
+    s.appendChild(el('span', 'dfdot ' + H.dotClass(c.dot), ''));
+    s.appendChild(meta(words));
+    const up = arr(c.up);
+    if (up.length) {
+      const p = el('div', 'dfcdup');
+      p.appendChild(el('span', 'dfcdm', W.up));
+      for (const i of up) p.appendChild(go('up', i));
+      s.appendChild(p);
+    }
+    if (c.skip_why) s.appendChild(el('p', 'dfcdt', fill(W.skip_why, { why: c.skip_why })));
+    return s;
+  }
+  function askOf(a) {
+    const s = part(W.ask);
+    if (a.from_parent) s.appendChild(el('p', 'dfcdm', W.ask_up));
+    for (const r of arr(a.rows)) {
+      const you = r.said_by === 'you' && r.quote;
+      const q = el('blockquote', 'dfcdq' + (you ? '' : ' ai'));
+      q.appendChild(el('p', 'dfcdt', String((you ? r.quote : r.text) || r.quote || '')));
+      q.appendChild(meta([you ? W.you : W.ai_says, r.at ? H.at(r.at) : '']));
+      s.appendChild(q);
+    }
+    if (a.part) s.appendChild(el('p', 'dfcdt', fill(W.part, { text: a.part })));
+    if (obj(a.agreed).at) s.appendChild(el('p', 'dfcdm', fill(W.agreed, { at: H.at(a.agreed.at) })));
+    return s;
+  }
+  function stationsOf(list) {
+    const s = part(W.stations), ol = el('ol', 'dfcdst');
+    for (const c of list) {
+      const since = obj(c.since), n = Number(c.times) || 0;
+      const dot = c.now ? (since.kind === 'work' ? 'working' : 'waiting') : n ? 'done' : 'idle';
+      const li = el('li', c.now ? 'now' : n ? '' : 'off');
+      if (c.now) li.setAttribute('aria-current', 'step');
+      li.appendChild(el('span', 'dfdot ' + dot, ''));
+      li.appendChild(el('span', 'dfcdn', H.cell(c)));
+      const w = [];
+      if (c.passed_by) w.push(W.passed_by);
+      if (since.at && has(W, 'since_' + since.kind)) w.push(fill(W['since_' + since.kind], { at: H.at(since.at) }));
+      w.push(...spent(c));
+      if (n > 1) w.push(fill(W.times, { n }));
+      if (Number(c.sent_back) > 0) w.push(fill(W.sent_back, { n: c.sent_back }));
+      if (w.length) li.appendChild(meta(w));
+      ol.appendChild(li);
+    }
+    s.appendChild(ol);
+    return s;
+  }
+  function placesOf(p) {
+    const s = part(W.places), ul = el('ul', 'dfcdst');
+    const n0 = Number(p.not_begun) || 0;
+    s.appendChild(el('p', 'dfcdm', [fill(W.done_of, { done: Number(p.done) || 0, total: Number(p.total) || 0 }), n0 ? fill(W.not_begun, { n: n0 }) : ''].filter(Boolean).join(' · ')));
+    for (const c of arr(p.cells)) {
+      const li = el('li', '');
+      li.appendChild(el('span', 'dfdot working', ''));
+      li.appendChild(el('span', 'dfcdn', H.cell(c)));
+      li.appendChild(meta([fill(W.tasks, { n: Number(c.tasks) || 0 })]));
+      ul.appendChild(li);
+    }
+    if (arr(p.cells).length) s.appendChild(ul);
+    return s;
+  }
+  function basicsOf(b) {
+    const s = part(W.basics), dl = el('dl', 'dfcdb');
+    const row = (k, v) => { dl.appendChild(el('dt', '', W[k])); const d = el('dd', '', typeof v === 'string' ? v : undefined); if (typeof v !== 'string') for (const x of v) d.appendChild(x); dl.appendChild(d); };
+    for (const k of ['write', 'review']) if (arr(b[k]).length) row('b_' + k, arr(b[k]).map(H.brand).join(' · '));
+    if (obj(b.rulebook).id) row('b_rulebook', H.book(b.rulebook));
+    if (Number(b.est_min) > 0) row('b_est', H.dur(b.est_min * 60000) + (Number(b.est_missing) > 0 ? ' · ' + fill(W.est_missing, { n: b.est_missing }) : ''));
+    const t = spent(b);
+    if (t.length) row('b_spent', t.join(' · '));
+    if (Number(b.sent_back) > 0) row('b_back', fill(W.n_times, { n: b.sent_back }));
+    if (b.last_at) row('b_last', H.at(b.last_at));
+    if (arr(b.needs).length) row('b_needs', arr(b.needs).map((n) => { const p = el('div', 'dfcdneed'); p.appendChild(go('need', n)); p.appendChild(meta([n.done ? W.need_done : W.need_open])); return p; }));
+    if (arr(b.tests).length) row('b_tests', arr(b.tests).map((x) => el('div', '', x.n + '. ' + String(x.text || '') + (Number(x.sent_back) > 0 ? ' · ' + fill(W.sent_back, { n: x.sent_back }) : ''))));
+    if (!dl.childNodes.length) return null;
+    s.appendChild(dl);
+    return s;
+  }
+  function whatOf(l) {
+    if (l.what === 'draft_ok') return fill(W.w_draft_ok, { n: Number(l.version) || 0 });
+    if (l.what === 'review') return W[l.verdict === 'pass' ? 'w_review_pass' : l.verdict === 'fail' ? 'w_review_fail' : 'w_review_none'];
+    if (l.what === 'concluded') return W[['go', 'revise', 'stop'].includes(l.verdict) ? 'w_' + l.verdict : 'w_concluded'];
+    return WHAT.includes(l.what) ? W['w_' + l.what] : W.w_other;
+  }
+  function lineOf(c) {
+    const s = part(W.line), bar = el('div', 'dfcdk'), n = S.counts || {};
+    const all = KINDS.reduce((a, k) => a + (Number(n[k]) || 0), 0);
+    for (const k of [''].concat(KINDS)) {
+      const num = k ? Number(n[k]) || 0 : all;
+      if (k && !num && S.kind !== k) continue; // 沒有的種類不畫
+      const b = btn('kind:' + k, fill(W[k ? 'k_' + k : 'k_all'], { n: num }), () => pick(k), S.kind === k ? 'on' : '');
+      b.setAttribute('aria-pressed', S.kind === k ? 'true' : 'false');
+      bar.appendChild(b);
+    }
+    s.appendChild(bar);
+    if (S.lineErr) s.appendChild(el('p', 'dfcdm', S.lineErr));
+    else if (!S.lines.length) s.appendChild(el('p', 'dfcdm', W.line_none));
+    const ol = el('ol', 'dfcdl'), under = {};
+    for (const i of arr(c.below)) under[i.id] = i.name;
+    for (const l of S.lines) {
+      const li = el('li', 'k-' + (KINDS.includes(l.kind) ? l.kind : 'other'));
+      li.appendChild(el('span', 'dfcdn', whatOf(l)));
+      const on = l.item && l.item !== c.id ? (has(under, l.item) ? fill(W.on_item, { name: under[l.item] }) : W.on_below) : '';
+      const bad = Array.isArray(l.lines) && l.lines.length ? fill(W.lines_bad, { list: l.lines.join(/^(zh-TW|ja)$/.test(lang) ? '、' : ', ') }) : '';
+      li.appendChild(meta([whoOf(l), l.at ? H.at(l.at) : '', on, bad]));
+      if (l.text) li.appendChild(el('p', 'dfcdt', String(l.text)));
+      ol.appendChild(li);
+    }
+    s.appendChild(ol);
+    if (S.next) s.appendChild(btn('more', W.more, more, ''));
+    return s;
+  }
+  function notesOf(list) {
+    const s = part(W.notes);
+    for (const n of list) {
+      const q = el('blockquote', 'dfcdq');
+      q.appendChild(el('p', 'dfcdt', String(n.text || '')));
+      q.appendChild(meta([n.at ? H.at(n.at) : '']));
+      const w = arr(n.with);
+      if (!w.length) q.appendChild(el('p', 'dfcdm', W.note_waits));
+      for (const x of w) q.appendChild(el('p', 'dfcdm', x.acked_at ? fill(W.note_acked, { at: H.at(x.acked_at), who: aiOf(x.seat), how: String(x.how || '') }) : fill(W.note_sent, { at: H.at(x.sent_at), who: aiOf(x.seat) })));
+      s.appendChild(q);
+    }
+    return s;
+  }
+  function belowOf(list) {
+    const s = part(W.below), ul = el('ul', 'dfcdst');
+    for (const i of list) {
+      const li = el('li', i.state === 'cancelled' ? 'off' : '');
+      li.appendChild(el('span', 'dfdot ' + H.dotClass(i.dot), ''));
+      li.appendChild(go('below', i));
+      li.appendChild(meta([i.state === 'cancelled' ? W.st_cancelled : H.dot(i.dot), i.cell ? H.cell({ cell: i.cell }) : '']));
+      ul.appendChild(li);
+    }
+    s.appendChild(ul);
+    return s;
+  }
+  function draw() {
+    if (document.hidden || !S.id) return;
+    const c = S.card, book = obj(obj(c && c.basics).rulebook);
+    const names = c ? arr(c.stations).concat(arr(obj(c.places).cells)).map((x) => H.cell(x)).concat(book.id ? H.book(book) : '') : [];
+    const now = JSON.stringify([c, names, S.lines, S.counts, S.kind, S.next, S.err, S.lineErr]);
+    if (now === S.drawn) return; // 一樣不重畫
+    S.drawn = now;
+    const m = $('dfCdMsg'), body = $('dfCdBody');
+    const f = document.activeElement, at = f && f.getAttribute ? f.getAttribute('data-k') : null;
+    m.textContent = S.err; m.hidden = !S.err;
+    for (const k of Object.keys(KEYS)) delete KEYS[k];
+    body.textContent = '';
+    $('dfCardNote').hidden = !!(c || S.err);
+    if (!c) return;
+    $('dfCardName').textContent = String(c.name || '');
+    const b = basicsOf(obj(c.basics));
+    body.appendChild(topOf(c));
+    if (c.ask) body.appendChild(askOf(obj(c.ask)));
+    if (arr(c.stations).length) body.appendChild(stationsOf(arr(c.stations)));
+    if (c.places) body.appendChild(placesOf(obj(c.places)));
+    if (b) body.appendChild(b);
+    if (arr(c.notes).length) body.appendChild(notesOf(arr(c.notes)));
+    if (arr(c.below).length) body.appendChild(belowOf(arr(c.below)));
+    body.appendChild(lineOf(c));
+    if (at && KEYS[at]) KEYS[at].focus();
+    else if (at) $('dfCardClose').focus(); // 那一顆不在了:焦點不掉到卡片後面
+  }
+
+  function shut() { S.id = ''; S.turn++; S.card = null; S.lines = []; S.counts = null; S.next = ''; S.kind = ''; S.drawn = ''; S.err = ''; S.lineErr = ''; S.again = false; $('dfCdBody').textContent = ''; $('dfCdMsg').hidden = true; }
+  document.addEventListener('dfw:card', (ev) => {
+    const d = obj(ev.detail);
+    shut();
+    H = d.help; S.id = String(d.id || ''); S.project = String(d.project || '');
+    $('dfCardNote').textContent = W.reading; $('dfCardNote').hidden = false;
+    $('dfCardIn').scrollTop = 0;
+    if (S.busy) S.again = true; else load();
+  });
+  document.addEventListener('dfw:card-close', shut);
+  document.addEventListener('dfw:words', draw); // 格子的名字讀到了:不重讀卡片,名字變了才重畫
+  // 這個專案的事件才重讀;退回、單子那幾種事件不帶專案,也重讀
+  document.addEventListener('dfw:event', (ev) => {
+    const blk = String(ev.detail || '');
+    if (!S.id || !/^data:/m.test(blk) || !blk.includes(EV)) return;
+    if (!blk.includes('"project_id":') || blk.includes('"project_id":"' + S.project + '"')) load();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  // Tab 留在卡片裡(aria-modal):最後一顆再按回到「關閉」
+  $('dfCard').addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Tab') return;
+    const all = [$('dfCardClose')].concat(Array.from($('dfCdBody').querySelectorAll('button')));
+    const to = ev.shiftKey && document.activeElement === all[0] ? all[all.length - 1] : !ev.shiftKey && document.activeElement === all[all.length - 1] ? all[0] : null;
+    if (to) { ev.preventDefault(); to.focus(); }
+  });
+})();

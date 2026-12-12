@@ -673,7 +673,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const ids = {};
     const store = {};
     const sx = {
-      document: { hidden: true, createElementNS: (ns, tag) => node(tag) }, W, openId: 'dfp_1', reads: [], sent: [], keys: 0,
+      document: { hidden: true, createElementNS: (ns, tag) => node(tag), dispatchEvent: (e) => { sx.told.push(e); } }, CustomEvent: class { constructor(type, o) { this.type = type; this.detail = (o || {}).detail; } }, told: [], W, openId: 'dfp_1', reads: [], sent: [], keys: 0,
       localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
       setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => 'at ' + String(x),
@@ -742,13 +742,14 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       // 一樣的樹再讀一次:不重畫
       const d0 = sx.SIDE.draws; await sx.loadSide();
       ok(sx.SIDE.draws === d0, 'reason: devflow_side_redraws_without_a_change');
-      // 點名字:送卡片請求、開空殼;Esc 收
+      // 點名字:開殼、寫名字,叫 dev-flow-card.js 讀那一項(讀與畫的測試在 15k-3);Esc 收,也跟它說關了
+      const cards = () => sx.told.filter((e) => e.type === 'dfw:card').map((e) => e.detail.project + ' ' + e.detail.id);
       ids.dfSideTabs.kids[0].on.click();
       const name = all(ids.dfSideRows, (x) => x.tag === 'button' && /dfsn/.test(x.className) && x.textContent === 'N dfi_t2')[0];
       await name.on.click();
-      ok(sx.reads.includes('GET /api/v1/dev-flow/items/dfi_t2/card') && ids.dfCard.hidden === false && ids.dfCardName.textContent === 'N dfi_t2' && sx.focused === ids.dfCardClose, 'reason: devflow_card_not_asked_or_shown');
+      ok(cards().join() === 'dfp_1 dfi_t2' && ids.dfCard.hidden === false && ids.dfCardName.textContent === 'N dfi_t2' && sx.focused === ids.dfCardClose, 'reason: devflow_card_not_asked_or_shown');
       sx.sideKey({ key: 'Escape' });
-      ok(ids.dfCard.hidden === true, 'reason: devflow_card_not_closed_by_esc');
+      ok(ids.dfCard.hidden === true && sx.told[sx.told.length - 1].type === 'dfw:card-close', 'reason: devflow_card_not_closed_by_esc');
       // 收起來:40px 小樹,一圈 + 一列一點(取消的不畫),四種點都在
       sx.sideFold();
       const dots = ids.dfMini.kids.filter((x) => x.tag === 'button');
@@ -761,7 +762,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       sx.sideKey({ key: 'Escape' });
       ok(ids.dfPop.hidden === true, 'reason: devflow_mini_popover_not_closed_by_esc');
       await dots.find((d) => d.attrs['aria-label'].startsWith('N dfi_t4')).on.click();
-      ok(sx.reads.includes('GET /api/v1/dev-flow/items/dfi_t4/card') && sx.CARD.asked === 'dfi_t4', 'reason: devflow_mini_dot_no_card');
+      ok(cards().pop() === 'dfp_1 dfi_t4', 'reason: devflow_mini_dot_no_card');
       sx.closeCard(); sx.sideFold();
       // 3.3.5:估好的才有「同意」;AI 的原因只走 textContent;同意 202 帶單 → 等確認 → 帶單、同一把鑰匙重送
       const s1row = () => rowsShown().find((r) => texts(r).includes('N dfi_s1'));
@@ -844,7 +845,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ];
     const cell = (key, fixed) => ({ key, kind: key, fixed, todo: [], rules: [] });
     const ry = {
-      lang: 'zh-TW', W, fill, el, btn, document: { hidden: false }, openId: 'dfp_1', keys: 0, calls: [], replies: [], gets: [], trees: 0,
+      lang: 'zh-TW', W, fill, el, btn, document: { hidden: false, dispatchEvent() {} }, CustomEvent: class {}, openId: 'dfp_1', keys: 0, calls: [], replies: [], gets: [], trees: 0,
       tree: { rulebook: 'builtin:general', items: [{ id: 'dfi_a', name: 'Apple' }, { id: 'dfi_b', name: 'Banana' }] },
       $: (id) => doms[id] || (doms[id] = mk()), draw: () => {}, trDraw: () => {}, loadTree: () => { ry.trees++; },
       GET: {
@@ -8932,6 +8933,133 @@ const shortcutChecks = (async () => {
   }
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
 }
+// 15k-3. FLOW 3.3.2 項目的卡片(dev-flow-card.js,做法 r3 §3;R2、R15、R16、R19、R22、R23):別人的字只走 textContent;不輪詢、不計時;藏起來不讀;
+//        讀的時候來的事件讀完再讀一次;換了項目,先前那一項晚回來的答案不畫;一樣不重畫;沒有資料的段不畫、不留「—」「?」;
+//        上一層的原話寫明;不認得的品牌不寫 id;卡片上沒有換格、沒有寫入(GET 以外都不送);格子的名字晚到會補上;往下翻過的重讀後還在
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-card.js'), css = read('apps/web/dist/dev-flow.css'), main = read('apps/web/dist/dev-flow.js');
+  new vm.Script(js, { filename: 'dev-flow-card.js' }); n++;
+  ok(/<script src="dev-flow-card\.js" defer><\/script>/.test(html) && ['dfCardIn', 'dfCdMsg', 'dfCdBody'].every((id) => html.includes('id="' + id + '"')), 'reason: card_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js), 'reason: card_words_not_text');
+  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream|\/api\/v1\/act|POST/.test(js), 'reason: card_polls_or_writes');
+  ok(main.includes("new CustomEvent('dfw:card', { detail: { id: r.id, project: openId, help: HELP } })") && main.includes("document.dispatchEvent(new CustomEvent('dfw:words'));"), 'reason: card_not_told');
+  ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && css.includes('.dfcardin{width:min(760px,94vw);max-height:88vh;overflow-y:auto'), 'reason: card_css');
+  const kinds = read('crates/aibd/src/dev_flow_timeline.rs').match(/const KINDS: \[&str; 5\] = \[([^\]]+)\]/);
+  const consts = read('crates/aibd/src/dev_flow_timeline.rs');
+  ok(!!kinds && kinds[1].split(',').map((x) => x.trim()).filter(Boolean).map((k) => (consts.match(new RegExp('const ' + k + ': &str = "([a-z]+)"')) || [])[1]).sort().join() === 'agree,council,review,ticket,words' && js.includes("const KINDS = ['words', 'agree', 'ticket', 'review', 'council'];"), 'reason: card_kinds_differ');
+  const node = (tag) => {
+    const o = { tag: tag || 'div', hidden: false, className: '', kids: [], attrs: {}, on: {}, _t: '' };
+    Object.defineProperty(o, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } });
+    Object.defineProperty(o, 'childNodes', { get() { return this.kids; } });
+    o.appendChild = function (c) { this.kids.push(c); return c; };
+    o.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+    o.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+    o.addEventListener = function (t, f) { this.on[t] = f; };
+    o.querySelectorAll = function () { return all(this, (x) => x.tag === 'button'); };
+    return o;
+  };
+  const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids || []) all(k, f, out); return out; };
+  const texts = (x) => [x.textContent, ...(x.kids || []).map(texts)].join(' ');
+  const tick = () => new Promise((res) => setImmediate(res));
+  const mk = (lang) => {
+    const c = { ids: {}, L: {}, gets: [], inits: [], hold: null, GET: {}, encodeURIComponent, names: { code: '寫程式' } };
+    c.document = { hidden: false, activeElement: null, getElementById: (id) => c.ids[id] || (c.ids[id] = c.seen(node())), createElement: (tag) => c.seen(node(tag)), addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); } };
+    c.seen = (o) => { o.focus = () => { c.document.activeElement = o; }; return o; };
+    c.localStorage = { getItem: () => lang }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: lang };
+    c.fetch = async (u, i) => { c.gets.push(u); c.inits.push(i); const got = c.GET[u.replace(/\?.*/, '')], b = typeof got === 'function' ? got(u) : got, r = { ok: !!b, status: b ? 200 : 404, json: async () => JSON.parse(JSON.stringify(b || {})) }; if (c.hold) await c.hold(u); return r; };
+    c.fire = (t, detail) => { for (const f of c.L[t] || []) f({ detail }); };
+    c.opened = [];
+    c.help = { cell: (x) => c.names[x.kind || x.cell] || '其他步驟', at: (t) => 'at ' + t, dur: (ms) => ms / 60000 + ' 分', brand: (a) => ({ claude: 'Claude' }[a.brand] || '未知品牌'), dot: (d) => 'dot ' + d, dotClass: (d) => String(d), book: (b) => 'book ' + b.id, open: (r) => c.opened.push(r.id) };
+    c.open = (id) => c.fire('dfw:card', { id, project: 'dfp_1', help: c.help });
+    vm.createContext(c); vm.runInContext(js, c);
+    return c;
+  };
+  const wsrc = (js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0], bx = {};
+  vm.createContext(bx); vm.runInContext(wsrc + 'this.W_ALL = W_ALL;', bx);
+  const L = bx.W_ALL || {}, keys = Object.keys(L['zh-TW'] || {}).sort().join();
+  ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: card_words_not_in_four_languages');
+  const holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
+  ok(Object.keys(L['zh-TW']).every((k) => ['en', 'ja', 'ko'].every((l) => holes(L[l][k]) === holes(L['zh-TW'][k]))), 'reason: card_words_lose_a_number');
+  const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席/.test(v));
+  ok(!inner.length, 'reason: card_shows_internal_name ' + inner.join(' | '));
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.card.'));
+  ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(16)] === t[l])), 'reason: card_glossary_differs');
+  const W = L['zh-TW'], U = '/api/v1/dev-flow/items/';
+  const card = { id: 'dfi_1', project: 'dfp_1', name: 'Kiwi', level: 4, number: '1.2.1.3', state: 'running', dot: 'working', up: [{ id: 'dfi_0', name: 'Fig', level: 3 }],
+    ask: { from: 'dfi_0', from_parent: true, rows: [{ point: 'p1', text: 'sum', quote: '<b>Mango</b>', said_by: 'you', at: 'T1' }, { point: 'p2', text: 'Plum-idea', said_by: 'ai' }], agreed: { by: 'page:1', at: 'T2' } },
+    at: { cell: 'code', kind: 'code', n: 4, of: 9 },
+    stations: [{ cell: 'plan', kind: 'plan', times: 2, sent_back: 1, worked_ms: 120000 }, { cell: 'review_plan', kind: 'review_plan', passed_by: true }, { cell: 'code', kind: 'code', times: 1, now: true, since: { at: 'T3', kind: 'wait' } }, { cell: 'hand_in', kind: 'hand_in' }],
+    basics: { write: [{ seat: 'seat_a1', brand: 'claude' }], review: [{ seat: 'seat_x9', brand: null }], tests: [{ n: 1, text: 'open it', sent_back: 1 }], needs: [{ id: 'dfi_9', name: 'Pear', done: false }] },
+    notes: [{ id: 'n1', text: 'Note-one', at: 'T4' }, { id: 'n2', text: 'Note-two', at: 'T5', with: [{ seat: 'seat_a1', sent_at: 'T6', acked_at: 'T7', how: 'bigger' }, { seat: 'seat_zz', sent_at: 'T8' }] }] };
+  const line = (i, kind, what, more) => Object.assign({ id: 'l' + i, at: 'T' + i, kind, what, item: 'dfi_1', by: 'page:1' }, more || {});
+  const lines = [line(9, 'review', 'review', { by: 'seat_x9', verdict: 'fail' }), line(8, 'words', 'not_ok', { text: '<i>no</i>', lines: [1] }), line(7, 'ticket', 'claim', { by: 'seat_q', item: 'dfi_z' })];
+  const old = [line(2, 'council', 'concluded', { by: 'seat_a1', verdict: 'revise' })];
+  const timeline = (u) => { const k = (u.match(/kind=(\w+)/) || [])[1], b = u.includes('before='); return { counts: { words: 1, agree: 0, ticket: 1, review: 1, council: 1 }, lines: b ? old : lines.filter((l) => !k || l.kind === k), next: b || k ? null : 'T7~l7' }; };
+  lateChecks.push((async () => {
+    const c = mk('zh-TW');
+    Object.assign(c.GET, { [U + 'dfi_1/card']: card, [U + 'dfi_1/timeline']: timeline });
+    const body = c.document.getElementById('dfCdBody'), btns = (t) => all(body, (x) => x.tag === 'button' && x.textContent === t);
+    c.open('dfi_1'); await tick(); await tick();
+    let t = texts(body);
+    ok(c.gets.join() === U + 'dfi_1/card,' + U + 'dfi_1/timeline' && c.inits.every((i) => i.method === 'GET' && i.headers.Authorization === 'Bearer tok'), 'reason: card_reads ' + c.gets.join());
+    ok(t.includes('<b>Mango</b>') && t.includes(W.ask_up) && t.includes('Plum-idea') && t.includes(W.ai_says) && t.includes(W.agreed.replace('{at}', 'at T2')), 'reason: card_ask ' + t);
+    ok(t.includes('1.2.1.3') && t.includes('第 4 格,共 9 格') && t.includes(W.passed_by) && t.includes(W.sent_back.replace('{n}', '1')) && t.includes(W.since_wait.replace('{at}', 'at T3')) && t.includes('2 分'), 'reason: card_stations ' + t);
+    ok(t.includes('Claude') && t.includes('未知品牌') && !/seat_|page:|undefined|NaN|\[object|—|\?/.test(t), 'reason: card_shows_an_id_or_a_gap ' + t);
+    const heads = () => all(body, (x) => x.tag === 'h3').map((x) => x.textContent).join();
+    ok(heads() === [W.ask, W.stations, W.basics, W.notes, W.line].join() && !t.includes(W.b_est) && !t.includes(W.skip_why.split('{')[0]), 'reason: card_empty_part_drawn ' + heads());
+    ok(t.includes(W.note_waits) && t.includes('at T7 Claude 回應:bigger') && t.includes(W.note_sent.replace('{at}', 'at T8').replace('{who}', W.an_ai)), 'reason: card_notes ' + t);
+    ok(t.includes(W.w_review_fail) && t.includes('<i>no</i>') && t.includes(W.lines_bad.replace('{list}', '1')) && t.includes(W.on_below) && !btns('同意 0').length, 'reason: card_timeline ' + t);
+    // 一樣的答案:不重畫;格子的名字晚到:不重讀,補上
+    const first = body.kids[0]; c.fire('visibilitychange'); await tick(); await tick();
+    ok(c.gets.length === 4 && body.kids[0] === first, 'reason: card_redrawn_without_a_change');
+    ok(texts(body).includes('其他步驟'), 'reason: card_cell_fallback');
+    Object.assign(c.names, { plan: '寫做法', review_plan: '審做法', hand_in: '交完成單' }); c.fire('dfw:words');
+    ok(c.gets.length === 4 && texts(body).includes('審做法') && !texts(body).includes('其他步驟'), 'reason: card_cell_names_not_filled_in');
+    // 往下翻,再重讀:翻過的還在、不重複;只看一種:焦點留在那一顆
+    btns(W.more)[0].on.click(); await tick(); await tick();
+    ok(texts(body).includes(W.w_revise) && !btns(W.more).length, 'reason: card_more');
+    c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); await tick(); await tick();
+    ok(all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 4 && !btns(W.more).length, 'reason: card_earlier_lines_lost_or_twice');
+    const words = btns(W.k_words.replace('{n}', '1'))[0]; words.focus(); words.on.click(); await tick(); await tick();
+    ok(c.gets[c.gets.length - 1].endsWith('/timeline?kind=words') && all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 1 && c.document.activeElement.getAttribute('data-k') === 'kind:words' && c.document.activeElement !== words, 'reason: card_kind_or_focus');
+    // 別的專案、別種事件:不讀;藏起來:不讀
+    let had = c.gets.length;
+    c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_2"}'); c.fire('dfw:event', 'data: {"type":"seat.row"}'); await tick();
+    c.document.hidden = true; c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); await tick(); c.document.hidden = false;
+    ok(c.gets.length === had, 'reason: card_reads_for_others_or_hidden');
+    // 讀的時候來了三個事件:讀完只再讀一次
+    let go = null; c.hold = () => new Promise((res) => { go = res; });
+    const reads = () => c.gets.filter((u) => u.endsWith('/card')).length; had = reads();
+    c.fire('visibilitychange'); await tick();
+    for (let i = 0; i < 3; i++) c.fire('dfw:event', 'data: {"type":"dev_flow.note.sent","project_id":"dfp_1"}');
+    ok(reads() === had + 1, 'reason: card_two_reads_at_once'); c.hold = null; go(); for (let i = 0; i < 6; i++) await tick();
+    ok(reads() === had + 2, 'reason: card_event_while_reading_lost ' + (reads() - had));
+    // 上面、要先等的點得過去;換項目:前一項晚回來的答案不畫
+    btns('Fig')[0].on.click(); btns('Pear')[0].on.click();
+    ok(c.opened.join() === 'dfi_0,dfi_9', 'reason: card_others_not_opened');
+    c.GET[U + 'dfi_2/card'] = { id: 'dfi_2', name: 'Lemon', level: 2, number: '2', state: 'cancelled', dot: 'idle', skip_why: 'later', basics: {}, places: { done: 1, not_begun: 1, total: 3, cells: [{ cell: 'code', kind: 'code', tasks: 1 }] }, below: [{ id: 'dfi_5', name: 'Grape', state: 'done', dot: 'done' }] };
+    c.GET[U + 'dfi_2/timeline'] = { counts: {}, lines: [], next: null };
+    c.GET[U + 'dfi_1/card'] = Object.assign({}, card, { name: 'Late' });
+    let gos = []; c.hold = () => new Promise((res) => { gos.push(res); });
+    c.fire('visibilitychange'); await tick(); c.open('dfi_2'); gos.shift()(); for (let i = 0; i < 4; i++) await tick();
+    c.fire('dfw:words'); // 這時手上只有前一項的答案:什麼都不畫
+    ok(!texts(body).includes('Mango') && c.ids.dfCardName.textContent !== 'Late', 'reason: card_late_answer_drawn');
+    c.hold = null; for (const f of gos) f(); for (let i = 0; i < 6; i++) await tick();
+    t = texts(body);
+    ok(c.ids.dfCardName.textContent === 'Lemon' && !t.includes('Mango') && t.includes(W.st_cancelled) && t.includes('later') && t.includes('Grape') && t.includes(W.done_of.replace('{done}', '1').replace('{total}', '3')) && t.includes(W.line_none), 'reason: card_of_another_item_drawn ' + c.ids.dfCardName.textContent + t);
+    ok(heads() === [W.places, W.below, W.line].join(), 'reason: card_parts_left_over ' + heads());
+    // 不在拆解裡了:說清楚,不留舊的;關了:不再讀
+    delete c.GET[U + 'dfi_2/card']; c.fire('visibilitychange'); for (let i = 0; i < 4; i++) await tick();
+    ok(c.ids.dfCdMsg.textContent === W.e_gone && c.ids.dfCdMsg.hidden === false && !texts(body).includes('Grape'), 'reason: card_gone_not_said');
+    c.fire('dfw:card-close'); had = c.gets.length; c.fire('visibilitychange'); await tick();
+    ok(c.gets.length === had, 'reason: card_reads_after_close');
+    // 四種語言都畫得出來,不漏洞
+    for (const l of ['en', 'ja', 'ko']) {
+      const x = mk(l); Object.assign(x.GET, { [U + 'dfi_1/card']: card, [U + 'dfi_1/timeline']: timeline }); x.open('dfi_1'); await tick(); await tick(); const s = texts(x.ids.dfCdBody);
+      ok(s.includes(L[l].ask) && s.includes(L[l].stations) && !/undefined|\{\w+\}/.test(s), 'reason: card_language ' + l + ' ' + s);
+    }
+  })());
+}
 // 15k-2. FLOW 2.4 流程檔打不開要讓人看到(ws.js,做法 r3 §2;R2、R15、R22、R23):dev_flow_file 是 unreadable 才有頂上那一條,沒有關閉鈕;
 //        ok 或舊版沒有這一欄 ⇒ 沒有;四語同 GLOSSARY;事件來了、串流又接上才重讀版本,不輪詢
 {
@@ -9002,7 +9130,7 @@ const shortcutChecks = (async () => {
   const U = '/api/v1/dev-flow/rulebooks/rb_1', doms = {};
   const BY = 'page:0011223344556677';
   const cx = {
-    lang: 'zh-TW', W, fill, el, btn, fmtAt: (x) => 'at ' + x, document: { hidden: false }, openId: 'dfp_1', gets: [], trees: 0, tree: { rulebook: 'rb_1', items: [] }, encodeURIComponent,
+    lang: 'zh-TW', W, fill, el, btn, fmtAt: (x) => 'at ' + x, document: { hidden: false, dispatchEvent: (e) => { cx.told.push(e.type); } }, CustomEvent: class { constructor(t) { this.type = t; } }, told: [], openId: 'dfp_1', gets: [], trees: 0, tree: { rulebook: 'rb_1', items: [] }, encodeURIComponent,
     $: (id) => doms[id] || (doms[id] = mk()), draw: () => {}, trDraw: () => {}, loadTree: () => {}, items: () => [], newKey: () => 'k',
     GET: {
       '/api/v1/dev-flow/rulebooks': { rulebooks: [{ id: 'rb_1', name: 'Mine', builtin: false, deleted: false, latest_version: 5, reviews: 1, minors: 0 }, { id: 'rb_2', name: 'Two', builtin: false, deleted: false, latest_version: 1, reviews: 0, minors: 0 }] },
