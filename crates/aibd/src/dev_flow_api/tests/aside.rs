@@ -171,3 +171,30 @@ fn a_tree_by_hand_has_its_own_layers_and_its_tasks_count() {
     assert_eq!(said["totals"]["tasks"], 1, "reason: not_counted");
     assert_eq!(said["totals"]["deferred"], 1, "reason: aside_not_counted");
 }
+
+// DSK21 (001c4's long walk of de4274c6a, seed 13) 不對 on a task put aside: it cannot go back to
+// its writer then, so nothing is written; brought back, the same 不對 sends it back and calls them
+#[test]
+fn a_task_put_aside_takes_no_send_back() {
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let item = h.item(&[A], &[B, D]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&item, "review", "fine", k)));
+    }
+    assert!(h.lit(&item), "precondition: passed");
+    put(&h, &msgs, ITEM_DEFER, &item, "x1");
+    let no = accept(&item, VERDICT_NOT_OK, "n1");
+    let (status, why) = code(&h.page(&no));
+    assert_eq!(status, StatusCode::CONFLICT, "reason: taken_put_aside");
+    assert_eq!(why, "item_deferred");
+    let back = h.db.last_sendback(&item).expect("read");
+    assert!(back.is_none(), "reason: written_put_aside");
+    put(&h, &msgs, ITEM_UNDEFER, &item, "x2");
+    assert!(h.lit(&item), "reason: its_passes_lost");
+    ok(h.page(&no));
+    assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: not_back");
+    assert_eq!(h.now(A)["do"], DO_DONE, "reason: its_writer_not_called");
+}

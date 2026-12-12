@@ -7771,7 +7771,7 @@ impl FlowDb {
 
     /// The person's 「不對」 (甲段其餘 §E): the verdict `not_ok` on `done_id`, which must still be
     /// the item's latest done ticket (`DoneChanged`), and its `item_sendbacks` row in the same
-    /// transaction. Each line named must be a line of 怎麼試 in force now (`LineMissing` with the
+    /// transaction. None on an item put aside (`ItemDeferred`): it moves no step. Each line named must be a line of 怎麼試 in force now (`LineMissing` with the
     /// first that is not); nothing is written then.
     pub fn send_back(
         &self,
@@ -7795,6 +7795,10 @@ impl FlowDb {
             let Some(latest) = latest else {
                 return refused(tx, &key, keep, FlowRefused::NoDoneTicket);
             };
+            // put aside it would not go back to its writer, and brought back nobody is called
+            if aside_in(&tx, &item.id)? {
+                return refused(tx, &key, keep, FlowRefused::ItemDeferred);
+            }
             // a done filed since the page read it: this 不對 is on an older one
             let back_on_an_older_done = latest != done_id;
             if back_on_an_older_done {

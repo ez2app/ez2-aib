@@ -260,6 +260,14 @@ ka '    if let Some(l) = layers.layer(it) {' \
 ka '    for it in layers.tasks() {' \
    '    for it in v.items.iter().filter(|i| i.level == LEVEL_TASK) {' \
    a_tree_by_hand_has_its_own_layers_and_its_tasks_count
+# DSKK16 (DSK21, the long walk's seed 13) a 不對 is taken on a task put aside
+kz() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
+kz '            if aside_in(&tx, &item.id)? {
+                return refused(tx, &key, keep, FlowRefused::ItemDeferred);' \
+   '            if aside_in(&tx, &item.id)? && false {
+                return refused(tx, &key, keep, FlowRefused::ItemDeferred);' \
+   a_task_put_aside_takes_no_send_back
 dsp0() {
   local f=crates/aibd/src/dev_flow_split.rs old='/// The longest name or part, in characters.'
   local orig n out rc ran bad=0

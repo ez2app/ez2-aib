@@ -1678,7 +1678,7 @@
     if (b.writer_archived === true) return fill(W.a_back_gone, { who });
     return b.told ? fill(W.a_back_sending, { who }) : fill(W.a_back_wait, { who });
   }
-  const ACC_WHY = { backfill_pending: 'a_backfill', owner_check_unavailable: 'a_nowin', denied: 'a_denied', expired: 'a_denied', pair_touch_busy: 'a_denied', pair_touch_cooling: 'a_denied', pair_touch_limited: 'a_denied', content_changed: 'a_changed', no_done_ticket: 'a_none', done_sent_back: 'a_sent_back_first', lines: 'a_need_line', saw: 'a_need_saw', idem_conflict: 'e_conflict' };
+  const ACC_WHY = { backfill_pending: 'a_backfill', owner_check_unavailable: 'a_nowin', denied: 'a_denied', expired: 'a_denied', pair_touch_busy: 'a_denied', pair_touch_cooling: 'a_denied', pair_touch_limited: 'a_denied', content_changed: 'a_changed', no_done_ticket: 'a_none', done_sent_back: 'a_sent_back_first', item_deferred: 'q_deferred', lines: 'a_need_line', saw: 'a_need_saw', idem_conflict: 'e_conflict' };
   function accFail(r) {
     if (r.status === 409 && r.code === 'plugin_off') return draw('plugin_off');
     if (r.status === 401) return draw('no_credential');
