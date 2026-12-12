@@ -484,7 +484,7 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
         });
     }
     // 001c4 12-12: agy updates the very file it runs from; a seat runs AIB's own copy of the
-    // measured one, the same bytes, checked below like any other (agy_pin)
+    // measured one, the same bytes, checked below like any other: see agy_pin.rs
     let real = if crate::agy_wire::is_agy(&real) {
         crate::agy_pin::program_for_seat(Path::new(&real))
             .into_os_string()
