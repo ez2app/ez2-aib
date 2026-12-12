@@ -393,8 +393,8 @@ kd '            Some(&to),' \
    '            Some(CODE),' \
    a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
 # DRO94 (test 9) a note about work in 寫做法 is never sent again
-kd '        if !open || !back {' \
-   '        if !open || !back || to != CODE {' \
+kd '        if !open || !came {' \
+   '        if !open || !came || to != CODE {' \
    a_plan_sent_back_reaches_the_writer_named_after
 # DRO95 (test 4) a done the person sent back still lights 合回
 kd '    out.lit = !lost && !sent_back && out.passed.len() >= out.need;' \

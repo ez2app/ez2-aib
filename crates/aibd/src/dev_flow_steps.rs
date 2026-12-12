@@ -2343,12 +2343,12 @@ impl Steps {
             return Ok(None);
         };
         // 2.4.4 r2 L3: out of the person's own cell, only its steps say which way it went
-        let back = if rb::is_own(&from) {
+        let came = if rb::is_own(&from) {
             self.came_back(item)?
         } else {
             is_back(&from, &to)
         };
-        if !open || !back {
+        if !open || !came {
             return Ok(None);
         }
         let Some(seat) = self.db.writer(item)? else {
