@@ -294,8 +294,8 @@ cu '            if let Some(why) = room.refused() {' \
 cn() { python3 -I scripts/knife.py crates/aib-store/src/flow/not_runs.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::testers::tests::; }
 # TNK1 (2.4.6 §5) a word ahead stands though the cell is another by now
-cn '                latest_in(c, custom)?.is_some_and(|v| v.version == *version)' \
-   '                latest_in(c, custom)?.is_some_and(|v| v.version >= *version)' \
+cn '            } => latest_in(c, custom)?.is_some_and(|v| v.version == *version),' \
+   '            } => latest_in(c, custom)?.is_some_and(|v| v.version >= *version),' \
    a_word_ahead_is_for_the_first_done_after_it
 # TNK2 a word is for every done after it
 cn '        "{select} WHERE item = ?1 AND done IS ?2 ORDER BY rowid"' \

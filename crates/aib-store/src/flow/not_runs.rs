@@ -106,8 +106,7 @@ pub struct CellResult {
     pub done_unknown: bool,
 }
 
-const RUN_SELECT: &str =
-    "SELECT id, item, cell, done, step, why, by, state, at FROM cell_not_runs";
+const RUN_SELECT: &str = "SELECT id, item, cell, done, step, why, by, state, at FROM cell_not_runs";
 const PLAN_SELECT: &str =
     "SELECT id, item, cell, done, custom, version, why, by, state, at FROM cell_not_run_plans";
 
@@ -194,9 +193,9 @@ fn not_runs_in(c: &Connection, item: &str, upcoming: bool) -> rusqlite::Result<V
     let mut stands = Vec::new();
     for p in &out {
         stands.push(match &p.of {
-            NotRunOf::Next { custom, version, .. } => {
-                latest_in(c, custom)?.is_some_and(|v| v.version == *version)
-            }
+            NotRunOf::Next {
+                custom, version, ..
+            } => latest_in(c, custom)?.is_some_and(|v| v.version == *version),
             NotRunOf::Done { .. } => true,
         });
     }
@@ -402,9 +401,7 @@ impl FlowDb {
                     "INSERT INTO cell_not_run_plans
                        (id, item, cell, custom, version, done, why, by, state, at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                    params![
-                        r.id, r.item, r.cell, custom, version, after, r.why, r.by, state, r.at
-                    ],
+                    params![r.id, r.item, r.cell, custom, version, after, r.why, r.by, state, r.at],
                 )?,
             };
             if let Some(wait) = &w.wait {

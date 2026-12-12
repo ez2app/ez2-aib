@@ -511,8 +511,10 @@ tn '                want.extend(p.tests(seat, id)?);' '                let _ = p
 tn '            Some(Testing::Failed) => return Ok(Ask::Back(DO_DONE)),' \
    '            Some(Testing::Failed) => return Ok(Ask::Rest),' \
    a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
-# DFK4 (afb95 on r11 L5) the one that reviews it is told what the tester said
-td '    if role == Reads::Writer {' '    if role == Reads::Writer || !seat.is_empty() {' \
+# DFK4 (afb95 on r11 L5) the one that reviews it is told what the tester said: two guards, both off
+# (the second alone is DFK18's)
+td $'    if role == Reads::Writer {\n        // 2.4.6 做法 r11 §6: another seat\'s words, to the one that writes the task now only (a\n        // writer before may still be named, afb95 on 5b0e160f4 L2)\n        let writer = db.writer(&item.id).map_err(read_failed)?;\n        let failed = if writer.as_deref() == Some(seat) {' \
+   $'    if role == Reads::Writer || !seat.is_empty() {\n        // 2.4.6 做法 r11 §6: another seat\'s words, to the one that writes the task now only (a\n        // writer before may still be named, afb95 on 5b0e160f4 L2)\n        let writer = db.writer(&item.id).map_err(read_failed)?;\n        let failed = if writer.is_some() {' \
    a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
 # DFK5 a done to be tested again is reviewed meanwhile
 ts '    if db.tester_wait(item)?.is_some_and(|w| w.why == WAIT_AGAIN) {' \
@@ -740,7 +742,8 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
 # FLOW 2.4.6 (做法 r9 §5, §6): a cell left out, and what came of each own cell
 nr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::not_runs::; }
-N=crates/aibd/src/dev_flow_not_run.rs
+nn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_not_run.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::not_runs::; }
 # DNK1 a cell left out is gone into all the same
 nr crates/aibd/src/dev_flow_steps.rs '            if left_out.iter().any(|n| n.cell == c.key) {' \
    '            if left_out.iter().any(|n| n.cell == c.key && n.id.is_empty()) {' \
@@ -754,14 +757,14 @@ nr crates/aibd/src/dev_flow_steps.rs \
    '        } else if back && handed && rd(self.left_out(&item.id, entered(&w.cells, &next.key)))? {' \
    one_held_for_room_goes_past_a_cell_left_out
 # DNK4 the task stays in the cell it is let out of
-nr $N '        (here && self.wait.is_none()).then_some(WAIT_NEXT)' \
+nn '        (here && self.wait.is_none()).then_some(WAIT_NEXT)' \
    '        (here && self.wait.is_some()).then_some(WAIT_NEXT)' a_cell_left_out_lets_the_task_go_on
 # DNK5 one in its reviews is taken back to be tested, its reviewers not called again
-nr $N '        if queued.is_none() && kind != CODE && !rb::is_own(kind) {' \
+nn '        if queued.is_none() && kind != CODE && !rb::is_own(kind) {' \
    '        if queued.is_none() && kind != CODE && !rb::is_own(kind) && at.is_none() {' \
    a_cell_left_out_lets_the_task_go_on
 # DNK6 one that passed is left out
-nr $N '            if results.any(|r| r.cell == b.cell && r.came.passed()) {' \
+nn '            if results.any(|r| r.cell == b.cell && r.came.passed()) {' \
    '            if results.any(|r| r.cell.is_empty() && r.came.passed()) {' a_cell_run_after_all_is_gone_back_to
 # DNK7 the page counts one left out as passed
 nr crates/aibd/src/dev_flow_cells.rs '        self.passed += usize::from(came.passed());' \
@@ -785,7 +788,7 @@ nr crates/aibd/src/dev_flow_custom.rs \
    '        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN)' \
    a_cell_is_left_out_by_the_person_with_why
 # DNK12 a cell the writer works, or a review, is left out
-nr $N '    let Some((custom, version)) = cell else {' \
+nn '    let Some((custom, version)) = cell else {' \
    '    let Some((custom, version)) = cell.or(Some((String::new(), 1))) else {' \
    a_cell_is_left_out_by_the_person_with_why
 
