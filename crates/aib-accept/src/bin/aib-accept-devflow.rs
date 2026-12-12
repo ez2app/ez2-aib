@@ -12,7 +12,9 @@
 //! looked at it. The browser's own requests (not the page's) are not seen.
 //!
 //! Run it where nobody else is logged in and no seat is being opened: the watch reads the whole
-//! machine's process list.
+//! machine's process list. Do not stop it with Ctrl-C (it ends by itself in ten minutes): what
+//! puts the browser away does not run then, and `<work>/browser`, with the page's credential in
+//! it, is yours to take away.
 //!
 //! Exit: 0 every check passed; 1 a check failed; 2 usage or a broken environment.
 
@@ -32,7 +34,8 @@ const USAGE: &str =
     --browser  Google Chrome, Chromium or Edge; never looked for, never fetched\n  \
     --shots    a new or an empty folder for the pictures\n  \
     --git      the git to use (Windows must say one: its system folders have none)\n  \
-    --keep     keep the work folder (aibd logs, data); the browser's profile is never kept";
+    --keep     keep the work folder (aibd logs, data); the browser's profile is never kept\n\
+    Do not press Ctrl-C: the browser's profile would stay, with a credential in it.";
 
 /// The whole walk ends by then, whatever it is waiting for.
 const LIMIT_S: u64 = 600;
@@ -497,7 +500,8 @@ impl Walk<'_> {
         for (row, name) in rows {
             self.says(&format!("{row} > .dfithead > .dfnm"), name)?;
         }
-        Ok(())
+        let shown = self.b.ask("document.documentElement.dataset.theme")?;
+        same("the look", &json!(look), &shown)
     }
 
     /// Presses 先不做 at `at`, types `why` and presses 確定.
@@ -692,8 +696,15 @@ impl Walk<'_> {
                 l => Err(format!("{}: {}", l.len(), l.join(" | "))),
             }
         };
-        let told = t.lines.iter().chain(&t.thrown);
-        let leaks = told.filter(|l| without(l, &self.secrets) != **l).count();
+        let has = |l: &&String| without(l, &self.secrets) != **l;
+        let leaks = t.lines.iter().chain(&t.thrown).filter(has).count();
+        let in_urls = t.asked.iter().map(|a| &a.url).filter(has).count();
+        let none = |n: usize, what: &str| -> Said {
+            match n {
+                0 => Ok("0".into()),
+                n => Err(format!("{n} {what} (taken out of this receipt)")),
+            }
+        };
         let net = t.net.iter().filter(|u| !self.failed_at.contains(*u));
         let net: Vec<String> = net.cloned().collect();
         let fails = said(&differs(&meant(), &self.failed));
@@ -707,11 +718,9 @@ impl Walk<'_> {
             ("B9 failed requests, one by one", fails),
             (
                 "B9 the credential in a line of the page",
-                match leaks {
-                    0 => Ok("0".into()),
-                    n => Err(format!("{n} lines (taken out of this receipt)")),
-                },
+                none(leaks, "lines"),
             ),
+            ("B9 the credential in an address", none(in_urls, "addresses")),
         ];
         for (step, said) in checks {
             check(r, step, said, &self.secrets);
@@ -887,6 +896,9 @@ fn run(a: &Args, work: &Path, path: OsString, r: &mut Receipt) -> Result<(), Str
     let git = a.git.clone().unwrap_or_else(|| "/usr/bin/git".into());
     let tree = make_copy(&git, work, &data)?;
     let path = path.into_string().map_err(|_| "a PATH that is not text")?;
+    r.note("aibd's PATH", &path);
+    let hand = "made by hand here; the copy aibd makes for a seat itself is not walked";
+    r.note("the seat's copy", hand);
     let mut d = Aibd::start_in(&a.aibd, work, &data, "aibd", &[("PATH", path.as_str())])?;
     let walked = walk(a, work, &mut d, &tree, r);
     d.finish();

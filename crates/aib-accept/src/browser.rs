@@ -11,6 +11,9 @@
 //!   profile, so one that stays is a failure.
 //! - Nothing is printed here; what is said goes through [`without`] first.
 //!
+//! A Ctrl-C runs no `Drop`: the profile, with the credential in it, is then left for the person
+//! to take away (`<work>/browser`).
+//!
 //! While it runs, a program of this machine that reaches the port could have this browser open
 //! `file://` as the person who runs it: run it only where nobody else is logged in.
 
@@ -358,6 +361,16 @@ impl Told {
                 status: 0,
                 lost: None,
             }),
+            // asked for outside of the plain requests; one of them is never of the run's aibd's
+            // http origin, so the walk is red on it
+            "Network.webSocketCreated" => self.asked.push(Asked {
+                id: text_of(&p["requestId"]),
+                method: "GET".into(),
+                url: text_of(&p["url"]),
+                body: String::new(),
+                status: 0,
+                lost: None,
+            }),
             "Network.responseReceived" => {
                 let status = p["response"]["status"].as_u64().unwrap_or(0);
                 if let Some(a) = self.at(&p["requestId"]) {
@@ -466,10 +479,30 @@ fn put_away(child: &mut Child, at: Option<SocketAddr>, profile: &Path) -> Result
         let _ = std::fs::remove_dir_all(profile);
         (!profile.exists()).then_some(())
     });
-    match (port, gone) {
-        (true, Some(())) => Ok(()),
-        (false, _) => Err("the browser's port still answers".into()),
-        (_, None) => Err(format!("the profile stays: {}", profile.display())),
+    left(port, gone.is_some(), profile)
+}
+
+/// What stayed of a browser put away, all of it: the profile has the credential in it.
+fn left(port: bool, gone: bool, profile: &Path) -> Result<(), String> {
+    let mut all = Vec::new();
+    if !port {
+        all.push("the browser's port still answers".to_owned());
+    }
+    if !gone {
+        let at = profile.display();
+        all.push(format!("the profile stays, a credential in it: {at}"));
+    }
+    match all.is_empty() {
+        true => Ok(()),
+        false => Err(all.join("; ")),
+    }
+}
+
+/// Nothing is asked of the browser once the whole walk's time is over.
+fn in_time(now: Instant, until: Instant) -> Result<(), String> {
+    match now < until {
+        true => Ok(()),
+        false => Err("the walk's time is over".into()),
     }
 }
 
@@ -553,6 +586,7 @@ impl Browser {
 
     /// One call of the debugging protocol, its answer waited for.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        in_time(Instant::now(), self.until)?;
         self.asked += 1;
         let mut ask = json!({ "id": self.asked, "method": method, "params": params });
         if !self.session.is_empty() && !method.starts_with("Browser.") {
@@ -701,6 +735,7 @@ fn reach(
     let s = TcpStream::connect_timeout(&at, Duration::from_secs(5))
         .map_err(|e| format!("reach the browser: {e}"))?;
     s.set_read_timeout(Some(Duration::from_secs(5)))
+        .and_then(|()| s.set_write_timeout(Some(Duration::from_secs(5))))
         .and_then(|()| s.set_nodelay(true))
         .map_err(|e| format!("reach the browser: {e}"))?;
     let reads = s.try_clone().map_err(|e| format!("the browser's line: {e}"))?;
@@ -850,7 +885,8 @@ mod tests {
         assert!(Socket::open(line, at, "/", 9).is_err(), "reason: opened");
     }
 
-    // AB6 the switches: the walls stay up, the profile is the run's, nothing is looked up outside
+    // AB6 the switches, the whole list of them: the walls stay up, the profile is the run's,
+    // nothing is looked up outside
     #[test]
     fn the_switches_keep_the_walls_up() {
         for os in ["macos", "windows", "linux"] {
@@ -862,17 +898,28 @@ mod tests {
                 let there = all.iter().any(|f| f.starts_with(no));
                 assert!(!there, "reason: {no} on {os}");
             }
-            for must in [
+            let mut want = vec![
                 "--user-data-dir=run",
+                "--headless=new",
                 "--remote-debugging-port=0",
-                "--no-proxy-server",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--disable-sync",
                 "--disable-extensions",
+                "--disable-breakpad",
+                "--no-proxy-server",
                 "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-            ] {
-                assert!(all.iter().any(|f| f == must), "reason: no {must} on {os}");
+                "--window-size=1440,1000",
+            ];
+            match os {
+                "macos" => want.push("--use-mock-keychain"),
+                "linux" => want.push("--password-store=basic"),
+                _ => {}
             }
-            let mock = all.iter().any(|f| f == "--use-mock-keychain");
-            assert_eq!(mock, os == "macos", "reason: keychain {os}");
+            want.push("about:blank");
+            assert_eq!(all, want, "reason: switches {os}");
         }
     }
 
@@ -940,7 +987,31 @@ mod tests {
             let p = json!({ "requestId": url, "request": { "method": "GET", "url": url } });
             t.note("Network.requestWillBeSent", &p);
         }
-        assert_eq!(t.outside("http://127.0.0.1:80").len(), 3);
+        let socket = json!({ "requestId": "s", "url": "ws://127.0.0.1:80/x" });
+        t.note("Network.webSocketCreated", &socket);
+        assert_eq!(t.outside("http://127.0.0.1:80").len(), 4);
+    }
+
+    // AB13 once the walk's time is over nothing more is asked, an answer in time or not
+    #[test]
+    fn nothing_is_asked_after_the_time_is_over() {
+        let now = Instant::now();
+        let later = now + Duration::from_secs(1);
+        assert!(in_time(now, later).is_ok(), "reason: refused_in_time");
+        assert!(in_time(now, now).is_err(), "reason: asked_at_the_end");
+        assert!(in_time(later, now).is_err(), "reason: asked_after");
+    }
+
+    // AB14 the port and the profile both left: both are said
+    #[test]
+    fn all_that_stays_is_said() {
+        let at = Path::new("run/browser");
+        assert_eq!(left(true, true, at), Ok(()));
+        for (port, gone, n) in [(false, true, 1), (true, false, 1), (false, false, 2)] {
+            let said = left(port, gone, at).expect_err("reason: let_through");
+            assert_eq!(said.split("; ").count(), n, "reason: {said}");
+            assert_eq!(said.contains("credential"), !gone, "reason: {said}");
+        }
     }
 
     // AB12 the kinds are kept apart: thrown, console, the safety rules, the network

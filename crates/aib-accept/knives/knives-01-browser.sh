@@ -20,7 +20,9 @@ ab '                    if all.len() > self.max {' '                    if all.l
 ab '        "macos" => out.push("--use-mock-keychain".into()),' '        "macos" => {} // knife' \
    the_switches_keep_the_walls_up
 # ABK5 the browser's own sandbox taken down
-ab '            "--disable-breakpad",' '            "--no-sandbox", // knife' the_switches_keep_the_walls_up
+ab '            "--disable-breakpad",
+            "--no-proxy-server",' '            "--no-sandbox", // knife
+            "--no-proxy-server",' the_switches_keep_the_walls_up
 # ABK6 any path out of the port's file
 ab '    if id.is_empty() || !id.bytes().all(word) {' '    if id.is_empty() && !id.bytes().all(word) { // knife' \
    the_port_file_is_read_strictly
@@ -33,6 +35,10 @@ ab '        .filter(|(_, n)| *n != 0)' '        .filter(|(_, n)| *n > 0) // knif
 # ABK9 an address that only begins as ours
 ab "            rest.is_some_and(|r| r.is_empty() || r.starts_with(['/', '?', '#']))" \
    '            rest.is_some() // knife' an_address_outside_is_told
+# ABK10 an answer in time is enough, the walk's end is not looked at
+ab '    match now < until {' '    match now < until || true { // knife' nothing_is_asked_after_the_time_is_over
+# ABK11 the profile left is not said beside the port
+ab '    if !gone {' '    if !gone && port { // knife' all_that_stays_is_said
 # AWK1 a claude in the run's own home not looked for
 aw '    for dir in std::env::split_paths(path).chain([own]) {' \
    '    let _ = own; for dir in std::env::split_paths(path) { // knife' an_ai_program_is_found_wherever_aibd_looks
