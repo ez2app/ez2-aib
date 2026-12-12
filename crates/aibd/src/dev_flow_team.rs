@@ -166,13 +166,17 @@ pub(crate) struct Lists {
     pub(crate) roles: Vec<(String, String, String)>,
     pub(crate) personas: Vec<(String, String)>,
     pub(crate) brains: Vec<(String, String)>,
+    /// The registry or the cards could not be read: their lists are empty for that.
+    pub(crate) unread: bool,
 }
 
 /// The lists now: the brands' models and defaults (`model_list`, `default_model`), the roles
 /// and brains of `registry.json` and the persona cards.
 fn lists_now(data: &std::path::Path, personas: &dyn crate::personas::PersonaSource) -> Lists {
+    let mut unread = false;
     let reg = crate::registry::load(data).unwrap_or_else(|e| {
         tracing::warn!(error = %e, "dev-flow: the team's lists not read");
+        unread = true;
         crate::registry::Registry::default()
     });
     let defaults = crate::default_model::now();
@@ -195,30 +199,67 @@ fn lists_now(data: &std::path::Path, personas: &dyn crate::personas::PersonaSour
             .map(|e| (e.uid.clone(), e.name.clone()))
             .collect::<Vec<_>>()
     };
+    let cards = personas.cards().unwrap_or_else(|_| {
+        tracing::warn!("dev-flow: the persona cards not read for a team");
+        unread = true;
+        Vec::new()
+    });
     Lists {
         brands,
+        unread,
         roles: reg
             .roles
             .iter()
             .map(|e| (e.uid.clone(), e.name.clone(), e.what.clone()))
             .collect(),
-        personas: personas
-            .cards()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|c| (c.uid, c.name))
-            .collect(),
+        personas: cards.into_iter().map(|c| (c.uid, c.name)).collect(),
         brains: entries(reg.brains.as_slice()),
     }
 }
 
-/// What the breaker's read gives of them (2.4.5, afb95 L1): the ids a team names its roles and
-/// personas by, each with its name and nothing else (no words of a card, no brain).
+/// The roles to choose from, the built-in six then the person's: who may have which as
+/// [`check_plan`]'s own lists say it.
+fn role_rows(l: &Lists) -> Vec<Value> {
+    let mut roles: Vec<Value> = crate::registry::BUILTIN_ROLES
+        .iter()
+        .map(|(u, n, w)| {
+            json!({
+                "uid": u, "name": n, "what": w, "builtin": true,
+                "writer": !NOT_FOR_WRITER.contains(u), "reviewer": FOR_REVIEWER.contains(u),
+            })
+        })
+        .collect();
+    for (u, n, w) in &l.roles {
+        roles.push(json!({
+            "uid": u, "name": n, "what": w, "builtin": false, "writer": true, "reviewer": true,
+        }));
+    }
+    roles
+}
+
+/// What the breaker's read gives of them (2.4.5, afb95 L1): what a team names its roles,
+/// personas and brands by, each with its name and whether it is a writer's or the reviewer's,
+/// and nothing else (no words of a role or a card, no brain). `unread`: a list could not be
+/// read, so one left out here may still be there.
 pub(crate) fn choices_json(l: &Lists) -> Value {
-    let one = |id: &str, name: &str| json!({ "id": id, "name": name });
+    let roles: Vec<Value> = role_rows(l)
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r["uid"], "name": r["name"],
+                "writer": r["writer"], "reviewer": r["reviewer"],
+            })
+        })
+        .collect();
+    let persona = |(id, name): &(String, String)| json!({ "id": id, "name": name });
+    let brand = |b: &BrandList| {
+        json!({ "id": b.id, "writer": can_write(&b.id), "reviewer": can_read(&b.id) })
+    };
     json!({
-        "roles": l.roles.iter().map(|(id, n, _)| one(id, n)).collect::<Vec<_>>(),
-        "personas": l.personas.iter().map(|(id, n)| one(id, n)).collect::<Vec<_>>(),
+        "roles": roles,
+        "personas": l.personas.iter().map(persona).collect::<Vec<_>>(),
+        "brands": l.brands.iter().map(brand).collect::<Vec<_>>(),
+        "unread": l.unread,
         "data": true,
     })
 }
@@ -755,20 +796,7 @@ fn read_answer(cx: &TeamCx<'_>, project: &str) -> Said {
             })
         })
         .collect();
-    let mut roles: Vec<Value> = crate::registry::BUILTIN_ROLES
-        .iter()
-        .map(|(u, n, w)| {
-            json!({
-                "uid": u, "name": n, "what": w, "builtin": true,
-                "writer": !NOT_FOR_WRITER.contains(u), "reviewer": FOR_REVIEWER.contains(u),
-            })
-        })
-        .collect();
-    for (u, n, w) in &cx.lists.roles {
-        roles.push(json!({
-            "uid": u, "name": n, "what": w, "builtin": false, "writer": true, "reviewer": true,
-        }));
-    }
+    let roles = role_rows(cx.lists);
     let pair = |l: &[(String, String)]| {
         l.iter()
             .map(|(u, n)| json!({ "uid": u, "name": n }))
@@ -1013,6 +1041,7 @@ mod tests {
             roles: vec![("rol_1".to_owned(), "整理".to_owned(), String::new())],
             personas: vec![("aib000".to_owned(), "AIB".to_owned())],
             brains: vec![("brn_1".to_owned(), "筆記".to_owned())],
+            unread: false,
         }
     }
 
@@ -1021,12 +1050,48 @@ mod tests {
     fn the_choices_are_ids_and_names_only() {
         let mut l = lists();
         l.roles[0].2 = "what the role does".to_owned();
-        let want = json!({
-            "roles": [{ "id": "rol_1", "name": "整理" }],
-            "personas": [{ "id": "aib000", "name": "AIB" }],
-            "data": true,
-        });
-        assert_eq!(choices_json(&l), want, "reason: more_than_names");
+        let v = choices_json(&l);
+        assert_eq!(v["personas"], json!([{ "id": "aib000", "name": "AIB" }]));
+        let roles = v["roles"].as_array().expect("roles");
+        let mine = json!({ "id": "rol_1", "name": "整理", "writer": true, "reviewer": true });
+        assert_eq!(roles.last(), Some(&mine), "reason: more_than_names");
+        let said = v.to_string();
+        assert!(!said.contains("what the role does") && !said.contains("筆記"));
+        let builtin = crate::registry::BUILTIN_ROLES.len();
+        assert_eq!(roles.len(), builtin + 1, "reason: no_built_in_role");
+        assert_eq!(v["unread"], false);
+        l.unread = true;
+        assert_eq!(choices_json(&l)["unread"], true, "reason: unread_not_said");
+    }
+
+    // 2.4.5 (afb95 L1) on a machine where the person added no role, a team filled in from the
+    // choices alone is taken by the real check; a role the choices keep from a writer is not
+    #[test]
+    fn a_team_made_from_the_choices_alone_is_taken() {
+        let mut h = here();
+        h.lists.roles.clear();
+        let c = choices_json(&h.lists);
+        let pick = |list: &str, of: &str, may: bool| {
+            let all = c[list].as_array().expect("a list");
+            let one = all.iter().find(|r| r[of] == json!(may));
+            one.expect("reason: none_to_choose")["id"].clone()
+        };
+        let propose = |role: Value, k: &str| {
+            json!({
+                "type": TEAM_PROPOSE, "project": P, "breakdown_version": 1, "idem_key": k,
+                "seats": [{
+                    "name": "寫一", "brand": pick("brands", "writer", true), "role": role,
+                    "persona": c["personas"][0]["id"], "minors": ["s1", "s2"],
+                }],
+                "reviewer": {
+                    "name": "審的", "brand": pick("brands", "reviewer", true),
+                    "role": pick("roles", "reviewer", true), "persona": c["personas"][0]["id"],
+                },
+            })
+        };
+        let no = h.seat(BREAKER, &propose(pick("roles", "writer", false), "k1"));
+        assert_eq!(code(&no).1, "role_not_for_writer");
+        ok(h.seat(BREAKER, &propose(pick("roles", "writer", true), "k2")));
     }
 
     /// A project broken down: majors m1 and m2, minors s1 and s2, tasks t1 and t2; its talk's

@@ -119,10 +119,15 @@ python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
    -- cargo test -p aib-store --locked --lib flow::tests::
 # DFT25 (afb95 L1) the breaker is given the words of a role too
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_team.rs \
-   '.map(|(id, n, _)| one(id, n))' '.map(|(id, _, n)| one(id, n))' \
+   '                "id": r["uid"], "name": r["name"],' '                "id": r["uid"], "name": r["what"],' \
    --expect-fail the_choices_are_ids_and_names_only \
    -- cargo test -p aibd --locked --lib dev_flow_team::tests::
 
+# DFT26 (afb95 f84426833 L1) the built-in roles are not among the choices
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_team.rs \
+   '    let roles: Vec<Value> = role_rows(l)' '    let roles: Vec<Value> = role_rows(l)[6..]' \
+   --expect-fail a_team_made_from_the_choices_alone_is_taken \
+   -- cargo test -p aibd --locked --lib dev_flow_team::tests::
 # DFT0 the control: a change to a comment only must leave the tool's tests green (R18)
 python3 -I - crates/aibd/src/dev_flow_tool.rs <<'PY'
 import subprocess, sys

@@ -501,7 +501,7 @@ The tree now: `{"project", "tree_rev", "breakdown" (the latest: `id`, `version`,
 
 ### `act dev_flow_breakdown_read`
 
-`split_field dev_flow_breakdown_read.type`, `split_field dev_flow_breakdown_read.project`. The breaker's read of the tree it works on (2.4.5): 200 `{"project", "breakdown_version", "draft_version", "items", "data"}`, each item its `id`, `level`, `parent`, `name`, `needs` and whether it is `deferred`; the two versions null when nothing was broken down yet; `choices` `{"roles", "personas"}`, each an `id` and a `name` only, what `dev_flow_team_propose` names them by. Who the breaker is and the reason of a 先不做 are not given. Nothing is written.
+`split_field dev_flow_breakdown_read.type`, `split_field dev_flow_breakdown_read.project`. The breaker's read of the tree it works on (2.4.5): 200 `{"project", "breakdown_version", "draft_version", "items", "data"}`, each item its `id`, `level`, `parent`, `name`, `needs` and whether it is `deferred`; the two versions null when nothing was broken down yet; `choices` `{"roles", "personas", "brands", "unread"}`, what `dev_flow_team_propose` names them by: a role its `id` and `name` (the built-in six too) and whether a `writer` or the `reviewer` may have it, a persona its `id` and `name`, a brand its `id` and whether it opens here as a `writer` or the `reviewer`; `unread` true when a list could not be read. Who the breaker is and the reason of a 先不做 are not given. Nothing is written.
 
 ### `act dev_flow_breakdown_submit`
 
