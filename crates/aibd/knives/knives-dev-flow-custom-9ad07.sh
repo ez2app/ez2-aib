@@ -502,7 +502,7 @@ td() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_read.rs "$1" "$2" --
 ta() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::; }
 # DFK1 nobody is let in when a place is free
-ts '            match self.goes_in(&w) {' '            match Ok::<bool, aib_store::StoreError>(w.id.is_empty()) {' \
+ts '            match self.goes_in(&w) {' '            match if w.id.is_empty() { self.goes_in(&w) } else { Ok(false) } {' \
    the_tasks_of_one_tester_are_tested_one_after_another
 # DFK2 the tester is not called
 tn '                want.extend(p.tests(seat, id)?);' '                let _ = p.tests(seat, id)?;' \
