@@ -759,7 +759,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 18] = [
+pub const WORK_DENY_NAMES: [&str; 19] = [
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -787,6 +787,8 @@ pub const WORK_DENY_NAMES: [&str; 18] = [
     // the login card's last ten logins: a customer site's admin logins and names (afb95
     // REVIEW-site-login-card M1), made at the first login, after a work seat may be open
     crate::site_login::RECENT_FILE,
+    // which system-wide keys are on (afb95 REVIEW-design-rail-R2b-hotkeys N1)
+    crate::hotkey_cfg::FILE,
 ];
 
 /// The most paths one work seat is read-denied by name; more and the seat is not opened.
