@@ -739,6 +739,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(rowsShown().length === 1 && texts(ids.dfSideRows).includes('Claude'), 'reason: devflow_side_done_tab');
       ids.dfSideTabs.kids[2].on.click(); toggle(rowsShown()[0]).on.click();
       ok(rowsShown().length === 2 && texts(ids.dfSideRows).includes('N dfi_t3') && !texts(ids.dfSideRows).includes('N dfi_s1'), 'reason: devflow_side_cancelled_is_running');
+      ok([2, 3, 4].every((l) => css.includes('.dfsr.l' + l + '{padding-left:')), 'reason: devflow_side_level_not_set_in');
       // 一樣的樹再讀一次:不重畫
       const d0 = sx.SIDE.draws; await sx.loadSide();
       ok(sx.SIDE.draws === d0, 'reason: devflow_side_redraws_without_a_change');
