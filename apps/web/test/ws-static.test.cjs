@@ -9102,7 +9102,7 @@ const shortcutChecks = (async () => {
   const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids) all(k, f, out); return out; };
   const mk = (folder, win) => {
     const c = { ids: {}, L: {}, gets: [], posts: [], answers: [], keys: 0, encodeURIComponent };
-    c.window = c;
+    c.window = c; c.dfSeat = (s) => String((s && (s.display || s.name)) || '');
     c.document = { hidden: false, getElementById: (id) => c.ids[id] || (c.ids[id] = node()), createElement: node, addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); }, dispatchEvent: (e) => { c.told.push(e.type); } };
     c.told = []; c.CustomEvent = class { constructor(type, o) { this.type = type; Object.assign(this, o); } };
     c.localStorage = { getItem: () => 'zh-TW' }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: 'zh-TW' };
@@ -9583,7 +9583,7 @@ const shortcutChecks = (async () => {
       o.all = function () { return [this].concat(this.childNodes.flatMap((k) => k.all())); };
       o.querySelectorAll = function (q) { return this.all().slice(1).filter((x) => q.split(',').includes(x.tag)); }; o.querySelector = function (q) { return this.querySelectorAll(q)[0] || null; };
       o.scrollIntoView = () => {}; o.focus = function () { c.document.activeElement = this; }; o.setSelectionRange = () => {}; return o; };
-    const c = { E: {}, told: [], calls: [], replies: {}, got: null, window: { dfName: (id) => (id === 'm' ? 'Fig' : ''), dfHelp: { brand: (s) => s.brand || '' } }, navigator: { language: 'zh-TW' }, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => 't' }, keys: 0 };
+    const c = { E: {}, told: [], calls: [], replies: {}, got: null, window: { dfSeat: (s) => String((s && (s.display || s.name)) || ''), dfName: (id) => (id === 'm' ? 'Fig' : ''), dfHelp: { brand: (s) => s.brand || '' } }, navigator: { language: 'zh-TW' }, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => 't' }, keys: 0 };
     c.box = nd('div'); c.box.id = 'dfTest'; c.box.hidden = true;
     c.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = (o || {}).detail; } };
     c.document = { hidden: false, activeElement: null, createElement: nd, getElementById: (id) => c.box.all().find((x) => x.id === id) || null, addEventListener: (t, f) => { c.E[t] = f; }, dispatchEvent: (e) => { c.told.push(e.type); } };
@@ -10171,6 +10171,11 @@ const shortcutChecks = (async () => {
     d.hold = null; d.document.hidden = true; const k = d.gets.length; d.fire('dfw:open', { id: 'dfp_5' }); await tick();
     ok(d.gets.length === k, 'reason: shell_reads_hidden');
   })());
+  // 沒改過的內建那一位照頁面的語言寫;人取的名字、別張人格卡叫同一個名字的,都不動
+  { const line = (main.match(/  window\.dfSeat = .*\n/) || [''])[0], c = { W: { def_ai: 'AIB Partner' }, window: {} };
+    vm.createContext(c); vm.runInContext(line, c); const f = c.window.dfSeat;
+    ok(f({ name: 'AIB 夥伴', persona_uid: 'aib000' }) === 'AIB Partner' && f({ name: 'AIB 夥伴', persona_uid: 'abc123' }) === 'AIB 夥伴' && f({ name: 'Ada', persona_uid: 'aib000' }) === 'Ada' && f({ display: 'D', name: 'N' }) === 'D' && f(null) === '', 'reason: seat_default_name_not_in_the_page_language');
+    const rs = read('crates/aibd/src/personas.rs'); ok(rs.includes('BUILTIN_UID: &str = "aib000"') && rs.includes('BUILTIN_NAME: &str = "AIB 夥伴"'), 'reason: seat_default_name_is_another'); }
   // 3.3.7 每個 AI 走到哪(dev-flow-seats.js;做法 r3 甲 5–10):收著不讀、標題旁就有幾位在做幾件等你;打開才讀;每個代碼都有字;讀不到寫讀不到
   const sj = read('apps/web/dist/dev-flow-seats.js');
   new vm.Script(sj, { filename: 'dev-flow-seats.js' }); n++;
@@ -10190,6 +10195,7 @@ const shortcutChecks = (async () => {
   ok(/@media \(max-width:1023px\)\{\n {2}\.dfrow\.dfse\{grid-template-columns:minmax\(0,1fr\)\}/.test(css), 'reason: seats_not_cards_when_narrow');
   lateChecks.push((async () => {
     const U = '/api/v1/dev-flow/projects/dfp_1/seats', c = mk({ 'aib.devflow.shell': JSON.stringify({ dfp_9: { o: ['seats'], s: [] } }) }, sj), at = '2026-12-13T01:00:00Z';
+    c.dfSeat = (s) => String((s && (s.display || s.name)) || '');
     c.dfHelp = { short: () => '1/2 03:04', dur: (ms) => Math.round(ms / 60000) + '分', brand: (r) => (r.brand === 'claude' ? 'Claude' : ''), cell: (x) => '格' + x.kind };
     let rows = [{ seat: 's_no', roles: ['write'] }, { seat: 's_rev', roles: ['review'], reviews: { n: 3, items: ['i1', 'i8', 'i9'] } }, { seat: 's_else', roles: ['write'], elsewhere: true }, { seat: 's_wait', roles: ['write'], waits: 'needs' }, { seat: 's_turn', roles: ['write'], do: 'claim', item: 'i2', item_name: 'Fig' },
       { seat: 's_stop', roles: ['write'], state: 'interrupted', since: at, item: 'i2', item_name: 'Fig' }, { seat: 's_gone', roles: ['write'], gone: true }, { seat: 's_work', brand: 'claude', roles: ['write'], state: 'working', since: at, do: 'done', item: 'i1', item_name: '<b>Kiwi</b>', cell: { kind: 'code' }, task_ms: 900000, worked_ms: 600000, est_min: 30 },

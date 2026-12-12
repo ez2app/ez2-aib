@@ -57,7 +57,7 @@
   const S = { id: '', got: null, seats: [], busy: false, again: false, pending: null, acting: false, wait: null, ask: null, drag: null, focus: '', againAsk: false, rev: 0, chased: 0, ime: null, due: false };
   function say(text, good) { const m = $('dfSplitMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
   const LV = { outline: 'lv_outline', major: 'lv_major', minor: 'lv_minor', task: 'lv_task', subtask: 'lv_subtask' }; // AIB 說的那一層,不看 level(自己加的樹只有三層)
-  const seatName = (k) => { const id = String(k || '').replace(/^seat:/, ''); const s = S.seats.find((x) => x.seat_id === id); return s ? String(s.display || s.name || id) : id; };
+  const seatName = (k) => { const id = String(k || '').replace(/^seat:/, ''); const s = S.seats.find((x) => x.seat_id === id); return s ? window.dfSeat(s) || id : id; };
 
   async function load() {
     if (document.hidden || !S.id) return; // 藏起來不讀不畫
@@ -291,7 +291,7 @@
     $('dfBreaker').textContent = br ? fill(W.breaker, { who: seatName(br.seat) }) : '';
     $('dfBreakerOut').hidden = !br || br.member !== false;
     const sel = $('dfBreakerSel'), chosen = sel.dataset.of === S.id ? sel.value : ''; sel.textContent = ''; sel.dataset.of = S.id;
-    for (const s of S.seats) { const o = el('option', '', String(s.display || s.name || s.seat_id)); o.value = s.seat_id; sel.appendChild(o); }
+    for (const s of S.seats) { const o = el('option', '', window.dfSeat(s) || s.seat_id); o.value = s.seat_id; sel.appendChild(o); }
     if (chosen && S.seats.some((s) => s.seat_id === chosen)) sel.value = chosen; // 選到一半重畫:選的還在
     $('dfBreakerLine').hidden = !br;
     $('dfSplitAgain').hidden = !bd || !!g.started;

@@ -56,7 +56,7 @@
       const r = await call('GET', testersUrl(id));
       if (r.ok && Array.isArray(r.body.tasks)) {
         const n = await call('GET', '/api/v1/seats?all=1');
-        if (n.ok && Array.isArray(n.body.seats)) { S.names = {}; for (const s of arr(n.body.seats)) S.names[s.seat_id] = String(s.name || ''); }
+        if (n.ok && Array.isArray(n.body.seats)) { S.names = {}; for (const s of arr(n.body.seats)) S.names[s.seat_id] = window.dfSeat(s); }
       }
       if (S.id !== id) return; // 讀的時候換了一項
       S.got = r.ok && Array.isArray(r.body.tasks) ? r.body : null; S.bad = !S.got;

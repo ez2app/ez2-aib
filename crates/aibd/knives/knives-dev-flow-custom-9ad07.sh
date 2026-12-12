@@ -876,6 +876,8 @@ nt apps/web/dist/dev-flow.js "(it.aside || upAside(it) ? ' skip' : '')" "(it.asi
 nt apps/web/dist/dev-flow.js 'RB.first === openId || rbTyped()' 'openId'
 # DNK38 a draft row that is not settled looks like the others
 nt apps/web/dist/dev-flow-talk.js "if (row.state && row.state !== 'decided')" "if (row.state === 'not_this_version')"
+# DNK39 a name the person gave is changed into the page's language
+nt apps/web/dist/dev-flow.js "s.persona_uid === 'aib000' && t === 'AIB 夥伴' ? W.def_ai : t" "s.persona_uid === 'aib000' ? W.def_ai : t"
 # ---- who tests, and a cell not run (dev-flow-testers.js; ws-static.test.cjs testers_*, custom_*) ----
 # DNT1 a cell is left out with no reason written
 nt apps/web/dist/dev-flow-testers.js 'if (!why) { S.msg = W.why_need; draw(); return; }' ''

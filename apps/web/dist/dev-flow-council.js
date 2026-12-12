@@ -76,7 +76,7 @@
     }
   }
   const nameOf = (id) => { const x = S.items.find((y) => y.id === id); return x ? String(x.name || '') : String(id || ''); };
-  const seatName = (id) => { const x = S.seats.find((y) => y.seat_id === id); return x ? String(x.display || x.name || id) : String(id || ''); };
+  const seatName = (id) => { const x = S.seats.find((y) => y.seat_id === id); return x ? window.dfSeat(x) || String(id) : String(id || ''); };
   const memberName = (m) => (m.kind === 'external' ? String(m.brand || '') + ' · ' + W.m_outside : seatName(m.member));
 
   // 一次動作:每次新鑰匙;連不上之後同一件事再按，送同一把;202 帶單時留著鑰匙等指紋

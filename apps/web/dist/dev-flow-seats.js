@@ -135,7 +135,7 @@
         const list = n.body && Array.isArray(n.body.seats) ? n.body.seats : null;
         S.names = {}; S.ask = !list;
         for (const r of list ? rows : []) S.names[r.seat] = null; // 讀到了、裡面沒有這一位:不再一直問
-        for (const x of list || []) if (x && typeof x.seat_id === 'string') S.names[x.seat_id] = String(x.display || x.name || '');
+        for (const x of list || []) if (x && typeof x.seat_id === 'string') S.names[x.seat_id] = window.dfSeat(x);
       }
       S.got = rows; S.bad = rows ? '' : a.code === 503 ? W.e_judge : W.e_read;
       draw();

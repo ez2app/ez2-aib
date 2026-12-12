@@ -78,7 +78,7 @@
     S.got = f.ok && Array.isArray(f.body.choices) ? f.body : null;
     S.items = i.ok ? arr(i.body.items) : [];
     S.names = {};
-    for (const x of s.ok ? arr(s.body.seats) : []) if (x && typeof x.seat_id === 'string') S.names[x.seat_id] = String(x.name || '');
+    for (const x of s.ok ? arr(s.body.seats) : []) if (x && typeof x.seat_id === 'string') S.names[x.seat_id] = window.dfSeat(x);
     if (!S.got) S.note = W.f_e_read; else if (S.note === W.f_e_read) S.note = ''; // 讀到了,那句舊的收掉
     const all = others();
     if (all.includes(S.to)) {

@@ -53,7 +53,7 @@
       open: '打開', back_all: '全部專案', tree_empty: '還沒有小項。在下面加第一個。',
       add_top: '加一個小項', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
       lv1: '小項', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
-      skip: '先不做', unskip: '加回來', why_all: '任務都先不做', up_aside: '跟著上層先不做', back_below: '下面都先不做了;加回下面任一項,它就跟著回來', running: '它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。', run_changed: '正在做的有變動,下面是現在的,請再看一次', run_new: '新', e_last: '至少要留一個大項。', e_moved: '這一項剛好動了,已重新讀過;請再按一次', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
+      skip: '先不做', unskip: '加回來', why_all: '任務都先不做', up_aside: '跟著上層先不做', def_ai: 'AIB 夥伴', back_below: '下面都先不做了;加回下面任一項,它就跟著回來', running: '它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。', run_changed: '正在做的有變動,下面是現在的,請再看一次', run_new: '新', e_last: '至少要留一個大項。', e_moved: '這一項剛好動了,已重新讀過;請再按一次', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
       tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
       e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
       e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
@@ -138,7 +138,7 @@
       open: 'Open', back_all: 'All projects', tree_empty: 'No small items yet. Add the first one below.',
       add_top: 'Add a small item', add_under: 'Add under “{name}”', add_name: 'Name', add_tests: 'How to test (one per line)', add_est: 'Expected minutes (optional)', add_go: 'Add',
       lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', lv_outline: 'Outline', lv_major: 'Major item', e_not_current: 'This item is no longer part of the current breakdown; refresh and try again', q_state_old: 'This part was broken down again; please propose it anew', e_empty_item: 'There is no task under this small item yet; add one first', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
-      skip: 'Not now', unskip: 'Bring back', why_all: 'All its tasks are set to not now', up_aside: 'Not now, with the item above', back_below: 'Everything under it is set to not now; bring any one back and this comes back with it', running: 'It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.', run_changed: 'What is being worked on has changed. This is the list now; please look again', run_new: 'New', e_last: 'At least one major item stays.', e_moved: 'This item just moved on and was read again; press once more', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
+      skip: 'Not now', unskip: 'Bring back', why_all: 'All its tasks are set to not now', up_aside: 'Not now, with the item above', def_ai: 'AIB Partner', back_below: 'Everything under it is set to not now; bring any one back and this comes back with it', running: 'It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.', run_changed: 'What is being worked on has changed. This is the list now; please look again', run_new: 'New', e_last: 'At least one major item stays.', e_moved: 'This item just moved on and was read again; press once more', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
       tests_btn: 'How to test ({n})', line_no: 'No. {n}', del: 'Remove this one', new_lines: 'New ones (one per line)', save: 'Save', min: '{n} min',
       e_stale: 'Another page changed this first; it has been read again. Please do it once more', e_cycle: 'An item cannot go under itself or under its own items', e_deep: 'Three levels at most: this would go deeper',
       e_skipped: 'This item is already set to not now', e_line_gone: 'No. {n} is no longer there; it has been read again', e_test: 'How to test needs at least one line; no line breaks inside a line, 4000 characters in all',
@@ -223,7 +223,7 @@
       open: '開く', back_all: 'すべてのプロジェクト', tree_empty: '小項目はまだありません。下で最初の一つを追加してください。',
       add_top: '小項目を追加', add_under: '「{name}」の下に追加', add_name: '名前', add_tests: '試し方(1 行に 1 つ)', add_est: '見込み時間・分(省略可)', add_go: '追加',
       lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', lv_outline: '総綱', lv_major: '大項目', e_not_current: 'この項目は今の分解に含まれていません。再読み込みしてもう一度お試しください', q_state_old: 'この項目は分解し直されました。もう一度提案してください', e_empty_item: 'この小項目にはまだタスクがありません。先にタスクを追加してください', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
-      skip: '後回し', unskip: '戻す', why_all: 'タスクがすべて後回し', up_aside: '上の項目と一緒に後回し', back_below: 'この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります', running: '「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。', run_changed: '作業中の内容が変わりました。今の一覧です。もう一度確認してください', run_new: '新規', e_last: '大項目は少なくとも 1 つ残します。', e_moved: 'この項目がちょうど動いたため、読み直しました。もう一度押してください', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
+      skip: '後回し', unskip: '戻す', why_all: 'タスクがすべて後回し', up_aside: '上の項目と一緒に後回し', def_ai: 'AIB パートナー', back_below: 'この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります', running: '「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。', run_changed: '作業中の内容が変わりました。今の一覧です。もう一度確認してください', run_new: '新規', e_last: '大項目は少なくとも 1 つ残します。', e_moved: 'この項目がちょうど動いたため、読み直しました。もう一度押してください', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
       tests_btn: '試し方({n} 件)', line_no: '第 {n} 項', del: 'この項を削除', new_lines: '追加する項(1 行に 1 つ)', save: '保存', min: '{n} 分',
       e_stale: '別のページが先に変更しました。読み直したので、もう一度操作してください', e_cycle: '自分自身や自分の下には移動できません', e_deep: '最大 3 階層です。この操作では超えてしまいます',
       e_skipped: 'この項目はすでに後回しです', e_line_gone: '第 {n} 項はもうありません。読み直しました', e_test: '試し方は 1 項以上、各項は改行なし、合計 4000 文字までです',
@@ -308,7 +308,7 @@
       open: '열기', back_all: '전체 프로젝트', tree_empty: '아직 작은 항목이 없습니다. 아래에서 첫 항목을 추가하세요.',
       add_top: '작은 항목 추가', add_under: '“{name}” 아래에 추가', add_name: '이름', add_tests: '테스트 방법(한 줄에 하나)', add_est: '예상 시간·분(선택)', add_go: '추가',
       lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', lv_outline: '총강', lv_major: '큰 항목', e_not_current: '이 항목은 지금 분해에 없습니다. 새로 고친 뒤 다시 시도해 주세요', q_state_old: '이 항목은 다시 분해되었습니다. 다시 제안해 주세요', e_empty_item: '이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
-      skip: '나중에', unskip: '되돌리기', why_all: '작업이 모두 나중에', up_aside: '위 항목을 따라 나중에', back_below: '아래 항목을 모두 나중에 하기로 했습니다. 하나를 되돌리면 이것도 함께 돌아옵니다', running: '「{cell}」 단계를 하는 중입니다. 나중에 하기로 하면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.', run_changed: '작업 중인 내용이 바뀌었습니다. 지금 목록이니 다시 확인해 주세요', run_new: '신규', e_last: '큰 항목은 적어도 하나 남겨야 합니다.', e_moved: '이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요', e_up_aside: '위 항목도 나중에 하기로 했습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
+      skip: '나중에', unskip: '되돌리기', why_all: '작업이 모두 나중에', up_aside: '위 항목을 따라 나중에', def_ai: 'AIB 파트너', back_below: '아래 항목을 모두 나중에 하기로 했습니다. 하나를 되돌리면 이것도 함께 돌아옵니다', running: '「{cell}」 단계를 하는 중입니다. 나중에 하기로 하면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.', run_changed: '작업 중인 내용이 바뀌었습니다. 지금 목록이니 다시 확인해 주세요', run_new: '신규', e_last: '큰 항목은 적어도 하나 남겨야 합니다.', e_moved: '이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요', e_up_aside: '위 항목도 나중에 하기로 했습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
       tests_btn: '테스트 방법({n}개)', line_no: '{n}번', del: '이 줄 삭제', new_lines: '새로 추가할 줄(한 줄에 하나)', save: '저장', min: '{n}분',
       e_stale: '다른 페이지가 먼저 바꿨습니다. 다시 읽었으니 한 번 더 해 주세요', e_cycle: '자기 자신이나 자기 아래로는 옮길 수 없습니다', e_deep: '최대 3단계입니다. 이렇게 하면 넘습니다',
       e_skipped: '이 항목은 이미 나중에 하기로 했습니다', e_line_gone: '{n}번은 이제 없습니다. 다시 읽었습니다', e_test: '테스트 방법은 한 줄 이상, 줄 안에 줄바꿈 없이, 모두 4000자까지입니다',
@@ -2103,7 +2103,7 @@
     RB.kept = kept;
     if (lost) rbSay(W.rb_lost);
   }
-  function rbSaveBar(box, i) { const bar = el('div', 'dfbtns'); bar.appendChild(btn(W.rb_save, () => rbSaveCell(i), 'g')); bar.appendChild(el('span', 'dfat', W.rb_both)); box.appendChild(bar); }
+  function rbSaveBar(box, i, both) { const bar = el('div', 'dfbtns'); bar.appendChild(btn(W.rb_save, () => rbSaveCell(i), 'g')); if (both) bar.appendChild(el('span', 'dfempty', W.rb_both)); box.appendChild(bar); }
   function rbType(box, j) { const x = box.querySelectorAll('input')[j]; if (x) x.focus(); } // 加了一條:游標就在那一條裡
   // 3 要做的事、4 要守的規章、審查格的「什麼時候、誰來審」:同一格、同一份沒存的字,哪一塊按「存」都一起存
   function drawRbCell() {
@@ -2121,10 +2121,10 @@
     }
     gSettings(todo, c, E);
     if (!review) gNext(todo, c, i, E);
-    rbSaveBar(todo, i);
+    rbSaveBar(todo, i, true);
     E.rules.forEach((r, j) => rules.appendChild(lineRow(E.rules, j, true)));
     rules.appendChild(btn(W.rb_add_rule, () => { E.rules.push({ text: '', scope: 'this' }); drawRb(); rbType(rules, E.rules.length - 1); }));
-    rbSaveBar(rules, i);
+    rbSaveBar(rules, i, true);
     if (review) {
       if (RBW()) RBW().who(who, c.kind);
       gNext(who, c, i, E);
@@ -3025,6 +3025,8 @@
     rbWordRead();
   });
   window.dfUp = upOf; window.dfRulebook = rbView; // 規章頁現在看的:dev-flow-rules.js 用
+  // 席的名字:沒改過的內建那一位,照頁面的語言寫(aeb5c ede5d241e L2);人自己取的字一個都不動
+  window.dfSeat = (s) => { const t = String((s && (s.display || s.name)) || ''); return s && s.persona_uid === 'aib000' && t === 'AIB 夥伴' ? W.def_ai : t; };
   window.dfName = (id) => { const it = items().find((i) => i.id === id); return it ? String(it.name || '') : ''; };
   window.dfHelp = HELP; // 時間、多久、品牌的字:dev-flow-seats.js 用同一份
   window.dfCell = HELP.cell; // 格子的名字:dev-flow-folder.js 也用這一支
