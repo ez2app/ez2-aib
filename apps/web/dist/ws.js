@@ -14147,11 +14147,11 @@
   function railDraft(t, now) { const { i, at } = railTo(); if (!i) return ''; if (t === undefined) return i.value; i.value = t; S.drafts[at] = t; clearTimeout(RL.ft); if (now) railFeed(); else RL.ft = setTimeout(() => { if (RL.on) railFeed(); }, 150); return t; }
   // key = 框上那一份收件人;跟現在的不是同一個 ⇒ 不送,字留在原本那席的草稿
   async function railSend(t, key) {
-    const { i, k, at, code, key: now } = railTo(); if (i) { i.value = t; S.drafts[at] = t; } const a = railAsk(); if (a.no) return { ok: false, key: a.no }; if (key !== now) return { ok: false, key: 'askMoved' }; if (S.sending) return { ok: false, key: 'askBusy' }; if (u8len(t) > SEND_MAX) return { ok: false, key: 'askLong' };
-    S.hint = ''; CT.note = '';
+    const { i, k, id, at, code, key: now } = railTo(); if (i) { i.value = t; S.drafts[at] = t; } const a = railAsk(); if (a.no) return { ok: false, key: a.no }; if (key !== now) return { ok: false, key: 'askMoved' }; if (S.sending) return { ok: false, key: 'askBusy' }; if (u8len(t) > SEND_MAX) return { ok: false, key: 'askLong' };
+    S.hint = ''; CT.note = ''; const go = k === 'shared' ? sharedGo(t).T.map((s) => s.seat_id) : [id];
     // 送完、主畫面還在重讀時就回報(重讀在忙的時候要好幾秒)
     await Promise.race([doSend(k, code), new Promise((r) => { RL.sent = r; })]); RL.sent = null;
-    const ok = !S.drafts[at]; if (ok) i.value = ''; return { ok, msg: S.hint || CT.note };
+    const ok = !S.drafts[at]; if (ok) i.value = ''; return { ok, msg: S.hint || CT.note, queued: ok && go.some((x) => S.wait && S.wait[x] && S.wait[x].queued) };
   }
   function railState(s) {
     const was = RL.on; RL.on = s !== 'full'; if (RL.on && !was) RL.mode = S.mode; RL.at = {}; document.documentElement.classList.toggle('railstby', RL.on);

@@ -103,7 +103,7 @@ k apps/web/dist/ws.js "if (RL.sent && !S.sending) RL.sent();" ""
 # RL45 Alt+Up / Down does not keep the new order (red on rail_sort_keys)
 k apps/web/dist/rail.js "L.splice(Math.max(0, i + d), 0, k); pinsTo(L);" "L.splice(Math.max(0, i + d), 0, k);"
 # RL46 a pointer that only passes over the ball opens the sidebar (red on rail_hover_opens_early)
-k apps/web/dist/rail.js "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, off);" ""
+k apps/web/dist/rail.js "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, off);" "for (const t of ['pointerleave', 'pointerdown']) o.addEventListener(t, () => {});"
 # RL47 the settings open below the fold, half a row showing (red on rail_settings_cut_off)
 k apps/web/dist/rail.js "if (!was) setSee(); }" "}"
 # RL48 the page moved to another seat while it was put away: the box names one, the line goes to the other (red on rail_ask_wrong_seat)
@@ -128,3 +128,7 @@ k apps/web/dist/rail.js "if (e.buttons === 0) return stop(); " ""
 k apps/web/dist/rail.js "e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect" "e.stopPropagation(); e.dataTransfer.dropEffect"
 # RL58 a long name is cut where the seat code is (red on rail_ask_name_cut)
 k apps/web/dist/rail.css "overflow:hidden auto;scrollbar-width:thin;overflow-wrap:anywhere}" "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+# RL59 the ball that appears under a pointer nobody moves opens by itself (red on rail_orb_opens_itself)
+k apps/web/dist/rail.js "if (hv || !hp || e.buttons || (e.clientX === hp[0] && e.clientY === hp[1])) return;" "if (hv || !hp || e.buttons) return;"
+# RL60 a busy AI's line waits its turn and the box says only "sent" (red on rail_ask_busy_not_said)
+k apps/web/dist/rail.js "w(r.queued ? 'askWait' : 'askOk', to)" "w('askOk', to)"
