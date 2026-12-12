@@ -145,7 +145,7 @@ button.orb:focus-visible{outline:none;border-radius:50%}
 .askic .dr{position:absolute;left:32px;top:2px;width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px rgba(30,30,34,.9);display:none}
 .ask.draft .askic .dr{display:block}
 .rail.open .askic,.rail:not(.open) .askslot{display:none}
-.askto{font-size:11.5px;color:var(--ink2);padding:0 4px 4px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.askto{font-size:11.5px;color:var(--ink2);padding:0 4px 4px 12px;line-height:1.4;max-height:4.2em;overflow:hidden auto;scrollbar-width:thin;overflow-wrap:anywhere}
 .askto:empty,.askmsg:empty{display:none}
 .askmsg{font-size:11.5px;line-height:1.4;color:var(--ink2);padding:5px 4px 0 12px;overflow-wrap:anywhere}
 .askmsg.bad{color:#ff9f43}:host([data-theme="light"]) .askmsg.bad{color:#9a4b00}

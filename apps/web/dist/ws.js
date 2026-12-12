@@ -14129,22 +14129,32 @@
   const railApi = () => { const r = typeof window !== 'undefined' ? window.aibRail : null; return r && typeof r.feed === 'function' && !r.dead() ? r : null; };
   const railData = () => { const c = (S.inbox && S.inbox.counts) || {}; return { seats: present().map((s) => ({ id: String(s.seat_id), name: seatShort(s) })), decide: needCards().length, inbox: (Number(c.unread) | 0) + (Number(c.read_open) | 0), off: railOff(), tools: ['shot', 'pick', 'fav'].filter((k) => (k === 'shot' ? ctHas('screen_capture') : k === 'pick' ? 'EyeDropper' in window : true)), ask: railAsk(), news: String((updNew() || {}).latest || '') }; };
   // 小對話框:送到主畫面正在看的那個對話,走同一個 doSend;不是對話、有沒送的附件或回信(收著看不到)⇒ 不給送,說原因
-  const railKind = () => { const i = document.getElementById('inp'), k = i && !i.disabled ? sendKindOf(i) : ''; return { i, k, at: k === 'shared' ? 'shared' : S.mode }; };
-  function railAsk() {
-    const { i, k } = railKind(); if (!['seat', 'legacy', 'shared'].includes(k)) return { to: '', no: 'askNone' };
-    if (CT.att.length || CT.txt.length || (CT.fil || []).length || (S.cinbAns && S.cinbAns.seat === S.mode)) return { to: '', no: 'askMore' };
-    const r = railApi(), s = k === 'shared' ? null : seatById(S.mode); return { to: s ? '@' + seatShort(s) : k === 'shared' && r ? r.word('shared') : String((i.closest('.send').querySelector('[data-send]') || { dataset: {} }).dataset.code || S.mode), no: '' };
+  // 收件人只有這一份:框上的字、草稿的鍵、送出都用它。對象 = 收起那一刻主畫面上的那個對話(RL.mode);開席、再啟動做完時 S.mode 會自己換,舊畫面的輸入框還是原本那席 ⇒ 不給送
+  function railTo() {
+    const i = document.getElementById('inp'), b = i && i.closest('.send') && i.closest('.send').querySelector('[data-send]'), k = i && !i.disabled ? sendKindOf(i) : '', id = RL.on ? RL.mode : S.mode, code = k === 'legacy' && b ? String(b.dataset.code || '') : '';
+    return { i, k, id, code, at: k === 'shared' ? 'shared' : id, key: [k, id, code].join('|'), moved: id !== S.mode };
   }
-  function railDraft(t) { const { i, at } = railKind(); if (!i) return ''; if (t === undefined) return i.value; i.value = t; S.drafts[at] = t; return t; }
-  async function railSend(t) {
-    const { i, k, at } = railKind(), a = railAsk(); if (a.no) return { ok: false, key: a.no }; if (S.sending) return { ok: false, key: 'askBusy' }; if (u8len(t) > SEND_MAX) return { ok: false, key: 'askLong' };
-    railDraft(t); S.hint = ''; CT.note = ''; const b = i.closest('.send').querySelector('[data-send]');
+  // 共同對話:這句會交給誰(跟 sendShared 同一個算法)
+  function railWho() { const t = S.drafts.shared || '', G = sharedGo(t), n = G.T.map((s) => '@' + seatShort(s)); return n.length ? ' → ' + (/(^|\s)@all(\s|$)/i.test(t) ? '@all:' : '') + n.slice(0, 6).join(' ') + (n.length > 6 ? ' +' + (n.length - 6) : '') : ''; }
+  function railAsk() {
+    const { k, id, code, key, moved } = railTo(), s = k === 'shared' ? null : seatById(id); if (!['seat', 'legacy', 'shared'].includes(k) || (k === 'seat' && !s)) return { to: '', no: 'askNone', key };
+    if (moved) return { to: '', no: 'askMoved', key };
+    if (k === 'shared' ? carryBlocked('shared').length : k === 'seat' && carryLock(s)) return { to: '', no: 'askCarry', key }; // 換版前留下的配對:主畫面的送出鈕也是灰的
+    if (CT.att.length || CT.txt.length || (CT.fil || []).length || (S.cinbAns && S.cinbAns.seat === id)) return { to: '', no: 'askMore', key };
+    const r = railApi(); return { to: k === 'shared' ? (r ? r.word('shared') : '') + railWho() : s ? '@' + seatShort(s) : code, no: '', key };
+  }
+  // 邊打邊記草稿;共同對話的「會送給誰」跟著字變,停打 150 毫秒才算。now = 要送了,馬上算
+  function railDraft(t, now) { const { i, at } = railTo(); if (!i) return ''; if (t === undefined) return i.value; i.value = t; S.drafts[at] = t; clearTimeout(RL.ft); if (now) railFeed(); else RL.ft = setTimeout(() => { if (RL.on) railFeed(); }, 150); return t; }
+  // key = 框上那一份收件人;跟現在的不是同一個 ⇒ 不送,字留在原本那席的草稿
+  async function railSend(t, key) {
+    const { i, k, at, code, key: now } = railTo(); if (i) { i.value = t; S.drafts[at] = t; } const a = railAsk(); if (a.no) return { ok: false, key: a.no }; if (key !== now) return { ok: false, key: 'askMoved' }; if (S.sending) return { ok: false, key: 'askBusy' }; if (u8len(t) > SEND_MAX) return { ok: false, key: 'askLong' };
+    S.hint = ''; CT.note = '';
     // 送完、主畫面還在重讀時就回報(重讀在忙的時候要好幾秒)
-    await Promise.race([doSend(k, b && b.dataset.code), new Promise((r) => { RL.sent = r; })]); RL.sent = null;
+    await Promise.race([doSend(k, code), new Promise((r) => { RL.sent = r; })]); RL.sent = null;
     const ok = !S.drafts[at]; if (ok) i.value = ''; return { ok, msg: S.hint || CT.note };
   }
   function railState(s) {
-    const was = RL.on; RL.on = s !== 'full'; RL.at = {}; document.documentElement.classList.toggle('railstby', RL.on);
+    const was = RL.on; RL.on = s !== 'full'; if (RL.on && !was) RL.mode = S.mode; RL.at = {}; document.documentElement.classList.toggle('railstby', RL.on);
     if (RL.on) { if (!was) { S.tabPop = null; railFeed(); } return; }
     if (was) { RL.dirty = false; RL.eat = Date.now() + 400; const b = document.getElementById('nst'); if (b) b.style.top = b.style.bottom = ''; render(); tick(); const i = document.getElementById('inp'); if (i && typeof matchMedia === 'function' && matchMedia('(hover:hover)').matches) i.focus({ preventScroll: true }); }
   }
@@ -14465,15 +14475,20 @@
   const soleSeat = () => { const L = present().filter((s) => !isArch(s)); return L.length === 1 && !isLegacy(L[0]) ? L[0] : null; }; // f163c L1:活著的 1.x 席也算一席(兩席以上要 @)
   // 3e53b 5a8d46f5eb L1:只在這句完全沒有 @ 時才交給唯一那席;打了 @ 但對不上(打錯名、@ 封存席)照舊擋
   const soleTarget = (text, T) => (!T.length && !(targets.amb || []).length && !String(text).includes('@') ? soleSeat() : null);
-  async function sendShared(text) {
+  // 這句會交給誰(送出與側欄小對話框用同一份):amb = 同名分不出的名字;allH = 被 @all 帶到、但不叫醒的管主機席
+  function sharedGo(text) {
     let T = targets(text);
     { const one = soleTarget(text, T); if (one) T = [one]; }
-    if ((targets.amb || []).length) { say(targets.amb.map((n) => '@' + n).join(' ') + ' 有兩席以上同名,這句沒送;點 @ 選頭像(名字後面有席碼),或打 @席碼', 'err'); return false; }
+    const amb = targets.amb || []; if (amb.length) return { T: [], amb, allH: [] };
     // @all 是頁面展開成席清單送的(aibd 看不到 all)⇒ 管主機的夥伴在這裡拿掉;它仍是這串成員,aibd 歸成只告知(threads.rs split_to 的 cc)
     // 3e53b N1:「@all @主機甲」同一句明點名的管主機席照叫醒(人明確叫它),只拿掉 @all 帶進來的
-    const named = /(^|\s)@all(\s|$)/i.test(text) ? new Set(targets(text.replace(/(^|\s)@all(?=\s|$)/gi, '$1')).map((s) => s.seat_id)) : new Set();
-    const allH = /(^|\s)@all(\s|$)/i.test(text) ? T.filter((s) => srHost(s) && !named.has(s.seat_id)) : [];
+    const all = /(^|\s)@all(\s|$)/i.test(text), named = all ? new Set(targets(text.replace(/(^|\s)@all(?=\s|$)/gi, '$1')).map((s) => s.seat_id)) : new Set(), allH = all ? T.filter((s) => srHost(s) && !named.has(s.seat_id)) : [];
     if (allH.length) T = T.filter((s) => !allH.includes(s)); // 3e53b 17:19:只拿掉 allH,明點名的留著
+    return { T, amb, allH };
+  }
+  async function sendShared(text) {
+    const { T, amb, allH } = sharedGo(text);
+    if (amb.length) { say(amb.map((n) => '@' + n).join(' ') + ' 有兩席以上同名,這句沒送;點 @ 選頭像(名字後面有席碼),或打 @席碼', 'err'); return false; }
     if (!T.length && allH.length) { say('在場的都是管主機的夥伴,它們的回答不會回到這裡;要叫它請直接 @ 它', 'err'); return false; }
     const hkTail = allH.length ? ';' + hkAllW(allH.length) : '';
     if (!T.length) { say('沒有 @ 到在場的席;今晚的共同對話要 @ 誰才送得到', 'err'); return false; }
@@ -14547,14 +14562,14 @@
     { const why = attBlock(kind); if (why) { CT.note = why; return render(); } } // 圖:整封不送,字(輸入時已存進 S.drafts)和縮圖都留著
     { const why = fileBlock(kind); if (why) { CT.note = why; return render(); } } // 任何檔:還在傳、沒存進 AIB、不是單席 ⇒ 整封不送,字和檔都留著
     if (CT.txt.length && kind !== 'seat') { CT.note = '長文附件先只能送給單一席(在那一席的對話裡送);這次只送字,附件先留著'; render(); }
-    S.sending = true; render();
+    const at = S.mode; S.sending = true; render(); // 送的途中 S.mode 可能換席(開席、再啟動做完):清的是送出那一席的草稿
     try {
-      if (kind === 'seat' && S.cinbAns && S.cinbAns.seat === S.mode) { if (await cinbAnswer(text)) S.drafts[S.mode] = ''; }
-      else if (kind === 'seat') { say(await sendSeat(S.mode, text)); S.drafts[S.mode] = ''; }
-      else if (kind === 'legacy') { if (await sendLegacy(code, text)) S.drafts[S.mode] = ''; }
+      if (kind === 'seat' && S.cinbAns && S.cinbAns.seat === at) { if (await cinbAnswer(text)) S.drafts[at] = ''; }
+      else if (kind === 'seat') { say(await sendSeat(at, text)); S.drafts[at] = ''; }
+      else if (kind === 'legacy') { if (await sendLegacy(code, text)) S.drafts[at] = ''; }
       else if (kind === 'node') { await sendNode(text); S.drafts.node = ''; }
       else if (await sendShared(text)) S.drafts.shared = '';
-      ctHistAdd(text, kind === 'seat' ? 'seat:' + S.mode : kind === 'legacy' ? 'seat:' + code : kind); CT.draft = null; // 送出紀錄 100 則(送失敗不會到這行)
+      ctHistAdd(text, kind === 'seat' ? 'seat:' + at : kind === 'legacy' ? 'seat:' + code : kind); CT.draft = null; // 送出紀錄 100 則(送失敗不會到這行)
     } catch (e) { say(errText(e), 'err'); }
     // 0eed7 量用量 N1:送完先把「送出」放開再去重讀(重讀在負載高時要好幾秒,之前這段時間鈕一直是灰的)
     S.sending = false; S.atOpen = false; render();
@@ -15823,7 +15838,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) calmNow(); else calmWake(); });
   calmWake();
   window.addEventListener('click', (e) => { if (e.detail && Date.now() < RL.eat) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // 連點兩下還原:第二下不落到主畫面同位置的鈕
-  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave, send: railSend, draft: railDraft }); }
+  if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave, send: railSend, draft: railDraft, enter2: enter2On }); }
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,
