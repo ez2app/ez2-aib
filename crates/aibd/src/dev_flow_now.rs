@@ -18,7 +18,9 @@
 //! - **The seat that tests** (2.4.6) is called to the one task that stands in its cell
 //!   ([`Project::tests`]). Handed in, waiting for its tester, at the 問你 before that cell or in it,
 //!   a task is to its writer as one in review ([`Project::testing`]): nothing new is begun. Said
-//!   not ok, it is the writer's to hand in again.
+//!   not ok, it is the writer's to hand in again. A cell that asks for a receipt
+//!   ([`crate::dev_flow_receipt`]) calls its writer to ask for one first, and its tester once
+//!   there is one to name.
 //! - What can be handed in is what [`crate::dev_flow_steps`] takes: the same cells, the same
 //!   上一個走完 rule. Letters not closed and the writer's repository are not read here.
 //! - 「要先有 X」 (18992): every task under X not put aside stands in 回頭看 now; X has a task to
@@ -28,6 +30,7 @@
 //!   handed in counts: the same seat goes on with its own work unreviewed.
 
 use crate::dev_flow_folder::Not;
+use crate::dev_flow_receipt::Stand as Receipt;
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{
     merge_state, settled, spot_of, writer_of_done, Spot, CLAIM, CODE, LOOKBACK, PLAN, REVIEW,
@@ -38,7 +41,7 @@ use aib_store::flow::calls::CallKey;
 use aib_store::flow::custom::{KIND_ASK, KIND_CUSTOM};
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::layers::Layers;
-use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
+use aib_store::flow::testers::{Room, Stand, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
     needs_round, AfterMarkRow, FlowDb, ItemRow, Role, Snapshot, SplitView, TicketKind, WaitView,
     MARK_ASKED, MARK_MERGED, MARK_WAITING,
@@ -51,6 +54,9 @@ pub const DO_DONE: &str = crate::dev_flow_tool::DONE;
 pub const DO_REVIEW: &str = crate::dev_flow_tool::REVIEW;
 pub const DO_LOOKBACK: &str = "lookback";
 pub const DO_REPORT: &str = "cell_report";
+/// The one that is no `do` of the flow's tool: the writer asks for a receipt of its own head with
+/// `seat_receipt` (2.4.6 §3).
+pub const DO_RECEIPT: &str = "receipt_ask";
 
 /// What the person is to do, when a seat waits for the person: a fixed word for the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,6 +81,10 @@ pub enum Why {
     /// It is to be tested and no seat is named to ([`Project::testers_missing`]), or the one named
     /// said not ok as often as one seat may.
     Tester,
+    /// The receipt it is tested by waits for the person's fingerprint (2.4.6 §3).
+    ReceiptOwner,
+    /// That receipt did not come, or cannot be used: ask for it once more, or not.
+    Receipt,
     /// A task in 寫程式 this seat is still named to write, another named after it: it holds the
     /// next claim; take this seat off it.
     TakeOff,
@@ -117,6 +127,8 @@ impl Why {
             Why::Writer => "assign_writer",
             Why::Reviewers => "assign_reviewers",
             Why::Tester => "assign_tester",
+            Why::ReceiptOwner => "receipt_owner",
+            Why::Receipt => "receipt",
             Why::TakeOff => "take_off_writer",
             Why::Merge => "merge",
             Why::MergeNotHere => "merge_not_here",
@@ -140,6 +152,8 @@ pub enum Waits {
     Review,
     /// The seat that tests it (2.4.6).
     Tester,
+    /// The receipt that seat needs (2.4.6): it runs, or as many of its writer's run as may.
+    Receipt,
     /// Room on the disk.
     Space,
     /// The person, and for what.
@@ -153,6 +167,7 @@ impl Waits {
             Waits::Needs => "needs",
             Waits::Review => "review",
             Waits::Tester => "tester",
+            Waits::Receipt => "receipt",
             Waits::Space => "space",
             Waits::Person(_) => "person",
         }
@@ -623,6 +638,8 @@ pub(crate) enum Testing {
     Waits(Waits),
     /// In the cell, its tester at work.
     In,
+    /// In the cell, and its writer is to ask for the receipt first.
+    Ask,
     /// Said not ok there on its latest done: its writer hands it in again.
     Failed,
 }
@@ -794,7 +811,7 @@ impl<'a> Project<'a> {
     /// [`Mine::in_code`], `id` in a cell of `kind`; with its tester, or on its way there, it is
     /// not in its writer's hand.
     fn in_code(&self, id: &str, kind: &str, testing: Option<Testing>) -> aib_store::Result<bool> {
-        if matches!(testing, Some(Testing::In | Testing::Waits(_))) {
+        if matches!(testing, Some(t) if t != Testing::Failed) {
             return Ok(false);
         }
         Ok(match kind {
@@ -829,8 +846,22 @@ impl<'a> Project<'a> {
         } else if at.asked {
             Testing::Waits(Waits::Person(Why::Answer))
         } else {
-            Testing::In
+            self.receipt(id, &at)?
         }))
+    }
+
+    /// `id` in its tester's cell: whether the receipt the cell asks for is there.
+    fn receipt(&self, id: &str, at: &Stand) -> aib_store::Result<Testing> {
+        let stand = crate::dev_flow_receipt::stand_of(self.db, id, &at.cell, at.version)?;
+        Ok(match stand {
+            Receipt::Ready => Testing::In,
+            Receipt::Ask => Testing::Ask,
+            Receipt::Full | Receipt::Running => Testing::Waits(Waits::Receipt),
+            Receipt::Owner => Testing::Waits(Waits::Person(Why::ReceiptOwner)),
+            Receipt::Person(_) => Testing::Waits(Waits::Person(Why::Receipt)),
+            Receipt::Later => Testing::Waits(Waits::Person(Why::Later)),
+            Receipt::Moved => Testing::Failed,
+        })
     }
 
     /// The wait of `id` for its tester, at the step it stands at.
@@ -947,9 +978,10 @@ impl<'a> Project<'a> {
         }
         match testing {
             Some(Testing::Failed) => return Ok(Ask::Back(DO_DONE)),
-            Some(Testing::In | Testing::Waits(_)) if self.db.sent_back_now(id)? => {
+            Some(Testing::In | Testing::Ask | Testing::Waits(_)) if self.db.sent_back_now(id)? => {
                 return Ok(Ask::Back(DO_DONE));
             }
+            Some(Testing::Ask) => return Ok(Ask::After(DO_RECEIPT, done)),
             Some(Testing::In) => {
                 let (waits, before) = (Waits::Tester, false);
                 return Ok(Ask::Held { waits, before });
@@ -1167,14 +1199,20 @@ impl<'a> Project<'a> {
                 continue;
             }
             // its 問你 is the board's `guard`, a tester that is missing a row of its own
-            if matches!(testing, Some(Testing::In | Testing::Waits(_))) {
+            if matches!(testing, Some(t) if t != Testing::Failed) {
+                if let Some(Testing::Waits(Waits::Person(why))) = testing {
+                    if matches!(why, Why::Receipt | Why::ReceiptOwner | Why::Later) {
+                        out.insert((why, id.clone()));
+                    }
+                }
                 // what is tested is compared with its writer's copy: no report without one
                 if writer.is_none() {
                     nobodys = nobodys.or(Some(id));
                 }
                 continue;
             }
-            let to_write = in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
+            let failed = testing == Some(Testing::Failed);
+            let to_write = failed || in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
             // in 審做法 too: its plan is reviewed for who writes it (see `review`)
             if (to_write || kind == REVIEW_PLAN) && writer.is_none() {
                 nobodys = nobodys.or(Some(id));
@@ -1353,6 +1391,7 @@ impl<'a> Project<'a> {
         if !self.aside(id) {
             let waits = match self.testing(id, &s)? {
                 Some(Testing::In) => Some(Waits::Tester),
+                Some(Testing::Ask) => Some(Waits::Receipt),
                 Some(Testing::Waits(waits)) => Some(waits),
                 Some(Testing::Failed) | None => None,
             };
@@ -1720,5 +1759,8 @@ mod tests {
             let known = crate::dev_flow_tool::DOS.iter().any(|d| d.name == act);
             assert!(known, "reason: {act} is no do");
         }
+        // asked for with another tool, which its words name
+        let mut dos = crate::dev_flow_tool::DOS.iter();
+        assert!(dos.all(|d| d.name != DO_RECEIPT));
     }
 }

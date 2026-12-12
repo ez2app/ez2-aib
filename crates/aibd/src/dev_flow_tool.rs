@@ -183,7 +183,7 @@ pub const DOS: [Do; 21] = [
     write(
         "cell_report",
         crate::dev_flow_custom::CELL_REPORT,
-        &["item", "step", "result", "said"],
+        &["item", "step", "result", "said", "run"],
         &["item", "step", "result", "said"],
     ),
     write(
@@ -559,6 +559,11 @@ const SHAPES: [(&str, &str, &str); 49] = [
     ("step", "string", "from cell_read"),
     ("result", "string", "ok or not_ok"),
     ("said", "string", ""),
+    (
+        "run",
+        "string",
+        "cell_report: the run of the receipt, when cell_read gives a receipt",
+    ),
     (
         "body",
         "object",

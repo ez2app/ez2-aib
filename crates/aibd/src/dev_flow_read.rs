@@ -101,6 +101,7 @@ pub const THE_PERSONS: [&str; 57] = [
     crate::dev_flow_custom::EDIT,
     crate::dev_flow_custom::DECLINE,
     crate::dev_flow_custom::GUARD_OK,
+    crate::dev_flow_custom::RECEIPT_AGAIN,
     crate::dev_flow_queue::COORDINATORS_SET,
     crate::dev_flow_queue::WAIT_ANSWER,
     crate::dev_flow_queue::CLEAN_LIST,

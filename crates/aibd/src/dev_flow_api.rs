@@ -308,6 +308,7 @@ pub const ACTS: [&str; 66] = [
     crate::dev_flow_custom::PROPOSE,
     crate::dev_flow_custom::DECLINE,
     crate::dev_flow_custom::GUARD_OK,
+    crate::dev_flow_custom::RECEIPT_AGAIN,
     crate::dev_flow_custom::CELL_READ,
     crate::dev_flow_custom::CELL_REPORT,
     crate::dev_flow_read::TASK_READ,
@@ -12420,6 +12421,7 @@ mod tests {
                 seat,
                 result: "ok",
                 said: "fine",
+                run: None,
                 id,
                 now: AT,
             };
@@ -12513,6 +12515,7 @@ mod tests {
             seat: A,
             result: "not_ok",
             said: "fine",
+            run: None,
             id: "cr_1",
             now: AT,
         };
@@ -12781,6 +12784,7 @@ mod tests {
             seat: A,
             result: "ok",
             said: "fine",
+            run: None,
             id: "cr_1",
             now: AT,
         };
@@ -13291,4 +13295,7 @@ mod tests {
 
     // FLOW 2.4.6 (做法 r9, r11): the tasks another seat tests
     mod testers;
+
+    // FLOW 2.4.6 (做法 r9 §2, §3): the receipt a tester's cell asks for
+    mod receipts;
 }

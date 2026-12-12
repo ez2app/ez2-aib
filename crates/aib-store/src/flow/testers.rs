@@ -1334,6 +1334,7 @@ mod tests {
                 step: None,
                 wait: None,
                 not_ok_max: 20,
+                run: None,
             };
             let w = self.db.cell_report(r, key(id), no_keep, |_| String::new());
             code(w.expect("report"))
@@ -1919,7 +1920,7 @@ mod tests {
         }
     }
 
-    // TST7 (§7) a version 26 file opens with the eight tables, its rows kept
+    // TST7 (§7) a version 26 file opens with the nine tables, its rows kept
     #[test]
     fn a_version_26_file_gets_the_testers_tables() {
         let f = flow();
@@ -1930,7 +1931,7 @@ mod tests {
         let c = Connection::open(&path).expect("raw");
         let mine = APPEND_ONLY.iter().filter(|t| t.since == V_TESTERS);
         let mine: Vec<&str> = mine.map(|t| t.table).collect();
-        assert_eq!(mine.len(), 8);
+        assert_eq!(mine.len(), 9);
         for t in &mine {
             c.execute_batch(&format!("DROP TABLE {t}")).expect("drop");
         }

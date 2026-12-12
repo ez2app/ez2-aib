@@ -72,6 +72,7 @@ use crate::dev_flow_desk::Desk;
 use crate::dev_flow_folder::{first_claim, Not};
 use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
+use crate::dev_flow_receipt::{self as receipt, Wanted};
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_tickets::{self as tk, Form, Inspect};
@@ -86,6 +87,7 @@ use aib_store::flow::custom::{
 };
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::layers::Layers;
+use aib_store::flow::receipts::ReportRun;
 use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
@@ -381,6 +383,7 @@ pub fn start(st: crate::api::AppState) {
 /// note a stop lost is sent (3.4.5, 18992 r1 L2: [`crate::dev_flow_queue::Queue::held_again`]).
 /// Only this switch moves it, never a timer (R2).
 pub fn switched_on() {
+    receipt::caught_up();
     if let Some(s) = steps() {
         s.made_again();
     }
@@ -681,6 +684,8 @@ pub(crate) struct Reporting<'a> {
     /// `ok` or `not_ok`, as the act checked it.
     pub(crate) result: &'a str,
     pub(crate) said: &'a str,
+    /// The receipt it names (2.4.6).
+    pub(crate) run: Option<&'a str>,
     pub(crate) id: &'a str,
     pub(crate) now: &'a str,
 }
@@ -1797,7 +1802,7 @@ impl Steps {
             // aeb5c on 5b0e160f4 L2: said not ok, and nothing of the work was why (the machine it
             // was tried on, say): handed in again as it is, it is tested again
             let same = before.is_some() && before == seen.head && listed;
-            if same && !rd(self.failed_last(&f.item.id))? {
+            if same && !rd(self.tested_again(&f.item.id))? {
                 // put back as it was handed in: the reviewers are called to it again
                 if let (Some(d), Some(h)) = (rd(self.db.latest_done(&f.item.id))?, &before) {
                     if rd(self.db.head_seen_of(&d.id))?.is_some() {
@@ -1841,10 +1846,12 @@ impl Steps {
         Ok(p)
     }
 
-    /// Whether a cell was said not ok on the latest done of `item`.
-    fn failed_last(&self, item: &str) -> aib_store::Result<bool> {
+    /// Whether the latest done of `item` is to be handed in again though the work is the same: a
+    /// cell was said not ok on it, or no receipt of it can be had ([`receipt::moved`]).
+    fn tested_again(&self, item: &str) -> aib_store::Result<bool> {
         match self.db.latest_done(item)? {
-            Some(done) => self.db.done_failed(&done.id),
+            Some(done) if self.db.done_failed(&done.id)? => Ok(true),
+            Some(_) => receipt::moved(&self.db, item),
             None => Ok(false),
         }
     }
@@ -2307,6 +2314,7 @@ impl Steps {
             step: None,
             wait: None,
             not_ok_max: NOT_OK_MAX,
+            run: self.receipt_named(r, &o)?,
         };
         if r.result != REPORT_OK {
             return Ok((out, After::default()));
@@ -2415,6 +2423,58 @@ impl Steps {
             "the person said yes to another seat; the person is asked again first",
             json!({ "cell": o.cell }),
         ))
+    }
+
+    /// The receipt the report names, as aibd read it (2.4.6 §2, §3); none: the cell asks for none.
+    /// One that asks takes no report without: an `ok` needs one that passes, a `not_ok` one that
+    /// has a result of the tests.
+    fn receipt_named(
+        &self,
+        r: &Reporting<'_>,
+        o: &OwnCell,
+    ) -> Result<Option<ReportRun>, Stop> {
+        let ok = r.result == REPORT_OK;
+        let no = |code: &str, message: &str| {
+            let of = json!({ "cell": o.cell, "run": r.run });
+            Err(answer(StatusCode::CONFLICT, code, message, of))
+        };
+        let proof = match rd(receipt::wanted(&self.db, &o.cell, o.version))? {
+            Wanted::Nothing if r.run.is_none() => return Ok(None),
+            Wanted::Nothing => {
+                return no(
+                    "receipt_not_wanted",
+                    "this cell asks for no receipt: name none",
+                );
+            }
+            Wanted::Unread => {
+                return no(
+                    "cannot_check",
+                    "the receipt this cell asks for could not be read",
+                );
+            }
+            Wanted::Proof(p) => p,
+        };
+        let Some(run) = r.run else {
+            return if ok {
+                no(
+                    "receipt_needed",
+                    "this cell asks for a receipt: name its run",
+                )
+            } else {
+                no(
+                    "receipt_no_verdict",
+                    "name the run of the receipt that shows it",
+                )
+            };
+        };
+        let rows = match rd(receipt::done_head(&self.db, &r.item.id))? {
+            Some(of) => rd(receipt::rows_for(&self.db, &of, proof))?,
+            None => Vec::new(),
+        };
+        match receipt::named(&rows, run, proof, ok) {
+            Ok(named) => Ok(Some(named)),
+            Err(code) => no(code, receipt::why_not(code)),
+        }
     }
 
     /// The version the step entered the cell at asks for nothing the flow does not do yet (§1,

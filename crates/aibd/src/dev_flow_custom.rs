@@ -48,8 +48,9 @@ use crate::api::AppState;
 use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_on, read_failed};
 use crate::dev_flow::{Opened, Refused};
 use crate::dev_flow_api::{bad, check_idem, kept, kept_text, key_of, parse, said, wrote, Said};
+use crate::dev_flow_receipt::{self as receipt, Proof};
 use crate::dev_flow_rulebook as rb;
-use crate::dev_flow_steps::{Reporting, Steps, Stop};
+use crate::dev_flow_steps::{Reporting, Steps, Stop, CODE};
 use aib_core::flowrec::event::{
     CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, TOOL_REFUSED,
 };
@@ -61,8 +62,11 @@ use aib_store::flow::custom::{
     REPORT_NOT_OK, REPORT_OK,
 };
 use aib_store::flow::dry::{flow_run, DryRecordRow, RunMode, DRY_ID_PREFIX};
-use aib_store::flow::testers::Moment;
-use aib_store::flow::{cells_of_json, rulebook_graph_ref, sha256_hex, Cell, FlowDb, FlowTable};
+use aib_store::flow::receipts::{ReceiptRow, AGAIN};
+use aib_store::flow::testers::{works_of, Moment, Standing, Works, TESTER};
+use aib_store::flow::{
+    cells_of_json, rulebook_graph_ref, sha256_hex, Cell, FlowDb, FlowRefused, FlowTable,
+};
 use aib_store::{NewEvent, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
@@ -82,6 +86,8 @@ pub const PROPOSE: &str = "dev_flow_custom_cell_propose";
 pub const DECLINE: &str = "dev_flow_custom_proposal_decline";
 /// The page says yes on the 問你 before a custom cell.
 pub const GUARD_OK: &str = "dev_flow_custom_guard_ok";
+/// The page has the writer ask for a cell's receipt once more (2.4.6 §3).
+pub const RECEIPT_AGAIN: &str = "dev_flow_receipt_again";
 /// The task's writer reads what to do in the person's own cell it stands in (2.4.4 §2A).
 pub const CELL_READ: &str = "dev_flow_cell_read";
 /// The task's writer reports that cell done, or not (2.4.4 §3).
@@ -146,6 +152,10 @@ struct BodyIn {
     review: bool,
     #[serde(default)]
     actions: Vec<String>,
+    #[serde(default)]
+    worker: Option<String>,
+    #[serde(default)]
+    proof: Option<String>,
 }
 
 /// A cell's body as checked and kept: its classes in [`ActionClass::ALL`]'s order, once each.
@@ -158,6 +168,13 @@ pub struct Body {
     pub ai: AiIn,
     pub review: bool,
     pub actions: Vec<ActionClass>,
+    /// Who works it (2.4.6 §1): [`TESTER`], or nobody said: the task's writer. Not written when
+    /// none, so an older body is the same bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
+    /// The receipt it asks for (§2; [`Proof`]'s word); none: what the AI says is taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 impl Body {
@@ -182,7 +199,7 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
         if e.to_string().starts_with("unknown field") {
             bad(
                 "unknown_field",
-                "a cell takes name, todo, done_when, deliver, ai, review, actions only",
+                "a cell takes name, todo, done_when, deliver, ai, review, actions, worker, proof",
             )
         } else {
             bad("invalid_request", "the cell is {name, todo, ...}")
@@ -219,6 +236,22 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
         actions.push(c);
     }
     actions.sort();
+    let worker = match b.worker.as_deref() {
+        None | Some("writer") => None,
+        Some(TESTER) => b.worker,
+        Some(_) => return Err(bad("worker", "worker is writer or tester")),
+    };
+    let proof = match b.proof.as_deref() {
+        None | Some("none") => None,
+        Some(w) if Proof::parse(w).is_some() => b.proof,
+        Some(_) => return Err(bad("proof", "proof is none, suite or knives")),
+    };
+    if proof.is_some() && worker.is_none() {
+        return Err(bad(
+            "proof_needs_tester",
+            "a receipt is read for a cell the tester works: give the cell to the tester",
+        ));
+    }
     Ok(Body {
         name: b.name,
         todo: b.todo,
@@ -227,6 +260,8 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
         ai: b.ai,
         review: b.review,
         actions,
+        worker,
+        proof,
     })
 }
 
@@ -273,8 +308,26 @@ pub(crate) fn bodies_joined(db: &FlowDb, cells: &[Cell]) -> Result<(), Refused> 
         if let Some(w) = v.map_or(Some(UNREAD), |v| not_joined(&v.body_json)) {
             return Err(bad(w.code, w.message));
         }
+        let tested = v.is_some_and(|v| works_of(&v.body_json) == Some(Works::Tester));
+        if tested && id.is_some_and(|id| before_done(cells, id)) {
+            return Err(tester_before_done());
+        }
     }
     Ok(())
+}
+
+/// Whether `cells` run the custom cell `id` before 交完成單: there is no done there to test.
+fn before_done(cells: &[Cell], id: &str) -> bool {
+    let code = cells.iter().position(|c| c.kind == CODE);
+    let mut early = cells[..code.unwrap_or(cells.len())].iter();
+    early.any(|c| c.kind == KIND_CUSTOM && text_setting(c, CUSTOM_CELL) == Some(id))
+}
+
+fn tester_before_done() -> Refused {
+    bad(
+        "tester_before_done",
+        "a tester works a cell after the done is handed in only: put the cell after 寫程式",
+    )
 }
 
 /// The names a built-in cell answers to, as compared: each kind's and each tile's four words.
@@ -1229,6 +1282,15 @@ pub(crate) fn used_by(db: &FlowDb, id: &str) -> aib_store::Result<UsedBy> {
     Ok(out)
 }
 
+/// Whether a rulebook as it is now runs `id` [`before_done`].
+fn runs_before_done(db: &FlowDb, id: &str) -> aib_store::Result<bool> {
+    let snap = db.snapshot()?;
+    let now = snap.latest.iter();
+    let now = now.filter(|v| !rb::deleted(&snap, &v.rulebook));
+    let mut cells = now.filter_map(|v| cells_of_json(&v.cells_json));
+    Ok(cells.any(|cells| before_done(&cells, id)))
+}
+
 fn used_json(u: &UsedBy) -> Value {
     json!({ "graphs": u.graphs, "tasks": u.tasks })
 }
@@ -1252,7 +1314,7 @@ fn version_done(v: &CustomVersionRow) -> String {
 }
 
 /// A new id: `prefix` and 16 hex digits.
-fn new_id(prefix: &str) -> String {
+pub(crate) fn new_id(prefix: &str) -> String {
     let mut b = [0u8; 8];
     let _ = getrandom::fill(&mut b);
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -1371,6 +1433,9 @@ pub(crate) fn edit_answer(db: &FlowDb, store: &Store, who: &str, body: &Value, n
     if !used.graphs.is_empty() {
         if let Some(w) = not_joined(&checked.json()) {
             return Err(bad(w.code, w.message));
+        }
+        if checked.worker.is_some() && runs_before_done(db, &b.cell).map_err(read_failed)? {
+            return Err(tester_before_done());
         }
     }
     if b.dry_run {
@@ -1573,11 +1638,81 @@ pub(crate) fn guard_ok_answer(
     wrote(w, |p| passed_json(&p))
 }
 
+const AGAIN_TAKES: &str = "type, item, step, idem_key";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgainIn {
+    #[serde(rename = "type")]
+    _kind: String,
+    item: String,
+    step: String,
+    idem_key: String,
+}
+
+/// `dev_flow_receipt_again` (the page's only, 2.4.6 §3): the writer is to ask for the cell's
+/// receipt once more. Nothing runs by it: the writer asks, and the person's fingerprint is asked
+/// for as ever. Only while the person is waited for with it (409 `receipt_not_waited`).
+pub(crate) fn again_answer(db: &FlowDb, who: &str, body: &Value, now: &str) -> Said {
+    let b: AgainIn = parse(body, AGAIN_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !crate::dev_flow_api::id_ok(&b.item) || b.step.is_empty() || b.step.len() > 200 {
+        return Err(bad("invalid_request", "item is an id, step a step's id"));
+    }
+    let key = key_of(who, b.idem_key, body_sha(body), now);
+    if let Some((sha, first)) = db.request(who, &key.req_key).map_err(read_failed)? {
+        if sha != key.body_sha {
+            return Err(crate::dev_flow_api::idem_conflict());
+        }
+        return crate::dev_flow_api::replayed(&first);
+    }
+    crate::dev_flow_four::not_rolling_back(db, &b.item)?;
+    let at = match db.standing(&b.item).map_err(read_failed)? {
+        Standing::Own(at) if at.step == b.step => at,
+        Standing::Own(_) | Standing::Elsewhere | Standing::Unread => {
+            return stopped(Stop::Flow(FlowRefused::StepMoved));
+        }
+    };
+    let not_waited = || {
+        Refused::new(
+            StatusCode::CONFLICT,
+            "receipt_not_waited",
+            "this cell does not wait for you to ask for a receipt again",
+        )
+    };
+    let of = receipt::done_head(db, &b.item).map_err(read_failed)?;
+    let of = of.ok_or_else(not_waited)?;
+    // read before it is judged: a run told in between is a row more, and the write is refused
+    let seen = db.receipts_of(&of.seat, &of.head).map_err(read_failed)?;
+    let stand = receipt::stand_of(db, &b.item, &at.cell, at.version).map_err(read_failed)?;
+    if at.asked || at.works != Works::Tester || stand.why().is_none() {
+        return Err(not_waited());
+    }
+    let row = ReceiptRow {
+        id: new_id(receipt::ROW_PREFIX),
+        seat: of.seat,
+        head: of.head,
+        run: new_id("again_"),
+        state: AGAIN.to_owned(),
+        why: None,
+        read: None,
+        at: now.to_owned(),
+    };
+    let last = seen.last().map(|r| r.id.clone());
+    let said = json!({ "item": b.item, "step": b.step, "again": true });
+    let answer = said.clone();
+    let done = move |_: &ReceiptRow| kept_text(StatusCode::OK, &said);
+    let w = db
+        .receipt_again(row, (b.item, b.step), last, key, kept, done)
+        .map_err(read_failed)?;
+    wrote(w, |_| answer)
+}
+
 /// Whether `body` is one of the page's acts here (a seat's token: 403 `page_only`).
 pub fn is_page_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(CREATE | EDIT | DECLINE | GUARD_OK)
+        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN)
     )
 }
 
@@ -1603,6 +1738,7 @@ fn page_answer(
         Some(EDIT) => edit_answer(db, store, who, body, now),
         Some(DECLINE) => decline_answer(db, store, who, body, now),
         Some(GUARD_OK) => guard_ok_answer(db, store, steps, who, body, now),
+        Some(RECEIPT_AGAIN) => again_answer(db, who, body, now),
         Some(_) | None => Err(bad("invalid_request", "not an act of custom cells")),
     }
 }
@@ -1784,11 +1920,12 @@ pub(crate) fn read_answer(db: &FlowDb, steps: Option<&Steps>, seat: &str, body: 
             "cell_key": step.to_cell,
             "version": o.version,
             "prompt": step.prompt,
+            "receipt": receipt::view(db, &b.item, &o.cell, o.version).map_err(read_failed)?,
         }),
     ))
 }
 
-const REPORT_TAKES: &str = "type, item, step, result, said, idem_key";
+const REPORT_TAKES: &str = "type, item, step, result, said, run, idem_key";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1799,6 +1936,8 @@ struct ReportIn {
     step: String,
     result: String,
     said: String,
+    #[serde(default)]
+    run: Option<String>,
     idem_key: String,
 }
 
@@ -1839,6 +1978,10 @@ pub(crate) fn report_answer(
             "said is 1-2000 characters, no control or direction character",
         ));
     }
+    let odd = |r: &String| r.is_empty() || r.len() > 200;
+    if b.run.as_ref().is_some_and(odd) {
+        return Err(bad("invalid_request", "run is a receipt's run id"));
+    }
     let who = format!("seat:{seat}");
     let key = key_of(&who, b.idem_key, body_sha(body), now);
     if let Some((sha, first)) = db.request(&who, &key.req_key).map_err(read_failed)? {
@@ -1856,6 +1999,7 @@ pub(crate) fn report_answer(
         seat,
         result: &b.result,
         said: &b.said,
+        run: b.run.as_deref(),
         id: &id,
         now,
     };
@@ -1951,6 +2095,12 @@ fn in_cell(db: &FlowDb, s: &aib_store::flow::StepRow) -> aib_store::Result<Value
         return Ok(Value::Null);
     };
     let v = db.custom_version(&cell, Some(version))?;
+    let works = v.as_ref().and_then(|v| works_of(&v.body_json));
+    let receipt = if works == Some(Works::Tester) {
+        receipt::view(db, &s.item, &cell, version)?
+    } else {
+        Value::Null
+    };
     let reports: Vec<Value> = db
         .cell_reports(&s.id)?
         .iter()
@@ -1960,6 +2110,7 @@ fn in_cell(db: &FlowDb, s: &aib_store::flow::StepRow) -> aib_store::Result<Value
         "step": s.id,
         "cell_key": s.to_cell,
         "cell": v.as_ref().map(version_json),
+        "receipt": receipt,
         "reports": reports,
     }))
 }
@@ -2338,6 +2489,7 @@ mod tests {
             step: None,
             wait: None,
             not_ok_max: 20,
+            run: None,
         };
         let k = rk(&format!("r-{step}"));
         let w = h.db.cell_report(r, k, kept, |_| String::new());

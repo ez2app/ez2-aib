@@ -255,7 +255,8 @@
 //! **Version 27, [`V_TESTERS`]** (FLOW 2.4.6 做法 r9 §7): `item_testers`, the seat named to test a
 //! task; `guard_seats`, the seat a yes on a 問你 was given for; `tester_waits` and their ends;
 //! `report_dones`, the done a report is about; `cell_report_runs`, the receipt it named;
-//! `cell_not_runs` and `cell_not_run_plans`, the cells the person said not to run. Only added
+//! `cell_not_runs` and `cell_not_run_plans`, the cells the person said not to run;
+//! `receipt_rows` ([`receipts`]), what became of the receipts a seat asked for. Only added
 //! ([`testers`]); the step after [`V_ITEM_INDEXES`].
 //!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
@@ -283,6 +284,7 @@ pub mod layers;
 pub mod marks;
 pub mod notes;
 mod reader;
+pub mod receipts;
 pub mod rounds;
 pub mod testers;
 pub mod walked;
@@ -1407,7 +1409,9 @@ CREATE INDEX tickets_of ON tickets (item, kind);
 /// A wait's `step` was the task's last one when it began, `done` its latest done, `why` `next` or
 /// `again`. A receipt's row is what AIB read of it when the report was kept: `head` the commit it
 /// ran on, `host` and `os` where, `knives` how many, `bit` how many of them were caught, `out_sha`
-/// the SHA-256 of what it wrote out. A `cell_not_runs` row with `state` `off` takes the last one
+/// the SHA-256 of what it wrote out. `receipt_rows`: what became of each receipt a seat asked
+/// for of a head (`read`: what AIB read in it), and the person's words to ask once more (state
+/// `again`, `run` the act's own id). A `cell_not_runs` row with `state` `off` takes the last one
 /// back; a plan's is for the first done that comes to the cell, while the cell is at `version`.
 const TABLES_TESTERS: &str = "
 CREATE TABLE item_testers (
@@ -1482,6 +1486,17 @@ CREATE TABLE cell_not_run_plans (
     at      TEXT NOT NULL
 );
 CREATE INDEX cell_not_run_plans_of ON cell_not_run_plans (item);
+CREATE TABLE receipt_rows (
+    id    TEXT PRIMARY KEY,
+    seat  TEXT NOT NULL,
+    head  TEXT NOT NULL,
+    run   TEXT NOT NULL,
+    state TEXT NOT NULL,
+    why   TEXT,
+    read  TEXT,
+    at    TEXT NOT NULL
+);
+CREATE INDEX receipt_rows_of ON receipt_rows (seat, head);
 ";
 
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
@@ -1868,6 +1883,7 @@ pub(crate) const REPORT_RUN_COLS: &[&str] = &[
     "report", "run", "head", "host", "os", "passed", "failed", "skipped", "knives", "bit",
     "out_sha", "at",
 ];
+const RECEIPT_COLS: &[&str] = &["id", "seat", "head", "run", "state", "why", "read", "at"];
 const NOT_RUN_COLS: &[&str] = &["id", "item", "step", "done", "why", "by", "state", "at"];
 const NOT_RUN_PLAN_COLS: &[&str] = &["id", "item", "cell", "version", "why", "by", "state", "at"];
 const CU_GUARD_COLS: &[&str] = &[
@@ -2472,6 +2488,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 88] = [
     AppendOnly {
         table: "cell_not_run_plans",
         cols: NOT_RUN_PLAN_COLS,
+        key: "id = NEW.id",
+        since: V_TESTERS,
+    },
+    AppendOnly {
+        table: "receipt_rows",
+        cols: RECEIPT_COLS,
         key: "id = NEW.id",
         since: V_TESTERS,
     },
@@ -17120,14 +17142,15 @@ mod tests {
         DROP TABLE IF EXISTS item_testers; DROP TABLE IF EXISTS guard_seats;
         DROP TABLE IF EXISTS tester_waits; DROP TABLE IF EXISTS tester_wait_ends;
         DROP TABLE IF EXISTS report_dones; DROP TABLE IF EXISTS cell_report_runs;
-        DROP TABLE IF EXISTS cell_not_runs; DROP TABLE IF EXISTS cell_not_run_plans;";
+        DROP TABLE IF EXISTS cell_not_runs; DROP TABLE IF EXISTS cell_not_run_plans;
+        DROP TABLE IF EXISTS receipt_rows;";
 
     /// What a file below [`V_TESTERS`] does not have (FLOW 2.4.6), alone: a version 26 file keeps
     /// its indexes. A table's triggers and indexes go with it.
     const DROP_TESTERS: &str = "
         DROP TABLE item_testers; DROP TABLE guard_seats; DROP TABLE tester_waits;
         DROP TABLE tester_wait_ends; DROP TABLE report_dones; DROP TABLE cell_report_runs;
-        DROP TABLE cell_not_runs; DROP TABLE cell_not_run_plans;";
+        DROP TABLE cell_not_runs; DROP TABLE cell_not_run_plans; DROP TABLE receipt_rows;";
 
     /// What a file below [`V_ITEM_INDEXES`] does not have (FLOW 3.3.10), alone: a version 25 file
     /// keeps its `project_folders`.

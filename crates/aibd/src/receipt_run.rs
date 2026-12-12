@@ -123,6 +123,9 @@ pub struct Run {
     /// went away, the gate refused the tree).
     #[serde(default)]
     pub why: Option<String>,
+    /// The SHA-256 of the `.out` aibd read.
+    #[serde(default)]
+    pub out_sha: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -283,6 +286,7 @@ pub fn reserved(ask: &Ask, at: &str) -> Run {
         verdict: None,
         by_seat: false,
         why: None,
+        out_sha: None,
     }
 }
 
@@ -412,6 +416,7 @@ pub fn finished(run: &mut Run, out: &[u8], at: &str, skips: Option<&crate::recei
     };
     run.state = ended.to_owned();
     run.verdict = Some(v);
+    run.out_sha = Some(crate::dev_flow_api::sha256_hex(out));
     run.ended_at = Some(at.to_owned());
 }
 
@@ -567,6 +572,13 @@ fn change(run_id: &str, change: impl FnOnce(&mut Run, &str) -> bool) -> Result<O
     Ok(Some(run))
 }
 
+/// The runs there are, the oldest first: for what the flow keeps of them at a start
+/// ([`crate::dev_flow_receipt::caught_up`]).
+pub fn kept() -> Vec<Run> {
+    let _one = lock();
+    load()
+}
+
 /// One run by its id, of any seat (G6 [`crate::verify_run::RECEIPT`] reads them too).
 pub fn find(run_id: &str) -> Option<Run> {
     let _one = lock();
@@ -664,9 +676,11 @@ fn request(body: &Value, by_seat: bool) -> Result<Run, &'static str> {
         }
         // withdrawn (or gone) while the runner was asked: what it started is stopped
         (Ok(_), None) => false,
-        (Err(_), _) => {
+        (Err(why), _) => {
             runs.retain(|r| !(r.run_id == ask.run_id && r.state == ASKING));
-            save(&runs).is_ok()
+            let saved = save(&runs).is_ok();
+            crate::dev_flow_receipt::not_taken(&ask, why);
+            saved
         }
     };
     drop(one);
@@ -733,6 +747,8 @@ fn reported(run_id: &str, by: impl FnOnce(&mut Run, &str) -> bool) -> Option<Run
 }
 
 fn tell(st: &AppState, kind: &str, run: &Run) {
+    // FLOW 2.4.6: a cell of the flow may wait for this receipt
+    crate::dev_flow_receipt::seen(run);
     record(
         st,
         kind,

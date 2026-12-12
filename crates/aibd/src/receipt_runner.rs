@@ -45,9 +45,12 @@ pub fn switch_on(v: Option<String>) -> bool {
     v.as_deref() == Some("1")
 }
 
+/// The system a receipt's machine runs: what it says of the work is of that system alone.
+pub const OS: &str = "mac";
+
 /// The machine a receipt goes to: the first of the pinned list that is a Mac.
 pub fn pick(hosts: &[TrustedHost]) -> Option<&TrustedHost> {
-    hosts.iter().find(|h| h.os == "mac")
+    hosts.iter().find(|h| h.os == OS)
 }
 
 /// What a head would run at build time that its base does not.

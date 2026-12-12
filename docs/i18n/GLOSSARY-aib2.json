@@ -11922,6 +11922,28 @@
       "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
     },
     {
+      "key": "ui.devflow.shell.k_receipt_owner",
+      "zh-TW": "收據等你按指紋",
+      "en": "A test receipt waits for your fingerprint",
+      "ja": "テストのレシートが指紋を待っています",
+      "ko": "테스트 영수증이 지문을 기다립니다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
+      "key": "ui.devflow.shell.k_receipt",
+      "zh-TW": "收據沒跑成或不夠用,要不要再要一次",
+      "en": "The test receipt did not come or is not enough: ask for it again?",
+      "ja": "テストのレシートが得られないか足りません。もう一度頼みますか",
+      "ko": "테스트 영수증이 없거나 모자랍니다. 다시 요청할까요",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
       "key": "ui.devflow.shell.k_put_aside",
       "zh-TW": "先不做,但還佔著那位 AI",
       "en": "Set to not now, but it still holds its AI",
@@ -12318,6 +12340,17 @@
       "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
     },
     {
+      "key": "ui.devflow.seats.d_receipt_ask",
+      "zh-TW": "該去要收據",
+      "en": "To ask for a test receipt",
+      "ja": "テストのレシートを頼む番",
+      "ko": "테스트 영수증을 요청할 차례",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
       "key": "ui.devflow.seats.d_lookback",
       "zh-TW": "該寫回頭看",
       "en": "To write its look back",
@@ -12356,6 +12389,17 @@
       "en": "Waiting for the AI that tests it",
       "ja": "テストする AI を待っています",
       "ko": "테스트할 AI를 기다립니다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.w_receipt",
+      "zh-TW": "等收據",
+      "en": "Waiting for a test receipt",
+      "ja": "テストのレシート待ち",
+      "ko": "테스트 영수증을 기다리는 중",
       "source": "9ad07",
       "date": "2026-12-13",
       "status": "pending_andy",

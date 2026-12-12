@@ -574,6 +574,8 @@ pub async fn at_start(st: &AppState, back: &[String]) {
     // call) is made now, and a 不對's note that reached no writer is sent (18992 31t r1 L1); each
     // send key is sent once, so nobody gets one twice
     if let Some(steps) = crate::dev_flow_steps::steps() {
+        // 2.4.6: the receipts that ended meanwhile first: they change who is called to what
+        let _ = tokio::task::spawn_blocking(crate::dev_flow_receipt::caught_up).await;
         let _ = tokio::task::spawn_blocking(move || steps.made_again()).await;
     }
     // 3.4.5 (18992 r1 L2): a held turn's note written and lost to the stop goes now, each send

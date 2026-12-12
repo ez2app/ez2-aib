@@ -187,6 +187,8 @@ pub struct CellReport {
     pub wait: Option<WaitRow>,
     /// How many `not_ok` a step takes (18992 r2 L5); an `ok` is never counted.
     pub not_ok_max: i64,
+    /// The receipt it names (2.4.6), read by aibd: kept with the row.
+    pub run: Option<receipts::ReportRun>,
 }
 
 /// What a yes wrote: the answer and the step into the custom cell.
@@ -1168,6 +1170,9 @@ impl FlowDb {
                             "INSERT INTO report_dones (report, done) VALUES (?1, ?2)",
                             params![r.row.id, done],
                         )?;
+                    }
+                    if let Some(run) = &r.run {
+                        receipts::report_run_in(&tx, &r.row.id, run, &r.row.at)?;
                     }
                     r.row
                 }

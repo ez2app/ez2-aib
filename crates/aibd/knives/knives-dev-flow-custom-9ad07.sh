@@ -589,6 +589,93 @@ ts '                if named && !layers.out(other, &aside) {' \
    '                if named && (!layers.out(other, &aside) || !seat.is_empty()) {' \
    one_put_aside_while_it_is_tested_holds_no_claim
 
+# ---- 2.4.6 (做法 r9 §2, §3): the receipt a tester's cell asks for ----
+rc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_receipt.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib receipt; }
+rn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::receipts::; }
+rs() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::receipts::; }
+ra() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_custom.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::receipts::; }
+# DRK1 a receipt of the sandbox, some tests skipped there, passes
+rc '    if r.sandbox {' '    if r.sandbox && r.failed > 0 {' what_a_receipt_is_worth
+# DRK2 one that ran only some of the tests passes
+rc '    if r.narrow {' '    if r.narrow && r.failed > 0 {' what_a_receipt_is_worth
+# DRK3 knives asked for and none sent passes
+rc '        Proof::Knives if r.knives == 0 => Got::Short("no_knives"),' \
+   '        Proof::Knives if r.knives == 0 => Got::Passes,' what_a_receipt_is_worth
+# DRK4 a knife not caught passes
+rc '        Proof::Knives if r.bit < r.knives => Got::Fails,' \
+   '        Proof::Knives if r.bit > r.knives => Got::Fails,' what_a_receipt_is_worth
+# DRK5 what did not run is a fail, so the tester is called with nothing to name
+rc '                Some(why) => Stand::Person(why.to_owned()),' \
+   $'                Some(why) if why.is_empty() => Stand::Person(why.to_owned()),\n                Some(_) => Stand::Ready,' every_reason_of_the_runner_has_its_answer
+# DRK6 a head that moved is the person's, who can do nothing about it
+rc '                Some("head_not_seat_head") => Stand::Moved,' \
+   '                Some("head_not_seat_head_") => Stand::Moved,' every_reason_of_the_runner_has_its_answer
+# DRK7 one withdrawn is asked for again by itself
+rc '        rr::WITHDRAWN => Stand::Person(rr::WITHDRAWN.to_owned()),' \
+   '        rr::WITHDRAWN => ask.clone(),' it_is_asked_for_again_once
+# DRK8 one lost is asked for again without end
+rc '        if n < TRIES {' '        if n < TRIES * 9 {' it_is_asked_for_again_once
+# DRK9 the person's word to ask again is not heard
+rc '    let from = rows.iter().rposition(|r| r.state == AGAIN);' \
+   '    let from = rows.iter().rposition(|r| r.state == AGAIN && r.run.is_empty());' \
+   it_is_asked_for_again_once
+# DRK10 a red one is named for an ok
+rc '        Got::Fails => return Err("receipt_red"),' '        Got::Fails => {}' \
+   a_report_names_a_receipt_that_shows_it
+# DRK11 a not ok names one that has no result
+rc '    let read = Read::of_row(last).filter(|r| r.result);' \
+   '    let read = Some(Read::of_row(last).filter(|r| r.result).unwrap_or_default());' \
+   a_report_names_a_receipt_that_shows_it
+# DRK12 what was refused before the done was handed in again holds it
+rc '    let counts = |r: &ReceiptRow| under_way(r) || r.at >= of.at || passes(r, proof);' \
+   '    let counts = |r: &ReceiptRow| under_way(r) || !of.at.is_empty() || passes(r, proof);' \
+   a_head_nobody_can_ask_for_is_handed_in_again
+# DRK13 another seat named to write it is asked for a receipt it cannot have
+rc '    let another = db.writer(item)?.is_some_and(|w| w != of.seat);' \
+   '    let another = db.writer(item)?.is_some_and(|w| w != of.seat && w.is_empty());' \
+   a_head_nobody_can_ask_for_is_handed_in_again
+# DRK14 what is of no seat of the flow is kept
+rc '    if db.items_of_seat(&r.seat, Role::Write)?.is_empty() {' \
+   '    if db.items_of_seat(&r.seat, Role::Write)?.is_empty() && r.seat.is_empty() {' \
+   receipts_of_a_seat_outside_the_flow_are_not_kept
+# DRK15 the tester is called before there is a receipt
+rn '            Receipt::Ask => Testing::Ask,' '            Receipt::Ask => Testing::In,' \
+   the_writer_asks_and_the_tester_names_it
+# DRK16 the writer is not called to ask
+rn '            Some(Testing::Ask) => return Ok(Ask::After(DO_RECEIPT, done)),' \
+   '            Some(Testing::Ask) => return Ok(Ask::After(DO_REPORT, done)),' \
+   the_writer_asks_and_the_tester_names_it
+# DRK17 what waits for the person is in no list of the person's
+rn $'                        out.insert((why, id.clone()));\n                    }' \
+   $'                        let _ = why;\n                    }' \
+   a_receipt_lost_twice_is_the_persons_to_ask_for
+# DRK18 an ok is taken with no receipt
+rs '            return if ok {' '            return if ok && !r.seat.is_empty() { Ok(None) } else if ok {' \
+   the_writer_asks_and_the_tester_names_it
+# DRK19 the same work is not handed in again for its receipt
+rs '            Some(_) => receipt::moved(&self.db, item),' \
+   '            Some(_) => Ok(receipt::moved(&self.db, item)? && item.is_empty()),' \
+   a_head_nobody_can_ask_for_is_handed_in_again
+# DRK20 the person asks again for what it is not waited for with
+ra '    if at.asked || at.works != Works::Tester || stand.why().is_none() {' \
+   '    if at.asked || at.works != Works::Tester {' \
+   a_receipt_lost_twice_is_the_persons_to_ask_for
+# DRK21 a tester's cell is put before the work is handed in
+ra '        if tested && id.is_some_and(|id| before_done(cells, id)) {' \
+   '        if tested && id.is_some_and(|id| before_done(cells, id) && id.is_empty()) {' \
+   a_testers_cell_comes_after_the_hand_in
+# DRK22 a cell there already is given to the tester
+ra '        if checked.worker.is_some() && runs_before_done(db, &b.cell).map_err(read_failed)? {' \
+   '        if checked.worker.is_none() && runs_before_done(db, &b.cell).map_err(read_failed)? {' \
+   a_testers_cell_comes_after_the_hand_in
+# DRK23 a receipt is asked for of a cell nobody but its writer works
+ra '    if proof.is_some() && worker.is_none() {' '    if proof.is_none() && worker.is_some() && b.name.is_empty() {' \
+   a_testers_cell_comes_after_the_hand_in
+
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'
 import subprocess, sys

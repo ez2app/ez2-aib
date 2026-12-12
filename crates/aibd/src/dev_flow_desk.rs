@@ -18,7 +18,7 @@
 use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_now::{
     brings, judge, judge_on, Bring, Folders, Judged, Named, Project, Waits, DO_CLAIM, DO_DONE,
-    DO_LOOKBACK, DO_REPORT, DO_REVIEW,
+    DO_LOOKBACK, DO_RECEIPT, DO_REPORT, DO_REVIEW,
 };
 use crate::dev_flow_steps::{
     spot_of, Call, SeatCopy, CLAIM, CODE, LOOKBACK, REVIEW_PLAN, REVIEW_SELF,
@@ -237,6 +237,10 @@ struct More {
     tests: bool,
     /// It is handed in again because its tester said not ok.
     failed: bool,
+    /// It is handed in again because no receipt of its done's head can be had now.
+    moved: bool,
+    /// What its writer is to ask for ([`crate::dev_flow_receipt::ask_words`]).
+    receipt: Option<String>,
 }
 
 /// How many heads a letter names; `task_read` gives them all.
@@ -277,6 +281,13 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
         (DO_DONE, _) if more.failed => format!(
             "{item} 任務在 {cell} 格測過,沒過:看 task_read 的 failed_test,改好再交一次完成單"
         ),
+        (DO_DONE, _) if more.moved => format!(
+            "{item} 任務在 {cell} 格等收據,完成單卻不是你現在的碼:照現在的碼再交一次完成單"
+        ),
+        (DO_RECEIPT, _) => {
+            let ask = more.receipt.as_ref()?;
+            return Some(format!("{item} 任務在 {cell} 格等收據:{ask}"));
+        }
         (DO_REPORT, _) if more.tests => format!(
             "請測 {item} 任務的 {cell} 格,完成單 {about}:要做什麼看 do=cell_read,改了什麼看 do=diff\
              (作者倉 {FLOW_REF}{about}/done 那一顆),不改寫的人的碼"
@@ -484,7 +495,13 @@ impl Desk {
         let again = k.act == DO_DONE && k.about.is_none();
         let failed = again && self.db.failed_test(&k.item)?.is_some();
         let tester = self.db.tester(&k.item)?;
+        let receipt = self.receipt_for(k)?;
+        if k.act == DO_RECEIPT && receipt.is_none() {
+            return Ok(None);
+        }
         Ok(Some(More {
+            moved: again && !failed && crate::dev_flow_receipt::moved(&self.db, &k.item)?,
+            receipt,
             tests: k.act == DO_REPORT && tester.as_deref() == Some(seat),
             failed,
             cell,
@@ -498,6 +515,14 @@ impl Desk {
             },
             early: self.early_for(k)?,
         }))
+    }
+
+    /// What the call `k` says to ask for; none: it is of something else.
+    fn receipt_for(&self, k: &CallKey) -> aib_store::Result<Option<String>> {
+        if k.act != DO_RECEIPT {
+            return Ok(None);
+        }
+        crate::dev_flow_receipt::ask_words(&self.db, &k.item)
     }
 
     /// How many commits the done the call `k` asks a review of lists as there before its claim.
@@ -755,6 +780,7 @@ impl Desk {
         if !crate::dev_flow_resume::note_shape_ok(&k.item, &cell, k.about.as_deref()) {
             return Ok(Value::Null);
         }
+        let words = self.receipt_for(k)?.or(words);
         Ok(json!({
             "item": k.item,
             "cell": cell,

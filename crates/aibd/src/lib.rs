@@ -56,6 +56,7 @@ pub mod dev_flow_notes;
 pub mod dev_flow_now;
 pub mod dev_flow_queue;
 pub mod dev_flow_read;
+pub mod dev_flow_receipt;
 pub mod dev_flow_resource;
 pub mod dev_flow_resume;
 pub mod dev_flow_rollback;
