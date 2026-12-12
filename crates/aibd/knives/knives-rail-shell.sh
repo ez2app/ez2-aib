@@ -72,11 +72,13 @@ k apps/web/dist/rail.js "host.style.setProperty(k, v, 'important');" "host.style
 k apps/web/dist/ws.js "if (e.detail && Date.now() < RL.eat) {" "if (false) {"
 # RL30 slowed reads go on when the stream is cut, so a lost AIB is seen minutes late (red on rail_slow_hides_lost)
 k apps/web/dist/ws.js "if (!RL.on || (PUSH.up === true && !S.live)) return false;" "if (!RL.on) return false;"
-# RL31 the page shrinks while an AI is still running (red on rail_shrinks_while_ai_runs)
+# RL31 the page shrinks while the AI being watched is still running (red on rail_shrinks_while_ai_runs)
 k apps/web/dist/rail.js "Number(H.worked && H.worked()) || 0" "0"
 # RL32 the wait does not start again when the AI ends (red on rail_run_end_not_stamped)
-k apps/web/dist/ws.js "if (w || RL.wk) RL.workAt = Date.now();" "if (w) RL.workAt = Date.now();"
-# RL33 a seat whose model never answers keeps the page open for good (red on rail_stalled_counts)
-k apps/web/dist/ws.js "const st = stallOf(id); if (st && st.none) return false;" ""
+k apps/web/dist/ws.js "else if (RL.wk) RL.workAt = now;" ""
+# RL33 an AI that spoke and then hung keeps the page open for good (red on rail_stuck_keeps_open)
+k apps/web/dist/ws.js "Math.min(now, t + RL_QUIET)" "now"
 # RL34 the page shrinks over a half-filled GitHub token form (red on rail_hides_confirm)
 k apps/web/dist/ws.js "'fvconf', 'ghtok', 'hoclear'," "'fvconf', 'hoclear',"
+# RL35 an AI nobody is looking at keeps the page open (red on rail_other_seat_counts)
+k apps/web/dist/ws.js "const id = S.mode, se = lastSession(id);" "const id = (present()[0] || {}).seat_id, se = lastSession(id);"

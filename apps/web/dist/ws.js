@@ -14134,14 +14134,18 @@
     if (was) { RL.dirty = false; RL.eat = Date.now() + 400; const b = document.getElementById('nst'); if (b) b.style.top = b.style.bottom = ''; render(); tick(); const i = document.getElementById('inp'); if (i && typeof matchMedia === 'function' && matchMedia('(hover:hover)').matches) i.focus({ preventScroll: true }); }
   }
   function railFeed() { const r = railApi(); if (!r) return railState('full'); try { r.feed(railData()); } catch (e) { console.error('[ws] rail', e); r.go('full'); } }
-  // 有席這一輪還在跑就算「在用」,不收;跑完那一刻才重新起算。模型整輪沒回應的不算(不然卡住的一席會讓頁面永遠不收)
-  function railRun(id) {
-    const st = stallOf(id); if (st && st.none) return false;
-    const se = lastSession(id), u = se && S.usage && (S.usage.usage || []).find((x) => x.seat_id === id && x.session_id === (se.id || se.session_id));
-    if (u && 'turn_started_at' in u) return !!u.turn_started_at;
-    const T = turnOf(id); return !!(T && T.running);
+  // 人正在看的那一席還在跑就算「在用」,不收(5b560 12-12:只看眼前這一席;共同對話、項目頁照一般閒置)。
+  // 在跑 = 這一輪還沒結束、而且 90 秒內有新輸出(剛開始的那一刻也算):出過聲又卡住的不會把畫面一直釘開
+  const RL_QUIET = 90000;
+  function railOut() {
+    const id = S.mode, se = lastSession(id); if (!se) return 0;
+    const sid = se.id || se.session_id, u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === id && x.session_id === sid) || {}, T = turnOf(id);
+    if (!u.turn_started_at && !(T && T.running)) return 0;
+    const o = S.out && S.out[sid], it = o && o.items && o.items[o.items.length - 1];
+    return Math.max(0, ...[u.turn_started_at, u.turn_output_at, T && T.since, it && it.occurred_at].map((t) => Date.parse(t) || 0));
   }
-  function railWork() { const w = present().some((s) => railRun(s.seat_id)); if (w || RL.wk) RL.workAt = Date.now(); RL.wk = w; return RL.workAt || 0; }
+  // 最後一刻算「在用」的時間:還在跑 ⇒ 最後輸出 + 90 秒(最多到現在);跑完 ⇒ 跑完那一刻
+  function railWork() { const now = Date.now(), t = railOut(); if (t) RL.workAt = Math.max(RL.workAt || 0, Math.min(now, t + RL_QUIET)); else if (RL.wk) RL.workAt = now; RL.wk = !!t; return RL.workAt || 0; }
   // 待機時 render() 走到這裡就停:只更新側欄的數字、記「欠一次重畫」;要重新配對時立刻還原
   function railHold() {
     railWork(); if (!RL.on) return false;
