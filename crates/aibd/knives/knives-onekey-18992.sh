@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# OK1–OK33 (18992 12-12; OK25–OK32 afb95 REVIEW-onekey-full L1 L3 N1 N2, PLAN-onekey-per-customer-afb95-1212): a customer's own Ez2 host key is made
+# OK1–OK32, OK34 (18992 12-12; OK25–OK32 afb95 REVIEW-onekey-full L1 L3 N1 N2, PLAN-onekey-per-customer-afb95-1212): a customer's own Ez2 host key is made
 # encrypted, its passphrase only sealed; a key that is there is checked (sealed, encrypted, private),
 # a plain key behind a failed askpass is thrown away; aib-askpass opens only the seal its key names;
 # a sealed key connects by its key alone, post-quantum only; a card names its own customer's key or
@@ -142,7 +142,7 @@ r a_new_customer_key_is_encrypted_and_its_passphrase_only_sealed crates/aibd/src
 r a_key_that_is_there_is_checked_not_trusted crates/aibd/src/sealed_key.rs \
   '    own_public(f, tool) // the .pub checked against the key (afb95 N2)' \
   '    std::fs::read_to_string(&f.public).map(|l| l.trim_end().to_owned()).map_err(|_| "bad_public_key") // cut'
-# OK33 (the merge of the customer keys with the card's site lines, 12-12) a read or a login of a site goes by the shared key — reason: entry_on_another_key
+# OK34 (the merge of the customer keys with the card's site lines, 12-12) a read or a login of a site goes by the shared key — reason: entry_on_another_key
 r a_card_on_its_own_key_connects_with_it_or_not_at_all crates/aibd/src/ez2_host.rs \
   '    let (args, env) = card_ssh(data, row, endpoint, &known, &line, askpass_path())?;' \
   '    let (args, env): (Vec<String>, SshEnv) = (ssh_args(endpoint, &known, &trusted.join(KEY), &cert_file(data, &row.id), &line)?, Vec::new());'
