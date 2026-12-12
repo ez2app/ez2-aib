@@ -4127,6 +4127,8 @@ jobs:
           ./crates/aib-cloud/knives/knives-cloud-sshname-001c4.sh
           ./crates/aib-cloud/knives/knives-cloud-sshuserplan-001c4.sh
           ./crates/aib-cloud/knives/knives-cloud-sshrole-001c4.sh
+          ./crates/aib-cloud/knives/knives-cloud-sitecopy-rows-18992.sh
+          ./crates/aib-cloud/knives/knives-sitecopy-18992.sh
       # S66-4 shadow (7b81e, 519d0 11-15): which knives this pull request would have had to run if a knife
       # whose inputs did not change could be skipped. Nothing is skipped; never turns the cell red.
       - name: knife-affected (shadow)
@@ -4832,5 +4834,7 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-sitehostkey-9ad07.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-entry-member-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-readcard-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-cardrenew-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sitecopy-s2-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-entry-9ad07.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-entry.sh
