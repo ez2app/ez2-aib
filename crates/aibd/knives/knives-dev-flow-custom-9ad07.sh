@@ -139,7 +139,7 @@ ks '    if from < V_CUSTOM {' \
    '    if from < V_CUSTOM && from < 0 {' \
    a_version_18_file_comes_to_the_custom_version_with_every_table
 # DCU29 (DCU-S5, aeb5c r3 N1) a step into a custom cell keeps no version
-ks $'    custom::step_custom_in(tx, s)?;\n' \
+ks $'    if !custom::step_custom_in(tx, w)? {\n        return Ok(false);\n    }\n' \
    '' \
    a_step_into_a_custom_cell_keeps_its_version_and_the_yes_is_one_write
 # DCU30 (DCU-S4, afb95 r4 N1) a refusal's count jumps
@@ -313,8 +313,8 @@ kg '            if let Err(e) = steps.call_cell_again(&row.item) {' \
    '            if let Err(e) = steps.call_cell_again("") {' \
    a_lost_call_to_an_own_cell_is_made_again_once
 # DFO30 the step does not say what the cell asks
-kt '            KIND_CUSTOM => self.cell_prompt(&item.id, &m.to)?,' \
-   '            KIND_CUSTOM => self.cell_prompt(&item.id, "")?,' \
+kt '            let (words, version) = rd(self.cell_prompt(&item.id, &m.to))?;' \
+   '            let (_, version) = rd(self.cell_prompt(&item.id, &m.to))?; let words = String::new();' \
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO31 (item 4h) a task at the 問你 is not among what waits for the person
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
@@ -347,6 +347,18 @@ kt '                ticket = None;' '                ticket = ticket.filter(|t| 
 kt '    out.lit = !lost && !sent_back && out.passed.len() >= out.need;' \
    '    out.lit = (!lost || out.need > 0) && !sent_back && out.passed.len() >= out.need;' \
    a_no_with_no_ticket_darkens_a_lit_merge
+
+# DFO38 (afb95 2.4.4 code L1) the step keeps a version its words are not of
+kw '    if w.own.as_ref().is_some_and(|own| *own != latest.id) {' \
+   '    if w.own.as_ref().is_some_and(|own| *own != latest.id && latest.version < 1) {' \
+   the_words_of_an_own_cell_are_of_the_version_kept
+# DFO39 (afb95 2.4.4 code L1) the step does not say which version its words are of
+kt '            (words, Some(version))' '            (words, Some(version).filter(String::is_empty))' \
+   the_words_of_an_own_cell_are_of_the_version_kept
+# DFO40 (afb95 2.4.4 code N1) the writer is not looked at again when the report is kept
+kw '            if writer_in(&tx, &r.row.item)?.as_deref() != Some(r.row.seat.as_str()) {' \
+   '            if writer_in(&tx, &r.row.item)?.is_none() {' \
+   a_report_of_the_writer_before_is_not_kept
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

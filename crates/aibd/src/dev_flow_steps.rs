@@ -1011,8 +1011,6 @@ impl Steps {
             REVIEW => format!("{} 任務:完成單已交,等審查席審", item.id),
             REVIEW_PERSON => format!("{} 任務:審成果已過,等人在頁面驗收這一格", item.id),
             KIND_ASK => format!("{} 任務:等人在頁面按可以,下一格才開始", item.id),
-            // 2.4.4 §2: the person's own words of the cell, the same a guard's yes gives
-            KIND_CUSTOM => self.cell_prompt(&item.id, &m.to)?,
             // 3.2.3: what AIB reckons and the letters not read, ids and numbers only (R32)
             LOOKBACK => crate::dev_flow_lookback::prompt(
                 &self.db,
@@ -1026,8 +1024,9 @@ impl Steps {
 
     /// The words of the person's own cell `key` in the latest version of the rulebook the task
     /// follows ([`cell_words`] of that cell's latest version). Not read: said so, never left out
-    /// (R25: the writer asks the person).
-    fn cell_prompt(&self, item: &str, key: &str) -> aib_store::Result<String> {
+    /// (R25: the writer asks the person). With them the version's id ([`StepWrite::own`]), empty
+    /// when not read: no version is that one.
+    fn cell_prompt(&self, item: &str, key: &str) -> aib_store::Result<(String, String)> {
         let (book, _) = self.book_of(item)?;
         let cells = self
             .db
@@ -1039,8 +1038,11 @@ impl Steps {
             None => None,
         };
         Ok(version.map_or_else(
-            || format!("{item} 任務:{key} 格要做什麼讀不到,先停下來問本人"),
-            |v| cell_words(&v.body_json),
+            || {
+                let words = format!("{item} 任務:{key} 格要做什麼讀不到,先停下來問本人");
+                (words, String::new())
+            },
+            |v| (cell_words(&v.body_json), v.id),
         ))
     }
 
@@ -1095,17 +1097,24 @@ impl Steps {
         Ok(book_in(&snap, item))
     }
 
-    /// The step's row and the ai_lang its words were made in.
+    /// The step's row, the ai_lang its words were made in, and into the person's own cell the
+    /// version its words are ([`StepWrite::own`]).
     fn step_row(
         &self,
         item: &ItemRow,
         m: &Move,
         ticket: Option<&str>,
         at: &str,
-    ) -> Result<(StepRow, String), Stop> {
+    ) -> Result<(StepRow, String, Option<String>), Stop> {
         let id = crate::sessions::new_id(STEP_ID_PREFIX)
             .map_err(|_| Stop::Failed(crate::dev_flow::not_finished()))?;
-        let mut prompt = rd(self.prompt_of(item, m))?;
+        // 2.4.4 §2: the person's own words of the cell, the same a guard's yes gives
+        let (mut prompt, own) = if m.to_kind == KIND_CUSTOM {
+            let (words, version) = rd(self.cell_prompt(&item.id, &m.to))?;
+            (words, Some(version))
+        } else {
+            (rd(self.prompt_of(item, m))?, None)
+        };
         // 2.1 §2, 2.2 §2 (one function): the cell's rules as the latest version of the rulebook
         // the task follows has them now, in the project's ai_lang, the task's own rules after them,
         // through the same function as the page's preview; the rulebook and version they came
@@ -1133,7 +1142,7 @@ impl Steps {
             prompt,
             at: at.to_owned(),
         };
-        Ok((row, rules.ai_lang.to_owned()))
+        Ok((row, rules.ai_lang.to_owned(), own))
     }
 
     /// The ticket's checks and, when there is room, its move, for one transaction.
@@ -1167,7 +1176,7 @@ impl Steps {
         if let Some(m) = mv {
             if !held && self.go(&f.item.id, &m)? {
                 let planned = self.plan(&f.item.id, &m);
-                let (step, lang) = self.step_row(f.item, &m, Some(f.id), f.now)?;
+                let (step, lang, own) = self.step_row(f.item, &m, Some(f.id), f.now)?;
                 let (close, open) = match &planned {
                     Some(p) => (p.close.clone(), p.open.clone()),
                     None => (Vec::new(), Vec::new()),
@@ -1185,6 +1194,7 @@ impl Steps {
                     close,
                     open,
                     lang: Some(lang),
+                    own,
                     backfill: m.backfill.clone(),
                     gate,
                 });
@@ -1896,7 +1906,7 @@ impl Steps {
             return Ok((out, after));
         }
         let planned = self.plan(&r.item.id, &m);
-        let (step, lang) = self.step_row(r.item, &m, None, r.now)?;
+        let (step, lang, own) = self.step_row(r.item, &m, None, r.now)?;
         let (close, open) = match &planned {
             Some(p) => (p.close.clone(), p.open.clone()),
             None => (Vec::new(), Vec::new()),
@@ -1921,6 +1931,7 @@ impl Steps {
             close,
             open,
             lang: Some(lang),
+            own,
             backfill: m.backfill,
             gate,
         });
@@ -2521,20 +2532,24 @@ impl Steps {
         calls: bool,
         backfill: Option<&str>,
     ) -> aib_store::Result<bool> {
-        let ready = match self.ready_move(step, backfill) {
-            Ok(Some(r)) => r,
-            Ok(None) => return Ok(false),
-            Err(Stop::Failed(r)) => {
-                tracing::warn!(item = %step.item, code = r.code, "dev-flow: a step not made");
-                return Ok(false);
+        // read once more when not written: the person's own cell changed after its words were read
+        // (nobody asks for this step again); a task that moved is `None` there
+        for _ in 0..2 {
+            let ready = match self.ready_move(step, backfill) {
+                Ok(Some(r)) => r,
+                Ok(None) => return Ok(false),
+                Err(Stop::Failed(r)) => {
+                    tracing::warn!(item = %step.item, code = r.code, "dev-flow: a step not made");
+                    return Ok(false);
+                }
+                Err(Stop::Flow(_) | Stop::Answer(..)) => return Ok(false),
+            };
+            if self.db.move_step(ready.write)? {
+                self.written(ready.after, calls);
+                return Ok(true);
             }
-            Err(Stop::Flow(_) | Stop::Answer(..)) => return Ok(false),
-        };
-        if !self.db.move_step(ready.write)? {
-            return Ok(false);
         }
-        self.written(ready.after, calls);
-        Ok(true)
+        Ok(false)
     }
 
     /// The step a wait of 等你 held, for the answer's own transaction (aeb5c 6.2 M3: an answer
@@ -2616,7 +2631,7 @@ impl Steps {
             }
         }
         let now = crate::sessions::now_rfc3339();
-        let (row, lang) = self.step_row(&item, &m, ticket.as_deref(), &now)?;
+        let (row, lang, own) = self.step_row(&item, &m, ticket.as_deref(), &now)?;
         // no seat to work it (a 不對 with no writer named): the move, and no span begins
         let planned = if seat.is_empty() {
             None
@@ -2633,6 +2648,7 @@ impl Steps {
             close,
             open,
             lang: Some(lang),
+            own,
             backfill: m.backfill.clone(),
             gate: None,
         };

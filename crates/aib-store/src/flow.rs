@@ -3287,6 +3287,10 @@ pub struct StepWrite {
     pub open: Vec<NewSpan>,
     /// The ai_lang the step's words were made in (version 8, `step_langs`).
     pub lang: Option<String>,
+    /// Into the person's own cell: the id of the cell's version the step's words are, empty when
+    /// it could not be read. Not its latest in the write's transaction: nothing is written
+    /// (afb95 2.4.4 碼 L1). `None`: the step gives no words of a cell.
+    pub own: Option<String>,
     /// The 補審 this step walks (version 8, `backfill_steps`; 18992 L2).
     pub backfill: Option<String>,
     /// What the move was decided on about the rest of its small item (18992 L1).
@@ -5933,8 +5937,8 @@ fn last_step_in(c: &Connection, item: &str) -> rusqlite::Result<Option<String>> 
 
 /// Write `w` in the caller's transaction: `false` when the item's last step is no longer
 /// `w.after`, a span to end no longer runs, or a rollback of its project runs (6.2.2 §2.1; every
-/// step of every way in is written here, so none moves under it) (the caller then drops the
-/// transaction).
+/// step of every way in is written here, so none moves under it), or the words of the person's
+/// own cell are no longer its latest version's (the caller then drops the transaction).
 fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
     if rolling_back_in(tx, &w.step.item)? {
         return Ok(false);
@@ -5977,7 +5981,9 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
         )?;
     }
     // FLOW 2.4 §1 (aeb5c r3 N1): a step into a custom cell keeps the version it entered at
-    custom::step_custom_in(tx, s)?;
+    if !custom::step_custom_in(tx, w)? {
+        return Ok(false);
+    }
     Ok(chain_in(tx, &w.close, &w.open)? == SpanWrite::Done)
 }
 
@@ -13081,6 +13087,7 @@ mod tests {
                 close: Vec::new(),
                 open: vec![work_span("sp1")],
                 lang: None,
+                own: None,
                 backfill: None,
                 gate: None,
             }),
@@ -13112,6 +13119,7 @@ mod tests {
                 close: Vec::new(),
                 open: vec![work_span("sp2")],
                 lang: None,
+                own: None,
                 backfill: None,
                 gate: None,
             }),
@@ -13150,6 +13158,7 @@ mod tests {
             close: Vec::new(),
             open: Vec::new(),
             lang: None,
+            own: None,
             backfill: None,
             gate: None,
         };
@@ -13570,6 +13579,7 @@ mod tests {
             close: Vec::new(),
             open: Vec::new(),
             lang: Some("en".into()),
+            own: None,
             backfill: None,
             gate: None,
         };
@@ -15150,6 +15160,7 @@ mod tests {
             close: Vec::new(),
             open: Vec::new(),
             lang: None,
+            own: None,
             backfill: None,
             gate: None,
         }
@@ -15428,6 +15439,7 @@ mod tests {
             close: Vec::new(),
             open: Vec::new(),
             lang: None,
+            own: None,
             backfill: None,
             gate: None,
         };
@@ -16225,9 +16237,59 @@ mod tests {
             close: Vec::new(),
             open: Vec::new(),
             lang: None,
+            own: None,
             backfill: None,
             gate: None,
         }
+    }
+
+    // DFO-S2 (afb95 2.4.4 碼 L1) the words of a step and the version kept with it are one: a cell
+    // changed after its words were read lets no step in on the old ones, and none is left
+    #[test]
+    fn a_step_with_the_words_of_an_older_version_is_not_written() {
+        use super::custom::{CustomEdit, NewCustom};
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        guarded_book(&db);
+        let n = NewCustom {
+            cell: "cc_1".into(),
+            name_key: "ssl".into(),
+            body_json: r#"{"name":"SSL","todo":"one"}"#.into(),
+            by: "page:1".into(),
+            from: None,
+        };
+        let w = db.custom_create(n, key("c1", "c1"), keep, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+        assert!(db
+            .move_step(step_to("s1", None, "claim", "code"))
+            .expect("s1"));
+        let e = CustomEdit {
+            cell: "cc_1".into(),
+            base_version: 1,
+            name_key: "ssl".into(),
+            body_json: r#"{"name":"SSL","todo":"two"}"#.into(),
+            by: "page:1".into(),
+        };
+        let w = db.custom_edit(e, key("e1", "e1"), keep, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
+        let mut s2 = step_to("s2", Some("s1"), "code", "ssl");
+        // the first version's words, and those of a cell that could not be read
+        for own in ["cc_1@1", ""] {
+            s2.own = Some(own.into());
+            assert!(
+                !db.move_step(s2.clone()).expect("s2"),
+                "reason: words_of_another_version {own:?}"
+            );
+            let last = db.last_step("i1").expect("read").expect("a step");
+            assert_eq!(last.id, "s1", "reason: a_step_left");
+        }
+        s2.own = Some("cc_1@2".into());
+        assert!(db.move_step(s2).expect("s2"));
+        assert_eq!(
+            db.step_custom("s2").expect("read"),
+            Some(("cc_1".to_string(), 2))
+        );
     }
 
     // DCU-S5 (2.4 §1 §3; aeb5c r1 M2, r3 N1, afb95 r3 L3) a step into a custom cell keeps the

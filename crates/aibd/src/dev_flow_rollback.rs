@@ -2703,6 +2703,7 @@ mod tests {
                 close: Vec::new(),
                 open: Vec::new(),
                 lang: None,
+                own: None,
                 backfill: None,
                 gate: None,
             };

@@ -12019,6 +12019,88 @@ mod tests {
         assert_eq!(h.calls(&minor), [REVIEW], "reason: review_not_called_once");
     }
 
+    // DFO16 (afb95 2.4.4 碼 L1) the cell changed between its words being read and the step: the
+    // words the writer reads and the version kept are the same one
+    #[test]
+    fn the_words_of_an_own_cell_are_of_the_version_kept() {
+        let h = here();
+        let id = h.own("check ssl", &[]);
+        let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        assert_eq!(h.at(&item), REVIEW_PLAN);
+        let into = crate::dev_flow_resource::Step {
+            item: item.clone(),
+            who: format!("seat:{A}"),
+            from: REVIEW_PLAN.to_owned(),
+            to: FRONT.to_owned(),
+        };
+        let ready = match h.steps.ready_held(&into) {
+            Ok(Some(r)) => r,
+            _ => panic!("reason: not_read"),
+        };
+        let edit = json!({
+            "type": crate::dev_flow_custom::EDIT, "cell": id, "base_version": 1, "dry_run": false,
+            "body": { "name": "check ssl", "todo": "look at port 8443" }, "idem_key": "e1",
+        });
+        ok(crate::dev_flow_custom::edit_answer(
+            &h.db, &h.store, PAGE, &edit, AT,
+        ));
+        assert!(
+            !h.db.move_step(ready.write).expect("move"),
+            "reason: old_words_with_the_new_version"
+        );
+        assert_eq!(h.at(&item), REVIEW_PLAN);
+        ok(h.seat(B, &file(&item, "review", "a plan", "p1")));
+        let read = ok(h.read_own(A, &item));
+        assert_eq!(read["version"], json!(2));
+        let words = text(&read["prompt"]);
+        assert!(
+            words.contains("8443") && !words.contains(OWN_TODO),
+            "reason: words_of_another_version {words}"
+        );
+    }
+
+    // DFO17 (afb95 2.4.4 碼 N1) the writer changed between the act's reading and the write: the
+    // seat before keeps no report, the new one does
+    #[test]
+    fn a_report_of_the_writer_before_is_not_kept() {
+        let h = here();
+        let id = h.own("check ssl", &[]);
+        let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+        h.plan_passed(A, &item, "1");
+        let row = h.db.item(&item).expect("read").expect("item");
+        let step = h.last(&item).id;
+        let r = crate::dev_flow_steps::Reporting {
+            item: &row,
+            step: &step,
+            seat: A,
+            result: "not_ok",
+            said: "fine",
+            id: "cr_1",
+            now: AT,
+        };
+        let write = match h.steps.cell_report(&r) {
+            Ok((w, _)) => w,
+            Err(_) => panic!("reason: not_decided"),
+        };
+        let gone = h
+            .store
+            .archive_seat(A, "ev_gone_a".to_owned(), AT.to_owned(), "test")
+            .expect("archive");
+        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        ok(h.page(&assign(&item, "write", D, "wd")));
+        let key = key_of(A, "k1".into(), "sha-k1".into(), AT);
+        let got = h.db.cell_report(write, key, kept, |_| String::new());
+        let Wrote::Refused(FlowRefused::Answer { status, body, .. }) = got.expect("write") else {
+            panic!("reason: the_writer_before_was_heard");
+        };
+        assert_eq!(status, 403);
+        assert!(body.contains("not_the_step_seat"), "{body}");
+        assert_eq!(h.reports(&item), 0);
+        ok(h.report(D, &item, "not_ok", "r1"));
+        assert_eq!(h.reports(&item), 1);
+    }
+
     // DFO15 (§3; §6 item 5a, 18992 r2 L6) an ok with too little space: the row kept, the task
     // where it is; said again, no second row; room again, one step on, and no ticket read as its
     #[test]

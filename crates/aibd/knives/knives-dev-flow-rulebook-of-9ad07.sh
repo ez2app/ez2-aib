@@ -169,8 +169,8 @@ kd '            ruleset: book,' \
    '            ruleset: RULEBOOK_GENERAL.to_owned(),' \
    the_claim_and_the_step_name_the_rulebook_version_and_language_followed
 # DRO34 (§2) the step keeps another language than its words'
-kd '        Ok((row, rules.ai_lang.to_owned()))' \
-   '        Ok((row, rules.ai_lang.to_uppercase()))' \
+kd '        Ok((row, rules.ai_lang.to_owned(), own))' \
+   '        Ok((row, rules.ai_lang.to_uppercase(), own))' \
    the_claim_and_the_step_name_the_rulebook_version_and_language_followed
 # DRO35 (§3) the step's words leave out the task's own rules
 kd '            &extra,' \

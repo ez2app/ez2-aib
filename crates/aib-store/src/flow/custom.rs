@@ -491,24 +491,30 @@ fn proposal_refusal_in(c: &Connection, f: &FromProposal) -> rusqlite::Result<Opt
 /// A step into a custom cell (FLOW 2.4 §1): the version of the person's cell it entered at, its
 /// latest now, written in the step's own transaction ([`move_in`]). A step into any other cell,
 /// or into a custom cell naming no cell there is, writes nothing (the gate then refuses, R25).
-pub(super) fn step_custom_in(tx: &Transaction<'_>, s: &StepRow) -> Result<()> {
+/// `false`: the step's words are another version's ([`StepWrite::own`]: the person changed the
+/// cell after they were read); nothing is written (afb95 2.4.4 碼 L1).
+pub(super) fn step_custom_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
+    let s = &w.step;
     let Some(v) = version_in(tx, &s.ruleset, Some(s.ruleset_version))? else {
-        return Ok(());
+        return Ok(true);
     };
     let Some(cells) = cells_of_json(&v.cells_json) else {
-        return Ok(());
+        return Ok(true);
     };
     let Some(id) = custom_id_of(&cells, &s.to_cell) else {
-        return Ok(());
+        return Ok(true);
     };
     let Some(latest) = latest_in(tx, id)? else {
-        return Ok(());
+        return Ok(true);
     };
+    if w.own.as_ref().is_some_and(|own| *own != latest.id) {
+        return Ok(false);
+    }
     tx.execute(
         "INSERT INTO step_customs (step, cell, version) VALUES (?1, ?2, ?3)",
         params![s.id, id, latest.version],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 /// Whether the person accepted the task (its latest 驗收 verdict, not a 你審 cell's, is `ok`).
@@ -940,6 +946,7 @@ impl FlowDb {
                 close: g.close,
                 open: g.open,
                 lang: None,
+                own: Some(v.id.clone()),
                 backfill: None,
                 gate: None,
             };
@@ -960,7 +967,7 @@ impl FlowDb {
     // ---- 2.4.4: what the writer says of the cell it works ----
 
     /// Keep a report (2.4.4 §3), in one IMMEDIATE transaction: the task not put aside, its last
-    /// step still the report's, the done compared still its latest (409 `work_changed`); a
+    /// step still the report's, its writer still the seat (403 `not_the_step_seat`), the done compared still its latest (409 `work_changed`); a
     /// `not_ok` past `not_ok_max` of the step is 429 `too_many_reports`. The wait, or the step, of
     /// an `ok` is written with it; the step not written, nothing is ([`FlowRefused::StepMoved`]).
     /// An `ok` said again while the one before it waits for its move adds no row: that row, and
@@ -982,6 +989,16 @@ impl FlowDb {
             }
             if last_step_in(&tx, &r.row.item)?.as_deref() != Some(r.row.step.as_str()) {
                 return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
+            // the writer may have been changed since the act read it (afb95 2.4.4 碼 N1)
+            if writer_in(&tx, &r.row.item)?.as_deref() != Some(r.row.seat.as_str()) {
+                let why = said(
+                    403,
+                    "not_the_step_seat",
+                    "only the seat that writes the task works this cell",
+                    false,
+                );
+                return refused(tx, &key, keep, why);
             }
             if r.done.is_some() && latest_done_in(&tx, &r.row.item)?.map(|d| d.id) != r.done {
                 let why = said(
