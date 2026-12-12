@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-count knives KC1-KC12 (18992 12-13, DESIGN-knife-count r3 §4): which knives of a file a system runs is
+# aib-xtask knife-count knives KC1-KC15 (18992 12-13, DESIGN-knife-count r3 §4): which knives of a file a system runs is
 # read off the file for the system asked for; what is not read is said, never guessed. Each turns its own test red.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh). Run from the repo root.
 set -eo pipefail
@@ -49,3 +49,12 @@ kh '            } else if w == "exit" && !is_def && self.now().0 {' \
 # KC12 a control is not counted
 kh '    out.controls = controls_in(&run);' '    out.controls = controls_in(&run) / 2;' \
    a_block_with_no_knife_in_it_is_passed_over
+# KC13 an exit 0 is taken for a red end; KC14 a red end makes the knives after it unread
+kh '    let red = |n: &str| n.parse::<u8>().is_ok_and(|n| n > 0);' \
+   '    let red = |n: &str| n.parse::<u8>().is_ok_and(|n| n > 0 || n == 0);' \
+   a_knife_in_a_block_nobody_can_read_is_said
+kh '                if !ends_red(t) {' '                if !ends_red(t) || n > 0 {' \
+   a_file_that_ends_red_loses_nothing_quietly
+# KC15 a call that the other scan reads as no knife is passed over
+kh '        } else if before.0 && calls > 0 {' '        } else if before.0 && calls > 99 {' \
+   a_knife_in_a_block_nobody_can_read_is_said

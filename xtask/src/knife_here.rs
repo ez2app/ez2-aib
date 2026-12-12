@@ -117,6 +117,21 @@ fn rough(t: &str) -> Vec<Head> {
     out
 }
 
+/// Whether every `exit` on the line says a number that is not 0: the file is red then whatever its
+/// count, so the knives after it are not lost without a word.
+fn ends_red(t: &str) -> bool {
+    let red = |n: &str| n.parse::<u8>().is_ok_and(|n| n > 0);
+    let mut words = t
+        .split(|c: char| c.is_whitespace() || c == ';')
+        .filter(|w| !w.is_empty());
+    while let Some(w) = words.next() {
+        if w == "exit" && !words.next().is_some_and(red) {
+            return false;
+        }
+    }
+    true
+}
+
 const OPENS: [(&str, &str); 6] = [
     ("if", "fi"),
     ("case", "esac"),
@@ -133,6 +148,10 @@ struct Reader {
     blocks: Vec<Block>,
     /// Functions the file defines: a line that starts with one, or with `python3`, runs it for sure.
     funcs: BTreeSet<String>,
+    /// Those that run a knife.
+    knives: BTreeSet<String>,
+    /// How many times a line calls one of them, by line.
+    calls: Vec<(usize, usize)>,
     /// The first line that may end the file, decided by something not in it.
     may_end: Option<usize>,
     ended: bool,
@@ -162,7 +181,18 @@ impl Reader {
         };
         let (def, heads) = heads(t).unwrap_or_else(|_| (None, rough(t)));
         let is_def = def.is_some();
-        self.funcs.extend(def);
+        let calls = heads
+            .iter()
+            .filter(|h| matches!(h, Head::Word(w) if self.knives.contains(w)))
+            .count();
+        if let Some(name) = def {
+            if calls > 0 || t.contains("scripts/knife.py") {
+                self.knives.insert(name.clone());
+            }
+            self.funcs.insert(name);
+        } else if before.0 && calls > 0 {
+            self.calls.push((n, calls));
+        }
         let first = match heads.first() {
             Some(Head::Word(w)) => w.clone(),
             _ => String::new(),
@@ -206,7 +236,9 @@ impl Reader {
                     self.ended = true;
                     break;
                 }
-                self.may_end.get_or_insert(n);
+                if !ends_red(t) {
+                    self.may_end.get_or_insert(n);
+                }
             }
         }
         let starts = first == "python3" || self.funcs.contains(&first);
@@ -221,6 +253,8 @@ pub fn here(name: &str, text: &str, os: Os) -> Here {
         os,
         blocks: Vec::new(),
         funcs: BTreeSet::new(),
+        knives: BTreeSet::new(),
+        calls: Vec::new(),
         may_end: None,
         ended: false,
     };
@@ -278,6 +312,13 @@ pub fn here(name: &str, text: &str, os: Os) -> Here {
                 "{}: a knife after a line that may end the file",
                 k.at
             ));
+        }
+    }
+    for (n, calls) in r.calls {
+        let here = format!("{name}:{n}");
+        if scan.knives.iter().filter(|k| k.at == here).count() < calls {
+            out.unread
+                .push(format!("{here}: a call of a knife that is not read as one"));
         }
     }
     out.knives = scan.knives.len();
@@ -408,11 +449,24 @@ mod tests {
             "if [ -n \"$(cat x)\" ]; then\nk a b c\nfi\n",
             "[ -n \"$X\" ] && k a b c\n",
             "[ -n \"$X\" ] || exit 0\nk a b c\n",
+            "[ -n \"$X\" ] || exit \"$rc\"\nk a b c\n",
+            "[ -n \"$X\" ] || { echo exit 1; exit; }\nk a b c\n",
             "if [ -n \"$X\" ]; then exit 0; fi\nk a b c\n",
             "if [ -z \"$(cat x)\" ]; then exit 0; fi\nk a b c\n",
             "m() { for f in a b; do python3 -I scripts/knife.py a.rs x y --expect-fail t -- cargo test; done; }\nm\n",
         ] {
             assert_eq!(on_each(lines), [None; 3], "reason: read {lines}");
+        }
+    }
+
+    /// What ends the file red is no quiet loss of the knives after it.
+    #[test]
+    fn a_file_that_ends_red_loses_nothing_quietly() {
+        for lines in [
+            "cd \"$(git rev-parse --show-toplevel)\" || exit 2\nk a b c\n",
+            "if [ -n \"$X\" ]; then echo \"x\" >&2; exit 1; fi\nk a b c\n",
+        ] {
+            assert_eq!(on_each(lines), [Some(1); 3], "reason: not_read {lines}");
         }
     }
 
