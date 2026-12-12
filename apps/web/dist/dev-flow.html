@@ -21,6 +21,7 @@
 <script src="dev-flow-council.js" defer></script>
 <script src="dev-flow-custom.js" defer></script>
 <script src="dev-flow-card.js" defer></script>
+<script src="dev-flow-seats.js" defer></script>
 <script src="dev-flow-shell.js" defer></script>
 </head>
 <body>
@@ -218,6 +219,16 @@
                 <h3 id="dfCuInHead" hidden>正在你自己的格子裡</h3>
                 <div class="dfcns" id="dfCuIn"></div>
               </div>
+            </div>
+          </div>
+        </section>
+        <!-- 3.3.7 每個 AI 走到哪(GET …/projects/{id}/seats);收著不讀,標題旁那一句由 dev-flow-shell.js 寫 -->
+        <section class="dfsec">
+          <div class="dffd" data-fold="seats">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_seats"><span class="dffc" aria-hidden="true"></span><span id="dfSeatsHead">每個 AI 走到哪</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_seats" hidden>
+              <p class="dfempty" id="dfSeatsNote" role="status"></p>
+              <ol class="dfrows" id="dfSeats"></ol>
             </div>
           </div>
         </section>

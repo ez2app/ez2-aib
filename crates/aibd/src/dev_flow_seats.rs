@@ -85,7 +85,8 @@ impl Reads<'_> {
         self.named.iter().any(is)
     }
 
-    /// The task and the cell `v` is about, and how long the task took so far.
+    /// The task and the cell `v` is about, how long the task took so far, and how long of it was
+    /// worked: what the estimate is of, no wait and no stop in it (aeb5c on 5c8671b1b L2).
     fn about(&self, v: &mut Map<String, Value>, item: &str) -> aib_store::Result<()> {
         let Some(i) = self.items.get(item) else {
             return Ok(());
@@ -99,6 +100,11 @@ impl Reads<'_> {
         let ms: i64 = spans.iter().filter_map(|s| s.ms).sum();
         if ms > 0 {
             v.insert("task_ms".to_owned(), json!(ms));
+        }
+        let work = spans.iter().filter(|s| kind_of(&s.kind) == SpanKind::Work);
+        let worked: i64 = work.filter_map(|s| s.ms).sum();
+        if worked > 0 {
+            v.insert("worked_ms".to_owned(), json!(worked));
         }
         if let Some(est) = i.est_min {
             v.insert("est_min".to_owned(), json!(est));

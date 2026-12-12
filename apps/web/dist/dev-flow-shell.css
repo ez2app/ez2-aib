@@ -89,3 +89,29 @@
   .dfpan .dfrow .dfst{white-space:normal}
 }
 .dfcns:empty{display:none}
+/* 每個 AI 走到哪(3.3.7):一列三欄加一顆鈕,誰、在做什麼或等什麼、哪一項和時間;鈕那一欄定寬,每一列才對得齊;項目那顆鈕鋪滿整列,其他的鈕疊在上面 */
+.dfrow.dfse{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.5fr) 120px;align-items:center;gap:6px 14px}
+.dfse>div{min-width:0}
+.dfsew,.dfses,.dfsei{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.dfsew{flex-wrap:nowrap}
+.dfsew .dfdot{flex:none}
+.dfse .dfnm{flex:0 1 auto}
+.dfsew .dfai{flex:none;font-size:11px;color:var(--dim)}
+.dfsem{overflow-wrap:anywhere}
+.dfsem.gold{color:var(--gold2);font-weight:600}
+.dfse .dfst,.dfse .dfat{white-space:normal;overflow-wrap:anywhere}
+.dfseo{min-width:0;padding:0;border:0;background:none;color:var(--text);font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.dfseo::after{content:"";position:absolute;inset:0;border-radius:8px}
+.dfseo:focus-visible{outline:none}
+.dfseo:focus-visible::after{outline:2px solid var(--gold);outline-offset:1px}
+.dfse:has(.dfseo):hover{border-color:var(--line2)}
+.dfsei .dfat{flex-basis:100%}
+.dfse>.k{position:relative;z-index:1;grid-column:4;justify-self:end;white-space:normal;text-align:center}
+#dfSeatsNote{margin-bottom:8px}
+/* 左邊的樹要佔掉一塊:不到 1024 就一列一張小卡(做法寫 800 以下,這裡早一點換,名字才不會一行一個字) */
+@media (max-width:1023px){
+  .dfrow.dfse{grid-template-columns:minmax(0,1fr)}
+  .dfse>.k{grid-column:1;justify-self:start}
+  .dfpan .dfse .dfnm{flex:0 1 auto}
+  .dfsei:not(:has(*)){display:none}
+}

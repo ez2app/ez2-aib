@@ -1,0 +1,139 @@
+// AI 開發流程:每個 AI 走到哪(dev-flow.html「開發」那一站的一段;FLOW 3.3.7 做法 r3 甲)。
+// 規矩:
+//   1. 誰在做、該做什麼、在等什麼,全是 AIB 算的(GET /api/v1/dev-flow/projects/{id}/seats),這裡只排順序、換成一句話;名字另讀 GET /api/v1/seats?all=1(收掉的也有名字)。只讀不寫。
+//   2. 收著不讀:外框的 'dfw:seen' 說這一段看得到(seats)才讀,外框重讀過(fresh)才重讀。不輪詢、不計時(R2、R15、R16);藏起來不讀不畫。
+//   3. 讀不到就寫讀不到,不留舊的、不寫 0(R25)。在別的專案的只寫「在別的專案」;有單要審的不寫成沒在做事。
+//   4. 名稱是別人的字:一律 textContent。畫面不出現內部名字(R23);字四語(R22),同 docs/i18n/GLOSSARY-aib2.json 的 ui.devflow.seats.*;等你的那幾種用外框同一組字(window.dfKind)。
+'use strict';
+(() => {
+  const KEY = 'aib.page_credential'; // 同 dev-flow.js:配對交換頁存在這個分頁的 sessionStorage
+  const W_ALL = {
+    'zh-TW': { head: '每個 AI 走到哪', all: '一共 {n} 位', none: '這個專案還沒有派 AI。', reading: '讀取中…', e_read: '讀不到每個 AI 走到哪。收起來再打開會再讀一次,其他的照常可以用。', e_judge: 'AIB 現在判斷不出誰該做什麼。收起來再打開會再讀一次,其他的照常可以用。', someone: '沒有名字的 AI', s_working: '在做', s_waiting: '在等', s_waiting_back: '停過,等它回來', s_waiting_callback: '中斷了,等你叫它回來', s_interrupted: '外掛關著,先停', s_wait_resource: '等空間', unknown: '在等,原因這一版看不懂', idle: '沒有在做事', elsewhere: '在別的專案', gone: '已收掉', removed: '已拿掉,還沒結束', reviews: '有 {n} 件要審', d_claim: '該領任務', d_done: '該交完成單', d_review: '該再看一次自己的', d_cell_report: '該回報自己的格子', d_lookback: '該寫回頭看', w_needs: '等要先做完的那一項', w_review: '等別的 AI 審', w_space: '等磁碟空間', y_rollback_running: '等退回做完', y_no_copy_of_its_own: '它沒有自己的資料夾,要換一位寫', since: '{at} 起', before: '前面已做 {d}', est: '估 {d}', go: '去看', call: '去工作區叫它' },
+    'en': { head: 'Where each AI is', all: '{n} in all', none: 'No AI is assigned to this project yet.', reading: 'Reading…', e_read: 'Could not read where each AI is. Fold and open this again to retry; everything else still works.', e_judge: 'AIB cannot tell right now who is to do what. Fold and open this again to retry; everything else still works.', someone: 'An AI with no name', s_working: 'Working', s_waiting: 'Waiting', s_waiting_back: 'Stopped; waiting for it to be back', s_waiting_callback: 'Cut off; waiting for you to call it back', s_interrupted: 'Paused: the plugin is off', s_wait_resource: 'Waiting for space', unknown: 'Waiting, for a reason this version does not know', idle: 'Nothing to do', elsewhere: 'In another project', gone: 'Put away', removed: 'Taken off, not finished yet', reviews: '{n} to review', d_claim: 'To take its task', d_done: 'To hand in its work', d_review: 'To look at its own work again', d_cell_report: 'To report on your own cell', d_lookback: 'To write its look back', w_needs: 'Waiting for what is needed first', w_review: 'Waiting for another AI to review', w_space: 'Waiting for disk space', y_rollback_running: 'Waiting for the rollback to finish', y_no_copy_of_its_own: 'It has no folder of its own; choose another writer', since: 'since {at}', before: '{d} worked before', est: 'estimated {d}', go: 'Show me', call: 'Call it in the workspace' },
+    'ja': { head: '各 AI の進み具合', all: '全部で {n} 人', none: 'このプロジェクトにはまだ AI が割り当てられていません。', reading: '読み込み中…', e_read: '各 AI の進み具合を読み取れません。たたんでもう一度開くと読み直します。ほかは通常どおり使えます。', e_judge: 'だれが何をするべきか、いま AIB には判断できません。たたんでもう一度開くと読み直します。ほかは通常どおり使えます。', someone: '名前のない AI', s_working: '作業中', s_waiting: '待機中', s_waiting_back: '一度止まり、戻るのを待っています', s_waiting_callback: '中断しました。あなたが呼び戻すのを待っています', s_interrupted: 'プラグインがオフのため停止中', s_wait_resource: '空き待ち', unknown: '待機中(理由はこの版では分かりません)', idle: 'いまは作業なし', elsewhere: '別のプロジェクトにいます', gone: '片付け済み', removed: '担当から外れましたが、まだ終わっていません', reviews: 'レビュー待ち {n} 件', d_claim: 'タスクを受け取る番', d_done: '完了票を出す番', d_review: '自分の分を見直す番', d_cell_report: '自分のマスを報告する番', d_lookback: '振り返りを書く番', w_needs: '先に必要な項目を待っています', w_review: 'ほかの AI のレビュー待ち', w_space: 'ディスクの空き待ち', y_rollback_running: '巻き戻しが終わるのを待っています', y_no_copy_of_its_own: '自分のフォルダーがありません。書く AI を替えてください', since: '{at} から', before: 'これまでに {d} 作業', est: '見積もり {d}', go: '見る', call: 'ワークスペースで呼ぶ' },
+    'ko': { head: 'AI마다 어디까지 왔나', all: '모두 {n}명', none: '이 프로젝트에는 아직 배정된 AI가 없습니다.', reading: '읽는 중…', e_read: 'AI마다 어디까지 왔는지 읽지 못했습니다. 접었다가 다시 열면 다시 읽습니다. 나머지는 그대로 쓸 수 있습니다.', e_judge: '누가 무엇을 해야 하는지 지금 AIB가 판단하지 못합니다. 접었다가 다시 열면 다시 읽습니다. 나머지는 그대로 쓸 수 있습니다.', someone: '이름 없는 AI', s_working: '작업 중', s_waiting: '대기 중', s_waiting_back: '멈췄다가 돌아오기를 기다리는 중', s_waiting_callback: '중단됨. 당신이 다시 부르기를 기다립니다', s_interrupted: '플러그인이 꺼져 있어 멈춤', s_wait_resource: '공간을 기다리는 중', unknown: '대기 중(이유는 이 버전에서 알 수 없음)', idle: '지금은 할 일 없음', elsewhere: '다른 프로젝트에 있음', gone: '정리됨', removed: '담당에서 빠졌지만 아직 끝나지 않음', reviews: '검토할 것 {n}건', d_claim: '작업을 받을 차례', d_done: '완료표를 낼 차례', d_review: '자기 것을 다시 볼 차례', d_cell_report: '자기 칸을 보고할 차례', d_lookback: '돌아보기를 쓸 차례', w_needs: '먼저 필요한 항목을 기다리는 중', w_review: '다른 AI의 검토를 기다리는 중', w_space: '디스크 공간을 기다리는 중', y_rollback_running: '되돌리기가 끝나기를 기다리는 중', y_no_copy_of_its_own: '자기 폴더가 없습니다. 작성할 AI를 바꾸세요', since: '{at}부터', before: '앞서 {d} 작업', est: '예상 {d}', go: '보기', call: '작업 공간에서 부르기' },
+  };
+  const lang = (() => { try { const v = localStorage.getItem('aib.ws.lang'); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) { /* 讀不到就看瀏覽器 */ } const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; })();
+  const W = W_ALL[lang];
+  const $ = (id) => document.getElementById(id);
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m));
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function btn(text, cls, fn) { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; }
+  function tell(type, detail) { document.dispatchEvent(new CustomEvent(type, { detail })); }
+  async function read(path) {
+    let t = '';
+    try { t = sessionStorage.getItem(KEY) || ''; } catch (e) { /* 沒有憑證:當作讀不到 */ }
+    if (!t) return { code: 0, body: null };
+    try {
+      const r = await fetch(path, { headers: { Accept: 'application/json', Authorization: 'Bearer ' + t }, cache: 'no-store', credentials: 'omit' });
+      return { code: r.status, body: r.ok ? await r.json() : null };
+    } catch (e) { return { code: 0, body: null }; }
+  }
+
+  // on:這一段看得到;got:讀到的那幾列(null:還沒讀或讀不到);bad:讀不到的那一句;names:席 → 名字
+  const S = { id: '', on: false, got: null, bad: '', names: {}, busy: false, again: false, drawn: '' };
+
+  // ── 一列:先說最要緊的那一句,其餘放後面 ──
+  // 順序:等你 → 在做 → 停了 → 輪到它 → 等別的 → 沒有事(做法第 8 點)
+  const YOU = 0, WORK = 1, STOP = 2, TURN = 3, WAIT = 4, NONE = 5;
+  const DOT = ['waiting', 'working', 'idle', 'working', 'idle', 'idle'];
+  const word = (k) => (own(W, k) ? W[k] : '');
+  function whyWord(why) { return (window.dfKind && window.dfKind(why)) || word('y_' + why) || W.unknown; }
+  function mainOf(r) {
+    const st = r.state ? String(r.state) : '', waits = r.waits ? String(r.waits) : '';
+    if (st === 'waiting_callback') return [YOU, W.s_waiting_callback];
+    if (st === 'working') return [WORK, W.s_working];
+    if (waits === 'person') return [YOU, whyWord(String(r.why || ''))];
+    if (r.gone) return [STOP, W.gone];
+    if (st === 'waiting_back' || st === 'interrupted' || st === 'wait_resource') return [STOP, W['s_' + st]];
+    if (r.do) return [TURN, word('d_' + r.do) || W.unknown];
+    if (waits) return [WAIT, word('w_' + waits) || W.unknown];
+    if (st) return [WAIT, st === 'waiting' ? W.s_waiting : W.unknown];
+    if (r.elsewhere) return [WAIT, W.elsewhere];
+    const n = reviewsOf(r);
+    return n ? [TURN, fill(W.reviews, { n })] : [NONE, W.idle];
+  }
+  const reviewsOf = (r) => { const n = r.reviews ? Number(r.reviews.n) : 0; return Number.isInteger(n) && n > 0 ? n : 0; };
+  function moreOf(r, main) {
+    const n = reviewsOf(r), all = [r.do ? word('d_' + r.do) : '', n ? fill(W.reviews, { n }) : '', r.gone ? W.gone : '', r.removed ? W.removed : ''];
+    return all.filter((t) => t && t !== main);
+  }
+  function timeOf(r) {
+    const H = window.dfHelp, out = [];
+    if (!H) return '';
+    if (r.since && H.short(r.since)) out.push(fill(W.since, { at: H.short(r.since) }));
+    if (Number(r.worked_ms) > 0) out.push(fill(W.before, { d: H.dur(r.worked_ms) })); // 只有做事的時間,不含等待和中斷,才能和估的並排
+    if (Number(r.est_min) > 0) out.push(fill(W.est, { d: H.dur(r.est_min * 60000) }));
+    return out.join(' · ');
+  }
+  const nameOf = (id) => S.names[id] || W.someone;
+  const brandOf = (r) => (r.brand && window.dfHelp ? window.dfHelp.brand(r) : '');
+  const cellOf = (r) => (r.cell && window.dfHelp ? window.dfHelp.cell(r.cell) : '');
+  function lines() {
+    const all = S.got.map((r) => { const [rank, main] = mainOf(r); return { r, rank, main, more: moreOf(r, main), name: nameOf(r.seat), brand: brandOf(r), cell: cellOf(r), time: timeOf(r) }; });
+    return [YOU, WORK, STOP, TURN, WAIT, NONE].flatMap((k) => all.filter((x) => x.rank === k)); // 同一類照 AIB 給的順序
+  }
+  function rowOf(x) {
+    const li = el('li', 'dfrow dfse'), who = el('div', 'dfsew'), is = el('div', 'dfses'), what = el('div', 'dfsei'), r = x.r;
+    const dot = el('span', 'dfdot ' + DOT[x.rank]); dot.setAttribute('aria-hidden', 'true');
+    who.appendChild(dot); who.appendChild(el('span', 'dfnm', x.name));
+    if (x.brand) who.appendChild(el('span', 'dfai', x.brand));
+    is.appendChild(el('span', x.rank === YOU ? 'dfsem gold' : 'dfsem', x.main));
+    for (const t of x.more) is.appendChild(el('span', 'dfst', t));
+    if (r.item) what.appendChild(btn(String(r.item_name || ''), 'dfseo', () => tell('dfw:open-card', { id: r.item }))); // 這顆鈕鋪滿整列:點哪裡都是開卡片
+    if (x.cell) what.appendChild(el('span', 'dfst', x.cell));
+    if (x.time) what.appendChild(el('span', 'dfat', x.time));
+    for (const e of [who, is, what]) li.appendChild(e);
+    if (x.rank === YOU && r.state === 'waiting_callback') {
+      const a = el('a', 'k', W.call); a.setAttribute('href', './#seat=' + encodeURIComponent(String(r.seat))); li.appendChild(a);
+    } else if (x.rank === YOU) li.appendChild(btn(W.go, 'k g', () => tell('dfw:lead', { kind: String(r.why || ''), item: r.item || '' })));
+    return li;
+  }
+  function draw() {
+    if (document.hidden || !S.id || !S.on) return;
+    const all = S.got ? lines() : [], note = S.bad || (!S.got ? W.reading : all.length ? fill(W.all, { n: all.length }) : W.none);
+    const sig = JSON.stringify([note, all]);
+    if (sig === S.drawn) return; // 一樣不重畫:正按著的鈕不會掉焦點
+    S.drawn = sig;
+    $('dfSeatsNote').textContent = note;
+    const box = $('dfSeats');
+    box.textContent = '';
+    for (const x of all) box.appendChild(rowOf(x));
+  }
+
+  async function load() {
+    if (document.hidden || !S.id || !S.on) return;
+    if (S.busy) { S.again = true; return; }
+    S.busy = true;
+    const id = S.id;
+    try {
+      const a = await read('/api/v1/dev-flow/projects/' + encodeURIComponent(id) + '/seats');
+      if (S.id !== id) return; // 讀的時候換了專案
+      const rows = a.body && Array.isArray(a.body.seats) ? a.body.seats.filter((r) => r && typeof r === 'object') : null;
+      if (rows && rows.some((r) => !own(S.names, r.seat))) { // 有不認得的才讀名字
+        const n = await read('/api/v1/seats?all=1');
+        if (S.id !== id) return;
+        for (const x of n.body && Array.isArray(n.body.seats) ? n.body.seats : []) if (x && typeof x.seat_id === 'string') S.names[x.seat_id] = String(x.display || x.name || '');
+      }
+      S.got = rows; S.bad = rows ? '' : a.code === 503 ? W.e_judge : W.e_read;
+      draw();
+    } finally {
+      S.busy = false;
+      if (S.again) { S.again = false; load(); }
+    }
+  }
+
+  function reset(id) { Object.assign(S, { id, on: false, got: null, bad: '', drawn: '' }); $('dfSeats').textContent = ''; $('dfSeatsNote').textContent = ''; }
+  document.addEventListener('dfw:open', (ev) => reset(String((ev.detail && ev.detail.id) || '')));
+  document.addEventListener('dfw:close', () => reset(''));
+  document.addEventListener('dfw:seen', (ev) => {
+    const d = ev.detail || {}, was = S.on;
+    S.on = d.seats === true;
+    if (!S.on) return;
+    if (!was) { S.got = null; S.bad = ''; draw(); } // 剛打開:先說讀取中,不拿上次的充數
+    if (!was || d.fresh) load();
+  });
+  document.addEventListener('dfw:words', draw); // 格子的名字讀到了
+  $('dfSeatsHead').textContent = W.head;
+})();

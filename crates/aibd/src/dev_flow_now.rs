@@ -55,7 +55,7 @@ pub enum Why {
     Later,
     /// 等你 asks something (變大就停, a limit), or the cell is the person's (你審, 問你).
     Answer,
-    /// A task in 寫程式 is put aside and holds the next claim: add it back.
+    /// A task in 寫程式, or sent back to 寫做法, is put aside and holds the next claim: add it back.
     Aside,
     /// A rollback of the project runs.
     Rollback,

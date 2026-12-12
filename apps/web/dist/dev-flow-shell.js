@@ -25,10 +25,10 @@
     put_aside: { at: 'split', box: 'dfAside', off: 'back' }, needs_empty: { at: 'split', box: 'dfTreeRows' }, needs_round: { at: 'split', box: 'dfSplitTree', off: 'of' },
   };
   const W_ALL = {
-    'zh-TW': { st_talk: '討論', st_draft: '草稿', st_split: '拆解', st_team: '總結與組隊', st_dev: '開發', st_done: '完成', stations: '這個專案的六站', rules: '流程規章', was: '做完了', now: '現在做到這裡', n: '等你 {n}', none: '沒有等你的事。', bad: '讀不到現在有哪些事在等你。其他的照常可以用。', empty: '這一站現在沒有東西。', go: '去看', since: '{at} 起', count: '{n} 項', zero: '沒有', project: '這個專案', k_accept: '等你驗收', k_answer: '等你說對不對', k_agree: '等你同意新任務', k_merge: '等你按合回', k_merge_not_here: '要用它的 AI 拿不到:換人寫,或拿掉「要先有」', k_cannot_merge: '合不進這個專案,要換一位寫', k_of_a_later_aib: '要更新 AIB 才認得這一件', k_copy_off_old_folder: '用的是以前的資料夾,要換一位寫', k_assign_writer: '要選哪一位 AI 來寫', k_assign_reviewers: '審的 AI 不夠,要再選', k_put_aside: '先不做,但還佔著那位 AI', k_take_off_writer: '換了人,但舊的那位還佔著', k_needs_round: '「要先有」繞成一圈,要拿掉一條', k_needs_empty: '別項要先有它,但它底下沒有任務', k_space: '等磁碟空間超過一天,要你再看一次', k_other: '有一件事等你' },
-    'en': { st_talk: 'Talk', st_draft: 'Draft', st_split: 'Breakdown', st_team: 'Summary and team', st_dev: 'Development', st_done: 'Done', stations: 'The six stages of this project', rules: 'Flow rules', was: 'finished', now: 'the work is here now', n: '{n} for you', none: 'Nothing is waiting for you.', bad: 'Could not read what is waiting for you. Everything else still works.', empty: 'There is nothing at this stage yet.', go: 'Show me', since: 'since {at}', count: '{n} items', zero: 'none', project: 'This project', k_accept: 'Waiting for you to accept it', k_answer: 'Waiting for you to say if it is right', k_agree: 'A new task waits for your agreement', k_merge: 'Waiting for you to merge it', k_merge_not_here: 'It cannot reach the AI that needs it: choose another writer, or take the need off', k_cannot_merge: 'It cannot be merged into this project; choose another writer', k_of_a_later_aib: 'Update AIB to see what this one is', k_copy_off_old_folder: 'It works in the earlier folder; choose another writer', k_assign_writer: 'Choose an AI to write it', k_assign_reviewers: 'Not enough AIs to review it; choose more', k_put_aside: 'Set to not now, but it still holds its AI', k_take_off_writer: 'Another AI was chosen, but the earlier one still holds it', k_needs_round: 'The “needs first” links go round in a circle; remove one', k_needs_empty: 'Another item needs this first, but it has no task', k_space: 'Waiting over a day for disk space; look again', k_other: 'Something waits for you' },
-    'ja': { st_talk: '話し合い', st_draft: '下書き', st_split: '分解', st_team: 'まとめとチーム', st_dev: '開発', st_done: '完了', stations: 'このプロジェクトの 6 つの段階', rules: 'フロー規則', was: '完了済み', now: 'いまここまで進んでいます', n: 'あなた待ち {n}', none: 'あなたを待っているものはありません。', bad: 'いま何があなたを待っているか読み取れません。ほかは通常どおり使えます。', empty: 'この段階にはまだ何もありません。', go: '見る', since: '{at} から', count: '{n} 件', zero: 'なし', project: 'このプロジェクト', k_accept: 'あなたの検収待ち', k_answer: '正しいかどうか、あなたの返事待ち', k_agree: '新しいタスクの同意待ち', k_merge: 'あなたがマージを押すのを待っています', k_merge_not_here: '必要としている AI に届きません。書く AI を替えるか、「先に必要」を外してください', k_cannot_merge: 'このプロジェクトにマージできません。書く AI を替えてください', k_of_a_later_aib: 'AIB を更新しないと内容が分からない項目です', k_copy_off_old_folder: '以前のフォルダーで作業しています。書く AI を替えてください', k_assign_writer: '書く AI を選んでください', k_assign_reviewers: 'レビューする AI が足りません。追加で選んでください', k_put_aside: '後回しですが、AI がまだ抱えています', k_take_off_writer: '担当を替えましたが、前の AI がまだ抱えています', k_needs_round: '「先に必要」が輪になっています。1 つ外してください', k_needs_empty: 'ほかの項目が先に必要としていますが、タスクがありません', k_space: 'ディスクの空きを 1 日以上待っています。もう一度確認してください', k_other: 'あなたを待っていることがあります' },
-    'ko': { st_talk: '논의', st_draft: '초안', st_split: '분해', st_team: '요약과 팀', st_dev: '개발', st_done: '완료', stations: '이 프로젝트의 여섯 단계', rules: '흐름 규칙', was: '끝남', now: '지금 여기까지 진행됨', n: '당신 대기 {n}', none: '당신을 기다리는 일이 없습니다.', bad: '지금 무엇이 당신을 기다리는지 읽지 못했습니다. 나머지는 그대로 쓸 수 있습니다.', empty: '이 단계에는 아직 아무것도 없습니다.', go: '보기', since: '{at}부터', count: '{n}개', zero: '없음', project: '이 프로젝트', k_accept: '당신의 검수 대기', k_answer: '맞는지 당신의 답 대기', k_agree: '새 작업 동의 대기', k_merge: '병합 버튼을 누르기를 기다림', k_merge_not_here: '필요한 AI에게 전달되지 않습니다. 작성할 AI를 바꾸거나 \'먼저 필요\'를 해제하세요', k_cannot_merge: '이 프로젝트에 병합할 수 없습니다. 작성할 AI를 바꾸세요', k_of_a_later_aib: 'AIB를 업데이트해야 알 수 있는 항목입니다', k_copy_off_old_folder: '이전 폴더에서 작업 중입니다. 작성할 AI를 바꾸세요', k_assign_writer: '작성할 AI를 고르세요', k_assign_reviewers: '검토할 AI가 모자랍니다. 더 고르세요', k_put_aside: '나중에 하기로 했지만 아직 AI를 잡고 있습니다', k_take_off_writer: '담당을 바꿨지만 이전 AI가 아직 잡고 있습니다', k_needs_round: '‘먼저 필요’가 고리로 이어졌습니다. 하나를 빼세요', k_needs_empty: '다른 항목이 먼저 필요로 하지만 작업이 없습니다', k_space: '디스크 공간을 하루 넘게 기다렸습니다. 다시 확인하세요', k_other: '당신을 기다리는 일이 있습니다' },
+    'zh-TW': { st_talk: '討論', st_draft: '草稿', st_split: '拆解', st_team: '總結與組隊', st_dev: '開發', st_done: '完成', stations: '這個專案的六站', rules: '流程規章', was: '做完了', now: '現在做到這裡', n: '等你 {n}', none: '沒有等你的事。', bad: '讀不到現在有哪些事在等你。其他的照常可以用。', empty: '這一站現在沒有東西。', go: '去看', since: '{at} 起', count: '{n} 項', zero: '沒有', project: '這個專案', k_accept: '等你驗收', k_answer: '等你說對不對', k_agree: '等你同意新任務', k_merge: '等你按合回', k_merge_not_here: '要用它的 AI 拿不到:換人寫,或拿掉「要先有」', k_cannot_merge: '合不進這個專案,要換一位寫', k_of_a_later_aib: '要更新 AIB 才認得這一件', k_copy_off_old_folder: '用的是以前的資料夾,要換一位寫', k_assign_writer: '要選哪一位 AI 來寫', k_assign_reviewers: '審的 AI 不夠,要再選', k_put_aside: '先不做,但還佔著那位 AI', k_take_off_writer: '換了人,但舊的那位還佔著', k_needs_round: '「要先有」繞成一圈,要拿掉一條', k_needs_empty: '別項要先有它,但它底下沒有任務', k_space: '等磁碟空間超過一天,要你再看一次', k_other: '有一件事等你', sum_busy: '{n} 位在做', sum_you: '{n} 件等你' },
+    'en': { st_talk: 'Talk', st_draft: 'Draft', st_split: 'Breakdown', st_team: 'Summary and team', st_dev: 'Development', st_done: 'Done', stations: 'The six stages of this project', rules: 'Flow rules', was: 'finished', now: 'the work is here now', n: '{n} for you', none: 'Nothing is waiting for you.', bad: 'Could not read what is waiting for you. Everything else still works.', empty: 'There is nothing at this stage yet.', go: 'Show me', since: 'since {at}', count: '{n} items', zero: 'none', project: 'This project', k_accept: 'Waiting for you to accept it', k_answer: 'Waiting for you to say if it is right', k_agree: 'A new task waits for your agreement', k_merge: 'Waiting for you to merge it', k_merge_not_here: 'It cannot reach the AI that needs it: choose another writer, or take the need off', k_cannot_merge: 'It cannot be merged into this project; choose another writer', k_of_a_later_aib: 'Update AIB to see what this one is', k_copy_off_old_folder: 'It works in the earlier folder; choose another writer', k_assign_writer: 'Choose an AI to write it', k_assign_reviewers: 'Not enough AIs to review it; choose more', k_put_aside: 'Set to not now, but it still holds its AI', k_take_off_writer: 'Another AI was chosen, but the earlier one still holds it', k_needs_round: 'The “needs first” links go round in a circle; remove one', k_needs_empty: 'Another item needs this first, but it has no task', k_space: 'Waiting over a day for disk space; look again', k_other: 'Something waits for you', sum_busy: '{n} working', sum_you: '{n} for you to do' },
+    'ja': { st_talk: '話し合い', st_draft: '下書き', st_split: '分解', st_team: 'まとめとチーム', st_dev: '開発', st_done: '完了', stations: 'このプロジェクトの 6 つの段階', rules: 'フロー規則', was: '完了済み', now: 'いまここまで進んでいます', n: 'あなた待ち {n}', none: 'あなたを待っているものはありません。', bad: 'いま何があなたを待っているか読み取れません。ほかは通常どおり使えます。', empty: 'この段階にはまだ何もありません。', go: '見る', since: '{at} から', count: '{n} 件', zero: 'なし', project: 'このプロジェクト', k_accept: 'あなたの検収待ち', k_answer: '正しいかどうか、あなたの返事待ち', k_agree: '新しいタスクの同意待ち', k_merge: 'あなたがマージを押すのを待っています', k_merge_not_here: '必要としている AI に届きません。書く AI を替えるか、「先に必要」を外してください', k_cannot_merge: 'このプロジェクトにマージできません。書く AI を替えてください', k_of_a_later_aib: 'AIB を更新しないと内容が分からない項目です', k_copy_off_old_folder: '以前のフォルダーで作業しています。書く AI を替えてください', k_assign_writer: '書く AI を選んでください', k_assign_reviewers: 'レビューする AI が足りません。追加で選んでください', k_put_aside: '後回しですが、AI がまだ抱えています', k_take_off_writer: '担当を替えましたが、前の AI がまだ抱えています', k_needs_round: '「先に必要」が輪になっています。1 つ外してください', k_needs_empty: 'ほかの項目が先に必要としていますが、タスクがありません', k_space: 'ディスクの空きを 1 日以上待っています。もう一度確認してください', k_other: 'あなたを待っていることがあります', sum_busy: '{n} 人が作業中', sum_you: 'あなた待ち {n} 件' },
+    'ko': { st_talk: '논의', st_draft: '초안', st_split: '분해', st_team: '요약과 팀', st_dev: '개발', st_done: '완료', stations: '이 프로젝트의 여섯 단계', rules: '흐름 규칙', was: '끝남', now: '지금 여기까지 진행됨', n: '당신 대기 {n}', none: '당신을 기다리는 일이 없습니다.', bad: '지금 무엇이 당신을 기다리는지 읽지 못했습니다. 나머지는 그대로 쓸 수 있습니다.', empty: '이 단계에는 아직 아무것도 없습니다.', go: '보기', since: '{at}부터', count: '{n}개', zero: '없음', project: '이 프로젝트', k_accept: '당신의 검수 대기', k_answer: '맞는지 당신의 답 대기', k_agree: '새 작업 동의 대기', k_merge: '병합 버튼을 누르기를 기다림', k_merge_not_here: '필요한 AI에게 전달되지 않습니다. 작성할 AI를 바꾸거나 \'먼저 필요\'를 해제하세요', k_cannot_merge: '이 프로젝트에 병합할 수 없습니다. 작성할 AI를 바꾸세요', k_of_a_later_aib: 'AIB를 업데이트해야 알 수 있는 항목입니다', k_copy_off_old_folder: '이전 폴더에서 작업 중입니다. 작성할 AI를 바꾸세요', k_assign_writer: '작성할 AI를 고르세요', k_assign_reviewers: '검토할 AI가 모자랍니다. 더 고르세요', k_put_aside: '나중에 하기로 했지만 아직 AI를 잡고 있습니다', k_take_off_writer: '담당을 바꿨지만 이전 AI가 아직 잡고 있습니다', k_needs_round: '‘먼저 필요’가 고리로 이어졌습니다. 하나를 빼세요', k_needs_empty: '다른 항목이 먼저 필요로 하지만 작업이 없습니다', k_space: '디스크 공간을 하루 넘게 기다렸습니다. 다시 확인하세요', k_other: '당신을 기다리는 일이 있습니다', sum_busy: '{n}명 작업 중', sum_you: '당신을 기다리는 일 {n}건' },
   };
   const lang = (() => { try { const v = localStorage.getItem('aib.ws.lang'); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) { /* 讀不到就看瀏覽器 */ } const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; })();
   const W = W_ALL[lang];
@@ -98,7 +98,8 @@
   // ── 站 ──
   function go(at) { S.at = at; seen(); draw(); }
   // 逐項讀的那兩段(進度、卡在資源上)看得到才讀(L5)
-  function seen() { document.dispatchEvent(new CustomEvent('dfw:seen', { detail: { items: S.at === 'dev' && !!(S.open.prog || S.open.res) } })); }
+  // seats:「每個 AI 走到哪」看不看得到;fresh:等你的剛重讀過,它也該重讀(3.3.7)
+  function seen(fresh) { document.dispatchEvent(new CustomEvent('dfw:seen', { detail: { items: S.at === 'dev' && !!(S.open.prog || S.open.res), seats: S.at === 'dev' && !!S.open.seats, fresh: fresh === true } })); }
   function pick(at) { S.picked = true; go(at); }
   const countAt = (at) => { const n = S.got && S.got.n && typeof S.got.n === 'object' ? Number(S.got.n[at]) : 0; return Number.isInteger(n) && n > 0 ? n : 0; };
   function drawStations() {
@@ -229,6 +230,14 @@
     land();
   }
 
+  // 「每個 AI 走到哪」裡等你的那一列(3.3.7):剛好對到一件、知道去哪裡,就帶到那顆鈕;不只一件或說不準,打開「等你」讓真人挑
+  document.addEventListener('dfw:lead', (ev) => {
+    const d = ev.detail || {}, same = waits().filter((w) => w.kind === d.kind), of = same.filter((w) => w.item === d.item), hit = of.length ? of : same;
+    const g = hit.length === 1 && own(GO, d.kind) ? GO[d.kind] : null;
+    if (g && (hit[0].item || !g.here)) lead(hit[0], g); else lead({ item: '' }, { at: 'dev', fold: 'wait', box: 'dfF_wait' });
+  });
+  window.dfKind = (k) => (own(W, 'k_' + k) ? W['k_' + k] : ''); // 等你的那幾種:dev-flow-seats.js 用同一組字
+
   // ── 收著時標題旁的一句:幾項、第一項是哪一項;站裡什麼都沒有時說一聲 ──
   function sumOf(e) {
     if (!/^(OL|UL)$/.test(e.tagName)) return String(e.textContent || '');
@@ -237,13 +246,19 @@
     const first = e.children[0].querySelector('.dfnm');
     return fill(W.count, { n }) + (first ? ' · ' + first.textContent : '');
   }
+  // 每個 AI 走到哪:不必打開就知道幾位在做、幾件等你(中斷了等你叫回的也算);讀不到就不寫,不寫 0
+  function seatsSum() {
+    if (!S.got) return '';
+    const num = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : 0; }, you = num(S.got.total) + num(S.got.call_back);
+    return fill(W.sum_busy, { n: num(S.got.working) }) + (you ? ' · ' + fill(W.sum_you, { n: you }) : '');
+  }
   function sums() {
     for (const f of folds()) {
       const key = f.dataset.fold, s = f.querySelector('.dffs'), at = Object.keys(FOLD_OF).find((k) => FOLD_OF[k] === key), n = at ? countAt(at) : 0;
       const from = s.dataset.sum ? $(s.dataset.sum) : null;
       const cls = 'dffs' + (n ? ' gold' : '');
       if (s.className !== cls) s.className = cls;
-      put(s, n ? (key === 'wait' ? String(n) : fill(W.n, { n })) : from ? sumOf(from) : '');
+      put(s, key === 'seats' ? seatsSum() : n ? (key === 'wait' ? String(n) : fill(W.n, { n })) : from ? sumOf(from) : '');
     }
     for (const p of pans()) {
       const none = p.querySelector('.dfpane0'), empty = !Array.from(p.children).some((c) => c.tagName === 'SECTION' && !c.hidden);
@@ -267,7 +282,7 @@
       if (S.got) openWaits();
       if (!S.set && !S.picked) S.at = S.now || STATIONS[0]; // 只在打開專案時決定一次,之後不替人換站(L2)
       S.set = S.set || !!S.now;
-      seen();
+      seen(true);
       draw();
     } finally {
       S.busy = false;

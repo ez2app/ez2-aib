@@ -67,3 +67,35 @@ ks '            (None, _) => own.is_some() && own_here.is_none() || held_there,'
 ks '            let left = cut_off || kind_of(&s.kind) == SpanKind::Work;' \
    '            let left = cut_off && false || kind_of(&s.kind) == SpanKind::Work;' \
    a_seat_cut_off_waits_to_be_called_back
+# SEK14 (SEA12) what was waited is said to be worked
+ks '        let work = spans.iter().filter(|s| kind_of(&s.kind) == SpanKind::Work);' \
+   '        let work = spans.iter().filter(|s| kind_of(&s.kind) != SpanKind::Unknown);' \
+   what_was_waited_is_not_worked
+
+# ---- the page (dev-flow-seats.js, its title in dev-flow-shell.js; ws-static.test.cjs seats_*) ----
+kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow-seats.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+kv() { python3 -I scripts/knife.py apps/web/dist/dev-flow-shell.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# SEK15 it is read while folded
+kp '    S.on = d.seats === true;' '    S.on = true;'
+# SEK16 what could not be read keeps the rows read before
+kp '      S.got = rows; S.bad' '      S.got = rows || S.got; S.bad'
+# SEK17 another project's late answer is drawn
+kp '      if (S.id !== id) return; // 讀的時候換了專案' '      if (!S.id) return;'
+# SEK18 one that has reviews to do is said to have nothing to do
+kp '    return n ? [TURN, fill(W.reviews, { n })] : [NONE, W.idle];' '    return [NONE, W.idle];'
+# SEK19 one cut off is not among what waits for the person
+kp "    if (st === 'waiting_callback') return [YOU," "    if (st === 'waiting_callback') return [STOP,"
+# SEK20 all that was waited is put beside the estimate
+kp 'if (Number(r.worked_ms) > 0) out.push(fill(W.before, { d: H.dur(r.worked_ms) }));' 'if (Number(r.task_ms) > 0) out.push(fill(W.before, { d: H.dur(r.task_ms) }));'
+# SEK21 the names are read at every event
+kp 'if (rows && rows.some((r) => !own(S.names, r.seat))) {' 'if (rows) {'
+# SEK22 the title does not count the ones cut off
+kv 'you = num(S.got.total) + num(S.got.call_back);' 'you = num(S.got.total);'
+# SEK23 of two things that wait for the person the first is picked for them
+kv 'const g = hit.length === 1 && own(GO, d.kind)' 'const g = hit.length && own(GO, d.kind)'
+# SEK24 the list is not read again when something moved
+kv '      seen(true);' '      seen();'

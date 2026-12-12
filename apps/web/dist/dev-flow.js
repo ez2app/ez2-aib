@@ -2933,6 +2933,7 @@
   document.addEventListener('dfw:here', (ev) => { const d = ev.detail || {}; showHere(String(d.item || ''), String(d.what || '')); });
   document.addEventListener('dfw:did', () => { if (openId) loadTree(); }); // 別支程式改了樹(拆解那一站的先不做、加回來、調順序):這裡的樹也重讀
   document.addEventListener('dfw:uncard', closeCard); // 外框把人帶到別站
+  document.addEventListener('dfw:open-card', (ev) => { const id = ev.detail && ev.detail.id, it = items().find((i) => i.id === id); if (it) openCard(it); }); // 「每個 AI 走到哪」點一列(3.3.7)
   document.addEventListener('dfw:seen', (ev) => { // 外框:進度、卡在資源上那兩段現在看不看得到(都要逐項讀的那一份)
     const was = PROG.shut;
     PROG.shut = !(ev.detail && ev.detail.items === true);
@@ -2940,6 +2941,7 @@
   });
   window.dfUp = upOf;
   window.dfName = (id) => { const it = items().find((i) => i.id === id); return it ? String(it.name || '') : ''; };
+  window.dfHelp = HELP; // 時間、多久、品牌的字:dev-flow-seats.js 用同一份
   window.dfCell = HELP.cell; // 格子的名字:dev-flow-folder.js 也用這一支
   window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen }; // 正在做的先問的那一列:dev-flow-split.js 也用這一支
 })();

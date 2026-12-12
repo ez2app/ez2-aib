@@ -5,7 +5,7 @@ use crate::dev_flow_board::waiting_answer;
 use crate::dev_flow_desk::Desk;
 use crate::dev_flow_seats::seats_answer;
 use crate::dev_flow_split::ITEM_DEFER;
-use aib_store::flow::NewSpan;
+use aib_store::flow::{Ended, NewSpan};
 
 fn read(h: &Here, desk: Option<&Desk>, p: &str) -> Said {
     seats_answer(true, Ok(h.db.clone()), &h.store, desk, p)
@@ -72,7 +72,14 @@ fn every_ai_of_a_project_is_said_where_it_is() {
     without(
         &a,
         &[
-            "state", "since", "task_ms", "reviews", "waits", "removed", "gone",
+            "state",
+            "since",
+            "task_ms",
+            "worked_ms",
+            "reviews",
+            "waits",
+            "removed",
+            "gone",
         ],
     );
     ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
@@ -113,6 +120,7 @@ fn another_projects_work_is_never_named() {
             "state",
             "since",
             "task_ms",
+            "worked_ms",
             "est_min",
             "item",
             "item_name",
@@ -296,6 +304,36 @@ fn a_claim_held_by_another_projects_review_is_elsewhere() {
     assert_eq!(a["elsewhere"], true, "reason: nothing_said");
     without(&a, &["do", "item", "waits", "why"]);
     assert_eq!(row(&h, &other, A)["waits"], "review");
+}
+
+// SEA12 (aeb5c on 5c8671b1b L2) what was waited is in `task_ms` and not in `worked_ms`, the one the
+// page puts beside the estimate
+#[test]
+fn what_was_waited_is_not_worked() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    working(&h, "s1", &item, A);
+    let ended = |kind: &str, ms: i64| NewSpan {
+        id: format!("s_{kind}"),
+        run: format!("{RUN_PREFIX}{item}"),
+        cell: CODE.to_owned(),
+        who: format!("seat:{A}"),
+        kind: kind.to_owned(),
+        start_at: AT.to_owned(),
+        ended: Some(Ended {
+            end_at: AT.to_owned(),
+            ms,
+            estimated: false,
+            result: None,
+        }),
+    };
+    without(&row(&h, "dfp_1", A), &["task_ms", "worked_ms"]);
+    h.db.open_span(ended("wait", 7_000)).expect("wait");
+    h.db.open_span(ended("work", 5_000)).expect("work");
+    let a = row(&h, "dfp_1", A);
+    assert_eq!(a["task_ms"], 12_000, "precondition: both_ended");
+    assert_eq!(a["worked_ms"], 5_000, "reason: waited_as_worked");
 }
 
 /// Two projects of a hundred tasks, ten seats: how long the read takes (做法 r3: 50 ms, a release

@@ -197,13 +197,15 @@ How far every AI of one project is (3.3.7 做法 r3 甲; `crates/aibd/src/dev_fl
 | `removed` | true: named for nothing here any more, its work still runs or was cut off |
 | `gone` | true: the seat is put away or not there; name another |
 | `state`, `since` | what it is doing on `item`, since when: `working`, `waiting`, `waiting_back`, `waiting_callback` (cut off: the person calls it back), `interrupted`, `wait_resource`, `unknown` (a later AIB's) |
-| `do` | what it is to do on `item`, the one judgement the seats are called by: `claim`, `done`, `report`, `lookback`, or `review` (its own work looked at again) |
-| `item`, `item_name`, `cell`, `task_ms`, `est_min` | the task of `state` or `do`; its cell as the card's `at`; how long its ended spans are in all, and its estimate in minutes |
+| `do` | what it is to do on `item`, the one judgement the seats are called by: `claim`, `done`, `cell_report`, `lookback`, or `review` (its own work looked at again) |
+| `item`, `item_name`, `cell`, `task_ms`, `worked_ms`, `est_min` | the task of `state` or `do`; its cell as the card's `at`; how long its ended spans are in all, how long of that was worked (no wait, no stop: what may be put beside the estimate), and its estimate in minutes |
 | `reviews` | `{"n", "items"}`: the tasks here that wait for its review |
 | `waits`, `why` | with nothing to do and not at work: `needs`, `review`, `space` or `person`, and what the person is to do (a kind of `…/waiting`, or a later AIB's) |
 | `elsewhere` | true: it is at work in another project, or not at work and next called there, or what it waits for there comes before what there is for it here. One that only waits there and is called to something here is here. Nothing else of that project is said, and none of the five rows above this one |
 
-A seat at work here is here, whatever it is called to next. What a seat waits for in another project is not said. Whether a seat may be called, the folders or the project not read: 503 `dev_flow_unavailable`, never a row with nothing in it.
+A seat at work here is here, whatever it is called to next. What a seat waits for in another project is not said. Whether a seat may be called, the folders or the project not read: 503 `dev_flow_unavailable`, never a row with nothing in it. A reviewer has no work span: what it is to do is `reviews`.
+
+The page: a fold of 開發 (`apps/web/dist/dev-flow-seats.js`), closed at first and not read while closed; its title says how many work and how many things wait for the person, both `…/waiting`'s. Names are `GET /api/v1/seats?all=1`'s.
 
 ### `GET /api/v1/dev-flow/projects/{id}/waiting`
 

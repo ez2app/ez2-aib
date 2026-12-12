@@ -9682,7 +9682,7 @@ const shortcutChecks = (async () => {
   };
   // 每一塊在哪一站(做法 r1 的表、r2 M1)
   const doc = parse(html), panOf = (id) => { for (let x = doc.byId[id]; x; x = x.parentNode) if (x.className === 'dfpan') return x.dataset.at; return ''; };
-  const PLACE = { talk: ['dfTalk'], draft: ['dfDraft'], split: ['dfSplit', 'dfTreeRows', 'dfAddForm'], team: ['dfSum', 'dfPlace', 'dfTeam'], dev: ['dfShWaits', 'dfHere', 'dfWaitList', 'dfCuGuards', 'dfCuIn', 'dfProg', 'dfUsageLine', 'dfSmallName', 'dfRes', 'dfCn'], done: ['dfRbPick', 'dfAc'], rules: ['dfRb', 'dfCu'] };
+  const PLACE = { talk: ['dfTalk'], draft: ['dfDraft'], split: ['dfSplit', 'dfTreeRows', 'dfAddForm'], team: ['dfSum', 'dfPlace', 'dfTeam'], dev: ['dfShWaits', 'dfHere', 'dfWaitList', 'dfCuGuards', 'dfCuIn', 'dfProg', 'dfUsageLine', 'dfSmallName', 'dfRes', 'dfCn', 'dfSeats'], done: ['dfRbPick', 'dfAc'], rules: ['dfRb', 'dfCu'] };
   const wrong = Object.entries(PLACE).flatMap(([at, l]) => l.filter((id) => panOf(id) !== at));
   ok(!wrong.length && doc.root.querySelectorAll('.dfpan').map((p) => p.dataset.at).join() === Object.keys(PLACE).join() && ['dfAsk', 'dfTreeMsg', 'dfFourMsg', 'dfCuMsg'].every((id) => panOf(id) === ''), 'reason: shell_block_at_another_station ' + wrong.join());
   ok(['dev', 'done', 'rules'].every((at) => { const s = doc.byId['dfP_' + at].children.filter((x) => x.tagName === 'SECTION'); return s.length > 1 && s.every((x) => x.children.every((c) => c.className === 'dffd')); }) && ['talk', 'draft', 'split', 'team'].every((at) => !doc.byId['dfP_' + at].querySelector('.dffd')), 'reason: shell_fold_where_none_belongs');
@@ -9734,7 +9734,7 @@ const shortcutChecks = (async () => {
   ok(kinds.length > 20 && !lost.length && Object.keys(bx.GO).every((k) => kinds.includes(k)), 'reason: shell_kind_with_no_way ' + lost.join());
   // 跑真的程式
   const tick = async () => { for (let i = 0; i < 8; i++) await new Promise((res) => setImmediate(res)); };
-  const mk = (store) => {
+  const mk = (store, before) => {
     const { root, byId } = parse(html), c = { L: {}, gets: [], timers: [], told: [], store, encodeURIComponent, isNaN };
     c.window = c; c.W = {}; c.addEventListener = (t, f) => { c.W[t] = f; }; c.flow = []; c.AibGraph = { create: (host) => ({ show: (d, on) => c.flow.push([host.attrs.id, on, d.layout.edges.map((e) => JSON.stringify(e.points)).join()].join(' ')) }) };
     c.dfUp = (id) => ({ i1: ['i1', 'n1', 'm1'], i2: ['i2', 'm1'] }[id] || []); c.dfName = (id) => ({ i1: '<b>Kiwi</b>', i2: 'Fig' }[id] || '');
@@ -9747,8 +9747,8 @@ const shortcutChecks = (async () => {
     c.setTimeout = (f) => { c.timers.push(f); return c.timers.length; }; c.clearTimeout = (i) => { if (i) c.timers[i - 1] = null; };
     c.run = async () => { const t = c.timers.filter(Boolean); c.timers = []; for (const f of t) f(); await tick(); };
     c.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0, walked: ['talk', 'draft', 'split', 'team'] };
-    c.fetch = async (u) => { c.gets.push(u); if (c.hold) await c.hold; const b = c.say; return { ok: !!b, json: async () => JSON.parse(JSON.stringify(b)) }; };
-    vm.createContext(c); vm.runInContext(js, c);
+    c.fetch = async (u) => { c.gets.push(u); if (c.hold) await c.hold; const b = c.on ? await c.on(u) : c.say; return { ok: !!b && !b.code, status: b ? b.code || 200 : 500, json: async () => JSON.parse(JSON.stringify(b)) }; };
+    vm.createContext(c); vm.runInContext((before || '') + js, c);
     c.$ = (id) => byId[id]; c.fire = (t, detail) => c.document.dispatchEvent(new c.CustomEvent(t, { detail }));
     c.shown = () => root.querySelectorAll('.dfpan').filter((p) => !p.hidden).map((p) => p.dataset.at).join();
     c.open = (k) => !byId['dfF_' + k].hidden; c.head = (k) => root.querySelectorAll('.dffd').find((f) => f.dataset.fold === k).querySelector('.dffb');
@@ -9908,6 +9908,73 @@ const shortcutChecks = (async () => {
     ok(!d.$('dfStations').textContent.includes('等你 1'), 'reason: shell_draws_a_closed_project');
     d.hold = null; d.document.hidden = true; const k = d.gets.length; d.fire('dfw:open', { id: 'dfp_5' }); await tick();
     ok(d.gets.length === k, 'reason: shell_reads_hidden');
+  })());
+  // 3.3.7 每個 AI 走到哪(dev-flow-seats.js;做法 r3 甲 5–10):收著不讀、標題旁就有幾位在做幾件等你;打開才讀;每個代碼都有字;讀不到寫讀不到
+  const sj = read('apps/web/dist/dev-flow-seats.js');
+  new vm.Script(sj, { filename: 'dev-flow-seats.js' }); n++;
+  ok(html.indexOf('<script src="dev-flow-seats.js" defer></script>') > 0 && html.indexOf('<script src="dev-flow-seats.js" defer></script>') < html.indexOf('<script src="dev-flow-shell.js" defer></script>'), 'reason: seats_not_loaded_before_the_shell');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(sj) && !/setInterval|setTimeout|EventSource|Date\.now|'POST'/.test(sj), 'reason: seats_polls_or_writes');
+  const sx = {}; vm.createContext(sx); vm.runInContext((sj.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', sx);
+  const SL = sx.W_ALL || {}, SW = SL['zh-TW'] || {}, sKeys = Object.keys(SW).sort().join();
+  ok(sKeys.length > 0 && langs.every((l) => Object.keys(SL[l] || {}).sort().join() === sKeys && Object.keys(SW).every((k) => SL[l][k] && holes(SL[l][k]) === holes(SW[k]))), 'reason: seats_words_not_in_four_languages');
+  ok(!langs.flatMap((l) => Object.values(SL[l])).some((v) => /dev[_-]flow|ai-dev-flow|\bseats?\b|席/.test(v)), 'reason: seats_shows_internal_name');
+  const sTerms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.seats.'));
+  ok(sTerms.length === Object.keys(SW).length && sTerms.every((t) => langs.every((l) => SL[l][t.key.slice(17)] === t[l])), 'reason: seats_glossary_differs');
+  const nowRs = read('crates/aibd/src/dev_flow_now.rs'), all = (src, re) => Array.from(src.matchAll(re)).map((m) => m[1]);
+  const whys = all(nowRs, /\bWhy::\w+ => "(\w+)"/g), waitsAre = all(nowRs, /\bWaits::\w+(?:\(_\))? => "(\w+)"/g), states = all(read('crates/aibd/src/dev_flow_resume.rs'), /\bTaskState::\w+ => "(\w+)"/g);
+  const noWord = [...whys.filter((k) => !('k_' + k in W) && !('y_' + k in SW)), ...waitsAre.filter((k) => !['nothing', 'person'].includes(k) && !('w_' + k in SW)), ...states.filter((k) => !['idle', 'unknown'].includes(k) && !('s_' + k in SW)), ...['claim', 'done', 'review', 'cell_report', 'lookback'].filter((k) => !('d_' + k in SW))];
+  ok(whys.length > 10 && waitsAre.length === 5 && states.length === 8 && !noWord.length, 'reason: seats_code_with_no_word ' + noWord.join());
+  ok(main.includes("document.addEventListener('dfw:open-card', (ev) => { const id = ev.detail && ev.detail.id, it = items().find((i) => i.id === id); if (it) openCard(it); });") && main.includes('window.dfHelp = HELP;'), 'reason: seats_row_opens_no_card');
+  ok(/@media \(max-width:1023px\)\{\n {2}\.dfrow\.dfse\{grid-template-columns:minmax\(0,1fr\)\}/.test(css), 'reason: seats_not_cards_when_narrow');
+  lateChecks.push((async () => {
+    const U = '/api/v1/dev-flow/projects/dfp_1/seats', c = mk({ 'aib.devflow.shell': JSON.stringify({ dfp_9: { o: ['seats'], s: [] } }) }, sj), at = '2026-12-13T01:00:00Z';
+    c.dfHelp = { short: () => '1/2 03:04', dur: (ms) => Math.round(ms / 60000) + '分', brand: (r) => (r.brand === 'claude' ? 'Claude' : ''), cell: (x) => '格' + x.kind };
+    let rows = [{ seat: 's_no', roles: ['write'] }, { seat: 's_rev', roles: ['review'], reviews: { n: 3, items: ['i1'] } }, { seat: 's_else', roles: ['write'], elsewhere: true }, { seat: 's_wait', roles: ['write'], waits: 'needs' }, { seat: 's_turn', roles: ['write'], do: 'claim', item: 'i2', item_name: 'Fig' },
+      { seat: 's_stop', roles: ['write'], state: 'interrupted', since: at, item: 'i2', item_name: 'Fig' }, { seat: 's_gone', roles: ['write'], gone: true }, { seat: 's_work', brand: 'claude', roles: ['write'], state: 'working', since: at, do: 'done', item: 'i1', item_name: '<b>Kiwi</b>', cell: { kind: 'code' }, task_ms: 900000, worked_ms: 600000, est_min: 30 },
+      { seat: 's_merge', roles: ['write'], waits: 'person', why: 'merge' }, { seat: 's_back', roles: [], removed: true, state: 'waiting_callback', since: at, item: 'i1', item_name: 'x' }, { seat: 's_later', roles: ['write'], state: 'of_tomorrow', item: 'i1', item_name: 'x' }];
+    c.say = { at: 'dev', working: 1, waiting: [w('merge', 'i1')], n: { dev: 1 }, total: 1, call_back: 1 };
+    let bad = null;
+    const names = () => ({ seats: rows.map((r) => ({ seat_id: r.seat, name: 'N' + r.seat })) });
+    c.on = (u) => (u === U ? bad || { seats: rows } : u === '/api/v1/seats?all=1' ? names() : c.say);
+    const asked = (u) => c.gets.filter((x) => x === u).length, body = () => c.$('dfSeats').childNodes, part = (li, cls) => li.querySelectorAll('.' + cls).map((x) => x.textContent).join();
+    c.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok(asked(U) === 0 && !c.open('seats'), 'reason: seats_read_while_folded');
+    ok(c.head('seats').querySelector('.dffs').textContent === '1 位在做 · 2 件等你', 'reason: seats_title ' + c.head('seats').textContent);
+    c.head('seats').click(); ok(c.$('dfSeatsNote').textContent === SW.reading, 'reason: seats_says_nothing_while_it_reads'); await tick();
+    ok(asked(U) === 1 && asked('/api/v1/seats?all=1') === 1, 'reason: seats_not_read_once ' + c.gets.join());
+    ok(body().map((li) => part(li, 'dfnm').slice(3)).join() === 'merge,back,work,stop,gone,rev,turn,else,wait,later,no', 'reason: seats_order ' + body().map((li) => part(li, 'dfnm')).join());
+    const of = (k) => body().find((li) => part(li, 'dfnm') === 'Ns_' + k), said = (k) => part(of(k), 'dfsem');
+    ok(said('merge') === W.k_merge && said('back') === SW.s_waiting_callback && said('rev') === '有 3 件要審' && said('else') === SW.elsewhere && said('no') === SW.idle && said('later') === SW.unknown && said('gone') === SW.gone && said('turn') === SW.d_claim, 'reason: seats_says_another_thing ' + c.$('dfSeats').textContent);
+    ok(c.$('dfSeatsNote').textContent === '一共 11 位' && part(of('back'), 'dfst') === SW.removed, 'reason: seats_how_many');
+    const work = of('work');
+    ok(part(work, 'dfai') === 'Claude' && part(work, 'dfst') === [SW.d_done, '格code'].join() && part(work, 'dfseo') === '<b>Kiwi</b>' && part(work, 'dfat') === '1/2 03:04 起 · 前面已做 10分 · 估 30分', 'reason: seats_row ' + work.textContent);
+    work.querySelector('.dfseo').click();
+    ok(c.told.some((e) => e.type === 'dfw:open-card' && e.detail.id === 'i1'), 'reason: seats_row_opens_no_card');
+    const call = of('back').querySelector('a'); ok(call && call.attrs.href === './#seat=s_back', 'reason: seats_cannot_call_it_back');
+    // 等你的那一列帶到那顆鈕;不只一件就打開「等你」
+    of('merge').querySelector('.k').click(); ok(c.open('prog') && c.$('dfProgRows').seen === 1, 'reason: seats_not_led_to_the_press');
+    c.say = { at: 'dev', working: 1, waiting: [w('merge', 'i1'), w('merge', 'i2')], n: { dev: 2 }, total: 2 };
+    // 事件來了:外框重讀一次,它跟著一次;認得的人不重讀名字;一樣不重畫
+    const g0 = asked(U); c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_1"}'); await c.run();
+    ok(asked(U) === g0 + 1 && asked('/api/v1/seats?all=1') === 1 && of('work') === work, 'reason: seats_reads_or_draws_again ' + asked(U));
+    if (c.open('wait')) c.head('wait').click();
+    of('merge').querySelector('.k').click(); ok(c.open('wait') && c.$('dfF_wait').seen === 1, 'reason: seats_picks_one_for_the_person');
+    // 讀不到:不留舊的,說得出是哪一種
+    bad = { code: 503 }; c.fire('dfw:did'); await c.run();
+    ok(!body().length && c.$('dfSeatsNote').textContent === SW.e_judge, 'reason: seats_keeps_the_old_rows');
+    bad = { code: 500 }; c.fire('dfw:did'); await c.run(); ok(c.$('dfSeatsNote').textContent === SW.e_read, 'reason: seats_unread_unsaid');
+    bad = null; rows = []; c.fire('dfw:did'); await c.run(); ok(c.$('dfSeatsNote').textContent === SW.none, 'reason: seats_nobody_unsaid');
+    // 收起來、去了別站:事件來了不讀;等你的讀不到:標題不寫 0
+    c.head('seats').click(); const g1 = asked(U); c.fire('dfw:did'); await c.run(); ok(asked(U) === g1, 'reason: seats_read_while_folded');
+    c.head('seats').click(); await tick(); c.$('dfStations').childNodes[0].childNodes[0].click(); const g2 = asked(U); c.fire('dfw:did'); await c.run(); ok(asked(U) === g2, 'reason: seats_read_at_another_station');
+    c.say = null; c.fire('dfw:did'); await c.run(); ok(c.head('seats').querySelector('.dffs').textContent === '', 'reason: seats_title_says_zero');
+    // 讀的時候換了專案:晚回來的不畫
+    c.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0 }; rows = [{ seat: 's_late', roles: ['write'] }]; c.fire('dfw:did'); await c.run();
+    let free; const late = new Promise((res) => { free = () => res({ seats: rows }); }), never = new Promise(() => {}), was = c.on;
+    c.on = (u) => (u === U ? late : u.endsWith('/dfp_9/seats') ? never : was(u));
+    c.$('dfStations').childNodes[4].childNodes[0].click(); await tick(); c.fire('dfw:open', { id: 'dfp_9' }); await tick();
+    ok(c.open('seats') && c.$('dfSeatsNote').textContent === SW.reading, 'reason: seats_open_fold_not_remembered'); free(); await tick();
+    ok(!body().length && c.$('dfSeatsNote').textContent === SW.reading && c.gets.some((u) => u.endsWith('/dfp_9/seats')), 'reason: seats_draws_another_project');
   })());
   ok(main.includes("if (PROG.shut && !list.length) return drawProg();") && main.includes("if (ui.accept === it.id) box.appendChild(accBox(it));") && main.includes("if (ui.team === it.id) box.appendChild(teamBox(it));"), 'reason: shell_here_is_a_second_copy');
 }
