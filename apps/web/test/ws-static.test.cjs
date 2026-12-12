@@ -8801,7 +8801,7 @@ const shortcutChecks = (async () => {
     document: { get activeElement() { return focus; }, dispatchEvent: (e) => { e.detail.box.appendChild(knob('GO split')); } } };
   x.drawTree = () => x.drawActs();
   vm.createContext(x);
-  vm.runInContext((js.match(/\n  const TYPED = .*/) || [''])[0] + (js.match(/\n  const ACTS = .*/) || [''])[0] + (js.match(/\n  const itemOf = .*\n  const upAside = .*\n  const held = .*/) || [''])[0] + ['itemActs', 'linesBox', 'skipSend', 'skipBox', 'drawActs', 'actsRow', 'keepFocus'].map(take).join('') + '\nthis.drawActs = drawActs;', x);
+  vm.runInContext((js.match(/\n  const TYPED = .*/) || [''])[0] + (js.match(/\n  const ACTS = .*/) || [''])[0] + (js.match(/\n  const itemOf = .*\n  const upAside = .*\n  const held = .*/) || [''])[0] + ['itemActs', 'linesBox', 'skipSend', 'skipBox', 'drawActs', 'actsRow', 'keepFocus'].map(take).join('') + '\nthis.drawActs = drawActs; this.TYPED = TYPED;', x);
   const all = () => ids.dfCdActs.querySelectorAll(), by = (t) => all().find((k) => k.textContent === t), box = (t) => all().filter((k) => k.tagName === t), type = (e, v) => { e.value = v; e.on.input(); };
   x.drawActs(); by('skip').click(); by('tests_btn').click();
   ok(box('INPUT').length === 3, 'reason: card_boxes_not_open');
@@ -8836,7 +8836,7 @@ const shortcutChecks = (async () => {
   x.PROG.card = 't'; x.ask(run);
   ok(ids.dfCdActs.textContent.includes('running cell code') && ids.dfCdActs.textContent.includes('Fig:running cell plan') && sent.length === said, 'reason: card_running_not_said ' + ids.dfCdActs.textContent);
   by('cancel').click(); ok(sent.length === said && !x.ui.skip && !x.ui.skipAsk && !by('skip_go'), 'reason: card_cancel_sends');
-  by('skip').click(); type(why(), 'not this month'); by('skip_go').click(); x.ask(run); by('skip_go').click();
+  by('skip').click(); type(why(), 'not this month'); by('skip_go').click(); x.ask(run); x.tree = { tree_rev: 9 }; x.TYPED.skip = ''; by('skip_go').click(); x.tree = { tree_rev: 7 };
   ok(JSON.stringify(sent[sent.length - 1]) === JSON.stringify(Object.assign({}, first, { running_ok: true })), 'reason: card_running_without_the_yes');
   x.ui.skip = ''; x.ui.skipAsk = null; x.kin = [];
   it.aside = { reason: 'later', at: 't1', by_flow: false }; x.drawActs(); by('unskip') && by('unskip').click();

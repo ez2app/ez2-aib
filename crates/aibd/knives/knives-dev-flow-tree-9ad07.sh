@@ -293,13 +293,18 @@ kp "if (PROG.card && PROG.card !== of) return trDraw();" ""
 # SHK36 a word half composed is cut by a redraw (afb95 0e43706a7 N1)
 kp "if (composing()) { IME.due = true; return; }" ""
 # SHK38 a task worked now is stopped without asking (3.3.8)
-kp "if (sure) body.running_ok = true;" "body.running_ok = true;"
+kp "reason: TYPED.skip.trim() }" "reason: TYPED.skip.trim(), running_ok: true }"
 # SHK39 (DSKK7; aeb5c r3 M1) what the flow put aside itself never comes back by its own button
 kp "else if (held(it)) bar." "else if (it.aside && it.aside.by_flow) bar."
 # SHK40 the question comes late, into the card of another (3.3.8)
 kp "if (ui.skip !== it.id || PROG.card !== at) return;" ""
 # SHK41 under an item put aside: 先不做, 組隊 and 驗收 are still there (3.3.8)
 kp "const free = !it.aside && !upAside(it);" "const free = !it.aside;"
+# SHK42 the breakdown's list gives what the flow put aside a button that does nothing (3.3.8)
+python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
+   "if (d.who === S.got.by_flow && held(it.id)) {" "if (d.who === S.got.by_flow && false) {" \
+   --expect-fail the_page_is_checked_without_a_browser \
+   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \

@@ -58,8 +58,8 @@ use aib_approve::category::Category;
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
     layers::Layers, needs_round, BreakdownRow, BreakerRow, DeferAct, DeferAt, DeferRow, FlowDb,
-    FlowRefused, FlowTable, ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow, ReqKey,
-    SpanWrite, SplitItem, SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER,
+    FlowRefused, FlowTable, ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow,
+    ReqKey, SpanWrite, SplitItem, SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER,
     LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED,
     MARK_TOO_BIG,
 };
@@ -1392,6 +1392,21 @@ impl Running {
     }
 }
 
+/// A task worked now as the question names it: its cell by its kind too, and by the name the
+/// person gave it (18992 on 780960807 N1).
+fn running_json(db: &FlowDb, r: &Running) -> Result<Value, Refused> {
+    let mut v = r.json();
+    let at = crate::dev_flow_card::standing(db, &r.item).map_err(read_failed)?;
+    if let Some(at) = at.filter(|at| at.get("cell") == v.get("cell")) {
+        for k in ["kind", "name"] {
+            if let Some(x) = at.get(k) {
+                v[k] = x.clone();
+            }
+        }
+    }
+    Ok(v)
+}
+
 /// 第 N 格 of `cell` (0: not one of the task's cells).
 pub fn cell_n(cell: &str) -> usize {
     CELLS.iter().position(|c| *c == cell).map_or(0, |p| p + 1)
@@ -1551,7 +1566,10 @@ fn put_aside(
         return refused_as(FlowRefused::ItemMissing);
     };
     let (running, runs) = running_under(db, &item)?;
-    let shown: Vec<Value> = running.iter().map(Running::json).collect();
+    let mut shown: Vec<Value> = Vec::with_capacity(running.len());
+    for r in &running {
+        shown.push(running_json(db, r)?);
+    }
     if !running.is_empty() && !b.running_ok {
         return answer(
             StatusCode::CONFLICT,

@@ -37,7 +37,10 @@ fn what_is_put_aside_stops_its_time_and_goes_on_where_it_stopped() {
     let worked = || card(&h, &item)["basics"]["worked_ms"].clone();
     let mut body = act(ITEM_DEFER, "d1");
     body["reason"] = json!("later");
-    assert_eq!(code(&send(&body)).1, "item_running", "reason: not_asked");
+    let asked = send(&body).expect("answer").1;
+    assert_eq!(asked["code"], "item_running", "reason: not_asked");
+    let kind = &asked["running"][0]["kind"];
+    assert_eq!(*kind, CODE, "reason: cell_not_named");
     let open = h.db.open_spans().expect("spans").len();
     assert_eq!(open, 1, "reason: stopped_unasked");
     body["running_ok"] = json!(true);
@@ -51,6 +54,11 @@ fn what_is_put_aside_stops_its_time_and_goes_on_where_it_stopped() {
     hands.pass(20_000);
     ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d3")));
     assert_eq!(worked(), 50_000, "reason: not_from_where_it_stopped");
+}
+
+/// What the read says of an item put aside.
+fn how(why: &str, at: &str, by_flow: bool) -> Value {
+    json!({ "reason": why, "at": at, "by_flow": by_flow })
 }
 
 // DSK3, DSK7 the read and the card say how an item is put aside itself: by the person, by the
@@ -67,18 +75,17 @@ fn the_read_and_the_card_say_how_it_is_put_aside() {
     ok(h.page(&skip(&pear, 1, "after the demo", "k1")));
     skip_the_older_way(&h.db, &plum, "later");
     let all = aib_store::flow::WHY_ALL_TASKS;
-    let how = |why: &str, at: &str, by_flow: bool| {
-        json!({ "reason": why, "at": at, "by_flow": by_flow })
-    };
     let want = [
         (&pear, how("after the demo", AT, false)),
         (&main, how(all, AT, true)),
         (&plum, how("later", "t", false)),
         (&fig, Value::Null),
     ];
-    for (id, how) in &want {
-        assert_eq!(in_tree(&h, id)["aside"], *how, "reason: read {id}");
-        assert_eq!(card(&h, id)["aside"], *how, "reason: card {id}");
+    for (id, said) in &want {
+        let read = in_tree(&h, id);
+        assert_eq!(read["aside"], *said, "reason: read {id}");
+        assert_eq!(read["skip_at"], said["at"], "reason: old_page {id}");
+        assert_eq!(card(&h, id)["aside"], *said, "reason: card {id}");
     }
     put(&h, &msgs, ITEM_UNDEFER, &pear, "u1");
     put(&h, &msgs, ITEM_UNDEFER, &plum, "u2");

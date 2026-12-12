@@ -656,19 +656,18 @@
   const itemOf = (id) => items().find((i) => i.id === id);
   const upAside = (it) => { for (let p = itemOf(it.parent), n = 0; p && n < 6; p = itemOf(p.parent), n++) if (p.aside) return true; return false; };
   const held = (it) => !!it.aside && it.aside.by_flow === true && [...under(it.id)].some((id) => { const a = itemOf(id).aside; return !!a && a.by_flow !== true; });
-  function skipSend(it, sure) {
-    const body = { type: 'dev_flow_item_defer', item: it.id, tree_rev: tree.tree_rev, reason: TYPED.skip.trim() }, at = PROG.card;
-    if (sure) body.running_ok = true;
+  function skipSend(it, asked) { // asked:第一次問的那一份,確定時照它送,不重讀輸入框(18992 780960807 N2)
+    const at = PROG.card, body = asked ? Object.assign({}, asked, { running_ok: true }) : { type: 'dev_flow_item_defer', item: it.id, tree_rev: tree.tree_rev, reason: TYPED.skip.trim() };
     send(body, () => { ui.skip = ''; ui.skipAsk = null; }, (running) => {
       if (ui.skip !== it.id || PROG.card !== at) return; // 等回答時換了或關了卡片:不問,當作取消
-      ui.skipAsk = { item: it.id, running }; drawTree();
+      ui.skipAsk = { item: it.id, running, body }; drawTree();
     });
   }
   function skipBox(it) {
     if (ui.skipAsk && ui.skipAsk.item === it.id) {
       const box = el('div', 'dfask'), b = el('div', 'dfbtns');
-      for (const x of ui.skipAsk.running) { const o = x.item === it.id ? null : itemOf(x.item); box.appendChild(el('p', 'dfempty', (o ? String(o.name || '') + ':' : '') + fill(W.running, { cell: HELP.cell({ cell: x.cell }) }))); }
-      b.appendChild(btn(W.skip_go, () => skipSend(it, true), 'g'));
+      for (const x of ui.skipAsk.running) { const o = x.item === it.id ? null : itemOf(x.item); box.appendChild(el('p', 'dfempty', (o ? String(o.name || '') + ':' : '') + fill(W.running, { cell: HELP.cell(x) }))); }
+      b.appendChild(btn(W.skip_go, () => { if (ui.skipAsk) skipSend(it, ui.skipAsk.body); }, 'g'));
       b.appendChild(btn(W.cancel, () => { ui.skip = ''; ui.skipAsk = null; drawTree(); }));
       box.appendChild(b);
       return box;
@@ -680,7 +679,7 @@
     f.appendChild(btn(W.skip_go, () => {
       const why = inp.value.trim();
       if (!why || [...why].length > 200) return treeSay(W.e_why);
-      skipSend(it, false);
+      skipSend(it);
     }, 'g'));
     f.appendChild(btn(W.cancel, () => { ui.skip = ''; drawTree(); }));
     return f;

@@ -51,7 +51,7 @@ ks '                insert_line(tx, item, l.n, rev, &l.text, false, at)?;' \
    test_lines_keep_their_numbers_and_one_taken_off_leaves_a_gap
 # FH8 先不做真的刪: the project's read has no item that is put aside
 ka '            v["aside"] = a;' \
-   '            let _ = a; return Value::Null;' \
+   '            let _ = a; v = Value::Null;' \
    three_levels_reordered_and_put_aside_are_there_after_a_reopen
 # FH9 an item put aside already is put aside again (another row, its time and reason the new ones)
 kd '                return refused(tx, &key, keep, FlowRefused::AlreadyDeferred);' \

@@ -1316,6 +1316,9 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
     let view = |i: &ItemRow| {
         let mut v = item_view(i, &snap, &layers);
         if let Some(a) = crate::dev_flow_split::aside_of(i, &t.defers) {
+            // what a page opened before 3.3.8 looks at
+            v["skip_at"] = a["at"].clone();
+            v["skip_why"] = a["reason"].clone();
             v["aside"] = a;
         }
         v
@@ -4503,8 +4506,8 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dev_flow_split::{skip_the_older_way, ITEM_SKIP};
     use crate::dev_flow_resume::{first_action, plan_at_start, plan_called_back, Act, Marks};
+    use crate::dev_flow_split::{skip_the_older_way, ITEM_SKIP};
     use crate::dev_flow_steps::stand::{Notes, Repo, HEAD_1, HEAD_2};
     use crate::dev_flow_time::{Keeper, Wall};
     use crate::owner_ok::{Owner, WindowGate};
