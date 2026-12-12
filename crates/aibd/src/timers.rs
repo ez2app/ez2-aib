@@ -622,6 +622,14 @@ pub static AGENTS_LOOK: Timer = Timer::resident(
     "macOS, only the aibd launchd started as app.ez2.aibd: look whether the 1.x owner-approval agent page.ez2.aib-consent and the Ez2 agents on the list in launch_agents.rs are loaded; not running is one page card and nothing is written; only with AIBD_CONSENT_AGENT_RELOAD=1 (Andy's decision) does the approval agent's program become aibd while nothing is being approved and is it loaded again at any time, and are the others loaded again, only within 10 minutes of the first aibd start of a boot (macOS login skipped the /bin/bash ones); disabled agents are left; what was loaded again is one card kept on disk (6770f 12-04)",
 );
 
+/// FLOW 3.3.4: a seat's program ended in the middle of a turn.
+pub static DEV_FLOW_TURN_LEFT: Timer = Timer::operation(
+    "dev_flow.turn_left",
+    crate::dev_flow_usage::LEFT,
+    crate::dev_flow_usage::LEFT,
+    "only when a seat's program ended in the middle of a turn: one wait for its last line, then the turn is kept as stopped (FLOW 3.3.4, afb95 12-12)",
+);
+
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
@@ -637,6 +645,7 @@ pub static ALL: &[&Timer] = &[
     &DEV_FLOW_SUMMARY_WAIT,
     &DEV_FLOW_CLEAN_DUE,
     &DEV_FLOW_COUNCIL_WAIT,
+    &DEV_FLOW_TURN_LEFT,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

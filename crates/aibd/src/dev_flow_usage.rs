@@ -32,10 +32,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 /// More written than this is no turn of any model: the number is not taken (the most measured
-/// in 1,478 turns: 414,139).
+/// in 1,478 turns: 414,139). What was read new, and read again, have a bound each too.
 const OUTPUT_MAX: i64 = 10_000_000;
+const FRESH_MAX: i64 = 100_000_000;
+const REREAD_MAX: i64 = 10_000_000_000;
 /// How long after its program is gone a turn still waits for its last line.
-const LEFT: Duration = Duration::from_secs(5);
+pub(crate) const LEFT: Duration = Duration::from_secs(5);
 /// How many turns the card lists; what is before them is added up.
 const LISTED: usize = 300;
 const EVENT_PREFIX: &str = "dev-flow:round-ended:";
@@ -44,7 +46,6 @@ const EVENT_PREFIX: &str = "dev-flow:round-ended:";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Told {
     why: &'static str,
-    conversation: Option<String>,
     tokens: Option<Tokens>,
     helpers: bool,
 }
@@ -77,6 +78,17 @@ fn since_last(v: &Value) -> Option<Tokens> {
     Some(all)
 }
 
+/// Whether a turn can have taken as much (kept for good, one wrong number would flatten the
+/// card's curve for ever).
+fn believed(seat: &str, t: &Tokens) -> bool {
+    let ok = t.output <= OUTPUT_MAX && t.fresh <= FRESH_MAX && t.reread <= REREAD_MAX;
+    if !ok {
+        let what = format!("{} {} {}", t.output, t.fresh, t.reread);
+        tracing::warn!(seat, what, "dev-flow: a turn's count not taken");
+    }
+    ok
+}
+
 pub(crate) fn told(seat: &str, line: &[u8], cut: bool) -> Told {
     let v: Value = if cut {
         Value::Null
@@ -97,16 +109,11 @@ pub(crate) fn told(seat: &str, line: &[u8], cut: bool) -> Told {
         let own = usage.unwrap_or_default();
         t.output >= own.output && t.fresh >= own.fresh && t.reread >= own.reread
     };
-    let mut since = since_last(&v).filter(no_less);
-    if let Some(t) = since.filter(|t| t.output > OUTPUT_MAX) {
-        let (output, fresh, reread) = (t.output, t.fresh, t.reread);
-        tracing::warn!(seat, output, fresh, reread, "dev-flow: a turn's count not taken");
-        since = None;
-    }
+    let since = since_last(&v).filter(no_less);
+    let since = since.filter(|t| believed(seat, t));
     Told {
         why: if failed { ROUND_ERROR } else { ROUND_DONE },
-        conversation: v["session_id"].as_str().map(str::to_owned),
-        tokens: since.or(usage),
+        tokens: since.or(usage.filter(|t| believed(seat, t))),
         helpers: since.is_some(),
     }
 }
@@ -186,7 +193,6 @@ impl Heard {
         if let At::In(start_at) = was {
             let cut_off = Told {
                 why: ROUND_STOPPED,
-                conversation: None,
                 tokens: None,
                 helpers: false,
             };
@@ -255,7 +261,6 @@ pub(crate) fn keep(db: &FlowDb, e: &Ended) {
         id: id.clone(),
         seat: e.seat.clone(),
         brand: brand.as_str().unwrap_or_default().to_owned(),
-        conversation: e.told.conversation.clone(),
         start_at: e.start_at.clone(),
         end_at: e.end_at.clone(),
         why: e.told.why.to_owned(),
@@ -295,6 +300,8 @@ pub fn listen(store: Arc<Store>, session: &str, seat: &str) -> Arc<Heard> {
         to: writer(),
     });
     let mut all = sessions().lock().unwrap_or_else(PoisonError::into_inner);
+    // one whose end was never made sure of is not taken out by `session_gone`
+    all.retain(|_, w| w.strong_count() > 0);
     all.insert(session.to_owned(), Arc::downgrade(&h));
     h
 }
@@ -313,7 +320,8 @@ pub fn session_gone(session: &str, at: &str) {
     let spawned = std::thread::Builder::new()
         .name("dev-flow-usage-end".into())
         .spawn(move || {
-            std::thread::sleep(LEFT);
+            let wait = crate::timers::DEV_FLOW_TURN_LEFT.begin(None);
+            while wait.tick() {}
             h.gone(at);
         });
     if let Err(e) = spawned {
@@ -606,7 +614,7 @@ mod tests {
         let t = told("seat_a", &result(Some(since), 160, Some(10)), false);
         assert_eq!(output(&t), Some(60), "reason: not_the_turns_own");
         assert!(t.helpers);
-        assert_eq!((t.why, t.conversation.as_deref()), (ROUND_DONE, Some("c1")));
+        assert_eq!(t.why, ROUND_DONE);
         let two = json!({ "m": model(60), "n": model(5) });
         let t = told("seat_a", &result(Some(two), 160, Some(10)), false);
         assert_eq!(output(&t), Some(65), "reason: a_model_left_out");
@@ -625,6 +633,27 @@ mod tests {
             let t = told("seat_a", &result(since.clone(), 160, Some(10)), false);
             assert_eq!(output(&t), Some(10), "reason: taken {since:?}");
             assert!(!t.helpers, "reason: helpers_said_to_be_in {since:?}");
+        }
+    }
+
+    // DUS-2b (afb95 L3) the line's own count is held to the same bounds, each of the three
+    #[test]
+    fn a_count_over_its_bound_is_no_number() {
+        for (output, fresh, reread) in [
+            (OUTPUT_MAX + 1, 1, 1),
+            (1, FRESH_MAX + 1, 1),
+            (1, 1, REREAD_MAX + 1),
+        ] {
+            let own = json!({ "output_tokens": output, "input_tokens": fresh,
+                "cache_read_input_tokens": reread });
+            let of = json!({ "outputTokens": output, "inputTokens": fresh,
+                "cacheReadInputTokens": reread });
+            let mut v = json!({ "type": "result", "is_error": false, "usage": own });
+            let t = told("seat_a", v.to_string().as_bytes(), false);
+            assert_eq!(t.tokens, None, "reason: own {output} {fresh} {reread}");
+            v["model_usage_since_last_result"] = json!({ "m": of });
+            let t = told("seat_a", v.to_string().as_bytes(), false);
+            assert_eq!(t.tokens, None, "reason: taken {output} {fresh} {reread}");
         }
     }
 

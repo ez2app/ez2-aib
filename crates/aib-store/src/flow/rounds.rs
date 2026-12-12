@@ -55,7 +55,6 @@ pub struct RoundRow {
     pub id: String,
     pub seat: String,
     pub brand: String,
-    pub conversation: Option<String>,
     pub start_at: String,
     pub end_at: String,
     pub why: String,
@@ -117,12 +116,7 @@ fn worked_from(role: Role) -> impl Fn(&Row<'_>) -> rusqlite::Result<Worked> {
 /// What the seat worked between the two times: what it wrote (a span still open runs on; one
 /// closed at the very start was before it), the earliest first, then what it filed a review of;
 /// neither: what it was called to review when the round began.
-fn worked_in(
-    c: &Connection,
-    seat: &str,
-    start: &str,
-    end: &str,
-) -> rusqlite::Result<Vec<Worked>> {
+fn worked_in(c: &Connection, seat: &str, start: &str, end: &str) -> rusqlite::Result<Vec<Worked>> {
     let mut st = c.prepare(
         "SELECT i.id, s.cell FROM spans s
            JOIN items i ON i.id = substr(s.run, length(?4) + 1)
@@ -198,14 +192,13 @@ impl FlowDb {
             }
             let t = r.tokens;
             tx.execute(
-                "INSERT INTO rounds (id, seat, brand, conversation, start_at, end_at, why,
+                "INSERT INTO rounds (id, seat, brand, start_at, end_at, why,
                                      output, fresh, reread, helpers)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     r.id,
                     r.seat,
                     r.brand,
-                    r.conversation,
                     r.start_at,
                     r.end_at,
                     r.why,
@@ -246,7 +239,7 @@ impl FlowDb {
     pub fn rounds_on(&self, items: &[&str]) -> Result<Vec<RoundOn>> {
         let c = self.read()?;
         let mut st = c.prepare(
-            "SELECT r.rowid, r.id, r.seat, r.brand, r.conversation, r.start_at, r.end_at, r.why,
+            "SELECT r.rowid, r.id, r.seat, r.brand, r.start_at, r.end_at, r.why,
                     r.output, r.fresh, r.reread, r.helpers,
                     s.cell, s.role, s.output, s.fresh, s.reread, s.split
                FROM round_shares s JOIN rounds r ON r.id = s.round
@@ -259,20 +252,19 @@ impl FlowDb {
                     id: r.get(1)?,
                     seat: r.get(2)?,
                     brand: r.get(3)?,
-                    conversation: r.get(4)?,
-                    start_at: r.get(5)?,
-                    end_at: r.get(6)?,
-                    why: r.get(7)?,
-                    tokens: tokens_from(r, 8)?,
-                    helpers: r.get(11)?,
+                    start_at: r.get(4)?,
+                    end_at: r.get(5)?,
+                    why: r.get(6)?,
+                    tokens: tokens_from(r, 7)?,
+                    helpers: r.get(10)?,
                 };
-                let role: String = r.get(13)?;
+                let role: String = r.get(12)?;
                 let on = RoundOn {
                     round,
                     role: Role::parse(&role).unwrap_or(Role::Write),
-                    cells: vec![r.get(12)?],
-                    tokens: tokens_from(r, 14)?,
-                    split: r.get(17)?,
+                    cells: vec![r.get(11)?],
+                    tokens: tokens_from(r, 13)?,
+                    split: r.get(16)?,
                 };
                 Ok(((r.get::<_, i64>(0)?, role), on))
             })?;
@@ -379,7 +371,12 @@ mod tests {
             outputs(&parts),
             [("i1", "code", 34), ("i2", "code", 33), ("i3", "code", 33)]
         );
-        let twice = [("i1", "code"), ("i2", "code"), ("i1", "look"), ("i1", "code")];
+        let twice = [
+            ("i1", "code"),
+            ("i2", "code"),
+            ("i1", "look"),
+            ("i1", "code"),
+        ];
         let parts = shares_of(worked(&twice), of(101));
         assert_eq!(
             outputs(&parts),

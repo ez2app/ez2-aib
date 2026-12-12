@@ -36,11 +36,15 @@ ku '        t.output >= own.output &&' \
    '        (t.output >= own.output || own.output > 0) &&' \
    a_count_that_cannot_be_is_not_taken
 # FUS4 a count no turn can have is taken
-ku 'since.filter(|t| t.output > OUTPUT_MAX)' \
-   'since.filter(|t| t.output > i64::MAX - OUTPUT_MAX)' \
+ku 'let since = since.filter(|t| believed(seat, t));' \
+   'let since = since.filter(|t| believed(seat, t) || t.output > 0);' \
    a_count_that_cannot_be_is_not_taken
+# FUS41 (afb95 L3) the line's own count is not held to it
+ku 'usage.filter(|t| believed(seat, t))' 'usage' a_count_over_its_bound_is_no_number
+# FUS42 only what was written has a bound
+ku ' && t.fresh <= FRESH_MAX && t.reread <= REREAD_MAX;' ';' a_count_over_its_bound_is_no_number
 # FUS5 no count is 0
-ku '        tokens: since.or(usage),' \
+ku '        tokens: since.or(usage.filter(|t| believed(seat, t))),' \
    '        tokens: since.or(usage).or(Some(Tokens::default())),' \
    a_turn_with_no_count_has_none
 # FUS6 the last line twice is two turns
