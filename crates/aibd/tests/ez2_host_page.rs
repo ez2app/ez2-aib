@@ -140,7 +140,11 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
         let id = |h: &Value| h["id"].as_str().unwrap().to_owned();
         hosts.iter().map(id).collect()
     };
-    assert_eq!(ids(&r), ["z_ffeeddccbbaa9988"], "reason: kept_before_answer");
+    assert_eq!(
+        ids(&r),
+        ["z_ffeeddccbbaa9988"],
+        "reason: kept_before_answer"
+    );
     let r = act(
         &d,
         &cred,
