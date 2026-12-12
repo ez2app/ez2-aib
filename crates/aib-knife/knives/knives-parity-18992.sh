@@ -137,3 +137,13 @@ kp crates/aib-knife/src/runner.rs '            timed_out: r.timed_out || said(PA
 kp crates/aib-knife/src/read_sh.rs '        || t.split('"'"'#'"'"').next().is_some_and(|c| c.trim_end() == UMASK)' \
   '        || t.split('"'"'#'"'"').next().is_some_and(|c| c.trim_end() == UMASK || c.starts_with("umask "))' \
   another_umask_and_an_export_are_flagged
+# KP52-KP54 --verify-parse on Windows: Git's bash, never WSL's two (aeb5c 12-13 knife-count r2 M1)
+kp crates/aib-knife/src/parity.rs '    for d in dirs.iter().filter(|d| d.is_absolute() && !wsl(d)) {' \
+  '    for d in dirs.iter().filter(|d| d.is_absolute() && (!wsl(d) || true)) {' \
+  the_bash_is_gits_and_not_wsls
+kp crates/aib-knife/src/parity.rs '        d == system || d.starts_with(&format!("{system}/")) || d.ends_with("/windowsapps")' \
+  '        d == system || d.starts_with(&format!("{system}/")) || d.ends_with("/windowsapps/")' \
+  the_bash_is_gits_and_not_wsls
+kp crates/aib-knife/src/parity.rs '            let beside = d.ancestors().skip(1).take(2);' \
+  '            let beside = d.ancestors().skip(1).take(1);' \
+  the_bash_is_gits_and_not_wsls
