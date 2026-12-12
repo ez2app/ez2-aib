@@ -3782,13 +3782,14 @@ mod tests {
         let v = ok(h.seat(A, &read(&p)));
         assert_eq!(v["breakdown_version"], 1);
         let items = v["items"].as_array().expect("items");
-        assert_eq!(items.len(), before.items.len(), "reason: items_left_out");
+        let had = before.as_ref().expect("a breakdown").items.len();
+        assert_eq!(items.len(), had, "reason: items_left_out");
         let one = items.iter().find(|i| i["id"] == json!(t1)).expect("t1");
         assert_eq!(one["level"], "task");
         assert_eq!(one["deferred"], true, "reason: not_said_deferred");
         assert!(v.get("breaker").is_none() && v.get("defers").is_none());
         let refused = |s: Said| {
-            let r = s.err().expect("reason: read");
+            let r = s.expect_err("reason: read");
             (r.status, r.code, r.message)
         };
         let want = refused(h.seat(B, &read(&p)));

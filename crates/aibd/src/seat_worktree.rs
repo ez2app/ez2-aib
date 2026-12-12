@@ -2339,6 +2339,8 @@ mod tests {
         std::thread::scope(|s| {
             let of = || open_clone(r.path(), &tree, "seat/wt7-1212", "seat_aaaa1111", &hooks);
             let made = s.spawn(of);
+            // that it does not go on is no event to wait for: it is given time to
+            #[allow(clippy::disallowed_methods)]
             std::thread::sleep(std::time::Duration::from_secs(3));
             let early = made.is_finished();
             drop(held);
@@ -3431,6 +3433,8 @@ mod tests {
                 };
                 back(&tree, &hooks, (t, &h), &says, &|| {}).unwrap()
             });
+            // that it does not go on is no event to wait for: it is given time to
+            #[allow(clippy::disallowed_methods)]
             std::thread::sleep(std::time::Duration::from_millis(1500));
             let early = asked.load(std::sync::atomic::Ordering::SeqCst) || merging.is_finished();
             // the other one moved the author's HEAD meanwhile

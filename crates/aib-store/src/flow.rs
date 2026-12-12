@@ -13549,6 +13549,7 @@ mod tests {
                 review: of,
                 about: Some(about.into()),
                 wait: None,
+                folder: None,
             };
             let who = Filer::Seat("seat_b".into());
             db.file_ticket_with(t, who, extra, key(id, id), keep, |r| r.id.clone())
@@ -13615,6 +13616,7 @@ mod tests {
             review: ReviewOf::Done,
             about: None,
             wait: None,
+            folder: None,
         };
         let w = db
             .file_ticket_with(t("c1"), Filer::Person, extra, key("c1", "c1"), keep, |r| {
@@ -13648,6 +13650,7 @@ mod tests {
             review: ReviewOf::Done,
             about: None,
             wait: None,
+            folder: None,
         };
         let w = db
             .file_ticket_with(t("c2"), Filer::Person, stale, key("c2", "c2"), keep, |r| {
@@ -17045,7 +17048,7 @@ mod tests {
             .expect("back to 22");
         drop(c);
         let db = open_at(&p);
-        assert_eq!(ids(&db.calls_on("seat_a").expect("on")), ["c1"]);
+        assert_eq!(call_ids(&db.calls_on("seat_a").expect("on")), ["c1"]);
         let c = raw(&p);
         const { assert!(V_CALLS < V_NOTES && V_NOTES <= FLOW_SCHEMA) };
         assert_eq!(table_cols(&c, "notes"), NOTE_COLS);

@@ -30,7 +30,7 @@ use aib_store::flow::marks::MarkOf;
 use aib_store::flow::{FlowDb, Role};
 use axum::body::{to_bytes, Body};
 use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
@@ -711,6 +711,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::response::IntoResponse;
     use std::task::Poll;
 
     fn key(act: &str, about: Option<&str>) -> CallKey {

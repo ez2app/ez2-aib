@@ -95,6 +95,7 @@ use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 /// The cells 3.1's tickets move between (builtin 一般開發).
@@ -1038,13 +1039,6 @@ impl Steps {
             rb::kind_in(&last.from_cell, &both),
             rb::kind_in(&last.to_cell, &both),
         )))
-    }
-
-    /// Whether the task's last step sent it back, read from all its steps ([`rb::mark_back`]).
-    fn came_back(&self, item: &str) -> aib_store::Result<bool> {
-        let snap = self.db.snapshot()?;
-        let w = where_in(&self.db, &snap, item)?;
-        Ok(w.mine(&snap, item).last().is_some_and(|w| w.back))
     }
 
     /// The wait for space before a move (3.4.0): `false` when the task is held (the move is

@@ -12804,7 +12804,7 @@ mod tests {
         assert_eq!(w["done"]["data"], true);
         assert_eq!(ok(h.seat(B, &read_of(&item)))["you"], "reviewer");
         let refused = |s: Said| {
-            let r = s.err().expect("reason: read");
+            let r = s.expect_err("reason: read");
             (r.status, r.code, r.message)
         };
         let want = refused(h.seat(D, &read_of(&item)));

@@ -182,7 +182,7 @@ pub(crate) fn of_project(
     let state = |id: &str| rows.iter().find(|r| r.item.id == id).map(|r| r.state);
     let waits = db.waits_of(&p.id).map_err(unread(WAITS))?;
     for w in waits.into_iter().filter(|w| w.open()).map(|w| w.wait) {
-        let of = w.item.as_deref().map(&state);
+        let of = w.item.as_deref().map(state);
         if of.is_some_and(|s| s.is_none_or(|s| s == STATE_CANCELLED)) {
             continue;
         }

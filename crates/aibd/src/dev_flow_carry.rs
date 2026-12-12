@@ -568,10 +568,10 @@ mod tests {
         }
 
         fn carry(&self, ask: Ask<'_>, between: &dyn Fn()) -> Result<How, No> {
-            self.from_to("old", "new", ask, between)
+            self.between("old", "new", ask, between)
         }
 
-        fn from_to(
+        fn between(
             &self,
             old: &str,
             new: &str,
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(refs, "refs/heads/main", "reason: a_ref_left");
         assert_eq!(h.carry(FREE, &|| {}), Ok(How::There));
         let head = h.put("new", &[("c.rs", "c\n")]);
-        let back = h.from_to("new", "old", FREE, &|| {});
+        let back = h.between("new", "old", FREE, &|| {});
         assert_eq!(back, Ok(How::Ahead), "reason: not_ahead");
         assert_eq!(h.head("old"), head);
     }
@@ -745,20 +745,20 @@ mod tests {
         h.put("new", &[("c.rs", "c\n")]);
         h.write("old", ".git/info/exclude", "c.rs\n");
         h.write("old", "c.rs", "mine\n");
-        let no = h.from_to("new", "old", FREE, &|| {});
+        let no = h.between("new", "old", FREE, &|| {});
         assert_eq!(no, Err(No::InWay(vec!["c.rs".to_owned()])));
         std::fs::remove_file(h.at("old").join("c.rs")).expect("away");
         // one where the folder of a file goes (afb95, 18992, aeb5c M1)
         h.put("new", &[("lib/x.rs", "x\n")]);
         h.write("old", ".git/info/exclude", "lib\n");
         h.write("old", "lib", "mine\n");
-        let no = h.from_to("new", "old", FREE, &|| {});
+        let no = h.between("new", "old", FREE, &|| {});
         assert_eq!(no, Err(No::InWay(vec!["lib".to_owned()])));
         let mine = std::fs::read_to_string(h.at("old").join("lib"));
         assert_eq!(mine.expect("read"), "mine\n", "reason: lost");
         std::fs::remove_file(h.at("old").join("lib")).expect("away");
         h.write("old", "a.rs", "changed\n");
-        let no = h.from_to("new", "old", FREE, &|| {});
+        let no = h.between("new", "old", FREE, &|| {});
         assert_eq!(no, Err(No::Dirty(vec!["a.rs".to_owned()])));
     }
 
@@ -842,7 +842,7 @@ mod tests {
                 .into_iter()
                 .map(|(a, b)| {
                     let h = &h;
-                    s.spawn(move || (0..8).all(|_| h.from_to(a, b, &|| Ok(None), &|| {}).is_ok()))
+                    s.spawn(move || (0..8).all(|_| h.between(a, b, &|| Ok(None), &|| {}).is_ok()))
                 })
                 .collect();
             for r in runs {

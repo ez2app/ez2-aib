@@ -1107,14 +1107,15 @@ mod tests {
         };
         let p = ("p".to_owned(), None::<String>);
         let g1 = ("g1".to_owned(), Some(W.to_owned()));
-        assert_eq!(list("1", "p", &[], &[]), [p.clone()], "reason: not_listed");
+        let (only_p, only_g1) = (std::slice::from_ref(&p), std::slice::from_ref(&g1));
+        assert_eq!(list("1", "p", &[], &[]), only_p, "reason: not_listed");
         let two = list("2", "g1", &[], &[]);
         assert_eq!(two, [g1.clone(), p.clone()], "reason: not_both");
         let lit = [("1", "d1"), ("2", "d2")];
         let had = [("1", "p")];
-        assert_eq!(list("2", "g1", &lit, &had), [g1.clone()], "reason: twice");
+        assert_eq!(list("2", "g1", &lit, &had), only_g1, "reason: twice");
         // 1 handed in again: its new reviewers are shown p too (afb95 on 44092c195 L2)
-        assert_eq!(list("1", "p", &lit, &had), [p.clone()], "reason: own_lost");
+        assert_eq!(list("1", "p", &lit, &had), only_p, "reason: own_lost");
         // 2 was another seat's first: its claim was before all of it
         assert_eq!(list("2", "base", &[], &[]), [g1], "reason: not_shown");
         let all = [("1", "p"), ("2", "g1")];

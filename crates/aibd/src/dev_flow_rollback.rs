@@ -2073,6 +2073,8 @@ mod tests {
             let (base, hooks, index) = (r.base.clone(), r.hooks.clone(), r.index_dir());
             let l = &l;
             let back = s.spawn(move || run_locked(&base, &hooks, &index, ITEM, 1, l, &|| {}));
+            // that it does not go on is no event to wait for: it is given time to
+            #[allow(clippy::disallowed_methods)]
             std::thread::sleep(std::time::Duration::from_millis(1500));
             let early = back.is_finished();
             r.put("late.txt", b"late\n");

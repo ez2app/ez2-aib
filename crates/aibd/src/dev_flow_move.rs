@@ -36,7 +36,7 @@ use aib_store::flow::{sha256_hex, FlowDb, TicketKind, MARK_MERGED};
 use aib_store::{SeatMeta, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;

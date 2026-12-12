@@ -647,7 +647,7 @@ impl Walk {
                     on.iter()
                         .any(|k| k.act == DO_REVIEW && waited.contains(&k.item.as_str()))
                 };
-                let one = SEATS.iter().any(|s| called(&s));
+                let one = SEATS.iter().any(|s| called(s));
                 one.then_some(())
                     .ok_or(format!("{w} waits for a review nobody is called to"))
             }
