@@ -1144,7 +1144,8 @@ mod tests {
     /// the token is taken, and only once.
     #[test]
     fn a_pending_ticket_leaves_the_token_kept() {
-        keep(kept_one("wait1", 200), 100);
+        // the store is one for the whole process: the test beside this one drops what ends by 200
+        keep(kept_one("wait1", 1000), 100);
         assert_eq!(
             take_unless_pending(true, "z_t1", "abcd2345", "wait1", 150).err(),
             Some(NotTaken::Pending),
