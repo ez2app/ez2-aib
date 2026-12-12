@@ -3,18 +3,29 @@
 //!
 //! `GET /api/v1/dev-flow/items/{id}/timeline?kind=&before=`: the page's and the start-up token's
 //! (a seat's token is refused by the guard, as the tree's). **Nothing is kept for it**: each
-//! line is worked out from the tickets, the send-backs and the councils at that moment.
+//! line is worked out from the draft, the notes, the tickets, the send-backs and the councils at
+//! that moment.
 //!
 //! - A line says what happened, to which item, who did it, when, and the id of the row it is
 //!   of; what a ticket says is read with the ticket. The person's own words of a 不對 are there
 //!   in full: the page shows them as plain text.
 //! - Each thing is of one kind, so the counts of the kinds add up to the whole.
+//! - What the person said in the talk is here for an item the breakdown names it for, itself, and
+//!   once however many name it; an item that names none has it on its card, from the item above.
+//! - A council's end is a line too: with no conclusion it would look as if still asked.
+//! - Two lines of the same millisecond stand by their ids: none is left out or shown twice, but
+//!   which was first is not known.
+//! - An item that is not in its project's tree now is 404, as its card.
 //! - [`PAGE`] lines a page. `next` is the last one's time and id: asked again with it as
 //!   `before`, the lines go on after it, whatever was written meanwhile.
 
 use crate::dev_flow::{gate, not_finished, opened, plugin_on, read_failed, Opened, Refused};
-use crate::dev_flow_api::{bad, item_of, Said};
-use aib_store::flow::{FlowDb, ItemRow, TicketKind, TicketRow};
+use crate::dev_flow_api::{bad, item_of, no_item, Said};
+use crate::dev_flow_card::{draft_now, points_of};
+use aib_store::flow::{
+    CouncilRows, FlowDb, ItemRow, SplitView, TicketKind, TicketRow, CN_SUMMARIZER_FAILED,
+    CN_TOO_FEW, CN_YOU_BACK, CN_YOU_OK,
+};
 use axum::extract::{Path as UrlPath, Query};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -23,14 +34,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How many lines a page has.
 pub const PAGE: usize = 50;
-/// What the person said of it (不對, with what the person saw).
+/// What the person said of it: in the talk, in a note (記一筆), in a 不對 with what they saw.
 pub const WORDS: &str = "words";
-/// What the person agreed to (對).
+/// What the person agreed to: the draft, a 對.
 pub const AGREE: &str = "agree";
 /// A claim or a done.
 pub const TICKET: &str = "ticket";
 pub const REVIEW: &str = "review";
-/// 遇事不決, begun and concluded.
+/// 遇事不決, begun, concluded and ended.
 pub const COUNCIL: &str = "council";
 /// Every kind, in the order the page shows them.
 pub const KINDS: [&str; 5] = [WORDS, AGREE, TICKET, REVIEW, COUNCIL];
@@ -115,45 +126,120 @@ fn of_ticket(db: &FlowDb, t: TicketRow) -> aib_store::Result<Option<Line>> {
     }))
 }
 
+/// The person's own words the breakdown names for the items `ids`, each once, and the draft
+/// they agreed to when any of `ids` names a row of it.
+fn of_draft(
+    db: &FlowDb,
+    view: &SplitView,
+    ids: &BTreeSet<String>,
+) -> aib_store::Result<Vec<Line>> {
+    let Some((draft, rows)) = draft_now(db, view)? else {
+        return Ok(Vec::new());
+    };
+    let kept = crate::dev_flow_split::kept_of(view.breakdown.as_ref());
+    let mut names: Vec<(String, &ItemRow)> = Vec::new();
+    for i in view.items.iter().filter(|i| ids.contains(&i.id)) {
+        for p in points_of(&kept, &i.id) {
+            if !names.iter().any(|(had, _)| *had == p) {
+                names.push((p, i));
+            }
+        }
+    }
+    let Some((_, first)) = names.first() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    if let Some(l) = &draft.lock {
+        out.push(Line {
+            at: l.at.clone(),
+            id: draft.id.clone(),
+            kind: AGREE,
+            what: "draft_ok",
+            item: first.id.clone(),
+            by: l.who.clone(),
+            more: vec![("version", json!(draft.version))],
+        });
+    }
+    for (point, i) in names {
+        let Some(r) = rows.iter().find(|r| r["point"] == point.as_str()) else {
+            tracing::warn!(item = %i.id, point = %point, "dev-flow: a named row not in the draft");
+            continue;
+        };
+        // a row of the AI's own, with no word of the person's, is nothing the person said
+        let (Some(quote), "you") = (r["quote"].as_str(), r["said_by"].as_str().unwrap_or(""))
+        else {
+            continue;
+        };
+        out.push(Line {
+            at: r["at"].as_str().unwrap_or(&draft.made_at).to_owned(),
+            id: point,
+            kind: WORDS,
+            what: "said",
+            item: i.id.clone(),
+            by: r["who"].as_str().unwrap_or("").to_owned(),
+            more: vec![("text", json!(quote))],
+        });
+    }
+    Ok(out)
+}
+
+/// How a council ended, by its mark's kind. One that went on with no review has its conclusion's
+/// line; one the person has not looked at yet has no end.
+const ENDS: [&str; 4] = [CN_TOO_FEW, CN_SUMMARIZER_FAILED, CN_YOU_OK, CN_YOU_BACK];
+
+fn of_council(c: CouncilRows) -> Vec<Line> {
+    let line = |at: &str, id: &str, what: &'static str, by: &str| Line {
+        at: at.to_owned(),
+        id: id.to_owned(),
+        kind: COUNCIL,
+        what,
+        item: c.council.item.clone(),
+        by: by.to_owned(),
+        more: vec![("council", json!(c.council.id))],
+    };
+    let o = &c.council;
+    let mut out = vec![line(&o.opened_at, &o.id, "opened", &o.by)];
+    if let Some(end) = &c.conclusion {
+        let mut l = line(&end.at, &end.id, "concluded", &end.by);
+        l.more.push(("verdict", json!(end.verdict)));
+        out.push(l);
+    }
+    for kind in ENDS {
+        if let Some(m) = c.mark("", kind) {
+            out.push(line(&m.at, &m.id, kind, &m.by));
+        }
+    }
+    out
+}
+
 /// Every line of `ids`, the latest first.
 fn lines_of(
     db: &FlowDb,
-    project: &str,
+    view: &SplitView,
     ids: &BTreeSet<String>,
 ) -> aib_store::Result<Vec<Line>> {
-    let mut out = Vec::new();
+    let mut out = of_draft(db, view, ids)?;
     for id in ids {
         for t in db.tickets_of(id)? {
             out.extend(of_ticket(db, t)?);
         }
+        for (n, _) in db.notes_on(id)? {
+            out.push(Line {
+                at: n.at,
+                id: n.id,
+                kind: WORDS,
+                what: "note",
+                item: n.item,
+                by: n.by,
+                more: vec![("text", json!(n.text))],
+            });
+        }
     }
-    for c in db.councils_of(project)? {
+    for c in db.councils_of(&view.project.id)? {
         if !ids.contains(&c.council.item) {
             continue;
         }
-        if let Some(end) = c.conclusion {
-            out.push(Line {
-                at: end.at,
-                id: end.id,
-                kind: COUNCIL,
-                what: "concluded",
-                item: c.council.item.clone(),
-                by: end.by,
-                more: vec![
-                    ("council", json!(c.council.id)),
-                    ("verdict", json!(end.verdict)),
-                ],
-            });
-        }
-        out.push(Line {
-            at: c.council.opened_at,
-            id: c.council.id.clone(),
-            kind: COUNCIL,
-            what: "opened",
-            item: c.council.item,
-            by: c.council.by,
-            more: vec![("council", json!(c.council.id))],
-        });
+        out.extend(of_council(c));
     }
     out.sort_by(|a, b| b.place().cmp(&a.place()));
     Ok(out)
@@ -196,10 +282,13 @@ pub(crate) fn timeline_answer(
     let db = gate(on, opened)?;
     let ask = asked(q)?;
     let item = item_of(&db, id)?;
-    let items = db.tree(&item.project).map_err(read_failed)?;
-    let items = items.map(|t| t.items).unwrap_or_default();
-    let ids = with_under(&items, &item.id);
-    let all = lines_of(&db, &item.project, &ids).map_err(read_failed)?;
+    let view = db.split_view(&item.project).map_err(read_failed)?;
+    let view = view.ok_or_else(no_item)?;
+    if !view.items.iter().any(|i| i.id == item.id) {
+        return Err(no_item());
+    }
+    let ids = with_under(&view.items, &item.id);
+    let all = lines_of(&db, &view, &ids).map_err(read_failed)?;
     let mut counts: BTreeMap<&str, usize> = KINDS.into_iter().map(|k| (k, 0)).collect();
     for l in &all {
         *counts.entry(l.kind).or_default() += 1;

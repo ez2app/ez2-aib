@@ -9,6 +9,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 # literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function
 kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_timeline.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::timeline::; }
+ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_timeline.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_split::tests::; }
 
 # FTL1 a 不對 is shown as a 對
 kl '        match db.sendback(&t.id)? {' \
@@ -38,6 +40,18 @@ kl '    out.sort_by(|a, b| b.place().cmp(&a.place()));' \
 kl '            _ => return Err(bad("unknown_field", "it takes kind and before")),' \
    '            _ => {}' \
    what_is_not_a_timeline_read_is_refused
+# FTL8 a council that ended with no conclusion is still open
+kl '        if let Some(m) = c.mark("", kind) {' \
+   '        if let Some(m) = c.mark("-", kind) {' \
+   a_council_that_ended_with_no_conclusion_and_a_note_are_lines_too
+# FTL9 the same words once for each item that names them
+ks 'if !names.iter().any(|(had, _)| *had == p) {' \
+   'if !names.iter().any(|(had, _)| *had == p && p.is_empty()) {' \
+   the_timeline_has_the_words_and_the_agreed_draft_once
+# FTL10 an item of the breakdown before has a timeline
+ks '    if !view.items.iter().any(|i| i.id == item.id) {' \
+   '    if false && !view.items.iter().any(|i| i.id == item.id) {' \
+   an_item_of_the_breakdown_before_has_no_card_and_no_timeline
 # FTL0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_timeline.rs <<'PY'
 import subprocess, sys

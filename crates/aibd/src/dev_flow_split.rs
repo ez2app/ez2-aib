@@ -1691,7 +1691,10 @@ pub(crate) fn kept_of(b: Option<&BreakdownRow>) -> HashMap<String, Value> {
     let Some(b) = b else {
         return HashMap::new();
     };
-    let v: Value = serde_json::from_str(&b.tree_json).unwrap_or(Value::Null);
+    let v: Value = serde_json::from_str(&b.tree_json).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, project = %b.project, "dev-flow: a breakdown's words not read");
+        Value::Null
+    });
     v["items"]
         .as_array()
         .map(|a| {
@@ -2238,6 +2241,11 @@ mod tests {
 
         /// 甲段's move from the page (dev_flow_api's own act).
         fn moved(&self, body: &Value) -> Said {
+            self.flow_act(FlowAct::ItemMove, body)
+        }
+
+        /// The page's act of dev_flow_api's own.
+        fn flow_act(&self, act: FlowAct, body: &Value) -> Said {
             let tell = RefCell::new(None);
             let cx = crate::dev_flow_api::Cx {
                 on: true,
@@ -2256,7 +2264,7 @@ mod tests {
                 id: format!("dfi_m{n}"),
                 now: AT.to_owned(),
             };
-            crate::dev_flow_api::page_answer(FlowAct::ItemMove, &cx, &who, body, fresh)
+            crate::dev_flow_api::page_answer(act, &cx, &who, body, fresh)
         }
 
         /// The tree now as the route reads it.
@@ -2553,6 +2561,90 @@ mod tests {
         assert_eq!(ask["rows"][0]["quote"], "要開發票。");
         assert_eq!(t3["up"].as_array().map(Vec::len), Some(3));
         assert!(card("o").get("ask").is_none(), "reason: words_guessed");
+        // 18992 讀取碼 r1 L1: one added by hand under s1 has those of s1; one under o none
+        let by_hand = |under: &str, level: i64, k: &str| {
+            let b = json!({
+                "type": crate::dev_flow_api::ITEM_ADD,
+                "project": p,
+                "parent": h.id(&p, under),
+                "name": "by hand",
+                "how_to_test": "open it",
+                "idem_key": k,
+            });
+            let v = ok(h.flow_act(FlowAct::ItemAdd, &b));
+            assert_eq!(v["item"]["level"], level);
+            let db = Ok(h.db.clone());
+            let id = text(&v["item"]["id"]);
+            ok(crate::dev_flow_card::card_answer(true, db, &h.store, &id))
+        };
+        let added = by_hand("s1", 4, "a1");
+        assert_eq!(added["ask"]["from_parent"], true, "reason: not_said_as_from_above");
+        assert_eq!(added["ask"]["from"], json!(h.id(&p, "s1")));
+        assert!(by_hand("o", 2, "a2").get("ask").is_none(), "reason: words_guessed");
+        // L4: the estimate says how many tasks have none
+        let s1 = card("s1")["basics"].clone();
+        assert_eq!(s1["est_min"], 60);
+        assert_eq!(s1["est_missing"], 1, "reason: estimate_taken_as_whole");
+        assert!(card("s2")["basics"].get("est_missing").is_none());
+    }
+
+    // DSP-again (18992 讀取碼 r1 L1, N2) after a 重拆 the new item has the words, and the old one
+    // neither a card nor a timeline
+    #[test]
+    fn an_item_of_the_breakdown_before_has_no_card_and_no_timeline() {
+        let h = here();
+        let p = h.ready(&[A]);
+        ok(h.seat(A, &submit(&p, 1, tree(), "b1")));
+        let old = h.id(&p, "s1");
+        ok(h.seat(A, &submit(&p, 1, tree(), "b2")));
+        let new = h.id(&p, "s1");
+        assert_ne!(old, new, "precondition: the_same_item");
+        let card = |id: &str| {
+            let db = Ok(h.db.clone());
+            crate::dev_flow_card::card_answer(true, db, &h.store, id)
+        };
+        let line = |id: &str| {
+            let db = Ok(h.db.clone());
+            crate::dev_flow_timeline::timeline_answer(true, db, id, &HashMap::new())
+        };
+        assert_eq!(ok(card(&new))["ask"]["rows"][0]["quote"], "付款要串綠界。");
+        assert_eq!(ok(line(&new))["counts"]["words"], 1);
+        let gone = (StatusCode::NOT_FOUND, "not_found".to_owned());
+        assert_eq!(code(&card(&old)), gone);
+        assert_eq!(code(&line(&old)), gone, "reason: a_timeline_of_what_is_not_there");
+    }
+
+    // DSP-line (3.3.3 做法 r3 §4; 18992 讀取碼 r1 M1) the 紀錄 has the person's words the
+    // breakdown names for the item itself and when the draft was agreed to, each once; a task
+    // that names none has neither (the card shows those of the item above)
+    #[test]
+    fn the_timeline_has_the_words_and_the_agreed_draft_once() {
+        let h = here();
+        let p = h.ready(&[A]);
+        let mut items = tree();
+        // two items name the same row
+        items[4]["from_rows"] = json!(["dfq_1", "dfq_2"]);
+        ok(h.seat(A, &submit(&p, 1, items, "b1")));
+        let read = |k: &str| {
+            let db = Ok(h.db.clone());
+            let id = h.id(&p, k);
+            ok(crate::dev_flow_timeline::timeline_answer(true, db, &id, &HashMap::new()))
+        };
+        let s1 = read("s1");
+        assert_eq!(s1["counts"]["words"], 1, "reason: not_what_was_said");
+        assert_eq!(s1["counts"]["agree"], 1, "reason: not_when_agreed");
+        let lines = s1["lines"].as_array().expect("reason: no_lines");
+        let said = lines.iter().find(|l| l["what"] == "said");
+        assert_eq!(said.expect("reason: no_said")["text"], "付款要串綠界。");
+        let agreed = lines.iter().find(|l| l["what"] == "draft_ok");
+        let agreed = agreed.expect("reason: no_draft_ok");
+        assert_eq!((&agreed["by"], &agreed["version"]), (&json!(PERSON), &json!(1)));
+        let o = read("o");
+        assert_eq!(o["counts"]["words"], 2, "reason: the_same_words_twice");
+        assert_eq!(o["counts"]["agree"], 1);
+        let t1 = read("t1");
+        assert_eq!(t1["counts"]["words"], 0, "reason: the_words_of_the_item_above");
+        assert_eq!(t1["counts"]["agree"], 0);
     }
 
     // DSP1 (5.1.1) the breaker's breakdown is the four layers: the tree now reads them with

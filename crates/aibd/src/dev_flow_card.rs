@@ -8,12 +8,20 @@
 //!   empty list in its place.
 //! - 真人需求 (`ask`) is the rows of the draft the breakdown names for the item. One that names
 //!   none has those of the nearest item above that does, with `from_parent` true and `from` that
-//!   item. An item of no breakdown (made by hand) has no `ask`: nothing is guessed.
+//!   item: one added by hand under a small item too. No item above names any: no `ask`, nothing
+//!   is guessed. A draft or a row of it that cannot be read is said in the log.
 //! - 走到哪一站 (`stations`) of a task is each cell of the version its last step was taken under,
 //!   with how often it was entered, how often sent back to, and how long was worked and waited
 //!   there; `passed_by`: a later cell was entered and this one never was. Of an item with tasks
 //!   under it: how many of them stand in each cell now.
 //! - A span still running has no length yet: `since` says when it began, the page counts.
+//! - The times of 基本資料 are of every cell worked, one that only an older version of the
+//!   rulebook has too: the stations may add up to less. Of an item with tasks under it, those
+//!   put aside count in neither the estimate nor the times; `est_missing` says how many of the
+//!   others have no estimate.
+//! - The parts are read one after another, not as one moment: an event of the item while the
+//!   page reads means it reads once more, and an answer to an earlier read never takes the place
+//!   of a later one's.
 //! - There is nothing here to move an item with: a cell is left by its tickets alone (1.2).
 
 use crate::api::AppState;
@@ -23,7 +31,7 @@ use crate::dev_flow_board::{ai_json, is_under, rows_of, Row, STATE_CANCELLED, ST
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
-use aib_store::flow::{Cell, FlowDb, ItemRow, Role, Snapshot, SpanRow, SplitView, StepRow};
+use aib_store::flow::{Cell, DraftRow, FlowDb, ItemRow, Role, Snapshot, SpanRow, SplitView, StepRow};
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
@@ -205,6 +213,34 @@ fn number_of(items: &[ItemRow], up: &[&ItemRow], item: &ItemRow) -> String {
     all.join(".")
 }
 
+/// The points the breakdown names for `item` itself (`kept` as `kept_of` gives it).
+pub(crate) fn points_of(kept: &HashMap<String, Value>, item: &str) -> Vec<String> {
+    let rows = kept.get(item).and_then(|k| k["from_rows"].as_array());
+    let ids = rows.into_iter().flatten().filter_map(Value::as_str);
+    ids.map(str::to_owned).collect()
+}
+
+/// The draft the breakdown now is of, with its rows; one that is not there or cannot be read is
+/// said in the log: it is not the same as nothing said.
+pub(crate) fn draft_now(
+    db: &FlowDb,
+    view: &SplitView,
+) -> aib_store::Result<Option<(DraftRow, Vec<Value>)>> {
+    let Some(b) = &view.breakdown else {
+        return Ok(None);
+    };
+    let (project, version) = (&view.project.id, b.draft_version);
+    let Some(draft) = db.draft(project, version)? else {
+        tracing::warn!(project = %project, version, "dev-flow: a breakdown's draft is not there");
+        return Ok(None);
+    };
+    let rows = serde_json::from_str(&draft.rows_json).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, project = %project, version, "dev-flow: draft rows not read");
+        Vec::new()
+    });
+    Ok(Some((draft, rows)))
+}
+
 /// 真人需求: the draft's rows the breakdown names for `item`, or for the nearest above.
 fn ask_of(
     db: &FlowDb,
@@ -216,23 +252,19 @@ fn ask_of(
         return Ok(None);
     };
     let kept = crate::dev_flow_split::kept_of(Some(b));
-    let named = |i: &ItemRow| -> Vec<String> {
-        let rows = kept.get(&i.id).and_then(|k| k["from_rows"].as_array());
-        let ids = rows.into_iter().flatten().filter_map(Value::as_str);
-        ids.map(str::to_owned).collect()
-    };
+    let named = |i: &ItemRow| points_of(&kept, &i.id);
     let mut near = std::iter::once(item).chain(up.iter().rev().copied());
     let Some((from, ids)) = near.find_map(|i| Some((i, named(i))).filter(|(_, n)| !n.is_empty()))
     else {
         return Ok(None);
     };
-    let Some(draft) = db.draft(&view.project.id, b.draft_version)? else {
+    let Some((draft, all)) = draft_now(db, view)? else {
         return Ok(None);
     };
-    let all: Vec<Value> = serde_json::from_str(&draft.rows_json).unwrap_or_default();
     let mut rows = Vec::new();
     for id in &ids {
         let Some(r) = all.iter().find(|r| r["point"] == id.as_str()) else {
+            tracing::warn!(item = %from.id, point = %id, "dev-flow: a named row not in the draft");
             continue;
         };
         let mut v = Map::new();
@@ -282,6 +314,10 @@ fn basics_of(
         Some(known.sum::<i64>()).filter(|m| *m > 0)
     };
     put(&mut v, "est_min", json!(est));
+    let missing = tasks.iter().filter(|r| r.item.est_min.is_none()).count();
+    if est.is_some() && missing > 0 {
+        v.insert("est_missing".to_owned(), json!(missing));
+    }
     let mut spent = Spent::default();
     let mut last: Option<String> = None;
     for id in of {

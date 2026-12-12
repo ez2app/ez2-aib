@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::dev_flow_timeline::{timeline_answer, AGREE, COUNCIL, KINDS, REVIEW, TICKET, WORDS};
-use aib_store::flow::CouncilRow;
+use aib_store::flow::{CouncilMarkRow, CouncilRow, CouncilWrite, CN_TOO_FEW};
 
 fn read(h: &Here, item: &str, q: &[(&str, &str)]) -> Said {
     let q = q.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
@@ -101,6 +101,43 @@ fn the_pages_go_on_where_the_one_before_ended() {
     let want: Vec<String> = (0..10).rev().map(|n| format!("dfc_{n:02}")).collect();
     assert_eq!(rest, want, "reason: a_line_twice_or_left_out");
     assert_eq!(two["next"], Value::Null);
+}
+
+// DTL-5 (18992 讀取碼 r1 L2) a council that ended with no conclusion says so; a note of the
+// person's is there with its words
+#[test]
+fn a_council_that_ended_with_no_conclusion_and_a_note_are_lines_too() {
+    let h = here();
+    let item = h.item(&[A], &[B]);
+    council(&h, "dfc_1", &item, AT);
+    let m = CouncilMarkRow {
+        id: "dfk_1".to_owned(),
+        council: "dfc_1".to_owned(),
+        member: String::new(),
+        kind: CN_TOO_FEW.to_owned(),
+        by: "aibd".to_owned(),
+        at_ms: T0 + 1,
+        at: "2026-12-11T09:00:01.000Z".to_owned(),
+    };
+    let w = CouncilWrite {
+        marks: vec![m],
+        ..CouncilWrite::default()
+    };
+    let done = h.db.council_apply("dfc_1", move |_| Ok(w));
+    done.expect("write").expect("reason: not_marked");
+    let note = json!({
+        "type": crate::dev_flow_notes::NOTE_ADD,
+        "item": item,
+        "text": "blue, not red",
+        "idem_key": "n1",
+    });
+    ok(h.page(&note));
+    let all = lines(&ok(read(&h, &item, &[])));
+    assert_eq!(all[0]["what"], CN_TOO_FEW, "reason: still_open");
+    assert_eq!(all[0]["council"], "dfc_1");
+    let said = all.iter().find(|l| l["kind"] == WORDS);
+    let said = said.expect("reason: no_note");
+    assert_eq!((&said["what"], &said["text"]), (&json!("note"), &json!("blue, not red")));
 }
 
 // DTL-4 what is asked in another shape is refused, an item that is not there is 404, the plugin

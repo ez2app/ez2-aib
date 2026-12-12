@@ -44,6 +44,10 @@ ks 'json!(from.id != item.id)' \
 ks 'all.iter().find(|r| r["point"] == id.as_str())' \
    'all.iter().find(|r| r["point"] != id.as_str())' \
    a_task_card_has_the_words_of_the_item_above_it
+# FCD9 the estimate does not say that some tasks have none
+ks '    if est.is_some() && missing > 0 {' \
+   '    if est.is_some() && missing > 9 {' \
+   a_task_card_has_the_words_of_the_item_above_it
 # FCD0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_card.rs <<'PY'
 import subprocess, sys

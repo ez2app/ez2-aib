@@ -238,7 +238,8 @@ Ordered `waiting` first (the most waiting first), then `running`, `done`, `cance
 
 The 紀錄 of an item and of all under it (3.3.3; `crates/aibd/src/dev_flow_timeline.rs`), the latest first: `{"item", "counts" {"words", "agree", "ticket", "review", "council"}, "lines" [{id, at, kind, what, item, by, ...}], "next"}`. Nothing is kept for it. Queries: `kind` one of the five (another: 400 `kind`), `before` the `next` of the page before (else 400 `before`); any other: 400 `unknown_field`. 50 lines a page; `next` is null on the last. `counts` are of the whole, whatever `kind` is asked.
 
-- `words`: `not_ok`, the person's 不對, with `text` (what the person saw, in full: shown as plain text) and `lines`. `agree`: `ok`, the person's 對. `ticket`: `claim` or `done`. `review`: `review` with `verdict` (null: none kept). `council`: `opened` and `concluded` (with `verdict`), each with `council`.
+- `words`: `said`, what the person said in the talk, with `text` (word for word), for an item the breakdown names it for itself, once however many name it; `note`, a 記一筆, with `text`; `not_ok`, the person's 不對, with `text` (what the person saw, in full) and `lines`. Each `text` is shown as plain text. `agree`: `draft_ok`, the draft agreed to, with `version`; `ok`, the person's 對. `ticket`: `claim` or `done`. `review`: `review` with `verdict` (null: none kept). `council`: `opened`, `concluded` (with `verdict`) and how it ended (`too_few`, `summarizer_failed`, `you_ok`, `you_back`), each with `council`.
+- 404 `not_found` for an item that is not in its project's tree now, as its card. Two lines of the same millisecond stand by their ids: which was first is not known.
 - What a ticket says is read with the ticket. A line's `id` is the row it is of.
 
 ### `GET /api/v1/dev-flow/items/{id}/card`
@@ -246,10 +247,10 @@ The 紀錄 of an item and of all under it (3.3.3; `crates/aibd/src/dev_flow_time
 The card of an item (3.3.2; `crates/aibd/src/dev_flow_card.rs`), worked out at that moment. A part with nothing to say is not in the answer: never a 0, an empty list or a 「?」 in its place. 404 `not_found` for an item that is not in its project's tree now.
 
 - `id`, `project`, `name`, `level`, `rev`, `number` (its place in the tree, `2.4.1`), `state` and `dot` as the tree's, `up` [{id, name, level}] (the top one first), `skip_why`.
-- `ask` (真人需求): the draft's rows the breakdown names for it, `rows` [{point, text, quote, said_by, at}], `part`, `draft_version`, `agreed` {by, at}; `from` the item they are of, `from_parent` true: it names none itself, these are of the nearest above. Not there for an item no breakdown made.
+- `ask` (真人需求): the draft's rows the breakdown names for it, `rows` [{point, text, quote, said_by, at}], `part`, `draft_version`, `agreed` {by, at}; `from` the item they are of, `from_parent` true: it names none itself, these are of the nearest above. Not there when neither it nor an item above it names any.
 - A task: `at` {cell, kind, n, of} and `stations` [{cell, kind, times, sent_back, now, passed_by, worked_ms, waited_ms, stopped_ms, since {at, kind}}], each cell of its rulebook's version in order. `since`: a span runs there, its length is not known yet.
 - An item with tasks under it: `places` {done, not_begun, total, cells [{cell, kind, tasks}]} and `below` [{id, name, level, state, dot, cell}].
-- `basics`: `write` and `review` [{seat, brand}] (`brand` null: not one AIB 2.0 knows), `rulebook` {id, name, builtin, version}, `est_min`, `worked_ms`, `waited_ms`, `stopped_ms`, `last_at` (of an item above: of all its tasks), `sent_back`, `needs` [{id, name, done}], `tests` [{n, text, sent_back}].
+- `basics`: `write` and `review` [{seat, brand}] (`brand` null: not one AIB 2.0 knows), `rulebook` {id, name, builtin, version}, `est_min`, `est_missing` (of an item above: how many of its tasks have no estimate), `worked_ms`, `waited_ms`, `stopped_ms`, `last_at` (of an item above: of all its tasks), `sent_back`, `needs` [{id, name, done}], `tests` [{n, text, sent_back}].
 - `notes` (記一筆, 3.3.3): the person's notes on this item, oldest first, [{id, item, text, at, with}]; `with` [{seat, sent_at, acked_at, how, lookback}], one for each seat it was handed to (none yet: `with` is not there). `sent_at` says aibd put it in an answer, never that the AI read it; `acked_at`, `how` and `lookback` come with the seat's answer on its 回頭看單.
 
 ### `GET /api/v1/dev-flow/items/{id}/spans`
