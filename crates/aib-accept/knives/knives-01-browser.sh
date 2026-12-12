@@ -20,9 +20,7 @@ ab '                    if all.len() > self.max {' '                    if all.l
 ab '        "macos" => out.push("--use-mock-keychain".into()),' '        "macos" => {} // knife' \
    the_switches_keep_the_walls_up
 # ABK5 the browser's own sandbox taken down
-ab '            "--disable-breakpad",
-            "--no-proxy-server",' '            "--no-sandbox", // knife
-            "--no-proxy-server",' the_switches_keep_the_walls_up
+ab $'\n            "--disable-breakpad",' $'\n            "--no-sandbox", // knife' the_switches_keep_the_walls_up
 # ABK6 any path out of the port's file
 ab '    if id.is_empty() || !id.bytes().all(word) {' '    if id.is_empty() && !id.bytes().all(word) { // knife' \
    the_port_file_is_read_strictly

@@ -3,7 +3,7 @@
 # aib-knives: job=mac-by-hand   # no CI cell has a browser: a receipt from a Mac does, its raw output with it
 # The 先不做 walk in a real browser (aib-accept-devflow): the page, broken, turns its own step red. The page is
 # compiled into aibd, so each knife builds aibd again. Run from the repo root, where no seat is being opened:
-#   WALK_BROWSER="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" bash <this file>
+#   WALK_BROWSER="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" WALK_OUT=<new folder> bash <this file>
 # Its receipts (one a knife) are left in $WALK_OUT, a new folder.
 set -eu
 umask 022

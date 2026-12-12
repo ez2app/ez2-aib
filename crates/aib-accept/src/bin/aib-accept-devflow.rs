@@ -756,7 +756,10 @@ impl Walk<'_> {
                 "B9 the credential in a line of the page",
                 none(leaks, "lines"),
             ),
-            ("B9 the credential in an address", none(in_urls, "addresses")),
+            (
+                "B9 the credential in an address",
+                none(in_urls, "addresses"),
+            ),
         ];
         for (step, said) in checks {
             check(r, step, said, &self.secrets);
