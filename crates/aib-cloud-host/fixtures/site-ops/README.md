@@ -53,3 +53,5 @@ The gate's and the root worker's own answers, byte for byte, with only the rando
   after `token_sha256` (39ac5). Written by `site_operation_proof` tests
   (`login_link_payload_is_the_pinned_vector`) and `signedrun` tests (the answer's lines); aibd's
   `site_op_sign` payload_v3 signs exactly `payload-login-link.txt`.
+- `login-admins.txt` (18992 12-12): the card entry's `login-admins` answer, written by
+  `loginlink` tests; aibd `site_login` tests read it unchanged.

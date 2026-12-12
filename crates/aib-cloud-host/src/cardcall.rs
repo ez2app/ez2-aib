@@ -1177,6 +1177,11 @@ pub(crate) mod tests {
         let site = |ask| Some(Does::Site("xean46jw", ask));
         assert_eq!(read(&EntryAsk::Status), site(Ask::Status));
         assert_eq!(read(&EntryAsk::CacheFlush), site(Ask::CacheFlush));
+        assert_eq!(
+            read(&EntryAsk::LoginAdmins),
+            site(Ask::LoginAdmins),
+            "reason: admins_line_not_read"
+        );
         let sources = [
             Source::Of(LogSource::Nginx),
             Source::Of(LogSource::Php),

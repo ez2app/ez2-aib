@@ -271,6 +271,31 @@ pub(crate) async fn ask_gate_waiting(
     .unwrap_or(Err("store"))
 }
 
+/// One `entry site <code> …` ask on an owner card's gate, off the async thread: its answer read
+/// from its raw bytes ([`crate::site_card_read`]), its turn waited for as [`ask_gate_waiting`].
+pub(crate) async fn ask_entry_waiting(
+    st: &AppState,
+    host_id: String,
+    site: aib_cloud::entryline::Code8,
+    ask: aib_cloud::entryline::EntryAsk,
+) -> Result<crate::site_card_read::Read, &'static str> {
+    let data = crate::registry::data_of(st);
+    tokio::task::spawn_blocking(move || {
+        let row = owner_row(&data, &host_id)?;
+        let e = endpoint_of(&data).ok_or("ez2_no_endpoint")?;
+        let op = crate::timers::SITE_APPLY_TURN_WAIT.begin(None);
+        waiting_turn(
+            || op.tick(),
+            || {
+                let (out, rc) = crate::ez2_host::entry_read(&data, &row, &e, &site, &ask)?;
+                crate::site_card_read::read(&ask, &out, rc)
+            },
+        )
+    })
+    .await
+    .unwrap_or(Err("store"))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PlanRaw {
@@ -577,10 +602,10 @@ pub const APPLY_TURN_TRIES: usize = 3;
 /// f163c L1 (ebab8 12-02 03:4x): by the gate call the plan and the Hello signature are spent, so
 /// a same-card read in that second (`ez2_too_fast`: nothing was sent) waits its turn instead of
 /// losing them; any other answer is final, and so is the timer's end (`wait` false).
-fn waiting_turn(
+fn waiting_turn<T: PartialEq>(
     mut wait: impl FnMut() -> bool,
-    mut ask: impl FnMut() -> Result<Vec<String>, &'static str>,
-) -> Result<Vec<String>, &'static str> {
+    mut ask: impl FnMut() -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
     let mut got = ask();
     for _ in 0..APPLY_TURN_TRIES {
         if got != Err("ez2_too_fast") || !wait() {

@@ -10,6 +10,7 @@
 //! entry site <code> cache flush
 //! entry site <code> logs <nginx|php|db|wp|web> lines <1..=2000> minutes <1..=10080>
 //! entry site <code> logs <nginx|php|db|wp|web> lines <1..=2000> since-push <push id>
+//! entry site <code> login-admins
 //! ```
 //!
 //! `lines` and the span are always written: the host's defaults (200 lines, 60 minutes) are
@@ -35,6 +36,12 @@ pub const CUT_NO: &str = "no";
 /// `times=`: whether every line's time was read.
 pub const TIMES_READ: &str = "read";
 pub const TIMES_UNREAD: &str = "unread";
+
+/// `admins ok count=<n> cut=<yes|no>`, then `n` lines `login <user_login> <display name>`: a
+/// site's administrators (the login card; aib-cloud-host `loginlink::admins_answer`).
+pub const ADMINS_OK: &str = "admins ok";
+/// The most administrators one answer lists.
+pub const ADMINS_MAX: u32 = 50;
 
 /// Where a log is read: one of the service's own ([`LogSource`]), or the web server's error file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +128,8 @@ pub enum EntryAsk {
         span: Span,
     },
     CacheFlush,
+    /// The site's administrators, for the login card: the owner's page only, no seat asks it.
+    LoginAdmins,
 }
 
 /// The entry's line for `ask` of the site `code`, or `None` when a number is outside what the
@@ -130,6 +139,7 @@ pub fn line(code: &Code8, ask: &EntryAsk) -> Option<String> {
     Some(match ask {
         EntryAsk::Status => format!("entry site {c} status"),
         EntryAsk::CacheFlush => format!("entry site {c} cache flush"),
+        EntryAsk::LoginAdmins => format!("entry site {c} login-admins"),
         EntryAsk::Logs {
             source,
             lines,
@@ -184,6 +194,11 @@ mod tests {
         assert_eq!(
             line(&c, &EntryAsk::CacheFlush).unwrap(),
             "entry site xean46jw cache flush"
+        );
+        assert_eq!(
+            line(&c, &EntryAsk::LoginAdmins).unwrap(),
+            "entry site xean46jw login-admins",
+            "reason: admins_line"
         );
         let logs = |source, lines, span| {
             line(

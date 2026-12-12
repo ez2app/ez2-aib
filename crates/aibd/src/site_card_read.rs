@@ -58,6 +58,8 @@ pub enum Read {
         page_cache: String,
         cloudflare: String,
     },
+    /// The site's administrators (the login card): each login and its display name, [`steady`].
+    Admins(Vec<(String, String)>),
     /// The host's own no, read: a fixed code, the seconds to wait, a note.
     No {
         code: &'static str,
@@ -106,6 +108,7 @@ pub fn read(ask: &EntryAsk, out: &[u8], rc: Option<i32>) -> Result<Read, &'stati
         EntryAsk::Logs { lines, .. } => logs(*lines, out, rc),
         EntryAsk::Status => status(out, rc),
         EntryAsk::CacheFlush => cache(out, rc),
+        EntryAsk::LoginAdmins => admins(out, rc),
     }
 }
 
@@ -135,6 +138,37 @@ fn logs(asked: u32, out: &[u8], rc: i32) -> Result<Read, &'static str> {
         (h, 0) => log_ok(asked, h, rest),
         _ => Err(UNREAD),
     }
+}
+
+/// `admins ok count=N cut=yes|no`, then exactly N lines `login <user_login> <display name>`, each
+/// login of WordPress's shape and listed once; or `unavailable` (exit 3).
+fn admins(out: &[u8], rc: i32) -> Result<Read, &'static str> {
+    let (h, rest) = head(out).ok_or(UNREAD)?;
+    if h == "unavailable" && rest.is_empty() && rc == 3 {
+        return Ok(no(UNAVAILABLE));
+    }
+    let words = h.strip_prefix(el::ADMINS_OK).filter(|_| rc == 0);
+    let words: Vec<&str> = words.ok_or(UNREAD)?.split(' ').collect();
+    let ["", n, "cut=yes" | "cut=no"] = words[..] else {
+        return Err(UNREAD);
+    };
+    let n = n
+        .strip_prefix("count=")
+        .and_then(number)
+        .filter(|n| *n <= el::ADMINS_MAX)
+        .ok_or(UNREAD)?;
+    let mut list: Vec<(String, String)> = Vec::new();
+    for l in log_lines(rest, n).ok_or(UNREAD)? {
+        let (login, name) = l
+            .strip_prefix("login ")
+            .and_then(|l| l.split_once(' '))
+            .ok_or(UNREAD)?;
+        if !crate::site_login::login_ok(login) || list.iter().any(|(a, _)| a == login) {
+            return Err(UNREAD);
+        }
+        list.push((login.to_owned(), name.to_owned()));
+    }
+    Ok(Read::Admins(list))
 }
 
 /// `log ok lines=N cut=yes|no times=read|unread`, then exactly N lines, each ended by `\n` (an

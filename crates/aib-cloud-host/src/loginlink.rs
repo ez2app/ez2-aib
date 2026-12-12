@@ -1382,6 +1382,17 @@ mod tests {
             Some("admins ok count=3 cut=no")
         );
         assert!(admins_answer(&a).contains("\nlogin ops Ops Person\n"));
+        // the same bytes aibd's `site_login` test reads: neither end can change them alone
+        let two = admins_read(&format!(
+            "admin\tops\t{}\nadmin\tOps.Admin@shop-1\t{}\n",
+            b64("Ops Person"),
+            b64("管理員")
+        ));
+        assert_eq!(
+            admins_answer(&two.unwrap()),
+            include_str!("../fixtures/site-ops/login-admins.txt"),
+            "reason: fixture_login_admins"
+        );
         // a name is cut, a name of nothing but hidden characters is the login
         let long = format!("admin\tops\t{}\n", b64(&"x".repeat(200)));
         assert_eq!(

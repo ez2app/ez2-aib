@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SL1–SL27 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
+# SL1–SL30 (12-11, SPEC-site-login-card r7 §5; afb95 REVIEW-plan-site-login-card-impl C1–C6): the aibd
 # half of the login card. The token is 43 of 62 letters from bytes below 248 and the host gets the hash
 # of its text; a login is WordPress's shape; the window says the fixed words first; a body never carries
 # a hash; the last ten logins hold nothing else; the signed bytes are the host's v3 text and the key
@@ -32,7 +32,7 @@ kl crates/aibd/src/site_login.rs 'l.nth(2) == Some(ACTION.as_bytes()) && ' '' si
 # SL10 the key signs a login plan for the site operation's window too (red on login_signed_elsewhere)
 kl crates/aibd/src/owner_ok.rs '        || (operation == crate::site_login::OP && crate::site_login::signs_login(msg))' '        || crate::site_login::signs_login(msg)' site_login::tests::the_gate_s_answer_is_read_strictly_and_signed_as_the_host_signs_it
 # SL11 the plan's word is written a second time (red on login_plan_elsewhere)
-kl crates/aibd/src/site_login.rs 'const ADMINS_WORD: &str = "login-admins";' 'const ADMINS_WORD: &str = "login-admins"; pub const AGAIN: &str = "login-link";' site_login::tests::only_one_place_in_aibd_writes_the_login_plan
+kl crates/aibd/src/site_login.rs 'const V3: &str = "ez2-site-op-v3";' 'const V3: &str = "ez2-site-op-v3"; pub const AGAIN: &str = "login-link";' site_login::tests::only_one_place_in_aibd_writes_the_login_plan
 # SL12 the ticket is not bound to the plan (red on login_params_unbound)
 kl crates/aibd/src/site_login.rs '            "plan_id": k.plan.plan_id,' '' site_login::tests::the_ticket_is_bound_to_the_plan_the_site_and_the_login
 # SL13 the plan is applied without the owner's approved signature (red on login_plan_without_ticket)
@@ -50,7 +50,7 @@ kl crates/aibd/src/site_login.rs '    g.retain(|x| x.until > now);' '    g.retai
 # SL19 (C2) a user folder page or a carried pairing uses the acts (red on login_not_page_only)
 kl crates/aibd/src/seat_input.rs '            if held_as_user_page(&page).await || page.carried /* login card: page only */ {' '            if false /* login card: page only */ {' site_login::tests::the_acts_are_the_built_in_page_s_only
 # SL20 the host's list may name one login twice (red on login_field_shape)
-kl crates/aibd/src/site_login.rs '        if !login_ok(login) || out.iter().any(|a| a.login == login) {' '        if !login_ok(login) {' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
+kl crates/aibd/src/site_card_read.rs '        if !crate::site_login::login_ok(login) || list.iter().any(|(a, _)| a == login) {' '        if !crate::site_login::login_ok(login) {' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
 # SL21 the gate's login line loses its @ (red on login_field_shape)
 kl crates/aibd/src/ez2_host.rs "                        || (login && matches!(c, '@'))" "                        || (login && matches!(c, '#'))" site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
 # SL22 a customer whose signed plans are not open yet reads as some other no (red on login_closed_word)
@@ -65,3 +65,9 @@ kl crates/aibd/src/owner_ok.rs '        || (operation == crate::site_login::OP &
 kl crates/aibd/src/site_login.rs '        pending(ticket, by),' '        false && pending(ticket, by),' site_login::tests::the_link_comes_after_the_signature_and_the_end_only
 # SL27 (aeb5c SL24 M1) a ticket still waiting is told the link was given (red on login_pending_wrong_answer)
 kl crates/aibd/src/site_login.rs '        Err(NotTaken::Pending) => return crate::repos::not_approved(),' '        Err(NotTaken::Pending) => return web::refuse("login_given"),' site_login::tests::the_link_comes_after_the_signature_and_the_end_only
+# SL28 (18992 12-12) the list is read from another answer than the host gives (red on login_admins_fixture)
+kl crates/aib-cloud/src/entryline.rs 'pub const ADMINS_OK: &str = "admins ok";' 'pub const ADMINS_OK: &str = "admins";' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
+# SL29 more administrators than the host lists are read (red on login_fifty_one)
+kl crates/aibd/src/site_card_read.rs '        .filter(|n| *n <= el::ADMINS_MAX)' '        .filter(|n| *n <= el::ADMINS_MAX + 1)' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned
+# SL30 the host's own no is read as a list (red on login_admins_unavailable)
+kl crates/aibd/src/site_login.rs '        Read::No { code, .. } => return Err(code),' '        Read::No { code, .. } => return if code.is_empty() { Err(code) } else { Ok(Vec::new()) },' site_login::tests::administrators_are_read_strictly_and_their_names_cleaned

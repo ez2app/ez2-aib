@@ -44,6 +44,11 @@ el '            format!("entry site {c} logs {} lines {lines} {span}", source.wo
 el '            Source::Web => "web",' \
    '            Source::Web => "wp", // knife' \
    every_line_aibd_writes_reads_as_what_it_asks
+# RC11 (18992 12-12) the administrators asked for in words the host does not read: the login card never
+# opened on a real host (red on admins_line_not_read)
+el '        EntryAsk::LoginAdmins => format!("entry site {c} login-admins"),' \
+   '        EntryAsk::LoginAdmins => format!("login-admins {c}"), // knife' \
+   every_line_aibd_writes_reads_as_what_it_asks
 # RC9 (afb95 r5 N1) an empty push id made
 eu '        let ok = s.len() == 32' \
    '        let ok = (s.len() == 32 || s.is_empty()) // knife' \

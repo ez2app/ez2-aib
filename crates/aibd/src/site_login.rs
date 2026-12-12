@@ -227,11 +227,6 @@ impl Recent {
 const ACTION: &str = "login-link";
 /// The first line of the bytes the owner signs for a v3 plan (the host's `signing_payload`).
 const V3: &str = "ez2-site-op-v3";
-/// The host's read of a site's administrators (the host half names it: 001c4, r25).
-const ADMINS_WORD: &str = "login-admins";
-/// The most administrators read from one answer.
-const ADMINS_MAX: usize = 50;
-
 /// The one line that asks the host for a login plan: the hash of a token [`open`] made itself
 /// a moment before, never a hash from anywhere else.
 fn plan_line(code: &str, token: &str, login: &str) -> Option<String> {
@@ -427,41 +422,44 @@ pub fn plain_words(v: &Value) -> Option<String> {
     Some(window_text(domain, code, login, v["name"].as_str()?))
 }
 
-/// One administrator as the host lists them: `admin <login> <display name, base64url>`.
+/// One administrator as the host lists them ([`crate::site_card_read`] read the line).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Admin {
     pub login: String,
     pub name: String,
 }
 
-fn admins_line(code: &str) -> Option<String> {
-    crate::site_op_sign::site_code_ok(code).then(|| format!("{ADMINS_WORD} {code}"))
+/// The host's list ([`crate::site_card_read::Read::Admins`]: each login's shape looked at, once
+/// each), the names as a window may show them. No e-mail and no user number is ever read.
+pub fn admins_of(read: crate::site_card_read::Read) -> Result<Vec<Admin>, &'static str> {
+    use crate::site_card_read::Read;
+    let list = match read {
+        Read::Admins(list) => list,
+        Read::No { code, .. } => return Err(code),
+        _ => return Err("site_op_unreadable"),
+    };
+    let shown = |n: &str| crate::owner_ok::object_shown(n).chars().take(200).collect();
+    Ok(list
+        .into_iter()
+        .map(|(login, name)| Admin {
+            login,
+            name: shown(&name),
+        })
+        .collect())
 }
 
-/// The host's list read strictly: every line an `admin` row, at most [`ADMINS_MAX`]; no e-mail
-/// and no user number is ever read.
-pub fn admins_of(lines: &[String]) -> Option<Vec<Admin>> {
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use base64::Engine;
-    if lines.len() > ADMINS_MAX {
-        return None;
-    }
-    let mut out: Vec<Admin> = Vec::new();
-    for l in lines {
-        let ["admin", login, name] = l.split(' ').collect::<Vec<_>>()[..] else {
-            return None;
-        };
-        if !login_ok(login) || out.iter().any(|a| a.login == login) {
-            return None;
-        }
-        let name = URL_SAFE_NO_PAD.decode(name).ok()?;
-        let name = crate::owner_ok::object_shown(&String::from_utf8(name).ok()?);
-        out.push(Admin {
-            login: login.into(),
-            name: name.chars().take(200).collect(),
-        });
-    }
-    Some(out)
+/// The site's administrators asked of the host now: `entry site <code> login-admins` on the owner
+/// card, the line both sides share ([`aib_cloud::entryline::line`]).
+async fn admins_now(
+    st: &AppState,
+    host_id: &str,
+    code: &str,
+) -> Result<Vec<Admin>, &'static str> {
+    let site = aib_cloud::entryline::Code8::new(code).ok_or("site_op_bad_target")?;
+    let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+    web::ask_entry_waiting(st, host_id.to_owned(), site, ask)
+        .await
+        .and_then(admins_of)
 }
 
 /// The site's domain and whether it runs, from the owner card's own `sites` list (afb95 C3:
@@ -529,15 +527,9 @@ pub async fn admins(st: AppState, body: Value) -> Response {
     let Ok(req) = serde_json::from_value::<SiteRaw>(body) else {
         return web::refuse("ez2_body");
     };
-    let Some(line) = admins_line(&req.site_code) else {
-        return web::refuse("site_op_bad_target");
-    };
-    let lines = match web::ask_gate_waiting(&st, req.host_id.clone(), line).await {
+    let list = match admins_now(&st, &req.host_id, &req.site_code).await {
         Ok(l) => l,
         Err(why) => return web::refuse(said(why)),
-    };
-    let Some(list) = admins_of(&lines) else {
-        return web::refuse("site_op_unreadable");
     };
     let last = Recent::load(&crate::registry::data_of(&st))
         .last(&req.host_id, &req.site_code)
@@ -584,16 +576,12 @@ pub async fn open(st: AppState, body: Value, by: String) -> Response {
         Ok(d) => d,
         Err(why) => return web::refuse(said(why)),
     };
-    let Some(line) = admins_line(&req.site_code) else {
-        return web::refuse("site_op_bad_target");
-    };
-    let name = match web::ask_gate_waiting(&st, req.host_id.clone(), line).await {
-        Ok(l) => admins_of(&l).ok_or("site_op_unreadable").and_then(|a| {
-            a.into_iter()
-                .find(|a| a.login == req.login)
-                .map(|a| a.name)
-                .ok_or("not_admin")
-        }),
+    let name = match admins_now(&st, &req.host_id, &req.site_code).await {
+        Ok(l) => l
+            .into_iter()
+            .find(|a| a.login == req.login)
+            .map(|a| a.name)
+            .ok_or("not_admin"),
         Err(why) => Err(why),
     };
     let name = match name {
@@ -1053,39 +1041,65 @@ mod tests {
 
     #[test]
     fn administrators_are_read_strictly_and_their_names_cleaned() {
-        let l = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-        // "Andy" and "管理員" in base64url
-        let got = admins_of(&l(&["admin admin QW5keQ", "admin a.b@x.co 566h55CG5ZOh"])).unwrap();
-        assert_eq!(got[0].name, "Andy");
-        assert_eq!(got[1].login, "a.b@x.co");
-        assert_eq!(got[1].name, "管理員");
-        let bads: [&[&str]; 5] = [
-            &["admin admin"],
-            &["admin a b c"],
-            &["user admin QW5keQ"],
-            &["admin admin QW5keQ", "admin admin QW5keQ"],
-            &["admin a;b QW5keQ"],
-        ];
-        for bad in bads {
-            assert!(
-                admins_of(&l(bad)).is_none(),
-                "reason: login_field_shape {bad:?}"
-            );
-        }
-        // the gate's lines as aibd keeps them: A-Z and `@` on these two only, an admin row wide
-        let long = "QW5keQ".repeat(30);
-        let kept = crate::ez2_host::clean(
-            format!("admin Mary@x.co {long}\nlogin Mary@x.co\ndomain A@b.co\n").as_bytes(),
+        use aib_cloud::entryline::EntryAsk;
+        let read = |out: &str, rc| {
+            crate::site_card_read::read(&EntryAsk::LoginAdmins, out.as_bytes(), Some(rc))
+        };
+        // the host's own answer (aib-cloud-host loginlink writes this file's bytes)
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/login-admins.txt");
+        let got = read(text, 0).and_then(admins_of);
+        let row = |login: &str, name: &str| Admin {
+            login: login.into(),
+            name: name.into(),
+        };
+        assert_eq!(
+            got,
+            Ok(vec![
+                row("ops", "Ops Person"),
+                row("Ops.Admin@shop-1", "管理員")
+            ]),
+            "reason: login_admins_fixture"
+        );
+        let hidden = read("admins ok count=1 cut=yes\nlogin ops a\u{202e}b\n", 0);
+        let name = admins_of(hidden.unwrap()).unwrap()[0].name.clone();
+        assert!(!name.contains('\u{202e}'), "reason: login_name_hidden");
+        assert_eq!(
+            read("unavailable\n", 3).and_then(admins_of),
+            Err("site_unavailable"),
+            "reason: login_admins_unavailable"
         );
         assert_eq!(
-            kept[0],
-            format!("admin Mary@x.co {long}"),
-            "reason: login_field_shape"
+            read("gate_refused\n", 2),
+            Err("ez2_refused"),
+            "reason: login_old_host_word"
         );
-        assert_eq!(kept[1], "login Mary@x.co", "reason: login_field_shape");
-        assert_eq!(kept[2], "domain b.co");
-        let many: Vec<String> = (0..=ADMINS_MAX).map(|i| format!("admin u{i} QQ")).collect();
-        assert!(admins_of(&many).is_none());
+        for (bad, rc) in [
+            (text, 3),
+            ("admins ok count=1 cut=no\n", 0),
+            ("admins ok count=1 cut=no\nlogin ops\n", 0),
+            ("admins ok count=1 cut=no\nadmin ops Ops\n", 0),
+            ("admins ok count=1 cut=no\nlogin a;b Ops\n", 0),
+            ("admins ok count=1 cut=no\nlogin ops Ops", 0),
+            ("admins ok count=1 cut=no\nlogin ops A\nlogin b B\n", 0),
+            ("admins ok count=2 cut=no\nlogin ops A\nlogin ops B\n", 0),
+            ("admins ok count=1 cut=maybe\nlogin ops A\n", 0),
+            ("unavailable\n", 0),
+        ] {
+            assert!(
+                read(bad, rc).is_err(),
+                "reason: login_field_shape {rc} {bad:?}"
+            );
+        }
+        let many = |n: usize| {
+            let rows: String = (0..n).map(|i| format!("login u{i} n\n")).collect();
+            format!("admins ok count={n} cut=yes\n{rows}")
+        };
+        assert!(read(&many(50), 0).is_ok(), "reason: login_fifty");
+        assert!(read(&many(51), 0).is_err(), "reason: login_fifty_one");
+        // the gate's lines as aibd keeps them: A-Z and `@` on a login plan's login only
+        let kept = crate::ez2_host::clean(b"login Mary@x.co\ndomain A@b.co\n");
+        assert_eq!(kept[0], "login Mary@x.co", "reason: login_field_shape");
+        assert_eq!(kept[1], "domain b.co");
     }
 
     #[test]

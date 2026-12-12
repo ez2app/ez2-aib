@@ -1380,6 +1380,7 @@ fn offer_words(ask: &aib_cloud::entryline::EntryAsk) -> &'static [&'static str] 
     match ask {
         EntryAsk::Status => &["status"],
         EntryAsk::CacheFlush => &["cache-flush"],
+        EntryAsk::LoginAdmins => &["login-admins"],
         EntryAsk::Logs {
             span: Span::Minutes(_),
             ..
@@ -1532,6 +1533,8 @@ fn card_read(
             cloudflare,
         } => json!({"done": true, "wordpress": wordpress, "page_cache": page_cache,
             "cloudflare": cloudflare}),
+        // the owner's page only (crate::site_login): no seat asks this
+        Read::Admins(_) => return Err("invalid_request"),
         Read::No {
             code,
             wait_secs: w,

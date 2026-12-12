@@ -1277,10 +1277,8 @@ pub(crate) fn refused_code(lines: &[String]) -> &'static str {
 /// Site-op answer lines that carry domains (a custom domain is up to 253, `dns_names` four),
 /// and a stage push list row (id, time, kind, slug and state pass 80; site_push::parse_list
 /// reads each row strictly after).
-const WIDE_LINES: [&str; 8] = [
+const WIDE_LINES: [&str; 7] = [
     "push ",
-    // an administrator of a site: a login of 60 and a display name in base64url (crate::site_login)
-    "admin ",
     "target ",
     "domain ",
     "dns_names ",
@@ -1301,9 +1299,9 @@ pub fn clean(out: &[u8]) -> Vec<String> {
             // the gate's operation id is `YYYYMMDDTHHMMSSZ-…` (site_op_web::op_id_ok reads it
             // strictly after; Andy 12-02: without its T and Z every apply was unreadable); a
             // custom domain's TXT value is base64url (6770f r0 1.2: the owner copies it as is)
-            // a WordPress user_login and an administrator's row keep A-Z and `@` too (the login
-            // card, crate::site_login reads both strictly after)
-            let login = l.starts_with("login ") || l.starts_with("admin ");
+            // a login plan's WordPress user_login keeps A-Z and `@` too (the login card,
+            // crate::site_login reads it strictly after)
+            let login = l.starts_with("login ");
             let named = ["name ", "operation ", "verify_txt_value "]
                 .iter()
                 .any(|k| l.starts_with(k))
@@ -1799,6 +1797,10 @@ pub(crate) fn entry_cap(ask: &aib_cloud::entryline::EntryAsk) -> u64 {
     match ask {
         EntryAsk::Logs { lines, .. } => {
             u64::from(*lines) * (aib_cloud::svc::LOG_LINE_MAX as u64 + 1) + ENTRY_HEAD_MAX
+        }
+        // a login of 60 and a name of 80 characters, 4 bytes each, and the words: under 400 a row
+        EntryAsk::LoginAdmins => {
+            u64::from(aib_cloud::entryline::ADMINS_MAX) * 400 + ENTRY_HEAD_MAX
         }
         EntryAsk::Status | EntryAsk::CacheFlush => ENTRY_SMALL_MAX,
     }
