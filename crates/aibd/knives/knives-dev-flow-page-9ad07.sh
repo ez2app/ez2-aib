@@ -15,3 +15,9 @@ kf dev-flow.js "      else if (r.status === 409 && r.code === 'plugin_off') draw
 kf dev-flow.js "if (/^data:/m.test(blk) && blk.includes('\"type\":\"' + EV_CREATED + '\"')) poke();" ""
 # DFP4 另開計時器每 2 秒重讀(輪詢)
 kf dev-flow.js "function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); }" "function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(load, 250); } setInterval(load, 2000);"
+# DFP5 (2.4.5 B) 合回會帶進誰的沒寫名字
+kf dev-flow.js "    if (names.length) out.push(fill(W.m_brings, { names: names.join('、') }));" ""
+# DFP6 合回了卻沒記下來,頁面不說
+kf dev-flow.js "    if (b.recorded === false) out.push(W.m_unkept);" ""
+# DFP7 不認得的代號直接寫上畫面
+kf dev-flow.js "return W[own(MERGE_WHY, code) ? MERGE_WHY[code] : 'm_bad'];" "return own(MERGE_WHY, code) ? W[MERGE_WHY[code]] : code;"

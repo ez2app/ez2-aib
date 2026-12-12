@@ -581,6 +581,127 @@
       "scope_note": "兩位審過、頭碼沒變才出現的按鈕;只合進本機分支，不推(3.1 §5)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.m_brings",
+      "zh-TW": "沒有合回:會一起帶進還沒審過的 {names}。那幾項審過就能合",
+      "en": "Not merged: it would also bring {names}, not passed yet. Once those pass, it can merge",
+      "ja": "マージしませんでした:まだレビューに通っていない {names} も一緒に入ります。それらが通ればマージできます",
+      "ko": "병합하지 않음: 아직 검토를 통과하지 않은 {names}도 함께 들어감. 통과하면 병합할 수 있음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_loose",
+      "zh-TW": "有 {n} 個提交不屬於任何一項任務,沒有人審過",
+      "en": "{n} commit(s) belong to no task, so nobody reviewed them",
+      "ja": "どのタスクにも属さないコミットが {n} 個あり、レビューされていません",
+      "ko": "어느 작업에도 속하지 않은 커밋 {n}개가 있어 검토되지 않음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_rewritten",
+      "zh-TW": "寫的那位 AI 改寫過審過的提交:重交完成單,審過就能合",
+      "en": "The writing AI rewrote reviewed commits: hand in the done ticket again and have it reviewed",
+      "ja": "書いた AI がレビュー済みのコミットを書き換えました。完了票を出し直し、レビューに通ればマージできます",
+      "ko": "작성한 AI가 검토된 커밋을 고쳐 씀: 완료표를 다시 내고 검토를 통과하면 병합할 수 있음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_base_busy",
+      "zh-TW": "沒有合回:要合進去的那位 AI 正在忙,等它停下再按一次",
+      "en": "Not merged: the AI whose folder it merges into is busy. Press again when it stops",
+      "ja": "マージしませんでした:マージ先の AI が作業中です。終わってからもう一度押してください",
+      "ko": "병합하지 않음: 병합할 폴더의 AI가 작업 중. 멈추면 다시 누르세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_base_dirty",
+      "zh-TW": "沒有合回:要合進去的資料夾有還沒提交的檔",
+      "en": "Not merged: the folder it merges into has files not committed",
+      "ja": "マージしませんでした:マージ先のフォルダーにコミットしていないファイルがあります",
+      "ko": "병합하지 않음: 병합할 폴더에 커밋하지 않은 파일이 있음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_conflict",
+      "zh-TW": "沒有合回:兩邊改到同一個地方,合不起來。到工作區請寫的那位 AI 處理",
+      "en": "Not merged: both sides changed the same place. Ask the writing AI in the workspace",
+      "ja": "マージしませんでした:両方が同じ場所を変更しています。ワークスペースで書いた AI に対応を頼んでください",
+      "ko": "병합하지 않음: 양쪽이 같은 곳을 바꿈. 작업 공간에서 작성한 AI에게 맡기세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_rolling",
+      "zh-TW": "沒有合回:正在退回,等它做完再按一次",
+      "en": "Not merged: a rollback is running. Press again when it ends",
+      "ja": "マージしませんでした:取り消しの実行中です。終わってからもう一度押してください",
+      "ko": "병합하지 않음: 되돌리는 중. 끝나면 다시 누르세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_nothing",
+      "zh-TW": "沒有新的東西要合",
+      "en": "Nothing new to merge",
+      "ja": "新しくマージするものはありません",
+      "ko": "새로 병합할 것이 없음",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_ref_moved",
+      "zh-TW": "沒有合回:完成單留下的版本對不上了,要重交完成單再審",
+      "en": "Not merged: the version kept with the done ticket no longer matches. It must be handed in again and reviewed",
+      "ja": "マージしませんでした:完了票に残した版と一致しません。完了票を出し直してレビューを受けてください",
+      "ko": "병합하지 않음: 완료표에 남긴 버전과 맞지 않음. 완료표를 다시 내고 검토를 받아야 함",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_unmarked",
+      "zh-TW": "一起帶進 {n} 個流程沒有記錄的提交",
+      "en": "It also brought {n} commit(s) the flow has no record of",
+      "ja": "フローに記録のないコミットが {n} 個、一緒に入りました",
+      "ko": "흐름에 기록이 없는 커밋 {n}개도 함께 들어감",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_unkept",
+      "zh-TW": "但沒有記下來,再按一次合回就會補記",
+      "en": "It was not recorded, though: press Merge back again to record it",
+      "ja": "ただし記録できませんでした。もう一度「マージする」を押すと記録します",
+      "ko": "다만 기록되지 않음. 병합을 다시 누르면 기록함",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.state_resource",
       "zh-TW": "等資源",
       "en": "Waiting for resources",
