@@ -360,6 +360,31 @@ pub fn base_list_at(root: &Path, rev: &str) -> Result<Option<Vec<Row>>, String> 
     parse_list(&text).map(Some)
 }
 
+/// Every file under [`SRC`] of `root` that builds a program, with how many, and the names that hide
+/// one.
+fn scan_tree(root: &Path) -> Result<(BTreeMap<String, usize>, Vec<String>), String> {
+    let mut files = Vec::new();
+    rs_files(&root.join(SRC), &mut files).map_err(|e| format!("{SRC}: {e}"))?;
+    files.sort();
+    let mut spawning = BTreeMap::new();
+    let mut hidden = Vec::new();
+    for f in &files {
+        let rel = f.strip_prefix(root).unwrap_or(f).to_string_lossy();
+        let rel = rel.replace('\\', "/");
+        let text = std::fs::read_to_string(f).map_err(|e| format!("{rel}: {e}"))?;
+        let scan = count_spawns(&text).map_err(|e| format!("{rel}: {e}"))?;
+        for h in &scan.hidden {
+            hidden.push(format!(
+                "{rel}: {h} hides a Command::new from this count; write Command::new"
+            ));
+        }
+        if scan.n > 0 {
+            spawning.insert(rel, scan.n);
+        }
+    }
+    Ok((spawning, hidden))
+}
+
 pub fn run(root: &Path, args: &[String]) -> u8 {
     let mut root = root.to_path_buf();
     let mut base: Option<String> = None;
@@ -426,39 +451,13 @@ pub fn run(root: &Path, args: &[String]) -> u8 {
             }
         },
     };
-    let mut files = Vec::new();
-    if let Err(e) = rs_files(&root.join(SRC), &mut files) {
-        eprintln!("aibd-spawn: {SRC}: {e}");
-        return 2;
-    }
-    files.sort();
-    let mut spawning = BTreeMap::new();
-    let mut hidden = Vec::new();
-    for f in &files {
-        let rel = f
-            .strip_prefix(&root)
-            .unwrap_or(f)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let scan = match std::fs::read_to_string(f)
-            .map_err(|e| e.to_string())
-            .and_then(|s| count_spawns(&s))
-        {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("aibd-spawn: {rel}: {e}");
-                return 2;
-            }
-        };
-        for h in &scan.hidden {
-            hidden.push(format!(
-                "{rel}: {h} hides a Command::new from this count; write Command::new"
-            ));
+    let (spawning, hidden) = match scan_tree(&root) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("aibd-spawn: {e}");
+            return 2;
         }
-        if scan.n > 0 {
-            spawning.insert(rel, scan.n);
-        }
-    }
+    };
     if counts {
         // the true count per file, to fill or check the list (no judgement)
         for (path, n) in &spawning {
@@ -651,5 +650,19 @@ mod tests {
         let bad = judge(&spawning, &now, Some(&base));
         assert_eq!(bad.len(), 1);
         assert!(bad[0].starts_with("a.rs:"), "{bad:?}");
+    }
+
+    /// 5b560 12-13: the list of this very tree, checked by the ordinary tests, so a file that
+    /// starts a program and is not listed is red in CI with no step of its own (13 were not, 12-13).
+    /// Whether a `get` row is new is not said here: that needs a base (`--base`).
+    #[test]
+    fn the_list_is_of_this_tree() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let list = std::fs::read_to_string(root.join(LIST)).unwrap();
+        let (spawning, hidden) = scan_tree(root).unwrap();
+        assert!(spawning.len() > 20, "reason: nothing_read");
+        let mut bad = judge(&spawning, &parse_list(&list).unwrap(), None);
+        bad.extend(hidden);
+        assert!(bad.is_empty(), "reason: not_listed\n{}", bad.join("\n"));
     }
 }
