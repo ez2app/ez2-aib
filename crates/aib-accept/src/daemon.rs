@@ -273,6 +273,23 @@ impl Aibd {
         self.call_with(&self.token, method, path, body, read_s)
     }
 
+    /// `POST /api/v1/seats/open` as the start-up token, once under `key` (a page names no
+    /// folder; `aibd ctl seat open` does).
+    pub fn open_seat(&self, key: &str, body: &Value) -> Result<Answer, String> {
+        let path = "/api/v1/seats/open";
+        let headers = format!("Content-Type: application/json\r\nIdempotency-Key: {key}\r\n");
+        let sent = body.to_string();
+        let raw = self.raw(
+            "POST",
+            path,
+            Some(&self.token),
+            &headers,
+            sent.as_bytes(),
+            60,
+        )?;
+        parse_response(&raw).map_err(|e| format!("POST {path}: {e}"))
+    }
+
     /// A JSON call as `who` (a bearer: the start-up token or a page credential).
     fn call_with(
         &self,
