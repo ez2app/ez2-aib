@@ -1318,7 +1318,9 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
         if let Some(a) = crate::dev_flow_split::aside_of(i, &t.defers) {
             // what a page opened before 3.3.8 looks at
             v["skip_at"] = a["at"].clone();
-            v["skip_why"] = a["reason"].clone();
+            if a["by_flow"] == false {
+                v["skip_why"] = a["reason"].clone();
+            }
             v["aside"] = a;
         }
         v

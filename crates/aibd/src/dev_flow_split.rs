@@ -3872,6 +3872,7 @@ mod tests {
                 SplitAct::BreakerSet => json!({ "project": p, "seat": A }),
                 SplitAct::TestsConfirm => json!({ "item": s1, "sha256": sha }),
                 SplitAct::Defer => json!({ "item": t1, "tree_rev": rev }),
+                SplitAct::Skip => json!({ "item": t1, "rev": 1 }),
                 SplitAct::Undefer => json!({ "item": t1, "tree_rev": rev }),
                 SplitAct::NeedsSet => json!({ "item": t1, "needs": t2 }),
                 SplitAct::Read => json!({ "project": p }),

@@ -85,6 +85,8 @@ fn the_read_and_the_card_say_how_it_is_put_aside() {
         let read = in_tree(&h, id);
         assert_eq!(read["aside"], *said, "reason: read {id}");
         assert_eq!(read["skip_at"], said["at"], "reason: old_page {id}");
+        let by_flow = read["skip_why"] == all;
+        assert!(!by_flow, "reason: old_page_shows_a_code {id}");
         assert_eq!(card(&h, id)["aside"], *said, "reason: card {id}");
     }
     put(&h, &msgs, ITEM_UNDEFER, &pear, "u1");
