@@ -7314,7 +7314,7 @@ mod tests {
         let asked = || crate::dev_flow_brings::check(&h.db, &want, none, none);
         assert!(asked().is_err(), "reason: merged_with_no_commit_read");
         let no = |why: &str| match asked() {
-            Ok(Some(no)) => assert_eq!(no.code, why),
+            Ok(Err(no)) => assert_eq!(no.code, why),
             got => panic!("reason: not_stopped {why} {got:?}"),
         };
         let of = || -> Vec<MarkOf> {

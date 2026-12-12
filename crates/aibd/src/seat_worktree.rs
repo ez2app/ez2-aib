@@ -554,6 +554,9 @@ fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
         .arg("-c")
         .arg(format!("core.hooksPath={}", hooks.display()))
         .args(["-c", "core.fsmonitor=false", "-c", "protocol.allow=never"])
+        // afb95 e7b362852c646b50 N3: a commit's parents are read of the commit, never of a
+        // commit-graph file beside it
+        .args(["-c", "core.commitGraph=false"])
         // a repo may say rerere.enabled (the real ez2-aib does, so it is on the list); aibd
         // never replays resolutions recorded in a seat-writable .git/rr-cache into a 合回
         .args(["-c", "rerere.enabled=false"])
@@ -1311,6 +1314,13 @@ impl Graph {
         Graph { parents, known }
     }
 
+    /// `head` is in the repository (a test's way to say the author's folder has it).
+    #[cfg(test)]
+    pub(crate) fn with_known(mut self, head: &str) -> Graph {
+        self.known.insert(head.to_owned());
+        self
+    }
+
     /// The repository has it: a head asked for, or a commit of the graph.
     pub fn known(&self, head: &str) -> bool {
         self.known.contains(head) || self.fresh(head)
@@ -1498,7 +1508,7 @@ pub enum MergeBack {
     /// Only with [`Expect`]: the copy's head read now (`now`) does not stand on the one the
     /// reviews passed (`want`), so the seat rewrote it: nothing merged.
     HeadMoved { want: String, now: String },
-    /// Only with [`Expect`]: not merged, and why.
+    /// Not merged, and why: [`Ask`]'s no, or the done's ref is not the head expected.
     Refused(Refusal),
 }
 
@@ -1507,10 +1517,11 @@ pub struct Expect<'a> {
     /// The done whose head it is: [`FLOW_REF`]`<done>/done` has to name it still.
     pub done: &'a str,
     pub head: &'a str,
-    /// What is asked of the flow's file, in the author's folder: before anything is read of the
-    /// commits, and again just before git merges.
-    pub check: &'a dyn Fn(&Path) -> Result<Option<Refusal>, String>,
 }
+
+/// What 合回 asks in the author's folder while it holds it (the author seat's turn, the flow's
+/// file): before anything is read of the commits, and again just before git merges. None: go on.
+pub type Ask<'a> = &'a dyn Fn(&Path) -> Result<Option<Refusal>, String>;
 
 /// The lock of each author's folder, by its real path.
 type BaseLocks = HashMap<PathBuf, Arc<Mutex<()>>>;
@@ -1611,8 +1622,7 @@ pub fn loads_as_settings(path: &str) -> bool {
 /// (where its owner seat works) is never left half-merged.
 ///
 /// `expect` (3.1 做法 r3 §5, r2 M2; 2.4.5 B 做法 r8 §1): the head the reviews passed, the one
-/// merged: what the seat committed since stays in its copy, and what is under it is asked of
-/// [`Expect::check`]. The sha itself is merged, never a name. `None` (the page's own 合回): the
+/// merged: what the seat committed since stays in its copy. `ask`: [`Ask`]. The sha itself is merged, never a name. `None` (the page's own 合回): the
 /// head read now, as before.
 pub fn merge_back(
     tree: &Path,
@@ -1620,8 +1630,9 @@ pub fn merge_back(
     name: &str,
     mail: &str,
     expect: Option<&Expect<'_>>,
+    ask: Ask<'_>,
 ) -> Result<MergeBack, String> {
-    merge_back_at(tree, hooks, name, mail, expect, &|| {})
+    merge_back_at(tree, hooks, (name, mail), expect, ask, &|| {})
 }
 
 /// [`merge_back`], with `before_merge` run after every check and just before git merges (a
@@ -1629,9 +1640,9 @@ pub fn merge_back(
 fn merge_back_at(
     tree: &Path,
     hooks: &Path,
-    name: &str,
-    mail: &str,
+    (name, mail): (&str, &str),
     expect: Option<&Expect<'_>>,
+    ask: Ask<'_>,
     before_merge: &dyn Fn(),
 ) -> Result<MergeBack, String> {
     let (base_dir, _) = base_of(tree).ok_or("no base file beside the copy")?;
@@ -1654,8 +1665,7 @@ fn merge_back_at(
         return Ok(MergeBack::Nothing);
     }
     // 2.4.5 B (afb95 1): what it brings with it is passed too
-    let asked = |dir: &Path| expect.map_or(Ok(None), |e| (e.check)(dir));
-    if let Some(no) = asked(&base_dir)? {
+    if let Some(no) = ask(&base_dir)? {
         return Ok(MergeBack::Refused(no));
     }
     // a commit that touched settings and was undone later still sits in history a seat could be
@@ -1684,7 +1694,7 @@ fn merge_back_at(
     }
     before_merge();
     // afb95 2: asked again, a 不對 or a new done said since
-    if let Some(no) = asked(&base_dir)? {
+    if let Some(no) = ask(&base_dir)? {
         return Ok(MergeBack::Refused(no));
     }
     // 3.1 做法 r3 §5 (r2 M2): the sha read (and compared) above, never a name that can move under
@@ -2090,7 +2100,7 @@ mod tests {
             &["hash-object", "--stdin", "--path", "a.txt"],
             &mark,
         );
-        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         assert!(
             matches!(&got, MergeBack::BaseUnsafe(w) if w.contains("filter")),
             "reason: unsafe_base_merged {got:?}"
@@ -2140,7 +2150,7 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt3"), "repo");
         open_clone(r.path(), &tree, "seat/wt3-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         let before = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
         // added and taken out again: still in the history a seat can be opened at
         std::fs::create_dir_all(tree.join(".codex")).unwrap();
@@ -2175,7 +2185,7 @@ mod tests {
         let hooks = data.path().join("no-hooks");
         let tree = tree_path(&data.path().join("seat-work").join("wt2"), "repo");
         open_clone(r.path(), &tree, "seat/wt2-1120", "seat_aaaa1111", &hooks).unwrap();
-        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        let mb = |t: &Path| merge_back(t, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         assert_eq!(mb(&tree), MergeBack::Nothing);
         std::fs::write(tree.join("a.txt"), "a").unwrap();
         g(&tree, &["add", "-A"]);
@@ -2627,9 +2637,9 @@ mod tests {
         let expect = Expect {
             done: t,
             head: &reviewed,
-            check: &passed,
         };
-        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", Some(&expect));
+        let mail = "aibd@aibd.invalid";
+        let got = merge_back(&tree, &hooks, "aibd", mail, Some(&expect), &passed);
         assert_eq!(
             got,
             Err(COPY_HEAD_UNREADABLE.to_owned()),
@@ -2684,7 +2694,7 @@ mod tests {
         );
     }
 
-    /// [`Expect::check`] that lets all through.
+    /// [`Ask`] that lets all through.
     fn passed(_: &Path) -> Result<Option<Refusal>, String> {
         Ok(None)
     }
@@ -2703,12 +2713,12 @@ mod tests {
         tree: &Path,
         hooks: &Path,
         (done, head): (&str, &str),
-        check: &dyn Fn(&Path) -> Result<Option<Refusal>, String>,
+        ask: Ask<'_>,
         before_merge: &dyn Fn(),
     ) -> Result<MergeBack, String> {
-        let e = Expect { done, head, check };
-        let mail = "aibd@aibd.invalid";
-        merge_back_at(tree, hooks, "aibd", mail, Some(&e), before_merge)
+        let e = Expect { done, head };
+        let who = ("aibd", "aibd@aibd.invalid");
+        merge_back_at(tree, hooks, who, Some(&e), ask, before_merge)
     }
 
     /// §5 (r2 M2, aeb5c L2; 2.4.5 B 做法 r8 §1): 合回 with the reviewed head merges that head and
@@ -2762,7 +2772,7 @@ mod tests {
         let (r, _data, hooks, tree) = flow_copy("wt9b");
         commit_file(&tree, "a.txt");
         commit_file(&tree, "b.txt");
-        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None).unwrap();
+        let got = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None, &passed).unwrap();
         assert!(
             matches!(got, MergeBack::Merged { n: 2, .. }),
             "reason: none_not_as_before {got:?}"
@@ -2791,6 +2801,10 @@ mod tests {
             MergeBack::Refused(no("merge_not_ready")),
             "reason: not_asked_again_before_the_merge"
         );
+        // the page's own 合回 asks too (afb95 e7b362852c646b50 L2: the author seat's turn)
+        let busy = |_: &Path| Ok(Some(no("author_busy")));
+        let own = merge_back(&tree, &hooks, "aibd", "aibd@aibd.invalid", None, &busy).unwrap();
+        assert_eq!(own, MergeBack::Refused(no("author_busy")), "reason: own_not_asked");
         let unread = |_: &Path| Err("not read".to_owned());
         assert!(back(&tree, &hooks, (t, &h), &unread, &|| {}).is_err());
         let now = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();

@@ -14,14 +14,16 @@ kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_brings.rs "$1" "$2" 
          -- cargo test -p aibd --locked --lib dev_flow_brings::tests::; }
 kf() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_brings.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::what_was_said; }
+kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_rollback::tests::; }
 km() { python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::marks::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::what_was_said; }
 
 # FBR1 (afb95 M1) a task passed on a head that is not brought counts as passed
-kb '.is_some_and(|h| there(&h))' \
-   '.is_some()' \
+kb 'Ok(passed(item)?.filter(there))' \
+   'Ok(passed(item)?.filter(|h| there(h) || true))' \
    a_task_passed_on_a_head_not_brought_is_not_passed
 
 # FBR2 (18992 M1) a segment is of the task handed in at its end only
@@ -45,8 +47,8 @@ kb '            moved = g.fresh(from)' \
    rewritten_work_and_work_of_no_task_are_not_merged
 
 # FBR6 (afb95 L1) what a seat made with no task in hand is not said
-kb '            if !mine.is_empty() {' \
-   '            if false && !mine.is_empty() {' \
+kb '        } else if s.items.is_empty() {' \
+   '        } else if false && s.items.is_empty() {' \
    rewritten_work_and_work_of_no_task_are_not_merged
 
 # FBR7 said, and let through
@@ -54,57 +56,72 @@ kb 'self.items.is_empty() && self.nobody.is_empty() && self.rewritten.is_empty()
    'self.items.is_empty()' \
    rewritten_work_and_work_of_no_task_are_not_merged
 
-# FBR8 taken in by a task not passed yet
-kb 'passed(i)?.filter(|h|' \
-   'passed(i)?.or_else(|| Some(head.to_owned())).filter(|h|' \
-   rewritten_work_and_work_of_no_task_are_not_merged
+# FBR8 (afb95 e7b362852c646b50 M1) a task passed speaks for commits not under its head
+kb 'mine.iter().copied().filter(|c| !seen.contains(c))' \
+   'mine.iter().copied().filter(|c| h.is_none() && !seen.contains(c))' \
+   a_task_passed_speaks_for_the_commits_under_its_head_alone
 
-# FBR9 (afb95 L2) the writer's mark git does not have, at a segment's start
+# FBR9 (L1) amended work goes though another task of the seat is not passed
+kb 'left.filter(|c| !all || !seen.contains(c))' \
+   'left.filter(|c| (false && !all) || !seen.contains(c))' \
+   amended_work_is_merged_once_every_task_of_the_seat_is_passed
+
+# FBR10 (L1) what was there before the claim counts as shown
+kb 'shown.contains(c) && !had.contains(c)' \
+   'shown.contains(c) && (true || !had.contains(c))' \
+   amended_work_is_merged_once_every_task_of_the_seat_is_passed
+
+# FBR11 (afb95 N4) a rollback does not wait for the folder
+kr '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());' \
+   '    let _ = lock.lock().is_ok(); // knife: let go at once' \
+   a_rollback_waits_for_the_folder_before_it_reads_its_head
+
+# FBR12 (afb95 L2) the writer's mark git does not have, at a segment's start
 kb '            if !g.known(from) && s.seat == writer {' \
    '            if false && !g.known(from) && s.seat == writer {' \
-   work_of_before_the_flow_is_listed_and_an_unread_mark_is_an_error
+   work_no_mark_holds_is_listed_and_an_unread_mark_is_an_error
 
-# FBR10 and at its end
+# FBR13 and at its end
 kb '            if s.seat == writer {' \
    '            if false && s.seat == writer {' \
-   work_of_before_the_flow_is_listed_and_an_unread_mark_is_an_error
+   work_no_mark_holds_is_listed_and_an_unread_mark_is_an_error
 
-# FBR11 what was there before the flow is not listed
+# FBR14 what was there before the flow is not listed
 kb '.filter(|c| !placed.contains(*c))' \
    '.filter(|c| false && !placed.contains(*c))' \
-   work_of_before_the_flow_is_listed_and_an_unread_mark_is_an_error
+   work_no_mark_holds_is_listed_and_an_unread_mark_is_an_error
 
-# FBR12 a task given to another seat stays in the hand of the one before
+# FBR15 a task given to another seat stays in the hand of the one before
 kb '                if h.now.remove(&m.item) {' \
    '                if false && h.now.remove(&m.item) {' \
    a_mark_with_no_head_and_a_task_given_away
 
-# FBR13 (afb95 2) another done than the one pressed, or a 不對 since
+# FBR16 (afb95 2) another done than the one pressed, or a 不對 since
 kf '    if !(m.lit && same) {' \
    '    if false && !(m.lit && same) {' \
    what_was_said_since_the_press_stops_the_merge
 
-# FBR14 the done pressed is not compared
+# FBR17 the done pressed is not compared
 kf '    if !(m.lit && same) {' \
    $'    let _ = same;\n    if !m.lit {' \
    what_was_said_since_the_press_stops_the_merge
 
-# FBR15 a rollback that runs is not asked
+# FBR18 a rollback that runs is not asked
 kf '    if db.rollback_running(&project).map_err(text)?.is_some() {' \
    '    if false && db.rollback_running(&project).map_err(text)?.is_some() {' \
    what_was_said_since_the_press_stops_the_merge
 
-# FBR16 (afb95 r8 L3) a send-back of the same millisecond as its done is lost
+# FBR19 (afb95 r8 L3) a send-back of the same millisecond as its done is lost
 km 'f.mark.item == item && f.at <= at)' \
    'f.mark.item == item && f.at < at)' \
    a_send_back_is_put_after_its_done_and_as_early_as_it_can_be
 
-# FBR17 a send-back is put last, after what was claimed since
+# FBR20 a send-back is put last, after what was claimed since
 km 'put.entry(until.max(last + 1))' \
    'put.entry(until.max(last + 1).max(filed.len()))' \
    a_send_back_is_put_after_its_done_and_as_early_as_it_can_be
 
-# FBR18 the cell a task goes back to is not read
+# FBR21 the cell a task goes back to is not read
 ks $'WHERE to_cell IN (\'plan\', \'code\')' \
    $'WHERE to_cell IN (\'no_cell\')' \
    what_was_said_since_the_press_stops_the_merge
@@ -126,7 +143,7 @@ finally:
 out = p.stdout + p.stderr
 ran = sum(1 for ln in out.splitlines()
           if ln.startswith("test dev_flow_brings::tests::") and ln.rstrip().endswith(" ok"))
-ok = p.returncode == 0 and ran >= 7
+ok = p.returncode == 0 and ran >= 9
 print(f"KNIFE FBR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
 sys.exit(0 if ok else 1)
 PY

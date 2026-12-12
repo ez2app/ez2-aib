@@ -1521,23 +1521,49 @@ pub async fn merge_back_expect(
         }
         Err(_) => return internal(),
     }
+    let (sessions, into) = (st.sessions.clone(), author.clone());
     let done = tokio::task::spawn_blocking(move || {
-        let check = |base: &std::path::Path| match &expect {
-            Some(want) => {
-                let db = crate::dev_flow::opened()?;
-                crate::dev_flow_brings::check(&db, want, base, &hooks)
+        // said with the merge: the commits no mark of the flow holds
+        let unmarked = std::cell::RefCell::new(None);
+        let ask = |base: &std::path::Path| -> Result<_, String> {
+            // again while the folder is held (afb95 e7b362852c646b50 L2): the author seat may
+            // have begun a turn while this waited for it
+            if !into.is_empty() && sessions.in_turn(&into) {
+                return Ok(Some(crate::dev_flow_brings::Refusal {
+                    code: "author_busy",
+                    message: "the seat whose folder it merges into is in a turn; merge back when \
+                              it is done",
+                    more: serde_json::json!({"author": seat_code(&into)}),
+                }));
             }
-            None => Ok(None),
+            let Some(want) = &expect else {
+                return Ok(None);
+            };
+            let db = crate::dev_flow::opened()?;
+            Ok(
+                match crate::dev_flow_brings::check(&db, want, base, &hooks)? {
+                    Ok(brings) => {
+                        *unmarked.borrow_mut() = Some(brings.unmarked_json());
+                        None
+                    }
+                    Err(no) => Some(no),
+                },
+            )
         };
         let expect = expect.as_ref().map(|w| crate::seat_worktree::Expect {
             done: &w.done,
             head: &w.head,
-            check: &check,
         });
         let (name, mail) = ("aibd 合回", "aibd@aibd.invalid");
-        crate::seat_worktree::merge_back(&tree, &hooks, name, mail, expect.as_ref())
+        let got =
+            crate::seat_worktree::merge_back(&tree, &hooks, name, mail, expect.as_ref(), &ask);
+        (got, unmarked.into_inner())
     })
     .await;
+    let (done, unmarked) = match done {
+        Ok((got, unmarked)) => (Ok(got), unmarked),
+        Err(e) => (Err(e), None),
+    };
     match done {
         Ok(Ok(M::Merged { n, head })) => {
             side_event(
@@ -1548,7 +1574,11 @@ pub async fn merge_back_expect(
             )
             .await;
             let told = tell_merged_back(&st, &seat_id, &author, n, &head).await;
-            Json(serde_json::json!({"merged": n, "head": head, "told": told})).into_response()
+            let mut said = serde_json::json!({"merged": n, "head": head, "told": told});
+            if let Some(u) = unmarked {
+                said["unmarked"] = u;
+            }
+            Json(said).into_response()
         }
         Ok(Ok(M::Nothing)) => conflict(
             "nothing_to_merge",

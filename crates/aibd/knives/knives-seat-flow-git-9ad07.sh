@@ -116,8 +116,8 @@ ck_st $'    if !flow_ticket_ok(ticket) {\n        return Err(CannotCheck::BadNam
       main_is_reached_through_a_pull_request_only
 
 # DSG22 (2.4.5 B r8 §1; afb95 2de0bc92223ea8ad 2) not asked again just before git merges
-ck $'    // afb95 2: asked again, a 不對 or a new done said since\n    if let Some(no) = asked(&base_dir)? {' \
-   $'    if let Some(no) = asked(&base_dir)?.filter(|_| false) { // knife' \
+ck $'    // afb95 2: asked again, a 不對 or a new done said since\n    if let Some(no) = ask(&base_dir)? {' \
+   $'    if let Some(no) = ask(&base_dir)?.filter(|_| false) { // knife' \
    a_no_of_the_flow_at_either_time_merges_nothing
 # DSG23 (afb95 3) the ref kept for the done is not read
 ck '    if kept.0 != 0 || kept.1.trim() != e.head {' \
