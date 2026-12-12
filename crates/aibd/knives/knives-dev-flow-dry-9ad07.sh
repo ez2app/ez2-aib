@@ -4,7 +4,8 @@
 # engine in crates/aib-core/src/graph.rs (RunMode, act_or_list, diff), the run modes and dry
 # records of crates/aib-store/src/flow.rs and flow/dry.rs (dev-flow.sqlite version 20), the gate's
 # dry branch in crates/aibd/src/dev_flow_custom.rs, the templates and what each version changed
-# (dev_flow_rulebook.rs, dev_flow_api.rs). Each knife breaks one protection and must turn its own
+# (dev_flow_rulebook.rs, dev_flow_api.rs) and the page's 改過的紀錄 (apps/web/dist/dev-flow.js,
+# ws-static 15l). Each knife breaks one protection and must turn its own
 # test red (scripts/knife.py: BITES only when the named test is among the failed); each still
 # builds under RUSTFLAGS=-Dwarnings (what a mutant leaves unread is read with `let _ =`). The DDY
 # number in a test's comment is the test's. Run from the repo root.
@@ -24,6 +25,9 @@ kt() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aibd --locked --lib dev_flow_rulebook::tests::; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$1" "$2" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
 # DDY1 (DDY-C1, §2) a dry run acts
 kg '        RunMode::Dry => Did::WouldDo(would),' \
@@ -73,6 +77,24 @@ kt '    template(rulebook).map(|t| t.cells)' \
 ka '        let parts = ["kind", "todo", "rules", "settings", "exits"]' \
    '        let parts = ["kind", "rules", "settings", "exits"]' \
    each_version_says_what_it_changed_by_part
+
+# ---- the page (ws-static 15l, 2.6.3) ----
+# DDY13 (15l changes_not_read_with_the_rulebook) the changes are not read again with the rulebook
+kp '      loadCh(); // 改過的紀錄跟著規章一起重讀(2.6.3)' \
+   '      // not read'
+# DDY14 (15l changes_old_cell_named_by_todays_kind) a cell deleted and added again as another kind
+# is called by today's kind in the versions before
+kp "c.change === 'added' || c.change === 'removed' || (Array" \
+   "(Array"
+# DDY15 (15l changes_redrawn_without_a_change, R15) the same answer is drawn again
+kp '    if (sig === CH.drawn) return; // 一樣不動' \
+   '    // drawn every time'
+# DDY16 (15l changes_side_bad_not_said) a version that cannot be read is not said
+kp '{ CH.sideBad = true; drawCh(); }' \
+   '{ drawCh(); }'
+# DDY17 (15l changes_code_shown, R23) the page's own code is shown as who changed it
+kp "const chBy = (by) => W[by === 'aib' ?" \
+   "const chBy = (by) => /^page:/.test(by) ? by : W[by === 'aib' ?"
 
 # DDY0 the control: a change to a comment only must leave every flow test green (R18)
 python3 -I - crates/aib-store/src/flow/dry.rs <<'PY'
