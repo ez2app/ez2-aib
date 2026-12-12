@@ -365,6 +365,16 @@ pub fn turn_args(base_argv: &[String], turn_idx: usize, prompt_file: &str) -> Ve
 /// line gives. Nothing on this machine; the seat's words take every other tool away.
 const SEEN_TOOLS: &[&str] = &["X search:"];
 
+/// The tool a `tool_call` line names.
+fn tool_call(line: &Value) -> Option<String> {
+    (line.get("type").and_then(Value::as_str) == Some("tool_call")).then(|| {
+        line.get("toolName")
+            .and_then(Value::as_str)
+            .unwrap_or(crate::turn_wire::UNNAMED)
+            .to_owned()
+    })
+}
+
 /// grok as a [`Brand`] of [`crate::turn_wire`]: the prompt in a private file
 /// (`--prompt-file`), `-s` on turn 1 and `-r` after; its `text` pieces gathered into one
 /// `assistant` line said before the `result`.
@@ -399,13 +409,8 @@ impl Brand for Grok {
     fn tools(&self) -> &'static [&'static str] {
         SEEN_TOOLS
     }
-    fn tool_used(&self, line: &Value) -> Option<String> {
-        (line.get("type").and_then(Value::as_str) == Some("tool_call")).then(|| {
-            line.get("toolName")
-                .and_then(Value::as_str)
-                .unwrap_or(crate::turn_wire::UNNAMED)
-                .to_owned()
-        })
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        tool_call
     }
     fn finish(&mut self) -> Vec<String> {
         assistant_line(&std::mem::take(&mut self.text))
@@ -790,8 +795,7 @@ mod tests {
     #[test]
     fn only_groks_own_search_goes_on() {
         let on = |v: serde_json::Value| {
-            Grok::default()
-                .tool_used(&v)
+            Grok::default().tool_used()(&v)
                 .is_none_or(|t| Grok::default().tools().contains(&t.as_str()))
         };
         assert!(on(

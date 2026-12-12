@@ -33,11 +33,11 @@ ag '            None => kind.to_owned(),' \
 ag '        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("DONE") => {' \
    '        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("NEVER") => {' "$LIST"
 # TT6 the turn's lines are not looked at for tools
-tw '        unlisted = tool_unlisted(brand, &line);' \
-   '        unlisted = tool_unlisted(brand, &line).filter(|_| false);' "$ENDS"
+tw '            if let Some(tool) = tool_unlisted(tools, used, &line) {' \
+   '            if let Some(tool) = tool_unlisted(tools, used, &line).filter(|_| false) {' "$ENDS"
 # TT7 the list is turned round: the listed tool ends the turn
-tw '    (!brand.tools().contains(&tool.as_str())).then(|| {' \
-   '    (brand.tools().contains(&tool.as_str())).then(|| {' "$ENDS"
+tw '    (!tools.contains(&tool.as_str())).then(|| {' \
+   '    (tools.contains(&tool.as_str())).then(|| {' "$ENDS"
 # TT8 the turn has no limit
 tw '        let end = Instant::now().checked_add(limit);' \
    '        let end = Instant::now().checked_add(limit + Duration::from_secs(20));' "$LATE"
@@ -67,8 +67,8 @@ ag '            let late = text("finished_reason") == "print_timeout";' \
    '            let late = text("finished_reason") == "never";' \
    agy_wire::tests::agys_own_time_limit_is_a_cut_turn_not_an_answer
 # TT14 a grok tool with no name is passed over
-kn aibd/src/grok_wire.rs '                .unwrap_or(crate::turn_wire::UNNAMED)' \
-   '                .unwrap_or(SEEN_TOOLS[0])' \
+kn aibd/src/grok_wire.rs '            .unwrap_or(crate::turn_wire::UNNAMED)' \
+   '            .unwrap_or(SEEN_TOOLS[0])' \
    grok_wire::tests::only_groks_own_search_goes_on
 # TT15 a copilot worker is not seen
 kn aibd/src/copilot_wire.rs 'kind.starts_with("subagent.")' 'kind.starts_with("sub-agent.")' \
@@ -115,16 +115,6 @@ tw '    let mut active = locked(&st.active);
    '    let run = locked(&st.active).take();
     if let Some(mut r) = run {' \
    turn_wire::tests::a_seat_stopped_while_the_limit_stops_its_turn_does_not_say_clean
-# TT19 the reason is written before the stop (afb95 L1)
-tw '            cut = true;
-            break;
-        }
-        for out_line' \
-   '            write_line(out_w, &stopped_line("", WHY_TOOL, 1));
-            cut = true;
-            break;
-        }
-        for out_line' turn_wire::tests::a_turn_is_stopped_before_a_word_is_written
 # TT20 a turn past its limit waits for its output to close (aeb5c L3)
 tw '            Ok(Msg::Late) | Err(_) => break,' \
    '            Ok(Msg::Late) => continue,
@@ -154,3 +144,7 @@ ef '    std::fs::create_dir(dir)
         .and_then' '    std::fs::create_dir_all(dir)
         .and_then' what_is_already_there_is_not_taken_for_a_new_folder
 ;; esac
+# TT19 the turn stops it once it comes to the line, not the reader at the line
+tw '                stop_active(&reader_st);
+                let _ =' '                let _ = &reader_st;
+                let _ =' turn_wire::tests::a_turn_is_stopped_though_nobody_reads_what_it_said

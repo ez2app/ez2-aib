@@ -67,8 +67,9 @@ pub trait Brand: Send + 'static {
     /// brings a new tool is met the same way.
     fn tools(&self) -> &'static [&'static str];
     /// The tool one output line says the program uses, `None` for a line that is about none. A
-    /// line that is about a tool and does not say which is answered with [`UNNAMED`].
-    fn tool_used(&self, line: &Value) -> Option<String>;
+    /// line that is about a tool and does not say which is answered with [`UNNAMED`]. A plain
+    /// function: the thread that reads the output asks it, whatever the turn is busy with.
+    fn tool_used(&self) -> fn(&Value) -> Option<String>;
     /// A turn is over, however it ended: take away what the program may have left for this
     /// conversation outside the seat's folder (`env` is what it ran with), only when its
     /// programs are `gone`. What is there and stays is said to the person in the answer.
@@ -89,10 +90,10 @@ pub const UNNAMED: &str = "unnamed";
 /// timers (`schedule`), `swarm` and subagents run whatever the deny rules say, and a repeating
 /// timer keeps the turn from ending. Seen here, the turn's tree is stopped at once; stopped at
 /// that line, none of the three left anything behind.
-fn tool_unlisted(brand: &dyn Brand, raw: &str) -> Option<String> {
+fn tool_unlisted(tools: &[&str], used: fn(&Value) -> Option<String>, raw: &str) -> Option<String> {
     let v = serde_json::from_str::<Value>(raw.trim()).ok()?;
-    let tool = brand.tool_used(&v)?;
-    (!brand.tools().contains(&tool.as_str())).then(|| {
+    let tool = used(&v)?;
+    (!tools.contains(&tool.as_str())).then(|| {
         let shown: String = tool
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || "._-: ".contains(*c))
@@ -476,12 +477,11 @@ enum Msg {
     Line(String),
     /// stdout or stderr closed.
     Closed,
+    /// The line after the last one named this tool, which is on no list: the turn is stopped.
+    Unlisted(String),
     /// The time limit stopped the turn.
     Late,
 }
-
-/// Lines read ahead of the turn at most.
-const AHEAD: usize = 64;
 
 /// Stop the turn's tree and keep what that said. The lock on `active` is held until both are
 /// done (aeb5c REVIEW-agy-1529 M1): a session stop that comes meanwhile waits, and then finds
@@ -498,11 +498,7 @@ fn stop_active(st: &State) {
 }
 
 impl TimeLimit {
-    fn start(
-        st: &Arc<State>,
-        limit: Duration,
-        tell: mpsc::SyncSender<Msg>,
-    ) -> Result<Self, String> {
+    fn start(st: &Arc<State>, limit: Duration, tell: mpsc::Sender<Msg>) -> Result<Self, String> {
         let over = Arc::new((Mutex::new(0u64), Condvar::new()));
         let late = Arc::new(AtomicBool::new(false));
         let (o, l, st) = (over.clone(), late.clone(), st.clone());
@@ -522,7 +518,6 @@ impl TimeLimit {
                 }
                 l.store(true, Ordering::SeqCst);
                 stop_active(&st);
-                // full only while the turn still reads, gone once it does not
                 let _ = tell.send(Msg::Late);
             })
             .map_err(|_| "the turn's time limit could not be started".to_owned())?;
@@ -533,8 +528,7 @@ impl TimeLimit {
         })
     }
 
-    /// The turn's output closed, or was cut: whether it was this limit that ended it. The
-    /// turn's receiver is dropped before this, so the thread waited for is not waiting itself.
+    /// The turn's output closed, or was cut: whether it was this limit that ended it.
     fn finish(&mut self) -> bool {
         *locked(&self.over.0) += 1;
         self.over.1.notify_all();
@@ -578,7 +572,7 @@ fn run_turn(
     let output = run.take_output();
     let input = run.take_input();
     *locked(&st.active) = Some(run);
-    let (tell, said) = mpsc::sync_channel::<Msg>(AHEAD);
+    let (tell, said) = mpsc::channel::<Msg>();
     let mut limit = match TimeLimit::start(st, turns.limit, tell.clone()) {
         Ok(l) => l,
         Err(why) => {
@@ -622,10 +616,18 @@ fn run_turn(
         }
         let _ = err_tell.send(Msg::Closed);
     });
+    let (tools, used, reader_st) = (brand.tools(), brand.tool_used(), st.clone());
     std::thread::spawn(move || {
         let mut br = BufReader::new(stdout);
         let mut line = String::new();
         while br.read_line(&mut line).unwrap_or(0) > 0 {
+            // stopped here, at the line, before a word is written (afb95 L1): what the turn
+            // wrote before may still wait for a slow reader
+            if let Some(tool) = tool_unlisted(tools, used, &line) {
+                stop_active(&reader_st);
+                let _ = tell.send(Msg::Unlisted(tool));
+                return;
+            }
             if tell.send(Msg::Line(std::mem::take(&mut line))).is_err() {
                 return;
             }
@@ -643,13 +645,13 @@ fn run_turn(
                 open -= 1;
                 continue;
             }
+            Ok(Msg::Unlisted(tool)) => {
+                unlisted = Some(tool);
+                cut = true;
+                break;
+            }
             Ok(Msg::Late) | Err(_) => break,
         };
-        unlisted = tool_unlisted(brand, &line);
-        if unlisted.is_some() {
-            cut = true;
-            break;
-        }
         for out_line in brand.lines(&line) {
             // a result says why in aibd's own fixed words or not at all
             let out_line = result_why_fixed(&out_line);
@@ -665,8 +667,8 @@ fn run_turn(
         }
     }
     if cut {
-        // M1: the whole tree stopped now, before a word is written (afb95 L1: a page that
-        // reads slowly would hold the stop), and nothing more of its output read or written
+        // M1: the whole tree stopped now (by the reader already for a tool), and nothing more
+        // of its output read or written
         stop_active(st);
     }
     drop(said);
@@ -1010,9 +1012,11 @@ mod tests {
         fn tools(&self) -> &'static [&'static str] {
             &["listed"]
         }
-        fn tool_used(&self, line: &Value) -> Option<String> {
-            line.get("tool")
-                .map(|t| t.as_str().unwrap_or(UNNAMED).to_owned())
+        fn tool_used(&self) -> fn(&Value) -> Option<String> {
+            |line| {
+                line.get("tool")
+                    .map(|t| t.as_str().unwrap_or(UNNAMED).to_owned())
+            }
         }
         fn clear_after_turn(
             &self,
@@ -1065,8 +1069,8 @@ mod tests {
         fn tools(&self) -> &'static [&'static str] {
             &[]
         }
-        fn tool_used(&self, _line: &Value) -> Option<String> {
-            None
+        fn tool_used(&self) -> fn(&Value) -> Option<String> {
+            |_| None
         }
         fn finish(&mut self) -> Vec<String> {
             Vec::new()
@@ -1326,16 +1330,20 @@ mod tests {
             .iter()
             .filter_map(|a| a.strip_prefix("out=").map(str::to_owned))
             .collect();
-        for l in &said {
-            writeln!(w, "{l}").unwrap();
-        }
+        // written beside: more than a pipe holds waits for its reader
+        let (open, lines) = (w.try_clone().unwrap(), said.clone());
+        std::thread::spawn(move || {
+            for l in &lines {
+                let _ = writeln!(w, "{l}");
+            }
+        });
         Ok(Box::new(StayTurn {
             out: Some(Output {
                 stdout: Box::new(r),
                 stderr: Box::new(std::io::Cursor::new(Vec::new())),
             }),
             input: spec.input.then(|| Box::new(Vec::<u8>::new()) as Input),
-            open: Some(w),
+            open: Some(open),
             said,
             dir: PathBuf::from(&spec.env[0].1),
         }))
@@ -1472,6 +1480,29 @@ mod tests {
         let long = Duration::from_secs(60);
         let (v, _, _) = stay_turn(&["goes slowly", r#"{"tool":"schedule"}"#], long);
         assert_eq!(v["why"], WHY_TOOL);
+    }
+
+    /// The same with far more said before it than the pipes hold, and nobody reading.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // waits for the stand-in on a plain sleep
+    fn a_turn_is_stopped_though_nobody_reads_what_it_said() {
+        let d = tempfile::tempdir().unwrap();
+        let talk = format!(
+            r#"MADE {{"type":"assistant","text":"{}"}}"#,
+            "x".repeat(1000)
+        );
+        let mut said = vec![talk.as_str(); 400];
+        said.push(r#"{"tool":"schedule"}"#);
+        let (_s, _input, _out) = stay_seat(d.path(), &said, Duration::from_secs(60));
+        let mut stopped = false;
+        for _ in 0..500 {
+            stopped = d.path().join("stopped").exists();
+            if stopped {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(stopped, "reason: stop_waits_for_a_reader");
     }
 
     /// aeb5c REVIEW-agy-1529 L3: something got away and keeps the output open.

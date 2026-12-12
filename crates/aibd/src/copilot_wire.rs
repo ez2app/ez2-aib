@@ -585,14 +585,16 @@ impl Brand for Copilot {
     fn tools(&self) -> &'static [&'static str] {
         &[]
     }
-    fn tool_used(&self, line: &Value) -> Option<String> {
-        let kind = line.get("type").and_then(Value::as_str)?;
-        (kind.starts_with("tool.") || kind.starts_with("subagent.")).then(|| {
-            line.pointer("/data/toolName")
-                .and_then(Value::as_str)
-                .unwrap_or(kind)
-                .to_owned()
-        })
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        |line| {
+            let kind = line.get("type").and_then(Value::as_str)?;
+            (kind.starts_with("tool.") || kind.starts_with("subagent.")).then(|| {
+                line.pointer("/data/toolName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(kind)
+                    .to_owned()
+            })
+        }
     }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
@@ -1241,7 +1243,7 @@ mod tests {
     /// A copilot seat has no tools: a line of a tool or a worker is on no list, named or not.
     #[test]
     fn any_copilot_tool_is_off_the_list() {
-        let used = |v: serde_json::Value| Copilot::default().tool_used(&v);
+        let used = |v: serde_json::Value| Copilot::default().tool_used()(&v);
         assert!(Copilot::default().tools().is_empty());
         assert_eq!(
             used(json!({"type": "tool.execution_start", "data": {"toolName": "bash"}})).as_deref(),

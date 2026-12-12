@@ -468,8 +468,8 @@ impl Brand for Agy {
     fn tools(&self) -> &'static [&'static str] {
         TOOLS
     }
-    fn tool_used(&self, line: &Value) -> Option<String> {
-        step_tool(line)
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        step_tool
     }
     fn clear_after_turn(
         &self,
