@@ -9,6 +9,7 @@
 //! `409 idempotency_conflict`. Nothing is written in either case.
 
 use crate::api::AppState;
+use crate::dev_flow_steps::SeatCopy;
 use crate::personas::{PersonaCard, PersonaSourceError};
 use crate::sessions::{json_content_type, new_id, now_rfc3339, ApiError};
 use aib_core::state::SeatState;
@@ -282,6 +283,87 @@ pub fn folder_owner(
     let owner = base_author(p, read)?;
     (owner.starts_with("seat_") && owner != me && is_seat(&owner))
         .then(|| serde_json::json!({"seat": seat_code(&owner), "how": "tree"}))
+}
+
+/// The author whose folder the work of `seat`, in `cwd`, is merged into by 合回; `Err`: never
+/// merged here, and why (the two refusals [`merge_back_expect`] answers).
+fn merges_into(
+    cwd: &str,
+    seat: &str,
+    read: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> Result<String, &'static str> {
+    let author = base_author(std::path::Path::new(cwd), read).unwrap_or_default();
+    // 5d33a N6: a registered repo's own checkout is never written by aibd for a seat
+    if crate::repos::is_repo_copy(&author) {
+        return Err("a copy of a registered repo is not merged into the repo's own checkout");
+    }
+    let owner = folder_owner(cwd, seat, &|_| true, read);
+    if !owner.is_some_and(|o| o["how"] == "tree") {
+        return Err("合回 is for a seat in its own tree off another seat's folder");
+    }
+    Ok(author)
+}
+
+/// Whether 合回 could ever take the work in `cwd` of `seat` (AI Dev Flow 2.4.5 B): not when the
+/// folder is gone or [`merges_into`] refuses it. None: not read, nothing is said of it (R25).
+fn mergeable_in(cwd: &str, seat: &str) -> Option<bool> {
+    if !std::path::Path::new(cwd).try_exists().ok()? {
+        return Some(false);
+    }
+    let unread = std::cell::Cell::new(false);
+    let read = |p: &std::path::Path| match std::fs::read_to_string(p) {
+        // there and not a base file (half written, say) is not read either
+        Ok(text) => {
+            let reads = serde_json::from_str::<serde_json::Value>(&text).is_ok();
+            unread.set(unread.get() || !reads);
+            reads.then_some(text)
+        }
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                unread.set(true);
+            }
+            None
+        }
+    };
+    let into = merges_into(cwd, seat, &read);
+    (!unread.get()).then_some(into.is_ok())
+}
+
+/// [`mergeable_in`] of the folder `seat` is kept in; a seat with none kept has none.
+pub fn mergeable(store: &aib_store::Store, seat: &str) -> Option<bool> {
+    match store.seat_meta(seat) {
+        Ok(Some(m)) => mergeable_in(&m.cwd, seat),
+        Ok(None) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// Where the copy a seat works in comes from: the base file beside `cwd` as it is kept.
+fn copy_in(cwd: &str) -> SeatCopy {
+    let Some(above) = std::path::Path::new(cwd).parent() else {
+        return SeatCopy::No;
+    };
+    let raw = match std::fs::read_to_string(above.join(crate::seat_worktree::BASE_FILE)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return SeatCopy::No,
+        Err(_) => return SeatCopy::Unread,
+    };
+    let v = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_default();
+    v["base"].as_str().map_or(SeatCopy::Unread, |b| {
+        let base = std::path::PathBuf::from(b);
+        // one folder, however it was named
+        SeatCopy::Of(std::fs::canonicalize(&base).unwrap_or(base))
+    })
+}
+
+/// [`copy_in`] of the folder `seat` is kept in (AI Dev Flow 2.4.5 B); a seat with none kept has
+/// none.
+pub fn copy_of(store: &aib_store::Store, seat: &str) -> SeatCopy {
+    match store.seat_meta(seat) {
+        Ok(Some(m)) => copy_in(&m.cwd),
+        Ok(None) => SeatCopy::No,
+        Err(_) => SeatCopy::Unread,
+    }
 }
 
 fn state_str(s: SeatState) -> String {
@@ -1473,26 +1555,12 @@ pub async fn merge_back_expect(
         _ => return internal(),
     };
     let read = |p: &std::path::Path| std::fs::read_to_string(p).ok();
-    let in_tree =
-        folder_owner(&meta.cwd, &seat_id, &|_| true, &read).is_some_and(|o| o["how"] == "tree");
-    if !in_tree {
-        return Refusal(
-            "seat_id",
-            "合回 is for a seat in its own tree off another seat's folder",
-        )
-        .into_response();
-    }
     // 519d0 11-20 後審: the author seat in a turn reads and writes its folder as it goes, so
     // a merge then is refused; open but idle it is fine (told in the thread below)
-    let author = base_author(std::path::Path::new(&meta.cwd), &read).unwrap_or_default();
-    // 5d33a N6: a registered repo's own checkout is never written by aibd for a seat
-    if crate::repos::is_repo_copy(&author) {
-        return Refusal(
-            "seat_id",
-            "a copy of a registered repo is not merged into the repo's own checkout",
-        )
-        .into_response();
-    }
+    let author = match merges_into(&meta.cwd, &seat_id, &read) {
+        Ok(author) => author,
+        Err(why) => return Refusal("seat_id", why).into_response(),
+    };
     if !author.is_empty() && st.sessions.in_turn(&author) {
         return conflict(
             "author_busy",
@@ -4488,6 +4556,63 @@ mod tests {
             folder_owner("/elsewhere/seat_zzzz", "seat_c", &is_seat, &none),
             None
         );
+    }
+
+    // AI Dev Flow 2.4.5 B (做法 r6 §2): the work of a seat in its own copy off another seat's
+    // folder can be merged; off a registered repo, in a folder of its own, or gone: never; a base
+    // file that cannot be read says neither
+    #[test]
+    fn which_seats_work_can_be_merged_is_known_before_it_is_asked_for() {
+        use super::{copy_in, mergeable_in, SeatCopy};
+        let d = tempfile::tempdir().expect("tempdir");
+        let copy = |name: &str, author: &str| {
+            let cwd = d.path().join(name).join("repo");
+            std::fs::create_dir_all(&cwd).expect("dir");
+            let base = serde_json::json!({ "base": "/x", "author": author }).to_string();
+            std::fs::write(d.path().join(name).join("aibd-base.json"), base).expect("base");
+            cwd.to_str().expect("utf-8").to_owned()
+        };
+        let own = copy("wt01", "seat_aaaa1111");
+        assert_eq!(mergeable_in(&own, "seat_bbbb2222"), Some(true));
+        let repo = copy("wt02", "repo:shop");
+        assert_eq!(
+            mergeable_in(&repo, "seat_bbbb2222"),
+            Some(false),
+            "reason: a_registered_repos_copy"
+        );
+        let alone = d.path().join("seat_bbbb2222");
+        std::fs::create_dir_all(&alone).expect("dir");
+        let alone = alone.to_str().expect("utf-8");
+        assert_eq!(mergeable_in(alone, "seat_bbbb2222"), Some(false));
+        let gone = d.path().join("wt09").join("repo");
+        let gone = gone.to_str().expect("utf-8");
+        assert_eq!(
+            mergeable_in(gone, "seat_bbbb2222"),
+            Some(false),
+            "reason: a_folder_gone"
+        );
+        // a folder where the file should be: there, and not to be read
+        let cwd = d.path().join("wt03").join("repo");
+        std::fs::create_dir_all(&cwd).expect("dir");
+        std::fs::create_dir_all(d.path().join("wt03").join("aibd-base.json")).expect("dir");
+        assert_eq!(
+            mergeable_in(cwd.to_str().expect("utf-8"), "seat_bbbb2222"),
+            None,
+            "reason: not_read_taken_as_never"
+        );
+        let half = copy("wt04", "seat_aaaa1111");
+        std::fs::write(d.path().join("wt04").join("aibd-base.json"), "{\"ba").expect("base");
+        assert_eq!(
+            mergeable_in(&half, "seat_bbbb2222"),
+            None,
+            "reason: half_a_file_taken_as_never"
+        );
+        // and where a copy comes from: the folder, none of its own, or not read
+        assert_eq!(copy_in(&own), SeatCopy::Of("/x".into()));
+        assert_eq!(copy_in(alone), SeatCopy::No, "reason: a_copy_it_has_not");
+        for c in [cwd.to_str().expect("utf-8"), &half] {
+            assert_eq!(copy_in(c), SeatCopy::Unread, "reason: taken_as_none");
+        }
     }
 
     // #869 rust (windows-latest) round 2: `work_path` joins with the platform's separator, so on

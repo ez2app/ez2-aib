@@ -65,8 +65,8 @@ kb '        Some(w) => w.iter().map(|x| name_key(x)).collect(),' \
    '        Some(_) => vec![name_key(name)],' \
    a_name_is_compared_without_case_and_a_builtin_by_its_four_words
 # DRO9 (r2 M2) a small item accepted is counted for 補審 too
-kb '        if !started || done {' \
-   '        let _ = done; if !started {' \
+kb '        let rest = !started || done;' \
+   '        let rest = !started || (done && minor.is_empty());' \
    a_review_put_back_before_work_asks_first_and_is_counted_again
 # DRO10 (r2 M2) a review that was before the task already is counted again
 kb '    !matches!((was, p_old), (Some(j), Some(q)) if is_before(j, q))' \
@@ -97,11 +97,11 @@ ka $'    if let Wrote::New(row) = &w {\n        journal_new(&db, cx.store, FlowT
    $'    if let Wrote::New(row) = &w {\n        journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);\n        crate::dev_flow_graph::version_bumped(cx.store, row);' \
    a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it
 # DRO16b (aeb5c int6 L1) the 補審 asked for during a rollback are not looked at after it
-kd '            self.walk_pending(&minor);' \
-   '            let _ = &minor;' \
+kd '            if self.walk_pending_in(&snap, &minor) {' \
+   '            if minor.is_empty() && self.walk_pending_in(&snap, &minor) {' \
    a_backfill_asked_during_a_rollback_is_walked_after_it
 # DRO16c (aeb5c int7 M1) the switch on, or a start with it on, leaves the waiting 補審 there
-kd '        self.walk_all_pending();' '        let _ = &self.db;' \
+kd $'        self.walk_all_pending();\n        self.desk.everyone();' '        self.desk.everyone();' \
    a_backfill_left_waiting_is_walked_when_the_plugin_is_on
 # DRO17 (§1) a project names no rulebook
 ka '    if is_project && b.rulebook.is_none() {' \
@@ -241,8 +241,8 @@ kf '            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, R
    '            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, Role::Review)?,' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO51 (aeb5c r3 L1) the small item's reviews after 交完成單 are not walked one at a time
-kd '            k if rb::after_hand_in(k) => way.all && !rb::walked(&walks, k) && !there(k),' \
-   '            k if rb::after_hand_in(k) => k == REVIEW_PERSON && way.all && !rb::walked(&walks, k) && !there(k),' \
+kd '            k if rb::after_hand_in(k) => way.all && !rb::walked(&walks, k) && !review_held(c),' \
+   '            k if rb::after_hand_in(k) => k == REVIEW_PERSON && way.all && !rb::walked(&walks, k) && !review_held(c),' \
    after_the_last_hand_in_the_small_items_reviews_go_one_at_a_time
 # DRO52 (aeb5c N2, 18992 L3) the 驗收 does not wait for a small item's review sent
 ka '            let review_out = kind == REVIEW && db.called_at(&step)?;' \

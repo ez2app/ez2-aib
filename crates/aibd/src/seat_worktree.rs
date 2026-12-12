@@ -1226,7 +1226,25 @@ pub fn names_between(
         return Err(CannotCheck::BadName);
     }
     repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
-    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)
+    names_brought(base_dir, hooks, done, &[claim], None).map_err(CannotCheck::Git)
+}
+
+/// 2.4.5 B 做法 r10 §1: the files every commit from `claim` to `head` touched, the ones the
+/// author's HEAD holds too: what a seat whose copy stood at `claim` would take in with `head`. The
+/// count is [`names_between`]'s but for that, merges read against their parents all the same; a
+/// settings file a merge has as `claim` has it is not counted (afb95 on b6d2093fd L2: the merges
+/// of the author's folder itself are in the range, and list what the seat has already).
+pub fn names_taken_in(
+    base_dir: &Path,
+    hooks: &Path,
+    claim: &str,
+    head: &str,
+) -> Result<Vec<String>, CannotCheck> {
+    if !full_sha(claim) || !full_sha(head) {
+        return Err(CannotCheck::BadName);
+    }
+    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
+    names_brought(base_dir, hooks, head, &[claim], Some(claim)).map_err(CannotCheck::Git)
 }
 
 /// 7.1.2 6.1 (18992 N1, aeb5c N1): the files the seat committed before its first claim that 合回
@@ -1426,7 +1444,8 @@ pub fn lines_between(
 
 /// The one count of what `head` brings into the repository at `dir` ([`merge_back`]'s list and
 /// [`names_between`]'s), in the range `<head> ^<each of not> ^HEAD` (`^HEAD`: what the author's
-/// branch already has is left out):
+/// branch already has is left out; with `had`, the head a seat has already, it is not, and a
+/// merge's settings file that is the same there is not listed, [`names_taken_in`]):
 /// - every commit but merges, against its one parent (`git log --no-merges --no-renames
 ///   --name-only`; renames as delete + add);
 /// - every merge M against each parent after the first, `git diff M^k M` for k >= 2 (18992
@@ -1442,11 +1461,14 @@ fn names_brought(
     hooks: &Path,
     head: &str,
     not: &[&str],
+    had: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let nots: Vec<String> = not.iter().map(|n| format!("^{n}")).collect();
     let mut range = vec![head];
     range.extend(nots.iter().map(String::as_str));
-    range.push("^HEAD");
+    if had.is_none() {
+        range.push("^HEAD");
+    }
     let mut args = vec![
         "log",
         "--no-merges",
@@ -1468,12 +1490,26 @@ fn names_brought(
         for parent in ids.skip(1) {
             let parent_diff = ["diff", "--no-renames", "--name-only", "-z", parent, merge];
             let got = git(dir, hooks, &parent_diff)?;
-            names.extend(nul_names(&got));
+            for p in nul_names(&got) {
+                let same = match had {
+                    Some(h) if loads_as_settings(&p) => same_in(dir, hooks, h, merge, &p)?,
+                    _ => false,
+                };
+                if !same {
+                    names.push(p);
+                }
+            }
         }
     }
     names.sort();
     names.dedup();
     Ok(names)
+}
+
+/// The file `path` is the same in the commits `a` and `b` (or in neither).
+fn same_in(dir: &Path, hooks: &Path, a: &str, b: &str, path: &str) -> Result<bool, String> {
+    let of = |c: &str| git(dir, hooks, &["ls-tree", "-z", "--full-tree", c, "--", path]);
+    Ok(of(a)? == of(b)?)
 }
 
 /// Names git wrote with `-z`.
@@ -1670,7 +1706,7 @@ fn merge_back_at(
     }
     // a commit that touched settings and was undone later still sits in history a seat could be
     // opened at (e6615ec630 從哪一顆開始): every commit is read ([`names_brought`])
-    let mut touched: Vec<String> = names_brought(&base_dir, hooks, &sha, &[])?
+    let mut touched: Vec<String> = names_brought(&base_dir, hooks, &sha, &[], None)?
         .into_iter()
         .filter(|p| loads_as_settings(p))
         .collect();

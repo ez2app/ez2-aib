@@ -1183,6 +1183,14 @@ pub fn tasks_of(snap: &Snapshot) -> Vec<(String, String)> {
         .collect()
 }
 
+/// [`tasks_of`] without the ones put aside on the page now, themselves or an item above them:
+/// the tasks a small item's hand-in, its reviews, its 補審 and its 驗收 count (2.4.5 B).
+pub fn counted_tasks(snap: &Snapshot) -> Vec<(String, String)> {
+    let mut all = tasks_of(snap);
+    all.retain(|(t, _)| !snap.aside.contains(t));
+    all
+}
+
 /// A key as a kind: the kind of the cell of that key in `cells`, else the key (a built-in
 /// cell's key is its kind).
 pub fn kind_in(key: &str, cells: &[&[Cell]]) -> String {
@@ -1295,7 +1303,9 @@ fn newly_before(t: &TaskNow, i: usize, c: &Cell) -> bool {
 /// step) and not accepted (every task's latest verdict `ok`), waiting ones included. A small
 /// item's review counts once for it, checked at its most forward changed task, when not walked
 /// and no task is at that cell now; 審成果 / 你審 only once every task has handed in. 自查
-/// counts for each task past it that did not walk it.
+/// counts for each task past it that did not walk it. A task put aside holds no review of its
+/// small item ([`counted_tasks`]; all of them put aside: all count, for when they are back); its
+/// own 自查 is asked all the same, and is pending once it is back ([`pending_backfills`]).
 pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
     let tasks = tasks_of(after);
     let mut minors: Vec<&str> = tasks.iter().map(|(_, m)| m.as_str()).collect();
@@ -1303,27 +1313,35 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
     minors.dedup();
     let mut out = Vec::new();
     for minor in minors {
-        let ids: Vec<&str> = tasks
+        let every: Vec<&str> = tasks
             .iter()
             .filter(|(_, m)| m == minor)
             .map(|(t, _)| t.as_str())
             .collect();
-        let now: Vec<TaskNow> = ids
-            .iter()
-            .filter_map(|t| task_now(before, after, t))
-            .collect();
+        let here = |t: &&str| !after.aside.contains(*t);
+        let mut ids: Vec<&str> = every.iter().copied().filter(here).collect();
+        if ids.is_empty() {
+            ids.clone_from(&every);
+        }
+        let of = |ts: &[&str]| -> Vec<TaskNow> {
+            let now = ts.iter().filter_map(|t| task_now(before, after, t));
+            now.collect()
+        };
+        let all_now = of(&every);
+        let counted = all_now.iter().filter(|t| ids.contains(&t.id.as_str()));
+        let now: Vec<&TaskNow> = counted.collect();
         let started = now.iter().any(|t| t.at.is_some());
         let done = ids.iter().all(|t| accepted(after, t));
-        if !started || done {
-            continue;
-        }
+        // aeb5c on 2f6c9fa01 L2: then only what is put aside still owes, its own steps
+        let rest = !started || done;
         let project = after
             .items
             .iter()
             .find(|i| i.id == minor)
             .map(|i| i.project.clone())
             .unwrap_or_default();
-        let all_cells: Vec<&[Cell]> = now.iter().flat_map(|t| [&t.new[..], &t.old[..]]).collect();
+        let cells = all_now.iter().flat_map(|t| [&t.new[..], &t.old[..]]);
+        let all_cells: Vec<&[Cell]> = cells.collect();
         let kind_at = |t: &TaskNow| t.at.as_deref().map(|k| kind_in(k, &all_cells));
         // 2.4.4 r2 L1: in the person's own cell or its 問你, the task's steps say it
         let is_handed = |t: &TaskNow| match kind_at(t) {
@@ -1331,10 +1349,10 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
             Some(k) => HANDED_KINDS.contains(&k.as_str()),
             None => false,
         };
-        let all_in = now.iter().all(is_handed);
+        let all_in = now.iter().copied().all(is_handed);
         let unit_walks = walks_of(after, &ids, &all_cells);
-        let changed: Vec<&TaskNow> = now.iter().filter(|t| t.changed).collect();
-        let front = changed.iter().copied().max_by_key(|t| {
+        let changed = now.iter().copied().filter(|t| t.changed && !rest);
+        let front = changed.max_by_key(|t| {
             let p = t.at.as_deref().and_then(|a| place_in(&t.old, &t.new, a));
             p.map_or(0, |p| p.at * 2 + usize::from(!p.exact))
         });
@@ -1361,7 +1379,11 @@ pub fn backfills(before: &Snapshot, after: &Snapshot) -> Vec<Need> {
                 }
             }
         }
-        for t in &changed {
+        for t in &all_now {
+            let owes = after.aside.contains(&t.id) && !accepted(after, &t.id);
+            if !t.changed || (rest && !owes) {
+                continue;
+            }
             let own = walks_of(after, &[t.id.as_str()], &all_cells);
             for (i, c) in t.new.iter().enumerate() {
                 if unit_of_kind(&c.kind) != Some(Unit::Task) || !newly_before(t, i, c) {
@@ -1426,9 +1448,10 @@ fn in_force(snap: &Snapshot, b: &BackfillRow, tasks: &[String]) -> bool {
 /// `pending_backfills(unit)` (18992 L2, 2.2 做法 §0: step, 驗收, page ask it): the
 /// 補審 of the small item `minor` and its tasks that no step walked through yet: a step that
 /// walked one (`backfill_steps`) counts once its task left that cell passing. One whose kind
-/// the rulebook in force has no cell of is not pending ([`in_force`]).
+/// the rulebook in force has no cell of is not pending ([`in_force`]), nor is one of a task put
+/// aside while it is ([`counted_tasks`]).
 pub fn pending_backfills<'a>(snap: &'a Snapshot, minor: &str) -> Vec<&'a BackfillRow> {
-    let tasks: Vec<String> = tasks_of(snap)
+    let tasks: Vec<String> = counted_tasks(snap)
         .into_iter()
         .filter(|(_, m)| m == minor)
         .map(|(t, _)| t)

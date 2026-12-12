@@ -3,10 +3,11 @@
 //! nothing filed), never of `dev_flow_now`, so the two are held against each other (aeb5c M1 4).
 
 use super::*;
+use crate::dev_flow_brings::{Brings, Early, Of};
 use crate::dev_flow_desk::{follows, NO_CALLS};
 use crate::dev_flow_lookback::{Inbox, Letter, LOOKBACK_ID_PREFIX, SUBMIT};
 use crate::dev_flow_split::{SplitAct, SplitCx, ITEM_DEFER, ITEM_UNDEFER, NEEDS_SET};
-use crate::dev_flow_steps::{merge_state, writer_of_done};
+use crate::dev_flow_steps::{merge_state, writer_of_done, SeatCopy};
 use aib_store::flow::calls::{CallKey, CallWant, CALL_LETTER};
 use aib_store::flow::{DEFER, MARK_MERGED};
 use aib_store::MessageDb;
@@ -595,7 +596,7 @@ impl Walk {
             .tasks
             .iter()
             .map(|(m, _)| m.as_str())
-            .filter(|m| !self.aside(m) && self.unit(m) != unit)
+            .filter(|m| !self.aside(m) && (self.unit(m) != unit || self.alone(m)))
             .filter(|m| matches!(self.h.cell(m).as_deref(), Some(REVIEW | LOOKBACK)))
             .filter(|m| self.done_of(m).is_some_and(|(_, by, _)| by == w))
             .filter(|m| !merge_state(&self.h.db, m, None).expect("lit").lit)
@@ -719,6 +720,57 @@ impl Walk {
         }
     }
 
+    /// Whether another seat's task, not claimed yet, needs this very task, handed in and not
+    /// merged (做法 r7 §3), by what can be seen.
+    fn waited(&self, t: &str) -> bool {
+        let handed = matches!(self.h.cell(t).as_deref(), Some(REVIEW | LOOKBACK));
+        if !handed || self.aside(t) || self.merged_since(t) > 0 {
+            return false;
+        }
+        let Some((_, by, _)) = self.done_of(t) else {
+            return false;
+        };
+        let view = self.h.db.split_view(&self.p).expect("view").expect("there");
+        let mut needs = view.prereqs.iter().filter(|p| p.active && p.needs == t);
+        needs.any(|p| {
+            let mut of = self.tasks.iter().map(|(id, _)| id);
+            of.any(|id| {
+                let under = *id == p.item || self.unit(id) == p.item;
+                let open = id != t && !self.aside(id) && self.h.cell(id).is_none();
+                let writer = self.h.db.writer(id).expect("writer");
+                under && open && writer.is_some_and(|w| w != by)
+            })
+        })
+    }
+
+    /// Whether `t`'s done is reviewed by itself (做法 r9 §1): waited for, or its seat's and
+    /// claimed before one that is was handed in.
+    fn alone(&self, t: &str) -> bool {
+        if self.waited(t) {
+            return true;
+        }
+        let here = self.h.cell(t).as_deref() == Some(LOOKBACK) && self.merged_since(t) == 0;
+        let Some((_, by, _)) = self.done_of(t).filter(|_| here) else {
+            return false;
+        };
+        let moves = self.h.db.snapshot().expect("snapshot").moves;
+        let of = |id: &str, kind: TicketKind| {
+            let all = moves.iter().enumerate();
+            let is = all.filter(|(_, m)| m.item == id);
+            let is = is.filter(|(_, m)| m.ticket_kind.as_deref() == Some(kind.as_str()));
+            is.map(|(i, _)| i).collect::<Vec<usize>>()
+        };
+        let Some(claimed) = of(t, TicketKind::Claim).first().copied() else {
+            return false;
+        };
+        let mut others = self.tasks.iter().map(|(x, _)| x.as_str());
+        others.any(|x| {
+            let same = self.done_of(x).is_some_and(|(_, w, _)| w == by);
+            let later = of(x, TicketKind::Done).last().is_some_and(|d| *d > claimed);
+            x != t && same && later && self.waited(x)
+        })
+    }
+
     /// How many `merged` marks `t` has since its latest done was handed in.
     fn merged_since(&self, t: &str) -> usize {
         let at = self.done_of(t).map(|(d, _, _)| d.at).unwrap_or_default();
@@ -769,7 +821,8 @@ impl Walk {
                 all.into_iter()
                     .any(|(id, _)| self.h.cell(id).as_deref() == Some(c))
             };
-            let early = cell.as_deref() == Some(LOOKBACK) && in_unit(REVIEW) && !self.met(t);
+            let begun = in_unit(REVIEW) || self.alone(t);
+            let early = cell.as_deref() == Some(LOOKBACK) && begun && !self.met(t);
             let at_review = matches!(cell.as_deref(), Some(REVIEW_PLAN | REVIEW));
             if !(at_review || early) || self.unseen(t) {
                 continue;
@@ -1506,5 +1559,721 @@ fn a_seats_mode_never_changes() {
         sets.count(),
         0,
         "reason: a_mode_is_changed_and_nobody_looks"
+    );
+}
+
+/// A small item `name` with a task of each of `writers`, two seats (B, D) reviewing each.
+fn read_by_two(h: &Here, name: &str, writers: &[&str]) -> Vec<String> {
+    let (_, tasks) = h.minor(name, writers);
+    for t in &tasks {
+        ok(h.page(&assign(t, "review", D, &format!("rd-{t}"))));
+    }
+    tasks
+}
+
+/// `seat` claims `t` and hands it in.
+fn hands_in(h: &Here, seat: &str, t: &str) {
+    ok(h.seat(seat, &file(t, "claim", "mine", &format!("c-{t}"))));
+    ok(h.seat(seat, &file(t, "done", DONE_TEXT, &format!("d-{t}"))));
+}
+
+fn called_to_review(h: &Here, seat: &str, t: &str) -> bool {
+    let on = h.on(seat);
+    on.iter().any(|k| k.act == DO_REVIEW && k.item == t)
+}
+
+fn put(h: &Here, msgs: &MessageDb, act: &str, t: &str, key: &str) {
+    let rev = tree_rev_of(h, &h.project());
+    let body = json!({ "type": act, "item": t, "tree_rev": rev, "idem_key": key });
+    ok(h.split(msgs, &body));
+}
+
+// DNW36 (做法 r7 §3, r9 §1) one small item, two seats, the second task needs the first: the first
+// is reviewed by itself, merged, the second is called; then that one is reviewed and the first is
+// not again
+#[test]
+fn a_task_another_seat_waits_for_is_reviewed_by_itself() {
+    let h = here();
+    *h.repo.merged.lock().expect("merged") = true;
+    let t = read_by_two(&h, "Fruit", &[C, A]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, C, &t[0]);
+    assert!(
+        !called_to_review(&h, B, &t[0]),
+        "precondition: nobody_waits_for_it"
+    );
+    ok(h.split(&msgs, &need(&t[1], &t[0], true, "n1")));
+    for s in [B, D] {
+        assert!(
+            called_to_review(&h, s, &t[0]),
+            "reason: the_one_waited_for_is_not_reviewed"
+        );
+    }
+    assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]));
+    assert_eq!(h.now(A)["why"], "merge", "reason: merge_not_asked");
+    assert!(h.steps.record_merged(&t[0]).expect("merged"));
+    h.steps.desk().everyone();
+    assert_eq!(h.now(A)["item"], json!(t[1]), "reason: not_called_after");
+    hands_in(&h, A, &t[1]);
+    assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW));
+    assert!(called_to_review(&h, B, &t[1]));
+    assert!(
+        !called_to_review(&h, B, &t[0]),
+        "reason: reviewed_a_second_time"
+    );
+}
+
+// DNW37 the calls go when nobody waits any more: the waiting task is the same seat's, put aside,
+// not named to a seat, or claimed; a review already written is taken all the same
+#[test]
+fn nobody_waiting_takes_the_early_review_back() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[C, A]);
+    let msgs = crate::messages::scratch_db();
+    ok(h.split(&msgs, &need(&t[1], &t[0], true, "n1")));
+    hands_in(&h, C, &t[0]);
+    let called = || called_to_review(&h, B, &t[0]);
+    assert!(called(), "precondition: waited_for");
+    ok(h.page(&cancel(&t[1], "write", A, "x1")));
+    assert!(!called(), "reason: nobody_is_named_to_wait");
+    ok(h.page(&assign(&t[1], "write", C, "x2")));
+    assert!(!called(), "reason: the_same_seat_waits_for_no_merge");
+    assert!(h.would_take(B, &t[0], TicketKind::Review).is_ok());
+    ok(h.page(&assign(&t[1], "write", A, "x3")));
+    assert!(called());
+    ok(h.split(&msgs, &need(&t[1], &t[0], false, "n2")));
+    assert!(!called(), "reason: the_need_is_gone");
+}
+
+// DNW38 (aeb5c r7 M1, r9 §1) the same seat's other done, claimed before the one waited for was
+// handed in, is reviewed too, of another small item all the same; and until both are passed that
+// seat begins no other task, of the same small item either
+#[test]
+fn what_the_merge_may_bring_is_reviewed_with_it() {
+    let h = here();
+    h.steps.set_inbox(Arc::new(Empty));
+    let t = read_by_two(&h, "Fruit", &[C, A, C]);
+    let z = read_by_two(&h, "Zest", &[C, A]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, C, &z[0]);
+    hands_in(&h, C, &t[0]);
+    for (x, k) in [(&z[0], "l1"), (&t[0], "l2")] {
+        ok(h.look_back(C, x, k));
+    }
+    assert_eq!(
+        h.now(C)["item"],
+        json!(t[2]),
+        "precondition: the_next_is_called"
+    );
+    ok(h.split(&msgs, &need(&t[1], &t[0], true, "n1")));
+    assert!(called_to_review(&h, B, &t[0]));
+    assert!(
+        called_to_review(&h, B, &z[0]),
+        "reason: what_comes_with_it_is_not_reviewed"
+    );
+    assert_eq!(
+        h.now(C)["waits"],
+        "review",
+        "reason: the_head_under_review_moves_on"
+    );
+    for x in [&t[0], &z[0]] {
+        for s in [B, D] {
+            ok(h.seat(s, &file(x, "review", "fine", &format!("r-{x}-{s}"))));
+        }
+    }
+    assert_eq!(h.now(C)["item"], json!(t[2]), "reason: not_called_again");
+}
+
+// DNW39 (做法 r8 §3) the last task not handed in is put aside: the rest goes to its review, once;
+// with another still open it does not; brought back and handed in meanwhile, it is reviewed too
+#[test]
+fn the_last_open_task_put_aside_begins_the_review() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C, C]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    assert_eq!(
+        h.cell(&t[0]).as_deref(),
+        Some(LOOKBACK),
+        "reason: one_is_still_open"
+    );
+    put(&h, &msgs, ITEM_DEFER, &t[2], "d2");
+    assert_eq!(
+        h.cell(&t[0]).as_deref(),
+        Some(REVIEW),
+        "reason: never_reviewed"
+    );
+    assert!(called_to_review(&h, B, &t[0]));
+    let steps = h.db.steps_of(&t[0]).expect("steps").len();
+    h.steps.made_again();
+    assert_eq!(h.db.steps_of(&t[0]).expect("steps").len(), steps);
+    put(&h, &msgs, ITEM_UNDEFER, &t[1], "u1");
+    hands_in(&h, C, &t[1]);
+    assert!(
+        called_to_review(&h, B, &t[1]),
+        "reason: handed_in_during_the_review_and_not_in_it"
+    );
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    let steps = h.db.steps_of(&t[0]).expect("steps").len();
+    h.steps.made_again();
+    assert_eq!(
+        h.db.steps_of(&t[0]).expect("steps").len(),
+        steps,
+        "reason: reviewed_for_good_and_taken_back"
+    );
+}
+
+// DNW40 a task put aside before the others hand in is not waited for
+#[test]
+fn a_task_put_aside_is_no_part_of_the_hand_in() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let msgs = crate::messages::scratch_db();
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    hands_in(&h, A, &t[0]);
+    assert_eq!(
+        h.cell(&t[0]).as_deref(),
+        Some(REVIEW),
+        "reason: waits_for_what_is_put_aside"
+    );
+}
+
+// DNW41 the small item is done once every task of it not put aside on the page is accepted
+#[test]
+fn a_small_item_is_done_without_what_is_put_aside() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    let minor = h.db.item(&t[0]).expect("read").expect("item").parent;
+    let minor = minor.expect("reason: no_small_item");
+    assert!(!h.db.done(&minor).expect("done"));
+    h.accepted(&t[0], "v1");
+    assert!(
+        h.db.done(&minor).expect("done"),
+        "reason: waits_for_what_is_put_aside"
+    );
+}
+
+/// The small item `t` is under.
+fn above(h: &Here, t: &str) -> String {
+    let item = h.db.item(t).expect("read").expect("item");
+    item.parent.expect("reason: no_small_item")
+}
+
+/// The small item `minor` follows a rulebook of its own: 快速通道's cells and `cell`, after the
+/// cell `after`. With work in it already, what that puts before the work is confirmed.
+fn follows_with(h: &Here, minor: &str, after: &str, cell: Value) {
+    let mut cells = h.cells();
+    cells.remove(place(&cells, "review_plan"));
+    let at = place(&cells, after) + 1;
+    cells.insert(at, cell);
+    let book = h.created("Mine", "n1");
+    ok(h.page(&book_edit(&book, &cells, "n2")));
+    let count = ok(h.page(&dry(on_item(minor, Some(book.as_str()), "n3"))));
+    let named = confirmed(on_item(minor, Some(book.as_str()), "n4"), &count);
+    ok(h.page(&named));
+}
+
+// DNW43 (aeb5c on e031c9f89 M1) 審成果 then 你審: while one task is in 審成果, the other, in
+// 回頭看, is not taken to 你審, at a start, after a 先不做 of another small item, or handed in
+// again; once it passed, 你審 is walked, once
+#[test]
+fn the_persons_review_waits_for_the_seats_review() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let z = read_by_two(&h, "Zest", &[A, A]);
+    let minor = above(&h, &t[0]);
+    let by_me = review_cell("by_me", REVIEW_PERSON);
+    follows_with(&h, &minor, "review_other", by_me);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    hands_in(&h, C, &t[1]);
+    let first = || (h.cell(&t[0]), h.calls(&minor));
+    let still = (Some(LOOKBACK.to_owned()), vec![REVIEW.to_owned()]);
+    assert_eq!(first(), still, "precondition: one_review");
+    h.steps.made_again();
+    assert_eq!(first(), still, "reason: the_person_asked_at_a_start");
+    put(&h, &msgs, ITEM_DEFER, &z[0], "d1");
+    assert_eq!(first(), still, "reason: the_person_asked_by_a_put_aside");
+    h.repo.own_at(A, HEAD_2);
+    ok(h.seat(A, &file(&t[0], "done", "again", "d2")));
+    assert_eq!(first(), still, "reason: the_person_asked_by_a_hand_in");
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[1], "review", "fine", k)));
+    }
+    assert_eq!(
+        (h.cell(&t[1]).as_deref(), h.calls(&minor)),
+        (Some("by_me"), vec![REVIEW.to_owned(), "by_me".to_owned()]),
+        "reason: the_person_never_asked"
+    );
+}
+
+// DNW44 (aeb5c on e031c9f89 L2) the open task is taken out while its small item is put aside:
+// brought back, the small item goes to its review
+#[test]
+fn a_small_item_brought_back_goes_to_its_review() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let z = read_by_two(&h, "Zest", &[A]);
+    let (minor, other) = (above(&h, &t[0]), above(&h, &z[0]));
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    put(&h, &msgs, ITEM_DEFER, &minor, "d1");
+    let rev = tree_rev_of(&h, &h.project());
+    ok(h.page(&move_to(&t[1], Some(other.as_str()), 1, rev, "m1")));
+    assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+    put(&h, &msgs, ITEM_UNDEFER, &minor, "u1");
+    assert_eq!(
+        h.cell(&t[0]).as_deref(),
+        Some(REVIEW),
+        "reason: never_reviewed"
+    );
+}
+
+// DNW45 (aeb5c on e031c9f89 L3) a review put before work done, asked of a task put aside too: the
+// small item is accepted without that one's; brought back, it is walked
+#[test]
+fn a_review_owed_by_what_is_put_aside_holds_no_accept() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    hands_in(&h, C, &t[1]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[1], "review", "fine", k)));
+    }
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    let minor = above(&h, &t[0]);
+    follows_with(&h, &minor, "hand_in", review_cell("look", REVIEW_SELF));
+    assert_eq!(h.cell(&t[0]).as_deref(), Some("look"));
+    ok(h.seat(A, &file(&t[0], "review", "checked", "s1")));
+    assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
+    let snap = h.db.snapshot().expect("snapshot");
+    assert!(
+        rb::pending_backfills(&snap, &minor).is_empty(),
+        "reason: pending_for_what_is_put_aside"
+    );
+    h.accepted(&t[0], "v1");
+    put(&h, &msgs, ITEM_UNDEFER, &t[1], "u1");
+    assert_eq!(
+        h.cell(&t[1]).as_deref(),
+        Some("look"),
+        "reason: back_and_never_checked"
+    );
+}
+
+// DNW52 (aeb5c on 2f6c9fa01 L2) the rest is accepted, then a review is put before work done: what
+// is put aside still owes its own, brought back it is walked; what is accepted is asked nothing
+#[test]
+fn what_is_put_aside_owes_its_review_when_the_rest_is_accepted() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, A, &t[0]);
+    hands_in(&h, C, &t[1]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[1], "review", "fine", k)));
+    }
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    h.accepted(&t[0], "v1");
+    let minor = above(&h, &t[0]);
+    follows_with(&h, &minor, "hand_in", review_cell("look", REVIEW_SELF));
+    assert_ne!(
+        h.cell(&t[0]).as_deref(),
+        Some("look"),
+        "reason: accepted_work_asked_again"
+    );
+    put(&h, &msgs, ITEM_UNDEFER, &t[1], "u1");
+    assert_eq!(
+        h.cell(&t[1]).as_deref(),
+        Some("look"),
+        "reason: back_and_never_checked"
+    );
+}
+
+// DNW46 (aeb5c on e031c9f89 L4) the fifth cell counts and names no task put aside; what is put
+// aside is read the same from the whole file and from one project's tree
+#[test]
+fn a_look_back_names_nothing_put_aside() {
+    use crate::dev_flow_lookback::{next_task, reckon};
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, A, A]);
+    let z = read_by_two(&h, "Zest", &[C]);
+    let msgs = crate::messages::scratch_db();
+    put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    let item = h.db.item(&t[0]).expect("read").expect("item");
+    assert_eq!(
+        next_task(&h.db, &item, A).expect("read"),
+        Some(t[2].clone()),
+        "reason: called_next_to_what_is_put_aside"
+    );
+    let of_a = reckon(&h.db, &item, C).expect("read").others_now;
+    assert_eq!(of_a[0]["total"], 2, "reason: counted_though_put_aside");
+    put(&h, &msgs, ITEM_DEFER, &above(&h, &z[0]), "d2");
+    let view = h.db.split_view(&h.project()).expect("view").expect("there");
+    let tree = crate::dev_flow_summary::TreeNow::of(&view).out;
+    let tree: BTreeSet<String> = tree.into_iter().collect();
+    let out = h.db.aside_now().expect("aside");
+    assert!(out.contains(&z[0]), "reason: under_a_put_aside_not_out");
+    assert_eq!(out, tree);
+}
+
+/// [`two_writers`], C's Xigua handed in at [`HEAD_2`], passed and merged.
+fn xigua_merged() -> (Here, String, String) {
+    let (h, _, x1, y) = two_writers();
+    h.repo.own_at(C, HEAD_2);
+    hands_in(&h, C, &x1);
+    for (s, k) in [(B, "x1"), (D, "x2")] {
+        ok(h.seat(s, &file(&x1, "review", "fine", k)));
+    }
+    assert!(h.steps.record_merged(&x1).expect("merged"));
+    h.steps.desk().everyone();
+    (h, x1, y)
+}
+
+/// The heads `seat` may bring into its copy now.
+fn heads(h: &Here, seat: &str) -> Vec<String> {
+    let all = h.steps.desk().brings(seat).expect("brings").expect("read");
+    all.into_iter().map(|b| b.head).collect()
+}
+
+// DNW47 (做法 r10 §1, §2, §3) what a seat may bring into its copy: the head that passed and was
+// merged, of what its own claimed task needs; its answer, its task's read and the fetch say the
+// same. Not before its claim, not another seat, not put aside, with the need off, given to another
+// seat, handed in again since, in a rollback, or with the plugin off
+#[test]
+fn a_seat_brings_in_what_its_claimed_task_needs_and_nothing_else() {
+    let (h, x1, y) = xigua_merged();
+    let msgs = crate::messages::scratch_db();
+    let none = Vec::<String>::new();
+    assert_eq!(heads(&h, A), none, "reason: before_the_claim");
+    ok(h.seat(A, &file(&y, "claim", "mine", "cy")));
+    let all = h.steps.desk().brings(A).expect("brings").expect("read");
+    let want = crate::dev_flow_now::Bring {
+        item: y.clone(),
+        claim: Some(HEAD_1.to_owned()),
+        needs: x1.clone(),
+        head: HEAD_2.to_owned(),
+    };
+    assert_eq!(all, [want], "reason: not_the_passed_head");
+    assert_eq!(h.now(A)["bring"], json!([HEAD_2]), "reason: not_told");
+    let read = json!({ "type": crate::dev_flow_read::TASK_READ, "item": y });
+    let read = ok(h.seat(A, &read));
+    let want = json!([{ "task": x1, "head": HEAD_2, "cannot": null }]);
+    assert_eq!(read["bring"], want);
+    for s in [B, C, D] {
+        assert_eq!(heads(&h, s), none, "reason: another_seat {s}");
+    }
+    h.notes.gone.lock().expect("gone").push(A.to_owned());
+    assert_eq!(heads(&h, A), none, "reason: may_not_work_the_flow");
+    h.notes.gone.lock().expect("gone").clear();
+    *h.notes.unread.lock().expect("unread") = true;
+    let unread = h.steps.desk().brings(A).expect("brings");
+    assert_eq!(unread, None, "reason: not_read_taken_as_nothing");
+    *h.notes.unread.lock().expect("unread") = false;
+    put(&h, &msgs, ITEM_DEFER, &y, "d1");
+    assert_eq!(heads(&h, A), none, "reason: put_aside");
+    put(&h, &msgs, ITEM_UNDEFER, &y, "u1");
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: back");
+    ok(h.split(&msgs, &need(&y, &x1, false, "n2")));
+    assert_eq!(heads(&h, A), none, "reason: not_needed");
+    ok(h.split(&msgs, &need(&y, &x1, true, "n3")));
+    h.repo.own_at(C, &"3".repeat(40));
+    ok(h.seat(C, &file(&x1, "done", "again", "dx2")));
+    assert_eq!(heads(&h, A), none, "reason: an_older_head_or_not_passed");
+}
+
+// DNW48 the same, the task given to another seat: neither the one before nor, unclaimed, the one
+// after; and nothing while a rollback of the project runs
+#[test]
+fn a_task_given_away_or_rolled_back_brings_nothing_in() {
+    let (h, _, y) = xigua_merged();
+    ok(h.seat(A, &file(&y, "claim", "mine", "cy")));
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: may_bring");
+    ok(h.page(&assign(&y, "write", D, "w2")));
+    for s in [A, D] {
+        assert!(heads(&h, s).is_empty(), "reason: given_away {s}");
+    }
+    ok(h.page(&cancel(&y, "write", D, "w3")));
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: its_again");
+    let roll = aib_store::flow::NewRollback {
+        id: "dfj_bring".to_owned(),
+        project: h.project(),
+        item: y,
+        undo_of: None,
+        b: "b".repeat(40),
+        h: "c".repeat(40),
+        c: "d".repeat(40),
+        list_sha256: "e".repeat(64),
+        who: PAGE.to_owned(),
+        at: AT.to_owned(),
+        nth: None,
+    };
+    assert!(h.db.begin_rollback(roll).expect("begin").is_ok());
+    assert!(heads(&h, A).is_empty(), "reason: in_a_rollback");
+}
+
+// DNW49 (做法 r10 §6) a seat with no copy of its own is called to write nothing, named or half way
+// through, and the person is told; not read, it is called as any; what it handed in before it
+// looks back on
+#[test]
+fn a_seat_with_no_copy_of_its_own_is_not_called_to_write() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let says = |c: SeatCopy| {
+        *h.notes.copies.lock().expect("copies") = vec![(A.to_owned(), c)];
+        h.steps.desk().everyone();
+    };
+    let told = |why: &str| {
+        let now = h.now(A);
+        assert_eq!(now["why"], "no_copy_of_its_own", "reason: {why}");
+        assert!(h.on(A).is_empty(), "reason: called_all_the_same {why}");
+    };
+    says(SeatCopy::No);
+    told("named");
+    says(SeatCopy::Unread);
+    assert_eq!(h.now(A)["item"], json!(t[0]), "reason: not_called");
+    ok(h.seat(A, &file(&t[0], "claim", "mine", "c1")));
+    says(SeatCopy::No);
+    told("half_way");
+    says(SeatCopy::Of("/one".into()));
+    ok(h.seat(A, &file(&t[0], "done", DONE_TEXT, "d1")));
+    says(SeatCopy::No);
+    assert_eq!(h.now(A)["do"], DO_LOOKBACK, "reason: not_looked_back_on");
+}
+
+// DNW56 (aeb5c on b6d2093fd L4) with no copy of its own, what a seat handed in is still looked
+// back on, whatever else it is named to write; then the person is told
+#[test]
+fn a_seat_with_no_copy_looks_back_on_what_it_handed_in() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, A]);
+    hands_in(&h, A, &t[0]);
+    let no = vec![(A.to_owned(), SeatCopy::No)];
+    *h.notes.copies.lock().expect("copies") = no;
+    h.steps.desk().everyone();
+    let now = h.now(A);
+    assert_eq!(now["do"], DO_LOOKBACK, "reason: not_looked_back_on");
+    assert_eq!(now["item"], json!(t[0]));
+    h.steps.set_inbox(Arc::new(Empty));
+    ok(h.look_back(A, &t[0], "l1"));
+    assert_eq!(h.now(A)["why"], "no_copy_of_its_own", "reason: not_said");
+}
+
+// DNW57 (aeb5c on b6d2093fd L6) pressed again to keep the mark and still not kept: the same
+// answer, and it says so
+#[tokio::test]
+async fn a_merge_still_not_kept_says_so() {
+    let body = json!({ "code": "nothing_to_merge", "message": "m", "request_id": "r" });
+    let no = (StatusCode::CONFLICT, axum::Json(body)).into_response();
+    let r = merged_mark(Some("dfi_none".to_owned()), no).await;
+    assert_eq!(r.status(), StatusCode::CONFLICT);
+    let bytes = axum::body::to_bytes(r.into_body(), 64 * 1024).await;
+    let v: Value = serde_json::from_slice(&bytes.expect("body")).expect("json");
+    assert_eq!(v["code"], "nothing_to_merge");
+    assert_eq!(v["recorded"], json!(false), "reason: not_kept_unsaid");
+}
+
+// DNW53 (做法 r10a 1) the reviewers are told of the commits there before the claim, and read them
+// with the rest AIB checked; none there, nothing is said
+#[test]
+fn what_was_there_before_the_claim_is_shown_to_the_reviewers() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, C]);
+    let commit = "9".repeat(40);
+    let seat = Some(A.to_owned());
+    *h.repo.early.lock().expect("early") = vec![Early { commit, seat }];
+    hands_in(&h, A, &t[0]);
+    h.repo.early.lock().expect("early").clear();
+    hands_in(&h, C, &t[1]);
+    let read = |task: &str| {
+        let act = json!({ "type": crate::dev_flow_read::TASK_READ, "item": task });
+        ok(h.seat(B, &act))["done"].clone()
+    };
+    let (one, two) = (read(&t[0]), read(&t[1]));
+    let want = json!([{ "commit": "9".repeat(40), "by": "writer" }]);
+    let got = &one["checked"];
+    assert_eq!(got["before_commits"], want, "reason: not_shown");
+    assert_eq!(got["claim_head"], HEAD_1);
+    assert!(got["files"].is_array() && one["before_says"].is_string());
+    assert_eq!(two["checked"]["before_commits"], json!([]));
+    assert!(two["before_says"].is_null(), "reason: said_of_nothing");
+    let told = h.letters(DO_REVIEW);
+    let says = |task: &str| {
+        let of = |(_, x, _): &&(String, String, String)| x.contains(task);
+        let l = told.iter().find(of).expect("a letter");
+        l.1.contains("有 1 顆提交領取前就有")
+    };
+    assert!(says(&t[0]), "reason: the_reviewer_not_told");
+    assert!(!says(&t[1]), "reason: told_of_nothing");
+}
+
+// DNW54 (做法 r10b, aeb5c r10 L2) a done filed before there was a list is handed in again on the
+// same head; what was passed without the list does not count on it, and is asked anew
+#[test]
+fn a_done_with_no_list_is_handed_in_again_and_reviewed_again() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A]);
+    hands_in(&h, A, &t[0]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "precondition: lit");
+    let again = |k: &str| h.seat(A, &file(&t[0], "done", "again", k));
+    assert_eq!(code(&again("d2")).1, "nothing_new");
+    let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
+    let wait = std::time::Duration::from_secs(5);
+    raw.busy_timeout(wait).expect("busy");
+    raw.execute_batch("DROP TRIGGER ticket_checks_no_update")
+        .expect("drop");
+    let sql = "UPDATE ticket_checks SET checks = json_remove(checks, '$.before_commits')
+               WHERE ticket = ?1";
+    let n = raw.execute(sql, [h.done(&t[0])]).expect("update");
+    assert_eq!((n, h.lit(&t[0])), (1, true), "precondition: an_old_done");
+    ok(again("d3"));
+    assert!(!h.lit(&t[0]), "reason: passed_without_the_list");
+    for (s, k) in [(B, "r3"), (D, "r4")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "reason: never_passed_again");
+}
+
+// DNW58 (afb95 on 44092c195 L1) the list of a done handed in grew, its head the same: handed in
+// again, and what was passed without the new one is asked anew; the list the same, it is not taken
+#[test]
+fn a_done_whose_list_grew_is_handed_in_and_reviewed_again() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A]);
+    let list = |n: &[&str]| {
+        let of = |c: &&str| Early {
+            commit: c.repeat(40),
+            seat: None,
+        };
+        *h.repo.early.lock().expect("early") = n.iter().map(of).collect();
+    };
+    list(&["8"]);
+    hands_in(&h, A, &t[0]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "precondition: lit");
+    let again = |k: &str| h.seat(A, &file(&t[0], "done", "again", k));
+    assert_eq!(code(&again("d2")).1, "nothing_new");
+    list(&["8", "9"]);
+    ok(again("d3"));
+    assert!(!h.lit(&t[0]), "reason: passed_without_the_new_one");
+    for (s, k) in [(B, "r3"), (D, "r4")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "reason: never_passed_again");
+}
+
+// DNW55 (做法 r10b, aeb5c r10 L3, afb95 L1) what 合回 would bring that is not passed is there
+// before it is pressed; not read, nothing is said and 合回 is as it was; merged, nothing is
+#[test]
+fn what_merging_would_bring_is_said_before_it_is_pressed() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A]);
+    hands_in(&h, A, &t[0]);
+    let brings = || h.review_read(&t[0])["brings"].clone();
+    let of = Of {
+        id: "dfi_other".to_owned(),
+        commits: vec!["8".repeat(40)],
+    };
+    let b = Brings {
+        items: vec![of],
+        unmarked: vec!["7".repeat(40)],
+        ..Brings::default()
+    };
+    *h.repo.brings.lock().expect("brings") = Some(b);
+    assert!(brings().is_null(), "reason: said_of_what_is_not_passed");
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    let got = brings();
+    assert_eq!(got["items"][0]["item"], "dfi_other", "reason: not_said");
+    assert_eq!(got["unmarked"]["n"], 1, "reason: unmarked_not_said");
+    *h.repo.brings.lock().expect("brings") = None;
+    let read = h.review_read(&t[0]);
+    assert!(read["brings"].is_null() && read["lit"] == true);
+}
+
+// DNW50 (做法 r9 §3) what was merged into another folder than the one a seat's copy comes off is
+// not there for it: the person is told, it is not called; the same folder, it is
+#[test]
+fn work_merged_into_another_folder_is_not_there() {
+    let (h, _, y) = xigua_merged();
+    let off = |a: &str, c: &str| {
+        let of = |p: &str| SeatCopy::Of(p.into());
+        let both = vec![(A.to_owned(), of(a)), (C.to_owned(), of(c))];
+        *h.notes.copies.lock().expect("copies") = both;
+    };
+    off("/one", "/two");
+    assert_eq!(h.now(A)["why"], "merge_not_here", "reason: not_said");
+    off("/one", "/one");
+    assert_eq!(h.now(A)["item"], json!(y), "reason: not_called");
+    ok(h.seat(A, &file(&y, "claim", "mine", "cy")));
+    assert_eq!(heads(&h, A), [HEAD_2], "precondition: may_bring");
+    off("/one", "/two");
+    assert!(heads(&h, A).is_empty(), "reason: from_another_folder");
+}
+
+// DNW42 (做法 r6 §2, r7 §2) what is needed was written where 合回 never goes: its review first, as
+// any; passed, the person is told it is not merged here; not read, 合回 is asked for as any; the
+// same seat writing both, as the page says, it is called with no merge
+#[test]
+fn work_that_is_never_merged_here_is_said_so() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[C, A]);
+    let msgs = crate::messages::scratch_db();
+    ok(h.split(&msgs, &need(&t[1], &t[0], true, "n1")));
+    let says = |m: Option<bool>| {
+        *h.notes.merges.lock().expect("merges") = vec![(C.to_owned(), m)];
+    };
+    says(Some(false));
+    hands_in(&h, C, &t[0]);
+    assert_eq!(h.now(A)["waits"], "review", "reason: not_reviewed_first");
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert_eq!(
+        h.now(A)["why"],
+        "merge_not_here",
+        "reason: told_to_press_what_never_works"
+    );
+    let page = || {
+        let read = item_answer_on(true, Ok(h.db.clone()), &t[0], Some(&*h.steps));
+        let v = ok(read);
+        (v["review"]["lit"].clone(), v["review"]["not_here"].clone())
+    };
+    assert_eq!(page(), (json!(false), json!(true)), "reason: lit");
+    // the folder is gone, so its head is not read either: still said to be gone
+    *h.repo.unreadable.lock().expect("unreadable") = true;
+    assert_eq!(page(), (json!(false), json!(true)), "reason: gone_unsaid");
+    *h.repo.unreadable.lock().expect("unreadable") = false;
+    says(None);
+    assert_eq!(h.now(A)["why"], "merge", "reason: not_read_taken_as_never");
+    assert_eq!(page(), (json!(true), json!(false)));
+    says(Some(false));
+    ok(h.page(&assign(&t[1], "write", C, "x1")));
+    h.steps.set_inbox(Arc::new(Empty));
+    ok(h.look_back(C, &t[0], "l1"));
+    let now = h.now(C);
+    assert_eq!(
+        (&now["item"], &now["do"]),
+        (&json!(t[1]), &json!(DO_CLAIM)),
+        "{now}"
     );
 }

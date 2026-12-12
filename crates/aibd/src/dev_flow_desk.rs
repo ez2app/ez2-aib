@@ -16,18 +16,21 @@
 //!   of a send-back go to the seat that writes the task alone.
 
 use crate::dev_flow_lookback::Inbox;
-use crate::dev_flow_now::{judge, Judged, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_REVIEW};
-use crate::dev_flow_steps::{spot_of, Call, CLAIM, LOOKBACK, REVIEW_PLAN, REVIEW_SELF};
+use crate::dev_flow_now::{
+    brings, judge, Bring, Folders, Judged, DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_REVIEW,
+};
+use crate::dev_flow_steps::{spot_of, Call, SeatCopy, CLAIM, LOOKBACK, REVIEW_PLAN, REVIEW_SELF};
 use crate::dev_flow_tickets as tk;
 use aib_store::flow::calls::{
     CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_PLUGIN_OFF,
 };
-use aib_store::flow::FlowDb;
+use aib_store::flow::marks::MarkOf;
+use aib_store::flow::{FlowDb, Role};
 use axum::body::{to_bytes, Body};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -188,7 +191,7 @@ pub async fn after_act(kind: String, seat: Option<String>, r: Response) -> Respo
     let said = tokio::task::spawn_blocking(move || {
         let was: Value = serde_json::from_slice(&kept).unwrap_or(Value::Null);
         let mut v = was.clone();
-        steps.desk().after(&kind, seat.as_deref(), status, &mut v);
+        steps.after_act(&kind, seat.as_deref(), status, &mut v);
         (v != was).then(|| v.to_string())
     })
     .await;
@@ -221,6 +224,18 @@ struct More {
     words: Option<String>,
     back: Option<(String, Vec<i64>)>,
     letters: usize,
+    /// The heads of others' work the task needs ([`brings`]).
+    bring: Vec<String>,
+    /// To review a done: how many commits it lists as there before its claim ([`tk::early_of`]).
+    early: usize,
+}
+
+/// How many heads a letter names; `task_read` gives them all.
+const BRING_SAID: usize = 10;
+
+/// The call is to write: others' work may have to come in first.
+fn to_write(k: &CallKey) -> bool {
+    matches!(k.act.as_str(), DO_DONE | DO_REPORT)
 }
 
 /// The letter of a call; none: an id or the cell's key is not a note's shape.
@@ -253,6 +268,22 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
     if let Some((ticket, lines)) = &more.back {
         let lines: Vec<String> = lines.iter().map(i64::to_string).collect();
         text.push_str(&format!(";退回:第 {} 條沒過,看 {ticket}", lines.join("、")));
+    }
+    if !more.bring.is_empty() {
+        text.push_str(";要先有的碼已合回,還沒在你工作夾裡的先帶進來,一顆一次");
+        let full = |h: &&String| crate::send_back::sha_ok(h);
+        for h in more.bring.iter().filter(full).take(BRING_SAID) {
+            text.push_str(&format!(";do=fetch 帶 {h},再 git merge {h}"));
+        }
+        if more.bring.len() > BRING_SAID {
+            text.push_str(";其餘看 task_read 的 bring");
+        }
+    }
+    if more.early > 0 {
+        text.push_str(&format!(
+            ";有 {} 顆提交領取前就有,沒有人審過,請一起看(task_read 的 before_commits)",
+            more.early
+        ));
     }
     if more.letters > 0 {
         text.push_str(&format!(";你有 {} 則信沒關,先處理", more.letters));
@@ -298,6 +329,11 @@ impl Desk {
         let lock = self.lock_of(seat);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let may = self.call.may(seat);
+        // read before the write's lock is taken: it asks another file and the disk
+        let folders = self.folders(seat).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "dev-flow: whose work can be merged not read");
+            Folders::default()
+        });
         let at = crate::sessions::now_rfc3339();
         let mut said = Value::Null;
         let turn = self.db.calls_turn(seat, &at, |on| {
@@ -306,9 +342,9 @@ impl Desk {
                 None => return Ok(None),
                 Some(false) => Vec::new(),
                 Some(true) => {
-                    let j = judge(&self.db, seat, &keys)?;
+                    let j = judge(&self.db, seat, &keys, &folders)?;
                     if answer {
-                        said = self.said(&j)?;
+                        said = self.said(seat, &j, &folders)?;
                     }
                     j.want
                 }
@@ -431,7 +467,23 @@ impl Desk {
             words,
             back: if writer { self.back_of(&k.item)? } else { None },
             letters,
+            bring: if to_write(k) {
+                self.heads_for(seat, k, &self.folders(seat)?)?
+            } else {
+                Vec::new()
+            },
+            early: self.early_for(k)?,
         }))
+    }
+
+    /// How many commits the done the call `k` asks a review of lists as there before its claim.
+    fn early_for(&self, k: &CallKey) -> aib_store::Result<usize> {
+        let Some(about) = k.about.as_deref().filter(|_| k.act == DO_REVIEW) else {
+            return Ok(0);
+        };
+        let check = self.db.check(about)?;
+        let early = check.and_then(|c| tk::early_of(&c.checks));
+        Ok(early.map_or(0, |e| e.len()))
     }
 
     /// The send-back the task stands on: the failing review or the 不對, and its lines.
@@ -535,8 +587,8 @@ impl Desk {
     }
 
     /// What `seat` is to do now, read now: `{item, cell, do, about, words, more}` (`words` what
-    /// AIB reckoned for a 回頭看, `more` how many others), or `{waits, why}`. Null: the seat may
-    /// not, or it could not be read.
+    /// AIB reckoned for a 回頭看, `bring` the heads of others' work it needs, `more` how many
+    /// others), or `{waits, why}`. Null: the seat may not, or it could not be read.
     pub fn view(&self, seat: &str) -> Value {
         if self.call.may(seat) != Some(true) {
             return Value::Null;
@@ -550,11 +602,66 @@ impl Desk {
     fn view_in(&self, seat: &str) -> aib_store::Result<Value> {
         let on = self.db.calls_on(seat)?;
         let keys: Vec<CallKey> = on.into_iter().map(|c| c.key).collect();
-        self.said(&judge(&self.db, seat, &keys)?)
+        let folders = self.folders(seat)?;
+        self.said(seat, &judge(&self.db, seat, &keys, &folders)?, &folders)
+    }
+
+    /// What is kept of the folders of a seat that writes and of the seats that handed in work it
+    /// may need. One not read is not among them: it is waited for as any.
+    fn folders(&self, seat: &str) -> aib_store::Result<Folders> {
+        let mut out = Folders::default();
+        if self.db.items_of_seat(seat, Role::Write)?.is_empty() {
+            return Ok(out);
+        }
+        let own = self.call.copy_of(seat);
+        out.no_copy = own == SeatCopy::No;
+        let marks = self.db.seat_marks()?;
+        let done = marks.into_iter().filter(|m| m.of == MarkOf::Done);
+        let mut seats: HashSet<String> = done.map(|m| m.seat).collect();
+        seats.remove(seat);
+        for s in seats {
+            let apart = match (&own, self.call.copy_of(&s)) {
+                (SeatCopy::Of(a), SeatCopy::Of(b)) => *a != b,
+                _ => false,
+            };
+            if apart {
+                out.apart.insert(s.clone());
+            }
+            if self.call.mergeable(&s) == Some(false) {
+                out.away.insert(s);
+            }
+        }
+        Ok(out)
+    }
+
+    /// What `seat` may bring into its own copy now ([`brings`]); nothing for a seat that may not
+    /// work the flow (the plugin off, put away, its mode); none: whether it may was not read.
+    pub fn brings(&self, seat: &str) -> aib_store::Result<Option<Vec<Bring>>> {
+        match self.call.may(seat) {
+            Some(true) => brings(&self.db, seat, &self.folders(seat)?).map(Some),
+            Some(false) => Ok(Some(Vec::new())),
+            None => Ok(None),
+        }
+    }
+
+    /// The heads of [`brings`] for the call `k`, when it is to write.
+    fn heads_for(
+        &self,
+        seat: &str,
+        k: &CallKey,
+        folders: &Folders,
+    ) -> aib_store::Result<Vec<String>> {
+        if !to_write(k) {
+            return Ok(Vec::new());
+        }
+        let all = brings(&self.db, seat, folders)?.into_iter();
+        // with no head at its claim it cannot be fetched: task_read says so
+        let here = all.filter(|b| b.item == k.item && b.claim.is_some());
+        Ok(here.map(|b| b.head).collect())
     }
 
     /// [`Desk::view`]'s answer for what was judged.
-    fn said(&self, j: &Judged) -> aib_store::Result<Value> {
+    fn said(&self, seat: &str, j: &Judged, folders: &Folders) -> aib_store::Result<Value> {
         let Some(k) = j.want.first() else {
             return Ok(json!({ "waits": j.waits.as_str(), "why": j.waits.why() }));
         };
@@ -570,6 +677,7 @@ impl Desk {
             "do": k.act,
             "about": k.about,
             "words": words,
+            "bring": self.heads_for(seat, k, folders)?,
             "more": j.want.len() - 1,
         }))
     }
@@ -612,6 +720,25 @@ mod tests {
         let text = letter(&key(DO_DONE, None), &more).expect("a letter");
         assert!(text.contains("第 1、3 條沒過,看 dft_9"), "{text}");
         assert!(text.contains("2 則信沒關"), "{text}");
+    }
+
+    // DNW51 (做法 r10 §3) the work to write names each head to bring in, whole, by the `do` that
+    // brings it, and never FETCH_HEAD; what is not a full head is not said
+    #[test]
+    fn a_letter_names_the_heads_to_bring_in() {
+        let (head, odd) = ("3".repeat(40), "main; rm");
+        let mut more = in_cell("code");
+        more.bring = vec![head.clone(), odd.to_owned()];
+        let text = letter(&key(DO_DONE, None), &more).expect("a letter");
+        let says = format!("do=fetch 帶 {head},再 git merge {head}");
+        assert!(text.contains(&says), "reason: head_not_said {text}");
+        assert!(!text.contains(odd), "reason: not_a_head {text}");
+        assert!(!text.contains("FETCH_HEAD"), "{text}");
+        assert!(text.ends_with("do=done"), "{text}");
+        more.bring = vec![head; BRING_SAID + 1];
+        let text = letter(&key(DO_DONE, None), &more).expect("a letter");
+        assert_eq!(text.matches("do=fetch").count(), BRING_SAID);
+        assert!(text.contains("其餘看 task_read"), "reason: the_rest_lost");
     }
 
     fn said(status: StatusCode) -> Response {

@@ -266,7 +266,23 @@ struct Ticket<'a> {
     about: Option<String>,
     /// The writer's head AIB read when a done was filed.
     head: Option<String>,
+    /// What AIB checked itself when it was filed.
+    checks: Value,
 }
+
+/// AIB's own fields of a done its readers are given (r10a): what it is counted from, what it
+/// changed, and what was there before the claim.
+const DONE_CHECKED: [&str; 5] = [
+    "claim_head",
+    "files",
+    "out_of_scope",
+    "before_claim",
+    "before_commits",
+];
+
+/// What a reviewer does with the `before_commits` of a done.
+const BEFORE_SAYS: &str = "checked.before_commits were there before this task's claim and are of \
+     no task: nobody reviewed them and 合回 brings them, so read them together with this done";
 
 fn is(t: &TicketRow, kind: TicketKind) -> bool {
     t.kind == kind.as_str()
@@ -315,6 +331,21 @@ fn in_full(t: &Ticket<'_>, writers: &[String], seat: &str) -> Value {
     };
     if is(t.row, TicketKind::Done) {
         v["head"] = json!(t.head);
+        for f in DONE_CHECKED {
+            v["checked"][f] = t.checks[f]["value"].clone();
+        }
+        // no seat is named to a seat: the writer's own, another's, or not known (null)
+        if let Some(all) = v["checked"]["before_commits"].as_array_mut() {
+            for c in all.iter_mut() {
+                let own = |s: &str| writers.iter().any(|w| w == s);
+                let said = |s| if own(s) { "writer" } else { "another" };
+                let by = c["seat"].as_str().map(said);
+                *c = json!({ "commit": c["commit"], "by": by });
+            }
+            if !all.is_empty() {
+                v["before_says"] = json!(BEFORE_SAYS);
+            }
+        }
     }
     v
 }
@@ -359,8 +390,16 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
     let mut all = Vec::with_capacity(rows.len());
     for row in &rows {
         let check = db.check(&row.id).map_err(read_failed)?;
-        let (about, head) = check.map_or((None, None), |c| (c.about, c.head));
-        all.push(Ticket { row, about, head });
+        let (about, head, checks) = check.map_or((None, None, Value::Null), |c| {
+            let checks = serde_json::from_str(&c.checks).unwrap_or(Value::Null);
+            (c.about, c.head, checks)
+        });
+        all.push(Ticket {
+            row,
+            about,
+            head,
+            checks,
+        });
     }
     // L1: the tickets this seat has reviewed; another's review of any other is not shown to it
     let mine: BTreeSet<&str> = all
@@ -421,11 +460,30 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         v["notes_unanswered"] = json!(list);
         v["notes_unanswered_cut"] = json!(cut);
     }
+    if role == Reads::Writer {
+        let all = steps.desk().brings(seat).map_err(read_failed)?;
+        let here = all.iter().flatten().filter(|b| b.item == item.id);
+        let of = |b: &crate::dev_flow_now::Bring| {
+            let cannot = b.claim.is_none().then_some("fetch_no_claim_head");
+            json!({ "task": b.needs, "head": b.head, "cannot": cannot })
+        };
+        let bring: Vec<Value> = here.map(of).collect();
+        if !bring.is_empty() {
+            v["bring_says"] = json!(BRING_SAYS);
+        }
+        // null: what it may bring was not read
+        v["bring"] = all.is_some().then_some(bring).into();
+    }
     if v.to_string().len() > READ_MAX {
         cut(&mut v);
     }
     Ok((StatusCode::OK, v))
 }
+
+/// What a writer does with the `bring` of its task.
+const BRING_SAYS: &str = "others' work this task needs, passed and merged: for each head not in \
+     your copy yet, do=fetch with it as sha, then git merge that same sha; one with cannot is not \
+     fetched: stop and tell the person";
 
 /// The forms taken out of a read over [`READ_MAX`]: their tickets stay, each read in full by
 /// its own id (L3: nothing is reviewed on a ticket not seen whole).
@@ -434,6 +492,9 @@ fn cut(v: &mut Value) {
         if v[k].is_object() {
             v[k]["form"] = Value::Null;
         }
+    }
+    if v["done"].is_object() {
+        v["done"]["checked"] = Value::Null;
     }
     if let Some(all) = v["reviews"].as_array_mut() {
         for r in all {

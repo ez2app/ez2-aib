@@ -97,7 +97,7 @@ kl 'pub const SUMMARY_MIN: usize = 20;' \
    'pub const SUMMARY_MIN: usize = 19;' \
    suggestions_or_none_and_a_summary_of_twenty_characters
 # DLB17 (§6 8, R33) a task put aside counts in the main item's share (20, not 33)
-kl '.filter(|t| t.skip_at.is_none())' \
+kl '.filter(|t| !out(t))' \
    '.filter(|t| { let _ = t; true })' \
    a_sheet_with_done_pct_is_refused_and_aibd_counts_the_main_items_share
 # DLB18 (§6 1, §3) the writer is not given the fifth cell's words

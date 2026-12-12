@@ -479,6 +479,36 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(mb, 'reason: devflow_merge_button_not_lit');
       await mb.on();
       ok(px.sent.length === 1 && px.sent[0].type === 'dev_flow_merge_back' && px.sent[0].item === 'dfi_1' && px.sent[0].idem_key && Object.keys(px.sent[0]).sort().join() === 'idem_key,item,type', 'reason: devflow_merge_sends_more_than_the_item');
+      // 合回的話(2.4.5 B):會帶進誰的寫項目名字,不寫代號和席;沒有記下來、帶進沒記錄的提交要說;不認得的代號不露
+      const Z = L['zh-TW'];
+      const no = { items: [{ item: 'dfi_1', n: 2, commits: ['abc1234567'] }, { item: 'dfi_gone', n: 1 }], nobody: [{ seat: 'seat_zz', n: 3 }], rewritten: [] };
+      px.items = () => [{ id: 'dfi_1', name: '小提示 <i>' }];
+      const says = (code, body, status) => px.mergeWhy({ code, body, status: status || 409 });
+      const why = says('brings_unreviewed', { brings: no });
+      ok(why.includes('「小提示 <i>」') && why.includes('3') && !/dfi_|seat_|abc1234567|undefined/.test(why), 'reason: devflow_merge_brings_not_named ' + why);
+      ok(says('brings_unreviewed', {}) === Z.m_bad && says('odd_code') === Z.m_bad, 'reason: devflow_merge_odd_answer_shown');
+      ok(says('author_busy') === Z.m_base_busy && says('rollback_running') === Z.m_rolling, 'reason: devflow_merge_reason_not_said');
+      // aeb5c 4fb4b121a4598a96:卡在合併中、設定檔、倉不安全各有自己的話;沒等到結果不說沒有合回;這裡合不了要說
+      ok(says('settings_touched') === Z.m_settings && says('merge_left_half') === Z.m_half && says('base_unsafe') === Z.m_base_unsafe, 'reason: devflow_merge_stop_said_as_changed');
+      ok([undefined, { code: 'offline', status: 0 }, { code: 'internal', status: 500 }].every((x) => px.mergeWhy(x) === Z.m_unsure), 'reason: devflow_merge_no_answer_said_not_merged');
+      ok(says('invalid_request', {}, 400) === Z.m_not_here, 'reason: devflow_merge_never_here_not_said');
+      const only = (of) => says('brings_unreviewed', { brings: of });
+      const mine = only({ rewritten: [{ seat: 'seat_w', n: 1, own: true }] }), others = only({ rewritten: [{ seat: 'seat_o', n: 1, own: false }] });
+      ok([why, mine, others, only({ nobody: no.nobody })].every((x) => x.startsWith(Z.m_no) && x.endsWith(Z.m_then)), 'reason: devflow_merge_not_said_or_no_next_step');
+      ok(mine.includes(Z.m_rewritten) && !mine.includes(Z.m_rewritten_other) && others.includes(Z.m_rewritten_other) && !others.includes(Z.m_rewritten), 'reason: devflow_merge_wrong_ai_called');
+      ok(says('nothing_to_merge') === Z.m_nothing && says('nothing_to_merge', { recorded: false }).includes(Z.m_unkept), 'reason: devflow_merge_still_not_kept_not_said');
+      await new Promise((res) => setImmediate(res)); px.more = more(false); px.more.review.not_here = true; await px.loadProg();
+      ok(shown().includes(Z.m_not_here), 'reason: devflow_merge_never_here_not_shown');
+      // r10b:按之前就說。等哪一項審過(點了打開它的單子)、沒人認的提交 ⇒ 不亮合回;只有沒記錄的 ⇒ 照亮,旁邊先說
+      const lit = async (brings) => { await new Promise((res) => setImmediate(res)); px.more = more(true); if (brings) px.more.review.brings = brings; await px.loadProg(); return btns().some((x) => x.textContent === Z.m_merge); };
+      ok(!(await lit({ items: [{ item: 'dfi_1', n: 1 }, { item: 'dfi_gone', n: 1 }], nobody: [], rewritten: [], unmarked: { n: 0, commits: [] } })) && shown().includes('等「小提示 <i>」審過') && shown().includes(Z.m_waits_other) && !/dfi_gone/.test(shown()), 'reason: devflow_merge_wait_not_said_before_the_press');
+      ok(btns().some((x) => x.textContent === '等「小提示 <i>」審過'), 'reason: devflow_merge_wait_not_opened_from_here');
+      ok(!(await lit({ items: [], nobody: [{ seat: 'seat_zz', n: 3 }], rewritten: [] })) && !shown().includes('seat_zz') && shown().includes(Z.m_loose.replace('{n}', '3')), 'reason: devflow_merge_lit_with_work_of_no_task');
+      ok((await lit({ items: [], nobody: [], rewritten: [], unmarked: { n: 2, commits: ['abc1234567', 'def1234567'] } })) && shown().includes(Z.m_unseen.replace('{n}', '2')) && shown().includes('def1234567'), 'reason: devflow_merge_unseen_not_said_before_the_press');
+      ok((await lit(null)) && !shown().includes(Z.m_unseen.slice(0, 5)), 'reason: devflow_merge_off_when_not_read');
+      ok(px.mergedWord({ merged: 1, recorded: true }) === Z.m_merged, 'reason: devflow_merge_plain_word_changed');
+      const said = px.mergedWord({ merged: 1, recorded: false, unmarked: { n: 4 } });
+      ok(said.includes(Z.m_unkept) && said.includes('4'), 'reason: devflow_merge_not_kept_not_said');
     })());
   }
   // 甲段其餘 §D(5.2.3)組隊後開 AI:「同意,開始做」只排隊、不要指紋;一位一位開,每位自己的一張指紋單、自己的鑰匙(兩位兩張,不合併);

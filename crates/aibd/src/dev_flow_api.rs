@@ -1216,6 +1216,10 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
     let checks = crate::dev_flow_steps::checks_view(&db, id).map_err(read_failed)?;
     // 7.1.2 6.3: not lit when the writer's head now is not the one the passes are on
     let merge = crate::dev_flow_steps::review_now(&db, id, inspect).map_err(read_failed)?;
+    let merge = match steps {
+        Some(s) => s.merge_here(id, merge).map_err(read_failed)?,
+        None => merge,
+    };
     let mut out = (
         StatusCode::OK,
         json!({
@@ -2164,8 +2168,10 @@ async fn merged_mark(item: Option<String>, r: Response) -> Response {
     .await
     .unwrap_or(false);
     if had {
+        // still not kept (aeb5c on 70a5719a7 L5): the one who pressed again to keep it is told
         if !kept {
-            return Response::from_parts(parts, axum::body::Body::from(bytes));
+            v["recorded"] = json!(false);
+            return (parts.status, axum::Json(v)).into_response();
         }
         let v = json!({ "merged": 0, "recorded": true });
         return said(Ok(with_request_id(StatusCode::OK, v)));
@@ -2355,6 +2361,7 @@ fn back_of(db: &FlowDb, b: &SendBackRow) -> (String, String) {
 /// cell the task is in now: the 409 `not_waiting_on_this`, with what the small item waits on.
 /// 2.4.4 (aeb5c r1 L1): a task handed in and in the person's own cell, or at its 問你, holds the
 /// 驗收 too; `back` (不對) on that very task is let through: it sends the work back from there.
+/// A task put aside holds nothing ([`rb::counted_tasks`]).
 fn not_waiting(
     db: &FlowDb,
     item: &ItemRow,
@@ -2365,7 +2372,7 @@ fn not_waiting(
     let minor = item.parent.clone().unwrap_or_else(|| item.id.clone());
     let mut waits = Vec::new();
     if cell == MINOR_ACCEPT {
-        for (t, m) in rb::tasks_of(&snap) {
+        for (t, m) in rb::counted_tasks(&snap) {
             if m != minor {
                 continue;
             }
@@ -4950,7 +4957,7 @@ mod tests {
             Err(r) => (r.status, Value::Null),
         };
         let kind = text_or_empty(&body["type"]);
-        steps.desk().after(&kind, seat, status, &mut v);
+        steps.after_act(&kind, seat, status, &mut v);
         s
     }
 

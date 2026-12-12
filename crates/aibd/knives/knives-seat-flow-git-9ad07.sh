@@ -25,7 +25,7 @@ ck '            let parent_diff = ["diff", "--no-renames", "--name-only", "-z", 
    '            let _ = parent; let parent_diff = ["diff-tree", "--cc", "--no-renames", "--name-only", "--no-commit-id", "-z", merge]; // knife' \
    a_merge_commit_brings_only_what_the_seat_made_in_it
 # DSG1 (18992 L1) no ^HEAD: what the seat took in from the author's branch is counted as its work
-ck '    range.push("^HEAD");' \
+ck '        range.push("^HEAD");' \
    '    // knife: no ^HEAD' \
    names_between_lists_what_the_seat_committed_and_not_the_base_it_took
 # DSG2 (r2 M2) the head passed is not the one merged: what the seat committed since is merged
@@ -76,8 +76,8 @@ ck '    if !full_sha(claim) || !full_sha(done) {' \
 # DSG17 (§7 8, R25) the author's repository is counted in whatever its settings (a filter in its
 # config): repo_safe left out of names_between (two lines with $'…', repo_safe's line is in
 # three functions: verified by hand)
-ck $'    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)' \
-   $'    let _ = repo_safe(base_dir);\n    names_brought(base_dir, hooks, done, &[claim]).map_err(CannotCheck::Git)' \
+ck $'    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;\n    names_brought(base_dir, hooks, done, &[claim], None).map_err(CannotCheck::Git)' \
+   $'    let _ = repo_safe(base_dir);\n    names_brought(base_dir, hooks, done, &[claim], None).map_err(CannotCheck::Git)' \
    what_cannot_be_checked_says_why_and_lists_nothing
 # DSG18 (§7 11, R34) git runs in the seat's folder on a hand-in, as plain git would: a program the
 # seat set in its own copy's settings (core.fsmonitor) runs

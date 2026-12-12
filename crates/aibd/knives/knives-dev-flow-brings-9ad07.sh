@@ -126,6 +126,46 @@ ks $'WHERE to_cell IN (\'plan\', \'code\')' \
    $'WHERE to_cell IN (\'no_cell\')' \
    what_was_said_since_the_press_stops_the_merge
 
+# FBR22 (r10a 2) what a seat made with no task in hand goes though no list has it
+kb '            mine.retain(|c| !(under.contains(c) && shown.early.iter().any(|e| e == *c)));' \
+   '            mine.retain(|c| !(under.contains(c) || shown.early.iter().any(|e| e == *c)));' \
+   work_of_no_task_is_merged_only_as_its_reviewers_were_shown_it
+
+# FBR23 (r10a 4, afb95 on 44092c195 L3) the list of another seat's done is taken
+kb '            let shown = to.filter(|l| l.writer == s.seat).unwrap_or_default();' \
+   '            let shown = to.filter(|l| !l.writer.is_empty()).unwrap_or_default();' \
+   work_of_no_task_is_merged_only_as_its_reviewers_were_shown_it
+
+# FBR24 (r10a 6) the work of a task still in hand goes by the next list
+kb '        if s.loose && !moved {' \
+   '        if !moved {' \
+   what_is_left_of_a_task_given_away_goes_by_the_next_list
+
+# FBR25 (r10a 6) what is left of a task given away has no way out
+kb '                        h.away.insert(m.item.clone());' \
+   '                        h.away.remove(&m.item);' \
+   what_is_left_of_a_task_given_away_goes_by_the_next_list
+
+# FBR26 (r10b, afb95 L1) what no mark holds is not listed on the done
+kb '    out.extend(left.into_iter().map(|c| (c, None)));' \
+   '    out.extend(left.into_iter().take(0).map(|c| (c, None)));' \
+   a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
+
+# FBR27 what a passed done lists is listed and said again
+kb '            left.retain(|c| !(seen.contains(c) && l.early.iter().any(|e| e == *c)));' \
+   '            left.retain(|c| !(seen.is_empty() && l.early.iter().any(|e| e == *c)));' \
+   a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
+
+# FBR28 (afb95 on 44092c195 L2) handed in again, a done leaves out what its last one listed
+kb '    let other = |i: &str| if i == item { Ok(None) } else { passed(i) };' \
+   '    let other = |i: &str| if i.is_empty() { Ok(None) } else { passed(i) };' \
+   a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
+
+# FBR29 (afb95 on 44092c195 L3) of a task another seat claimed first, the gap is not listed
+kb '    let (under, brought) = (g.under(claim), g.under(head));' \
+   '    let (under, brought) = (g.under(claim), g.under(claim));' \
+   a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
+
 # FBR0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_brings.rs <<'PY'
 import subprocess, sys

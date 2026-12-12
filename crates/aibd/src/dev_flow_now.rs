@@ -68,6 +68,13 @@ pub enum Why {
     Merge,
     /// As [`Why::Merge`], and fewer seats review it than 合回 asks.
     MergeReviewers,
+    /// What another seat wrote is passed and 合回 can never take it here: take the 要先有 off, or
+    /// have that seat write this one too. Also when it is merged into another folder than the one
+    /// this seat's copy comes off.
+    MergeNotHere,
+    /// The seat has no copy of its own: what it hands in is neither checked nor merged. Another
+    /// seat is to write it.
+    NoCopy,
 }
 
 impl Why {
@@ -83,6 +90,8 @@ impl Why {
             Why::TakeOff => "take_off_writer",
             Why::Merge => "merge",
             Why::MergeReviewers => "merge_needs_reviewers",
+            Why::MergeNotHere => "merge_not_here",
+            Why::NoCopy => "no_copy_of_its_own",
         }
     }
 }
@@ -179,6 +188,9 @@ impl Mine {
 pub struct InReview {
     pub unit: String,
     pub waits: Waits,
+    /// Before its small item is all handed in ([`Project::early`]): no other task of that small
+    /// item is begun either, the head under review being the same tree's.
+    pub early: bool,
 }
 
 /// What the writer is called to: one call or none, and then what it waits for.
@@ -228,7 +240,7 @@ pub fn pick(mine: &[Mine], on: &[CallKey], review: &[InReview]) -> Result<CallKe
     let free = |m: &&Mine| !other(m, |o| o.in_code || o.in_plan);
     // one tree a seat, whatever the project: another small item's work moves the head under review
     let under_review = |m: &Mine| {
-        let others = review.iter().filter(|o| o.unit != m.unit);
+        let others = review.iter().filter(|o| o.early || o.unit != m.unit);
         others.map(|o| o.waits).max()
     };
     let open: Vec<CallKey> = mine
@@ -266,9 +278,27 @@ pub struct Judged {
     pub waits: Waits,
 }
 
-/// What `seat` is called to now; `on` what it is called to so far. Anything not read is the
-/// error, and nothing is judged (R25).
-pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judged> {
+/// What a judgement is told of the seats' folders ([`crate::dev_flow_desk::Desk`] reads them). A
+/// folder not read is in none of it: nothing is said of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Folders {
+    /// The seats whose work 合回 can never take here.
+    pub away: HashSet<String>,
+    /// The seats whose copy comes off another folder than this seat's: what is merged there is not
+    /// what this seat can bring in (做法 r9 §3).
+    pub apart: HashSet<String>,
+    /// This seat has no copy of its own (做法 r10 §6).
+    pub no_copy: bool,
+}
+
+/// What `seat` is called to now; `on` what it is called to so far. Anything not read is the error,
+/// and nothing is judged (R25).
+pub fn judge(
+    db: &FlowDb,
+    seat: &str,
+    on: &[CallKey],
+    folders: &Folders,
+) -> aib_store::Result<Judged> {
     let writes = db.items_of_seat(seat, Role::Write)?;
     let reads = db.items_of_seat(seat, Role::Review)?;
     if writes.is_empty() && reads.is_empty() {
@@ -285,13 +315,7 @@ pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judge
     let snap = db.snapshot()?;
     let named = writes.iter().chain(&reads).chain(&wrote);
     let named: HashSet<&str> = named.map(String::as_str).collect();
-    let mut projects = Vec::new();
-    for p in &snap.projects {
-        let here = |i: &&ItemRow| i.project == p.id && named.contains(i.id.as_str());
-        if snap.items.iter().any(|i| here(&i)) {
-            projects.extend(Project::read(db, &snap, &p.id)?);
-        }
-    }
+    let projects = projects_of(db, &snap, &named, folders)?;
     let mut mine = Vec::new();
     let mut want = Vec::new();
     for p in &projects {
@@ -311,7 +335,20 @@ pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judge
             }
         }
     }
-    let waits = match pick(&mine, on, &review) {
+    // what it wrote before is looked back on all the same; nothing more is begun or handed in
+    let to_write = |m: &Mine| match m.ask {
+        Ask::Claim { .. } | Ask::Own(..) | Ask::Back(_) => true,
+        Ask::Held { before, .. } => before,
+        Ask::After(..) | Ask::Rest => false,
+    };
+    let picked = if folders.no_copy && mine.iter().any(to_write) {
+        // aeb5c on b6d2093fd L4: first what is left to do on what it handed in
+        mine.retain(|m| matches!(m.ask, Ask::After(..)));
+        pick(&mine, on, &[]).map_err(|_| Waits::Person(Why::NoCopy))
+    } else {
+        pick(&mine, on, &review)
+    };
+    let waits = match picked {
         Ok(k) => {
             want.push(k);
             Waits::Nothing
@@ -328,6 +365,60 @@ pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judge
     Ok(Judged { want, waits })
 }
 
+/// The projects with one of the items `named` in them.
+fn projects_of<'a>(
+    db: &'a FlowDb,
+    snap: &'a Snapshot,
+    named: &HashSet<&str>,
+    folders: &Folders,
+) -> aib_store::Result<Vec<Project<'a>>> {
+    let mut out = Vec::new();
+    for p in &snap.projects {
+        let here = |i: &ItemRow| i.project == p.id && named.contains(i.id.as_str());
+        if snap.items.iter().any(here) {
+            if let Some(mut read) = Project::read(db, snap, &p.id)? {
+                read.folders.clone_from(folders);
+                out.push(read);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Another seat's work a seat may bring into its own copy (做法 r10 §1, §2): the head of the done
+/// that passed, merged into the folder the copy comes off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bring {
+    /// The seat's task that needs it, and the head kept at its claim (none: it was not read).
+    pub item: String,
+    pub claim: Option<String>,
+    /// The task it was written for.
+    pub needs: String,
+    pub head: String,
+}
+
+/// What `seat` may bring into its copy now, the one answer its letter, `task_read` and `seat_fetch`
+/// go by: for each task it is the one to write and has claimed, not put aside and no rollback
+/// running, the work of every task that one or an item above it needs, once it is there for it
+/// ([`Project::there_for`]). Anything not read is the error.
+pub fn brings(db: &FlowDb, seat: &str, folders: &Folders) -> aib_store::Result<Vec<Bring>> {
+    let writes = db.items_of_seat(seat, Role::Write)?;
+    if writes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let snap = db.snapshot()?;
+    let named: HashSet<&str> = writes.iter().map(String::as_str).collect();
+    let mut out = Vec::new();
+    for p in projects_of(db, &snap, &named, folders)? {
+        for id in p.tasks() {
+            if named.contains(id.as_str()) {
+                out.extend(p.brings(seat, id)?);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// A project as a judgement reads it.
 pub(crate) struct Project<'a> {
     db: &'a FlowDb,
@@ -337,6 +428,7 @@ pub(crate) struct Project<'a> {
     waits: Vec<WaitView>,
     merged: Vec<AfterMarkRow>,
     rolling: bool,
+    folders: Folders,
     /// The 要先有 go round among the tasks (a file from before that was looked for).
     round: bool,
 }
@@ -369,6 +461,7 @@ impl<'a> Project<'a> {
             waits: db.waits_of(project)?,
             merged,
             rolling: db.rollback_running(project)?.is_some(),
+            folders: Folders::default(),
             round: needs_round(&items, &edges).is_some(),
             view,
         }))
@@ -553,17 +646,60 @@ impl<'a> Project<'a> {
         }))
     }
 
+    /// The tasks at or under `needs`, not put aside.
+    fn under(&self, needs: &str) -> Vec<&String> {
+        let mut all = self.tasks();
+        all.retain(|t| !self.aside(t) && self.up(t).iter().any(|i| i.id == needs));
+        all
+    }
+
+    /// [`brings`] for the one task `id`, each head once.
+    fn brings(&self, seat: &str, id: &str) -> aib_store::Result<Vec<Bring>> {
+        let mut out: Vec<Bring> = Vec::new();
+        if self.rolling || self.aside(id) || self.db.writer(id)?.as_deref() != Some(seat) {
+            return Ok(out);
+        }
+        let claim = TicketKind::Claim.as_str();
+        let tickets = self.db.tickets_of(id)?;
+        let last = tickets.iter().rev().find(|t| t.kind == claim);
+        let Some(claim) = last.filter(|t| t.who == seat) else {
+            return Ok(out);
+        };
+        let claim = self.db.check(&claim.id)?.and_then(|c| c.head);
+        let up: Vec<&str> = self.up(id).iter().map(|i| i.id.as_str()).collect();
+        for p in &self.view.prereqs {
+            if !p.active || !up.contains(&p.item.as_str()) {
+                continue;
+            }
+            for t in self.under(&p.needs) {
+                let s = spot_of(self.db, self.snap, t)?;
+                let own = self.done_by(t)?.is_none_or(|(by, _)| by == seat);
+                let walked = s.kind.as_deref() == Some(LOOKBACK);
+                let there = walked && self.there_for(seat, t, &s)?.is_none();
+                if own || !there {
+                    continue;
+                }
+                let Some(head) = merge_state(self.db, t, None)?.head else {
+                    continue;
+                };
+                if out.iter().all(|b| b.head != head) {
+                    out.push(Bring {
+                        item: id.to_owned(),
+                        claim: claim.clone(),
+                        needs: t.clone(),
+                        head,
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// 「要先有 `needs`」 for `seat`; none: it is there.
     fn walked(&self, seat: &str, needs: &str) -> aib_store::Result<Option<Waits>> {
-        let under: Vec<&String> = self
-            .tasks()
-            .into_iter()
-            .filter(|t| self.up(t).iter().any(|i| i.id == needs))
-            .filter(|t| !self.aside(t))
-            .collect();
         let mut worst = None;
         let mut any = false;
-        for t in under {
+        for t in self.under(needs) {
             let s = spot_of(self.db, self.snap, t)?;
             let level = self.row(t).map(|i| i.level);
             // a main or small item with no task in it: nothing under it to do
@@ -603,8 +739,12 @@ impl<'a> Project<'a> {
         if s.reviewed && !lit {
             return Ok(Some(reviewers));
         }
-        if self.merged.iter().any(|m| m.item == id && m.at >= at) {
+        let apart = self.folders.apart.contains(&by);
+        if !apart && self.merged_after(id, &at) {
             return Ok(None);
+        }
+        if apart || self.folders.away.contains(&by) {
+            return Ok(Some(Waits::Person(Why::MergeNotHere)));
         }
         // 合回 itself is lit by enough reviews, whatever the rulebook
         let few = matches!(reviewers, Waits::Person(_)) && !lit;
@@ -643,7 +783,9 @@ impl<'a> Project<'a> {
                     .find(|t| t.kind == claim)
                     .map(|t| t.id)
             }
-            REVIEW | LOOKBACK if self.came_to_review(id)? => self.done_waits(seat, id, kind)?,
+            REVIEW | LOOKBACK if self.came_to_review(id)? || self.early(id)? => {
+                self.done_waits(seat, id, kind)?
+            }
             _ => None,
         };
         Ok(about.map(|about| CallKey {
@@ -659,17 +801,107 @@ impl<'a> Project<'a> {
     fn in_review(&self, id: &str) -> aib_store::Result<Option<InReview>> {
         let kind = spot_of(self.db, self.snap, id)?.kind;
         let there = matches!(kind.as_deref(), Some(REVIEW | LOOKBACK));
-        if !there || self.aside(id) || !self.came_to_review(id)? {
+        if !there || self.aside(id) || merge_state(self.db, id, None)?.lit {
             return Ok(None);
         }
-        if merge_state(self.db, id, None)?.lit {
+        let early = !self.came_to_review(id)?;
+        if early && !self.early(id)? {
             return Ok(None);
         }
         let need = crate::dev_flow_steps::REVIEWS_NEEDED;
         Ok(Some(InReview {
             unit: self.unit(id),
             waits: self.review_waits(id, need)?,
+            early,
         }))
+    }
+
+    /// 2.4.5 B 做法 r9 §1: the done of `id`, in 回頭看, is reviewed before its small item is all
+    /// handed in. Somebody waits for it ([`Project::waited_for`]); or the same seat wrote it and a
+    /// done somebody waits for, having claimed it before that one was handed in: 合回 of that one
+    /// may bring this one's commits, and is refused while nobody passed them. Read from the file
+    /// of the flow alone: no git, and a busy seat changes nothing. Wider than what 合回 will find
+    /// it brings: a review too many, never one too few.
+    fn early(&self, id: &str) -> aib_store::Result<bool> {
+        let s = spot_of(self.db, self.snap, id)?;
+        if s.kind.as_deref() != Some(LOOKBACK) || !s.reviewed {
+            return Ok(false);
+        }
+        if self.waited_for(id)? {
+            return Ok(true);
+        }
+        let Some((by, at)) = self.done_by(id)? else {
+            return Ok(false);
+        };
+        if self.merged_after(id, &at) {
+            return Ok(false);
+        }
+        let claim = Some(TicketKind::Claim.as_str());
+        let mut moves = self.snap.moves.iter();
+        let first = moves.position(|m| m.item == id && m.ticket_kind.as_deref() == claim);
+        let Some(claimed) = first else {
+            return Ok(false);
+        };
+        let done = Some(TicketKind::Done.as_str());
+        let active = self.view.prereqs.iter().filter(|p| p.active);
+        let needed: HashSet<&str> = active.map(|p| p.needs.as_str()).collect();
+        for x in needed.into_iter().filter(|x| *x != id) {
+            let mut moves = self.snap.moves.iter();
+            let handed = moves.rposition(|m| m.item == x && m.ticket_kind.as_deref() == done);
+            if handed.is_some_and(|h| claimed < h)
+                && self.done_by(x)?.is_some_and(|(w, _)| w == by)
+                && self.waited_for(x)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether another seat waits for the done of the task `id` (做法 r7 §3): it is handed in and
+    /// not merged since, and a task nobody claimed yet, or an item above that one, needs this very
+    /// task (not its small item); that task is not put aside and another seat than the done's
+    /// is named to write it.
+    fn waited_for(&self, id: &str) -> aib_store::Result<bool> {
+        let needs = |p: &&aib_store::flow::PrereqRow| p.active && p.needs == id;
+        let of: Vec<&str> = self
+            .view
+            .prereqs
+            .iter()
+            .filter(needs)
+            .map(|p| p.item.as_str())
+            .collect();
+        if of.is_empty() || self.aside(id) {
+            return Ok(false);
+        }
+        let kind = spot_of(self.db, self.snap, id)?.kind;
+        if !matches!(kind.as_deref(), Some(REVIEW | LOOKBACK)) {
+            return Ok(false);
+        }
+        let Some((by, at)) = self.done_by(id)? else {
+            return Ok(false);
+        };
+        if self.merged_after(id, &at) {
+            return Ok(false);
+        }
+        for t in self.tasks() {
+            let under = self.up(t).iter().any(|i| of.contains(&i.id.as_str()));
+            if !under || t == id || self.aside(t) {
+                continue;
+            }
+            if spot_of(self.db, self.snap, t)?.step.is_none()
+                && self.db.writer(t)?.is_some_and(|w| w != by)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `id` has its own `merged` mark since `at`.
+    fn merged_after(&self, id: &str, at: &str) -> bool {
+        let mut of = self.merged.iter().filter(|m| m.item == id);
+        of.any(|m| m.at.as_str() >= at)
     }
 
     /// The latest done of `id`, in a cell of `kind`, while it waits for `seat`'s review. Lit in
@@ -691,8 +923,9 @@ impl<'a> Project<'a> {
         Ok((waits && m.waiting.iter().any(|w| w == seat)).then_some(done.id))
     }
 
-    /// A task of the small item came to 審成果 with this one's latest hand-in or after it: every
-    /// done of the small item is in that review (2.2 r3).
+    /// A task of the small item came to 審成果 with this one's latest hand-in or after it, or was
+    /// there at that hand-in (handed in again, or added or brought back meanwhile): every done of
+    /// the small item is in that review (2.2 r3).
     fn came_to_review(&self, id: &str) -> aib_store::Result<bool> {
         let parent = self.row(id).and_then(|i| i.parent.clone());
         let unit: Vec<&str> = match &parent {
@@ -704,6 +937,8 @@ impl<'a> Project<'a> {
         };
         let mut kinds: BTreeMap<(&str, i64), Vec<aib_store::flow::Cell>> = BTreeMap::new();
         let (mut handed, mut came) = (None, None);
+        // the tasks in 審成果 as the steps go
+        let mut there: HashSet<&str> = HashSet::new();
         for (i, m) in self.snap.moves.iter().enumerate() {
             if !unit.contains(&m.item.as_str()) {
                 continue;
@@ -719,6 +954,12 @@ impl<'a> Project<'a> {
             }
             let cells = kinds.get(&book).map(Vec::as_slice).unwrap_or_default();
             if rb::kind_in(&m.to, &[cells]) == REVIEW {
+                came = Some(i);
+                there.insert(&m.item);
+            } else {
+                there.remove(m.item.as_str());
+            }
+            if handed == Some(i) && !there.is_empty() {
                 came = Some(i);
             }
         }
@@ -884,7 +1125,8 @@ mod tests {
         let sent = held("a", 4, Waits::Review, false);
         let of = |mine: &[Mine], waits| {
             let unit = "u1".to_owned();
-            pick(mine, &[], &[InReview { unit, waits }]).map(|k| (k.item, k.act))
+            let early = false;
+            pick(mine, &[], &[InReview { unit, waits, early }]).map(|k| (k.item, k.act))
         };
         let mut next = new("n");
         next.unit = "u2".to_owned();
