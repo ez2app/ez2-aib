@@ -73,7 +73,7 @@ kb 'shown.contains(c) && !had.contains(c)' \
 
 # FBR11 (afb95 N4) a rollback does not wait for the folder
 kr '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());' \
-   '    let _ = lock.lock().is_ok(); // knife: let go at once' \
+   '    let _ = &lock; // knife: never taken' \
    a_rollback_waits_for_the_folder_before_it_reads_its_head
 
 # FBR12 (afb95 L2) the writer's mark git does not have, at a segment's start

@@ -140,8 +140,8 @@ ck '        let asked = format!("{}\n^{now}\n", there.join("\n"));' \
    '        let asked = format!("{}\n", { let _ = &now; there.join("\n") });' \
    the_graph_is_what_the_authors_head_does_not_hold
 # DSG28 (afb95 9d52f6a1001ef43a L4) two at once move the author's HEAD
-ck $'    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());\n    let (now' \
-   $'    let _ = lock.lock().is_ok(); // knife: let go at once\n    let (now' \
+ck '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());' \
+   '    let _ = &lock; // knife: never taken' \
    a_merge_back_waits_for_the_folder_before_it_reads_it
 # DSG-W1 (afb95, 18992, aeb5c on 22b11e414) what is in the way is found, and it merges all the same
 ck '    if !lost.is_empty() {' \
@@ -162,6 +162,30 @@ ck '    !merging(dir) && same().unwrap_or(false)' \
 # DSG-W5 the author seat's own merge, not ended, is gone into
 ck '    if merging(&base_dir) || tracked_changed(&base_dir, hooks)? {' \
    '    if tracked_changed(&base_dir, hooks)? {' \
+   a_merge_git_did_not_begin_is_told_from_one_left_half
+# DSG-W6 (afb95 on a3dbec446 L1) the merge taken back may be the author seat's own
+ck '        if merging(&base_dir) && !merging_of(&base_dir, &sha) {' \
+   '        if merging(&base_dir) && merging_of(&base_dir, &sha) && false {' \
+   a_merge_the_author_began_meanwhile_is_left_to_it
+# DSG-W7 (afb95 L2, aeb5c L1) git is asked under another name than the merge has
+ck '    args.extend(["HEAD", sha]);' \
+   '    args.extend([head, sha]);' \
+   a_file_put_aside_in_a_conflict_is_written_over_nothing
+# DSG-W8 (18992 M1) a name that differs in case only is another file
+ck '    Ok(names_z(dir, hooks, &args)?.contains(&real))' \
+   '    Ok(names_z(dir, hooks, &args)?.len() > 9)' \
+   a_rename_in_case_only_merges_and_a_leading_space_is_kept
+# DSG-W9 (afb95 L3) the first name loses the space it begins with
+ck '    out.map(|o| nul_names(&o))' \
+   '    out.map(|o| nul_names(o.trim()))' \
+   a_rename_in_case_only_merges_and_a_leading_space_is_kept
+# DSG-W10 (aeb5c M1) any git will do
+ck 'nums.next().unwrap_or(0)) >= min' \
+   'nums.next().unwrap_or(0)) >= (min.0, 0)' \
+   a_git_too_old_is_known_by_its_version
+# DSG-W11 another git's lock is merged into
+ck '    if stands(&base_dir.join(".git/index.lock"))?.is_some() {' \
+   '    if stands(&base_dir.join(".git/index.lock"))?.is_some_and(|m| m.len() > 9) {' \
    a_merge_git_did_not_begin_is_told_from_one_left_half
 # DSG0 the control: a change to a comment only must leave every seat_worktree test green (R18)
 python3 -I - crates/aibd/src/seat_worktree.rs <<'PY'

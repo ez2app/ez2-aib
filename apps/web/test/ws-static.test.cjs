@@ -491,7 +491,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(says('author_busy') === Z.m_base_busy && says('rollback_running') === Z.m_rolling, 'reason: devflow_merge_reason_not_said');
       // aeb5c 4fb4b121a4598a96:卡在合併中、設定檔、倉不安全各有自己的話;沒等到結果不說沒有合回;這裡合不了要說
       ok(says('settings_touched') === Z.m_settings && says('merge_left_half') === Z.m_half && says('base_unsafe') === Z.m_base_unsafe, 'reason: devflow_merge_stop_said_as_changed');
-      ok(says('merge_not_begun') === Z.m_not_begun && says('would_overwrite', { files: ['a b.o'] }) === Z.m_in_way.replace('{files}', 'a b.o'), 'reason: devflow_merge_in_way_unnamed');
+      ok(says('merge_not_begun') === Z.m_not_begun && says('folder_in_use') === Z.m_in_use && says('git_too_old') === Z.m_old_git && says('would_overwrite', { files: ['a b.o'] }) === Z.m_in_way.replace('{files}', 'a b.o'), 'reason: devflow_merge_in_way_unnamed');
       ok([undefined, { code: 'offline', status: 0 }, { code: 'internal', status: 500 }].every((x) => px.mergeWhy(x) === Z.m_unsure), 'reason: devflow_merge_no_answer_said_not_merged');
       ok(says('invalid_request', {}, 400) === Z.m_not_here, 'reason: devflow_merge_never_here_not_said');
       const only = (of) => says('brings_unreviewed', { brings: of });

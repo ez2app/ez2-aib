@@ -656,7 +656,7 @@ pub fn open_clone(
     repo_safe(src)?;
     // 2.4.5 B (r12c §3): not while work is merged into the folder or brought into it
     let lock = base_lock(src)?;
-    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let parent = tree
         .parent()
         .ok_or_else(|| "the copy has no folder above it".to_owned())?;
@@ -1565,6 +1565,26 @@ fn nul_names(out: &str) -> Vec<String> {
     names.map(str::to_owned).collect()
 }
 
+/// The names `args` (with `-z`) says in `dir`, each as it is: not trimmed, so one that begins
+/// with a space keeps it (afb95 on a3dbec446 L3), and one that is not UTF-8 is an error.
+pub(crate) fn names_z(dir: &Path, hooks: &Path, args: &[&str]) -> Result<Vec<String>, String> {
+    let out = String::from_utf8(git_bytes(dir, hooks, args)?);
+    out.map(|o| nul_names(&o))
+        .map_err(|_| "a name that is not UTF-8".to_owned())
+}
+
+/// `git --version`'s answer names `min` or later; one not read does not.
+fn version_at_least(said: &str, min: (u32, u32)) -> bool {
+    let nums = said.split_whitespace().nth(2).unwrap_or_default();
+    let mut nums = nums.split('.').map(|n| n.parse().unwrap_or(0));
+    (nums.next().unwrap_or(0), nums.next().unwrap_or(0)) >= min
+}
+
+/// The git aibd runs is `min` or later.
+pub(crate) fn git_at_least(dir: &Path, hooks: &Path, min: (u32, u32)) -> bool {
+    git(dir, hooks, &["--version"]).is_ok_and(|v| version_at_least(&v, min))
+}
+
 /// What is at `at` itself (a link is the link); nothing there is `None`, one not read is neither.
 fn stands(at: &Path) -> Result<Option<std::fs::Metadata>, String> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
@@ -1608,16 +1628,43 @@ pub(crate) fn in_way(
     for chunk in names.chunks(200) {
         let mut args = vec!["ls-tree", "-r", "-z", "--name-only", c, "--"];
         args.extend(chunk);
-        let tracked: BTreeSet<String> = nul_names(&git(dir, hooks, &args)?).into_iter().collect();
+        let tracked: BTreeSet<String> = names_z(dir, hooks, &args)?.into_iter().collect();
         for name in chunk.iter().filter(|n| !tracked.contains(**n)) {
             if there[*name] {
                 untracked_under(dir, name, &tracked, &mut found)?;
-            } else {
+            } else if !other_case(dir, hooks, c, name)? {
                 found.push((*name).to_owned());
             }
         }
     }
     Ok(found)
+}
+
+/// What stands at `name` is a file `c` tracks whose name differs in case only, as on a disk that
+/// takes README and Readme as one (macOS, Windows): the merge renames it and nothing is lost
+/// (18992 on a3dbec446 M1).
+fn other_case(dir: &Path, hooks: &Path, c: &str, name: &str) -> Result<bool, String> {
+    // the name each part has on the disk, its own before one that is alike
+    let mut real = String::new();
+    for part in name.split('/') {
+        let Ok(all) = std::fs::read_dir(dir.join(&real)) else {
+            return Ok(false);
+        };
+        let names = all.flatten().filter_map(|e| e.file_name().into_string().ok());
+        let alike = names.filter(|n| n.to_lowercase() == part.to_lowercase());
+        let Some(n) = alike.max_by_key(|n| n == part) else {
+            return Ok(false);
+        };
+        if !real.is_empty() {
+            real.push('/');
+        }
+        real.push_str(&n);
+    }
+    if real == name {
+        return Ok(false);
+    }
+    let args = ["ls-tree", "-r", "-z", "--name-only", c, "--", &real];
+    Ok(names_z(dir, hooks, &args)?.contains(&real))
 }
 
 /// The files under the folder `rel` of `dir` that are not among `tracked`, [`IN_WAY_MAX`] at most.
@@ -1647,9 +1694,11 @@ fn untracked_under(
 
 /// The files a merge of `sha` onto `head` writes in the folder: git is asked for the tree it
 /// makes (nothing is written but objects), a rename it follows and a file left in conflict too.
+/// `HEAD` (which is `head`) is said by that name: git names a file it puts aside by it, `x~HEAD`
+/// (afb95 on a3dbec446 L2).
 fn merge_writes(dir: &Path, hooks: &Path, head: &str, sha: &str) -> Result<Vec<String>, String> {
     let mut args = vec!["merge-tree", "--write-tree", "-z", "--name-only"];
-    args.extend([head, sha]);
+    args.extend(["HEAD", sha]);
     let (code, out) = git_code(dir, hooks, &args)?;
     let tree = out.split('\0').next().unwrap_or_default().trim();
     if !matches!(code, 0 | 1) || !full_sha(tree) {
@@ -1657,12 +1706,18 @@ fn merge_writes(dir: &Path, hooks: &Path, head: &str, sha: &str) -> Result<Vec<S
     }
     let mut args = vec!["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
     args.extend(["--diff-filter=d", head, tree]);
-    Ok(nul_names(&git(dir, hooks, &args)?))
+    names_z(dir, hooks, &args)
 }
 
 /// git is in the middle of a merge in `dir`.
 fn merging(dir: &Path) -> bool {
     std::fs::symlink_metadata(dir.join(".git/MERGE_HEAD")).is_ok()
+}
+
+/// The merge `dir` is in the middle of is of `sha`.
+fn merging_of(dir: &Path, sha: &str) -> bool {
+    let of = plain_read(&dir.join(".git"), "MERGE_HEAD", 4096);
+    of.is_some_and(|of| of.trim() == sha)
 }
 
 /// `dir` is as it was before a merge of `paths` onto `head` that git says it did not do: no merge
@@ -1871,6 +1926,18 @@ pub fn merge_back(
     merge_back_at(tree, hooks, (name, mail), expect, ask, &|| {})
 }
 
+/// The git that says what a merge writes before it writes it (`merge-tree --write-tree`).
+const MERGE_GIT_MIN: (u32, u32) = (2, 38);
+
+/// Nothing merged, the folder as it was, and why.
+fn not_merged(code: &'static str, message: &'static str) -> MergeBack {
+    MergeBack::Refused(Refusal {
+        code,
+        message,
+        more: serde_json::json!({}),
+    })
+}
+
 /// [`merge_back`], with `before_merge` run after every check and just before git merges (a
 /// test's way in: a commit the seat makes there must not be merged).
 fn merge_back_at(
@@ -1925,17 +1992,28 @@ fn merge_back_at(
     if let Some(no) = ask(&base_dir)? {
         return Ok(MergeBack::Refused(no));
     }
-    // last, so as little as can be comes between it and the merge
-    let head = git(
-        &base_dir,
-        hooks,
-        &["rev-parse", "--verify", "HEAD^{commit}"],
-    )?;
+    if !git_at_least(&base_dir, hooks, MERGE_GIT_MIN) {
+        let why = "git is older than 2.38: what a merge would write over cannot be asked";
+        return Ok(not_merged("git_too_old", why));
+    }
+    // last, so as little as can be comes between it and the merge: a file put there after this
+    // is seen by nobody (git's --no-overwrite-ignore is for a fast-forward only)
+    let names_head = ["rev-parse", "--verify", "HEAD^{commit}"];
+    let head_now = || git(&base_dir, hooks, &names_head);
+    let head = head_now()?;
     let writes = merge_writes(&base_dir, hooks, &head, &sha)?;
+    if head_now()? != head {
+        return Ok(not_merged("merge_not_begun", "the folder's head moved"));
+    }
     let mut lost = in_way(&base_dir, hooks, &head, &writes)?;
     if !lost.is_empty() {
         lost.truncate(IN_WAY_MAX);
         return Ok(MergeBack::InWay(lost));
+    }
+    // git would not begin: another holds the index now, or one was stopped as it wrote
+    if stands(&base_dir.join(".git/index.lock"))?.is_some() {
+        let why = "another git holds the folder's index, or left its lock";
+        return Ok(not_merged("folder_in_use", why));
     }
     // 3.1 做法 r3 §5 (r2 M2): the sha read (and compared) above, never a name that can move under
     // it: refs/aibd/seat/<wt> is fetched again by every read of the copy ([`take_head`])
@@ -1970,15 +2048,17 @@ fn merge_back_at(
     if let Err(why) = merged {
         if untouched(&base_dir, hooks, &head, &writes) {
             tracing::warn!(error = %why, "merge back: git did not begin the merge");
-            return Ok(MergeBack::Refused(Refusal {
-                code: "merge_not_begun",
-                message: "git did not begin the merge; the folder is as it was",
-                more: serde_json::json!({}),
-            }));
+            let why = "git did not begin the merge; the folder is as it was";
+            return Ok(not_merged("merge_not_begun", why));
+        }
+        // one the author seat began since it was looked at: git refused ours, and that one is
+        // its own (afb95 on a3dbec446 L1)
+        if merging(&base_dir) && !merging_of(&base_dir, &sha) {
+            return Ok(MergeBack::BaseDirty);
         }
         let args = ["diff", "-z", "--name-only", "--diff-filter=U"];
-        let files = git(&base_dir, hooks, &args).unwrap_or_default();
-        let files: Vec<String> = nul_names(&files).into_iter().take(50).collect();
+        let mut files = names_z(&base_dir, hooks, &args).unwrap_or_default();
+        files.truncate(50);
         if git(&base_dir, hooks, &["merge", "--abort"]).is_err() {
             return Ok(MergeBack::AbortFailed(files));
         }
@@ -3215,15 +3295,18 @@ mod tests {
             "reason: not_begun_unsaid {got:?}"
         );
         assert!(!base.join("a.txt").exists());
-        // another git holds the index, or was stopped as it wrote
-        let lock = base.join(".git/index.lock");
-        let got = merge("aibd", &|| std::fs::write(&lock, "").unwrap());
-        let half = matches!(got, MergeBack::AbortFailed(_));
-        assert!(half, "reason: called_unchanged {got:?}");
-        std::fs::remove_file(&lock).unwrap();
         let paths = ["a.txt".to_owned()];
         let as_it_was = || untouched(base, &hooks, &head, &paths);
         assert!(as_it_was(), "reason: unchanged_not_seen");
+        // another git holds the index, or was stopped as it wrote
+        let lock = base.join(".git/index.lock");
+        let got = merge("aibd", &|| std::fs::write(&lock, "").unwrap());
+        assert!(
+            matches!(&got, MergeBack::Refused(no) if no.code == "folder_in_use"),
+            "reason: lock_unsaid {got:?}"
+        );
+        assert!(!as_it_was(), "reason: a_lock_left");
+        std::fs::remove_file(&lock).unwrap();
         std::fs::write(base.join("a.txt"), "half").unwrap();
         assert!(!as_it_was(), "reason: a_file_put");
         std::fs::remove_file(base.join("a.txt")).unwrap();
@@ -3237,6 +3320,92 @@ mod tests {
         assert!(!as_it_was(), "reason: merging");
         assert_eq!(merge("aibd", &|| {}), MergeBack::BaseDirty);
         assert!(base.join(".git/MERGE_HEAD").exists(), "reason: took_back");
+    }
+
+    /// DNW-B14 (afb95 on a3dbec446 L1) the author seat begins a merge after the folder was looked
+    /// at: git refuses ours, and what the seat has in its own is not taken away
+    #[test]
+    fn a_merge_the_author_began_meanwhile_is_left_to_it() {
+        let (r, _data, hooks, tree) = flow_copy("wt18");
+        commit_file(&tree, "a.txt");
+        let base = r.path();
+        g(base, &["checkout", "-q", "-b", "side"]);
+        commit_file(base, "side.txt");
+        g(base, &["checkout", "-q", "-"]);
+        let begins = || {
+            g(base, &["merge", "-q", "--no-ff", "--no-commit", "side"]);
+            std::fs::write(base.join("by-hand.txt"), "mine").unwrap();
+            g(base, &["add", "by-hand.txt"]);
+        };
+        let who = ("aibd", "aibd@aibd.invalid");
+        let got = merge_back_at(&tree, &hooks, who, None, &passed, &begins).unwrap();
+        let mine = std::fs::read_to_string(base.join("by-hand.txt"));
+        assert_eq!(mine.ok().as_deref(), Some("mine"), "reason: taken_away");
+        assert_eq!(got, MergeBack::BaseDirty);
+        assert!(merging(base), "reason: its_merge_ended");
+    }
+
+    /// DNW-B15 (afb95 L2, aeb5c L1 on a3dbec446) where a file and a folder meet git puts the file
+    /// aside as `x.txt~HEAD`: one git ignores there is seen too, and lost neither by the merge
+    /// nor as it is taken back
+    #[test]
+    fn a_file_put_aside_in_a_conflict_is_written_over_nothing() {
+        let (r, _data, hooks, tree) = flow_copy("wt19");
+        g(&tree, &["rm", "-q", "x.txt"]);
+        commit_file(&tree, "x.txt/y.txt");
+        let base = r.path();
+        std::fs::write(base.join("x.txt"), "changed here").unwrap();
+        g(base, &["commit", "-qam", "here"]);
+        std::fs::write(base.join(".git/info/exclude"), "*~HEAD\n").unwrap();
+        let aside = base.join("x.txt~HEAD");
+        std::fs::write(&aside, "mine").unwrap();
+        let mail = "aibd@aibd.invalid";
+        let merge = || merge_back(&tree, &hooks, "aibd", mail, None, &passed).unwrap();
+        let got = merge();
+        let mine = std::fs::read_to_string(&aside);
+        assert_eq!(mine.ok().as_deref(), Some("mine"), "reason: written_over");
+        assert_eq!(got, MergeBack::InWay(vec!["x.txt~HEAD".to_owned()]));
+        std::fs::remove_file(&aside).unwrap();
+        let got = merge();
+        assert!(matches!(got, MergeBack::Conflict(_)), "{got:?}");
+        let here = std::fs::read_to_string(base.join("x.txt")).unwrap();
+        assert_eq!(here, "changed here", "reason: not_taken_back");
+    }
+
+    /// DNW-B16 (18992 M1, afb95 L3 on a3dbec446) a file renamed in case only is no file in the
+    /// way, on a disk that takes both as one or not; one that begins with a space is
+    #[test]
+    fn a_rename_in_case_only_merges_and_a_leading_space_is_kept() {
+        let (r, _data, hooks, tree) = flow_copy("wt20");
+        let base = r.path();
+        g(&tree, &["mv", "-f", "README", "Readme"]);
+        commit_file(&tree, " lead.txt");
+        std::fs::write(base.join(".git/info/exclude"), "*lead.txt\n").unwrap();
+        std::fs::write(base.join(" lead.txt"), "mine").unwrap();
+        let head = git(base, &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let same = |name| other_case(base, &hooks, &head, name).unwrap();
+        assert!(same("Readme"), "reason: taken_as_another_file");
+        assert!(!same("README") && !same(" Lead.txt") && !same("gone"));
+        let mail = "aibd@aibd.invalid";
+        let merge = || merge_back(&tree, &hooks, "aibd", mail, None, &passed).unwrap();
+        assert_eq!(merge(), MergeBack::InWay(vec![" lead.txt".to_owned()]));
+        std::fs::remove_file(base.join(" lead.txt")).unwrap();
+        let got = merge();
+        assert!(matches!(got, MergeBack::Merged { n: 1, .. }), "{got:?}");
+        let now = git(base, &hooks, &["ls-files", "--", "Readme"]).unwrap();
+        assert_eq!(now, "Readme");
+    }
+
+    /// DNW-B17 (aeb5c on a3dbec446 M1) a git too old to ask is told from one that can
+    #[test]
+    fn a_git_too_old_is_known_by_its_version() {
+        let can = |said: &str| version_at_least(said, MERGE_GIT_MIN);
+        assert!(can("git version 2.50.1 (Apple Git-155)"));
+        assert!(can("git version 2.38.0.windows.1"));
+        assert!(can("git version 3.0.0"));
+        for old in ["git version 2.34.1", "git version 1.99.0", "", "git"] {
+            assert!(!can(old), "reason: old_git_taken {old}");
+        }
     }
 
     /// DNW-B11 (afb95 9d52f6a1001ef43a L4) another has the folder: 合回 waits, and reads nothing of
@@ -3307,6 +3476,9 @@ mod tests {
         std::fs::write(dot.join("x"), format!("{sha}\n")).unwrap();
         std::fs::write(dot.join("HEAD"), "ref: refs/heads/../../x\n").unwrap();
         assert_eq!(clone_head(d.path()), None, "reason: dotdot_read");
+        // the read itself refuses it too, whoever asks (aeb5c on a3dbec446 M2)
+        let up = plain_read(&dot, "refs/../x", 4096);
+        assert_eq!(up, None, "reason: dotdot_followed");
         std::fs::write(dot.join("HEAD"), format!("{sha}\n")).unwrap();
         assert_eq!(clone_head(d.path()), None, "reason: detached_read");
     }

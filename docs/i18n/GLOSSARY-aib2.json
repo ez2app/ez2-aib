@@ -790,6 +790,28 @@
       "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.m_in_use",
+      "zh-TW": "沒有合回:別的 git 正在用要合進去的資料夾。等一下再按一次;一直這樣,請那位 AI 看看 .git 裡是不是留著 index.lock",
+      "en": "Not merged: another git is using the folder it merges into. Press again in a moment; if it stays so, have that AI look for an index.lock left in .git",
+      "ja": "マージしませんでした:別の git がマージ先のフォルダーを使っています。少し待ってもう一度押してください。続くときは、.git に index.lock が残っていないか、その AI に見てもらってください",
+      "ko": "병합하지 않음: 다른 git이 병합할 폴더를 쓰는 중. 잠시 뒤 다시 누르세요. 계속 그러면 .git에 index.lock이 남아 있는지 그 AI에게 확인하게 하세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.m_old_git",
+      "zh-TW": "沒有合回:這台電腦的 git 太舊。更新到 2.38 或更新的版本,再按一次",
+      "en": "Not merged: git on this computer is too old. Update it to 2.38 or later, then press again",
+      "ja": "マージしませんでした:このコンピューターの git が古すぎます。2.38 以降に更新してから、もう一度押してください",
+      "ko": "병합하지 않음: 이 컴퓨터의 git이 너무 오래됨. 2.38 이상으로 업데이트한 뒤 다시 누르세요",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "按合回之後的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.m_rolling",
       "zh-TW": "沒有合回:正在退回,等它做完再按一次",
       "en": "Not merged: a rollback is running. Press again when it ends",

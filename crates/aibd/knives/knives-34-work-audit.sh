@@ -118,8 +118,9 @@ python3 -I scripts/knife.py crates/aibd/src/workspace.rs '    body["max_sessions
   -- cargo test -p aibd --locked --test seat_restart a_seat_waiting_for_a_slot_says_its_place_and_the_limit
 # CL1 removed (b4297, 5d33a PREREAD-fileurl L2): the copy comes over a file:// URL, where git
 # ignores --local and never hard-links, so the knife cannot bite; knives-27 FU2 guards the URL
-# CL2 a copy's head is read through a branch name with ..
-python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs '        && !branch.contains("..")' '        && !branch.is_empty() // knife' --expect-fail a_copys_head_is_read_without_git_and_a_bad_branch_name_is_not \
+# CL2 a copy's head is read through a branch name with .. (the read refuses it too: aeb5c on
+# a3dbec446 M2)
+python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs '        if part.is_empty() || part == "." || part == ".." {' '        if part.is_empty() || part == "." { // knife' --expect-fail a_copys_head_is_read_without_git_and_a_bad_branch_name_is_not \
   -- cargo test -p aibd --locked --lib seat_worktree::tests::a_copys_head_is_read_without_git_and_a_bad_branch_name_is_not
 # BU1 an author's repo naming a program in its config is merged into (5d33a REVIEW-gitinseatrepo M1)
 python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs '    if let Err(why) = repo_safe(&base_dir) {' '    if let Err(why) = repo_safe(&base_dir).and(Err::<(), String>(String::new())).or(Ok::<(), String>(())) { // knife' --expect-fail an_authors_repo_naming_a_program_in_its_config_is_not_merged_into \

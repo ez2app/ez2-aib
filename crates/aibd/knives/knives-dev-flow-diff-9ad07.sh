@@ -230,8 +230,8 @@ kc 'ours.then_some(true).ok_or(No::HalfMerged)' 'Some(ours || true).ok_or(No::Ha
    its_own_merge_left_half_is_taken_back_and_no_other
 # RDK58 the first name of the changed files loses its beginning
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
-   "    let name = |l: &str| l.trim_start().split_once(' ').map(|(_, n)| n.to_owned());" \
-   '    let name = |l: &str| l.get(3..).map(str::to_owned);' --expect-fail a_file_in_the_way_is_never_written_over \
+   '    let name = |l: &str| l.get(3..).map(str::to_owned);' \
+   '    let name = |l: &str| l.get(4..).map(str::to_owned);' --expect-fail a_file_in_the_way_is_never_written_over \
    -- cargo test -p aibd --locked --lib dev_flow_carry::tests::
 # RDK58b (afb95 L1, 18992 M2 on 22b11e414) work put there after the stop goes away with the merge
 kc '    if !as_put || lines(&more).iter().any(|n| !trail(n)) {' \
@@ -286,7 +286,5 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
    -- cargo test -p aibd --locked --lib dev_flow_rollback::tests::
 # RDK69 a copy is made while work goes into the folder it comes off
 python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs \
-   '    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let parent = tree' '    drop(lock);
-    let parent = tree' --expect-fail a_copy_waits_while_the_folder_is_held \
+   '    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());' '    let _ = &lock;' --expect-fail a_copy_waits_while_the_folder_is_held \
    -- cargo test -p aibd --locked --lib a_copy_waits_while_the_folder_is_held

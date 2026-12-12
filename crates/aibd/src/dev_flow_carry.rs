@@ -264,7 +264,7 @@ fn writes(two: &Two<'_>, seen: &Seen) -> Result<Vec<String>, No> {
     let main = seen.main.as_str();
     let mut diff = vec!["diff-tree", "-r", "-z", "--name-only"];
     diff.extend(["--no-renames", from, main]);
-    says(two.old, two.hooks, &diff).map(|out| lines(&out))
+    wt::names_z(two.old, two.hooks, &diff).map_err(No::Git)
 }
 
 /// `new` can be written: no tracked file changed, nothing untracked where a file would go.

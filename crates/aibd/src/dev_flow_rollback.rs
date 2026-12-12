@@ -253,7 +253,7 @@ pub(crate) fn listing(
         y,
         x,
     ];
-    let files = nul_split(&git(base, hooks, &diff).map_err(git_halt)?);
+    let files = wt::names_z(base, hooks, &diff).map_err(git_halt)?;
     Ok(Listing {
         y: y.to_owned(),
         x: x.to_owned(),
@@ -266,21 +266,7 @@ pub(crate) fn listing(
 
 /// git's version is at least [`GIT_MIN`].
 pub(crate) fn git_new_enough(base: &Path, hooks: &Path) -> bool {
-    let Ok(v) = git(base, hooks, &["--version"]) else {
-        return false;
-    };
-    let nums: Vec<u32> = v
-        .split_whitespace()
-        .nth(2)
-        .unwrap_or_default()
-        .split('.')
-        .take(2)
-        .map(|n| n.parse().unwrap_or(0))
-        .collect();
-    match nums.as_slice() {
-        [major, minor] => (*major, *minor) >= GIT_MIN,
-        _ => false,
-    }
+    wt::git_at_least(base, hooks, GIT_MIN)
 }
 
 // ---- 留底 ----
@@ -336,7 +322,7 @@ impl Drop for TempIndex {
 }
 
 /// The tracked files with changes not committed (`status --porcelain --untracked-files=no`), each
-/// by the name it has: `-z`, so one with a space or not in ASCII is not put in quotes (aeb5c).
+/// by the name it has: `--null`, so one with a space or not in ASCII is not put in quotes (aeb5c).
 pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
     safe(base)?;
     // aeb5c 6.2 N3: never rewrites the author's index to refresh what it knows of the files
@@ -344,15 +330,15 @@ pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
         "--no-optional-locks",
         "status",
         "--porcelain",
-        "-z",
+        "--null",
         "--no-renames",
         "--untracked-files=no",
     ];
-    let out = git(base, hooks, &args).map_err(git_halt)?;
-    let rows = out.split('\0').filter(|l| !l.is_empty());
-    // the state, a space, the name; git()'s trim takes the space the first row may begin with
-    let name = |l: &str| l.trim_start().split_once(' ').map(|(_, n)| n.to_owned());
-    Ok(rows.filter_map(name).collect())
+    let out = git_bytes(base, hooks, &args).map_err(git_halt)?;
+    let out = String::from_utf8_lossy(&out);
+    // two letters of its state, a space, the name
+    let name = |l: &str| l.get(3..).map(str::to_owned);
+    Ok(out.split('\0').filter_map(name).collect())
 }
 
 /// A path as git lists it, inside the folder: no `..`, not absolute, no empty part; on Windows
@@ -465,9 +451,8 @@ pub(crate) fn snapshot(
         "--others",
         "--exclude-standard",
     ];
-    let listed: BTreeSet<String> = nul_split(&git(base, hooks, &ls).map_err(git_halt)?)
-        .into_iter()
-        .collect();
+    let listed = wt::names_z(base, hooks, &ls).map_err(git_halt)?;
+    let listed: BTreeSet<String> = listed.into_iter().collect();
     if listed.len() > FILES_MAX {
         return Err(Halt::Limit("files", listed.len().to_string()));
     }
@@ -642,7 +627,7 @@ pub(crate) fn recheck(
     }
     safe(base)?;
     let diff = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", c, r];
-    let paths = nul_split(&git(base, hooks, &diff).map_err(git_halt)?);
+    let paths = wt::names_z(base, hooks, &diff).map_err(git_halt)?;
     let in_way = in_way(base, hooks, c, &paths)?;
     if !in_way.is_empty() {
         return Err(Halt::WouldOverwrite(in_way));
@@ -2168,13 +2153,19 @@ mod tests {
     #[test]
     fn a_changed_file_is_named_as_it_is() {
         let r = repo();
-        let names = ["a b.txt", "中文.txt"];
+        let names = ["a b.txt", "k.txt", "中文.txt"];
         names.iter().for_each(|n| r.put(n, b"1\n"));
-        r.commit("two names");
+        r.commit("names");
         names.iter().for_each(|n| r.put(n, b"2\n"));
         let hooks = r.base.join("no-hooks");
-        let got = dirty(&r.base, &hooks).expect("dirty");
-        assert_eq!(got, names, "reason: name_in_quotes");
+        // not added, then one in the middle added, then the first one too (18992, aeb5c L2)
+        for add in [None, Some("k.txt"), Some("a b.txt")] {
+            if let Some(n) = add {
+                g(&r.base, &["add", n]);
+            }
+            let got = dirty(&r.base, &hooks).expect("dirty");
+            assert_eq!(got, names, "reason: not_its_name {add:?}");
+        }
     }
 
     // DFF-R8 (§2.8 8) the rollback undone: the content as before it, one more commit
