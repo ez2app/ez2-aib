@@ -738,7 +738,10 @@ pub(crate) fn move_answer(
             let two = Two { old, new, hooks };
             let by = (AIB_NAME, AIB_MAIL);
             let then = |now: &Seen| write(now.commits);
-            (seen.commits, carry::carry(&two, by, (&ask, Some(seen)), &|| {}, then))
+            (
+                seen.commits,
+                carry::carry(&two, by, (&ask, Some(seen)), &|| {}, then),
+            )
         }
         _ => (0, carry::hold(old, new, hooks, &ask, || write(0))),
     };

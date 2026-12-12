@@ -8890,6 +8890,12 @@ const shortcutChecks = (async () => {
     const un = await pick(Object.assign({}, may, { of_no_task: null, not_committed: null, also: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'] }));
     ok(un.includes(W.f_loose_unread) && un.includes('讀不到「小明」的資料夾'), 'reason: folder_unread_unsaid ' + un);
     ok(un.includes('p5、還有 2 項') && !un.includes('p6'), 'reason: folder_list_with_no_end');
+    c.btn(W.f_all).on.click();
+    ok(c.text().includes('p6、p7') && !c.btn(W.f_all), 'reason: folder_rest_of_a_list_unseen');
+    // 剛才不能換的那位,重讀時再問一次
+    await pick({ can: false, code: 'author_busy', seat: 'seat_b' }); c.win = may;
+    c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved"}'); await tick();
+    ok(c.btn(W.f_go) && !c.text().includes(W.f_c_author_busy.slice(8)), 'reason: folder_busy_for_good');
     const n0 = c.gets.length; c.document.hidden = true; c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved"}'); await tick();
     ok(c.gets.length === n0, 'reason: folder_reads_hidden');
   })());
@@ -8900,6 +8906,10 @@ const shortcutChecks = (async () => {
     one.fire('dfw:open', { id: 'dfp_1' }); await tick();
     ok(one.text().includes('這幾項的碼不在「小明」的資料夾') && one.text().includes('<b>Fig</b>') && all(one.body(), (x) => x.tag === 'button' && x.textContent === W.f_pick).length === 1, 'reason: folder_first_leaves_out ' + one.text());
     one.answers.push({ status: 200, body: {}, then: () => { one.folder = at('seat_a'); } });
+    // 名單在打開頁面之後變了:先請真人看過,不替他送
+    const win = one.win; one.win = Object.assign({}, win, { list_sha256: 'sha-9' });
+    ok((await one.dfFolder.ready()).word === W.f_c_list_changed && !one.posts.length, 'reason: folder_agreed_unseen');
+    one.win = win; await one.dfFolder.ready();
     const got = await one.dfFolder.ready();
     ok(got.owner === 'seat_a' && one.posts.length === 1 && one.posts[0].list_sha256 === 'sha-0', 'reason: folder_first_not_kept ' + JSON.stringify(got));
     ok(one.text().includes('記好了,做在「小明」的資料夾') && !one.text().includes('換好了'), 'reason: folder_first_said_as_moved');
@@ -8907,6 +8917,11 @@ const shortcutChecks = (async () => {
     const two = mk(at(''), {}); two.fire('dfw:open', { id: 'dfp_1' }); await tick();
     const p2 = await two.dfFolder.ready();
     ok(!p2.owner && p2.word === W.f_need && !two.posts.length && !two.gets.some((u) => u.includes('?to=')), 'reason: folder_chosen_for_the_person ' + JSON.stringify(p2));
+    // 讀不到一次,後來讀到了:那句舊的收掉
+    const good = two.folder; two.folder = {}; two.fire('dfw:event', 'data: {"type":"dev_flow.step.moved"}'); await tick();
+    ok(two.text().includes(W.f_e_read), 'reason: folder_unread_not_said');
+    two.folder = good; two.fire('dfw:event', 'data: {"type":"dev_flow.step.moved"}'); await tick();
+    ok(!two.text().includes(W.f_e_read) && (await two.dfFolder.ready()).word === W.f_need, 'reason: folder_old_words_stay');
     // 頁面還在讀就按組隊:等它讀完,不說讀不到
     const soon = mk(at('seat_a'), {}); soon.fire('dfw:open', { id: 'dfp_1' });
     ok((await soon.dfFolder.ready()).owner === 'seat_a', 'reason: folder_answer_before_it_is_read');

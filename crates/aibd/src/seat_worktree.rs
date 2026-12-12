@@ -3317,8 +3317,10 @@ mod tests {
         let other = "a".repeat(40);
         assert!(!untouched(base, &hooks, &other, &paths));
         g(base, &["checkout", "--", "x.txt"]);
-        // the author seat's own merge, not ended, is not taken back
-        std::fs::write(base.join(".git/MERGE_HEAD"), format!("{head}\n")).unwrap();
+        // the author seat's own merge, not ended, is not taken back: one of this very head, which
+        // ours would be taken for (aeb5c on 320751dad M1)
+        let same = git(&tree, &hooks, &["rev-parse", "HEAD"]).unwrap();
+        std::fs::write(base.join(".git/MERGE_HEAD"), format!("{same}\n")).unwrap();
         assert!(!as_it_was(), "reason: merging");
         assert_eq!(merge("aibd", &|| {}), MergeBack::BaseDirty);
         assert!(base.join(".git/MERGE_HEAD").exists(), "reason: took_back");

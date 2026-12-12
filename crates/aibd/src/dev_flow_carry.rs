@@ -584,7 +584,13 @@ mod tests {
                 new: &new,
                 hooks: &hooks,
             };
-            carry(&two, ("AIB", "aib@example.com"), (ask, None), between, |s| s.how)
+            carry(
+                &two,
+                ("AIB", "aib@example.com"),
+                (ask, None),
+                between,
+                |s| s.how,
+            )
         }
 
         fn code(&self) -> &'static str {
@@ -801,8 +807,12 @@ mod tests {
         };
         let begun = h.head("new");
         let agreed = look(&two).expect("look");
+        // once: a second one would be found by the look before the merge too
+        let put = std::cell::Cell::new(false);
         let late = || {
-            h.put("old", &[("late.rs", "late\n")]);
+            if !put.replace(true) {
+                h.put("old", &[("late.rs", "late\n")]);
+            }
             Ok(None)
         };
         let who = ("AIB", "aib@example.com");
