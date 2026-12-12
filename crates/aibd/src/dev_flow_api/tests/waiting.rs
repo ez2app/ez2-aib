@@ -403,7 +403,11 @@ fn a_plan_nobody_writes_waits_for_a_writer_not_for_its_review() {
     off["cancel"] = json!(true);
     ok(h.page(&off));
     assert_ne!(h.now(B)["do"], DO_REVIEW, "reason: called_and_refused");
-    assert_eq!(waits(&h, &p), of(&[("assign_writer", &item)]));
+    let who = of(&[("assign_writer", &item)]);
+    assert_eq!(waits(&h, &p), who, "reason: nobody_is_asked_who_writes");
+    // filed all the same (called just before): refused as it is
+    let no = h.seat(B, &file(&item, "review", "a plan", "r0"));
+    assert_eq!(code(&no).1, "no_writer", "reason: said_to_be_the_author");
     ok(h.page(&assign(&item, "write", C, "x2")));
     assert_eq!(waits(&h, &p), of(&[]), "reason: a_writer_is_named");
     assert_eq!(h.now(B)["do"], DO_REVIEW, "reason: not_called_again");

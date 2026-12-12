@@ -1898,7 +1898,15 @@ impl Steps {
             .iter()
             .any(|t| t.kind == TicketKind::Done.as_str());
         let writer = rd(self.db.writer(&f.item.id))?.unwrap_or_default();
-        if writer.is_empty() || f.filer.who() == writer {
+        if writer.is_empty() {
+            return Err(answer(
+                StatusCode::CONFLICT,
+                "no_writer",
+                "no seat writes this task now; its plan is reviewed once the person names one",
+                json!({}),
+            ));
+        }
+        if f.filer.who() == writer {
             return Err(Stop::Flow(FlowRefused::ReviewerIsAuthor));
         }
         let head = rd(self.db.check(&claim.id))?.and_then(|c| c.head);

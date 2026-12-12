@@ -8964,7 +8964,7 @@ const shortcutChecks = (async () => {
   // 層級的名字照 AIB 說的那一層,不看 level:自己加的樹最上面是小項,不是總綱
   ok((js.match(/W\[LV\[it\.layer\]\]/g) || []).length === 2 && !js.includes('LV[it.level]') && js.includes("if (it.layer === 'minor' && S.got.breakdown && !it.tests_locked)"), 'reason: split_layer_by_its_number');
   // 「先不做」日文、韓文整頁同一個字
-  ok(!['', '-card', '-split', '-summary'].some((f) => /今はやらない|지금은 안 /.test(read('apps/web/dist/dev-flow' + f + '.js'))), 'reason: aside_two_words_for_one');
+  ok(!['', '-card', '-split', '-summary'].some((f) => /今はやらない|지금은 (안|하지) |나중에로/.test(read('apps/web/dist/dev-flow' + f + '.js'))), 'reason: aside_two_words_for_one');
   ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun')),") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');
   ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: split_idem_key_reuse_wrong');

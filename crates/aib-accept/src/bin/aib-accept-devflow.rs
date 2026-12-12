@@ -132,9 +132,9 @@ const WORDS: [Words; 4] = [
         unskip: "되돌리기",
         go: "확인",
         cancel: "취소",
-        running: "「코드 쓰기」 단계를 하는 중입니다. 나중에로 두면 \
+        running: "「코드 쓰기」 단계를 하는 중입니다. 나중에 하기로 하면 \
                   다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.",
-        below: "아래가 모두 나중에로 되어 있습니다. 하나를 되돌리면 이것도 함께 돌아옵니다",
+        below: "아래 항목을 모두 나중에 하기로 했습니다. 하나를 되돌리면 이것도 함께 돌아옵니다",
         no_why: "이유는 1–200자, 앞뒤 공백 없이 써야 합니다",
         aside: "나중에: After the demo",
         aside_all: "나중에: 작업이 모두 나중에",
@@ -696,6 +696,11 @@ impl Walk<'_> {
             json!(css)
         );
         self.b.ask(&show)?;
+        // two frames on: what the scrolling set off has begun
+        let on = "window.walkOn = 0; requestAnimationFrame(() => requestAnimationFrame(() => { \
+                  window.walkOn = 1; })); 1";
+        self.b.ask(on)?;
+        self.b.wait("two frames", WAIT_S, "window.walkOn === 1")?;
         // what comes in slowly is all there; what goes on for ever (the dot of one at work) is not
         // waited for
         let still = "document.getAnimations().every((a) => a.playState !== 'running' || \
