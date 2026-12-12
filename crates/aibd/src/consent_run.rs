@@ -617,25 +617,40 @@ impl<A: Ask> Handler for Runner<A> {
             let entries = l.lock().map(|e| e.clone()).unwrap_or_default();
             d.push(("login_requests".into(), Value::Array(entries)));
         }
-        let mut sup = Map::new();
-        for k in ["stopped_by", "kill_needed", "stop_errors", "asks", "signal"] {
-            if let Some(v) = rec.get(k).filter(|v| {
-                !matches!(v, Value::Null | Value::Bool(false))
-                    && v.as_array().is_none_or(|a| !a.is_empty())
-                    && v.as_i64() != Some(0)
-            }) {
-                sup.insert(k.into(), v.clone());
-            }
-        }
-        d.push((
-            "supervised".into(),
-            if sup.is_empty() {
-                Value::Bool(true)
-            } else {
-                Value::Object(sup)
-            },
-        ));
+        d.push(("supervised".into(), supervised(&rec)));
         queue::record(q, rid, result, Some(req), &d, queue::unix_now()).map(|_| ())
+    }
+}
+
+/// What the supervisor saw that is not as it should be, for the done record; `true`: nothing.
+/// `log_failed` (the disk was full) and `output_cut` (somebody kept the output open) say that the
+/// log is not all the sheet wrote.
+const NOT_AS_IT_SHOULD: [&str; 7] = [
+    "stopped_by",
+    "kill_needed",
+    "stop_errors",
+    "asks",
+    "signal",
+    "log_failed",
+    "output_cut",
+];
+
+/// [`NOT_AS_IT_SHOULD`] of `rec`.
+fn supervised(rec: &Value) -> Value {
+    let mut sup = Map::new();
+    for k in NOT_AS_IT_SHOULD {
+        if let Some(v) = rec.get(k).filter(|v| {
+            !matches!(v, Value::Null | Value::Bool(false))
+                && v.as_array().is_none_or(|a| !a.is_empty())
+                && v.as_i64() != Some(0)
+        }) {
+            sup.insert(k.into(), v.clone());
+        }
+    }
+    if sup.is_empty() {
+        Value::Bool(true)
+    } else {
+        Value::Object(sup)
     }
 }
 
@@ -1145,6 +1160,18 @@ mod tests {
             crate::owner_method::hex(&binding(&sha_hex(SHEET.as_bytes()), "r1")),
             "reason: signature_kept"
         );
+    }
+
+    #[test]
+    fn a_log_that_is_not_whole_is_said_in_the_done_record() {
+        let clean = json!({"stopped_by": null, "kill_needed": false, "stop_errors": [], "asks": 0,
+                           "signal": null, "log_failed": false, "output_cut": false});
+        assert_eq!(supervised(&clean), json!(true), "reason: nothing_to_say");
+        for k in ["log_failed", "output_cut"] {
+            let mut rec = clean.clone();
+            rec[k] = json!(true);
+            assert_eq!(supervised(&rec), json!({k: true}), "reason: {k}_is_said");
+        }
     }
 
     #[test]

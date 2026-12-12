@@ -442,6 +442,7 @@ pub fn supervise(job: &Job) -> Value {
             let mut buf = [0u8; 8192];
             loop {
                 match reader.read(&mut buf) {
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         seen.take(start, &buf[..n]);
@@ -581,13 +582,15 @@ pub fn supervise(job: &Job) -> Value {
         let _ = t.join();
     }
     // what it wrote last may still be in the pipe: the log and the record are read after this
-    seen.read_out(LAST_OUTPUT);
+    let output_cut = !seen.read_out(LAST_OUTPUT);
     let (rc, sig) = status_json(status);
     let record = json!({
         "id": job.id, "result": result, "rc": rc, "signal": sig, "stopped_by": stopped_by,
         "kill_needed": killed, "stop_errors": errors, "asks": asks, "requests_ignored": requests_ignored,
         "elapsed_s": start.elapsed().as_secs(), "bytes": seen.bytes.load(Ordering::Relaxed),
         "tail": seen.tail(), "log": job.log, "log_failed": seen.log_failed.load(Ordering::Relaxed),
+        // the output was still open when the wait was over: the log may lack what came after
+        "output_cut": output_cut,
         "remote": if stopped_by.is_some() { json!("not_confirmed") } else { Value::Null },
     });
     write_state(

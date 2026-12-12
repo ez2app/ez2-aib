@@ -109,7 +109,9 @@ fn late_child() {
         Ok(a) => format!("answered {a:?}"),
         Err(_) => "refused-by-closed-line".to_owned(),
     };
-    std::fs::write("late.txt", got).unwrap();
+    // whole or not there: the test looks for the name and reads at once
+    std::fs::write("late.part", got).unwrap();
+    std::fs::rename("late.part", "late.txt").unwrap();
 }
 
 /// PLAN-ticket-cap-line §4: a descendant the sheet left running asks after the main process
