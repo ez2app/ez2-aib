@@ -684,14 +684,14 @@ pub trait Inspect: Send + Sync {
     /// 7.1.2 6.1: the files committed before the claim whose head is `claim` that 合回 would
     /// bring too (`<claim> ^HEAD`, in the author's repository).
     fn before_claim(&self, seat: &str, claim: &str) -> Result<Vec<String>, CannotCheck>;
-    /// 2.4.5 B r10a: the commits under the first claim's head `claim` of `item` that are of no
-    /// task ([`crate::dev_flow_brings::early`]).
+    /// 2.4.5 B r10a: what a done of the task and seat `of` at `head` lists as there before and of
+    /// no task, its first claim's head `claim` ([`crate::dev_flow_brings::early`]).
     fn early(
         &self,
         db: &FlowDb,
-        seat: &str,
-        item: &str,
+        of: (&str, &str),
         claim: &str,
+        head: &str,
     ) -> Result<Vec<Early>, CannotCheck>;
     /// What 合回 of `want` would bring now ([`crate::dev_flow_brings::brings`]).
     fn brings(&self, _db: &FlowDb, _want: &Reviewed) -> Result<Brings, CannotCheck> {
@@ -768,13 +768,13 @@ impl Inspect for AibdInspect {
     fn early(
         &self,
         db: &FlowDb,
-        seat: &str,
-        item: &str,
+        of: (&str, &str),
         claim: &str,
+        head: &str,
     ) -> Result<Vec<Early>, CannotCheck> {
-        let base = self.base_of(seat)?;
+        let base = self.base_of(of.1)?;
         crate::seat_worktree::repo_safe(&base).map_err(CannotCheck::RepoUnsafe)?;
-        crate::dev_flow_brings::early_now(db, item, claim, &base, &self.hooks)
+        crate::dev_flow_brings::early_now(db, of, claim, head, &base, &self.hooks)
             .map_err(CannotCheck::Git)
     }
 
@@ -964,6 +964,11 @@ pub fn early_of(checks: &str) -> Option<Vec<String>> {
     let all = v["before_commits"]["value"].as_array()?;
     let of = |c: &Value| c["commit"].as_str().map(str::to_owned);
     all.iter().map(of).collect()
+}
+
+/// A done's checks list every one of `want` as there before its claim; one with no list: not.
+pub fn lists_all(checks: &str, want: &[String]) -> bool {
+    early_of(checks).is_some_and(|l| want.iter().all(|c| l.contains(c)))
 }
 
 /// The test files among `names` (§3): by their path, or a Rust file with `mod tests` at `head`.

@@ -2150,6 +2150,36 @@ fn a_done_with_no_list_is_handed_in_again_and_reviewed_again() {
     assert!(h.lit(&t[0]), "reason: never_passed_again");
 }
 
+// DNW58 (afb95 on 44092c195 L1) the list of a done handed in grew, its head the same: handed in
+// again, and what was passed without the new one is asked anew; the list the same, it is not taken
+#[test]
+fn a_done_whose_list_grew_is_handed_in_and_reviewed_again() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A]);
+    let list = |n: &[&str]| {
+        let of = |c: &&str| Early {
+            commit: c.repeat(40),
+            seat: None,
+        };
+        *h.repo.early.lock().expect("early") = n.iter().map(of).collect();
+    };
+    list(&["8"]);
+    hands_in(&h, A, &t[0]);
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "precondition: lit");
+    let again = |k: &str| h.seat(A, &file(&t[0], "done", "again", k));
+    assert_eq!(code(&again("d2")).1, "nothing_new");
+    list(&["8", "9"]);
+    ok(again("d3"));
+    assert!(!h.lit(&t[0]), "reason: passed_without_the_new_one");
+    for (s, k) in [(B, "r3"), (D, "r4")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert!(h.lit(&t[0]), "reason: never_passed_again");
+}
+
 // DNW55 (做法 r10b, aeb5c r10 L3, afb95 L1) what 合回 would bring that is not passed is there
 // before it is pressed; not read, nothing is said and 合回 is as it was; merged, nothing is
 #[test]

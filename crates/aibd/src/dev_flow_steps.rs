@@ -92,7 +92,7 @@ use aib_store::flow::{
 use aib_store::{NewEvent, Store};
 use axum::http::StatusCode;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 /// The cells 3.1's tickets move between (builtin 一般開發).
@@ -370,6 +370,19 @@ pub(crate) enum Stop {
 
 fn rd<T>(r: aib_store::Result<T>) -> Result<T, Stop> {
     r.map_err(|e| Stop::Failed(crate::dev_flow::read_failed(e)))
+}
+
+/// `got`; none: it is not taken now, and when that is for something not read the log says so
+/// (18992 on e031c9f89 L2: else the small item `minor` waits and nobody knows).
+fn read_or_said<T>(got: Result<T, Stop>, minor: &str) -> Option<T> {
+    match got {
+        Ok(v) => Some(v),
+        Err(Stop::Failed(r)) => {
+            tracing::warn!(code = %r.code, %minor, "dev-flow: not read, a due review not begun");
+            None
+        }
+        Err(_) => None,
+    }
 }
 
 fn answer(status: StatusCode, code: &str, message: &str, more: Value) -> Stop {
@@ -668,9 +681,8 @@ pub(crate) fn place_of_no(said_no: Option<&str>, ids: &[&str]) -> (Option<usize>
     (at, said_no.is_some() && at.is_none())
 }
 
-/// A done's checks say what was there before its claim ([`tk::early_of`]).
-fn has_list(checks: &str) -> bool {
-    tk::early_of(checks).is_some()
+fn commits_of(all: &[crate::dev_flow_brings::Early]) -> Vec<String> {
+    all.iter().map(|e| e.commit.clone()).collect()
 }
 
 /// §5: 合回 lit or not for `item` at this moment, with `vote` counted as filed.
@@ -686,7 +698,7 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
     let check = db.check(&done.id)?;
     let writer = writer_of_done(&done, check.as_ref().map(|c| c.checks.as_str()));
     out.writer = Some(writer.clone());
-    let listed = check.as_ref().is_some_and(|c| has_list(&c.checks));
+    let listed = check.as_ref().and_then(|c| tk::early_of(&c.checks));
     let Some(head) = check.and_then(|c| c.head) else {
         return Ok(out);
     };
@@ -711,9 +723,12 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         .map(|t| t.id.clone())
         .collect();
     let checks = db.checks_of(item)?;
-    // r10b: a review of a done with no list did not see what the latest one lists
-    let of = |id: &str| checks.iter().find(|c| c.ticket == id);
-    let unshown = |id: &str| listed && of(id).is_some_and(|c| !has_list(&c.checks));
+    // r10b, afb95 on 44092c195 L1: a review of a done that does not list all the latest one does
+    // did not see it
+    let unshown = |id: &str| match (&listed, checks.iter().find(|c| c.ticket == id)) {
+        (Some(want), Some(c)) => !tk::lists_all(&c.checks, want),
+        _ => false,
+    };
     let mut votes: Vec<(String, bool, bool)> = Vec::new();
     for c in checks.iter().filter(|c| c.verdict.is_some()) {
         // 2.2: a review of a plan (審做法, about a claim) is not a review of the work
@@ -1532,10 +1547,14 @@ impl Steps {
         );
         seen.fields.put("writer", tk::checked(json!(writer)));
         // r10a: what was there before and is of no task, for the reviewers to read too
-        let early = match claim_head.as_deref() {
-            Some(c) => self.inspect.early(&self.db, &writer, &f.item.id, c),
-            None => Err(crate::seat_worktree::CannotCheck::HeadUnreadable),
+        let early = match (claim_head.as_deref(), seen.head.as_deref()) {
+            (Some(c), Some(h)) => {
+                let of = (f.item.id.as_str(), writer.as_str());
+                self.inspect.early(&self.db, of, c, h)
+            }
+            _ => Err(crate::seat_worktree::CannotCheck::HeadUnreadable),
         };
+        let shown = early.as_ref().map(|l| commits_of(l)).unwrap_or_default();
         let early = tk::early_field(early);
         seen.fields.put("before_commits", early);
         cannot_stop(&seen.fields)?;
@@ -1544,8 +1563,9 @@ impl Steps {
                 Some(d) => rd(self.db.check(&d.id))?,
                 None => None,
             };
-            // a done filed before there was a list is handed in again for one (aeb5c r10 L2)
-            let listed = last.as_ref().is_some_and(|c| has_list(&c.checks));
+            // one that lists less, or was filed before there was a list, is handed in again for
+            // it (aeb5c r10 L2, afb95 on 44092c195 L1)
+            let listed = last.as_ref().is_some_and(|c| tk::lists_all(&c.checks, &shown));
             let before = last.and_then(|c| c.head);
             if before.is_some() && before == seen.head && listed {
                 // put back as it was handed in: the reviewers are called to it again
@@ -2482,32 +2502,50 @@ impl Steps {
     /// task of it in `lookback`); one whose step is written is its task's. The next one is
     /// walked when that task lands in `lookback` again.
     pub fn walk_pending(&self, minor: &str) {
-        let Ok(snap) = self.db.snapshot() else {
-            return;
-        };
-        for b in rb::pending_backfills(&snap, minor) {
+        if let Ok(snap) = self.db.snapshot() {
+            self.walk_pending_in(&snap, minor);
+        }
+    }
+
+    /// [`Steps::walk_pending`] by `snap`; whether a task went.
+    fn walk_pending_in(&self, snap: &Snapshot, minor: &str) -> bool {
+        for b in rb::pending_backfills(snap, minor) {
             if snap.backfill_steps.iter().any(|(_, bf)| *bf == b.id) {
                 continue;
             }
-            match self.walk_backfill(&snap, minor, &b.id) {
-                Ok(true) => return,
+            match self.walk_backfill(snap, minor, &b.id) {
+                Ok(true) => return true,
                 Ok(false) => {}
                 Err(e) => tracing::warn!(error = %e, "dev-flow: a 補審 not walked"),
             }
         }
+        false
     }
 
     /// [`Steps::walk_pending`] for every small item (after a 2.2 act, and once a rollback ended).
     pub fn walk_all_pending(&self) {
+        self.walk_pending_of(None);
+    }
+
+    /// [`Steps::walk_all_pending`] of the small items of `project` (none: of all), by one
+    /// snapshot (18992 on e031c9f89 L1): what moved since stops a step by its own gate.
+    fn walk_pending_of(&self, project: Option<&str>) {
         let Ok(snap) = self.db.snapshot() else {
             return;
         };
-        let mut minors: Vec<String> = rb::tasks_of(&snap).into_iter().map(|(_, m)| m).collect();
+        let here = |i: &&ItemRow| project.is_none_or(|p| i.project == p);
+        let here: HashSet<&str> = snap.items.iter().filter(here).map(|i| &*i.id).collect();
+        let tasks = rb::tasks_of(&snap).into_iter();
+        let tasks = tasks.filter(|(t, _)| here.contains(t.as_str()));
+        let mut minors: Vec<String> = tasks.map(|(_, m)| m).collect();
         minors.sort_unstable();
         minors.dedup();
         for minor in minors {
-            self.walk_pending(&minor);
-            if let Err(e) = self.walk_handed(&minor) {
+            // a task of it went: what is left is for when that one is back
+            if self.walk_pending_in(&snap, &minor) {
+                continue;
+            }
+            if let Err(e) = self.walk_handed(&snap, &minor) {
                 tracing::warn!(error = %e, %minor, "dev-flow: a review that is due not begun");
             }
         }
@@ -2520,16 +2558,15 @@ impl Steps {
     /// pass takes the small item on), no review is owed since the last hand-in by the version they
     /// were handed in under (a version added later asks with a 補審), the person accepted the small
     /// item, or it moved meanwhile.
-    fn walk_handed(&self, minor: &str) -> aib_store::Result<bool> {
-        let snap = self.db.snapshot()?;
-        let unit = unit_in(&snap, minor);
+    fn walk_handed(&self, snap: &Snapshot, minor: &str) -> aib_store::Result<bool> {
+        let unit = unit_in(snap, minor);
         if unit.is_empty() || self.db.done(minor)? {
             return Ok(false);
         }
         let done = TicketKind::Done.as_str();
         let mut last: Option<(usize, &String, Where)> = None;
         for t in &unit {
-            let w = where_in(&self.db, &snap, t)?;
+            let w = where_in(&self.db, snap, t)?;
             if w.kind.as_deref() != Some(LOOKBACK) {
                 return Ok(false);
             }
@@ -2549,7 +2586,7 @@ impl Steps {
             return Ok(false);
         };
         let ids: Vec<&str> = unit.iter().map(String::as_str).collect();
-        let walks = rb::walks_of(&snap, &ids, &[w.old.as_slice(), w.cells.as_slice()]);
+        let walks = rb::walks_of(snap, &ids, &[w.old.as_slice(), w.cells.as_slice()]);
         let owed = |c: &Cell| rb::after_hand_in(&c.kind) && !rb::walked(&walks, &c.kind);
         if !w.old.iter().any(owed) {
             return Ok(false);
@@ -2559,16 +2596,17 @@ impl Steps {
             hand_in: false,
             all: true,
         };
-        let next = self.next_of(&snap, item, &w, HAND_IN, way)?;
+        let next = self.next_of(snap, item, &w, HAND_IN, way)?;
         if next.kind == LOOKBACK {
             return Ok(false);
         }
         let Some(done) = self.db.latest_done(&item.id)? else {
             return Ok(false);
         };
-        let others = self.others_of(&snap, item)?;
+        let others = self.others_of(snap, item)?;
         let now = crate::sessions::now_rfc3339();
-        let Ok(gate) = self.gate_of(item, &now, &others, &next, &done.id) else {
+        let gate = self.gate_of(item, &now, &others, &next, &done.id);
+        let Some(gate) = read_or_said(gate, minor) else {
             return Ok(false);
         };
         let who = self.db.writer(&item.id)?;
@@ -2578,7 +2616,8 @@ impl Steps {
             from: w.key.clone().unwrap_or_default(),
             to: next.key,
         };
-        let Ok(Some(mut ready)) = self.ready_move(&step, next.backfill.as_deref()) else {
+        let ready = self.ready_move(&step, next.backfill.as_deref());
+        let Some(mut ready) = read_or_said(ready, minor).flatten() else {
             return Ok(false);
         };
         ready.write.gate = Some(gate);
@@ -2593,7 +2632,11 @@ impl Steps {
     /// of a small item handed in ([`Steps::walk_handed`]); then the seats' calls.
     pub fn after_act(&self, kind: &str, seat: Option<&str>, status: StatusCode, body: &mut Value) {
         if status == StatusCode::OK && CHANGES_UNIT.contains(&kind) {
-            self.walk_all_pending();
+            // the answer names the item; not read, every project is looked at
+            let id = &body["item"];
+            let id = id["id"].as_str().or(id.as_str());
+            let item = id.and_then(|i| self.db.item(i).ok().flatten());
+            self.walk_pending_of(item.as_ref().map(|i| i.project.as_str()));
         }
         self.desk.after(kind, seat, status, body);
     }
@@ -3139,7 +3182,7 @@ pub(crate) mod stand {
         fn early(
             &self,
             _: &FlowDb,
-            _: &str,
+            _: (&str, &str),
             _: &str,
             _: &str,
         ) -> Result<Vec<crate::dev_flow_brings::Early>, CannotCheck> {

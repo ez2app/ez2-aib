@@ -131,14 +131,14 @@ kb '            mine.retain(|c| !(under.contains(c) && shown.early.iter().any(|e
    '            mine.retain(|c| !(under.contains(c) || shown.early.iter().any(|e| e == *c)));' \
    work_of_no_task_is_merged_only_as_its_reviewers_were_shown_it
 
-# FBR23 (r10a 4) the list of a task another seat claimed first is taken
-kb '    first.is_some_and(|m| m.seat == s.seat && m.head.as_ref() == Some(&s.to))' \
-   '    first.is_some()' \
+# FBR23 (r10a 4, afb95 on 44092c195 L3) the list of another seat's done is taken
+kb '            let shown = to.filter(|l| l.writer == s.seat).unwrap_or_default();' \
+   '            let shown = to.filter(|l| !l.writer.is_empty()).unwrap_or_default();' \
    work_of_no_task_is_merged_only_as_its_reviewers_were_shown_it
 
 # FBR24 (r10a 6) the work of a task still in hand goes by the next list
-kb '        if s.loose && !moved && at_first_claim(marks, s) {' \
-   '        if !moved && at_first_claim(marks, s) {' \
+kb '        if s.loose && !moved {' \
+   '        if !moved {' \
    what_is_left_of_a_task_given_away_goes_by_the_next_list
 
 # FBR25 (r10a 6) what is left of a task given away has no way out
@@ -154,6 +154,16 @@ kb '    out.extend(left.into_iter().map(|c| (c, None)));' \
 # FBR27 what a passed done lists is listed and said again
 kb '            left.retain(|c| !(seen.contains(c) && l.early.iter().any(|e| e == *c)));' \
    '            left.retain(|c| !(seen.is_empty() && l.early.iter().any(|e| e == *c)));' \
+   a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
+
+# FBR28 (afb95 on 44092c195 L2) handed in again, a done leaves out what its last one listed
+kb '    let other = |i: &str| if i == item { Ok(None) } else { passed(i) };' \
+   '    let other = |i: &str| if i.is_empty() { Ok(None) } else { passed(i) };' \
+   a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
+
+# FBR29 (afb95 on 44092c195 L3) of a task another seat claimed first, the gap is not listed
+kb '    let (under, brought) = (g.under(claim), g.under(head));' \
+   '    let (under, brought) = (g.under(claim), g.under(claim));' \
    a_done_lists_what_was_there_before_its_claim_and_is_of_no_task
 
 # FBR0 the control: a change to a comment only must leave every test of it green (R18)

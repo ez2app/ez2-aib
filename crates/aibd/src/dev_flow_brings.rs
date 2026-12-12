@@ -19,8 +19,8 @@
 //!   of them are passed and each commit is under the lit head of one of them, after its first
 //!   claim (L1).
 //! - What a seat made with nothing in hand, or left of a task given to another, is merged only
-//!   as shown (r10a): the next task it claimed is passed, that claim is the task's first, and the
-//!   done passed lists the commit itself ([`early`]: its reviewers were asked to read it too).
+//!   as shown (r10a): the next task it claimed is passed on a done of its own, and that done lists
+//!   the commit itself ([`early`]: its reviewers were asked to read it too).
 //! - What no segment holds is listed, not refused: it was there before the flow, or it is of a
 //!   seat that took it up and has not handed it in (L3, a limit: no mark says whose it is).
 //!
@@ -83,6 +83,8 @@ pub struct Segment {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lit {
     pub head: String,
+    /// The seat whose done it is.
+    pub writer: String,
     pub early: Vec<String>,
 }
 
@@ -92,16 +94,6 @@ pub struct Early {
     pub commit: String,
     /// The seat that made it; none: no mark says whose it is.
     pub seat: Option<String>,
-}
-
-/// `s` ends at the first claim of its task, by anybody.
-fn at_first_claim(marks: &[SeatMark], s: &Segment) -> bool {
-    let Some(t) = &s.claim else {
-        return false;
-    };
-    let of = |m: &&SeatMark| m.of == MarkOf::Claim && m.item == *t;
-    let first = marks.iter().find(of);
-    first.is_some_and(|m| m.seat == s.seat && m.head.as_ref() == Some(&s.to))
 }
 
 /// The heads of the first claim of `item`, anybody's and `seat`'s (N2); none: one of the two has
@@ -265,36 +257,41 @@ fn unlisted(
     Ok(())
 }
 
-/// What a done of `item` lists (r10a, r10b): the commits under the head `claim` of its first
-/// claim that are of no task. What another task's passed done lists already is left out.
+/// What a done of `item` by `writer` at `head` lists (r10a, r10b): what that seat made with
+/// nothing in hand before it claimed the task, taken from another seat or not (afb95 on 44092c195
+/// L3), and the commits under the head `claim` of the task's first claim that no mark holds, but
+/// those another task's passed done lists already.
 pub fn early(
-    item: &str,
+    (item, writer): (&str, &str),
     claim: &str,
+    head: &str,
     marks: &[SeatMark],
     g: &Graph,
     passed: Passed<'_>,
 ) -> Result<Vec<Early>, String> {
-    if !g.known(claim) {
-        return Err(format!("the claim's head {claim} is not there"));
+    if let Some(h) = [claim, head].iter().find(|h| !g.known(h)) {
+        return Err(format!("the head {h} is not there"));
     }
-    let under = g.under(claim);
+    let (under, brought) = (g.under(claim), g.under(head));
     let mut out: BTreeMap<&str, Option<String>> = BTreeMap::new();
     let mut placed: HashSet<&str> = HashSet::new();
     let kept = segments(marks);
     for s in kept.iter().filter(|s| g.known(&s.to)) {
         let from = s.from.as_deref().map(|f| g.under(f)).unwrap_or_default();
         let all = g.under(&s.to);
-        let of = all.intersection(&under).filter(|c| !from.contains(*c));
+        let of = all.intersection(&brought).filter(|c| !from.contains(*c));
         let of: Vec<&str> = of.copied().collect();
         placed.extend(of.iter().copied());
-        let here = s.claim.as_deref() == Some(item) && s.to == claim;
-        if here && s.loose && at_first_claim(marks, s) {
+        let here = s.claim.as_deref() == Some(item) && s.seat == writer;
+        if here && s.loose {
             out.extend(of.into_iter().map(|c| (c, Some(s.seat.clone()))));
         }
     }
     let mut left: Vec<&str> = under.iter().copied().collect();
     left.retain(|c| !placed.contains(c));
-    unlisted(marks, g, &under, passed, &mut left)?;
+    // not its own: handed in again, its reviewers are shown them again (afb95 on 44092c195 L2)
+    let other = |i: &str| if i == item { Ok(None) } else { passed(i) };
+    unlisted(marks, g, &under, &other, &mut left)?;
     left.sort_unstable();
     left.truncate(UNMARKED_LISTED);
     out.extend(left.into_iter().map(|c| (c, None)));
@@ -369,9 +366,9 @@ pub fn weigh(
             continue;
         }
         placed.extend(mine.iter().copied());
-        if s.loose && !moved && at_first_claim(marks, s) {
+        if s.loose && !moved {
             let to = s.claim.as_deref().map(&lit).transpose()?.flatten();
-            let shown = to.unwrap_or_default();
+            let shown = to.filter(|l| l.writer == s.seat).unwrap_or_default();
             let under = g.under(&shown.head);
             mine.retain(|c| !(under.contains(c) && shown.early.iter().any(|e| e == *c)));
         }
@@ -429,16 +426,16 @@ pub fn weigh(
     })
 }
 
-/// The marks of the file and the [`Graph`] of their heads and of `head`.
+/// The marks of the file and the [`Graph`] of their heads and of `also`.
 fn read(
     db: &FlowDb,
-    head: &str,
+    also: &[&str],
     base: &Path,
     hooks: &Path,
 ) -> Result<(Vec<SeatMark>, Graph), String> {
     let marks = db.seat_marks().map_err(|e| e.to_string())?;
     let mut heads: Vec<&str> = marks.iter().filter_map(|m| m.head.as_deref()).collect();
-    heads.push(head);
+    heads.extend(also);
     heads.sort_unstable();
     heads.dedup();
     let g = graph_of(base, hooks, &heads)?;
@@ -454,12 +451,16 @@ fn passed_in(db: &FlowDb) -> impl Fn(&str) -> Result<Option<Lit>, String> + '_ {
         }
         // an item no longer in the tree still answers by its tickets; none of them: not passed
         let m = merge_state(db, item, None).map_err(|e| e.to_string())?;
-        let h = match (m.lit, m.head, m.done) {
-            (true, Some(head), Some(done)) => {
+        let h = match (m.lit, m.head, m.done, m.writer) {
+            (true, Some(head), Some(done), Some(writer)) => {
                 // the done lit on, its own list; one with none lists nothing
                 let check = db.check(&done).map_err(|e| e.to_string())?;
                 let early = check.and_then(|c| early_of(&c.checks)).unwrap_or_default();
-                Some(Lit { head, early })
+                Some(Lit {
+                    head,
+                    writer,
+                    early,
+                })
             }
             _ => None,
         };
@@ -471,20 +472,21 @@ fn passed_in(db: &FlowDb) -> impl Fn(&str) -> Result<Option<Lit>, String> + '_ {
 /// [`weigh`] of `want` in the author's repository at `base` (after `repo_safe`), from the file
 /// as it is now.
 pub fn brings(db: &FlowDb, want: &Reviewed, base: &Path, hooks: &Path) -> Result<Brings, String> {
-    let (marks, g) = read(db, &want.head, base, hooks)?;
+    let (marks, g) = read(db, &[&want.head], base, hooks)?;
     weigh(&want.head, &want.writer, &marks, &g, &passed_in(db))
 }
 
-/// [`early`] of `item` in the author's repository at `base` (after `repo_safe`), as it is now.
+/// [`early`] in the author's repository at `base` (after `repo_safe`), as it is now.
 pub fn early_now(
     db: &FlowDb,
-    item: &str,
+    of: (&str, &str),
     claim: &str,
+    head: &str,
     base: &Path,
     hooks: &Path,
 ) -> Result<Vec<Early>, String> {
-    let (marks, g) = read(db, claim, base, hooks)?;
-    early(item, claim, &marks, &g, &passed_in(db))
+    let (marks, g) = read(db, &[claim, head], base, hooks)?;
+    early(of, claim, head, &marks, &g, &passed_in(db))
 }
 
 /// Asked twice by 合回 while it holds the folder, the last time just before git merges (afb95 2,
@@ -592,6 +594,7 @@ mod tests {
             let h = lit.iter().find(|(t, _)| *t == i);
             Ok(h.map(|(_, h)| Lit {
                 head: (*h).to_owned(),
+                writer: W.to_owned(),
                 early,
             }))
         }
@@ -829,6 +832,7 @@ mod tests {
         let lit = |_: &str| -> Result<Option<Lit>, String> {
             Ok(Some(Lit {
                 head: "d1".to_owned(),
+                writer: W.to_owned(),
                 early: Vec::new(),
             }))
         };
@@ -850,8 +854,8 @@ mod tests {
 
     // DNW-B15 (做法 r10a, r10b; afb95 d0851aa4db3f2a02) what a seat committed with nothing in
     // hand is merged once the task it claimed next is passed and that one's done lists the commit:
-    // not listed, one left out, not passed, not its first claim, or handed in again as the task
-    // before, it is not
+    // not listed, one left out, not passed, passed on another seat's done, or handed in again as
+    // the task before, it is not
     #[test]
     fn work_of_no_task_is_merged_only_as_its_reviewers_were_shown_it() {
         let gap = [
@@ -890,11 +894,22 @@ mod tests {
         assert_eq!(names(&got.nobody), [W], "reason: passed_by_the_task_before");
         let open = listing("d2", &gap, &g, &lit[..1], &both);
         assert_eq!(names(&open.nobody), [W], "reason: not_passed_and_merged");
-        // 2 was another seat's first
+        // 2 was another seat's first (afb95 on 44092c195 L3): the same, but not on its done
         let theirs = [m(MarkOf::Claim, "2", O, "base")];
         let took = [theirs.as_slice(), gap.as_slice()].concat();
         let got = listing("d2", &took, &g, &lit, &both);
-        assert_eq!(names(&got.nobody), [W], "reason: not_the_first_claim");
+        assert!(got.clean(), "reason: taken_over_and_no_way_out");
+        let got = listing("d2", &took, &g, &lit, &[]);
+        assert_eq!(names(&got.nobody), [W], "reason: not_listed_merged");
+        let by_o = |i: &str| -> Result<Option<Lit>, String> {
+            let l = stands(&lit, &both)(i)?;
+            Ok(l.map(|l| Lit {
+                writer: O.to_owned(),
+                ..l
+            }))
+        };
+        let got = weigh("d2", W, &took, &g, &by_o).expect("weigh");
+        assert_eq!(names(&got.nobody), [W], "reason: on_another_seats_done");
     }
 
     // DNW-B16 (afb95 d0851aa4db3f2a02 6) what is left of a task given to another seat goes the
@@ -941,7 +956,9 @@ mod tests {
         ];
         let g = graph(&["p<base", "d1<p", "g1<d1", "d2<g1"]);
         let list = |item: &str, at: &str, lit: &[(&str, &str)], had: &[(&str, &str)]| {
-            let all = early(item, at, &marks, &g, &stands(lit, had)).expect("early");
+            let head = format!("d{item}");
+            let all = early((item, W), at, &head, &marks, &g, &stands(lit, had));
+            let all = all.expect("early");
             let of = |e: Early| (e.commit, e.seat);
             all.into_iter().map(of).collect::<Vec<_>>()
         };
@@ -949,14 +966,19 @@ mod tests {
         let g1 = ("g1".to_owned(), Some(W.to_owned()));
         assert_eq!(list("1", "p", &[], &[]), [p.clone()], "reason: not_listed");
         let two = list("2", "g1", &[], &[]);
-        assert_eq!(two, [g1.clone(), p], "reason: not_both");
+        assert_eq!(two, [g1.clone(), p.clone()], "reason: not_both");
         let lit = [("1", "d1"), ("2", "d2")];
         let had = [("1", "p")];
-        assert_eq!(list("2", "g1", &lit, &had), [g1], "reason: said_twice");
+        assert_eq!(list("2", "g1", &lit, &had), [g1.clone()], "reason: twice");
+        // 1 handed in again: its new reviewers are shown p too (afb95 on 44092c195 L2)
+        assert_eq!(list("1", "p", &lit, &had), [p.clone()], "reason: own_lost");
+        // 2 was another seat's first: its claim was before all of it
+        assert_eq!(list("2", "base", &[], &[]), [g1], "reason: not_shown");
         let all = [("1", "p"), ("2", "g1")];
         let got = listing("d2", &marks, &g, &lit, &all);
         assert!(got.clean() && got.unmarked.is_empty(), "{got:?}");
-        assert!(early("1", "gone", &marks, &g, &stands(&[], &[])).is_err());
+        let none = stands(&[], &[]);
+        assert!(early(("1", W), "gone", "d1", &marks, &g, &none).is_err());
     }
 
     // DNW-B7 a claim whose head was not read ends no segment, and its task counts in the next;

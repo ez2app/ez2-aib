@@ -97,8 +97,8 @@ ka $'    if let Wrote::New(row) = &w {\n        journal_new(&db, cx.store, FlowT
    $'    if let Wrote::New(row) = &w {\n        journal_new(&db, cx.store, FlowTable::RulebookVersions, &row.id);\n        crate::dev_flow_graph::version_bumped(cx.store, row);' \
    a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it
 # DRO16b (aeb5c int6 L1) the 補審 asked for during a rollback are not looked at after it
-kd '            self.walk_pending(&minor);' \
-   '            let _ = &minor;' \
+kd '            if self.walk_pending_in(&snap, &minor) {' \
+   '            if minor.is_empty() && self.walk_pending_in(&snap, &minor) {' \
    a_backfill_asked_during_a_rollback_is_walked_after_it
 # DRO16c (aeb5c int7 M1) the switch on, or a start with it on, leaves the waiting 補審 there
 kd $'        self.walk_all_pending();\n        self.desk.everyone();' '        self.desk.everyone();' \

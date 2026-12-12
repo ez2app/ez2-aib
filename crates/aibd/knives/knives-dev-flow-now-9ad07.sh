@@ -268,6 +268,10 @@ kr '            v["checked"][f] = t.checks[f]["value"].clone();' \
 ks '        if c.about.as_deref().is_some_and(unshown) {' \
    '        if c.about.as_deref().is_some_and(|id| id.is_empty() && unshown(id)) {' \
    a_done_with_no_list_is_handed_in_again_and_reviewed_again
+# DNWK87 (afb95 on 44092c195 L1) whether there was a list is all that is asked
+ks '        (Some(want), Some(c)) => !tk::lists_all(&c.checks, want),' \
+   '        (Some(_), Some(c)) => !tk::lists_all(&c.checks, &[]),' \
+   a_done_whose_list_grew_is_handed_in_and_reviewed_again
 # DNWK80 a done with no list cannot be handed in again
 ks '            if before.is_some() && before == seen.head && listed {' \
    '            if before.is_some() && before == seen.head && (listed || !writer.is_empty()) {' \

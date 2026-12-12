@@ -918,7 +918,7 @@ mod tests {
         fn early(
             &self,
             _: &FlowDb,
-            _: &str,
+            _: (&str, &str),
             _: &str,
             _: &str,
         ) -> Result<Vec<crate::dev_flow_brings::Early>, CannotCheck> {
