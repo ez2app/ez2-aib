@@ -888,7 +888,7 @@ fn codex_list_env(
 
 /// The environment `spec`'s program starts with over `parent`, without the session marker: a
 /// listing or a check run beside the seat is not the seat (0eed7 VERIFY-codexcfg-65be8029).
-fn seat_env(
+pub(crate) fn seat_env(
     spec: &Spec,
     parent: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -1947,6 +1947,7 @@ impl Sessions {
                         .find(|(k, _)| k == "COPILOT_HOME")
                         .map(|(_, v)| std::path::PathBuf::from(v))
                         .filter(|h| h.starts_with(copilot_homes(&self.default_cwd))),
+                    limit: crate::turn_wire::TURN_LIMIT,
                 };
                 crate::turn_wire::spawn(&spec, persona, turns, brand)
             }

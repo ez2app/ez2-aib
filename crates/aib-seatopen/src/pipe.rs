@@ -125,6 +125,9 @@ pub const AGY_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
     ("--input-format", Some("stream-json")),
     ("--output-format", Some("stream-json")),
     ("--disable-slash-commands", None),
+    // the turn ends by itself: without it agy waits for its own timers without an end
+    // (measured 1.5.29; aibd stops the turn too, a little later: turn_wire::TURN_LIMIT)
+    ("--print-timeout", Some("25m")),
 ];
 
 /// The settings an agy safe seat runs with, given as this one `--settings=` word (this session
@@ -674,6 +677,8 @@ fn argv_with(
                 "stream-json",
                 "--print=",
                 "--disable-slash-commands",
+                "--print-timeout",
+                "25m",
             ]
             .iter()
             .map(|s| (*s).to_owned())
@@ -1174,6 +1179,8 @@ mod tests {
                 "stream-json",
                 "--print=",
                 "--disable-slash-commands",
+                "--print-timeout",
+                "25m",
                 settings.as_str(),
                 "--model",
                 "gemini-3.8-flash-low"
@@ -1208,6 +1215,20 @@ mod tests {
             agy_safe_refusal(&without("--disable-slash-commands")).as_deref(),
             Some("missing:--disable-slash-commands")
         );
+        // a turn with no limit of its own, or another one
+        let at = a.iter().position(|w| w == "--print-timeout").unwrap();
+        for other in [None, Some("0s"), Some("25h")] {
+            let mut w = a.clone();
+            match other {
+                Some(o) => w[at + 1] = o.into(),
+                None => drop(w.drain(at..at + 2)),
+            }
+            assert_eq!(
+                agy_safe_refusal(&w).as_deref(),
+                Some("missing:--print-timeout"),
+                "{other:?}"
+            );
+        }
         for other in ["--settings={}", "--settings=/tmp/s.json", "--settings"] {
             let mut w = without("--settings");
             w.push(other.into());

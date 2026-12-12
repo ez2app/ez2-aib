@@ -62,6 +62,41 @@ pub trait Brand: Send + 'static {
     fn stop_turn(&self) -> bool {
         false
     }
+    /// The tools this brand's seats may be seen to use, by the program's own names. Anything
+    /// else named in its output ends the turn ([`tool_unlisted`]); a program's update that
+    /// brings a new tool is met the same way.
+    fn tools(&self) -> &'static [&'static str];
+    /// The tool one output line says the program uses, `None` for a line that is about none. A
+    /// line that is about a tool and does not say which is answered with [`UNNAMED`].
+    fn tool_used(&self, line: &Value) -> Option<String>;
+    /// A turn was stopped for its tool or its time: take away what the program may have left
+    /// for this seat outside its folder (`env` is what the program ran with).
+    fn clear_after_stop(&self, _env: &[(std::ffi::OsString, std::ffi::OsString)]) {}
+}
+
+/// What [`Brand::tool_used`] answers for a tool with no name: on no brand's list.
+pub const UNNAMED: &str = "unnamed";
+
+/// The tool the output line `raw` says is used though it is not on the brand's list, as a page
+/// may show it (afb95 REVIEW-agy-1529-schedule-swarm A; 001c4 12-12). Measured on agy 1.5.29:
+/// timers (`schedule`), `swarm` and subagents run whatever the deny rules say, and a repeating
+/// timer keeps the turn from ending. Seen here, the turn's tree is stopped at once; stopped at
+/// that line, none of the three left anything behind.
+fn tool_unlisted(brand: &dyn Brand, raw: &str) -> Option<String> {
+    let v = serde_json::from_str::<Value>(raw.trim()).ok()?;
+    let tool = brand.tool_used(&v)?;
+    (!brand.tools().contains(&tool.as_str())).then(|| {
+        let shown: String = tool
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || "._-: ".contains(*c))
+            .take(40)
+            .collect();
+        if shown.trim().is_empty() {
+            UNNAMED.to_owned()
+        } else {
+            shown
+        }
+    })
 }
 
 /// How a turn's program is started: through aibd's own spawn, never a bare `Command`
@@ -80,7 +115,14 @@ pub struct Turns {
     /// A folder aibd made for this seat alone (copilot's own home, DESIGN-copilot-seat-home):
     /// removed with everything in it when the seat ends.
     pub own_dir: Option<PathBuf>,
+    /// How long one turn may take ([`TURN_LIMIT`]; a test's is shorter).
+    pub limit: Duration,
 }
+
+/// The longest one turn may take; then its tree is stopped. A program that waits for something
+/// of its own (agy: a timer that repeats) would else keep the turn, and the account's quota,
+/// without an end.
+pub const TURN_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Extract the plain user text from one Claude-style `stream-json` user line.
 pub fn user_text(line: &[u8]) -> Option<String> {
@@ -266,6 +308,12 @@ fn error_line(why: &str) -> String {
     json!({"type":"result","subtype":"error","is_error":true,"result":why}).to_string()
 }
 
+/// The error `result` of a turn aibd stopped, with its fixed `why`.
+fn stopped_line(said: &str, why: &str, ms: u64) -> String {
+    json!({"type":"result","subtype":"error","is_error":true,"result":said,"why":why,"duration_ms":ms.max(1)})
+        .to_string()
+}
+
 /// The account behind the seat is at its provider's limit: the one word a `result` line's `why`
 /// says so with (ebab8 11-29 06:06, an Antigravity seat on an account at its limit showed two
 /// raw stderr lines). The page reads it on a failed turn and says it plainly, with the way to
@@ -274,7 +322,13 @@ pub const WHY_PROVIDER_QUOTA: &str = "provider_quota";
 
 /// Every word a `result` line's `why` may be. aibd's own wire puts it there and nothing else
 /// does (3e53b 11-29 06:10): a line a seat's program printed never carries one to the page.
-pub const RESULT_WHYS: [&str; 1] = [WHY_PROVIDER_QUOTA];
+pub const RESULT_WHYS: [&str; 3] = [WHY_PROVIDER_QUOTA, WHY_TOOL, WHY_TIME];
+
+/// The turn was stopped: its program used a tool the seat does not allow ([`tool_unlisted`]).
+pub const WHY_TOOL: &str = "tool_not_allowed";
+
+/// The turn was stopped: it took longer than [`TURN_LIMIT`] (or the program's own limit).
+pub const WHY_TIME: &str = "turn_time_limit";
 
 /// `line` with its `why` taken out, when it is a `result` whose `why` is not one of `keep`;
 /// `None` when it is left as it was (not a result, no `why`, or one of `keep`). The key is
@@ -384,8 +438,69 @@ struct TurnWords<'a> {
     began: Instant,
 }
 
+/// The end of one turn's time: a thread that stops the turn's tree at `limit` unless the turn
+/// is over first.
+struct TimeLimit {
+    over: Arc<(Mutex<u64>, Condvar)>,
+    late: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl TimeLimit {
+    fn start(st: &Arc<State>, limit: Duration) -> Result<Self, String> {
+        let over = Arc::new((Mutex::new(0u64), Condvar::new()));
+        let late = Arc::new(AtomicBool::new(false));
+        let (o, l, st) = (over.clone(), late.clone(), st.clone());
+        let end = Instant::now().checked_add(limit);
+        let thread = std::thread::Builder::new()
+            .name("aibd-turn-limit".into())
+            .spawn(move || {
+                let op = crate::timers::TURN_LIMIT_WAIT.begin(end);
+                let mut seen = 0u64;
+                while op.tick_or_wake(&o.0, &o.1, &mut seen) {
+                    if seen != 0 {
+                        return;
+                    }
+                }
+                if *locked(&o.0) != 0 {
+                    return;
+                }
+                l.store(true, Ordering::SeqCst);
+                let run = locked(&st.active).take();
+                if let Some(mut r) = run {
+                    let s = r.stop(TURN_GRACE);
+                    if !matches!(s.status, StopStatus::Clean) {
+                        *locked(&st.left) = Some(s);
+                    }
+                }
+            })
+            .map_err(|_| "the turn's time limit could not be started".to_owned())?;
+        Ok(Self {
+            over,
+            late,
+            thread: Some(thread),
+        })
+    }
+
+    /// The turn's output closed, or was cut: whether it was this limit that ended it.
+    fn finish(&mut self) -> bool {
+        *locked(&self.over.0) += 1;
+        self.over.1.notify_all();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        self.late.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for TimeLimit {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
 fn run_turn(
-    st: &State,
+    st: &Arc<State>,
     turns: &Turns,
     spec: &Spec,
     brand: &mut dyn Brand,
@@ -411,6 +526,17 @@ fn run_turn(
     let output = run.take_output();
     let input = run.take_input();
     *locked(&st.active) = Some(run);
+    let mut limit = match TimeLimit::start(st, turns.limit) {
+        Ok(l) => l,
+        Err(why) => {
+            // no turn without its limit
+            let run = locked(&st.active).take();
+            if let Some(mut r) = run {
+                *locked(&st.left) = Some(r.stop(TURN_GRACE));
+            }
+            return Err(format!("{} turn not started: {why}", brand.name()));
+        }
+    };
     // a stop that came before the turn was kept finds it here (it set `stopping` first)
     if st.stopping.load(Ordering::SeqCst) {
         if let Some(mut r) = locked(&st.active).take() {
@@ -445,9 +571,23 @@ fn run_turn(
     });
     let mut emitted_result = false;
     let mut cut = false;
+    let mut unlisted = false;
     let mut br = BufReader::new(stdout);
     let mut line = String::new();
     while br.read_line(&mut line).unwrap_or(0) > 0 {
+        if let Some(tool) = tool_unlisted(brand, &line) {
+            if !emitted_result {
+                emitted_result = true;
+                let why = format!(
+                    "{} turn stopped: it used {tool}, which this seat does not allow",
+                    brand.name()
+                );
+                write_line(out_w, &stopped_line(&why, WHY_TOOL, ms_since(began)));
+            }
+            cut = true;
+            unlisted = true;
+            break;
+        }
         for out_line in brand.lines(&line) {
             // a result says why in aibd's own fixed words or not at all
             let out_line = result_why_fixed(&out_line);
@@ -473,6 +613,10 @@ fn run_turn(
         }
         drop(br);
         let _ = err_copy.join();
+        limit.finish();
+        if unlisted {
+            brand.clear_after_stop(&crate::sessions::seat_env(&turn_spec, std::env::vars_os()));
+        }
         if !emitted_result {
             write_line(
                 out_w,
@@ -482,6 +626,21 @@ fn run_turn(
         return Ok(false);
     }
     let _ = err_copy.join();
+    if limit.finish() {
+        brand.clear_after_stop(&crate::sessions::seat_env(&turn_spec, std::env::vars_os()));
+        if !emitted_result {
+            for l in brand.finish() {
+                write_line(out_w, &result_timed(&result_why_fixed(&l), ms_since(began)));
+            }
+            let why = format!(
+                "{} turn stopped: it was not done after {} minutes",
+                brand.name(),
+                turns.limit.as_secs() / 60
+            );
+            write_line(out_w, &stopped_line(&why, WHY_TIME, ms_since(began)));
+        }
+        return Ok(false);
+    }
     // the output closed: the root's exit, then the turn's tree stopped and reaped; a stop
     // that took the turn first has its report already
     let exit_ok = match locked(&st.active).take() {
@@ -776,6 +935,19 @@ mod tests {
                 .map(|t| vec![json!({"type":"result","result":t.trim()}).to_string()])
                 .unwrap_or_default()
         }
+        fn tools(&self) -> &'static [&'static str] {
+            &["listed"]
+        }
+        fn tool_used(&self, line: &Value) -> Option<String> {
+            line.get("tool")
+                .map(|t| t.as_str().unwrap_or(UNNAMED).to_owned())
+        }
+        fn clear_after_stop(&self, env: &[(std::ffi::OsString, std::ffi::OsString)]) {
+            let dir = env.iter().find(|(k, _)| k == "TEST_CLEARED");
+            if let Some((_, d)) = dir {
+                std::fs::write(Path::new(d).join("cleared"), b"").unwrap();
+            }
+        }
         fn finish(&mut self) -> Vec<String> {
             Vec::new()
         }
@@ -812,6 +984,12 @@ mod tests {
                 return Vec::new();
             }
             TestBrand(PromptBy::Stdin).lines(raw)
+        }
+        fn tools(&self) -> &'static [&'static str] {
+            &[]
+        }
+        fn tool_used(&self, _line: &Value) -> Option<String> {
+            None
         }
         fn finish(&mut self) -> Vec<String> {
             Vec::new()
@@ -931,6 +1109,7 @@ mod tests {
             prompt_dir: d.path().join("turn-prompts"),
             check: folder_check,
             own_dir: None,
+            limit: TURN_LIMIT,
         };
         let mut s = spawn(&spec, None, turns, Box::new(TestBrand(PromptBy::Stdin))).unwrap();
         let mut input = s.take_input().unwrap();
@@ -980,6 +1159,7 @@ mod tests {
             prompt_dir: d.path().join("turn-prompts"),
             check: folder_check,
             own_dir: None,
+            limit: TURN_LIMIT,
         };
         let mut s = spawn(&spec, None, turns, Box::new(StopBrand(false))).unwrap();
         let mut input = s.take_input().unwrap();
@@ -1008,6 +1188,143 @@ mod tests {
         );
     }
 
+    /// A turn that prints what its argv says (`out=<text>`) and then stays, its output open,
+    /// until it is stopped.
+    struct StayTurn(Option<Output>, Option<Input>, Option<std::io::PipeWriter>);
+    impl Running for StayTurn {
+        fn pid(&self) -> u32 {
+            4244
+        }
+        fn take_output(&mut self) -> Option<Output> {
+            self.0.take()
+        }
+        fn take_input(&mut self) -> Option<Input> {
+            self.1.take()
+        }
+        fn try_exit(&mut self) -> std::io::Result<Option<Exit>> {
+            Ok(None)
+        }
+        fn exit_wait(&self) -> Arc<dyn ExitWait> {
+            Arc::new(DoneWait)
+        }
+        fn stop(&mut self, _grace: Duration) -> Stop {
+            self.2 = None;
+            idle_stop()
+        }
+    }
+
+    fn stay_spawn(spec: &Spec, _l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let (r, mut w) = std::io::pipe().unwrap();
+        for said in spec.argv.iter().filter_map(|a| a.strip_prefix("out=")) {
+            writeln!(w, "{said}").unwrap();
+        }
+        let input = spec.input.then(|| Box::new(Vec::<u8>::new()) as Input);
+        Ok(Box::new(StayTurn(
+            Some(Output {
+                stdout: Box::new(r),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            input,
+            Some(w),
+        )))
+    }
+
+    /// The `result` line of one turn of [`stay_spawn`] printing `said`, and whether the brand
+    /// was asked to clear up.
+    fn stay_turn(said: &[&str], limit: Duration) -> (Value, String, bool) {
+        let d = tempfile::tempdir().unwrap();
+        let mut argv = vec!["/bin/brand".to_owned()];
+        argv.extend(said.iter().map(|s| format!("out={s}")));
+        let spec = Spec {
+            id: "s_0123456789abcdef".into(),
+            argv,
+            cwd: d.path().into(),
+            env: vec![(
+                "TEST_CLEARED".into(),
+                d.path().to_string_lossy().into_owned(),
+            )],
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: stay_spawn,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+            limit,
+        };
+        let mut s = spawn(&spec, None, turns, Box::new(TestBrand(PromptBy::Stdin))).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        writeln!(
+            input,
+            "{}",
+            json!({"type":"user","message":{"role":"user","content":"hi"}})
+        )
+        .unwrap();
+        let mut l = String::new();
+        assert!(out.read_line(&mut l).unwrap() > 0, "reason: no_result");
+        let v: Value = serde_json::from_str(&l).unwrap();
+        // the turn thread ends with the seat; what it cleared is there by then
+        drop(input);
+        let mut rest = String::new();
+        std::io::Read::read_to_string(&mut out, &mut rest).unwrap();
+        let cleared = d.path().join("cleared").exists();
+        let _ = s.stop(Duration::from_millis(10));
+        (v, rest, cleared)
+    }
+
+    /// afb95 REVIEW-agy-1529-schedule-swarm A: a tool that is not on the brand's list, or one
+    /// with no name, ends the turn at that line, whatever the program prints after it; one on
+    /// the list goes on.
+    #[test]
+    fn a_tool_not_on_the_list_ends_the_turn_there() {
+        let long = Duration::from_secs(60);
+        for used in [r#"{"tool":"schedule"}"#, r#"{"tool":7}"#] {
+            let (v, rest, cleared) = stay_turn(&[used, "ANSWER LEAK"], long);
+            assert_eq!(v["why"], WHY_TOOL, "reason: unlisted_tool_went_on {v}");
+            assert_eq!(v["is_error"], true);
+            assert!(rest.is_empty(), "reason: line_after_stop_written {rest}");
+            assert!(cleared, "reason: nothing_cleared");
+        }
+        let (v, _, _) = stay_turn(&[r#"{"tool":"schedule"}"#], long);
+        assert!(
+            v["result"].as_str().unwrap().contains("schedule"),
+            "reason: tool_not_said {v}"
+        );
+        // what a line may put in the words is a short plain name
+        let (v, _, _) = stay_turn(&[r#"{"tool":"a<b>\u0007c"}"#], long);
+        assert!(
+            v["result"].as_str().unwrap().contains("used abc,"),
+            "reason: raw_name_said {v}"
+        );
+        let (v, _, cleared) = stay_turn(
+            &[r#"{"tool":"listed"}"#, "ANSWER OK"],
+            Duration::from_millis(300),
+        );
+        assert_eq!(v["result"], "OK", "reason: listed_tool_stopped {v}");
+        assert!(
+            cleared,
+            "the program stayed after its answer: its time ends it"
+        );
+    }
+
+    /// A program that never ends its turn is stopped at the limit and the turn says so.
+    #[test]
+    fn a_turn_that_does_not_end_is_stopped_at_its_limit() {
+        let began = Instant::now();
+        let (v, rest, cleared) = stay_turn(&["nothing to say"], Duration::from_millis(200));
+        assert_eq!(v["why"], WHY_TIME, "reason: no_limit {v}");
+        assert_eq!(v["is_error"], true);
+        assert!(rest.is_empty(), "{rest}");
+        assert!(cleared, "reason: nothing_cleared");
+        let took = began.elapsed();
+        assert!(took >= Duration::from_millis(200), "reason: cut_early");
+        assert!(took < Duration::from_secs(15), "reason: limit_late {took:?}");
+        assert_eq!(TURN_LIMIT, Duration::from_secs(1800));
+    }
+
     fn one_turn(by: PromptBy, dir: &Path) -> (Box<dyn Running>, (Spec, String, String)) {
         let spec = Spec {
             id: "s_0123456789abcdef".into(),
@@ -1023,6 +1340,7 @@ mod tests {
             prompt_dir: dir.join("turn-prompts"),
             check: folder_check,
             own_dir: None,
+            limit: TURN_LIMIT,
         };
         let mut s = spawn(&spec, Some("CARD".into()), turns, Box::new(TestBrand(by))).unwrap();
         let mut input = s.take_input().unwrap();
@@ -1132,6 +1450,7 @@ mod tests {
             prompt_dir: d.path().join("turn-prompts"),
             check: folder_check,
             own_dir: None,
+            limit: TURN_LIMIT,
         };
         let brand = crate::copilot_wire::brand();
         let mut s = spawn(&spec, Some("CARD @card".into()), turns, brand).unwrap();
@@ -1215,6 +1534,7 @@ mod tests {
             prompt_dir: d.path().join("turn-prompts"),
             check: folder_check,
             own_dir: Some(d.path().join("own")),
+            limit: TURN_LIMIT,
         };
         std::fs::create_dir(d.path().join("own")).unwrap();
         let brand = Box::new(TestBrand(PromptBy::Stdin));
@@ -1275,6 +1595,7 @@ mod tests {
             prompt_dir: d.path().join("turn-prompts"),
             check: folder_check,
             own_dir: Some(d.path().join("own")),
+            limit: TURN_LIMIT,
         };
         std::fs::create_dir(d.path().join("own")).unwrap();
         std::fs::write(d.path().join("own").join("config.json"), "{}").unwrap();

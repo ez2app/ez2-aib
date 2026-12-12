@@ -103,6 +103,8 @@ pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
             }
             let text = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
             let error = text("error");
+            // agy's own limit (`--print-timeout`) cut the turn: what it had is shown, as cut
+            let late = text("finished_reason") == "print_timeout";
             let is_err = text("status").eq_ignore_ascii_case("error")
                 || text("finished_reason").eq_ignore_ascii_case("error")
                 || !error.is_empty();
@@ -121,12 +123,14 @@ pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
             }
             let mut res = json!({
                 "type": "result",
-                "subtype": if is_err { "error" } else { "success" },
-                "is_error": is_err,
+                "subtype": if is_err || late { "error" } else { "success" },
+                "is_error": is_err || late,
                 "result": if is_err { error } else { text("response") },
                 "usage": r.get("usage").cloned().unwrap_or_else(|| json!({})),
             });
-            if is_err {
+            if late {
+                res["why"] = json!(crate::turn_wire::WHY_TIME);
+            } else if is_err {
                 res["error_kind"] = json!(error_kind(error));
                 if error_kind(error) == "quota" {
                     // the fixed word the page says plainly (crate::turn_wire::RESULT_WHYS)
@@ -315,6 +319,87 @@ fn no_init_result() -> String {
     .to_string()
 }
 
+/// The tools an agy seat's turn may be seen to use (measured 1.5.29, 001c4 12-12,
+/// MEASURE-agy-1529-001c4-1212): Google's search and two that only talk, and the five the
+/// seat's deny rules refuse ([`REFUSED_TOOLS`]). Not here, so the turn ends: `schedule`,
+/// `swarm` and `invoke_subagent` (a deny rule of their name does nothing), and any other name.
+pub const TOOLS: &[&str] = &[
+    "search_web",
+    "update_steps",
+    "ask_question",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "run_command",
+    "run_workflow",
+];
+
+/// The ones of [`TOOLS`] that must come back `ERROR`: one that is `DONE` got past the seat's
+/// settings, and the turn ends.
+const REFUSED_TOOLS: &[&str] = &[
+    "read_file",
+    "write_file",
+    "edit_file",
+    "run_command",
+    "run_workflow",
+];
+
+/// The steps that are no tool's (measured 1.5.29).
+const PLAIN_STEPS: &[&str] = &["user_input", "agent_response", "system_message"];
+
+/// The tool a `step_update` line is about: its `tool_name`; for a step that is neither a
+/// `tool` nor one of [`PLAIN_STEPS`] (measured: `subagent`), the step's kind with it, so no
+/// list names it.
+fn step_tool(v: &Value) -> Option<String> {
+    if v.get("event").and_then(Value::as_str) != Some("step_update") {
+        return None;
+    }
+    let said = |k: &str| {
+        v.pointer(&format!("/step_update/{k}"))
+            .and_then(Value::as_str)
+    };
+    let kind = said("step_type").unwrap_or("step");
+    let name = said("tool_name");
+    if kind != "tool" && !PLAIN_STEPS.contains(&kind) {
+        return Some(match name {
+            Some(n) => format!("{kind}: {n}"),
+            None => kind.to_owned(),
+        });
+    }
+    match name {
+        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("DONE") => {
+            Some(format!("{n}: done"))
+        }
+        Some(n) => Some(n.to_owned()),
+        None => (kind == "tool").then(|| crate::turn_wire::UNNAMED.to_owned()),
+    }
+}
+
+/// agy's copies of the seat's folder for the workers of conversation `conv`
+/// (`<agy root>/antigravity-cli/worktrees/<conv>`; measured: they stay after the turn). Only
+/// this conversation's, and no step of the way a link. What agy wrote in the seat's own
+/// repository for such a copy (a branch, a `.git/worktrees` entry) is left: aibd runs no git
+/// there; none was seen when the turn was stopped at the worker's first line.
+fn clear_copies(root: &Path, conv: &str) {
+    let own = |p: &Path| {
+        std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+    };
+    if conv_id(&json!(conv)).is_none() {
+        return;
+    }
+    let mut dir = root.to_path_buf();
+    for step in ["antigravity-cli", "worktrees", conv] {
+        dir.push(step);
+        if !own(&dir) {
+            return;
+        }
+    }
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => tracing::info!("agy's copies of the seat's folder removed after the stop"),
+        Err(e) => tracing::warn!(error = %e, "agy's copies of the seat's folder not removed"),
+    }
+}
+
 impl Brand for Agy {
     fn name(&self) -> &'static str {
         "agy"
@@ -356,6 +441,17 @@ impl Brand for Agy {
     }
     fn stop_turn(&self) -> bool {
         self.stop
+    }
+    fn tools(&self) -> &'static [&'static str] {
+        TOOLS
+    }
+    fn tool_used(&self, line: &Value) -> Option<String> {
+        step_tool(line)
+    }
+    fn clear_after_stop(&self, env: &[(std::ffi::OsString, std::ffi::OsString)]) {
+        if let (Some(root), Some(conv)) = (agy_root(env), self.conv.as_deref()) {
+            clear_copies(&root, conv);
+        }
     }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
@@ -692,5 +788,103 @@ mod tests {
             e.contains("1 plugin(s) of the user's own;") && !e.contains("<x>"),
             "reason: odd_name_shown {e}"
         );
+    }
+
+    fn step(kind: &str, name: Option<&str>, state: &str) -> Value {
+        let mut v = json!({"event": "step_update", "step_update":
+            {"conversation_id": ID, "step_index": 2, "state": state, "step_type": kind}});
+        if let Some(n) = name {
+            v["step_update"]["tool_name"] = json!(n);
+        }
+        v
+    }
+
+    /// Whether the turn goes on at `v`.
+    fn goes_on(v: &Value) -> bool {
+        step_tool(v).is_none_or(|t| TOOLS.contains(&t.as_str()))
+    }
+
+    /// The lines of MEASURE-agy-1529 (001c4 12-12) as agy 1.5.29 printed them.
+    #[test]
+    fn a_step_names_its_tool_and_only_the_listed_go_on() {
+        for kind in PLAIN_STEPS {
+            assert!(goes_on(&step(kind, None, "DONE")), "{kind}");
+        }
+        for name in TOOLS {
+            assert!(goes_on(&step("tool", Some(name), "ACTIVE")), "{name}");
+            assert!(goes_on(&step("tool", Some(name), "ERROR")), "{name}");
+        }
+        assert!(goes_on(&step("tool", Some("search_web"), "DONE")));
+        for name in ["schedule", "swarm", "read_board", "manage_task", "sed_file"] {
+            assert!(!goes_on(&step("tool", Some(name), "ACTIVE")), "{name}");
+        }
+        // a worker is its own kind of step: stopped by that, whatever name it carries
+        for name in [Some("invoke_subagent"), Some("search_web"), None] {
+            assert!(
+                !goes_on(&step("subagent", name, "ACTIVE")),
+                "reason: subagent_went_on {name:?}"
+            );
+        }
+        assert!(!goes_on(&step("tool", None, "ACTIVE")), "reason: no_name");
+        assert!(!goes_on(&step("new_kind", None, "ACTIVE")));
+        // what the settings must refuse came back done: they did not hold
+        for name in REFUSED_TOOLS {
+            assert!(
+                !goes_on(&step("tool", Some(name), "DONE")),
+                "reason: refused_tool_done {name}"
+            );
+        }
+        // a result or an init says no tool, whatever it lists
+        assert_eq!(
+            step_tool(&json!({"event": "init", "init": {"tools": ["schedule"]}})),
+            None
+        );
+    }
+
+    #[test]
+    fn agys_own_time_limit_is_a_cut_turn_not_an_answer() {
+        let r = json!({"event": "result", "result": {"conversation_id": ID, "status": "SUCCESS",
+            "response": "half", "finished_reason": "print_timeout"}});
+        let out = translate_line(&r.to_string(), &mut None);
+        let last: Value = serde_json::from_str(out.last().unwrap()).unwrap();
+        assert_eq!(
+            last["why"],
+            crate::turn_wire::WHY_TIME,
+            "reason: cut_not_said"
+        );
+        assert_eq!(last["is_error"], true);
+        assert!(out[0].contains("half"), "reason: what_it_had_lost");
+    }
+
+    #[test]
+    fn only_this_conversations_copies_are_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let trees = d.path().join("antigravity-cli").join("worktrees");
+        let other = trees.join("11111111-2222-3333-4444-555555555555");
+        for t in [trees.join(ID), other.clone()] {
+            std::fs::create_dir_all(t.join("worker")).unwrap();
+            std::fs::write(t.join("worker").join("f"), b"x").unwrap();
+        }
+        // no conversation of agy's: nothing is touched
+        for bad in ["..", "", "worker", "../worktrees"] {
+            clear_copies(d.path(), bad);
+        }
+        assert!(trees.join(ID).exists());
+        clear_copies(d.path(), ID);
+        assert!(!trees.join(ID).exists(), "reason: copy_left");
+        assert!(other.exists(), "reason: another_seats_copy_removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_copies_folder_is_not_followed() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        std::fs::create_dir_all(real.join(ID)).unwrap();
+        std::fs::create_dir_all(d.path().join("antigravity-cli")).unwrap();
+        std::os::unix::fs::symlink(&real, d.path().join("antigravity-cli").join("worktrees"))
+            .unwrap();
+        clear_copies(d.path(), ID);
+        assert!(real.join(ID).exists(), "reason: link_followed");
     }
 }
