@@ -29,8 +29,8 @@ kp crates/aib-knife/src/read_sh.rs '                    for v in positional(&mut
   a_wrapper_takes_its_arguments_as_bash_does
 kp crates/aib-knife/src/read_sh.rs '        return Err("a $ outside a wrapper function".into());' '        return Ok(String::new());' \
   a_dollar_or_a_backtick_that_is_not_read_is_flagged
-kp crates/aib-knife/src/runner.rs '        fs::write(&file, &note[cut + 1..]).map_err(|e| format!("in place: {rel}: {e}"))?;' \
-  '        fs::write(&file, &note[cut..]).map_err(|e| format!("in place: {rel}: {e}"))?;' \
+kp crates/aib-knife/src/runner.rs '    Ok((line, &b[cut + 1..]))' \
+  '    Ok((line, &b[cut..]))' \
   a_killed_in_place_run_is_put_back_by_the_next
 kp crates/aib-knife/src/runner.rs '        match lock.try_lock() {' '        match lock.try_lock_shared() {' \
   a_killed_in_place_run_is_put_back_by_the_next
@@ -52,3 +52,16 @@ kp crates/aib-knife/src/runner.rs '        if total == 0 && self.left_here {' ' 
   a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite
 kp crates/aib-knife/src/runner.rs '    if left_here && knives.is_empty() && pre_not_run == 0 {' '    if left_here && knives.is_empty() {' \
   a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite
+# KP21-KP25 a note of several files (knife-control, 9ad07 12-12): one left out, or put back before the
+# whole note was read, or a file noted twice, would leave or write changed text
+kp crates/aib-knife/src/runner.rs '        for (rel, orig) in files {' '        for (rel, orig) in &files[..1] {' \
+  several_files_are_put_back_together
+kp crates/aib-knife/src/runner.rs '            to.push((file, *orig));' \
+  '            fs::write(&file, orig).map_err(|e| e.to_string())?; to.push((file, *orig));' \
+  a_note_is_read_whole_before_the_first_file_is_written
+kp crates/aib-knife/src/runner.rs '        if after.len() < len {' '        let len = len.min(after.len()); if after.len() < len {' \
+  a_note_is_read_whole_before_the_first_file_is_written
+kp crates/aib-knife/src/runner.rs '            if seen.contains(&file) {' '            if seen.contains(&file) && files.is_empty() {' \
+  a_note_refuses_a_file_named_twice_and_a_path_of_two_lines
+kp crates/aib-knife/src/runner.rs "            if rel.contains('\\n') {" "            if rel.contains('\\n') && files.is_empty() {" \
+  a_note_refuses_a_file_named_twice_and_a_path_of_two_lines

@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 
 const MARKER_FILE: &str = ".aib-knife-root";
 const PAGE_TIMEOUT_S: u64 = 60;
+/// The first line of a restore note that holds several files (no path: a path line before it was
+/// the whole head of the one-file note, still read).
+const NOTE_HEAD: &[u8] = b"aib-knife restore 2\n";
 
 /// Source tree mode for the temporary root.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,8 +112,8 @@ impl Drop for TempRoot {
     }
 }
 
-/// The file a knife has changed in place, kept beside the build (`<root>/target/aib-knife/`) while
-/// the knife is in: its path and its own bytes. A run that finds one puts the file back before its
+/// The files changed in place, kept beside the build (`<root>/target/aib-knife/`) while the change
+/// is in: each one's path and its own bytes. A run that finds a note puts the files back before its
 /// first knife, so a run that was killed leaves no knife in the tree (knife.py restored on an
 /// error or Ctrl-C, not when it was killed). One run at a time: the folder is locked, and the lock
 /// goes with the process.
@@ -121,8 +124,8 @@ pub struct Journal {
 }
 
 impl Journal {
-    /// Lock the tree for this run and put back what an earlier run left changed (its path).
-    pub fn open(root: &Path) -> Result<(Self, Option<String>), String> {
+    /// Lock the tree for this run and put back what an earlier run left changed (their paths).
+    pub fn open(root: &Path) -> Result<(Self, Vec<String>), String> {
         let dir = root.join("target").join("aib-knife");
         fs::create_dir_all(&dir).map_err(|e| format!("in place: {}: {e}", dir.display()))?;
         let lock = fs::File::create(dir.join("lock")).map_err(|e| format!("in place: {e}"))?;
@@ -139,41 +142,116 @@ impl Journal {
             _lock: lock,
         };
         let back = match fs::read(&j.path) {
-            Ok(b) => Some(j.put_back(&b)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Ok(b) => j.put_back(&b)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(format!("in place: {}: {e}", j.path.display())),
         };
         Ok((j, back))
     }
 
-    fn put_back(&self, note: &[u8]) -> Result<String, String> {
-        let cut = note
-            .iter()
-            .position(|b| *b == b'\n')
-            .ok_or("in place: the restore note has no path line; put the file back by hand")?;
-        let rel = std::str::from_utf8(&note[..cut])
-            .map_err(|_| "in place: the restore note's path is not UTF-8")?;
-        let file = resolve_safe_target(&self.root, rel)?;
-        fs::write(&file, &note[cut + 1..]).map_err(|e| format!("in place: {rel}: {e}"))?;
+    /// The whole note is read and every path checked before the first file is written; the note
+    /// goes only when each file reads back as it was.
+    fn put_back(&self, note: &[u8]) -> Result<Vec<String>, String> {
+        let files = read_note(note)?;
+        let mut to: Vec<(PathBuf, &[u8])> = Vec::with_capacity(files.len());
+        for (rel, orig) in &files {
+            let file = resolve_safe_target(&self.root, rel)?;
+            if !file.is_file() {
+                return Err(format!("in place: {rel}: not a file; put it back by hand"));
+            }
+            if to.iter().any(|(f, _)| *f == file) {
+                return Err(format!("in place: {rel} is in the restore note twice"));
+            }
+            to.push((file, *orig));
+        }
+        for ((file, orig), (rel, _)) in to.iter().zip(&files) {
+            fs::write(file, orig).map_err(|e| format!("in place: {rel}: {e}"))?;
+        }
+        for ((file, orig), (rel, _)) in to.iter().zip(&files) {
+            let b = fs::read(file).map_err(|e| format!("in place: {rel}: {e}"))?;
+            if !restored(orig, &b) {
+                return Err(format!("in place: {rel} does not read back as it was"));
+            }
+        }
         self.done()?;
-        Ok(rel.to_owned())
+        Ok(files.iter().map(|(rel, _)| (*rel).to_owned()).collect())
     }
 
-    /// Before the knife goes in.
+    /// [`Journal::note_all`] for one file.
     pub fn note(&self, rel: &str, orig: &[u8]) -> Result<(), String> {
-        let mut b = rel.as_bytes().to_vec();
-        b.push(b'\n');
-        b.extend_from_slice(orig);
+        self.note_all(&[(rel, orig)])
+    }
+
+    /// Before the first of `files` is changed: all of them, with their own bytes, in one note
+    /// moved into place whole. A file named twice is refused (its second bytes could be changed
+    /// ones), and so is a path the note could not hold on a line.
+    pub fn note_all(&self, files: &[(&str, &[u8])]) -> Result<(), String> {
+        if files.is_empty() {
+            return Err("in place: no file to note".into());
+        }
+        let mut seen: Vec<PathBuf> = Vec::with_capacity(files.len());
+        let mut b = NOTE_HEAD.to_vec();
+        for (rel, orig) in files {
+            if rel.contains('\n') {
+                return Err(format!("in place: a path with a line break: {rel:?}"));
+            }
+            let file = resolve_safe_target(&self.root, rel)?;
+            if seen.contains(&file) {
+                return Err(format!("in place: {rel} is named twice"));
+            }
+            seen.push(file);
+            b.extend_from_slice(format!("{rel}\n{}\n", orig.len()).as_bytes());
+            b.extend_from_slice(orig);
+        }
         let tmp = self.path.with_extension("new");
         fs::write(&tmp, &b)
             .and_then(|()| fs::rename(&tmp, &self.path))
             .map_err(|e| format!("in place: {}: {e}", self.path.display()))
     }
 
-    /// After the file was read back as it was.
+    /// After each file was read back as it was.
     pub fn done(&self) -> Result<(), String> {
         fs::remove_file(&self.path).map_err(|e| format!("in place: {}: {e}", self.path.display()))
     }
+}
+
+/// One line of a restore note, and what comes after it.
+fn note_line(b: &[u8]) -> Result<(&str, &[u8]), String> {
+    let cut = b
+        .iter()
+        .position(|c| *c == b'\n')
+        .ok_or("in place: the restore note is cut short; put the files back by hand")?;
+    let line = std::str::from_utf8(&b[..cut])
+        .map_err(|_| "in place: a line of the restore note is not UTF-8")?;
+    Ok((line, &b[cut + 1..]))
+}
+
+/// The files a restore note holds: each path and its bytes. A note with no [`NOTE_HEAD`] is the
+/// one-file form written before: the path's line, then the bytes.
+fn read_note(note: &[u8]) -> Result<Vec<(&str, &[u8])>, String> {
+    let Some(mut rest) = note.strip_prefix(NOTE_HEAD) else {
+        return Ok(vec![note_line(note)?]);
+    };
+    let mut out = Vec::new();
+    while !rest.is_empty() {
+        let (rel, after) = note_line(rest)?;
+        let (len, after) = note_line(after)?;
+        let len: usize = len
+            .parse()
+            .map_err(|_| format!("in place: the restore note's length of {rel} does not read"))?;
+        if after.len() < len {
+            return Err(format!(
+                "in place: the restore note of {rel} is cut short; put the files back by hand"
+            ));
+        }
+        let (orig, after) = after.split_at(len);
+        out.push((rel, orig));
+        rest = after;
+    }
+    if out.is_empty() {
+        return Err("in place: the restore note names no file".into());
+    }
+    Ok(out)
 }
 
 /// Where a batch runs: a root of its own, or the caller's tree.
@@ -187,7 +265,7 @@ impl Place {
         if *src == Source::InPlace {
             let root = fs::canonicalize(repo).map_err(|e| format!("{}: {e}", repo.display()))?;
             let (j, back) = Journal::open(&root)?;
-            if let Some(rel) = back {
+            for rel in back {
                 println!("RESTORED {rel} (an earlier run was stopped with its knife in)");
             }
             return Ok(Place::Here(root, j));
@@ -776,7 +854,7 @@ mod tests {
 
     /// [`Journal::open`] once the lock is free: a child another test forks holds every open file of
     /// this process until it runs its program, so a lock just dropped can look held for a moment.
-    fn open_when_free(root: &Path) -> (Journal, Option<String>) {
+    fn open_when_free(root: &Path) -> (Journal, Vec<String>) {
         let end = Instant::now() + Duration::from_secs(10);
         loop {
             match Journal::open(root) {
@@ -793,7 +871,7 @@ mod tests {
         let t = TempRoot::create("aib-knife-test").unwrap();
         fs::write(t.path.join("a.rs"), "one\ntwo\n").unwrap();
         let (j, back) = Journal::open(&t.path).unwrap();
-        assert_eq!(back, None, "first_open");
+        assert!(back.is_empty(), "first_open");
         j.note("a.rs", b"one\ntwo\n").unwrap();
         fs::write(t.path.join("a.rs"), "one\nKNIFE\n").unwrap();
         // another run in the same tree meanwhile is refused, and touches nothing
@@ -802,14 +880,98 @@ mod tests {
         // killed here: the lock goes, the note stays
         drop(j);
         let (j, back) = open_when_free(&t.path);
-        assert_eq!(back.as_deref(), Some("a.rs"), "put_back_path");
+        assert_eq!(back, ["a.rs"], "put_back_path");
         assert_eq!(
             fs::read_to_string(t.path.join("a.rs")).unwrap(),
             "one\ntwo\n",
             "put_back_bytes"
         );
         drop(j);
-        assert_eq!(open_when_free(&t.path).1, None, "note_gone");
+        assert!(open_when_free(&t.path).1.is_empty(), "note_gone");
+    }
+
+    /// The bytes of `name` under `root`.
+    fn at(root: &Path, name: &str) -> String {
+        fs::read_to_string(root.join(name)).unwrap_or_default()
+    }
+
+    /// Two files noted at once: killed with only the first changed, or both, each is put back as
+    /// it was (bytes with no line break at the end, and a length's digits as bytes, included).
+    #[test]
+    fn several_files_are_put_back_together() {
+        for both in [false, true] {
+            let t = TempRoot::create("aib-knife-test").unwrap();
+            let (a, b) = ("one\n7\nb.rs", "\n\r\ntwo");
+            fs::write(t.path.join("a.rs"), a).unwrap();
+            fs::write(t.path.join("b.rs"), b).unwrap();
+            let (j, _) = open_when_free(&t.path);
+            j.note_all(&[("a.rs", a.as_bytes()), ("b.rs", b.as_bytes())])
+                .unwrap();
+            fs::write(t.path.join("a.rs"), "changed").unwrap();
+            if both {
+                fs::write(t.path.join("b.rs"), "changed").unwrap();
+            }
+            drop(j);
+            let (_j, back) = open_when_free(&t.path);
+            assert_eq!(back, ["a.rs", "b.rs"], "put_back_paths");
+            assert_eq!(at(&t.path, "a.rs"), a, "first_bytes both={both}");
+            assert_eq!(at(&t.path, "b.rs"), b, "second_bytes both={both}");
+            assert!(!t.path.join("target/aib-knife/restore").exists());
+        }
+    }
+
+    /// A note with one bad entry writes no file at all and stays: the second path out of the
+    /// tree, the second entry cut short, a length that does not read, a file named twice, a file
+    /// that is a folder now. A note of the form before is still put back.
+    #[test]
+    fn a_note_is_read_whole_before_the_first_file_is_written() {
+        let bad = [
+            ("out", "a.rs\n3\none../outside\n4\nmine"),
+            ("short", "a.rs\n3\noneb.rs\n9\ntwo"),
+            ("length", "a.rs\n3\noneb.rs\nx\ntwo"),
+            ("twice", "a.rs\n3\none./a.rs\n3\ntwo"),
+            ("folder", "a.rs\n3\nonedir\n3\ntwo"),
+            ("none", ""),
+        ];
+        for (name, body) in bad {
+            let t = TempRoot::create("aib-knife-test").unwrap();
+            let root = t.path.join("repo");
+            fs::create_dir_all(root.join("target/aib-knife")).unwrap();
+            fs::create_dir_all(root.join("dir")).unwrap();
+            fs::write(t.path.join("outside"), "other").unwrap();
+            fs::write(root.join("a.rs"), "changed").unwrap();
+            fs::write(root.join("b.rs"), "changed").unwrap();
+            let note = root.join("target/aib-knife/restore");
+            fs::write(&note, format!("aib-knife restore 2\n{body}")).unwrap();
+            assert!(Journal::open(&root).is_err(), "taken: {name}");
+            assert_eq!(at(&root, "a.rs"), "changed", "written_first: {name}");
+            assert_eq!(at(&t.path, "outside"), "other", "outside: {name}");
+            assert!(note.exists(), "note_lost: {name}");
+        }
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::create_dir_all(t.path.join("target/aib-knife")).unwrap();
+        fs::write(t.path.join("a.rs"), "changed").unwrap();
+        fs::write(t.path.join("target/aib-knife/restore"), "a.rs\none\n").unwrap();
+        let (_j, back) = open_when_free(&t.path);
+        assert_eq!(back, ["a.rs"], "old_form");
+        assert_eq!(at(&t.path, "a.rs"), "one\n", "old_form_bytes");
+    }
+
+    /// What a note could not put back is refused before anything is changed.
+    #[test]
+    fn a_note_refuses_a_file_named_twice_and_a_path_of_two_lines() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("a.rs"), "one").unwrap();
+        let (j, _) = open_when_free(&t.path);
+        let twice = j.note_all(&[("a.rs", &b"one"[..]), ("./a.rs", &b"changed"[..])]);
+        assert!(twice.is_err_and(|e| e.contains("twice")), "named_twice");
+        let two_lines = j.note_all(&[("a.rs\nb", &b"one"[..])]);
+        assert!(
+            two_lines.is_err_and(|e| e.contains("line break")),
+            "two_lines"
+        );
+        assert!(j.note_all(&[]).is_err(), "no_file");
+        assert!(!t.path.join("target/aib-knife/restore").exists(), "noted");
     }
 
     #[test]
