@@ -28,7 +28,7 @@ kt crates/aib-knife/src/runner.rs '    let stop = aib_sys::stop::asked();' \
 kt crates/aib-knife/src/bin/aib-knife.rs '    match restore(repo) {' \
   '    match Some(repo).filter(|_| false).map_or(Ok(Vec::new()), restore) {' \
   a_hard_kill_is_put_back_by_restore_alone
-# ST7 the umask aib-knife was started under is kept (aeb5c 12-12 L4)
+# ST7 a command's umask is not 022 (aeb5c 12-12 L4)
 kt crates/aib-sys/src/run_group.rs '        libc::umask(0o022);' \
-  '        let _ = libc::umask;' \
+  '        libc::umask(0o077); // knife' \
   a_knifes_command_runs_under_umask_022
