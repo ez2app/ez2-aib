@@ -32,6 +32,7 @@
 //! | SC1 | `CGPreflightScreenCaptureAccess` (CoreGraphics), then the system's own `/usr/sbin/screencapture -i -x -t png <file>` into a fresh name in aibd's own 0700 folder ([`capture`], macOS only; elsewhere `Unsupported`): the person picks a part of the screen with the system crosshair for the page's 📸 (5b560 12-08). Run inside `aib-capture` ([`capture::capture_main`]), which aibd starts disclaimed (SC3); aibd reads the file back. aibd's own `CGPreflightScreenCaptureAccess` (its hidden `screen-preflight`) only refuses 📸 while aibd itself is ticked (afb95 H) | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, empty environment |
 //! | SC2 | `CGRequestScreenCaptureAccess` (CoreGraphics) in `aib-capture ask` ([`capture::capture_main`]), then the system's own `/usr/bin/open` with one fixed address from aibd, the Screen Recording pane (`x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture`) ([`capture::open_pane`], macOS only; elsewhere `Unsupported`): only when the person presses the page's 「打開螢幕錄製設定」 (5b560 12-09). The system shows its own window and lists `aib-capture` (never aibd); the person ticks it. Taking a picture never calls it (SC1 only reads the permission) | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, environment HOME only |
 //! | SC3 | `responsibility_spawnattrs_setdisclaim` on a `posix_spawn` (one place, [`disclaim`], macOS only), looked up with `dlsym`; `responsibility_get_pid_responsible_for_pid` in its test: aibd starts `aib-capture` answering for itself, so the Screen Recording tick is `aib-capture`'s and no seat under aibd borrows it (afb95 DESIGN-screen-perm-seat-inherit-fix r0; 5b560 VERIFY 12-09). Missing or refused ⇒ nothing started, never a plain spawn | **private SPI** (`spawn_private.h`), may disappear: then 📸 is `capture_unavailable` |
+//! | K1 | `RegisterHotKey(NULL, 1..=3, MOD_CONTROL \| … \| MOD_NOREPEAT)`, `GetMessageW`, `OpenInputDesktop` / `GetUserObjectInformationW(UOI_NAME)` / `CloseDesktop` ([`hotkey`], Windows only; elsewhere not there yet): at most three system-wide keys the person set, held by a process of their own (`aibd hotkey-run`) that ends with aibd. The system tells only of those keys: no hook, no raw input, no key state (`test_only_calls` refuses their names); nothing is told while the lock screen is up | public (`winuser.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
@@ -95,6 +96,7 @@ pub mod hello_ncrypt;
 // test_only_calls checks this line)
 #[cfg(test)]
 mod hello_measure;
+pub mod hotkey;
 #[cfg(windows)]
 pub mod job;
 pub mod list;

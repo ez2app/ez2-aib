@@ -38,6 +38,12 @@ fn main() -> ExitCode {
     if let Some(code) = platform::reaper::run_if_asked() {
         return code;
     }
+    // the system-wide keys' own process (aib_sys::hotkey): before any setting, file, key store or
+    // runtime; a wrong argument ends it, it never becomes the server
+    let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if aib_sys::hotkey::asked(&raw) {
+        return ExitCode::from(aib_sys::hotkey::run(&raw, &aibd::selfcheck::version_line()));
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // 5b560 12-09 (the owner's r7 test: ticked in System Settings, 📸 still 403): aibd re-runs
