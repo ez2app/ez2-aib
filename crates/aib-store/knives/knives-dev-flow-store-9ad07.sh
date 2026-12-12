@@ -12,6 +12,26 @@ cd "$(git rev-parse --show-toplevel)"
 ck() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
+# ---- 3.3.7 a read connection is kept and lent again (flow/reader.rs) ----
+cr() { python3 -I scripts/knife.py crates/aib-store/src/flow/reader.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::reader::tests::; }
+# FRK1 every read opens its own
+cr '        let kept = self.conns().pop();' \
+   '        let kept = self.conns().pop().filter(|_| false);' \
+   reads_one_after_another_open_one_connection
+# FRK2 one left in a transaction is lent again
+cr '        if !c.is_autocommit() {' \
+   '        if false && !c.is_autocommit() {' \
+   one_left_in_a_transaction_is_not_lent_again
+# FRK3 as many are kept as were ever used at once
+cr '            if idle.len() < IDLE_MAX {' \
+   '            if idle.len() < IDLE_MAX * 9 {' \
+   no_more_than_eight_are_kept
+# FRK4 the idle ones are closed after the writer's: -wal is left
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs '        self.idle.close();' \
+   '        let _ = &self.idle;' --expect-fail a_file_closed_after_reads_leaves_no_wal \
+   -- cargo test -p aib-store --locked --lib flow::reader::tests::
+
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off
 ck '    sql.push_str(&reuse_trigger(t.table, t.key));' \
    '    let _ = (reuse_trigger, t.key); // knife: no reuse trigger (both still used: -Dwarnings)' \

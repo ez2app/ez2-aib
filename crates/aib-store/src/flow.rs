@@ -270,6 +270,7 @@ pub mod folders;
 pub mod layers;
 pub mod marks;
 pub mod notes;
+mod reader;
 pub mod rounds;
 
 /// Version 7 (FLOW 2.1): the rulebooks, their versions and a project's ai_lang.
@@ -7038,9 +7039,13 @@ fn upgrade(c: &mut Connection) -> rusqlite::Result<()> {
 
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 
-/// AI Dev Flow's database: one writer thread, read connections per call.
+/// AI Dev Flow's database: one writer thread, read connections lent and kept (flow/reader.rs).
+///
+/// While one is open, this program must not open the file in another way than by SQLite and close
+/// it: on macOS and Linux that lets go of every lock the process has on it (18992, 3.3.7 N4).
 pub struct FlowDb {
     path: PathBuf,
+    idle: reader::Idle,
     tx: Option<mpsc::Sender<Job>>,
     writer: Option<JoinHandle<()>>,
 }
@@ -7073,6 +7078,7 @@ impl FlowDb {
             .map_err(|_| FlowOpenError::Writer)?;
         Ok(FlowDb {
             path: path.to_path_buf(),
+            idle: reader::Idle::default(),
             tx: Some(tx),
             writer: Some(writer),
         })
@@ -7113,13 +7119,21 @@ impl FlowDb {
         Ok(rrx)
     }
 
-    fn read(&self) -> Result<Connection> {
-        let c = Connection::open_with_flags(
-            &self.path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        c.busy_timeout(Duration::from_secs(5))?;
-        Ok(c)
+    fn read(&self) -> Result<reader::Reader<'_>> {
+        let open = || -> rusqlite::Result<Connection> {
+            let c = Connection::open_with_flags(
+                &self.path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            c.busy_timeout(Duration::from_secs(5))?;
+            Ok(c)
+        };
+        Ok(self.idle.lend(open)?)
+    }
+
+    /// How often a read asked for a connection, and how many were opened, since the file was.
+    pub fn read_counts(&self) -> (u64, u64) {
+        self.idle.counts()
     }
 
     /// Write a new project and the request it answers in one transaction (`journaled` 0).
@@ -11084,6 +11098,8 @@ impl FlowDb {
 
 impl Drop for FlowDb {
     fn drop(&mut self) {
+        // before the writer's: the last to close writes -wal back, which a read-only one cannot
+        self.idle.close();
         drop(self.tx.take());
         if let Some(w) = self.writer.take() {
             let _ = w.join();
