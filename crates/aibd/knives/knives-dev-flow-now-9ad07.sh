@@ -273,7 +273,7 @@ ks '        (Some(want), Some(c)) => !tk::lists_all(&c.checks, want),' \
    '        (Some(_), Some(c)) => !tk::lists_all(&c.checks, &[]),' \
    a_done_whose_list_grew_is_handed_in_and_reviewed_again
 # DNWK80 a done with no list cannot be handed in again
-ks '            let same = before.is_some() && before == seen.head && listed;' \
+ks '            let same = before.is_some() && before == seen.head && listed && !run_since;' \
    '            let same = before.is_some() && before == seen.head && (listed || !writer.is_empty());' \
    a_done_with_no_list_is_handed_in_again_and_reviewed_again
 # DNWK81 (aeb5c r10 L3) what it would bring is said only after it is pressed

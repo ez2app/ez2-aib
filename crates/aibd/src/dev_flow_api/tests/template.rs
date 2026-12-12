@@ -207,9 +207,190 @@ fn a_task_stops_at_its_first_cell_for_the_tester() {
     let id = made(&ok(h.page(&add_it(NAME, "en", "t1"))));
     h.quiet_book(&h.project(), &id);
     h.tester(&t[0], C);
-    h.plan_passed(A, &t[0], "1");
+    at_code(&h, &t[0]);
     h.hand_in(A, &t[0], "d1");
     assert_eq!(h.at(&t[0]), "own_mac");
     ok(h.report(C, &t[0], "ok", "r1"));
     assert_eq!(h.at(&t[0]), "own_knives", "reason: not_one_after_the_other");
+}
+
+/// The rules the template asks a claim for.
+const LEAST: [&str; 3] = ["R16", "R18", "R21"];
+
+/// A ticket of `kind` on `item` with these lists of rules in it.
+fn with_rules(item: &str, kind: &str, rules: &[&str], not_yet: &[&str], key: &str) -> Value {
+    let body = form(item, kind, "seen");
+    let mut v: Value = serde_json::from_str(&body).expect("reason: form_not_json");
+    v["rules"] = json!(rules);
+    if !not_yet.is_empty() {
+        v["rules_not_yet"] = json!(not_yet);
+    }
+    file_form(item, kind, &v, key)
+}
+
+/// `A` claims `item` with the rules asked for and one more, and the plan is passed.
+fn at_code(h: &Here, item: &str) {
+    let named = ["R16", "R18", "R21", "R25"];
+    ok(h.seat(A, &with_rules(item, "claim", &named, &[], "c1")));
+    ok(h.seat(B, &with_rules(item, "review", &named, &[], "p1")));
+    assert_eq!(h.at(item), CODE_CELL, "reason: plan_not_passed");
+}
+
+/// A task of a project that follows the template without its own cells: what AIB checks by itself
+/// is left.
+fn checked_task(h: &Here) -> String {
+    let (_, t) = h.minor("Fruit", &[A]);
+    let id = made(&ok(h.page(&add_it(NAME, "en", "t1"))));
+    let v = h.db.rulebook_version(&id, None).expect("read");
+    let text = v.expect("reason: no_version").cells_json;
+    let mut cells: Vec<Value> = serde_json::from_str(&text).expect("reason: cells_not_json");
+    cells.retain(|c| c["kind"] != KIND_CUSTOM);
+    ok(h.page(&book_edit(&id, &cells, "e1")));
+    h.quiet_book(&h.project(), &id);
+    t[0].clone()
+}
+
+/// The rules a 400 `rules_short` names.
+fn missing(s: &Said) -> Value {
+    match s {
+        Ok((StatusCode::BAD_REQUEST, v)) if v["code"] == "rules_short" => v["missing"].clone(),
+        other => panic!("reason: not_rules_short {:?}", code(other)),
+    }
+}
+
+fn python(h: &Here, found: Option<&[(&str, &'static str)]>) {
+    let of = |(path, why): &(&str, &'static str)| crate::dev_flow_new_python::Refused {
+        path: (*path).to_owned(),
+        why: *why,
+    };
+    *h.repo.python.lock().expect("python") = found.map(|all| all.iter().map(of).collect());
+}
+
+// TPL7 (2.1.5 §2, R1) a done that brings Python is refused naming it, no ticket, the task still
+// with its writer; not read is 沒辦法核; none: taken, and the done says what AIB read it for
+#[test]
+fn a_done_that_brings_python_is_not_taken() {
+    let h = here();
+    let t = checked_task(&h);
+    at_code(&h, &t);
+    let before = h.tickets(&t);
+    python(&h, Some(&[("a.py", "python"), ("run", "python_line")]));
+    match h.seat(A, &file(&t, "done", DONE_TEXT, "d1")) {
+        Ok((StatusCode::CONFLICT, v)) => {
+            assert_eq!(v["code"], "rule_broken", "reason: python_taken");
+            let files = json!([{ "path": "a.py", "why": "python" },
+                { "path": "run", "why": "python_line" }]);
+            let rule = json!([{ "rule": "R1", "files": files, "more": 0 }]);
+            assert_eq!(v["rules"], rule, "reason: python_not_named");
+        }
+        other => panic!("reason: python_taken {:?}", code(&other)),
+    }
+    python(&h, None);
+    let s = h.seat(A, &file(&t, "done", DONE_TEXT, "d2"));
+    let not_read = (StatusCode::CONFLICT, "cannot_check".to_owned());
+    assert_eq!(code(&s), not_read, "reason: not_read_passed");
+    assert_eq!(h.tickets(&t), before, "reason: a_refused_done_kept");
+    assert_eq!(h.at(&t), CODE_CELL, "reason: moved_on");
+    python(&h, Some(&[]));
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d3")));
+    let f = h.fields(&t, &h.done(&t));
+    let read = json!({ "kind": "checked", "value": ["R1"] });
+    assert_eq!(f["rules_checked"], read, "reason: not_said");
+    let asked = h.repo.asked.lock().expect("asked").clone();
+    let heads = asked.iter().filter(|(what, _)| *what == "python");
+    assert_eq!(heads.count(), 3, "reason: not_read_again");
+}
+
+// TPL8 (R18, the other side) a rulebook that does not ask for it: AIB does not read it
+#[test]
+fn a_rulebook_without_the_check_takes_the_done_as_before() {
+    let h = here();
+    let t = h.another("Pears", &[A], &[B]);
+    python(&h, Some(&[("a.py", "python")]));
+    ok(h.seat(A, &file(&t, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d1")));
+    let asked = h.repo.asked.lock().expect("asked").clone();
+    assert!(
+        asked.iter().all(|(what, _)| *what != "python"),
+        "reason: read_when_not_asked"
+    );
+}
+
+// TPL9 (§3) a claim names at least the rules the cell asks for, by number and not by how many
+#[test]
+fn a_claim_without_the_rules_asked_for_is_refused() {
+    let h = here();
+    let t = checked_task(&h);
+    let three = ["R16", "R25", "R26"];
+    let s = h.seat(A, &with_rules(&t, "claim", &three, &[], "c1"));
+    assert_eq!(missing(&s), json!(["R18", "R21"]), "reason: short_claim");
+    assert_eq!(h.tickets(&t), 0);
+    ok(h.seat(A, &with_rules(&t, "claim", &LEAST, &[], "c2")));
+}
+
+// TPL10 (§3) a plan's review names every rule of the claim, in one list or the other; the same
+// in both is refused
+#[test]
+fn a_plans_review_names_every_rule_of_the_claim() {
+    let h = here();
+    let t = checked_task(&h);
+    ok(h.seat(A, &with_rules(&t, "claim", &LEAST, &[], "c1")));
+    let review = |rules: &[&str], later: &[&str], key: &str| {
+        h.seat(B, &with_rules(&t, "review", rules, later, key))
+    };
+    let s = review(&["R16", "R1", "R2"], &["R18"], "p1");
+    assert_eq!(missing(&s), json!(["R21"]), "reason: short_review");
+    let s = review(&["R16", "R18"], &["R18", "R21"], "p2");
+    let twice = (StatusCode::BAD_REQUEST, "ticket_rules".to_owned());
+    assert_eq!(code(&s), twice, "reason: in_both_lists");
+    ok(review(&["R16"], &["R18", "R21"], "p3"));
+    assert_eq!(h.at(&t), CODE_CELL);
+}
+
+// TPL11 (§3, afb95 r2 L3) the work's review: the claim's rules now, none left for later, and a
+// page's when the work touches one, committed before the claim too and said in the claim or not
+#[test]
+fn the_works_review_names_the_claims_rules_and_a_pages() {
+    let h = here();
+    let t = checked_task(&h);
+    at_code(&h, &t);
+    let page = vec!["apps/web/dist/dev-flow.js".to_owned()];
+    *h.repo.before.lock().expect("before") = page;
+    h.hand_in(A, &t, "d1");
+    let named = ["R16", "R18", "R21", "R25"];
+    let s = h.seat(B, &with_rules(&t, "review", &named[..3], &["R25"], "v1"));
+    let later = (StatusCode::BAD_REQUEST, "ticket_rules".to_owned());
+    assert_eq!(code(&s), later, "reason: left_for_later");
+    let s = h.seat(B, &with_rules(&t, "review", &named[..3], &[], "v2"));
+    let want = json!(["R25", "R19", "R22", "R23"]);
+    assert_eq!(missing(&s), want, "reason: short_review_taken");
+    let all = [&named[..], &["R19", "R22", "R23"]].concat();
+    ok(h.seat(B, &with_rules(&t, "review", &all, &[], "v3")));
+}
+
+// TPL12 what AIB checks at a cell is in the words the AI reads there, and only there; that the
+// person may turn it off is not
+#[test]
+fn the_ai_reads_what_is_checked_before_it_files() {
+    let h = here();
+    let id = made(&ok(h.page(&add_it(NAME, "en", "t1"))));
+    let words = |book: &str, cell: &str| {
+        let w = rule_words(&h.db, book, &h.project(), cell, &[]).expect("read");
+        w.text.expect("reason: no_cell")
+    };
+    let label = rb::words(rb::LABEL_CHECK).expect("reason: no_words")[0];
+    for (cell, says) in [
+        ("claim", "R16 R18 R21"),
+        ("review_plan", "rules_not_yet"),
+        ("hand_in", ".pyw"),
+        ("review_other", "R19、R22、R23"),
+    ] {
+        let w = words(&id, cell);
+        let told = w.contains(label) && w.contains(says);
+        assert!(told, "reason: not_told {cell} {w}");
+    }
+    for (book, cell) in [(id.as_str(), CODE_CELL), (GENERAL, "hand_in")] {
+        let w = words(book, cell);
+        assert!(!w.contains(label), "reason: told_of_no_check {cell}");
+    }
 }

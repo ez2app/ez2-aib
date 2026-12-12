@@ -27,8 +27,8 @@ wa '        t = t.replace(h, "~");' '        t = t.replace(h, h); // knife' \
 wa '        if run.chars().count() >= SECRET_RUN {' '        if run.chars().count() >= usize::MAX { // knife' \
    a_record_says_no_home_folder_and_no_key_shape
 # WB1 (afb95 2.1.5 r2 M1) a command asked to run in the background is taken as ended when it starts
-wa '                let started = o.command.is_some() && (o.background || goes_on);' \
-   '                let started = o.command.is_some() && (goes_on || (o.background && false)); // knife' \
+wa '                let started = o.command.is_some() && !failed && (o.background || goes_on);' \
+   '                let started = o.command.is_some() && !failed && (goes_on || (o.background && false)); // knife' \
    a_background_command_is_neither_green_nor_red_until_it_ends
 # WB2 the result's own words (running in background, moved there when its time was up) are not read
 wa '    text || line["tool_use_result"]["backgroundTaskId"].is_string()' \
@@ -45,6 +45,10 @@ wa '    if !said.ends_with("exit code") {' \
 # WB5 a background command's end is taken as an act of the seat's
 wa '    payload["background"] != ENDED' '    payload["background"] != ENDED || true // knife' \
    a_background_commands_end_is_no_act_of_the_seats
+# WB6 (afb95 N1) one refused before it ran is taken as going on
+wa '                let started = o.command.is_some() && !failed && (o.background || goes_on);' \
+   '                let started = o.command.is_some() && (o.background || goes_on); // knife' \
+   a_background_command_is_neither_green_nor_red_until_it_ends
 # WG1 / WG2 a work seat's folder is a repository with one commit by the seat, made once
 # (0eed7 VERIFY-mom-preview-entry r1)
 wg() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \

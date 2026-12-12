@@ -110,6 +110,8 @@ fn channel() -> &'static OnceLock<tokio::sync::mpsc::UnboundedSender<(String, Va
 
 /// A work seat's session starts in `cwd`: its output is watched from now on.
 pub fn watch(seat: &str, cwd: &Path) {
+    // what its last session left open ended with it, or is not heard any more (afb95 N2)
+    open_calls().retain(|_, o| o.seat != seat);
     seats().insert(seat.to_owned(), cwd.to_path_buf());
 }
 
@@ -139,7 +141,7 @@ pub fn start(st: crate::api::AppState) {
 }
 
 /// What a background command's record is of: its start, or its end.
-const STARTED: &str = "started";
+pub(crate) const STARTED: &str = "started";
 const ENDED: &str = "ended";
 
 /// Is this record something the seat did? A background command's end is not.
@@ -217,7 +219,12 @@ pub fn seen(line: &[u8]) -> Vec<Seen> {
         let id = v["tool_use_id"].as_str().map(str::to_owned);
         return match (id, ended(&v)) {
             (Some(id), Some(failed)) => vec![Seen::Ended { id, failed }],
-            _ => Vec::new(),
+            _ => {
+                // the names only: which of them are there tells whether they are read right
+                let names = v.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>());
+                tracing::info!(?names, "a background command's end without an exit code");
+                Vec::new()
+            }
         };
     }
     let Some(blocks) = v["message"]["content"].as_array() else {
@@ -339,7 +346,8 @@ fn records(seat: &str, line: &[u8], cwd: &Path) -> Vec<(String, Value)> {
                 let Some(o) = open_calls().remove(&id) else {
                     continue;
                 };
-                let started = o.command.is_some() && (o.background || goes_on);
+                // one refused (a hook, the person) never ran: it did not start (afb95 N1)
+                let started = o.command.is_some() && !failed && (o.background || goes_on);
                 out.extend(told(&o, failed, started.then_some(STARTED)));
                 if started {
                     open_calls().insert(id, o); // its end may still come
@@ -496,6 +504,13 @@ mod tests {
         field["tool_use_result"] = json!({"backgroundTaskId":"b1"});
         let s = said("s_4", &[bash("bg4", test), field]);
         assert_eq!(s, [none()], "reason: started_taken_as_green field");
+        // refused before it ran: nothing goes on, and it is said as any other that failed
+        let asked = json!({"command":"cargo test","run_in_background":true});
+        let mut refused = result("bg5", json!("not allowed"));
+        refused["message"]["content"][0]["is_error"] = json!(true);
+        let s = said("s_5", &[bash("bg5", asked), refused]);
+        let failed = [(json!(true), Value::Null)];
+        assert_eq!(s, failed, "reason: refused_is_running");
         // the ends: red, green, and one that says no code
         let red = "Background command \"all (exit code 0)\" failed with exit code 101";
         let s = said("s_1", &[end("bg1", "failed", red)]);

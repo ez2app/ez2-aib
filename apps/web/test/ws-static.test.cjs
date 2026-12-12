@@ -481,6 +481,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       showBtn.on();
       const box = JSON.stringify(rows.kids);
       ok(box.includes(L['zh-TW'].kd_checked) && box.includes(L['zh-TW'].kd_said) && box.includes(L['zh-TW'].f_no_runs) && box.includes('docs/x.md') && box.includes('aaaaaaaa') && !box.includes(H) && box.includes('"cls":"dftf bad"') && box.includes('"textContent":"<b>did</b>"'), 'reason: devflow_ticket_fields_not_marked');
+      { const keep = px.more; px.more = more(false); px.more.checks.dft_1.fields.test_runs.value = [{ command: 'cargo test a', result: 'green' }, { command: 'cargo test b', result: 'running' }, { command: 'c | d', result: 'unclear' }]; await px.loadProg();
+        const t = JSON.stringify(rows.kids), Y = L['zh-TW'];
+        ok(t.includes('cargo test a, cargo test b' + Y.r_running + ', c | d' + Y.r_unclear) && t.includes(Y.f_runs_alone), 'reason: devflow_running_test_said_otherwise'); px.more = keep; }
       px.more = more(true); px.sent = []; await px.loadProg();
       const mb = btns().find((x) => x.textContent === L['zh-TW'].m_merge);
       ok(mb, 'reason: devflow_merge_button_not_lit');
@@ -1034,6 +1037,16 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ry.RB.adding = -1; ry.RB.open = 'own_1'; await ry.loadRb();
       const TD = D('dfRbTodo');
       ok(texts(CE).includes('<b>查 SSL</b>') && texts(TD).includes('look at 443') && texts(TD).includes(W.gr_own_todo) && !texts(CE).includes('cc_1') && !all(CE).some((x) => x.value === 'cc_1'), 'reason: devflow_own_cell_shown_by_its_id ' + texts(CE));
+      // 2.1.5 AIB 自己查什麼:固定格也有設定;勾的送清單、都不勾就沒有這一項;條號打在一起拆成清單
+      { const gp = '/api/v1/dev-flow/rulebooks/builtin%3Ageneral/graph', open = ry.RB.open;
+        ry.GET[gp] = { cells: [], layout: {}, palette: [], fixed: [{ kind: 'hand_in', settings: [{ key: 'rules_checked', type: { words: ['R1'] } }] }, { kind: 'claim', settings: [{ key: 'rules_least', type: { rules: true } }] }] };
+        ry.RB.open = 'hand_in'; await ry.loadRb(); const tick1 = () => all(TD).find((x) => x.type === 'checkbox'), setOf = () => JSON.stringify(ry.RB.edit.settings);
+        ok(tick1() && !tick1().checked && texts(TD).includes(W.gr_w_R1) && texts(TD).includes(W.gr_s_rules_checked), 'reason: rules_checks_not_offered ' + texts(TD));
+        const box = tick1(), change = () => (box.on.change || box.on)(); box.checked = true; change(); ok(setOf() === '{"rules_checked":["R1"]}', 'reason: rules_check_not_kept ' + setOf());
+        box.checked = false; change(); ok(setOf() === '{}', 'reason: rules_empty_list_kept ' + setOf());
+        ry.RB.open = 'claim'; await ry.loadRb(); const least = all(TD).find((x) => x.placeholder === 'R16 R18 R21'); ok(!!least, 'reason: rules_least_not_offered');
+        least.value = 'r16, R18  R18'; (least.on.input || least.on)(); ok(setOf() === '{"rules_least":["R16","R18"]}', 'reason: rules_numbers_not_a_list ' + setOf());
+        delete ry.GET[gp]; ry.RB.edit = null; ry.RB.open = open; await ry.loadRb(); }
       // 2.1.4:點一格換 3、4;同一版重讀,打到一半的字留著、不重畫;審查不佔站號;收著不讀 AI 會讀到的字
       const heads = () => all(CE).filter((x) => /dfcellhead/.test(x.cls)), card = (k) => heads().find((x) => x.attrs['data-k'] === 'cell:' + k);
       ok(heads().map((x) => x.kids[0].textContent).join() === ['1', '2', '3', '4', '5', W.rb_review, '6'].join(), 'reason: rules_review_takes_a_number ' + heads().map((x) => x.kids[0].textContent).join());

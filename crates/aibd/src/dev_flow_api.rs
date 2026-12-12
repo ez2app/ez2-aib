@@ -13360,6 +13360,7 @@ mod tests {
     mod waiting;
 
     // FLOW 2.4.6 (做法 r9, r11): the tasks another seat tests
+    mod runs;
     mod template;
     mod testers;
     mod who_tests;

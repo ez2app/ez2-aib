@@ -4396,7 +4396,7 @@ pub fn cells_json(cells: &[Cell]) -> String {
     Value::Array(all).to_string()
 }
 
-/// A cell's settings as kept: `{key: text | whole number | true/false}`.
+/// A cell's settings as kept: `{key: text | whole number | true/false | [text, …]}`.
 pub fn settings_value(settings: &[(String, Setting)]) -> Value {
     let mut m = serde_json::Map::new();
     for (k, v) in settings {
@@ -4404,13 +4404,15 @@ pub fn settings_value(settings: &[(String, Setting)]) -> Value {
             Setting::Text(t) => json!(t),
             Setting::Int(n) => json!(n),
             Setting::Flag(b) => json!(b),
+            Setting::Words(w) => json!(w),
         };
         m.insert(k.clone(), v);
     }
     Value::Object(m)
 }
 
-/// Settings read back; none when a value is not text, a whole number or true/false (R25).
+/// Settings read back; none when a value is not text, a whole number, true/false or a list of
+/// texts (R25).
 pub fn settings_of(v: &Value) -> Option<Vec<(String, Setting)>> {
     v.as_object()?
         .iter()
@@ -4419,6 +4421,10 @@ pub fn settings_of(v: &Value) -> Option<Vec<(String, Setting)>> {
                 Value::String(t) => Setting::Text(t.clone()),
                 Value::Bool(b) => Setting::Flag(*b),
                 Value::Number(n) => Setting::Int(n.as_i64()?),
+                Value::Array(all) => {
+                    let text = |w: &Value| w.as_str().map(str::to_owned);
+                    Setting::Words(all.iter().map(text).collect::<Option<_>>()?)
+                }
                 _ => return None,
             };
             Some((k.clone(), s))

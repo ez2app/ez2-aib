@@ -72,6 +72,7 @@ use crate::dev_flow_desk::Desk;
 use crate::dev_flow_folder::{first_claim, Not};
 use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
+use crate::dev_flow_new_python::Refused;
 use crate::dev_flow_receipt::{self as receipt, Wanted};
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
 use crate::dev_flow_rulebook as rb;
@@ -80,7 +81,9 @@ use crate::dev_flow_time::{Keeper, Planned, SpanAt};
 use crate::seat_worktree::FlowHead;
 use aib_core::flowrec::event::ASK;
 use aib_core::flowrec::SpanKind;
-use aib_core::graph::Fail;
+use aib_core::graph::{
+    words_of, Fail, ALL_OF_CLAIM, ALL_OF_WEB, CHECK_R1, RULES_ALL, RULES_CHECKED, RULES_LEAST,
+};
 use aib_store::flow::custom::{
     cell_words, custom_id_of, guarded_at, CellReport, CellReportRow, KIND_ASK, KIND_CUSTOM,
     REPORT_OK,
@@ -473,6 +476,23 @@ fn cannot_stop(f: &tk::Fields) -> Result<(), Stop> {
     ))
 }
 
+/// The most files a refusal names one by one.
+const REFUSED_NAMED: usize = 50;
+
+/// Every rule of `need` is in one of the lists `said`; else 400 `rules_short` naming the others.
+fn rules_in(need: &[&str], said: &[&[String]]) -> Result<(), Stop> {
+    let missing = tk::rules_missing(need, said);
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(answer(
+        StatusCode::BAD_REQUEST,
+        "rules_short",
+        "the ticket's rules lack some this cell asks for: check the work against them too",
+        json!({ "missing": missing }),
+    ))
+}
+
 /// A span's `who` for a seat (as the act's own key and the wait for space say it).
 fn who_of(seat: &str) -> String {
     format!("seat:{seat}")
@@ -625,6 +645,13 @@ impl Where {
     /// The task's own steps, oldest first ([`rb::walks_of`]).
     fn mine(&self, snap: &Snapshot, item: &str) -> Vec<rb::Walk> {
         rb::walks_of(snap, &[item], &[self.old.as_slice(), self.cells.as_slice()])
+    }
+
+    /// The words the setting `key` of the latest cell of `kind` holds (2.1.5).
+    fn words<'a>(&'a self, kind: &str, key: &str) -> impl Iterator<Item = &'a str> {
+        let cell = self.cells.iter().find(|c| c.kind == kind);
+        let words = cell.map(|c| words_of(&c.settings, key)).unwrap_or_default();
+        words.iter().map(String::as_str)
     }
 }
 
@@ -1608,7 +1635,7 @@ impl Steps {
         let form = tk::read_form(f.kind, f.body, &f.item.id, &tests)
             .map_err(|r| Stop::Answer(StatusCode::BAD_REQUEST, r.json()))?;
         let mut p = match form {
-            Form::Claim(_) => self.prepare_claim(f, &snap, &w),
+            Form::Claim(c) => self.prepare_claim(f, &snap, &w, &c),
             Form::Done(_) => self.prepare_done(f, &snap, &w),
             Form::Review(r) => self.prepare_review(f, &snap, &w, &r),
         }?;
@@ -1672,7 +1699,13 @@ impl Steps {
     /// 領取單: the task in no cell yet, back in `code`, or back in 寫做法 (審做法 failed); the
     /// seat has no other task in `code` (上一個走完); its head kept under the claim's ref. From
     /// no cell or 寫做法 it moves to the next cell (2.2: 審做法 when it is due, else `code`).
-    fn prepare_claim(&self, f: &Filing<'_>, sn: &Snapshot, w: &Where) -> Result<Prepared, Stop> {
+    fn prepare_claim(
+        &self,
+        f: &Filing<'_>,
+        sn: &Snapshot,
+        w: &Where,
+        form: &tk::ClaimForm,
+    ) -> Result<Prepared, Stop> {
         let writer = self.writer_of(f)?;
         let replan = w.kind.as_deref() == Some(PLAN);
         if !(w.key.is_none() || w.kind.as_deref() == Some(CODE) || replan) {
@@ -1702,6 +1735,8 @@ impl Steps {
             ));
         }
         let open = open.all();
+        let least: Vec<&str> = w.words(CLAIM, RULES_LEAST).collect();
+        rules_in(&least, &[&form.rules])?;
         let kept = self.in_folder(f.item, &writer)?;
         self.letters_first(&writer)?;
         let head = self.inspect.keep_head(&writer, f.id, FlowHead::Claim);
@@ -1827,10 +1862,17 @@ impl Steps {
             let listed = last
                 .as_ref()
                 .is_some_and(|c| tk::lists_all(&c.checks, &shown));
+            // refused for its test record (7.1.2 6.2), and there is one now: the work is the same,
+            // the done is not
+            let short = |runs: &[tk::TestRun]| tk::runs_short(runs).is_some();
+            let was_short = last
+                .as_ref()
+                .is_some_and(|c| short(&tk::runs_of(&c.checks)));
+            let run_since = was_short && !short(&seen.runs);
             let before = last.and_then(|c| c.head);
             // aeb5c on 5b0e160f4 L2: said not ok, and nothing of the work was why (the machine it
             // was tried on, say): handed in again as it is, it is tested again
-            let same = before.is_some() && before == seen.head && listed;
+            let same = before.is_some() && before == seen.head && listed && !run_since;
             if same && !rd(self.tested_again(&f.item.id))? {
                 // put back as it was handed in: the reviewers are called to it again
                 if let (Some(d), Some(h)) = (rd(self.db.latest_done(&f.item.id))?, &before) {
@@ -1845,6 +1887,9 @@ impl Steps {
                     json!({ "head": before }),
                 ));
             }
+        }
+        if w.words(HAND_IN, RULES_CHECKED).any(|r| r == CHECK_R1) {
+            self.no_new_python(&writer, &mut seen)?;
         }
         let check = NewCheck {
             head: seen.head.clone(),
@@ -1874,6 +1919,39 @@ impl Steps {
         let mut p = self.ready(f, check, Some(mv), w.last.clone(), Some(gate))?;
         p.extra.folder = Some(kept);
         Ok(p)
+    }
+
+    /// 2.1.5 §2: what the done would bring holds no Python file added or changed, read by AIB at
+    /// the head it keeps of it, again at every hand-in; else 409 `rule_broken` naming them, and
+    /// the task stays with its writer. What cannot be read is 沒辦法核, not passed (R25).
+    fn no_new_python(&self, writer: &str, seen: &mut tk::DoneSeen) -> Result<(), Stop> {
+        let got = match &seen.head {
+            Some(h) => self.inspect.new_python(writer, h),
+            None => Err(crate::seat_worktree::CannotCheck::HeadUnreadable),
+        };
+        let found = match got {
+            Ok(found) => found,
+            Err(e) => {
+                seen.fields.put(RULES_CHECKED, tk::cannot(&e));
+                return cannot_stop(&seen.fields);
+            }
+        };
+        if found.is_empty() {
+            let checked = tk::checked(json!([CHECK_R1]));
+            seen.fields.put(RULES_CHECKED, checked);
+            return Ok(());
+        }
+        let one = |r: &Refused| json!({ "path": r.path, "why": r.why });
+        let files: Vec<Value> = found.iter().take(REFUSED_NAMED).map(one).collect();
+        Err(answer(
+            StatusCode::CONFLICT,
+            "rule_broken",
+            "the work brings Python files (R1: Rust only): write them in Rust or take them out, \
+             commit, and hand the done in again",
+            json!({
+                "rules": [{ "rule": CHECK_R1, "files": files, "more": found.len() - files.len() }],
+            }),
+        ))
     }
 
     /// Whether the latest done of `item` is to be handed in again though the work is the same: a
@@ -2117,6 +2195,11 @@ impl Steps {
         let done_after = tickets[at + 1..]
             .iter()
             .any(|t| t.kind == TicketKind::Done.as_str());
+        if w.words(REVIEW_PLAN, RULES_ALL).any(|o| o == ALL_OF_CLAIM) {
+            let named = tk::rules_of_claim(&claim.body);
+            let need: Vec<&str> = named.iter().map(String::as_str).collect();
+            rules_in(&need, &[&r.rules, &r.rules_not_yet])?;
+        }
         let writer = rd(self.db.writer(&f.item.id))?.unwrap_or_default();
         if writer.is_empty() {
             return Err(answer(
@@ -2173,6 +2256,18 @@ impl Steps {
         named_latest(f, &done.id)?;
         let kind = w.kind.clone().unwrap_or_default();
         let done_check = rd(self.db.check(&done.id))?;
+        if !r.rules_not_yet.is_empty() {
+            return Err(answer(
+                StatusCode::BAD_REQUEST,
+                "ticket_rules",
+                "the work is there: a rule is checked now; rules_not_yet is for a plan's review",
+                json!({ "field": "rules_not_yet" }),
+            ));
+        }
+        if kind == REVIEW {
+            let checks = done_check.as_ref().map_or("", |c| c.checks.as_str());
+            self.review_rules(f, w, checks, &r.rules)?;
+        }
         let writer = writer_of_done(&done, done_check.as_ref().map(|c| c.checks.as_str()));
         // a done the person filed for its writer: that seat does not review it either
         let others_done = kind != REVIEW_SELF;
@@ -2211,11 +2306,13 @@ impl Steps {
                 "the done ticket has no green test run AIB can tell, or one whose last run is \
                  red (沒有測試紀錄): it cannot pass. The writer runs the test command alone (no \
                  pipe, no ; && || &, no ! in front, not inside $( ), <( ), >( ) or backquotes, \
-                 one line) in the foreground, waits until it ends, and hands the done in again",
+                 one line) in the foreground, waits until it ends, and hands the done in again: \
+                 the work need not change",
                 json!({
                     "done": done.id,
                     "red": short.red,
                     "unclear": short.unclear,
+                    "running": short.running,
                     "hint": "run_alone",
                 }),
             ));
@@ -2265,6 +2362,34 @@ impl Steps {
             .map(Some)?;
         let mv = Move::to_next(&from, &kind, next, &writer);
         self.ready(f, check, Some(mv), w.last.clone(), gate)
+    }
+
+    /// 2.1.5 §3: a review of the work names every rule the cell asks for: the latest claim's, and
+    /// a page's when the done (`checks`, what AIB read of it) touches one.
+    fn review_rules(
+        &self,
+        f: &Filing<'_>,
+        w: &Where,
+        checks: &str,
+        said: &[String],
+    ) -> Result<(), Stop> {
+        let mut need: Vec<String> = Vec::new();
+        for of in w.words(REVIEW, RULES_ALL) {
+            match of {
+                ALL_OF_CLAIM => {
+                    let tickets = rd(self.db.tickets_of(&f.item.id))?;
+                    let is_claim = |t: &&TicketRow| t.kind == TicketKind::Claim.as_str();
+                    let claim = tickets.iter().rev().find(is_claim);
+                    need.extend(claim.iter().flat_map(|t| tk::rules_of_claim(&t.body)));
+                }
+                ALL_OF_WEB if tk::touches_pages(checks) => {
+                    need.extend(tk::PAGE_RULES.map(str::to_owned));
+                }
+                _ => {}
+            }
+        }
+        let need: Vec<&str> = need.iter().map(String::as_str).collect();
+        rules_in(&need, &[said])
     }
 
     // ---- 2.4.4: the person's own cell, worked and reported by the task's writer (2.4.6: or its
@@ -3887,6 +4012,8 @@ pub(crate) mod stand {
         pub(crate) merged: Mutex<bool>,
         /// The author's folder and the hooks folder, where a test has real ones.
         pub(crate) folder: Mutex<Option<(PathBuf, PathBuf)>>,
+        /// The files R1 refuses of what the copy brings; none: not read.
+        pub(crate) python: Mutex<Option<Vec<Refused>>>,
         /// Why a seat's copy is not of the project's folder (none here: it is).
         pub(crate) off: Mutex<Option<(String, Not)>>,
     }
@@ -3907,6 +4034,7 @@ pub(crate) mod stand {
                 own: Mutex::new(HashMap::new()),
                 merged: Mutex::new(false),
                 folder: Mutex::new(None),
+                python: Mutex::new(Some(Vec::new())),
                 off: Mutex::new(None),
             }
         }
@@ -3997,6 +4125,13 @@ pub(crate) mod stand {
         ) -> Result<crate::dev_flow_brings::Brings, CannotCheck> {
             let of = self.brings.lock().expect("brings").clone();
             of.ok_or(CannotCheck::NoBase)
+        }
+
+        fn new_python(&self, _: &str, done: &str) -> Result<Vec<Refused>, CannotCheck> {
+            let mut asked = self.asked.lock().expect("asked");
+            asked.push(("python", done.to_owned()));
+            let python = self.python.lock().expect("python").clone();
+            python.ok_or(CannotCheck::TooBig)
         }
 
         fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {

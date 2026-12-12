@@ -48,6 +48,19 @@ pub enum SettingType {
     Int(i64, i64),
     /// Yes or no.
     Flag,
+    /// One or more of these words, none twice.
+    Words(&'static [&'static str]),
+    /// One or more rule numbers ([`rule_number`]), none twice.
+    Rules,
+}
+
+/// The most words a setting holds.
+pub const SETTING_WORDS_MAX: usize = 20;
+
+/// `R` and 1-3 digits: a rule of DEV-RULES, as a ticket names it.
+pub fn rule_number(s: &str) -> bool {
+    let digits = s.strip_prefix('R').unwrap_or("");
+    (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// One setting a kind of cell takes.
@@ -63,6 +76,8 @@ pub enum Setting {
     Text(String),
     Int(i64),
     Flag(bool),
+    /// Read back of a list only: an aibd from before 2.1.5 does not read the cell, and refuses.
+    Words(Vec<String>),
 }
 
 /// One kind of cell (2.3.2).
@@ -124,6 +139,36 @@ const ASK: &[SettingSpec] = &[
 const CUSTOM: &[SettingSpec] = &[SettingSpec {
     key: CUSTOM_CELL,
     ty: SettingType::Text(CELL_REF_MAX),
+}];
+/// What AIB checks by itself when a ticket is filed in the cell (2.1.5 §2, §3). 交完成單: the
+/// rules it reads the work for.
+pub const RULES_CHECKED: &str = "rules_checked";
+/// 領任務: the rules a claim names at least.
+pub const RULES_LEAST: &str = "rules_least";
+/// 審做法, 審成果: whose rules a review names every one of.
+pub const RULES_ALL: &str = "rules_all";
+/// [`RULES_CHECKED`]: no Python file added or changed.
+pub const CHECK_R1: &str = "R1";
+/// [`RULES_ALL`]: every rule the claim names.
+pub const ALL_OF_CLAIM: &str = "claim";
+/// [`RULES_ALL`]: the rules of a page, when the work touches one, the claim naming them or not.
+pub const ALL_OF_WEB: &str = "web";
+const CHECKED: &[SettingSpec] = &[SettingSpec {
+    key: RULES_CHECKED,
+    ty: SettingType::Words(&[CHECK_R1]),
+}];
+const LEAST: &[SettingSpec] = &[SettingSpec {
+    key: RULES_LEAST,
+    ty: SettingType::Rules,
+}];
+/// There is no work yet when a plan is reviewed, so nothing is said of a page there.
+const ALL_PLAN: &[SettingSpec] = &[SettingSpec {
+    key: RULES_ALL,
+    ty: SettingType::Words(&[ALL_OF_CLAIM]),
+}];
+const ALL_WORK: &[SettingSpec] = &[SettingSpec {
+    key: RULES_ALL,
+    ty: SettingType::Words(&[ALL_OF_CLAIM, ALL_OF_WEB]),
 }];
 const REPORT: &[SettingSpec] = &[
     SettingSpec {
@@ -190,14 +235,26 @@ const fn review(kind: &'static str, name_key: &'static str) -> KindSpec {
 /// Every kind of cell. The four reviews are the 審查 tile's (2.1, 2.2); the schedule's start
 /// cell (its clock) is AI Schedule's and not here yet.
 pub const CATALOG: &[KindSpec] = &[
-    fixed("claim", "ui.devflow.cell.claim"),
+    KindSpec {
+        settings: LEAST,
+        ..fixed("claim", "ui.devflow.cell.claim")
+    },
     fixed("plan", "ui.devflow.cell.plan"),
     fixed("code", "ui.devflow.cell.code"),
-    fixed("hand_in", "ui.devflow.cell.hand_in"),
+    KindSpec {
+        settings: CHECKED,
+        ..fixed("hand_in", "ui.devflow.cell.hand_in")
+    },
     fixed("lookback", "ui.devflow.cell.lookback"),
-    review("review_plan", "ui.devflow.cell.review_plan"),
+    KindSpec {
+        settings: ALL_PLAN,
+        ..review("review_plan", "ui.devflow.cell.review_plan")
+    },
     review("review_self", "ui.devflow.cell.review_self"),
-    review("review_other", "ui.devflow.cell.review_other"),
+    KindSpec {
+        settings: ALL_WORK,
+        ..review("review_other", "ui.devflow.cell.review_other")
+    },
     review("review_person", "ui.devflow.cell.review_person"),
     KindSpec {
         kind: "ai_step",
@@ -501,6 +558,20 @@ fn text_ok(s: &str, max: usize) -> bool {
     (1..=max).contains(&n) && !s.trim().is_empty() && !s.chars().any(char::is_control)
 }
 
+fn words_ok(words: &[String], ok: impl Fn(&str) -> bool) -> bool {
+    let once = |(i, w): (usize, &String)| !words[..i].contains(w) && ok(w);
+    (1..=SETTING_WORDS_MAX).contains(&words.len()) && words.iter().enumerate().all(once)
+}
+
+/// The words a cell's setting `key` holds; none of them when it has no such setting.
+pub fn words_of<'a>(settings: &'a [(String, Setting)], key: &str) -> &'a [String] {
+    let of = |(k, v): &'a (String, Setting)| match v {
+        Setting::Words(w) if k == key => Some(w.as_slice()),
+        _ => None,
+    };
+    settings.iter().find_map(of).unwrap_or_default()
+}
+
 /// A kind's settings: each key its kind's, once, of its type and within its limits.
 pub fn settings_ok(kind: &str, settings: &[(String, Setting)]) -> Result<(), Wrong> {
     let s = spec(kind).ok_or(KIND_UNKNOWN)?;
@@ -515,6 +586,10 @@ pub fn settings_ok(kind: &str, settings: &[(String, Setting)]) -> Result<(), Wro
             (SettingType::Text(max), Setting::Text(t)) => text_ok(t, max),
             (SettingType::Int(lo, hi), Setting::Int(n)) => (lo..=hi).contains(n),
             (SettingType::Flag, Setting::Flag(_)) => true,
+            (SettingType::Words(may), Setting::Words(w)) => {
+                words_ok(w, |x| may.iter().any(|m| *m == x))
+            }
+            (SettingType::Rules, Setting::Words(w)) => words_ok(w, rule_number),
             _ => false,
         };
         if !fits {
@@ -1493,6 +1568,32 @@ mod tests {
         }
         let ok = vec![("question".to_string(), Setting::Text("go on?".to_string()))];
         assert_eq!(settings_ok("ask", &ok), Ok(()));
+        let words = |key: &str, words: &[&str]| {
+            let all = words.iter().map(|w| w.to_string()).collect();
+            vec![(key.to_string(), Setting::Words(all))]
+        };
+        for (kind, set) in [
+            ("hand_in", words(RULES_CHECKED, &["R1"])),
+            ("claim", words(RULES_LEAST, &["R16", "R21"])),
+            ("review_plan", words(RULES_ALL, &["claim"])),
+            ("review_other", words(RULES_ALL, &["claim", "web"])),
+        ] {
+            let got = settings_ok(kind, &set);
+            assert_eq!(got, Ok(()), "reason: list_refused {kind}");
+            let kept = Setting::Words(words_of(&set, &set[0].0).to_vec());
+            assert_eq!(kept, set[0].1, "reason: words_not_read {kind}");
+            assert!(words_of(&set, "other").is_empty());
+        }
+        for (kind, set) in [
+            ("hand_in", words(RULES_CHECKED, &["R2"])),
+            ("hand_in", words(RULES_CHECKED, &[])),
+            ("hand_in", words(RULES_CHECKED, &["R1", "R1"])),
+            ("claim", words(RULES_LEAST, &["16"])),
+            ("review_plan", words(RULES_ALL, &["web"])),
+        ] {
+            let got = settings_ok(kind, &set);
+            assert_eq!(got, Err(SETTING_BAD), "reason: bad_list_taken {kind}");
+        }
         let long = vec![("question".to_string(), Setting::Text("x".repeat(201)))];
         assert_eq!(settings_ok("ask", &long), Err(SETTING_BAD));
         let typed = vec![("question".to_string(), Setting::Int(3))];

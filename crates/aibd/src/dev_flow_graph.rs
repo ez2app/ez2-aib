@@ -216,11 +216,12 @@ fn cells_json(cells: &[Cell]) -> Vec<Value> {
         .collect()
 }
 
-/// The kinds a rulebook takes (the page's left list), with their settings' keys and limits.
-fn palette_json() -> Value {
+/// The kinds a rulebook takes, with their settings' keys and limits: the page's left list, or
+/// (`fixed`) the fixed cells that have settings.
+fn palette_json(fixed: bool) -> Value {
     let all: Vec<Value> = kinds_for(GraphKind::Rulebook)
         .into_iter()
-        .filter(|k| !k.fixed)
+        .filter(|k| k.fixed == fixed && !(fixed && k.settings.is_empty()))
         .map(|k| {
             let settings: Vec<Value> = k
                 .settings
@@ -244,6 +245,8 @@ fn setting_type(t: aib_core::graph::SettingType) -> Value {
         aib_core::graph::SettingType::Text(max) => json!({ "text": max }),
         aib_core::graph::SettingType::Int(lo, hi) => json!({ "int": [lo, hi] }),
         aib_core::graph::SettingType::Flag => json!({ "flag": true }),
+        aib_core::graph::SettingType::Words(all) => json!({ "words": all }),
+        aib_core::graph::SettingType::Rules => json!({ "rules": true }),
     }
 }
 
@@ -338,7 +341,8 @@ fn graph_answer(on: bool, opened: Opened, id: &str, q: &HashMap<String, String>)
             "narrow": narrow,
             "cells": cells_json(&cells),
             "layout": layout_json(&l),
-            "palette": palette_json(),
+            "palette": palette_json(false),
+            "fixed": palette_json(true),
             "words": words_json(&l),
         }),
     ))

@@ -1725,6 +1725,72 @@
       "scope_note": "FLOW 2.2 流程規章 指定與即時套用:內建「快速通道」「嚴格」的名字與格、任務另加規章的框(dev_flow_rulebook::WORDS 同字，測試核)。zh-TW 由 9ad07 依規格擬;en / ja / ko 由 9ad07 擬(Andy 12-11「其他語系由AI定」),Andy 看過才定"
     },
     {
+      "key": "ui.devflow.rule.label.check",
+      "zh-TW": "這一格 AIB 會自己查，不合就不收",
+      "en": "AIB checks this here by itself, and refuses what does not fit",
+      "ja": "このマスでは AIB が自分で調べ、合わなければ受け取りません",
+      "ko": "이 칸에서는 AIB가 직접 확인하고 맞지 않으면 받지 않는다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 AIB 自己查的那幾條,AI 在那一格讀到的字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.rule.check.R1",
+      "zh-TW": "新增或改過的 Python 檔（.py、.pyw、.pyi，或第一行叫 Python 跑的）不收：改用 Rust 寫，或拿掉，commit 之後再交",
+      "en": "No Python file added or changed (.py, .pyw, .pyi, or a first line that runs Python): write it in Rust or take it out, commit, then hand in",
+      "ja": "追加・変更した Python ファイル（.py、.pyw、.pyi、または 1 行目で Python を呼ぶもの）は受け取りません：Rust で書くか取り除き、commit してから提出します",
+      "ko": "추가하거나 바꾼 Python 파일(.py, .pyw, .pyi 또는 첫 줄이 Python을 부르는 것)은 받지 않는다: Rust로 쓰거나 빼고, commit한 뒤 제출한다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 AIB 自己查的那幾條,AI 在那一格讀到的字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.rule.check.least",
+      "zh-TW": "領取單的 rules 至少有：{rules}",
+      "en": "The claim's rules have at least: {rules}",
+      "ja": "受け取り票の rules に少なくとも次を入れます：{rules}",
+      "ko": "수령표의 rules에는 적어도 다음이 있어야 한다: {rules}",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 AIB 自己查的那幾條,AI 在那一格讀到的字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.rule.check.claim",
+      "zh-TW": "重審單的 rules 要有領取單寫的每一條",
+      "en": "The review's rules have every rule the claim names",
+      "ja": "レビュー票の rules に、受け取り票に書かれたすべての番号を入れます",
+      "ko": "검토표의 rules에는 수령표에 적힌 번호가 모두 있어야 한다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 AIB 自己查的那幾條,AI 在那一格讀到的字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.rule.check.not_yet",
+      "zh-TW": "程式還沒寫、現在核不了的，改寫在 rules_not_yet",
+      "en": "What cannot be checked before there is code goes in rules_not_yet instead",
+      "ja": "コードがまだなく今は確認できないものは、代わりに rules_not_yet に書きます",
+      "ko": "아직 코드가 없어 지금 확인할 수 없는 것은 대신 rules_not_yet에 적는다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 AIB 自己查的那幾條,AI 在那一格讀到的字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.rule.check.web",
+      "zh-TW": "這次改到 apps/web/ 的檔，rules 再加 R19、R22、R23",
+      "en": "If the work touches apps/web/, the rules also have R19, R22, R23",
+      "ja": "今回 apps/web/ のファイルを変えた場合は、rules に R19、R22、R23 も加えます",
+      "ko": "이번에 apps/web/ 파일을 바꿨다면 rules에 R19, R22, R23도 넣는다",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 AIB 自己查的那幾條,AI 在那一格讀到的字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.lookback",
       "zh-TW": "回頭看",
       "en": "Look back",
@@ -3824,6 +3890,17 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "FLOW 2.1.5 規章清單的範本「AIB 開發」。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.page.r_running",
+      "zh-TW": "（還沒跑完）",
+      "en": "(has not ended yet)",
+      "ja": "（まだ終わっていません）",
+      "ko": "(아직 끝나지 않음)",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 交出來的測試紀錄:放到背景、還沒有結果的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
       "key": "ui.devflow.queue.q_held_long",
@@ -9599,6 +9676,72 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "FLOW 2.4.4 自己的格子放進流程規章:流程規章的格子清單與原因。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.s_rules_checked",
+      "zh-TW": "交單時 AIB 自己查，有就不收",
+      "en": "AIB checks this at hand-in, and refuses it",
+      "ja": "提出時に AIB が調べ、あれば受け取らない",
+      "ko": "제출할 때 AIB가 확인하고, 있으면 받지 않음",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 格子的設定:AIB 自己查什麼。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.w_R1",
+      "zh-TW": "新增或改過的 Python 檔（R1 只用 Rust）",
+      "en": "Python files added or changed (R1: Rust only)",
+      "ja": "追加・変更した Python ファイル（R1：Rust のみ）",
+      "ko": "추가하거나 바꾼 Python 파일(R1: Rust만)",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 格子的設定:AIB 自己查什麼。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.s_rules_least",
+      "zh-TW": "領取單至少要寫哪幾條規範（用空格隔開）",
+      "en": "Rules a claim names at least (a space between)",
+      "ja": "受け取り票に最低限書く規則（空白で区切る）",
+      "ko": "수령표에 적어도 적을 규칙(공백으로 구분)",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 格子的設定:AIB 自己查什麼。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.s_rules_all",
+      "zh-TW": "重審單要核到的規範，少一條就不收",
+      "en": "Rules a review has to name, refused if one is missing",
+      "ja": "レビュー票で確認する規則。一つでも欠ければ受け取らない",
+      "ko": "검토표에서 확인할 규칙. 하나라도 빠지면 받지 않음",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 格子的設定:AIB 自己查什麼。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.w_claim",
+      "zh-TW": "領取單寫的每一條",
+      "en": "Every rule the claim names",
+      "ja": "受け取り票に書かれたすべて",
+      "ko": "수령표에 적힌 모든 규칙",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 格子的設定:AIB 自己查什麼。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.graph.w_web",
+      "zh-TW": "改到網頁的，再加 R19、R22、R23",
+      "en": "For web pages, also R19, R22, R23",
+      "ja": "Web ページを変えたら R19、R22、R23 も",
+      "ko": "웹 페이지를 바꿨으면 R19, R22, R23도",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 格子的設定:AIB 自己查什麼。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
       "key": "ui.devflow.custom.in_head",

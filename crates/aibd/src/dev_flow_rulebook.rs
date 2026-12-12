@@ -30,6 +30,7 @@ use aib_store::flow::layers::Layers;
 use aib_store::flow::{
     BackfillRow, Cell, ItemRow, Line, Row8, Rule, RulebookRow, Scope, Snapshot, TicketRow,
 };
+use aib_core::graph::{words_of, ALL_OF_CLAIM, RULES_ALL, RULES_CHECKED, RULES_LEAST};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -72,6 +73,10 @@ pub const LABEL_THIS: &str = "ui.devflow.rule.label.this";
 pub const LABEL_EVERY: &str = "ui.devflow.rule.label.every";
 /// The frame of a task's own added rules (2.2 §3).
 pub const LABEL_EXTRA: &str = "ui.devflow.rule.label.extra";
+/// The frame of what AIB checks by itself at a cell (2.1.5 §2, §3).
+pub const LABEL_CHECK: &str = "ui.devflow.rule.label.check";
+/// The words of one such check are this and its name.
+const CHECK_PREFIX: &str = "ui.devflow.rule.check.";
 /// The two rules every step keeps (spec 10.1).
 pub const ALWAYS: [&str; 2] = [
     "ui.devflow.rule.always.guess",
@@ -172,6 +177,63 @@ pub const WORDS: &[Word] = &[
             "This task also keeps",
             "このタスクで追加で守る",
             "이 작업에서 따로 지킨다",
+        ],
+    ),
+    (
+        "ui.devflow.rule.label.check",
+        [
+            "這一格 AIB 會自己查，不合就不收",
+            "AIB checks this here by itself, and refuses what does not fit",
+            "このマスでは AIB が自分で調べ、合わなければ受け取りません",
+            "이 칸에서는 AIB가 직접 확인하고 맞지 않으면 받지 않는다",
+        ],
+    ),
+    (
+        "ui.devflow.rule.check.R1",
+        [
+            "新增或改過的 Python 檔（.py、.pyw、.pyi，或第一行叫 Python 跑的）不收：改用 Rust 寫，或拿掉，commit 之後再交",
+            "No Python file added or changed (.py, .pyw, .pyi, or a first line that runs Python): \
+             write it in Rust or take it out, commit, then hand in",
+            "追加・変更した Python ファイル（.py、.pyw、.pyi、または 1 行目で Python を呼ぶもの）は受け取りません：Rust \
+             で書くか取り除き、commit してから提出します",
+            "추가하거나 바꾼 Python 파일(.py, .pyw, .pyi 또는 첫 줄이 Python을 부르는 것)은 받지 않는다: Rust로 쓰거나 빼고, \
+             commit한 뒤 제출한다",
+        ],
+    ),
+    (
+        "ui.devflow.rule.check.least",
+        [
+            "領取單的 rules 至少有：{rules}",
+            "The claim's rules have at least: {rules}",
+            "受け取り票の rules に少なくとも次を入れます：{rules}",
+            "수령표의 rules에는 적어도 다음이 있어야 한다: {rules}",
+        ],
+    ),
+    (
+        "ui.devflow.rule.check.claim",
+        [
+            "重審單的 rules 要有領取單寫的每一條",
+            "The review's rules have every rule the claim names",
+            "レビュー票の rules に、受け取り票に書かれたすべての番号を入れます",
+            "검토표의 rules에는 수령표에 적힌 번호가 모두 있어야 한다",
+        ],
+    ),
+    (
+        "ui.devflow.rule.check.not_yet",
+        [
+            "程式還沒寫、現在核不了的，改寫在 rules_not_yet",
+            "What cannot be checked before there is code goes in rules_not_yet instead",
+            "コードがまだなく今は確認できないものは、代わりに rules_not_yet に書きます",
+            "아직 코드가 없어 지금 확인할 수 없는 것은 대신 rules_not_yet에 적는다",
+        ],
+    ),
+    (
+        "ui.devflow.rule.check.web",
+        [
+            "這次改到 apps/web/ 的檔，rules 再加 R19、R22、R23",
+            "If the work touches apps/web/, the rules also have R19, R22, R23",
+            "今回 apps/web/ のファイルを変えた場合は、rules に R19、R22、R23 も加えます",
+            "이번에 apps/web/ 파일을 바꿨다면 rules에 R19, R22, R23도 넣는다",
         ],
     ),
     (
@@ -889,6 +951,27 @@ fn list(out: &mut String, head: &str, lines: &[String]) {
     out.push('\n');
 }
 
+/// What AIB checks by itself when the ticket of `cell` is filed, as the AI reads it before
+/// (2.1.5): never that a person may turn it off.
+fn checks_of(cell: &Cell, lang: Lang) -> Option<Vec<String>> {
+    let say = |key: &str| word(&format!("{CHECK_PREFIX}{key}"), lang).map(str::to_owned);
+    let mut out = Vec::new();
+    for rule in words_of(&cell.settings, RULES_CHECKED) {
+        out.push(say(rule)?);
+    }
+    let least = words_of(&cell.settings, RULES_LEAST);
+    if !least.is_empty() {
+        out.push(say("least")?.replace("{rules}", &least.join(" ")));
+    }
+    for of in words_of(&cell.settings, RULES_ALL) {
+        out.push(say(of)?);
+        if of == ALL_OF_CLAIM && cell.kind == "review_plan" {
+            out.push(say("not_yet")?);
+        }
+    }
+    Some(out)
+}
+
 /// The words the AI reads at the cell `key` of `cells`, in `lang`, and a task's own added rules
 /// (`extra`, 2.2 §3: after the rulebook's, framed as the task's; there is no way here to leave
 /// one of the rulebook's out): none when there is no such cell, or a word key has no words (the
@@ -919,6 +1002,7 @@ pub fn compose(cells: &[Cell], key: &str, lang: Lang, extra: &[String]) -> Optio
     let mut out = format!("【{name}】\n");
     list(&mut out, word(LABEL_TODO, lang)?, &todo);
     list(&mut out, word(LABEL_THIS, lang)?, &this);
+    list(&mut out, word(LABEL_CHECK, lang)?, &checks_of(cell, lang)?);
     list(&mut out, word(LABEL_EVERY, lang)?, &every);
     list(&mut out, word(LABEL_EXTRA, lang)?, extra);
     Some(out.trim_end().to_owned())

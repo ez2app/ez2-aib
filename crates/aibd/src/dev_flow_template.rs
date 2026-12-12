@@ -15,7 +15,10 @@
 use crate::dev_flow_custom::{new_id, AiIn, Body, CELL_PREFIX};
 use crate::dev_flow_rulebook::{self as rb, Lang, Word};
 use crate::dev_flow_steps::{HAND_IN, REVIEW_SELF};
-use aib_core::graph::{Exits, Setting, CUSTOM_CELL};
+use aib_core::graph::{
+    Exits, Setting, ALL_OF_CLAIM, ALL_OF_WEB, CHECK_R1, CUSTOM_CELL, RULES_ALL, RULES_CHECKED,
+    RULES_LEAST,
+};
 use aib_store::flow::custom::{first_version, CustomVersionRow, KIND_CUSTOM};
 use aib_store::flow::testers::TESTER;
 use aib_store::flow::{builtin_cells, Cell, Line, Rule, Scope, BUILTIN_STRICT};
@@ -34,6 +37,14 @@ const ADDED: [(&str, &str); 4] = [
     ("code", "code"),
     ("review_plan", "review"),
     ("review_other", "review"),
+];
+
+/// What AIB checks by itself at a cell of the template, by the cell's kind (§2, §3).
+const CHECKS: [(&str, &str, &[&str]); 4] = [
+    ("claim", RULES_LEAST, &["R16", "R18", "R21"]),
+    ("review_plan", RULES_ALL, &[ALL_OF_CLAIM]),
+    ("hand_in", RULES_CHECKED, &[CHECK_R1]),
+    ("review_other", RULES_ALL, &[ALL_OF_CLAIM, ALL_OF_WEB]),
 ];
 
 /// The template's words, as `docs/i18n/GLOSSARY-aib2.json` has them.
@@ -273,6 +284,10 @@ pub fn cells(lang: Lang, made: &[Made]) -> Vec<Cell> {
                 line: Line::Text(word(&format!("rule.{rule}"), lang).to_owned()),
                 scope: Scope::This,
             });
+        }
+        for (_, key, words) in CHECKS.iter().filter(|(kind, ..)| *kind == c.kind) {
+            let words = words.iter().map(|w| (*w).to_owned()).collect();
+            c.settings.push(((*key).to_owned(), Setting::Words(words)));
         }
     }
     let hand = all.iter().position(|c| c.kind == HAND_IN);

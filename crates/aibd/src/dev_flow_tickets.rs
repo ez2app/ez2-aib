@@ -30,8 +30,10 @@
 
 use crate::dev_flow_brings::{Brings, Early, Reviewed};
 use crate::dev_flow_folder::Not;
+use crate::dev_flow_new_python::Refused;
 use crate::seat_worktree::{CannotCheck, FlowHead};
 use aib_core::flowrec::FieldKind;
+use aib_core::graph::rule_number as rule_ok;
 use aib_store::flow::{FlowDb, TicketKind};
 use aib_store::Store;
 use serde::{Deserialize, Serialize};
@@ -101,6 +103,9 @@ pub struct ReviewForm {
     pub verdict: String,
     pub lines: Vec<LineVerdict>,
     pub rules: Vec<String>,
+    /// 2.1.5 §3: the rules there is nothing to check yet (a plan has no code); none of `rules`.
+    #[serde(default)]
+    pub rules_not_yet: Vec<String>,
     pub ran: String,
     pub read_only: String,
     pub platforms: String,
@@ -181,7 +186,7 @@ impl FormRefused {
             FormRefused::LinesShort(_) => "every line of how_to_test needs its own line",
             FormRefused::LineUnknown(_) => "a line names a number not in force, or one twice",
             FormRefused::Task => "a claim names the task it is filed on",
-            FormRefused::Rule => "a rule is R and its number",
+            FormRefused::Rule => "a rule is R and its number, in one list only",
             FormRefused::File => "a file is a path relative to the repository",
             FormRefused::Verdict => "verdict is pass (every line ok) or fail (a line not ok)",
         }
@@ -239,12 +244,6 @@ fn need(field: &'static str, s: &str) -> Result<(), FormRefused> {
     } else {
         Err(FormRefused::Blank(field))
     }
-}
-
-/// `R` and 1-3 digits (DEV-RULES numbers).
-fn rule_ok(r: &str) -> bool {
-    let digits = r.strip_prefix('R').unwrap_or("");
-    (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// A path in the repository as git prints it: relative, `/`-separated, no `..`, no NUL; `./`
@@ -374,11 +373,47 @@ pub fn read_form(
             if !f.rules.iter().all(|r| rule_ok(r.trim())) {
                 return Err(FormRefused::Rule);
             }
+            let both = |r: &String| f.rules.iter().any(|x| x.trim() == r.trim());
+            let later = &f.rules_not_yet;
+            if later.len() > LIST_MAX || later.iter().any(|r| !rule_ok(r.trim()) || both(r)) {
+                return Err(FormRefused::Rule);
+            }
             last_three(&f.ran, &f.read_only, &f.platforms)?;
             Ok(Form::Review(f))
         }
         TicketKind::Verdict => Err(FormRefused::Shape),
     }
+}
+
+/// The rules the claim `body` names.
+pub fn rules_of_claim(body: &str) -> Vec<String> {
+    serde_json::from_str::<ClaimForm>(body).map_or_else(|_| Vec::new(), |f| f.rules)
+}
+
+/// The rules of a page (2.1.5 §3): real web page and four languages, words, one entrance.
+pub const PAGE_RULES: [&str; 3] = ["R19", "R22", "R23"];
+
+/// A done's checks list a file of the web page among what 合回 would bring, committed before the
+/// claim or after (afb95 r2 L3).
+pub fn touches_pages(checks: &str) -> bool {
+    let v: Value = serde_json::from_str(checks).unwrap_or_default();
+    ["files", "before_claim"].iter().any(|k| {
+        let names = v[*k]["value"].as_array();
+        let page = |n: &Value| n.as_str().is_some_and(|n| n.starts_with("apps/web/"));
+        names.is_some_and(|all| all.iter().any(page))
+    })
+}
+
+/// The rules of `need` that none of `said` is: by their numbers, never by how many there are.
+pub fn rules_missing(need: &[&str], said: &[&[String]]) -> Vec<String> {
+    let has = |r: &str| said.iter().any(|l| l.iter().any(|x| x.trim() == r));
+    let mut out: Vec<String> = Vec::new();
+    for r in need.iter().map(|r| r.trim()) {
+        if !has(r) && !out.iter().any(|o| o == r) {
+            out.push(r.to_owned());
+        }
+    }
+    out
 }
 
 /// The lines a failing review names (its 退回), by number.
@@ -510,6 +545,8 @@ pub fn test_command(cmd: &str) -> bool {
 pub struct Ran {
     pub command: String,
     pub failed: Option<bool>,
+    /// It went on in the background, and this is the record of its start (afb95 on 36c1f4131 L1).
+    pub running: bool,
 }
 
 impl Ran {
@@ -517,6 +554,7 @@ impl Ran {
         Ran {
             command: command.to_owned(),
             failed: Some(failed),
+            running: false,
         }
     }
 }
@@ -528,6 +566,8 @@ pub enum RunSeen {
     Red,
     /// The exit code may be another program's (a pipe, a list, a second line), or none.
     Unclear,
+    /// In the background, its end not heard: there is no result yet.
+    Running,
 }
 
 impl RunSeen {
@@ -536,6 +576,7 @@ impl RunSeen {
             RunSeen::Green => "green",
             RunSeen::Red => "red",
             RunSeen::Unclear => "unclear",
+            RunSeen::Running => "running",
         }
     }
 
@@ -543,6 +584,7 @@ impl RunSeen {
         match w {
             "green" => RunSeen::Green,
             "red" => RunSeen::Red,
+            "running" => RunSeen::Running,
             _ => RunSeen::Unclear,
         }
     }
@@ -616,6 +658,9 @@ fn negated(cmd: &str) -> bool {
 /// What one heard run of a test command says: its exit code (the tool's, never the AI's word,
 /// 18992 N2) when [`run_clear`], else 看不出紅綠.
 pub fn seen_of(r: &Ran) -> RunSeen {
+    if r.running {
+        return RunSeen::Running;
+    }
     if !run_clear(&r.command) {
         return RunSeen::Unclear;
     }
@@ -627,16 +672,19 @@ pub fn seen_of(r: &Ran) -> RunSeen {
 }
 
 /// Why a done's test record does not let a review pass (7.1.2 6.2): the commands whose last run
-/// is red, and those that cannot be told; neither green.
+/// is red, those that cannot be told, and those that have not ended; none green.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunsShort {
     pub red: Vec<String>,
     pub unclear: Vec<String>,
+    pub running: Vec<String>,
 }
 
 /// 7.1.2 6.2 (both reviews' choice): a pass needs every test command that can be told to be
 /// green on its last run, and at least one such green. 「同一條」 is the whole text the same
-/// (18992 N2). Red first and green after on the same command passes. `None`: it may pass.
+/// (18992 N2). Red first and green after on the same command passes. One still running has no
+/// result to pass on, whatever the others say; run again in the foreground it has one (afb95 on
+/// 36c1f4131 L1). `None`: it may pass.
 pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
     let mut last: Vec<&TestRun> = Vec::new();
     for r in runs {
@@ -649,11 +697,16 @@ pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
             .map(|r| r.command.clone())
             .collect()
     };
-    let (green, red, unclear) = (of(RunSeen::Green), of(RunSeen::Red), of(RunSeen::Unclear));
-    if red.is_empty() && !green.is_empty() {
+    let (green, red) = (of(RunSeen::Green), of(RunSeen::Red));
+    let (unclear, running) = (of(RunSeen::Unclear), of(RunSeen::Running));
+    if red.is_empty() && running.is_empty() && !green.is_empty() {
         return None;
     }
-    Some(RunsShort { red, unclear })
+    Some(RunsShort {
+        red,
+        unclear,
+        running,
+    })
 }
 
 /// A file the claim named covers `p`: the same path, or `p` under a folder it named (`dir/`).
@@ -703,6 +756,10 @@ pub trait Inspect: Send + Sync {
     ) -> Result<Vec<Early>, CannotCheck>;
     /// What 合回 of `want` would bring now ([`crate::dev_flow_brings::brings`]).
     fn brings(&self, _db: &FlowDb, _want: &Reviewed) -> Result<Brings, CannotCheck> {
+        Err(CannotCheck::NoBase)
+    }
+    /// 2.1.5 §2: the files the head `done` would bring that R1 refuses.
+    fn new_python(&self, _seat: &str, _done: &str) -> Result<Vec<Refused>, CannotCheck> {
         Err(CannotCheck::NoBase)
     }
     /// The seat's head now, its `.git` read as plain files (no git run anywhere, no link
@@ -804,6 +861,11 @@ impl Inspect for AibdInspect {
         crate::dev_flow_brings::brings(db, want, &base, &self.hooks).map_err(CannotCheck::Git)
     }
 
+    fn new_python(&self, seat: &str, done: &str) -> Result<Vec<Refused>, CannotCheck> {
+        let base = self.base_of(seat)?;
+        crate::dev_flow_new_python::brought(&base, &self.hooks, done).map(|b| b.refused)
+    }
+
     fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {
         let tree = self.tree_of(seat)?;
         // 7.1.2 6.3 (18992 N3): plain files only, no link followed, bounded
@@ -844,9 +906,16 @@ impl Inspect for AibdInspect {
             .filter(|e| e.occurred_at.as_str() >= from && e.occurred_at.as_str() <= to)
             .filter_map(|e| {
                 let command = e.payload["command"].as_str()?.to_owned();
-                // work_audit.rs record(): the tool's own exit code was not 0
-                let failed = e.payload["failed"].as_bool();
-                Some(Ran { command, failed })
+                // work_audit.rs record(): the tool's own exit code was not 0. One kept before it
+                // said `background` may be a start taken as green: not told (afb95 N4)
+                let known = e.payload.get("background").is_some();
+                let failed = e.payload["failed"].as_bool().filter(|_| known);
+                let running = e.payload["background"] == crate::work_audit::STARTED;
+                Some(Ran {
+                    command,
+                    failed,
+                    running,
+                })
             })
             .collect())
     }
@@ -1367,8 +1436,15 @@ mod tests {
         let none = Ran {
             command: "cargo test".to_owned(),
             failed: None,
+            running: false,
         };
         assert_eq!(seen_of(&none), RunSeen::Unclear);
+        let piped = Ran {
+            command: "cargo test | tail".to_owned(),
+            running: true,
+            ..none
+        };
+        assert_eq!(seen_of(&piped), RunSeen::Running);
     }
 
     /// 7.1.2 6.2: every command that can be told is green on its last run, at least one green
@@ -1389,8 +1465,14 @@ mod tests {
             Some(RunsShort {
                 red: red.iter().map(|s| (*s).to_owned()).collect(),
                 unclear: unclear.iter().map(|s| (*s).to_owned()).collect(),
+                running: Vec::new(),
             })
         };
+        // one that has not ended: not passed on another's green; run again it is
+        let on = RunSeen::Running;
+        let waits = runs_short(&[r("a", g), r("b", on)]).map(|s| s.running);
+        assert_eq!(waits, Some(vec!["b".to_owned()]), "reason: passed_unended");
+        assert_eq!(runs_short(&[r("a", g), r("b", on), r("b", g)]), None);
         assert_eq!(runs_short(&[]), short(&[], &[]));
         assert_eq!(runs_short(&[r("a", g), r("a", red)]), short(&["a"], &[]));
         assert_eq!(
