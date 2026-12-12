@@ -14,6 +14,9 @@
   const LINES_MAX = 24; // 同時亮的線只畫前 24 條(照線的順序)
   const ZOOM_MIN = 0.5; // 縮放小於一半:節能
   const DOT = 5; // 出口小圓點的半徑
+  // 粒子(3.3.5 r2a,Andy 12-12「太搶眼、太快、太銳利」):每秒 28px、每 180px 一顆、一條線最多 3 顆;頭尾 12% 淡入淡出,最亮 0.6,10px 柔邊
+  const SPEED = 28, GAP = 180, EACH_MAX = 3, FADE = 0.12, GLOW = 0.6, SOFT = 5;
+  let made = 0; // 每張圖自己的柔邊,id 不重複
   const W_ALL = {
     'zh-TW': {
       graph: '流程圖', fail: '失敗', retry: '重試 {n} 次', stop: '這一格失敗就停掉這一輪', fail_dot: '失敗時通知你',
@@ -71,6 +74,7 @@
   }
   // 滑過去說明用 <title>(瀏覽器自己的提示,也給讀屏)
   function tip(parent, text) { const t = node('title'); t.textContent = String(text); parent.appendChild(t); }
+  const lengthOf = (pts) => pts.reduce((d, p, i) => (i ? d + Math.abs(p[0] - pts[i - 1][0]) + Math.abs(p[1] - pts[i - 1][1]) : 0), 0);
   // 一條折線上走到 f(0–1)的那一點
   function along(pts, f) {
     let total = 0;
@@ -89,7 +93,8 @@
   function create(host, o) {
     o = o || {};
     const W = W_ALL[o.lang] || W_ALL['zh-TW'];
-    const S = { data: null, running: false, zoom: 1, saving: false, raf: 0, last: 0, started: false, drag: null, dots: [] };
+    const S = { data: null, running: false, zoom: 1, saving: false, raf: 0, last: 0, started: false, drag: null, dots: [], under: null };
+    const soft = 'aibg-soft-' + (++made);
     const root = node('svg', 'aibg', { role: 'group', 'aria-label': W.graph });
     host.appendChild(root);
     const lit = () => (S.data && S.data.layout && Array.isArray(S.data.layout.edges) ? S.data.layout.edges.filter((e) => e && e.lit === true).slice(0, LINES_MAX) : []);
@@ -107,15 +112,19 @@
     }
     function kick() { if (!S.raf && canRun()) S.raf = requestAnimationFrame(frame); }
     function paintDots(t) {
-      const es = lit();
-      while (S.dots.length < es.length) { const c = node('circle', 'aibg-dot', { r: 3 }); root.appendChild(c); S.dots.push(c); }
-      while (S.dots.length > es.length) { const c = S.dots.pop(); if (c.parentNode) c.parentNode.removeChild(c); }
-      es.forEach((e, i) => {
-        const pts = Array.isArray(e.points) ? e.points : [];
-        if (pts.length < 2) return;
-        const [x, y] = along(pts, ((t / 1600) + i * 0.37) % 1);
+      const at = [];
+      lit().forEach((e, i) => {
+        const pts = Array.isArray(e.points) ? e.points : [], len = lengthOf(pts);
+        if (pts.length < 2 || !len || !S.under) return;
+        const n = Math.max(1, Math.min(EACH_MAX, Math.floor(len / GAP)));
+        for (let k = 0; k < n; k++) at.push([pts, (t * SPEED / 1000 / len + i * 0.37 + k / n) % 1]);
+      });
+      while (S.dots.length < at.length) { const c = node('circle', 'aibg-dot', { r: SOFT, fill: 'url(#' + soft + ')' }); S.under.appendChild(c); S.dots.push(c); }
+      while (S.dots.length > at.length) { const c = S.dots.pop(); if (c.parentNode) c.parentNode.removeChild(c); }
+      at.forEach(([pts, f], i) => {
+        const [x, y] = along(pts, f);
         S.dots[i].setAttribute('cx', String(x)); S.dots[i].setAttribute('cy', String(y));
-        S.dots[i].setAttribute('class', 'aibg-dot ' + String(e.kind || 'ok'));
+        S.dots[i].setAttribute('opacity', (GLOW * Math.min(1, f / FADE, (1 - f) / FADE)).toFixed(3));
       });
     }
     // 開始畫粒子:這一刻問一次電源(AIB 快取 5 秒),問完才跑
@@ -214,7 +223,7 @@
     }
     function draw() {
       stop();
-      root.textContent = '';
+      root.textContent = ''; S.under = null;
       const d = S.data;
       if (!d || !d.layout || !Array.isArray(d.cells)) return;
       const L = d.layout, cell = L.cell || { w: 160, h: 56 };
@@ -223,6 +232,10 @@
       root.setAttribute('width', String((max[0] - min[0]) * S.zoom));
       root.setAttribute('height', String((max[1] - min[1]) * S.zoom));
       for (const e of Array.isArray(L.edges) ? L.edges : []) if (e && typeof e === 'object') drawEdge(e);
+      // 疊的順序:線 → 粒子 → 格子
+      const g = node('radialGradient', '', { id: soft });
+      for (const [offset, light] of [[0, 1], [0.35, 0.6], [1, 0]]) g.appendChild(node('stop', 'aibg-soft', { offset, 'stop-opacity': light }));
+      S.under = node('g', ''); S.under.appendChild(g); root.appendChild(S.under);
       const paint = Array.isArray(d.paint) ? d.paint : null;
       const at = {};
       for (const p of Array.isArray(L.positions) ? L.positions : []) if (p && typeof p.key === 'string') at[p.key] = p;

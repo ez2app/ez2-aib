@@ -25,9 +25,8 @@
 .aibg-exit.fail { stroke: var(--red); }
 .aibg-faildot { fill: var(--red); }
 .aibg-stop { fill: var(--red); }
-.aibg-dot { fill: var(--gold); pointer-events: none; }
-.aibg-dot.result { fill: var(--blue); }
-.aibg-dot.fail { fill: var(--red); }
+.aibg-dot { pointer-events: none; }
+.aibg-soft { stop-color: var(--green); }
 .df-graph { overflow: auto; margin: 8px 0; }
 .df-graph-note { color: var(--dim); font-size: 12px; margin: 4px 0; }
 @media (prefers-reduced-motion: reduce) { .aibg-dot { display: none; } }

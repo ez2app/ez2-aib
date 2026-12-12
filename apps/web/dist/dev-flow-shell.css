@@ -11,10 +11,16 @@
 .dfrules{margin-left:auto;display:inline-flex;align-items:center;gap:6px}
 .dfrules[aria-pressed="true"]{border-color:var(--gold);color:var(--gold2)}
 .dfwn{font-size:11px;font-weight:600;line-height:16px;padding:0 7px;border-radius:9px;background:var(--gold);color:var(--gold-ink);white-space:nowrap}
+/* 粒子:線 → 粒子 → 圓點(r2a);線是 graph.js 畫的那一條,這裡不再畫一次 */
+.dfstnw{position:relative;isolation:isolate;min-width:0}
+.dfflow{position:absolute;inset:0;z-index:0;pointer-events:none}
+.dfflow[hidden]{display:none}
+.dfflow .aibg{position:absolute;inset:0;max-width:none}
+.dfflow .aibg-edge{stroke:none}
 /* 六站:一條線串起來;做完的線和圈是綠、現在做到的是藍圈、看的那一站是金框 */
 .dfstn{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
 .dfst1{position:relative;min-width:0}
-.dfst1+.dfst1::before{content:"";position:absolute;top:17px;left:calc(-50% + 12px);right:calc(50% + 12px);height:2px;background:var(--line2);transition:background .25s}
+.dfst1+.dfst1::before{content:"";position:absolute;top:17px;left:calc(-50% + 12px);right:calc(50% + 12px);height:2px;background:var(--line2);transition:background .25s;z-index:-1}
 .dfst1.done+.dfst1.done::before,.dfst1.done+.dfst1.working::before{background:var(--green)}
 .dfstb{position:relative;width:100%;min-height:64px;display:grid;justify-items:center;align-content:start;gap:4px;padding:9px 4px 6px;border:1px solid transparent;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13px;cursor:pointer;transition:border-color .22s,background .22s,color .22s}
 .dfstb:hover{background:var(--panel2);color:var(--text)}
@@ -45,6 +51,23 @@
 .dffx{padding:2px 14px 14px;min-width:0;animation:dfshin .22s ease-out}
 .dfrb .dffx{display:grid;gap:8px}
 .dfrb .dffx[hidden]{display:none}
+/* 左邊收起來:一條線串著圈(總綱、大項)和光點(小項) */
+.dfside .dfmini{position:relative;gap:10px;padding-bottom:4px}
+.dfmini::before{content:"";position:absolute;z-index:-1;top:34px;bottom:10px;left:50%;width:1px;background:var(--line2)}
+.dfmini .k.dfdot{position:relative;width:12px;height:12px;background-color:var(--bg)}
+.dfmini .k.dfdot.done{background-color:var(--green)}
+.dfmini .k.dfdot.working{background-color:var(--blue)}
+.dfmini .k.dfdot.waiting,.dfmini .k.dfdot.half{background-color:var(--gold);border-color:var(--gold)}
+.dfmini .k.dfmj{position:relative;width:28px;height:28px;padding:0;display:grid;place-items:center;border:0;border-radius:50%;background:var(--bg);box-shadow:none;color:var(--text);cursor:pointer;transition:transform .2s}
+.dfmini .k.dfdot{transition:transform .2s}
+.dfmini .k.dfdot:hover,.dfmini .k.dfmj:hover{transform:scale(1.1)}
+.dfmini .k.dfmj:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.dfmj .dfring{position:absolute;inset:0;width:28px;height:28px}
+.dfmj.working .dfring .bg{stroke:color-mix(in srgb,var(--blue) 55%,var(--bg))}
+.dfmn{position:relative;font-size:11px;font-weight:600;line-height:1}
+.dfmini .k.wt{outline:2px solid var(--gold);outline-offset:3px}
+.dfmini .k .dfwn{position:absolute;top:-11px;right:-13px;min-width:8px;padding:0 4px;font-size:9.5px;line-height:13px;text-align:center}
+.dfside[data-live="1"] .dfdot.working{animation:dfshlive 1.2s ease-in-out infinite}
 .dfwt{flex-wrap:wrap;align-items:center}
 .dfwt .dfst{white-space:normal}
 .dfhere{margin-top:8px;border-color:var(--gold)}
@@ -53,10 +76,12 @@
 @keyframes dfshlive{50%{opacity:.45}}
 @media (prefers-reduced-motion:reduce){
   .dfpan,.dffx,.dfstb .dfdot.live{animation:none}
+  .dfside[data-live] .dfdot.working{animation:none}
+  .dfmini .k.dfdot,.dfmini .k.dfmj,.dfsr .k.dftg::before{transition:none}
   .dfstb,.dfst1+.dfst1::before,.dfstb .dfdot,.dffc,.dffd{transition:none}
 }
 @media (max-width:719px){
   .dfstn{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:4px}
-  .dfst1:nth-child(4)::before{display:none}
+  .dfst1:nth-child(4)::before,.dfmini::before{display:none}
 }
 .dfcns:empty{display:none}

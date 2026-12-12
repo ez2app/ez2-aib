@@ -60,7 +60,7 @@
       <div class="dftabs" id="dfSideTabs" role="tablist"></div>
       <ul class="dfsrows" id="dfSideRows" role="tree"></ul>
       <p class="dfempty" id="dfSideEmpty" hidden></p>
-      <div class="dfmini" id="dfMini" hidden></div>
+      <div class="dfstnw"><div class="dfflow" id="dfMiniFlow" aria-hidden="true" hidden></div><div class="dfmini" id="dfMini" hidden></div></div>
       <div class="dfpop" id="dfPop" role="tooltip" hidden></div>
     </aside>
     <div class="dfpane">
@@ -70,7 +70,7 @@
         <button type="button" class="k dfrules" id="dfRulesGo" aria-pressed="false"><span id="dfRulesWord">流程規章</span><span class="dfwn" id="dfRulesN" hidden></span></button>
       </div>
       <!-- FLOW 3.3.5(做法 r1–r3b):六站,一次只看一站;外框(dev-flow-shell.js)只藏自己的 .dfpan,不碰區塊的 hidden -->
-      <ol class="dfstn" id="dfStations"></ol>
+      <div class="dfstnw"><div class="dfflow" id="dfStnFlow" aria-hidden="true" hidden></div><ol class="dfstn" id="dfStations"></ol></div>
       <p class="dfmsg" id="dfShMsg" role="status" hidden></p>
       <!-- FLOW 2.2 §2:會補審 N 個小項目,按「確認」才送 -->
       <div class="dfask" id="dfAsk" role="alertdialog" aria-live="assertive" hidden></div>
@@ -156,8 +156,8 @@
           <p class="dfempty" id="dfTreeEmpty" hidden></p>
           <ul class="dftree" id="dfTreeRows"></ul>
           <form class="dfform dfadd" id="dfAddForm">
-            <h2 id="dfAddHead">加一個小項目</h2>
-            <button type="button" class="k" id="dfAddTop" hidden>加一個小項目</button>
+            <h2 id="dfAddHead">加一個小項</h2>
+            <button type="button" class="k" id="dfAddTop" hidden>加一個小項</button>
             <label class="dflab" for="dfAddName" id="dfAddNameLab">名稱</label>
             <input class="dfin" id="dfAddName" name="name" type="text" autocomplete="off" spellcheck="false">
             <label class="dflab" for="dfAddTests" id="dfAddTestsLab">怎麼試(一行一條)</label>

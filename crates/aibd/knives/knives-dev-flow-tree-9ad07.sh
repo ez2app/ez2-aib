@@ -202,6 +202,16 @@ kv "(how === 'working' && busy ? ' live' : '')" "(how === 'working' ? ' live' : 
 kv 'bad = S.asked && !S.got;' 'bad = false;'
 # SHK6 the folded rows are read one by one
 kv "S.at === 'dev' && !!(S.open.prog || S.open.res)" "S.at === 'dev' || true"
+# SHK9 the particles flow with nobody at work
+kv 'const busyNow = () => !!S.got && Number(S.got.working) > 0;' 'const busyNow = () => !!S.got;'
+# SHK10 the same line starts its particles again at every read
+kv 'if (f.sig === sig) return;' 'if (false) return;'
+# SHK11 the number stays when nothing waits there any more
+kv "b.hidden = !k; put(b, k ? String(k) : '');" "if (k) { b.hidden = false; put(b, String(k)); }"
+# SHK12 the particles of the folded tree stop at the larger item
+kv '.filter((x) => x.dataset && x.dataset.live).pop();' '.filter((x) => x.dataset && x.dataset.live)[0];'
+# SHK13 a line is drawn over the two rows of a narrow page
+kv ' && from.offsetTop === to.offsetTop;' ';'
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \
@@ -209,8 +219,16 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="d
 
 # DPT15 the tab's count is every row, not the rows the tab shows
 kp "const n = rows.filter((r) => r.state === tab).length;" "const n = rows.length;"
+# DTL1 a task has a dot of its own in the folded view
+kp "|| r.layer === 'task' || r.layer === 'subtask') continue;" ") continue;"
+# DTL2 the dot of half-done work looks like one not begun
+kp "(half ? ' half' : '')" "''"
+# DTL3 a small item whose task is worked on is nobody's
+kp ".flatMap((r) => upOf(r.id))" ".map((r) => r.id)"
+# DTL4 the number on a ring counts every row
+kp "(y.parent || '') === up).findIndex" "true).findIndex"
 # DPT16 the folded view draws a dot for a row put aside
-kp "if (r.state === 'cancelled') continue;" ""
+kp "if (r.state === 'cancelled' || r.layer" "if (r.layer"
 # DPT17 Tab to a dot shows no name or progress
 kp "d.addEventListener('focus', () => popShow(r, d));" ""
 # DPT18 Esc leaves the popover up

@@ -713,6 +713,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => 'at ' + String(x),
       own: (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k), cellWord: (c) => 'cell ' + c, RB: { words: {} }, rbWord: (k) => sx.RB.words[k].en,
+      layerWord: (r) => ({ outline: W.lv_outline, major: W.lv_major, minor: W.lv1, task: W.lv2, subtask: W.lv3 }[r.layer] || ''),
       $: (id) => ids[id] || (ids[id] = node()), newKey: () => 'key' + (++sx.keys), openProject: (p) => { sx.opened = p.id; }, loadTree: () => {},
       EV_PROG: ['dev_flow.step.moved', 'dev_flow.ticket.filed'], said: 'approved', ownerAnswer: () => Promise.resolve(sx.said),
     };
@@ -783,6 +784,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ids.dfSideTabs.kids[2].on.click(); toggle(rowsShown()[0]).on.click();
       ok(rowsShown().length === 2 && texts(ids.dfSideRows).includes('N dfi_t3') && !texts(ids.dfSideRows).includes('N dfi_s1'), 'reason: devflow_side_cancelled_is_running');
       ok([2, 3, 4].every((l) => css.includes('.dfsr.lay' + l + '{padding-left:')), 'reason: devflow_side_level_not_set_in');
+      ok(['outline', 'major', 'minor'].every((l) => css.includes('.dfly.' + l + '{')), 'reason: devflow_side_layer_has_no_look');
       // 一樣的樹再讀一次:不重畫
       const d0 = sx.SIDE.draws; await sx.loadSide();
       ok(sx.SIDE.draws === d0, 'reason: devflow_side_redraws_without_a_change');
@@ -802,20 +804,39 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       sx.sideKey({ key: 'Escape' });
       ok(sx.focused === 'opener', 'reason: devflow_card_focus_not_given_back');
       ok(ids.dfCard.hidden === true && sx.told[sx.told.length - 1].type === 'dfw:card-close', 'reason: devflow_card_not_closed_by_esc');
-      // 收起來:40px 小樹,一圈 + 一列一點(取消的不畫),四種點都在
+      // 收起來:40px 小樹,一圈 + 一個小項一點(取消的、任務不畫;3.3.5 r2)
       sx.sideFold();
       const dots = ids.dfMini.kids.filter((x) => x.tag === 'button');
       ok(/\bfold\b/.test(ids.dfSide.className) && ids.dfMini.hidden === false && ids.dfSideRows.hidden === true && ids.dfMini.kids[0].tag === 'svg', 'reason: devflow_mini_tree_not_shown');
-      ok(dots.length === 5 && ['done', 'working', 'waiting', 'idle'].every((c) => dots.some((d) => new RegExp('\\bdfdot ' + c + '\\b').test(d.className))), 'reason: devflow_mini_tree_dots ' + dots.map((d) => d.className).join(','));
+      ok(dots.length === 1 && /\bdfdot waiting\b/.test(dots[0].className) && dots[0].attrs['data-live'] === '1', 'reason: devflow_mini_tree_dots ' + dots.map((d) => d.className).join(','));
       ok((store['aib.devflow.tree'] || '').includes('"fold":true'), 'reason: devflow_fold_not_kept');
       const s1 = dots.find((d) => d.attrs['aria-label'].startsWith('N dfi_s1'));
       s1.on.focus();
       ok(ids.dfPop.hidden === false && texts(ids.dfPop).includes('N dfi_s1') && texts(ids.dfPop).includes('做完 1 / 3') && s1.attrs['aria-describedby'] === 'dfPop', 'reason: devflow_mini_popover_on_focus');
       sx.sideKey({ key: 'Escape' });
       ok(ids.dfPop.hidden === true, 'reason: devflow_mini_popover_not_closed_by_esc');
-      await dots.find((d) => d.attrs['aria-label'].startsWith('N dfi_t4')).on.click();
-      ok(cards().pop() === 'dfp_1 dfi_t4', 'reason: devflow_mini_dot_no_card');
+      await s1.on.click();
+      ok(cards().pop() === 'dfp_1 dfi_s1', 'reason: devflow_mini_dot_no_card');
       sx.closeCard(); sx.sideFold();
+      // 3.3.5 r2 四層:每一列一塊小牌,字照 AIB 給的 layer;收起來時總綱、大項是圈(中間第幾個),小項是光點,四種燈加一種「做到一半、現在沒人」
+      const keep = tree.rows, lay = (id, parent, layer, level, dot, pg) => R(id, parent, level, 'running', dot, Object.assign({ layer }, pg ? { progress: { done: pg[0], total: pg[1] } } : {}));
+      tree.rows = [
+        lay('o1', null, 'outline', 1, 'working', [1, 5]), lay('m1', 'o1', 'major', 2, 'idle', [0, 2]), lay('n1', 'm1', 'minor', 3, 'idle', [0, 2]), lay('k1', 'n1', 'task', 4, 'idle'),
+        lay('m2', 'o1', 'major', 2, 'waiting', [1, 3]), lay('n2', 'm2', 'minor', 3, 'idle', [1, 2]), lay('n3', 'm2', 'minor', 3, 'done', [1, 1]), lay('n4', 'm2', 'minor', 3, 'waiting', [0, 1]), lay('k4', 'n4', 'task', 4, 'working'), lay('n5', 'm2', 'minor', 3, 'working', [0, 1]),
+      ];
+      tree.tree_rev = 4; for (const r of tree.rows) sx.SIDE.open[r.id] = true;
+      ids.dfSideTabs.kids[0].on.click(); await sx.loadSide();
+      const tags = rowsShown().filter((r) => r.attrs['data-item']).map((r) => (all(r, (x) => /^dfly /.test(x.className)).map((x) => x.className.slice(5) + ' ' + x.textContent)).join('+') + ' ' + r.attrs['aria-level']);
+      const want = { outline: W.lv_outline, major: W.lv_major, minor: W.lv1, task: W.lv2 };
+      ok(tags.length === 10 && tags.every((t, i) => t === [tree.rows[i].layer, want[tree.rows[i].layer], tree.rows[i].level].join(' ')) && new Set(Object.values(want)).size === 4, 'reason: devflow_side_layer_tag_differs ' + tags.join());
+      const arrows = all(ids.dfSideRows, (x) => /\bdftg\b/.test(x.className));
+      ok(arrows.length === 5 && arrows.every((x) => x.attrs['aria-label'] === W.tr_close && !x.textContent) && all(ids.dfSideRows, (x) => x.className === 'dftg0').length === 5, 'reason: devflow_side_arrow_unsaid');
+      sx.sideFold();
+      const lights = ids.dfMini.kids.filter((x) => x.tag === 'button'), look = (d) => d.attrs['data-item'] + ' ' + d.className.replace('k ', '') + (d.attrs['data-live'] ? ' live' : '') + all(d, (x) => x.className === 'dfmn').map((x) => ' #' + x.textContent).join('');
+      ok(lights.map(look).join() === 'o1 dfmj working live #1,m1 dfmj idle #1,n1 dfdot idle,m2 dfmj waiting live #2,n2 dfdot idle half,n3 dfdot done,n4 dfdot waiting live,n5 dfdot working live', 'reason: devflow_mini_light_differs ' + lights.map(look).join());
+      ok(lights[5].attrs['aria-label'] === ['N n3', W.lv1 + ' 1.2.2', W.dot_done, '做完 1 / 1'].join(' · '), 'reason: devflow_mini_number_differs ' + lights[5].attrs['aria-label']);
+      ok(sx.upOf('k4').join() === 'k4,n4,m2,o1' && !sx.upOf('gone').length, 'reason: devflow_side_up_differs');
+      sx.sideFold(); tree.rows = keep; tree.tree_rev = 5; await sx.loadSide();
       // 3.3.5:估好的才有「同意」;AI 的原因只走 textContent;同意 202 帶單 → 等確認 → 帶單、同一把鑰匙重送
       const s1row = () => rowsShown().find((r) => texts(r).includes('N dfi_s1'));
       all(s1row(), (x) => x.tag === 'button' && x.textContent === W.q_add)[0].on.click();
@@ -9050,6 +9071,20 @@ const shortcutChecks = (async () => {
     ok(pw === 1 && RAF.live.size === 1, 'reason: graph_running_not_started ' + pw + ' ' + RAF.live.size);
     paints = 0; pump(100, 0, 10);
     ok(RAF.live.size === 1 && paints > 0 && paints <= 31, 'reason: graph_fps_cap ' + paints);
+    // 3.3.5 r2a:每秒 28px、最亮 0.6、頭尾淡出;180px 一顆、一條線最多 3 顆;疊在線上面、格子下面
+    const gh = node(), long = (len) => { const d = data(true); d.layout.edges[0].points = [[0, 0], [len, 0]]; return d; }, gp2 = G.create(gh, { lang: 'zh-TW' });
+    const circles = (x) => (x.attrs.class === 'aibg-dot' ? [x] : []).concat(...x.kids.map(circles)), dotsOf = () => circles(gh).filter((x) => x.attrs.cx !== undefined);
+    const frameAt = (t) => { gp2.kick(); const [id, f] = Array.from(RAF.live.entries()).pop(); RAF.live.delete(id); f(t); };
+    const held = new Map(RAF.live); RAF.live.clear();
+    gp2.show(long(100), true); await gtick(); frameAt(1000); const x1 = Number(dotsOf()[0].attrs.cx); frameAt(2000); const x2 = Number(dotsOf()[0].attrs.cx);
+    ok(dotsOf().length === 1 && Math.abs(x2 - x1 - 28) < 0.01, 'reason: graph_particle_speed ' + (x2 - x1));
+    const lights = []; for (let t = 2100; t < 6000; t += 50) { frameAt(t); lights.push([Number(dotsOf()[0].attrs.cx), Number(dotsOf()[0].attrs.opacity)]); }
+    ok(Math.max(...lights.map((l) => l[1])) === 0.6 && lights.every(([x, o]) => (x > 3 && x < 97) || o <= 0.151), 'reason: graph_particle_too_bright');
+    const counts = [100, 400, 2000].map((len, i) => { gp2.show(long(len), true); frameAt(10000 + i * 100); return dotsOf().length; });
+    ok(counts.join() === '1,2,3', 'reason: graph_particle_count ' + counts.join());
+    const order = gh.kids[0].kids.map((x) => (/^aibg-edge/.test(x.attrs.class) ? 'line' : circles(x).length ? 'dots' : /^aibg-cell/.test(x.attrs.class) ? 'cell' : '')).filter(Boolean).join();
+    ok(order === 'line,dots,cell,cell', 'reason: graph_particle_over_a_cell ' + order);
+    gp2.destroy(); RAF.live.clear(); for (const [id, f] of held) RAF.live.set(id, f);
     // 一輪結束:不再要下一格
     a.show(data(true), false); const n1 = RAF.asked; a.kick(); pump(5, 2000, 40);
     ok(RAF.live.size === 0 && RAF.asked === n1 && pw === 1, 'reason: graph_runs_after_round_ended ' + (RAF.asked - n1));
@@ -9420,6 +9455,7 @@ const shortcutChecks = (async () => {
     o.appendChild = function (c) { c.parentNode = this; this.childNodes.push(c); return c; };
     o.setAttribute = function (k, v) { this.attrs[k] = String(v); }; o.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; }; o.removeAttribute = function (k) { delete this.attrs[k]; };
     o.addEventListener = function (t, f) { this.on[t] = f; }; o.click = function () { this.on.click({ preventDefault() {} }); };
+    Object.assign(o, { offsetWidth: 20, offsetHeight: 12, offsetTop: 0, clientWidth: 600, clientHeight: 30 }); Object.defineProperty(o, 'offsetLeft', { get() { return 100 * this.parentNode.childNodes.indexOf(this); } });
     o.focus = function () { this.focused++; }; o.scrollIntoView = function () { this.seen++; };
     const is = (x, q) => q.split(',').some((p) => { const t = p.trim(); return t[0] === '.' ? x.className.split(' ').includes(t.slice(1)) : t[0] === '[' ? t.slice(1, -1) in x.attrs : x.tagName === t.toUpperCase(); });
     o.querySelectorAll = function (q) { const out = []; const walk = (x) => { for (const c of x.childNodes) { if (is(c, q)) out.push(c); walk(c); } }; walk(this); return out; };
@@ -9465,7 +9501,8 @@ const shortcutChecks = (async () => {
   const tick = async () => { for (let i = 0; i < 8; i++) await new Promise((res) => setImmediate(res)); };
   const mk = (store) => {
     const { root, byId } = parse(html), c = { L: {}, gets: [], timers: [], told: [], store, encodeURIComponent, isNaN };
-    c.window = c; c.dfName = (id) => ({ i1: '<b>Kiwi</b>', i2: 'Fig' }[id] || '');
+    c.window = c; c.W = {}; c.addEventListener = (t, f) => { c.W[t] = f; }; c.flow = []; c.AibGraph = { create: (host) => ({ show: (d, on) => c.flow.push([host.attrs.id, on, d.layout.edges.map((e) => JSON.stringify(e.points)).join()].join(' ')) }) };
+    c.dfUp = (id) => ({ i1: ['i1', 'n1', 'm1'], i2: ['i2', 'm1'] }[id] || []); c.dfName = (id) => ({ i1: '<b>Kiwi</b>', i2: 'Fig' }[id] || '');
     c.CustomEvent = class { constructor(type, o) { this.type = type; Object.assign(this, o); } };
     c.MutationObserver = class { constructor(f) { c.changed = f; } observe() {} };
     c.document = { hidden: false, getElementById: (id) => byId[id] || null, createElement: mkNode, querySelectorAll: (q) => root.querySelectorAll(q), querySelector: (q) => root.querySelector(q), addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); }, dispatchEvent: (e) => { c.told.push(e); for (const f of c.L[e.type] || []) f(e); } };
@@ -9528,6 +9565,28 @@ const shortcutChecks = (async () => {
     ok(!d.$('dfShNone').hidden && d.$('dfShMsg').hidden, 'reason: shell_nothing_waits_unsaid');
     // 沒有 AI 在做:沒有東西在動
     ok(!d.dots().some((x) => x.includes('live')), 'reason: shell_moves_with_nobody_at_work');
+    // 3.3.5 r2a 粒子:有 AI 在做才放,從第一站到現在那一站;一樣的線不從頭來;沒人在做、窄畫面兩排、做完了就拿掉
+    const e = mk({}); e.say = { at: 'dev', working: 1, waiting: [w('accept', 'i1'), w('agree', 'i2'), w('merge', 'i2'), w('answer', 'lost')], n: { dev: 4 }, total: 4 };
+    e.fire('dfw:open', { id: 'dfp_1' }); await tick();
+    ok(e.flow.join() === 'dfStnFlow true [[10,18],[410,18]]' && !e.$('dfStnFlow').hidden && e.$('dfMiniFlow').hidden, 'reason: shell_flow_not_on_the_line ' + e.flow.join());
+    e.fire('dfw:did'); await e.run(); ok(e.flow.length === 1, 'reason: shell_flow_starts_again');
+    // 左邊收起來:流到最下面那個有人在做的;等你的圈和數字在它自己那一點,任務算在上面那一個
+    const mini = e.$('dfMini'), dot = (cls, item, top, live) => { const x = mkNode('button'); x.className = 'k ' + cls; x.attrs['data-item'] = item; x.attrs['data-live'] = live ? '1' : ''; x.attrs['aria-label'] = item; x.offsetTop = top; return mini.appendChild(x); };
+    const dotsAt = (live) => { mini.childNodes = []; mini.hidden = false; mini.appendChild(mkNode('svg')); return [dot('dfmj idle', 'm1', 40, live), dot('dfdot waiting', 'n1', 80, live), dot('dfdot idle', 'n2', 120, false)]; };
+    let [m1, n1, n2] = dotsAt(true); e.fire('dfw:side');
+    ok(e.flow[1] === 'dfMiniFlow true [[210,30],[210,86]]', 'reason: shell_mini_flow_differs ' + e.flow[1]);
+    const num = (x) => { const b = x.querySelector('.dfwn'); return b && !b.hidden ? b.textContent : ''; };
+    ok([m1, n1, n2].map((x) => num(x) + (/ wt$/.test(x.className) ? '!' : '')).join() === '2!,1!,' && n1.attrs['aria-label'] === 'n1 · 等你 1', 'reason: shell_mark_on_another_dot ' + [m1, n1, n2].map((x) => num(x) + x.className).join());
+    e.say.waiting = [w('merge', 'i2')]; e.fire('dfw:did'); await e.run();
+    ok([m1, n1, n2].map(num).join() === '1,,' && n1.className === 'k dfdot waiting' && n1.attrs['aria-label'] === 'n1', 'reason: shell_mark_left_behind');
+    [m1, n1, n2] = dotsAt(false); e.fire('dfw:side'); ok(e.flow[2] === 'dfMiniFlow false ' && e.$('dfMiniFlow').hidden, 'reason: shell_mini_flow_to_nobody');
+    for (const x of e.$('dfStations').childNodes.slice(3)) x.offsetTop = 90;
+    e.W.resize(); ok(e.flow[3] === 'dfStnFlow false ' && e.$('dfStnFlow').hidden, 'reason: shell_flow_over_two_rows');
+    for (const x of e.$('dfStations').childNodes) x.offsetTop = 0;
+    e.W.resize(); const f0 = e.flow.length; e.say.working = 0; e.fire('dfw:did'); await e.run();
+    ok(f0 === 5 && e.flow[5] === 'dfStnFlow false ' && e.$('dfSide').dataset.live === '', 'reason: shell_flows_with_nobody_at_work');
+    e.say = { at: 'done', working: 1, waiting: [], n: {}, total: 0 }; e.fire('dfw:did'); await e.run();
+    ok(e.flow.length === 6, 'reason: shell_flows_when_all_is_done');
     // 讀不到:寫讀不到,不寫沒有;站照 AIB 給的;整份讀不到就停在第一站
     d.say = { at: 'team', working: 0, unreadable: 'merge' }; d.fire('dfw:open', { id: 'dfp_2' }); await tick();
     ok(d.shown() === 'team' && !d.$('dfShMsg').hidden && d.$('dfShMsg').textContent === W.bad && d.$('dfShNone').hidden, 'reason: shell_unread_is_nothing');

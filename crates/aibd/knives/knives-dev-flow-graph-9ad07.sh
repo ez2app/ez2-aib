@@ -163,6 +163,14 @@ kj ' && !S.saving && ' \
 kj '      if (t - S.last >= 1000 / FPS_MAX) { S.last = t; paintDots(t); }' \
    '      { S.last = t; paintDots(t); }' \
    the_page_is_checked_without_a_browser
+# DGR30a (15i graph_particle_speed) the particles run at their old pace
+kj 'const SPEED = 28,' 'const SPEED = 90,' the_page_is_checked_without_a_browser
+# DGR30b (15i graph_particle_too_bright) nothing fades at the ends
+kj 'Math.min(1, f / FADE, (1 - f) / FADE)' '1' the_page_is_checked_without_a_browser
+# DGR30c (15i graph_particle_count) a long line is full of them
+kj 'Math.min(EACH_MAX, Math.floor(len / GAP))' 'Math.floor(len / GAP)' the_page_is_checked_without_a_browser
+# DGR30d (15i graph_particle_over_a_cell) they cover what they pass
+kj 'S.under.appendChild(c); S.dots.push(c);' 'root.appendChild(c); S.dots.push(c);' the_page_is_checked_without_a_browser
 # DGR31 (15i graph_power_asked_elsewhere) the power is asked at every kick
 kj '    function kick() { if (!S.raf && canRun()) S.raf = requestAnimationFrame(frame); }' \
    "    function kick() { if (typeof o.power === 'function') o.power(); if (!S.raf && canRun()) S.raf = requestAnimationFrame(frame); }" \

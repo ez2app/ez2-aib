@@ -593,7 +593,7 @@
     },
     {
       "key": "ui.devflow.lv_major",
-      "zh-TW": "大項目",
+      "zh-TW": "大項",
       "en": "Major item",
       "ja": "大項目",
       "ko": "큰 항목",
@@ -626,7 +626,7 @@
     },
     {
       "key": "ui.devflow.e_empty_item",
-      "zh-TW": "這個小項目底下還沒有任務,先加任務再領",
+      "zh-TW": "這個小項底下還沒有任務,先加任務再領",
       "en": "There is no task under this small item yet; add one first",
       "ja": "この小項目にはまだタスクがありません。先にタスクを追加してください",
       "ko": "이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요",
@@ -3431,7 +3431,7 @@
     },
     {
       "key": "ui.devflow.page.bf_ask",
-      "zh-TW": "會補審 {n} 個小項目",
+      "zh-TW": "會補審 {n} 個小項",
       "en": "{n} small item(s) will be reviewed again",
       "ja": "{n} 件の小項目を追加でレビューします",
       "ko": "소항목 {n}개를 추가로 검토합니다",
@@ -3728,7 +3728,7 @@
     },
     {
       "key": "ui.devflow.split.none",
-      "zh-TW": "草稿確認後,負責拆解的 AI 會把它拆成總綱、大項目、小項目、任務。",
+      "zh-TW": "草稿確認後,負責拆解的 AI 會把它拆成總綱、大項、小項、任務。",
       "en": "Once the draft is confirmed, the AI breaking it down splits it into an outline, major items, minor items and tasks.",
       "ja": "下書きが確認されると、分解を担当する AI が総綱・大項目・小項目・タスクに分けます。",
       "ko": "초안이 확인되면 분해를 맡은 AI가 총강·큰 항목·작은 항목·작업으로 나눕니다.",
@@ -3849,7 +3849,7 @@
     },
     {
       "key": "ui.devflow.split.lv_major",
-      "zh-TW": "大項目",
+      "zh-TW": "大項",
       "en": "Major item",
       "ja": "大項目",
       "ko": "큰 항목",
@@ -3860,7 +3860,7 @@
     },
     {
       "key": "ui.devflow.split.lv_minor",
-      "zh-TW": "小項目",
+      "zh-TW": "小項",
       "en": "Minor item",
       "ja": "小項目",
       "ko": "작은 항목",
@@ -4311,7 +4311,7 @@
     },
     {
       "key": "ui.devflow.split.e_last",
-      "zh-TW": "至少要留一個大項目。",
+      "zh-TW": "至少要留一個大項。",
       "en": "At least one major item stays.",
       "ja": "大項目は少なくとも 1 つ残します。",
       "ko": "큰 항목은 적어도 하나 남겨야 합니다.",
@@ -5026,7 +5026,7 @@
     },
     {
       "key": "ui.devflow.team.minors",
-      "zh-TW": "負責的小項目",
+      "zh-TW": "負責的小項",
       "en": "Minor items it writes",
       "ja": "担当する小項目",
       "ko": "맡는 작은 항목",
@@ -5279,7 +5279,7 @@
     },
     {
       "key": "ui.devflow.team.e_twice",
-      "zh-TW": "同一個小項目只給一個寫的 AI。",
+      "zh-TW": "同一個小項只給一個寫的 AI。",
       "en": "A minor item has one writing AI.",
       "ja": "1 つの小項目は書く AI 1 つだけです。",
       "ko": "작은 항목 하나는 쓰는 AI 하나만 맡습니다.",
@@ -5290,7 +5290,7 @@
     },
     {
       "key": "ui.devflow.team.e_unassigned",
-      "zh-TW": "還有小項目沒人寫。",
+      "zh-TW": "還有小項沒人寫。",
       "en": "A minor item has nobody writing it.",
       "ja": "誰も書かない小項目があります。",
       "ko": "아무도 쓰지 않는 작은 항목이 있습니다.",
@@ -9514,7 +9514,7 @@
     },
     {
       "key": "ui.devflow.card.lv_major",
-      "zh-TW": "大項目",
+      "zh-TW": "大項",
       "en": "Major item",
       "ja": "大項目",
       "ko": "큰 항목",
@@ -9525,7 +9525,7 @@
     },
     {
       "key": "ui.devflow.card.lv_minor",
-      "zh-TW": "小項目",
+      "zh-TW": "小項",
       "en": "Minor item",
       "ja": "小項目",
       "ko": "작은 항목",

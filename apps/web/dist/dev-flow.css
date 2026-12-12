@@ -79,7 +79,7 @@
 .dfcell{padding:7px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);min-width:0}
 .dfcell.movable{border-color:var(--gold);cursor:grab}
 .dfcell.over{box-shadow:0 -3px 0 0 var(--gold)}
-.dfcell.shake{animation:dfshake .35s ease-in-out 2}
+.dfcell.shake{animation:dfshake .28s ease-in-out}
 @keyframes dfshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
 @media (prefers-reduced-motion:reduce){.dfcell.shake{animation:none}}
 .dfcellhead{display:flex;align-items:baseline;gap:8px;min-width:0;flex-wrap:wrap;cursor:pointer}
@@ -135,14 +135,24 @@
 .dftabs{display:flex;gap:4px;flex-wrap:wrap}
 .dftabs .k.on{box-shadow:0 0 0 1px var(--gold);color:var(--gold)}
 .dftabs[hidden],.dfsrows[hidden],.dfmini[hidden],.dfpop[hidden],.dfcard[hidden],.dfrows[hidden]{display:none}
-.dfsrows{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.dfsr{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:3px 4px;border-radius:6px;min-width:0}
-.dfsr.lay2{padding-left:18px}
-.dfsr.lay3{padding-left:32px}
-.dfsr.lay4{padding-left:46px}
+.dfsrows{list-style:none;margin:0;padding:0;display:grid}
+.dfsr{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px;min-width:0;--in:linear-gradient(var(--line2),var(--line2));background-repeat:no-repeat;background-size:1px 100%}
+/* 一層 16px;每往下一層,左邊多一條連線 */
+.dfsr.lay2{padding-left:20px;background-image:var(--in);background-position:12px 0}
+.dfsr.lay3{padding-left:36px;background-image:var(--in),var(--in);background-position:12px 0,28px 0}
+.dfsr.lay4{padding-left:52px;background-image:var(--in),var(--in),var(--in);background-position:12px 0,28px 0,44px 0}
+.dfly{flex:none;padding:0 5px;border:1px solid var(--line);border-radius:5px;font-size:10.5px;line-height:15px;color:var(--dim);white-space:nowrap}
+.dfly.outline{border-color:var(--gold);background:var(--gold);color:var(--gold-ink);font-weight:600}
+.dfly.major{border-color:var(--gold);color:var(--gold2)}
+.dfly.minor{border-color:var(--dim);color:var(--text)}
 .dfsr .k.dfsn{flex:1 1 8em;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:none;border:0;box-shadow:none;padding:2px 0;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 .dfsr .k.dfsn:focus-visible,.dfmini .k.dfdot:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
-.dfsr .k.dftg{padding:0 6px;font-size:11px}
+.dfsr .k.dftg{flex:none;width:16px;height:20px;min-height:0;padding:0;display:grid;place-items:center;border:0;background:none;box-shadow:none}
+.dfsr .k.dftg::before{content:"";width:6px;height:6px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(-45deg);transition:transform .2s}
+.dfsr .k.dftg:hover::before{border-color:var(--gold)}
+.dfsr .k.dftg[aria-expanded="true"]::before{transform:translateY(-2px) rotate(45deg)}
+.dfsr .k.dftg:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.dftg0{flex:none;width:16px}
 .dfsr .dfat,.dfsr .dfai,.dfbd .dfai{font-size:11.5px;color:var(--dim);white-space:nowrap}
 .dfpbar{width:60px;height:6px;accent-color:var(--green)}
 .dfdot{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid var(--line2);box-sizing:border-box;flex:none;background:none}
@@ -151,7 +161,6 @@
 .dfdot.waiting{background:var(--gold);border-color:var(--gold)}
 .dfmini{display:flex;flex-direction:column;align-items:center;gap:6px;width:40px}
 .dfmini .k.dfdot{width:12px;height:12px;padding:0;border-radius:50%;box-shadow:none;cursor:pointer}
-.dfmini .k.dfdot.lay1{width:14px;height:14px}
 .dfring{width:32px;height:32px;transform:rotate(-90deg)}
 .dfring circle{fill:none;stroke-width:4}
 .dfring .bg{stroke:var(--line2)}

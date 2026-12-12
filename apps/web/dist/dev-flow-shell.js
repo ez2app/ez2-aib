@@ -128,9 +128,50 @@
   function draw() {
     if (document.hidden || !S.id) return;
     for (const p of pans()) p.hidden = p.dataset.at !== S.at;
-    drawStations(); drawWaits(); sums();
+    drawStations(); drawWaits(); sums(); marks(); flows();
     const m = $('dfShMsg'), bad = S.asked && !S.got;
     m.hidden = !bad; put(m, bad ? W.bad : '');
+  }
+
+  // ── 粒子(r2a):畫的與停的都是 graph.js 那一支;從第一站流到正在做的那一站,左邊收起來的那一排也一樣。沒有 AI 在做就不放 ──
+  const FLOW = {};
+  const busyNow = () => !!S.got && Number(S.got.working) > 0;
+  function flow(id, pts) {
+    const host = $(id), on = pts.length > 1;
+    host.hidden = !on;
+    if (!window.AibGraph || (!on && !FLOW[id])) return;
+    const size = [host.clientWidth, host.clientHeight], sig = JSON.stringify([pts, size]);
+    const f = FLOW[id] || (FLOW[id] = { sig: '', g: window.AibGraph.create(host, { lang, power: () => read('/api/v1/power') }) });
+    if (f.sig === sig) return; // 一樣的線:讓它繼續走,不從頭來
+    f.sig = sig;
+    f.g.show({ cells: [], layout: { edges: on ? [{ kind: 'ok', lit: true, points: pts }] : [], box: { min: [0, 0], max: size } } }, on);
+  }
+  function flows() {
+    const now = STATIONS.indexOf(S.now), all = Array.from($('dfStations').childNodes), from = all[0], to = all[now];
+    const mid = (x) => x.offsetLeft + x.offsetWidth / 2;
+    const line = busyNow() && now > 0 && S.now !== 'done' && from.offsetTop === to.offsetTop; // 窄畫面排成兩排:沒有一條線可走
+    flow('dfStnFlow', line ? [[mid(from), 18], [mid(to), 18]] : []);
+    const mini = $('dfMini'), kids = mini.hidden ? [] : Array.from(mini.childNodes), top = kids[0];
+    const at = kids.filter((x) => x.dataset && x.dataset.live).pop(); // 一列裡最下面那個有人在做的:小項先於它上面的大項
+    const down = busyNow() && at && at.offsetTop > top.clientHeight; // 窄畫面橫著排:不放
+    flow('dfMiniFlow', down ? [[mid(at), top.clientHeight], [mid(at), at.offsetTop + at.offsetHeight / 2]] : []);
+    $('dfSide').dataset.live = busyNow() ? '1' : '';
+  }
+  // 收起來的光點:有事等你的,外面多一圈、右上一個數字;任務沒有點,算在它上面那一個
+  function marks() {
+    const mini = $('dfMini'), dots = mini.hidden ? [] : Array.from(mini.childNodes).filter((x) => x.dataset && x.dataset.item), n = {};
+    for (const w of waits()) {
+      const on = (w.item && window.dfUp ? window.dfUp(w.item) : []).find((id) => dots.some((d) => d.dataset.item === id));
+      if (on) n[on] = (n[on] || 0) + 1;
+    }
+    for (const d of dots) {
+      const k = n[d.dataset.item] || 0, had = d.querySelector('.dfwn');
+      if (!d.dataset.say) d.dataset.say = d.getAttribute('aria-label');
+      const b = had || d.appendChild(el('span', 'dfwn'));
+      b.hidden = !k; put(b, k ? String(k) : '');
+      d.className = d.className.replace(/ wt\b/, '') + (k ? ' wt' : '');
+      d.setAttribute('aria-label', d.dataset.say + (k ? ' · ' + fill(W.n, { n: k }) : ''));
+    }
   }
 
   // ── 等你 ──
@@ -222,7 +263,7 @@
     drawStations();
     load();
   });
-  document.addEventListener('dfw:close', () => { S.id = ''; S.got = null; clearTimeout(S.t); });
+  document.addEventListener('dfw:close', () => { S.id = ''; S.got = null; clearTimeout(S.t); flows(); });
   document.addEventListener('dfw:event', (ev) => {
     const blk = String(ev.detail || '');
     if (!S.id || !/^data:/m.test(blk) || !/"type":"(?:dev_flow\.|seat\.merged_back")/.test(blk)) return;
@@ -232,6 +273,8 @@
   document.addEventListener('dfw:did', () => { if (S.id) poke(); }); // 別支程式的派人、換夾、要先有:沒有事件的,自己做完就讀
   document.addEventListener('dfw:again', () => load()); // 事件串流斷了又接上:斷著時的可能漏了
   document.addEventListener('dfw:items', () => { if (S.id) { drawWaits(); poke(); } }); // 名字讀到了;自己改了樹、派了人也會走到這裡
+  document.addEventListener('dfw:side', () => { if (S.id) { marks(); flows(); } }); // 左邊的樹重畫了
+  window.addEventListener('resize', () => { if (S.id) flows(); });
   document.addEventListener('dfw:at', (ev) => { // dev-flow.js 要人看某一站的某一段
     const d = ev.detail || {};
     if (!S.id) return;

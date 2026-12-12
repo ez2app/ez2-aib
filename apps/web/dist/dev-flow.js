@@ -50,16 +50,16 @@
       e_page: '只有從這台電腦的 AIB 工作區打開的頁面能建立專案',
       e_net: '連不上 AIB,不確定有沒有建好;再按一次會重送同一次,不會建出兩個',
       e_other: '沒有建立',
-      open: '打開', back_all: '全部專案', tree_empty: '還沒有小項目。在下面加第一個。',
-      add_top: '加一個小項目', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
-      lv1: '小項目', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項目', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項目底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
+      open: '打開', back_all: '全部專案', tree_empty: '還沒有小項。在下面加第一個。',
+      add_top: '加一個小項', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
+      lv1: '小項', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
       skip: '先不做', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
       tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
       e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
       e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
       e_est: '預計分鐘是 1–10000', e_why: '原因 1–200 字,前後不能有空白', e_page_act: '只有從這台電腦的 AIB 工作區打開的頁面能改',
       e_net_act: '連不上 AIB,不確定有沒有改好;再按一次會重送同一次,不會改兩次', e_other_act: '沒有改成', e_tree_read: '讀不到這個專案的項目',
-      prog_head: '進度', prog_empty: '還沒有任務。在上面的小項目下面加任務,這裡就會列出它在哪一格、花了多少時間。',
+      prog_head: '進度', prog_empty: '還沒有任務。在上面的小項下面加任務,這裡就會列出它在哪一格、花了多少時間。',
       p_idle: '還沒開始', p_working: '做事中', p_waiting: '等待中', p_back: '等 AI 動作', p_from_act: '回來之後,做事的時間從 AI 第一個動作算起', p_callback: '中斷,等你叫回:到工作區重開它,會從這一格接著做',
       p_off: '暫停中(外掛關著)', p_res: '等資源', p_unknown: '新版 AIB 的狀態', p_cell: '在「{cell}」這一格', c_claim: '領取', c_code: '寫程式', c_review: '互相審查', c_lookback: '回頭看', c_other: '其他步驟', p_nocell: '還沒進任何一格',
       p_spent: '已花 {t}', p_est: '(含推算)', p_since: '從 {at} 起', p_bad: '讀不到這個任務的進度', d_lt1: '不到 1 分鐘', d_m: '{m} 分鐘', d_hm: '{h} 小時 {m} 分鐘',
@@ -81,9 +81,9 @@
       kd_checked: 'AIB 核過', kd_said: 'AI 說的', kd_cannot: '沒辦法核', v_pass: '過', v_fail: '退回',
       f_head: '頭碼', f_head_now: '審的時候的頭碼', f_files: '改了哪些檔', f_out_of_scope: '範圍外', f_before_claim: '領取前就 commit 的檔(合回會一起帶進去)', f_before_commits: '領取前就有、沒人審過的提交(合回會一起帶進去)', f_test_files: '動到的測試檔', f_test_runs: '測試紀錄', f_uncommitted: '沒 commit 的改動', f_uncommitted_v: '不算(合回不帶)', f_none: '沒有', f_no_runs: '沒有測試紀錄,不能算過', r_red: '(最後一次是紅的)', r_unclear: '(看不出紅綠)', f_runs_alone: '要單獨跑一次測試指令,不接管線(不接 |、;、&&,不放到背景 &,前面不加 !,不包在 $( )、<( )、>( ) 或反引號裡,只寫一行),再交完成單',
       m_passed: '審過 {n} / {need}', m_wait: '還等 {n} 位審', m_back: '第 {n} 條退回 {t} 次,停下來問你', m_merge: '合回', m_merged: '合回好了(只在本機分支,沒有推)', m_not_ready: '還不能合回:審過的不夠,或審過之後又改了', m_bad: '沒有合成:審過之後又改過或合不進去,到工作區看寫的那位 AI', m_moved: '審過之後又改了,要重交完成單', m_now_unread: '讀不到寫的那位 AI 現在的版本,合回先不亮', m_brings: '會一起帶進還沒審過的 {names}', m_loose: '有 {n} 個提交不屬於任何一項任務,沒有人審過:請那位 AI 交(或重交)它最近領的那一項,完成單會列出這些提交,再審', m_waits: '等「{name}」審過', m_waits_other: '等另一項審過', m_lacks: '「{name}」審過的那一版沒有這裡的幾筆提交:請做「{name}」的 AI 把它們帶進去,再交一次', m_unseen: '會一起帶進 {n} 個沒審過的提交', m_rewritten: '寫的那位 AI 改寫過審過的提交:要它重交完成單再審', m_base_busy: '沒有合回:要合進去的那位 AI 正在忙,等它停下再按一次', m_base_dirty: '沒有合回:要合進去的資料夾有還沒提交的檔', m_conflict: '沒有合回:兩邊改到同一個地方,合不起來。到工作區請寫的那位 AI 處理', m_in_way: '沒有合回:要合進去的資料夾裡有不在版本裡的檔,合回會蓋掉它:{files}。請那位 AI 先移開,再按一次', m_not_begun: '沒有合回:合併沒有開始,資料夾沒有變。再按一次', m_in_use: '沒有合回:別的 git 正在用要合進去的資料夾。等一下再按一次;一直這樣,請那位 AI 看看 .git 裡是不是留著 index.lock', m_old_git: '沒有合回:這台電腦的 git 太舊。更新到 2.38 或更新的版本,再按一次', m_rolling: '沒有合回:正在退回,等它做完再按一次', m_nothing: '沒有新的東西要合', m_ref_moved: '沒有合回:完成單留下的版本對不上了,要重交完成單再審', m_other_folder: '沒有合回:寫的那位 AI 的碼,不是從這個專案現在用的資料夾分出來的。請換一位來寫,再交一次', m_no_folder: '沒有合回:讀不到這個專案用的資料夾,或讀不到那位 AI 的碼從哪裡分出來。重新整理再試一次', m_unmarked: '一起帶進 {n} 個沒審過的提交', m_unkept: '這次合回沒有記下來,再按一次合回就會補記', m_rewritten_other: '一起帶進來的另一位 AI 改寫過審過的提交:要它重交完成單再審', m_no: '沒有合回', m_then: '都審過就能合回', m_settings: '沒有合回:改到 AI 的設定檔,或推送後會自動執行的檔,要你讀過再自己合', m_half: '合到一半停住,也退不回去:要合進去的資料夾現在卡在合併中。先不要再按,到工作區請那個資料夾的 AI 處理', m_base_unsafe: '沒有合回:要合進去的資料夾,git 設定裡有 AIB 不放行的項目,先請人看過', m_unsure: '不確定有沒有合回:沒等到結果。重新整理再看', m_not_here: '這一項在這裡合不了:寫的那位 AI 的資料夾不是從別位 AI 的分出來的,或已經不在', m_head_moved: '沒有合回:審過之後又改了,要重交完成單再審',
-      rb_head: '流程規章', rb_name: '名稱', rb_fit: '適合什麼', rb_reviews: '幾格審查', rb_used: '用在幾個小項目', rb_fit_general: '大部分的功能', rb_version: '第 {n} 版', rb_lang: 'AI 讀的語言', rb_todo: '要做的事', rb_rules: '要守的規章', rb_n_rules: '規章 {n} 條', rb_locked: '固定', rb_movable: '可移', rb_this: '這一步', rb_every: '每一步', rb_add_line: '加一條', rb_add_rule: '加一條規章', rb_del: '刪掉', rb_up: '往前', rb_down: '往後', rb_save: '存', rb_add_review: '+', rb_add_review_t: '在這裡加一格審查', rb_add_go: '加入', rb_undo_del: '取消刪除', rb_restore: '還原預設', rb_undo_restore: '取消還原', rb_preview: 'AI 會讀到的字', rb_preview_note: '存了之後才會更新;AI 收到的就是這些字', rb_preview_bad: '讀不到 AI 會讀到的字', rb_no_review: 'AI 做偏了不會被退回', rb_fixed_why: '這一格是固定的步驟:可以改內容,不能移、不能刪', rb_range_why: '審查只能放在「寫做法」後面、「回頭看」前面', rb_drag: '拖到金線的位置放開;按 Esc 取消', rb_saved: '已存成第 {n} 版', rb_bad_read: '讀不到流程規章', rb_e_line: '每一條 1–200 字,不能有控制字元', rb_e_big: '太大了:最多 24 格、每格 20 條', rb_e_key: '這一格的代號不對或重複了,已重新讀過', rb_e_lang: '這個語言不能用', rb_e_undo: '沒有可以取消的還原',
+      rb_head: '流程規章', rb_name: '名稱', rb_fit: '適合什麼', rb_reviews: '幾格審查', rb_used: '用在幾個小項', rb_fit_general: '大部分的功能', rb_version: '第 {n} 版', rb_lang: 'AI 讀的語言', rb_todo: '要做的事', rb_rules: '要守的規章', rb_n_rules: '規章 {n} 條', rb_locked: '固定', rb_movable: '可移', rb_this: '這一步', rb_every: '每一步', rb_add_line: '加一條', rb_add_rule: '加一條規章', rb_del: '刪掉', rb_up: '往前', rb_down: '往後', rb_save: '存', rb_add_review: '+', rb_add_review_t: '在這裡加一格審查', rb_add_go: '加入', rb_undo_del: '取消刪除', rb_restore: '還原預設', rb_undo_restore: '取消還原', rb_preview: 'AI 會讀到的字', rb_preview_note: '存了之後才會更新;AI 收到的就是這些字', rb_preview_bad: '讀不到 AI 會讀到的字', rb_no_review: 'AI 做偏了不會被退回', rb_fixed_why: '這一格是固定的步驟:可以改內容,不能移、不能刪', rb_range_why: '審查只能放在「寫做法」後面、「回頭看」前面', rb_drag: '拖到金線的位置放開;按 Esc 取消', rb_saved: '已存成第 {n} 版', rb_bad_read: '讀不到流程規章', rb_e_line: '每一條 1–200 字,不能有控制字元', rb_e_big: '太大了:最多 24 格、每格 20 條', rb_e_key: '這一格的代號不對或重複了,已重新讀過', rb_e_lang: '這個語言不能用', rb_e_undo: '沒有可以取消的還原',
       gr_head: '流程圖', gr_open: '看圖', gr_close: '收起圖', gr_bad: '讀不到流程圖', gr_from_to: '這一輪從第 {n} 版開始,現在照第 {m} 版', gr_missing: '這一輪走過、這一版沒有的格:{list}', gr_set: '設定', gr_next: '接下去', gr_ok_next: '成功:接下一格', gr_fail: '失敗時', gr_f_notify: '通知你', gr_f_retry1: '重試 1 次', gr_f_retry2: '重試 2 次', gr_f_goto: '回到「{name}」', gr_f_stop: '停掉這一輪', gr_review_back: '沒過退回到', gr_yes: '要', gr_s_what: '要做什麼', gr_s_question: '要問你的話', gr_s_title: '標題', gr_s_with_time: '寫上時間', gr_s_words: '通知的話', gr_s_keep_days: '留幾天', gr_connected: '接好了,已存成第 {n} 版', gr_e_kind: '流程規章不能放這種格子', gr_own: "我的格子", gr_own_where: "自己的格子可以放在「寫做法」和「寫程式」之間，或「交完成單」之後、「審成果」或「你審」之前；兩種審查都沒有時，放在「回頭看」之前。", gr_own_todo: "要做什麼在「自己創造格子」那裡改。", gr_e_own_review: "這一格設了「做完要審查」，現在還不能放進流程。請先關掉，再另外加一格審查。", gr_e_own_ai: "這一格指定了要哪一個 AI 做，現在還不能放進流程。", gr_e_own_gone: "找不到這個格子，請重新選一個。", gr_e_setting: '設定的值不對:字 1–200、數字在範圍內', gr_e_self: '不能接回自己', gr_e_start: '不能接進開始的那一格', gr_e_range: '規章不准接到這個位置', gr_e_review: '審查沒過只能退回到前面的格子', gr_e_retry: '最多重試 2 次', gr_e_stop: '這一格不能設「停掉這一輪」', gr_e_nocell: '接到的格子不在這張圖上', gr_e_branch: '流程規章不分岔:成功只接下一格', gr_e_joined: '流程還不會照這裡寫的失敗走,先用預設的',
-      l_head: '回頭看', l_wait: '等 AI 交回頭看單', l_pct: '主項目做了 {n}%', l_moved: '上次回頭看以後別人動過 {n} 個任務', l_adjust: '調整:', l_sugg: '建議:', l_no_sugg: '沒有建議', l_read: '訊息怎麼處理:', l_summary: '總結:', l_ok: '已交,可以領下一個', l_partial: '有訊息沒關成(交單時剛好又變了),等 AI 補交', l_bad: '讀不到回頭看單',
+      l_head: '回頭看', l_wait: '等 AI 交回頭看單', l_pct: '大項做了 {n}%', l_moved: '上次回頭看以後別人動過 {n} 個任務', l_adjust: '調整:', l_sugg: '建議:', l_no_sugg: '沒有建議', l_read: '訊息怎麼處理:', l_summary: '總結:', l_ok: '已交,可以領下一個', l_partial: '有訊息沒關成(交單時剛好又變了),等 AI 補交', l_bad: '讀不到回頭看單',
       // 乙段 3.4 其餘:卡在資源上
       res_head: '卡在資源上', h_label: '這台電腦的熱度', h_normal: '正常', h_warm: '偏熱',
       h_hot: '過熱', h_very_hot: '很熱', h_danger: '危險', h_none: '讀不到等級',
@@ -111,7 +111,7 @@
       dot_done: '做完了', dot_working: '進行中', dot_waiting: '等待中', dot_idle: '還沒開始', ai_unknown: '未知品牌',
       card_close: '關閉', q_add: '加一個任務', q_go: '提出', q_agree: '同意,排進去', q_proposed: '提出了,等寫這一項的 AI 估時間', q_no_ai: '這一項還沒有寫的 AI,沒有人估時間;到「組隊」指定一位',
       q_in: '排進去了', q_state_in: '已排進去', q_state_est: 'AI 估 {m} 分鐘', q_state_again: '字改過了,等 AI 重估', q_state_wait: '等 AI 估時間', q_not_est: 'AI 還沒估這一版,還不能同意',
-      q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_deferred: '這個小項目現在是先不做,要先加回來', q_skipped: '這個小項目已經略過,不能再加任務;請加到別的小項目', tr_empty: '還沒做完:底下「{names}」沒有要做的任務,加任務或先不做', q_not_small: '任務只能加在小項目下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
+      q_already: '已經排進去了', q_item_done: '這一項已經驗收過,不能再加任務;要加請回到討論', q_deferred: '這個小項現在是先不做,要先加回來', q_skipped: '這個小項已經略過,不能再加任務;請加到別的小項', tr_empty: '還沒做完:底下「{names}」沒有要做的任務,加任務或先不做', q_not_small: '任務只能加在小項下面', q_changed: '按下之後內容又變了;請看過再按一次', b_waiting: '等你({n})', b_running: '進行中({n})',
       b_done: '完成({n})', b_cancelled: '取消({n})', b_ai: '正在做:{list}', b_no_ai: '沒有 AI 在做', b_last: '最後更新 {at}', b_accept: '等驗收 {n} 件',
       b_agree: '等同意 {n} 件', b_guard: "等你說可以 {n} 件", b_else: '還有 {n} 件要你處理', b_unread: '讀不到有幾件在等你', b_stop: '上次停在:{st}', st_dev: '開發中', st_done: '完成',
       // FLOW 2.6.3:改過的紀錄、兩版並排(四語同 GLOSSARY ui.devflow.changes.*)
@@ -120,7 +120,7 @@
       ch_cell: '一格', ch_p_kind: '格子種類', ch_p_other: '其他部分', ch_side: '跟前一版並排看', ch_side_close: '收起並排', ch_side_note: '這裡只能看,不能改。',
       ch_side_bad: '讀不到這兩版;收起來再打開會重讀', ch_more: '再看 {n} 版', ch_t_added: '這一版加的', ch_t_removed: '下一版刪了', ch_t_moved: '位置移了', ch_t_changed: '改了:{parts}',
       ch_default: '照預設', ch_set_other: '另一項設定,這裡不顯示內容', ch_ok_to: '成功後到「{name}」', ch_line_unread: '這一條讀不到',
-      rbl_pick: '點一列看它的流程', rbl_name_lab: '規章名字', rbl_new: '新增', rbl_copy: '複製這一種', rbl_rename: '改名', rbl_delete: '刪除這一種', rbl_undelete: '取消刪除', rbl_deleted: '已刪除', rbl_fit_fast: '小改動、急件', rbl_fit_strict: '重要、不能出錯的', rbl_fit_copied: '複製來的,還沒改過', rbl_fit_own: '自己建的', rbl_unknown: '讀不到名字', rbl_e_name: '名字重複或空白,保留舊的', rbl_e_long: '名字最多 40 字', rbl_e_builtin: '內建的三種不能刪', rbl_e_gone: '那一種已經刪了或不在了,已重新讀過', rbl_e_self: '不能換成它自己', rbl_e_name_back: '它的名字已經被別的用了:先把那一種改名', rbl_not_restored: '有 {n} 個你後來改過,沒有換回來', rbl_in_use: '還有 {p} 個專案、{i} 個項目在用。選換成哪一種:', rbl_replace_go: '換掉並刪除', rbl_replace_no: '不刪了', rbl_project: '這個專案用', bf_ask: '會補審 {n} 個小項目', bf_why: '審查放到了它們已經走過的位置,要補審一次;補審沒過之前不能驗收', bf_ok: '確認', bf_changed: '要補審的數目變了,請再看一次', as_lab: '照哪一種規章', as_follow: '跟上層:{name}', ta_btn: '另加規章({n})', ta_note: '只能加:接在規章後面,每一步都守;下一步才看到', ta_add: '加一條', ta_save: '存', ta_e_many: '最多 10 條', ta_plus: '+{n} 條', tk_rb: '照 {name} 第 {n} 版', a_head_person: '你審:照「怎麼試」看過每一條,對了才往下走', a_wait_first: '還要先過:{list}', a_backfill: '補審還沒過,還不能驗收', rbl_fit_from: '從 {name} 複製',
+      rbl_pick: '點一列看它的流程', rbl_name_lab: '規章名字', rbl_new: '新增', rbl_copy: '複製這一種', rbl_rename: '改名', rbl_delete: '刪除這一種', rbl_undelete: '取消刪除', rbl_deleted: '已刪除', rbl_fit_fast: '小改動、急件', rbl_fit_strict: '重要、不能出錯的', rbl_fit_copied: '複製來的,還沒改過', rbl_fit_own: '自己建的', rbl_unknown: '讀不到名字', rbl_e_name: '名字重複或空白,保留舊的', rbl_e_long: '名字最多 40 字', rbl_e_builtin: '內建的三種不能刪', rbl_e_gone: '那一種已經刪了或不在了,已重新讀過', rbl_e_self: '不能換成它自己', rbl_e_name_back: '它的名字已經被別的用了:先把那一種改名', rbl_not_restored: '有 {n} 個你後來改過,沒有換回來', rbl_in_use: '還有 {p} 個專案、{i} 個項目在用。選換成哪一種:', rbl_replace_go: '換掉並刪除', rbl_replace_no: '不刪了', rbl_project: '這個專案用', bf_ask: '會補審 {n} 個小項', bf_why: '審查放到了它們已經走過的位置,要補審一次;補審沒過之前不能驗收', bf_ok: '確認', bf_changed: '要補審的數目變了,請再看一次', as_lab: '照哪一種規章', as_follow: '跟上層:{name}', ta_btn: '另加規章({n})', ta_note: '只能加:接在規章後面,每一步都守;下一步才看到', ta_add: '加一條', ta_save: '存', ta_e_many: '最多 10 條', ta_plus: '+{n} 條', tk_rb: '照 {name} 第 {n} 版', a_head_person: '你審:照「怎麼試」看過每一條,對了才往下走', a_wait_first: '還要先過:{list}', a_backfill: '補審還沒過,還不能驗收', rbl_fit_from: '從 {name} 複製',
     },
     en: {
       title: 'AI Dev Flow', back: 'Back to workspace', loading: 'Loading', all: 'All projects',
@@ -2410,14 +2410,16 @@
   }
   function sideRow(r, rows) {
     const li = el('li', 'dfsr lay' + (Number(r.level) || 1));
-    li.setAttribute('role', 'treeitem'); li.setAttribute('data-item', r.id);
+    li.setAttribute('role', 'treeitem'); li.setAttribute('data-item', r.id); li.setAttribute('aria-level', String(Number(r.level) || 1));
     const has = rows.some((c) => c.parent === r.id && c.state === SIDE.tab);
     if (has) {
-      const t = btn(SIDE.open[r.id] ? W.tr_close : W.tr_open, () => { SIDE.open[r.id] = !SIDE.open[r.id]; sideKeep(); drawSide(); }, 'dftg');
+      const t = btn('', () => { SIDE.open[r.id] = !SIDE.open[r.id]; sideKeep(); drawSide(); }, 'dftg');
+      t.setAttribute('aria-label', SIDE.open[r.id] ? W.tr_close : W.tr_open); t.title = SIDE.open[r.id] ? W.tr_close : W.tr_open;
       t.setAttribute('aria-expanded', SIDE.open[r.id] ? 'true' : 'false');
       li.appendChild(t);
-    }
+    } else li.appendChild(el('span', 'dftg0', '')); // 底下沒有東西:沒有箭頭,名字照樣對齊
     li.appendChild(el('span', 'dfdot ' + dotOf(r), ''));
+    if (layerWord(r)) li.appendChild(el('span', 'dfly ' + r.layer, layerWord(r))); // 總綱、大項、小項、任務(3.3.5 r2)
     li.appendChild(btn(String(r.name || ''), () => openCard(r), 'dfsn'));
     if (r.progress) {
       const pg = el('progress', 'dfpbar');
@@ -2432,7 +2434,7 @@
     if (ADD.at === r.id) li.appendChild(addBox(r));
     return li;
   }
-  // 收起來的小樹:一圈(專案完成度)+ 一列一點
+  // 收起來的小樹:一圈(專案完成度),總綱、大項是圈(走到幾 %,中間是第幾個),小項是光點;任務不畫(3.3.5 r2)
   function ring(p) {
     const done = Number(p && p.done) || 0, total = Number(p && p.total) || 0;
     const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
@@ -2446,11 +2448,20 @@
     }
     return svg;
   }
+  // 自己和上面每一層
+  function upOf(id) { const out = [], rows = sideRows(); for (let r = rows.find((x) => x.id === id), n = 0; r && n < 6; r = rows.find((x) => x.id === r.parent), n++) out.push(r.id); return out; }
+  // 第幾個:每一層在同一個上層裡排第幾,和卡片上的編號同一個算法(dev_flow_card.rs 的 number_of)
+  function numOf(r) {
+    const rows = sideRows(), out = [];
+    for (let x = r, n = 0; x && n < 6; x = rows.find((y) => y.id === x.parent), n++) { const up = x.parent || ''; out.unshift(rows.filter((y) => (y.parent || '') === up).findIndex((y) => y.id === x.id) + 1); }
+    return out.join('.');
+  }
   function popShow(r, dot) {
     SIDE.pop = r.id;
     const p = $('dfPop');
     p.textContent = '';
     p.appendChild(el('b', '', String(r.name || '')));
+    if (layerWord(r)) p.appendChild(el('span', '', layerWord(r) + ' ' + numOf(r)));
     p.appendChild(el('span', '', W[DOT_WORD[dotOf(r)]] + (r.progress ? ' · ' + progWord(r.progress) : '')));
     p.hidden = false;
     dot.setAttribute('aria-describedby', 'dfPop');
@@ -2460,10 +2471,15 @@
     const m = $('dfMini');
     m.textContent = '';
     m.appendChild(ring(SIDE.got && SIDE.got.progress));
+    const live = new Set(rows.filter((r) => dotOf(r) === 'working').flatMap((r) => upOf(r.id))); // 有人在做的那些,和它們上面每一層
     for (const r of rows) {
-      if (r.state === 'cancelled') continue;
-      const d = btn('', () => openCard(r), 'dfdot ' + dotOf(r) + ' lay' + (Number(r.level) || 1));
-      d.setAttribute('aria-label', String(r.name || '') + ' · ' + W[DOT_WORD[dotOf(r)]]);
+      if (r.state === 'cancelled' || r.layer === 'task' || r.layer === 'subtask') continue;
+      const big = r.layer === 'outline' || r.layer === 'major', dot = dotOf(r);
+      const half = dot === 'idle' && r.progress && Number(r.progress.done) > 0; // 做到一半,現在沒有人在做
+      const d = btn('', () => openCard(r), (big ? 'dfmj ' : 'dfdot ') + dot + (half ? ' half' : ''));
+      if (big) { d.appendChild(ring(r.progress)); d.appendChild(el('span', 'dfmn', numOf(r).split('.').pop())); }
+      d.setAttribute('data-item', r.id); d.setAttribute('data-live', live.has(r.id) ? '1' : '');
+      d.setAttribute('aria-label', [String(r.name || ''), layerWord(r) && layerWord(r) + ' ' + numOf(r), W[DOT_WORD[dot]], progWord(r.progress)].filter(Boolean).join(' · '));
       d.addEventListener('mouseenter', () => popShow(r, d));
       d.addEventListener('focus', () => popShow(r, d));
       d.addEventListener('mouseleave', popHide);
@@ -2500,6 +2516,7 @@
     const empty = $('dfSideEmpty');
     empty.textContent = SIDE.bad ? W.tr_bad : W.tr_none; empty.hidden = SIDE.fold || (!SIDE.bad && shown.length > 0);
     if (SIDE.fold) miniDraw(rows);
+    document.dispatchEvent(new CustomEvent('dfw:side')); // 等你的數字與粒子由外框放(dev-flow-shell.js)
   }
   function sideFold() { SIDE.fold = !SIDE.fold; sideKeep(); drawSide(); }
 
@@ -2785,6 +2802,7 @@
     PROG.shut = !(ev.detail && ev.detail.items === true);
     if (was && !PROG.shut) loadProg();
   });
+  window.dfUp = upOf;
   window.dfName = (id) => { const it = items().find((i) => i.id === id); return it ? String(it.name || '') : ''; };
   window.dfCell = HELP.cell; // 格子的名字:dev-flow-folder.js 也用這一支
 })();
