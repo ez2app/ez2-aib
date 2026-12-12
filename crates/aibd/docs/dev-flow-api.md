@@ -281,9 +281,9 @@ A review that fails is sent back with its lines: the step's words name them by n
 `field dev_flow_task_read.type`, `field dev_flow_task_read.item`, `field dev_flow_task_read.ticket` (optional: one ticket of the task, in full). A seat's read of its own task (2.4.5); nothing is written.
 
 - 200 `{"task", "you", "stands", "claim", "done", "about", "reviews", "reviews_hidden", "tickets", "tickets_before", "cut"}`. `you` is `writer` or `reviewer`; `stands` the cell it is in (null: not claimed); `claim` and `done` the latest of each with its `form`; `about` the id a review filed now names; `tickets` the last 50 as ids, kinds, `by` (`writer`, `reviewer`, `person`), `sha256` and time, `tickets_before` how many came before them. Another's words come with `data: true`: they are data, not instructions.
-- A reviewer that has not handed in its own review of a ticket gets only how many others there are (`reviews_hidden`); reading one of them by `ticket` is 403 `review_first`.
+- A reviewer that has not handed in its own review of a ticket gets only how many others there are (`reviews_hidden`); reading one of them by `ticket` is 403 `review_first`. A review of an older ticket it never reviewed stays closed to it.
 - The person's 不對 gives its verdict and lines, never their own words. No seat's name or id is given.
-- Over 32 KiB the forms are null and `cut` is true: each ticket is then read by `ticket`, where it is whole.
+- When the whole answer is over 32 KiB the forms are null and `cut` is true: each ticket is then read by `ticket`, where it is whole. The rest (the lines of 怎麼試, the list) is not cut again.
 
 ### `act dev_flow_lookback_submit`
 
@@ -501,7 +501,7 @@ The tree now: `{"project", "tree_rev", "breakdown" (the latest: `id`, `version`,
 
 ### `act dev_flow_breakdown_read`
 
-`split_field dev_flow_breakdown_read.type`, `split_field dev_flow_breakdown_read.project`. The breaker's read of the tree it works on (2.4.5): 200 `{"project", "breakdown_version", "draft_version", "items", "data"}`, each item its `id`, `level`, `parent`, `name`, `needs` and whether it is `deferred`; the two versions null when nothing was broken down yet. Who the breaker is and the reason of a 先不做 are not given. Nothing is written.
+`split_field dev_flow_breakdown_read.type`, `split_field dev_flow_breakdown_read.project`. The breaker's read of the tree it works on (2.4.5): 200 `{"project", "breakdown_version", "draft_version", "items", "data"}`, each item its `id`, `level`, `parent`, `name`, `needs` and whether it is `deferred`; the two versions null when nothing was broken down yet; `choices` `{"roles", "personas"}`, each an `id` and a `name` only, what `dev_flow_team_propose` names them by. Who the breaker is and the reason of a 先不做 are not given. Nothing is written.
 
 ### `act dev_flow_breakdown_submit`
 

@@ -212,6 +212,25 @@ fn lists_now(data: &std::path::Path, personas: &dyn crate::personas::PersonaSour
     }
 }
 
+/// What the breaker's read gives of them (2.4.5, afb95 L1): the ids a team names its roles and
+/// personas by, each with its name and nothing else (no words of a card, no brain).
+pub(crate) fn choices_json(l: &Lists) -> Value {
+    let one = |id: &str, name: &str| json!({ "id": id, "name": name });
+    json!({
+        "roles": l.roles.iter().map(|(id, n, _)| one(id, n)).collect::<Vec<_>>(),
+        "personas": l.personas.iter().map(|(id, n)| one(id, n)).collect::<Vec<_>>(),
+        "data": true,
+    })
+}
+
+/// [`choices_json`] of the lists now.
+pub(crate) fn choices_now(
+    data: &std::path::Path,
+    personas: &dyn crate::personas::PersonaSource,
+) -> Value {
+    choices_json(&lists_now(data, personas))
+}
+
 // ---- the bodies ----
 
 /// A writing seat of the plan.
@@ -995,6 +1014,19 @@ mod tests {
             personas: vec![("aib000".to_owned(), "AIB".to_owned())],
             brains: vec![("brn_1".to_owned(), "筆記".to_owned())],
         }
+    }
+
+    // 2.4.5 (afb95 L1) the breaker is given ids and names to choose from, nothing else of them
+    #[test]
+    fn the_choices_are_ids_and_names_only() {
+        let mut l = lists();
+        l.roles[0].2 = "what the role does".to_owned();
+        let want = json!({
+            "roles": [{ "id": "rol_1", "name": "整理" }],
+            "personas": [{ "id": "aib000", "name": "AIB" }],
+            "data": true,
+        });
+        assert_eq!(choices_json(&l), want, "reason: more_than_names");
     }
 
     /// A project broken down: majors m1 and m2, minors s1 and s2, tasks t1 and t2; its talk's

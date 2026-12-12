@@ -107,6 +107,22 @@ ts '    if crate::dev_flow_read::flow_mode_may(Some(mode)) {' '    if !mode.is_e
 ts '    let flow = crate::dev_flow_read::flow_mode_may(Some(mode));' '    let flow = !mode.is_empty();' \
    a_codex_seat_gets_the_talk_tools_as_settings
 
+# DFT23 (T8, afb95 N2) the step machine plans a review of an old claim
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs \
+   '        named_latest(f, &claim.id)?;' '        named_latest(f, f.about.unwrap_or(&claim.id))?;' \
+   --expect-fail the_step_machine_asks_which_claim_a_plans_review_names \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
+# DFT24 (T8, afb95 N2) the write asks a plan's review of the done
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '        ReviewOf::Plan => TicketKind::Claim,' '        ReviewOf::Plan => TicketKind::Done,' \
+   --expect-fail a_review_whose_done_changed_in_between_is_not_written \
+   -- cargo test -p aib-store --locked --lib flow::tests::
+# DFT25 (afb95 L1) the breaker is given the words of a role too
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_team.rs \
+   '.map(|(id, n, _)| one(id, n))' '.map(|(id, _, n)| one(id, n))' \
+   --expect-fail the_choices_are_ids_and_names_only \
+   -- cargo test -p aibd --locked --lib dev_flow_team::tests::
+
 # DFT0 the control: a change to a comment only must leave the tool's tests green (R18)
 python3 -I - crates/aibd/src/dev_flow_tool.rs <<'PY'
 import subprocess, sys

@@ -12849,4 +12849,35 @@ mod tests {
             "reason: planned_on_an_old_done"
         );
     }
+
+    // 2.4.5 T8 (afb95 N2) the same of a plan, asked by the step machine alone
+    #[test]
+    fn the_step_machine_asks_which_claim_a_plans_review_names() {
+        let h = here();
+        let item = h.item(&[A], &[B]);
+        h.quiet_book(&h.project(), GENERAL);
+        let first = ticket_id(&ok(h.seat(A, &file(&item, "claim", "mine", "c1"))));
+        ok(h.seat(B, &fail(&item, "f1")));
+        let now = ticket_id(&ok(h.seat(A, &file(&item, "claim", "mine again", "c2"))));
+        let row = h.db.item(&item).expect("read").expect("item");
+        let body = form(&item, "review", "fine");
+        let asked = |about: &str| {
+            let filer = Filer::Seat(B.to_owned());
+            h.steps.prepare(&Filing {
+                item: &row,
+                kind: TicketKind::Review,
+                filer: &filer,
+                id: "dft_r",
+                body: &body,
+                about: Some(about),
+                now: AT,
+            })
+        };
+        assert!(asked(&now).is_ok(), "reason: latest_refused");
+        let late = asked(&first);
+        assert!(
+            matches!(late, Err(Stop::Flow(FlowRefused::TicketChanged(_)))),
+            "reason: planned_on_an_old_claim"
+        );
+    }
 }

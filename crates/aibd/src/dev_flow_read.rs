@@ -36,7 +36,8 @@ use std::time::Instant;
 pub const TASK_READ: &str = "dev_flow_task_read";
 pub(crate) const TASK_READ_TAKES: &str = "type, item, ticket?";
 
-/// The most one read is, in bytes, unless it is of one ticket.
+/// A read over this many bytes, unless it is of one ticket, gives no form; what is left (the
+/// lines of 怎麼試, the list) is not cut again. A size to keep reads short, not a defence.
 pub const READ_MAX: usize = 32 * 1024;
 /// How many of the task's last tickets a read lists.
 pub const LISTED: usize = 50;
@@ -364,7 +365,8 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
             return Err(Refused::new(
                 StatusCode::FORBIDDEN,
                 "review_first",
-                "another's review of a ticket you have not reviewed yet: hand in yours first",
+                "another's review of a ticket you did not review is not shown: hand in yours of the \
+                 latest first; one of an older ticket stays closed to you",
             ));
         }
         let v = json!({ "item": item.id, "ticket": in_full(t, &writers, seat) });

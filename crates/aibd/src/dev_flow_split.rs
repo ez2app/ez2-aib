@@ -2031,6 +2031,16 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     said(with_cx(&st, move |cx| page_answer(act, cx, &key, &by, &body, fresh)).await)
 }
 
+/// The breaker's read with what a team may choose from beside it (2.4.5, afb95 L1); `choices` is
+/// asked for only when the read was answered.
+fn with_choices(said: Said, choices: impl FnOnce() -> Value) -> Said {
+    let (status, mut v) = said?;
+    if status == StatusCode::OK {
+        v["choices"] = choices();
+    }
+    Ok((status, v))
+}
+
 /// A seat token's act of the breakdown (seat_input: after the host and site seats' closed lists).
 pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
     if let Some(r) = seat_refusal(&body) {
@@ -2039,7 +2049,18 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
     let Some(fresh) = fresh_for(SplitAct::Submit) else {
         return not_finished().into_response();
     };
-    said(with_cx(&st, move |cx| seat_answer(cx, &seat, &body, fresh)).await)
+    let reads = SplitAct::of(&body) == Some(SplitAct::Read);
+    let (data, personas) = (crate::registry::data_of(&st), st.personas.clone());
+    let work = move |cx: &SplitCx<'_>| {
+        let got = seat_answer(cx, &seat, &body, fresh);
+        if !reads {
+            return got;
+        }
+        with_choices(got, || {
+            crate::dev_flow_team::choices_now(&data, &*personas)
+        })
+    };
+    said(with_cx(&st, work).await)
 }
 
 /// `GET /api/v1/dev-flow/projects/{id}/breakdown[?version=N]`: the tree now, or an older
@@ -3412,6 +3433,12 @@ mod tests {
         assert_eq!(refused(h.page(&read(&p))), want);
         assert_eq!(refused(h.seat(A, &read("dfp_none"))), want);
         assert_eq!(h.db.split_view(&p).expect("view"), before);
+        // the roles and personas to choose from come with a read answered, and are not even
+        // asked for when it is refused (afb95 L1)
+        let with = ok(with_choices(h.seat(A, &read(&p)), || json!({ "roles": [] })));
+        assert_eq!(with["choices"], json!({ "roles": [] }));
+        let no = with_choices(h.seat(B, &read(&p)), || panic!("reason: choices_read"));
+        assert_eq!(refused(no), want);
     }
 
     // DSP21 (afb95 REVIEW ef01b0ff7 N1) 確認怎麼試 of an older breakdown's minor item: 409

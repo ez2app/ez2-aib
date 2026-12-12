@@ -13099,9 +13099,13 @@ mod tests {
         let d = tempfile::tempdir().expect("tempdir");
         let db = open_at(&d.path().join(FLOW_FILE));
         with_item(&db);
+        assert!(matches!(
+            role(&db, "ro1", Role::Review, "seat_b", true),
+            Wrote::New(_)
+        ));
         done_on_i1(&db, "d1");
         done_on_i1(&db, "d2");
-        let review = |id: &str, about: &str| {
+        let review = |id: &str, of: ReviewOf, about: &str| {
             let t = NewTicket {
                 id: id.into(),
                 item: "i1".into(),
@@ -13114,21 +13118,39 @@ mod tests {
                 need: None,
                 check: Some(checked(&"a".repeat(40))),
                 step: None,
-                review: ReviewOf::Done,
+                review: of,
                 about: Some(about.into()),
                 wait: None,
             };
-            let who = Filer::Person;
+            let who = Filer::Seat("seat_b".into());
             db.file_ticket_with(t, who, extra, key(id, id), keep, |r| r.id.clone())
                 .expect("file")
         };
         assert_eq!(
-            review("r1", "d1"),
+            review("r1", ReviewOf::Done, "d1"),
             Wrote::Refused(FlowRefused::TicketChanged("d2".into()))
         );
         assert!(db.ticket("r1").expect("read").is_none(), "reason: kept");
         assert!(db.check("r1").expect("read").is_none(), "reason: kept");
-        assert!(matches!(review("r2", "d2"), Wrote::New(_)));
+        assert!(matches!(review("r2", ReviewOf::Done, "d2"), Wrote::New(_)));
+        // 審做法 asks of the claim, never of the done (afb95 N2)
+        let claim = NewTicket {
+            id: "c9".into(),
+            item: "i1".into(),
+            kind: TicketKind::Claim,
+            body: "{}".into(),
+            at: "t".into(),
+        };
+        db.file_ticket(claim, Filer::Person, key("c9", "c9"), keep, |r| {
+            r.id.clone()
+        })
+        .expect("claim");
+        assert_eq!(
+            review("r3", ReviewOf::Plan, "d2"),
+            Wrote::Refused(FlowRefused::TicketChanged("c9".into())),
+            "reason: plan_asked_of_the_done"
+        );
+        assert!(matches!(review("r4", ReviewOf::Plan, "c9"), Wrote::New(_)));
     }
 
     // 39 (3.1 §2, 1.1) a ticket, AIB's checks of it, its step move and the spans it begins are
