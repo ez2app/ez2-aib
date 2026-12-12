@@ -1835,7 +1835,7 @@
       const own = await call('GET', '/api/v1/dev-flow/custom-cells');
       if (own.ok && own.body && Array.isArray(own.body.cells)) RB.own = own.body.cells.filter((x) => some(x) && typeof x.id === 'string' && some(x.body));
       const r = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB.id));
-      if (r.ok && r.body && Array.isArray(r.body.cells) && r.body.version) { RB.v = r.body; Object.assign(RB.words, r.body.words || {}); RB.named[RB.id] = true; if (RB.seen !== RB.id + ':' + rbBase()) { const lost = rbTyped(); RB.edit = null; RB.kept = {}; if (lost) rbSay(W.rb_lost); } RB.seen = RB.id + ':' + rbBase(); RB.preview = {}; RB.previewBad = {}; RB.turn += 1; } // 同一版重讀:打到一半的字留著;換了一版就說沒有留
+      if (r.ok && r.body && Array.isArray(r.body.cells) && r.body.version) { RB.v = r.body; Object.assign(RB.words, r.body.words || {}); RB.named[RB.id] = true; if (RB.seen !== RB.id + ':' + rbBase()) rbNewer(); RB.seen = RB.id + ':' + rbBase(); RB.preview = {}; RB.previewBad = {}; RB.turn += 1; } // 同一版重讀:打到一半的字留著;換了一版,只丟內容變了的那幾格
       else rbSay(W.rb_bad_read);
       // 2.3:同一版的圖(座標、線、出口都是 AIB 算的);讀不到就只畫清單
       const g = await call('GET', '/api/v1/dev-flow/rulebooks/' + encodeURIComponent(RB.id) + '/graph');
@@ -2032,7 +2032,8 @@
     cells[i].rules = E.rules.filter(filled).map((r) => lineOut(r, true));
     if (E.settings) { if (some(E.settings)) cells[i].settings = E.settings; else delete cells[i].settings; }
     if (E.fail !== undefined) gFailTo(cells[i], E.fail);
-    rbSave(cells, (b) => { E.was = rbNow(E); rbSay(fill(W.rb_saved, { n: b && b.version ? b.version.version : '' }), true); });
+    E.sent = rbFresh(cells[i]).was; E.at = rbNow(E); // 送出那時的樣子:之後又打的字不算存過
+    rbSave(cells, (b) => { E.was = E.at; rbSay(fill(W.rb_saved, { n: b && b.version ? b.version.version : '' }), true); });
   }
   function lineRow(list, j, rule) {
     const row = el('div', 'dfln');
@@ -2067,8 +2068,21 @@
   function rbKeep() { if (RB.edit) RB.kept[RB.open] = RB.edit; RB.edit = null; }
   function rbEdit(c) {
     if (!RB.edit) RB.edit = RB.kept[c.key] || null;
-    if (!RB.edit) { const E = { todo: (c.todo || []).map((l) => lineOut(l, false)), rules: (c.rules || []).map((r) => lineOut(r, true)), set0: some(c.settings) ? c.settings : {} }; E.was = rbNow(E); RB.edit = E; }
+    if (!RB.edit) RB.edit = rbFresh(c);
     return RB.edit;
+  }
+  function rbFresh(c) { const E = { todo: (c.todo || []).map((l) => lineOut(l, false)), rules: (c.rules || []).map((r) => lineOut(r, true)), set0: some(c.settings) ? c.settings : {} }; E.was = rbNow(E); return E; }
+  // 換了一版:那一格的內容和打字前(或自己剛存的)一樣,沒存的字就留著;真的變了、沒了才丟,丟了說一聲
+  function rbNewer() {
+    rbKeep();
+    const kept = {}; let lost = false;
+    for (const [k, E] of Object.entries(RB.kept)) {
+      const c = RB.v.cells.find((x) => x && x.key === k), was = c ? rbFresh(c).was : '', mine = !!c && was === E.sent;
+      if (rbNow(E) === E.was || (mine && rbNow(E) === E.at)) continue; // 沒有沒存的字:照新的一版畫
+      if (mine || (c && was === E.was)) { E.was = was; kept[k] = E; } else lost = true;
+    }
+    RB.kept = kept;
+    if (lost) rbSay(W.rb_lost);
   }
   function rbSaveBar(box, i) { const bar = el('div', 'dfbtns'); bar.appendChild(btn(W.rb_save, () => rbSaveCell(i), 'g')); bar.appendChild(el('span', 'dfat', W.rb_both)); box.appendChild(bar); }
   function rbType(box, j) { const x = box.querySelectorAll('input')[j]; if (x) x.focus(); } // 加了一條:游標就在那一條裡

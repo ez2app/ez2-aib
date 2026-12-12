@@ -1031,8 +1031,15 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       card('code').on(); ok(all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half'), 'reason: rules_typing_lost_on_the_same_cell');
       card('plan').on(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half'), 'reason: rules_typing_in_another_cell');
       card('code').on(); ok(all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half') && D('dfRbMsg').textContent !== W.rb_lost, 'reason: rules_typing_lost_on_the_way_back');
-      gen.version.version = 4; await ry.loadRb(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half') && D('dfRbMsg').textContent === W.rb_lost, 'reason: rules_old_words_over_a_new_version');
-      ry.rbSay(''); gen.version.version = 5; await ry.loadRb(); ok(D('dfRbMsg').textContent === '', 'reason: rules_says_lost_with_nothing_typed');
+      // 存了一格:另一格打到一半的字、送出以後又打的字都還在,看得到存好了;別人把那一格改了才丟
+      const gc = gen.cells.find((c) => c.key === 'code'), gp = gen.cells.find((c) => c.key === 'plan'), says = (k, t) => { all(D('dfRbRules')).find((x) => x.textContent === W.rb_add_rule).on(); const x = all(D('dfRbRules')).filter((y) => y.tag === 'input').pop(); x.value = t; x.on(); }, inRules = (t) => all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === t);
+      card('plan').on(); says('plan', 'stored'); ry.calls = []; ry.replies = [dry(0, [], ''), { ok: true, status: 200, code: '', body: { version: { version: 4 } } }];
+      all(D('dfRbRules')).find((x) => x.textContent === W.rb_save).on(); gp.rules = [{ text: 'stored', scope: 'this' }]; gen.version.version = 4; says('plan', 'after it'); await tick(); await tick();
+      ok(ry.calls.length === 2 && ry.calls[1].cells.find((c) => c.key === 'plan').rules.length === 1 && D('dfRbMsg').textContent === fill(W.rb_saved, { n: 4 }), 'reason: rules_saved_unsaid ' + D('dfRbMsg').textContent + JSON.stringify(ry.calls));
+      ok(inRules('stored') && inRules('after it'), 'reason: rules_typed_while_saving_lost'); card('code').on(); ok(inRules('half'), 'reason: rules_saving_one_cell_loses_another');
+      gc.rules = [{ text: 'by another', scope: 'this' }]; gen.version.version = 6; await ry.loadRb(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half') && D('dfRbMsg').textContent === W.rb_lost, 'reason: rules_old_words_over_a_new_version');
+      card('plan').on(); ok(inRules('after it'), 'reason: rules_another_cells_typing_dropped'); gp.rules = []; gen.version.version = 7; await ry.loadRb(); gc.rules = [];
+      ry.rbSay(''); gen.version.version = 8; await ry.loadRb(); ok(D('dfRbMsg').textContent === '', 'reason: rules_says_lost_with_nothing_typed');
       ok(!ry.gets.some((u) => u.includes('/prompt')), 'reason: rules_words_read_while_folded');
       // 一格同時只讀一次;存了新的一版以後才回來的舊字不畫
       const pr = () => ry.gets.filter((u) => u.includes('/prompt')).length; ry.RB.wordOpen = true; card('plan').on(); ry.rbWordRead(); ok(pr() === 1, 'reason: rules_words_read_twice ' + pr()); await tick();
@@ -10074,7 +10081,7 @@ const shortcutChecks = (async () => {
     ok(c.$('dfRbNums2').textContent === RW.bad + RW.again && marksOf.every((x) => x.textContent === '') && !c.$('dfRbTime').querySelector('table') && used[0].textContent === '一共 9 個', 'reason: rules_unread_is_old_or_zero');
     nums = { rulebooks: [{ ruleset: 'g', tasks: 1, cells: [{ key: 'code', passed: 1, times: 0, timed: 0 }] }] }; c.fire('dfw:did'); await c.run(); ok(c.$('dfRbTime').textContent.includes(RW.moved), 'reason: rules_moved_task_unsaid');
     nums = null; c.fire('dfw:did'); await c.run();
-    nums = { rulebooks: [{ ruleset: 'g', tasks: 0, cells: [] }] }; const g0 = asked(); c.$('dfRbNums2').querySelector('button').click(); await tick(); ok(asked() === g0 + 1 && c.$('dfRbNums6').textContent === RW.before, 'reason: rules_no_way_to_read_again');
+    nums = { rulebooks: [{ ruleset: 'g', tasks: 0, cells: [] }] }; const g0 = asked(); c.$('dfRbNums2').querySelector('button').click(); await tick(); ok(asked() === g0 + 1 && c.$('dfRbNums6').textContent === RW.before, 'reason: rules_no_way_to_read_again'); ok(c.head('rb_flow').focused === 1, 'reason: rules_focus_lost_once_read');
     // 都收著:事件來了不讀;再打開讀新的
     for (const k of ['rb_flow', 'rb_pick', 'rb_time']) c.head(k).click(); const g1 = asked(); c.fire('dfw:did'); await c.run(); ok(asked() === g1, 'reason: rules_read_while_folded');
     c.head('rb_time').click(); await tick(); ok(asked() === g1 + 1, 'reason: rules_old_numbers_when_opened');

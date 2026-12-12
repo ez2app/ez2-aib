@@ -36,7 +36,7 @@
   const NUMBERED = ['rb_pick', 'rb_flow', 'rb_todo', 'rb_rule', 'rb_word', 'rb_time'];
   const NEED = ['rb_pick', 'rb_flow', 'rb_time'];
   // on:要數字的那幾塊有一塊開著;got:讀到的;bad:讀不到;gone:「已經拿掉的格」攤開著
-  const S = { id: '', on: false, got: null, bad: false, busy: false, again: false, gone: false, drawn: '' };
+  const S = { id: '', on: false, got: null, bad: false, busy: false, again: false, gone: false, drawn: '', back: '' };
   const view = () => (window.dfRulebook ? window.dfRulebook() : null);
   const bookOf = (id) => (S.got ? S.got.rulebooks.find((b) => b && b.ruleset === id) || null : null);
   const tasksOf = (id) => { const b = bookOf(id); return b ? num(b.tasks) : 0; };
@@ -71,7 +71,8 @@
     p.hidden = !text;
     if (p.dataset.said === text) return;
     p.dataset.said = text; p.textContent = text;
-    if (text === W.bad) { const b = el('button', 'k', W.again); b.type = 'button'; b.addEventListener('click', () => { p.tabIndex = -1; p.focus({ preventScroll: true }); load(); }); p.appendChild(b); } // 鈕會換掉:焦點留在這一句
+    if (text === W.bad) { const b = el('button', 'k', W.again); b.type = 'button'; b.addEventListener('click', () => { S.back = id; p.tabIndex = -1; p.focus({ preventScroll: true }); load(); }); p.appendChild(b); } // 鈕會換掉:焦點留在這一句
+    else if (S.back === id) { S.back = ''; let d = p; while (d && !(d.dataset && d.dataset.fold)) d = d.parentNode; const h = d && d.querySelector('.dffb'); if (h) h.focus({ preventScroll: true }); } // 讀到了,這一句收起來:焦點到這一塊的標題
   }
   function marks(v) { // 填進 dev-flow.js 畫好的那幾格,不重畫:打到一半的字、拖到一半的格都不動
     const b = v && bookOf(v.id), m = v ? tasksOf(v.id) : 0;
