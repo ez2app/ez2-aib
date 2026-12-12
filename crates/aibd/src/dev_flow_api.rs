@@ -12847,4 +12847,8 @@ mod tests {
             "reason: planned_on_an_old_claim"
         );
     }
+
+    // ---- FLOW 2.4.5 B: whom the flow calls (`called.rs` beside) ----
+
+    mod called;
 }

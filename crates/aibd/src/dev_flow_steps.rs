@@ -592,7 +592,8 @@ pub struct MergeState {
     pub need: usize,
     /// The seats whose pass counts, in the order they last reviewed.
     pub passed: Vec<String>,
-    /// The seats in the review list with no review on this head yet (等 … 審).
+    /// The seats in the review list with no review on this head yet, or whose last one failed an
+    /// earlier done on it: handed in again with no new commit, it is theirs to review (等 … 審).
     pub waiting: Vec<String>,
     pub lit: bool,
     /// The done's writer (its own field, else who filed it): whose head is read now (6.3).
@@ -666,7 +667,7 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         .filter(|t| t.kind == TicketKind::Claim.as_str())
         .map(|t| t.id.clone())
         .collect();
-    let mut votes: Vec<(String, bool)> = Vec::new();
+    let mut votes: Vec<(String, bool, bool)> = Vec::new();
     for c in db.checks_of(item)?.iter().filter(|c| c.verdict.is_some()) {
         // 2.2: a review of a plan (審做法, about a claim) is not a review of the work
         if c.about.as_ref().is_some_and(|a| claims.contains(a)) {
@@ -682,22 +683,27 @@ pub fn merge_state(db: &FlowDb, item: &str, vote: Option<&Vote>) -> aib_store::R
         let Some(seat) = who.get(&c.ticket) else {
             continue;
         };
-        votes.push((seat.clone(), c.verdict.as_deref() == Some(tk::PASS)));
+        let pass = c.verdict.as_deref() == Some(tk::PASS);
+        votes.push((seat.clone(), pass, c.about.as_ref() == Some(&done.id)));
     }
     if let Some(v) = vote.filter(|v| v.head == head) {
-        votes.push((v.seat.clone(), v.pass));
+        votes.push((v.seat.clone(), v.pass, true));
     }
     // (c) a seat's last review on this head is its only one
-    let mut last: Vec<(String, bool)> = Vec::new();
-    for (seat, pass) in votes {
-        last.retain(|(s, _)| *s != seat);
-        last.push((seat, pass));
+    let mut last: Vec<(String, bool, bool)> = Vec::new();
+    for v in votes {
+        last.retain(|(s, _, _)| *s != v.0);
+        last.push(v);
     }
-    let reviewed: Vec<String> = last.iter().map(|(s, _)| s.clone()).collect();
+    let reviewed: Vec<String> = last
+        .iter()
+        .filter(|(_, pass, this)| *pass || *this)
+        .map(|(s, _, _)| s.clone())
+        .collect();
     out.passed = last
         .into_iter()
-        .filter(|(_, pass)| *pass)
-        .map(|(s, _)| s)
+        .filter(|(_, pass, _)| *pass)
+        .map(|(s, _, _)| s)
         // (b) in the review list now, and not who wrote it
         .filter(|s| reviewers.contains(s))
         .filter(|s| !writers.contains(s) && *s != writer && *s != done.who)
@@ -2840,6 +2846,10 @@ pub(crate) mod stand {
         pub(crate) before: Mutex<Vec<String>>,
         /// The claim heads the count was asked from: `("files", claim)`, `("before", claim)`.
         pub(crate) asked: Mutex<Vec<(&'static str, String)>>,
+        /// The head of a seat's own copy, where seats have one each (2.4.5 B).
+        pub(crate) own: Mutex<HashMap<String, String>>,
+        /// The base holds every seat's work.
+        pub(crate) merged: Mutex<bool>,
     }
 
     impl Repo {
@@ -2853,7 +2863,19 @@ pub(crate) mod stand {
                 unreadable: Mutex::new(false),
                 before: Mutex::new(Vec::new()),
                 asked: Mutex::new(Vec::new()),
+                own: Mutex::new(HashMap::new()),
+                merged: Mutex::new(false),
             }
+        }
+
+        /// `seat`'s own copy is at `head` now.
+        pub(crate) fn own_at(&self, seat: &str, head: &str) {
+            let mut own = self.own.lock().expect("own");
+            own.insert(seat.to_owned(), head.to_owned());
+        }
+
+        fn own_of(&self, seat: &str) -> Option<String> {
+            self.own.lock().expect("own").get(seat).cloned()
         }
 
         /// The copy committed again: the next kept head and the head now are `head`.
@@ -2884,8 +2906,16 @@ pub(crate) mod stand {
     }
 
     impl Inspect for Repo {
-        fn keep_head(&self, _: &str, _: &str, _: FlowHead) -> Result<String, CannotCheck> {
-            self.read()
+        fn keep_head(&self, seat: &str, _: &str, _: FlowHead) -> Result<String, CannotCheck> {
+            let head = self.read()?;
+            Ok(self.own_of(seat).unwrap_or(head))
+        }
+
+        fn base_holds(&self, _: &str, head: &str) -> Result<Option<String>, CannotCheck> {
+            let merged = *self.merged.lock().expect("merged");
+            merged
+                .then(|| Some(head.to_owned()))
+                .ok_or(CannotCheck::NoBase)
         }
 
         fn names_between(&self, _: &str, claim: &str, _: &str) -> Result<Vec<String>, CannotCheck> {
@@ -2906,8 +2936,11 @@ pub(crate) mod stand {
             Ok(self.before.lock().expect("before").clone())
         }
 
-        fn head_now(&self, _: &str) -> Result<String, CannotCheck> {
+        fn head_now(&self, seat: &str) -> Result<String, CannotCheck> {
             let head = self.read()?;
+            if let Some(own) = self.own_of(seat) {
+                return Ok(own);
+            }
             Ok(self.now.lock().expect("now").clone().unwrap_or(head))
         }
 
@@ -2934,6 +2967,8 @@ pub(crate) mod stand {
         pub(crate) mute: Mutex<bool>,
         /// The seats put away: told nothing (2.4.5 B).
         pub(crate) gone: Mutex<Vec<String>>,
+        /// Whether a seat may be told cannot be read.
+        pub(crate) unread: Mutex<bool>,
     }
 
     impl Notes {
@@ -2972,7 +3007,8 @@ pub(crate) mod stand {
         }
 
         fn may(&self, seat: &str) -> Option<bool> {
-            Some(!self.gone.lock().expect("gone").iter().any(|s| s == seat))
+            let gone = self.gone.lock().expect("gone").iter().any(|s| s == seat);
+            (!*self.unread.lock().expect("unread")).then_some(!gone)
         }
 
         fn sent_to(&self, key: &str) -> Option<String> {

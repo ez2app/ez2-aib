@@ -48,8 +48,8 @@ kd '            .filter(|(n, t)| lines.contains(n) && *t >= SENT_BACK_ASK)' \
    '            .filter(|(n, t)| lines.contains(n) && *t >= SENT_BACK_ASK - 2)' \
    a_fail_sends_the_task_back_with_its_lines_and_the_third_time_asks
 # FTK7 (§7 7 aeb5c M1 (a), (c)) one seat's passes each count: 不同席 taken away
-kd '        last.retain(|(s, _)| *s != seat);' \
-   '        last.retain(|(s, _)| *s != seat || true);' \
+kd '        last.retain(|(s, _, _)| *s != v.0);' \
+   '        last.retain(|(s, _, _)| *s != v.0 || !s.is_empty());' \
    merge_lights_on_two_seats_passes_and_one_seat_counts_once
 # FTK8 (§7 7 aeb5c M1 (b), r2 L1) a pass counts whether its seat is in the review list now or not
 kd '        .filter(|s| reviewers.contains(s))' \

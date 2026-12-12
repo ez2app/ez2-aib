@@ -1937,7 +1937,7 @@ pub(crate) fn seat_answer(cx: &SplitCx<'_>, seat: &str, body: &Value, fresh: Fre
 }
 
 /// The prefix of the row an act makes.
-fn id_prefix(act: SplitAct) -> &'static str {
+pub(crate) fn id_prefix(act: SplitAct) -> &'static str {
     match act {
         SplitAct::Submit => BREAKDOWN_ID_PREFIX,
         SplitAct::Ask => ASK_ID_PREFIX,

@@ -398,11 +398,17 @@ impl<'a> Project<'a> {
         Ok(here.map(|_| Waits::Space))
     }
 
-    /// A review `id` waits for: another seat's, or the person is to name one.
+    /// A review `id` waits for: another seat's, or the person is to name one. Who wrote the
+    /// latest done does not review it, also when no longer named to write.
     fn review_waits(&self, id: &str, need: usize) -> aib_store::Result<Waits> {
         let writers = self.db.seats(id, Role::Write)?;
         let named = self.db.seats(id, Role::Review)?;
-        let others = named.iter().filter(|s| !writers.contains(s)).count();
+        let mut not = writers;
+        if need > 1 {
+            not.extend(self.done_by(id)?.map(|(w, _)| w));
+            not.extend(self.db.latest_done(id)?.map(|d| d.who));
+        }
+        let others = named.iter().filter(|s| !not.contains(s)).count();
         Ok(if others < need {
             Waits::Person(Why::Reviewers)
         } else {
@@ -599,7 +605,9 @@ impl<'a> Project<'a> {
                 let all = self.db.tickets_of(id)?;
                 all.into_iter().rev().find(|t| t.kind == claim).map(|t| t.id)
             }
-            REVIEW | LOOKBACK if self.came_to_review(id)? => self.done_waits(seat, id)?,
+            REVIEW | LOOKBACK if self.came_to_review(id)? => {
+                self.done_waits(seat, id, kind == REVIEW)?
+            }
             _ => None,
         };
         Ok(about.map(|about| CallKey {
@@ -624,8 +632,10 @@ impl<'a> Project<'a> {
         Ok(Some(self.review_waits(id, need)?))
     }
 
-    /// The latest done of `id` while it waits for `seat`'s review.
-    fn done_waits(&self, seat: &str, id: &str) -> aib_store::Result<Option<String>> {
+    /// The latest done of `id` while it waits for `seat`'s review. `here`: the task stands in
+    /// 審成果. Lit there by a change of the review list (a seat that passed it named again), no
+    /// ticket moved it: the seat that passed it last reviews it once more, which does.
+    fn done_waits(&self, seat: &str, id: &str, here: bool) -> aib_store::Result<Option<String>> {
         let Some(done) = self.db.latest_done(id)? else {
             return Ok(None);
         };
@@ -633,7 +643,11 @@ impl<'a> Project<'a> {
             return Ok(None);
         }
         let m = merge_state(self.db, id, None)?;
-        let waits = !m.lit && m.writer.as_deref() != Some(seat);
+        if m.lit {
+            let last = m.passed.last().is_some_and(|s| s == seat);
+            return Ok((here && last).then_some(done.id));
+        }
+        let waits = m.writer.as_deref() != Some(seat);
         Ok((waits && m.waiting.iter().any(|w| w == seat)).then_some(done.id))
     }
 
