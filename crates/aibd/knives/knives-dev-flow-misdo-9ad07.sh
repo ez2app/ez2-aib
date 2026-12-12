@@ -13,6 +13,8 @@
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
+kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2" --expect-fail "$3" \
@@ -62,18 +64,17 @@ km 'open.push(self.new_span(&at, SpanKind::Wait, &now.at, None)?);' \
 kd '        if k.joined_for_ticket().unwrap_or(false) {' \
    '        if true || k.joined_for_ticket().unwrap_or(false) {' \
    no_ticket_is_taken_before_the_time_a_stop_left_is_joined
-# FBD9 (7.1.2 6.6) the tasks waiting in review_other are not looked at again: a call a kill lost
-# stays lost
-kd '                    .is_some_and(|s| s.to_cell == REVIEW);' \
-   '                    .is_some_and(|s| s.to_cell == REVIEW && false);' \
+# FBD9 (7.1.2 6.6) a start looks at no seat's calls again: a call a kill lost stays lost
+kd $'        self.walk_all_pending();\n        self.desk.everyone();' \
+   '        self.walk_all_pending();' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD10 (6.6) aibd's start does not make the lost calls again
 kr '        let _ = tokio::task::spawn_blocking(move || steps.made_again()).await;' \
    '        let _ = &steps;' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD11 (6.6, R11 the other way) a seat that reviewed meanwhile is called again too
-kd '                if waited.as_ref().is_some_and(|w| !w.contains(&r)) {' \
-   '                if waited.as_ref().is_some_and(|w| !w.contains(&r) && false) {' \
+kn '        Ok((waits && m.waiting.iter().any(|w| w == seat)).then_some(done.id))' \
+   '        Ok((waits && !m.waiting.is_empty()).then_some(done.id))' \
    a_review_call_lost_to_a_kill_is_made_at_the_next_start_once
 # FBD12 (7.1.2 6.2) failed not read: a red run is taken as green and a pass on it is taken
 kt '        Some(true) => RunSeen::Red,' \
@@ -135,8 +136,8 @@ kw '            crate::dev_flow_resume::acted(&kind, &payload).await;' \
    '            let _ = (&kind, &payload);' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 # FBD26 (6.4) a delivered note is not marked: no action ever turns the wait into work
-kr '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339());' \
-   '                let _ = (wait, &n.seat);' \
+kr '                marks().note_delivered(wait, &n.seat, &at);' \
+   '                let _ = (wait, &n.seat, &at);' \
    after_a_call_back_the_time_is_work_from_the_seats_first_action
 
 # FBD27 (7.1.2 6.2, 18992 r3; 7.1.2 完成單 r1: no knife) a lone & is taken as the test's own code:
@@ -151,8 +152,8 @@ kt '    if red.is_empty() && !green.is_empty() {' \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD29 (6.4 甲, the way not chosen) the note delivered turns the wait into work at once, before
 # the seat's first action
-kr '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339());' \
-   '                marks().note_delivered(wait, &n.seat, &crate::sessions::now_rfc3339()); if let Some(k) = crate::dev_flow_time::keeper() { let _ = k.wait_to_work(wait); }' \
+kr '                marks().note_delivered(wait, &n.seat, &at);' \
+   '                marks().note_delivered(wait, &n.seat, &at); if let Some(k) = crate::dev_flow_time::keeper() { let _ = k.wait_to_work(wait); }' \
    a_delivered_note_turns_no_wait_into_work_by_itself
 
 # FBD30 (7.1.2 6.2, 18992 31t r1 L5) a run the shell turns or takes from another command is told

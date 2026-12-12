@@ -12,6 +12,8 @@
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function; one function a file
+kk() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_desk.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2" --expect-fail "$3" \
@@ -123,13 +125,12 @@ kt '    f.put("uncommitted", checked(json!("not_counted")));' \
    a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass
 # FTK24 (afb95 REVIEW 81e770d4f N1) the call to review leaves out the author's repository's ref:
 # the reviewer is not told where the kept head is
-kd '                    crate::seat_worktree::FLOW_REF,' \
-   '                    "",' \
+kk '            crate::seat_worktree::FLOW_REF' '            ""' \
    the_review_call_names_the_done_head_kept_in_the_authors_repository
 # FTK25 (18992 31t r1 N1) the call to review sends the reviewer to a route its seat token cannot
 # read (403)
-kd '                     單子的字在 AIB 頁面上，席讀不到，要看請問本人;交重審單",' \
-   '                     在 GET /api/v1/dev-flow/items/x/tickets 讀;交重審單",' \
+kk '        "。用 dev_flow 工具:先 do=task_read 看這一項,再 do={}",' \
+   '        "。在 GET /api/v1/dev-flow/items/x/tickets 讀,再 do={}",' \
    the_review_call_names_the_done_head_kept_in_the_authors_repository
 
 # FTK0 the control: a change to a comment only must leave every test these knives use green (R18):

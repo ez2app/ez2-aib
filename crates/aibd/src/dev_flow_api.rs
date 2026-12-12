@@ -352,9 +352,6 @@ pub const NAMES_SHOWN: usize = 40;
 pub const LINES_MAX: usize = 100;
 /// The longest `saw` of a 不對 (what the person saw), in characters.
 pub const SAW_MAX: usize = 2000;
-/// The send key of the 不對 note to the writer: this and the verdict ticket's id (one note a 不對;
-/// the same prefix as a failing review's note, under another ticket's id).
-pub const SENDBACK_KEY_PREFIX: &str = crate::dev_flow_steps::BACK_KEY_PREFIX;
 /// A proposal's id (3.3.5): this and 16 hex digits.
 pub const PROPOSAL_ID_PREFIX: &str = aib_store::flow::PROPOSAL_ID_PREFIX;
 /// An estimate's id (3.3.5).
@@ -4730,13 +4727,56 @@ mod tests {
             };
             let body = &self.naming(body);
             let act = FlowAct::of(body).expect("reason: not_a_flow_act");
-            page_answer(act, &self.cx(on), &who, body, self.fresh_as(id_prefix(act)))
+            let s = page_answer(act, &self.cx(on), &who, body, self.fresh_as(id_prefix(act)));
+            if on {
+                looked(&self.steps, None, body, s)
+            } else {
+                s
+            }
         }
 
         /// A seat token's act.
         fn seat(&self, seat: &str, body: &Value) -> Said {
             let body = &self.naming(body);
-            seat_answer(&self.cx(true), seat, body, self.fresh_as(TICKET_ID_PREFIX))
+            let s = seat_answer(&self.cx(true), seat, body, self.fresh_as(TICKET_ID_PREFIX));
+            looked(&self.steps, Some(seat), body, s)
+        }
+
+        /// The letters of the calls to `act` (2.4.5 B), in order: the seat, the text, its key.
+        fn letters(&self, act: &str) -> Vec<(String, String, String)> {
+            let end = format!("do={act}");
+            let sent = self.notes.sent.lock().expect("sent");
+            let calls = sent.iter().filter(|(_, t, k)| {
+                k.starts_with(crate::dev_flow_desk::NOW_KEY_PREFIX) && t.ends_with(&end)
+            });
+            calls.cloned().collect()
+        }
+
+        /// The seats a letter called to `act`, in order. One told in its own answer is not here:
+        /// [`Here::now`].
+        fn called(&self, act: &str) -> Vec<String> {
+            self.letters(act).into_iter().map(|(s, _, _)| s).collect()
+        }
+
+        /// The last letter to `act`.
+        fn last_letter(&self, act: &str) -> String {
+            let last = self.letters(act).pop();
+            last.expect("reason: no_letter").1
+        }
+
+        /// What `seat` is to do now, as an answer's `now` says it.
+        fn now(&self, seat: &str) -> Value {
+            self.steps.desk().view(seat)
+        }
+
+        /// `seat` put away in the main database, and for the stand-in of the calls.
+        fn archive(&self, seat: &str) {
+            let id = format!("ev_gone_{seat}");
+            let gone = self.store.archive_seat(seat, id, AT.to_owned(), "test");
+            let gone = gone.expect("archive");
+            assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+            let mut away = self.notes.gone.lock().expect("gone");
+            away.push(seat.to_owned());
         }
 
         /// A review in a test that names no ticket names the one there is now, as a reviewer
@@ -4871,7 +4911,7 @@ mod tests {
                 .collect()
         }
 
-        /// The note a 不對 left for the writer (taken: the next act starts with none).
+        /// The note an act left for a seat (taken: the next act starts with none).
         fn told(&self) -> Option<Note> {
             self.tell.borrow_mut().take()
         }
@@ -4879,6 +4919,19 @@ mod tests {
 
     fn text(v: &Value) -> String {
         v.as_str().expect("reason: not_text").to_owned()
+    }
+
+    /// The answer `s` to `body`, and then what aibd does after an act
+    /// (`dev_flow_desk::after_act`): the seats' calls looked at. `s` goes back as it was: the
+    /// `now` is read with [`Here::now`].
+    fn looked(steps: &Arc<Steps>, seat: Option<&str>, body: &Value, s: Said) -> Said {
+        let (status, mut v) = match &s {
+            Ok((status, v)) => (*status, v.clone()),
+            Err(r) => (r.status, Value::Null),
+        };
+        let kind = text_or_empty(&body["type"]);
+        steps.desk().after(&kind, seat, status, &mut v);
+        s
     }
 
     /// A seat in the main database as an open writes it (甲段其餘 §D, R25: a role names one).
@@ -5264,7 +5317,7 @@ mod tests {
         assert!(h.db.request(PAGE, "v2").expect("request").is_none());
         // 甲段其餘 §E: 對 with no window changes nothing: no 不對, no step back, no note
         assert!(h.db.last_sendback(&item).expect("read").is_none());
-        assert!(h.backs(&item).is_empty() && h.told().is_none());
+        assert!(h.backs(&item).is_empty() && h.called(DO_DONE).is_empty());
         // aibd's own window with no owner check started here: no window either
         let row = h.db.item(&item).expect("read").expect("item");
         let ask = accept_ask(PROJECT_NAME, &row, "dft_x", "ab", BY, None);
@@ -6270,13 +6323,13 @@ mod tests {
             "reason: refused_not_ok_moved_a_step"
         );
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
-        assert!(h.told().is_none(), "reason: refused_not_ok_told");
+        assert!(h.called(DO_DONE).is_empty(), "reason: refused_not_ok_told");
         assert!(h.shown().is_empty());
     }
 
     /// 甲段其餘 §E, the spec's 怎麼試 (按「不對」→ 退回給原來的 AI): the task goes back to 寫程式
-    /// with the lines named, to the latest writer; that seat gets one note in the flow's own
-    /// voice with ids and line numbers only; the event carries no words; the same key again
+    /// with the lines named, to the latest writer; that seat alone is called, in the flow's own
+    /// voice, with ids and line numbers only; the event carries no words; the same key again
     /// writes, moves and tells nothing more.
     #[test]
     fn a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice() {
@@ -6313,31 +6366,28 @@ mod tests {
             "reason: line_not_in_the_words"
         );
         assert!(!words.contains(SAW), "reason: saw_in_the_words");
-        // the 不對 tells the writer itself: the step back calls no one
-        assert!(h.notes.to(BACK_KEY_PREFIX).is_empty(), "reason: told_twice");
-        // the note: to the writer, ids and the line number, never the person's words
-        let note = h.told().expect("reason: writer_not_told");
-        assert_eq!(note.seat, C);
-        assert_eq!(note.key, format!("{SENDBACK_KEY_PREFIX}{verdict}"));
-        for id in [&item, &done, &verdict] {
-            assert!(note.text.contains(id.as_str()), "reason: note_without {id}");
+        // one letter, to the writer: ids and the line number, never the person's words
+        assert_eq!(h.called(DO_DONE), [C], "reason: writer_not_told_once");
+        let (seat, words, key) = h.letters(DO_DONE).remove(0);
+        for id in [&item, &verdict] {
+            assert!(words.contains(id.as_str()), "reason: letter_without {id}");
         }
-        assert!(note.text.contains("第 2 條"), "reason: no_line");
-        assert!(!note.text.contains(SAW), "reason: saw_told");
+        assert!(words.contains("第 2 條"), "reason: no_line");
+        assert!(!words.contains(SAW), "reason: saw_told");
         let row = crate::seat_send::voice_row(
             crate::seat_send::Voice::Flow,
-            &note.seat,
+            &seat,
             None,
-            &note.text,
+            &words,
             "0",
-            &note.key,
-            &note.seat,
+            &key,
+            &seat,
         )
         .expect("row");
         assert_eq!(row.from_key, "system:flow", "reason: not_the_flow");
         assert_eq!(row.item["sender_kind"], "system");
-        assert!(crate::seat_send::flow_line(&note.text).is_ok());
-        assert!(note.key.len() <= crate::seat_send::SEND_KEY_MAX);
+        assert!(crate::seat_send::flow_line(&words).is_ok());
+        assert!(key.len() <= crate::seat_send::SEND_KEY_MAX);
         // the event: ids and the line number
         let ev = h
             .store
@@ -6362,7 +6412,7 @@ mod tests {
         let again = ok(h.page(&body));
         assert_eq!(again, v, "reason: not_the_first_answer");
         assert_eq!(h.backs(&item).len(), 1, "reason: moved_twice");
-        assert!(h.told().is_none(), "reason: told_twice");
+        assert_eq!(h.called(DO_DONE), [C], "reason: told_twice");
         assert_eq!(h.verdicts(&item), 1);
         // a new done ticket answers it
         ok(h.seat(C, &two_line_done(&item, "done again", "d2")));
@@ -6378,7 +6428,6 @@ mod tests {
         let h = here();
         let item = h.done_item();
         ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
-        let _ = h.told();
         let got = h.page(&accept(&item, VERDICT_OK, "o1"));
         assert_eq!(
             code(&got),
@@ -6434,16 +6483,12 @@ mod tests {
     fn a_writer_not_there_is_not_told_and_the_page_waits() {
         let h = here();
         let (item, _) = two_line_item(&h);
-        let gone = h
-            .store
-            .archive_seat(C, "ev_gone_c".to_owned(), AT.to_owned(), "test")
-            .expect("archive");
-        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        h.archive(C);
         let v = ok(h.page(&not_ok(&item, json!([1, 2]), SAW, "g1")));
         assert_eq!(v["sent_back"]["writer"], C, "reason: writer_lost");
         assert_eq!(v["sent_back"]["told"], false, "reason: told_one_gone");
         assert_eq!(v["sent_back"]["lines"], json!([1, 2]));
-        assert!(h.told().is_none(), "reason: note_to_a_seat_not_there");
+        assert!(h.called(DO_DONE).is_empty(), "reason: letter_to_a_seat_not_there");
         assert_eq!(h.backs(&item).len(), 1, "reason: the_task_did_not_go_back");
         let read = ok(item_answer(true, Ok(h.db.clone()), &item));
         assert_eq!(read["sent_back"]["told"], false);
@@ -6456,22 +6501,21 @@ mod tests {
         let v = ok(h.page(&accept(&p2, VERDICT_NOT_OK, "g2")));
         assert_eq!(v["sent_back"]["writer"], Value::Null);
         assert_eq!(v["sent_back"]["told"], false);
-        assert!(h.told().is_none());
+        assert!(h.called(DO_DONE).is_empty(), "reason: a_seat_made_up");
         assert_eq!(h.backs(&p2).len(), 1, "reason: the_task_did_not_go_back");
     }
 
-    /// 18992 31t r1 L1: aibd killed after a 不對 is written and before page_act sends its note
+    /// 18992 31t r1 L1: aibd killed after a 不對 is written and before the writer's letter goes
     /// (or the send refused): the read does not say it reached the writer; the next start sends
     /// it once to the writer, and the read says so; another start sends nothing more.
     #[test]
     fn a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once() {
         let h = here();
         let (item, _) = two_line_item(&h);
+        *h.notes.mute.lock().expect("mute") = true;
         let v = ok(h.page(&not_ok(&item, json!([2]), SAW, "k1")));
+        *h.notes.mute.lock().expect("mute") = false;
         let verdict = text(&v["ticket"]["id"]);
-        // the note page_act would have sent: lost with the kill
-        assert!(h.told().is_some(), "reason: no_note_left");
-        let key = format!("{SENDBACK_KEY_PREFIX}{verdict}");
         let read = h.read(&item);
         assert_eq!(read["sent_back"]["told"], true);
         assert_eq!(
@@ -6479,12 +6523,11 @@ mod tests {
             Value::Null,
             "reason: said_told_before_it_went"
         );
-        // the next start (or the plugin switched on): the lost note goes to the writer, once
+        // the next start (or the plugin switched on): the lost letter goes to the writer, once
         let steps = h.machine(None);
         steps.made_again();
-        assert_eq!(h.notes.to(&key), [C], "reason: lost_note_not_sent_again");
-        let sent = h.notes.sent.lock().expect("sent").clone();
-        let (_, words, _) = sent.iter().find(|n| n.2 == key).expect("note");
+        assert_eq!(h.called(DO_DONE), [C], "reason: lost_note_not_sent_again");
+        let words = h.last_letter(DO_DONE);
         assert!(
             words.contains("第 2 條") && words.contains(&verdict),
             "{words}"
@@ -6494,27 +6537,22 @@ mod tests {
         assert_eq!(read["sent_back"]["delivered_to"], C);
         assert_eq!(read["sent_back"]["delivered_name"], C);
         // started again: it reached the writer, nothing is sent
-        assert_eq!(steps.tell_again().expect("again"), 0, "reason: sent_twice");
-        assert_eq!(h.notes.to(&key).len(), 1);
+        steps.made_again();
+        assert_eq!(h.called(DO_DONE), [C], "reason: sent_twice");
     }
 
     /// 18992 31t r1 L2: the writer archived when 不對 is pressed: the read says so (the page asks
     /// for another writer, never 等 … 回來 for good); the person names another writer and that
-    /// seat gets the 不對's note under its own key; the read says it reached it; named again,
+    /// seat is called with the 不對's line; the read says it reached it; named again,
     /// nothing more.
     #[test]
     fn a_not_ok_to_an_archived_writer_reaches_the_writer_named_after() {
-        use crate::dev_flow_steps::Call as _;
         let h = here();
         let (item, _) = two_line_item(&h);
-        let gone = h
-            .store
-            .archive_seat(C, "ev_gone_c".to_owned(), AT.to_owned(), "test")
-            .expect("archive");
-        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        h.archive(C);
         let v = ok(h.page(&not_ok(&item, json!([1]), SAW, "g1")));
         let verdict = text(&v["ticket"]["id"]);
-        assert!(h.told().is_none(), "reason: note_to_an_archived_seat");
+        assert!(h.called(DO_DONE).is_empty(), "reason: letter_to_an_archived_seat");
         let read = h.read(&item);
         assert_eq!(
             read["sent_back"]["writer_archived"], true,
@@ -6523,18 +6561,15 @@ mod tests {
         assert_eq!(read["sent_back"]["delivered_to"], Value::Null);
         // another writer named: it gets the 不對
         ok(h.page(&assign(&item, "write", D, "wd")));
-        let note = h.told().expect("reason: new_writer_not_told");
-        assert_eq!(note.seat, D);
-        assert_eq!(note.key, format!("{SENDBACK_KEY_PREFIX}{verdict}"));
-        assert!(note.text.contains("第 1 條") && note.text.contains(&verdict));
-        assert!(!note.text.contains(SAW), "reason: saw_told");
-        // page_act sends it
-        h.notes.note(&note.seat, &note.text, &note.key);
+        assert_eq!(h.called(DO_DONE), [D], "reason: new_writer_not_told");
+        let words = h.last_letter(DO_DONE);
+        assert!(words.contains("第 1 條") && words.contains(&verdict));
+        assert!(!words.contains(SAW), "reason: saw_told");
         let read = h.read(&item);
         assert_eq!(read["sent_back"]["delivered_to"], D);
         // named again: it reached a writer, no second note
         ok(h.page(&assign(&item, "write", D, "wd2")));
-        assert!(h.told().is_none(), "reason: told_twice");
+        assert_eq!(h.called(DO_DONE), [D], "reason: told_twice");
     }
 
     /// 18992 31t r1 L3: aibd started with the plugin off (at_start makes nothing) after a kill
@@ -6548,11 +6583,11 @@ mod tests {
         *h.notes.mute.lock().expect("mute") = true;
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
         *h.notes.mute.lock().expect("mute") = false;
-        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty());
+        assert!(h.called(DO_REVIEW).is_empty());
         // what the switch on reaches
         h.machine(None).made_again();
         assert_eq!(
-            h.notes.to(REVIEW_KEY_PREFIX),
+            h.called(DO_REVIEW),
             [B],
             "reason: lost_call_not_made_on_switch"
         );
@@ -6574,7 +6609,8 @@ mod tests {
 
     // ---- 3.1 (做法 r3 §7): the three tickets, the step machine, review and 合回 ----
 
-    use crate::dev_flow_steps::{BACK_KEY_PREFIX, CODE, LOOKBACK, REVIEW, REVIEW_KEY_PREFIX};
+    use crate::dev_flow_now::{DO_CLAIM, DO_DONE, DO_LOOKBACK, DO_REPORT, DO_REVIEW};
+    use crate::dev_flow_steps::{CODE, LOOKBACK, REVIEW};
 
     /// A ticket of `kind` with its form as given.
     fn file_form(item: &str, kind: &str, form: &Value, key: &str) -> Value {
@@ -6678,7 +6714,8 @@ mod tests {
                 ..self.cx(true)
             };
             let body = &self.naming(body);
-            seat_answer(&cx, seat, body, self.fresh_as(TICKET_ID_PREFIX))
+            let s = seat_answer(&cx, seat, body, self.fresh_as(TICKET_ID_PREFIX));
+            looked(steps, Some(seat), body, s)
         }
 
         /// The item's spans, in the order written.
@@ -6944,7 +6981,7 @@ mod tests {
     }
 
     /// §7 6: a fail sends the task back to `code` with the lines that failed in its words and
-    /// the note to the writer; the same line a third time asks the person (a notice only).
+    /// a letter to the writer; the same line a third time asks the person (a notice only).
     #[test]
     fn a_fail_sends_the_task_back_with_its_lines_and_the_third_time_asks() {
         let h = here();
@@ -6966,8 +7003,8 @@ mod tests {
             step.prompt.contains("1. open it"),
             "reason: line_not_in_the_words"
         );
-        assert_eq!(h.notes.to(BACK_KEY_PREFIX), [A, A, A]);
-        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [B, B, B]);
+        assert_eq!(h.called(DO_DONE), [A, A, A]);
+        assert_eq!(h.called(DO_REVIEW), [B, B, B]);
         for t in h.notes.texts() {
             assert!(
                 !t.contains(DONE_TEXT) && !t.contains("two pears"),
@@ -7153,13 +7190,13 @@ mod tests {
             "reason: first_waited"
         );
         assert!(
-            h.notes.to(REVIEW_KEY_PREFIX).is_empty(),
+            h.called(DO_REVIEW).is_empty(),
             "reason: called_before_the_last"
         );
         ok(h.seat(C, &file(&two, "done", DONE_TEXT, "d2")));
         assert_eq!(h.cell(&two).as_deref(), Some(REVIEW));
         // one call per task's done, both in the one review
-        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [B, B]);
+        assert_eq!(h.called(DO_REVIEW), [B, B]);
         let texts = h.notes.texts();
         assert!(texts.iter().any(|t| t.contains(&one)) && texts.iter().any(|t| t.contains(&two)));
         // the first task is reviewed in `lookback`
@@ -7335,7 +7372,7 @@ mod tests {
         assert_eq!(p["state"], "waiting_callback", "reason: crash_not_marked");
         assert_eq!(p["cell"], CODE);
         assert!(
-            h.notes.texts().is_empty(),
+            h.called(DO_DONE).is_empty(),
             "reason: a_note_before_the_call_back"
         );
         // another seat called back: nothing lifted
@@ -7479,30 +7516,25 @@ mod tests {
         ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
         *h.notes.mute.lock().expect("mute") = true;
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
-        *h.notes.mute.lock().expect("mute") = false;
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW));
-        assert!(
-            h.notes.to(REVIEW_KEY_PREFIX).is_empty(),
-            "reason: called_before_the_kill"
-        );
         // B reviews on its own before the start; C is the one still waited for
         ok(h.seat(B, &file(&item, "review", "fine", "b1")));
+        *h.notes.mute.lock().expect("mute") = false;
+        assert!(
+            h.called(DO_REVIEW).is_empty(),
+            "reason: called_before_the_kill"
+        );
         let steps = h.machine(None);
-        assert_eq!(steps.call_again().expect("again"), 1);
+        steps.made_again();
         assert_eq!(
-            h.notes.to(REVIEW_KEY_PREFIX),
+            h.called(DO_REVIEW),
             [C],
             "reason: lost_call_not_made_again"
         );
-        let done = h.done(&item);
-        let keys: Vec<String> = {
-            let sent = h.notes.sent.lock().expect("sent");
-            sent.iter().map(|n| n.2.clone()).collect()
-        };
-        assert_eq!(keys, [format!("{REVIEW_KEY_PREFIX}{done}:{C}")]);
-        // started again: the same key, nobody called twice
-        assert_eq!(steps.call_again().expect("again"), 1);
-        assert_eq!(h.notes.to(REVIEW_KEY_PREFIX), [C], "reason: called_twice");
+        assert!(h.last_letter(DO_REVIEW).contains(&h.done(&item)));
+        // started again: it has its letter, nobody called twice
+        steps.made_again();
+        assert_eq!(h.called(DO_REVIEW), [C], "reason: called_twice");
         // and aibd's start makes that call once revive's part is done
         let src = include_str!("dev_flow_resume.rs");
         let at = &src[src.find("pub async fn at_start(").expect("at_start")..];
@@ -7813,14 +7845,8 @@ mod tests {
         ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
         let done = h.done(&item);
-        let sent = h.notes.sent.lock().expect("sent").clone();
-        let calls: Vec<&(String, String, String)> = sent
-            .iter()
-            .filter(|(_, _, k)| k.starts_with(REVIEW_KEY_PREFIX))
-            .collect();
-        assert_eq!(calls.len(), 1, "reason: not_called_once");
-        let (seat, words, _) = calls[0];
-        assert_eq!(seat.as_str(), B);
+        assert_eq!(h.called(DO_REVIEW), [B], "reason: not_called_once");
+        let words = h.last_letter(DO_REVIEW);
         let kept = format!("{}{done}/done", crate::seat_worktree::FLOW_REF);
         assert!(words.contains(&kept), "reason: kept_ref_not_named {words}");
         assert!(
@@ -7837,7 +7863,7 @@ mod tests {
             "reason: a_route_the_seat_cannot_read {words}"
         );
         assert!(
-            words.contains("AIB 頁面"),
+            words.contains("do=task_read"),
             "reason: where_the_words_are_not_said {words}"
         );
     }
@@ -8899,7 +8925,7 @@ mod tests {
             "reason: walked_a_review_taken_out"
         );
         assert!(
-            h.notes.to(REVIEW_KEY_PREFIX).is_empty(),
+            h.called(DO_REVIEW).is_empty(),
             "reason: reviewers_called"
         );
     }
@@ -9010,7 +9036,7 @@ mod tests {
             ok(h.seat(w, &file(task, "done", DONE_TEXT, &format!("d{k}"))));
             assert_eq!(h.cell(task).as_deref(), Some(LOOKBACK));
         }
-        assert!(h.notes.to(REVIEW_KEY_PREFIX).is_empty());
+        assert!(h.called(DO_REVIEW).is_empty());
         cells.insert(place(&cells, "hand_in") + 1, ro);
         let count = ok(h.page(&dry(rb_edit(2, &cells, "e2"))));
         assert_eq!(
@@ -9031,7 +9057,7 @@ mod tests {
             Some(REVIEW),
             "reason: backfill_not_sent_at_once"
         );
-        let called = h.notes.to(REVIEW_KEY_PREFIX);
+        let called = h.called(DO_REVIEW);
         assert!(
             called.iter().any(|s| s == B),
             "reason: reviewers_not_called"
@@ -9102,7 +9128,7 @@ mod tests {
     fn a_backfill_asked_during_a_rollback_is_walked_after_it() {
         let h = here();
         let task = held_backfill(&h);
-        let called = h.notes.to(REVIEW_KEY_PREFIX).len();
+        let called = h.called(DO_REVIEW).len();
         crate::dev_flow_rollback::walk_if(false, Some(&h.steps));
         assert_eq!(
             h.cell(&task).as_deref(),
@@ -9110,7 +9136,7 @@ mod tests {
             "reason: moved_with_the_plugin_off"
         );
         assert_eq!(
-            h.notes.to(REVIEW_KEY_PREFIX).len(),
+            h.called(DO_REVIEW).len(),
             called,
             "reason: called_with_the_plugin_off"
         );
@@ -9141,10 +9167,10 @@ mod tests {
             Some(REVIEW),
             "reason: backfill_never_walked"
         );
-        let called = h.notes.to(REVIEW_KEY_PREFIX).len();
+        let called = h.called(DO_REVIEW).len();
         steps.made_again();
         assert_eq!(
-            h.notes.to(REVIEW_KEY_PREFIX).len(),
+            h.called(DO_REVIEW).len(),
             called,
             "reason: called_twice"
         );
@@ -9422,7 +9448,7 @@ mod tests {
     // ---- 2.2 碼: the other reviews walked (做法 r3 §2, §4; 18992 L3; aeb5c r3 L1, L1-L3, N1,
     // N2; afb95 N2) ----
 
-    use crate::dev_flow_steps::{PLAN, PLAN_KEY_PREFIX, REVIEW_PLAN, REVIEW_SELF, SELF_KEY_PREFIX};
+    use crate::dev_flow_steps::{PLAN, REVIEW_PLAN, REVIEW_SELF};
 
     impl Here {
         /// The cells of a small item's reviews sent, in order.
@@ -9446,7 +9472,7 @@ mod tests {
             Some(REVIEW_PLAN),
             "reason: plan_not_reviewed"
         );
-        assert!(h.notes.to(PLAN_KEY_PREFIX).iter().any(|s| s == B));
+        assert_eq!(h.called(DO_REVIEW), [B], "reason: plan_review_not_called");
         let r = h.seat(A, &file(&item, "review", "my own", "a1"));
         assert_eq!(
             code(&r).1,
@@ -9459,10 +9485,8 @@ mod tests {
             Some(PLAN),
             "reason: fail_not_back_to_plan"
         );
-        assert!(
-            h.notes.to(BACK_KEY_PREFIX).iter().any(|s| s == A),
-            "reason: writer_not_told"
-        );
+        // once when it was named, once sent back
+        assert_eq!(h.called(DO_CLAIM), [A, A], "reason: writer_not_told");
         ok(h.seat(A, &file(&item, "claim", "mine again", "c2")));
         assert_eq!(h.cell(&item).as_deref(), Some(REVIEW_PLAN));
         ok(h.seat(B, &file(&item, "review", "a plan", "p2")));
@@ -9487,7 +9511,8 @@ mod tests {
             Some(REVIEW_SELF),
             "reason: self_check_not_walked"
         );
-        assert!(h.notes.to(SELF_KEY_PREFIX).iter().any(|s| s == A));
+        let now = h.now(A);
+        assert_eq!(now["do"], DO_REVIEW, "reason: self_check_not_called {now}");
         let r = h.seat(B, &file(&item, "review", "not mine", "s0"));
         assert_eq!(
             code(&r).1,
@@ -9853,7 +9878,8 @@ mod tests {
         );
         let snap = h.db.snapshot().expect("snapshot");
         assert!(snap.backfill_steps.iter().any(|(_, b)| *b == own));
-        assert!(h.notes.to(SELF_KEY_PREFIX).iter().any(|s| s == A));
+        let now = h.now(A);
+        assert_eq!((&now["item"], &now["do"]), (&json!(t[0]), &json!(DO_REVIEW)));
     }
 
     // ---- FLOW 3.2.3 (回頭看): the fifth cell, its sheet and the letters it closes ----
@@ -9862,7 +9888,7 @@ mod tests {
         use super::*;
         use crate::dev_flow_lookback::{
             how_ok, lookbacks_answer, AibdInbox, Inbox, Letter, HOW_MAX, LOOKBACK_ID_PREFIX,
-            NOTE_KEY_PREFIX, SUBMIT,
+            SUBMIT,
         };
         use crate::dev_flow_steps::LOOKBACK;
         use aib_core::flowrec::event::LOOKBACK as LOOKBACK_EVENT;
@@ -9939,7 +9965,8 @@ mod tests {
                 let mut f = self.h.fresh_as(prefix);
                 f.now = at.to_owned();
                 let body = &self.h.naming(body);
-                seat_answer(&self.h.cx(true), seat, body, f)
+                let s = seat_answer(&self.h.cx(true), seat, body, f);
+                looked(&self.h.steps, Some(seat), body, s)
             }
 
             /// A seat's 回頭看單.
@@ -10142,14 +10169,12 @@ mod tests {
             for w in [l.t2.as_str(), C, named.as_str()] {
                 assert!(words.contains(w), "reason: words_lack {w}: {words}");
             }
+            let now = h.now(A);
+            assert_eq!(now["do"], DO_LOOKBACK, "reason: fifth_cell_not_called {now}");
+            assert_eq!(now["words"], words, "reason: writer_not_given_the_words");
             let read = json!([line(&letter, l.rev(&letter), HOW)]);
             let r = ok(l.sheet(A, &sheet(&l.t1, read, "s1")));
             assert_eq!(r["lookback"]["status"], "ok");
-            assert_eq!(
-                h.notes.to(NOTE_KEY_PREFIX),
-                [A],
-                "reason: writer_not_given_the_words"
-            );
             let evs = l.events();
             assert_eq!(evs.len(), 1, "reason: no_lookback_event");
             for (what, t) in [
@@ -10157,6 +10182,7 @@ mod tests {
                 ("read", l.sheets(&l.t1).to_string()),
                 ("event", json!(evs).to_string()),
                 ("notes", h.notes.texts().join(" ")),
+                ("now", now.to_string()),
             ] {
                 assert!(!t.contains(THEIRS), "reason: R32 {what}: {t}");
             }
@@ -10470,13 +10496,13 @@ mod tests {
             assert_eq!(held.expect("held").1["ids"], json!([late]));
         }
 
-        /// 18992 3.2.3 r1 ③: the fifth cell's note sent again under its key
-        /// (`flow-lookback:<step>`) is the same row, not a new one (the library's key rule
+        /// 18992 3.2.3 r1 ③: a call's letter sent again under its key
+        /// (`flow-now:<call>`) is the same row, not a new one (the library's key rule
         /// `flow_send` keeps): the flow's own notes do not grow the inbox a send at a time.
         #[test]
-        fn the_fifth_cells_note_sent_again_under_its_key_is_the_same_row() {
+        fn a_calls_letter_sent_again_under_its_key_is_the_same_row() {
             let msgs = crate::messages::scratch_db();
-            let key = format!("{NOTE_KEY_PREFIX}dfs_1");
+            let key = format!("{}dfw_1", crate::dev_flow_desk::NOW_KEY_PREFIX);
             let row = || {
                 let flow = crate::seat_send::Voice::Flow;
                 crate::seat_send::voice_row(flow, A, Some("safe"), "words", "ab", &key, A)
@@ -11218,11 +11244,11 @@ mod tests {
             assert_eq!(self.cell(task).as_deref(), Some(CODE));
         }
 
-        /// The text of the note sent under `key`.
-        fn note_text(&self, key: &str) -> String {
-            let sent = self.notes.sent.lock().expect("sent");
-            let one = sent.iter().find(|n| n.2 == key);
-            one.map(|n| n.1.clone()).unwrap_or_default()
+        /// The seats called by letter to review a plan, in order.
+        fn plan_calls(&self) -> Vec<String> {
+            let all = self.letters(DO_REVIEW).into_iter();
+            let plans = all.filter(|(_, t, _)| t.contains("任務的做法"));
+            plans.map(|(s, _, _)| s).collect()
         }
     }
 
@@ -11245,12 +11271,9 @@ mod tests {
                 "reason: written_failure_not_followed {n}"
             );
             let review = text(&v["ticket"]["id"]);
-            assert_eq!(
-                h.notes.to(BACK_KEY_PREFIX).len(),
-                n,
-                "reason: writer_not_told"
-            );
-            let words = h.note_text(&format!("{BACK_KEY_PREFIX}{review}"));
+            // once when it was named, and each time it is sent back
+            assert_eq!(h.called(DO_CLAIM).len(), n + 1, "reason: writer_not_told");
+            let words = h.last_letter(DO_CLAIM);
             assert!(
                 words.contains("第 1 條") && words.contains(&review),
                 "{words}"
@@ -11282,33 +11305,32 @@ mod tests {
     fn a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell() {
         let h = here();
         let item = h.at_person(PLAN);
+        *h.notes.mute.lock().expect("mute") = true;
         let v = ok(h.page(&not_ok_7(&item, "n1")));
         assert_eq!(
             h.cell(&item).as_deref(),
             Some(PLAN),
             "reason: person_failure_not_followed"
         );
-        let note = h.told().expect("reason: no_note_left");
-        assert_eq!(note.seat, A);
-        assert!(
-            note.text.contains("退回寫做法"),
-            "reason: another_cell_named {}",
-            note.text
-        );
         let mut body = accept(&item, VERDICT_OK, "o1");
         body["cell"] = json!(PERSON_7);
         assert_eq!(code(&h.page(&body)).1, "done_sent_back");
-        // the note above never went; the rulebook now says 寫程式
+        // its letter never went; the rulebook now says 寫程式
         ok(h.page(&rb_edit(2, &fails_to(h.cells(), PERSON_7, CODE), "b2")));
+        *h.notes.mute.lock().expect("mute") = false;
+        assert_eq!(h.called(DO_CLAIM), [A], "precondition: named_only");
         let steps = h.machine(None);
         steps.made_again();
         steps.made_again();
-        let key = format!("{SENDBACK_KEY_PREFIX}{}", text(&v["ticket"]["id"]));
-        assert_eq!(h.notes.to(&key), [A], "reason: lost_note_not_sent_once");
-        let words = h.note_text(&key);
+        assert_eq!(h.called(DO_CLAIM), [A, A], "reason: lost_note_not_sent_once");
+        let words = h.last_letter(DO_CLAIM);
         assert!(
-            words.contains("退回寫做法"),
+            words.contains(&format!("在 {PLAN} 格")),
             "reason: named_from_the_rulebook_now {words}"
+        );
+        assert!(
+            words.contains(&text(&v["ticket"]["id"])),
+            "reason: no_send_back_named {words}"
         );
     }
 
@@ -11318,17 +11340,13 @@ mod tests {
     fn a_plan_sent_back_reaches_the_writer_named_after() {
         let h = here();
         let item = h.at_person(PLAN);
-        let gone = h
-            .store
-            .archive_seat(A, "ev_gone_a".to_owned(), AT.to_owned(), "test")
-            .expect("archive");
-        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        h.archive(A);
         ok(h.page(&not_ok_7(&item, "n1")));
-        assert!(h.told().is_none(), "reason: note_to_an_archived_seat");
+        assert_eq!(h.called(DO_CLAIM), [A], "reason: letter_to_an_archived_seat");
         ok(h.page(&assign(&item, "write", D, "wd")));
-        let note = h.told().expect("reason: new_writer_not_told");
-        assert_eq!(note.seat, D);
-        assert!(note.text.contains("退回寫做法"), "{}", note.text);
+        assert_eq!(h.called(DO_CLAIM), [A, D], "reason: new_writer_not_told");
+        let words = h.last_letter(DO_CLAIM);
+        assert!(words.contains(&format!("在 {PLAN} 格")), "{words}");
     }
 
     /// 2.3.5 test 4: 不對 in 回頭看 goes to 寫程式 whatever 審成果's failure says; the done the
@@ -11349,8 +11367,10 @@ mod tests {
             Some(CODE),
             "reason: lookback_took_a_reviews_failure"
         );
-        let note = h.told().expect("reason: no_note_left");
-        assert!(note.text.contains("退回寫程式"), "{}", note.text);
+        // once its plan passed, once sent back
+        assert_eq!(h.called(DO_DONE), [A, A], "reason: writer_not_told");
+        let words = h.last_letter(DO_DONE);
+        assert!(words.contains(&format!("在 {CODE} 格")), "{words}");
         assert!(!h.lit(&item), "reason: a_done_sent_back_is_merged");
         // 18992 2.3.5 L1: handed in again on the same head, both seats pass it anew
         ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d2")));
@@ -11414,7 +11434,7 @@ mod tests {
         h.planned(C, &t[1], "t1");
         ok(h.seat(C, &file(&t[1], "done", DONE_TEXT, "d2")));
         assert_eq!(h.cell(&t[1]).as_deref(), Some(REVIEW));
-        assert_eq!(h.notes.to(PLAN_KEY_PREFIX), [B, B], "reason: plan_calls");
+        assert_eq!(h.plan_calls(), [B, B], "reason: plan_calls");
         assert_eq!(h.calls(&minor), [REVIEW, REVIEW], "reason: work_calls");
         assert_eq!(h.cell(&t[0]).as_deref(), Some(LOOKBACK));
         assert_eq!((steps(&h), told(&h)), before, "reason: the_other_moved");
@@ -11491,8 +11511,6 @@ mod tests {
 
     // ---- FLOW 2.4.4: the person's own cell in the flow ----
 
-    use crate::dev_flow_steps::CELL_KEY_PREFIX;
-
     /// What the person's own cells say to do, and what a report says: neither is ever in a note
     /// or an event (R32).
     const OWN_TODO: &str = "look at port 443 of the shop";
@@ -11553,7 +11571,8 @@ mod tests {
                 "idem_key": key,
             });
             let (db, steps) = (&self.db, Some(&*self.steps));
-            crate::dev_flow_custom::report_answer(db, &self.store, steps, seat, &b, AT)
+            let s = crate::dev_flow_custom::report_answer(db, &self.store, steps, seat, &b, AT);
+            looked(&self.steps, Some(seat), &b, s)
         }
 
         /// `seat` says `how` of the cell the task stands in.
@@ -11570,7 +11589,8 @@ mod tests {
                 "idem_key": key,
             });
             let (db, steps) = (&self.db, Some(&*self.steps));
-            crate::dev_flow_custom::guard_ok_answer(db, &self.store, steps, PAGE, &b, AT)
+            let s = crate::dev_flow_custom::guard_ok_answer(db, &self.store, steps, PAGE, &b, AT);
+            looked(&self.steps, None, &b, s)
         }
 
         fn read_own(&self, seat: &str, item: &str) -> Said {
@@ -11597,9 +11617,9 @@ mod tests {
                 .sum()
         }
 
-        /// The notes of an own cell: who got one, in order.
+        /// The letters of an own cell: who got one, in order.
         fn cell_notes(&self) -> Vec<String> {
-            self.notes.to(CELL_KEY_PREFIX)
+            self.called(DO_REPORT)
         }
     }
 
@@ -11744,9 +11764,16 @@ mod tests {
         );
         ok(h.report(A, &item, "ok", "r3"));
         assert_eq!(h.at(&item), "back_2", "reason: walked_by_kind");
+        let now = h.now(A);
+        assert_eq!(
+            (&now["cell"], &now["do"]),
+            (&json!("back_2"), &json!(DO_REPORT)),
+            "reason: back_cell_not_said"
+        );
         ok(h.report(A, &item, "ok", "r4"));
         assert_eq!(h.at(&item), REVIEW);
-        assert_eq!(h.cell_notes(), [A, A, A]);
+        // the back cells were said in its own answers: no letter more
+        assert_eq!(h.cell_notes(), [A], "reason: told_by_letter_too");
         // sent back to 寫程式: the back cells again, the front one not
         ok(h.seat(B, &fail(&item, "f1")));
         assert_eq!(h.at(&item), CODE);
@@ -11887,7 +11914,8 @@ mod tests {
         );
         ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
         assert_eq!(h.at(&item), CODE, "reason: not_ok_did_not_send_it_back");
-        assert!(h.told().is_some(), "reason: writer_not_told");
+        // once its plan passed, once sent back
+        assert_eq!(h.called(DO_DONE), [A, A], "reason: writer_not_told");
         h.hand_in(A, &item, "d2");
         assert_eq!(h.at(&item), BACK, "reason: back_cell_not_walked_again");
     }
@@ -11919,8 +11947,8 @@ mod tests {
         h.plan_passed(A, &item, "1");
         *h.notes.mute.lock().expect("mute") = false;
         assert!(h.cell_notes().is_empty());
-        h.steps.call_again().expect("again");
-        h.steps.call_again().expect("again");
+        h.steps.made_again();
+        h.steps.made_again();
         assert_eq!(h.cell_notes(), [A], "reason: lost_call_not_made_once");
         let held = crate::dev_flow_resource::Step {
             item: item.clone(),
@@ -11933,11 +11961,7 @@ mod tests {
             "reason: moved_with_no_ok"
         );
         assert_eq!(h.at(&item), FRONT);
-        let gone = h
-            .store
-            .archive_seat(A, "ev_gone_a".to_owned(), AT.to_owned(), "test")
-            .expect("archive");
-        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        h.archive(A);
         ok(h.page(&assign(&item, "write", D, "wd")));
         assert_eq!(h.cell_notes(), [A, D], "reason: new_writer_not_told");
     }
@@ -11963,7 +11987,7 @@ mod tests {
             FRONT,
             "reason: a_front_cell_read_as_a_send_back"
         );
-        assert_eq!(h.notes.to(PLAN_KEY_PREFIX), [B]);
+        assert_eq!(h.plan_calls(), [B]);
         let held = h.seat(C, &file(&next[0], "claim", "mine", "c3"));
         assert_eq!(
             code(&held).1,
@@ -12201,11 +12225,7 @@ mod tests {
             Ok((w, _)) => w,
             Err(_) => panic!("reason: not_decided"),
         };
-        let gone = h
-            .store
-            .archive_seat(A, "ev_gone_a".to_owned(), AT.to_owned(), "test")
-            .expect("archive");
-        assert!(matches!(gone, aib_store::SeatArchive::Archived { .. }));
+        h.archive(A);
         ok(h.page(&assign(&item, "write", D, "wd")));
         let key = key_of(A, "k1".into(), "sha-k1".into(), AT);
         let got = h.db.cell_report(write, key, kept, |_| String::new());

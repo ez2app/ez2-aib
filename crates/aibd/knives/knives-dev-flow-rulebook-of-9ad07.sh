@@ -16,6 +16,10 @@ kb() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rulebook.rs "$1" "$2
          -- cargo test -p aibd --locked --lib dev_flow_; }
 ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kk() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_desk.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2" --expect-fail "$3" \
@@ -97,8 +101,8 @@ kd '            self.walk_pending(&minor);' \
    '            let _ = &minor;' \
    a_backfill_asked_during_a_rollback_is_walked_after_it
 # DRO16c (aeb5c int7 M1) the switch on, or a start with it on, leaves the waiting 補審 there
-kd $'        self.walk_all_pending();\n    }\n\n    /// 18992 31t r1 L1: every' \
-   $'    }\n\n    /// 18992 31t r1 L1: every' \
+kd $'        self.walk_all_pending();\n        self.desk.everyone();' \
+   '        self.desk.everyone();' \
    a_backfill_left_waiting_is_walked_when_the_plugin_is_on
 # DRO17 (§1) a project names no rulebook
 ka '    if is_project && b.rulebook.is_none() {' \
@@ -369,8 +373,7 @@ kd '        .filter(|_| rb::exit_joined(kind))' \
    '        .filter(|_| rb::exit_joined(kind) && false)' \
    a_reviews_written_failure_sends_the_work_back_to_the_plan
 # DRO88 (test 1) the writer is not told its work went back to 寫做法
-kd '            CODE | PLAN if is_back(from, to) => self.send_back(item, to),' \
-   '            CODE if is_back(from, to) => self.send_back(item, to),' \
+kn '            PLAN => Ask::Back(DO_CLAIM),' '            PLAN => Ask::Rest,' \
    a_reviews_written_failure_sends_the_work_back_to_the_plan
 # DRO89 (test 1) the step's words do not say which lines failed
 kd '            CODE | PLAN if m.sent_back() => {' \
@@ -384,17 +387,17 @@ kb '        "plan" => from != "claim",' \
 kd '        let next = back_next(&w);' \
    '        let next = fixed_next(&w, CODE);' \
    a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
-# DRO92 (test 10) the note names 寫程式 for work sent back to 寫做法
-ka '        Some(crate::dev_flow_steps::PLAN) => ",退回寫做法",' \
-   '        Some(crate::dev_flow_steps::PLAN) => ",退回寫程式",' \
+# DRO92 (test 10) the letter names 寫程式 for work sent back to 寫做法
+kk '        _ => format!("{item} 任務在 {cell} 格,輪到你"),' \
+   '        _ => format!("{item} 任務在 code 格,輪到你"),' \
    a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
-# DRO93 (test 10) the note sent again does not name the cell the work went to
-kd '            Some(&to),' \
-   '            Some(CODE),' \
+# DRO93 (test 10) the letter sent again does not name the 不對 it answers
+kk '            back: if writer { self.back_of(&k.item)? } else { None },' \
+   '            back: if writer && letters > 9 { self.back_of(&k.item)? } else { None },' \
    a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell
-# DRO94 (test 9) a note about work in 寫做法 is never sent again
-kd '        if !open || !back {' \
-   '        if !open || !back || to != CODE {' \
+# DRO94 (test 9) after the person's act no seat is looked at
+kk '        if changes && (status == StatusCode::OK || status == StatusCode::CONFLICT) {' \
+   '        if changes && seat.is_some() && status != StatusCode::ACCEPTED {' \
    a_plan_sent_back_reaches_the_writer_named_after
 # DRO95 (test 4) a done the person sent back still lights 合回
 kd '    out.lit = !lost && !sent_back && out.passed.len() >= out.need;' \

@@ -60,6 +60,9 @@ pub enum Why {
     Writer,
     /// Fewer seats review it than have to pass it.
     Reviewers,
+    /// A task in 寫程式 this seat is still named to write, another named after it: it holds the
+    /// next claim; take this seat off it.
+    TakeOff,
     /// What another seat wrote is to be merged.
     Merge,
     /// As [`Why::Merge`], and fewer seats review it than 合回 asks.
@@ -76,6 +79,7 @@ impl Why {
             Why::Empty => "needs_empty",
             Why::Writer => "assign_writer",
             Why::Reviewers => "assign_reviewers",
+            Why::TakeOff => "take_off_writer",
             Why::Merge => "merge",
             Why::MergeReviewers => "merge_needs_reviewers",
         }
@@ -153,6 +157,8 @@ pub struct Mine {
     pub in_code: bool,
     /// Sent back to 寫做法: no new task of the project is claimed.
     pub in_plan: bool,
+    /// Another seat was named to write it after this one: that one is called, not this.
+    pub passed_on: bool,
 }
 
 impl Mine {
@@ -226,7 +232,9 @@ pub fn pick(mine: &[Mine], on: &[CallKey]) -> Result<CallKey, Waits> {
     }
     // a task put aside in 寫程式 still holds the others' claims: the person adds it back
     if mine.iter().filter(new).any(|m| !free(&m)) {
-        return Err(Waits::Person(Why::Aside));
+        let passed_on = mine.iter().any(|m| m.passed_on && (m.in_code || m.in_plan));
+        let why = if passed_on { Why::TakeOff } else { Why::Aside };
+        return Err(Waits::Person(why));
     }
     let ready = |m: &&Mine| m.ask == Ask::Claim { unmet: None };
     if let Some(w) = mine.iter().filter(ready).filter_map(under_review).max() {
@@ -407,16 +415,24 @@ impl<'a> Project<'a> {
         let s = spot_of(self.db, self.snap, id)?;
         let kind = s.kind.clone().unwrap_or_default();
         let above = self.row(id).and_then(|i| i.parent.clone());
+        // the seat named last writes it (甲段其餘 §E); one named before is asked nothing
+        let passed_on = self.db.writer(id)?.is_some_and(|w| w != seat);
+        let ask = if passed_on {
+            Ask::Rest
+        } else {
+            self.ask(seat, id, &s)?
+        };
         Ok(Mine {
             item: id.to_owned(),
             project: self.view.project.id.clone(),
             unit: above.unwrap_or_else(|| id.to_owned()),
             in_review: self.in_review(id, &kind)?,
-            ask: self.ask(seat, id, &s)?,
+            ask,
             step: s.step,
             moved: s.moved,
             in_code: matches!(kind.as_str(), CODE | KIND_CUSTOM),
             in_plan: kind == PLAN,
+            passed_on,
         })
     }
 
@@ -674,6 +690,7 @@ mod tests {
             ask,
             in_code,
             in_plan,
+            passed_on: false,
         }
     }
 
@@ -755,6 +772,9 @@ mod tests {
         let mut aside = at("c", 9, Ask::Rest);
         aside.in_code = true;
         assert_eq!(picked(&[aside.clone(), new("n")], &[]), Err(Waits::Person(Why::Aside)));
+        aside.passed_on = true;
+        let off = Waits::Person(Why::TakeOff);
+        assert_eq!(picked(&[aside.clone(), new("n")], &[]), Err(off), "reason: add_back_asked");
         aside.project = "p2".to_owned();
         assert_eq!(picked(&[aside, new("n")], &[]), call("n", DO_CLAIM));
     }

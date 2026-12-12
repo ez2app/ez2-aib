@@ -136,8 +136,6 @@ pub const ASK_ID_PREFIX: &str = "dfa_";
 pub const SPLIT_KEY_PREFIX: &str = "flow-split:";
 /// The send key of a 請停: this, the 先不做's id and the span's.
 pub const STOP_KEY_PREFIX: &str = "flow-stop:";
-/// The send key of 加回來's note: this, the 加回來's id and the task's (one a task).
-pub const BACK_KEY_PREFIX: &str = "flow-back:";
 
 // ---- who may send what ----
 
@@ -1444,11 +1442,6 @@ pub fn stop_words(item: &str, n: usize, cell: &str) -> String {
     )
 }
 
-/// 加回來's note: the task is back in the cell it was in.
-pub fn back_words(item: &str, n: usize, cell: &str) -> String {
-    format!("任務 {item} 加回來了，回到第 {n} 格({cell}),工作夾照舊，接著做。")
-}
-
 /// `dev_flow_item_defer` (the page). A task a seat works now is 409 `item_running` with its
 /// cells until the page sends `running_ok` (the person's 確認, the confirm row names 第 N 格);
 /// then its spans end as [`INTERRUPTED`] in the 先不做's own transaction (18992 r1 L3), and
@@ -1623,7 +1616,7 @@ fn back_tasks(db: &FlowDb, rows: &[DeferRow]) -> Result<Vec<String>, Refused> {
 
 /// `dev_flow_item_undefer` (the page): the store brings it back to the place it had, with the
 /// flow's own 先不做 above it (aeb5c r1 M3); each task under it whose span the 先不做 ended
-/// opens again in its cell and its seat is told, a note a task.
+/// opens again in its cell. Its seat is called by what it is to do now (`dev_flow_desk`).
 fn undefer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
     let b: UndeferBody = parse(body, UNDEFER_TAKES)?;
@@ -1643,20 +1636,9 @@ fn undefer_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
     let w = db.undefer_item(d, key, kept, done).map_err(read_failed)?;
     let mut resumed: Vec<Value> = Vec::new();
     if let (Wrote::New(rows), Some(k)) = (&w, cx.keeper.as_ref()) {
-        let first = rows.first().map(|r| r.id.clone()).unwrap_or_default();
         // written already: a read that fails now opens nothing again, the answer stands
         for item in back_tasks(&db, rows).unwrap_or_default() {
-            let Some(back) = resume(&db, k, &item) else {
-                continue;
-            };
-            resumed.push(back.json());
-            if let Some(seat) = back.who.strip_prefix("seat:") {
-                cx.tell(Note {
-                    seat: seat.to_owned(),
-                    text: back_words(&back.item, back.n, &back.cell),
-                    key: format!("{BACK_KEY_PREFIX}{first}:{item}"),
-                });
-            }
+            resumed.extend(resume(&db, k, &item).map(|back| back.json()));
         }
     }
     wrote(w, |rows| {
@@ -3497,15 +3479,8 @@ mod tests {
             (open[0].cell.as_str(), open[0].who.clone()),
             (REVIEW, format!("seat:{A}"))
         );
-        let notes = h.notes();
-        assert_eq!(notes.len(), 1, "reason: not_one_note");
-        assert_eq!(notes[0].seat, A);
-        assert!(
-            notes[0].text.contains("第 3 格"),
-            "reason: note_without_cell"
-        );
-        let first = text(&back["defers"][0]["id"]);
-        assert_eq!(notes[0].key, format!("{BACK_KEY_PREFIX}{first}:{t1}"));
+        // the desk calls it (dev_flow_desk), not a note of its own
+        assert!(h.notes().is_empty(), "reason: told_twice");
         assert!(
             deferred(&h.view(&p), "t2").is_some(),
             "reason: own_defer_lost"

@@ -313,17 +313,19 @@ impl FlowDb {
         .optional()?)
     }
 
-    /// The seat told last that `item` came back by the 不對 `verdict` (its call's letter is in the
-    /// message library); none: nobody yet.
+    /// The seat told last that `item` came back by the 不對 `verdict`: its call's letter is in the
+    /// message library, or the answer to its own ticket said it. None: nobody yet.
     pub fn told_of_back(&self, item: &str, verdict: &str) -> Result<Option<String>> {
         let c = self.read()?;
         Ok(c.query_row(
-            "SELECT c.seat FROM seat_calls c JOIN seat_calls_sent s ON s.call = c.id
-             WHERE c.item = ?1 AND c.act IN ('claim', 'done')
+            "SELECT c.seat FROM seat_calls c
+             WHERE c.item = ?1 AND c.state = ?3 AND c.act IN ('claim', 'done')
+               AND (c.how = ?4
+                    OR EXISTS(SELECT 1 FROM seat_calls_sent s WHERE s.call = c.id))
                AND c.step = (SELECT id FROM steps WHERE item = ?1 AND ticket = ?2
                              ORDER BY rowid LIMIT 1)
              ORDER BY c.rowid DESC LIMIT 1",
-            params![item, verdict],
+            params![item, verdict, CALL_ON, CALL_REPLY],
             |r| r.get(0),
         )
         .optional()?)

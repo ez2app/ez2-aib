@@ -21,6 +21,10 @@ kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kk() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_desk.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kst() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
@@ -49,9 +53,9 @@ ka '            let here = s.state != aib_store::ARCHIVED;' \
 ka '            Some(steps) => moved_back(steps, item, &who, &from),' \
    '            Some(steps) => item.is_empty().then(|| moved_back(steps, item, &who, &from)).flatten(),' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
-# FE6 the person's words go into the system's voice (R32)
-ka '        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id}"),' \
-   '        text: format!("{head},怎麼試第 {lines} 條沒過,退回單 {id} {}", b.saw),' \
+# FE6 the writer's letter does not say which line was sent back
+kk '                return Ok(Some((t.id.clone(), b.lines.clone())));' \
+   '                return Ok(Some((t.id.clone(), Vec::new())));' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 # FE7 the writer is the first seat named, not the latest
 kf '         ORDER BY r.rowid DESC LIMIT 1",' \
@@ -69,19 +73,24 @@ kd '                "ticket_id": b.id,' \
 ks '        let person = self.db.last_sendback(item)?.map(|b| Back {' \
    '        let person = self.db.last_sendback(item)?.filter(|_| false).map(|b| Back {' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
-# FE15 (18992 31t r1 L1) a 不對 note a kill lost is not sent again at the next start: the writer is
+# FE15 (18992 31t r1 L1) a 不對 letter a kill lost is not sent again at the next start: the writer is
 # never told, and the page would say 已退回給 it
-ks '        if let Err(e) = self.tell_again() {' \
-   '        if let Err(e) = Ok::<usize, aib_store::StoreError>(0) {' \
+ks $'        self.walk_all_pending();\n        self.desk.everyone();' \
+   '        self.walk_all_pending();' \
    a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once
-# FE16 (L1, R11 the other way) a note that reached the writer is sent again at every start
-ks '        if self.call.sent_to(&key).is_some() {' \
-   '        if self.call.sent_to(&key).is_some() && false {' \
+# FE16 (L1) a letter that went is not marked: the page says for good that it reached nobody
+kk '                    self.db.call_sent(&row.id, &at)?;' \
+   '                    let _ = &at;' \
    a_not_ok_note_lost_to_a_kill_is_sent_at_the_next_start_once
-# FE17 (L2) the writer named after an archived one does not get the 不對 that reached nobody
-ka '            *cx.tell.borrow_mut() = told_after(steps, &row.item);' \
-   '            *cx.tell.borrow_mut() = told_after(steps, &row.item).filter(|_| false);' \
+# FE17 (L2) after the person's act no seat is looked at: the writer named after an archived one
+# does not get the 不對 that reached nobody
+kk '        if changes && (status == StatusCode::OK || status == StatusCode::CONFLICT) {' \
+   '        if changes && seat.is_some() && status != StatusCode::ACCEPTED {' \
    a_not_ok_to_an_archived_writer_reaches_the_writer_named_after
+# FE17b (甲段其餘 §E) the writer named before the latest is called too
+kn '        let passed_on = self.db.writer(id)?.is_some_and(|w| w != seat);' \
+   '        let passed_on = self.db.writer(id)?.is_some_and(|w| w != seat && w.is_empty());' \
+   a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 # FE18 (L2) an archived writer is not said to be archived: the page waits for it for good
 ks '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED)' \
    '    matches!(store.seat(seat), Ok(Some(s)) if s.state == aib_store::ARCHIVED && false)' \

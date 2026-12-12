@@ -197,6 +197,10 @@ python3 -I scripts/knife.py apps/web/dist/ws.js \
 # ---- FLOW 2.4.4: the person's own cell in the flow (做法 r4 §6) ----
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kk() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_desk.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rulebook.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_; }
 kg() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --expect-fail "$3" \
@@ -271,12 +275,12 @@ kt '        if rd(self.db.writer(item))?.as_deref() != Some(seat) {' \
    '        if rd(self.db.writer(item))?.as_deref() != Some(seat) && seat.is_empty() {' \
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO19 (item 4g) nobody is told after the person's yes
-kt '        if calls && after.to_kind == KIND_CUSTOM {' \
-   '        if calls && after.to_kind == KIND_CUSTOM && after.from_kind != KIND_ASK {' \
+kn '            KIND_CUSTOM if s.handed => Ask::After(DO_REPORT, done),' \
+   '            KIND_CUSTOM if s.handed => Ask::Rest,' \
    a_guarded_cell_asks_again_when_the_work_changed
-# DFO20 (item 4g) a note a stop lost stays lost
-kt '        if self.db.step_custom(&step.id)?.is_none() {' \
-   '        if self.db.step_custom(&step.id)?.is_none() || !step.id.is_empty() {' \
+# DFO20 (item 4g) a letter a stop lost stays lost
+kk '        for due in self.db.calls_unsent(seat)? {' \
+   '        for due in self.db.calls_unsent(seat)?.into_iter().take(0) {' \
    a_lost_call_to_an_own_cell_is_made_again_once
 # DFO21 (item 5a) a held move goes on with no ok kept
 kt '            if !m.back && !to_guard {' '            if !m.back && !to_guard && m.to.is_empty() {' \
@@ -310,8 +314,8 @@ kc '    if db.latest_done(item)?.map(|d| d.id) != answer.and_then(|a| a.done) {'
    '    if db.latest_done(item)?.is_none() && answer.and_then(|a| a.done).is_some() {' \
    a_done_filed_after_the_yes_shuts_the_gate
 # DFO29 (aeb5c r3 L2) the writer named while the task stands in the cell is not told
-kg '            if let Err(e) = steps.call_cell_again(&row.item) {' \
-   '            if let Err(e) = steps.call_cell_again("") {' \
+kk '        if changes && (status == StatusCode::OK || status == StatusCode::CONFLICT) {' \
+   '        if changes && seat.is_some() && status != StatusCode::ACCEPTED {' \
    a_lost_call_to_an_own_cell_is_made_again_once
 # DFO30 the step does not say what the cell asks
 kt '            let (words, version) = rd(self.cell_prompt(&item.id, &m.to))?;' \

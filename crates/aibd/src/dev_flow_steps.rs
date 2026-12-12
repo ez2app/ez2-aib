@@ -2932,6 +2932,8 @@ pub(crate) mod stand {
         pub(crate) sent: Mutex<Vec<(String, String, String)>>,
         /// aibd killed before its calls (7.1.2 6.6): nothing is sent while this is set.
         pub(crate) mute: Mutex<bool>,
+        /// The seats put away: told nothing (2.4.5 B).
+        pub(crate) gone: Mutex<Vec<String>>,
     }
 
     impl Notes {
@@ -2960,6 +2962,17 @@ pub(crate) mod stand {
                 return;
             }
             sent.push((seat.to_owned(), text.to_owned(), key.to_owned()));
+        }
+
+        /// Muted: it did not go, as a call a stop lost.
+        fn send_now(&self, seat: &str, text: &str, key: &str) -> Result<(), &'static str> {
+            self.note(seat, text, key);
+            let muted = *self.mute.lock().expect("mute");
+            (!muted).then_some(()).ok_or("muted")
+        }
+
+        fn may(&self, seat: &str) -> Option<bool> {
+            Some(!self.gone.lock().expect("gone").iter().any(|s| s == seat))
         }
 
         fn sent_to(&self, key: &str) -> Option<String> {
