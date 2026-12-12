@@ -276,6 +276,14 @@ kp "if (moved && it && ACTS.row" "if (false && it && ACTS.row"
 kp "inp.value = TYPED.skip;" "inp.value = '';"
 # SHK29 an act that is gone hands the focus to the first one there
 kp "if (!to || to.disabled) return" "if (!to || to.disabled) return all()[0].focus(); if (false) return"
+# SHK30 a link written on the item above is not found (aeb5c 12020eb69 L1)
+kv "const ups = a.off && window.dfUp ? window.dfUp(a.item) : [];" "const ups = [];"
+# SHK31 what another page wrote meanwhile is written over without a word (18992 0e43706a7 N1)
+kp "if (TYPED.was !== now)" "if (false)"
+# SHK32 the question asked for one item is carried into the card of another (afb95 12020eb69 L3)
+kp "if (BF.ask && bfItem() !== r.id) bfNo();" ""
+# SHK33 the card does not read what its item waits for (aeb5c 12020eb69 L4)
+kp "if (o && !list.includes(o)) list.push(o);" ""
 # SHK7 an id twice on the page
 python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
    --expect-fail the_page_is_checked_without_a_browser \

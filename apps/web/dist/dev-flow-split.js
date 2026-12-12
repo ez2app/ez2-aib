@@ -237,7 +237,7 @@
       if (why) li.appendChild(el('span', 'dfat', why));
       if (d.who === S.got.by_flow) li.appendChild(el('span', 'dfst', W.by_flow));
       li.appendChild(el('span', 'dfat', fmtAt(d.at)));
-      li.appendChild(btn(W.back, () => undefer(it)));
+      const back = btn(W.back, () => undefer(it)); back.dataset.back = it.id; li.appendChild(back); // 外框帶人到這一顆
       ol.appendChild(li);
     }
   }

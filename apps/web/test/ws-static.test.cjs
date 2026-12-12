@@ -516,6 +516,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(!(await lit({ items: [{ item: 'dfi_1', n: 1 }], nobody: [], rewritten: [] })) && btns().some((x) => x.textContent === Z.m_lacks.split('{name}').join('小提示 <i>')) && !shown().includes('」審過"'), 'reason: devflow_merge_waits_for_one_passed_already');
       ok(!(await lit({ items: [], nobody: [{ seat: 'seat_zz', n: 3 }], rewritten: [] })) && !shown().includes('seat_zz') && shown().includes(Z.m_loose.replace('{n}', '3')), 'reason: devflow_merge_lit_with_work_of_no_task');
       ok((await lit({ items: [], nobody: [], rewritten: [], unmarked: { n: 2, commits: ['abc1234567', 'def1234567'] } })) && shown().includes(Z.m_unseen.replace('{n}', '2')) && shown().includes('def1234567'), 'reason: devflow_merge_unseen_not_said_before_the_press');
+      // 那一段收著、只開卡片:它在等的那一項也讀,才說得出是「等它審過」還是「它那一版沒有」(aeb5c 12020eb69 L4)
+      px.drawActs = () => {}; px.PROG.shut = true; px.PROG.card = 'dfi_1'; await lit({ items: [{ item: 'dfi_w', n: 1 }], nobody: [], rewritten: [] });
+      ok(px.PROG.more.dfi_1 && px.PROG.more.dfi_w, 'reason: devflow_card_waits_for_one_not_read ' + Object.keys(px.PROG.more).join()); px.PROG.shut = false; px.PROG.card = '';
       ok((await lit(null)) && !shown().includes(Z.m_unseen.slice(0, 5)), 'reason: devflow_merge_off_when_not_read');
       ok(px.mergedWord({ merged: 1, recorded: true }) === Z.m_merged, 'reason: devflow_merge_plain_word_changed');
       const said = px.mergedWord({ merged: 1, recorded: false, unmarked: { n: 4 } });
@@ -719,7 +722,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => 'at ' + String(x),
       own: (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k), cellWord: (c) => 'cell ' + c, RB: { words: {} }, rbWord: (k) => sx.RB.words[k].en,
-      PROG: {}, ui: { lines: '', skip: '' }, trDraw: () => { sx.trees = (sx.trees || 0) + 1; }, askMove: (on) => { sx.askIn = on; }, drawTree: () => {}, drawActs: () => { sx.acts = (sx.acts || 0) + 1; }, loadProg: () => { sx.progs = (sx.progs || 0) + 1; },
+      PROG: {}, BF: { ask: null }, bfItem: () => sx.BF.ask.of, bfNo: () => { sx.BF.ask = null; }, ui: { lines: '', skip: '' }, trDraw: () => { sx.trees = (sx.trees || 0) + 1; }, askMove: (on) => { sx.askIn = on; }, drawTree: () => {}, drawActs: () => { sx.acts = (sx.acts || 0) + 1; }, loadProg: () => { sx.progs = (sx.progs || 0) + 1; },
       layerWord: (r) => ({ outline: W.lv_outline, major: W.lv_major, minor: W.lv1, task: W.lv2, subtask: W.lv3 }[r.layer] || ''),
       $: (id) => ids[id] || (ids[id] = node()), newKey: () => 'key' + (++sx.keys), openProject: (p) => { sx.opened = p.id; }, loadTree: () => {},
       EV_PROG: ['dev_flow.step.moved', 'dev_flow.ticket.filed'], said: 'approved', ownerAnswer: () => Promise.resolve(sx.said),
@@ -807,6 +810,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       await name.on.click();
       ok(cards().join() === 'dfp_1 dfi_t2' && ids.dfCard.hidden === false && ids.dfCardName.textContent === 'N dfi_t2' && sx.focused === ids.dfCardClose, 'reason: devflow_card_not_asked_or_shown');
       ok(sx.PROG.card === 'dfi_t2' && sx.acts === 1 && sx.progs === 1 && sx.askIn === true, 'reason: devflow_card_without_its_acts'); // 動作畫在卡片裡、只讀這一項、要你確認的話也搬進來
+      // 替別項問到一半的問題不帶進這張卡片;同一項的留著(afb95 12020eb69 L3)
+      const askOf = (of) => { sx.BF.ask = { of }; sx.openCard({ id: 'dfi_t2', name: 'N dfi_t2' }); const kept2 = sx.BF.ask; sx.told.pop(); return kept2; };
+      ok(askOf('dfi_t1') === null && askOf('dfi_t2') !== null, 'reason: devflow_card_asks_for_another_item'); sx.BF.ask = null;
       sx.sideKey({ key: 'Escape', isComposing: true }); sx.sideKey({ key: 'Escape', keyCode: 229 });
       ok(ids.dfCard.hidden === false, 'reason: devflow_card_closed_while_composing');
       sx.sideKey({ key: 'Escape' });
@@ -929,7 +935,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ];
     const cell = (key, fixed) => ({ key, kind: key, fixed, todo: [], rules: [] });
     const ry = {
-      lang: 'zh-TW', W, fill, el, btn, document: { hidden: false, dispatchEvent() {} }, CustomEvent: class {}, openId: 'dfp_1', keys: 0, calls: [], replies: [], gets: [], trees: 0,
+      lang: 'zh-TW', W, fill, el, btn, document: { hidden: false, dispatchEvent() {} }, CustomEvent: class {}, openId: 'dfp_1', keys: 0, calls: [], replies: [], gets: [], trees: 0, PROG: {},
       tree: { rulebook: 'builtin:general', items: [{ id: 'dfi_a', name: 'Apple' }, { id: 'dfi_b', name: 'Banana' }] },
       $: (id) => doms[id] || (doms[id] = mk()), draw: () => {}, trDraw: () => {}, loadTree: () => { ry.trees++; },
       GET: {
@@ -8790,7 +8796,7 @@ const shortcutChecks = (async () => {
   const knob = (t, f) => { const x = mk('button'); x.own = t; x.click = f; return x; };
   const it = { id: 't', parent: null, ord: 1, level: 3, layer: 'task', tests: [{ n: 1, text: 'a' }, { n: 2, text: 'b' }] }, ids = {}, sent = [];
   const x = { W: new Proxy({}, { get: (a, k) => String(k) }), ui: { skip: '', lines: '', team: '', accept: '', rules: '' }, TEAM: {}, TR: {}, PROG: { card: 't', got: {}, more: {} }, LAYER: {}, items: () => [it], kids: () => [it], isTask: () => false, own: (o, k) => k in o,
-    brokenDown: () => true, fill: (t) => t, send: (b, f) => { sent.push(b); f(); }, treeSay: () => {}, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
+    brokenDown: () => true, fill: (t) => t, send: (b, f) => { sent.push(b); f(); }, treeSay: (t) => { x.told = t; }, moveTo: () => {}, resRow: () => {}, reviewRow: (r, i, m) => { if (m.lit) r.appendChild(knob('MERGE')); r.appendChild(knob('SLIPS')); },
     CustomEvent: class { constructor(t, o) { this.detail = o.detail; } }, $: (id) => ids[id] || (ids[id] = mk('div')), el: (t, c, s) => { const e = mk(t); if (s !== undefined) e.own = String(s); return e; }, btn: knob,
     document: { get activeElement() { return focus; }, dispatchEvent: (e) => { e.detail.box.appendChild(knob('GO split')); } } };
   x.drawTree = () => x.drawActs();
@@ -8808,6 +8814,8 @@ const shortcutChecks = (async () => {
   kept.selectionStart = 3; kept.selectionEnd = 5; x.drawActs();
   ok(why() !== kept && why().value === 'not this month' && line()[0].value === 'a, twice' && box('TEXTAREA')[0].value === 'two new', 'reason: card_typed_words_lost');
   ok(focus === why() && why().sel.join() === '3,5', 'reason: card_caret_lost');
+  // 打字時別的頁面改過這幾條:先說,再按一次才送(18992 0e43706a7 N1)
+  it.tests = [{ n: 1, text: 'theirs' }, it.tests[1]]; x.drawActs(); by('save').click(); ok(!sent.length && x.told === 'e_stale', 'reason: card_writes_over_another_page');
   by('save').click(); ok(JSON.stringify(sent[0].tests) === JSON.stringify([{ n: 1, text: 'a, twice' }, { text: 'two new' }]), 'reason: card_sends_another_than_shown ' + JSON.stringify(sent[0].tests));
   // 焦點在「拆解」時合回亮起:還在「拆解」;在「看單子」時多了一顆合回:還在「看單子」
   by('GO split').focus(); x.PROG.more.t = { lit: true }; x.drawActs(true); ok(by('MERGE') && focus.textContent === 'GO split', 'reason: card_focus_on_another_act');
@@ -9651,7 +9659,7 @@ const shortcutChecks = (async () => {
     c.$('dfShWaits').childNodes[1].querySelector('button').click();
     ok(c.shown() === 'dev' && c.open('prog') && seen() === true && c.$('dfProgRows').seen === 1, 'reason: shell_merge_not_led');
     // aeb5c aff480e60 L1、L2:帶到的那一塊讀完會整塊重畫,重畫後焦點和位置再放一次;真人一動手就不再放
-    const l = mk({}); l.say.waiting = [w('accept', 'i1'), w('merge_not_here', 'i2'), w('agree', 'i3'), w('needs_round', 'i9'), w('put_aside', 'i2')]; l.say.n = { dev: 5 };
+    const l = mk({}); l.say.waiting = [w('accept', 'i1'), w('merge_not_here', 'i2'), w('agree', 'i3'), w('needs_round', 'i9'), w('needs_empty', 'i2'), w('put_aside', 'i2')]; l.say.n = { dev: 6 };
     l.fire('dfw:open', { id: 'dfp_1' }); await tick();
     const knobs = (i) => l.$('dfShWaits').childNodes[i].childNodes.filter((x) => x.tagName === 'BUTTON'), here2 = l.$('dfHere');
     const redraw = (box, cls) => { box.childNodes = []; const made = cls.map(([tag, c2, off]) => { const x = mkNode(tag); x.className = c2; x.disabled = off; return box.appendChild(x); }); l.changed(); return made; };
@@ -9669,8 +9677,8 @@ const shortcutChecks = (async () => {
     // aeb5c 83027e205 M1:拆解那一站的列是 dev-flow-split.js 真的畫的;停在要拿掉的那一條,不停在別項的「上移」「下移」
     const spl = read('apps/web/dist/dev-flow-split.js'), take = (f) => (spl.match(new RegExp('\n  function ' + f + '\\([\\s\\S]*?\n  \\}(?=\n)')) || [''])[0];
     const IT = [['i0', null, 1], ['n8', 'i0', 2], ['i2', 'n8', 3], ['i9', 'n8', 3]].map(([id, parent, level]) => ({ id, parent, level, name: id }));
-    const sb = { document: l.document, W: new Proxy({}, { get: (a, k) => String(k) }), LV: {}, S: { got: { needs: [] } }, items: () => IT, sibsOf: (p) => IT.filter((x) => (x.parent || null) === (p || null)), isOut: () => false, fill: (t) => t, fmtMin: String, send: () => {}, step: () => {}, confirmTests: () => {}, draw: () => {}, moveTo: () => {} };
-    vm.createContext(sb); vm.runInContext((spl.match(/\n  function el\(.*/) || [''])[0] + (spl.match(/\n  function btn\(.*/) || [''])[0] + take('needsLine') + take('row') + take('branch') + '\nthis.branch = branch;', sb);
+    const sb = { document: l.document, W: new Proxy({}, { get: (a, k) => String(k) }), LV: {}, S: { got: { needs: [] } }, items: () => IT, sibsOf: (p) => IT.filter((x) => (x.parent || null) === (p || null)), isOut: () => false, fill: (t) => t, fmtMin: String, send: () => {}, step: () => {}, confirmTests: () => {}, draw: () => {}, moveTo: () => {}, fmtAt: String, undefer: () => {}, $: l.$ };
+    vm.createContext(sb); vm.runInContext((spl.match(/\n  function el\(.*/) || [''])[0] + (spl.match(/\n  function btn\(.*/) || [''])[0] + take('needsLine') + take('row') + take('branch') + take('asideRows') + '\nthis.branch = branch; this.asideRows = asideRows;', sb);
     const tree = l.$('dfSplitTree'), drawn = (needs) => { sb.S.got.needs = needs; tree.childNodes = []; sb.branch(null, '', tree); l.changed(); };
     const on = () => tree.querySelectorAll('button').concat(tree.querySelectorAll('li')).filter((x) => x.focused).map((x) => x.textContent.slice(0, 9) + '/' + (x.dataset.of || x.dataset.id) + '/' + (x.dataset.needs || '')).join();
     drawn([]); knobs(1)[1].click(); ok(l.shown() === 'split', 'reason: shell_need_not_taken_off_from_here');
@@ -9679,7 +9687,13 @@ const shortcutChecks = (async () => {
     const link = [{ item: 'i9', needs: 'i2', active: true }, { item: 'i2', needs: 'i9', active: true }];
     drawn(link); ok(on() === 'needs_off/i9/i2', 'reason: shell_need_of_another_row ' + on());
     drawn(link); knobs(3)[0].click(); ok(on() === 'needs_off/i9/i2', 'reason: shell_round_at_another_row ' + on());
-    // 先不做的那一項:放在那一列,不放在它的「上移」
+    // 「要先有」記在上層(m1 是 i2 的上層):就近找到那一條(aeb5c 12020eb69 L1)
+    drawn([{ item: 'i9', needs: 'm1', active: true }]); knobs(1)[1].click(); ok(on() === 'needs_off/i9/m1', 'reason: shell_need_above_not_found ' + on());
+    // 先不做、還佔著 AI:焦點在「加回來」,先不做的是它的上層也一樣(aeb5c 12020eb69 L2)
+    IT.push({ id: 'n7', parent: 'i0', level: 2, name: 'n7', deferred: { at: '', who: 'x' } }, { id: 'm1', parent: null, level: 1, name: 'm1', deferred: { at: '', who: 'x' } }); sb.asideRows();
+    knobs(5)[0].click(); const backs = l.$('dfAside').querySelectorAll('button'); ok(backs.map((x) => x.focused + x.dataset.back).join() === '0n7,1m1', 'reason: shell_no_way_to_put_it_back');
+    IT.length = 4;
+    // 要先有它、它底下沒有任務:放在那一列,不放在它的「上移」
     const low = l.$('dfTreeRows').appendChild(mkNode('li')), mv = low.appendChild(mkNode('button')); low.attrs['data-item'] = 'i2';
     knobs(4)[0].click(); ok(low.focused === 1 && !mv.focused && low.attrs.tabindex === '-1', 'reason: shell_focus_on_what_moves_it');
     l.changed(); l.changed(); ok(low.focused === 1 && low.seen === 1, 'reason: shell_scrolls_at_every_read');
@@ -9810,7 +9824,7 @@ const shortcutChecks = (async () => {
   const body = (version, cells) => ({ rulebook: { id: 'rb_1', name: 'Mine' }, version: { version }, cells, words, kinds: ['claim', 'plan', 'code', 'hand_in', 'review_self', 'review_person', 'lookback'], fixed_kinds: ['claim', 'plan', 'code', 'hand_in', 'lookback'] });
   const U = '/api/v1/dev-flow/rulebooks/rb_1', doms = {};
   const BY = 'page:0011223344556677';
-  const cx = {
+  const cx = { PROG: {},
     lang: 'zh-TW', W, fill, el, btn, fmtAt: (x) => 'at ' + x, document: { hidden: false, dispatchEvent: (e) => { cx.told.push(e.type); } }, CustomEvent: class { constructor(t) { this.type = t; } }, told: [], openId: 'dfp_1', gets: [], trees: 0, tree: { rulebook: 'rb_1', items: [] }, encodeURIComponent,
     $: (id) => doms[id] || (doms[id] = mk()), draw: () => {}, trDraw: () => {}, loadTree: () => {}, items: () => [], newKey: () => 'k',
     GET: {

@@ -618,7 +618,7 @@
   }
 
   // 打到一半的字放這裡:別人的進度一動、樹一變就重畫,字要還在(18992 12020eb69 M1);打開那一塊時從頭
-  const TYPED = { skip: '', text: {}, gone: {}, more: '' };
+  const TYPED = { skip: '', text: {}, gone: {}, more: '', was: '' }; // was:打開時那幾條的樣子
   function linesBox(it) {
     const box = el('div', 'dflines');
     const rows = [];
@@ -641,6 +641,8 @@
       const tests = rows.filter((x) => !x.r.hidden).map((x) => ({ n: x.n, text: x.inp.value.trim() })).filter((x) => x.text);
       for (const t of more.value.split('\n').map((v) => v.trim()).filter(Boolean)) tests.push({ text: t });
       if (!tests.length) return treeSay(W.e_test);
+      const now = JSON.stringify(it.tests); // 打字時別的頁面改過這幾條:先說,再按一次才蓋過去(18992 0e43706a7 N1)
+      if (TYPED.was !== now) { TYPED.was = now; return treeSay(W.e_stale); }
       send({ type: 'dev_flow_item_edit', item: it.id, rev: it.rev, tests }, () => { ui.lines = ''; });
     }, 'g'));
     return box;
@@ -690,7 +692,7 @@
     if (!brokenDown()) bar.appendChild(moveSelect(it)); // 拆解過的樹只在同一個上層裡換順序
     if (typeof it.follows === 'string') bar.appendChild(assignSelect(it));
     const n = Array.isArray(it.tests) ? it.tests.length : 0;
-    bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; Object.assign(TYPED, { text: {}, gone: {}, more: '' }); drawTree(); }));
+    bar.appendChild(btn(fill(W.tests_btn, { n }), () => { ui.lines = ui.lines === it.id ? '' : it.id; Object.assign(TYPED, { text: {}, gone: {}, more: '', was: JSON.stringify(it.tests) }); drawTree(); }));
     if (!it.skip_at) bar.appendChild(btn(W.skip, () => { ui.skip = it.id; TYPED.skip = ''; drawTree(); }));
     if (!card && own(LAYER, it.layer) && it.layer !== (brokenDown() ? 'task' : 'subtask')) bar.appendChild(btn(W.under_here, () => { ui.under = it.id; drawTree(); $('dfAddName').focus(); }));
     if (!it.skip_at) { const tb = btn(W.t_team, () => { ui.team = ui.team === it.id ? '' : it.id; drawTree(); }); tb.disabled = TEAM.running; bar.appendChild(tb); }
@@ -955,7 +957,7 @@
     li.appendChild(b);
     // 3.4.4:空間不夠,列寫的那位 AI 自己資料夾裡可清的(清單在下面「卡在資源上」;那一段不在時不畫)
     const w = (PROG.roles[it.id] || [])[0];
-    if (w && typeof listClean === 'function') li.appendChild(btn(W.q_clean, () => listClean(w)));
+    if (w && typeof listClean === 'function') li.appendChild(btn(W.q_clean, () => { if (PROG.card) { closeCard(); document.dispatchEvent(new CustomEvent('dfw:at', { detail: { at: 'dev', fold: 'res' } })); } listClean(w); }));
   }
   const RC = { busy: false, sent: 0 };
   async function recheck(it) {
@@ -1067,7 +1069,12 @@
       const r = PROG.more[i.id] && PROG.more[i.id].review;
       const go = el('button', 'k', fill(r && r.lit === true ? W.m_lacks : W.m_waits, { name: i.name }));
       go.type = 'button';
-      go.addEventListener('click', () => { TK.open[i.id] = true; PROG.drawn = null; drawProg(); tkSteps(i.id); });
+      go.addEventListener('click', () => {
+        const r2 = PROG.card ? sideRows().find((y) => y.id === i.id) : null;
+        TK.open[i.id] = true; PROG.drawn = null;
+        if (r2) return openCard(r2); // 在卡片裡:換成那一項的卡片,單子開著(aeb5c 12020eb69 L3)
+        drawProg(); tkSteps(i.id);
+      });
       li.appendChild(go);
     }
     for (const w of why) li.appendChild(el('span', 'dfst bad', w));
@@ -1155,6 +1162,8 @@
         else bad[it.id] = true;
         // 3.1:這一項的單子、AIB 填的欄、審查(沒有就不畫)
         if (r.ok && r.body && r.body.review && typeof r.body.review === 'object') more[it.id] = { tickets: r.body.tickets, checks: r.body.checks, review: r.body.review };
+        // 只讀卡片那一項時,它在等的那幾項也讀:等它審過、還是它審過的那一版沒有,要看它的審查(aeb5c 12020eb69 L4)
+        if (it.id === PROG.card && more[it.id]) for (const b of listOf(told(more[it.id].review.brings).items)) { const o = items().find((i) => i.id === b.item); if (o && !list.includes(o)) list.push(o); }
         // 3.4 其餘:寫和審的 AI(稱呼它、清它的資料夾、可以叫急件的名單用)
         const ro = r.ok && r.body && r.body.roles && typeof r.body.roles === 'object' ? r.body.roles : null;
         if (ro) roles[it.id] = [].concat(Array.isArray(ro.write) ? ro.write : [], Array.isArray(ro.review) ? ro.review : []).filter((x) => typeof x === 'string');
@@ -1741,7 +1750,7 @@
   // 送回去的格子:讀到的樣子,不帶 fixed(AIB 不收這個鍵);2.3 的 settings、exits 有寫才帶(沒寫 = 預設,不補寫)
   const some = (o) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length > 0;
   const strip = (cells) => cells.filter((c) => c && typeof c === 'object').map((c) => Object.assign({ key: String(c.key || ''), kind: String(c.kind || ''), todo: (c.todo || []).map((l) => lineOut(l, false)), rules: (c.rules || []).map((r) => lineOut(r, true)) }, some(c.settings) ? { settings: c.settings } : {}, some(c.exits) ? { exits: c.exits } : {}));
-  function rbSay(text, good) { const m = $('dfRbMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
+  function rbSay(text, good) { if (PROG.card) return treeSay(text, good); const m = $('dfRbMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
   async function loadRb() {
     if (document.hidden || !openId) return;
     if (RB.busy) { RB.again = true; return; }
@@ -1845,7 +1854,8 @@
     BF.ask = null; drawAsk();
     rbSend(Object.assign({}, a.body, { backfill_ok: { n: a.n, items_sha: a.sha } }), a.done);
   }
-  function bfNo() { BF.ask = null; drawAsk(); }
+  const bfItem = () => (BF.ask && BF.ask.body.target && BF.ask.body.target.item) || '';
+  function bfNo() { const of = bfItem(); BF.ask = null; drawAsk(); if (of) trDraw(); } // 選單回到沒換的那一種
   function drawAsk() {
     const box = $('dfAsk');
     box.textContent = '';
@@ -2578,6 +2588,7 @@
   function openCard(r) {
     CARD.id = r.id; PROG.card = r.id;
     const box = $('dfCard');
+    if (BF.ask && bfItem() !== r.id) bfNo(); // 別項的問題不帶進這張卡片(afb95 12020eb69 L3)
     if (box.hidden) { CARD.from = document.activeElement; askMove(true); }
     $('dfCardName').textContent = String(r.name || '');
     box.hidden = false;
@@ -2588,6 +2599,7 @@
   function closeCard() {
     const from = CARD.from;
     if (CARD.id) askMove(false);
+    if (BF.ask) bfNo(); // 沒按確認就關掉:當作取消
     CARD.id = ''; CARD.from = null; PROG.card = '';
     $('dfCard').hidden = true;
     if (ui.lines || ui.skip) trDraw(); // 樹上也開著同一塊:字跟卡片裡打的一樣
