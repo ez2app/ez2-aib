@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# AI Dev Flow 2.4, 自己創造格子 (做法 r4; afb95 r1/r3/r4, aeb5c r1/r3, 18992 r1):
+# crates/aibd/src/dev_flow_custom.rs (the cells, the 問你 before one, the gate on a seat's tools),
+# where it is called (seat_input.rs, dev_flow_api.rs, dev_flow_steps.rs) and the rules of
+# crates/aib-store/src/flow.rs and flow/custom.rs it answers with (dev-flow.sqlite version 19).
+# Each knife breaks one protection and must turn its own test red (scripts/knife.py: BITES only
+# when the named test is among the failed); the DCU number in a test's comment is the test's.
+# Run from the repo root.
+# Picked up by the crate-knives job (job rust, the default).
+set -euo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# literal paths, not "$F": xtask knife-anchors fills only $1..$9 of a function
+kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_custom.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_custom::tests::; }
+ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::tests::; }
+ku() { python3 -I scripts/knife.py crates/aib-store/src/flow/custom.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::custom::tests::; }
+
+# DCU1 (DCU-1, §1, 2.2 N2) a built-in cell's name is taken by the person's cell
+kc '    if builtin_names().contains(&key) {' \
+   '    if builtin_names().contains(&key) && key.is_empty() {' \
+   a_cells_body_is_checked_and_built_in_names_are_taken
+# DCU2 (DCU-2, aeb5c r1 L1) a cell that declares gets no 問你 before it
+kc '        if c.kind == KIND_CUSTOM && !guarded && needs_guard(&c, classes)? {' \
+   '        if c.kind == KIND_CUSTOM && !guarded && needs_guard(&c, classes)? && c.key.is_empty() {' \
+   guard_cells_puts_one_ask_right_before_and_clears_orphans
+# DCU3 (DCU-2, 做法 r4 §3 test 10) a 問你 that guards nothing any more stays
+kc '        if fits {' \
+   '        if fits || c.kind == KIND_ASK {' \
+   guard_cells_puts_one_ask_right_before_and_clears_orphans
+# DCU4 (DCU-3, aeb5c r1 L2) site_push is a tool with no class
+kc '    (crate::site_seat::PUSH, ToolKind::Classed(PUSH_OUT)),' \
+   '    (crate::site_seat::PUSH, READS),' \
+   every_tool_and_seat_act_has_its_class
+# DCU5 (DCU-4, §3 test 1) a class the cell does not declare goes through
+kc '    if !classes.iter().all(|c| declared.contains(c)) {' \
+   '    if classes.is_empty() {' \
+   a_tool_its_cell_does_not_declare_is_refused_and_kept
+# DCU6 (DCU-5, aeb5c r1 M1) the cell's tools work with no yes
+kc '    if !answered {' \
+   '    if !answered && version < 0 {' \
+   push_needs_the_yes_and_the_table
+# DCU7 (DCU-6, R33) the table can let host through
+kc '            ActionClass::Host => false,' \
+   '            ActionClass::Host => self.push,' \
+   host_is_never_let_through
+# DCU8 (DCU-17, 18992 r1 N2) host_exec is judged by the cell, not refused first
+kc '    if classes.contains(&ActionClass::Host) {' \
+   '    if classes.contains(&ActionClass::Host) && tasks.is_empty() {' \
+   a_seat_with_powers_is_not_given_the_cell
+# DCU9 (DCU-7, afb95 r3) a built-in cell is not refused as declaring nothing
+kc '    if cells[i].kind != KIND_CUSTOM {' \
+   '    if cells[i].kind == "no_such_kind" {' \
+   a_built_in_cell_lets_no_classed_tool_through
+# DCU10 (DCU-9, aeb5c r1 M1) a yes holds for every later entry
+kc '    let before = at.and_then(|n| n.checked_sub(1)).and_then(|n| steps.get(n));' \
+   '    let before = steps.iter().find(|s| s.to_cell == step.from_cell && at.is_some());' \
+   a_yes_holds_for_the_next_entry_only
+# DCU11 (DCU-10, aeb5c r3 N1) the latest version is read, not the step's
+kc '        .custom_version(&id, Some(version))?' \
+   '        .custom_version(&id, None)?' \
+   the_yes_and_the_step_are_one_version
+# DCU12 (DCU-10, aeb5c r1 M2) a yes on another version counts
+kc '            .is_some_and(|a| a.cell == id && a.version == version),' \
+   '            .is_some_and(|a| a.cell == id),' \
+   the_yes_and_the_step_are_one_version
+# DCU13 (DCU-11, afb95 r3 L5) a reviewer uses the cell's classes
+kc '    if db.writer(item)?.as_deref() != Some(seat) {' \
+   '    if db.writer(item)?.is_none() {' \
+   only_the_steps_seat_on_one_task_uses_the_cells_classes
+# DCU14 (DCU-11, aeb5c r3 L4) a seat on two open tasks is judged by the first
+kc '    if tasks.len() > 1 {' \
+   '    if tasks.len() > 2 {' \
+   only_the_steps_seat_on_one_task_uses_the_cells_classes
+# DCU15 (DCU-12, afb95 r4 N1) every minute's refusals fall in one row
+kc '    let minute = now_ms / MINUTE_MS;' \
+   '    let minute = now_ms / MINUTE_MS / 1_000_000;' \
+   refusals_in_a_minute_are_counted_in_one_row
+# DCU16 (DCU-15, 18992 r1 L1) a classless act opens the file
+kc $'    if tool_class(act).is_empty() {\n        return Gate::Free;\n    }\n    let db = match open() {' \
+   $'    let db = match open() {' \
+   a_classless_act_never_opens_the_file
+# DCU17 (DCU-15, R25) the file not open lets a push on
+kc '            return no(Why::FlowUnread, None, None);' \
+   '            return Gate::Free;' \
+   a_classless_act_never_opens_the_file
+# DCU18 (DCU-16, afb95 r3 L2) a push let through is answered by the gate, never reaching the window
+kc $'        Ok(Gate::Free | Gate::Through(_)) => None,\n        Ok(Gate::Refused(r)) => Some(refusal_response(&r)),' \
+   $'        Ok(Gate::Free) => None,\n        Ok(Gate::Through(_)) => Some(StatusCode::OK.into_response()),\n        Ok(Gate::Refused(r)) => Some(refusal_response(&r)),' \
+   the_gate_sits_where_a_seat_posts
+# DCU19 (DCU-13, afb95 r3 L3) a seat at the 問你 proposes a cell
+kc '    if at_a_guard(db, seat).map_err(read_failed)? {' \
+   '    if at_a_guard(db, seat).map_err(read_failed)? && seat.is_empty() {' \
+   the_ask_is_the_pages_only
+# DCU20 (DCU-14, aeb5c r1 L3) a proposal past 8 KiB is read
+kc '    if body.get("body").is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES) {' \
+   '    if body.get("body").is_some_and(|b| b.to_string().len() > PROPOSAL_BYTES * 4) {' \
+   a_proposal_is_shown_with_its_classes_and_taken_as_shown
+# DCU21 (DCU-17, R33) a host or site seat is given the cell
+kc '    if !powers_fit(m.as_deref(), &declared, ALLOW) {' \
+   '    if !powers_fit(m.as_deref(), &declared, ALLOW) && declared.is_empty() {' \
+   a_seat_with_powers_is_not_given_the_cell
+# DCU22 (DCU-17, R33) a site seat counts as having no powers
+kc '    } else if crate::site_seat::mode_may_site(mode) {' \
+   '    } else if crate::site_seat::mode_may_site(mode) && mode.is_none() {' \
+   a_seat_with_powers_is_not_given_the_cell
+# DCU23 (DCU-18, aeb5c r1 M2) dry_run writes the version
+kc '    if b.dry_run {' \
+   '    if b.dry_run && b.base_version < 0 {' \
+   a_change_lists_what_uses_the_cell_then_keeps_a_version
+# DCU24 (DCU-18, aeb5c r1 M2) only the first rulebook using the cell is listed
+kc '            out.graphs.push(rulebook_graph_ref(&v.rulebook));' \
+   $'            out.graphs.push(rulebook_graph_ref(&v.rulebook));\n            break;' \
+   a_change_lists_what_uses_the_cell_then_keeps_a_version
+
+# DCU25 (DCU-16, afb95 r3 L1) the gate is not in seat_input's seat arm
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+   $'            if let Some(r) = crate::dev_flow_custom::flow_tool_gate(&st, &key, &body).await {\n                return r;\n            }\n' \
+   '' \
+   --expect-fail the_gate_sits_where_a_seat_posts \
+   -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
+# DCU26 (DCU-2, aeb5c r1 L1) a rulebook edit is kept without its 問你s
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs \
+   $'            let cells = crate::dev_flow_custom::guarded(&db, cells)?;\n' \
+   '' \
+   --expect-fail guard_cells_puts_one_ask_right_before_and_clears_orphans \
+   -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
+# DCU27 (DCU-13, afb95 r3 L3) a seat's ticket at the 問你 is let on
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs \
+   $'            let r = crate::dev_flow_custom::guard_owner_only();\n            return Err(answer(r.status, r.code, &r.message, json!({ "cell": w.key })));\n' \
+   $'            let _ = &w.key;\n' \
+   --expect-fail the_ask_is_the_pages_only \
+   -- cargo test -p aibd --locked --lib dev_flow_custom::tests::
+
+# DCU28 (DCU-S1) a version 18 file is not brought to the custom version
+ks '    if from < V_CUSTOM {' \
+   '    if from < V_CUSTOM && from < 0 {' \
+   a_version_18_file_comes_to_the_custom_version_with_every_table
+# DCU29 (DCU-S5, aeb5c r3 N1) a step into a custom cell keeps no version
+ks $'    custom::step_custom_in(tx, s)?;\n' \
+   '' \
+   a_step_into_a_custom_cell_keeps_its_version_and_the_yes_is_one_write
+# DCU30 (DCU-S4, afb95 r4 N1) a refusal's count jumps
+python3 -I scripts/knife.py crates/aib-store/src/flow.rs \
+   '        &format!("WHEN NOT (NEW.times = OLD.times + 1 AND {fixed})"),' \
+   '        &format!("WHEN NOT (NEW.times >= OLD.times AND {fixed})"),' \
+   --expect-fail refusals_in_a_minute_are_one_row_that_counts \
+   -- cargo test -p aib-store --locked --lib flow::custom::tests::
+# DCU31 (DCU-S3, afb95 r3 L4) a proposal is taken with another SHA-256
+ku '    if kept != f.sha256 {' \
+   '    if kept != f.sha256 && f.sha256.is_empty() {' \
+   proposals_are_limited_and_taken_once_as_shown
+# DCU32 (DCU-S3, aeb5c r1 L3) a sixth open proposal is taken
+ku '            if open >= limits.open_max {' \
+   '            if open > limits.open_max {' \
+   proposals_are_limited_and_taken_once_as_shown
+
+# DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
+python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'
+import subprocess, sys
+f = sys.argv[1]
+old = "/// The page makes a cell."
+orig = open(f, encoding="utf-8").read()
+if orig.count(old) != 1:
+    print("KNIFE DCU0 control: pattern not found once; nothing changed"); sys.exit(2)
+try:
+    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
+    runs = [subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib",
+                            "dev_flow_custom::tests::"], capture_output=True, text=True)]
+finally:
+    open(f, "w", encoding="utf-8").write(orig)
+out = "".join(p.stdout + p.stderr for p in runs)
+ran = sum(1 for ln in out.splitlines()
+          if ln.startswith("test dev_flow_custom::tests::") and ln.rstrip().endswith("ok"))
+ok = all(p.returncode == 0 for p in runs) and ran >= 18
+print(f"KNIFE DCU0 control: {'GREEN' if ok else 'RED'} rcs={[p.returncode for p in runs]} ran_ok={ran}")
+sys.exit(0 if ok else 1)
+PY
