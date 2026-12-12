@@ -227,12 +227,22 @@ pub mod event {
     /// A council stopped short: too few answers, the summary not made, or its summarizer was the
     /// author when it opened (FLOW 乙段 2.5): ids and the reason's code only.
     pub const COUNCIL_STOPPED: &str = "dev_flow.council.stopped";
+    /// A custom cell (自訂格子) has a new version, its first included (FLOW 2.4.2): its id, the
+    /// version and the graphs that use it (graph_refs) only; AI Schedule voids what was signed
+    /// on it from this.
+    pub const CUSTOM_CELL_CHANGED: &str = "dev_flow.custom_cell.changed";
+    /// An AI seat proposed a custom cell, or the person took or turned one down (FLOW 2.4.1):
+    /// the proposal's id and what happened only, never its words (R32).
+    pub const CUSTOM_PROPOSAL: &str = "dev_flow.custom_cell.proposal";
+    /// A seat's tool call refused by the flow's gate (FLOW 2.4.3): the seat, task and cell ids, the
+    /// tool and the reason's code; once a minute for a seat, tool and reason (18992 r1 N1).
+    pub const TOOL_REFUSED: &str = "dev_flow.tool.refused";
     pub const RUN_STARTED: &str = "schedule.run.started";
     pub const RUN_FINISHED: &str = "schedule.run.finished";
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 37] = [
+    pub const ALL: [&str; 40] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -266,6 +276,9 @@ pub mod event {
         COUNCIL_ANSWERED,
         COUNCIL_CONCLUDED,
         COUNCIL_STOPPED,
+        CUSTOM_CELL_CHANGED,
+        CUSTOM_PROPOSAL,
+        TOOL_REFUSED,
         RUN_STARTED,
         RUN_FINISHED,
         RUN_SKIPPED,

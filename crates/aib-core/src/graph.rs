@@ -107,9 +107,23 @@ const WHAT: &[SettingSpec] = &[SettingSpec {
     key: "what",
     ty: SettingType::Text(SETTING_TEXT_MAX),
 }];
-const ASK: &[SettingSpec] = &[SettingSpec {
-    key: "question",
-    ty: SettingType::Text(SETTING_TEXT_MAX),
+/// 問你: its question, and (2.4) the key of the custom cell it guards, put there by aibd only
+/// (`dev_flow_custom::guard_cells`; a page's `guard_for` is checked and put right on every edit).
+const ASK: &[SettingSpec] = &[
+    SettingSpec {
+        key: "question",
+        ty: SettingType::Text(SETTING_TEXT_MAX),
+    },
+    SettingSpec {
+        key: GUARD_FOR,
+        ty: SettingType::Text(CELL_REF_MAX),
+    },
+];
+/// The person's own cell (2.4): the id of the custom cell it runs, its latest version when the
+/// step reaches it (做法 r4 §1: the graph keeps the id, never the version).
+const CUSTOM: &[SettingSpec] = &[SettingSpec {
+    key: CUSTOM_CELL,
+    ty: SettingType::Text(CELL_REF_MAX),
 }];
 const REPORT: &[SettingSpec] = &[
     SettingSpec {
@@ -243,17 +257,76 @@ pub const CATALOG: &[KindSpec] = &[
         name_key: "ui.graph.cell.unsure",
         ..BASE
     },
-    // 2.4: the person's own cell, built on AI 做一步; what it declares (needs_ask) is 2.4's
+    // 2.4: the person's own cell, built on AI 做一步; what it declares is its own version's
+    // (`ActionClass`), so `needs_ask` stays false here and aibd reads the cell (做法 r4 §1)
     KindSpec {
         kind: "custom",
         palette: "custom",
         rulebook: true,
         schedule: true,
-        settings: WHAT,
+        settings: CUSTOM,
         name_key: "ui.graph.cell.custom",
         ..BASE
     },
 ];
+
+// ---- what a custom cell declares (FLOW 2.4 做法 r4 §1, spec 10.6) ----
+
+/// A custom cell's setting: the id of the person's cell it runs.
+pub const CUSTOM_CELL: &str = "cell";
+/// An 問你's setting: the key of the custom cell right after it that it guards (2.4).
+pub const GUARD_FOR: &str = "guard_for";
+/// The longest [`CUSTOM_CELL`] and [`GUARD_FOR`], in characters (a cell key is 1-40).
+pub const CELL_REF_MAX: usize = 40;
+
+/// What a custom cell declares it does (spec 10.6): 推上去 (`push`), 花錢 (`spend`), 對外
+/// (`outbound`: publishing, sending out, changing something outside; only reading outside, a site
+/// up or a certificate's end, is not, spec 10.5 第 18 版) and 動主機 (`host`). Fixed here, one
+/// list: a word that is not one of these is refused (R29). Each declared class puts an 問你 right
+/// before the cell (aibd's `guard_cells`); declaring is not being let through (做法 r4 §1, R33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionClass {
+    Push,
+    Spend,
+    Outbound,
+    Host,
+}
+
+impl ActionClass {
+    /// The four, in the order the page lists them.
+    pub const ALL: [ActionClass; 4] = [
+        ActionClass::Push,
+        ActionClass::Spend,
+        ActionClass::Outbound,
+        ActionClass::Host,
+    ];
+
+    /// The word kept and sent.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActionClass::Push => "push",
+            ActionClass::Spend => "spend",
+            ActionClass::Outbound => "outbound",
+            ActionClass::Host => "host",
+        }
+    }
+
+    /// One of the four words exactly; anything else none.
+    pub fn parse(word: &str) -> Option<ActionClass> {
+        ActionClass::ALL.iter().copied().find(|c| c.as_str() == word)
+    }
+
+    /// Its name's word key (four languages in the glossary, R22).
+    pub fn word_key(self) -> &'static str {
+        match self {
+            ActionClass::Push => "ui.devflow.custom.class_push",
+            ActionClass::Spend => "ui.devflow.custom.class_spend",
+            ActionClass::Outbound => "ui.devflow.custom.class_outbound",
+            ActionClass::Host => "ui.devflow.custom.class_host",
+        }
+    }
+}
 
 /// A kind's entry of [`CATALOG`].
 pub fn spec(kind: &str) -> Option<&'static KindSpec> {
@@ -1261,6 +1334,27 @@ mod tests {
         assert_eq!(settings_ok("ask", &typed), Err(SETTING_BAD));
         let days = vec![("keep_days".to_string(), Setting::Int(31))];
         assert_eq!(settings_ok("trash", &days), Err(SETTING_BAD));
+    }
+
+    // DCU-C1 (2.4 做法 r4 §1, R29) the four classes read back as themselves and nothing else
+    // reads; a custom cell takes its cell's id, an 問你 the key it guards
+    #[test]
+    fn the_four_action_classes_are_the_only_words() {
+        for c in ActionClass::ALL {
+            assert_eq!(ActionClass::parse(c.as_str()), Some(c), "reason: class_round_trip");
+            assert!(c.word_key().starts_with("ui.devflow.custom.class_"));
+        }
+        for w in ["", "Push", "push ", "mail", "pay", "deploy"] {
+            assert_eq!(ActionClass::parse(w), None, "reason: class_word_taken {w}");
+        }
+        let cell = vec![(CUSTOM_CELL.to_string(), Setting::Text("cc_1".to_string()))];
+        assert_eq!(settings_ok("custom", &cell), Ok(()));
+        let what = vec![("what".to_string(), Setting::Text("x".to_string()))];
+        assert_eq!(settings_ok("custom", &what), Err(SETTING_UNKNOWN));
+        let guard = vec![(GUARD_FOR.to_string(), Setting::Text("ssl".to_string()))];
+        assert_eq!(settings_ok("ask", &guard), Ok(()));
+        let long = vec![(GUARD_FOR.to_string(), Setting::Text("x".repeat(41)))];
+        assert_eq!(settings_ok("ask", &long), Err(SETTING_BAD));
     }
 
     // DGR-C3 (§5, aeb5c r1 M2) the built-in rulebook's two reviews fail back to 寫做法 and 寫程式,
