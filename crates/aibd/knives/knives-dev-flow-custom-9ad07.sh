@@ -411,8 +411,9 @@ kt '        if rd(self.db.rollback_running(&r.item.project))?.is_some() {' \
 # DFO52 (afb95 r4 L1) control and direction characters in a report are taken
 kf '    if !words_ok(&b.said, SAID_MAX, false) {' '    if b.said.is_empty() {' \
    a_report_is_refused_in_a_rollback_and_with_odd_characters
-# DFO53 (item 4b) a head that cannot be read is not said as that
-kt $'        let fields = tk::review_fields(&done.id, want.as_deref(), &now, r.seat);\n        cannot_stop(&fields)?;\n' '' \
+# DFO53 (item 4b) a head that cannot be read is taken as the same
+kt '        let now = self.inspect.head_now(r.seat);' \
+   '        let now = self.inspect.head_now(r.seat).or_else(|e| want.clone().ok_or(e));' \
    a_guarded_cell_asks_again_when_the_work_changed
 # DFO54 (item 4g) a cell's key of 40 characters gets no note
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_resume.rs \

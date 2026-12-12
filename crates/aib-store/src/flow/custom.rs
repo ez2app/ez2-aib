@@ -861,8 +861,8 @@ impl FlowDb {
     /// The page's yes on the 問你 a task stands at (afb95 r3 L3: only the page's act calls this),
     /// in one IMMEDIATE transaction: the task's last step is still `guard_step`, that step's cell
     /// is an 問你 guarding the custom cell right after it ([`guarded_at`]); the answer keeps that
-    /// cell's latest version and classes and the task's latest done, and the step into the custom cell is written with it
-    /// ([`move_in`], which keeps the same version in `step_customs`).
+    /// cell's latest version and classes and the task's latest done, and the step into the custom
+    /// cell is written with it ([`move_in`], which keeps the same version in `step_customs`).
     pub fn guard_pass(
         &self,
         g: GuardPass,
