@@ -332,6 +332,14 @@ pub async fn act(st: AppState, body: Value, token_seat: Option<String>) -> Respo
     let sha = req.sha.clone();
     let Some((name, repo)) = registered(&data, &copy) else {
         if off_a_seat(&copy) {
+            // another seat's work is the flow's: the modes that work it, and no other
+            if !crate::dev_flow_read::flow_mode_may(meta.mode.as_deref()) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "mode_not_allowed",
+                    "only a work or dgrs seat brings another seat's work",
+                );
+            }
             return act_from_author(&st, seat, copy, sha, hooks).await;
         }
         return refuse(
@@ -394,6 +402,21 @@ async fn act_from_author(
 mod from_an_author {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    /// Another seat's work comes only to a seat that works the flow, asked before its folder is
+    /// read (001c4 on 83027e205: a safe seat got as far as the fields).
+    #[test]
+    fn a_safe_seat_brings_no_other_seats_work() {
+        for mode in [Some("safe"), Some("host"), None] {
+            let may = crate::dev_flow_read::flow_mode_may(mode);
+            assert!(!may, "reason: not_the_flows {mode:?}");
+        }
+        let src = include_str!("seat_fetch.rs");
+        let act = &src[src.find("pub async fn act(").unwrap()..];
+        let gate = act.find("if !crate::dev_flow_read::flow_mode_may(meta.mode.as_deref()) {");
+        let way = act.find("return act_from_author(");
+        assert!(gate.is_some() && gate < way, "reason: folder_before_mode");
+    }
 
     fn g(dir: &Path, args: &[&str]) -> String {
         let o = std::process::Command::new("git")

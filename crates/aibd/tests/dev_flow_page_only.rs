@@ -48,7 +48,10 @@ async fn a_seats_token_does_none_of_the_persons_dev_flow_acts() {
     // seat's tool sends above all, nor one made later; it reads no council
     let (safe, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
     let safe = aibd::seat_token::tokens().issue(&safe).unwrap();
+    // (seat_fetch is no act of the flow alone: a safe seat may fetch its registered repo. Another
+    // seat's work it may not: seat_fetch.rs, a_safe_seat_brings_no_other_seats_work)
     let sent = aibd::dev_flow_tool::DOS.iter().filter_map(|x| x.act);
+    let sent = sent.filter(|a| a.starts_with("dev_flow_"));
     for act in sent.chain(["dev_flow_made_later"]) {
         let body = json!({ "type": act }).to_string();
         let said = |r: &harness::Reply| (r.code, r.json["code"].as_str().map(str::to_owned));

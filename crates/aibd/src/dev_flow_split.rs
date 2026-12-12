@@ -2800,9 +2800,8 @@ mod tests {
             "name": "no parts", "how_to_test": "open it", "idem_key": "e2",
         });
         ok(h.flow_act(FlowAct::ItemAdd, &major));
-        for (k, at) in ["m1", "m2"].into_iter().zip(["d3", "d4"]) {
-            ok(h.page(&defer(&h.id(&p, k), h.tree_rev(&p), at)));
-        }
+        // m1 went with the last of its small items
+        ok(h.page(&defer(&h.id(&p, "m2"), h.tree_rev(&p), "d3")));
         assert_eq!(named(&o), Some(json!(["no parts"])), "reason: main_unnamed");
     }
 
@@ -3532,7 +3531,8 @@ mod tests {
             (open[0].cell.as_str(), open[0].who.clone()),
             (REVIEW, format!("seat:{A}"))
         );
-        assert!(h.notes()[0].text.contains("第 3 格"));
+        // its seat is called by what it is to do now (the desk), never by a letter of this act's
+        assert!(h.notes().is_empty(), "reason: told_twice");
     }
 
     // DSP14 (5.1.1) a confirmed draft's fixed words name its ids and the act, never a word of

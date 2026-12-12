@@ -101,10 +101,12 @@ impl FlowDb {
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        // the cells a task goes back to keep their kind as their key in every rulebook
+        // the cells a task goes back to keep their kind as their key in every rulebook. Out of
+        // the claim is no way back: the claim's own mark says it, also in the millisecond of a done
         let backs = {
             let mut st = tx.prepare(
-                "SELECT item, at FROM steps WHERE to_cell IN ('plan', 'code') ORDER BY rowid",
+                "SELECT item, at FROM steps
+                 WHERE to_cell IN ('plan', 'code') AND from_cell <> 'claim' ORDER BY rowid",
             )?;
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?

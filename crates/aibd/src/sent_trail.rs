@@ -639,6 +639,10 @@ mod tests {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
                 let p = e.path();
                 if p.is_dir() {
+                    // src/dev_flow_api/tests: files of its `mod tests`, not in what is shipped
+                    if p.ends_with("dev_flow_api/tests") {
+                        continue;
+                    }
                     walk(&p, out);
                 } else if p.extension().is_some_and(|x| x == "rs") {
                     let text = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");

@@ -397,6 +397,18 @@ python3 -I scripts/knife.py crates/aibd/src/seat_worktree.rs \
    '    let part = |p: &str| p.to_ascii_lowercase();' \
    --expect-fail settings_paths_are_found_at_any_depth_and_case \
    -- cargo test -p aibd --locked --lib seat_worktree::
+# DNWK89 (001c4 on 83027e205) a review begun by a 先不做 names no step: 驗收 does not wait for it
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs \
+   '            c.step = ready.write.step.id.clone();' \
+   '            c.step.clear();' \
+   --expect-fail what_is_put_aside_owes_its_review_when_the_rest_is_accepted \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::
+# DNWK90 (001c4 on 83027e205) the claim's own step is read as a way back
+python3 -I scripts/knife.py crates/aib-store/src/flow/marks.rs \
+   " AND from_cell <> 'claim' ORDER BY rowid" \
+   ' ORDER BY rowid' \
+   --expect-fail what_was_said_since_the_press_stops_the_merge \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::
 cargo test -p aibd --locked --lib dev_flow_api::tests::called::

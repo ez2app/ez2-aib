@@ -2400,7 +2400,7 @@ mod tests {
             "    let said = window_said(cx.window, b.ticket.as_deref(), &ask);",
             "    if said != WindowSaid::Approved {",
             "    let row = match db.begin_rollback(row).map_err(read_failed)? {",
-            "    let out = match cx.stopper.stop_in(&t.base) {",
+            "    let out = match there.and_then(|()| cx.stopper.stop_in(&t.base)) {",
         ];
         let places: Vec<usize> = order.iter().map(|s| at(s)).collect();
         assert!(

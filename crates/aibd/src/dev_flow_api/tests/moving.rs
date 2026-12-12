@@ -284,15 +284,15 @@ fn what_is_in_hand_is_ended_or_let_go_of() {
     let in_review = m.handed_in("fig", &old);
     let w = m.window(OTHER);
     assert_eq!(w["code"], "work_not_merged", "reason: left_behind {w}");
-    let row = |item: &str, next: &str| {
-        let at = "review_other";
+    let row = |item: &str, at: &str, next: &str| {
         json!([{ "item": item, "next": next, "cell": at, "kind": at }])
     };
-    assert_eq!(w["tasks"], row(&in_review, "wait_review"));
+    assert_eq!(w["tasks"], row(&in_review, "review_other", "wait_review"));
     for s in [B, C] {
         m.files(s, &in_review, ("review", "fine"));
     }
-    assert_eq!(m.window(OTHER)["tasks"], row(&in_review, "merge"));
+    let passed = row(&in_review, "lookback", "merge");
+    assert_eq!(m.window(OTHER)["tasks"], passed);
     let head = g(&old, &["rev-parse", "HEAD"]);
     crate::dev_flow_afterclean::keep_merged(&m.h.db, &in_review, &head, AT).expect("mark");
     // written in a copy, never in the project's folder
@@ -484,7 +484,7 @@ fn the_first_folder_said_keeps_what_came_off_it() {
 
     // one being written off another folder is let go of, and it is said before (aeb5c M2)
     let m = moving();
-    let here = m.claimed("plum", &m.at(OWNER));
+    let here = m.handed_in("plum", &m.at(OWNER));
     let off = m.claimed("lime", &m.at(OTHER));
     let w = m.window(OWNER);
     let want = json!([{ "item": off, "back": false, "aside": false }]);

@@ -5163,7 +5163,7 @@ mod tests {
         }
         let d = talk_args_with(p.to_str().unwrap(), "dgrs", true);
         assert!(
-            d[3].ends_with(",mcp__aibd__seat_receipt"),
+            d[3].ends_with(",mcp__aibd__seat_receipt,mcp__aibd__dev_flow"),
             "reason: dgrs_seat_lacks_receipt_tool {}",
             d[3]
         );

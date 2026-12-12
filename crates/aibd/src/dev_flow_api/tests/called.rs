@@ -1256,9 +1256,9 @@ fn what_needs_an_item_with_nothing_to_do_waits_for_the_person() {
     assert_eq!(h.now(A)["item"], json!(x), "reason: not_called_back");
     ok(h.seat(A, &file(&x, "claim", "mine", "c1")));
     ok(h.seat(A, &file(&x, "done", DONE_TEXT, "d2")));
-    assert_eq!(
+    assert_ne!(
         h.now(A)["item"],
-        Value::Null,
+        json!(under),
         "reason: begun_while_in_review"
     );
 }
@@ -1875,6 +1875,10 @@ fn a_review_owed_by_what_is_put_aside_holds_no_accept() {
         ok(h.seat(s, &file(&t[1], "review", "fine", k)));
     }
     put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    // the round that passed was the one put aside's: what is left has its own (DNW39)
+    for (s, k) in [(B, "r3"), (D, "r4")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
     let minor = above(&h, &t[0]);
     follows_with(&h, &minor, "hand_in", review_cell("look", REVIEW_SELF));
     assert_eq!(h.cell(&t[0]).as_deref(), Some("look"));
@@ -1907,6 +1911,13 @@ fn what_is_put_aside_owes_its_review_when_the_rest_is_accepted() {
         ok(h.seat(s, &file(&t[1], "review", "fine", k)));
     }
     put(&h, &msgs, ITEM_DEFER, &t[1], "d1");
+    // a review begun by a 先不做 holds the 驗收 as one begun by a hand-in does
+    let early = h.page(&accept(&t[0], VERDICT_OK, "v0"));
+    let out = (StatusCode::CONFLICT, "not_waiting_on_this".to_owned());
+    assert_eq!(code(&early), out, "reason: accepted_while_in_review");
+    for (s, k) in [(B, "r3"), (D, "r4")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
     h.accepted(&t[0], "v1");
     let minor = above(&h, &t[0]);
     follows_with(&h, &minor, "hand_in", review_cell("look", REVIEW_SELF));

@@ -1511,7 +1511,7 @@ mod tests {
             ask.is_some() && go.is_some() && ask < go,
             "reason: a_move_not_held_by_a_wait"
         );
-        let to_ticket = ready.find("            wait,\n        };");
+        let to_ticket = ready.find("            wait,\n            folder: None,\n        };");
         assert!(
             to_ticket.is_some() && to_ticket < go,
             "reason: a_wait_not_the_tickets"

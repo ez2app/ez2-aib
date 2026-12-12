@@ -6656,7 +6656,8 @@ fn deferred_in(c: &Connection, item: &str) -> rusqlite::Result<Option<DeferRow>>
     Ok(last.filter(|d| d.action == DEFER))
 }
 
-/// Whether the item or one above it is put aside (先不做).
+/// Whether the item or one above it is put aside (先不做): by the split's way, or by the older
+/// `skip_at`; nothing is taken on either.
 fn aside_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
     let mut at = Some(item.to_owned());
     let mut steps = 0;
@@ -6668,10 +6669,17 @@ fn aside_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
         if steps > SPLIT_LEVEL_MAX {
             return Ok(false);
         }
-        at = c
-            .query_row(PARENT_OF, params![id], |r| r.get::<_, Option<String>>(0))
-            .optional()?
-            .flatten();
+        let q = "SELECT parent, skip_at IS NOT NULL FROM items WHERE id = ?1";
+        let row = c
+            .query_row(q, params![id], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?))
+            })
+            .optional()?;
+        let (up, skipped) = row.unwrap_or_default();
+        if skipped {
+            return Ok(true);
+        }
+        at = up;
     }
     Ok(false)
 }

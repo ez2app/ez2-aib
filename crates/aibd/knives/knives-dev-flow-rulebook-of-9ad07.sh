@@ -307,7 +307,7 @@ ka '        let note = aib_store::flow::copy_note(&from);' \
 kp "    try { r = await call('POST', '/api/v1/act', Object.assign({}, body, { dry_run: true, idem_key: newKey() })); } finally { BF.busy = false; }" \
    "    try { r = await call('POST', '/api/v1/act', Object.assign({}, body, { idem_key: newKey() })); } finally { BF.busy = false; }"
 # DRO61 (2.2 §2) 取消 sends it anyway
-kp "  function bfNo() { BF.ask = null; drawAsk(); }" \
+kp "  function bfNo() { const of = bfItem(); BF.ask = null; drawAsk(); if (of) trDraw(); }" \
    "  function bfNo() { bfYes(); }"
 # DRO62 (2.2 §2, r2 L1) 確認 sends without the backfill_ok AIB counted
 kp "    rbSend(Object.assign({}, a.body, { backfill_ok: { n: a.n, items_sha: a.sha } }), a.done);" \

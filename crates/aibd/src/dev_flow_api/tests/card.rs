@@ -49,7 +49,7 @@ fn a_part_with_nothing_to_say_is_not_in_the_card() {
         .iter()
         .all(|c| c.get("times").is_none() && c.get("passed_by").is_none()));
     let book = &v["basics"]["rulebook"];
-    assert_eq!(book["id"], GENERAL);
+    assert_eq!(book["id"], aib_store::flow::RULEBOOK_FAST);
     assert_eq!(book["builtin"], true);
 }
 

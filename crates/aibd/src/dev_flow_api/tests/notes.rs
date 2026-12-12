@@ -69,9 +69,14 @@ fn an_idle_writer_is_told_notes_wait_and_not_what_they_say() {
 #[test]
 fn a_seat_whose_turn_it_is_not_is_not_told() {
     let h = here();
+    let msgs = crate::messages::scratch_db();
     let item = h.item(&[A], &[B]);
+    let pear = h.another("Pear", &[C], &[D]);
+    ok(h.split(&msgs, &called::need(&item, &pear, true, "w1")));
+    assert!(h.steps.desk().now_for(A), "precondition: not_judged");
     ok(h.page(&note(&item, "n1")));
     assert!(!woken(&h, A), "reason: told_before_its_turn");
+    ok(h.split(&msgs, &called::need(&item, &pear, false, "w2")));
     assert!(h.steps.desk().now_for(A), "precondition: not_judged");
     *h.notes.mute.lock().expect("mute") = true;
     assert!(!woken(&h, A), "reason: one_not_sent_counted");

@@ -2681,7 +2681,7 @@ impl Steps {
         let others = self.others_of(snap, item)?;
         let now = crate::sessions::now_rfc3339();
         let gate = self.gate_of(item, &now, &others, &next, &done.id);
-        let Some(gate) = read_or_said(gate, minor) else {
+        let Some(mut gate) = read_or_said(gate, minor) else {
             return Ok(false);
         };
         let who = self.db.writer(&item.id)?;
@@ -2695,6 +2695,10 @@ impl Steps {
         let Some(mut ready) = read_or_said(ready, minor).flatten() else {
             return Ok(false);
         };
+        // the round names its step, as a hand-in's does: 驗收 waits for a review that is out
+        if let Some(c) = &mut gate.call {
+            c.step = ready.write.step.id.clone();
+        }
         ready.write.gate = Some(gate);
         if !self.db.move_step(ready.write)? {
             return Ok(false);
