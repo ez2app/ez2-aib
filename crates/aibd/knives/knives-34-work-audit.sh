@@ -26,6 +26,25 @@ wa '        t = t.replace(h, "~");' '        t = t.replace(h, h); // knife' \
 # WA6 a key-like run is kept
 wa '        if run.chars().count() >= SECRET_RUN {' '        if run.chars().count() >= usize::MAX { // knife' \
    a_record_says_no_home_folder_and_no_key_shape
+# WB1 (afb95 2.1.5 r2 M1) a command asked to run in the background is taken as ended when it starts
+wa '                let started = o.command.is_some() && (o.background || goes_on);' \
+   '                let started = o.command.is_some() && (goes_on || (o.background && false)); // knife' \
+   a_background_command_is_neither_green_nor_red_until_it_ends
+# WB2 the result's own words (running in background, moved there when its time was up) are not read
+wa '    text || line["tool_use_result"]["backgroundTaskId"].is_string()' \
+   '    (text && false) || line["tool_use_result"]["backgroundTaskId"].is_string() // knife' \
+   a_background_command_is_neither_green_nor_red_until_it_ends
+# WB3 a background command's red end is recorded as green
+wa '        ("completed" | "failed", n) if n != 0 => Some(true),' \
+   '        ("completed" | "failed", n) if n != 0 => Some(false), // knife' \
+   a_background_command_is_neither_green_nor_red_until_it_ends
+# WB4 an end with no exit code is guessed
+wa '    if !said.ends_with("exit code") {' \
+   '    if line["status"] == "killed" { return Some(true); } if !said.ends_with("exit code") { // knife' \
+   a_background_command_is_neither_green_nor_red_until_it_ends
+# WB5 a background command's end is taken as an act of the seat's
+wa '    payload["background"] != ENDED' '    payload["background"] != ENDED || true // knife' \
+   a_background_commands_end_is_no_act_of_the_seats
 # WG1 / WG2 a work seat's folder is a repository with one commit by the seat, made once
 # (0eed7 VERIFY-mom-preview-entry r1)
 wg() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \

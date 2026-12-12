@@ -2211,7 +2211,7 @@ impl Steps {
                 "the done ticket has no green test run AIB can tell, or one whose last run is \
                  red (沒有測試紀錄): it cannot pass. The writer runs the test command alone (no \
                  pipe, no ; && || &, no ! in front, not inside $( ), <( ), >( ) or backquotes, \
-                 one line) and hands the done in again",
+                 one line) in the foreground, waits until it ends, and hands the done in again",
                 json!({
                     "done": done.id,
                     "red": short.red,
