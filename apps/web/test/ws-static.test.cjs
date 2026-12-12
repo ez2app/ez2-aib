@@ -8935,20 +8935,20 @@ const shortcutChecks = (async () => {
 }
 // 15k-3. FLOW 3.3.2 項目的卡片(dev-flow-card.js,做法 r3 §3;R2、R15、R16、R19、R22、R23):別人的字只走 textContent;不輪詢、不計時;藏起來不讀;
 //        讀的時候來的事件讀完再讀一次;換了項目,先前那一項晚回來的答案不畫;一樣不重畫;沒有資料的段不畫、不留「—」「?」;
-//        上一層的原話寫明;不認得的品牌不寫 id;卡片上沒有換格、沒有寫入(GET 以外都不送);格子的名字晚到會補上;往下翻過的重讀後還在
+//        上一層的原話寫明;不認得的品牌不寫 id;卡片上沒有換格,寫只有記一筆一種;連不上再按送同一把鑰匙,打到一半的字重畫、關了再開都在;格子的名字晚到會補上;往下翻過的重讀後還在
 {
   const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-card.js'), css = read('apps/web/dist/dev-flow.css'), main = read('apps/web/dist/dev-flow.js');
   new vm.Script(js, { filename: 'dev-flow-card.js' }); n++;
   ok(/<script src="dev-flow-card\.js" defer><\/script>/.test(html) && ['dfCardIn', 'dfCdMsg', 'dfCdBody'].every((id) => html.includes('id="' + id + '"')), 'reason: card_page_not_loaded');
   ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js), 'reason: card_words_not_text');
-  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream|\/api\/v1\/act|POST/.test(js), 'reason: card_polls_or_writes');
+  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && (js.match(/call\('POST'/g) || []).length === 1 && js.includes("call('POST', '/api/v1/act', { type: 'dev_flow_note_add', item, text, idem_key: key })"), 'reason: card_polls_or_writes_more');
   ok(main.includes("new CustomEvent('dfw:card', { detail: { id: r.id, project: openId, help: HELP } })") && main.includes("document.dispatchEvent(new CustomEvent('dfw:words'));"), 'reason: card_not_told');
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && css.includes('.dfcardin{width:min(760px,94vw);max-height:88vh;overflow-y:auto'), 'reason: card_css');
   const kinds = read('crates/aibd/src/dev_flow_timeline.rs').match(/const KINDS: \[&str; 5\] = \[([^\]]+)\]/);
   const consts = read('crates/aibd/src/dev_flow_timeline.rs');
   ok(!!kinds && kinds[1].split(',').map((x) => x.trim()).filter(Boolean).map((k) => (consts.match(new RegExp('const ' + k + ': &str = "([a-z]+)"')) || [])[1]).sort().join() === 'agree,council,review,ticket,words' && js.includes("const KINDS = ['words', 'agree', 'ticket', 'review', 'council'];"), 'reason: card_kinds_differ');
   const node = (tag) => {
-    const o = { tag: tag || 'div', hidden: false, className: '', kids: [], attrs: {}, on: {}, _t: '' };
+    const o = { tag: tag || 'div', hidden: false, className: '', value: '', kids: [], attrs: {}, on: {}, _t: '' };
     Object.defineProperty(o, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } });
     Object.defineProperty(o, 'childNodes', { get() { return this.kids; } });
     o.appendChild = function (c) { this.kids.push(c); return c; };
@@ -8966,7 +8966,8 @@ const shortcutChecks = (async () => {
     c.document = { hidden: false, activeElement: null, getElementById: (id) => c.ids[id] || (c.ids[id] = c.seen(node())), createElement: (tag) => c.seen(node(tag)), addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); } };
     c.seen = (o) => { o.focus = () => { c.document.activeElement = o; }; return o; };
     c.localStorage = { getItem: () => lang }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: lang };
-    c.fetch = async (u, i) => { c.gets.push(u); c.inits.push(i); const got = c.GET[u.replace(/\?.*/, '')], b = typeof got === 'function' ? got(u) : got, r = { ok: !!b, status: b ? 200 : 404, json: async () => JSON.parse(JSON.stringify(b || {})) }; if (c.hold) await c.hold(u); return r; };
+    c.crypto = { randomUUID: () => 'key' + (++c.keys) }; c.keys = 0; c.posts = []; c.answers = [];
+    c.fetch = async (u, i) => { if (i.method === 'POST') { c.posts.push(JSON.parse(i.body)); const a = c.answers.shift() || { status: 200, body: {} }; if (!a.status) throw new Error('offline'); return { ok: a.status === 200, status: a.status, json: async () => a.body }; } c.gets.push(u); c.inits.push(i); const got = c.GET[u.replace(/\?.*/, '')], b = typeof got === 'function' ? got(u) : got, r = { ok: !!b, status: b ? 200 : 404, json: async () => JSON.parse(JSON.stringify(b || {})) }; if (c.hold) await c.hold(u); return r; };
     c.fire = (t, detail) => { for (const f of c.L[t] || []) f({ detail }); };
     c.opened = [];
     c.help = { cell: (x) => c.names[x.kind || x.cell] || '其他步驟', at: (t) => 'at ' + t, dur: (ms) => ms / 60000 + ' 分', brand: (a) => ({ claude: 'Claude' }[a.brand] || '未知品牌'), dot: (d) => 'dot ' + d, dotClass: (d) => String(d), book: (b) => 'book ' + b.id, open: (r) => c.opened.push(r.id) };
@@ -9022,6 +9023,18 @@ const shortcutChecks = (async () => {
     ok(all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 4 && !btns(W.more).length, 'reason: card_earlier_lines_lost_or_twice');
     const words = btns(W.k_words.replace('{n}', '1'))[0]; words.focus(); words.on.click(); await tick(); await tick();
     ok(c.gets[c.gets.length - 1].endsWith('/timeline?kind=words') && all(body, (x) => x.tag === 'li' && /^k-/.test(x.className)).length === 1 && c.document.activeElement.getAttribute('data-k') === 'kind:words' && c.document.activeElement !== words, 'reason: card_kind_or_focus');
+    // 記一筆:空白不送;連不上再按是同一把鑰匙;記好了清掉、重讀;被拒說原因、字留著;打到一半的字換一項再回來還在
+    const box = c.ids.dfCdText, send = async (v) => { box.value = v; box.on.input(); await c.ids.dfCdNote.on.submit({ preventDefault() {} }); await tick(); await tick(); };
+    ok(c.ids.dfCdNote.hidden === false, 'reason: card_note_not_offered');
+    await send('  '); ok(!c.posts.length, 'reason: card_empty_note_sent');
+    c.answers = [{ status: 0 }, { status: 200, body: {} }];
+    await send('blue'); ok(c.ids.dfCdSay.textContent === W.n_net && box.value === 'blue', 'reason: card_note_offline_not_said');
+    let was = c.gets.length; await send('blue');
+    ok(c.posts.length === 2 && c.posts[0].idem_key === c.posts[1].idem_key && c.posts[1].type === 'dev_flow_note_add' && c.posts[1].item === 'dfi_1' && c.posts[1].text === 'blue', 'reason: card_note_twice');
+    ok(box.value === '' && c.ids.dfCdSay.textContent === W.n_ok && c.gets.length > was, 'reason: card_note_saved_not_shown');
+    c.answers = [{ status: 400, body: { code: 'text_hidden' } }]; await send('red');
+    ok(c.ids.dfCdSay.textContent === W.n_hidden && box.value === 'red' && c.posts[2].idem_key !== c.posts[1].idem_key, 'reason: card_note_refusal_not_said');
+    c.fire('dfw:card-close'); c.open('dfi_1'); ok(box.value === 'red' && c.ids.dfCdSay.textContent === '', 'reason: card_note_draft_lost'); box.value = ''; box.on.input(); for (let i = 0; i < 4; i++) await tick();
     // 別的專案、別種事件:不讀;藏起來:不讀
     let had = c.gets.length;
     c.fire('dfw:event', 'data: {"type":"dev_flow.step.moved","project_id":"dfp_2"}'); c.fire('dfw:event', 'data: {"type":"seat.row"}'); await tick();
@@ -9047,7 +9060,7 @@ const shortcutChecks = (async () => {
     c.hold = null; for (const f of gos) f(); for (let i = 0; i < 6; i++) await tick();
     t = texts(body);
     ok(c.ids.dfCardName.textContent === 'Lemon' && !t.includes('Mango') && t.includes(W.st_cancelled) && t.includes('later') && t.includes('Grape') && t.includes(W.done_of.replace('{done}', '1').replace('{total}', '3')) && t.includes(W.line_none), 'reason: card_of_another_item_drawn ' + c.ids.dfCardName.textContent + t);
-    ok(heads() === [W.places, W.below, W.line].join(), 'reason: card_parts_left_over ' + heads());
+    ok(heads() === [W.places, W.below, W.line].join() && c.ids.dfCdNote.hidden === true, 'reason: card_parts_left_over ' + heads());
     // 不在拆解裡了:說清楚,不留舊的;關了:不再讀
     delete c.GET[U + 'dfi_2/card']; c.fire('visibilitychange'); for (let i = 0; i < 4; i++) await tick();
     ok(c.ids.dfCdMsg.textContent === W.e_gone && c.ids.dfCdMsg.hidden === false && !texts(body).includes('Grape'), 'reason: card_gone_not_said');

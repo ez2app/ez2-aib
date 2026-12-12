@@ -96,6 +96,15 @@ kp 'else if (c.status === 404) { S.card = null; S.lines = []; S.counts = null; }
 # FCD23 a part with nothing in it is drawn
 kp 'if (arr(c.below).length) body.appendChild' \
    'if (c.id) body.appendChild'
+# FCD24 a note sent again after no answer has another key
+kp 'NOTE.pending && NOTE.pending.sig === sig ? NOTE.pending.key : newKey();' \
+   'newKey();'
+# FCD25 what was being written is lost when the card is closed
+kp '$('\''dfCdText'\'').value = NOTE.text[S.id] || '\'''\'';' \
+   '$('\''dfCdText'\'').value = '\'''\'';'
+# FCD26 a note can be written on an item put aside
+kp '$('\''dfCdNote'\'').hidden = !S.card || S.card.state !== '\''running'\'';' \
+   '$('\''dfCdNote'\'').hidden = !S.card;'
 # FCD0 the control: a change to a comment only must leave every test of it green (R18)
 python3 -I - crates/aibd/src/dev_flow_card.rs <<'PY'
 import subprocess, sys

@@ -162,12 +162,12 @@
 .dfbd{flex-wrap:wrap}
 .dfbd .dfstop{flex-basis:100%}
 .dfcard{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent)}
-.dfcardin{width:min(760px,94vw);max-height:88vh;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:8px;padding:0 16px 16px;border:1px solid var(--line2);border-radius:12px;background:var(--panel)}
+.dfcardin{width:min(760px,94vw);max-height:88vh;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:8px;padding:0 16px;border:1px solid var(--line2);border-radius:12px;background:var(--panel)}
 .dfcardin h2{margin:0;font-size:16px;color:var(--text);overflow-wrap:anywhere}
 .dfcard[hidden],.dfcardin [hidden]{display:none}
 .dfcdhead{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 0 8px;background:var(--panel);border-bottom:1px solid var(--line)}
 .dfcdhead .k{flex:none}
-#dfCdBody{display:grid;gap:14px;min-width:0}
+#dfCdBody{display:grid;gap:14px;min-width:0;padding-bottom:14px}
 /* 3.3.2 卡片的內容(dev-flow-card.js):一段一段,字小一級的是補充 */
 .dfcdtop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .dfcdup,.dfcdtop>.dfcdt{flex-basis:100%}
@@ -195,6 +195,9 @@
 .dfcdl li{display:grid;gap:2px;padding:6px 0 6px 12px;border-left:2px solid var(--line2)}
 .dfcdl li.k-words,.dfcdl li.k-agree{border-left-color:var(--gold)}
 .dfcdl li.k-review{border-left-color:var(--blue)}
+.dfcdnote{position:sticky;bottom:0;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 0 14px;background:var(--panel);border-top:1px solid var(--line2);font-size:13px;color:var(--gold2)}
+.dfcdnote label,.dfcdnote .dfin{grid-column:1/-1}
+.dfcdnote .dfin{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-size:13px}
 .dfcardin .k:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 @media (max-width:719px){
   .dfopen:not([hidden]){grid-template-columns:minmax(0,1fr)}
