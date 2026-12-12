@@ -8,7 +8,7 @@
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::{data_path, seat_dir, Daemon};
+use harness::{seat_dir, Daemon};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -65,7 +65,9 @@ async fn only_the_built_in_page_sets_the_shortcuts() {
         async move { d.call("POST", "/api/v1/act", Some(&c), Some(&b)).await }
     };
     let on = json!({"type": "hotkeys_set", "global": {"on": true, "keys": {"rail": "C-A-F9", "ask": "", "shot": ""}}});
-    let file = data_path(dir.path()).join(aibd::hotkey_cfg::FILE);
+    // the one folder of this process: the other test's aibd may have set it first
+    let data = aibd::bridge_cfg::dir().unwrap();
+    let file = data.join(aibd::hotkey_cfg::FILE);
     for b in [
         on.clone(),
         json!({"type": "hotkeys_get"}),

@@ -28,7 +28,7 @@ kl $P 'self.open.iter_mut().find(|p| p.id == id && p.who == who)' 'self.open.ite
 # HP7 another pairing takes the key (red on other_pairing_took)
 kl $P 'self.open.iter().any(|p| p.id == id && p.who == who)' 'self.open.iter().any(|p| p.id == id || p.who.is_empty() && who.is_empty())' hotkey_pages::tests::a_key_is_taken_once_in_time_by_its_page_under_its_pairing
 # HP8 a key is taken after its three seconds (red on taken_late)
-kl $P 'w.number == number && now.saturating_duration_since(w.at) <= TAKE' 'w.number == number' hotkey_pages::tests::a_key_is_taken_once_in_time_by_its_page_under_its_pairing
+kl $P 'w.number == number && now.saturating_duration_since(w.at) <= TAKE' 'w.number == number && now.saturating_duration_since(w.at) <= TAKE * 1000' hotkey_pages::tests::a_key_is_taken_once_in_time_by_its_page_under_its_pairing
 # HP9 a key is taken twice (red on taken_twice)
 kl $P '        if own && due {' '        if own && due && number.is_empty() {' hotkey_pages::tests::a_key_is_taken_once_in_time_by_its_page_under_its_pairing
 # HP10 an unknown line is passed over (red on odd_line_taken)
@@ -50,7 +50,7 @@ kt $K 'a.preview || crate::seat_input::held_as_user_page(a).await {' 'a.preview 
 # HP18 a stream of one seat is told of keys (red on one_seat_stream_joined)
 kt $K '    if only || !a.confirmed' '    if !a.confirmed && only || !a.confirmed' a_press_goes_once_to_the_page_used_last
 # HP19 a page that went away keeps its place (red on old_number_lives)
-kt $K '        lock(&PAGES).leave(&self.0);' '        lock(&PAGES).leave("");' a_press_goes_once_to_the_page_used_last
+kt $K '        lock(&PAGES).leave(&self.0);' '        lock(&PAGES).leave(&self.0[..3]);' a_press_goes_once_to_the_page_used_last
 # HP20 a computer that takes no screenshot is offered a key for it (red on dead_key_offered)
 kl $C '    if shot {
         v["shot"]' '    if shot || v.is_object() {
