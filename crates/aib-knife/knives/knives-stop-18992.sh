@@ -64,3 +64,7 @@ kr '                    g.not_run += 1; // not here' \
 python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        return Err(std::io::Error::last_os_error());' \
   '        return Ok(true);' \
   --expect-fail a_pid_not_our_child_is_not_called_ended -- cargo test -p aib-sys --locked --lib run_group::
+# ST16 the lock goes only when every copy of it is closed, so the next run can be refused (macOS 12-13)
+kr '        let _ = self.lock.unlock();' \
+  '        let _ = &self.lock;' \
+  the_lock_goes_with_the_run

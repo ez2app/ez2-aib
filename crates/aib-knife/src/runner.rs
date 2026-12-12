@@ -164,7 +164,15 @@ fn now_is(cur: &[u8], f: &Noted<'_>) -> Now {
 pub struct Journal {
     root: PathBuf,
     path: PathBuf,
-    _lock: fs::File,
+    lock: fs::File,
+}
+
+impl Drop for Journal {
+    /// Let go of the lock by name: a child another thread is starting holds every open file of this
+    /// process until it runs its program, so closing ours alone leaves the tree locked a moment more.
+    fn drop(&mut self) {
+        let _ = self.lock.unlock();
+    }
 }
 
 impl Journal {
@@ -183,7 +191,7 @@ impl Journal {
         let j = Self {
             root: root.to_path_buf(),
             path: dir.join("restore"),
-            _lock: lock,
+            lock,
         };
         let back = j.put_back()?;
         Ok((j, back))
@@ -1167,18 +1175,17 @@ pub fn run_spec_file(
 mod tests {
     use super::*;
 
-    /// [`Journal::open`] once the lock is free: a child another test forks holds every open file of
-    /// this process until it runs its program, so a lock just dropped can look held for a moment.
-    fn open_when_free(root: &Path) -> (Journal, Vec<String>) {
-        let end = Instant::now() + Duration::from_secs(10);
-        loop {
-            match Journal::open(root) {
-                Err(e) if e.contains("another aib-knife") && Instant::now() < end => {
-                    std::thread::yield_now();
-                }
-                r => return r.expect("open_when_free"),
-            }
-        }
+    /// The lock goes with the run, also while a second handle of it is open: what a child started by
+    /// another thread holds for a moment.
+    #[test]
+    fn the_lock_goes_with_the_run() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        let (j, _) = Journal::open(&t.path).unwrap();
+        let _copy = j.lock.try_clone().unwrap();
+        assert!(Journal::open(&t.path).is_err(), "reason: not_locked");
+        drop(j);
+        let next = Journal::open(&t.path).err();
+        assert!(next.is_none(), "reason: still_locked {next:?}");
     }
 
     /// The shell of this system starts in the caller's tree and finds its file there (Windows:
@@ -1229,11 +1236,11 @@ mod tests {
         assert!(again.contains("another aib-knife"), "second_run: {again}");
         // killed here: the lock goes, the note stays
         drop(j);
-        let (j, back) = open_when_free(&t.path);
+        let (j, back) = Journal::open(&t.path).unwrap();
         assert_eq!(back, ["a.rs"], "put_back_path");
         assert_eq!(at(&t.path, "a.rs"), own, "put_back_bytes");
         drop(j);
-        assert!(open_when_free(&t.path).1.is_empty(), "note_gone");
+        assert!(Journal::open(&t.path).unwrap().1.is_empty(), "note_gone");
     }
 
     /// afb95 12-12 M1: what the file holds when the next run looks. A write cut short is ours;
@@ -1252,7 +1259,7 @@ mod tests {
         ] {
             let t = TempRoot::create("aib-knife-test").unwrap();
             fs::write(t.path.join("a.rs"), own).unwrap();
-            let (j, _) = open_when_free(&t.path);
+            let (j, _) = Journal::open(&t.path).unwrap();
             j.note_all(&[noted("a.rs", own, knifed)]).unwrap();
             fs::write(t.path.join("a.rs"), now).unwrap();
             let note = t.path.join("target/aib-knife/restore");
@@ -1291,7 +1298,7 @@ mod tests {
             let t = TempRoot::create("aib-knife-test").unwrap();
             fs::write(t.path.join("a.rs"), a).unwrap();
             fs::write(t.path.join("b.rs"), b).unwrap();
-            let (j, _) = open_when_free(&t.path);
+            let (j, _) = Journal::open(&t.path).unwrap();
             j.note_all(&[noted("a.rs", a, "knife a"), noted("b.rs", b, "knife b")])
                 .unwrap();
             fs::write(t.path.join("a.rs"), first).unwrap();
@@ -1353,7 +1360,7 @@ mod tests {
     fn a_note_refuses_a_file_named_twice_and_a_path_of_two_lines() {
         let t = TempRoot::create("aib-knife-test").unwrap();
         fs::write(t.path.join("a.rs"), "one").unwrap();
-        let (j, _) = open_when_free(&t.path);
+        let (j, _) = Journal::open(&t.path).unwrap();
         let twice = j.note_all(&[noted("a.rs", "one", "x"), noted("./a.rs", "x", "y")]);
         assert!(twice.is_err_and(|e| e.contains("twice")), "named_twice");
         let two_lines = j.note_all(&[noted("a.rs\nb", "one", "x")]);
@@ -1448,7 +1455,7 @@ mod tests {
     fn a_knife_not_written_is_undone_at_once() {
         let t = TempRoot::create("aib-knife-test").unwrap();
         fs::write(t.path.join("a.rs"), "one").unwrap();
-        let (j, _) = open_when_free(&t.path);
+        let (j, _) = Journal::open(&t.path).unwrap();
         j.note_all(&[noted("a.rs", "one", "knife")]).unwrap();
         // half of it went in, then the write failed: a folder stands for the full disk
         fs::write(t.path.join("a.rs"), "kni").unwrap();
