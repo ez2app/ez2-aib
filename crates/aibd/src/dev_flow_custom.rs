@@ -1248,6 +1248,13 @@ pub(crate) fn edit_answer(db: &FlowDb, store: &Store, who: &str, body: &Value, n
     let checked = check_body(&b.body)?;
     builtin_taken(&checked.name)?;
     let used = used_by(db, &b.cell).map_err(read_failed)?;
+    // 18992 2.4.4 碼 M1: in a rulebook already, it may not come to ask what the flow does not do
+    // yet (a task going in would stop there); said at the dry run too
+    if !used.graphs.is_empty() {
+        if let Some(w) = not_joined(&checked.json()) {
+            return Err(bad(w.code, w.message));
+        }
+    }
     if b.dry_run {
         let latest = db.custom_version(&b.cell, None).map_err(read_failed)?;
         if latest.is_none() {

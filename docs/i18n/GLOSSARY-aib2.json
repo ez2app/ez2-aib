@@ -8545,6 +8545,17 @@
       "scope_note": "FLOW 2.4 自己創造格子:頁面字(e_powers)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
     },
     {
+      "key": "ui.devflow.custom.e_review",
+      "zh-TW": "這一格設了「做完要審查」，現在還不能放進流程。請先關掉，再另外加一格審查。",
+      "en": "This cell asks for a review when done, which a flow cannot do yet. Turn that off and add a review cell after it.",
+      "ja": "このマスは「終わったらレビュー」がオンで、まだフローに置けません。オフにして、別にレビューのマスを追加してください。",
+      "ko": "이 칸은 \"끝나면 검토\"가 켜져 있어 아직 흐름에 둘 수 없습니다. 끄고 검토 칸을 따로 추가하세요.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4 自己創造格子:頁面字(e_review)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
       "key": "ui.devflow.custom.e_moved",
       "zh-TW": "任務已經不在這裡了。",
       "en": "The task is not here any more.",

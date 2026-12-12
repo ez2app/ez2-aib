@@ -294,8 +294,8 @@ kw '            if aside_in(&tx, &r.row.item)? {' \
    '            if aside_in(&tx, &r.row.item)? && r.row.id.is_empty() {' \
    a_report_is_refused_aside_and_where_the_cell_asks_more
 # DFO25 (18992 r3 N1) a done filed after the comparing is not seen
-kw '            if r.done.is_some() && latest_done_in(' \
-   '            if r.done.is_none() && latest_done_in(' \
+kw '            if r.row.done.is_some()' \
+   '            if r.row.done.is_none()' \
    a_report_and_its_step_are_one_write
 # DFO26 (item 6) the row stays when its step is not written
 kw '                if !move_in(&tx, w)? {' \
@@ -338,7 +338,8 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 
 # DFO35 (item 5a) an ok said again while its move waits is a second row
-kw 'filter(|b| ok && b.result == REPORT_OK);' 'filter(|b| ok && b.result != REPORT_OK);' \
+kw '.filter(|b| ok && b.result == REPORT_OK && b.done == r.row.done);' \
+   '.filter(|b| ok && b.result != REPORT_OK && b.done == r.row.done);' \
    an_ok_said_with_too_little_space_goes_on_when_there_is_room
 # DFO36 (item 5a) the held move names the task's last ticket, a hand-in to whoever reads it
 kt '                ticket = None;' '                ticket = ticket.filter(|t| !t.is_empty());' \
@@ -359,6 +360,21 @@ kt '            (words, Some(version))' '            (words, Some(version).filte
 kw '            if writer_in(&tx, &r.row.item)?.as_deref() != Some(r.row.seat.as_str()) {' \
    '            if writer_in(&tx, &r.row.item)?.is_none() {' \
    a_report_of_the_writer_before_is_not_kept
+
+# DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
+kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \
+   a_report_is_refused_aside_and_where_the_cell_asks_more
+# DFO42 (18992 2.4.4 code M1) the person changes the cell back and the task stays stuck
+kt '        if rd(asks(None))?.is_none() {' '        if rd(asks(None))?.is_none() && o.version < 1 {' \
+   a_report_is_refused_aside_and_where_the_cell_asks_more
+# DFO43 (18992 2.4.4 code L1) an ok about the done before takes the task on
+kt '        Ok(r.done.is_none() || self.db.latest_done(item)?.map(|d| d.id) == r.done)' \
+   '        Ok(r.done.is_none() || self.db.latest_done(item)?.is_some())' \
+   an_ok_said_with_too_little_space_goes_on_when_there_is_room
+# DFO44 (18992 2.4.4 code L1) an ok about the new done is not kept: the task never goes on
+kw '.filter(|b| ok && b.result == REPORT_OK && b.done == r.row.done);' \
+   '.filter(|b| ok && b.result == REPORT_OK);' \
+   an_ok_said_with_too_little_space_goes_on_when_there_is_room
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

@@ -154,6 +154,10 @@ pub struct CellReportRow {
     pub result: String,
     pub said: String,
     pub seat: String,
+    /// The done whose head the work was compared with (none: the task had not handed in, or a
+    /// `not_ok`): the task's latest still when the row is written (18992 r3 N1), and the `ok`
+    /// stands for that one only (18992 2.4.4 碼 L1).
+    pub done: Option<String>,
     pub at: String,
 }
 
@@ -161,9 +165,6 @@ pub struct CellReportRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellReport {
     pub row: CellReportRow,
-    /// The done whose head the work was compared with (none: the task had not handed in): the
-    /// task's latest still, read again here (18992 r3 N1).
-    pub done: Option<String>,
     /// The step an `ok` moves the task by; none: held (its wait, or its resource mark, has it),
     /// or `not_ok`.
     pub step: Option<StepWrite>,
@@ -335,8 +336,8 @@ fn cu_refusal_from(r: &Row<'_>) -> rusqlite::Result<RefusalRow> {
     })
 }
 
-const CU_REPORT_SELECT: &str = "SELECT id, step, item, cell, version, result, said, seat, at \
-                                FROM cell_reports";
+const CU_REPORT_SELECT: &str = "SELECT id, step, item, cell, version, result, said, seat, done, \
+                                at FROM cell_reports";
 
 fn cu_report_from(r: &Row<'_>) -> rusqlite::Result<CellReportRow> {
     Ok(CellReportRow {
@@ -348,7 +349,8 @@ fn cu_report_from(r: &Row<'_>) -> rusqlite::Result<CellReportRow> {
         result: r.get(5)?,
         said: r.get(6)?,
         seat: r.get(7)?,
-        at: r.get(8)?,
+        done: r.get(8)?,
+        at: r.get(9)?,
     })
 }
 
@@ -371,9 +373,11 @@ fn not_ok_in(c: &Connection, step: &str) -> rusqlite::Result<i64> {
 
 fn insert_report(tx: &Transaction<'_>, r: &CellReportRow) -> rusqlite::Result<usize> {
     tx.execute(
-        "INSERT INTO cell_reports (id, step, item, cell, version, result, said, seat, at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![r.id, r.step, r.item, r.cell, r.version, r.result, r.said, r.seat, r.at],
+        "INSERT INTO cell_reports (id, step, item, cell, version, result, said, seat, done, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            r.id, r.step, r.item, r.cell, r.version, r.result, r.said, r.seat, r.done, r.at
+        ],
     )
 }
 
@@ -970,8 +974,8 @@ impl FlowDb {
     /// step still the report's, its writer still the seat (403 `not_the_step_seat`), the done compared still its latest (409 `work_changed`); a
     /// `not_ok` past `not_ok_max` of the step is 429 `too_many_reports`. The wait, or the step, of
     /// an `ok` is written with it; the step not written, nothing is ([`FlowRefused::StepMoved`]).
-    /// An `ok` said again while the one before it waits for its move adds no row: that row, and
-    /// the move tried again.
+    /// An `ok` said again of the same done while the one before it waits for its move adds no
+    /// row: that row, and the move tried again.
     pub fn cell_report(
         &self,
         r: CellReport,
@@ -1000,7 +1004,9 @@ impl FlowDb {
                 );
                 return refused(tx, &key, keep, why);
             }
-            if r.done.is_some() && latest_done_in(&tx, &r.row.item)?.map(|d| d.id) != r.done {
+            if r.row.done.is_some()
+                && latest_done_in(&tx, &r.row.item)?.map(|d| d.id) != r.row.done
+            {
                 let why = said(
                     409,
                     "work_changed",
@@ -1019,7 +1025,8 @@ impl FlowDb {
                 );
                 return refused(tx, &key, keep, why);
             }
-            let before = last_report_in(&tx, &r.row.step)?.filter(|b| ok && b.result == REPORT_OK);
+            let before = last_report_in(&tx, &r.row.step)?
+                .filter(|b| ok && b.result == REPORT_OK && b.done == r.row.done);
             let row = match before {
                 Some(b) => b,
                 None => {

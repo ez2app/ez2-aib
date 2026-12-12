@@ -11934,17 +11934,46 @@ mod tests {
         let h = here();
         let id = h.own("check ssl", &[]);
         let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
-        let edit = json!({
-            "type": crate::dev_flow_custom::EDIT, "cell": id, "base_version": 1, "dry_run": false,
-            "body": { "name": "check ssl", "todo": OWN_TODO, "review": true }, "idem_key": "e1",
-        });
-        ok(crate::dev_flow_custom::edit_answer(
-            &h.db, &h.store, PAGE, &edit, AT,
-        ));
+        let edit = |base: i64, review: bool, dry: bool, key: &str| {
+            let b = json!({
+                "type": crate::dev_flow_custom::EDIT, "cell": id, "base_version": base,
+                "dry_run": dry, "idem_key": key,
+                "body": { "name": "check ssl", "todo": OWN_TODO, "review": review },
+            });
+            crate::dev_flow_custom::edit_answer(&h.db, &h.store, PAGE, &b, AT)
+        };
+        // in the rulebook it may not come to ask for a review, said at the dry run too
+        for dry in [true, false] {
+            let r = edit(1, true, dry, &format!("e-{dry}"));
+            assert_eq!(
+                code(&r),
+                (StatusCode::BAD_REQUEST, "custom_review_not_joined".to_owned()),
+                "reason: taken_while_in_a_rulebook dry_run={dry}"
+            );
+        }
+        assert_eq!(h.db.custom_versions(&id).expect("versions").len(), 1);
+        // a version that asks for one all the same (the two edits at the same moment)
+        let v1 = h.db.custom_version(&id, None).expect("read").expect("v1");
+        let mut asks: Value = serde_json::from_str(&v1.body_json).expect("body");
+        asks["review"] = json!(true);
+        let e = aib_store::flow::custom::CustomEdit {
+            cell: id.clone(),
+            base_version: 1,
+            name_key: v1.name_key,
+            body_json: asks.to_string(),
+            by: PAGE.to_owned(),
+        };
+        let key = key_of(PAGE, "e2".into(), "sha-e2".into(), AT);
+        let w = h.db.custom_edit(e, key, kept, |_| String::new());
+        assert!(matches!(w.expect("edit"), Wrote::New(_)));
         h.plan_passed(A, &item, "1");
         let r = h.report(A, &item, "ok", "r1");
         assert_eq!(code(&r).1, "custom_review_not_joined");
         assert_eq!((h.at(&item), h.reports(&item)), (FRONT.to_owned(), 0));
+        // the person changes it back: the task stuck there goes on
+        ok(edit(2, false, false, "e3"));
+        ok(h.report(A, &item, "ok", "r1b"));
+        assert_eq!(h.at(&item), CODE, "reason: stuck_for_good");
         let h = here();
         let id = h.own("check ssl", &[]);
         let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
@@ -12136,7 +12165,8 @@ mod tests {
             call: h.notes.clone(),
         });
         let id = h.own("check ssl", &[]);
-        let item = h.item_on(&[B], &with_own(h.cells(), CODE, FRONT, &id));
+        let cells = with_own(h.cells(), CODE, FRONT, &id);
+        let item = h.item_on(&[B], &with_own(cells, REVIEW, BACK, &id));
         let mut claim = file(&item, "claim", "mine", "c1");
         claim["need_gb"] = json!(10.0);
         ok(h.seat(A, &claim));
@@ -12155,6 +12185,22 @@ mod tests {
         assert_eq!(h.at(&item), CODE, "reason: ok_kept_and_no_step");
         assert_eq!(h.db.steps_of(&item).expect("steps").len(), n + 1);
         assert_eq!(h.last(&item).ticket, None, "reason: read_as_a_tickets_step");
+        // 18992 碼 L1: an ok held, then the work handed in again: the old ok takes it nowhere,
+        // and one about the new done is a row of its own
+        h.hand_in(A, &item, "d1");
+        assert_eq!(h.at(&item), BACK);
+        free.store(5 * GB, Ordering::SeqCst);
+        let held = ok(h.report(A, &item, "ok", "r3"));
+        assert_eq!(held["moved_to"], Value::Null, "reason: not_held {held}");
+        h.repo.commit(HEAD_2);
+        h.hand_in(A, &item, "d2");
+        free.store(100 * GB, Ordering::SeqCst);
+        resource.recheck(&item).expect("look");
+        assert_eq!(h.at(&item), BACK, "reason: an_ok_about_the_work_before");
+        assert_eq!(h.reports(&item), 2);
+        ok(h.report(A, &item, "ok", "r4"));
+        assert_eq!(h.reports(&item), 3, "reason: the_new_ok_was_not_kept");
+        assert_eq!(h.at(&item), REVIEW, "reason: never_goes_on");
     }
 
     /// 18992 577d0f3cf N2, afb95 2.3.5 N1 (R25): two passes light 合回; a 不對 kept in the file

@@ -1859,9 +1859,9 @@ impl Steps {
                 result: r.result.to_owned(),
                 said: r.said.to_owned(),
                 seat: r.seat.to_owned(),
+                done: None,
                 at: r.now.to_owned(),
             },
-            done: None,
             step: None,
             wait: None,
             not_ok_max: NOT_OK_MAX,
@@ -1872,7 +1872,7 @@ impl Steps {
         let handed = rb::handed(&o.w.mine(&snap, &r.item.id));
         let check = if handed {
             let (done, check) = self.head_still(r)?;
-            out.done = Some(done);
+            out.row.done = Some(done);
             check
         } else {
             NewCheck {
@@ -1940,14 +1940,21 @@ impl Steps {
 
     /// The version the step entered the cell at asks for nothing the flow does not do yet (§1,
     /// §3, test 9): a cell changed to be reviewed, or given to another AI, after it was put in
-    /// the rulebook stops its task here, never walked past (R25).
+    /// the rulebook stops its task here, never walked past (R25), until the person changes the
+    /// cell back: its latest version asking for nothing more lets the task on (18992 碼 M1).
     fn only_what_is_joined(&self, o: &OwnCell) -> Result<(), Stop> {
-        let v = rd(self.db.custom_version(&o.cell, Some(o.version)))?;
-        let why = match v.map(|v| crate::dev_flow_custom::not_joined(&v.body_json)) {
-            Some(None) => return Ok(()),
-            Some(Some(why)) => why,
-            None => crate::dev_flow_custom::UNREAD,
+        let asks = |version: Option<i64>| -> aib_store::Result<Option<rb::Wrong>> {
+            let v = self.db.custom_version(&o.cell, version)?;
+            Ok(v.map_or(Some(crate::dev_flow_custom::UNREAD), |v| {
+                crate::dev_flow_custom::not_joined(&v.body_json)
+            }))
         };
+        let Some(why) = rd(asks(Some(o.version)))? else {
+            return Ok(());
+        };
+        if rd(asks(None))?.is_none() {
+            return Ok(());
+        }
         Err(answer(
             StatusCode::CONFLICT,
             why.code,
@@ -2149,11 +2156,21 @@ impl Steps {
         if self.db.step_custom(&step.id)?.is_none() {
             return Ok(false);
         }
-        let said = self.db.last_report(&step.id)?;
-        if said.is_none_or(|r| r.result != REPORT_OK) {
+        if !self.ok_stands(item, &step.id)? {
             self.call_cell(&step);
         }
         Ok(true)
+    }
+
+    /// Whether the writer's last word on the cell `step` entered is an `ok` that still stands:
+    /// one about the task's latest done, or said before any was asked for (18992 碼 L1: a done
+    /// filed after it is other work).
+    fn ok_stands(&self, item: &str, step: &str) -> aib_store::Result<bool> {
+        let said = self.db.last_report(step)?;
+        let Some(r) = said.filter(|r| r.result == REPORT_OK) else {
+            return Ok(false);
+        };
+        Ok(r.done.is_none() || self.db.latest_done(item)?.map(|d| d.id) == r.done)
     }
 
     /// 自查 asked (2.2 r3 §2): the writer of the latest done, once a done.
@@ -2620,11 +2637,11 @@ impl Steps {
             m.back = to_code && rb::handed(&w.mine(&snap, &item.id));
             let to_guard = own_guard(&w).is_some_and(|g| g.key == m.to);
             if !m.back && !to_guard {
-                let said = match &w.last {
-                    Some(id) if from_kind == KIND_CUSTOM => rd(self.db.last_report(id))?,
-                    _ => None,
+                let stands = match &w.last {
+                    Some(id) if from_kind == KIND_CUSTOM => rd(self.ok_stands(&item.id, id))?,
+                    _ => false,
                 };
-                if said.is_none_or(|r| r.result != REPORT_OK) {
+                if !stands {
                     return Ok(None);
                 }
                 ticket = None;

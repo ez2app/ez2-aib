@@ -1210,7 +1210,8 @@ CREATE INDEX dry_records_of ON dry_records (run);
 ";
 
 /// Version [`V_REPORT`] (FLOW 2.4.4 做法 r4 §3). `step` is the step that entered the cell, `cell`
-/// and `version` the person's cell as that step kept them, `said` the seat's own words.
+/// and `version` the person's cell as that step kept them, `said` the seat's own words, `done`
+/// the done an `ok` is about (none: not handed in yet, or a `not_ok`).
 const TABLES_REPORT: &str = "
 CREATE TABLE cell_reports (
     id      TEXT PRIMARY KEY,
@@ -1221,6 +1222,7 @@ CREATE TABLE cell_reports (
     result  TEXT NOT NULL CHECK (result IN ('ok', 'not_ok')),
     said    TEXT NOT NULL,
     seat    TEXT NOT NULL,
+    done    TEXT,
     at      TEXT NOT NULL
 );
 CREATE INDEX cell_reports_of ON cell_reports (step);
@@ -1558,7 +1560,7 @@ pub(crate) const DRY_RECORD_COLS: &[&str] =
     &["id", "run", "cell", "action", "what", "place", "size", "at"];
 /// `cell_reports`' columns ([`V_REPORT`]).
 pub(crate) const REPORT_COLS: &[&str] = &[
-    "id", "step", "item", "cell", "version", "result", "said", "seat", "at",
+    "id", "step", "item", "cell", "version", "result", "said", "seat", "done", "at",
 ];
 const CU_GUARD_COLS: &[&str] = &["step", "item", "cell", "version", "classes", "by", "at"];
 /// `tool_refusals`' columns (not in [`APPEND_ONLY`]: its row of a minute counts up,

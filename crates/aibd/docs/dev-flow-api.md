@@ -854,7 +854,7 @@ The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when
 
 ### `act dev_flow_custom_cell_edit`
 
-`{type, cell, base_version, body, dry_run?, idem_key}`, the page's. Not the latest 409 `revision_mismatch` with `latest`. 200 `{"cell", "used_by"}`; `dry_run` 200 `{"dry_run": true, "used_by"}`.
+`{type, cell, base_version, body, dry_run?, idem_key}`, the page's. Not the latest 409 `revision_mismatch` with `latest`. In a rulebook and the new body asks for its own review or names an AI: 400 `custom_review_not_joined`, `custom_ai_not_joined`, at `dry_run` too. 200 `{"cell", "used_by"}`; `dry_run` 200 `{"dry_run": true, "used_by"}`.
 
 ### `act dev_flow_custom_proposal_decline`
 
@@ -870,7 +870,7 @@ The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when
 
 ### `dev_flow_cell_report` (a seat's)
 
-`{type, item, step, result: "ok" | "not_ok", said (1-2000, no control or direction character), idem_key}`, as above; `step` is the task's last step, else 409 `step_moved`. 200 `{"report" {id, item, step, result, at}, "moved_to"}`: `ok` keeps the row and moves the task in one write (held for space or at a wait of 等你, the row is kept and `moved_to` is null), `not_ok` keeps the row and the task stays; an `ok` said again while the one before it is held gives that earlier row back, and the new `said` is not kept; 20 `not_ok` a step, then 429 `too_many_reports` (an `ok` is still taken). Also 409 `work_changed`, `cannot_check`, `item_deferred`, `rollback_running`, `custom_review_not_joined`, `custom_ai_not_joined` (the cell was changed so after it was put in). The rows are `cell_reports` (`V_REPORT`, version 21), append-only. `said` is given to the page only: in no event, note, step or other seat's words.
+`{type, item, step, result: "ok" | "not_ok", said (1-2000, no control or direction character), idem_key}`, as above; `step` is the task's last step, else 409 `step_moved`. 200 `{"report" {id, item, step, result, at}, "moved_to"}`: `ok` keeps the row and moves the task in one write (held for space or at a wait of 等你, the row is kept and `moved_to` is null), `not_ok` keeps the row and the task stays; an `ok` said again of the same done while the one before it is held gives that earlier row back, and the new `said` is not kept; 20 `not_ok` a step, then 429 `too_many_reports` (an `ok` is still taken). Also 409 `work_changed`, `cannot_check`, `item_deferred`, `rollback_running`, `custom_review_not_joined`, `custom_ai_not_joined` (the cell was changed so after it was put in; changed back, the task goes on). An `ok` stands for the done it was compared with (the row's `done`): one held while the work is handed in again moves nothing, and is said again. The rows are `cell_reports` (`V_REPORT`, version 21), append-only. `said` is given to the page only: in no event, note, step or other seat's words.
 
 ### Custom cell events
 
