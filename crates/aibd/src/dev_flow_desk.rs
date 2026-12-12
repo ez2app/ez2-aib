@@ -29,7 +29,6 @@ use aib_store::flow::calls::{
 };
 use aib_store::flow::marks::MarkOf;
 use aib_store::flow::{FlowDb, Role};
-use aib_store::StoreError;
 use axum::body::{to_bytes, Body};
 use axum::http::{header, StatusCode};
 use axum::response::Response;
@@ -493,10 +492,13 @@ impl Desk {
         Ok(early.map_or(0, |e| e.len()))
     }
 
-    /// The send-back the task stands on: the failing review or the 不對, and its lines.
+    /// The send-back the task stands on: the failing review or the 不對, and its lines. A 不對 said
+    /// while the hand-in waited for room moved no step, and is one all the same (18992 on 592eff90f
+    /// L1).
     fn back_of(&self, item: &str) -> aib_store::Result<Option<(String, Vec<i64>)>> {
         let snap = self.db.snapshot()?;
-        if !spot_of(&self.db, &snap, item)?.back {
+        let stepped = spot_of(&self.db, &snap, item)?.back;
+        if !stepped && !self.db.sent_back_now(item)? {
             return Ok(None);
         }
         let failed = self.db.checks_of(item)?.into_iter().rev();
@@ -613,19 +615,22 @@ impl Desk {
         self.said(seat, &judge(&self.db, seat, &keys, &folders)?, &folders)
     }
 
-    /// What `seat` is called to now, judged on projects read before, and what it waits for of
-    /// `project` alone (what it waits for elsewhere is not said there); none: it may not work the
-    /// flow. Whether it may not read: the error (3.3.7; R25).
+    /// What `seat` is called to now, judged on projects read before, and the same of `project`
+    /// alone (what it waits for elsewhere is not said there); none: it may not work the flow.
+    /// Whether it may not read: the error (3.3.7; R25).
     pub(crate) fn judged_in(
         &self,
         seat: &str,
         projects: &mut [Project<'_>],
         project: &str,
-    ) -> aib_store::Result<Option<(Judged, Waits)>> {
+    ) -> aib_store::Result<Option<(Judged, Judged)>> {
         match self.call.may(seat) {
             Some(true) => {}
             Some(false) => return Ok(None),
-            None => return Err(StoreError::Invalid("the mode of a seat was not read")),
+            None => {
+                let why = "the mode of a seat was not read";
+                return Err(aib_store::StoreError::Invalid(why));
+            }
         }
         let on = self.db.calls_on(seat)?;
         let on: Vec<CallKey> = on.into_iter().map(|c| c.key).collect();
@@ -636,8 +641,11 @@ impl Desk {
         let named = Named::of(&self.db, seat)?;
         let all = judge_on(projects, seat, &on, &named, &folders)?;
         let here = match projects.iter().position(|p| p.id() == project) {
-            Some(i) => judge_on(&projects[i..=i], seat, &on, &named, &folders)?.waits,
-            None => Waits::Nothing,
+            Some(i) => judge_on(&projects[i..=i], seat, &on, &named, &folders)?,
+            None => Judged {
+                want: Vec::new(),
+                waits: Waits::Nothing,
+            },
         };
         Ok(Some((all, here)))
     }

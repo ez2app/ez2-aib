@@ -617,7 +617,11 @@ impl Walk {
             .filter(|m| !merge_state(&self.h.db, m, None).expect("lit").lit)
             .collect();
         let in_review = !reviewed.is_empty();
-        if !(unmet || plan || in_review) {
+        // a task of its in 寫做法 or 寫程式 that the person put aside or gave to another holds its
+        // other claims (the long walk's seed 17)
+        let why = ["put_aside", "take_off_writer"];
+        let held = why.iter().any(|y| self.person_holds(w, y, &[], &[], &[]));
+        if !(unmet || plan || in_review || held) {
             return Err(format!("{w} not called to claim {t}"));
         }
         let now = self.h.now(w);

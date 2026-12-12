@@ -20,12 +20,12 @@ ks '    Ok(progress(&steps, &spans, |id| marks().waits_call(id)).state)' \
    '    Ok(progress(&steps, &spans, |id| marks().waits_call(id)).state).map(|s| if s == TaskState::WaitingCallback { TaskState::Working } else { s })' \
    a_seat_cut_off_waits_to_be_called_back
 # SEK2 the work of another project is taken for one here
-ks '            Some(_) => here.is_none(),' \
-   '            Some(_) => here.is_none() && false,' \
+ks '            (Some(s), None) => own_here.is_none() || !self.only_waits(s)?,' \
+   '            (Some(s), None) => own_here.is_none() && self.only_waits(s)?,' \
    another_projects_work_is_never_named
 # SEK3 the next call is asked before the work at hand
-ks '            Some(_) => here.is_none(),' \
-   '            Some(_) => here.is_none() || own.is_some() && own_here.is_none(),' \
+ks '            (Some(_), Some(_)) => false,' \
+   '            (Some(_), Some(_)) => own.is_some() && own_here.is_none(),' \
    a_seat_at_work_here_is_here_whatever_is_next
 # SEK4 one taken off is dropped while it works
 ks '            if left {' \
@@ -37,11 +37,11 @@ ks '        if gone {' \
    a_seat_put_away_is_said_to_be_gone
 # SEK6 what is waited for in another project is said here
 kd '        Ok(Some((all, here)))' \
-   '        Ok(Some((all.clone(), here.max(all.waits))))' \
+   '        Ok(Some((all.clone(), Judged { waits: here.waits.max(all.waits), ..here })))' \
    what_is_waited_for_elsewhere_is_not_said_here
 # SEK7 a seat not read is called to nothing
-kd '            None => return Err(StoreError::Invalid("the mode of a seat was not read")),' \
-   '            None => return Ok(None),' \
+kd '                return Err(aib_store::StoreError::Invalid(why));' \
+   '                return if why.is_empty() { Err(aib_store::StoreError::Invalid(why)) } else { Ok(None) };' \
    what_is_not_read_is_an_error
 # SEK8 the seats of other projects are listed, not this one's
 kf 'WHERE i.project = ?1 AND r.item = i.id AND r.active = 1' \
@@ -54,4 +54,16 @@ ks '        if !reviews.is_empty() {' \
 # SEK10 the cut off are not counted
 ks '        if ours && seat_of(s).is_some() && state_of(db, id, s)? == TaskState::WaitingCallback {' \
    '        if ours && seat_of(s).is_some() && state_of(db, id, s)? == TaskState::WaitingBack {' \
+   a_seat_cut_off_waits_to_be_called_back
+# SEK11 (SEA10) one that only waits in another project is said to be there, whatever is to do here
+ks '            (Some(s), None) => own_here.is_none() || !self.only_waits(s)?,' \
+   '            (Some(s), None) => own_here.is_none() || !self.only_waits(s)? || true,' \
+   a_seat_that_only_waits_elsewhere_is_called_here
+# SEK12 (SEA11) held by a review in another project, its row says nothing
+ks '            (None, _) => own.is_some() && own_here.is_none() || held_there,' \
+   '            (None, _) => own.is_some() && own_here.is_none() || held_there && false,' \
+   a_claim_held_by_another_projects_review_is_elsewhere
+# SEK13 (SEA7) one taken off and cut off is counted and not listed
+ks '            let left = cut_off || kind_of(&s.kind) == SpanKind::Work;' \
+   '            let left = cut_off && false || kind_of(&s.kind) == SpanKind::Work;' \
    a_seat_cut_off_waits_to_be_called_back

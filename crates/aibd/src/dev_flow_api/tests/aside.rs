@@ -203,14 +203,18 @@ fn a_task_put_aside_takes_no_send_back() {
 /// `item` handed in by A, passed by two, looked back on: nothing left to do of it.
 fn walked(h: &Here) -> String {
     let item = h.item(&[A], &[B, D]);
-    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
-    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
-    for (s, k) in [(B, "r1"), (D, "r2")] {
-        ok(h.seat(s, &file(&item, "review", "fine", k)));
-    }
-    ok(h.look_back(A, &item, "l1"));
-    assert!(task_done(&h.db, &item).expect("read"), "precondition: done");
+    walk(h, &item);
     item
+}
+
+fn walk(h: &Here, item: &str) {
+    ok(h.seat(A, &file(item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(item, "done", DONE_TEXT, "d1")));
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(item, "review", "fine", k)));
+    }
+    ok(h.look_back(A, item, "l1"));
+    assert!(task_done(&h.db, item).expect("read"), "precondition: done");
 }
 
 /// The person's 不對 on `item`, its step not made: what a stop between the two writes leaves.
@@ -231,7 +235,8 @@ fn said_only(h: &Here, item: &str) {
         told: true,
     };
     let key = key_of(PAGE, "n1".to_owned(), "n1".to_owned(), AT);
-    let w = h.db.send_back(t, done, back, key, kept, |_| "{}".to_owned());
+    let w =
+        h.db.send_back(t, done, back, key, kept, |_| "{}".to_owned());
     assert!(matches!(w.expect("write"), Wrote::New(_)));
     assert_eq!(h.cell(item).as_deref(), Some(LOOKBACK), "precondition");
 }
@@ -263,25 +268,31 @@ fn a_send_back_with_no_step_is_made_good() {
     }
 }
 
-// DSK23 (18992 on c8462063d) 不對 said while the hand-in waited for room: it is not sent on to the
-// reviewers when there is room, who could never light it
+// DSK23 (18992 on c8462063d, on 592eff90f L1) 不對 said while the first hand-in waits for room, no
+// step moved yet: room again, it is not sent on to the reviewers, who could never light it, and
+// its writer is called to hand it in again, told which line failed and where to read it
 #[test]
 fn what_was_sent_back_while_held_is_not_sent_on() {
-    let h = here();
-    h.steps.set_inbox(Arc::new(Empty));
-    let item = walked(&h);
-    said_only(&h, &item);
-    h.steps.made_again();
-    let held = crate::dev_flow_resource::Step {
-        item: item.clone(),
-        who: format!("seat:{A}"),
-        from: CODE.to_owned(),
-        to: REVIEW.to_owned(),
-    };
-    let moved = h.steps.move_held(&held).expect("held");
-    assert!(!moved, "reason: sent_on");
-    assert_eq!(h.cell(&item).as_deref(), Some(CODE));
-    assert_eq!(h.now(A)["do"], DO_DONE, "reason: its_writer_not_called");
+    use crate::dev_flow_resource::GB;
+    let (h, free, resource) = here_spaced();
+    let item = h.item(&[A], &[B, D]);
+    let mut claim = file(&item, "claim", "mine", "c1");
+    claim["need_gb"] = json!(10.0);
+    ok(h.seat(A, &claim));
+    free.store(5 * GB, Ordering::SeqCst);
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    assert_eq!(h.cell(&item).as_deref(), Some(CODE), "precondition: held");
+    ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
+    assert_eq!(h.now(A)["waits"], "space", "precondition: no room yet");
+    let before = h.called(DO_DONE).len();
+    free.store(100 * GB, Ordering::SeqCst);
+    resource.recheck(&item).expect("look");
+    assert_eq!(h.cell(&item).as_deref(), Some(CODE), "reason: sent_on");
+    assert_eq!(h.called(DO_DONE).len(), before + 1, "reason: not_called");
+    let no = h.db.last_sendback(&item).expect("read").expect("a no").id;
+    let said = h.last_letter(DO_DONE);
+    let why = format!(";退回:第 1 條沒過,看 {no}");
+    assert!(said.contains(&why), "reason: not_told_why {said}");
 }
 
 // DSK24 (afb95 on de4274c6a's long walk N1) who handed the work in, named to review it once another
@@ -297,4 +308,27 @@ fn who_handed_it_in_is_not_waited_for_to_review_it() {
     ok(h.page(&assign(&item, "review", A, "x3")));
     let v = crate::dev_flow_steps::review_view(&h.db, &item).expect("review");
     assert_eq!(v["waiting"], json!([B, D]), "reason: waits_for_its_author");
+}
+
+// DSK25 (aeb5c on 592eff90f N1) with a 不對 that stands, neither the task nor its small item is
+// accepted: none that the person took is sent back when aibd starts
+#[test]
+fn nothing_accepted_is_sent_back_at_a_start() {
+    let h = here();
+    h.steps.set_inbox(Arc::new(Empty));
+    let p = h.project();
+    let fruit = id_of(h.page(&add(&p, "Fruit", "s1")));
+    let pear = id_of(h.page(&add_under(&p, &fruit, "Pear", "t1")));
+    for (s, role) in [(A, "write"), (B, "review"), (D, "review")] {
+        ok(h.page(&assign(&pear, role, s, &format!("a-{s}"))));
+    }
+    walk(&h, &pear);
+    said_only(&h, &pear);
+    for (id, why) in [(&pear, "done_sent_back"), (&fruit, "no_done_ticket")] {
+        let yes = h.page(&accept(id, VERDICT_OK, &format!("o-{id}")));
+        assert_eq!(code(&yes).1, why, "reason: accepted_over_a_no");
+        assert!(!h.db.done(id).expect("read"), "reason: accepted_over_a_no");
+    }
+    h.steps.made_again();
+    assert_eq!(h.cell(&pear).as_deref(), Some(CODE));
 }

@@ -280,6 +280,16 @@ kt '        if held_done && rd(self.db.sent_back_now(&item.id))? {' \
 kt '        .filter(|r| **r != writer && **r != done.who)' \
    '        .filter(|r| **r != writer || **r == done.who)' \
    who_handed_it_in_is_not_waited_for_to_review_it
+# DSKK21 (DSK23) room again after a 不對: the writer is not called
+kt '                desk.everyone();' \
+   '                let _ = desk;' \
+   what_was_sent_back_while_held_is_not_sent_on
+kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_desk.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
+# DSKK22 (DSK23, 18992 on 592eff90f L1) it is called, and not told what failed
+kd '        if !stepped && !self.db.sent_back_now(item)? {' \
+   '        if !stepped {' \
+   what_was_sent_back_while_held_is_not_sent_on
 kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::aside::; }
 # DSKK19 (DSK22) the work sent back is counted as done

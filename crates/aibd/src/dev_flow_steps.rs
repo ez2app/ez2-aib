@@ -2962,7 +2962,8 @@ impl Mover for Steps {
             // not held any more, whoever is to work on it is called
             Ok(false) => {
                 tracing::info!(item = %step.item, "dev-flow: the held step is not made");
-                self.desk.everyone();
+                let desk = &self.desk;
+                desk.everyone();
             }
             Err(e) => tracing::warn!(error = %e, "dev-flow: the held step not written"),
         }

@@ -17,7 +17,11 @@ fn seats(h: &Here, p: &str) -> Vec<Value> {
     let waits = ok(waiting_answer(true, Ok(h.db.clone()), &h.store, p));
     assert_eq!(v["working"], waits["working"], "reason: two_counts");
     assert_eq!(v["project"], json!(p));
-    v["seats"].as_array().expect("reason: no_seats").clone()
+    let all = v["seats"].as_array().expect("reason: no_seats").clone();
+    let cut_off = all.iter().filter(|r| r["state"] == "waiting_callback");
+    let back = json!(cut_off.count());
+    assert_eq!(back, waits["call_back"], "reason: two_counts_cut_off");
+    all
 }
 
 fn row(h: &Here, p: &str, seat: &str) -> Value {
@@ -29,16 +33,21 @@ fn row(h: &Here, p: &str, seat: &str) -> Value {
 }
 
 fn working(h: &Here, id: &str, item: &str, seat: &str) {
-    let work = NewSpan {
+    runs(h, id, item, seat, "work");
+}
+
+/// A span of `kind` of `seat` on `item`, open.
+fn runs(h: &Here, id: &str, item: &str, seat: &str, kind: &str) {
+    let span = NewSpan {
         id: id.to_owned(),
         run: format!("{RUN_PREFIX}{item}"),
         cell: CODE.to_owned(),
         who: format!("seat:{seat}"),
-        kind: "work".to_owned(),
+        kind: kind.to_owned(),
         start_at: AT.to_owned(),
         ended: None,
     };
-    h.db.open_span(work).expect("span");
+    h.db.open_span(span).expect("span");
 }
 
 /// None of `keys` is in `v`.
@@ -101,7 +110,15 @@ fn another_projects_work_is_never_named() {
     without(
         &a,
         &[
-            "state", "since", "task_ms", "est_min", "item", "item_name", "cell", "do", "waits",
+            "state",
+            "since",
+            "task_ms",
+            "est_min",
+            "item",
+            "item_name",
+            "cell",
+            "do",
+            "waits",
         ],
     );
     let all = json!(seats(&h, "dfp_1")).to_string();
@@ -159,7 +176,11 @@ fn a_seat_taken_off_at_work_is_still_listed() {
         .iter()
         .map(|r| r["seat"].clone())
         .collect();
-    assert_eq!(named, [json!(A), json!(B), json!(D)], "reason: one_too_many");
+    assert_eq!(
+        named,
+        [json!(A), json!(B), json!(D)],
+        "reason: one_too_many"
+    );
 }
 
 // SEA6 one put away is gone, called to nothing; its name stands until another is named
@@ -198,6 +219,12 @@ fn a_seat_cut_off_waits_to_be_called_back() {
     assert_eq!(a["state"], "waiting_callback", "reason: said_at_work");
     assert_eq!(a["item"], json!(item));
     assert_eq!(back(), 1, "reason: not_counted");
+    // (18992 on 8c3270d6e L1) taken off then, it is still counted, so it is still listed
+    ok(h.page(&cancel(&item, "write", A, "x1")));
+    let a = row(&h, "dfp_1", A);
+    assert_eq!(a["removed"], true, "reason: not_said_taken_off");
+    assert_eq!(a["state"], "waiting_callback");
+    assert_eq!(back(), 1);
 }
 
 // SEA8 a task put aside is asked of nobody
@@ -224,6 +251,51 @@ fn what_is_not_read_is_an_error() {
     *h.notes.unread.lock().expect("unread") = true;
     let (status, _) = code(&read(&h, Some(desk.as_ref()), "dfp_1"));
     assert!(status.is_server_error(), "reason: read_as_nothing");
+}
+
+// SEA10 (afb95 on 8c3270d6e L1) what it handed in elsewhere only waits, and here it is called to
+// something: that is said, not `elsewhere`; at work there, it is elsewhere
+#[test]
+fn a_seat_that_only_waits_elsewhere_is_called_here() {
+    for (kind, there) in [("wait", false), ("work", true)] {
+        let h = here();
+        let other = second_project(&h);
+        let item = h.item(&[A], &[B, C]);
+        ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+        let plum = id_of(h.page(&add(&other, "Secret plum", "i2")));
+        runs(&h, "s1", &plum, A, kind);
+        let a = row(&h, "dfp_1", A);
+        if there {
+            assert_eq!(a["elsewhere"], true, "reason: at_work_there");
+            without(&a, &["do", "item"]);
+            continue;
+        }
+        without(&a, &["elsewhere", "state", "since"]);
+        assert_eq!(a["do"], DO_DONE, "reason: said_elsewhere");
+        assert_eq!(a["item"], json!(item));
+        assert!(!a.to_string().contains("Secret plum"));
+    }
+}
+
+// SEA11 (18992 on 8c3270d6e L2) a task here to claim, and a done of its in another project in
+// review, which comes first: `elsewhere`, not a row with nothing to say
+#[test]
+fn a_claim_held_by_another_projects_review_is_elsewhere() {
+    let h = here();
+    let other = second_project(&h);
+    let plum = id_of(h.page(&add(&other, "Secret plum", "i2")));
+    for (s, role, k) in [(A, "write", "w"), (B, "review", "r"), (C, "review", "q")] {
+        ok(h.page(&assign(&plum, role, s, k)));
+    }
+    ok(h.seat(A, &file(&plum, "claim", "mine", "c2")));
+    ok(h.seat(A, &file(&plum, "done", DONE_TEXT, "d2")));
+    h.item(&[A], &[B, C]);
+    let now = h.now(A);
+    assert_eq!(now["waits"], "review", "precondition: held_there {now}");
+    let a = row(&h, "dfp_1", A);
+    assert_eq!(a["elsewhere"], true, "reason: nothing_said");
+    without(&a, &["do", "item", "waits", "why"]);
+    assert_eq!(row(&h, &other, A)["waits"], "review");
 }
 
 /// Two projects of a hundred tasks, ten seats: how long the read takes (做法 r3: 50 ms, a release

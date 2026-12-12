@@ -3,8 +3,9 @@
 //! (a seat's token is refused by the guard); nothing is written or kept for it.
 //!
 //! - **Who**: the seats named to write or to review an item of the project now, in the order
-//!   named. One taken off whose work span still runs is there too (`removed`), so as many work
-//!   here as `…/waiting` counts. One put away, or not there any more, is said to be `gone`.
+//!   named. One taken off whose work span still runs, or that was cut off and waits to be called
+//!   back, is there too (`removed`), so both are as many here as `…/waiting` counts. One put
+//!   away, or not there any more, is said to be `gone`.
 //! - **Three things, each said apart**: what it is doing (`state`, the card's own judgement,
 //!   [`crate::dev_flow_resume::progress`], of this seat's spans: a seat that stopped, or one an
 //!   aibd that ended left open, is not `working`); what it is to do (`do`, the one judgement
@@ -105,6 +106,14 @@ impl Reads<'_> {
         Ok(())
     }
 
+    /// Whether what `s` runs is only waited for (a review, the person): not worked, nor cut off.
+    fn only_waits(&self, s: &SpanRow) -> aib_store::Result<bool> {
+        let Some(item) = s.run.strip_prefix(RUN_PREFIX) else {
+            return Ok(false);
+        };
+        Ok(state_of(self.db, item, s)? == TaskState::Waiting)
+    }
+
     fn row(&self, seat: &str, projects: &mut [Project<'_>]) -> aib_store::Result<Value> {
         let mut v = Map::new();
         let ai = ai_json(self.store, seat);
@@ -134,7 +143,10 @@ impl Reads<'_> {
         } else {
             self.desk.judged_in(seat, projects, self.project)?
         };
-        let (want, waits) = judged.map_or((Vec::new(), Waits::Nothing), |(j, w)| (j.want, w));
+        let (want, all, alone, waits) = match judged {
+            Some((j, here)) => (j.want, j.waits, here.want, here.waits),
+            None => (Vec::new(), Waits::Nothing, Vec::new(), Waits::Nothing),
+        };
         let (reviews, own): (Vec<CallKey>, Vec<CallKey>) = want
             .into_iter()
             .partition(|k| k.act == DO_REVIEW && self.reads(seat, &k.item));
@@ -145,14 +157,20 @@ impl Reads<'_> {
         }
         // a review of another project's is none of this one's, and so is the seat's own next task
         let mut own = own.into_iter();
-        let own = own.find(|k| k.act != DO_REVIEW || self.writes(seat, &k.item));
+        let to_write = |k: &CallKey| k.act != DO_REVIEW || self.writes(seat, &k.item);
+        let own = own.find(to_write);
         let ours = |k: &&CallKey| self.items.contains_key(k.item.as_str());
         let own_here = own.as_ref().filter(ours);
+        // there is something for it here, and what it waits for in another project comes first
+        // (18992 on 8c3270d6e L2)
+        let held_there = own.is_none() && all != Waits::Nothing && alone.iter().any(to_write);
         // the open span first (18992 r3 L2): at work here and called elsewhere next, it is here, as
-        // `…/waiting` counts it
-        let elsewhere = match span {
-            Some(_) => here.is_none(),
-            None => own.is_some() && own_here.is_none(),
+        // `…/waiting` counts it; one that only waits there gives way to what is to do here (afb95
+        // on 8c3270d6e L1)
+        let elsewhere = match (span, here) {
+            (Some(_), Some(_)) => false,
+            (Some(s), None) => own_here.is_none() || !self.only_waits(s)?,
+            (None, _) => own.is_some() && own_here.is_none() || held_there,
         };
         if elsewhere {
             v.insert("elsewhere".to_owned(), json!(true));
@@ -228,9 +246,13 @@ pub(crate) fn seats_answer(
     }
     for s in &open {
         let item = s.run.strip_prefix(RUN_PREFIX);
-        let here = item.is_some_and(|i| items.contains_key(i));
-        if let Some(seat) = seat_of(s) {
-            let left = here && kind_of(&s.kind) == SpanKind::Work && !seats.contains(&seat);
+        let here = item.filter(|i| items.contains_key(i));
+        if let (Some(seat), Some(i)) = (seat_of(s), here) {
+            if seats.contains(&seat) {
+                continue;
+            }
+            let cut_off = state_of(&db, i, s).map_err(read_failed)? == TaskState::WaitingCallback;
+            let left = cut_off || kind_of(&s.kind) == SpanKind::Work;
             if left {
                 seats.push(seat);
             }

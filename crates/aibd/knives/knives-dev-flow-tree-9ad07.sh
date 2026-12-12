@@ -163,6 +163,10 @@ kw '        None if items => AT_SPLIT,' '        None if items => AT_TALK,' \
 kn '                let why = if aside { Why::Aside } else { Why::TakeOff };' \
    '                let why = if aside { Why::Aside } else { Why::Answer };' \
    a_task_given_to_another_is_asked_for_while_it_holds_its_first
+# WTK12a (WTG3a, the long walk's seed 17) a seat held by its task put aside is not told so
+kn '        let why = if passed_on { Why::TakeOff } else { Why::Aside };' \
+   '        let why = if passed_on { Why::TakeOff } else { Why::Answer };' \
+   a_plan_put_aside_holds_the_next_claim_and_its_seat_is_told
 # WTK13 needs that go round are not said
 kn '                return Ok(vec![(Why::Round, p.item.clone())]);' \
    '                return Ok(Vec::new());' \

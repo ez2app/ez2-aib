@@ -243,6 +243,38 @@ fn a_task_put_aside_in_hand_is_asked_for_while_it_holds_another() {
     assert_eq!(waits(&h, &p), of(&[("put_aside", &pear)]));
 }
 
+// WTG3a (the long walk's seed 17) the same when it is sent back to 寫做法: its seat is told it waits
+// for the person and why, and once it is back, it is called to it
+#[test]
+fn a_plan_put_aside_holds_the_next_claim_and_its_seat_is_told() {
+    let h = here();
+    let p = h.project();
+    let pear = h.another("Pear", &[A], &[B, C]);
+    h.quiet_book(&p, GENERAL);
+    ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
+    ok(h.seat(B, &fail(&pear, "f1")));
+    assert_eq!(h.cell(&pear).as_deref(), Some(PLAN), "precondition");
+    h.another("Fig", &[A], &[B, C]);
+    let msgs = crate::messages::scratch_db();
+    let body = json!({
+        "type": crate::dev_flow_split::ITEM_DEFER,
+        "item": pear,
+        "tree_rev": tree_rev_of(&h, &p),
+        "running_ok": true,
+        "idem_key": "o1",
+    });
+    ok(h.split(&msgs, &body));
+    let now = h.now(A);
+    let said = (&now["waits"], &now["why"]);
+    assert_eq!(said, (&json!("person"), &json!("put_aside")), "{now}");
+    assert_eq!(waits(&h, &p), of(&[("put_aside", &pear)]));
+    put(&h, &msgs, crate::dev_flow_split::ITEM_UNDEFER, &pear, "o2");
+    let now = h.now(A);
+    let said = (&now["do"], &now["item"]);
+    assert_eq!(said, (&json!(DO_CLAIM), &json!(pear)), "{now}");
+    assert_eq!(waits(&h, &p), of(&[]), "reason: asked_for_still");
+}
+
 // WTG4 a question of 等你 is listed with its id, at the station it is answered at; answered or of
 // an item put aside it is not; a wait for the disk only once the person alone looks again, of
 // the cell it is in; one of a kind this build does not know is said to be of a later AIB
