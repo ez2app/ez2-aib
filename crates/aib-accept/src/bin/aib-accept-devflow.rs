@@ -300,7 +300,8 @@ fn make_copies(exe: &Path, work: &Path, data: &Path, n: usize) -> Result<Vec<Pat
         let tree = seat.join("tree");
         let branch = format!("seat/w{i}-1212");
         run(&tree, &["checkout", "-q", "-b", &branch])?;
-        std::fs::write(seat.join("aibd-base.json"), &said).map_err(|e| format!("base file: {e}"))?;
+        std::fs::write(seat.join("aibd-base.json"), &said)
+            .map_err(|e| format!("base file: {e}"))?;
         all.push(tree);
     }
     Ok(all)
@@ -400,7 +401,10 @@ impl Walk<'_> {
 
     /// The project's whole tree as aibd has it.
     fn tree(&self) -> Result<Value, String> {
-        self.get(&format!("/api/v1/dev-flow/projects/{}/items", self.made.project))
+        self.get(&format!(
+            "/api/v1/dev-flow/projects/{}/items",
+            self.made.project
+        ))
     }
 
     fn item(&self, id: &str) -> Result<Value, String> {
@@ -1357,6 +1361,8 @@ fn run(a: &Args, work: &Path, path: OsString, r: &mut Receipt) -> Result<(), Str
     r.note("the seats' copies", hand);
     let who = "filed by the walk as the page files them; a seat's own credential is not walked";
     r.note("the claims", who);
+    let hold = "that the second of 確定 is not begun again when the question is drawn again";
+    r.note("not proved here", hold);
     let mut d = Aibd::start_in(&a.aibd, work, &data, "aibd", &[("PATH", path.as_str())])?;
     let walked = walk(a, work, &mut d, &trees, r);
     d.finish();
@@ -1564,7 +1570,10 @@ mod tests {
         assert!(early.starts_with("open 400 ms"), "reason: told {early}");
         let late = read(false, 1100.0).expect_err("reason: late_let_by");
         assert!(late.starts_with("not looked at"), "reason: told {late}");
-        assert!(still_shut(&json!({ "off": true })).is_err(), "reason: no_time");
+        assert!(
+            still_shut(&json!({ "off": true })).is_err(),
+            "reason: no_time"
+        );
     }
 
     // AW10 what is sent back is the task, the seat and the cell, and nothing else
@@ -1572,7 +1581,10 @@ mod tests {
     fn what_the_question_named_is_three_words_a_task() {
         let asked = json!([{ "item": "a", "who": "seat:s", "cell": "code", "n": 2, "new": true }]);
         let all = named(&asked).unwrap();
-        assert_eq!(all, [json!({ "item": "a", "who": "seat:s", "cell": "code" })]);
+        assert_eq!(
+            all,
+            [json!({ "item": "a", "who": "seat:s", "cell": "code" })]
+        );
         assert_eq!(items_of(&all), BTreeSet::from(["a"]));
         assert!(named(&Value::Null).is_err(), "reason: no_list_taken");
     }
