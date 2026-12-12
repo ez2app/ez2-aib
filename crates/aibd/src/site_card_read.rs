@@ -466,7 +466,12 @@ mod tests {
             (b"log unread\n".to_vec(), 3, Ok(no(LOG_UNREAD))),
             (b"log unread\n".to_vec(), 0, Err(UNREAD)),
         ] {
-            assert_eq!(read(&ask, &out, Some(rc)), want, "reason: {rc} {out:?}");
+            let said = String::from_utf8_lossy(&out);
+            assert_eq!(
+                read(&ask, &out, Some(rc)),
+                want,
+                "reason: log_answer_rc {rc} {said:?}"
+            );
         }
     }
 

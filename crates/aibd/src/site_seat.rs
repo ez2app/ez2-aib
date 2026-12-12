@@ -3421,7 +3421,8 @@ mod tests {
                 ok("log absent\n", 0),
             ],
         );
-        assert!(f.read("pace-s2", "pace-card", &wp, t).is_ok());
+        let waited = f.read("pace-s2", "pace-card", &wp, t);
+        assert!(waited.is_ok(), "reason: turn_not_waited {waited:?}");
         assert_eq!((f.asked.len(), f.waits), (3, 2), "reason: waited_two_turns");
         let mut f = Fake::new(Some(OFFERS_NOW), vec![Err("ez2_too_fast"); READ_TURNS + 1]);
         assert_eq!(f.read("pace-s3", "pace-card", &wp, t), Err("ez2_too_fast"));
@@ -3449,8 +3450,10 @@ mod tests {
             parse(&b)
         };
         use aib_cloud::entryline::{EntryAsk, PushId, Source, Span};
+        let web = body(json!({"since_push": id, "lines": 7}));
+        assert!(web.is_ok(), "reason: web_refused {web:?}");
         assert_eq!(
-            entry_ask(&body(json!({"since_push": id, "lines": 7})).unwrap()),
+            entry_ask(&web.unwrap()),
             Ok(EntryAsk::Logs {
                 source: Source::Web,
                 lines: 7,
