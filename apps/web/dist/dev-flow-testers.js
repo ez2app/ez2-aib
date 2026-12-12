@@ -76,6 +76,8 @@
     S.keys[sig] = key;
     const r = await call('POST', '/api/v1/act', Object.assign({}, body, { idem_key: key }));
     if (r.status !== 0 && r.status < 500) delete S.keys[sig];
+    // 同一件後來換成別的也成了:之前不確定的那一次不再重送,不然會回當時的答案(18992 b3ced842d N1)
+    if (r.ok) for (const k of Object.keys(S.keys)) { const o = JSON.parse(k); if (o.type === body.type && o.item === body.item && o.cell === body.cell) delete S.keys[k]; }
     return r;
   }
   // 好幾件一件一件送;回成了幾件、第一個不成的
@@ -87,22 +89,27 @@
   async function act(list, one, done) {
     if (S.acting) return;
     S.acting = true; S.msg = ''; draw();
+    const id = S.id;
     let r;
     try { r = await each(list, one); } finally { S.acting = false; }
-    S.msg = !r.bad ? done : list.length === 1 ? whyOf(r.bad) : fill(W.part, { n: r.n, m: list.length - r.n, why: whyOf(r.bad) });
-    if (!r.bad) { S.ask = null; S.why = ''; }
+    if (S.id === id) { // 送的時候打開了另一項:這一句不是它的
+      S.msg = !r.bad ? done : list.length === 1 ? whyOf(r.bad) : fill(W.part, { n: r.n, m: list.length - r.n, why: whyOf(r.bad) });
+      if (!r.bad) { S.ask = null; S.why = ''; }
+    }
     draw();
     await load();
     document.dispatchEvent(new CustomEvent('dfw:did'));
   }
   const name = (item, seat) => post({ type: 'dev_flow_item_assign', item, role: 'tester', seat });
   const assign = (tasks, seat) => act(tasks, (t) => name(t.id, seat), tasks.length > 1 ? fill(W.assigned, { n: tasks.length }) : W.assigned_one);
-  // 組隊那裡開好一位,要它測這一項:小項就是它底下每個要測的任務
+  // 組隊那裡開好一位,要它測這一項:小項就是它底下每個要測的任務。已經有人測的不換:換人會把測到一半的位子和你按過的「可以」一起拿掉,要換在這一塊換
   async function nameAll(item, seat) {
     const r = await call('GET', testersUrl(item)), tasks = r.ok ? arr(r.body.tasks) : [];
     if (!tasks.length) return r.ok ? { ok: false, status: 409, code: 'nothing_to_test' } : r;
-    const out = await each(tasks, (t) => name(t.id, seat));
-    return out.bad || { ok: true, status: 200, code: '' };
+    const kept = tasks.filter((t) => t.tester && !t.tester.gone && t.tester.seat !== seat).length;
+    if (kept === tasks.length) return { ok: false, status: 409, code: 'all_tested' };
+    const out = await each(tasks.filter((t) => !t.tester || t.tester.gone), (t) => name(t.id, seat));
+    return out.bad || { ok: true, status: 200, code: '', kept };
   }
   const word = (t, c, why, undo) => {
     const b = { type: 'dev_flow_cell_not_run', item: t.id, cell: String(c.cell), why, undo };
@@ -247,5 +254,6 @@
     const blk = String(ev.detail || '');
     if (S.id && !S.acting && /^data:/m.test(blk) && EVENTS.some((t) => blk.includes('"type":"' + t + '"'))) load();
   });
+  document.addEventListener('dfw:items', () => { if (S.id && !S.acting) load(); }); // 組隊那裡指定了、樹有變:指定沒有事件(別的分頁指定的,要這一頁有別的動靜才看得到)
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.id) { draw(); load(); } });
 })();

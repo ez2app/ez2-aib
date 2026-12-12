@@ -310,8 +310,8 @@ kk '        for due in self.db.calls_unsent(seat)? {' \
 kt '            if !m.back && !to_guard {' '            if !m.back && !to_guard && m.to.is_empty() {' \
    a_lost_call_to_an_own_cell_is_made_again_once
 # DFO22 (item 11) the event carries what was said
-kf '        json!({ "item": r.item, "project_id": project, "step": r.step, "result": r.result }),' \
-   '        json!({ "item": r.item, "project_id": project, "step": r.said, "result": r.result }),' \
+kf '    let mut v = json!({ "item": r.item, "step": r.step, "result": r.result });' \
+   '    let mut v = json!({ "item": r.item, "step": r.said, "result": r.result });' \
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO23 (item 9) a cell changed to be reviewed is walked past
 kt '        self.only_what_is_joined(&o)?;' \
@@ -878,6 +878,10 @@ nt apps/web/dist/dev-flow.js 'RB.first === openId || rbTyped()' 'openId'
 nt apps/web/dist/dev-flow-talk.js "if (row.state && row.state !== 'decided')" "if (row.state === 'not_this_version')"
 # DNK39 a name the person gave is changed into the page's language
 nt apps/web/dist/dev-flow.js "s.persona_uid === 'aib000' && t === 'AIB 夥伴' ? W.def_ai : t" "s.persona_uid === 'aib000' ? W.def_ai : t"
+# DNK40 one named from the team takes the place of another that tests
+nt apps/web/dist/dev-flow-testers.js 'each(tasks.filter((t) => !t.tester || t.tester.gone),' 'each(tasks,'
+# DNK41 named elsewhere, the open block still says nobody tests
+nt apps/web/dist/dev-flow-testers.js "document.addEventListener('dfw:items', () => { if (S.id && !S.acting) load(); });" ''
 # ---- who tests, and a cell not run (dev-flow-testers.js; ws-static.test.cjs testers_*, custom_*) ----
 # DNT1 a cell is left out with no reason written
 nt apps/web/dist/dev-flow-testers.js 'if (!why) { S.msg = W.why_need; draw(); return; }' ''

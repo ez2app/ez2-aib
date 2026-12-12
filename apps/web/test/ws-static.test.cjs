@@ -9656,6 +9656,26 @@ const shortcutChecks = (async () => {
     c.calls = []; c.got = { tasks: [task('1'), task('2')], seats };
     ok((await c.window.dfTesters.nameAll('m', 's1')).ok && c.calls.length === 2, 'reason: testers_team_names_one');
     c.got = { tasks: [], seats: [] }; ok((await c.window.dfTesters.nameAll('m', 's1')).code === 'nothing_to_test', 'reason: testers_team_named_nothing');
+    // 已經有人測的不換;那一位不在了才換;自己已經是的不再送(18992 b3ced842d L1)
+    const of = (seat, gone) => ({ tester: { seat, gone } });
+    c.calls = []; c.got = { tasks: [task('1', of('s2', false)), task('2'), task('3', of('s2', true)), task('4', of('s1', false))], seats };
+    const some = await c.window.dfTesters.nameAll('m', 's1');
+    ok(some.ok && some.kept === 1 && c.calls.map((b) => b.item).join() === '2,3', 'reason: testers_team_takes_anothers_place ' + JSON.stringify(c.calls));
+    c.calls = []; c.got = { tasks: [task('1', of('s2', false))], seats }; ok((await c.window.dfTesters.nameAll('m', 's1')).code === 'all_tested' && !c.calls.length, 'reason: testers_team_changed_one_unsaid');
+    ok(main.includes("r.why = a.kept ? 'kept' : ''") && main.includes("a.code === 'all_tested' ? 'kept'") && (main.match(/n_kept: '[^']+', n_lower: '[^']+', n_no_test: '/g) || []).length === 4, 'reason: testers_team_kept_unsaid');
+    // 在別處指定了:打開著的這一塊跟著讀;關著不讀
+    c.got = { tasks: [task('1')], seats }; c.window.dfTesters.open('1'); await c.tick();
+    c.got = { tasks: [task('1', of('s1', false))], seats }; (c.E['dfw:items'] || (() => {}))({}); await c.tick();
+    ok(c.box.textContent.includes(W.is.replace('{name}', '<b>Bo</b>')), 'reason: testers_old_after_the_team ' + c.box.textContent);
+    // 沒送成的那一次,之後換了別人也成了:再選回來是新的一次
+    c.got = { tasks: [task('1')], seats: seats.map((x) => Object.assign({}, x, { not: [] })) }; c.window.dfTesters.open('1'); await c.tick();
+    c.calls = []; c.replies = { 1: ['offline'] };
+    for (const x of ['s1', 's2', 's1']) { await c.choose(x); await c.press('assign'); }
+    ok(c.calls.length === 3 && c.calls[0].seat === 's1' && c.calls[2].seat === 's1' && c.calls[0].idem_key !== c.calls[2].idem_key, 'reason: testers_old_answer_again ' + JSON.stringify(c.calls));
+    // 送到一半打開另一項:結果那一句不寫在它上面
+    const f0 = c.fetch; let go = null; c.fetch = (p, o) => (o.body ? new Promise((res) => { go = () => res(f0(p, o)); }) : f0(p, o));
+    await c.choose('s1'); c.key('assign').L.click(); await c.tick(); c.window.dfTesters.open('m'); await c.tick(); go(); await c.tick();
+    ok(!c.box.textContent.includes(W.assigned_one), 'reason: testers_said_on_another_item ' + c.box.textContent); c.fetch = f0;
   })());
 }
 // 15k-3. FLOW 3.3.2 項目的卡片(dev-flow-card.js,做法 r3 §3;R2、R15、R16、R19、R22、R23):別人的字只走 textContent;不輪詢、不計時;藏起來不讀;

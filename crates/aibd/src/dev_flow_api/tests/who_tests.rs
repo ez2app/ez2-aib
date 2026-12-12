@@ -11,7 +11,12 @@ const WHY: &str = "no Windows at hand";
 
 /// The rulebook the project follows, with a cell `BACK` a tester works before 審成果.
 fn tested_book(h: &Here) {
-    let id = h.tested("try it", &[]);
+    tested_with(h, &[]);
+}
+
+/// The same, whose cell does `actions`: with one, the person is asked before it.
+fn tested_with(h: &Here, actions: &[&str]) {
+    let id = h.tested("try it", actions);
     h.quiet_book(&h.project(), GENERAL);
     ok(h.page(&rb_edit(1, &with_own(h.cells(), REVIEW, BACK, &id), "book")));
 }
@@ -235,6 +240,26 @@ fn a_seat_that_could_not_report_is_not_offered() {
     let t = task(&h, &item);
     assert_eq!(t["tester"], json!({ "seat": C, "gone": true }));
     assert_ne!(h.at(&item), REVIEW, "reason: passed_over");
-    let missing = json!({ "cell": BACK, "for": "gone" });
-    assert!([Value::Null, missing].contains(&t["waits"]), "{t}");
+}
+
+// WTS6 (§1) the one before it stands at its question, so the person's yes is what it waits for;
+// their tester put away, another one is
+#[test]
+fn behind_a_question_the_yes_is_waited_for() {
+    let h = here();
+    let first = h.minor("Fruit", &[A]).1.remove(0);
+    let next = h.minor("Nuts", &[D]).1.remove(0);
+    tested_with(&h, &["push"]);
+    for (item, seat, n) in [(&first, A, "1"), (&next, D, "2")] {
+        h.tester(item, C);
+        h.plan_passed(seat, item, n);
+        h.hand_in(seat, item, &format!("d{n}"));
+    }
+    assert_ne!(h.at(&first), BACK, "precondition: at its question");
+    let waits = task(&h, &next)["waits"].clone();
+    assert_eq!(waits["for"], "busy", "{waits}");
+    assert_eq!(waits["before"]["asks"], true, "reason: asks_unsaid");
+    h.archive(C);
+    let waits = task(&h, &next)["waits"].clone();
+    assert_eq!(waits["for"], "gone", "reason: waits_for_one_put_away");
 }

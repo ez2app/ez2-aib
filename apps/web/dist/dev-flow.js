@@ -69,7 +69,7 @@
       t_done: '{ok} 位開好,{no} 位沒開', s_opening: '開啟中', s_finger: '等你按指紋(一位一次)', s_opened: '開好了,記錄中', s_named: '開好了',
       s_not: '沒開', s_unnamed: '開好了,但沒記進這一項', n_finger: '指紋沒按、按了拒絕或逾時', n_brand: '這個品牌現在開不了(沒有、沒登入或額度用完)',
       n_switch: '這台電腦還沒允許從頁面開完全權限的 AI', n_start: '建好了但沒跑起來,到工作區看它', n_stream: '收不到指紋結果(事件串流沒接上);重新整理再試',
-      n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成', n_no_test: '開好了;這一項沒有要別的 AI 測的格',
+      n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成', n_kept: '有任務已經有人測,沒有換;要換請到「誰來測」', n_lower: '開好了;測的 AI 要到小項或任務那裡指定', n_no_test: '開好了;這一項沒有要別的 AI 測的格',
       p_you: '等你按', p_res_short: '還差 {gb} GB 空間', p_res_unread: '讀不到空間', p_you_short: '等空間 24 小時,還差 {gb} GB', p_you_unread: '等空間 24 小時,讀不到空間', p_recheck: '再看一次', p_recheck_bad: '沒有看成,再按一次',
       a_btn: '驗收', a_head: '照「怎麼試」一條一條試;試過沒問題的打勾', a_line: '第 {n} 條:{text}', a_ok: '對', a_not: '不對', a_left: '還沒勾:第 {list} 條', a_sep: '、',
       a_failed: '哪幾條不對(至少一條)', a_saw: '你看到什麼', a_send: '送出「不對」', a_need_line: '請至少勾一條不對的', a_need_saw: '請寫下看到什麼(1–2000 字)',
@@ -154,7 +154,7 @@
       t_done: '{ok} opened, {no} not opened', s_opening: 'Opening', s_finger: 'Waiting for your fingerprint (one per AI)', s_opened: 'Opened, recording', s_named: 'Opened',
       s_not: 'Not opened', s_unnamed: 'Opened, but not recorded on this item', n_finger: 'The fingerprint was not given, was declined or timed out', n_brand: 'This brand cannot open now (missing, not signed in or out of quota)',
       n_switch: 'This computer does not yet allow a full-permission AI to be opened from the page', n_start: 'Made but not running; check it in the workspace', n_stream: 'The fingerprint result did not arrive (the event stream is not connected); reload and try again',
-      n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened', n_no_test: 'Opened; nothing here is tested by another AI',
+      n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened', n_kept: 'Some tasks have a tester already and were not changed; change them in “Who tests it”', n_lower: 'Opened; name who tests at a small item or a task', n_no_test: 'Opened; nothing here is tested by another AI',
       p_you: 'Waiting for you', p_res_short: '{gb} GB of space short', p_res_unread: 'Cannot read the free space', p_you_short: 'Waited 24 hours for space, still {gb} GB short', p_you_unread: 'Waited 24 hours for space; cannot read the free space', p_recheck: 'Check again', p_recheck_bad: 'Not checked; press again',
       a_btn: 'Acceptance', a_head: 'Try each “How to test” line; tick the ones that worked', a_line: 'No. {n}: {text}', a_ok: 'Right', a_not: 'Not right', a_left: 'Not ticked yet: No. {list}', a_sep: ', ',
       a_failed: 'Which ones are not right (at least one)', a_saw: 'What you saw', a_send: 'Send “Not right”', a_need_line: 'Tick at least one line that is not right', a_need_saw: 'Write what you saw (1–2000 characters)',
@@ -239,7 +239,7 @@
       t_done: '{ok} 人を開きました、{no} 人は開いていません', s_opening: '開いています', s_finger: '指紋待ち(一人に一回)', s_opened: '開きました。記録中', s_named: '開きました',
       s_not: '開いていません', s_unnamed: '開きましたが、この項目に記録されていません', n_finger: '指紋が押されなかった、拒否された、または時間切れです', n_brand: 'このブランドは今開けません(ない、サインインしていない、または上限)',
       n_switch: 'このコンピューターはまだページからフル権限の AI を開くことを許可していません', n_start: '作成されましたが動いていません。ワークスペースで確認してください', n_stream: '指紋の結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
-      n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした', n_no_test: '開きました。ここには別の AI がテストするマスがありません',
+      n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした', n_kept: 'すでにテスト担当がいるタスクは変えていません。変えるときは「だれがテストするか」で', n_lower: '開きました。テスト担当は小項目かタスクで指定してください', n_no_test: '開きました。ここには別の AI がテストするマスがありません',
       p_you: 'あなたの操作待ち', p_res_short: '空き容量があと {gb} GB 足りません', p_res_unread: '空き容量を読み取れません', p_you_short: '空き容量を 24 時間待ちました。あと {gb} GB 足りません', p_you_unread: '空き容量を 24 時間待ちました。空き容量を読み取れません', p_recheck: 'もう一度確認', p_recheck_bad: '確認できませんでした。もう一度押してください',
       a_btn: '受け入れ確認', a_head: '「試し方」を一項ずつ試し、問題なかったものにチェック', a_line: '第 {n} 項:{text}', a_ok: '合格', a_not: '不合格', a_left: 'まだチェックしていない:第 {list} 項', a_sep: '、',
       a_failed: 'どれが不合格か(1 項以上)', a_saw: '見えたこと', a_send: '「不合格」を送る', a_need_line: '不合格の項を 1 つ以上チェックしてください', a_need_saw: '見えたことを書いてください(1〜2000 文字)',
@@ -324,7 +324,7 @@
       t_done: '{ok}명 열림, {no}명 안 열림', s_opening: '여는 중', s_finger: '지문 대기 중(한 명에 한 번)', s_opened: '열림, 기록 중', s_named: '열림',
       s_not: '안 열림', s_unnamed: '열렸지만 이 항목에 기록되지 않음', n_finger: '지문을 누르지 않았거나 거절했거나 시간이 지났습니다', n_brand: '이 브랜드는 지금 열 수 없습니다(없음, 로그인 안 됨, 한도 초과)',
       n_switch: '이 컴퓨터는 아직 페이지에서 전체 권한 AI를 여는 것을 허용하지 않습니다', n_start: '만들어졌지만 실행되지 않았습니다. 워크스페이스에서 확인하세요', n_stream: '지문 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
-      n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다', n_no_test: '열었습니다. 여기에는 다른 AI가 테스트하는 칸이 없습니다',
+      n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다', n_kept: '이미 테스트할 AI가 있는 작업은 바꾸지 않았습니다. 바꾸려면 「누가 테스트할까요」에서', n_lower: '열었습니다. 테스트할 AI는 작은 항목이나 작업에서 지정하세요', n_no_test: '열었습니다. 여기에는 다른 AI가 테스트하는 칸이 없습니다',
       p_you: '사용자 확인 대기', p_res_short: '공간이 {gb} GB 부족함', p_res_unread: '여유 공간을 읽을 수 없음', p_you_short: '공간을 24시간 기다렸지만 아직 {gb} GB 부족함', p_you_unread: '공간을 24시간 기다렸지만 여유 공간을 읽을 수 없음', p_recheck: '다시 확인', p_recheck_bad: '확인하지 못했습니다. 다시 누르세요',
       a_btn: '인수 확인', a_head: '「테스트 방법」을 한 줄씩 해 보고 문제없던 것에 체크', a_line: '{n}번: {text}', a_ok: '맞음', a_not: '아님', a_left: '아직 체크 안 함: {list}번', a_sep: ', ',
       a_failed: '어느 줄이 아닌지(한 줄 이상)', a_saw: '본 것', a_send: '「아님」 보내기', a_need_line: '아닌 줄을 하나 이상 체크하세요', a_need_saw: '본 것을 적으세요(1–2000자)',
@@ -1619,9 +1619,9 @@
     if (!r.nameKey) r.nameKey = newKey();
     const a = r.role === 'tester' ? await window.dfTesters.nameAll(item, r.seat) // 2.4.6:這一項底下每個要測的任務,它自己管鑰匙
       : await call('POST', '/api/v1/act', { type: 'dev_flow_item_assign', item, role: r.role, seat: r.seat, idem_key: r.nameKey });
-    if (a.ok) { r.state = 'named'; r.why = ''; return; }
+    if (a.ok) { r.state = 'named'; r.why = a.kept ? 'kept' : ''; return; }
     if (a.code !== 'offline') r.nameKey = '';
-    r.state = 'unnamed'; r.why = a.code === 'offline' ? 'net' : a.code === 'nothing_to_test' ? 'no_test' : 'other';
+    r.state = 'unnamed'; r.why = a.code === 'offline' ? 'net' : a.code === 'all_tested' ? 'kept' : a.code === 'nothing_to_test' ? (kids(item).some((k) => !isTask(k)) ? 'lower' : 'no_test') : 'other';
   }
   async function teamStart(item) {
     if (TEAM.running) return;

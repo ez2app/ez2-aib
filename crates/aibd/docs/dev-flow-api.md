@@ -1030,7 +1030,7 @@ A task: `{"id", "name", "step" (its last, null: none yet), "tester" ({"seat", "g
 
 A seat: every open one but those that only read (mode `safe`), which could report nothing: `{"seat", "brand", "before" (tasks it is to test first, the listed ones not counted), "has" (a task it writes or reviews, null: none; while it has one the tools of the tester's cell are refused it), "not" [task id] (the listed tasks it writes or reviews, so may not test)}`. A task of another project is `{"elsewhere": true}` wherever one is named here, no name and no id.
 
-The page: 誰來測 (`apps/web/dist/dev-flow-testers.js`), in 等你 of the station 開發; opened from the `assign_tester` row, from a tester's cell a task stands in, and from the card. It names the tasks it shows one act each, so one that came since is not named with them.
+The page: 誰來測 (`apps/web/dist/dev-flow-testers.js`), in 等你 of the station 開發; opened from the `assign_tester` row, from a tester's cell a task stands in, and from the card. It names the tasks it shows one act each, so one that came since is not named with them. One opened and named in 組隊 takes only the tasks nobody tests, or whose tester is put away; the others are changed here. To name a tester has no event: the block reads again with the tree, so one named in another tab is seen at the next thing that happens here. `before` counts what has the tester's place and what waits for it in turn; two tasks at a question of the same tester at once count as one.
 
 ### `act dev_flow_custom_cell_create`
 
@@ -1093,7 +1093,7 @@ No cell can ask for one yet: the runner there is runs every suite in a sandbox t
 
 ### Custom cell events
 
-Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "project_id", "step", "result"}`, `dev_flow.receipt.changed` `{"item", "project_id"}` (2.4.6: what became of a receipt the task may wait for), `dev_flow.cell.not_run` `{"item", "project_id"}` (2.4.6: you left a cell out, or took that back; never why). Ids and codes only, never a cell's words.
+Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "project_id"?, "step", "result"}` (`project_id` left out when the item was not read), `dev_flow.receipt.changed` `{"item", "project_id"}` (2.4.6: what became of a receipt the task may wait for), `dev_flow.cell.not_run` `{"item", "project_id"}` (2.4.6: you left a cell out, or took that back; never why). Ids and codes only, never a cell's words.
 
 `dev_flow.file_state` `{"unreadable"}` (aggregate id `dev-flow:file`): the flow's file stopped reading, or reads again, once a change. It is in the main database, so it is told when the flow's own file is the broken one.
 
