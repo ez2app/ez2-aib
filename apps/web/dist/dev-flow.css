@@ -113,6 +113,17 @@
 .dftb{width:100%;border-collapse:collapse;margin-top:6px;font-size:12.5px}
 .dftb th,.dftb td{border-top:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere;color:var(--text)}
 .dftb th{color:var(--dim);font-weight:normal}
+.dftb tr.open td{background:var(--panel2)}
+.dftb .dfst{display:inline-block;margin-left:6px;font-size:11px;border:1px solid var(--line2);border-radius:4px;padding:0 6px;color:var(--dim);white-space:nowrap}
+@media (max-width:700px){
+  .dfdrh .dfnm{flex:1 0 100%}
+  .dftb,.dftb tbody,.dftb tr,.dftb td{display:block}
+  .dftb tr:first-child{display:none}
+  .dftb tr{border-top:1px solid var(--line);padding:6px 0}
+  .dftb td{border-top:0;padding:2px 6px}
+  .dftb td:empty{display:none}
+  .dftb td::before{content:attr(data-th);display:inline-block;min-width:112px;margin-right:8px;color:var(--dim)}
+}
 /* 乙段 3.4 其餘:卡在資源上。熱度、排隊一列一個隊,等的人一行一個;只用 ws.css 的顏色記號 */
 .dfrsc{display:grid;gap:8px}
 .dfrsc .dfst.bad{border-color:var(--red);color:var(--red)}
@@ -207,6 +218,7 @@
 .dfcdq.ai{border-left-color:var(--line2)}
 .dfcdst,.dfcdl{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .dfcdst li{display:grid;grid-template-columns:10px minmax(0,180px) minmax(0,1fr);align-items:center;gap:10px;padding:4px 8px;border-radius:8px}
+.dfcdst li>.dfcamew{grid-column:2/-1;margin:0}
 .dfcdst li.now{background:var(--panel2)}
 .dfcdst li.off .dfcdn{color:var(--dim)}
 .k.dfcdgo{justify-self:start;max-width:100%;padding:2px 8px;font-size:12px;text-align:left;white-space:normal;overflow-wrap:anywhere}
@@ -341,6 +353,17 @@
 .dfcnout{display:grid;gap:6px;flex-basis:100%;min-width:0}
 .dfcnpick{display:grid;gap:4px}
 .dfcntext{margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+/* FLOW 2.4.6 誰來測、這次不跑(dev-flow-testers.js):沿用 .dfcnbox、.dfcnf;一格一列,窄的時候鈕換到下一行,名字再長也不撐寬 */
+.dftest[hidden]{display:none}
+.dftest{display:grid;gap:8px;min-width:0}
+.dftest p{margin:0;overflow-wrap:anywhere}
+.dftest p[hidden]{display:none}
+.dftest .gold{color:var(--gold)}
+.dftest .dfsel{width:100%;min-width:0;box-sizing:border-box}
+.dftest .dfcnf .k,.dftest>.k{justify-self:start}
+.dfteC{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline;min-width:0}
+.dfteC .dfnm,.dfteC .dfat{min-width:0;overflow-wrap:anywhere}
+.dfteC .dfcnf,.dfteC p{flex:1 1 100%}
 /* FLOW 2.4 自己創造格子(dev-flow-custom.js):框與字沿用遇事不決的 .dfcnbox、.dfcnf、.dfcnm,不加新顏色 */
 .dfcu p[hidden],.dfcu h3[hidden]{display:none}
 .dfcu h3{margin:10px 0 0;font-size:13px;color:var(--dim);font-weight:400}

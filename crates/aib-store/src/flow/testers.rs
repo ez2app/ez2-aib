@@ -984,6 +984,12 @@ impl FlowDb {
         Ok(busy_in(&tx, seat)?)
     }
 
+    /// Whether `seat` writes or reviews `item` now, so it may not test it ([`has_role_in`]).
+    pub fn writes_or_reviews(&self, item: &str, seat: &str) -> Result<bool> {
+        let c = self.read()?;
+        Ok(has_role_in(&c, item, seat)?)
+    }
+
     /// Every wait for a tester that is open, the first begun first.
     pub fn tester_waits_open(&self) -> Result<Vec<TesterWait>> {
         let c = self.read()?;

@@ -898,7 +898,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       ok(!sx.boardEvent(ev('dev_flow.step.moved')), 'reason: devflow_board_reads_with_a_project_open');
       // 18992 r1 L1:這個專案的提出、估好來了,樹重讀(同意鈕才會亮);別的專案、別種事件不讀;事件名和 aib-core 同字
       const pev = (type, project) => 'id: 10\ndata: {"type":"' + type + '","payload":{"project_id":"' + project + '"}}';
-      ok(sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_1')) && sx.sideEvent(pev('dev_flow.proposal.put', 'dfp_1')) && !sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_2')) && !sx.sideEvent(pev('dev_flow.step.moved', 'dfp_1')), 'reason: devflow_side_proposal_events');
+      ok(sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_1')) && sx.sideEvent(pev('dev_flow.proposal.put', 'dfp_1')) && ['cell.reported', 'cell.not_run', 'receipt.changed'].every((k) => sx.sideEvent(pev('dev_flow.' + k, 'dfp_1')) && !sx.sideEvent(pev('dev_flow.' + k, 'dfp_2'))) && !sx.sideEvent(pev('dev_flow.proposal.estimated', 'dfp_2')) && !sx.sideEvent(pev('dev_flow.step.moved', 'dfp_1')), 'reason: devflow_side_proposal_events');
       const fr = read('crates/aib-core/src/flowrec.rs');
       ok(['PROPOSAL_PUT', 'PROPOSAL_ESTIMATED'].every((k) => { const m = fr.match(new RegExp(k + ': &str = "([^"]+)"')); return m && js.includes("'" + m[1] + "'"); }) && js.includes('if (sideEvent(blk)) pokeSide();'), 'reason: devflow_side_proposal_event_names');
     })());
@@ -1043,6 +1043,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       gc.rules = [{ text: 'by another', scope: 'this' }]; gen.version.version = 6; await ry.loadRb(); ok(!all(D('dfRbRules')).some((x) => x.tag === 'input' && x.value === 'half') && D('dfRbMsg').textContent === W.rb_lost, 'reason: rules_old_words_over_a_new_version');
       card('plan').on(); ok(inRules('after it'), 'reason: rules_another_cells_typing_dropped'); gp.rules = []; gen.version.version = 7; await ry.loadRb(); gc.rules = [];
       ry.rbSay(''); gen.version.version = 8; await ry.loadRb(); ok(D('dfRbMsg').textContent === '', 'reason: rules_says_lost_with_nothing_typed');
+      // 打開專案先看它在用的那一種;點過別種、或同一個專案換了規章,都不替人換
+      { const at = ry.openId, use = ry.tree.rulebook, seen = [];
+        for (const [p, u, id] of [['dfp_8', 'builtin:fast', ''], ['dfp_8', 'rb_mine', ''], ['dfp_9', 'rb_mine', ''], ['dfp_8', 'rb_gone', 'builtin:fast']]) { ry.openId = p; ry.tree.rulebook = u; if (id) ry.RB.id = id; await ry.loadRb(); seen.push(ry.RB.id); }
+        ok(seen.join() === 'builtin:fast,builtin:fast,rb_mine,builtin:fast', 'reason: rules_first_look_at_another_kind ' + seen.join());
+        ry.openId = at; ry.tree.rulebook = use; await ry.loadRb(); ok(ry.RB.id === 'builtin:fast' || ry.RB.id === use, 'reason: rules_first_look'); ry.RB.id = 'builtin:general'; await ry.loadRb(); ry.rbSay(''); }
       // 正在看的那一種被刪了:回一般開發,那一種沒存的字不跑到同名的格
       Object.assign(ry.RB, { id: 'rb_gone', edit: null, kept: { plan: { todo: [], rules: [{ text: 'of the gone one', scope: 'this' }], set0: {}, was: '' } } }); await ry.loadRb();
       ok(ry.RB.id === 'builtin:general' && D('dfRbMsg').textContent === W.rb_lost, 'reason: rules_deleted_kind_unsaid'); card('plan').on(); ok(!inRules('of the gone one'), 'reason: rules_words_of_a_deleted_kind'); ry.rbSay('');
@@ -1122,6 +1127,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const knobs = (rows) => { const out = []; const go = (y) => { if (y.tag === 'button' || typeof (y.on && y.on.click) === 'function' || y.click) out.push(y.textContent); for (const k of y.kids || []) go(k); }; rows.forEach(go); return out.filter(Boolean); };
     const onCard = knobs(draw(T, 't')), want = [W.up, W.down, fill(W.tests_btn, { n: 1 }), W.skip, W.t_team, W.a_btn, fill(W.ta_btn, { n: 0 })];
     ok(onCard.join() === want.join() && !knobs(draw(T, 's')).includes(W.under_here), 'reason: devflow_card_acts_differ ' + onCard.join());
+    // 上層先不做:下面的任務也畫成先不做、寫出來(aeb5c ede5d241e M1);自己也先不做的只寫自己的
+    const A = draw([Object.assign(I('s', null, 1, 'minor', false), { aside: { at: 'T' } }), I('t', 's', 2, 'task', true), Object.assign(I('u', 's', 2, 'task', true), { aside: { at: 'T' } })]);
+    ok(of(A, (y) => y.cls === 'dfit skip') === 3 && of(A, (y) => y.textContent === W.up_aside) === 1 && !of(hand, (y) => y.textContent === W.up_aside), 'reason: devflow_under_one_put_aside_looks_going');
     ok(!draw([I('x', null, 1, '', true)]).flatMap((x) => heads(x)).length, 'reason: devflow_layer_guessed_from_the_level');
   }
   {
@@ -9406,7 +9414,7 @@ const shortcutChecks = (async () => {
   new vm.Script(js, { filename: 'dev-flow-custom.js' }); n++;
   ok(/<script src="dev-flow-custom\.js" defer><\/script>/.test(html) && html.includes('id="dfCu" hidden') && !/\sstyle=/.test(html), 'reason: custom_page_not_loaded');
   ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("box.appendChild(el('p', 'dfbody dfsaid', String(b.todo || '')));"), 'reason: custom_words_not_text');
-  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_PREFIX = 'dev_flow.custom_cell.';") && js.includes("if (blk.includes('\"type\":\"' + EV_PREFIX) || blk.includes('\"type\":\"' + EV_REFUSED + '\"') || blk.includes('\"type\":\"' + EV_STEP + '\"') || blk.includes('\"type\":\"' + EV_REPORTED + '\"')) load();") && js.includes("const EV_REPORTED = 'dev_flow.cell.reported';") && read('crates/aib-core/src/flowrec.rs').includes('CELL_REPORTED: &str = "dev_flow.cell.reported";'), 'reason: custom_polls');
+  ok(!/setInterval|setTimeout|EventSource|Date\.now|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_PREFIX = 'dev_flow.custom_cell.';") && js.includes("if (blk.includes('\"type\":\"' + EV_PREFIX) || blk.includes('\"type\":\"' + EV_REFUSED + '\"') || blk.includes('\"type\":\"' + EV_STEP + '\"') || blk.includes('\"type\":\"' + EV_REPORTED + '\"') || EV_TESTED.some((t) => blk.includes('\"type\":\"' + t + '\"'))) load();") && js.includes("const EV_REPORTED = 'dev_flow.cell.reported';") && read('crates/aib-core/src/flowrec.rs').includes('CELL_REPORTED: &str = "dev_flow.cell.reported";'), 'reason: custom_polls');
   ok(!/dev_flow_custom_cell_propose/.test(js), 'reason: custom_page_proposes_for_an_ai');
   ok(js.includes("{ type: 'dev_flow_custom_cell_create', from_proposal: p.id, proposal_sha256: String(p.sha256 || '') }"), 'reason: custom_proposal_taken_unseen');
   ok(js.includes("dry_run: true };") && js.includes("body: Object.assign({}, body, { dry_run: false })"), 'reason: custom_edit_without_dry_run');
@@ -9435,23 +9443,40 @@ const shortcutChecks = (async () => {
     const at = said(bx.inBox({ item: { name: 'A' }, got: { in_cell: { cell, reports: [{ result: 'not_ok', said: '<i>no</i>' }, { result: 'ok', said: 'yes' }] } } }));
     ok(at[0].includes('查 SSL') && at[1] === L['zh-TW'].rep_not_ok && at[2] === '<i>no</i>' && at[3] === L['zh-TW'].rep_ok && at[4] === 'yes', 'reason: custom_report_not_marked_as_an_ais ' + at.join('|'));
     ok(said(bx.inBox({ item: { name: 'A' }, got: { in_cell: { cell, reports: [] } } }))[1] === L['zh-TW'].in_none, 'reason: custom_no_report_not_said');
+    // 2.4.6 測的 AI 做的格:收據走到哪,沒跑成才有「再要一次」(這一版收不下的沒有);誰來測那一顆兩處都有,寫的 AI 做的沒有
+    const Z = L['zh-TW'], tcell = { version: 2, body: { name: 'n', todo: 't', worker: 'tester' } }, at2 = (receipt) => said(bx.inBox({ item: { id: 'i', name: 'A' }, got: { in_cell: { step: 's', cell: tcell, reports: [], receipt } } }));
+    ok(at2({ stand: 'person', why: 'lost' }).includes(Z.rc_again) && !at2({ stand: 'person', why: 'receipt_not_joined' }).includes(Z.rc_again) && !at2({ stand: 'owner' }).includes(Z.rc_again) && !at2(null).some((x) => x.startsWith('測試收據')), 'reason: custom_receipt_asked_for_in_vain');
+    ok(at2({ stand: 'a_later_one' })[2] === Z.rc.replace('{what}', Z.rc_later) && new Set(['ask', 'full', 'owner', 'running', 'ready', 'moved', 'person'].map((k) => at2({ stand: k })[2])).size === 7, 'reason: custom_receipt_words');
+    ok(at2(null).includes(Z.who_tests) && said(bx.guardBox({ item: { id: 'i', name: 'A' }, got: { at_guard: { step: 's', cell: tcell } } })).includes(Z.who_tests) && !at.includes(Z.who_tests), 'reason: custom_no_way_to_who_tests');
     ok(said(bx.guardBox({ item: { id: 'i', name: 'A' }, got: { at_guard: { step: 's', cell, class_keys: ['k'] } } })).includes(L['zh-TW'].yes_note) && html.includes('id="dfCuIn"') && js.includes("'dfCuInHead', 'in_head'"), 'reason: custom_yes_looks_like_a_permission');
   }
-  // 2.4.6 誰做、要不要收據(afb95 be71bbb35 L2):改別的字後送出的還有這兩欄;格子的框、AI 提議的框都寫明
+  // 2.4.6 誰做、要什麼證據(做法 r9 §1、§2):格子的框、AI 提議的框都寫明;表單選得到測的 AI,選了才有證據那一欄,只有「不用」;看過影響之後欄位鎖著、畫的是要送的那一份
   {
-    const a = js.indexOf('  const who = (b) =>'), b = js.indexOf('  function guardBox(s) {');
+    const a = js.indexOf('  function form(prefix, b, locked) {'), b = js.indexOf('  function guardBox(s) {');
     ok(a > 0 && b > a, 'reason: custom_who_missing');
-    const nd = () => ({ kids: [], textContent: '', appendChild(k) { this.kids.push(k); return k; } }), sent = [];
-    const bx = { W: L['zh-TW'], S: { acting: false, editing: '', dry: null }, send: async (x) => { sent.push(x); return { ok: true, body: { used_by: {} } }; }, say: () => {}, draw: () => {}, drawNew: () => {}, form: nd, keyWord: () => 'W', classWord: () => 'W', actsOf: (x) => x.join(),
-      bodyOf: () => ({ name: '新', todo: 't', done_when: '', deliver: '', review: false, actions: [] }), fill: (t) => String(t), el: (t, c, x) => { const e = nd(); if (x !== undefined) e.textContent = x; return e; }, btn: (x) => { const e = nd(); e.textContent = x; return e; } };
-    vm.createContext(bx); vm.runInContext(js.slice(a, b) + '\nthis.f = { check, confirmEdit, cellBox, proposalBox };', bx);
-    const tester = { name: '舊', todo: 't', actions: [], worker: 'tester', proof: 'suite' }, plain = { name: '舊', todo: 't', actions: [], worker: 'writer', proof: 'none' };
-    const said = (n) => n.kids.map((k) => k.textContent), both = (n) => said(n).includes(L['zh-TW'].by_tester) && said(n).includes(L['zh-TW'].wants_proof), none = (n) => !said(n).includes(L['zh-TW'].by_tester) && !said(n).includes(L['zh-TW'].wants_proof);
+    const all = [], nd = (tag) => { const o = { tag, kids: [], textContent: '', value: '', L: {}, appendChild(k) { this.kids.push(k); return k; }, addEventListener(t, f) { this.L[t] = f; } };
+      o.querySelectorAll = () => { const out = [], walk = (n) => { for (const k of n.kids) { if (['input', 'textarea', 'select'].includes(k.tag)) out.push(k); walk(k); } }; walk(o); return out; }; all.push(o); return o; };
+    const sent = [], flat = (n) => [n.textContent].concat(n.kids.filter((k) => !k.hidden).flatMap(flat));
+    const bx = { W: L['zh-TW'], S: { acting: false, editing: '', dry: null }, CLASSES: ['push'], send: async (x) => { sent.push(x); return { ok: true, body: { used_by: {} } }; }, say: () => {}, draw: () => {}, drawNew: () => {}, keyWord: () => 'W', classWord: () => 'W', actsOf: (x) => x.join(),
+      $: (id) => all.filter((x) => x.id === id).pop(), document: { querySelectorAll: () => [] }, fill: (t) => String(t), el: (t, c, x) => { const e = nd(t); if (x !== undefined) e.textContent = x; return e; }, btn: (x) => { const e = nd('button'); e.textContent = x; return e; } };
+    vm.createContext(bx); vm.runInContext(js.slice(a, b) + '\nthis.f = { form, bodyOf, check, confirmEdit, cellBox, proposalBox };', bx);
+    const Z = L['zh-TW'], tester = { name: '舊', todo: 't', actions: [], worker: 'tester', proof: 'suite' }, plain = { name: '舊', todo: 't', actions: [], worker: 'writer', proof: 'none' };
+    const said = (n) => n.kids.map((k) => k.textContent), both = (n) => said(n).includes(Z.by_tester) && said(n).includes(Z.wants_proof), none = (n) => !said(n).includes(Z.by_tester) && !said(n).includes(Z.wants_proof);
     ok(both(bx.f.cellBox({ id: 'c', version: 1, body: tester })) && none(bx.f.cellBox({ id: 'c', version: 1, body: plain })), 'reason: custom_cell_hides_who_works_it');
     ok(both(bx.f.proposalBox({ id: 'p', body: tester })) && none(bx.f.proposalBox({ id: 'p', body: plain })), 'reason: custom_proposal_hides_who_works_it');
+    const first = bx.f.form('n_', null), pick = bx.$('n_worker');
+    ok(pick.kids.map((o) => o.value).join() === 'writer,tester' && pick.value === 'writer' && !flat(first).includes(Z.proof_note) && !('worker' in bx.f.bodyOf('n_')), 'reason: custom_tester_by_itself');
+    pick.value = 'tester'; pick.L.change();
+    ok(flat(first).includes(Z.proof_note) && flat(first).includes(Z.tester_note) && !flat(first).includes(Z.proof_off) && bx.f.bodyOf('n_').worker === 'tester' && !('proof' in bx.f.bodyOf('n_')), 'reason: custom_tester_not_picked');
+    bx.S.editing = 'c';
+    ok(flat(bx.f.cellBox({ id: 'c', version: 1, body: tester })).includes(Z.proof_off) && !bx.$('dfCuEd_name').disabled, 'reason: custom_proof_taken_off_unsaid');
+    bx.$('dfCuEd_name').value = '新';
     lateChecks.push((async () => {
-      await bx.f.check({ id: 'c', version: 1, body: tester }); await bx.f.confirmEdit();
-      ok(sent.length === 2 && sent[0].dry_run === true && sent[1].dry_run === false && sent.every((x) => x.body.name === '新' && x.body.worker === 'tester' && x.body.proof === 'suite'), 'reason: custom_edit_takes_the_tester_off ' + JSON.stringify(sent));
+      await bx.f.check({ id: 'c', version: 1, body: tester });
+      bx.f.cellBox({ id: 'c', version: 1, body: tester });
+      ok(bx.$('dfCuEd_name').value === '新' && bx.$('dfCuEd_name').disabled && bx.$('dfCuEd_worker').disabled, 'reason: custom_sends_what_is_not_shown ' + bx.$('dfCuEd_name').value);
+      await bx.f.confirmEdit();
+      ok(sent.length === 2 && sent[0].dry_run === true && sent[1].dry_run === false && sent.every((x) => x.body.name === '新' && x.body.worker === 'tester'), 'reason: custom_edit_takes_the_tester_off ' + JSON.stringify(sent));
     })());
   }
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfcuform\{display:grid/.test(css), 'reason: custom_css_new_colour');
@@ -9505,8 +9530,133 @@ const shortcutChecks = (async () => {
   // 用到的每一處:樹、你試過、回頭看、拆解頁、完成頁;卡片用 AIB 給的結果畫點;規章頁寫出來,不併進過了
   ok(main.includes('li.appendChild(cameOf(r.id));') && main.includes('const came = cameOf(it.id, true);') && main.includes('box.appendChild(cameOf(id, true)); cameMark(box);') && main.includes('window.dfCame.put(SIDE.bad ? null : SIDE.got.rows)') && split.includes("came.setAttribute('data-came', it.id)") && html.includes('id="dfDoneCame" data-came-box="" hidden'), 'reason: came_place_missing');
   ok(main.indexOf('const came = cameOf(it.id, true);') < main.indexOf("const ok = btn(W.a_ok, () => accOk(it), 'g');"), 'reason: came_after_the_button');
-  ok(card.includes("came ? H.came.dot(came) : n ? 'done' : 'idle'") && card.includes("for (const t of H.came.words(came)) li.appendChild(el('p', 'dfcamew', t));"), 'reason: came_card_green_for_having_been_in');
+  // 還沒讀到樹:寫「還在讀」,不像「都有收據」;沒結果的格:你試過寫出來,整個專案只算做完的任務,樹那一行不寫(做到一半本來就有)
+  c.L['dfw:open'](); ok(!box.hidden && !all.hidden && box.textContent === W.reading && chip.hidden, 'reason: came_reading_looks_passed ' + box.textContent);
+  came.put([rows[0], { id: 't1', parent: 'm', name: 'Kiwi', own: [own('receipt', 'Mac')], own_none: ['Nuts'] }]);
+  ok(!box.hidden && box.kids.length === 2 && box.textContent.includes('Kiwi · Nuts') && box.textContent.includes(W.none_yet) && box.kids[1].kids[0].className === 'dfdot idle' && all.hidden && chip.hidden, 'reason: came_no_result_unsaid ' + box.textContent);
+  came.put([{ id: 't1', parent: null, name: 'Kiwi', state: 'done', own_none: ['Nuts'] }]); ok(!all.hidden && all.textContent.includes('Kiwi · Nuts'), 'reason: came_done_with_no_result_unsaid');
+  ok(card.includes("came ? H.came.dot(came) : n && !none") && card.includes("for (const t of H.came.words(came)) li.appendChild(el('p', 'dfcamew', t));"), 'reason: came_card_green_for_having_been_in');
+  ok(css.includes('.dfcdst li>.dfcamew{grid-column:2/-1'), 'reason: came_card_words_in_the_dots_column');
   ok(rules.includes("['skipped', 'said', 'not_run', 'not_passed', 'old'].filter((k) => num(c[k]))"), 'reason: came_rule_page_counts');
+}
+// 15k-2d. FLOW 4.1 草稿(dev-flow-talk.js drawDrafts;aeb5c ede5d241e r2 M1、M2):哪一件還沒定寫在那一列、排最上面;窄畫面標題自己一行、表格一列一塊
+{
+  const js = read('apps/web/dist/dev-flow-talk.js'), css = read('apps/web/dist/dev-flow.css');
+  const a = js.indexOf('  function drawDrafts() {'), b = js.indexOf('  function draw(seats) {', a);
+  ok(a > 0 && b > a, 'reason: draft_block_missing');
+  const el = (tag, cls, text) => ({ tag, cls: cls || '', text: text === undefined ? '' : String(text), children: [], attrs: {}, appendChild(k) { this.children.push(k); return k; }, setAttribute(k, v) { this.attrs[k] = v; } });
+  const W = new Proxy({}, { get: (t, k) => (typeof k === 'string' ? 'w_' + k : undefined) }), box = el('div');
+  const row = (item, state) => ({ item, text: 'T ' + item, said_by: 'you', quote: 'Q', at: 'A', state });
+  const c = { W, el, $: () => box, fill: (x) => x, words: (x) => String(x), fmtAt: (x) => x, btn: (x) => el('button', '', x), confirm() {}, stateWord: (x) => 'is ' + x,
+    T: { got: { drafts: [{ version: 1, open_left: 1, rows: [row('Kiwi', 'decided'), row('Plum', 'not_this_version'), row('Nut', 'open'), row('Fig', 'decided')] }] } } };
+  vm.createContext(c); vm.runInContext(js.slice(a, b) + '\nthis.drawDrafts = drawDrafts;', c); c.drawDrafts();
+  const trs = box.children[0].children[1].children.slice(1), say = (tr) => tr.children[0].text + tr.children[0].children.map((x) => ' ' + x.text).join('');
+  ok(trs.map(say).join() === 'Nut is open,Kiwi,Plum is not_this_version,Fig' && trs.map((x) => x.cls).join() === 'open,,,', 'reason: draft_which_is_open_unsaid ' + trs.map(say).join());
+  ok(trs.every((tr) => tr.children.map((x) => x.attrs['data-th']).join() === 'w_th_item,w_th_text,w_th_words,w_th_who,w_th_at'), 'reason: draft_narrow_with_no_heads');
+  ok(css.includes('.dftb tr.open td{') && css.includes('.dfdrh .dfnm{flex:1 0 100%}') && css.includes('.dftb td::before{content:attr(data-th)'), 'reason: draft_css');
+}
+// 15k-2c. FLOW 2.4.6 誰來測、這次不跑(dev-flow-testers.js,做法 r9 §1、§5;R2、R15、R16、R22、R23、R24、R25):誰能測、哪顆鈕按得下去是 AIB 給的;
+//        一次指定好幾個 = 看到的那幾個一個一個送,有的不成照實說;不跑一定要寫為什麼;連不上再按送同一把鑰匙;別人的字只走 textContent;不輪詢
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-testers.js'), main = read('apps/web/dist/dev-flow.js'), shell = read('apps/web/dist/dev-flow-shell.js'), card = read('apps/web/dist/dev-flow-card.js');
+  new vm.Script(js, { filename: 'dev-flow-testers.js' }); n++;
+  ok(html.includes('<script src="dev-flow-testers.js" defer></script>') && html.includes('id="dfTest" hidden'), 'reason: testers_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|setInterval|setTimeout|EventSource|Date\.now|events\/stream/.test(js), 'reason: testers_polls_or_writes_markup');
+  const bx = {}; vm.createContext(bx); vm.runInContext((js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + (js.match(/  const EVENTS = [^\n]*\n/) || [''])[0] + 'this.W_ALL = W_ALL; this.EVENTS = EVENTS;', bx);
+  const L = bx.W_ALL || {}, W = L['zh-TW'] || {}, langs = ['zh-TW', 'en', 'ja', 'ko'], keys = Object.keys(W).sort().join(), holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
+  ok(keys.length > 0 && langs.every((l) => L[l] && Object.keys(L[l]).sort().join() === keys && Object.keys(W).every((k) => holes(L[l][k]) === holes(W[k]))), 'reason: testers_words_not_in_four_languages');
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.testers.'));
+  ok(terms.length === Object.keys(W).length && terms.every((t) => langs.every((l) => L[l][t.key.slice(19)] === t[l])), 'reason: testers_glossary_differs');
+  ok(!langs.some((l) => Object.values(L[l]).some((v) => /dev[_-]flow|FlowDb|\bseat\b|席/.test(v))), 'reason: testers_shows_internal_name');
+  const rec = read('crates/aib-core/src/flowrec.rs');
+  ok(bx.EVENTS.length > 3 && bx.EVENTS.every((t) => rec.includes('"' + t + '"')), 'reason: testers_event_names_differ');
+  // AIB 說的每一種等、每一顆鈕都有字(dev_flow_testers.rs)
+  const rs = read('crates/aibd/src/dev_flow_testers.rs'), fors = Array.from(rs.matchAll(/=> "(failed|too_many|nobody|gone|busy|turn)",/g)).map((m) => m[1]), cans = Array.from(rs.matchAll(/Some\("(run|go_on|leave)"\)/g)).map((m) => m[1]);
+  ok(fors.length === 6 && cans.length === 3 && cans.every((k) => k in W), 'reason: testers_word_without_a_sender');
+  ok(shell.includes("assign_tester: { here: 'test' }") && shell.includes("if (g.here === 'test') { S.aim = null; window.dfTesters.open(w.item); return; }") && card.includes("list.some((c) => c.kind === 'custom')") && main.includes("r.role === 'tester' ? await window.dfTesters.nameAll(item, r.seat)"), 'reason: testers_no_way_in');
+  const mk = () => {
+    const nd = (tag) => { const o = { tag, hidden: false, disabled: false, value: '', attrs: {}, childNodes: [], L: {}, _t: '' };
+      Object.defineProperty(o, 'textContent', { get() { return this._t + this.childNodes.map((k) => k.textContent).join('|'); }, set(v) { this._t = String(v); this.childNodes = []; } });
+      Object.defineProperty(o, 'id', { get() { return this._id || ''; }, set(v) { this._id = v; } });
+      o.appendChild = function (k) { this.childNodes.push(k); return k; }; o.setAttribute = function (k, v) { this.attrs[k] = v; }; o.getAttribute = function (k) { return this.attrs[k]; };
+      o.addEventListener = function (t, f) { this.L[t] = f; }; o.contains = function (x) { return x === this || this.childNodes.some((k) => k.contains(x)); };
+      o.all = function () { return [this].concat(this.childNodes.flatMap((k) => k.all())); };
+      o.querySelectorAll = function (q) { return this.all().slice(1).filter((x) => q.split(',').includes(x.tag)); }; o.querySelector = function (q) { return this.querySelectorAll(q)[0] || null; };
+      o.scrollIntoView = () => {}; o.focus = function () { c.document.activeElement = this; }; o.setSelectionRange = () => {}; return o; };
+    const c = { E: {}, told: [], calls: [], replies: {}, got: null, window: { dfName: (id) => (id === 'm' ? 'Fig' : ''), dfHelp: { brand: (s) => s.brand || '' } }, navigator: { language: 'zh-TW' }, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => 't' }, keys: 0 };
+    c.box = nd('div'); c.box.id = 'dfTest'; c.box.hidden = true;
+    c.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = (o || {}).detail; } };
+    c.document = { hidden: false, activeElement: null, createElement: nd, getElementById: (id) => c.box.all().find((x) => x.id === id) || null, addEventListener: (t, f) => { c.E[t] = f; }, dispatchEvent: (e) => { c.told.push(e.type); } };
+    c.crypto = { randomUUID: () => 'k' + ++c.keys };
+    c.fetch = async (p, o) => {
+      const b = o.body ? JSON.parse(o.body) : null;
+      if (!b) return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(p.startsWith('/api/v1/seats') ? { seats: [{ seat_id: 's1', name: '<b>Bo</b>' }, { seat_id: 's2', name: '' }] } : typeof c.got === 'function' ? c.got(p) : c.got)) };
+      c.calls.push(b);
+      const r = (c.replies[b.item] || []).shift();
+      if (r === 'offline') throw new Error('offline');
+      return r ? { ok: false, status: 409, json: async () => ({ code: r }) } : { ok: true, status: 200, json: async () => ({}) };
+    };
+    vm.createContext(c); vm.runInContext(js, c);
+    c.tick = async () => { for (let i = 0; i < 30; i++) await new Promise((res) => setImmediate(res)); };
+    c.key = (k) => c.box.all().find((x) => x.attrs['data-k'] === k);
+    c.press = async (k) => { const b = c.key(k); ok(b && !b.disabled, 'reason: testers_no_button ' + k + ' in ' + c.box.textContent); b.L.click(); await c.tick(); };
+    c.choose = async (v) => { const s = c.document.getElementById('dfTePick'); s.value = v; s.L.change(); await c.tick(); };
+    return c;
+  };
+  const cell = (o) => Object.assign({ cell: 'win', name: 'Windows', can: 'leave', left_out: null, last_why: null }, o), task = (id, o) => Object.assign({ id, name: 'T' + id, step: 's' + id, tester: null, cells: [cell()], waits: null, behind: 0 }, o);
+  const seats = [{ seat: 's1', brand: 'codex', before: 2, has: { elsewhere: true }, not: [] }, { seat: 's2', brand: 'claude', before: 0, has: null, not: ['1'] }];
+  lateChecks.push((async () => {
+    const c = mk(); c.got = { tasks: [task('1'), task('2')], seats };
+    c.window.dfTesters.open('m'); await c.tick();
+    ok(!c.box.hidden && c.told.includes('dfw:at') && c.told.includes('dfw:uncard') && c.box.textContent.includes('Fig') && c.document.activeElement.id === 'dfTePick', 'reason: testers_not_opened ' + c.box.textContent);
+    const sel = c.document.getElementById('dfTePick');
+    ok(sel.childNodes[1].textContent === '<b>Bo</b> · codex · ' + W.before.replace('{n}', 2) && sel.childNodes[2].disabled && sel.childNodes[2].textContent.includes(W.someone) && sel.childNodes[2].textContent.includes(W.not_it), 'reason: testers_choice_words ' + sel.textContent);
+    ok(c.key('assign').disabled && c.box.textContent.includes(W.warn_tools) && c.box.textContent.includes(W.warn_writer), 'reason: testers_named_unwarned');
+    await c.choose('s1');
+    ok(c.box.textContent.includes(W.has_else), 'reason: testers_other_work_not_said');
+    // 一個成、一個不成:兩件都送,鑰匙不同,說得出哪幾個
+    c.replies = { 2: ['tester_has_role'] };
+    await c.press('assign');
+    ok(c.calls.length === 2 && c.calls.every((b, i) => b.type === 'dev_flow_item_assign' && b.role === 'tester' && b.seat === 's1' && b.item === String(i + 1)) && c.calls[0].idem_key !== c.calls[1].idem_key, 'reason: testers_not_each_task ' + JSON.stringify(c.calls));
+    ok(c.box.textContent.includes(W.part.replace('{n}', 1).replace('{m}', 1).replace('{why}', W.e_role)) && c.told.includes('dfw:did'), 'reason: testers_part_said_as_all');
+    // 不跑:沒寫為什麼不送;寫了帶那一步;連不上再按,同一把鑰匙
+    c.calls = []; await c.press('1:win'); await c.press('sure');
+    ok(!c.calls.length && c.box.textContent.includes(W.why_need), 'reason: testers_left_out_without_why');
+    const t = c.document.getElementById('dfTeWhy'); t.value = ' no Windows '; t.L.input();
+    c.replies = { 1: ['offline'] }; await c.press('sure');
+    ok(c.box.textContent.includes(W.e_net) && c.document.getElementById('dfTeWhy').value === ' no Windows ', 'reason: testers_typed_words_lost');
+    await c.press('sure');
+    ok(c.calls.length === 2 && c.calls[0].idem_key === c.calls[1].idem_key && c.calls[1].type === 'dev_flow_cell_not_run' && c.calls[1].step === 's1' && c.calls[1].why === 'no Windows' && c.calls[1].undo === false, 'reason: testers_left_out_twice ' + JSON.stringify(c.calls));
+    // 寫到一半任務走了:不送舊的
+    c.calls = []; await c.press('1:win'); const t2 = c.document.getElementById('dfTeWhy'); t2.value = 'x'; t2.L.input();
+    c.got = { tasks: [task('1', { cells: [cell({ can: null })] }), task('2')], seats }; c.E['dfw:event']({ detail: 'data: {"type":"dev_flow.step.moved"}' }); await c.tick();
+    if (c.key('sure')) await c.press('sure');
+    ok(!c.calls.length, 'reason: testers_sent_for_a_step_gone');
+    // 全部不跑:一個任務兩格,第二格照新讀到的那一步送;沒過的那一格不跟著按
+    let at = 0;
+    c.got = (p) => { const two = p.includes('/items/1/') && at++ < 1; return { tasks: p.includes('/items/1/') ? [task('1', { step: 'next', cells: [cell({ can: 'run' }), cell({ cell: 'mac' })] })] : [task('1', { cells: [cell(), cell({ cell: 'mac' })] }), task('2', { cells: [cell({ can: 'go_on' })] }), task('3')], seats, two }; };
+    c.window.dfTesters.open('m'); await c.tick(); c.calls = [];
+    await c.press('all'); const t3 = c.document.getElementById('dfTeWhy'); t3.value = 'y'; t3.L.input(); await c.press('sure');
+    ok(c.calls.map((b) => [b.item, b.cell, b.step].join(':')).join() === '1:win:s1,1:mac:next,3:win:s3', 'reason: testers_all_left_out_wrong ' + JSON.stringify(c.calls));
+    // 在等什麼、上次的原因先填好、改成要跑、過了測試那一段、後面還有幾個
+    c.got = { tasks: [task('1', { tester: { seat: 's1', gone: false }, behind: 3, cells: [cell({ can: 'go_on', last_why: 'again' }), cell({ cell: 'b', can: 'run', left_out: '<i>w</i>' }), cell({ cell: 'c', can: null, left_out: 'z' })], waits: { cell: 'win', for: 'busy', before: { item: 'q', name: 'Kiwi', asks: true } } })], seats };
+    c.window.dfTesters.open('1'); await c.tick();
+    const said = c.box.textContent;
+    ok(said.includes(W.q_asks.replace('{name}', 'Kiwi')) && said.includes(W.behind.replace('{n}', 3)) && said.includes(W.left.replace('{why}', '<i>w</i>')) && said.includes(W.late) && said.includes(W.is.replace('{name}', '<b>Bo</b>')), 'reason: testers_wait_words ' + said);
+    ok(c.key('1:win').textContent === W.go_on && c.key('1:b').textContent === W.run && !c.key('1:c'), 'reason: testers_button_of_its_own');
+    c.calls = []; await c.press('1:b');
+    ok(c.calls.length === 1 && c.calls[0].undo === true && c.calls[0].cell === 'b', 'reason: testers_run_after_all');
+    await c.press('1:win'); ok(c.document.getElementById('dfTeWhy').value === 'again', 'reason: testers_last_why_not_filled');
+    for (const k of fors) { c.got = { tasks: [task('1', { waits: { cell: 'win', for: k, before: { elsewhere: true, asks: false } } })], seats }; c.window.dfTesters.open('1'); await c.tick(); ok(c.box.all().some((x) => x.className === 'dfat gold' && x.textContent), 'reason: testers_wait_unsaid ' + k); }
+    // 讀不到說讀不到;關掉專案就收
+    c.got = {}; c.E['dfw:event']({ detail: 'data: {"type":"dev_flow.step.moved"}' }); await c.tick();
+    ok(c.box.textContent.includes(W.e_read), 'reason: testers_not_read_looks_empty');
+    c.E['dfw:close'](); ok(c.box.hidden && !c.box.textContent, 'reason: testers_of_another_project_kept');
+    // 組隊開好的那一位:這一項底下每個要測的都記;一個都沒有要說
+    c.calls = []; c.got = { tasks: [task('1'), task('2')], seats };
+    ok((await c.window.dfTesters.nameAll('m', 's1')).ok && c.calls.length === 2, 'reason: testers_team_names_one');
+    c.got = { tasks: [], seats: [] }; ok((await c.window.dfTesters.nameAll('m', 's1')).code === 'nothing_to_test', 'reason: testers_team_named_nothing');
+  })());
 }
 // 15k-3. FLOW 3.3.2 項目的卡片(dev-flow-card.js,做法 r3 §3;R2、R15、R16、R19、R22、R23):別人的字只走 textContent;不輪詢、不計時;藏起來不讀;
 //        讀的時候來的事件讀完再讀一次;換了項目,先前那一項晚回來的答案不畫;一樣不重畫;沒有資料的段不畫、不留「—」「?」;
@@ -9599,6 +9749,13 @@ const shortcutChecks = (async () => {
     ok(heads() === [W.ask, W.stations, W.basics, W.notes, W.line].join() && !t.includes(W.b_est) && !t.includes(W.skip_why.split('{')[0]), 'reason: card_empty_part_drawn ' + heads());
     ok(all(body, (x) => x.textContent === W.note_waits).length === 1 && t.includes(W.note_woken.replace('{n}', '3')) && t.includes('at T7 Claude 回應:bigger') && t.includes(W.note_sent.replace('{at}', 'at T8').replace('{who}', W.an_ai)), 'reason: card_notes ' + t);
     ok(t.includes(W.w_review_fail) && t.includes('<i>no</i>') && t.includes(W.lines_bad.replace('{list}', '1')) && t.includes(W.on_below) && !btns('同意 0').length, 'reason: card_timeline ' + t);
+    // 2.4.6 自己的格子:進去過但沒有結果、沒跑、那一支沒載到,都不是綠的點;它前面的問你也不是(afb95 0faff441e M1)
+    const K = (came) => [{ cell: 'code', kind: 'code', times: 1 }, { cell: 'ask', kind: 'ask', times: 1 }, Object.assign({ cell: 'x', kind: 'custom', name: 'Try', times: 1 }, came ? { came } : {}), { cell: 'hand_in', kind: 'hand_in', now: true, times: 1 }];
+    const dots = async (came, help) => { const k = mk('zh-TW'); k.help.came = help; Object.assign(k.GET, { [U + 'dfi_1/card']: Object.assign({}, card, { stations: K(came) }), [U + 'dfi_1/timeline']: timeline });
+      k.open('dfi_1'); await tick(); await tick(); const at = k.document.getElementById('dfCdBody'); return all(at, (x) => /^dfdot /.test(x.className)).slice(1, 4).map((x) => x.className.slice(6)).join() + (texts(at).includes(W.none_yet) ? ' none' : ''); };
+    const H2 = { dot: (o) => ({ receipt: 'done', not_run: 'notrun' }[o.result]), words: (o) => [o.result] };
+    const drawn = [await dots(null, H2), await dots({ result: 'receipt' }, H2), await dots({ result: 'not_run' }, H2), await dots({ result: 'receipt' }, undefined)];
+    ok(drawn.join(' / ') === 'done,idle,idle none / done,done,done / done,idle,notrun / done,done,idle none', 'reason: card_green_with_no_result ' + drawn.join(' / '));
     // 一樣的答案:不重畫;格子的名字晚到:不重讀,補上
     const first = body.kids[0]; c.fire('visibilitychange'); await tick(); await tick();
     ok(c.gets.length === 4 && body.kids[0] === first, 'reason: card_redrawn_without_a_change');
@@ -9786,7 +9943,7 @@ const shortcutChecks = (async () => {
   };
   // 每一塊在哪一站(做法 r1 的表、r2 M1)
   const doc = parse(html), panOf = (id) => { for (let x = doc.byId[id]; x; x = x.parentNode) if (x.className === 'dfpan') return x.dataset.at; return ''; };
-  const PLACE = { talk: ['dfTalk'], draft: ['dfDraft'], split: ['dfSplit', 'dfTreeRows', 'dfAddForm'], team: ['dfSum', 'dfPlace', 'dfTeam'], dev: ['dfShWaits', 'dfHere', 'dfWaitList', 'dfCuGuards', 'dfCuIn', 'dfProg', 'dfUsageLine', 'dfSmallName', 'dfRes', 'dfCn', 'dfSeats'], done: ['dfRbPick', 'dfAc'], rules: ['dfRb', 'dfCu'] };
+  const PLACE = { talk: ['dfTalk'], draft: ['dfDraft'], split: ['dfSplit', 'dfTreeRows', 'dfAddForm'], team: ['dfSum', 'dfPlace', 'dfTeam'], dev: ['dfShWaits', 'dfHere', 'dfTest', 'dfWaitList', 'dfCuGuards', 'dfCuIn', 'dfProg', 'dfUsageLine', 'dfSmallName', 'dfRes', 'dfCn', 'dfSeats'], done: ['dfRbPick', 'dfAc'], rules: ['dfRb', 'dfCu'] };
   const wrong = Object.entries(PLACE).flatMap(([at, l]) => l.filter((id) => panOf(id) !== at));
   ok(!wrong.length && doc.root.querySelectorAll('.dfpan').map((p) => p.dataset.at).join() === Object.keys(PLACE).join() && ['dfAsk', 'dfTreeMsg', 'dfFourMsg', 'dfCuMsg'].every((id) => panOf(id) === ''), 'reason: shell_block_at_another_station ' + wrong.join());
   ok(['dev', 'done', 'rules'].every((at) => { const s = doc.byId['dfP_' + at].children.filter((x) => x.tagName === 'SECTION'); return s.length > 1 && s.every((x) => x.children.every((c) => c.className === 'dffd')); }) && ['talk', 'draft', 'split', 'team'].every((at) => !doc.byId['dfP_' + at].querySelector('.dffd')), 'reason: shell_fold_where_none_belongs');
@@ -9800,7 +9957,8 @@ const shortcutChecks = (async () => {
     'dev-flow-summary.js': { dfSum: 'summary_start summary_seat summary_go item_undefer item_move', dfTeam: 'team_edit team_restore item_assign' },
     'dev-flow-folder.js': { dfPlace: 'project_folder' },
     'dev-flow-four.js': { dfWaitList: 'waiting_answer', dfSmallGo: 'small_add', dfUsageSet: 'usage_limit_set', dfRbPick: 'rollback rollback_undo snapshot_restore' },
-    'dev-flow-custom.js': { dfCuGuards: 'custom_guard_ok', dfCuProps: 'custom_proposal_decline', dfCuNew: 'custom_cell_create custom_cell_edit' },
+    'dev-flow-custom.js': { dfCuGuards: 'custom_guard_ok', dfCuProps: 'custom_proposal_decline', dfCuNew: 'custom_cell_create custom_cell_edit', dfCuIn: 'receipt_again' },
+    'dev-flow-testers.js': { dfTest: 'item_assign cell_not_run' },
     'dev-flow-council.js': { dfCn: 'council_start council_review council_send_external council_combo_add' },
     'dev-flow-afterclean.js': { dfAc: 'afterclean_list afterclean_restore cleanup_confirm' },
     'dev-flow-card.js': { dfCdNote: 'note_add' },

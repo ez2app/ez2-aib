@@ -460,13 +460,14 @@ fn the_tree_and_the_card_say_what_came_of_a_cell() {
     let h = here();
     let t = tested(&h, &[A], &[], false);
     let item = &t[0];
-    let own = || {
+    let row = || {
         let db = Ok(h.db.clone());
         let v = crate::dev_flow_board::tree_answer(true, db, &h.store, &h.project());
         let rows = ok(v)["rows"].as_array().cloned().expect("reason: no_rows");
         let row = rows.into_iter().find(|r| r["id"] == json!(item));
-        row.expect("reason: no_row")["own"].clone()
+        row.expect("reason: no_row")
     };
+    let own = || row()["own"].clone();
     let station = || {
         let db = Ok(h.db.clone());
         let v = crate::dev_flow_card::card_answer(true, db, &h.store, item, &|_| None);
@@ -478,7 +479,9 @@ fn the_tree_and_the_card_say_what_came_of_a_cell() {
     h.plan_passed(A, item, "1");
     h.hand_in(A, item, "d1");
     assert_eq!((own(), station()), (Value::Null, Value::Null));
+    assert_eq!(row()["own_none"], json!(["try it"]), "reason: none_unsaid");
     left_out(&h, item, BACK, "n1");
+    assert_eq!(row()["own_none"], Value::Null, "reason: said_twice");
     for at in [own()[0].clone(), station()] {
         assert_eq!(at["result"], "not_run", "reason: not_said");
         assert_eq!([&at["name"], &at["why"]], [&json!("try it"), &json!(WHY)]);

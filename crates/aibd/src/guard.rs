@@ -132,6 +132,10 @@ pub const DEV_FLOW_CUSTOM_CELLS: &str = "/api/v1/dev-flow/custom-cells";
 pub const DEV_FLOW_CUSTOM_CELL: &str = "/api/v1/dev-flow/custom-cells/{id}";
 /// FLOW 2.4: the 問你 a task waits at and its seats' refused tools (`dev_flow_custom::item`).
 pub const DEV_FLOW_ITEM_CUSTOM: &str = "/api/v1/dev-flow/items/{id}/custom";
+/// FLOW 2.4.6: who tests a task, or each task of a small item, which of its testers' cells the
+/// person may leave out, and the seats that could be named (`dev_flow_testers::testers`; the
+/// page's).
+pub const DEV_FLOW_ITEM_TESTERS: &str = "/api/v1/dev-flow/items/{id}/testers";
 pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
@@ -264,6 +268,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_CUSTOM_CELLS,
     DEV_FLOW_CUSTOM_CELL,
     DEV_FLOW_ITEM_CUSTOM,
+    DEV_FLOW_ITEM_TESTERS,
     NODES_PLAN,
     NODE,
     HOSTS,

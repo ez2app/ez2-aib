@@ -179,7 +179,11 @@ fn the_writer_asks_and_the_tester_names_it() {
     assert_eq!(now["do"], DO_RECEIPT, "reason: not_asked {now}");
     let words = text_or_empty(&now["words"]);
     assert!(words.contains(&head_of(&h, item)), "reason: {words}");
-    // the answer to its own done said so, so no letter says it again
+    // the answer to its own done says so, so no letter says it again
+    let mut said = json!({});
+    h.steps
+        .after_act(TICKET_FILE, Some(A), StatusCode::OK, &mut said);
+    assert_eq!(said["now"]["do"], DO_RECEIPT, "reason: not_in_the_answer");
     assert_eq!(letters(&h), 0, "reason: told_twice");
     assert_eq!(act_of(&h, C), "", "reason: tested_with_none");
     let claim = h.seat(A, &file(&t[1], "claim", "mine", "c2"));

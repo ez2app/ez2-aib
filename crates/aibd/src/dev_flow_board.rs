@@ -303,6 +303,10 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
         // 2.4.6 §6: what came of its own cells; the page shows every one that is no pass
         if r.task && r.at.is_some() {
             let own = came.of(&r.item.id).map_err(read_failed)?;
+            let none = came.untold(&r.item.id, &own);
+            if !none.is_empty() {
+                v["own_none"] = json!(none);
+            }
             if !own.is_empty() {
                 v["own"] = json!(own);
             }

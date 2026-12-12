@@ -129,6 +129,81 @@ impl At<'_> {
     }
 }
 
+/// A task as the person's word on a tester's cell of it is judged by: the word itself and the
+/// page's buttons ([`crate::dev_flow_testers`]) by the one [`Look::goes`].
+pub(crate) struct Look {
+    pub(crate) book: String,
+    cells: Vec<Cell>,
+    spot: Spot,
+    pub(crate) wait: Option<TesterWait>,
+    standing: Standing,
+    /// Its done is in, held where it was filed or not.
+    handed: bool,
+    held: bool,
+    /// The cells left out of the done in, or of the next one while none is.
+    pub(crate) words: Vec<NotRunRow>,
+    pub(crate) results: Vec<CellResult>,
+}
+
+impl Look {
+    pub(crate) fn of(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<Look> {
+        let (book, _) = book_in(snap, item);
+        let cells = rb::latest_cells(snap, &book).map(|(_, cells)| cells);
+        let spot = spot_of(db, snap, item)?;
+        let wait = db.tester_wait(item)?;
+        let to_test = to_be_tested(db, snap, item)?;
+        let handed = spot.handed || to_test;
+        // the done's own step is held where it was filed: a wait would let it go with no room
+        // (aeb5c on cf39af327 M2)
+        let held = to_test && wait.as_ref().is_none_or(|w| w.why != WAIT_AGAIN);
+        Ok(Look {
+            words: db.not_runs(item, &book, !handed)?,
+            results: db.cell_results(item, &book)?,
+            standing: db.standing(item)?,
+            cells: cells.unwrap_or_default(),
+            book,
+            spot,
+            wait,
+            handed,
+            held,
+        })
+    }
+
+    pub(crate) fn left_out(&self, cell: &str) -> bool {
+        self.words.iter().any(|w| w.cell == cell)
+    }
+
+    /// The wait the task goes on by once the cell `cell` is not run, or is after all (`undo`);
+    /// none: the word moves nothing. Refused when the word is not taken.
+    pub(crate) fn goes(&self, cell: &str, undo: bool) -> Result<Option<&'static str>, Refused> {
+        if self.left_out(cell) != undo {
+            return Err(if undo {
+                no("nothing_left_out", "this cell is run as it is")
+            } else {
+                no("left_out_already", "this cell is not run this time already")
+            });
+        }
+        let at = At {
+            spot: &self.spot,
+            cells: &self.cells,
+            key: cell,
+            wait: self.wait.as_ref(),
+            standing: &self.standing,
+        };
+        Ok(match (self.handed && !self.held, undo) {
+            (false, _) => None,
+            (true, true) => at.back()?,
+            (true, false) => {
+                let mut results = self.results.iter();
+                if results.any(|r| r.cell == cell && r.came.passed()) {
+                    return Err(no("cell_passed", "this cell passed on this done already"));
+                }
+                at.leaves()
+            }
+        })
+    }
+}
+
 /// `dev_flow_cell_not_run` (the page's only): see the module text.
 pub(crate) fn answer(
     db: &FlowDb,
@@ -174,43 +249,10 @@ pub(crate) fn answer(
             "only a cell the tester works can be left out; it is not one, or is changed since",
         ));
     };
-    let cells = rb::latest_cells(&snap, &book).map(|(_, cells)| cells);
-    let cells = cells.unwrap_or_default();
-    let spot = spot_of(db, &snap, &b.item).map_err(read_failed)?;
-    let wait = db.tester_wait(&b.item).map_err(read_failed)?;
-    let to_test = to_be_tested(db, &snap, &b.item).map_err(read_failed)?;
-    let handed = spot.handed || to_test;
-    // the done's own step is held where it was filed: a wait would let it go with no room
-    // (aeb5c on cf39af327 M2)
-    let held = to_test && wait.as_ref().is_none_or(|w| w.why != WAIT_AGAIN);
+    let look = Look::of(db, &snap, &b.item).map_err(read_failed)?;
     let done = db.latest_done(&b.item).map_err(read_failed)?.map(|d| d.id);
-    let words = db.not_runs(&b.item, &book, !handed).map_err(read_failed)?;
-    if words.iter().any(|w| w.cell == b.cell) != b.undo {
-        return Err(if b.undo {
-            no("nothing_left_out", "this cell is run as it is")
-        } else {
-            no("left_out_already", "this cell is not run this time already")
-        });
-    }
-    let at = At {
-        spot: &spot,
-        cells: &cells,
-        key: &b.cell,
-        wait: wait.as_ref(),
-        standing: &db.standing(&b.item).map_err(read_failed)?,
-    };
-    let goes = match (handed && !held, b.undo) {
-        (false, _) => None,
-        (true, true) => at.back()?,
-        (true, false) => {
-            let results = db.cell_results(&b.item, &book).map_err(read_failed)?;
-            let mut results = results.iter();
-            if results.any(|r| r.cell == b.cell && r.came.passed()) {
-                return Err(no("cell_passed", "this cell passed on this done already"));
-            }
-            at.leaves()
-        }
-    };
+    let goes = look.goes(&b.cell, b.undo)?;
+    let handed = look.handed;
     let id = new_id(ROW_PREFIX);
     let of = match (&done, &leaves.step) {
         (Some(done), Some(step)) if handed => NotRunOf::Done {
@@ -227,7 +269,7 @@ pub(crate) fn answer(
         item: b.item.clone(),
         step,
         done: done.clone(),
-        from: spot.key.clone().unwrap_or_default(),
+        from: look.spot.key.clone().unwrap_or_default(),
         to: b.cell.clone(),
         seat: leaves.seat.clone(),
         why: why.to_owned(),
@@ -316,7 +358,7 @@ struct OwnCells {
     again: bool,
 }
 
-/// [`came_of`] for the page, of many tasks: each rulebook's own cells are read once.
+/// [`came_of`] for the page, of many tasks: the names of each rulebook's own cells are read once.
 pub(crate) struct Came<'a> {
     db: &'a FlowDb,
     snap: &'a Snapshot,
@@ -366,5 +408,15 @@ impl<'a> Came<'a> {
             }
         }
         Ok(all)
+    }
+
+    /// The names of the own cells of `item` that are none of `came`, what [`Came::of`] gave: no
+    /// result of them yet, a cell put into the rulebook since among them (afb95 on 0faff441e L1).
+    pub(crate) fn untold(&self, item: &str, came: &[Value]) -> Vec<Value> {
+        let (book, _) = book_in(self.snap, item);
+        let own = self.books.get(&book).map(|o| o.names.as_slice());
+        let left = own.unwrap_or_default().iter();
+        let left = left.filter(|(key, _)| came.iter().all(|v| v["cell"] != *key));
+        left.map(|(_, name)| name.clone()).collect()
     }
 }

@@ -200,7 +200,7 @@
     const list = T.got.drafts.slice().sort((a, b) => b.version - a.version);
     list.forEach((d, i) => {
       const one = el('div', 'dfdr');
-      const top = el('div', 'dfithead');
+      const top = el('div', 'dfithead dfdrh');
       top.appendChild(el('span', 'dfnm', fill(W.version, { v: d.version })));
       top.appendChild(el('span', 'dflv', d.sha256 ? String(d.sha256).slice(0, 8) : ''));
       if (d.open_left) top.appendChild(el('span', 'dfst bad', fill(W.open_left, { n: d.open_left })));
@@ -210,13 +210,16 @@
       const tb = el('table', 'dftb'), hr = el('tr');
       for (const k of ['th_item', 'th_text', 'th_words', 'th_who', 'th_at']) hr.appendChild(el('th', '', W[k]));
       tb.appendChild(hr);
-      for (const row of Array.isArray(d.rows) ? d.rows : []) {
-        const tr = el('tr');
-        tr.appendChild(el('td', '', words(row.item)));
+      const rows = Array.isArray(d.rows) ? d.rows : [], open = (r) => r.state === 'open';
+      for (const row of rows.filter(open).concat(rows.filter((r) => !open(r)))) { // 還沒定的排最上面、寫出來:按了確認就鎖住(aeb5c ede5d241e r2 M1)
+        const tr = el('tr', open(row) ? 'open' : ''), first = el('td', '', words(row.item));
+        if (row.state && row.state !== 'decided') first.appendChild(el('span', open(row) ? 'dfst bad' : 'dfst', stateWord(row.state)));
+        tr.appendChild(first);
         tr.appendChild(el('td', '', words(row.text)));
         tr.appendChild(el('td', '', row.said_by === 'you' ? words(row.quote) : ''));
         tr.appendChild(el('td', '', row.said_by === 'you' ? W.who_you : row.said_by === 'ai_agreed' ? W.ai_agreed : W.who_ai));
         tr.appendChild(el('td', '', fmtAt(row.at)));
+        ['th_item', 'th_text', 'th_words', 'th_who', 'th_at'].forEach((k, n) => tr.children[n].setAttribute('data-th', W[k])); // 窄畫面一列一塊,欄名寫在每一格前面
         tb.appendChild(tr);
       }
       one.appendChild(tb);

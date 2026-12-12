@@ -206,7 +206,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 37] = [
+pub const READS: [&str; 38] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -244,6 +244,7 @@ pub const READS: [&str; 37] = [
     crate::guard::DEV_FLOW_CUSTOM_CELLS,
     crate::guard::DEV_FLOW_CUSTOM_CELL,
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
+    crate::guard::DEV_FLOW_ITEM_TESTERS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
 pub const ACTS: [&str; 68] = [
@@ -12088,6 +12089,9 @@ mod tests {
             .filter(|e| e.event_type == aib_core::flowrec::event::CELL_REPORTED)
             .collect();
         assert_eq!(told.len(), 6, "reason: reports_told");
+        let here = json!(h.project());
+        let ours = told.iter().all(|e| e.payload["project_id"] == here);
+        assert!(ours, "reason: no_page_reads_again");
         for e in &events {
             assert!(
                 !e.payload.to_string().contains(OWN_SAID),
@@ -13293,6 +13297,7 @@ mod tests {
 
     // FLOW 2.4.6 (做法 r9, r11): the tasks another seat tests
     mod testers;
+    mod who_tests;
 
     // FLOW 2.4.6 (做法 r9 §2, §3): the receipt a tester's cell asks for
     mod receipts;

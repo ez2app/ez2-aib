@@ -427,6 +427,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::DEV_FLOW_CUSTOM_CELLS,
     crate::guard::DEV_FLOW_CUSTOM_CELL,
     crate::guard::DEV_FLOW_ITEM_CUSTOM,
+    crate::guard::DEV_FLOW_ITEM_TESTERS,
     crate::guard::NODE,
     crate::guard::NODE_USAGE,
     crate::guard::SEARCH,

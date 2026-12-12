@@ -310,8 +310,8 @@ kk '        for due in self.db.calls_unsent(seat)? {' \
 kt '            if !m.back && !to_guard {' '            if !m.back && !to_guard && m.to.is_empty() {' \
    a_lost_call_to_an_own_cell_is_made_again_once
 # DFO22 (item 11) the event carries what was said
-kf '        json!({ "item": r.item, "step": r.step, "result": r.result }),' \
-   '        json!({ "item": r.item, "step": r.step, "result": r.result, "said": r.said }),' \
+kf '        json!({ "item": r.item, "project_id": project, "step": r.step, "result": r.result }),' \
+   '        json!({ "item": r.item, "project_id": project, "step": r.said, "result": r.result }),' \
    a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
 # DFO23 (item 9) a cell changed to be reviewed is walked past
 kt '        self.only_what_is_joined(&o)?;' \
@@ -724,11 +724,7 @@ rs '        for (item, project) in waited {' \
 ra '    if stand.why() == Some(receipt::NOT_HAD) {' \
    '    if stand.why() == Some(receipt::NOT_HAD) && now.is_empty() {' \
    no_cell_asks_for_a_receipt_that_cannot_be_had
-# DRK34 (afb95 on be71bbb35 L2) a word changed on the page takes the tester and the receipt off
-python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
-   "body: Object.assign(bodyOf('dfCuEd_'), who(c.body))" "body: bodyOf('dfCuEd_')" \
-   --expect-fail the_page_is_checked_without_a_browser \
-   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
+# DRK34 (a word changed on the page takes the tester off) is DNT below: the page sends who works it
 # DRK35 an AI's proposal does not say who works the cell, nor that it asks for a receipt
 python3 -I scripts/knife.py apps/web/dist/dev-flow-custom.js \
    $'    box.appendChild(el(\'p\', \'dfat\', actsOf(words)));\n    whoLines(box, b);' \
@@ -766,8 +762,8 @@ nn '        if queued.is_none() && kind != CODE && !rb::is_own(kind) {' \
    '        if queued.is_none() && kind != CODE && !rb::is_own(kind) && at.is_none() {' \
    a_cell_left_out_lets_the_task_go_on
 # DNK6 one that passed is left out
-nn '            if results.any(|r| r.cell == b.cell && r.came.passed()) {' \
-   '            if results.any(|r| r.cell.is_empty() && r.came.passed()) {' a_cell_run_after_all_is_gone_back_to
+nn '                if results.any(|r| r.cell == cell && r.came.passed()) {' \
+   '                if results.any(|r| r.cell.is_empty() && r.came.passed()) {' a_cell_run_after_all_is_gone_back_to
 # DNK7 the page counts one left out as passed
 nr crates/aibd/src/dev_flow_cells.rs '        self.passed += usize::from(came.passed());' \
    '        self.passed += usize::from(came.passed() || came == CellCame::NotRun);' \
@@ -794,8 +790,8 @@ nn '    let Some((custom, version)) = cell else {' \
    '    let Some((custom, version)) = cell.or(Some((String::new(), 1))) else {' \
    a_cell_is_left_out_by_the_person_with_why
 # DNK13 a word on a done held for room on the disk lets it go with none
-nn '    let goes = match (handed && !held, b.undo) {' \
-   '    let goes = match (handed || held, b.undo) {' a_word_on_a_done_held_for_room_moves_nothing
+nn '        Ok(match (self.handed && !self.held, undo) {' \
+   '        Ok(match (self.handed || self.held, undo) {' a_word_on_a_done_held_for_room_moves_nothing
 # DNK14 one kept on its way goes past a cell that is run after all
 nr crates/aibd/src/dev_flow_steps.rs '        Ok(if before && rb::is_own(&now.kind) {' \
    '        Ok(if before && now.key.is_empty() {' \
@@ -856,6 +852,87 @@ nc "if (r.state === 'cancelled' || (id && (!at || at.id !== id))) continue;" 'if
 nc '      if (why) out.push(fill(W.go_on, { why }));' ''
 # DNK28 the cells of the project before stay
 nc "document.addEventListener('dfw:close', () => put([]));" "document.addEventListener('dfw:close', () => {});"
+nt() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+         --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+# DNK30 one that was in the cell and has no result is a green dot on the card
+nt apps/web/dist/dev-flow-card.js "n && !none && !before ? 'done' : 'idle'" "n && !before ? 'done' : 'idle'"
+# DNK31 so is the question before it
+nt apps/web/dist/dev-flow-card.js "n && !none && !before ? 'done' : 'idle'" "n && !none ? 'done' : 'idle'"
+# DNK32 the tree still to be read looks as if every cell passed
+nc 'const no = S.bad || S.wait,' 'const no = S.bad,'
+# DNK33 a cell with no result is not said before the person says it is right
+nc "if (none && (id || r.state === 'done'))" "if (none && r.state === 'done')"
+# DNK34 a cell said not ok is not read again while the task stays where it is
+nt apps/web/dist/dev-flow.js "'dev_flow.proposal.estimated', 'dev_flow.cell.reported'," "'dev_flow.proposal.estimated',"
+# DNK35 the tree does not name the cells nothing came of
+nr crates/aibd/src/dev_flow_not_run.rs \
+   '        let left = left.filter(|(key, _)| came.iter().all(|v| v["cell"] != *key));' \
+   '        let left = left.filter(|(key, _)| came.iter().any(|v| v["cell"] != *key));' \
+   the_tree_and_the_card_say_what_came_of_a_cell
+# DNK36 a task under one put aside looks as if it goes on
+nt apps/web/dist/dev-flow.js "(it.aside || upAside(it) ? ' skip' : '')" "(it.aside ? ' skip' : '')"
+# DNK37 the rules page opens on a kind the project does not use
+nt apps/web/dist/dev-flow.js 'RB.first === openId || rbTyped()' 'openId'
+# DNK38 a draft row that is not settled looks like the others
+nt apps/web/dist/dev-flow-talk.js "if (row.state && row.state !== 'decided')" "if (row.state === 'not_this_version')"
+# ---- who tests, and a cell not run (dev-flow-testers.js; ws-static.test.cjs testers_*, custom_*) ----
+# DNT1 a cell is left out with no reason written
+nt apps/web/dist/dev-flow-testers.js 'if (!why) { S.msg = W.why_need; draw(); return; }' ''
+# DNT2 pressed again after no answer, the word goes out as another one
+nt apps/web/dist/dev-flow-testers.js 'key = S.keys[sig] || newKey();' 'key = newKey();'
+# DNT3 some of the tasks not named looks as if all were
+nt apps/web/dist/dev-flow-testers.js 'S.msg = !r.bad ? done : ' 'S.msg = r.n ? done : '
+# DNT4 a seat that writes or reviews one of them can be chosen
+nt apps/web/dist/dev-flow-testers.js 'o.disabled = no;' 'o.disabled = false;'
+# DNT5 what is not read looks as if nothing is tested
+nt apps/web/dist/dev-flow-testers.js 'S.bad ? W.e_read : W.reading' 'S.bad ? W.none : W.reading'
+# DNT6 the second cell of a task is sent with the step before
+nt apps/web/dist/dev-flow-testers.js '      at = obj(arr(r.body.tasks)[0]);' ''
+# DNT7 a word is sent for a task that went on while it was written
+nt apps/web/dist/dev-flow-testers.js 'if (!c || c.can !== a.can) {' 'if (!c) {'
+# DNT8 the tester is dropped when its cell's words are changed
+nt apps/web/dist/dev-flow-custom.js "if (v('worker') === 'tester') out.worker = 'tester';" ''
+# DNT9 what is sent after the look at what it changes is not what is shown
+nt apps/web/dist/dev-flow-custom.js "form('dfCuEd_', seen || b, !!seen)" "form('dfCuEd_', b, !!seen)"
+# DNT10 a receipt that cannot come is asked for again
+nt apps/web/dist/dev-flow-custom.js "if (r.stand !== 'person' || none) return;" "if (r.stand !== 'person') return;"
+
+# ---- who could test (dev_flow_testers.rs) ----
+kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_testers.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::who_tests::; }
+# DWT1 a seat that reviews the task is offered
+kw '            if self.db.writes_or_reviews(id, seat)? {' \
+   '            if self.db.writer(id)?.as_deref() == Some(seat) {' \
+   who_could_test_the_tasks_of_a_small_item
+# DWT2 a task put aside is named too
+kw '        if !alone && over {' '        if !alone && over && ours != over {' \
+   who_could_test_the_tasks_of_a_small_item
+# DWT3 a button is there that the word is refused for
+kw '            let can = if over || look.goes(&key, left.is_some()).is_err() {' \
+   '            let can = if over {' a_button_is_what_the_word_is_taken_as
+# DWT4 one that failed is called left out
+kw '            let failed = came.any(|r| r.cell == key && r.came == CellCame::Failed);' \
+   '            let failed = came.any(|r| r.cell == key && r.came == CellCame::NotRun);' \
+   a_button_is_what_the_word_is_taken_as
+# DWT5 the tasks a seat is named for are before themselves
+kw '            w.1.as_deref() == Some(seat) && !tasks.contains(&w.0.item)' \
+   '            w.1.as_deref() == Some(seat) && !w.0.item.is_empty()' what_a_task_waits_for_is_said
+# DWT6 nobody is said to wait behind the one that has the place
+kw '            Some(seat) if self.db.tester_busy(seat)?.contains(&i.id) => self.behind(seat),' \
+   '            Some(seat) if !self.db.tester_busy(seat)?.contains(&i.id) => self.behind(seat),' \
+   what_a_task_waits_for_is_said
+# DWT7 another project's task is named
+kw '        match self.row(id).filter(|i| i.project == self.project) {' \
+   '        match self.row(id).filter(|i| i.project != self.project || i.id == id) {' \
+   another_projects_task_is_not_named
+# DWT8 a seat that can only read is offered
+kw '        if meta.and_then(|m| m.mode).as_deref() == Some(READS_ONLY) {' \
+   '        if meta.and_then(|m| m.mode).as_deref() == Some(READS_ONLY) && seat.is_empty() {' \
+   a_seat_that_could_not_report_is_not_offered
+# DWT9 so is one put away
+kw '        all.retain(|s| s.state != ARCHIVED);' '        all.retain(|s| !s.seat_id.is_empty());' \
+   a_seat_that_could_not_report_is_not_offered
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

@@ -182,7 +182,7 @@ The left tree (3.3.1, 做法 r3 §1; `crates/aibd/src/dev_flow_board.rs`): `{"pr
 - `progress` (an item with tasks under it only): those not put aside, `done` of `total`; with none there is no `progress`. The answer's `progress` is the same for every task of the project.
 - `empty` (one still `running` with every counted task under it done, or none): the names, at most 5, of the items under it that are no task, not put aside, with nothing left to do under them (a small item with no task, a main item with no small item, or all of them put aside). They keep it from being done: something is added under each, or it is put aside.
 - `at` (one with a step only): the cell of its last step, {cell, kind, name} as the card's `at` (`/api/v1/dev-flow/items/{id}/card`).
-- `own` (2.4.6, a task something came of an own cell of): what came of each, as under `act dev_flow_cell_not_run`, with `name` (yours) and, on an `old_done` of a rulebook with a tester's cell, `again` true: it is tested again. Every place of the page that says how far a task, a small item or the project is reads this one list (`apps/web/dist/dev-flow-came.js`).
+- `own` (2.4.6, a task something came of an own cell of): what came of each, as under `act dev_flow_cell_not_run`, with `name` (yours) and, on an `old_done` of a rulebook with a tester's cell, `again` true: it is tested again. Every place of the page that says how far a task, a small item or the project is reads this one list (`apps/web/dist/dev-flow-came.js`). `own_none` beside it (a task begun): the names of its own cells nothing came of yet, a cell put into the rulebook since among them; absent when there is none. 你試過 and the done page say them too.
 - `ai` (an item with a seat named to write it only): `{"seat", "brand"}`; `brand` is the seat's provider when AIB 2.0 knows it, else null (the page writes 未知品牌 alone, never the seat id, R23).
 
 `proposals` are the tasks proposed in the project, scheduled or not (`act dev_flow_task_propose`), each as that act answers it; `stale` true on one not accepted whose small item is not in the tree now (broken down again since): it waits for nobody and is neither changed nor accepted (409 `not_current`); one proposed again since under the same name is not listed (still owed: no way to put away one nobody proposes again). Nothing is kept for this read: it is worked out at each read.
@@ -1018,6 +1018,20 @@ The page's: `{"id", "versions" [as above], "used_by" {graphs, tasks}}`; none 404
 
 The page's: `{"item", "at_guard" ({step, guard, cell_key, cell, class_keys} when the task waits at a 問你, else null), "in_cell" ({step, cell_key, cell, receipt, reports [{result, said, at}]} when it stands in a cell of your own, else null; `cell` is the version it went in at, `said` an AI's words: shown as text and marked so), "results" (what came of each of your own cells, see `act dev_flow_cell_not_run`), "left_out_next" [{cell, why}] (those you left out of the next done), "left_out_last" [{cell, why}] (what you said of each cell when you last left it out, of whichever done), "refused" {times, rows [{tool, reason, times, at}]}}`.
 
+### `GET /api/v1/dev-flow/items/{id}/testers`
+
+The page's (2.4.6 做法 r9 §1, §5; `crates/aibd/src/dev_flow_testers.rs`): who tests the task `id`, or each task of the small item `id`, and who could: `{"item", "tasks": [task, ...], "seats": [seat, ...]}`; none 404 `not_found`. Both lists are empty where no cell is a tester's. Of a small item the tasks put aside or accepted are left out.
+
+A task: `{"id", "name", "step" (its last, null: none yet), "tester" ({"seat", "gone"} or null; `gone`: put away, nobody tests), "cells", "waits", "behind"}`.
+
+- `cells`: those a tester works, in the rulebook's order: `{"cell", "kind", "name", "can", "left_out", "last_why"}`. `can` is what `act dev_flow_cell_not_run` would be taken as now: `leave` (not run this time), `go_on` (the same word, of a cell said `not_ok`: it stays failed), `run` (`undo`), null (it would be refused). `left_out` is why it is left out of the done in, or of the next one while none is; null: it is run. `last_why` what was said when it was last left out, of whichever done.
+- `waits`, when the task waits for its tester, else null: `{"cell", "for", "before"?}`. `for`: `nobody` (none named), `gone`, `too_many` (this one said `not_ok` on 20 dones), `failed` (its writer hands it in again), `busy` (`before`: the task that has the place, `{"item", "name", "asks"}`, `asks` when that one waits for the person's yes), `turn` (it is next).
+- `behind`: how many tasks wait for the same tester while this one has its place.
+
+A seat: every open one but those that only read (mode `safe`), which could report nothing: `{"seat", "brand", "before" (tasks it is to test first, the listed ones not counted), "has" (a task it writes or reviews, null: none; while it has one the tools of the tester's cell are refused it), "not" [task id] (the listed tasks it writes or reviews, so may not test)}`. A task of another project is `{"elsewhere": true}` wherever one is named here, no name and no id.
+
+The page: 誰來測 (`apps/web/dist/dev-flow-testers.js`), in 等你 of the station 開發; opened from the `assign_tester` row, from a tester's cell a task stands in, and from the card. It names the tasks it shows one act each, so one that came since is not named with them.
+
 ### `act dev_flow_custom_cell_create`
 
 `{type, body | from_proposal and proposal_sha256, idem_key}`, the page's. 200 `{"cell"}`.
@@ -1079,7 +1093,7 @@ No cell can ask for one yet: the runner there is runs every suite in a sandbox t
 
 ### Custom cell events
 
-Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "step", "result"}`, `dev_flow.receipt.changed` `{"item", "project_id"}` (2.4.6: what became of a receipt the task may wait for), `dev_flow.cell.not_run` `{"item", "project_id"}` (2.4.6: you left a cell out, or took that back; never why). Ids and codes only, never a cell's words.
+Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "project_id", "step", "result"}`, `dev_flow.receipt.changed` `{"item", "project_id"}` (2.4.6: what became of a receipt the task may wait for), `dev_flow.cell.not_run` `{"item", "project_id"}` (2.4.6: you left a cell out, or took that back; never why). Ids and codes only, never a cell's words.
 
 `dev_flow.file_state` `{"unreadable"}` (aggregate id `dev-flow:file`): the flow's file stopped reading, or reads again, once a change. It is in the main database, so it is told when the flow's own file is the broken one.
 

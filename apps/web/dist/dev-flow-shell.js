@@ -19,7 +19,7 @@
   // 按「去看」到哪裡:here 在這一段打開那一項的驗收或組隊;side 左邊的樹;其餘是站、段、裡面哪一塊
   const GO = {
     accept: { here: 'accept' }, answer: { here: 'accept' },
-    assign_writer: { here: 'team' }, assign_reviewers: { here: 'team' }, assign_tester: { here: 'team' }, receipt_owner: { at: 'dev', fold: 'wait', box: 'dfCuIn' }, receipt: { at: 'dev', fold: 'wait', box: 'dfCuIn' }, merge_not_here: { here: 'team', also: { at: 'split', box: 'dfSplitTree', off: 'needs' } }, cannot_merge: { here: 'team' }, copy_off_old_folder: { here: 'team' }, take_off_writer: { here: 'team' },
+    assign_writer: { here: 'team' }, assign_reviewers: { here: 'team' }, assign_tester: { here: 'test' }, receipt_owner: { at: 'dev', fold: 'wait', box: 'dfCuIn' }, receipt: { at: 'dev', fold: 'wait', box: 'dfCuIn' }, merge_not_here: { here: 'team', also: { at: 'split', box: 'dfSplitTree', off: 'needs' } }, cannot_merge: { here: 'team' }, copy_off_old_folder: { here: 'team' }, take_off_writer: { here: 'team' },
     agree: { here: 'side' },
     merge: { at: 'dev', fold: 'prog', box: 'dfProgRows' }, space: { at: 'dev', fold: 'prog', box: 'dfProgRows' },
     put_aside: { at: 'split', box: 'dfAside', off: 'back' }, needs_empty: { at: 'split', box: 'dfTreeRows' }, needs_round: { at: 'split', box: 'dfSplitTree', off: 'of' },
@@ -219,6 +219,7 @@
   }
   function lead(w, g) {
     S.picked = true;
+    if (g.here === 'test') { S.aim = null; window.dfTesters.open(w.item); return; } // 誰來測、這次不跑:dev-flow-testers.js 自己打開、自己放焦點
     S.aim = { box: g.here === 'side' ? 'dfSideRows' : g.here ? 'dfHere' : g.box, item: g.here && g.here !== 'side' ? '' : w.item, off: g.off };
     if (g.here) {
       document.dispatchEvent(new CustomEvent('dfw:here', { detail: { item: w.item, what: g.here } })); // dev-flow.js 打開那一項的那一塊

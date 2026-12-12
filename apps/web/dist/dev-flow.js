@@ -53,7 +53,7 @@
       open: '打開', back_all: '全部專案', tree_empty: '還沒有小項。在下面加第一個。',
       add_top: '加一個小項', add_under: '加在「{name}」下面', add_name: '名稱', add_tests: '怎麼試(一行一條)', add_est: '預計分鐘(可不填)', add_go: '加入',
       lv1: '小項', lv2: '任務', lv3: '子任務', lv_outline: '總綱', lv_major: '大項', e_not_current: '這一項已經不在現在的拆解裡,重新整理再試', q_state_old: '這一項已經重新拆過,請重新提', e_empty_item: '這個小項底下還沒有任務,先加任務再領', up: '上移', down: '下移', move_to: '移到…', top: '最上層', under_here: '加在這下面',
-      skip: '先不做', unskip: '加回來', why_all: '任務都先不做', back_below: '下面都先不做了;加回下面任一項,它就跟著回來', running: '它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。', run_changed: '正在做的有變動,下面是現在的,請再看一次', run_new: '新', e_last: '至少要留一個大項。', e_moved: '這一項剛好動了,已重新讀過;請再按一次', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
+      skip: '先不做', unskip: '加回來', why_all: '任務都先不做', up_aside: '跟著上層先不做', back_below: '下面都先不做了;加回下面任一項,它就跟著回來', running: '它正在做「{cell}」這一格,先不做會請它停在下一個能停的地方,工作夾留著。', run_changed: '正在做的有變動,下面是現在的,請再看一次', run_new: '新', e_last: '至少要留一個大項。', e_moved: '這一項剛好動了,已重新讀過;請再按一次', e_up_aside: '上一層也先不做了,請先把上一層加回來。', skip_why: '為什麼先不做', skip_go: '確定', cancel: '取消', skipped: '先不做:{why}',
       tests_btn: '怎麼試({n} 條)', line_no: '第 {n} 條', del: '刪掉這條', new_lines: '新加的條(一行一條)', save: '存', min: '{n} 分鐘',
       e_stale: '別的頁面先改了,已重新讀過;請再做一次', e_cycle: '不能移到自己或自己底下', e_deep: '最多三層:這樣移或加會超過',
       e_skipped: '這一項已經是先不做', e_line_gone: '第 {n} 條已經不在了,已重新讀過', e_test: '怎麼試至少一條;每條不換行,全部最多 4000 字',
@@ -63,13 +63,13 @@
       p_idle: '還沒開始', p_working: '做事中', p_waiting: '等待中', p_back: '等 AI 動作', p_from_act: '回來之後,做事的時間從 AI 第一個動作算起', p_callback: '中斷,等你叫回:到工作區重開它,會從這一格接著做',
       p_off: '暫停中(外掛關著)', p_res: '等資源', p_unknown: '新版 AIB 的狀態', p_cell: '在「{cell}」這一格', c_claim: '領取', c_code: '寫程式', c_review: '互相審查', c_lookback: '回頭看', c_other: '其他步驟', p_nocell: '還沒進任何一格',
       p_spent: '已花 {t}', p_est: '(含推算)', p_since: '從 {at} 起', p_bad: '讀不到這個任務的進度', d_lt1: '不到 1 分鐘', d_m: '{m} 分鐘', d_hm: '{h} 小時 {m} 分鐘',
-      t_team: '組隊', t_role: '角色', r_write: '寫', r_review: '審', t_brand: '品牌', t_mode: '權限', t_persona: '人格', t_model: '模型', t_model_def: '品牌預設',
+      t_team: '組隊', t_role: '角色', r_write: '寫', r_review: '審', r_tester: '測', t_brand: '品牌', t_mode: '權限', t_persona: '人格', t_model: '模型', t_model_def: '品牌預設',
       m_dgrs: '完全權限', m_work: '沙盒開發', m_safe: '討論研究', t_add: '加一位 AI', t_del: '拿掉', t_go: '同意,開始做', t_retry: '再開一次', t_rename: '再記一次',
       t_none: '先加至少一位 AI', t_load_bad: '讀不到品牌或人格清單', t_reload: '再讀一次', t_no_brand: '現在沒有能開的品牌', t_no_persona: '還沒有人格可選',
       t_done: '{ok} 位開好,{no} 位沒開', s_opening: '開啟中', s_finger: '等你按指紋(一位一次)', s_opened: '開好了,記錄中', s_named: '開好了',
       s_not: '沒開', s_unnamed: '開好了,但沒記進這一項', n_finger: '指紋沒按、按了拒絕或逾時', n_brand: '這個品牌現在開不了(沒有、沒登入或額度用完)',
       n_switch: '這台電腦還沒允許從頁面開完全權限的 AI', n_start: '建好了但沒跑起來,到工作區看它', n_stream: '收不到指紋結果(事件串流沒接上);重新整理再試',
-      n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成',
+      n_net: '連不上 AIB,不確定有沒有開好;再開一次會重送同一次,不會多開一位', n_other: '沒有開成', n_no_test: '開好了;這一項沒有要別的 AI 測的格',
       p_you: '等你按', p_res_short: '還差 {gb} GB 空間', p_res_unread: '讀不到空間', p_you_short: '等空間 24 小時,還差 {gb} GB', p_you_unread: '等空間 24 小時,讀不到空間', p_recheck: '再看一次', p_recheck_bad: '沒有看成,再按一次',
       a_btn: '驗收', a_head: '照「怎麼試」一條一條試;試過沒問題的打勾', a_line: '第 {n} 條:{text}', a_ok: '對', a_not: '不對', a_left: '還沒勾:第 {list} 條', a_sep: '、',
       a_failed: '哪幾條不對(至少一條)', a_saw: '你看到什麼', a_send: '送出「不對」', a_need_line: '請至少勾一條不對的', a_need_saw: '請寫下看到什麼(1–2000 字)',
@@ -138,7 +138,7 @@
       open: 'Open', back_all: 'All projects', tree_empty: 'No small items yet. Add the first one below.',
       add_top: 'Add a small item', add_under: 'Add under “{name}”', add_name: 'Name', add_tests: 'How to test (one per line)', add_est: 'Expected minutes (optional)', add_go: 'Add',
       lv1: 'Small item', lv2: 'Task', lv3: 'Subtask', lv_outline: 'Outline', lv_major: 'Major item', e_not_current: 'This item is no longer part of the current breakdown; refresh and try again', q_state_old: 'This part was broken down again; please propose it anew', e_empty_item: 'There is no task under this small item yet; add one first', up: 'Up', down: 'Down', move_to: 'Move to…', top: 'Top level', under_here: 'Add under this',
-      skip: 'Not now', unskip: 'Bring back', why_all: 'All its tasks are set to not now', back_below: 'Everything under it is set to not now; bring any one back and this comes back with it', running: 'It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.', run_changed: 'What is being worked on has changed. This is the list now; please look again', run_new: 'New', e_last: 'At least one major item stays.', e_moved: 'This item just moved on and was read again; press once more', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
+      skip: 'Not now', unskip: 'Bring back', why_all: 'All its tasks are set to not now', up_aside: 'Not now, with the item above', back_below: 'Everything under it is set to not now; bring any one back and this comes back with it', running: 'It is working on “{cell}”; Not now asks it to stop at the next place it can, and keeps its work folder.', run_changed: 'What is being worked on has changed. This is the list now; please look again', run_new: 'New', e_last: 'At least one major item stays.', e_moved: 'This item just moved on and was read again; press once more', e_up_aside: 'The item above is also marked Not now; bring that one back first.', skip_why: 'Why not now', skip_go: 'OK', cancel: 'Cancel', skipped: 'Not now: {why}',
       tests_btn: 'How to test ({n})', line_no: 'No. {n}', del: 'Remove this one', new_lines: 'New ones (one per line)', save: 'Save', min: '{n} min',
       e_stale: 'Another page changed this first; it has been read again. Please do it once more', e_cycle: 'An item cannot go under itself or under its own items', e_deep: 'Three levels at most: this would go deeper',
       e_skipped: 'This item is already set to not now', e_line_gone: 'No. {n} is no longer there; it has been read again', e_test: 'How to test needs at least one line; no line breaks inside a line, 4000 characters in all',
@@ -148,13 +148,13 @@
       p_idle: 'Not started', p_working: 'Working', p_waiting: 'Waiting', p_back: 'Waiting for the AI to act', p_from_act: 'Back from a stop: work time counts from the AI’s first action', p_callback: 'Interrupted, waiting for you to call it back: restart it from the workspace and it goes on from this step',
       p_off: 'Paused (the plugin is off)', p_res: 'Waiting for resources', p_unknown: 'A state from a newer AIB', p_cell: 'At step “{cell}”', c_claim: 'Claim', c_code: 'Coding', c_review: 'Review', c_lookback: 'Look back', c_other: 'Another step', p_nocell: 'Not at any step yet',
       p_spent: '{t} spent', p_est: ' (partly estimated)', p_since: 'since {at}', p_bad: "Cannot read this task's progress", d_lt1: 'under 1 min', d_m: '{m} min', d_hm: '{h} h {m} min',
-      t_team: 'Team', t_role: 'Role', r_write: 'Write', r_review: 'Review', t_brand: 'Brand', t_mode: 'Permission', t_persona: 'Persona', t_model: 'Model', t_model_def: 'Brand default',
+      t_team: 'Team', t_role: 'Role', r_write: 'Write', r_review: 'Review', r_tester: 'Test', t_brand: 'Brand', t_mode: 'Permission', t_persona: 'Persona', t_model: 'Model', t_model_def: 'Brand default',
       m_dgrs: 'Full permission', m_work: 'Sandbox dev', m_safe: 'Discuss & research', t_add: 'Add an AI', t_del: 'Remove', t_go: 'Agree, start', t_retry: 'Open again', t_rename: 'Record again',
       t_none: 'Add at least one AI first', t_load_bad: 'Cannot read the brand or persona list', t_reload: 'Read again', t_no_brand: 'No brand can be opened now', t_no_persona: 'No persona to pick yet',
       t_done: '{ok} opened, {no} not opened', s_opening: 'Opening', s_finger: 'Waiting for your fingerprint (one per AI)', s_opened: 'Opened, recording', s_named: 'Opened',
       s_not: 'Not opened', s_unnamed: 'Opened, but not recorded on this item', n_finger: 'The fingerprint was not given, was declined or timed out', n_brand: 'This brand cannot open now (missing, not signed in or out of quota)',
       n_switch: 'This computer does not yet allow a full-permission AI to be opened from the page', n_start: 'Made but not running; check it in the workspace', n_stream: 'The fingerprint result did not arrive (the event stream is not connected); reload and try again',
-      n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened',
+      n_net: 'Cannot reach AIB, so it is not known whether it opened; opening again resends the same request and will not open a second one', n_other: 'Not opened', n_no_test: 'Opened; nothing here is tested by another AI',
       p_you: 'Waiting for you', p_res_short: '{gb} GB of space short', p_res_unread: 'Cannot read the free space', p_you_short: 'Waited 24 hours for space, still {gb} GB short', p_you_unread: 'Waited 24 hours for space; cannot read the free space', p_recheck: 'Check again', p_recheck_bad: 'Not checked; press again',
       a_btn: 'Acceptance', a_head: 'Try each “How to test” line; tick the ones that worked', a_line: 'No. {n}: {text}', a_ok: 'Right', a_not: 'Not right', a_left: 'Not ticked yet: No. {list}', a_sep: ', ',
       a_failed: 'Which ones are not right (at least one)', a_saw: 'What you saw', a_send: 'Send “Not right”', a_need_line: 'Tick at least one line that is not right', a_need_saw: 'Write what you saw (1–2000 characters)',
@@ -223,7 +223,7 @@
       open: '開く', back_all: 'すべてのプロジェクト', tree_empty: '小項目はまだありません。下で最初の一つを追加してください。',
       add_top: '小項目を追加', add_under: '「{name}」の下に追加', add_name: '名前', add_tests: '試し方(1 行に 1 つ)', add_est: '見込み時間・分(省略可)', add_go: '追加',
       lv1: '小項目', lv2: 'タスク', lv3: 'サブタスク', lv_outline: '総綱', lv_major: '大項目', e_not_current: 'この項目は今の分解に含まれていません。再読み込みしてもう一度お試しください', q_state_old: 'この項目は分解し直されました。もう一度提案してください', e_empty_item: 'この小項目にはまだタスクがありません。先にタスクを追加してください', up: '上へ', down: '下へ', move_to: '移動先…', top: '最上位', under_here: 'この下に追加',
-      skip: '後回し', unskip: '戻す', why_all: 'タスクがすべて後回し', back_below: 'この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります', running: '「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。', run_changed: '作業中の内容が変わりました。今の一覧です。もう一度確認してください', run_new: '新規', e_last: '大項目は少なくとも 1 つ残します。', e_moved: 'この項目がちょうど動いたため、読み直しました。もう一度押してください', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
+      skip: '後回し', unskip: '戻す', why_all: 'タスクがすべて後回し', up_aside: '上の項目と一緒に後回し', back_below: 'この下はすべて後回しです。どれか 1 つを戻すと、これも一緒に戻ります', running: '「{cell}」を作業中です。後回しにすると、次に止められるところで止めるよう頼みます。作業フォルダは残ります。', run_changed: '作業中の内容が変わりました。今の一覧です。もう一度確認してください', run_new: '新規', e_last: '大項目は少なくとも 1 つ残します。', e_moved: 'この項目がちょうど動いたため、読み直しました。もう一度押してください', e_up_aside: '上の項目も後回しになっています。先に上を戻してください。', skip_why: '後回しにする理由', skip_go: '決定', cancel: 'キャンセル', skipped: '後回し:{why}',
       tests_btn: '試し方({n} 件)', line_no: '第 {n} 項', del: 'この項を削除', new_lines: '追加する項(1 行に 1 つ)', save: '保存', min: '{n} 分',
       e_stale: '別のページが先に変更しました。読み直したので、もう一度操作してください', e_cycle: '自分自身や自分の下には移動できません', e_deep: '最大 3 階層です。この操作では超えてしまいます',
       e_skipped: 'この項目はすでに後回しです', e_line_gone: '第 {n} 項はもうありません。読み直しました', e_test: '試し方は 1 項以上、各項は改行なし、合計 4000 文字までです',
@@ -233,13 +233,13 @@
       p_idle: '未着手', p_working: '作業中', p_waiting: '待機中', p_back: 'AI の動作待ち', p_from_act: '復帰後の作業時間は、AI の最初の動作から数えます', p_callback: '中断、呼び戻し待ち:ワークスペースから再起動すると、このステップから続けます',
       p_off: '一時停止中(拡張がオフ)', p_res: 'リソース待ち', p_unknown: '新しい AIB の状態', p_cell: 'ステップ「{cell}」', c_claim: '着手', c_code: 'コーディング', c_review: 'レビュー', c_lookback: '振り返り', c_other: 'その他のステップ', p_nocell: 'まだどのステップにも入っていません',
       p_spent: '{t} 経過', p_est: '(推定を含む)', p_since: '{at} から', p_bad: 'このタスクの進捗を読み込めません', d_lt1: '1 分未満', d_m: '{m} 分', d_hm: '{h} 時間 {m} 分',
-      t_team: 'チーム編成', t_role: '役割', r_write: '書く', r_review: 'レビュー', t_brand: 'ブランド', t_mode: '権限', t_persona: 'ペルソナ', t_model: 'モデル', t_model_def: 'ブランドの既定',
+      t_team: 'チーム編成', t_role: '役割', r_write: '書く', r_review: 'レビュー', r_tester: 'テスト', t_brand: 'ブランド', t_mode: '権限', t_persona: 'ペルソナ', t_model: 'モデル', t_model_def: 'ブランドの既定',
       m_dgrs: 'フル権限', m_work: 'サンドボックス開発', m_safe: '議論・調査', t_add: 'AI を一人追加', t_del: '外す', t_go: '同意して開始', t_retry: 'もう一度開く', t_rename: 'もう一度記録',
       t_none: '先に AI を一人以上追加してください', t_load_bad: 'ブランドまたはペルソナの一覧を読み込めません', t_reload: '読み直す', t_no_brand: '今開けるブランドがありません', t_no_persona: '選べるペルソナがまだありません',
       t_done: '{ok} 人を開きました、{no} 人は開いていません', s_opening: '開いています', s_finger: '指紋待ち(一人に一回)', s_opened: '開きました。記録中', s_named: '開きました',
       s_not: '開いていません', s_unnamed: '開きましたが、この項目に記録されていません', n_finger: '指紋が押されなかった、拒否された、または時間切れです', n_brand: 'このブランドは今開けません(ない、サインインしていない、または上限)',
       n_switch: 'このコンピューターはまだページからフル権限の AI を開くことを許可していません', n_start: '作成されましたが動いていません。ワークスペースで確認してください', n_stream: '指紋の結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
-      n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした',
+      n_net: 'AIB に接続できず、開いたか分かりません。もう一度開くと同じ送信をやり直し、二人目は開きません', n_other: '開けませんでした', n_no_test: '開きました。ここには別の AI がテストするマスがありません',
       p_you: 'あなたの操作待ち', p_res_short: '空き容量があと {gb} GB 足りません', p_res_unread: '空き容量を読み取れません', p_you_short: '空き容量を 24 時間待ちました。あと {gb} GB 足りません', p_you_unread: '空き容量を 24 時間待ちました。空き容量を読み取れません', p_recheck: 'もう一度確認', p_recheck_bad: '確認できませんでした。もう一度押してください',
       a_btn: '受け入れ確認', a_head: '「試し方」を一項ずつ試し、問題なかったものにチェック', a_line: '第 {n} 項:{text}', a_ok: '合格', a_not: '不合格', a_left: 'まだチェックしていない:第 {list} 項', a_sep: '、',
       a_failed: 'どれが不合格か(1 項以上)', a_saw: '見えたこと', a_send: '「不合格」を送る', a_need_line: '不合格の項を 1 つ以上チェックしてください', a_need_saw: '見えたことを書いてください(1〜2000 文字)',
@@ -308,7 +308,7 @@
       open: '열기', back_all: '전체 프로젝트', tree_empty: '아직 작은 항목이 없습니다. 아래에서 첫 항목을 추가하세요.',
       add_top: '작은 항목 추가', add_under: '“{name}” 아래에 추가', add_name: '이름', add_tests: '테스트 방법(한 줄에 하나)', add_est: '예상 시간·분(선택)', add_go: '추가',
       lv1: '작은 항목', lv2: '작업', lv3: '하위 작업', lv_outline: '총강', lv_major: '큰 항목', e_not_current: '이 항목은 지금 분해에 없습니다. 새로 고친 뒤 다시 시도해 주세요', q_state_old: '이 항목은 다시 분해되었습니다. 다시 제안해 주세요', e_empty_item: '이 작은 항목에는 아직 작업이 없습니다. 먼저 작업을 추가하세요', up: '위로', down: '아래로', move_to: '이동할 곳…', top: '최상위', under_here: '이 아래에 추가',
-      skip: '나중에', unskip: '되돌리기', why_all: '작업이 모두 나중에', back_below: '아래 항목을 모두 나중에 하기로 했습니다. 하나를 되돌리면 이것도 함께 돌아옵니다', running: '「{cell}」 단계를 하는 중입니다. 나중에 하기로 하면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.', run_changed: '작업 중인 내용이 바뀌었습니다. 지금 목록이니 다시 확인해 주세요', run_new: '신규', e_last: '큰 항목은 적어도 하나 남겨야 합니다.', e_moved: '이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요', e_up_aside: '위 항목도 나중에 하기로 했습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
+      skip: '나중에', unskip: '되돌리기', why_all: '작업이 모두 나중에', up_aside: '위 항목을 따라 나중에', back_below: '아래 항목을 모두 나중에 하기로 했습니다. 하나를 되돌리면 이것도 함께 돌아옵니다', running: '「{cell}」 단계를 하는 중입니다. 나중에 하기로 하면 다음에 멈출 수 있는 곳에서 멈추라고 하고, 작업 폴더는 남깁니다.', run_changed: '작업 중인 내용이 바뀌었습니다. 지금 목록이니 다시 확인해 주세요', run_new: '신규', e_last: '큰 항목은 적어도 하나 남겨야 합니다.', e_moved: '이 항목이 방금 바뀌어 다시 읽었습니다. 한 번 더 누르세요', e_up_aside: '위 항목도 나중에 하기로 했습니다. 먼저 위를 되돌리세요.', skip_why: '나중에 하는 이유', skip_go: '확인', cancel: '취소', skipped: '나중에: {why}',
       tests_btn: '테스트 방법({n}개)', line_no: '{n}번', del: '이 줄 삭제', new_lines: '새로 추가할 줄(한 줄에 하나)', save: '저장', min: '{n}분',
       e_stale: '다른 페이지가 먼저 바꿨습니다. 다시 읽었으니 한 번 더 해 주세요', e_cycle: '자기 자신이나 자기 아래로는 옮길 수 없습니다', e_deep: '최대 3단계입니다. 이렇게 하면 넘습니다',
       e_skipped: '이 항목은 이미 나중에 하기로 했습니다', e_line_gone: '{n}번은 이제 없습니다. 다시 읽었습니다', e_test: '테스트 방법은 한 줄 이상, 줄 안에 줄바꿈 없이, 모두 4000자까지입니다',
@@ -318,13 +318,13 @@
       p_idle: '시작 전', p_working: '작업 중', p_waiting: '대기 중', p_back: 'AI의 동작을 기다리는 중', p_from_act: '복귀 후 작업 시간은 AI의 첫 동작부터 셉니다', p_callback: '중단됨, 다시 불러 주기를 기다림: 워크스페이스에서 다시 시작하면 이 단계부터 이어서 합니다',
       p_off: '일시 중지(플러그인 꺼짐)', p_res: '리소스 대기', p_unknown: '새 버전 AIB의 상태', p_cell: '「{cell}」 단계', c_claim: '착수', c_code: '코딩', c_review: '리뷰', c_lookback: '회고', c_other: '기타 단계', p_nocell: '아직 어느 단계에도 없음',
       p_spent: '{t} 걸림', p_est: '(추정 포함)', p_since: '{at}부터', p_bad: '이 작업의 진행을 읽을 수 없습니다', d_lt1: '1분 미만', d_m: '{m}분', d_hm: '{h}시간 {m}분',
-      t_team: '팀 구성', t_role: '역할', r_write: '작성', r_review: '검토', t_brand: '브랜드', t_mode: '권한', t_persona: '페르소나', t_model: '모델', t_model_def: '브랜드 기본값',
+      t_team: '팀 구성', t_role: '역할', r_write: '작성', r_review: '검토', r_tester: '테스트', t_brand: '브랜드', t_mode: '권한', t_persona: '페르소나', t_model: '모델', t_model_def: '브랜드 기본값',
       m_dgrs: '전체 권한', m_work: '샌드박스 개발', m_safe: '토론·조사', t_add: 'AI 한 명 추가', t_del: '빼기', t_go: '동의, 시작', t_retry: '다시 열기', t_rename: '다시 기록',
       t_none: '먼저 AI를 한 명 이상 추가하세요', t_load_bad: '브랜드나 페르소나 목록을 읽을 수 없습니다', t_reload: '다시 읽기', t_no_brand: '지금 열 수 있는 브랜드가 없습니다', t_no_persona: '아직 고를 페르소나가 없습니다',
       t_done: '{ok}명 열림, {no}명 안 열림', s_opening: '여는 중', s_finger: '지문 대기 중(한 명에 한 번)', s_opened: '열림, 기록 중', s_named: '열림',
       s_not: '안 열림', s_unnamed: '열렸지만 이 항목에 기록되지 않음', n_finger: '지문을 누르지 않았거나 거절했거나 시간이 지났습니다', n_brand: '이 브랜드는 지금 열 수 없습니다(없음, 로그인 안 됨, 한도 초과)',
       n_switch: '이 컴퓨터는 아직 페이지에서 전체 권한 AI를 여는 것을 허용하지 않습니다', n_start: '만들어졌지만 실행되지 않았습니다. 워크스페이스에서 확인하세요', n_stream: '지문 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
-      n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다',
+      n_net: 'AIB에 연결할 수 없어 열렸는지 알 수 없습니다. 다시 열면 같은 요청을 다시 보내며 두 번째가 열리지 않습니다', n_other: '열지 못했습니다', n_no_test: '열었습니다. 여기에는 다른 AI가 테스트하는 칸이 없습니다',
       p_you: '사용자 확인 대기', p_res_short: '공간이 {gb} GB 부족함', p_res_unread: '여유 공간을 읽을 수 없음', p_you_short: '공간을 24시간 기다렸지만 아직 {gb} GB 부족함', p_you_unread: '공간을 24시간 기다렸지만 여유 공간을 읽을 수 없음', p_recheck: '다시 확인', p_recheck_bad: '확인하지 못했습니다. 다시 누르세요',
       a_btn: '인수 확인', a_head: '「테스트 방법」을 한 줄씩 해 보고 문제없던 것에 체크', a_line: '{n}번: {text}', a_ok: '맞음', a_not: '아님', a_left: '아직 체크 안 함: {list}번', a_sep: ', ',
       a_failed: '어느 줄이 아닌지(한 줄 이상)', a_saw: '본 것', a_send: '「아님」 보내기', a_need_line: '아닌 줄을 하나 이상 체크하세요', a_need_saw: '본 것을 적으세요(1–2000자)',
@@ -720,7 +720,7 @@
   }
 
   function itemRow(it, idx, count) {
-    const li = el('li', 'dfit' + (it.aside ? ' skip' : ''));
+    const li = el('li', 'dfit' + (it.aside || upAside(it) ? ' skip' : ''));
     li.setAttribute('data-item', it.id);
     const head = el('div', 'dfithead');
     if (layerWord(it)) head.appendChild(el('span', 'dflv', layerWord(it)));
@@ -731,7 +731,7 @@
       const sk = el('span', 'dfst', why ? fill(W.skipped, { why }) : W.skip);
       sk.title = fmtAt(it.aside.at);
       head.appendChild(sk);
-    }
+    } else if (upAside(it)) head.appendChild(el('span', 'dfst', W.up_aside)); // 上層先不做,下面的不能看起來還在做(aeb5c ede5d241e M1)
     li.appendChild(head);
     itemActs(li, it, idx, count);
     const sub = kids(it.id);
@@ -1496,6 +1496,8 @@
   const T_FINGER = ['owner_check_not_approved', 'owner_check_unavailable', 'denied', 'expired', 'pair_touch_busy', 'pair_touch_cooling', 'pair_touch_limited'];
   function teamDraw() { drawnTree = null; drawTree(); }
   function teamBrand(id) { return (TEAM.brands || []).find((b) => b.id === id) || null; }
+  // 測的 AI 要回報,只讀的沒有工具可回報(2.4.6)
+  const modesOf = (r) => { const b = teamBrand(r.brand); return b ? b.modes.filter((m) => r.role !== 'tester' || m !== 'safe') : []; };
   function teamPick(role) {
     const all = TEAM.brands || [], b = all.find((x) => x.modes.includes('work')) || all[0] || { id: '', modes: [] }; // 先選能用流程工具的(afb95 1fadf591b N2)
     const want = 'work'; // 寫的、審的都預設沙盒開發:只讀的用不了流程的工具,審不了(aeb5c 32213f64b L3);完全權限要本人自己選(afb95 CD N3)
@@ -1526,7 +1528,7 @@
     const row = el('div', 'dfln');
     const per = (TEAM.personas || []).find((x) => x.uid === r.persona);
     if (r.state) {
-      row.appendChild(el('span', 'dflv', W[r.role === 'write' ? 'r_write' : 'r_review']));
+      row.appendChild(el('span', 'dflv', W['r_' + r.role]));
       row.appendChild(el('span', 'dfnm', [r.brand, W['m_' + r.mode] || '', per ? per.name : '', r.model].filter(Boolean).join(' · ')));
       row.appendChild(el('span', 'dfst' + (r.state === 'not' || r.state === 'unnamed' ? ' bad' : ''), W['s_' + r.state] || ''));
       if (r.why) row.appendChild(el('span', 'dfat', r.why === 'place' ? TEAM.word : W['n_' + r.why] || W.n_other));
@@ -1535,9 +1537,9 @@
       return row;
     }
     const b = teamBrand(r.brand);
-    row.appendChild(teamSelect(W.t_role, r.role, [['write', W.r_write], ['review', W.r_review]], (v) => { r.role = v; }));
-    row.appendChild(teamSelect(W.t_brand, r.brand, (TEAM.brands || []).map((x) => [x.id, x.id]), (v) => { const nb = teamBrand(v); r.brand = v; r.model = ''; if (nb && !nb.modes.includes(r.mode)) r.mode = nb.modes[0] || ''; }));
-    row.appendChild(teamSelect(W.t_mode, r.mode, (b ? b.modes : []).map((m) => [m, W['m_' + m]]), (v) => { r.mode = v; }));
+    row.appendChild(teamSelect(W.t_role, r.role, [['write', W.r_write], ['review', W.r_review], ['tester', W.r_tester]], (v) => { r.role = v; if (v === 'tester' && r.mode === 'safe') r.mode = modesOf(r)[0] || ''; }));
+    row.appendChild(teamSelect(W.t_brand, r.brand, (TEAM.brands || []).map((x) => [x.id, x.id]), (v) => { const nb = teamBrand(v); r.brand = v; r.model = ''; if (nb && !modesOf(r).includes(r.mode)) r.mode = modesOf(r)[0] || ''; }));
+    row.appendChild(teamSelect(W.t_mode, r.mode, modesOf(r).map((m) => [m, W['m_' + m]]), (v) => { r.mode = v; }));
     row.appendChild(teamSelect(W.t_persona, r.persona, (TEAM.personas || []).map((x) => [x.uid, x.name]), (v) => { r.persona = v; }));
     row.appendChild(teamSelect(W.t_model, r.model, [['', W.t_model_def]].concat((b ? b.models : []).map((m) => [m, m])), (v) => { r.model = v; }));
     const del = btn(W.t_del, () => { TEAM.rows.splice(i, 1); teamDraw(); }); del.disabled = TEAM.running; row.appendChild(del);
@@ -1615,10 +1617,11 @@
   // 記進這一項:開好的那一位、選的角色;連不上留同一把鑰匙
   async function teamName(item, r) {
     if (!r.nameKey) r.nameKey = newKey();
-    const a = await call('POST', '/api/v1/act', { type: 'dev_flow_item_assign', item, role: r.role, seat: r.seat, idem_key: r.nameKey });
+    const a = r.role === 'tester' ? await window.dfTesters.nameAll(item, r.seat) // 2.4.6:這一項底下每個要測的任務,它自己管鑰匙
+      : await call('POST', '/api/v1/act', { type: 'dev_flow_item_assign', item, role: r.role, seat: r.seat, idem_key: r.nameKey });
     if (a.ok) { r.state = 'named'; r.why = ''; return; }
     if (a.code !== 'offline') r.nameKey = '';
-    r.state = 'unnamed'; r.why = a.code === 'offline' ? 'net' : 'other';
+    r.state = 'unnamed'; r.why = a.code === 'offline' ? 'net' : a.code === 'nothing_to_test' ? 'no_test' : 'other';
   }
   async function teamStart(item) {
     if (TEAM.running) return;
@@ -1792,7 +1795,7 @@
   //   3. AI 讀的語言是專案的 ai_lang(dev_flow_ai_lang_set);頁面自己的語言只管按鈕和標題,從不送給 AIB。
   //   4. 只在打開專案、存了、事件(dev_flow.rulebook.changed、dev_flow.ai_lang.changed)、回到前景時重讀;不輪詢、不計時。
   //   5. 加、刪、移審查格一次就存成新的一版;改字按「存」。改了內建的一條就變成你的字({text}),不再跟著翻譯。
-  const RB_DEFAULT = 'builtin:general'; // 沒點過別列:先看一般開發
+  const RB_DEFAULT = 'builtin:general'; // 沒點過別列:先看這個專案在用的那一種(rbFirst),沒有就看一般開發
   const EV_RB = ['dev_flow.rulebook.changed', 'dev_flow.ai_lang.changed', 'dev_flow.rulebook.list_changed'];
   const EV_GRAPH = 'dev_flow.graph.version_bumped'; // 2.3:圖出了新的一版(aib-core flowrec::event::GRAPH_VERSION_BUMPED):規章和圖一起重讀
   const EV_OWN = 'dev_flow.custom_cell.changed'; // 2.4.4:自己的格子加了、改了:清單和名字重讀
@@ -1829,6 +1832,7 @@
     try {
       const l = await call('GET', '/api/v1/dev-flow/rulebooks');
       if (l.ok && l.body && Array.isArray(l.body.rulebooks)) RB.list = l.body.rulebooks.filter((x) => x && typeof x === 'object' && typeof x.id === 'string');
+      rbFirst();
       if (!RB.list.some((x) => x.id === RB.id && !x.deleted)) rbTurn(RB_DEFAULT); // 看的那一種刪了:回一般開發,那一種沒存的字不帶過去
       for (const x of RB.list) { // 內建的名字是詞 key:每一種讀一次它的四語
         if (!x.builtin || x.id === RB.id || RB.named[x.id]) continue;
@@ -1949,9 +1953,17 @@
   }
   // 2.2.4 規章清單:新增(從一般開發)、複製這一種、改名、刪除(有人在用先選換成哪一種)、取消刪除
   function rbPick(id) {
+    RB.first = openId;
     if (id === RB.id) return;
     rbTurn(id);
     loadRb();
+  }
+  // 打開一個專案的第一次,先看它在用的那一種(aeb5c ede5d241e L1);之後不替人換,正在打字也不換
+  function rbFirst() {
+    const id = tree && typeof tree.rulebook === 'string' ? tree.rulebook : '';
+    if (!id || RB.first === openId || rbTyped()) return;
+    RB.first = openId;
+    if (RB.list.some((x) => x.id === id && !x.deleted)) rbTurn(id);
   }
   function rbTurn(id) {
     if (id === RB.id) return;
@@ -2549,7 +2561,7 @@
   const BRAND_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', grok: 'Grok', copilot: 'Copilot' }; // 同 ws.js 的品牌顯示名
   const CARD = { id: '', from: null }; // from:打開它的那一顆,關了焦點還回去
   // 18992 r1 L1:提出、估好各有事件(aib-core flowrec::event,只帶 id);這個專案的來了就重讀樹,AI 估好「同意」就亮
-  const EV_PROPOSAL = ['dev_flow.proposal.put', 'dev_flow.proposal.estimated'];
+  const EV_PROPOSAL = ['dev_flow.proposal.put', 'dev_flow.proposal.estimated', 'dev_flow.cell.reported', 'dev_flow.cell.not_run', 'dev_flow.receipt.changed']; // 後三種(2.4.6):自己的格子有結果了,任務不一定有動
   const sideEvent = (blk) => !!openId && /^data:/m.test(blk) && EV_PROPOSAL.some((t) => blk.includes('"project_id":"' + openId + '"') && blk.includes('"type":"' + t + '"'));
   const ADD = { at: '', key: '', sig: '', busy: false, note: '', keys: {} };
   function sideKeep() {

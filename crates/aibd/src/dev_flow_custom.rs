@@ -1971,15 +1971,16 @@ struct ReportIn {
     idem_key: String,
 }
 
-/// `dev_flow.cell.reported`: the item, the step and the result; never what was said (R32).
-fn tell_reported(store: &Store, r: &CellReportRow) {
+/// `dev_flow.cell.reported`: the item and its project, the step and the result; never what was
+/// said (R32).
+fn tell_reported(store: &Store, r: &CellReportRow, project: &str) {
     tell(
         store,
         format!("{REPORT_AGG_PREFIX}{}", r.id),
         format!("{REPORT_AGG_PREFIX}{}", r.item),
         CELL_REPORTED,
         &r.at,
-        json!({ "item": r.item, "step": r.step, "result": r.result }),
+        json!({ "item": r.item, "project_id": project, "step": r.step, "result": r.result }),
     );
 }
 
@@ -2075,7 +2076,9 @@ pub(crate) fn report_answer(
         .cell_report(write, key, kept, keep_answer)
         .map_err(read_failed)?;
     if let aib_store::flow::Wrote::New(got) = &w {
-        tell_reported(store, &got.row);
+        let of = db.item(&got.row.item).ok().flatten();
+        let project = of.map(|i| i.project).unwrap_or_default();
+        tell_reported(store, &got.row, &project);
         steps.filed(after);
         // a task held for space is looked at again, as after a ticket (甲段其餘 §C)
         crate::dev_flow_resource::ticket_filed(&got.row.item);
