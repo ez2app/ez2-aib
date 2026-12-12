@@ -164,6 +164,11 @@ pub trait Call: Send + Sync {
     fn may(&self, _seat: &str) -> Option<bool> {
         Some(true)
     }
+    /// Whether 合回 could ever take the seat's work into this machine's folders (2.4.5 B). None:
+    /// not read.
+    fn mergeable(&self, _seat: &str) -> Option<bool> {
+        Some(true)
+    }
     /// `job` run off this thread; a stand-in runs it here.
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
         job();
@@ -222,6 +227,10 @@ impl Call for AibdCall {
         };
         let mode = self.st.store.seat_meta(seat).ok()?.and_then(|m| m.mode);
         Some(here && crate::dev_flow_read::flow_mode_may(mode.as_deref()))
+    }
+
+    fn mergeable(&self, seat: &str) -> Option<bool> {
+        crate::seats::mergeable(&self.st.store, seat)
     }
 
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
@@ -3094,6 +3103,8 @@ pub(crate) mod stand {
         pub(crate) gone: Mutex<Vec<String>>,
         /// Whether a seat may be told cannot be read.
         pub(crate) unread: Mutex<bool>,
+        /// What is said of a seat's work being mergeable (none here: it is).
+        pub(crate) merges: Mutex<Vec<(String, Option<bool>)>>,
         /// Run once, when the next letter has gone and the one after it has not.
         pub(crate) after_one: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
@@ -3140,6 +3151,12 @@ pub(crate) mod stand {
         fn may(&self, seat: &str) -> Option<bool> {
             let gone = self.gone.lock().expect("gone").iter().any(|s| s == seat);
             (!*self.unread.lock().expect("unread")).then_some(!gone)
+        }
+
+        fn mergeable(&self, seat: &str) -> Option<bool> {
+            let of = self.merges.lock().expect("merges");
+            let said = of.iter().find(|(s, _)| s == seat);
+            said.map_or(Some(true), |(_, m)| *m)
         }
 
         fn sent_to(&self, key: &str) -> Option<String> {

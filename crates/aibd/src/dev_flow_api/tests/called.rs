@@ -1764,3 +1764,40 @@ fn a_small_item_is_done_without_what_is_put_aside() {
         "reason: waits_for_what_is_put_aside"
     );
 }
+
+// DNW42 (做法 r6 §2, r7 §2) what is needed was written where 合回 never goes: its review first, as
+// any; passed, the person is told it is not merged here; not read, 合回 is asked for as any; the
+// same seat writing both, as the page says, it is called with no merge
+#[test]
+fn work_that_is_never_merged_here_is_said_so() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[C, A]);
+    let msgs = crate::messages::scratch_db();
+    ok(h.split(&msgs, &need(&t[1], &t[0], true, "n1")));
+    let says = |m: Option<bool>| {
+        *h.notes.merges.lock().expect("merges") = vec![(C.to_owned(), m)];
+    };
+    says(Some(false));
+    hands_in(&h, C, &t[0]);
+    assert_eq!(h.now(A)["waits"], "review", "reason: not_reviewed_first");
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    assert_eq!(
+        h.now(A)["why"],
+        "merge_not_here",
+        "reason: told_to_press_what_never_works"
+    );
+    says(None);
+    assert_eq!(h.now(A)["why"], "merge", "reason: not_read_taken_as_never");
+    says(Some(false));
+    ok(h.page(&assign(&t[1], "write", C, "x1")));
+    h.steps.set_inbox(Arc::new(Empty));
+    ok(h.look_back(C, &t[0], "l1"));
+    let now = h.now(C);
+    assert_eq!(
+        (&now["item"], &now["do"]),
+        (&json!(t[1]), &json!(DO_CLAIM)),
+        "{now}"
+    );
+}

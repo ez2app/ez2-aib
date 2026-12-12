@@ -68,6 +68,9 @@ pub enum Why {
     Merge,
     /// As [`Why::Merge`], and fewer seats review it than 合回 asks.
     MergeReviewers,
+    /// What another seat wrote is passed and 合回 can never take it here: take the 要先有 off, or
+    /// have that seat write this one too.
+    MergeNotHere,
 }
 
 impl Why {
@@ -83,6 +86,7 @@ impl Why {
             Why::TakeOff => "take_off_writer",
             Why::Merge => "merge",
             Why::MergeReviewers => "merge_needs_reviewers",
+            Why::MergeNotHere => "merge_not_here",
         }
     }
 }
@@ -269,9 +273,14 @@ pub struct Judged {
     pub waits: Waits,
 }
 
-/// What `seat` is called to now; `on` what it is called to so far. Anything not read is the
-/// error, and nothing is judged (R25).
-pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judged> {
+/// What `seat` is called to now; `on` what it is called to so far, `away` the seats whose work
+/// 合回 can never take here. Anything not read is the error, and nothing is judged (R25).
+pub fn judge(
+    db: &FlowDb,
+    seat: &str,
+    on: &[CallKey],
+    away: &HashSet<String>,
+) -> aib_store::Result<Judged> {
     let writes = db.items_of_seat(seat, Role::Write)?;
     let reads = db.items_of_seat(seat, Role::Review)?;
     if writes.is_empty() && reads.is_empty() {
@@ -292,7 +301,10 @@ pub fn judge(db: &FlowDb, seat: &str, on: &[CallKey]) -> aib_store::Result<Judge
     for p in &snap.projects {
         let here = |i: &&ItemRow| i.project == p.id && named.contains(i.id.as_str());
         if snap.items.iter().any(|i| here(&i)) {
-            projects.extend(Project::read(db, &snap, &p.id)?);
+            if let Some(mut read) = Project::read(db, &snap, &p.id)? {
+                read.away.clone_from(away);
+                projects.push(read);
+            }
         }
     }
     let mut mine = Vec::new();
@@ -340,6 +352,8 @@ pub(crate) struct Project<'a> {
     waits: Vec<WaitView>,
     merged: Vec<AfterMarkRow>,
     rolling: bool,
+    /// The seats whose work 合回 can never take here.
+    away: HashSet<String>,
     /// The 要先有 go round among the tasks (a file from before that was looked for).
     round: bool,
 }
@@ -372,6 +386,7 @@ impl<'a> Project<'a> {
             waits: db.waits_of(project)?,
             merged,
             rolling: db.rollback_running(project)?.is_some(),
+            away: HashSet::new(),
             round: needs_round(&items, &edges).is_some(),
             view,
         }))
@@ -608,6 +623,9 @@ impl<'a> Project<'a> {
         }
         if self.merged_after(id, &at) {
             return Ok(None);
+        }
+        if self.away.contains(&by) {
+            return Ok(Some(Waits::Person(Why::MergeNotHere)));
         }
         // 合回 itself is lit by enough reviews, whatever the rulebook
         let few = matches!(reviewers, Waits::Person(_)) && !lit;

@@ -22,12 +22,13 @@ use crate::dev_flow_tickets as tk;
 use aib_store::flow::calls::{
     CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_PLUGIN_OFF,
 };
-use aib_store::flow::FlowDb;
+use aib_store::flow::marks::MarkOf;
+use aib_store::flow::{FlowDb, Role};
 use axum::body::{to_bytes, Body};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -290,6 +291,11 @@ impl Desk {
         let lock = self.lock_of(seat);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let may = self.call.may(seat);
+        // read before the write's lock is taken: it asks another file and the disk
+        let away = self.away(seat).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "dev-flow: whose work can be merged not read");
+            HashSet::new()
+        });
         let at = crate::sessions::now_rfc3339();
         let mut said = Value::Null;
         let turn = self.db.calls_turn(seat, &at, |on| {
@@ -298,7 +304,7 @@ impl Desk {
                 None => return Ok(None),
                 Some(false) => Vec::new(),
                 Some(true) => {
-                    let j = judge(&self.db, seat, &keys)?;
+                    let j = judge(&self.db, seat, &keys, &away)?;
                     if answer {
                         said = self.said(&j)?;
                     }
@@ -542,7 +548,20 @@ impl Desk {
     fn view_in(&self, seat: &str) -> aib_store::Result<Value> {
         let on = self.db.calls_on(seat)?;
         let keys: Vec<CallKey> = on.into_iter().map(|c| c.key).collect();
-        self.said(&judge(&self.db, seat, &keys)?)
+        self.said(&judge(&self.db, seat, &keys, &self.away(seat)?)?)
+    }
+
+    /// The seats that handed in work 合回 can never take here ([`Call::mergeable`]), for a seat
+    /// that writes and may need it. One not read is not among them: it is waited for as any.
+    fn away(&self, seat: &str) -> aib_store::Result<HashSet<String>> {
+        if self.db.items_of_seat(seat, Role::Write)?.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let marks = self.db.seat_marks()?;
+        let done = marks.into_iter().filter(|m| m.of == MarkOf::Done);
+        let mut seats: HashSet<String> = done.map(|m| m.seat).collect();
+        seats.retain(|s| s != seat && self.call.mergeable(s) == Some(false));
+        Ok(seats)
     }
 
     /// [`Desk::view`]'s answer for what was judged.

@@ -27,6 +27,8 @@ kb() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expe
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 ky() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
+kg() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib seats::tests::; }
 kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 
@@ -220,8 +222,24 @@ ky '        if deferred_in(c, &id)?.is_none() {' \
    '        if deferred_in(c, &id)?.is_none() || !id.is_empty() {' \
    a_small_item_is_done_without_what_is_put_aside
 
+# DNWK48 (做法 r6 §2) the person is told to press a 合回 that never works
+kc '        if self.away.contains(&by) {' '        if self.away.contains(&by) && by.is_empty() {' \
+   work_that_is_never_merged_here_is_said_so
+# DNWK49 a seat's folder not read is taken as never merged here
+kk '        seats.retain(|s| s != seat && self.call.mergeable(s) == Some(false));' \
+   '        seats.retain(|s| s != seat && self.call.mergeable(s) != Some(true));' \
+   work_that_is_never_merged_here_is_said_so
+# DNWK50 the base file not read is the same as none
+kg '    (!unread.get()).then_some(into.is_ok())' '    Some(into.is_ok() || (unread.get() && false))' \
+   which_seats_work_can_be_merged_is_known_before_it_is_asked_for
+# DNWK51 a copy of a registered repository counts as one that merges
+kg $'    if crate::repos::is_repo_copy(&author) {\n        return Err(' \
+   $'    if crate::repos::is_repo_copy(&author) {\n        return Ok(author);\n    }\n    if false {\n        return Err(' \
+   which_seats_work_can_be_merged_is_known_before_it_is_asked_for
+
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::
 cargo test -p aibd --locked --lib dev_flow_api::tests::called::
 cargo test -p aibd --locked --lib dev_flow_desk::tests::
+cargo test -p aibd --locked --lib seats::tests::
 cargo test -p aib-store --locked --lib flow::tests::
