@@ -10,7 +10,7 @@
 //!   AIB read, not a proof; review, the person's own try and the merge gate stay.
 
 use crate::receipt_run as rr;
-use aib_store::flow::receipts::{ReceiptRow, ReportRun, AGAIN, REFUSED};
+use aib_store::flow::receipts::{ReceiptRow, ReportRun, AGAIN, REFUSED, UNREAD};
 use aib_store::flow::testers::{Standing, Works};
 use aib_store::flow::{FlowDb, Role};
 use serde::{Deserialize, Serialize};
@@ -65,13 +65,28 @@ pub(crate) fn wanted(db: &FlowDb, cell: &str, version: i64) -> aib_store::Result
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The tests of this thread have a runner whose receipts pass.
+    pub(crate) static PASSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether aibd's runner can give a receipt that passes for `proof`, by its own word.
+pub(crate) fn can_be_had(proof: Proof) -> bool {
+    #[cfg(test)]
+    if PASSES.with(std::cell::Cell::get) {
+        return true;
+    }
+    rr::gives(proof == Proof::Knives)
+}
+
 /// How often a receipt that cannot be used, or was lost, is asked for again by itself: once.
 const TRIES: usize = 2;
 
 /// What aibd read in a finished receipt, as the flow keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(crate) struct Read {
-    /// It ran the tests, or a step before them failed on the code.
+    /// It says something of the code: the steps passed, or one failed on it ([`of_the_code`]).
     pub(crate) result: bool,
     pub(crate) green: bool,
     pub(crate) sandbox: bool,
@@ -86,15 +101,26 @@ pub(crate) struct Read {
     pub(crate) out_sha: String,
 }
 
+/// Whether a reason of [`crate::receipt_check`] is the code's: a step or a test red, a knife not
+/// caught. All others are the machine's or the receipt's own (18992 on f50593369 L1), and the
+/// writer can do nothing about them.
+fn of_the_code(why: &str) -> bool {
+    match why.strip_prefix("rc_nonzero:") {
+        Some(step) => step != "restored",
+        None => ["tests_failed", "knives_not_all_bit", "knives_missed"].contains(&why),
+    }
+}
+
 impl Read {
     /// Of a run that ended with a `.out`; none: there is nothing read.
     pub(crate) fn of(run: &rr::Run) -> Option<Read> {
         let v = run.verdict.as_ref()?;
         let odd = |r: &String| r.starts_with("seal_") || r.starts_with("head_");
-        let ran = v.tests.is_some() || v.reasons.iter().any(|r| r.starts_with("rc_nonzero"));
+        let passed = v.green || v.sandbox || v.narrow;
+        let says = passed || v.reasons.iter().any(|r| of_the_code(r));
         let (t, k) = (v.tests, v.knives);
         Some(Read {
-            result: ran && !v.reasons.iter().any(odd),
+            result: says && !v.reasons.iter().any(odd),
             green: v.green,
             sandbox: v.sandbox,
             narrow: v.narrow || run.scope == "narrow",
@@ -195,10 +221,6 @@ impl Stand {
     }
 }
 
-fn under_way(r: &ReceiptRow) -> bool {
-    [rr::ASKING, rr::WAITING_OWNER, rr::RUNNING].contains(&r.state.as_str())
-}
-
 fn passes(r: &ReceiptRow, proof: Proof) -> bool {
     Read::of_row(r).map(|r| of_read(&r, proof)) == Some(Got::Passes)
 }
@@ -291,7 +313,7 @@ pub(crate) fn rows_for(
     let mut rows = db.receipts_of(&of.seat, &of.head)?;
     let last = rows.iter().map(|r| (r.run.clone(), r.clone()));
     let last: HashMap<String, ReceiptRow> = last.collect();
-    let counts = |r: &ReceiptRow| under_way(r) || r.at >= of.at || passes(r, proof);
+    let counts = |r: &ReceiptRow| r.under_way() || r.at >= of.at || passes(r, proof);
     rows.retain(|r| last.get(&r.run).is_some_and(counts));
     Ok(rows)
 }
@@ -314,16 +336,20 @@ pub(crate) fn stand_of(
     };
     let rows = rows_for(db, &of, proof)?;
     let last = db.receipts_last(&of.seat)?;
-    let running = last.iter().filter(|r| under_way(r)).count();
+    let running = last.iter().filter(|r| r.under_way()).count();
     let got = stand(&rows, proof, running);
     // only its own seat asks for a receipt of a head, so nobody can ask for this one now
     let another = db.writer(item)?.is_some_and(|w| w != of.seat);
-    Ok(if another && got != Stand::Ready {
-        Stand::Moved
-    } else {
-        got
+    Ok(match got {
+        Stand::Ready => got,
+        _ if another => Stand::Moved,
+        // chosen while there was a runner for it: nobody is asked for what cannot come
+        Stand::Ask | Stand::Full if !can_be_had(proof) => Stand::Person(NOT_HAD.to_owned()),
+        got => got,
     })
 }
+
+const NOT_HAD: &str = "receipt_not_joined";
 
 /// The cell and version `item` stands in with its tester, past any 問你; none: it does not.
 fn in_test(db: &FlowDb, item: &str) -> aib_store::Result<Option<(String, i64)>> {
@@ -346,17 +372,13 @@ pub(crate) fn ask_words(db: &FlowDb, item: &str) -> aib_store::Result<Option<Str
     let Some((cell, version)) = in_test(db, item)? else {
         return Ok(None);
     };
-    let Wanted::Proof(proof) = wanted(db, &cell, version)? else {
+    let Wanted::Proof(_) = wanted(db, &cell, version)? else {
         return Ok(None);
     };
     let of = done_head(db, item)?.filter(|of| crate::send_back::sha_ok(&of.head));
-    let knives = match proof {
-        Proof::Suite => "",
-        Proof::Knives => ",刀要一起送,每一把都要咬到",
-    };
     Ok(of.map(|of| {
         format!(
-            "用 seat_receipt 工具要一張收據:do=ask、scope=full、head={}{knives};真人會按一次指紋,\
+            "用 seat_receipt 工具要一張收據:do=ask、scope=full、head={};真人會按一次指紋,\
              沒有結果以前不要改碼;回 receipt_cooling 就過五分鐘再要",
             of.head
         )
@@ -474,24 +496,39 @@ pub(crate) fn keep(db: &FlowDb, mut r: ReceiptRow) -> aib_store::Result<bool> {
     db.receipt_put(r)
 }
 
-/// [`keep`] in aibd's file, and whoever is to do something by it called. The plugin off: a start,
-/// or its switch, catches up.
-fn kept(r: ReceiptRow) {
+/// aibd's file, while the plugin is on: off, a start or its switch catches up.
+fn file() -> Option<FlowDb> {
     if !crate::dev_flow::plugin_on() {
-        return;
+        return None;
     }
-    let Ok(db) = crate::dev_flow::opened() else {
+    crate::dev_flow::opened().ok()
+}
+
+/// [`keep`] in aibd's file, and who it concerns told ([`crate::dev_flow_steps::Steps::receipt`]).
+fn kept(r: ReceiptRow) {
+    let Some(db) = file() else {
         return;
     };
-    match keep(&db, r) {
-        Ok(true) => {
-            if let Some(s) = crate::dev_flow_steps::steps() {
-                s.desk().everyone();
-            }
-        }
-        Ok(false) => {}
-        Err(e) => tracing::warn!(error = %e, "dev-flow: what became of a receipt not kept"),
+    let new = match crate::dev_flow_steps::steps() {
+        Some(s) => s.receipt(r),
+        None => keep(&db, r),
+    };
+    if let Err(e) = new {
+        tracing::warn!(error = %e, "dev-flow: what became of a receipt not kept");
     }
+}
+
+/// The tasks `seat` writes that stand with their tester, and their projects: what a receipt of
+/// it may be waited for by.
+pub(crate) fn waited_by(db: &FlowDb, seat: &str) -> aib_store::Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for item in db.items_of_seat(seat, Role::Write)? {
+        if in_test(db, &item)?.is_some() {
+            let row = db.item(&item)?;
+            out.extend(row.map(|i| (i.id, i.project)));
+        }
+    }
+    Ok(out)
 }
 
 /// A run changed ([`crate::receipt_run`]).
@@ -510,9 +547,34 @@ pub(crate) fn not_taken(ask: &rr::Ask, why: &str) {
 /// At a start, before the calls are looked at: what became of the runs while the flow did not
 /// hear it.
 pub(crate) fn caught_up() {
-    for run in rr::kept() {
-        seen(&run);
+    let Some(db) = file() else {
+        return;
+    };
+    // these before the list: a run is in the list before the flow is told of it
+    let on = db.receipts_under_way().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "dev-flow: the receipts under way not read");
+        Vec::new()
+    });
+    let list = rr::kept();
+    for run in list.iter().flatten() {
+        seen(run);
     }
+    for r in gone(on, list.as_deref()) {
+        kept(r);
+    }
+}
+
+/// What is said of the runs `on`, under way as far as the flow knows, that aibd's list has no
+/// more: lost; of all of them when it does not read (none): nothing is known, the person's (R25).
+fn gone(on: Vec<ReceiptRow>, list: Option<&[rr::Run]>) -> Vec<ReceiptRow> {
+    let there = |r: &ReceiptRow| list.is_some_and(|l| l.iter().any(|o| o.run_id == r.run));
+    let state = list.map_or(UNREAD, |_| rr::LOST);
+    let on = on.into_iter().filter(|r| !there(r));
+    on.map(|r| ReceiptRow {
+        state: state.to_owned(),
+        ..r
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -606,10 +668,95 @@ mod tests {
             };
             assert_eq!(got, want, "reason: {why}");
         }
+        // a no at the fingerprint ends the run itself
+        let no = [row("a", rr::RED, Some("owner_refused"), None)];
+        assert_eq!(stand(&no, Proof::Suite, 0), person("owner_refused"));
         let odd = [row("a", "of_a_later_aib", None, None)];
         assert_eq!(stand(&odd, Proof::Suite, 0), person("unread"));
         let bare = [row("a", rr::DONE, None, None)];
         assert_eq!(stand(&bare, Proof::Suite, 0), person("unread"));
+    }
+
+    // DRC6 (18992 on f50593369 L1) what is red and says nothing of the code is no fail of it: a
+    // reason a row
+    #[test]
+    fn only_what_is_red_of_the_code_is_its_fail() {
+        let ask = rr::Ask {
+            run_id: "r".to_owned(),
+            seat_id: "seat_a".to_owned(),
+            head: H.to_owned(),
+            narrow: false,
+            tests: Vec::new(),
+            by_seat: true,
+        };
+        let says = |why: &str| {
+            let mut run = rr::reserved(&ask, "t");
+            run.verdict = Some(crate::receipt_check::Verdict {
+                green: false,
+                reasons: vec![why.to_owned()],
+                narrow: false,
+                tests: Some(crate::receipt_check::Tests {
+                    suites: 3,
+                    passed: 9,
+                    failed: 0,
+                    ignored: 0,
+                }),
+                knives: None,
+                sandbox: false,
+            });
+            Read::of(&run).map(|r| of_read(&r, Proof::Suite))
+        };
+        for why in ["rc_nonzero:fmt", "rc_nonzero:test", "tests_failed"] {
+            assert_eq!(says(why), Some(Got::Fails), "reason: {why}");
+        }
+        for why in ["knives_missed", "knives_not_all_bit"] {
+            assert_eq!(says(why), Some(Got::Fails), "reason: {why}");
+        }
+        for why in [
+            "rc_nonzero:restored",
+            "rc_missing:test",
+            "sandbox_count_differs",
+            "sandbox_names_differ",
+            "tests_total_twice",
+            "red_line:RECEIPT-INVALID",
+            "seal_mismatch",
+            "head_moved",
+            "of_a_later_aib",
+        ] {
+            assert_eq!(says(why), Some(Got::Nothing), "reason: {why}");
+        }
+    }
+
+    // DRC7 (18992 on f50593369 L3) a run under way that the list has no more is lost; when the
+    // list does not read, nothing is known of any. The states under way are the runner's
+    #[test]
+    fn a_run_the_list_has_no_more_is_not_under_way() {
+        let on = || vec![row("a", rr::RUNNING, None, None), row("b", rr::ASKING, None, None)];
+        let ask = rr::Ask {
+            run_id: "a".to_owned(),
+            seat_id: "seat_a".to_owned(),
+            head: H.to_owned(),
+            narrow: false,
+            tests: Vec::new(),
+            by_seat: true,
+        };
+        let list = [rr::reserved(&ask, "t")];
+        let said = |list: Option<&[rr::Run]>| -> Vec<(String, String)> {
+            let rows = gone(on(), list);
+            rows.into_iter().map(|r| (r.run, r.state)).collect()
+        };
+        let of = |run: &str, state: &str| (run.to_owned(), state.to_owned());
+        assert_eq!(said(Some(&list)), [of("b", rr::LOST)]);
+        assert_eq!(said(None), [of("a", UNREAD), of("b", UNREAD)]);
+        let unread = [row("a", UNREAD, None, None)];
+        assert_eq!(stand(&unread, Proof::Suite, 0), person("unread"));
+        for state in [rr::ASKING, rr::WAITING_OWNER, rr::RUNNING] {
+            assert!(row("a", state, None, None).under_way(), "reason: {state}");
+        }
+        let ended = [rr::LOST, rr::DONE, rr::RED, rr::PASSED_IN_SANDBOX, rr::WITHDRAWN];
+        for state in ended.into_iter().chain([REFUSED, UNREAD]) {
+            assert!(!row("a", state, None, None).under_way(), "reason: {state}");
+        }
     }
 
     // DRC3 (§3) asked for once more by itself after one lost; withdrawn, never; after the person's
@@ -635,6 +782,14 @@ mod tests {
         assert_eq!(suite(&box_, 0), person("sandbox"), "reason: run_again");
         let on = [row("a", rr::WAITING_OWNER, None, None)];
         assert_eq!(suite(&on, 1), Stand::Owner);
+        let some = Read {
+            narrow: true,
+            green: false,
+            ..read()
+        };
+        let some = |run: &str| row(run, rr::RED, None, Some(&some));
+        assert_eq!(suite(&[some("a")], 0), Stand::Ask);
+        assert_eq!(suite(&[some("a"), some("b")], 0), person("narrow"));
         // one that passed is there whatever came after it
         let passed = [row("a", rr::DONE, None, Some(&read())), lost("b")];
         assert_eq!(suite(&passed, 0), Stand::Ready);

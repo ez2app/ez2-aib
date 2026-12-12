@@ -170,6 +170,17 @@ pub trait ReceiptRunner: Send + Sync {
     fn skips(&self) -> Option<(Vec<String>, String)> {
         None
     }
+    /// Whether a run of it can end as a cell of the flow may ask (FLOW 2.4.6): the whole suite,
+    /// no test skipped for a sandbox, and with `knives` each knife sent and caught. While it
+    /// cannot, no cell is let ask: each try would spend the person's fingerprint for nothing.
+    fn gives(&self, _knives: bool) -> bool {
+        false
+    }
+}
+
+/// What the runner there is now [`ReceiptRunner::gives`].
+pub fn gives(knives: bool) -> bool {
+    runner().gives(knives)
 }
 
 /// The runner aibd has until one is set: nothing is run.
@@ -528,22 +539,26 @@ pub fn file_held() -> bool {
 
 /// The runs on disk: a plain file only (a link there is not followed, 5d33a L1).
 fn load() -> Vec<Run> {
-    let Some(p) = crate::workspace::data_file(FILE) else {
-        return Vec::new();
-    };
+    on_disk().unwrap_or_default()
+}
+
+/// [`load`], none when there is a list and it does not read (no list yet: no runs).
+fn on_disk() -> Option<Vec<Run>> {
+    let p = crate::workspace::data_file(FILE)?;
     match std::fs::symlink_metadata(&p) {
-        Ok(m) if m.is_file() && m.len() <= MAX_FILE => {
-            let runs = std::fs::read(&p).map(|b| parse(&b)).unwrap_or_default();
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            aged(
-                runs,
-                &crate::sessions::rfc3339_of_unix(now.saturating_sub(ASKING_SECS)),
-            )
-        }
-        _ => Vec::new(),
+        Ok(m) if m.is_file() && m.len() <= MAX_FILE => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Ok(_) | Err(_) => return None,
     }
+    let runs = serde_json::from_slice::<List>(&std::fs::read(&p).ok()?);
+    let runs = runs.ok()?.runs;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    Some(aged(
+        runs,
+        &crate::sessions::rfc3339_of_unix(now.saturating_sub(ASKING_SECS)),
+    ))
 }
 
 /// Written as the other lists of the data folder are: readable by this user only, a new file
@@ -573,10 +588,10 @@ fn change(run_id: &str, change: impl FnOnce(&mut Run, &str) -> bool) -> Result<O
 }
 
 /// The runs there are, the oldest first: for what the flow keeps of them at a start
-/// ([`crate::dev_flow_receipt::caught_up`]).
-pub fn kept() -> Vec<Run> {
+/// ([`crate::dev_flow_receipt::caught_up`]). None: the list does not read.
+pub fn kept() -> Option<Vec<Run>> {
     let _one = lock();
-    load()
+    on_disk()
 }
 
 /// One run by its id, of any seat (G6 [`crate::verify_run::RECEIPT`] reads them too).

@@ -52,7 +52,7 @@ use crate::dev_flow_receipt::{self as receipt, Proof};
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{Reporting, Steps, Stop, CODE};
 use aib_core::flowrec::event::{
-    CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, TOOL_REFUSED,
+    CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, RECEIPT_CHANGED, TOOL_REFUSED,
 };
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{
@@ -252,6 +252,9 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
             "a receipt is read for a cell the tester works: give the cell to the tester",
         ));
     }
+    if let Some(w) = receipt_not_had(proof.as_deref()) {
+        return Err(bad(w.code, w.message));
+    }
     Ok(Body {
         name: b.name,
         todo: b.todo,
@@ -299,6 +302,18 @@ pub fn not_joined(body_json: &str) -> Option<rb::Wrong> {
     None
 }
 
+/// A cell asks for a receipt that aibd's runner cannot give now (18992, afb95, aeb5c on f50593369
+/// M1): one that went in all the same would wait for the person for good
+/// ([`receipt::stand_of`]).
+fn receipt_not_had(proof: Option<&str>) -> Option<rb::Wrong> {
+    let proof = Proof::parse(proof?)?;
+    (!receipt::can_be_had(proof)).then_some(rb::Wrong {
+        code: "custom_receipt_not_joined",
+        message: "a receipt runs in a sandbox that skips some tests, and sends no knives: none \
+                  would be enough yet, so a cell cannot ask for one",
+    })
+}
+
 /// [`not_joined`] on every custom cell of an edit's cells, each one's latest version.
 pub(crate) fn bodies_joined(db: &FlowDb, cells: &[Cell]) -> Result<(), Refused> {
     let latest = db.custom_latest().map_err(read_failed)?;
@@ -306,6 +321,10 @@ pub(crate) fn bodies_joined(db: &FlowDb, cells: &[Cell]) -> Result<(), Refused> 
         let id = text_setting(c, CUSTOM_CELL);
         let v = latest.iter().find(|v| Some(v.cell.as_str()) == id);
         if let Some(w) = v.map_or(Some(UNREAD), |v| not_joined(&v.body_json)) {
+            return Err(bad(w.code, w.message));
+        }
+        let body = v.and_then(|v| serde_json::from_str::<Body>(&v.body_json).ok());
+        if let Some(w) = body.and_then(|b| receipt_not_had(b.proof.as_deref())) {
             return Err(bad(w.code, w.message));
         }
         let tested = v.is_some_and(|v| works_of(&v.body_json) == Some(Works::Tester));
@@ -1950,6 +1969,18 @@ fn tell_reported(store: &Store, r: &CellReportRow) {
         CELL_REPORTED,
         &r.at,
         json!({ "item": r.item, "step": r.step, "result": r.result }),
+    );
+}
+
+/// `dev_flow.receipt.changed`: the item and its project, whose page reads again.
+pub(crate) fn tell_receipt(store: &Store, item: &str, project: &str, at: &str) {
+    tell(
+        store,
+        new_id("ev_"),
+        format!("{REPORT_AGG_PREFIX}{item}"),
+        RECEIPT_CHANGED,
+        at,
+        json!({ "item": item, "project_id": project }),
     );
 }
 

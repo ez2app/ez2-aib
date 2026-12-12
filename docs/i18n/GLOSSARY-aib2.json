@@ -8798,6 +8798,28 @@
       "scope_note": "FLOW 2.4 自己創造格子:頁面字(does)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
     },
     {
+      "key": "ui.devflow.custom.by_tester",
+      "zh-TW": "測的 AI 來做,不是寫的 AI",
+      "en": "Worked by the AI that tests, not the one that writes",
+      "ja": "書く AI ではなく、テストする AI がする",
+      "ko": "쓰는 AI가 아니라 테스트하는 AI가 함",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 自己創造格子:頁面字(by_tester)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
+      "key": "ui.devflow.custom.wants_proof",
+      "zh-TW": "要一張你按過指紋的測試收據",
+      "en": "Asks for a test receipt you approve by fingerprint",
+      "ja": "あなたが指紋で認めたテストのレシートが要る",
+      "ko": "지문으로 승인한 테스트 영수증이 필요함",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.4.6 自己創造格子:頁面字(wants_proof)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-custom.js 同字"
+    },
+    {
       "key": "ui.devflow.custom.does_none",
       "zh-TW": "不做對外的事",
       "en": "Does nothing outside",

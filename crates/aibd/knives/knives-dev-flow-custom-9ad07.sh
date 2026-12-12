@@ -563,8 +563,8 @@ ts '        if tester.is_some_and(|s| self.call.gone(&s)) {' \
    '        if tester.is_some_and(|s| self.call.gone(&s) && s.is_empty()) {' \
    tasks_of_a_tester_put_away_have_another_one_named
 # DFK17 (aeb5c on 5b0e160f4 L2) a done that failed is handed in again only with other work
-ts '            if same && !rd(self.failed_last(&f.item.id))? {' \
-   '            if same && !(rd(self.failed_last(&f.item.id))? && f.id.is_empty()) {' \
+ts '            if same && !rd(self.tested_again(&f.item.id))? {' \
+   '            if same && !(rd(self.tested_again(&f.item.id))? && f.id.is_empty()) {' \
    a_done_that_failed_is_handed_in_again_as_it_is
 # DFK18 (afb95 on 5b0e160f4 L2) a writer before it is told what the tester said
 td '        let failed = if writer.as_deref() == Some(seat) {' \
@@ -631,8 +631,8 @@ rc '    let read = Read::of_row(last).filter(|r| r.result);' \
    '    let read = Some(Read::of_row(last).filter(|r| r.result).unwrap_or_default());' \
    a_report_names_a_receipt_that_shows_it
 # DRK12 what was refused before the done was handed in again holds it
-rc '    let counts = |r: &ReceiptRow| under_way(r) || r.at >= of.at || passes(r, proof);' \
-   '    let counts = |r: &ReceiptRow| under_way(r) || !of.at.is_empty() || passes(r, proof);' \
+rc '    let counts = |r: &ReceiptRow| r.under_way() || r.at >= of.at || passes(r, proof);' \
+   '    let counts = |r: &ReceiptRow| r.under_way() || !of.at.is_empty() || passes(r, proof);' \
    a_head_nobody_can_ask_for_is_handed_in_again
 # DRK13 another seat named to write it is asked for a receipt it cannot have
 rc '    let another = db.writer(item)?.is_some_and(|w| w != of.seat);' \
@@ -650,8 +650,8 @@ rn '            Some(Testing::Ask) => return Ok(Ask::After(DO_RECEIPT, done)),' 
    '            Some(Testing::Ask) => return Ok(Ask::After(DO_REPORT, done)),' \
    the_writer_asks_and_the_tester_names_it
 # DRK17 what waits for the person is in no list of the person's
-rn $'                        out.insert((why, id.clone()));\n                    }' \
-   $'                        let _ = why;\n                    }' \
+rn '                    if matches!(why, Why::Receipt | Why::ReceiptOwner | Why::Later) {' \
+   '                    if matches!(why, Why::Later) {' \
    a_receipt_lost_twice_is_the_persons_to_ask_for
 # DRK18 an ok is taken with no receipt
 rs '            return if ok {' '            return if ok && !r.seat.is_empty() { Ok(None) } else if ok {' \
@@ -662,7 +662,7 @@ rs '            Some(_) => receipt::moved(&self.db, item),' \
    a_head_nobody_can_ask_for_is_handed_in_again
 # DRK20 the person asks again for what it is not waited for with
 ra '    if at.asked || at.works != Works::Tester || stand.why().is_none() {' \
-   '    if at.asked || at.works != Works::Tester {' \
+   '    if at.asked || at.works != Works::Tester || (stand.why().is_none() && now.is_empty()) {' \
    a_receipt_lost_twice_is_the_persons_to_ask_for
 # DRK21 a tester's cell is put before the work is handed in
 ra '        if tested && id.is_some_and(|id| before_done(cells, id)) {' \
@@ -675,6 +675,47 @@ ra '        if checked.worker.is_some() && runs_before_done(db, &b.cell).map_err
 # DRK23 a receipt is asked for of a cell nobody but its writer works
 ra '    if proof.is_some() && worker.is_none() {' '    if proof.is_none() && worker.is_some() && b.name.is_empty() {' \
    a_testers_cell_comes_after_the_hand_in
+# DRK24 a cell asks for a receipt the runner cannot give, in a rulebook edited
+ra '        if let Some(w) = body.and_then(|b| receipt_not_had(b.proof.as_deref())) {' \
+   '        if let Some(w) = body.and_then(|b| receipt_not_had(b.worker.as_deref())) {' \
+   no_cell_asks_for_a_receipt_that_cannot_be_had
+# DRK25 ... and one made or edited may ask for it
+ra '    if let Some(w) = receipt_not_had(proof.as_deref()) {' \
+   '    if let Some(w) = receipt_not_had(worker.as_deref()) {' \
+   no_cell_asks_for_a_receipt_that_cannot_be_had
+# DRK26 its writer is asked, and the person's fingerprint, for what cannot come
+rc '        Stand::Ask | Stand::Full if !can_be_had(proof) => Stand::Person(NOT_HAD.to_owned()),' \
+   '        Stand::Full if !can_be_had(proof) => Stand::Person(NOT_HAD.to_owned()),' \
+   no_cell_asks_for_a_receipt_that_cannot_be_had
+# DRK27 the runner says it gives what its best run does not come to
+python3 -I scripts/knife.py crates/aibd/src/receipt_run.rs \
+  $'    fn gives(&self, _knives: bool) -> bool {\n        false' \
+  $'    fn gives(&self, _knives: bool) -> bool {\n        true' \
+  --expect-fail the_best_run_comes_to_what_the_runner_gives \
+  -- cargo test -p aibd --locked --lib receipt_runner::tests::
+# DRK28 what is red of the machine is said to be the work's
+rc '        let says = passed || v.reasons.iter().any(|r| of_the_code(r));' \
+   '        let says = passed || v.tests.is_some() || v.reasons.iter().any(|r| of_the_code(r));' \
+   only_what_is_red_of_the_code_is_its_fail
+# DRK29 a run the list has no more runs for good
+rc '    let on = on.into_iter().filter(|r| !there(r));' \
+   '    let on = on.into_iter().filter(|r| there(r));' a_run_the_list_has_no_more_is_not_under_way
+# DRK30 a word that comes late puts an ended run back under way
+python3 -I scripts/knife.py crates/aib-store/src/flow/receipts.rs \
+  '            let past = |l: &ReceiptRow| stage(&l.state) > stage(&r.state);' \
+  '            let past = |l: &ReceiptRow| stage(&l.state) > ENDED + stage(&r.state);' \
+  --expect-fail a_word_that_comes_late_changes_nothing \
+  -- cargo test -p aib-store --locked --lib flow::receipts::tests::
+# DRK31 one refused again for the same reason is not said: nobody is asked, nobody waited for
+python3 -I scripts/knife.py crates/aib-store/src/flow/receipts.rs \
+  '            let last = last.filter(|l| l.state != REFUSED);' \
+  '            let last = last.filter(|l| l.state != AGAIN);' \
+  --expect-fail a_word_that_comes_late_changes_nothing \
+  -- cargo test -p aib-store --locked --lib flow::receipts::tests::
+# DRK32 no page hears that a task waits for the person
+rs '        for (item, project) in receipt::waited_by(&self.db, &seat)? {' \
+   '        for (item, project) in receipt::waited_by(&self.db, &at)? {' \
+   a_page_hears_what_became_of_a_receipt
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

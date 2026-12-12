@@ -978,7 +978,9 @@ impl<'a> Project<'a> {
         }
         match testing {
             Some(Testing::Failed) => return Ok(Ask::Back(DO_DONE)),
-            Some(Testing::In | Testing::Ask | Testing::Waits(_)) if self.db.sent_back_now(id)? => {
+            Some(Testing::In | Testing::Ask | Testing::Waits(_))
+                if self.db.sent_back_now(id)? =>
+            {
                 return Ok(Ask::Back(DO_DONE));
             }
             Some(Testing::Ask) => return Ok(Ask::After(DO_RECEIPT, done)),

@@ -1054,14 +1054,16 @@ One tester tests one task at a time (2.4.6). A step that would enter its cell, o
 | `owner`, `running` | the person's fingerprint; the run |
 | `ready` | the tester's report |
 | `moved` | the writer to hand in again: its head is not the done's any more (`head_not_seat_head`), or another seat writes the task now. Taken though the head is the same |
-| `person` | the person: `why` is one of the runner's reasons, `withdrawn`, `sandbox` (it ran in the sandbox, with tests skipped), `narrow`, `no_knives`, `lost`, or `unread` |
+| `person` | the person: `why` is one of the runner's reasons, `withdrawn`, `sandbox` (it ran in the sandbox, with tests skipped), `narrow`, `no_knives`, `lost`, `unread` (what came says nothing of the code, or the list of runs did not read), or `receipt_not_joined` (the runner there is now gives none that would pass) |
 | `later` | a later AIB: what the cell asks for is not known to this one |
+
+No cell can ask for one yet: the runner there is runs every suite in a sandbox that skips some tests, and sends no knives, so no receipt of it passes. A cell made, edited or proposed with `proof` `suite` or `knives` is 400 `custom_receipt_not_joined` (at `dry_run` too), and one kept from when there was a better runner comes into no rulebook. The runner says what it gives (`ReceiptRunner::gives`), and a test holds that to its best run. A red receipt is the work's only when a step, a test or a knife is red; any other reason is the person's to look at.
 
 `passes` is a full receipt, green, not of the sandbox, of the head and the seat of the latest done; for `knives` with one knife at least, each caught. A report names its receipt in `run`: an `ok` one that passes, a `not_ok` one that has a result of the tests (a green one too). Else 409, nothing kept: `receipt_needed`, `receipt_no_verdict`, `receipt_not_of_this_work`, `receipt_red`, `receipt_not_enough`; `run` where the cell asks for none, `receipt_not_wanted`. What AIB read in it is kept with the report (`cell_report_runs`). What became of each run of a seat that writes a task is kept in `receipt_rows` when it happens, and caught up at a start; a run that ended before the latest done was filed counts only when it passes. An AI on this account can change the list the runs are kept in: "AIB read the receipt" is said, no more, and the review, the person's own try and the merge gate stay.
 
 ### Custom cell events
 
-Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "step", "result"}`. Ids and codes only, never a cell's words.
+Aggregate type `dev_flow_custom`: `dev_flow.custom_cell.changed` `{"cell", "version", "used_by"}` (graphs), `dev_flow.custom_cell.proposal` `{"proposal", "what"}` (`proposed`, `accepted`, `declined`), `dev_flow.tool.refused` `{"seat", "item", "cell", "tool", "reason"}` once a seat, tool, reason and minute, `dev_flow.cell.reported` `{"item", "step", "result"}`, `dev_flow.receipt.changed` `{"item", "project_id"}` (2.4.6: what became of a receipt the task may wait for). Ids and codes only, never a cell's words.
 
 `dev_flow.file_state` `{"unreadable"}` (aggregate id `dev-flow:file`): the flow's file stopped reading, or reads again, once a change. It is in the main database, so it is told when the flow's own file is the broken one.
 

@@ -87,7 +87,7 @@ use aib_store::flow::custom::{
 };
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::layers::Layers;
-use aib_store::flow::receipts::ReportRun;
+use aib_store::flow::receipts::{ReceiptRow, ReportRun};
 use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
@@ -991,6 +991,20 @@ impl Steps {
         if self.inbox.set(inbox).is_err() {
             tracing::warn!("dev-flow: the inbox was set already");
         }
+    }
+
+    /// What became of a receipt, kept ([`receipt::keep`]): the seats' calls are looked at, and
+    /// the pages hear of the tasks that may wait for it. Whether it was new.
+    pub(crate) fn receipt(&self, r: ReceiptRow) -> aib_store::Result<bool> {
+        let (seat, at) = (r.seat.clone(), r.at.clone());
+        if !receipt::keep(&self.db, r)? {
+            return Ok(false);
+        }
+        for (item, project) in receipt::waited_by(&self.db, &seat)? {
+            crate::dev_flow_custom::tell_receipt(&self.store, &item, &project, &at);
+        }
+        self.desk.everyone();
+        Ok(true)
     }
 
     /// What each seat is called to do.
@@ -2428,11 +2442,7 @@ impl Steps {
     /// The receipt the report names, as aibd read it (2.4.6 §2, §3); none: the cell asks for none.
     /// One that asks takes no report without: an `ok` needs one that passes, a `not_ok` one that
     /// has a result of the tests.
-    fn receipt_named(
-        &self,
-        r: &Reporting<'_>,
-        o: &OwnCell,
-    ) -> Result<Option<ReportRun>, Stop> {
+    fn receipt_named(&self, r: &Reporting<'_>, o: &OwnCell) -> Result<Option<ReportRun>, Stop> {
         let ok = r.result == REPORT_OK;
         let no = |code: &str, message: &str| {
             let of = json!({ "cell": o.cell, "run": r.run });

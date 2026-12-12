@@ -5,19 +5,25 @@ use super::*;
 use crate::dev_flow_board::waiting_answer;
 use crate::dev_flow_custom::{again_answer, edit_answer, EDIT, RECEIPT_AGAIN};
 use crate::dev_flow_now::DO_RECEIPT;
-use crate::dev_flow_receipt::{done_head, keep, Read};
+use crate::dev_flow_receipt::{done_head, keep, Read, PASSES};
 use crate::receipt_run as rr;
 use aib_store::flow::receipts::{ReceiptRow, REFUSED};
 
 const LATER: &str = "2026-12-11T10:00:00.000Z";
 const LAST: &str = "2026-12-11T11:00:00.000Z";
 
-/// The person's cell `name`, given to the tester, asking for `proof`.
+/// The person's cell `name`, given to the tester, asking for `proof`; from here on there is a
+/// runner whose receipts pass.
 fn given(h: &Here, id: &str, name: &str, proof: &str, key: &str) -> Said {
+    PASSES.with(|p| p.set(true));
+    edited(h, id, 1, name, proof, key)
+}
+
+fn edited(h: &Here, id: &str, base: i64, name: &str, proof: &str, key: &str) -> Said {
     let b = json!({
         "type": EDIT,
         "cell": id,
-        "base_version": 1,
+        "base_version": base,
         "body": { "name": name, "todo": OWN_TODO, "worker": "tester", "proof": proof },
         "idem_key": key,
     });
@@ -72,8 +78,8 @@ fn told_at(h: &Here, head: &str, run: &str, state: &str, read: Option<&Read>, at
         read: read.map(|r| serde_json::to_string(r).expect("json")),
         at: at.to_owned(),
     };
-    assert!(keep(&h.db, row).expect("keep"), "precondition: kept");
-    h.steps.desk().everyone();
+    let new = h.steps.receipt(row);
+    assert!(new.expect("keep"), "precondition: kept");
 }
 
 fn head_of(h: &Here, item: &str) -> String {
@@ -98,8 +104,8 @@ fn refused_at(h: &Here, item: &str, run: &str, why: &str, at: &str) {
         read: None,
         at: at.to_owned(),
     };
-    assert!(keep(&h.db, row).expect("keep"), "precondition: kept");
-    h.steps.desk().everyone();
+    let new = h.steps.receipt(row);
+    assert!(new.expect("keep"), "precondition: kept");
 }
 
 /// `C` says `how` of the cell, naming `run`.
@@ -267,6 +273,34 @@ fn a_receipt_lost_twice_is_the_persons_to_ask_for() {
     // a reason of the machine is the person's at once
     refused_at(&h, item, "r3", "disk_low", AT);
     assert_eq!(stand(&h, item), at("person", "disk_low"));
+    // asked again, and refused for the same reason: one refused leaves its number to the next
+    ok(again(&h, item, "a3"));
+    assert_eq!(act_of(&h, A), DO_RECEIPT);
+    refused_at(&h, item, "r3", "disk_low", AT);
+    assert_eq!(stand(&h, item), at("person", "disk_low"), "reason: unsaid");
+    assert_eq!(rows(&h, "receipt"), 1, "reason: nobody_is_waited_for");
+}
+
+// TRR10 (aeb5c on f50593369 M3) a page hears that the task waits for the person now, and for a
+// receipt that came: the task and its project, once each, nothing of the run
+#[test]
+fn a_page_hears_what_became_of_a_receipt() {
+    let h = here();
+    let t = asked_for(&h, "suite");
+    let heard = || -> Vec<Value> {
+        let all = h.store.events_after(0, 10_000).expect("events");
+        all.into_iter()
+            .filter(|e| e.event_type == aib_core::flowrec::event::RECEIPT_CHANGED)
+            .map(|e| e.payload)
+            .collect()
+    };
+    assert!(heard().is_empty(), "precondition");
+    refused_at(&h, &t[0], "r1", "disk_low", AT);
+    let project = h.db.item(&t[0]).expect("read").expect("item").project;
+    let want = json!({ "item": t[0], "project_id": project });
+    assert_eq!(heard(), [want]);
+    told(&h, &t[0], "r1", rr::WAITING_OWNER, None);
+    assert_eq!(heard().len(), 2);
 }
 
 // TRR5 (§3) the writer's head is not the done's any more: it hands in again, with the same head
@@ -295,6 +329,12 @@ fn a_head_nobody_can_ask_for_is_handed_in_again() {
     let t = asked_for(&h, "suite");
     ok(h.page(&assign(&t[0], "write", D, "w2")));
     assert_eq!(act_of(&h, D), DO_DONE, "reason: nobody_can_ask");
+    // one that passed before another seat was named is good still
+    let h = here();
+    let t = asked_for(&h, "suite");
+    told(&h, &t[0], "r1", rr::DONE, Some(&read_of(0, 0, 0)));
+    ok(h.page(&assign(&t[0], "write", D, "w3")));
+    assert_eq!(stand(&h, &t[0]), at("ready", ""), "reason: asked_twice");
 }
 
 // TRR6 (§3) two of the writer's under way, of other heads: it is asked once one of them ended
@@ -341,6 +381,35 @@ fn a_testers_cell_comes_after_the_hand_in() {
     assert_eq!(body("tester", "windows"), "proof");
     assert_eq!(body("me", "none"), "worker");
     assert_eq!(body("tester", "knives"), "");
+}
+
+// TRR9 (18992 on f50593369 M1) with the runner there is, no receipt would be enough: a cell that
+// asks for one comes into no rulebook, and in one it may not come to ask; a task in one kept from
+// when there was a better runner waits for the person, and nobody is asked for what cannot come
+#[test]
+fn no_cell_asks_for_a_receipt_that_cannot_be_had() {
+    let h = here();
+    let t = asked_for(&h, "suite");
+    let asked = letters(&h);
+    PASSES.with(|p| p.set(false));
+    h.steps.desk().everyone();
+    assert_eq!(stand(&h, &t[0]), at("person", "receipt_not_joined"));
+    assert_eq!(rows(&h, "receipt"), 1, "reason: not_the_persons");
+    assert_eq!(letters(&h), asked, "reason: asked_for_it");
+    let no = "custom_receipt_not_joined";
+    let cell = h.db.custom_latest().expect("read")[0].cell.clone();
+    let knives = edited(&h, &cell, 2, "try it", "knives", "e1");
+    assert_eq!(code(&knives).1, no, "reason: cell_edited");
+    ok(edited(&h, &cell, 2, "try it", "none", "e2"));
+    let other = h.own("try that", &[]);
+    let alone = edited(&h, &other, 1, "try that", "suite", "e3");
+    assert_eq!(code(&alone).1, no, "reason: in_no_rulebook");
+    // one kept from when there was such a runner
+    ok(given(&h, &other, "try that", "suite", "e4"));
+    PASSES.with(|p| p.set(false));
+    let cells = with_own(h.cells(), REVIEW, "own_2", &other);
+    let put = h.page(&rb_edit(h.latest(), &cells, "b9"));
+    assert_eq!(code(&put).1, no, "reason: book_edited");
 }
 
 // TRR8 (§3) only what is of a seat that writes a task of the flow is kept

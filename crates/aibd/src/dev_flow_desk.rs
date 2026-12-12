@@ -281,9 +281,9 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
         (DO_DONE, _) if more.failed => format!(
             "{item} 任務在 {cell} 格測過,沒過:看 task_read 的 failed_test,改好再交一次完成單"
         ),
-        (DO_DONE, _) if more.moved => format!(
-            "{item} 任務在 {cell} 格等收據,完成單卻不是你現在的碼:照現在的碼再交一次完成單"
-        ),
+        (DO_DONE, _) if more.moved => {
+            format!("{item} 任務在 {cell} 格等收據,完成單卻不是你現在的碼:照現在的碼再交一次完成單")
+        }
         (DO_RECEIPT, _) => {
             let ask = more.receipt.as_ref()?;
             return Some(format!("{item} 任務在 {cell} 格等收據:{ask}"));
