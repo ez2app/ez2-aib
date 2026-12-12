@@ -11436,7 +11436,11 @@ mod tests {
         let at = crate::dev_flow_steps::place_of_no;
         assert_eq!(at(None, &["t1"]), (None, false));
         assert_eq!(at(Some("t2"), &["t1", "t2", "t3"]), (Some(1), false));
-        assert_eq!(at(Some("t9"), &["t1"]), (None, true), "reason: taken_as_none");
+        assert_eq!(
+            at(Some("t9"), &["t1"]),
+            (None, true),
+            "reason: taken_as_none"
+        );
         let src = include_str!("dev_flow_steps.rs");
         assert!(
             src.contains("    out.lit = !lost && !sent_back && "),

@@ -8918,7 +8918,7 @@ const shortcutChecks = (async () => {
   const term = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.find((t) => t.key === 'ui.ws.flow_file_unread') || {};
   for (const l of ['zh-TW', 'en', 'ja', 'ko']) { c.lang = l; const h = c.F.flowFileBar(); ok(!!term[l] && h.includes('>' + term[l] + '</div>') && h.includes('role="alert"'), 'reason: flow_file_words_differ ' + l); ok(!/<button|data-/.test(h), 'reason: flow_file_bar_can_be_closed'); ok(!/aibd|dev[_-]flow|sqlite/.test(h), 'reason: flow_file_shows_internal_name'); }
   ok(ws.includes('${bootBar()}${flowFileBar()}'), 'reason: flow_file_bar_not_drawn');
-  ok(!/setInterval|setTimeout/.test(part) && ws.includes("if (blk.includes('\"type\":\"dev_flow.file_state\"')) flowFileRead();") && ws.includes('if (PUSH.up) flowFileRead();') && read('crates/aib-core/src/flowrec.rs').includes('pub const FILE_STATE: &str = "dev_flow.file_state";'), 'reason: flow_file_not_read_again');
+  ok(!/setInterval|setTimeout/.test(part) && ws.includes("if (blk.includes('\"type\":\"dev_flow.file_state\"')) flowFileRead();") && ws.includes("if (PUSH.up && typeof flowFileRead === 'function') flowFileRead();") && read('crates/aib-core/src/flowrec.rs').includes('pub const FILE_STATE: &str = "dev_flow.file_state";'), 'reason: flow_file_not_read_again');
   ok(/\.ffbar\{[^}]*var\(--red\)/.test(read('apps/web/dist/ws.css')), 'reason: flow_file_css');
   lateChecks.push((async () => {
     c.reply = { dev_flow_file: 'ok' }; await c.F.flowFileRead();

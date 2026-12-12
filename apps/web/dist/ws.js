@@ -1492,7 +1492,7 @@
   const pvBar = () => wlBar() + dryBar() + pvBar0();
   // AI 開發流程的檔打不開(FLOW 2.4「流程檔打不開要讓人看到」做法 r3 §2):GET /api/v1/version 的 dev_flow_file 是 unreadable ⇒ 頂上一條,
   // 沒有關閉鈕;舊版 AIB 沒有這一欄 ⇒ 不出。不輪詢(R2):開頁讀版本那一次、串流斷了又接上、dev_flow.file_state 來了才重讀
-  const FLOW_FILE_W = { 'zh-TW': "AI 開發流程的檔打不開，所以每一個 AI 的主機和網站動作都先停住。這不代表主機壞了。請看 AIB 的紀錄；檔修好後沒有恢復的話，重開 AIB。", en: "The AI Dev Flow file can't be opened, so every AI's host and website actions are stopped. This doesn't mean the host is broken. Check AIB's log; if it doesn't recover after the file is fixed, restart AIB.", ja: "AI 開発フローのファイルを開けないため、すべての AI のホスト操作とサイト操作を止めています。ホストが壊れたわけではありません。AIB のログを確認し、ファイルを直しても戻らないときは AIB を再起動してください。", ko: "AI 개발 플로우 파일을 열 수 없어 모든 AI의 호스트 작업과 사이트 작업을 멈췄습니다. 호스트가 고장 났다는 뜻은 아닙니다. AIB 로그를 확인하고, 파일을 고친 뒤에도 돌아오지 않으면 AIB를 다시 시작하세요." };
+  const FLOW_FILE_W = { 'zh-TW': "AI 開發流程的檔打不開，所以每一個 AI 的主機和網站動作都先停住。這不代表主機壞了。原因寫在 AIB 的紀錄裡；檔修好後沒有恢復的話，重開 AIB。", en: "The AI Dev Flow file can't be opened, so every AI's host and website actions are stopped. This doesn't mean the host is broken. Check AIB's log; if it doesn't recover after the file is fixed, restart AIB.", ja: "AI 開発フローのファイルを開けないため、すべての AI のホスト操作とサイト操作を止めています。ホストが壊れたわけではありません。AIB のログを確認し、ファイルを直しても戻らないときは AIB を再起動してください。", ko: "AI 개발 플로우 파일을 열 수 없어 모든 AI의 호스트 작업과 사이트 작업을 멈췄습니다. 호스트가 고장 났다는 뜻은 아닙니다. AIB 로그를 확인하고, 파일을 고친 뒤에도 돌아오지 않으면 AIB를 다시 시작하세요." };
   const flowFileBar = () => (S.version && S.version.dev_flow_file === 'unreadable' ? `<div class="ffbar" role="alert">${esc(FLOW_FILE_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || FLOW_FILE_W['zh-TW'])}</div>` : '');
   async function flowFileRead() { const v = await soft(get('/api/v1/version')).catch(() => null); if (!v) return; S.version = v; renderSoft(); }
   const pvBar0 = () => {
@@ -15067,7 +15067,7 @@
       // 人格提案(aeb5c REVIEW-ppdecide-ea3390dabd M1):第一輪 tick 走配對分支、接上後不再 tick ⇒ 開頁那一次也要在這裡;
       // 第一次接上 = 開頁那一次(讀過就不重讀),之後每次接上 = 斷線又接上,斷著時的事件可能漏了,重讀一次
       if (PUSH.up && typeof swRead === 'function') swRead(); // 斷著時的事件可能漏了
-      if (PUSH.up) flowFileRead(); // 換版或退版後接上:流程檔打不打得開重看一次
+      if (PUSH.up && typeof flowFileRead === 'function') flowFileRead(); // 換版或退版後接上:流程檔打不打得開重看一次
       if (PUSH.up) { if (typeof ppRead === 'function') ppRead(); } else if (typeof ppFirst === 'function') ppFirst();
       PUSH.up = true;
       const rd = r.body.getReader(), dec = new TextDecoder();

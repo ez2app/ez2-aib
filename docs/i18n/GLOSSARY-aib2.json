@@ -8876,7 +8876,7 @@
     },
     {
       "key": "ui.ws.flow_file_unread",
-      "zh-TW": "AI 開發流程的檔打不開，所以每一個 AI 的主機和網站動作都先停住。這不代表主機壞了。請看 AIB 的紀錄；檔修好後沒有恢復的話，重開 AIB。",
+      "zh-TW": "AI 開發流程的檔打不開，所以每一個 AI 的主機和網站動作都先停住。這不代表主機壞了。原因寫在 AIB 的紀錄裡；檔修好後沒有恢復的話，重開 AIB。",
       "en": "The AI Dev Flow file can't be opened, so every AI's host and website actions are stopped. This doesn't mean the host is broken. Check AIB's log; if it doesn't recover after the file is fixed, restart AIB.",
       "ja": "AI 開発フローのファイルを開けないため、すべての AI のホスト操作とサイト操作を止めています。ホストが壊れたわけではありません。AIB のログを確認し、ファイルを直しても戻らないときは AIB を再起動してください。",
       "ko": "AI 개발 플로우 파일을 열 수 없어 모든 AI의 호스트 작업과 사이트 작업을 멈췄습니다. 호스트가 고장 났다는 뜻은 아닙니다. AIB 로그를 확인하고, 파일을 고친 뒤에도 돌아오지 않으면 AIB를 다시 시작하세요.",

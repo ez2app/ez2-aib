@@ -29,6 +29,15 @@ async fn the_version_route_carries_the_label_and_the_install_time() {
         v.body
     );
 
+    // whether the AI Dev Flow file reads (2.4; aeb5c 577d0f3cf L2): said with the plugin as it
+    // comes, on the route the page reads
+    assert_eq!(
+        v.json["dev_flow_file"].as_str(),
+        Some("ok"),
+        "reason: file_state_not_on_the_route {}",
+        v.body
+    );
+
     // the install time: this process's executable's own time (in-process daemon: the test
     // binary): the ctime on Mac / Linux (a rename into place sets it), the mtime on Windows,
     // with no setup stamp beside it (one an interrupted run left is taken away first)

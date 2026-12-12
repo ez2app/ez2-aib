@@ -296,11 +296,7 @@ type Places = Vec<(String, i64, i64)>;
 
 /// The free places in force for a version (18992 r1 L2): the nearest saved row at or before
 /// it; `snap` or none: none (snapped places are worked out every time).
-fn saved_for(
-    db: &FlowDb,
-    graph_ref: &str,
-    version: i64,
-) -> Result<Option<Places>, Refused> {
+fn saved_for(db: &FlowDb, graph_ref: &str, version: i64) -> Result<Option<Places>, Refused> {
     let Some(row) = db.layout_for(graph_ref, version).map_err(read_failed)? else {
         return Ok(None);
     };

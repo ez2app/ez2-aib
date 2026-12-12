@@ -1869,9 +1869,9 @@ mod tests {
         let long = json!({ "name": "a", "todo": "x", "deliver": "y".repeat(501) });
         assert_eq!(code(long), "note_too_long");
         let h = here(&["outbound"]);
-        for name in ["審查", "REVIEW", " review ", "問你"] {
+        for (n, name) in ["審查", "REVIEW", " review ", "問你"].iter().enumerate() {
             let cell = json!({ "name": name, "todo": "x" });
-            let b = json!({ "type": CREATE, "body": cell, "idem_key": name });
+            let b = json!({ "type": CREATE, "body": cell, "idem_key": format!("k{n}") });
             let r = create_answer(&h.db, &h.store, PAGE, &b, AT)
                 .err()
                 .map(|r| r.code);
@@ -2449,7 +2449,15 @@ mod tests {
             "site_status",
         ] {
             assert_eq!(
-                why(&gate_with(&FileFlag::new(), open, &h.store, WRITER, act, ALLOW, 0)),
+                why(&gate_with(
+                    &FileFlag::new(),
+                    open,
+                    &h.store,
+                    WRITER,
+                    act,
+                    ALLOW,
+                    0
+                )),
                 "free"
             );
         }

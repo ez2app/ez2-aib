@@ -2193,8 +2193,8 @@ mod tests {
         std::fs::create_dir_all(&home).expect("home");
         let mark = home.join("marker");
         let cfg = format!(
-            "[filter \"x\"]\n\tclean = sh -c 'touch {}; cat'\n",
-            mark.display()
+            "[filter \"x\"]\n\tclean = \"sh -c 'touch {}; cat'\"\n",
+            mark.display().to_string().replace('\\', "/")
         );
         std::fs::write(home.join(".gitconfig"), cfg).expect("gitconfig");
         // control: a git that reads that HOME runs the filter

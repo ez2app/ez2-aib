@@ -398,8 +398,12 @@ kd '        if !open || !is_back(&from, &to) {' \
    a_plan_sent_back_reaches_the_writer_named_after
 # DRO95 (test 4) a done the person sent back still lights 合回
 kd '    out.lit = !lost && !sent_back && out.passed.len() >= out.need;' \
-   '    out.lit = (!sent_back || !out.passed.is_empty()) && out.passed.len() >= out.need;' \
+   '    out.lit = !lost && (!sent_back || !out.passed.is_empty()) && out.passed.len() >= out.need;' \
    a_not_ok_in_the_lookback_goes_to_the_code
+# DRO102 (001c4 int12) the step's words are read before the review that sends it back is kept
+kd '                    Some(b) => Some(b.clone()),' \
+   '                    Some(b) => self.last_back(&item.id)?.filter(|l| l != b),' \
+   a_reviews_written_failure_sends_the_work_back_to_the_plan
 # DRO96 (test 5) a cell gone takes another kind's default
 kd '    let usual = if kind == REVIEW_PLAN { PLAN } else { CODE };' \
    '    let usual = if kind != REVIEW { PLAN } else { CODE };' \

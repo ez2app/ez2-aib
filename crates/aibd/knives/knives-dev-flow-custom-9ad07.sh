@@ -180,7 +180,7 @@ kc '            if !keep_dry(&db, act, t) {' \
    '            if !keep_dry(&db, act, t) { file_read(flag, store, true);' \
    a_dry_record_not_kept_is_not_a_file_unread
 # DCU39 (DCU-21, afb95 r2 M1) a file that does not read is said as ok
-kc '    if open && !unread {' '    if open {' \
+kc '    if open && !unread {' '    if open && (!unread || open) {' \
    the_version_always_says_whether_the_file_reads
 # DCU40 (DCU-21, test 1) the version says it only while the plugin is on
 python3 -I scripts/knife.py crates/aibd/src/workspace.rs \

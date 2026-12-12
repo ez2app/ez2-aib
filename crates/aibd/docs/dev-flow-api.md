@@ -903,7 +903,7 @@ schedule's (NOTE-ai-schedule-from-flow-2.6).
   through `act_or_list` (a scan test and a knife), and `dry_records` gets a limit. An act with no
   class and a seat's own tools (changing files, running commands) are not held by a dry run.
   `dry_records.place` is the flow task, not a site.
-- **Known limits** (aeb5c 2.6 L6, N3, N5): `GET …/changes` does not say that a version is a 還原預設 or a copy; the words of a person's own
+- **Known limits** (aeb5c 2.6 L6, N3, N5): `GET /api/v1/dev-flow/rulebooks/{id}/changes` does not say that a version is a 還原預設 or a copy; the words of a person's own
   cell are not in it (a custom cell has versions of its own); a seat chosen and a finding marked
   are not in one list by time.
 

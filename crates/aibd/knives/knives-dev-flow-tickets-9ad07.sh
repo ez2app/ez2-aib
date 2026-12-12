@@ -38,8 +38,8 @@ kd '        if now != head {' \
    '        if now != head && false {' \
    a_review_after_the_work_moved_is_refused_until_it_is_handed_in_again
 # FTK5 (§7 6) a fail does not send the task back
-kd '            let mv = Move::to_next(&from, &kind, back_next(w), &writer);' \
-   '            let mv = Move::to_next(&from, &kind, fixed_next(w, LOOKBACK), &writer);' \
+kd '            let mut mv = Move::to_next(&from, &kind, back_next(w), &writer);' \
+   '            let mut mv = Move::to_next(&from, &kind, fixed_next(w, LOOKBACK), &writer);' \
    a_fail_sends_the_task_back_with_its_lines_and_the_third_time_asks
 # FTK6 (§7 6) the person is asked the first time a line is sent back, not the third
 kd '            .filter(|(n, t)| lines.contains(n) && *t >= SENT_BACK_ASK)' \

@@ -346,6 +346,9 @@ struct Move {
     from_kind: String,
     to_kind: String,
     backfill: Option<String>,
+    /// The failing review that sends it back: its ticket and step are written together, so the
+    /// step's words take its lines from here, not from the file (001c4 int12).
+    failed: Option<Back>,
 }
 
 impl Move {
@@ -358,6 +361,7 @@ impl Move {
             from_kind: kind.to_owned(),
             to_kind: next.kind,
             backfill: next.backfill,
+            failed: None,
         }
     }
 
@@ -893,7 +897,10 @@ impl Steps {
     fn prompt_of(&self, item: &ItemRow, m: &Move) -> aib_store::Result<String> {
         Ok(match m.to_kind.as_str() {
             CODE | PLAN if m.sent_back() => {
-                let back = self.last_back(&item.id)?;
+                let back = match &m.failed {
+                    Some(b) => Some(b.clone()),
+                    None => self.last_back(&item.id)?,
+                };
                 let mut p = match &back {
                     Some(Back {
                         ticket,
@@ -1623,7 +1630,12 @@ impl Steps {
         };
         let from = w.key.clone().unwrap_or_default();
         if !pass {
-            let mv = Move::to_next(&from, &kind, back_next(w), &writer);
+            let mut mv = Move::to_next(&from, &kind, back_next(w), &writer);
+            mv.failed = Some(Back {
+                ticket: f.id.to_owned(),
+                lines: tk::failed_of(f.body),
+                person: false,
+            });
             return self.ready(f, check, Some(mv), w.last.clone(), None);
         }
         let on = match kind.as_str() {
