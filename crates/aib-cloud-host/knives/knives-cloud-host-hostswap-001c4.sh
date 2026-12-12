@@ -57,7 +57,8 @@ k hostswap.rs '            !lines.iter().any(|l| l.starts_with("WORK "))' \
 k hostswap.rs '    if sha_bytes(&me) != w.new_sha {' '    if sha_bytes(&me) != w.new_sha && me.is_empty() { // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
 # HSWP14 another commit runs the swap (reason: other_commit_rc)
-k hostswap.rs '    if places.build_info != bi {' '    if places.build_info != bi && bi.is_empty() { // knife' \
+k hostswap.rs '    if !build_info_names(&places.build_info, version, &w.commit) {' \
+  '    if !build_info_names(&places.build_info, version, &w.commit) && version.is_empty() { // knife' \
   hostswap::tests::b0_stops_on_what_r5_stopped_on
 # HSWP15 an undo of an earlier sheet still waiting does not stop it (reason: old_undo_rc)
 k hostswap.rs '    live.is_empty()' '    live.is_empty() || live.len() < 5 // knife' \
