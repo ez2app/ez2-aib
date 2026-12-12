@@ -2816,6 +2816,7 @@ mod tests {
                 own: None,
                 backfill: None,
                 gate: None,
+                tested: None,
             };
             let moved = f.db.move_step(step).expect("move");
             assert!(!moved, "reason: a_step_moved_meanwhile");

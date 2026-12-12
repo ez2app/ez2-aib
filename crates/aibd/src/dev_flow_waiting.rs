@@ -25,7 +25,7 @@
 
 use crate::dev_flow_board::{Row, STATE_CANCELLED, STATE_RUNNING};
 use crate::dev_flow_folder::Not;
-use crate::dev_flow_now::{NoTester, Project, Why};
+use crate::dev_flow_now::{Folders, NoTester, Project, Why};
 use crate::dev_flow_rulebook::names_cell;
 use crate::dev_flow_steps::CLAIM;
 use aib_store::flow::layers::Layers;
@@ -214,7 +214,7 @@ pub(crate) fn of_project(
             tester: None,
         });
     }
-    let (work, no_tester) = in_the_work(r, p).map_err(unread(WORK))?;
+    let InWork { work, no_tester } = in_the_work(r, p).map_err(unread(WORK))?;
     for (why, item) in work {
         let step = db.last_step(&item).map_err(unread(WORK))?;
         out.push(one(why.as_str(), AT_DEV, &item, step.map(|s| s.at)));
@@ -358,16 +358,30 @@ pub(crate) fn walked(db: &FlowDb, project: &str) -> aib_store::Result<Vec<&'stat
     Ok(all.into_iter().filter(|a| a.0).map(|a| a.1).collect())
 }
 
-/// [`Project::for_person`] and [`Project::testers_missing`] of `p`, of one reading.
-fn in_the_work(
-    r: &Reads<'_>,
-    p: &ProjectRow,
-) -> aib_store::Result<(Vec<(Why, String)>, Vec<NoTester>)> {
-    let Some(read) = Project::read(r.db, &r.snap, &p.id)? else {
-        return Ok((Vec::new(), Vec::new()));
+/// What the work of a project waits for the person with.
+#[derive(Default)]
+struct InWork {
+    /// [`Project::for_person`].
+    work: Vec<(Why, String)>,
+    /// [`Project::testers_missing`].
+    no_tester: Vec<NoTester>,
+}
+
+/// [`InWork`] of `p`, of one reading.
+fn in_the_work(r: &Reads<'_>, p: &ProjectRow) -> aib_store::Result<InWork> {
+    let Some(mut read) = Project::read(r.db, &r.snap, &p.id)? else {
+        return Ok(InWork::default());
     };
-    let work = read.for_person(&|seat| r.came_off(seat))?;
-    Ok((work, read.testers_missing()?))
+    let mut gone: HashSet<String> = r.db.testers_now()?.into_iter().collect();
+    gone.retain(|s| crate::dev_flow_steps::archived(r.store, s));
+    read.with_folders(&Folders {
+        gone,
+        ..Folders::default()
+    });
+    Ok(InWork {
+        work: read.for_person(&|seat| r.came_off(seat))?,
+        no_tester: read.testers_missing()?,
+    })
 }
 
 /// The proposals estimated and not taken. One under an item put aside, or of an older breakdown,

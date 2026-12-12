@@ -2309,18 +2309,22 @@ fn tester_answer(
     fresh: Fresh,
     key: ReqKey,
 ) -> Said {
-    let now = db.tester(&b.item).map_err(read_failed)?;
-    let leaves = now.filter(|seat| (*seat == b.seat) == b.cancel);
+    // read before its spans: what the task came to since is planned again
+    let mut leaves = db.tester_leaves(&b.item).map_err(read_failed)?;
+    let left = leaves.seat.as_ref();
+    let left = left.filter(|seat| (**seat == b.seat) == b.cancel);
     let keeper = cx.steps.as_ref().and_then(|s| s.keeper());
     let mut planned = None;
-    if let (Some(seat), Some(k)) = (leaves, keeper) {
+    if let (Some(seat), Some(k)) = (left, keeper) {
         let (before, run) = (format!("seat:{seat}"), format!("{RUN_PREFIX}{}", b.item));
         let open = db.open_spans().map_err(read_failed)?.into_iter();
         let its = open.filter(|s| s.who == before && s.run == run);
         let its: Vec<String> = its.map(|s| s.id).collect();
         planned = Some(k.plan_end(&its, None).map_err(|_| not_finished())?);
     }
-    let close = planned.as_ref().map(|p| p.close.clone());
+    if let Some(p) = &planned {
+        leaves.close.clone_from(&p.close);
+    }
     let r = TesterRow {
         id: fresh.id,
         item: b.item,
@@ -2341,7 +2345,7 @@ fn tester_answer(
         } })
     };
     let w = db
-        .tester_assign(r, close.unwrap_or_default(), key, kept, move |r| {
+        .tester_assign(r, leaves, key, kept, move |r| {
             kept_text(StatusCode::OK, &said(r))
         })
         .map_err(read_failed)?;
@@ -11833,8 +11837,8 @@ mod tests {
                 at: AT.to_owned(),
             };
             let key = key_of(PAGE, r.id.clone(), "sha".into(), AT);
-            let none = Vec::new();
-            let w = self.db.tester_assign(r, none, key, kept, |_| String::new());
+            let now = self.db.tester_leaves(item).expect("read");
+            let w = self.db.tester_assign(r, now, key, kept, |_| String::new());
             assert!(matches!(w.expect("assign"), Wrote::New(_)));
         }
 

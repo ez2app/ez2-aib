@@ -675,6 +675,8 @@ impl Desk {
         if self.db.items_of_seat(seat, Role::Write)?.is_empty() {
             return Ok(out);
         }
+        out.gone = self.db.testers_now()?.into_iter().collect();
+        out.gone.retain(|s| self.call.gone(s));
         let own = self.call.copy_of(seat);
         out.no_copy = own == SeatCopy::No;
         if let SeatCopy::Of(_) = own {

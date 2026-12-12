@@ -220,8 +220,8 @@ ks '        if status == StatusCode::OK && CHANGES_UNIT.contains(&kind) {' \
    '        if status != StatusCode::OK && CHANGES_UNIT.contains(&kind) {' \
    the_last_open_task_put_aside_begins_the_review
 # DNWK45 it begins while another task is still to hand in
-ks $'            if w.kind.as_deref() != Some(LOOKBACK) {\n                return Ok(false);\n            }\n            let handed' \
-   $'            if w.kind.as_deref() != Some(LOOKBACK) {\n                continue;\n            }\n            let handed' \
+ks $'            if w.kind.as_deref() != Some(LOOKBACK) || to_be_tested(&self.db, snap, t)? {\n                return Ok(false);' \
+   $'            if w.kind.as_deref() != Some(LOOKBACK) || to_be_tested(&self.db, snap, t)? {\n                continue;' \
    the_last_open_task_put_aside_begins_the_review
 # DNWK46 a task put aside on the page still counts as one of its small item
 kb2 '    let counted = layers.counted(&snap.aside);' \
@@ -273,8 +273,8 @@ ks '        (Some(want), Some(c)) => !tk::lists_all(&c.checks, want),' \
    '        (Some(_), Some(c)) => !tk::lists_all(&c.checks, &[]),' \
    a_done_whose_list_grew_is_handed_in_and_reviewed_again
 # DNWK80 a done with no list cannot be handed in again
-ks '            if before.is_some() && before == seen.head && listed {' \
-   '            if before.is_some() && before == seen.head && (listed || !writer.is_empty()) {' \
+ks '            let same = before.is_some() && before == seen.head && listed;' \
+   '            let same = before.is_some() && before == seen.head && (listed || !writer.is_empty());' \
    a_done_with_no_list_is_handed_in_again_and_reviewed_again
 # DNWK81 (aeb5c r10 L3) what it would bring is said only after it is pressed
 ks '            Ok(b) => review["brings"] = b.json(&want.writer),' \

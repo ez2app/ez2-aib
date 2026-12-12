@@ -72,8 +72,8 @@ cu '    named.extend(testers::tested_by_in(c, seat)?);' \
    '    named.extend(testers::tested_by_in(c, "")?);' \
    who_works_a_cell_is_what_its_version_says
 # TSK6 a step into a test cell does not look at the place
-cw '        testers::Enter::Waits => return testers::hold_in(tx, w),' \
-   '        testers::Enter::Waits if w.after.is_none() => return testers::hold_in(tx, w), testers::Enter::Waits => {}' \
+cw '        testers::Enter::Waits(key) => return testers::hold_in(tx, w, key),' \
+   '        testers::Enter::Waits(key) if w.after.is_none() => return testers::hold_in(tx, w, key), testers::Enter::Waits(_) => {}' \
    a_tester_has_one_task_at_a_time
 # TSK7 a task said not ok keeps the place
 ct '                let takes = s.works == Works::Tester && !waits && !said_no_in(c, &s.step)?;' \
@@ -92,8 +92,8 @@ ct '            if let Some(stand) = left.filter(|_| other) {' \
    '            if let Some(stand) = left.filter(|_| other && r.id.is_empty()) {' \
    another_tester_is_named_where_the_task_stands_and_it_waits
 # TSK11 the name is kept when a span to end does not run
-ct '            if other && chain_in(&tx, &close, &[])? != SpanWrite::Done {' \
-   '            if other && chain_in(&tx, &close, &[])? != SpanWrite::Done && r.id.is_empty() {' \
+ct '            if other && chain_in(&tx, &leaves.close, &[])? != SpanWrite::Done {' \
+   '            if other && chain_in(&tx, &leaves.close, &[])? != SpanWrite::Done && r.id.is_empty() {' \
    another_tester_is_named_where_the_task_stands_and_it_waits
 # TSK12 the yes keeps no seat
 cu '                "INSERT INTO guard_seats (step, seat, at) VALUES (?1, ?2, ?3)",' \
@@ -174,8 +174,8 @@ ct '                    (!waits && !said_no_in(&tx, &s.step)?).then_some(s)' \
    '                    (!waits && !said_no_in(&tx, &s.key)?).then_some(s)' \
    a_task_that_waits_keeps_its_turn_when_its_tester_changes
 # TSK35 a done tested from the start is taken for one that goes on
-ct '    let again = done.is_some() && s.ticket == done;' \
-   '    let again = done.is_none() && s.ticket == done;' \
+ct '    let again = w.tested.is_some();' \
+   '    let again = w.tested.is_some() && s.ticket.is_some();' \
    a_task_with_no_room_waits_where_it_stands
 # TSK36 (afb95 on r11 L1) a yes is taken where the task waits, past those before it
 cu '            if let Some(why) = testers::waits_here_in(&tx, &g.item, &g.guard_step)? {' \
@@ -185,6 +185,28 @@ cu '            if let Some(why) = testers::waits_here_in(&tx, &g.item, &g.guard
 ct '        if !failed_on_in(&tx, &at.step, &done.id)? {' \
    '        if !failed_on_in(&tx, &at.step, &done.id)? && done.id.is_empty() {' \
    a_yes_is_not_taken_where_the_task_waits
+
+# TSK38 (afb95 on 5b0e160f4 M1) any step goes on where a done waits to be tested
+cw '    if testers::kept_here_in(tx, w)? {' \
+   '    if testers::kept_here_in(tx, w)? && w.step.id.is_empty() {' \
+   nothing_goes_past_a_done_that_waits_to_be_tested
+# TSK39 the step of the done before goes in for the one after it
+ct '        return Ok(latest_done_in(tx, &s.item)?.map(|d| d.id) != w.tested);' \
+   '        return Ok(latest_done_in(tx, &s.item)?.is_none());' \
+   nothing_goes_past_a_done_that_waits_to_be_tested
+# TSK40 nor does it go back to the writing
+ct '    Ok(!to.is_some_and(|c| matches!(c.kind.as_str(), "code" | "plan")))' \
+   '    Ok(!to.is_some_and(|c| matches!(c.kind.as_str(), "no_kind")))' \
+   nothing_goes_past_a_done_that_waits_to_be_tested
+# TSK41 (18992 on 5b0e160f4 L1) a wait is kept for the 問你, not for the cell it is before
+ct '        to,
+        seat: tester_in(tx, &s.item)?,' '        to: if to.is_empty() { to } else { s.to_cell.clone() },
+        seat: tester_in(tx, &s.item)?,' \
+   a_wait_is_the_same_one_whoever_writes_it
+# TSK42 (afb95 N2, 18992 N2 on 5b0e160f4) a naming planned on another tester or step is kept
+ct '            if now != leaves.seat || last_step_in(&tx, &r.item)? != leaves.step {' \
+   '            if now != leaves.seat && last_step_in(&tx, &r.item)? != leaves.step {' \
+   a_wait_is_the_same_one_whoever_writes_it
 
 # FS1 no INSERT trigger: INSERT OR REPLACE over a ticket goes through with recursive_triggers off
 ck '    sql.push_str(&reuse_trigger(t.table, t.key));' \

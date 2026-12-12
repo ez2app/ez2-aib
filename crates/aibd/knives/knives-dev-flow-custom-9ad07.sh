@@ -515,8 +515,8 @@ tn '            Some(Testing::Failed) => return Ok(Ask::Back(DO_DONE)),' \
 td '    if role == Reads::Writer {' '    if role == Reads::Writer || !seat.is_empty() {' \
    a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
 # DFK5 a done to be tested again is reviewed meanwhile
-ts '        Ok(wait.is_some_and(|w| w.why == WAIT_AGAIN))' \
-   '        Ok(wait.is_some_and(|w| w.why == WAIT_AGAIN && w.id.is_empty()))' \
+ts '    if db.tester_wait(item)?.is_some_and(|w| w.why == WAIT_AGAIN) {' \
+   '    if db.tester_wait(item)?.is_some_and(|w| w.why == WAIT_AGAIN && w.id.is_empty()) {' \
    a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
 # DFK6 (18992 on r11 L3) the time of the tester before goes on
 ta '        let its = open.filter(|s| s.who == before && s.run == run);' \
@@ -533,6 +533,57 @@ tn '            if let Some(waits) = waits {' '            if let Some(waits) = 
 ts '        if self.db.tester_room(&item.id, &book, &next.key)? != Room::Free {' \
    '        if self.db.tester(&item.id)?.is_none() || self.db.tester_room(&item.id, &book, &next.key)? != Room::Free {' \
    a_wait_ends_when_the_cell_is_its_writers
+
+# DFK10 (18992 on 5b0e160f4 M1) a hand-in held for room goes where its kept step says
+ts '        let held = !again && !back && handed && rd(self.done_to_walk(&snap, &item.id))?;' \
+   '        let held = again && !back && handed && rd(self.done_to_walk(&snap, &item.id))?;' \
+   a_done_held_for_room_is_tested_all_the_same
+# DFK11 (18992 on 5b0e160f4 M1) the writer reports past a done of its own held for room
+ts '            || (wrote && rd(to_be_tested(&self.db, &snap, &r.item.id))?)' \
+   '            || (wrote && r.now.is_empty() && rd(to_be_tested(&self.db, &snap, &r.item.id))?)' \
+   a_done_held_for_room_is_tested_all_the_same
+# DFK12 (afb95 on 5b0e160f4 M1) a small item is reviewed while a done of it is to be tested
+ts '            if w.kind.as_deref() != Some(LOOKBACK) || to_be_tested(&self.db, snap, t)? {' \
+   '            if w.kind.as_deref() != Some(LOOKBACK) || (t.is_empty() && to_be_tested(&self.db, snap, t)?) {' \
+   a_small_items_review_waits_for_the_done_to_be_tested
+# DFK13 (aeb5c on 5b0e160f4 L3) an ok that waits for the tester says it moved
+tf '            "moved_to": to.as_ref().filter(|_| got.moved),' \
+   '            "moved_to": to.as_ref().filter(|_| got.moved || !r.id.is_empty()),' \
+   an_ok_that_waits_for_the_tester_says_it_did_not_move
+# DFK14 (18992 on 5b0e160f4 L1) what a seat says where the task waits sends it back to the 問你
+ts '        if rd(self.db.tester_wait(&r.item.id))?.is_some()' \
+   '        if r.now.is_empty() && rd(self.db.tester_wait(&r.item.id))?.is_some()' \
+   a_report_made_while_the_task_waits_loses_it_no_turn
+# DFK15 (aeb5c on 5b0e160f4 M3) a seat put away still tests
+tn '        Ok(tester.is_none_or(|t| self.folders.gone.contains(&t)))' \
+   '        Ok(tester.is_none_or(|t| self.folders.gone.contains(&t) && t.is_empty()))' \
+   tasks_of_a_tester_put_away_have_another_one_named
+# DFK16 (aeb5c on 5b0e160f4 M3) and tasks go in for it
+ts '        if tester.is_some_and(|s| self.call.gone(&s)) {' \
+   '        if tester.is_some_and(|s| self.call.gone(&s) && s.is_empty()) {' \
+   tasks_of_a_tester_put_away_have_another_one_named
+# DFK17 (aeb5c on 5b0e160f4 L2) a done that failed is handed in again only with other work
+ts '            if same && !rd(self.failed_last(&f.item.id))? {' \
+   '            if same && !(rd(self.failed_last(&f.item.id))? && f.id.is_empty()) {' \
+   a_done_that_failed_is_handed_in_again_as_it_is
+# DFK18 (afb95 on 5b0e160f4 L2) a writer before it is told what the tester said
+td '        let failed = if writer.as_deref() == Some(seat) {' \
+   '        let failed = if writer.as_deref() == Some(seat) || writer.is_some() {' \
+   a_done_that_failed_is_handed_in_again_as_it_is
+# DFK19 (afb95 on 5b0e160f4 L1) the work is shown to its tester before and after its turn
+tn '            if p.testing(&item.id, &s)? != Some(Testing::In) {' \
+   '            if p.testing(&item.id, &s)? != Some(Testing::In) && s.step.is_none() {' \
+   the_work_is_shown_to_its_tester_in_the_cell_only
+# DFK20 (aeb5c on 5b0e160f4 L1) the next task is claimed while one of the seat's is tested
+ts '        if new && !open.tested.is_empty() {' '        if replan && !open.tested.is_empty() {' \
+   the_tasks_of_one_tester_are_tested_one_after_another
+# DFK21 (aeb5c on 5b0e160f4 L4) with nobody to write it, nobody is asked to name one
+tn '                    nobodys = nobodys.or(Some(id));
+                }
+                continue;' '                    nobodys = nobodys.or(None);
+                }
+                continue;' \
+   a_task_tested_with_nobody_to_write_it_is_the_persons
 
 # DCU0 the control: a change to a comment only must leave every custom cell test green (R18)
 python3 -I - crates/aibd/src/dev_flow_custom.rs <<'PY'

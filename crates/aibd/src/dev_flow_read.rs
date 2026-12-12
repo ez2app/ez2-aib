@@ -473,8 +473,15 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         v["notes_unanswered_cut"] = json!(cut);
     }
     if role == Reads::Writer {
-        // 2.4.6 做法 r11 §6: another seat's words, to the one that writes the task now only
-        if let Some(r) = db.failed_test(&item.id).map_err(read_failed)? {
+        // 2.4.6 做法 r11 §6: another seat's words, to the one that writes the task now only (a
+        // writer before may still be named, afb95 on 5b0e160f4 L2)
+        let writer = db.writer(&item.id).map_err(read_failed)?;
+        let failed = if writer.as_deref() == Some(seat) {
+            db.failed_test(&item.id).map_err(read_failed)?
+        } else {
+            None
+        };
+        if let Some(r) = failed {
             v["failed_test"] = json!({
                 "about": r.done,
                 "said": r.said,

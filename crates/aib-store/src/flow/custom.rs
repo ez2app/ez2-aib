@@ -168,6 +168,14 @@ pub struct CellReportRow {
     pub at: String,
 }
 
+/// A report kept ([`FlowDb::cell_report`]); `moved`: its step was written (with no room in the
+/// tester's cell after it the task waits where it stands, 2.4.6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reported {
+    pub row: CellReportRow,
+    pub moved: bool,
+}
+
 /// A report and what is written with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellReport {
@@ -1053,6 +1061,7 @@ impl FlowDb {
                 own: Some(v.id.clone()),
                 backfill: None,
                 gate: None,
+                tested: None,
             };
             if !move_in(&tx, &w)? {
                 // nothing kept: the transaction is dropped
@@ -1084,8 +1093,8 @@ impl FlowDb {
         r: CellReport,
         key: ReqKey,
         keep: Keep,
-        answer: impl FnOnce(&CellReportRow) -> String + Send + 'static,
-    ) -> Result<Wrote<CellReportRow>> {
+        answer: impl FnOnce(&Reported) -> String + Send + 'static,
+    ) -> Result<Wrote<Reported>> {
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if let Some(w) = replay(&tx, &key)? {
@@ -1166,14 +1175,17 @@ impl FlowDb {
             if let Some(w) = &r.wait {
                 put_wait_in(&tx, w)?;
             }
+            let mut moved = false;
             if let Some(w) = &r.step {
                 if !move_in(&tx, w)? {
                     return refused(tx, &key, keep, FlowRefused::StepMoved);
                 }
+                moved = last_step_in(&tx, &row.item)?.as_ref() == Some(&w.step.id);
             }
-            keep_in(&tx, &key, &answer(&row))?;
+            let reported = Reported { row, moved };
+            keep_in(&tx, &key, &answer(&reported))?;
             tx.commit()?;
-            Ok(Wrote::New(row))
+            Ok(Wrote::New(reported))
         })
     }
 

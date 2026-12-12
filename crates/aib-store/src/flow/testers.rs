@@ -17,7 +17,8 @@
 //! - **No room, the task waits** ([`hold_in`]): the transaction that would write the step writes a
 //!   row of `tester_waits` in its place, with the ticket or the report it came with. The task
 //!   stands where it stood, takes nobody's place, and no report is taken there
-//!   ([`waits_here_in`]). Whatever step is written next ends the wait ([`went_in`]).
+//!   ([`waits_here_in`]). Whatever step is written next ends the wait ([`went_in`]); while a done
+//!   waits to be tested that is its own step or one back to the writing ([`kept_here_in`]).
 
 use super::custom::{guarded_at, last_report_in, latest_in, said, CellReportRow, REPORT_OK};
 use super::*;
@@ -60,7 +61,8 @@ pub struct TesterRow {
 }
 
 /// A task that waits for its tester: `step` was its last one then, `done` its latest done, `from`
-/// and `to` cells of its rulebook. Who it waits for is read from `item_testers`, never from here.
+/// and `to` cells of its rulebook (`to` the tester's cell itself, never the 問你 before it: one key
+/// for one wait, whoever wrote it). Who it waits for is read from `item_testers`, never from here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TesterWait {
     pub id: String,
@@ -95,6 +97,15 @@ pub struct Stand {
     pub version: i64,
     pub asked: bool,
     pub works: Works,
+}
+
+/// What a naming was planned on ([`FlowDb::tester_assign`]): the seat that tested the task and the
+/// task's last step, as they were read, and the spans to end of that seat.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Leaves {
+    pub seat: Option<String>,
+    pub step: Option<String>,
+    pub close: Vec<SpanClose>,
 }
 
 /// Who works a cell, by its body (none: it does not read).
@@ -372,11 +383,11 @@ pub(super) fn room_in(
 }
 
 /// What becomes of a step that asks for room in its own transaction ([`room_of_in`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Enter {
     Goes,
-    /// No room: the task waits where it stands ([`hold_in`]).
-    Waits,
+    /// No room in the cell of this key: the task waits where it stands ([`hold_in`]).
+    Waits(String),
     /// Another seat tests the task than the one its time would begin for (18992 on 2e77ccee8 N3).
     Stale,
 }
@@ -390,12 +401,15 @@ pub(super) fn room_of_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Resul
     let Some(cells) = cells else {
         return Ok(Enter::Goes);
     };
-    if room_in(tx, &s.item, &cells, &s.to_cell)? != Room::Free {
-        return Ok(Enter::Waits);
-    }
-    let Some((_, Some(seat))) = tested_at_in(tx, &s.item, &cells, &s.to_cell)? else {
+    let Some((key, seat)) = tested_at_in(tx, &s.item, &cells, &s.to_cell)? else {
         return Ok(Enter::Goes);
     };
+    let Some(seat) = seat else {
+        return Ok(Enter::Waits(key));
+    };
+    if room_in(tx, &s.item, &cells, &s.to_cell)? != Room::Free {
+        return Ok(Enter::Waits(key));
+    }
     let its = |o: &NewSpan| o.who.strip_prefix("seat:") == Some(seat.as_str());
     Ok(if w.open.iter().all(its) {
         Enter::Goes
@@ -404,24 +418,43 @@ pub(super) fn room_of_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Resul
     })
 }
 
-/// The step of `w` has no room: the wait is written in its place, by the same transaction, and the
-/// spans it ends are ended; none begins. `again` when the step carries the task's latest done (it
-/// is tested from the first cell on), else `next`. `false`: the task has no step to wait at, or a
-/// span to end no longer runs.
-pub(super) fn hold_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
+/// Whether the step of `w` is none the task may take now: where it stands its latest done waits to
+/// be tested ([`WAIT_AGAIN`]), and it is neither that done's own step ([`StepWrite::tested`]) nor
+/// one back to the writing. Any other would end the wait and leave the done untested: a 對 on a
+/// 你審, a 補審, a step kept for room on the disk since before it (afb95 on 5b0e160f4 M1).
+pub(super) fn kept_here_in(tx: &Transaction<'_>, w: &StepWrite) -> rusqlite::Result<bool> {
+    let s = &w.step;
+    let waits = wait_in(tx, &s.item)?.filter(|o| o.why == WAIT_AGAIN);
+    if waits.is_none_or(|o| w.after.as_ref() != Some(&o.step)) {
+        return Ok(false);
+    }
+    if w.tested.is_some() {
+        return Ok(latest_done_in(tx, &s.item)?.map(|d| d.id) != w.tested);
+    }
+    let cells = version_in(tx, &s.ruleset, Some(s.ruleset_version))?
+        .and_then(|v| cells_of_json(&v.cells_json));
+    let to = cells.and_then(|all| all.into_iter().find(|c| c.key == s.to_cell));
+    Ok(!to.is_some_and(|c| matches!(c.kind.as_str(), "code" | "plan")))
+}
+
+/// The step of `w` has no room in the tester's cell `to`: the wait is written in its place, by the
+/// same transaction, and the spans it ends are ended; none begins. `again` when the step is a
+/// done's own (it is tested from the first cell on), else `next`. `false`: the task has no step to
+/// wait at, or a span to end no longer runs.
+pub(super) fn hold_in(tx: &Transaction<'_>, w: &StepWrite, to: String) -> Result<bool> {
     let Some(step) = &w.after else {
         return Ok(false);
     };
     let s = &w.step;
     let done = latest_done_in(tx, &s.item)?.map(|d| d.id);
-    let again = done.is_some() && s.ticket == done;
+    let again = w.tested.is_some();
     let wait = TesterWait {
         id: s.id.clone(),
         item: s.item.clone(),
         step: step.clone(),
         done,
         from: s.from_cell.clone(),
-        to: s.to_cell.clone(),
+        to,
         seat: tester_in(tx, &s.item)?,
         why: if again { WAIT_AGAIN } else { WAIT_NEXT }.to_owned(),
         at: s.at.clone(),
@@ -796,6 +829,57 @@ impl FlowDb {
         Ok(said_no_in(&c, step)?)
     }
 
+    /// What a naming of another tester of `item` is planned on now: its spans are the caller's.
+    pub fn tester_leaves(&self, item: &str) -> Result<Leaves> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        Ok(Leaves {
+            seat: tester_in(&tx, item)?,
+            step: last_step_in(&tx, item)?,
+            close: Vec::new(),
+        })
+    }
+
+    /// Every seat that is named to test a task now, each once.
+    pub fn testers_now(&self) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT DISTINCT t.seat FROM item_testers t WHERE t.active = 1
+               AND t.rowid = (SELECT MAX(q.rowid) FROM item_testers q WHERE q.item = t.item)",
+        )?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Whether a cell of the task was said `not_ok` on the done `done`.
+    pub fn done_failed(&self, done: &str) -> Result<bool> {
+        let c = self.read()?;
+        let failed = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM report_dones d
+             JOIN cell_reports r ON r.id = d.report AND r.result = 'not_ok'
+             WHERE d.done = ?1)",
+            params![done],
+            |r| r.get(0),
+        )?;
+        Ok(failed)
+    }
+
+    /// Whether no step was made for the latest done of `item` yet: one held for room on the disk,
+    /// or for the person's answer, say. No done: there is nothing to walk.
+    pub fn done_not_walked(&self, item: &str) -> Result<bool> {
+        let mut c = self.read()?;
+        let tx = c.transaction()?;
+        let Some(done) = latest_done_in(&tx, item)? else {
+            return Ok(false);
+        };
+        let walked: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM steps WHERE item = ?1 AND ticket = ?2)",
+            params![item, done.id],
+            |r| r.get(0),
+        )?;
+        Ok(!walked)
+    }
+
     /// What the tester of `item` said of its latest done when it said not ok where the task stands
     /// (做法 r11 §6); none: nothing said so, or another done was handed in since.
     pub fn failed_test(&self, item: &str) -> Result<Option<CellReportRow>> {
@@ -886,14 +970,16 @@ impl FlowDb {
     /// transaction (做法 r9 §1): one that writes or reviews the task is 409 `tester_has_role`.
     /// While the task stands in its test cell or at the 問你 before it, another seat than now is
     /// written with a wait where it stands (做法 r11 §1): the place and the yes of the seat before
-    /// are gone with it, its spans `close` end, and the task enters the cell again, asked about
+    /// are gone with it, its spans `leaves.close` end, and the task enters the cell again, asked about
     /// again, when there is room. One that waits already has no place: only the name is written,
     /// its wait as it was. Where it stands not read: 409 `cannot_check` (R25: a yes for the seat
-    /// before would count again once it reads).
+    /// before would count again once it reads). Planned on another tester or another step than
+    /// there are now ([`Leaves`]), it is planned again: 409 `step_moved`, so no span of the seat
+    /// before is missed.
     pub fn tester_assign(
         &self,
         r: TesterRow,
-        close: Vec<SpanClose>,
+        leaves: Leaves,
         key: ReqKey,
         keep: Keep,
         answer: impl FnOnce(&TesterRow) -> String + Send + 'static,
@@ -916,6 +1002,9 @@ impl FlowDb {
                 return refused(tx, &key, keep, why);
             }
             let now = tester_in(&tx, &r.item)?;
+            if now != leaves.seat || last_step_in(&tx, &r.item)? != leaves.step {
+                return refused(tx, &key, keep, FlowRefused::StepMoved);
+            }
             let next = r.active.then(|| r.seat.clone());
             // taking off a seat that does not test the task changes nothing of it
             let other = now != next && (r.active || now.as_ref() == Some(&r.seat));
@@ -959,7 +1048,7 @@ impl FlowDb {
                 };
                 put_wait_in(&tx, &wait)?;
             }
-            if other && chain_in(&tx, &close, &[])? != SpanWrite::Done {
+            if other && chain_in(&tx, &leaves.close, &[])? != SpanWrite::Done {
                 // nothing kept, the name neither: the transaction is dropped
                 return Ok(Wrote::Refused(FlowRefused::StepMoved));
             }
@@ -1124,6 +1213,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         }
     }
 
@@ -1164,7 +1254,11 @@ mod tests {
 
         /// Whether the step was written: with no room the task waits in its place ([`hold_in`]).
         fn step(&self, id: &str, item: &str, after: Option<&str>, to: &str) -> bool {
-            let w = self.db.move_step(step_to(id, item, after, to));
+            let mut w = step_to(id, item, after, to);
+            let waits = self.db.tester_wait(item).expect("read");
+            let again = waits.filter(|w| w.why == WAIT_AGAIN);
+            w.tested = again.and_then(|w| w.done);
+            let w = self.db.move_step(w);
             let kept = self.db.step(id).expect("read").is_some();
             assert!(w.expect("move") || !kept);
             kept
@@ -1192,9 +1286,11 @@ mod tests {
                 set_by: "page:1".into(),
                 at: AT.into(),
             };
+            let mut leaves = self.db.tester_leaves(item).expect("read");
+            leaves.close = close;
             let w = self
                 .db
-                .tester_assign(r, close, key(id), no_keep, |_| String::new());
+                .tester_assign(r, leaves, key(id), no_keep, |_| String::new());
             code(w.expect("assign"))
         }
 
@@ -1472,12 +1568,91 @@ mod tests {
         assert_eq!(f.waits(), ["b2", "c2"], "reason: turn_lost");
         f.done("d2-2", "i2");
         let mut w = step_to("b4", "i2", Some("b1"), "g");
-        w.step.ticket = Some("d2-2".into());
+        w.tested = Some("d2-2".into());
         assert!(f.db.move_step(w).expect("move"));
         let open = f.db.tester_waits_open().expect("read");
         let seen: Vec<_> = open.iter().map(|w| (&*w.id, &*w.why)).collect();
         assert_eq!(seen, [("c2", WAIT_NEXT), ("b4", WAIT_AGAIN)]);
         assert_eq!(open[1].done.as_deref(), Some("d2-2"));
+    }
+
+    // TST19 (afb95 on 5b0e160f4 M1) where a done waits to be tested nothing goes on but that done's
+    // own step: not one made for any other reason, nor for the done before it, whatever ticket it
+    // carries. Back to the writing it goes all the same
+    #[test]
+    fn nothing_goes_past_a_done_that_waits_to_be_tested() {
+        let f = flow();
+        for (id, item) in [("t1", "i1"), ("t2", "i2")] {
+            assert_eq!(f.name(id, item, "seat_t"), "new");
+        }
+        assert!(f.step("a1", "i1", None, "g"));
+        assert!(f.step("b1", "i2", None, "note"));
+        f.done("d2-2", "i2");
+        let to = |id: &str, to: &str, tested: Option<&str>| {
+            let mut w = step_to(id, "i2", Some("b1"), to);
+            w.step.ticket = Some("d2-2".into());
+            w.tested = tested.map(Into::into);
+            f.db.move_step(w).expect("move")
+        };
+        assert!(to("b2", "g", Some("d2-2")));
+        assert_eq!(f.waits(), ["b2"]);
+        for (id, cell, tested) in [
+            ("b3", "lookback", None),
+            ("b4", "review_other", None),
+            ("b5", "g", Some("d2")),
+            ("b6", "g", None),
+        ] {
+            assert!(!to(id, cell, tested), "reason: went_past {id}");
+            assert_eq!(f.waits(), ["b2"], "reason: turn_lost {id}");
+        }
+        assert!(to("b7", "code", None), "reason: never_back");
+        assert!(f.waits().is_empty());
+    }
+
+    // TST20 (18992 and afb95 on 5b0e160f4) a wait keeps the tester's cell, be it written for the
+    // 問你 before it or by a naming: asked for again it is the same one, with its turn. A naming
+    // planned on another tester or another step is planned again
+    #[test]
+    fn a_wait_is_the_same_one_whoever_writes_it() {
+        let f = flow();
+        for (id, item) in [("t1", "i1"), ("t2", "i2")] {
+            assert_eq!(f.name(id, item, "seat_t"), "new");
+        }
+        assert!(f.step("a1", "i1", None, "g"));
+        assert_eq!(f.yes("i1", "a1", "a2"), "new");
+        assert_eq!(f.name("t3", "i1", "seat_u"), "new");
+        let to = |n: usize| f.db.tester_waits_open().expect("read")[n].to.clone();
+        assert_eq!((f.waits(), to(0)), (vec!["t3".to_owned()], "try".into()));
+        assert_eq!(f.name("t4", "i2", "seat_u"), "new");
+        assert!(f.step("b1", "i2", None, "g"));
+        assert!(!f.step("a3", "i1", Some("a2"), "g"), "reason: two_at_once");
+        assert_eq!(f.waits(), ["t3"], "reason: turn_lost");
+        assert!(f.step("c1", "i3", None, "note"));
+        assert!(!f.step("c2", "i3", Some("c1"), "g"));
+        assert_eq!(to(1), "try", "reason: the_ask_kept");
+        let old = Leaves {
+            seat: Some("seat_t".into()),
+            ..f.db.tester_leaves("i1").expect("read")
+        };
+        let moved = Leaves {
+            step: Some("a1".into()),
+            ..f.db.tester_leaves("i1").expect("read")
+        };
+        for (n, leaves) in [old, moved].into_iter().enumerate() {
+            let r = TesterRow {
+                id: format!("t5-{n}"),
+                item: "i1".into(),
+                seat: "seat_t".into(),
+                active: true,
+                set_by: "page:1".into(),
+                at: AT.into(),
+            };
+            let k = key(&r.id);
+            let w = f.db.tester_assign(r, leaves, k, no_keep, |_| String::new());
+            assert_eq!(code(w.expect("assign")), "StepMoved");
+        }
+        let now = f.db.tester("i1").expect("read");
+        assert_eq!(now.as_deref(), Some("seat_u"), "reason: half_written");
     }
 
     // TST16 (18992 on 2e77ccee8 N3) another seat tests the task than the one the step's time would

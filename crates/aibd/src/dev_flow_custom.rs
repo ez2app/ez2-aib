@@ -57,8 +57,8 @@ use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, G
 use aib_store::flow::custom::{
     custom_id_of, guarded_at, refusal_id, text_setting, CellReportRow, CustomEdit,
     CustomVersionRow, FromProposal, GuardPass, GuardPassed, NewCustom, ProposalLimits,
-    ProposalMarkRow, ProposalRow, RefusalRow, KIND_ASK, KIND_CUSTOM, MINUTE_MS, REPORT_NOT_OK,
-    REPORT_OK,
+    ProposalMarkRow, ProposalRow, RefusalRow, Reported, KIND_ASK, KIND_CUSTOM, MINUTE_MS,
+    REPORT_NOT_OK, REPORT_OK,
 };
 use aib_store::flow::dry::{flow_run, DryRecordRow, RunMode, DRY_ID_PREFIX};
 use aib_store::flow::testers::Moment;
@@ -1864,24 +1864,25 @@ pub(crate) fn report_answer(
         Err(s) => return stopped(s),
     };
     let to = write.step.as_ref().map(|s| s.step.to_cell.clone());
-    let answer = move |r: &CellReportRow| {
+    let answer = move |got: &Reported| {
+        let r = &got.row;
         json!({
             "report": { "id": r.id, "item": r.item, "step": r.step, "result": r.result, "at": r.at },
-            "moved_to": to,
+            "moved_to": to.as_ref().filter(|_| got.moved),
         })
     };
     let done = answer.clone();
-    let keep_answer = move |r: &CellReportRow| kept_text(StatusCode::OK, &done(r));
+    let keep_answer = move |got: &Reported| kept_text(StatusCode::OK, &done(got));
     let w = db
         .cell_report(write, key, kept, keep_answer)
         .map_err(read_failed)?;
-    if let aib_store::flow::Wrote::New(row) = &w {
-        tell_reported(store, row);
+    if let aib_store::flow::Wrote::New(got) = &w {
+        tell_reported(store, &got.row);
         steps.filed(after);
         // a task held for space is looked at again, as after a ticket (甲段其餘 §C)
-        crate::dev_flow_resource::ticket_filed(&row.item);
+        crate::dev_flow_resource::ticket_filed(&got.row.item);
     }
-    wrote(w, |row| answer(&row))
+    wrote(w, |got| answer(&got))
 }
 
 /// A seat token's act here (the seat is the token's, never the body's).
@@ -2226,6 +2227,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         };
         assert!(
             h.db.move_step(w).expect("step"),
@@ -2281,8 +2283,8 @@ mod tests {
             at: AT.into(),
         };
         let k = rk(&r.id);
-        let none = Vec::new();
-        let w = h.db.tester_assign(r, none, k, kept, |_| String::new());
+        let now = h.db.tester_leaves(item).expect("read");
+        let w = h.db.tester_assign(r, now, k, kept, |_| String::new());
         assert!(matches!(w, Ok(Wrote::New(_))), "{w:?}");
     }
 

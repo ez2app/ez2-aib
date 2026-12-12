@@ -326,6 +326,8 @@ pub struct Folders {
     pub no_copy: bool,
     /// The projects worked in another folder than the one this seat's copy came off (r12c §4).
     pub old: HashSet<String>,
+    /// The seats named to test that were put away: nobody tests for them (2.4.6).
+    pub gone: HashSet<String>,
 }
 
 /// The seat whose folder a seat's copy came off, as aibd wrote it; `Not::Another`: none's (a
@@ -591,6 +593,29 @@ pub(crate) fn shown_to(
     Ok(Shown::Done(done.id, writer))
 }
 
+/// What holds the step the ticket of the task `id`, in `cell`, asked for: room on the disk, or the
+/// person. `waits`: its project's.
+pub(crate) fn held_in(
+    db: &FlowDb,
+    waits: &[WaitView],
+    id: &str,
+    cell: &str,
+) -> aib_store::Result<Option<Waits>> {
+    let asked = waits.iter().filter(|w| w.open()).find(|w| {
+        w.wait.item.as_deref() == Some(id)
+            && crate::dev_flow_four::step_of(&w.wait).is_some_and(|s| s.from == cell)
+    });
+    if let Some(w) = asked {
+        let known = aib_store::flow::WAIT_KINDS.contains(&w.wait.kind.as_str());
+        let why = if known { Why::Answer } else { Why::Later };
+        return Ok(Some(Waits::Person(why)));
+    }
+    let waiting = [MARK_WAITING, MARK_ASKED];
+    let mark = db.last_mark(id)?;
+    let here = mark.filter(|m| waiting.contains(&m.state.as_str()) && m.from_cell == cell);
+    Ok(here.map(|_| Waits::Space))
+}
+
 /// A task handed in, on its way through a cell its tester works (2.4.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Testing {
@@ -706,21 +731,15 @@ impl<'a> Project<'a> {
         self.tree.out.contains(id) || self.up(id).iter().any(|i| i.skip_at.is_some())
     }
 
-    /// What holds the step the task's ticket asked for: room on the disk, or the person.
+    /// [`held_in`], of this project's waits.
     fn held(&self, id: &str, cell: &str) -> aib_store::Result<Option<Waits>> {
-        let asked = self.waits.iter().filter(|w| w.open()).find(|w| {
-            w.wait.item.as_deref() == Some(id)
-                && crate::dev_flow_four::step_of(&w.wait).is_some_and(|s| s.from == cell)
-        });
-        if let Some(w) = asked {
-            let known = aib_store::flow::WAIT_KINDS.contains(&w.wait.kind.as_str());
-            let why = if known { Why::Answer } else { Why::Later };
-            return Ok(Some(Waits::Person(why)));
-        }
-        let waiting = [MARK_WAITING, MARK_ASKED];
-        let mark = self.db.last_mark(id)?;
-        let here = mark.filter(|m| waiting.contains(&m.state.as_str()) && m.from_cell == cell);
-        Ok(here.map(|_| Waits::Space))
+        held_in(self.db, &self.waits, id, cell)
+    }
+
+    /// Nobody tests `id`: no seat is named, or the one that is was put away (做法 r9 §3).
+    fn nobody_tests(&self, id: &str) -> aib_store::Result<bool> {
+        let tester = self.db.tester(id)?;
+        Ok(tester.is_none_or(|t| self.folders.gone.contains(&t)))
     }
 
     /// A review `id` waits for: another seat's, or the person is to name one. Who wrote the
@@ -789,9 +808,10 @@ impl<'a> Project<'a> {
         if let Some(w) = self.queued(id, s) {
             let (book, _) = crate::dev_flow_steps::book_in(self.snap, id);
             return Ok(Some(match self.db.tester_room(id, &book, &w.to)? {
-                Room::NoTester | Room::TooMany => Testing::Waits(Waits::Person(Why::Tester)),
-                Room::Busy | Room::Free => Testing::Waits(Waits::Tester),
                 Room::Failed => Testing::Failed,
+                Room::NoTester | Room::TooMany => Testing::Waits(Waits::Person(Why::Tester)),
+                _ if self.nobody_tests(id)? => Testing::Waits(Waits::Person(Why::Tester)),
+                Room::Busy | Room::Free => Testing::Waits(Waits::Tester),
             }));
         }
         if !s.kind.as_deref().is_some_and(rb::is_own) {
@@ -804,7 +824,7 @@ impl<'a> Project<'a> {
         };
         Ok(Some(if self.db.said_no(&at.step)? {
             Testing::Failed
-        } else if self.db.tester(id)?.is_none() {
+        } else if self.nobody_tests(id)? {
             Testing::Waits(Waits::Person(Why::Tester))
         } else if at.asked {
             Testing::Waits(Waits::Person(Why::Answer))
@@ -868,7 +888,7 @@ impl<'a> Project<'a> {
             }
             let now = self.testing(id, &s)? == Some(Testing::Waits(Waits::Person(Why::Tester)));
             let ahead = !s.handed || matches!(s.kind.as_deref(), Some(REVIEW_SELF));
-            if !now && !(ahead && self.db.tester(id)?.is_none()) {
+            if !now && !(ahead && self.nobody_tests(id)?) {
                 continue;
             }
             let to = self.queued(id, &s).map(|w| w.to.clone());
@@ -1148,6 +1168,10 @@ impl<'a> Project<'a> {
             }
             // its 問你 is the board's `guard`, a tester that is missing a row of its own
             if matches!(testing, Some(Testing::In | Testing::Waits(_))) {
+                // what is tested is compared with its writer's copy: no report without one
+                if writer.is_none() {
+                    nobodys = nobodys.or(Some(id));
+                }
                 continue;
             }
             let to_write = in_hand && !s.handed || matches!(kind, CLAIM | PLAN | CODE);
@@ -1290,7 +1314,7 @@ impl<'a> Project<'a> {
         let (Some(cell), Some(kind)) = (s.key.as_deref(), s.kind.as_deref()) else {
             return Ok(None);
         };
-        // this done is tested first (`Steps::to_be_tested`)
+        // this done is tested first (`dev_flow_steps::to_be_tested`)
         if self.queued(id, &s).is_some_and(|w| w.why == WAIT_AGAIN) {
             return Ok(None);
         }

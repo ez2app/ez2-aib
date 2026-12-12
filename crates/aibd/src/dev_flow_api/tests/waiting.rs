@@ -772,6 +772,7 @@ fn steps_on(h: &Here, item: &str, id: &str, to: &str, at: &str) {
         own: None,
         backfill: None,
         gate: None,
+        tested: None,
     };
     assert!(h.db.move_step(w).expect("move"), "reason: not_moved");
 }

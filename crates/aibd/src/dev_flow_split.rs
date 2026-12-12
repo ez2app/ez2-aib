@@ -2612,6 +2612,7 @@ mod tests {
                 own: None,
                 backfill: None,
                 gate: None,
+                tested: None,
             };
             assert!(
                 self.db.move_step(w).expect("step"),
@@ -3731,6 +3732,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         };
         assert!(
             !h.db.move_step(held).expect("step"),

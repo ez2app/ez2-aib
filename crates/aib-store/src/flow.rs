@@ -3739,6 +3739,9 @@ pub struct StepWrite {
     pub backfill: Option<String>,
     /// What the move was decided on about the rest of its small item (18992 L1).
     pub gate: Option<UnitGate>,
+    /// The done this step is to have tested, from the first cell after 交完成單 on (2.4.6): a
+    /// hand-in's own step, also one made late. `None`: any other move.
+    pub tested: Option<String>,
 }
 
 /// What a move was decided on (FLOW 2.2, 18992 L1, 18992 2.2 r1 L1): every other task of its
@@ -6503,10 +6506,14 @@ fn move_in(tx: &Transaction<'_>, w: &StepWrite) -> Result<bool> {
         }
     }
     let s = &w.step;
+    // 2.4.6, afb95 on 5b0e160f4 M1: no other way on past the cells a done waits to be tested in
+    if testers::kept_here_in(tx, w)? {
+        return Ok(false);
+    }
     // 2.4.6 §1: a test cell takes one task of its seat at a time; the others wait where they stand
     match testers::room_of_in(tx, w)? {
         testers::Enter::Goes => {}
-        testers::Enter::Waits => return testers::hold_in(tx, w),
+        testers::Enter::Waits(key) => return testers::hold_in(tx, w, key),
         testers::Enter::Stale => return Ok(false),
     }
     tx.execute(
@@ -13862,6 +13869,7 @@ mod tests {
                 own: None,
                 backfill: None,
                 gate: None,
+                tested: None,
             }),
             review: ReviewOf::Done,
             about: None,
@@ -13896,6 +13904,7 @@ mod tests {
                 own: None,
                 backfill: None,
                 gate: None,
+                tested: None,
             }),
             review: ReviewOf::Done,
             about: None,
@@ -13937,6 +13946,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         };
         assert!(db.move_step(on.clone()).expect("move"));
         assert!(
@@ -16207,6 +16217,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         }
     }
 
@@ -16486,6 +16497,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         };
         let file = |id: &str, extra: TicketExtra| {
             db.file_ticket_with(t(id), Filer::Person, extra, key(id, id), keep, |r| {
@@ -18201,6 +18213,7 @@ mod tests {
             own: None,
             backfill: None,
             gate: None,
+            tested: None,
         }
     }
 

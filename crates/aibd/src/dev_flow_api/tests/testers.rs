@@ -4,15 +4,31 @@
 use super::called::put;
 use super::*;
 use crate::dev_flow_board::waiting_answer;
+use crate::dev_flow_now::{shown_to, Shown};
 use crate::dev_flow_read::TASK_READ;
 use crate::dev_flow_split::{ITEM_DEFER, ITEM_UNDEFER};
-use aib_store::flow::testers::WAIT_AGAIN;
+use aib_store::flow::testers::{WAIT_AGAIN, WAIT_NEXT};
 
 const HEAD_3: &str = "3333333333333333333333333333333333333333";
 
-/// One small item whose tasks `writers` write, in a rulebook with the cell `BACK` a tester works
-/// before 審成果; `actions` what it declares.
+/// A cell of the writer's own, before the tester's or after it.
+const NOTE: &str = "note";
+
+/// A task for each of `writers`, each in a small item of its own, in a rulebook with the cell
+/// `BACK` a tester works before 審成果; `actions` what it declares.
 fn tested_tasks(h: &Here, writers: &[&str], actions: &[&str]) -> Vec<String> {
+    let id = h.tested("try it", actions);
+    let mut t = Vec::new();
+    for (n, w) in writers.iter().enumerate() {
+        t.extend(h.minor(&format!("Fruit {n}"), &[*w]).1);
+    }
+    h.quiet_book(&h.project(), GENERAL);
+    ok(h.page(&rb_edit(1, &with_own(h.cells(), REVIEW, BACK, &id), "book")));
+    t
+}
+
+/// [`tested_tasks`], all of one small item.
+fn tested_in_one(h: &Here, writers: &[&str], actions: &[&str]) -> Vec<String> {
     let id = h.tested("try it", actions);
     let (_, t) = h.minor("Fruit", writers);
     h.quiet_book(&h.project(), GENERAL);
@@ -40,19 +56,27 @@ fn task_read(h: &Here, seat: &str, item: &str) -> Value {
     ok(h.seat(seat, &json!({ "type": TASK_READ, "item": item })))
 }
 
-/// The rows of who tests, as the page reads them.
-fn no_tester(h: &Here) -> Vec<Value> {
+/// The rows of `kind` the person is waited for with, as the page reads them.
+fn waited_for(h: &Here, kind: &str) -> Vec<Value> {
     let p = h.project();
     let v = ok(waiting_answer(true, Ok(h.db.clone()), &h.store, &p));
     let rows = v["waiting"].as_array().expect("reason: no_list").clone();
-    rows.into_iter()
-        .filter(|r| r["kind"] == "assign_tester")
-        .collect()
+    rows.into_iter().filter(|r| r["kind"] == kind).collect()
+}
+
+/// The rows of who tests.
+fn no_tester(h: &Here) -> Vec<Value> {
+    waited_for(h, "assign_tester")
+}
+
+/// The open wait of `item`: its id.
+fn turn(h: &Here, item: &str) -> Option<String> {
+    h.db.tester_wait(item).expect("read").map(|w| w.id)
 }
 
 // DFT1 (做法 r9 §2, §3; r11 §2, §7) two tasks of one tester: the second waits where it stands,
 // through a start too, and goes in when the first is done. The writer of one with its tester, or
-// on its way there, claims nothing new
+// on its way there, claims nothing new, be it called to or not
 #[test]
 fn the_tasks_of_one_tester_are_tested_one_after_another() {
     let h = here();
@@ -70,6 +94,8 @@ fn the_tasks_of_one_tester_are_tested_one_after_another() {
     for seat in [A, D] {
         assert_eq!(h.now(seat)["waits"], "tester", "reason: more_to_do {seat}");
     }
+    let claim = |key: &str| h.seat(A, &file(&t[2], "claim", "mine", key));
+    assert_eq!(code(&claim("c3")).1, "previous_in_test");
     assert_eq!(doing(&h, C), to_do(DO_REPORT, &t[0]));
     let letters = h.letters(DO_REPORT);
     assert_eq!(letters.len(), 1, "reason: called_twice");
@@ -81,7 +107,29 @@ fn the_tasks_of_one_tester_are_tested_one_after_another() {
     assert_eq!(h.at(&t[1]), BACK, "reason: not_let_in");
     assert_eq!(why_waits(&h, &t[1]), None);
     assert_eq!(doing(&h, C), to_do(DO_REPORT, &t[1]));
-    assert_eq!(doing(&h, A), to_do(DO_CLAIM, &t[2]), "reason: not_free");
+    assert_ne!(h.now(A)["waits"], "tester", "reason: not_free");
+    ok(claim("c4"));
+}
+
+// DFT7 (aeb5c on 5b0e160f4 M2) two tasks of one small item, the plan of it reviewed once: the
+// first one tested waits for the other in 回頭看, and the last one takes the review of both
+#[test]
+fn two_tasks_of_a_small_item_are_tested_and_reviewed_together() {
+    let h = here();
+    let t = tested_in_one(&h, &[A, D], &[]);
+    for item in &t {
+        h.tester(item, C);
+    }
+    h.plan_passed(A, &t[0], "1");
+    ok(h.seat(D, &file(&t[1], "claim", "mine", "c-2")));
+    assert_eq!(h.at(&t[1]), CODE, "precondition");
+    h.hand_in(A, &t[0], "d1");
+    h.hand_in(D, &t[1], "d2");
+    ok(h.report(C, &t[0], "ok", "r1"));
+    assert_eq!(h.at(&t[0]), LOOKBACK);
+    assert_eq!(h.at(&t[1]), BACK, "reason: not_let_in");
+    ok(h.report(C, &t[1], "ok", "r2"));
+    assert_eq!(h.at(&t[1]), REVIEW);
 }
 
 // DFT2 (做法 r9 §4; r11 §5, §6) said not ok: the writer is called to hand it in again and reads
@@ -162,7 +210,7 @@ fn another_tester_takes_the_task_over_and_is_asked_about() {
 #[test]
 fn tasks_with_no_tester_are_one_thing_to_name() {
     let h = here();
-    let t = tested_tasks(&h, &[A, D], &[]);
+    let t = tested_in_one(&h, &[A, D], &[]);
     assert!(no_tester(&h).is_empty(), "reason: before_the_start");
     h.plan_passed(A, &t[0], "1");
     let rows = no_tester(&h);
@@ -246,4 +294,311 @@ fn one_put_aside_holds_nobody_behind_it() {
     assert_eq!(h.at(&t[1]), CODE, "reason: two_at_once");
     ok(h.report(C, &t[2], "ok", "r2"));
     assert_eq!(h.at(&t[1]), BACK, "reason: turn_lost");
+}
+
+// DFT8 (18992 on 5b0e160f4 M1) a done handed in again with no room on the disk: once there is room
+// it is tested, be it filed from the tester's cell said not ok or from a cell of the writer's after
+// it, with an 問你 before that cell or not; what the writer says there meanwhile takes it nowhere.
+// The step the person's answer lets go is the same one
+#[test]
+fn a_done_held_for_room_is_tested_all_the_same() {
+    use crate::dev_flow_resource::GB;
+    for (guarded, later) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (h, free, resource) = here_spaced();
+        let push: &[&str] = if guarded { &["push"] } else { &[] };
+        let id = h.tested("try it", if later { &[] } else { push });
+        let mut cells = with_own(h.cells(), REVIEW, BACK, &id);
+        if later {
+            let note = h.own("note it", push);
+            cells = with_own(cells, REVIEW, NOTE, &note);
+        }
+        let item = h.item_on(&[B], &cells);
+        h.tester(&item, C);
+        plan_passed_needing(&h, &item);
+        h.hand_in(A, &item, "d1");
+        if guarded && !later {
+            ok(h.yes(&item, "y1"));
+        }
+        assert_eq!(h.at(&item), BACK);
+        ok(h.report(C, &item, if later { "ok" } else { "not_ok" }, "r1"));
+        if guarded && later {
+            ok(h.yes(&item, "y1"));
+        }
+        let stood = h.last(&item);
+        assert_eq!(stood.to_cell, if later { NOTE } else { BACK });
+        free.store(5 * GB, Ordering::SeqCst);
+        h.repo.own_at(A, HEAD_3);
+        h.hand_in(A, &item, "d2");
+        assert_eq!(h.last(&item).id, stood.id, "precondition: held");
+        if later {
+            let said = h.report(A, &item, "ok", "r2");
+            assert_eq!(code(&said).1, "waits_for_tester", "reason: walked_past");
+        }
+        let to = if guarded && !later { ASK_BACK } else { BACK };
+        let step = crate::dev_flow_resource::Step {
+            item: item.clone(),
+            who: format!("seat:{A}"),
+            from: stood.to_cell.clone(),
+            to: stood.to_cell,
+        };
+        let ready = h.steps.ready_held(&step).ok().flatten();
+        let write = ready.expect("reason: not_made").write;
+        assert_eq!(write.step.to_cell, to, "reason: the_answers_step");
+        assert_eq!(write.tested, Some(h.done(&item)));
+        free.store(100 * GB, Ordering::SeqCst);
+        resource.recheck(&item).expect("look");
+        assert_eq!(h.at(&item), to, "reason: not_tested {guarded} {later}");
+        assert_eq!(h.last(&item).ticket, Some(h.done(&item)));
+        if guarded && !later {
+            ok(h.yes(&item, "y2"));
+        }
+        ok(h.report(C, &item, "ok", "r3"));
+        assert_ne!(h.at(&item), BACK, "reason: never_goes_on");
+    }
+}
+
+// DFT9 (afb95 on 5b0e160f4 M1) in 回頭看 with a new done to be tested, waiting for the tester or
+// for room on the disk: the other task of the small item put aside sends nothing to its review,
+// and the done is tested when its turn comes
+#[test]
+fn a_small_items_review_waits_for_the_done_to_be_tested() {
+    use crate::dev_flow_resource::GB;
+    for low in [false, true] {
+        let (h, free, resource) = here_spaced();
+        let msgs = crate::messages::scratch_db();
+        let id = h.tested("try it", &[]);
+        let (minor, t) = h.minor("Fruit", &[A, D]);
+        let (_, other) = h.minor("Nuts", &[D]);
+        h.quiet_book(&h.project(), GENERAL);
+        ok(h.page(&rb_edit(1, &with_own(h.cells(), REVIEW, BACK, &id), "book")));
+        h.tester(&t[0], C);
+        h.tester(&other[0], C);
+        plan_passed_needing(&h, &t[0]);
+        h.hand_in(A, &t[0], "d1");
+        ok(h.report(C, &t[0], "ok", "r1"));
+        assert_eq!(h.at(&t[0]), LOOKBACK);
+        if low {
+            free.store(5 * GB, Ordering::SeqCst);
+        } else {
+            h.plan_passed(D, &other[0], "2");
+            h.hand_in(D, &other[0], "d0");
+            assert_eq!(h.at(&other[0]), BACK, "precondition: no place");
+        }
+        h.repo.own_at(A, HEAD_3);
+        h.hand_in(A, &t[0], "d2");
+        assert_eq!(h.at(&t[0]), LOOKBACK, "precondition: waits");
+        put(&h, &msgs, ITEM_DEFER, &t[1], "a1");
+        assert_eq!(h.at(&t[0]), LOOKBACK, "reason: walked_past low={low}");
+        let none: [&str; 0] = [];
+        assert_eq!(h.calls(&minor), none, "reason: review_called low={low}");
+        if low {
+            free.store(100 * GB, Ordering::SeqCst);
+            resource.recheck(&t[0]).expect("look");
+        } else {
+            ok(h.report(C, &other[0], "ok", "r2"));
+        }
+        assert_eq!(h.at(&t[0]), BACK, "reason: never_tested low={low}");
+        assert_eq!(h.last(&t[0]).ticket, Some(h.done(&t[0])));
+    }
+}
+
+// DFT10 (afb95 on 5b0e160f4 M1) an ok held for room, then a new done that waits for the tester: the
+// step that ok asked for is not made any more, the wait keeps its turn
+#[test]
+fn a_step_kept_since_before_the_done_is_not_made() {
+    use crate::dev_flow_resource::GB;
+    let (h, free, resource) = here_spaced();
+    let id = h.tested("try it", &[]);
+    let note = h.own("note it", &[]);
+    let cells = with_own(h.cells(), REVIEW, BACK, &id);
+    let (_, t) = h.minor("Fruit", &[A]);
+    let (_, other) = h.minor("Nuts", &[D]);
+    h.quiet_book(&h.project(), GENERAL);
+    ok(h.page(&rb_edit(1, &with_own(cells, REVIEW, NOTE, &note), "book")));
+    let (item, other) = (&t[0], &other[0]);
+    h.tester(item, C);
+    h.tester(other, C);
+    h.plan_passed(D, other, "2");
+    plan_passed_needing(&h, item);
+    h.hand_in(A, item, "d1");
+    ok(h.report(C, item, "ok", "r1"));
+    assert_eq!(h.at(item), NOTE);
+    h.hand_in(D, other, "d0");
+    assert_eq!(h.at(other), BACK, "precondition: no place");
+    free.store(5 * GB, Ordering::SeqCst);
+    let held = ok(h.report(A, item, "ok", "r2"));
+    assert_eq!(held["moved_to"], Value::Null, "precondition: held");
+    free.store(100 * GB, Ordering::SeqCst);
+    h.repo.own_at(A, HEAD_3);
+    h.hand_in(A, item, "d2");
+    let waits = turn(&h, item);
+    assert!(waits.is_some(), "precondition: waits");
+    resource.recheck(item).expect("look");
+    assert_eq!(h.at(item), NOTE, "reason: the_old_ok_took_it_on");
+    assert_eq!(turn(&h, item), waits, "reason: turn_lost");
+    ok(h.report(C, other, "ok", "r3"));
+    assert_eq!(h.at(item), BACK, "reason: never_tested");
+}
+
+// DFT11 (18992 L2, afb95 N1, aeb5c L3 on 5b0e160f4) an ok whose next cell is the tester's: moved_to
+// is that cell when the task went there, null when it waits for its turn, asked again too
+#[test]
+fn an_ok_that_waits_for_the_tester_says_it_did_not_move() {
+    let h = here();
+    let id = h.tested("try it", &[]);
+    let note = h.own("note it", &[]);
+    let cells = with_own(h.cells(), REVIEW, NOTE, &note);
+    let (_, one) = h.minor("Fruit", &[A]);
+    let (_, two) = h.minor("Nuts", &[D]);
+    h.quiet_book(&h.project(), GENERAL);
+    ok(h.page(&rb_edit(1, &with_own(cells, REVIEW, BACK, &id), "book")));
+    for (n, seat, item) in [("1", A, &one[0]), ("2", D, &two[0])] {
+        h.tester(item, C);
+        h.plan_passed(seat, item, n);
+        h.hand_in(seat, item, &format!("d{n}"));
+        assert_eq!(h.at(item), NOTE);
+    }
+    let went = ok(h.report(A, &one[0], "ok", "r1"));
+    assert_eq!(went["moved_to"], json!(BACK));
+    for n in 0..2 {
+        let waits = ok(h.report(D, &two[0], "ok", "r2"));
+        assert_eq!(waits["moved_to"], Value::Null, "reason: said_moved {n}");
+    }
+    assert_eq!(h.at(&two[0]), NOTE);
+    assert_eq!(why_waits(&h, &two[0]).as_deref(), Some(WAIT_NEXT));
+    ok(h.report(C, &one[0], "ok", "r3"));
+    assert_eq!(h.at(&two[0]), BACK);
+}
+
+// DFT12 (18992 on 5b0e160f4 L1) the tester named anew has another task to test first: what it says
+// of this one meanwhile is not taken, and the task keeps its turn
+#[test]
+fn a_report_made_while_the_task_waits_loses_it_no_turn() {
+    let h = here();
+    let t = tested_tasks(&h, &[A, C], &["push"]);
+    for (n, seat, item, tester) in [("1", A, &t[0], C), ("2", C, &t[1], D)] {
+        h.tester(item, tester);
+        h.plan_passed(seat, item, n);
+        h.hand_in(seat, item, &format!("d{n}"));
+        ok(h.yes(item, &format!("y{n}")));
+        assert_eq!(h.at(item), BACK);
+    }
+    ok(h.page(&assign(&t[0], "tester", D, "t3")));
+    let waits = turn(&h, &t[0]);
+    assert!(waits.is_some(), "precondition: waits");
+    let said = h.report(D, &t[0], "ok", "r1");
+    assert_eq!(code(&said).1, "waits_for_tester", "reason: asked_again");
+    assert_eq!(turn(&h, &t[0]), waits, "reason: turn_lost");
+    ok(h.report(D, &t[1], "ok", "r2"));
+    assert_eq!(h.at(&t[0]), ASK_BACK, "reason: never_let_in");
+}
+
+// DFT13 (做法 r9 §3; aeb5c on 5b0e160f4 M3) the seat that tests is put away: what stands in its
+// cell and what waits for it are to have another one named, nothing goes in for it, and both are
+// tested by the ones named then
+#[test]
+fn tasks_of_a_tester_put_away_have_another_one_named() {
+    let h = here();
+    let t = tested_tasks(&h, &[A, D], &[]);
+    for (n, seat, item) in [("1", A, &t[0]), ("2", D, &t[1])] {
+        h.tester(item, C);
+        h.plan_passed(seat, item, n);
+        h.hand_in(seat, item, &format!("d{n}"));
+    }
+    assert_eq!((h.at(&t[0]), h.at(&t[1])), (BACK.into(), CODE.into()));
+    assert!(no_tester(&h).is_empty(), "precondition");
+    h.archive(C);
+    assert_eq!(no_tester(&h).len(), 2, "reason: waits_for_nobody");
+    for seat in [A, D] {
+        let now = h.now(seat);
+        assert_eq!(now["why"], "assign_tester", "reason: not_told {now}");
+    }
+    ok(h.page(&assign(&t[0], "tester", D, "t1")));
+    assert_eq!(h.at(&t[1]), CODE, "reason: in_with_nobody_there");
+    assert_eq!(doing(&h, D), to_do(DO_REPORT, &t[0]));
+    ok(h.report(D, &t[0], "ok", "r1"));
+    assert_eq!(h.at(&t[0]), REVIEW);
+    ok(h.page(&assign(&t[1], "tester", A, "t2")));
+    assert_eq!(h.at(&t[1]), BACK, "reason: not_let_in");
+    assert!(no_tester(&h).is_empty());
+}
+
+// DFT14 (aeb5c on 5b0e160f4 L2; afb95 L2) said not ok for no fault of the work, it is handed in as
+// it is and tested again. What was said is for the one that writes it now, not for a writer before
+// it still named
+#[test]
+fn a_done_that_failed_is_handed_in_again_as_it_is() {
+    let h = here();
+    let t = tested_tasks(&h, &[A], &[]);
+    let item = &t[0];
+    h.tester(item, C);
+    h.plan_passed(A, item, "1");
+    h.hand_in(A, item, "d1");
+    let again = |key: &str| h.seat(A, &file(item, "done", DONE_TEXT, key));
+    assert_eq!(code(&again("d2")).1, "nothing_new", "precondition");
+    let step = h.last(item).id;
+    ok(h.report(C, item, "not_ok", "r1"));
+    ok(again("d3"));
+    assert_eq!(h.at(item), BACK);
+    assert_ne!(h.last(item).id, step, "reason: the_step_that_failed");
+    ok(h.report(C, item, "not_ok", "r2"));
+    ok(h.page(&assign(item, "write", D, "w2")));
+    let told = |seat: &str| task_read(&h, seat, item).get("failed_test").is_some();
+    assert!(told(D), "reason: not_told");
+    assert!(!told(A), "reason: told_one_before");
+}
+
+// DFT16 (aeb5c on 5b0e160f4 L4) the one that writes it is taken off while it is tested: no report
+// is taken without one, so the person is asked to name one
+#[test]
+fn a_task_tested_with_nobody_to_write_it_is_the_persons() {
+    let h = here();
+    let t = tested_tasks(&h, &[A], &[]);
+    h.tester(&t[0], C);
+    h.plan_passed(A, &t[0], "1");
+    h.hand_in(A, &t[0], "d1");
+    assert_eq!(h.at(&t[0]), BACK);
+    assert!(waited_for(&h, "assign_writer").is_empty(), "precondition");
+    ok(h.page(&cancel(&t[0], "write", A, "w2")));
+    let said = h.report(C, &t[0], "ok", "r1");
+    assert_eq!(code(&said).1, "no_writer", "precondition");
+    let rows = waited_for(&h, "assign_writer");
+    assert_eq!(rows.len(), 1, "reason: waits_for_nobody");
+    assert_eq!(rows[0]["item"], json!(t[0]));
+}
+
+// DFT15 (afb95 on 5b0e160f4 L1) the work is shown to the one that tests it while it stands in its
+// cell, and at no other time: not at the 問你, not once it said so, not to the one before it
+#[test]
+fn the_work_is_shown_to_its_tester_in_the_cell_only() {
+    let h = here();
+    let t = tested_tasks(&h, &[A], &["push"]);
+    let item = &t[0];
+    h.tester(item, C);
+    let shown = |seat: &str| {
+        let snap = h.db.snapshot().expect("snapshot");
+        let row = h.db.item(item).expect("read").expect("item");
+        shown_to(&h.db, &snap, seat, &row).expect("read")
+    };
+    assert_eq!(shown(C), Shown::NotNow, "reason: before_the_work");
+    h.plan_passed(A, item, "1");
+    h.hand_in(A, item, "d1");
+    assert_eq!(h.at(item), ASK_BACK);
+    assert_eq!(shown(C), Shown::NotNow, "reason: at_the_ask");
+    ok(h.yes(item, "y1"));
+    assert_eq!(shown(C), Shown::Done(h.done(item), A.to_owned()));
+    assert_eq!(shown(D), Shown::NotYours);
+    assert_eq!(shown(A), Shown::NotYours);
+    ok(h.page(&assign(item, "tester", D, "t2")));
+    assert_eq!(shown(C), Shown::NotYours, "reason: to_the_one_before");
+    assert_eq!(h.at(item), ASK_BACK);
+    ok(h.yes(item, "y2"));
+    ok(h.report(D, item, "not_ok", "r1"));
+    assert_eq!(shown(D), Shown::NotNow, "reason: after_its_word");
+    h.repo.own_at(A, HEAD_3);
+    h.hand_in(A, item, "d3");
+    ok(h.yes(item, "y3"));
+    ok(h.report(D, item, "ok", "r2"));
+    assert_eq!(h.at(item), REVIEW);
+    assert_eq!(shown(D), Shown::NotNow, "reason: in_review");
 }
