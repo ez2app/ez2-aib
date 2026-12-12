@@ -1321,7 +1321,10 @@ mod tests {
         assert!(cleared, "reason: nothing_cleared");
         let took = began.elapsed();
         assert!(took >= Duration::from_millis(200), "reason: cut_early");
-        assert!(took < Duration::from_secs(15), "reason: limit_late {took:?}");
+        assert!(
+            took < Duration::from_secs(15),
+            "reason: limit_late {took:?}"
+        );
         assert_eq!(TURN_LIMIT, Duration::from_secs(1800));
     }
 
