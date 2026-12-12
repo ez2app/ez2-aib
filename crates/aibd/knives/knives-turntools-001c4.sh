@@ -8,8 +8,11 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 kn() { python3 -I scripts/knife.py "crates/$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p "${5:-aibd}" --locked --lib "$4"; }
-tw() { kn aibd/src/turn_wire.rs "$@"; }
-ag() { kn aibd/src/agy_wire.rs "$@"; }
+# each calls knife.py itself: CI's knife-anchors does not see a knife behind two functions
+tw() { python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3"; }
+ag() { python3 -I scripts/knife.py crates/aibd/src/agy_wire.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "$3"; }
 LIST=agy_wire::tests::a_step_names_its_tool_and_only_the_listed_go_on
 ENDS=turn_wire::tests::a_tool_not_on_the_list_ends_the_turn_there
 LATE=turn_wire::tests::a_turn_that_does_not_end_is_stopped_at_its_limit
@@ -69,7 +72,8 @@ kn aib-seatopen/src/pipe.rs $'    ("--print-timeout", Some("9m30s")),\n' '' pipe
 # EF (afb95 REVIEW-agy-1529-empty-folder): an agy seat's turns run in an empty folder aibd made,
 # never in the project; a folder that does not pass, and the turn does not run
 case "$(uname -s)" in Darwin | Linux)
-ef() { kn aibd/src/agy_folder.rs "$1" "$2" "agy_folder::tests::$3"; }
+ef() { python3 -I scripts/knife.py crates/aibd/src/agy_folder.rs "$1" "$2" --expect-fail "agy_folder::tests::$3" \
+        -- cargo test -p aibd --locked --lib "agy_folder::tests::$3"; }
 # EF1 something in it
 ef '    if inside.next().is_some() {' '    if inside.next().is_some() && false {' \
    a_folder_with_something_in_it_is_not_run_in
