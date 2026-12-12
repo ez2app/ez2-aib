@@ -4939,7 +4939,7 @@ mod tests {
             Err(r) => (r.status, Value::Null),
         };
         let kind = text_or_empty(&body["type"]);
-        steps.desk().after(&kind, seat, status, &mut v);
+        steps.after_act(&kind, seat, status, &mut v);
         s
     }
 

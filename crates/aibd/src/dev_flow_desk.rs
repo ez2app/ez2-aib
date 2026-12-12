@@ -180,7 +180,7 @@ pub async fn after_act(kind: String, seat: Option<String>, r: Response) -> Respo
     let said = tokio::task::spawn_blocking(move || {
         let was: Value = serde_json::from_slice(&kept).unwrap_or(Value::Null);
         let mut v = was.clone();
-        steps.desk().after(&kind, seat.as_deref(), status, &mut v);
+        steps.after_act(&kind, seat.as_deref(), status, &mut v);
         (v != was).then(|| v.to_string())
     })
     .await;

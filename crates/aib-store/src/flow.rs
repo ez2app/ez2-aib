@@ -10504,11 +10504,15 @@ fn done_in(c: &Connection, item: &str) -> rusqlite::Result<bool> {
     if said.as_deref() == Some(VERDICT_PASS) {
         return Ok(true);
     }
-    let kids: Vec<String> = {
-        let mut st = c.prepare("SELECT id FROM items WHERE parent = ?1 AND skip_at IS NULL")?;
-        let rows = st.query_map(params![item], |r| r.get(0))?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
+    let mut kids: Vec<String> = Vec::new();
+    let mut st = c.prepare("SELECT id FROM items WHERE parent = ?1 AND skip_at IS NULL")?;
+    for id in st.query_map(params![item], |r| r.get::<_, String>(0))? {
+        let id = id?;
+        // put aside on the page is a row of `defers`, never `skip_at`
+        if deferred_in(c, &id)?.is_none() {
+            kids.push(id);
+        }
+    }
     if kids.is_empty() {
         return Ok(false);
     }

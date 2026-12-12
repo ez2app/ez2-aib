@@ -25,6 +25,8 @@ kd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_desk.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_desk::tests::; }
 kb() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
+ky() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 kw() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::called::; }
 
@@ -80,8 +82,8 @@ kc '        Ok(head.as_deref() != Some(seen.as_str()) && !settled(self.db, id, k
    '        Ok(head.as_deref() != Some(seen.as_str()))' \
    a_review_that_comes_late_does_not_call_passed_work_back
 # DNWK22 (18992 M1) a merge of another task of that seat counts as this one's
-kc '        if self.merged.iter().any(|m| m.item == id && m.at >= at) {' \
-   '        if self.merged.iter().any(|m| m.at >= at) {' \
+kc '        let mut of = self.merged.iter().filter(|m| m.item == id);' \
+   '        let mut of = self.merged.iter().filter(|m| !m.item.is_empty() && !id.is_empty());' \
    anothers_work_is_there_once_it_is_passed_and_merged
 # DNWK23 (18992 L2) only the seat named to write it still waits for the review of what it wrote
 kc '                if wrote.iter().any(|w| w == id) {' \
@@ -175,6 +177,48 @@ kw '        if !want.iter().any(|w| w.key == c.key) {' \
 kb '                               WHERE item = ?1 AND kind = ?2 AND at >= ?3)",' \
    '                               WHERE item = ?1 AND kind = ?2 AND at > ?3)",' \
    a_mark_kept_once_is_one_row_until_the_next_hand_in
+
+# ---- reviewed by itself, and the review begun with no ticket (做法 r7 §3, r8 §3, r9 §1) ----
+# DNWK38 a done another seat waits for is not reviewed before its small item is all handed in
+kc $'        if self.waited_for(id)? {\n            return Ok(true);\n        }\n        let Some((by, at))' \
+   '        let Some((by, at))' \
+   a_task_another_seat_waits_for_is_reviewed_by_itself
+# DNWK39 (aeb5c r7 M1) only the one waited for is reviewed, not what its merge may bring
+kc '            if handed.is_some_and(|h| claimed < h)' \
+   '            if handed.is_some_and(|h| claimed < h && h == 0)' \
+   what_the_merge_may_bring_is_reviewed_with_it
+# DNWK40 (r9 §1) the next task of the same small item is begun under the early review
+kc '        let others = review.iter().filter(|o| o.early || o.unit != m.unit);' \
+   '        let others = review.iter().filter(|o| o.unit != m.unit);' \
+   what_the_merge_may_bring_is_reviewed_with_it
+# DNWK41 the seat that wrote it, waiting for its own work, counts as another
+kc '                && self.db.writer(t)?.is_some_and(|w| w != by)' \
+   '                && self.db.writer(t)?.is_some_and(|w| w != by || w == by)' \
+   nobody_waiting_takes_the_early_review_back
+# DNWK42 a need taken off still counts
+kc '        let needs = |p: &&aib_store::flow::PrereqRow| p.active && p.needs == id;' \
+   '        let needs = |p: &&aib_store::flow::PrereqRow| p.needs == id;' \
+   nobody_waiting_takes_the_early_review_back
+# DNWK43 handed in while the small item is in 審成果: nobody is called to review it
+kc '            if handed == Some(i) && !there.is_empty() {' \
+   '            if handed == Some(i) && there.len() > 9 {' \
+   the_last_open_task_put_aside_begins_the_review
+# DNWK44 the last open task is put aside and the review never begins
+ks '        if status == StatusCode::OK && TAKES_OUT.contains(&kind) {' \
+   '        if status != StatusCode::OK && TAKES_OUT.contains(&kind) {' \
+   the_last_open_task_put_aside_begins_the_review
+# DNWK45 it begins while another task is still to hand in
+ks $'            if !UNIT_HANDED.contains(&kind) {\n                return Ok(false);\n            }' \
+   $'            if !UNIT_HANDED.contains(&kind) {\n                continue;\n            }' \
+   the_last_open_task_put_aside_begins_the_review
+# DNWK46 a task put aside on the page still counts as one of its small item
+ks '            here && !out.contains(&i.id) && !has_under(&i.id)' \
+   '            here && !(out.contains(&i.id) && i.id.is_empty()) && !has_under(&i.id)' \
+   a_task_put_aside_is_no_part_of_the_hand_in
+# DNWK47 a small item waits for good for the 驗收 of what is put aside
+ky '        if deferred_in(c, &id)?.is_none() {' \
+   '        if deferred_in(c, &id)?.is_none() || !id.is_empty() {' \
+   a_small_item_is_done_without_what_is_put_aside
 
 # DNWK0 the control: nothing changed, every test these knives use is green (R18)
 cargo test -p aibd --locked --lib dev_flow_now::tests::

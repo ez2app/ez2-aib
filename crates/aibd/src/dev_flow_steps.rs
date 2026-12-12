@@ -72,6 +72,7 @@ use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
 use crate::dev_flow_rulebook as rb;
+use crate::dev_flow_summary::TreeNow;
 use crate::dev_flow_tickets::{self as tk, Form, Inspect};
 use crate::dev_flow_time::{Keeper, Planned, SpanAt};
 use crate::seat_worktree::FlowHead;
@@ -114,6 +115,12 @@ const WAIT_KINDS: [&str; 4] = [REVIEW_PLAN, REVIEW, REVIEW_PERSON, KIND_ASK];
 /// The kinds a task of a small item is in once its own part is done (handed in, its 自查
 /// passed): the small item's reviews after 交完成單 wait for every task to be in one.
 const UNIT_HANDED: [&str; 3] = [REVIEW, REVIEW_PERSON, LOOKBACK];
+/// The acts that take a task out of its small item ([`Steps::after_act`]).
+const TAKES_OUT: [&str; 3] = [
+    crate::dev_flow_split::ITEM_DEFER,
+    crate::dev_flow_api::ITEM_SKIP,
+    crate::dev_flow_api::ITEM_MOVE,
+];
 /// The kinds a review that fails, or a 不對, sends a task back from, to the cell [`back_next`]
 /// gives. (審做法 too sends back, to 寫做法 only: no done is handed in yet.)
 const BACK_FROM: [&str; 4] = [REVIEW_SELF, REVIEW, REVIEW_PERSON, LOOKBACK];
@@ -887,17 +894,24 @@ impl Steps {
         let Some(parent) = &item.parent else {
             return Ok(vec![item.clone()]);
         };
-        let Some(tree) = self.db.tree(&item.project)? else {
-            return Ok(vec![item.clone()]);
+        let under = self.tasks_in(&item.project, parent)?;
+        Ok(under.unwrap_or_else(|| vec![item.clone()]))
+    }
+
+    /// The tasks under the small item `minor` in the project's tree now, not put aside: by the
+    /// page's 先不做 (`defers`), on them or on an item above them, or by the older skip. None: no
+    /// such project.
+    fn tasks_in(&self, project: &str, minor: &str) -> aib_store::Result<Option<Vec<ItemRow>>> {
+        let Some(view) = self.db.split_view(project)? else {
+            return Ok(None);
         };
-        let has_under = |id: &str| tree.items.iter().any(|i| i.parent.as_deref() == Some(id));
-        Ok(tree
-            .items
-            .iter()
-            .filter(|i| i.parent.as_deref() == Some(parent.as_str()) && i.skip_at.is_none())
-            .filter(|i| !has_under(&i.id))
-            .cloned()
-            .collect())
+        let out = TreeNow::of(&view).out;
+        let has_under = |id: &str| view.items.iter().any(|i| i.parent.as_deref() == Some(id));
+        let under = view.items.iter().filter(|i| {
+            let here = i.parent.as_deref() == Some(minor) && i.skip_at.is_none();
+            here && !out.contains(&i.id) && !has_under(&i.id)
+        });
+        Ok(Some(under.cloned().collect()))
     }
 
     /// The tasks of the item's project the seat writes and has not handed in: the ones in
@@ -2416,7 +2430,101 @@ impl Steps {
         minors.dedup();
         for minor in minors {
             self.walk_pending(&minor);
+            if let Err(e) = self.walk_handed(&minor) {
+                tracing::warn!(error = %e, %minor, "dev-flow: a review that is due not begun");
+            }
         }
+    }
+
+    /// 2.4.5 B 做法 r8 §3: the small item whose last task not handed in was put aside or moved
+    /// away. No ticket takes the others to the review they were handed in for, so the task handed
+    /// in last is taken there now, by the way its own hand-in would have gone ([`Steps::next_of`],
+    /// every task handed in). `false`: a task is still to hand in, no review is owed since the
+    /// last hand-in by the version they were handed in under (a version added later asks with a
+    /// 補審), the person accepted the small item, or it moved meanwhile.
+    fn walk_handed(&self, minor: &str) -> aib_store::Result<bool> {
+        let Some(top) = self.db.item(minor)? else {
+            return Ok(false);
+        };
+        let unit = self.tasks_in(&top.project, minor)?.unwrap_or_default();
+        if unit.is_empty() || self.db.done(minor)? {
+            return Ok(false);
+        }
+        let snap = self.db.snapshot()?;
+        let done = TicketKind::Done.as_str();
+        let mut last: Option<(usize, &ItemRow, Where)> = None;
+        for t in &unit {
+            let w = where_in(&self.db, &snap, &t.id)?;
+            let kind = w.kind.as_deref().unwrap_or(CLAIM);
+            if !UNIT_HANDED.contains(&kind) {
+                return Ok(false);
+            }
+            let handed = snap
+                .moves
+                .iter()
+                .rposition(|m| m.item == t.id && m.ticket_kind.as_deref() == Some(done));
+            let later = last.as_ref().map(|(n, ..)| *n) < handed;
+            if let (LOOKBACK, true, Some(at)) = (kind, later, handed) {
+                last = Some((at, t, w));
+            }
+        }
+        let Some((_, item, w)) = last else {
+            return Ok(false);
+        };
+        let ids: Vec<&str> = unit.iter().map(|t| t.id.as_str()).collect();
+        let walks = rb::walks_of(&snap, &ids, &[w.old.as_slice(), w.cells.as_slice()]);
+        let owed = |c: &Cell| rb::after_hand_in(&c.kind) && !rb::walked(&walks, &c.kind);
+        if !w.old.iter().any(owed) {
+            return Ok(false);
+        }
+        let way = Way {
+            past_code: true,
+            hand_in: false,
+            all: true,
+        };
+        let next = self.next_of(&snap, item, &w, HAND_IN, way)?;
+        if next.kind == LOOKBACK {
+            return Ok(false);
+        }
+        let Some(done) = self.db.latest_done(&item.id)? else {
+            return Ok(false);
+        };
+        let others = self.others_of(&snap, item)?;
+        let now = crate::sessions::now_rfc3339();
+        let Ok(gate) = self.gate_of(item, &now, &others, &next, &done.id) else {
+            return Ok(false);
+        };
+        let who = self.db.writer(&item.id)?;
+        let step = Step {
+            item: item.id.clone(),
+            who: who.map(|w| who_of(&w)).unwrap_or_default(),
+            from: w.key.clone().unwrap_or_default(),
+            to: next.key,
+        };
+        let Ok(Some(mut ready)) = self.ready_move(&step, next.backfill.as_deref()) else {
+            return Ok(false);
+        };
+        ready.write.gate = Some(gate);
+        if !self.db.move_step(ready.write)? {
+            return Ok(false);
+        }
+        self.written(ready.after, true);
+        Ok(true)
+    }
+
+    /// After the act `kind` (as [`Desk::after`]): one that takes a task out of its small item may
+    /// have left the rest handed in ([`Steps::walk_handed`]), then the seats' calls.
+    pub fn after_act(
+        &self,
+        kind: &str,
+        seat: Option<&str>,
+        status: StatusCode,
+        body: &mut Value,
+    ) {
+        if status == StatusCode::OK && TAKES_OUT.contains(&kind) {
+            self.walk_all_pending();
+        }
+        self.desk.after(kind, seat, status, body);
     }
 
     /// A 補審 walked now (2.2 §2): every task of the small item handed in and waiting in
@@ -2432,11 +2540,17 @@ impl Steps {
         let Some(b) = snap.backfills.iter().find(|b| b.id == backfill) else {
             return Ok(false);
         };
+        let unit = match self.db.item(minor)? {
+            Some(top) => self.tasks_in(&top.project, minor)?.unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let mut unit: Vec<String> = unit.into_iter().map(|t| t.id).collect();
+        if unit.is_empty() {
+            // a task with no small item above it is its own unit
+            unit.push(minor.to_owned());
+        }
         let mut first = None;
-        for (t, m) in rb::tasks_of(snap) {
-            if m != minor {
-                continue;
-            }
+        for t in unit {
             let w = where_in(&self.db, snap, &t)?;
             if w.kind.as_deref() != Some(LOOKBACK) {
                 return Ok(false);

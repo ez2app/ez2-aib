@@ -179,6 +179,9 @@ impl Mine {
 pub struct InReview {
     pub unit: String,
     pub waits: Waits,
+    /// Before its small item is all handed in ([`Project::early`]): no other task of that small
+    /// item is begun either, the head under review being the same tree's.
+    pub early: bool,
 }
 
 /// What the writer is called to: one call or none, and then what it waits for.
@@ -228,7 +231,7 @@ pub fn pick(mine: &[Mine], on: &[CallKey], review: &[InReview]) -> Result<CallKe
     let free = |m: &&Mine| !other(m, |o| o.in_code || o.in_plan);
     // one tree a seat, whatever the project: another small item's work moves the head under review
     let under_review = |m: &Mine| {
-        let others = review.iter().filter(|o| o.unit != m.unit);
+        let others = review.iter().filter(|o| o.early || o.unit != m.unit);
         others.map(|o| o.waits).max()
     };
     let open: Vec<CallKey> = mine
@@ -603,7 +606,7 @@ impl<'a> Project<'a> {
         if s.reviewed && !lit {
             return Ok(Some(reviewers));
         }
-        if self.merged.iter().any(|m| m.item == id && m.at >= at) {
+        if self.merged_after(id, &at) {
             return Ok(None);
         }
         // 合回 itself is lit by enough reviews, whatever the rulebook
@@ -643,7 +646,9 @@ impl<'a> Project<'a> {
                     .find(|t| t.kind == claim)
                     .map(|t| t.id)
             }
-            REVIEW | LOOKBACK if self.came_to_review(id)? => self.done_waits(seat, id, kind)?,
+            REVIEW | LOOKBACK if self.came_to_review(id)? || self.early(id)? => {
+                self.done_waits(seat, id, kind)?
+            }
             _ => None,
         };
         Ok(about.map(|about| CallKey {
@@ -659,17 +664,110 @@ impl<'a> Project<'a> {
     fn in_review(&self, id: &str) -> aib_store::Result<Option<InReview>> {
         let kind = spot_of(self.db, self.snap, id)?.kind;
         let there = matches!(kind.as_deref(), Some(REVIEW | LOOKBACK));
-        if !there || self.aside(id) || !self.came_to_review(id)? {
+        if !there || self.aside(id) || merge_state(self.db, id, None)?.lit {
             return Ok(None);
         }
-        if merge_state(self.db, id, None)?.lit {
+        let early = !self.came_to_review(id)?;
+        if early && !self.early(id)? {
             return Ok(None);
         }
         let need = crate::dev_flow_steps::REVIEWS_NEEDED;
         Ok(Some(InReview {
             unit: self.unit(id),
             waits: self.review_waits(id, need)?,
+            early,
         }))
+    }
+
+    /// 2.4.5 B 做法 r9 §1: the done of `id`, in 回頭看, is reviewed before its small item is all
+    /// handed in. Somebody waits for it ([`Project::waited_for`]); or the same seat wrote it and a
+    /// done somebody waits for, having claimed it before that one was handed in: 合回 of that one
+    /// may bring this one's commits, and is refused while nobody passed them. Read from the file
+    /// of the flow alone: no git, and a busy seat changes nothing. Wider than what 合回 will find
+    /// it brings: a review too many, never one too few.
+    fn early(&self, id: &str) -> aib_store::Result<bool> {
+        let s = spot_of(self.db, self.snap, id)?;
+        if s.kind.as_deref() != Some(LOOKBACK) || !s.reviewed {
+            return Ok(false);
+        }
+        if self.waited_for(id)? {
+            return Ok(true);
+        }
+        let Some((by, at)) = self.done_by(id)? else {
+            return Ok(false);
+        };
+        if self.merged_after(id, &at) {
+            return Ok(false);
+        }
+        let claim = TicketKind::Claim.as_str();
+        let first = |m: &aib_store::flow::UnitMove| {
+            m.item == id && m.ticket_kind.as_deref() == Some(claim)
+        };
+        let Some(claimed) = self.snap.moves.iter().position(first) else {
+            return Ok(false);
+        };
+        let done = TicketKind::Done.as_str();
+        let active = self.view.prereqs.iter().filter(|p| p.active);
+        let needed: HashSet<&str> = active.map(|p| p.needs.as_str()).collect();
+        for x in needed.into_iter().filter(|x| *x != id) {
+            let last = |m: &aib_store::flow::UnitMove| {
+                m.item == x && m.ticket_kind.as_deref() == Some(done)
+            };
+            let handed = self.snap.moves.iter().rposition(last);
+            if handed.is_some_and(|h| claimed < h)
+                && self.done_by(x)?.is_some_and(|(w, _)| w == by)
+                && self.waited_for(x)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether another seat waits for the done of the task `id` (做法 r7 §3): it is handed in and
+    /// not merged since, and a task nobody claimed yet, or an item above that one, needs this very
+    /// task (not its small item); that task is not put aside and another seat than the done's
+    /// is named to write it.
+    fn waited_for(&self, id: &str) -> aib_store::Result<bool> {
+        let needs = |p: &&aib_store::flow::PrereqRow| p.active && p.needs == id;
+        let of: Vec<&str> = self
+            .view
+            .prereqs
+            .iter()
+            .filter(needs)
+            .map(|p| p.item.as_str())
+            .collect();
+        if of.is_empty() || self.aside(id) {
+            return Ok(false);
+        }
+        let kind = spot_of(self.db, self.snap, id)?.kind;
+        if !matches!(kind.as_deref(), Some(REVIEW | LOOKBACK)) {
+            return Ok(false);
+        }
+        let Some((by, at)) = self.done_by(id)? else {
+            return Ok(false);
+        };
+        if self.merged_after(id, &at) {
+            return Ok(false);
+        }
+        for t in self.tasks() {
+            let under = self.up(t).iter().any(|i| of.contains(&i.id.as_str()));
+            if !under || t == id || self.aside(t) {
+                continue;
+            }
+            if spot_of(self.db, self.snap, t)?.step.is_none()
+                && self.db.writer(t)?.is_some_and(|w| w != by)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `id` has its own `merged` mark since `at`.
+    fn merged_after(&self, id: &str, at: &str) -> bool {
+        let mut of = self.merged.iter().filter(|m| m.item == id);
+        of.any(|m| m.at.as_str() >= at)
     }
 
     /// The latest done of `id`, in a cell of `kind`, while it waits for `seat`'s review. Lit in
@@ -691,8 +789,9 @@ impl<'a> Project<'a> {
         Ok((waits && m.waiting.iter().any(|w| w == seat)).then_some(done.id))
     }
 
-    /// A task of the small item came to 審成果 with this one's latest hand-in or after it: every
-    /// done of the small item is in that review (2.2 r3).
+    /// A task of the small item came to 審成果 with this one's latest hand-in or after it, or was
+    /// there at that hand-in (handed in again, or added or brought back meanwhile): every done of
+    /// the small item is in that review (2.2 r3).
     fn came_to_review(&self, id: &str) -> aib_store::Result<bool> {
         let parent = self.row(id).and_then(|i| i.parent.clone());
         let unit: Vec<&str> = match &parent {
@@ -704,6 +803,8 @@ impl<'a> Project<'a> {
         };
         let mut kinds: BTreeMap<(&str, i64), Vec<aib_store::flow::Cell>> = BTreeMap::new();
         let (mut handed, mut came) = (None, None);
+        // the tasks in 審成果 as the steps go
+        let mut there: HashSet<&str> = HashSet::new();
         for (i, m) in self.snap.moves.iter().enumerate() {
             if !unit.contains(&m.item.as_str()) {
                 continue;
@@ -719,6 +820,12 @@ impl<'a> Project<'a> {
             }
             let cells = kinds.get(&book).map(Vec::as_slice).unwrap_or_default();
             if rb::kind_in(&m.to, &[cells]) == REVIEW {
+                came = Some(i);
+                there.insert(&m.item);
+            } else {
+                there.remove(m.item.as_str());
+            }
+            if handed == Some(i) && !there.is_empty() {
                 came = Some(i);
             }
         }
@@ -884,7 +991,8 @@ mod tests {
         let sent = held("a", 4, Waits::Review, false);
         let of = |mine: &[Mine], waits| {
             let unit = "u1".to_owned();
-            pick(mine, &[], &[InReview { unit, waits }]).map(|k| (k.item, k.act))
+            let early = false;
+            pick(mine, &[], &[InReview { unit, waits, early }]).map(|k| (k.item, k.act))
         };
         let mut next = new("n");
         next.unit = "u2".to_owned();
