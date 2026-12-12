@@ -284,8 +284,9 @@
     }));
     addEventListener('pointermove', safe((e) => {
       if (!d || e.pointerId !== d.id) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; if (!d.on && Math.hypot(dx, dy) < 6) return;
-      if (!d.on) { d.on = true; (d.g || r).classList.add('moving'); if (d.g) r.classList.add('sorting'); askFly(false); }
-      if (d.g) d.g.style.translate = `0 ${dy}px`; else { r.style.translate = `${dx}px ${dy}px`; d.edge = Math.hypot(dx, dy) > 60 ? edgeOf(e.clientX, e.clientY) : ''; $('.snapbar').dataset.edge = d.edge; }
+      if (!d.on) { d.on = true; d.r = r.getBoundingClientRect(); (d.g || r).classList.add('moving'); if (d.g) r.classList.add('sorting'); askFly(false); }
+      if (d.g) d.g.style.translate = `0 ${dy}px`; else { const q = d.r, cl = (v, a, b) => Math.max(Math.min(a, 0), Math.min(Math.max(b, 0), v)); r.style.translate = `${cl(dx, 8 - q.left, innerWidth - 8 - q.right)}px ${cl(dy, 8 - q.top, innerHeight - 8 - q.bottom)}px`; // 不拖出畫面
+        d.edge = Math.hypot(dx, dy) > 60 ? edgeOf(e.clientX, e.clientY) : ''; $('.snapbar').dataset.edge = d.edge; }
     }));
     const end = (drop) => safe((e) => {
       if (!d || e.pointerId !== d.id) return; const m = d; if (!m.on) { d = null; return; } ate = Date.now() + 350;

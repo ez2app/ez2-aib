@@ -63,7 +63,7 @@ k apps/web/dist/ws.js "const [x, y] = spots.find(free) || spots[0];" "const [x, 
 # RL25 a ready-made line goes to a seat nobody can see (red on rail_key_sends_unseen)
 k apps/web/dist/ws.js "    if (RL.on) return; // 收著時看不到是哪一席" "    // 收著時看不到是哪一席"
 # RL26 AIB cannot be reached and the ball looks fine (red on rail_lost_not_shown)
-k apps/web/dist/rail.js "off: !!(x && x.off), tools" "off: false, tools"
+k apps/web/dist/rail.js "off: !!(x && x.off), news" "off: false, news"
 # RL27 the page does not say AIB cannot be reached (red on rail_lost_not_fed)
 k apps/web/dist/ws.js "const railOff = () => /^(連不上|讀取出錯|沒有權限)/.test(S.banner || '');" "const railOff = () => false;"
 # RL28 the user's style can hide the ball while the page is hidden (red on rail_host_style)
