@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RM1-RM10: the owner's picture and crown on the glass sidebar. The photo is a small jpeg kept in this browser, only
+# RM1-RM12: the owner's picture and crown on the glass sidebar. The photo is a small jpeg kept in this browser, only
 # such a data: address reaches the style, a file that cannot be read is said and changes nothing, the crown is one
 # of three. Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
@@ -29,3 +29,7 @@ k apps/web/dist/ws.js "else localStorage.removeItem(YOU_PHOTO_KEY);" ""
 k apps/web/dist/ws.js "if (!/^(king|queen|auto)\$/.test(v)) return; S.youCrown = v;" "S.youCrown = v;"
 # RM10 the crown flashes for somebody who asked for less motion (red on rail_crown_css)
 k apps/web/dist/rail.css ".crown .shine{animation:none;opacity:0}}" "}"
+# RM11 a photo chosen first and read last wins over the later choice (red on rail_photo_old_one_wins)
+k apps/web/dist/rail.js "if (dead || n !== photoN) return;" "if (dead) return;"
+# RM12 a photo the browser did not delete is not said (red on rail_photo_left_not_said)
+k apps/web/dist/rail.js "if (H.photo('') === false) note(w('photoLeft'));" "H.photo('');"
