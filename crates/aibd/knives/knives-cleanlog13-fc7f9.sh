@@ -53,7 +53,7 @@ k 'typeof w === '\''string'\'' && Object.prototype.hasOwnProperty.call(TURN_WHY,
 # TQ3 原始行沒收進細節(ebab8 11-29 06:06 供應商額度)
 k 'if (tw && errAt.length) {' 'if (false) {'
 # TQ4 沒附官方頁鈕(ebab8 11-29 06:06 供應商額度)
-k '${tw && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
+k '${tw && j.why === '\''provider_quota'\'' && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
 # TQ5 上一回合的 stderr 混進來(ebab8 11-29 06:06)
 k '        errAt = [];' '        ;'
 # TQ6 被砍回合的 stderr 併進下一回合(3e53b N2)

@@ -68,6 +68,10 @@ impl Signed {
     pub fn token_sha256(&self) -> &str {
         self.plan.get("token_sha256")
     }
+    /// The WordPress user a login link logs in, as signed.
+    pub fn login(&self) -> &str {
+        self.plan.get("login")
+    }
     /// The card behind it, as it is asked about again once the action holds its lock.
     pub fn card(&self) -> Planned {
         Planned {
@@ -182,7 +186,7 @@ mod tests {
         match action {
             signedplan::ADD => format!("ssh-key-add abcdefgh {} ssh-ed25519 {KEY}", until()),
             signedplan::REMOVE => format!("ssh-key-remove abcdefgh {}", fp(KEY)),
-            signedplan::LOGIN => format!("login-link abcdefgh {}", "ab".repeat(32)),
+            signedplan::LOGIN => format!("login-link abcdefgh {} ops", "ab".repeat(32)),
             signedplan::USER_ADD => format!(
                 "ssh-user-add abcdefgh {U1} {NAME} {} ssh-ed25519 {KEY}",
                 until()
@@ -310,8 +314,13 @@ mod tests {
                 signedplan::USER_STOP,
                 include_str!("../fixtures/site-ops/plan-ssh-user-stop.txt"),
             ),
+            (
+                signedplan::LOGIN,
+                include_str!("../fixtures/site-ops/plan-login-link.txt"),
+            ),
         ] {
-            let out = plan(&b.0, action).unwrap();
+            let out =
+                plan(&b.0, action).unwrap_or_else(|e| panic!("reason: plan_of {action}: {e}"));
             assert_eq!(keys(&out), keys(want), "reason: lines_of {action}");
             assert!(want.contains(&format!("\naction {action}\n")));
         }
@@ -413,7 +422,7 @@ mod tests {
         let second = format!(
             "site abcdefgh\ndomain shop.example.test\nuser {U2}\nname {NAME}\nfingerprint {o}\n"
         );
-        let changes: [(&str, &[(&str, &str)]); 32] = [
+        let changes: [(&str, &[(&str, &str)]); 33] = [
             (signedplan::ADD, &[("\nabcdefgh\n", "\nbcdefghi\n")]),
             (signedplan::ADD, &[("member m-01", "member m-02")]),
             (signedplan::ADD, &[("shop.example.test", "x.example.test")]),
@@ -422,6 +431,7 @@ mod tests {
             (signedplan::REMOVE, &[(&f, &o)]),
             (signedplan::LOGIN, &[("member m-01", "member m-02")]),
             (signedplan::LOGIN, &[(&hash, &"cd".repeat(32))]),
+            (signedplan::LOGIN, &[("\nlogin ops\n", "\nlogin ops2\n")]),
             (signedplan::USER_ADD, &[(U1, U2)]),
             (signedplan::USER_ADD, &[(NAME, "S29iYXlhc2hp")]),
             (signedplan::USER_ADD, &[(&f, &o), (KEY, OTHER)]),
@@ -774,7 +784,7 @@ mod tests {
                 "site_not_yours",
             ),
             ("ssh-key-remove abcdefgh SHA256:x".to_owned(), "plan_bad"),
-            ("login-link abcdefgh abc".to_owned(), "plan_bad"),
+            ("login-link abcdefgh abc ops".to_owned(), "plan_bad"),
             (
                 format!("ssh-user-add abcdefgh {U1} {NAME} {past} ssh-ed25519 {KEY}"),
                 "until_past",
@@ -851,6 +861,119 @@ mod tests {
             "member m-01\nmember m-02\n",
         ] {
             assert_eq!(signedplan::member_of(bad), None, "reason: {bad:?}");
+        }
+    }
+
+    /// 5b560 12-12: the plan line aibd's login card sends (`login-asks.txt`, written by aibd's own
+    /// code in its test) is a plan here: this site, this hash, this login.
+    #[test]
+    fn the_login_card_s_plan_line_is_a_plan() {
+        let b = dirs();
+        opened(&b.0, OPEN);
+        let asks = include_str!("../fixtures/site-ops/login-asks.txt");
+        let line = asks.lines().find_map(|l| l.strip_prefix("site-plan "));
+        // this test's customer has the site `abcdefgh`
+        let line = line.unwrap().replace("abcd2345", "abcdefgh");
+        let w: Vec<&str> = line.split(' ').collect();
+        let out = signedplan::plan(gate_at(&b.0), &tenant(), Some("m-01"), &w, NOW);
+        let out = out.expect("reason: login_card_plan_not_read").unwrap();
+        assert!(
+            out.ends_with(&format!("\ntoken_sha256 {}\nlogin {}\n", w[2], w[3])),
+            "reason: login_card_plan_not_read {out}"
+        );
+    }
+
+    /// SPEC-site-login-card r8 §七 (afb95 r4 L2): a login link is exactly four words, the
+    /// login a WordPress login's shape; the old form of three words and one more word are no
+    /// plan at all.
+    #[test]
+    fn a_login_link_is_four_words_and_a_login_of_its_shape() {
+        let b = dirs();
+        opened(&b.0, OPEN);
+        let say = |line: String| {
+            let w: Vec<&str> = line.split(' ').collect();
+            signedplan::plan(gate_at(&b.0), &tenant(), Some("m-01"), &w, NOW)
+        };
+        let hash = "ab".repeat(32);
+        let sixty = "a".repeat(60);
+        for login in ["ops", "Ops.Admin@shop-1", "x_y-z", sixty.as_str()] {
+            let out = say(format!("login-link abcdefgh {hash} {login}"));
+            let out = out.unwrap().expect("reason: a_login_of_its_shape");
+            assert!(
+                out.ends_with(&format!("\ntoken_sha256 {hash}\nlogin {login}\n")),
+                "reason: login_after_hash {out}"
+            );
+        }
+        let sixty_one = "a".repeat(61);
+        for login in [sixty_one.as_str(), "a'b", "a/b", "a+b", "a\\b", "\u{e9}"] {
+            let line = format!("login-link abcdefgh {hash} {login}");
+            assert_eq!(
+                say(line),
+                Some(Err("login_bad")),
+                "reason: login_bad {login}"
+            );
+        }
+        // the hash in its own shape, the login good
+        for bad in ["AB".repeat(32), "ab".repeat(31)] {
+            let line = format!("login-link abcdefgh {bad} ops");
+            assert_eq!(say(line), Some(Err("plan_bad")), "reason: hash_bad {bad}");
+        }
+        // three words (the old form), five, a login with a blank in it, an empty one
+        for line in [
+            format!("login-link abcdefgh {hash}"),
+            format!("login-link abcdefgh {hash} ops more"),
+            format!("login-link abcdefgh {hash} a b"),
+            format!("login-link abcdefgh {hash} "),
+            "login-link abcdefgh".to_owned(),
+        ] {
+            let got = say(line.clone());
+            let refused = got.is_none() || got == Some(Err("login_bad"));
+            assert!(refused, "reason: words {line:?} {got:?}");
+        }
+        assert_eq!(
+            say(format!("login-link abcdefgh {hash}")),
+            None,
+            "reason: three_words"
+        );
+        assert_eq!(
+            say(format!("login-link abcdefgh {hash} ops more")),
+            None,
+            "reason: five_words"
+        );
+        // a stored plan without its login line, or with another shape there, is no plan
+        let out = say(format!("login-link abcdefgh {hash} ops"))
+            .unwrap()
+            .unwrap();
+        let t = std::fs::read_to_string(b.0.join("store/plans").join(id_of(&out))).unwrap();
+        assert!(PlanV3::parse(&t).is_some(), "reason: as_written");
+        let without = t.replace("login ops\n", "");
+        assert!(PlanV3::parse(&without).is_none(), "reason: no_login_line");
+        let other = t.replace("login ops\n", "login o'ps\n");
+        assert!(
+            PlanV3::parse(&other).is_none(),
+            "reason: login_shape_stored"
+        );
+        // root reads the login as signed
+        let a = apply(&b.0, &out, V3).unwrap();
+        let s = check(&work(&b.0), a.split(' ').nth(1).unwrap()).unwrap();
+        assert_eq!((s.login(), s.token_sha256()), ("ops", hash.as_str()));
+    }
+
+    /// Root's worker hands a login link to the login's own code and the people's actions to
+    /// theirs; nothing falls to another action's hand.
+    #[test]
+    fn each_action_has_its_own_hand_on_the_host() {
+        use crate::site_operation_worker::Hand;
+        for action in ALL {
+            let want = if action == signedplan::LOGIN {
+                Hand::Login
+            } else {
+                Hand::People
+            };
+            assert_eq!(worker::hand(action), want, "reason: hand {action}");
+        }
+        for other in ["", "login", "login-link ", "create", "push"] {
+            assert_eq!(worker::hand(other), Hand::Unknown, "reason: hand {other:?}");
         }
     }
 }

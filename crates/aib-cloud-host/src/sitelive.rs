@@ -1101,6 +1101,7 @@ pub fn health_step(
         record["tenant_id"] = json!(tenant);
     }
     crate::sitehostkey::carry(opening, &mut record);
+    crate::siteinfocmd::carry_disk(opening, &mut record);
     let text = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())? + "\n";
     match fs::read_to_string(&path) {
         Ok(there) if there == text => {}
@@ -2311,7 +2312,7 @@ mod tests {
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILK/JPZx85tar1/lgiJqSA3k5avArA4RAZ091XWRkGh5";
         let opening = json!({
             "started_at": 1_794_379_200_u64, "step": "health", "tenant_id": "t-acme1",
-            "ssh_hostkey": key,
+            "ssh_hostkey": key, "disk_gb": 20,
         });
         health_step(&mut h, &paths, &s, &opening).unwrap();
         let rec: Value =
@@ -2319,6 +2320,7 @@ mod tests {
                 .unwrap();
         assert_eq!(aib_cloud::site::record_tenant(&rec), Some("t-acme1"));
         assert_eq!(crate::sitehostkey::recorded(&rec), Some(key));
+        assert_eq!(rec["disk_gb"], 20, "reason: site_disk");
         assert!(aib_cloud::site::record_gaps(&rec).is_empty());
     }
 

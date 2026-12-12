@@ -92,11 +92,4 @@ dw 'pub const REFRESH_LIMIT: Duration = Duration::from_secs(31 * 60);' \
 # DW5 the resident timer wakes more often than every 30 s
 python3 -I scripts/knife.py crates/aibd/src/timers.rs 'secs(600),' 'secs(20),' \
   --expect-fail timers_follow_the_rules -- cargo test -p aibd --locked --lib timers_follow_the_rules
-# BG2 (519d0 11-15 22:13 A) a child aibd starts stays in the darwin background tier (aib-slice 3.3x slower, killed at the limit)
-# only from an unclamped shell: in the background tier the test fails with or without the knife (a fake bite)
-if [ "$(ps -o pri= -p $$ | tr -d ' ')" -gt 4 ]; then
-  dw '    aib_sys::background::foreground_child(&mut cmd);' '    let _ = &mut cmd; // knife' \
-     a_child_aibd_starts_leaves_the_background_tier
-else
-  echo "::warning title=BG2 not run::this runner is in the darwin background tier; BG2 runs in receipts from a terminal"
-fi
+# BG2 is in crates/aibd/knives/knives-by-hand-foreground-child.sh: it bites only from a terminal

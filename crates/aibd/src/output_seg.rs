@@ -443,6 +443,36 @@ pub fn told(store: &Store, session_id: &str) -> aib_store::Result<Option<Told>> 
     Ok(Some(Told { segs, store: st }))
 }
 
+/// Where a session's output is kept ([`kept`]).
+pub enum Kept<T> {
+    /// In its segment files.
+    Segments(PathBuf, Told),
+    /// In its events (an older aibd's session, or nothing said yet): what `old` read.
+    Events(T),
+}
+
+/// Where the session's output is, `old` reading its events when no segment is told. Asked again
+/// after `old`: a segment is told before its first line and before the event that its stream
+/// ended, so a session whose first segment came while `old` read has that end among its events
+/// and no line; its segments are read then, or a quick program's output would be lost.
+pub fn kept<T>(
+    store: &Store,
+    session_id: &str,
+    old: impl FnOnce() -> aib_store::Result<T>,
+) -> aib_store::Result<Kept<T>> {
+    let Some(dir) = session_dir(store, session_id) else {
+        return old().map(Kept::Events);
+    };
+    if let Some(t) = told(store, session_id)? {
+        return Ok(Kept::Segments(dir, t));
+    }
+    let events = old()?;
+    Ok(match told(store, session_id)? {
+        Some(t) => Kept::Segments(dir, t),
+        None => Kept::Events(events),
+    })
+}
+
 /// A segment file's complete lines: where each starts, and the sha of all of them.
 #[derive(Clone)]
 struct Index {
@@ -795,6 +825,33 @@ mod tests {
         assert_eq!(segs[0].state, State::Closed, "reason: closed_and_same");
         assert_eq!(recs[1]["sequence"], 2);
         assert_eq!(recs[1]["type"], "session.output");
+    }
+
+    /// A session whose first segment comes while its events are read is read from its segments,
+    /// its line not lost (a quick program's output came back with its end and no line); one with
+    /// no segment is read from its events.
+    #[test]
+    fn a_segment_that_comes_while_the_events_are_read_is_read() {
+        let (_d, store) = a_store();
+        let none = kept(&store, SID, || Ok(7)).unwrap();
+        assert!(matches!(none, Kept::Events(7)), "reason: events_not_given");
+        let mut w = writer(&store, plenty());
+        let got = kept(&store, SID, || {
+            line(&mut w, "a");
+            w.close();
+            Ok(())
+        })
+        .unwrap();
+        let Kept::Segments(dir, told) = got else {
+            panic!("reason: line_lost");
+        };
+        let segs = segments(&dir, &told, true);
+        let recs = records(&dir, &segs, 1, last_n(&segs));
+        assert_eq!(texts(&recs), vec!["1 a"], "reason: line_lost");
+        let again = kept(&store, SID, || -> aib_store::Result<()> {
+            panic!("reason: events_read_for_nothing")
+        });
+        assert!(matches!(again, Ok(Kept::Segments(..))));
     }
 
     /// A segment that would pass its size ends, and the next starts with the next `n`: no line

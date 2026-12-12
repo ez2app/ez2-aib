@@ -1,0 +1,4 @@
+succeeded
+action login-link
+domain shop.example.com
+expires_at 1796130605

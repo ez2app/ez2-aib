@@ -6,7 +6,9 @@
 
 use crate::anchor::{apply, restored};
 use crate::names::panic_lines;
-use crate::outcome::{decide, decide_noop, Leftovers, Noop, Outcome, Run};
+use crate::outcome::{
+    decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
+};
 use crate::read_sh::{parse_sh, ShItem};
 use crate::spec::{parse as parse_spec, Knife};
 use aib_sys::run_group::run_with_timeout;
@@ -14,15 +16,13 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MARKER_FILE: &str = ".aib-knife-root";
 const PAGE_TIMEOUT_S: u64 = 60;
-/// The first line of a restore note that holds several files (no path: a path line before it was
-/// the whole head of the one-file note, still read).
-const NOTE_HEAD: &[u8] = b"aib-knife restore 2\n";
 
 /// Source tree mode for the temporary root.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,13 +45,24 @@ pub struct Summary {
     /// The file left on this system before its first knife (an [`ShItem::EndsHere`]), as bash
     /// does: nothing ran and nothing is wrong. Said on a line of its own, never as BIT.
     pub left_here: bool,
+    /// The file's controls ([`ShItem::Control`]), green and red; one with no verdict is in
+    /// `not_run`.
+    pub control_green: usize,
+    pub control_red: usize,
 }
 
 impl Summary {
     /// Exit code aligned with `outcome::exit_code`:
     /// 0 = all BIT and noop ran; 4 = all BIT and noop skipped; 1 = any red / not-run / empty.
     pub fn exit_code(&self, noop_ran: bool, total: usize) -> i32 {
+        if self.control_red > 0 {
+            return 1;
+        }
         if total == 0 && self.left_here {
+            return 0;
+        }
+        // a file of controls only, every one green (one with no verdict is in `total`)
+        if total == 0 && self.control_green > 0 {
             return 0;
         }
         if total == 0 || self.not_run > 0 || self.survived > 0 || self.not_fallen > 0 {
@@ -112,11 +123,44 @@ impl Drop for TempRoot {
     }
 }
 
+/// The first line of a restore note: its form. A note of an older form has no bytes put there.
+const NOTE_HEAD: &[u8] = b"aib-knife restore 3\n";
+
+/// One file changed in place: its path in the tree, its own bytes, and the bytes put there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Noted<'a> {
+    pub rel: &'a str,
+    pub orig: &'a [u8],
+    pub new: &'a [u8],
+}
+
+/// What a noted file holds now.
+#[derive(Debug, PartialEq, Eq)]
+enum Now {
+    /// Its own bytes.
+    Own,
+    /// What was put there, or the start of either text (nothing included): a write cut short.
+    Ours,
+    /// Anything else: somebody changed it since. It is not ours to write.
+    Changed,
+}
+
+fn now_is(cur: &[u8], f: &Noted<'_>) -> Now {
+    if cur == f.orig {
+        Now::Own
+    } else if f.new.starts_with(cur) || f.orig.starts_with(cur) {
+        Now::Ours
+    } else {
+        Now::Changed
+    }
+}
+
 /// The files changed in place, kept beside the build (`<root>/target/aib-knife/`) while the change
-/// is in: each one's path and its own bytes. A run that finds a note puts the files back before its
-/// first knife, so a run that was killed leaves no knife in the tree (knife.py restored on an
-/// error or Ctrl-C, not when it was killed). One run at a time: the folder is locked, and the lock
-/// goes with the process.
+/// is in. They are put back by the run itself, also when it is asked to stop ([`aib_sys::stop`]),
+/// and by the next one (or `aib-knife --restore`) after a run that was killed; always by looking
+/// at what each file holds now first ([`Now`]): a text written there since is never lost (afb95
+/// 12-12 M1). One run at a time: the folder is locked, and the lock goes with the process. This
+/// guards against a mistake, not against another program of the same account.
 pub struct Journal {
     root: PathBuf,
     path: PathBuf,
@@ -141,77 +185,109 @@ impl Journal {
             path: dir.join("restore"),
             _lock: lock,
         };
-        let back = match fs::read(&j.path) {
-            Ok(b) => j.put_back(&b)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(format!("in place: {}: {e}", j.path.display())),
-        };
+        let back = j.put_back()?;
         Ok((j, back))
     }
 
-    /// The whole note is read and every path checked before the first file is written; the note
-    /// goes only when each file reads back as it was.
-    fn put_back(&self, note: &[u8]) -> Result<Vec<String>, String> {
-        let files = read_note(note)?;
-        let mut to: Vec<(PathBuf, &[u8])> = Vec::with_capacity(files.len());
-        for (rel, orig) in &files {
-            let file = resolve_safe_target(&self.root, rel)?;
-            if !file.is_file() {
-                return Err(format!("in place: {rel}: not a file; put it back by hand"));
+    /// Put every noted file back and take the note away: the paths written. No note: none. The
+    /// whole note is read and every file looked at before the first one is written; one that
+    /// somebody changed since stops all of it, with the note kept and its own text beside it.
+    pub fn put_back(&self) -> Result<Vec<String>, String> {
+        let note = match fs::read(&self.path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(format!("in place: {}: {e}", self.path.display())),
+        };
+        let files = read_note(&note).map_err(|e| self.with_note(&e))?;
+        let (mut seen, mut ours, mut changed) = (Vec::new(), Vec::new(), Vec::new());
+        for f in &files {
+            let file = resolve_safe_target(&self.root, f.rel).map_err(|e| self.with_note(&e))?;
+            if seen.contains(&file) {
+                return Err(format!("in place: {} is in the restore note twice", f.rel));
             }
-            if to.iter().any(|(f, _)| *f == file) {
-                return Err(format!("in place: {rel} is in the restore note twice"));
+            let cur = fs::read(&file)
+                .map_err(|e| self.with_note(&format!("in place: {}: {e}", f.rel)))?;
+            match now_is(&cur, f) {
+                Now::Own => {}
+                Now::Ours => ours.push((file.clone(), f)),
+                Now::Changed => changed.push(f),
             }
-            to.push((file, *orig));
+            seen.push(file);
         }
-        for ((file, orig), (rel, _)) in to.iter().zip(&files) {
-            fs::write(file, orig).map_err(|e| format!("in place: {rel}: {e}"))?;
+        if !changed.is_empty() {
+            return Err(self.not_ours(&changed));
         }
-        for ((file, orig), (rel, _)) in to.iter().zip(&files) {
-            let b = fs::read(file).map_err(|e| format!("in place: {rel}: {e}"))?;
-            if !restored(orig, &b) {
-                return Err(format!("in place: {rel} does not read back as it was"));
+        for (file, f) in &ours {
+            // on the disk before the note goes: a power cut between the two leaves one of them
+            fs::File::create(file)
+                .and_then(|mut w| w.write_all(f.orig).and_then(|()| w.sync_all()))
+                .map_err(|e| format!("in place: {}: {e}", f.rel))?;
+            let b = fs::read(file).map_err(|e| format!("in place: {}: {e}", f.rel))?;
+            if !restored(f.orig, &b) {
+                return Err(format!("in place: {} does not read back as it was", f.rel));
             }
         }
-        self.done()?;
-        Ok(files.iter().map(|(rel, _)| (*rel).to_owned()).collect())
+        fs::remove_file(&self.path)
+            .map_err(|e| format!("in place: {}: {e}", self.path.display()))?;
+        Ok(ours.iter().map(|(_, f)| f.rel.to_owned()).collect())
     }
 
-    /// [`Journal::note_all`] for one file.
-    pub fn note(&self, rel: &str, orig: &[u8]) -> Result<(), String> {
-        self.note_all(&[(rel, orig)])
+    /// `said`, and where the note is: it holds each file's own text (afb95 12-12 N2).
+    fn with_note(&self, said: &str) -> String {
+        format!(
+            "{said}\n  nothing was written; each file's text before the knife is in {}",
+            self.path.display()
+        )
     }
 
-    /// Before the first of `files` is changed: all of them, with their own bytes, in one note
-    /// moved into place whole. A file named twice is refused (its second bytes could be changed
-    /// ones), and so is a path the note could not hold on a line.
-    pub fn note_all(&self, files: &[(&str, &[u8])]) -> Result<(), String> {
+    /// The words for files somebody changed since, each one's own text written beside the note.
+    fn not_ours(&self, changed: &[&Noted<'_>]) -> String {
+        let mut said = String::from(
+            "in place: changed by somebody since the knife went in, so nothing was written:",
+        );
+        for (i, f) in changed.iter().enumerate() {
+            let kept = self.path.with_extension(format!("own-{i}"));
+            let at = match fs::write(&kept, f.orig) {
+                Ok(()) => kept.display().to_string(),
+                Err(e) => format!("not written ({e}); it is in the note"),
+            };
+            said.push_str(&format!("\n  {}: its text before the knife: {at}", f.rel));
+        }
+        said.push_str(&format!(
+            "\n  look for the knife's line in each, then delete {}",
+            self.path.display()
+        ));
+        said
+    }
+
+    /// Before the first of `files` is changed: all of them in one note, flushed and moved into
+    /// place whole. A file named twice is refused (its second bytes could be changed ones), and
+    /// so is a path the note could not hold on a line.
+    pub fn note_all(&self, files: &[Noted<'_>]) -> Result<(), String> {
         if files.is_empty() {
             return Err("in place: no file to note".into());
         }
         let mut seen: Vec<PathBuf> = Vec::with_capacity(files.len());
         let mut b = NOTE_HEAD.to_vec();
-        for (rel, orig) in files {
-            if rel.contains('\n') {
-                return Err(format!("in place: a path with a line break: {rel:?}"));
+        for f in files {
+            if f.rel.contains('\n') {
+                return Err(format!("in place: a path with a line break: {:?}", f.rel));
             }
-            let file = resolve_safe_target(&self.root, rel)?;
+            let file = resolve_safe_target(&self.root, f.rel)?;
             if seen.contains(&file) {
-                return Err(format!("in place: {rel} is named twice"));
+                return Err(format!("in place: {} is named twice", f.rel));
             }
             seen.push(file);
-            b.extend_from_slice(format!("{rel}\n{}\n", orig.len()).as_bytes());
-            b.extend_from_slice(orig);
+            let lens = format!("{}\n{}\n{}\n", f.rel, f.orig.len(), f.new.len());
+            b.extend_from_slice(lens.as_bytes());
+            b.extend_from_slice(f.orig);
+            b.extend_from_slice(f.new);
         }
         let tmp = self.path.with_extension("new");
         fs::write(&tmp, &b)
-            .and_then(|()| fs::rename(&tmp, &self.path))
+            .and_then(|()| aib_sys::durable::replace(&tmp, &self.path))
+            .map(drop)
             .map_err(|e| format!("in place: {}: {e}", self.path.display()))
-    }
-
-    /// After each file was read back as it was.
-    pub fn done(&self) -> Result<(), String> {
-        fs::remove_file(&self.path).map_err(|e| format!("in place: {}: {e}", self.path.display()))
     }
 }
 
@@ -226,32 +302,56 @@ fn note_line(b: &[u8]) -> Result<(&str, &[u8]), String> {
     Ok((line, &b[cut + 1..]))
 }
 
-/// The files a restore note holds: each path and its bytes. A note with no [`NOTE_HEAD`] is the
-/// one-file form written before: the path's line, then the bytes.
-fn read_note(note: &[u8]) -> Result<Vec<(&str, &[u8])>, String> {
-    let Some(mut rest) = note.strip_prefix(NOTE_HEAD) else {
-        return Ok(vec![note_line(note)?]);
-    };
+/// The next `len` bytes of a restore note, and what comes after them.
+fn note_bytes(b: &[u8], len: usize) -> Result<(&[u8], &[u8]), String> {
+    if b.len() < len {
+        return Err("in place: the restore note is cut short; put the files back by hand".into());
+    }
+    Ok(b.split_at(len))
+}
+
+/// The files a restore note holds. A note with another head is another aib-knife's: it does not
+/// say what was put there, so it is for a person.
+fn read_note(note: &[u8]) -> Result<Vec<Noted<'_>>, String> {
+    let mut rest = note
+        .strip_prefix(NOTE_HEAD)
+        .ok_or("in place: the restore note is of another aib-knife; put the files back by hand")?;
     let mut out = Vec::new();
     while !rest.is_empty() {
         let (rel, after) = note_line(rest)?;
-        let (len, after) = note_line(after)?;
-        let len: usize = len
-            .parse()
-            .map_err(|_| format!("in place: the restore note's length of {rel} does not read"))?;
-        if after.len() < len {
-            return Err(format!(
-                "in place: the restore note of {rel} is cut short; put the files back by hand"
-            ));
-        }
-        let (orig, after) = after.split_at(len);
-        out.push((rel, orig));
+        let (orig, after) = note_line(after)?;
+        let (new, after) = note_line(after)?;
+        let len = |s: &str| {
+            s.parse::<usize>()
+                .map_err(|_| format!("in place: the restore note's length of {rel} does not read"))
+        };
+        let (orig, new) = (len(orig)?, len(new)?);
+        let (orig, after) = note_bytes(after, orig)?;
+        let (new, after) = note_bytes(after, new)?;
+        out.push(Noted { rel, orig, new });
         rest = after;
     }
     if out.is_empty() {
         return Err("in place: the restore note names no file".into());
     }
     Ok(out)
+}
+
+/// `aib-knife --restore`: put back what a killed run left in this tree, and run nothing.
+pub fn restore(repo: &Path) -> Result<Vec<String>, String> {
+    Journal::open(&work_root(repo)?).map(|(_, back)| back)
+}
+
+/// What a run says when it was asked to stop: every file is as it was.
+const STOPPED: &str = "asked to stop; no file is left changed";
+
+/// Asked to stop: an error, so nothing more is started and the exit is not 0.
+fn go_on() -> Result<(), String> {
+    let stop = aib_sys::stop::asked();
+    if stop {
+        return Err(STOPPED.into());
+    }
+    Ok(())
 }
 
 /// The caller's tree as the folder commands run in: a whole path, never the `\\?\C:\...` form
@@ -413,7 +513,6 @@ pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), S
                 .spawn()
                 .map_err(|e| format!("tar spawn: {e}"))?;
             if let Some(mut stdin) = untar.stdin.take() {
-                use std::io::Write;
                 stdin
                     .write_all(&tar_out.stdout)
                     .map_err(|e| format!("tar write: {e}"))?;
@@ -441,10 +540,34 @@ pub fn is_page_knife(k: &Knife) -> bool {
     k.file.starts_with("apps/web/") && k.expect_fail == "the_page_is_checked_without_a_browser"
 }
 
+/// How a page knife's test is started, as `crates/aibd/tests/page_static.rs` starts it: without
+/// the flag node can deadlock on exit after a failed assertion (#907; aeb5c 12-12 M2).
+const PAGE_CMD: [&str; 3] = [
+    "node",
+    "--no-concurrent-sparkplug",
+    "apps/web/test/ws-static.test.cjs",
+];
+
+/// What ws-static says when every check ran and passed; exit 0 alone is no pass (`page_static.rs`
+/// asks for it too; aeb5c 12-12 L3).
+const PAGE_PASSED: &str = "項全部通過";
+
+/// What ws-static says when its own deadline ended it: no check said no.
+const PAGE_TIMEOUT: &str = "ws-static: TIMEOUT";
+
+/// [`decide_noop`] for the command of `k`: a page's is green only when it says all passed.
+fn baseline(k: &Knife, r: &Run) -> Noop {
+    let said = |w: &str| r.output.as_deref().unwrap_or("").contains(w);
+    match decide_noop(r, None) {
+        Noop::Green if is_page_knife(k) && !said(PAGE_PASSED) => Noop::Red,
+        n => n,
+    }
+}
+
 pub fn effective_cmd(k: &Knife) -> (Vec<String>, u64) {
     if is_page_knife(k) {
         return (
-            vec!["node".into(), "apps/web/test/ws-static.test.cjs".into()],
+            PAGE_CMD.map(str::to_owned).to_vec(),
             k.timeout_s.min(PAGE_TIMEOUT_S),
         );
     }
@@ -474,15 +597,28 @@ pub fn decide_node_page(
             "the_page_is_checked_without_a_browser",
         );
     };
-    if r.timed_out || r.output.is_none() {
+    let said = |w: &str| r.output.as_deref().unwrap_or("").contains(w);
+    if r.timed_out || r.output.is_none() || said(PAGE_TIMEOUT) {
+        let r = Run {
+            timed_out: r.timed_out || said(PAGE_TIMEOUT),
+            ..r.clone()
+        };
         return decide(
             anchor,
             restored,
-            Some(r),
+            Some(&r),
             "the_page_is_checked_without_a_browser",
         );
     }
-    if r.rc == Some(0) {
+    // a page knife too: what could not run here is no verdict (afb95 12-12 L5)
+    if !not_run_in(r.output.as_deref().unwrap_or("")).is_empty() {
+        return crate::outcome::Verdict {
+            outcome: Outcome::Undecided(Why::NotRunHere),
+            stop: false,
+            failed: Vec::new(),
+        };
+    }
+    if r.rc == Some(0) && said(PAGE_PASSED) {
         return crate::outcome::Verdict {
             outcome: Outcome::Survived,
             stop: false,
@@ -596,6 +732,35 @@ fn git_tree_sha(repo: &Path, sha: &str) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
+/// What the tree in place is, for who reads the run as evidence (afb95 12-12 N1).
+fn tree_line(repo: &Path) -> String {
+    let git = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let (head, tree) = (
+        git(&["rev-parse", "--verify", "HEAD"]),
+        git(&["rev-parse", "--verify", "HEAD^{tree}"]),
+    );
+    match (head, tree, git(&["status", "--porcelain"])) {
+        (Some(h), Some(t), Some(s)) => format!(
+            "TREE head={} tree={} not_committed={}",
+            h.trim(),
+            t.trim(),
+            s.lines().count()
+        ),
+        _ => {
+            "TREE no git head here: as evidence it needs the sha256 of the tar it came from".into()
+        }
+    }
+}
+
 fn print_evidence_header(repo: &Path, src: &Source, input_path: &Path, input_bytes: &[u8]) {
     let sha_hex: String = sha256_bytes(input_bytes)
         .iter()
@@ -613,11 +778,27 @@ fn print_evidence_header(repo: &Path, src: &Source, input_path: &Path, input_byt
         }
         Source::InPlace => {
             println!("SOURCE in place {} (the tree as it is)", repo.display());
+            println!("{}", tree_line(repo));
         }
     }
     println!("INPUT path={} sha256={sha_hex}", input_path.display());
     println!("TOOLCHAIN {}", rustc_version_line());
     println!("NOTE: AI self-run is not a release gate / AI 自己跑的結果不算放行");
+}
+
+/// The knife's text into the file; in place, a write that stops half way (a full disk) is undone
+/// at once.
+fn put_in(place: &Place, file: &Path, new: &[u8]) -> Result<(), String> {
+    let Err(e) = fs::write(file, new) else {
+        return Ok(());
+    };
+    match place {
+        Place::Temp(_) => Err(e.to_string()),
+        Place::Here(_, j) => match j.put_back() {
+            Ok(_) => Err(format!("{e}; the file is as it was")),
+            Err(b) => Err(format!("{e}; {b}")),
+        },
+    }
 }
 
 fn run_worker_batch(
@@ -633,10 +814,22 @@ fn run_worker_batch(
     for k in &knives {
         let (cmd, timeout_s) = effective_cmd(k);
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
-            let base = place
-                .run(&cmd, timeout_s)
-                .map_err(|e| format!("baseline spawn: {e}"))?;
-            let noop = decide_noop(&base, None);
+            let base = match place.run(&cmd, timeout_s) {
+                Ok(r) => r,
+                // a program that is not here: each knife of it is counted, and the rest go on
+                Err(e) => {
+                    go_on()?;
+                    let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    g.not_run += 1; // not here
+                    println!(
+                        "NOT-RUN {} reason=baseline_spawn_error({}: {e})",
+                        k.name, cmd[0]
+                    );
+                    continue;
+                }
+            };
+            go_on()?;
+            let noop = baseline(k, &base);
             if noop != Noop::Green {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
@@ -672,20 +865,30 @@ fn run_worker_batch(
             }
         };
         if let Place::Here(_, j) = &place {
-            j.note(&k.file, orig.as_bytes())?;
+            j.note_all(&[Noted {
+                rel: &k.file,
+                orig: orig.as_bytes(),
+                new: mutated.as_bytes(),
+            }])?;
         }
-        fs::write(&target_path, mutated.as_bytes())
+        put_in(&place, &target_path, mutated.as_bytes())
             .map_err(|e| format!("write mutated {}: {e}", k.file))?;
 
         let t0 = Instant::now();
         let run_res = place.run(&cmd, timeout_s);
-        let restore_ok = fs::write(&target_path, orig.as_bytes()).is_ok()
-            && fs::read(&target_path)
-                .ok()
-                .is_some_and(|b| restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha);
-        if let (Place::Here(_, j), true) = (&place, restore_ok) {
-            j.done()?;
-        }
+        let (held, restore_ok) = match &place {
+            // looked at first: what somebody wrote there while the knife ran stops the run here
+            Place::Here(_, j) => (!j.put_back()?.is_empty(), true),
+            Place::Temp(_) => {
+                let held = fs::read(&target_path).is_ok_and(|b| b == mutated.as_bytes());
+                let back = fs::write(&target_path, orig.as_bytes()).is_ok()
+                    && fs::read(&target_path).ok().is_some_and(|b| {
+                        restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha
+                    });
+                (held, back)
+            }
+        };
+        go_on()?;
 
         let run = match run_res {
             Ok(r) => r,
@@ -703,7 +906,13 @@ fn run_worker_batch(
             }
         };
         let secs = t0.elapsed().as_secs_f64();
-        let v = if is_page_knife(k) {
+        let v = if restore_ok && !held {
+            Verdict {
+                outcome: Outcome::Undecided(Why::KnifeGone),
+                stop: false,
+                failed: Vec::new(),
+            }
+        } else if is_page_knife(k) {
             decide_node_page(1, Some(restore_ok), Some(&run))
         } else {
             decide(1, Some(restore_ok), Some(&run), &k.expect_fail)
@@ -801,6 +1010,90 @@ pub fn run_knives_with_workers(
     Ok(out)
 }
 
+/// A control builds and runs a file's whole list of tests; its own limit a command is inside.
+const CONTROL_TIMEOUT_S: u64 = 4 * 3600;
+
+/// The lines `aib-xtask knife-control` says its verdicts on.
+fn control_lines(out: &str) -> Vec<&str> {
+    out.lines()
+        .filter(|l| l.starts_with("KNIFE ") && l.contains(" control"))
+        .collect()
+}
+
+/// Green only when it exits 0 and every verdict line says GREEN, at least one; red when it exits 1
+/// with a RED one; no verdict for anything else.
+fn decide_control(r: &Run) -> Option<bool> {
+    let out = r.output.as_deref()?;
+    let lines = control_lines(out);
+    let red = lines.iter().any(|l| l.contains(": RED "));
+    let green = !lines.is_empty() && lines.iter().all(|l| l.contains(": GREEN "));
+    match r.rc {
+        _ if r.timed_out => None,
+        Some(0) if green => Some(true),
+        Some(1) if red => Some(false),
+        _ => None,
+    }
+}
+
+/// Each control, before the first knife and with the tree not held: in place it takes the tree's
+/// lock ([`Journal`]) itself. How many are green, red and without a verdict.
+fn run_controls(
+    repo: &Path,
+    src: &Source,
+    controls: &[(usize, Vec<String>)],
+) -> Result<(usize, usize, usize), String> {
+    let (mut green, mut red, mut not_run) = (0, 0, 0);
+    if controls.is_empty() {
+        return Ok((green, red, not_run));
+    }
+    let place = match src {
+        Source::InPlace => None,
+        _ => Some(Place::open(repo, src)?),
+    };
+    for (line, cmd) in controls {
+        let run = match &place {
+            Some(p) => p.run(cmd, CONTROL_TIMEOUT_S),
+            None => run_plain(&work_root(repo)?, cmd, CONTROL_TIMEOUT_S),
+        };
+        let run = match run {
+            Ok(r) => r,
+            Err(e) => {
+                not_run += 1;
+                println!("NOT-RUN line={line} reason=control_spawn_error({e})");
+                continue;
+            }
+        };
+        if aib_sys::stop::asked() {
+            // a control stopped too hard to undo its own change left its note in the tree
+            if place.is_none() {
+                restore(repo)?;
+            }
+            return Err(STOPPED.into());
+        }
+        let out = run.output.as_deref().unwrap_or("");
+        match decide_control(&run) {
+            Some(true) => {
+                green += 1;
+                println!("CONTROL-GREEN line={line}");
+            }
+            Some(false) => {
+                red += 1;
+                println!("CONTROL-RED line={line}");
+            }
+            None => {
+                not_run += 1;
+                println!("NOT-RUN line={line} reason=control rc={:?}", run.rc);
+                println!("--- tail 20 lines ---\n{}", tail_lines(out, 20));
+            }
+        }
+        for l in control_lines(out) {
+            println!("  {l}");
+        }
+    }
+    println!("CONTROLS green={green} red={red} not_run={not_run}");
+    Ok((green, red, not_run))
+}
+
 /// Run one `.sh` knife script across `workers` isolated temporary roots.
 pub fn run_sh_file(
     repo: &Path,
@@ -813,11 +1106,13 @@ pub fn run_sh_file(
     print_evidence_header(repo, src, sh_path, sh_text.as_bytes());
     let items = parse_sh(&sh_text);
     let mut knives = Vec::new();
+    let mut controls = Vec::new();
     let mut pre_not_run = 0usize;
     let mut left_here = false;
     for item in items {
         match item {
             ShItem::Knife(k) => knives.push(k),
+            ShItem::Control { line, cmd } => controls.push((line, cmd)),
             ShItem::Unparseable { line, raw, why } => {
                 pre_not_run += 1;
                 println!("NOT-RUN line={line} reason=unparseable({why}) raw={raw}");
@@ -832,14 +1127,23 @@ pub fn run_sh_file(
             }
         }
     }
+    let (control_green, control_red, undecided) = run_controls(repo, src, &controls)?;
+    pre_not_run += undecided;
     if left_here && knives.is_empty() && pre_not_run == 0 {
         println!("NO-KNIVES-HERE file={}", sh_path.display());
         return Ok(Summary {
             left_here,
+            control_green,
+            control_red,
             ..Summary::default()
         });
     }
-    run_knives_with_workers(repo, src, knives, true, workers, pre_not_run)
+    let sum = run_knives_with_workers(repo, src, knives, true, workers, pre_not_run)?;
+    Ok(Summary {
+        control_green,
+        control_red,
+        ..sum
+    })
 }
 
 /// Run a JSON knife spec across `workers` isolated temporary roots.
@@ -898,14 +1202,28 @@ mod tests {
         assert!(!gone.exists(), "made");
     }
 
+    /// The bytes of `name` under `root`.
+    fn at(root: &Path, name: &str) -> String {
+        fs::read_to_string(root.join(name)).unwrap_or_default()
+    }
+
+    fn noted<'a>(rel: &'a str, orig: &'a str, new: &'a str) -> Noted<'a> {
+        Noted {
+            rel,
+            orig: orig.as_bytes(),
+            new: new.as_bytes(),
+        }
+    }
+
     #[test]
     fn a_killed_in_place_run_is_put_back_by_the_next() {
         let t = TempRoot::create("aib-knife-test").unwrap();
-        fs::write(t.path.join("a.rs"), "one\ntwo\n").unwrap();
+        let (own, knifed) = ("one\ntwo\n", "one\nKNIFE\n");
+        fs::write(t.path.join("a.rs"), own).unwrap();
         let (j, back) = Journal::open(&t.path).unwrap();
         assert!(back.is_empty(), "first_open");
-        j.note("a.rs", b"one\ntwo\n").unwrap();
-        fs::write(t.path.join("a.rs"), "one\nKNIFE\n").unwrap();
+        j.note_all(&[noted("a.rs", own, knifed)]).unwrap();
+        fs::write(t.path.join("a.rs"), knifed).unwrap();
         // another run in the same tree meanwhile is refused, and touches nothing
         let again = Journal::open(&t.path).err().unwrap_or_default();
         assert!(again.contains("another aib-knife"), "second_run: {again}");
@@ -913,80 +1231,121 @@ mod tests {
         drop(j);
         let (j, back) = open_when_free(&t.path);
         assert_eq!(back, ["a.rs"], "put_back_path");
-        assert_eq!(
-            fs::read_to_string(t.path.join("a.rs")).unwrap(),
-            "one\ntwo\n",
-            "put_back_bytes"
-        );
+        assert_eq!(at(&t.path, "a.rs"), own, "put_back_bytes");
         drop(j);
         assert!(open_when_free(&t.path).1.is_empty(), "note_gone");
     }
 
-    /// The bytes of `name` under `root`.
-    fn at(root: &Path, name: &str) -> String {
-        fs::read_to_string(root.join(name)).unwrap_or_default()
-    }
-
-    /// Two files noted at once: killed with only the first changed, or both, each is put back as
-    /// it was (bytes with no line break at the end, and a length's digits as bytes, included).
+    /// afb95 12-12 M1: what the file holds when the next run looks. A write cut short is ours;
+    /// its own text again only takes the note away; anything else is somebody's, and stays.
     #[test]
-    fn several_files_are_put_back_together() {
-        for both in [false, true] {
+    fn a_file_somebody_changed_since_is_not_written_over() {
+        let (own, knifed) = ("one\ntwo\nthree\n", "one\nKNIFE\nthree\n");
+        for (now, want, why) in [
+            (knifed, Ok(1), "knifed"),
+            (own, Ok(0), "own_again"),
+            ("", Ok(1), "empty"),
+            ("one\nKNI", Ok(1), "cut_going_in"),
+            ("one\ntwo\nth", Ok(1), "cut_going_back"),
+            ("one\nKNIFE\nthree\nmine\n", Err(()), "more_after_the_knife"),
+            ("another branch\n", Err(()), "another_branch"),
+        ] {
             let t = TempRoot::create("aib-knife-test").unwrap();
-            let (a, b) = ("one\n7\nb.rs", "\n\r\ntwo");
-            fs::write(t.path.join("a.rs"), a).unwrap();
-            fs::write(t.path.join("b.rs"), b).unwrap();
+            fs::write(t.path.join("a.rs"), own).unwrap();
             let (j, _) = open_when_free(&t.path);
-            j.note_all(&[("a.rs", a.as_bytes()), ("b.rs", b.as_bytes())])
-                .unwrap();
-            fs::write(t.path.join("a.rs"), "changed").unwrap();
-            if both {
-                fs::write(t.path.join("b.rs"), "changed").unwrap();
+            j.note_all(&[noted("a.rs", own, knifed)]).unwrap();
+            fs::write(t.path.join("a.rs"), now).unwrap();
+            let note = t.path.join("target/aib-knife/restore");
+            let got = j.put_back();
+            assert_eq!(
+                got.as_ref().map(Vec::len).map_err(drop),
+                want,
+                "{why}: {got:?}"
+            );
+            if let Err(said) = got {
+                assert_eq!(at(&t.path, "a.rs"), now, "written_over {why}");
+                assert!(note.exists(), "note_lost {why}");
+                let kept = "target/aib-knife/restore.own-0";
+                assert_eq!(at(&t.path, kept), own, "own_text_lost {why}");
+                assert!(said.contains("own-0"), "where_not_said {said}");
+                drop(j);
+                assert!(restore(&t.path).is_err(), "taken_next_time {why}");
+            } else {
+                assert_eq!(at(&t.path, "a.rs"), own, "not_put_back {why}");
+                assert!(!note.exists(), "note_left {why}");
             }
-            drop(j);
-            let (_j, back) = open_when_free(&t.path);
-            assert_eq!(back, ["a.rs", "b.rs"], "put_back_paths");
-            assert_eq!(at(&t.path, "a.rs"), a, "first_bytes both={both}");
-            assert_eq!(at(&t.path, "b.rs"), b, "second_bytes both={both}");
-            assert!(!t.path.join("target/aib-knife/restore").exists());
         }
     }
 
-    /// A note with one bad entry writes no file at all and stays: the second path out of the
-    /// tree, the second entry cut short, a length that does not read, a file named twice, a file
-    /// that is a folder now. A note of the form before is still put back.
+    /// Two files noted at once: killed with only the first changed, or both, each is as it was
+    /// (bytes with no line break at the end, and a length's digits as bytes, included). One
+    /// changed by somebody: neither is written.
+    #[test]
+    fn several_files_are_put_back_together() {
+        let (a, b) = ("one\n7\nb.rs", "\n\r\ntwo");
+        for (first, second, want) in [
+            ("knife a", b, Some(vec!["a.rs"])),
+            ("knife a", "knife b", Some(vec!["a.rs", "b.rs"])),
+            ("knife a", "mine", None),
+        ] {
+            let t = TempRoot::create("aib-knife-test").unwrap();
+            fs::write(t.path.join("a.rs"), a).unwrap();
+            fs::write(t.path.join("b.rs"), b).unwrap();
+            let (j, _) = open_when_free(&t.path);
+            j.note_all(&[noted("a.rs", a, "knife a"), noted("b.rs", b, "knife b")])
+                .unwrap();
+            fs::write(t.path.join("a.rs"), first).unwrap();
+            fs::write(t.path.join("b.rs"), second).unwrap();
+            let back = j.put_back();
+            let now = (at(&t.path, "a.rs"), at(&t.path, "b.rs"));
+            match want {
+                Some(w) => {
+                    assert_eq!(back.unwrap(), w, "put_back_paths");
+                    assert_eq!(now, (a.to_owned(), b.to_owned()), "bytes");
+                }
+                None => {
+                    assert!(back.is_err(), "taken");
+                    assert_eq!(now, (first.to_owned(), second.to_owned()), "written_first");
+                }
+            }
+        }
+    }
+
+    /// A note with one bad entry writes no file at all and stays: a path out of the tree, an
+    /// entry cut short, a length that does not read, a file named twice, a file that is a folder
+    /// now, no entry, and a note of an older form.
     #[test]
     fn a_note_is_read_whole_before_the_first_file_is_written() {
-        let bad = [
-            ("out", "a.rs\n3\none../outside\n4\nmine"),
-            ("short", "a.rs\n3\noneb.rs\n9\ntwo"),
-            ("length", "a.rs\n3\noneb.rs\nx\ntwo"),
-            ("twice", "a.rs\n3\none./a.rs\n3\ntwo"),
-            ("folder", "a.rs\n3\nonedir\n3\ntwo"),
-            ("none", ""),
-        ];
-        for (name, body) in bad {
+        let head = "aib-knife restore 3\n";
+        let a = "a.rs\n3\n7\noneCHANGED";
+        for (name, note) in [
+            ("out", format!("{head}{a}../outside\n4\n5\nmineother")),
+            ("short", format!("{head}{a}b.rs\n3\n9\ntwoCHANGED")),
+            ("length", format!("{head}{a}b.rs\n3\nx\ntwoCHANGED")),
+            ("twice", format!("{head}{a}./a.rs\n3\n7\ntwoCHANGED")),
+            ("folder", format!("{head}{a}dir\n3\n7\ntwoCHANGED")),
+            ("none", head.to_owned()),
+            ("older", "a.rs\none".to_owned()),
+            ("older_2", "aib-knife restore 2\na.rs\n3\none".to_owned()),
+        ] {
             let t = TempRoot::create("aib-knife-test").unwrap();
             let root = t.path.join("repo");
             fs::create_dir_all(root.join("target/aib-knife")).unwrap();
             fs::create_dir_all(root.join("dir")).unwrap();
             fs::write(t.path.join("outside"), "other").unwrap();
-            fs::write(root.join("a.rs"), "changed").unwrap();
-            fs::write(root.join("b.rs"), "changed").unwrap();
-            let note = root.join("target/aib-knife/restore");
-            fs::write(&note, format!("aib-knife restore 2\n{body}")).unwrap();
-            assert!(Journal::open(&root).is_err(), "taken: {name}");
-            assert_eq!(at(&root, "a.rs"), "changed", "written_first: {name}");
+            fs::write(root.join("a.rs"), "CHANGED").unwrap();
+            fs::write(root.join("b.rs"), "CHANGED").unwrap();
+            let at_note = root.join("target/aib-knife/restore");
+            fs::write(&at_note, note).unwrap();
+            let said = Journal::open(&root).err().expect("taken");
+            if name != "twice" {
+                let at = "text before the knife is in";
+                assert!(said.contains(at), "no_note_path {name}: {said}");
+            }
+            assert_eq!(at(&root, "a.rs"), "CHANGED", "written_first: {name}");
             assert_eq!(at(&t.path, "outside"), "other", "outside: {name}");
-            assert!(note.exists(), "note_lost: {name}");
+            assert!(at_note.exists(), "note_lost: {name}");
         }
-        let t = TempRoot::create("aib-knife-test").unwrap();
-        fs::create_dir_all(t.path.join("target/aib-knife")).unwrap();
-        fs::write(t.path.join("a.rs"), "changed").unwrap();
-        fs::write(t.path.join("target/aib-knife/restore"), "a.rs\none\n").unwrap();
-        let (_j, back) = open_when_free(&t.path);
-        assert_eq!(back, ["a.rs"], "old_form");
-        assert_eq!(at(&t.path, "a.rs"), "one\n", "old_form_bytes");
     }
 
     /// What a note could not put back is refused before anything is changed.
@@ -995,9 +1354,9 @@ mod tests {
         let t = TempRoot::create("aib-knife-test").unwrap();
         fs::write(t.path.join("a.rs"), "one").unwrap();
         let (j, _) = open_when_free(&t.path);
-        let twice = j.note_all(&[("a.rs", &b"one"[..]), ("./a.rs", &b"changed"[..])]);
+        let twice = j.note_all(&[noted("a.rs", "one", "x"), noted("./a.rs", "x", "y")]);
         assert!(twice.is_err_and(|e| e.contains("twice")), "named_twice");
-        let two_lines = j.note_all(&[("a.rs\nb", &b"one"[..])]);
+        let two_lines = j.note_all(&[noted("a.rs\nb", "one", "x")]);
         assert!(
             two_lines.is_err_and(|e| e.contains("line break")),
             "two_lines"
@@ -1006,19 +1365,115 @@ mod tests {
         assert!(!t.path.join("target/aib-knife/restore").exists(), "noted");
     }
 
+    /// The file changed by somebody while the knife ran: the run stops, the text stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_changed_while_the_knife_runs_stops_the_run() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("f.txt"), "one\n").unwrap();
+        let sh = "grep -q one f.txt && exit 0; echo mine > f.txt; exit 1";
+        let k = Knife {
+            name: "edited".into(),
+            file: "f.txt".into(),
+            old: "one".into(),
+            new: "cut".into(),
+            expect_fail: "t".into(),
+            cmd: vec!["sh".into(), "-c".into(), sh.into()],
+            timeout_s: 60,
+        };
+        let r = run_knives_with_workers(&t.path, &Source::InPlace, vec![k], true, 1, 0);
+        assert!(
+            r.is_err_and(|e| e.contains("changed by somebody")),
+            "went_on"
+        );
+        assert_eq!(at(&t.path, "f.txt"), "mine\n", "written_over");
+    }
+
+    /// afb95 12-12 5330ea214e L3: a command that puts the file back itself bites nothing, however
+    /// red it is; the next knife goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_knife_the_command_put_back_is_no_bite() {
+        for src in [Source::InPlace, Source::Worktree] {
+            let t = TempRoot::create("aib-knife-test").unwrap();
+            fs::write(t.path.join("f.txt"), "one\n").unwrap();
+            let sh = "grep -q one f.txt && exit 0; grep -q cut f.txt && echo one > f.txt; \
+                      echo 'test m::t ... FAILED'; exit 1";
+            let knife = |new: &str| Knife {
+                name: new.into(),
+                file: "f.txt".into(),
+                old: "one".into(),
+                new: new.into(),
+                expect_fail: "t".into(),
+                cmd: vec!["sh".into(), "-c".into(), sh.into()],
+                timeout_s: 60,
+            };
+            let knives = vec![knife("cut"), knife("stays")];
+            let sum = run_knives_with_workers(&t.path, &src, knives, true, 1, 0).unwrap();
+            assert_eq!((sum.bit, sum.not_run), (1, 1), "put_back_and_bit {src:?}");
+            assert_eq!(at(&t.path, "f.txt"), "one\n", "{src:?}");
+        }
+    }
+
+    /// aeb5c 12-12 5330ea214e L1: a program that is not on this machine leaves every knife of it
+    /// NOT-RUN and counted, and the knives of another program still run.
+    #[test]
+    fn a_program_not_here_is_each_knifes_not_run() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("f.txt"), "one\n").unwrap();
+        let knife = |name: &str, cmd: &[&str]| Knife {
+            name: name.into(),
+            file: "f.txt".into(),
+            old: "one".into(),
+            new: "cut".into(),
+            expect_fail: "t".into(),
+            cmd: cmd.iter().map(|c| (*c).to_owned()).collect(),
+            timeout_s: 60,
+        };
+        let here: &[&str] = if cfg!(windows) {
+            &["cmd", "/C", "exit 0"]
+        } else {
+            &["sh", "-c", "exit 0"]
+        };
+        let gone: &[&str] = &["aib-no-such-program"];
+        let knives = vec![knife("a", gone), knife("b", gone), knife("c", here)];
+        let sum = run_knives_with_workers(&t.path, &Source::InPlace, knives, true, 1, 0)
+            .expect("stopped_whole");
+        assert_eq!((sum.not_run, sum.survived), (2, 1), "not_counted");
+        assert_eq!(at(&t.path, "f.txt"), "one\n");
+    }
+
+    /// The knife's text could not be written: said, and the file is as it was with no note left.
+    #[test]
+    fn a_knife_not_written_is_undone_at_once() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(t.path.join("a.rs"), "one").unwrap();
+        let (j, _) = open_when_free(&t.path);
+        j.note_all(&[noted("a.rs", "one", "knife")]).unwrap();
+        // half of it went in, then the write failed: a folder stands for the full disk
+        fs::write(t.path.join("a.rs"), "kni").unwrap();
+        let place = Place::Here(t.path.clone(), j);
+        let said = put_in(&place, &t.path, b"knife").unwrap_err();
+        assert!(said.contains("the file is as it was"), "{said}");
+        assert_eq!(at(&t.path, "a.rs"), "one", "left_half");
+        assert!(
+            !t.path.join("target/aib-knife/restore").exists(),
+            "note_left"
+        );
+    }
+
     #[test]
     fn a_restore_note_that_leaves_the_tree_writes_nothing() {
         let t = TempRoot::create("aib-knife-test").unwrap();
         let root = t.path.join("repo");
         fs::create_dir_all(root.join("target/aib-knife")).unwrap();
         fs::write(t.path.join("outside"), "mine").unwrap();
-        fs::write(root.join("target/aib-knife/restore"), "../outside\nother").unwrap();
+        let note = "aib-knife restore 3\n../outside\n5\n4\nothermine";
+        fs::write(root.join("target/aib-knife/restore"), note).unwrap();
         assert!(Journal::open(&root).is_err(), "escape_refused");
         assert_eq!(fs::read_to_string(t.path.join("outside")).unwrap(), "mine");
     }
 
-    /// In place: the note is there while the knife is in, the file is as it was afterwards, and a
-    /// knife nothing notices is not a bite.
     #[cfg(unix)]
     #[test]
     fn a_file_that_leaves_before_its_first_knife_is_no_failure_and_no_bite() {
@@ -1037,6 +1492,8 @@ mod tests {
         }
     }
 
+    /// In place: the note is there while the knife is in, the file is as it was afterwards, and a
+    /// knife nothing notices is not a bite.
     #[test]
     fn in_place_bites_survives_and_puts_the_file_back() {
         let t = TempRoot::create("aib-knife-test").unwrap();
@@ -1065,6 +1522,69 @@ mod tests {
     }
 
     #[test]
+    fn a_control_is_green_only_by_its_own_words_and_its_exit() {
+        let said = |rc: Option<i32>, timed_out: bool, out: &str| {
+            decide_control(&Run {
+                rc,
+                timed_out,
+                leftovers: Leftovers::NoneSeen,
+                output: Some(out.to_owned()),
+            })
+        };
+        let (g, r) = (
+            "KNIFE X0 control: GREEN rc=0 ran_ok=3\n",
+            "KNIFE X0 control t::: RED rc=0 ran_ok=1\n",
+        );
+        assert_eq!(said(Some(0), false, g), Some(true), "green");
+        assert_eq!(said(Some(1), false, &format!("{g}{r}")), Some(false), "red");
+        // a RED line with exit 0, no line at all, no verdict (2), the limit, killed
+        assert_eq!(
+            said(Some(0), false, &format!("{g}{r}")),
+            None,
+            "red_exits_0"
+        );
+        assert_eq!(said(Some(0), false, "done\n"), None, "said_nothing");
+        assert_eq!(said(Some(2), false, g), None, "no_verdict");
+        assert_eq!(said(Some(0), true, g), None, "past_its_limit");
+        assert_eq!(said(None, false, g), None, "killed");
+    }
+
+    #[test]
+    fn a_control_not_green_is_never_a_pass() {
+        let sum = |green, red, not_run, bit| Summary {
+            control_green: green,
+            control_red: red,
+            not_run,
+            bit,
+            ..Summary::default()
+        };
+        assert_eq!(sum(1, 0, 0, 2).exit_code(true, 2), 0, "all_good");
+        assert_eq!(sum(1, 0, 0, 0).exit_code(true, 0), 0, "controls_only");
+        assert_eq!(sum(1, 1, 0, 2).exit_code(true, 2), 1, "red_control");
+        assert_eq!(sum(1, 0, 1, 2).exit_code(true, 3), 1, "no_verdict");
+        assert_eq!(sum(0, 0, 0, 0).exit_code(true, 0), 1, "nothing_ran");
+        let left = Summary {
+            left_here: true,
+            ..sum(0, 1, 0, 0)
+        };
+        assert_eq!(left.exit_code(true, 0), 1, "red_then_left");
+    }
+
+    /// In place the control finds the tree not held: it takes the same lock itself.
+    #[cfg(unix)]
+    #[test]
+    fn a_control_runs_with_the_tree_free() {
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        let cmd = |say: &str| {
+            let sh = format!("test ! -e target/aib-knife && echo 'KNIFE X0 control: {say} rc=0'");
+            vec!["sh".to_owned(), "-c".to_owned(), sh]
+        };
+        let one = |say| run_controls(&t.path, &Source::InPlace, &[(3, cmd(say))]).unwrap();
+        assert_eq!(one("GREEN"), (1, 0, 0), "tree_held");
+        assert_eq!(one("RED"), (0, 0, 1), "red_with_exit_0");
+    }
+
+    #[test]
     fn refuses_parent_dir_and_absolute_paths() {
         let root = TempRoot::create("aib-knife-test").unwrap();
         assert!(resolve_safe_target(&root.path, "/etc/passwd").is_err());
@@ -1074,6 +1594,55 @@ mod tests {
         let p = root.path.clone();
         root.cleanup();
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn a_page_that_could_not_run_here_is_no_bite() {
+        let said = |out: &str| {
+            let r = Run {
+                rc: Some(1),
+                timed_out: false,
+                leftovers: Leftovers::NoneSeen,
+                output: Some(out.to_owned()),
+            };
+            decide_node_page(1, Some(true), Some(&r)).outcome
+        };
+        let red = "AssertionError: reason: word_gone\n";
+        assert_eq!(said(red), Outcome::Bit);
+        let not = format!("{red}{} here\n", crate::outcome::NOT_RUN[0]);
+        assert_eq!(said(&not), Outcome::Undecided(Why::NotRunHere), "bit");
+        let late = format!("{red}ws-static: TIMEOUT after 90 s\n");
+        assert_eq!(said(&late), Outcome::Undecided(Why::Timeout), "late_bit");
+    }
+
+    /// aeb5c 12-12 L3: exit 0 without its own word is neither a green start nor a knife nobody
+    /// noticed.
+    #[test]
+    fn a_page_passes_only_when_it_says_so() {
+        let run = |out: &str| Run {
+            rc: Some(0),
+            timed_out: false,
+            leftovers: Leftovers::NoneSeen,
+            output: Some(out.to_owned()),
+        };
+        let mut k = Knife {
+            name: "page".into(),
+            file: "apps/web/a.js".into(),
+            old: "a".into(),
+            new: "b".into(),
+            expect_fail: "the_page_is_checked_without_a_browser".into(),
+            cmd: vec!["cargo".into()],
+            timeout_s: 60,
+        };
+        let (all, cut) = (run("ws-static: 9 項全部通過\n"), run("ws-static: 9\n"));
+        assert_eq!(baseline(&k, &all), Noop::Green);
+        assert_eq!(baseline(&k, &cut), Noop::Red, "green_start");
+        let judged = |r: &Run| decide_node_page(1, Some(true), Some(r)).outcome;
+        assert_eq!(judged(&all), Outcome::Survived);
+        assert_eq!(judged(&cut), Outcome::NotFallen, "said_nobody_noticed");
+        // another command's own words are not asked for that
+        k.file = "crates/a.rs".into();
+        assert_eq!(baseline(&k, &cut), Noop::Green);
     }
 
     #[test]
@@ -1088,7 +1657,8 @@ mod tests {
             timeout_s: 900,
         };
         let (cmd, t) = effective_cmd(&k);
-        assert_eq!(cmd, vec!["node", "apps/web/test/ws-static.test.cjs"]);
+        let want = "node --no-concurrent-sparkplug apps/web/test/ws-static.test.cjs";
+        assert_eq!(cmd.join(" "), want, "flag_off");
         assert_eq!(t, 60);
     }
 }

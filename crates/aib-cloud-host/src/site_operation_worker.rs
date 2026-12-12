@@ -1118,6 +1118,35 @@ pub struct HostDoes {
     card: Option<Planned>,
 }
 
+/// Whose code carries a v3 action out on the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hand {
+    /// [`crate::loginlink::signed_on_host`]: the plan's hash kept by the site
+    Login,
+    /// [`crate::sshpeople::on_host`]: keys, people and computers
+    People,
+    /// no action of these: nothing is done
+    Unknown,
+}
+
+/// Each action by name: none falls to another's hand (SPEC-site-login-card r8 §六 1).
+pub(crate) fn hand(action: &str) -> Hand {
+    use crate::signedplan as p;
+    match action {
+        p::LOGIN => Hand::Login,
+        p::ADD
+        | p::REMOVE
+        | p::USER_ADD
+        | p::USER_EXTEND
+        | p::USER_STOP
+        | p::USER_PAUSE
+        | p::USER_RESUME
+        | p::USER_VOUCH
+        | p::COMPUTER_STOP => Hand::People,
+        _ => Hand::Unknown,
+    }
+}
+
 /// The card again, under the lock; nobody told which card it is ⇒ refused.
 pub(crate) fn card_still(card: Option<&Planned>) -> Result<(), &'static str> {
     card.ok_or(cardcall::CARD_STOPPED)
@@ -1160,7 +1189,11 @@ impl Does for HostDoes {
     }
 
     fn access(&mut self, signed: &crate::signedrun::Signed, _op: &str) -> Done {
-        crate::sshpeople::on_host(signed, self.card.as_ref())
+        match hand(signed.action()) {
+            Hand::Login => crate::loginlink::signed_on_host(signed, self.card.as_ref()),
+            Hand::People => crate::sshpeople::on_host(signed, self.card.as_ref()),
+            Hand::Unknown => Done::Failed("unavailable"),
+        }
     }
 
     /// Plan A's read-back on the entry ([`crate::sitelive::shield_check`]).

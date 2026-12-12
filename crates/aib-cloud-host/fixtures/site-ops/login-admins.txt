@@ -1,0 +1,3 @@
+admins ok count=2 cut=no
+login ops Ops Person
+login Ops.Admin@shop-1 管理員

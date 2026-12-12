@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-control knives DKC1-DKC15 (9ad07 12-12; 18992 and aeb5c r1-r3): a knife file's control is one xtask
+# aib-xtask knife-control knives DKC1-DKC19 (9ad07 12-12; 18992 and aeb5c r1-r3): a knife file's control is one xtask
 # command, no inline Python (R1): it changes a comment only, puts each file back byte for byte and gives no verdict
 # when a command did not finish; knife-anchors reads its marks.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh).
@@ -11,16 +11,28 @@ kc() { python3 -I scripts/knife.py xtask/src/knife_control.rs "$1" "$2" --expect
        -- cargo test -p aib-xtask --locked "knife_control::tests::$3"; }
 ka() { python3 -I scripts/knife.py xtask/src/knife_anchors.rs "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked "knife_anchors::tests::$3"; }
-# DKC1 a file is put back changed
-kc '        let wrote = std::fs::write(&f.path, &f.orig);' \
-   '        let wrote = std::fs::write(&f.path, &f.new);' \
+ks() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_stop_puts_the_file_back_and_says_no_verdict \
+       -- cargo test -p aib-xtask --locked --test control_stop; }
+# DKC1 the files are not put back
+kc '    let back = j.put_back().map(drop);' \
+   '    let back = Ok(());' \
    each_run_prints_its_own_line
-# DKC2 a file not put back is not seen
-kc '        if !same {' '        if !same && wrote.is_ok() {' \
+# DKC2 a file not put back is not said
+kc '    let back = j.put_back().map(drop);' \
+   '    let back = j.put_back().map(drop).or(Ok(()));' \
    a_file_not_put_back_keeps_the_note
 # DKC3 the files are changed with no note kept first: a killed run leaves them changed
 kc '    j.note_all(&noted)?;' '    let _ = noted;' \
    each_run_prints_its_own_line
+# DKC17 a stop is not listened for: the program ends with the files changed
+ks xtask/src/knife_control.rs '    if let Err(e) = aib_knife::stop::catch() {' \
+   '    if let Err(e) = Ok::<(), std::io::Error>(()) {'
+# DKC18 what a command said before it was ended is judged, and the next command starts
+ks xtask/src/knife_control.rs '    if aib_knife::stop::asked() {' \
+   '    if aib_knife::stop::asked() && std::path::Path::new("no-such-9ad07").exists() {'
+# DKC19 the command that was running is not ended
+ks crates/aib-sys/src/run_group.rs '            stop_group(pid);' \
+   '            let _ = stop_group;'
 # DKC4 a mark in code is taken
 kc '        if e.comment && !in_comment(&e.file, &c.new, &e.old) {' \
    '        if e.comment && e.old.is_empty() && !in_comment(&e.file, &c.new, &e.old) {' \
@@ -42,8 +54,7 @@ kc '                    out.lines().any(|l| l.trim_end() == want)' \
    '                    out.lines().any(|l| l.starts_with(want.trim_end_matches(" ... ok")))' \
    every_name_is_there_by_itself
 # DKC9 only the first command runs
-kc '        .map(|s| finished(&s.cmd, c.timeout_s, run_plain(root, &s.cmd, c.timeout_s)))' \
-   '        .take(1).map(|s| finished(&s.cmd, c.timeout_s, run_plain(root, &s.cmd, c.timeout_s)))' \
+kc '    for s in &c.segments {' '    for s in c.segments.iter().take(1) {' \
    every_command_sees_every_change
 # DKC10 a command past its time is RED, not without a verdict
 kc '        return Err(format!("`{cmd}` ran past {timeout_s} s"));' \

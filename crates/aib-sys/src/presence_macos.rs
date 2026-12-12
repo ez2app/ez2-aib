@@ -109,6 +109,8 @@ extern "C" {
     static kSecAttrKeyClassPublic: CFTypeRef;
     static kSecAttrAccessControl: CFTypeRef;
     static kSecAttrAccessibleWhenUnlockedThisDeviceOnly: CFTypeRef;
+    static kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly: CFTypeRef;
+    static kSecKeyAlgorithmECIESEncryptionCofactorVariableIVX963SHA256AESGCM: CFTypeRef;
     static kSecUseAuthenticationContext: CFTypeRef;
     static kSecKeyAlgorithmECDSASignatureMessageX962SHA256: CFTypeRef;
     static kSecClass: CFTypeRef;
@@ -136,6 +138,18 @@ extern "C" {
     fn SecKeyCopyPublicKey(key: CFTypeRef) -> CFTypeRef;
     fn SecKeyCopyExternalRepresentation(key: CFTypeRef, err: *mut CFTypeRef) -> CFTypeRef;
     fn SecKeyCreateWithData(data: CFTypeRef, attrs: CFTypeRef, err: *mut CFTypeRef) -> CFTypeRef;
+    fn SecKeyCreateEncryptedData(
+        key: CFTypeRef,
+        alg: CFTypeRef,
+        plain: CFTypeRef,
+        err: *mut CFTypeRef,
+    ) -> CFTypeRef;
+    fn SecKeyCreateDecryptedData(
+        key: CFTypeRef,
+        alg: CFTypeRef,
+        sealed: CFTypeRef,
+        err: *mut CFTypeRef,
+    ) -> CFTypeRef;
     fn SecKeyCreateSignature(
         key: CFTypeRef,
         alg: CFTypeRef,
@@ -367,7 +381,10 @@ fn ec_se_attrs() -> Result<(Owned, Owned), SeError> {
     Ok((a, bits))
 }
 
-fn create_with(flags: Option<usize>) -> Result<(Vec<u8>, [u8; PUBLIC_KEY_LEN]), SeError> {
+fn create_with(
+    flags: Option<usize>,
+    prot: CFTypeRef,
+) -> Result<(Vec<u8>, [u8; PUBLIC_KEY_LEN]), SeError> {
     let (a, _bits) = ec_se_attrs()?;
     let p = new_dict();
     set(
@@ -377,7 +394,6 @@ fn create_with(flags: Option<usize>) -> Result<(Vec<u8>, [u8; PUBLIC_KEY_LEN]), 
     );
     if let Some(flags) = flags {
         let mut err: CFTypeRef = std::ptr::null();
-        let prot = k(&raw const kSecAttrAccessibleWhenUnlockedThisDeviceOnly);
         // SAFETY: `prot` is a framework constant, `err` a valid out-pointer. Returns a new
         // SecAccessControlRef we own (or null with `err` set).
         let ac = Owned(unsafe {
@@ -432,7 +448,102 @@ pub fn create(acl: Acl) -> Result<(Vec<u8>, [u8; PUBLIC_KEY_LEN]), SeError> {
             Acl::BiometryCurrentSet => ACL_BIOMETRY_CURRENT_SET,
             Acl::UserPresence => ACL_USER_PRESENCE,
         };
-    create_with(Some(flags))
+    create_with(
+        Some(flags),
+        k(&raw const kSecAttrAccessibleWhenUnlockedThisDeviceOnly),
+    )
+}
+
+/// P6 (PLAN-onekey-per-customer-afb95-1212 §3): a Secure Enclave key that seals and opens a
+/// customer key's passphrase **without asking the owner** (aibd uses the customer key
+/// unattended). Its only ACL flag is private-key use; its protection is "after first unlock,
+/// this device only", so a locked screen still opens it (an owner ACL or "when unlocked" would
+/// stop every scheduled run at night). Not one of [`Acl`]: [`create`] makes signing keys and
+/// none of those may sign without the owner. Returns the blob and the public key.
+pub fn create_sealer() -> Result<(Vec<u8>, [u8; PUBLIC_KEY_LEN]), SeError> {
+    create_with(
+        Some(ACL_PRIVATE_KEY_USAGE),
+        k(&raw const kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
+    )
+}
+
+/// Largest secret [`seal`] takes (a passphrase is 43 bytes).
+pub const SEAL_MAX: usize = 4096;
+
+/// A P-256 public key (`0x04 || X || Y`) as a SecKeyRef we own.
+fn public_ref(public: &[u8]) -> Result<Owned, SeError> {
+    if public.len() != PUBLIC_KEY_LEN || public[0] != 0x04 {
+        return Err(SeError::BadArg("public key"));
+    }
+    let a = new_dict();
+    set(
+        &a,
+        k(&raw const kSecAttrKeyType),
+        k(&raw const kSecAttrKeyTypeECSECPrimeRandom),
+    );
+    set(
+        &a,
+        k(&raw const kSecAttrKeyClass),
+        k(&raw const kSecAttrKeyClassPublic),
+    );
+    let pd = cf_data(public);
+    let mut err: CFTypeRef = std::ptr::null();
+    // SAFETY: `pd` and `a` are live, `err` a valid out-pointer; returns a new key we own.
+    let key = Owned(unsafe { SecKeyCreateWithData(pd.ptr(), a.ptr(), &mut err) });
+    if key.is_null() {
+        let _ = take_error(err);
+        return Err(SeError::BadArg("public key"));
+    }
+    Ok(key)
+}
+
+/// P6: seal `secret` to a sealer's public key (ECIES, cofactor, variable IV, X9.63 SHA-256,
+/// AES-GCM). Only the Secure Enclave key of `public` opens it ([`unseal`]).
+pub fn seal(public: &[u8], secret: &[u8]) -> Result<Vec<u8>, SeError> {
+    if secret.is_empty() || secret.len() > SEAL_MAX {
+        return Err(SeError::BadArg("secret size"));
+    }
+    let key = public_ref(public)?;
+    let alg = k(&raw const kSecKeyAlgorithmECIESEncryptionCofactorVariableIVX963SHA256AESGCM);
+    let plain = cf_data(secret);
+    let mut err: CFTypeRef = std::ptr::null();
+    // SAFETY: every reference is live, `err` a valid out-pointer; returns new CFData we own
+    // (or null with `err` set).
+    let out = Owned(unsafe { SecKeyCreateEncryptedData(key.ptr(), alg, plain.ptr(), &mut err) });
+    if out.is_null() {
+        return Err(take_error(err));
+    }
+    let b = data_bytes(out.ptr());
+    if b.is_empty() {
+        return Err(SeError::BadKey);
+    }
+    Ok(b)
+}
+
+/// P7: open what [`seal`] sealed, with the sealer key of `blob` ([`create_sealer`]). No window:
+/// a key that wants the owner is refused (non-interactive), never asked.
+pub fn unseal(blob: &[u8], sealed: &[u8]) -> Result<Vec<u8>, SeError> {
+    if sealed.is_empty() || sealed.len() > SEAL_MAX + 256 {
+        return Err(SeError::BadArg("sealed size"));
+    }
+    let ctx = la_context();
+    // SAFETY: a plain property setter on a live context we own.
+    unsafe { ctx.setInteractionNotAllowed(true) };
+    let key = restore(blob, Some(&ctx))?;
+    let alg = k(&raw const kSecKeyAlgorithmECIESEncryptionCofactorVariableIVX963SHA256AESGCM);
+    let data = cf_data(sealed);
+    let mut err: CFTypeRef = std::ptr::null();
+    // SAFETY: every reference is live, `err` a valid out-pointer; returns new CFData we own
+    // (or null with `err` set).
+    let out = Owned(unsafe { SecKeyCreateDecryptedData(key.ptr(), alg, data.ptr(), &mut err) });
+    if out.is_null() {
+        return Err(take_error(err));
+    }
+    let b = data_bytes(out.ptr());
+    if b.is_empty() {
+        return Err(SeError::BadKey);
+    }
+    Ok(b)
 }
 
 fn public_of(key: &Owned) -> Result<[u8; PUBLIC_KEY_LEN], SeError> {
@@ -1011,7 +1122,10 @@ pub fn password_delete(service: &str, account: &str) -> Result<(), i32> {
 
 #[cfg(test)]
 fn create_unprotected() -> Result<(Vec<u8>, [u8; PUBLIC_KEY_LEN]), SeError> {
-    create_with(None)
+    create_with(
+        None,
+        k(&raw const kSecAttrAccessibleWhenUnlockedThisDeviceOnly),
+    )
 }
 
 #[cfg(test)]
@@ -1173,7 +1287,62 @@ mod tests {
         assert!(public_key(b"not a key").is_err());
     }
 
+    /// P6 / P7 refuse what they cannot take before the Secure Enclave is asked.
+    #[test]
+    fn seal_and_unseal_refuse_bad_input_before_the_secure_enclave() {
+        let mut p = [0u8; PUBLIC_KEY_LEN];
+        p[0] = 0x04;
+        assert_eq!(seal(&p, b""), Err(SeError::BadArg("secret size")));
+        assert_eq!(
+            seal(&p, &vec![1; SEAL_MAX + 1]),
+            Err(SeError::BadArg("secret size")),
+            "reason: secret_size"
+        );
+        assert_eq!(seal(&[4; 64], b"x"), Err(SeError::BadArg("public key")));
+        p[0] = 0x02;
+        assert_eq!(
+            seal(&p, b"x"),
+            Err(SeError::BadArg("public key")),
+            "reason: public_shape"
+        );
+        assert_eq!(unseal(b"x", b""), Err(SeError::BadArg("sealed size")));
+        assert!(unseal(b"not a key", b"sealed").is_err());
+    }
+
     // ---- below: need a Secure Enclave (Apple silicon / T2 Mac); run with --ignored ----
+
+    /// P6 / P7 (onekey T10): a sealer key seals and opens again with no window, over ssh too;
+    /// it never passes [`probe`] as an owner key; what it sealed is not the secret; another
+    /// sealer key cannot open it; a changed byte does not open.
+    #[test]
+    #[ignore = "needs a Secure Enclave"]
+    fn a_sealer_opens_only_its_own_seal_without_asking() {
+        let (blob, public) = create_sealer().expect("create_sealer");
+        // afb95 REVIEW-onekey-create-sealer N1: a sealer key signs without the owner too; what
+        // keeps it from passing as an owner key is aib-approve's probe at registering
+        let probed = probe(&blob);
+        assert!(probed.is_err(), "reason: sealer_passes_probe {probed:?}");
+        let secret = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFG";
+        let sealed = seal(&public, secret).expect("seal");
+        assert!(
+            !sealed.windows(secret.len()).any(|w| w == secret),
+            "reason: sealed_in_the_clear"
+        );
+        assert_eq!(
+            unseal(&blob, &sealed).as_deref(),
+            Ok(&secret[..]),
+            "reason: roundtrip"
+        );
+        let (other, _) = create_sealer().expect("create_sealer");
+        assert!(
+            unseal(&other, &sealed).is_err(),
+            "reason: other_sealer_opens"
+        );
+        let mut bent = sealed.clone();
+        let last = bent.len() - 1;
+        bent[last] ^= 1;
+        assert!(unseal(&blob, &bent).is_err(), "reason: changed_seal_opens");
+    }
 
     #[test]
     #[ignore = "needs a Secure Enclave"]

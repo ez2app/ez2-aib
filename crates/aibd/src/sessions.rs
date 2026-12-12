@@ -488,6 +488,16 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
             program: name(&real),
         });
     }
+    // 001c4 12-12: agy updates the very file it runs from; a seat runs AIB's own copy of the
+    // measured one, the same bytes, checked below like any other: see agy_pin.rs
+    let real = if crate::agy_wire::is_agy(&real) {
+        crate::agy_pin::program_for_seat(Path::new(&real))
+            .into_os_string()
+            .into_string()
+            .map_err(|_| refuse(allowlist::Refused::Program, argv0))?
+    } else {
+        real
+    };
     // S89-live-2: codex speaks a protocol aibd measured on one version (app-server is marked
     // experimental); another version is refused, saying which, before anything starts
     if crate::codex_wire::is_codex(&real) {
@@ -627,7 +637,7 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
 }
 
 /// The agy seat's gate, at its start and again before every turn (agy starts anew each turn
-/// and reads its set-up again): `agy --version` is 1.5.19, the words pass
+/// and reads its set-up again): `agy --version` is [`aib_seatopen::AGY_MEASURED`], the words pass
 /// [`aib_seatopen::agy_safe_refusal`], no `hooks.json` agy would run, `agy mcp list` lists
 /// none and `agy plugin list --json` has none on (each read with `env` in `cwd`, cut after
 /// [`MCP_LIST_WAIT`]).
@@ -637,6 +647,14 @@ fn agy_gate(
     cwd: Option<&std::path::Path>,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> Result<(), String> {
+    let here = cwd
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let folder = || crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"));
+    // first too: agy is asked below in this folder, and one the system cleared away is made
+    // again here (afb95 REVIEW-agy b7f1f68767 L1)
+    folder()?;
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::agy_version_ok(&printed) {
         let said: String = printed
@@ -648,7 +666,8 @@ fn agy_gate(
             .take(60)
             .collect();
         return Err(format!(
-            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"
+            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs {} only) (agy_version)",
+            aib_seatopen::AGY_MEASURED
         ));
     }
     if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {
@@ -656,10 +675,6 @@ fn agy_gate(
     }
     let root = crate::agy_wire::agy_root(env)
         .ok_or_else(|| "agy's home folder is not known (agy_hooks)".to_owned())?;
-    let here = cwd
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_default();
     crate::agy_wire::no_hooks(&root, &here).map_err(|why| format!("{why} (agy_hooks)"))?;
     let mcp = probe_listed(real, &["mcp", "list"].map(String::from), cwd, env);
     crate::agy_wire::no_mcp(&mcp).map_err(|why| format!("{why} (agy_mcp)"))?;
@@ -669,7 +684,10 @@ fn agy_gate(
         cwd,
         env,
     );
-    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))
+    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))?;
+    // last, right before the program starts: the empty folder, never the project (afb95
+    // REVIEW-agy-1529-empty-folder)
+    folder()
 }
 
 /// [`agy_gate`] on one turn's words, with the environment that turn starts with, in the
@@ -677,7 +695,8 @@ fn agy_gate(
 pub(crate) fn agy_turn_check(spec: &Spec) -> Result<(), String> {
     let env = seat_env(spec, std::env::vars_os());
     let real = spec.argv.first().map(String::as_str).unwrap_or_default();
-    agy_gate(real, &spec.argv, Some(&spec.cwd), &env)
+    let words = crate::agy_wire::seat_words(&spec.argv);
+    agy_gate(real, words, Some(&spec.cwd), &env)
 }
 
 /// The grok seat's gate, at its start and again before every turn (3e53b REVIEW-grok M1: grok
@@ -882,7 +901,7 @@ fn codex_list_env(
 
 /// The environment `spec`'s program starts with over `parent`, without the session marker: a
 /// listing or a check run beside the seat is not the seat (0eed7 VERIFY-codexcfg-65be8029).
-fn seat_env(
+pub(crate) fn seat_env(
     spec: &Spec,
     parent: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -1952,7 +1971,14 @@ impl Sessions {
                         .iter()
                         .find(|(k, _)| k == "COPILOT_HOME")
                         .map(|(_, v)| std::path::PathBuf::from(v))
-                        .filter(|h| h.starts_with(copilot_homes(&self.default_cwd))),
+                        .filter(|h| h.starts_with(copilot_homes(&self.default_cwd)))
+                        // and so does the agy seat's empty folder
+                        .or_else(|| {
+                            (crate::agy_wire::is_agy(first)
+                                && crate::agy_folder::is_ours(&spec.cwd))
+                            .then(|| spec.cwd.clone())
+                        }),
+                    limit: crate::turn_wire::TURN_LIMIT,
                 };
                 crate::turn_wire::spawn(&spec, persona, turns, brand)
             }
@@ -3256,6 +3282,8 @@ pub(crate) async fn gate(
     let audit = st.sessions.clone();
     let asked = req.argv.first().cloned();
     let homes = copilot_homes(st.sessions.private_dir());
+    let private = st.sessions.private_dir();
+    let data = private.parent().unwrap_or(private).to_path_buf();
     let run = move || {
         // a copilot seat runs in a home of its own, never the user's (DESIGN-copilot-seat-home)
         let own = if asked
@@ -3286,6 +3314,24 @@ pub(crate) async fn gate(
                     return Err(ApiError::new(
                         ErrorCode::ProgramNotAllowed,
                         format!("copilot seat not started: {why} (copilot_home)"),
+                    ));
+                }
+            }
+        } else if asked.as_deref().is_some_and(crate::agy_wire::is_agy) {
+            // an agy seat is not handed the project: an empty folder of its own (agy_folder.rs)
+            match agy_seat_folder(&mut req, &data) {
+                Ok(d) => Some(d),
+                Err(why) => {
+                    let program = asked.clone().unwrap_or_default();
+                    audit.record_rejection(
+                        Instant::now(),
+                        TOKEN_ID_STARTUP,
+                        ErrorCode::ProgramNotAllowed,
+                        &program,
+                    );
+                    return Err(ApiError::new(
+                        ErrorCode::ProgramNotAllowed,
+                        format!("agy seat not started: {why}"),
                     ));
                 }
             }
@@ -3320,6 +3366,16 @@ pub(crate) async fn gate(
         Ok(Err(e)) => Err(e),
         Err(_) => Err(ApiError::new(ErrorCode::Internal, "internal error")),
     }
+}
+
+/// An agy seat's folder: the empty one made for it, whatever folder the request names.
+fn agy_seat_folder(
+    req: &mut Request,
+    data: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let d = crate::agy_folder::make(data, &crate::agy_folder::places(data))?;
+    req.cwd = Some(d.clone());
+    Ok(d)
 }
 
 /// Where each copilot seat's own home is made: beside aibd's private sessions folder.
@@ -3572,12 +3628,18 @@ pub async fn output(
             if !live && store.session_row(&id)?.is_none() {
                 return Ok(None);
             }
-            let seg = match crate::output_seg::session_dir(&store, &id) {
-                Some(dir) => crate::output_seg::told(&store, &id)?.map(|t| (dir, t)),
-                None => None,
-            };
-            let (items, first) = match seg {
-                Some((dir, told)) => {
+            let kept = crate::output_seg::kept(&store, &id, || {
+                let agg = crate::session_output::aggregate_id(&id);
+                let max = u32::try_from(limit).unwrap_or(500);
+                let evs = match (q.after, q.before) {
+                    (Some(a), _) => store.events_of(&agg, a.max(0), max)?,
+                    (None, b) => store.events_of_before(&agg, b.unwrap_or(i64::MAX), max)?,
+                };
+                let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
+                Ok((evs, first))
+            })?;
+            let (items, first) = match kept {
+                crate::output_seg::Kept::Segments(dir, told) => {
                     let segs = crate::output_seg::segments(&dir, &told, live);
                     let last = crate::output_seg::last_n(&segs);
                     let (lo, hi) = output_window(&q, limit, last);
@@ -3586,19 +3648,7 @@ pub async fn output(
                         crate::output_seg::first_n(&segs),
                     )
                 }
-                None => {
-                    let agg = crate::session_output::aggregate_id(&id);
-                    let evs = match (q.after, q.before) {
-                        (Some(a), _) => {
-                            store.events_of(&agg, a.max(0), u32::try_from(limit).unwrap_or(500))?
-                        }
-                        (None, b) => store.events_of_before(
-                            &agg,
-                            b.unwrap_or(i64::MAX),
-                            u32::try_from(limit).unwrap_or(500),
-                        )?,
-                    };
-                    let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
+                crate::output_seg::Kept::Events((evs, first)) => {
                     let items = evs
                         .into_iter()
                         .map(|e| {
@@ -3648,12 +3698,14 @@ pub async fn output_segments(State(st): State<AppState>, UrlPath(id): UrlPath<St
             if !live && store.session_row(&id)?.is_none() {
                 return Ok(None);
             }
-            let seg = match crate::output_seg::session_dir(&store, &id) {
-                Some(dir) => crate::output_seg::told(&store, &id)?.map(|t| (dir, t)),
-                None => None,
-            };
-            let (list, last, paused) = match seg {
-                Some((dir, told)) => {
+            let kept = crate::output_seg::kept(&store, &id, || {
+                let agg = crate::session_output::aggregate_id(&id);
+                let first = store.events_of(&agg, 0, 1)?.into_iter().next();
+                let last = store.events_of_before(&agg, i64::MAX, 1)?;
+                Ok((first, last.into_iter().next()))
+            })?;
+            let (list, last, paused) = match kept {
+                crate::output_seg::Kept::Segments(dir, told) => {
                     let segs = crate::output_seg::segments(&dir, &told, live);
                     let list: Vec<serde_json::Value> = segs
                         .iter()
@@ -3668,13 +3720,7 @@ pub async fn output_segments(State(st): State<AppState>, UrlPath(id): UrlPath<St
                         .collect();
                     (list, crate::output_seg::last_n(&segs), told.store)
                 }
-                None => {
-                    let agg = crate::session_output::aggregate_id(&id);
-                    let first = store.events_of(&agg, 0, 1)?.into_iter().next();
-                    let last = store
-                        .events_of_before(&agg, i64::MAX, 1)?
-                        .into_iter()
-                        .next();
+                crate::output_seg::Kept::Events((first, last)) => {
                     let list = match (first, &last) {
                         (Some(f), Some(l)) => vec![serde_json::json!({
                             "seg": 0, "first": f.sequence, "last": l.sequence, "bytes": null,
@@ -4263,6 +4309,111 @@ mod tests {
             e.contains("(brand_unrecognised)") && e.contains("tool-9"),
             "reason: unknown_real_file_started {e}"
         );
+    }
+
+    /// afb95 REVIEW-agy-1529-empty-folder: the project the request names is not agy's folder.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_seat_is_not_handed_the_project() {
+        let d = tempfile::tempdir().unwrap();
+        let project = d.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut r = Request {
+            argv: vec!["/x/agy".into()],
+            cwd: Some(project.clone()),
+            env: Vec::new(),
+            timeout: None,
+            withhold: Vec::new(),
+            input: true,
+        };
+        let got = agy_seat_folder(&mut r, d.path()).unwrap();
+        assert_eq!(
+            r.cwd.as_deref(),
+            Some(got.as_path()),
+            "reason: project_handed_over"
+        );
+        assert!(crate::agy_folder::is_ours(&got) && got != project);
+    }
+
+    /// Every turn looks at the folder again, right before agy starts: a stand-in `agy` that
+    /// passes all else runs in its empty folder, not once there is something in it, and not in
+    /// a project.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_turn_runs_in_its_empty_folder_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("agy");
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in --version) echo {};; mcp) echo 'No MCP servers configured.';; plugin) echo '[]';; esac\n",
+            aib_seatopen::AGY_MEASURED
+        );
+        std::fs::write(&bin, &script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut argv =
+            aib_seatopen::pipe_argv("agy", "safe", None, "0f1e2d3c-4b5a-4968-8776-655443322110")
+                .unwrap();
+        argv[0] = bin.to_string_lossy().into_owned();
+        let home = d.path().join("h");
+        std::fs::create_dir(&home).unwrap();
+        let turn_with = |cwd: &std::path::Path, more: &[&str]| {
+            agy_turn_check(&Spec {
+                id: "s_0123456789abcdef".into(),
+                argv: argv
+                    .iter()
+                    .cloned()
+                    .chain(more.iter().map(|w| (*w).to_owned()))
+                    .collect(),
+                cwd: cwd.to_path_buf(),
+                env: vec![("HOME".into(), home.to_string_lossy().into_owned())],
+                pass: Vec::new(),
+                input: true,
+            })
+        };
+        let turn = |cwd: &std::path::Path| turn_with(cwd, &[]);
+        let own = crate::agy_folder::make(d.path(), &crate::agy_folder::places(d.path())).unwrap();
+        turn(&own).expect("reason: empty_folder_refused");
+        // the system cleared it away between two turns: made again, not a seat that cannot go on
+        std::fs::remove_dir(&own).unwrap();
+        turn(&own).expect("reason: cleared_folder_stuck");
+        assert!(own.is_dir(), "reason: folder_not_made_again");
+        // the second turn, with the conversation agy named; no other word that picks one
+        turn_with(
+            &own,
+            &["--conversation=0f1e2d3c-4b5a-4968-8776-655443322110"],
+        )
+        .expect("reason: second_turn_refused");
+        for w in ["--conversation=latest", "--continue"] {
+            let e = turn_with(&own, &[w]).unwrap_err();
+            assert!(e.ends_with("(agy_safety_flags)"), "reason: {w} let in {e}");
+        }
+        let project = d.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let e = turn(&project).unwrap_err();
+        assert!(
+            e.ends_with("(agy_folder)"),
+            "reason: turn_ran_in_project {e}"
+        );
+        std::fs::write(own.join("left"), b"").unwrap();
+        let e = turn(&own).unwrap_err();
+        assert!(
+            e.ends_with("(agy_folder)"),
+            "reason: turn_ran_in_full_folder {e}"
+        );
+        std::fs::remove_file(own.join("left")).unwrap();
+        // what it leaves there while it is asked is found before the turn; and it is not asked
+        // anything in a folder that is not its own
+        std::fs::write(
+            &bin,
+            script.replacen("#!/bin/sh\n", "#!/bin/sh\n: > asked\n", 1),
+        )
+        .unwrap();
+        let e = turn(&own).unwrap_err();
+        assert!(e.ends_with("(agy_folder)"), "reason: left_unseen {e}");
+        assert!(own.join("asked").exists(), "agy was asked in its folder");
+        let e = turn(&project).unwrap_err();
+        assert!(e.ends_with("(agy_folder)"), "{e}");
+        assert!(!project.join("asked").exists(), "reason: asked_in_project");
     }
 
     /// 08de5 11-25, ebab8 q_cd554b24 condition 1 for copilot: checked at the gate, not only

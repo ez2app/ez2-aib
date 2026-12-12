@@ -20,6 +20,11 @@ pub enum ShItem {
         raw: String,
         why: String,
     },
+    /// The file's control ([`CONTROL`]): a change that changes nothing leaves the tests green.
+    Control {
+        line: usize,
+        cmd: Vec<String>,
+    },
     NonKnifeAction {
         line: usize,
         raw: String,
@@ -238,10 +243,72 @@ const ROOT_CD: [&str; 2] = [
     r#"cd "$(git rev-parse --show-toplevel)" || exit 2"#,
 ];
 
-/// The line a page knife file ends with when one of its knives missed (36 files). Nothing to run.
-const MISS_ENDS: [&str; 2] = [
-    r#"if [ -n "$KNIFE_MISS" ]; then"#,
-    r#"[ -z "${KNIFE_MISS}" ]"#,
+/// How a page knife file ends when one of its knives missed (36 files): the test alone, or with
+/// what stands before and after the words it says. Nothing to run.
+const MISS_ENDS: [(&str, &str, &str); 2] = [
+    (
+        r#"if [ -n "$KNIFE_MISS" ]; then"#,
+        r#" echo ""#,
+        r#"" >&2; exit 1; fi"#,
+    ),
+    (
+        r#"[ -z "${KNIFE_MISS}" ]"#,
+        r#" || { echo ""#,
+        r#"" >&2; exit 1; }"#,
+    ),
+];
+
+/// The whole line is one of [`MISS_ENDS`]; anything more on it is for the caller to flag.
+fn miss_end(t: &str) -> bool {
+    MISS_ENDS.iter().any(|(test, before, after)| {
+        let Some(rest) = t.strip_prefix(test) else {
+            return false;
+        };
+        rest.is_empty()
+            || rest
+                .strip_prefix(before)
+                .and_then(|r| r.strip_suffix(after))
+                .is_some_and(|said| !said.contains(['"', '`', '\\']) && !said.contains("$("))
+    })
+}
+
+/// One plain command: no `;`, `&` or `|` outside quotes (what stands after one would be passed
+/// over unread), but for `>&2`; nothing run inside it (`$(`, a backtick).
+fn one_command(t: &str) -> bool {
+    let (mut quote, mut before) = (None, ' ');
+    let mut chars = t.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), _) => {}
+            (_, '`') => return false,
+            (_, '$') if chars.peek() == Some(&'(') => return false,
+            (_, '\\') => {
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '#') if before.is_whitespace() => return true,
+            (None, '&') if before == '>' => {}
+            (None, ';' | '&' | '|') => return false,
+            _ => {}
+        }
+        before = c;
+    }
+    quote.is_none()
+}
+
+/// How a knife file calls its control, word for word; anything else before `knife-control` (another
+/// manifest, another program) is flagged as a line that is no knife.
+const CONTROL: [&str; 8] = [
+    "cargo",
+    "run",
+    "-q",
+    "--locked",
+    "-p",
+    "aib-xtask",
+    "--",
+    "knife-control",
 ];
 
 /// What `uname -s` says here.
@@ -265,26 +332,36 @@ fn os_if<'a>(t: &'a str, os: &str) -> Option<(bool, &'a str)> {
     Some((holds, then.trim()))
 }
 
+/// Commands that run no knife, passed over when the line is one command ([`one_command`]).
+/// An `export` is not one of them: what it sets would not reach the knives here.
+const PASSED_OVER: [&str; 4] = ["set ", "echo ", "printf ", "exit "];
+
+/// The umask every knife file sets, and `aib-knife` itself ([`aib_sys::run_group::umask_022`]);
+/// another one is flagged.
+const UMASK: &str = "umask 022";
+
+/// Whether `t` starts with the shell word `w`.
+fn first_word(t: &str, w: &str) -> bool {
+    t.strip_prefix(w).is_some_and(|r| {
+        !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    })
+}
+
 fn is_benign_boilerplate(line: &str) -> bool {
     let t = line.trim();
     t.is_empty()
         || ROOT_CD.contains(&t)
         || t.starts_with('#')
-        || t.starts_with("set ")
-        || t.starts_with("umask ")
-        || t.starts_with("export ")
-        || MISS_ENDS.iter().any(|m| t.starts_with(m))
+        || miss_end(t)
+        || t.split('#').next().is_some_and(|c| c.trim_end() == UMASK)
         || t == "fi"
-        || t.starts_with("fi ")
-        || t.starts_with("fi;")
-        || t.starts_with("echo ")
-        || t.starts_with("printf ")
-        || t.starts_with("exit ")
         || t == "}"
-        || (t.contains('=') && !t.contains(' '))
+        || (one_command(t)
+            && (PASSED_OVER.iter().any(|w| t.starts_with(w))
+                || (t.contains('=') && !t.contains(' '))))
 }
 
-fn parse_knife_py_tokens(tokens: &[String], name: String) -> Result<Knife, String> {
+pub(crate) fn parse_knife_py_tokens(tokens: &[String], name: String) -> Result<Knife, String> {
     let pos = tokens
         .iter()
         .position(|t| t == "scripts/knife.py")
@@ -361,9 +438,11 @@ fn parse_sh_on(src: &str, os: &str) -> Vec<ShItem> {
     let mut knife_idx = 0usize;
     // inside an `if` on uname: whether the lines now read are the ones bash runs
     let mut branch: Option<bool> = None;
+    let mut last = (1, String::new());
 
     for (lineno, line) in logical_lines(src) {
         let t = line.trim();
+        last = (lineno, t.to_owned());
         match (branch, t) {
             (Some(_), "fi") => {
                 branch = None;
@@ -371,6 +450,17 @@ fn parse_sh_on(src: &str, os: &str) -> Vec<ShItem> {
             }
             (Some(runs), "else") => {
                 branch = Some(!runs);
+                continue;
+            }
+            // not guessed, said (afb95 12-12 L2): after an `elif` this reader does not know which
+            // lines bash runs; a `fi` with more on its line ends the `if`, and the more is unread
+            (Some(_), _) if first_word(t, "elif") || first_word(t, "fi") => {
+                branch = first_word(t, "elif").then_some(false);
+                items.push(ShItem::Unparseable {
+                    line: lineno,
+                    raw: t.to_owned(),
+                    why: "an elif, or a fi that is not alone on its line".into(),
+                });
                 continue;
             }
             // an `if` inside is flagged below even where it is not run: its `fi` would end ours
@@ -469,6 +559,12 @@ fn parse_sh_on(src: &str, os: &str) -> Vec<ShItem> {
                     why,
                 }),
             }
+        } else if words.len() > CONTROL.len() && words.iter().zip(CONTROL).all(|(w, c)| w == c) {
+            // before the next branch: a control may mark a line of scripts/knife.py itself
+            items.push(ShItem::Control {
+                line: lineno,
+                cmd: words,
+            });
         } else if words.iter().any(|x| x == "scripts/knife.py") {
             knife_idx += 1;
             let name = format!("k{knife_idx:03}@L{lineno}");
@@ -486,6 +582,13 @@ fn parse_sh_on(src: &str, os: &str) -> Vec<ShItem> {
                 raw: t.to_owned(),
             });
         }
+    }
+    if branch.is_some() {
+        items.push(ShItem::Unparseable {
+            line: last.0,
+            raw: last.1,
+            why: "the file ends inside an if".into(),
+        });
     }
     items
 }
@@ -625,6 +728,33 @@ ez a.rs 'x' 'z' t ''
         }
     }
 
+    #[test]
+    fn a_control_is_read_with_its_words_and_nothing_like_it_is() {
+        let sh = "cargo run -q --locked -p aib-xtask -- knife-control --name X0 \\\n  \
+                  --mark scripts/knife.py '# a  mark' --run 'test a::=3' -- cargo test\n";
+        let items = parse_sh(sh);
+        let [ShItem::Control { line: 1, cmd }] = items.as_slice() else {
+            panic!("not_a_control {items:?}");
+        };
+        assert_eq!(cmd[8..12], ["--name", "X0", "--mark", "scripts/knife.py"]);
+        assert_eq!(cmd[12], "# a  mark", "words");
+        for other in [
+            "cargo run -q --locked -p aib-xtask -- knife-anchors --name X0",
+            "cargo run -q -p aib-xtask -- knife-control --name X0",
+            "cargo run -q --locked -p aib-xtask -- knife-control",
+            "cargo run -q --locked -p aib-xtask -- knife-control --name \"$N\"",
+        ] {
+            let items = parse_sh(other);
+            assert!(
+                matches!(
+                    items.as_slice(),
+                    [ShItem::NonKnifeAction { .. } | ShItem::Unparseable { .. }]
+                ),
+                "taken {other}: {items:?}"
+            );
+        }
+    }
+
     /// The test names of the knives read, and how many lines were flagged.
     fn names_on(sh: &str, os: &str) -> (Vec<String>, usize) {
         let items = parse_sh_on(sh, os);
@@ -698,8 +828,95 @@ ez a.rs 'x' 'z' t ''
             assert_eq!(names_on(&sh, os).1, 1, "if_in_if {os}");
         }
         // the two ends of the page files are no such if
-        let ends = "if [ -n \"$KNIFE_MISS\" ]; then echo \"x: ${#KNIFE_MISS}\" >&2; exit 1; fi\n[ -z \"${KNIFE_MISS}\" ]\n[ -z \"${KNIFE_MISS}\" ] || { echo x; exit 1; }\n";
+        let ends = "if [ -n \"$KNIFE_MISS\" ]; then echo \"x: ${#KNIFE_MISS}\" >&2; exit 1; fi\n[ -z \"${KNIFE_MISS}\" ]\n[ -z \"${KNIFE_MISS}\" ] || { echo \"x\" >&2; exit 1; }\n";
         assert_eq!(names_on(ends, "Linux"), (Vec::new(), 0), "miss_ends");
+    }
+
+    /// afb95 12-12 L2: an `elif`, a `fi` with more on its line, a file that ends inside an `if`.
+    #[test]
+    fn an_if_not_closed_plainly_is_flagged() {
+        let k = |t: &str| {
+            format!("python3 -I scripts/knife.py a.rs x y --expect-fail {t} -- cargo test\n")
+        };
+        let head = "if [ \"$(uname -s)\" = Linux ]; then\n";
+        for (sh, read, why) in [
+            (
+                format!("{head}{}elif true; then\n{}fi\n{}", k("a"), k("b"), k("c")),
+                vec!["c"],
+                "elif",
+            ),
+            (
+                format!("{head}{}fi; true\n{}", k("a"), k("c")),
+                vec!["c"],
+                "fi_and_more",
+            ),
+            (
+                format!("{head}{}fi # done\n{}", k("a"), k("c")),
+                vec!["c"],
+                "fi_and_words",
+            ),
+            (format!("{head}{}", k("a")), vec![], "never_closed"),
+        ] {
+            let (names, flagged) = names_on(&sh, "Darwin");
+            assert_eq!(
+                (names, flagged),
+                (read.iter().map(|s| (*s).to_owned()).collect(), 1),
+                "{why}"
+            );
+        }
+    }
+
+    /// aeb5c 12-12 L4: what this program does not do itself is said, not passed over.
+    #[test]
+    fn another_umask_and_an_export_are_flagged() {
+        for line in ["umask 077", "umask 022 && true", "export A=1", "export A"] {
+            assert_eq!(parse_sh(line).len(), 1, "passed_over {line}");
+        }
+    }
+
+    /// afb95 12-12 L3: nothing else on a line that is passed over.
+    #[test]
+    fn a_line_passed_over_holds_one_command() {
+        let knife = "python3 -I scripts/knife.py a.rs x y --expect-fail t -- cargo test";
+        for ok in [
+            r#"if [ -n "$KNIFE_MISS" ]; then echo "page: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi"#,
+            r#"[ -z "${KNIFE_MISS}" ]"#,
+            r#"[ -z "${KNIFE_MISS}" ] || { echo "light: ${#KNIFE_MISS} missed" >&2; exit 1; }"#,
+            "echo 'a; b | c' \"d & $e\" >&2 # and; more",
+            "exit 0",
+            "X=1",
+            "umask 022  # S88: as GitHub's",
+        ] {
+            assert_eq!(parse_sh(ok), Vec::new(), "flagged {ok}");
+        }
+        for (head, tail) in [
+            (r#"[ -z "${KNIFE_MISS}" ] && "#, ""),
+            (r#"if [ -n "$KNIFE_MISS" ]; then "#, "; fi"),
+            (
+                r#"if [ -n "$KNIFE_MISS" ]; then echo "x"; "#,
+                r#"; echo "" >&2; exit 1; fi"#,
+            ),
+            ("set -e; ", ""),
+            ("umask 022; ", ""),
+            ("echo a && ", ""),
+            ("echo \"$(", ")\""),
+            ("exit 0 || ", ""),
+        ] {
+            let line = format!("{head}{knife}{tail}");
+            // flagged, or read as the knife it is: only not passed over
+            let items = parse_sh(&line);
+            assert!(
+                matches!(
+                    items.as_slice(),
+                    [
+                        ShItem::Unparseable { .. }
+                            | ShItem::NonKnifeAction { .. }
+                            | ShItem::Knife(_)
+                    ]
+                ),
+                "passed_over {line}: {items:?}"
+            );
+        }
     }
 
     #[test]

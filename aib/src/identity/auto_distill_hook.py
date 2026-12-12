@@ -1437,11 +1437,8 @@ def _ensure_copilot_all():
     return ensure_copilot(os.path.expanduser("~/.copilot/hooks"))
 
 
-def _ensure_agy_all():
-    return ensure_agy(os.path.expanduser("~/.gemini/config/hooks.json"))
-
-
-# 有自己 CLI、有 hook 機制的五家(品牌, 給人看的名字, 認得出「這台有裝」的指令, 裝法)。
+# 12-12:agy 不在這裡 —— 它的 hook 檔 ~/.gemini/config/hooks.json 一在,AIB 2.0 就不開 agy 席(5b560 准)。
+# 有自己 CLI、有 hook 機制的四家(品牌, 給人看的名字, 認得出「這台有裝」的指令, 裝法)。
 #   API 金鑰席(deepseek / nvidia / openrouter / typesafe / openrouterjev)是 aib 自己的 REPL,由 REPL 每一輪代呼叫
 #   (outer_turn);橋接 bot(claudebot / codexbot / grokbot / musebot / sand)由橋每一輪代呼叫(bot_turn)⇒ 都不用裝設定檔。
 ALL_BRANDS = (
@@ -1449,7 +1446,6 @@ ALL_BRANDS = (
     ("codex", "Codex", ("codex", "ez2-codex"), "_ensure_codex_all"),
     ("grok", "Grok", ("grok",), "_ensure_grok_all"),
     ("copilot", "GitHub Copilot", ("copilot",), "_ensure_copilot_all"),
-    ("agy", "Antigravity", ("agy",), "_ensure_agy_all"),
 )
 
 

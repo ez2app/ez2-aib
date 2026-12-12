@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Seat output in segment files, no 32 MB cap (001c4 12-11, DECISION-seat-output-no-cap-5b560-1211,
 # PLAN-seat-output-segments-001c4-1211 §5): numbered without a gap across segments, sha checked,
 # a never-closed segment cut and its half line dropped, the disk bound, owner-only files that do not
@@ -114,3 +115,7 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
   '            (b.saturating_sub(limit).max(1), b.wrapping_sub(1)) // knife' \
   --expect-fail sessions::tests::an_output_window_is_never_more_than_its_limit \
   -- cargo test -p aibd --locked --lib sessions::tests::an_output_window_is_never_more_than_its_limit
+# OS23 a segment told while the events are read is not looked for: a quick program's lines are lost
+os '    Ok(match told(store, session_id)? {' \
+   '    Ok(match told(store, session_id)?.filter(|_| false) { // knife' \
+   a_segment_that_comes_while_the_events_are_read_is_read

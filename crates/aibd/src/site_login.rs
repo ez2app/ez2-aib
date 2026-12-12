@@ -227,16 +227,22 @@ impl Recent {
 const ACTION: &str = "login-link";
 /// The first line of the bytes the owner signs for a v3 plan (the host's `signing_payload`).
 const V3: &str = "ez2-site-op-v3";
-/// The host's read of a site's administrators (the host half names it: 001c4, r25).
-const ADMINS_WORD: &str = "login-admins";
-/// The most administrators read from one answer.
-const ADMINS_MAX: usize = 50;
-
 /// The one line that asks the host for a login plan: the hash of a token [`open`] made itself
 /// a moment before, never a hash from anywhere else.
 fn plan_line(code: &str, token: &str, login: &str) -> Option<String> {
     (crate::site_op_sign::site_code_ok(code) && token_ok(token) && login_ok(login))
         .then(|| format!("site-plan {ACTION} {code} {} {login}", token_sha256(token)))
+}
+
+/// The line that carries the owner's signature of the plan to the host.
+fn apply_line(plan_id: &str, der: &[u8]) -> String {
+    let proof = crate::site_op_sign::apply_body(plan_id, der);
+    format!("site-apply {proof}")
+}
+
+/// The line that asks how the operation `op` stands.
+fn status_line(op: &str) -> String {
+    format!("site-op-status {op}")
 }
 
 /// The gate's answer to [`plan_line`] (signedplan `answer`): its lines in this order, each
@@ -427,41 +433,64 @@ pub fn plain_words(v: &Value) -> Option<String> {
     Some(window_text(domain, code, login, v["name"].as_str()?))
 }
 
-/// One administrator as the host lists them: `admin <login> <display name, base64url>`.
+/// One administrator as the host lists them ([`crate::site_card_read`] read the line).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Admin {
     pub login: String,
     pub name: String,
 }
 
-fn admins_line(code: &str) -> Option<String> {
-    crate::site_op_sign::site_code_ok(code).then(|| format!("{ADMINS_WORD} {code}"))
+/// The administrators the host lists, and whether the site has more than that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub admins: Vec<Admin>,
+    pub more: bool,
 }
 
-/// The host's list read strictly: every line an `admin` row, at most [`ADMINS_MAX`]; no e-mail
-/// and no user number is ever read.
-pub fn admins_of(lines: &[String]) -> Option<Vec<Admin>> {
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use base64::Engine;
-    if lines.len() > ADMINS_MAX {
-        return None;
+impl Listed {
+    /// The name of `login` as listed. A login not in a list that was cut is `not_listed`: the
+    /// host did not say it is no administrator (aeb5c 12-12 L2).
+    fn name_of(self, login: &str) -> Result<String, &'static str> {
+        let no = if self.more { "not_listed" } else { "not_admin" };
+        let mut admins = self.admins.into_iter();
+        admins.find(|a| a.login == login).map(|a| a.name).ok_or(no)
     }
-    let mut out: Vec<Admin> = Vec::new();
-    for l in lines {
-        let ["admin", login, name] = l.split(' ').collect::<Vec<_>>()[..] else {
-            return None;
-        };
-        if !login_ok(login) || out.iter().any(|a| a.login == login) {
-            return None;
-        }
-        let name = URL_SAFE_NO_PAD.decode(name).ok()?;
-        let name = crate::owner_ok::object_shown(&String::from_utf8(name).ok()?);
-        out.push(Admin {
-            login: login.into(),
-            name: name.chars().take(200).collect(),
-        });
+
+    /// What `site_login_admins` answers. The login used last is named only when listed.
+    fn answer(&self, last: Option<String>) -> Value {
+        let last = last.filter(|l| self.admins.iter().any(|a| &a.login == l));
+        json!({"admins": self.admins, "last": last, "more": self.more})
     }
-    Some(out)
+}
+
+/// The host's list ([`crate::site_card_read::Read::Admins`]: each login's shape looked at, once
+/// each), the names as a window may show them. No e-mail and no user number is ever read.
+pub fn admins_of(read: crate::site_card_read::Read) -> Result<Listed, &'static str> {
+    use crate::site_card_read::Read;
+    let (list, more) = match read {
+        Read::Admins(list, more) => (list, more),
+        Read::No { code, .. } => return Err(code),
+        _ => return Err("site_op_unreadable"),
+    };
+    let shown = |n: &str| crate::owner_ok::object_shown(n).chars().take(200).collect();
+    let admins = list
+        .into_iter()
+        .map(|(login, name)| Admin {
+            login,
+            name: shown(&name),
+        })
+        .collect();
+    Ok(Listed { admins, more })
+}
+
+/// The site's administrators asked of the host now: `entry site <code> login-admins` on the owner
+/// card, the line both sides share ([`aib_cloud::entryline::line`]).
+async fn admins_now(st: &AppState, host_id: &str, code: &str) -> Result<Listed, &'static str> {
+    let site = aib_cloud::entryline::Code8::new(code).ok_or("site_op_bad_target")?;
+    let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+    web::ask_entry_waiting(st, host_id.to_owned(), site, ask)
+        .await
+        .and_then(admins_of)
 }
 
 /// The site's domain and whether it runs, from the owner card's own `sites` list (afb95 C3:
@@ -524,25 +553,17 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
 }
 
-/// `site_login_admins {host_id, site_code}` ⇒ `{admins, last}`.
+/// `site_login_admins {host_id, site_code}` ⇒ `{admins, last, more}`.
 pub async fn admins(st: AppState, body: Value) -> Response {
     let Ok(req) = serde_json::from_value::<SiteRaw>(body) else {
         return web::refuse("ez2_body");
     };
-    let Some(line) = admins_line(&req.site_code) else {
-        return web::refuse("site_op_bad_target");
-    };
-    let lines = match web::ask_gate_waiting(&st, req.host_id.clone(), line).await {
+    let list = match admins_now(&st, &req.host_id, &req.site_code).await {
         Ok(l) => l,
         Err(why) => return web::refuse(said(why)),
     };
-    let Some(list) = admins_of(&lines) else {
-        return web::refuse("site_op_unreadable");
-    };
-    let last = Recent::load(&crate::registry::data_of(&st))
-        .last(&req.host_id, &req.site_code)
-        .filter(|l| list.iter().any(|a| &a.login == l));
-    Json(json!({"admins": list, "last": last})).into_response()
+    let last = Recent::load(&crate::registry::data_of(&st)).last(&req.host_id, &req.site_code);
+    Json(list.answer(last)).into_response()
 }
 
 /// `site_login_recent {host_id, site_code}` ⇒ `{rows}`, newest first.
@@ -584,16 +605,8 @@ pub async fn open(st: AppState, body: Value, by: String) -> Response {
         Ok(d) => d,
         Err(why) => return web::refuse(said(why)),
     };
-    let Some(line) = admins_line(&req.site_code) else {
-        return web::refuse("site_op_bad_target");
-    };
-    let name = match web::ask_gate_waiting(&st, req.host_id.clone(), line).await {
-        Ok(l) => admins_of(&l).ok_or("site_op_unreadable").and_then(|a| {
-            a.into_iter()
-                .find(|a| a.login == req.login)
-                .map(|a| a.name)
-                .ok_or("not_admin")
-        }),
+    let name = match admins_now(&st, &req.host_id, &req.site_code).await {
+        Ok(l) => l.name_of(&req.login),
         Err(why) => Err(why),
     };
     let name = match name {
@@ -637,6 +650,31 @@ pub async fn open(st: AppState, body: Value, by: String) -> Response {
     web::asked(&a, msg)
 }
 
+/// Why the second send takes no token.
+#[derive(Debug, PartialEq)]
+enum NotTaken {
+    /// the ticket is not answered yet: nothing taken
+    Pending,
+    /// nothing kept for this site and login: the link was given already
+    Given,
+}
+
+/// The token for this site and login, taken out unless the ticket is still `pending`.
+fn take_unless_pending(
+    pending: bool,
+    host_id: &str,
+    code: &str,
+    login: &str,
+    now: u64,
+) -> Result<Kept, NotTaken> {
+    // a ticket not answered yet is sent again later: the token stays (afb95 REVIEW L1)
+    if pending {
+        return Err(NotTaken::Pending);
+    }
+    // a second send of the same ticket finds nothing: the link is given once (afb95 C1)
+    take(host_id, code, login, now).ok_or(NotTaken::Given)
+}
+
 /// The owner has not answered `ticket` yet.
 fn pending(ticket: &str, by: &str) -> bool {
     matches!(
@@ -647,13 +685,16 @@ fn pending(ticket: &str, by: &str) -> bool {
 
 /// The second send: the token leaves the store here whatever happens next (afb95 C4, C6).
 async fn finish(st: &AppState, req: &OpenRaw, ticket: &str, by: &str, now: u64) -> Response {
-    // a ticket not answered yet is sent again later: the token stays (afb95 REVIEW L1)
-    if pending(ticket, by) {
-        return crate::repos::not_approved();
-    }
-    // a second send of the same ticket finds nothing: the link is given once (afb95 C1)
-    let Some(k) = take(&req.host_id, &req.site_code, &req.login, now) else {
-        return web::refuse("login_given");
+    let k = match take_unless_pending(
+        pending(ticket, by),
+        &req.host_id,
+        &req.site_code,
+        &req.login,
+        now,
+    ) {
+        Ok(k) => k,
+        Err(NotTaken::Pending) => return crate::repos::not_approved(),
+        Err(NotTaken::Given) => return web::refuse("login_given"),
     };
     let a = ask_of(&req.host_id, &k, by);
     let Some(der) = crate::owner_ok::approved_signed_for(ticket, &a) else {
@@ -663,10 +704,7 @@ async fn finish(st: &AppState, req: &OpenRaw, ticket: &str, by: &str, now: u64) 
     if !crate::owner_ok::verify(payload(&k.plan).as_bytes(), &der) {
         return web::refuse("site_op_bad_signature");
     }
-    let line = format!(
-        "site-apply {}",
-        crate::site_op_sign::apply_body(&k.plan.plan_id, &der)
-    );
+    let line = apply_line(&k.plan.plan_id, &der);
     let started = match web::ask_gate_waiting(st, req.host_id.clone(), line).await {
         Ok(l) => web::operation_of(&l),
         Err(why) => {
@@ -703,7 +741,7 @@ fn wait_done(
     op: &str,
     first: String,
 ) -> Result<(), &'static str> {
-    let line = format!("site-op-status {op}");
+    let line = status_line(op);
     let t = crate::timers::SITE_LOGIN_STEP.begin(None);
     let mut state = first;
     loop {
@@ -1023,41 +1061,167 @@ mod tests {
         );
     }
 
+    /// 5b560 12-12: the two halves of one click, joined. Each line here is made by the code the card
+    /// runs and is the host's `login-asks.txt` (which the host's own tests read); each answer is the
+    /// host's file, through the same cleaning, and is enough for the next step.
     #[test]
-    fn administrators_are_read_strictly_and_their_names_cleaned() {
-        let l = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
-        // "Andy" and "管理員" in base64url
-        let got = admins_of(&l(&["admin admin QW5keQ", "admin a.b@x.co 566h55CG5ZOh"])).unwrap();
-        assert_eq!(got[0].name, "Andy");
-        assert_eq!(got[1].login, "a.b@x.co");
-        assert_eq!(got[1].name, "管理員");
-        let bads: [&[&str]; 5] = [
-            &["admin admin"],
-            &["admin a b c"],
-            &["user admin QW5keQ"],
-            &["admin admin QW5keQ", "admin admin QW5keQ"],
-            &["admin a;b QW5keQ"],
-        ];
-        for bad in bads {
-            assert!(
-                admins_of(&l(bad)).is_none(),
-                "reason: login_field_shape {bad:?}"
-            );
+    fn one_click_is_said_and_heard_as_the_host_says_and_hears_it() {
+        macro_rules! host {
+            ($f:literal) => {
+                include_str!(concat!("../../aib-cloud-host/fixtures/site-ops/", $f))
+                    .replace("\r\n", "\n")
+            };
         }
-        // the gate's lines as aibd keeps them: A-Z and `@` on these two only, an admin row wide
-        let long = "QW5keQ".repeat(30);
-        let kept = crate::ez2_host::clean(
-            format!("admin Mary@x.co {long}\nlogin Mary@x.co\ndomain A@b.co\n").as_bytes(),
+        let heard = |t: &str| crate::ez2_host::clean(t.as_bytes());
+        let (code, login) = ("abcd2345", "Ops.Admin@shop-1");
+        let asks = host!("login-asks.txt");
+        let asks: Vec<&str> = asks.lines().collect();
+        // 1. the site's domain
+        let sites = crate::ez2_host::command("sites", None);
+        assert_eq!(sites.as_deref(), Some(asks[0]), "reason: joined_sites");
+        let rows = crate::ez2_host::sites_of(&heard(&host!("sites-owner.txt")));
+        let domain = domain_of(&rows, code).expect("reason: joined_domain");
+        // 2. the administrators
+        let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+        let site = aib_cloud::entryline::Code8::new(code).unwrap();
+        let line = aib_cloud::entryline::line(&site, &ask);
+        assert_eq!(line.as_deref(), Some(asks[1]), "reason: joined_admins_line");
+        let text = host!("login-admins.txt");
+        let read = crate::site_card_read::read(&ask, text.as_bytes(), Some(0));
+        let list = read.and_then(admins_of).expect("reason: joined_admins");
+        assert!(
+            list.admins.iter().any(|a| a.login == login),
+            "reason: joined_admins"
+        );
+        // 3. the plan, and the bytes the owner signs
+        let line = plan_line(code, &"A".repeat(TOKEN_LEN), login);
+        assert_eq!(line.as_deref(), Some(asks[2]), "reason: joined_plan_line");
+        let plan = parse_answer(&heard(&host!("plan-login-link.txt")));
+        let plan = plan.expect("reason: joined_plan");
+        assert_eq!(
+            (plan.target.as_str(), &plan.domain, plan.login.as_str()),
+            (code, &domain, login),
+            "reason: joined_plan"
         );
         assert_eq!(
-            kept[0],
-            format!("admin Mary@x.co {long}"),
-            "reason: login_field_shape"
+            payload(&plan),
+            host!("payload-login-link.txt"),
+            "reason: joined_payload"
         );
-        assert_eq!(kept[1], "login Mary@x.co", "reason: login_field_shape");
-        assert_eq!(kept[2], "domain b.co");
-        let many: Vec<String> = (0..=ADMINS_MAX).map(|i| format!("admin u{i} QQ")).collect();
-        assert!(admins_of(&many).is_none());
+        // 4. the proof
+        assert_eq!(
+            apply_line(&plan.plan_id, &[1, 2, 3]),
+            asks[3],
+            "reason: joined_apply_line"
+        );
+        // 5. the operation asked about until it succeeded
+        let ended = heard(&host!("status-login-link-succeeded.txt"));
+        let (op, state) = web::operation_of(&ended).expect("reason: joined_status");
+        assert_eq!(state, "succeeded", "reason: joined_status");
+        assert_eq!(status_line(&op), asks[4], "reason: joined_status_line");
+        assert_eq!(asks.len(), 5, "reason: joined_lines");
+    }
+
+    #[test]
+    fn administrators_are_read_strictly_and_their_names_cleaned() {
+        use aib_cloud::entryline::EntryAsk;
+        let read = |out: &str, rc| {
+            crate::site_card_read::read(&EntryAsk::LoginAdmins, out.as_bytes(), Some(rc))
+        };
+        // the host's own answer (aib-cloud-host loginlink writes this file's bytes)
+        let text = include_str!("../../aib-cloud-host/fixtures/site-ops/login-admins.txt");
+        let got = read(text, 0).and_then(admins_of);
+        let row = |login: &str, name: &str| Admin {
+            login: login.into(),
+            name: name.into(),
+        };
+        assert_eq!(
+            got,
+            Ok(Listed {
+                admins: vec![row("ops", "Ops Person"), row("Ops.Admin@shop-1", "管理員")],
+                more: false
+            }),
+            "reason: login_admins_fixture"
+        );
+        let hidden = read("admins ok count=1 cut=yes\nlogin ops a\u{202e}b\n", 0);
+        let name = admins_of(hidden.unwrap()).unwrap().admins[0].name.clone();
+        assert!(!name.contains('\u{202e}'), "reason: login_name_hidden");
+        assert_eq!(
+            read("unavailable\n", 3).and_then(admins_of),
+            Err("site_unavailable"),
+            "reason: login_admins_unavailable"
+        );
+        assert_eq!(
+            read("gate_refused\n", 2),
+            Err("ez2_refused"),
+            "reason: login_old_host_word"
+        );
+        for (bad, rc) in [
+            (text, 3),
+            ("admins ok count=1 cut=no\n", 0),
+            ("admins ok count=1 cut=no\nlogin ops\n", 0),
+            ("admins ok count=1 cut=no\nadmin ops Ops\n", 0),
+            ("admins ok count=1 cut=no\nlogin a;b Ops\n", 0),
+            ("admins ok count=1 cut=no\nlogin ops Ops", 0),
+            ("admins ok count=1 cut=no\nlogin ops A\nlogin b B\n", 0),
+            ("admins ok count=2 cut=no\nlogin ops A\nlogin ops B\n", 0),
+            ("admins ok count=1 cut=maybe\nlogin ops A\n", 0),
+            ("unavailable\n", 0),
+        ] {
+            assert!(
+                read(bad, rc).is_err(),
+                "reason: login_field_shape {rc} {bad:?}"
+            );
+        }
+        let many = |n: usize| {
+            let rows: String = (0..n).map(|i| format!("login u{i} n\n")).collect();
+            format!("admins ok count={n} cut=yes\n{rows}")
+        };
+        assert!(read(&many(50), 0).is_ok(), "reason: login_fifty");
+        assert!(read(&many(51), 0).is_err(), "reason: login_fifty_one");
+        // the gate's lines as aibd keeps them: A-Z and `@` on a login plan's login only
+        let kept = crate::ez2_host::clean(b"login Mary@x.co\ndomain A@b.co\n");
+        assert_eq!(kept[0], "login Mary@x.co", "reason: login_field_shape");
+        assert_eq!(kept[1], "domain b.co");
+    }
+
+    /// aeb5c 12-12 L2: the host lists fifty and says there are more; that word reaches the page,
+    /// and a login it did not list is not called "no administrator".
+    #[test]
+    fn a_list_that_was_cut_says_so_and_calls_nobody_no_administrator() {
+        let listed = |cut: &str| {
+            let out = format!("admins ok count=1 cut={cut}\nlogin ops Ops\n");
+            let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+            crate::site_card_read::read(&ask, out.as_bytes(), Some(0))
+                .and_then(admins_of)
+                .expect("reason: login_more_read")
+        };
+        let last = |l: &str| Some(l.to_owned());
+        let ops = json!([{"login": "ops", "name": "Ops"}]);
+        assert_eq!(
+            listed("yes").answer(last("zoe")),
+            json!({"admins": ops, "last": null, "more": true}),
+            "reason: login_more_not_said"
+        );
+        assert_eq!(
+            listed("no").answer(last("ops")),
+            json!({"admins": ops, "last": "ops", "more": false}),
+            "reason: login_more_not_said"
+        );
+        for cut in ["yes", "no"] {
+            let name = listed(cut).name_of("ops");
+            assert_eq!(name.as_deref(), Ok("Ops"), "reason: login_listed_name");
+        }
+        assert_eq!(
+            listed("yes").name_of("zoe"),
+            Err("not_listed"),
+            "reason: login_cut_not_admin"
+        );
+        assert_eq!(
+            listed("no").name_of("zoe"),
+            Err("not_admin"),
+            "reason: login_whole_not_listed"
+        );
     }
 
     #[test]
@@ -1112,6 +1276,28 @@ mod tests {
         assert!(take("z_t1", "abcd2345", "two1", 150).is_none());
     }
 
+    /// afb95 REVIEW L1: a ticket not answered yet leaves the token where it is; once answered
+    /// the token is taken, and only once.
+    #[test]
+    fn a_pending_ticket_leaves_the_token_kept() {
+        // the store is one for the whole process: the test beside this one drops what ends by 200
+        keep(kept_one("wait1", 1000), 100);
+        assert_eq!(
+            take_unless_pending(true, "z_t1", "abcd2345", "wait1", 150).err(),
+            Some(NotTaken::Pending),
+            "reason: login_token_dropped_pending"
+        );
+        assert!(
+            take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150).is_ok(),
+            "reason: login_token_dropped_pending"
+        );
+        assert_eq!(
+            take_unless_pending(false, "z_t1", "abcd2345", "wait1", 150).err(),
+            Some(NotTaken::Given),
+            "reason: login_cached"
+        );
+    }
+
     /// the ticket is bound to the plan (its id: every byte, afb95 §3), the site and the login
     #[test]
     fn the_ticket_is_bound_to_the_plan_the_site_and_the_login() {
@@ -1145,7 +1331,7 @@ mod tests {
         let fin = &fin[..fin.find("\n}\n").unwrap()];
         let at = |w: &str| fin.find(w).unwrap_or(usize::MAX);
         assert!(
-            at("approved_signed_for(") < at("\"site-apply {}\""),
+            at("approved_signed_for(") < at("apply_line("),
             "reason: login_plan_without_ticket"
         );
         assert!(
@@ -1154,13 +1340,18 @@ mod tests {
         );
         // afb95 C4: the token leaves the store before the ticket is looked at
         assert!(
-            at("take(") < at("approved_signed_for("),
+            at("take_unless_pending(") < at("approved_signed_for("),
             "reason: login_token_kept"
         );
-        // afb95 REVIEW L1: a ticket not answered yet leaves the token where it is
+        // afb95 REVIEW L1: the ticket's own state is what is handed in, as it is
+        let flat: String = fin.split_whitespace().collect();
         assert!(
-            at("if pending(ticket, by) {") < at("take("),
-            "reason: login_token_dropped_pending"
+            flat.contains("take_unless_pending(pending(ticket,by),&req.host_id,"),
+            "reason: login_pending_not_handed_in"
+        );
+        assert!(
+            flat.contains("Err(NotTaken::Pending)=>returncrate::repos::not_approved(),"),
+            "reason: login_pending_wrong_answer"
         );
         // afb95 C3: the plan is this site's, its domain the card's own, this login and token
         let op = &code[code.find("pub async fn open(").unwrap()..];

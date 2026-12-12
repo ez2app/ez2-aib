@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix
 # Every line goes to the segments, what the seat says is kept as events too, a picture is left out (5b560 12-10; 001c4 12-11 no cap).
 # Run from the repo root: bash crates/aibd/knives/knives-output-cap.sh
 set -eu

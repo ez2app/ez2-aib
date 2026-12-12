@@ -3,8 +3,8 @@
 # Custom screen, the page half (user.css only; the archive / route / web_source knives are aibd's):
 # CS1 the built-in page has a one-click way back, CS2 the built-in page never loads the user's style,
 # CSF1 a style with @import or @font-face is not used, CSF4 the look-only tab writes nothing,
-# CSP1-CSP17 the pairing screen, the public variables, escaped at-rules, the act gate and the look-only
-# tab's one-time code (taken out of the address, the copied pairing dropped, the opener cut), and a style read whole and only in UTF-8. All turn
+# CSP1-CSP19 the pairing screen, the public variables, escaped at-rules, the act gate and the look-only
+# tab's one-time code (taken out of the address, the copied pairing dropped, the opener cut), a style read whole and only in UTF-8, and the versions table kept off the .r pill. All turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -26,7 +26,7 @@ k apps/web/dist/usercss.js "  if (!U.cred()) { U.state = 'unpaired'; return; }" 
 k apps/web/dist/ws.css "  --left-w:.92fr; --font:15px; --radius:10px;" "  --font:15px; --radius:10px;"
 # CSP3 an escaped at-rule slips past the check (red on font_or_import_loaded)
 k apps/web/dist/usercss.js "    if (/@[\w-]*\\\\/.test(s)) return 'escaped_at_rule';" ""
-# CSP4 a write goes to an AIB without the act (red on branch_only_act_not_gated)
+# CSP4 a write goes to an AIB without the act (red on cs_ungated_write; before aibd had web_* it was branch_only_act_not_gated)
 k apps/web/dist/ws.js "    if (!csCan(type)) return;" ""
 # CSP5 the look-only tab keeps the pairing copied from the tab that opened it (red on preview_keeps_main_credential)
 k apps/web/dist/usercss.js "    if (m || t0.indexOf('aibpv_') !== 0) { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 */ } }" ""
@@ -54,3 +54,7 @@ k apps/web/dist/usercss.js "    if (/[\u0000\u001b]/.test(s)) return 'not_utf8';
 k apps/web/dist/usercss.js "    if (/@charset/i.test(s) && !(cs && /^utf-8\$/i.test(cs[1]))) return 'not_utf8';" ""
 # CSP17 a style not in UTF-8 is told as an @import (red on cs_not_utf8_words)
 k apps/web/dist/ws.js "    if (CSU.state === 'refused' && CSU.why === 'not_utf8') out.push(" "    if (false) out.push("
+# CSP18 the versions table's right column takes the site-wide .r pill (afb95 68fd N1; red on cs_ver_col_pill)
+k apps/web/dist/ws.js '<td class="csr">${isCur' '<td class="r">${isCur'
+# CSP19 the right column's own rule goes back to .r (red on cs_ver_col_pill)
+k apps/web/dist/ws.css '.cstab .csr{text-align:right}' '.cstab .r{text-align:right}'

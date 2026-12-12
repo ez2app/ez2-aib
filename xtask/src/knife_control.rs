@@ -17,15 +17,17 @@
 //!   `--named TEST`: `test TEST ... ok` is there for each TEST.
 //!
 //! The files are changed once, every command runs, then they are put back and read back. What was
-//! changed is noted first ([`Journal`]): a run that was killed is put back by the next one.
+//! changed is noted first ([`Journal`]): a run that was killed is put back by the next one. Asked to
+//! stop ([`aib_knife::stop`]), it ends the command's whole tree, puts the files back and says no
+//! verdict (afb95, 18992 12-12).
 //!
 //! Exit: 0 every line GREEN; 1 one is RED; 2 no verdict (a bad call, a mark not there once, a
 //! command that did not start, was killed, ran out of time or could not run its tests here, a file
-//! not put back).
+//! not put back, asked to stop).
 
-use aib_knife::anchor::{apply, restored};
+use aib_knife::anchor::apply;
 use aib_knife::outcome::{not_run_in, Leftovers, Run};
-use aib_knife::runner::{resolve_safe_target, run_plain, work_root, Journal};
+use aib_knife::runner::{resolve_safe_target, run_plain, work_root, Journal, Noted};
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "aib-xtask knife-control --name NAME [--root DIR] [--timeout SECONDS] (--mark FILE TEXT)... | (--insert-before FILE LINE --text TEXT)... [--sum N] (--run PREFIX=N [--tail WORD])... | (--run PREFIX)... | (--named TEST)... -- COMMAND... [--then ... -- COMMAND...]...";
@@ -252,6 +254,14 @@ fn segment(r: Raw, sum: bool) -> Result<Segment, String> {
     Ok(Segment { want, cmd: r.cmd })
 }
 
+/// Asked to stop: an error, so no other command starts and no verdict is said.
+fn go_on() -> Result<(), String> {
+    if aib_knife::stop::asked() {
+        return Err("asked to stop".into());
+    }
+    Ok(())
+}
+
 /// A file to change: its path as given and resolved, its own bytes, the changed ones.
 struct Change {
     rel: String,
@@ -394,26 +404,6 @@ fn judge(c: &Call, runs: &[(i32, String)]) -> Said {
     said
 }
 
-/// Each file written back and read back; the note goes only when all are as they were.
-fn put_back(j: &Journal, files: &[Change]) -> Result<(), String> {
-    let mut bad = Vec::new();
-    for f in files {
-        let wrote = std::fs::write(&f.path, &f.orig);
-        let same = std::fs::read(&f.path).is_ok_and(|b| restored(&f.orig, &b));
-        if !same {
-            let why = wrote.err().map(|e| format!(" ({e})")).unwrap_or_default();
-            bad.push(format!("{}{why}", f.rel));
-        }
-    }
-    if !bad.is_empty() {
-        return Err(format!(
-            "not put back: {}; the note is kept, the next run tries again",
-            bad.join(", ")
-        ));
-    }
-    j.done()
-}
-
 /// The control itself. `before`: the lines about files an earlier run left changed.
 fn control(c: &Call, before: &mut Vec<String>) -> Result<Said, String> {
     let root = work_root(&c.root)?;
@@ -424,13 +414,17 @@ fn control(c: &Call, before: &mut Vec<String>) -> Result<Said, String> {
         ));
     }
     let files = changes(&root, &c.edits)?;
-    let noted: Vec<(&str, &[u8])> = files
+    let noted: Vec<Noted<'_>> = files
         .iter()
-        .map(|f| (f.rel.as_str(), f.orig.as_slice()))
+        .map(|f| Noted {
+            rel: &f.rel,
+            orig: &f.orig,
+            new: f.new.as_bytes(),
+        })
         .collect();
     j.note_all(&noted)?;
     let runs = change_and_run(c, &root, &files);
-    let back = put_back(&j, &files);
+    let back = j.put_back().map(drop);
     match (runs, back) {
         (Ok(runs), Ok(())) => Ok(judge(c, &runs)),
         (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),
@@ -446,10 +440,15 @@ fn change_and_run(
     for f in files {
         std::fs::write(&f.path, &f.new).map_err(|e| format!("{}: {e}", f.rel))?;
     }
-    c.segments
-        .iter()
-        .map(|s| finished(&s.cmd, c.timeout_s, run_plain(root, &s.cmd, c.timeout_s)))
-        .collect()
+    let mut runs = Vec::with_capacity(c.segments.len());
+    for s in &c.segments {
+        go_on()?;
+        let ran = run_plain(root, &s.cmd, c.timeout_s);
+        // before what it printed is read: a command ended half way says nothing of its tests
+        go_on()?;
+        runs.push(finished(&s.cmd, c.timeout_s, ran)?);
+    }
+    Ok(runs)
 }
 
 pub fn run(args: &[String]) -> u8 {
@@ -461,6 +460,11 @@ pub fn run(args: &[String]) -> u8 {
             return 2;
         }
     };
+    // Ctrl-C, a closed window, a plain kill: the files are put back first, then the exit is 2
+    if let Err(e) = aib_knife::stop::catch() {
+        eprintln!("knife-control: a stop could not be listened for: {e}");
+        return 2;
+    }
     let mut before = Vec::new();
     let said = control(&c, &mut before);
     for l in before {
@@ -714,9 +718,15 @@ mod tests {
         {
             let root = work_root(&t.0).unwrap();
             let (j, _) = Journal::open(&root).unwrap();
-            j.note_all(&[(A, A_TEXT.as_bytes()), (B, B_TEXT.as_bytes())])
-                .unwrap();
-            std::fs::write(t.0.join(A), "cut half way").unwrap();
+            let noted = |rel, orig: &'static str| Noted {
+                rel,
+                orig: orig.as_bytes(),
+                new: b"changed, all of it",
+            };
+            j.note_all(&[noted(A, A_TEXT), noted(B, B_TEXT)]).unwrap();
+            // one cut half way, one changed whole
+            std::fs::write(t.0.join(A), "changed,").unwrap();
+            std::fs::write(t.0.join(B), "changed, all of it").unwrap();
         }
         let c = t
             .call(&[
@@ -781,7 +791,7 @@ mod tests {
         let swap = shell("echo 'test m::a ... ok'; rm src/a.rs; mkdir src/a.rs");
         let e = t.run(&[&mark(), &w(&["--run", "test m::=1", "--"]), &swap]);
         let e = e.unwrap_err();
-        assert!(e.contains("not put back: src/a.rs"), "{e}");
+        assert!(e.contains("in place: src/a.rs"), "{e}");
         assert!(t.note().exists(), "reason: note_dropped");
     }
 

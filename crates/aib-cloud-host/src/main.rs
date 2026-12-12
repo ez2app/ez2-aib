@@ -30,7 +30,10 @@
 //! aib-cloud-host card-call   (internal: root's look at one line of a host card, through sudo from the gate's account; two lines on standard input, no arguments)
 //! aib-cloud-host card-check --all   (whether every card the gate has bound would come in by root's own files; read-only)
 //! aib-cloud-host card-register --cert <file> --customer <c> --member <m> --owner <base64 point> --end <unix> [--computer c-…] [--apply]   (a host card, all five parts or none; without --apply only looked at; approved sheets only)
+//! aib-cloud-host card-register … --check [--expect-tenant <t>]   (read-only: `fact <name> <value>` lines for program, tenant, card, computers, cards, owners, binding, ca, stopped, then the PLAN line or the refusal; never with --apply)
+//! aib-cloud-host card-unregister --serial <16 hex> --expect-card-sha <64 hex> [--apply]   (a registered card's file, then its computer's, out again if still as registered; owners, binding and ca.pub kept; under the host lock)
 //! aib-cloud-host card-bind add|remove <serial> <key>   (internal: run by card-register as the gate's account)
+//! aib-cloud-host sudoers-show [--user <name>]   (what sudo reads for the gate's account: include, name, rule and nsswitch lines; read-only)
 //! aib-cloud-host site usage [--sample-seconds N] [--json]   (what each site really uses and what ARC advises; read-only)
 //! aib-cloud-host op status [<op id>] | op unfinished <target> | op recovered <op id> | op archive <op id> [--target <t>]   (journals and the host lock; recovered closes a checked operation; archive moves a finished journal aside, or a damaged one once the person names its target)
 //! aib-cloud-host op stop <op id> --plan | op stop <op id> --apply <plan.json>   (E11: a stuck operation's own processes, by pid and start time; --apply only from an approved sign sheet: SIGTERM, then SIGKILL, then `failed stopped_at_<step>`)
@@ -76,6 +79,11 @@ mod cards;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod cardwrite;
+// card-register --check and card-unregister: what a card sheet did in bash (12-12)
+#[cfg(unix)]
+mod cardregcheck;
+#[cfg(unix)]
+mod cardunregister;
 #[cfg(unix)]
 mod cfdns;
 #[cfg(unix)]
@@ -123,6 +131,8 @@ mod rostercmd;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod signedplan;
+#[cfg(unix)]
+mod siteinfocmd;
 // its first users, the key and the login, come next
 #[cfg(unix)]
 #[allow(dead_code)]
@@ -222,6 +232,11 @@ mod sshpeople;
 mod sshpeoplelog;
 #[cfg(unix)]
 mod sshpeopleread;
+#[cfg(unix)]
+mod sudoersshow;
+// the host program swapped in by the new build itself, for a thin swap sheet (12-12 丙)
+#[cfg(unix)]
+mod hostswap;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;
