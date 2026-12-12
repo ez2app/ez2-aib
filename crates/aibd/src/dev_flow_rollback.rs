@@ -2409,8 +2409,11 @@ mod tests {
         );
         let hash = "let hash = [\"hash-object\", \"-w\", \"--no-filters\", \"--stdin\"];";
         assert!(code.contains(hash), "reason: git_reads_the_folder");
-        let ff = "        \"--ff-only\",\n        r,\n";
+        // fast-forward only, and nothing ignored in the folder is written over
+        let ff = "        \"--ff-only\",\n";
         assert!(code.contains(ff), "reason: not_a_fast_forward");
+        let kept = "        \"--no-overwrite-ignore\",\n        r,\n";
+        assert!(code.contains(kept), "reason: an_ignored_file_written_over");
         let other = [
             "\"reset\"",
             "\"clean\"",

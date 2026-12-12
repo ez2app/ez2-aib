@@ -638,6 +638,11 @@ impl Walk {
             })
             .flat_map(&under)
             .collect();
+        // called to a review meanwhile: that is said, and what its claim waits for (found above)
+        // once it has none; that the review is there to give is `check`'s
+        if now["do"] == DO_REVIEW {
+            return Ok(());
+        }
         match now["waits"].as_str() {
             Some("needs") => {
                 // one under it not walked yet, and somebody writes it
