@@ -44,12 +44,12 @@ kc '        let looked = last.to_cell == LOOKBACK && task_done(db, &task)?;' \
    '        let looked = last.to_cell != LOOKBACK && task_done(db, &task)?;' \
    look_back_is_passed_when_it_was_done
 # CLK8 a review that was not its turn is passed
-kc '            } else if was_in(&c.key) || !at_its_turn(&c.kind) {' \
-   '            } else if was_in(&c.key) || !at_its_turn(&c.kind) || c.kind == "review_plan" {' \
+kc '            } else if !nothing && (was_in(&c.key) || !at_its_turn(&c.kind)) {' \
+   '            } else if !nothing && (was_in(&c.key) || !at_its_turn(&c.kind) || c.kind == "review_plan") {' \
    a_review_that_was_not_its_turn_is_skipped
 # CLK9 寫做法, done in the claim, is said to be skipped
-kc '            } else if was_in(&c.key) || !at_its_turn(&c.kind) {' \
-   '            } else if was_in(&c.key) || !(at_its_turn(&c.kind) || c.kind == "plan") {' \
+kc '            } else if !nothing && (was_in(&c.key) || !at_its_turn(&c.kind)) {' \
+   '            } else if !nothing && (was_in(&c.key) || !(at_its_turn(&c.kind) || c.kind == "plan")) {' \
    a_review_that_was_not_its_turn_is_skipped
 # CLK10 what was walked of a cell taken out of the rulebook is dropped
 kc '        if !gone.is_empty() {' \

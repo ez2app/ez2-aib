@@ -513,8 +513,8 @@ tn '            Some(Testing::Failed) => return Ok(Ask::Back(DO_DONE)),' \
    a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
 # DFK4 (afb95 on r11 L5) the one that reviews it is told what the tester said: two guards, both off
 # (the second alone is DFK18's)
-td $'    if role == Reads::Writer {\n        // 2.4.6 做法 r11 §6: another seat\'s words, to the one that writes the task now only (a\n        // writer before may still be named, afb95 on 5b0e160f4 L2)\n        let writer = db.writer(&item.id).map_err(read_failed)?;\n        let failed = if writer.as_deref() == Some(seat) {' \
-   $'    if role == Reads::Writer || !seat.is_empty() {\n        // 2.4.6 做法 r11 §6: another seat\'s words, to the one that writes the task now only (a\n        // writer before may still be named, afb95 on 5b0e160f4 L2)\n        let writer = db.writer(&item.id).map_err(read_failed)?;\n        let failed = if writer.is_some() {' \
+td $'    if role == Reads::Writer {\n        // 2.4.6 做法 r11 §6: another seat\'s words, to the one that writes the task now only\n        let failed = if writes {' \
+   $'    if role == Reads::Writer || !seat.is_empty() {\n        // 2.4.6 做法 r11 §6: another seat\'s words, to the one that writes the task now only\n        let failed = if writer.is_some() {' \
    a_done_said_not_ok_goes_back_to_its_writer_and_waits_again
 # DFK5 a done to be tested again is reviewed meanwhile
 ts '    if db.tester_wait(item)?.is_some_and(|w| w.why == WAIT_AGAIN) {' \

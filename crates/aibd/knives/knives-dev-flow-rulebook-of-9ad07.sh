@@ -257,8 +257,8 @@ kd '            ruleset_version: rules.version,' \
    '            ruleset_version: rules.version.min(1),' \
    a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen
 # DRO55 (afb95 N2, r3 §2 rule 2) the next cell is looked for in the cells the task moved under
-kd '        let mut ahead = w.cells.iter().enumerate().skip(after);' \
-   '        let mut ahead = w.old.iter().enumerate().skip(after);' \
+kd '        let ahead = || w.cells.iter().enumerate().skip(after);' \
+   '        let ahead = || w.old.iter().enumerate().skip(after);' \
    strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases
 
 # DRO56 (18992 2.2 r1 M1) a 補審 of cells the rulebook in force has not stays pending
