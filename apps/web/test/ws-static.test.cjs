@@ -9970,6 +9970,7 @@ const shortcutChecks = (async () => {
     c.say = null; c.fire('dfw:did'); await c.run(); ok(c.head('seats').querySelector('.dffs').textContent === '', 'reason: seats_title_says_zero');
     // 讀的時候換了專案:晚回來的不畫
     c.say = { at: 'dev', working: 0, waiting: [], n: {}, total: 0 }; rows = [{ seat: 's_late', roles: ['write'] }]; c.fire('dfw:did'); await c.run();
+    rows = [{ seat: 's_work', roles: ['write'] }]; // 認得的名字:不會再停在讀名字那裡
     let free; const late = new Promise((res) => { free = () => res({ seats: rows }); }), never = new Promise(() => {}), was = c.on;
     c.on = (u) => (u === U ? late : u.endsWith('/dfp_9/seats') ? never : was(u));
     c.$('dfStations').childNodes[4].childNodes[0].click(); await tick(); c.fire('dfw:open', { id: 'dfp_9' }); await tick();

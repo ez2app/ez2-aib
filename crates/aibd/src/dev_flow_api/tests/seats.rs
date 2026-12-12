@@ -50,6 +50,14 @@ fn runs(h: &Here, id: &str, item: &str, seat: &str, kind: &str) {
     h.db.open_span(span).expect("span");
 }
 
+/// Another project, worked by the same short rulebook as the first: what is claimed in it is in
+/// 寫程式 (001c4 on 86d02199a: with the default one it is in 審做法 and takes no done).
+fn quick_project(h: &Here) -> String {
+    let p = second_project(h);
+    h.quiet_book(&p, aib_store::flow::RULEBOOK_FAST);
+    p
+}
+
 /// None of `keys` is in `v`.
 fn without(v: &Value, keys: &[&str]) {
     for k in keys {
@@ -142,7 +150,7 @@ fn another_projects_work_is_never_named() {
 #[test]
 fn a_seat_at_work_here_is_here_whatever_is_next() {
     let h = here();
-    let other = second_project(&h);
+    let other = quick_project(&h);
     let plum = id_of(h.page(&add(&other, "Plum", "i2")));
     ok(h.page(&assign(&plum, "write", A, "w2")));
     ok(h.seat(A, &file(&plum, "claim", "mine", "c2")));
@@ -290,7 +298,7 @@ fn a_seat_that_only_waits_elsewhere_is_called_here() {
 #[test]
 fn a_claim_held_by_another_projects_review_is_elsewhere() {
     let h = here();
-    let other = second_project(&h);
+    let other = quick_project(&h);
     let plum = id_of(h.page(&add(&other, "Secret plum", "i2")));
     for (s, role, k) in [(A, "write", "w"), (B, "review", "r"), (C, "review", "q")] {
         ok(h.page(&assign(&plum, role, s, k)));
@@ -366,5 +374,10 @@ fn the_seats_of_200_tasks_are_timed() {
         "seats of 200 tasks: {ms} ms, {} rows",
         v["seats"].as_array().map_or(0, Vec::len)
     );
+    let begun = std::time::Instant::now();
+    ok(waiting_answer(true, Ok(h.db.clone()), &h.store, "dfp_1"));
+    let waits = begun.elapsed().as_millis();
+    println!("waiting of 200 tasks: {waits} ms");
     assert!(ms < 50, "reason: slow {ms} ms");
+    assert!(waits < 50, "reason: waiting_slow {waits} ms");
 }
