@@ -86,14 +86,14 @@ k apps/web/dist/ws.js "const id = S.mode, se = lastSession(id);" "const id = (pr
 k apps/web/dist/ws.js " RL.again = setTimeout(railLoad, 60000);" ""
 # RL37 Enter that only picks a word in the input method sends (red on rail_ask_ime_sends)
 k apps/web/dist/rail.js "if (e.key !== 'Enter' || e.keyCode === 229 || e.shiftKey" "if (e.key !== 'Enter' || e.shiftKey"
-# RL38 a second Enter while it is sending sends it twice (red on rail_ask_twice)
+# RL38 a second Enter while it is sending sends it twice (red on rail_ask_key_not_passed: the second one goes out without its key)
 k apps/web/dist/rail.js "if (!v || A.busy) return;" "if (!v) return;"
 # RL39 a line that was not sent is thrown away (red on rail_ask_fail_silent)
 k apps/web/dist/rail.js "if (!A.err) ta.value = '';" "ta.value = '';"
 # RL40 the box does not say who gets it (red on rail_ask_no_name)
 k apps/web/dist/rail.js "put(\$('.askto'), to);" "put(\$('.askto'), '');"
 # RL41 attachments or a reply left on the hidden page go along unseen (red on rail_ask_sends_unseen)
-k apps/web/dist/ws.js "const a = railAsk(); if (a.no) return { ok: false, key: a.no };" "const a = { no: '' };"
+k apps/web/dist/ws.js "if (CT.att.length || CT.txt.length || (CT.fil || []).length || (S.cinbAns && S.cinbAns.seat === id)) return { to: '', no: 'askMore', key };" ""
 # RL42 the sidebar shrinks over a half-typed line (red on rail_ask_shrinks_while_typing)
 k apps/web/dist/rail.js "if (\$('.askbox textarea').value.trim()) { seenAt = Date.now(); return arm(); }" ""
 # RL43 a tool this machine does not have is drawn (red on rail_tool_dead_button)

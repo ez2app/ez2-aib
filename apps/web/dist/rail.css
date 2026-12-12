@@ -146,7 +146,7 @@ button.orb:focus-visible{outline:none;border-radius:50%}
 .ask.draft .askic .dr{display:block}
 .rail.open .askic,.rail:not(.open) .askslot{display:none}
 .askto{font-size:11.5px;color:var(--ink2);padding:0 4px 4px 12px;line-height:1.4;max-height:4.2em;overflow:hidden auto;scrollbar-width:thin;overflow-wrap:anywhere}
-.askto:empty,.askmsg:empty{display:none}
+.askto:empty,.askmsg:empty{display:none}.rail.open .askto{padding-top:7px}.askfly .askto{color:var(--ink)}.askfly .askbox textarea::placeholder{color:var(--ink2)}
 .askmsg{font-size:11.5px;line-height:1.4;color:var(--ink2);padding:5px 4px 0 12px;overflow-wrap:anywhere}
 .askmsg.bad{color:#ff9f43}:host([data-theme="light"]) .askmsg.bad{color:#9a4b00}
 .askbox{position:relative;display:flex;align-items:flex-end;gap:6px;padding:5px 5px 5px 12px;border-radius:17px;background:linear-gradient(180deg,rgba(var(--gl),.10),rgba(var(--gl),.035));box-shadow:inset 0 0 0 1px var(--tileb),inset 0 1px 0 rgba(var(--gl),.22),0 4px 10px rgba(0,0,0,.18);transition:box-shadow .25s var(--ease)}
@@ -157,8 +157,9 @@ button.orb:focus-visible{outline:none;border-radius:50%}
 .askbox .send svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .askbox.ready .send{color:var(--selink);background:linear-gradient(180deg,var(--sel1),var(--sel2));box-shadow:0 0 0 1px rgba(var(--acc-rgb),.55),0 4px 12px rgba(var(--acc-rgb),.30)}
 .askbox .send:disabled,.askbox textarea:disabled{cursor:default}
-.askfly{position:fixed;z-index:42;width:min(340px,calc(100vw - 16px));padding:9px;border-radius:20px;background:linear-gradient(180deg,rgba(var(--gl),.19),rgba(var(--gl),.07));backdrop-filter:blur(18px) brightness(1.1);-webkit-backdrop-filter:blur(18px) brightness(1.1);box-shadow:0 14px 34px rgba(0,0,0,.4),inset 0 0 0 1px rgba(var(--gl),.26)}
+.askfly{position:fixed;z-index:42;width:min(340px,calc(100vw - 16px));padding:9px;border-radius:20px;background:linear-gradient(180deg,rgba(var(--gl),.10),rgba(var(--gl),.03)),var(--note-bg);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 34px rgba(0,0,0,.4),inset 0 0 0 1px rgba(var(--gl),.26)}
 :host([data-theme="light"]) .askfly{background:linear-gradient(180deg,rgba(255,255,255,.88),rgba(255,255,255,.70))}:host([data-theme="light"]) .askbox{background:rgba(255,255,255,.55)}
 /* 停繪:ws.js 的 html.calm(閒 60 秒 / 失焦 / 分頁藏起)由 rail.js 帶到 :host */
 :host(.calm) *{animation-play-state:paused!important}
 @media (forced-colors:active){.rail .glass,.orb .ball{background:Canvas;border:1px solid CanvasText}.it,.kid{color:CanvasText}}
+@media (max-height:820px){.rail.open .sec{margin:3px 2px 4px}}
