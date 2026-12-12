@@ -2095,6 +2095,58 @@ impl Steps {
         self.written(after, true);
     }
 
+    /// 合回 of `item` was pressed and its writer's work is in the folder it merges into (merged
+    /// now, or there already): the `merged` mark of `item` and of every other task of that
+    /// writer whose latest done passed (合回 lit) and whose head that folder holds, each once a
+    /// done (aeb5c B r5 M2 a; 18992: one not reviewed gets none, the mark starts its cleanup).
+    /// Whether `item` has its mark.
+    pub fn record_merged(&self, item: &str) -> aib_store::Result<bool> {
+        let writer_at = |id: &str| -> aib_store::Result<Option<(String, String)>> {
+            let Some(d) = self.db.latest_done(id)? else {
+                return Ok(None);
+            };
+            let checks = self.db.check(&d.id)?.map(|c| c.checks);
+            Ok(Some((writer_of_done(&d, checks.as_deref()), d.at)))
+        };
+        let Some((writer, _)) = writer_at(item)? else {
+            return Ok(false);
+        };
+        let mut tasks = self.db.items_of_seat(&writer, Role::Write)?;
+        if !tasks.iter().any(|t| t == item) {
+            tasks.push(item.to_owned());
+        }
+        let marks = self.db.after_marks()?;
+        let mut kept = false;
+        let mut new = false;
+        for t in &tasks {
+            let Some((_, at)) = writer_at(t)?.filter(|(w, _)| *w == writer) else {
+                continue;
+            };
+            let merged = aib_store::flow::MARK_MERGED;
+            let mut there = marks
+                .iter()
+                .any(|m| m.item == *t && m.kind == merged && m.at >= at);
+            let state = merge_state(&self.db, t, None)?;
+            if let (false, true, Some(head)) = (there, state.lit, &state.head) {
+                match self.inspect.base_holds(&writer, head) {
+                    Ok(Some(now)) => {
+                        there = crate::dev_flow_afterclean::keep_merged(&self.db, t, &now);
+                        new |= there;
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        tracing::warn!(why = ?e, item = %t, "dev-flow: whether a task is merged not read");
+                    }
+                }
+            }
+            kept |= there && t == item;
+        }
+        if new {
+            crate::dev_flow_afterclean::kick();
+        }
+        Ok(kept)
+    }
+
     /// The ticket is written: its step's event, its spans' marks, then the calls its move makes.
     pub fn filed(&self, after: After) {
         self.written(after, true);
@@ -2858,6 +2910,8 @@ pub(crate) struct Spot {
     pub moved: usize,
     pub back: bool,
     pub handed: bool,
+    /// The rulebook it follows now has a 審成果.
+    pub reviewed: bool,
 }
 
 /// [`Spot`] of `item`.
@@ -2869,6 +2923,7 @@ pub(crate) fn spot_of(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Re
         back: mine.last().is_some_and(|m| m.back),
         handed: rb::handed(&mine),
         moved: moved.map_or(0, |i| i + 1),
+        reviewed: w.cells.iter().any(|c| c.kind == REVIEW),
         key: w.key,
         kind: w.kind,
         step: w.last,

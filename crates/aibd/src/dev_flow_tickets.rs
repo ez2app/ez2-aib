@@ -696,6 +696,11 @@ pub trait Inspect: Send + Sync {
     fn lines_between(&self, _seat: &str, _from: &str, _to: &str) -> Result<u64, CannotCheck> {
         Err(CannotCheck::NoBase)
     }
+    /// 2.4.5 B: the head of the folder the seat's work is merged into, when it holds `head`
+    /// already; none: it does not.
+    fn base_holds(&self, _seat: &str, _head: &str) -> Result<Option<String>, CannotCheck> {
+        Err(CannotCheck::NoBase)
+    }
 }
 
 /// aibd's [`Inspect`]: a seat's copy is its folder in the main database; git through
@@ -750,6 +755,11 @@ impl Inspect for AibdInspect {
         let tree = self.tree_of(seat)?;
         // 7.1.2 6.3 (18992 N3): plain files only, no link followed, bounded
         crate::seat_worktree::head_now(&tree).ok_or(CannotCheck::HeadUnreadable)
+    }
+
+    fn base_holds(&self, seat: &str, head: &str) -> Result<Option<String>, CannotCheck> {
+        let base = self.base_of(seat)?;
+        crate::seat_worktree::base_holds(&base, &self.hooks, head)
     }
 
     fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck> {

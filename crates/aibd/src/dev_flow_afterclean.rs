@@ -2478,9 +2478,17 @@ pub fn merged(item: &str, head: &str) {
     let Ok(db) = gate(plugin_on(), opened()) else {
         return;
     };
+    if keep_merged(&db, item, head) {
+        kick();
+    }
+}
+
+/// The `merged` mark of `item`, 合回 having left the author's branch at `head`; whether it is
+/// kept.
+pub(crate) fn keep_merged(db: &FlowDb, item: &str, head: &str) -> bool {
     let at_ms = crate::dev_flow_resource::wall_now();
     let Ok(id) = crate::sessions::new_id(MARK_PREFIX) else {
-        return;
+        return false;
     };
     let m = AfterMarkRow {
         id,
@@ -2492,8 +2500,9 @@ pub fn merged(item: &str, head: &str) {
     };
     if let Err(e) = db.add_after_mark(m) {
         tracing::warn!(error = %e, "dev-flow: a 合回 not kept for the after-merge cleanup");
+        return false;
     }
-    kick();
+    true
 }
 
 // ---- the timer: dev_flow.clean_due (R2, R13) ----

@@ -2115,27 +2115,48 @@ async fn merge_act(st: AppState, body: Value) -> Response {
 }
 
 /// FLOW 乙段 6.3 (做法 r2 §2, aeb5c N1): a 合回 that merged keeps the head it left the author's
-/// branch at as the item's `merged` mark (the 主線 its branches are held to); the answer goes
-/// back as it came.
+/// branch at as the item's `merged` mark (the 主線 its branches are held to), and the mark of the
+/// writer's other passed tasks it brought ([`Steps::record_merged`]); the answer goes back as it
+/// came with `recorded`: whether the item's mark is kept (2.4.5 B, 18992 r4b L2: not kept, the
+/// page says so and 合回 pressed again only keeps it). Nothing to merge and the work there
+/// already: the mark is kept and the answer is 200, `merged` 0.
 async fn merged_mark(item: Option<String>, r: Response) -> Response {
-    let Some(item) = item.filter(|_| r.status() == StatusCode::OK) else {
+    let had = r.status() == StatusCode::CONFLICT;
+    let Some(item) = item.filter(|_| had || r.status() == StatusCode::OK) else {
         return r;
     };
     let (parts, body) = r.into_parts();
     let Ok(bytes) = axum::body::to_bytes(body, 256 * 1024).await else {
         return not_finished().into_response();
     };
-    let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    if let Some(head) = v["head"].as_str().map(str::to_owned) {
-        let kept = tokio::task::spawn_blocking(move || {
-            crate::dev_flow_afterclean::merged(&item, &head);
-        })
-        .await;
-        if kept.is_err() {
-            tracing::warn!("dev-flow: a 合回 not kept for the after-merge cleanup");
-        }
+    let mut v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    if had && v["code"] != "nothing_to_merge" {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
     }
-    Response::from_parts(parts, axum::body::Body::from(bytes))
+    let head = v["head"].as_str().filter(|_| !had).map(str::to_owned);
+    let kept = tokio::task::spawn_blocking(move || {
+        if let Some(head) = &head {
+            crate::dev_flow_afterclean::merged(&item, head);
+        }
+        match crate::dev_flow_steps::steps() {
+            Some(s) => s.record_merged(&item).unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "dev-flow: whether a 合回 is kept not read");
+                false
+            }),
+            None => false,
+        }
+    })
+    .await
+    .unwrap_or(false);
+    if had {
+        if !kept {
+            return Response::from_parts(parts, axum::body::Body::from(bytes));
+        }
+        let v = json!({ "merged": 0, "recorded": true });
+        return said(Ok(with_request_id(StatusCode::OK, v)));
+    }
+    v["recorded"] = json!(kept);
+    (StatusCode::OK, axum::Json(v)).into_response()
 }
 
 /// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not

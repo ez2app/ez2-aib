@@ -1269,6 +1269,28 @@ pub fn file_has(
     Ok(text.contains(needle))
 }
 
+/// 2.4.5 B (18992 r4b): the author's HEAD at `base_dir` when it holds `head` already; none: it
+/// does not. Read in the author's repository (after [`repo_safe`]); `head` a full head.
+pub fn base_holds(
+    base_dir: &Path,
+    hooks: &Path,
+    head: &str,
+) -> Result<Option<String>, CannotCheck> {
+    if !full_sha(head) {
+        return Err(CannotCheck::BadName);
+    }
+    repo_safe(base_dir).map_err(CannotCheck::RepoUnsafe)?;
+    let now = git(base_dir, hooks, &["rev-parse", "--verify", "HEAD^{commit}"])
+        .map_err(CannotCheck::Git)?;
+    let now = now.trim().to_owned();
+    let args = ["merge-base", "--is-ancestor", head, now.as_str()];
+    match git_code(base_dir, hooks, &args).map_err(CannotCheck::Git)? {
+        (0, _) => Ok(Some(now)),
+        (1, _) => Ok(None),
+        (c, _) => Err(CannotCheck::Git(format!("merge-base said {c}"))),
+    }
+}
+
 /// FLOW 6.2.1 (做法 r2 §1 變大就停): the lines added and taken away between two full heads, read
 /// in the author's repository at `base_dir` (after [`repo_safe`]; `diff --numstat` with no
 /// external diff and no textconv); a binary file counts 0.

@@ -17,7 +17,8 @@
 //! - What can be handed in is what [`crate::dev_flow_steps`] takes: the same cells, the same
 //!   上一個走完 rule. Letters not closed and the writer's repository are not read here.
 //! - 「要先有 X」 (18992): every task under X not put aside stands in 回頭看 now; X has a task to
-//!   do; what another seat wrote is merged since it was handed in last. A task not called because
+//!   do; what another seat wrote passed its review (a rulebook with 審成果) and is merged since
+//!   it was handed in last. A task not called because
 //!   of it can still be claimed: the claim is not held to it. A task alone in 回頭看 before its
 //!   small item is all handed in counts: the same seat goes on with its own work unreviewed.
 
@@ -515,14 +516,8 @@ impl<'a> Project<'a> {
             let writer = self.db.writer(t)?;
             let w = if s.kind.as_deref() != Some(LOOKBACK) {
                 Some(writer.map_or(Waits::Person(Why::Writer), |_| Waits::Needs))
-            } else if self.there_for(seat, t)? {
-                None
             } else {
-                let need = crate::dev_flow_steps::REVIEWS_NEEDED;
-                Some(match self.review_waits(t, need)? {
-                    Waits::Person(_) => Waits::Person(Why::MergeReviewers),
-                    _ => Waits::Person(Why::Merge),
-                })
+                self.there_for(seat, t, &s)?
             };
             worst = worst.max(w);
         }
@@ -533,21 +528,31 @@ impl<'a> Project<'a> {
         })
     }
 
-    /// The work of the task `id`, handed in, is there for `seat`: its own, or merged after its
-    /// latest done by the seat that wrote it.
-    fn there_for(&self, seat: &str, id: &str) -> aib_store::Result<bool> {
+    /// What keeps the work of the task `id`, in 回頭看, from `seat`; none: it is there. Its own
+    /// is; another's once its latest done passed (a rulebook with no 審成果 asks for none) and
+    /// that seat's work was merged after it (18992: a merge of another task brings what nobody
+    /// reviewed too).
+    fn there_for(&self, seat: &str, id: &str, s: &Spot) -> aib_store::Result<Option<Waits>> {
         let Some((by, at)) = self.done_by(id)? else {
-            return Ok(false);
+            return Ok(Some(Waits::Needs));
         };
         if by == seat {
-            return Ok(true);
+            return Ok(None);
+        }
+        let reviewers = self.review_waits(id, crate::dev_flow_steps::REVIEWS_NEEDED)?;
+        let lit = merge_state(self.db, id, None)?.lit;
+        if s.reviewed && !lit {
+            return Ok(Some(reviewers));
         }
         for m in self.merged.iter().filter(|m| m.at >= at) {
             if self.done_by(&m.item)?.is_some_and(|(w, _)| w == by) {
-                return Ok(true);
+                return Ok(None);
             }
         }
-        Ok(false)
+        // 合回 itself is lit by enough reviews, whatever the rulebook
+        let few = matches!(reviewers, Waits::Person(_)) && !lit;
+        let why = if few { Why::MergeReviewers } else { Why::Merge };
+        Ok(Some(Waits::Person(why)))
     }
 
     /// Who wrote the latest done of `id`, and when it was filed.
