@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AM1-AM14, AM0 (12-14): a seat of agy can be opened with one of the models agy itself lists, with their numbers. The list is asked off the
+# AM1-AM15, AM0 (12-14): a seat of agy can be opened with one of the models agy itself lists, with their numbers. The list is asked off the
 # request, one at a time and not at every look; a failure keeps the one there was; the page hears when it changed.
 # Each, broken, turns the test it names red on its own reason.
 set -eu
@@ -39,6 +39,8 @@ k apps/web/dist/ws.js "S.version = v; if (S.add) render(); else renderSoft(); }"
 k apps/web/dist/ws.js "p.msrc === 'agy_cli' ?" "p.msrc === 'agy_clix' ?"
 # AM14 a time that cannot be read is shown as it is (red on agy_models_source_words)
 k apps/web/dist/ws.js "(p.mat && !isNaN(new Date(p.mat)) ? '(' + new Date(p.mat).toTimeString()" "(p.mat ? '(' + new Date(p.mat).toTimeString()"
+# AM15 the list floats and the row cuts it off: two models can be seen (red on agy_models_list_cut_off)
+k apps/web/dist/ws.css ".adlg.ap .dd .ddm{position:static;" ".adlg.ap .dd .ddm{"
 # AM0 the control: two comments changed, nothing may turn red
 cargo run -q --locked -p aib-xtask -- knife-control --name AM0 \
   --mark apps/web/dist/ws.js "// 清單是 aibd 在背景問的:換了才來一個事件,這裡只重讀一次,不輪詢" \
