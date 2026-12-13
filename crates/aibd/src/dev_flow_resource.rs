@@ -45,7 +45,7 @@ use crate::timers::{Op, DEV_FLOW_RESOURCE_WAIT};
 use crate::workspace::Disk;
 use aib_core::flowrec::event::ASK;
 use aib_core::flowrec::{utc_ms, SpanKind};
-use aib_store::flow::{FlowDb, ResourceMark, MARK_ASKED, MARK_RESUMED, MARK_WAITING};
+use aib_store::flow::{FlowDb, ResourceMark, SpanRow, MARK_ASKED, MARK_RESUMED, MARK_WAITING};
 use aib_store::{NewEvent, Store};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -365,6 +365,22 @@ pub fn view_of(db: &FlowDb, item: &str) -> aib_store::Result<Option<Value>> {
         "free_gb": room.free.map(gb_down),
         "short_gb": room.short().map(|s| gb_of_tenths(short_tenths(s))),
     })))
+}
+
+/// Whether the wait of `m` is still its task's: the task stands in the cell the mark was made in,
+/// or has made no step. Sent back by the person meanwhile it left that cell, its mark as it was
+/// (18992 on b3f151afa6 L1; the seats are called by the same rule, `dev_flow_now::held_in`).
+fn stands(db: &FlowDb, m: &ResourceMark) -> aib_store::Result<bool> {
+    let step = db.last_step(&m.item)?;
+    Ok(step.is_none_or(|s| s.to_cell == m.from_cell))
+}
+
+/// Whether `item` is held for room on the disk where it stands now.
+pub(crate) fn held_here(db: &FlowDb, item: &str) -> aib_store::Result<bool> {
+    match db.last_mark(item)? {
+        Some(m) if m.state == MARK_WAITING || m.state == MARK_ASKED => stands(db, &m),
+        _ => Ok(false),
+    }
 }
 
 /// `progress` with the wait for space: `resource` (null when not held), and the state
@@ -722,12 +738,26 @@ impl Resource {
         self.reopen_spans();
     }
 
+    /// The marks of the tasks that wait for space where they stand, none put aside, and the spans
+    /// that run.
+    fn waits_here(&self) -> aib_store::Result<(Vec<ResourceMark>, Vec<SpanRow>)> {
+        let mut waits = Vec::new();
+        let aside = self.db.aside_now()?;
+        for m in self.db.waiting_marks()? {
+            if !aside.contains(&m.item) && stands(&self.db, &m)? {
+                waits.push(m);
+            }
+        }
+        Ok((waits, self.db.open_spans()?))
+    }
+
     /// Each waiting task whose `who` runs no wait for space on it (an interruption the plugin's
-    /// switch or a start left) gets one again; a `who` at work elsewhere is left as it is.
+    /// switch or a start left) gets one again; a `who` at work elsewhere is left as it is. One put
+    /// aside, or gone from the cell it was held in, waits for no space ([`stands`]).
     fn reopen_spans(&self) {
-        let (waits, open) = match (self.db.waiting_marks(), self.db.open_spans()) {
-            (Ok(w), Ok(o)) => (w, o),
-            (Err(e), _) | (_, Err(e)) => {
+        let (waits, open) = match self.waits_here() {
+            Ok(read) => read,
+            Err(e) => {
                 tracing::warn!(error = %e, "dev-flow: the tasks waiting for space not read");
                 return;
             }
@@ -1223,6 +1253,28 @@ mod tests {
         let looked = r.recheck("dfi_a").expect("look");
         assert!(matches!(looked, Looked::Resumed), "reason: left_waiting");
         assert_eq!(h.moves.n.load(Ordering::SeqCst), 1);
+    }
+
+    /// (18992 on b3f151afa6 L2) two tasks of one seat held for space: its time is the last one's,
+    /// and however often the steps of others move the spans, no new one is written.
+    #[test]
+    fn one_seat_held_twice_waits_for_one_of_them() {
+        let h = here();
+        let r = h.resource(false);
+        h.held(&r, "dfi_a");
+        let second = Step {
+            item: "dfi_b".to_owned(),
+            ..h.step("dfi_a")
+        };
+        let held = r.check_before_step(&second, true, None).expect("check");
+        assert!(matches!(held, Before::Held(_)), "precondition");
+        let spans = || [h.kinds("dfi_a"), h.kinds("dfi_b")];
+        let stood = spans();
+        assert_eq!(stood[1], ["wait_resource"], "precondition");
+        for _ in 0..3 {
+            r.spans_moved();
+        }
+        assert_eq!(spans(), stood, "reason: back_and_forth");
     }
 
     /// End the thread: the plugin off for it, a kick, joined.

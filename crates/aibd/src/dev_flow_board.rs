@@ -112,9 +112,10 @@ pub(crate) fn ai_json(store: &Store, seat: &str) -> Value {
 
 /// The dot of a task from its progress: waiting of any kind is gold, a span at work or a step
 /// taken is blue, nothing yet is hollow. Held for room on the disk is waiting whoever's span runs
-/// (afb95 on fe76c4627 L1).
-fn task_dot(db: &FlowDb, item: &str, begun: bool) -> aib_store::Result<Dot> {
-    if crate::dev_flow_resource::view_of(db, item)?.is_some() {
+/// (afb95 on fe76c4627 L1), where it still stands there and is `going`, not put aside (18992 on
+/// b3f151afa6 L1).
+fn task_dot(db: &FlowDb, item: &str, begun: bool, going: bool) -> aib_store::Result<Dot> {
+    if going && crate::dev_flow_resource::held_here(db, item)? {
         return Ok(Dot::Waiting);
     }
     let p = progress_of(db, item, marks())?;
@@ -172,7 +173,7 @@ pub(crate) fn rows_of<'a>(
         let dot = if state == STATE_DONE {
             Dot::Done
         } else if task || at.is_some() {
-            task_dot(db, &item.id, at.is_some())?
+            task_dot(db, &item.id, at.is_some(), state == STATE_RUNNING)?
         } else {
             Dot::Idle
         };

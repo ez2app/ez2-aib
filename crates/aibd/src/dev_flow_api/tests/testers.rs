@@ -195,6 +195,57 @@ fn a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free() {
     assert_eq!(on(C), [run(item)], "reason: wait_not_begun");
 }
 
+// DFT64 (18992 on b3f151afa6 L1) held for room as its review passed, then sent back by the person:
+// it is written again, and neither its dot nor its writer's time says it waits for room
+#[test]
+fn what_left_the_cell_it_was_held_in_waits_for_no_room() {
+    use crate::dev_flow_resource::GB;
+    let (h, free, _resource) = here_spaced();
+    let item = h.item(&[A], &[B, D]);
+    let mut claim = file(&item, "claim", "mine", "c1");
+    claim["need_gb"] = json!(10.0);
+    ok(h.seat(A, &claim));
+    h.hand_in(A, &item, "d1");
+    ok(h.seat(B, &file(&item, "review", "fine", "v1")));
+    free.store(5 * GB, Ordering::SeqCst);
+    ok(h.seat(D, &file(&item, "review", "fine", "v2")));
+    assert_eq!(h.at(&item), REVIEW, "precondition: held");
+    let dot = || row(&tree_of(&h, &h.project()), &item)["dot"].clone();
+    assert_eq!(dot(), "waiting", "precondition");
+    ok(h.page(&accept(&item, VERDICT_NOT_OK, "n1")));
+    assert_eq!(h.at(&item), CODE, "precondition: sent back");
+    let open = h.db.open_spans().expect("open");
+    let waits = open.iter().any(|s| s.kind == "wait_resource");
+    assert!(!waits, "reason: timed_as_waiting");
+    assert_eq!(dot(), "working", "reason: said_waiting");
+}
+
+// DFT65 (18992 on b3f151afa6 L1) held for room, then put aside: the tester, free again, waits for
+// nothing of it, and its dot does not say it waits
+#[test]
+fn what_is_put_aside_while_held_is_waited_for_by_nobody() {
+    use crate::dev_flow_resource::GB;
+    let (h, free, _resource) = here_spaced();
+    let msgs = crate::messages::scratch_db();
+    let t = tested_tasks(&h, &[A, C], &[]);
+    h.tester(&t[0], C);
+    h.tester(&t[1], D);
+    plan_passed_needing(&h, &t[0]);
+    h.plan_passed(C, &t[1], "2");
+    free.store(5 * GB, Ordering::SeqCst);
+    h.hand_in(A, &t[0], "d1");
+    assert_eq!(h.at(&t[0]), CODE, "precondition: held");
+    put(&h, &msgs, ITEM_DEFER, &t[0], "x1");
+    h.hand_in(C, &t[1], "d2");
+    let run = format!("{RUN_PREFIX}{}", t[0]);
+    assert!(
+        h.running(C).iter().all(|s| s.0 != run),
+        "reason: waits_for_what_is_aside"
+    );
+    let tree = tree_of(&h, &h.project());
+    assert_ne!(row(&tree, &t[0])["dot"], "waiting", "reason: said_waiting");
+}
+
 // DFT63 (afb95 on fe76c4627 N1) the other way round: a seat's own done held for room takes it from
 // the task it works on, as the done does with room
 #[test]

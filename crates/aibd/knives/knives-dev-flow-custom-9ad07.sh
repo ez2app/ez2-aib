@@ -440,13 +440,27 @@ kt '                r.spans_moved();' '                let _ = r;' \
    a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free
 # TSW12 (afb95 on fe76c4627 L1) the board says a task held for room is at work
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
-   '    if crate::dev_flow_resource::view_of(db, item)?.is_some() {' \
-   '    if crate::dev_flow_resource::view_of(db, item)?.is_some_and(|v| v.is_null()) {' \
+   '    if going && crate::dev_flow_resource::held_here(db, item)? {' \
+   '    if !going && crate::dev_flow_resource::held_here(db, item)? {' \
    --expect-fail a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::
 # TSW13 (afb95 on fe76c4627 N1) the seat's own step does not take it off the other task
 kt '        let own = m.steals();' '        let own = false;' \
    a_seats_own_held_done_is_what_it_waits_for
+km() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aibd --locked --lib dev_flow_; }
+# TSW14 (18992 on b3f151afa6 L1) a mark of a cell the task left still says it waits
+km crates/aibd/src/dev_flow_resource.rs '    Ok(step.is_none_or(|s| s.to_cell == m.from_cell))' \
+   '    Ok(step.is_none_or(|s| s.to_cell == m.from_cell || !m.from_cell.is_empty()))' \
+   what_left_the_cell_it_was_held_in_waits_for_no_room
+# TSW15 (the same) the tester waits for room for a task put aside
+km crates/aibd/src/dev_flow_resource.rs '            if !aside.contains(&m.item) && stands(&self.db, &m)? {' \
+   '            if (!aside.contains(&m.item) || !m.item.is_empty()) && stands(&self.db, &m)? {' \
+   what_is_put_aside_while_held_is_waited_for_by_nobody
+# TSW16 (18992 on b3f151afa6 L2) a seat that waits goes to the other task it is held for
+km crates/aibd/src/dev_flow_resource.rs '                Some(r) if r.run != run => false,' \
+   '                Some(r) if r.run != run => kind_of(&r.kind) == SpanKind::WaitResource,' \
+   one_seat_held_twice_waits_for_one_of_them
 
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \
