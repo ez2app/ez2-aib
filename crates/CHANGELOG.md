@@ -5,6 +5,8 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- Page: on a computer that cannot push a branch from the page yet (Windows), 「推上去」 says so in the reader's language and
+  the button goes away, instead of showing aibd's English line.
 - Page: when a customer's own Ez2 host key cannot be opened, or the card ran out or was removed, the password-free sign-in
   card says so (the host card's words) instead of "try again later".
 - aibd: shortcuts are kept in `<data>/hotkeys.json` (acts `hotkeys_get`, `hotkeys_set`, the built-in page
