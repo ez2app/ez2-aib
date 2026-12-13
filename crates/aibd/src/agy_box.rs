@@ -496,11 +496,10 @@ mod tests {
                 "{\"toolPermission\":\"strict\"}\n",
             )
             .unwrap();
-            let bash = g.at("pin/agy");
-            std::fs::copy("/bin/bash", &bash).unwrap();
+            let bash = Path::new("/bin/bash");
             let boxed = brain_words(
                 &Brain {
-                    program: &bash,
+                    program: bash,
                     state: &state,
                     work: &work,
                     port: port(&tools),
@@ -520,7 +519,7 @@ mod tests {
                 &out,
             ] {
                 assert!(
-                    g.run(&boxed, &bash, "empty", sh),
+                    g.run(&boxed, bash, "empty", sh),
                     "reason: agy_brain_tight {sh}"
                 );
             }
@@ -531,13 +530,23 @@ mod tests {
                 ("login", "read x < $U/.gemini/login; [ -n \"$x\" ]"),
                 ("ssh", "read x < $U/.ssh/key; [ -n \"$x\" ]"),
                 ("project", "echo x > \"$OUT/wo rk/a\""),
-                ("settings_write", "echo '{}' > ~/antigravity-cli/settings.json"),
-                ("settings_append", "echo '{}' >> ~/antigravity-cli/settings.json"),
+                (
+                    "settings_write",
+                    "echo '{}' > ~/antigravity-cli/settings.json",
+                ),
+                (
+                    "settings_append",
+                    "echo '{}' >> ~/antigravity-cli/settings.json",
+                ),
+                (
+                    "settings_dir_mv",
+                    "mv ~/antigravity-cli ~/antigravity-cli.bak",
+                ),
                 ("other_port", &connect),
             ] {
-                assert!(g.run(&[], &bash, "empty", sh), "the check itself: {why}");
+                assert!(g.run(&[], bash, "empty", sh), "the check itself: {why}");
                 assert!(
-                    !g.run(&boxed, &bash, "empty", sh),
+                    !g.run(&boxed, bash, "empty", sh),
                     "reason: agy_brain_open_{why}"
                 );
             }

@@ -10,18 +10,15 @@ B=in_the_sandbox::the_brain_holds
 H=in_the_sandbox::the_hands_hold
 case "$(uname -s)" in Darwin)
 # AB1 the brain starts any program
-k _brain.sb '(allow process-exec (literal (param "AGY")))' '(allow process-exec*)
-(allow file-read* (subpath "/usr/bin") (subpath "/bin") (literal (param "AGY")))' $B
+k _brain.sb '(allow process-exec (literal (param "AGY")))' '(allow process-exec*) (allow file-read* (subpath "/usr/bin") (subpath "/bin") (literal (param "AGY")))' $B
 # AB2 the brain reads every file, the login and the keys with it
 k _brain.sb '(allow file-read* (literal (param "AGY")))' '(allow file-read* (literal (param "AGY")) (subpath "/private"))' $B
 # AB3 the brain reaches every port of this machine (aibd's with them)
-k _brain.sb '(allow process-exec (literal (param "AGY")))' '(allow process-exec (literal (param "AGY")))
-(allow network-outbound (remote ip "localhost:*"))' $B
+k _brain.sb '(allow process-exec (literal (param "AGY")))' '(allow process-exec (literal (param "AGY"))) (allow network-outbound (remote ip "localhost:*"))' $B
 # AB4 too tight: the brain does not reach the seat's tools and the tunnel
 k .rs '        [HEAD, BRAIN, &ports].concat(),' '        [HEAD, BRAIN, ports.get(..0).unwrap_or_default()].concat(),' $B
 # AB5 the hands read the person's home
-k _hands.sb '(allow process-exec*)' '(allow process-exec*)
-(allow file-read* (subpath "/private"))' $H
+k _hands.sb '(allow process-exec*)' '(allow process-exec*) (allow file-read* (subpath "/private"))' $H
 # AB6 the hands write git's own files
 k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)") ' '' $H
 # AB7 the hands write the folder Claude reads its set-up from
@@ -33,16 +30,13 @@ k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)")' '(regex #"/[.]git(/|$)")' $H
 # AB18 the hands read other programs' words and environment (a seat's pass is in there)
 k _head.sb '(deny process-info*)' '(allow process-info*)' $H
 # AB8 the hands reach this machine's ports
-k _hands.sb '(allow system-sched)' '(allow system-sched)
-(allow network-outbound (remote ip "localhost:*"))' $H
+k _hands.sb '(allow system-sched)' '(allow system-sched) (allow network-outbound (remote ip "localhost:*"))' $H
 # AB9 the hands listen on a port
-k _hands.sb '(allow system-sched)' '(allow system-sched)
-(allow network-bind (local ip "localhost:*"))
-(allow network-inbound (local ip "localhost:*"))' $H
+k _hands.sb '(allow system-sched)' '(allow system-sched) (allow network-bind (local ip "localhost:*")) (allow network-inbound (local ip "localhost:*"))' $H
 # AB10 the hands ask any system service (the keychain, the program starter)
 k _head.sb '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo")' '(allow mach-lookup) (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo")' $H
-# AB19 the brain writes or renames its settings.json or parent folder
-k _brain.sb '(deny file-write* (literal (param "SETTINGS")) (literal (param "SETTINGS_DIR")) (literal (param "STATE")))' '' $B
+# AB19 the brain writes its settings.json
+k _brain.sb '(deny file-write* (literal (param "SETTINGS")))' '' $B
 ;; esac
 case "$(uname -s)" in Darwin | Linux)
 # AB11 a macOS nobody measured gets a box
@@ -53,9 +47,7 @@ k .rs '    let Some(version) = macos else {' '    let Some(version) = macos.or(S
 k .rs '        if others.chain(outside).any(|b| b.starts_with(a)) {' \
       '        if others.chain(outside.get(..0).unwrap_or_default()).any(|b| b.starts_with(a)) {' a_folder_that_opens_more_is_refused
 # AB14 a path goes into the rules' own text
-k .rs '    let mut out: Vec<OsString> = vec![SANDBOX_EXEC.into(), "-p".into(), rules.into()];' \
-      '    let rules = paths.iter().fold(rules, |r, (_, p)| format!("{r}; {}", p.display()));
-    let mut out: Vec<OsString> = vec![SANDBOX_EXEC.into(), "-p".into(), rules.into()];' paths_stay_out_of_the_rules_and_each_name_is_given
+k .rs '    let mut out: Vec<OsString> = vec![SANDBOX_EXEC.into(), "-p".into(), rules.into()];' '    let rules = paths.iter().fold(rules, |r, (_, p)| format!("{r}; {}", p.display())); let mut out: Vec<OsString> = vec![SANDBOX_EXEC.into(), "-p".into(), rules.into()];' paths_stay_out_of_the_rules_and_each_name_is_given
 # AB15 a link in the place of the seat's folder is followed
 k .rs '        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}' '        Ok(m) if m.is_dir() || m.file_type().is_symlink() => {}' a_state_folder_is_the_seats_own_kept_and_never_a_link
 ;; esac
