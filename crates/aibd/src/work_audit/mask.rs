@@ -505,7 +505,10 @@ mod tests {
                 "a https://bob:hunter2@x.y/?token=hunter2",
                 "a https://***@x.y/?token=***",
             ),
-            ("a '{\"password\":12345,\"b\":1}'", "a '{\"password\":***,\"b\":1}'"),
+            (
+                "a '{\"password\":12345,\"b\":1}'",
+                "a '{\"password\":***,\"b\":1}'",
+            ),
             (
                 "a '{\"password\":\"hun\\\"ter2\"}'",
                 "a '{\"password\":\"***\"}'",

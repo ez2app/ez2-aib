@@ -236,7 +236,11 @@ fn its_cells_are_walked_one_by_one_on_tests_aib_heard() {
             assert_eq!(try_it(&[(TEST, false)], "2"), "knives_not_heard");
         }
         let all = [(TEST, true), (TEST, false), (KNIVES, false)];
-        let runs = if part == "knives" { &all[..] } else { &all[..2] };
+        let runs = if part == "knives" {
+            &all[..]
+        } else {
+            &all[..2]
+        };
         assert_eq!(try_it(runs, "3"), "", "reason: green_not_taken {part}");
     }
     assert_eq!(h.at(&t[0]), REVIEW);

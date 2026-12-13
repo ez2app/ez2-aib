@@ -94,7 +94,12 @@ fn an_ok_is_taken_once_every_test_heard_is_green() {
     let quick = || green("cargo test -p basket count");
     let piped = "cargo test -p basket | tail -3";
     for (n, (runs, want, list, command)) in [
-        (vec![quick(), Ran::new(TEST, true)], "tests_red", "red", TEST),
+        (
+            vec![quick(), Ran::new(TEST, true)],
+            "tests_red",
+            "red",
+            TEST,
+        ),
         (vec![quick(), going], "tests_running", "running", TEST),
         (vec![quick(), lost], "tests_unheard", "too_long", TEST),
         (vec![green(piped)], "tests_not_heard", "unclear", piped),

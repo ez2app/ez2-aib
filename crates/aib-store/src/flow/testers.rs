@@ -547,8 +547,9 @@ pub(super) fn yes_is_to_in(
 
 /// How many dones of `item`, handed in by its writer now, `seat` said `not_ok` to (做法 r9 §4: a
 /// tester says it once a done, and another tester or another writer counts from the start).
+/// `tickets.who` is the seat's bare id ([`super::Filer::who`]), where a span's is `seat:<id>`.
 fn dones_failed_in(c: &Connection, item: &str, seat: &str) -> rusqlite::Result<i64> {
-    let writer = writer_in(c, item)?.map(|w| format!("seat:{w}"));
+    let writer = writer_in(c, item)?;
     c.query_row(
         "SELECT COUNT(DISTINCT d.done) FROM cell_reports r
          JOIN report_dones d ON d.report = r.id
@@ -1270,12 +1271,12 @@ mod tests {
             c
         }
 
-        /// The done `id` of `item`, by the seat that writes it.
+        /// The done `id` of `item`, by the seat that writes it, as [`super::super::Filer::who`] has it.
         fn done(&self, id: &str, item: &str) {
             self.raw()
                 .execute(
                     "INSERT INTO tickets (id, project, item, kind, who, body, at)
-                     SELECT ?1, 'p1', ?2, 'done', 'seat:' || seat, '{}', ?3
+                     SELECT ?1, 'p1', ?2, 'done', seat, '{}', ?3
                      FROM item_roles WHERE item = ?2 AND role = 'write'",
                     params![id, item, AT],
                 )

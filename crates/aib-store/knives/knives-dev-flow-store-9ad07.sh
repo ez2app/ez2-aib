@@ -118,6 +118,10 @@ ct '        if !left_out && failed_at_in(c, item, &key, Some(&cell), &done.id)? 
 ct '        if dones_failed_in(c, item, &seat)? >= TESTED_DONES_MAX {' \
    '        if dones_failed_in(c, item, &seat)? > TESTED_DONES_MAX {' \
    a_done_said_not_ok_is_never_said_ok
+# TSK17b (001c4 on 26759c2bf) the writer looked for as a span names it, so no done is ever counted
+ct '    let writer = writer_in(c, item)?;' \
+   '    let writer = writer_in(c, item)?.map(|w| format!("seat:{w}"));' \
+   a_done_said_not_ok_is_never_said_ok
 # TSK18 a file from before gets no tables
 cw '    if from < V_TESTERS {' '    if from < V_TESTERS && from == 0 {' \
    a_version_26_file_gets_the_testers_tables

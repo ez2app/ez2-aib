@@ -1203,10 +1203,7 @@ pub fn done_fields(
         .collect();
     // 7.1.2 6.2: each with green, red or 看不出紅綠 (still AI 說的, R24)
     let shown: Vec<Value> = runs.iter().map(TestRun::json).collect();
-    f.put(
-        "test_runs",
-        unread.unwrap_or_else(|| said(json!(shown))),
-    );
+    f.put("test_runs", unread.unwrap_or_else(|| said(json!(shown))));
     DoneSeen {
         fields: f,
         head: head.ok(),

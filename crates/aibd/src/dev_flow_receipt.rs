@@ -54,7 +54,9 @@ pub(crate) enum Wanted {
     Proof(Proof),
     /// No receipt: AIB is to hear its tests green, and a knife script too where `knives`
     /// (FLOW 2.1.5 §3, [`crate::dev_flow_steps`]).
-    Heard { knives: bool },
+    Heard {
+        knives: bool,
+    },
     /// Its words are of a later AIB, or do not read (R25): nobody is let past it.
     Unread,
 }
