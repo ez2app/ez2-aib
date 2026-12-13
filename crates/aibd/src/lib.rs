@@ -4,6 +4,7 @@
 //! every request; accept the startup token only as `Authorization: Bearer`;
 //! reject tokens in URLs; send no CORS headers; never log headers or queries.
 
+pub mod agy_box;
 pub mod agy_folder;
 pub mod agy_pin;
 pub mod agy_wire;

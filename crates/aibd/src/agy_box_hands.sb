@@ -1,0 +1,7 @@
+(allow process-exec*)
+(allow system-sched)
+(allow file-read* (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin") (subpath "/usr/libexec") (subpath "/Library/Developer/CommandLineTools") (subpath "/Library/Apple/usr") (subpath "/Applications/Xcode.app") (subpath "/private/var/db/xcode_select_link") (subpath "/private/var/select") (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/lib") (subpath "/opt/homebrew/share"))
+(allow file-read* (regex #"^/opt/homebrew/etc/openssl@[0-9.]+/openssl[.]cnf$"))
+(allow file-read* (subpath (param "RUSTUP")) (subpath (param "CARGO_REGISTRY")))
+(allow file-read* file-write* (subpath (param "TMP")) (subpath (param "WORK")))
+(deny file-write* (literal (param "TMP")) (literal (param "WORK")) (subpath (param "GIT")) (subpath (param "W_AGENTS")) (subpath (param "W_GEMINI")) (subpath (param "W_CLAUDE")) (subpath (param "W_CODEX")) (subpath (param "W_VSCODE")) (literal (param "W_MCP")))
