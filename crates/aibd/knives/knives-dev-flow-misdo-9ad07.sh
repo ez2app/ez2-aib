@@ -146,8 +146,8 @@ kt '        if !redirect {' \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD28 (6.2, 18992 N2: the last run of each command) one green anywhere lets the review pass: A
 # red on its last run with B green is taken
-kt '    if red.is_empty() && !green.is_empty() {' \
-   '    if !green.is_empty() {' \
+kt '    if red.is_empty() && running.is_empty() && !green.is_empty() {' \
+   '    if running.is_empty() && !green.is_empty() {' \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD29 (6.4 甲, the way not chosen) the note delivered turns the wait into work at once, before
 # the seat's first action

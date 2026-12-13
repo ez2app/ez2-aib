@@ -2,6 +2,7 @@
 //! of each of the person's own cells.
 
 use super::called::put;
+use super::testers::HEAD_3;
 use super::*;
 use crate::dev_flow_board::waiting_answer;
 use crate::dev_flow_cells::cells_answer;

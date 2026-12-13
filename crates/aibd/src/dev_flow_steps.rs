@@ -72,7 +72,7 @@ use crate::dev_flow_desk::Desk;
 use crate::dev_flow_folder::{first_claim, Not};
 use crate::dev_flow_four as four;
 use crate::dev_flow_lookback::Inbox;
-use crate::dev_flow_new_python::Refused;
+use crate::dev_flow_new_python::Refused as PythonFile;
 use crate::dev_flow_receipt::{self as receipt, Wanted};
 use crate::dev_flow_resource::{Before, Mover, Resource, Step};
 use crate::dev_flow_rulebook as rb;
@@ -1975,7 +1975,7 @@ impl Steps {
             return Ok(());
         }
         self.tell_not_taken(f, seen.head.as_deref(), BRINGS_PYTHON, found.len());
-        let one = |r: &Refused| json!({ "path": r.path, "why": r.why });
+        let one = |r: &PythonFile| json!({ "path": r.path, "why": r.why });
         let files: Vec<Value> = found.iter().take(REFUSED_NAMED).map(one).collect();
         Err(answer(
             StatusCode::CONFLICT,
@@ -4081,7 +4081,7 @@ pub(crate) mod stand {
         /// The author's folder and the hooks folder, where a test has real ones.
         pub(crate) folder: Mutex<Option<(PathBuf, PathBuf)>>,
         /// The files R1 refuses of what the copy brings; none: not read.
-        pub(crate) python: Mutex<Option<Vec<Refused>>>,
+        pub(crate) python: Mutex<Option<Vec<PythonFile>>>,
         /// Why a seat's copy is not of the project's folder (none here: it is).
         pub(crate) off: Mutex<Option<(String, Not)>>,
     }
@@ -4195,7 +4195,7 @@ pub(crate) mod stand {
             of.ok_or(CannotCheck::NoBase)
         }
 
-        fn new_python(&self, _: &str, done: &str) -> Result<Vec<Refused>, CannotCheck> {
+        fn new_python(&self, _: &str, done: &str) -> Result<Vec<PythonFile>, CannotCheck> {
             let mut asked = self.asked.lock().expect("asked");
             asked.push(("python", done.to_owned()));
             let python = self.python.lock().expect("python").clone();

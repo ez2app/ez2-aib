@@ -78,7 +78,7 @@ kt '    for k in ["files", "before_claim"] {' '    for k in ["files", "files"] {
 kt '!rule_ok(r.trim()) || both(r)) {' '!rule_ok(r.trim()) || (both(r) && false)) {' \
    a_plans_review_names_every_rule_of_the_claim
 # DCK19 what AIB checks is not told to the AI before
-kr '    list(&mut out, word(LABEL_CHECK, lang)?, &checks_of(cell, lang)?);' '    list(&mut out, word(LABEL_CHECK, lang)?, &checks_of(cell, lang)?.split_off(0)[..0]);' \
+kr '    list(&mut out, word(LABEL_CHECK, lang)?, &checks);' '    list(&mut out, word(LABEL_CHECK, lang)?, &checks[..0]);' \
    the_ai_reads_what_is_checked_before_it_files
 # DCK20 the template asks AIB to check nothing
 kp '            c.settings.push(((*key).to_owned(), Setting::Words(words)));' '            if key.is_empty() { c.settings.push(((*key).to_owned(), Setting::Words(words))); }' \
@@ -102,8 +102,8 @@ ku crates/aibd/src/dev_flow_steps.rs '        let cells = cells.filter(move |c| 
    '        let cells = cells.filter(move |c| here.is_none_or(|h| h.kind == c.kind)).take(1);' \
    the_cell_the_task_is_in_says_what_it_asks_for
 # DCK29 (afb95 L1) a claim that does not read back asks for nothing
-ku crates/aibd/src/dev_flow_tickets.rs '    serde_json::from_str::<ClaimForm>(body).ok().map(|f| f.rules)' \
-   '    Some(serde_json::from_str::<ClaimForm>(body).map_or_else(|_| Vec::new(), |f| f.rules))' \
+ku crates/aibd/src/dev_flow_tickets.rs '        .map(|f| f.rules)' \
+   '        .map_or_else(|| Some(Vec::new()), |f| Some(f.rules))' \
    a_record_that_does_not_read_back_is_not_read_as_empty
 # DCK30 a done's list that is not there is one with no page in it
 ku crates/aibd/src/dev_flow_tickets.rs '        for name in v[k]["value"].as_array()? {' \

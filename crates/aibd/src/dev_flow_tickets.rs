@@ -387,7 +387,9 @@ pub fn read_form(
 
 /// The rules the claim `body` names; none: it does not read back.
 pub fn rules_of_claim(body: &str) -> Option<Vec<String>> {
-    serde_json::from_str::<ClaimForm>(body).ok().map(|f| f.rules)
+    serde_json::from_str::<ClaimForm>(body)
+        .ok()
+        .map(|f| f.rules)
 }
 
 /// The rules of a page (2.1.5 §3): real web page and four languages, words, one entrance.

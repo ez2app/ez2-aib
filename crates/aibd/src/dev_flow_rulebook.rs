@@ -25,12 +25,12 @@
 //! The words of the built-in sentences are [`WORDS`] here, four languages each (R22), the same
 //! as `docs/i18n/GLOSSARY-aib2.json` has them (`tests::every_word_is_in_the_glossary_as_here`).
 
+use aib_core::graph::{words_of, ALL_OF_CLAIM, RULES_ALL, RULES_CHECKED, RULES_LEAST};
 use aib_store::flow::custom::{guarded_at, KIND_ASK, KIND_CUSTOM};
 use aib_store::flow::layers::Layers;
 use aib_store::flow::{
     BackfillRow, Cell, ItemRow, Line, Row8, Rule, RulebookRow, Scope, Snapshot, TicketRow,
 };
-use aib_core::graph::{words_of, ALL_OF_CLAIM, RULES_ALL, RULES_CHECKED, RULES_LEAST};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;

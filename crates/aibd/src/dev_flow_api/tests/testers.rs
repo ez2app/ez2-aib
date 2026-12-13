@@ -9,7 +9,7 @@ use crate::dev_flow_read::TASK_READ;
 use crate::dev_flow_split::{ITEM_DEFER, ITEM_UNDEFER};
 use aib_store::flow::testers::{WAIT_AGAIN, WAIT_NEXT};
 
-const HEAD_3: &str = "3333333333333333333333333333333333333333";
+pub(super) const HEAD_3: &str = "3333333333333333333333333333333333333333";
 
 /// A cell of the writer's own, before the tester's or after it.
 const NOTE: &str = "note";

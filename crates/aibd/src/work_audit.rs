@@ -477,8 +477,9 @@ mod tests {
     }
 
     const RUNNING: &str = "Command running in background with ID: b1. Output is written to: x";
-    const MOVED: &str = "running 9 tests\nCommand did not complete within its 120s timeout and was \
-                         moved to the background (ID: b1). Output is being written to: x";
+    const MOVED: &str =
+        "running 9 tests\nCommand did not complete within its 120s timeout and was \
+         moved to the background (ID: b1). Output is being written to: x";
 
     /// afb95 r2 M1: a background command's result comes when it starts, `is_error` false: no
     /// word on red or green then, and its end says it. One in the foreground is as before.
