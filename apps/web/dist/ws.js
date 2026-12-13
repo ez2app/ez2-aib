@@ -4716,6 +4716,7 @@
     S.mswap = { seat: id, card: card || '', at, v, sel: !v ? '' : L.some((m) => m.id === v) ? v : '*', busy: false, msg: '' };
   }
   const mswFocus = () => { const q = (x) => document.querySelector(x), i = (S.card && q('dialog [data-mswin]')) || q('[data-mswin]') || q('[data-ddk="msw"]'); if (i) i.focus(); };
+  const mswType = (v) => { S.mswap.v = v; S.mswap.sel = '*'; }; // 打到一半清單才讀到:輸入框和字都留著
   function mswBack() {
     const b = document.querySelector('[data-mswtop]');
     if (b) b.focus();
@@ -4732,7 +4733,9 @@
   // seat_not_found / seat_archived 也是:aibd 寫模型之前和寫好之後重開那一步都可能回
   const MSW_NOT = ['seat_busy', 'seat_model_shape', 'seat_model_fields', 'seat_model_built_in_page_only', 'no_mode', 'dry_run_unsupported', 'unknown_act_type', 'invalid_request', 'pair_touch_limited', 'pair_touch_busy', 'pair_touch_cooling', 'needs_fingerprint', 'carried_pair_read_and_safe_only'];
   function mswFail(e, v) {
-    const c = String((e && (e.code || (e.body && e.body.code) || e.reason)) || ''), W = { seat_busy: 'busyNow', seat_model_shape: 'shape', stop_unconfirmed: 'stopUn', seat_model_built_in_page_only: 'ownPage' }, known = Object.prototype.hasOwnProperty.call(W, c) ? mswW(W[c]) : '';
+    const c0 = String((e && (e.code || (e.body && e.body.code))) || ''), why = String((e && (e.reason || (e.body && e.body.reason))) || '');
+    const c = !c0 || ((c0 === 'forbidden' || c0 === 'not_implemented') && why) ? why : c0; // 沒問成本人 = {code: forbidden, reason: pair_touch_limited …}:原因在 reason;internal 不看(寫好模型之後也會回)
+    const W = { seat_busy: 'busyNow', seat_model_shape: 'shape', stop_unconfirmed: 'stopUn', seat_model_built_in_page_only: 'ownPage' }, known = Object.prototype.hasOwnProperty.call(W, c) ? mswW(W[c]) : '';
     if (c === 'no_mode') return { keep: true, t: mswW('noMode') };
     if (MSW_NOT.includes(c) || /^(finger|owner_check)_/.test(c)) return { keep: true, t: known || actRefused(e) || (e && e.pageMsg) || errText(e) };
     if (c === 'restart_refused') return { keep: false, t: mswW('halted', { b: v, y: restartWhyOf(e) }) };
@@ -8558,7 +8561,7 @@
       });
       dlg.addEventListener('input', (e) => {
         if (e.target.dataset && e.target.dataset.ansfor) S.ansDraft[e.target.dataset.ansfor] = e.target.value;
-        if (e.target.dataset && e.target.dataset.mswin && S.mswap) S.mswap.v = e.target.value;
+        if (e.target.dataset && e.target.dataset.mswin && S.mswap) mswType(e.target.value);
         if (e.target.dataset && e.target.dataset.relogcode && S.relog) S.relog.v = e.target.value;
         if (e.target.dataset && e.target.dataset.pinq && S.card) { S.card.pinQ = e.target.value; const l = dlg.querySelector('.pinl'); if (l) l.innerHTML = pinList(S.card.pinQ); } // 只換清單,輸入框不重畫
       });
@@ -15571,7 +15574,7 @@
     if (e.target.dataset && 'ghnum' in e.target.dataset) { const G = (S.gh = S.gh || {}), q = e.target.value.trim(); G.num = q; for (const r of document.querySelectorAll('[data-ghpick]')) r.hidden = !!q && r.dataset.ghpick.indexOf(q) !== 0; return; } // 打字即篩(不重畫,焦點不跳)
     if (e.target.dataset && e.target.dataset.addho && S.add) { S.add.ho = e.target.value; return; }
     if (e.target.dataset && e.target.dataset.addmp && S.add) { S.add.mp = e.target.value; return; }
-    if (e.target.dataset && e.target.dataset.mswin && S.mswap) { S.mswap.v = e.target.value; return; }
+    if (e.target.dataset && e.target.dataset.mswin && S.mswap) { mswType(e.target.value); return; }
     if (e.target.dataset && e.target.dataset.relogcode && S.relog) { S.relog.v = e.target.value; return; }
     if (e.target.dataset && e.target.dataset.addbq && S.add) { S.add.bq = e.target.value; const l = document.getElementById('addbl'); if (l) l.innerHTML = brainRows(S.add); return; }
     if (e.target.dataset && e.target.dataset.addnq && S.add) { S.add.nq = e.target.value; const l = document.getElementById('addnl'); if (l) l.innerHTML = nodeRows(S.add); return; }

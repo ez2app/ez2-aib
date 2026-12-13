@@ -9898,7 +9898,7 @@ lateChecks.push((async () => {
     c.reply = async () => ({}); c.fingerAct = async (t, x) => { c.sent.push([t, x]); return c.reply(); }; c.document = { querySelector: (q) => ({ focus: () => c.focus.push(q) }) };
     vm.createContext(c);
     vm.runInContext(line('  const PV_KEY = ') + line('  const pvKey = ') + line('  const modelSeen = ') + line('  const MODEL_RE = ') + line('  const MODEL_ERR = ') + ws.slice(a, b) + fx('  function ddHtml(') + fx('  function ddPick(') + fx('  async function mswGo() {')
-      + '\nthis.X = { MSW_W, mswBtn, mswRow, mswCard, mswOpen, mswShut, mswKey, mswGo, mswVal, mswSay, ddPick };', c);
+      + '\nthis.X = { MSW_W, mswBtn, mswRow, mswCard, mswOpen, mswShut, mswKey, mswGo, mswVal, mswSay, mswType, ddPick };', c);
     return c;
   };
   const st = (id, o) => Object.assign({ seat_id: id, provider: 'claude', mode: 'safe', model: 'opus', state: 'open', display: id }, o), fail = (o) => async () => { throw Object.assign(new Error('m'), o); };
@@ -9942,6 +9942,11 @@ lateChecks.push((async () => {
     { const r = await bad({ status: 409, code: 'seat_running' }); ok(!r.M && r.t.includes('模型已經換成 sonnet'), 'reason: msw_running_said_unchanged ' + r.t); }
     for (const o of [{}, { status: 500, code: 'internal' }, { status: 409, code: 'zz_new' }, { status: 404, code: 'seat_not_found' }, { status: 409, code: 'seat_archived' }, { status: 403, code: 'dgrs_needs_switch' }]) { const r = await bad(o); ok(!r.M && r.t.startsWith('@s 不確定換了沒,先看標頭的模型') && r.t.includes('開關') === (o.code === 'dgrs_needs_switch') && !r.t.includes('zz_new'), 'reason: msw_unsure_not_said ' + JSON.stringify(o) + ' ' + r.t); }
     for (const code of ['needs_fingerprint', 'invalid_request', 'unknown_act_type']) { const r = await bad({ status: 400, code }); ok(r.M && r.M.sel === 'sonnet', 'reason: msw_not_done_said_unsure ' + code); }
+    for (const reason of ['pair_touch_limited', 'pair_touch_busy', 'pair_touch_cooling', 'owner_check_unavailable', 'owner_check_not_approved']) { const r = await bad({ status: 403, code: 'forbidden', reason, body: { code: 'forbidden', reason } }); ok(r.M && r.M.sel === 'sonnet' && r.t === 'ET:m', 'reason: msw_not_asked_said_unsure ' + reason + ' ' + r.t); }
+    { const r = await bad({ code: 'not_implemented', reason: 'dry_run_unsupported', body: { reason: 'dry_run_unsupported', dry_run: true } }); ok(r.M, 'reason: msw_dry_run_said_unsure ' + r.t); }
+    { const r = await bad({ status: 500, code: 'internal', reason: 'owner_check_unavailable' }); ok(!r.M && r.t.includes('不確定換了沒'), 'reason: msw_internal_said_unchanged ' + r.t); }
+    { const r = await bad({ status: 403, code: 'forbidden' }); ok(!r.M, 'reason: msw_forbidden_alone_said_unchanged'); }
+    { const c = open('agy'); c.X.mswType('my-model'); LST.agy = [{ id: 'late', label: 'late' }]; const h = c.X.mswRow(c.S.seats[0]); ok(c.X.mswVal(c.S.mswap) === 'my-model' && h.includes('value="my-model"'), 'reason: msw_typed_lost_when_the_list_comes ' + h); LST.agy = []; }
     { const say4 = {}; for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const code of ['seat_busy', 'stop_unconfirmed', 'seat_model_built_in_page_only', 'shape']) { const c = open('claude'); c.lang = l; c.X.ddPick('msw', code === 'shape' ? '*' : 'sonnet'); if (code === 'shape') c.S.mswap.v = 'a b'; c.reply = fail({ status: 409, code }); await c.X.mswGo(); const m = c.S.mswap ? c.S.mswap.msg : c.said[0][0]; (say4[code] = say4[code] || new Set()).add(m); ok(l === 'zh-TW' || l === 'ja' || !/[\u4e00-\u9fff]/.test(m), 'reason: msw_refusal_in_chinese ' + l + ' ' + m); } ok(Object.values(say4).every((x) => x.size === 4), 'reason: msw_refusal_one_language ' + JSON.stringify(Object.keys(say4).map((k) => say4[k].size))); }
     { // 鍵盤:Enter 送、組字中不送、Esc 取消
       const c = open('claude'); c.X.ddPick('msw', '*'); c.S.mswap.v = 'sonnet'; const t = { dataset: { mswin: 'top' }, closest: (q) => (q === '.mswrow' ? {} : null) };

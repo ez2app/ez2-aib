@@ -69,3 +69,7 @@ k apps/web/dist/ws.js "if (MSW_NOT.includes(c) || " "if (c === 'zz_new' || MSW_N
 k apps/web/dist/ws.js "const MSW_NOT = ['seat_busy', " "const MSW_NOT = ['seat_archived', 'seat_busy', "
 # MB26 every reader gets the refusal in Chinese (red on msw_refusal_in_chinese)
 k apps/web/dist/ws.js "call(W, c) ? mswW(W[c]) : ''" "call(W, c) ? MODEL_ERR[c] : ''"
+# MB27 an owner check that was never asked is put down as not sure (red on msw_not_asked_said_unsure)
+k apps/web/dist/ws.js "const c = !c0 || ((c0 === 'forbidden' || c0 === 'not_implemented') && why) ? why : c0;" "const c = c0 || why;"
+# MB28 typed words go when the list is read late (red on msw_typed_lost_when_the_list_comes)
+k apps/web/dist/ws.js "S.mswap.v = v; S.mswap.sel = '*'; };" "S.mswap.v = v; };"
