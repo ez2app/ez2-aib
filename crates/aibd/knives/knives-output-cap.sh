@@ -1,27 +1,31 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# A full store still keeps what the seat says; a picture is left out; what is stored counts (5b560 12-10, Andy's question).
+# Every line goes to the segments, what the seat says is kept as events too, a picture is left out (5b560 12-10; 001c4 12-11 no cap).
 # Run from the repo root: bash crates/aibd/knives/knives-output-cap.sh
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 oc() { python3 -I scripts/knife.py crates/aibd/src/session_output.rs "$1" "$2" --expect-fail "session_output::tests::$3" \
   -- cargo test -p aibd --locked --lib "session_output::tests::$3"; }
-# OC1 full, what the seat says is dropped as well (what Andy saw)
-oc '        if st.silent || (st.truncated && !talk()) {' \
-   '        if st.silent || (st.truncated && (!talk() || true)) { // knife' \
-   a_full_store_still_keeps_what_the_seat_says
-# OC2 full, everything is still stored up to the second bound
-oc '        if st.silent || (st.truncated && !talk()) {' \
-   '        if st.silent || (st.truncated && !talk() && false) { // knife' \
-   a_full_store_still_keeps_what_the_seat_says
+# OC1 every line is kept as an event again (the events fill as before the segments)
+oc '        if st.silent || !(stream == "stdout" && says(b, cut)) {' \
+   '        if st.silent || (!(stream == "stdout" && says(b, cut)) && false) { // knife' \
+   every_line_is_kept_and_the_events_keep_what_the_seat_says
+# OC2 a line does not reach the segments as a line
+oc '                LINE,' \
+   '                "session.output_not_a_line", // knife' \
+   every_line_is_kept_and_the_events_keep_what_the_seat_says
 # OC3 stderr reads as what the seat says
-oc '        let talk = || stream == "stdout" && says(b, cut);' \
-   '        let talk = || (stream == "stdout" || true) && says(b, cut); // knife' \
-   a_full_store_still_keeps_what_the_seat_says
-# OC4 the answer that finds the store full is lost
-oc '            if !talk() {' \
-   '            if !talk() || true { // knife' \
-   the_answer_that_finds_the_store_full_is_kept
+oc '        if st.silent || !(stream == "stdout" && says(b, cut)) {' \
+   '        if st.silent || !((stream == "stdout" || true) && says(b, cut)) { // knife' \
+   every_line_is_kept_and_the_events_keep_what_the_seat_says
+# OC4 the segment is not closed when both streams have ended
+oc '        if st.closed >= 2 {' \
+   '        if st.closed >= 2 && false { // knife' \
+   thirty_four_mb_and_the_answer_after_it_read_back
+# OC4b a stream's end is not in the segments (ctl watch never ends)
+oc '            w.append("session.output_closed", p.clone());' \
+   '            let _ = (&w, p.clone()); // knife' \
+   thirty_four_mb_and_the_answer_after_it_read_back
 # OC5 what the seat says has no bound
 oc '        if st.talk.saturating_add(n) > MAX_TALK {' \
    '        if st.talk.saturating_add(n) > MAX_TALK && false { // knife' \
@@ -33,7 +37,7 @@ oc '        st.talk += n;' \
 # OC7 the end of a turn is not what the seat says
 oc '        Some("result") => true,' \
    '        Some("result") => false, // knife' \
-   a_full_store_still_keeps_what_the_seat_says
+   every_line_is_kept_and_the_events_keep_what_the_seat_says
 # OC8 a cut answer is dropped
 oc '            || (line.starts_with(b"{\"type\":\"assistant\"")' \
    '            || (false && line.starts_with(b"{\"type\":\"assistant\"") // knife' \
@@ -41,11 +45,11 @@ oc '            || (line.starts_with(b"{\"type\":\"assistant\"")' \
 # OC9 a long value is kept
 oc '            if n > MAX_BASE64 {' \
    '            if n > MAX_BASE64 && false { // knife' \
-   a_picture_in_a_tool_result_is_left_out_and_counts_as_stored
+   a_picture_in_a_tool_result_is_left_out
 # OC10 the second copy of the picture is kept
 oc '            && (out.ends_with(b"\"data\":\"") || out.ends_with(b"\"base64\":\""))' \
    '            && (out.ends_with(b"\"data\":\"") || (false && out.ends_with(b"\"base64\":\""))) // knife' \
-   a_picture_in_a_tool_result_is_left_out_and_counts_as_stored
+   a_picture_in_a_tool_result_is_left_out
 # OC11 an assistant's line loses its value too
 oc '            && !out.starts_with(b"{\"type\":\"assistant\"")' \
    '            && (true || !out.starts_with(b"{\"type\":\"assistant\"")) // knife' \

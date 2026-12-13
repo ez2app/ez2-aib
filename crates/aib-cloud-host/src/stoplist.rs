@@ -9,6 +9,7 @@
 //! <unix seconds> key      SHA256:<connection key>  <why>
 //! <unix seconds> member   <tenant>/<member>        <why>
 //! <unix seconds> sshkey   <tenant>/SHA256:<key>    <why>
+//! <unix seconds> entry    <tenant>/SHA256:<key>    <why>
 //! <unix seconds> replaced c-<16 hex>               <why>
 //! <unix seconds> lost     c-<16 hex>               <why>
 //! ```
@@ -18,6 +19,11 @@
 //! `key` is a computer's connection key; sshd's own revocation list holds exactly these.
 //! `sshkey` is a customer's own key for a site, always with its tenant: a public key is public,
 //! and another tenant that registers yours and then has it stopped must not shut you out.
+//! `entry` is a customer's key at the entry (`cloudgate`), with its tenant for the same reason. It is
+//! neither of the other two: one computer's entry key and card key may be the same key, and a stop of
+//! one must not stop the other (DESIGN-card-revoke r4 §3d).
+//! **A version that reads this list and does not know `entry` refuses everybody** once an `entry`
+//! line is written: a host goes back only to one that knows it, or to one that reads no list.
 //!
 //! `replaced` and `lost` say why a computer was stopped. This version writes neither; it reads them,
 //! so that going back to it from a later one does not shut everybody out, and takes either for a
@@ -59,6 +65,8 @@ pub enum Kind {
     Key,
     Member,
     SshKey,
+    /// A customer's key at the entry.
+    Entry,
     /// The computer was replaced by another.
     Replaced,
     /// The computer is in somebody else's hands, or may be.
@@ -66,13 +74,14 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Kind::Serial => "serial",
             Kind::Computer => "computer",
             Kind::Key => "key",
             Kind::Member => "member",
             Kind::SshKey => "sshkey",
+            Kind::Entry => "entry",
             Kind::Replaced => "replaced",
             Kind::Lost => "lost",
         }
@@ -85,6 +94,7 @@ impl Kind {
             "key" => Kind::Key,
             "member" => Kind::Member,
             "sshkey" => Kind::SshKey,
+            "entry" => Kind::Entry,
             "replaced" => Kind::Replaced,
             "lost" => Kind::Lost,
             _ => return None,
@@ -100,7 +110,7 @@ impl Kind {
             Kind::Member => value
                 .split_once('/')
                 .is_some_and(|(t, m)| valid_code(t) && valid_code(m)),
-            Kind::SshKey => value
+            Kind::SshKey | Kind::Entry => value
                 .split_once('/')
                 .is_some_and(|(t, k)| valid_code(t) && fp_ok(k)),
         }
@@ -238,6 +248,11 @@ impl Stopped {
     /// A customer's own key, at this tenant only.
     pub fn ssh_key(&self, tenant: &str, fp: &str) -> bool {
         self.has(Kind::SshKey, &format!("{tenant}/{fp}"))
+    }
+
+    /// A customer's key at the entry, at this tenant only.
+    pub fn entry_key(&self, tenant: &str, fp: &str) -> bool {
+        self.has(Kind::Entry, &format!("{tenant}/{fp}"))
     }
 
     /// Past half of [`MAX`]: every stop and every check says so.
@@ -452,6 +467,7 @@ pub(crate) mod tests {
             (Kind::Key, FP_A.into()),
             (Kind::Member, "t-aaa/m-01".into()),
             (Kind::SshKey, format!("t-aaa/{FP_B}")),
+            (Kind::Entry, format!("t-aaa/{FP_A}")),
         ]
     }
 
@@ -462,13 +478,26 @@ pub(crate) mod tests {
         empty(&d.0);
         let s = add(&place(&d.0), 7, &all(), "ref-1").unwrap();
         assert_eq!(s, read(&place(&d.0)).unwrap());
-        assert_eq!(s.rows().len(), 5);
+        assert_eq!(s.rows().len(), 6);
         assert!(s.serial(SERIAL) && s.computer(COMPUTER) && s.key(FP_A));
         assert!(s.member("t-aaa", "m-01") && s.ssh_key("t-aaa", FP_B));
         assert!(!s.key(FP_B), "reason: an ssh key is not a connection key");
         assert!(!s.ssh_key("t-aaa", FP_A), "reason: nor the other way round");
         assert!(!s.ssh_key("t-bbb", FP_B), "reason: ssh_key_of_one_tenant");
         assert!(!s.member("t-bbb", "m-01"), "reason: member_of_one_tenant");
+        assert!(s.entry_key("t-aaa", FP_A), "reason: entry_key_not_found");
+        assert!(
+            !s.entry_key("t-bbb", FP_A),
+            "reason: entry_key_of_one_tenant"
+        );
+        assert!(
+            !s.entry_key("t-aaa", FP_B),
+            "reason: an ssh key is not an entry key"
+        );
+        assert!(
+            !s.ssh_key("t-aaa", FP_A),
+            "reason: nor an entry key an ssh key"
+        );
     }
 
     /// The old text stays word for word in front; a value that is there is not written again.
@@ -481,7 +510,7 @@ pub(crate) mod tests {
         add(&place(&d.0), 9, &all(), "ref-2").unwrap();
         let after = text(&d);
         assert!(after.starts_with(&before), "reason: old_lines_kept");
-        assert_eq!(after.lines().count(), 6, "reason: no_line_twice");
+        assert_eq!(after.lines().count(), 7, "reason: no_line_twice");
         add(&place(&d.0), 11, &all(), "ref-3").unwrap();
         assert_eq!(text(&d), after, "reason: a stop done twice writes nothing");
         let twice = [all()[0].clone(), all()[0].clone()];
@@ -532,6 +561,8 @@ pub(crate) mod tests {
             (Kind::Key, format!("t-aaa/{FP_A}")),
             (Kind::Member, "t-aaa/m-01 x".to_owned()),
             (Kind::SshKey, format!("t-aaa/{FP_A}\n")),
+            (Kind::Entry, FP_B.to_owned()),
+            (Kind::Entry, "t-aaa/m-01".to_owned()),
         ] {
             let mut w = all();
             w.push(bad.clone());
@@ -578,10 +609,30 @@ pub(crate) mod tests {
         let mut t = HEAD.to_owned();
         t.extend((0..fits).map(line));
         fs::write(d.0.join(LIST), &t).unwrap();
-        let r = add(&place(&d.0), 7, &all()[4..], "ref-2");
+        let r = add(&place(&d.0), 7, &all()[4..5], "ref-2");
         assert_eq!(r, Err(Bad::Full), "reason: ssh_key_half_full");
+        let e = add(&place(&d.0), 7, &all()[5..], "ref-2").unwrap();
+        assert!(
+            e.entry_key("t-aaa", FP_A),
+            "reason: an entry key is not in the ssh keys' half"
+        );
         let s = add(&place(&d.0), 7, &all()[..4], "ref-2").unwrap();
         assert!(s.computer(COMPUTER), "reason: a_stop_still_has_room");
+    }
+
+    /// Entry lines take no room of the ssh keys' half: with the half one line short of full and
+    /// entry lines besides, an ssh key still goes in.
+    #[test]
+    fn entry_lines_take_no_room_of_the_ssh_keys() {
+        let d = Scratch::new("stop");
+        let line = |n: u32| format!("7 sshkey t-aaa/SHA256:{n:043} ref-1\n");
+        let fits = u32::try_from(SSH_KEYS_MAX / line(0).len()).unwrap();
+        let mut t = HEAD.to_owned();
+        t.extend((1..fits).map(line));
+        t.extend((0..3u32).map(|n| format!("7 entry t-bbb/SHA256:{n:043} ref-1\n")));
+        fs::write(d.0.join(LIST), &t).unwrap();
+        let s = add(&place(&d.0), 7, &all()[4..5], "ref-2");
+        assert!(s.is_ok(), "reason: entry_lines_counted_in_ssh_half");
     }
 
     /// Two writers: the second waits for the first, then both lines are there; one that never
@@ -600,6 +651,9 @@ pub(crate) mod tests {
             if let Some(l) = held.take() {
                 fs::write(d.0.join(LIST), &first).unwrap();
                 drop(l);
+            } else {
+                // a child another test is starting may have the lock file open a moment
+                short_wait();
             }
         };
         let second = Place {
@@ -626,7 +680,7 @@ pub(crate) mod tests {
                 "ref-1",
                 |_| true,
                 |s| {
-                    assert_eq!(s.rows().len(), 5);
+                    assert_eq!(s.rows().len(), 6);
                     Lock::take(&place(&d.0)).err()
                 },
             );

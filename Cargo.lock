@@ -85,6 +85,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aib-cloud-mail"
+version = "0.2.0-preview.20"
+dependencies = [
+ "nix",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aib-consent"
 version = "0.2.0-preview.20"
 dependencies = [
@@ -515,6 +525,7 @@ dependencies = [
  "quote",
  "serde_json",
  "syn 2.0.119",
+ "tempfile",
 ]
 
 [[package]]

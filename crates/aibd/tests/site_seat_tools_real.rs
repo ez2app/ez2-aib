@@ -79,6 +79,8 @@ const SIG: &[u8] = &[7, 7, 7];
 /// The bound seat, and the seat an older aibd opened (its site kept, no grant).
 const BOUND: &str = "seat_siter21d";
 const OLDER: &str = "seat_siteold";
+/// A plain work seat of the same cabin: the seat a letter from a site seat would reach.
+const PLAIN: &str = "seat_plainr21d";
 const SITE: &str = "abcd2345";
 const DOMAIN: &str = "shop.flower.example";
 const CUSTOMER: &str = "first";
@@ -99,6 +101,11 @@ fn own_folder(data: &Path, seat: &str) -> PathBuf {
 /// A 管理網站 seat's record as the page's open writes it: mode `site`, in its own folder, the
 /// harness's persona (so a restart finds it).
 fn site_seat(store: &Store, id: &str, cwd: &Path) {
+    seat_of_mode(store, id, cwd, aibd::site_seat::MODE);
+}
+
+/// A seat's record with its mode, in its own folder.
+fn seat_of_mode(store: &Store, id: &str, cwd: &Path, mode: &str) {
     store
         .create_seat_with_meta(
             Seat {
@@ -121,7 +128,7 @@ fn site_seat(store: &Store, id: &str, cwd: &Path) {
                 persona_uid: Some("un0eba".into()),
                 brain_route: None,
                 updated_at: AT.into(),
-                mode: Some(aibd::site_seat::MODE.into()),
+                mode: Some(mode.into()),
                 axis_id: None,
                 cabin: None,
             },
@@ -177,11 +184,12 @@ fn owner_card(data: &Path) {
     std::fs::write(dir.join("hosts.json"), rows.to_string()).unwrap();
 }
 
-/// The acts outside a site seat's list: the host seat's own tool and a letter to a seat.
+/// The acts outside a site seat's list, the letter first: a letter to a plain seat is the line
+/// out that matters (afb95 r21d add1); then the host seat's own tool. Each is asserted on its own.
 fn outside() -> [Value; 2] {
     [
+        json!({"type": "seat_send", "to": PLAIN, "text": "r21d-words"}),
         json!({"type": "host_exec", "host": "mh_r21d", "command": "uptime"}),
-        json!({"type": "seat_send", "to": OLDER, "text": "r21d-words"}),
     ]
 }
 
@@ -238,6 +246,8 @@ async fn a_site_seats_own_token_reaches_its_site_tools_and_nothing_else() {
         let store = Store::open(&data.join("aibd.sqlite")).unwrap();
         site_seat(&store, BOUND, &bound_home);
         site_seat(&store, OLDER, &older_home);
+        let plain_home = own_folder(&data, PLAIN);
+        seat_of_mode(&store, PLAIN, &plain_home, "safe");
     }
     bind(&data, BOUND);
     // an older aibd kept the seat's site and wrote no grant

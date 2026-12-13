@@ -18,7 +18,15 @@
 //! Cut short and run again, it goes on with the computer its card's file names.
 //!
 //! A connection key that is on another card, or was ever stopped, is not taken: a new card
-//! is a new key. Without `--apply` everything is looked at and nothing is written.
+//! is a new key. One narrow exception, the weekly renewal (afb95 DECISION-DRAFT-keys-pq r2, PLAN
+//! ez2host-key-per-customer r2): the one other card with this key is on this very computer (so the
+//! same customer, member, role and owner key), ends before the new one and was not stopped (but by
+//! this very renewal, cut short: `renewed-by-<new serial>`). Then this run renews it:
+//! first the old serial is stopped (the list only grows, so that is never taken back), then its file
+//! is moved out of `cards/` to `.<serial>.renewed`, and only then is the new card written. At no
+//! time are there two live cards with one key; cut short after the stop, the old card stays
+//! stopped and the same sheet again writes the new one. Anything else is still
+//! `key_on_another_card`. Without `--apply` everything is looked at and nothing is written.
 //! Held under the host lock: removing a member looks for their computers under it too.
 //! Linux host only; nothing here is for Windows.
 
@@ -64,15 +72,23 @@ pub struct Made {
     computer: Computer,
     owner_row: String,
     ca_line: String,
+    /// The serial of the card this one renews: stopped and moved out first.
+    retire: Option<String>,
+    /// When it was planned: the time on the stopped list's line.
+    now: u64,
 }
 
 impl Made {
     pub fn line(&self) -> String {
         let (c, m) = (&self.card, &self.computer);
-        format!(
+        let line = format!(
             "serial {} computer {} customer {} member {} role {} end {} cert_end {} key {} ca {} owner {}",
             c.serial, m.id, m.customer, m.member, m.role, m.end, c.cert_end, c.key, c.ca, m.owner
-        )
+        );
+        match &self.retire {
+            Some(old) => format!("{line} renews {old}"),
+            None => line,
+        }
     }
 }
 
@@ -125,20 +141,47 @@ fn card_named(at: &At, name: &str) -> Result<Card, &'static str> {
     })
 }
 
-/// Every other card's connection key; a file that is not a card stops it (it might be the one).
-fn key_on_another(at: &At, serial: &str, key: &str) -> Result<bool, &'static str> {
+/// A name in `cards/` that is no card: a write cut short leaves its temporary name, and a renewed
+/// card is moved aside under its own.
+fn set_aside(name: &str) -> bool {
+    name.starts_with('.') && (name.ends_with(".new") || name.ends_with(RENEWED))
+}
+
+const RENEWED: &str = ".renewed";
+
+/// The reason on the stopped list's line for the card a renewal retires.
+fn renewed_by(serial: &str) -> String {
+    format!("renewed-by-{serial}")
+}
+
+/// Every other card with this connection key; a file that is not a card stops it (it might be one).
+fn key_on_another(at: &At, serial: &str, key: &str) -> Result<Vec<Card>, &'static str> {
     let dir = std::fs::read_dir(at.cards.etc.join("cards")).map_err(|_| "cards_unread")?;
-    let mut found = false;
+    let mut found = Vec::new();
     for e in dir {
         let name = e.map_err(|_| "cards_unread")?.file_name();
         let name = name.to_str().ok_or("cards_unread")?;
-        // a write cut short leaves its temporary name
-        if name == serial || (name.starts_with('.') && name.ends_with(".new")) {
+        if name == serial || set_aside(name) {
             continue;
         }
-        found |= card_named(at, name)?.key == key;
+        let card = card_named(at, name)?;
+        if card.key == key {
+            found.push(card);
+        }
     }
     Ok(found)
+}
+
+/// The card this one renews, if any: the only other card with its key, on the very computer this
+/// card goes to (`id`: a computer that was there is this customer's, member's, role's and owner
+/// key's, checked above; a new one's id is on no card), ending before this one. No other card:
+/// `None`. Anything else is refused.
+fn renews(others: &[Card], id: &str, cert_end: u64) -> Result<Option<String>, &'static str> {
+    match others {
+        [] => Ok(None),
+        [old] if old.computer == id && old.cert_end < cert_end => Ok(Some(old.serial.clone())),
+        _ => Err("key_on_another_card"),
+    }
 }
 
 /// Every look; nothing is written. `fresh` gives a new computer's id.
@@ -223,8 +266,18 @@ pub fn plan(
     if stopped.member(&tenant, &ask.member) {
         return Err("member_stopped");
     }
-    if key_on_another(at, serial, &cert.key_fp)? {
-        return Err("key_on_another_card");
+    let others = key_on_another(at, serial, &cert.key_fp)?;
+    let retire = renews(&others, &id, cert.valid_before)?;
+    // a card stopped for any other reason is not renewed (afb95 M1 on fe0f8913a3): `stop card`
+    // leaves its file and key, so only this very renewal's own stop, cut short, goes on
+    if let Some(old) = &retire {
+        let ours = renewed_by(serial);
+        let stopped_else = |r: &stoplist::Row| {
+            r.kind == stoplist::Kind::Serial && r.value == *old && r.why != ours
+        };
+        if stopped.rows().iter().any(stopped_else) {
+            return Err("renews_a_stopped_card");
+        }
     }
     Ok(Made {
         card: Card {
@@ -244,6 +297,8 @@ pub fn plan(
         },
         owner_row: owner,
         ca_line: format!("{} ez2-card-{serial}", cert.ca_line),
+        retire,
+        now,
     })
 }
 
@@ -326,7 +381,31 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
     let (c, m) = (&made.card, &made.computer);
     let mut undo = Vec::new();
     let mut bound = false;
+    let cards_dir = at.cards.etc.join("cards");
+    let aside = |old: &str| cards_dir.join(format!(".{old}{RENEWED}"));
+    let (mut moved, mut old_unbound) = (false, false);
     let mut steps = || -> Result<(), (&'static str, &'static str)> {
+        // a renewal: the old card is stopped before anything else (the list only grows, so a stop
+        // is never taken back), then moved out of `cards/`; only then is the new one written
+        if let Some(old) = &made.retire {
+            let why = renewed_by(&c.serial);
+            let what = [(stoplist::Kind::Serial, old.clone())];
+            let after = stoplist::add(&at.cards.stopped, made.now, &what, &why)
+                .map_err(|_| ("retire", "unstopped"))?;
+            if !after.serial(old) {
+                return Err(("retire", "unstopped"));
+            }
+            std::fs::rename(cards_dir.join(old), aside(old)).map_err(|_| ("retire", "unmoved"))?;
+            moved = true;
+            // the gate's binding of the old serial goes too: a binding with no card is what
+            // `card-check --all` counts bad (aeb5c L1 on fe0f8913a3); another key's stays
+            if bind.look(old, &c.key) == Bound::Same {
+                old_unbound = true;
+                if !bind.unbind(old, &c.key) || bind.look(old, &c.key) != Bound::Free {
+                    return Err(("retire", "unbound"));
+                }
+            }
+        }
         put(at, &mut undo, "computers", &m.id, &m.text()).map_err(|w| ("computer", w))?;
         // a card's file is never changed
         let path = at.cards.etc.join("cards").join(&c.serial);
@@ -380,6 +459,16 @@ pub fn apply(at: &At, made: &Made, bind: &dyn Bind) -> Result<(), Failed> {
     if !unbound {
         undone &= bind.unbind(&c.serial, &c.key);
     }
+    // the old card comes back, stopped: its key stays on a card, so no other may take it, and the
+    // same sheet once more finishes the renewal
+    if let (true, Some(old)) = (old_unbound, &made.retire) {
+        undone &= bind.look(old, &c.key) == Bound::Same
+            || (bind.bind(old, &c.key) && bind.look(old, &c.key) == Bound::Same);
+    }
+    if let (true, Some(old)) = (moved, &made.retire) {
+        let back = cards_dir.join(old);
+        undone &= std::fs::rename(aside(old), &back).is_ok() && at.cards.card(old).is_some();
+    }
     Err(Failed {
         at: step,
         why,
@@ -422,7 +511,7 @@ fn newest_card(at: &At, id: &str, now: u64) -> Result<u64, &'static str> {
     for e in std::fs::read_dir(at.cards.etc.join("cards")).map_err(|_| "cards_unread")? {
         let name = e.map_err(|_| "cards_unread")?.file_name();
         let name = name.to_str().ok_or("cards_unread")?;
-        if name.starts_with('.') && name.ends_with(".new") {
+        if set_aside(name) {
             continue;
         }
         let card = card_named(at, name)?;
@@ -479,6 +568,18 @@ impl Bind for HostBind {
     }
 }
 
+/// The gate's account as `card-register` reaches it; `stop card` takes a binding out the same way.
+pub(crate) fn host_bind() -> Result<Box<dyn Bind>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let store = std::fs::symlink_metadata(crate::site_operation_dispatch::STORE)
+        .map_err(|e| e.to_string())?;
+    let uid = crate::site_operation_worker::store_uid()?;
+    Ok(Box::new(HostBind {
+        uid,
+        gid: store.gid(),
+    }))
+}
+
 /// `card-bind add|remove <serial> <key>`: run by `card-register` as the gate's account.
 pub fn bind_cmd(args: &[String]) -> Result<u8, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -526,7 +627,7 @@ const FLAGS: [&str; 8] = [
     "computer",
 ];
 
-fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
+pub(crate) fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
     let mut flags = std::collections::BTreeMap::new();
     let mut apply = false;
     let mut it = args.iter();
@@ -555,7 +656,7 @@ fn parse(args: &[String]) -> Option<(String, Ask, bool)> {
 
 /// The certificate file as `ssh-keygen` writes it: one line, type and base64 first. Only
 /// `owner_uid` may have written it, and its folders (an absolute path, so never `/tmp`).
-fn cert_file(path: &Path, owner_uid: u32) -> Option<Cert> {
+pub(crate) fn cert_file(path: &Path, owner_uid: u32) -> Option<Cert> {
     let t = proof::read_host_policy(path, owner_uid, 16 * 1024)?;
     let line = t.strip_suffix('\n').unwrap_or(&t);
     if line.contains('\n') {
@@ -598,13 +699,20 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         .and_then(|made| match apply(&at, &made, &bind) {
             Ok(()) => Ok(made),
             Err(f) => Err(format!(
-                "failed at {}: {}; {}",
+                "failed at {}: {}; {}{}",
                 f.at,
                 f.why,
                 if f.undone {
                     "what was written is out again"
                 } else {
                     "NOT ALL OUT AGAIN: a person looks"
+                },
+                // a stop is never taken back: the old card may stay stopped
+                match &made.retire {
+                    Some(old) => format!(
+                        "; the card it renews, {old}, may stay stopped: the same sheet again finishes it"
+                    ),
+                    None => String::new(),
                 }
             )),
         });
@@ -618,7 +726,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use crate::cardcall::tests::{owner_point, Host, NOW};
+    use crate::cardcall::tests::{owner_point, Host, NOW, SERIAL};
     use crate::stoplist::tests::{FP_A, FP_B};
     use crate::stoplist::Kind;
     use std::cell::RefCell;
@@ -811,6 +919,287 @@ mod tests {
         let f = h.with(|at| apply(at, &made, &Book::default())).unwrap_err();
         assert_eq!((f.at, f.undone), ("card", true));
         assert_eq!(files(&h), before, "reason: card_kept");
+    }
+
+    const OLD_PC: &str = "c-00000000000000aa";
+
+    /// The weekly renewal: the fixture's card (key FP_A, on OLD_PC) again, on the same computer.
+    fn renewal() -> (Ask, Cert) {
+        let a = Ask {
+            owner: owner_point(1),
+            expect_key: FP_A.into(),
+            computer: Some(OLD_PC.into()),
+            ..ask()
+        };
+        let c = Cert {
+            key_fp: FP_A.into(),
+            ..cert()
+        };
+        (a, c)
+    }
+
+    fn card_call(h: &Host, serial: &str) -> Result<(), &'static str> {
+        let p = crate::cardcall::Planned {
+            customer: "acmetrade".into(),
+            serial: serial.into(),
+            code: None,
+            signed: true,
+            member: None,
+        };
+        h.with(|at| crate::cardcall::planned(at, &p, NOW))
+    }
+
+    fn live_with(h: &Host, key: &str) -> Vec<String> {
+        let cards = h.with(|at| key_on_another(at, "", key)).unwrap();
+        cards.into_iter().map(|c| c.serial).collect()
+    }
+
+    /// Same computer, customer, member and key: the old card is stopped by its serial and moved
+    /// out in the same write; one live card holds the key, and the old serial is refused after.
+    #[test]
+    fn a_card_renewed_on_its_own_computer_retires_the_old_one() {
+        let h = host();
+        let (a, c) = renewal();
+        let before = files(&h);
+        assert_eq!(card_call(&h, SERIAL), Ok(()), "reason: old_live_before");
+        let made = planned(&h, &a, &c).unwrap();
+        assert_eq!(made.retire.as_deref(), Some(SERIAL), "reason: renews_old");
+        assert!(
+            made.line().ends_with(&format!(" renews {SERIAL}")),
+            "reason: plan_says_it"
+        );
+        assert_eq!(files(&h), before, "reason: plan_writes_nothing");
+        let stopped = || h.with(|at| stoplist::read(&at.cards.stopped).unwrap().serial(SERIAL));
+        assert!(!stopped(), "reason: not_stopped_by_the_plan");
+        h.with(|at| apply(at, &made, &Book::default())).unwrap();
+        assert!(stopped(), "reason: old_serial_stopped");
+        let dir = h.0 .0.join("ez2/cards");
+        assert!(!dir.join(SERIAL).exists(), "reason: old_moved_out");
+        assert!(
+            dir.join(format!(".{SERIAL}.renewed")).exists(),
+            "reason: old_kept_aside"
+        );
+        assert_eq!(
+            live_with(&h, FP_A),
+            vec![NEW.to_owned()],
+            "reason: one_live_card"
+        );
+        assert_eq!(card_call(&h, NEW), Ok(()), "reason: new_live");
+        assert!(card_call(&h, SERIAL).is_err(), "reason: old_refused");
+        // the same sheet once more: nothing left to renew, nothing changes
+        let after = files(&h);
+        let again = planned(&h, &a, &c).unwrap();
+        assert_eq!(again.retire, None, "reason: renewed_once");
+        h.with(|at| apply(at, &again, &Book::default())).unwrap();
+        assert_eq!(files(&h), after, "reason: again_changes_nothing");
+    }
+
+    /// The other way: the same key anywhere but this computer's one older card is still refused.
+    #[test]
+    fn a_key_on_another_computer_is_still_refused() {
+        let h = host();
+        let (a, c) = renewal();
+        // a new computer
+        let new_pc = Ask {
+            computer: None,
+            ..a.clone()
+        };
+        assert_eq!(
+            planned(&h, &new_pc, &c),
+            Err("key_on_another_card"),
+            "reason: new_computer"
+        );
+        // another computer of the same customer, member and owner key
+        let pc = fs::read_to_string(h.0 .0.join("ez2/computers").join(OLD_PC)).unwrap();
+        let other = "c-00000000000000cc";
+        h.write(
+            &format!("ez2/computers/{other}"),
+            &pc.replace(OLD_PC, other),
+        );
+        let other_pc = Ask {
+            computer: Some(other.into()),
+            ..a.clone()
+        };
+        assert_eq!(
+            planned(&h, &other_pc, &c),
+            Err("key_on_another_card"),
+            "reason: other_computer"
+        );
+        // a card that does not end later renews nothing
+        let sooner = Cert {
+            valid_before: NOW + 1000,
+            ..c.clone()
+        };
+        let a_sooner = Ask {
+            end: NOW + 500,
+            ..a.clone()
+        };
+        assert_eq!(
+            planned(&h, &a_sooner, &sooner),
+            Err("key_on_another_card"),
+            "reason: not_later"
+        );
+        // two cards with the key: not one to renew
+        let mut second = h.with(|at| at.cards.card(SERIAL)).unwrap();
+        second.serial = "0123456789abcde0".into();
+        h.write(&format!("ez2/cards/{}", second.serial), &second.text());
+        assert_eq!(
+            planned(&h, &a, &c),
+            Err("key_on_another_card"),
+            "reason: two_cards"
+        );
+        // the same, with the one older card: renewed (the test data on both sides)
+        fs::remove_file(h.0 .0.join("ez2/cards").join(&second.serial)).unwrap();
+        assert_eq!(
+            planned(&h, &a, &c).unwrap().retire.as_deref(),
+            Some(SERIAL),
+            "reason: one_card"
+        );
+    }
+
+    /// A card stopped for another reason is not renewed: only this renewal's own stop goes on
+    /// (afb95 M1). Three cells: `stop card`, another renewal's stop, this one's.
+    #[test]
+    fn a_stopped_card_is_not_renewed_unless_this_renewal_stopped_it() {
+        let (a, c) = renewal();
+        let stop = |why: &str| {
+            let h = host();
+            h.with(|at| {
+                stoplist::add(
+                    &at.cards.stopped,
+                    NOW - 10,
+                    &[(Kind::Serial, SERIAL.into())],
+                    why,
+                )
+            })
+            .unwrap();
+            h
+        };
+        let h = stop("owner-stopped");
+        assert_eq!(
+            planned(&h, &a, &c),
+            Err("renews_a_stopped_card"),
+            "reason: stop_card"
+        );
+        let h = stop("renewed-by-00000000000000fe");
+        assert_eq!(
+            planned(&h, &a, &c),
+            Err("renews_a_stopped_card"),
+            "reason: another_renewal"
+        );
+        let h = stop(&format!("renewed-by-{NEW}"));
+        let made = planned(&h, &a, &c).unwrap();
+        assert_eq!(made.retire.as_deref(), Some(SERIAL), "reason: this_renewal");
+        h.with(|at| apply(at, &made, &Book::default())).unwrap();
+        assert_eq!(
+            live_with(&h, FP_A),
+            vec![NEW.to_owned()],
+            "reason: this_renewal_done"
+        );
+    }
+
+    /// Cut short after the stop: the old card is stopped and back in its place (its key stays on
+    /// a card, so no other computer takes it), nothing new is left, and the sheet again finishes it.
+    #[test]
+    fn a_renewal_cut_short_keeps_the_old_card_stopped_and_finishes_again() {
+        let h = host();
+        let (a, c) = renewal();
+        let made = planned(&h, &a, &c).unwrap();
+        let before = files(&h);
+        let broken = Book {
+            broken: true,
+            ..Book::default()
+        };
+        let f = h.with(|at| apply(at, &made, &broken)).unwrap_err();
+        assert_eq!((f.at, f.undone), ("binding", true), "reason: undone");
+        assert_eq!(files(&h), before, "reason: old_card_back");
+        assert!(
+            h.with(|at| stoplist::read(&at.cards.stopped).unwrap().serial(SERIAL)),
+            "reason: stop_stays"
+        );
+        let new_pc = Ask {
+            computer: None,
+            ..a.clone()
+        };
+        assert_eq!(
+            planned(&h, &new_pc, &c),
+            Err("key_on_another_card"),
+            "reason: key_still_held"
+        );
+        let again = planned(&h, &a, &c).unwrap();
+        assert_eq!(
+            again.retire.as_deref(),
+            Some(SERIAL),
+            "reason: still_renews"
+        );
+        h.with(|at| apply(at, &again, &Book::default())).unwrap();
+        assert_eq!(
+            live_with(&h, FP_A),
+            vec![NEW.to_owned()],
+            "reason: finished"
+        );
+    }
+
+    /// aeb5c L1 on fe0f8913a3: the old serial's binding goes in the same write (a binding with
+    /// no card is `card-check --all`'s bad); cut short, it is bound again; one that will not go
+    /// stops the renewal there.
+    #[test]
+    fn a_renewal_takes_the_old_binding_away_and_back_when_cut_short() {
+        let (a, c) = renewal();
+        // renewed: the old serial's binding gone, the new one bound, another key's kept
+        let h = host();
+        let book = Book::default();
+        book.bind(SERIAL, FP_A);
+        book.bind("0123456789abcde0", FP_B);
+        let made = planned(&h, &a, &c).unwrap();
+        h.with(|at| apply(at, &made, &book)).unwrap();
+        assert_eq!(
+            book.look(SERIAL, FP_A),
+            Bound::Free,
+            "reason: old_binding_kept"
+        );
+        assert_eq!(book.look(NEW, FP_A), Bound::Same, "reason: new_not_bound");
+        assert_eq!(
+            book.look("0123456789abcde0", FP_B),
+            Bound::Same,
+            "reason: another_binding_taken"
+        );
+        // cut short after it went (ca.pub without its line end): bound again, the card back
+        let h = host();
+        h.write("ez2/ca.pub", "ssh-ed25519 QUFB old one");
+        let book = Book::default();
+        book.bind(SERIAL, FP_A);
+        let made = planned(&h, &a, &c).unwrap();
+        let before = files(&h);
+        let f = h.with(|at| apply(at, &made, &book)).unwrap_err();
+        assert_eq!((f.at, f.undone), ("ca", true), "reason: ca_undone");
+        assert_eq!(files(&h), before, "reason: old_card_back");
+        assert_eq!(
+            book.look(SERIAL, FP_A),
+            Bound::Same,
+            "reason: old_binding_not_back"
+        );
+        assert_eq!(
+            book.look(NEW, FP_A),
+            Bound::Free,
+            "reason: new_binding_left"
+        );
+        // a binding that will not go: stopped there, the card back, nothing new written
+        let h = host();
+        let stuck = Book {
+            stuck: true,
+            ..Book::default()
+        };
+        stuck.bind(SERIAL, FP_A);
+        let made = planned(&h, &a, &c).unwrap();
+        let before = files(&h);
+        let f = h.with(|at| apply(at, &made, &stuck)).err();
+        assert_eq!(
+            f.map(|f| (f.at, f.why, f.undone)),
+            Some(("retire", "unbound", true)),
+            "reason: stuck_binding"
+        );
+        assert_eq!(files(&h), before, "reason: stuck_card_back");
     }
 
     #[test]

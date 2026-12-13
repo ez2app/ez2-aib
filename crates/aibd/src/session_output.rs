@@ -8,17 +8,20 @@
 //!   (message, tool use, result), not a token delta, so storing it does not
 //!   break ADR 0005's "streaming deltas are not persisted" (partial-message
 //!   output is not turned on by aibd).
+//! - Where (001c4 12-11, DECISION-seat-output-no-cap-5b560-1211): every line goes to the
+//!   session's segment files ([`crate::output_seg`]), with no total cap; a new session writes no
+//!   `session.output` event per line. Only while an older aibd may be gone back to, what the
+//!   seat says (its texts and the end of each turn, [`says`]) is also kept as `session.output`
+//!   events, up to [`MAX_TALK`] bytes, then one `session.output_truncated` (`what: all`) and
+//!   no more of them; the segments are not bound by it.
 //! - Bounds: a picture or file in a tool's result (a long base64 value of `data` or
 //!   `base64`) is left out as the line is read, its size said in its place ([`NoBase64`]);
-//!   a line still over [`MAX_LINE`] bytes is cut (`cut: true`). Only what is stored counts.
-//!   After [`MAX_TOTAL`] stored bytes per session one `session.output_truncated` event
-//!   (`what: details`) is written and from then on only what the seat says is stored (its
-//!   texts and the end of each turn, [`says`]), up to [`MAX_TALK`] bytes more; then a second
-//!   one (`what: all`) and nothing. What is not stored is still read (the program never
-//!   blocks on a full pipe).
+//!   a line still over [`MAX_LINE`] bytes is cut (`cut: true`). Below 10 GiB free on the disk
+//!   nothing more is stored ([`crate::output_seg::PAUSE_BELOW`]). What is not stored is still
+//!   read (the program never blocks on a full pipe).
 //! - What a person writes to a seat is not stored here and no bound here reaches it.
 //! - Each stream ends with `session.output_closed {stream, why}` (`eof` or
-//!   `read_error`). A detached child that keeps the pipe open keeps its
+//!   `read_error`), in the segments and as an event; when both have, the segment is closed. A detached child that keeps the pipe open keeps its
 //!   reader waiting; the session's own end does not wait for the output.
 //! - The output is the program's own text and may hold anything it printed.
 //!   Known key formats are masked before it is stored ([`crate::secret_mask`],
@@ -34,10 +37,8 @@ use std::sync::{Arc, Mutex};
 
 /// Longest stored line, in bytes (a Claude tool result can be large).
 pub const MAX_LINE: usize = 256 * 1024;
-/// Most output stored per session, in bytes, before only what the seat says is.
-pub const MAX_TOTAL: u64 = 32 * 1024 * 1024;
-/// Most stored of what the seat says after [`MAX_TOTAL`], in bytes (an answer and the end of its
-/// turn take about 5 KB together: well over a thousand turns).
+/// Most of what the seat says kept as events too (for an older aibd gone back to), in bytes (an
+/// answer and the end of its turn take about 5 KB together: well over a thousand turns).
 pub const MAX_TALK: u64 = 8 * 1024 * 1024;
 /// The longest base64 value kept as it came, in bytes.
 pub const MAX_BASE64: usize = 4096;
@@ -54,15 +55,15 @@ pub fn aggregate_id(session_id: &str) -> String {
 #[derive(Default)]
 struct State {
     seq: i64,
-    /// Stored before [`MAX_TOTAL`] was reached.
-    bytes: u64,
-    /// [`MAX_TOTAL`] was reached: only what the seat says is stored.
-    truncated: bool,
-    /// Stored of what the seat says since.
+    /// Kept as events of what the seat says.
     talk: u64,
-    /// [`MAX_TALK`] was reached as well: nothing more is stored.
+    /// [`MAX_TALK`] was reached: no more of it is kept as events (the segments go on).
     silent: bool,
     write_failed: bool,
+    /// The session's segments (`None`: its id cannot name a folder; nothing goes to segments).
+    seg: Option<crate::output_seg::Writer>,
+    /// Streams closed so far.
+    closed: u8,
 }
 
 /// Told every stdout line as it is read (without its pictures, [`NoBase64`], and whether it was
@@ -147,31 +148,24 @@ impl Sink {
         }
     }
 
-    /// One line into the store under the lock, within the session's caps: what is stored counts,
-    /// and one byte for its end (a program that prints empty lines for ever stops being stored).
+    /// One line under the lock: into the segments, and, when it is what the seat says, as an
+    /// event too while [`MAX_TALK`] lasts (its end counts as one byte).
     fn keep(&self, st: &mut State, stream: &'static str, raw: &[u8], cut: bool) {
         let b = without_eol(raw);
-        let talk = || stream == "stdout" && says(b, cut);
-        if st.silent || (st.truncated && !talk()) {
+        // T80: known key formats never reach the store or a segment
+        let text = crate::secret_mask::mask(&String::from_utf8_lossy(b)).into_owned();
+        if let Some(w) = st.seg.as_mut() {
+            w.append(
+                LINE,
+                serde_json::json!({"stream": stream, "line": text, "cut": cut}),
+            );
+        }
+        if st.silent || !(stream == "stdout" && says(b, cut)) {
             return;
         }
-        // T80: known key formats never reach the store
-        let text = crate::secret_mask::mask(&String::from_utf8_lossy(b)).into_owned();
         let n = u64::try_from(text.len())
             .unwrap_or(u64::MAX)
             .saturating_add(1);
-        if !st.truncated {
-            if st.bytes.saturating_add(n) <= MAX_TOTAL {
-                st.bytes += n;
-                return self.store_line(st, stream, &text, cut);
-            }
-            st.truncated = true;
-            let kept = st.bytes;
-            self.full(st, stream, "details", kept, MAX_TOTAL);
-            if !talk() {
-                return;
-            }
-        }
         if st.talk.saturating_add(n) > MAX_TALK {
             st.silent = true;
             let kept = st.talk;
@@ -189,7 +183,7 @@ impl Sink {
         );
     }
 
-    /// What is no longer stored from here on: `details` (all but what the seat says) or `all`.
+    /// What is no longer kept as events from here on (`all`; an older aibd also wrote `details`).
     fn full(&self, st: &mut State, stream: &'static str, what: &str, kept: u64, max: u64) {
         self.write(
             st,
@@ -201,11 +195,17 @@ impl Sink {
 
     fn closed(&self, stream: &'static str, why: &str) {
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        self.write(
-            &mut st,
-            "session.output_closed",
-            serde_json::json!({"id": self.session, "stream": stream, "why": why}),
-        );
+        let p = serde_json::json!({"id": self.session, "stream": stream, "why": why});
+        if let Some(w) = st.seg.as_mut() {
+            w.append("session.output_closed", p.clone());
+        }
+        self.write(&mut st, "session.output_closed", p);
+        st.closed = st.closed.saturating_add(1);
+        if st.closed >= 2 {
+            if let Some(w) = st.seg.as_mut() {
+                w.close();
+            }
+        }
     }
 }
 
@@ -391,11 +391,19 @@ pub fn start_with(
     more: Option<More>,
     wired: bool,
 ) {
+    let seg = crate::output_seg::session_dir(&store, session_id)
+        .map(|_| crate::output_seg::Writer::new(store.clone(), session_id));
+    if seg.is_none() {
+        tracing::error!(session = %session_id, "session id names no output folder: output not stored");
+    }
     let sink = Arc::new(Sink {
         store,
         session: session_id.to_owned(),
         agg: aggregate_id(session_id),
-        st: Mutex::new(State::default()),
+        st: Mutex::new(State {
+            seg,
+            ..State::default()
+        }),
         on_stdout,
         more,
         wired,
@@ -414,6 +422,53 @@ pub fn start_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SID: &str = "s_0123456789abcdef";
+
+    /// A sink's state whose segments are beside `store` on a disk with room.
+    fn state(store: &Arc<Store>) -> Mutex<State> {
+        Mutex::new(State {
+            seg: Some(crate::output_seg::Writer::with_free(
+                store.clone(),
+                SID,
+                crate::output_seg::root(store).join(SID),
+                Box::new(|_: &std::path::Path| Some(100 * 1024 * 1024 * 1024)),
+            )),
+            ..State::default()
+        })
+    }
+
+    /// The records in the session's segments, in order: (type, stream, line).
+    fn in_segments(store: &Store) -> Vec<(String, String, String)> {
+        let dir = crate::output_seg::session_dir(store, SID).unwrap();
+        let Some(told) = crate::output_seg::told(store, SID).unwrap() else {
+            return Vec::new();
+        };
+        let segs = crate::output_seg::segments(&dir, &told, true);
+        let hi = crate::output_seg::last_n(&segs);
+        crate::output_seg::records(&dir, &segs, 1, hi)
+            .iter()
+            .map(|v| {
+                (
+                    v["type"].as_str().unwrap_or_default().to_owned(),
+                    v["payload"]["stream"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    v["payload"]["line"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// The stdout and stderr lines in the segments, in order.
+    fn seg_lines(store: &Store) -> Vec<String> {
+        in_segments(store)
+            .into_iter()
+            .filter(|(t, _, _)| t == LINE)
+            .map(|(_, _, l)| l)
+            .collect()
+    }
 
     fn lines(input: &[u8], cap: usize) -> Vec<(Vec<u8>, usize, bool)> {
         let mut r = BufReader::with_capacity(4, input);
@@ -439,9 +494,9 @@ mod tests {
         let h = heard.clone();
         let sink = Sink {
             store: store.clone(),
-            session: "s_0123456789abcdef".into(),
-            agg: aggregate_id("s_0123456789abcdef"),
-            st: Mutex::new(State::default()),
+            session: SID.into(),
+            agg: aggregate_id(SID),
+            st: state(&store),
             on_stdout: Some(Box::new(move |l: &[u8], _: bool| {
                 h.lock()
                     .unwrap()
@@ -459,18 +514,10 @@ mod tests {
         sink.line("stdout", b"own\n", false);
         sink.line("stdout", b"other\n", false);
         sink.line("stderr", b"own\n", false);
-        let kept: Vec<String> = store
-            .events_of(&aggregate_id("s_0123456789abcdef"), 0, 10)
-            .unwrap()
+        let kept: Vec<String> = in_segments(&store)
             .iter()
-            .map(|e| {
-                format!(
-                    "{} {} {}",
-                    e.sequence,
-                    e.payload["stream"].as_str().unwrap_or_default(),
-                    e.payload["line"].as_str().unwrap_or_default()
-                )
-            })
+            .enumerate()
+            .map(|(i, (_, stream, line))| format!("{} {stream} {line}", i + 1))
             .collect();
         assert_eq!(
             kept,
@@ -498,9 +545,9 @@ mod tests {
         let h = heard.clone();
         let sink = Sink {
             store: store.clone(),
-            session: "s_0123456789abcdef".into(),
-            agg: aggregate_id("s_0123456789abcdef"),
-            st: Mutex::new(State::default()),
+            session: SID.into(),
+            agg: aggregate_id(SID),
+            st: state(&store),
             on_stdout: Some(Box::new(move |l: &[u8], _: bool| {
                 h.lock()
                     .unwrap()
@@ -513,12 +560,7 @@ mod tests {
             let raw = format!("{l}\r\n");
             sink.line("stdout", raw.as_bytes(), *cut);
         }
-        let kept = store
-            .events_of(&aggregate_id("s_0123456789abcdef"), 0, 10)
-            .unwrap()
-            .iter()
-            .map(|e| e.payload["line"].as_str().unwrap_or_default().to_owned())
-            .collect();
+        let kept = seg_lines(&store);
         let heard = heard.lock().unwrap().clone();
         (kept, heard)
     }
@@ -554,9 +596,9 @@ mod tests {
         let store = Arc::new(Store::open(&d.path().join("db.sqlite")).unwrap());
         let sink = Sink {
             store: store.clone(),
-            session: "s_0123456789abcdef".into(),
-            agg: aggregate_id("s_0123456789abcdef"),
-            st: Mutex::new(State::default()),
+            session: SID.into(),
+            agg: aggregate_id(SID),
+            st: state(&store),
             on_stdout: None,
             more: None,
             wired: false,
@@ -590,33 +632,28 @@ mod tests {
         r#"{"type":"assistant","message":{"content":[{"type":"text","text":"the answer"}]}}"#;
     const DONE: &str = r#"{"type":"result","is_error":false,"result":"the answer"}"#;
 
-    /// Andy 12-10 (5b560): once the store of a seat was full its answers were gone too. Full, a
-    /// tool's use and result, a thought, a plain line and stderr are no longer stored; what the
-    /// seat says and the end of its turn are, after one event that says which.
+    /// 001c4 12-11 (DECISION-seat-output-no-cap): 32 MB is no longer a bound. Every line goes to
+    /// the segments; the events keep only what the seat says, for an older aibd.
     #[test]
-    fn a_full_store_still_keeps_what_the_seat_says() {
+    fn every_line_is_kept_and_the_events_keep_what_the_seat_says() {
         let (_d, store, sink) = a_seat();
-        let at = MAX_TOTAL - 10;
-        sink.st.lock().unwrap().bytes = at;
         for l in [TOOL, USE, THOUGHT, "plain", ANSWER, TOOL, DONE] {
             sink.line("stdout", l.as_bytes(), false);
         }
         sink.line("stderr", ANSWER.as_bytes(), false);
         assert_eq!(
-            stored(&store),
-            [
-                format!("full: details {at}/{MAX_TOTAL}").as_str(),
-                ANSWER,
-                DONE
-            ],
-            "reason: answer_lost_or_detail_kept_when_full"
+            seg_lines(&store),
+            [TOOL, USE, THOUGHT, "plain", ANSWER, TOOL, DONE, ANSWER],
+            "reason: line_not_in_segment"
         );
+        assert_eq!(stored(&store), [ANSWER, DONE], "reason: talk_copy_wrong");
     }
 
-    /// The same with a store really filled, through the readers a session has, and read back from
-    /// the file opened again: the tools' 34 MB stop at the bound, the answer after them is there.
+    /// Andy 12-10 (5b560): 34 MB of tool output stopped the store and the answer after it was
+    /// lost. Through the readers a session has, read back from the store opened again: every tool
+    /// line, the answer after them, both streams' ends, and the segments closed and whole.
     #[test]
-    fn an_answer_after_a_really_full_store_reads_back() {
+    fn thirty_four_mb_and_the_answer_after_it_read_back() {
         let d = tempfile::tempdir().unwrap();
         let db = d.path().join("db.sqlite");
         let store = Arc::new(Store::open(&db).unwrap());
@@ -627,42 +664,44 @@ mod tests {
             stdout: Box::new(std::io::Cursor::new(out)),
             stderr: Box::new(std::io::empty()),
         };
-        start(store.clone(), "s_0123456789abcdef", out);
+        start(store.clone(), SID, out);
         // each reader lets go of the store when its stream has ended
         while Arc::strong_count(&store) > 1 {
             std::thread::yield_now();
         }
         drop(store);
-        let got = stored(&Store::open(&db).unwrap());
-        let tools = got.iter().filter(|l| **l == long).count();
+        let store = Store::open(&db).unwrap();
+        let got = seg_lines(&store);
         assert_eq!(
-            tools,
-            usize::try_from(MAX_TOTAL).unwrap() / (long.len() + 1),
-            "reason: bound_not_held"
+            got.iter().filter(|l| **l == long).count(),
+            144,
+            "reason: tool_lines_lost"
         );
-        let said: Vec<&str> = got
+        assert_eq!(got[144..], [ANSWER, DONE], "reason: answer_lost");
+        let closed = in_segments(&store)
             .iter()
-            .map(String::as_str)
-            .filter(|l| *l != long && !l.is_empty())
-            .collect();
-        assert!(said[0].starts_with("full: details "), "{}", said[0]);
-        assert_eq!(said[1..], [ANSWER, DONE], "reason: answer_lost_when_full");
-    }
-
-    /// The line that finds the store full is an answer: it is stored, after the event.
-    #[test]
-    fn the_answer_that_finds_the_store_full_is_kept() {
-        let (_d, store, sink) = a_seat();
-        sink.st.lock().unwrap().bytes = MAX_TOTAL;
-        sink.line("stdout", ANSWER.as_bytes(), false);
-        assert_eq!(
-            stored(&store),
-            [
-                format!("full: details {MAX_TOTAL}/{MAX_TOTAL}").as_str(),
-                ANSWER
-            ],
-            "reason: the_answer_at_the_edge_lost"
+            .filter(|(t, _, _)| t == "session.output_closed")
+            .count();
+        assert_eq!(closed, 2, "reason: stream_end_not_kept");
+        let dir = crate::output_seg::session_dir(&store, SID).unwrap();
+        let told = crate::output_seg::told(&store, SID).unwrap().unwrap();
+        let segs = crate::output_seg::segments(&dir, &told, false);
+        assert!(
+            segs.len() >= 4,
+            "reason: not_cut_in_segments {}",
+            segs.len()
         );
+        assert!(
+            segs.iter()
+                .all(|s| s.state == crate::output_seg::State::Closed),
+            "reason: segment_not_closed"
+        );
+        // the events: what the seat said, and each stream's end (in the order the streams ended)
+        let said: Vec<String> = stored(&store)
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(said, [ANSWER, DONE], "reason: talk_copy_wrong");
     }
 
     /// What the seat says has a bound of its own: reached, one more event says so, and nothing
@@ -671,11 +710,7 @@ mod tests {
     fn what_the_seat_says_stops_at_its_own_bound() {
         let (_d, store, sink) = a_seat();
         let room = u64::try_from(ANSWER.len() + 1).unwrap();
-        {
-            let mut st = sink.st.lock().unwrap();
-            st.truncated = true;
-            st.talk = MAX_TALK - room;
-        }
+        sink.st.lock().unwrap().talk = MAX_TALK - room;
         for _ in 0..3 {
             sink.line("stdout", ANSWER.as_bytes(), false);
         }
@@ -687,6 +722,11 @@ mod tests {
                 format!("full: all {MAX_TALK}/{MAX_TALK}")
             ],
             "reason: talk_not_bounded"
+        );
+        assert_eq!(
+            seg_lines(&store),
+            [ANSWER, ANSWER, ANSWER, DONE],
+            "reason: segments_bound_by_talk"
         );
     }
 
@@ -720,9 +760,9 @@ mod tests {
     }
 
     /// 5b560 12-10: one line with a 1 MB picture, twice as Claude's Read prints it. Neither is
-    /// stored, its kind and size are, the line is whole JSON, and it counts as what was stored.
+    /// stored, its kind and size are, and the line is whole JSON.
     #[test]
-    fn a_picture_in_a_tool_result_is_left_out_and_counts_as_stored() {
+    fn a_picture_in_a_tool_result_is_left_out() {
         let pic = "iVBORw0KGgo+/A==".repeat(64 * 1024);
         let raw = format!(
             r#"{{"type":"user","message":{{"content":[{{"tool_use_id":"t","type":"tool_result","content":[{{"type":"image","source":{{"type":"base64","data":"{pic}","media_type":"image/png"}}}}]}}]}},"tool_use_result":{{"type":"image","file":{{"base64":"{pic}","type":"image/png"}}}}}}"#
@@ -733,7 +773,7 @@ mod tests {
             "stdout",
             Box::new(std::io::Cursor::new(format!("{raw}\nnext\n"))),
         );
-        let kept = stored(&store);
+        let kept = seg_lines(&store);
         let v: serde_json::Value = serde_json::from_str(&kept[0]).expect("reason: line_not_json");
         let size = format!("left out: {} bytes", pic.len() / 4 * 3);
         let block = &v["message"]["content"][0];
@@ -752,24 +792,6 @@ mod tests {
             "reason: second_copy_stored"
         );
         assert_eq!(kept[1], "next");
-        assert_eq!(
-            sink.st.lock().unwrap().bytes,
-            u64::try_from(kept[0].len() + 1 + "next".len() + 1).unwrap(),
-            "reason: counted_more_than_stored"
-        );
-    }
-
-    /// A line cut at its cap counts as the cap, not as what the program printed.
-    #[test]
-    fn a_cut_line_counts_as_what_is_stored() {
-        let (_d, _store, sink) = a_seat();
-        let raw = format!("{}\n", "b ".repeat(MAX_LINE));
-        pump(&sink, "stdout", Box::new(std::io::Cursor::new(raw)));
-        assert_eq!(
-            sink.st.lock().unwrap().bytes,
-            u64::try_from(MAX_LINE + 1).unwrap(),
-            "reason: counted_more_than_stored"
-        );
     }
 
     /// Only a long value of the two keys goes: a short one, the words inside a text a tool

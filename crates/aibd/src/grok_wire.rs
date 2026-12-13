@@ -360,6 +360,21 @@ pub fn turn_args(base_argv: &[String], turn_idx: usize, prompt_file: &str) -> Ve
     out
 }
 
+/// The one tool a grok safe seat's turns were seen to use (08de5 11-25, grok 1.0.70 with the
+/// seat's words, EVIDENCE-brand-grok): xAI's own search of X posts, by the name its `tool_call`
+/// line gives. Nothing on this machine; the seat's words take every other tool away.
+const SEEN_TOOLS: &[&str] = &["X search:"];
+
+/// The tool a `tool_call` line names.
+fn tool_call(line: &Value) -> Option<String> {
+    (line.get("type").and_then(Value::as_str) == Some("tool_call")).then(|| {
+        line.get("toolName")
+            .and_then(Value::as_str)
+            .unwrap_or(crate::turn_wire::UNNAMED)
+            .to_owned()
+    })
+}
+
 /// grok as a [`Brand`] of [`crate::turn_wire`]: the prompt in a private file
 /// (`--prompt-file`), `-s` on turn 1 and `-r` after; its `text` pieces gathered into one
 /// `assistant` line said before the `result`.
@@ -390,6 +405,12 @@ impl Brand for Grok {
         }
         out.extend(translate_line(raw, &mut self.text));
         out
+    }
+    fn tools(&self) -> &'static [&'static str] {
+        SEEN_TOOLS
+    }
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        tool_call
     }
     fn finish(&mut self) -> Vec<String> {
         assistant_line(&std::mem::take(&mut self.text))
@@ -766,6 +787,26 @@ mod tests {
                 nothing_loaded(bad).is_err(),
                 "reason: unread_listing_opened {bad}"
             );
+        }
+    }
+
+    /// EVIDENCE-brand-grok-08de5-1125: the one tool line a measured turn printed goes on; any
+    /// other tool, and one with no name, is on no list.
+    #[test]
+    fn only_groks_own_search_goes_on() {
+        let on = |v: serde_json::Value| {
+            Grok::default().tool_used()(&v)
+                .is_none_or(|t| Grok::default().tools().contains(&t.as_str()))
+        };
+        assert!(on(
+            json!({"type": "tool_call", "title": "X search:", "toolName": "X search:"})
+        ));
+        assert!(on(json!({"type": "text", "data": "run_terminal_command"})));
+        for v in [
+            json!({"type": "tool_call", "toolName": "run_terminal_command"}),
+            json!({"type": "tool_call", "title": "X search:"}),
+        ] {
+            assert!(!on(v.clone()), "reason: grok_tool_went_on {v}");
         }
     }
 }

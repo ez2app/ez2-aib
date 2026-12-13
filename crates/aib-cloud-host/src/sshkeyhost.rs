@@ -116,6 +116,8 @@ pub struct HostPaths {
     pub stop_run: PathBuf,
     /// `/etc/ez2`: whose computer is whose ([`crate::cards`]).
     pub etc: PathBuf,
+    /// The entry's key file ([`crate::entryfile::FILE`]).
+    pub entry: PathBuf,
 }
 
 impl HostPaths {
@@ -134,6 +136,7 @@ impl HostPaths {
             stopped: PathBuf::from(stoplist::DIR),
             stop_run: PathBuf::from(crate::stopowed::RUN_DIR),
             etc: PathBuf::from("/etc/ez2"),
+            entry: PathBuf::from(crate::entryfile::FILE),
         }
     }
 }
@@ -1190,6 +1193,9 @@ impl<E: Exec> SshHost for RealHost<E> {
     }
 }
 
+/// sshd's list of revoked keys, in `/etc/ez2` (`RevokedKeys /etc/ez2/revoked.krl`).
+const REVOKED_KEYS: &str = "revoked.krl";
+
 /// The name a stop's temporary files carry in the place of an operation's: under the jump files'
 /// lock one that is there was left by a stop that was killed.
 const STOP_OP: &str = "stop";
@@ -1239,6 +1245,113 @@ impl<E: Exec> WhomHost for RealHost<E> {
 
     fn set_whom_done(&mut self, whom: &Whom) -> bool {
         stopmarks::set_whom_done(&self.paths.stopped, whom)
+    }
+}
+
+impl<E: Exec> crate::stopcard::CardHost for RealHost<E> {
+    fn card(&self, serial: &str) -> Result<Option<crate::cards::Card>, String> {
+        let path = self.paths.etc.join("cards").join(serial);
+        match self.cards().card(serial) {
+            Some(c) => Ok(Some(c)),
+            None => match fs::symlink_metadata(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err("card_unread".to_owned()),
+            },
+        }
+    }
+
+    fn serials(&self) -> Result<Vec<String>, String> {
+        let dir = self.paths.etc.join("cards");
+        let read = || -> std::io::Result<Vec<String>> {
+            fs::read_dir(&dir)?
+                .map(|n| Ok(n?.file_name().to_string_lossy().into_owned()))
+                .collect()
+        };
+        match read() {
+            // whatever else is there is no card: a serial is only ever one of these
+            Ok(mut n) => {
+                n.retain(|n| crate::gate::hex_code(n));
+                n.sort();
+                Ok(n)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(_) => Err("cards_unread".to_owned()),
+        }
+    }
+
+    fn computer_file(&self, id: &str) -> Result<Option<crate::cards::Computer>, String> {
+        WhomHost::computer(self, id)
+    }
+
+    fn stopped_list(&self) -> Result<Stopped, String> {
+        self.read_stopped().map_err(|b| b.word().to_owned())
+    }
+
+    fn list_rows(&mut self, rows: &[(stoplist::Kind, String)], why: &str) -> Result<(), String> {
+        RealHost::list_rows(self, rows, why)
+    }
+
+    fn list_lost(
+        &mut self,
+        rows: &[(stoplist::Kind, String)],
+        why: &str,
+    ) -> Result<Result<(), String>, String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "clock".to_owned())?
+            .as_secs();
+        let at = stoplist::Place {
+            dir: &self.paths.stopped,
+            owner_uid: self.owner.uid,
+            read_policy: self.read_policy,
+            wait: &|| self.wait_a_bit(),
+        };
+        let krl = self.paths.etc.join(REVOKED_KEYS);
+        let keygen = |words: &[&str]| -> Option<String> {
+            let mut argv = vec![crate::sshkeywrite::SSH_KEYGEN];
+            argv.extend_from_slice(words);
+            let out = self.exec.run(&argv, b"", 4 * 1024 * 1024, 30).ok()?;
+            String::from_utf8(out).ok()
+        };
+        stoplist::add_then(
+            &at,
+            now,
+            rows,
+            why,
+            |_| true,
+            |s| crate::revokedkeys::remake(s, &krl, &keygen).map_err(str::to_owned),
+        )
+        .map_err(|b| b.word().to_owned())
+    }
+}
+
+impl<E: Exec> crate::stopentry::EntryHost for RealHost<E> {
+    fn take_entry(&mut self, tenant: &str, fp: &str) -> Result<usize, String> {
+        let lock = crate::entryfile::EntryLock::take(&self.paths.stopped, &|| self.wait_a_bit())?;
+        // under the lock a temporary file of ours was left by a stop that was killed
+        let tmp = crate::sshkeywrite::temp_path(&self.paths.entry, STOP_OP);
+        if fs::symlink_metadata(&tmp).is_ok_and(|m| m.file_type().is_file()) {
+            let _ = fs::remove_file(&tmp);
+        }
+        crate::entryfile::take_out(&lock, &self.paths.entry, tenant, fp, self.owner, STOP_OP)
+            .map(|t| t.lines)
+            .map_err(|e| match e {
+                WriteBad::Refused(w) | WriteBad::RolledBack(w) | WriteBad::Stuck(w, _) => {
+                    w.to_owned()
+                }
+            })
+    }
+
+    fn entry_in(&self, tenant: &str, fp: &str) -> Result<bool, String> {
+        crate::entryfile::still_in(&self.paths.entry, tenant, fp).map_err(str::to_owned)
+    }
+
+    fn member_entries(
+        &self,
+        tenant: &str,
+        member: &str,
+    ) -> Result<Vec<crate::entryfile::EntryLine>, String> {
+        crate::entryfile::member_keys(&self.paths.entry, tenant, member).map_err(str::to_owned)
     }
 }
 
@@ -1480,6 +1593,7 @@ mod tests {
                 stopped: d.join("stopped"),
                 stop_run: d.join("run"),
                 etc: d.join("etc"),
+                entry: d.join("ez2-entry/authorized_keys"),
             },
             exec: fake,
             owner: {

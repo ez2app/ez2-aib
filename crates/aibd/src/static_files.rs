@@ -78,11 +78,54 @@ const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 /// The largest user file served (S107-userhtml); a bigger one falls back to the built-in file.
 pub const MAX_USER_FILE: u64 = 4 * 1024 * 1024;
 
+/// S107-userhtml's whole page (乙): off in this release (5b560 12:3x, DECISION-custom-screen
+/// 「11-18 的整頁功能這一版先關」). `<data dir>/web/` then gives `/user.css` only; `/` and every
+/// other path are the built-in table's. A leftover `web/index.html` is not served, but
+/// [`web_source`] still says `user` for it: the restricted mode stays on, the safe side, until
+/// the file is gone (no loosening decided here).
+pub const WHOLE_PAGE: bool = false;
+
 /// The user's page folder (`<data dir>/web`), set once by the server at start.
 static USER_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 pub fn set_user_dir(dir: std::path::PathBuf) {
     let _ = USER_DIR.set(dir);
+}
+
+/// The data folder (the user's page folder's parent), once the server set it.
+pub fn data_dir() -> Option<std::path::PathBuf> {
+    USER_DIR
+        .get()
+        .and_then(|d| d.parent())
+        .map(std::path::Path::to_path_buf)
+}
+
+/// 自訂畫面 甲: `GET /user.css` (the style in use) and `/user-draft.css` (the draft, for the
+/// 「看改好的」 tab); only these two names. Always `200 text/css`, empty when there is none or it
+/// may not be served ([`crate::web_custom::css_ok`]): the built-in look.
+pub fn serve_style(data: &std::path::Path, method: &Method, path: &str) -> Option<Response> {
+    let dir = match path {
+        "/user.css" => data.join("web"),
+        "/user-draft.css" => data.join("web-draft"),
+        _ => return None,
+    };
+    if method != Method::GET && method != Method::HEAD {
+        return None;
+    }
+    let body = crate::web_custom::served(&dir);
+    let out = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/css; charset=utf-8")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::REFERRER_POLICY, "no-referrer")
+        .header(header::CACHE_CONTROL, "no-cache, no-store")
+        .header(header::CONTENT_LENGTH, body.len());
+    let body = if *method == Method::HEAD {
+        Body::empty()
+    } else {
+        Body::from(body)
+    };
+    out.body(body).ok()
 }
 
 /// Who serves `/` now: `user` (a usable `index.html` in the user's folder), `builtin` (the
@@ -237,9 +280,24 @@ pub async fn fallback(req: Request) -> Response {
     if let Some(rest) = builtin_path(&path) {
         return serve(ASSETS, req.method(), rest, req.headers());
     }
+    // 自訂畫面 甲: the two style names, before any other user file (read each time, no cache)
+    if path == "/user.css" || path == "/user-draft.css" {
+        if let Some(data) = data_dir() {
+            let m = req.method().clone();
+            if let Ok(Some(r)) =
+                tokio::task::spawn_blocking(move || serve_style(&data, &m, &path)).await
+            {
+                return r;
+            }
+        }
+        return error_response(ErrorCode::NotFound, "no such file", &request_id());
+    }
     // a user file never stands in for a built-in file (the built-in page loads its own
     // /assets/… with the credential in the tab): only `/` and paths the table does not have
-    if let Some(root) = USER_DIR.get().filter(|_| !shadows_builtin(ASSETS, &path)) {
+    if let Some(root) = USER_DIR
+        .get()
+        .filter(|_| WHOLE_PAGE && !shadows_builtin(ASSETS, &path))
+    {
         let (m, h) = (req.method().clone(), req.headers().clone());
         let root = root.clone();
         let p = path.clone();

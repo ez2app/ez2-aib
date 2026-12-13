@@ -9,10 +9,19 @@
   cargo reuse the knifed build and every later run fails for the wrong reason.
 - Passes (rc 0) only if CMD fails AND the output names TEST_NAME as failed.
   "Everything went red" does not count: the knife must hit its own test.
+- A test that could not run where it ran (no node for the page test) is UNVERIFIED,
+  rc 3: red for want of a tool is not the knife's doing (aeb5c M1 on the read-by-card
+  receipt, 12-11: 35 page knives counted as biting on "node not found").
 """
 import argparse
 import subprocess
 import sys
+
+
+# What a test says when the machine could not run it; each one makes the verdict UNVERIFIED.
+NOT_RUN = (
+    "node not found (",  # crates/aibd/tests/page_static.rs
+)
 
 
 def main():
@@ -46,9 +55,11 @@ def main():
     failed = sorted({ln.split()[1] for ln in out.splitlines()
                      if ln.startswith("test ") and ln.rstrip().endswith("FAILED")})
     hit = any(a.expect_fail in t for t in failed)
-    verdict = "BITES" if p.returncode != 0 and hit else "MISSES"
-    print(f"KNIFE {a.expect_fail}: {verdict} rc={p.returncode} failed={failed}")
-    return 0 if verdict == "BITES" else 1
+    not_run = [w.strip(" (") for w in NOT_RUN if w in out]
+    verdict = "UNVERIFIED" if not_run else "BITES" if p.returncode != 0 and hit else "MISSES"
+    said = f" not_run={not_run}" if not_run else ""
+    print(f"KNIFE {a.expect_fail}: {verdict} rc={p.returncode} failed={failed}{said}")
+    return 0 if verdict == "BITES" else 3 if verdict == "UNVERIFIED" else 1
 
 
 if __name__ == "__main__":

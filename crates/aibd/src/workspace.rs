@@ -643,6 +643,11 @@ pub fn disk_of(p: &Path) -> Option<Disk> {
     disk_at(&p).filter(|d| d.total > 0)
 }
 
+/// The bytes free on the disk `p` is on (any file the page sends keeps 10 GiB free).
+pub(crate) fn free_bytes(p: &Path) -> Option<u64> {
+    disk_at(p).map(|d| d.available)
+}
+
 /// Unix: ask the filesystem `p` is on, and only it (statvfs). Listing every mount (sysinfo
 /// `Disks`) waited on a sleeping network mount for 30 s and more, so `GET /api/v1/host` never
 /// answered (lin's OrbStack NFS mount; tests/workspace.rs:86 red 3 runs in 5 at 865edcb6).

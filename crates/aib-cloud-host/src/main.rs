@@ -8,6 +8,7 @@
 //! aib-cloud-host probe netns                                  (internal: prints the netns inode)
 //! aib-cloud-host site verify [<code>] [--records dir] [--thin vg/pool] [--json]
 //! aib-cloud-host site scan <domain> [--records dir] [--opened dir]   (official checksums, runnable / dot files under uploads, PHP changed in 7 days, administrators against the opening record; read-only, changes nothing)
+//! aib-cloud-host site copy-main <customer> <test code> --main <main code> --plan [--list <file>]   (the main site onto its test site: reads both, changes nothing, prints the plan; 0 / 30 a check / 3 unread / 2 use)
 //! aib-cloud-host site quarantine <code> --reason <r> --plan   (also: unquarantine, quarantine-archive; plan only)
 //! aib-cloud-host site create <domain> --plan [--blank] [--tenant <id>]   (numbers, title, first administrators, the customer's quota and the ten steps of opening a site; plan only)
 //! aib-cloud-host site create <domain> --apply <plan.json> [--tenant <id>]   (B1: recompute the plan under the host lock, same hash, then the clone only; undone on failure)
@@ -29,7 +30,10 @@
 //! aib-cloud-host card-call   (internal: root's look at one line of a host card, through sudo from the gate's account; two lines on standard input, no arguments)
 //! aib-cloud-host card-check --all   (whether every card the gate has bound would come in by root's own files; read-only)
 //! aib-cloud-host card-register --cert <file> --customer <c> --member <m> --owner <base64 point> --end <unix> [--computer c-…] [--apply]   (a host card, all five parts or none; without --apply only looked at; approved sheets only)
+//! aib-cloud-host card-register … --check [--expect-tenant <t>]   (read-only: `fact <name> <value>` lines for program, tenant, card, computers, cards, owners, binding, ca, stopped, then the PLAN line or the refusal; never with --apply)
+//! aib-cloud-host card-unregister --serial <16 hex> --expect-card-sha <64 hex> [--apply]   (a registered card's file, then its computer's, out again if still as registered; owners, binding and ca.pub kept; under the host lock)
 //! aib-cloud-host card-bind add|remove <serial> <key>   (internal: run by card-register as the gate's account)
+//! aib-cloud-host sudoers-show [--user <name>]   (what sudo reads for the gate's account: include, name, rule and nsswitch lines; read-only)
 //! aib-cloud-host site usage [--sample-seconds N] [--json]   (what each site really uses and what ARC advises; read-only)
 //! aib-cloud-host op status [<op id>] | op unfinished <target> | op recovered <op id> | op archive <op id> [--target <t>]   (journals and the host lock; recovered closes a checked operation; archive moves a finished journal aside, or a damaged one once the person names its target)
 //! aib-cloud-host op stop <op id> --plan | op stop <op id> --apply <plan.json>   (E11: a stuck operation's own processes, by pid and start time; --apply only from an approved sign sheet: SIGTERM, then SIGKILL, then `failed stopped_at_<step>`)
@@ -75,6 +79,11 @@ mod cards;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod cardwrite;
+// card-register --check and card-unregister: what a card sheet did in bash (12-12)
+#[cfg(unix)]
+mod cardregcheck;
+#[cfg(unix)]
+mod cardunregister;
 #[cfg(unix)]
 mod cfdns;
 #[cfg(unix)]
@@ -122,6 +131,8 @@ mod rostercmd;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod signedplan;
+#[cfg(unix)]
+mod siteinfocmd;
 // its first users, the key and the login, come next
 #[cfg(unix)]
 #[allow(dead_code)]
@@ -182,6 +193,11 @@ mod site_push_tar;
 mod site_remove_op;
 #[cfg(unix)]
 mod sitednscmd;
+// own_host_key / ensure_own are for `site ssh-login` (aeb5c), which is not here yet; recorded / own
+// are ssh people's (r21d), one file since the next-r21d merge
+#[cfg(unix)]
+#[allow(dead_code)]
+mod sitehostkey;
 #[cfg(unix)]
 mod siteidentity;
 #[cfg(unix)]
@@ -194,6 +210,9 @@ mod siteremovecmd;
 mod siteremovelic;
 #[cfg(unix)]
 mod sitescancmd;
+// `site copy-main`: the main site onto its test site, the plan (DESIGN-ez2pm-site-copy-rust r2, slice 2)
+#[cfg(unix)]
+mod sitecopycmd;
 #[cfg(unix)]
 mod sitescheduler;
 #[cfg(unix)]
@@ -202,9 +221,6 @@ mod siteusercron;
 mod siteverify;
 #[cfg(unix)]
 mod speccmd;
-// P2a-1: what P2a-2's `ssh-key` command writes with; nothing calls it until then
-#[cfg(unix)]
-mod sitehostkey;
 #[cfg(unix)]
 mod sshkeycmd;
 #[cfg(unix)]
@@ -216,6 +232,11 @@ mod sshpeople;
 mod sshpeoplelog;
 #[cfg(unix)]
 mod sshpeopleread;
+#[cfg(unix)]
+mod sudoersshow;
+// the host program swapped in by the new build itself, for a thin swap sheet (12-12 丙)
+#[cfg(unix)]
+mod hostswap;
 // P2a-2 / P2b: the real host behind SshHost; the `site ssh-key` command line calls it next
 #[cfg(unix)]
 mod sshkeyhost;
@@ -228,6 +249,17 @@ mod sshkeyopen;
 // the jump files' own lock
 #[cfg(unix)]
 mod jumpfile;
+// stopping a customer's key at the entry
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopentry;
+// the entry's key file under a lock of its own
+#[cfg(unix)]
+#[allow(dead_code)]
+mod entryfile;
+#[cfg(unix)]
+#[allow(dead_code)]
+mod stopcard;
 #[cfg(unix)]
 #[allow(dead_code)]
 mod stopclean;

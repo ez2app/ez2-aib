@@ -38,6 +38,16 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "summary":"清理空間:只列 AI 工具留下的舊版、下載快取與紀錄檔,你勾、你確認,才搬進 AIB 的垃圾桶(7 天後才真的刪)",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
         "platforms":["macos","windows"],"permissions":["files.delete.listed"],"updated":"2026-11-27",
+        "titles":{
+        "zh-TW":"清理空間",
+        "ko":"디스크 정리",
+        "ja":"ディスクの整理",
+        "en":"Disk cleanup"},
+        "summaries":{
+        "zh-TW":"清理空間:只列 AI 工具留下的舊版、下載快取與紀錄檔,你勾、你確認,才搬進 AIB 的垃圾桶(7 天後才真的刪)",
+        "ko":"디스크 정리: AI 도구가 남긴 이전 버전, 다운로드 캐시, 로그 파일만 보여 줍니다. 직접 선택하고 확인한 것만 AIB 휴지통으로 옮깁니다(실제 삭제는 7일 후).",
+        "ja":"ディスクの整理:AI ツールが残した古いバージョン、ダウンロードキャッシュ、ログファイルだけを一覧にします。あなたが選んで確認したものだけを AIB のごみ箱へ移します(本当に削除するのは 7 日後)。",
+        "en":"Disk cleanup: lists only old versions, download caches and log files left by AI tools. Only what you tick and confirm moves to AIB's trash (deleted for good after 7 days)."},
         "icon":"broom"}"#,
     ),
     // ebab8 22:31: the file is here; its work (aib-sys priority, thermal switch) is c2f0b's, which
@@ -48,6 +58,16 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "summary":"效能與溫度:熱或記憶體吃緊時只降 AIB 自己開的程式的優先順序、太熱時暫不開新席;優化鈕列出要做的事,你確認才做",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
         "platforms":["macos","windows"],"permissions":["processes.priority","seats.close.idle"],"updated":"2026-11-27",
+        "titles":{
+        "zh-TW":"效能與溫度",
+        "ko":"성능과 온도",
+        "ja":"パフォーマンスと温度",
+        "en":"Performance and heat"},
+        "summaries":{
+        "zh-TW":"效能與溫度:熱或記憶體吃緊時只降 AIB 自己開的程式的優先順序、太熱時暫不開新席;優化鈕列出要做的事,你確認才做",
+        "ko":"성능과 온도: 컴퓨터가 뜨겁거나 메모리가 부족하면 AIB가 직접 실행한 프로그램의 우선순위만 낮춥니다. 너무 뜨거우면 새 좌석을 잠시 열지 않습니다. 최적화 버튼은 할 일을 보여 주고, 확인한 뒤에만 실행합니다.",
+        "ja":"パフォーマンスと温度:本体が熱いときやメモリが足りないときは、AIB が自分で起動したプログラムの優先度だけを下げます。熱すぎるときは新しい席をしばらく開きません。最適化ボタンはやることを一覧にし、あなたが確認してから実行します。",
+        "en":"Performance and heat: when the computer runs hot or low on memory, only the programs AIB itself started get a lower priority; when it is too hot, no new seat opens for now. The optimize button lists what it would do and does it only after you confirm."},
         "icon":"thermo"}"#,
     ),
     // DESIGN-multi-account-plugin-ebab8-1127 r1 (6770f): accounts and relaying them
@@ -57,6 +77,16 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "summary":"多帳號接力:同一家 AI 先登入好幾組帳號,一組用到上限,新開的席自動改用下一組;加、刪、排順序都要你確認",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
         "platforms":["macos","windows"],"permissions":["accounts.relay"],"updated":"2026-11-27",
+        "titles":{
+        "zh-TW":"多帳號接力",
+        "ko":"계정 릴레이",
+        "ja":"アカウントリレー",
+        "en":"Account relay"},
+        "summaries":{
+        "zh-TW":"多帳號接力:同一家 AI 先登入好幾組帳號,一組用到上限,新開的席自動改用下一組;加、刪、排順序都要你確認",
+        "ko":"계정 릴레이: 같은 AI의 계정을 여러 개 미리 로그인해 두면, 하나가 한도에 도달했을 때 새로 여는 좌석이 자동으로 다음 계정을 씁니다. 추가, 삭제, 순서 변경은 모두 직접 확인해야 합니다.",
+        "ja":"アカウントリレー:同じ AI のアカウントを複数ログインしておくと、1 つが上限に達したとき、新しく開く席は自動で次のアカウントを使います。追加・削除・並べ替えはすべてあなたの確認が必要です。",
+        "en":"Account relay: sign in to several accounts of the same AI ahead of time; when one reaches its limit, newly opened seats switch to the next one automatically. Adding, removing and reordering all need your confirmation."},
         "icon":"key"}"#,
     ),
     // FLOW 1.1 (AI Dev Flow 做法 r2): its own database file and routes (crate::dev_flow); the
@@ -1044,6 +1074,53 @@ mod tests {
         // a plugin folder may not leave out its commands; only aibd's own table may
         let t = BUILTIN[0].1;
         assert!(aib_plugin::parse(t, BUILTIN[0].0).is_err());
+    }
+
+    /// R22 (PLAN-builtin-plugin-i18n-39ac5-1211, 18992 said yes to the form): each built-in has
+    /// its title and summary in the page's four languages, and the Chinese summary is `summary`
+    /// itself, word for word. The card keeps its own words (they are not in `aib/i18n`), so this
+    /// is the only test that sees them. The title is checked first, so a title line taken out is
+    /// told as that and not as a missing language.
+    #[test]
+    fn every_builtin_plugin_speaks_four_languages() {
+        const LANGS: [&str; 4] = ["zh-TW", "en", "ja", "ko"];
+        let mut want = LANGS.to_vec();
+        want.sort_unstable();
+        let said = |b: &std::collections::BTreeMap<String, String>| -> Vec<String> {
+            b.iter()
+                .filter(|(_, v)| !v.trim().is_empty())
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        assert_eq!(BUILTIN.len(), 3);
+        for (name, text) in BUILTIN {
+            let m = aib_plugin::parse_builtin(text, name).expect("reason: builtin_not_read");
+            let card = aib_plugin::card::of_plugin(&m);
+            for l in LANGS {
+                let s = card.shown(l);
+                assert!(
+                    s.lang.as_deref() == Some(l) && s.title != m.name,
+                    "reason: builtin_title_is_code {name} {l}: {:?} {:?}",
+                    s.lang,
+                    s.title
+                );
+            }
+            assert_eq!(
+                said(&m.info.titles),
+                want,
+                "reason: builtin_lang_missing {name} titles"
+            );
+            assert_eq!(
+                said(&m.info.summaries),
+                want,
+                "reason: builtin_lang_missing {name} summaries"
+            );
+            assert_eq!(
+                m.info.summaries.get("zh-TW"),
+                Some(&m.summary),
+                "reason: builtin_zh_not_summary {name}"
+            );
+        }
     }
 
     /// 3e53b PRE-READ A2: built-in is where the plugin comes from, never its `developer`.

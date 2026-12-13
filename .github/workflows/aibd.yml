@@ -458,7 +458,7 @@ jobs:
           # K3 the quote made optional
           ik lib.rs '        quote: text(o, "quote")?,' \
              '        quote: opt_text(o, "quote").ok().flatten().unwrap_or_default(), // knife' \
-             a_review_needs_andy_a_quote
+             a_review_needs_andy_a_quote_and_a_no_needs_a_why
           # K4 replayed by time instead of file order
           lk $'    let mut lines: Vec<&str> = text.split(\'\\n\').collect();' \
              $'    let mut lines: Vec<&str> = { let mut v: Vec<&str> = text.split(\'\\n\').collect(); let t = v.pop(); v.sort_by_key(|s| s.split("\\"at_ms\\":").nth(1).and_then(|r| r.split(\',\').next()).and_then(|n| n.parse::<i64>().ok()).unwrap_or(0)); v.extend(t); v }; // knife' \
@@ -4127,6 +4127,9 @@ jobs:
           ./crates/aib-cloud/knives/knives-cloud-sshname-001c4.sh
           ./crates/aib-cloud/knives/knives-cloud-sshuserplan-001c4.sh
           ./crates/aib-cloud/knives/knives-cloud-sshrole-001c4.sh
+          ./crates/aib-cloud/knives/knives-cloud-sitecopy-rows-18992.sh
+          ./crates/aib-cloud/knives/knives-cloud-siteinfo-18992.sh
+          ./crates/aib-cloud/knives/knives-sitecopy-18992.sh
       # S66-4 shadow (7b81e, 519d0 11-15): which knives this pull request would have had to run if a knife
       # whose inputs did not change could be skipped. Nothing is skipped; never turns the cell red.
       - name: knife-affected (shadow)
@@ -4801,11 +4804,13 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-golivelock-c2f0b.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cardgate-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cardentry-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-cardrenew-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sitecode-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-signedops-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-signedpeople-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshpeople-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshrole-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-logincard-001c4.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-workererr-6770f.sh
@@ -4828,5 +4833,12 @@ jobs:
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopowed-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopwhom-18992.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-stopexpiry-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sitehostkey-9ad07.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-entry-member-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-sitecopy-s2-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-readcard-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-siteinfo-18992.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-entry-9ad07.sh
           ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-entry.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-cardsub-001c4.sh
+          ./crates/aib-cloud-host/knives/knives-cloud-host-hostswap-001c4.sh

@@ -29,8 +29,8 @@ kd() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --test seat_input_dgrs "$4"; }
 # SI4 the guard keeps a confirmed page off act: nothing can be typed
 ke crates/aibd/src/guard.rs \
-   '    if !reads && path != PAIR_REVOKE && path != ACT {' \
-   '    if !reads && path != PAIR_REVOKE { // knife' \
+   '    if !reads && path != PAIR_REVOKE && path != ACT && !file {' \
+   '    if !reads && path != PAIR_REVOKE && !file { // knife' \
    two_texts_reach_the_one_running_provider_one_line_each
 # SI5 a dgrs seat takes input
 ke crates/aibd/src/seat_input.rs \

@@ -118,13 +118,14 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         DEV_FLOW_PROJECT_TREE, DEV_FLOW_PROJECT_WAITING, DEV_FLOW_PROJECT_WAITS,
         DEV_FLOW_RESOURCES, DEV_FLOW_RULEBOOK, DEV_FLOW_RULEBOOKS, DEV_FLOW_RULEBOOK_CHANGES,
         DEV_FLOW_RULEBOOK_CONNECT, DEV_FLOW_RULEBOOK_GRAPH, DEV_FLOW_RULEBOOK_PROMPT, DOC, EVENTS,
-        EVENTS_STREAM, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
+        EVENTS_STREAM, FILE, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
         NODE_ASSIGNMENTS, NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE,
         PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
         PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, POWER, PREFS, PREVIEW, PREVIEW_DRYRUN,
         PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN,
         SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT,
-        SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
+        SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE,
+        VERSION, WEB_PREVIEW_REDEEM,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -141,6 +142,11 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
             .layer(axum::extract::DefaultBodyLimit::max(
                 crate::media::ACT_BODY_MAX,
             ))
+            .fallback(nope),
+        // SPEC-paste-any-file: a file's own bytes, streamed; the route counts them itself (at
+        // most 1 GiB, Content-Length a must), so only it has no body limit
+        FILE => post(crate::attach_file::put)
+            .layer(axum::extract::DefaultBodyLimit::disable())
             .fallback(nope),
         CONTACTS => get(crate::contacts_api::list).fallback(nope),
         FLOWS => get(crate::contacts_api::flows).fallback(nope),
@@ -226,6 +232,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
             .delete(sessions::delete_one)
             .fallback(nope),
         SESSION_OUTPUT => get(sessions::output).fallback(nope),
+        SESSION_OUTPUT_SEGMENTS => get(sessions::output_segments).fallback(nope),
         PAIR_CODES => post(pair_api::create_code).fallback(nope),
         PAIR_CODE => get(pair_api::get_code)
             .delete(pair_api::cancel)
@@ -243,6 +250,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         SESSION_POLICY => get(crate::session_policy_setup::state).fallback(nope),
         OWNER_CHECK => get(crate::owner_probe_win::state).fallback(nope),
         GUIDE => get(crate::guide::get).fallback(nope),
+        WEB_PREVIEW_REDEEM => post(crate::web_preview::redeem).fallback(nope),
         _ => return None,
     })
 }

@@ -99,10 +99,10 @@ pub fn is_code(s: &str) -> bool {
 pub(crate) async fn persona_name_or_uid(st: &AppState, uid: &str) -> String {
     let (personas, u) = (st.personas.clone(), uid.to_owned());
     tokio::task::spawn_blocking(move || {
-        personas
-            .cards()
-            .ok()
-            .and_then(|c| c.into_iter().find(|x| x.uid == u).map(|x| x.name))
+        crate::personas::shown_cards(personas.as_ref())
+            .into_iter()
+            .find(|x| x.uid == u)
+            .map(|x| x.name)
     })
     .await
     .ok()
@@ -188,7 +188,36 @@ pub fn view_with(
         // ([`crate::usage::Board::seat_models`]); null here, as the three above, and for a
         // seat that has not said (`model` is what it was opened with, an alias maybe)
         "model_seen": serde_json::Value::Null,
+        // filled by the list for an agy seat when the user's own agy is newer than the measured
+        // one seats run ([`crate::agy_pin`]): that version; null here, as the four above
+        "provider_newer": serde_json::Value::Null,
+        // filled by the list for a seat that runs without what was said before
+        // ([`restart_notice`]): one fixed word the page has its own sentence for; null here
+        "restart_notice": serde_json::Value::Null,
     })
+}
+
+/// The word [`restart_notice`] gives.
+pub(crate) const STARTED_ANEW: &str = "started_anew";
+
+/// The brands whose every start is a new conversation (`revive::rejoin_with`; claude and codex
+/// go on with theirs).
+const ANEW_BRANDS: &[&str] = &["agy", "copilot", "grok"];
+
+/// Whether the person is told that the program behind a seat does not know what was said
+/// before (5b560 12-12; afb95, aeb5c REVIEW-agy-1529-live L1): a seat of [`ANEW_BRANDS`] that
+/// runs, or waits to, after a program of it ran earlier. Each start of such a seat begins a new
+/// conversation, also the one aibd makes by itself after an update, while the page still shows
+/// the old words.
+/// `sessions`: the seat's, oldest first. One that left the queue or could not be started heard
+/// nothing and does not count. (Not read off `pid`: a brand that runs one program a turn has
+/// none between turns, so its row says 0.) One that was still in the queue when aibd stopped is
+/// `interrupted` as one that ran is, and counts: the person is told once too often (afb95 N1).
+fn restart_notice(provider: &str, sessions: &[aib_store::SessionRow]) -> Option<&'static str> {
+    let (last, before) = sessions.split_last()?;
+    let runs = last.state == "running" || last.state == "pending";
+    let heard = |s: &aib_store::SessionRow| !["cancelled", "failed"].contains(&s.state.as_str());
+    (ANEW_BRANDS.contains(&provider) && runs && before.iter().any(heard)).then_some(STARTED_ANEW)
 }
 
 /// Why each seat's program was last refused at the gate: one of aibd's own fixed words
@@ -497,10 +526,7 @@ pub async fn create(State(st): State<AppState>, headers: HeaderMap, body: Body) 
 pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value>> {
     let seats = st.store.seats()?;
     let metas = st.store.seat_metas()?;
-    let cards = st.personas.cards().unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "persona cards unreadable; seat names shown without them");
-        Vec::new()
-    });
+    let cards = crate::personas::shown_cards(st.personas.as_ref());
     let mut out = views(&seats, &metas, &cards);
     // 519d0 自測 r3 M3: a seat waiting for a session slot says where it stands and the limit
     let queued = st.sessions.queued_seats();
@@ -530,6 +556,17 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
         v["repo_copy"] = copy;
         v["start_refused_why"] = why;
         v["model_seen"] = seen;
+        let newer = match v["provider"].as_str() {
+            Some("agy") => serde_json::json!(crate::agy_pin::newer()),
+            _ => serde_json::Value::Null,
+        };
+        v["provider_newer"] = newer;
+        let provider = v["provider"].as_str().unwrap_or_default().to_owned();
+        if ANEW_BRANDS.contains(&provider.as_str()) {
+            let id = v["seat_id"].as_str().unwrap_or_default().to_owned();
+            let notice = restart_notice(&provider, &st.store.sessions_of_seat(&id)?);
+            v["restart_notice"] = serde_json::json!(notice);
+        }
     }
     // second slice: what each such seat sent back and the step it stands at (sent_trail)
     let private = st.sessions.private_dir().to_path_buf();
@@ -629,10 +666,11 @@ pub const HOST_READS: [&str; 3] = [
 pub const HOST_TOOLS: [&str; 2] = ["mcp__aibd__host_list", "mcp__aibd__host_exec"];
 
 /// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): its site tools, and nothing of a shell.
-pub const SITE_TOOLS: [&str; 7] = [
+pub const SITE_TOOLS: [&str; 8] = [
     "mcp__aibd__site_list",
     "mcp__aibd__site_status",
     "mcp__aibd__site_logs",
+    "mcp__aibd__site_info",
     "mcp__aibd__site_push",
     "mcp__aibd__site_push_list",
     "mcp__aibd__site_push_undo",
@@ -844,7 +882,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 20] = [
+pub const WORK_DENY_NAMES: [&str; 23] = [
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -873,6 +911,14 @@ pub const WORK_DENY_NAMES: [&str; 20] = [
     "dev-flow.sqlite",
     "dev-flow.sqlite-wal",
     "dev-flow.sqlite-shm",
+    // every seat's whole output (output_seg::DIR, aeb5c REVIEW-seat-output-segments M2): a work
+    // seat opened before the folder was first made would read it once it is there
+    crate::output_seg::DIR,
+    // the login card's last ten logins: a customer site's admin logins and names (afb95
+    // REVIEW-site-login-card M1), made at the first login, after a work seat may be open
+    crate::site_login::RECENT_FILE,
+    // which system-wide keys are on (afb95 REVIEW-design-rail-R2b-hotkeys N1)
+    crate::hotkey_cfg::FILE,
 ];
 
 /// The most paths one work seat is read-denied by name; more and the seat is not opened.
@@ -3585,8 +3631,12 @@ async fn open_checked_inner(
             return (StatusCode::BAD_REQUEST, Json(body)).into_response();
         }
     }
-    let personas = st.personas.clone();
-    let cards = match tokio::task::spawn_blocking(move || personas.cards()).await {
+    let (personas, uid) = (st.personas.clone(), req.persona_uid.clone());
+    let cards = match tokio::task::spawn_blocking(move || {
+        crate::personas::open_cards(personas.as_ref(), &uid)
+    })
+    .await
+    {
         Ok(Ok(c)) => c,
         Ok(Err(e)) => return unavailable(&e),
         Err(_) => return internal(),
@@ -4802,6 +4852,7 @@ mod tests {
             "messages.sqlite",
             "chat-keep.json",
             "runs-key",
+            "output.noindex",
         ] {
             assert!(has(&format!("/d/{n}")), "reason: named_not_denied {n}");
         }
@@ -5526,6 +5577,70 @@ mod tests {
         );
     }
 
+    /// PN10, PN11: the word the page tells the person by.
+    #[test]
+    fn only_a_seat_that_ran_before_is_said_to_start_anew() {
+        let one = |state: &str, by: Option<&str>| aib_store::SessionRow {
+            session_id: "ses".into(),
+            seat_id: Some("seat_a".into()),
+            pid: 0, // what such a seat's row says: no program between turns
+            argv0: None,
+            argc: 0,
+            state: state.into(),
+            holds_slot: false,
+            started_at: "2026-12-12T00:00:00Z".into(),
+            ended_at: None,
+            ended_by: by.map(str::to_owned),
+            exit_code: None,
+            signal: None,
+            stop_status: None,
+            stop_reason: None,
+            updated_at: "2026-12-12T00:00:00Z".into(),
+        };
+        let (ran, now) = (
+            one("interrupted", Some("aibd_restart")),
+            one("running", None),
+        );
+        let told = Some(STARTED_ANEW);
+        let again = [ran.clone(), now.clone()];
+        for brand in ["agy", "copilot", "grok"] {
+            let said = restart_notice(brand, &again);
+            assert_eq!(said, told, "reason: not_told_{brand}");
+        }
+        let waits = [ran.clone(), one("pending", None)];
+        assert_eq!(
+            restart_notice("agy", &waits),
+            told,
+            "reason: queue_not_told"
+        );
+        assert_eq!(restart_notice("agy", &[]), None);
+        assert_eq!(
+            restart_notice("agy", std::slice::from_ref(&now)),
+            None,
+            "reason: told_at_the_first_start"
+        );
+        // the one before left the queue or did not start: nothing was heard
+        for nothing in [
+            one("cancelled", Some("api")),
+            one("failed", Some("spawn_failed")),
+            one("failed", Some("policy_refused")),
+        ] {
+            let heard = restart_notice("agy", &[nothing, now.clone()]);
+            assert_eq!(heard, None, "reason: told_of_nothing");
+        }
+        // stopped: nothing runs, nothing to say yet
+        let stopped = [ran.clone(), one("stopped", Some("api"))];
+        assert_eq!(
+            restart_notice("agy", &stopped),
+            None,
+            "reason: told_stopped"
+        );
+        for brand in ["claude", "codex"] {
+            let said = restart_notice(brand, &again);
+            assert_eq!(said, None, "reason: told_of_a_seat_that_knows_{brand}");
+        }
+    }
+
     /// Andy 11-29 (n=60; 3e53b 04:50): a gate's refusal carries `why`, one of aibd's own fixed
     /// words, when its message ends with one; any other refusal has no `why` (the page then
     /// says only that the seat did not start).
@@ -5589,7 +5704,7 @@ mod tests {
     fn a_gate_refusal_says_why_in_a_fixed_word() {
         let said = |m: &str| session_refused(&ApiError::new(ErrorCode::ProgramNotAllowed, m));
         let v = said(
-            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)",
+            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.29 only) (agy_version)",
         );
         assert_eq!(v["why"], "agy_version", "reason: why_not_said {v}");
         assert_eq!(v["code"], "program_not_allowed");

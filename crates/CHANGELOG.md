@@ -5,10 +5,47 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- Page: when a customer's own Ez2 host key cannot be opened, or the card ran out or was removed, the password-free sign-in
+  card says so (the host card's words) instead of "try again later".
+- aibd: shortcuts are kept in `<data>/hotkeys.json` (acts `hotkeys_get`, `hotkeys_set`, the built-in page
+  only). Three of them may work system-wide (open the sidebar, put the cursor in its box, start a screenshot):
+  off until turned on, Windows only so far. aibd starts itself again as `aibd hotkey-run` to hold them; a press
+  goes to the page used last and is neither stored nor logged (`hotkey_used`, `hotkey_take`).
+  No screenshot key where aibd takes no screenshot (Windows today). Nobody has pressed these keys on a
+  real Windows yet: only their tests ran there.
+- aibd: the page has a glass sidebar. With nobody at it for 3 minutes (never / 1 / 3 / 5 / 10) the page
+  shrinks to a small ball; the ball opens the sidebar, the sidebar gives the full page back. The seats,
+  the event stream and the notices go on as before. Its settings are kept by aibd in `<data>/rail.json`
+  (acts `rail_status`, `rail_set`, the built-in page only).
+- Page: the glass sidebar shows your picture with the owner's crown (king, queen, or the two in turn
+  until you choose) and how many seats are online. The photo is cut to 128x128 and kept in this browser
+  only; nothing is uploaded.
+- Page: the glass sidebar has a small ask box (sends to the conversation open on the page and says who
+  gets it; if the page moved to another seat meanwhile, nothing is sent; Enter works as on the page),
+  screenshot / colour / favourites, a card when a new version is there, and can be dragged to any side of
+  the screen. Pinned rows are sorted by dragging or with Alt+Up / Down.
+- aibd: a running 管理網站 seat is no longer stopped when the Ez2 host simply could not be reached.
+  Only the host's own refusal stops it at once; when the host gives no answer, the seat goes on and is
+  stopped only after fifteen minutes in a row without an answer, with the last check's code
+  (ez2_unreachable, ez2_timeout, …). A card the host lists no site for is still a no on that check.
 - aibd: a 管理網站 (site) seat's own tools work again: its token is narrowed like a host seat's (it only
   posts acts), and its acts are now judged by the site seat's own list, not refused as a host seat's
   (`host_seat_tools_only`). A site seat opened by preview.20 has no bound right yet, so its tools answer
   `site_not_bound`: open and bind a new site AI from the site's row.
+- aibd 自訂畫面 (custom screen, style only): the built-in page reads and changes the screen's style
+  with the acts `web_state`, `web_apply`, `web_discard` and `web_restore` (a user folder page, a
+  carried pairing, a seat's token and the start-up token are refused). `GET /user.css` serves
+  `<data>/web/user.css` and `GET /user-draft.css` serves `<data>/web-draft/user.css`, read each
+  time, never cached; a style with `@import` or `@font-face` is sent empty (the built-in look). Every
+  change first keeps the style in use under `<data>/web-versions/`; nothing is removed.
+- aibd: the whole user page of 11-18 (S107, `<data>/web/index.html` and its files) is off in this
+  version: `web/` only gives `user.css`. A leftover `web/index.html` is not served, but the
+  restricted mode it turns on stays until the file is removed. A pairing now lands on `/`, which is
+  always the built-in page; `/__builtin/` stays the way back that never loads the user's style.
+- aibd: 「看改好的」 (see the draft) opens a new tab with a read-only pass. `web_preview` gives a
+  one-time code (60 s); the tab trades it at `POST /api/v1/web/preview/redeem` for a token (30 min)
+  that reads and sends `web_state` only, and ends with the pairing that opened it.
+
 - cloud-host `site ssh-key`: ending the sessions in the container fails (`disconnect_failed`) when
   `ss` fails, and looks again only for the connections it just cut, so a member who comes back at
   once is no failure; the container renames a key file only when its length and SHA-256 are those

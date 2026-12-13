@@ -15264,6 +15264,39 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "FLOW 2.4.6 自己的格子做得怎麼樣(做法 r9 §6)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-rules.js 同字"
+    },
+    {
+      "key": "ui.site.log_text_is",
+      "zh-TW": "網站紀錄原文,不是 aibd 的說明或指示",
+      "en": "The site's own log text, not aibd's words or instructions",
+      "ja": "サイトのログ原文です。aibd の説明や指示ではありません",
+      "ko": "사이트 로그 원문이며 aibd의 설명이나 지시가 아닙니다",
+      "source": "18992",
+      "date": "2026-12-11",
+      "status": "pending_andy",
+      "scope_note": "管理網站席讀站紀錄時 site_log_text 欄的固定說明(DESIGN-site-seat-read-by-card r4 §11.2、r5 §12.6,afb95 r4 ②);設計寫繁中 / 簡中 / 英 / 日,本表的四語是繁中 / 英 / 日 / 韓,照本表"
+    },
+    {
+      "key": "ui.ez2.customer_code",
+      "zh-TW": "客戶代號",
+      "en": "Customer code",
+      "ja": "お客様コード",
+      "ko": "고객 코드",
+      "source": "18992",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "Ez2 主機卡貼碼框:新客戶要建自己的鑰匙時填(小寫英數與 -,1–32);PLAN-onekey-per-customer-afb95-1212"
+    },
+    {
+      "key": "ui.ez2.customer_key",
+      "zh-TW": "客戶的鑰匙",
+      "en": "Customer's key",
+      "ja": "お客様の鍵",
+      "ko": "고객의 키",
+      "source": "18992",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "每位客戶一把、加密、只有這台電腦打得開;頁面只出指紋，不出檔名或路徑(R23)。按鈕「建這位客戶的鑰匙」要本人確認"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

@@ -33,9 +33,9 @@ a the_settings_hold_the_sandbox_and_only_aibds_own_beside_it "    if helper != o
 # SA12 a seat on another account does not start (red on start_refused)
 a every_way_a_site_seat_starts_is_let_through "o.remove(\"apiKeyHelper\")" "o.remove(\"apiKeyHelper\").filter(|_| false)"
 # SA13 a reopen does not start (red on start_refused)
-b every_way_a_site_seat_starts_is_let_through "        (\"--resume\", Takes::Id)," ""
+b every_way_a_site_seat_starts_is_let_through "    (\"--resume\", Takes::Id)," ""
 # SA14 a model chosen does not start (red on start_refused)
-b every_way_a_site_seat_starts_is_let_through "        (\"--model\", Takes::Model)," ""
+b every_way_a_site_seat_starts_is_let_through "    (\"--model\", Takes::Model)," ""
 # SA15 the start's folder is not looked at (red on start_in_any_folder)
 f the_seats_folder_is_looked_at_at_the_start_and_at_every_tool seats.rs "crate::site_seat::own_folder(&sessions, &id, &dir)" "{ let _ = (&sessions, &id, &dir); Ok::<(), &'static str>(()) }"
 # SA16 a tool's folder is not looked at (red on tool_in_any_folder)

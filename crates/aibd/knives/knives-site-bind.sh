@@ -23,7 +23,7 @@ r no_fingerprint_where_it_would_not_help "Host::No(c) => return Verdict::Unread(
 # SB8 a grant taken back works again once its file is put back (red on bind_put_back)
 r kept_read_back_and_taken_back "Ok(true) => Err(NOT_BOUND)," "Ok(true) => Ok(kept),"
 # SB9 a tool more, the version the same (red on bind_rights_version)
-r the_rights_are_the_tools_a_site_seat_gets "        \"mcp__aibd__site_logs\"," ""
+r the_rights_are_the_tools_a_site_seat_gets "    \"mcp__aibd__site_info\"," ""
 s() { python3 -I scripts/knife.py crates/aibd/src/site_seat.rs "$2" "$3" --expect-fail "$1" -- cargo test -p aibd --locked --lib "$1"; }
 # SB10 a tool runs without the right (red on tool_without_right)
 s no_site_tool_runs_without_the_right "    (by.may)(&held, ask.need())?;" ""

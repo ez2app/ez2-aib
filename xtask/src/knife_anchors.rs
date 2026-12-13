@@ -31,6 +31,10 @@
 //! Each knife's `--expect-fail` name is also looked up in the test target its command runs
 //! (`knife-testnames:` line, `NOTEST` rows, rc 1; [`crate::knife_testname`]).
 //!
+//! A knife file's control (`aib-xtask knife-control`, [`crate::knife_control`]) is read too: the
+//! text of each `--mark FILE TEXT` / `--insert-before FILE LINE` is held to the same exactly once
+//! (`knife-controls:` line).
+//!
 //! Not read: knives that patch files their own way (for example
 //! `scripts/check-win-job-knives.sh`, an inline Python replace on a fixed
 //! file). Those are listed in the PR, not guessed at here.
@@ -758,7 +762,131 @@ pub fn knives_os(text: &str) -> String {
 /// anchor not exactly once, 2 = something could not be read.
 pub fn run(root: &Path) -> u8 {
     let (files, knives, unresolved) = collect(root);
-    check(&files, &knives, &unresolved, root)
+    let rc = check(&files, &knives, &unresolved, root);
+    rc.max(check_marks(&files, root))
+}
+
+/// A text an `aib-xtask knife-control` call changes: where the call is, the file, the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    pub at: String,
+    pub file: String,
+    pub text: String,
+    /// A `--mark`, whose line must be a comment; an `--insert-before` may name any line.
+    pub comment: bool,
+}
+
+/// The marks of every `knife-control` call in one workflow / script text, and the calls that
+/// could not be read (a word that is not plain text, a FILE or TEXT missing, no mark at all).
+pub fn marks_in(name: &str, text: &str) -> (Vec<Mark>, Vec<String>) {
+    let (mut marks, mut unresolved) = (Vec::new(), Vec::new());
+    for (n, line) in logical_lines(text) {
+        let at = format!("{name}:{n}");
+        let ws = match words(&line) {
+            Ok(ws) => ws,
+            Err(e) => {
+                let code = !line.trim_start().starts_with('#');
+                if code && line.contains(" knife-control ") {
+                    unresolved.push(format!("{at}: {e}"));
+                }
+                continue;
+            }
+        };
+        let is = |w: &Word, t: &str| w.literal().is_some_and(|l| l == t);
+        for cmd in ws.split(|w| w.op) {
+            let Some(k) = cmd.iter().position(|w| is(w, "knife-control")) else {
+                continue;
+            };
+            let before = marks.len() + unresolved.len();
+            let mut in_command = false;
+            let mut rest = cmd[k + 1..].iter();
+            while let Some(w) = rest.next() {
+                if in_command {
+                    in_command = !is(w, "--then");
+                } else if is(w, "--") {
+                    in_command = true;
+                } else if is(w, "--mark") || is(w, "--insert-before") {
+                    let mut plain = || {
+                        let w = rest.next().and_then(Word::literal);
+                        w.filter(|t| t != "--")
+                    };
+                    match (plain(), plain()) {
+                        (Some(file), Some(text)) => marks.push(Mark {
+                            at: at.clone(),
+                            file,
+                            text,
+                            comment: is(w, "--mark"),
+                        }),
+                        _ => unresolved.push(format!(
+                            "{at}: a knife-control mark's FILE or TEXT is missing or not plain text"
+                        )),
+                    }
+                }
+            }
+            if marks.len() + unresolved.len() == before {
+                unresolved.push(format!("{at}: knife-control with no mark read"));
+            }
+        }
+    }
+    (marks, unresolved)
+}
+
+/// [`marks_in`] every file read, each text exactly once in its file and a `--mark` in a comment
+/// line: 0, 1 (one is not), 2 (one could not be read).
+fn check_marks(files: &[PathBuf], root: &Path) -> u8 {
+    let (mut marks, mut unresolved) = (Vec::new(), Vec::new());
+    for f in files {
+        let rel = f.strip_prefix(root).unwrap_or(f).display().to_string();
+        // a file that does not read is [`collect`]'s unresolved already
+        if let Ok(t) = std::fs::read_to_string(f) {
+            let (m, u) = marks_in(&rel.replace('\\', "/"), &lf(&t));
+            marks.extend(m);
+            unresolved.extend(u);
+        }
+    }
+    let mut bad = 0;
+    for m in &marks {
+        let found = std::fs::read_to_string(root.join(&m.file)).map(|t| {
+            let t = lf(&t);
+            let code = m.comment && !crate::knife_control::in_comment(&m.file, &t, &m.text);
+            (count(&t, &m.text), code)
+        });
+        let shown: String = m.text.trim().chars().take(70).collect();
+        match found {
+            Ok((1, true)) => {
+                bad += 1;
+                println!(
+                    "FAIL  {}  {}  control in no comment line: {shown:?}",
+                    m.at, m.file
+                );
+            }
+            Ok((1, false)) => println!("ok    {}  {}  control {shown:?}", m.at, m.file),
+            Ok((n, _)) => {
+                bad += 1;
+                println!(
+                    "FAIL  {}  {}  control found {n} times: {shown:?}",
+                    m.at, m.file
+                );
+            }
+            Err(e) => {
+                bad += 1;
+                println!("FAIL  {}  {}  cannot read target: {e}", m.at, m.file);
+            }
+        }
+    }
+    for u in &unresolved {
+        println!("UNRESOLVED  {u}");
+    }
+    println!(
+        "knife-controls: {} marks, {bad} not once or not in a comment, {} unresolved",
+        marks.len(),
+        unresolved.len()
+    );
+    match (unresolved.is_empty(), bad) {
+        (false, _) => 2,
+        (true, 0) => 0,
+        _ => 1,
+    }
 }
 
 /// Every workflow / script file read, the knives found and what could not be read.
@@ -1177,6 +1305,65 @@ mod tests {
             let _ = std::fs::remove_dir_all(r);
         }
         assert_eq!(rcs, [0, 1, 1, 2]);
+    }
+
+    /// 9 (刀檔對照組): a knife-control's marks are read past its commands, `--insert-before` too;
+    /// what is not plain text is unresolved; a comment and a file's name are no call.
+    #[test]
+    fn a_controls_marks_are_read() {
+        let x = "cargo run -q --locked -p aib-xtask -- knife-control --name X0";
+        let text = format!(
+            "# {x} --mark no.rs 'no'\n\
+             bash knives-knife-control-9ad07.sh\n\
+             {x} --mark src/a.rs '// one' \\\n  --run 'test a::=2' -- cargo test --mark z.rs z \\\n  \
+             --then --mark src/b.js \"// two\" --run 'x=1' -- true\n\
+             {x} --insert-before src/a.rs $'l\\n' --text t --named a -- true\n"
+        );
+        let (marks, unresolved) = marks_in("k.sh", &text);
+        let got: Vec<(&str, &str, &str, bool)> = marks
+            .iter()
+            .map(|m| (m.at.as_str(), m.file.as_str(), m.text.as_str(), m.comment))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("k.sh:3", "src/a.rs", "// one", true),
+                ("k.sh:3", "src/b.js", "// two", true),
+                ("k.sh:6", "src/a.rs", "l\n", false),
+            ]
+        );
+        assert!(unresolved.is_empty(), "{unresolved:?}");
+        for bad in [
+            " --mark \"$F\" 'x' -- true",
+            " --mark src/a.rs -- true | cat",
+            " --run 'x=1' -- true",
+            " --mark src/a.rs 'x",
+        ] {
+            let (_, u) = marks_in("k.sh", &format!("{x}{bad}\n"));
+            assert_eq!(u.len(), 1, "reason: not_unresolved {bad}");
+        }
+    }
+
+    /// 9: the run is red when a control's mark is gone, there twice, or in a line of code; the line
+    /// an `--insert-before` names may be code.
+    #[test]
+    fn run_is_red_when_a_controls_mark_is_not_there_once() {
+        let wf = "      - name: k\n        run: |\n          python3 -I scripts/knife.py src/a.rs '    let x = 1;' 'y' -- true\n          aib-xtask knife-control --name X0 --mark src/a.rs '// m' --run 'x=1' -- true\n";
+        let rcs = [("once", "// m\n"), ("gone", ""), ("twice", "// m\n// m\n")].map(|(tag, m)| {
+            let r = root_with(&format!("mark-{tag}"), wf, &format!("    let x = 1;\n{m}"));
+            let rc = run(&r);
+            let _ = std::fs::remove_dir_all(&r);
+            rc
+        });
+        assert_eq!(rcs, [0, 1, 1]);
+        let rcs = ["--mark", "--insert-before"].map(|o| {
+            let wf = format!("      - name: k\n        run: |\n          aib-xtask knife-control --name X0 {o} src/a.rs 'let x' --run 'x=1' -- true\n          python3 -I scripts/knife.py src/a.rs '    let x = 1;' 'y' -- true\n");
+            let r = root_with(&format!("mark-code{o}"), &wf, "    let x = 1;\n");
+            let rc = run(&r);
+            let _ = std::fs::remove_dir_all(&r);
+            rc
+        });
+        assert_eq!(rcs, [1, 0], "reason: a_mark_in_code_passed");
     }
 
     /// A knife whose --expect-fail name is no test its command reaches makes the run red, though

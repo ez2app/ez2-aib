@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 61] = [
+pub const ACTIONS: [(&str, &str); 63] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -141,6 +141,7 @@ pub const ACTIONS: [(&str, &str); 61] = [
     ),
     (crate::managed_server::OP_ADD, "登記一台主機只給檢查連線用"),
     (crate::ez2_host::OP_ADD, "加入一台 Ez2 主機"),
+    (crate::ez2_host::OP_KEY_NEW, "建一位客戶自己的 Ez2 主機鑰匙"),
     (
         crate::site_seat::OP_WINDOW,
         "讓管理網站席在一段時間內推程式到網站",
@@ -149,6 +150,7 @@ pub const ACTIONS: [(&str, &str); 61] = [
     (crate::ssh_key_page::OP_REMOVE, "撤銷網站的一把 SSH 金鑰"),
     (crate::owner_key_web::OP, "建立這台電腦的擁有者鑰匙"),
     (crate::site_op_web::OP, "在 Ez2 主機上開站 / 停機封存"),
+    (crate::site_login::OP, "免密登入網站後台"),
     (crate::site_register::OP, "登記開站簽核單建的容器"),
     (
         crate::managed_host_web::OP_OPEN_HOST,
@@ -640,6 +642,8 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 _ => return None,
             }
         }
+        // the login card: the site and the login aibd checked, the site's display name last
+        crate::site_login::OP => crate::site_login::plain_words(&v)?,
         crate::site_bind::OP_OPEN => {
             let domain = v["domain"]
                 .as_str()
@@ -1012,6 +1016,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     // a name already listed is host_name_taken before the ask
     (crate::managed_server::OP_ADD, Idle::Checked),
     (crate::ez2_host::OP_ADD, Idle::Checked),
+    // a customer that has its key answers its fingerprint before the ask; no sealer: 501 first
+    (crate::ez2_host::OP_KEY_NEW, Idle::Checked),
     // 管理網站 seat: every push / undo changes the site; every link is a new one
     (crate::site_seat::OP_WINDOW, Idle::Changes),
     // the host answers key_unknown for a key it does not hold
@@ -1074,6 +1080,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     // a member sent, a text that would not go (scan, changed text, the limit) and a council
     // over are refused before the ask
     (crate::dev_flow_council::OP_SEND, Idle::Checked),
+    // every press makes a new token and a new plan; a used one is login_given before any ask
+    (crate::site_login::OP, Idle::Changes),
 ];
 
 /// DECISION-touch-uncounted-andy-5b560-1209 (Andy 12-09 11:07「依你建議」; afb95
@@ -1145,6 +1153,8 @@ pub const WIRED: &[&str] = &[
     // a managed server registered by hand for the reach check only (6770f 11-28, ebab8 21:56)
     crate::managed_server::OP_ADD,
     crate::ez2_host::OP_ADD,
+    // a customer's own Ez2 host key, sealed (PLAN-onekey-per-customer §5)
+    crate::ez2_host::OP_KEY_NEW,
     // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202 r2): the owner's push window for one seat and site
     crate::site_seat::OP_WINDOW,
     crate::site_bind::OP_OPEN,
@@ -1219,6 +1229,9 @@ pub const WIRED: &[&str] = &[
     // AI Dev Flow: 遇事不決's send to an outside AI; the params bind the brand and the whole
     // text aibd made, masked and scanned again on the resend (FLOW 乙段 2.5 §3, afb95 r1 M1, R24)
     crate::dev_flow_council::OP_SEND,
+    // the login card (SPEC-site-login-card r7): the key signs the gate's v3 login plan bytes
+    // ([`ask_signing`]), the window shows the site, the login and the display name last
+    crate::site_login::OP,
 ];
 
 /// How long a ticket lives: the owner answers and the page resends within it.
@@ -1504,9 +1517,11 @@ pub fn ask_signing(ask: &Ask, msg: Vec<u8>) -> Asked {
     }
 }
 
-/// What [`ask_signing`] may have the key sign: the site operation's `ez2-site-op-v1` text only.
+/// What [`ask_signing`] may have the key sign: the site operation's `ez2-site-op-v1` text, and
+/// the login card's v3 login plan ([`crate::site_login::signs_login`]); nothing else.
 pub fn signing_allowed(operation: &str, msg: &[u8]) -> bool {
     operation == crate::site_op_web::OP && msg.starts_with(b"ez2-site-op-v1\n")
+        || (operation == crate::site_login::OP && crate::site_login::signs_login(msg))
 }
 
 /// The fingerprint window's first words after the owner typed the phrase.
@@ -3808,6 +3823,7 @@ mod tests {
             crate::seat_trust::OP,
             crate::owner_key_web::OP,
             crate::site_op_web::OP,
+            crate::site_login::OP,
             crate::site_register::OP,
             crate::account_relay::OP_ADD,
             crate::account_relay::OP_REMOVE,

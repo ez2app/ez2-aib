@@ -561,11 +561,23 @@ pub async fn prefs() -> Response {
 /// prefix, which no user folder file can shadow, unless the user folder page asked for itself.
 pub const BUILTIN_HOME: &str = "/__builtin/";
 
+/// Where a redeemed pairing goes: the built-in page under [`BUILTIN_HOME`] while a user folder
+/// page may serve `/`; with the whole page off (自訂畫面 甲, 39ac5 IFACE §三-1) `/` is always the
+/// built-in page and the one that loads the user's style, so a pairing goes there; a user folder
+/// page that paired for itself goes to `/` too.
+pub fn home_for(to_user: bool, whole_page: bool) -> &'static str {
+    if to_user || !whole_page {
+        "/"
+    } else {
+        BUILTIN_HOME
+    }
+}
+
 /// The exchange page: stores the credential in this tab's `sessionStorage` and leaves
 /// history with `location.replace`, so a reload does not re-send the form. It goes to the
 /// built-in page ([`BUILTIN_HOME`]) unless `to_user` (a user folder page paired for itself).
 pub fn exchange_page(credential: &str, to_user: bool) -> Response {
-    let home = if to_user { "/" } else { BUILTIN_HOME };
+    let home = home_for(to_user, crate::static_files::WHOLE_PAGE);
     // the credential is base64url: safe inside a JS string literal
     let script = format!(
         "try{{sessionStorage.setItem('{STORAGE_KEY}','{credential}')}}catch(e){{}}location.replace('{home}');"
@@ -608,7 +620,7 @@ fn script_page(script: &str) -> Response {
 /// already stored the one it got). Same headers as [`exchange_page`].
 pub fn already_page(to_user: bool) -> Response {
     // (not the same line as exchange_page's: knives-05 anchors on that one)
-    let go = if to_user { "/" } else { BUILTIN_HOME };
+    let go = home_for(to_user, crate::static_files::WHOLE_PAGE);
     script_page(&format!("location.replace('{go}');"))
 }
 
@@ -922,7 +934,7 @@ mod tests {
         assert!(csp.contains("frame-ancestors 'none'"));
         assert!(csp.contains("default-src 'none'"));
         let script = format!(
-            "try{{sessionStorage.setItem('{STORAGE_KEY}','abc_DEF-123')}}catch(e){{}}location.replace('/__builtin/');"
+            "try{{sessionStorage.setItem('{STORAGE_KEY}','abc_DEF-123')}}catch(e){{}}location.replace('/');"
         );
         let want =
             base64::engine::general_purpose::STANDARD.encode(Sha256::digest(script.as_bytes()));
@@ -997,7 +1009,21 @@ mod tests {
                 .unwrap();
             String::from_utf8(b.to_vec()).unwrap()
         };
-        assert!(body(exchange_page("c", false)).contains("location.replace('/__builtin/')"));
+        // 自訂畫面 甲: the whole page is off, `/` is the built-in page (and loads the user's style)
+        assert!(body(exchange_page("c", false)).contains("location.replace('/')"));
         assert!(body(exchange_page("c", true)).contains("location.replace('/')"));
+        assert!(body(already_page(false)).contains("location.replace('/')"));
+        // with a user folder page possible, a built-in pairing goes under /__builtin/
+        assert_eq!(
+            home_for(false, true),
+            BUILTIN_HOME,
+            "reason: built_in_pairing_at_root"
+        );
+        assert_eq!(home_for(true, true), "/");
+        assert_eq!(
+            home_for(false, false),
+            "/",
+            "reason: whole_page_off_still_builtin"
+        );
     }
 }

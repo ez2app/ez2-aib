@@ -79,6 +79,17 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
     crate::talk_limit::SET,
+    crate::rail_cfg::SET,
+    crate::rail_cfg::STATUS,
+    crate::hotkeys::GET,
+    crate::hotkeys::SET,
+    crate::hotkeys::USED,
+    crate::hotkeys::TAKE,
+    crate::web_custom::STATE,
+    crate::web_custom::APPLY,
+    crate::web_custom::DISCARD,
+    crate::web_custom::RESTORE,
+    crate::web_preview::ACT,
     crate::talk_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
@@ -148,6 +159,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::ssh_key_page::CHECK,
     crate::ssh_key_page::REQUEST,
     crate::ssh_key_page::REMOVE,
+    crate::site_login::ADMINS,
+    crate::site_login::OPEN,
+    crate::site_login::RECENT,
     crate::site_op_web::CREATE_PLAN,
     crate::site_op_web::ARCHIVE_PLAN,
     crate::site_op_web::REMOVE_PLAN,
@@ -615,8 +629,33 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
             }
+            // the sidebar's settings are the person's screen: a seat's token neither reads nor sets them
+            if crate::rail_cfg::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the sidebar is set from the built-in page only",
+                );
+            }
+            // the shortcuts are the person's keyboard: a seat's token neither reads nor sets them
+            // and never speaks for a page
+            if crate::hotkeys::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the shortcuts are set from the built-in page only",
+                );
+            }
             // the message-limit switch is the person's: a seat's token neither moves nor reads it
             // (the level file in the data folder is a pace, not a guard: DESIGN-talk-limit-switch)
+            // 自訂畫面: a seat's token neither reads nor changes the screen's style (afb95 題 3)
+            if crate::web_custom::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    crate::web_custom::words("page_only"),
+                );
+            }
             if matches!(
                 body.get("type").and_then(Value::as_str),
                 Some(crate::talk_limit::SET | crate::talk_limit::STATUS)
@@ -933,6 +972,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     };
     // S89-talk-2b: the contact center's two writes are act types too (a confirmed page only)
     let kind = body.get("type").and_then(Value::as_str).map(str::to_owned);
+    // 自訂畫面「看改好的」: a preview token reads the style's state and nothing else, whatever
+    // the act (the guard let it reach act for this one)
+    if page.preview && kind.as_deref() != Some(crate::web_custom::STATE) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "preview_read_only",
+            "a preview only reads",
+        );
+    }
     // 預覽試跑 (3e53b M3): a batch and adding a key never run dry; what was sent (a key among it)
     // is wiped before the refusal, kept nowhere
     // (3e53b PRE-READ-pvtry-rejoin L1) and every act not listed as running dry
@@ -1583,6 +1631,75 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::drive_switch::status(st).await
             };
         }
+        // 自訂畫面 甲 (DECISION-custom-screen-5b560-1211): the screen's style is read and changed
+        // from the built-in page in this pairing only; a user folder page or a carried pairing never
+        Some(
+            crate::web_custom::STATE
+            | crate::web_custom::APPLY
+            | crate::web_custom::DISCARD
+            | crate::web_custom::RESTORE
+            | crate::web_preview::ACT,
+        ) => {
+            if crate::web_custom::refused_to(held_as_user_page(&page).await, page.carried) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    crate::web_custom::words("page_only"),
+                );
+            }
+            let Some(data) = crate::static_files::data_dir() else {
+                return refuse(StatusCode::CONFLICT, "web_not_written", "no data folder");
+            };
+            if kind.as_deref() == Some(crate::web_preview::ACT) {
+                // a preview never asks for another
+                if page.preview {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "preview_read_only",
+                        "a preview only reads",
+                    );
+                }
+                return match crate::web_preview::new_code(page.digest) {
+                    Some((code, expires_at)) => {
+                        Json(serde_json::json!({ "code": code, "expires_at": expires_at }))
+                            .into_response()
+                    }
+                    None => refuse(StatusCode::CONFLICT, "web_not_written", "no code made"),
+                };
+            }
+            let (status, v) = crate::web_custom::act(data, body).await;
+            return (status, Json(v)).into_response();
+        }
+        // the glass sidebar's settings: the built-in page only (a user folder page is HTML an AI
+        // can write); how the screen looks, so a pairing carried over an update may
+        Some(crate::rail_cfg::SET | crate::rail_cfg::STATUS) => {
+            let rail_from_user_page = held_as_user_page(&page).await;
+            if rail_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the sidebar is set from the built-in page only",
+                );
+            }
+            return crate::rail_cfg::act(body).await;
+        }
+        // the shortcuts and the keys' way to a page: the built-in page only, as the sidebar's
+        Some(
+            crate::hotkeys::GET
+            | crate::hotkeys::SET
+            | crate::hotkeys::USED
+            | crate::hotkeys::TAKE,
+        ) => {
+            let keys_from_user_page = held_as_user_page(&page).await;
+            if keys_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the shortcuts are set from the built-in page only",
+                );
+            }
+            return crate::hotkeys::act(&page, body).await;
+        }
         // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
         // only, as talk_resume; the cabin's hour and the rounds stay whatever it says
         Some(k @ (crate::talk_limit::SET | crate::talk_limit::STATUS)) => {
@@ -1665,7 +1782,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
-                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st).await,
+                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st, body, by).await,
                 crate::ez2_host::ADD => crate::ez2_host::add(st, body, by).await,
                 crate::ez2_host::LIST => crate::ez2_host::list(st).await,
                 crate::ez2_host::RUN => crate::ez2_host::run(st, body).await,
@@ -1727,6 +1844,16 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::ssh_key_page::act(&st, body, by).await;
+        }
+        // the login card (SPEC-site-login-card r7): the link logs straight into the site's admin,
+        // so the built-in page in this pairing only (afb95 C2: a user folder's page and a carried
+        // pairing are refused here, a preview token before any act); opening needs the owner's key
+        Some(crate::site_login::ADMINS | crate::site_login::OPEN | crate::site_login::RECENT) => {
+            if held_as_user_page(&page).await || page.carried /* login card: page only */ {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::site_login::act(st, body, by).await;
         }
         // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key
@@ -2610,17 +2737,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     // 5b560 12-08: `media: [id …]` (1 to 4) puts the kept pictures into the seat's own folder
     // and their paths under the words; the built-in page in this pairing only. A picture that
     // is not there or a copy that fails sends nothing.
-    let Ok(media) = crate::media::attach_ids(body.get("media")) else {
+    // SPEC-paste-any-file: `{file, name}` entries too, any file the page streamed to aibd
+    let Ok(media) = crate::attach_file::parse_media(body.get("media")) else {
         return refuse(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "media must be 1 to 4 picture ids",
+            "media must be 1 to 4 picture ids or {file, name}",
         );
     };
     // what the person typed, before any attachment lines: the sent history keeps only this
     let typed = text;
     let with_pictures;
-    let text = if let Some(ids) = media {
+    let mut files_moved = Vec::new();
+    let text = if let Some((ids, files)) = media {
         let user_page_hands_none = page.carried || held_as_user_page(&page).await;
         if user_page_hands_none {
             return refuse(
@@ -2632,10 +2761,52 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         if !crate::seat_trust::seat_id_ok(seat_id) {
             return refuse(StatusCode::BAD_REQUEST, "invalid_request", "bad seat_id");
         }
-        match crate::media::attach_all_to(&st, seat_id, &ids).await {
-            Ok(handed) => with_pictures = crate::media::with_attachments(text, &handed),
-            Err(code) => return crate::media::attach_refused(code),
+        if !files.is_empty() {
+            // afb95 REVIEW-spec-paste-any-file L3: a host or site seat takes the person's words
+            // only; a file goes to a safe, work or dgrs seat
+            let (store, sid) = (st.store.clone(), seat_id.to_owned());
+            let mode = match tokio::task::spawn_blocking(move || store.seat_meta(&sid)).await {
+                Ok(Ok(Some(m))) => m.mode,
+                Ok(Ok(None)) => {
+                    return refuse(StatusCode::NOT_FOUND, "seat_not_found", "no such seat")
+                }
+                _ => {
+                    return refuse(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "seat not read",
+                    )
+                }
+            };
+            if !crate::attach_file::mode_takes_files(mode.as_deref()) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "seat_takes_no_files",
+                    "a host or site seat takes no file",
+                );
+            }
         }
+        let mut t = if ids.is_empty() {
+            text.to_owned()
+        } else {
+            match crate::media::attach_all_to(&st, seat_id, &ids).await {
+                Ok(handed) => crate::media::with_attachments(text, &handed),
+                Err(code) => return crate::media::attach_refused(code),
+            }
+        };
+        if !files.is_empty() {
+            match crate::attach_file::attach_to(&st, seat_id, &files).await {
+                Ok(moved) => {
+                    if ids.is_empty() {
+                        t.push('\n');
+                    }
+                    t.push_str(&crate::attach_file::lines(&moved));
+                    files_moved = moved;
+                }
+                Err(code) => return crate::attach_file::attach_refused(code),
+            }
+        }
+        with_pictures = t;
         with_pictures.as_str()
     } else {
         text
@@ -2649,7 +2820,13 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         user_page: _,
     } = match type_to_seat(&st, &page, seat_id, text).await {
         Ok(t) => t,
-        Err(r) => return *r,
+        Err(r) => {
+            // the files go back to aibd, so the page can send them again
+            if !files_moved.is_empty() {
+                crate::attach_file::give_back_to(&st, seat_id, files_moved).await;
+            }
+            return *r;
+        }
     };
     let Ok(event_id) = crate::sessions::new_id("ev_") else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "no event id");

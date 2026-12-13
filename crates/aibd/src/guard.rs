@@ -30,6 +30,8 @@ pub const SEATS: &str = "/api/v1/seats";
 pub const SEATS_OPEN: &str = "/api/v1/seats/open";
 /// S89-input: a person acts on a seat (only `seat_input` for now).
 pub const ACT: &str = "/api/v1/act";
+/// Any file the person drops on the page, its own bytes (SPEC-paste-any-file-39ac5-1211).
+pub const FILE: &str = crate::attach_file::ROUTE;
 /// S89-talk-2b: the contact center's reads (writes are act types).
 pub const CONTACTS: &str = "/api/v1/contacts";
 pub const FLOWS: &str = "/api/v1/flows";
@@ -177,6 +179,8 @@ pub const SEAT_TREE_DIFF: &str = "/api/v1/seats/{id}/tree/diff";
 pub const SESSIONS: &str = "/api/v1/sessions";
 pub const SESSION: &str = "/api/v1/sessions/{id}";
 pub const SESSION_OUTPUT: &str = "/api/v1/sessions/{id}/output";
+/// A session's output segments (001c4 12-11, API-seat-output-segments r2 §2).
+pub const SESSION_OUTPUT_SEGMENTS: &str = "/api/v1/sessions/{id}/output/segments";
 pub const PAIR_CODES: &str = "/api/v1/pair/codes";
 pub const PAIR_CODE: &str = "/api/v1/pair/codes/{id}";
 pub const PAIR_CONFIRM: &str = "/api/v1/pair/codes/{id}/confirm";
@@ -203,6 +207,9 @@ pub const SESSION_POLICY: &str = "/api/v1/session-policy";
 pub const OWNER_CHECK: &str = "/api/v1/owner-check";
 /// 6770f IFACE-guide r3: the new-user guide's steps (booleans and fixed words only).
 pub const GUIDE: &str = "/api/v1/guide";
+/// 自訂畫面「看改好的」: a new tab trades its one-time code for a read-only token (public;
+/// our own Origin only, as redeem; [`crate::web_preview`]).
+pub const WEB_PREVIEW_REDEEM: &str = "/api/v1/web/preview/redeem";
 
 /// Every route aibd mounts, and the only list it mounts from (`api::router` walks it;
 /// `api::handlers` has no route of its own). The guard skips the bearer check for paths
@@ -217,6 +224,7 @@ pub const ROUTES: &[&str] = &[
     SEATS,
     SEATS_OPEN,
     ACT,
+    FILE,
     CONTACTS,
     FLOWS,
     VERSION,
@@ -295,6 +303,7 @@ pub const ROUTES: &[&str] = &[
     SESSIONS,
     SESSION,
     SESSION_OUTPUT,
+    SESSION_OUTPUT_SEGMENTS,
     PAIR_CODES,
     PAIR_CODE,
     PAIR_CONFIRM,
@@ -310,6 +319,7 @@ pub const ROUTES: &[&str] = &[
     SESSION_POLICY,
     OWNER_CHECK,
     GUIDE,
+    WEB_PREVIEW_REDEEM,
 ];
 
 /// Paths reachable without the bearer token (Host/Origin still apply). Redeem is
@@ -322,6 +332,7 @@ pub const PUBLIC_PATHS: &[&str] = &[
     PAIR_NEXT,
     PAIR_PREVIEW,
     PAIR_REISSUE,
+    WEB_PREVIEW_REDEEM,
 ];
 
 /// What an unconfirmed page credential may call (ADR 0006 §7); health is public anyway.
@@ -527,6 +538,40 @@ fn page_credential_in_url(cfg: &GuardConfig, path: &str, query: Option<&str>) ->
     false
 }
 
+/// Reads a preview token never makes: a GET that changes something (audit of 12-11 for 自訂畫面
+/// 「看改好的」): `previews` may swap a running preview build, a seat tree's log and diff fetch
+/// into the author's repository. (The pairing routes are refused as a whole.) The reads left
+/// write only their own audit or housekeeping events (`doc.read`, `worktree.read`,
+/// `guide.changed`, the tree's once-a-run outside-write check), as the built-in page's do.
+const PREVIEW_NOT_READ: &[&str] = &[PREVIEW, SEAT_TREE_LOG, SEAT_TREE_DIFF];
+
+/// What a preview token may call: a read outside [`preview_may_not_read`], or `POST /act`
+/// (where the act handler takes `web_state` only).
+fn preview_may(method: &Method, path: &str) -> bool {
+    let read = matches!(*method, Method::GET | Method::HEAD) && !preview_may_not_read(path);
+    read || (path == ACT && *method == Method::POST)
+}
+
+/// Is `path` one a preview token may not read?
+fn preview_may_not_read(path: &str) -> bool {
+    path.starts_with("/api/v1/pair/")
+        || PREVIEW_NOT_READ
+            .iter()
+            .any(|r| *r == path || is_template_of(r, path))
+}
+
+/// Does the path or the query carry a preview code or token ([`crate::web_preview::PREFIX`]),
+/// as sent or decoded once or twice?
+fn preview_in_url(path: &str, query: Option<&str>) -> bool {
+    [path, query.unwrap_or_default()].iter().any(|p| {
+        let once = form_decode(p);
+        let twice = form_decode(&once);
+        [*p, once.as_str(), twice.as_str()]
+            .iter()
+            .any(|c| crate::web_preview::in_url(c))
+    })
+}
+
 /// The path as it may be logged: a known route, a route's template (its `{…}` segments in
 /// place of the path's: an id or a name never reaches the log), or a fixed placeholder. A
 /// route without `{…}` is taken first (`/pair/redeem` is not `/pair/codes/{id}`'s).
@@ -671,7 +716,12 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     let path = req.uri().path();
     let origin = single_header(h, header::ORIGIN)
         .map_err(|_| (ErrorCode::OriginNotAllowed, "bad Origin header"))?;
-    if path == PAIR_REDEEM || path == PAIR_NEXT || path == PAIR_PREVIEW || path == PAIR_REISSUE {
+    if path == PAIR_REDEEM
+        || path == PAIR_NEXT
+        || path == PAIR_PREVIEW
+        || path == PAIR_REISSUE
+        || path == WEB_PREVIEW_REDEEM
+    {
         // W1: the person types the code into a page aibd serves, so the form comes from our
         // own origin. `null` (the P2 local-file form) is not taken until P2 is built: today
         // it would only let any web page's sandboxed frame fill the failure limit (043dd L1)
@@ -716,7 +766,9 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
         }
     }
 
-    if page_credential_in_url(cfg, raw_path, req.uri().query()) {
+    if page_credential_in_url(cfg, raw_path, req.uri().query())
+        || preview_in_url(raw_path, req.uri().query())
+    {
         return Err((
             ErrorCode::TokenInUrl,
             "credentials must not be sent in the URL",
@@ -775,6 +827,23 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
         }
         return Ok(Caller::Seat(key));
     }
+    // 自訂畫面「看改好的」: a preview token reads (GET outside pairing) and sends `web_state`
+    // through act (the act handler takes nothing else); it ends with the pairing that opened it
+    if let Some((digest, parent)) = crate::web_preview::token(presented) {
+        if !cfg.pairing.confirmed_digest(parent) {
+            return Err((ErrorCode::Unauthorized, "wrong token"));
+        }
+        if !preview_may(req.method(), path) {
+            return Err((ErrorCode::PageWriteNotAllowed, "a preview only reads"));
+        }
+        return Ok(Caller::Page(crate::pairing::PageAccess {
+            digest,
+            confirmed: true,
+            user_page: false,
+            carried: false,
+            preview: true,
+        }));
+    }
     let Some(page) = cfg.pairing.access(presented) else {
         return Err((ErrorCode::Unauthorized, "wrong token"));
     };
@@ -800,7 +869,10 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     if path == PAIR_RECONFIRM && *req.method() == Method::POST {
         return Ok(Caller::Page(page));
     }
-    if !reads && path != PAIR_REVOKE && path != ACT {
+    // any file (afb95 REVIEW-spec-paste-any-file Q1): its bytes to `POST /api/v1/file`; the
+    // handler refuses a carried pairing and a user folder's page again
+    let file = path == FILE && *req.method() == Method::POST;
+    if !reads && path != PAIR_REVOKE && path != ACT && !file {
         return Err((
             ErrorCode::PageWriteNotAllowed,
             "the page credential can only read for now",
@@ -812,6 +884,45 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 自訂畫面「看改好的」: a preview token never reads a route whose GET changes something.
+    #[test]
+    fn a_preview_does_not_read_what_writes() {
+        for p in [
+            "/api/v1/previews",
+            "/api/v1/seats/s1/tree/log",
+            "/api/v1/seats/s1/tree/diff",
+            "/api/v1/pair/status",
+            "/api/v1/pair/codes/x",
+        ] {
+            assert!(preview_may_not_read(p), "reason: preview_reads {p}");
+        }
+        for p in [
+            "/api/v1/seats",
+            "/api/v1/seats/s1/tree",
+            "/api/v1/tree",
+            "/api/v1/now",
+        ] {
+            assert!(!preview_may_not_read(p), "reason: preview_cannot_read {p}");
+        }
+        assert!(preview_may(&Method::GET, "/api/v1/seats"));
+        assert!(preview_may(&Method::POST, ACT), "reason: preview_no_state");
+        for (m, p) in [
+            (Method::POST, SESSIONS),
+            (Method::POST, PAIR_REVOKE),
+            (Method::DELETE, "/api/v1/seats/s1"),
+            (Method::PUT, ACT),
+            (Method::GET, "/api/v1/previews"),
+        ] {
+            assert!(!preview_may(&m, p), "reason: preview_reaches {m} {p}");
+        }
+        assert!(preview_in_url("/api/v1/seats", Some("t=aibpv_x")));
+        assert!(
+            preview_in_url("/x/aibpv%5Fy", None),
+            "reason: decoded_once_missed"
+        );
+        assert!(!preview_in_url("/api/v1/seats", Some("t=1")));
+    }
 
     /// 08de5 11-28 (n=55: every act and its 403 logged as `<unmatched>`): a route is logged as
     /// itself, one with `{…}` as its template (never the path's segment), a route without one

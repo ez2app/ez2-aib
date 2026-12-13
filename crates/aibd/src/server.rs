@@ -433,6 +433,11 @@ pub async fn run(
     if left > 0 {
         tracing::info!(left, "copilot seat homes left by an earlier aibd removed");
     }
+    // the same for the empty folders of agy seats
+    let left = crate::agy_folder::clear_left(&dirs.data_dir());
+    if left > 0 {
+        tracing::info!(left, "agy seat folders left by an earlier aibd removed");
+    }
     let sessions = crate::sessions::Sessions::new(
         store.clone(),
         Some(lineage.clone()),
@@ -472,6 +477,9 @@ pub async fn run(
     };
     // S89-events-push: the store wakes open event streams after each write
     crate::events_push::install(&store);
+    if let Some(d) = crate::bridge_cfg::dir() {
+        crate::hotkeys::apply(&crate::hotkey_cfg::read(&d));
+    }
     if let Ok(n) = carried {
         if n > 0 {
             tracing::warn!(
@@ -644,6 +652,7 @@ pub async fn run(
         tracing::info!("aibd stopping: stopping sessions");
         // open event streams end first, or the graceful stop would wait on them
         crate::events_push::close();
+        let _ = tokio::task::spawn_blocking(crate::hotkeys::stop).await;
         let _ = tokio::task::spawn_blocking(move || sweep.shutdown_all()).await;
         // §20: the preview build goes with this aibd
         let _ = tokio::task::spawn_blocking(crate::preview::shutdown).await;

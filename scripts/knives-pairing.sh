@@ -90,8 +90,8 @@ kl crates/aibd/src/pairing.rs '        if inner.creds.len() >= MAX_CREDENTIALS {
         '        if inner.creds.len() >= MAX_CREDENTIALS && false { // knife' \
   live_credentials_are_capped_and_freed_by_revoke
 # P19 a confirmed page credential may write (argv, seats) like the start-up token (a9136 M1)
-k crates/aibd/src/guard.rs '    if !reads && path != PAIR_REVOKE && path != ACT {' \
-       '    if !reads && path != PAIR_REVOKE && path != ACT && false { // knife' \
+k crates/aibd/src/guard.rs '    if !reads && path != PAIR_REVOKE && path != ACT && !file {' \
+       '    if !reads && path != PAIR_REVOKE && path != ACT && !file && false { // knife' \
   a_confirmed_page_can_only_read_and_never_send_argv
 # P20 the short code exists before redemption (not bound to the credential; a9136 L1)
 kl crates/aibd/src/pairing.rs '            p.short_code = short_code;' \
@@ -106,8 +106,8 @@ k crates/aibd/src/pairing.rs $'            // off means off: no matching, no fai
        '            // knife: redeem runs while off' \
   pairing_is_off_unless_turned_on
 # P23 a page credential in the URL passes (043dd L5)
-k crates/aibd/src/guard.rs '    if page_credential_in_url(cfg, raw_path, req.uri().query()) {' \
-       '    if page_credential_in_url(cfg, raw_path, req.uri().query()) && false { // knife' \
+k crates/aibd/src/guard.rs '    if page_credential_in_url(cfg, raw_path, req.uri().query())' \
+       '    if (page_credential_in_url(cfg, raw_path, req.uri().query()) && false) // knife' \
   a_page_credential_in_the_url_is_refused
 # P24 a cancelled, never redeemed code counts as a reuse (043dd N2)
 kl crates/aibd/src/pairing.rs '        if p.stored == Stored::Revoked && p.cred.is_none() {' \

@@ -179,7 +179,8 @@ fn asked(line: &str) -> Option<Asked<'_>> {
         | ["site-plan", "push-undo", c, _] => a("site-plan", Needs::Owner, Of::Code(c)),
         // the plan names who signs: root says who that is
         ["site-plan", signedplan::ADD, c, _, _, _]
-        | ["site-plan", signedplan::REMOVE | signedplan::LOGIN, c, _] => Some(Asked {
+        | ["site-plan", signedplan::REMOVE, c, _]
+        | ["site-plan", signedplan::LOGIN, c, _, _] => Some(Asked {
             word: "site-plan",
             needs: Needs::Owner,
             of: Of::Code(c),
@@ -213,6 +214,16 @@ fn entry(rest: &str) -> Option<Asked<'_>> {
             let ask = cardentry::parse(words)?;
             let (word, request) = ask.needs();
             let does = Does::Site(code, ask);
+            // who may list the administrators is who may plan a login for one (`site-plan
+            // login-link`): the card's owner
+            if ask == Ask::LoginAdmins {
+                return Some(Asked {
+                    word,
+                    needs: Needs::Owner,
+                    of: Of::Code(code),
+                    does,
+                });
+            }
             (word, request.operation(), Of::Code(code), does)
         }
         _ => return None,
@@ -412,7 +423,7 @@ pub fn planned_here(p: &Planned) -> Result<(), &'static str> {
 
 /// What this program answers on a card beyond its first version, for a page that meets hosts of
 /// several: a word is here only once its line is answered.
-const OFFERS: &str = "status logs since-push cache-flush code-list code-get";
+const OFFERS: &str = "status logs since-push cache-flush code-list code-get login-admins info";
 
 /// `card`'s four lines: until when the computer comes in (the sooner of its own end and this
 /// certificate's), as what, which computer it is, and [`OFFERS`].
@@ -536,18 +547,10 @@ fn of_site(who: &Who, site: &str, code: &str, ask: Ask) -> u8 {
         print!("{text}");
         return rc;
     }
-    let reach: Option<Vec<&str>> = match &who.scope {
-        Scope::Tenant => None,
-        Scope::Sites(l) => Some(l.iter().map(String::as_str).collect()),
-    };
-    // the card's role was asked above; the member's are asked again there
-    crate::customercmd::answer_tenant(
-        &who.tenant,
-        reach.as_deref(),
-        crate::sitecreatecmd::RECORDS,
-        &format!("site {site} status"),
-        &who.roles,
-    )
+    // the card's role was asked above; the member's are asked again there. The site was found
+    // in the table and its record names the tenant (site_of), the member reaches it: only its own
+    // record is read (DESIGN-site-seat-read-by-card r3 §10.1)
+    crate::customercmd::status_of_one(&who.tenant, site, crate::sitecreatecmd::RECORDS, &who.roles)
 }
 
 /// The host's own places.
@@ -735,7 +738,7 @@ pub(crate) mod tests {
         line.rsplit_once("result=").unwrap().1
     }
 
-    const ALL: [&str; 33] = [
+    const ALL: [&str; 34] = [
         "ssh-connect abcd2345",
         "ssh-users",
         "ssh-log",
@@ -763,12 +766,13 @@ pub(crate) mod tests {
         "site-plan push-undo abcd2345 00",
         "site-plan ssh-key-add abcd2345 x ssh-ed25519 y",
         "site-plan ssh-key-remove abcd2345 SHA256:x",
-        "site-plan login-link abcd2345 00",
+        "site-plan login-link abcd2345 00 ops",
         "site-apply {\"plan_id\": \"a b\"}",
         "stage-push-apply {}",
         "entry sites",
         "entry site abcd2345 cache flush",
         "entry site abcd2345 ssh-key list",
+        "entry site abcd2345 login-admins",
     ];
 
     #[test]
@@ -789,6 +793,10 @@ pub(crate) mod tests {
         let h = Host::new();
         for line in [
             "entry site abcd2345 login-link",
+            "entry site abcd2345 login-admins all",
+            // the old login link of three words, and one word more
+            "site-plan login-link abcd2345 00",
+            "site-plan login-link abcd2345 00 ops more",
             "entry site abcd2345 restart",
             "entry site abcd2345 php-reload",
             "entry site abcd2345 backup",
@@ -910,6 +918,7 @@ pub(crate) mod tests {
                 ("entry site abcd2345 logs nginx", "role_forbidden"),
                 ("entry site abcd2345 cache flush", "role_forbidden"),
                 ("entry site abcd2345 ssh-key list", "role_forbidden"),
+                ("entry site abcd2345 login-admins", "role_forbidden"),
                 ("site-push-put abcd2345 00 1", "role_forbidden"),
                 ("site-code-list abcd2345", "role_forbidden"),
                 ("site-code-get abcd2345 plugin foo", "role_forbidden"),
@@ -929,6 +938,33 @@ pub(crate) mod tests {
         h.member(json!(["owner"]), json!("tenant"));
         h.card("viewer");
         both(&h, "viewer");
+    }
+
+    /// The login card's list of administrators is for the card's owner, as the login link is:
+    /// an admin's card that may clear the cache may not list them (SPEC-site-login-card r8).
+    #[test]
+    fn only_an_owner_lists_the_administrators() {
+        let h = Host::new();
+        assert_eq!(
+            h.ask("owner", "entry site abcd2345 login-admins"),
+            format!("card-call serial={SERIAL} customer=acmetrade computer=c-00000000000000aa site=s-abcd23 action=entry-login-admins result=ok")
+        );
+        h.member(json!(["admin"]), json!("tenant"));
+        h.card("admin");
+        for (line, word) in [
+            ("entry site abcd2345 cache flush", "ok"),
+            ("entry site abcd2345 login-admins", "role_forbidden"),
+            ("site-plan login-link abcd2345 00 ops", "role_forbidden"),
+        ] {
+            assert_eq!(result(&h.ask("admin", line)), word, "reason: admin {line}");
+        }
+        // another customer's site
+        h.member(json!(["owner"]), json!("tenant"));
+        h.card("owner");
+        assert_eq!(
+            result(&h.ask("owner", "entry site zzzz7777 login-admins")),
+            "site_not_theirs"
+        );
     }
 
     /// The card is asked before the line: a stopped one learns nothing of what is offered.
@@ -1116,10 +1152,116 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(does, Does::Card);
         let says = |end| {
-            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush code-list code-get\n")
+            format!("end {end}\nrole owner\ncomputer c-00000000000000aa\noffers status logs since-push cache-flush code-list code-get login-admins info\n")
         };
         assert_eq!(card_lines(&who), says(NOW + 500));
         who.computer.end = NOW + 5000;
         assert_eq!(card_lines(&who), says(NOW + 1000));
+    }
+
+    /// 5b560 12-12: the five lines one click of aibd's login card sends (aibd's `site_login` test
+    /// makes the same file with the code the card runs) are each read here as what they ask.
+    #[test]
+    fn every_line_of_the_login_card_reads_as_what_it_asks() {
+        let text = include_str!("../fixtures/site-ops/login-asks.txt");
+        let got: Vec<_> = text
+            .lines()
+            .map(|l| asked(l).map(|a| (a.word, a.needs == Needs::Owner, a.of, a.does)))
+            .collect();
+        let site = Of::Code("abcd2345");
+        let want = [
+            ("sites", false, Of::All, Does::Gate),
+            (
+                "entry-login-admins",
+                true,
+                site,
+                Does::Site("abcd2345", Ask::LoginAdmins),
+            ),
+            ("site-plan", true, site, Does::Member),
+            ("site-apply", true, Of::Plan, Does::Gate),
+            ("site-op-status", true, Of::Plan, Does::Gate),
+        ];
+        assert_eq!(
+            got,
+            want.map(Some).to_vec(),
+            "reason: login_card_line_not_read"
+        );
+    }
+
+    /// DESIGN-site-seat-read-by-card r5 §12.1: every line aibd can write (aib_cloud::entryline::line,
+    /// the one function it writes with) is read here as what it asks, word for word.
+    #[test]
+    fn every_line_aibd_writes_reads_as_what_it_asks() {
+        use aib_cloud::entryline::{line, Code8, EntryAsk, PushId, Span};
+        use aib_cloud::svc::LogSource;
+        use cardentry::{Since, Source};
+        const ID: &str = "0123456789abcdef0123456789abcdef";
+        let code = Code8::new("xean46jw").unwrap();
+        let read = |ask: &EntryAsk| -> Option<Does<'static>> {
+            let text: &'static str = Box::leak(line(&code, ask)?.into_boxed_str());
+            let a = asked(text)?;
+            assert_eq!(a.of, Of::Code("xean46jw"), "{text}");
+            Some(a.does)
+        };
+        let site = |ask| Some(Does::Site("xean46jw", ask));
+        assert_eq!(read(&EntryAsk::Status), site(Ask::Status));
+        assert_eq!(
+            read(&EntryAsk::CacheFlush),
+            site(Ask::CacheFlush),
+            "reason: cache_line_not_read"
+        );
+        assert_eq!(
+            read(&EntryAsk::LoginAdmins),
+            site(Ask::LoginAdmins),
+            "reason: admins_line_not_read"
+        );
+        assert_eq!(
+            read(&EntryAsk::Info),
+            site(Ask::Info),
+            "reason: info_line_not_read"
+        );
+        let sources = [
+            Source::Of(LogSource::Nginx),
+            Source::Of(LogSource::Php),
+            Source::Of(LogSource::Db),
+            Source::Of(LogSource::Wp),
+            Source::Web,
+        ];
+        for source in sources {
+            let logs = EntryAsk::Logs {
+                source,
+                lines: 50,
+                span: Span::Minutes(60),
+            };
+            let want = Ask::Logs {
+                source,
+                lines: 50,
+                since: Since::Minutes(60),
+            };
+            assert_eq!(
+                read(&logs),
+                site(want),
+                "reason: logs_line_not_read {source:?}"
+            );
+        }
+        // the web server's file: its own word, its own source (afb95 r5 L1)
+        let web = EntryAsk::Logs {
+            source: Source::Web,
+            lines: 2000,
+            span: Span::SincePush(PushId::new(ID).unwrap()),
+        };
+        let want = Ask::Logs {
+            source: Source::Web,
+            lines: 2000,
+            since: Since::Push(ID),
+        };
+        assert_eq!(read(&web), site(want));
+        // the most aibd may ask is the most the host takes
+        let most = EntryAsk::Logs {
+            source: Source::Of(LogSource::Db),
+            lines: aib_cloud::svc::LOG_LINES_MAX,
+            span: Span::Minutes(aib_cloud::svc::LOG_MINUTES_MAX),
+        };
+        assert!(read(&most).is_some());
     }
 }

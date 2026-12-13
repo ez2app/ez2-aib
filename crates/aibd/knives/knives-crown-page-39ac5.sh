@@ -20,7 +20,7 @@ kf ws.js "S.meName = me && typeof me.name === 'string' && me.name.trim() ? me.na
 # C6 佈景頁沒有選冠那一列
 kf ws.js "return tabs + bar + built + extra + crownRow + " "return tabs + bar + built + extra + "
 # C7 點選了不記住
-kf ws.js "try { localStorage.setItem(YOU_CROWN_KEY, S.youCrown); } catch (e) {} return render(); }" "return render(); }"
+kf ws.js "if (ycb) { youCrownSet(ycb.dataset.youcrown); return render(); }" "if (ycb) { return render(); }"
 # C8 選了一款兩款都出現
 kf ws.css '.lg.you[data-crown="king"] .crn.crk,.lg.you[data-crown="queen"] .crn.crq,' '.lg.you[data-crown="king"] .crn,.lg.you[data-crown="queen"] .crn,'
 # C9 減少動態時照樣淡入淡出

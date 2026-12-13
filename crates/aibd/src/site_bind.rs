@@ -50,46 +50,77 @@ pub struct Rights {
 /// The versions; the last row is now's. A change of the tools, the words or the sandbox is a new row,
 /// never an edit of an old one: a grant names the version its owner agreed to, and the page says what
 /// was added and what went.
-pub const RIGHTS: &[Rights] = &[Rights {
-    v: 1,
-    tools: &[
-        "mcp__aibd__seat_inbox",
-        "mcp__aibd__thread_list",
-        "mcp__aibd__thread_view",
-        "mcp__aibd__site_list",
-        "mcp__aibd__site_status",
-        "mcp__aibd__site_logs",
-        "mcp__aibd__site_push",
-        "mcp__aibd__site_push_list",
-        "mcp__aibd__site_push_undo",
-        "mcp__aibd__site_cache_flush",
-        "Read",
-        "Glob",
-        "Grep",
-        "Edit",
-        "Write",
-    ],
-    start: &[
-        ("-p", Takes::Nothing),
-        ("--input-format", Takes::Exactly("stream-json")),
-        ("--output-format", Takes::Exactly("stream-json")),
-        ("--verbose", Takes::Nothing),
-        ("--setting-sources", Takes::Exactly("")),
-        ("--strict-mcp-config", Takes::Nothing),
-        ("--restricted", Takes::Nothing),
-        ("--tools", Takes::Exactly("Read,Glob,Grep,Edit,Write")),
-        ("--permission-mode", Takes::Exactly("dontAsk")),
-        ("--permission-prompts", Takes::Exactly("none")),
-        ("--settings", Takes::Settings),
-        ("--session-id", Takes::Id),
-        ("--resume", Takes::Id),
-        ("--model", Takes::Model),
-        ("--mcp-config", Takes::TalkFile),
-        ("--allowedTools", Takes::Tools),
-        ("--append-system-prompt-file", Takes::PromptFile),
-    ],
-    settings: r#"{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"denyRead":["/var/folders"]}},"permissions":{"blockReadsOutsideWorkingDirectories":true}}"#,
-}];
+pub const RIGHTS: &[Rights] = &[
+    Rights {
+        v: 1,
+        tools: TOOLS_1,
+        start: START_1,
+        settings: SETTINGS_1,
+    },
+    // 18992 12-12: what its site was given, uses and runs, read only (site_info)
+    Rights {
+        v: 2,
+        tools: TOOLS_2,
+        start: START_1,
+        settings: SETTINGS_1,
+    },
+];
+
+const TOOLS_1: &[&str] = &[
+    "mcp__aibd__seat_inbox",
+    "mcp__aibd__thread_list",
+    "mcp__aibd__thread_view",
+    "mcp__aibd__site_list",
+    "mcp__aibd__site_status",
+    "mcp__aibd__site_logs",
+    "mcp__aibd__site_push",
+    "mcp__aibd__site_push_list",
+    "mcp__aibd__site_push_undo",
+    "mcp__aibd__site_cache_flush",
+    "Read",
+    "Glob",
+    "Grep",
+    "Edit",
+    "Write",
+];
+const TOOLS_2: &[&str] = &[
+    "mcp__aibd__seat_inbox",
+    "mcp__aibd__thread_list",
+    "mcp__aibd__thread_view",
+    "mcp__aibd__site_list",
+    "mcp__aibd__site_status",
+    "mcp__aibd__site_logs",
+    "mcp__aibd__site_info",
+    "mcp__aibd__site_push",
+    "mcp__aibd__site_push_list",
+    "mcp__aibd__site_push_undo",
+    "mcp__aibd__site_cache_flush",
+    "Read",
+    "Glob",
+    "Grep",
+    "Edit",
+    "Write",
+];
+const START_1: &[(&str, Takes)] = &[
+    ("-p", Takes::Nothing),
+    ("--input-format", Takes::Exactly("stream-json")),
+    ("--output-format", Takes::Exactly("stream-json")),
+    ("--verbose", Takes::Nothing),
+    ("--setting-sources", Takes::Exactly("")),
+    ("--strict-mcp-config", Takes::Nothing),
+    ("--restricted", Takes::Nothing),
+    ("--tools", Takes::Exactly("Read,Glob,Grep,Edit,Write")),
+    ("--permission-mode", Takes::Exactly("dontAsk")),
+    ("--permission-prompts", Takes::Exactly("none")),
+    ("--settings", Takes::Settings),
+    ("--session-id", Takes::Id),
+    ("--resume", Takes::Id),
+    ("--model", Takes::Model),
+    ("--mcp-config", Takes::TalkFile),
+    ("--allowedTools", Takes::Tools),
+    ("--append-system-prompt-file", Takes::PromptFile),
+];
+const SETTINGS_1: &str = r#"{"sandbox":{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":{"denyRead":["/var/folders"]}},"permissions":{"blockReadsOutsideWorkingDirectories":true}}"#;
 
 /// Now's version of [`RIGHTS`].
 pub fn rights_now() -> u32 {
@@ -720,6 +751,11 @@ mod tests {
     }
 
     fn kept() -> Kept {
+        kept_at(1)
+    }
+
+    /// The owner's yes to what a seat could do at `rights`.
+    fn kept_at(rights: u32) -> Kept {
         let grant = Grant {
             v: V,
             id: "g_1".into(),
@@ -729,7 +765,7 @@ mod tests {
             domain: "shop.flower.example".into(),
             seat: "seat_a".into(),
             provider: "claude".into(),
-            rights: 1,
+            rights,
         };
         let (ticket, resource, by) = ("t1", "claude shop.flower.example", "page:p1");
         let sig = sign(&owner_ok::binding(
@@ -874,7 +910,7 @@ mod tests {
     #[test]
     fn a_tool_needs_the_grant_and_the_card() {
         let d = tempfile::tempdir().unwrap();
-        let k = kept();
+        let k = kept_at(rights_now());
         let held = crate::site_seat::Held {
             customer: "c-1".into(),
             site: "abcd2345".into(),
@@ -1146,7 +1182,7 @@ mod tests {
 
     #[test]
     fn a_new_fingerprint_only_where_it_helps() {
-        let k = kept();
+        let k = kept_at(rights_now());
         let (g, provider) = (k.grant.clone(), k.grant.provider.clone());
         let lists = |domain: &str| Host::Lists {
             customer: g.customer.clone(),
@@ -1324,10 +1360,17 @@ mod tests {
     /// new row of [`RIGHTS`] (so every grant is confirmed again) and a new line in this list.
     #[test]
     fn the_sandbox_is_the_one_of_the_rights_version() {
-        const BY_VERSION: &[(u32, &str)] = &[(
-            1,
-            "a44ed3d1598a8b247b49cd4749951baf16b6e43fc73abce71edcb23078958cb9",
-        )];
+        const BY_VERSION: &[(u32, &str)] = &[
+            (
+                1,
+                "a44ed3d1598a8b247b49cd4749951baf16b6e43fc73abce71edcb23078958cb9",
+            ),
+            // the same start; one tool more
+            (
+                2,
+                "a44ed3d1598a8b247b49cd4749951baf16b6e43fc73abce71edcb23078958cb9",
+            ),
+        ];
         let settings =
             aib_seatopen::pipe::folder_settings_for(crate::site_seat::MODE, Some(501), true)
                 .unwrap();
@@ -1373,6 +1416,12 @@ mod tests {
         assert!(
             RIGHTS.windows(2).all(|w| w[0].v < w[1].v),
             "reason: bind_rights_order"
+        );
+        // what a grant of the version before says is new: one reading tool, nothing gone
+        assert_eq!(
+            rights_diff(RIGHTS, 1, 2),
+            Some((vec!["mcp__aibd__site_info"], vec![])),
+            "reason: bind_rights_added"
         );
     }
 }

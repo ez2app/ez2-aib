@@ -597,7 +597,7 @@ pub fn waits_for_start(code: &str) -> bool {
 
 /// `<persona name>@<seat code>` of the sending seat (席 when it has no card).
 fn label_of(st: &AppState, meta: Option<&aib_store::SeatMeta>, from: &str) -> String {
-    let cards = st.personas.cards().unwrap_or_default();
+    let cards = crate::personas::shown_cards(st.personas.as_ref());
     let name = meta
         .and_then(|m| m.persona_uid.as_ref())
         .and_then(|u| cards.iter().find(|c| &c.uid == u))

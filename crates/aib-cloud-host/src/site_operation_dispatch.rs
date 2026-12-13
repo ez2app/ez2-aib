@@ -1317,6 +1317,8 @@ pub fn status(at: OpPlace, t: &Tenant, op: &str, now: u64) -> Answer {
             let push = st == "succeeded"
                 && r.lines()
                     .any(|l| matches!(l, "action push" | "action push-undo"));
+            // a signed login link says until when its link works (SPEC-site-login-card r8)
+            let login = st == "succeeded" && r.lines().any(|l| l == "action login-link");
             // closed result words only: action, site_code, domain, retain_until; waiting_dns
             // adds the four DNS lines (SPEC-custom-domain-fields §2), each in its own grammar
             for line in r.lines().skip(1) {
@@ -1337,6 +1339,9 @@ pub fn status(at: OpPlace, t: &Tenant, op: &str, now: u64) -> Answer {
                     ["active", v] if push => matches!(v, "yes" | "no"),
                     ["reload", v] if push => matches!(v, "ok" | "not_ready"),
                     ["check", v] if push => matches!(v, "ok" | "restored" | "undone"),
+                    ["expires_at", v] if login => {
+                        (1..=20).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+                    }
                     ["action" | "site_code" | "domain" | "retain_until", v] => {
                         v.len() <= 64
                             && v.bytes()
@@ -1937,6 +1942,11 @@ mod tests {
                 include_str!("../fixtures/site-ops/status-push-undo-succeeded.txt"),
                 "reason: fixture_status_push_undo_succeeded",
             ),
+            (
+                include_str!("../fixtures/site-ops/result-login-link-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-login-link-succeeded.txt"),
+                "reason: fixture_status_login_link_succeeded",
+            ),
         ] {
             write(&d.base.join("results").join(op), result);
             assert_eq!(pinned(&status(at, &t, op, NOW + 2).unwrap()), want, "{why}");
@@ -1991,6 +2001,49 @@ mod tests {
             s.ends_with("action push\ncheck ok\n"),
             "reason: push_line_grammar {s}"
         );
+    }
+
+    /// A signed login link's result says until when the link works; no other result carries
+    /// that line past the gate (SPEC-site-login-card r8).
+    #[test]
+    fn expires_at_passes_for_a_login_link_result_only() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let (sk, line) = key();
+        write(&d.base.join("etc/owners/acmetrade"), &line);
+        mkdir(&d.base.join("etc").join(crate::gate::ARCHIVED_DIR), 0o755);
+        write(
+            &d.base
+                .join("etc")
+                .join(crate::gate::ARCHIVED_DIR)
+                .join("abcdefgh"),
+            "archived\n",
+        );
+        let remove = plan(at, &t, "remove", "abcdefgh", NOW).unwrap();
+        let w = Starts(Default::default(), true, None);
+        let a = apply(at, &t, &sign(&sk, &remove, "acmetrade"), NOW + 1, &w).unwrap();
+        let op = a.split(' ').nth(1).unwrap();
+        let results = d.base.join("results").join(op);
+        write(
+            &results,
+            "succeeded\naction login-link\ndomain shop.example.test\nexpires_at 1800000600\n",
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            s.ends_with("action login-link\ndomain shop.example.test\nexpires_at 1800000600\n"),
+            "reason: login_expires_at {s}"
+        );
+        for other in [
+            "succeeded\naction remove\nexpires_at 1800000600\n",
+            "succeeded\naction login-link\nexpires_at 18000006x0\n",
+            "succeeded\naction login-link\nexpires_at \n",
+        ] {
+            write(&results, other);
+            let s = status(at, &t, op, NOW + 2).unwrap();
+            assert!(!s.contains("expires_at"), "reason: expires_at_kept {s}");
+        }
     }
 
     #[test]

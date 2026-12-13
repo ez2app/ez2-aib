@@ -588,7 +588,8 @@ async fn the_exchange_page_is_not_cached_and_loads_nothing() {
     assert_eq!(r.headers["referrer-policy"], "no-referrer");
     let csp = r.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("default-src 'none'") && csp.contains("frame-ancestors 'none'"));
-    assert!(r.text.contains("location.replace('/__builtin/')"));
+    // 自訂畫面 甲 (whole page off): `/` is the built-in page
+    assert!(r.text.contains("location.replace('/')"));
     assert!(!r.text.contains("src="));
     // the code response is not cached either
     let c = t
@@ -775,7 +776,11 @@ async fn a_page_credential_in_the_url_is_refused() {
         format!("/api/v1/sessions/{}", cred.replace('-', "%2D")),
     ] {
         let r = t.call("GET", &p, Some(&cred), None).await;
-        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{p}");
+        assert_eq!(
+            r.status,
+            StatusCode::BAD_REQUEST,
+            "reason: credential_in_url_taken {p}"
+        );
         assert_eq!(code_of(&r), "token_in_url", "{p}");
     }
     // a 43-character value that is no credential is fine
@@ -867,7 +872,11 @@ async fn a_new_code_for_the_page_needs_our_own_origin_and_the_owners_window() {
         None,
     ] {
         let r = t.send(ask(&own_host, o, None)).await;
-        assert_eq!(r.status, StatusCode::FORBIDDEN, "{o:?}");
+        assert_eq!(
+            r.status,
+            StatusCode::FORBIDDEN,
+            "reason: foreign_origin_taken {o:?}"
+        );
         assert_eq!(code_of(&r), "origin_not_allowed", "{o:?}");
     }
     let r = t.send(ask("evil.example:47771", Some(OWN), None)).await;

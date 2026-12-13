@@ -549,6 +549,22 @@ pub static SITE_APPLY_TURN_WAIT: Timer = Timer::operation(
     "only while a site apply's gate call was refused for its 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 3 times, stop at 5 s (f163c L1, 08de5 12-02)",
 );
 
+/// The system-wide keys' own process ended by itself: wait, then start it again.
+pub static HOTKEY_RESTART: Timer = Timer::operation(
+    "hotkey.restart",
+    secs(5),
+    secs(6),
+    "only after the system-wide keys' own process ended by itself: wait 5 s, then start it again, at most 3 starts",
+);
+
+/// The system-wide keys' own process closed its stdout: its exit code.
+pub static HOTKEY_END_WAIT: Timer = Timer::operation(
+    "hotkey.end_wait",
+    ms(50),
+    secs(2),
+    "only after the system-wide keys' own process closed its output: re-check it until it exits, kill it at 2 s",
+);
+
 /// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): one line to the host's entry account (a push
 /// carries its package on stdin).
 pub static SITE_SEAT_WAIT: Timer = Timer::operation(
@@ -564,6 +580,24 @@ pub static SITE_SEAT_OWNER: Timer = Timer::operation(
     ms(500),
     secs(300),
     "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, the owner said no, the AI hung up, or 300 s",
+);
+
+/// SPEC-site-login-card r8 (afb95 C6): one login link's gate calls and its operation's status,
+/// one card turn apart, until it ends.
+pub static SITE_LOGIN_STEP: Timer = Timer::operation(
+    "site_login.step",
+    ms(1100),
+    secs(60),
+    "only while one login link is being made through the owner card's gate: wait one gate turn (1.1 s) between its calls and re-ask the operation's status until it ends, stop at 60 s (SPEC-site-login-card r7, afb95 C6)",
+);
+
+/// DESIGN-site-seat-read-by-card r3 §10.4: a seat's status / logs / cache flush on its customer's
+/// card waits for the card's one-a-second turn (shared with the page and pushes).
+pub static SITE_SEAT_READ_TURN: Timer = Timer::operation(
+    "site_seat.read_turn",
+    ms(1100),
+    secs(15),
+    "only while a 管理網站 seat's read on its customer's card was refused for the card's 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 5 times for the card's offers and 5 for the read, stop at 15 s (DESIGN-site-seat-read-by-card r3 §10.4)",
 );
 
 /// 乙 (IFACE-site-push-host-aibd-001c4-1208): a stage push's gate calls (put, plan, apply, then
@@ -638,6 +672,14 @@ pub static DEV_FLOW_TURN_LEFT: Timer = Timer::operation(
     "only when a seat's program ended in the middle of a turn: one wait for its last line, then the turn is kept as stopped (FLOW 3.3.4, afb95 12-12)",
 );
 
+/// A turn of a brand aibd starts one program a turn for ([`crate::turn_wire`]).
+pub static TURN_LIMIT_WAIT: Timer = Timer::operation(
+    "turn_wire.limit",
+    secs(60),
+    secs(10 * 60),
+    "only while one turn of a one-program-a-turn seat (agy, grok, copilot) runs: stop the turn's programs at 10 min; woken when the turn ends (afb95 REVIEW-agy-1529-schedule-swarm A, 001c4 12-12)",
+);
+
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
@@ -690,6 +732,10 @@ pub static ALL: &[&Timer] = &[
     &SITE_SEAT_WAIT,
     &SITE_SEAT_OWNER,
     &SITE_APPLY_TURN_WAIT,
+    &HOTKEY_RESTART,
+    &HOTKEY_END_WAIT,
+    &SITE_LOGIN_STEP,
+    &SITE_SEAT_READ_TURN,
     &SITE_PUSH_STEP,
     &SITE_BIND_WATCH,
     &TEST_HOST_WAIT,
@@ -697,6 +743,7 @@ pub static ALL: &[&Timer] = &[
     &TIME_SAVED_WAIT,
     &CLEAN_PATROL,
     &AGENTS_LOOK,
+    &TURN_LIMIT_WAIT,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

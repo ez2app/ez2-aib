@@ -1064,6 +1064,7 @@ mod tests {
             confirmed: true,
             user_page: false,
             carried: false,
+            preview: false,
         }
     }
 
@@ -1235,6 +1236,7 @@ mod tests {
         for (carried, user_page) in [(true, false), (false, true)] {
             let page = crate::pairing::PageAccess {
                 carried,
+                preview: false,
                 user_page,
                 ..built_in()
             };
@@ -1254,6 +1256,7 @@ mod tests {
                 confirmed: true,
                 user_page,
                 carried,
+                preview: false,
             };
             for kind in [LIST, DENY] {
                 let (r, denied) = page_answer(&page, json!({"type": kind, "ids": ["pp_1"]})).await;

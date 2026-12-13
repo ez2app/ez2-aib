@@ -699,12 +699,6 @@ async fn rejoin_with(
         return Err(why);
     }
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
-    let personas = st.personas.clone();
-    let cards = tokio::task::spawn_blocking(move || personas.cards())
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or(Skip::PersonaGone)?;
     let uid = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
     // an old uid opens as the one it was merged into; an archived persona is not revived
     let (db, asked) = (st.messages.clone(), uid);
@@ -713,6 +707,15 @@ async fn rejoin_with(
         .ok()
         .and_then(Result::ok)
         .ok_or(Skip::PersonaGone)?;
+    // the cards as an open reads them: the built-in persona starts again with a cards file that
+    // cannot be read, as it opens (001c4 r25 run 2); any other persona is not started then
+    let (personas, u) = (st.personas.clone(), uid.clone());
+    let cards =
+        tokio::task::spawn_blocking(move || crate::personas::open_cards(personas.as_ref(), &u))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(Skip::PersonaGone)?;
     let card = cards
         .into_iter()
         .find(|c| c.uid == uid)
@@ -908,6 +911,8 @@ pub const START_REASONS: &[&str] = &[
     "agy_hooks",
     "agy_mcp",
     "agy_plugins",
+    "agy_folder",
+    "agy_windows",
     "brand_unrecognised",
 ];
 
@@ -992,7 +997,7 @@ mod tests {
         assert_eq!(said("(codex_version) in front only"), "start_failed");
         // Andy 11-29 (n=60): the other brands' gates are named too, as the gate writes them
         assert_eq!(
-            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"),
+            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.29 only) (agy_version)"),
             "agy_version",
             "reason: agy_version_not_named"
         );
@@ -1224,6 +1229,28 @@ mod tests {
             );
         }
         assert_eq!(Skip::ModeUnknownWaits.as_str(), "seat_mode_unknown_waits");
+    }
+
+    /// 001c4 r25 run 2: the built-in persona starts again with a cards file that cannot be
+    /// read (as it opens): rejoin_with reads the cards as an open does, for the uid it opens
+    /// as, never the whole file first ([`crate::personas::open_cards`] is tested in personas).
+    #[test]
+    fn the_built_in_persona_starts_again_with_a_broken_cards_file() {
+        let src = include_str!("revive.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        let at = code.find("async fn rejoin_with(").unwrap();
+        let with = &code[at..at + code[at..].find("\n}\n").unwrap()];
+        assert!(
+            !with.contains("personas.cards()"),
+            "reason: whole_file_read_at_restart"
+        );
+        let merged = with
+            .find("crate::seat_next_apply::open_uid(&db, &asked)")
+            .expect("reason: no_open_uid");
+        let read = with
+            .find("crate::personas::open_cards(personas.as_ref(), &u)")
+            .expect("reason: builtin_not_started_on_a_broken_file");
+        assert!(merged < read, "reason: cards_read_before_the_uid_is_known");
     }
 
     /// 3e53b 11-29 L1: rejoin_with reads the record again after the waiting change; aibd's own

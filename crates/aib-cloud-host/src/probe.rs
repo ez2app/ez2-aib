@@ -340,6 +340,57 @@ pub(crate) fn run_capture(cmd: &mut Command, timeout: Duration) -> Result<String
     Ok(out)
 }
 
+/// What [`run_rc`] saw: the exit code as a shell would give it (124 = cut at the time limit,
+/// 127 = did not start, 128 + n = ended by signal n), and both outputs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ran {
+    pub rc: i32,
+    pub out: String,
+    pub err: String,
+}
+
+/// [`run_capture`] that keeps the exit code and standard error whatever the code is (host-swap
+/// compares what two builds say, codes included, as the swap sheets did in bash).
+pub(crate) fn run_rc(cmd: &mut Command, timeout: Duration) -> Ran {
+    let spawned = own_group(cmd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(c) => c,
+        Err(e) => {
+            return Ran {
+                rc: 127,
+                out: String::new(),
+                err: format!("{:?}: {e}", cmd.get_program()),
+            }
+        }
+    };
+    let out_h = drain(child.stdout.take());
+    let err_h = drain(child.stderr.take());
+    let Ok(status) = wait_with_timeout(&mut child, timeout) else {
+        drop(out_h);
+        drop(err_h);
+        return Ran {
+            rc: 124,
+            out: String::new(),
+            err: String::new(),
+        };
+    };
+    kill_group(child.id());
+    let out = out_h.join().unwrap_or_default();
+    let err = err_h.join().unwrap_or_default();
+    let rc = match status.code() {
+        Some(c) => c,
+        None => {
+            use std::os::unix::process::ExitStatusExt;
+            128 + status.signal().unwrap_or(0)
+        }
+    };
+    Ran { rc, out, err }
+}
+
 /// [`run_capture`] for a child whose output is **not trusted to end**: at most `max_bytes`
 /// of its standard output are read, and once that much has arrived — or the time is up —
 /// the child's whole process group is killed. Returns what was read and whether the child
@@ -348,19 +399,44 @@ pub(crate) fn run_capture(cmd: &mut Command, timeout: Duration) -> Result<String
 /// 33e28, #631 seg. 5 M1: `pct exec <ct> -- journalctl -n N` leaves the counting to a
 /// program inside the customer's container; whoever replaces that program must not be
 /// able to fill this host's memory.
-#[allow(clippy::disallowed_methods)] // the same short poll as wait_with_timeout
 pub(crate) fn run_capture_bounded(
     cmd: &mut Command,
     timeout: Duration,
     max_bytes: usize,
 ) -> Result<(String, bool), String> {
+    capture_bounded(cmd, timeout, max_bytes, Says::Output)
+}
+
+/// Which of a child's two outputs is read; the other one is thrown away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Says {
+    Output,
+    /// Standard error: where `nginx -v` says its version.
+    Error,
+}
+
+/// [`run_capture_bounded`] of the output `says`.
+#[allow(clippy::disallowed_methods)] // the same short poll as wait_with_timeout
+pub(crate) fn capture_bounded(
+    cmd: &mut Command,
+    timeout: Duration,
+    max_bytes: usize,
+    says: Says,
+) -> Result<(String, bool), String> {
+    let (out, err) = match says {
+        Says::Output => (Stdio::piped(), Stdio::null()),
+        Says::Error => (Stdio::null(), Stdio::piped()),
+    };
     let mut child = own_group(cmd)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stdout(out)
+        .stderr(err)
         .spawn()
         .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
-    let pipe = child.stdout.take();
+    let pipe: Option<Box<dyn Read + Send>> = match says {
+        Says::Output => child.stdout.take().map(|p| Box::new(p) as _),
+        Says::Error => child.stderr.take().map(|p| Box::new(p) as _),
+    };
     let cap = u64::try_from(max_bytes).unwrap_or(u64::MAX);
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -1542,6 +1618,7 @@ pub fn main(args: &[String]) -> Result<u8, String> {
             Some("drift") => cmd_site_drift(&args[2..]),
             Some("verify") => crate::siteverify::cmd(&args[2..]),
             Some("scan") => crate::sitescancmd::cmd(&args[2..]),
+            Some("copy-main") => crate::sitecopycmd::cmd(&args[2..]),
             Some("usage") => crate::usagecmd::cmd(&args[2..]),
             Some("errors") => crate::errorscmd::cmd(&args[2..]),
             Some("facts") => crate::factscmd::cmd(&args[2..]),
@@ -1576,7 +1653,10 @@ pub fn main(args: &[String]) -> Result<u8, String> {
         Some("site-op-run") => crate::site_operation_worker::cmd(&args[1..]),
         Some("push-recheck") => crate::site_push_back::cmd(&args[1..]),
         Some("card-check") => crate::cardcheck::cmd(&args[1..]),
-        Some("card-register") => crate::cardwrite::cmd(&args[1..]),
+        Some("card-register") => crate::cardregcheck::route(&args[1..]),
+        Some("card-unregister") => crate::cardunregister::cmd(&args[1..]),
+        Some("sudoers-show") => crate::sudoersshow::cmd(&args[1..]),
+        Some("host-swap") => crate::hostswap::cmd(&args[1..]),
         Some("card-bind") => crate::cardwrite::bind_cmd(&args[1..]),
         Some("card-call") => crate::cardcall::cmd(&args[1..]),
         Some("stop") => Ok(crate::stopline::cmd(&args[1..])),
@@ -1614,7 +1694,7 @@ pub fn main(args: &[String]) -> Result<u8, String> {
             println!("{}", crate::update::BUILD_INFO);
             Ok(0)
         }
-        _ => Err("usage: aib-cloud-host probe run <plan.json> --host <ip> [--out f] [--external] | probe merge <a> <b>… --out f | root-password apply <file> | site drift [--records dir] [--json] | site verify [<code>] [--records dir] [--thin vg/pool] [--json] | site suspend|resume <code> | site restore <code> --backup <vzdump> --ct <id> --ip <octet> [--switch --yes-<code>] | edge domain preflight <name> --ip <ipv4> | edge domain add|rm <site> <name> --plan | backup check [--remote <name>:<path>] [--json] | backup fresh <code> [--max-minutes N] | restore expect <file.wpress> | restore verify <code> <file.wpress> [--users-extra N] [--records dir] | op status [<op id>] | op unfinished <target> | op recovered <op id> | op archive <op id> [--target <t>] | spec lint <file> | spec plan <file> [--from <step>] [--json] | leak-words --out <file> | self-update <version> [--dest f] [--allow-downgrade] [--base-url file:///d] | build-info | --version".to_owned()),
+        _ => Err("usage: aib-cloud-host probe run <plan.json> --host <ip> [--out f] [--external] | probe merge <a> <b>… --out f | root-password apply <file> | site drift [--records dir] [--json] | site verify [<code>] [--records dir] [--thin vg/pool] [--json] | site suspend|resume <code> | site restore <code> --backup <vzdump> --ct <id> --ip <octet> [--switch --yes-<code>] | edge domain preflight <name> --ip <ipv4> | edge domain add|rm <site> <name> --plan | backup check [--remote <name>:<path>] [--json] | backup fresh <code> [--max-minutes N] | restore expect <file.wpress> | restore verify <code> <file.wpress> [--users-extra N] [--records dir] | op status [<op id>] | op unfinished <target> | op recovered <op id> | op archive <op id> [--target <t>] | spec lint <file> | spec plan <file> [--from <step>] [--json] | leak-words --out <file> | self-update <version> [--dest f] [--allow-downgrade] [--base-url file:///d] | host-swap check|apply|undo … | build-info | --version".to_owned()),
     }
 }
 

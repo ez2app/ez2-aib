@@ -28,9 +28,10 @@ gc '    out.len() as u64 > MAX_ANSWER || String::from_utf8_lossy(out).lines().co
 # GC4 gate_read hands back the cut list instead of ez2_answer_too_long
 gc '        return Err("ez2_answer_too_long");' \
    '        // knife'
-# GC5 say reads exactly MAX_ANSWER: a longer answer looks exactly full and passes
-gs '            let _ = out.take(MAX_ANSWER + 1).read_to_end(&mut bytes);' \
-   '            let _ = out.take(MAX_ANSWER).read_to_end(&mut bytes); // knife'
+# GC5 say reads exactly its cap: a longer answer looks exactly full and passes (anchored again on
+# say's cap, 18992 12-11 read-by-card; the same break)
+gs '            let _ = out.take(cap + 1).read_to_end(&mut bytes);' \
+   '            let _ = out.take(cap).read_to_end(&mut bytes); // knife'
 # GC6 say does not stop ssh once full: ssh ignores SIGPIPE, so a long answer waits out RUN_SECS
 gs '        if full.load(std::sync::atomic::Ordering::Relaxed) {' \
    '        if false && full.load(std::sync::atomic::Ordering::Relaxed) { // knife'

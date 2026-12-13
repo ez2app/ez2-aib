@@ -289,6 +289,8 @@ pub struct PageAccess {
     /// person must answer in the moment (a dgrs seat's input, an approval) takes it
     /// (DECISION-council-pair-persist §2).
     pub carried: bool,
+    /// 自訂畫面「看改好的」: a read-only preview token ([`crate::web_preview`]), never a pairing.
+    pub preview: bool,
 }
 
 /// A confirmed credential as written for the carry-over: its digest, never the credential.
@@ -1390,6 +1392,7 @@ impl Pairing {
                 confirmed: false,
                 user_page: p.user_page,
                 carried,
+                preview: false,
             }),
             PairState::Confirmed => {
                 // a carried credential, once used, lives out its own lifetime
@@ -1401,10 +1404,28 @@ impl Pairing {
                     confirmed: true,
                     user_page: p.user_page,
                     carried,
+                    preview: false,
                 })
             }
             _ => None,
         }
+    }
+
+    /// Whether `digest` is a confirmed pairing's credential, looked up the same constant-time way
+    /// as [`Self::access_digest`] but changing nothing: a preview token asks after its parent
+    /// with it, and that must not mark a carried pairing used (aeb5c 9b426ed7ad L1).
+    pub fn confirmed_digest(&self, digest: Hash) -> bool {
+        let mut inner = self.lock();
+        let now = (self.clock)();
+        Self::purge(&mut inner, now);
+        let mut hit: Option<&String> = None;
+        for (k, id) in &inner.creds {
+            if bool::from(k.ct_eq(&digest)) {
+                hit = Some(id);
+            }
+        }
+        hit.and_then(|id| inner.pairs.get(id))
+            .is_some_and(|p| matches!(p.state(now), PairState::Confirmed))
     }
 
     /// `GET /api/v1/pair/status` (the page's own credential).
@@ -2686,6 +2707,24 @@ mod tests {
         assert!(used.access(&cred).is_some(), "used in time, still alive");
         advance(&o, CREDENTIAL_TTL);
         assert!(used.access(&cred).is_none(), "never past its own lifetime");
+    }
+
+    /// aeb5c 9b426ed7ad L1: a preview asking after its carried parent does not count as the
+    /// page using it; only an unconfirmed or unknown digest is no.
+    #[test]
+    fn asking_whether_confirmed_does_not_use_a_carried_credential() {
+        let old = on();
+        let (cred, _) = confirmed(&old);
+        let out = old.carry_out();
+        let (clock, o) = fake();
+        let new = on_with(clock);
+        new.carry_in(&out);
+        let digest = sha(cred.as_bytes());
+        assert!(new.confirmed_digest(digest), "reason: confirmed_not_seen");
+        assert!(!new.confirmed_digest(sha(b"other")), "reason: unknown_seen");
+        advance(&o, CARRY_USE_BY);
+        assert!(new.access(&cred).is_none(), "reason: asking_marked_used");
+        assert!(!new.confirmed_digest(digest), "reason: gone_seen");
     }
 
     /// PC4: pairing off takes nothing; a carried credential can be revoked like any other.

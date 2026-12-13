@@ -7,6 +7,8 @@
 //! status
 //! logs <wp|php|nginx|db|web> [lines <1..=2000>] [minutes <1..=10080> | since-push <push_id>]
 //! cache flush
+//! login-admins
+//! info
 //! ```
 //!
 //! * **`logs` says first what became of it**, on a line of its own; what a site wrote into its log
@@ -18,6 +20,12 @@
 //! * **`web`** is the web server's error file, where PHP's fatal errors land; the journal of
 //!   `nginx` does not have them. It names visitors, so [`web_line`] goes before the mask every log
 //!   goes through.
+//! * **`login-admins`** (SPEC-site-login-card r8 §二.2 1) lists the site's administrators for the
+//!   login card, read only and for the card's owner only, as who may plan a login link
+//!   ([`crate::loginlink::admins_answer`] says its lines). Nothing that cannot be read is said
+//!   but `unavailable`.
+//! * **`info`** (DESIGN-site-info-final-18992) is what the site was given, what it uses and which
+//!   versions it runs, each a number, a version or `unread` ([`crate::siteinfocmd`]).
 //! * A file has no index by time: a line without a time of its own belongs to the one before it. A
 //!   time in a zone not known here starts a line of its own, which is sent and said (`times=unread`).
 //!
@@ -28,20 +36,18 @@ use std::process::Command;
 use std::time::Duration;
 
 use aib_cloud::customer::Request;
+use aib_cloud::entryline::{
+    CUT_NO, CUT_YES, LOG_ABSENT, LOG_OK, LOG_PUSH_ID_UNKNOWN, LOG_UNREAD, TIMES_READ, TIMES_UNREAD,
+};
 use aib_cloud::errsum::line_time;
 use aib_cloud::site::SiteSpec;
 use aib_cloud::svc::{self, LogSource, HIDDEN, LOG_LINES_MAX, LOG_MINUTES_MAX};
 
 use crate::site_push_plan as plan;
 
-/// Where a log is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    /// WordPress's own file, and the journals.
-    Of(LogSource),
-    /// The web server's error file.
-    Web,
-}
+/// Where a log is read: the one type aibd writes the line with (DESIGN-site-seat-read-by-card r5
+/// §12.1, afb95 r5 L1).
+pub use aib_cloud::entryline::Source;
 
 /// From when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +66,10 @@ pub enum Ask<'a> {
         since: Since<'a>,
     },
     CacheFlush,
+    /// The site's administrators, for the login card.
+    LoginAdmins,
+    /// What the site was given, what it uses, which versions it runs.
+    Info,
 }
 
 /// What the words after the site's code ask, or `None`.
@@ -67,8 +77,10 @@ pub fn parse<'a>(words: &[&'a str]) -> Option<Ask<'a>> {
     let (source, mut more) = match words {
         ["status"] => return Some(Ask::Status),
         ["cache", "flush"] => return Some(Ask::CacheFlush),
-        ["logs", "web", more @ ..] => (Source::Web, more),
-        ["logs", s, more @ ..] => (Source::Of(LogSource::parse(s)?), more),
+        ["login-admins"] => return Some(Ask::LoginAdmins),
+        ["info"] => return Some(Ask::Info),
+        // the one word list aibd writes with (aib_cloud::entryline::Source::word)
+        ["logs", s, more @ ..] => (Source::parse(s)?, more),
         _ => return None,
     };
     let (mut lines, mut since) = (None, None);
@@ -103,6 +115,9 @@ impl Ask<'_> {
         match self {
             Ask::Status => ("entry-status", Request::Status),
             Ask::CacheFlush => ("entry-cache-flush", Request::CacheFlush),
+            // the right of the login link; card-call asks for the owner besides
+            Ask::LoginAdmins => ("entry-login-admins", Request::LoginLink),
+            Ask::Info => ("entry-info", Request::Status),
             Ask::Logs { .. } => (
                 "entry-logs",
                 Request::Logs {
@@ -126,9 +141,9 @@ pub enum No {
 impl No {
     fn answer(self) -> (&'static str, u8) {
         match self {
-            No::Absent => ("log absent\n", 0),
-            No::Unread => ("log unread\n", 3),
-            No::PushUnknown => ("log push_id_unknown\n", 2),
+            No::Absent => (LOG_ABSENT, 0),
+            No::Unread => (LOG_UNREAD, 3),
+            No::PushUnknown => (LOG_PUSH_ID_UNKNOWN, 2),
         }
     }
 }
@@ -423,10 +438,10 @@ fn hide_v4(text: &str) -> String {
 fn answer(p: &Picked, source: Source, hide: &svc::HostHide) -> String {
     let yes = |b: bool, y: &'static str, n: &'static str| if b { y } else { n };
     let mut out = format!(
-        "log ok lines={} cut={} times={}\n",
+        "{LOG_OK} lines={} cut={} times={}\n",
         p.lines.len(),
-        yes(p.cut, "yes", "no"),
-        yes(p.timed, "read", "unread"),
+        yes(p.cut, CUT_YES, CUT_NO),
+        yes(p.timed, TIMES_READ, TIMES_UNREAD),
     );
     for l in &p.lines {
         let sent = if source == Source::Web {
@@ -494,12 +509,29 @@ fn cache_answer(done: Result<crate::cachecmd::Cleared, String>) -> (String, u8) 
     }
 }
 
-/// `logs` and `cache flush` of a site the card reaches. `None`: `status`, which the customer's
-/// own grammar answers.
+/// The site's administrators, read as the site's user; nothing is written.
+fn login_admins(site: &str) -> (String, u8) {
+    let no = || ("unavailable\n".to_owned(), 3);
+    let Ok(spec) = crate::quarantinecmd::load_spec(site, crate::sitecreatecmd::RECORDS) else {
+        return no();
+    };
+    if !crate::customercmd::may_enter(spec.ct) {
+        return no();
+    }
+    match crate::loginlink::admins(&mut crate::sitecreatecmd::HostRunner, &spec) {
+        Ok(a) => (crate::loginlink::admins_answer(&a), 0),
+        Err(_) => no(),
+    }
+}
+
+/// `logs`, `cache flush`, `login-admins` and `info` of a site the card reaches. `None`: `status`, which
+/// the customer's own grammar answers.
 pub fn run(site: &str, code: &str, ask: Ask, now: u64) -> Option<(String, u8)> {
     match ask {
         Ask::Status => None,
         Ask::CacheFlush => Some(cache(site)),
+        Ask::LoginAdmins => Some(login_admins(site)),
+        Ask::Info => Some(crate::siteinfocmd::answer(site)),
         Ask::Logs {
             source,
             lines,
@@ -507,7 +539,7 @@ pub fn run(site: &str, code: &str, ask: Ask, now: u64) -> Option<(String, u8)> {
         } => Some(logs(site, code, (source, lines, since), now).map_or_else(
             |no| {
                 let (word, rc) = no.answer();
-                (word.to_owned(), rc)
+                (format!("{word}\n"), rc)
             },
             |text| (text, 0),
         )),
@@ -531,6 +563,14 @@ mod tests {
     fn the_words_and_nothing_else() {
         assert_eq!(ask("status"), Some(Ask::Status));
         assert_eq!(ask("cache flush"), Some(Ask::CacheFlush));
+        assert_eq!(ask("login-admins"), Some(Ask::LoginAdmins));
+        assert_eq!(ask("info"), Some(Ask::Info), "reason: info_word");
+        // the right it needs is the status's: who may see the one may see the other
+        assert_eq!(
+            Ask::Info.needs(),
+            ("entry-info", Request::Status),
+            "reason: info_right"
+        );
         let logs = |source, lines, since| {
             Some(Ask::Logs {
                 source,
@@ -564,6 +604,10 @@ mod tests {
             "logs web minutes 5 since-push a",
             "logs web /etc/passwd",
             "login-link",
+            "login-admins all",
+            "login-admins ops",
+            "info all",
+            "info php",
             "restart",
             "php-reload",
             "backup",
@@ -810,9 +854,9 @@ mod tests {
         ] {
             assert_eq!(pick(out, WP, 0, 9, false), Err(no), "reason: {out:?}");
         }
-        assert_eq!(No::Absent.answer(), ("log absent\n", 0));
-        assert_eq!(No::Unread.answer(), ("log unread\n", 3));
-        assert_eq!(No::PushUnknown.answer(), ("log push_id_unknown\n", 2));
+        assert_eq!(No::Absent.answer(), ("log absent", 0));
+        assert_eq!(No::Unread.answer(), ("log unread", 3));
+        assert_eq!(No::PushUnknown.answer(), ("log push_id_unknown", 2));
     }
 
     /// afb95 L5: who came to the site is not the AI's to read; what broke is.
@@ -853,7 +897,7 @@ mod tests {
         ] {
             assert!(out.contains(kept), "reason: {kept} not in {out}");
         }
-        assert_eq!(hide_v4("1.2.3.4. v1.2.3 ..5 9"), "[hidden]. v1.2.3 ..5 9");
+        assert_eq!(hide_v4("192.0.2.4. v1.2.3 ..5 9"), "[hidden]. v1.2.3 ..5 9");
     }
 
     /// afb95 L2, both ways.

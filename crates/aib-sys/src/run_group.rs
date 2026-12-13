@@ -4,7 +4,8 @@
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Output cap per stream (8 MiB) so a runaway child cannot exhaust memory.
 const STREAM_CAP: usize = 8 * 1024 * 1024;
@@ -17,32 +18,140 @@ pub struct GroupRun {
     pub output: String,
 }
 
-fn read_capped(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = r.by_ref().take(STREAM_CAP as u64).read_to_end(&mut buf);
-        let _ = std::io::copy(&mut r, &mut std::io::sink());
-        buf
-    })
+/// One stream of the command, read as it comes: what came so far is there to take, also when
+/// something the command left behind holds the stream open for good.
+struct Reading {
+    got: Arc<Mutex<Vec<u8>>>,
+    reader: std::thread::JoinHandle<()>,
 }
 
-fn join_output(
-    out_h: Option<std::thread::JoinHandle<Vec<u8>>>,
-    err_h: Option<std::thread::JoinHandle<Vec<u8>>>,
-) -> String {
-    let mut bytes = out_h.and_then(|h| h.join().ok()).unwrap_or_default();
-    let err = err_h.and_then(|h| h.join().ok()).unwrap_or_default();
-    if !err.is_empty() {
-        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+fn read_capped(mut r: impl Read + Send + 'static) -> Reading {
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let into = got.clone();
+    let reader = std::thread::spawn(move || {
+        let mut part = vec![0_u8; 64 * 1024];
+        loop {
+            let n = match r.read(&mut part) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            let mut b = into.lock().unwrap_or_else(|e| e.into_inner());
+            let room = STREAM_CAP.saturating_sub(b.len());
+            b.extend_from_slice(&part[..n.min(room)]);
+        }
+    });
+    Reading { got, reader }
+}
+
+/// How long the output of a tree that is gone has to close.
+const CLOSING: Duration = Duration::from_secs(2);
+
+/// The command has ended and its tree was killed; its output is read to the end. A program it left
+/// outside its tree (a session of its own) may hold that open: the time limit and a stop count
+/// here too (afb95 12-12 5330ea214e L1), and then there is no exit code.
+#[allow(clippy::disallowed_methods)] // a short poll, as below
+fn read_out(mut run: GroupRun, streams: &[Reading], deadline: Instant) -> GroupRun {
+    let closing = Instant::now() + CLOSING;
+    let end = if run.timed_out {
+        closing
+    } else {
+        deadline.max(closing)
+    };
+    while !streams.iter().all(|s| s.reader.is_finished()) {
+        let stopped = crate::stop::asked();
+        if stopped {
+            run.rc = None;
+            break;
+        }
+        if Instant::now() >= end {
+            run.timed_out = true;
+            run.rc = None;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut bytes = Vec::new();
+    for s in streams {
+        let b = s.got.lock().unwrap_or_else(|e| e.into_inner());
+        if !bytes.is_empty() && !b.is_empty() && !bytes.ends_with(b"\n") {
             bytes.push(b'\n');
         }
-        bytes.extend_from_slice(&err);
+        bytes.extend_from_slice(&b);
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    run.output = String::from_utf8_lossy(&bytes).into_owned();
+    run
+}
+
+/// How long the command itself has to end after `SIGTERM` (it may have a file of its own to put
+/// back). Only the command: what else is in its group is killed as soon as it has ended. One that
+/// starts a group of its own (a control that runs tests through [`run_with_timeout`]) has to
+/// listen ([`crate::stop::catch`]) and stop that group itself (afb95 12-12 5330ea214e L2).
+#[cfg(unix)]
+const GRACE: Duration = Duration::from_secs(5);
+
+/// Our child has exited; it is not reaped, so its pid still names its group (ADR 0008 rule 3).
+/// An error (it is no child of ours any more): the number may be somebody else's by now, so
+/// nothing is sent to it (afb95 12-12 0f85f94c7d N1).
+#[cfg(unix)]
+fn exited(pid: u32) -> std::io::Result<bool> {
+    // SAFETY: `siginfo_t` is plain data; all zero is a value of it.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let how = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
+    // SAFETY: `info` is ours and lives over the call; WNOWAIT reaps nothing.
+    let r = unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, how) };
+    if r != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: filled by the `waitid` that succeeded; 0 is "still running".
+    Ok(unsafe { info.si_pid() } != 0)
+}
+
+/// `SIGKILL` to whatever is left of our child's group. The child is not reaped yet (the caller
+/// does it afterwards), so the number is still its group's.
+#[cfg(unix)]
+fn kill_group(pid: u32) {
+    let Ok(pgid) = i32::try_from(pid) else {
+        return;
+    };
+    // SAFETY: pgid is our child's own process group (process_group(0)), not reaped yet.
+    let _ = unsafe { libc::kill(-pgid, libc::SIGKILL) };
+}
+
+/// `SIGTERM` to the group, [`GRACE`] for the child to end, then [`kill_group`].
+#[cfg(unix)]
+#[allow(clippy::disallowed_methods)] // a short poll, as below
+fn stop_group(pid: u32) {
+    let Ok(pgid) = i32::try_from(pid) else {
+        return;
+    };
+    // SAFETY: pgid is our child's own process group (process_group(0)), not reaped yet.
+    let _ = unsafe { libc::kill(-pgid, libc::SIGTERM) };
+    let end = Instant::now() + GRACE;
+    while Instant::now() < end {
+        match exited(pid) {
+            Ok(true) => break,
+            Ok(false) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return,
+        }
+    }
+    kill_group(pid);
+}
+
+/// Files made from here on, by this program and what it starts, are as a GitHub runner makes them
+/// (a self-hosted one starts at 077): `umask 022`. Nothing on Windows, which has none.
+pub fn umask_022() {
+    #[cfg(unix)]
+    // SAFETY: `umask` only swaps the process's own mask and cannot fail.
+    unsafe {
+        libc::umask(0o022);
+    }
 }
 
 /// Run `program` with `args` in `cwd` (inheriting env plus `extra_env`),
-/// killing its entire process group / Job if it exceeds `timeout`.
+/// killing its entire process group / Job if it exceeds `timeout`. Asked to stop meanwhile
+/// ([`crate::stop`]): the tree is stopped and there is no exit code.
 #[cfg(unix)]
 #[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for process-group timeout
 pub fn run_with_timeout(
@@ -54,12 +163,6 @@ pub fn run_with_timeout(
 ) -> std::io::Result<GroupRun> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
-    use std::time::Instant;
-
-    const SIGKILL: i32 = 9;
-    unsafe extern "C" {
-        fn kill(pid: i32, sig: i32) -> i32;
-    }
 
     let mut cmd = Command::new(program);
     cmd.args(args)
@@ -72,38 +175,39 @@ pub fn run_with_timeout(
         cmd.env(k, v);
     }
     let mut child = cmd.spawn()?;
-    let out_h = child.stdout.take().map(read_capped);
-    let err_h = child.stderr.take().map(read_capped);
+    let out = child.stdout.take().map(read_capped);
+    let err = child.stderr.take().map(read_capped);
+    let streams: Vec<Reading> = out.into_iter().chain(err).collect();
 
     let deadline = Instant::now() + timeout;
     let mut timed_out = false;
+    let pid = child.id();
     let rc = loop {
-        match child.try_wait()? {
-            Some(status) => break status.code(),
-            None => {
-                if Instant::now() >= deadline {
-                    timed_out = true;
-                    if let Ok(pgid) = i32::try_from(child.id()) {
-                        // SAFETY: pgid is our child's own process group (process_group(0));
-                        // negating it signals only that group with SIGKILL.
-                        unsafe {
-                            let _ = kill(-pgid, SIGKILL);
-                        }
-                    }
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
+        // looked at without reaping: what it left running in its group is killed by that number
+        if exited(pid)? {
+            kill_group(pid);
+            break child.wait()?.code();
         }
+        if crate::stop::asked() {
+            stop_group(pid);
+            let _ = child.wait();
+            break None;
+        }
+        if Instant::now() >= deadline {
+            timed_out = true;
+            kill_group(pid);
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     };
-
-    Ok(GroupRun {
+    let run = GroupRun {
         rc,
         timed_out,
-        output: join_output(out_h, err_h),
-    })
+        output: String::new(),
+    };
+    Ok(read_out(run, &streams, deadline))
 }
 
 /// Windows implementation using [`crate::session::SessionTree`] (`KILL_ON_JOB_CLOSE`).
@@ -117,7 +221,6 @@ pub fn run_with_timeout(
     timeout: Duration,
 ) -> std::io::Result<GroupRun> {
     use crate::session::{SessionTree, Spec};
-    use std::time::Instant;
 
     let mut argv = Vec::with_capacity(1 + args.len());
     argv.push(program.to_string_lossy().into_owned());
@@ -132,15 +235,21 @@ pub fn run_with_timeout(
         stdin: false,
     };
     let mut tree = SessionTree::spawn(&spec).map_err(|e| std::io::Error::other(e.tag()))?;
-    let (out_h, err_h) = match tree.take_output() {
-        Some((o, e)) => (Some(read_capped(o)), Some(read_capped(e))),
-        None => (None, None),
+    let streams: Vec<Reading> = match tree.take_output() {
+        Some((o, e)) => vec![read_capped(o), read_capped(e)],
+        None => Vec::new(),
     };
     let deadline = Instant::now() + timeout;
     let mut timed_out = false;
     let rc = loop {
         if let Some(code) = tree.try_exit()? {
+            // what it left running in its Job holds the output open
+            let _ = tree.kill(Duration::from_secs(2));
             break Some(code);
+        }
+        if crate::stop::asked() {
+            let _ = tree.kill(Duration::from_secs(2));
+            break None;
         }
         if Instant::now() >= deadline {
             timed_out = true;
@@ -149,12 +258,12 @@ pub fn run_with_timeout(
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-
-    Ok(GroupRun {
+    let run = GroupRun {
         rc,
         timed_out,
-        output: join_output(out_h, err_h),
-    })
+        output: String::new(),
+    };
+    Ok(read_out(run, &streams, deadline))
 }
 
 #[cfg(test)]
@@ -199,5 +308,61 @@ mod tests {
         let r = run_with_timeout(prog, &args, &dir, &[], Duration::from_millis(200)).unwrap();
         assert!(r.timed_out);
         assert_eq!(r.rc, None);
+    }
+
+    /// afb95 12-12 5330ea214e L1: the command ends at once and leaves a child in its tree with the
+    /// output open. Its exit code comes back soon, and the child is gone.
+    #[test]
+    fn what_a_command_leaves_in_its_tree_is_ended_with_it() {
+        let dir = std::env::temp_dir();
+        #[cfg(unix)]
+        let (prog, args) = (
+            OsStr::new("sh"),
+            ["-c", "sleep 60 & echo left $!"].map(OsString::from),
+        );
+        #[cfg(windows)]
+        let (prog, args) = (
+            OsStr::new("cmd"),
+            ["/C", "start /B ping -n 60 127.0.0.1"].map(OsString::from),
+        );
+        let r = run_with_timeout(prog, &args, &dir, &[], Duration::from_secs(30)).unwrap();
+        assert!(!r.timed_out, "waited_for_what_it_left");
+        assert_eq!(r.rc, Some(0), "{}", r.output);
+        #[cfg(unix)]
+        {
+            let left = r.output.trim().trim_start_matches("left ").to_owned();
+            let there = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &left])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&there.stdout).trim().to_owned();
+            // gone, or dead and not yet taken by its new parent
+            assert!(state.is_empty() || state.starts_with('Z'), "left: {state}");
+        }
+    }
+
+    /// A pid that is no child of ours is an error, not "ended": the group of it would be killed.
+    #[cfg(unix)]
+    #[test]
+    fn a_pid_not_our_child_is_not_called_ended() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        assert!(exited(child.id()).is_err(), "reason: another_pid_ended");
+    }
+
+    /// The same child in a group of its own is out of the tree: the time limit still counts, and
+    /// what was said is kept.
+    #[cfg(unix)]
+    #[test]
+    fn output_held_open_from_outside_the_tree_ends_at_the_limit() {
+        let dir = std::env::temp_dir();
+        let args = ["-c", "set -m; sleep 20 & echo said"].map(OsString::from);
+        let t0 = Instant::now();
+        let limit = Duration::from_secs(1);
+        let r = run_with_timeout(OsStr::new("bash"), &args, &dir, &[], limit).unwrap();
+        assert!(t0.elapsed() < Duration::from_secs(15), "waited_for_it");
+        assert!(r.timed_out, "no_limit");
+        assert_eq!(r.rc, None);
+        assert!(r.output.contains("said"), "output_lost");
     }
 }

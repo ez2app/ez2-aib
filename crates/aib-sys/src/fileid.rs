@@ -56,7 +56,7 @@ pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
 
 /// `p` as a NUL-ended wide string, with `\\?\` before a long drive path (N2).
 #[cfg(windows)]
-fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
+pub(crate) fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     if has_nul(p) {
         return Err(nul_error());
@@ -172,7 +172,7 @@ fn ids_of(h: windows_sys::Win32::Foundation::HANDLE) -> io::Result<(u32, FileId)
     Ok((basic.FileAttributes, id))
 }
 
-/// F4 (FLOW 3.4.4, 6.3 on Windows): the id of an open file or folder, as [`of`] reads it from a
+/// F5 (FLOW 3.4.4, 6.3 on Windows): the id of an open file or folder, as [`of`] reads it from a
 /// path: the same handle then says which one it is and is the one acted on.
 #[cfg(windows)]
 pub fn of_open(f: &std::fs::File) -> io::Result<FileId> {
@@ -180,7 +180,7 @@ pub fn of_open(f: &std::fs::File) -> io::Result<FileId> {
     ids_of(f.as_raw_handle()).map(|(_, id)| id)
 }
 
-/// F4: the open file (its handle needs `DELETE`) gets the name `to`, by its handle, never
+/// F5: the open file (its handle needs `DELETE`) gets the name `to`, by its handle, never
 /// replacing what is there (`AlreadyExists`) and never copied to another disk
 /// (`CrossesDevices`): `SetFileInformationByHandle(FileRenameInfo)`, `ReplaceIfExists` 0.
 #[cfg(windows)]
@@ -225,7 +225,7 @@ pub fn rename_open(f: &std::fs::File, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// F4: the open file or empty folder (its handle needs `DELETE`) leaves its name now, read-only
+/// F5: the open file or empty folder (its handle needs `DELETE`) leaves its name now, read-only
 /// or not (`FileDispositionInfoEx`, POSIX semantics: another program's open handle does not keep
 /// the name, so its folder can go next); a disk without them: [`remove_open`].
 #[cfg(windows)]
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(of(&link, true).expect("id"), of(&real, false).expect("id"));
     }
 
-    /// FI7 (F4): by its handle an open file gets another name, never over a file there; it is
+    /// FI7 (F5): by its handle an open file gets another name, never over a file there; it is
     /// still the same file, and it goes by its handle though it is read-only.
     #[cfg(windows)]
     #[test]

@@ -549,7 +549,11 @@ mod tests {
             &format!("<?php $smtp_password = '{v}';"),
         );
         let p = s.get().unwrap();
-        assert_eq!(p.withheld, ["foo/inc/mail.php"]);
+        assert_eq!(
+            p.withheld,
+            ["foo/inc/mail.php"],
+            "reason: secret_not_withheld"
+        );
         assert_eq!(names(&p), ["foo/foo.php", "foo/inc/a.js"]);
         assert!(!String::from_utf8_lossy(&p.tar).contains(v));
         let t = package_text(&p);
@@ -568,7 +572,11 @@ mod tests {
         s.put("foo/README.md", "a");
         s.put("foo/readme.md", "b");
         let p = s.get().unwrap();
-        assert_eq!(names(&p), ["foo/foo.php", "foo/inc/a.js"]);
+        assert_eq!(
+            names(&p),
+            ["foo/foo.php", "foo/inc/a.js"],
+            "reason: second_name_sent"
+        );
         // the folder itself a link: nothing of where it points
         std::os::unix::fs::symlink(&d, s.0.join("plugins/bar")).unwrap();
         let r = get(&s.dir(), "bar", &mut Site::step);
@@ -583,7 +591,7 @@ mod tests {
         s.put("foo/big.js", &"a".repeat(max));
         assert_eq!(s.get().unwrap().files, 3);
         s.put("foo/big.js", &"a".repeat(max + 1));
-        assert_eq!(s.get(), Err(No::TooBig));
+        assert_eq!(s.get(), Err(No::TooBig), "reason: past_limit_sent");
         // a picture of that size is no matter
         fs::rename(
             s.0.join("plugins/foo/big.js"),
@@ -677,7 +685,8 @@ mod tests {
                  code plugin foo 1.2.3-b4 yes 3 {}\n\
                  code theme shop 2.0 yes 1 {css}\n",
                 php + 13
-            )
+            ),
+            "reason: version_not_read"
         );
     }
 

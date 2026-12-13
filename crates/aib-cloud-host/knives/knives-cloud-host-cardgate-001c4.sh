@@ -99,8 +99,8 @@ k cardcheck.rs '    (out, u8::from(bad > 0 || found.is_empty()))' \
   cardcheck::tests::every_binding_needs_its_card
 # ---- cardwrite.rs: whole or not at all
 # CG26 a key of another card is registered again
-k cardwrite.rs '    if key_on_another(at, serial, &cert.key_fp)? {' \
-  '    if key_on_another(at, serial, &cert.key_fp)? && false { // knife' \
+k cardwrite.rs '    let others = key_on_another(at, serial, &cert.key_fp)?;' \
+  '    let mut others = key_on_another(at, serial, &cert.key_fp)?; others.clear(); // knife (18992 12-12: re-anchored to the narrow renewal)' \
   cardwrite::tests::what_may_not_be_registered
 # CG27 a stopped key is registered again
 k cardwrite.rs '    if stopped.serial(serial) || stopped.key(&cert.key_fp) || stopped.computer(&id) {' \
