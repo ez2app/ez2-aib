@@ -25,8 +25,8 @@ k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)") ' '' $H
 k _hands.sb ' (regex #"/[.][cC][lL][aA][uU][dD][eE](/|$)")' '' $H
 # AB16 only the project's own .git is closed, not one further down
 k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)")' '(subpath (string-append (param "WORK") "/.git"))' $H
-# AB17 a .GIT is not seen as a .git
-k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)")' '(regex #"/[.]git(/|$)")' $H
+# AB17 the hands write .agents
+k _hands.sb '(regex #"/[.][aA][gG][eE][nN][tT][sS](/|$)") ' '' $H
 # AB18 the hands read other programs' words and environment (a seat's pass is in there)
 k _head.sb '(deny process-info*)' '(allow process-info*)' $H
 # AB8 the hands reach this machine's ports
