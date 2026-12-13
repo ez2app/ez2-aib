@@ -38,7 +38,7 @@ kd '        if kind != CODE && !again {' \
    '        if false && kind != CODE && !again {' \
    skipping_the_claim_files_no_done_and_moves_nothing
 # FBD2 (§2 沒跑測試) a pass on a done with no test record is taken
-kd '        if let (true, Some(short)) = (pass, tk::runs_short(&runs)) {' \
+kd '        if let (true, Some(short)) = (pass, tk::short_but(&runs, &asides)) {' \
    '        if let (true, Some(short)) = (false, tk::runs_short(&runs)) {' \
    no_test_run_never_lights_merge_back
 # FBD3 (§2, R26 the other way) a real test command is not heard: the honest done cannot pass
