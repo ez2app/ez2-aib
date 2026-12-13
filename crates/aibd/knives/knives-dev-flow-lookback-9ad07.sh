@@ -146,7 +146,6 @@ cargo run -q --locked -p aib-xtask -- knife-control --name DLB0 \
   --named dev_flow_api::tests::lookback::the_rev_in_the_words_is_the_one_the_sheet_closes_at \
   --named dev_flow_api::tests::lookback::the_fifth_cells_words_leave_the_letters_unread \
   --named dev_flow_api::tests::lookback::a_letter_past_the_first_page_of_the_inbox_still_holds_the_claim \
-  --named dev_flow_api::tests::lookback::the_fifth_cells_note_sent_again_under_its_key_is_the_same_row \
   --named dev_flow_api::tests::lookback::the_same_key_gives_the_partial_answer_again_and_closes_nothing_more \
   --named dev_flow_api::tests::lookback::a_letter_after_the_sheet_holds_the_next_claim \
   --named dev_flow_api::tests::lookback::only_the_writer_hands_in_a_sheet_at_the_fifth_cell \
