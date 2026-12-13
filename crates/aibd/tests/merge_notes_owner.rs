@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! aibd §8 8c (DESIGN-merge-6770f-1123 r1 §4b-2, §5) through real requests: a brain merge with
 //! `notes: copy` copies the merged brain's notes into the kept brain's `merged-from-<key>/`,

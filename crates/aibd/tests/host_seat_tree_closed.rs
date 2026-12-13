@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! C18 (3e53b F2): no seat reads a host seat's folder.
 //! Its own binary: the owner is set once, before aibd starts (support/host_seat_open.rs).

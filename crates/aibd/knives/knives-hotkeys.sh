@@ -29,7 +29,7 @@ kl crates/aibd/src/hotkey_pages.rs 'self.open.iter_mut().find(|p| p.id == id && 
 kl crates/aibd/src/hotkey_pages.rs 'self.open.iter().any(|p| p.id == id && p.who == who)' 'self.open.iter().any(|p| p.id == id || p.who.is_empty() && who.is_empty())' hotkey_pages::tests::a_key_is_taken_once_in_time_by_its_page_under_its_pairing
 # HP8 a key is taken after its three seconds (red on taken_late)
 kl crates/aibd/src/hotkey_pages.rs 'w.number == number && now.saturating_duration_since(w.at) <= TAKE' 'w.number == number && now.saturating_duration_since(w.at) <= TAKE * 1000' hotkey_pages::tests::a_key_is_taken_once_in_time_by_its_page_under_its_pairing
-# HP9 a key is taken twice (red on taken_twice)
+# HP9 a key is taken twice (red on miss_said_wrongly, the line before taken_twice: same cause, the key was not cleared)
 kl crates/aibd/src/hotkey_pages.rs '        if own && due {' '        if own && due && number.is_empty() {' hotkey_pages::tests::a_key_is_taken_once_in_time_by_its_page_under_its_pairing
 # HP10 an unknown line is passed over (red on odd_line_taken)
 kl crates/aibd/src/hotkeys.rs '        let one = one.ok_or("stopped")?;' '        let Some(one) = one else { continue };' hotkeys::tests::only_the_known_lines_are_taken

@@ -45,7 +45,7 @@ kp crates/aib-knife/src/read_sh.rs '                branch = Some(!runs);' '    
   an_if_on_the_system_reads_the_branch_bash_runs
 kp crates/aib-knife/src/read_sh.rs '        || miss_end(t)' '        || miss_end(t) || t.starts_with("if ")' \
   an_if_that_is_not_read_is_flagged
-kp crates/aib-knife/src/read_sh.rs '            (Some(false), _) if !t.starts_with("if ") => continue,' '            (Some(false), _) => continue,' \
+kp crates/aib-knife/src/read_sh.rs '            (Some(false), _) if !t.starts_with("if ") && !t.starts_with("case ") => continue,' '            (Some(false), _) => continue,' \
   an_if_that_is_not_read_is_flagged
 kp crates/aib-knife/src/read_sh.rs '    for _ in 0..4 {' '    for _ in 0..1 {' \
   a_wrapper_may_call_a_wrapper
@@ -137,3 +137,23 @@ kp crates/aib-knife/src/runner.rs '            timed_out: r.timed_out || said(PA
 kp crates/aib-knife/src/read_sh.rs '        || t.split('"'"'#'"'"').next().is_some_and(|c| c.trim_end() == UMASK)' \
   '        || t.split('"'"'#'"'"').next().is_some_and(|c| c.trim_end() == UMASK || c.starts_with("umask "))' \
   another_umask_and_an_export_are_flagged
+# KP52-KP54 --verify-parse on Windows: Git's bash, never WSL's two (aeb5c 12-13 knife-count r2 M1)
+kp crates/aib-knife/src/parity.rs '    for d in dirs.iter().filter(|d| d.is_absolute() && !wsl(d)) {' \
+  '    for d in dirs.iter().filter(|d| d.is_absolute() && (!wsl(d) || true)) {' \
+  the_bash_is_gits_and_not_wsls
+kp crates/aib-knife/src/parity.rs '        d == system || d.starts_with(&format!("{system}/")) || d.ends_with("/windowsapps")' \
+  '        d == system || d.starts_with(&format!("{system}/")) || d.ends_with("/windowsapps/")' \
+  the_bash_is_gits_and_not_wsls
+kp crates/aib-knife/src/parity.rs '            let beside = d.ancestors().skip(1).take(2);' \
+  '            let beside = d.ancestors().skip(1).take(1);' \
+  the_bash_is_gits_and_not_wsls
+# KP55-KP57 a `case` on the system: the arm bash runs is read, another arm or pattern is flagged (knives-agypin-001c4.sh)
+kp crates/aib-knife/src/read_sh.rs '    known.then(|| names.contains(&os))' \
+  '    known.then(|| names.contains(&os) || true)' \
+  a_case_on_the_system_reads_its_arm_where_bash_runs_it
+kp crates/aib-knife/src/read_sh.rs '    let known = names.iter().all(|n| ["Darwin", "Linux"].contains(n));' \
+  '    let known = names.iter().all(|n| ["Darwin", "Linux"].contains(n) || !n.is_empty());' \
+  a_case_on_the_system_reads_its_arm_where_bash_runs_it
+kp crates/aib-knife/src/read_sh.rs '            (Some(_), _) if in_case && t.contains(";;") => {' \
+  '            (Some(_), _) if in_case && t.contains(";;;") => {' \
+  a_case_on_the_system_reads_its_arm_where_bash_runs_it

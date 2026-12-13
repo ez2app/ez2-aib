@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # rail_cfg_page uses the seat-input harness (cfg(unix)); the lib tests run anywhere
-# RC1-RC7: the glass sidebar's settings, kept by aibd (rail_status / rail_set): only its choices are taken, all of
+# RC1-RC8: the glass sidebar's settings, kept by aibd (rail_status / rail_set): only its choices are taken, all of
 # a set or none, the other settings stay, an odd file is the default, and a seat's token or a user folder page
 # neither reads nor changes them. Each, broken, turns its test red on its own reason.
 set -eu
@@ -20,7 +20,10 @@ kl crates/aibd/src/rail_cfg.rs '    let mut r = read(data);' '    let mut r = Ra
 kl crates/aibd/src/rail_cfg.rs '.filter(|v| v["schema"] == SCHEMA)' '.filter(|v| v["schema"] != "")' rail_cfg::tests::an_odd_file_is_the_default
 # RC5 a file of any size is read (red on large_read)
 kl crates/aibd/src/rail_cfg.rs 'm.is_file() && m.len() <= 4096' 'm.is_file()' rail_cfg::tests::an_odd_file_is_the_default
-# RC6 a seat's token sets the sidebar or gets another answer than page_only (red on seat_not_told_page_only: the gate after it answers 403 in other words)
+# RC6 a seat's token sets the sidebar or gets another answer than page_only (red on seat_changed_the_sidebar, the line before seat_not_told_page_only: the gate after it answers 400, so the sidebar still is not set)
 kt crates/aibd/src/seat_input.rs '            if crate::rail_cfg::is_act(&body) {' '            if crate::rail_cfg::is_act(&body) && body.is_null() {'
+# RC8 a seat's token is refused in words that do not say only the page may (red on seat_not_told_page_only)
+kt crates/aibd/src/seat_input.rs $'            if crate::rail_cfg::is_act(&body) {\n                return refuse(\n                    StatusCode::FORBIDDEN,\n                    "page_only",' \
+  $'            if crate::rail_cfg::is_act(&body) {\n                return refuse(\n                    StatusCode::FORBIDDEN,\n                    "refused",'
 # RC7 a user folder page sets it (red on user_page_changed_the_sidebar)
 kt crates/aibd/src/seat_input.rs '            if rail_from_user_page {' '            if rail_from_user_page && body.is_null() {'

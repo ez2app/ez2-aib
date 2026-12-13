@@ -40,8 +40,8 @@ python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        if exited(p
 python3 -I scripts/knife.py crates/aib-sys/src/run_group.rs '        if Instant::now() >= end {' \
   '        if Instant::now() >= end && run.timed_out {' \
   --expect-fail output_held_open_from_outside_the_tree_ends_at_the_limit -- cargo test -p aib-sys --locked --lib run_group::
-kt crates/aib-sys/src/run_group.rs '        let stopped = crate::stop::asked();' \
-  '        let stopped = crate::stop::asked() && run.timed_out;' \
+kt crates/aib-sys/src/run_group.rs '    read_until(run, streams, deadline, crate::stop::asked)' \
+  '    read_until(run, streams, deadline, || crate::stop::asked() && false)' \
   a_stop_is_heard_while_a_left_child_holds_the_output
 # ST11 a knife the command took out again is judged all the same, in place; ST12 in a root of its own (L3)
 kr() { python3 -I scripts/knife.py crates/aib-knife/src/runner.rs "$1" "$2" \

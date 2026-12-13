@@ -28,6 +28,8 @@ mod knife_anchors;
 mod knife_baseline;
 mod knife_compile;
 mod knife_control;
+mod knife_count;
+mod knife_here;
 mod knife_migr;
 mod knife_names;
 mod knife_os;
@@ -399,6 +401,8 @@ fn usage() -> ExitCode {
     eprintln!("       aib-xtask knife-shards plan --shards N --secs FILE --list FILE | knife-shards secs LOG...");
     eprintln!("       {}", knife_precheck::USAGE);
     eprintln!("       {}", knife_control::USAGE);
+    eprintln!("       {}", knife_here::USAGE);
+    eprintln!("       {}", knife_count::USAGE);
     ExitCode::from(2)
 }
 
@@ -477,6 +481,10 @@ fn main() -> ExitCode {
         [cmd, rest @ ..] if cmd == "knife-shards" => ExitCode::from(knife_shards::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-precheck" => ExitCode::from(knife_precheck::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-control" => ExitCode::from(knife_control::run(rest)),
+        [cmd, sub, rest @ ..] if cmd == "knife-count" && sub == "check" => {
+            ExitCode::from(knife_count::run(rest))
+        }
+        [cmd, rest @ ..] if cmd == "knife-count" => ExitCode::from(knife_here::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-baseline" => ExitCode::from(knife_baseline::run(rest)),
         [cmd, rest @ ..] if cmd == "tidy-scan" => tidy_scan_cmd(rest),
         [cmd, rest @ ..] if cmd == "ci-scope" => ci_scope_cmd(rest),

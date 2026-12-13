@@ -24,7 +24,7 @@ k apps/web/dist/rail.js "(!cssOk || H.held(!!byHand))" "(H.held(!!byHand))"
 k apps/web/dist/rail.js " && !host.classList.contains('calm') && !still();" " && !still();"
 # RL6 the breathing ignores reduced motion (red on rail_reduced_motion_ignored)
 k apps/web/dist/rail.js " && !host.classList.contains('calm') && !still();" " && !host.classList.contains('calm');"
-# RL7 one number changes and the others are painted again (red on rail_paints_more_than_changed)
+# RL7 one number changes and the others are painted again (red on rail_me_repaints, which comes first; rail_paints_more_than_changed sees it too)
 k apps/web/dist/rail.js "const put = (e, t) => { if (e && e.textContent !== t) {" "const put = (e, t) => { if (e) {"
 # RL8 an error in the sidebar leaves the page hidden (red on rail_error_hides_page)
 k apps/web/dist/rail.js "try { if (H) H.onState('full'); }" "try { if (H) H.held(true); }"

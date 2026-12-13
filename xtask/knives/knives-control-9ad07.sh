@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-control knives DKC1-DKC20 (9ad07 12-12; 18992 and aeb5c r1-r3): a knife file's control is one xtask
+# aib-xtask knife-control knives DKC1-DKC18, DKC20 (9ad07 12-12; 18992 and aeb5c r1-r3): a knife file's control is one xtask
 # command, no inline Python (R1): it changes a comment only, puts each file back byte for byte and gives no verdict
 # when a command did not finish; knife-anchors reads its marks.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh).
@@ -30,9 +30,7 @@ ks xtask/src/knife_control.rs '    if let Err(e) = aib_knife::stop::catch() {' \
 # DKC18 what a command said before it was ended is judged, and the next command starts
 ks xtask/src/knife_control.rs '    if aib_knife::stop::asked() {' \
    '    if aib_knife::stop::asked() && std::path::Path::new("no-such-9ad07").exists() {'
-# DKC19 the command that was running is not ended
-ks crates/aib-sys/src/run_group.rs '            stop_group(pid);' \
-   '            let _ = stop_group;'
+# DKC19 (the command that was running is not ended) is in knives-control-unix-18992.sh: Unix code
 # DKC4 a mark in code is taken
 kc '        if e.comment && !in_comment(&e.file, &c.new, &e.old) {' \
    '        if e.comment && e.old.is_empty() && !in_comment(&e.file, &c.new, &e.old) {' \

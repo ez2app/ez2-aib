@@ -914,6 +914,8 @@ pub const START_REASONS: &[&str] = &[
     "agy_folder",
     "agy_windows",
     "brand_unrecognised",
+    // `--version` gave no answer: not the brand's `*_version`, which says it is another one
+    "version_unread",
 ];
 
 /// The one of [`START_REASONS`] a start's refusal `message` ends with as `(code)`, if any:
@@ -1012,7 +1014,7 @@ mod tests {
         // every code a gate in sessions.rs ends a refusal with is one a restart names
         let gates = include_str!("sessions.rs");
         let gates = gates.split("\nmod tests {").next().unwrap();
-        for brand in ["grok_", "copilot_", "agy_"] {
+        for brand in ["grok_", "copilot_", "agy_", "version_"] {
             let mut rest = gates;
             while let Some(at) = rest.find(&format!("({brand}")) {
                 let code: String = rest[at + 1..]

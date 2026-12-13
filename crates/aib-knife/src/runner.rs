@@ -4,7 +4,7 @@
 //! never mutating the caller's working tree. Supports both Cargo knives and direct Node
 //! page knives (`apps/web/...` -> `node apps/web/test/ws-static.test.cjs`).
 
-use crate::anchor::{apply, restored};
+use crate::anchor::{apply, line_ends, restored};
 use crate::names::panic_lines;
 use crate::outcome::{
     decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
@@ -52,6 +52,11 @@ pub struct Summary {
 }
 
 impl Summary {
+    /// Every knife of the file, whatever became of it, and each control with no verdict.
+    pub fn total(&self) -> usize {
+        self.bit + self.survived + self.not_fallen + self.not_run
+    }
+
     /// Exit code aligned with `outcome::exit_code`:
     /// 0 = all BIT and noop ran; 4 = all BIT and noop skipped; 1 = any red / not-run / empty.
     pub fn exit_code(&self, noop_ran: bool, total: usize) -> i32 {
@@ -354,7 +359,7 @@ pub fn restore(repo: &Path) -> Result<Vec<String>, String> {
 const STOPPED: &str = "asked to stop; no file is left changed";
 
 /// Asked to stop: an error, so nothing more is started and the exit is not 0.
-fn go_on() -> Result<(), String> {
+pub fn go_on() -> Result<(), String> {
     let stop = aib_sys::stop::asked();
     if stop {
         return Err(STOPPED.into());
@@ -868,7 +873,8 @@ fn run_worker_batch(
                 let v = decide(n, None, None, &k.expect_fail);
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
-                println!("NOT-RUN {} {}", k.name, v.outcome);
+                let why = line_ends(&orig, &k.old);
+                println!("NOT-RUN {} {}{why}", k.name, v.outcome);
                 continue;
             }
         };
@@ -1398,27 +1404,46 @@ mod tests {
 
     /// afb95 12-12 5330ea214e L3: a command that puts the file back itself bites nothing, however
     /// red it is; the next knife goes on.
-    #[cfg(unix)]
     #[test]
     fn a_knife_the_command_put_back_is_no_bite() {
+        // the file is as the shell's own `echo one` writes it
+        let (own, sh) = if cfg!(windows) {
+            (
+                "one\r\n",
+                [
+                    "cmd",
+                    "/C",
+                    "findstr one f.txt >nul && exit 0 || (findstr cut f.txt >nul && echo one> f.txt\
+                     & echo test m::t ... FAILED& exit 1)",
+                ],
+            )
+        } else {
+            (
+                "one\n",
+                [
+                    "sh",
+                    "-c",
+                    "grep -q one f.txt && exit 0; grep -q cut f.txt && echo one > f.txt; \
+                     echo 'test m::t ... FAILED'; exit 1",
+                ],
+            )
+        };
         for src in [Source::InPlace, Source::Worktree] {
             let t = TempRoot::create("aib-knife-test").unwrap();
-            fs::write(t.path.join("f.txt"), "one\n").unwrap();
-            let sh = "grep -q one f.txt && exit 0; grep -q cut f.txt && echo one > f.txt; \
-                      echo 'test m::t ... FAILED'; exit 1";
+            fs::write(t.path.join("f.txt"), own).unwrap();
             let knife = |new: &str| Knife {
                 name: new.into(),
                 file: "f.txt".into(),
                 old: "one".into(),
                 new: new.into(),
                 expect_fail: "t".into(),
-                cmd: vec!["sh".into(), "-c".into(), sh.into()],
+                cmd: sh.map(String::from).to_vec(),
                 timeout_s: 60,
             };
             let knives = vec![knife("cut"), knife("stays")];
             let sum = run_knives_with_workers(&t.path, &src, knives, true, 1, 0).unwrap();
             assert_eq!((sum.bit, sum.not_run), (1, 1), "put_back_and_bit {src:?}");
-            assert_eq!(at(&t.path, "f.txt"), "one\n", "{src:?}");
+            assert_eq!(at(&t.path, "f.txt"), own, "{src:?}");
         }
     }
 

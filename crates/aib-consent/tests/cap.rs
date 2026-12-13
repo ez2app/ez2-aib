@@ -109,7 +109,9 @@ fn late_child() {
         Ok(a) => format!("answered {a:?}"),
         Err(_) => "refused-by-closed-line".to_owned(),
     };
-    std::fs::write("late.txt", got).unwrap();
+    // whole or not there: the test looks for the name and reads at once
+    std::fs::write("late.part", got).unwrap();
+    std::fs::rename("late.part", "late.txt").unwrap();
 }
 
 /// PLAN-ticket-cap-line §4: a descendant the sheet left running asks after the main process
@@ -164,6 +166,68 @@ fn the_line_closes_when_the_sheet_ends() {
         seen.bodies.lock().unwrap().is_empty(),
         "reason: nothing_served_after_the_main_process"
     );
+}
+
+/// Run as a child by [`the_line_is_shut_before_the_group_is_told_to_end`]: ask on the inherited
+/// line now, and write what came back to `now.txt` in the current folder.
+#[test]
+#[ignore = "run by the_line_is_shut_before_the_group_is_told_to_end"]
+fn asking_child() {
+    let fd: i32 = std::env::var(cap::CAP_ENV).unwrap().parse().unwrap();
+    let got = match cap::ask(fd, b"now") {
+        Ok(a) => format!("answered {a:?}"),
+        Err(_) => "refused-by-closed-line".to_owned(),
+    };
+    std::fs::write("now.txt", got).unwrap();
+}
+
+/// What does not heed TERM has the whole grace to itself, and the line is shut by then: the one
+/// told to end asks the moment it is told, and nothing is served. Both for what an ended main
+/// process left in its group, and for a main process over its hard limit.
+#[test]
+fn the_line_is_shut_before_the_group_is_told_to_end() {
+    // on TERM it asks and ends; until then it waits
+    let asks = "trap '\"$ME\" --exact asking_child --ignored --test-threads=1 >/dev/null 2>&1; \
+                exit 0' TERM; : > ready.txt; while :; do /bin/sleep 0.05; done";
+    let left = format!("( {asks} ) & until [ -e ready.txt ]; do /bin/sleep 0.05; done; exit 0");
+    for (name, script, hard, by) in [
+        ("left-behind", left.as_str(), 60, "leftovers"),
+        ("hard-limit", asks, 3, "hard_limit"),
+    ] {
+        let d = scratch(name);
+        let seen = Arc::new(Seen::default());
+        let me = std::env::current_exe().unwrap();
+        let j = Job {
+            id: "c11".into(),
+            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+            env: vec![("ME".into(), me.display().to_string())],
+            cwd: d.clone(),
+            log: d.join("job.log"),
+            state: d.join("job.state.json"),
+            stop_request: d.join("job.stop"),
+            ask: Vec::new(),
+            quiet: Duration::from_secs(60),
+            ask_after: Duration::from_secs(60),
+            ask_every: Duration::from_secs(60),
+            hard: Duration::from_secs(hard),
+            grace: Duration::from_secs(20),
+            ask_limit: Duration::from_secs(60),
+            tick: Duration::from_millis(50),
+            script: None,
+            cap: Some(cap::Cap(Arc::clone(&seen) as Arc<dyn CapServer>)),
+        };
+        let r = supervise(&j);
+        assert_eq!(r["stopped_by"], by, "reason: {name} {r}");
+        let got = std::fs::read_to_string(d.join("now.txt")).unwrap_or_default();
+        assert_eq!(
+            got, "refused-by-closed-line",
+            "reason: {name}_gets_no_answer {r}"
+        );
+        assert!(
+            seen.bodies.lock().unwrap().is_empty(),
+            "reason: {name}_served_nothing"
+        );
+    }
 }
 
 #[test]
