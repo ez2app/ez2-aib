@@ -511,7 +511,11 @@ const NODE_NONE: [&str; 13] = [
 fn node(args: &[String]) -> Option<Run> {
     let at = args.iter().position(|a| a == "--test")?;
     let flag = |a: &str| a.starts_with('-');
-    let plain = |a: &str| NODE_PLAIN.contains(&a.split_once('=').map_or(a, |(n, _)| n));
+    let plain = |a: &str| match a.split_once('=') {
+        // `--test=false` runs the file as a script: its red tests may end with 0
+        Some((n, _)) => n != "--test" && NODE_PLAIN.contains(&n),
+        None => NODE_PLAIN.contains(&a),
+    };
     // `node a.js --test`: the word is the script's own, unless the flag before it may take it
     let alone_is = ["--no-warnings", "--experimental-test-coverage"];
     let takes = |a: &str| flag(a) && !a.contains('=') && !alone_is.contains(&a);
@@ -593,6 +597,20 @@ fn ssh(args: &[String], depth: usize) -> Option<Run> {
     })
 }
 
+/// `line` without its colours (`ESC [ … m`): node puts them in front of its summary when told
+/// to (`FORCE_COLOR`).
+fn uncoloured(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once("\u{1b}[") {
+        out.push_str(before);
+        let after = after.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';');
+        rest = after.strip_prefix('m').unwrap_or(after);
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Does what a test run printed say that not one test ran (afb95 r3 L1: a name typed wrong
 /// ends with 0)? Only when it says so: some `test result:`, each of `0 passed` and `0 failed`,
 /// no `running N tests`, and nothing of it left out. Node's says so with `pass 0` and `fail 0`,
@@ -602,7 +620,8 @@ pub fn none_ran(output: &str) -> bool {
         return false;
     }
     let mut said = false;
-    for line in output.lines().map(str::trim) {
+    for line in output.lines().map(uncoloured) {
+        let line = line.trim();
         if let Some((_, n)) = line.split_once("test result: ") {
             if !n.contains(" 0 passed; 0 failed;") {
                 return false;
@@ -774,6 +793,7 @@ mod tests {
                 "NODE_TEST_CONTEXT=child-v8 node --test red.js",
                 "env -u X NODE_OPTIONS=--test-only node --test red.js",
                 "NODE_OPTIONS=--test-only bash -c 'node --test red.js'",
+                "node --test --test=false red.js",
                 "node --test && echo ok",
                 "node --test | tail",
                 "node --test; true",
@@ -955,6 +975,10 @@ mod tests {
                 // beside cargo's that ran some
                 let both = format!("{some}\n{out}");
                 assert!(!none_ran(&both), "reason: some_taken_as_none");
+                // FORCE_COLOR: node 26 colours each line of it
+                let lines = out.lines().map(|l| format!("\u{1b}[34m{l}\u{1b}[39m\n"));
+                let out: String = lines.collect();
+                assert_eq!(none_ran(&out), none, "reason: colours_not_read {out}");
             }
         }
         assert!(!none_ran("# pass all of it\n# tests 0"), "reason: not_said");

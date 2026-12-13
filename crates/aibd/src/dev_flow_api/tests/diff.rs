@@ -1,5 +1,7 @@
 //! FLOW 2.4.5 B (做法 r12b D): what a seat that reviews a task sees of the work, and who does.
 
+#![cfg(test)]
+
 use super::*;
 use crate::dev_flow_brings::Early;
 use crate::dev_flow_diff::REVIEW_DIFF;
