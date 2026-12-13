@@ -178,9 +178,7 @@ kh crates/aibd/src/dev_flow_steps.rs '                    self.tests_heard(r, o,
    '                    let _ = self.tests_heard(r, o, knives); // knife' \
    an_ok_is_taken_once_every_test_heard_is_green
 # DCH2 the other way: a not_ok needs green tests too
-kh crates/aibd/src/dev_flow_steps.rs '                if ok {
-                    self.tests_heard' '                if ok || r.result != REPORT_OK {
-                    self.tests_heard' \
+kh crates/aibd/src/dev_flow_steps.rs '                if ok {' '                if ok || r.run.is_none() {' \
    a_not_ok_and_a_cell_that_asks_for_nothing_are_taken_as_before
 # DCH3 the runs of the cell before count
 kh crates/aibd/src/dev_flow_steps.rs '        let ran = self.inspect.commands(r.seat, &step.at, r.now);' \

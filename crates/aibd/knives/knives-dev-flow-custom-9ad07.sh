@@ -906,7 +906,9 @@ nt apps/web/dist/dev-flow-testers.js 'key = S.keys[sig] || newKey();' 'key = new
 # DNT3 some of the tasks not named looks as if all were
 nt apps/web/dist/dev-flow-testers.js 'S.msg = !r.bad ? done : ' 'S.msg = r.n ? done : '
 # DNT4 a seat that writes or reviews one of them can be chosen
-nt apps/web/dist/dev-flow-testers.js 'o.disabled = no;' 'o.disabled = false;'
+nt apps/web/dist/dev-flow-testers.js 'o.disabled = no || !!s.unheard;' 'o.disabled = !!s.unheard;'
+# DNT4b (2.1.5 §3) one whose tests AIB cannot hear can be chosen
+nt apps/web/dist/dev-flow-testers.js 'o.disabled = no || !!s.unheard;' 'o.disabled = no;'
 # DNT5 what is not read looks as if nothing is tested
 nt apps/web/dist/dev-flow-testers.js 'S.bad ? W.e_read : W.reading' 'S.bad ? W.none : W.reading'
 # DNT6 the second cell of a task is sent with the step before
@@ -914,7 +916,9 @@ nt apps/web/dist/dev-flow-testers.js '      at = obj(arr(r.body.tasks)[0]);' ''
 # DNT7 a word is sent for a task that went on while it was written
 nt apps/web/dist/dev-flow-testers.js 'if (!c || c.can !== a.can) {' 'if (!c) {'
 # DNT8 the tester is dropped when its cell's words are changed
-nt apps/web/dist/dev-flow-custom.js "if (v('worker') === 'tester') out.worker = 'tester';" ''
+nt apps/web/dist/dev-flow-custom.js "if (v('worker') === 'tester') { out.worker = 'tester'; if" "if (v('worker') === 'tester') { if"
+# DNT8b (2.1.5 §3) the tests AIB is to hear are asked for on the page and not sent
+nt apps/web/dist/dev-flow-custom.js "if (v('proof') !== 'none') out.proof = v('proof');" ''
 # DNT9 what is sent after the look at what it changes is not what is shown
 nt apps/web/dist/dev-flow-custom.js "form('dfCuEd_', seen || b, !!seen)" "form('dfCuEd_', b, !!seen)"
 # DNT10 a receipt that cannot come is asked for again

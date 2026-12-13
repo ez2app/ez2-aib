@@ -26,8 +26,8 @@ ka '        Ok(Some(s)) if s.state != aib_store::ARCHIVED => Ok(()),' \
    '        Ok(Some(_)) => Ok(()),' \
    a_seat_not_opened_is_not_named_and_the_other_still_is
 # DFT3 taking a seat off asks for an open seat (an archived one could never be taken off)
-ka '    if !b.cancel {' \
-   '    if true {' \
+ka '    if !id_ok(&b.item) || !seat_ok(&b.seat) {' \
+   '    seat_named_ok(cx.store, &b.seat)?; if !id_ok(&b.item) || !seat_ok(&b.seat) {' \
    a_seat_not_opened_is_not_named_and_the_other_still_is
 # DFT4 the row's setter is not the person's page (N2: 誰設的 is the person)
 ka '        set_by: who.to_owned(),' \
