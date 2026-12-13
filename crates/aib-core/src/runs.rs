@@ -511,7 +511,9 @@ const NODE_NONE: [&str; 13] = [
 fn node(args: &[String]) -> Option<Run> {
     let at = args.iter().position(|a| a == "--test")?;
     let flag = |a: &str| a.starts_with('-');
-    let plain = |a: &str| NODE_PLAIN.contains(&a.split_once('=').map_or(a, |(n, _)| n));
+    let name = |a: &str| NODE_PLAIN.iter().any(|p| a.split('=').next() == Some(*p));
+    // `--test=false` takes the `--test` before it back
+    let plain = |a: &str| !a.starts_with("--test=") && name(a);
     // `node a.js --test`: the word is the script's own, unless the flag before it may take it
     let alone_is = ["--no-warnings", "--experimental-test-coverage"];
     let takes = |a: &str| flag(a) && !a.contains('=') && !alone_is.contains(&a);
@@ -593,11 +595,24 @@ fn ssh(args: &[String], depth: usize) -> Option<Run> {
     })
 }
 
+/// `said` with no colours in it: node puts them in with `FORCE_COLOR` (18992 on 92c196820 L1).
+fn plain_text(said: &str) -> String {
+    let mut parts = said.split("\u{1b}[");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for p in parts {
+        let code = |c: char| !c.is_ascii_digit() && c != ';';
+        let end = p.find(code).filter(|at| p[*at..].starts_with('m'));
+        out.push_str(end.map_or(p, |at| &p[at + 1..]));
+    }
+    out
+}
+
 /// Does what a test run printed say that not one test ran (afb95 r3 L1: a name typed wrong
 /// ends with 0)? Only when it says so: some `test result:`, each of `0 passed` and `0 failed`,
 /// no `running N tests`, and nothing of it left out. Node's says so with `pass 0` and `fail 0`,
 /// whatever its `tests N`: those left out count there too.
 pub fn none_ran(output: &str) -> bool {
+    let output = &plain_text(output);
     if output.contains("truncated") {
         return false;
     }
@@ -758,6 +773,7 @@ mod tests {
                 "node --test --test-name-pattern zzz red.js",
                 "node --test --test-timeout 500 --test-name-pattern=zzz red.js",
                 "node --test red.js --test-name-pattern=zzz",
+                "node --test --test=false red.js",
                 "node --test --test-timeout 500 --help",
                 "node --test --test-skip-pattern=. red.js",
                 "node --test --test-only red.js",
@@ -957,6 +973,9 @@ mod tests {
                 assert!(!none_ran(&both), "reason: some_taken_as_none");
             }
         }
+        let red = "\u{1b}[34m\u{2139} pass 0\u{1b}[39m\n\u{1b}[1;34m\u{2139} fail 0\u{1b}[39m";
+        assert!(none_ran(red), "reason: colours_hide_it");
+        assert!(!none_ran(&red.replace("pass 0", "pass 1")));
         assert!(!none_ran("# pass all of it\n# tests 0"), "reason: not_said");
     }
 
