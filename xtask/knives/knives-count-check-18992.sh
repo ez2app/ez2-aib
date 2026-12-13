@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-count check knives KG1-KG21 (18992 12-13, DESIGN-knife-count r2 §3, r3): a knife that did not run, did
+# aib-xtask knife-count check knives KG1-KG28 (18992 12-13, DESIGN-knife-count r2 §3, r3): a knife that did not run, did
 # not bite or is gone without a word is red. Each turns its own test red.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh). Run from the repo root.
 set -eo pipefail
@@ -60,3 +60,23 @@ kg '        if last.get(cell).is_none_or(|(was, _)| *was < n) {' '        if las
    a_cell_run_again_is_read_from_its_last_attempt
 kg '    stem.rsplit_once("-a").and_then(of).unwrap_or((stem, 1))' '    stem.rsplit_once("-A").and_then(of).unwrap_or((stem, 1))' \
    a_cell_run_again_is_read_from_its_last_attempt
+# KG22-KG26 (afb95 on fcbb4efd7e L2) the parts put together: a system whose cells left nothing; one said not to run
+# that did; a commit before that does not read; fewer on a pull request; KG26 fewer on main is said only
+kg '            (None, None) => wrong.push(format!("{os}: the cells left nothing")),' \
+   '            (None, None) => println!("{os}: the cells left nothing"),' \
+   every_part_is_put_together
+kg '            (Some(_), Some(_)) => wrong.push(format!("{os}: said not to run, and it left lines")),' \
+   '            (Some(_), Some(_)) => println!("{os}: said not to run, and it left lines"),' \
+   every_part_is_put_together
+kg '    wrong.extend(was.wrong.iter().map(|w| format!("before this: {w}")));' \
+   '    wrong.extend(was.wrong.iter().take(0).map(|w| format!("before this: {w}")));' \
+   every_part_is_put_together
+kg '        wrong.extend(less);' '        wrong.extend(less.into_iter().take(0));' \
+   every_part_is_put_together
+kg '    if o.main {' '    if o.main && less.is_empty() {' \
+   every_part_is_put_together
+# KG27 the knives of a workflow's own lines; KG28 the files every system may run
+kg '            .map(|(f, t)| scan_text(f, t).knives.len())' '            .map(|(f, t)| scan_text(f, t).unresolved.len())' \
+   what_is_not_held_against_a_run_is_counted
+kg '                if header == "any" {' '                if header == "all" {' \
+   what_is_not_held_against_a_run_is_counted

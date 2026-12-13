@@ -1925,7 +1925,10 @@ jobs:
         if: env.RUN == 'true' && runner.os == 'Windows'
         # Windows 10: the three os=windows scripts (knives-p11-win.sh alone was 44 s with the wiring step,
         # job 133708727198); each script also has its own watchdog (header timeout=, default 30m)
-        timeout-minutes: 30
+        # 60 (afb95 on fcbb4efd7e L1): aib-knife first runs each command with no knife in it. andywin: 6531 s for
+        # the files, 3752 s the knives alone; this step took 868 s here before that (run 48592350544), so some 1510 s
+        # now. The job took 40 of its 120 minutes in that run
+        timeout-minutes: 60
         shell: bash
         env:
           CARGO_INCREMENTAL: "1"

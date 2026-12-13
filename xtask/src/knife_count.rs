@@ -6,7 +6,7 @@
 //! from what a cell says. Groups that other steps run one line at a time are counted and compared
 //! with before, not held against a run.
 
-use crate::knife_anchors::{knives_job, knives_os, lf, script_owners_os};
+use crate::knife_anchors::{knives_job, knives_os, lf, scan_text, script_owners_os};
 use crate::knife_here::{here, Os};
 use aib_knife::runner::TempRoot;
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,13 +58,23 @@ pub struct Tree {
     pub all: BTreeMap<(String, &'static str), usize>,
     /// Those no cell of ours runs: the group, its files and knives.
     pub others: BTreeMap<String, (usize, usize)>,
+    /// The `os=any` files a cell runs, by that cell: how many.
+    pub any_os: BTreeMap<&'static str, usize>,
+    /// Knives written straight into a workflow: said, not yet held against anything.
+    pub inline: usize,
     /// Not read, owned by nobody or by two.
     pub wrong: Vec<String>,
 }
 
 /// Reads a tree: `workflows` and `files` are (path from the root, text).
 pub fn tree(workflows: &[(String, String)], files: &[(String, String)]) -> Tree {
-    let mut out = Tree::default();
+    let mut out = Tree {
+        inline: workflows
+            .iter()
+            .map(|(f, t)| scan_text(f, t).knives.len())
+            .sum(),
+        ..Tree::default()
+    };
     let names: Vec<String> = files.iter().map(|(f, _)| f.clone()).collect();
     let (mut jobs, mut oses) = (BTreeMap::new(), BTreeMap::new());
     for (f, t) in files.iter().filter(|(f, _)| f.starts_with("crates/")) {
@@ -114,6 +124,9 @@ pub fn tree(workflows: &[(String, String)], files: &[(String, String)]) -> Tree 
             };
             out.all.insert((f.clone(), word(os)), n.knives);
             if mine.is_some() {
+                if header == "any" {
+                    *out.any_os.entry(word(os)).or_insert(0) += 1;
+                }
                 let files = out.cells.entry(word(os)).or_default();
                 files.insert(f.clone(), n);
                 continue;
@@ -322,8 +335,9 @@ fn git(root: &Path, index: Option<&Path>, args: &[&str]) -> Result<String, Strin
     Ok(String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// The tree before HEAD, put in `at` (a folder of its own; HEAD's files and index are not touched).
-fn before(root: &Path, at: &Path) -> Result<Tree, String> {
+/// The commit before HEAD and its tree, put in `at` (a folder of its own; HEAD's files and index
+/// are not touched).
+fn before(root: &Path, at: &Path) -> Result<(String, Tree), String> {
     let base = git(
         root,
         None,
@@ -335,7 +349,7 @@ fn before(root: &Path, at: &Path) -> Result<Tree, String> {
     let to = format!("--prefix={}/", at.join("tree").display()).replace('\\', "/");
     git(root, Some(&index), &["checkout-index", "-a", &to])?;
     let (flows, files) = read(&at.join("tree"))?;
-    Ok(tree(&flows, &files))
+    Ok((base.trim().to_owned(), tree(&flows, &files)))
 }
 
 /// Every message of the pull request's own commits: HEAD is its merge into what was there before,
@@ -439,13 +453,20 @@ fn all(o: &Opts, now: &Tree) -> Result<Vec<String>, String> {
             }
         }
     }
+    // `os=any` runs on every system; the workflow gives such a file to one cell only
+    let any = now.any_os.iter().map(|(os, n)| format!("{os}={n}"));
+    let any = any.collect::<Vec<_>>().join(" ");
+    println!("KNIFE-COUNT os=any files, each run by one cell only: {any}");
     for (group, (files, knives)) in &now.others {
         println!("KNIFE-COUNT not_checked group={group:?} files={files} knives={knives}");
     }
-    println!("KNIFE-COUNT not_compared: the knives written straight into a workflow");
     let t = TempRoot::create("aib-knife-count")
         .map_err(|e| format!("a folder for the files of before: {e}"))?;
-    let was = before(root, &t.path)?;
+    let (base, was) = before(root, &t.path)?;
+    // on a branch's own head this is not the commit a pull request is held against
+    println!("KNIFE-COUNT before={base}");
+    let (then, is) = (was.inline, now.inline);
+    println!("KNIFE-COUNT written_in_workflows before={then} now={is} not_checked");
     wrong.extend(was.wrong.iter().map(|w| format!("before this: {w}")));
     let said = commits(root)?;
     for line in said.lines().filter(|l| l.starts_with(REMOVED)) {
@@ -743,13 +764,102 @@ mod tests {
         commit("main\n\nKnives-removed: not mine");
         g(&["merge", "-q", "--no-ff", "-m", "Merge", "work"]);
         let dir = tempfile::tempdir().unwrap();
-        let was = before(at, dir.path()).unwrap();
+        let (base, was) = before(at, dir.path()).unwrap();
+        assert_eq!(base, g(&["rev-parse", "HEAD^1"]).trim(), "reason: base");
         let of = |f: &str, os| was.all[&(format!("crates/a/knives/{f}"), os)];
         assert_eq!((of("u.sh", "linux"), of("m.sh", "macos")), (2, 7));
         let said = commits(at).unwrap();
         assert!(said.contains("Knives-removed: mine"), "{said}");
         assert!(!said.contains("not mine"), "reason: anothers_word {said}");
         assert_eq!(g(&["status", "--porcelain"]), "", "reason: touched");
+    }
+
+    /// What [`all`] puts together (afb95 on fcbb4efd7e L2): a system whose cells left nothing, one
+    /// said not to run that did, knives less (said only on main), and a commit before that does
+    /// not read.
+    #[test]
+    fn every_part_is_put_together() {
+        let t = tempfile::tempdir().unwrap();
+        let at = t.path().join("repo");
+        let g = |args: &[&str]| {
+            let fixed = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
+            git(&at, None, &[&fixed[..], args].concat()).unwrap();
+        };
+        let put = |files: &[(String, String)]| {
+            for (f, text) in files {
+                let f = at.join(f);
+                std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                std::fs::write(f, text).unwrap();
+            }
+        };
+        std::fs::create_dir(&at).unwrap();
+        g(&["init", "-q", "-b", "main"]);
+        put(&[(".github/workflows/aibd.yml".into(), FLOW.into())]);
+        put(&four());
+        put(&[file("crates/a/knives/lost.sh", "job=nowhere", 1)]);
+        g(&["add", "-A"]);
+        g(&["commit", "-q", "-m", "one"]);
+        std::fs::remove_file(at.join("crates/a/knives/lost.sh")).unwrap();
+        put(&[file("crates/a/knives/u.sh", "os=unix", 1)]);
+        g(&["add", "-A"]);
+        g(&["commit", "-q", "-m", "less"]);
+
+        let cells = t.path().join("cells");
+        let left = |os: &str, f: &str, n: usize| {
+            let says = format!(
+                "KNIVES-SCRIPT crates/a/knives/{f}: rc=0 secs=1\n\
+                 KNIVES-COUNT crates/a/knives/{f}: bit={n} total={n} controls=0\n"
+            );
+            std::fs::create_dir_all(cells.join(os)).unwrap();
+            std::fs::write(cells.join(os).join("x-0-a1.txt"), says).unwrap();
+        };
+        left("linux", "u.sh", 1);
+        left("windows", "w.sh", 1);
+        let now = || {
+            let (flows, files) = read(&at).unwrap();
+            tree(&flows, &files)
+        };
+        let ask = |not_run: &[&str], main: bool| {
+            let o = Opts {
+                root: at.display().to_string(),
+                cells: cells.display().to_string(),
+                not_run: not_run
+                    .iter()
+                    .map(|os| ((*os).to_owned(), "draft".to_owned()))
+                    .collect(),
+                main,
+            };
+            all(&o, &now()).unwrap()
+        };
+        let before = "before this: crates/a/knives/lost.sh: no step runs it";
+        let nothing = "macos: the cells left nothing";
+        let less = "crates/a/knives/u.sh: linux had 2 knives and has 1, 1 less; the commits say 0";
+        let gone =
+            "crates/a/knives/lost.sh: macos had 1 knives and has 0, 1 less; the commits say 0";
+        assert_eq!(ask(&["macos"], true), [before], "reason: main_says_only");
+        assert_eq!(ask(&[], true), [nothing, before], "reason: nothing_left");
+        let both = ask(&["macos", "windows"], true);
+        let ran = "windows: said not to run, and it left lines";
+        assert_eq!(both, [ran, before], "reason: ran_all_the_same");
+        let pr = ask(&["macos"], false);
+        assert_eq!(pr, [before, gone, less], "reason: less_is_red");
+        left("linux", "u.sh", 2);
+        let two = ask(&["macos"], true);
+        assert_eq!(two.len(), 2, "reason: a_cells_own_count {two:?}");
+    }
+
+    /// Knives in a workflow's own lines, and the files of every system, are counted to be said.
+    #[test]
+    fn what_is_not_held_against_a_run_is_counted() {
+        let line =
+            "        run: python3 -I scripts/knife.py a.rs 'a' 'b' --expect-fail c -- true\n";
+        let flow = format!("{FLOW}      - name: one of its own\n{line}");
+        let mut files = four();
+        files.push(file("crates/a/knives/y.sh", "os=any", 1));
+        let t = tree(&[("aibd.yml".into(), flow)], &files);
+        assert_eq!(t.inline, 1, "reason: written_in_the_workflow");
+        assert_eq!(t.any_os, BTreeMap::from([("linux", 1)]), "reason: any");
+        assert_eq!(read_of(&four()).inline, 0, "reason: none_there");
     }
 
     /// The real files: each in one place, none unread; what each cell would say is right.
