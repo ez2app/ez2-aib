@@ -118,8 +118,7 @@ ko '        n => other(n, args, depth),' '        n => other(n, args, depth).fil
 ko '            "cargo" => cargo(its),' '            "cargo" => cargo(its).filter(|_| its[0] == "test" || its[0] == "nextest"),' \
    a_code_that_may_be_anothers_is_not_told
 # DCR19 (afb95, 18992 12-13) node's tests run with any flag are told: a name typed wrong is green
-ko '        clear: args.iter().all(|a| !flag(a) || plain(a)),' \
-   '        clear: at < args.len() || args.iter().any(|a| plain(a)),' \
+ko '        clear: args.iter().all(|a| !flag(a) || plain(a)),' '        clear: at < args.len() || args.iter().any(|a| plain(a)),' \
    a_run_of_nodes_tests_is_told_only_when_all_of_them_ran
 # DCR20 (18992 r2 M1) the word a flag takes is a script's name: a red run of the tests is none
 ko "    let takes = |a: &str| flag(a) && !a.contains('=') && !alone_is.contains(&a);" \
@@ -143,13 +142,14 @@ ko '    let mut own = args.iter().take_while(|a| flag(a));' '    let mut own = a
 ko '        if let Some((w @ ("pass" | "fail"), n)) = node {' \
    '        if let Some((w @ ("pass" | "fail" | "tests"), n)) = node {' \
    a_test_run_that_ran_no_test_is_told_by_what_it_printed
-
-# DCR26 (18992 on 92c196820 L1) a run that ran none is green when its output has colours
-ko "        let end = p.find(code).filter(|at| p[*at..].starts_with('m'));" \
-   "        let end = p.find(code).filter(|at| p[*at..].starts_with('M'));" \
+# DCR26 (18992 on 92c196820 L1) node's coloured summary is not read: no test run is green
+ko '        out.push_str(before);' \
+   "        out.push_str(before);
+        out.push('\\u{1b}');" \
    a_test_run_that_ran_no_test_is_told_by_what_it_printed
-# DCR27 (18992 on 92c196820 L2) `--test=false` beside `--test` is let by
-ko '    let plain = |a: &str| !a.starts_with("--test=") &&' '    let plain = |a: &str| !a.starts_with("--tests=") &&' \
+# DCR27 (18992 on 92c196820 L2) `--test=false` beside `--test` is taken as changing nothing
+ko '        Some((n, _)) => n != "--test" && NODE_PLAIN.contains(&n),' \
+   '        Some((n, _)) => NODE_PLAIN.contains(&n),' \
    a_run_of_nodes_tests_is_told_only_when_all_of_them_ran
 
 # DCR3 (M1, the other way) what only shows the words is a test

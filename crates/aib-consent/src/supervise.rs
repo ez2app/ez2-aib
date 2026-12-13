@@ -52,6 +52,9 @@ pub const HARD_DEFAULT: Duration = Duration::from_secs(20 * 60);
 pub const GRACE_DEFAULT: Duration = Duration::from_secs(15);
 /// The longest one question may take (dialog + Touch ID); after that it counts as "keep waiting".
 pub const ASK_LIMIT_DEFAULT: Duration = Duration::from_secs(300);
+/// How long the end of a job waits for its last output to be read into the log. Only a process
+/// that left the job's group and still holds its output makes it wait this long.
+pub const LAST_OUTPUT: Duration = Duration::from_secs(2);
 /// Lines kept for the state file and the record.
 pub const TAIL_LINES: usize = 3;
 /// A line longer than this is cut into pieces for the tail.
@@ -130,6 +133,18 @@ struct Seen {
 }
 
 impl Seen {
+    /// Wait until the output was read to its end, `limit` at most; whether it was.
+    fn read_out(&self, limit: Duration) -> bool {
+        let from = Instant::now();
+        while !self.eof.load(Ordering::Acquire) {
+            if from.elapsed() >= limit {
+                return false;
+            }
+            pause(Duration::from_millis(5));
+        }
+        true
+    }
+
     fn take(&self, start: Instant, chunk: &[u8]) {
         self.bytes.fetch_add(chunk.len() as u64, Ordering::Relaxed);
         self.last_ms
@@ -418,6 +433,17 @@ pub fn supervise(job: &Job) -> Value {
         let t = thread::spawn(move || crate::cap::serve(a, &*c.0, job_pid));
         Some((ctl, t))
     });
+    // every end of the group goes through here: the line shuts before the group is told, so what
+    // does not heed TERM cannot ask for as long as it is given to end (afb95 12-13 L1)
+    let shut = || {
+        if let Some((ctl, _)) = &cap_line {
+            let _ = ctl.shutdown(std::net::Shutdown::Both);
+        }
+    };
+    let end = |child: &mut Child, status: Option<ExitStatus>| {
+        shut();
+        stop_group(child, pg, job.grace, job.tick, status)
+    };
 
     let seen = Arc::new(Seen::default());
     {
@@ -427,6 +453,7 @@ pub fn supervise(job: &Job) -> Value {
             let mut buf = [0u8; 8192];
             loop {
                 match reader.read(&mut buf) {
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         seen.take(start, &buf[..n]);
@@ -438,7 +465,7 @@ pub fn supervise(job: &Job) -> Value {
                     }
                 }
             }
-            seen.eof.store(true, Ordering::Relaxed);
+            seen.eof.store(true, Ordering::Release);
         });
     }
 
@@ -463,7 +490,7 @@ pub fn supervise(job: &Job) -> Value {
             }
             if group_alive(pg) {
                 // the leader ended and left members of its group behind
-                let (_, k, e) = stop_group(&mut child, pg, job.grace, job.tick, Some(s));
+                let (_, k, e) = end(&mut child, Some(s));
                 result = "exited";
                 stopped_by = Some("leftovers");
                 killed = k;
@@ -480,7 +507,7 @@ pub fn supervise(job: &Job) -> Value {
             if let Some(a) = asking.take() {
                 close_asking(&a);
             }
-            let (s, k, e) = stop_group(&mut child, pg, job.grace, job.tick, None);
+            let (s, k, e) = end(&mut child, None);
             status = s;
             result = "hard_timeout";
             stopped_by = Some("hard_limit");
@@ -498,7 +525,7 @@ pub fn supervise(job: &Job) -> Value {
                 // the job may have ended while the person was answering
                 status = child.try_wait().ok().flatten();
                 if status.is_none() {
-                    let (s, k, e) = stop_group(&mut child, pg, job.grace, job.tick, None);
+                    let (s, k, e) = end(&mut child, None);
                     status = s;
                     result = "stopped";
                     stopped_by = Some("person");
@@ -561,16 +588,20 @@ pub fn supervise(job: &Job) -> Value {
     }
 
     // the main process is gone: the line shuts, so nothing it left behind can ask any more
-    if let Some((ctl, t)) = cap_line {
-        let _ = ctl.shutdown(std::net::Shutdown::Both);
+    shut();
+    if let Some((_, t)) = cap_line {
         let _ = t.join();
     }
+    // what it wrote last may still be in the pipe: the log and the record are read after this
+    let output_cut = !seen.read_out(LAST_OUTPUT);
     let (rc, sig) = status_json(status);
     let record = json!({
         "id": job.id, "result": result, "rc": rc, "signal": sig, "stopped_by": stopped_by,
         "kill_needed": killed, "stop_errors": errors, "asks": asks, "requests_ignored": requests_ignored,
         "elapsed_s": start.elapsed().as_secs(), "bytes": seen.bytes.load(Ordering::Relaxed),
         "tail": seen.tail(), "log": job.log, "log_failed": seen.log_failed.load(Ordering::Relaxed),
+        // the output was still open when the wait was over: the log may lack what came after
+        "output_cut": output_cut,
         "remote": if stopped_by.is_some() { json!("not_confirmed") } else { Value::Null },
     });
     write_state(
@@ -605,6 +636,33 @@ mod tests {
         assert_eq!(shorter(Some(Duration::from_secs(900)), d), d);
         assert_eq!(shorter(Some(Duration::ZERO), d), d);
         assert_eq!(shorter(None, d), d);
+    }
+
+    /// The end waits for the reader, and not for ever when somebody keeps the output open.
+    #[test]
+    fn the_end_waits_for_the_last_output_and_not_for_ever() {
+        let s = Arc::new(Seen::default());
+        let t = Instant::now();
+        assert!(
+            !s.read_out(Duration::from_millis(60)),
+            "reason: still_open_is_said"
+        );
+        assert!(
+            t.elapsed() >= Duration::from_millis(60),
+            "reason: it_waited_the_limit"
+        );
+        let s2 = Arc::clone(&s);
+        let reader = thread::spawn(move || {
+            pause(Duration::from_millis(100));
+            s2.take(t, b"last\n");
+            s2.eof.store(true, Ordering::Release);
+        });
+        assert!(
+            s.read_out(Duration::from_secs(20)),
+            "reason: read_to_its_end"
+        );
+        assert_eq!(s.tail(), vec!["last"], "reason: the_last_line_is_there");
+        reader.join().unwrap();
     }
 
     #[test]

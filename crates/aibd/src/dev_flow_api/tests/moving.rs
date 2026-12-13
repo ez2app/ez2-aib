@@ -1,6 +1,8 @@
 //! FLOW 2.4.5 B (做法 r12c, r12d): whose folder a project is worked in, said and moved, with real
 //! folders and real git.
 
+#![cfg(test)]
+
 use super::*;
 use crate::dev_flow_folder::first_claim;
 use crate::dev_flow_move::{move_answer, read_answer, MvCx, Seats, PROJECT_FOLDER};

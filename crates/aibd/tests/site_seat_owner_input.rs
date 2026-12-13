@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! The owner's typing reaches every kind of seat the page opens, a 管理網站 seat too (5b560
 //! 12-11: r20's site seat refused Andy's words with seat_mode_takes_no_input; aeb5c 12-11 (a)).

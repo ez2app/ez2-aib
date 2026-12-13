@@ -332,6 +332,17 @@ fn os_if<'a>(t: &'a str, os: &str) -> Option<(bool, &'a str)> {
     Some((holds, then.trim()))
 }
 
+/// `case "$(uname -s)" in X | Y)`, its one arm closed by a line `;; esac` (knives-agypin-001c4.sh):
+/// whether the arm is run. Only names told apart here: a pattern (`MINGW*`) is flagged.
+fn os_case(t: &str, os: &str) -> Option<bool> {
+    let arm = t
+        .strip_prefix(r#"case "$(uname -s)" in "#)?
+        .strip_suffix(')')?;
+    let names: Vec<&str> = arm.split('|').map(str::trim).collect();
+    let known = names.iter().all(|n| ["Darwin", "Linux"].contains(n));
+    known.then(|| names.contains(&os))
+}
+
 /// Commands that run no knife, passed over when the line is one command ([`one_command`]).
 /// An `export` is not one of them: what it sets would not reach the knives here.
 const PASSED_OVER: [&str; 4] = ["set ", "echo ", "printf ", "exit "];
@@ -438,24 +449,41 @@ fn parse_sh_on(src: &str, os: &str) -> Vec<ShItem> {
     let mut knife_idx = 0usize;
     // inside an `if` on uname: whether the lines now read are the ones bash runs
     let mut branch: Option<bool> = None;
+    // it is the arm of a `case`, not an `if`
+    let mut in_case = false;
     let mut last = (1, String::new());
 
     for (lineno, line) in logical_lines(src) {
         let t = line.trim();
         last = (lineno, t.to_owned());
         match (branch, t) {
-            (Some(_), "fi") => {
+            (Some(_), ";; esac") if in_case => {
+                branch = None;
+                in_case = false;
+                continue;
+            }
+            (Some(_), "fi") if !in_case => {
                 branch = None;
                 continue;
             }
-            (Some(runs), "else") => {
+            (Some(runs), "else") if !in_case => {
                 branch = Some(!runs);
+                continue;
+            }
+            // another arm would be bash's and passed over here with the first
+            (Some(_), _) if in_case && t.contains(";;") => {
+                items.push(ShItem::Unparseable {
+                    line: lineno,
+                    raw: t.to_owned(),
+                    why: "a case arm not closed by a line `;; esac`".into(),
+                });
                 continue;
             }
             // not guessed, said (afb95 12-12 L2): after an `elif` this reader does not know which
             // lines bash runs; a `fi` with more on its line ends the `if`, and the more is unread
             (Some(_), _) if first_word(t, "elif") || first_word(t, "fi") => {
                 branch = first_word(t, "elif").then_some(false);
+                in_case = false;
                 items.push(ShItem::Unparseable {
                     line: lineno,
                     raw: t.to_owned(),
@@ -464,8 +492,12 @@ fn parse_sh_on(src: &str, os: &str) -> Vec<ShItem> {
                 continue;
             }
             // an `if` inside is flagged below even where it is not run: its `fi` would end ours
-            (Some(false), _) if !t.starts_with("if ") => continue,
+            (Some(false), _) if !t.starts_with("if ") && !t.starts_with("case ") => continue,
             _ => {}
+        }
+        if let (None, Some(runs)) = (branch, os_case(t, os)) {
+            (branch, in_case) = (Some(runs), true);
+            continue;
         }
         match os_if(t, os) {
             Some((holds, "")) if branch.is_none() => {
@@ -813,6 +845,38 @@ ez a.rs 'x' 'z' t ''
             want(&["other", "after"]),
             "on_linux"
         );
+    }
+
+    #[test]
+    fn a_case_on_the_system_reads_its_arm_where_bash_runs_it() {
+        // knives-agypin-001c4.sh, knives-turntools-001c4.sh
+        let arm = |names: &str, end: &str| {
+            format!("{K}\ncase \"$(uname -s)\" in {names})\nk a b in\n{end}\nk a b after\n")
+        };
+        let want = |n: &[&str]| (n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(), 0);
+        for (names, os, read) in [
+            ("Darwin | Linux", "Linux", &["in", "after"][..]),
+            ("Darwin | Linux", "Darwin", &["in", "after"]),
+            ("Darwin | Linux", "windows", &["after"]),
+            ("Darwin", "Linux", &["after"]),
+        ] {
+            assert_eq!(
+                names_on(&arm(names, ";; esac"), os),
+                want(read),
+                "{names} {os}"
+            );
+        }
+        // a pattern, an arm not closed that way, another case inside: said, not guessed
+        for sh in [
+            arm("MINGW*", ";; esac"),
+            arm("Darwin", "fi"),
+            arm("Darwin", ";;\nLinux)\nk a b l\n;; esac"),
+            arm("Darwin", "case x in y)\n;; esac\n;; esac"),
+        ] {
+            for os in ["Linux", "Darwin"] {
+                assert_ne!(names_on(&sh, os).1, 0, "not_flagged {os} {sh}");
+            }
+        }
     }
 
     #[test]

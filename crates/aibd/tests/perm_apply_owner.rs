@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! aibd §7 7b applying a template to an open seat (f163c REVIEW-papply pre 9f6265af L2, an
 //! integration condition of ebab8 11-23 09:03): the gate itself. A raise with no ticket is

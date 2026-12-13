@@ -5,6 +5,11 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: a push refused with `push_platform` says what this computer lacks (`why`: `git_missing`, `ssh_missing`,
+  `system`), and `pr_open_unavailable` says whether this system can open a pull request at all (`supported`); a token
+  gone after the approval names its repository (`token_for`). No reason word changed.
+- Page: on a computer that cannot push a branch or open a pull request from the page yet (Windows), the page says so in
+  the reader's language and the button goes away, instead of aibd's English line or asking for a token.
 - Page: when a customer's own Ez2 host key cannot be opened, or the card ran out or was removed, the password-free sign-in
   card says so (the host card's words) instead of "try again later".
 - aibd: shortcuts are kept in `<data>/hotkeys.json` (acts `hotkeys_get`, `hotkeys_set`, the built-in page

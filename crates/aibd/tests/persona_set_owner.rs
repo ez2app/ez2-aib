@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! A1 (ebab8 11-23 09:11 standing rule: an owner gate and a built-in-page-only gate have an
 //! integration test and knives). persona_set: a change with no ticket is asked and writes
