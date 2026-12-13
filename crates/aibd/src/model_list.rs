@@ -497,7 +497,8 @@ mod tests {
             {"id": "codex", "open": false, "modes": ["safe"], "reason": "not_logged_in"}]}});
         let d: BTreeMap<String, String> = [("claude".into(), "opus".into())].into();
         let c = parse_codex(CACHE.as_bytes()).unwrap();
-        add_to(&mut v, &d, &BTreeMap::new(), Some(&c));
+        let own = BTreeMap::from([("codex".to_owned(), c)]);
+        add_to(&mut v, &d, &BTreeMap::new(), &own);
         let r = &v["capabilities"]["providers"];
         assert_eq!(r[0]["default_model"], "opus");
         assert_eq!(r[0]["models"][0]["id"], "opus");
