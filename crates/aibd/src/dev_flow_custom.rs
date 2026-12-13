@@ -2553,7 +2553,7 @@ mod tests {
             let raw = rusqlite::Connection::open(h.db.path()).expect("raw");
             raw.execute(
                 "INSERT INTO tickets (id, project, item, kind, who, body, at)
-                 VALUES (?1, 'p1', ?2, 'done', 'seat:seat_w', '{}', ?3)",
+                 VALUES (?1, 'p1', ?2, 'done', 'seat_w', '{}', ?3)",
                 rusqlite::params![format!("d-{n}"), n, AT],
             )
             .expect("done");

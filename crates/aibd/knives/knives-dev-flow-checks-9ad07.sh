@@ -114,6 +114,9 @@ ko '            "caffeinate" => after_flags(rest, &["-t", "-w"]),' \
 # DCR2 (M1) a test inside a program not known is not seen at all
 ko '        n => other(n, args, depth),' '        n => other(n, args, depth).filter(|_| false),' \
    a_code_that_may_be_anothers_is_not_told
+# DCR18 (18992 on 7ce3fe60a L1) behind it, cargo with a toolchain or a flag before `test` is not seen
+ko '        cargo(its)' '        cargo(its).filter(|_| its[0] == "test" || its[0] == "nextest")' \
+   a_code_that_may_be_anothers_is_not_told
 # DCR3 (M1, the other way) what only shows the words is a test
 ko '    if SHOWS.contains(&name) {' '    if SHOWS.contains(&name) && depth > DEPTH {' \
    the_program_really_run_says_what_a_command_is

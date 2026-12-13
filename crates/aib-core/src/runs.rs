@@ -386,15 +386,20 @@ const SHOWS: [&str; 16] = [
 ];
 
 /// A program not known here, whose words say a test or a knives script is run: it may be one, and
-/// how it ended cannot be told. Left out, a red one would be seen by nobody (M1).
+/// how it ended cannot be told. Left out, a red one would be seen by nobody (M1). `cargo` in its
+/// words is read as [`cargo`] reads it alone (18992 on 7ce3fe60a L1); a knives script only behind a
+/// shell's name: as a word by itself it may be a file moved or packed.
 fn other(name: &str, args: &[String], depth: usize) -> Option<Run> {
     if SHOWS.contains(&name) {
         return None;
     }
-    let test = |w: &[String]| program(&w[0]) == "cargo" && (w[1] == "test" || w[1] == "nextest");
     let a_shell = |a: &String| SHELLS.contains(&program(a).as_str());
-    let kind = if args.windows(2).any(test) {
-        Kind::Tests
+    let mut each = args.iter().enumerate();
+    let kind = if let Some(run) = each.find_map(|(at, a)| {
+        let its = args.get(at + 1..).filter(|_| program(a) == "cargo")?;
+        cargo(its)
+    }) {
+        run.kind
     } else {
         let at = args.iter().position(a_shell)?;
         shell(&args[at + 1..], depth)?.kind
@@ -626,6 +631,7 @@ mod tests {
         all_are(
             "none",
             &[
+                "foo cargo test --no-run",
                 "cargo test --no-run",
                 "cargo test -- --list",
                 "cargo test --help",
@@ -687,6 +693,8 @@ mod tests {
                 "setsid -f cargo test",
                 // a program not known here
                 "foo -x cargo test -p a",
+                "docker run x cargo +1.90 test",
+                "foo cargo --locked test",
                 "docker run --rm x sh -c 'cargo test'",
                 "find . -name a -exec cargo test ;",
                 "xargs cargo nextest run",

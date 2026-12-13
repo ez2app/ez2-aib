@@ -92,14 +92,15 @@ pub const WORDS: &[Word] = &[
     (
         "ui.devflow.template.aib_dev.knives.todo",
         [
-            "每一道保護都故意弄壞一次，看測試會不會變紅。要紅在它標的那一條，不是紅在別處；再放一次只改註解的，那一次不能紅。做完把檔案還原。",
+            "每一道保護都故意弄壞一次，看測試會不會變紅。要紅在它標的那一條，不是紅在別處；再放一次只改註解的，那一次不能紅。刀檔只要有一把沒抓到，就要用失敗的代碼結束，AIB 只看得到這個。做完把檔案還原。",
             "Break each protection on purpose, once, and see the tests turn red: at the line it is \
              marked with, not somewhere else. Change only a comment once too; that one must not \
-             turn red. Put the files back afterwards.",
-            "保護を一つずつわざと壊し、テストが赤になるか確かめます。印を付けたその箇所で赤になること。コメントだけを変えたものも一度試し、それは赤になってはいけません。終わったらファイ\
+             turn red. A knives script ends with a failing exit code when one break was not \
+             caught: that code is all AIB hears. Put the files back afterwards.",
+            "保護を一つずつわざと壊し、テストが赤になるか確かめます。印を付けたその箇所で赤になること。コメントだけを変えたものも一度試し、それは赤になってはいけません。検出できなかったものが一つでもあれば、ナイフ用スクリプトは失敗のコードで終わらせます。AIB に分かるのはそのコードだけです。終わったらファイ\
              ルを元に戻します。",
             "보호 장치를 하나씩 일부러 망가뜨려 테스트가 빨갛게 되는지 봅니다. 표시한 그 줄에서 빨개져야 합니다. 주석만 바꾼 것도 한 번 해 보고, 그것은 \
-             빨개지면 안 됩니다. 끝나면 파일을 되돌립니다.",
+             빨개지면 안 됩니다. 하나라도 못 잡으면 칼 스크립트는 실패 코드로 끝나야 합니다. AIB가 아는 것은 그 코드뿐입니다. 끝나면 파일을 되돌립니다.",
         ],
     ),
     (
