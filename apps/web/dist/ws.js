@@ -9080,10 +9080,10 @@
     ko: '이 컴퓨터에서는 아직 웹 화면에서 푸시할 수 없습니다. 브랜치는 이 컴퓨터에 그대로 있습니다.',
   };
   const PR_PLAT = {
-    'zh-TW': '這台還不能從網頁開 PR(Windows 還沒支援)。分支沒有動。',
-    en: 'This computer cannot open a pull request from the web page yet (Windows is not supported yet). The branch is unchanged.',
-    ja: 'このパソコンでは、まだウェブ画面から PR を作成できません(Windows は未対応です)。ブランチはそのままです。',
-    ko: '이 컴퓨터에서는 아직 웹 화면에서 PR을 만들 수 없습니다(Windows는 아직 지원되지 않습니다). 브랜치는 그대로입니다.',
+    'zh-TW': '這台還不能從網頁開 PR。分支沒有動。',
+    en: 'This computer cannot open a pull request from the web page yet. The branch is unchanged.',
+    ja: 'このパソコンでは、まだウェブ画面から PR を作成できません。ブランチはそのままです。',
+    ko: '이 컴퓨터에서는 아직 웹 화면에서 PR을 만들 수 없습니다. 브랜치는 그대로입니다.',
   };
   const platSay = (T) => T[typeof askLang === 'function' ? askLang() : 'zh-TW'] || T['zh-TW'];
   const PUSH_WHY = {
