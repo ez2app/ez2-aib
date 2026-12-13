@@ -276,6 +276,30 @@ fn a_push_to_a_url_takes_no_remote_refs_as_public() {
     assert!(out.contains("1 commit(s) one by one"), "{out}");
 }
 
+/// The way aibd's push asks (crates/aibd/src/repo_push.rs, the_scan_is_asked_the_way_it_answers):
+/// a URL, the remote's main as what the branch had before, and `--full-read`, so attributes in
+/// the repository itself cannot turn a file into "Binary files differ".
+#[test]
+fn a_push_to_a_url_is_read_from_the_remotes_main() {
+    let (d, deny) = repo("urlmain");
+    let main = git(&d, &["rev-parse", "HEAD"]);
+    git(&d, &["switch", "-q", "-c", "x"]);
+    commit(&d, "a.txt", "on ExampleHost now\n", "add");
+    let head = commit(&d, "b.txt", "fine\n", "fine");
+    std::fs::create_dir_all(d.join(".git/info")).expect("mkdir");
+    std::fs::write(d.join(".git/info/attributes"), "* -diff\n").expect("write");
+    let ask = [
+        "--pre-push",
+        "--full-read",
+        "--remote",
+        "git@example.invalid:own/r.git",
+    ];
+    let o = run(&d, &deny, &ask, &push_line(&head, &main));
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(1), "reason: word_not_seen {out}");
+    assert!(out.contains("2 commit(s) one by one"), "{out}");
+}
+
 #[test]
 fn a_short_code_inside_a_longer_word_and_deletions_pass() {
     let (d, deny) = repo("boundary");
