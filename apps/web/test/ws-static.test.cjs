@@ -9955,6 +9955,12 @@ lateChecks.push((async () => {
     { // 別席正在換時,這一席照樣開得起來;那邊收尾不動這一席的
       const c = open('claude'); c.S.seats.push(st('t')); c.X.ddPick('msw', 'sonnet'); let go; c.reply = () => new Promise((r) => { go = r; }); const p = c.X.mswGo(); c.X.mswOpen('t', '', 'top'); ok(c.S.mswap.seat === 't', 'reason: msw_other_seat_blocked'); go({}); await p; ok(c.S.mswap && c.S.mswap.seat === 't', 'reason: msw_other_seat_shut'); }
   })());
-  ok(ws.includes("!mswKeeps(seatById(b.seat_id)) ? mswW('newAfter') : '下一個回合起用新模型'") && ws.includes("kind === 'model' && typeof mswKeeps === 'function' && !mswKeeps(s) ? mswW('newAfter')"), 'reason: msw_owner_window_words');
+  { // 本人確認卡「之後」那行與再啟動鈕的說明:換模型、再啟動都照品牌;只有 Claude 接得回
+    const c = mk(); c.fpAt = (id) => '@' + id; c.fpSay = (x) => x; c.fpWhen = String; const a2 = ws.indexOf('  const SR_W = {'), b2 = ws.indexOf('\n', ws.indexOf('  const srHostCard = ', a2)) + 1;
+    const fw = (k) => line('    ' + k + ': (b) => ').trim().replace(/,$/, ''); vm.runInContext(ws.slice(a2, b2) + 'this.W = { ' + fw('seat_restart') + ', ' + fw('seat_model_set') + ' }; this.R = { srCol, srW };', c);
+    const MEM = { 'zh-TW': '不會記得', en: 'will not remember', ja: '覚えていません', ko: '기억하지 못' };
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) for (const mode of ['dgrs', 'host']) { c.lang = l; const s = st('s', { provider: p, mode }); c.S.seats = [s];
+      const after = (w) => JSON.stringify(w[1]), r = after(c.W.seat_restart({ seat_id: 's' })), m = after(c.W.seat_model_set({ seat_id: 's', model: 'x' })), tip = c.R.srCol(s, 'go'), want = p !== 'claude', has = (x) => x.includes(MEM[l]);
+      ok(has(r) === want, 'reason: restart_window_memory ' + [p, mode, l, r].join(' ')); ok(has(m) === want, 'reason: msw_owner_window_words ' + [p, mode, l, m].join(' ')); ok(has(tip) === want, 'reason: restart_button_memory ' + [p, l, tip].join(' ')); if (want && mode === 'host') ok(r.includes(c.R.srW('aNew')), 'reason: restart_host_card ' + r); } }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

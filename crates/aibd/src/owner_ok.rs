@@ -511,9 +511,14 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 (Some("reopen_host"), Some(act)) => {
                     let code = seat_code(&v)?;
                     match act {
-                        "restart" => {
+                        // only claude is started again on its conversation (revive::rejoin);
+                        // codex, grok, copilot and agy have a new one
+                        "restart" if v["provider"] == "claude" => {
                             format!("重開管夥伴用測試機的 AI 夥伴 @{code}{who},接著原本的對話")
                         }
+                        "restart" => format!(
+                            "重開管夥伴用測試機的 AI 夥伴 @{code}{who},會是新對話、不記得前面說過的"
+                        ),
                         "clear" => {
                             format!("清掉管夥伴用測試機的 AI 夥伴 @{code}{who}的對話,用新對話重開")
                         }
@@ -2864,6 +2869,26 @@ mod tests {
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"kind":"reopen_host","act":"restart","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
                 "重開管夥伴用測試機的 AI 夥伴 @33ff9(claude,人格 abcdef),接著原本的對話:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"restart","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"codex","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "重開管夥伴用測試機的 AI 夥伴 @33ff9(codex,人格 abcdef),會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"restart","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"grok","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "重開管夥伴用測試機的 AI 夥伴 @33ff9(grok,人格 abcdef),會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"restart","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"copilot","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "重開管夥伴用測試機的 AI 夥伴 @33ff9(copilot,人格 abcdef),會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"restart","seat_id":"seat_33ff9a0b1c2d3e4f","provider":"agy","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "重開管夥伴用測試機的 AI 夥伴 @33ff9(agy,人格 abcdef),會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
             ),
             (
                 crate::managed_host_web::OP_OPEN_HOST,
