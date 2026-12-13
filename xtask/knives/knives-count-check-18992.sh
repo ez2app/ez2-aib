@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-xtask knife-count check knives KG1-KG28 (18992 12-13, DESIGN-knife-count r2 §3, r3): a knife that did not run, did
+# aib-xtask knife-count check knives KG1-KG30 (18992 12-13, DESIGN-knife-count r2 §3, r3): a knife that did not run, did
 # not bite or is gone without a word is red. Each turns its own test red.
 # Run by the "aib-xtask knives (macOS)" step in aibd.yml (one line runs xtask/knives/*.sh). Run from the repo root.
 set -eo pipefail
@@ -68,8 +68,7 @@ kg '            (None, None) => wrong.push(format!("{os}: the cells left nothing
 kg '            (Some(_), Some(_)) => wrong.push(format!("{os}: said not to run, and it left lines")),' \
    '            (Some(_), Some(_)) => println!("{os}: said not to run, and it left lines"),' \
    every_part_is_put_together
-kg '    wrong.extend(was.wrong.iter().map(|w| format!("before this: {w}")));' \
-   '    wrong.extend(was.wrong.iter().take(0).map(|w| format!("before this: {w}")));' \
+kg '    wrong.extend(still);' '    wrong.extend(still.into_iter().take(0));' \
    every_part_is_put_together
 kg '        wrong.extend(less);' '        wrong.extend(less.into_iter().take(0));' \
    every_part_is_put_together
@@ -80,3 +79,10 @@ kg '            .map(|(f, t)| scan_text(f, t).knives.len())' '            .map(|
    what_is_not_held_against_a_run_is_counted
 kg '                if header == "any" {' '                if header == "all" {' \
    what_is_not_held_against_a_run_is_counted
+# KG29 (afb95 12-13 L2) what this pull request mends is red all the same; KG30 what still does not read is said only
+kg '        all.partition(|(_, f)| f.is_some() && !today.contains(f));' \
+   '        all.partition(|(_, f)| f.is_none() && !today.contains(f));' \
+   what_did_not_read_before_is_wrong_only_while_it_still_does_not
+kg '        all.partition(|(_, f)| f.is_some() && !today.contains(f));' \
+   '        all.partition(|(_, f)| f.is_some() || !today.contains(f));' \
+   what_did_not_read_before_is_wrong_only_while_it_still_does_not

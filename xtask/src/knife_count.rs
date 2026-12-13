@@ -430,6 +430,20 @@ fn opts(args: &[String]) -> Option<Opts> {
     (!o.cells.is_empty()).then_some(o)
 }
 
+/// What did not read in the files of before: still so for that file (wrong), and no longer so, the
+/// file mended or gone (said only: no commit can change what was there before, afb95 12-13 L2).
+/// Its knives are held against before all the same.
+fn unread_before(was: &[String], now: &[String]) -> (Vec<String>, Vec<String>) {
+    let file = |w: &str| w.find(".sh:").map(|at| w[..at].to_owned());
+    let today: BTreeSet<_> = now.iter().map(|w| file(w)).collect();
+    let said = |w: &String| (format!("before this: {w}"), file(w));
+    let all = was.iter().map(said);
+    let (mended, still): (Vec<_>, Vec<_>) =
+        all.partition(|(_, f)| f.is_some() && !today.contains(f));
+    let text = |v: Vec<(String, _)>| v.into_iter().map(|(w, _)| w).collect();
+    (text(still), text(mended))
+}
+
 /// Every cell's lines and the files of before; what is wrong.
 fn all(o: &Opts, now: &Tree) -> Result<Vec<String>, String> {
     let root = Path::new(&o.root);
@@ -467,7 +481,9 @@ fn all(o: &Opts, now: &Tree) -> Result<Vec<String>, String> {
     println!("KNIFE-COUNT before={base}");
     let (then, is) = (was.inline, now.inline);
     println!("KNIFE-COUNT written_in_workflows before={then} now={is} not_checked");
-    wrong.extend(was.wrong.iter().map(|w| format!("before this: {w}")));
+    let (still, mended) = unread_before(&was.wrong, &now.wrong);
+    wrong.extend(still);
+    mended.iter().for_each(|w| println!("BEFORE  {w}"));
     let said = commits(root)?;
     for line in said.lines().filter(|l| l.starts_with(REMOVED)) {
         println!("SAID  {line}");
@@ -796,11 +812,14 @@ mod tests {
         g(&["init", "-q", "-b", "main"]);
         put(&[(".github/workflows/aibd.yml".into(), FLOW.into())]);
         put(&four());
-        put(&[file("crates/a/knives/lost.sh", "job=nowhere", 1)]);
+        for f in ["lost", "mended", "still"] {
+            put(&[file(&format!("crates/a/knives/{f}.sh"), "job=nowhere", 1)]);
+        }
         g(&["add", "-A"]);
         g(&["commit", "-q", "-m", "one"]);
         std::fs::remove_file(at.join("crates/a/knives/lost.sh")).unwrap();
         put(&[file("crates/a/knives/u.sh", "os=unix", 1)]);
+        put(&[file("crates/a/knives/mended.sh", "job=mac-by-hand", 1)]);
         g(&["add", "-A"]);
         g(&["commit", "-q", "-m", "less"]);
 
@@ -831,21 +850,47 @@ mod tests {
             };
             all(&o, &now()).unwrap()
         };
-        let before = "before this: crates/a/knives/lost.sh: no step runs it";
+        let still = "crates/a/knives/still.sh: no step runs it";
+        let before = "before this: crates/a/knives/still.sh: no step runs it";
         let nothing = "macos: the cells left nothing";
         let less = "crates/a/knives/u.sh: linux had 2 knives and has 1, 1 less; the commits say 0";
         let gone =
             "crates/a/knives/lost.sh: macos had 1 knives and has 0, 1 less; the commits say 0";
-        assert_eq!(ask(&["macos"], true), [before], "reason: main_says_only");
-        assert_eq!(ask(&[], true), [nothing, before], "reason: nothing_left");
+        assert_eq!(
+            ask(&["macos"], true),
+            [still, before],
+            "reason: main_says_only"
+        );
+        assert_eq!(
+            ask(&[], true),
+            [still, nothing, before],
+            "reason: nothing_left"
+        );
         let both = ask(&["macos", "windows"], true);
         let ran = "windows: said not to run, and it left lines";
-        assert_eq!(both, [ran, before], "reason: ran_all_the_same");
+        assert_eq!(both, [still, ran, before], "reason: ran_all_the_same");
         let pr = ask(&["macos"], false);
-        assert_eq!(pr, [before, gone, less], "reason: less_is_red");
+        assert_eq!(pr, [still, before, gone, less], "reason: less_is_red");
         left("linux", "u.sh", 2);
         let two = ask(&["macos"], true);
-        assert_eq!(two.len(), 2, "reason: a_cells_own_count {two:?}");
+        assert_eq!(two.len(), 3, "reason: a_cells_own_count {two:?}");
+    }
+
+    /// afb95 12-13 L2: main's own old file did not read, and this pull request mends it.
+    #[test]
+    fn what_did_not_read_before_is_wrong_only_while_it_still_does_not() {
+        let was = [
+            "a/x.sh:9: a loop".to_owned(),
+            "a/y.sh: no step runs it".to_owned(),
+            "no file named".to_owned(),
+        ];
+        let told = |w: &str| format!("before this: {w}");
+        let now = ["a/x.sh:30: another line of it".to_owned()];
+        let (still, mended) = unread_before(&was, &now);
+        assert_eq!(still, [told(&was[0]), told(&was[2])], "reason: still");
+        assert_eq!(mended, [told(&was[1])], "reason: mended");
+        let (still, mended) = unread_before(&was[..2], &[]);
+        assert_eq!((still.len(), mended.len()), (0, 2), "reason: all_mended");
     }
 
     /// Knives in a workflow's own lines, and the files of every system, are counted to be said.
