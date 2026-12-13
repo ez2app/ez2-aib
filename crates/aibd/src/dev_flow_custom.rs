@@ -531,7 +531,7 @@ const LOCAL: ToolKind = ToolKind::Classless("between seats and the person on thi
 /// Every tool of `ctl.rs` (its list and its calls) and every act a host or site seat's token
 /// makes, by name, with its class or why it has none. A tool named nowhere here turns the scan
 /// test red (a mail or payment tool added later is classed before it ships).
-pub const TOOLS: [(&str, ToolKind); 54] = [
+pub const TOOLS: [(&str, ToolKind); 55] = [
     ("seat_list", READS),
     ("seat_send", LOCAL),
     ("seat_inbox", READS),
@@ -572,6 +572,10 @@ pub const TOOLS: [(&str, ToolKind); 54] = [
     (
         crate::site_seat::LOGS,
         ToolKind::Classless("reads a site's logs, changes nothing"),
+    ),
+    (
+        crate::site_seat::INFO,
+        ToolKind::Classless("reads a site, changes nothing"),
     ),
     (crate::site_seat::PUSH, ToolKind::Classed(PUSH_OUT)),
     (crate::site_seat::PUSH_LIST, READS),
@@ -2810,7 +2814,7 @@ mod tests {
             "Some(\"",
         );
         assert!(
-            listed.len() > 20 && site.len() == 7 && called.len() > 20,
+            listed.len() > 20 && site.len() == 8 && called.len() > 20,
             "reason: scan_empty"
         );
         for n in listed.iter().chain(&site).chain(&called) {

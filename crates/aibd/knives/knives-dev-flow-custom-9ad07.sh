@@ -429,6 +429,9 @@ kt '        if self.given {' '        if self.given && self.passed.is_some() {' 
 # TSW8 (18992 on fccdd8197 L1) a kept step is taken for the tester's own
 kt '            MovedBy::HandIn => writer.clone(),' '            MovedBy::HandIn => m.seat.clone(),' \
    a_held_done_let_go_takes_no_tester_off_its_own_task
+# TSW9 (DFT61 red on f6d4d9d11) a done held for room takes the tester off its own task at once
+kt '        let own = m.steals();' '        let own = true;' \
+   a_held_done_let_go_takes_no_tester_off_its_own_task
 
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \
