@@ -501,15 +501,17 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
     // S89-live-2: codex speaks a protocol aibd measured on one version (app-server is marked
     // experimental); another version is refused, saying which, before anything starts
     if crate::codex_wire::is_codex(&real) {
-        let out = std::process::Command::new(&real)
-            .arg("--version")
-            .stdin(std::process::Stdio::null())
-            .output();
-        let printed = out
-            .as_ref()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
+        // as the other brands: cut after [`MCP_LIST_WAIT`] (aeb5c on 8906a9039c L1: a codex stuck
+        // on `--version` held the start for good), with the environment the seat's codex gets
+        let env = codex_list_env(&req, p, std::env::vars_os());
+        let printed = probe_listed(&real, &["--version".to_owned()], None, &env);
         if !aib_seatopen::codex_version_ok(&printed) {
+            if let Some(why) = version_unread("Codex", &printed) {
+                return Err(Refusal {
+                    error: ApiError::new(ErrorCode::ProgramNotAllowed, why),
+                    program: name(&real),
+                });
+            }
             let said = printed
                 .lines()
                 .last()
@@ -657,6 +659,9 @@ fn agy_gate(
     folder()?;
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::agy_version_ok(&printed) {
+        if let Some(why) = version_unread("Antigravity", &printed) {
+            return Err(why);
+        }
         let said: String = printed
             .lines()
             .next()
@@ -712,6 +717,9 @@ fn grok_gate(
 ) -> Result<(), String> {
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::grok_version_ok(&printed) {
+        if let Some(why) = version_unread("Grok", &printed) {
+            return Err(why);
+        }
         let said: String = printed
             .lines()
             .last()
@@ -769,6 +777,9 @@ fn copilot_gate(
     crate::copilot_wire::pinned(env).map_err(|why| format!("{why} (copilot_pin)"))?;
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::copilot_version_ok(&printed) {
+        if let Some(why) = version_unread("Copilot", &printed) {
+            return Err(why);
+        }
         let said: String = printed
             .lines()
             .next()
@@ -811,6 +822,14 @@ pub(crate) fn copilot_turn_check(spec: &Spec) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Why a seat is not started when `<name> --version` printed nothing: it failed, or gave no
+/// answer in time. Its version is not known then, which is not the same as one AIB has not
+/// measured: that word sends the person to change a program that may be the right one.
+fn version_unread(name: &str, printed: &str) -> Option<String> {
+    let none = printed.trim().is_empty();
+    none.then(|| format!("{name} did not say its version (version_unread)"))
 }
 
 /// What `real <args>` prints in `cwd` with `env`, or nothing when it fails or takes more than
@@ -4217,10 +4236,123 @@ mod tests {
         );
         listing("");
         crate::test_script::write(&bin, &script("grok 1.0.71 (test)"));
+        let words = argv.clone();
         let e = ask(argv).unwrap_err();
         assert!(
             e.contains("(grok_version)") && e.contains("1.0.71"),
             "reason: unmeasured_version_admitted {e}"
+        );
+        crate::test_script::write(&bin, "#!/bin/sh\nexit 1\n");
+        let e = ask(words).unwrap_err();
+        assert!(
+            e.ends_with("(version_unread)"),
+            "reason: no_version_said_as_unmeasured {e}"
+        );
+    }
+
+    /// The agy gate tells another version from none said.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_that_says_no_version_is_not_called_unmeasured() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("agy");
+        let data = d.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        let here = crate::agy_folder::make(&data, &crate::agy_folder::places(&data)).unwrap();
+        let ask = |script: &str| {
+            crate::test_script::write(&bin, script);
+            agy_gate(&bin.to_string_lossy(), &[], Some(&here), &[]).unwrap_err()
+        };
+        let other = ask("#!/bin/sh\necho 1.2.17\n");
+        let none = ask("#!/bin/sh\nexit 1\n");
+        std::fs::remove_dir(&here).unwrap();
+        assert!(
+            other.contains("1.2.17") && other.ends_with("(agy_version)"),
+            "reason: unmeasured_not_said {other}"
+        );
+        assert!(
+            none.ends_with("(version_unread)"),
+            "reason: no_version_said_as_unmeasured {none}"
+        );
+    }
+
+    /// A codex that gives no answer to `--version`, or fails, is not waited for and not called
+    /// unmeasured; it is asked with the seat's environment (aeb5c on 8906a9039c L1, N1).
+    #[cfg(unix)]
+    #[test]
+    fn a_codex_that_says_no_version_is_cut_and_not_called_unmeasured() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("codex");
+        let policy = SessionPolicy {
+            programs: vec![allowlist::Program {
+                name: "codex".into(),
+                path: bin.clone(),
+                signer: None,
+            }],
+            env: vec!["CODEX_X".into()],
+            interpreters_ok: true,
+        };
+        let ask = |script: &str| {
+            crate::test_script::write(&bin, script);
+            let r = Request {
+                argv: vec![bin.to_string_lossy().into_owned()],
+                cwd: Some(d.path().to_path_buf()),
+                env: vec![("CODEX_X".to_owned(), "seats".to_owned())],
+                timeout: None,
+                withhold: Vec::new(),
+                input: true,
+            };
+            let t = Instant::now();
+            let got = admit(r, &policy).map(|_| ()).map_err(|e| e.error.1);
+            (got, t.elapsed())
+        };
+        let (got, _) = ask("#!/bin/sh\necho codex-cli 0.167.0\n");
+        assert_eq!(got, Ok(()), "reason: measured_refused");
+        let (got, _) = ask("#!/bin/sh\necho \"codex-cli 9 $CODEX_X\"\n");
+        let e = got.unwrap_err();
+        assert!(
+            e.ends_with("codex-cli 9 seats (codex_version)"),
+            "reason: not_asked_as_the_seat {e}"
+        );
+        let (got, _) = ask("#!/bin/sh\nexit 1\n");
+        let e = got.unwrap_err();
+        assert!(
+            e.ends_with("(version_unread)"),
+            "reason: failed_is_unread {e}"
+        );
+        let (got, took) = ask("#!/bin/sh\nexec sleep 40\n");
+        assert!(
+            took < MCP_LIST_WAIT + Duration::from_secs(8),
+            "reason: start_held {took:?}"
+        );
+        let e = got.unwrap_err();
+        assert!(e.ends_with("(version_unread)"), "reason: cut_is_unread {e}");
+    }
+
+    /// No answer to `--version` is its own word, said the same for every brand; anything said
+    /// goes on to the brand's own check.
+    #[test]
+    fn no_version_said_is_not_an_unmeasured_one() {
+        for name in ["Antigravity", "Grok", "Copilot", "Codex"] {
+            for printed in ["", "\n", " \r\n"] {
+                let why = version_unread(name, printed).expect("reason: not_said_as_unread");
+                assert!(why.starts_with(name), "reason: brand_not_named {why}");
+                assert_eq!(
+                    crate::revive::start_reason(&why),
+                    Some("version_unread"),
+                    "reason: page_not_told"
+                );
+            }
+            assert_eq!(version_unread(name, "1.2.3\n"), None, "reason: {name}");
+        }
+        // every gate that reads a version asks it
+        let gates = include_str!("sessions.rs");
+        let gates = gates.split("\nmod tests {").next().unwrap();
+        let of = |what: &str| gates.matches(what).count();
+        assert_eq!(
+            of("_version_ok(&printed) {"),
+            of("= version_unread("),
+            "reason: a_gate_does_not_ask"
         );
     }
 
@@ -4593,10 +4725,17 @@ mod tests {
         );
         listing(r#"{"mcpServers":{}}"#);
         crate::test_script::write(&bin, &script("GitHub Copilot CLI 1.0.117."));
+        let words = argv.clone();
         let e = ask(argv).unwrap_err();
         assert!(
             e.contains("(copilot_version)") && e.contains("1.0.117"),
             "reason: unread_version_admitted {e}"
+        );
+        crate::test_script::write(&bin, "#!/bin/sh\nexit 1\n");
+        let e = ask(words).unwrap_err();
+        assert!(
+            e.ends_with("(version_unread)"),
+            "reason: no_version_said_as_unmeasured {e}"
         );
     }
 
