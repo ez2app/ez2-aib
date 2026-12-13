@@ -2372,12 +2372,14 @@ impl Steps {
                  red (沒有測試紀錄): it cannot pass. The writer runs the test command alone (no \
                  pipe, no ; && || &, no ! in front, not inside $( ), <( ), >( ) or backquotes, \
                  one line) in the foreground, waits until it ends, and hands the done in again: \
-                 the work need not change",
+                 the work need not change. One in unheard ran and AIB did not hear its result: \
+                 the same command is run again",
                 json!({
                     "done": done.id,
                     "red": short.red,
                     "unclear": short.unclear,
                     "running": short.running,
+                    "unheard": short.unheard,
                     "hint": "run_alone",
                 }),
             ));

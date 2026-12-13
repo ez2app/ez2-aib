@@ -54,7 +54,7 @@ kl '    let l = path.to_ascii_lowercase();' '    let l = String::from(path);' \
 kl "    for part in to.split(['/', '\\\\']) {" "    for part in to.split(['/']) {" \
    a_link_to_python_or_out_of_the_repository_is_refused
 # DCK11 a word of a setting that is not one it takes is kept
-kg '                words_ok(w, |x| may.iter().any(|m| *m == x))' '                words_ok(w, |x| may.iter().any(|m| *m == x) || !x.is_empty())' \
+kg 'words_ok(w, |x| may.contains(&x)),' 'words_ok(w, |x| may.contains(&x) || !x.is_empty()),' \
    a_setting_is_its_kinds_and_within_its_limits
 # DCK12 (R1) what the done brings is not looked at though the cell asks for it
 ks '        if w.words(HAND_IN, RULES_CHECKED).any(|r| r == CHECK_R1) {' '        if w.words(HAND_IN, RULES_CHECKED).any(|r| r == CHECK_R1) && false {' \
@@ -84,8 +84,14 @@ kr '    list(&mut out, word(LABEL_CHECK, lang)?, &checks);' '    list(&mut out, 
 kp '            c.settings.push(((*key).to_owned(), Setting::Words(words)));' '            if key.is_empty() { c.settings.push(((*key).to_owned(), Setting::Words(words))); }' \
    a_done_that_brings_python_is_not_taken
 # DCK21 (afb95 L1) one not ended is passed on another's green
-kt '    if red.is_empty() && running.is_empty() && !green.is_empty() {' '    if red.is_empty() && !green.is_empty() {' \
+kt '    let no_result = !running.is_empty() || !unheard.is_empty();' '    let no_result = !unheard.is_empty();' \
    a_test_still_running_is_not_passed_on_anothers_green
+# DCK35 (afb95 r3 M1) one whose result was not heard is passed on another's green
+kt '    let no_result = !running.is_empty() || !unheard.is_empty();' '    let no_result = !running.is_empty();' \
+   a_test_whose_result_was_not_heard_is_not_passed_on_anothers_green
+# DCK36 (18992 r3 L1) one whose result was not heard is taken as 看不出, which stops nothing
+kt '        return RunSeen::Unheard;' '        return RunSeen::Unclear;' \
+   a_test_whose_result_was_not_heard_is_not_passed_on_anothers_green
 # DCK22 the same work with the test run since is nothing new: refused for its record, it never gets on
 ks '            let same = before.is_some() && before == seen.head && listed && !run_since;' '            let same = before.is_some() && before == seen.head && listed && (!run_since || true);' \
    a_test_still_running_is_not_passed_on_anothers_green
@@ -128,7 +134,9 @@ nt apps/web/dist/dev-flow.js "k = [g.palette, g.fixed].map(" "k = [g.palette].ma
 # DCK25 a list with nothing ticked is sent empty
 nt apps/web/dist/dev-flow.js "if (all.length) E.settings[sk.key] = all; else" "if (all) E.settings[sk.key] = all; else"
 # DCK26 a test that has not ended is shown as one that cannot be told
-nt apps/web/dist/dev-flow.js "unclear: 'r_unclear', running: 'r_running' };" "unclear: 'r_unclear', running: 'r_unclear' };"
+nt apps/web/dist/dev-flow.js "running: 'r_running', unheard: 'r_unheard' };" "running: 'r_unclear', unheard: 'r_unheard' };"
+# DCK37 one whose result was not heard is shown as one that cannot be told
+nt apps/web/dist/dev-flow.js "running: 'r_running', unheard: 'r_unheard' };" "running: 'r_running', unheard: 'r_unclear' };"
 # DCK34 one not taken is shown as some other line
 nt apps/web/dist/dev-flow-card.js "if (l.what === 'not_taken') return" "if (l.what === 'not_took') return"
 # DCK0 the control: a change to a comment only must leave every test of it green (R18)

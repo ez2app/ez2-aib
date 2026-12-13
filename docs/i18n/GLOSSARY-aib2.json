@@ -3903,6 +3903,17 @@
       "scope_note": "FLOW 2.1.5 交出來的測試紀錄:放到背景、還沒有結果的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.page.r_unheard",
+      "zh-TW": "（跑了，沒聽到結果：在前景重跑同一條）",
+      "en": "(ran, result not heard: run the same one again in the foreground)",
+      "ja": "（実行済み・結果を受け取れず：同じものを前面で再実行）",
+      "ko": "(실행했지만 결과를 듣지 못함: 같은 것을 앞에서 다시 실행)",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 交出來的測試紀錄:跑了、AIB 沒聽到結果的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.queue.q_held_long",
       "zh-TW": "持輪過久",
       "en": "Held long",

@@ -485,9 +485,9 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       showBtn.on();
       const box = JSON.stringify(rows.kids);
       ok(box.includes(L['zh-TW'].kd_checked) && box.includes(L['zh-TW'].kd_said) && box.includes(L['zh-TW'].f_no_runs) && box.includes('docs/x.md') && box.includes('aaaaaaaa') && !box.includes(H) && box.includes('"cls":"dftf bad"') && box.includes('"textContent":"<b>did</b>"'), 'reason: devflow_ticket_fields_not_marked');
-      { const keep = px.more; px.more = more(false); px.more.checks.dft_1.fields.test_runs.value = [{ command: 'cargo test a', result: 'green' }, { command: 'cargo test b', result: 'running' }, { command: 'c | d', result: 'unclear' }]; await px.loadProg();
+      { const keep = px.more; px.more = more(false); px.more.checks.dft_1.fields.test_runs.value = [{ command: 'cargo test a', result: 'green' }, { command: 'cargo test b', result: 'running' }, { command: 'cargo test e', result: 'unheard' }, { command: 'c | d', result: 'unclear' }]; await px.loadProg();
         const t = JSON.stringify(rows.kids), Y = L['zh-TW'];
-        ok(t.includes('cargo test a, cargo test b' + Y.r_running + ', c | d' + Y.r_unclear) && t.includes(Y.f_runs_alone), 'reason: devflow_running_test_said_otherwise'); px.more = keep; }
+        ok(t.includes('cargo test a, cargo test b' + Y.r_running + ', cargo test e' + Y.r_unheard + ', c | d' + Y.r_unclear) && t.includes(Y.f_runs_alone), 'reason: devflow_running_test_said_otherwise'); px.more = keep; }
       px.more = more(true); px.sent = []; await px.loadProg();
       const mb = btns().find((x) => x.textContent === L['zh-TW'].m_merge);
       ok(mb, 'reason: devflow_merge_button_not_lit');

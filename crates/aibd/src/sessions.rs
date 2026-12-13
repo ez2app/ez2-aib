@@ -2180,6 +2180,8 @@ impl Sessions {
                         if crate::turns::codex_speaks(line, cut) {
                             turns.output(&seat, &now_rfc3339());
                         }
+                        // 2.1.5: the commands it runs, as a claude seat's above
+                        crate::work_audit::heard_codex(&seat, line, cut);
                         let h = c.heard(line, cut);
                         if let (Some(r), Some(p)) = (&h.reply, &pipe) {
                             // codex asked aibd something: answered "no" at once

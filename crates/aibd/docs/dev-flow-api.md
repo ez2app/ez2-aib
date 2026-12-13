@@ -157,7 +157,7 @@ What AIB fills in for each ticket (read with `GET /api/v1/dev-flow/items/{id}`, 
 
 - `hand_in` `rules_checked` `["R1"]`: what the done would bring, at the head AIB keeps of it, holds no Python file added or changed (`crates/aibd/src/dev_flow_new_python.rs`): every commit the author's HEAD does not hold, made before the claim too, each file as it stands at the done; gone or the same as the author's is let through. Else 409 `rule_broken` `{"rules": [{"rule", "files" [{"path", "why"}], "more"}]}`, `why` one of `python`, `python_line` (a first line that runs it), `symlink` (leads to one, or out of the repository), `submodule`. What cannot be read is 409 `cannot_check`, its field `rules_checked` (`too_big`: over 5,000 files, 1 GiB or 60 s of reading: split the work; `line_too_long`: a `#!` line or a link over 4 KiB). A Python archive, a notebook and Python inside a shell file are not seen.
 - `claim` `rules_least`: the rules a claim names at least. `review_plan` and `review_other` `rules_all`: `claim`, every rule of the latest claim; `web` (`review_other` only), R19, R22, R23 too when the done brings a file under `apps/web/`. Every review by another seat is held to it, one filed at `lookback` (a task handed in before the last of its small item) too; of two cells of a kind, the one the task is in says what it asks for. A claim or a done's record that does not read back is 409 `cannot_check` (`record_unreadable`). By number; some not there is 400 `rules_short` `{"missing"}`. A plan's review may put a rule in `rules_not_yet` (there is no code yet); the same rule in both lists, or a review of the work with any there, is 400 `ticket_rules`.
-- A test that went on in the background and has not ended is `running` in `test_runs`, and no review passes while one is, whatever the others say (409 `no_test_record` names it in `running`); run again in the foreground it has a result. The same work is handed in again once its test record is good, where before it was not.
+- A test that went on in the background and has not ended is `running` in `test_runs`, and no review passes while one is, whatever the others say (409 `no_test_record` names it in `running`); run again in the foreground it has a result. One that ran and whose result AIB did not hear is `unheard`, and stops a pass in the same way (the 409 names it in `unheard`): its output line was longer than 256 KiB, it was stopped, its end said no exit code, or the seat's session ended first. A command a codex seat runs is heard as a claude seat's is. Not heard: one open when aibd itself stopped, and the commands of any other brand. The same work is handed in again once its test record is good, where before it was not.
 
 | Ticket | AIB's fields |
 |---|---|
@@ -867,7 +867,7 @@ After every act of AI Dev Flow that may change it (the ones that do not are list
 
 ## Stuck on a resource: the heat, the queues (乙段 3.4 其餘 做法 r3 §1-§3)
 
-The code is `crates/aibd/src/dev_flow_queue.rs`. Counted only what passes through AIB: another program on the machine, CI or the person's own use is not seen, and a bypass is heard from Claude seats only (`work_audit` reads Claude's tool lines).
+The code is `crates/aibd/src/dev_flow_queue.rs`. Counted only what passes through AIB: another program on the machine, CI or the person's own use is not seen, and a bypass is heard from Claude seats only (`work_audit` hears a codex seat's commands too, for their results, and no bypass is made of them).
 
 ### `GET /api/v1/dev-flow/resources`
 

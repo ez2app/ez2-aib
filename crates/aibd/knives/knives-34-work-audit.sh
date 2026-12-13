@@ -10,7 +10,7 @@ wa() { python3 -I scripts/knife.py crates/aibd/src/work_audit.rs "$1" "$2" --exp
 wa '        let after = sha12(p);' '        let after = o.before.clone(); // knife' \
    a_work_seats_file_change_and_command_are_each_one_record
 # WA2 a failed command is recorded as passed
-wa '               "command": scrub(command, home), "failed": failed, "secs": secs}),' \
+wa '               "command": scrub(command, home), "failed": told.failed, "secs": secs}),' \
    '               "command": scrub(command, home), "failed": false, "secs": secs}), // knife' \
    a_work_seats_file_change_and_command_are_each_one_record
 # WA3 a read tool is recorded as a change
@@ -35,20 +35,66 @@ wa '    text || line["tool_use_result"]["backgroundTaskId"].is_string()' \
    '    (text && false) || line["tool_use_result"]["backgroundTaskId"].is_string() // knife' \
    a_background_command_is_neither_green_nor_red_until_it_ends
 # WB3 a background command's red end is recorded as green
-wa '        ("completed" | "failed", n) if n != 0 => Some(true),' \
-   '        ("completed" | "failed", n) if n != 0 => Some(false), // knife' \
+wa '        ("completed" | "failed", Some(n)) if n != 0 => Ok(true),' \
+   '        ("completed" | "failed", Some(n)) if n != 0 => Ok(false), // knife' \
    a_background_command_is_neither_green_nor_red_until_it_ends
 # WB4 an end with no exit code is guessed
-wa '    if !said.ends_with("exit code") {' \
-   '    if line["status"] == "killed" { return Some(true); } if !said.ends_with("exit code") { // knife' \
+wa '        ("killed" | "stopped", _) => Err(STOPPED),' \
+   '        ("killed" | "stopped", _) => Ok(true), // knife' \
    a_background_command_is_neither_green_nor_red_until_it_ends
 # WB5 a background command's end is taken as an act of the seat's
-wa '    payload["background"] != ENDED' '    payload["background"] != ENDED || true // knife' \
+wa '    payload["background"] != ENDED && payload["unheard"] != GONE' \
+   '    payload["background"] != ENDED || payload["unheard"] != GONE // knife' \
    a_background_commands_end_is_no_act_of_the_seats
 # WB6 (afb95 N1) one refused before it ran is taken as going on
 wa '                let started = o.command.is_some() && !failed && (o.background || goes_on);' \
    '                let started = o.command.is_some() && (o.background || goes_on); // knife' \
    a_background_command_is_neither_green_nor_red_until_it_ends
+# WB7 (afb95 r3 M1) a result whose line was cut is dropped, as before
+wa '            if this && o.command.is_some() {' '            if this && o.command.is_none() { // knife' \
+   a_command_whose_result_line_was_cut_is_recorded_as_not_heard
+# WB8 its call is closed with it: a result heard later is lost
+wa '                o.told = true;' '                o.told = true; o.command = None; // knife' \
+   a_command_whose_result_line_was_cut_is_recorded_as_not_heard
+# WB9 what a session left open is dropped, as before
+wa '    open.iter().filter_map(|o| not_heard(o, GONE)).collect()' \
+   '    open.iter().filter_map(|o| not_heard(o, GONE)).take(0).collect() // knife' \
+   a_command_left_open_by_a_session_is_recorded_as_not_heard
+# WB10 the same command heard since does not settle the one left open
+wa '            other.told = true;' '            other.told |= false; // knife' \
+   a_command_left_open_by_a_session_is_recorded_as_not_heard
+# WB11 claude's PowerShell is not heard
+wa '["Bash", "PowerShell", CODEX]' '["Bash", "Power", CODEX]' \
+   a_powershell_command_is_one_record
+# WB12 codex: no exit code is 0
+wa '        (Some("completed"), Some(0)) => done(false, false),' \
+   '        (Some("completed"), Some(0) | None) => done(false, false), // knife' \
+   a_codex_command_says_how_it_ended
+# WB13 codex: a command not let run is green
+wa '        (Some("declined"), _) => Seen::Refused { id },' \
+   '        (Some("declined"), _) => done(false, false), // knife' \
+   a_codex_command_says_how_it_ended
+# WB14 codex: what the person typed is the AI's
+wa 'Some("userShell" | "unifiedExecInteraction"))' 'Some("unifiedExecInteraction"))' \
+   a_codex_command_says_how_it_ended
+# WB15 codex: an end said twice is two records
+wa '                if closed().contains(&call) || open_calls().contains_key(&call) {' \
+   '                if open_calls().contains_key(&call) { // knife' \
+   a_codex_command_is_told_once_and_counts_without_its_start
+wm() { python3 -I scripts/knife.py crates/aibd/src/work_audit/mask.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "work_audit::mask::tests::$3"; }
+# WM1 (afb95 r3 L6) a password joined to its flag is kept
+wm '                out.push_str("-p");' '                out.push_str(bare); // knife' \
+   a_secret_on_a_command_line_is_masked_whole
+# WM2 a command inside a quoted word is not read
+wm '            quoted(&mut out, w, depth);' '            out.push_str(w); let _ = quoted; // knife' \
+   a_secret_on_a_command_line_is_masked_whole
+# WM3 every program's -p is a password: psql's port, cargo's package
+wm '            p if PASS_P.contains(&p) => pass_p = true,' '            p if PASS_P.contains(&p) || !ssh => pass_p = true, // knife' \
+   a_command_with_no_secret_is_left_as_it_is
+# WM4 the login of an address is kept
+wm "filter(|a| host[..*a].contains(':'))" "filter(|a| host[..*a].contains('!'))" \
+   a_secret_on_a_command_line_is_masked_whole
 # WG1 / WG2 a work seat's folder is a repository with one commit by the seat, made once
 # (0eed7 VERIFY-mom-preview-entry r1)
 wg() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \

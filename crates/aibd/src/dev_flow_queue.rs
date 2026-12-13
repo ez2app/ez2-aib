@@ -905,6 +905,10 @@ pub async fn heard(kind: &str, payload: &Value) {
     let (Some(seat), Some(command)) = (seat, command) else {
         return;
     };
+    // codex's are heard for their results (2.1.5); what is said here is still of Claude seats only
+    if payload["tool"] == crate::work_audit::CODEX {
+        return;
+    }
     let Some(class) = class_of(command) else {
         return;
     };

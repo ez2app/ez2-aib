@@ -553,6 +553,8 @@ pub struct Ran {
     pub failed: Option<bool>,
     /// It went on in the background, and this is the record of its start (afb95 on 36c1f4131 L1).
     pub running: bool,
+    /// It ran, and its result was not heard (work_audit's `unheard`).
+    pub unheard: bool,
 }
 
 impl Ran {
@@ -561,6 +563,7 @@ impl Ran {
             command: command.to_owned(),
             failed: Some(failed),
             running: false,
+            unheard: false,
         }
     }
 }
@@ -574,6 +577,9 @@ pub enum RunSeen {
     Unclear,
     /// In the background, its end not heard: there is no result yet.
     Running,
+    /// It ran, and AIB did not hear its result (the line was cut, it was stopped, no exit code,
+    /// the seat's session ended): it may have been red (afb95 r3 M1, 18992 r3 L1).
+    Unheard,
 }
 
 impl RunSeen {
@@ -583,6 +589,7 @@ impl RunSeen {
             RunSeen::Red => "red",
             RunSeen::Unclear => "unclear",
             RunSeen::Running => "running",
+            RunSeen::Unheard => "unheard",
         }
     }
 
@@ -591,6 +598,7 @@ impl RunSeen {
             "green" => RunSeen::Green,
             "red" => RunSeen::Red,
             "running" => RunSeen::Running,
+            "unheard" => RunSeen::Unheard,
             _ => RunSeen::Unclear,
         }
     }
@@ -667,6 +675,9 @@ pub fn seen_of(r: &Ran) -> RunSeen {
     if r.running {
         return RunSeen::Running;
     }
+    if r.unheard {
+        return RunSeen::Unheard;
+    }
     if !run_clear(&r.command) {
         return RunSeen::Unclear;
     }
@@ -678,19 +689,21 @@ pub fn seen_of(r: &Ran) -> RunSeen {
 }
 
 /// Why a done's test record does not let a review pass (7.1.2 6.2): the commands whose last run
-/// is red, those that cannot be told, and those that have not ended; none green.
+/// is red, those that cannot be told, those that have not ended, and those whose result was not
+/// heard; none green.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunsShort {
     pub red: Vec<String>,
     pub unclear: Vec<String>,
     pub running: Vec<String>,
+    pub unheard: Vec<String>,
 }
 
 /// 7.1.2 6.2 (both reviews' choice): a pass needs every test command that can be told to be
 /// green on its last run, and at least one such green. 「同一條」 is the whole text the same
 /// (18992 N2). Red first and green after on the same command passes. One still running has no
 /// result to pass on, whatever the others say; run again in the foreground it has one (afb95 on
-/// 36c1f4131 L1). `None`: it may pass.
+/// 36c1f4131 L1); so with one whose result was not heard. `None`: it may pass.
 pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
     let mut last: Vec<&TestRun> = Vec::new();
     for r in runs {
@@ -705,13 +718,16 @@ pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
     };
     let (green, red) = (of(RunSeen::Green), of(RunSeen::Red));
     let (unclear, running) = (of(RunSeen::Unclear), of(RunSeen::Running));
-    if red.is_empty() && running.is_empty() && !green.is_empty() {
+    let unheard = of(RunSeen::Unheard);
+    let no_result = !running.is_empty() || !unheard.is_empty();
+    if red.is_empty() && !no_result && !green.is_empty() {
         return None;
     }
     Some(RunsShort {
         red,
         unclear,
         running,
+        unheard,
     })
 }
 
@@ -917,10 +933,12 @@ impl Inspect for AibdInspect {
                 let known = e.payload.get("background").is_some();
                 let failed = e.payload["failed"].as_bool().filter(|_| known);
                 let running = e.payload["background"] == crate::work_audit::STARTED;
+                let unheard = e.payload["unheard"].is_string();
                 Some(Ran {
                     command,
                     failed,
                     running,
+                    unheard,
                 })
             })
             .collect())
@@ -1443,6 +1461,7 @@ mod tests {
             command: "cargo test".to_owned(),
             failed: None,
             running: false,
+            unheard: false,
         };
         assert_eq!(seen_of(&none), RunSeen::Unclear);
         let piped = Ran {
@@ -1451,6 +1470,12 @@ mod tests {
             ..none
         };
         assert_eq!(seen_of(&piped), RunSeen::Running);
+        let lost = Ran {
+            running: false,
+            unheard: true,
+            ..piped
+        };
+        assert_eq!(seen_of(&lost), RunSeen::Unheard, "reason: lost_is_unclear");
     }
 
     // 2.1.5 (R25; afb95 on 7742a6679 L1) what a claim asks for and whether a page is touched: read
@@ -1492,6 +1517,7 @@ mod tests {
                 red: red.iter().map(|s| (*s).to_owned()).collect(),
                 unclear: unclear.iter().map(|s| (*s).to_owned()).collect(),
                 running: Vec::new(),
+                unheard: Vec::new(),
             })
         };
         // one that has not ended: not passed on another's green; run again it is
@@ -1499,6 +1525,12 @@ mod tests {
         let waits = runs_short(&[r("a", g), r("b", on)]).map(|s| s.running);
         assert_eq!(waits, Some(vec!["b".to_owned()]), "reason: passed_unended");
         assert_eq!(runs_short(&[r("a", g), r("b", on), r("b", g)]), None);
+        // nor is one whose result was not heard, which is not 看不出
+        let lost = RunSeen::Unheard;
+        let waits = runs_short(&[r("a", g), r("b", lost)]).map(|s| s.unheard);
+        assert_eq!(waits, Some(vec!["b".to_owned()]), "reason: passed_unheard");
+        assert_eq!(runs_short(&[r("a", g), r("b", lost), r("b", g)]), None);
+        assert_eq!(RunSeen::of_word(lost.as_str()), lost, "reason: word_lost");
         assert_eq!(runs_short(&[]), short(&[], &[]));
         assert_eq!(runs_short(&[r("a", g), r("a", red)]), short(&["a"], &[]));
         assert_eq!(
