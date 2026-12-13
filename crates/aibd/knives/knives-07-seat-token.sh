@@ -2,6 +2,8 @@
 # aib-knives: os=unix
 # S89-talk-1 knives ST1–ST5 (b4297 11-18, DECISION-council-seat-talk-519d0-1118): a seat token
 # lists its own cabin and sends, nothing else; a request cannot set it; it dies with the seat.
+# ST6–ST13 (001c4 12-14, MEASURE-seat-pass-001c4-1214): the token is in a file, never in an
+# environment, and the file goes with it.
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
@@ -33,3 +35,45 @@ st crates/aibd/src/seats.rs \
    '            id == me || live.iter().any(|l| l == id)' \
    '            true || id == me || live.iter().any(|l| l == id) // knife' \
    a_seat_sees_only_the_seats_of_its_own_cabin
+
+# ST6 the token itself is in the seat's environment again
+st crates/aibd/src/seats.rs \
+   '    req.env.push((crate::seat_token::ENV.to_owned(), file));' \
+   '    req.env.push((crate::seat_token::OLD_ENV.to_owned(), std::fs::read_to_string(&file).unwrap_or_default()));
+    req.env.push((crate::seat_token::ENV.to_owned(), file));' \
+   a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment
+# ST7 a stopped seat's file stays
+st crates/aibd/src/seat_token.rs \
+   '        if let Some(f) = g.files.remove(seat_id) {' \
+   '        if let Some(f) = g.files.remove(seat_id).filter(|_| false) {' \
+   a_token_is_handed_over_in_a_file_that_goes_with_it
+# ST8 the last run's files stay
+st crates/aibd/src/server.rs \
+   '    if let Err(e) = crate::seat_token::clear_stale(&dirs.data_dir()) {' \
+   '    if let Err(e) = crate::seat_token::clear_stale(&dirs.data_dir().join("not-there")) {' \
+   a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment
+# ST9 the file is where a work seat may read it
+st crates/aibd/src/seat_token.rs \
+   '    data.join("run").join("seat-pass")' \
+   '    data.join("seat-pass")' \
+   a_token_is_handed_over_in_a_file_that_goes_with_it
+# ST10 the file is open to every account
+st crates/aibd/src/seat_token.rs \
+   '        crate::platform::write_private_file(&file, token.as_bytes())?;' \
+   '        std::fs::write(&file, token.as_bytes())?;' \
+   a_token_is_handed_over_in_a_file_that_goes_with_it
+# ST11 a token that is no longer the seat's is written over the new one
+st crates/aibd/src/seat_token.rs \
+   '        if !plain || g.by_seat.get(seat_id) != Some(&key_of(token)) {' \
+   '        if !plain || (g.by_seat.get(seat_id) != Some(&key_of(token)) && token.is_empty()) {' \
+   a_token_is_handed_over_in_a_file_that_goes_with_it
+# ST12 an id that is not a plain name is made into a path
+st crates/aibd/src/seat_token.rs \
+   '        if !plain || g.by_seat.get(seat_id) != Some(&key_of(token)) {' \
+   '        if (!plain && token.is_empty()) || g.by_seat.get(seat_id) != Some(&key_of(token)) {' \
+   a_token_is_handed_over_in_a_file_that_goes_with_it
+# ST13 a request may name the file a seat's token is read from, under the old name too
+st crates/aibd/src/allowlist.rs \
+   '        || env_name_eq(crate::seat_token::OLD_ENV, name)' \
+   '        || (false && env_name_eq(crate::seat_token::OLD_ENV, name)) // knife' \
+   a_seat_s_own_env_names_are_never_allowed_from_a_request

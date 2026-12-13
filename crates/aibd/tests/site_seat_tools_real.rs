@@ -33,7 +33,7 @@
 //!   asks the same host through the same ssh (`site_bind::host_says`). Missing seam: a test hook
 //!   for the host's answer at start (`site_bind::start_by` takes one, but `start_session` calls
 //!   `site_bind::start`), or a settable ssh program in `test_host_web::programs`. With either,
-//!   the restart below would start the seat and the provider's `AIB_SEAT_TOKEN` (the fake writes
+//!   the restart below would start the seat and the provider's `AIB_SEAT_TOKEN_FILE` (the fake writes
 //!   it to `fake-provider-env.log` in the seat's folder) would be the token used here.
 //! - the customer's owner card is a row in `<data>/ez2host/hosts.json` with no endpoint file:
 //!   `site_list` needs the card only (`Need::Card`, no host asked), and a start's host ask ends at

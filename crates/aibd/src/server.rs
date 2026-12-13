@@ -121,6 +121,10 @@ pub async fn run(
     platform::create_private_dir(&run_dir)?;
 
     let _lock = instance_lock_waiting(&run_dir.join("aibd.lock")).await?;
+    // the tokens of the last run's seats are dead; so go their files. Only now, as below.
+    if let Err(e) = crate::seat_token::clear_stale(&dirs.data_dir()) {
+        tracing::warn!(error = %e, "the last run's seat token files are still there (the tokens are dead)");
+    }
     // L1c (IFACE-provider-lifecycle §3.8, N2): a provider download the last run left behind
     // goes; a link there goes as the link. Only now: no other aibd is running.
     match crate::provider_fetch::clean_downloads(&dirs.data_dir()) {

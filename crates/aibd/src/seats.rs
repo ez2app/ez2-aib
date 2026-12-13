@@ -684,7 +684,7 @@ pub fn receipt_tool_for(mode: &str) -> bool {
 
 /// S89-talk-1 (DECISION-council-seat-talk §四席一致): the argv a claude seat gets for talking
 /// to other seats: one MCP server, `<aibd> mcp --data-dir <this aibd's data dir>` (stdio; it
-/// reads `AIB_SEAT_TOKEN`), and `--allowedTools` naming its two tools only. No shell, no other
+/// reads the file `AIB_SEAT_TOKEN_FILE` names), and `--allowedTools` naming its two tools only. No shell, no other
 /// server. The data dir is an argument, not env: a session never gets an `AIBD_*` name
 /// (platform::session::child_env), and without it `aibd mcp` would reach another aibd
 /// (0eed7 VERIFY-talk1 M1).
@@ -4479,7 +4479,25 @@ pub(crate) async fn start_session(
     let token = crate::seat_token::tokens().issue_mode(seat_id, mode).map_err(
         |_| serde_json::json!({"code": ErrorCode::Internal.as_str(), "message": "internal error"}),
     )?;
-    req.env.push((crate::seat_token::ENV.to_owned(), token));
+    // in a file only this account reads, never in the environment: a codex work seat's command
+    // reads the environment of any program (MEASURE-seat-pass-001c4-1214)
+    let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
+    let file = tokio::task::spawn_blocking(move || {
+        crate::seat_token::tokens().hand_over(&data, &id, &token)
+    })
+    .await
+    .map_err(std::io::Error::other)
+    .and_then(|r| r)
+    .ok()
+    .and_then(|f| f.into_os_string().into_string().ok());
+    let Some(file) = file else {
+        crate::seat_token::tokens().revoke(seat_id);
+        return Err(
+            serde_json::json!({"code": "seat_pass", "reason": "seat_pass",
+            "message": "這一席的通行碼檔寫不進 AIB 的資料夾,沒有開啟;請再開一次"}),
+        );
+    };
+    req.env.push((crate::seat_token::ENV.to_owned(), file));
     // the last step before the start, after all that joins the words on the way
     if mode == crate::site_seat::MODE {
         let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());

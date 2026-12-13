@@ -1,23 +1,44 @@
 //! S89-talk-1 seat credential (DECISION-council-seat-talk-519d0-1118 §我裁的 3): when aibd
-//! starts a seat's provider it makes one random token for that seat and puts it in the
-//! provider's environment as [`ENV`]. The provider (and the `aibd mcp` tools it starts) shows
-//! it as `Authorization: Bearer …` to list the seats of its cabin and send to one of them;
-//! nothing else ([`crate::guard`]). The token dies when the seat's session ends, and a new
-//! start gives a new one.
+//! starts a seat's provider it makes one random token for that seat, writes it to a file only
+//! this account can read ([`SeatTokens::hand_over`]) and names that file in the provider's
+//! environment as [`ENV`]. The provider (and the `aibd mcp` tools it starts) shows the token
+//! as `Authorization: Bearer …` to list the seats of its cabin and send to one of them;
+//! nothing else ([`crate::guard`]). The token dies when the seat's session ends, its file with
+//! it, and a new start gives a new one.
 //!
-//! Not a defence against the same account: the environment of a process is readable by that
-//! account. What it bounds is what a seat can ask aibd for, and who a message is from (the
-//! sender is the seat the token was made for, never a field the seat writes).
+//! In no environment and no argument: a command in a codex work seat's sandbox reads those of
+//! any program of the account (MEASURE-seat-pass-001c4-1214), while the file is in aibd's `run`
+//! folder, which no work seat reads ([`crate::seats::WORK_DENY_NAMES`]; codex's profile names
+//! what may be read). Not a defence against a program outside every sandbox: the account reads
+//! its own files. What a token bounds is what a seat can ask aibd for, and who a message is
+//! from (the sender is the seat the token was made for, never a field the seat writes).
 //!
-//! Only the SHA-256 of a token is kept; a token is never logged or journaled.
+//! aibd itself keeps only the SHA-256 of a token; a token is never logged or journaled.
 
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-/// The env name the seat's provider gets its token in. Seat-owned: a request can never set
-/// it ([`crate::allowlist::seat_owned`]).
-pub const ENV: &str = "AIB_SEAT_TOKEN";
+/// The env name that tells the seat's provider which file its token is in. Seat-owned: a
+/// request can never set it ([`crate::allowlist::seat_owned`]).
+pub use aib_plan::via_aibd::{seat_pass, SEAT_PASS_ENV as ENV};
+
+/// The name the token itself was in before 12-14: never given, and still no request's to set.
+pub const OLD_ENV: &str = "AIB_SEAT_TOKEN";
+
+/// The folder of the token files, under `run` of aibd's data folder `data`.
+pub fn folder(data: &Path) -> PathBuf {
+    data.join("run").join("seat-pass")
+}
+
+/// aibd starts: no seat runs, so the files the last run left behind go.
+pub fn clear_stale(data: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(folder(data)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
 
 /// Who a seat token belongs to: the key the guard puts in the request (the token's digest,
 /// so [`crate::guard::Caller`] stays `Copy` and no secret travels further).
@@ -35,6 +56,8 @@ struct Inner {
     /// C18 (LIST-host-seat-outbound-tools r1): keys that reach their seat's host tools and
     /// nothing else: a host seat's, or one whose mode was not one aibd knows (fail closed).
     host_only: HashSet<Key>,
+    /// The file each seat's token was handed over in.
+    files: HashMap<String, PathBuf>,
 }
 
 /// Whether a seat opened in `mode` gets a token that only runs its host tools: a host seat,
@@ -63,6 +86,28 @@ impl SeatTokens {
     /// reaches the host tools ([`Self::host_only`], C18).
     pub fn issue_mode(&self, seat_id: &str, mode: &str) -> std::io::Result<String> {
         self.issue_inner(seat_id, host_only_mode(mode))
+    }
+
+    /// Writes `token` (one [`Self::issue_mode`] just gave) to the seat's own file under `data`
+    /// and answers its path, for [`ENV`]. The file goes when the token does. An id that is not
+    /// a plain name, and a token that is no longer the seat's, are refused.
+    pub fn hand_over(&self, data: &Path, seat_id: &str, token: &str) -> std::io::Result<PathBuf> {
+        let plain = !seat_id.is_empty()
+            && seat_id.len() <= 80
+            && seat_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        // under the lock: a stop right now takes the file away after it is written, not before
+        let mut g = self.lock();
+        if !plain || g.by_seat.get(seat_id) != Some(&key_of(token)) {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        let dir = folder(data);
+        crate::platform::create_private_dir(&dir)?;
+        let file = dir.join(seat_id);
+        crate::platform::write_private_file(&file, token.as_bytes())?;
+        g.files.insert(seat_id.to_owned(), file.clone());
+        Ok(file)
     }
 
     fn issue_inner(&self, seat_id: &str, host_only: bool) -> std::io::Result<String> {
@@ -109,6 +154,11 @@ impl SeatTokens {
             g.by_key.remove(&k);
             g.host_only.remove(&k);
         }
+        if let Some(f) = g.files.remove(seat_id) {
+            if let Err(e) = std::fs::remove_file(f) {
+                tracing::warn!(seat = seat_id, error = %e, "a stopped seat's token file is still there (the token is dead)");
+            }
+        }
     }
 }
 
@@ -137,6 +187,55 @@ mod tests {
         t.revoke("seat_a");
         assert!(t.key(&a2).is_none(), "reason: revoked_token_kept");
         assert!(t.seat(&k2).is_none());
+    }
+
+    /// The token goes to a file of this account alone, read back by [`seat_pass`]'s own reader,
+    /// and is gone with the token; a new start's file holds the new one only.
+    #[test]
+    fn a_token_is_handed_over_in_a_file_that_goes_with_it() {
+        let d = tempfile::tempdir().unwrap();
+        let read = aib_plan::via_aibd::seat_pass_in;
+        let t = SeatTokens::default();
+        let a = t.issue("seat_a").unwrap();
+        let f = t.hand_over(d.path(), "seat_a", &a).unwrap();
+        assert!(
+            f.starts_with(d.path().join("run")),
+            "reason: pass_not_in_run"
+        );
+        assert_eq!(read(&f).as_deref(), Some(a.as_str()), "reason: pass_unread");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&f), 0o600, "reason: pass_open_to_others");
+            assert_eq!(
+                mode(&folder(d.path())),
+                0o700,
+                "reason: pass_open_to_others"
+            );
+        }
+        let b = t.issue("seat_a").unwrap();
+        assert!(
+            t.hand_over(d.path(), "seat_a", &a).is_err(),
+            "reason: dead_pass_handed_over"
+        );
+        assert_eq!(t.hand_over(d.path(), "seat_a", &b).unwrap(), f);
+        assert_eq!(read(&f).as_deref(), Some(b.as_str()));
+        for bad in ["", "..", "a/b", "a\\b", "a.b"] {
+            let x = t.issue(bad).unwrap();
+            assert!(
+                t.hand_over(d.path(), bad, &x).is_err(),
+                "reason: pass_name {bad}"
+            );
+        }
+        t.revoke("seat_a");
+        assert!(!f.exists(), "reason: pass_left_behind");
+        assert!(read(&f).is_none());
+        std::fs::write(&f, "two words").unwrap();
+        assert!(read(&f).is_none(), "reason: not_a_token_read");
+        clear_stale(d.path()).unwrap();
+        assert!(!folder(d.path()).exists(), "reason: stale_pass_kept");
+        clear_stale(d.path()).unwrap();
     }
 
     /// C18: a host seat's token (and one whose mode aibd does not know) is host-only; the

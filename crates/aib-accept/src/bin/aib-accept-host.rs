@@ -639,6 +639,7 @@ mod tests {
             "SSH_AUTH_SOCK",
             "CLAUDE_CONFIG_DIR",
             "AIB_SEAT_TOKEN",
+            "AIB_SEAT_TOKEN_FILE",
             "XDG_CONFIG_HOME",
         ] {
             assert!(!names.contains(&never), "reason: {never} handed over");
