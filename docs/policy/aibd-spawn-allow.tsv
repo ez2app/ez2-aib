@@ -12,7 +12,7 @@ crates/aibd/src/time_saved.rs	act	1	POST act time_saved (read-only, cached)
 crates/aibd/src/provider_login.rs	act	1	POST act provider_relogin (fingerprint)
 crates/aibd/src/repo_push.rs	act	2	POST act repo_push (fingerprint)
 crates/aibd/src/pr_api.rs	act	1	act pr_open (switch off by default)
-crates/aibd/src/sessions.rs	act	2	POST sessions / seat open gate; dequeue thread; grok/copilot turn check
+crates/aibd/src/sessions.rs	act	1	POST sessions / seat open gate; dequeue thread; grok/copilot turn check
 crates/aibd/src/platform/tree.rs	act	1	start_tree: the seat program (sessions launch); selfcheck at boot
 crates/aibd/src/seats.rs	act	1	start_session → init_work_repo git init
 crates/aibd/src/test_host_web.rs	act	1	POST act test_host_add / remove (fingerprint)

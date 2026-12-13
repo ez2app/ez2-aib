@@ -1038,8 +1038,16 @@ mod tests {
     fn a_machine_that_cannot_push_says_what_it_lacks() {
         let d = tempfile::tempdir().unwrap();
         let (git, ssh) = (d.path().join("git"), d.path().join("ssh"));
-        assert_eq!(lacking(&git, &ssh, false), Some("git_missing"));
-        assert_eq!(lacking(&git, &ssh, true), Some("system"));
+        assert_eq!(
+            lacking(&git, &ssh, false),
+            Some("git_missing"),
+            "reason: git_not_named"
+        );
+        assert_eq!(
+            lacking(&git, &ssh, true),
+            Some("system"),
+            "reason: system_not_first"
+        );
         std::fs::write(&git, b"x").unwrap();
         assert_eq!(
             lacking(&git, &ssh, false),
