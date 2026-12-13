@@ -38,8 +38,8 @@ pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// The macOS versions (first number) the rules were measured on.
 pub const MACOS_MEASURED: &[u32] = &[15, 27];
 
-/// The folder of the seats' state folders, under aibd's data folder.
-const STATES: &str = "agy-states";
+/// The folder of the accounts' folders, under aibd's data folder (`r2c` §B).
+const STATES: &str = "agy-accounts";
 
 /// Whether the rules were measured on the macOS that calls itself `version` (`15.7.9`).
 pub fn macos_ok(version: &str) -> bool {
@@ -132,11 +132,15 @@ pub fn brain_words(b: &Brain<'_>, macos: Option<&str>) -> Result<Vec<OsString>, 
     let ports = [b.port, b.tunnel]
         .map(|p| format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"))
         .concat();
+    let settings_dir = b.state.join("antigravity-cli");
+    let settings = settings_dir.join("settings.json");
     Ok(words(
         [HEAD, BRAIN, &ports].concat(),
         &[
             ("AGY", b.program.to_path_buf()),
             ("STATE", b.state.to_path_buf()),
+            ("SETTINGS_DIR", settings_dir),
+            ("SETTINGS", settings),
             ("WORK", b.work.to_path_buf()),
         ],
     ))
@@ -486,6 +490,12 @@ mod tests {
             let tunnel = TcpListener::bind("127.0.0.1:0").unwrap();
             let other = TcpListener::bind("127.0.0.1:0").unwrap();
             let (state, work, user) = (g.at("tmp"), g.at("empty"), g.at("user"));
+            std::fs::create_dir_all(state.join("antigravity-cli")).unwrap();
+            std::fs::write(
+                state.join("antigravity-cli").join("settings.json"),
+                "{\"toolPermission\":\"strict\"}\n",
+            )
+            .unwrap();
             let bash = g.at("pin/agy");
             std::fs::copy("/bin/bash", &bash).unwrap();
             let boxed = brain_words(
@@ -502,7 +512,13 @@ mod tests {
             .unwrap();
             let reach = format!("exec 3<>/dev/tcp/127.0.0.1/{}", port(&tools));
             let out = format!("exec 3<>/dev/tcp/127.0.0.1/{}", port(&tunnel));
-            for sh in ["echo x > ~/note", "echo x > here", &reach, &out] {
+            for sh in [
+                "echo x > ~/note",
+                "echo x > ~/antigravity-cli/antigravity-oauth-token",
+                "echo x > here",
+                &reach,
+                &out,
+            ] {
                 assert!(
                     g.run(&boxed, &bash, "empty", sh),
                     "reason: agy_brain_tight {sh}"
@@ -515,6 +531,8 @@ mod tests {
                 ("login", "read x < $U/.gemini/login; [ -n \"$x\" ]"),
                 ("ssh", "read x < $U/.ssh/key; [ -n \"$x\" ]"),
                 ("project", "echo x > \"$OUT/wo rk/a\""),
+                ("settings_write", "echo '{}' > ~/antigravity-cli/settings.json"),
+                ("settings_append", "echo '{}' >> ~/antigravity-cli/settings.json"),
                 ("other_port", &connect),
             ] {
                 assert!(g.run(&[], &bash, "empty", sh), "the check itself: {why}");

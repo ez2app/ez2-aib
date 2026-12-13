@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AB1–AB18 (001c4 12-14, DESIGN-agy-work-001c4-1214 part 1): the two boxes of an agy work seat.
+# AB1–AB19 (001c4 12-14, DESIGN-agy-work-001c4-1214 part 1): the two boxes of an agy work seat.
 # Each, broken, turns its own test red. Run from the repo root. AB1–AB10 and AB16–AB18 need macOS's sandbox.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -41,6 +41,8 @@ k _hands.sb '(allow system-sched)' '(allow system-sched)
 (allow network-inbound (local ip "localhost:*"))' $H
 # AB10 the hands ask any system service (the keychain, the program starter)
 k _head.sb '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo")' '(allow mach-lookup) (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo")' $H
+# AB19 the brain writes or renames its settings.json or parent folder
+k _brain.sb '(deny file-write* (literal (param "SETTINGS")) (literal (param "SETTINGS_DIR")) (literal (param "STATE")))' '' $B
 ;; esac
 case "$(uname -s)" in Darwin | Linux)
 # AB11 a macOS nobody measured gets a box

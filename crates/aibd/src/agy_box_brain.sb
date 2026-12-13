@@ -1,5 +1,6 @@
 (allow process-exec (literal (param "AGY")))
 (allow file-read* (literal (param "AGY")))
 (allow file-read* file-write* (subpath (param "STATE")) (subpath (param "WORK")))
+(deny file-write* (literal (param "SETTINGS")) (literal (param "SETTINGS_DIR")) (literal (param "STATE")))
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
