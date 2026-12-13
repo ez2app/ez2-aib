@@ -98,6 +98,20 @@ pub fn programs_there(git: &Path, ssh: &Path) -> bool {
 /// The reason when [`programs_there`] says no.
 pub const NO_PROGRAMS: &str = "push_platform";
 
+/// What a push lacks on this computer, the `why` beside [`NO_PROGRAMS`]; none: nothing. On
+/// Windows aibd knows no place for the two programs yet, so that is `system`, whatever is
+/// installed (DESIGN-win-repo-push §5).
+pub fn lacking(git: &Path, ssh: &Path, windows: bool) -> Option<&'static str> {
+    if programs_there(git, ssh) {
+        return None;
+    }
+    Some(match (windows, git.is_absolute() && git.is_file()) {
+        (true, _) => "system",
+        (false, false) => "git_missing",
+        (false, true) => "ssh_missing",
+    })
+}
+
 /// How a remote is reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -667,9 +681,15 @@ fn words(reason: &str) -> &'static str {
             "the remote already has this branch and this is not a fast-forward"
         }
         "push_no_answer" => "git did not answer in 120 s",
-        "push_platform" => "this machine has no /usr/bin/git and /usr/bin/ssh to push with",
+        "push_platform" => "this computer cannot push from the page yet (see why)",
         _ => "the push failed",
     }
+}
+
+/// The answer when this computer cannot push: [`NO_PROGRAMS`] and what it lacks.
+fn cannot_push(why: &str) -> Value {
+    json!({"code": "unavailable", "reason": NO_PROGRAMS, "why": why,
+        "message": words(NO_PROGRAMS), "request_id": request_id()})
 }
 
 fn refuse(r: &Refused) -> Response {
@@ -708,8 +728,8 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     else {
         return refuse(&no(StatusCode::FORBIDDEN, "repo_push_off"));
     };
-    if !programs_there(Path::new(GIT), Path::new(SSH)) {
-        return refuse(&no(StatusCode::SERVICE_UNAVAILABLE, NO_PROGRAMS));
+    if let Some(why) = lacking(Path::new(GIT), Path::new(SSH), cfg!(windows)) {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(cannot_push(why))).into_response();
     }
     let hooks = crate::seats::seat_git_hooks(st.sessions.private_dir());
     let (d, h, repo, branch) = (
@@ -1011,9 +1031,35 @@ mod tests {
             !programs_there(&git, d.path()),
             "reason: a_folder_taken_as_ssh"
         );
+    }
+
+    /// DESIGN-win-repo-push §5: what is lacking is said beside the reason, with no path.
+    #[test]
+    fn a_machine_that_cannot_push_says_what_it_lacks() {
+        let d = tempfile::tempdir().unwrap();
+        let (git, ssh) = (d.path().join("git"), d.path().join("ssh"));
+        assert_eq!(lacking(&git, &ssh, false), Some("git_missing"));
+        assert_eq!(lacking(&git, &ssh, true), Some("system"));
+        std::fs::write(&git, b"x").unwrap();
         assert_eq!(
-            words(NO_PROGRAMS),
-            "this machine has no /usr/bin/git and /usr/bin/ssh to push with"
+            lacking(&git, &ssh, false),
+            Some("ssh_missing"),
+            "reason: wrong_program_named"
+        );
+        assert_eq!(
+            lacking(&git, &ssh, true),
+            Some("system"),
+            "reason: system_not_said"
+        );
+        std::fs::write(&ssh, b"x").unwrap();
+        assert_eq!(lacking(&git, &ssh, false), None);
+        let v = cannot_push("ssh_missing");
+        assert_eq!(v["reason"], "push_platform", "reason: reason_changed");
+        assert_eq!(v["why"], "ssh_missing", "reason: why_not_said");
+        let said = v["message"].as_str().unwrap();
+        assert!(
+            !said.contains('/') && said.contains("cannot push"),
+            "reason: path_said {said}"
         );
     }
 
