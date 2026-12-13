@@ -260,6 +260,14 @@ fn printed(block: &Value, says: impl Fn(&str) -> bool) -> bool {
     }
 }
 
+/// Whether the result begins with claude's word that the command was not let run: its first text
+/// only, as what a command printed may come after it (afb95 on 92c196820 N1).
+fn begins_not_let(block: &Value) -> bool {
+    let said = &block["content"];
+    let said = said.as_str().or_else(|| said[0]["text"].as_str());
+    said.is_some_and(not_let)
+}
+
 /// Does this result say the command goes on in the background?
 fn goes_on(line: &Value, block: &Value) -> bool {
     let text = printed(block, |t| IN_BACKGROUND.iter().any(|w| t.contains(w)));
@@ -375,7 +383,7 @@ pub fn seen(line: &[u8]) -> Vec<Seen> {
                 name: b["name"].as_str()?.to_owned(),
                 input: b["input"].clone(),
             }),
-            "tool_result" if b["is_error"] == true && printed(b, not_let) => Some(Seen::Denied {
+            "tool_result" if b["is_error"] == true && begins_not_let(b) => Some(Seen::Denied {
                 id: b["tool_use_id"].as_str()?.to_owned(),
             }),
             "tool_result" => Some(Seen::Done {
@@ -1150,7 +1158,13 @@ mod tests {
         let ran = format!("Exit code 1\n{words}");
         let s = told_by(seen, "d_1", &[bash("d3", test()), red("d3", &ran)]);
         let ended = (json!(true), json!("ended"), Value::Null);
-        assert_eq!(whole(&s), [begun, ended], "reason: red_taken_as_not_run");
+        let want = [begun, ended];
+        assert_eq!(whole(&s), want, "reason: red_taken_as_not_run");
+        let parts = json!([{"type":"text","text":"Exit code 1"},{"type":"text","text":words}]);
+        let mut later = red("d4", "");
+        later["message"]["content"][0]["content"] = parts;
+        let s = told_by(seen, "d_1", &[bash("d4", test()), later]);
+        assert_eq!(whole(&s), want, "reason: a_later_text_read");
     }
 
     /// claude's tool on Windows runs commands too.
