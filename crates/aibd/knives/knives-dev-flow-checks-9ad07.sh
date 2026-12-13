@@ -144,8 +144,7 @@ ko '        if let Some((w @ ("pass" | "fail"), n)) = node {' \
    a_test_run_that_ran_no_test_is_told_by_what_it_printed
 # DCR26 (18992 on 92c196820 L1) node's coloured summary is not read: no test run is green
 ko '        out.push_str(before);' \
-   "        out.push_str(before);
-        out.push('\\u{1b}');" \
+   "        out.push_str(before); out.push('.');" \
    a_test_run_that_ran_no_test_is_told_by_what_it_printed
 # DCR27 (18992 on 92c196820 L2) `--test=false` beside `--test` is taken as changing nothing
 ko '        Some((n, _)) => n != "--test" && NODE_PLAIN.contains(&n),' \
