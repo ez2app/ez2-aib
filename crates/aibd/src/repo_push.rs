@@ -471,9 +471,14 @@ pub fn leak_program() -> Option<PathBuf> {
 }
 
 /// The scan as the pre-push hook runs it; `Ok` only on its exit 0.
-fn leak_scan(prog: &Path, scratch: &Path, t: &Target) -> Result<(), Refused> {
+///
+/// `main` is the remote's main as just fetched, given as what the branch had before: every commit
+/// not in it is read. Said as a new branch (zeros) the scan refuses, because the remote is a URL
+/// here and it has no refs of a named remote to stand on, so nothing was ever pushed (18992
+/// 12-13). `--full-read`: every file is read as text, whatever any attributes say.
+fn leak_scan(prog: &Path, scratch: &Path, t: &Target, main: &str) -> Result<(), Refused> {
     let mut c = Command::new(prog);
-    c.args(["--local-sources", "--pre-push", "--repo"])
+    c.args(["--local-sources", "--pre-push", "--full-read", "--repo"])
         .arg(scratch)
         .args(["--remote", t.remote.as_str()]);
     #[cfg(unix)]
@@ -482,7 +487,7 @@ fn leak_scan(prog: &Path, scratch: &Path, t: &Target) -> Result<(), Refused> {
         c.process_group(0);
     }
     let line = format!(
-        "refs/heads/{b} {s} refs/heads/{b} {ZERO}\n",
+        "refs/heads/{b} {s} refs/heads/{b} {main}\n",
         b = t.branch,
         s = t.sha
     );
@@ -629,10 +634,19 @@ pub fn push(
     if rc != Some(0) {
         return Err(no(StatusCode::BAD_GATEWAY, "push_base_unknown"));
     }
-    if github_tree(&scratch.0, hooks, HEAD_REF) != github_tree(&scratch.0, hooks, MAIN_REF) {
+    let main = git(
+        &scratch.0,
+        hooks,
+        &["rev-parse", "--verify", "--quiet", MAIN_REF],
+    )
+    .unwrap_or_default();
+    if !sha_ok(&main) {
+        return Err(no(StatusCode::BAD_GATEWAY, "push_base_unknown"));
+    }
+    if github_tree(&scratch.0, hooks, &now.sha) != github_tree(&scratch.0, hooks, &main) {
         return Err(no(StatusCode::CONFLICT, "push_touches_github"));
     }
-    leak_scan(leak, &scratch.0, &now)?;
+    leak_scan(leak, &scratch.0, &now, &main)?;
     let spec = format!("{}:refs/heads/{}", now.sha, now.branch);
     let (rc, out) = net(
         kind,
@@ -1469,6 +1483,96 @@ mod tests {
             "reason: remote_added_to_the_repo"
         );
         assert_eq!(g(&w.repo, &["rev-parse", "--abbrev-ref", "HEAD"]), "main");
+    }
+
+    #[test]
+    fn the_scan_is_asked_the_way_it_answers() {
+        // the same arguments and line as aib-public-leak's own test
+        // (a_push_to_a_url_is_read_from_the_remotes_main): the stand-in here cannot say that the
+        // real scan takes them
+        let w = world();
+        let (args, line) = (w.data.join("scan-args"), w.data.join("scan-line"));
+        let scan = w.data.join("leak-tells");
+        script(
+            &scan,
+            &format!(
+                "printf '%s\\n' \"$@\" > '{}'; cat > '{}'; exit 0",
+                args.display(),
+                line.display()
+            ),
+        );
+        let t = target(&w.data, "demo", BRANCH, &w.hooks).unwrap();
+        push(&w.data, &w.hooks, &t, Some(&scan), None).unwrap();
+        let args = std::fs::read_to_string(args).unwrap();
+        let args: Vec<&str> = args.lines().collect();
+        assert_eq!(
+            args[..4],
+            ["--local-sources", "--pre-push", "--full-read", "--repo"],
+            "reason: not_read_as_text"
+        );
+        assert_eq!(args[5..], ["--remote", t.remote.as_str()]);
+        let main = g(&w.repo, &["rev-parse", "main"]);
+        assert_eq!(
+            std::fs::read_to_string(line).unwrap(),
+            format!("refs/heads/{BRANCH} {} refs/heads/{BRANCH} {main}\n", t.sha),
+            "reason: not_from_the_remotes_main"
+        );
+    }
+
+    /// The real scan, built beside this test program by the same cargo. The stand-ins say what
+    /// aibd does with an answer, never that the scan takes the question (afb95 M6).
+    fn real_scan() -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        let profile = exe.parent().and_then(Path::parent).unwrap();
+        let o = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["build", "-q", "--locked", "-p", "aib-public-leak"])
+            .arg("--target-dir")
+            .arg(profile.parent().unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        profile.join("aib-public-leak")
+    }
+
+    #[test]
+    fn the_real_scan_lets_a_clean_branch_out_and_holds_a_listed_word() {
+        let scan = real_scan();
+        for (word, want) in [("notthere", Ok(())), ("secretword", Err("push_leak"))] {
+            let w = world();
+            g(&w.repo, &["checkout", "-q", BRANCH]);
+            std::fs::write(w.repo.join("s.txt"), "a secretword here").unwrap();
+            g(&w.repo, &["add", "."]);
+            g(&w.repo, &["commit", "-q", "-m", "three"]);
+            g(&w.repo, &["checkout", "-q", "main"]);
+            // its own home, so this machine's private list is not read
+            let home = w.data.join("home");
+            std::fs::create_dir_all(home.join(".ez2-aib")).unwrap();
+            std::fs::write(home.join(".ez2-aib").join("public-denylist"), word).unwrap();
+            let run = w.data.join("leak-real");
+            script(
+                &run,
+                &format!(
+                    "HOME='{}' exec '{}' \"$@\"",
+                    home.display(),
+                    scan.display()
+                ),
+            );
+            let t = target(&w.data, "demo", BRANCH, &w.hooks).unwrap();
+            let got = push(&w.data, &w.hooks, &t, Some(&run), None)
+                .map(|_| ())
+                .map_err(|r| r.1);
+            assert_eq!(got, want, "reason: real_scan_{word}");
+            assert_eq!(
+                remote_has(&w, &format!("refs/heads/{BRANCH}")),
+                want.is_ok().then_some(t.sha),
+                "reason: remote_after_{word}"
+            );
+        }
     }
 
     #[test]
