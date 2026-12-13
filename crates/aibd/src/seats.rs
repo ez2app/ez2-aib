@@ -1558,8 +1558,8 @@ pub async fn archive_as(st: AppState, id: String, by: &'static str) -> Response 
 /// folder (`folder_owner.how == "tree"`), not running now; the merge commit is aibd's. 200
 /// `{merged, head, told}`; 409 `seat_busy`, `author_busy` (the author seat in a turn),
 /// `nothing_to_merge`, `tree_dirty`, `base_dirty`, `would_overwrite {files}`, `merge_not_begun`,
-/// `folder_in_use`, `git_too_old`, or `merge_conflict {files, card_id}` (taken back, nothing
-/// changed, a 決定 card opened); 404 / 400 otherwise.
+/// `folder_in_use`, `git_too_old`, `has_submodule`, or `merge_conflict {files, card_id}` (taken
+/// back, nothing changed, a 決定 card opened); 404 / 400 otherwise.
 /// Each merge done leaves `seat.merged_back`.
 pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     merge_back_expect(st, seat_id, None).await

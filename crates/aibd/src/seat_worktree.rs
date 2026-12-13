@@ -1764,6 +1764,15 @@ pub(crate) fn untouched(dir: &Path, hooks: &Path, head: &str, paths: &[String]) 
     !merging(dir) && same().unwrap_or(false)
 }
 
+/// The index of `dir` has a submodule. `git merge` begins with a `stash create` that goes into it
+/// when the `.gitmodules` there says so (`ignore = none`), with the submodule's own settings, which
+/// may name a program; nothing on the command line stops that (afb95 92d2d3a27 M1). Listing the
+/// index goes into none.
+pub(crate) fn has_submodule(dir: &Path, hooks: &Path) -> Result<bool, String> {
+    let all = git(dir, hooks, &["ls-files", "-s", "-z"])?;
+    Ok(all.split('\0').any(|one| one.starts_with("160000 ")))
+}
+
 /// A tracked file of `dir` has changes not committed.
 fn tracked_changed(dir: &Path, hooks: &Path) -> Result<bool, String> {
     let args = ["status", "--porcelain", "--untracked-files=no", NOT_INSIDE];
@@ -2042,6 +2051,11 @@ fn merge_back_at(
     if stands(&base_dir.join(".git/index.lock"))?.is_some() {
         let why = "another git holds the folder's index, or left its lock";
         return Ok(not_merged("folder_in_use", why));
+    }
+    // the last look before the merge, which would go into it ([`has_submodule`])
+    if has_submodule(&base_dir, hooks)? {
+        let why = "the folder has a submodule; aibd merges nothing into such a folder";
+        return Ok(not_merged("has_submodule", why));
     }
     // 3.1 做法 r3 §5 (r2 M2): the sha read (and compared) above, never a name that can move under
     // it: refs/aibd/seat/<wt> is fetched again by every read of the copy ([`take_head`])
@@ -2429,8 +2443,9 @@ mod tests {
     }
 
     /// NT3 (18992 PROBE 12-13): the author's folder has a submodule whose own settings name
-    /// programs; the folder's settings are plain. Taking a seat's head, looking for changes not
-    /// committed, merging back and reading what a merge stopped on run none of them.
+    /// programs; the folder's settings are plain. Taking a seat's head and looking for changes not
+    /// committed run none of them, and nothing is merged into such a folder: git's own merge looks
+    /// inside (its `stash create`), whatever the command line says (afb95 92d2d3a27 M1).
     #[cfg(unix)]
     #[test]
     fn a_program_a_submodules_settings_name_never_runs() {
@@ -2440,6 +2455,10 @@ mod tests {
         let local = ["-c", "protocol.file.allow=always"];
         let add = ["submodule", "--quiet", "add", &sub_s, "sm"];
         g(base, &[&local[..], &add[..]].concat());
+        // its folder's own word to look inside at every change: no `-c` outdoes it
+        let word = ["config", "-f", ".gitmodules", "submodule.sm.ignore", "none"];
+        g(base, &word);
+        g(base, &["add", ".gitmodules"]);
         g(base, &["commit", "-q", "-m", "with a submodule"]);
         // git writes it there; a seat can take it out
         g(base, &["config", "--remove-section", "submodule.sm"]);
@@ -2479,30 +2498,18 @@ mod tests {
         let dirty = crate::dev_flow_rollback::dirty(base, &hooks);
         assert!(!mark.exists(), "reason: ran_at_what_is_not_committed");
         assert!(dirty.is_ok_and(|d| d.is_empty()), "reason: said_dirty");
-        let merge = || merge_back(&tree, &hooks, "t", "t@example.invalid", None, &passed);
-        let got = merge().unwrap();
+        let got = merge_back(&tree, &hooks, "t", "t@example.invalid", None, &passed).unwrap();
         assert!(!mark.exists(), "reason: ran_at_the_merge");
-        assert!(matches!(got, MergeBack::Merged { .. }), "{got:?}");
-        // the submodule is at another commit than the folder says now: that is still said
-        let moved = tracked_changed(base, &hooks).unwrap();
-        assert!(moved, "reason: a_moved_submodule_not_said");
-        g(&sm, &["fetch", "-q", "--upload-pack", "git-upload-pack"]);
-        g(
-            &sm,
-            &["-c", "filter.x.clean=cat", "checkout", "-q", "-f", &later],
-        );
-        // both sides change one file: the merge stops, and what on is read
-        std::fs::write(base.join("README"), "theirs").unwrap();
-        g(base, &["add", "README"]);
-        g(base, &["commit", "-q", "-m", "theirs"]);
-        std::fs::write(tree.join("README"), "ours").unwrap();
-        g(&tree, &["add", "README"]);
-        g(&tree, &["commit", "-q", "-m", "ours"]);
-        std::fs::write(sm.join("f"), "two").unwrap();
+        let refused = matches!(&got, MergeBack::Refused(no) if no.code == "has_submodule");
+        assert!(refused, "reason: merged_over_a_submodule {got:?}");
+        // the submodule at another commit than the folder has is still said
+        let own = ["-c", "filter.x.clean=cat"];
+        let moved = ["commit", "-q", "--allow-empty", "-m", "moved"];
+        g(&sm, &[&own[..], &moved[..]].concat());
         let _ = std::fs::remove_file(&mark);
-        let got = merge().unwrap();
-        assert!(!mark.exists(), "reason: ran_at_what_it_stopped_on");
-        assert_eq!(got, MergeBack::Conflict(vec!["README".into()]));
+        let changed = tracked_changed(base, &hooks).unwrap();
+        assert!(!mark.exists(), "reason: ran_at_the_look");
+        assert!(changed, "reason: a_moved_submodule_not_said");
     }
 
     /// PREREAD-fileurl L1: the keys the real ez2-aib repo's .git/config has (names as on this

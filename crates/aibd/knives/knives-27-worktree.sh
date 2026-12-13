@@ -141,9 +141,9 @@ wt '    let st = git(tree, hooks, &["status", "--porcelain", NOT_INSIDE])?;' \
 wt '    let args = ["status", "--porcelain", "--untracked-files=no", NOT_INSIDE];' \
    '    let args = ["status", "--porcelain", "--untracked-files=no"];' \
    a_program_a_submodules_settings_name_never_runs
-# NT8 the look at what a merge stopped on asks inside
-wt '        let args = ["diff", "-z", "--name-only", "--diff-filter=U", NOT_INSIDE];' \
-   '        let args = ["diff", "-z", "--name-only", "--diff-filter=U"];' \
+# NT8 a merge goes into a submodule, with that one's settings
+wt '    if has_submodule(&base_dir, hooks)? {' \
+   '    if has_submodule(&base_dir, hooks)? && false {' \
    a_program_a_submodules_settings_name_never_runs
 # NT9 the look before a rollback asks inside
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \

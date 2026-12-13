@@ -489,6 +489,14 @@ fn bring(
     }
     args.push(main);
     let paths = writes(two, seen)?;
+    // only a fast-forward goes into no submodule ([`wt::has_submodule`])
+    if seen.how != How::Ahead && wt::has_submodule(new, hooks).map_err(No::Git)? {
+        return Err(No::Refused(Refusal {
+            code: "has_submodule",
+            message: "the folder has a submodule",
+            more: serde_json::json!({}),
+        }));
+    }
     if let Err(why) = says(new, hooks, &args) {
         if half(new, main)? {
             abort(two, main)?;
