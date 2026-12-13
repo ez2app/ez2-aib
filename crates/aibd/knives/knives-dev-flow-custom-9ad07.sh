@@ -426,6 +426,9 @@ kt '        if self.given {' '        if self.given && self.seat.is_empty() {' \
 # TSW7 (18992 on 2e77ccee8 L1) by the writer's done filed again
 kt '        if self.given {' '        if self.given && self.passed.is_some() {' \
    the_time_of_a_testers_cell_is_the_testers
+# TSW8 (18992 on fccdd8197 L1) a kept step is taken for the tester's own
+kt '            MovedBy::HandIn => writer.clone(),' '            MovedBy::HandIn => m.seat.clone(),' \
+   a_held_done_let_go_takes_no_tester_off_its_own_task
 
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \
@@ -972,6 +975,9 @@ kw '        if meta.and_then(|m| m.mode).as_deref() == Some(READS_ONLY) {' \
 # DWT10 one tester failed it so many times: said as if nobody were named
 kw '            Room::TooMany => "too_many",' '            Room::TooMany => "nobody",' \
    a_tester_that_failed_it_so_many_times_is_not_waited_for_in_silence
+# DWT11 its turn has come: said as if another task had the place
+kw '            Room::Free => "turn",' '            Room::Free => "busy",' \
+   a_task_whose_turn_it_is_says_so
 # DWT9 so is one put away
 kw '        all.retain(|s| s.state != ARCHIVED);' '        all.retain(|s| !s.seat_id.is_empty());' \
    a_seat_that_could_not_report_is_not_offered

@@ -135,6 +135,36 @@ fn two_writers_test_each_others_tasks() {
     }
 }
 
+// DFT61 (18992 on fccdd8197 L1) the writer's done held for room on the disk, then let go: the
+// tester, at work on a task of its own, is not taken off it, be the task let in from the writing
+// or from the tester's cell said not ok
+#[test]
+fn a_held_done_let_go_takes_no_tester_off_its_own_task() {
+    use crate::dev_flow_resource::GB;
+    let (h, free, resource) = here_spaced();
+    let t = tested_tasks(&h, &[A, C], &[]);
+    let item = &t[0];
+    h.tester(item, C);
+    plan_passed_needing(&h, item);
+    h.plan_passed(C, &t[1], "2");
+    let own = [(format!("{RUN_PREFIX}{}", t[1]), CODE.to_owned())];
+    assert_eq!(h.running(C), own, "precondition");
+    for n in 1..=2 {
+        let stood = h.last(item).id;
+        free.store(5 * GB, Ordering::SeqCst);
+        h.hand_in(A, item, &format!("d{n}"));
+        assert_eq!(h.last(item).id, stood, "precondition: held {n}");
+        free.store(100 * GB, Ordering::SeqCst);
+        resource.recheck(item).expect("look");
+        assert_eq!(h.at(item), BACK, "precondition: let go {n}");
+        assert_eq!(h.last(item).ticket, Some(h.done(item)));
+        assert_eq!(h.running(C), own, "reason: taken_off_its_own {n}");
+        ok(h.report(C, item, "not_ok", &format!("r{n}")));
+        assert_eq!(h.running(C), own, "reason: off_after_its_word {n}");
+        h.repo.own_at(A, HEAD_3);
+    }
+}
+
 // DFT7 (aeb5c on 5b0e160f4 M2) two tasks of one small item, the plan of it reviewed once: the
 // first one tested waits for the other in 回頭看, and the last one takes the review of both
 #[test]

@@ -292,3 +292,22 @@ fn a_tester_that_failed_it_so_many_times_is_not_waited_for_in_silence() {
     assert_eq!(h.at(&item), BACK, "reason: another_one_not_let_in");
     assert_ne!(step(), before, "reason: another_one_not_let_in");
 }
+
+// WTS8 (§1; 18992 on b3ced842d N3) a tester is named and free, and nobody looked yet: it is the
+// task's turn, said as such, until it goes in
+#[test]
+fn a_task_whose_turn_it_is_says_so() {
+    let h = here();
+    let item = h.minor("Fruit", &[A]).1.remove(0);
+    tested_book(&h);
+    h.plan_passed(A, &item, "1");
+    h.hand_in(A, &item, "d1");
+    let waits = || task(&h, &item)["waits"].clone();
+    assert_eq!(waits()["for"], "nobody", "precondition");
+    // the row alone, with none of the looks that come after an act
+    h.tester(&item, C);
+    assert_eq!(waits(), json!({ "cell": BACK, "for": "turn" }));
+    h.steps.let_in();
+    assert_eq!(h.at(&item), BACK, "reason: not_let_in");
+    assert_eq!(waits(), Value::Null, "reason: waits_inside");
+}
