@@ -6,6 +6,7 @@
 //! and the script's own test then fails to start it, now and then. So the script is written by a
 //! process of its own, which has ended before this returns: the test process never has it open.
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![cfg(test)]
 
 use std::io::Write;
 use std::path::Path;
