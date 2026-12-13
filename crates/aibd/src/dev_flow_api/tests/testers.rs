@@ -111,6 +111,30 @@ fn the_tasks_of_one_tester_are_tested_one_after_another() {
     ok(claim("c4"));
 }
 
+// DFT60 (做法 r9 §1) two writers that test each other's task: neither waits for the other, each is
+// called to the other's once its own is handed in, and both go on
+#[test]
+fn two_writers_test_each_others_tasks() {
+    let h = here();
+    let t = tested_tasks(&h, &[A, D], &[]);
+    h.tester(&t[0], D);
+    h.tester(&t[1], A);
+    h.plan_passed(A, &t[0], "1");
+    h.plan_passed(D, &t[1], "2");
+    h.hand_in(A, &t[0], "d1");
+    h.hand_in(D, &t[1], "d2");
+    for item in &t {
+        assert_eq!(h.at(item), BACK, "reason: waits_for_each_other");
+    }
+    assert_eq!(doing(&h, D), to_do(DO_REPORT, &t[0]));
+    assert_eq!(doing(&h, A), to_do(DO_REPORT, &t[1]));
+    ok(h.report(D, &t[0], "ok", "r1"));
+    ok(h.report(A, &t[1], "ok", "r2"));
+    for item in &t {
+        assert_eq!(h.at(item), REVIEW, "reason: not_on");
+    }
+}
+
 // DFT7 (aeb5c on 5b0e160f4 M2) two tasks of one small item, the plan of it reviewed once: the
 // first one tested waits for the other in 回頭看, and the last one takes the review of both
 #[test]
