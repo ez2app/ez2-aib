@@ -18,6 +18,38 @@ use tokio::task::JoinHandle;
 /// Port `HTTPS_PROXY` tunnels for.
 pub const TUNNEL_PORT: u16 = 443;
 
+/// Generate a fresh random CSRF token (32 hex chars) for `ANTIGRAVITY_SERVER_CSRF_TOKEN` (§C).
+pub fn fresh_csrf_token() -> Result<String, String> {
+    let mut raw = [0u8; 16];
+    getrandom::fill(&mut raw).map_err(|e| format!("random token failed: {e}"))?;
+    Ok(raw.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Knock on `127.0.0.1:<port>` without a CSRF token on each path prefix; if any responds
+/// with anything other than `401`, refuse to open the seat (§C).
+pub async fn knock_requires_401(port: u16, paths: &[&str]) -> Result<(), String> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    for path in paths {
+        let s = TcpStream::connect(addr)
+            .await
+            .map_err(|e| format!("knock connect {port}{path}: {e}"))?;
+        let req =
+            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        write_all_stream(&s, req.as_bytes())
+            .await
+            .map_err(|e| format!("knock write {port}{path}: {e}"))?;
+        let mut buf = [0u8; 64];
+        let n = read_chunk(&s, &mut buf)
+            .await
+            .map_err(|e| format!("knock read {port}{path}: {e}"))?;
+        let line = std::str::from_utf8(&buf[..n]).unwrap_or("");
+        if !line.starts_with("HTTP/1.1 401 ") && !line.starts_with("HTTP/1.0 401 ") {
+            return Err(format!("knock {port}{path} did not return 401: {line:?}"));
+        }
+    }
+    Ok(())
+}
+
 /// Judge an HTTP proxy request head for the agy brain tunnel.
 ///
 /// Only `CONNECT <host>:443` for an exact host in [`TUNNEL_HOSTS`] passes.
@@ -280,5 +312,26 @@ mod tests {
             );
         }
         tunnel.stop().await;
+    }
+
+    #[tokio::test]
+    async fn knock_accepts_401_and_refuses_200() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = tokio::spawn(async move {
+            for resp in [
+                "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
+            ] {
+                let (s, _) = listener.accept().await.unwrap();
+                let mut tmp = [0u8; 256];
+                let _ = read_chunk(&s, &mut tmp).await;
+                let _ = write_all_stream(&s, resp.as_bytes()).await;
+            }
+        });
+        assert!(knock_requires_401(port, &["/mcp"]).await.is_ok());
+        assert!(knock_requires_401(port, &["/mcp"]).await.is_err());
+        let _ = srv.await;
+        assert_eq!(fresh_csrf_token().unwrap().len(), 32);
     }
 }
