@@ -9071,15 +9071,23 @@
   // 推上去照 7b81e IFACE-owner-touch r3 補(d6bea879a3):repo_push {repo, branch}(+ 重送 ticket),頭碼與遠端 aibd 自己讀;202 不帶 plan ⇒ 用送回倉那次的分支與頭;200 {repo, branch, sha, remote_host}。
   // 開 PR 照 r4 補(7b81e 4de2bce5d2,519d0 22:30 內建頁叫 + 每次指紋):pr_open {repo, branch, title, body}(+ 同一份原字重送 ticket);200 {number, url, draft: true, base: main};
   // 現在每台都回 503 pr_open_unavailable(還沒有 GitHub 權杖,問指紋之前)⇒ 不當錯誤,鈕停用寫原因。aibd 回 unknown_act_type / repo_push_off / page_only ⇒ 收起那顆鈕、寫原因。只推 web/<碼>-<MMDD>-<n>
-  // aibd 說這台沒有推送要用的程式(reason push_platform;今天 Windows 一律如此,開驗證窗前就說)。四語;不寫路徑
+  // aibd 說這台還不能推(reason push_platform)、不能開 PR(pr_open_unavailable 而沒有 token_for;有 token_for 的是少權杖,出權杖卡):都在開驗證窗前說。
+  // 四語;原因還分不細,不猜是少了什麼
   const PUSH_PLAT = {
-    'zh-TW': '這台的 AIB 還不能從網頁推上去(Windows 還沒支援,或這台沒有 git)。分支好好的在這台,沒有動。',
-    en: 'AIB on this computer cannot push from the web page yet (Windows is not supported yet, or git is missing here). The branch is still on this computer, unchanged.',
-    ja: 'このパソコンの AIB は、まだウェブ画面からプッシュできません(Windows は未対応、または git がありません)。ブランチはこのパソコンにそのまま残っています。',
-    ko: '이 컴퓨터의 AIB는 아직 웹 화면에서 푸시할 수 없습니다(Windows는 아직 지원되지 않거나 git이 없습니다). 브랜치는 이 컴퓨터에 그대로 있습니다.',
+    'zh-TW': '這台還不能從網頁推送。分支好好的在這台,沒有動。',
+    en: 'This computer cannot push from the web page yet. The branch is still here, unchanged.',
+    ja: 'このパソコンでは、まだウェブ画面からプッシュできません。ブランチはこのパソコンにそのまま残っています。',
+    ko: '이 컴퓨터에서는 아직 웹 화면에서 푸시할 수 없습니다. 브랜치는 이 컴퓨터에 그대로 있습니다.',
   };
+  const PR_PLAT = {
+    'zh-TW': '這台還不能從網頁開 PR(Windows 還沒支援)。分支沒有動。',
+    en: 'This computer cannot open a pull request from the web page yet (Windows is not supported yet). The branch is unchanged.',
+    ja: 'このパソコンでは、まだウェブ画面から PR を作成できません(Windows は未対応です)。ブランチはそのままです。',
+    ko: '이 컴퓨터에서는 아직 웹 화면에서 PR을 만들 수 없습니다(Windows는 아직 지원되지 않습니다). 브랜치는 그대로입니다.',
+  };
+  const platSay = (T) => T[typeof askLang === 'function' ? askLang() : 'zh-TW'] || T['zh-TW'];
   const PUSH_WHY = {
-    get push_platform() { return PUSH_PLAT[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PUSH_PLAT['zh-TW']; },
+    get push_platform() { return platSay(PUSH_PLAT); },
     unknown_act_type: '推上去要等後端(7b81e 的 repo_push 還沒進這台的 AIB)', branch_not_web: '只能推 web/<碼>-<MMDD>-<n> 這種分支',
     repo_push_off: '這台沒開從頁面推上去', page_only: '只有這台內建的頁面能推', push_fields: '頁面送的欄位不對(請回報頁面工程席)', push_branch: '只能推 web/<碼>-<MMDD>-<n> 這種分支',
     push_repo_unknown: '找不到這個登記倉', push_branch_unknown: '倉裡沒有這條分支', push_no_remote: '這個倉沒有設定遠端', push_repo_unsafe: '登記倉自己的設定指到程式,AIB 不在那裡跑 git',
@@ -9089,7 +9097,7 @@
     finger_denied: '指紋取消了,沒有推', finger_expired: FINGER_GONE + ';沒有推,要的話再按一次', finger_timeout: '單號過期前沒按指紋,' + FINGER_GONE + ';沒有推',
   };
   const PR_WHY = {
-    unknown_act_type: '開 PR 要等後端(7b81e 的 pr_open 還沒進這台的 AIB)', pr_open_unavailable: '這台還沒有開 PR 的權杖', pr_open_off: '這台沒開從頁面開 PR', page_only: '只有這台內建的頁面能開 PR',
+    unknown_act_type: '開 PR 要等後端(7b81e 的 pr_open 還沒進這台的 AIB)', get pr_open_unavailable() { return platSay(PR_PLAT); }, pr_open_off: '這台沒開從頁面開 PR', page_only: '只有這台內建的頁面能開 PR',
     pr_fields: '頁面送的欄位不對(請回報頁面工程席)', pr_title: '標題要一行、1 到 200 字', pr_body: '說明太長(最多 16 KB)', pr_no_github_repo: '這個倉的遠端不是 GitHub',
     pr_changed: '按指紋之後分支或遠端變了,請再按一次', pr_exists: '這條分支已經有 PR 了', pr_failed: 'GitHub 拒絕或連不上,沒有開',
     owner_check_unavailable: '這台還不能按指紋,沒有開', owner_check_not_approved: '指紋沒按過(取消、逾時或已用過),沒有開',
