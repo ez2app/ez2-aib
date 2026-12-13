@@ -2368,6 +2368,66 @@ mod tests {
         kept("merge");
     }
 
+    /// NT1b: the same by the ways the flow goes, each a git of its own over enough to tidy and a
+    /// link under `.git/worktrees`: a claim's head, a done's, 合回, and work brought into a copy.
+    #[test]
+    fn a_claim_a_done_a_merge_back_and_a_fetch_empty_no_linked_folder() {
+        let r = repo_with(&[]);
+        let data = tempfile::tempdir().unwrap();
+        let hooks = data.path().join("no-hooks");
+        // aibd's own HOME for git: the tidying, if it starts, ends before git does (the folder's
+        // own settings cannot say it, [`repo_safe`])
+        let home = "[gc]\n\tautoDetach = false\n[maintenance]\n\tautoDetach = false\n";
+        std::fs::write(data.path().join(".gitconfig"), home).unwrap();
+        let tree = data.path().join("seat-work").join("wt9").join("repo");
+        open_clone(r.path(), &tree, "seat/wt9-1213", "seat_aaaa1111", &hooks).unwrap();
+        let others = data.path().join("others");
+        std::fs::create_dir_all(&others).unwrap();
+        let (mine, body) = (others.join("a.txt"), "keep");
+        std::fs::write(&mine, body).unwrap();
+        let quiet = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+        // loose in the folder and in the copy, in no tree: enough to tidy in both
+        for dir in [r.path(), tree.as_path()] {
+            for n in IN_17 {
+                let one = data.path().join("one");
+                std::fs::write(&one, n.to_string()).unwrap();
+                g(dir, &["hash-object", "-w", &one.to_string_lossy()]);
+            }
+            let trees = dir.join(".git/worktrees");
+            std::fs::create_dir_all(&trees).unwrap();
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&others, trees.join("x")).unwrap();
+            #[cfg(windows)]
+            aib_sys::winlink::junction(&trees.join("x"), &std::fs::canonicalize(&others).unwrap())
+                .unwrap();
+        }
+        let work = |dir: &Path, name: &str| {
+            std::fs::write(dir.join(name), name).unwrap();
+            g(dir, &["add", name]);
+            g(dir, &[&quiet[..], &["commit", "-q", "-m", name]].concat());
+        };
+        let kept = |after: &str| {
+            let there = std::fs::read_to_string(&mine).ok();
+            assert_eq!(there.as_deref(), Some(body), "reason: emptied_by {after}");
+        };
+        let t = "dft_00000000000000e1";
+        work(&tree, "first");
+        keep_head(&tree, &hooks, t, FlowHead::Claim).expect("reason: claim_not_kept");
+        kept("a claim");
+        work(&tree, "second");
+        keep_head(&tree, &hooks, t, FlowHead::Done).expect("reason: done_not_kept");
+        kept("a done");
+        work(&tree, "third");
+        let got = merge_back(&tree, &hooks, "t", "t@example.invalid", None, &passed).unwrap();
+        assert!(matches!(got, MergeBack::Merged { .. }), "{got:?}");
+        kept("a merge back");
+        work(r.path(), "theirs");
+        let sha = git(r.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let into = crate::seat_fetch::fetch_into(&tree, r.path(), &sha, &hooks);
+        assert!(into.is_ok(), "reason: not_brought");
+        kept("a fetch");
+    }
+
     /// NT3 (18992 PROBE 12-13): the author's folder has a submodule whose own settings name
     /// programs; the folder's settings are plain. Taking a seat's head, looking for changes not
     /// committed, merging back and reading what a merge stopped on run none of them.

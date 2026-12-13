@@ -117,6 +117,10 @@ wt '        .args(["-c", "rerere.enabled=false"])' \
 wt '        .args(NO_TIDY)' \
    '        .args(&NO_TIDY[..0])' \
    git_run_by_aibd_never_tidies_the_repository
+# NT1b the same by the ways of the flow (claim, done, 合回, fetch)
+wt '        .args(NO_TIDY)' \
+   '        .args(&NO_TIDY[..0])' \
+   a_claim_a_done_a_merge_back_and_a_fetch_empty_no_linked_folder
 # NT3 the fetch of a seat's head goes into a submodule of the author's folder, and runs what that one names
 wt '                "--no-recurse-submodules",' \
    '                "--recurse-submodules=on-demand",' \
