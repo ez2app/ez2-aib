@@ -36,7 +36,7 @@ kc '    (crate::site_seat::PUSH, ToolKind::Classed(PUSH_OUT)),' \
    every_tool_and_seat_act_has_its_class
 # DCU5 (DCU-4, §3 test 1) a class the cell does not declare goes through
 kc '    if !classes.iter().all(|c| declared.contains(c)) {' \
-   '    if classes.is_empty() {' \
+   '    if !classes.iter().all(|c| declared.contains(c)) && classes.is_empty() {' \
    a_tool_its_cell_does_not_declare_is_refused_and_kept
 # DCU6 (DCU-5, aeb5c r1 M1) the cell's tools work with no yes
 kc '    if !answered {' \
