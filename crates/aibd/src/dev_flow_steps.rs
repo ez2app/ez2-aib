@@ -2864,12 +2864,7 @@ impl Steps {
     /// filed again hides no red run (afb95 on 7ce3fe60a L1); a claim from before that rule: the
     /// latest claim, as it was then. With them the runs that went on as the done sent back was
     /// handed in, for bad news only ([`tk::ran_from`]).
-    fn runs_from(
-        &self,
-        item: &str,
-        writer: &str,
-        claim: &TicketRow,
-    ) -> Result<tk::RunsFrom, Stop> {
+    fn runs_from(&self, item: &str, writer: &str, claim: &TicketRow) -> Result<tk::RunsFrom, Stop> {
         let Some(b) = rd(self.db.runs_begin(item, writer))? else {
             return Ok(tk::RunsFrom::at(&claim.at));
         };

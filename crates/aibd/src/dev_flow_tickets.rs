@@ -1865,9 +1865,7 @@ mod tests {
     /// one whose command ran again since, nor one from before the seat's claim
     #[test]
     fn a_done_says_which_runs_went_on() {
-        let one = |run: &str, same: &str, result: &str| {
-            json!({ "command": same, "same": same, "result": result, "run": run })
-        };
+        let one = |run: &str, same: &str, result: &str| json!({ "command": same, "same": same, "result": result, "run": run });
         let of = |runs: &[Value]| json!({ "test_runs": { "value": runs } }).to_string();
         let ended = of(&[one("t1/a", "a", "red"), one("t2/b", "b", "unheard")]);
         assert!(went_on(&ended, "t0").is_empty(), "reason: ended");

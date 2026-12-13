@@ -309,8 +309,7 @@ kt '    let last = |n: &String| all.iter().rev().find(' '    let last = |n: &Str
    what_was_green_before_it_was_sent_back_passes_nothing
 # DCA22 (the same) so does any other from before
 kt '    let since = inspect.commands(seat, &from.at, now)?;' \
-   '    let first = from.left.iter().map(|n| began_of(n)).min().unwrap_or(&from.at);
-    let since = inspect.commands(seat, first, now)?;' \
+   '    let first = from.left.iter().map(|n| began_of(n)).min().unwrap_or(&from.at); let since = inspect.commands(seat, first, now)?;' \
    what_was_green_before_it_was_sent_back_passes_nothing
 # DCA23 (the same) the person cannot set aside the one that went on
 ks '            let runs = match tk::ran_from(&*self.inspect, &seat, &since, now) {' \
