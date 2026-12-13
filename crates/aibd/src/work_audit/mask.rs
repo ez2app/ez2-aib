@@ -315,7 +315,10 @@ mod tests {
     fn a_secret_on_a_command_line_is_masked_whole() {
         for (given, kept) in [
             ("mysql -phunter2 shop", "mysql -p*** shop"),
-            ("sudo /usr/bin/mysql -u a -p hunter2 shop", "sudo /usr/bin/mysql -u a -p *** shop"),
+            (
+                "sudo /usr/bin/mysql -u a -p hunter2 shop",
+                "sudo /usr/bin/mysql -u a -p *** shop",
+            ),
             (
                 "sshpass -phunter2 ssh -p 22 h 'cargo test -p aibd'",
                 "sshpass -p*** ssh -p 22 h 'cargo test -p aibd'",
@@ -326,15 +329,39 @@ mod tests {
             ("a -Token hunter2", "a -Token ***"),
             ("curl -u bob:hunter2 https://x.y", "curl -u *** https://x.y"),
             ("curl -ubob:hunter2 https://x.y", "curl -u*** https://x.y"),
-            ("curl -H 'Authorization: Bearer hunter2' x", "curl -H 'Authorization: Bearer ***' x"),
-            ("curl -H \"X-Api-Key: hunter2\" x", "curl -H \"X-Api-Key: ***\" x"),
-            ("git clone https://bob:hunter2@x.y/z", "git clone https://***@x.y/z"),
-            ("DB_PASSWORD='hunter2 b' cargo test", "DB_PASSWORD=*** cargo test"),
+            (
+                "curl -H 'Authorization: Bearer hunter2' x",
+                "curl -H 'Authorization: Bearer ***' x",
+            ),
+            (
+                "curl -H \"X-Api-Key: hunter2\" x",
+                "curl -H \"X-Api-Key: ***\" x",
+            ),
+            (
+                "git clone https://bob:hunter2@x.y/z",
+                "git clone https://***@x.y/z",
+            ),
+            (
+                "DB_PASSWORD='hunter2 b' cargo test",
+                "DB_PASSWORD=*** cargo test",
+            ),
             ("my_secret=hunter2;cargo test", "my_secret=***;cargo test"),
-            ("env \"API_KEY=hunter2 b\" cargo test", "env \"API_KEY=***\" cargo test"),
-            ("bash -lc 'TOKEN=hunter2 cargo test'", "bash -lc 'TOKEN=*** cargo test'"),
-            ("ssh h \"TOKEN=hunter2 cargo test\"", "ssh h \"TOKEN=*** cargo test\""),
-            ("$env:API_TOKEN = 'hunter2'; cargo test", "$env:API_TOKEN = ***; cargo test"),
+            (
+                "env \"API_KEY=hunter2 b\" cargo test",
+                "env \"API_KEY=***\" cargo test",
+            ),
+            (
+                "bash -lc 'TOKEN=hunter2 cargo test'",
+                "bash -lc 'TOKEN=*** cargo test'",
+            ),
+            (
+                "ssh h \"TOKEN=hunter2 cargo test\"",
+                "ssh h \"TOKEN=*** cargo test\"",
+            ),
+            (
+                "$env:API_TOKEN = 'hunter2'; cargo test",
+                "$env:API_TOKEN = ***; cargo test",
+            ),
             ("echo don't; PASSWORD=hunter2", "echo don't; PASSWORD=***"),
         ] {
             assert_eq!(secrets(given), kept, "reason: secret_kept {given}");
