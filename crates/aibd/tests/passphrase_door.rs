@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! S11-3 密語備援 at the door (ebab8 11-23 09:11 常設規則: a built-in-page gate has a test that
 //! sends the request): the passphrase state is read by the built-in page in this pairing only —

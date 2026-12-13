@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! 補登加速 (08de5 11-28; ebab8 21:05, 3e53b PRE-READ-spadd-speed 第 2 點): a 補登's first
 //! trip words the owner's window from kept signature answers, the resend with the ticket checks
@@ -65,6 +64,21 @@ fn now_only(_: &str, _: &std::path::Path) -> Result<Option<String>, String> {
     Ok(Some("NOWTEAM000".to_owned()))
 }
 
+/// A program file of this system: the name it has here, and bytes that read as native.
+fn native(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    }
+}
+
+const NATIVE: &[u8] = if cfg!(windows) {
+    b"MZ\x90\x00"
+} else {
+    b"\x7fELF\x02\x01\x01\0"
+};
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resend_writes_only_what_its_own_check_now_finds_as_approved() {
     let windows = Arc::new(AtomicUsize::new(0));
@@ -74,8 +88,8 @@ async fn a_resend_writes_only_what_its_own_check_now_finds_as_approved() {
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     let bin = dir.path().join("spadd-look");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("claude"), b"\x7fELF\x02\x01\x01\0").unwrap();
-    std::fs::write(bin.join("grok"), b"\x7fELF\x02\x01\x01\0").unwrap();
+    std::fs::write(bin.join(native("claude")), NATIVE).unwrap();
+    std::fs::write(bin.join(native("grok")), NATIVE).unwrap();
     aibd::session_policy_setup::test_search_dirs(Some(vec![bin.clone()]));
     aibd::session_policy_setup::test_signed(Some(by_route));
 
@@ -84,8 +98,8 @@ async fn a_resend_writes_only_what_its_own_check_now_finds_as_approved() {
     let file = dir.path().join("data").join("session-policy.json");
     // a page-written file that names claude only: grok is the one 補登 adds
     let old = format!(
-        "{{\"programs\": [\n  {{\"name\": \"claude\", \"path\": \"{}\"}}\n ],\n \"env\": [\"HOME\"]}}\n",
-        bin.join("claude").display()
+        "{{\"programs\": [\n  {{\"name\": \"claude\", \"path\": {}}}\n ],\n \"env\": [\"HOME\"]}}\n",
+        json!(bin.join(native("claude")).to_str().unwrap())
     );
     std::fs::write(&file, &old).unwrap();
 
