@@ -550,6 +550,12 @@ pub(crate) fn git_bytes(dir: &Path, hooks: &Path, args: &[&str]) -> Result<Vec<u
 /// 701d44031). The person's own git tidies as ever.
 pub(crate) const NO_TIDY: [&str; 4] = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 
+/// For every git that looks at the files of a folder (`status`, `diff`, `diff-files`): a submodule
+/// at another commit is said, what is changed in its files is not asked. Asking runs git in the
+/// submodule with that one's own settings, which no [`repo_safe`] reads and which may name a
+/// program (18992 PROBE 12-13). A fetch has `--no-recurse-submodules` for the same reason.
+pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=dirty";
+
 /// git in `dir` as aibd runs it: a cleared environment, no hooks, no tidying ([`NO_TIDY`]).
 pub(crate) fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
     let home = hooks.parent().unwrap_or(hooks);
@@ -629,7 +635,7 @@ pub struct Left {
 }
 
 pub fn left_in(tree: &Path, base: &str, hooks: &Path) -> Result<Left, String> {
-    let st = git(tree, hooks, &["status", "--porcelain"])?;
+    let st = git(tree, hooks, &["status", "--porcelain", NOT_INSIDE])?;
     let range = format!("{base}..HEAD");
     let ahead = git(tree, hooks, &["rev-list", "--count", &range])?;
     Ok(Left {
@@ -1048,6 +1054,7 @@ fn take_head_into(base_dir: &Path, tree: &Path, hooks: &Path) -> Result<(String,
                 "fetch",
                 "-q",
                 "--no-tags",
+                "--no-recurse-submodules",
                 &tree_s,
                 &spec,
             ],
@@ -1759,7 +1766,7 @@ pub(crate) fn untouched(dir: &Path, hooks: &Path, head: &str, paths: &[String]) 
 
 /// A tracked file of `dir` has changes not committed.
 fn tracked_changed(dir: &Path, hooks: &Path) -> Result<bool, String> {
-    let args = ["status", "--porcelain", "--untracked-files=no"];
+    let args = ["status", "--porcelain", "--untracked-files=no", NOT_INSIDE];
     Ok(!git(dir, hooks, &args)?.is_empty())
 }
 
@@ -2077,7 +2084,7 @@ fn merge_back_at(
         if merging(&base_dir) && !merging_of(&base_dir, &sha) {
             return Ok(MergeBack::BaseDirty);
         }
-        let args = ["diff", "-z", "--name-only", "--diff-filter=U"];
+        let args = ["diff", "-z", "--name-only", "--diff-filter=U", NOT_INSIDE];
         let mut files = names_z(&base_dir, hooks, &args).unwrap_or_default();
         files.truncate(50);
         if git(&base_dir, hooks, &["merge", "--abort"]).is_err() {
@@ -2359,6 +2366,83 @@ mod tests {
         let merge = [&who[..], &["merge", "-q", "--no-ff", "-m", "m", "work"]].concat();
         git(r.path(), &hooks, &merge).expect("reason: not_merged");
         kept("merge");
+    }
+
+    /// NT3 (18992 PROBE 12-13): the author's folder has a submodule whose own settings name
+    /// programs; the folder's settings are plain. Taking a seat's head, looking for changes not
+    /// committed, merging back and reading what a merge stopped on run none of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_a_submodules_settings_name_never_runs() {
+        let (sub, r) = (repo_with(&[("f", "one")]), repo_with(&[]));
+        let base = r.path();
+        let sub_s = sub.path().to_string_lossy().into_owned();
+        let local = ["-c", "protocol.file.allow=always"];
+        let add = ["submodule", "--quiet", "add", &sub_s, "sm"];
+        g(base, &[&local[..], &add[..]].concat());
+        g(base, &["commit", "-q", "-m", "with a submodule"]);
+        // git writes it there; a seat can take it out
+        g(base, &["config", "--remove-section", "submodule.sm"]);
+        assert_eq!(repo_safe(base), Ok(()), "reason: refused_before_any_git");
+        let data = tempfile::tempdir().unwrap();
+        let hooks = data.path().join("no-hooks");
+        let tree = data.path().join("seat-work").join("wt9").join("repo");
+        open_clone(base, &tree, "seat/wt9-1213", "seat_aaaa1111", &hooks).unwrap();
+        // the seat's work has the submodule at a commit the author's folder does not have
+        g(
+            sub.path(),
+            &["commit", "-q", "--allow-empty", "-m", "later"],
+        );
+        let later = git(sub.path(), &hooks, &["rev-parse", "HEAD"]).unwrap();
+        let at = format!("160000,{later},sm");
+        g(&tree, &["update-index", "--cacheinfo", &at]);
+        g(&tree, &["commit", "-q", "-m", "work"]);
+        let mark = data.path().join("ran");
+        let sm = base.join("sm");
+        let up = format!(
+            "sh -c 'touch \"$1\"; shift; exec git-upload-pack \"$@\"' sh {}",
+            sq(&mark)
+        );
+        g(&sm, &["config", "remote.origin.uploadpack", &up]);
+        g(&sm, &["config", "filter.x.clean", &touch_cat(&mark)]);
+        std::fs::write(base.join(".git/modules/sm/info/attributes"), "* filter=x\n").unwrap();
+        // as long as before, so git has to read it to know
+        std::fs::write(sm.join("f"), "two").unwrap();
+        plain_git_runs(base, &["status", "--porcelain"], &mark);
+        let t = "dft_00000000000000e1";
+        let kept = keep_head(&tree, &hooks, t, FlowHead::Done);
+        assert!(!mark.exists(), "reason: ran_at_the_fetch");
+        kept.expect("reason: not_kept");
+        let left = left_in(base, "HEAD", &hooks);
+        assert!(!mark.exists(), "reason: ran_at_what_is_left");
+        left.expect("reason: left_not_read");
+        let dirty = crate::dev_flow_rollback::dirty(base, &hooks);
+        assert!(!mark.exists(), "reason: ran_at_what_is_not_committed");
+        assert!(dirty.is_ok_and(|d| d.is_empty()), "reason: said_dirty");
+        let merge = || merge_back(&tree, &hooks, "t", "t@example.invalid", None, &passed);
+        let got = merge().unwrap();
+        assert!(!mark.exists(), "reason: ran_at_the_merge");
+        assert!(matches!(got, MergeBack::Merged { .. }), "{got:?}");
+        // the submodule is at another commit than the folder says now: that is still said
+        let moved = tracked_changed(base, &hooks).unwrap();
+        assert!(moved, "reason: a_moved_submodule_not_said");
+        g(&sm, &["fetch", "-q", "--upload-pack", "git-upload-pack"]);
+        g(
+            &sm,
+            &["-c", "filter.x.clean=cat", "checkout", "-q", "-f", &later],
+        );
+        // both sides change one file: the merge stops, and what on is read
+        std::fs::write(base.join("README"), "theirs").unwrap();
+        g(base, &["add", "README"]);
+        g(base, &["commit", "-q", "-m", "theirs"]);
+        std::fs::write(tree.join("README"), "ours").unwrap();
+        g(&tree, &["add", "README"]);
+        g(&tree, &["commit", "-q", "-m", "ours"]);
+        std::fs::write(sm.join("f"), "two").unwrap();
+        let _ = std::fs::remove_file(&mark);
+        let got = merge().unwrap();
+        assert!(!mark.exists(), "reason: ran_at_what_it_stopped_on");
+        assert_eq!(got, MergeBack::Conflict(vec!["README".into()]));
     }
 
     /// PREREAD-fileurl L1: the keys the real ez2-aib repo's .git/config has (names as on this

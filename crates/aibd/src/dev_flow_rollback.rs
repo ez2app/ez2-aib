@@ -333,6 +333,7 @@ pub(crate) fn dirty(base: &Path, hooks: &Path) -> Result<Vec<String>, Halt> {
         "--null",
         "--no-renames",
         "--untracked-files=no",
+        wt::NOT_INSIDE,
     ];
     let out = git_bytes(base, hooks, &args).map_err(git_halt)?;
     let out = String::from_utf8_lossy(&out);

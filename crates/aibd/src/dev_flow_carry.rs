@@ -435,7 +435,8 @@ fn take_back(two: &Two<'_>) -> Result<(), No> {
 fn abort(two: &Two<'_>, main: &str) -> Result<(), No> {
     let (new, hooks) = (two.new, two.hooks);
     let index = ["diff-index", "--cached", "--quiet", "--no-ext-diff", main];
-    let files = ["diff-files", "--quiet", "--no-ext-diff"];
+    let not_inside = crate::seat_worktree::NOT_INSIDE;
+    let files = ["diff-files", "--quiet", "--no-ext-diff", not_inside];
     let others = ["ls-files", "-z", "--others", "--exclude-standard"];
     // what the files are is read again first: one only touched is not changed
     let _ = git_code(new, hooks, &["update-index", "-q", "--refresh"]);

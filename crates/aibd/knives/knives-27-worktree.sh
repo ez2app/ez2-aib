@@ -117,6 +117,36 @@ wt '        .args(["-c", "rerere.enabled=false"])' \
 wt '        .args(NO_TIDY)' \
    '        .args(&NO_TIDY[..0])' \
    git_run_by_aibd_never_tidies_the_repository
+# NT3 the fetch of a seat's head goes into a submodule of the author's folder, and runs what that one names
+wt '                "--no-recurse-submodules",' \
+   '                "--recurse-submodules=on-demand",' \
+   a_program_a_submodules_settings_name_never_runs
+# NT4 the reads of a folder's files ask inside a submodule (every one of them)
+wt 'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=dirty";' \
+   'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=none";' \
+   a_program_a_submodules_settings_name_never_runs
+# NT5 the other way: a submodule at another commit is not said any more
+wt 'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=dirty";' \
+   'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=all";' \
+   a_program_a_submodules_settings_name_never_runs
+# NT6 what is left in a folder asks inside
+wt '    let st = git(tree, hooks, &["status", "--porcelain", NOT_INSIDE])?;' \
+   '    let st = git(tree, hooks, &["status", "--porcelain"])?;' \
+   a_program_a_submodules_settings_name_never_runs
+# NT7 the look before a merge asks inside
+wt '    let args = ["status", "--porcelain", "--untracked-files=no", NOT_INSIDE];' \
+   '    let args = ["status", "--porcelain", "--untracked-files=no"];' \
+   a_program_a_submodules_settings_name_never_runs
+# NT8 the look at what a merge stopped on asks inside
+wt '        let args = ["diff", "-z", "--name-only", "--diff-filter=U", NOT_INSIDE];' \
+   '        let args = ["diff", "-z", "--name-only", "--diff-filter=U"];' \
+   a_program_a_submodules_settings_name_never_runs
+# NT9 the look before a rollback asks inside
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
+   '        wt::NOT_INSIDE,' \
+   '        // knife' \
+   --expect-fail a_program_a_submodules_settings_name_never_runs \
+   -- cargo test -p aibd --locked --lib a_program_a_submodules_settings_name_never_runs
 # WT-H1 the seat list does not say the copy's head (N-webonly 第 4 件: a page asks a receipt of it)
 wt '        head: sha,' \
    '        head: String::new(), // knife' \
