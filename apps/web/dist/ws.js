@@ -5346,7 +5346,7 @@
     if (x.quota && hasAct('seat_model_set') === true) {
       b.push(mswCard(x.quota, x.card));
     }
-    if (x.restart) b.push(`<button type="button" class="k g" data-restart="${esc(x.restart)}" data-rcard="${esc(x.card || '')}">再啟動</button>`);
+    if (x.restart) { const rs = seatById(x.restart); b.push(`<button type="button" class="k g" data-restart="${esc(x.restart)}" data-rcard="${esc(x.card || '')}"${rs ? ` title="${esc(srW(srAgain(rs), seatName(rs)))}"` : ''}>再啟動</button>`); }
     if (x.tree) b.push(`<button type="button" class="k" data-tree-seat="${esc(x.tree)}" data-tree-name="${esc(x.treeName || '')}" title="只讀看它那一份:改了什麼、提交、檔案">看改了什麼</button>`); // b4297 第二輪 tree.js
     if (x.seat) b.push(`<button type="button" class="k" data-go="${esc(x.seat)}">看這一席</button>`);
     if (x.card && !(x.oa && x.oa.waiting)) b.push(`<button type="button" class="k" data-later="${esc(x.card)}" title="移到「暫不處理」;之後可以在事件框底下移回">移至暫不處理</button>`);

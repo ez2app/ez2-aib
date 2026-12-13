@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RW1-RW8: only a claude seat is told that it goes on with its conversation when it is started again; codex, grok,
-# copilot and agy have a new one, and the page and the owner's window both say so. RW1-RW4 and RW7 turn
+# RW1-RW9: only a claude seat is told that it goes on with its conversation when it is started again; codex, grok,
+# copilot and agy have a new one, and the page and the owner's window both say so. RW1-RW4, RW7 and RW9 turn
 # the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red, RW5-RW6 and RW8
 # the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead (owner_ok.rs).
 set -eu
@@ -29,3 +29,5 @@ w crates/aibd/src/owner_ok.rs '"restart" if v["provider"] == "claude" => {' '"re
 k apps/web/dist/ws.js 'class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}"' 'class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW("againT", seatName(s)))}"'
 # RW8 the owner's window for another model says nothing of the conversation (red on the codex model row)
 w crates/aibd/src/owner_ok.rs '_ => ",會是新對話、不記得前面說過的",' '_ => "",'
+# RW9 the button on an event card says nothing of the conversation (red on restart_event_card_memory)
+k apps/web/dist/ws.js 'title="${esc(srW(srAgain(rs), seatName(rs)))}"' 'title=""'

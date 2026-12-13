@@ -9966,6 +9966,10 @@ lateChecks.push((async () => {
     const c = mk(), a3 = ws.indexOf('  const SR_W = {'), b3 = ws.indexOf('\n', ws.indexOf('  const srAgain = ', a3)) + 1, from = ws.indexOf('stoppedSeats().map((s) => `<span class="ppw">'), to = ws.indexOf("`).join('')}", from) + 11;
     ok(from > 0 && to > from, 'reason: restart_row_not_found'); Object.assign(c, { stoppedSeats: () => c.S.seats, srMark: () => '', logo: () => '', seatTail: () => '', srTag: () => '', treeBtn: () => '', ctxBar: () => '', srCode: () => '', srStuck: () => false });
     vm.runInContext(ws.slice(a3, b3) + 'this.Q = { srW, row: () => ' + ws.slice(from, to) + ' };', c);
-    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.Q.row(); ok(h.includes('data-restart="s" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_row_memory ' + [p, l, h].join(' ')); } }
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.Q.row(); ok(h.includes('data-restart="s" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_row_memory ' + [p, l, h].join(' ')); }
+    // 事件卡上那顆(aeb5c N1):沒有指紋的席從這裡按,事前只看得到這一句
+    vm.runInContext('this.card = (x) => { const b = []; ' + line('    if (x.restart) { const rs = ') + ' return b.join(""); };', c);
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.card({ restart: 's', card: 'c1' }); ok(h.includes('data-restart="s" data-rcard="c1" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_event_card_memory ' + [p, l, h].join(' ')); }
+    c.S.seats = []; ok(c.card({ restart: 'gone' }).includes('data-restart="gone" data-rcard="">再啟動'), 'reason: restart_event_card_no_seat'); }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
