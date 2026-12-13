@@ -111,8 +111,12 @@ pub(crate) fn ai_json(store: &Store, seat: &str) -> Value {
 }
 
 /// The dot of a task from its progress: waiting of any kind is gold, a span at work or a step
-/// taken is blue, nothing yet is hollow.
+/// taken is blue, nothing yet is hollow. Held for room on the disk is waiting whoever's span runs
+/// (afb95 on fe76c4627 L1).
 fn task_dot(db: &FlowDb, item: &str, begun: bool) -> aib_store::Result<Dot> {
+    if crate::dev_flow_resource::view_of(db, item)?.is_some() {
+        return Ok(Dot::Waiting);
+    }
     let p = progress_of(db, item, marks())?;
     Ok(match p.state {
         TaskState::Working => Dot::Working,

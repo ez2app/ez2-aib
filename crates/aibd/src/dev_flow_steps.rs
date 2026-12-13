@@ -1245,7 +1245,8 @@ impl Steps {
         };
         // another's move takes no seat off the task it works on now, as in [`Steps::plan`]
         let own = m.steals();
-        match r.check_before_step(&step_held(item, m), own) {
+        let left = m.passed.as_deref().map(who_of);
+        match r.check_before_step(&step_held(item, m), own, left.as_deref()) {
             Ok(Before::Go) => Ok(true),
             Ok(Before::Held(_)) => Ok(false),
             Err(e) => {
@@ -3205,6 +3206,9 @@ impl Steps {
         crate::dev_flow::journal_new(&self.db, &self.store, FlowTable::Steps, &step.id);
         if let (Some(k), Some(p)) = (&self.keeper, &after.planned) {
             k.planned_written(p);
+            if let Some(r) = &self.resource {
+                r.spans_moved();
+            }
         }
         if calls && is_back(&after.from_kind, &after.to_kind) {
             if let Err(e) = self.stuck_ask(&step.item) {

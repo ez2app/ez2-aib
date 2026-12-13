@@ -432,6 +432,21 @@ kt '            MovedBy::HandIn => writer.clone(),' '            MovedBy::HandIn
 # TSW9 (DFT61 red on f6d4d9d11) a done held for room takes the tester off its own task at once
 kt '        let own = m.steals();' '        let own = true;' \
    a_held_done_let_go_takes_no_tester_off_its_own_task
+# TSW10 (afb95 on fe76c4627 L2) the writer's time goes on while its done waits for room
+kt '        let left = m.passed.as_deref().map(who_of);' '        let left: Option<String> = None;' \
+   a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free
+# TSW11 (18992 on fe76c4627 N1) the tester's wait begins at the next start only
+kt '                r.spans_moved();' '                let _ = r;' \
+   a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free
+# TSW12 (afb95 on fe76c4627 L1) the board says a task held for room is at work
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_board.rs \
+   '    if crate::dev_flow_resource::view_of(db, item)?.is_some() {' \
+   '    if crate::dev_flow_resource::view_of(db, item)?.is_some_and(|v| v.is_null()) {' \
+   --expect-fail a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::testers::
+# TSW13 (afb95 on fe76c4627 N1) the seat's own step does not take it off the other task
+kt '        let own = m.steals();' '        let own = false;' \
+   a_seats_own_held_done_is_what_it_waits_for
 
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \

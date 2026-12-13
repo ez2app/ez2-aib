@@ -165,6 +165,58 @@ fn a_held_done_let_go_takes_no_tester_off_its_own_task() {
     }
 }
 
+// DFT62 (afb95 on fe76c4627 L1, L2; 18992 N1) the writer's done held for room while the tester
+// works on a task of its own: the writer's time on it ends, the board says it waits, and the
+// tester's wait for it begins once its own task is out of its hands
+#[test]
+fn a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free() {
+    use crate::dev_flow_resource::GB;
+    let (h, free, _resource) = here_spaced();
+    let t = tested_tasks(&h, &[A, C], &[]);
+    let item = &t[0];
+    h.tester(item, C);
+    h.tester(&t[1], D);
+    plan_passed_needing(&h, item);
+    h.plan_passed(C, &t[1], "2");
+    let run = |i: &str| format!("{RUN_PREFIX}{i}");
+    let on = |seat: &str| h.running(seat).into_iter().map(|s| s.0).collect::<Vec<_>>();
+    assert_eq!(on(A), [run(item)], "precondition");
+    assert_eq!(on(C), [run(&t[1])], "precondition");
+    free.store(5 * GB, Ordering::SeqCst);
+    h.hand_in(A, item, "d1");
+    assert_eq!(h.at(item), CODE, "precondition: held");
+    assert!(on(A).is_empty(), "reason: writer_still_timed");
+    assert_eq!(on(C), [run(&t[1])], "reason: taken_off_its_own");
+    let project = h.db.item(item).expect("read").expect("item").project;
+    let tree = tree_of(&h, &project);
+    assert_eq!(row(&tree, item)["dot"], "waiting", "reason: said_at_work");
+    h.hand_in(C, &t[1], "d2");
+    assert_eq!(h.at(&t[1]), BACK, "precondition: it needs no room");
+    assert_eq!(on(C), [run(item)], "reason: wait_not_begun");
+}
+
+// DFT63 (afb95 on fe76c4627 N1) the other way round: a seat's own done held for room takes it from
+// the task it works on, as the done does with room
+#[test]
+fn a_seats_own_held_done_is_what_it_waits_for() {
+    use crate::dev_flow_resource::GB;
+    let (h, free, _resource) = here_spaced();
+    let mut t = Vec::new();
+    for name in ["Fruit", "Greens"] {
+        t.extend(h.minor(name, &[A]).1);
+    }
+    plan_passed_needing(&h, &t[0]);
+    h.plan_passed(A, &t[1], "2");
+    let on = || h.running(A).into_iter().map(|s| s.0).collect::<Vec<_>>();
+    assert_eq!(on(), [format!("{RUN_PREFIX}{}", t[1])], "precondition");
+    let stood = h.last(&t[0]).id;
+    free.store(5 * GB, Ordering::SeqCst);
+    h.hand_in(A, &t[0], "d1");
+    assert_eq!(h.last(&t[0]).id, stood, "precondition: held");
+    let want = [format!("{RUN_PREFIX}{}", t[0])];
+    assert_eq!(on(), want, "reason: left_on_the_other");
+}
+
 // DFT7 (aeb5c on 5b0e160f4 M2) two tasks of one small item, the plan of it reviewed once: the
 // first one tested waits for the other in 回頭看, and the last one takes the review of both
 #[test]

@@ -9,7 +9,8 @@
 //!   (unreadable counts as not enough, R25). Enough: the step goes on. Not: the task is held
 //!   (等資源), a `waiting` mark written with the wall clock it began, its work span ended and a
 //!   `wait_resource` span begun (1.3's `SpanKind::WaitResource`), and the timer woken. A seat at
-//!   work on another task is not taken off it by a step that is not its own.
+//!   work on another task is not taken off it by a step that is not its own: its wait begins once
+//!   it has nothing in hand ([`Resource::spans_moved`]).
 //! - **When it is looked at again** (R2, R13: no polling): before a step, when a seat files a
 //!   ticket on it ([`ticket_filed`]), when the person presses 「再看一次」 (`dev_flow_item_recheck`,
 //!   [`Resource::recheck`]), and on the timer. Each look is [`Resource::look_at`]: room again →
@@ -496,11 +497,13 @@ impl Resource {
 
     /// Before the step machine moves a task on (3.1 calls this; see the module text): enough
     /// space, it goes on; not, the task is held and waits for space. `own`: the step is
-    /// `step.who`'s own, so the wait begins even while it works on another task.
+    /// `step.who`'s own, so the wait begins even while it works on another task. `left`: the seat
+    /// the step takes the task from, when that is another one; its time on the task ends.
     pub fn check_before_step(
         self: &Arc<Self>,
         step: &Step,
         own: bool,
+        left: Option<&str>,
     ) -> Result<Before, ResourceError> {
         let Some(need) = self.db.need_of(&step.item)? else {
             return Ok(Before::Go);
@@ -509,14 +512,20 @@ impl Resource {
         if room.enough() {
             return Ok(Before::Go);
         }
-        self.hold(step, room, own)?;
+        self.hold(step, room, own, left)?;
         Ok(Before::Held(room))
     }
 
     /// The task waits for space: a `waiting` mark (once a wait), its work span ends and a
     /// `wait_resource` span runs, the timer looks again. `step.who` at work elsewhere stays there
     /// when the step is not its `own` (DFT61), as [`Resource::reopen_spans`] leaves it.
-    fn hold(self: &Arc<Self>, step: &Step, room: Room, own: bool) -> Result<(), ResourceError> {
+    fn hold(
+        self: &Arc<Self>,
+        step: &Step,
+        room: Room,
+        own: bool,
+        left: Option<&str>,
+    ) -> Result<(), ResourceError> {
         let last = self.db.last_mark(&step.item)?;
         if last.as_ref().is_some_and(|l| l.state == MARK_WAITING) {
             return Ok(());
@@ -525,6 +534,14 @@ impl Resource {
         let m = self.new_mark(step, MARK_WAITING, room, now, now)?;
         if !self.db.add_mark(m, last.map(|l| l.id))? {
             return Ok(());
+        }
+        if let Some(left) = left {
+            // what it does on another task by now goes on
+            let run = run_of(&step.item);
+            let open = self.db.open_spans()?;
+            if open.iter().any(|r| r.who == left && r.run == run) {
+                self.keeper.end(left, None)?;
+            }
         }
         if own || !self.elsewhere(step)? {
             self.keeper.open(&span_at(step), SpanKind::WaitResource)?;
@@ -698,6 +715,11 @@ impl Resource {
         } else {
             self.kick();
         }
+    }
+
+    /// A step moved the spans: a seat that has nothing in hand now waits for the task held for it.
+    pub fn spans_moved(&self) {
+        self.reopen_spans();
     }
 
     /// Each waiting task whose `who` runs no wait for space on it (an interruption the plugin's
@@ -1119,7 +1141,7 @@ mod tests {
                 .open(&span_at(&step), SpanKind::Work)
                 .expect("work");
             self.hands.pass(60_000);
-            r.check_before_step(&step, true).expect("check")
+            r.check_before_step(&step, true, None).expect("check")
         }
 
         fn state(&self, item: &str) -> Option<String> {
@@ -1252,7 +1274,8 @@ mod tests {
         // a step with room goes on, nothing written
         let marks = h.marks();
         assert_eq!(
-            r.check_before_step(&h.step("dfi_a"), true).expect("go"),
+            r.check_before_step(&h.step("dfi_a"), true, None)
+                .expect("go"),
             Before::Go
         );
         assert_eq!(h.marks(), marks);
