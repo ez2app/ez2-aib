@@ -1721,7 +1721,7 @@ fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String>
     };
     let mut body = json!({"type": "thread_send", "thread_id": t, "body": text,
         // one key per tools/call, as seat_send (a call sent twice is posted once)
-        "idem_key": format!("mcp-{}-{}", std::process::id(), call)});
+        "idem_key": aibd::dev_flow_tool::idem_of(call)});
     if !args["to"].is_null() {
         body["to"] = args["to"].clone();
     }
@@ -2267,7 +2267,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                             // one key per tools/call (this process + its JSON-RPC id): a request
                             // the client sends twice is sent once (519d0 06:15 / 5d33a)
                             Some(json!({"type": "seat_send", "to": to, "text": text,
-                                "idempotency_key": format!("mcp-{}-{}", std::process::id(), id)})),
+                                "idempotency_key": aibd::dev_flow_tool::idem_of(&id)})),
                         )
                         .map(|r| {
                             format!(
@@ -4552,7 +4552,7 @@ mod tests {
         assert_eq!(body_of(&req[0])["to"], "seat_b");
         assert_eq!(
             body_of(&req[0])["idempotency_key"],
-            format!("mcp-{}-3", std::process::id()),
+            aibd::dev_flow_tool::idem_of(&json!(3)),
             "reason: no_idempotency_key"
         );
     }
@@ -4771,7 +4771,7 @@ mod tests {
         assert_eq!(b["type"], "thread_send");
         assert_eq!(b["body"], "請審");
         assert_eq!(b["to"], json!(["b"]), "reason: to_not_passed");
-        assert_eq!(b["idem_key"], format!("mcp-{}-4", std::process::id()));
+        assert_eq!(b["idem_key"], aibd::dev_flow_tool::idem_of(&json!(4)));
     }
 
     /// 519d0 常駐實跑 M 11-18: a seat opens a thread with the seats it names (as authors), and
