@@ -26,10 +26,9 @@ fn handed_in(h: &Here, runs: Vec<tk::Ran>) -> String {
 fn a_test_still_running_is_not_passed_on_anothers_green() {
     let h = here();
     let going = tk::Ran {
-        command: TEST.to_owned(),
         failed: None,
         running: true,
-        unheard: false,
+        ..tk::Ran::new(TEST, false)
     };
     let quick = tk::Ran::new("cargo test -p basket count", false);
     let item = handed_in(&h, vec![going, quick]);
@@ -52,10 +51,9 @@ fn a_test_still_running_is_not_passed_on_anothers_green() {
 fn a_test_whose_result_was_not_heard_is_not_passed_on_anothers_green() {
     let h = here();
     let lost = tk::Ran {
-        command: TEST.to_owned(),
         failed: None,
-        running: false,
-        unheard: true,
+        unheard: Some("cut".to_owned()),
+        ..tk::Ran::new(TEST, false)
     };
     let quick = tk::Ran::new("cargo test -p basket count", false);
     let item = handed_in(&h, vec![lost, quick]);
@@ -65,12 +63,28 @@ fn a_test_whose_result_was_not_heard_is_not_passed_on_anothers_green() {
         Ok((StatusCode::CONFLICT, v)) => {
             assert_eq!(v["code"], "no_test_record", "reason: unheard_passed");
             assert_eq!(v["unheard"], json!([TEST]), "reason: unheard_not_named");
+            assert_eq!(v["too_long"], json!([TEST]), "reason: too_long_not_named");
         }
         other => panic!("reason: unheard_passed {:?}", code(&other)),
     }
     h.repo.ran(TEST, false);
     ok(h.seat(A, &file(&item, "done", "again", "d2")));
     ok(pass(&h, &item, "v2"));
+}
+
+// RUN4 (afb95 r3 L1) a run of no test at all is no green, and the ticket says so
+#[test]
+fn a_run_of_no_test_is_not_a_green_one() {
+    let h = here();
+    let none = tk::Ran {
+        none_ran: true,
+        ..tk::Ran::new("cargo test -p basket not_there", false)
+    };
+    let item = handed_in(&h, vec![none]);
+    let f = h.fields(&item, &h.done(&item));
+    assert_eq!(f["test_runs"]["value"][0]["result"], "none_ran");
+    let said = pass(&h, &item, "v1");
+    assert_eq!(code(&said).1, "no_test_record", "reason: none_ran_passed");
 }
 
 // RUN2 the same work with no better test record is nothing new, and so is one that had a good one

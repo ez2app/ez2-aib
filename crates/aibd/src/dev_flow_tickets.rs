@@ -32,8 +32,10 @@ use crate::dev_flow_brings::{Brings, Early, Reviewed};
 use crate::dev_flow_folder::Not;
 use crate::dev_flow_new_python::Refused;
 use crate::seat_worktree::{CannotCheck, FlowHead};
+use crate::work_audit::CUT;
 use aib_core::flowrec::FieldKind;
 use aib_core::graph::rule_number as rule_ok;
+use aib_core::runs::{self, Kind};
 use aib_store::flow::{FlowDb, TicketKind};
 use aib_store::Store;
 use serde::{Deserialize, Serialize};
@@ -533,38 +535,64 @@ pub fn test_path(p: &str) -> bool {
     in_dir || name.ends_with("_test.rs") || name.ends_with("_tests.rs") || name.contains(".test.")
 }
 
-/// A command that runs tests as the record says it (AI 說的, 18992 L2: an alias, a `--skip`
-/// of everything or a space too many all still count, so the page shows the text itself).
-pub fn test_command(cmd: &str) -> bool {
-    let words: Vec<&str> = cmd.split_whitespace().collect();
-    let joined = words.join(" ");
-    joined.contains("cargo test")
-        || joined.contains("cargo nextest")
-        || words
-            .iter()
-            .any(|w| w.contains("knives-") && w.ends_with(".sh"))
-}
-
-/// One command `work_audit` heard the seat run (`seat.command_ran`): its text as recorded and
-/// whether the tool's own exit code was not 0 (`failed`, work_audit's; none: not recorded).
+/// One command `work_audit` heard the seat run (`seat.command_ran`): its text as recorded, what
+/// it is (read before it was masked, [`aib_core::runs`]), and whether the tool's own exit code
+/// was not 0 (`failed`, work_audit's; none: not recorded).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ran {
     pub command: String,
+    /// Tests or knives; none: neither.
+    pub kind: Option<Kind>,
+    /// Its exit code is the run's own (7.1.2 6.2: not behind a pipe, a list, `!`, `$(…)`).
+    pub clear: bool,
+    /// Which command it is (work_audit's `same`); none: its text says.
+    pub same: Option<String>,
     pub failed: Option<bool>,
-    /// It went on in the background, and this is the record of its start (afb95 on 36c1f4131 L1).
+    /// This is the record of its start (afb95 on 36c1f4131 L1).
     pub running: bool,
-    /// It ran, and its result was not heard (work_audit's `unheard`).
-    pub unheard: bool,
+    /// It ran, and its result was not heard: why (work_audit's `unheard`).
+    pub unheard: Option<String>,
+    /// It ran no test at all (afb95 r3 L1).
+    pub none_ran: bool,
 }
 
 impl Ran {
+    /// A POSIX shell's `command`, ended.
     pub fn new(command: &str, failed: bool) -> Ran {
+        let run = runs::read(command, false);
         Ran {
             command: command.to_owned(),
+            kind: run.as_ref().map(|r| r.kind),
+            clear: run.is_some_and(|r| r.clear),
+            same: None,
             failed: Some(failed),
             running: false,
-            unheard: false,
+            unheard: None,
+            none_ran: false,
         }
+    }
+
+    /// As work_audit's record `p` says it; `ours`: was its `same` made with the key aibd has
+    /// now? One made with another, or kept before records said what a command is, may be a run
+    /// of tests and cannot be told (R25).
+    fn of_record(p: &Value, ours: impl Fn(&str) -> bool) -> Option<Ran> {
+        let command = p["command"].as_str()?;
+        let word = |k: &str| p[k].as_str().map(str::to_owned);
+        let same = word("same").filter(|s| ours(s));
+        let kind = match p.get("kind") {
+            Some(k) => k.as_str().and_then(Kind::of_word),
+            None => runs::read(command, false).map(|r| r.kind),
+        };
+        Some(Ran {
+            command: command.to_owned(),
+            kind,
+            clear: p["clear"] == true && same.is_some(),
+            same,
+            failed: p["failed"].as_bool(),
+            running: p["background"] == crate::work_audit::STARTED,
+            unheard: word("unheard"),
+            none_ran: p["none_ran"] == true,
+        })
     }
 }
 
@@ -580,6 +608,8 @@ pub enum RunSeen {
     /// It ran, and AIB did not hear its result (the line was cut, it was stopped, no exit code,
     /// the seat's session ended): it may have been red (afb95 r3 M1, 18992 r3 L1).
     Unheard,
+    /// It ended with 0 and ran no test at all: no green, and nothing stands in its way.
+    NoneRan,
 }
 
 impl RunSeen {
@@ -590,6 +620,7 @@ impl RunSeen {
             RunSeen::Unclear => "unclear",
             RunSeen::Running => "running",
             RunSeen::Unheard => "unheard",
+            RunSeen::NoneRan => "none_ran",
         }
     }
 
@@ -599,6 +630,7 @@ impl RunSeen {
             "red" => RunSeen::Red,
             "running" => RunSeen::Running,
             "unheard" => RunSeen::Unheard,
+            "none_ran" => RunSeen::NoneRan,
             _ => RunSeen::Unclear,
         }
     }
@@ -609,80 +641,56 @@ impl RunSeen {
 pub struct TestRun {
     pub command: String,
     pub seen: RunSeen,
+    /// Which command it is; none: its text says.
+    pub same: Option<String>,
+    /// Why its result was not heard.
+    pub why: Option<String>,
 }
 
 impl TestRun {
+    fn of(r: &Ran) -> TestRun {
+        TestRun {
+            command: r.command.clone(),
+            seen: seen_of(r),
+            same: r.same.clone(),
+            why: r.unheard.clone(),
+        }
+    }
+
     fn json(&self) -> Value {
-        json!({ "command": self.command, "result": self.seen.as_str() })
-    }
-}
-
-/// 7.1.2 6.2 (aeb5c r1 M1, r3 L1; 18992 r3): the exit code of `cmd` is the test's own. Not when
-/// another program's may be the one heard: a pipe (`|`, `|&`), a list (`;`, `&&`, `||`), a lone
-/// `&` (run in the background), a second line (`\n`, `\r`), or a command cut short in the
-/// record; nor when the shell turns it or runs it inside another command (18992 31t r1 L5): a
-/// lone `!` word (`! cargo test`: a red run's 1 heard as 0), `$(…)` or backquotes (the outer
-/// command's code is heard), `<(…)` or `>(…)` (18992 31t r2 N: run inside the command it feeds or
-/// is fed by). A redirect is not another program: `2>&1`, `&>file`, `>&2`, `<&3`,
-/// `>file` keep it. Read as text, so a `|` inside quotes is 看不出 too (never taken as green,
-/// R25).
-pub fn run_clear(cmd: &str) -> bool {
-    if cmd.chars().count() > crate::work_audit::COMMAND_MAX {
-        return false;
-    }
-    // aeb5c r3 L1: two lines, and the code heard is the last line's
-    if cmd.contains('\n') || cmd.contains('\r') {
-        return false;
-    }
-    // aeb5c r1 M1: `cargo test | tail` is tail's 0
-    if cmd.contains('|') || cmd.contains(';') || cmd.contains("&&") {
-        return false;
-    }
-    // 18992 31t r1 L5: `! cargo test` is 0 when it is red; `echo "$(cargo test)"` is echo's 0
-    if negated(cmd) || cmd.contains("$(") || cmd.contains('`') {
-        return false;
-    }
-    // 18992 31t r2 N: `diff <(cargo test) want` is diff's code; `> >(tee log)` another program
-    if cmd.contains("<(") || cmd.contains(">(") {
-        return false;
-    }
-    // 18992 r3: a lone & runs it in the background; one beside > or < is a redirect
-    let b = cmd.as_bytes();
-    for (i, c) in b.iter().enumerate() {
-        if *c != b'&' {
-            continue;
+        let mut v = json!({ "command": self.command, "result": self.seen.as_str() });
+        for (k, said) in [("same", &self.same), ("why", &self.why)] {
+            if let Some(said) = said {
+                v[k] = json!(said);
+            }
         }
-        let prev = i.checked_sub(1).map(|j| b[j]);
-        let next = b.get(i + 1).copied();
-        let redirect = matches!(prev, Some(b'>' | b'<')) || next == Some(b'>');
-        if !redirect {
-            return false;
+        v
+    }
+
+    /// The same command, run again.
+    fn again(&self, other: &TestRun) -> bool {
+        match (&self.same, &other.same) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.command == other.command,
         }
     }
-    true
-}
-
-/// A lone `!` word in `cmd` (a quote or a bracket before it counted out): the shell turns the
-/// exit code of what follows (`! cargo test`, `( ! cargo test )`, `bash -c '! cargo test'`).
-fn negated(cmd: &str) -> bool {
-    cmd.split_whitespace()
-        .any(|w| w.trim_start_matches(['(', '{', '\'', '"']) == "!")
 }
 
 /// What one heard run of a test command says: its exit code (the tool's, never the AI's word,
-/// 18992 N2) when [`run_clear`], else 看不出紅綠.
+/// 18992 N2) when it is the run's own, else 看不出紅綠.
 pub fn seen_of(r: &Ran) -> RunSeen {
     if r.running {
         return RunSeen::Running;
     }
-    if r.unheard {
+    if r.unheard.is_some() {
         return RunSeen::Unheard;
     }
-    if !run_clear(&r.command) {
+    if !r.clear {
         return RunSeen::Unclear;
     }
     match r.failed {
         Some(true) => RunSeen::Red,
+        Some(false) if r.none_ran => RunSeen::NoneRan,
         Some(false) => RunSeen::Green,
         None => RunSeen::Unclear,
     }
@@ -697,17 +705,21 @@ pub struct RunsShort {
     pub unclear: Vec<String>,
     pub running: Vec<String>,
     pub unheard: Vec<String>,
+    /// Of those not heard, the ones that printed more than aibd reads: the same again is not
+    /// heard either, so it is run into a file (18992 on dd2055918 M1).
+    pub too_long: Vec<String>,
 }
 
 /// 7.1.2 6.2 (both reviews' choice): a pass needs every test command that can be told to be
-/// green on its last run, and at least one such green. 「同一條」 is the whole text the same
-/// (18992 N2). Red first and green after on the same command passes. One still running has no
-/// result to pass on, whatever the others say; run again in the foreground it has one (afb95 on
-/// 36c1f4131 L1); so with one whose result was not heard. `None`: it may pass.
+/// green on its last run, and at least one such green. 「同一條」 is the whole text the same but
+/// for where its output goes (18992 N2, and on dd2055918 M1). Red first and green after on the same
+/// command passes. One still running has no result to pass on, whatever the others say; run again
+/// in the foreground it has one (afb95 on 36c1f4131 L1); so with one whose result was not heard.
+/// `None`: it may pass.
 pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
     let mut last: Vec<&TestRun> = Vec::new();
     for r in runs {
-        last.retain(|l| l.command != r.command);
+        last.retain(|l| !l.again(r));
         last.push(r);
     }
     let of = |k: RunSeen| -> Vec<String> {
@@ -723,11 +735,14 @@ pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
     if red.is_empty() && !no_result && !green.is_empty() {
         return None;
     }
+    let long = |r: &&&TestRun| r.seen == RunSeen::Unheard && r.why.as_deref() == Some(CUT);
+    let too_long = last.iter().filter(long).map(|r| r.command.clone());
     Some(RunsShort {
         red,
         unclear,
         running,
         unheard,
+        too_long: too_long.collect(),
     })
 }
 
@@ -918,36 +933,52 @@ impl Inspect for AibdInspect {
     }
 
     fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<Ran>, String> {
+        let read = COMMANDS_READ + 1;
         let all = self
             .store
-            .events_of_types(&["seat.command_ran"], COMMANDS_READ)
+            .events_of_seat_since("seat.command_ran", seat, from, read)
             .map_err(|e| e.to_string())?;
-        Ok(all
-            .iter()
-            .filter(|e| e.payload["seat_id"].as_str() == Some(seat))
-            .filter(|e| e.occurred_at.as_str() >= from && e.occurred_at.as_str() <= to)
-            .filter_map(|e| {
-                let command = e.payload["command"].as_str()?.to_owned();
-                // work_audit.rs record(): the tool's own exit code was not 0. One kept before it
-                // said `background` may be a start taken as green: not told (afb95 N4)
-                let known = e.payload.get("background").is_some();
-                let failed = e.payload["failed"].as_bool().filter(|_| known);
-                let running = e.payload["background"] == crate::work_audit::STARTED;
-                let unheard = e.payload["unheard"].is_string();
-                Some(Ran {
-                    command,
-                    failed,
-                    running,
-                    unheard,
-                })
-            })
-            .collect())
+        if all.len() > COMMANDS_READ as usize {
+            return Err("more commands than are read".to_owned());
+        }
+        let mut said: Vec<(String, Value)> = all
+            .into_iter()
+            .filter(|e| e.occurred_at.as_str() <= to)
+            .map(|e| (e.occurred_at, e.payload))
+            .collect();
+        // those going on now, whose beginning may not be written yet
+        let on = crate::work_audit::open_runs(seat).into_iter();
+        said.extend(on.map(|p| (to.to_owned(), p)));
+        let key = crate::work_audit::key::key();
+        Ok(in_order(said, from, |s| key.is_some_and(|k| k.made(s))))
     }
 
     fn lines_between(&self, seat: &str, from: &str, to: &str) -> Result<u64, CannotCheck> {
         let base = self.base_of(seat)?;
         crate::seat_worktree::lines_between(&base, &self.hooks, from, to)
     }
+}
+
+/// The runs the records `said` (when each was written, and what it says) tell of, those begun
+/// before `from` left out, in the order they began: the last run of a command is the one begun
+/// last, not the one that ended last (afb95 on dd2055918 M1).
+fn in_order(said: Vec<(String, Value)>, from: &str, ours: impl Fn(&str) -> bool) -> Vec<Ran> {
+    let mut all: Vec<(String, Value)> = Vec::new();
+    for (written, p) in said {
+        let began = p["started_at"].as_str().map(str::to_owned);
+        let began = began.unwrap_or(written);
+        // not let run: it did not begin
+        if p["refused"] == true {
+            let of = |v: &Value| (v["same"].clone(), v["command"].clone());
+            all.retain(|(at, v)| *at != began || of(v) != of(&p));
+        } else if began.as_str() >= from {
+            all.push((began, p));
+        }
+    }
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all.iter()
+        .filter_map(|(_, p)| Ran::of_record(p, &ours))
+        .collect()
 }
 
 /// The head AIB keeps of a claim (§3): its fields; `ruleset` the rulebook the task follows and
@@ -1051,20 +1082,24 @@ pub fn done_fields(
     }
     // 合回 brings committed work only; the page says so beside the list
     f.put("uncommitted", checked(json!("not_counted")));
-    let runs: Vec<TestRun> = match inspect.commands(seat, claim_at, now) {
-        Ok(all) => all
-            .iter()
-            .filter(|r| test_command(&r.command))
-            .map(|r| TestRun {
-                command: r.command.clone(),
-                seen: seen_of(r),
-            })
-            .collect(),
-        Err(_) => Vec::new(),
-    };
+    let heard = inspect.commands(seat, claim_at, now);
+    let read = heard.is_ok();
+    let runs: Vec<TestRun> = heard
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.kind.is_some())
+        .map(TestRun::of)
+        .collect();
     // 7.1.2 6.2: each with green, red or 看不出紅綠 (still AI 說的, R24)
     let shown: Vec<Value> = runs.iter().map(TestRun::json).collect();
-    f.put("test_runs", said(json!(shown)));
+    f.put(
+        "test_runs",
+        if read {
+            said(json!(shown))
+        } else {
+            cannot(&CannotCheck::RecordUnreadable)
+        },
+    );
     DoneSeen {
         fields: f,
         head: head.ok(),
@@ -1129,11 +1164,15 @@ pub fn runs_of(checks: &str) -> Vec<TestRun> {
             return Some(TestRun {
                 command: text.to_owned(),
                 seen: RunSeen::Unclear,
+                same: None,
+                why: None,
             });
         }
         Some(TestRun {
             command: c["command"].as_str()?.to_owned(),
             seen: RunSeen::of_word(c["result"].as_str().unwrap_or_default()),
+            same: c["same"].as_str().map(str::to_owned),
+            why: c["why"].as_str().map(str::to_owned),
         })
     };
     v["test_runs"]["value"]
@@ -1389,7 +1428,7 @@ mod tests {
     }
 
     #[test]
-    fn test_files_and_test_commands_are_named_by_their_shape() {
+    fn test_files_are_named_by_their_shape() {
         for p in [
             "crates/x/tests/a.rs",
             "crates/aibd/knives/knives-a.sh",
@@ -1401,23 +1440,13 @@ mod tests {
         for p in ["src/tests.rs", "src/list.rs", "docs/tests"] {
             assert!(!test_path(p), "reason: a_test {p}");
         }
-        for c in [
-            "cargo test -p aibd",
-            "  cargo   test",
-            "cargo nextest run",
-            "bash crates/aibd/knives/knives-dev-flow-tickets-9ad07.sh",
-        ] {
-            assert!(test_command(c), "reason: not_a_test_command {c}");
-        }
-        for c in ["cargo build", "ls tests", "git log"] {
-            assert!(!test_command(c), "reason: a_test_command {c}");
-        }
     }
 
     /// 7.1.2 6.2 (aeb5c r1 M1, r3 L1; 18992 r3): a pipe, a list, a lone `&` or a second line
     /// is 看不出紅綠; a redirect is not
     #[test]
     fn a_test_run_behind_a_pipe_or_a_second_line_cannot_be_told() {
+        let told = |c: &str| seen_of(&Ran::new(c, false)) == RunSeen::Green;
         for c in [
             "cargo test -p aibd",
             "cargo test -p aibd 2>&1",
@@ -1427,7 +1456,7 @@ mod tests {
             "cargo test -p aibd 0<&3",
             "cargo test -p aibd -- 'a!b'",
         ] {
-            assert!(run_clear(c), "reason: redirect_taken_as_a_pipe {c}");
+            assert!(told(c), "reason: redirect_taken_as_a_pipe {c}");
         }
         for c in [
             "cargo test -p aibd | tail -30",
@@ -1447,10 +1476,10 @@ mod tests {
             "diff <(cargo test -p aibd) want.txt",
             "cargo test -p aibd > >(tee run.log)",
         ] {
-            assert!(!run_clear(c), "reason: told_through_another_program {c:?}");
+            assert!(!told(c), "reason: told_through_another_program {c:?}");
         }
         let long = format!("cargo test {}", "x ".repeat(200));
-        assert!(!run_clear(&long), "reason: a_cut_command_told");
+        assert!(told(&long), "reason: a_long_command_untold");
         assert_eq!(seen_of(&Ran::new("cargo test", true)), RunSeen::Red);
         assert_eq!(seen_of(&Ran::new("cargo test", false)), RunSeen::Green);
         assert_eq!(
@@ -1458,22 +1487,27 @@ mod tests {
             RunSeen::Unclear
         );
         let none = Ran {
-            command: "cargo test".to_owned(),
             failed: None,
-            running: false,
-            unheard: false,
+            ..Ran::new("cargo test", false)
         };
         assert_eq!(seen_of(&none), RunSeen::Unclear);
         let piped = Ran {
-            command: "cargo test | tail".to_owned(),
             running: true,
-            ..none
+            ..Ran::new("cargo test | tail", false)
         };
         assert_eq!(seen_of(&piped), RunSeen::Running);
+        let empty = Ran {
+            none_ran: true,
+            ..Ran::new("cargo test not_there", false)
+        };
+        assert_eq!(seen_of(&empty), RunSeen::NoneRan, "reason: none_is_green");
+        let lost = Ran {
+            unheard: Some(CUT.to_owned()),
+            ..piped
+        };
         let lost = Ran {
             running: false,
-            unheard: true,
-            ..piped
+            ..lost
         };
         assert_eq!(seen_of(&lost), RunSeen::Unheard, "reason: lost_is_unclear");
     }
@@ -1498,12 +1532,58 @@ mod tests {
         assert_eq!(touches_pages("not json"), None);
     }
 
+    /// afb95 on dd2055918 M1: the last run of a command is the one begun last
+    #[test]
+    fn the_last_run_of_a_command_is_the_one_begun_last() {
+        let at = |s: u32| format!("2026-12-13T03:00:{s:02}.000Z");
+        let rec = |began: u32, wrote: u32, more: Value| {
+            let mut p = json!({ "command": "cargo test", "kind": "tests", "clear": true,
+                "same": "k:1", "started_at": at(began), "failed": null });
+            if let (Some(p), Some(more)) = (p.as_object_mut(), more.as_object()) {
+                p.extend(more.clone());
+            }
+            (at(wrote), p)
+        };
+        let of = |said: Vec<(String, Value)>| -> Vec<RunSeen> {
+            let all = in_order(said, &at(10), |s| s.starts_with("k:"));
+            all.iter().map(seen_of).collect()
+        };
+        let last = |said: Vec<(String, Value)>| of(said).last().copied();
+        let begun = || json!({ "background": "started" });
+        let ended = |failed: bool| json!({ "background": "ended", "failed": failed });
+        let gone = || json!({ "background": "ended", "unheard": "gone" });
+        // the older one green while the newer one goes on, and then stopped
+        let mut two = vec![rec(20, 20, begun()), rec(30, 30, begun())];
+        two.push(rec(20, 40, ended(false)));
+        let now = last(two.clone());
+        assert_eq!(now, Some(RunSeen::Running), "reason: old_green_stands");
+        two.push(rec(30, 50, gone()));
+        let now = last(two);
+        assert_eq!(now, Some(RunSeen::Unheard), "reason: old_green_stands");
+        // the older one's red after the newer one's green is the older one's
+        let late = vec![rec(30, 40, ended(false)), rec(20, 50, ended(true))];
+        assert_eq!(last(late), Some(RunSeen::Green));
+        // one begun before the time asked for is another task's, whenever it ended
+        assert_eq!(of(vec![rec(5, 50, gone())]), [], "reason: begun_before");
+        // not let run: it did not begin, and one before it stands
+        let no = json!({ "background": "ended", "refused": true });
+        let said = vec![rec(20, 20, ended(true)), rec(30, 30, begun()), rec(30, 31, no)];
+        assert_eq!(of(said), [RunSeen::Red], "reason: refused_counted");
+        // another key's, and one kept before records said what they are, cannot be told
+        let other = json!({ "same": "j:1", "failed": false });
+        assert_eq!(of(vec![rec(20, 20, other)]), [RunSeen::Unclear]);
+        let old = json!({ "command": "cargo test", "background": null, "failed": false });
+        assert_eq!(of(vec![(at(20), old)]), [RunSeen::Unclear]);
+    }
+
     /// 7.1.2 6.2: every command that can be told is green on its last run, at least one green
     #[test]
     fn a_pass_needs_each_test_commands_last_run_green() {
         let r = |c: &str, seen: RunSeen| TestRun {
             command: c.to_owned(),
             seen,
+            same: None,
+            why: None,
         };
         let (g, red, u) = (RunSeen::Green, RunSeen::Red, RunSeen::Unclear);
         assert_eq!(
@@ -1518,6 +1598,7 @@ mod tests {
                 unclear: unclear.iter().map(|s| (*s).to_owned()).collect(),
                 running: Vec::new(),
                 unheard: Vec::new(),
+                too_long: Vec::new(),
             })
         };
         // one that has not ended: not passed on another's green; run again it is
@@ -1531,6 +1612,25 @@ mod tests {
         assert_eq!(waits, Some(vec!["b".to_owned()]), "reason: passed_unheard");
         assert_eq!(runs_short(&[r("a", g), r("b", lost), r("b", g)]), None);
         assert_eq!(RunSeen::of_word(lost.as_str()), lost, "reason: word_lost");
+        // one that printed too much to hear, run again into a file, is the same command; what
+        // two differ in where the mask is is not (18992 on dd2055918 M1, 做法 r3 §1)
+        let of = |c: &str, same: &str, seen: RunSeen| TestRun {
+            same: Some(same.to_owned()),
+            why: (seen == lost).then(|| CUT.to_owned()),
+            ..r(c, seen)
+        };
+        let long = of("a", "k:1", lost);
+        let short_of = runs_short(&[r("c", g), long.clone()]).map(|s| s.too_long);
+        assert_eq!(short_of, Some(vec!["a".to_owned()]), "reason: not_too_long");
+        assert_eq!(runs_short(&[long.clone(), of("a > f", "k:1", g)]), None);
+        let still = runs_short(&[long, of("a", "k:2", g)]);
+        assert!(still.is_some(), "reason: another_command_settles_it");
+        let kept = json!({ "test_runs": { "value": [of("a", "k:1", lost).json()] } });
+        assert_eq!(runs_of(&kept.to_string()), [of("a", "k:1", lost)]);
+        let empty = RunSeen::NoneRan;
+        assert_eq!(runs_short(&[r("a", g), r("b", empty)]), None);
+        let alone = runs_short(&[r("b", empty)]);
+        assert!(alone.is_some(), "reason: none_is_green");
         assert_eq!(runs_short(&[]), short(&[], &[]));
         assert_eq!(runs_short(&[r("a", g), r("a", red)]), short(&["a"], &[]));
         assert_eq!(

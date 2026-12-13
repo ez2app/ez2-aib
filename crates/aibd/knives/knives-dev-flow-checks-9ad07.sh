@@ -18,6 +18,8 @@ ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" -
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_tickets.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow; }
+ku() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aibd --locked --lib dev_flow_; }
 kr() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_rulebook.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::template::; }
 kp() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_template.rs "$1" "$2" --expect-fail "$3" \
@@ -86,6 +88,22 @@ kp '            c.settings.push(((*key).to_owned(), Setting::Words(words)));' ' 
 # DCK21 (afb95 L1) one not ended is passed on another's green
 kt '    let no_result = !running.is_empty() || !unheard.is_empty();' '    let no_result = !unheard.is_empty();' \
    a_test_still_running_is_not_passed_on_anothers_green
+# DCK38 (afb95 on dd2055918 M1) the run that ended last is the last: an old green stands
+ku crates/aibd/src/dev_flow_tickets.rs '    all.sort_by(|a, b| a.0.cmp(&b.0));' \
+   '    all.sort_by(|a, b| a.0.len().cmp(&b.0.len()));' \
+   the_last_run_of_a_command_is_the_one_begun_last
+# DCK39 one not let run is counted as going on
+ku crates/aibd/src/dev_flow_tickets.rs '        if p["refused"] == true {' \
+   '        if p["refused"] == true && false {' \
+   the_last_run_of_a_command_is_the_one_begun_last
+# DCK40 (18992 on dd2055918 M1) run again into a file, it is another command
+ku crates/aibd/src/dev_flow_tickets.rs '            (Some(a), Some(b)) => a == b,' \
+   '            (Some(a), Some(b)) => a == b && self.command == other.command,' \
+   a_pass_needs_each_test_commands_last_run_green
+# DCK41 (afb95 r3 L1) a run of no test is a green one
+kt '        Some(false) if r.none_ran => RunSeen::NoneRan,' \
+   '        Some(false) if r.none_ran => RunSeen::Green,' \
+   a_run_of_no_test_is_not_a_green_one
 # DCK35 (afb95 r3 M1) one whose result was not heard is passed on another's green
 kt '    let no_result = !running.is_empty() || !unheard.is_empty();' '    let no_result = !running.is_empty();' \
    a_test_whose_result_was_not_heard_is_not_passed_on_anothers_green
@@ -98,8 +116,6 @@ ks '            let same = before.is_some() && before == seen.head && listed && 
 # DCK23 the same work is handed in again with no better record
 ks '            let run_since = was_short && !short(&seen.runs);' '            let run_since = was_short;' \
    the_same_work_is_handed_in_again_only_for_a_test_record_it_had_not
-ku() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
-         -- cargo test -p aibd --locked --lib dev_flow_; }
 # DCK27 (afb95 M1) a review filed before the small item is whole is not looked at
 ks '        if kind != REVIEW_SELF {' '        if kind == REVIEW {' \
    a_review_before_the_small_item_is_whole_names_every_rule
@@ -134,9 +150,9 @@ nt apps/web/dist/dev-flow.js "k = [g.palette, g.fixed].map(" "k = [g.palette].ma
 # DCK25 a list with nothing ticked is sent empty
 nt apps/web/dist/dev-flow.js "if (all.length) E.settings[sk.key] = all; else" "if (all) E.settings[sk.key] = all; else"
 # DCK26 a test that has not ended is shown as one that cannot be told
-nt apps/web/dist/dev-flow.js "running: 'r_running', unheard: 'r_unheard' };" "running: 'r_unclear', unheard: 'r_unheard' };"
+nt apps/web/dist/dev-flow.js "running: 'r_running', unheard: 'r_unheard', none" "running: 'r_unclear', unheard: 'r_unheard', none"
 # DCK37 one whose result was not heard is shown as one that cannot be told
-nt apps/web/dist/dev-flow.js "running: 'r_running', unheard: 'r_unheard' };" "running: 'r_running', unheard: 'r_unclear' };"
+nt apps/web/dist/dev-flow.js "running: 'r_running', unheard: 'r_unheard', none" "running: 'r_running', unheard: 'r_unclear', none"
 # DCK34 one not taken is shown as some other line
 nt apps/web/dist/dev-flow-card.js "if (l.what === 'not_taken') return" "if (l.what === 'not_took') return"
 # DCK0 the control: a change to a comment only must leave every test of it green (R18)

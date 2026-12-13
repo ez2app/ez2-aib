@@ -3213,9 +3213,15 @@ pub(crate) fn new_id(prefix: &str) -> Result<String, getrandom::Error> {
 
 /// UTC, millisecond RFC 3339 (`2026-11-09T04:31:02.123Z`).
 pub fn now_rfc3339() -> String {
+    rfc3339_ago(std::time::Duration::ZERO)
+}
+
+/// UTC RFC 3339 of `ago` before now (work_audit: when a command that ended began).
+pub(crate) fn rfc3339_ago(ago: std::time::Duration) -> String {
     let d = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .saturating_sub(ago);
     rfc3339(d.as_secs() as i64, d.subsec_millis())
 }
 

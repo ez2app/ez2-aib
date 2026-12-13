@@ -2373,13 +2373,15 @@ impl Steps {
                  pipe, no ; && || &, no ! in front, not inside $( ), <( ), >( ) or backquotes, \
                  one line) in the foreground, waits until it ends, and hands the done in again: \
                  the work need not change. One in unheard ran and AIB did not hear its result: \
-                 the same command is run again",
+                 the same command is run again; one in too_long printed more than AIB reads, \
+                 so it is run again into a file (the same command with > file 2>&1)",
                 json!({
                     "done": done.id,
                     "red": short.red,
                     "unclear": short.unclear,
                     "running": short.running,
                     "unheard": short.unheard,
+                    "too_long": short.too_long,
                     "hint": "run_alone",
                 }),
             ));

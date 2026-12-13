@@ -537,6 +537,7 @@ pub async fn run(
     crate::dev_flow_summary::start(state.clone());
     // S79-rust 3b: the drive wake's work orders for web seats are sent from here
     crate::drive_send::start(state.clone());
+    crate::work_audit::key::load(&dirs.data_dir());
     crate::work_audit::start(state.clone());
     // FLOW 3.1: the step machine that moves a task on its tickets (dev_flow_steps)
     crate::dev_flow_steps::start(state.clone());

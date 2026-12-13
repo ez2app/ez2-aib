@@ -1,7 +1,7 @@
 //! The passwords and tokens in a command, written `***` before the record is kept
 //! (2.1.5 做法 r3 §2, afb95 r3 L6). Read as text, the way a shell splits words: it knows the
-//! usual ways a secret is given on a command line, and no others; the length rule of
-//! [`super::scrub`] still holds for the rest.
+//! usual ways a secret is given on a command line, and no others (`redis-cli -a …` is one it
+//! does not know); the length rule of [`super::scrub`] still holds for the rest.
 
 /// What a secret is written as.
 const MASK: &str = "***";
@@ -33,6 +33,11 @@ const FLAGS: [&str; 7] = [
     "access-key",
 ];
 
+/// curl's flags of one letter that take nothing, so `-u` may stand behind them (`-su`).
+const CURL_BARE: [char; 14] = [
+    's', 'S', 'k', 'L', 'f', 'v', 'i', 'I', 'g', 'N', 'G', '4', '6', 'j',
+];
+
 /// What the next word is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Next {
@@ -43,18 +48,33 @@ enum Next {
     Header,
     /// `curl -u`: `user:password`, or a user alone.
     User,
+    /// `curl -b`: cookies (`name=value`), or a file's name.
+    Cookie,
     /// `=` with blanks around it, after `$env:NAME` (PowerShell).
     Assign,
 }
 
 /// `text` with its secrets masked.
 pub(super) fn secrets(text: &str) -> String {
-    masked(text, 0)
+    masked(&json(text), 0)
+}
+
+/// `value` masked; a `$` before a `(` stays, so what is run in its place is still seen to be.
+fn hide(value: &str) -> &str {
+    if value == "$" || value.contains(MASK) {
+        value
+    } else {
+        MASK
+    }
 }
 
 fn masked(text: &str, depth: usize) -> String {
     if depth > DEPTH {
         return MASK.to_owned();
+    }
+    // a header's line in quotes: all it holds
+    if let Some(name) = text.get(..7).filter(|n| n.eq_ignore_ascii_case("cookie:")) {
+        return format!("{name} {MASK}");
     }
     let mut out = String::with_capacity(text.len());
     let mut next = Next::Any;
@@ -75,7 +95,11 @@ fn masked(text: &str, depth: usize) -> String {
         let script = std::mem::replace(&mut shell, false) || ssh;
         match std::mem::replace(&mut next, Next::Any) {
             Next::Value if !low.starts_with("--") => {
-                out.push_str(MASK);
+                out.push_str(hide(w));
+                continue;
+            }
+            Next::Cookie => {
+                out.push_str(if bare.contains('=') { MASK } else { w });
                 continue;
             }
             Next::Header if scheme(&low) => {
@@ -84,7 +108,7 @@ fn masked(text: &str, depth: usize) -> String {
                 continue;
             }
             Next::Header => {
-                out.push_str(MASK);
+                out.push_str(hide(w));
                 continue;
             }
             Next::User => {
@@ -115,15 +139,21 @@ fn masked(text: &str, depth: usize) -> String {
             }
             continue;
         }
-        if curl && (bare == "-u" || bare == "--user") {
-            out.push_str(w);
-            next = Next::User;
-            continue;
+        if let Some((flag, user)) = login(bare).filter(|_| curl) {
+            if user.is_empty() {
+                out.push_str(w);
+                next = Next::User;
+                continue;
+            }
+            if user.contains(':') {
+                out.push_str(flag);
+                out.push_str(MASK);
+                continue;
+            }
         }
-        let glued = ["-u", "--user="].into_iter().find(|f| bare.starts_with(f));
-        if let (true, Some(flag), true) = (curl, glued, bare.contains(':')) {
-            out.push_str(flag);
-            out.push_str(MASK);
+        if curl && (bare == "-b" || bare == "--cookie") {
+            out.push_str(w);
+            next = Next::Cookie;
             continue;
         }
         if let Some(said) = low.strip_prefix("authorization:") {
@@ -160,18 +190,9 @@ fn masked(text: &str, depth: usize) -> String {
         }
         shell = runs_text(&low);
         let blank = w.contains(char::is_whitespace);
-        if let Some((head, _)) = w.split_once('=') {
-            let inside = head.contains(char::is_whitespace) || (script && blank);
-            if !inside && names_one(&last_name(head).to_ascii_lowercase()) {
-                out.push_str(head);
-                out.push('=');
-                out.push_str(MASK);
-                // the quote the whole word is in stays closed
-                if let Some(q) = head.chars().next().filter(|c| matches!(c, '"' | '\'')) {
-                    out.push(q);
-                }
-                continue;
-            }
+        if let Some(said) = assigned(w).filter(|_| !(script && blank)) {
+            out.push_str(&said);
+            continue;
         }
         if blank {
             quoted(&mut out, w, depth);
@@ -180,6 +201,71 @@ fn masked(text: &str, depth: usize) -> String {
         }
     }
     out
+}
+
+/// `word` with each `name=value` of a secret's masked, up to a `&`; none: there is none, or one
+/// stands behind a blank and is read as a command's words are.
+fn assigned(word: &str) -> Option<String> {
+    let mut out = String::with_capacity(word.len());
+    let mut from = 0;
+    for (at, _) in word.match_indices('=') {
+        let head = &word[..at];
+        if at < from || !names_one(&last_name(head).to_ascii_lowercase()) {
+            continue;
+        }
+        if head.contains(char::is_whitespace) {
+            return None;
+        }
+        let value = &word[at + 1..];
+        let quoted = value.starts_with(['"', '\'']);
+        let end = value.find('&').filter(|_| !quoted).unwrap_or(value.len());
+        out.push_str(&word[from..=at]);
+        out.push_str(hide(&value[..end]));
+        // the quote the whole word is in stays closed
+        let q = head.chars().next().filter(|c| matches!(c, '"' | '\''));
+        out.extend(q.filter(|_| end == value.len()));
+        from = at + 1 + end;
+    }
+    out.push_str(&no_login(&word[from..]));
+    (from > 0).then_some(out)
+}
+
+/// `"name":"value"` of a secret's masked, wherever it stands (`\"` too).
+fn json(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("\":") {
+        let (before, after) = rest.split_at(at + 2);
+        out.push_str(before);
+        rest = after;
+        let name = last_name(before[..at].trim_end_matches('\\'));
+        let value = after.trim_start();
+        let close = if value.starts_with("\\\"") { "\\\"" } else { "\"" };
+        let Some(value) = value.strip_prefix(close) else {
+            continue;
+        };
+        if !names_one(&name.to_ascii_lowercase()) {
+            continue;
+        }
+        out.push_str(&after[..after.len() - value.len()]);
+        out.push_str(MASK);
+        rest = &value[value.find(close).unwrap_or(value.len())..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// curl's `-u` or `--user=` at the start of `word`, and what is joined to it.
+fn login(word: &str) -> Option<(&str, &str)> {
+    if word == "--user" {
+        return Some((word, ""));
+    }
+    if let Some(user) = word.strip_prefix("--user=") {
+        return Some(("--user=", user));
+    }
+    let letters = word.strip_prefix('-')?;
+    let user = letters.trim_start_matches(CURL_BARE).strip_prefix('u')?;
+    Some((&word[..word.len() - user.len()], user))
 }
 
 /// `text` as words (`true`) and what is between them (`false`), in order and whole. A quoted
@@ -257,8 +343,11 @@ fn scheme(low: &str) -> bool {
     matches!(low, "bearer" | "basic" | "token")
 }
 
+/// A secret's name; `DB_PASS` and `MYSQL_PWD` are, `bypass` and the shell's own `PWD` are not.
 fn names_one(low: &str) -> bool {
-    NAMES.iter().any(|n| low.contains(n))
+    let end = low.trim_end_matches(':').rsplit(['_', '-', '.']).next();
+    let short = end == Some("pass") || (end == Some("pwd") && low.trim_end_matches(':') != "pwd");
+    short || NAMES.iter().any(|n| low.contains(n))
 }
 
 /// A flag whose next word is a secret.
@@ -363,6 +452,21 @@ mod tests {
                 "$env:API_TOKEN = ***; cargo test",
             ),
             ("echo don't; PASSWORD=hunter2", "echo don't; PASSWORD=***"),
+            // 18992, afb95 on dd2055918
+            ("a --env=DB_PASSWORD=hunter2 b", "a --env=DB_PASSWORD=*** b"),
+            ("a 'x?a=1&token=hunter2'", "a 'x?a=1&token=***'"),
+            ("a 'key=hunter2&b=2'", "a 'key=***&b=2'"),
+            ("a '{\"password\":\"hunter2\"}'", "a '{\"password\":\"***\"}'"),
+            (
+                "a \"{\\\"a_token\\\": \\\"hunter2\\\"}\"",
+                "a \"{\\\"a_token\\\": \\\"***\\\"}\"",
+            ),
+            ("MYSQL_PWD=hunter2 a", "MYSQL_PWD=*** a"),
+            ("DB_PASS=hunter2 a", "DB_PASS=*** a"),
+            ("curl -su bob:hunter2 x", "curl -su *** x"),
+            ("curl -subob:hunter2 x", "curl -su*** x"),
+            ("curl -H 'Cookie: sid=hunter2; b=c' x", "curl -H 'Cookie: ***' x"),
+            ("curl -b 'sid=hunter2' x", "curl -b *** x"),
         ] {
             assert_eq!(secrets(given), kept, "reason: secret_kept {given}");
         }
@@ -377,6 +481,10 @@ mod tests {
             "psql -p 5432 shop",
             "mysql -P 3306 shop",
             "curl -u bob https://x.y",
+            "curl -b jar.txt https://x.y",
+            "PWD=/a OLDPWD=/b bypass=1 a",
+            "a --password $(cat f) b",
+            "a '{\"name\":\"b\"}' 'x?a=1&b=2'",
             "git clone ssh://git@x.y/z",
             "bash -lc 'cd \"a b\" && cargo test'",
             "echo \"a \\\"b c\\\" d\" 'e' f\\ g",

@@ -60,9 +60,37 @@ wa '                o.told = true;' '                o.told = true; o.command = 
 wa '    open.iter().filter_map(|o| not_heard(o, GONE)).collect()' \
    '    open.iter().filter_map(|o| not_heard(o, GONE)).take(0).collect() // knife' \
    a_command_left_open_by_a_session_is_recorded_as_not_heard
-# WB10 the same command heard since does not settle the one left open
-wa '            other.told = true;' '            other.told |= false; // knife' \
-   a_command_left_open_by_a_session_is_recorded_as_not_heard
+# WB10 (afb95 on dd2055918 L1) a test run's beginning is not recorded
+wa '                if begun {' '                if begun && false { // knife' \
+   a_test_run_is_recorded_when_it_begins_and_when_it_ends
+# WB16 its end is an act too: a build is counted twice
+wa '                        background: o.begun.then_some(ENDED),' \
+   '                        background: o.going.then_some(ENDED), // knife' \
+   a_test_run_is_recorded_when_it_begins_and_when_it_ends
+# WB17 one not let run stays begun for good
+wa '                if let Some(o) = o.filter(|o| o.begun) {' \
+   '                if let Some(o) = o.filter(|o| o.begun && false) { // knife' \
+   a_test_run_is_recorded_when_it_begins_and_when_it_ends
+# WB18 (18992 on dd2055918 L1) what goes on now is not told
+wa '        .filter(|o| o.seat == seat && !o.told)' \
+   '        .filter(|o| o.seat == seat && o.told) // knife' \
+   a_command_that_has_not_ended_is_told_as_going_on
+# WB19 (做法 r3 §1) the command is read after it is masked: two masked alike are one
+wa '    let same = key.map(|k| k.of(o.folder.as_deref(), &run.what));' \
+   '    let same = key.map(|k| k.of(o.folder.as_deref(), &scrub(&run.what, None))); // knife' \
+   a_record_says_what_its_command_is
+# WB20 (afb95 r3 L1) a run of no test says nothing of it
+wa '                none_ran: printed(b, aib_core::runs::none_ran),' \
+   '                none_ran: printed(b, |t| aib_core::runs::none_ran(t) && t.is_empty()), // knife' \
+   a_run_of_no_test_says_so
+wk() { python3 -I scripts/knife.py crates/aibd/src/work_audit/key.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "work_audit::key::tests::$3"; }
+# WK1 (afb95 r3 L5) a key that is there is put over
+wk '    if !p.try_exists()? {' '    let _ = std::fs::remove_file(p); if !p.try_exists()? { // knife' \
+   a_key_is_made_once_and_never_put_over_another
+# WK2 the digest is made without the key: a short password is guessed back
+wk '        h.update(self.bytes);' '        h.update([0u8; LEN]); // knife' \
+   the_same_command_is_the_same_with_one_key_in_one_folder
 # WB11 claude's PowerShell is not heard
 wa '["Bash", "PowerShell", CODEX]' '["Bash", "Power", CODEX]' \
    a_powershell_command_is_one_record
@@ -94,6 +122,13 @@ wm '            p if PASS_P.contains(&p) => pass_p = true,' '            p if PA
    a_command_with_no_secret_is_left_as_it_is
 # WM4 the login of an address is kept
 wm "filter(|a| host[..*a].contains(':'))" "filter(|a| host[..*a].contains('!'))" \
+   a_secret_on_a_command_line_is_masked_whole
+# WM5 (18992, afb95 on dd2055918) only the first name=value of a word is looked at
+wm "        if at < from || !names_one(&last_name(head).to_ascii_lowercase()) {" \
+   "        if head.contains('=') || at < from || !names_one(&last_name(head).to_ascii_lowercase()) { // knife" \
+   a_secret_on_a_command_line_is_masked_whole
+# WM6 a secret in JSON is kept
+wm '    masked(&json(text), 0)' '    masked(&{ let _ = json; text.to_owned() }, 0) // knife' \
    a_secret_on_a_command_line_is_masked_whole
 # WG1 / WG2 a work seat's folder is a repository with one commit by the seat, made once
 # (0eed7 VERIFY-mom-preview-entry r1)

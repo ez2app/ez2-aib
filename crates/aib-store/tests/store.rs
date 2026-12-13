@@ -269,3 +269,38 @@ fn events_of_some_types_are_the_newest_few_oldest_first() {
     assert_eq!(ids(2), ["ev_2", "ev_3"], "reason: not_newest");
     assert!(s.events_of_types(&[], 10).unwrap().is_empty());
 }
+
+/// 2.1.5 (18992 r3 L4): one seat's events of a type since a time, read from near it on.
+#[test]
+fn a_seats_events_since_a_time_are_read_from_near_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    let one = |i: i64, seat: &str, t: &str, at: &str| NewEvent {
+        event_type: t.into(),
+        occurred_at: at.into(),
+        payload: serde_json::json!({ "seat_id": seat }),
+        ..ev(&format!("ev_{i}"), 1, &format!("ev_{i}"))
+    };
+    let none = s.events_of_seat_since("ran", "a", "2026-12-13T03:00:00.000Z", 9);
+    assert!(none.unwrap().is_empty(), "reason: empty_store");
+    let since = "2026-12-13T03:00:00.000Z";
+    let mut all = Vec::new();
+    for i in 0..2000 {
+        all.push(one(i, "a", "ran", "2026-12-12T03:00:00.000Z"));
+    }
+    all.push(one(2000, "a", "ran", "2026-12-13T02:59:58.000Z"));
+    all.push(one(2001, "b", "ran", since));
+    all.push(one(2002, "a", "other", since));
+    all.push(one(2003, "a", "ran", since));
+    all.push(one(2004, "a", "ran", "2026-12-13T04:00:00.000Z"));
+    s.append(all).unwrap();
+    let ids = |limit| -> Vec<String> {
+        let got = s.events_of_seat_since("ran", "a", since, limit).unwrap();
+        got.into_iter().map(|e| e.event_id).collect()
+    };
+    let want = ["ev_2000", "ev_2003", "ev_2004"];
+    assert_eq!(ids(9), want, "reason: not_since");
+    assert_eq!(ids(2), ["ev_2000", "ev_2003"], "reason: not_oldest_first");
+    let bad = s.events_of_seat_since("ran", "a", "yesterday", 9);
+    assert!(bad.is_err(), "reason: no_time_read_as_all");
+}

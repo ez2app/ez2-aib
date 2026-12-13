@@ -27,6 +27,8 @@ km() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_time.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kw() { python3 -I scripts/knife.py crates/aibd/src/work_audit.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+kc() { python3 -I scripts/knife.py crates/aib-core/src/runs.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 kg() { python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
 
@@ -40,8 +42,7 @@ kd '        if let (true, Some(short)) = (pass, tk::runs_short(&runs)) {' \
    '        if let (true, Some(short)) = (false, tk::runs_short(&runs)) {' \
    no_test_run_never_lights_merge_back
 # FBD3 (§2, R26 the other way) a real test command is not heard: the honest done cannot pass
-kt '    joined.contains("cargo test")' \
-   '    joined.contains("cargo  test")' \
+kc '        "test" | "t" => {}' '        "t" => {}' \
    no_test_run_never_lights_merge_back
 # FBD4 (§3 審過偷改) a review on work that moved after the done is taken
 kd '        if now != head {' \
@@ -80,17 +81,17 @@ kt '        Some(true) => RunSeen::Red,' \
    '        Some(true) => RunSeen::Green,' \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD13 (6.2, aeb5c r1 M1) a pipe or a list is taken as the test's own code: tail's 0 is green
-kt "    if cmd.contains('|') || cmd.contains(';') || cmd.contains(\"&&\") {" \
-   "    if false && (cmd.contains('|') || cmd.contains(';') || cmd.contains(\"&&\")) {" \
+kc '        [one] => simple(one, depth),' \
+   '        [one, ..] if !one.is_empty() => simple(one, depth),' \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD14 (6.2, aeb5c r3 L1) a second line is not looked at: echo's 0 after a red test is green
-kt "    if cmd.contains('\n') || cmd.contains('\r') {" \
-   "    if false && (cmd.contains('\n') || cmd.contains('\r')) {" \
+kc "            '\n' | '\r' => {" \
+   "            '\n' | '\r' if windows => {" \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD15 (6.2, 18992 r3, the other way) a redirect is taken as a background &: 2>&1 green is not
 # taken
-kt "        let redirect = matches!(prev, Some(b'>' | b'<')) || next == Some(b'>');" \
-   "        let redirect = { let _ = (prev, next); false };" \
+kc "    if it.next_if_eq(&'&').is_some() {" \
+   "    if false && it.next_if_eq(&'&').is_some() {" \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD16 (7.1.2 6.3) the item read does not read the writer's head now: 合回 lit after the work
 # moved
@@ -141,8 +142,8 @@ kr '                marks().note_delivered(wait, &n.seat, &at);' \
 
 # FBD27 (7.1.2 6.2, 18992 r3; 7.1.2 完成單 r1: no knife) a lone & is taken as the test's own code:
 # a run sent to the background is green
-kt '        if !redirect {' \
-   '        if false && !redirect {' \
+kc "            '&' if it.peek() == Some(&'>') => {" \
+   "            '&' if it.peek() != Some(&'&') => {" \
    a_red_or_unclear_test_run_does_not_let_a_review_pass
 # FBD28 (6.2, 18992 N2: the last run of each command) one green anywhere lets the review pass: A
 # red on its last run with B green is taken
@@ -157,8 +158,7 @@ kr '                marks().note_delivered(wait, &n.seat, &at);' \
 
 # FBD30 (7.1.2 6.2, 18992 31t r1 L5) a run the shell turns or takes from another command is told
 # by its code: `! cargo test` red is heard as green and the review passes
-kt '    if negated(cmd) || cmd.contains("$(")' \
-   '    if false && negated(cmd) || false && cmd.contains("$(")' \
+kc '                clear = false;' '                clear &= true;' \
    a_negated_or_substituted_test_run_cannot_be_told
 
 # FBD31 (7.1.2 6.5, 18992 31t r1 L4) the start's joining is not tried again: one failed or refused
@@ -171,14 +171,11 @@ km '        let left = matches!(*lock(&self.join), Join::Left(_) | Join::Unread)
 kg '            crate::dev_flow_steps::switched_on();' \
    '            let _ = crate::dev_flow_steps::steps();' \
    a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on
-# FBD33 (7.1.2 6.2, 18992 31t r2 N) a run inside <( ) is told by its code: diff's 0 heard as green
-kt '    if cmd.contains("<(") || cmd.contains(">(") {' \
-   '    if false && cmd.contains("<(") || cmd.contains(">(") {' \
+# FBD33 (7.1.2 6.2) a run inside "$( )" is not seen to be one: the done says no test was run
+kc '    let kind = kind.or_else(|| says_tests(text).filter(|_| lexed.tricky))?;' \
+   '    let kind = kind.or_else(|| says_tests(text).filter(|_| false))?;' \
    a_negated_or_substituted_test_run_cannot_be_told
-# FBD34 (7.1.2 6.2, 18992 31t r2 N) a run feeding > >( ) is told by its code
-kt '    if cmd.contains("<(") || cmd.contains(">(") {' \
-   '    if cmd.contains("<(") || false && cmd.contains(">(") {' \
-   a_negated_or_substituted_test_run_cannot_be_told
+# FBD34 removed (2.1.5): a run beside <( ) or > >( ) is one command of several, as FBD13's is
 
 # FBD0 the control: a change to a comment only must leave the fourteen tests these knives use green
 # (R18)

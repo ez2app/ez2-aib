@@ -204,7 +204,7 @@ fn a_seat_that_could_not_report_is_not_offered() {
             seat_id: id.to_owned(),
             provider: "claude".to_owned(),
             role: None,
-            cwd: String::new(),
+            cwd: "/w".to_owned(),
             model: None,
             model_pinned: false,
             resume_id: None,
@@ -281,10 +281,14 @@ fn a_tester_that_failed_it_so_many_times_is_not_waited_for_in_silence() {
         assert_eq!(h.at(&item), BACK, "reason: stopped_early {n}");
         ok(h.report(C, &item, "not_ok", &format!("r{n}")));
     }
+    // it waits where it stands, so the cell is the same: what says it went in is a step
+    let step = || h.db.last_step(&item).expect("read").map(|s| s.id);
+    let before = step();
     h.hand_in(A, &item, "last");
-    assert_ne!(h.at(&item), BACK, "reason: no_end");
+    assert_eq!(step(), before, "reason: no_end");
     let want = json!({ "cell": BACK, "for": "too_many" });
     assert_eq!(task(&h, &item)["waits"], want, "reason: why_unsaid");
     ok(h.page(&assign(&item, "tester", D, "t2")));
     assert_eq!(h.at(&item), BACK, "reason: another_one_not_let_in");
+    assert_ne!(step(), before, "reason: another_one_not_let_in");
 }

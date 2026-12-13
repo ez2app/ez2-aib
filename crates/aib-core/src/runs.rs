@@ -8,6 +8,7 @@
 //! red; not a writer set on fooling it.
 
 use alloc::borrow::ToOwned;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -36,12 +37,21 @@ impl Kind {
     }
 }
 
-/// A run of tests or knives, and whether its exit code is the one heard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A run of tests or knives.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub kind: Kind,
+    /// Its exit code is the one heard.
     pub clear: bool,
+    /// The command, the same for two that differ only in where what they print goes: one whose
+    /// output was too long to hear is run again into a file (18992 on dd2055918 M1). It holds
+    /// the command as it was typed, so it is not for a record.
+    pub what: String,
 }
+
+/// Between the words, and between a command and the one it runs, of [`Run::what`].
+const WORD: &str = "\u{1f}";
+const INSIDE: &str = "\u{1e}";
 
 /// What `command` runs; `windows`: PowerShell's or cmd's text, not a POSIX shell's.
 pub fn read(command: &str, windows: bool) -> Option<Run> {
@@ -52,31 +62,38 @@ fn read_at(command: &str, windows: bool, depth: usize) -> Option<Run> {
     if depth > DEPTH {
         return None;
     }
-    let lexed = lex(command.trim(), windows)?;
-    let parts = &lexed.parts;
-    let of = |words: &[String]| simple(words, depth);
-    match parts.as_slice() {
-        [one] if lexed.between.is_empty() => {
-            let run = of(one)?;
-            Some(Run {
-                clear: run.clear && !lexed.tricky,
-                ..run
-            })
-        }
+    let text = command.trim();
+    let lexed = lex(text, windows)?;
+    let one = match lexed.parts.as_slice() {
+        [one] => simple(one, depth),
         // 18992 r3 L2: `cd tree && cargo test`: 0 is both, and any other code is taken as red
         [cd, then] if lexed.between == ["&&"] && cd.len() == 2 && cd[0] == "cd" => {
-            let run = of(then)?;
-            Some(Run {
-                clear: run.clear && !lexed.tricky,
+            simple(then, depth).map(|run| Run {
+                what: format!("{}{INSIDE}{}", cd.join(WORD), run.what),
                 ..run
             })
         }
-        // another program's code may be the one heard
-        all => all.iter().find_map(|p| of(p)).map(|run| Run {
-            clear: false,
-            ..run
-        }),
+        _ => None,
+    };
+    if let Some(run) = one.filter(|_| !lexed.tricky) {
+        return Some(run);
     }
+    // another program's code may be the one heard
+    let found = lexed.parts.iter().find_map(|p| simple(p, depth));
+    let kind = found.map(|run| run.kind);
+    let kind = kind.or_else(|| says_tests(text).filter(|_| lexed.tricky))?;
+    Some(Run {
+        kind,
+        clear: false,
+        what: text.to_owned(),
+    })
+}
+
+/// The words of a test run somewhere in a command that runs one inside another (`$(…)`).
+fn says_tests(text: &str) -> Option<Kind> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let said = words.join(" ");
+    (said.contains("cargo test") || said.contains("cargo nextest")).then_some(Kind::Tests)
 }
 
 /// A command line split: the words of each command, and what stands between them.
@@ -272,8 +289,10 @@ fn simple(words: &[String], depth: usize) -> Option<Run> {
             }
             _ => {
                 let run = run_of(&name, rest, depth)?;
+                let before = words[..words.len() - left.len()].join(WORD);
                 return Some(Run {
                     clear: run.clear && clear,
+                    what: format!("{before}{INSIDE}{name}{WORD}{}", run.what),
                     ..run
                 });
             }
@@ -294,10 +313,15 @@ fn after_flags<'a>(words: &'a [String], takes: &[&str]) -> &'a [String] {
     words.get(i..).unwrap_or(&[])
 }
 
+/// What the program `name` runs, told its words; its [`Run::what`] is of those.
 fn run_of(name: &str, args: &[String], depth: usize) -> Option<Run> {
     let has = |all: &[&str]| args.iter().any(|a| all.contains(&a.as_str()));
-    let knives = |args: &[String]| args.iter().any(|a| knives_file(a));
-    let whole = |kind| Some(Run { kind, clear: true });
+    let whole = |kind| Some(alone(kind, args));
+    // what comes after the flag at `at` is the text of a command
+    let windows = |at: usize| {
+        let run = read_at(&args[at + 1..].join(" "), true, depth + 1)?;
+        Some(inside(&args[..=at], run))
+    };
     match name {
         "cargo" => cargo(args),
         "bash" | "sh" | "zsh" | "dash" | "ksh" => shell(args, depth),
@@ -307,20 +331,37 @@ fn run_of(name: &str, args: &[String], depth: usize) -> Option<Run> {
                 let a = a.to_ascii_lowercase();
                 a == "-command" || a == "-c"
             })?;
-            read_at(&args[at + 1..].join(" "), true, depth + 1)
+            windows(at)
         }
         "cmd" => {
-            let at = args
-                .iter()
-                .position(|a| a.trim_start_matches('/').eq_ignore_ascii_case("c"))?;
-            read_at(&args[at + 1..].join(" "), true, depth + 1)
+            let mut all = args.iter();
+            windows(all.position(|a| a.trim_start_matches('/').eq_ignore_ascii_case("c"))?)
         }
         // afb95 r3 L4: the knives' own runner; these two run none
-        "aib-knife" if knives(args) && !has(&["--verify-parse", "--restore", "--help", "-h"]) => {
-            whole(Kind::Knives)
+        "aib-knife" => {
+            let none = has(&["--verify-parse", "--restore", "--help", "-h"]);
+            let run = whole(Kind::Knives);
+            run.filter(|_| !none && args.iter().any(|a| knives_file(a)))
         }
         n if knives_file(n) && !has(&["--list", "--help", "-h"]) => whole(Kind::Knives),
         _ => None,
+    }
+}
+
+/// A run of `args` as they are.
+fn alone(kind: Kind, args: &[String]) -> Run {
+    Run {
+        kind,
+        clear: true,
+        what: args.join(WORD),
+    }
+}
+
+/// `run`, run by a command whose words are `outer`.
+fn inside(outer: &[String], run: Run) -> Run {
+    Run {
+        what: format!("{}{INSIDE}{}", outer.join(WORD), run.what),
+        ..run
     }
 }
 
@@ -352,9 +393,9 @@ fn cargo(args: &[String]) -> Option<Run> {
         return None;
     }
     Some(Run {
-        kind: Kind::Tests,
         // nextest told that no test at all is no failure
         clear: !rest.iter().any(|a| a.starts_with("--no-tests")),
+        ..alone(Kind::Tests, args)
     })
 }
 
@@ -378,13 +419,11 @@ fn shell(args: &[String], depth: usize) -> Option<Run> {
     }
     let (first, rest) = args.get(i..)?.split_first()?;
     if text {
-        return read_at(first, false, depth + 1);
+        let run = read_at(first, false, depth + 1)?;
+        return Some(inside(&args[..i], run));
     }
     let shows = |a: &String| matches!(a.as_str(), "--list" | "--help" | "-h");
-    (knives_file(first) && !rest.iter().any(shows)).then_some(Run {
-        kind: Kind::Knives,
-        clear: true,
-    })
+    (knives_file(first) && !rest.iter().any(shows)).then(|| alone(Kind::Knives, args))
 }
 
 /// `ssh [flags] host command…`; the far shell reads the words joined.
@@ -416,7 +455,7 @@ fn ssh(args: &[String], depth: usize) -> Option<Run> {
             i += 1;
         }
     }
-    let run = read_at(&args[i..].join(" "), false, depth + 1)?;
+    let run = inside(&args[..i], read_at(&args[i..].join(" "), false, depth + 1)?);
     Some(Run {
         clear: run.clear && clear,
         ..run
@@ -452,7 +491,6 @@ pub fn none_ran(output: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::format;
 
     fn word(command: &str) -> String {
         match read(command, false) {
@@ -527,7 +565,6 @@ mod tests {
                 "aib-knife --restore knives-a.sh",
                 "git commit -m 'cargo test'",
                 "cargo test 'not closed",
-                "echo \"$(cargo test)\"",
                 "ssh -N h",
                 "ssh h",
                 "",
@@ -562,8 +599,44 @@ mod tests {
                 "ssh h 'cargo test | tail'",
                 "bash -lc 'cargo test; true'",
                 "cargo nextest run --no-tests=pass",
+                "echo \"$(cargo test)\"",
+                "echo `cargo  test`",
+                "diff <(cargo test) want",
             ],
         );
+    }
+
+    /// 18992 on dd2055918 M1: where the output goes is not what is run; all else is.
+    #[test]
+    fn one_run_again_into_a_file_is_the_same_command() {
+        let what = |c: &str| read(c, false).map(|r| r.what);
+        for (a, b) in [
+            ("cargo test -p a", "cargo test -p a > a.log 2>&1"),
+            ("cargo test -p a 2>&1", "cargo  test -p a &> '/x y/a.log'"),
+            ("bash -lc 'cargo test'", "bash -lc 'cargo test > a.log'"),
+            ("cd a && cargo test", "cd a && cargo test > a.log"),
+            ("ssh h cargo test", "ssh h 'cargo test > a.log'"),
+        ] {
+            assert_eq!(what(a), what(b), "reason: another_command {b}");
+        }
+        let all = [
+            "cargo test -p a",
+            "cargo test -p b",
+            "cargo test -p 'a b'",
+            "cargo test -p a b",
+            "A=1 cargo test -p a",
+            "cd a && cargo test -p a",
+            "cd b && cargo test -p a",
+            "ssh h cargo test -p a",
+            "ssh g cargo test -p a",
+            "cargo test -p a | tail",
+            "cargo test -p a | head",
+        ];
+        for (n, a) in all.iter().enumerate() {
+            for b in &all[n + 1..] {
+                assert_ne!(what(a), what(b), "reason: taken_as_one {a} {b}");
+            }
+        }
     }
 
     /// 18992 r3 L2: into the tree and then the test alone, at any depth

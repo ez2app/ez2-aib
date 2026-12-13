@@ -69,6 +69,14 @@ pub enum StoreError {
     },
 }
 
+/// [`Store::events_of_seat_since`]'s read, from a place in the order of writing.
+const EVENTS_OF_SEAT_SQL: &str = "SELECT global_seq, event_id, aggregate_type, aggregate_id,
+        sequence, type, schema_version, correlation_id, occurred_at, payload
+     FROM events
+     WHERE global_seq >= ?1 AND type = ?2
+       AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.seat_id') END = ?3
+     ORDER BY global_seq LIMIT ?4";
+
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 impl StoreError {
@@ -281,6 +289,63 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// The events of type `event_type` whose payload names the seat `seat`, from a minute before
+    /// `since` (RFC 3339) on, oldest first, at most `limit` (2.1.5: a test run among a task's).
+    /// Neither type, seat nor time is indexed, and `global_seq` goes with time but for clocks
+    /// and writers out of step (the minute): the place to begin is found by halving, and only
+    /// what is after it is looked through (18992 r3 L4).
+    pub fn events_of_seat_since(
+        &self,
+        event_type: &str,
+        seat: &str,
+        since: &str,
+        limit: u32,
+    ) -> Result<Vec<StoredEvent>> {
+        let c = self.read()?;
+        let from: Option<String> = c.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-60 seconds')",
+            [since],
+            |r| r.get(0),
+        )?;
+        let from = from.ok_or(rusqlite::Error::InvalidQuery)?;
+        let (mut low, mut high): (i64, i64) = c.query_row(
+            "SELECT COALESCE(MIN(global_seq), 0), COALESCE(MAX(global_seq), 0) FROM events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        // the first event not before `from` is in low..=high + 1
+        high += 1;
+        let mut at = c.prepare(
+            "SELECT occurred_at FROM events WHERE global_seq >= ?1 ORDER BY global_seq LIMIT 1",
+        )?;
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let when: Option<String> = at.query_row([mid], |r| r.get(0)).optional()?;
+            if when.is_some_and(|w| w < from) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let mut st = c.prepare(EVENTS_OF_SEAT_SQL)?;
+        let rows = st.query_map(params![low, event_type, seat, limit], |r| {
+            let payload: String = r.get(9)?;
+            Ok(StoredEvent {
+                global_seq: r.get(0)?,
+                event_id: r.get(1)?,
+                aggregate_type: r.get(2)?,
+                aggregate_id: r.get(3)?,
+                sequence: r.get(4)?,
+                event_type: r.get(5)?,
+                schema_version: r.get(6)?,
+                correlation_id: r.get(7)?,
+                occurred_at: r.get(8)?,
+                payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// The last `limit` events, oldest first (N-workspace slots: the newest few, not from a
     /// cursor).
     pub fn events_last(&self, limit: u32) -> Result<Vec<StoredEvent>> {
@@ -440,5 +505,29 @@ impl Drop for Store {
         if let Some(h) = self.writer.take() {
             let _ = h.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+
+    /// 18992 r3 L4: the read begins at its place in the order of writing, never at the first.
+    #[test]
+    fn a_seats_events_are_searched_for_from_a_place_not_from_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+        let c = s.read().unwrap();
+        let plan = format!("EXPLAIN QUERY PLAN {EVENTS_OF_SEAT_SQL}");
+        let mut st = c.prepare(&plan).unwrap();
+        let steps: Vec<String> = st
+            .query_map(params![1, "t", "a", 9], |r| r.get(3))
+            .unwrap()
+            .map(std::result::Result::unwrap)
+            .collect();
+        let all = steps.join("; ");
+        assert!(all.contains("SEARCH events"), "reason: scanned {all}");
+        assert!(!all.contains("SCAN") && !all.contains("TEMP"), "{all}");
     }
 }

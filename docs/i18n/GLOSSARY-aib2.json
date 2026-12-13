@@ -3914,6 +3914,28 @@
       "scope_note": "FLOW 2.1.5 交出來的測試紀錄:跑了、AIB 沒聽到結果的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.page.r_cut",
+      "zh-TW": "（輸出太長，沒聽到結果：同一條後面加「> 檔名 2>&1」再跑）",
+      "en": "(printed too much, result not heard: run the same one again with “> file 2>&1”)",
+      "ja": "（出力が長すぎて結果を受け取れず：同じものに「> ファイル 2>&1」を付けて再実行）",
+      "ko": "(출력이 너무 길어 결과를 듣지 못함: 같은 명령에 “> 파일 2>&1”을 붙여 다시 실행)",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 交出來的測試紀錄:輸出太長、AIB 沒聽到結果的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
+      "key": "ui.devflow.page.r_none_ran",
+      "zh-TW": "（一條測試都沒跑到，不算綠）",
+      "en": "(no test ran at all, so it is not green)",
+      "ja": "（テストが 1 件も実行されず、緑とは数えません）",
+      "ko": "(테스트가 하나도 실행되지 않아 초록이 아님)",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 交出來的測試紀錄:一條測試都沒跑到的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
+    },
+    {
       "key": "ui.devflow.queue.q_held_long",
       "zh-TW": "持輪過久",
       "en": "Held long",
