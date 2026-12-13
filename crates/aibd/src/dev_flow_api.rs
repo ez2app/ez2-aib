@@ -7919,6 +7919,8 @@ mod tests {
         }
         ok(h.pass_after("Alone", &[("cargo test -p basket", false)]));
         ok(h.pass_after("Inside", &[("cargo test -p basket -- 'a!b'", false)]));
+        // a sandbox seat has no cargo: its tests are node's
+        ok(h.pass_after("Node", &[("node --test", false)]));
     }
 
     /// 7.1.2 6.3 (18992 N3, R25; afb95 N1): the item read lights 合回 only when the writer's
