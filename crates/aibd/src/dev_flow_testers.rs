@@ -10,6 +10,8 @@
 //! - **The seats**: every open one but those that only read, which could report nothing: how many
 //!   tasks are before it as a tester, one it is to write or review (its tools stop meanwhile, 做法
 //!   r9 §1), and which of the tasks it may not test for it writes or reviews them.
+//! - A cell whose tests AIB is to hear (2.1.5 §3) is not for a seat of a brand AIB hears no
+//!   commands of: its row says so (`unheard`), and naming it is refused.
 //! - **Of another project** only that it is another's: no name, no id.
 //!
 //! What cannot be read is the error, never a list with nothing in it (R25).
@@ -19,6 +21,7 @@ use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::Said;
 use crate::dev_flow_board::{ai_json, said};
 use crate::dev_flow_not_run::Look;
+use crate::dev_flow_receipt::{any_heard, is_heard};
 use aib_store::flow::layers::Layers;
 use aib_store::flow::not_runs::CellCame;
 use aib_store::flow::testers::{Room, Standing, TesterWait};
@@ -150,6 +153,7 @@ impl Reads<'_> {
             "id": i.id,
             "name": i.name,
             "over": over,
+            "heard": any_heard(self.db, &look.book)?,
             "step": self.db.last_step(&i.id)?.map(|s| s.id),
             "tester": tester.map(|seat| json!({ "seat": seat, "gone": gone })),
             "cells": cells,
@@ -158,8 +162,9 @@ impl Reads<'_> {
         })))
     }
 
-    /// The seat `seat` as one to name for `tasks`; none: it could test nothing.
-    fn seat(&self, seat: &str, tasks: &[String]) -> aib_store::Result<Option<Value>> {
+    /// The seat `seat` as one to name for `tasks`, AIB being to hear the tests of one of them
+    /// where `heard`; none: it could test nothing.
+    fn seat(&self, seat: &str, tasks: &[String], heard: bool) -> aib_store::Result<Option<Value>> {
         let meta = self.store.seat_meta(seat)?;
         if meta.and_then(|m| m.mode).as_deref() == Some(READS_ONLY) {
             return Ok(None);
@@ -183,6 +188,7 @@ impl Reads<'_> {
             }
         }
         v["not"] = json!(not);
+        v["unheard"] = json!(heard && !is_heard(self.store, seat)?);
         Ok(Some(v))
     }
 }
@@ -237,12 +243,13 @@ pub(crate) fn testers_answer(on: bool, opened: Opened, store: &Store, id: &str) 
         .iter()
         .filter_map(|t| t["id"].as_str().map(str::to_owned))
         .collect();
+    let heard = tasks.iter().any(|t| t["heard"] == true);
     let mut seats = Vec::new();
     if !ids.is_empty() {
         let mut all = store.seats().map_err(read_failed)?;
         all.retain(|s| s.state != ARCHIVED);
         for s in all {
-            seats.extend(r.seat(&s.seat_id, &ids).map_err(read_failed)?);
+            seats.extend(r.seat(&s.seat_id, &ids, heard).map_err(read_failed)?);
         }
     }
     Ok((

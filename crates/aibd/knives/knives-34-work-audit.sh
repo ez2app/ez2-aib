@@ -132,6 +132,15 @@ wm '    masked(&json(text), 0)' '    masked(&{ let _ = json; text.to_owned() }, 
    a_secret_on_a_command_line_is_masked_whole
 # WG1 / WG2 a work seat's folder is a repository with one commit by the seat, made once
 # (0eed7 VERIFY-mom-preview-entry r1)
+# WM7 (afb95 on 26759c2bf L2) a login before a secret's name=value is kept
+wm '        out.push_str(&no_login(&word[from..=at]));' '        out.push_str(&word[from..=at]); // knife' \
+   a_secret_on_a_command_line_is_masked_whole
+# WM8 curl's cookie joined to its flag is kept
+wm '        if let Some(flag) = jar.filter(|f| curl &&' '        if let Some(flag) = jar.filter(|f| !curl &&' \
+   a_secret_on_a_command_line_is_masked_whole
+# WM9 (18992 N3) a quote kept by a backslash ends the secret
+wm 'Some(v) if close == "\"" => (v, closes(v, close)),' 'Some(v) if close == "\"" => (v, v.find(close)),' \
+   a_secret_on_a_command_line_is_masked_whole
 wg() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "seats::tests::$3"; }
 wg '    git(&["init", "-q"])?;' '    // knife' \

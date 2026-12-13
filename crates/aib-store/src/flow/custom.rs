@@ -30,6 +30,11 @@ pub const PROPOSAL_DECLINED: &str = "declined";
 pub const KIND_CUSTOM: &str = "custom";
 /// 問你's kind.
 pub const KIND_ASK: &str = "ask";
+/// What a tester's cell asks for (`proof`) when AIB is to hear its tests green before an `ok` of
+/// it is taken (FLOW 2.1.5 §3).
+pub const HEARD: &str = "heard";
+/// The same, and a knife script that ended with exit code 0 too.
+pub const HEARD_KNIVES: &str = "heard_knives";
 /// A refusal row's minute is the wall clock's milliseconds over this.
 pub const MINUTE_MS: i64 = 60_000;
 
@@ -263,8 +268,30 @@ pub fn classes_of(body_json: &str) -> String {
     }
 }
 
+/// Whether the `proof` of a cell asks that AIB hear its tests, and then whether a knife script
+/// too.
+pub fn heard_of(proof: &str) -> Option<bool> {
+    match proof {
+        HEARD => Some(false),
+        HEARD_KNIVES => Some(true),
+        _ => None,
+    }
+}
+
+/// What the AI is told where AIB hears the tests itself (FLOW 2.1.5 §4).
+const HEARD_WORDS: &str = "這一格 AIB 會自己查，不合就不收:
+- 回 ok 以前，AIB 要聽到你在這一格裡跑過測試，每一條的最後一次都是綠的(結束碼 0)，至少一條。
+- 進到這一格之後才起跑的才算;單獨一條、在前景、跑到結束。自己轉到背景也可以，等它結束再回報。後面不要接 | ; && ||。
+- 認得的寫法:cargo test -p 名字、bash …/knives-x.sh、ssh 主機 'cargo test …'。PowerShell 寫成 powershell -Command \"cargo test …\"，不要用 -File。
+- 輸出很長就寫進檔案(同一條後面加 > 檔案 2>&1)。
+- 沒過或測不了就回 not_ok，那個不用先聽到測試。";
+/// The line more of [`HEARD_KNIVES`].
+const HEARD_KNIVES_WORDS: &str = "
+- 這一格還要聽到一條刀檔跑完，結束碼 0。回報前先在它的輸出裡逐行找 MISSES、NOT-FALLEN，有就回 not_ok。";
+
 /// The words a step into a custom cell gives the AI (2.4.4 §2): the version's 要做什麼, then
-/// 做完怎麼算 and 交出什麼 where the person wrote them. Every way into the cell asks this one.
+/// 做完怎麼算 and 交出什麼 where the person wrote them, then what AIB checks there by itself.
+/// Every way into the cell asks this one.
 pub fn cell_words(body_json: &str) -> String {
     let v: Value = serde_json::from_str(body_json).unwrap_or(Value::Null);
     let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
@@ -272,6 +299,13 @@ pub fn cell_words(body_json: &str) -> String {
     for (key, label) in [("done_when", "做完怎麼算"), ("deliver", "交出什麼")] {
         if !text(key).trim().is_empty() {
             out.push_str(&format!("\n\n{label}:{}", text(key)));
+        }
+    }
+    if let Some(knives) = heard_of(text("proof")) {
+        out.push_str("\n\n");
+        out.push_str(HEARD_WORDS);
+        if knives {
+            out.push_str(HEARD_KNIVES_WORDS);
         }
     }
     out

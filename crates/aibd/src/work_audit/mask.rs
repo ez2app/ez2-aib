@@ -156,6 +156,19 @@ fn masked(text: &str, depth: usize) -> String {
             next = Next::Cookie;
             continue;
         }
+        let jar = ["--cookie=", "-b"].iter().find(|f| bare.starts_with(**f));
+        if let Some(flag) = jar.filter(|f| curl && bare[f.len()..].contains('=')) {
+            out.push_str(flag);
+            out.push_str(MASK);
+            continue;
+        }
+        // one with a blank in it is read inside its quotes, below
+        let jar = low.strip_prefix("cookie:").unwrap_or_default();
+        if !jar.is_empty() && !jar.contains(char::is_whitespace) {
+            out.push_str("Cookie:");
+            out.push_str(MASK);
+            continue;
+        }
         if let Some(said) = low.strip_prefix("authorization:") {
             if said.is_empty() || scheme(said) {
                 out.push_str(w);
@@ -219,7 +232,7 @@ fn assigned(word: &str) -> Option<String> {
         let value = &word[at + 1..];
         let quoted = value.starts_with(['"', '\'']);
         let end = value.find('&').filter(|_| !quoted).unwrap_or(value.len());
-        out.push_str(&word[from..=at]);
+        out.push_str(&no_login(&word[from..=at]));
         out.push_str(hide(&value[..end]));
         // the quote the whole word is in stays closed
         let q = head.chars().next().filter(|c| matches!(c, '"' | '\''));
@@ -230,7 +243,7 @@ fn assigned(word: &str) -> Option<String> {
     (from > 0).then_some(out)
 }
 
-/// `"name":"value"` of a secret's masked, wherever it stands (`\"` too).
+/// `"name":"value"` of a secret's masked, wherever it stands (`\"` too), a number's as well.
 fn json(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -240,16 +253,25 @@ fn json(text: &str) -> String {
         rest = after;
         let name = last_name(before[..at].trim_end_matches('\\'));
         let value = after.trim_start();
-        let close = if value.starts_with("\\\"") { "\\\"" } else { "\"" };
-        let Some(value) = value.strip_prefix(close) else {
-            continue;
+        let close = if value.starts_with("\\\"") {
+            "\\\""
+        } else {
+            "\""
         };
         if !names_one(&name.to_ascii_lowercase()) {
             continue;
         }
+        let digits = value.find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '.')));
+        let digits = digits.unwrap_or(value.len());
+        let (value, end) = match value.strip_prefix(close) {
+            Some(v) if close == "\"" => (v, closes(v, close)),
+            Some(v) => (v, v.find(close)),
+            None if digits > 0 => (value, Some(digits)),
+            None => continue,
+        };
         out.push_str(&after[..after.len() - value.len()]);
         out.push_str(MASK);
-        rest = &value[value.find(close).unwrap_or(value.len())..];
+        rest = &value[end.unwrap_or(value.len())..];
     }
     out.push_str(rest);
     out
@@ -380,7 +402,9 @@ fn no_login(word: &str) -> String {
     while let Some(at) = rest.find("://") {
         let (before, after) = rest.split_at(at + 3);
         out.push_str(before);
-        let end = after.find(['/', '?', '#', '"', '\'']).unwrap_or(after.len());
+        let end = after
+            .find(['/', '?', '#', '"', '\''])
+            .unwrap_or(after.len());
         let host = &after[..end];
         let login = host.rfind('@').filter(|a| host[..*a].contains(':'));
         rest = match login {
@@ -456,7 +480,10 @@ mod tests {
             ("a --env=DB_PASSWORD=hunter2 b", "a --env=DB_PASSWORD=*** b"),
             ("a 'x?a=1&token=hunter2'", "a 'x?a=1&token=***'"),
             ("a 'key=hunter2&b=2'", "a 'key=***&b=2'"),
-            ("a '{\"password\":\"hunter2\"}'", "a '{\"password\":\"***\"}'"),
+            (
+                "a '{\"password\":\"hunter2\"}'",
+                "a '{\"password\":\"***\"}'",
+            ),
             (
                 "a \"{\\\"a_token\\\": \\\"hunter2\\\"}\"",
                 "a \"{\\\"a_token\\\": \\\"***\\\"}\"",
@@ -465,8 +492,24 @@ mod tests {
             ("DB_PASS=hunter2 a", "DB_PASS=*** a"),
             ("curl -su bob:hunter2 x", "curl -su *** x"),
             ("curl -subob:hunter2 x", "curl -su*** x"),
-            ("curl -H 'Cookie: sid=hunter2; b=c' x", "curl -H 'Cookie: ***' x"),
+            (
+                "curl -H 'Cookie: sid=hunter2; b=c' x",
+                "curl -H 'Cookie: ***' x",
+            ),
             ("curl -b 'sid=hunter2' x", "curl -b *** x"),
+            // afb95, 18992 on 26759c2bf
+            ("curl -b'sid=hunter2' x", "curl -b*** x"),
+            ("curl --cookie=sid=hunter2 x", "curl --cookie=*** x"),
+            ("curl -H 'Cookie:sid=hunter2' x", "curl -H Cookie:*** x"),
+            (
+                "a https://bob:hunter2@x.y/?token=hunter2",
+                "a https://***@x.y/?token=***",
+            ),
+            ("a '{\"password\":12345,\"b\":1}'", "a '{\"password\":***,\"b\":1}'"),
+            (
+                "a '{\"password\":\"hun\\\"ter2\"}'",
+                "a '{\"password\":\"***\"}'",
+            ),
         ] {
             assert_eq!(secrets(given), kept, "reason: secret_kept {given}");
         }

@@ -2319,6 +2319,20 @@ fn tester_answer(
     fresh: Fresh,
     key: ReqKey,
 ) -> Said {
+    if !b.cancel {
+        let snap = db.snapshot().map_err(read_failed)?;
+        let (book, _) = crate::dev_flow_steps::book_in(&snap, &b.item);
+        let heard = crate::dev_flow_receipt::any_heard(db, &book).map_err(read_failed)?;
+        // 2.1.5 §3: its ok would never be taken
+        if heard && !crate::dev_flow_receipt::is_heard(cx.store, &b.seat).map_err(read_failed)? {
+            return Err(Refused::new(
+                StatusCode::CONFLICT,
+                "tester_not_heard",
+                "AIB is to hear the tests of a cell here, and hears no command this seat runs: \
+                 name one of another brand",
+            ));
+        }
+    }
     // read before its spans: what the task came to since is planned again
     let mut leaves = db.tester_leaves(&b.item).map_err(read_failed)?;
     let left = leaves.seat.as_ref();
@@ -13358,6 +13372,9 @@ mod tests {
 
     // FLOW 3.3.5 (r3 M2): what waits for the person
     mod waiting;
+
+    // FLOW 2.1.5 §3: a cell whose tests AIB hears
+    mod heard;
 
     // FLOW 2.4.6 (做法 r9, r11): the tasks another seat tests
     mod runs;

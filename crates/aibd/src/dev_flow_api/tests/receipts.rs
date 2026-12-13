@@ -396,6 +396,9 @@ fn a_testers_cell_comes_after_the_hand_in() {
     assert_eq!(body("tester", "windows"), "proof");
     assert_eq!(body("me", "none"), "worker");
     assert_eq!(body("tester", "knives"), "");
+    assert_eq!(body("tester", "heard"), "");
+    assert_eq!(body("tester", "heard_knives"), "");
+    assert_eq!(body("writer", "heard"), "proof_needs_tester");
 }
 
 // TRR9 (18992 on f50593369 M1) with the runner there is, no receipt would be enough: a cell that

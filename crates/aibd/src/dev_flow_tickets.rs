@@ -488,6 +488,28 @@ pub fn cannot_code(why: &CannotCheck) -> &'static str {
         CannotCheck::TooBig => "too_big",
         CannotCheck::LongLine => "line_too_long",
         CannotCheck::RecordUnreadable => "record_unreadable",
+        CannotCheck::RunsKey => "runs_key_missing",
+        CannotCheck::ManyCommands => "too_many_commands",
+    }
+}
+
+/// What the AI is told where its commands could not be read, so that it does not run the tests
+/// again and again (afb95 on 26759c2bf L3).
+pub fn commands_unread_says(why: &str) -> &'static str {
+    match why {
+        "runs_key_missing" => {
+            "the file runs-key in AIB's data folder cannot be read, so AIB can tell no test run. \
+             Running the tests again does not help: stop and tell the person, who looks in AIB's \
+             log for it and starts AIB again"
+        }
+        "too_many_commands" => {
+            "you ran more than 5000 commands since this began, more than AIB reads back. Running \
+             the tests again does not help: stop and tell the person"
+        }
+        _ => {
+            "the commands you ran could not be read. Try once more; if it stays so, stop and tell \
+             the person"
+        }
     }
 }
 
@@ -682,11 +704,12 @@ pub fn seen_of(r: &Ran) -> RunSeen {
     if r.running {
         return RunSeen::Running;
     }
-    if r.unheard.is_some() {
-        return RunSeen::Unheard;
-    }
+    // before whether it was heard: heard, it would be no more told (18992 on 26759c2bf L1)
     if !r.clear {
         return RunSeen::Unclear;
+    }
+    if r.unheard.is_some() {
+        return RunSeen::Unheard;
     }
     match r.failed {
         Some(true) => RunSeen::Red,
@@ -743,6 +766,85 @@ pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
         running,
         unheard,
         too_long: too_long.collect(),
+    })
+}
+
+/// What AIB heard short of an `ok` of a cell whose tests it is to hear (FLOW 2.1.5 §3), by its
+/// code: `tests_red`, `tests_running`, `tests_unheard`, `tests_not_heard`, or `knives_not_heard`
+/// where a knife script is asked for too. Judged as a done's record is ([`runs_short`]): of `ran`,
+/// the runs begun in the cell, every command's last run. `None`: it is heard.
+pub fn not_heard(ran: &[Ran], knives: bool) -> Option<(&'static str, RunsShort)> {
+    let of = |only: Option<Kind>| {
+        let its = |r: &&Ran| r.kind.is_some() && (only.is_none() || r.kind == only);
+        let runs: Vec<TestRun> = ran.iter().filter(its).map(TestRun::of).collect();
+        runs_short(&runs)
+    };
+    if let Some(short) = of(None) {
+        let code = if !short.red.is_empty() {
+            "tests_red"
+        } else if !short.running.is_empty() {
+            "tests_running"
+        } else if !short.unheard.is_empty() {
+            "tests_unheard"
+        } else {
+            "tests_not_heard"
+        };
+        return Some((code, short));
+    }
+    if let Some(short) = of(Some(Kind::Tests)) {
+        return Some(("tests_not_heard", short));
+    }
+    let short = of(Some(Kind::Knives)).filter(|_| knives)?;
+    Some(("knives_not_heard", short))
+}
+
+/// What the AI is told to do about the code of [`not_heard`].
+pub fn not_heard_says(code: &str) -> &'static str {
+    match code {
+        "tests_red" => {
+            "the last run of a command in red failed. If the work is wrong, report not_ok. Else \
+             run the same command again, alone, until it is green. A command you mistyped stays \
+             red: tell the person, who can press 「這次不跑」 for this cell"
+        }
+        "tests_running" => "a test in running has not ended: wait until it ends, then report",
+        "tests_unheard" => {
+            "a test in unheard ran and AIB did not hear how it ended: run the same command again, \
+             alone, in the foreground, until it ends. One in too_long printed more than AIB \
+             reads: run it again into a file (the same command with > file 2>&1)"
+        }
+        "knives_not_heard" => {
+            "AIB heard no knife script of yours end with exit code 0 in this cell. Run it alone \
+             (bash path/knives-x.sh) until it ends, look in its output for MISSES and NOT-FALLEN, \
+             then report. Only one begun after the task came into this cell counts"
+        }
+        _ => {
+            "AIB heard no green test run of yours in this cell. Run the test command alone (no \
+             pipe, no ; && || &, one line) until it ends, then report. Only one begun after the \
+             task came into this cell counts, and one that ran no test is not green; those in \
+             unclear AIB cannot tell. If it cannot be run here, report not_ok: the person can \
+             name another tester, or press 「這次不跑」"
+        }
+    }
+}
+
+/// The most of a cell's runs shown.
+const HEARD_SHOWN: usize = 20;
+
+/// What AIB heard in a cell whose tests it is to hear, for its tester and the page: the last run
+/// of each command, newest last (`more` of them before those), and what is short of an `ok` now.
+pub fn heard_json(ran: &[Ran], knives: bool) -> Value {
+    let mut last: Vec<TestRun> = Vec::new();
+    for r in ran.iter().filter(|r| r.kind.is_some()).map(TestRun::of) {
+        last.retain(|l| !l.again(&r));
+        last.push(r);
+    }
+    let more = last.len().saturating_sub(HEARD_SHOWN);
+    let shown: Vec<Value> = last[more..].iter().map(TestRun::json).collect();
+    json!({
+        "knives": knives,
+        "runs": shown,
+        "more": more,
+        "short": not_heard(ran, knives).map(|(code, _)| code),
     })
 }
 
@@ -818,7 +920,7 @@ pub trait Inspect: Send + Sync {
     fn has_mod_tests(&self, seat: &str, head: &str, path: &str) -> Result<bool, CannotCheck>;
     /// The commands `work_audit` heard the seat run between two times (`seat.command_ran`), in
     /// the order heard, each with its exit code as heard.
-    fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<Ran>, String>;
+    fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<Ran>, CannotCheck>;
     /// FLOW 6.2.1 (變大就停): the lines added and taken away between two heads, read in the
     /// author's repository; a reader that cannot count says so (the files and time still tell).
     fn lines_between(&self, _seat: &str, _from: &str, _to: &str) -> Result<u64, CannotCheck> {
@@ -932,15 +1034,15 @@ impl Inspect for AibdInspect {
         crate::seat_worktree::file_has(&base, &self.hooks, head, path, "mod tests")
     }
 
-    fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<Ran>, String> {
+    fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<Ran>, CannotCheck> {
+        if crate::work_audit::key::missing() {
+            return Err(CannotCheck::RunsKey);
+        }
         let read = COMMANDS_READ + 1;
         let all = self
             .store
-            .events_of_seat_since("seat.command_ran", seat, from, read)
-            .map_err(|e| e.to_string())?;
-        if all.len() > COMMANDS_READ as usize {
-            return Err("more commands than are read".to_owned());
-        }
+            .events_of_seat_since("seat.command_ran", seat, from, read);
+        let all = all_read(all.map_err(|_| CannotCheck::RecordUnreadable)?)?;
         let mut said: Vec<(String, Value)> = all
             .into_iter()
             .filter(|e| e.occurred_at.as_str() <= to)
@@ -957,6 +1059,15 @@ impl Inspect for AibdInspect {
         let base = self.base_of(seat)?;
         crate::seat_worktree::lines_between(&base, &self.hooks, from, to)
     }
+}
+
+/// `all` the records asked for, one more than [`COMMANDS_READ`] at most: were there more, the
+/// last run may be one not read.
+fn all_read<T>(all: Vec<T>) -> Result<Vec<T>, CannotCheck> {
+    if all.len() > COMMANDS_READ as usize {
+        return Err(CannotCheck::ManyCommands);
+    }
+    Ok(all)
 }
 
 /// The runs the records `said` (when each was written, and what it says) tell of, those begun
@@ -1083,7 +1194,7 @@ pub fn done_fields(
     // 合回 brings committed work only; the page says so beside the list
     f.put("uncommitted", checked(json!("not_counted")));
     let heard = inspect.commands(seat, claim_at, now);
-    let read = heard.is_ok();
+    let unread = heard.as_ref().err().map(cannot);
     let runs: Vec<TestRun> = heard
         .unwrap_or_default()
         .iter()
@@ -1094,11 +1205,7 @@ pub fn done_fields(
     let shown: Vec<Value> = runs.iter().map(TestRun::json).collect();
     f.put(
         "test_runs",
-        if read {
-            said(json!(shown))
-        } else {
-            cannot(&CannotCheck::RecordUnreadable)
-        },
+        unread.unwrap_or_else(|| said(json!(shown))),
     );
     DoneSeen {
         fields: f,
@@ -1509,7 +1616,29 @@ mod tests {
             running: false,
             ..lost
         };
+        assert_eq!(seen_of(&lost), RunSeen::Unclear, "reason: never_to_be_told");
+        let lost = Ran {
+            clear: true,
+            ..lost
+        };
         assert_eq!(seen_of(&lost), RunSeen::Unheard, "reason: lost_is_unclear");
+    }
+
+    /// afb95 on 26759c2bf L4: one more record than is read is not the whole of them
+    #[test]
+    fn more_commands_than_are_read_are_not_read_at_all() {
+        let n = COMMANDS_READ as usize;
+        assert_eq!(all_read(vec![(); n]).map(|a| a.len()), Ok(n));
+        let many = all_read(vec![(); n + 1]).map(|a| a.len());
+        let want = Err(CannotCheck::ManyCommands);
+        assert_eq!(many, want, "reason: last_run_not_read");
+        for why in [CannotCheck::ManyCommands, CannotCheck::RunsKey] {
+            let says = commands_unread_says(cannot_code(&why));
+            assert!(
+                says.contains("does not help"),
+                "reason: run_again_and_again"
+            );
+        }
     }
 
     // 2.1.5 (R25; afb95 on 7742a6679 L1) what a claim asks for and whether a page is touched: read
@@ -1567,7 +1696,11 @@ mod tests {
         assert_eq!(of(vec![rec(5, 50, gone())]), [], "reason: begun_before");
         // not let run: it did not begin, and one before it stands
         let no = json!({ "background": "ended", "refused": true });
-        let said = vec![rec(20, 20, ended(true)), rec(30, 30, begun()), rec(30, 31, no)];
+        let said = vec![
+            rec(20, 20, ended(true)),
+            rec(30, 30, begun()),
+            rec(30, 31, no),
+        ];
         assert_eq!(of(said), [RunSeen::Red], "reason: refused_counted");
         // another key's, and one kept before records said what they are, cannot be told
         let other = json!({ "same": "j:1", "failed": false });

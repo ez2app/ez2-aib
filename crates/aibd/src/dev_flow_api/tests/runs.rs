@@ -87,6 +87,49 @@ fn a_run_of_no_test_is_not_a_green_one() {
     assert_eq!(code(&said).1, "no_test_record", "reason: none_ran_passed");
 }
 
+// RUN5 (18992, afb95 on 26759c2bf M1) a red test inside another program is a red test, and one
+// inside a program AIB does not know is on the ticket
+#[test]
+fn a_red_test_inside_another_program_is_not_passed_on_anothers_green() {
+    let h = here();
+    let wrapped = "caffeinate -i cargo test -p b";
+    let odd = "foo cargo test -p c";
+    let runs = [(wrapped, true), (odd, true), (TEST, false)];
+    let item = handed_in(&h, runs.map(|(c, red)| tk::Ran::new(c, red)).to_vec());
+    match pass(&h, &item, "v1") {
+        Ok((StatusCode::CONFLICT, v)) => {
+            assert_eq!(v["red"], json!([wrapped]), "reason: red_not_seen");
+            assert_eq!(v["unclear"], json!([odd]), "reason: odd_not_seen");
+        }
+        other => panic!("reason: red_passed {:?}", code(&other)),
+    }
+}
+
+// RUN6 (afb95 on 26759c2bf L3) commands that cannot be read: the done is not taken, its writer is
+// told that running them again does not help, and the person sees it on the card
+#[test]
+fn a_done_whose_commands_are_not_read_says_so() {
+    let h = here();
+    let item = h.another("Crates", &[A], &[B]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    *h.repo.runs_unread.lock().expect("unread") = true;
+    match h.seat(A, &file(&item, "done", DONE_TEXT, "d1")) {
+        Ok((StatusCode::CONFLICT, v)) => {
+            assert_eq!(v["code"], "cannot_check");
+            assert_eq!(v["fields"]["test_runs"], "runs_key_missing");
+            let says = text(&v["says"]);
+            assert!(says.contains("does not help"), "reason: run_again {says}");
+        }
+        other => panic!("reason: unread_taken {:?}", code(&other)),
+    }
+    let db = Ok(h.db.clone());
+    let v = crate::dev_flow_timeline::timeline_answer(true, db, &h.store, &item, &HashMap::new());
+    let v = ok(v);
+    let lines = v["lines"].as_array().expect("reason: no_lines");
+    let told = lines.iter().any(|l| l["why"] == "runs_not_read");
+    assert!(told, "reason: not_on_the_card");
+}
+
 // RUN2 the same work with no better test record is nothing new, and so is one that had a good one
 #[test]
 fn the_same_work_is_handed_in_again_only_for_a_test_record_it_had_not() {

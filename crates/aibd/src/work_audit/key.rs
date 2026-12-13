@@ -61,6 +61,12 @@ pub fn key() -> Option<&'static Key> {
     KEY.get().and_then(Option::as_ref)
 }
 
+/// aibd looked for the key at its start and has none: every run is one that cannot be told, and
+/// running it again changes nothing.
+pub fn missing() -> bool {
+    KEY.get().is_some_and(Option::is_none)
+}
+
 /// Read the key in `data`, made the first time (once, at aibd start).
 pub fn load(data: &Path) {
     let got = read_or_make(&data.join(FILE));
@@ -68,6 +74,15 @@ pub fn load(data: &Path) {
         tracing::warn!(error = %e, "{FILE} not read: no test run can be told");
     }
     let _ = KEY.set(got.ok());
+}
+
+/// `b` in the file `p`, on the disk: a name given to what is not may be left on an empty file
+/// when the power goes, and that is no key for good (afb95 on 26759c2bf L3).
+fn keep(p: &Path, b: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut f = std::fs::OpenOptions::new().write(true).open(p)?;
+    f.write_all(b)?;
+    f.sync_all()
 }
 
 /// The key in `p`. One that is there and is not a key is left as it is (afb95 r3 L5: never
@@ -80,7 +95,7 @@ fn read_or_make(p: &Path) -> std::io::Result<Key> {
         let name = format!("{FILE}.{}", hex(&Sha256::digest(b)[..8]));
         let new = p.with_file_name(name);
         let made = crate::platform::new_private_file(&new)
-            .and_then(|()| std::fs::write(&new, b))
+            .and_then(|()| keep(&new, &b))
             .and_then(|()| std::fs::hard_link(&new, p));
         let _ = std::fs::remove_file(&new);
         match made {

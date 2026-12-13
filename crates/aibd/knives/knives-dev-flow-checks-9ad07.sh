@@ -104,6 +104,108 @@ ku crates/aibd/src/dev_flow_tickets.rs '            (Some(a), Some(b)) => a == b
 kt '        Some(false) if r.none_ran => RunSeen::NoneRan,' \
    '        Some(false) if r.none_ran => RunSeen::Green,' \
    a_run_of_no_test_is_not_a_green_one
+# ---- what a command is (aib-core runs.rs; afb95 on 26759c2bf L4) ----
+ko() { python3 -I scripts/knife.py crates/aib-core/src/runs.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-core --locked --lib runs::tests::; }
+# DCR1 (18992, afb95 on 26759c2bf M1) a test inside caffeinate cannot be told
+ko '            "caffeinate" => after_flags(rest, &["-t", "-w"]),' \
+   '            "caffeinate-" => after_flags(rest, &["-t", "-w"]),' \
+   the_program_really_run_says_what_a_command_is
+# DCR2 (M1) a test inside a program not known is not seen at all
+ko '        n => other(n, args, depth),' '        n => other(n, args, depth).filter(|_| false),' \
+   a_code_that_may_be_anothers_is_not_told
+# DCR3 (M1, the other way) what only shows the words is a test
+ko '    if SHOWS.contains(&name) {' '    if SHOWS.contains(&name) && depth > DEPTH {' \
+   the_program_really_run_says_what_a_command_is
+# DCR4 (afb95 L1) two folders' scripts of one name are one command
+ko 'let who = if knives_file(first) { first } else { &name };' 'let who = &name;' \
+   one_run_again_into_a_file_is_the_same_command
+# DCR5 (afb95 L1) the words a text is given are left out: another argument is the same command
+ko '            what: format!("{}{INSIDE}{}", run.what, rest.join(WORD)),' \
+   '            what: run.what.clone(),' \
+   one_run_again_into_a_file_is_the_same_command
+# DCR6 `bash -n` is a run of the knives
+ko "        if a.contains('n') {" "        if a.contains('n') && depth > DEPTH {" \
+   the_program_really_run_says_what_a_command_is
+# DCR7 (afb95 r3 N1) `ssh -f`: its 0 at once is the far test's
+ko "            clear &= !own.contains('f');" "            clear &= !own.contains('f') || clear;" \
+   a_code_that_may_be_anothers_is_not_told
+# DCR8 (18992 on dd2055918 M1) where it prints to makes it another command
+ko '            if !core::mem::take(&mut self.file) {' '            if !core::mem::take(&mut self.file) || true {' \
+   one_run_again_into_a_file_is_the_same_command
+# DCR9 a text four deep is read
+ko '    if depth > DEPTH {' '    if depth > DEPTH + 1 {' \
+   a_command_is_read_three_texts_deep_and_no_deeper
+# DCR10 an output cut short says that no test ran
+ko '    if output.contains("truncated") {' '    if output.contains("truncated ") {' \
+   a_test_run_that_ran_no_test_is_told_by_what_it_printed
+# DCR11 `cd a; cargo test`: the test is told though the folder was not entered
+ko '        [cd, then] if lexed.between == ["&&"] && cd.len() == 2' \
+   '        [cd, then] if !lexed.between.is_empty() && cd.len() == 2' \
+   a_code_that_may_be_anothers_is_not_told
+# DCR12 (18992 on 26759c2bf L2) the shell of codex on Windows is not read
+ko 'n if n.ends_with("powershell")' 'n if n == "powershell"' \
+   a_code_that_may_be_anothers_is_not_told
+# DCR13 (afb95 L4) another seat's events are this one's
+python3 -I scripts/knife.py crates/aib-store/src/lib.rs \
+   '        let rows = st.query_map(params![low, event_type, seat, limit], |r| {' \
+   '        let rows = st.query_map(params![low, event_type, if seat == "a" { "b" } else { seat }, limit], |r| {' \
+   --expect-fail a_seats_events_since_a_time_are_read_from_near_it \
+   -- cargo test -p aib-store --locked --test store a_seats_events_since_a_time_are_read_from_near_it
+# DCR14 (18992 r3 L4) read from the time itself: one written a moment before by another clock is lost
+python3 -I scripts/knife.py crates/aib-store/src/lib.rs "'-60 seconds'" "'-0 seconds'" \
+   --expect-fail a_seats_events_since_a_time_are_read_from_near_it \
+   -- cargo test -p aib-store --locked --test store a_seats_events_since_a_time_are_read_from_near_it
+# DCR15 (afb95 L4) one more command than is read is let go by
+kt '    if all.len() > COMMANDS_READ as usize {' '    if all.len() > COMMANDS_READ as usize + 1 {' \
+   more_commands_than_are_read_are_not_read_at_all
+# DCR16 (18992 on 26759c2bf L1) one that could never be told stops a pass as not heard
+kt '    if !r.clear {' '    if !r.clear && r.unheard.is_none() {' \
+   a_test_run_behind_a_pipe_or_a_second_line_cannot_be_told
+# DCR17 (afb95 L3) commands not read: the person is not told why the task is still with its writer
+ks '            self.tell_not_taken(f, seen.head.as_deref(), RUNS_NOT_READ, 0);' \
+   '            let _ = RUNS_NOT_READ; // knife' \
+   a_done_whose_commands_are_not_read_says_so
+
+# ---- a cell whose tests AIB is to hear (§3; tests/heard.rs, tests/template.rs) ----
+kh() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::; }
+# DCH1 an ok is taken whatever was heard
+kh crates/aibd/src/dev_flow_steps.rs '                    self.tests_heard(r, o, knives)?;' \
+   '                    let _ = self.tests_heard(r, o, knives); // knife' \
+   an_ok_is_taken_once_every_test_heard_is_green
+# DCH2 the other way: a not_ok needs green tests too
+kh crates/aibd/src/dev_flow_steps.rs '                if ok {
+                    self.tests_heard' '                if ok || r.result != REPORT_OK {
+                    self.tests_heard' \
+   a_not_ok_and_a_cell_that_asks_for_nothing_are_taken_as_before
+# DCH3 the runs of the cell before count
+kh crates/aibd/src/dev_flow_steps.rs '        let ran = self.inspect.commands(r.seat, &step.at, r.now);' \
+   '        let ran = self.inspect.commands(r.seat, AT_FIRST, r.now); const AT_FIRST: &str = "0"; // knife' \
+   only_the_runs_of_this_cell_count
+# DCH4 a knives cell takes a test alone
+kh crates/aibd/src/dev_flow_tickets.rs '    let short = of(Some(Kind::Knives)).filter(|_| knives)?;' \
+   '    let short = of(Some(Kind::Knives)).filter(|_| knives && ran.is_empty())?;' \
+   a_knives_cell_needs_a_test_and_a_knife_script
+# DCH5 and a knife script alone
+kh crates/aibd/src/dev_flow_tickets.rs '    if let Some(short) = of(Some(Kind::Tests)) {' \
+   '    if let Some(short) = of(Some(Kind::Tests)).filter(|_| !knives) {' \
+   a_knives_cell_needs_a_test_and_a_knife_script
+# DCH6 a seat AIB does not hear is named all the same
+kh crates/aibd/src/dev_flow_api.rs '        if heard && !crate::dev_flow_receipt::is_heard(' \
+   '        if heard && b.seat.is_empty() && !crate::dev_flow_receipt::is_heard(' \
+   a_seat_aib_does_not_hear_is_not_named_for_it
+# DCH7 and its row does not say so
+kh crates/aibd/src/dev_flow_testers.rs 'json!(heard && !is_heard(self.store, seat)?);' 'json!(heard && is_heard(self.store, seat)?);' \
+   a_seat_aib_does_not_hear_is_not_named_for_it
+# DCH8 the template's cells take the tester's word
+kh crates/aibd/src/dev_flow_template.rs '        proof: proof.map(|(_, w)| (*w).to_owned()),' \
+   '        proof: proof.map(|(_, w)| (*w).to_owned()).filter(|_| part.is_empty()),' \
+   its_cells_are_walked_one_by_one_on_tests_aib_heard
+# DCH9 the tester is not told what AIB looks at
+kh crates/aib-store/src/flow/custom.rs '        out.push_str(HEARD_WORDS);' '        out.push_str(&HEARD_WORDS[..0]);' \
+   what_was_heard_is_shown
+
 # DCK35 (afb95 r3 M1) one whose result was not heard is passed on another's green
 kt '    let no_result = !running.is_empty() || !unheard.is_empty();' '    let no_result = !running.is_empty();' \
    a_test_whose_result_was_not_heard_is_not_passed_on_anothers_green

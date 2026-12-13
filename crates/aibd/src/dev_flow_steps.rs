@@ -468,11 +468,15 @@ fn cannot_stop(f: &tk::Fields) -> Result<(), Stop> {
         .into_iter()
         .map(|(n, why)| (n.to_owned(), json!(why)))
         .collect();
+    let mut more = json!({ "fields": fields });
+    if let Some(why) = more["fields"][TEST_RUNS].as_str() {
+        more["says"] = json!(tk::commands_unread_says(why));
+    }
     Err(answer(
         StatusCode::CONFLICT,
         "cannot_check",
         "AIB could not check this itself, so the ticket is not filed (沒辦法核)",
-        json!({ "fields": fields }),
+        more,
     ))
 }
 
@@ -492,6 +496,9 @@ fn read_back<T>(field: &'static str, got: Option<T>) -> Result<T, Stop> {
 /// could not be read.
 pub const BRINGS_PYTHON: &str = "python";
 pub const NOT_READ: &str = "not_read";
+pub const RUNS_NOT_READ: &str = "runs_not_read";
+/// The done's field of the test runs heard.
+const TEST_RUNS: &str = "test_runs";
 
 /// The `aggregate_id` of an item's hand-ins not taken.
 pub fn not_taken_of(item: &str) -> String {
@@ -1878,6 +1885,9 @@ impl Steps {
         let shown = early.as_ref().map(|l| commits_of(l)).unwrap_or_default();
         let early = tk::early_field(early);
         seen.fields.put("before_commits", early);
+        if seen.fields.cannot().iter().any(|(n, _)| *n == TEST_RUNS) {
+            self.tell_not_taken(f, seen.head.as_deref(), RUNS_NOT_READ, 0);
+        }
         cannot_stop(&seen.fields)?;
         if again {
             let last = match rd(self.db.latest_done(&f.item.id))? {
@@ -2682,7 +2692,13 @@ impl Steps {
         };
         let proof = match rd(receipt::wanted(&self.db, &o.cell, o.version))? {
             Wanted::Nothing if r.run.is_none() => return Ok(None),
-            Wanted::Nothing => {
+            Wanted::Heard { knives } if r.run.is_none() => {
+                if ok {
+                    self.tests_heard(r, o, knives)?;
+                }
+                return Ok(None);
+            }
+            Wanted::Nothing | Wanted::Heard { .. } => {
                 return no(
                     "receipt_not_wanted",
                     "this cell asks for no receipt: name none",
@@ -2717,6 +2733,69 @@ impl Steps {
             Ok(named) => Ok(Some(named)),
             Err(code) => no(code, receipt::why_not(code)),
         }
+    }
+
+    /// 2.1.5 §3: AIB heard the reporting seat run a test in this step, the last run of each green,
+    /// and where `knives` a knife script too ([`tk::not_heard`]); else the 409 says what is short
+    /// and nothing is kept. Which commit they ran on is not looked at: that is a receipt's.
+    fn tests_heard(&self, r: &Reporting<'_>, o: &OwnCell, knives: bool) -> Result<(), Stop> {
+        let Some(step) = rd(self.db.step(&o.step))? else {
+            return Err(Stop::Failed(crate::dev_flow::not_finished()));
+        };
+        let ran = self.inspect.commands(r.seat, &step.at, r.now);
+        let ran = ran.map_err(|e| {
+            let why = tk::cannot_code(&e);
+            let says = tk::commands_unread_says(why);
+            let of = json!({ "cell": o.cell, "why": why });
+            answer(StatusCode::CONFLICT, "cannot_check", says, of)
+        })?;
+        let Some((code, short)) = tk::not_heard(&ran, knives) else {
+            return Ok(());
+        };
+        Err(answer(
+            StatusCode::CONFLICT,
+            code,
+            tk::not_heard_says(code),
+            json!({
+                "cell": o.cell,
+                "since": step.at,
+                "red": short.red,
+                "unclear": short.unclear,
+                "running": short.running,
+                "unheard": short.unheard,
+                "too_long": short.too_long,
+            }),
+        ))
+    }
+
+    /// What AIB heard the tester of `item` run in the cell it stands in ([`tk::heard_json`]);
+    /// null: AIB is to hear nothing there. `runs` null: not read.
+    pub(crate) fn heard_here(&self, item: &str, now: &str) -> aib_store::Result<Value> {
+        let Some(step) = self.db.last_step(item)? else {
+            return Ok(Value::Null);
+        };
+        let Some((cell, version)) = self.db.step_custom(&step.id)? else {
+            return Ok(Value::Null);
+        };
+        let Wanted::Heard { knives } = receipt::wanted(&self.db, &cell, version)? else {
+            return Ok(Value::Null);
+        };
+        let Some(seat) = self.db.tester(item)? else {
+            return Ok(Value::Null);
+        };
+        Ok(match self.inspect.commands(&seat, &step.at, now) {
+            Ok(ran) => tk::heard_json(&ran, knives),
+            Err(e) => {
+                let why = tk::cannot_code(&e);
+                json!({
+                    "knives": knives,
+                    "runs": null,
+                    "more": 0,
+                    "short": "cannot_check",
+                    "why": why,
+                })
+            }
+        })
     }
 
     /// The version the step entered the cell at asks for nothing the flow does not do yet (§1,
@@ -4065,6 +4144,10 @@ pub(crate) mod stand {
         pub(crate) now: Mutex<Option<String>>,
         pub(crate) files: Mutex<Vec<String>>,
         pub(crate) runs: Mutex<Vec<tk::Ran>>,
+        /// The commands cannot be read.
+        pub(crate) runs_unread: Mutex<bool>,
+        /// Whose commands were asked for, from when to when.
+        pub(crate) runs_of: Mutex<Vec<(String, String, String)>>,
         pub(crate) mod_tests: Mutex<Vec<String>>,
         /// The copy's head cannot be read (沒辦法核).
         pub(crate) unreadable: Mutex<bool>,
@@ -4095,6 +4178,8 @@ pub(crate) mod stand {
                 now: Mutex::new(None),
                 files: Mutex::new(vec!["crates/basket/src/lib.rs".to_owned()]),
                 runs: Mutex::new(vec![tk::Ran::new("cargo test -p basket", false)]),
+                runs_unread: Mutex::new(false),
+                runs_of: Mutex::new(Vec::new()),
                 mod_tests: Mutex::new(vec!["crates/basket/src/lib.rs".to_owned()]),
                 unreadable: Mutex::new(false),
                 before: Mutex::new(Vec::new()),
@@ -4237,7 +4322,12 @@ pub(crate) mod stand {
                 .any(|p| p == path))
         }
 
-        fn commands(&self, _: &str, _: &str, _: &str) -> Result<Vec<tk::Ran>, String> {
+        fn commands(&self, seat: &str, from: &str, to: &str) -> Result<Vec<tk::Ran>, CannotCheck> {
+            let of = (seat.to_owned(), from.to_owned(), to.to_owned());
+            self.runs_of.lock().expect("runs of").push(of);
+            if *self.runs_unread.lock().expect("unread") {
+                return Err(CannotCheck::RunsKey);
+            }
             Ok(self.runs.lock().expect("runs").clone())
         }
     }

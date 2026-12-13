@@ -58,7 +58,7 @@ use aib_core::flowrec::event::{
 };
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{
-    custom_id_of, guarded_at, refusal_id, text_setting, CellReportRow, CustomEdit,
+    custom_id_of, guarded_at, heard_of, refusal_id, text_setting, CellReportRow, CustomEdit,
     CustomVersionRow, FromProposal, GuardPass, GuardPassed, NewCustom, ProposalLimits,
     ProposalMarkRow, ProposalRow, RefusalRow, Reported, KIND_ASK, KIND_CUSTOM, MINUTE_MS,
     REPORT_NOT_OK, REPORT_OK,
@@ -245,13 +245,18 @@ pub(crate) fn check_body(v: &Value) -> Result<Body, Refused> {
     };
     let proof = match b.proof.as_deref() {
         None | Some("none") => None,
-        Some(w) if Proof::parse(w).is_some() => b.proof,
-        Some(_) => return Err(bad("proof", "proof is none, suite or knives")),
+        Some(w) if Proof::parse(w).is_some() || heard_of(w).is_some() => b.proof,
+        Some(_) => {
+            return Err(bad(
+                "proof",
+                "proof is none, heard, heard_knives, suite or knives",
+            ));
+        }
     };
     if proof.is_some() && worker.is_none() {
         return Err(bad(
             "proof_needs_tester",
-            "a receipt is read for a cell the tester works: give the cell to the tester",
+            "proof is of a cell the tester works: give the cell to the tester",
         ));
     }
     if let Some(w) = receipt_not_had(proof.as_deref()) {
@@ -1942,6 +1947,7 @@ pub(crate) fn read_answer(db: &FlowDb, steps: Option<&Steps>, seat: &str, body: 
         .step(&o.step)
         .map_err(read_failed)?
         .ok_or_else(not_finished)?;
+    let now = crate::sessions::now_rfc3339();
     Ok((
         StatusCode::OK,
         json!({
@@ -1951,6 +1957,7 @@ pub(crate) fn read_answer(db: &FlowDb, steps: Option<&Steps>, seat: &str, body: 
             "version": o.version,
             "prompt": step.prompt,
             "receipt": receipt::view(db, &b.item, &o.cell, o.version).map_err(read_failed)?,
+            "heard": steps.heard_here(&b.item, &now).map_err(read_failed)?,
         }),
     ))
 }
@@ -2250,6 +2257,15 @@ pub(crate) fn item_answer(db: &FlowDb, item: &str) -> Said {
     ))
 }
 
+/// [`item_answer`], and in the cell it stands in what AIB heard its tester run there (2.1.5 §3).
+pub(crate) fn item_heard(db: &FlowDb, steps: Option<&Steps>, item: &str, now: &str) -> Said {
+    let (status, mut v) = item_answer(db, item)?;
+    if let Some(steps) = steps.filter(|_| !v["in_cell"].is_null()) {
+        v["in_cell"]["heard"] = steps.heard_here(item, now).map_err(read_failed)?;
+    }
+    Ok((status, v))
+}
+
 async fn read_off(f: impl FnOnce(&FlowDb) -> Said + Send + 'static) -> Response {
     let got = tokio::task::spawn_blocking(move || {
         let db: Arc<FlowDb> = gate(plugin_on(), opened())?;
@@ -2272,7 +2288,11 @@ pub async fn cell(UrlPath(id): UrlPath<String>) -> Response {
 
 /// `GET /api/v1/dev-flow/items/{id}/custom`: the 問你 a task waits at and its refusals.
 pub async fn item(UrlPath(id): UrlPath<String>) -> Response {
-    read_off(move |db| item_answer(db, &id)).await
+    read_off(move |db| {
+        let now = crate::sessions::now_rfc3339();
+        item_heard(db, crate::dev_flow_steps::steps().as_deref(), &id, &now)
+    })
+    .await
 }
 
 #[cfg(test)]

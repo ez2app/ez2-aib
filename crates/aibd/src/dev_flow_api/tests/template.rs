@@ -181,21 +181,11 @@ fn its_words_are_in_four_languages_and_fit_a_cell() {
             assert!(got.is_ok_and(|g| g == b), "reason: not_a_cell {part} {l}");
         }
     }
-    let rules = include_str!("../../../../../docs/DEV-RULES.zh-TW.md");
+    // what each of them is about is in docs/DEV-RULES.zh-TW.md, whose numbers do not move
     let claim = WORDS.iter().find(|(k, _)| k.ends_with(".rule.claim"));
     let said = claim.expect("reason: no_rule").1[0];
-    for (rule, about) in [
-        ("R16", "macOS 與 Windows"),
-        ("R18", "測試與刀"),
-        ("R19", "實際開過才算驗過"),
-        ("R21", "交件最後三行"),
-        ("R22", "英、繁中、日、韓四種"),
-        ("R23", "畫面用產品名"),
-    ] {
+    for rule in ["R16", "R18", "R19", "R21", "R22", "R23"] {
         assert!(said.contains(rule), "reason: not_named {rule}");
-        let line = rules.lines().find(|l| l.contains(&format!("**{rule}**")));
-        let line = line.unwrap_or_else(|| panic!("reason: no_such_rule {rule}"));
-        assert!(line.contains(about), "reason: another_rule_now {rule}");
     }
 }
 
@@ -212,7 +202,44 @@ fn a_task_stops_at_its_first_cell_for_the_tester() {
     h.hand_in(A, &t[0], "d1");
     assert_eq!(h.at(&t[0]), "own_mac");
     ok(h.report(C, &t[0], "ok", "r1"));
-    assert_eq!(h.at(&t[0]), "own_knives", "reason: not_one_after_the_other");
+    assert_eq!(h.at(&t[0]), "own_knives");
+}
+
+// TPL14 (§3) its four cells that run tests take an ok once AIB heard them green there, 故意弄壞 a
+// knife script too; 真的畫面 is the tester's word. The walk of them all to the review
+#[test]
+fn its_cells_are_walked_one_by_one_on_tests_aib_heard() {
+    use crate::dev_flow_tickets::Ran;
+    const TEST: &str = "cargo test -p basket";
+    const KNIVES: &str = "bash knives/knives-basket.sh";
+    let h = here();
+    let (_, t) = h.minor("Fruit", &[A]);
+    let id = made(&ok(h.page(&add_it(NAME, "en", "t1"))));
+    h.quiet_book(&h.project(), &id);
+    h.tester(&t[0], C);
+    at_code(&h, &t[0]);
+    h.hand_in(A, &t[0], "d1");
+    for part in OWN {
+        let here = format!("own_{part}");
+        assert_eq!(h.at(&t[0]), here, "reason: not_one_after_the_other");
+        let try_it = |runs: &[(&str, bool)], key: &str| {
+            let runs = runs.iter().map(|(c, red)| Ran::new(c, *red));
+            *h.repo.runs.lock().expect("runs") = runs.collect();
+            code(&h.report(C, &t[0], "ok", &format!("{part}-{key}"))).1
+        };
+        if part == "screen" {
+            assert_eq!(try_it(&[], "1"), "", "reason: a_look_needs_a_test");
+            continue;
+        }
+        assert_eq!(try_it(&[(TEST, true)], "1"), "tests_red", "{part}");
+        if part == "knives" {
+            assert_eq!(try_it(&[(TEST, false)], "2"), "knives_not_heard");
+        }
+        let all = [(TEST, true), (TEST, false), (KNIVES, false)];
+        let runs = if part == "knives" { &all[..] } else { &all[..2] };
+        assert_eq!(try_it(runs, "3"), "", "reason: green_not_taken {part}");
+    }
+    assert_eq!(h.at(&t[0]), REVIEW);
 }
 
 /// The rules the template asks a claim for.

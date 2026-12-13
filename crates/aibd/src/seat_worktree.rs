@@ -1140,6 +1140,11 @@ pub enum CannotCheck {
     LongLine,
     /// What AIB kept itself (a ticket, what it read of a done) does not read back.
     RecordUnreadable,
+    /// The key that tells one test command from another is not there
+    /// ([`crate::work_audit::key::missing`]).
+    RunsKey,
+    /// The seat ran more commands than are read back.
+    ManyCommands,
 }
 
 /// A ticket id aibd puts in a ref name: 1–64 of a-z 0-9 `_` `-`, not starting with `-` (a

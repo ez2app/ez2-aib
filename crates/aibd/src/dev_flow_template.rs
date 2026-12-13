@@ -9,8 +9,10 @@
 //! - A cell of the person's whose name and words are the template's already is the one used; other
 //!   words under the name are refused and named, so adding it again after the rulebook was deleted
 //!   works (18992 r1 L1).
-//! - AIB does not check here that a test was run: what a tester says of a cell is its word
-//!   ([`crate::dev_flow_not_run`] says so on the page).
+//! - A tester's `ok` of the Mac, Windows and Linux cells is taken once AIB heard a test of it
+//!   green in the cell, of 故意弄壞 once it heard a knife script too ([`PROOF`]). On which commit,
+//!   and what was seen on 真的畫面, is the tester's word ([`crate::dev_flow_not_run`] says so on
+//!   the page).
 
 use crate::dev_flow_custom::{new_id, AiIn, Body, CELL_PREFIX};
 use crate::dev_flow_rulebook::{self as rb, Lang, Word};
@@ -19,7 +21,7 @@ use aib_core::graph::{
     Exits, Setting, ALL_OF_CLAIM, ALL_OF_WEB, CHECK_R1, CUSTOM_CELL, RULES_ALL, RULES_CHECKED,
     RULES_LEAST,
 };
-use aib_store::flow::custom::{first_version, CustomVersionRow, KIND_CUSTOM};
+use aib_store::flow::custom::{first_version, CustomVersionRow, HEARD, HEARD_KNIVES, KIND_CUSTOM};
 use aib_store::flow::testers::TESTER;
 use aib_store::flow::{builtin_cells, Cell, Line, Rule, Scope, BUILTIN_STRICT};
 
@@ -31,6 +33,13 @@ pub const NOTE_PREFIX: &str = "template:";
 const KEY: &str = "ui.devflow.template.aib_dev.";
 /// Its own cells, in their order: each one's key in the rulebook is `own_` and this.
 pub const OWN: [&str; 5] = ["mac", "knives", "win", "linux", "screen"];
+/// What AIB is to hear at each of them before an `ok` is taken (2.1.5 §3); the others: nothing.
+const PROOF: [(&str, &str); 4] = [
+    ("mac", HEARD),
+    ("knives", HEARD_KNIVES),
+    ("win", HEARD),
+    ("linux", HEARD),
+];
 /// The rule each of these cells has besides the built-in ones.
 const ADDED: [(&str, &str); 4] = [
     ("claim", "claim"),
@@ -221,6 +230,7 @@ fn word(part: &str, lang: Lang) -> &'static str {
 /// The words of the template's own cell `part`.
 pub fn body(part: &str, lang: Lang) -> Body {
     let of = |what: &str| word(&format!("{part}.{what}"), lang).to_owned();
+    let proof = PROOF.iter().find(|(p, _)| *p == part);
     Body {
         name: of("name"),
         todo: of("todo"),
@@ -230,7 +240,7 @@ pub fn body(part: &str, lang: Lang) -> Body {
         review: false,
         actions: Vec::new(),
         worker: Some(TESTER.to_owned()),
-        proof: None,
+        proof: proof.map(|(_, w)| (*w).to_owned()),
     }
 }
 

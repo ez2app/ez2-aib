@@ -934,7 +934,7 @@ mod tests {
         fn has_mod_tests(&self, _: &str, _: &str, _: &str) -> Result<bool, CannotCheck> {
             Ok(false)
         }
-        fn commands(&self, _: &str, _: &str, _: &str) -> Result<Vec<Ran>, String> {
+        fn commands(&self, _: &str, _: &str, _: &str) -> Result<Vec<Ran>, CannotCheck> {
             Ok(Vec::new())
         }
         fn lines_between(&self, _: &str, _: &str, _: &str) -> Result<u64, CannotCheck> {

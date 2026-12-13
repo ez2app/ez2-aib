@@ -16,6 +16,7 @@
 use crate::dev_flow::{body_sha, read_failed, Refused};
 use crate::dev_flow_api::{bad, check_idem, kept, kept_text, key_of, parse, wrote, Said};
 use crate::dev_flow_custom::{new_id, stopped, tell_not_run, words_ok};
+use crate::dev_flow_receipt::Wanted;
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{book_in, own_entry, spot_of, to_be_tested, Spot, Steps, Stop, CODE};
 use crate::dev_flow_time::Planned;
@@ -346,7 +347,19 @@ pub(crate) fn came_json(r: &CellResult) -> Value {
 /// [`came_json`] of every own cell of `item` something came of, in its rulebook's order.
 pub(crate) fn came_of(db: &FlowDb, item: &str, book: &str) -> aib_store::Result<Vec<Value>> {
     let all = db.cell_results(item, book)?;
-    Ok(all.iter().map(came_json).collect())
+    let mut out = Vec::with_capacity(all.len());
+    for r in &all {
+        let mut v = came_json(r);
+        // 2.1.5 §3: taken only because AIB heard its tests green ([`Steps::cell_report`])
+        if let (CellCame::Said, Some(said)) = (r.came, &r.report) {
+            let wanted = crate::dev_flow_receipt::wanted(db, &said.cell, said.version)?;
+            if let Wanted::Heard { knives } = wanted {
+                v["heard"] = json!({ "knives": knives });
+            }
+        }
+        out.push(v);
+    }
+    Ok(out)
 }
 
 /// The own cells of one rulebook, for the page.

@@ -268,8 +268,8 @@ fn assigns(word: &str) -> bool {
     })
 }
 
-/// What one command runs; what only goes before it (`env`, `timeout`, `nice`, `time`) is taken
-/// off.
+/// What one command runs; what only goes before it (`env`, `timeout`, `nohup`, `caffeinate`, …)
+/// is taken off (18992, afb95 on 26759c2bf M1).
 fn simple(words: &[String], depth: usize) -> Option<Run> {
     let mut left = words;
     let mut clear = true;
@@ -278,7 +278,27 @@ fn simple(words: &[String], depth: usize) -> Option<Run> {
         let name = program(first);
         left = match name.as_str() {
             _ if assigns(first) => rest,
-            "env" => after_flags(rest, &["-u"]),
+            "env" => after_flags(rest, &["-u", "-C", "--unset", "--chdir"]),
+            "nohup" => rest,
+            "command" => {
+                // `-v` only says where it is
+                if rest.first().is_some_and(|a| a == "-v" || a == "-V") {
+                    return None;
+                }
+                after_flags(rest, &[])
+            }
+            "exec" => after_flags(rest, &["-a"]),
+            "caffeinate" => after_flags(rest, &["-t", "-w"]),
+            "sudo" => after_flags(rest, &["-u", "-g", "-h", "-p", "-C", "-T", "-D", "-R"]),
+            "stdbuf" => after_flags(rest, &["-i", "-o", "-e"]),
+            "arch" => after_flags(rest, &["-e"]),
+            "ionice" => after_flags(rest, &["-c", "-n"]),
+            "taskpolicy" => after_flags(rest, &["-c", "-d", "-g", "-t", "-l"]),
+            "setsid" => {
+                // `-f`: gone to the background, 0 at once
+                clear &= !rest.first().is_some_and(|a| a == "-f" || a == "--fork");
+                after_flags(rest, &[])
+            }
             "timeout" | "gtimeout" => after_flags(rest, &["-k", "-s"]).get(1..)?,
             "nice" => after_flags(rest, &["-n"]),
             "time" => after_flags(rest, &[]),
@@ -290,9 +310,11 @@ fn simple(words: &[String], depth: usize) -> Option<Run> {
             _ => {
                 let run = run_of(&name, rest, depth)?;
                 let before = words[..words.len() - left.len()].join(WORD);
+                // two folders' scripts of one name are two (afb95 on 26759c2bf L1)
+                let who = if knives_file(first) { first } else { &name };
                 return Some(Run {
                     clear: run.clear && clear,
-                    what: format!("{before}{INSIDE}{name}{WORD}{}", run.what),
+                    what: format!("{before}{INSIDE}{who}{WORD}{}", run.what),
                     ..run
                 });
             }
@@ -313,6 +335,8 @@ fn after_flags<'a>(words: &'a [String], takes: &[&str]) -> &'a [String] {
     words.get(i..).unwrap_or(&[])
 }
 
+const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "dash", "ksh"];
+
 /// What the program `name` runs, told its words; its [`Run::what`] is of those.
 fn run_of(name: &str, args: &[String], depth: usize) -> Option<Run> {
     let has = |all: &[&str]| args.iter().any(|a| all.contains(&a.as_str()));
@@ -324,14 +348,18 @@ fn run_of(name: &str, args: &[String], depth: usize) -> Option<Run> {
     };
     match name {
         "cargo" => cargo(args),
-        "bash" | "sh" | "zsh" | "dash" | "ksh" => shell(args, depth),
+        n if SHELLS.contains(&n) => shell(args, depth),
         "ssh" => ssh(args, depth),
-        "powershell" | "pwsh" => {
+        // with no quotes round it a POSIX reader leaves no `\` in its path (18992 L2)
+        n if n.ends_with("powershell") || n.ends_with("pwsh") => {
             let at = args.iter().position(|a| {
                 let a = a.to_ascii_lowercase();
                 a == "-command" || a == "-c"
-            })?;
-            windows(at)
+            });
+            match at {
+                Some(at) => windows(at),
+                None => other(n, args, depth),
+            }
         }
         "cmd" => {
             let mut all = args.iter();
@@ -343,9 +371,38 @@ fn run_of(name: &str, args: &[String], depth: usize) -> Option<Run> {
             let run = whole(Kind::Knives);
             run.filter(|_| !none && args.iter().any(|a| knives_file(a)))
         }
-        n if knives_file(n) && !has(&["--list", "--help", "-h"]) => whole(Kind::Knives),
-        _ => None,
+        n if knives_file(n) => {
+            let run = whole(Kind::Knives);
+            run.filter(|_| !has(&["--list", "--help", "-h"]))
+        }
+        n => other(n, args, depth),
     }
+}
+
+/// The programs that only show, look through or keep the words given them.
+const SHOWS: [&str; 16] = [
+    "echo", "printf", "cat", "grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "git", "gh", "ls",
+    "which", "type", "man",
+];
+
+/// A program not known here, whose words say a test or a knives script is run: it may be one, and
+/// how it ended cannot be told. Left out, a red one would be seen by nobody (M1).
+fn other(name: &str, args: &[String], depth: usize) -> Option<Run> {
+    if SHOWS.contains(&name) {
+        return None;
+    }
+    let test = |w: &[String]| program(&w[0]) == "cargo" && (w[1] == "test" || w[1] == "nextest");
+    let a_shell = |a: &String| SHELLS.contains(&program(a).as_str());
+    let kind = if args.windows(2).any(test) {
+        Kind::Tests
+    } else {
+        let at = args.iter().position(a_shell)?;
+        shell(&args[at + 1..], depth)?.kind
+    };
+    Some(Run {
+        clear: false,
+        ..alone(kind, args)
+    })
 }
 
 /// A run of `args` as they are.
@@ -379,6 +436,10 @@ fn cargo(args: &[String]) -> Option<Run> {
     let (sub, rest) = rest.split_first()?;
     match sub.as_str() {
         "test" | "t" => {}
+        // the knives' runner, built first
+        "run" | "r" if rest.iter().any(|a| a == "aib-knife") => {
+            return run_of("aib-knife", args, 0);
+        }
         "nextest" => {
             let takes = ["--color", "--config-file", "--profile"];
             let run = after_flags(rest, &takes).first()?;
@@ -419,8 +480,12 @@ fn shell(args: &[String], depth: usize) -> Option<Run> {
     }
     let (first, rest) = args.get(i..)?.split_first()?;
     if text {
-        let run = read_at(first, false, depth + 1)?;
-        return Some(inside(&args[..i], run));
+        let run = inside(&args[..i], read_at(first, false, depth + 1)?);
+        // `-c '… "$1"' _ a`: the words the text is given (afb95 L1)
+        return Some(Run {
+            what: format!("{}{INSIDE}{}", run.what, rest.join(WORD)),
+            ..run
+        });
     }
     let shows = |a: &String| matches!(a.as_str(), "--list" | "--help" | "-h");
     (knives_file(first) && !rest.iter().any(shows)).then(|| alone(Kind::Knives, args))
@@ -535,6 +600,16 @@ mod tests {
                 "cmd /c cargo test",
                 "cargo \\\n  test",
                 "bash -c \"ssh h 'bash -lc \\\"cargo test\\\"'\"",
+                "nohup cargo test",
+                "caffeinate -dims cargo test -p b",
+                "caffeinate -t 9 nice cargo test",
+                "sudo -u bob A=1 cargo test",
+                "command cargo test",
+                "sh -c 'exec cargo test'",
+                "stdbuf -oL cargo test",
+                "env -C d cargo test",
+                "arch -arm64 cargo test",
+                "setsid cargo test",
             ],
         );
         all_are(
@@ -544,6 +619,8 @@ mod tests {
                 "./crates/aibd/knives/knives-a.sh X1",
                 "sh -e knives-a.sh",
                 "aib-knife --in-place crates/aibd/knives/knives-a.sh",
+                "cargo run -p aib-knife -- crates/aibd/knives/knives-a.sh",
+                "caffeinate -i bash knives-a.sh",
             ],
         );
         all_are(
@@ -567,6 +644,11 @@ mod tests {
                 "cargo test 'not closed",
                 "ssh -N h",
                 "ssh h",
+                "command -v cargo test",
+                "cargo run -p aib-knife -- --verify-parse knives-a.sh",
+                "rg cargo test",
+                "foo cargo build",
+                "foo bash a.sh",
                 "",
             ],
         );
@@ -602,8 +684,22 @@ mod tests {
                 "echo \"$(cargo test)\"",
                 "echo `cargo  test`",
                 "diff <(cargo test) want",
+                "setsid -f cargo test",
+                // a program not known here
+                "foo -x cargo test -p a",
+                "docker run --rm x sh -c 'cargo test'",
+                "find . -name a -exec cargo test ;",
+                "xargs cargo nextest run",
+                r"C:\Windows\powershell.exe -File x cargo test | tail",
             ],
         );
+        all_are(
+            "knives?",
+            &["docker run x bash knives-a.sh", "foo bash -e knives-a.sh 1"],
+        );
+        // codex's shell on Windows, its path in no quotes
+        let shell = r"C:\Windows\System32\powershell.exe -NoProfile -Command 'cargo test'";
+        assert_eq!(word(shell), "tests", "reason: windows_shell_not_read");
     }
 
     /// 18992 on dd2055918 M1: where the output goes is not what is run; all else is.
@@ -631,6 +727,12 @@ mod tests {
             "ssh g cargo test -p a",
             "cargo test -p a | tail",
             "cargo test -p a | head",
+            "a/knives-a.sh",
+            "b/knives-a.sh",
+            "bash a/knives-a.sh",
+            "bash b/knives-a.sh",
+            "bash -c 'cargo test -p \"$1\"' _ a",
+            "bash -c 'cargo test -p \"$1\"' _ b",
         ];
         for (n, a) in all.iter().enumerate() {
             for b in &all[n + 1..] {

@@ -48,6 +48,12 @@ const FILE_TOOLS: [(&str, &str); 4] = [
 const COMMAND_TOOLS: [&str; 3] = ["Bash", "PowerShell", CODEX];
 pub(crate) const CODEX: &str = "commandExecution";
 
+/// Whether the commands a seat of `brand` runs are heard here with their exit codes. Of the other
+/// brands no output with both was read yet; each is added here once it was.
+pub fn hears(brand: &str) -> bool {
+    matches!(brand, "claude" | "codex")
+}
+
 /// Why a command's result was not heard: its line was longer than aibd reads
 /// ([`crate::session_output::MAX_LINE`]),
 pub const CUT: &str = "cut";
@@ -1050,7 +1056,11 @@ mod tests {
         let test = || json!({"command":"cargo test"});
         let s = told_by(seen, "e_1", &[bash("e1", test())]);
         let begun = (Value::Null, json!("started"), Value::Null);
-        assert_eq!(whole(&s), [begun.clone()], "reason: beginning_unsaid");
+        assert_eq!(
+            whole(&s),
+            std::slice::from_ref(&begun),
+            "reason: beginning_unsaid"
+        );
         assert!(is_act(&s[0]), "reason: beginning_no_act");
         let end = told_by(seen, "e_1", &[result("e1", json!("ok"))]);
         let want = (json!(false), json!("ended"), Value::Null);
@@ -1061,7 +1071,11 @@ mod tests {
         let asked = json!({"command":"cargo test","run_in_background":true});
         let lines = [bash("e2", asked), result("e2", json!("ok"))];
         let s = told_by(seen, "e_1", &lines);
-        assert_eq!(whole(&s), [begun.clone()], "reason: beginning_said_twice");
+        assert_eq!(
+            whole(&s),
+            std::slice::from_ref(&begun),
+            "reason: beginning_said_twice"
+        );
         let no = json!({"command":"cargo test","status":"declined"});
         let lines = [
             codex("item/started", "e3", test()),

@@ -81,9 +81,11 @@ kt '            && p.ends_with(".rs")' \
    '            && p.ends_with(".rs-not")' \
    a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass
 # FTK15 (§7 4, 18992 L2) a test command with a space too many is not heard
-kt '    joined.contains("cargo test")' \
-   '    cmd.contains("cargo test")' \
-   a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass
+python3 -I scripts/knife.py crates/aib-core/src/runs.rs \
+   '            _ if c.is_whitespace() => r.end(),' \
+   '            _ if c.is_whitespace() => { r.end(); r.word = Some(String::new()); } // knife' \
+   --expect-fail a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass
 
 # FTK16 (§7 7 aeb5c L2) 合回 expects an older head than the one the passes are on
 ka '    let want = state.head.clone();' \

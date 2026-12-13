@@ -10,9 +10,11 @@
 //!   AIB read, not a proof; review, the person's own try and the merge gate stay.
 
 use crate::receipt_run as rr;
+use aib_store::flow::custom::heard_of;
 use aib_store::flow::receipts::{ReceiptRow, ReportRun, AGAIN, REFUSED, UNREAD};
 use aib_store::flow::testers::{Standing, Works};
 use aib_store::flow::{FlowDb, Role};
+use aib_store::Store;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -50,6 +52,9 @@ impl Proof {
 pub(crate) enum Wanted {
     Nothing,
     Proof(Proof),
+    /// No receipt: AIB is to hear its tests green, and a knife script too where `knives`
+    /// (FLOW 2.1.5 §3, [`crate::dev_flow_steps`]).
+    Heard { knives: bool },
     /// Its words are of a later AIB, or do not read (R25): nobody is let past it.
     Unread,
 }
@@ -61,8 +66,32 @@ pub(crate) fn wanted(db: &FlowDb, cell: &str, version: i64) -> aib_store::Result
     Ok(match body.map(|b| b.proof) {
         None => Wanted::Unread,
         Some(None) => Wanted::Nothing,
-        Some(Some(w)) => Proof::parse(&w).map_or(Wanted::Unread, Wanted::Proof),
+        Some(Some(w)) => match (heard_of(&w), Proof::parse(&w)) {
+            (Some(knives), _) => Wanted::Heard { knives },
+            (None, Some(p)) => Wanted::Proof(p),
+            (None, None) => Wanted::Unread,
+        },
     })
+}
+
+/// Whether AIB is to hear the tests of a cell a tester works in the rulebook `book`, as its
+/// cells are now.
+pub(crate) fn any_heard(db: &FlowDb, book: &str) -> aib_store::Result<bool> {
+    for key in db.tested_cells(book)? {
+        if let Some((cell, version)) = db.testers_cell(book, &key)? {
+            if matches!(wanted(db, &cell, version)?, Wanted::Heard { .. }) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Whether AIB hears what `seat` runs, by its brand; one whose brand is not kept is not said to
+/// be unheard (its `ok` is judged by what is heard all the same).
+pub(crate) fn is_heard(store: &Store, seat: &str) -> aib_store::Result<bool> {
+    let meta = store.seat_meta(seat)?;
+    Ok(meta.is_none_or(|m| crate::work_audit::hears(&m.provider)))
 }
 
 #[cfg(test)]
@@ -327,7 +356,7 @@ pub(crate) fn stand_of(
     version: i64,
 ) -> aib_store::Result<Stand> {
     let proof = match wanted(db, cell, version)? {
-        Wanted::Nothing => return Ok(Stand::Ready),
+        Wanted::Nothing | Wanted::Heard { .. } => return Ok(Stand::Ready),
         Wanted::Unread => return Ok(Stand::Later),
         Wanted::Proof(p) => p,
     };
@@ -394,7 +423,7 @@ pub(crate) fn view(
     version: i64,
 ) -> aib_store::Result<serde_json::Value> {
     let proof = match wanted(db, cell, version)? {
-        Wanted::Nothing => return Ok(serde_json::Value::Null),
+        Wanted::Nothing | Wanted::Heard { .. } => return Ok(serde_json::Value::Null),
         Wanted::Unread => None,
         Wanted::Proof(p) => Some(p),
     };

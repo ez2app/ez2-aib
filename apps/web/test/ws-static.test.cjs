@@ -9478,6 +9478,12 @@ const shortcutChecks = (async () => {
     // 2.4.6 測的 AI 做的格:收據走到哪,沒跑成才有「再要一次」(這一版收不下的沒有);誰來測那一顆兩處都有,寫的 AI 做的沒有
     const Z = L['zh-TW'], tcell = { version: 2, body: { name: 'n', todo: 't', worker: 'tester' } }, at2 = (receipt) => said(bx.inBox({ item: { id: 'i', name: 'A' }, got: { in_cell: { step: 's', cell: tcell, reports: [], receipt } } }));
     ok(at2({ stand: 'person', why: 'lost' }).includes(Z.rc_again) && !at2({ stand: 'person', why: 'receipt_not_joined' }).includes(Z.rc_again) && !at2({ stand: 'owner' }).includes(Z.rc_again) && !at2(null).some((x) => x.startsWith('測試收據')), 'reason: custom_receipt_asked_for_in_vain');
+    // 2.1.5 AIB 聽到它跑的:每一條寫結果,沒有、讀不到各有一句,讀不到不像沒事;說清楚沒有核哪一版
+    const h2 = (heard) => said(bx.inBox({ item: { id: 'i', name: 'A' }, got: { in_cell: { step: 's', cell: tcell, reports: [], heard } } })), run = (command, result) => ({ command, result });
+    const hr = h2({ more: 3, runs: [run('<b>cargo test</b>', 'green'), run('x', 'of_a_later_aib')] });
+    ok(hr.includes('<b>cargo test</b> · ' + Z.h_green) && hr.includes('x · ' + Z.h_unclear) && hr.includes(Z.heard_note) && hr.includes('還有更早的 3 條'), 'reason: custom_heard_unsaid ' + hr.join('|'));
+    ok(h2({ runs: [] }).includes(Z.heard_none) && h2({ runs: null }).includes(Z.heard_unread) && !h2(null).some((x) => x.includes('AIB')), 'reason: custom_heard_unread_as_none');
+    ok(Array.from(read('crates/aibd/src/dev_flow_tickets.rs').matchAll(/RunSeen::\w+ => "(\w+)",/g)).every((m) => Z['h_' + m[1]]), 'reason: custom_heard_word_missing');
     ok(at2({ stand: 'a_later_one' })[2] === Z.rc.replace('{what}', Z.rc_later) && new Set(['ask', 'full', 'owner', 'running', 'ready', 'moved', 'person'].map((k) => at2({ stand: k })[2])).size === 7, 'reason: custom_receipt_words');
     ok(at2(null).includes(Z.who_tests) && said(bx.guardBox({ item: { id: 'i', name: 'A' }, got: { at_guard: { step: 's', cell: tcell } } })).includes(Z.who_tests) && !at.includes(Z.who_tests), 'reason: custom_no_way_to_who_tests');
     ok(said(bx.guardBox({ item: { id: 'i', name: 'A' }, got: { at_guard: { step: 's', cell, class_keys: ['k'] } } })).includes(L['zh-TW'].yes_note) && html.includes('id="dfCuIn"') && js.includes("'dfCuInHead', 'in_head'"), 'reason: custom_yes_looks_like_a_permission');
@@ -9500,6 +9506,14 @@ const shortcutChecks = (async () => {
     ok(pick.kids.map((o) => o.value).join() === 'writer,tester' && pick.value === 'writer' && !flat(first).includes(Z.proof_note) && !('worker' in bx.f.bodyOf('n_')), 'reason: custom_tester_by_itself');
     pick.value = 'tester'; pick.L.change();
     ok(flat(first).includes(Z.proof_note) && flat(first).includes(Z.tester_note) && !flat(first).includes(Z.proof_off) && bx.f.bodyOf('n_').worker === 'tester' && !('proof' in bx.f.bodyOf('n_')), 'reason: custom_tester_not_picked');
+    // 2.1.5 要 AIB 聽到測試是綠的:選得到三種,選了才送;格子上寫明,不說成收據
+    const pf = bx.$('n_proof'); pf.value = 'heard_knives';
+    ok(pf.kids.map((o) => o.value).join() === 'none,heard,heard_knives' && pf.kids.every((o) => o.textContent) && bx.f.bodyOf('n_').proof === 'heard_knives' && flat(first).includes(Z.heard_note), 'reason: custom_heard_not_to_be_chosen');
+    pick.value = 'writer'; ok(!('proof' in bx.f.bodyOf('n_')), 'reason: custom_heard_of_the_writer'); pick.value = 'tester'; pf.value = 'none';
+    bx.f.form('h_', { name: 'h', todo: 't', worker: 'tester', proof: 'heard' });
+    const hc = said(bx.f.cellBox({ id: 'h', version: 1, body: { name: 'h', todo: 't', actions: [], worker: 'tester', proof: 'heard' } }));
+    ok(bx.f.bodyOf('h_').proof === 'heard' && hc.includes(Z.proof_heard) && !hc.includes(Z.wants_proof), 'reason: custom_heard_lost_on_an_edit');
+    { const st = read('crates/aib-store/src/flow/custom.rs'); ok(st.includes('HEARD: &str = "heard"') && st.includes('HEARD_KNIVES: &str = "heard_knives"'), 'reason: custom_heard_names_differ'); }
     bx.S.editing = 'c';
     ok(flat(bx.f.cellBox({ id: 'c', version: 1, body: tester })).includes(Z.proof_off) && !bx.$('dfCuEd_name').disabled, 'reason: custom_proof_taken_off_unsaid');
     bx.$('dfCuEd_name').value = '新';
@@ -9546,6 +9560,11 @@ const shortcutChecks = (async () => {
   ok(w({ result: 'receipt', receipt: { os: 'mac', passed: 900, skipped: 7, knives: 3 } }) === 'AIB 讀過收據:Mac，過 900 條，跳過 7 條|故意弄壞 3 次，都抓到', 'reason: came_receipt_words ' + w({ result: 'receipt', receipt: { os: 'mac', passed: 900, skipped: 7, knives: 3 } }));
   ok(w({ result: 'failed', why: '先出貨', report: { said: '<b>red</b>' } }) === W.failed + '|你決定先往下走:先出貨|AI 說:<b>red</b>' && w({ result: 'failed', done_unknown: true }) === W.failed + '|' + W.which, 'reason: came_failed_looks_left_out');
   ok(w({ result: 'old_done' }) === W.old_kept && w({ result: 'old_done', again: true }) === W.old_changed && w({ result: 'old_done', again: true, same_head: true }) === W.old_same && w({ result: 'not_run', why: '沒有 Windows' }) === '沒跑:沒有 Windows', 'reason: came_old_or_not_run_words');
+  // 2.1.5 AIB 聽到測試是綠的才收的:有自己的字,點還不是收據的綠
+  const hd = { result: 'said', heard: { knives: false } };
+  ok(w(hd) === W.heard && w({ result: 'said', heard: { knives: true } }) === W.heard_knives && w({ result: 'said' }) === W.said && came.dot(hd) === 'said', 'reason: came_heard_unsaid ' + w(hd));
+  { const k = mk(), chip = k.at('data-came', 'm'); k.window.dfCame.put([{ id: 'm', parent: null, name: 'Fig', own: [Object.assign({ name: 'a' }, hd), { name: 'b', result: 'said' }] }]);
+    ok(chip.textContent === W.n_heard.replace('{n}', '1') + ' · ' + W.n_said.replace('{n}', '1'), 'reason: came_heard_counted_as_said ' + chip.textContent); }
   // 一棵樹:小項目底下兩個任務,一個先不做
   const own = (result, name, o) => Object.assign({ cell: name, name, result }, o || {});
   const rows = [{ id: 'm', parent: null, name: 'Fig' }, { id: 't1', parent: 'm', name: 'Kiwi', own: [own('not_run', 'Windows', { why: 'none' }), own('receipt', 'Mac', { receipt: { os: 'mac' } })] },
@@ -9635,6 +9654,7 @@ const shortcutChecks = (async () => {
     c.choose = async (v) => { const s = c.document.getElementById('dfTePick'); s.value = v; s.L.change(); await c.tick(); };
     return c;
   };
+  ok(js.includes("s.unheard ? W.unheard :") && js.includes('o.disabled = no || !!s.unheard;') && js.includes('s.seat === S.pick && !s.unheard &&') && js.includes("tester_not_heard: 'unheard'") && read('crates/aibd/src/dev_flow_api.rs').includes('"tester_not_heard"') && rs.includes('v["unheard"]'), 'reason: testers_unheard_can_be_chosen');
   const cell = (o) => Object.assign({ cell: 'win', name: 'Windows', can: 'leave', left_out: null, last_why: null }, o), task = (id, o) => Object.assign({ id, name: 'T' + id, step: 's' + id, tester: null, cells: [cell()], waits: null, behind: 0 }, o);
   const seats = [{ seat: 's1', brand: 'codex', before: 2, has: { elsewhere: true }, not: [] }, { seat: 's2', brand: 'claude', before: 0, has: null, not: ['1'] }];
   lateChecks.push((async () => {
@@ -9827,10 +9847,10 @@ const shortcutChecks = (async () => {
     ok(t.includes(W.w_review_fail) && t.includes('<i>no</i>') && t.includes(W.lines_bad.replace('{list}', '1')) && t.includes(W.on_below) && !btns('同意 0').length, 'reason: card_timeline ' + t);
     // 2.1.5 完成單 AIB 沒有收:寫出為什麼,不認得的原因也說沒有收;原因的字和 AIB 給的同名
     { const k = mk('zh-TW'), no = (i, why, files) => line(i, 'ticket', 'not_taken', { by: 'seat_a1', why, files });
-      Object.assign(k.GET, { [U + 'dfi_1/card']: card, [U + 'dfi_1/timeline']: () => ({ counts: { ticket: 3 }, lines: [no(3, 'python', 2), no(2, 'not_read', 0), no(1, 'of_a_later_aib', 0)], next: null }) });
+      Object.assign(k.GET, { [U + 'dfi_1/card']: card, [U + 'dfi_1/timeline']: () => ({ counts: { ticket: 3 }, lines: [no(3, 'python', 2), no(2, 'not_read', 0), no(1, 'runs_not_read', 0), no(0, 'of_a_later_aib', 0)], next: null }) });
       k.open('dfi_1'); await tick(); await tick(); const li = all(k.document.getElementById('dfCdBody'), (x) => x.tag === 'li' && x.className === 'k-ticket').map((x) => x.kids[0].textContent);
-      ok(li.join('|') === [W.w_not_python.replace('{n}', '2'), W.w_not_read, W.w_not_taken].join('|'), 'reason: card_not_taken_unsaid ' + li.join('|'));
-      const st = read('crates/aibd/src/dev_flow_steps.rs'); ok(st.includes('BRINGS_PYTHON: &str = "python"') && st.includes('NOT_READ: &str = "not_read"') && read('crates/aibd/src/dev_flow_timeline.rs').includes('what: "not_taken"'), 'reason: card_not_taken_names_differ'); }
+      ok(li.join('|') === [W.w_not_python.replace('{n}', '2'), W.w_not_read, W.w_not_runs, W.w_not_taken].join('|'), 'reason: card_not_taken_unsaid ' + li.join('|'));
+      const st = read('crates/aibd/src/dev_flow_steps.rs'); ok(st.includes('BRINGS_PYTHON: &str = "python"') && st.includes('pub const NOT_READ: &str = "not_read"') && st.includes('RUNS_NOT_READ: &str = "runs_not_read"') && read('crates/aibd/src/dev_flow_timeline.rs').includes('what: "not_taken"'), 'reason: card_not_taken_names_differ'); }
     // 2.4.6 自己的格子:進去過但沒有結果、沒跑、那一支沒載到,都不是綠的點;它前面的問你也不是(afb95 0faff441e M1)
     const K = (came) => [{ cell: 'code', kind: 'code', times: 1 }, { cell: 'ask', kind: 'ask', times: 1 }, Object.assign({ cell: 'x', kind: 'custom', name: 'Try', times: 1 }, came ? { came } : {}), { cell: 'hand_in', kind: 'hand_in', now: true, times: 1 }];
     const dots = async (came, help) => { const k = mk('zh-TW'); k.help.came = help; Object.assign(k.GET, { [U + 'dfi_1/card']: Object.assign({}, card, { stations: K(came) }), [U + 'dfi_1/timeline']: timeline });
