@@ -9880,7 +9880,7 @@ lateChecks.push((async () => {
   };
   const told = new Set();
   for (const [l, w, tok] of [['zh-TW', '還不能從網頁開 PR', '權杖'], ['en', 'cannot open a pull request', 'token'], ['ja', 'PR を作成できません', 'トークン'], ['ko', 'PR을 만들 수 없습니다', '토큰']]) {
-    const P = await pr(l, { reason: 'pr_open_unavailable' }); ok(P.prOff.includes(w) && !P.prOff.includes(tok) && !P.ghTok, 'reason: pr_windows_told_to_get_a_token ' + l + ' ' + JSON.stringify(P)); told.add(P.prOff);
+    const P = await pr(l, { reason: 'pr_open_unavailable' }); ok(P.prOff.includes(w) && !P.prOff.includes(tok) && !P.prOff.includes('Windows') && !P.ghTok, 'reason: pr_windows_told_to_get_a_token ' + l + ' ' + JSON.stringify(P)); told.add(P.prOff);
   }
   ok(told.size === 4, 'reason: pr_windows_one_language');
   const P = await pr('en', { reason: 'pr_open_unavailable', token_for: 'acme/demo' }); ok(P.prOff === '' && P.ghTok && P.ghTok.slug === 'acme/demo', 'reason: pr_token_card_gone');
