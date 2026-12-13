@@ -408,7 +408,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     //   不然 rows.kids[0] 一直是第一次畫的那列
     Object.defineProperty(rows, 'textContent', { get() { return ''; }, set() { this.kids = []; } });
     const px = {
-      document: { hidden: true }, W: L['zh-TW'], openId: 'dfp_1', reads: 0, setTimeout: () => 0, clearTimeout: () => {},
+      window: {}, document: { hidden: true }, W: L['zh-TW'], openId: 'dfp_1', reads: 0, setTimeout: () => 0, clearTimeout: () => {},
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), fmtAt: (x) => String(x),
       $: (id) => (id === 'dfProgRows' ? rows : node()), el: (tag, cls, text) => Object.assign(node(), { tag, cls, textContent: text === undefined ? '' : text }),
       tree: [{ id: 'dfi_s', level: 1, task: false, ord: 1, parent: null, name: 'S' }, { id: 'dfi_1', level: 2, task: true, ord: 1, parent: 'dfi_s', name: 'Pear' },
@@ -1168,7 +1168,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     // 任務名旁「+N 條」、單子照的版本與語言:進度那一段
     const a = js.indexOf('  // ── 進度(甲段其餘'), b = js.indexOf('  // ── 進度完 ──');
     const pz = {
-      W, fill, el, btn, document: { hidden: false }, openId: 'dfp_1', fmtAt: (x) => String(x), setTimeout: () => 0, clearTimeout: () => {},
+      W, fill, el, btn, window: {}, document: { hidden: false }, openId: 'dfp_1', fmtAt: (x) => String(x), setTimeout: () => 0, clearTimeout: () => {},
       AI_LANGS: [['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']], rbNameOf: (id) => NAMES[id] || '?',
       kids: () => [], $: () => mk(), call: async () => ok200({}),
     };
@@ -1183,6 +1183,12 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ];
     const tk = texts(pz.ticketBox(m, steps));
     ok(tk.includes(fill(W.tk_rb, { name: '嚴格', n: 3 }) + ' · English') && !tk.includes('第 9 版'), 'reason: devflow_ticket_version_not_its_step ' + tk);
+    // 2.1.5「這一條不算」只在最新的完成單上,送的是那張單列的那幾次
+    const given = [], runs = (run) => ({ fields: { test_runs: { kind: 'said', value: [{ command: 'c', result: 'red', run }] } } });
+    pz.window.dfAside = { lines: (...a) => { given.push(a); return el('div', 'x', 'ASIDE'); } };
+    const two = { tickets: [{ id: 'd1', kind: 'done', at: '', body: '' }, { id: 'd2', kind: 'done', at: '', body: '' }, { id: 'r', kind: 'review', at: '', body: '' }], checks: { d1: runs('1'), d2: runs('2') }, asides: ['A'] };
+    pz.ticketBox(two, [], 'dfi_1');
+    ok(given.length === 1 && given[0][0] === 'dfi_1' && given[0][1][0].run === '2' && given[0][2][0] === 'A', 'reason: devflow_aside_not_on_the_latest_done ' + JSON.stringify(given));
   }
   {
     // 「你審」:任務停在 review_person 那一格,按「對」帶那一格的 key;別的格是小項目自己的驗收;還要先過的寫出名字
@@ -9479,9 +9485,11 @@ const shortcutChecks = (async () => {
     const Z = L['zh-TW'], tcell = { version: 2, body: { name: 'n', todo: 't', worker: 'tester' } }, at2 = (receipt) => said(bx.inBox({ item: { id: 'i', name: 'A' }, got: { in_cell: { step: 's', cell: tcell, reports: [], receipt } } }));
     ok(at2({ stand: 'person', why: 'lost' }).includes(Z.rc_again) && !at2({ stand: 'person', why: 'receipt_not_joined' }).includes(Z.rc_again) && !at2({ stand: 'owner' }).includes(Z.rc_again) && !at2(null).some((x) => x.startsWith('測試收據')), 'reason: custom_receipt_asked_for_in_vain');
     // 2.1.5 AIB 聽到它跑的:每一條寫結果,沒有、讀不到各有一句,讀不到不像沒事;說清楚沒有核哪一版
-    const h2 = (heard) => said(bx.inBox({ item: { id: 'i', name: 'A' }, got: { in_cell: { step: 's', cell: tcell, reports: [], heard } } })), run = (command, result) => ({ command, result });
+    let asked = null; bx.load = bx.load || (() => {}); bx.window = { dfAside: { lines: (...a) => { asked = a; return null; } } };
+    const h2 = (heard) => said(bx.inBox({ item: { id: 'i', name: 'A' }, got: { in_cell: { step: 's', cell: tcell, reports: [], heard, runs_aside: [{ run: 'r1', why: 'w' }] } } })), run = (command, result) => ({ command, result });
     const hr = h2({ more: 3, runs: [run('<b>cargo test</b>', 'green'), run('x', 'of_a_later_aib')] });
     ok(hr.includes('<b>cargo test</b> · ' + Z.h_green) && hr.includes('x · ' + Z.h_unclear) && hr.includes(Z.heard_note) && hr.includes('還有更早的 3 條'), 'reason: custom_heard_unsaid ' + hr.join('|'));
+    ok(asked && asked[0] === 'i' && asked[1].length === 2 && asked[2][0].run === 'r1' && typeof asked[3] === 'function', 'reason: custom_heard_run_not_to_be_set_aside');
     ok(h2({ runs: [] }).includes(Z.heard_none) && h2({ runs: null }).includes(Z.heard_unread) && !h2(null).some((x) => x.includes('AIB')), 'reason: custom_heard_unread_as_none');
     ok(Array.from(read('crates/aibd/src/dev_flow_tickets.rs').matchAll(/RunSeen::\w+ => "(\w+)",/g)).every((m) => Z['h_' + m[1]]), 'reason: custom_heard_word_missing');
     ok(at2({ stand: 'a_later_one' })[2] === Z.rc.replace('{what}', Z.rc_later) && new Set(['ask', 'full', 'owner', 'running', 'ready', 'moved', 'person'].map((k) => at2({ stand: k })[2])).size === 7, 'reason: custom_receipt_words');
@@ -9589,6 +9597,67 @@ const shortcutChecks = (async () => {
   ok(card.includes("came ? H.came.dot(came) : n && !none") && card.includes("for (const t of H.came.words(came)) li.appendChild(el('p', 'dfcamew', t));"), 'reason: came_card_green_for_having_been_in');
   ok(css.includes('.dfcdst li>.dfcamew{grid-column:2/-1'), 'reason: came_card_words_in_the_dots_column');
   ok(rules.includes("['skipped', 'said', 'not_run', 'not_passed', 'old'].filter((k) => num(c[k]))"), 'reason: came_rule_page_counts');
+}
+// 15k-2f. FLOW 2.1.5 這一條不算(dev-flow-aside.js;做法 打錯的測試指令由人放行 r3 §5;R2、R15、R16、R22、R23):只有最後一次、紅的或沒聽到的有鈕;
+//        要寫為什麼;一次一條,超過三條收起來,沒有全部不算;按過的寫原因;連不上再按送同一把鑰匙;指令和原因只走 textContent;不讀、不計時
+{
+  const html = read('apps/web/dist/dev-flow.html'), js = read('apps/web/dist/dev-flow-aside.js'), main = read('apps/web/dist/dev-flow.js'), custom = read('apps/web/dist/dev-flow-custom.js'), rs = read('crates/aibd/src/dev_flow_run_aside.rs');
+  new vm.Script(js, { filename: 'dev-flow-aside.js' }); n++;
+  ok(html.includes('<script src="dev-flow-aside.js" defer></script>'), 'reason: aside_page_not_loaded');
+  ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|setInterval|setTimeout|EventSource|Date\.now/.test(js), 'reason: aside_writes_markup_or_polls');
+  ok(js.includes("const ACT = 'dev_flow_run_put_aside';") && rs.includes('"dev_flow_run_put_aside"') && js.includes('WHY_MAX = 300') && rs.includes('const WHY_MAX: usize = 300;'), 'reason: aside_not_what_aib_takes');
+  const bx = {}; vm.createContext(bx); vm.runInContext((js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + (js.match(/  const WHY = [^\n]*\n/) || [''])[0] + 'this.W_ALL = W_ALL; this.WHY = WHY;', bx);
+  const L = bx.W_ALL || {}, W = L['zh-TW'] || {}, langs = ['zh-TW', 'en', 'ja', 'ko'], keys = Object.keys(W).sort().join(), holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
+  ok(keys.length > 0 && langs.every((l) => L[l] && Object.keys(L[l]).sort().join() === keys && Object.keys(W).every((k) => holes(L[l][k]) === holes(W[k]))), 'reason: aside_words_not_in_four_languages');
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.aside.'));
+  ok(terms.length === Object.keys(W).length && terms.every((t) => langs.every((l) => L[l][t.key.slice(17)] === t[l])), 'reason: aside_glossary_differs');
+  ok(!langs.some((l) => Object.values(L[l]).some((v) => /dev[_-]flow|FlowDb|\bseat\b|席/.test(v))), 'reason: aside_shows_internal_name');
+  // AIB 說不行的三種都有自己的一句
+  const steps = read('crates/aibd/src/dev_flow_steps.rs');
+  ok(['run_again_since', 'run_not_short', 'run_missing'].every((k) => steps.includes('"' + k + '"') && bx.WHY[k] in W) && Object.values(bx.WHY).every((k) => k in W), 'reason: aside_refusal_without_words');
+  // 兩處都用同一塊,做完那一頁自己重讀;事件來了也重讀
+  const ev = '"dev_flow.run.aside"';
+  ok(main.includes('t === lastDone && window.dfAside ? window.dfAside.lines(item,') && main.includes('m.asides, loadProg)') && custom.includes('window.dfAside.lines(item, runs, g.runs_aside, load)') && read('crates/aib-core/src/flowrec.rs').includes(ev) && main.includes("'dev_flow.run.aside'") && custom.includes("'dev_flow.run.aside'"), 'reason: aside_place_missing');
+  const mk = () => {
+    const nd = (tag) => { const o = { tag, disabled: false, value: '', className: '', childNodes: [], L: {}, _t: '' };
+      Object.defineProperty(o, 'textContent', { get() { return this._t + this.childNodes.map((k) => k.textContent).join('|'); }, set(v) { this._t = String(v); this.childNodes = []; } });
+      o.appendChild = function (k) { this.childNodes.push(k); return k; }; o.addEventListener = function (t, f) { this.L[t] = f; };
+      o.all = function () { return [this].concat(this.childNodes.flatMap((k) => k.all())); }; return o; };
+    const c = { calls: [], replies: [], again: 0, keys: 0, window: {}, navigator: { language: 'zh-TW' }, localStorage: { getItem: () => null }, sessionStorage: { getItem: () => 't' }, document: { createElement: nd } };
+    c.crypto = { randomUUID: () => 'k' + ++c.keys };
+    c.fetch = async (p, o) => {
+      c.calls.push(JSON.parse(o.body));
+      const r = c.replies.shift();
+      if (r === 'offline') throw new Error('offline');
+      return r ? { ok: false, status: 409, json: async () => ({ code: r }) } : { ok: true, status: 200, json: async () => ({}) };
+    };
+    vm.createContext(c); vm.runInContext(js, c);
+    c.draw = (runs, asides) => { c.box = c.window.dfAside.lines('i1', runs, asides, () => { c.again++; }); return c.box; };
+    c.btns = (t) => c.box.all().filter((x) => x.tag === 'button' && x.textContent === t);
+    c.press = async (t) => { const b = c.btns(t)[0]; ok(b && !b.disabled, 'reason: aside_no_button ' + t + ' in ' + c.box.textContent); b.L.click(); for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res)); };
+    c.type = (t) => { const x = c.box.all().find((k) => k.tag === 'textarea'); x.value = t; x.L.input(); };
+    return c;
+  };
+  const r = (command, result, run) => Object.assign({ command, result, same: 'k:' + command }, run ? { run } : {});
+  const c = mk();
+  ok(c.draw([r('a', 'green', '1'), r('b', 'running', '2'), r('c', 'unclear', '3'), r('d', 'none_ran', '4')], []) === null && c.draw(null, []) === null, 'reason: aside_on_one_not_short');
+  ok(c.draw([r('a', 'red', '1'), r('a', 'green', '2')], []) === null && c.draw([r('a', 'green', '1'), r('a', 'red', '2'), r('b', 'unheard', '3')], []).textContent.includes('b') && c.btns(W.btn).length === 2, 'reason: aside_not_on_the_last_run');
+  c.draw([r('<b>a</b>', 'red', '1')], [{ run: '1', why: '<i>typo</i>' }]);
+  ok(c.box.textContent === '<b>a</b>|' + W.said.replace('{why}', '<i>typo</i>') && !c.btns(W.btn).length, 'reason: aside_said_not_shown ' + c.box.textContent);
+  c.draw([r('a', 'red')], []); ok(c.box.textContent === W.old, 'reason: aside_old_done_unsaid ' + c.box.textContent);
+  c.draw(['1', '2', '3', '4'].map((x) => r('c' + x, 'red', x)), []);
+  ok(c.box.childNodes[0].tag === 'details' && !c.box.childNodes[0].open && c.btns(W.btn).length === 4 && c.box.textContent.startsWith(W.many.replace('{n}', '4')), 'reason: aside_many_not_folded');
+  lateChecks.push((async () => {
+    const c = mk(); c.draw([r('a', 'red', 'r1')], []);
+    await c.press(W.btn); ok(!c.calls.length && c.box.textContent.includes(W.note), 'reason: aside_sent_before_the_note');
+    await c.press(W.ok); ok(!c.calls.length && c.box.textContent.includes(W.need), 'reason: aside_with_no_why');
+    c.type('typo'); c.draw([r('a', 'red', 'r1')], []); ok(c.box.all().find((x) => x.tag === 'textarea').value === 'typo', 'reason: aside_words_lost_by_a_redraw');
+    c.replies = ['offline']; await c.press(W.ok); ok(c.box.textContent.includes(W.e_net) && c.again === 0, 'reason: aside_offline_unsaid');
+    await c.press(W.ok);
+    ok(c.calls.length === 2 && c.calls[0].idem_key === c.calls[1].idem_key && JSON.stringify(c.calls[1]) === JSON.stringify({ type: 'dev_flow_run_put_aside', item: 'i1', run: 'r1', why: 'typo', idem_key: 'k1' }) && c.again === 1 && c.box.textContent.includes(W.done), 'reason: aside_sent_wrong ' + JSON.stringify(c.calls));
+    await c.press(W.btn); c.replies = ['run_again_since']; await c.press(W.ok);
+    ok(c.calls[2].idem_key !== 'k1' && c.box.textContent.includes(W.e_again) && c.again === 2, 'reason: aside_refusal_unsaid ' + c.box.textContent);
+  })());
 }
 // 15k-2d. FLOW 4.1 草稿(dev-flow-talk.js drawDrafts;aeb5c ede5d241e r2 M1、M2):哪一件還沒定寫在那一列、排最上面;窄畫面標題自己一行、表格一列一塊
 {

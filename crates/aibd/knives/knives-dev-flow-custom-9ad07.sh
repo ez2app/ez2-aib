@@ -782,8 +782,8 @@ nr crates/aibd/src/dev_flow_now.rs \
    a_cell_left_out_ahead_is_for_the_next_done_only
 # DNK11 a seat's token leaves a cell out
 nr crates/aibd/src/dev_flow_custom.rs \
-   '        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN | NOT_RUN)' \
-   '        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN)' \
+   '        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN | NOT_RUN | PUT_ASIDE)' \
+   '        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN | PUT_ASIDE)' \
    a_cell_is_left_out_by_the_person_with_why
 # DNK12 a cell the writer works, or a review, is left out
 nn '    let Some((custom, version)) = cell else {' \
@@ -880,6 +880,19 @@ nt apps/web/dist/dev-flow-talk.js "if (row.state && row.state !== 'decided')" "i
 nt apps/web/dist/dev-flow.js "p.uid === 'aib000' && own === 'AIB 夥伴' ? W.def_ai : own" "p.uid === 'aib000' ? W.def_ai : own"
 # DNK42 the default name is looked for where /seats does not put it
 nt apps/web/dist/dev-flow.js "p.uid === 'aib000' && own" "o.persona_uid === 'aib000' && own"
+# ---- one run set aside (dev-flow-aside.js; ws-static.test.cjs aside_*) ----
+# DNA1 with no why
+nt apps/web/dist/dev-flow-aside.js 'if (!why) { s.msg = W.need; draw(); return; }' ''
+# DNA2 on one whose command ran again since
+nt apps/web/dist/dev-flow-aside.js 'all.filter((r, i) => !all.slice(i + 1).some((x) => same(x, r))).filter(bad)' 'all.filter(bad)'
+# DNA3 more than three are not folded
+nt apps/web/dist/dev-flow-aside.js 'if (can.length <= SHOWN) put(box);' 'if (can.length) put(box);'
+# DNA4 pressed again after a lost answer, it is another request
+nt apps/web/dist/dev-flow-aside.js 'if (s.sent !== why) {' 'if (why) {'
+# DNA5 an older done with no name of its runs says nothing
+nt apps/web/dist/dev-flow-aside.js 'if (can.length < last.length)' 'if (can.length > last.length)'
+# DNA6 on every done ticket, not the latest only
+nt apps/web/dist/dev-flow.js 't === lastDone && window.dfAside ?' "t.kind === 'done' && window.dfAside ?"
 # DNK43 another is taken off a task with no word said before
 nt apps/web/dist/dev-flow-testers.js '    if (taken.length) box.appendChild(' '    if (!it) box.appendChild('
 # DNK44 those it tests already are sent again

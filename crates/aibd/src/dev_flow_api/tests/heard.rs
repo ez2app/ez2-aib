@@ -172,6 +172,54 @@ fn a_knives_cell_needs_a_test_and_a_knife_script() {
     assert_eq!(h.at(&item), REVIEW);
 }
 
+/// The person sets the run `run` aside.
+fn aside(h: &Here, item: &str, run: &str) {
+    let b = json!({
+        "type": crate::dev_flow_run_aside::PUT_ASIDE,
+        "item": item,
+        "run": run,
+        "why": "a typo",
+        "idem_key": format!("a-{run}"),
+    });
+    ok(crate::dev_flow_run_aside::answer(
+        &h.db,
+        &h.store,
+        Some(&h.steps),
+        PAGE,
+        &b,
+        AT,
+    ));
+}
+
+// HRD8 (做法 打錯的測試指令由人放行 §4) a run of the tester's the person set aside is not counted
+// here either, and a knife script set aside is none that was heard green
+#[test]
+fn a_run_set_aside_is_not_counted_in_the_testers_cell() {
+    let h = here();
+    let item = in_cell(&h, &["heard_knives"]);
+    let of = |command: &str, run: &str, failed: bool| Ran {
+        same: Some(format!("k:{command}")),
+        run: Some(run.to_owned()),
+        ..Ran::new(command, failed)
+    };
+    let typo = of("cargo test -p baskett", "t1", true);
+    let mut runs = vec![typo, of(TEST, "t2", false), of(KNIVES, "t3", true)];
+    ran(&h, runs.clone());
+    let said = |key: &str| code(&says(&h, &item, "ok", AT, key)).1;
+    assert_eq!(said("r1"), "tests_red", "precondition");
+    aside(&h, &item, "t1");
+    assert_eq!(said("r2"), "tests_red", "reason: more_than_one_set_aside");
+    aside(&h, &item, "t3");
+    assert_eq!(said("r3"), "knives_not_heard", "reason: aside_is_green");
+    let page = ok(item_heard(&h.db, Some(&*h.steps), &item, AT))["in_cell"].clone();
+    assert_eq!(page["heard"]["short"], "knives_not_heard");
+    assert_eq!(page["heard"]["runs"][0]["run"], "t1", "reason: red_gone");
+    assert_eq!(page["runs_aside"][0]["why"], "a typo");
+    runs.push(of(KNIVES, "t4", false));
+    ran(&h, runs);
+    assert_eq!(said("r4"), "");
+}
+
 // HRD5 (R25) commands that cannot be read are not taken for none red; a receipt is not this
 // cell's
 #[test]

@@ -74,7 +74,8 @@ const EVENTS_OF_SEAT_SQL: &str = "SELECT global_seq, event_id, aggregate_type, a
         sequence, type, schema_version, correlation_id, occurred_at, payload
      FROM events
      WHERE global_seq >= ?1 AND type = ?2
-       AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.seat_id') END = ?3
+       AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.seat_id') = ?3
+             AND json_type(payload, '$.kind') IS NOT 'null' END
      ORDER BY global_seq LIMIT ?4";
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -290,7 +291,9 @@ impl Store {
     }
 
     /// The events of type `event_type` whose payload names the seat `seat`, from a minute before
-    /// `since` (RFC 3339) on, oldest first, at most `limit` (2.1.5: a test run among a task's).
+    /// `since` (RFC 3339) on, oldest first, at most `limit` (2.1.5: a test run among a task's). One
+    /// whose `kind` says it is nothing looked for (null: a command that runs no test) is passed
+    /// over and not counted to the limit; one from before there was a `kind` is given.
     /// Neither type, seat nor time is indexed, and `global_seq` goes with time but for clocks
     /// and writers out of step (the minute): the place to begin is found by halving, and only
     /// what is after it is looked through (18992 r3 L4).

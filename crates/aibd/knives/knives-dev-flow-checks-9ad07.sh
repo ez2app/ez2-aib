@@ -207,6 +207,68 @@ kh crates/aibd/src/dev_flow_template.rs '        proof: proof.map(|(_, w)| (*w).
 kh crates/aib-store/src/flow/custom.rs '        out.push_str(HEARD_WORDS);' '        out.push_str(&HEARD_WORDS[..0]);' \
    what_was_heard_is_shown
 
+# ---- one run the person set aside, and from when the runs count (做法 打錯的測試指令由人放行 r3;
+#      tests/run_asides.rs, tests/heard.rs, aib-store flow/run_asides.rs) ----
+kx() { python3 -I scripts/knife.py crates/aib-store/src/flow/run_asides.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-store --locked --lib flow::run_asides::tests::; }
+# DCA1 the one set aside is taken out first: an earlier green of the command stands for it
+kt '    let mut last = last_runs(runs);' \
+   '    let kept: Vec<TestRun> = runs.iter().filter(|r| !is_aside(r, asides)).cloned().collect(); let mut last = last_runs(&kept);' \
+   set_aside_is_not_green
+# DCA2 one said is said of every run
+kt 'r.run.as_ref().is_some_and(|run| asides.contains(run))' 'r.run.is_some() && !asides.is_empty()' \
+   the_same_command_run_again_is_counted_again
+# DCA3 the review does not hear of it
+ks '(pass, tk::short_but(&runs, &asides))' '(pass, tk::runs_short(&runs))' \
+   a_mistyped_command_set_aside_does_not_stop_the_review
+# DCA4 nor says what it went by
+ks '        if !used.is_empty() {' '        if used.len() > 99 {' \
+   a_mistyped_command_set_aside_does_not_stop_the_review
+# DCA5 nor does the tester's cell
+ks 'tk::not_heard(&ran, knives, &asides) else {' 'tk::not_heard(&ran, knives, &asides[..0]) else {' \
+   a_run_set_aside_is_not_counted_in_the_testers_cell
+# DCA6 one its command ran again since is set aside, for nothing
+ks '            if !tk::last_runs(&runs).iter().any(its) {' '            if tk::last_runs(&runs).is_empty() {' \
+   only_a_short_last_run_of_the_task_is_set_aside
+# DCA7 a green one, or one that goes on
+ks '            if !tk::may_put_aside(r) {' '            if r.command.is_empty() {' \
+   only_a_short_last_run_of_the_task_is_set_aside
+# DCA8 commands not read are told as no such run
+ks '            Some(says) => no(StatusCode::CONFLICT, "cannot_check", says),' \
+   '            Some(says) => no(StatusCode::NOT_FOUND, "run_missing", says),' \
+   only_a_short_last_run_of_the_task_is_set_aside
+# DCA9 a seat may say it
+ku crates/aibd/src/dev_flow_custom.rs 'RECEIPT_AGAIN | NOT_RUN | PUT_ASIDE)' 'RECEIPT_AGAIN | NOT_RUN)' \
+   only_a_short_last_run_of_the_task_is_set_aside
+# DCA10 (afb95 on 7ce3fe60a L1) a claim filed again begins the runs anew
+ks '        Ok(if first { b.at() }' '        Ok(if first && b.claim.is_empty() { b.at() }' \
+   a_claim_filed_again_hides_no_red_run
+kx '                 ORDER BY rowid LIMIT 1",' '                 ORDER BY rowid DESC LIMIT 1",' \
+   a_seats_runs_count_from_its_first_claim_or_the_last_time_sent_back
+# DCA11 a claim from before the rule is counted by it, and an old red comes up
+kt '.as_i64() >= Some(RUNS_FROM_FIRST)' '.as_i64() <= Some(RUNS_FROM_FIRST)' \
+   a_claim_says_from_when_its_runs_are_counted
+# DCA12 a done short still is nothing new, whatever ran since
+ks '        let run_since = was_short && (ran_since || !short(&seen.runs));' \
+   '        let run_since = was_short && !short(&seen.runs);' \
+   a_short_done_is_handed_in_again_for_a_run_since
+# DCA13 two runs of a command have one name
+kt 'format!("{b}/{s}")' 'format!("{}/{s}", b.len())' \
+   the_last_run_of_a_command_is_the_one_begun_last
+# DCA14 the writer's own failed 自查 sends it back, and hides its red
+kx "AND t.kind = 'review' AND t.who <> ?2" "AND t.kind = 'review'" \
+   a_seats_runs_count_from_its_first_claim_or_the_last_time_sent_back
+# DCA15 one named again counts from its claim of the time before
+kx 'AND kind = ?2 AND at >= ?3 AND who' 'AND kind = ?2 AND at <> ?3 AND who' \
+   a_seat_named_again_counts_from_its_claim_since
+# DCA16 a run is set aside twice
+kx '            if there {' '            if there && r.why.is_empty() {' a_run_is_set_aside_once_and_for_good
+# DCA17 commands that are no test take the limit, and the tests are not seen
+python3 -I scripts/knife.py crates/aib-store/src/lib.rs \
+   "             AND json_type(payload, '\$.kind') IS NOT 'null' END" "             END" \
+   --expect-fail a_seats_events_since_a_time_are_read_from_near_it \
+   -- cargo test -p aib-store --locked --test store a_seats_events_since_a_time_are_read_from_near_it
+
 # DCK35 (afb95 r3 M1) one whose result was not heard is passed on another's green
 kt '    let no_result = !running.is_empty() || !unheard.is_empty();' '    let no_result = !running.is_empty();' \
    a_test_whose_result_was_not_heard_is_not_passed_on_anothers_green
@@ -217,7 +279,7 @@ kt '        return RunSeen::Unheard;' '        return RunSeen::Unclear;' \
 ks '            let same = before.is_some() && before == seen.head && listed && !run_since;' '            let same = before.is_some() && before == seen.head && listed && (!run_since || true);' \
    a_test_still_running_is_not_passed_on_anothers_green
 # DCK23 the same work is handed in again with no better record
-ks '            let run_since = was_short && !short(&seen.runs);' '            let run_since = was_short;' \
+ks '            let run_since = was_short && (ran_since || !short(&seen.runs));' '            let run_since = was_short;' \
    the_same_work_is_handed_in_again_only_for_a_test_record_it_had_not
 # DCK27 (afb95 M1) a review filed before the small item is whole is not looked at
 ks '        if kind != REVIEW_SELF {' '        if kind == REVIEW {' \

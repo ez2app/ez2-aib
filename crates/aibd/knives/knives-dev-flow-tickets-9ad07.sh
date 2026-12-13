@@ -32,8 +32,8 @@ kd '    if cannot.is_empty() {' \
    '    if cannot.is_empty() || true {' \
    a_head_aib_cannot_read_files_no_ticket
 # FTK3 (§7 4) a pass on a done with no test record is taken
-kd '        if let (true, Some(short)) = (pass, tk::runs_short(&runs)) {' \
-   '        if let (true, Some(short)) = (pass && false, tk::runs_short(&runs)) {' \
+kd '        if let (true, Some(short)) = (pass, tk::short_but(&runs, &asides)) {' \
+   '        if let (true, Some(short)) = (pass && false, tk::short_but(&runs, &asides)) {' \
    a_done_says_what_its_work_brings_and_without_a_test_record_cannot_pass
 # FTK4 (§7 5) a review on a head that moved after the done is taken
 kd '        if now != head {' \

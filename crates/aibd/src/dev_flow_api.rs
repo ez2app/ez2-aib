@@ -248,7 +248,7 @@ pub const READS: [&str; 38] = [
     crate::guard::DEV_FLOW_ITEM_TESTERS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 68] = [
+pub const ACTS: [&str; 69] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -312,6 +312,7 @@ pub const ACTS: [&str; 68] = [
     crate::dev_flow_custom::GUARD_OK,
     crate::dev_flow_custom::RECEIPT_AGAIN,
     crate::dev_flow_not_run::NOT_RUN,
+    crate::dev_flow_run_aside::PUT_ASIDE,
     crate::dev_flow_custom::CELL_READ,
     crate::dev_flow_custom::CELL_REPORT,
     crate::dev_flow_read::TASK_READ,
@@ -1256,6 +1257,7 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
             o.remove("layer");
         }
     }
+    let asides = crate::dev_flow_run_aside::asides_json(&db, id)?;
     let mut out = (
         StatusCode::OK,
         json!({
@@ -1268,6 +1270,7 @@ fn item_answer_on(on: bool, opened: Opened, id: &str, steps: Option<&Steps>) -> 
             "sent_back": sent_back,
             "checks": checks,
             "review": merge,
+            "runs_aside": asides,
         }),
     );
     // 甲段其餘 §C: the wait for disk space, and the state it puts the task in
@@ -13377,6 +13380,8 @@ mod tests {
     mod heard;
 
     // FLOW 2.4.6 (做法 r9, r11): the tasks another seat tests
+    // FLOW 2.1.5 這一條不算: one run the person set aside
+    mod run_asides;
     mod runs;
     mod template;
     mod testers;

@@ -259,6 +259,9 @@
 //! `receipt_rows` ([`receipts`]), what became of the receipts a seat asked for. Only added
 //! ([`testers`]); the step after [`V_ITEM_INDEXES`].
 //!
+//! **Version 28, [`V_RUN_ASIDES`]** (FLOW 2.1.5): `run_asides`, the runs of a test command the
+//! person set aside ([`run_asides`]). Only added; the step after [`V_TESTERS`].
+//!
 //! Same shape as [`crate::MessageDb`]: one writer thread, read connections per call.
 
 use crate::{Result, StoreError};
@@ -287,6 +290,7 @@ pub mod notes;
 mod reader;
 pub mod receipts;
 pub mod rounds;
+pub mod run_asides;
 pub mod testers;
 pub mod walked;
 
@@ -355,8 +359,11 @@ pub const V_ITEM_INDEXES: i64 = 26;
 /// The version that made the testers' tables (FLOW 2.4.6), after [`V_ITEM_INDEXES`]; named so a
 /// later merge renumbers it in one place, the steps staying in [`migrate`]'s order.
 pub const V_TESTERS: i64 = 27;
+/// The version that made `run_asides` (FLOW 2.1.5), after [`V_TESTERS`]; named so a later merge
+/// renumbers it in one place, the steps staying in [`migrate`]'s order.
+pub const V_RUN_ASIDES: i64 = 28;
 /// `PRAGMA user_version` this build writes and reads.
-pub const FLOW_SCHEMA: i64 = V_TESTERS;
+pub const FLOW_SCHEMA: i64 = V_RUN_ASIDES;
 /// The file name under the data directory.
 pub const FLOW_FILE: &str = "dev-flow.sqlite";
 
@@ -1506,6 +1513,21 @@ CREATE TABLE receipt_rows (
 CREATE INDEX receipt_rows_of ON receipt_rows (seat, head);
 ";
 
+/// Version [`V_RUN_ASIDES`] (FLOW 2.1.5): the runs of a test the person set aside, one row a run.
+const TABLES_RUN_ASIDES: &str = "
+CREATE TABLE run_asides (
+    id      TEXT PRIMARY KEY,
+    item    TEXT NOT NULL,
+    run     TEXT NOT NULL,
+    command TEXT NOT NULL,
+    result  TEXT NOT NULL CHECK (result IN ('red', 'unheard')),
+    why     TEXT NOT NULL,
+    by      TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    UNIQUE (item, run)
+);
+";
+
 /// An append-only table: its columns in table order (a test holds them to `PRAGMA table_info`)
 /// and the condition naming an existing row with the new row's key.
 pub(crate) struct AppendOnly {
@@ -1890,6 +1912,7 @@ pub(crate) const REPORT_RUN_COLS: &[&str] = &[
     "report", "run", "head", "host", "os", "passed", "failed", "skipped", "knives", "bit",
     "out_sha", "at",
 ];
+const RUN_ASIDE_COLS: &[&str] = &["id", "item", "run", "command", "result", "why", "by", "at"];
 const RECEIPT_COLS: &[&str] = &["id", "seat", "head", "run", "state", "why", "read", "at"];
 const NOT_RUN_COLS: &[&str] = &[
     "id", "item", "cell", "custom", "step", "done", "why", "by", "state", "at",
@@ -1973,7 +1996,7 @@ const ROLLBACK_END_COLS: &[&str] = &[
     "journaled",
 ];
 
-pub(crate) const APPEND_ONLY: [AppendOnly; 89] = [
+pub(crate) const APPEND_ONLY: [AppendOnly; 90] = [
     AppendOnly {
         table: "tickets",
         cols: TICKET_COLS,
@@ -2508,6 +2531,12 @@ pub(crate) const APPEND_ONLY: [AppendOnly; 89] = [
         key: "id = NEW.id",
         since: V_TESTERS,
     },
+    AppendOnly {
+        table: "run_asides",
+        cols: RUN_ASIDE_COLS,
+        key: "id = NEW.id OR (item = NEW.item AND run = NEW.run)",
+        since: V_RUN_ASIDES,
+    },
 ];
 
 /// The columns of a span that never change, even while it runs.
@@ -2742,6 +2771,11 @@ fn migrate(tx: &Transaction<'_>, from: i64) -> rusqlite::Result<()> {
     if from < V_TESTERS {
         tx.execute_batch(TABLES_TESTERS)?;
         triggers_of(tx, V_TESTERS)?;
+    }
+    // FLOW 2.1.5: its own step, only CREATE TABLE, after 7 to 27
+    if from < V_RUN_ASIDES {
+        tx.execute_batch(TABLES_RUN_ASIDES)?;
+        triggers_of(tx, V_RUN_ASIDES)?;
     }
     Ok(())
 }
@@ -14814,6 +14848,7 @@ mod tests {
             V_FOLDERS,
             V_ITEM_INDEXES,
             V_TESTERS,
+            V_RUN_ASIDES,
         ];
         for w in named.windows(2) {
             assert!(w[0] < w[1], "reason: version_not_rising {w:?}");
@@ -14848,6 +14883,7 @@ mod tests {
             "V_FOLDERS",
             "V_ITEM_INDEXES",
             "V_TESTERS",
+            "V_RUN_ASIDES",
         ];
         let at = names.map(step);
         for w in at.windows(2) {
@@ -17186,14 +17222,15 @@ mod tests {
         DROP TABLE IF EXISTS tester_waits; DROP TABLE IF EXISTS tester_wait_ends;
         DROP TABLE IF EXISTS report_dones; DROP TABLE IF EXISTS cell_report_runs;
         DROP TABLE IF EXISTS cell_not_runs; DROP TABLE IF EXISTS cell_not_run_plans;
-        DROP TABLE IF EXISTS receipt_rows;";
+        DROP TABLE IF EXISTS receipt_rows; DROP TABLE IF EXISTS run_asides;";
 
-    /// What a file below [`V_TESTERS`] does not have (FLOW 2.4.6), alone: a version 26 file keeps
-    /// its indexes. A table's triggers and indexes go with it.
+    /// What a file below [`V_TESTERS`] does not have (FLOW 2.4.6, and 2.1.5 after it), alone: a
+    /// version 26 file keeps its indexes. A table's triggers and indexes go with it.
     const DROP_TESTERS: &str = "
         DROP TABLE item_testers; DROP TABLE guard_seats; DROP TABLE tester_waits;
         DROP TABLE tester_wait_ends; DROP TABLE report_dones; DROP TABLE cell_report_runs;
-        DROP TABLE cell_not_runs; DROP TABLE cell_not_run_plans; DROP TABLE receipt_rows;";
+        DROP TABLE cell_not_runs; DROP TABLE cell_not_run_plans; DROP TABLE receipt_rows;
+        DROP TABLE run_asides;";
 
     /// What a file below [`V_ITEM_INDEXES`] does not have (FLOW 3.3.10), alone: a version 25 file
     /// keeps its `project_folders`.

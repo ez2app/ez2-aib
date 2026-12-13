@@ -576,6 +576,10 @@ pub struct Ran {
     pub unheard: Option<String>,
     /// It ran no test at all (afb95 r3 L1).
     pub none_ran: bool,
+    /// Which run it is (2.1.5, the person sets one aside): when it began and which command it is,
+    /// the same in the record of its beginning, of its end and in what is going on now; none: one
+    /// of the two is not known, so it cannot be set aside.
+    pub run: Option<String>,
 }
 
 impl Ran {
@@ -591,6 +595,7 @@ impl Ran {
             running: false,
             unheard: None,
             none_ran: false,
+            run: None,
         }
     }
 
@@ -605,6 +610,8 @@ impl Ran {
             Some(k) => k.as_str().and_then(Kind::of_word),
             None => runs::read(command, false).map(|r| r.kind),
         };
+        let began = p["started_at"].as_str();
+        let run = began.zip(same.as_ref()).map(|(b, s)| format!("{b}/{s}"));
         Some(Ran {
             command: command.to_owned(),
             kind,
@@ -614,6 +621,7 @@ impl Ran {
             running: p["background"] == crate::work_audit::STARTED,
             unheard: word("unheard"),
             none_ran: p["none_ran"] == true,
+            run,
         })
     }
 }
@@ -667,6 +675,8 @@ pub struct TestRun {
     pub same: Option<String>,
     /// Why its result was not heard.
     pub why: Option<String>,
+    /// [`Ran::run`].
+    pub run: Option<String>,
 }
 
 impl TestRun {
@@ -676,12 +686,18 @@ impl TestRun {
             seen: seen_of(r),
             same: r.same.clone(),
             why: r.unheard.clone(),
+            run: r.run.clone(),
         }
     }
 
     fn json(&self) -> Value {
         let mut v = json!({ "command": self.command, "result": self.seen.as_str() });
-        for (k, said) in [("same", &self.same), ("why", &self.why)] {
+        let words = [
+            ("same", &self.same),
+            ("why", &self.why),
+            ("run", &self.run),
+        ];
+        for (k, said) in words {
             if let Some(said) = said {
                 v[k] = json!(said);
             }
@@ -740,11 +756,35 @@ pub struct RunsShort {
 /// in the foreground it has one (afb95 on 36c1f4131 L1); so with one whose result was not heard.
 /// `None`: it may pass.
 pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
+    short_but(runs, &[])
+}
+
+/// The last run of each command, newest last.
+pub fn last_runs(runs: &[TestRun]) -> Vec<&TestRun> {
     let mut last: Vec<&TestRun> = Vec::new();
     for r in runs {
         last.retain(|l| !l.again(r));
         last.push(r);
     }
+    last
+}
+
+/// Whether the person may set `r` aside: one that ended red, or whose result was not heard.
+pub fn may_put_aside(r: &TestRun) -> bool {
+    matches!(r.seen, RunSeen::Red | RunSeen::Unheard)
+}
+
+/// `r` is one of those the person set aside (`asides`, as [`Ran::run`] names them).
+pub fn is_aside(r: &TestRun, asides: &[String]) -> bool {
+    may_put_aside(r) && r.run.as_ref().is_some_and(|run| asides.contains(run))
+}
+
+/// [`runs_short`], the runs the person set aside left out (2.1.5 這一條不算). The last run of each
+/// command is found first: with the one set aside taken out before, a green one before it would be
+/// the last.
+pub fn short_but(runs: &[TestRun], asides: &[String]) -> Option<RunsShort> {
+    let mut last = last_runs(runs);
+    last.retain(|r| !is_aside(r, asides));
     let of = |k: RunSeen| -> Vec<String> {
         last.iter()
             .filter(|r| r.seen == k)
@@ -772,12 +812,17 @@ pub fn runs_short(runs: &[TestRun]) -> Option<RunsShort> {
 /// What AIB heard short of an `ok` of a cell whose tests it is to hear (FLOW 2.1.5 §3), by its
 /// code: `tests_red`, `tests_running`, `tests_unheard`, `tests_not_heard`, or `knives_not_heard`
 /// where a knife script is asked for too. Judged as a done's record is ([`runs_short`]): of `ran`,
-/// the runs begun in the cell, every command's last run. `None`: it is heard.
-pub fn not_heard(ran: &[Ran], knives: bool) -> Option<(&'static str, RunsShort)> {
+/// the runs begun in the cell, every command's last run but those the person set aside (`asides`).
+/// `None`: it is heard.
+pub fn not_heard(
+    ran: &[Ran],
+    knives: bool,
+    asides: &[String],
+) -> Option<(&'static str, RunsShort)> {
     let of = |only: Option<Kind>| {
         let its = |r: &&Ran| r.kind.is_some() && (only.is_none() || r.kind == only);
         let runs: Vec<TestRun> = ran.iter().filter(its).map(TestRun::of).collect();
-        runs_short(&runs)
+        short_but(&runs, asides)
     };
     if let Some(short) = of(None) {
         let code = if !short.red.is_empty() {
@@ -803,8 +848,9 @@ pub fn not_heard_says(code: &str) -> &'static str {
     match code {
         "tests_red" => {
             "the last run of a command in red failed. If the work is wrong, report not_ok. Else \
-             run the same command again, alone, until it is green. A command you mistyped stays \
-             red: tell the person, who can press 「這次不跑」 for this cell"
+             run the same command again, alone, until it is green. Only where the command itself \
+             is mistyped, so that it stays red however often it is run: tell the person which \
+             one, who can press 「這一條不算」 on it"
         }
         "tests_running" => "a test in running has not ended: wait until it ends, then report",
         "tests_unheard" => {
@@ -827,24 +873,27 @@ pub fn not_heard_says(code: &str) -> &'static str {
     }
 }
 
+/// Those of `ran` that run tests or knives.
+pub fn tests_in(ran: &[Ran]) -> Vec<TestRun> {
+    let its = ran.iter().filter(|r| r.kind.is_some());
+    its.map(TestRun::of).collect()
+}
+
 /// The most of a cell's runs shown.
 const HEARD_SHOWN: usize = 20;
 
 /// What AIB heard in a cell whose tests it is to hear, for its tester and the page: the last run
 /// of each command, newest last (`more` of them before those), and what is short of an `ok` now.
-pub fn heard_json(ran: &[Ran], knives: bool) -> Value {
-    let mut last: Vec<TestRun> = Vec::new();
-    for r in ran.iter().filter(|r| r.kind.is_some()).map(TestRun::of) {
-        last.retain(|l| !l.again(&r));
-        last.push(r);
-    }
+pub fn heard_json(ran: &[Ran], knives: bool, asides: &[String]) -> Value {
+    let runs = tests_in(ran);
+    let last = last_runs(&runs);
     let more = last.len().saturating_sub(HEARD_SHOWN);
-    let shown: Vec<Value> = last[more..].iter().map(TestRun::json).collect();
+    let shown: Vec<Value> = last[more..].iter().map(|r| r.json()).collect();
     json!({
         "knives": knives,
         "runs": shown,
         "more": more,
-        "short": not_heard(ran, knives).map(|(code, _)| code),
+        "short": not_heard(ran, knives, asides).map(|(code, _)| code),
     })
 }
 
@@ -1115,7 +1164,20 @@ pub fn claim_fields(
         "ruleset",
         checked(json!({ "ruleset": rulebook, "version": version })),
     );
+    f.put(RUNS_RULE, checked(json!(RUNS_FROM_FIRST)));
     f
+}
+
+/// A claim's field: from when the runs of its writer are the task's (afb95 on 7ce3fe60a L1).
+const RUNS_RULE: &str = "runs_rule";
+/// From its first claim, or from when the work was last sent back ([`aib_store::flow::run_asides`]);
+/// a claim from before says nothing, and its task's runs are counted from its last claim.
+const RUNS_FROM_FIRST: i64 = 2;
+
+/// Whether the claim whose checks these are is of [`RUNS_FROM_FIRST`].
+pub fn counts_from_first(checks: &str) -> bool {
+    let v: Value = serde_json::from_str(checks).unwrap_or(Value::Null);
+    v[RUNS_RULE]["value"].as_i64() >= Some(RUNS_FROM_FIRST)
 }
 
 /// What a done brings, as AIB checked it (§3).
@@ -1195,12 +1257,7 @@ pub fn done_fields(
     f.put("uncommitted", checked(json!("not_counted")));
     let heard = inspect.commands(seat, claim_at, now);
     let unread = heard.as_ref().err().map(cannot);
-    let runs: Vec<TestRun> = heard
-        .unwrap_or_default()
-        .iter()
-        .filter(|r| r.kind.is_some())
-        .map(TestRun::of)
-        .collect();
+    let runs = tests_in(&heard.unwrap_or_default());
     // 7.1.2 6.2: each with green, red or 看不出紅綠 (still AI 說的, R24)
     let shown: Vec<Value> = runs.iter().map(TestRun::json).collect();
     f.put("test_runs", unread.unwrap_or_else(|| said(json!(shown))));
@@ -1270,6 +1327,7 @@ pub fn runs_of(checks: &str) -> Vec<TestRun> {
                 seen: RunSeen::Unclear,
                 same: None,
                 why: None,
+                run: None,
             });
         }
         Some(TestRun {
@@ -1277,6 +1335,7 @@ pub fn runs_of(checks: &str) -> Vec<TestRun> {
             seen: RunSeen::of_word(c["result"].as_str().unwrap_or_default()),
             same: c["same"].as_str().map(str::to_owned),
             why: c["why"].as_str().map(str::to_owned),
+            run: c["run"].as_str().map(str::to_owned),
         })
     };
     v["test_runs"]["value"]
@@ -1699,11 +1758,32 @@ mod tests {
             rec(30, 31, no),
         ];
         assert_eq!(of(said), [RunSeen::Red], "reason: refused_counted");
+        // 2.1.5 這一條不算: one name for a run from its beginning on; none where it cannot be told
+        let named = |r: (String, Value)| {
+            let all = in_order(vec![r], &at(10), |s| s.starts_with("k:"));
+            all[0].run.clone()
+        };
+        let name = named(rec(20, 20, begun()));
+        assert_eq!(name, Some(format!("{}/k:1", at(20))), "reason: not_named");
+        let late = named(rec(20, 50, ended(true)));
+        assert_eq!(late, name, "reason: another_name_once_ended");
+        let next = named(rec(21, 21, begun()));
+        assert_ne!(next, name, "reason: one_name_for_two");
         // another key's, and one kept before records said what they are, cannot be told
         let other = json!({ "same": "j:1", "failed": false });
+        assert_eq!(named(rec(20, 20, other.clone())), None);
         assert_eq!(of(vec![rec(20, 20, other)]), [RunSeen::Unclear]);
         let old = json!({ "command": "cargo test", "background": null, "failed": false });
         assert_eq!(of(vec![(at(20), old)]), [RunSeen::Unclear]);
+    }
+
+    /// 2.1.5 (afb95 on 7ce3fe60a L1): a claim from before the rule is counted as it was then
+    #[test]
+    fn a_claim_says_from_when_its_runs_are_counted() {
+        let now = claim_fields(&Ok("h".to_owned()), &[], "builtin:general", 1).text();
+        assert!(counts_from_first(&now), "reason: not_said {now}");
+        assert!(!counts_from_first("{}"), "reason: old_red_comes_up");
+        assert!(!counts_from_first("not json"));
     }
 
     /// 7.1.2 6.2: every command that can be told is green on its last run, at least one green
@@ -1714,6 +1794,7 @@ mod tests {
             seen,
             same: None,
             why: None,
+            run: None,
         };
         let (g, red, u) = (RunSeen::Green, RunSeen::Red, RunSeen::Unclear);
         assert_eq!(

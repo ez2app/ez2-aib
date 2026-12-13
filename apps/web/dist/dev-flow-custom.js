@@ -17,7 +17,7 @@
   const EV_PREFIX = 'dev_flow.custom_cell.'; // aib_core::flowrec::event CUSTOM_CELL_CHANGED、CUSTOM_PROPOSAL
   const EV_REFUSED = 'dev_flow.tool.refused'; // TOOL_REFUSED
   const EV_STEP = 'dev_flow.step.moved'; // STEP_MOVED:任務走到「問你」
-  const EV_TESTED = ['dev_flow.receipt.changed', 'dev_flow.cell.not_run']; // RECEIPT_CHANGED、CELL_NOT_RUN(2.4.6)
+  const EV_TESTED = ['dev_flow.receipt.changed', 'dev_flow.cell.not_run', 'dev_flow.run.aside']; // RECEIPT_CHANGED、CELL_NOT_RUN(2.4.6)、RUN_ASIDE(2.1.5)
   const EV_REPORTED = 'dev_flow.cell.reported'; // CELL_REPORTED:AI 在自己的格子裡回報(事件不帶它的話)
   const CLASSES = ['push', 'spend', 'outbound', 'host'];
   const ITEMS_MAX = 100;
@@ -242,7 +242,7 @@
   }
   // 2.1.5 AIB 聽到測的 AI 在這一格跑了什麼:每一條最後一次的結果,指令當字;不寫成「核過」
   const HEARD = ['green', 'red', 'unclear', 'running', 'unheard', 'none_ran'];
-  function heardLines(box, g) {
+  function heardLines(box, g, item) {
     const h = g.heard && typeof g.heard === 'object' ? g.heard : null;
     if (!h) return;
     const runs = Array.isArray(h.runs) ? h.runs : null;
@@ -250,6 +250,8 @@
     box.appendChild(el('p', 'dfat', W.heard_head));
     if (Number(h.more) > 0) box.appendChild(el('p', 'dfempty', fill(W.heard_more, { n: Number(h.more) })));
     for (const r of runs) box.appendChild(el('p', 'dfbody', String(r.command || '') + ' · ' + W['h_' + (HEARD.includes(r.result) ? r.result : 'unclear')]));
+    const aside = window.dfAside && window.dfAside.lines(item, runs, g.runs_aside, load); // 「這一條不算」:dev-flow-aside.js
+    if (aside) box.appendChild(aside);
     box.appendChild(el('p', 'dfempty', W.heard_note));
   }
   // 2.4.4 任務在自己的格子裡:走進去時的名字、版本;AI 回報的話只走 textContent,標明是 AI 說的
@@ -262,7 +264,7 @@
       box.appendChild(el('p', 'dfat', r.result === 'ok' ? W.rep_ok : W.rep_not_ok));
       box.appendChild(el('p', 'dfbody dfsaid', String(r.said || '')));
     }
-    if (b.worker === 'tester') { receiptLines(box, s, g); heardLines(box, g); box.appendChild(whoBtn(s)); }
+    if (b.worker === 'tester') { receiptLines(box, s, g); heardLines(box, g, s.item.id); box.appendChild(whoBtn(s)); }
     return box;
   }
   function drawNew(clear) {

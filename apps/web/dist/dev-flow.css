@@ -386,3 +386,9 @@
 .dfchhead .dfmove{white-space:normal}
 .dfchln{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12.5px}
 @media (max-width:700px){.dfchtwo{grid-template-columns:minmax(0,1fr)}}
+/* FLOW 2.1.5 這一條不算(dev-flow-aside.js):沿用 .dfcnf、.dfbtns;指令再長也不撐寬 */
+.dfasides,.dfasides details{display:grid;gap:8px;min-width:0}
+.dfaside{display:grid;gap:4px;min-width:0}
+.dfasides p{margin:0;overflow-wrap:anywhere}
+.dfaside>.k{justify-self:start}
+.dfaside textarea.dfin{width:100%;box-sizing:border-box;resize:vertical;min-height:44px}

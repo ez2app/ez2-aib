@@ -49,11 +49,13 @@ use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_
 use crate::dev_flow::{Opened, Refused};
 use crate::dev_flow_api::{bad, check_idem, kept, kept_text, key_of, parse, said, wrote, Said};
 use crate::dev_flow_not_run::NOT_RUN;
+use crate::dev_flow_run_aside::PUT_ASIDE;
 use crate::dev_flow_receipt::{self as receipt, Proof};
 use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_steps::{Reporting, Steps, Stop, CODE};
 use aib_core::flowrec::event::{
     CELL_NOT_RUN, CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, RECEIPT_CHANGED,
+    RUN_ASIDE,
     TOOL_REFUSED,
 };
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
@@ -1746,7 +1748,7 @@ pub(crate) fn again_answer(db: &FlowDb, who: &str, body: &Value, now: &str) -> S
 pub fn is_page_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN | NOT_RUN)
+        Some(CREATE | EDIT | DECLINE | GUARD_OK | RECEIPT_AGAIN | NOT_RUN | PUT_ASIDE)
     )
 }
 
@@ -1774,6 +1776,7 @@ fn page_answer(
         Some(GUARD_OK) => guard_ok_answer(db, store, steps, who, body, now),
         Some(RECEIPT_AGAIN) => again_answer(db, who, body, now),
         Some(NOT_RUN) => crate::dev_flow_not_run::answer(db, store, steps, who, body, now),
+        Some(PUT_ASIDE) => crate::dev_flow_run_aside::answer(db, store, steps, who, body, now),
         Some(_) | None => Err(bad("invalid_request", "not an act of custom cells")),
     }
 }
@@ -2015,6 +2018,18 @@ pub(crate) fn tell_not_run(store: &Store, row: &str, item: &str, project: &str, 
         format!("{REPORT_AGG_PREFIX}{row}"),
         format!("{REPORT_AGG_PREFIX}{item}"),
         CELL_NOT_RUN,
+        at,
+        json!({ "item": item, "project_id": project }),
+    );
+}
+
+/// `dev_flow.run.aside`: the item and its project; never the command nor why (R32).
+pub(crate) fn tell_run_aside(store: &Store, row: &str, item: &str, project: &str, at: &str) {
+    tell(
+        store,
+        format!("{REPORT_AGG_PREFIX}{row}"),
+        format!("{REPORT_AGG_PREFIX}{item}"),
+        RUN_ASIDE,
         at,
         json!({ "item": item, "project_id": project }),
     );
@@ -2262,6 +2277,7 @@ pub(crate) fn item_heard(db: &FlowDb, steps: Option<&Steps>, item: &str, now: &s
     let (status, mut v) = item_answer(db, item)?;
     if let Some(steps) = steps.filter(|_| !v["in_cell"].is_null()) {
         v["in_cell"]["heard"] = steps.heard_here(item, now).map_err(read_failed)?;
+        v["in_cell"]["runs_aside"] = json!(crate::dev_flow_run_aside::asides_json(db, item)?);
     }
     Ok((status, v))
 }

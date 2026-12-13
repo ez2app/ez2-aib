@@ -2194,7 +2194,8 @@ mod tests {
         let mine = APPEND_ONLY.iter().filter(|t| t.since == V_TESTERS);
         let mine: Vec<&str> = mine.map(|t| t.table).collect();
         assert_eq!(mine.len(), 9);
-        for t in &mine {
+        let since = APPEND_ONLY.iter().filter(|t| t.since >= V_TESTERS);
+        for t in since.map(|t| t.table) {
             c.execute_batch(&format!("DROP TABLE {t}")).expect("drop");
         }
         c.pragma_update(None, "user_version", V_ITEM_INDEXES)

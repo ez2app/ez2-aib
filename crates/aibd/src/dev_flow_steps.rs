@@ -91,6 +91,7 @@ use aib_store::flow::custom::{
 use aib_store::flow::folders::FolderRow;
 use aib_store::flow::layers::Layers;
 use aib_store::flow::receipts::{ReceiptRow, ReportRun};
+use aib_store::flow::run_asides::RunAsideRow;
 use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
     builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
@@ -499,6 +500,8 @@ pub const NOT_READ: &str = "not_read";
 pub const RUNS_NOT_READ: &str = "runs_not_read";
 /// The done's field of the test runs heard.
 const TEST_RUNS: &str = "test_runs";
+/// The runs the person set aside, where they cannot be read (2.1.5).
+const RUNS_ASIDE: &str = "runs_aside";
 
 /// The `aggregate_id` of an item's hand-ins not taken.
 pub fn not_taken_of(item: &str) -> String {
@@ -766,6 +769,18 @@ pub(crate) struct OwnCell {
     pub(crate) step: String,
     pub(crate) cell: String,
     pub(crate) version: i64,
+}
+
+/// Whose test runs AIB hears in a cell ([`Steps::heard_of`]).
+struct HeardOf {
+    seat: String,
+    since: String,
+    knives: bool,
+}
+
+/// The runs of `rows`, as [`tk::Ran::run`] names them.
+fn runs_aside(rows: &[RunAsideRow]) -> Vec<String> {
+    rows.iter().map(|r| r.run.clone()).collect()
 }
 
 /// A review not filed yet, counted as if it were (the review that lights 合回 moves its task).
@@ -1870,7 +1885,7 @@ impl Steps {
             f.id,
             claim_head.as_deref(),
             &files,
-            &claim.at,
+            &self.runs_from(&f.item.id, &writer, claim)?,
             f.now,
         );
         seen.fields.put("writer", tk::checked(json!(writer)));
@@ -1901,11 +1916,16 @@ impl Steps {
                 .is_some_and(|c| tk::lists_all(&c.checks, &shown));
             // refused for its test record (7.1.2 6.2), and there is one now: the work is the same,
             // the done is not
-            let short = |runs: &[tk::TestRun]| tk::runs_short(runs).is_some();
-            let was_short = last
-                .as_ref()
-                .is_some_and(|c| short(&tk::runs_of(&c.checks)));
-            let run_since = was_short && !short(&seen.runs);
+            let asides = runs_aside(&self.asides_of(&f.item.id)?);
+            let short = |runs: &[tk::TestRun]| tk::short_but(runs, &asides).is_some();
+            let was = last.as_ref().map(|c| tk::runs_of(&c.checks));
+            let was_short = was.as_deref().is_some_and(short);
+            // short still, with a command run since: the person sets aside what the done lists
+            let listed_run = |r: &tk::TestRun| was.iter().flatten().any(|l| l.run == r.run);
+            let ran_since = tk::last_runs(&seen.runs)
+                .into_iter()
+                .any(|r| r.run.is_some() && !listed_run(r));
+            let run_since = was_short && (ran_since || !short(&seen.runs));
             let before = last.and_then(|c| c.head);
             // aeb5c on 5b0e160f4 L2: said not ok, and nothing of the work was why (the machine it
             // was tried on, say): handed in again as it is, it is tested again
@@ -2351,7 +2371,7 @@ impl Steps {
         }
         let done_head = done_check.as_ref().and_then(|c| c.head.clone());
         let now = self.inspect.head_now(&writer);
-        let fields = tk::review_fields(&done.id, done_head.as_deref(), &now, &writer);
+        let mut fields = tk::review_fields(&done.id, done_head.as_deref(), &now, &writer);
         cannot_stop(&fields)?;
         let (Some(head), Ok(now)) = (done_head, now) else {
             return Err(Stop::Failed(crate::dev_flow::not_finished()));
@@ -2374,7 +2394,24 @@ impl Steps {
             .map(|c| tk::runs_of(&c.checks))
             .unwrap_or_default();
         // 7.1.2 6.2: each test command that can be told green on its last run, one at least
-        if let (true, Some(short)) = (pass, tk::runs_short(&runs)) {
+        // but those the person set aside, read now (2.1.5): pressed after the done was filed, the
+        // review sent again passes
+        let rows = if pass {
+            self.asides_of(&f.item.id)?
+        } else {
+            Vec::new()
+        };
+        let asides = runs_aside(&rows);
+        let used = tk::last_runs(&runs)
+            .into_iter()
+            .filter(|r| tk::is_aside(r, &asides))
+            .filter_map(|r| rows.iter().find(|a| Some(&a.run) == r.run.as_ref()))
+            .map(|a| a.id.as_str())
+            .collect::<Vec<&str>>();
+        if !used.is_empty() {
+            fields.put(RUNS_ASIDE, tk::checked(json!(used)));
+        }
+        if let (true, Some(short)) = (pass, tk::short_but(&runs, &asides)) {
             return Err(answer(
                 StatusCode::CONFLICT,
                 "no_test_record",
@@ -2384,7 +2421,9 @@ impl Steps {
                  one line) in the foreground, waits until it ends, and hands the done in again: \
                  the work need not change. One in unheard ran and AIB did not hear its result: \
                  the same command is run again; one in too_long printed more than AIB reads, \
-                 so it is run again into a file (the same command with > file 2>&1)",
+                 so it is run again into a file (the same command with > file 2>&1). A command \
+                 mistyped is red however often it is run: only then, tell the person which one, \
+                 who can press 「這一條不算」 on it in the done ticket",
                 json!({
                     "done": done.id,
                     "red": short.red,
@@ -2749,7 +2788,8 @@ impl Steps {
             let of = json!({ "cell": o.cell, "why": why });
             answer(StatusCode::CONFLICT, "cannot_check", says, of)
         })?;
-        let Some((code, short)) = tk::not_heard(&ran, knives) else {
+        let asides = runs_aside(&self.asides_of(&r.item.id)?);
+        let Some((code, short)) = tk::not_heard(&ran, knives, &asides) else {
             return Ok(());
         };
         Err(answer(
@@ -2771,20 +2811,13 @@ impl Steps {
     /// What AIB heard the tester of `item` run in the cell it stands in ([`tk::heard_json`]);
     /// null: AIB is to hear nothing there. `runs` null: not read.
     pub(crate) fn heard_here(&self, item: &str, now: &str) -> aib_store::Result<Value> {
-        let Some(step) = self.db.last_step(item)? else {
+        let Some(h) = self.heard_of(item)? else {
             return Ok(Value::Null);
         };
-        let Some((cell, version)) = self.db.step_custom(&step.id)? else {
-            return Ok(Value::Null);
-        };
-        let Wanted::Heard { knives } = receipt::wanted(&self.db, &cell, version)? else {
-            return Ok(Value::Null);
-        };
-        let Some(seat) = self.db.tester(item)? else {
-            return Ok(Value::Null);
-        };
-        Ok(match self.inspect.commands(&seat, &step.at, now) {
-            Ok(ran) => tk::heard_json(&ran, knives),
+        let knives = h.knives;
+        let asides = runs_aside(&self.db.run_asides(item)?);
+        Ok(match self.inspect.commands(&h.seat, &h.since, now) {
+            Ok(ran) => tk::heard_json(&ran, knives, &asides),
             Err(e) => {
                 let why = tk::cannot_code(&e);
                 json!({
@@ -2796,6 +2829,108 @@ impl Steps {
                 })
             }
         })
+    }
+
+    /// Whose runs AIB hears in the cell `item` stands in, and from when; none: it is to hear
+    /// nothing there.
+    fn heard_of(&self, item: &str) -> aib_store::Result<Option<HeardOf>> {
+        let Some(step) = self.db.last_step(item)? else {
+            return Ok(None);
+        };
+        let Some((cell, version)) = self.db.step_custom(&step.id)? else {
+            return Ok(None);
+        };
+        let Wanted::Heard { knives } = receipt::wanted(&self.db, &cell, version)? else {
+            return Ok(None);
+        };
+        let seat = self.db.tester(item)?;
+        Ok(seat.map(|seat| HeardOf {
+            seat,
+            since: step.at,
+            knives,
+        }))
+    }
+
+    /// The runs of `item` the person set aside (2.1.5); not read back: 沒辦法核, never as none.
+    fn asides_of(&self, item: &str) -> Result<Vec<RunAsideRow>, Stop> {
+        read_back(RUNS_ASIDE, self.db.run_asides(item).ok())
+    }
+
+    /// From when the runs of `writer` are the task's: its first claim since it was named, or the
+    /// last time the work was sent back ([`aib_store::flow::FlowDb::runs_begin`]), so that a claim
+    /// filed again hides no red run (afb95 on 7ce3fe60a L1); a claim from before that rule: the
+    /// latest claim, as it was then.
+    fn runs_from(&self, item: &str, writer: &str, claim: &TicketRow) -> Result<String, Stop> {
+        let Some(b) = rd(self.db.runs_begin(item, writer))? else {
+            return Ok(claim.at.clone());
+        };
+        let check = rd(self.db.check(&b.claim))?;
+        let first = check.is_some_and(|c| tk::counts_from_first(&c.checks));
+        Ok(if first { b.at() } else { claim.at.as_str() }.to_owned())
+    }
+
+    /// The run `run` of `item` the person may set aside (2.1.5 這一條不算), of what AIB heard now:
+    /// its tester's in the cell it stands in, or its writer's since they are the task's. 404 where
+    /// it is neither; 409 where its command ran again since, where it is not red nor unheard, and
+    /// where the runs cannot be read (R25).
+    pub(crate) fn run_to_put_aside(
+        &self,
+        item: &str,
+        run: &str,
+        now: &str,
+    ) -> Result<tk::TestRun, Stop> {
+        let mut of: Vec<(String, String)> = Vec::new();
+        if let Some(h) = rd(self.heard_of(item))? {
+            of.push((h.seat, h.since));
+        }
+        let tickets = rd(self.db.tickets_of(item))?;
+        let last = |k: TicketKind| tickets.iter().rev().find(|t| t.kind == k.as_str());
+        if let (Some(done), Some(claim)) = (last(TicketKind::Done), last(TicketKind::Claim)) {
+            let check = rd(self.db.check(&done.id))?;
+            let writer = writer_of_done(done, check.as_ref().map(|c| c.checks.as_str()));
+            let since = self.runs_from(item, &writer, claim)?;
+            of.push((writer, since));
+        }
+        let no = |status, code: &str, says: &str| {
+            Err(answer(status, code, says, json!({ "item": item, "run": run })))
+        };
+        let mut unread = None;
+        for (seat, since) in of {
+            let runs = match self.inspect.commands(&seat, &since, now) {
+                Ok(ran) => tk::tests_in(&ran),
+                Err(e) => {
+                    unread = Some(tk::commands_unread_says(tk::cannot_code(&e)));
+                    continue;
+                }
+            };
+            let its = |r: &&tk::TestRun| r.run.as_deref() == Some(run);
+            let Some(r) = runs.iter().rev().find(its) else {
+                continue;
+            };
+            if !tk::last_runs(&runs).iter().any(its) {
+                return no(
+                    StatusCode::CONFLICT,
+                    "run_again_since",
+                    "this command ran again since: the later run counts, and this one no more",
+                );
+            }
+            if !tk::may_put_aside(r) {
+                return no(
+                    StatusCode::CONFLICT,
+                    "run_not_short",
+                    "only a run that ended red, or whose result was not heard, is set aside",
+                );
+            }
+            return Ok(r.clone());
+        }
+        match unread {
+            Some(says) => no(StatusCode::CONFLICT, "cannot_check", says),
+            None => no(
+                StatusCode::NOT_FOUND,
+                "run_missing",
+                "no such run of this task is counted now",
+            ),
+        }
     }
 
     /// The version the step entered the cell at asks for nothing the flow does not do yet (§1,

@@ -301,6 +301,22 @@ fn a_seats_events_since_a_time_are_read_from_near_it() {
     let want = ["ev_2000", "ev_2003", "ev_2004"];
     assert_eq!(ids(9), want, "reason: not_since");
     assert_eq!(ids(2), ["ev_2000", "ev_2003"], "reason: not_oldest_first");
+    // a command that is no test says so and takes none of the limit; one kept before records said
+    // what they are does (做法 打錯的測試指令由人放行 §6)
+    let later = "2026-12-13T05:00:00.000Z";
+    let kind = |i: i64, kind: serde_json::Value| NewEvent {
+        payload: serde_json::json!({ "seat_id": "a", "kind": kind }),
+        ..one(i, "a", "ran", later)
+    };
+    let mut all: Vec<NewEvent> = (3000..3050)
+        .map(|i| kind(i, serde_json::Value::Null))
+        .collect();
+    all.push(kind(3050, "tests".into()));
+    all.push(one(3051, "a", "ran", later));
+    s.append(all).unwrap();
+    let got = s.events_of_seat_since("ran", "a", later, 2).unwrap();
+    let got: Vec<&str> = got.iter().map(|e| e.event_id.as_str()).collect();
+    assert_eq!(got, ["ev_3050", "ev_3051"], "reason: no_test_counted");
     let bad = s.events_of_seat_since("ran", "a", "yesterday", 9);
     assert!(bad.is_err(), "reason: no_time_read_as_all");
 }

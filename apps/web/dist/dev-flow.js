@@ -925,7 +925,7 @@
   }
 
   // ── 進度(甲段其餘 做法 r2 §B,3.2.1 / 3.2.2):每個任務一列,直列不畫圖 ──
-  const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back', 'dev_flow.lookback']; // aib-core flowrec::event;帶 project_id
+  const EV_PROG = ['dev_flow.step.moved', 'dev_flow.ticket.filed', 'dev_flow.ask', 'dev_flow.item.sent_back', 'dev_flow.lookback', 'dev_flow.run.aside']; // aib-core flowrec::event;帶 project_id
   const EV_BACK = ['seat.rejoined', 'seat.restarted']; // AI 回來了(revive.rs):等你叫回的那一列會變
   const PROG_STATE = { idle: 'p_idle', working: 'p_working', waiting: 'p_waiting', waiting_back: 'p_back', waiting_callback: 'p_callback', interrupted: 'p_off', wait_resource: 'p_res', waiting_you: 'p_you' };
   const PROG = { got: {}, bad: {}, more: {}, look: {}, roles: {}, drawn: null, draws: 0, busy: false, again: false, t: 0, shut: false }; // shut:那一段收著或不在那一站(3.3.5 L5),不逐項讀
@@ -1087,10 +1087,11 @@
     box.appendChild(row);
     if (redRuns) box.appendChild(el('div', 'dftf bad', W.f_runs_alone));
   }
-  function ticketBox(m, steps) {
+  function ticketBox(m, steps, item) {
     const box = el('div', 'dftk');
     const list = Array.isArray(m.tickets) ? m.tickets.filter((t) => t && typeof t === 'object') : [];
     if (!list.length) box.appendChild(el('p', 'dfempty', W.k_none));
+    const lastDone = list.filter((t) => t.kind === 'done').pop();
     for (const t of list) {
       const one = el('div', 'dftone');
       one.appendChild(el('span', 'dflv', W[own(TK_KINDS, t.kind) ? TK_KINDS[t.kind] : 'k_other']));
@@ -1101,6 +1102,9 @@
       if (c && (c.verdict === 'pass' || c.verdict === 'fail')) one.appendChild(el('span', 'dfst' + (c.verdict === 'fail' ? ' bad' : ''), W[c.verdict === 'pass' ? 'v_pass' : 'v_fail']));
       const f = c && c.fields && typeof c.fields === 'object' ? c.fields : {};
       for (const name of TK_FIELDS) fieldRow(one, name, own(f, name) ? f[name] : null, t.kind);
+      // 2.1.5「這一條不算」只在最新的完成單上:dev-flow-aside.js
+      const aside = t === lastDone && window.dfAside ? window.dfAside.lines(item, own(f, 'test_runs') && f.test_runs ? f.test_runs.value : null, m.asides, loadProg) : null;
+      if (aside) one.appendChild(aside);
       one.appendChild(el('pre', 'dfbody', String(t.body || '')));
       box.appendChild(one);
     }
@@ -1124,7 +1128,7 @@
     tb.type = 'button';
     tb.addEventListener('click', () => { TK.open[it.id] = !open; PROG.drawn = null; drawProg(); if (!open) tkSteps(it.id); });
     li.appendChild(tb);
-    if (open) li.appendChild(ticketBox(m, TK.steps[it.id] || []));
+    if (open) li.appendChild(ticketBox(m, TK.steps[it.id] || [], it.id));
   }
   // 2.4.5 B r10b:按之前就說。會帶進還沒審過的任務或沒人認的提交 ⇒ 不亮合回,說在等哪一項(點了打開它的單子);
   //   只有沒記錄的提交 ⇒ 照亮,旁邊先說幾個、點開看是哪幾個。AIB 沒讀到就什麼都不說,按了 AIB 會再核一次
@@ -1229,7 +1233,7 @@
         if (r.ok && r.body && r.body.progress && typeof r.body.progress === 'object') got[it.id] = r.body.progress;
         else bad[it.id] = true;
         // 3.1:這一項的單子、AIB 填的欄、審查(沒有就不畫)
-        if (r.ok && r.body && r.body.review && typeof r.body.review === 'object') more[it.id] = { tickets: r.body.tickets, checks: r.body.checks, review: r.body.review };
+        if (r.ok && r.body && r.body.review && typeof r.body.review === 'object') more[it.id] = { tickets: r.body.tickets, checks: r.body.checks, review: r.body.review, asides: r.body.runs_aside };
         // 只讀卡片那一項時,它在等的那幾項也讀:等它審過、還是它審過的那一版沒有,要看它的審查(aeb5c 12020eb69 L4)
         if (it.id === PROG.card && more[it.id]) for (const b of listOf(told(more[it.id].review.brings).items)) { const o = items().find((i) => i.id === b.item); if (o && !list.includes(o)) list.push(o); }
         // 3.4 其餘:寫和審的 AI(稱呼它、清它的資料夾、可以叫急件的名單用)
