@@ -283,21 +283,27 @@ fn a_push_to_a_url_takes_no_remote_refs_as_public() {
 fn a_push_to_a_url_is_read_from_the_remotes_main() {
     let (d, deny) = repo("urlmain");
     let main = git(&d, &["rev-parse", "HEAD"]);
-    git(&d, &["switch", "-q", "-c", "x"]);
-    commit(&d, "a.txt", "on ExampleHost now\n", "add");
-    let head = commit(&d, "b.txt", "fine\n", "fine");
     std::fs::create_dir_all(d.join(".git/info")).expect("mkdir");
     std::fs::write(d.join(".git/info/attributes"), "* -diff\n").expect("write");
+    git(&d, &["switch", "-q", "-c", "x"]);
+    let clean = commit(&d, "c.txt", "fine too\n", "fine too");
     let ask = [
         "--pre-push",
         "--full-read",
         "--remote",
         "git@example.invalid:own/r.git",
     ];
+    // a clean branch goes: the scan answers the very words aibd sends, never "not checked"
+    let o = run(&d, &deny, &ask, &push_line(&clean, &main));
+    let out = text(&o);
+    assert_eq!(o.status.code(), Some(0), "reason: clean_branch_held {out}");
+    assert!(out.contains("1 commit(s) one by one"), "{out}");
+    commit(&d, "a.txt", "on ExampleHost now\n", "add");
+    let head = commit(&d, "b.txt", "fine\n", "fine");
     let o = run(&d, &deny, &ask, &push_line(&head, &main));
     let out = text(&o);
     assert_eq!(o.status.code(), Some(1), "reason: word_not_seen {out}");
-    assert!(out.contains("2 commit(s) one by one"), "{out}");
+    assert!(out.contains("3 commit(s) one by one"), "{out}");
 }
 
 #[test]
