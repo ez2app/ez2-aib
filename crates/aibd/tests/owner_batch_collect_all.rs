@@ -362,6 +362,17 @@ async fn collecting_all_seven_acts_asks_each_and_writes_only_what_is_named() {
             json!({"type": "owner_batch", "items": [item], "idem_key": format!("ob-collect-{idx}")}),
         )
         .await;
+        if cfg!(windows) && label == "repo_push" {
+            // Windows has no `/usr/bin/git` and `/usr/bin/ssh` (repo_push::programs_there): told
+            // so before any window
+            assert_eq!(
+                (r.code, r.json["reason"].as_str(), r.json["why"].as_str()),
+                (400, Some("batch_item_refused"), Some("push_platform")),
+                "reason: push_without_its_programs {}",
+                r.body
+            );
+            continue;
+        }
         assert_eq!(
             (r.code, r.json["reason"].as_str()),
             (403, Some("pair_touch_limited")),
