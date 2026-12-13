@@ -9071,7 +9071,8 @@
   // 推上去照 7b81e IFACE-owner-touch r3 補(d6bea879a3):repo_push {repo, branch}(+ 重送 ticket),頭碼與遠端 aibd 自己讀;202 不帶 plan ⇒ 用送回倉那次的分支與頭;200 {repo, branch, sha, remote_host}。
   // 開 PR 照 r4 補(7b81e 4de2bce5d2,519d0 22:30 內建頁叫 + 每次指紋):pr_open {repo, branch, title, body}(+ 同一份原字重送 ticket);200 {number, url, draft: true, base: main};
   // 現在每台都回 503 pr_open_unavailable(還沒有 GitHub 權杖,問指紋之前)⇒ 不當錯誤,鈕停用寫原因。aibd 回 unknown_act_type / repo_push_off / page_only ⇒ 收起那顆鈕、寫原因。只推 web/<碼>-<MMDD>-<n>
-  // aibd 說這台還不能推(reason push_platform)、不能開 PR(pr_open_unavailable 而沒有 token_for;有 token_for 的是少權杖,出權杖卡):都在開驗證窗前說。
+  // aibd 說這台還不能推(reason push_platform)、不能開 PR(pr_open_unavailable 而沒有 token_for:只有 Mac 有實作;有 token_for 的是少權杖,出權杖卡):都在開驗證窗前說。
+  // 例外:Mac 按過本人驗證、真的開之前權杖才不見,aibd 也回同一個原因而沒有 token_for,所以這句不提是哪個系統
   // 四語;原因還分不細,不猜是少了什麼
   const PUSH_PLAT = {
     'zh-TW': '這台還不能從網頁推送。分支好好的在這台,沒有動。',
