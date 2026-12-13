@@ -32,8 +32,8 @@ pub struct RunsBegin {
     /// The first claim filed since the seat was last named to write the task.
     pub claim: String,
     pub claimed_at: String,
-    /// When the work was last sent back by anyone but the seat itself: a review of it that failed,
-    /// the person's 不對, its tester's `not_ok`. Whoever sent it back saw the runs before.
+    /// When the last done sent back by anyone but the seat itself was filed: by a review of it that
+    /// failed, the person's 不對, its tester's `not_ok`. Whoever sent it back saw the runs it has.
     pub back_at: Option<String>,
 }
 
@@ -45,14 +45,16 @@ impl RunsBegin {
     }
 }
 
-const BACK_SQL: &str = "SELECT MAX(at) FROM (
-    SELECT t.at FROM tickets t
+/// Each of the three names the done it sent back, whose time is taken and not its own: a red run
+/// since that done was filed is on no ticket yet, and nobody saw it (18992 on 71c7e47d8 L1).
+const BACK_SQL: &str = "SELECT MAX(d.at) FROM tickets d
+     WHERE d.item = ?1 AND d.kind = 'done' AND d.id IN (
+    SELECT k.about FROM tickets t
       JOIN ticket_checks k ON k.ticket = t.id AND k.verdict = 'fail'
-      JOIN tickets d ON d.id = k.about AND d.kind = 'done'
      WHERE t.item = ?1 AND t.kind = 'review' AND t.who <> ?2
-    UNION ALL SELECT at FROM item_sendbacks WHERE item = ?1
-    UNION ALL SELECT at FROM cell_reports
-     WHERE item = ?1 AND result = 'not_ok' AND seat <> ?2)";
+    UNION ALL SELECT done_ticket FROM item_sendbacks WHERE item = ?1
+    UNION ALL SELECT rd.done FROM cell_reports r JOIN report_dones rd ON rd.report = r.id
+     WHERE r.item = ?1 AND r.result = 'not_ok' AND r.seat <> ?2)";
 
 impl FlowDb {
     /// The runs of `item` the person set aside, the first said first.
@@ -237,12 +239,15 @@ mod tests {
             n.expect("check");
         }
 
-        fn not_ok(&self, id: &str, seat: &str, at: &str) {
+        fn not_ok(&self, id: &str, seat: &str, about: &str, at: &str) {
             let sql = "INSERT INTO cell_reports
                          (id, step, item, cell, version, result, said, seat, at)
                        VALUES (?1, 's1', 'i1', 'c', 1, 'not_ok', 'x', ?2, ?3)";
             let n = self.raw().execute(sql, params![id, seat, at]);
             n.expect("report");
+            let sql = "INSERT INTO report_dones (report, done) VALUES (?1, ?2)";
+            let n = self.raw().execute(sql, params![id, about]);
+            n.expect("its done");
         }
 
         fn from(&self, seat: &str) -> Option<String> {
@@ -277,27 +282,31 @@ mod tests {
     }
 
     // RAS1 (afb95 on 7ce3fe60a L1) a claim filed again begins nothing; the work sent back by
-    // another does: a review of it that failed, the person's 不對, its tester's not_ok
+    // another does, from when the done it sent back was filed: what ran since is on no ticket yet
+    // (18992 on 71c7e47d8 L1)
     #[test]
-    fn a_seats_runs_count_from_its_first_claim_or_the_last_time_sent_back() {
+    fn a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back() {
         let f = flow();
         assert_eq!(f.from("seat_w"), None, "reason: before_a_claim");
         f.ticket("c1", "claim", "seat_w", T[1]);
-        f.ticket("c2", "claim", "seat_w", T[3]);
+        f.ticket("c2", "claim", "seat_w", T[2]);
         assert_eq!(f.from("seat_w").as_deref(), Some(T[1]), "reason: washed");
-        f.ticket("d1", "done", "seat_w", T[3]);
+        f.ticket("d1", "done", "seat_w", T[2]);
         // its own 自查, its own not_ok, and a review of the plan are no one else's look at the work
-        f.failed("r0", "seat_w", "d1", T[4]);
-        f.not_ok("n0", "seat_w", T[4]);
-        f.failed("r1", "seat_b", "c2", T[4]);
+        f.failed("r0", "seat_w", "d1", T[5]);
+        f.not_ok("n0", "seat_w", "d1", T[5]);
+        f.failed("r1", "seat_b", "c2", T[5]);
         assert_eq!(f.from("seat_w").as_deref(), Some(T[1]), "reason: by_itself");
-        f.failed("r2", "seat_b", "d1", T[2]);
+        f.failed("r2", "seat_b", "d1", T[5]);
         assert_eq!(f.from("seat_w").as_deref(), Some(T[2]), "reason: reviewed");
-        f.not_ok("n1", "seat_t", T[3]);
+        f.ticket("d2", "done", "seat_w", T[3]);
+        assert_eq!(f.from("seat_w").as_deref(), Some(T[2]), "reason: not_back");
+        f.not_ok("n1", "seat_t", "d2", T[5]);
         assert_eq!(f.from("seat_w").as_deref(), Some(T[3]), "reason: tested");
+        f.ticket("d3", "done", "seat_w", T[4]);
         let no = "INSERT INTO item_sendbacks
                     (id, project, item, done_ticket, lines, saw, told, at)
-                  VALUES ('b1', 'p1', 'i1', 'd1', '1', 'x', 0, 't4')";
+                  VALUES ('b1', 'p1', 'i1', 'd3', '1', 'x', 0, 't5')";
         f.raw().execute(no, []).expect("不對");
         assert_eq!(f.from("seat_w").as_deref(), Some(T[4]), "reason: you_said");
     }

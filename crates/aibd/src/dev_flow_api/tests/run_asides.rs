@@ -14,6 +14,7 @@ const WHY: &str = "a typo, there is no baskett";
 const SECOND: &str = "2026-12-11T10:00:00.000Z";
 const THIRD: &str = "2026-12-11T11:00:00.000Z";
 const FOURTH: &str = "2026-12-11T12:00:00.000Z";
+const FIFTH: &str = "2026-12-11T13:00:00.000Z";
 
 /// The run `run` of `command`, as a record with its beginning and its key is read.
 fn run(command: &str, run: &str, failed: bool) -> tk::Ran {
@@ -200,7 +201,8 @@ fn counted_from(h: &Here, b: &Value, at: &str) -> String {
 }
 
 // RAU6 (afb95 on 7ce3fe60a L1) a claim filed again hides no run before it; sent back by its review,
-// the task's runs begin there: the reviewer saw those before
+// the task's runs begin where the done it is about was filed: the reviewer saw those on it, and
+// nobody saw one that ran since (18992 on 71c7e47d8 L1)
 #[test]
 fn a_claim_filed_again_hides_no_red_run() {
     let h = here();
@@ -210,8 +212,8 @@ fn a_claim_filed_again_hides_no_red_run() {
     file_at(&h, A, &file(&item, "claim", "mine still", "c2"), SECOND);
     let from = counted_from(&h, &file(&item, "done", DONE_TEXT, "d1"), THIRD);
     assert_eq!(from, AT, "reason: washed");
-    file_at(&h, B, &fail(&item, "v1"), THIRD);
+    file_at(&h, B, &fail(&item, "v1"), FOURTH);
     h.repo.own_at(A, HEAD_3);
-    let from = counted_from(&h, &file(&item, "done", "again", "d2"), FOURTH);
-    assert_eq!(from, THIRD, "reason: before_it_was_sent_back");
+    let from = counted_from(&h, &file(&item, "done", "again", "d2"), FIFTH);
+    assert_eq!(from, THIRD, "reason: not_from_the_done_sent_back");
 }

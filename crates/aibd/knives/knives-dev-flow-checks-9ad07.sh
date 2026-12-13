@@ -244,7 +244,7 @@ ku crates/aibd/src/dev_flow_custom.rs 'RECEIPT_AGAIN | NOT_RUN | PUT_ASIDE)' 'RE
 ks '        Ok(if first { b.at() }' '        Ok(if first && b.claim.is_empty() { b.at() }' \
    a_claim_filed_again_hides_no_red_run
 kx '                 ORDER BY rowid LIMIT 1",' '                 ORDER BY rowid DESC LIMIT 1",' \
-   a_seats_runs_count_from_its_first_claim_or_the_last_time_sent_back
+   a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back
 # DCA11 a claim from before the rule is counted by it, and an old red comes up
 kt '.as_i64() >= Some(RUNS_FROM_FIRST)' '.as_i64() <= Some(RUNS_FROM_FIRST)' \
    a_claim_says_from_when_its_runs_are_counted
@@ -257,7 +257,14 @@ kt 'format!("{b}/{s}")' 'format!("{}/{s}", b.len())' \
    the_last_run_of_a_command_is_the_one_begun_last
 # DCA14 the writer's own failed 自查 sends it back, and hides its red
 kx "AND t.kind = 'review' AND t.who <> ?2" "AND t.kind = 'review'" \
-   a_seats_runs_count_from_its_first_claim_or_the_last_time_sent_back
+   a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back
+# DCA18 (18992 on 71c7e47d8 L1) from when it was sent back, not from its done: a red run between the
+#       two is on no ticket
+kx 'SELECT MAX(d.at) FROM tickets d' "SELECT MAX(d.at) || '9' FROM tickets d" \
+   a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back
+# DCA19 (18992 on 71c7e47d8 L2) an old red one is not shown, and there is nothing to press
+kt '    pick.sort_by_key(|i| !stops(last[*i]));' '    let _ = stops; // knife' \
+   a_red_run_is_shown_past_many_green_ones
 # DCA15 one named again counts from its claim of the time before
 kx 'AND kind = ?2 AND at >= ?3 AND who' 'AND kind = ?2 AND at <> ?3 AND who' \
    a_seat_named_again_counts_from_its_claim_since

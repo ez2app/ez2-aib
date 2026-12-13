@@ -49,14 +49,13 @@ use crate::dev_flow::{body_sha, gate, journal_new, not_finished, opened, plugin_
 use crate::dev_flow::{Opened, Refused};
 use crate::dev_flow_api::{bad, check_idem, kept, kept_text, key_of, parse, said, wrote, Said};
 use crate::dev_flow_not_run::NOT_RUN;
-use crate::dev_flow_run_aside::PUT_ASIDE;
 use crate::dev_flow_receipt::{self as receipt, Proof};
 use crate::dev_flow_rulebook as rb;
+use crate::dev_flow_run_aside::PUT_ASIDE;
 use crate::dev_flow_steps::{Reporting, Steps, Stop, CODE};
 use aib_core::flowrec::event::{
     CELL_NOT_RUN, CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, RECEIPT_CHANGED,
-    RUN_ASIDE,
-    TOOL_REFUSED,
+    RUN_ASIDE, TOOL_REFUSED,
 };
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{

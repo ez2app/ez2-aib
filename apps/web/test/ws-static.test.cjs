@@ -9488,7 +9488,7 @@ const shortcutChecks = (async () => {
     let asked = null; bx.load = bx.load || (() => {}); bx.window = { dfAside: { lines: (...a) => { asked = a; return null; } } };
     const h2 = (heard) => said(bx.inBox({ item: { id: 'i', name: 'A' }, got: { in_cell: { step: 's', cell: tcell, reports: [], heard, runs_aside: [{ run: 'r1', why: 'w' }] } } })), run = (command, result) => ({ command, result });
     const hr = h2({ more: 3, runs: [run('<b>cargo test</b>', 'green'), run('x', 'of_a_later_aib')] });
-    ok(hr.includes('<b>cargo test</b> · ' + Z.h_green) && hr.includes('x · ' + Z.h_unclear) && hr.includes(Z.heard_note) && hr.includes('還有更早的 3 條'), 'reason: custom_heard_unsaid ' + hr.join('|'));
+    ok(hr.includes('<b>cargo test</b> · ' + Z.h_green) && hr.includes('x · ' + Z.h_unclear) && hr.includes(Z.heard_note) && hr.includes(Z.heard_more.replace('{n}', '3')), 'reason: custom_heard_unsaid ' + hr.join('|'));
     ok(asked && asked[0] === 'i' && asked[1].length === 2 && asked[2][0].run === 'r1' && typeof asked[3] === 'function', 'reason: custom_heard_run_not_to_be_set_aside');
     ok(h2({ runs: [] }).includes(Z.heard_none) && h2({ runs: null }).includes(Z.heard_unread) && !h2(null).some((x) => x.includes('AIB')), 'reason: custom_heard_unread_as_none');
     ok(Array.from(read('crates/aibd/src/dev_flow_tickets.rs').matchAll(/RunSeen::\w+ => "(\w+)",/g)).every((m) => Z['h_' + m[1]]), 'reason: custom_heard_word_missing');

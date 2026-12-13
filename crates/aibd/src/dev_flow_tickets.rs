@@ -692,11 +692,7 @@ impl TestRun {
 
     fn json(&self) -> Value {
         let mut v = json!({ "command": self.command, "result": self.seen.as_str() });
-        let words = [
-            ("same", &self.same),
-            ("why", &self.why),
-            ("run", &self.run),
-        ];
+        let words = [("same", &self.same), ("why", &self.why), ("run", &self.run)];
         for (k, said) in words {
             if let Some(said) = said {
                 v[k] = json!(said);
@@ -883,12 +879,19 @@ pub fn tests_in(ran: &[Ran]) -> Vec<TestRun> {
 const HEARD_SHOWN: usize = 20;
 
 /// What AIB heard in a cell whose tests it is to hear, for its tester and the page: the last run
-/// of each command, newest last (`more` of them before those), and what is short of an `ok` now.
+/// of each command, newest last, and what is short of an `ok` now. Past [`HEARD_SHOWN`], those that
+/// stand in the way come first, for the person to set one aside (18992 on 71c7e47d8 L2), then the
+/// newest; `more` are not shown.
 pub fn heard_json(ran: &[Ran], knives: bool, asides: &[String]) -> Value {
     let runs = tests_in(ran);
     let last = last_runs(&runs);
-    let more = last.len().saturating_sub(HEARD_SHOWN);
-    let shown: Vec<Value> = last[more..].iter().map(|r| r.json()).collect();
+    let stops = |r: &TestRun| may_put_aside(r) && !is_aside(r, asides);
+    let mut pick: Vec<usize> = (0..last.len()).rev().collect();
+    pick.sort_by_key(|i| !stops(last[*i]));
+    pick.truncate(HEARD_SHOWN);
+    pick.sort_unstable();
+    let shown: Vec<Value> = pick.iter().map(|i| last[*i].json()).collect();
+    let more = last.len() - shown.len();
     json!({
         "knives": knives,
         "runs": shown,
@@ -1170,7 +1173,7 @@ pub fn claim_fields(
 
 /// A claim's field: from when the runs of its writer are the task's (afb95 on 7ce3fe60a L1).
 const RUNS_RULE: &str = "runs_rule";
-/// From its first claim, or from when the work was last sent back ([`aib_store::flow::run_asides`]);
+/// From its first claim, or from the last done that was sent back ([`aib_store::flow::run_asides`]);
 /// a claim from before says nothing, and its task's runs are counted from its last claim.
 const RUNS_FROM_FIRST: i64 = 2;
 
@@ -1775,6 +1778,31 @@ mod tests {
         assert_eq!(of(vec![rec(20, 20, other)]), [RunSeen::Unclear]);
         let old = json!({ "command": "cargo test", "background": null, "failed": false });
         assert_eq!(of(vec![(at(20), old)]), [RunSeen::Unclear]);
+    }
+
+    /// 18992 on 71c7e47d8 L2: a red one that stops the cell is shown however many ran after it
+    #[test]
+    fn a_red_run_is_shown_past_many_green_ones() {
+        let run = |n: usize, failed: bool| {
+            let command = format!("cargo test -p a{n}");
+            Ran {
+                run: Some(format!("r{n}")),
+                ..Ran::new(&command, failed)
+            }
+        };
+        let all: Vec<Ran> = (0..25).map(|n| run(n, n == 1)).collect();
+        let v = heard_json(&all, false, &[]);
+        let names = |v: &Value| -> Vec<String> {
+            let runs = v["runs"].as_array().cloned().unwrap_or_default();
+            let name = |r: &Value| r["run"].as_str().unwrap_or_default().to_owned();
+            runs.iter().map(name).collect()
+        };
+        let shown = names(&v);
+        assert_eq!(shown.len(), HEARD_SHOWN);
+        assert_eq!(v["more"], 5);
+        assert_eq!(shown[..2], ["r1", "r6"], "reason: no_way_to_set_it_aside");
+        let aside = heard_json(&all, false, &["r1".to_owned()]);
+        assert_eq!(names(&aside)[0], "r5", "reason: aside_takes_a_place");
     }
 
     /// 2.1.5 (afb95 on 7ce3fe60a L1): a claim from before the rule is counted as it was then

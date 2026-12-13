@@ -2857,7 +2857,7 @@ impl Steps {
     }
 
     /// From when the runs of `writer` are the task's: its first claim since it was named, or the
-    /// last time the work was sent back ([`aib_store::flow::FlowDb::runs_begin`]), so that a claim
+    /// last done that was sent back ([`aib_store::flow::FlowDb::runs_begin`]), so that a claim
     /// filed again hides no red run (afb95 on 7ce3fe60a L1); a claim from before that rule: the
     /// latest claim, as it was then.
     fn runs_from(&self, item: &str, writer: &str, claim: &TicketRow) -> Result<String, Stop> {
@@ -2892,7 +2892,12 @@ impl Steps {
             of.push((writer, since));
         }
         let no = |status, code: &str, says: &str| {
-            Err(answer(status, code, says, json!({ "item": item, "run": run })))
+            Err(answer(
+                status,
+                code,
+                says,
+                json!({ "item": item, "run": run }),
+            ))
         };
         let mut unread = None;
         for (seat, since) in of {
