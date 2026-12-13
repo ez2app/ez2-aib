@@ -35,6 +35,8 @@ pub struct RunsBegin {
     /// When the last done sent back by anyone but the seat itself was filed: by a review of it that
     /// failed, the person's 不對, its tester's `not_ok`. Whoever sent it back saw the runs it has.
     pub back_at: Option<String>,
+    /// That done.
+    pub back: Option<String>,
 }
 
 impl RunsBegin {
@@ -47,14 +49,15 @@ impl RunsBegin {
 
 /// Each of the three names the done it sent back, whose time is taken and not its own: a red run
 /// since that done was filed is on no ticket yet, and nobody saw it (18992 on 71c7e47d8 L1).
-const BACK_SQL: &str = "SELECT MAX(d.at) FROM tickets d
+const BACK_SQL: &str = "SELECT d.id, d.at FROM tickets d
      WHERE d.item = ?1 AND d.kind = 'done' AND d.id IN (
     SELECT k.about FROM tickets t
       JOIN ticket_checks k ON k.ticket = t.id AND k.verdict = 'fail'
      WHERE t.item = ?1 AND t.kind = 'review' AND t.who <> ?2
     UNION ALL SELECT done_ticket FROM item_sendbacks WHERE item = ?1
     UNION ALL SELECT rd.done FROM cell_reports r JOIN report_dones rd ON rd.report = r.id
-     WHERE r.item = ?1 AND r.result = 'not_ok' AND r.seat <> ?2)";
+     WHERE r.item = ?1 AND r.result = 'not_ok' AND r.seat <> ?2)
+     ORDER BY d.at DESC, d.rowid DESC LIMIT 1";
 
 impl FlowDb {
     /// The runs of `item` the person set aside, the first said first.
@@ -108,11 +111,17 @@ impl FlowDb {
         let Some((claim, claimed_at)) = claim else {
             return Ok(None);
         };
-        let back_at = c.query_row(BACK_SQL, params![item, seat], |r| r.get(0))?;
+        let back: Option<(String, String)> = c
+            .query_row(BACK_SQL, params![item, seat], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let (back, back_at) = back.unzip();
         Ok(Some(RunsBegin {
             claim,
             claimed_at,
             back_at,
+            back,
         }))
     }
 

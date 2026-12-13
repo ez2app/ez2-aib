@@ -2859,14 +2859,27 @@ impl Steps {
     /// From when the runs of `writer` are the task's: its first claim since it was named, or the
     /// last done that was sent back ([`aib_store::flow::FlowDb::runs_begin`]), so that a claim
     /// filed again hides no red run (afb95 on 7ce3fe60a L1); a claim from before that rule: the
-    /// latest claim, as it was then.
+    /// latest claim, as it was then. A run that still went on as the done sent back was handed in
+    /// has its end on no ticket, so they begin with it (afb95 on f23660334 L1).
     fn runs_from(&self, item: &str, writer: &str, claim: &TicketRow) -> Result<String, Stop> {
         let Some(b) = rd(self.db.runs_begin(item, writer))? else {
             return Ok(claim.at.clone());
         };
         let check = rd(self.db.check(&b.claim))?;
         let first = check.is_some_and(|c| tk::counts_from_first(&c.checks));
-        Ok(if first { b.at() } else { claim.at.as_str() }.to_owned())
+        if !first {
+            return Ok(claim.at.clone());
+        }
+        let back = match &b.back {
+            Some(done) => rd(self.db.check(done))?,
+            None => None,
+        };
+        let going = back.and_then(|c| tk::going_since(&c.checks));
+        let mut from = b.at().to_owned();
+        if let Some(g) = going.filter(|g| *g < from) {
+            from = g.max(b.claimed_at);
+        }
+        Ok(from)
     }
 
     /// The run `run` of `item` the person may set aside (2.1.5 這一條不算), of what AIB heard now:

@@ -241,7 +241,7 @@ ks '            Some(says) => no(StatusCode::CONFLICT, "cannot_check", says),' \
 ku crates/aibd/src/dev_flow_custom.rs 'RECEIPT_AGAIN | NOT_RUN | PUT_ASIDE)' 'RECEIPT_AGAIN | NOT_RUN)' \
    only_a_short_last_run_of_the_task_is_set_aside
 # DCA10 (afb95 on 7ce3fe60a L1) a claim filed again begins the runs anew
-ks '        Ok(if first { b.at() }' '        Ok(if first && b.claim.is_empty() { b.at() }' \
+ks '        if !first {' '        if !first || !b.claim.is_empty() {' \
    a_claim_filed_again_hides_no_red_run
 kx '                 ORDER BY rowid LIMIT 1",' '                 ORDER BY rowid DESC LIMIT 1",' \
    a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back
@@ -260,8 +260,17 @@ kx "AND t.kind = 'review' AND t.who <> ?2" "AND t.kind = 'review'" \
    a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back
 # DCA18 (18992 on 71c7e47d8 L1) from when it was sent back, not from its done: a red run between the
 #       two is on no ticket
-kx 'SELECT MAX(d.at) FROM tickets d' "SELECT MAX(d.at) || '9' FROM tickets d" \
+kx 'SELECT d.id, d.at FROM tickets d' \
+   'SELECT d.id, (SELECT MAX(at) FROM ticket_checks) FROM tickets d' \
    a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back
+# DCA20 (afb95 on f23660334 L1) a run that went on as the done was handed in is on no ticket
+ks '        let going = back.and_then(|c| tk::going_since(&c.checks));' \
+   '        let going = back.and_then(|c| tk::going_since(&c.checks)).filter(|g| g.is_empty());' \
+   a_run_that_went_on_as_it_was_handed_in_counts_on_the_next
+# DCA21 the last of those that went on, not the first
+kt '    runs_of(checks).iter().filter_map(began).min()' \
+   '    runs_of(checks).iter().filter_map(began).max()' \
+   a_done_says_since_when_a_run_went_on
 # DCA19 (18992 on 71c7e47d8 L2) an old red one is not shown, and there is nothing to press
 kt '    pick.sort_by_key(|i| !stops(last[*i]));' '    let _ = stops; // knife' \
    a_red_run_is_shown_past_many_green_ones

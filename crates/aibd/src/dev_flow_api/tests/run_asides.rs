@@ -217,3 +217,27 @@ fn a_claim_filed_again_hides_no_red_run() {
     let from = counted_from(&h, &file(&item, "done", "again", "d2"), FIFTH);
     assert_eq!(from, THIRD, "reason: not_from_the_done_sent_back");
 }
+
+// RAU7 (afb95 on f23660334 L1) a test still going as the done was handed in, red later: sent back
+// for something else, the next done begins with that run, for its end is on no ticket
+#[test]
+fn a_run_that_went_on_as_it_was_handed_in_counts_on_the_next() {
+    let h = here();
+    let item = h.another("Crates", &[A], &[B]);
+    file_at(&h, A, &file(&item, "claim", "mine", "c1"), AT);
+    let of = format!("{SECOND}/k");
+    let going = tk::Ran {
+        failed: None,
+        running: true,
+        ..run(GOOD, &of, false)
+    };
+    ran(&h, vec![going]);
+    let from = counted_from(&h, &file(&item, "done", DONE_TEXT, "d1"), THIRD);
+    assert_eq!(from, AT, "precondition");
+    file_at(&h, B, &fail(&item, "v1"), FOURTH);
+    ran(&h, vec![run(GOOD, &of, true)]);
+    h.repo.own_at(A, HEAD_3);
+    let from = counted_from(&h, &file(&item, "done", "again", "d2"), FIFTH);
+    assert_eq!(from, SECOND, "reason: its_red_is_on_no_ticket");
+    assert_eq!(pass(&h, &item, "v2"), "no_test_record", "reason: passed");
+}

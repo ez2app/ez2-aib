@@ -1347,6 +1347,16 @@ pub fn runs_of(checks: &str) -> Vec<TestRun> {
         .unwrap_or_default()
 }
 
+/// When the first of the runs that went on as the done of `checks` was handed in began, by the
+/// done's own word; none: none went on, or none that says which run it is (afb95 on f23660334 L1).
+pub fn going_since(checks: &str) -> Option<String> {
+    let began = |r: &TestRun| {
+        let (at, _) = r.run.as_ref()?.split_once('/')?;
+        (r.seen == RunSeen::Running).then(|| at.to_owned())
+    };
+    runs_of(checks).iter().filter_map(began).min()
+}
+
 /// A review's fields (§2): the done it is about and its head, the head now, the writer.
 pub fn review_fields(
     done: &str,
@@ -1803,6 +1813,21 @@ mod tests {
         assert_eq!(shown[..2], ["r1", "r6"], "reason: no_way_to_set_it_aside");
         let aside = heard_json(&all, false, &["r1".to_owned()]);
         assert_eq!(names(&aside)[0], "r5", "reason: aside_takes_a_place");
+    }
+
+    /// (afb95 on f23660334 L1) the first that went on as it was handed in; one ended is on it
+    #[test]
+    fn a_done_says_since_when_a_run_went_on() {
+        let one = |run: &str, result: &str| json!({ "command": "x", "result": result, "run": run });
+        let of = |runs: Value| json!({ "test_runs": { "value": runs } }).to_string();
+        let none = of(json!([one("t1/k", "red"), one("t2/k", "unheard")]));
+        assert_eq!(going_since(&none), None, "reason: ended");
+        let two = [one("t1/k", "red"), one("t4/k", "running"), one("t3/j", "running")];
+        let since = going_since(&of(json!(two)));
+        assert_eq!(since.as_deref(), Some("t3"), "reason: not_the_first");
+        let bare = json!([{ "command": "x", "result": "running" }]);
+        assert_eq!(going_since(&of(bare)), None);
+        assert_eq!(going_since("not json"), None);
     }
 
     /// 2.1.5 (afb95 on 7ce3fe60a L1): a claim from before the rule is counted as it was then

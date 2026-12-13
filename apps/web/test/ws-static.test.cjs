@@ -9712,6 +9712,10 @@ const shortcutChecks = (async () => {
     ok(c.calls.length === 2 && c.calls[0].idem_key === c.calls[1].idem_key && JSON.stringify(c.calls[1]) === JSON.stringify({ type: 'dev_flow_run_put_aside', item: 'i1', run: 'r1', why: 'typo', idem_key: 'k1' }) && c.again === 1 && c.box.textContent.includes(W.done), 'reason: aside_sent_wrong ' + JSON.stringify(c.calls));
     await c.press(W.btn); c.replies = ['run_again_since']; await c.press(W.ok);
     ok(c.calls[2].idem_key !== 'k1' && c.box.textContent.includes(W.e_again) && c.again === 2, 'reason: aside_refusal_unsaid ' + c.box.textContent);
+    // 測的那一格:叫他再回報一次,不是重交完成單(afb95 f23660334 N1)
+    const t = mk(); t.box = t.window.dfAside.lines('i1', [r('a', 'red', 'r1')], [], () => {}, true);
+    await t.press(W.btn); t.type('typo'); t.replies = ['run_again_since']; await t.press(W.ok);
+    ok(W.e_again_cell !== W.e_again && t.box.textContent.includes(W.e_again_cell) && !t.box.textContent.includes(W.e_again), 'reason: aside_cell_told_to_hand_in ' + t.box.textContent);
   })());
 }
 // 15k-2d. FLOW 4.1 草稿(dev-flow-talk.js drawDrafts;aeb5c ede5d241e r2 M1、M2):哪一件還沒定寫在那一列、排最上面;窄畫面標題自己一行、表格一列一塊
