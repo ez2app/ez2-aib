@@ -906,8 +906,8 @@ pub const WORK_DENY_NAMES: [&str; 23] = [
     crate::chat_keep::FILE,
     // what tells the same command again (afb95 2.1.5 r3 L5)
     crate::work_audit::key::FILE,
-    // AI Dev Flow's file and its sidecars (afb95 REVIEW-dev-flow-resume-e280cb0c9 L1): made only
-    // when the plugin is first on, so a work seat opened before would read every task
+    // AI Dev Flow's file and its sidecars (afb95 REVIEW-dev-flow-resume-e280cb0c9 L1): made at the
+    // first start of an aibd that has it, so a work seat opened before would read every task
     "dev-flow.sqlite",
     "dev-flow.sqlite-wal",
     "dev-flow.sqlite-shm",
