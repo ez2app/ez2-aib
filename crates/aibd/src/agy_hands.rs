@@ -11,6 +11,38 @@ pub const MAX_LOOK_BYTES: usize = 512 * 1024;
 /// Maximum bytes returned in a tool reply (keeps head and tail, §E).
 pub const MAX_REPLY_BYTES: usize = 16 * 1024;
 
+/// Maximum seconds `run` / `save` waits before returning a handle to `agy` (which times out at 180 s, §D).
+pub const WAIT_CAP_SECS: u64 = 150;
+
+/// Maximum seconds a single `run` command may run before being stopped with no result (§D).
+pub const MAX_RUN_SECS: u64 = 1200;
+
+/// Outcome of waiting for a `run` / `save` job (§D).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunOutcome {
+    /// Still running after the wait window; caller should call `run` again with `wait: id`.
+    StillRunning { id: u64 },
+    /// Finished with real exit code and head/tail-truncated output.
+    Finished { code: i32, output: String },
+    /// Stopped after exceeding [`MAX_RUN_SECS`]; neither red nor green (§D).
+    StoppedNoResult,
+}
+
+impl RunOutcome {
+    /// Format as the plain-text reply returned to `agy` (§D).
+    pub fn into_reply(self) -> String {
+        match self {
+            RunOutcome::StillRunning { id } => {
+                format!("還在跑，編號 {id}，請再叫 run 並給 wait: {id}")
+            }
+            RunOutcome::Finished { code, output } => {
+                format!("exit={code}\n{output}")
+            }
+            RunOutcome::StoppedNoResult => "被停、沒有結果（超過 20 分鐘上限）".to_owned(),
+        }
+    }
+}
+
 /// Directory names (case-insensitive) that `change` refuses at any depth (L3).
 const CLOSED_DIRS: &[&str] = &[
     ".git", ".claude", ".codex", ".gemini", ".agents", ".cursor", ".grok",
@@ -275,5 +307,24 @@ mod tests {
         assert!(t.starts_with("AAAA"));
         assert!(t.ends_with("ZZZZ"));
         assert!(t.contains("truncated"));
+    }
+
+    #[test]
+    fn run_outcome_replies_match_design() {
+        assert!(RunOutcome::StillRunning { id: 7 }
+            .into_reply()
+            .contains("wait: 7"));
+        assert_eq!(
+            RunOutcome::StoppedNoResult.into_reply(),
+            "被停、沒有結果（超過 20 分鐘上限）"
+        );
+        assert_eq!(
+            RunOutcome::Finished {
+                code: 0,
+                output: "ok".to_owned()
+            }
+            .into_reply(),
+            "exit=0\nok"
+        );
     }
 }
