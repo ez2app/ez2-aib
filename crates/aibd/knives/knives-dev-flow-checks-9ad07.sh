@@ -298,13 +298,27 @@ kx 'SELECT d.id, d.at FROM tickets d' \
    'SELECT d.id, (SELECT MAX(at) FROM ticket_checks) FROM tickets d' \
    a_seats_runs_count_from_its_first_claim_or_the_last_done_sent_back
 # DCA20 (afb95 on f23660334 L1) a run that went on as the done was handed in is on no ticket
-ks '        let going = back.and_then(|c| tk::going_since(&c.checks));' \
-   '        let going = back.and_then(|c| tk::going_since(&c.checks)).filter(|g| g.is_empty());' \
+ks '        if let Some(done) = &b.back {' '        if let Some(done) = b.back.as_ref().filter(|d| d.is_empty()) {' \
    a_run_that_went_on_as_it_was_handed_in_counts_on_the_next
-# DCA21 the last of those that went on, not the first
-kt '    runs_of(checks).iter().filter_map(began).min()' \
-   '    runs_of(checks).iter().filter_map(began).max()' \
-   a_done_says_since_when_a_run_went_on
+# DCA21 (afb95 on b3f151afa6 M1) that one ended green passes the next, with no test run since
+kt '    let left = from.left.iter().filter_map(last).filter(|r| bad(r));' \
+   '    let left = from.left.iter().filter_map(last).filter(|r| bad(r) || r.clear);' \
+   what_was_green_before_it_was_sent_back_passes_nothing
+# DCA25 its beginning on record is taken for a run going on, for good
+kt '    let last = |n: &String| all.iter().rev().find(' '    let last = |n: &String| all.iter().find(' \
+   what_was_green_before_it_was_sent_back_passes_nothing
+# DCA22 (the same) so does any other from before
+kt '    let since = inspect.commands(seat, &from.at, now)?;' \
+   '    let first = from.left.iter().map(|n| began_of(n)).min().unwrap_or(&from.at);
+    let since = inspect.commands(seat, first, now)?;' \
+   what_was_green_before_it_was_sent_back_passes_nothing
+# DCA23 (the same) the person cannot set aside the one that went on
+ks '            let runs = match tk::ran_from(&*self.inspect, &seat, &since, now) {' \
+   '            let runs = match self.inspect.commands(&seat, &since.at, now) {' \
+   a_run_that_went_on_as_it_was_handed_in_counts_on_the_next
+# DCA24 one whose command ran again before the done was handed in is heard of
+kt '    let last = last_runs(&runs).into_iter();' '    let last = runs.iter();' \
+   a_done_says_which_runs_went_on
 # DCA19 (18992 on 71c7e47d8 L2) an old red one is not shown, and there is nothing to press
 kt '    pick.sort_by_key(|i| !stops(last[*i]));' '    let _ = stops; // knife' \
    a_red_run_is_shown_past_many_green_ones

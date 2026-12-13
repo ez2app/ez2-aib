@@ -2862,25 +2862,26 @@ impl Steps {
     /// From when the runs of `writer` are the task's: its first claim since it was named, or the
     /// last done that was sent back ([`aib_store::flow::FlowDb::runs_begin`]), so that a claim
     /// filed again hides no red run (afb95 on 7ce3fe60a L1); a claim from before that rule: the
-    /// latest claim, as it was then. A run that still went on as the done sent back was handed in
-    /// has its end on no ticket, so they begin with it (afb95 on f23660334 L1).
-    fn runs_from(&self, item: &str, writer: &str, claim: &TicketRow) -> Result<String, Stop> {
+    /// latest claim, as it was then. With them the runs that went on as the done sent back was
+    /// handed in, for bad news only ([`tk::ran_from`]).
+    fn runs_from(
+        &self,
+        item: &str,
+        writer: &str,
+        claim: &TicketRow,
+    ) -> Result<tk::RunsFrom, Stop> {
         let Some(b) = rd(self.db.runs_begin(item, writer))? else {
-            return Ok(claim.at.clone());
+            return Ok(tk::RunsFrom::at(&claim.at));
         };
         let check = rd(self.db.check(&b.claim))?;
         let first = check.is_some_and(|c| tk::counts_from_first(&c.checks));
         if !first {
-            return Ok(claim.at.clone());
+            return Ok(tk::RunsFrom::at(&claim.at));
         }
-        let back = match &b.back {
-            Some(done) => rd(self.db.check(done))?,
-            None => None,
-        };
-        let going = back.and_then(|c| tk::going_since(&c.checks));
-        let mut from = b.at().to_owned();
-        if let Some(g) = going.filter(|g| *g < from) {
-            from = g.max(b.claimed_at);
+        let mut from = tk::RunsFrom::at(b.at());
+        if let Some(done) = &b.back {
+            let check = rd(self.db.check(done))?;
+            from.left = check.map_or_else(Vec::new, |c| tk::went_on(&c.checks, &b.claimed_at));
         }
         Ok(from)
     }
@@ -2895,9 +2896,9 @@ impl Steps {
         run: &str,
         now: &str,
     ) -> Result<tk::TestRun, Stop> {
-        let mut of: Vec<(String, String)> = Vec::new();
+        let mut of: Vec<(String, tk::RunsFrom)> = Vec::new();
         if let Some(h) = rd(self.heard_of(item))? {
-            of.push((h.seat, h.since));
+            of.push((h.seat, tk::RunsFrom::at(&h.since)));
         }
         let tickets = rd(self.db.tickets_of(item))?;
         let last = |k: TicketKind| tickets.iter().rev().find(|t| t.kind == k.as_str());
@@ -2917,7 +2918,7 @@ impl Steps {
         };
         let mut unread = None;
         for (seat, since) in of {
-            let runs = match self.inspect.commands(&seat, &since, now) {
+            let runs = match tk::ran_from(&*self.inspect, &seat, &since, now) {
                 Ok(ran) => tk::tests_in(&ran),
                 Err(e) => {
                     unread = Some(tk::commands_unread_says(tk::cannot_code(&e)));
@@ -4487,7 +4488,14 @@ pub(crate) mod stand {
             if *self.runs_unread.lock().expect("unread") {
                 return Err(CannotCheck::RunsKey);
             }
-            Ok(self.runs.lock().expect("runs").clone())
+            // a run whose name says when it began (`<time>/<command>`) is heard from then on only
+            let before = |r: &tk::Ran| {
+                let at = r.run.as_deref().and_then(|n| n.split_once('/'));
+                at.is_some_and(|(at, _)| at < from)
+            };
+            let mut runs = self.runs.lock().expect("runs").clone();
+            runs.retain(|r| !before(r));
+            Ok(runs)
         }
     }
 

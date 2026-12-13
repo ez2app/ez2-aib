@@ -244,10 +244,11 @@ kf '    if b.review {' '    if b.review && b.name.is_empty() {' \
 kf '    if b.ai.brand.is_some() || b.ai.model.is_some() {' \
    '    if b.ai.brand.is_none() && b.ai.model.is_some() {' \
    an_own_cell_goes_where_the_flow_stops_at_it
-# DFO4 (item 3) one own cell walked is every own cell walked
+# DFO4 (item 3) one own cell walked is every own cell walked: seen with three of them or more, the
+#      step just left not written yet as it is asked (001c4 on 92c196820)
 kr '        } else if w.from_key == key && !w.hand_in {' \
    '        } else if !key.is_empty() && w.from == KIND_CUSTOM && !w.hand_in {' \
-   a_task_stops_at_its_own_cells_and_goes_on_by_its_writers_ok
+   its_cells_are_walked_one_by_one_on_tests_aib_heard
 # DFO5 (item 4) a send-back forgets no cell walked
 kr '        if w.back || (w.hand_in && after) {' '        if w.hand_in && after {' \
    a_task_sent_back_to_the_plan_walks_its_front_cell_again
@@ -461,6 +462,10 @@ km crates/aibd/src/dev_flow_resource.rs '            if !aside.contains(&m.item)
 km crates/aibd/src/dev_flow_resource.rs '                Some(r) if r.run != run => false,' \
    '                Some(r) if r.run != run => kind_of(&r.kind) == SpanKind::WaitResource,' \
    one_seat_held_twice_waits_for_one_of_them
+# TSW17 (afb95 on e97817e56b L1) handed in again with an old wait on record, it is never reviewed
+km crates/aibd/src/dev_flow_resource.rs '            Some(l) if l.state == MARK_WAITING => stands(&self.db, l)?,' \
+   '            Some(l) if l.state == MARK_WAITING => stands(&self.db, l)? || !l.id.is_empty(),' \
+   what_left_the_cell_it_was_held_in_waits_for_no_room
 
 # DFO41 (18992 2.4.4 code M1) a cell in a rulebook comes to ask for a review
 kf '    if !used.graphs.is_empty() {' '    if used.graphs.len() > 99 {' \

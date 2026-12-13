@@ -1195,14 +1195,14 @@ pub struct DoneSeen {
 /// AIB fills a done in (§3): the head kept now, what it brings from the claim's head (the count
 /// of 合回; the task's first claim, 7.1.2 6.1), what was committed before that claim and 合回
 /// brings too (`before_claim`), 範圍外 against the claim's files, the test files touched and the
-/// test commands heard between the claim and now. `claim_head` none: the claim's head was 沒辦法核.
+/// test commands heard since `from` ([`ran_from`]). `claim_head` none: the claim's head was 沒辦法核.
 pub fn done_fields(
     inspect: &dyn Inspect,
     seat: &str,
     ticket: &str,
     claim_head: Option<&str>,
     claim_files: &[String],
-    claim_at: &str,
+    from: &RunsFrom,
     now: &str,
 ) -> DoneSeen {
     let mut f = Fields::default();
@@ -1258,7 +1258,7 @@ pub fn done_fields(
     }
     // 合回 brings committed work only; the page says so beside the list
     f.put("uncommitted", checked(json!("not_counted")));
-    let heard = inspect.commands(seat, claim_at, now);
+    let heard = ran_from(inspect, seat, from, now);
     let unread = heard.as_ref().err().map(cannot);
     let runs = tests_in(&heard.unwrap_or_default());
     // 7.1.2 6.2: each with green, red or 看不出紅綠 (still AI 說的, R24)
@@ -1347,14 +1347,60 @@ pub fn runs_of(checks: &str) -> Vec<TestRun> {
         .unwrap_or_default()
 }
 
-/// When the first of the runs that went on as the done of `checks` was handed in began, by the
-/// done's own word; none: none went on, or none that says which run it is (afb95 on f23660334 L1).
-pub fn going_since(checks: &str) -> Option<String> {
-    let began = |r: &TestRun| {
-        let (at, _) = r.run.as_ref()?.split_once('/')?;
-        (r.seen == RunSeen::Running).then(|| at.to_owned())
+/// From when a seat's runs are a task's, and which begun before then are still to be heard of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunsFrom {
+    pub at: String,
+    /// The runs (as [`Ran::run`] names them) that went on as the done sent back was handed in: how
+    /// they ended is on no ticket (afb95 on f23660334 L1).
+    pub left: Vec<String>,
+}
+
+impl RunsFrom {
+    pub fn at(at: &str) -> RunsFrom {
+        RunsFrom {
+            at: at.to_owned(),
+            left: Vec::new(),
+        }
+    }
+}
+
+/// When the run `name` began.
+fn began_of(name: &str) -> &str {
+    name.split_once('/').map_or(name, |(at, _)| at)
+}
+
+/// The runs that went on as the done of `checks` was handed in, by its own word: each the last run
+/// of its command there, begun since `since`.
+pub fn went_on(checks: &str, since: &str) -> Vec<String> {
+    let runs = runs_of(checks);
+    let last = last_runs(&runs).into_iter();
+    let on = last.filter(|r| r.seen == RunSeen::Running);
+    let names = on.filter_map(|r| r.run.clone());
+    names.filter(|n| began_of(n) >= since).collect()
+}
+
+/// What `seat` ran for its task `from` then on, and before them those of `from.left` that stand in
+/// the way: red, not heard, or going still. One of them that ended green ran on the work that was
+/// sent back, so it is not among them and passes nothing (afb95 on b3f151afa6 M1).
+pub fn ran_from(
+    inspect: &dyn Inspect,
+    seat: &str,
+    from: &RunsFrom,
+    now: &str,
+) -> Result<Vec<Ran>, CannotCheck> {
+    let since = inspect.commands(seat, &from.at, now)?;
+    let Some(first) = from.left.iter().map(|n| began_of(n)).min() else {
+        return Ok(since);
     };
-    runs_of(checks).iter().filter_map(began).min()
+    let all = inspect.commands(seat, first, now)?;
+    let bad = |r: &Ran| may_put_aside(&TestRun::of(r)) || r.running;
+    // its beginning is on record and its end after it: the last one says how it stands
+    let last = |n: &String| all.iter().rev().find(|r| r.run.as_ref() == Some(n));
+    let left = from.left.iter().filter_map(last).filter(|r| bad(r));
+    let mut ran: Vec<Ran> = left.cloned().collect();
+    ran.extend(since);
+    Ok(ran)
 }
 
 /// A review's fields (§2): the done it is about and its head, the head now, the writer.
@@ -1815,19 +1861,27 @@ mod tests {
         assert_eq!(names(&aside)[0], "r5", "reason: aside_takes_a_place");
     }
 
-    /// (afb95 on f23660334 L1) the first that went on as it was handed in; one ended is on it
+    /// (afb95 on f23660334 L1, on b3f151afa6 M1) those that went on as it was handed in, and not
+    /// one whose command ran again since, nor one from before the seat's claim
     #[test]
-    fn a_done_says_since_when_a_run_went_on() {
-        let one = |run: &str, result: &str| json!({ "command": "x", "result": result, "run": run });
-        let of = |runs: Value| json!({ "test_runs": { "value": runs } }).to_string();
-        let none = of(json!([one("t1/k", "red"), one("t2/k", "unheard")]));
-        assert_eq!(going_since(&none), None, "reason: ended");
-        let two = [one("t1/k", "red"), one("t4/k", "running"), one("t3/j", "running")];
-        let since = going_since(&of(json!(two)));
-        assert_eq!(since.as_deref(), Some("t3"), "reason: not_the_first");
-        let bare = json!([{ "command": "x", "result": "running" }]);
-        assert_eq!(going_since(&of(bare)), None);
-        assert_eq!(going_since("not json"), None);
+    fn a_done_says_which_runs_went_on() {
+        let one = |run: &str, same: &str, result: &str| {
+            json!({ "command": same, "same": same, "result": result, "run": run })
+        };
+        let of = |runs: &[Value]| json!({ "test_runs": { "value": runs } }).to_string();
+        let ended = of(&[one("t1/a", "a", "red"), one("t2/b", "b", "unheard")]);
+        assert!(went_on(&ended, "t0").is_empty(), "reason: ended");
+        let all = of(&[
+            one("t1/a", "a", "running"),
+            one("t2/b", "b", "running"),
+            one("t3/c", "c", "running"),
+            one("t4/b", "b", "green"),
+        ]);
+        assert_eq!(went_on(&all, "t0"), ["t1/a", "t3/c"], "reason: ran_again");
+        assert_eq!(went_on(&all, "t2"), ["t3/c"], "reason: before_its_claim");
+        let bare = of(&[json!({ "command": "x", "result": "running" })]);
+        assert!(went_on(&bare, "t0").is_empty());
+        assert!(went_on("not json", "t0").is_empty());
     }
 
     /// 2.1.5 (afb95 on 7ce3fe60a L1): a claim from before the rule is counted as it was then

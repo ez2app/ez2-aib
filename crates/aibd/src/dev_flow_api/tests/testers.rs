@@ -196,11 +196,12 @@ fn a_held_done_is_nobodys_work_and_the_tester_waits_once_it_is_free() {
 }
 
 // DFT64 (18992 on b3f151afa6 L1) held for room as its review passed, then sent back by the person:
-// it is written again, and neither its dot nor its writer's time says it waits for room
+// it is written again, and neither its dot nor its writer's time says it waits for room. Handed in
+// again with no room, it goes to its review once there is some (afb95 on e97817e56b L1)
 #[test]
 fn what_left_the_cell_it_was_held_in_waits_for_no_room() {
     use crate::dev_flow_resource::GB;
-    let (h, free, _resource) = here_spaced();
+    let (h, free, resource) = here_spaced();
     let item = h.item(&[A], &[B, D]);
     let mut claim = file(&item, "claim", "mine", "c1");
     claim["need_gb"] = json!(10.0);
@@ -218,6 +219,13 @@ fn what_left_the_cell_it_was_held_in_waits_for_no_room() {
     let waits = open.iter().any(|s| s.kind == "wait_resource");
     assert!(!waits, "reason: timed_as_waiting");
     assert_eq!(dot(), "working", "reason: said_waiting");
+    h.repo.own_at(A, HEAD_3);
+    h.hand_in(A, &item, "d2");
+    assert_eq!(h.at(&item), CODE, "precondition: held again");
+    assert_eq!(dot(), "waiting", "reason: not_said_held_again");
+    free.store(100 * GB, Ordering::SeqCst);
+    resource.recheck(&item).expect("look");
+    assert_eq!(h.at(&item), REVIEW, "reason: handed_in_and_never_reviewed");
 }
 
 // DFT65 (18992 on b3f151afa6 L1) held for room, then put aside: the tester, free again, waits for

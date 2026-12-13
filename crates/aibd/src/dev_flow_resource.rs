@@ -532,9 +532,10 @@ impl Resource {
         Ok(Before::Held(room))
     }
 
-    /// The task waits for space: a `waiting` mark (once a wait), its work span ends and a
-    /// `wait_resource` span runs, the timer looks again. `step.who` at work elsewhere stays there
-    /// when the step is not its `own` (DFT61), as [`Resource::reopen_spans`] leaves it.
+    /// The task waits for space: a `waiting` mark (once a wait in the cell it stands in), its work
+    /// span ends and a `wait_resource` span runs, the timer looks again. `step.who` at work
+    /// elsewhere stays there when the step is not its `own` (DFT61), as [`Resource::reopen_spans`]
+    /// leaves it.
     fn hold(
         self: &Arc<Self>,
         step: &Step,
@@ -543,7 +544,13 @@ impl Resource {
         left: Option<&str>,
     ) -> Result<(), ResourceError> {
         let last = self.db.last_mark(&step.item)?;
-        if last.as_ref().is_some_and(|l| l.state == MARK_WAITING) {
+        // one of a cell the task left is of another step: let go, it would move nothing, and this
+        // one would never be made (afb95 on e97817e56b L1)
+        let held = match &last {
+            Some(l) if l.state == MARK_WAITING => stands(&self.db, l)?,
+            _ => false,
+        };
+        if held {
             return Ok(());
         }
         let now = (self.wall)();

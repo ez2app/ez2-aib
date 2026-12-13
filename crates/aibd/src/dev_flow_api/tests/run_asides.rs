@@ -9,12 +9,14 @@ use crate::dev_flow_run_aside::{answer, PUT_ASIDE};
 use crate::dev_flow_tickets as tk;
 
 const GOOD: &str = "cargo test -p basket";
+const PLUM: &str = "cargo test -p plum";
 const TYPO: &str = "cargo test -p baskett";
 const WHY: &str = "a typo, there is no baskett";
 const SECOND: &str = "2026-12-11T10:00:00.000Z";
 const THIRD: &str = "2026-12-11T11:00:00.000Z";
 const FOURTH: &str = "2026-12-11T12:00:00.000Z";
 const FIFTH: &str = "2026-12-11T13:00:00.000Z";
+const SIXTH: &str = "2026-12-11T14:00:00.000Z";
 
 /// The run `run` of `command`, as a record with its beginning and its key is read.
 fn run(command: &str, run: &str, failed: bool) -> tk::Ran {
@@ -218,26 +220,70 @@ fn a_claim_filed_again_hides_no_red_run() {
     assert_eq!(from, THIRD, "reason: not_from_the_done_sent_back");
 }
 
-// RAU7 (afb95 on f23660334 L1) a test still going as the done was handed in, red later: sent back
-// for something else, the next done begins with that run, for its end is on no ticket
-#[test]
-fn a_run_that_went_on_as_it_was_handed_in_counts_on_the_next() {
-    let h = here();
+/// A task `A` claims, and hands in at `THIRD` with `GOOD` going on since `SECOND` beside `runs`;
+/// `B` sends it back.
+fn sent_back_with_one_going(h: &Here, runs: &[tk::Ran]) -> (String, String) {
     let item = h.another("Crates", &[A], &[B]);
-    file_at(&h, A, &file(&item, "claim", "mine", "c1"), AT);
+    file_at(h, A, &file(&item, "claim", "mine", "c1"), AT);
     let of = format!("{SECOND}/k");
     let going = tk::Ran {
         failed: None,
         running: true,
         ..run(GOOD, &of, false)
     };
-    ran(&h, vec![going]);
-    let from = counted_from(&h, &file(&item, "done", DONE_TEXT, "d1"), THIRD);
-    assert_eq!(from, AT, "precondition");
-    file_at(&h, B, &fail(&item, "v1"), FOURTH);
-    ran(&h, vec![run(GOOD, &of, true)]);
+    let mut all = vec![going];
+    all.extend_from_slice(runs);
+    ran(h, all);
+    file_at(h, A, &file(&item, "done", DONE_TEXT, "d1"), THIRD);
+    file_at(h, B, &fail(&item, "v1"), FOURTH);
     h.repo.own_at(A, HEAD_3);
+    (item, of)
+}
+
+// RAU7 (afb95 on f23660334 L1) a test still going as the done was handed in, red later: sent back
+// for something else, the next done has it, for its end is on no ticket; the person may set it
+// aside, and the same command run again since counts in its place
+#[test]
+fn a_run_that_went_on_as_it_was_handed_in_counts_on_the_next() {
+    let h = here();
+    let (item, of) = sent_back_with_one_going(&h, &[]);
+    let since = run(PLUM, &format!("{FOURTH}/p"), false);
+    ran(&h, vec![run(GOOD, &of, true), since]);
     let from = counted_from(&h, &file(&item, "done", "again", "d2"), FIFTH);
-    assert_eq!(from, SECOND, "reason: its_red_is_on_no_ticket");
-    assert_eq!(pass(&h, &item, "v2"), "no_test_record", "reason: passed");
+    assert_eq!(from, THIRD, "reason: the_begin_moved");
+    let said = pass(&h, &item, "v2");
+    assert_eq!(said, "no_test_record", "reason: its_red_is_on_no_ticket");
+    ok(press(&h, &item, &of, "a1"));
+    assert_eq!(pass(&h, &item, "v3"), "", "reason: set_aside_and_counted");
+
+    let h = here();
+    let (item, of) = sent_back_with_one_going(&h, &[]);
+    let again = run(GOOD, &format!("{FOURTH}/k"), false);
+    ran(&h, vec![run(GOOD, &of, true), again]);
+    file_at(&h, A, &file(&item, "done", "again", "d2"), FIFTH);
+    assert_eq!(pass(&h, &item, "v2"), "", "reason: not_its_last_run");
+}
+
+// RAU8 (afb95 on b3f151afa6 M1) sent back, the work changed and no test run since: neither the one
+// that went on and ended green, nor another green from before, says anything of it
+#[test]
+fn what_was_green_before_it_was_sent_back_passes_nothing() {
+    let h = here();
+    let before = run(PLUM, &format!("{SECOND}/p"), false);
+    let (item, of) = sent_back_with_one_going(&h, std::slice::from_ref(&before));
+    // its beginning stays on record beside its end
+    let begun = tk::Ran {
+        failed: None,
+        running: true,
+        ..run(GOOD, &of, false)
+    };
+    let old = vec![begun, run(GOOD, &of, false), before];
+    ran(&h, old.clone());
+    file_at(&h, A, &file(&item, "done", "again", "d2"), FIFTH);
+    assert_eq!(pass(&h, &item, "v2"), "no_test_record", "reason: old_green");
+    // one since then does
+    let since = run(PLUM, &format!("{FOURTH}/p"), false);
+    ran(&h, [old, vec![since]].concat());
+    file_at(&h, A, &file(&item, "done", "once more", "d3"), SIXTH);
+    assert_eq!(pass(&h, &item, "v3"), "", "reason: never_passes");
 }
