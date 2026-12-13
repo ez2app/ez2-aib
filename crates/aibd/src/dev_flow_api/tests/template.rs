@@ -181,7 +181,7 @@ fn its_words_are_in_four_languages_and_fit_a_cell() {
             assert!(got.is_ok_and(|g| g == b), "reason: not_a_cell {part} {l}");
         }
     }
-    // what each of them is about is in docs/DEV-RULES.zh-TW.md, whose numbers do not move; not read
+    // what each of them is about is in the DEV-RULES, whose numbers do not move; not read
     // here: a change of docs alone runs no Rust test (xtask's docs_only_ci holds it so)
     let claim = WORDS.iter().find(|(k, _)| k.ends_with(".rule.claim"));
     let said = claim.expect("reason: no_rule").1[0];
