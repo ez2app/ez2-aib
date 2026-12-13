@@ -2448,10 +2448,8 @@ impl Steps {
                     let named = claim.and_then(|t| tk::rules_of_claim(&t.body));
                     need.extend(read_back(RULES_ALL, named)?);
                 }
-                ALL_OF_WEB => {
-                    if read_back(RULES_ALL, tk::touches_pages(checks))? {
-                        need.extend(tk::PAGE_RULES.map(str::to_owned));
-                    }
+                ALL_OF_WEB if read_back(RULES_ALL, tk::touches_pages(checks))? => {
+                    need.extend(tk::PAGE_RULES.map(str::to_owned));
                 }
                 _ => {}
             }

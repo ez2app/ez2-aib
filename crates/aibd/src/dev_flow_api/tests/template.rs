@@ -270,7 +270,7 @@ fn missing(s: &Said) -> Value {
 fn python(h: &Here, found: Option<&[(&str, &'static str)]>) {
     let of = |(path, why): &(&str, &'static str)| crate::dev_flow_new_python::Refused {
         path: (*path).to_owned(),
-        why: *why,
+        why,
     };
     *h.repo.python.lock().expect("python") = found.map(|all| all.iter().map(of).collect());
 }

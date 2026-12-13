@@ -586,9 +586,7 @@ pub fn settings_ok(kind: &str, settings: &[(String, Setting)]) -> Result<(), Wro
             (SettingType::Text(max), Setting::Text(t)) => text_ok(t, max),
             (SettingType::Int(lo, hi), Setting::Int(n)) => (lo..=hi).contains(n),
             (SettingType::Flag, Setting::Flag(_)) => true,
-            (SettingType::Words(may), Setting::Words(w)) => {
-                words_ok(w, |x| may.iter().any(|m| *m == x))
-            }
+            (SettingType::Words(may), Setting::Words(w)) => words_ok(w, |x| may.contains(&x)),
             (SettingType::Rules, Setting::Words(w)) => words_ok(w, rule_number),
             _ => false,
         };
