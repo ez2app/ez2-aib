@@ -544,6 +544,13 @@ pub(crate) fn git_bytes(dir: &Path, hooks: &Path, args: &[&str]) -> Result<Vec<u
     }
 }
 
+/// No tidying by git itself after a merge, a fetch or a commit (`git maintenance run --auto`, then
+/// `git gc`): it goes through a link under `.git/worktrees`, which a seat can put there, and
+/// empties the folder it points at, anywhere on the disk (18992 M1 on 8ad5463b6, afb95 VERIFY
+/// 701d44031). The person's own git tidies as ever.
+pub(crate) const NO_TIDY: [&str; 4] = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+
+/// git in `dir` as aibd runs it: a cleared environment, no hooks, no tidying ([`NO_TIDY`]).
 pub(crate) fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
     let home = hooks.parent().unwrap_or(hooks);
     let mut c = Command::new("git");
@@ -560,6 +567,7 @@ pub(crate) fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
         // a repo may say rerere.enabled (the real ez2-aib does, so it is on the list); aibd
         // never replays resolutions recorded in a seat-writable .git/rr-cache into a 合回
         .args(["-c", "rerere.enabled=false"])
+        .args(NO_TIDY)
         .args(args)
         .stdin(Stdio::null());
     c
@@ -2275,6 +2283,82 @@ mod tests {
         g(d.path(), &["add", "-A"]);
         g(d.path(), &["commit", "-q", "-m", "first"]);
         d
+    }
+
+    /// Numbers whose text, as a file, git keeps under `objects/17`, the one folder it counts to
+    /// see whether to tidy: more than 27 there is enough at its own limit (afb95 VERIFY).
+    const IN_17: [u32; 32] = [
+        32, 119, 334, 782, 907, 922, 1113, 1173, 1298, 1910, 2085, 2500, 2797, 2920, 3325, 4097,
+        4226, 4645, 4725, 4747, 5699, 5796, 6067, 7003, 7256, 7290, 7485, 7673, 7865, 7867, 8239,
+        8251,
+    ];
+
+    /// NT1 (18992 M1 on 8ad5463b6): git tidies by itself after a merge and after a fetch once a
+    /// repository has enough loose objects, and then empties the folder a link under
+    /// `.git/worktrees` points at, anywhere on the disk. aibd's git never tidies: the folder is as
+    /// it was, the objects too. (Plain git here does empty it: the knife shows it, and the probe
+    /// beside the review.)
+    #[test]
+    fn git_run_by_aibd_never_tidies_the_repository() {
+        let d = tempfile::tempdir().unwrap();
+        let hooks = d.path().join("no-hooks");
+        let r = repo_with(&[]);
+        // the tidying, if it starts, ends before git does
+        g(r.path(), &["config", "gc.autoDetach", "false"]);
+        g(r.path(), &["config", "maintenance.autoDetach", "false"]);
+        let main = git(r.path(), &hooks, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
+        g(r.path(), &["checkout", "-q", "-b", "work"]);
+        for n in IN_17 {
+            std::fs::write(r.path().join(format!("o{n}")), n.to_string()).unwrap();
+        }
+        g(r.path(), &["add", "-A"]);
+        let quiet = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+        g(
+            r.path(),
+            &[&quiet[..], &["commit", "-q", "-m", "work"]].concat(),
+        );
+        g(r.path(), &["checkout", "-q", &main]);
+        let counted = || {
+            std::fs::read_dir(r.path().join(".git/objects/17"))
+                .map_or(0, |all| all.flatten().count())
+        };
+        let had = counted();
+        assert!(had >= IN_17.len(), "reason: not_enough_to_tidy {had}");
+        let others = d.path().join("others");
+        std::fs::create_dir_all(others.join("sub")).unwrap();
+        std::fs::write(others.join("a.txt"), "keep").unwrap();
+        std::fs::write(others.join("sub/b.txt"), "keep").unwrap();
+        let trees = r.path().join(".git/worktrees");
+        std::fs::create_dir_all(&trees).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&others, trees.join("x")).unwrap();
+        #[cfg(windows)]
+        aib_sys::winlink::junction(&trees.join("x"), &std::fs::canonicalize(&others).unwrap())
+            .unwrap();
+        let kept = |after: &str| {
+            assert!(
+                others.join("a.txt").exists() && others.join("sub/b.txt").exists(),
+                "reason: another_folder_emptied {after}"
+            );
+            assert!(counted() >= had, "reason: tidied {after}");
+        };
+        let from = repo_with(&[("theirs", "t")]);
+        let from_s = from.path().to_string_lossy().into_owned();
+        let fetch = [
+            "-c",
+            "protocol.file.allow=always",
+            "fetch",
+            "-q",
+            "--no-tags",
+            &from_s,
+            "+HEAD:refs/aibd/seat/wt1",
+        ];
+        git(r.path(), &hooks, &fetch).expect("reason: not_fetched");
+        kept("fetch");
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+        let merge = [&who[..], &["merge", "-q", "--no-ff", "-m", "m", "work"]].concat();
+        git(r.path(), &hooks, &merge).expect("reason: not_merged");
+        kept("merge");
     }
 
     /// PREREAD-fileurl L1: the keys the real ez2-aib repo's .git/config has (names as on this

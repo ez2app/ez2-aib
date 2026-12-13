@@ -113,6 +113,10 @@ wt '    "rerere.enabled",' \
 wt '        .args(["-c", "rerere.enabled=false"])' \
    '        .args(["-c", "rerere.knife=false"])' \
    the_real_repos_settings_keys_are_on_the_list
+# NT1 git tidies by itself after aibd's fetch or merge, and empties what a link points at
+wt '        .args(NO_TIDY)' \
+   '        .args(&NO_TIDY[..0])' \
+   git_run_by_aibd_never_tidies_the_repository
 # WT-H1 the seat list does not say the copy's head (N-webonly 第 4 件: a page asks a receipt of it)
 wt '        head: sha,' \
    '        head: String::new(), // knife' \
