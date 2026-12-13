@@ -593,13 +593,13 @@ mod tests {
     fn the_repo_knives_each_have_a_step() {
         // the one such script until 11-16 was scripts/knives-presence.sh (519d0: wire it, do not
         // delete; it moved to crates/aib-sys/knives/); a script added here needs the same call
-        // these say job=mac-by-hand: a runner's Mac has no Secure Enclave, starts its jobs in the
-        // background tier the second is about, and has no real browser for the last to walk the page
-        // in; a receipt from a person's Mac comes with the change
+        // these say job=mac-by-hand: a runner's Mac has no real browser for the first to walk the
+        // page in, no Secure Enclave, and starts its jobs in the background tier the last is about;
+        // a receipt from a person's Mac comes with the change
         const RUN_BY_NO_STEP: &[&str] = &[
+            "crates/aib-accept/knives/knives-by-hand-devflow-walk.sh",
             "crates/aib-sys/knives/knives-by-hand-presence-se.sh",
             "crates/aibd/knives/knives-by-hand-foreground-child.sh",
-            "crates/aib-accept/knives/knives-by-hand-devflow-walk.sh",
         ];
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let (_, knives, _) = knife_anchors::collect(&root);

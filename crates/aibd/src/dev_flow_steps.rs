@@ -1243,7 +1243,9 @@ impl Steps {
         let Some(r) = &self.resource else {
             return Ok(true);
         };
-        match r.check_before_step(&step_held(item, m)) {
+        // another's move takes no seat off the task it works on now, as in [`Steps::plan`]
+        let own = m.steals();
+        match r.check_before_step(&step_held(item, m), own) {
             Ok(Before::Go) => Ok(true),
             Ok(Before::Held(_)) => Ok(false),
             Err(e) => {

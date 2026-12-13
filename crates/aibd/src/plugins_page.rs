@@ -89,14 +89,23 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "en":"Account relay: sign in to several accounts of the same AI ahead of time; when one reaches its limit, newly opened seats switch to the next one automatically. Adding, removing and reordering all need your confirmation."},
         "icon":"key"}"#,
     ),
-    // FLOW 1.1 (AI Dev Flow 做法 r2): its own database file and routes (crate::dev_flow); the
-    // summary is Chinese only like the three above (a manifest has no field per language yet)
+    // FLOW 1.1 (AI Dev Flow 做法 r2): its own database file and routes (crate::dev_flow)
     (
         crate::dev_flow::PLUGIN,
         r#"{"schema":"aib-plugin/v1","name":"ai-dev-flow","version":"1.0.0",
         "summary":"AI 開發流程:把一件事拆成小項目,AI 照規章一步一步做、交單、互審,你驗收",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
         "platforms":["macos","windows"],"permissions":["seats.drive.flow"],"updated":"2026-12-11",
+        "titles":{
+        "zh-TW":"AI 開發流程",
+        "ko":"AI 개발 플로우",
+        "ja":"AI 開発フロー",
+        "en":"AI Dev Flow"},
+        "summaries":{
+        "zh-TW":"AI 開發流程:把一件事拆成小項目,AI 照規章一步一步做、交單、互審,你驗收",
+        "ko":"AI 개발 플로우: 하나의 일을 작은 항목으로 나누면 AI가 규칙에 따라 한 단계씩 작업하고, 결과를 제출하고, 서로 검토합니다. 마지막 확인은 직접 합니다.",
+        "ja":"AI 開発フロー:ひとつの仕事を小さな項目に分け、AI がルールに沿って一歩ずつ作業し、提出し、互いにレビューします。最後の確認はあなたが行います。",
+        "en":"AI Dev Flow: splits a job into small items; AI works through them step by step by the rulebook, hands in and reviews each other's work, and you do the final check."},
         "icon":"code"}"#,
     ),
 ];
@@ -1092,7 +1101,7 @@ mod tests {
                 .map(|(k, _)| k.clone())
                 .collect()
         };
-        assert_eq!(BUILTIN.len(), 3);
+        assert_eq!(BUILTIN.len(), 4);
         for (name, text) in BUILTIN {
             let m = aib_plugin::parse_builtin(text, name).expect("reason: builtin_not_read");
             let card = aib_plugin::card::of_plugin(&m);
