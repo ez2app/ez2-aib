@@ -501,14 +501,10 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
     // S89-live-2: codex speaks a protocol aibd measured on one version (app-server is marked
     // experimental); another version is refused, saying which, before anything starts
     if crate::codex_wire::is_codex(&real) {
-        let out = std::process::Command::new(&real)
-            .arg("--version")
-            .stdin(std::process::Stdio::null())
-            .output();
-        let printed = out
-            .as_ref()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
+        // as the other brands: cut after [`MCP_LIST_WAIT`] (aeb5c on 8906a9039c L1: a codex stuck
+        // on `--version` held the start for good), with the environment the seat's codex gets
+        let env = codex_list_env(&req, p, std::env::vars_os());
+        let printed = probe_listed(&real, &["--version".to_owned()], None, &env);
         if !aib_seatopen::codex_version_ok(&printed) {
             if let Some(why) = version_unread("Codex", &printed) {
                 return Err(Refusal {
@@ -4278,6 +4274,59 @@ mod tests {
             none.ends_with("(version_unread)"),
             "reason: no_version_said_as_unmeasured {none}"
         );
+    }
+
+    /// A codex that gives no answer to `--version`, or fails, is not waited for and not called
+    /// unmeasured; it is asked with the seat's environment (aeb5c on 8906a9039c L1, N1).
+    #[cfg(unix)]
+    #[test]
+    fn a_codex_that_says_no_version_is_cut_and_not_called_unmeasured() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("codex");
+        let policy = SessionPolicy {
+            programs: vec![allowlist::Program {
+                name: "codex".into(),
+                path: bin.clone(),
+                signer: None,
+            }],
+            env: vec!["CODEX_X".into()],
+            interpreters_ok: true,
+        };
+        let ask = |script: &str| {
+            crate::test_script::write(&bin, script);
+            let r = Request {
+                argv: vec![bin.to_string_lossy().into_owned()],
+                cwd: Some(d.path().to_path_buf()),
+                env: vec![("CODEX_X".to_owned(), "seats".to_owned())],
+                timeout: None,
+                withhold: Vec::new(),
+                input: true,
+            };
+            let t = Instant::now();
+            let got = admit(r, &policy).map(|_| ()).map_err(|e| e.error.1);
+            (got, t.elapsed())
+        };
+        let (got, _) = ask("#!/bin/sh\necho codex-cli 0.167.0\n");
+        assert_eq!(got, Ok(()), "reason: measured_refused");
+        let (got, _) = ask("#!/bin/sh\necho \"codex-cli 9 $CODEX_X\"\n");
+        let e = got.unwrap_err();
+        assert!(
+            e.ends_with("codex-cli 9 seats (codex_version)"),
+            "reason: not_asked_as_the_seat {e}"
+        );
+        let (got, _) = ask("#!/bin/sh\nexit 1\n");
+        let e = got.unwrap_err();
+        assert!(
+            e.ends_with("(version_unread)"),
+            "reason: failed_is_unread {e}"
+        );
+        let (got, took) = ask("#!/bin/sh\nexec sleep 40\n");
+        assert!(
+            took < MCP_LIST_WAIT + Duration::from_secs(8),
+            "reason: start_held {took:?}"
+        );
+        let e = got.unwrap_err();
+        assert!(e.ends_with("(version_unread)"), "reason: cut_is_unread {e}");
     }
 
     /// No answer to `--version` is its own word, said the same for every brand; anything said

@@ -16,6 +16,13 @@ vs '        if let Some(why) = version_unread("Grok", &printed) {' \
 vs '        if let Some(why) = version_unread("Copilot", &printed) {' \
    '        if let Some(why) = version_unread("Copilot", &printed).filter(|w| w.is_empty()) {' \
    a_copilot_seat_is_checked_at_the_gate
+# VU8 codex is waited for without an end; VU9 it is asked with nothing of the seat's environment
+vs '        let printed = probe_listed(&real, &["--version".to_owned()], None, &env);' \
+   '        let printed = std::process::Command::new(&real).arg("--version").envs(env.iter().map(|(k, v)| (k, v))).output().map_or_else(|_| String::new(), |o| if o.status.success() { String::from_utf8_lossy(&o.stdout).into_owned() } else { String::new() });' \
+   a_codex_that_says_no_version_is_cut_and_not_called_unmeasured
+vs '        let printed = probe_listed(&real, &["--version".to_owned()], None, &env);' \
+   '        let printed = probe_listed(&real, &["--version".to_owned()], None, &env[..0]);' \
+   a_codex_that_says_no_version_is_cut_and_not_called_unmeasured
 # VU4 a line with nothing on it counts as a version
 vs '    let none = printed.trim().is_empty();' \
    '    let none = printed.is_empty();' \
