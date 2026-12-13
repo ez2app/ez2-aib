@@ -250,7 +250,7 @@
     box.appendChild(el('p', 'dfat', W.heard_head));
     if (Number(h.more) > 0) box.appendChild(el('p', 'dfempty', fill(W.heard_more, { n: Number(h.more) })));
     for (const r of runs) box.appendChild(el('p', 'dfbody', String(r.command || '') + ' · ' + W['h_' + (HEARD.includes(r.result) ? r.result : 'unclear')]));
-    const aside = window.dfAside && window.dfAside.lines(item, runs, g.runs_aside, load); // 「這一條不算」:dev-flow-aside.js
+    const aside = window.dfAside && window.dfAside.lines(item, runs, g.runs_aside, load, true); // 「這一條不算」:dev-flow-aside.js
     if (aside) box.appendChild(aside);
     box.appendChild(el('p', 'dfempty', W.heard_note));
   }

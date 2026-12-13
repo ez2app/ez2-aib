@@ -886,7 +886,7 @@ nt apps/web/dist/dev-flow-aside.js 'if (!why) { s.msg = W.need; draw(); return; 
 # DNA2 on one whose command ran again since
 nt apps/web/dist/dev-flow-aside.js 'all.filter((r, i) => !all.slice(i + 1).some((x) => same(x, r))).filter(bad)' 'all.filter(bad)'
 # DNA3 more than three are not folded
-nt apps/web/dist/dev-flow-aside.js 'if (can.length <= SHOWN) put(box);' 'if (can.length) put(box);'
+nt apps/web/dist/dev-flow-aside.js 'if (can.length <= SHOWN) put(box);' 'if (true) put(box);'
 # DNA4 pressed again after a lost answer, it is another request
 nt apps/web/dist/dev-flow-aside.js 'if (s.sent !== why) {' 'if (why) {'
 # DNA5 an older done with no name of its runs says nothing

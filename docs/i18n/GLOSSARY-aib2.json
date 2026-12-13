@@ -14177,6 +14177,28 @@
       "scope_note": "FLOW 2.1.5 這一條不算(many)。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-aside.js 同字"
     },
     {
+      "key": "ui.devflow.aside.r_red",
+      "zh-TW": "紅",
+      "en": "red",
+      "ja": "赤",
+      "ko": "빨강",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 這一條不算(r_red)。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-aside.js 同字"
+    },
+    {
+      "key": "ui.devflow.aside.r_unheard",
+      "zh-TW": "沒聽到結果",
+      "en": "result not heard",
+      "ja": "結果を確認できず",
+      "ko": "결과를 듣지 못함",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 這一條不算(r_unheard)。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-aside.js 同字"
+    },
+    {
       "key": "ui.devflow.aside.old",
       "zh-TW": "這裡有一條沒有記是哪一次跑的，所以不能按。請 AI 再跑一次，重交完成單。",
       "en": "One here does not say which run it was, so it cannot be set aside. Have the AI run it again and hand the work in again.",
@@ -14186,6 +14208,17 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "FLOW 2.1.5 這一條不算(old)。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-aside.js 同字"
+    },
+    {
+      "key": "ui.devflow.aside.old_cell",
+      "zh-TW": "這裡有一條沒有記是哪一次跑的，所以不能按。請 AI 再跑一次，再回報。",
+      "en": "One here does not say which run it was, so it cannot be set aside. Have the AI run it again and report again.",
+      "ja": "どの実行か記録のないものがあり、指定できません。AI にもう一度実行させ、報告し直させてください。",
+      "ko": "어느 실행인지 기록이 없는 항목이 있어 지정할 수 없습니다. AI에게 다시 실행하고 다시 보고하게 하세요.",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 這一條不算(old_cell)。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-aside.js 同字"
     },
     {
       "key": "ui.devflow.aside.done",
@@ -14208,6 +14241,17 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "FLOW 2.1.5 這一條不算(e_again)。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-aside.js 同字"
+    },
+    {
+      "key": "ui.devflow.aside.e_again_cell",
+      "zh-TW": "這一條後來又跑過，要看新的那次。",
+      "en": "This command ran again since; the newer run counts.",
+      "ja": "このコマンドはその後また実行されました。新しい実行を見ます。",
+      "ko": "이 명령은 그 뒤에 다시 실행되었습니다. 새 실행을 봅니다.",
+      "source": "9ad07",
+      "date": "2026-12-13",
+      "status": "pending_andy",
+      "scope_note": "FLOW 2.1.5 這一條不算(e_again_cell)。 zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-aside.js 同字"
     },
     {
       "key": "ui.devflow.aside.e_short",

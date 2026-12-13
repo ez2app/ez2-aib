@@ -9617,7 +9617,7 @@ const shortcutChecks = (async () => {
   ok(['run_again_since', 'run_not_short', 'run_missing'].every((k) => steps.includes('"' + k + '"') && bx.WHY[k] in W) && Object.values(bx.WHY).every((k) => k in W), 'reason: aside_refusal_without_words');
   // 兩處都用同一塊,做完那一頁自己重讀;事件來了也重讀
   const ev = '"dev_flow.run.aside"';
-  ok(main.includes('t === lastDone && window.dfAside ? window.dfAside.lines(item,') && main.includes('m.asides, loadProg)') && custom.includes('window.dfAside.lines(item, runs, g.runs_aside, load)') && read('crates/aib-core/src/flowrec.rs').includes(ev) && main.includes("'dev_flow.run.aside'") && custom.includes("'dev_flow.run.aside'"), 'reason: aside_place_missing');
+  ok(main.includes('t === lastDone && window.dfAside ? window.dfAside.lines(item,') && main.includes('m.asides, loadProg)') && custom.includes('window.dfAside.lines(item, runs, g.runs_aside, load, true)') && read('crates/aib-core/src/flowrec.rs').includes(ev) && main.includes("'dev_flow.run.aside'") && custom.includes("'dev_flow.run.aside'"), 'reason: aside_place_missing');
   const mk = () => {
     const nd = (tag) => { const o = { tag, disabled: false, value: '', className: '', childNodes: [], L: {}, _t: '' };
       Object.defineProperty(o, 'textContent', { get() { return this._t + this.childNodes.map((k) => k.textContent).join('|'); }, set(v) { this._t = String(v); this.childNodes = []; } });
@@ -9643,8 +9643,11 @@ const shortcutChecks = (async () => {
   ok(c.draw([r('a', 'green', '1'), r('b', 'running', '2'), r('c', 'unclear', '3'), r('d', 'none_ran', '4')], []) === null && c.draw(null, []) === null, 'reason: aside_on_one_not_short');
   ok(c.draw([r('a', 'red', '1'), r('a', 'green', '2')], []) === null && c.draw([r('a', 'green', '1'), r('a', 'red', '2'), r('b', 'unheard', '3')], []).textContent.includes('b') && c.btns(W.btn).length === 2, 'reason: aside_not_on_the_last_run');
   c.draw([r('<b>a</b>', 'red', '1')], [{ run: '1', why: '<i>typo</i>' }]);
-  ok(c.box.textContent === '<b>a</b>|' + W.said.replace('{why}', '<i>typo</i>') && !c.btns(W.btn).length, 'reason: aside_said_not_shown ' + c.box.textContent);
+  ok(c.box.textContent === '<b>a</b> · ' + W.r_red + '|' + W.said.replace('{why}', '<i>typo</i>') && !c.btns(W.btn).length, 'reason: aside_said_not_shown ' + c.box.textContent);
   c.draw([r('a', 'red')], []); ok(c.box.textContent === W.old, 'reason: aside_old_done_unsaid ' + c.box.textContent);
+  ok(c.window.dfAside.lines('i1', [r('a', 'red')], [], () => {}, true).textContent === W.old_cell, 'reason: aside_cell_told_of_a_done');
+  c.draw([r('a', 'unheard', '1')], []); ok(c.box.textContent.startsWith('a · ' + W.r_unheard), 'reason: aside_which_result_unsaid ' + c.box.textContent);
+  ok(/\.dfcnf \.dfsel\{width:100%;[^}]*max-width:100%/.test(read('apps/web/dist/dev-flow.css')) && /\.dfcnf\{display:grid;grid-template-columns:minmax\(0,1fr\)/.test(read('apps/web/dist/dev-flow.css')), 'reason: custom_choice_wider_than_the_form');
   c.draw(['1', '2', '3', '4'].map((x) => r('c' + x, 'red', x)), []);
   ok(c.box.childNodes[0].tag === 'details' && !c.box.childNodes[0].open && c.btns(W.btn).length === 4 && c.box.textContent.startsWith(W.many.replace('{n}', '4')), 'reason: aside_many_not_folded');
   lateChecks.push((async () => {

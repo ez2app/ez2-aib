@@ -342,7 +342,8 @@
 .dfcn h3{margin:10px 0 0;font-size:13px;color:var(--dim);font-weight:400}
 .dfcnform{display:grid;gap:6px;margin-top:6px}
 .dfcnform textarea.dfin{resize:vertical;min-height:44px}
-.dfcnf{display:grid;gap:2px;min-width:0}
+.dfcnf{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+.dfcnf .dfsel{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 .dfcnm{display:flex;gap:6px;align-items:center;min-width:0}
 .dfcnms{display:flex;flex-wrap:wrap;gap:4px 12px}
 .dfcns{display:grid;gap:10px;margin-top:8px}
