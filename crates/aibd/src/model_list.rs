@@ -14,6 +14,7 @@
 //!   `.codex` folder itself being a link is not refused: what leaks is ids that pass the shape.
 //! - claude: its CLI lists no models and keeps no quota on disk; aibd's own aliases
 //!   ([`CLAUDE_ALIASES`], one place), said as such ([`ALIAS_WORDS`]).
+//! - agy: what `agy models` printed last ([`crate::agy_models`], 12-14), each with its number.
 //!
 //! The brand's default model first; a model a seat here used in the last 30 days says `used`.
 //! A missing, broken, too large or odd codex file is not an error: the default alone
@@ -30,16 +31,50 @@ pub const CLAUDE_ALIASES: &[&str] = &["fable", "opus", "sonnet", "haiku"];
 pub const ALIAS_WORDS: &str = "aibd 內建別名,不是向帳號查到的";
 /// codex's own list, in its home.
 pub const CODEX_CACHE: &str = "models_cache.json";
+/// `models_source` of a list `agy models` gave.
+pub const AGY_CLI: &str = "agy_cli";
 pub const MAX_BYTES: u64 = 1_048_576;
 pub const MAX_MODELS: usize = 64;
 pub const MAX_ID: usize = 128;
 pub const MAX_LABEL: usize = 80;
 
-/// What codex's file gave: `(id, label)` in its order, and when codex fetched it.
+/// What codex's file gave: `(id, label)` in its order, and when codex fetched it. agy's list has
+/// the same shape ([`Own`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Codex {
     pub models: Vec<(String, String)>,
     pub fetched_at: Option<String>,
+}
+
+/// A brand's own list (codex, agy).
+pub type Own = Codex;
+
+/// The list `brand` itself gave, now: codex's file, agy's last answer; no other brand has one.
+/// Blocking (codex: a file).
+pub fn own_now(brand: &str) -> Option<Own> {
+    match brand {
+        "codex" => codex_home().and_then(|h| read_codex(&h)),
+        "agy" => crate::agy_models::kept(),
+        _ => None,
+    }
+}
+
+/// `(id, name)` rows as the page may show them: ids of a model's shape, each once, at most
+/// [`MAX_MODELS`]; a name with nothing left is the id.
+pub fn rows_ok<'a>(rows: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (id, name) in rows.filter(|(id, _)| id_ok(id)) {
+        if out.len() == MAX_MODELS {
+            break;
+        }
+        if out.iter().any(|(i, _)| i == id) {
+            continue;
+        }
+        let name = label_of(name.trim());
+        let name = if name.is_empty() { id.to_owned() } else { name };
+        out.push((id.to_owned(), name));
+    }
+    out
 }
 
 #[cfg(unix)]
@@ -179,12 +214,13 @@ pub fn codex_home() -> Option<PathBuf> {
         .or_else(|| crate::workspace::seat_login_home().map(|h| h.join(".codex")))
 }
 
-/// One brand's list: `(models, models_source)`. `used`: models seats here ran on lately.
+/// One brand's list: `(models, models_source)`. `used`: models seats here ran on lately; `own`:
+/// the list that brand itself gave ([`own_now`]).
 pub fn models_of(
     brand: &str,
     default: Option<&str>,
     used: &[String],
-    codex: Option<&Codex>,
+    own: Option<&Own>,
 ) -> (Vec<Value>, &'static str) {
     let (found, source): (Vec<(String, String, &str)>, &str) = match brand {
         "claude" => (
@@ -194,14 +230,16 @@ pub fn models_of(
                 .collect(),
             "alias",
         ),
-        "codex" => match codex {
-            Some(c) if !c.models.is_empty() => (
-                c.models
-                    .iter()
-                    .map(|(i, l)| (i.clone(), l.clone(), "codex_cache"))
-                    .collect(),
-                "codex_cache",
-            ),
+        "codex" | "agy" => match own {
+            Some(c) if !c.models.is_empty() => {
+                let of = if brand == "agy" {
+                    AGY_CLI
+                } else {
+                    "codex_cache"
+                };
+                let row = |(i, l): &(String, String)| (i.clone(), l.clone(), of);
+                (c.models.iter().map(row).collect(), of)
+            }
             _ => (Vec::new(), "default_only"),
         },
         _ => (Vec::new(), "default_only"),
@@ -233,22 +271,22 @@ pub fn models_of(
 }
 
 /// Is `model` one of the models the page offers for `brand` now (its list, not the default row)?
-/// claude: its aliases; codex: its own cache; grok, copilot and agy have no list in this version,
-/// so none (fc7f9 21:12, 3e53b L: a default is set from the list or cleared, nothing else).
-pub fn listed(brand: &str, model: &str, codex: Option<&Codex>) -> bool {
-    models_of(brand, None, &[], codex)
+/// claude: its aliases; codex: its own cache; agy: what it listed last; grok and copilot have no
+/// list in this version, so none (fc7f9 21:12, 3e53b L: a default is set from the list or cleared, nothing else).
+pub fn listed(brand: &str, model: &str, own: Option<&Own>) -> bool {
+    models_of(brand, None, &[], own)
         .0
         .iter()
         .any(|r| r["id"] == model)
 }
 
-/// Adds `default_model`, `models`, `models_source` (codex: `models_fetched_at`) to every
+/// Adds `default_model`, `models`, `models_source` (codex, agy: `models_fetched_at`) to every
 /// provider row of a version body.
 pub fn add_to(
     v: &mut Value,
     defaults: &BTreeMap<String, String>,
     used: &BTreeMap<String, Vec<String>>,
-    codex: Option<&Codex>,
+    own: &BTreeMap<String, Own>,
 ) {
     let Some(rows) = v["capabilities"]["providers"].as_array_mut() else {
         return;
@@ -259,12 +297,13 @@ pub fn add_to(
         };
         let d = defaults.get(&brand).map(String::as_str);
         let none = Vec::new();
-        let (models, source) = models_of(&brand, d, used.get(&brand).unwrap_or(&none), codex);
+        let mine = own.get(&brand);
+        let (models, source) = models_of(&brand, d, used.get(&brand).unwrap_or(&none), mine);
         r["default_model"] = json!(d);
         r["models"] = Value::Array(models);
         r["models_source"] = json!(source);
-        if brand == "codex" && source == "codex_cache" {
-            r["models_fetched_at"] = json!(codex.and_then(|c| c.fetched_at.clone()));
+        if source == "codex_cache" || source == AGY_CLI {
+            r["models_fetched_at"] = json!(mine.and_then(|c| c.fetched_at.clone()));
         }
     }
 }
@@ -353,6 +392,33 @@ mod tests {
                 "reason: listless_brand_taken {b}"
             );
         }
+    }
+
+    /// AM5 (Andy 12-14): agy's own list goes to the page with its numbers, in its order, the
+    /// default first; a default may be one of it, and nothing else.
+    #[test]
+    fn agys_own_list_is_offered_with_its_numbers() {
+        let out = b"gemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n";
+        let own = crate::agy_models::parse(out, "2026-12-14T00:00:00Z").unwrap();
+        let (m, s) = models_of("agy", Some("claude-opus-5-5-high"), &[], Some(&own));
+        assert_eq!(
+            (ids(&m), s),
+            (vec!["claude-opus-5-5-high", "gemini-4-neon-high"], AGY_CLI),
+            "reason: agy_list_not_offered"
+        );
+        assert_eq!(m[0]["label"], "Claude Opus 5.5 (High)");
+        assert!(listed("agy", "gemini-4-neon-high", Some(&own)));
+        assert!(
+            !listed("agy", "gemini-9", Some(&own)),
+            "reason: unlisted_taken"
+        );
+        let mut v = json!({"capabilities": {"providers": [{"id": "agy"}, {"id": "grok"}]}});
+        let all = BTreeMap::from([("agy".to_owned(), own)]);
+        add_to(&mut v, &BTreeMap::new(), &BTreeMap::new(), &all);
+        let p = &v["capabilities"]["providers"];
+        assert_eq!(p[0]["models_source"], AGY_CLI);
+        assert_eq!(p[0]["models_fetched_at"], "2026-12-14T00:00:00Z");
+        assert_eq!(p[1]["models"], json!([]), "reason: given_to_another_brand");
     }
 
     /// A13-2: the default first; claude says its list is aibd's aliases; used is marked.

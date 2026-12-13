@@ -512,19 +512,22 @@ pub async fn version(State(st): State<AppState>) -> Response {
             .saturating_sub(30 * 86_400);
         let since = crate::sessions::rfc3339_of_unix(i64::try_from(secs).unwrap_or(0));
         let used = crate::model_list::used_lately(&store.seat_metas().unwrap_or_default(), &since);
-        let codex = crate::model_list::codex_home().and_then(|h| crate::model_list::read_codex(&h));
+        let own: std::collections::BTreeMap<_, _> = ["codex", "agy"]
+            .into_iter()
+            .filter_map(|b| Some((b.to_owned(), crate::model_list::own_now(b)?)))
+            .collect();
         // what seats here said they run (read only: a seat's own saying writes it)
-        (used, codex, crate::model_seen::kept(&data))
+        (used, own, crate::model_seen::kept(&data))
     })
     .await;
-    let (used, codex, seen) = got.unwrap_or_default();
-    crate::model_list::add_to(
-        &mut body,
-        &crate::default_model::now(),
-        &used,
-        codex.as_ref(),
-    );
+    let (used, own, seen) = got.unwrap_or_default();
+    crate::model_list::add_to(&mut body, &crate::default_model::now(), &used, &own);
     crate::model_seen::add_to(&mut body, &seen);
+    // agy is asked for its models off this request; the page hears when they changed
+    let agy_open = body["capabilities"]["providers"]
+        .as_array()
+        .is_some_and(|ps| ps.iter().any(|p| p["id"] == "agy" && p["open"] == true));
+    crate::agy_models::look_again(&st, agy_open);
     Json(body).into_response()
 }
 

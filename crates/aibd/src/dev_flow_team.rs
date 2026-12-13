@@ -192,12 +192,12 @@ fn lists_now(
         crate::registry::Registry::default()
     });
     let defaults = crate::default_model::now();
-    let codex = crate::model_list::codex_home().and_then(|h| crate::model_list::read_codex(&h));
     let brands = aib_seatopen::AIB2_BRANDS
         .iter()
         .map(|b| {
             let d = defaults.get(*b).map(String::as_str);
-            let (rows, _) = crate::model_list::models_of(b, d, &[], codex.as_ref());
+            let own = crate::model_list::own_now(b);
+            let (rows, _) = crate::model_list::models_of(b, d, &[], own.as_ref());
             let id_of = |r: &Value| r["id"].as_str().map(str::to_owned);
             BrandList {
                 id: (*b).to_owned(),

@@ -12727,4 +12727,17 @@ lateChecks.push((async () => {
     for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.card({ restart: 's', card: 'c1' }); ok(h.includes('data-restart="s" data-rcard="c1" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_event_card_memory ' + [p, l, h].join(' ')); }
     c.S.seats = []; ok(c.card({ restart: 'gone' }).includes('data-restart="gone" data-rcard="">再啟動'), 'reason: restart_event_card_no_seat'); }
 }
+// ---------- 開席選 agy 的模型(Andy 12-14「要能選到 對應的 agy 最新對應的模型與數字版本」)----------
+{
+  const vmA = require('vm'), cut = (h) => { const a = ws.indexOf(h); const b = ws.indexOf('\n  }\n', a) + 4; return a < 0 ? '' : ws.slice(a, b); }, one = (h) => { const a = ws.indexOf(h); return a < 0 ? '' : ws.slice(a, ws.indexOf('\n', a) + 1); };
+  const c = vmA.createContext({ S: { add: {} }, esc: (x) => String(x), present: () => [], isArch: () => false, apQuota: () => '', console });
+  vmA.runInContext(one('  const apPvModel = (p, A) =>') + cut('  function apPvItems(p, pv, A) {') + cut('  function apPvUse(p) {') + 'this.Q = { apPvItems, apPvUse };', c);
+  const ag = { key: 'agy', id: 'agy', name: 'Antigravity', open: true, msrc: 'agy_cli', mat: '2026-12-14T00:00:00Z', models: [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }, { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' }] };
+  const L = c.Q.apPvItems(ag, ag, { provider: 'agy', model: 'claude-opus-5-5-high' });
+  ok(L.map((x) => x.v + '=' + x.t + (x.sel ? '*' : '')).join(' / ') === 'agy|=它自己的預設模型 / agy|gemini-4-neon-high=Gemini 4 Neon (High) / agy|claude-opus-5-5-high=Claude Opus 5.5 (High)*', 'reason: agy_models_not_pickable ' + JSON.stringify(L));
+  ok(/模型清單是問這台的 Antigravity 拿到的\(\d\d:\d\d\)/.test(c.Q.apPvUse(ag)) && !/\(|Invalid/.test(c.Q.apPvUse({ ...ag, mat: 'x' }).split('拿到的')[1].slice(0, 3)), 'reason: agy_models_source_words ' + c.Q.apPvUse(ag));
+  // 清單換了:一個事件、重讀一次;新增 AI 的視窗開著也要看得到
+  ok(ws.includes("if (blk.includes('\"type\":\"models.changed\"')) mdlReread();"), 'reason: agy_models_event_not_heard');
+  lateChecks.push((async () => { for (const open of [true, false]) { const n = [], d = vmA.createContext({ S: { add: open ? {} : null }, soft: (x) => x, get: async (u) => { n.push(u); return { new: 1 }; }, render: () => n.push('render'), renderSoft: () => n.push('soft') }); vmA.runInContext(one('  async function mdlReread() {') + 'this.f = mdlReread;', d); await d.f(); ok(n.join() === '/api/v1/version,' + (open ? 'render' : 'soft') && d.S.version.new === 1, 'reason: agy_models_dialog_not_drawn ' + n.join()); } })());
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
