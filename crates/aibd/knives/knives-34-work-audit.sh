@@ -50,6 +50,14 @@ wa '    payload["background"] != ENDED && payload["unheard"] != GONE' \
 wa '                let started = o.command.is_some() && !failed && (o.background || goes_on);' \
    '                let started = o.command.is_some() && (o.background || goes_on); // knife' \
    a_background_command_is_neither_green_nor_red_until_it_ends
+# WB21 (aeb5c on fe76c4627 L2) a run of the tests claude did not let run is a red one
+wa '            "tool_result" if b["is_error"] == true && printed(b, not_let) => Some(Seen::Denied {' \
+   '            "tool_result" if b["is_error"] == 1 && printed(b, not_let) => Some(Seen::Denied { // knife' \
+   a_test_run_claude_did_not_let_run_is_not_red
+# WB22 the other way: a red run that prints those words did not run
+wa '    let rest = said.strip_prefix(begins);' \
+   '    let rest = said.find(begins).map(|at| &said[at + begins.len()..]); // knife' \
+   a_test_run_claude_did_not_let_run_is_not_red
 # WB7 (afb95 r3 M1) a result whose line was cut is dropped, as before
 wa '            if this && o.command.is_some() {' '            if this && o.command.is_none() { // knife' \
    a_command_whose_result_line_was_cut_is_recorded_as_not_heard

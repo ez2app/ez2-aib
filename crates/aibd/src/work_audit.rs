@@ -316,6 +316,25 @@ pub enum Seen {
     Refused {
         id: String,
     },
+    /// claude did not let it run ([`NOT_LET`]).
+    Denied {
+        id: String,
+    },
+}
+
+/// How claude's answer begins, and what follows the tool's name in it, when a command is not on
+/// the seat's list (tried on claude 2.1.345). What a command that ran printed stands after its
+/// `Exit code`, so it is not taken for this.
+const NOT_LET: [&str; 2] = [
+    "Permission to use ",
+    " has been denied because Claude Code is running in ",
+];
+
+fn not_let(said: &str) -> bool {
+    let [begins, then] = NOT_LET;
+    let rest = said.strip_prefix(begins);
+    rest.and_then(|r| r.split_once(then))
+        .is_some_and(|(tool, _)| !tool.contains(char::is_whitespace))
 }
 
 fn mentions(line: &[u8], w: &[u8]) -> bool {
@@ -355,6 +374,9 @@ pub fn seen(line: &[u8]) -> Vec<Seen> {
                 id: b["id"].as_str()?.to_owned(),
                 name: b["name"].as_str()?.to_owned(),
                 input: b["input"].clone(),
+            }),
+            "tool_result" if b["is_error"] == true && printed(b, not_let) => Some(Seen::Denied {
+                id: b["tool_use_id"].as_str()?.to_owned(),
             }),
             "tool_result" => Some(Seen::Done {
                 id: b["tool_use_id"].as_str()?.to_owned(),
@@ -693,6 +715,22 @@ fn records(seat: &str, said: Vec<Seen>, cwd: &Path) -> Vec<(String, Value)> {
                     continue;
                 };
                 out.extend(not_heard(&o, why));
+                close(call);
+            }
+            // a run of the tests not let run is no red one (aeb5c on fe76c4627 L2); any other
+            // is recorded as it was, failed
+            Seen::Denied { id } => {
+                let call = (seat.to_owned(), id);
+                let Some(o) = open_calls().remove(&call) else {
+                    continue;
+                };
+                let told = Told {
+                    failed: (!o.begun).then_some(true),
+                    background: o.begun.then_some(ENDED),
+                    refused: o.begun,
+                    ..Told::default()
+                };
+                out.extend(tell(&o, told));
                 close(call);
             }
             Seen::Refused { id } => {
@@ -1085,6 +1123,34 @@ mod tests {
         let back = (Value::Null, json!("ended"), Value::Null);
         assert_eq!(whole(&s), [begun, back], "reason: refused_left_open");
         assert_eq!(s[1]["refused"], true, "reason: refused_unsaid");
+    }
+
+    /// aeb5c on fe76c4627 L2: a seat in 沙盒開發 may run `node --test` and not `cd a && node
+    /// --test`: the second did not run, so it is no red one. Any other is recorded as before, and
+    /// a red run that prints the same words is red.
+    #[test]
+    fn a_test_run_claude_did_not_let_run_is_not_red() {
+        let words = "Permission to use Bash has been denied because Claude Code is running in \
+                     don't ask mode. IMPORTANT: You *may* attempt";
+        let red = |id: &str, said: &str| {
+            let mut r = result(id, json!(said));
+            r["message"]["content"][0]["is_error"] = json!(true);
+            r
+        };
+        let test = || json!({"command":"cd a && node --test"});
+        let s = told_by(seen, "d_1", &[bash("d1", test()), red("d1", words)]);
+        let begun = (Value::Null, json!("started"), Value::Null);
+        let back = (Value::Null, json!("ended"), Value::Null);
+        assert_eq!(whole(&s), [begun.clone(), back], "reason: denied_is_red");
+        assert_eq!(s[1]["refused"], true, "reason: not_let_run_unsaid");
+        let other = bash("d2", json!({"command":"make all"}));
+        let s = told_by(seen, "d_1", &[other, red("d2", words)]);
+        let failed = (json!(true), Value::Null, Value::Null);
+        assert_eq!(whole(&s), [failed], "reason: another_command_lost");
+        let ran = format!("Exit code 1\n{words}");
+        let s = told_by(seen, "d_1", &[bash("d3", test()), red("d3", &ran)]);
+        let ended = (json!(true), json!("ended"), Value::Null);
+        assert_eq!(whole(&s), [begun, ended], "reason: red_taken_as_not_run");
     }
 
     /// claude's tool on Windows runs commands too.
