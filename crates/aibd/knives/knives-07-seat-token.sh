@@ -39,8 +39,7 @@ st crates/aibd/src/seats.rs \
 # ST6 the token itself is in the seat's environment again
 st crates/aibd/src/seats.rs \
    '    req.env.push((crate::seat_token::ENV.to_owned(), file));' \
-   '    req.env.push((crate::seat_token::OLD_ENV.to_owned(), std::fs::read_to_string(&file).unwrap_or_default()));
-    req.env.push((crate::seat_token::ENV.to_owned(), file));' \
+   '    req.env.push((crate::seat_token::OLD_ENV.to_owned(), std::fs::read_to_string(&file).unwrap_or_default())); req.env.push((crate::seat_token::ENV.to_owned(), file));' \
    a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment
 # ST7 a stopped seat's file stays
 st crates/aibd/src/seat_token.rs \
