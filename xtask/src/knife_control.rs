@@ -795,12 +795,15 @@ mod tests {
     }
 
     // 14: a file that does not go back: no verdict, though every line was green, and the note stays
-    #[cfg(unix)]
     #[test]
     fn a_file_not_put_back_keeps_the_note() {
         let t = Tree::new("stuck");
         // the command puts a folder where the file was
-        let swap = shell("echo 'test m::a ... ok'; rm src/a.rs; mkdir src/a.rs");
+        let swap = shell(if cfg!(windows) {
+            r"echo test m::a ... ok& del src\a.rs& mkdir src\a.rs"
+        } else {
+            "echo 'test m::a ... ok'; rm src/a.rs; mkdir src/a.rs"
+        });
         let e = t.run(&[&mark(), &w(&["--run", "test m::=1", "--"]), &swap]);
         let e = e.unwrap_err();
         assert!(e.contains("in place: src/a.rs"), "{e}");

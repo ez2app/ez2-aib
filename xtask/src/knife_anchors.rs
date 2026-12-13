@@ -279,7 +279,7 @@ fn words(line: &str) -> Result<Vec<Word>, String> {
 
 /// Lines joined at a trailing backslash (backslash and newline removed, no
 /// space added, as bash does); each keeps the number of its first line.
-fn logical_lines(text: &str) -> Vec<(usize, String)> {
+pub(crate) fn logical_lines(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut cur: Option<(usize, String)> = None;
     for (n, raw) in text.lines().enumerate() {
@@ -301,6 +301,67 @@ fn logical_lines(text: &str) -> Vec<(usize, String)> {
         out.push(last);
     }
     out
+}
+
+/// What a line of commands starts with, command by command ([`crate::knife_here`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Head {
+    /// A command's first word (what stands after `then` / `do` / `{` / `!` is one too), or `else`.
+    Word(String),
+    /// `&&` or `||`.
+    Chain,
+    /// `;;`
+    Arm,
+}
+
+/// The [`Head`]s of one logical line, and the name when the line defines a function (the heads are
+/// its body's then).
+pub(crate) fn heads(line: &str) -> Result<(Option<String>, Vec<Head>), String> {
+    let ws = words(line)?;
+    let (def, body) = match func_def(&ws) {
+        Some((name, at)) => (Some(name), at),
+        None => (None, 0),
+    };
+    let ws = &ws[body..];
+    let op = |i: usize| {
+        let w = ws.get(i).filter(|w: &&Word| w.op)?;
+        w.literal()
+    };
+    let mut out = Vec::new();
+    let mut at_head = true;
+    let mut i = 0;
+    while i < ws.len() {
+        if let Some(o) = op(i) {
+            let twice = op(i + 1).is_some_and(|n| n == o);
+            match (o.as_str(), twice) {
+                (";", true) => out.push(Head::Arm),
+                (_, true) => out.push(Head::Chain),
+                _ => {}
+            }
+            i += if twice { 2 } else { 1 };
+            at_head = true;
+            continue;
+        }
+        if at_head {
+            // a word that is not plain text names no keyword
+            let w = ws[i].literal().unwrap_or_default();
+            at_head = ["then", "do", "else", "{", "!"].contains(&w.as_str());
+            if !at_head || w == "else" {
+                out.push(Head::Word(w));
+            }
+        }
+        i += 1;
+    }
+    Ok((def, out))
+}
+
+/// How many commands of `text` call `aib-xtask knife-control`.
+pub(crate) fn controls_in(text: &str) -> usize {
+    let is = |w: &Word| w.literal().is_some_and(|l| l == "knife-control");
+    let lines = logical_lines(text);
+    let read = lines.iter().filter_map(|(_, l)| words(l).ok());
+    read.map(|ws| ws.split(|w| w.op).filter(|c| c.iter().any(is)).count())
+        .sum()
 }
 
 /// A knife found in a file: where, the target file, the anchor text.
@@ -390,6 +451,49 @@ fn after_knife(ws: &[Word], k: usize) -> Result<Template, String> {
 /// Every word after `scripts/knife.py`, filled in with the call's arguments.
 fn resolve_all(rest: &[Word], args: &[Word]) -> Result<Vec<String>, String> {
     rest.iter().map(|w| resolve(w, args)).collect()
+}
+
+/// A word of a function's knife with the words its caller gives put in: each `$1`..`$9` becomes
+/// that word, which may have a `$n` of the caller's own in it.
+fn put_in(w: &Word, args: &[Word]) -> Result<Word, String> {
+    let mut parts = Vec::new();
+    for p in &w.parts {
+        match p {
+            Part::Var(v) if v.parse::<usize>().is_ok_and(|n| (1..=9).contains(&n)) => {
+                let n: usize = v.parse().unwrap_or_default();
+                let a = args.get(n - 1).ok_or(format!("argument ${n} missing"))?;
+                parts.extend(a.parts.iter().cloned());
+            }
+            p => parts.push(p.clone()),
+        }
+    }
+    Ok(Word { parts, op: w.op })
+}
+
+/// The knife of a function whose body calls another one that has one (`rd() { t FILE "$1"; }`):
+/// none when it calls none, an error when it calls more than one.
+fn through(body: &[Word], funcs: &BTreeMap<String, Template>) -> Result<Option<Template>, String> {
+    let mut found = None;
+    for cmd in body.split(|w| w.op) {
+        let Some(t) = cmd
+            .first()
+            .and_then(Word::literal)
+            .and_then(|f| funcs.get(&f))
+        else {
+            continue;
+        };
+        if found.is_some() {
+            return Err("calls more than one knife".into());
+        }
+        let args = &cmd[1..];
+        let rest: Result<Vec<Word>, String> = t.rest.iter().map(|w| put_in(w, args)).collect();
+        found = Some(Template {
+            file: put_in(&t.file, args)?,
+            old: put_in(&t.old, args)?,
+            rest: rest?,
+        });
+    }
+    Ok(found)
 }
 
 /// The `- name:` text of a step line, without quotes.
@@ -498,9 +602,18 @@ pub fn scan_text(name: &str, text: &str) -> Scan {
                 None if mentions => scan.unresolved.push(format!(
                     "{at}: function {fname} mentions knife.py in a form not read"
                 )),
-                None => {
-                    funcs.remove(&fname);
-                }
+                None => match through(&ws[body..], &funcs) {
+                    Ok(Some(t)) => {
+                        funcs.insert(fname, t);
+                    }
+                    Ok(None) => {
+                        funcs.remove(&fname);
+                    }
+                    Err(e) => {
+                        funcs.remove(&fname);
+                        scan.unresolved.push(format!("{at}: function {fname}: {e}"));
+                    }
+                },
             }
             continue;
         }
@@ -566,7 +679,7 @@ pub fn count(text: &str, old: &str) -> usize {
 }
 
 /// CRLF read as LF, as knife.py's text mode reads it.
-fn lf(t: &str) -> String {
+pub(crate) fn lf(t: &str) -> String {
     t.replace("\r\n", "\n")
 }
 
@@ -1151,6 +1264,36 @@ mod tests {
         assert_eq!(olds, vec!["        self.job.terminate(1)", "say \"hi\" $x"]);
         assert!(s.knives.iter().all(|k| k.file == "crates/b.rs"));
         assert_eq!(s.knives[0].at, "w.yml:5");
+    }
+
+    /// Three files of ours call their knife through two functions: the anchor check and the count
+    /// passed over every knife in them (found by the count, 12-13).
+    #[test]
+    fn a_function_that_calls_a_knife_function_is_read() {
+        let s = one(concat!(
+            "t() { python3 -I scripts/knife.py \"crates/$1\" \"$2\" \"$3\" --expect-fail \"$4\" \\\n",
+            "  -- cargo test \"$4\"; }\n",
+            "rd() { t \"a/src/$3.rs\" \"$1\" \"$2\" \"m::tests::$3\"; }\n",
+            "rd 'old' 'new' one\n",
+        ));
+        assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
+        assert_eq!(s.knives.len(), 1, "reason: two_deep_not_read {s:?}");
+        let k = &s.knives[0];
+        assert_eq!(
+            (k.at.as_str(), k.file.as_str(), k.old.as_str()),
+            ("w.yml:4", "crates/a/src/one.rs", "old"),
+            "reason: words_mixed_up"
+        );
+        let argv = k.argv.as_ref().expect("argv");
+        assert_eq!(argv.last().map(String::as_str), Some("m::tests::one"));
+        // two of them in one function are said, not read as one
+        let s = one(concat!(
+            "t() { python3 -I scripts/knife.py a.rs \"$1\" \"$2\"; }\n",
+            "both() { t \"$1\" x; t \"$1\" y; }\n",
+            "both 'old'\n",
+        ));
+        assert!(s.knives.is_empty(), "{s:?}");
+        assert_eq!(s.unresolved.len(), 1, "reason: two_read_as_one {s:?}");
     }
 
     /// a63ab #590: #623's `ck` builds FILE from a prefix and `$1`.

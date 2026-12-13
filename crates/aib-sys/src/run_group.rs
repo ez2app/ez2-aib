@@ -51,8 +51,18 @@ const CLOSING: Duration = Duration::from_secs(2);
 /// The command has ended and its tree was killed; its output is read to the end. A program it left
 /// outside its tree (a session of its own) may hold that open: the time limit and a stop count
 /// here too (afb95 12-12 5330ea214e L1), and then there is no exit code.
+fn read_out(run: GroupRun, streams: &[Reading], deadline: Instant) -> GroupRun {
+    read_until(run, streams, deadline, crate::stop::asked)
+}
+
+/// [`read_out`] with the word that ends it given.
 #[allow(clippy::disallowed_methods)] // a short poll, as below
-fn read_out(mut run: GroupRun, streams: &[Reading], deadline: Instant) -> GroupRun {
+fn read_until(
+    mut run: GroupRun,
+    streams: &[Reading],
+    deadline: Instant,
+    asked: impl Fn() -> bool,
+) -> GroupRun {
     let closing = Instant::now() + CLOSING;
     let end = if run.timed_out {
         closing
@@ -60,7 +70,7 @@ fn read_out(mut run: GroupRun, streams: &[Reading], deadline: Instant) -> GroupR
         deadline.max(closing)
     };
     while !streams.iter().all(|s| s.reader.is_finished()) {
-        let stopped = crate::stop::asked();
+        let stopped = asked();
         if stopped {
             run.rc = None;
             break;
@@ -338,6 +348,38 @@ mod tests {
             let state = String::from_utf8_lossy(&there.stdout).trim().to_owned();
             // gone, or dead and not yet taken by its new parent
             assert!(state.is_empty() || state.starts_with('Z'), "left: {state}");
+        }
+    }
+
+    /// [`read_until`] on every system (a Windows Job leaves nothing outside it that a test could
+    /// start): this test itself holds the output open. The time limit ends it, and so does a stop,
+    /// at once and not called out of time; what was said is kept.
+    #[test]
+    fn output_held_open_by_another_ends_at_the_limit_or_a_stop() {
+        use std::io::Write;
+        for stop in [false, true] {
+            let (r, mut w) = std::io::pipe().unwrap();
+            w.write_all(b"said").unwrap();
+            let stream = read_capped(r);
+            // it is there before the wait starts: a stop would not wait for it
+            while stream.got.lock().unwrap().is_empty() {
+                std::thread::yield_now();
+            }
+            let run = GroupRun {
+                rc: Some(0),
+                timed_out: false,
+                output: String::new(),
+            };
+            let t0 = Instant::now();
+            let long = Duration::from_secs(if stop { 60 } else { 3 });
+            let run = read_until(run, &[stream], t0 + long, || {
+                stop || t0.elapsed() > Duration::from_secs(60)
+            });
+            assert!(t0.elapsed() < Duration::from_secs(30), "waited_for_it");
+            assert_eq!(run.timed_out, !stop, "reason: stop={stop}");
+            assert_eq!(run.rc, None, "reason: exit_code_kept");
+            assert_eq!(run.output, "said", "output_lost");
+            drop(w);
         }
     }
 

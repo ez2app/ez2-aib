@@ -54,6 +54,7 @@ fn run_env(root: &Path, job: &str, shard: Option<&str>, env: &[(&str, &str)]) ->
         .env_remove("AIB_KNIVES_LIMITS")
         .env_remove("AIB_SKIP_FILES")
         .env_remove("AIB_KNIVES_ONLY_OS")
+        .env_remove("AIB_KNIVES_RUNNER")
         .env_remove("AIB_KNIVES_SHARD");
     if let Some(s) = shard {
         c.env("AIB_KNIVES_SHARD", s);
@@ -742,4 +743,92 @@ fn only_os_keeps_the_listed_oses_and_does_not_reach_the_scripts() {
     );
     assert_eq!(rc, 0, "{out}");
     assert!(out.contains("only=unset"), "{out}");
+}
+
+/// A program that stands in for aib-knife: the first line of the script it is given is `# ` and
+/// what it does. `$5` is the count file, `$6` the script.
+fn stand_in(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let at = dir.join("aib-knife");
+    let text = "#!/usr/bin/env bash\necho \"GIVEN $1 $2 $3 $4 ${AIB_KNIVES_RUNNER:-none}\"\nCOUNT=$5 FILE=$6\ndo=$(head -n 1 \"$6\")\neval \"${do#\\# }\"\n";
+    std::fs::write(&at, text).unwrap();
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    at.display().to_string()
+}
+
+/// DESIGN-knife-count r3: with AIB_KNIVES_RUNNER each script is that program's, and what it wrote
+/// down is what counts, not its exit alone.
+#[test]
+fn a_runner_is_believed_only_by_the_count_it_leaves() {
+    let says = |n: &str| format!("printf 'aib-knife count 1\\t%s\\t{n}\\n' \"$FILE\" > \"$COUNT\"");
+    for (does, rc, line) in [
+        (
+            says("3\\t3\\t1\\there"),
+            0,
+            "KNIVES-COUNT F: bit=3 total=3 controls=1",
+        ),
+        (
+            says("0\\t0\\t2\\there"),
+            0,
+            "KNIVES-COUNT F: bit=0 total=0 controls=2",
+        ),
+        (
+            says("0\\t0\\t0\\tleft"),
+            0,
+            "KNIVES-COUNT F: bit=0 total=0 controls=0",
+        ),
+        (
+            says("2\\t3\\t0\\there"),
+            1,
+            "KNIVES-COUNT-BAD F: not_all_bit",
+        ),
+        (says("0\\t0\\t0\\there"), 1, "KNIVES-COUNT-BAD F: none_ran"),
+        ("true".into(), 1, "KNIVES-COUNT-BAD F: no_count"),
+        (says("3\\t3\\t0"), 1, "KNIVES-COUNT-BAD F: no_count"),
+        (
+            says("3\\t3\\t0\\there").replace("\"$FILE\"", "other.sh"),
+            1,
+            "KNIVES-COUNT-BAD F: no_count",
+        ),
+        (
+            format!("{}; exit 1", says("3\\t3\\t0\\there")),
+            1,
+            "KNIVES-SCRIPT F: rc=1",
+        ),
+    ] {
+        let f = "crates/a/knives/k1.sh";
+        let t = format!("# {does}\n# aib-knives: os=any\necho ran-by-bash\n");
+        let r = repo(&[(f, &t)]);
+        let out_of_it = repo(&[("x", "")]);
+        let env = [("AIB_KNIVES_RUNNER", stand_in(&out_of_it))];
+        let env = env.each_ref().map(|(k, v)| (*k, v.as_str()));
+        let (got, out) = run_env(&r, "rust", None, &env);
+        let _ = std::fs::remove_dir_all(&out_of_it);
+        assert_eq!(got, rc, "reason: rc {does}\n{out}");
+        let line = line.replace('F', f);
+        assert!(out.contains(&line), "reason: not_said {line}\n{out}");
+        let given = "GIVEN --in-place --workers 1 --count-file none";
+        assert!(out.contains(given), "reason: given {out}");
+        assert!(!out.contains("ran-by-bash"), "reason: bash_ran_it {out}");
+    }
+}
+
+/// The program that runs the knives is no file of the tree they change.
+#[test]
+fn a_runner_in_the_tree_or_not_there_is_refused() {
+    for how in ["in", "gone", "short"] {
+        let r = repo(&[("crates/a/knives/k1.sh", "# exit 0\n# aib-knives: os=any\n")]);
+        let tree = r.canonicalize().unwrap();
+        let at = match how {
+            "in" => stand_in(&tree),
+            "gone" => "/not-there/aib-knife".to_owned(),
+            _ => {
+                stand_in(&tree);
+                "./aib-knife".to_owned()
+            }
+        };
+        let (rc, out) = run_env(&tree, "rust", None, &[("AIB_KNIVES_RUNNER", &at)]);
+        assert_eq!(rc, 2, "reason: {how}_taken {out}");
+        assert!(!out.contains("GIVEN"), "reason: {how}_ran {out}");
+    }
 }

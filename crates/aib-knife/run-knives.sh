@@ -25,7 +25,14 @@
 # AIB_KNIVES_ONLY_OS=<os>[,<os>...] (E3) keeps only the scripts whose header os is listed (macos / unix / any /
 # windows), so the Linux cells (unix,any) and the macOS cells (macos) never run the same script.
 #
+# AIB_KNIVES_RUNNER=<whole path of an aib-knife> (DESIGN-knife-count r3): each script is read and run by that
+# program, not by bash. It is a copy out of the tree: some knives build aib-knife again. After every script it has
+# written a new small file; none, another script's, a knife that did not bite, or nothing run at all is red. Not
+# set = bash runs the scripts, as before.
+#
 # Lines (read by the ledger and by people):
+#   KNIVES-COUNT <file>: bit=<n> total=<n> controls=<n>     AIB_KNIVES_RUNNER only
+#   KNIVES-COUNT-BAD <file>: no_count | not_all_bit | none_ran
 #   KNIVES-SCRIPT <file>: rc=<n> secs=<n>
 #   KNIVES-SCRIPT <file>: missed=<n> rc=0        the script returned 0 over <n> knife lines that did not bite
 #   KNIVES-SCRIPT <file>: SKIPPED why=not_this_os os=<wanted>
@@ -70,6 +77,20 @@ limits_file=${AIB_KNIVES_LIMITS:-}
 skip_files=${AIB_SKIP_FILES:-}
 only_os=${AIB_KNIVES_ONLY_OS:-}
 unset AIB_KNIVES_LIST AIB_KNIVES_PLAN AIB_KNIVES_LIMITS AIB_SKIP_FILES AIB_KNIVES_ONLY_OS
+runner=${AIB_KNIVES_RUNNER:-}
+unset AIB_KNIVES_RUNNER
+counts=""
+count_re=$'^aib-knife count 1\t([^\t]+)\t([0-9]+)\t([0-9]+)\t([0-9]+)\t(here|left)$'
+if [ -n "$runner" ]; then
+  case "$runner" in
+    "$PWD"/*) echo "AIB_KNIVES_RUNNER=$runner is inside the tree: its knives would build it again"; exit 2 ;;
+    /*) ;;
+    *) echo "AIB_KNIVES_RUNNER=$runner is not a whole path"; exit 2 ;;
+  esac
+  [ -f "$runner" ] && [ -x "$runner" ] || { echo "AIB_KNIVES_RUNNER=$runner is no program"; exit 2; }
+  counts=$(mktemp -d "${TMPDIR:-/tmp}/run-knives-counts.XXXXXX") || exit 2
+  trap 'rm -rf "$counts"' EXIT
+fi
 plan_f=()
 plan_k=()
 if [ -n "$plan_file" ]; then
@@ -222,12 +243,15 @@ for f in "${scripts[@]}"; do
     tee "$out" <"$out.fifo" &
     tee_pid=$!
   fi
+  count="$counts/$ran"
+  cmd=(bash "$f")
+  [ -z "$runner" ] || cmd=("$runner" --in-place --workers 1 --count-file "$count" "$f")
   set -m
   # bash 3.2 (macOS) calls an empty "${envs[@]}" unbound under set -u
   if [ -n "$tee_pid" ]; then
-    env ${envs[@]+"${envs[@]}"} bash "$f" >"$out.fifo" &
+    env ${envs[@]+"${envs[@]}"} "${cmd[@]}" >"$out.fifo" &
   else
-    env ${envs[@]+"${envs[@]}"} bash "$f" >"$out" &
+    env ${envs[@]+"${envs[@]}"} "${cmd[@]}" >"$out" &
   fi
   pid=$!
   set +m
@@ -267,6 +291,22 @@ for f in "${scripts[@]}"; do
     if [ "$rc" = 0 ] && [ "$missed" != 0 ]; then
       echo "KNIVES-SCRIPT $f: missed=$missed rc=0"
       bad+=("$f")
+    fi
+    if [ -n "$runner" ]; then
+      said="" why=""
+      [ -f "$count" ] && IFS= read -r said < "$count"
+      if [[ "$said" =~ $count_re ]] && [ "${BASH_REMATCH[1]}" = "$f" ]; then
+        n_bit=${BASH_REMATCH[2]} n_all=${BASH_REMATCH[3]} n_ctl=${BASH_REMATCH[4]} left=${BASH_REMATCH[5]}
+        echo "KNIVES-COUNT $f: bit=$n_bit total=$n_all controls=$n_ctl"
+        [ "$n_bit" = "$n_all" ] || why=not_all_bit
+        [ "$n_all$n_ctl$left" != 00here ] || why=none_ran
+      else
+        why=no_count
+      fi
+      if [ -n "$why" ]; then
+        echo "KNIVES-COUNT-BAD $f: $why"
+        [ "$rc" != 0 ] || bad+=("$f")
+      fi
     fi
   fi
 done

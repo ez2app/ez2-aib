@@ -128,7 +128,10 @@ mod windows {
         let first = "echo in> in.txt & ping -n 90 127.0.0.1 >nul";
         let second = ["cmd", "/C", "echo in> second"];
         let mut cmd = control(t.path(), &["cmd", "/C", first], &second);
-        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        // files, not pipes: nothing here reads while the program waits
+        let said = tempfile::tempdir().expect("said");
+        let file = |name: &str| std::fs::File::create(said.path().join(name)).expect("said");
+        cmd.stdout(file("out")).stderr(file("err"));
         let mut root = None;
         let mut c = job
             .spawn_recorded(&mut cmd, |m| {
@@ -143,7 +146,10 @@ mod windows {
         until("knife-control has ended", || {
             c.try_wait().expect("wait").is_some()
         });
-        assert_eq!(c.wait().expect("wait").code(), Some(2), "exit");
+        let (out, err) = (text(said.path(), "out"), text(said.path(), "err"));
+        assert_eq!(c.wait().expect("wait").code(), Some(2), "exit: {err}");
+        assert!(err.contains("asked to stop"), "not_said: {err}");
+        assert!(!out.contains("KNIFE"), "verdict: {out}");
         as_it_was(t.path());
         assert!(
             job.wait_empty(Duration::from_secs(10)).expect("job"),

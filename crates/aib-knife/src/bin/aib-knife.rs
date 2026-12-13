@@ -1,13 +1,14 @@
 //! `aib-knife`: Rust knife runner (DESIGN-swift-knife-08de5-1129 r4).
 
+use aib_knife::count::CountFile;
 use aib_knife::parity::verify_bash_parity;
-use aib_knife::runner::{restore, run_sh_file, run_spec_file, Source};
+use aib_knife::runner::{go_on, restore, run_sh_file, run_spec_file, Source};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
     );
     ExitCode::from(3)
 }
@@ -37,6 +38,7 @@ fn main() -> ExitCode {
     let mut sh_file: Option<PathBuf> = None;
     let mut spec_file: Option<PathBuf> = None;
     let mut verify_parse: Option<PathBuf> = None;
+    let mut count_at: Option<PathBuf> = None;
     let mut only_restore = false;
     let mut workers: usize = 1;
     let mut i = 0usize;
@@ -57,6 +59,13 @@ fn main() -> ExitCode {
                     return usage();
                 }
                 workers = v;
+                i += 2;
+            }
+            "--count-file" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                count_at = Some(PathBuf::from(v));
                 i += 2;
             }
             "--from-commit" => {
@@ -133,16 +142,34 @@ fn main() -> ExitCode {
     let Some(src) = source else {
         return usage();
     };
-    let res = match (spec_file, sh_file) {
-        (Some(sp), None) => run_spec_file(&repo, &sp, &src, workers),
-        (None, Some(sh)) => run_sh_file(&repo, &sh, &src, workers).map(|s| (s, true)),
+    let count = match count_at.map(|at| CountFile::at(&repo, &at)).transpose() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("aib-knife error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let (knives, res) = match (spec_file, sh_file) {
+        (Some(sp), None) => {
+            let res = run_spec_file(&repo, &sp, &src, workers);
+            (sp, res)
+        }
+        (None, Some(sh)) => {
+            let res = run_sh_file(&repo, &sh, &src, workers).map(|s| (s, true));
+            (sh, res)
+        }
         _ => return usage(),
     };
-    match res {
-        Ok((sum, noop_ran)) => {
-            let total = sum.bit + sum.survived + sum.not_fallen + sum.not_run;
-            ExitCode::from(sum.exit_code(noop_ran, total) as u8)
+    // the files are back as they were; asked to stop after the last knife counts as stopped
+    let res = res.and_then(|(sum, noop_ran)| {
+        if let Some(c) = &count {
+            go_on()?;
+            c.write(&knives, &sum)?;
         }
+        Ok((sum, noop_ran))
+    });
+    match res {
+        Ok((sum, noop_ran)) => ExitCode::from(sum.exit_code(noop_ran, sum.total()) as u8),
         Err(e) => {
             eprintln!("aib-knife error: {e}");
             ExitCode::from(2)
