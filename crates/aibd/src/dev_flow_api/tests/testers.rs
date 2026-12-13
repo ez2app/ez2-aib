@@ -264,13 +264,22 @@ fn a_seats_own_held_done_is_what_it_waits_for() {
     for name in ["Fruit", "Greens"] {
         t.extend(h.minor(name, &[A]).1);
     }
-    plan_passed_needing(&h, &t[0]);
-    h.plan_passed(A, &t[1], "2");
+    // a seat writes one task at a time: the first is in its review when it claims the second, and
+    // sent back while it works on that one
+    let mut claim = file(&t[0], "claim", "mine", "c1");
+    claim["need_gb"] = json!(10.0);
+    ok(h.seat(A, &claim));
+    h.hand_in(A, &t[0], "d1");
+    assert_eq!(h.at(&t[0]), REVIEW, "precondition: room enough");
+    ok(h.seat(A, &file(&t[1], "claim", "mine", "c2")));
+    ok(h.seat(B, &fail(&t[0], "v1")));
+    assert_eq!(h.at(&t[0]), CODE, "precondition: sent back");
     let on = || h.running(A).into_iter().map(|s| s.0).collect::<Vec<_>>();
     assert_eq!(on(), [format!("{RUN_PREFIX}{}", t[1])], "precondition");
     let stood = h.last(&t[0]).id;
     free.store(5 * GB, Ordering::SeqCst);
-    h.hand_in(A, &t[0], "d1");
+    h.repo.own_at(A, HEAD_3);
+    h.hand_in(A, &t[0], "d2");
     assert_eq!(h.last(&t[0]).id, stood, "precondition: held");
     let want = [format!("{RUN_PREFIX}{}", t[0])];
     assert_eq!(on(), want, "reason: left_on_the_other");
