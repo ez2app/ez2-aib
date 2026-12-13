@@ -9843,17 +9843,29 @@ let lgChecks = Promise.resolve();
 }
 { const vm2 = require('vm'); // Windows 還不能從網頁推(aibd 回 push_platform):四語各說各的、不露路徑,收起那顆鈕;別的原因照舊
 lateChecks.push((async () => {
-  const src = ws.slice(ws.indexOf('  const PUSH_PLAT = {'), ws.indexOf('  async function prGo(id) {'));
+  const src = ws.slice(ws.indexOf('  const PUSH_PLAT = {'), ws.indexOf('  const TRUST_WHY = {'));
   const go = async (lang, e) => {
     const S = { sbOk: { seat: 's1', repo: 'demo', branch: 'web/ab12-1213-1' }, pushOff: '', pushMsg: null };
     const ctx = vm2.createContext({ S, askLang: () => lang, render() {}, fpSay: (x) => x, errText: (x) => 'ERR:' + x.message, fingerAct: async () => { throw e; }, GHTOK_WHY: {}, FINGER_GONE: '' });
     vm2.runInContext(src + '\nthis.pushGo = pushGo;', ctx); await ctx.pushGo('s1'); S.pushOff = String(S.pushOff || ''); return S;
   };
   const no = { status: 503, code: 'unavailable', reason: 'push_platform', message: 'this machine has no /usr/bin/git and /usr/bin/ssh to push with' }, seen = new Set();
-  for (const [l, w] of [['zh-TW', '還不能從網頁推上去'], ['en', 'cannot push from the web page yet'], ['ja', 'まだウェブ画面からプッシュできません'], ['ko', '아직 웹 화면에서 푸시할 수 없습니다']]) {
-    const S = await go(l, no); ok(!S.pushMsg && S.pushOff.includes(w) && S.pushOff.includes('Windows'), 'reason: push_windows_not_said ' + l + ' ' + JSON.stringify(S)); ok(!S.pushOff.includes('/usr'), 'reason: push_windows_shows_a_path ' + l); seen.add(S.pushOff);
+  for (const [l, w] of [['zh-TW', '還不能從網頁推送'], ['en', 'cannot push from the web page yet'], ['ja', 'まだウェブ画面からプッシュできません'], ['ko', '아직 웹 화면에서 푸시할 수 없습니다']]) {
+    const S = await go(l, no); ok(!S.pushMsg && S.pushOff.includes(w), 'reason: push_windows_not_said ' + l + ' ' + JSON.stringify(S)); ok(!S.pushOff.includes('/usr'), 'reason: push_windows_shows_a_path ' + l); seen.add(S.pushOff);
   }
   ok(seen.size === 4, 'reason: push_windows_one_language');
   const S = await go('en', { status: 409, reason: 'push_no_remote' }); ok(S.pushOff === '' && S.pushMsg && S.pushMsg.bad, 'reason: push_button_gone_for_a_fixable_refusal');
+  // 開 PR:沒有 token_for 是這台還不支援(不說權杖);有的是少權杖,照舊出權杖卡
+  const pr = async (lang, body) => {
+    const S = { sbOk: { seat: 's1', repo: 'demo', branch: 'web/ab12-1213-1' }, prAsk: { title: 't', body: '' }, prOff: '', pushMsg: null, ghTok: null };
+    const ctx = vm2.createContext({ S, askLang: () => lang, render() {}, fpSay: (x) => x, errText: (x) => 'ERR:' + x.message, fingerAct: async () => { throw { status: 503, reason: 'pr_open_unavailable', body }; }, GHTOK_WHY: {}, FINGER_GONE: '' });
+    vm2.runInContext(src + '\nthis.prGo = prGo;', ctx); await ctx.prGo('s1'); S.prOff = String(S.prOff || ''); return S;
+  };
+  const told = new Set();
+  for (const [l, w, tok] of [['zh-TW', '還不能從網頁開 PR', '權杖'], ['en', 'cannot open a pull request', 'token'], ['ja', 'PR を作成できません', 'トークン'], ['ko', 'PR을 만들 수 없습니다', '토큰']]) {
+    const P = await pr(l, { reason: 'pr_open_unavailable' }); ok(P.prOff.includes(w) && !P.prOff.includes(tok) && !P.ghTok, 'reason: pr_windows_told_to_get_a_token ' + l + ' ' + JSON.stringify(P)); told.add(P.prOff);
+  }
+  ok(told.size === 4, 'reason: pr_windows_one_language');
+  const P = await pr('en', { reason: 'pr_open_unavailable', token_for: 'acme/demo' }); ok(P.prOff === '' && P.ghTok && P.ghTok.slug === 'acme/demo', 'reason: pr_token_card_gone');
 })()); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
