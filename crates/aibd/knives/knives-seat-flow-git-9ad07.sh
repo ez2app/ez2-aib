@@ -188,22 +188,7 @@ ck '    if stands(&base_dir.join(".git/index.lock"))?.is_some() {' \
    '    if stands(&base_dir.join(".git/index.lock"))?.is_some_and(|m| m.len() > 9) {' \
    a_merge_git_did_not_begin_is_told_from_one_left_half
 # DSG0 the control: a change to a comment only must leave every seat_worktree test green (R18)
-python3 -I - crates/aibd/src/seat_worktree.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// Which head of a ticket [`keep_head`] keeps."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DSG0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "seat_worktree::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test seat_worktree::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 36
-print(f"KNIFE DSG0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DSG0 \
+  --mark crates/aibd/src/seat_worktree.rs '/// Which head of a ticket [`keep_head`] keeps.' \
+  --run 'test seat_worktree::tests::=36' \
+  -- cargo test -p aibd --locked --lib seat_worktree::tests::

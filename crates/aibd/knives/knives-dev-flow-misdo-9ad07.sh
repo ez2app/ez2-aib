@@ -179,40 +179,20 @@ kc '    let kind = kind.or_else(|| says_tests(text).filter(|_| lexed.tricky))?;'
 
 # FBD0 the control: a change to a comment only must leave the fourteen tests these knives use green
 # (R18)
-python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "    // 3.1: AIB's own fields of each ticket with their kinds, and 合回 lit or not"
-names = [
-    "skipping_the_claim_files_no_done_and_moves_nothing",
-    "no_test_run_never_lights_merge_back",
-    "work_changed_after_the_passes_is_not_merged_back",
-    "aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice",
-    "no_ticket_is_taken_before_the_time_a_stop_left_is_joined",
-    "a_review_call_lost_to_a_kill_is_made_at_the_next_start_once",
-    "a_red_or_unclear_test_run_does_not_let_a_review_pass",
-    "work_committed_after_the_passes_turns_merge_back_off_on_the_item_read",
-    "work_committed_before_the_claim_is_listed_on_the_done",
-    "after_a_call_back_the_time_is_work_from_the_seats_first_action",
-    "a_delivered_note_turns_no_wait_into_work_by_itself",
-    "a_negated_or_substituted_test_run_cannot_be_told",
-    "a_join_refused_at_start_is_tried_again_before_the_next_ticket",
-    "a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on",
-]
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE FBD0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-oks = {ln.split()[1] for ln in out.splitlines()
-       if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith(" ok")}
-ran = sum(1 for n in names if f"dev_flow_api::tests::{n}" in oks)
-ok = p.returncode == 0 and ran == len(names)
-print(f"KNIFE FBD0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name FBD0 \
+  --mark crates/aibd/src/dev_flow_api.rs "    // 3.1: AIB's own fields of each ticket with their kinds, and 合回 lit or not" \
+  --named dev_flow_api::tests::skipping_the_claim_files_no_done_and_moves_nothing \
+  --named dev_flow_api::tests::no_test_run_never_lights_merge_back \
+  --named dev_flow_api::tests::work_changed_after_the_passes_is_not_merged_back \
+  --named dev_flow_api::tests::aibd_killed_mid_code_waits_for_the_person_and_counts_no_time_twice \
+  --named dev_flow_api::tests::no_ticket_is_taken_before_the_time_a_stop_left_is_joined \
+  --named dev_flow_api::tests::a_review_call_lost_to_a_kill_is_made_at_the_next_start_once \
+  --named dev_flow_api::tests::a_red_or_unclear_test_run_does_not_let_a_review_pass \
+  --named dev_flow_api::tests::work_committed_after_the_passes_turns_merge_back_off_on_the_item_read \
+  --named dev_flow_api::tests::work_committed_before_the_claim_is_listed_on_the_done \
+  --named dev_flow_api::tests::after_a_call_back_the_time_is_work_from_the_seats_first_action \
+  --named dev_flow_api::tests::a_delivered_note_turns_no_wait_into_work_by_itself \
+  --named dev_flow_api::tests::a_negated_or_substituted_test_run_cannot_be_told \
+  --named dev_flow_api::tests::a_join_refused_at_start_is_tried_again_before_the_next_ticket \
+  --named dev_flow_api::tests::a_review_call_lost_while_the_plugin_was_off_is_made_when_it_is_on \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::

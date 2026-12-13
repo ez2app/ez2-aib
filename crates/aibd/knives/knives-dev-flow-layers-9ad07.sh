@@ -153,23 +153,7 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-card.js \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 
 # FLY0 the control: a change to a comment only must leave every test of it green (R18)
-python3 -I - crates/aib-store/src/flow/layers.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// What an item is in its tree."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE FLY0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aib-store", "--locked", "--lib",
-                        "flow::layers::tests::"], capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines()
-          if ln.startswith("test flow::layers::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 3
-print(f"KNIFE FLY0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name FLY0 \
+  --mark crates/aib-store/src/flow/layers.rs '/// What an item is in its tree.' \
+  --run 'test flow::layers::tests::=3' \
+  -- cargo test -p aib-store --locked --lib flow::layers::tests::

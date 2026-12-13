@@ -53,23 +53,7 @@ ks '    if !view.items.iter().any(|i| i.id == item.id) {' \
    '    if false && !view.items.iter().any(|i| i.id == item.id) {' \
    an_item_of_the_breakdown_before_has_no_card_and_no_timeline
 # FTL0 the control: a change to a comment only must leave every test of it green (R18)
-python3 -I - crates/aibd/src/dev_flow_timeline.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// How many lines a page has."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE FTL0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::timeline::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines()
-          if ln.startswith("test dev_flow_api::tests::timeline::") and ln.rstrip().endswith(" ok"))
-ok = p.returncode == 0 and ran >= 4
-print(f"KNIFE FTL0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name FTL0 \
+  --mark crates/aibd/src/dev_flow_timeline.rs '/// How many lines a page has.' \
+  --run 'test dev_flow_api::tests::timeline::=4' \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::timeline::

@@ -296,28 +296,11 @@ kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs "$1" "$2
 kl '    Ok(walked && !db.sent_back_now(task)?)' \
    '    Ok(walked)' \
    a_send_back_with_no_step_is_made_good
-dsp0() {
-  local f=crates/aibd/src/dev_flow_split.rs old='/// The longest name or part, in characters.'
-  local orig n out rc ran bad=0
-  orig=$(cat "$f"; printf x); orig=${orig%x}
-  n=$(grep -cF -- "$old" "$f" || true)
-  if [ "$n" != 1 ]; then
-    echo "KNIFE DSP0 control: pattern found $n times; nothing changed"; return 2
-  fi
-  trap 'printf "%s" "$orig" > "$f"; exit 130' INT TERM
-  printf '%s' "${orig/"$old"/"$old (control)"}" > "$f"
-  for t in 'aibd dev_flow_split::tests:: 24' 'aibd seat_input::tests:: 1' 'aib-store flow::tests:: 1'; do
-    set -- $t
-    rc=0; out=$(cargo test -p "$1" --locked --lib "$2" 2>&1) || rc=$?
-    ran=$(printf '%s\n' "$out" | grep -c "^test $2.* ok\$" || true)
-    if [ "$rc" = 0 ] && [ "$ran" -ge "$3" ]; then
-      echo "KNIFE DSP0 control $2: GREEN rc=$rc ran_ok=$ran"
-    else
-      echo "KNIFE DSP0 control $2: RED rc=$rc ran_ok=$ran"; bad=1
-    fi
-  done
-  printf '%s' "$orig" > "$f"
-  trap - INT TERM
-  return "$bad"
-}
-dsp0
+cargo run -q --locked -p aib-xtask -- knife-control --name DSP0 \
+  --mark crates/aibd/src/dev_flow_split.rs '/// The longest name or part, in characters.' \
+  --run 'test dev_flow_split::tests::=24' --tail dev_flow_split::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_split::tests:: \
+  --then --run 'test seat_input::tests::=1' --tail seat_input::tests:: \
+  -- cargo test -p aibd --locked --lib seat_input::tests:: \
+  --then --run 'test flow::tests::=1' --tail flow::tests:: \
+  -- cargo test -p aib-store --locked --lib flow::tests::

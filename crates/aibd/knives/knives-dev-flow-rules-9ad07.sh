@@ -148,43 +148,23 @@ kb '        if !own && !KINDS.contains(&c.kind.as_str()) {' \
    what_the_steps_do_not_follow_is_refused
 
 # DRB0 the control: a change to a comment only must leave every rulebook test green (R18)
-python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// Each fixed kind once."
-names = [
-    "general_reads_as_five_fixed_cells_and_two_reviews_and_no_review_says_so",
-    "a_changed_line_of_write_the_code_is_what_the_ai_reads_next",
-    "an_old_base_version_is_409_with_the_latest_and_one_version_is_written",
-    "a_seat_changes_neither_the_rules_nor_the_ai_lang",
-    "a_line_of_201_characters_and_25_cells_are_refused",
-    "restore_is_version_1_and_undo_is_the_version_before",
-    "the_same_key_again_is_the_same_version_and_other_cells_conflict",
-    "a_cell_sent_with_fixed_is_unknown_field",
-    "write_the_code_moved_before_the_plan_is_fixed_cell_moved",
-    "two_write_the_code_cells_are_fixed_cell_moved",
-    "a_fixed_cell_stays_and_a_review_moves_only_between_plan_and_lookback",
-    "the_preview_is_in_the_projects_ai_lang_and_takes_no_language",
-    "ai_lang_takes_the_four_codes_and_is_an_event",
-    "the_change_event_carries_the_sha_of_the_kept_text",
-    "the_page_reads_the_preview_and_makes_none",
-    "sixteen_kib_of_cells_is_taken_and_one_byte_more_is_too_big",
-    "a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused",
-]
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DRB0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-oks = {ln.split()[1] for ln in out.splitlines()
-       if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith(" ok")}
-ran = sum(1 for n in names if f"dev_flow_api::tests::{n}" in oks)
-ok = p.returncode == 0 and ran == len(names)
-print(f"KNIFE DRB0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DRB0 \
+  --mark crates/aibd/src/dev_flow_rulebook.rs '/// Each fixed kind once.' \
+  --named dev_flow_api::tests::general_reads_as_five_fixed_cells_and_two_reviews_and_no_review_says_so \
+  --named dev_flow_api::tests::a_changed_line_of_write_the_code_is_what_the_ai_reads_next \
+  --named dev_flow_api::tests::an_old_base_version_is_409_with_the_latest_and_one_version_is_written \
+  --named dev_flow_api::tests::a_seat_changes_neither_the_rules_nor_the_ai_lang \
+  --named dev_flow_api::tests::a_line_of_201_characters_and_25_cells_are_refused \
+  --named dev_flow_api::tests::restore_is_version_1_and_undo_is_the_version_before \
+  --named dev_flow_api::tests::the_same_key_again_is_the_same_version_and_other_cells_conflict \
+  --named dev_flow_api::tests::a_cell_sent_with_fixed_is_unknown_field \
+  --named dev_flow_api::tests::write_the_code_moved_before_the_plan_is_fixed_cell_moved \
+  --named dev_flow_api::tests::two_write_the_code_cells_are_fixed_cell_moved \
+  --named dev_flow_api::tests::a_fixed_cell_stays_and_a_review_moves_only_between_plan_and_lookback \
+  --named dev_flow_api::tests::the_preview_is_in_the_projects_ai_lang_and_takes_no_language \
+  --named dev_flow_api::tests::ai_lang_takes_the_four_codes_and_is_an_event \
+  --named dev_flow_api::tests::the_change_event_carries_the_sha_of_the_kept_text \
+  --named dev_flow_api::tests::the_page_reads_the_preview_and_makes_none \
+  --named dev_flow_api::tests::sixteen_kib_of_cells_is_taken_and_one_byte_more_is_too_big \
+  --named dev_flow_api::tests::a_line_of_both_an_unknown_word_or_kind_and_a_41_character_key_are_refused \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::

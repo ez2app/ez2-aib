@@ -114,23 +114,7 @@ kp 'CH.list = got && old.length && old[old.length - 1].version === got[0].versio
    'CH.list = got;'
 
 # DDY0 the control: a change to a comment only must leave every flow test green (R18)
-python3 -I - crates/aib-store/src/flow/dry.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// A dry record's id starts with this."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DDY0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    runs = [subprocess.run(["cargo", "test", "-p", "aib-store", "--locked", "--lib",
-                            "flow::tests::"], capture_output=True, text=True)]
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = "".join(p.stdout + p.stderr for p in runs)
-ran = sum(1 for ln in out.splitlines()
-          if ln.startswith("test flow::tests::") and ln.rstrip().endswith("ok"))
-ok = all(p.returncode == 0 for p in runs) and ran >= 3
-print(f"KNIFE DDY0 control: {'GREEN' if ok else 'RED'} rcs={[p.returncode for p in runs]} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DDY0 \
+  --mark crates/aib-store/src/flow/dry.rs "/// A dry record's id starts with this." \
+  --run 'test flow::tests::=3' \
+  -- cargo test -p aib-store --locked --lib flow::tests::

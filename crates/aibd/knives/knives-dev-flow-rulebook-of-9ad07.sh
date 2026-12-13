@@ -433,71 +433,51 @@ kd '    (at, said_no.is_some() && at.is_none())' '    (at, said_no.is_some() && 
    a_no_whose_ticket_is_not_there_keeps_the_merge_dark
 
 # DRO0 the control: a change to a comment only must leave every 2.2 test green (R18)
-python3 -I - crates/aibd/src/dev_flow_rulebook.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// Whether the cell at `i` is before a task at `p`."
-names = [
-    "dev_flow_rulebook::tests::rulebook_of_is_the_first_level_up_that_names_one",
-    "dev_flow_rulebook::tests::the_next_cell_is_read_in_the_latest_cells",
-    "dev_flow_rulebook::tests::a_review_walked_this_round_is_passed_over",
-    "dev_flow_rulebook::tests::walked_is_undone_by_a_send_back_and_a_review_after_hand_in_by_a_hand_in",
-    "dev_flow_rulebook::tests::each_review_has_its_unit",
-    "dev_flow_rulebook::tests::fast_and_strict_check_and_have_their_words",
-    "dev_flow_rulebook::tests::a_tasks_own_rules_come_after_every_rule_of_the_rulebook",
-    "dev_flow_rulebook::tests::a_name_is_compared_without_case_and_a_builtin_by_its_four_words",
-    "dev_flow_api::tests::a_task_follows_the_first_level_up_that_names_a_rulebook",
-    "dev_flow_api::tests::the_claim_and_the_step_name_the_rulebook_version_and_language_followed",
-    "dev_flow_api::tests::a_review_taken_out_is_not_walked_by_the_next_done",
-    "dev_flow_api::tests::a_review_put_back_before_work_asks_first_and_is_counted_again",
-    "dev_flow_api::tests::a_count_that_grew_since_the_dry_run_is_409_with_the_count_now",
-    "dev_flow_api::tests::the_same_count_of_other_small_items_is_409",
-    "dev_flow_api::tests::a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it",
-    "dev_flow_api::tests::two_dones_decided_together_send_one_review",
-    "dev_flow_api::tests::a_tasks_own_rules_are_read_at_every_cell_after_the_rulebooks",
-    "dev_flow_api::tests::a_new_rulebook_is_a_copy_and_changing_it_leaves_the_first",
-    "dev_flow_api::tests::a_name_taken_or_blank_is_400_and_the_name_stays",
-    "dev_flow_api::tests::a_rulebook_in_use_is_replaced_before_it_is_deleted_and_undelete_puts_back_the_rest",
-    "dev_flow_api::tests::replace_with_is_another_rulebook_that_is_there",
-    "dev_flow_api::tests::an_undelete_asks_about_backfill_first",
-    "dev_flow_api::tests::a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan",
-    "dev_flow_api::tests::a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person",
-    "dev_flow_api::tests::after_the_last_hand_in_the_small_items_reviews_go_one_at_a_time",
-    "dev_flow_api::tests::a_task_sent_back_after_review_hands_in_to_a_second_review_and_accept_waits",
-    "dev_flow_api::tests::three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it",
-    "dev_flow_api::tests::a_restore_of_the_default_that_puts_a_review_before_work_asks_first",
-    "dev_flow_api::tests::a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen",
-    "dev_flow_api::tests::strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases",
-    "dev_flow_api::tests::a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback",
-    "dev_flow_api::tests::a_person_cells_ok_and_the_accept_ask_for_different_things",
-    "dev_flow_api::tests::a_read_says_what_an_item_names_itself",
-    "dev_flow_api::tests::a_read_says_the_rulebook_an_item_follows",
-    "dev_flow_api::tests::a_read_says_a_tasks_own_rules",
-    "dev_flow_api::tests::the_tree_says_the_rulebook_its_project_names",
-    "dev_flow_api::tests::a_step_read_says_the_language_its_words_were_made_in",
-    "dev_flow_api::tests::the_list_says_what_a_rulebook_was_copied_from",
-    "dev_flow_api::tests::a_reviews_written_failure_sends_the_work_back_to_the_plan",
-    "dev_flow_api::tests::a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell",
-    "dev_flow_api::tests::a_plan_sent_back_reaches_the_writer_named_after",
-    "dev_flow_api::tests::a_not_ok_in_the_lookback_goes_to_the_code",
-    "dev_flow_api::tests::a_failure_of_a_cell_gone_from_the_rulebook_goes_to_its_default",
-    "dev_flow_api::tests::a_task_sent_back_to_the_plan_leaves_the_other_where_it_is",
-    "dev_flow_api::tests::two_plans_sent_back_do_not_hold_each_other_and_hold_a_new_task",
-]
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DRO0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-oks = {ln.split()[1] for ln in out.splitlines()
-       if ln.startswith("test ") and ln.rstrip().endswith(" ok")}
-ran = sum(1 for n in names if n in oks)
-ok = p.returncode == 0 and ran == len(names)
-print(f"KNIFE DRO0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DRO0 \
+  --mark crates/aibd/src/dev_flow_rulebook.rs '/// Whether the cell at `i` is before a task at `p`.' \
+  --named dev_flow_rulebook::tests::rulebook_of_is_the_first_level_up_that_names_one \
+  --named dev_flow_rulebook::tests::the_next_cell_is_read_in_the_latest_cells \
+  --named dev_flow_rulebook::tests::a_review_walked_this_round_is_passed_over \
+  --named dev_flow_rulebook::tests::walked_is_undone_by_a_send_back_and_a_review_after_hand_in_by_a_hand_in \
+  --named dev_flow_rulebook::tests::each_review_has_its_unit \
+  --named dev_flow_rulebook::tests::fast_and_strict_check_and_have_their_words \
+  --named dev_flow_rulebook::tests::a_tasks_own_rules_come_after_every_rule_of_the_rulebook \
+  --named dev_flow_rulebook::tests::a_name_is_compared_without_case_and_a_builtin_by_its_four_words \
+  --named dev_flow_api::tests::a_task_follows_the_first_level_up_that_names_a_rulebook \
+  --named dev_flow_api::tests::the_claim_and_the_step_name_the_rulebook_version_and_language_followed \
+  --named dev_flow_api::tests::a_review_taken_out_is_not_walked_by_the_next_done \
+  --named dev_flow_api::tests::a_review_put_back_before_work_asks_first_and_is_counted_again \
+  --named dev_flow_api::tests::a_count_that_grew_since_the_dry_run_is_409_with_the_count_now \
+  --named dev_flow_api::tests::the_same_count_of_other_small_items_is_409 \
+  --named dev_flow_api::tests::a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it \
+  --named dev_flow_api::tests::two_dones_decided_together_send_one_review \
+  --named dev_flow_api::tests::a_tasks_own_rules_are_read_at_every_cell_after_the_rulebooks \
+  --named dev_flow_api::tests::a_new_rulebook_is_a_copy_and_changing_it_leaves_the_first \
+  --named dev_flow_api::tests::a_name_taken_or_blank_is_400_and_the_name_stays \
+  --named dev_flow_api::tests::a_rulebook_in_use_is_replaced_before_it_is_deleted_and_undelete_puts_back_the_rest \
+  --named dev_flow_api::tests::replace_with_is_another_rulebook_that_is_there \
+  --named dev_flow_api::tests::an_undelete_asks_about_backfill_first \
+  --named dev_flow_api::tests::a_plan_is_reviewed_after_the_claim_and_a_fail_sends_it_back_to_plan \
+  --named dev_flow_api::tests::a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person \
+  --named dev_flow_api::tests::after_the_last_hand_in_the_small_items_reviews_go_one_at_a_time \
+  --named dev_flow_api::tests::a_task_sent_back_after_review_hands_in_to_a_second_review_and_accept_waits \
+  --named dev_flow_api::tests::three_tasks_behind_a_review_put_back_count_once_and_the_first_to_step_walks_it \
+  --named dev_flow_api::tests::a_restore_of_the_default_that_puts_a_review_before_work_asks_first \
+  --named dev_flow_api::tests::a_review_put_in_is_the_next_cell_and_is_there_after_a_reopen \
+  --named dev_flow_api::tests::strict_to_loose_while_at_a_review_ends_with_the_accept_in_three_cases \
+  --named dev_flow_api::tests::a_waiting_tasks_backfill_is_walked_once_the_last_task_lands_in_lookback \
+  --named dev_flow_api::tests::a_person_cells_ok_and_the_accept_ask_for_different_things \
+  --named dev_flow_api::tests::a_read_says_what_an_item_names_itself \
+  --named dev_flow_api::tests::a_read_says_the_rulebook_an_item_follows \
+  --named dev_flow_api::tests::a_read_says_a_tasks_own_rules \
+  --named dev_flow_api::tests::the_tree_says_the_rulebook_its_project_names \
+  --named dev_flow_api::tests::a_step_read_says_the_language_its_words_were_made_in \
+  --named dev_flow_api::tests::the_list_says_what_a_rulebook_was_copied_from \
+  --named dev_flow_api::tests::a_reviews_written_failure_sends_the_work_back_to_the_plan \
+  --named dev_flow_api::tests::a_persons_not_ok_goes_where_its_cell_says_and_its_note_names_that_cell \
+  --named dev_flow_api::tests::a_plan_sent_back_reaches_the_writer_named_after \
+  --named dev_flow_api::tests::a_not_ok_in_the_lookback_goes_to_the_code \
+  --named dev_flow_api::tests::a_failure_of_a_cell_gone_from_the_rulebook_goes_to_its_default \
+  --named dev_flow_api::tests::a_task_sent_back_to_the_plan_leaves_the_other_where_it_is \
+  --named dev_flow_api::tests::two_plans_sent_back_do_not_hold_each_other_and_hold_a_new_task \
+  -- cargo test -p aibd --locked --lib dev_flow_

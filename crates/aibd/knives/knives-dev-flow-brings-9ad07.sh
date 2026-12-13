@@ -197,23 +197,7 @@ kb '        if let Some(l) = passed(&m.item)?.filter(|l| !l.waits) {' \
    what_a_done_not_passed_yet_lists_is_listed_again
 
 # FBR0 the control: a change to a comment only must leave every test of it green (R18)
-python3 -I - crates/aibd/src/dev_flow_brings.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// The most commits an answer names one by one."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE FBR0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_brings::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines()
-          if ln.startswith("test dev_flow_brings::tests::") and ln.rstrip().endswith(" ok"))
-ok = p.returncode == 0 and ran >= 9
-print(f"KNIFE FBR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name FBR0 \
+  --mark crates/aibd/src/dev_flow_brings.rs '/// The most commits an answer names one by one.' \
+  --run 'test dev_flow_brings::tests::=9' \
+  -- cargo test -p aibd --locked --lib dev_flow_brings::tests::

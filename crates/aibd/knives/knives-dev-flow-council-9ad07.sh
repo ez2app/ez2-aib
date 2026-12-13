@@ -220,23 +220,7 @@ kc $'    if n != *seen {\n        *seen = n;\n        return false;' \
    a_kick_while_the_thread_ends_is_not_lost
 
 # DCN0 the control: a change to a comment only must leave every council test green (R18)
-python3 -I - crates/aibd/src/dev_flow_council.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// Who reads a council."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DCN0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    runs = [subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib",
-                            "dev_flow_council::tests::"], capture_output=True, text=True)]
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = "".join(p.stdout + p.stderr for p in runs)
-ran = sum(1 for ln in out.splitlines()
-          if ln.startswith("test dev_flow_council::tests::") and ln.rstrip().endswith("ok"))
-ok = all(p.returncode == 0 for p in runs) and ran >= 18
-print(f"KNIFE DCN0 control: {'GREEN' if ok else 'RED'} rcs={[p.returncode for p in runs]} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DCN0 \
+  --mark crates/aibd/src/dev_flow_council.rs '/// Who reads a council.' \
+  --run 'test dev_flow_council::tests::=18' \
+  -- cargo test -p aibd --locked --lib dev_flow_council::tests::

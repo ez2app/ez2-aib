@@ -213,22 +213,7 @@ kt '    let Some(left) = open_left(&d.rows_json) else {' \
    a_draft_that_does_not_read_asks_no_window
 
 # DDR0 the control: a change to a comment only must leave every dev_flow_talk test green (R18)
-python3 -I - crates/aibd/src/dev_flow_talk.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// The collector's fixed words in `lang` (one of [`LANGS`]; anything else: zh-TW, the original)."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DDR0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_talk::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_talk::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 24
-print(f"KNIFE DDR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DDR0 \
+  --mark crates/aibd/src/dev_flow_talk.rs '/// The collector'\''s fixed words in `lang` (one of [`LANGS`]; anything else: zh-TW, the original).' \
+  --run 'test dev_flow_talk::tests::=24' \
+  -- cargo test -p aibd --locked --lib dev_flow_talk::tests::

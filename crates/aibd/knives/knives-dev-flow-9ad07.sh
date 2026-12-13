@@ -46,22 +46,7 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
    -- cargo test -p aibd --locked --lib dev_flow::tests::
 
 # DF0 the control: a change to a comment only must leave every dev_flow test green (R18)
-python3 -I - crates/aibd/src/dev_flow.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// The plugin on and the file open, in that order."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DF0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 11
-print(f"KNIFE DF0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DF0 \
+  --mark crates/aibd/src/dev_flow.rs '/// The plugin on and the file open, in that order.' \
+  --run 'test dev_flow::tests::=11' \
+  -- cargo test -p aibd --locked --lib dev_flow::tests::

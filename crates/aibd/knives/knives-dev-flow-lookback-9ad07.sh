@@ -133,44 +133,24 @@ kq '                if let Some(seen) = seen {' \
    a_calls_letter_sent_again_under_its_key_is_the_same_row
 
 # DLB0 the control: a change to a comment only must leave the tests these knives use green (R18)
-python3 -I - crates/aibd/src/dev_flow_lookback.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "// ---- the sheet ----"
-names = [
-    "lookback::the_fifth_cells_words_and_the_sheets_carry_no_word_another_seat_wrote",
-    "lookback::a_sheet_with_done_pct_is_refused_and_aibd_counts_the_main_items_share",
-    "lookback::adjust_is_required_and_others_moved_counts_from_the_last_look_back",
-    "lookback::every_letter_is_named_and_each_is_closed_with_its_own_reason",
-    "lookback::a_letter_changed_after_it_was_read_closes_nothing",
-    "lookback::a_letter_changed_while_the_sheet_closes_leaves_a_partial_row",
-    "lookback::a_how_that_is_not_one_line_closes_nothing",
-    "lookback::the_persons_and_the_systems_letters_are_not_unread_and_hold_no_claim",
-    "lookback::the_rev_in_the_words_is_the_one_the_sheet_closes_at",
-    "lookback::the_fifth_cells_words_leave_the_letters_unread",
-    "lookback::a_letter_past_the_first_page_of_the_inbox_still_holds_the_claim",
-    "lookback::the_fifth_cells_note_sent_again_under_its_key_is_the_same_row",
-    "lookback::the_same_key_gives_the_partial_answer_again_and_closes_nothing_more",
-    "lookback::a_letter_after_the_sheet_holds_the_next_claim",
-    "lookback::only_the_writer_hands_in_a_sheet_at_the_fifth_cell",
-    "lookback::suggestions_or_none_and_a_summary_of_twenty_characters",
-    "lookback::after_the_sheet_the_next_task_is_the_same_seats_under_the_same_main_item",
-    "only_the_page_plans_names_and_gives_a_verdict",
-]
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DLB0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-oks = {ln.split()[1] for ln in out.splitlines()
-       if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith(" ok")}
-ran = sum(1 for n in names if f"dev_flow_api::tests::{n}" in oks)
-ok = p.returncode == 0 and ran == len(names)
-print(f"KNIFE DLB0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DLB0 \
+  --mark crates/aibd/src/dev_flow_lookback.rs '// ---- the sheet ----' \
+  --named dev_flow_api::tests::lookback::the_fifth_cells_words_and_the_sheets_carry_no_word_another_seat_wrote \
+  --named dev_flow_api::tests::lookback::a_sheet_with_done_pct_is_refused_and_aibd_counts_the_main_items_share \
+  --named dev_flow_api::tests::lookback::adjust_is_required_and_others_moved_counts_from_the_last_look_back \
+  --named dev_flow_api::tests::lookback::every_letter_is_named_and_each_is_closed_with_its_own_reason \
+  --named dev_flow_api::tests::lookback::a_letter_changed_after_it_was_read_closes_nothing \
+  --named dev_flow_api::tests::lookback::a_letter_changed_while_the_sheet_closes_leaves_a_partial_row \
+  --named dev_flow_api::tests::lookback::a_how_that_is_not_one_line_closes_nothing \
+  --named dev_flow_api::tests::lookback::the_persons_and_the_systems_letters_are_not_unread_and_hold_no_claim \
+  --named dev_flow_api::tests::lookback::the_rev_in_the_words_is_the_one_the_sheet_closes_at \
+  --named dev_flow_api::tests::lookback::the_fifth_cells_words_leave_the_letters_unread \
+  --named dev_flow_api::tests::lookback::a_letter_past_the_first_page_of_the_inbox_still_holds_the_claim \
+  --named dev_flow_api::tests::lookback::the_fifth_cells_note_sent_again_under_its_key_is_the_same_row \
+  --named dev_flow_api::tests::lookback::the_same_key_gives_the_partial_answer_again_and_closes_nothing_more \
+  --named dev_flow_api::tests::lookback::a_letter_after_the_sheet_holds_the_next_claim \
+  --named dev_flow_api::tests::lookback::only_the_writer_hands_in_a_sheet_at_the_fifth_cell \
+  --named dev_flow_api::tests::lookback::suggestions_or_none_and_a_summary_of_twenty_characters \
+  --named dev_flow_api::tests::lookback::after_the_sheet_the_next_task_is_the_same_seats_under_the_same_main_item \
+  --named dev_flow_api::tests::only_the_page_plans_names_and_gives_a_verdict \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::

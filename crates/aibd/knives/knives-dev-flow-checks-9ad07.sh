@@ -384,23 +384,7 @@ nt apps/web/dist/dev-flow.js "running: 'r_running', unheard: 'r_unheard', none" 
 # DCK34 one not taken is shown as some other line
 nt apps/web/dist/dev-flow-card.js "if (l.what === 'not_taken') return" "if (l.what === 'not_took') return"
 # DCK0 the control: a change to a comment only must leave every test of it green (R18)
-python3 -I - crates/aibd/src/dev_flow_new_python.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// A file the hand-in may not bring, and why."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DCK0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    runs = [subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib",
-                            "dev_flow_new_python::tests::"], capture_output=True, text=True)]
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = "".join(p.stdout + p.stderr for p in runs)
-ran = sum(1 for ln in out.splitlines()
-          if ln.startswith("test dev_flow_new_python::tests::") and ln.rstrip().endswith("ok"))
-ok = all(p.returncode == 0 for p in runs) and ran >= 7
-print(f"KNIFE DCK0 control: {'GREEN' if ok else 'RED'} rcs={[p.returncode for p in runs]} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DCK0 \
+  --mark crates/aibd/src/dev_flow_new_python.rs '/// A file the hand-in may not bring, and why.' \
+  --run 'test dev_flow_new_python::tests::=7' \
+  -- cargo test -p aibd --locked --lib dev_flow_new_python::tests::

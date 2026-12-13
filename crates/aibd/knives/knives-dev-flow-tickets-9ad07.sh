@@ -138,33 +138,10 @@ kk '        "。用 dev_flow 工具:先 do=task_read 看這一項,再 do={}",' \
 # FTK0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_api's (FTK1-FTK17, FTK19-FTK24) and dev_flow_tickets' own (FTK18; 3.1 完成單 r1: the
 # control touched neither that file nor its tests)
-python3 -I - crates/aibd/src/dev_flow_steps.rs crates/aibd/src/dev_flow_tickets.rs <<'PY'
-import subprocess, sys
-steps, tickets = sys.argv[1], sys.argv[2]
-marks = [(steps, "/// §5: 合回 lit or not for `item` at this moment, with `vote` counted as filed."),
-         (tickets, "/// The longest text of one field, in characters.")]
-origs = {}
-for f, old in marks:
-    origs[f] = open(f, encoding="utf-8").read()
-    if origs[f].count(old) != 1:
-        print("KNIFE FTK0 control: pattern not found once; nothing changed"); sys.exit(2)
-runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-         "test dev_flow_api::tests::", 43),
-        (["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_tickets::tests::"],
-         "test dev_flow_tickets::tests::", 10)]
-ok = True
-try:
-    for f, old in marks:
-        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
-    for cmd, prefix, least in runs:
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        out = p.stdout + p.stderr
-        ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
-        good = p.returncode == 0 and ran >= least
-        print(f"KNIFE FTK0 control {cmd[-1]}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
-        ok = ok and good
-finally:
-    for f, _ in marks:
-        open(f, "w", encoding="utf-8").write(origs[f])
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name FTK0 \
+  --mark crates/aibd/src/dev_flow_steps.rs '/// §5: 合回 lit or not for `item` at this moment, with `vote` counted as filed.' \
+  --mark crates/aibd/src/dev_flow_tickets.rs '/// The longest text of one field, in characters.' \
+  --run 'test dev_flow_api::tests::=43' --tail dev_flow_api::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests:: \
+  --then --run 'test dev_flow_tickets::tests::=10' --tail dev_flow_tickets::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_tickets::tests::

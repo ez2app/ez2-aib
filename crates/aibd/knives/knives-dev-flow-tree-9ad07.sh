@@ -479,37 +479,13 @@ kp 'sideRows().map((r) => (r.at ? HELP.cell(r.at) : '\'''\''))]);' \
    '0]);'
 
 # DPT0 the control: a change to a comment only must leave every test these knives use green (R18)
-python3 -I - crates/aibd/src/dev_flow_board.rs crates/aib-store/src/flow.rs apps/web/dist/dev-flow.js <<'PY'
-import subprocess, sys
-board, store, page = sys.argv[1], sys.argv[2], sys.argv[3]
-marks = [(board, "/// Whether `item` sits somewhere under `top`."),
-         (store, "/// A project's proposals at their latest revs, in the order first proposed."),
-         (page, "  // 收起來的小樹:一圈(專案完成度)+ 一列一點")]
-origs = {}
-for f, old in marks:
-    origs[f] = open(f, encoding="utf-8").read()
-    if origs[f].count(old) != 1:
-        print("KNIFE DPT0 control: pattern not found once; nothing changed"); sys.exit(2)
-runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-         "test dev_flow_api::tests::", 40),
-        (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
-         "test flow::tests::", 40),
-        (["cargo", "test", "-p", "aibd", "--locked", "--test", "page_static",
-          "the_page_is_checked_without_a_browser"],
-         "test the_page_is_checked_without_a_browser", 1)]
-ok = True
-try:
-    for f, old in marks:
-        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
-    for cmd, prefix, least in runs:
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        out = p.stdout + p.stderr
-        ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
-        good = p.returncode == 0 and ran >= least
-        print(f"KNIFE DPT0 control {' '.join(cmd[3:])}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
-        ok = ok and good
-finally:
-    for f, _ in marks:
-        open(f, "w", encoding="utf-8").write(origs[f])
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DPT0 \
+  --mark crates/aibd/src/dev_flow_board.rs '/// Whether `item` sits somewhere under `top`.' \
+  --mark crates/aib-store/src/flow.rs "/// A project's proposals at their latest revs, in the order first proposed." \
+  --mark apps/web/dist/dev-flow.js '  // 收起來的小樹:一圈(專案完成度),總綱、大項是圈(走到幾 %,中間是第幾個),小項是光點;任務不畫(3.3.5 r2)' \
+  --run 'test dev_flow_api::tests::=40' --tail 'aibd --locked --lib dev_flow_api::tests::' \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests:: \
+  --then --run 'test flow::tests::=40' --tail 'aib-store --locked --lib flow::tests::' \
+  -- cargo test -p aib-store --locked --lib flow::tests:: \
+  --then --run 'test the_page_is_checked_without_a_browser=1' --tail 'aibd --locked --test page_static the_page_is_checked_without_a_browser' \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser

@@ -151,45 +151,14 @@ ka '            "roles": { "write": write, "review": review },' \
    an_item_is_read_with_its_tickets_and_roles
 
 # DFA27 (9, R26 a field added) the contract test stays green when an act takes one more key
-python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "    /// Minutes the person expects it to take (1-10000).\n"
-new = '    #[serde(default, rename = "note")]\n    _note: Option<String>,\n' + old
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DFA27 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, new, 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib",
-                        "dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran == 1
-print(f"KNIFE DFA27 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DFA27 \
+  --insert-before crates/aibd/src/dev_flow_api.rs '    /// Minutes the person expects it to take (1-10000).' \
+  --text $'    #[serde(default, rename = "note")]\n    _note: Option<String>,\n' \
+  --named dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::every_route_act_and_field_in_the_doc_exists
 
 # DFA0 the control: a change to a comment only must leave every dev_flow_api test green (R18)
-python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// The window's object (afb95 L2): aibd's fixed words and the done ticket's first 8 characters"
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DFA0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 22
-print(f"KNIFE DFA0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DFA0 \
+  --mark crates/aibd/src/dev_flow_api.rs "/// The window's object (afb95 L2): aibd's fixed words and the done ticket's first 8 characters" \
+  --run 'test dev_flow_api::tests::=22' \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::

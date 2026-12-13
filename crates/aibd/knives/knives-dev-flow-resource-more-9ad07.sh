@@ -221,35 +221,12 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
 
 # DRS0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_queue's, dev_flow_clean's and aib-store's flow tests
-python3 -I - crates/aibd/src/dev_flow_queue.rs crates/aibd/src/dev_flow_clean.rs crates/aib-store/src/flow.rs <<'PY'
-import subprocess, sys
-queue, clean, flow = sys.argv[1], sys.argv[2], sys.argv[3]
-marks = [(queue, "/// One cleaning at a time (a list is confirmed once)."),
-         (clean, "/// The paths every running program shows; `None` when they could not be read."),
-         (flow, "/// One row of `cleanups`: one entry of a list, deleted or left (`result`), and its size.")]
-origs = {}
-for f, old in marks:
-    origs[f] = open(f, encoding="utf-8").read()
-    if origs[f].count(old) != 1:
-        print("KNIFE DRS0 control: pattern not found once; nothing changed"); sys.exit(2)
-runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_queue::tests::", "test dev_flow_clean::tests::"], [31, 9]),
-        (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
-         ["test flow::tests::"], [40])]
-ok = True
-try:
-    for f, old in marks:
-        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
-    for cmd, prefixes, leasts in runs:
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        out = p.stdout + p.stderr
-        for prefix, least in zip(prefixes, leasts):
-            ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
-            good = p.returncode == 0 and ran >= least
-            print(f"KNIFE DRS0 control {prefix.split()[1]}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
-            ok = ok and good
-finally:
-    for f, _ in marks:
-        open(f, "w", encoding="utf-8").write(origs[f])
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DRS0 \
+  --mark crates/aibd/src/dev_flow_queue.rs '/// One cleaning at a time (a list is confirmed once).' \
+  --mark crates/aibd/src/dev_flow_clean.rs '/// The paths every running program shows; `None` when they could not be read.' \
+  --mark crates/aib-store/src/flow.rs '/// One row of `cleanups`: one entry of a list, deleted or left (`result`), and its size.' \
+  --run 'test dev_flow_queue::tests::=31' --tail dev_flow_queue::tests:: \
+  --run 'test dev_flow_clean::tests::=9' --tail dev_flow_clean::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_ \
+  --then --run 'test flow::tests::=40' --tail flow::tests:: \
+  -- cargo test -p aib-store --locked --lib flow::tests::

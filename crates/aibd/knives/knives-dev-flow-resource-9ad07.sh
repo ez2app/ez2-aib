@@ -108,34 +108,11 @@ kp "    return fill(asked ? W.p_you_short : W.p_res_short, { gb: gbText(r.short_
 
 # FRW0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_resource's and dev_flow_api's (the dev_flow_ run) and the timers' registry test (FRW15)
-python3 -I - crates/aibd/src/dev_flow_resource.rs crates/aibd/src/timers.rs <<'PY'
-import subprocess, sys
-res, timers = sys.argv[1], sys.argv[2]
-marks = [(res, "/// Tenths of a GB as the number the page shows."),
-         (timers, "/// AI Dev Flow (甲段其餘 做法 r2 §C, 3.4.0 等資源): the tasks waiting for disk space")]
-origs = {}
-for f, old in marks:
-    origs[f] = open(f, encoding="utf-8").read()
-    if origs[f].count(old) != 1:
-        print("KNIFE FRW0 control: pattern not found once; nothing changed"); sys.exit(2)
-runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_"],
-         ["test dev_flow_resource::tests::", "test dev_flow_api::tests::"], [10, 57]),
-        (["cargo", "test", "-p", "aibd", "--locked", "--lib", "timers::tests::"],
-         ["test timers::tests::"], [4])]
-ok = True
-try:
-    for f, old in marks:
-        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
-    for cmd, prefixes, leasts in runs:
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        out = p.stdout + p.stderr
-        for prefix, least in zip(prefixes, leasts):
-            ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
-            good = p.returncode == 0 and ran >= least
-            print(f"KNIFE FRW0 control {prefix.split()[1]}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
-            ok = ok and good
-finally:
-    for f, _ in marks:
-        open(f, "w", encoding="utf-8").write(origs[f])
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name FRW0 \
+  --mark crates/aibd/src/dev_flow_resource.rs '/// Tenths of a GB as the number the page shows.' \
+  --mark crates/aibd/src/timers.rs '/// AI Dev Flow (甲段其餘 做法 r2 §C, 3.4.0 等資源): the tasks waiting for disk space' \
+  --run 'test dev_flow_resource::tests::=10' --tail dev_flow_resource::tests:: \
+  --run 'test dev_flow_api::tests::=57' --tail dev_flow_api::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_ \
+  --then --run 'test timers::tests::=4' --tail timers::tests:: \
+  -- cargo test -p aibd --locked --lib timers::tests::

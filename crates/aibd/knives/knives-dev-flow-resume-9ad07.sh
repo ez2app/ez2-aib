@@ -99,22 +99,7 @@ kr '        if !after_interruption(&db.spans_of(&open.run)?, &open) {' \
    only_a_wait_after_an_interruption_is_a_wait_to_come_back
 
 # DFR0 the control: a change to a comment only must leave every test these knives use green (R18)
-python3 -I - crates/aibd/src/dev_flow_resume.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// The note a seat back at its task gets: ids and the cell's code only (R32)."
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DFR0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "flow_"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_resume::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 5
-print(f"KNIFE DFR0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DFR0 \
+  --mark crates/aibd/src/dev_flow_resume.rs "/// The note a seat back at its task gets: ids and the cell's code only (R32)." \
+  --run 'test dev_flow_resume::tests::=5' \
+  -- cargo test -p aibd --locked --lib flow_

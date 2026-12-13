@@ -155,33 +155,10 @@ kp "    if (sb && typeof sb === 'object' && sb.open) ok.disabled = true; // 這�
 
 # FE0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_api's and, for FE11-FE14, aib-store's flow tests
-python3 -I - crates/aibd/src/dev_flow_api.rs crates/aib-store/src/flow.rs <<'PY'
-import subprocess, sys
-api, store = sys.argv[1], sys.argv[2]
-marks = [(api, "/// The note a 不對 gives its writer in the flow's own voice, when the writer was there: ids and"),
-         (store, "/// One 「不對」 by its verdict ticket's id.")]
-origs = {}
-for f, old in marks:
-    origs[f] = open(f, encoding="utf-8").read()
-    if origs[f].count(old) != 1:
-        print("KNIFE FE0 control: pattern not found once; nothing changed"); sys.exit(2)
-runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-         "test dev_flow_api::tests::", 36),
-        (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
-         "test flow::tests::", 35)]
-ok = True
-try:
-    for f, old in marks:
-        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
-    for cmd, prefix, least in runs:
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        out = p.stdout + p.stderr
-        ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
-        good = p.returncode == 0 and ran >= least
-        print(f"KNIFE FE0 control {cmd[3]}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
-        ok = ok and good
-finally:
-    for f, _ in marks:
-        open(f, "w", encoding="utf-8").write(origs[f])
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name FE0 \
+  --mark crates/aibd/src/dev_flow_api.rs "/// A 不對's lines that failed (by number, in order) and what the person saw." \
+  --mark crates/aib-store/src/flow.rs "/// One 「不對」 by its verdict ticket's id." \
+  --run 'test dev_flow_api::tests::=36' --tail aibd \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests:: \
+  --then --run 'test flow::tests::=35' --tail aib-store \
+  -- cargo test -p aib-store --locked --lib flow::tests::

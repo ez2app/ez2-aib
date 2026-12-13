@@ -127,37 +127,13 @@ kp "  const canLetGo = () => Array.isArray(RES.acts) && RES.acts.includes('dev_f
 
 # DHL0 the control: a change to a comment only must leave every test these knives use green (R18):
 # dev_flow_queue's (31 before 3.4.5, 52 with it), aib-store's flow tests and the page's
-python3 -I - crates/aibd/src/dev_flow_queue.rs crates/aib-store/src/flow.rs apps/web/dist/dev-flow.js <<'PY'
-import subprocess, sys
-queue, flow, page = sys.argv[1], sys.argv[2], sys.argv[3]
-marks = [(queue, "/// The places waiting on `p`'s turn: its queue's, and for a merge its machine's build queue's"),
-         (flow, "/// A let_go's reads as `c` sees them ([`LetGoSeen`])."),
-         (page, "  // 3.4.5:被放掉的輪,寫是誰放掉的(頁面是「你」,AI 用它的任務稱呼)")]
-origs = {}
-for f, old in marks:
-    origs[f] = open(f, encoding="utf-8").read()
-    if origs[f].count(old) != 1:
-        print("KNIFE DHL0 control: pattern not found once; nothing changed"); sys.exit(2)
-runs = [(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_queue::tests::"],
-         ["test dev_flow_queue::tests::"], [52]),
-        (["cargo", "test", "-p", "aib-store", "--locked", "--lib", "flow::tests::"],
-         ["test flow::tests::"], [41]),
-        (["cargo", "test", "-p", "aibd", "--locked", "--test", "page_static", "the_page_is_checked_without_a_browser"],
-         ["test the_page_is_checked_without_a_browser"], [1])]
-ok = True
-try:
-    for f, old in marks:
-        open(f, "w", encoding="utf-8").write(origs[f].replace(old, old + " (control)", 1))
-    for cmd, prefixes, leasts in runs:
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        out = p.stdout + p.stderr
-        for prefix, least in zip(prefixes, leasts):
-            ran = sum(1 for ln in out.splitlines() if ln.startswith(prefix) and ln.rstrip().endswith("ok"))
-            good = p.returncode == 0 and ran >= least
-            print(f"KNIFE DHL0 control {prefix.split()[1]}: {'GREEN' if good else 'RED'} rc={p.returncode} ran_ok={ran}")
-            ok = ok and good
-finally:
-    for f, _ in marks:
-        open(f, "w", encoding="utf-8").write(origs[f])
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DHL0 \
+  --mark crates/aibd/src/dev_flow_queue.rs '/// The places waiting on `p`'\''s turn: its queue'\''s, and for a merge its machine'\''s build queue'\''s' \
+  --mark crates/aib-store/src/flow.rs '/// A let_go'\''s reads as `c` sees them ([`LetGoSeen`]).' \
+  --mark apps/web/dist/dev-flow.js '  // 3.4.5:被放掉的輪,寫是誰放掉的(頁面是「你」,AI 用它的任務稱呼)' \
+  --run 'test dev_flow_queue::tests::=52' --tail dev_flow_queue::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_queue::tests:: \
+  --then --run 'test flow::tests::=41' --tail flow::tests:: \
+  -- cargo test -p aib-store --locked --lib flow::tests:: \
+  --then --run 'test the_page_is_checked_without_a_browser=1' --tail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser

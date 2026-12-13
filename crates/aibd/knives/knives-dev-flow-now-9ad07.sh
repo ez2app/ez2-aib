@@ -444,10 +444,18 @@ python3 -I scripts/knife.py crates/aibd/src/seat_fetch.rs \
    '            if seat.is_empty() && !crate::dev_flow_read::flow_mode_may(meta.mode.as_deref()) {' \
    --expect-fail a_seats_token_does_none_of_the_persons_dev_flow_acts \
    -- cargo test -p aibd --locked --test dev_flow_page_only
-# DNWK0 the control: nothing changed, every test these knives use is green (R18)
-cargo test -p aibd --locked --lib dev_flow_now::tests::
-cargo test -p aibd --locked --lib dev_flow_api::tests::called::
-cargo test -p aibd --locked --lib dev_flow_desk::tests::
-cargo test -p aibd --locked --lib seats::tests::
-cargo test -p aibd --locked --lib seat_fetch::
-cargo test -p aib-store --locked --lib flow::tests::
+# DNWK0 the control: a change to a comment only leaves every test these knives use green (R18)
+cargo run -q --locked -p aib-xtask -- knife-control --name DNWK0 \
+  --mark crates/aibd/src/dev_flow_now.rs '/// What a task asks of the seat that writes it.' \
+  --run 'test dev_flow_now::tests::=1' --tail dev_flow_now::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_now::tests:: \
+  --then --run 'test dev_flow_api::tests::called::=1' --tail dev_flow_api::tests::called:: \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::called:: \
+  --then --run 'test dev_flow_desk::tests::=1' --tail dev_flow_desk::tests:: \
+  -- cargo test -p aibd --locked --lib dev_flow_desk::tests:: \
+  --then --run 'test seats::tests::=1' --tail seats::tests:: \
+  -- cargo test -p aibd --locked --lib seats::tests:: \
+  --then --run 'test seat_fetch::=1' --tail seat_fetch:: \
+  -- cargo test -p aibd --locked --lib seat_fetch:: \
+  --then --run 'test flow::tests::=1' --tail flow::tests:: \
+  -- cargo test -p aib-store --locked --lib flow::tests::

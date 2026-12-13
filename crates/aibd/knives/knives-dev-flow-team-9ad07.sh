@@ -59,22 +59,7 @@ kp "    if (!r.key) r.key = newKey();" \
    "    r.key = 'one';"
 
 # DFT0 the control: a change to a comment only must leave every test these knives use green (R18)
-python3 -I - crates/aibd/src/dev_flow_api.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not"
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DFT0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, old + " (control)", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib", "dev_flow_api::tests::"],
-                       capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-out = p.stdout + p.stderr
-ran = sum(1 for ln in out.splitlines() if ln.startswith("test dev_flow_api::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 32
-print(f"KNIFE DFT0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DFT0 \
+  --mark crates/aibd/src/dev_flow_api.rs '/// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not' \
+  --run 'test dev_flow_api::tests::=32' \
+  -- cargo test -p aibd --locked --lib dev_flow_api::tests::

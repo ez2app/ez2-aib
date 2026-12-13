@@ -9,33 +9,20 @@ set -eu
 umask 022
 : "${WALK_BROWSER:?the browser to walk in}"
 : "${WALK_OUT:?a new folder for the receipts}"
-# `one NAME`, called by each knife below: the walk once, its receipt NAME.txt. scripts/knife.py reads
-# `test <name> ... FAILED`: a red step is said that way, its name in one word. A walk that did not come to
-# its end, or a build that did not, names no step and is no bite.
-if [ "${1:-}" = one ]; then
-  out="$WALK_OUT/$2"
-  cargo build -q -p aibd -p aib-accept --locked --bin aibd --bin aib-accept-devflow
-  to="${CARGO_TARGET_DIR:-target}/debug"
-  rc=0
-  "$to/aib-accept-devflow" --aibd "$to/aibd" --browser "$WALK_BROWSER" --shots "$out-shots" > "$out.txt" 2>&1 || rc=$?
-  cat "$out.txt"
-  sed -n 's/^STEP \(.*\) FAIL :: .*/\1/p' "$out.txt" | while IFS= read -r s; do
-    echo "test walk::$(printf %s "$s" | tr ' ' '_') ... FAILED"
-  done
-  exit "$rc"
-fi
+# Each knife walks once by crates/aib-accept/devflow-walk-once.sh NAME: what may end a file is not in this
+# one, so that every knife here is known to run (xtask knife-count).
 mkdir "$WALK_OUT"
 export WALK_BROWSER WALK_OUT
 # literal paths: xtask knife-anchors fills only $1..$9 of a function
 wk() { python3 -I scripts/knife.py apps/web/dist/dev-flow.js "$2" "$3" --expect-fail "walk::$4" \
-        -- bash crates/aib-accept/knives/knives-by-hand-devflow-walk.sh one "$1"; }
+        -- bash crates/aib-accept/devflow-walk-once.sh "$1"; }
 # the same for aibd's own code
 wd() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs "$2" "$3" --expect-fail "walk::$4" \
-        -- bash crates/aib-accept/knives/knives-by-hand-devflow-walk.sh one "$1"; }
+        -- bash crates/aib-accept/devflow-walk-once.sh "$1"; }
 wy() { python3 -I scripts/knife.py apps/web/dist/dev-flow.css "$2" "$3" --expect-fail "walk::$4" \
-        -- bash crates/aib-accept/knives/knives-by-hand-devflow-walk.sh one "$1"; }
+        -- bash crates/aib-accept/devflow-walk-once.sh "$1"; }
 ws() { python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js "$2" "$3" --expect-fail "walk::$4" \
-        -- bash crates/aib-accept/knives/knives-by-hand-devflow-walk.sh one "$1"; }
+        -- bash crates/aib-accept/devflow-walk-once.sh "$1"; }
 # WWK1 the page says yes for the person: the question never comes
 wk WWK1 'reason: TYPED.skip.trim() };' 'reason: TYPED.skip.trim(), running_ok: true };' B2_asked_first
 # WWK2 加回來 sends nothing

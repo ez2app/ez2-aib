@@ -129,22 +129,7 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_team.rs \
    --expect-fail a_team_made_from_the_choices_alone_is_taken \
    -- cargo test -p aibd --locked --lib dev_flow_team::tests::
 # DFT0 the control: a change to a comment only must leave the tool's tests green (R18)
-python3 -I - crates/aibd/src/dev_flow_tool.rs <<'PY'
-import subprocess, sys
-f = sys.argv[1]
-old = "/// The tool's name, and as claude's"
-orig = open(f, encoding="utf-8").read()
-if orig.count(old) != 1:
-    print("KNIFE DFT0 control: pattern not found once; nothing changed"); sys.exit(2)
-try:
-    open(f, "w", encoding="utf-8").write(orig.replace(old, "/// (control) The tool's name, and as claude's", 1))
-    p = subprocess.run(["cargo", "test", "-p", "aibd", "--locked", "--lib",
-                        "dev_flow_tool::tests::"], capture_output=True, text=True)
-finally:
-    open(f, "w", encoding="utf-8").write(orig)
-ran = sum(1 for ln in (p.stdout + p.stderr).splitlines()
-          if ln.startswith("test dev_flow_tool::tests::") and ln.rstrip().endswith("ok"))
-ok = p.returncode == 0 and ran >= 9
-print(f"KNIFE DFT0 control: {'GREEN' if ok else 'RED'} rc={p.returncode} ran_ok={ran}")
-sys.exit(0 if ok else 1)
-PY
+cargo run -q --locked -p aib-xtask -- knife-control --name DFT0 \
+  --mark crates/aibd/src/dev_flow_tool.rs "/// The tool's name, and as claude's" \
+  --run 'test dev_flow_tool::tests::=9' \
+  -- cargo test -p aibd --locked --lib dev_flow_tool::tests::
