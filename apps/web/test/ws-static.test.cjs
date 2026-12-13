@@ -9885,4 +9885,76 @@ lateChecks.push((async () => {
   ok(told.size === 4, 'reason: pr_windows_one_language');
   const P = await pr('en', { reason: 'pr_open_unavailable', token_for: 'acme/demo' }); ok(P.prOff === '' && P.ghTok && P.ghTok.slug === 'acme/demo', 'reason: pr_token_card_gone');
 })()); }
+{ // 換模型鈕(Andy 12-13):每一席標頭常駐;只有 Claude 講「同一段對話」;選了不送;失敗分三種
+  const line = (h) => { const i = ws.indexOf(h); return ws.slice(i, ws.indexOf('\n', i) + 1); }, fx = (h) => { const i = ws.indexOf(h); return ws.slice(i, ws.indexOf('\n  }\n', i) + 5); };
+  const a = ws.indexOf('  const MSW_W = {'), b = ws.indexOf('  // Andy 21:12「預設的模型', a);
+  const LST = { claude: [{ id: 'sonnet', label: 'Sonnet' }, { id: 'opus', label: 'Opus' }], codex: [{ id: 'gpt-x', label: 'GPT X' }], agy: [], grok: [{ id: 'grok-x', label: 'Grok X' }], copilot: [{ id: 'cp-x', label: 'CP X' }] };
+  const mk = () => {
+    const c = { S: { seats: [], mswap: null, dd: null, dismissed: new Set() }, lang: 'zh-TW', acts: ['seat_model_set'], run: true, sent: [], said: [], renders: 0, focus: [], JSON, Object, String, Promise, RegExp, Error,
+      esc: (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (q) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[q])), chvSpan: () => '', idem: () => 'k1', tick: () => {}, actRefused: () => '', errText: (e) => 'ET:' + (e && e.message), restartWhyOf: (e) => 'WHY:' + e.body.message,
+      isArch: (s) => s.state === 'archived', isLegacy: (s) => s.origin === 'legacy', seatName: (s) => s.display || s.seat_id, imeBusy: (e) => !!e.isComposing };
+    c.hasAct = (t) => (c.acts ? c.acts.includes(t) : null); c.askLang = () => c.lang; c.seatById = (id) => c.S.seats.find((s) => s.seat_id === id) || null; c.render = () => { c.renders++; }; c.say = (m, k) => c.said.push([m, k || '']);
+    c.lastSession = () => ({ state: c.run ? 'running' : 'exited' }); c.providers = () => Object.keys(LST).map((k) => ({ key: k, models: LST[k] })); c.act = async (t, x) => { c.sent.push([t, x]); };
+    c.reply = async () => ({}); c.fingerAct = async (t, x) => { c.sent.push([t, x]); return c.reply(); }; c.document = { querySelector: (q) => ({ focus: () => c.focus.push(q) }) };
+    vm.createContext(c);
+    vm.runInContext(line('  const PV_KEY = ') + line('  const pvKey = ') + line('  const modelSeen = ') + line('  const MODEL_RE = ') + line('  const MODEL_ERR = ') + ws.slice(a, b) + fx('  function ddHtml(') + fx('  function ddPick(') + fx('  async function mswGo() {')
+      + '\nthis.X = { MSW_W, mswBtn, mswRow, mswCard, mswOpen, mswShut, mswKey, mswGo, mswVal, mswSay, mswType, ddPick };', c);
+    return c;
+  };
+  const st = (id, o) => Object.assign({ seat_id: id, provider: 'claude', mode: 'safe', model: 'opus', state: 'open', display: id }, o), fail = (o) => async () => { throw Object.assign(new Error('m'), o); };
+  { const c = mk(), X = c.X;
+    for (const mode of ['safe', 'work', 'site', 'dgrs', 'host']) ok(X.mswBtn(st('s', { mode })).includes('data-msw="s"') && X.mswBtn(st('s', { mode })).includes('>換模型<'), 'reason: msw_button_missing ' + mode);
+    ok(X.mswBtn(st('s', { state: 'archived' })) === '', 'reason: msw_button_on_archived'); ok(X.mswBtn(st('s', { origin: 'legacy' })) === '', 'reason: msw_button_on_legacy');
+    c.acts = []; ok(X.mswBtn(st('s')) === '', 'reason: msw_button_without_act'); c.acts = null; ok(X.mswBtn(st('s')) === '', 'reason: msw_button_act_unknown');
+    const w = ws.slice(ws.indexOf('  function seatWin(s) {'), ws.indexOf('  async function loadLegacyThreads'));
+    ok(w.includes('</span>${mswBtn(s)}<small>${esc([modelText(s)') && w.includes('${stop}</div>${mswRow(s)}'), 'reason: msw_not_in_the_seat_header'); ok(ws.includes('b.push(mswCard(x.quota, x.card));'), 'reason: msw_card_other_words'); }
+  { const c = mk(), X = c.X; c.S.seats = [st('s'), st('t'), st('n', { model: null, provider: 'claude' }), st('g', { provider: 'agy' })];
+    X.mswOpen('s', '', 'top'); let r = X.mswRow(c.S.seats[0]);
+    ok(r.includes('現在:opus') && !r.includes('data-mswin'), 'reason: msw_input_shown_with_a_list ' + r); ok(ws.includes("if (key === 'msw' && !inList && S.mswap && S.mswap.sel === '*') return mswFocus();"), 'reason: msw_other_no_caret'); ok(X.mswVal(c.S.mswap) === '' && r.includes('>選一個模型<'), 'reason: msw_prefilled'); ok(X.mswRow(c.S.seats[1]) === '', 'reason: msw_row_on_another_seat');
+    c.S.dd = 'msw'; r = X.mswRow(c.S.seats[0]); ok(r.includes('data-ddv="sonnet"') && /data-ddv="opus" disabled>Opus\(現在\)</.test(r) && r.includes('data-ddv="*"') && !r.includes('gpt-x'), 'reason: msw_list_of_another_brand ' + r);
+    c.S.dd = 'msw'; X.mswOpen('n', '', 'top'); c.S.dd = 'msw'; r = X.mswRow(c.S.seats[2]); ok(r.includes('現在:沒有指定(用品牌自己的預設)') && !/disabled>|\(現在\)/.test(r), 'reason: msw_now_guessed ' + r);
+    X.mswOpen('g', '', 'top'); r = X.mswRow(c.S.seats[3]); ok(r.includes('讀不到這家的模型清單') && r.includes('data-mswin="top"') && !r.includes('data-ddk'), 'reason: msw_no_list_no_input ' + r);
+    // 兩處只開一處;同一席搬過去字帶著走
+    X.mswOpen('s', '', 'top'); X.ddPick('msw', '*'); c.S.mswap.v = 'my<x'; ok(X.mswRow(c.S.seats[0]).includes('value="my&lt;x"'), 'reason: msw_typed_lost_on_redraw');
+    X.mswOpen('s', 'c9', 'card'); ok(X.mswRow(c.S.seats[0]) === '' && X.mswCard('s', 'c9').includes('data-mswin="card"'), 'reason: msw_open_in_two_places'); ok(c.S.mswap.v === 'my<x', 'reason: msw_typed_lost_on_move');
+    X.mswOpen('s', '', 'top'); ok(c.S.mswap.sel === '*' && X.mswVal(c.S.mswap) === 'my<x', 'reason: msw_typed_lost_on_move_back'); X.mswOpen('s', '', 'top'); ok(c.S.mswap === null, 'reason: msw_second_press_shuts');
+    X.mswOpen('s', 'c9', 'card'); ok(X.mswVal(c.S.mswap) === '' && X.mswCard('s', 'c9').includes('value=""'), 'reason: msw_card_prefilled'); }
+  // 五個品牌加一個認不得的,四語:說明、鈕、額度卡同一套
+  { const c = mk(), X = c.X, MEM = { 'zh-TW': '不會記得', en: 'will not remember', ja: '覚えていません', ko: '기억하지 못' }, SAME = { 'zh-TW': '同一段對話', en: 'same conversation', ja: '同じ会話', ko: '같은 대화' }, BG = { 'zh-TW': '背景跑的工作也會停', en: 'background stops too', ja: '裏で動いている作業も止まります', ko: '뒤에서 돌고 있는 작업도 멈춥니다' }, UP = { 'zh-TW': '會把它開起來', en: 'will start it', ja: '起動', ko: '켜' };
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) { const keep = p === 'claude', W = X.MSW_W[l], s = st('s', { provider: p }); c.lang = l; c.S.seats = [s]; c.S.mswap = null;
+      for (const run of [true, false]) { c.run = run; const t = X.mswSay(s); ok(keep ? t.includes(SAME[l]) && !t.includes(MEM[l]) : t.includes(MEM[l]) && !t.includes(SAME[l]), 'reason: msw_memory_words ' + p + ' ' + l + ' ' + t); ok(t.includes(BG[l]) === run, 'reason: msw_background_not_said ' + p + ' ' + l); ok(t.includes(UP[l]) === !run, 'reason: msw_start_not_said ' + p + ' ' + l); ok(X.mswCard('s', 'c').includes('title="' + c.esc(t) + '"'), 'reason: msw_card_title ' + p); }
+      c.run = true; for (const at of ['top', 'card']) { X.mswOpen('s', '', at); const h = at === 'top' ? X.mswRow(s) : X.mswCard('s', ''); ok(h.includes('>' + W[keep ? 'goKeep' : 'goNew'] + '</button>') && h.includes(c.esc(X.mswSay(s))), 'reason: msw_go_words ' + at + ' ' + p + ' ' + l + ' ' + h); } }
+    const K = Object.keys(X.MSW_W['zh-TW']).join(); ok(['en', 'ja', 'ko'].every((l) => Object.keys(X.MSW_W[l]).join() === K), 'reason: msw_langs_same_keys'); ok(!/指紋/.test(JSON.stringify(X.MSW_W)), 'reason: msw_says_fingerprint'); }
+  lateChecks.push((async () => {
+    const open = (p, o) => { const c = mk(); c.S.seats = [st('s', Object.assign({ provider: p }, o))]; c.X.mswOpen('s', '', 'top'); return c; };
+    { const c = open('claude'); await c.X.mswGo(); ok(c.sent.length === 0 && c.S.mswap.msg === '先選一個模型', 'reason: msw_sent_without_a_choice'); c.X.ddPick('msw', 'sonnet'); ok(c.sent.length === 0 && c.S.mswap.sel === 'sonnet', 'reason: msw_sent_on_pick ' + JSON.stringify(c.sent));
+      let go; c.reply = () => new Promise((r) => { go = r; }); const p1 = c.X.mswGo(), p2 = c.X.mswGo(); ok(c.sent.length === 1 && /data-mswgo="1" disabled/.test(c.X.mswRow(c.S.seats[0])) && /data-ddk="msw"[^>]* disabled/.test(c.X.mswRow(c.S.seats[0])), 'reason: msw_sent_twice ' + c.sent.length); go({}); await Promise.all([p1, p2]);
+      ok(JSON.stringify(c.sent) === '[["seat_model_set",{"seat_id":"s","model":"sonnet","idem_key":"k1"}]]' && c.S.mswap === null, 'reason: msw_sends_the_choice ' + JSON.stringify(c.sent)); ok(c.said[0][0] === '@s 換成 sonnet(原本是 opus),接著原本的對話做', 'reason: msw_was_not_said ' + c.said[0][0]); }
+    { const c = open('claude'); c.X.ddPick('msw', '*'); c.S.mswap.v = ' opus '; await c.X.mswGo(); ok(c.sent.length === 0 && c.S.mswap.msg === '已經是這個模型', 'reason: msw_same_model_sent'); c.S.mswap.v = '--bad x'; await c.X.mswGo(); ok(c.sent.length === 0 && /模型名稱只能是/.test(c.S.mswap.msg), 'reason: msw_bad_shape_sent'); }
+    for (const p of ['codex', 'agy', 'grok', 'copilot', 'mystery']) { const c = open(p, { model: null }); c.S.mswap.sel = '*'; c.S.mswap.v = 'new-m'; await c.X.mswGo(); ok(c.said[0][0] === '@s 換成 new-m(原本是 沒有指定(用品牌自己的預設)),這是新對話,它不記得前面的', 'reason: msw_done_words ' + p + ' ' + JSON.stringify(c.said)); }
+    { const c = mk(); c.S.seats = [st('s')]; c.X.mswOpen('s', 'c9', 'card'); c.S.mswap.v = 'sonnet'; await c.X.mswGo(); ok(c.S.dismissed.has('c9') && c.sent[1][0] === 'slot_dismiss', 'reason: msw_card_kept'); }
+    const bad = async (o) => { const c = open('claude'); c.X.ddPick('msw', 'sonnet'); c.reply = fail(o); await c.X.mswGo(); return { c, M: c.S.mswap, t: c.S.mswap ? c.S.mswap.msg : c.said[0] && c.said[0][0] }; };
+    { const r = await bad({ status: 409, code: 'seat_busy' }); ok(r.M && r.M.sel === 'sonnet' && !r.M.busy && r.t === '這一席正在做事,等這一輪做完再換', 'reason: msw_busy_drops_the_choice ' + r.t); }
+    { const r = await bad({ status: 403, code: 'seat_model_built_in_page_only' }); ok(r.M && r.t === '用戶資料夾有自己的頁時不能換模型', 'reason: msw_read_only_words ' + r.t); }
+    { const r = await bad({ status: 409, code: 'no_mode' }); ok(r.M && r.t.startsWith('沒有換:'), 'reason: msw_no_mode_words ' + r.t); }
+    { const r = await bad({ code: 'finger_denied', pageMsg: '你按了拒絕' }); ok(r.M && r.t === '你按了拒絕', 'reason: msw_owner_refusal_words ' + r.t); }
+    { const r = await bad({ status: 409, code: 'restart_refused', body: { message: 'x1' } }); ok(!r.M && r.t === '@s 模型已經換成 sonnet,但這一席沒接回來:WHY:x1', 'reason: msw_halted_said_unchanged ' + r.t); }
+    { const r = await bad({ status: 409, code: 'seat_running' }); ok(!r.M && r.t.includes('模型已經換成 sonnet'), 'reason: msw_running_said_unchanged ' + r.t); }
+    for (const o of [{}, { status: 500, code: 'internal' }, { status: 409, code: 'zz_new' }, { status: 404, code: 'seat_not_found' }, { status: 409, code: 'seat_archived' }, { status: 403, code: 'dgrs_needs_switch' }]) { const r = await bad(o); ok(!r.M && r.t.startsWith('@s 不確定換了沒,先看標頭的模型') && r.t.includes('開關') === (o.code === 'dgrs_needs_switch') && !r.t.includes('zz_new'), 'reason: msw_unsure_not_said ' + JSON.stringify(o) + ' ' + r.t); }
+    for (const code of ['needs_fingerprint', 'invalid_request', 'unknown_act_type']) { const r = await bad({ status: 400, code }); ok(r.M && r.M.sel === 'sonnet', 'reason: msw_not_done_said_unsure ' + code); }
+    for (const reason of ['pair_touch_limited', 'pair_touch_busy', 'pair_touch_cooling', 'owner_check_unavailable', 'owner_check_not_approved']) { const r = await bad({ status: 403, code: 'forbidden', reason, body: { code: 'forbidden', reason } }); ok(r.M && r.M.sel === 'sonnet' && r.t === 'ET:m', 'reason: msw_not_asked_said_unsure ' + reason + ' ' + r.t); }
+    { const r = await bad({ code: 'not_implemented', reason: 'dry_run_unsupported', body: { reason: 'dry_run_unsupported', dry_run: true } }); ok(r.M, 'reason: msw_dry_run_said_unsure ' + r.t); }
+    { const r = await bad({ status: 500, code: 'internal', reason: 'owner_check_unavailable' }); ok(!r.M && r.t.includes('不確定換了沒'), 'reason: msw_internal_said_unchanged ' + r.t); }
+    { const r = await bad({ status: 403, code: 'forbidden' }); ok(!r.M, 'reason: msw_forbidden_alone_said_unchanged'); }
+    { const c = open('agy'); c.X.mswType('my-model'); LST.agy = [{ id: 'late', label: 'late' }]; const h = c.X.mswRow(c.S.seats[0]); ok(c.X.mswVal(c.S.mswap) === 'my-model' && h.includes('value="my-model"'), 'reason: msw_typed_lost_when_the_list_comes ' + h); LST.agy = []; }
+    { const say4 = {}; for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const code of ['seat_busy', 'stop_unconfirmed', 'seat_model_built_in_page_only', 'shape']) { const c = open('claude'); c.lang = l; c.X.ddPick('msw', code === 'shape' ? '*' : 'sonnet'); if (code === 'shape') c.S.mswap.v = 'a b'; c.reply = fail({ status: 409, code }); await c.X.mswGo(); const m = c.S.mswap ? c.S.mswap.msg : c.said[0][0]; (say4[code] = say4[code] || new Set()).add(m); ok(l === 'zh-TW' || l === 'ja' || !/[\u4e00-\u9fff]/.test(m), 'reason: msw_refusal_in_chinese ' + l + ' ' + m); } ok(Object.values(say4).every((x) => x.size === 4), 'reason: msw_refusal_one_language ' + JSON.stringify(Object.keys(say4).map((k) => say4[k].size))); }
+    { // 鍵盤:Enter 送、組字中不送、Esc 取消
+      const c = open('claude'); c.X.ddPick('msw', '*'); c.S.mswap.v = 'sonnet'; const t = { dataset: { mswin: 'top' }, closest: (q) => (q === '.mswrow' ? {} : null) };
+      ok(c.X.mswKey({ key: 'Enter', target: t, isComposing: true }) === false && c.sent.length === 0, 'reason: msw_enter_while_composing'); ok(c.X.mswKey({ key: 'Escape', target: t, isComposing: true }) === false && c.S.mswap, 'reason: msw_esc_while_composing');
+      ok(c.X.mswKey({ key: 'Escape', target: t }) === true && c.S.mswap === null && c.focus.pop() === '[data-mswtop]', 'reason: msw_esc_keeps_open'); c.X.mswOpen('s', '', 'top'); c.X.ddPick('msw', '*'); c.S.mswap.v = 'sonnet'; ok(c.X.mswKey({ key: 'Enter', target: t }) === true && c.sent.length === 1, 'reason: msw_enter_does_not_send'); }
+    { // 別席正在換時,這一席照樣開得起來;那邊收尾不動這一席的
+      const c = open('claude'); c.S.seats.push(st('t')); c.X.ddPick('msw', 'sonnet'); let go; c.reply = () => new Promise((r) => { go = r; }); const p = c.X.mswGo(); c.X.mswOpen('t', '', 'top'); ok(c.S.mswap.seat === 't', 'reason: msw_other_seat_blocked'); go({}); await p; ok(c.S.mswap && c.S.mswap.seat === 't', 'reason: msw_other_seat_shut'); }
+  })());
+  ok(ws.includes("!mswKeeps(seatById(b.seat_id)) ? mswW('newAfter') : '下一個回合起用新模型'") && ws.includes("kind === 'model' && typeof mswKeeps === 'function' && !mswKeeps(s) ? mswW('newAfter')"), 'reason: msw_owner_window_words');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
