@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AB1–AB15 (001c4 12-14, DESIGN-agy-work-001c4-1214 part 1): the two boxes of an agy work seat.
-# Each, broken, turns its own test red. Run from the repo root. AB1–AB10 need macOS's sandbox.
+# AB1–AB18 (001c4 12-14, DESIGN-agy-work-001c4-1214 part 1): the two boxes of an agy work seat.
+# Each, broken, turns its own test red. Run from the repo root. AB1–AB10 and AB16–AB18 need macOS's sandbox.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 k() { python3 -I scripts/knife.py "crates/aibd/src/agy_box$1" "$2" "$3" --expect-fail "agy_box::tests::$4" \
@@ -15,16 +15,23 @@ k _brain.sb '(allow process-exec (literal (param "AGY")))' '(allow process-exec*
 # AB2 the brain reads every file, the login and the keys with it
 k _brain.sb '(allow file-read* (literal (param "AGY")))' '(allow file-read* (literal (param "AGY")) (subpath "/private"))' $B
 # AB3 the brain reaches every port of this machine (aibd's with them)
-k _brain.sb '(deny network-outbound (remote ip "localhost:*"))' '(allow network-outbound (remote ip "localhost:*"))' $B
-# AB4 too tight: the brain does not reach the seat's tools
-k .rs '        [HEAD, BRAIN, &port].concat(),' '        [HEAD, BRAIN, port.get(..0).unwrap_or_default()].concat(),' $B
+k _brain.sb '(allow process-exec (literal (param "AGY")))' '(allow process-exec (literal (param "AGY")))
+(allow network-outbound (remote ip "localhost:*"))' $B
+# AB4 too tight: the brain does not reach the seat's tools and the tunnel
+k .rs '        [HEAD, BRAIN, &ports].concat(),' '        [HEAD, BRAIN, ports.get(..0).unwrap_or_default()].concat(),' $B
 # AB5 the hands read the person's home
 k _hands.sb '(allow process-exec*)' '(allow process-exec*)
 (allow file-read* (subpath "/private"))' $H
 # AB6 the hands write git's own files
-k _hands.sb ' (subpath (param "GIT"))' '' $H
+k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)") ' '' $H
 # AB7 the hands write the folder Claude reads its set-up from
-k _hands.sb ' (subpath (param "W_CLAUDE"))' '' $H
+k _hands.sb ' (regex #"/[.][cC][lL][aA][uU][dD][eE](/|$)")' '' $H
+# AB16 only the project's own .git is closed, not one further down
+k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)")' '(subpath (string-append (param "WORK") "/.git"))' $H
+# AB17 a .GIT is not seen as a .git
+k _hands.sb '(regex #"/[.][gG][iI][tT](/|$)")' '(regex #"/[.]git(/|$)")' $H
+# AB18 the hands read other programs' words and environment (a seat's pass is in there)
+k _head.sb '(deny process-info*)' '(allow process-info*)' $H
 # AB8 the hands reach this machine's ports
 k _hands.sb '(allow system-sched)' '(allow system-sched)
 (allow network-outbound (remote ip "localhost:*"))' $H

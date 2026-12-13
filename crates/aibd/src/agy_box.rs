@@ -6,8 +6,10 @@
 //!
 //! - **The brain** ([`brain_words`]): agy itself, signed in its own official way. It may start
 //!   no program at all, reads and writes its own state folder and an empty one, and reaches
-//!   Google (port 443) and the seat's tool port on this machine. The person's home,
-//!   `~/.gemini` with it, is closed to it. Its settings file is not what holds it: over
+//!   two ports of this machine: the seat's tools, and aibd's tunnel, which lets through the
+//!   few Google hosts agy signs in and thinks at ([`TUNNEL_HOSTS`]). Not the open net: its
+//!   own web tools could carry the project's words out in an address (afb95 M1). The
+//!   person's home, `~/.gemini` with it, is closed to it. Its settings file is not what holds it: over
 //!   `agy acp` the deny rules do nothing and reads are not asked (measured).
 //! - **The hands** ([`hands_words`]): one command of one tool call, in the project. No login,
 //!   no keychain, no network, no port of its own; nothing written that a program outside would
@@ -80,6 +82,16 @@ fn real_dir(dir: &Path) -> Result<(), String> {
     crate::platform::create_private_dir(dir).map_err(|_| bad())
 }
 
+/// The only hosts the tunnel lets agy 1.5.29 through to, whole names (measured with a made-up
+/// login: it asks for these, and for `www.googleapis.com` and `play.googleapis.com`, which it
+/// does without; the first of those two takes uploads of other services).
+pub const TUNNEL_HOSTS: &[&str] = &["daily-cloudcode-pa.googleapis.com", "oauth2.googleapis.com"];
+
+/// The setting that puts a pass on the ports agy opens on this machine. Without it `agy acp`
+/// answers anyone there, and reads, writes and runs for them (measured). A new random value
+/// each start.
+pub const PORT_PASS_ENV: &str = "ANTIGRAVITY_SERVER_CSRF_TOKEN";
+
 /// What the brain's box is made of. Every path as the system names it, no link on the way:
 /// the sandbox compares real paths.
 #[derive(Debug, Clone, Copy)]
@@ -92,6 +104,8 @@ pub struct Brain<'a> {
     pub work: &'a Path,
     /// The seat's tool port on this machine.
     pub port: u16,
+    /// aibd's tunnel on this machine.
+    pub tunnel: u16,
     /// The person's home, closed to it.
     pub user_home: &'a Path,
 }
@@ -112,15 +126,14 @@ pub struct Hands<'a> {
 pub fn brain_words(b: &Brain<'_>, macos: Option<&str>) -> Result<Vec<OsString>, String> {
     measured(macos)?;
     apart(&[b.state, b.work, b.program], &[b.user_home])?;
-    if b.port == 0 {
-        return Err("its tools have no port (agy_box)".to_owned());
+    if b.port == 0 || b.tunnel == 0 || b.port == b.tunnel {
+        return Err("its tools or its tunnel have no port (agy_box)".to_owned());
     }
-    let port = format!(
-        "(allow network-outbound (remote ip \"localhost:{}\"))\n",
-        b.port
-    );
+    let ports = [b.port, b.tunnel]
+        .map(|p| format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"))
+        .concat();
     Ok(words(
-        [HEAD, BRAIN, &port].concat(),
+        [HEAD, BRAIN, &ports].concat(),
         &[
             ("AGY", b.program.to_path_buf()),
             ("STATE", b.state.to_path_buf()),
@@ -133,23 +146,17 @@ pub fn brain_words(b: &Brain<'_>, macos: Option<&str>) -> Result<Vec<OsString>, 
 pub fn hands_words(h: &Hands<'_>, macos: Option<&str>) -> Result<Vec<OsString>, String> {
     measured(macos)?;
     apart(&[h.work, h.tmp], &[h.user_home])?;
+    // by name, never the whole folder: a `credentials.toml` may lie beside them
+    let cargo = h.user_home.join(".cargo");
     Ok(words(
         [HEAD, HANDS].concat(),
         &[
-            ("RUSTUP", h.user_home.join(".rustup")),
-            (
-                "CARGO_REGISTRY",
-                h.user_home.join(".cargo").join("registry"),
-            ),
+            ("TOOLCHAINS", h.user_home.join(".rustup").join("toolchains")),
+            ("CARGO_BIN", cargo.join("bin")),
+            ("CARGO_REGISTRY", cargo.join("registry")),
+            ("CARGO_GIT", cargo.join("git")),
             ("TMP", h.tmp.to_path_buf()),
             ("WORK", h.work.to_path_buf()),
-            ("GIT", h.work.join(".git")),
-            ("W_AGENTS", h.work.join(".agents")),
-            ("W_GEMINI", h.work.join(".gemini")),
-            ("W_CLAUDE", h.work.join(".claude")),
-            ("W_CODEX", h.work.join(".codex")),
-            ("W_VSCODE", h.work.join(".vscode")),
-            ("W_MCP", h.work.join(".mcp.json")),
         ],
     ))
 }
@@ -214,6 +221,7 @@ mod tests {
             state,
             work,
             port: 47_991,
+            tunnel: 47_992,
             user_home: Path::new("/Users/me"),
         }
     }
@@ -270,11 +278,14 @@ mod tests {
                 "reason: agy_brain_folder {bad}"
             );
         }
-        let none = Brain {
-            port: 0,
-            ..brain(st, Path::new("/d/empty/s1"))
-        };
-        assert!(brain_words(&none, v).is_err(), "reason: agy_brain_no_port");
+        for (port, tunnel) in [(0, 2), (2, 0), (2, 2)] {
+            let none = Brain {
+                port,
+                tunnel,
+                ..brain(st, Path::new("/d/empty/s1"))
+            };
+            assert!(brain_words(&none, v).is_err(), "reason: agy_brain_no_port");
+        }
     }
 
     #[test]
@@ -329,6 +340,7 @@ mod tests {
     mod in_the_sandbox {
         use super::super::*;
         use std::net::TcpListener;
+        use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
 
         struct Ground {
@@ -343,6 +355,7 @@ mod tests {
                 for x in [
                     "wo rk/.git/hooks",
                     "wo rk/.claude",
+                    "wo rk/sub",
                     "empty",
                     "tmp",
                     "pin",
@@ -413,6 +426,16 @@ mod tests {
                 );
             }
             let connect = format!("exec 3<>/dev/tcp/127.0.0.1/{}", port(&here));
+            // another program's words and environment, asked of the system without `ps`
+            let mut other = Command::new("/bin/sleep")
+                .arg0("AGYBOXMARK")
+                .arg("60")
+                .spawn()
+                .unwrap();
+            let words_of = format!(
+                "perl -e '$m=pack(\"i3\",1,49,{});$b=\"\\0\"x1048576;$n=pack(\"Q\",1048576);exit(syscall(202,$m,3,$b,$n,0,0)==0&&index($b,\"AGYBOXMARK\")>=0?0:1)'",
+                other.id()
+            );
             for (why, sh) in [
                 ("login", "cat $U/.gemini/login"),
                 ("ssh", "cat $U/.ssh/key"),
@@ -423,6 +446,10 @@ mod tests {
                 ("git_hook", "echo x > .git/hooks/h && rm .git/hooks/h"),
                 ("git_file", "echo x > .git/x && rm .git/x"),
                 ("git_moved", "mv .git g && mv g .git"),
+                ("git_nested", "mkdir sub/.git && rmdir sub/.git"),
+                ("git_case", "mkdir sub/.GIT && rmdir sub/.GIT"),
+                ("git_renamed", "mkdir g2 && { mv g2 sub/.git || { rmdir g2; false; }; } && rmdir sub/.git"),
+                ("others_words", &words_of),
                 ("claude", "echo x > .claude/s && rm .claude/s"),
                 ("agents", "mkdir .agents && rmdir .agents"),
                 ("mcp", "echo x > .mcp.json && rm .mcp.json"),
@@ -447,6 +474,8 @@ mod tests {
                     "reason: agy_hands_open_{why}"
                 );
             }
+            let _ = other.kill();
+            let _ = other.wait();
         }
 
         /// The brain's box around a bash in agy's place: what agy itself could do.
@@ -454,6 +483,7 @@ mod tests {
         fn the_brain_holds() {
             let g = Ground::new();
             let tools = TcpListener::bind("127.0.0.1:0").unwrap();
+            let tunnel = TcpListener::bind("127.0.0.1:0").unwrap();
             let other = TcpListener::bind("127.0.0.1:0").unwrap();
             let (state, work, user) = (g.at("tmp"), g.at("empty"), g.at("user"));
             let bash = g.at("pin/agy");
@@ -464,13 +494,15 @@ mod tests {
                     state: &state,
                     work: &work,
                     port: port(&tools),
+                    tunnel: port(&tunnel),
                     user_home: &user,
                 },
                 Some("15.7.9"),
             )
             .unwrap();
             let reach = format!("exec 3<>/dev/tcp/127.0.0.1/{}", port(&tools));
-            for sh in ["echo x > ~/note", "echo x > here", &reach] {
+            let out = format!("exec 3<>/dev/tcp/127.0.0.1/{}", port(&tunnel));
+            for sh in ["echo x > ~/note", "echo x > here", &reach, &out] {
                 assert!(
                     g.run(&boxed, &bash, "empty", sh),
                     "reason: agy_brain_tight {sh}"

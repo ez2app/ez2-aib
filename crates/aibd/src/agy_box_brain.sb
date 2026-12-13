@@ -3,5 +3,3 @@
 (allow file-read* file-write* (subpath (param "STATE")) (subpath (param "WORK")))
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
-(allow network-outbound (remote ip "*:443") (literal "/private/var/run/mDNSResponder"))
-(deny network-outbound (remote ip "localhost:*"))
