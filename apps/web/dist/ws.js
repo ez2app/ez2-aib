@@ -9070,7 +9070,15 @@
   // 推上去照 7b81e IFACE-owner-touch r3 補(d6bea879a3):repo_push {repo, branch}(+ 重送 ticket),頭碼與遠端 aibd 自己讀;202 不帶 plan ⇒ 用送回倉那次的分支與頭;200 {repo, branch, sha, remote_host}。
   // 開 PR 照 r4 補(7b81e 4de2bce5d2,519d0 22:30 內建頁叫 + 每次指紋):pr_open {repo, branch, title, body}(+ 同一份原字重送 ticket);200 {number, url, draft: true, base: main};
   // 現在每台都回 503 pr_open_unavailable(還沒有 GitHub 權杖,問指紋之前)⇒ 不當錯誤,鈕停用寫原因。aibd 回 unknown_act_type / repo_push_off / page_only ⇒ 收起那顆鈕、寫原因。只推 web/<碼>-<MMDD>-<n>
+  // aibd 說這台沒有推送要用的程式(reason push_platform;今天 Windows 一律如此,開驗證窗前就說)。四語;不寫路徑
+  const PUSH_PLAT = {
+    'zh-TW': '這台的 AIB 還不能從網頁推上去(Windows 還沒支援,或這台沒有 git)。分支好好的在這台,沒有動。',
+    en: 'AIB on this computer cannot push from the web page yet (Windows is not supported yet, or git is missing here). The branch is still on this computer, unchanged.',
+    ja: 'このパソコンの AIB は、まだウェブ画面からプッシュできません(Windows は未対応、または git がありません)。ブランチはこのパソコンにそのまま残っています。',
+    ko: '이 컴퓨터의 AIB는 아직 웹 화면에서 푸시할 수 없습니다(Windows는 아직 지원되지 않거나 git이 없습니다). 브랜치는 이 컴퓨터에 그대로 있습니다.',
+  };
   const PUSH_WHY = {
+    get push_platform() { return PUSH_PLAT[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PUSH_PLAT['zh-TW']; },
     unknown_act_type: '推上去要等後端(7b81e 的 repo_push 還沒進這台的 AIB)', branch_not_web: '只能推 web/<碼>-<MMDD>-<n> 這種分支',
     repo_push_off: '這台沒開從頁面推上去', page_only: '只有這台內建的頁面能推', push_fields: '頁面送的欄位不對(請回報頁面工程席)', push_branch: '只能推 web/<碼>-<MMDD>-<n> 這種分支',
     push_repo_unknown: '找不到這個登記倉', push_branch_unknown: '倉裡沒有這條分支', push_no_remote: '這個倉沒有設定遠端', push_repo_unsafe: '登記倉自己的設定指到程式,AIB 不在那裡跑 git',
@@ -9150,7 +9158,7 @@
       // pv8 第 9 格:這個倉沒有權杖 ⇒ aibd 在指紋窗前就說,這裡直接出權杖卡;權杖被 GitHub 拒 ⇒ 講哪裡不對
       const slug = e && e.body && typeof e.body.token_for === 'string' && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(e.body.token_for) ? e.body.token_for : '';
       if (rs === 'gh_token_missing' && slug) S.ghTok = { seat: id, slug, left: null, msg: '這個倉還沒有 GitHub 權杖;存好之後再按一次「推上去」' };
-      else if (rs === 'unknown_act_type' || rs === 'repo_push_off' || rs === 'page_only') S.pushOff = (typeof fpSay === 'function' ? fpSay : (t) => t)(PUSH_WHY[rs]);
+      else if (rs === 'unknown_act_type' || rs === 'repo_push_off' || rs === 'page_only' || rs === 'push_platform') S.pushOff = (typeof fpSay === 'function' ? fpSay : (t) => t)(PUSH_WHY[rs]);
       else S.pushMsg = { seat: id, bad: true, text: /^gh_token_/.test(String(rs)) && GHTOK_WHY[rs] ? (typeof fpSay === 'function' ? fpSay : (t) => t)(GHTOK_WHY[rs]) : pushWhy(PUSH_WHY, e) };
     }
     S.pushF = null; render();
