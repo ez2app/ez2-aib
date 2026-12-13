@@ -530,7 +530,14 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                                             || matches!(b, b'.' | b'_' | b'-' | b'/' | b':' | b'~')
                                     })
                             })?;
-                            format!("把管夥伴用測試機的 AI 夥伴 @{code}{who}換成型號 {m} 再開")
+                            // the same words as 再啟動: only claude goes on with its conversation
+                            let memory = match v["provider"].as_str() {
+                                Some("claude") => "",
+                                _ => ",會是新對話、不記得前面說過的",
+                            };
+                            format!(
+                                "把管夥伴用測試機的 AI 夥伴 @{code}{who}換成型號 {m} 再開{memory}"
+                            )
                         }
                         _ => return None,
                     }
@@ -2899,6 +2906,26 @@ mod tests {
                 crate::managed_host_web::OP_OPEN_HOST,
                 r#"{"kind":"reopen_host","act":"model","seat_id":"seat_33ff9a0b1c2d3e4f","model":"opus","provider":"claude","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
                 "把管夥伴用測試機的 AI 夥伴 @33ff9(claude,人格 abcdef)換成型號 opus 再開:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"model","seat_id":"seat_33ff9a0b1c2d3e4f","model":"m-1","provider":"codex","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "把管夥伴用測試機的 AI 夥伴 @33ff9(codex,人格 abcdef)換成型號 m-1 再開,會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"model","seat_id":"seat_33ff9a0b1c2d3e4f","model":"m-1","provider":"grok","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "把管夥伴用測試機的 AI 夥伴 @33ff9(grok,人格 abcdef)換成型號 m-1 再開,會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"model","seat_id":"seat_33ff9a0b1c2d3e4f","model":"m-1","provider":"copilot","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "把管夥伴用測試機的 AI 夥伴 @33ff9(copilot,人格 abcdef)換成型號 m-1 再開,會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
+            ),
+            (
+                crate::managed_host_web::OP_OPEN_HOST,
+                r#"{"kind":"reopen_host","act":"model","seat_id":"seat_33ff9a0b1c2d3e4f","model":"m-1","provider":"agy","persona_uid":"abcdef","mode":"host","hosts":[{"id":"h_1","name":"box-1","addr":"192.0.2.10","port":22,"user":"tester","fingerprint":"SHA256:ab"}]}"#,
+                "把管夥伴用測試機的 AI 夥伴 @33ff9(agy,人格 abcdef)換成型號 m-1 再開,會是新對話、不記得前面說過的:它能在這 1 台跑任何指令,之後不會再逐條問你:box-1(tester@192.0.2.10 埠 22,主機鑰匙 SHA256:ab)",
             ),
             (
                 crate::managed_host_web::OP_REMOVE,

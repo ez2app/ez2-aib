@@ -9962,5 +9962,10 @@ lateChecks.push((async () => {
     for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) for (const mode of ['dgrs', 'host']) { c.lang = l; const s = st('s', { provider: p, mode }); c.S.seats = [s];
       const after = (w) => JSON.stringify(w[1]), r = after(c.W.seat_restart({ seat_id: 's' })), m = after(c.W.seat_model_set({ seat_id: 's', model: 'x' })), tip = c.R.srCol(s, 'go'), want = p !== 'claude', has = (x) => x.includes(MEM[l]);
       ok(has(r) === want, 'reason: restart_window_memory ' + [p, mode, l, r].join(' ')); ok(has(m) === want, 'reason: msw_owner_window_words ' + [p, mode, l, m].join(' ')); ok(has(tip) === want, 'reason: restart_button_memory ' + [p, l, tip].join(' ')); if (want && mode === 'host') ok(r.includes(c.R.srW('aNew')), 'reason: restart_host_card ' + r); } }
+  { // 夥伴列裡停下的席,那顆「再啟動」的說明也照品牌(afb95 L1:只測了 srCol 那一顆)
+    const c = mk(), a3 = ws.indexOf('  const SR_W = {'), b3 = ws.indexOf('\n', ws.indexOf('  const srAgain = ', a3)) + 1, from = ws.indexOf('stoppedSeats().map((s) => `<span class="ppw">'), to = ws.indexOf("`).join('')}", from) + 11;
+    ok(from > 0 && to > from, 'reason: restart_row_not_found'); Object.assign(c, { stoppedSeats: () => c.S.seats, srMark: () => '', logo: () => '', seatTail: () => '', srTag: () => '', treeBtn: () => '', ctxBar: () => '', srCode: () => '', srStuck: () => false });
+    vm.runInContext(ws.slice(a3, b3) + 'this.Q = { srW, row: () => ' + ws.slice(from, to) + ' };', c);
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.Q.row(); ok(h.includes('data-restart="s" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_row_memory ' + [p, l, h].join(' ')); } }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

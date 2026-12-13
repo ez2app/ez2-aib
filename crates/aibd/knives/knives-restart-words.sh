@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RW1-RW6: only a claude seat is told that it goes on with its conversation when it is started again; codex, grok,
-# copilot and agy have a new one, and the page and the owner's window both say so. RW1-RW4 turn
-# the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red, RW5-RW6
+# RW1-RW8: only a claude seat is told that it goes on with its conversation when it is started again; codex, grok,
+# copilot and agy have a new one, and the page and the owner's window both say so. RW1-RW4 and RW7 turn
+# the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs) red, RW5-RW6 and RW8
 # the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead (owner_ok.rs).
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -25,3 +25,7 @@ k apps/web/dist/ws.js "It starts a new conversation with the permission set now;
 w crates/aibd/src/owner_ok.rs '"restart" if v["provider"] == "claude" => {' '"restart" if v["provider"] != "none" => {'
 # RW6 the owner's window says claude has a new conversation (red on the claude row)
 w crates/aibd/src/owner_ok.rs '"restart" if v["provider"] == "claude" => {' '"restart" if v["provider"] == "none" => {'
+# RW7 the button in the partner row says every brand keeps its conversation (red on restart_row_memory)
+k apps/web/dist/ws.js 'class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}"' 'class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW("againT", seatName(s)))}"'
+# RW8 the owner's window for another model says nothing of the conversation (red on the codex model row)
+w crates/aibd/src/owner_ok.rs '_ => ",會是新對話、不記得前面說過的",' '_ => "",'
