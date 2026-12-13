@@ -1519,6 +1519,62 @@ mod tests {
         );
     }
 
+    /// The real scan, built beside this test program by the same cargo. The stand-ins say what
+    /// aibd does with an answer, never that the scan takes the question (afb95 M6).
+    fn real_scan() -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        let profile = exe.parent().and_then(Path::parent).unwrap();
+        let o = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["build", "-q", "--locked", "-p", "aib-public-leak"])
+            .arg("--target-dir")
+            .arg(profile.parent().unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        profile.join("aib-public-leak")
+    }
+
+    #[test]
+    fn the_real_scan_lets_a_clean_branch_out_and_holds_a_listed_word() {
+        let scan = real_scan();
+        for (word, want) in [("notthere", Ok(())), ("secretword", Err("push_leak"))] {
+            let w = world();
+            g(&w.repo, &["checkout", "-q", BRANCH]);
+            std::fs::write(w.repo.join("s.txt"), "a secretword here").unwrap();
+            g(&w.repo, &["add", "."]);
+            g(&w.repo, &["commit", "-q", "-m", "three"]);
+            g(&w.repo, &["checkout", "-q", "main"]);
+            // its own home, so this machine's private list is not read
+            let home = w.data.join("home");
+            std::fs::create_dir_all(home.join(".ez2-aib")).unwrap();
+            std::fs::write(home.join(".ez2-aib").join("public-denylist"), word).unwrap();
+            let run = w.data.join("leak-real");
+            script(
+                &run,
+                &format!(
+                    "HOME='{}' exec '{}' \"$@\"",
+                    home.display(),
+                    scan.display()
+                ),
+            );
+            let t = target(&w.data, "demo", BRANCH, &w.hooks).unwrap();
+            let got = push(&w.data, &w.hooks, &t, Some(&run), None)
+                .map(|_| ())
+                .map_err(|r| r.1);
+            assert_eq!(got, want, "reason: real_scan_{word}");
+            assert_eq!(
+                remote_has(&w, &format!("refs/heads/{BRANCH}")),
+                want.is_ok().then_some(t.sha),
+                "reason: remote_after_{word}"
+            );
+        }
+    }
+
     #[test]
     fn what_changed_since_the_fingerprint_is_not_pushed() {
         // the branch moved
