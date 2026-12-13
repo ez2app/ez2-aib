@@ -4658,24 +4658,28 @@
   const MSW_W = {
     'zh-TW': { btn: '換模型', keepRun: '會停掉這一席,再接回同一段對話。它在背景跑的工作也會停。', newRun: '會停掉這一席,再開一段新對話;它不會記得前面說過的話,畫面上的紀錄還在。它在背景跑的工作也會停。要留內容,先叫它寫交接單;換好後,第一句叫它讀那份。',
       keepIdle: '這一席現在沒在跑;換好後會把它開起來,接回同一段對話。', newIdle: '這一席現在沒在跑;換好後會把它開起來,是一段新對話;它不會記得前面說過的話,畫面上的紀錄還在。要留內容,先別換。',
-      now: '現在:{a}', none: '沒有指定(用品牌自己的預設)', cur: '{a}(現在)', pick: '選一個模型', other: '其他…', noList: '讀不到這家的模型清單,請打模型名稱', ph: '模型名稱,例:sonnet', aria: '換成哪個模型',
+      now: '現在:{a}', none: '沒有指定(用品牌自己的預設)', cur: '{a}(現在)', pick: '選一個模型', other: '其他…', noList: '讀不到這家的模型清單,請打模型名稱', ph: '模型名稱', aria: '換成哪個模型',
       goKeep: '換,接著做', goNew: '換,開新對話', no: '取消', busy: '處理中…', need: '先選一個模型', same: '已經是這個模型', okKeep: '{w} 換成 {b}(原本是 {a}),接著原本的對話做', okNew: '{w} 換成 {b}(原本是 {a}),這是新對話,它不記得前面的',
-      halted: '模型已經換成 {b},但這一席沒接回來:{y}', opening: '模型已經換成 {b},這一席已經有人在開了;先看標頭的模型', unsure: '不確定換了沒,先看標頭的模型', sw: '這台沒開「能改程式」的開關。', noMode: '沒有換:這一席沒記下權限,請開新的一席', newAfter: '停掉後開一段新對話;它不會記得前面說過的話' },
+      halted: '模型已經換成 {b},但這一席沒接回來:{y}', opening: '模型已經換成 {b},這一席已經有人在開了;先看標頭的模型', unsure: '不確定換了沒,先看標頭的模型', sw: '這台沒開「能改程式」的開關。', noMode: '沒有換:這一席沒記下權限,請開新的一席', newAfter: '停掉後開一段新對話;它不會記得前面說過的話',
+      busyNow: '這一席正在做事,等這一輪做完再換', shape: '模型名稱只能是英文、數字和 . _ : / -(最多 64 字)', stopUn: '模型換好了,但舊的那段沒確定停掉;等它停了按「再啟動」', ownPage: '用戶資料夾有自己的頁時不能換模型' },
     en: { btn: 'Change model', keepRun: 'This stops the partner, then picks the same conversation up again. Work it has running in the background stops too.', newRun: 'This stops the partner, then starts a new conversation; it will not remember what was said before, though the record stays on screen. Work it has running in the background stops too. To keep the content, have it write a handoff note first; after the change, tell it to read that note first.',
       keepIdle: 'This partner is not running now; the change will start it and pick the same conversation up again.', newIdle: 'This partner is not running now; the change will start it in a new conversation; it will not remember what was said before, though the record stays on screen. To keep the content, do not change it yet.',
-      now: 'Now: {a}', none: 'not set (the brand’s own default)', cur: '{a} (now)', pick: 'Choose a model', other: 'Other…', noList: 'The model list for this brand could not be read; type the model name', ph: 'Model name, e.g. sonnet', aria: 'Change to which model',
+      now: 'Now: {a}', none: 'not set (the brand’s own default)', cur: '{a} (now)', pick: 'Choose a model', other: 'Other…', noList: 'The model list for this brand could not be read; type the model name', ph: 'Model name', aria: 'Change to which model',
       goKeep: 'Change and go on', goNew: 'Change, new conversation', no: 'Cancel', busy: 'Working…', need: 'Choose a model first', same: 'It already uses this model', okKeep: '{w} now uses {b} (was {a}) and goes on with its conversation', okNew: '{w} now uses {b} (was {a}); this is a new conversation and it does not remember the earlier one',
-      halted: 'The model is now {b}, but the partner did not come back: {y}', opening: 'The model is now {b}; something else is already starting this partner. Check the model in the header first', unsure: 'Not sure whether it changed; check the model in the header first', sw: '“Can change code” is not switched on for this computer.', noMode: 'Not changed: this partner has no recorded permission; open a new one', newAfter: 'It stops, then starts a new conversation; it will not remember what was said before' },
+      halted: 'The model is now {b}, but the partner did not come back: {y}', opening: 'The model is now {b}; something else is already starting this partner. Check the model in the header first', unsure: 'Not sure whether it changed; check the model in the header first', sw: '“Can change code” is not switched on for this computer.', noMode: 'Not changed: this partner has no recorded permission; open a new one', newAfter: 'It stops, then starts a new conversation; it will not remember what was said before',
+      busyNow: 'This partner is working; change the model when this turn is over', shape: 'A model name has only letters, digits and . _ : / - (64 at most)', stopUn: 'The model is changed, but the old session is not known to have stopped; start the partner again when it has', ownPage: 'The model cannot be changed while your own folder has its own page' },
     ja: { btn: 'モデルを変更', keepRun: 'このパートナーを止めてから、同じ会話に戻します。裏で動いている作業も止まります。', newRun: 'このパートナーを止めてから、新しい会話を始めます。これまでの話は覚えていません(画面の記録は残ります)。裏で動いている作業も止まります。内容を残すには、先に引き継ぎメモを書かせ、変更後の最初の一言でそれを読ませてください。',
       keepIdle: 'このパートナーは今動いていません。変更すると起動し、同じ会話に戻ります。', newIdle: 'このパートナーは今動いていません。変更すると新しい会話で起動します。これまでの話は覚えていません(画面の記録は残ります)。内容を残すには、まだ変更しないでください。',
-      now: '現在:{a}', none: '指定なし(ブランドの既定)', cur: '{a}(現在)', pick: 'モデルを選ぶ', other: 'その他…', noList: 'このブランドのモデル一覧を読めません。モデル名を入力してください', ph: 'モデル名(例:sonnet)', aria: 'どのモデルに変えるか',
+      now: '現在:{a}', none: '指定なし(ブランドの既定)', cur: '{a}(現在)', pick: 'モデルを選ぶ', other: 'その他…', noList: 'このブランドのモデル一覧を読めません。モデル名を入力してください', ph: 'モデル名', aria: 'どのモデルに変えるか',
       goKeep: '変更して続ける', goNew: '変更して新しい会話', no: 'キャンセル', busy: '処理中…', need: '先にモデルを選んでください', same: 'すでにこのモデルです', okKeep: '{w} を {b} に変更しました(前は {a})。元の会話を続けます', okNew: '{w} を {b} に変更しました(前は {a})。新しい会話なので、前の話は覚えていません',
-      halted: 'モデルは {b} に変わりましたが、このパートナーは戻っていません:{y}', opening: 'モデルは {b} に変わりました。このパートナーはすでに別の操作で起動中です。先に見出しのモデルを確認してください', unsure: '変わったかどうか分かりません。先に見出しのモデルを確認してください', sw: 'このパソコンでは「コードを変更できる」がオンになっていません。', noMode: '変更していません:このパートナーには権限の記録がありません。新しく開いてください', newAfter: '止めてから新しい会話を始めます。これまでの話は覚えていません' },
+      halted: 'モデルは {b} に変わりましたが、このパートナーは戻っていません:{y}', opening: 'モデルは {b} に変わりました。このパートナーはすでに別の操作で起動中です。先に見出しのモデルを確認してください', unsure: '変わったかどうか分かりません。先に見出しのモデルを確認してください', sw: 'このパソコンでは「コードを変更できる」がオンになっていません。', noMode: '変更していません:このパートナーには権限の記録がありません。新しく開いてください', newAfter: '止めてから新しい会話を始めます。これまでの話は覚えていません',
+      busyNow: 'このパートナーは作業中です。この回が終わってから変更してください', shape: 'モデル名に使えるのは英数字と . _ : / - だけです(64 文字まで)', stopUn: 'モデルは変わりましたが、前のセッションが止まったか確認できません。止まってからもう一度起動してください', ownPage: 'ユーザーフォルダーに独自のページがある間は、モデルを変更できません' },
     ko: { btn: '모델 바꾸기', keepRun: '이 파트너를 멈춘 뒤 같은 대화로 다시 이어 갑니다. 뒤에서 돌고 있는 작업도 멈춥니다.', newRun: '이 파트너를 멈춘 뒤 새 대화를 시작합니다. 앞에서 한 말은 기억하지 못하며 화면의 기록은 남습니다. 뒤에서 돌고 있는 작업도 멈춥니다. 내용을 남기려면 먼저 인계 노트를 쓰게 하고, 바꾼 뒤 첫마디로 그것을 읽게 하세요.',
       keepIdle: '이 파트너는 지금 돌고 있지 않습니다. 바꾸면 켜지고 같은 대화로 다시 이어 갑니다.', newIdle: '이 파트너는 지금 돌고 있지 않습니다. 바꾸면 새 대화로 켜집니다. 앞에서 한 말은 기억하지 못하며 화면의 기록은 남습니다. 내용을 남기려면 아직 바꾸지 마세요.',
-      now: '지금: {a}', none: '지정 안 함(브랜드 기본값)', cur: '{a}(지금)', pick: '모델 고르기', other: '기타…', noList: '이 브랜드의 모델 목록을 읽지 못했습니다. 모델 이름을 입력하세요', ph: '모델 이름(예: sonnet)', aria: '어떤 모델로 바꿀지',
+      now: '지금: {a}', none: '지정 안 함(브랜드 기본값)', cur: '{a}(지금)', pick: '모델 고르기', other: '기타…', noList: '이 브랜드의 모델 목록을 읽지 못했습니다. 모델 이름을 입력하세요', ph: '모델 이름', aria: '어떤 모델로 바꿀지',
       goKeep: '바꾸고 이어서 하기', goNew: '바꾸고 새 대화', no: '취소', busy: '처리 중…', need: '먼저 모델을 고르세요', same: '이미 이 모델입니다', okKeep: '{w} 모델을 {b}(으)로 바꿨습니다(이전: {a}). 원래 대화를 이어 갑니다', okNew: '{w} 모델을 {b}(으)로 바꿨습니다(이전: {a}). 새 대화라서 앞의 내용은 기억하지 못합니다',
-      halted: '모델은 {b}(으)로 바뀌었지만 이 파트너가 다시 켜지지 않았습니다: {y}', opening: '모델은 {b}(으)로 바뀌었습니다. 이 파트너는 이미 다른 곳에서 켜는 중입니다. 먼저 머리글의 모델을 확인하세요', unsure: '바뀌었는지 알 수 없습니다. 먼저 머리글의 모델을 확인하세요', sw: '이 컴퓨터에서 "코드 변경 가능"이 켜져 있지 않습니다.', noMode: '바꾸지 않았습니다: 이 파트너에는 권한 기록이 없습니다. 새로 여세요', newAfter: '멈춘 뒤 새 대화를 시작합니다. 앞에서 한 말은 기억하지 못합니다' },
+      halted: '모델은 {b}(으)로 바뀌었지만 이 파트너가 다시 켜지지 않았습니다: {y}', opening: '모델은 {b}(으)로 바뀌었습니다. 이 파트너는 이미 다른 곳에서 켜는 중입니다. 먼저 머리글의 모델을 확인하세요', unsure: '바뀌었는지 알 수 없습니다. 먼저 머리글의 모델을 확인하세요', sw: '이 컴퓨터에서 "코드 변경 가능"이 켜져 있지 않습니다.', noMode: '바꾸지 않았습니다: 이 파트너에는 권한 기록이 없습니다. 새로 여세요', newAfter: '멈춘 뒤 새 대화를 시작합니다. 앞에서 한 말은 기억하지 못합니다',
+      busyNow: '이 파트너는 작업 중입니다. 이번 턴이 끝난 뒤 바꾸세요', shape: '모델 이름에는 영문, 숫자와 . _ : / - 만 쓸 수 있습니다(최대 64자)', stopUn: '모델은 바뀌었지만 이전 세션이 멈췄는지 확인되지 않았습니다. 멈춘 뒤 다시 시작하세요', ownPage: '사용자 폴더에 자체 페이지가 있으면 모델을 바꿀 수 없습니다' },
   };
   const mswW = (k, x) => String((MSW_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || MSW_W['zh-TW'])[k]).replace(/\{([wabys])\}/g, (_, n) => String((x && x[n]) || ''));
   const mswKeeps = (s) => !!s && pvKey(s.provider) === 'claude';
@@ -4712,7 +4716,11 @@
     S.mswap = { seat: id, card: card || '', at, v, sel: !v ? '' : L.some((m) => m.id === v) ? v : '*', busy: false, msg: '' };
   }
   const mswFocus = () => { const q = (x) => document.querySelector(x), i = (S.card && q('dialog [data-mswin]')) || q('[data-mswin]') || q('[data-ddk="msw"]'); if (i) i.focus(); };
-  function mswShut() { const M = S.mswap; if (!M || M.busy) return; S.mswap = null; S.dd = null; render(); if (M.at === 'top') { const b = document.querySelector('[data-mswtop]'); if (b) b.focus(); } }
+  function mswBack() {
+    const b = document.querySelector('[data-mswtop]');
+    if (b) b.focus();
+  }
+  function mswShut() { const M = S.mswap; if (!M || M.busy) return; S.mswap = null; S.dd = null; render(); if (M.at === 'top') mswBack(); }
   // 標頭那列的鍵盤:Esc 取消、輸入框 Enter 送出;組字中都不動
   function mswKey(e) {
     const t = e.target; if (!S.mswap || S.mswap.at !== 'top' || !t || !t.closest || !t.closest('.mswrow') || imeBusy(e)) return false;
@@ -4720,10 +4728,11 @@
     if (e.key === 'Enter' && !imeBusy(e) && t.dataset && t.dataset.mswin) { mswGo(); return true; }
     return false;
   }
-  // 失敗分三種:沒有換(框留著)、換了但沒接回來、不確定。表外的碼一律當不確定
-  const MSW_NOT = ['seat_busy', 'seat_model_shape', 'seat_model_fields', 'seat_model_built_in_page_only', 'seat_not_found', 'seat_archived', 'no_mode', 'dry_run_unsupported', 'unknown_act_type', 'invalid_request', 'pair_touch_limited', 'pair_touch_busy', 'pair_touch_cooling', 'needs_fingerprint', 'carried_pair_read_and_safe_only'];
+  // 失敗分三種:沒有換(框留著)、換了但沒接回來、不確定。表外的碼一律當不確定;
+  // seat_not_found / seat_archived 也是:aibd 寫模型之前和寫好之後重開那一步都可能回
+  const MSW_NOT = ['seat_busy', 'seat_model_shape', 'seat_model_fields', 'seat_model_built_in_page_only', 'no_mode', 'dry_run_unsupported', 'unknown_act_type', 'invalid_request', 'pair_touch_limited', 'pair_touch_busy', 'pair_touch_cooling', 'needs_fingerprint', 'carried_pair_read_and_safe_only'];
   function mswFail(e, v) {
-    const c = String((e && (e.code || (e.body && e.body.code) || e.reason)) || ''), known = Object.prototype.hasOwnProperty.call(MODEL_ERR, c) ? MODEL_ERR[c] : '';
+    const c = String((e && (e.code || (e.body && e.body.code) || e.reason)) || ''), W = { seat_busy: 'busyNow', seat_model_shape: 'shape', stop_unconfirmed: 'stopUn', seat_model_built_in_page_only: 'ownPage' }, known = Object.prototype.hasOwnProperty.call(W, c) ? mswW(W[c]) : '';
     if (c === 'no_mode') return { keep: true, t: mswW('noMode') };
     if (MSW_NOT.includes(c) || /^(finger|owner_check)_/.test(c)) return { keep: true, t: known || actRefused(e) || (e && e.pageMsg) || errText(e) };
     if (c === 'restart_refused') return { keep: false, t: mswW('halted', { b: v, y: restartWhyOf(e) }) };
@@ -4740,6 +4749,7 @@
     return `<span class="dd${open ? ' open' : ''}"><button type="button" class="k ddb" data-ddk="${esc(key)}" aria-haspopup="listbox" aria-expanded="${open}" aria-label="${esc(aria)}"${dis ? ' disabled' : ''}><span class="ddv">${esc(cur.t)}</span>${chvSpan(open, 'evchv ddc')}</button>${L}</span>`;
   }
   function ddFocus(key, inList) {
+    if (key === 'msw' && !inList && S.mswap && S.mswap.sel === '*') return mswFocus(); // 選了「其他…」:游標進輸入框
     const q = (sel) => document.querySelector(sel);
     const b = inList ? q(`[data-ddpick="${CSS.escape(key)}"][aria-selected="true"]:not([disabled])`) || q(`[data-ddpick="${CSS.escape(key)}"]:not([disabled])`) : q(`[data-ddk="${CSS.escape(key)}"]`);
     if (b) b.focus();
@@ -4753,7 +4763,7 @@
   // 點選單鈕開關、點一項就選;點別處收起選單(那一下照常往下做,回 false)
   function ddClick(x) {
     const b = x.closest('[data-ddk]'); if (b) { if (!b.disabled) { const k = b.dataset.ddk; S.dd = S.dd === k ? null : k; render(); ddFocus(k, S.dd === k); } return true; }
-    const o = x.closest('[data-ddpick]'); if (o) { if (!o.disabled) { const k = o.dataset.ddpick; S.dd = null; ddPick(k, o.dataset.ddv); render(); if (k === 'msw' && S.mswap && S.mswap.sel === '*') mswFocus(); else ddFocus(k, false); } return true; }
+    const o = x.closest('[data-ddpick]'); if (o) { if (!o.disabled) { const k = o.dataset.ddpick; S.dd = null; ddPick(k, o.dataset.ddv); render(); ddFocus(k, false); } return true; }
     if (S.dd && !x.closest('.dd')) { S.dd = null; render(); }
     return false;
   }
@@ -4789,7 +4799,7 @@
   async function mswGo() {
     const M = S.mswap; if (!M || M.busy) return;
     const s = seatById(M.seat) || { seat_id: M.seat }, v = mswVal(M), was = String(s.model || '');
-    const no = !v ? mswW('need') : !MODEL_RE.test(v) ? MODEL_ERR.seat_model_shape : v === was ? mswW('same') : '';
+    const no = !v ? mswW('need') : !MODEL_RE.test(v) ? mswW('shape') : v === was ? mswW('same') : '';
     if (no) { M.msg = no; return render(); }
     const keeps = mswKeeps(s); S.dd = null; M.busy = true; M.msg = ""; render();
     try {
@@ -15130,7 +15140,7 @@
       }
       S.sending = false; render(); tick(true); return;
     }
-    const msw = x.closest('[data-msw]'); if (msw) { const sid = msw.dataset.msw; mswOpen(sid, msw.dataset.mswcard, msw.dataset.mswtop ? 'top' : 'card'); render(); if (S.mswap) mswFocus(); else { const b = document.querySelector('[data-mswtop]'); if (b) b.focus(); } return; }
+    const msw = x.closest('[data-msw]'); if (msw) { const sid = msw.dataset.msw; mswOpen(sid, msw.dataset.mswcard, msw.dataset.mswtop ? 'top' : 'card'); render(); if (S.mswap) mswFocus(); else mswBack(); return; }
     if (x.closest('[data-mswgo]')) return mswGo();
     if (x.closest('[data-mswx]')) return mswShut();
     const rs = x.closest('[data-restart]');

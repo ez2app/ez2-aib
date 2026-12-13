@@ -65,3 +65,7 @@ k apps/web/dist/ws.js "o && o.seat === id ? mswVal(o) : ''" "''"
 k apps/web/dist/ws.js "cur = String(s.model || '');" "cur = String(s.model || 'sonnet');"
 # MB24 a code the page does not know is put down as not changed (red on msw_unsure_not_said zz_new)
 k apps/web/dist/ws.js "if (MSW_NOT.includes(c) || " "if (c === 'zz_new' || MSW_NOT.includes(c) || "
+# MB25 a refusal that may come after the model is written is put down as not changed (red on msw_unsure_not_said seat_archived)
+k apps/web/dist/ws.js "const MSW_NOT = ['seat_busy', " "const MSW_NOT = ['seat_archived', 'seat_busy', "
+# MB26 every reader gets the refusal in Chinese (red on msw_refusal_in_chinese)
+k apps/web/dist/ws.js "call(W, c) ? mswW(W[c]) : ''" "call(W, c) ? MODEL_ERR[c] : ''"
