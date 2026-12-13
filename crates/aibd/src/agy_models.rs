@@ -6,7 +6,8 @@
 //! the list of the account that is logged in and runs no turn.
 //!
 //! - Only the program a seat would run is asked ([`crate::agy_pin`]), in the environment a
-//!   login gets: the same HOME, no browser. Only when agy can be opened here (logged in): asked
+//!   login gets: the same HOME, no browser; its working folder is an empty one of aibd's
+//!   ([`FOLDER`], 001c4 12-14), never a project. Only when agy can be opened here (logged in): asked
 //!   without a login it could start one.
 //! - Asked off the request: a page that reads `GET /api/v1/version` gets the list kept here and,
 //!   when that is older than [`FRESH`], a new asking begins. A list that changed is journalled
@@ -28,6 +29,8 @@ pub const CHANGED: &str = "models.changed";
 /// A list this young is not asked again (the page reads the version at every open of the
 /// brand's row).
 pub const FRESH: Duration = Duration::from_secs(60);
+/// The empty folder under the data folder that `agy models` runs in.
+pub const FOLDER: &str = "agy-models";
 
 struct Kept {
     list: Option<Own>,
@@ -82,9 +85,11 @@ fn take(k: &mut Kept, got: Option<Own>) -> bool {
 }
 
 /// Ask `prog` now. Blocking, at most [`crate::timers::AGY_MODELS_WAIT`].
-fn ask(prog: &Path, pass: &[String]) -> Option<Own> {
+fn ask(prog: &Path, pass: &[String], dir: &Path) -> Option<Own> {
+    std::fs::create_dir_all(dir).ok()?;
     let env = crate::provider_login::env_of(pass);
-    let cmd = crate::provider_login::command(prog, &["models"], &env);
+    let mut cmd = crate::provider_login::command(prog, &["models"], &env);
+    cmd.current_dir(dir);
     let (code, out) = crate::gh_view::run_timed(cmd, &crate::timers::AGY_MODELS_WAIT, None);
     (code == Some(0))
         .then(|| parse(&out, &crate::sessions::now_rfc3339()))
@@ -98,7 +103,10 @@ pub fn look_again(st: &crate::api::AppState, open: bool) {
     if !open || agy_while_dry {
         return;
     }
-    let Some(prog) = crate::provider_login::program_of(st, "agy") else {
+    let (Some(prog), Some(dir)) = (
+        crate::provider_login::program_of(st, "agy"),
+        crate::workspace::data_file(FOLDER),
+    ) else {
         return;
     };
     {
@@ -112,7 +120,7 @@ pub fn look_again(st: &crate::api::AppState, open: bool) {
     }
     let (pass, store) = (st.policy().env.clone(), st.store.clone());
     tokio::task::spawn_blocking(move || {
-        let got = ask(&crate::agy_pin::program_for_seat(&prog), &pass);
+        let got = ask(&crate::agy_pin::program_for_seat(&prog), &pass, &dir);
         if got.is_none() {
             tracing::info!("agy gave no list of models: the one there was is kept");
         }
@@ -210,7 +218,8 @@ mod tests {
         assert!(due(&k, now + FRESH), "reason: never_asked_again");
     }
 
-    /// AM4: a program's answer is read through the real runner; an exit other than 0 is no list.
+    /// AM4: a program's answer is read through the real runner, in the folder given; an exit other
+    /// than 0 is no list.
     #[cfg(unix)]
     #[test]
     fn the_program_is_run_with_its_one_word_and_a_failure_is_no_list() {
@@ -219,11 +228,12 @@ mod tests {
         let p = d.path().join("agy");
         for (code, some) in [(0, true), (1, false)] {
             let said = format!(
-                "#!/bin/sh\n[ \"$*\" = models ] || exit 9\nprintf 'gemini-5\\tGemini 5\\n'\nexit {code}\n"
+                "#!/bin/sh\n[ \"$*\" = models ] || exit 9\n[ \"${{PWD##*/}}\" = empty ] || exit 8\nprintf 'gemini-5\\tGemini 5\\n'\nexit {code}\n"
             );
             std::fs::write(&p, said).unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-            assert_eq!(ask(&p, &[]).is_some(), some, "reason: exit_{code}");
+            let dir = d.path().join("empty");
+            assert_eq!(ask(&p, &[], &dir).is_some(), some, "reason: exit_{code}");
         }
     }
 }
