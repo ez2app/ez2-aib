@@ -1531,11 +1531,7 @@ mod tests {
             .arg(profile.parent().unwrap())
             .output()
             .unwrap();
-        assert!(
-            o.status.success(),
-            "{}",
-            String::from_utf8_lossy(&o.stderr)
-        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         profile.join("aib-public-leak")
     }
 
@@ -1556,11 +1552,7 @@ mod tests {
             let run = w.data.join("leak-real");
             script(
                 &run,
-                &format!(
-                    "HOME='{}' exec '{}' \"$@\"",
-                    home.display(),
-                    scan.display()
-                ),
+                &format!("HOME='{}' exec '{}' \"$@\"", home.display(), scan.display()),
             );
             let t = target(&w.data, "demo", BRANCH, &w.hooks).unwrap();
             let got = push(&w.data, &w.hooks, &t, Some(&run), None)
