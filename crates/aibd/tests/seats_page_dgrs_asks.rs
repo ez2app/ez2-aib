@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! A11 (DESIGN-a11-dgrs-open-asks-08de5-1123 r1; SPEC-ai-partner-open-ebab8-1123-r2 §3.1
 //! 「完全權限:每次開都要驗證」; f163c REVIEW-a11 r0 M2 / r1 L1 L2): every act of the built-in

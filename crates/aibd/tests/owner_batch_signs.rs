@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! 指紋批次簽 B1 (DESIGN-ownerbatch-impl-08de5-1123 r0; f163c wire pre 7c7822a6 L1, list r0
 //! L3): collecting a list writes nothing and opens no window; one yes does every item, each sent

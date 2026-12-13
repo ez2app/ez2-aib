@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! r9-3 acct_use (afb95 OPINION-acct-use-and-logout-afb95-1209 A): the account a family's next
 //! seats open with is chosen from the built-in page only, with the owner's fingerprint for that

@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! The shortcuts over the real routes: a press of a system-wide key goes to the one page used
 //! last, once, under the pairing that opened its stream. It is never in the stored events, and a

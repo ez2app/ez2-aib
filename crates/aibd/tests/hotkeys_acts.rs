@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! Only the built-in page reads and sets the shortcuts, over the real routes: not a seat, not a
 //! page from the user folder. What it sets is kept in aibd's folder.

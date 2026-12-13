@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! A host seat started again from the page asks the owner (c2f0b DESIGN-host-reopen-owner r1;
 //! 3e53b PREREAD-host-reopen-owner 11-29 conditions 1–4). pv11 opened a host seat with the
