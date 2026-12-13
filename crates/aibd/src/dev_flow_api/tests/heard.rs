@@ -19,7 +19,7 @@ fn cell(h: &Here, name: &str, proof: &str) -> String {
         "cell": id,
         "base_version": 1,
         "body": { "name": name, "todo": OWN_TODO, "worker": "tester", "proof": proof },
-        "idem_key": format!("g-{name}"),
+        "idem_key": format!("g-{}", name.replace(' ', "-")),
     });
     ok(edit_answer(&h.db, &h.store, PAGE, &b, AT));
     id
