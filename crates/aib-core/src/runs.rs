@@ -93,7 +93,10 @@ fn read_at(command: &str, windows: bool, depth: usize) -> Option<Run> {
 fn says_tests(text: &str) -> Option<Kind> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let said = words.join(" ");
-    (said.contains("cargo test") || said.contains("cargo nextest")).then_some(Kind::Tests)
+    let runs = ["cargo test", "cargo nextest", "node --test"];
+    runs.iter()
+        .any(|r| said.contains(*r))
+        .then_some(Kind::Tests)
 }
 
 /// A command line split: the words of each command, and what stands between them.
@@ -277,7 +280,11 @@ fn simple(words: &[String], depth: usize) -> Option<Run> {
         let (first, rest) = left.split_first()?;
         let name = program(first);
         left = match name.as_str() {
-            _ if assigns(first) => rest,
+            _ if assigns(first) => {
+                // `NODE_OPTIONS=…`: what node is told there its words do not show
+                clear &= !first.to_ascii_uppercase().starts_with("NODE_");
+                rest
+            }
             "env" => after_flags(rest, &["-u", "-C", "--unset", "--chdir"]),
             "nohup" => rest,
             "command" => {
@@ -348,6 +355,7 @@ fn run_of(name: &str, args: &[String], depth: usize) -> Option<Run> {
     };
     match name {
         "cargo" => cargo(args),
+        "node" => node(args),
         n if SHELLS.contains(&n) => shell(args, depth),
         "ssh" => ssh(args, depth),
         // with no quotes round it a POSIX reader leaves no `\` in its path (18992 L2)
@@ -387,8 +395,8 @@ const SHOWS: [&str; 16] = [
 
 /// A program not known here, whose words say a test or a knives script is run: it may be one, and
 /// how it ended cannot be told. Left out, a red one would be seen by nobody (M1). `cargo` in its
-/// words is read as [`cargo`] reads it alone (18992 on 7ce3fe60a L1); a knives script only behind a
-/// shell's name: as a word by itself it may be a file moved or packed.
+/// words is read as [`cargo`] reads it alone (18992 on 7ce3fe60a L1), `node` as [`node`]; a knives
+/// script only behind a shell's name: as a word by itself it may be a file moved or packed.
 fn other(name: &str, args: &[String], depth: usize) -> Option<Run> {
     if SHOWS.contains(&name) {
         return None;
@@ -396,8 +404,12 @@ fn other(name: &str, args: &[String], depth: usize) -> Option<Run> {
     let a_shell = |a: &String| SHELLS.contains(&program(a).as_str());
     let mut each = args.iter().enumerate();
     let kind = if let Some(run) = each.find_map(|(at, a)| {
-        let its = args.get(at + 1..).filter(|_| program(a) == "cargo")?;
-        cargo(its)
+        let its = args.get(at + 1..)?;
+        match program(a).as_str() {
+            "cargo" => cargo(its),
+            "node" => node(its),
+            _ => None,
+        }
     }) {
         run.kind
     } else {
@@ -461,6 +473,55 @@ fn cargo(args: &[String]) -> Option<Run> {
     Some(Run {
         // nextest told that no test at all is no failure
         clear: !rest.iter().any(|a| a.starts_with("--no-tests")),
+        ..alone(Kind::Tests, args)
+    })
+}
+
+/// The flags of `node --test` that change nothing in which tests run or in what is said of them.
+const NODE_PLAIN: [&str; 6] = [
+    "--test",
+    "--test-concurrency",
+    "--test-timeout",
+    "--test-isolation",
+    "--experimental-test-coverage",
+    "--no-warnings",
+];
+
+/// With one of these before a file, node runs no test of it, or never ends.
+const NODE_NONE: [&str; 13] = [
+    "--help",
+    "-h",
+    "--version",
+    "-v",
+    "--v8-options",
+    "--completion-bash",
+    "--check",
+    "-c",
+    "--eval",
+    "-e",
+    "--print",
+    "-p",
+    "--watch",
+];
+
+/// `node --test …`. Its 0 is told only with no flag anywhere but [`NODE_PLAIN`]: with another (a
+/// name typed wrong in `--test-name-pattern`, a module put in front) a file whose test is red ends
+/// with 0 and is said to pass (afb95, 18992, tried on node 26). A 0 says that the files ran to
+/// their end and none was red; one with no test in it counts as one that passed.
+fn node(args: &[String]) -> Option<Run> {
+    let at = args.iter().position(|a| a == "--test")?;
+    let flag = |a: &str| a.starts_with('-');
+    let plain = |a: &str| NODE_PLAIN.contains(&a.split_once('=').map_or(a, |(n, _)| n));
+    // `node a.js --test`: the word is the script's own, unless the flag before it may take it
+    let alone_is = ["--no-warnings", "--experimental-test-coverage"];
+    let takes = |a: &str| flag(a) && !a.contains('=') && !alone_is.contains(&a);
+    let script = (0..at).any(|i| !flag(&args[i]) && !(i > 0 && takes(&args[i - 1])));
+    let mut own = args.iter().take_while(|a| flag(a));
+    if script || own.any(|a| NODE_NONE.contains(&a.as_str())) {
+        return None;
+    }
+    Some(Run {
+        clear: args.iter().all(|a| !flag(a) || plain(a)),
         ..alone(Kind::Tests, args)
     })
 }
@@ -534,7 +595,8 @@ fn ssh(args: &[String], depth: usize) -> Option<Run> {
 
 /// Does what a test run printed say that not one test ran (afb95 r3 L1: a name typed wrong
 /// ends with 0)? Only when it says so: some `test result:`, each of `0 passed` and `0 failed`,
-/// no `running N tests`, and nothing of it left out.
+/// no `running N tests`, and nothing of it left out. Node's says so with `pass 0` and `fail 0`,
+/// whatever its `tests N`: those left out count there too.
 pub fn none_ran(output: &str) -> bool {
     if output.contains("truncated") {
         return false;
@@ -546,6 +608,16 @@ pub fn none_ran(output: &str) -> bool {
                 return false;
             }
             said = true;
+        }
+        let node = line.strip_prefix("\u{2139} ");
+        let node = node.or_else(|| line.strip_prefix("# "));
+        let node = node.and_then(|l| l.split_once(' '));
+        if let Some((w @ ("pass" | "fail"), n)) = node {
+            match n.parse::<u64>() {
+                Ok(0) => said |= w == "pass",
+                Ok(_) => return false,
+                Err(_) => {}
+            }
         }
         let n = line.strip_prefix("running ").and_then(|l| {
             let (n, rest) = l.split_once(' ')?;
@@ -658,6 +730,78 @@ mod tests {
                 "",
             ],
         );
+    }
+
+    /// What ended with 0 on node 26 with a red test in the file (afb95, 18992 12-13) is not told.
+    #[test]
+    fn a_run_of_nodes_tests_is_told_only_when_all_of_them_ran() {
+        all_are(
+            "tests",
+            &[
+                "node --test",
+                "node --test red.js",
+                "node --test a.js 'test/*.js' 2>&1",
+                "node --test --test-timeout=500 --no-warnings a.js",
+                "node --test --test-concurrency 1 a.js",
+                "node --test-timeout 500 --test red.js",
+                "node --no-warnings --test red.js",
+                "/opt/homebrew/bin/node --test",
+                "cd a && node --test",
+                "A=1 node --test",
+                "bash -lc 'node --test'",
+            ],
+        );
+        all_are(
+            "tests?",
+            &[
+                "node --test --test-name-pattern=zzz red.js",
+                "node --test --test-name-pattern zzz red.js",
+                "node --test --test-timeout 500 --test-name-pattern=zzz red.js",
+                "node --test red.js --test-name-pattern=zzz",
+                "node --test --test-timeout 500 --help",
+                "node --test --test-skip-pattern=. red.js",
+                "node --test --test-only red.js",
+                "node --test --test-shard=2/9",
+                "node --test --test-rerun-failures=a.json red.js",
+                "node --test --test-reporter=dot",
+                "node --test --test-reporter-destination=a.log",
+                "node --test red.js --help",
+                "node --env-file=.env --test red.js",
+                "node --import ./bye.js --test red.js",
+                "node --require ./bye.js --test red.js",
+                "node -r ./bye.js --test red.js",
+                "NODE_OPTIONS=--test-name-pattern=zzz node --test red.js",
+                "NODE_TEST_CONTEXT=child-v8 node --test red.js",
+                "env -u X NODE_OPTIONS=--test-only node --test red.js",
+                "NODE_OPTIONS=--test-only bash -c 'node --test red.js'",
+                "node --test && echo ok",
+                "node --test | tail",
+                "node --test; true",
+                "node --test &",
+                "! node --test",
+                "echo \"$(node --test)\"",
+                "xargs node --test",
+            ],
+        );
+        all_are(
+            "none",
+            &[
+                "node a.js --test",
+                "node --no-warnings a.js --test",
+                "node --import=./b.js a.js --test",
+                "node --test=false red.js",
+                "node --test --help",
+                "node --test --watch",
+                "node --test -v",
+                "node -p 1 --test",
+                "node --check a.js",
+                "node a.js",
+                "node",
+                "echo node --test",
+            ],
+        );
+        let win = read(r"C:\node\node.exe --test", true).map(|r| r.clear);
+        assert_eq!(win, Some(true), "reason: node_exe_not_read");
     }
 
     #[test]
@@ -796,6 +940,24 @@ mod tests {
         assert!(!none_ran("10 passed"), "reason: not_said");
         assert!(!none_ran("test result: ok. 10 passed; 0 failed;"));
         assert!(!none_ran(""));
+        // node: nothing found; all of it skipped or put off; one that passed
+        for (tests, pass, fail, none) in [
+            (0, 0, 0, true),
+            (2, 0, 0, true),
+            (2, 1, 0, false),
+            (1, 0, 1, false),
+        ] {
+            for sign in ["\u{2139}", "#"] {
+                let said = [("tests", tests), ("pass", pass), ("fail", fail)];
+                let said = said.map(|(w, n)| format!("{sign} {w} {n}\n"));
+                let out = said.concat();
+                assert_eq!(none_ran(&out), none, "reason: node_told_wrong {out}");
+                // beside cargo's that ran some
+                let both = format!("{some}\n{out}");
+                assert!(!none_ran(&both), "reason: some_taken_as_none");
+            }
+        }
+        assert!(!none_ran("# pass all of it\n# tests 0"), "reason: not_said");
     }
 
     #[test]
