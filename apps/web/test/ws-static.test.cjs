@@ -12706,6 +12706,21 @@ lateChecks.push((async () => {
     { // 別席正在換時,這一席照樣開得起來;那邊收尾不動這一席的
       const c = open('claude'); c.S.seats.push(st('t')); c.X.ddPick('msw', 'sonnet'); let go; c.reply = () => new Promise((r) => { go = r; }); const p = c.X.mswGo(); c.X.mswOpen('t', '', 'top'); ok(c.S.mswap.seat === 't', 'reason: msw_other_seat_blocked'); go({}); await p; ok(c.S.mswap && c.S.mswap.seat === 't', 'reason: msw_other_seat_shut'); }
   })());
-  ok(ws.includes("!mswKeeps(seatById(b.seat_id)) ? mswW('newAfter') : '下一個回合起用新模型'") && ws.includes("kind === 'model' && typeof mswKeeps === 'function' && !mswKeeps(s) ? mswW('newAfter')"), 'reason: msw_owner_window_words');
+  { // 本人確認卡「之後」那行與再啟動鈕的說明:換模型、再啟動都照品牌;只有 Claude 接得回
+    const c = mk(); c.fpAt = (id) => '@' + id; c.fpSay = (x) => x; c.fpWhen = String; const a2 = ws.indexOf('  const SR_W = {'), b2 = ws.indexOf('\n', ws.indexOf('  const srHostCard = ', a2)) + 1;
+    const fw = (k) => line('    ' + k + ': (b) => ').trim().replace(/,$/, ''); vm.runInContext(ws.slice(a2, b2) + 'this.W = { ' + fw('seat_restart') + ', ' + fw('seat_model_set') + ' }; this.R = { srCol, srW };', c);
+    const MEM = { 'zh-TW': '不會記得', en: 'will not remember', ja: '覚えていません', ko: '기억하지 못' };
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) for (const mode of ['dgrs', 'host']) { c.lang = l; const s = st('s', { provider: p, mode }); c.S.seats = [s];
+      const after = (w) => JSON.stringify(w[1]), r = after(c.W.seat_restart({ seat_id: 's' })), m = after(c.W.seat_model_set({ seat_id: 's', model: 'x' })), tip = c.R.srCol(s, 'go'), want = p !== 'claude', has = (x) => x.includes(MEM[l]);
+      ok(has(r) === want, 'reason: restart_window_memory ' + [p, mode, l, r].join(' ')); ok(has(m) === want, 'reason: msw_owner_window_words ' + [p, mode, l, m].join(' ')); ok(has(tip) === want, 'reason: restart_button_memory ' + [p, l, tip].join(' ')); if (want && mode === 'host') ok(r.includes(c.R.srW('aNew')), 'reason: restart_host_card ' + r); } }
+  { // 夥伴列裡停下的席,那顆「再啟動」的說明也照品牌(afb95 L1:只測了 srCol 那一顆)
+    const c = mk(), a3 = ws.indexOf('  const SR_W = {'), b3 = ws.indexOf('\n', ws.indexOf('  const srAgain = ', a3)) + 1, from = ws.indexOf('stoppedSeats().map((s) => `<span class="ppw">'), to = ws.indexOf("`).join('')}", from) + 11;
+    ok(from > 0 && to > from, 'reason: restart_row_not_found'); Object.assign(c, { stoppedSeats: () => c.S.seats, srMark: () => '', logo: () => '', seatTail: () => '', srTag: () => '', treeBtn: () => '', ctxBar: () => '', srCode: () => '', srStuck: () => false });
+    vm.runInContext(ws.slice(a3, b3) + 'this.Q = { srW, row: () => ' + ws.slice(from, to) + ' };', c);
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.Q.row(); ok(h.includes('data-restart="s" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_row_memory ' + [p, l, h].join(' ')); }
+    // 事件卡上那顆(aeb5c N1):沒有指紋的席從這裡按,事前只看得到這一句
+    vm.runInContext('this.card = (x) => { const b = []; ' + line('    if (x.restart) { const rs = ') + ' return b.join(""); };', c);
+    for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.card({ restart: 's', card: 'c1' }); ok(h.includes('data-restart="s" data-rcard="c1" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_event_card_memory ' + [p, l, h].join(' ')); }
+    c.S.seats = []; ok(c.card({ restart: 'gone' }).includes('data-restart="gone" data-rcard="">再啟動'), 'reason: restart_event_card_no_seat'); }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
