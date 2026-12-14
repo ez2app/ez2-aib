@@ -310,7 +310,24 @@ pub fn new_private_file_open(p: &Path) -> std::io::Result<std::fs::File> {
         o.custom_flags((nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_CLOEXEC).bits());
     }
     let f = o.open(p)?;
-    if let Err(e) = imp::restrict_file(p) {
+    // unix: on the handle, never the path (a link put there meanwhile is not followed; afb95
+    // 12-15 N3); Windows: the owner-only ACL by path as every private file of aibd's
+    #[cfg(unix)]
+    let locked = {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .and_then(|()| f.metadata())
+            .and_then(|m| {
+                if m.is_file() && m.permissions().mode() & 0o777 == 0o600 {
+                    Ok(())
+                } else {
+                    Err(std::io::ErrorKind::PermissionDenied.into())
+                }
+            })
+    };
+    #[cfg(not(unix))]
+    let locked = imp::restrict_file(p);
+    if let Err(e) = locked {
         drop(f);
         let _ = std::fs::remove_file(p);
         return Err(e);
