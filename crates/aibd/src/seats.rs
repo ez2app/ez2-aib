@@ -4319,7 +4319,11 @@ pub(crate) async fn start_session(
             }
         }
     }
-    let claude = argv.first().is_some_and(|p| p == "claude");
+    let relay_family = argv
+        .first()
+        .map(|p| p.to_ascii_lowercase())
+        .unwrap_or_default();
+    let claude = relay_family == "claude";
     // N-ws-codex-work: a codex work seat's profile names its folder, known only here (an open
     // and a revive both come through); without it codex refuses to start (CODEX_WORK_OFF). The
     // folder as the file system names it: the sandbox compares real paths
@@ -4409,25 +4413,49 @@ pub(crate) async fn start_session(
     };
     req.env.extend(own_home);
     req.env.extend(own_grok);
-    // account-relay: if this seat's current account is at its limit, automatically switch to
-    // the next usable account in order before starting/restarting.
-    if let Some(stem) = req
-        .argv
-        .first()
-        .and_then(|p| std::path::Path::new(p).file_stem())
-        .and_then(|s| s.to_str())
-    {
-        let fam = stem.to_ascii_lowercase();
-        crate::account_relay::reassign_if_limited(seat_id, &fam);
+    // account-relay: if this seat's current account is at its limit (or unbound when another
+    // account is #1), automatically switch to the first usable account in order before starting.
+    if !relay_family.is_empty() {
+        crate::account_relay::reassign_if_limited(seat_id, &relay_family);
     }
     // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
     // account's folder, only when its guard files are the first account's; never a key (M2)
+    let mut claude_cfg_dir: Option<std::path::PathBuf> = None;
     match crate::account_relay::seat_env(seat_id) {
-        Ok(Some(kv)) => req.env.push(kv),
+        Ok(Some((k, v))) => {
+            if k == "CLAUDE_CONFIG_DIR" {
+                claude_cfg_dir = Some(std::path::PathBuf::from(&v));
+            }
+            req.env.push((k, v));
+        }
         Ok(None) => {}
         Err(why) => {
             return Err(serde_json::json!({"code": why, "reason": why,
                 "message": "主設定改過或帳號夾不對,這一組帳號的席不開(重新連一次帳號夾)"}));
+        }
+    }
+    // When a Claude seat switches to another account's CLAUDE_CONFIG_DIR, its previous
+    // `--resume <id>` transcript lives in the old account's projects/ folder. Flip `--resume`
+    // to `--session-id` if `<id>.jsonl` does not exist in the target account folder yet, so
+    // Claude starts cleanly instead of failing with `resume_target_not_found`.
+    if claude {
+        if let Some(pos) = req.argv.iter().position(|w| w == "--resume") {
+            if let Some(id) = req.argv.get(pos + 1) {
+                let base = claude_cfg_dir
+                    .or_else(|| crate::plugins_page::home_now().map(|h| h.join(".claude")));
+                let has_transcript = base.is_some_and(|dir| {
+                    let fname = format!("{id}.jsonl");
+                    std::fs::read_dir(dir.join("projects"))
+                        .ok()
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .any(|e| e.path().join(&fname).is_file())
+                });
+                if !has_transcript {
+                    req.argv[pos] = "--session-id".to_owned();
+                }
+            }
         }
     }
     // M2 (3e53b PRE-READ r2 1.): a Claude API key account's seat reads its key through aibd's

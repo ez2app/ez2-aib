@@ -951,12 +951,9 @@ pub fn reassign_if_limited(seat_id: &str, family_name: &str) {
     let now = now();
     let mut changed =
         reclaim_oauth_in_book(&mut book, family_name, now, |id| usable(&home, id)).is_some();
-    let cur = book
-        .seats
-        .get(seat_id)
-        .cloned()
-        .unwrap_or_else(|| first_id(family_name));
-    if book.full(&cur, now) {
+    let bound = book.seats.get(seat_id).cloned();
+    let cur = bound.clone().unwrap_or_else(|| first_id(family_name));
+    if bound.is_none() || book.full(&cur, now) {
         if let Ok(next) = book.pick_for(family_name, Some(seat_id), now, |id| usable(&home, id)) {
             if next != cur {
                 book.seats.insert(seat_id.to_owned(), next);
