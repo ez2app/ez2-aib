@@ -12759,6 +12759,8 @@ lateChecks.push((async () => {
   }
   const z = vm.createContext({ askLang: () => 'zh-TW' }); vm.runInContext(blk + 'this.npL = npL;', z);
   ok(z.npL('<b>專案</b>') === '<b>專案</b>', 'reason: np_lang_zh_changed');
+  // 共同對話左欄三個分頁:AI / 專案(按了開那個專案)/ 排程(即將開放)
+  ok(ws.includes("[['ai', 'AI'], ['proj', '專案'], ['sched', '排程']]") && ws.includes("data-npproj=\"${esc(n.id)}\"") && ws.includes("AI 排程:即將開放"), 'reason: np_left_tabs');
   // 「+ AI 夥伴」在專案 / AI / 設定頁也要開得出視窗(真的開席走這個視窗)
   { const f = ws.slice(ws.indexOf('  function newUiHtml('), ws.indexOf('  function render()')); ok(/const addDlg = S\.add && tab !== 'talk' \? guideDim\(addHtml\(\)\) : '';/.test(f) && f.includes('<main class="np-body">${addDlg}'), 'reason: np_add_dialog_hidden'); }
 }

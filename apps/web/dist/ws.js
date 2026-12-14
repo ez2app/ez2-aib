@@ -14736,9 +14736,24 @@
     const side = !cur ? '' : S.npSideOff ? `<aside class="np-side np-sdn"><button type="button" class="np-icb" data-npsidefold="0" title="展開設定">◀</button></aside>` : `<aside class="np-side"><div class="np-cd-hd"><div><h3>${esc(seatShort(cur))}</h3><div class="np-cd-meta">${cur._on ? '使用中' : '目前沒在跑'}</div></div><button type="button" class="np-icb" data-npsidefold="1" title="收合">▶</button></div><button type="button" class="go" data-npaisel="${esc(cur.seat_id)}">${aSel.has(cur.seat_id) ? '取消勾選' : '勾選這位'}</button><div class="np-dt" role="tablist"><button type="button" class="np-dt-b" role="tab" aria-selected="${dt === 'set'}" data-npsidetab="set">設定</button><button type="button" class="np-dt-b" role="tab" aria-selected="${dt === 'hist'}" data-npsidetab="hist">最近專案</button></div>${dt === 'set' ? `<div class="np-fd-btn np-ro"><em>席位</em><b>${esc(cur.code || String(cur.seat_id).slice(0, 8))}</b></div><div class="np-fd-btn np-ro"><em>AI 品牌</em><b>${esc(cur.provider || 'claude')}</b></div><div class="np-fd-btn np-ro"><em>AI 模型</em><b>${esc(cur.model || '預設')}</b></div><div class="np-fd-btn np-ro"><em>第二大腦</em><b>${esc(cur.brain || '先不指定')}</b></div><div class="np-fd-btn np-ro"><em>角色</em><b>${esc(cur.name || seatShort(cur))}</b></div><p class="dim np-soon">改品牌、模型、第二大腦、角色:即將開放</p>` : `<p class="dim">${cur.project ? '綁定專案：' + esc(cur.project) : '還沒有專案紀錄。'}</p>`}<button type="button" class="np-pillb on" data-npchat="${esc(cur.seat_id)}">打開這個對話</button>${cur._on ? '' : `<button type="button" class="np-pillb" data-restart="${esc(cur.seat_id)}">再啟動這一席</button>`}</aside>`;
     return `<div class="np-page"><div class="np-tools"><h2>要開哪些 AI？</h2><input class="np-field" type="search" id="np-aq" placeholder="找 ${all.length} 位 AI" value="${esc(S.npAq || '')}"><button type="button" class="np-pillb${flt === 'all' ? ' on' : ''}" data-npaif="all">全部 ${all.length}</button><button type="button" class="np-pillb${flt === 'live' ? ' on' : ''}" data-npaif="live">使用中 ${P.length}</button><button type="button" class="np-pillb" data-npexpall="${allExp ? '0' : '1'}">${allExp ? '全部收合' : '全部展開'}</button><button type="button" class="np-pillb on" data-add="1">+ AI 夥伴</button></div><div class="np-ai${S.npSideOff ? ' off' : ''}"><div class="np-scroll">${(!q && flt === 'all') ? `<div class="np-sec"><b>固定</b><span class="dim">按卡片上的圖釘，就會固定在這裡</span></div>${pinCards.length ? `<div class="np-cards">${pinCards.map(cardHtml).join('')}</div>` : '<div class="np-drop">把常用的 AI 按 📌 固定在最上面</div>'}` : ''}<div class="np-sec"><b>${q || flt !== 'all' ? '找到 ' + list.length + ' 位' : '所有 AI 席位'}</b></div>${mainCards.length ? `<div class="np-cards">${mainCards.map(cardHtml).join('')}</div>` : '<p class="dim">沒有符合的 AI 席位，按上方「+ AI 夥伴」開一席。</p>'}</div>${side}</div></div>`;
   }
+  // 39ac5 12-15:共同對話左欄的分頁(預覽 r36):AI(席)/ 專案(aibd 的樹,按了開那個專案的對話)/ 排程(預覽也是示範,這版標即將開放)
+  const NP_LT_KEY = 'aib.np.ltab';
+  function npLtab() { if (!S.npLt) { let v = ''; try { v = localStorage.getItem(NP_LT_KEY) || ''; } catch (e) { /* 沒關係 */ } S.npLt = ['ai', 'proj', 'sched'].includes(v) ? v : 'ai'; } return S.npLt; }
+  function npLtabs() {
+    const lt = npLtab();
+    return `<div class="np-lt" role="tablist">${[['ai', 'AI'], ['proj', '專案'], ['sched', '排程']].map(([k, t]) => `<button type="button" class="np-ltb" role="tab" aria-selected="${lt === k}" data-npltab="${k}">${t}</button>`).join('')}</div>`;
+  }
+  function npLtabBody(lt) {
+    if (lt === 'sched') return '<p class="dim np-soon">AI 排程:即將開放</p>';
+    const L = S.tree ? [...S.tree.values()].filter(Boolean) : [];
+    if (!L.length) return '<p class="dim np-soon">還沒有專案。新增專案:即將開放。</p>';
+    const cur = S.mode === 'node' && S.nt ? String(S.nt.node || '') : '';
+    return L.slice(0, 80).map((n) => `<button type="button" class="np-wr${cur === n.id ? ' on' : ''}" data-npproj="${esc(n.id)}"><span>${esc(String(n.title || n.id))}</span><small>${esc(n.status || '進行中')}</small></button>`).join('');
+  }
   function npTalkHtml(ctrPanel, P) {
     const stopped = stoppedSeats();
-    const who = `<aside class="np-who"><h3>對話頻道</h3><button type="button" class="np-wr${S.mode === 'shared' ? ' on' : ''}" data-mode="shared"><span>共同對話</span><small>${P.length} 席</small></button>${S.nt ? `<button type="button" class="np-wr${S.mode === 'node' ? ' on' : ''}" data-mode="node"><span>📌 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 18))}</span></button>` : ''}<h3>AI 夥伴</h3>${P.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>在跑</small></button>`).join('')}${stopped.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>已停</small></button>`).join('')}<button type="button" class="np-wr" data-add="1"><span>+ 新增 AI 夥伴</span></button></aside>`;
+    const lt = npLtab();
+    const who = `<aside class="np-who"><h3>對話頻道</h3><button type="button" class="np-wr${S.mode === 'shared' ? ' on' : ''}" data-mode="shared"><span>共同對話</span><small>${P.length} 席</small></button>${S.nt ? `<button type="button" class="np-wr${S.mode === 'node' ? ' on' : ''}" data-mode="node"><span>📌 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 18))}</span></button>` : ''}${npLtabs()}${lt !== 'ai' ? npLtabBody(lt) : `<h3>AI 夥伴</h3>${P.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>在跑</small></button>`).join('')}${stopped.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>已停</small></button>`).join('')}<button type="button" class="np-wr" data-add="1"><span>+ 新增 AI 夥伴</span></button>`}</aside>`;
     return `<div class="np-talk">${npL(who)}<div class="np-room">${ctrPanel}</div></div>`;
   }
   function npSetHtml() {
@@ -14810,6 +14825,8 @@
     ['新增專案:即將開放', 'Adding projects: coming soon', 'プロジェクトの追加：近日公開', '프로젝트 추가: 곧 제공'],
     ['你想先做什麼？', 'What do you want to do first?', 'まず何をしますか？', '먼저 무엇을 할까요?'],
     ['還沒有專案。新增專案:即將開放。', 'No projects yet. Adding projects: coming soon.', 'プロジェクトはまだありません。プロジェクトの追加：近日公開。', '아직 프로젝트가 없습니다. 프로젝트 추가: 곧 제공.'],
+    ['排程', 'Schedule', 'スケジュール', '일정'],
+    ['AI 排程:即將開放', 'AI schedule: coming soon', 'AI スケジュール：近日公開', 'AI 일정: 곧 제공'],
     ['還不知道，先聊聊看', 'Not sure yet, chat first', 'まだ決めていない、まず話す', '아직 모르겠어요, 먼저 대화하기'],
   ];
   // 有數字或名字夾在中間的字:[樣式, en, ja, ko](每格是函式,拿到括號抓到的那段)
@@ -16540,6 +16557,8 @@
     if (S.npLmenu && !(t && t.closest && t.closest('.np-lockwrap'))) { S.npLmenu = false; render(); }
     const npChatBtn = t && t.closest ? t.closest('[data-npchat]') : null;
     if (npChatBtn) { S.mode = npChatBtn.dataset.npchat; npTabSet('talk'); render(); return; }
+    const npLtBtn = t && t.closest ? t.closest('[data-npltab]') : null;
+    if (npLtBtn) { S.npLt = npLtBtn.dataset.npltab; try { localStorage.setItem(NP_LT_KEY, S.npLt); } catch (e2) { /* 沒關係 */ } render(); return; }
     const npAifBtn = t && t.closest ? t.closest('[data-npaif]') : null;
     if (npAifBtn) { S.npAiFlt = npAifBtn.dataset.npaif; render(); return; }
     const npProjBtn = t && t.closest ? t.closest('[data-npproj]') : null;
