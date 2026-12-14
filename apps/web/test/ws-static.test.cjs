@@ -12759,5 +12759,7 @@ lateChecks.push((async () => {
   }
   const z = vm.createContext({ askLang: () => 'zh-TW' }); vm.runInContext(blk + 'this.npL = npL;', z);
   ok(z.npL('<b>專案</b>') === '<b>專案</b>', 'reason: np_lang_zh_changed');
+  // 「+ AI 夥伴」在專案 / AI / 設定頁也要開得出視窗(真的開席走這個視窗)
+  { const f = ws.slice(ws.indexOf('  function newUiHtml('), ws.indexOf('  function render()')); ok(/const addDlg = S\.add && tab !== 'talk' \? guideDim\(addHtml\(\)\) : '';/.test(f) && f.includes('<main class="np-body">${addDlg}'), 'reason: np_add_dialog_hidden'); }
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

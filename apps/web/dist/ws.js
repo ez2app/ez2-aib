@@ -14860,7 +14860,9 @@
     const footCta = tab === 'proj' ? '<button type="button" class="np-cta" data-nptab="ai">下一步：選 AI →</button>' : tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>';
     const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span>${footCta}</footer>`;
     const lockOv = S.npLocked ? `<div class="np-lockov"><div class="np-lockbox"><h2>畫面已鎖定</h2><p class="dim">閒置或手動鎖定保護對話內容。</p><button type="button" class="np-cta" data-npunlock="1">解鎖繼續</button></div></div>` : '';
-    return `<div class="np-main">${npL(head)}<main class="np-body">${body}</main>${npL(foot)}${npL(lockOv)}</div>`;
+    // 39ac5 12-15:新增 AI 夥伴的視窗本來只畫在共同對話中間那塊;在專案 / AI / 設定頁按「+ AI 夥伴」也要看得到(真的開席走這裡)
+    const addDlg = S.add && tab !== 'talk' ? guideDim(addHtml()) : '';
+    return `<div class="np-main">${npL(head)}<main class="np-body">${addDlg}${body}</main>${npL(foot)}${npL(lockOv)}</div>`;
   }
   function render() {
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
