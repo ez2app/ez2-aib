@@ -3408,7 +3408,8 @@
   // Andy 11-27 23:4x 外掛「多帳號接力」(DESIGN-multi-account-plugin-ebab8-1127 r1 + 3e53b PRE-READ):每家可加第 2、3… 組帳號(OAuth / API Key),
   // 拖曳排順序,第 1 組到上限新開的席改用下一組。加 / 刪 / 改順序都走本人驗證;API Key 只送一次(拿到 202 就從送出物件刪掉),頁面不留、只顯示末 4 碼。
   // 名稱 / 標籤是使用者打的字,一律 esc / textContent。形狀照 IFACE-acctrelay-page-fc7f9-1127(6770f 定案為準)。
-  const AR_NAME = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', copilot: 'Copilot', grok: 'Grok' };
+  const AR_NAME = { claude: 'Claude', codex: 'Codex', gemini: 'Antigravity', agy: 'Antigravity', copilot: 'Copilot', grok: 'Grok' };
+  const arPv = (pv) => (pv === 'gemini' ? 'agy' : pv);
   const AR_ST = { ok: '可用', limit: '已達上限', relogin: '要重綁', unknown: '量不到' };
   const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
     no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
@@ -3427,7 +3428,8 @@
     if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render(); // 開席視窗的帳號區(soHtml)與已開席的帳號順序(soSeatHtml)也讀這份
   }
   function arAccts(pv) {
-    const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p.provider === pv) : null, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : [];
+    const want = arPv(pv);
+    const P = S.ar && S.ar.d ? S.ar.d.providers.find((p) => p.provider === want || p.provider === pv) : null, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : [];
     const ord = S.ar && S.ar.ord[pv];
     return { P, L: ord ? ord.map((id) => L.find((a) => a.id === id)).filter(Boolean) : L, changed: !!ord };
   }
@@ -3550,7 +3552,7 @@
     if (method === 'oauth') {
       if ((typeof loginNo === 'function' ? loginNo(pv) : '')) { chk.textContent = 'OAuth 登入現在不能用:' + (typeof loginNo === 'function' ? loginNo(pv) : '') + (arKeyOk(pv) ? ';可以改用 API Key' : ''); return; }
       if (!RELOG_NAME[pv]) { chk.textContent = (AR_NAME[pv] || pv) + ' 還不能從這裡登入,請用 API Key 或開席登入'; return; }
-      const bsel = d.querySelector('[data-arf="browser"]'), bv = bsel ? String(bsel.value || '') : '', body = { provider: pv, label, method: 'oauth' };
+      const bsel = d.querySelector('[data-arf="browser"]'), bv = bsel ? String(bsel.value || '') : '', body = { provider: arPv(pv), label, method: 'oauth' };
       if (bv && bv !== 'page' && arHas('acct_browser')) body.browser = bv; // 6770f 09:14:acct_add 可帶 browser,新帳號直接記住
       d.close(); S.relogCall = { type: 'acct_add', body, label, browser: bv || rlBrowserNow(pv), keepBrowser: bv }; return relogin(pv);
     }
@@ -14934,11 +14936,11 @@
     if (sbb) { sbb.disabled = true; return sendBack(sbb.dataset.sendback); }
     { const b = x.closest('[data-aradd]'); if (b) { if (AR_NAME[b.dataset.aradd] && !(S.ar && S.ar.busy) && arHas('acct_add')) arDlg(b.dataset.aradd); return; } }
     { const b = x.closest('[data-armv]'); if (b) { const m = /^(.*):(-?1)$/.exec(b.dataset.armv), k = m && arKey(m[1]); if (k && arFind(k)) { const ids = arAccts(k.pv).L.map((a) => a.id); arMove(k.pv, k.id, ids.indexOf(k.id) + Number(m[2])); } return; } }
-    { const b = x.closest('[data-arordsave]'); if (b) { const pv = b.dataset.arordsave, ids = S.ar && S.ar.ord[pv]; if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序'); return; } }
+    { const b = x.closest('[data-arordsave]'); if (b) { const pv = b.dataset.arordsave, ids = S.ar && S.ar.ord[pv]; if (ids) arWrite(pv, 'acct_order', { provider: arPv(pv), ids: ids.slice() }, '已存順序'); return; } }
     { const b = x.closest('[data-arordundo]'); if (b) { if (S.ar) delete S.ar.ord[b.dataset.arordundo]; return render(); } }
     { const b = x.closest('[data-icsvg]'); if (b) { icSvgAsk(b.dataset.icsvg, b.dataset.icid || '', b.dataset.icsha || ''); return; } }
-    { const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return; if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
-    { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
+    { const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return; if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: arPv(k.pv), account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
+    { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: arPv(k.pv), id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
     { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }
     // Andy 11-28 11:53「不需要 ... 直接點擊展開即可」:點整列開 / 收那一列的動作(同時只開一列);點到瀏覽器下拉、拖曳點、展開後的按鈕 / 輸入框不算
     { const b = x.closest('[data-armenu]'); if (b && !x.closest('button, select, option, input, label, .armenu, .arsub, .argrip, .arbr')) { arMenuTog(b.dataset.armenu); return; } }

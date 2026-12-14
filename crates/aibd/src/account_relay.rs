@@ -2168,13 +2168,6 @@ pub async fn add_act(st: AppState, mut body: Value, by: String) -> Response {
     if req.method == "api_key" {
         return Json(json!({"done": true, "id": id, "key_last4": l4})).into_response();
     }
-    // 5B (ebab8 11-28 17:56): agy has no login command; its first login is done by hand with
-    // this account's folder as HOME / USERPROFILE (`<AIB home>/state/accounts/agy-<id>`; the
-    // answer names no folder, as acct_list), the page shows the address and the code box. The
-    // account is used once its login file is there ([`usable`]).
-    if f.name == "agy" {
-        return Json(json!({"done": true, "id": id, "login": "by_hand"})).into_response();
-    }
     // OAuth: the login into this account's folder starts now, under this yes
     match crate::provider_login::start_for(&st, f.name, Some((f.env, dir)), Some(id.clone()), by)
         .await
