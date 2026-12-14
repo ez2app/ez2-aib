@@ -28,5 +28,10 @@ nf 'pub const KEEP_DELETED_S: i64 = 7 * 24 * 3600;' 'pub const KEEP_DELETED_S: i
 nf '.filter(|r| !r.gone && exists.as_ref().is_none_or(|e| e.contains(&r.key)))' '.filter(|r| !r.gone)' the_item_limit_counts_what_exists_and_clears_only_what_is_gone
 # NF15 a restore not checked for depth (reason: restore_not_checked)
 nf '            if back_f.iter().any(|k| d + t.height(k) > DEPTH_MAX) {' '            if back_f.iter().any(|k| d + t.height(k) > DEPTH_MAX) && false {' a_restore_checks_the_depth_again
+# NF0 the control: a change to a comment only must leave every test these knives use green (R18)
+cargo run -q --locked -p aib-xtask -- knife-control --name NF0 \
+  --mark crates/aib-store/src/nav_folders.rs '/// The two pages that have folders.' \
+  --run 'test nav_folders::tests::=13' --tail nav_folders::tests:: \
+  -- cargo test -p aib-store --locked --lib nav_folders::tests::
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nav-folders-store: ${#KNIFE_MISS} 把沒咬" >&2; exit 1; fi
 echo "knives-nav-folders-store: 全咬"

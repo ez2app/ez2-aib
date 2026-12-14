@@ -41,5 +41,12 @@ ns $'            if folders_from_user_page {\n' $'            if folders_from_us
 nsi $'            if crate::nav_folders::is_act(&body) {\n                return refuse(' $'            if crate::nav_folders::is_act(&body) && false {\n                return refuse('
 # NF17b a user folder page reaches the folders (reason: user_page_reaches)
 nsi $'            if folders_from_user_page {\n' $'            if folders_from_user_page && false {\n'
+# NF0b the control: a change to a comment only must leave every test these knives use green (R18)
+cargo run -q --locked -p aib-xtask -- knife-control --name NF0b \
+  --mark crates/aibd/src/nav_folders.rs '/// Every act of this module.' \
+  --run 'test nav_folders::tests::=9' --tail nav_folders::tests:: \
+  -- cargo test -p aibd --locked --lib nav_folders::tests:: \
+  --then --run 'test the_page_keeps_its_folders_in_aibd_and_only_the_built_in_page_may=1' --tail the_page_keeps \
+  -- cargo test -p aibd --locked --test nav_folders
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nav-folders: ${#KNIFE_MISS} 把沒咬" >&2; exit 1; fi
 echo "knives-nav-folders: 全咬"
