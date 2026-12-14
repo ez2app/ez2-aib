@@ -148,6 +148,46 @@ pub fn prepare_brain_settings(state_dir: &Path) -> Result<std::path::PathBuf, St
     Ok(path)
 }
 
+/// JSON-RPC `initialize` line sent to `agy acp` before `authenticate` (§B).
+pub fn acp_initialize_line(id: u64) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+        .to_string()
+}
+
+/// JSON-RPC `authenticate` line (`oauth-personal`) sent to `agy acp` inside the no-keychain
+/// login sandbox (§B).
+pub fn acp_authenticate_personal_line(id: u64) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": "authenticate", "params": {"methodId": "oauth-personal"}})
+        .to_string()
+}
+
+/// Seatbelt profile for isolated `agy` OAuth login (§B): blocks `/usr/bin/security` and
+/// macOS Keychain Mach services so the user's real Keychain entry is never overwritten, while
+/// allowing `/usr/bin/open` to launch the browser for OAuth.
+pub const LOGIN_NO_KEYCHAIN_SB: &str = "(version 1)(allow default)(deny process-exec (literal \"/usr/bin/security\"))(deny mach-lookup (global-name \"com.apple.SecurityServer\") (global-name \"com.apple.securityd\") (global-name \"com.apple.security.agent\"))";
+
+/// Verify `<gemini_dir>/antigravity-cli/antigravity-oauth-token` exists as a regular file
+/// (never a symlink) and enforce `0600` permissions on Unix (§B).
+pub fn secure_oauth_token_file(gemini_dir: &Path) -> Result<std::path::PathBuf, String> {
+    let tok = gemini_dir
+        .join("antigravity-cli")
+        .join("antigravity-oauth-token");
+    let meta = fs::symlink_metadata(&tok).map_err(|e| format!("token file missing: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("token path is a symlink or not a regular file".to_owned());
+    }
+    if meta.len() == 0 {
+        return Err("token file is empty".to_owned());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tok, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("chmod 0600 token failed: {e}"))?;
+    }
+    Ok(tok)
+}
+
 /// Why a turn or the whole seat must stop immediately (§E).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GuardStop {
@@ -461,5 +501,23 @@ mod tests {
 
         fs::write(cli.join("settings.json"), "{broken").unwrap();
         assert!(prepare_brain_settings(d.path()).is_err());
+    }
+
+    #[test]
+    fn login_helpers_enforce_regular_nonempty_token_and_no_keychain_sb() {
+        assert!(LOGIN_NO_KEYCHAIN_SB.contains("/usr/bin/security"));
+        assert!(LOGIN_NO_KEYCHAIN_SB.contains("com.apple.SecurityServer"));
+        assert!(acp_initialize_line(1).contains("\"initialize\""));
+        assert!(acp_authenticate_personal_line(2).contains("\"oauth-personal\""));
+
+        let d = tempfile::tempdir().unwrap();
+        assert!(secure_oauth_token_file(d.path()).is_err());
+        let cli = d.path().join("antigravity-cli");
+        fs::create_dir_all(&cli).unwrap();
+        let tok = cli.join("antigravity-oauth-token");
+        fs::write(&tok, b"").unwrap();
+        assert!(secure_oauth_token_file(d.path()).is_err());
+        fs::write(&tok, b"tok123").unwrap();
+        assert!(secure_oauth_token_file(d.path()).is_ok());
     }
 }
