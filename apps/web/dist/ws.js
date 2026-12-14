@@ -14651,7 +14651,7 @@
     if (!S.npTab) {
       let saved = '';
       try { saved = localStorage.getItem(NP_TAB_KEY) || ''; } catch (e) { /* 沒關係 */ }
-      S.npTab = ['proj', 'ai', 'talk', 'set', 'classic'].includes(saved) ? saved : 'talk';
+      S.npTab = ['proj', 'ai', 'talk', 'set'].includes(saved) ? saved : 'talk';
     }
     return S.npTab;
   }
@@ -14703,8 +14703,7 @@
     const catF = S.npPcat || '';
     const pSel = npSelSet('npProjSel');
     const rawList = S.tree ? [...S.tree.values()].filter(Boolean) : [];
-    const customList = Array.isArray(S.npCustomProjs) ? S.npCustomProjs : [];
-    const allList = [...customList, ...rawList];
+    const allList = rawList;
     const cats = [...new Set(allList.map((n) => n.status || '進行中'))];
     const list = allList.filter((n) => (!catF || (n.status || '進行中') === catF) && (!q || String(n.title || n.id || '').toLowerCase().includes(q)));
     const cards = list.slice(0, 80).map((n) => {
@@ -14712,9 +14711,9 @@
       return `<div class="np-pj${on ? ' on' : ''}"><input type="checkbox" class="ck" data-nppchk="${esc(n.id)}" ${on ? 'checked' : ''} aria-label="勾選 ${esc(String(n.title || n.id))}"><button type="button" class="np-pj-body" data-nppchk="${esc(n.id)}"><b>${esc(String(n.title || n.id))}</b><small>${esc(n.status || '進行中')}${n.parent ? ' · 子項' : ''}</small></button><button type="button" class="np-pj-go" data-npproj="${esc(n.id)}">打開對話</button></div>`;
     }).join('');
     if (!allList.length) {
-      return `<div class="np-page"><div class="np-empty"><h2>你想先做什麼？</h2><p class="dim">寫一句就好，例如「改我的網站」。這就是你的第一個專案。</p><form class="np-addproj" id="np-addf"><input class="np-field" id="np-npi" aria-label="第一個專案" placeholder="想做的事"><button type="submit" class="np-cta">建立，下一步選 AI</button></form><button type="button" class="np-pillb" data-nptab="talk">還不知道，先聊聊看</button></div></div>`;
+      return `<div class="np-page"><div class="np-empty"><h2>你想先做什麼？</h2><p class="dim">還沒有專案。新增專案:即將開放。</p><button type="button" class="np-pillb" data-nptab="talk">還不知道，先聊聊看</button></div></div>`;
     }
-    return `<div class="np-page"><div class="np-tools"><h2>這次要做哪些專案？</h2><input class="np-field" type="search" id="np-pq" placeholder="找 ${allList.length} 個專案" value="${esc(S.npPq || '')}"><button type="button" class="np-pillb${!catF ? ' on' : ''}" data-nppcat="">全部</button>${cats.map((c) => `<button type="button" class="np-pillb${catF === c ? ' on' : ''}" data-nppcat="${esc(c)}">${esc(c)}</button>`).join('')}<form class="np-addproj" id="np-addf"><input class="np-field" id="np-npi" placeholder="新專案名稱"><button type="submit" class="np-pillb on">新增</button></form></div><div class="np-scroll">${list.length ? `<div class="np-grid">${cards}</div>` : '<p class="dim">找不到符合的專案。</p>'}</div></div>`;
+    return `<div class="np-page"><div class="np-tools"><h2>這次要做哪些專案？</h2><input class="np-field" type="search" id="np-pq" placeholder="找 ${allList.length} 個專案" value="${esc(S.npPq || '')}"><button type="button" class="np-pillb${!catF ? ' on' : ''}" data-nppcat="">全部</button>${cats.map((c) => `<button type="button" class="np-pillb${catF === c ? ' on' : ''}" data-nppcat="${esc(c)}">${esc(c)}</button>`).join('')}<span class="dim np-soon">新增專案:即將開放</span></div><div class="np-scroll">${list.length ? `<div class="np-grid">${cards}</div>` : '<p class="dim">找不到符合的專案。</p>'}</div></div>`;
   }
   function npAiHtml(P) {
     const q = String(S.npAq || '').trim().toLowerCase();
@@ -14734,17 +14733,8 @@
       return `<article class="np-cd${cur && cur.seat_id === s.seat_id ? ' cur' : ''}${on ? ' on' : ''}"><div class="np-cd-hd"><input type="checkbox" class="ck" data-npaisel="${esc(s.seat_id)}" ${on ? 'checked' : ''} aria-label="勾選 ${esc(seatShort(s))}"><button type="button" class="np-cd-main" data-npai="${esc(s.seat_id)}"><div class="np-cd-top">${logo(s, 'sm')}<b>${esc(seatShort(s))}</b></div><div class="np-cd-meta">${esc(s.provider || 'claude')} · ${esc(s.mode || 'safe')} · ${s._on ? '使用中' : '已停'}</div></button><div class="np-cd-ic"><button type="button" class="np-icb" data-nppin="${esc(s.seat_id)}" aria-pressed="${pin}" title="${pin ? '取消固定' : '固定在最上面'}">📌</button><button type="button" class="np-icb" data-npexp="${esc(s.seat_id)}" aria-expanded="${ex}" title="${ex ? '收合' : '展開'}">${'<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="' + (ex ? 'M18 15l-6-6-6 6' : 'M6 9l6 6 6-6') + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'}</button></div></div>${ex ? `<dl class="np-mo"><dt>席位</dt><dd>${esc(s.code || String(s.seat_id).slice(0, 8))}</dd><dt>大腦</dt><dd>${esc(s.brain || '還沒設')}</dd><dt>角色</dt><dd>${esc(s.name || seatShort(s))}</dd><dt>模式</dt><dd>${esc(s.mode || 'safe')}</dd></dl>` : ''}</article>`;
     };
     const dt = S.npSideTab || 'set';
-    const side = !cur ? '' : S.npSideOff ? `<aside class="np-side np-sdn"><button type="button" class="np-icb" data-npsidefold="0" title="展開設定">◀</button></aside>` : `<aside class="np-side"><div class="np-cd-hd"><div><h3>${esc(seatShort(cur))}</h3><div class="np-cd-meta">${cur._on ? '使用中' : '目前沒在跑'}</div></div><button type="button" class="np-icb" data-npsidefold="1" title="收合">▶</button></div><button type="button" class="go" data-npaisel="${esc(cur.seat_id)}">${aSel.has(cur.seat_id) ? '取消勾選' : '勾選這位'}</button><div class="np-dt" role="tablist"><button type="button" class="np-dt-b" role="tab" aria-selected="${dt === 'set'}" data-npsidetab="set">設定</button><button type="button" class="np-dt-b" role="tab" aria-selected="${dt === 'hist'}" data-npsidetab="hist">最近專案</button></div>${dt === 'set' ? `<button type="button" class="np-fd-btn" data-nppop="seat" data-npuid="${esc(cur.seat_id)}"><em>席位</em><b>${esc(cur.code || String(cur.seat_id).slice(0, 8))}</b></button><button type="button" class="np-fd-btn" data-nppop="brand" data-npuid="${esc(cur.seat_id)}"><em>AI 品牌</em><b>${esc(cur.provider || 'claude')}</b></button><button type="button" class="np-fd-btn" data-nppop="model" data-npuid="${esc(cur.seat_id)}"><em>AI 模型</em><b>${esc(cur.model || '預設')}</b></button><button type="button" class="np-fd-btn" data-nppop="brain" data-npuid="${esc(cur.seat_id)}"><em>第二大腦</em><b>${esc(cur.brain || '先不指定')}</b></button><button type="button" class="np-fd-btn" data-nppop="role" data-npuid="${esc(cur.seat_id)}"><em>角色</em><b>${esc(cur.name || seatShort(cur))}</b></button>` : `<p class="dim">${cur.project ? '綁定專案：' + esc(cur.project) : '還沒有專案紀錄。'}</p>`}<button type="button" class="np-pillb on" data-npchat="${esc(cur.seat_id)}">打開這個對話</button>${cur._on ? '' : `<button type="button" class="np-pillb" data-restart="${esc(cur.seat_id)}">再啟動這一席</button>`}</aside>`;
-    const popHtml = S.npPop ? (() => {
-      const pf = S.npPop.f;
-      const items = pf === 'brand' ? [['claude', 'Claude'], ['codex', 'Codex'], ['grok', 'Grok'], ['antigravity', 'Antigravity']]
-        : pf === 'model' ? [['default', '預設最佳模型'], ['sonnet', 'Claude Sonnet'], ['opus', 'Claude Opus'], ['gpt5', 'Codex / GPT-5']]
-        : pf === 'role' ? ((S.personas && S.personas.personas) || []).slice(0, 24).map((p) => [p.uid || p.name, p.name])
-        : pf === 'brain' ? [['', '先不指定'], ...((S.brains && S.brains.brains) || []).slice(0, 20).map((b) => [b.id || b.name, b.name || b.id])]
-        : [[cur ? cur.seat_id : 'new', '目前席位'], ['new', '開新席位']];
-      return `<div class="np-pop" data-nppopx="1"><div class="np-pop-card"><div class="np-cd-hd"><h3>選擇${esc({ seat: '席位', brand: 'AI 品牌', model: 'AI 模型', brain: '第二大腦', role: '角色' }[pf] || pf)}</h3><button type="button" class="np-icb" data-nppopx="1">×</button></div><div class="np-pop-list">${items.map(([k, v]) => `<button type="button" class="np-tile" data-nppopv="${esc(k)}"><b>${esc(v)}</b></button>`).join('') || '<p class="dim">目前無選項</p>'}</div></div></div>`;
-    })() : '';
-    return `<div class="np-page"><div class="np-tools"><h2>要開哪些 AI？</h2><input class="np-field" type="search" id="np-aq" placeholder="找 ${all.length} 位 AI" value="${esc(S.npAq || '')}"><button type="button" class="np-pillb${flt === 'all' ? ' on' : ''}" data-npaif="all">全部 ${all.length}</button><button type="button" class="np-pillb${flt === 'live' ? ' on' : ''}" data-npaif="live">使用中 ${P.length}</button><button type="button" class="np-pillb" data-npexpall="${allExp ? '0' : '1'}">${allExp ? '全部收合' : '全部展開'}</button><button type="button" class="np-pillb on" data-add="1">+ AI 夥伴</button></div><div class="np-ai${S.npSideOff ? ' off' : ''}"><div class="np-scroll">${(!q && flt === 'all') ? `<div class="np-sec"><b>固定</b><span class="dim">按卡片上的圖釘，就會固定在這裡</span></div>${pinCards.length ? `<div class="np-cards">${pinCards.map(cardHtml).join('')}</div>` : '<div class="np-drop">把常用的 AI 按 📌 固定在最上面</div>'}` : ''}<div class="np-sec"><b>${q || flt !== 'all' ? '找到 ' + list.length + ' 位' : '所有 AI 席位'}</b></div>${mainCards.length ? `<div class="np-cards">${mainCards.map(cardHtml).join('')}</div>` : '<p class="dim">沒有符合的 AI 席位，按上方「+ AI 夥伴」開一席。</p>'}</div>${side}</div>${popHtml}</div>`;
+    const side = !cur ? '' : S.npSideOff ? `<aside class="np-side np-sdn"><button type="button" class="np-icb" data-npsidefold="0" title="展開設定">◀</button></aside>` : `<aside class="np-side"><div class="np-cd-hd"><div><h3>${esc(seatShort(cur))}</h3><div class="np-cd-meta">${cur._on ? '使用中' : '目前沒在跑'}</div></div><button type="button" class="np-icb" data-npsidefold="1" title="收合">▶</button></div><button type="button" class="go" data-npaisel="${esc(cur.seat_id)}">${aSel.has(cur.seat_id) ? '取消勾選' : '勾選這位'}</button><div class="np-dt" role="tablist"><button type="button" class="np-dt-b" role="tab" aria-selected="${dt === 'set'}" data-npsidetab="set">設定</button><button type="button" class="np-dt-b" role="tab" aria-selected="${dt === 'hist'}" data-npsidetab="hist">最近專案</button></div>${dt === 'set' ? `<div class="np-fd-btn np-ro"><em>席位</em><b>${esc(cur.code || String(cur.seat_id).slice(0, 8))}</b></div><div class="np-fd-btn np-ro"><em>AI 品牌</em><b>${esc(cur.provider || 'claude')}</b></div><div class="np-fd-btn np-ro"><em>AI 模型</em><b>${esc(cur.model || '預設')}</b></div><div class="np-fd-btn np-ro"><em>第二大腦</em><b>${esc(cur.brain || '先不指定')}</b></div><div class="np-fd-btn np-ro"><em>角色</em><b>${esc(cur.name || seatShort(cur))}</b></div><p class="dim np-soon">改品牌、模型、第二大腦、角色:即將開放</p>` : `<p class="dim">${cur.project ? '綁定專案：' + esc(cur.project) : '還沒有專案紀錄。'}</p>`}<button type="button" class="np-pillb on" data-npchat="${esc(cur.seat_id)}">打開這個對話</button>${cur._on ? '' : `<button type="button" class="np-pillb" data-restart="${esc(cur.seat_id)}">再啟動這一席</button>`}</aside>`;
+    return `<div class="np-page"><div class="np-tools"><h2>要開哪些 AI？</h2><input class="np-field" type="search" id="np-aq" placeholder="找 ${all.length} 位 AI" value="${esc(S.npAq || '')}"><button type="button" class="np-pillb${flt === 'all' ? ' on' : ''}" data-npaif="all">全部 ${all.length}</button><button type="button" class="np-pillb${flt === 'live' ? ' on' : ''}" data-npaif="live">使用中 ${P.length}</button><button type="button" class="np-pillb" data-npexpall="${allExp ? '0' : '1'}">${allExp ? '全部收合' : '全部展開'}</button><button type="button" class="np-pillb on" data-add="1">+ AI 夥伴</button></div><div class="np-ai${S.npSideOff ? ' off' : ''}"><div class="np-scroll">${(!q && flt === 'all') ? `<div class="np-sec"><b>固定</b><span class="dim">按卡片上的圖釘，就會固定在這裡</span></div>${pinCards.length ? `<div class="np-cards">${pinCards.map(cardHtml).join('')}</div>` : '<div class="np-drop">把常用的 AI 按 📌 固定在最上面</div>'}` : ''}<div class="np-sec"><b>${q || flt !== 'all' ? '找到 ' + list.length + ' 位' : '所有 AI 席位'}</b></div>${mainCards.length ? `<div class="np-cards">${mainCards.map(cardHtml).join('')}</div>` : '<p class="dim">沒有符合的 AI 席位，按上方「+ AI 夥伴」開一席。</p>'}</div>${side}</div></div>`;
   }
   function npTalkHtml(ctrPanel, P) {
     const stopped = stoppedSeats();
@@ -14755,7 +14745,7 @@
     const curLight = document.documentElement.getAttribute('data-theme') === 'light';
     const idleSec = npIdleGet();
     const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不鎖']];
-    return `<div class="np-page"><div class="np-scroll"><div class="np-set"><section><h2>外觀與語言</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptheme="1">目前：${curLight ? '淺色' : '深色'}（點擊切換）</button>${langSel()}</div></section><section><h2>閒置自動鎖定</h2><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}<button type="button" class="np-pillb" data-nplocknow="1">現在就鎖定</button></div></section><section><h2>工作區版本與進階</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptab="classic">切回舊版三欄（含主機／外掛／佈景／SKILL）</button><a class="ib" href="contacts.html">打開聯絡與待審中心</a></div></section></div></div></div>`;
+    return `<div class="np-page"><div class="np-scroll"><div class="np-set"><section><h2>外觀與語言</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptheme="1">目前：${curLight ? '淺色' : '深色'}（點擊切換）</button>${langSel()}</div></section><section><h2>閒置自動鎖定</h2><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}<button type="button" class="np-pillb" data-nplocknow="1">現在就鎖定</button></div></section><section><h2>聯絡與待審</h2><div class="np-seg"><a class="ib" href="contacts.html">打開聯絡與待審中心</a></div></section></div></div></div>`;
   }
   function newUiHtml(ctrPanel, P) {
     const tab = npTabGet();
@@ -14843,7 +14833,7 @@
     };
     const lay = layGet(), customLay = !!S.layEdit || !layIsDef();
     const lHeadCtrl = `<div class="box lcolhd"><b>${esc(uiW('col_l'))}</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="${esc(uiW('fold_all_t'))}">${esc(uiW('fold_all'))}</button><button type="button" class="k sm2" data-lfoldall="0" title="${esc(uiW('open_all_t'))}">${esc(uiW('open_all'))}</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="' + esc(uiW('reset_lay_t')) + '">' + esc(uiW('reset_lay')) + '</button>' : ''}${!customLay ? '<button type="button" class="k sm2" data-lmin="1" title="收起左欄">◀</button>' : ''}</span></div>`;
-    const useNewUi = npTabGet() !== 'classic';
+    const useNewUi = true; // 39ac5 12-15:新外框是唯一入口,舊三欄不再能切回
     const upperHtml = useNewUi
       ? newUiHtml(ctrPanel, P)
       : customLay
@@ -16439,18 +16429,6 @@
     if (npSideFold) { S.npSideOff = npSideFold.dataset.npsidefold === '1'; render(); return; }
     const npSideTab = t && t.closest ? t.closest('[data-npsidetab]') : null;
     if (npSideTab) { S.npSideTab = npSideTab.dataset.npsidetab; render(); return; }
-    const npPopOpen = t && t.closest ? t.closest('[data-nppop]') : null;
-    if (npPopOpen) { S.npPop = { f: npPopOpen.dataset.nppop, u: npPopOpen.dataset.npuid }; render(); return; }
-    const npPopX = t && t.closest ? t.closest('[data-nppopx]') : null;
-    if (npPopX && (t === npPopX || npPopX.tagName === 'BUTTON')) { S.npPop = null; render(); return; }
-    const npPopV = t && t.closest ? t.closest('[data-nppopv]') : null;
-    if (npPopV && S.npPop) {
-      const f = S.npPop.f, v = npPopV.dataset.nppopv, u = S.npPop.u;
-      S.npPop = null;
-      if (f === 'seat' && v === 'new') S.add = { open: true };
-      else { const st = seatById(u); if (st && f === 'brand') st.provider = v; else if (st && f === 'model') st.model = v; else if (st && f === 'brain') st.brain = v; else if (st && f === 'role') st.name = v; }
-      render(); return;
-    }
     const npLk = t && t.closest ? t.closest('[data-nplmenu]') : null;
     if (npLk) { S.npLmenu = !S.npLmenu; render(); return; }
     const npIdleBtn = t && t.closest ? t.closest('[data-npidle]') : null;
@@ -16474,27 +16452,10 @@
     if (t && t.id === 'np-pq') { S.npPq = t.value; render(); const el2 = document.getElementById('np-pq'); if (el2) { el2.focus(); el2.setSelectionRange(el2.value.length, el2.value.length); } }
     if (t && t.id === 'np-aq') { S.npAq = t.value; render(); const el2 = document.getElementById('np-aq'); if (el2) { el2.focus(); el2.setSelectionRange(el2.value.length, el2.value.length); } }
   });
-  document.addEventListener('submit', (e) => {
-    const f = e.target;
-    if (f && f.id === 'np-addf') {
-      e.preventDefault();
-      const inp = document.getElementById('np-npi');
-      const title = String((inp && inp.value) || '').trim().slice(0, 120);
-      if (!title) return;
-      if (!S.npCustomProjs) S.npCustomProjs = [];
-      const id = 'proj_' + Date.now();
-      S.npCustomProjs.unshift({ id, title, status: '剛建立' });
-      npSelSet('npProjSel').add(id);
-      if (inp) inp.value = '';
-      if (hasAct('thread_open') === true) act('thread_open', { title, reuse: 'title' }).catch(() => {});
-      render();
-    }
-  });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   document.addEventListener('keydown', (e) => {
     S.npIdleAt = Date.now();
     if (e.key === 'Escape') {
-      if (S.npPop) { S.npPop = null; render(); e.stopPropagation(); }
       if (S.npLmenu) { S.npLmenu = false; render(); e.stopPropagation(); }
     }
   });
