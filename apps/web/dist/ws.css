@@ -2061,7 +2061,8 @@ label.rvr{cursor:pointer}
 /* Andy 11-27 21:0x:節省時間卡裡的「設定」小標 */
 .fcard .thh.tsset{margin-top:10px;padding-top:8px;border-top:1px solid var(--line2)}
 .fcard .thh.tsset b{font-size:13px;color:var(--dim)}
-.ach .acsel{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:110px}
+.ach .acsel{background:var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%239aa0a6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 6px center;color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 20px 2px 7px;font:inherit;font-size:12px;max-width:110px;appearance:none;-webkit-appearance:none;cursor:pointer}
+.ach .acsel:focus-visible,.arrow .arbr:focus-visible{outline:none;border-color:var(--gold)}
 /* Andy 21:3x:每家可收合、預設收合;收合時標題列帶百分比摘要 */
 .ach .acx{background:none;border:0;color:var(--dim);padding:0 2px;font-size:12px;cursor:pointer;min-width:18px}
 .acc:not(.open) .ach{margin-bottom:0}
@@ -2117,7 +2118,11 @@ label.rvr{cursor:pointer}
 .skhead{display:flex;align-items:center;gap:8px;margin:6px 0}.skhead .sknote{flex:1;font-size:12px;color:var(--dim)}
 .skrow{flex-wrap:wrap}.skrow .skb{display:flex;gap:6px;flex-wrap:wrap;align-items:center;flex-basis:100%;padding-left:18px}.skrow .skdel{font-size:12px;color:var(--red)}
 .skform{display:flex;flex-direction:column;gap:10px;padding:16px 20px}.skform label{display:flex;flex-direction:column;gap:4px;font-size:13px}
-.skform input,.skform textarea{font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:var(--text)}
+.skform input,.skform textarea,.skform select{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);color:var(--text)}
+.skform select{padding-right:32px;appearance:none;-webkit-appearance:none;cursor:pointer;width:100%;background:var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa0a6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 10px center}
+.skform select:hover{border-color:var(--line)}
+.skform input:focus-visible,.skform textarea:focus-visible,.skform select:focus-visible{outline:none;border-color:var(--gold);box-shadow:0 0 0 2px color-mix(in srgb,var(--gold) 25%,transparent)}
+.skform select option,.ach .acsel option,.arrow .arbr option{background:var(--panel);color:var(--text)}
 .skform textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:vertical}
 .skform .sknote{font-size:12px;color:var(--dim)}.skform .skchk{min-height:1em;color:var(--red);font-size:12px}
 .skfoot{display:flex;align-items:center;gap:10px}.skfoot .sksha{flex:1;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
@@ -2131,7 +2136,7 @@ label.rvr{cursor:pointer}
 .arrow .arnm{flex:1 1 40px;min-width:40px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .arrow .arhow,.arrow .arst{font-size:12px;color:var(--dim);white-space:nowrap}
 .arrow.on .arst{color:var(--gold2)}
-.arrow .arbr{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 4px;font:inherit;font-size:12px;max-width:110px;min-width:0;flex:0 1 auto;width:auto}
+.arrow .arbr{background:var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%239aa0a6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 6px center;color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 20px 2px 7px;font:inherit;font-size:12px;max-width:110px;min-width:0;flex:0 1 auto;width:auto;appearance:none;-webkit-appearance:none;cursor:pointer}
 .arrow[data-armenu]{cursor:pointer}.arrow[data-armenu]:hover{background:var(--panel2)}.arrow[data-armenu]:focus-visible{outline:2px solid var(--gold);outline-offset:1px}.arrow .archv{flex:0 0 auto;color:var(--dim);display:inline-flex}
 .arrow .armenu,.arrow .arsub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-left:24px}
 .arrow .armenu{justify-content:flex-end}
