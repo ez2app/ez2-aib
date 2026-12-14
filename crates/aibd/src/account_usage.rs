@@ -687,8 +687,14 @@ fn make_profile(
     plan: Option<String>,
     subscribed_at: Option<String>,
     renews_at: Option<String>,
+    history: Vec<(&'static str, String)>,
 ) -> Option<Value> {
-    if account.is_none() && plan.is_none() && subscribed_at.is_none() && renews_at.is_none() {
+    if account.is_none()
+        && plan.is_none()
+        && subscribed_at.is_none()
+        && renews_at.is_none()
+        && history.is_empty()
+    {
         return None;
     }
     let mut obj = serde_json::Map::new();
@@ -703,6 +709,13 @@ fn make_profile(
     }
     if let Some(r) = renews_at {
         obj.insert("renews_at".into(), json!(r));
+    }
+    if !history.is_empty() {
+        let rows: Vec<Value> = history
+            .into_iter()
+            .map(|(k, v)| json!({"k": k, "v": v}))
+            .collect();
+        obj.insert("history".into(), Value::Array(rows));
     }
     Some(Value::Object(obj))
 }
@@ -723,7 +736,42 @@ fn read_claude_profile(path: &Path) -> Option<Value> {
         .get("subscriptionCreatedAt")
         .and_then(Value::as_str)
         .and_then(iso_day);
-    make_profile(account, plan, paid_at, None)
+    let mut hist = Vec::new();
+    if let Some(p) = &plan {
+        hist.push(("購買方案", p.clone()));
+    }
+    if let Some(t) = oa
+        .get("organizationRateLimitTier")
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 64))
+    {
+        hist.push(("額度等級", t));
+    }
+    if let Some(b) = oa
+        .get("billingType")
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 48))
+    {
+        let label = match b.as_str() {
+            "stripe_subscription" => "Stripe 定期訂閱".to_owned(),
+            _ => b,
+        };
+        hist.push(("計費方式", label));
+    }
+    if let Some(ex) = oa.get("hasExtraUsageEnabled").and_then(Value::as_bool) {
+        hist.push(("超額加購", if ex { "已開啟" } else { "未開啟" }.to_owned()));
+    }
+    if let Some(d) = &paid_at {
+        hist.push(("訂閱開通", d.clone()));
+    }
+    if let Some(d) = oa
+        .get("accountCreatedAt")
+        .and_then(Value::as_str)
+        .and_then(iso_day)
+    {
+        hist.push(("帳號建立", d));
+    }
+    make_profile(account, plan, paid_at, None, hist)
 }
 
 fn read_codex_profile(path: &Path) -> Option<Value> {
@@ -752,10 +800,28 @@ fn read_codex_profile(path: &Path) -> Option<Value> {
         .and_then(|a| a.get("chatgpt_subscription_active_until"))
         .and_then(Value::as_str)
         .and_then(iso_day);
-    make_profile(account, plan, paid_at, renews_at)
+    let mut hist = Vec::new();
+    if let Some(p) = &plan {
+        hist.push(("購買方案", p.clone()));
+    }
+    if let Some(d) = &paid_at {
+        hist.push(("訂閱起日", d.clone()));
+    }
+    if let Some(d) = &renews_at {
+        hist.push(("本期到期", d.clone()));
+    }
+    if let Some(d) = auth
+        .and_then(|a| a.get("chatgpt_subscription_last_checked"))
+        .and_then(Value::as_str)
+        .and_then(iso_day)
+    {
+        hist.push(("最後核對", d));
+    }
+    make_profile(account, plan, paid_at, renews_at, hist)
 }
 
 fn read_agy_profile(home: &Path) -> Option<Value> {
+    let mut auth_method = None;
     let agy_email = read_text_capped(
         &home
             .join(".gemini")
@@ -765,6 +831,10 @@ fn read_agy_profile(home: &Path) -> Option<Value> {
     )
     .and_then(|t| serde_json::from_str::<Value>(&t).ok())
     .and_then(|v| {
+        auth_method = v
+            .get("auth_method")
+            .and_then(Value::as_str)
+            .and_then(|s| safe_profile_text(s, 32));
         v.get("id_token_email")
             .and_then(Value::as_str)
             .and_then(|s| safe_profile_text(s, 120))
@@ -781,7 +851,11 @@ fn read_agy_profile(home: &Path) -> Option<Value> {
                 .and_then(|s| safe_profile_text(s, 120))
         })
     });
-    make_profile(agy_email, None, None, None)
+    let mut hist = Vec::new();
+    if let Some(m) = auth_method {
+        hist.push(("授權類型", cap_word(&m)));
+    }
+    make_profile(agy_email, None, None, None, hist)
 }
 
 fn read_copilot_config_user(path: &Path) -> Option<String> {
@@ -822,7 +896,18 @@ fn read_grok_profile(path: &Path) -> Option<Value> {
         (None, Some(n)) => Some(format!("Tier {n}")),
         (None, None) => None,
     };
-    make_profile(account, plan, None, None)
+    let mut hist = Vec::new();
+    if let Some(p) = &plan {
+        hist.push(("方案等級", p.clone()));
+    }
+    if let Some(d) = entry
+        .get("create_time")
+        .and_then(Value::as_str)
+        .and_then(iso_day)
+    {
+        hist.push(("最近登入", d));
+    }
+    make_profile(account, plan, None, None, hist)
 }
 
 /// Read-only extraction of non-secret account metadata (`account`, `plan`, `paid_at`, `renews_at`)
@@ -853,7 +938,7 @@ pub fn read_profiles(home: &Path) -> BTreeMap<String, Value> {
         })
     })
     .or_else(|| read_copilot_config_user(&home.join(".copilot").join("config.json")));
-    if let Some(p) = make_profile(gh_user, None, None, None) {
+    if let Some(p) = make_profile(gh_user, None, None, None, Vec::new()) {
         out.insert("copilot".into(), p);
     }
     if let Some(p) = read_grok_profile(&home.join(".grok").join("auth.json")) {
@@ -876,6 +961,7 @@ pub fn read_profiles(home: &Path) -> BTreeMap<String, Value> {
                 None,
                 None,
                 None,
+                Vec::new(),
             ),
             _ => None,
         };

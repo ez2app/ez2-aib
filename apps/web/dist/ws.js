@@ -3242,13 +3242,6 @@
     }
     y.busy = false; render();
   }
-  const ACU_BILLING_URL = {
-    claude: 'https://claude.ai/settings/billing',
-    codex: 'https://chatgpt.com/#settings/Subscription',
-    gemini: 'https://one.google.com/settings',
-    copilot: 'https://github.com/settings/billing/summary',
-    grok: 'https://accounts.x.ai/account/billing',
-  };
   function acuMetaFor(key, fallbackKey) {
     const P = (S.acu && S.acu.profiles) || {};
     const auto = P[key] || (fallbackKey ? P[fallbackKey] : null) || {};
@@ -3257,22 +3250,28 @@
       plan: auto.plan || '',
       subscribed: auto.subscribed_at || '',
       renews: auto.renews_at || '',
+      history: Array.isArray(auto.history) ? auto.history : [],
     };
   }
   function acuMeta(k) { return acuMetaFor(k, null); }
+  function acuHistPop(m, nm) {
+    const rows = [];
+    if (m.account) rows.push(['帳號', m.account]);
+    for (const r of m.history) {
+      if (r && r.k && r.v) rows.push([String(r.k), String(r.v)]);
+    }
+    const body = rows.length
+      ? rows.map(([k, v]) => `<div class="achr"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')
+      : '<div class="achemp">本機 CLI 未提供此帳號的訂閱與購買紀錄</div>';
+    return `<span class="achpop" role="tooltip"><div class="achpt">${esc(nm)} 購買歷程</div>${body}<div class="achpf">資料來自本機 CLI 登入紀錄</div></span>`;
+  }
   function acuMetaRow(k, nm, activeId) {
     const useKey = activeId || k;
     const m = acuMetaFor(useKey, null);
     const acct = m.account || '—';
     const plan = m.plan ? `<span class="acmp" title="方案">${esc(m.plan)}</span>` : '<span class="acmp emp">—</span>';
-    const dateHtml = m.renews
-      ? `<span class="acmi acmpd" title="${esc('到期/續訂：' + m.renews + (m.subscribed ? ' · 首次訂閱：' + m.subscribed : ''))}"><i class="acml">到期：</i><b>${esc(m.renews)}</b></span>`
-      : m.subscribed
-        ? `<span class="acmi acmpd" title="${esc('首次訂閱：' + m.subscribed)}"><i class="acml">開通：</i><b>${esc(m.subscribed)}</b></span>`
-        : '';
-    const burl = ACU_BILLING_URL[k] || '';
-    const hist = burl ? `<a class="acmbill" href="${esc(burl)}" target="_blank" rel="noopener noreferrer" title="開啟 ${esc(nm)} 官方購買歷史與帳單頁">購買歷史 ↗</a>` : '';
-    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span>${dateHtml}${hist}</div>`;
+    const exp = m.renews || '—';
+    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span><span class="acmi acmpd acmhov" tabindex="0"><i class="acml">到期：</i><b>${esc(exp)}</b>${acuHistPop(m, nm)}</span></div>`;
   }
   function acuSyncRow(k, mine, nowS, openBtn) {
     const noQuota = ACU_NO_QUOTA.includes(k);
@@ -3518,8 +3517,7 @@
       const amParts = [];
       if (am && am.account) amParts.push(`<span class="arsma" title="${esc('帳號：' + am.account)}">帳號：<b>${esc(am.account)}</b></span>`);
       if (am && am.plan) amParts.push(`<span class="arsmp">方案：<span class="acmp">${esc(am.plan)}</span></span>`);
-      if (am && am.renews) amParts.push(`<span class="arsmd" title="${esc('到期/續訂：' + am.renews + (am.subscribed ? ' · 首次訂閱：' + am.subscribed : ''))}">到期：<b>${esc(am.renews)}</b></span>`);
-      else if (am && am.subscribed) amParts.push(`<span class="arsmd" title="${esc('首次訂閱：' + am.subscribed)}">開通：<b>${esc(am.subscribed)}</b></span>`);
+      if (am) amParts.push(`<span class="arsmd acmhov" tabindex="0">到期：<b>${esc(am.renews || '—')}</b>${acuHistPop(am, name)}</span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
       const aUsage = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === ACU_ENGINE[pv]) : []);
       return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${typeof achMini === 'function' ? `<div class="armini">${achMini(aUsage)}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
