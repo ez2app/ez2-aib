@@ -2096,15 +2096,8 @@ label.rvr{cursor:pointer}
 .acmeta .acmpd b{font-variant-numeric:tabular-nums}
 .acmeta .acmp{display:inline-block;padding:0 5px;border-radius:4px;background:var(--panel2);border:1px solid var(--line2);color:var(--text);font-size:10.5px;line-height:16px;font-weight:500;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acmeta .acmp.emp{background:transparent;border-color:transparent;color:var(--dim);padding:0}
-.acmeta .acmedit{margin-left:auto;flex:none;background:none;border:0;color:var(--dim);cursor:pointer;padding:0 3px;font-size:11px;line-height:1;opacity:.75}
-.acmeta .acmedit:hover,.acmeta .acmedit:focus-visible{color:var(--gold);opacity:1}
-.acmf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:5px 0 2px 22px;padding:6px 8px;border-radius:6px;background:var(--panel2);border:1px solid var(--line2);font-size:11px;color:var(--dim)}
-.acgx .acmf{margin-left:0}
-.acmf label{display:inline-flex;align-items:center;gap:4px;min-width:0}
-.acmf .acmin{background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:5px;padding:2px 6px;font:inherit;font-size:11px;width:110px;min-width:0}
-.acmf .acmin.acmd{width:124px}
-.acmf .acmfa{margin-left:auto;display:inline-flex;align-items:center;gap:4px}
-.acmf .acmfa .k{padding:1px 8px;font-size:11px}
+.acmeta .acmbill{margin-left:auto;flex:none;color:var(--dim);text-decoration:none;font-size:11px;white-space:nowrap;padding:0 2px}
+.acmeta .acmbill:hover,.acmeta .acmbill:focus-visible{color:var(--gold);text-decoration:underline}
 .acc .acq{display:grid;grid-template-columns:auto 1fr 36px;align-items:center;gap:6px;font-size:11px}
 .acc .acq i{font-style:normal;color:var(--dim);white-space:nowrap}
 .acc .acmb{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;min-width:0}

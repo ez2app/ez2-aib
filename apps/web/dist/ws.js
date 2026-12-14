@@ -3242,67 +3242,37 @@
     }
     y.busy = false; render();
   }
-  function acuMetaLocal(k) {
-    try { const raw = localStorage.getItem('aib.ws.acuMeta.' + k); if (!raw) return {}; const o = JSON.parse(raw); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
-  }
-  function acuMetaSave(k, plan, paidAt) {
-    const p = String(plan || '').trim().slice(0, 32), d = String(paidAt || '').trim().slice(0, 20);
-    try {
-      if (!p && !d) localStorage.removeItem('aib.ws.acuMeta.' + k);
-      else localStorage.setItem('aib.ws.acuMeta.' + k, JSON.stringify({ plan: p, paid_at: d }));
-    } catch (_) { /* 這次有效 */ }
-    S.acuEdit = '';
-    render();
-  }
-  function acuMeta(k) {
-    const auto = (S.acu && S.acu.profiles && S.acu.profiles[k]) || {};
-    const loc = acuMetaLocal(k);
-    const plan = loc.plan || auto.plan || '';
-    const paid = loc.paid_at || auto.paid_at || '';
-    return {
-      account: auto.account || '',
-      plan,
-      planSrc: loc.plan ? '手動記錄' : auto.plan ? '自動偵測' : '',
-      paid,
-      paidSrc: loc.paid_at ? '手動記錄' : auto.paid_at ? '自動偵測' : '',
-      renews: auto.renews_at || '',
-      hasLocal: !!(loc.plan || loc.paid_at),
-    };
-  }
+  const ACU_BILLING_URL = {
+    claude: 'https://claude.ai/settings/billing',
+    codex: 'https://chatgpt.com/#settings/Subscription',
+    gemini: 'https://one.google.com/settings',
+    copilot: 'https://github.com/settings/billing/summary',
+    grok: 'https://accounts.x.ai/account/billing',
+  };
   function acuMetaFor(key, fallbackKey) {
     const P = (S.acu && S.acu.profiles) || {};
     const auto = P[key] || (fallbackKey ? P[fallbackKey] : null) || {};
-    const loc = acuMetaLocal(key);
-    const plan = loc.plan || auto.plan || '';
-    const paid = loc.paid_at || '';
     return {
       account: auto.account || '',
-      plan,
-      planSrc: loc.plan ? '手動記錄' : auto.plan ? '自動偵測' : '',
-      paid,
-      paidSrc: loc.paid_at ? '手動記錄' : '',
+      plan: auto.plan || '',
       subscribed: auto.subscribed_at || '',
       renews: auto.renews_at || '',
-      hasLocal: !!(loc.plan || loc.paid_at),
     };
   }
+  function acuMeta(k) { return acuMetaFor(k, null); }
   function acuMetaRow(k, nm, activeId) {
     const useKey = activeId || k;
     const m = acuMetaFor(useKey, null);
     const acct = m.account || '—';
-    const plan = m.plan ? `<span class="acmp" title="${esc('方案（' + m.planSrc + '）')}">${esc(m.plan)}</span>` : '<span class="acmp emp">—</span>';
-    const dateLab = m.paid ? '最後付款：' : m.renews ? '到期：' : '最後付款：';
-    const dateVal = m.paid || m.renews || '—';
-    const tipBits = [m.paid ? '最後付款：' + m.paid + '（手動記錄）' : '最後付款：本機 CLI 未提供，點右側 ✎ 可補記'];
-    if (m.renews) tipBits.push('到期/續訂：' + m.renews);
-    if (m.subscribed) tipBits.push('首次訂閱：' + m.subscribed);
-    const paidTip = tipBits.join(' · ');
-    const editing = S.acuEdit === useKey;
-    const loc = editing ? acuMetaLocal(useKey) : {};
-    const form = editing
-      ? `<div class="acmf" data-acmform="${esc(useKey)}"><label><span>方案</span><input type="text" class="acmin" data-acm="plan" maxlength="32" placeholder="${esc(m.plan || '例:Pro / Max')}" value="${esc(loc.plan || m.plan || '')}"></label><label><span>最後付款</span><input type="date" class="acmin acmd" data-acm="paid" value="${esc(loc.paid_at || '')}"></label><span class="acmfa"><button type="button" class="k g" data-acmsave="${esc(useKey)}">存</button>${m.hasLocal ? `<button type="button" class="k" data-acmclr="${esc(useKey)}" title="清除手動填寫，恢復自動偵測">自動</button>` : ''}<button type="button" class="k" data-acmcancel="1">取消</button></span></div>`
-      : '';
-    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span><span class="acmi acmpd" title="${esc(paidTip)}"><i class="acml">${dateLab}</i><b>${esc(dateVal)}</b></span><button type="button" class="acmedit" data-acmedit="${esc(useKey)}" title="編輯 ${esc(nm)} 方案與最後付款時間" aria-label="編輯 ${esc(nm)} 方案與最後付款時間">✎</button></div>${form}`;
+    const plan = m.plan ? `<span class="acmp" title="方案">${esc(m.plan)}</span>` : '<span class="acmp emp">—</span>';
+    const dateHtml = m.renews
+      ? `<span class="acmi acmpd" title="${esc('到期/續訂：' + m.renews + (m.subscribed ? ' · 首次訂閱：' + m.subscribed : ''))}"><i class="acml">到期：</i><b>${esc(m.renews)}</b></span>`
+      : m.subscribed
+        ? `<span class="acmi acmpd" title="${esc('首次訂閱：' + m.subscribed)}"><i class="acml">開通：</i><b>${esc(m.subscribed)}</b></span>`
+        : '';
+    const burl = ACU_BILLING_URL[k] || '';
+    const hist = burl ? `<a class="acmbill" href="${esc(burl)}" target="_blank" rel="noopener noreferrer" title="開啟 ${esc(nm)} 官方購買歷史與帳單頁">購買歷史 ↗</a>` : '';
+    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span>${dateHtml}${hist}</div>`;
   }
   function acuSyncRow(k, mine, nowS, openBtn) {
     const noQuota = ACU_NO_QUOTA.includes(k);
@@ -3548,9 +3518,8 @@
       const amParts = [];
       if (am && am.account) amParts.push(`<span class="arsma" title="${esc('帳號：' + am.account)}">帳號：<b>${esc(am.account)}</b></span>`);
       if (am && am.plan) amParts.push(`<span class="arsmp">方案：<span class="acmp">${esc(am.plan)}</span></span>`);
-      if (am && am.paid) amParts.push(`<span class="arsmd" title="${esc('最後付款：' + am.paid + (am.renews ? ' · 到期：' + am.renews : ''))}">最後付款：<b>${esc(am.paid)}</b></span>`);
-      else if (am && am.renews) amParts.push(`<span class="arsmd" title="${esc('到期/續訂：' + am.renews + (am.subscribed ? ' · 首次訂閱：' + am.subscribed : ''))}">到期：<b>${esc(am.renews)}</b></span>`);
-      else if (am && am.subscribed) amParts.push(`<span class="arsmd" title="${esc('首次訂閱：' + am.subscribed + '（本機無最後付款日）')}">開通：<b>${esc(am.subscribed)}</b></span>`);
+      if (am && am.renews) amParts.push(`<span class="arsmd" title="${esc('到期/續訂：' + am.renews + (am.subscribed ? ' · 首次訂閱：' + am.subscribed : ''))}">到期：<b>${esc(am.renews)}</b></span>`);
+      else if (am && am.subscribed) amParts.push(`<span class="arsmd" title="${esc('首次訂閱：' + am.subscribed)}">開通：<b>${esc(am.subscribed)}</b></span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
       const aUsage = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === ACU_ENGINE[pv]) : []);
       return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${typeof achMini === 'function' ? `<div class="armini">${achMini(aUsage)}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
@@ -15039,10 +15008,6 @@
     { const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }
     { const sa = x.closest('[data-acusyncall]'); if (sa) { acuSyncAll(); return; } }
     { const ao = x.closest('[data-acuopen]'); if (ao) { const k = ao.dataset.acuopen; achHide(); S.acuOpen[k] = !S.acuOpen[k]; try { localStorage.setItem('aib.ws.acuOpen', JSON.stringify(S.acuOpen)); } catch (_) { /* 這次有效 */ } return render(); } }
-    { const me = x.closest('[data-acmedit]'); if (me) { const k = me.dataset.acmedit; S.acuEdit = S.acuEdit === k ? '' : k; return render(); } }
-    { const ms = x.closest('[data-acmsave]'); if (ms) { const k = ms.dataset.acmsave; const f = ms.closest('[data-acmform]'); const p = f && f.querySelector('[data-acm="plan"]'); const d = f && f.querySelector('[data-acm="paid"]'); acuMetaSave(k, p ? p.value : '', d ? d.value : ''); return; } }
-    { const mc = x.closest('[data-acmclr]'); if (mc) { acuMetaSave(mc.dataset.acmclr, '', ''); return; } }
-    if (x.closest('[data-acmcancel]')) { S.acuEdit = ''; return render(); }
     if (x.closest('[data-tsset]')) { S.tsSetOpen = !S.tsSetOpen; return render(); }
     { const tz = x.closest('[data-tssee]'); if (tz) { S.tsSee = tz.dataset.tssee === '1'; return render(); } }
     if (x.closest('[data-thclose]')) { thWantSet(false); S.th = null; return render(); }
