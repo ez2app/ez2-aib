@@ -3342,7 +3342,7 @@
   const AH = { k: '', t: 0, wired: false, out: false };
   const ACH_NO = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
   function acSq(p) {
-    if (typeof p !== 'number') return '<span class="acsq none" aria-hidden="true"></span>';
+    if (typeof p !== 'number') return `<span class="acsq none" aria-hidden="true">${'<i></i>'.repeat(10)}</span>`;
     const n = Math.min(10, Math.round(p / 10)), on = (q) => q < n || (q === 0 && p > 0);
     return `<span class="acsq ${acuBand(p)}" aria-hidden="true">${Array.from({ length: 10 }, (_, q) => `<i class="${on(q) ? 'on' : ''}"></i>`).join('')}</span>`;
   }
@@ -3351,7 +3351,7 @@
   // 一組用量:先共用額度(shared),沒有才拿那個時窗的任一筆
   const achPick = (L, w) => L.find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || L.find((x) => x && x.window === w) || null;
   function achMini(L) {
-    const one = (w, lab) => { const r = achPick(L, w), p = r && typeof r.used_pct === 'number' ? r.used_pct : null; return `<span class="acmi">${lab}${acSq(p)}<b>${p === null ? '—' : p + '%'}</b></span>`; };
+    const one = (w, lab) => { const r = achPick(L, w), p = r && typeof r.used_pct === 'number' ? r.used_pct : null, band = p === null ? 'none' : acuBand(p); return `<span class="acmi ${band}">${lab}${acSq(p)}<b>${p === null ? '—' : p + '%'}</b></span>`; };
     return `<div class="acmini">${one('5h', '5 小時')}${one('7d', '每週')}</div>`;
   }
   function achHtml(k) {
@@ -3368,7 +3368,8 @@
       accts = L.map((a, q) => {
         const name = a.label || (a.first ? '原本的登入' : a.id), r = typeof arReset === 'function' ? arReset(a, nowS) : 0;
         const tag = inUse && inUse.id === a.id ? '<span class="actag use">使用中</span>' : a.state === 'limit' ? `<span class="actag full">上限${r ? ' · ' + esc(arHm(r)) + ' 恢復' : ''}</span>` : a.state === 'relogin' ? '<span class="actag full">要重綁</span>' : next && next.id === a.id ? '<span class="actag next">下一個</span>' : '<span class="actag next">待命</span>';
-        return `<div class="acpa"><div class="acpl"><span class="acpe">${esc((ACH_NO[q] || q + 1 + '.') + ' ' + name)}</span><span class="acplan unk">方案未知</span>${tag}</div>${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>`;
+        const uRows = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? mine : []);
+        return `<div class="acpa"><div class="acpl"><span class="acpe">${esc((ACH_NO[q] || q + 1 + '.') + ' ' + name)}</span><span class="acplan unk">方案未知</span>${tag}</div>${achMini(uRows)}</div>`;
       }).join('');
     } else {
       const used = (S.seats || []).some((s) => String(s.provider || '').toLowerCase() === k);
@@ -3551,7 +3552,8 @@
       else if (am && am.renews) amParts.push(`<span class="arsmd" title="${esc('到期/續訂：' + am.renews + (am.subscribed ? ' · 首次訂閱：' + am.subscribed : ''))}">到期：<b>${esc(am.renews)}</b></span>`);
       else if (am && am.subscribed) amParts.push(`<span class="arsmd" title="${esc('首次訂閱：' + am.subscribed + '（本機無最後付款日）')}">開通：<b>${esc(am.subscribed)}</b></span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
-      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${typeof achMini === 'function' ? `<div class="armini">${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
+      const aUsage = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === ACU_ENGINE[pv]) : []);
+      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${typeof achMini === 'function' ? `<div class="armini">${achMini(aUsage)}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
