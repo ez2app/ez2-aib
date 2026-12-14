@@ -190,9 +190,14 @@ mod tests {
         assert_eq!(no, Some(NO_COPY), "reason: no_copy_and_writes");
         assert_eq!(why_not(false, true, None), Some(READ_ONLY_HERE));
         for b in ["grok", "copilot", "agy"] {
-            assert_eq!(no_write(b, None), Some(READ_ONLY_HERE));
-            let no = no_review(b, None);
-            assert_eq!(no, Some(READ_ONLY_HERE), "reason: a_safe_seat_reviews");
+            if works(b) {
+                assert_eq!(no_write(b, None), Some(NO_COPY));
+                assert_eq!(no_review(b, None), None);
+            } else {
+                assert_eq!(no_write(b, None), Some(READ_ONLY_HERE));
+                let no = no_review(b, None);
+                assert_eq!(no, Some(READ_ONLY_HERE), "reason: a_safe_seat_reviews");
+            }
         }
     }
 }

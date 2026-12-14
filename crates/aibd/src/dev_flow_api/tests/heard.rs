@@ -302,7 +302,7 @@ fn a_seat_aib_does_not_hear_is_not_named_for_it() {
         let h = here();
         let item = book(&h, &[proof]);
         for (id, brand) in [
-            ("seat_g", "grok"),
+            ("seat_g", "other"),
             ("seat_x", "codex"),
             ("seat_l", "claude"),
         ] {

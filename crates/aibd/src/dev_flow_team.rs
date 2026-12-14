@@ -1296,7 +1296,12 @@ mod tests {
         let Ok((_, v)) = s else {
             panic!("reason: no_answer");
         };
-        assert_eq!(v["why"], READ_ONLY_HERE);
+        let want_why = if cfg!(target_os = "macos") {
+            "no_copy_off_another"
+        } else {
+            READ_ONLY_HERE
+        };
+        assert_eq!(v["why"], want_why);
         let good = h.page(&edit(one("claude"), reviewer("claude"), "e2"));
         assert_eq!(ok(good)["team"]["version"], 1);
         let row = |v: &Value, id: &str| {
@@ -1306,7 +1311,7 @@ mod tests {
         };
         let grok = row(&h.view(), "grok");
         assert_eq!(grok["write"], false);
-        assert_eq!(grok["why"], READ_ONLY_HERE);
+        assert_eq!(grok["why"], want_why);
         // (r12b E) what this machine lacks is said of one that could, and it is not taken
         h.lists.brands[0].has = Some(NOT_HERE);
         let claude = row(&h.view(), "claude");

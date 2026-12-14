@@ -2810,7 +2810,7 @@ mod tests {
         let called = names_in(
             &ctl,
             "\"tools/call\" => {",
-            "let (text, is_error)",
+            "let (text, is_error) = match said",
             "Some(\"",
         );
         assert!(

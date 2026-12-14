@@ -1838,14 +1838,19 @@ mod tests {
                 .find(|p| p["id"] == "agy")
                 .cloned()
         };
+        let modes = if cfg!(target_os = "macos") {
+            json!(["safe", "work"])
+        } else {
+            json!(["safe"])
+        };
         assert_eq!(
             row(&version_body_with(false, &pol, &|_| true)),
-            Some(json!({"id": "agy", "open": true, "modes": ["safe"]})),
+            Some(json!({"id": "agy", "open": true, "modes": modes})),
             "reason: fifth_brand_not_open"
         );
         assert_eq!(
             row(&version_body_with(false, &pol, &|b| b != "agy")),
-            Some(json!({"id": "agy", "open": false, "modes": ["safe"], "reason": "not_logged_in"}))
+            Some(json!({"id": "agy", "open": false, "modes": modes, "reason": "not_logged_in"}))
         );
     }
 
