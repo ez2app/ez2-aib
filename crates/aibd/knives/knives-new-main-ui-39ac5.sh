@@ -47,6 +47,8 @@ k 'data-nptab="${k}">${TI[k] || '\'''\''}<span>' 'data-nptab="${k}"><span>'
 k 'padStart(2, '\''0'\'') : '\''使用中'\'';' 'padStart(2, '\''0'\'') : '\''不遮'\'';'
 # NM19 B3 頂列沒有語系(np_head_no_lang)
 k '<span class="np-lang">${langSel()}</span>' ''
+# NM20 已配好的頁網址換成新碼卻不問(np_repair_new_code_silent;afb95 N2)
+k 'token()) { S.repairCode = nc; render(); }' 'token()) { render(); }'
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-new-main-ui-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
