@@ -30,7 +30,7 @@ tk crates/aibd/src/seats.rs \
    a_seat_gets_aibds_one_server_and_its_two_tools_only
 # TK5 the MCP seat_send sends no idempotency key, so a request sent twice is sent twice (5d33a)
 tk crates/aibd/src/ctl.rs \
-   '                                "idempotency_key": format!("mcp-{}-{}", std::process::id(), id)})),' \
+   '                                "idempotency_key": aibd::dev_flow_tool::idem_of(&id)})),' \
    '                                "idempotency_key": Value::Null})), // knife' \
    the_mcp_server_has_two_tools_and_sends_with_the_seat_token
 # TK6 seat_done closes a message it has not read (B1dm-S3c: the core refuses; the tool must read first)
