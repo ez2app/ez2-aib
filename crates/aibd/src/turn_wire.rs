@@ -107,6 +107,24 @@ fn tool_unlisted(tools: &[&str], used: fn(&Value) -> Option<String>, raw: &str) 
     })
 }
 
+/// Optional macOS `work` sandbox configuration for a `grok` or `copilot` seat.
+#[derive(Clone)]
+pub enum TurnWork {
+    Grok {
+        state_dir: PathBuf,
+        auth_path: PathBuf,
+        tmp_dir: PathBuf,
+        tunnel_port: u16,
+        macos: String,
+    },
+    Copilot {
+        copilot_home: PathBuf,
+        tmp_dir: PathBuf,
+        tunnel_port: u16,
+        macos: String,
+    },
+}
+
 /// How a turn's program is started: through aibd's own spawn, never a bare `Command`
 /// (condition 2), and where a prompt file goes (condition 3).
 #[derive(Clone)]
@@ -567,12 +585,14 @@ impl Drop for TimeLimit {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_turn(
     st: &Arc<State>,
     turns: &Turns,
     spec: &Spec,
     brand: &mut dyn Brand,
     words: TurnWords<'_>,
+    work: Option<&TurnWork>,
     out_w: &mut std::io::PipeWriter,
     err_w: &std::io::PipeWriter,
 ) -> Result<bool, String> {
@@ -581,13 +601,78 @@ fn run_turn(
         stdin: stdin_prompt,
         began,
     } = words;
-    let turn_spec = Spec {
+    let mut turn_spec = Spec {
         argv: std::iter::once(spec.argv[0].clone()).chain(args).collect(),
         input: stdin_prompt.is_some(),
         ..spec.clone()
     };
     if let Err(why) = (turns.check)(&turn_spec) {
         return Err(format!("{} turn not started: {why}", brand.name()));
+    }
+    if let Some(ref w) = work {
+        let user_home =
+            crate::workspace::seat_login_home().unwrap_or_else(|| PathBuf::from("/tmp"));
+        match w {
+            TurnWork::Grok {
+                state_dir,
+                auth_path,
+                tmp_dir,
+                tunnel_port,
+                macos,
+            } => {
+                turn_spec.argv = crate::grok_wire::work_args(&turn_spec.argv, state_dir);
+                crate::grok_wire::work_env(&mut turn_spec.env, auth_path, *tunnel_port);
+                let grok_bin_dir = Path::new(&turn_spec.argv[0])
+                    .parent()
+                    .unwrap_or_else(|| Path::new("/usr/bin"));
+                let prefix = crate::grok_box::work_words(
+                    &crate::grok_box::GrokWorkBox {
+                        grok_bin_dir,
+                        state: state_dir,
+                        work: &turn_spec.cwd,
+                        tmp: tmp_dir,
+                        user_home: &user_home,
+                        tunnel_port: *tunnel_port,
+                    },
+                    Some(macos),
+                )
+                .map_err(|e| format!("grok work sandbox: {e}"))?;
+                turn_spec.argv = prefix
+                    .into_iter()
+                    .map(|o| o.to_string_lossy().into_owned())
+                    .chain(turn_spec.argv)
+                    .collect();
+            }
+            TurnWork::Copilot {
+                copilot_home,
+                tmp_dir,
+                tunnel_port,
+                macos,
+            } => {
+                turn_spec.argv = crate::copilot_wire::work_args(&turn_spec.argv);
+                crate::copilot_wire::work_env(&mut turn_spec.env, copilot_home, *tunnel_port);
+                let copilot_bin_dir = Path::new(&turn_spec.argv[0])
+                    .parent()
+                    .unwrap_or_else(|| Path::new("/opt/homebrew/bin"));
+                let prefix = crate::copilot_box::work_words(
+                    &crate::copilot_box::CopilotWorkBox {
+                        copilot_bin_dir,
+                        state: copilot_home,
+                        work: &turn_spec.cwd,
+                        tmp: tmp_dir,
+                        user_home: &user_home,
+                        tunnel_port: *tunnel_port,
+                    },
+                    Some(macos),
+                )
+                .map_err(|e| format!("copilot work sandbox: {e}"))?;
+                turn_spec.argv = prefix
+                    .into_iter()
+                    .map(|o| o.to_string_lossy().into_owned())
+                    .chain(turn_spec.argv)
+                    .collect();
+            }
+        }
     }
     let mut run = (turns.spawn)(&turn_spec, turns.lineage.clone())
         .map_err(|e| format!("{} spawn failed: {}", brand.name(), e.tag))?;
@@ -798,7 +883,18 @@ pub fn spawn(
     spec: &Spec,
     persona: Option<String>,
     turns: Turns,
+    brand: Box<dyn Brand>,
+) -> Result<Box<dyn Running>, SpawnFail> {
+    spawn_with_work(spec, persona, turns, brand, None)
+}
+
+/// Start a turn-by-turn session with optional macOS `work` sandbox and CONNECT tunnel.
+pub fn spawn_with_work(
+    spec: &Spec,
+    persona: Option<String>,
+    turns: Turns,
     mut brand: Box<dyn Brand>,
+    work: Option<(TurnWork, crate::box_tunnel::TunnelHandle)>,
 ) -> Result<Box<dyn Running>, SpawnFail> {
     let pipe_err = |e: std::io::Error| SpawnFail::from_io(&e);
     let (out_r, mut out_w) = std::io::pipe().map_err(pipe_err)?;
@@ -819,6 +915,10 @@ pub fn spawn(
     let spawned = std::thread::Builder::new()
         .name(format!("aibd-{}-turns", brand.name()))
         .spawn(move || {
+            let (work_cfg, _tunnel_guard) = match work {
+                Some((w, t)) => (Some(w), Some(t)),
+                None => (None, None),
+            };
             let mut turn = 0usize;
             while let Ok(raw_in) = rx.recv() {
                 if st_bg.stopping.load(Ordering::SeqCst) {
@@ -864,6 +964,7 @@ pub fn spawn(
                         stdin: stdin_prompt,
                         began,
                     },
+                    work_cfg.as_ref(),
                     &mut out_w,
                     &err_w,
                 );

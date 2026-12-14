@@ -65,9 +65,11 @@ pub const GROK_SAFE_DISALLOWED: &str = "run_terminal_command,read_file,search_re
 /// `grok --version` prints (`grok 1.0.70 (f50904eaee6c)`); anything else is refused with it.
 pub fn grok_version_ok(out: &str) -> bool {
     out.lines().any(|l| {
-        l.trim()
-            .strip_prefix("grok 1.0.70")
-            .is_some_and(|r| r.is_empty() || r.starts_with(' '))
+        let t = l.trim();
+        ["grok 1.0.70", "grok 1.0.112"].iter().any(|p| {
+            t.strip_prefix(p)
+                .is_some_and(|r| r.is_empty() || r.starts_with(' '))
+        })
     })
 }
 
@@ -188,6 +190,103 @@ pub fn agy_safe_refusal(argv: &[String]) -> Option<String> {
         [] => Some("missing:--settings".to_owned()),
         _ => Some("settings:--settings".to_owned()),
     }
+}
+
+/// Whether `argv` is an agy `work` seat (`agy acp`).
+pub fn is_agy_work_argv(argv: &[String]) -> bool {
+    argv.get(1).map(String::as_str) == Some("acp")
+}
+
+/// Refusal reason when an agy `work` argv is malformed.
+pub fn agy_work_refusal(argv: &[String]) -> Option<String> {
+    if argv.len() == 2 && argv.get(1).map(String::as_str) == Some("acp") {
+        None
+    } else {
+        Some("missing:acp".to_owned())
+    }
+}
+
+/// Required flags for a grok `work` seat.
+pub const GROK_WORK_REQUIRED: &[(&str, Option<&str>)] = &[
+    ("--output-format", Some("streaming-json")),
+    ("--permission-mode", Some("dontAsk")),
+    ("--disable-web-search", None),
+    ("--no-subagents", None),
+    ("--no-memory", None),
+];
+
+/// Forbidden flags for a grok `work` seat.
+pub const GROK_WORK_FORBIDDEN: &[&str] = &[
+    "--allow",
+    "--allowedTools",
+    "--allowed-tools",
+    "--worktree",
+    "-w",
+    "--cwd",
+];
+
+/// Whether `argv` is a grok `work` seat (`--permission-mode dontAsk` without `safe` flags).
+pub fn is_grok_work_argv(argv: &[String]) -> bool {
+    argv.windows(2)
+        .any(|w| w[0] == "--permission-mode" && w[1] == "dontAsk")
+        && !argv.iter().any(|w| w == "--disallowed-tools")
+        && !argv
+            .windows(2)
+            .any(|w| w[0] == "--sandbox" && w[1] == "readonly")
+}
+
+/// First reason a grok `work` argv is invalid.
+pub fn grok_work_refusal(argv: &[String]) -> Option<String> {
+    safe_refusal(argv, GROK_WORK_REQUIRED, GROK_WORK_FORBIDDEN)
+}
+
+/// Required flags for a copilot `work` seat.
+pub const COPILOT_WORK_REQUIRED: &[(&str, Option<&str>)] = &[
+    ("--output-format", Some("json")),
+    ("--disable-builtin-mcps", None),
+    ("--allow-all-tools", None),
+];
+
+/// Forbidden flags for a copilot `work` seat.
+pub const COPILOT_WORK_FORBIDDEN: &[&str] = &[
+    "--allow-all",
+    "--yolo",
+    "--autopilot",
+    "--add-dir",
+    "--trust-folder",
+    "--acp",
+    "-C",
+    "-p",
+    "--prompt",
+    "-i",
+    "--interactive",
+];
+
+/// Whether `argv` is a copilot `work` seat (`--allow-all-tools` without `safe` flags).
+pub fn is_copilot_work_argv(argv: &[String]) -> bool {
+    argv.iter().any(|w| w == "--allow-all-tools")
+        && !argv.iter().any(|w| w == "--available-tools")
+        && !argv.iter().any(|w| w == "--disallow-temp-dir")
+}
+
+/// First reason a copilot `work` argv is invalid.
+pub fn copilot_work_refusal(argv: &[String]) -> Option<String> {
+    if let Some(why) = safe_refusal(argv, COPILOT_WORK_REQUIRED, COPILOT_WORK_FORBIDDEN) {
+        return Some(why);
+    }
+    let words = argv.get(1..).unwrap_or_default();
+    let has_deny = |pat: &str| {
+        words
+            .windows(2)
+            .any(|w| w[0] == "--deny-tool" && w[1] == pat)
+    };
+    if !has_deny("shell(git *)") {
+        return Some("missing:--deny-tool=shell(git *)".to_owned());
+    }
+    if !has_deny("write(.git/**)") {
+        return Some("missing:--deny-tool=write(.git/**)".to_owned());
+    }
+    None
 }
 
 /// The first reason a grok argv is not a safe seat's ([`safe_refusal`] with grok's lists).

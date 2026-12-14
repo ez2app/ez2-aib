@@ -12,6 +12,7 @@ pub mod agy_models;
 pub mod agy_pin;
 pub mod agy_tunnel;
 pub mod agy_wire;
+pub mod agy_work;
 pub mod aib_cmd;
 pub mod alive;
 pub mod allowlist;

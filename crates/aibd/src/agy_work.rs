@@ -1,0 +1,551 @@
+//! Antigravity (`agy`) `work` mode driver (macOS dual-sandbox ACP + ToolGate).
+//!
+//! Bridges `sessions.rs` (`Input` / `Output` Claude-compatible `stream-json`) to
+//! `agy --gemini-dir <state_dir> acp` running inside [`crate::agy_box`] (`Brain`), while
+//! `tools/call` requests are gated by [`crate::agy_acp::TurnGuard`] and forwarded to
+//! `aibd ctl mcp` in [`crate::agy_box`] (`Hands`).
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::agy_acp::{
+    acp_initialize_line, check_mode, secure_oauth_token_file, start_tool_gate, text_only_prompt,
+    BrainLaunch, TurnGuard,
+};
+use crate::lineage::Lineage;
+use crate::platform::session::{
+    Exit, ExitWait, Input, Output, Running, SpawnFail, SpawnFn, Spec, Stop, StopStatus,
+};
+
+struct AgyWorkState {
+    exit: Mutex<Option<Exit>>,
+    cv: Condvar,
+    stopping: AtomicBool,
+    brain: Mutex<Option<Box<dyn Running>>>,
+}
+
+struct AgyInput {
+    tx: mpsc::Sender<Vec<u8>>,
+    buf: Vec<u8>,
+}
+
+impl Write for AgyInput {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.buf.drain(..=pos).collect();
+            self.tx.send(line).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "agy work closed")
+            })?;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if !self.buf.is_empty() {
+            let line = std::mem::take(&mut self.buf);
+            self.tx.send(line).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::BrokenPipe, "agy work closed")
+            })?;
+        }
+        Ok(())
+    }
+}
+
+struct AgyExitWait(Arc<AgyWorkState>);
+
+impl ExitWait for AgyExitWait {
+    #[allow(clippy::disallowed_methods)]
+    fn wait(&self, timeout: Duration) -> Option<Exit> {
+        let g = self.0.exit.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = g.clone() {
+            return Some(e);
+        }
+        let (g, _) = self
+            .0
+            .cv
+            .wait_timeout_while(g, timeout, |e| e.is_none())
+            .unwrap_or_else(|e| e.into_inner());
+        g.clone()
+    }
+}
+
+struct AgyRunning {
+    state: Arc<AgyWorkState>,
+    input: Option<Input>,
+    output: Option<Output>,
+    join: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Running for AgyRunning {
+    fn pid(&self) -> u32 {
+        self.state
+            .brain
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map_or(0, |b| b.pid())
+    }
+
+    fn take_input(&mut self) -> Option<Input> {
+        self.input.take()
+    }
+
+    fn take_output(&mut self) -> Option<Output> {
+        self.output.take()
+    }
+
+    fn try_exit(&mut self) -> std::io::Result<Option<Exit>> {
+        Ok(self
+            .state
+            .exit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
+    }
+
+    fn exit_wait(&self) -> Arc<dyn ExitWait> {
+        Arc::new(AgyExitWait(Arc::clone(&self.state)))
+    }
+
+    fn stop(&mut self, grace: Duration) -> Stop {
+        self.state.stopping.store(true, Ordering::SeqCst);
+        let brain = self
+            .state
+            .brain
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        {
+            let mut ex = self.state.exit.lock().unwrap_or_else(|e| e.into_inner());
+            if ex.is_none() {
+                *ex = Some(Exit::Code(0));
+            }
+        }
+        self.state.cv.notify_all();
+        let stop = match brain {
+            Some(mut b) => b.stop(grace),
+            None => Stop {
+                status: StopStatus::Unverified("observed_clean".to_owned()),
+                survivors: Vec::new(),
+                tree_size: 0,
+                signals: Vec::new(),
+                blind_spots: Vec::new(),
+                candidates: Default::default(),
+            },
+        };
+        if let Some(j) = self.join.take() {
+            let _ = j.join();
+        }
+        stop
+    }
+}
+
+fn copy_oauth_if_present(state_dir: &Path) {
+    let Some(home) = crate::workspace::seat_login_home() else {
+        return;
+    };
+    let src = home
+        .join(".gemini")
+        .join("antigravity-cli")
+        .join("antigravity-oauth-token");
+    if !src.is_file() {
+        return;
+    }
+    let dst_dir = state_dir.join("antigravity-cli");
+    if crate::platform::create_private_dir(&dst_dir).is_err() {
+        return;
+    }
+    let dst = dst_dir.join("antigravity-oauth-token");
+    if let Ok(bytes) = std::fs::read(&src) {
+        let _ = std::fs::write(&dst, bytes);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o600));
+        }
+        let _ = secure_oauth_token_file(state_dir);
+    }
+}
+
+fn forward_to_aibd_mcp(
+    data_dir: &Path,
+    work_dir: &Path,
+    tmp_dir: &Path,
+    user_home: &Path,
+    seat_name: &str,
+    body: &str,
+) -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("ctl")
+        .arg("mcp")
+        .arg("--data-dir")
+        .arg(data_dir)
+        .env("AIBD_AGY_WORK_DIR", work_dir)
+        .env("AIBD_AGY_TMP_DIR", tmp_dir)
+        .env("AIBD_AGY_USER_HOME", user_home)
+        .env("AIBD_AGY_SEAT_NAME", seat_name)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut child = cmd.spawn().map_err(|e| format!("spawn mcp: {e}"))?;
+    if let Some(mut sin) = child.stdin.take() {
+        let _ = writeln!(sin, "{body}");
+        let _ = sin.flush();
+    }
+    let mut out = String::new();
+    if let Some(mut sout) = child.stdout.take() {
+        let _ = sout.read_to_string(&mut out);
+    }
+    let _ = child.wait();
+    out.lines()
+        .find(|l| !l.trim().is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "empty mcp response".to_owned())
+}
+
+fn emit_line(out: &mut std::io::PipeWriter, v: &Value) {
+    let _ = writeln!(out, "{v}");
+    let _ = out.flush();
+}
+
+/// Spawn an Antigravity (`agy`) `work` seat using macOS `sandbox-exec` + `agy acp` + ToolGate.
+pub fn spawn(
+    spec: &Spec,
+    persona: Option<String>,
+    seat_id: Option<&str>,
+    data_dir: &Path,
+    lineage: Option<Arc<Lineage>>,
+    spawn_fn: SpawnFn,
+) -> Result<Box<dyn Running>, SpawnFail> {
+    if !cfg!(target_os = "macos") {
+        return Err(SpawnFail {
+            tag: "agy_work_macos_only".to_owned(),
+            left_running: None,
+        });
+    }
+    let seat_key = seat_id.unwrap_or(&spec.id);
+    let state_dir = crate::agy_box::make_state(data_dir, seat_key).map_err(|e| SpawnFail {
+        tag: format!("agy_state: {e}"),
+        left_running: None,
+    })?;
+    let empty_work = state_dir.join("empty");
+    crate::agy_folder::ready(&empty_work).map_err(|e| SpawnFail {
+        tag: format!("agy_empty_dir: {e}"),
+        left_running: None,
+    })?;
+    let tmp_dir = state_dir.join("tmp");
+    crate::platform::create_private_dir(&tmp_dir).map_err(|e| SpawnFail {
+        tag: format!("agy_tmp_dir: {e}"),
+        left_running: None,
+    })?;
+    copy_oauth_if_present(&state_dir);
+
+    let pipe_err = |e: std::io::Error| SpawnFail::from_io(&e);
+    let (out_r, mut out_w) = std::io::pipe().map_err(pipe_err)?;
+    let (err_r, _err_w) = std::io::pipe().map_err(pipe_err)?;
+    let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>();
+    let state = Arc::new(AgyWorkState {
+        exit: Mutex::new(None),
+        cv: Condvar::new(),
+        stopping: AtomicBool::new(false),
+        brain: Mutex::new(None),
+    });
+
+    let prog = PathBuf::from(&spec.argv[0]);
+    let work_dir = spec.cwd.clone();
+    let data_dir = data_dir.to_path_buf();
+    let user_home = crate::workspace::seat_login_home().unwrap_or_else(|| PathBuf::from("/tmp"));
+    let seat_name = seat_key.to_owned();
+    let spec_id = spec.id.clone();
+    let base_env = spec.env.clone();
+    let pass = spec.pass.clone();
+    let st = Arc::clone(&state);
+
+    let join = std::thread::Builder::new()
+        .name("aibd-agy-work".to_owned())
+        .spawn(move || {
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(r) => r,
+                Err(e) => {
+                    emit_line(
+                        &mut out_w,
+                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("agy runtime: {e}")}),
+                    );
+                    return;
+                }
+            };
+
+            let guard = Arc::new(Mutex::new(TurnGuard::default()));
+            let guard_for_gate = Arc::clone(&guard);
+            let d_mcp = data_dir.clone();
+            let w_mcp = work_dir.clone();
+            let t_mcp = tmp_dir.clone();
+            let h_mcp = user_home.clone();
+            let s_mcp = seat_name.clone();
+
+            let gate = match rt.block_on(start_tool_gate(guard_for_gate, move |body| {
+                forward_to_aibd_mcp(&d_mcp, &w_mcp, &t_mcp, &h_mcp, &s_mcp, body)
+            })) {
+                Ok(g) => g,
+                Err(e) => {
+                    emit_line(
+                        &mut out_w,
+                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("tool gate: {e}")}),
+                    );
+                    return;
+                }
+            };
+
+            let macos = sysinfo::System::os_version().unwrap_or_default();
+            let launch = match rt.block_on(BrainLaunch::prepare(
+                &prog,
+                &state_dir,
+                &empty_work,
+                gate.port,
+                &user_home,
+                Some(&macos),
+            )) {
+                Ok(l) => l,
+                Err(e) => {
+                    emit_line(
+                        &mut out_w,
+                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("brain prepare: {e}")}),
+                    );
+                    return;
+                }
+            };
+
+            let argv: Vec<String> = launch
+                .prefix
+                .iter()
+                .map(|o| o.to_string_lossy().into_owned())
+                .chain([
+                    prog.to_string_lossy().into_owned(),
+                    "--gemini-dir".to_owned(),
+                    state_dir.to_string_lossy().into_owned(),
+                    "acp".to_owned(),
+                ])
+                .collect();
+            let mut env = base_env;
+            let proxy = format!("http://127.0.0.1:{}", launch.tunnel.port);
+            env.push(("HTTPS_PROXY".to_owned(), proxy.clone()));
+            env.push(("HTTP_PROXY".to_owned(), proxy));
+            env.push((
+                "ANTIGRAVITY_SERVER_CSRF_TOKEN".to_owned(),
+                launch.csrf_token.clone(),
+            ));
+
+            let brain_spec = Spec {
+                id: spec_id,
+                argv,
+                cwd: empty_work.clone(),
+                env,
+                pass,
+                input: true,
+            };
+            let mut child = match (spawn_fn)(&brain_spec, lineage) {
+                Ok(c) => c,
+                Err(f) => {
+                    emit_line(
+                        &mut out_w,
+                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("agy brain spawn failed: {}", f.tag)}),
+                    );
+                    return;
+                }
+            };
+            let Some(mut sin) = child.take_input() else {
+                return;
+            };
+            let Some(sout) = child.take_output() else {
+                return;
+            };
+            *st.brain.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+
+            let mut reader = BufReader::new(sout.stdout);
+            let _ = writeln!(sin, "{}", acp_initialize_line(1));
+            let _ = sin.flush();
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                    if v.get("id").and_then(Value::as_u64) == Some(1) {
+                        break;
+                    }
+                }
+                line.clear();
+            }
+
+            let new_req = json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "session/new",
+                "params": {
+                    "cwd": empty_work.to_string_lossy(),
+                    "mcpServers": [{
+                        "name": "aib",
+                        "type": "http",
+                        "url": format!("http://127.0.0.1:{}/mcp", gate.port),
+                        "headers": [{"name": "Authorization", "value": format!("Bearer {}", gate.bearer_token)}]
+                    }]
+                }
+            });
+            let _ = writeln!(sin, "{new_req}");
+            let _ = sin.flush();
+            let mut acp_session_id = String::new();
+            line.clear();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                    if v.get("id").and_then(Value::as_u64) == Some(2) {
+                        acp_session_id = v["result"]["sessionId"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned();
+                        let mode_id = v["result"]["modes"]["currentModeId"].as_str();
+                        if let Err(why) = check_mode(mode_id) {
+                            emit_line(
+                                &mut out_w,
+                                &json!({"type":"result","subtype":"error","is_error":true,"result":why}),
+                            );
+                            return;
+                        }
+                        break;
+                    }
+                }
+                line.clear();
+            }
+
+            let mut rpc_id: u64 = 3;
+            let mut is_first = true;
+            while let Ok(raw_in) = in_rx.recv() {
+                if st.stopping.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Some(prompt_raw) = crate::turn_wire::user_text(&raw_in) else {
+                    continue;
+                };
+                let full_prompt =
+                    crate::turn_wire::turn_prompt(persona.as_deref(), &prompt_raw, is_first);
+                is_first = false;
+                if let Ok(mut g) = guard.lock() {
+                    *g = TurnGuard::default();
+                }
+                let pid = rpc_id;
+                rpc_id += 1;
+                let req = json!({
+                    "jsonrpc": "2.0",
+                    "id": pid,
+                    "method": "session/prompt",
+                    "params": {
+                        "sessionId": acp_session_id,
+                        "prompt": [text_only_prompt(&full_prompt)]
+                    }
+                });
+                if writeln!(sin, "{req}").is_err() || sin.flush().is_err() {
+                    break;
+                }
+
+                let mut reply_buf = String::new();
+                line.clear();
+                while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                    if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                        let method = v.get("method").and_then(Value::as_str);
+                        if method == Some("session/request_permission") {
+                            let req_id = v.get("id").cloned().unwrap_or(Value::Null);
+                            let res = guard
+                                .lock()
+                                .map(|mut g| g.on_permission_request(&v["params"]))
+                                .unwrap_or_else(|_| Ok(json!({"outcome":{"outcome":"cancelled"}})));
+                            match res {
+                                Ok(ans) => {
+                                    let resp = json!({"jsonrpc":"2.0","id":req_id,"result":ans});
+                                    let _ = writeln!(sin, "{resp}");
+                                    let _ = sin.flush();
+                                }
+                                Err(stop_why) => {
+                                    let resp = json!({"jsonrpc":"2.0","id":req_id,"result":{"outcome":{"outcome":"cancelled"}}});
+                                    let _ = writeln!(sin, "{resp}");
+                                    let _ = sin.flush();
+                                    emit_line(
+                                        &mut out_w,
+                                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("guard stop: {stop_why:?}")}),
+                                    );
+                                    break;
+                                }
+                            }
+                        } else if method == Some("session/update") {
+                            let upd = &v["params"]["update"];
+                            if let Some(txt) = upd["content"]["text"].as_str() {
+                                if upd["sessionUpdate"].as_str() == Some("agent_message_chunk") {
+                                    reply_buf.push_str(txt);
+                                }
+                            }
+                            if let Ok(mut g) = guard.lock() {
+                                if let Err(stop_why) = g.on_update(&v["params"]) {
+                                    emit_line(
+                                        &mut out_w,
+                                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("guard stop: {stop_why:?}")}),
+                                    );
+                                    return;
+                                }
+                            }
+                        } else if v.get("id").and_then(Value::as_u64) == Some(pid) {
+                            if !reply_buf.is_empty() {
+                                emit_line(
+                                    &mut out_w,
+                                    &json!({
+                                        "type": "assistant",
+                                        "message": {"role": "assistant", "content": [{"type": "text", "text": reply_buf}]}
+                                    }),
+                                );
+                            }
+                            let is_err = v.get("error").is_some();
+                            let res_text = if is_err {
+                                v["error"]["message"]
+                                    .as_str()
+                                    .unwrap_or("agy acp error")
+                                    .to_owned()
+                            } else {
+                                reply_buf.clone()
+                            };
+                            emit_line(
+                                &mut out_w,
+                                &json!({"type":"result","subtype": if is_err { "error" } else { "success" },"is_error":is_err,"result":res_text,"session_id":acp_session_id}),
+                            );
+                            break;
+                        }
+                    }
+                    line.clear();
+                }
+            }
+
+            let _ = crate::agy_hands::clear_stale_index_lock(&work_dir);
+            drop(gate);
+            drop(launch);
+            let mut g = st.exit.lock().unwrap_or_else(|e| e.into_inner());
+            *g = Some(Exit::Code(0));
+            st.cv.notify_all();
+        })
+        .map_err(pipe_err)?;
+
+    Ok(Box::new(AgyRunning {
+        state,
+        input: Some(Box::new(AgyInput {
+            tx: in_tx,
+            buf: Vec::new(),
+        })),
+        output: Some(Output {
+            stdout: Box::new(out_r),
+            stderr: Box::new(err_r),
+        }),
+        join: Some(join),
+    }))
+}

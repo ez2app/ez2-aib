@@ -643,12 +643,20 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
 /// [`aib_seatopen::agy_safe_refusal`], no `hooks.json` agy would run, `agy mcp list` lists
 /// none and `agy plugin list --json` has none on (each read with `env` in `cwd`, cut after
 /// [`MCP_LIST_WAIT`]).
+fn macos_ver() -> String {
+    sysinfo::System::os_version().unwrap_or_default()
+}
+
 fn agy_gate(
     real: &str,
     argv: &[String],
     cwd: Option<&std::path::Path>,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> Result<(), String> {
+    let is_work = aib_seatopen::is_agy_work_argv(argv);
+    if is_work && (!cfg!(target_os = "macos") || !crate::agy_box::macos_ok(&macos_ver())) {
+        return Err("agy work seat is macOS-only on measured versions (agy_work_os)".to_owned());
+    }
     let here = cwd
         .map(std::path::Path::to_path_buf)
         .or_else(|| std::env::current_dir().ok())
@@ -656,7 +664,9 @@ fn agy_gate(
     let folder = || crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"));
     // first too: agy is asked below in this folder, and one the system cleared away is made
     // again here (afb95 REVIEW-agy b7f1f68767 L1)
-    folder()?;
+    if !is_work {
+        folder()?;
+    }
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::agy_version_ok(&printed) {
         if let Some(why) = version_unread("Antigravity", &printed) {
@@ -675,7 +685,11 @@ fn agy_gate(
             aib_seatopen::AGY_MEASURED
         ));
     }
-    if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {
+    if is_work {
+        if let Some(why) = aib_seatopen::agy_work_refusal(argv) {
+            return Err(format!("safety flag {why} (agy_safety_flags)"));
+        }
+    } else if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {
         return Err(format!("safety flag {why} (agy_safety_flags)"));
     }
     let root = crate::agy_wire::agy_root(env)
@@ -692,7 +706,10 @@ fn agy_gate(
     crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))?;
     // last, right before the program starts: the empty folder, never the project (afb95
     // REVIEW-agy-1529-empty-folder)
-    folder()
+    if !is_work {
+        folder()?;
+    }
+    Ok(())
 }
 
 /// [`agy_gate`] on one turn's words, with the environment that turn starts with, in the
@@ -732,7 +749,15 @@ fn grok_gate(
             "version not measured for aibd (1.0.70 only): {said} (grok_version)"
         ));
     }
-    if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {
+    let is_work = aib_seatopen::is_grok_work_argv(argv);
+    if is_work && (!cfg!(target_os = "macos") || !crate::grok_box::macos_ok(&macos_ver())) {
+        return Err("grok work seat is macOS-only on measured versions (grok_work_os)".to_owned());
+    }
+    if is_work {
+        if let Some(why) = aib_seatopen::grok_work_refusal(argv) {
+            return Err(format!("safety flag {why} (grok_safety_flags)"));
+        }
+    } else if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {
         return Err(format!("safety flag {why} (grok_safety_flags)"));
     }
     // the environment grok's listing is read with, and the seat's program starts with, turns
@@ -793,7 +818,17 @@ fn copilot_gate(
             aib_seatopen::COPILOT_PINNED
         ));
     }
-    if let Some(why) = aib_seatopen::copilot_safe_refusal(argv) {
+    let is_work = aib_seatopen::is_copilot_work_argv(argv);
+    if is_work && (!cfg!(target_os = "macos") || !crate::copilot_box::macos_ok(&macos_ver())) {
+        return Err(
+            "copilot work seat is macOS-only on measured versions (copilot_work_os)".to_owned(),
+        );
+    }
+    if is_work {
+        if let Some(why) = aib_seatopen::copilot_work_refusal(argv) {
+            return Err(format!("safety flag {why} (copilot_safety_flags)"));
+        }
+    } else if let Some(why) = aib_seatopen::copilot_safe_refusal(argv) {
         return Err(format!("safety flag {why} (copilot_safety_flags)"));
     }
     let here = cwd
@@ -1967,57 +2002,158 @@ impl Sessions {
         // file in `<data dir>/turn-prompts`, owner only, beside the seats' default folder rather
         // than in it (a seat started there does not see other seats' cards)
         let first = spec.argv.first().map(String::as_str).unwrap_or_default();
-        // each turn checked again before it starts (3e53b REVIEW-grok M1)
-        let brand = if crate::grok_wire::is_grok(first) {
-            Some((
-                crate::grok_wire::brand(),
-                grok_turn_check as fn(&Spec) -> Result<(), String>,
-            ))
-        } else if crate::copilot_wire::is_copilot(first) {
-            Some((
-                crate::copilot_wire::brand(),
-                copilot_turn_check as fn(&Spec) -> Result<(), String>,
-            ))
-        } else if crate::agy_wire::is_agy(first) {
-            Some((
-                crate::agy_wire::brand(),
-                agy_turn_check as fn(&Spec) -> Result<(), String>,
-            ))
+        let data_dir = self
+            .default_cwd
+            .parent()
+            .unwrap_or(&self.default_cwd)
+            .to_path_buf();
+        let is_agy_work =
+            crate::agy_wire::is_agy(first) && aib_seatopen::is_agy_work_argv(&spec.argv);
+        let is_grok_work =
+            crate::grok_wire::is_grok(first) && aib_seatopen::is_grok_work_argv(&spec.argv);
+        let is_copilot_work = crate::copilot_wire::is_copilot(first)
+            && aib_seatopen::is_copilot_work_argv(&spec.argv);
+        let wired = is_agy_work
+            || crate::grok_wire::is_grok(first)
+            || crate::copilot_wire::is_copilot(first)
+            || crate::agy_wire::is_agy(first);
+        let res = if is_agy_work {
+            let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
+            crate::agy_work::spawn(
+                &spec,
+                persona,
+                seat_id.as_deref(),
+                &data_dir,
+                self.lineage.clone(),
+                self.spawn,
+            )
         } else {
-            None
-        };
-        // every stdout line of such a seat is one aibd's own wire made
-        let wired = brand.is_some();
-        let res = match brand {
-            Some((brand, check)) => {
-                let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
-                let turns = crate::turn_wire::Turns {
-                    spawn: self.spawn,
-                    lineage: self.lineage.clone(),
-                    prompt_dir: self
-                        .default_cwd
-                        .parent()
-                        .unwrap_or(&self.default_cwd)
-                        .join("turn-prompts"),
-                    check,
-                    // the copilot seat's own home goes with the seat
-                    own_dir: spec
-                        .env
-                        .iter()
-                        .find(|(k, _)| k == "COPILOT_HOME")
-                        .map(|(_, v)| std::path::PathBuf::from(v))
-                        .filter(|h| h.starts_with(copilot_homes(&self.default_cwd)))
-                        // and so does the agy seat's empty folder
-                        .or_else(|| {
-                            (crate::agy_wire::is_agy(first)
-                                && crate::agy_folder::is_ours(&spec.cwd))
-                            .then(|| spec.cwd.clone())
-                        }),
-                    limit: crate::turn_wire::TURN_LIMIT,
-                };
-                crate::turn_wire::spawn(&spec, persona, turns, brand)
+            // each turn checked again before it starts (3e53b REVIEW-grok M1)
+            let brand = if crate::grok_wire::is_grok(first) {
+                Some((
+                    crate::grok_wire::brand(),
+                    grok_turn_check as fn(&Spec) -> Result<(), String>,
+                ))
+            } else if crate::copilot_wire::is_copilot(first) {
+                Some((
+                    crate::copilot_wire::brand(),
+                    copilot_turn_check as fn(&Spec) -> Result<(), String>,
+                ))
+            } else if crate::agy_wire::is_agy(first) {
+                Some((
+                    crate::agy_wire::brand(),
+                    agy_turn_check as fn(&Spec) -> Result<(), String>,
+                ))
+            } else {
+                None
+            };
+            match brand {
+                Some((brand, check)) => {
+                    let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
+                    let turns = crate::turn_wire::Turns {
+                        spawn: self.spawn,
+                        lineage: self.lineage.clone(),
+                        prompt_dir: data_dir.join("turn-prompts"),
+                        check,
+                        // the copilot seat's own home goes with the seat
+                        own_dir: spec
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == "COPILOT_HOME")
+                            .map(|(_, v)| std::path::PathBuf::from(v))
+                            .filter(|h| h.starts_with(copilot_homes(&self.default_cwd)))
+                            // and so does the agy seat's empty folder
+                            .or_else(|| {
+                                (crate::agy_wire::is_agy(first)
+                                    && crate::agy_folder::is_ours(&spec.cwd))
+                                .then(|| spec.cwd.clone())
+                            }),
+                        limit: crate::turn_wire::TURN_LIMIT,
+                    };
+                    let work = if is_grok_work {
+                        let seat_key = seat_id.as_deref().unwrap_or(&spec.id);
+                        let state_dir = data_dir.join("grok-accounts").join(seat_key);
+                        let tmp_dir = state_dir.join("tmp");
+                        let _ = crate::platform::create_private_dir(&state_dir);
+                        let _ = crate::platform::create_private_dir(&tmp_dir);
+                        let auth_path = state_dir.join("auth.json");
+                        if let Some(h) = crate::workspace::seat_login_home() {
+                            let src = h.join(".grok").join("auth.json");
+                            if src.is_file() {
+                                if let Ok(b) = std::fs::read(&src) {
+                                    let _ = std::fs::write(&auth_path, b);
+                                }
+                            }
+                        }
+                        let tunnel = std::thread::spawn(|| {
+                            tokio::runtime::Builder::new_current_thread()
+                                .enable_all()
+                                .build()
+                                .map_err(|e| e.to_string())
+                                .and_then(|rt| {
+                                    rt.block_on(crate::grok_tunnel::start_tunnel())
+                                        .map_err(|e| e.to_string())
+                                })
+                        })
+                        .join()
+                        .ok()
+                        .and_then(Result::ok);
+                        tunnel.map(|t| {
+                            let port = t.port;
+                            (
+                                crate::turn_wire::TurnWork::Grok {
+                                    state_dir,
+                                    auth_path,
+                                    tmp_dir,
+                                    tunnel_port: port,
+                                    macos: macos_ver(),
+                                },
+                                t,
+                            )
+                        })
+                    } else if is_copilot_work {
+                        let seat_key = seat_id.as_deref().unwrap_or(&spec.id);
+                        let copilot_home = spec
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == "COPILOT_HOME")
+                            .map(|(_, v)| std::path::PathBuf::from(v))
+                            .unwrap_or_else(|| data_dir.join("copilot-accounts").join(seat_key));
+                        let tmp_dir = copilot_home.join("tmp");
+                        let _ = crate::platform::create_private_dir(&copilot_home);
+                        let _ = crate::platform::create_private_dir(&tmp_dir);
+                        let tunnel = std::thread::spawn(|| {
+                            tokio::runtime::Builder::new_current_thread()
+                                .enable_all()
+                                .build()
+                                .map_err(|e| e.to_string())
+                                .and_then(|rt| {
+                                    rt.block_on(crate::copilot_tunnel::start_tunnel())
+                                        .map_err(|e| e.to_string())
+                                })
+                        })
+                        .join()
+                        .ok()
+                        .and_then(Result::ok);
+                        tunnel.map(|t| {
+                            let port = t.port;
+                            (
+                                crate::turn_wire::TurnWork::Copilot {
+                                    copilot_home,
+                                    tmp_dir,
+                                    tunnel_port: port,
+                                    macos: macos_ver(),
+                                },
+                                t,
+                            )
+                        })
+                    } else {
+                        None
+                    };
+                    crate::turn_wire::spawn_with_work(&spec, persona, turns, brand, work)
+                }
+                None => (self.spawn)(&spec, self.lineage.clone()),
             }
-            None => (self.spawn)(&spec, self.lineage.clone()),
         };
         let mut g = lock(&self.inner);
         g.reserved -= 1;
