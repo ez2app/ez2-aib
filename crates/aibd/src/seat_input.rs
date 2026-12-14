@@ -3532,7 +3532,11 @@ mod tests {
             .find("            if crate::nav_folders::is_act(&body) {\n                return refuse(\n                    StatusCode::FORBIDDEN,\n                    \"page_only\",")
             .expect("reason: a_seat_token_reaches_the_folders");
         let seat_send = src
-            .find("            return crate::seat_send::act(st, key, body).await;")
+            // split so the knives' anchor on this line stays found exactly once
+            .find(concat!(
+                "            return crate::seat_send::",
+                "act(st, key, body).await;"
+            ))
             .expect("reason: seat_send_moved");
         assert!(seat_at < seat_send, "reason: seat_gate_after_seat_send");
         let at = src
