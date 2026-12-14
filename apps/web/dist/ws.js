@@ -14692,6 +14692,20 @@
   // b58db 12-15 走查紅:倒數只在 render 時算,頁面安靜就停在 1:00、永遠不遮。設了閒置遮住才開一個每秒的計時器(只在頁面裡算,不問 aibd;R2/R13),
   // 平常不重畫;最後 30 秒才每秒重畫倒數,到 0 遮住;有動作回到 30 秒以上時重畫一次換回「使用中」。設回不遮就關掉
   let npIdleT = 0;
+  // aeb5c 12-15 R2:遮住時 Tab / Enter 還碰得到後面的鈕 ⇒ 遮罩以外全部 inert(從遮罩往上到 body,每一層的兄弟都設);打開畫面就拿掉
+  const NP_INERT = new Set();
+  function npInertSync() {
+    if (typeof document === 'undefined' || !document.body) return;
+    for (const e of NP_INERT) e.inert = false;
+    NP_INERT.clear();
+    const ov = S.npLocked ? document.querySelector('.np-lockov') : null;
+    if (!ov) return;
+    for (let n = ov; n && n !== document.body; n = n.parentElement) {
+      const p = n.parentElement; if (!p) break;
+      for (const sib of p.children) if (sib !== n && !sib.inert) { sib.inert = true; NP_INERT.add(sib); }
+    }
+    const btn = ov.querySelector('[data-npunlock]'); if (btn && typeof btn.focus === 'function') btn.focus();
+  }
   function npIdleArm() {
     if (npIdleT) { clearInterval(npIdleT); npIdleT = 0; }
     if (typeof setInterval !== 'function' || !npIdleGet()) return;
@@ -14928,6 +14942,7 @@
     const body = tab === 'proj' ? npL(npProjHtml()) : tab === 'ai' ? npL(npAiHtml(P)) : tab === 'set' ? npL(npSetHtml()) : npTalkHtml(ctrPanel, P);
     const footCta = tab === 'proj' ? '<button type="button" class="np-cta" data-nptab="ai">下一步：選 AI →</button>' : tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>';
     const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span><span class="dim np-soon">勾選後帶著走:即將開放</span>${footCta}</footer>`;
+    if (typeof queueMicrotask === 'function') queueMicrotask(npInertSync); // 畫完再設 inert(DOM 換好之後)
     const lockOv = S.npLocked ? `<div class="np-lockov"><div class="np-lockbox"><h2>畫面已遮住</h2><p class="dim">這只是把畫面遮住,不是鎖;按下面就打開。</p><button type="button" class="np-cta" data-npunlock="1">打開畫面</button></div></div>` : '';
     // 39ac5 12-15:新增 AI 夥伴的視窗本來只畫在共同對話中間那塊;在專案 / AI / 設定頁按「+ AI 夥伴」也要看得到(真的開席走這裡)
     const addDlg = S.add && tab !== 'talk' ? guideDim(addHtml()) : '';

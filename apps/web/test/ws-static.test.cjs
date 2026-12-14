@@ -12795,6 +12795,8 @@ lateChecks.push((async () => {
     for (let i = 0; i < 45; i++) tick(); ok(c.S.npLocked === true && renders > 0, 'reason: np_idle_never_covers');
     c.X.npIdleSet(0); ok(timers.size === 0, 'reason: np_idle_timer_left_on');
   }
+  // aeb5c 12-15 R2:遮住時遮罩以外全部 inert(Tab / Enter 碰不到後面),打開畫面就拿掉
+  ok(ws.includes("if (typeof queueMicrotask === 'function') queueMicrotask(npInertSync);") && ws.includes("for (const sib of p.children) if (sib !== n && !sib.inert) { sib.inert = true; NP_INERT.add(sib); }") && ws.includes("for (const e of NP_INERT) e.inert = false;"), 'reason: np_cover_keyboard_behind');
   // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
   ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">'), 'reason: np_tickstop_gone');
   // 18992 L1:遮住時焦點移走、送不出去

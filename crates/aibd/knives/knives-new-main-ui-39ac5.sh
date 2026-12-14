@@ -53,6 +53,10 @@ k 'token()) { S.repairCode = nc; render(); }' 'token()) { render(); }'
 k '    npIdleT = setInterval(npIdleTick, 1000);' ''
 # NM22 遠離最後 30 秒也每秒重畫(np_idle_renders_early)
 k '|| !!S.npLkNear !== near)' '|| true)'
+# NM23 遮住時鍵盤還碰得到後面(np_cover_keyboard_behind;aeb5c R2)
+k 'sib.inert = true; NP_INERT.add(sib);' 'NP_INERT.add(sib);'
+# NM24 打開畫面後 inert 沒拿掉(np_cover_keyboard_behind)
+k 'for (const e of NP_INERT) e.inert = false;' ''
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-new-main-ui-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
