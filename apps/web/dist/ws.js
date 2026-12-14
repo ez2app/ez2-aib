@@ -4713,7 +4713,7 @@
   function mswRow(s) {
     const M = mswCan(s) ? mswAt(s.seat_id, 'top') : null; if (!M) return '';
     const L = mswList(s), cur = String(s.model || '');
-    const items = [{ v: '', t: mswW('pick'), sel: !M.sel }].concat(L.map((m) => ({ v: m.id, t: m.id === cur ? mswW('cur', { a: m.label || m.id }) : m.label || m.id, sel: M.sel === m.id, off: m.id === cur })), [{ v: '*', t: mswW('other'), sel: M.sel === '*' }]);
+    const items = [{ v: '', t: mswW('pick'), sel: !M.sel }].concat(L.map((m) => ({ v: m.id, t: (m.id === cur ? mswW('cur', { a: m.label || m.id }) : m.label || m.id) + (m.unavailable ? ' (此帳號不可用)' : ''), sel: M.sel === m.id, off: m.id === cur || !!m.unavailable })), [{ v: '*', t: mswW('other'), sel: M.sel === '*' }]);
     return `<div class="mswrow" role="group" aria-label="${esc(mswW('btn'))}"><b>${esc(mswW('now', { a: mswNow(s) }))}</b><span class="mswn">${esc(mswSay(s))}</span><span class="msw">${L.length ? ddHtml('msw', mswW('aria'), items, M.busy) : `<span class="mswn">${esc(mswW('noList'))}</span>`}${!L.length || M.sel === '*' ? mswInput(M) : ''}${mswGoBtn(s, M)}</span></div>`;
   }
   // 額度卡上那顆:還是打的;說明、鈕、成功句跟標頭同一套
@@ -4798,7 +4798,7 @@
     const cur = dfltModel(pv.id), E = A.dm, L = (pv.models || []).filter((m) => m && m.id);
     if (!L.length) return `<div class="adm">預設模型:<b>${cur ? esc(cur) : "只有它自己的預設模型"}</b>${(typeof apTip === 'function' ? apTip : String)(`<div class="apn">${pv.msrc ? "" : "這一版 AIB 沒給 " + esc(pv.name) + " 的模型清單,"}沒另外指定模型的席都用 ${esc(pv.name)} 自己的預設</div>`)}</div>`;
     const ed = !!(E && E.p === pv.id), v = ed ? String(E.v || '') : cur || '', inL = !v || L.some((m) => m.id === v);
-    const items = [{ v: '', t: '不指定(用 ' + pv.name + ' 自己的預設)', sel: !v }].concat(inL ? [] : [{ v: '', t: '目前:' + v + '(不在清單裡,請改選)', sel: true, off: true }], L.map((m) => ({ v: m.id, t: m.label || m.id, sel: v === m.id })));
+    const items = [{ v: '', t: '不指定(用 ' + pv.name + ' 自己的預設)', sel: !v }].concat(inL ? [] : [{ v: '', t: '目前:' + v + '(不在清單裡,請改選)', sel: true, off: true }], L.map((m) => ({ v: m.id, t: (m.label || m.id) + (m.unavailable ? ' (此帳號不可用)' : ''), sel: v === m.id, off: !!m.unavailable })));
     return `<div class="adm">預設模型 ${ddHtml('dm', pv.name + ' 的預設模型', items, ed && E.busy)}${ed && E.busy ? '<span class="apn">存檔中…</span>' : ''}${ed && E.msg ? `<div class="aerr" role="alert">${esc(E.msg)}</div>` : ''}${(typeof apTip === 'function' ? apTip : String)(`<div class="apn">沒另外指定模型的席都用這個;所有新開的 ${esc(pv.name)} 席共用</div>`)}</div>`;
   }
 
@@ -8678,7 +8678,7 @@
       const fo = !!(p && !p.open && p.reason === 'not_logged_in' && p.login_check === 'file_only');
       const why = (held && held.block) || npm || (!p ? '這版還不能開' : p.open ? (held && held.note) || '' : fo ? '可能其實登入著:這台的 AIB 只看得到它的登入檔,認不出來' : R[p.reason] || '這台還不能開');
       const modes = ((p && p.modes) || ['safe']).filter((m) => !held || !held.modes || held.modes.includes(m));
-      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: (m.source === 'seen' ? m.id : String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '').slice(0, 80)) + (typeof m.seen_id === 'string' && m.seen_id !== m.id && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? ' · ' + m.seen_id : ''), dflt: m.default === true, used: m.used === true || m.source === 'seen' })) : null; // 08de5 0d2bf29e8a:seen_id = 用這個名字開過的席實際報的 id(沒開過就沒有,不猜);source seen 的列寫 id 本身
+      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: (m.source === 'seen' ? m.id : String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '').slice(0, 80)) + (typeof m.seen_id === 'string' && m.seen_id !== m.id && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? ' · ' + m.seen_id : ''), dflt: m.default === true, used: m.used === true || m.source === 'seen', unavailable: m.unavailable === true })) : null; // 08de5 0d2bf29e8a:seen_id = 用這個名字開過的席實際報的 id(沒開過就沒有,不猜);source seen 的列寫 id 本身
       return { id: p ? p.id : k, key: k, name, b, nl: !!(p && !p.open && p.reason === 'not_logged_in') && !fo, fo, open: !(held && held.block) && !!(p && p.open), modes: modes.length ? modes : ['safe'], why, models: ms, msrc: p && typeof p.models_source === 'string' ? p.models_source : '', mat: p && typeof p.models_fetched_at === 'string' ? p.models_fetched_at : '' };
     });
   }
@@ -10259,7 +10259,7 @@
     const L = p.models && p.models.length ? p.models : null, cur = pv && p.key === pv.key ? apPvModel(p, A) : null;
     if (!L) return [{ v: p.key + '|', t: apPvLabel(p), sel: cur !== null }];
     const pad = L.some((m) => m.dflt) ? [] : [{ v: p.key + '|', t: '它自己的預設模型', sel: cur !== null && !cur }];
-    return pad.concat(L.map((m) => ({ v: p.key + '|' + (m.dflt ? '' : m.id), t: m.label + (m.dflt ? '(預設)' : '') + (m.used ? '(用過)' : ''), sel: cur !== null && (m.dflt ? !cur : cur === m.id) })));
+    return pad.concat(L.map((m) => ({ v: p.key + '|' + (m.dflt ? '' : m.id), t: m.label + (m.dflt ? '(預設)' : '') + (m.used ? '(用過)' : '') + (m.unavailable ? ' (此帳號不可用)' : ''), sel: cur !== null && (m.dflt ? !cur : cur === m.id), off: !!m.unavailable })));
   }
   function apPvOpts(p, pv, A, solo) {
     const L = p.models && p.models.length ? p.models : null, cur = pv && p.key === pv.key ? apPvModel(p, A) : null, pre = solo ? '' : p.name + ' · ';
@@ -10267,7 +10267,7 @@
     if (!L) return `<option value="${esc(p.key)}|" ${cur !== null ? 'selected' : ''}>${esc(apPvLabel(p))}</option>`;
     // ebab8 BUG-addai-picker B1:沒設預設時 aibd 清單沒有 default 那列 ⇒ 沒有 option selected、瀏覽器顯示第一個(跟表頭「它自己的預設模型」不一致)⇒ 補一列預設列
     const pad = L.some((m) => m.dflt) ? '' : `<option value="${esc(p.key)}|" ${cur !== null && !cur ? 'selected' : ''}>${esc(pre + '它自己的預設模型')}</option>`;
-    const os = `${pad}${L.map((m) => `<option value="${esc(p.key)}|${m.dflt ? '' : esc(m.id)}" ${cur !== null && (m.dflt ? !cur : cur === m.id) ? 'selected' : ''}>${esc(pre + m.label)}${m.dflt ? '(預設)' : ''}${m.used ? '(用過)' : ''}</option>`).join('')}`;
+    const os = `${pad}${L.map((m) => `<option value="${esc(p.key)}|${m.dflt ? '' : esc(m.id)}" ${cur !== null && (m.dflt ? !cur : cur === m.id) ? 'selected' : ''} ${m.unavailable ? 'disabled' : ''}>${esc(pre + m.label)}${m.dflt ? '(預設)' : ''}${m.used ? '(用過)' : ''}${m.unavailable ? ' (此帳號不可用)' : ''}</option>`).join('')}`;
     return solo ? os : `<optgroup label="${esc(p.name)}">${os}</optgroup>`;
   }
   // Andy 05:1x:「每一次按下對應的新增 AI 品牌時,就應該要自動更新最新的 AI 模型與使用量」⇒ 開品牌那一列、或換一家時重讀 version 與 usage(3 秒內不重讀)

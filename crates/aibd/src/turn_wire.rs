@@ -713,10 +713,14 @@ fn run_turn(
     };
     let mut ew = err_w.try_clone().ok();
     let err_tell = tell.clone();
+    let err_brand = brand.name();
     std::thread::spawn(move || {
         let mut br = BufReader::new(stderr);
         let mut line = String::new();
         while br.read_line(&mut line).unwrap_or(0) > 0 {
+            if let Some(id) = crate::model_seen::parse_unavailable_model(&line) {
+                crate::model_seen::mark_unavailable(err_brand, &id);
+            }
             if let Some(w) = ew.as_mut() {
                 let _ = w.write_all(line.as_bytes());
                 let _ = w.flush();

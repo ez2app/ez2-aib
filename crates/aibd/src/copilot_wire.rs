@@ -174,6 +174,7 @@ pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<
                 .and_then(Value::as_str)
                 .and_then(crate::usage::model_shape)
             {
+                crate::model_seen::clear_unavailable("copilot", model);
                 out["message"]["model"] = json!(model);
             }
             Some(out.to_string())
@@ -185,6 +186,9 @@ pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<
                 .unwrap_or("");
             if msg.is_empty() {
                 return None;
+            }
+            if let Some(id) = crate::model_seen::parse_unavailable_model(msg) {
+                crate::model_seen::mark_unavailable("copilot", &id);
             }
             Some(
                 json!({
