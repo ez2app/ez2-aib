@@ -12765,6 +12765,8 @@ lateChecks.push((async () => {
   { const f = ws.slice(ws.indexOf('  function npDqN()'), ws.indexOf('  function render()')); ok(f.includes('<div class="np-head-r">${npDqBtn()}') && /function npEvPanel\(\) \{\n    return S\.npEv \? [^\n]*\$\{slotsHtml\(\)\}/.test(f) && f.includes('${body}${npEvPanel()}</main>') && /function slotsHtml\(\)[\s\S]{0,4000}decideHtml\(\)/.test(ws), 'reason: np_decide_no_way_in'); }
   // 18992 N(9ad07):遮住鈕不用鎖頭圖示
   ok(ws.includes("data-nplmenu=\"1\" aria-label=\"閒置自動遮住\">👁 <b>") && !ws.includes("data-nplmenu=\"1\">🔒"), 'reason: np_cover_lock_icon');
+  // b58db 12-15 走查紅 1:這一頁用網址的碼配好後,不再跳「用這個碼重新配對」(那組碼就是剛用掉的)
+  ok(ws.includes("sessionStorage.setItem(KEY, cred); S.repairCode = '';") && ws.includes("if (S.repairCode == null) S.repairCode = PREFILL"), 'reason: np_repair_asks_same_code');
   // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
   ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-dev">'), 'reason: np_tickstop_gone');
   // 18992 L1:遮住時焦點移走、送不出去

@@ -15273,7 +15273,7 @@
       const i = r.ok ? t.indexOf(k) : -1;
       const cred = i >= 0 ? t.slice(i + k.length).split("'")[0] : '';
       if (cred && /^[A-Za-z0-9_.~-]+$/.test(cred)) {
-        sessionStorage.setItem(KEY, cred); bumpGen(); S.paired = false; S.pair = { view: 'wait', opening: cip }; PAIRING.on = false; if (!cip) bootEnd(false);
+        sessionStorage.setItem(KEY, cred); S.repairCode = ''; /* b58db 12-15:網址那組碼就是這一頁剛用掉的,配好後不再問要不要用它重新配對 */ bumpGen(); S.paired = false; S.pair = { view: 'wait', opening: cip }; PAIRING.on = false; if (!cip) bootEnd(false);
         const pc = document.getElementById('pcode'); if (pc) pc.value = '';
         render(); return tick(true);
       }
