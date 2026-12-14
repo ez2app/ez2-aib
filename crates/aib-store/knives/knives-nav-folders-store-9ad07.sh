@@ -32,6 +32,6 @@ nf '            if back_f.iter().any(|k| d + t.height(k) > DEPTH_MAX) {' '      
 cargo run -q --locked -p aib-xtask -- knife-control --name NF0 \
   --mark crates/aib-store/src/nav_folders.rs '/// The two pages that have folders.' \
   --run 'test nav_folders::tests::=13' --tail nav_folders::tests:: \
-  -- cargo test -p aib-store --locked --lib nav_folders::tests::
+  -- cargo test -p aib-store --locked --lib nav_folders::tests:: || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS NF0 control" >&2; }
 if [ -n "$KNIFE_MISS" ]; then echo "knives-nav-folders-store: ${#KNIFE_MISS} 把沒咬" >&2; exit 1; fi
 echo "knives-nav-folders-store: 全咬"
