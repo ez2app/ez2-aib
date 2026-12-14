@@ -2904,3 +2904,11 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .np-how-cards{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:8px}
 .np-how-cards li{display:flex;gap:12px;padding:11px 14px;background:var(--panel);border-radius:12px;border:1px solid var(--line)}
 .np-how-cards b{color:var(--gold,#e8b93a)}
+
+/* 9ad07 12-15 B1:上方分頁照 r36 = 一排金框膠囊、每個有圖示,選中的填金 */
+.np-tabs{border:1.5px solid var(--gold,#e8b93a);border-radius:999px;padding:3px;gap:2px}
+.np-tabs .np-tab{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 16px;border-bottom:0}
+.np-tabs .np-tab[aria-selected="true"]{background:var(--gold,#e8b93a);color:#1a1405}
+.np-tabs .np-tab[aria-selected="true"] i{background:#1a1405;color:var(--gold,#e8b93a)}
+.np-ti{flex:none}
+.np-lang select{border-radius:999px}

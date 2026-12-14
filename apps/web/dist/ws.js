@@ -1023,7 +1023,9 @@
     return { sel, key: na + '|' + sel, to, ring: hz || to, from: dlg ? null : document.querySelector('[data-ggo]') };
   }
   let gRaf = 0;
-  function guidePaintSoon() { if (gRaf || typeof requestAnimationFrame !== 'function') return; gRaf = requestAnimationFrame(() => { gRaf = 0; guidePaint(); }); }
+  // 9ad07 12-15 A2:新外框不蓋新手指引那一層(會擋住對話和輸入框);指引的步驟資料照舊
+  const NP_NO_TOUR = true;
+  function guidePaintSoon() { if (NP_NO_TOUR) { const o = typeof document !== 'undefined' && document.getElementById ? document.getElementById('gtour') : null; if (o) o.remove(); return; } if (gRaf || typeof requestAnimationFrame !== 'function') return; gRaf = requestAnimationFrame(() => { gRaf = 0; guidePaint(); }); }
   // fc7f9 12-07(頁面跳回):同一步的同一個目標只自動捲一次;原本只記最後一個,目標在兩個之間來回換就每換一次捲一次(讀碼推測，沒實測)。
   // 鍵是「步驟 + 目標」(aeb5c M1):'[data-add="1"]' 是好幾步共用的鈕，換到下一步時鈕在畫面外仍要再捲一次
   function guidePaint() {
@@ -14758,8 +14760,9 @@
   function npTalkHtml(ctrPanel, P) {
     const stopped = stoppedSeats();
     const lt = npLtab();
-    const who = `<aside class="np-who"><h3>對話頻道</h3><button type="button" class="np-wr${S.mode === 'shared' ? ' on' : ''}" data-mode="shared"><span>共同對話</span><small>${P.length} 席</small></button>${S.nt ? `<button type="button" class="np-wr${S.mode === 'node' ? ' on' : ''}" data-mode="node"><span>📌 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 18))}</span></button>` : ''}${npLtabs()}${lt !== 'ai' ? npLtabBody(lt) : `<h3>AI 夥伴</h3>${P.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>在跑</small></button>`).join('')}${stopped.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>已停</small></button>`).join('')}<button type="button" class="np-wr" data-add="1"><span>+ 新增 AI 夥伴</span></button>`}</aside>`;
-    return `<div class="np-talk">${npL(who)}<div class="np-room">${ctrPanel}</div></div>`;
+    const who = `<aside class="np-who"><h3>對話頻道</h3><button type="button" class="np-wr${S.mode === 'shared' ? ' on' : ''}" data-mode="shared"><span>共同對話</span><small>${P.length} 席</small></button>${S.nt ? `<button type="button" class="np-wr${S.mode === 'node' ? ' on' : ''}" data-mode="node"><span>📌 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 18))}</span></button>` : ''}${npLtabs()}${lt !== 'ai' ? npLtabBody(lt) : `<p class="dim np-soon">AI 分類:即將開放</p><h3>AI 夥伴</h3>${P.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>在跑</small></button>`).join('')}${stopped.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>已停</small></button>`).join('')}<button type="button" class="np-wr" data-add="1"><span>+ 新增 AI 夥伴</span></button>`}</aside>`;
+    // 9ad07 12-15 C1:「AI 在做什麼」這次不做,畫面上照實寫
+    return `<div class="np-talk">${npL(who)}<div class="np-room">${ctrPanel}${npL('<p class="dim np-soon np-doing">AI 在做什麼:即將開放</p>')}</div></div>`;
   }
   function npSetHtml() {
     const curLight = document.documentElement.getAttribute('data-theme') === 'light';
@@ -14835,6 +14838,9 @@
     ['勾選後帶著走:即將開放', 'Taking the ticked ones along: coming soon', 'チェックしたものを次へ持ち越す：近日公開', '선택한 항목 이어가기: 곧 제공'],
     ['待決策與事件', 'Decisions and events', '決定待ちとイベント', '결정 대기와 이벤트'],
     ['收起', 'Close', '閉じる', '닫기'],
+    ['使用中', 'In use', '使用中', '사용 중'],
+    ['AI 在做什麼:即將開放', 'What the AIs are doing: coming soon', 'AI の作業状況：近日公開', 'AI가 하는 일: 곧 제공'],
+    ['AI 分類:即將開放', 'AI folders: coming soon', 'AI の分類：近日公開', 'AI 분류: 곧 제공'],
     ['還不知道，先聊聊看', 'Not sure yet, chat first', 'まだ決めていない、まず話す', '아직 모르겠어요, 먼저 대화하기'],
   ];
   // 有數字或名字夾在中間的字:[樣式, en, ja, ko](每格是函式,拿到括號抓到的那段)
@@ -14895,10 +14901,14 @@
     const idleLeft = npIdleLeft();
     const idleSec = npIdleGet();
     const tabs = [['proj', '專案', pSelN], ['ai', 'AI', aSelN || P.length], ['talk', '共同對話', 0], ['set', '設定', 0]];
+    // 9ad07 12-15 B1:分頁照 r36 是一排金框膠囊,每個有圖示(線條圖,跟著字色)
+    const ico = (d) => `<svg class="np-ti" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+    const TI = { proj: ico('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'), ai: ico('<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.3.3 3.9 1.9 4.5 4.8"/>'), talk: ico('<path d="M4 5h16v11H9l-5 4z"/>'), set: ico('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>') };
     const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不遮']];
-    const lkText = !idleSec ? '不遮' : Math.floor(idleLeft / 60) + ':' + String(idleLeft % 60).padStart(2, '0');
+    // 9ad07 12-15 B2:照 r36,在用的時候寫「使用中」;設了閒置遮住、最後 30 秒才顯示倒數
+    const lkText = idleSec && idleLeft <= 30 ? Math.floor(idleLeft / 60) + ':' + String(idleLeft % 60).padStart(2, '0') : '使用中';
     const lmenu = S.npLmenu ? `<div class="np-lmenu"><b>多久沒動就遮住？</b><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}</div><button type="button" class="np-cta" data-nplocknow="1">現在就遮住</button></div>` : '';
-    const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}"><span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r">${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1" aria-label="閒置自動遮住">👁 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
+    const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}">${TI[k] || ''}<span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r">${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">${langSel()}</span><span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1" aria-label="閒置自動遮住">👁 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
     const body = tab === 'proj' ? npL(npProjHtml()) : tab === 'ai' ? npL(npAiHtml(P)) : tab === 'set' ? npL(npSetHtml()) : npTalkHtml(ctrPanel, P);
     const footCta = tab === 'proj' ? '<button type="button" class="np-cta" data-nptab="ai">下一步：選 AI →</button>' : tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>';
     const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span><span class="dim np-soon">勾選後帶著走:即將開放</span>${footCta}</footer>`;
@@ -14924,7 +14934,7 @@
       const k = JSON.stringify([S.pair, S.boot, !!S.pvZone, !!S.guide, typeof askLang === 'function' ? askLang() : '']);
       if (k === pairShown) return;
       pairShown = k;
-      el.innerHTML = `${pvBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div><div class="grow"></div>${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>${guidePreHtml()}${pairHtml()}`;
+      el.innerHTML = `${pvBar()}<div class="bar0"><div class="brandt">${esc(uiW('brand'))}</div><div class="grow"></div>${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>${pairHtml()}`; // 9ad07 12-15 A3:登入頁照 r36,不放「開始使用 AIB」六步清單
       const c = document.getElementById('pcode'); if (c) c.focus();
       return;
     }
@@ -15273,7 +15283,7 @@
       const i = r.ok ? t.indexOf(k) : -1;
       const cred = i >= 0 ? t.slice(i + k.length).split("'")[0] : '';
       if (cred && /^[A-Za-z0-9_.~-]+$/.test(cred)) {
-        sessionStorage.setItem(KEY, cred); bumpGen(); S.paired = false; S.pair = { view: 'wait', opening: cip }; PAIRING.on = false; if (!cip) bootEnd(false);
+        sessionStorage.setItem(KEY, cred); S.repairCode = ''; /* b58db 12-15:網址那組碼就是這一頁剛用掉的,配好後不再問要不要用它重新配對 */ bumpGen(); S.paired = false; S.pair = { view: 'wait', opening: cip }; PAIRING.on = false; if (!cip) bootEnd(false);
         const pc = document.getElementById('pcode'); if (pc) pc.value = '';
         render(); return tick(true);
       }
