@@ -685,10 +685,10 @@ fn cap_word(s: &str) -> String {
 fn make_profile(
     account: Option<String>,
     plan: Option<String>,
-    paid_at: Option<String>,
+    subscribed_at: Option<String>,
     renews_at: Option<String>,
 ) -> Option<Value> {
-    if account.is_none() && plan.is_none() && paid_at.is_none() && renews_at.is_none() {
+    if account.is_none() && plan.is_none() && subscribed_at.is_none() && renews_at.is_none() {
         return None;
     }
     let mut obj = serde_json::Map::new();
@@ -698,8 +698,8 @@ fn make_profile(
     if let Some(p) = plan {
         obj.insert("plan".into(), json!(p));
     }
-    if let Some(d) = paid_at {
-        obj.insert("paid_at".into(), json!(d));
+    if let Some(d) = subscribed_at {
+        obj.insert("subscribed_at".into(), json!(d));
     }
     if let Some(r) = renews_at {
         obj.insert("renews_at".into(), json!(r));
@@ -707,163 +707,180 @@ fn make_profile(
     Some(Value::Object(obj))
 }
 
-/// Read-only extraction of non-secret account metadata (`account`, `plan`, `paid_at`, `renews_at`)
-/// from each CLI's local login config under `home`. Never reads or returns tokens or secrets.
-pub fn read_profiles(home: &Path) -> BTreeMap<String, Value> {
-    let mut out = BTreeMap::new();
+fn read_claude_profile(path: &Path) -> Option<Value> {
+    let v = read_text_capped(path, 2 * 1024 * 1024)
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())?;
+    let oa = v.get("oauthAccount")?;
+    let account = oa
+        .get("emailAddress")
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 120));
+    let plan = oa
+        .get("planDisplayName")
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 48));
+    let paid_at = oa
+        .get("subscriptionCreatedAt")
+        .and_then(Value::as_str)
+        .and_then(iso_day);
+    make_profile(account, plan, paid_at, None)
+}
 
-    // 1. Claude (~/.claude.json -> oauthAccount)
-    if let Some(v) = read_text_capped(&home.join(".claude.json"), 2 * 1024 * 1024)
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    {
-        if let Some(oa) = v.get("oauthAccount") {
-            let account = oa
-                .get("emailAddress")
-                .and_then(Value::as_str)
-                .and_then(|s| safe_profile_text(s, 120));
-            let plan = oa
-                .get("planDisplayName")
-                .and_then(Value::as_str)
-                .and_then(|s| safe_profile_text(s, 48));
-            let paid_at = oa
-                .get("subscriptionCreatedAt")
-                .and_then(Value::as_str)
-                .and_then(iso_day);
-            if let Some(p) = make_profile(account, plan, paid_at, None) {
-                out.insert("claude".into(), p);
-            }
-        }
-    }
+fn read_codex_profile(path: &Path) -> Option<Value> {
+    let v =
+        read_text_capped(path, 256 * 1024).and_then(|t| serde_json::from_str::<Value>(&t).ok())?;
+    let claims = v
+        .get("tokens")
+        .and_then(|t| t.get("id_token"))
+        .and_then(Value::as_str)
+        .and_then(decode_jwt_payload)?;
+    let account = claims
+        .get("email")
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 120));
+    let auth = claims.get("https://api.openai.com/auth");
+    let plan = auth
+        .and_then(|a| a.get("chatgpt_plan_type"))
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 48))
+        .map(|s| cap_word(&s));
+    let paid_at = auth
+        .and_then(|a| a.get("chatgpt_subscription_active_start"))
+        .and_then(Value::as_str)
+        .and_then(iso_day);
+    let renews_at = auth
+        .and_then(|a| a.get("chatgpt_subscription_active_until"))
+        .and_then(Value::as_str)
+        .and_then(iso_day);
+    make_profile(account, plan, paid_at, renews_at)
+}
 
-    // 2. Codex (~/.codex/auth.json -> tokens.id_token non-secret claims)
-    if let Some(v) = read_text_capped(&home.join(".codex").join("auth.json"), 256 * 1024)
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    {
-        if let Some(claims) = v
-            .get("tokens")
-            .and_then(|t| t.get("id_token"))
+fn read_agy_profile(home: &Path) -> Option<Value> {
+    let agy_email = read_text_capped(
+        &home
+            .join(".gemini")
+            .join("antigravity-cli")
+            .join("antigravity-oauth-token"),
+        64 * 1024,
+    )
+    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    .and_then(|v| {
+        v.get("id_token_email")
             .and_then(Value::as_str)
-            .and_then(decode_jwt_payload)
-        {
-            let account = claims
-                .get("email")
-                .and_then(Value::as_str)
-                .and_then(|s| safe_profile_text(s, 120));
-            let auth = claims.get("https://api.openai.com/auth");
-            let plan = auth
-                .and_then(|a| a.get("chatgpt_plan_type"))
-                .and_then(Value::as_str)
-                .and_then(|s| safe_profile_text(s, 48))
-                .map(|s| cap_word(&s));
-            let paid_at = auth
-                .and_then(|a| a.get("chatgpt_subscription_active_start"))
-                .and_then(Value::as_str)
-                .and_then(iso_day);
-            let renews_at = auth
-                .and_then(|a| a.get("chatgpt_subscription_active_until"))
-                .and_then(Value::as_str)
-                .and_then(iso_day);
-            if let Some(p) = make_profile(account, plan, paid_at, renews_at) {
-                out.insert("codex".into(), p);
-            }
-        }
-    }
-
-    // 3. Antigravity / Gemini
-    {
-        let agy_email = read_text_capped(
-            &home
-                .join(".gemini")
-                .join("antigravity-cli")
-                .join("antigravity-oauth-token"),
+            .and_then(|s| safe_profile_text(s, 120))
+    })
+    .or_else(|| {
+        read_text_capped(
+            &home.join(".gemini").join("google_accounts.json"),
             64 * 1024,
         )
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| {
-            v.get("id_token_email")
+            v.get("active")
                 .and_then(Value::as_str)
                 .and_then(|s| safe_profile_text(s, 120))
         })
-        .or_else(|| {
-            read_text_capped(
-                &home.join(".gemini").join("google_accounts.json"),
-                64 * 1024,
-            )
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| {
-                v.get("active")
-                    .and_then(Value::as_str)
-                    .and_then(|s| safe_profile_text(s, 120))
-            })
-        });
-        if let Some(p) = make_profile(agy_email, None, None, None) {
-            out.insert("gemini".into(), p);
-        }
-    }
+    });
+    make_profile(agy_email, None, None, None)
+}
 
-    // 4. Copilot (~/.config/gh/hosts.yml -> user, fallback ~/.copilot/config.json)
-    {
-        let gh_user = read_text_capped(
-            &home.join(".config").join("gh").join("hosts.yml"),
-            64 * 1024,
-        )
-        .and_then(|txt| {
-            txt.lines().find_map(|line| {
-                let t = line.trim();
-                t.strip_prefix("user:")
-                    .map(str::trim)
-                    .and_then(|s| safe_profile_text(s.trim_matches('"').trim_matches('\''), 80))
-            })
+fn read_copilot_config_user(path: &Path) -> Option<String> {
+    let txt = read_text_capped(path, 64 * 1024)?;
+    let stripped: String = txt
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let v: Value = serde_json::from_str(&stripped).ok()?;
+    v.get("last_logged_in_user")
+        .and_then(|u| u.get("login").or(Some(u)))
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 80))
+}
+
+fn read_grok_profile(path: &Path) -> Option<Value> {
+    let v =
+        read_text_capped(path, 256 * 1024).and_then(|t| serde_json::from_str::<Value>(&t).ok())?;
+    let (_, entry) = v.as_object().and_then(|m| m.iter().next())?;
+    let account = entry
+        .get("email")
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 120));
+    let team = entry
+        .get("coding_data_team")
+        .and_then(Value::as_str)
+        .and_then(|s| safe_profile_text(s, 32))
+        .map(|s| cap_word(&s));
+    let tier = entry
+        .get("key")
+        .and_then(Value::as_str)
+        .and_then(decode_jwt_payload)
+        .and_then(|c| c.get("tier").and_then(Value::as_u64));
+    let plan = match (team, tier) {
+        (Some(t), Some(n)) => Some(format!("{t} · Tier {n}")),
+        (Some(t), None) => Some(t),
+        (None, Some(n)) => Some(format!("Tier {n}")),
+        (None, None) => None,
+    };
+    make_profile(account, plan, None, None)
+}
+
+/// Read-only extraction of non-secret account metadata (`account`, `plan`, `paid_at`, `renews_at`)
+/// from each CLI's local login config under `home` and any secondary relay account folders.
+/// Never reads or returns tokens or secrets.
+pub fn read_profiles(home: &Path) -> BTreeMap<String, Value> {
+    let mut out = BTreeMap::new();
+
+    if let Some(p) = read_claude_profile(&home.join(".claude.json")) {
+        out.insert("claude".into(), p);
+    }
+    if let Some(p) = read_codex_profile(&home.join(".codex").join("auth.json")) {
+        out.insert("codex".into(), p);
+    }
+    if let Some(p) = read_agy_profile(home) {
+        out.insert("gemini".into(), p);
+    }
+    let gh_user = read_text_capped(
+        &home.join(".config").join("gh").join("hosts.yml"),
+        64 * 1024,
+    )
+    .and_then(|txt| {
+        txt.lines().find_map(|line| {
+            let t = line.trim();
+            t.strip_prefix("user:")
+                .map(str::trim)
+                .and_then(|s| safe_profile_text(s.trim_matches('"').trim_matches('\''), 80))
         })
-        .or_else(|| {
-            read_text_capped(&home.join(".copilot").join("config.json"), 64 * 1024).and_then(
-                |txt| {
-                    let stripped: String = txt
-                        .lines()
-                        .filter(|l| !l.trim_start().starts_with("//"))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    let v: Value = serde_json::from_str(&stripped).ok()?;
-                    v.get("last_logged_in_user")
-                        .and_then(|u| u.get("login").or(Some(u)))
-                        .and_then(Value::as_str)
-                        .and_then(|s| safe_profile_text(s, 80))
-                },
-            )
-        });
-        if let Some(p) = make_profile(gh_user, None, None, None) {
-            out.insert("copilot".into(), p);
-        }
+    })
+    .or_else(|| read_copilot_config_user(&home.join(".copilot").join("config.json")));
+    if let Some(p) = make_profile(gh_user, None, None, None) {
+        out.insert("copilot".into(), p);
+    }
+    if let Some(p) = read_grok_profile(&home.join(".grok").join("auth.json")) {
+        out.insert("grok".into(), p);
     }
 
-    // 5. Grok (~/.grok/auth.json -> first entry email / coding_data_team / JWT tier)
-    if let Some(v) = read_text_capped(&home.join(".grok").join("auth.json"), 256 * 1024)
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-    {
-        if let Some((_, entry)) = v.as_object().and_then(|m| m.iter().next()) {
-            let account = entry
-                .get("email")
-                .and_then(Value::as_str)
-                .and_then(|s| safe_profile_text(s, 120));
-            let team = entry
-                .get("coding_data_team")
-                .and_then(Value::as_str)
-                .and_then(|s| safe_profile_text(s, 32))
-                .map(|s| cap_word(&s));
-            let tier = entry
-                .get("key")
-                .and_then(Value::as_str)
-                .and_then(decode_jwt_payload)
-                .and_then(|c| c.get("tier").and_then(Value::as_u64));
-            let plan = match (team, tier) {
-                (Some(t), Some(n)) => Some(format!("{t} · Tier {n}")),
-                (Some(t), None) => Some(t),
-                (None, Some(n)) => Some(format!("Tier {n}")),
-                (None, None) => None,
-            };
-            if let Some(p) = make_profile(account, plan, None, None) {
-                out.insert("grok".into(), p);
-            }
+    let aib_home = home.join(".ez2-aib");
+    let book = crate::account_relay::read_book(&aib_home);
+    for a in &book.accounts {
+        let Some(dir) = crate::account_relay::folder_of(&aib_home, &a.id) else {
+            continue;
+        };
+        let prof = match a.family.as_str() {
+            "claude" => read_claude_profile(&dir.join(".claude.json")),
+            "codex" => read_codex_profile(&dir.join("auth.json")),
+            "agy" => read_agy_profile(&dir),
+            "grok" => read_grok_profile(&dir.join(".grok").join("auth.json")),
+            "copilot" => make_profile(
+                read_copilot_config_user(&dir.join("config.json")),
+                None,
+                None,
+                None,
+            ),
+            _ => None,
+        };
+        if let Some(p) = prof {
+            out.insert(a.id.clone(), p);
         }
     }
 
@@ -1336,10 +1353,10 @@ mod tests {
         let p = read_profiles(h);
         assert_eq!(p["claude"]["account"], "a@ex.com");
         assert_eq!(p["claude"]["plan"], "Ultra");
-        assert_eq!(p["claude"]["paid_at"], "2025-11-09");
+        assert_eq!(p["claude"]["subscribed_at"], "2025-11-09");
         assert_eq!(p["codex"]["account"], "b@ex.com");
         assert_eq!(p["codex"]["plan"], "Plus");
-        assert_eq!(p["codex"]["paid_at"], "2026-08-15");
+        assert_eq!(p["codex"]["subscribed_at"], "2026-08-15");
         assert_eq!(p["codex"]["renews_at"], "2026-12-15");
         assert_eq!(p["gemini"]["account"], "c@ex.com");
         assert_eq!(p["copilot"]["account"], "octocat");

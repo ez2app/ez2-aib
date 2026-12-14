@@ -3269,34 +3269,40 @@
       hasLocal: !!(loc.plan || loc.paid_at),
     };
   }
-  function acuMetaRow(k, nm, activeId) {
-    const useKey = activeId || k;
-    const m = acuMetaFor(useKey, null);
-    const acct = m.account || '—';
-    const plan = m.plan ? `<span class="acmp" title="${esc('方案（' + m.planSrc + '）')}">${esc(m.plan)}</span>` : '<span class="acmp emp">—</span>';
-    const paidTip = (m.paid ? '最後付款：' + m.paid + '（' + m.paidSrc + '）' : '最後付款：未提供') + (m.renews ? ' · 續訂/到期：' + m.renews : '');
-    const editing = S.acuEdit === useKey;
-    const loc = editing ? acuMetaLocal(useKey) : {};
-    const form = editing
-      ? `<div class="acmf" data-acmform="${esc(useKey)}"><label><span>方案</span><input type="text" class="acmin" data-acm="plan" maxlength="32" placeholder="${esc(m.plan || '例:Pro / Max')}" value="${esc(loc.plan || m.plan || '')}"></label><label><span>最後付款</span><input type="date" class="acmin acmd" data-acm="paid" value="${esc(loc.paid_at || m.paid || '')}"></label><span class="acmfa"><button type="button" class="k g" data-acmsave="${esc(useKey)}">存</button>${m.hasLocal ? `<button type="button" class="k" data-acmclr="${esc(useKey)}" title="清除手動填寫，恢復自動偵測">自動</button>` : ''}<button type="button" class="k" data-acmcancel="1">取消</button></span></div>`
-      : '';
-    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span><span class="acmi acmpd" title="${esc(paidTip)}"><i class="acml">最後付款：</i><b>${esc(m.paid || '—')}</b></span><button type="button" class="acmedit" data-acmedit="${esc(useKey)}" title="編輯 ${esc(nm)} 方案與最後付款時間" aria-label="編輯 ${esc(nm)} 方案與最後付款時間">✎</button></div>${form}`;
-  }
   function acuMetaFor(key, fallbackKey) {
     const P = (S.acu && S.acu.profiles) || {};
     const auto = P[key] || (fallbackKey ? P[fallbackKey] : null) || {};
     const loc = acuMetaLocal(key);
     const plan = loc.plan || auto.plan || '';
-    const paid = loc.paid_at || auto.paid_at || '';
+    const paid = loc.paid_at || '';
     return {
       account: auto.account || '',
       plan,
       planSrc: loc.plan ? '手動記錄' : auto.plan ? '自動偵測' : '',
       paid,
-      paidSrc: loc.paid_at ? '手動記錄' : auto.paid_at ? '自動偵測' : '',
+      paidSrc: loc.paid_at ? '手動記錄' : '',
+      subscribed: auto.subscribed_at || '',
       renews: auto.renews_at || '',
       hasLocal: !!(loc.plan || loc.paid_at),
     };
+  }
+  function acuMetaRow(k, nm, activeId) {
+    const useKey = activeId || k;
+    const m = acuMetaFor(useKey, null);
+    const acct = m.account || '—';
+    const plan = m.plan ? `<span class="acmp" title="${esc('方案（' + m.planSrc + '）')}">${esc(m.plan)}</span>` : '<span class="acmp emp">—</span>';
+    const dateLab = m.paid ? '最後付款：' : m.renews ? '到期：' : '最後付款：';
+    const dateVal = m.paid || m.renews || '—';
+    const tipBits = [m.paid ? '最後付款：' + m.paid + '（手動記錄）' : '最後付款：本機 CLI 未提供，點右側 ✎ 可補記'];
+    if (m.renews) tipBits.push('到期/續訂：' + m.renews);
+    if (m.subscribed) tipBits.push('首次訂閱：' + m.subscribed);
+    const paidTip = tipBits.join(' · ');
+    const editing = S.acuEdit === useKey;
+    const loc = editing ? acuMetaLocal(useKey) : {};
+    const form = editing
+      ? `<div class="acmf" data-acmform="${esc(useKey)}"><label><span>方案</span><input type="text" class="acmin" data-acm="plan" maxlength="32" placeholder="${esc(m.plan || '例:Pro / Max')}" value="${esc(loc.plan || m.plan || '')}"></label><label><span>最後付款</span><input type="date" class="acmin acmd" data-acm="paid" value="${esc(loc.paid_at || '')}"></label><span class="acmfa"><button type="button" class="k g" data-acmsave="${esc(useKey)}">存</button>${m.hasLocal ? `<button type="button" class="k" data-acmclr="${esc(useKey)}" title="清除手動填寫，恢復自動偵測">自動</button>` : ''}<button type="button" class="k" data-acmcancel="1">取消</button></span></div>`
+      : '';
+    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span><span class="acmi acmpd" title="${esc(paidTip)}"><i class="acml">${dateLab}</i><b>${esc(dateVal)}</b></span><button type="button" class="acmedit" data-acmedit="${esc(useKey)}" title="編輯 ${esc(nm)} 方案與最後付款時間" aria-label="編輯 ${esc(nm)} 方案與最後付款時間">✎</button></div>${form}`;
   }
   function acuSyncRow(k, mine, nowS, openBtn) {
     const noQuota = ACU_NO_QUOTA.includes(k);
@@ -3541,7 +3547,9 @@
       const amParts = [];
       if (am && am.account) amParts.push(`<span class="arsma" title="${esc('帳號：' + am.account)}">帳號：<b>${esc(am.account)}</b></span>`);
       if (am && am.plan) amParts.push(`<span class="arsmp">方案：<span class="acmp">${esc(am.plan)}</span></span>`);
-      if (am && am.paid) amParts.push(`<span class="arsmd" title="${esc('最後付款：' + am.paid + (am.renews ? ' · 續訂/到期：' + am.renews : ''))}">最後付款：<b>${esc(am.paid)}</b></span>`);
+      if (am && am.paid) amParts.push(`<span class="arsmd" title="${esc('最後付款：' + am.paid + (am.renews ? ' · 到期：' + am.renews : ''))}">最後付款：<b>${esc(am.paid)}</b></span>`);
+      else if (am && am.renews) amParts.push(`<span class="arsmd" title="${esc('到期/續訂：' + am.renews + (am.subscribed ? ' · 首次訂閱：' + am.subscribed : ''))}">到期：<b>${esc(am.renews)}</b></span>`);
+      else if (am && am.subscribed) amParts.push(`<span class="arsmd" title="${esc('首次訂閱：' + am.subscribed + '（本機無最後付款日）')}">開通：<b>${esc(am.subscribed)}</b></span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
       return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${typeof achMini === 'function' ? `<div class="armini">${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
