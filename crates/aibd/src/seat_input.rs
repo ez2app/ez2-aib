@@ -256,6 +256,12 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::threads::READ,
     crate::nodes::ADD,
     crate::nodes::SET,
+    crate::nav_folders::GET,
+    crate::nav_folders::ADD,
+    crate::nav_folders::SET,
+    crate::nav_folders::DEL,
+    crate::nav_folders::RESTORE,
+    crate::nav_folders::PUT,
     crate::assign::ADD,
     crate::assign::REMOVE,
     crate::dev_flow::CREATE,
@@ -629,6 +635,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): the same closed list, its site tools
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
+            }
+            // the category folders are the person's screen and their names the person's words
+            // (分類夾 r2 §2, 18992 M3): a seat's token neither reads nor sets them
+            if crate::nav_folders::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the category folders are read and set from the built-in page only",
+                );
             }
             // the sidebar's settings are the person's screen: a seat's token neither reads nor sets them
             if crate::rail_cfg::is_act(&body) {
@@ -2412,6 +2427,35 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::threads::READ) => {
             return crate::threads::read_as(st, crate::threads::page_sender(&page).await, body).await
         }
+        // 分類夾 r2 §2 (afb95 L2): the person's folders, from the built-in page only; whether a
+        // user folder page may have them is afb95's to rule, refused until then
+        Some(
+            crate::nav_folders::GET
+            | crate::nav_folders::ADD
+            | crate::nav_folders::SET
+            | crate::nav_folders::DEL
+            | crate::nav_folders::RESTORE
+            | crate::nav_folders::PUT,
+        ) => {
+            let folders_from_user_page = held_as_user_page(&page).await;
+            if folders_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "folder_built_in_page_only",
+                    "the category folders are read and set from the built-in page only",
+                );
+            }
+            // the same ruling as the tree: a pairing carried over an update reads them, writes none
+            let carried_folders = page.carried && kind.as_deref() != Some(crate::nav_folders::GET);
+            if carried_folders {
+                return refuse_carried(
+                    "carried_pair_read_and_safe_only",
+                    "folder_write",
+                    "a pairing carried over an update reads the folders but cannot change them; pair again",
+                );
+            }
+            return crate::nav_folders::act(st, Caller::Page(page), body).await;
+        }
         // N-workspace third wave: tree items from the page; the tree is the plan, so a user
         // folder page does not write it (the same rule as the assignments)
         Some(crate::nodes::ADD | crate::nodes::SET) => {
@@ -3476,6 +3520,38 @@ mod tests {
             .expect("reason: arm_does_not_answer");
         assert!(gate < called, "reason: answered_before_the_gate");
         assert!(arm.contains("\"page_only\""));
+    }
+
+    /// 分類夾 r2 §2 (18992 M3, afb95 L2; knives F16 F17): a seat's token gets page_only for every
+    /// folder act before any seat act reads it, and the page's arm refuses a user folder page
+    /// before the folders are read or written.
+    #[test]
+    fn the_folder_acts_answer_the_built_in_page_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let seat_at = src
+            .find("            if crate::nav_folders::is_act(&body) {\n                return refuse(\n                    StatusCode::FORBIDDEN,\n                    \"page_only\",")
+            .expect("reason: a_seat_token_reaches_the_folders");
+        let seat_send = src
+            .find("            return crate::seat_send::act(st, key, body).await;")
+            .expect("reason: seat_send_moved");
+        assert!(seat_at < seat_send, "reason: seat_gate_after_seat_send");
+        let at = src
+            .find("            | crate::nav_folders::PUT,\n        ) => {")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").expect("reason: arm_end")];
+        let gate = arm
+            .find(concat!(
+                "let folders_from_user_page = held_as_user_page(&page).await;\n",
+                "            if folders_from_user_page {\n",
+                "                return refuse(\n",
+                "                    StatusCode::FORBIDDEN,\n",
+                "                    \"folder_built_in_page_only\",",
+            ))
+            .expect("reason: a_user_page_reaches_the_folders");
+        let called = arm
+            .find("return crate::nav_folders::act(st, Caller::Page(page), body).await;")
+            .expect("reason: arm_does_not_answer");
+        assert!(gate < called, "reason: answered_before_the_gate");
     }
 
     /// DESIGN-page-gh-view-1a93b r1 §2: the page's gh_view arm refuses a user folder page and
