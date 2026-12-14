@@ -14838,9 +14838,11 @@
     ['勾選後帶著走:即將開放', 'Taking the ticked ones along: coming soon', 'チェックしたものを次へ持ち越す：近日公開', '선택한 항목 이어가기: 곧 제공'],
     ['待決策與事件', 'Decisions and events', '決定待ちとイベント', '결정 대기와 이벤트'],
     ['收起', 'Close', '閉じる', '닫기'],
-    ['使用中', 'In use', '使用中', '사용 중'],
     ['AI 在做什麼:即將開放', 'What the AIs are doing: coming soon', 'AI の作業状況：近日公開', 'AI가 하는 일: 곧 제공'],
     ['AI 分類:即將開放', 'AI folders: coming soon', 'AI の分類：近日公開', 'AI 분류: 곧 제공'],
+    ['語系', 'Language', '言語', '언어'],
+    ['切換介面語系', 'Switch the interface language', '表示言語を切り替える', '화면 언어 전환'],
+    ['🌐 自動', '🌐 Auto', '🌐 自動', '🌐 자동'],
     ['還不知道，先聊聊看', 'Not sure yet, chat first', 'まだ決めていない、まず話す', '아직 모르겠어요, 먼저 대화하기'],
   ];
   // 有數字或名字夾在中間的字:[樣式, en, ja, ko](每格是函式,拿到括號抓到的那段)
