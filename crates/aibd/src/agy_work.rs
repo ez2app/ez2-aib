@@ -331,9 +331,9 @@ pub fn spawn(
                 .map(|o| o.to_string_lossy().into_owned())
                 .chain([
                     prog.to_string_lossy().into_owned(),
+                    "acp".to_owned(),
                     "--gemini-dir".to_owned(),
                     state_dir.to_string_lossy().into_owned(),
-                    "acp".to_owned(),
                 ])
                 .collect();
             let mut env = base_env;
@@ -374,14 +374,30 @@ pub fn spawn(
             let mut reader = BufReader::new(sout.stdout);
             let _ = writeln!(sin, "{}", acp_initialize_line(1));
             let _ = sin.flush();
+            let mut initialized = false;
             let mut line = String::new();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
                     if v.get("id").and_then(Value::as_u64) == Some(1) {
+                        if let Some(err) = v.get("error") {
+                            emit_line(
+                                &mut out_w,
+                                &json!({"type":"result","subtype":"error","is_error":true,"result":format!("agy initialize: {err}")}),
+                            );
+                            return;
+                        }
+                        initialized = true;
                         break;
                     }
                 }
                 line.clear();
+            }
+            if !initialized {
+                emit_line(
+                    &mut out_w,
+                    &json!({"type":"result","subtype":"error","is_error":true,"result":"agy acp exited before initialize"}),
+                );
+                return;
             }
 
             let new_req = json!({
@@ -405,6 +421,13 @@ pub fn spawn(
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
                     if v.get("id").and_then(Value::as_u64) == Some(2) {
+                        if let Some(err) = v.get("error") {
+                            emit_line(
+                                &mut out_w,
+                                &json!({"type":"result","subtype":"error","is_error":true,"result":format!("agy session/new: {err}")}),
+                            );
+                            return;
+                        }
                         acp_session_id = v["result"]["sessionId"]
                             .as_str()
                             .unwrap_or_default()
@@ -421,6 +444,13 @@ pub fn spawn(
                     }
                 }
                 line.clear();
+            }
+            if acp_session_id.is_empty() {
+                emit_line(
+                    &mut out_w,
+                    &json!({"type":"result","subtype":"error","is_error":true,"result":"agy acp exited before session/new"}),
+                );
+                return;
             }
 
             let mut rpc_id: u64 = 3;
