@@ -3237,14 +3237,15 @@
     }
     y.busy = false; render();
   }
-  function acuSyncRow(k, mine, nowS) {
+  function acuSyncRow(k, mine, nowS, openBtn) {
     const at = mine.reduce((m, r) => Math.max(m, acuAt(r)), 0), age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = age === null || age > ACU_OLD;
     const y = (S.acuSync && S.acuSync[k]) || {}, can = acuCanSync(), wait = !!(y.busy || (y.until && Date.now() < y.until));
     const d = at ? new Date(at) : null, hm = d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
     const when = at ? '量到 ' + hm + '(' + acuAgo(age) + ')' : '還沒量到過';
     const hint = old ? (can ? ' · 太舊了,按同步' : ' · 太舊了') : '';
     const btn = can ? `<button type="button" class="k acsy" data-acusync="${esc(k)}"${wait ? ' disabled' : ''}>${y.busy ? '同步中…' : '⟳ 同步上限'}</button>` : '';
-    return `<div class="acsync"><span class="acft${old ? ' old' : ''}">${esc(when + hint)}</span>${btn}${y.msg ? `<span class="acsym${y.bad ? ' bad' : ''}" role="status">${esc(y.msg)}</span>` : ''}</div>`;
+    const acts = (openBtn || btn) ? `<span class="acacts">${openBtn || ''}${btn}</span>` : '';
+    return `<div class="acsync"><span class="acft${old ? ' old' : ''}">${esc(when + hint)}</span>${acts}${y.msg ? `<span class="acsym${y.bad ? ' bad' : ''}" role="status">${esc(y.msg)}</span>` : ''}</div>`;
   }
   function acuAgo(sec) { return sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + 'm 前' : Math.floor(sec / 3600) + 'h 前'; }
   function acuLine(r, nowS) {
@@ -3570,7 +3571,7 @@
       const rk = k === 'gemini' ? 'agy' : k;
       const RLx = RELOG_NAME[k] && S.relog && S.relog.provider === rk && !S.relog.done ? S.relog : null;
       const btn = RELOG_NAME[k] ? (RLx ? '<button type="button" class="k" disabled>重綁中…</button>' : relogHtml(k, true).replace('>登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>')) : '';
-      const openBtn = `<button type="button" class="k apic" data-add="1" data-openpv="${esc(rk)}" title="開 ${esc(nm)} 新席">開席</button>`;
+      const openBtn = `<button type="button" class="k" data-add="1" data-openpv="${esc(rk)}" title="開 ${esc(nm)} 新席">開席</button>`;
       const flow = RLx ? `<div class="acrl">${relogHtml(k, true)}</div>` : '';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
       const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k); // ebab8 09:45:有帳號接力時標題列只留狀態字,瀏覽器與重綁只在每組那一列
@@ -3598,7 +3599,7 @@
         if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span>${openBtn}</div>`}</div>`;
         return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
       }
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : openBtn + pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS, openBtn)}</div>`;
     };
     // 一張卡畫錯只壞那一張(寫原因),其他家照常;不讓例外一路丟到 render 把整頁清空
     const cards = P.map(([k, nm]) => { try { return one([k, nm]); } catch (err) { try { console.error('aiLogin card', k, err); } catch (_) { /* 沒有 console */ } return `<div class="acc acerr" role="alert"><div class="ach"><b>${esc(nm)}</b><span class="acs">這張卡畫不出來</span></div><div class="acnote bad">${esc(String((err && err.message) || err).slice(0, 160))}</div></div>`; } });

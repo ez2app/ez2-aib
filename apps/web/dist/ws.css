@@ -2076,7 +2076,7 @@ label.rvr{cursor:pointer}
 /* 同一張截圖:家名被截成「C…」(Claude / Codex 分不出,正是「按錯家」的情境)⇒ 窄卡時名字整個寫出,瀏覽器選單換到第二列,「已登入」寧可縮 */
 .acc{container-type:inline-size}.acc .ach b,.acc .ach .achn{flex:none}
 @container (max-width: 360px){.acc div.ach{grid-template-columns:16px 10px max-content minmax(0,1fr) 56px;row-gap:4px}.acc div.ach b,.acc div.ach .achn{overflow:visible;text-overflow:clip}.acc div.ach .acs{overflow:hidden;text-overflow:ellipsis}.acc div.ach .acsel{grid-column:3/5;grid-row:2}.acc div.ach .acbtn{grid-column:5;grid-row:1}} /* div. 讓它比後面 .acc .ach 的基本版型(Andy 21:3x)多一分,窄卡時蓋過 */
-.acsync{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;font-size:11px;color:var(--dim)}.acsync .acft.old,.acl .acm.old{color:var(--orange)}.acsync .acsy{padding:1px 8px;font-size:11px;margin-left:auto}.acsync .acsym{flex-basis:100%;color:var(--dim)}.acsync .acsym.bad{color:var(--orange)}
+.acsync{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px;font-size:11px;color:var(--dim)}.acsync .acft.old,.acl .acm.old{color:var(--orange)}.acsync .acacts{margin-left:auto;display:flex;align-items:center;gap:6px}.acsync .acsy,.acsync .acacts .k{padding:1px 8px;font-size:11px}.acsync .acsy{margin-left:auto}.acsync .acacts .acsy{margin-left:0}.acsync .acsym{flex-basis:100%;color:var(--dim)}.acsync .acsym.bad{color:var(--orange)}
 :root[data-theme="light"] .acsync .acft.old,:root[data-theme="light"] .acl .acm.old,:root[data-theme="light"] .acsync .acsym.bad{color:#9a5600}
 .acc .acq.st{opacity:.6}
 /* Andy 21:3x 整齊一致:第一列 ▸ · 燈 · 名字 · 狀態 · 瀏覽器 · 鈕;收合時第二列固定 5 小時 / 每週 兩格 */
