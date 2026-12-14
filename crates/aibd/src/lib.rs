@@ -99,6 +99,7 @@ pub mod gh_token;
 pub mod gh_view;
 pub mod git_cred;
 pub mod grants;
+pub mod grok_box;
 pub mod grok_wire;
 pub mod guard;
 pub mod managed_host_web;

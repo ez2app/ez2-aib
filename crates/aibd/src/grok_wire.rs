@@ -41,17 +41,20 @@ pub fn is_grok(prog: &str) -> bool {
 /// load; 3e53b 05:31: only the maker's own switches, no folder moved, no login file copied).
 /// What grok keeps in its own folder (`~/.grok/hooks`, its plugins) has no such switch and is
 /// still refused by the listing below.
-pub const COMPAT_OFF: [&str; 10] = [
+pub const COMPAT_OFF: [&str; 13] = [
     "GROK_CLAUDE_SKILLS_ENABLED",
     "GROK_CLAUDE_RULES_ENABLED",
     "GROK_CLAUDE_AGENTS_ENABLED",
     "GROK_CLAUDE_MCPS_ENABLED",
     "GROK_CLAUDE_HOOKS_ENABLED",
+    "GROK_CLAUDE_SESSIONS_ENABLED",
     "GROK_CURSOR_SKILLS_ENABLED",
     "GROK_CURSOR_RULES_ENABLED",
     "GROK_CURSOR_AGENTS_ENABLED",
     "GROK_CURSOR_MCPS_ENABLED",
     "GROK_CURSOR_HOOKS_ENABLED",
+    "GROK_CURSOR_SESSIONS_ENABLED",
+    "GROK_CODEX_SESSIONS_ENABLED",
 ];
 
 /// The value that turns a [`COMPAT_OFF`] switch off (grok counts `0`, `false`, `off`, `no` as
@@ -433,7 +436,7 @@ mod tests {
     /// them (any case) is dropped; one missing or with another value is not "off".
     #[test]
     fn a_grok_seat_turns_off_what_grok_takes_from_other_programs() {
-        assert_eq!(COMPAT_OFF.len(), 10);
+        assert_eq!(COMPAT_OFF.len(), 13);
         for tool in ["CLAUDE", "CURSOR"] {
             for cell in ["SKILLS", "RULES", "AGENTS", "MCPS", "HOOKS"] {
                 let name = format!("GROK_{tool}_{cell}_ENABLED");
@@ -449,7 +452,7 @@ mod tests {
             ("AIB_SEAT_ID".to_owned(), "seat_1".to_owned()),
         ];
         compat_off(&mut env);
-        assert_eq!(env.len(), 11, "reason: requests_value_kept {env:?}");
+        assert_eq!(env.len(), 14, "reason: requests_value_kept {env:?}");
         assert_eq!(env[0].0, "AIB_SEAT_ID", "reason: another_name_dropped");
         assert!(
             env[1..].iter().all(|(k, v)| compat_entry(k, v)),
