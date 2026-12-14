@@ -971,11 +971,7 @@ mod tests {
         assert!(done(t.put("prs_new", None)), "reason: gone_row_not_cleared");
         assert_eq!(t.item_in("prs_0"), None, "reason: gone_row_kept");
         assert!(t.item_in("prs_1").is_some(), "reason: archived_row_cleared");
-        assert_eq!(
-            t.tree().items.len(),
-            5000,
-            "reason: more_than_gone_cleared"
-        );
+        assert_eq!(t.tree().items.len(), 5000, "reason: more_than_gone_cleared");
     }
 
     /// Design 4: with aibd unable to tell what exists, no row is cleared.

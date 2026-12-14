@@ -20,8 +20,8 @@ nsi() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
         -- cargo test -p aibd --locked --test nav_folders || miss "seat_input.rs (integration): $1"; }
 ns() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "seat_input::tests::$3" || miss "seat_input.rs: $3"; }
-# NF2 one press sent twice written twice (reason: resend_wrote_again)
-ni '                Ok(IdemClaim::Fresh) => {}' '                Ok(IdemClaim::Fresh | IdemClaim::Replay { .. }) => {}'
+# NF2 one press sent twice written twice: the replay arm falls through to a second write (reason: resend_wrote_again; 18992 code M1: no unreachable arm under -Dwarnings)
+ni '                    return Ok(again);' '                    drop(again);'
 # NF6 a key the act does not take (reason: unknown_key_taken)
 nu '    if let Some(k) = o.keys().find(|k| !takes.contains(&k.as_str())) {' '    if let Some(k) = o.keys().find(|k| !takes.contains(&k.as_str()) && false) {' a_key_the_act_does_not_take_is_refused
 # NF7 a done write journals nothing (reason: one_event_per_write)
