@@ -674,7 +674,6 @@ fn argv_with(
                     "plan".to_owned(),
                     "--disable-web-search".to_owned(),
                     "--no-subagents".to_owned(),
-                    "--no-memory".to_owned(),
                     "--sandbox".to_owned(),
                     "readonly".to_owned(),
                     "--disallowed-tools".to_owned(),
@@ -824,6 +823,9 @@ mod tests {
             pipe_argv("grok", "dgrs", None, ID),
             Err(PipeRefused::ProviderMode("grok".into(), "dgrs".into()))
         );
+        #[cfg(target_os = "macos")]
+        assert!(pipe_argv("grok", "work", None, ID).is_ok());
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             pipe_argv("grok", "work", None, ID),
             Err(PipeRefused::ProviderMode("grok".into(), "work".into()))
@@ -1111,6 +1113,9 @@ mod tests {
             pipe_argv("copilot", "dgrs", None, ID),
             Err(PipeRefused::ProviderMode("copilot".into(), "dgrs".into()))
         );
+        #[cfg(target_os = "macos")]
+        assert!(pipe_argv("copilot", "work", None, ID).is_ok());
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             pipe_argv("copilot", "work", None, ID),
             Err(PipeRefused::ProviderMode("copilot".into(), "work".into()))
