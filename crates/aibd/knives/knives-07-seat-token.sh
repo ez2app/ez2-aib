@@ -4,12 +4,16 @@
 # lists its own cabin and sends, nothing else; a request cannot set it; it dies with the seat.
 # ST6–ST13 (001c4 12-14, MEASURE-seat-pass-001c4-1214): the token is in a file, never in an
 # environment, and the file goes with it.
+# ST14–ST20 (001c4 12-15, afb95 第 1、2、5 點): a file that gives no token stops the seat (never
+# aibd's start-up token); the file is read and written without a link, of this account alone.
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 st() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked "$4"; }
+sp() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+        -- cargo test -p aib-plan --locked "$4"; }
 # ST1 a seat token reaches every route (pairing, opening seats, sessions)
 st crates/aibd/src/guard.rs \
    '        let ok = (path == SEATS && matches!(*req.method(), Method::GET | Method::HEAD))' \
@@ -58,8 +62,8 @@ st crates/aibd/src/seat_token.rs \
    a_token_is_handed_over_in_a_file_that_goes_with_it
 # ST10 the file is open to every account
 st crates/aibd/src/seat_token.rs \
-   '        crate::platform::write_private_file(&file, token.as_bytes())?;' \
-   '        std::fs::write(&file, token.as_bytes())?;' \
+   '        write_new(&file, token.as_bytes())?;' \
+   '        std::fs::write(&file, token.as_bytes())?; let _ = write_new as fn(&Path, &[u8]) -> std::io::Result<()>;' \
    a_token_is_handed_over_in_a_file_that_goes_with_it
 # ST11 a token that is no longer the seat's is written over the new one
 st crates/aibd/src/seat_token.rs \
@@ -76,3 +80,28 @@ st crates/aibd/src/allowlist.rs \
    '        || env_name_eq(crate::seat_token::OLD_ENV, name)' \
    '        || (false && env_name_eq(crate::seat_token::OLD_ENV, name)) // knife' \
    a_seat_s_own_env_names_are_never_allowed_from_a_request
+# ST14 a seat whose pass file gives no token goes on as aibd (start-up token)
+sp crates/aib-plan/src/via_aibd.rs \
+   '        SeatPass::Broken(why) => Err(why),' \
+   '        SeatPass::Broken(why) => if why.is_empty() { Err(why) } else { Ok(None) },' \
+   a_seat_pass_file_that_gives_no_token_stops_the_seat
+# ST15 the token is in the seat's environment under another name
+st crates/aibd/src/seats.rs \
+   '    req.env.push((crate::seat_token::ENV.to_owned(), file));' \
+   '    req.env.push(("AIB_X".to_owned(), std::fs::read_to_string(&file).unwrap_or_default())); req.env.push((crate::seat_token::ENV.to_owned(), file));' \
+   a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment
+# ST16 the pass file is read through a link
+sp crates/aib-plan/src/via_aibd.rs \
+   '        o.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());' \
+   '        o.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits() & 0);' \
+   a_seat_pass_file_that_gives_no_token_stops_the_seat
+# ST17 a pass file others may read is read
+sp crates/aib-plan/src/via_aibd.rs \
+   '        if m.mode() & 0o077 != 0 {' \
+   '        if m.mode() & 0o077 != 0 && false {' \
+   a_seat_pass_file_that_gives_no_token_stops_the_seat
+# ST18 a link left where the pass file goes stays (the new pass is not made)
+st crates/aibd/src/seat_token.rs \
+   '    match std::fs::remove_file(file) {' \
+   '    match std::fs::remove_file(file.join("not-there")) {' \
+   a_pass_file_is_made_new_and_never_written_through_a_link

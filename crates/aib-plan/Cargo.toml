@@ -23,6 +23,10 @@ aib-release = { path = "../aib-release" }
 # S101: the Windows probe is aib-lease's own `probe` (one string, no PowerShell)
 aib-lease = { path = "../aib-lease" }
 
+# the seat's pass file: opened without following a link, owner and mode checked (via_aibd)
+[target."cfg(unix)".dependencies]
+nix = { version = "0.31.3", features = ["user", "fs"] }
+
 [dev-dependencies]
 tempfile = "3"
 

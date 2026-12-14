@@ -236,6 +236,13 @@ fn run_once(
     let (aibd_s, data_s) = (aibd_exe.to_string_lossy(), data.to_string_lossy());
     let pass = private.join(format!("pass-{sid}"));
     write(&pass, NOT_A_SEAT)?;
+    // a pass file is read only when this account alone reads it (aib_plan::via_aibd::read_pass)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&pass, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("pass mode: {e}"))?;
+    }
     write(&cfg, &w6::talk_config(&aibd_s, &data_s))?;
     write(&gate, &w6::gate_settings(&aibd_s, &data_s))?;
     let argv = w6::host_argv(

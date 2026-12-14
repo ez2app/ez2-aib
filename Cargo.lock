@@ -319,6 +319,7 @@ dependencies = [
  "aib-lease",
  "aib-release",
  "crossterm",
+ "nix",
  "serde",
  "serde_json",
  "tempfile",

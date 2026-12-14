@@ -105,7 +105,7 @@ impl SeatTokens {
         let dir = folder(data);
         crate::platform::create_private_dir(&dir)?;
         let file = dir.join(seat_id);
-        crate::platform::write_private_file(&file, token.as_bytes())?;
+        write_new(&file, token.as_bytes())?;
         g.files.insert(seat_id.to_owned(), file.clone());
         Ok(file)
     }
@@ -160,6 +160,31 @@ impl SeatTokens {
             }
         }
     }
+}
+
+/// A pass file, always a new one: what is at `file` goes first (a link goes as a link, never
+/// what it points to), then a file only this account reads is made there (`create_new`, so
+/// nothing that came in between is written through) and the token goes in.
+fn write_new(file: &Path, token: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    crate::platform::new_private_file(file)?;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());
+    }
+    let mut f = o.open(file)?;
+    if f.metadata()?.len() != 0 {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    f.write_all(token)?;
+    f.sync_all()
 }
 
 static TOKENS: std::sync::LazyLock<SeatTokens> = std::sync::LazyLock::new(SeatTokens::default);
@@ -236,6 +261,35 @@ mod tests {
         clear_stale(d.path()).unwrap();
         assert!(!folder(d.path()).exists(), "reason: stale_pass_kept");
         clear_stale(d.path()).unwrap();
+    }
+
+    /// afb95 12-15 第 2 點: a pass file is always a new one of this account alone; a link left
+    /// where it goes is taken away, never written through, and what it pointed to is untouched.
+    #[cfg(unix)]
+    #[test]
+    fn a_pass_file_is_made_new_and_never_written_through_a_link() {
+        let d = tempfile::tempdir().unwrap();
+        let t = SeatTokens::default();
+        let a = t.issue("seat_a").unwrap();
+        let f = t.hand_over(d.path(), "seat_a", &a).unwrap();
+        let outside = d.path().join("outside");
+        std::fs::write(&outside, "kept").unwrap();
+        std::fs::remove_file(&f).unwrap();
+        std::os::unix::fs::symlink(&outside, &f).unwrap();
+        let b = t.issue("seat_a").unwrap();
+        assert_eq!(t.hand_over(d.path(), "seat_a", &b).unwrap(), f);
+        assert_eq!(
+            std::fs::read_to_string(&outside).unwrap(),
+            "kept",
+            "reason: pass_written_through_a_link"
+        );
+        let m = std::fs::symlink_metadata(&f).unwrap();
+        assert!(m.file_type().is_file(), "reason: pass_is_a_link");
+        assert_eq!(
+            aib_plan::via_aibd::seat_pass_in(&f).as_deref(),
+            Some(b.as_str()),
+            "reason: pass_unread"
+        );
     }
 
     /// C18: a host seat's token (and one whose mode aibd does not know) is host-only; the

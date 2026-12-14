@@ -146,6 +146,35 @@ async fn a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment() {
         !own.to_string().contains(&pass),
         "reason: pass_in_the_environment"
     );
+    // afb95 12-15 第 5 點: in no name of its environment, no argument, and not in the config
+    // its `aibd mcp` is started from (whose environment is the seat's and that config's)
+    let all = std::fs::read_to_string(cwd.join("fake-provider-envall.log")).unwrap();
+    assert!(
+        !all.is_empty() && !all.contains(&pass),
+        "reason: pass_in_the_environment"
+    );
+    let args = std::fs::read_to_string(cwd.join("fake-provider-args.log")).unwrap();
+    assert!(!args.contains(&pass), "reason: pass_in_the_arguments");
+    let line: Value = serde_json::from_str(args.lines().next().unwrap().split_once(' ').unwrap().1)
+        .unwrap();
+    let list: Vec<&str> = line
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let cfg = list
+        .iter()
+        .position(|a| *a == "--mcp-config")
+        .map(|i| list[i + 1])
+        .expect("reason: no_mcp_config");
+    let cfg = if cfg.trim_start().starts_with('{') {
+        cfg.to_owned()
+    } else {
+        std::fs::read_to_string(cfg).unwrap()
+    };
+    assert!(cfg.contains("mcp"), "reason: not_the_mcp_config {cfg}");
+    assert!(!cfg.contains(&pass), "reason: pass_in_the_mcp_config");
     let r = d.call("GET", "/api/v1/seats", Some(&pass), None).await;
     assert_eq!(r.code, 200, "{}", r.body);
     assert!(

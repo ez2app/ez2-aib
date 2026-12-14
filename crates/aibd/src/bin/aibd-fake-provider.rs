@@ -453,6 +453,17 @@ fn main() {
             .collect();
         let _ = writeln!(f, "{pid} {}", serde_json::json!(own));
     }
+    // afb95 12-15 第 5 點: every value of its environment (a test looks for a pass in any name)
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("fake-provider-envall.log")
+    {
+        let all: Vec<String> = std::env::vars_os()
+            .map(|(_, v)| v.to_string_lossy().into_owned())
+            .collect();
+        let _ = f.write_all(format!("{pid} {}\n", serde_json::json!(all)).as_bytes());
+    }
     let mut log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
