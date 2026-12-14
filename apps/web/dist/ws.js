@@ -14687,6 +14687,20 @@
     S.npIdleSec = sec;
     S.npIdleAt = Date.now();
     try { localStorage.setItem(NP_IDLE_KEY, String(sec)); } catch (e) { /* 沒關係 */ }
+    npIdleArm();
+  }
+  // b58db 12-15 走查紅:倒數只在 render 時算,頁面安靜就停在 1:00、永遠不遮。設了閒置遮住才開一個每秒的計時器(只在頁面裡算,不問 aibd;R2/R13),
+  // 平常不重畫;最後 30 秒才每秒重畫倒數,到 0 遮住;有動作回到 30 秒以上時重畫一次換回「使用中」。設回不遮就關掉
+  let npIdleT = 0;
+  function npIdleArm() {
+    if (npIdleT) { clearInterval(npIdleT); npIdleT = 0; }
+    if (typeof setInterval !== 'function' || !npIdleGet()) return;
+    npIdleT = setInterval(npIdleTick, 1000);
+  }
+  function npIdleTick() {
+    if (!npIdleGet()) { npIdleArm(); return; }
+    const was = S.npLocked, left = npIdleLeft(), near = left <= 30;
+    if (S.npLocked !== was || near || !!S.npLkNear !== near) { S.npLkNear = near; render(); }
   }
   function npIdleLeft() {
     const sec = npIdleGet();
@@ -16614,6 +16628,7 @@
   });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // 18992 L1:文案說「有在動滑鼠或打字就不倒數」⇒ 移動、捲動、觸控也算有在動(只重算倒數,不會打開遮住的畫面)
+  npIdleArm(); // 開頁時就照存著的設定開計時器(預設不遮 ⇒ 不開)
   for (const ev of ['pointermove', 'wheel', 'touchstart', 'scroll']) window.addEventListener(ev, () => { S.npIdleAt = Date.now(); }, { passive: true, capture: true });
   document.addEventListener('keydown', (e) => {
     S.npIdleAt = Date.now();

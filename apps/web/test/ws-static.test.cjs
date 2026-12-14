@@ -12781,6 +12781,20 @@ lateChecks.push((async () => {
   ok(ws.includes('AI 在做什麼:即將開放') && ws.includes('AI 分類:即將開放'), 'reason: np_soon_missing');
   // afb95 N2(fd1e07f417):另一個方向 —— 已配好的頁開著時網址換成新碼(hashchange),還是要問要不要用新碼重新配對
   { const a = ws.indexOf("window.addEventListener('hashchange'"), f = a < 0 ? '' : ws.slice(a, ws.indexOf('\n  });', a)); ok(f.includes("else if (typeof token === 'function' && token()) { S.repairCode = nc; render(); }"), 'reason: np_repair_new_code_silent'); }
+  // b58db 12-15 走查紅:設了閒置遮住、頁面安靜(沒有別的重畫)時,也要自己倒數、到 0 遮住;設回不遮就停計時器
+  {
+    const blk = ws.slice(ws.indexOf('  const NP_TAB_KEY'), ws.indexOf('  function npSelSet('));
+    let now = 1000000, renders = 0; const timers = new Map(); let tid = 0; const store = {};
+    const c = vm.createContext({ S: {}, Date: { now: () => now }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+      document: { activeElement: null, body: {} }, render: () => { renders++; }, setInterval: (f) => { timers.set(++tid, f); return tid; }, clearInterval: (i) => { timers.delete(i); }, Math, Number, String, console });
+    vm.runInContext(blk + 'this.X = { npIdleSet, npIdleArm };', c);
+    c.X.npIdleArm(); ok(timers.size === 0, 'reason: np_idle_timer_when_off');
+    c.X.npIdleSet(60); ok(timers.size === 1, 'reason: np_idle_no_timer');
+    const tick = () => { now += 1000; for (const f of [...timers.values()]) f(); };
+    for (let i = 0; i < 20; i++) tick(); ok(!c.S.npLocked && renders === 0, 'reason: np_idle_renders_early');
+    for (let i = 0; i < 45; i++) tick(); ok(c.S.npLocked === true && renders > 0, 'reason: np_idle_never_covers');
+    c.X.npIdleSet(0); ok(timers.size === 0, 'reason: np_idle_timer_left_on');
+  }
   // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
   ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">'), 'reason: np_tickstop_gone');
   // 18992 L1:遮住時焦點移走、送不出去

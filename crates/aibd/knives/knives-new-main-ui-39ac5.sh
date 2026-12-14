@@ -49,6 +49,10 @@ k 'padStart(2, '\''0'\'') : '\''使用中'\'';' 'padStart(2, '\''0'\'') : '\''�
 k '<span class="np-lang">${langSel()}</span>' ''
 # NM20 已配好的頁網址換成新碼卻不問(np_repair_new_code_silent;afb95 N2)
 k 'token()) { S.repairCode = nc; render(); }' 'token()) { render(); }'
+# NM21 閒置遮住沒有計時器,頁面安靜就永遠不遮(np_idle_no_timer;b58db 走查)
+k '    npIdleT = setInterval(npIdleTick, 1000);' ''
+# NM22 遠離最後 30 秒也每秒重畫(np_idle_renders_early)
+k '|| !!S.npLkNear !== near)' '|| true)'
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-new-main-ui-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
