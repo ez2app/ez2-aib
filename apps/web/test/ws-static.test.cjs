@@ -3395,7 +3395,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         });
       }));
     }
-    ok(/\$\{S\.add \? guideDim\(addHtml\(\)\) : ''\}/.test(ws) && /<div class="apsrc">\$\{esc\(apSrc\(\)\)\}<\/div>\$\{guideTourLine\(\)\}/.test(ws) && /\$\{guidePreHtml\(\)\}\$\{pairHtml\(\)\}/.test(ws) && /<b>專案<\/b><small>唯讀<\/small><\/div>\$\{guideHtml\(\)\}/.test(ws), 'reason: guide_placed_in_existing_screens');
+    ok(/\$\{S\.add \? guideDim\(addHtml\(\)\) : ''\}/.test(ws) && /<div class="apsrc">\$\{esc\(apSrc\(\)\)\}<\/div>\$\{guideTourLine\(\)\}/.test(ws) && !/\$\{guidePreHtml\(\)\}\$\{pairHtml\(\)\}/.test(ws) /* 9ad07 12-15 A3:登入頁照 r36 不放六步清單 */ && /<b>專案<\/b><small>唯讀<\/small><\/div>\$\{guideHtml\(\)\}/.test(ws), 'reason: guide_placed_in_existing_screens');
     ok(/if \(!R \|\| !R\.to\) \{ if \(old\) old\.remove\(\); return; \}/.test(ws) && /if \(!\(guideNew\(G\) \|\| \(S\.gTourHere && cur\.proj === 'hosts'\)\)\) return null;/.test(ws) && /if \(!gOwn\(GUIDE_GO, na\) \|\| guideBlocked\(document\)\) return null;/.test(ws), 'reason: guide_layer_not_built_when_done');
     const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
     ok(/\.gtour\{position:fixed;inset:0;z-index:60;pointer-events:none\}/.test(css) && /\.gtour \.gsvg\{[^}]*pointer-events:none\}/.test(css) && /\.gtour \.gline\{[^}]*pointer-events:none;/.test(css) && /\.gtour \.gring\{[^}]*pointer-events:none;/.test(css) && /\.gtour \.gdimp\{[^}]*pointer-events:visiblePainted\}/.test(css) && /\.gtour \.gskip\{[^}]*pointer-events:auto/.test(css), 'reason: guide_layer_clicks_fall_through');
@@ -12767,8 +12767,18 @@ lateChecks.push((async () => {
   ok(ws.includes("data-nplmenu=\"1\" aria-label=\"閒置自動遮住\">👁 <b>") && !ws.includes("data-nplmenu=\"1\">🔒"), 'reason: np_cover_lock_icon');
   // b58db 12-15 走查紅 1:這一頁用網址的碼配好後,不再跳「用這個碼重新配對」(那組碼就是剛用掉的)
   ok(ws.includes("sessionStorage.setItem(KEY, cred); S.repairCode = '';") && ws.includes("if (S.repairCode == null) S.repairCode = PREFILL"), 'reason: np_repair_asks_same_code');
+  // 9ad07 12-15 A2:新外框不蓋新手指引那一層
+  ok(ws.includes('  const NP_NO_TOUR = true;\n  function guidePaintSoon() { if (NP_NO_TOUR) {'), 'reason: np_tour_over_chat');
+  // A3:登入頁不放六步清單
+  ok(ws.includes("${esc(uiW('inbox'))}</a></div>${pairHtml()}`;") && !ws.includes('${guidePreHtml()}${pairHtml()}'), 'reason: np_login_checklist');
+  // B1 分頁有圖示 / B2 在用寫使用中 / B3 頂列有語系
+  ok(/const TI = \{ proj: ico\(.*ai: ico\(.*talk: ico\(.*set: ico\(/.test(ws) && ws.includes('data-nptab="${k}">${TI[k] || \'\'}<span>'), 'reason: np_tabs_no_icons');
+  ok(ws.includes("padStart(2, '0') : '使用中';"), 'reason: np_lock_not_in_use');
+  ok(ws.includes('<span class="np-lang">${langSel()}</span>'), 'reason: np_head_no_lang');
+  // C1 C2:這次不做的,畫面上照實寫即將開放
+  ok(ws.includes('AI 在做什麼:即將開放') && ws.includes('AI 分類:即將開放'), 'reason: np_soon_missing');
   // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
-  ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-dev">'), 'reason: np_tickstop_gone');
+  ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">'), 'reason: np_tickstop_gone');
   // 18992 L1:遮住時焦點移走、送不出去
   ok(/async function doSend\(kind, code\) \{\n    if \(S\.npLocked\) return;/.test(ws) && /function npCover\(\) \{\n    S\.npLocked = true;\n    try \{ const a = document\.activeElement; if \(a && a !== document\.body && typeof a\.blur === 'function'\) a\.blur\(\);/.test(ws) && ws.includes('if (left === 0 && !S.npLocked) npCover();') && ws.includes('if (npLockNow) { npCover();'), 'reason: np_cover_lets_send');
   ok(/for \(const ev of \['pointermove', 'wheel', 'touchstart', 'scroll'\]\) window\.addEventListener\(ev, \(\) => \{ S\.npIdleAt = Date\.now\(\); \}/.test(ws), 'reason: np_idle_ignores_mouse');

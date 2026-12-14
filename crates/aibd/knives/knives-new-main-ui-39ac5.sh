@@ -20,7 +20,7 @@ k '<div class="np-head-r">${npDqBtn()}' '<div class="np-head-r">'
 # NM5 M1 按了打不開事件欄(np_decide_no_way_in)
 k '${body}${npEvPanel()}</main>' '${body}</main>'
 # NM6 M2 急停鈕不見(np_tickstop_gone)
-k '${npInbBtn()}${tickStop()}<span class="np-dev">' '${npInbBtn()}<span class="np-dev">'
+k '${npInbBtn()}${tickStop()}<span class="np-lang">' '${npInbBtn()}<span class="np-lang">'
 # NM7 遮住時還送得出去(np_cover_lets_send)
 k '    if (S.npLocked) return; // 18992 L1' '    // 18992 L1'
 # NM8 遮住時焦點還在輸入框(np_cover_lets_send)
@@ -37,6 +37,16 @@ k '[['\''ai'\'', '\''AI'\''], ['\''proj'\'', '\''專案'\''], ['\''sched'\'', '\
 k 'aria-label="閒置自動遮住">👁 <b>' 'aria-label="閒置自動遮住">🔒 <b>'
 # NM14 用網址的碼配好後又問要不要用同一組碼重新配對(np_repair_asks_same_code)
 k 'sessionStorage.setItem(KEY, cred); S.repairCode = '\'''\'';' 'sessionStorage.setItem(KEY, cred);'
+# NM15 A2 新手指引又蓋在對話上(np_tour_over_chat)
+k '  const NP_NO_TOUR = true;' '  const NP_NO_TOUR = false;'
+# NM16 A3 登入頁又出六步清單(np_login_checklist)
+k '${esc(uiW('\''inbox'\''))}</a></div>${pairHtml()}`;' '${esc(uiW('\''inbox'\''))}</a></div>${guidePreHtml()}${pairHtml()}`;'
+# NM17 B1 分頁沒有圖示(np_tabs_no_icons)
+k 'data-nptab="${k}">${TI[k] || '\'''\''}<span>' 'data-nptab="${k}"><span>'
+# NM18 B2 在用時不寫使用中(np_lock_not_in_use)
+k 'padStart(2, '\''0'\'') : '\''使用中'\'';' 'padStart(2, '\''0'\'') : '\''不遮'\'';'
+# NM19 B3 頂列沒有語系(np_head_no_lang)
+k '<span class="np-lang">${langSel()}</span>' ''
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-new-main-ui-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
