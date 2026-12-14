@@ -624,7 +624,7 @@ fn argv_with(
                     "--deny-tool".to_owned(),
                     "write(.git/**)".to_owned(),
                     "--model".to_owned(),
-                    model.unwrap_or(COPILOT_ANY_MODEL).to_owned(),
+                    String::from(model.unwrap_or(COPILOT_ANY_MODEL)),
                 ]
             } else {
                 vec![
