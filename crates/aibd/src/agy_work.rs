@@ -235,8 +235,8 @@ pub fn spawn(
         tag: format!("agy_state: {e}"),
         left_running: None,
     })?;
-    let empty_work = state_dir.join("empty");
-    crate::agy_folder::ready(&empty_work).map_err(|e| SpawnFail {
+    let places = crate::agy_folder::places(data_dir);
+    let empty_work = crate::agy_folder::make(data_dir, &places).map_err(|e| SpawnFail {
         tag: format!("agy_empty_dir: {e}"),
         left_running: None,
     })?;
