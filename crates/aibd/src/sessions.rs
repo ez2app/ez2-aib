@@ -2086,19 +2086,20 @@ impl Sessions {
                             }
                         }
                         let tunnel = std::thread::spawn(|| {
-                            tokio::runtime::Builder::new_current_thread()
+                            let rt = tokio::runtime::Builder::new_multi_thread()
+                                .worker_threads(1)
                                 .enable_all()
                                 .build()
-                                .map_err(|e| e.to_string())
-                                .and_then(|rt| {
-                                    rt.block_on(crate::grok_tunnel::start_tunnel())
-                                        .map_err(|e| e.to_string())
-                                })
+                                .map_err(|e| e.to_string())?;
+                            let t = rt
+                                .block_on(crate::grok_tunnel::start_tunnel())
+                                .map_err(|e| e.to_string())?;
+                            Ok::<_, String>((t, rt))
                         })
                         .join()
                         .ok()
                         .and_then(Result::ok);
-                        tunnel.map(|t| {
+                        tunnel.map(|(t, rt)| {
                             let port = t.port;
                             (
                                 crate::turn_wire::TurnWork::Grok {
@@ -2109,6 +2110,7 @@ impl Sessions {
                                     macos: macos_ver(),
                                 },
                                 t,
+                                rt,
                             )
                         })
                     } else if is_copilot_work {
@@ -2123,19 +2125,20 @@ impl Sessions {
                         let _ = crate::platform::create_private_dir(&copilot_home);
                         let _ = crate::platform::create_private_dir(&tmp_dir);
                         let tunnel = std::thread::spawn(|| {
-                            tokio::runtime::Builder::new_current_thread()
+                            let rt = tokio::runtime::Builder::new_multi_thread()
+                                .worker_threads(1)
                                 .enable_all()
                                 .build()
-                                .map_err(|e| e.to_string())
-                                .and_then(|rt| {
-                                    rt.block_on(crate::copilot_tunnel::start_tunnel())
-                                        .map_err(|e| e.to_string())
-                                })
+                                .map_err(|e| e.to_string())?;
+                            let t = rt
+                                .block_on(crate::copilot_tunnel::start_tunnel())
+                                .map_err(|e| e.to_string())?;
+                            Ok::<_, String>((t, rt))
                         })
                         .join()
                         .ok()
                         .and_then(Result::ok);
-                        tunnel.map(|t| {
+                        tunnel.map(|(t, rt)| {
                             let port = t.port;
                             (
                                 crate::turn_wire::TurnWork::Copilot {
@@ -2145,6 +2148,7 @@ impl Sessions {
                                     macos: macos_ver(),
                                 },
                                 t,
+                                rt,
                             )
                         })
                     } else {

@@ -894,7 +894,11 @@ pub fn spawn_with_work(
     persona: Option<String>,
     turns: Turns,
     mut brand: Box<dyn Brand>,
-    work: Option<(TurnWork, crate::box_tunnel::TunnelHandle)>,
+    work: Option<(
+        TurnWork,
+        crate::box_tunnel::TunnelHandle,
+        tokio::runtime::Runtime,
+    )>,
 ) -> Result<Box<dyn Running>, SpawnFail> {
     let pipe_err = |e: std::io::Error| SpawnFail::from_io(&e);
     let (out_r, mut out_w) = std::io::pipe().map_err(pipe_err)?;
@@ -915,9 +919,9 @@ pub fn spawn_with_work(
     let spawned = std::thread::Builder::new()
         .name(format!("aibd-{}-turns", brand.name()))
         .spawn(move || {
-            let (work_cfg, _tunnel_guard) = match work {
-                Some((w, t)) => (Some(w), Some(t)),
-                None => (None, None),
+            let (work_cfg, _tunnel_guard, _rt_guard) = match work {
+                Some((w, t, rt)) => (Some(w), Some(t), Some(rt)),
+                None => (None, None, None),
             };
             let mut turn = 0usize;
             while let Ok(raw_in) = rx.recv() {
