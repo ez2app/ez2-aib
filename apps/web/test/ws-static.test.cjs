@@ -12777,6 +12777,8 @@ lateChecks.push((async () => {
   ok(ws.includes('<span class="np-lang">${langSel()}</span>'), 'reason: np_head_no_lang');
   // C1 C2:這次不做的,畫面上照實寫即將開放
   ok(ws.includes('AI 在做什麼:即將開放') && ws.includes('AI 分類:即將開放'), 'reason: np_soon_missing');
+  // afb95 N2(fd1e07f417):另一個方向 —— 已配好的頁開著時網址換成新碼(hashchange),還是要問要不要用新碼重新配對
+  { const a = ws.indexOf("window.addEventListener('hashchange'"), f = a < 0 ? '' : ws.slice(a, ws.indexOf('\n  });', a)); ok(f.includes("else if (typeof token === 'function' && token()) { S.repairCode = nc; render(); }"), 'reason: np_repair_new_code_silent'); }
   // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
   ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">'), 'reason: np_tickstop_gone');
   // 18992 L1:遮住時焦點移走、送不出去
