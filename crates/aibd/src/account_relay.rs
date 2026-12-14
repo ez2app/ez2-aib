@@ -932,6 +932,35 @@ pub fn usage_rows(on: bool, brands: &Value, by_account: &BTreeMap<String, Value>
     Value::Object(out)
 }
 
+/// Detect rate-limit / quota-exceeded errors in CLI output or stderr (for Grok, Copilot, Agy).
+pub fn is_rate_limit_line(line: &str) -> bool {
+    let low = line.to_ascii_lowercase();
+    low.contains("rate limit")
+        || low.contains("rate_limit")
+        || low.contains("too many requests")
+        || low.contains("quota exceeded")
+        || low.contains("resource_exhausted")
+        || low.contains("usage limit")
+        || low.contains("limit reached")
+        || low.contains("status 429")
+        || low.contains("http 429")
+        || low.contains("error 429")
+        || low.contains("429 too many")
+}
+
+/// Record a CLI rate-limit / quota-exceeded error for `seat_id` / `family_name` so `account_relay`
+/// marks that account limited (default 1h cooldown via [`limit_of`]) and relays to the next account.
+pub fn saw_rate_limit(seat_id: Option<&str>, family_name: &str, line: &str) {
+    if !is_rate_limit_line(line) {
+        return;
+    }
+    let q = json!({
+        "status": "limited",
+        "windows": [],
+    });
+    saw_quota(seat_id, family_name, &q);
+}
+
 /// A seat said its account's quota (`usage::apply`): an account at its limit is written so new
 /// seats skip it, and the seat is marked to relay.
 pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
@@ -3567,6 +3596,19 @@ mod tests {
         put(&agy_login_file(&acct), "x");
         assert!(usable(d.path(), "agy:b"));
         assert!(agy_login_file(&acct).ends_with(".gemini/antigravity-cli/antigravity-oauth-token"));
+    }
+
+    #[test]
+    fn rate_limit_error_lines_trigger_relay_limit() {
+        assert!(is_rate_limit_line("Error: HTTP 429 Too Many Requests"));
+        assert!(is_rate_limit_line("RESOURCE_EXHAUSTED: quota exceeded"));
+        assert!(is_rate_limit_line("API rate_limit_exceeded for model"));
+        assert!(is_rate_limit_line("Usage limit reached for this account"));
+        assert!(!is_rate_limit_line("Hello, I can help with that."));
+        assert_eq!(
+            limit_of(&json!({"status": "limited", "windows": []}), 1_000),
+            Some(4_600)
+        );
     }
 
     #[test]

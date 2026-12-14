@@ -714,6 +714,12 @@ fn run_turn(
     let mut ew = err_w.try_clone().ok();
     let err_tell = tell.clone();
     let err_brand = brand.name();
+    let err_seat = spec
+        .env
+        .iter()
+        .find(|(k, _)| k == "AIB_SEAT_ID")
+        .map(|(_, v)| v.clone());
+    let err_seat_bg = err_seat.clone();
     std::thread::spawn(move || {
         let mut br = BufReader::new(stderr);
         let mut line = String::new();
@@ -721,6 +727,7 @@ fn run_turn(
             if let Some(id) = crate::model_seen::parse_unavailable_model(&line) {
                 crate::model_seen::mark_unavailable(err_brand, &id);
             }
+            crate::account_relay::saw_rate_limit(err_seat_bg.as_deref(), err_brand, &line);
             if let Some(w) = ew.as_mut() {
                 let _ = w.write_all(line.as_bytes());
                 let _ = w.flush();
@@ -747,6 +754,9 @@ fn run_turn(
             }
             if let Some(tool) = tool_unlisted(tools, used, &line) {
                 break Msg::Unlisted(tool);
+            }
+            if line.contains("session.error") || line.contains("\"error\"") {
+                crate::account_relay::saw_rate_limit(err_seat.as_deref(), err_brand, &line);
             }
             let size = line.len();
             if size + reader_waits.fetch_add(size, Ordering::SeqCst) >= OUT_WAITS_MAX {

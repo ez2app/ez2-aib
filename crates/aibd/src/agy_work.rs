@@ -150,8 +150,14 @@ impl Running for AgyRunning {
     }
 }
 
-fn copy_oauth_if_present(state_dir: &Path) {
-    let Some(home) = crate::workspace::seat_login_home() else {
+fn copy_oauth_if_present(state_dir: &Path, spec_env: &[(String, String)]) {
+    let home = spec_env
+        .iter()
+        .find(|(k, _)| k == crate::account_relay::AGY_HOME_ENV)
+        .map(|(_, v)| PathBuf::from(v))
+        .filter(|p| !p.as_os_str().is_empty())
+        .or_else(crate::workspace::seat_login_home);
+    let Some(home) = home else {
         return;
     };
     let src = home
@@ -249,7 +255,7 @@ pub fn spawn(
         tag: format!("agy_tmp_dir: {e}"),
         left_running: None,
     })?;
-    copy_oauth_if_present(&state_dir);
+    copy_oauth_if_present(&state_dir, &spec.env);
 
     let pipe_err = |e: std::io::Error| SpawnFail::from_io(&e);
     let (out_r, mut out_w) = std::io::pipe().map_err(pipe_err)?;
@@ -595,6 +601,13 @@ pub fn spawn(
                             } else {
                                 reply_buf.clone()
                             };
+                            if is_err {
+                                crate::account_relay::saw_rate_limit(
+                                    Some(&seat_name),
+                                    "agy",
+                                    &res_text,
+                                );
+                            }
                             emit_line(
                                 &mut out_w,
                                 &json!({"type":"result","subtype": if is_err { "error" } else { "success" },"is_error":is_err,"result":res_text,"session_id":acp_session_id}),
