@@ -49,6 +49,24 @@ k 'padStart(2, '\''0'\'') : '\''使用中'\'';' 'padStart(2, '\''0'\'') : '\''�
 k '<span class="np-lang">${langSel()}</span>' ''
 # NM20 已配好的頁網址換成新碼卻不問(np_repair_new_code_silent;afb95 N2)
 k 'token()) { S.repairCode = nc; render(); }' 'token()) { render(); }'
+# NM21 閒置遮住沒有計時器,頁面安靜就永遠不遮(np_idle_no_timer;b58db 走查)
+k '    npIdleT = setTimeout(npIdleTick, left > 30 ? (left - 30) * 1000 : 1000);' ''
+# NM22 遠離最後 30 秒也每秒醒來(np_idle_renders_early;9ad07 R13/R15)
+k 'setTimeout(npIdleTick, left > 30 ? (left - 30) * 1000 : 1000)' 'setTimeout(npIdleTick, 1000)'
+# NM25 有動作不重掛計時器,到期時間沒往後(np_idle_touch_rearm)
+k '    npIdleArm(); // 到期時間往後 ⇒ 重掛' ''
+# NM26 分頁藏起來計時器還在跑(np_idle_hidden_timer;R15)
+k ' && document.hidden) return;' ' && false) return;'
+# NM23 遮住時鍵盤還碰得到後面(np_cover_keyboard_behind;aeb5c R2)
+k 'sib.inert = true; NP_INERT.add(sib);' 'NP_INERT.add(sib);'
+# NM24 打開畫面後 inert 沒拿掉(np_cover_keyboard_behind)
+k 'for (const e of NP_INERT) e.inert = false;' ''
+
+# NM0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
+cargo run -q --locked -p aib-xtask -- knife-control --name NM0 \
+  --mark apps/web/dist/ws.js '// 有動作:重算到期時間、重掛那一個計時器;正在倒數就馬上換回「使用中」。遮住時不算(只有按「打開畫面」才打開)' \
+  --run 'test the_page_is_checked_without_a_browser=1' --tail the_page_is_checked \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS NM0 對照刀不綠" >&2; }
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-new-main-ui-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

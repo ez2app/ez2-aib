@@ -12781,11 +12781,34 @@ lateChecks.push((async () => {
   ok(ws.includes('AI 在做什麼:即將開放') && ws.includes('AI 分類:即將開放'), 'reason: np_soon_missing');
   // afb95 N2(fd1e07f417):另一個方向 —— 已配好的頁開著時網址換成新碼(hashchange),還是要問要不要用新碼重新配對
   { const a = ws.indexOf("window.addEventListener('hashchange'"), f = a < 0 ? '' : ws.slice(a, ws.indexOf('\n  });', a)); ok(f.includes("else if (typeof token === 'function' && token()) { S.repairCode = nc; render(); }"), 'reason: np_repair_new_code_silent'); }
+  // b58db 12-15 走查紅 + 9ad07(R2/R13/R15):頁面安靜也要自己倒數、到 0 遮住;只掛一個 setTimeout(不掛 setInterval),
+  // 剩 30 秒前不重畫、不醒來;遮住後不再掛;分頁藏起來清掉、回來重算;有動作重掛;設回不遮一個都沒有
+  {
+    const blk = ws.slice(ws.indexOf('  const NP_TAB_KEY'), ws.indexOf('  function npSelSet('));
+    let now = 1000000, renders = 0, wakes = 0, iv = 0; const timers = new Map(); let tid = 0; const store = {};
+    const doc = { activeElement: null, body: {}, hidden: false };
+    const c = vm.createContext({ S: {}, Date: { now: () => now }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+      document: doc, render: () => { renders++; }, setTimeout: (f, ms) => { timers.set(++tid, { f, at: now + ms }); return tid; }, clearTimeout: (i) => { timers.delete(i); },
+      setInterval: () => { iv++; return 0; }, clearInterval: () => {}, Math, Number, String, console });
+    vm.runInContext(blk + 'this.X = { npIdleSet, npIdleArm, npIdleTouch, npIdleVis };', c);
+    const run = (ms) => { const end = now + ms; for (;;) { let k = null, t = null; for (const [i, x] of timers) if (x.at <= end && (!t || x.at < t.at)) { k = i; t = x; } if (!t) break; timers.delete(k); now = t.at; wakes++; t.f(); } now = end; };
+    c.X.npIdleArm(); ok(timers.size === 0, 'reason: np_idle_timer_when_off');
+    c.X.npIdleSet(60); ok(timers.size === 1 && iv === 0, 'reason: np_idle_no_timer');
+    run(29000); ok(!c.S.npLocked && renders === 0 && wakes === 0, 'reason: np_idle_renders_early');
+    c.X.npIdleTouch(); ok(timers.size === 1 && [...timers.values()][0].at === now + 30000, 'reason: np_idle_touch_rearm');
+    run(29000); ok(renders === 0, 'reason: np_idle_touch_rearm');
+    doc.hidden = true; c.X.npIdleVis(); c.X.npIdleArm(); ok(timers.size === 0, 'reason: np_idle_hidden_timer');
+    run(5000); doc.hidden = false; c.X.npIdleVis(); ok(timers.size === 1 && !c.S.npLocked, 'reason: np_idle_hidden_timer');
+    run(40000); ok(c.S.npLocked === true && renders > 0 && renders <= 31 && timers.size === 0, 'reason: np_idle_never_covers');
+    c.S.npLocked = false; c.X.npIdleSet(60); c.X.npIdleSet(0); ok(timers.size === 0 && iv === 0, 'reason: np_idle_timer_left_on');
+  }
+  // aeb5c 12-15 R2:遮住時遮罩以外全部 inert(Tab / Enter 碰不到後面),打開畫面就拿掉
+  ok(ws.includes("if (typeof queueMicrotask === 'function') queueMicrotask(npInertSync);") && ws.includes("for (const sib of p.children) if (sib !== n && !sib.inert) { sib.inert = true; NP_INERT.add(sib); }") && ws.includes("for (const e of NP_INERT) e.inert = false;"), 'reason: np_cover_keyboard_behind');
   // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
   ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">'), 'reason: np_tickstop_gone');
   // 18992 L1:遮住時焦點移走、送不出去
   ok(/async function doSend\(kind, code\) \{\n    if \(S\.npLocked\) return;/.test(ws) && /function npCover\(\) \{\n    S\.npLocked = true;\n    try \{ const a = document\.activeElement; if \(a && a !== document\.body && typeof a\.blur === 'function'\) a\.blur\(\);/.test(ws) && ws.includes('if (left === 0 && !S.npLocked) npCover();') && ws.includes('if (npLockNow) { npCover();'), 'reason: np_cover_lets_send');
-  ok(/for \(const ev of \['pointermove', 'wheel', 'touchstart', 'scroll'\]\) window\.addEventListener\(ev, \(\) => \{ S\.npIdleAt = Date\.now\(\); \}/.test(ws), 'reason: np_idle_ignores_mouse');
+  ok(ws.includes("for (const ev of ['pointermove', 'wheel', 'touchstart', 'scroll']) window.addEventListener(ev, npIdleTouch, { passive: true, capture: true });") && ws.includes("document.addEventListener('visibilitychange', npIdleVis);"), 'reason: np_idle_ignores_mouse');
 
   // 9ad07 12-15:閒置遮住預設不遮(沒存過設定的人不會每 5 分鐘被蓋一次)
   ok(ws.includes("      let v = 0; //") && ws.includes("[0, 60, 300, 600, 1800].includes(v) ? v : 0;"), 'reason: np_idle_default_on');
