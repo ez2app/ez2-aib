@@ -10633,7 +10633,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
@@ -14646,6 +14646,54 @@
     }
     render();
   }
+  const NP_TAB_KEY = 'aib.np.tab';
+  function npTabGet() {
+    if (!S.npTab) {
+      let saved = '';
+      try { saved = localStorage.getItem(NP_TAB_KEY) || ''; } catch (e) { /* 沒關係 */ }
+      S.npTab = ['proj', 'ai', 'talk', 'set', 'classic'].includes(saved) ? saved : 'talk';
+    }
+    return S.npTab;
+  }
+  function npTabSet(tab) {
+    S.npTab = tab;
+    try { localStorage.setItem(NP_TAB_KEY, tab); } catch (e) { /* 沒關係 */ }
+  }
+  function npProjHtml() {
+    const q = String(S.npPq || '').trim().toLowerCase();
+    const list = S.tree ? [...S.tree.values()].filter((n) => n && (!q || String(n.title || n.id || '').toLowerCase().includes(q))) : [];
+    const cards = list.slice(0, 60).map((n) => `<button type="button" class="np-pj" data-npproj="${esc(n.id)}"><b>${esc(String(n.title || n.id))}</b><small>${esc(n.status || '進行中')}${n.parent ? ' · 子項' : ''}</small></button>`).join('');
+    return `<div class="np-page"><div class="np-tools"><h2>這次要做哪些專案？</h2><input class="np-field" type="search" id="np-pq" placeholder="找 ${list.length} 個專案" value="${esc(S.npPq || '')}"></div><div class="np-scroll">${list.length ? `<div class="np-grid">${cards}</div>` : `<div class="np-empty"><h3>還沒有專案或還沒載入</h3><p class="dim">可以直接到「共同對話」跟 AI 夥伴開始聊，或回設定載入專案樹。</p><button type="button" class="np-pillb on" data-nptab="talk">去共同對話</button></div>`}</div></div>`;
+  }
+  function npAiHtml(P) {
+    const q = String(S.npAq || '').trim().toLowerCase();
+    const flt = S.npAiFlt || 'all';
+    const stopped = stoppedSeats();
+    const all = [...P.map((s) => Object.assign({ _on: true }, s)), ...stopped.map((s) => Object.assign({ _on: false }, s))];
+    const list = all.filter((s) => (flt === 'all' || (flt === 'live' ? s._on : !s._on)) && (!q || seatName(s).toLowerCase().includes(q) || String(s.provider || '').toLowerCase().includes(q)));
+    const cur = all.find((s) => s.seat_id === S.npAiCur) || list[0] || null;
+    const cards = list.map((s) => `<button type="button" class="np-cd${cur && cur.seat_id === s.seat_id ? ' cur' : ''}" data-npai="${esc(s.seat_id)}"><div class="np-cd-top">${logo(s, 'sm')}<b>${esc(seatShort(s))}</b></div><div class="np-cd-meta">${esc(s.provider || 'claude')} · ${esc(s.mode || 'safe')} · ${s._on ? '使用中' : '已停'}</div></button>`).join('');
+    const side = cur ? `<aside class="np-side"><h3>${esc(seatShort(cur))}</h3><div class="np-fd"><em>狀態</em><b>${cur._on ? '使用中' : '已停'}</b></div><div class="np-fd"><em>AI 品牌</em><b>${esc(cur.provider || 'claude')}</b></div><div class="np-fd"><em>權限模式</em><b>${esc(cur.mode || 'safe')}</b></div><div class="np-fd"><em>席位編號</em><b>${esc(cur.code || String(cur.seat_id).slice(0, 8))}</b></div><button type="button" class="go" data-npchat="${esc(cur.seat_id)}">打開這個對話</button>${cur._on ? '' : `<button type="button" class="np-pillb" data-restart="${esc(cur.seat_id)}">再啟動這一席</button>`}</aside>` : '';
+    return `<div class="np-page"><div class="np-tools"><h2>要開哪些 AI？</h2><input class="np-field" type="search" id="np-aq" placeholder="找 ${all.length} 位 AI" value="${esc(S.npAq || '')}"><button type="button" class="np-pillb${flt === 'all' ? ' on' : ''}" data-npaif="all">全部 ${all.length}</button><button type="button" class="np-pillb${flt === 'live' ? ' on' : ''}" data-npaif="live">使用中 ${P.length}</button><button type="button" class="np-pillb" data-add="1">+ AI 夥伴</button></div><div class="np-ai"><div class="np-scroll">${list.length ? `<div class="np-cards">${cards}</div>` : '<p class="dim">沒有符合的 AI 席位，按上方「+ AI 夥伴」開一席。</p>'}</div>${side}</div></div>`;
+  }
+  function npTalkHtml(ctrPanel, P) {
+    const stopped = stoppedSeats();
+    const who = `<aside class="np-who"><h3>對話頻道</h3><button type="button" class="np-wr${S.mode === 'shared' ? ' on' : ''}" data-mode="shared"><span>共同對話</span><small>${P.length} 席</small></button>${S.nt ? `<button type="button" class="np-wr${S.mode === 'node' ? ' on' : ''}" data-mode="node"><span>📌 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 18))}</span></button>` : ''}<h3>AI 夥伴</h3>${P.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>在跑</small></button>`).join('')}${stopped.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>已停</small></button>`).join('')}<button type="button" class="np-wr" data-add="1"><span>+ 新增 AI 夥伴</span></button></aside>`;
+    return `<div class="np-talk">${who}<div class="np-room">${ctrPanel}</div></div>`;
+  }
+  function npSetHtml() {
+    const curLight = document.documentElement.getAttribute('data-theme') === 'light';
+    return `<div class="np-page"><div class="np-tools"><h2>設定與介面切換</h2></div><div class="np-scroll"><div class="np-cards"><div class="np-cd"><b>外觀主題</b><div class="np-cd-meta">目前：${curLight ? '淺色' : '深色'}</div><button type="button" class="np-pillb" data-nptheme="1">切換深色 / 淺色</button></div><div class="np-cd"><b>介面版本</b><div class="np-cd-meta">目前：新版 4 分頁（src-r33）</div><button type="button" class="np-pillb" data-nptab="classic">暫時切回舊版三欄</button></div><div class="np-cd"><b>主機 / 外掛 / SKILL / AI 登入</b><div class="np-cd-meta">舊版左側模組工具列仍完整保留</div><button type="button" class="np-pillb" data-nptab="classic">切到舊版操作模組</button></div></div></div></div>`;
+  }
+  function newUiHtml(ctrPanel, P) {
+    const tab = npTabGet();
+    const decideN = typeof needCards === 'function' ? needCards().length : 0;
+    const tabs = [['proj', '專案', 0], ['ai', 'AI', P.length], ['talk', '共同對話', 0], ['set', '設定', 0]];
+    const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span><button type="button" class="np-pillb" data-nptab="classic" title="切回舊版三欄">舊版三欄</button></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}"><span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r"><span class="np-dev"><i></i>這台電腦</span>${langSel()}${typeof setBtn === 'function' ? setBtn() : ''}<a class="ib" href="contacts.html">待審 / 聯絡</a></div></header>`;
+    const body = tab === 'proj' ? npProjHtml() : tab === 'ai' ? npAiHtml(P) : tab === 'set' ? npSetHtml() : npTalkHtml(ctrPanel, P);
+    const foot = `<footer class="np-foot"><span>${P.length} 席在跑 · ${decideN} 則待人決策</span>${tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>'}</footer>`;
+    return `<div class="np-main">${head}<main class="np-body">${body}</main>${foot}</div>`;
+  }
   function render() {
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
     if (typeof oaRepaint === 'function') setTimeout(oaRepaint, 0); // 開著的核准卡跟著最新的卡走
@@ -14715,14 +14763,18 @@
     };
     const lay = layGet(), customLay = !!S.layEdit || !layIsDef();
     const lHeadCtrl = `<div class="box lcolhd"><b>${esc(uiW('col_l'))}</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="${esc(uiW('fold_all_t'))}">${esc(uiW('fold_all'))}</button><button type="button" class="k sm2" data-lfoldall="0" title="${esc(uiW('open_all_t'))}">${esc(uiW('open_all'))}</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="' + esc(uiW('reset_lay_t')) + '">' + esc(uiW('reset_lay')) + '</button>' : ''}${!customLay ? '<button type="button" class="k sm2" data-lmin="1" title="收起左欄">◀</button>' : ''}</span></div>`;
-    const upperHtml = customLay
+    const useNewUi = npTabGet() !== 'classic';
+    const upperHtml = useNewUi
+      ? newUiHtml(ctrPanel, P)
+      : customLay
       ? `<div class="upper cols-${lay.cols}${S.layEdit ? ' layedit' : ''}">${lay.slots.map((col, ci) => `<div class="laycol" data-laycol="${ci}">${ci === 0 && !S.layEdit && col.some((id) => id === 'tree' || id === 'host') ? lHeadCtrl : ''}${col.map(panelHtml).join('')}${!col.length && S.layEdit ? `<div class="layempty" data-laycol="${ci}">拖曳區塊到第 ${ci + 1} 欄</div>` : ''}</div>`).join('')}</div>`
       : `<div class="upper${lMin() ? ' lmin' : ''}${rMin() ? ' rmin' : ''}">
         <div class="lcol"><div class="col-rail lcol-rail"><button type="button" class="rail-btn" data-lmin="0" title="展開左欄" aria-label="展開左欄"><span class="lcol-rico">▶</span><span class="lcol-rtxt">左欄</span></button><span class="rail-sep"></span><button type="button" class="rail-btn${!lFold('tree') ? ' on' : ''}" data-lrailgo="tree" title="展開專案"><span class="lcol-rtxt">專案</span></button>${FUNC_TABS.map((k) => `<button type="button" class="rail-btn${S.ftab === k ? ' on' : ''}" data-lrailgo="${k}" title="展開並切換到${esc(uiW('tab_' + k))}"><span class="lcol-rtxt">${esc(uiW('tab_' + k))}</span></button>`).join('')}</div><div class="lcol-body">${lHeadCtrl}${lOrder().map((id) => id === 'tree' ? `<div class="box${lFold('tree') ? ' fold' : ''} pt-${esc(projTab())}" data-lblk="tree">${treeHtml()}</div>` : `<div class="box host${lFold('host') ? ' fold' : ''}" data-lblk="host">${funcHtml()}</div>`).join('')}</div></div>
         ${ctrPanel}
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
-    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}${flowFileBar()}<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>
+    const topBar = useNewUi ? '' : `<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>`;
+    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}${flowFileBar()}${topBar}
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
@@ -16284,6 +16336,38 @@
   window.addEventListener('click', (e) => { if (e.detail && Date.now() < RL.eat) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // 連點兩下還原:第二下不落到主畫面同位置的鈕
   if (!LOOK) { const r = railApi(); if (r) r.init({ lang: askLang, held: railHeld, worked: railWork, onState: railState, open: railOpen, save: railSave, send: railSend, draft: railDraft, enter2: enter2On, crown: (v) => { youCrownSet(v); railFeed(); }, photo: youPhotoSet }); }
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    const npTabBtn = t && t.closest ? t.closest('[data-nptab]') : null;
+    if (npTabBtn) { npTabSet(npTabBtn.dataset.nptab); render(); return; }
+    const npAiBtn = t && t.closest ? t.closest('[data-npai]') : null;
+    if (npAiBtn) { S.npAiCur = npAiBtn.dataset.npai; render(); return; }
+    const npChatBtn = t && t.closest ? t.closest('[data-npchat]') : null;
+    if (npChatBtn) { S.mode = npChatBtn.dataset.npchat; npTabSet('talk'); render(); return; }
+    const npAifBtn = t && t.closest ? t.closest('[data-npaif]') : null;
+    if (npAifBtn) { S.npAiFlt = npAifBtn.dataset.npaif; render(); return; }
+    const npProjBtn = t && t.closest ? t.closest('[data-npproj]') : null;
+    if (npProjBtn) { npTabSet('talk'); if (typeof openNode === 'function') openNode(npProjBtn.dataset.npproj); else render(); return; }
+    const npThemeBtn = t && t.closest ? t.closest('[data-nptheme]') : null;
+    if (npThemeBtn) { const r = document.documentElement; if (r.getAttribute('data-theme') === 'light') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', 'light'); render(); return; }
+    const cmBtn = t && t.closest ? t.closest('[data-council]') : null;
+    if (cmBtn) { openCouncilModal(cmBtn.dataset.council); return; }
+    const cmX = t && t.closest ? t.closest('[data-cmx]') : null;
+    if (cmX || (t && t.id === 'aib-cm')) { const cm = document.getElementById('aib-cm'); if (cm) cm.remove(); return; }
+    const lbClose = t && t.closest ? t.closest('[data-lbx]') : null;
+    if (lbClose || (t && t.id === 'aib-lb')) { const lb = document.getElementById('aib-lb'); if (lb) lb.remove(); return; }
+    const mi = t && t.closest ? t.closest('[data-mimg]') : null;
+    if (mi) { openMediaFull(mi.dataset.mimg, mi.dataset.mtid || '', mi.dataset.mmid || ''); return; }
+    const rx = t && t.closest ? t.closest('[data-rx]') : null;
+    if (rx) {
+      act('thread_react', { thread_id: rx.dataset.rxtid, message_id: rx.dataset.rxmid, code: rx.dataset.rx, on: rx.dataset.rxon !== '0' }).catch((err) => say(errText(err), 'err'));
+    }
+  });
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && t.id === 'np-pq') { S.npPq = t.value; render(); const el2 = document.getElementById('np-pq'); if (el2) { el2.focus(); el2.setSelectionRange(el2.value.length, el2.value.length); } }
+    if (t && t.id === 'np-aq') { S.npAq = t.value; render(); const el2 = document.getElementById('np-aq'); if (el2) { el2.focus(); el2.setSelectionRange(el2.value.length, el2.value.length); } }
+  });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,
   // 動畫從圓圈重播(無頭 Chrome 量到停 3 秒展開 3 次、收 2 次)。改成:移入 120ms 才展開、移出 250ms 才收;哪一席展開記在 S.ppHov,重畫時直接帶 .hov(不重播);
