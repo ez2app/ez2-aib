@@ -29,7 +29,9 @@ mod tests {
     #[test]
     fn judge_allows_github_copilot_hosts_and_refuses_others() {
         assert_eq!(
-            judge_connect("CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n"),
+            judge_connect(
+                "CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n"
+            ),
             Ok("api.github.com".to_owned())
         );
         assert_eq!(

@@ -107,9 +107,7 @@ pub(crate) async fn write_all_stream(stream: &TcpStream, mut data: &[u8]) -> std
 }
 
 fn find_head_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map(|i| i + 4)
+    buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
 async fn handle_conn(
