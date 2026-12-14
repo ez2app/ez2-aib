@@ -16468,18 +16468,6 @@
     if (npProjBtn) { npTabSet('talk'); if (typeof openNode === 'function') openNode(npProjBtn.dataset.npproj); else render(); return; }
     const npThemeBtn = t && t.closest ? t.closest('[data-nptheme]') : null;
     if (npThemeBtn) { const r = document.documentElement; if (r.getAttribute('data-theme') === 'light') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', 'light'); render(); return; }
-    const cmBtn = t && t.closest ? t.closest('[data-council]') : null;
-    if (cmBtn) { openCouncilModal(cmBtn.dataset.council); return; }
-    const cmX = t && t.closest ? t.closest('[data-cmx]') : null;
-    if (cmX || (t && t.id === 'aib-cm')) { const cm = document.getElementById('aib-cm'); if (cm) cm.remove(); return; }
-    const lbClose = t && t.closest ? t.closest('[data-lbx]') : null;
-    if (lbClose || (t && t.id === 'aib-lb')) { const lb = document.getElementById('aib-lb'); if (lb) lb.remove(); return; }
-    const mi = t && t.closest ? t.closest('[data-mimg]') : null;
-    if (mi) { openMediaFull(mi.dataset.mimg, mi.dataset.mtid || '', mi.dataset.mmid || ''); return; }
-    const rx = t && t.closest ? t.closest('[data-rx]') : null;
-    if (rx) {
-      act('thread_react', { thread_id: rx.dataset.rxtid, message_id: rx.dataset.rxmid, code: rx.dataset.rx, on: rx.dataset.rxon !== '0' }).catch((err) => say(errText(err), 'err'));
-    }
   });
   document.addEventListener('input', (e) => {
     const t = e.target;
@@ -16508,8 +16496,6 @@
     if (e.key === 'Escape') {
       if (S.npPop) { S.npPop = null; render(); e.stopPropagation(); }
       if (S.npLmenu) { S.npLmenu = false; render(); e.stopPropagation(); }
-      const lb = document.getElementById('aib-lb'); if (lb) { lb.remove(); e.stopPropagation(); }
-      const cm = document.getElementById('aib-cm'); if (cm) { cm.remove(); e.stopPropagation(); }
     }
   });
   // Andy 12-09 r7「席位圈滑上去一直彈」(5b560):原本純 CSS :hover ⇒ 展開的膠囊把右邊的圈往右推(整列重排),頁面每秒重畫又把滑鼠底下的圈換成新的,
