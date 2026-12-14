@@ -155,8 +155,8 @@ async fn a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment() {
     );
     let args = std::fs::read_to_string(cwd.join("fake-provider-args.log")).unwrap();
     assert!(!args.contains(&pass), "reason: pass_in_the_arguments");
-    let line: Value = serde_json::from_str(args.lines().next().unwrap().split_once(' ').unwrap().1)
-        .unwrap();
+    let line: Value =
+        serde_json::from_str(args.lines().next().unwrap().split_once(' ').unwrap().1).unwrap();
     let list: Vec<&str> = line
         .as_array()
         .unwrap()

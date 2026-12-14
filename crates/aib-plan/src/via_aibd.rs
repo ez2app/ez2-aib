@@ -90,8 +90,10 @@ pub fn read_pass(file: &Path) -> Result<String, String> {
     o.read(true);
     #[cfg(unix)]
     {
+        use nix::fcntl::OFlag;
         use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());
+        // no link; a FIFO answers at once instead of holding the open (afb95 12-15 N1)
+        o.custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC).bits());
     }
     let f = o
         .open(file)
@@ -353,7 +355,10 @@ mod tests {
                 matches!(s, SeatPass::Broken(_)),
                 "reason: broken_pass_read {why} {s:?}"
             );
-            assert!(pass_for_send(s).is_err(), "reason: start_up_token_used {why}");
+            assert!(
+                pass_for_send(s).is_err(),
+                "reason: start_up_token_used {why}"
+            );
             assert!(seat_pass_in(&p).is_none(), "reason: broken_pass_read {why}");
         }
     }

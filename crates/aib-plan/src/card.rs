@@ -2433,9 +2433,7 @@ pub fn cli(
                     return 2;
                 }
             };
-            let sent = mark.map(|m| {
-                (m.pid, crate::via_aibd::send(&m, &op, &seat, tok.as_deref()))
-            });
+            let sent = mark.map(|m| (m.pid, crate::via_aibd::send(&m, &op, &seat, tok.as_deref())));
             let done = match sent {
                 None => write_with(&data, &op, &seat, now, &facts, &words),
                 Some((_, Ok(v))) => Ok(Applied {

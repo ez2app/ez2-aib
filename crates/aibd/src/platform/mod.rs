@@ -297,6 +297,27 @@ pub fn private_db_file(p: &Path) -> std::io::Result<()> {
 /// steps of [`private_db_file`] without its "already there, keep it". AI Dev Flow's database
 /// builds its temporary file with it (FLOW 1.1 做法 r2 第 5 節: an empty file at the real
 /// name would read as a damaged one).
+/// [`new_private_file`] that hands back the file it made, open for writing: what goes in
+/// goes into that very file, with no second open between (afb95 12-15 N2). Never follows a
+/// link (unix: `O_NOFOLLOW`; `create_new` refuses whatever is already at `p`).
+pub fn new_private_file_open(p: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = OpenOptions::new();
+    o.write(true).create_new(true);
+    imp::private_file_options(&mut o);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags((nix::fcntl::OFlag::O_NOFOLLOW | nix::fcntl::OFlag::O_CLOEXEC).bits());
+    }
+    let f = o.open(p)?;
+    if let Err(e) = imp::restrict_file(p) {
+        drop(f);
+        let _ = std::fs::remove_file(p);
+        return Err(e);
+    }
+    Ok(f)
+}
+
 pub fn new_private_file(p: &Path) -> std::io::Result<()> {
     let mut o = OpenOptions::new();
     o.write(true).create_new(true);

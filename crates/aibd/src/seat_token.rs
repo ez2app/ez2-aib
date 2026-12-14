@@ -164,25 +164,14 @@ impl SeatTokens {
 
 /// A pass file, always a new one: what is at `file` goes first (a link goes as a link, never
 /// what it points to), then a file only this account reads is made there (`create_new`, so
-/// nothing that came in between is written through) and the token goes in.
+/// nothing that came in between is written through) and the token goes into that same file.
 fn write_new(file: &Path, token: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     match std::fs::remove_file(file) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    crate::platform::new_private_file(file)?;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());
-    }
-    let mut f = o.open(file)?;
-    if f.metadata()?.len() != 0 {
-        return Err(std::io::ErrorKind::AlreadyExists.into());
-    }
+    let mut f = crate::platform::new_private_file_open(file)?;
     f.write_all(token)?;
     f.sync_all()
 }
