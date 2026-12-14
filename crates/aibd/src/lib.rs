@@ -8,6 +8,7 @@ pub mod agy_acp;
 pub mod agy_box;
 pub mod agy_folder;
 pub mod agy_hands;
+pub mod agy_models;
 pub mod agy_pin;
 pub mod agy_tunnel;
 pub mod agy_wire;

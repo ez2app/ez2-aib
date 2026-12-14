@@ -317,7 +317,7 @@ pub fn env_of(pass: &[String]) -> Vec<(std::ffi::OsString, std::ffi::OsString)> 
         .collect()
 }
 
-fn command(
+pub(crate) fn command(
     prog: &std::path::Path,
     args: &[&str],
     env: &[(std::ffi::OsString, std::ffi::OsString)],

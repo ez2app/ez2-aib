@@ -455,6 +455,13 @@ pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     "only after a login round's program ended: run its status once, kill it at 20 s (DESIGN-relogin-card r2, a9136 11-21)",
 );
 
+pub static AGY_MODELS_WAIT: Timer = Timer::operation(
+    "provider.agy_models_wait",
+    ms(200),
+    secs(20),
+    "only after a page read the version and agy's list of models was over a minute old: run `agy models` once, off the request, kill its group at 20 s (39ac5 12-14)",
+);
+
 pub static PROVIDER_FETCH_WAIT: Timer = Timer::operation(
     "provider.fetch_wait",
     ms(500),
@@ -716,6 +723,7 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_URL_WAIT,
     &PROVIDER_LOGIN_WAIT,
     &PROVIDER_LOGIN_STATUS_WAIT,
+    &AGY_MODELS_WAIT,
     &CODESIGN_WAIT,
     &SCREEN_CAPTURE_WAIT,
     &SCREEN_SETTINGS_OPEN_WAIT,

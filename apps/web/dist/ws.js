@@ -10275,6 +10275,8 @@
     if (focus) { const tb = [...document.querySelectorAll('[data-addptab]')].find((e) => e.dataset.addptab === k); if (tb) tb.focus(); }
     if (nw) apPvRefresh();
   }
+  // 清單是 aibd 在背景問的:換了才來一個事件,這裡只重讀一次,不輪詢
+  async function mdlReread() { const v = await soft(get('/api/v1/version')).catch(() => null); if (!v) return; S.version = v; if (S.add) render(); else renderSoft(); } // 新增 AI 的視窗開著:馬上看得到新清單
   async function apPvRefresh() {
     const A = S.add; if (!A || Date.now() - (A.pvAt || 0) < 3000) return;
     A.pvAt = Date.now(); A.pvBusy = true; render();
@@ -10326,7 +10328,7 @@
   function apPvUse(p) {
     const A = S.add, live = present().filter((x) => !isArch(x) && String(x.provider || 'claude').toLowerCase() === p.id.toLowerCase());
     const rows = live.map((x) => { const se = lastSession(x.seat_id), u = S.usage && (S.usage.usage || []).find((r) => r.seat_id === x.seat_id && (!se || r.session_id === (se.id || se.session_id))); return '@' + seatShort(x) + (u && u.model ? ' ' + u.model : '') + (u && u.pct != null ? ' 用了 ' + u.pct + '%' : ''); });
-    const src = p.msrc === 'codex_cache' ? '模型清單來自這台 Codex 的快取' + (p.mat ? '(' + p.mat.replace('T', ' ').slice(5, 16) + ')' : '') : p.msrc === 'alias' ? '模型清單是 AIB 內建的別名' : p.models ? '' : '這一版 AIB 只給預設模型,沒有清單';
+    const src = p.msrc === 'codex_cache' ? '模型清單來自這台 Codex 的快取' + (p.mat ? '(' + p.mat.replace('T', ' ').slice(5, 16) + ')' : '') : p.msrc === 'agy_cli' ? '模型清單是問這台的 Antigravity 拿到的' + (p.mat && !isNaN(new Date(p.mat)) ? '(' + new Date(p.mat).toTimeString().slice(0, 5) + ')' : '') : p.msrc === 'alias' ? '模型清單是 AIB 內建的別名' : p.models ? '' : '這一版 AIB 只給預設模型,沒有清單';
     return (typeof apTip === 'function' ? apTip : String)(`<div class="apn apuse">${A && A.pvBusy ? '更新中…' : A && A.pvRead ? '剛更新(' + esc(A.pvRead) + ')' : ''}${src ? (A && (A.pvBusy || A.pvRead) ? ' · ' : '') + esc(src) : ''}</div><div class="apn">現在用 ${esc(p.name)} 的夥伴 ${live.length} 位${rows.length ? ':' + esc(rows.slice(0, 8).join('、')) : ''}。用量是每位這一輪的對話長度</div>`) + apQuota(p) + (typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(p.id), p.name) : '');
   }
   // 08de5 A15(IFACE-a1-a15,頭 308171af95):GET /api/v1/usage 多 providers.{claude|codex}.quota = {windows:[{name, used_pct, resets_at?, status?, window_mins?}], source, status?, plan?, seen_at};
@@ -15973,6 +15975,7 @@
           for (const ln of blk.split('\n')) if (ln.startsWith('id:')) PUSH.last = ln.slice(3).trim();
           if (/^data:/m.test(blk)) {
             if (/"type":"(message|dm|thread|talk)[._]/.test(blk) && typeof T404 !== 'undefined') T404.clear(); // aeb5c REVIEW-idle-cpu L1:信件 / 私訊有動靜 ⇒ 404 記錄清掉,新串不用等 5 分鐘
+            if (blk.includes('"type":"models.changed"')) mdlReread(); // 某一家的模型清單換了(aibd 在背景問完):重讀一次 version
             if (/"type":"guide[._]changed"/.test(blk)) guideLoad(true).then(() => renderSoft()).catch(() => {}); // aibd 是 guide.changed(guide.rs CHANGED;08de5 21:17 看到舊正規式對不到)
             if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
