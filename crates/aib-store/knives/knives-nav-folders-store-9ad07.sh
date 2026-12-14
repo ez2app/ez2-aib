@@ -28,5 +28,5 @@ nf 'pub const KEEP_DELETED_S: i64 = 7 * 24 * 3600;' 'pub const KEEP_DELETED_S: i
 nf '.filter(|r| !r.gone && exists.as_ref().is_none_or(|e| e.contains(&r.key)))' '.filter(|r| !r.gone)' the_item_limit_counts_what_exists_and_clears_only_what_is_gone
 # NF15 a restore not checked for depth (reason: restore_not_checked)
 nf '            if back_f.iter().any(|k| d + t.height(k) > DEPTH_MAX) {' '            if back_f.iter().any(|k| d + t.height(k) > DEPTH_MAX) && false {' a_restore_checks_the_depth_again
-[ -z "$KNIFE_MISS" ] || { echo "knives-nav-folders-store: ${#KNIFE_MISS} 把沒咬" >&2; exit 1; }
+if [ -n "$KNIFE_MISS" ]; then echo "knives-nav-folders-store: ${#KNIFE_MISS} 把沒咬" >&2; exit 1; fi
 echo "knives-nav-folders-store: 全咬"
