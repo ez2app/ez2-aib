@@ -7,19 +7,18 @@
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 KNIFE_MISS=
-miss() { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1" >&2; }
 # knife-spec reads only $1..$9 of a function (no default-value form): one wrapper per test target
 nu() { python3 -I scripts/knife.py crates/aibd/src/nav_folders.rs "$1" "$2" --expect-fail "$3" \
-        -- cargo test -p aibd --locked --lib "nav_folders::tests::$3" || miss "nav_folders.rs: $3"; }
+        -- cargo test -p aibd --locked --lib "nav_folders::tests::$3" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS nav_folders.rs: $3" >&2; }; }
 ni() { python3 -I scripts/knife.py crates/aibd/src/nav_folders.rs "$1" "$2" \
         --expect-fail the_page_keeps_its_folders_in_aibd_and_only_the_built_in_page_may \
-        -- cargo test -p aibd --locked --test nav_folders || miss "nav_folders.rs (integration): $1"; }
+        -- cargo test -p aibd --locked --test nav_folders || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS nav_folders.rs (integration): $1" >&2; }; }
 # NF16 and NF17 again against what the page gets back (afb95 code M: the 403 and its word, not only the source)
 nsi() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
         --expect-fail the_page_keeps_its_folders_in_aibd_and_only_the_built_in_page_may \
-        -- cargo test -p aibd --locked --test nav_folders || miss "seat_input.rs (integration): $1"; }
+        -- cargo test -p aibd --locked --test nav_folders || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS seat_input.rs (integration): $1" >&2; }; }
 ns() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --expect-fail "$3" \
-        -- cargo test -p aibd --locked --lib "seat_input::tests::$3" || miss "seat_input.rs: $3"; }
+        -- cargo test -p aibd --locked --lib "seat_input::tests::$3" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS seat_input.rs: $3" >&2; }; }
 # NF2 one press sent twice written twice: the replay arm falls through to a second write (reason: resend_wrote_again; 18992 code M1: no unreachable arm under -Dwarnings)
 ni '                    return Ok(again);' '                    drop(again);'
 # NF6 a key the act does not take (reason: unknown_key_taken)
@@ -42,5 +41,5 @@ ns $'            if folders_from_user_page {\n' $'            if folders_from_us
 nsi $'            if crate::nav_folders::is_act(&body) {\n                return refuse(' $'            if crate::nav_folders::is_act(&body) && false {\n                return refuse('
 # NF17b a user folder page reaches the folders (reason: user_page_reaches)
 nsi $'            if folders_from_user_page {\n' $'            if folders_from_user_page && false {\n'
-[ -z "$KNIFE_MISS" ] || { echo "knives-nav-folders: ${#KNIFE_MISS} 把沒咬" >&2; exit 1; }
+if [ -n "$KNIFE_MISS" ]; then echo "knives-nav-folders: ${#KNIFE_MISS} 把沒咬" >&2; exit 1; fi
 echo "knives-nav-folders: 全咬"
