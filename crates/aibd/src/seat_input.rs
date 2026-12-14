@@ -136,6 +136,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::USE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
+    crate::account_relay::KEY_CAP,
     crate::account_relay::SEAT_ORDER,
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
@@ -1497,6 +1498,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::account_relay::label_act(st, body).await;
+        }
+        Some(crate::account_relay::KEY_CAP) => {
+            let cap_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if cap_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an API key budget cap is set from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::key_cap_act(st, body).await;
         }
         // a seat's own account order (IFACE-seat-account-order-08de5-1128 §4): no fingerprint,
         // but the built-in page in this pairing only, as every account change; a seat has no

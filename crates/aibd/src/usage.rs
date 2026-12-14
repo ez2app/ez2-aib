@@ -421,15 +421,17 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             return;
         }
     }
-    // Promote the seat's assigned relay account to global #1 (and switch other limited seats of
-    // the same brand) once a turn finishes cleanly without error.
+    // Track API-key USD spend and promote verified relay accounts to global #1 on turn success.
     if raw.first() == Some(&b'{') && has(raw, b"\"type\":\"result\"") {
         if let Ok(v) = serde_json::from_slice::<Value>(raw) {
-            if v.get("type").and_then(Value::as_str) == Some("result")
-                && v.get("is_error").and_then(Value::as_bool) != Some(true)
-            {
+            if v.get("type").and_then(Value::as_str) == Some("result") {
                 if let Some(sid) = row.seat_id.as_deref() {
-                    crate::account_relay::promote_on_success(sid);
+                    if let Some(cost) = v.get("total_cost_usd").and_then(Value::as_f64) {
+                        crate::account_relay::record_key_spend(sid, cost);
+                    }
+                    if v.get("is_error").and_then(Value::as_bool) != Some(true) {
+                        crate::account_relay::promote_on_success(sid);
+                    }
                 }
             }
         }

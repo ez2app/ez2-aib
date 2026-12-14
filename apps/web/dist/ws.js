@@ -3506,11 +3506,13 @@
       const m = [];
       if (canMove) m.push(`<button type="button" class="k" data-armv="${esc(key)}:-1"${i === 0 ? ' disabled' : busy}>往前</button><button type="button" class="k" data-armv="${esc(key)}:1"${i === L.length - 1 ? ' disabled' : busy}>往後</button>`);
       if (relog) m.push(`<button type="button" class="k" data-arrelog="${esc(key)}"${S.relog && !S.relog.done ? ' disabled' : (typeof loginNo === 'function' ? loginNo(pv) : '') ? ` disabled title="${esc((typeof loginNo === 'function' ? loginNo(pv) : ''))}"` : busy}>重綁</button>`);
+      if (a.method === 'api_key' && arHas('acct_key_cap')) m.push(`<button type="button" class="k" data-arcap="${esc(key)}"${busy}>設額度</button>`);
       if (arHas('acct_label')) m.push(`<button type="button" class="k" data-arren="${esc(key)}"${busy}>改名</button>`);
       if (!a.first && arHas('acct_remove')) m.push(`<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>`);
       const menu = A.menu === key && m.length ? `<span class="armenu" role="menu">${m.join('')}</span>` : '';
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
       const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(typeof A.renV === 'string' ? A.renV : a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
+      const capEdit = A.cap === key ? `<div class="arsub"><span class="arhow">上限 USD $</span><input class="skin" type="number" step="0.5" min="0.01" max="100000" style="width:84px" data-arcapv="${esc(key)}" placeholder="例:10" value="${esc(typeof a.cap_usd === 'number' ? String(a.cap_usd) : '')}"><button type="button" class="k g" data-arcapok="${esc(key)}"${busy}>存額度</button>${typeof a.cap_usd === 'number' ? `<button type="button" class="k" data-arcapclr="${esc(key)}"${busy}>不限</button>` : ''}${Number(a.spent_usd) > 0 ? `<button type="button" class="k" data-arcaprst="${esc(key)}"${busy}>歸零已用</button>` : ''}<button type="button" class="k" data-arcap="">取消</button></div>` : '';
       const grip = canMove ? '<span class="evdrag argrip" aria-hidden="true"></span>' : '';
       const amKey = a.first ? pv : a.id;
       const am = typeof acuMetaFor === 'function' ? acuMetaFor(amKey, null) : null;
@@ -3520,9 +3522,24 @@
       if (am) amParts.push(`<span class="arsmd acmhov" tabindex="0">到期：<b>${esc(am.renews || '—')}</b>${acuHistPop(am, name)}</span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
       const aUsage = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === ACU_ENGINE[pv]) : []);
-      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${typeof achMini === 'function' ? `<div class="armini">${achMini(aUsage)}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
+      let miniHtml = '';
+      if (a.method === 'api_key') {
+        const cap = typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null;
+        const spent = typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0;
+        if (cap !== null) {
+          const pct = Math.min(100, Math.round((spent / cap) * 100));
+          const band = acuBand(pct);
+          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi ${band}">額度上限${acSq(pct)}<b>$${spent.toFixed(2)} / $${cap.toFixed(2)} (${pct}%)</b></span></div></div>`;
+        } else {
+          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi none">額度上限${acSq(null)}<b>${spent > 0 ? '$' + spent.toFixed(2) + ' · 未設上限' : '未設上限'}</b></span></div></div>`;
+        }
+      } else if (typeof achMini === 'function') {
+        miniHtml = `<div class="armini">${achMini(aUsage)}</div>`;
+      }
+      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${miniHtml}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}${capEdit}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
+    const reclaimNote = P && Number(P.oauth_earliest_reset) > nowS ? `<div class="arnote">⏳ 目前由 API Key 備援；OAuth 帳號預計 ${esc(arHm(Number(P.oauth_earliest_reset)))} 恢復後將自動切回</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
     const lr = Number.isFinite(lrAt) && lrAt > 0 ? `<div class="arnote">${esc(arHm(lrAt))} 從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
@@ -3530,7 +3547,7 @@
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';
     const info = A.info === pv ? `<div class="arinfo">第 1 組到上限,新開的席改用下一組(已開的席不換)。${canMove ? '拖曳左邊的點,或用 ⋯ 裡的往前 / 往後改順序,改完按「存順序」。' : ''}每組可以選重綁時用哪個瀏覽器開。請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。</div>` : '';
     const fold = arFolded(pv, L, P), fb = typeof evFoldBtn === 'function' ? evFoldBtn('data-arfold', pv, fold, 'evfold arfold') : '';
-    return `<div class="arbox${fold ? ' fold' : ''}"><div class="arh"><b>帳號接力</b><button type="button" class="arib" data-arinfo="${esc(pv)}" aria-label="帳號接力說明" aria-expanded="${A.info === pv ? 'true' : 'false'}">ⓘ</button><span class="arsp"></span>${add}${fb}</div>${info}${fold ? arSum(pv, L, inUse) + msg : full + rows + save + lr + msg}</div>`;
+    return `<div class="arbox${fold ? ' fold' : ''}"><div class="arh"><b>帳號接力</b><button type="button" class="arib" data-arinfo="${esc(pv)}" aria-label="帳號接力說明" aria-expanded="${A.info === pv ? 'true' : 'false'}">ⓘ</button><span class="arsp"></span>${add}${fb}</div>${info}${fold ? arSum(pv, L, inUse) + msg : full + reclaimNote + rows + save + lr + msg}</div>`;
   }
   function arDlg(pv) {
     let d = document.getElementById('ardlg');
@@ -3580,6 +3597,19 @@
     try { await fingerAct(type, body); S.ar.msg[pv] = done; if (type === 'acct_order') delete S.ar.ord[pv]; }
     catch (e) { S.ar.msg[pv] = arErr(e); if ((e && ((e.body && e.body.reason) || e.reason)) === 'order_changed') delete S.ar.ord[pv]; }
     finally { S.ar.busy = false; arLoad(true); render(); }
+  }
+  async function arKeyCap(pv, a, capVal, resetSpent) {
+    if (!S.ar || S.ar.busy || !arHas('acct_key_cap')) return;
+    const body = { id: a.id };
+    if (capVal !== undefined) body.cap_usd = capVal;
+    if (resetSpent) body.reset_spent = true;
+    S.ar.busy = true; S.ar.msg[pv] = ''; render();
+    try {
+      const r = await act('acct_key_cap', body);
+      S.ar.cap = '';
+      S.ar.msg[pv] = resetSpent ? '已歸零已用金額' : (r && typeof r.cap_usd === 'number' ? '已設額度上限 $' + r.cap_usd.toFixed(2) : '已取消額度上限');
+    } catch (e) { S.ar.msg[pv] = arErr(e); }
+    S.ar.busy = false; await arLoad(true); render();
   }
   async function arRename(pv, a, raw) { // 名稱只給自己看:不叫指紋(6770f acct_label,跟 acct_browser 同類)
     const label = String(raw || '').replace(/\s+/g, ' ').trim();
@@ -15018,6 +15048,10 @@
     { const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }
     { const b = x.closest('[data-arren]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.ren = b.dataset.arren; S.ar.renV = null; S.ar.menu = ''; } render(); const i = b.dataset.arren && document.querySelector('[data-arrenv]'); if (i) i.focus(); return; } }
     { const b = x.closest('[data-arrenok]'); if (b) { const k = arKey(b.dataset.arrenok), a = arFind(k), inp = document.querySelector('[data-arrenv]'); if (a && inp) arRename(k.pv, a, inp.value); return; } }
+    { const b = x.closest('[data-arcap]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.cap = b.dataset.arcap; S.ar.menu = ''; } render(); const i = b.dataset.arcap && document.querySelector('[data-arcapv]'); if (i) i.focus(); return; } }
+    { const b = x.closest('[data-arcapok]'); if (b) { const k = arKey(b.dataset.arcapok), a = arFind(k), inp = document.querySelector('[data-arcapv]'); const v = inp ? Number(inp.value) : NaN; if (a && Number.isFinite(v) && v >= 0.01) arKeyCap(k.pv, a, v, false); else if (S.ar && k) { S.ar.msg[k.pv] = '請輸入有效美元金額（至少 0.01）'; render(); } return; } }
+    { const b = x.closest('[data-arcapclr]'); if (b) { const k = arKey(b.dataset.arcapclr), a = arFind(k); if (a) arKeyCap(k.pv, a, null, false); return; } }
+    { const b = x.closest('[data-arcaprst]'); if (b) { const k = arKey(b.dataset.arcaprst), a = arFind(k); if (a) arKeyCap(k.pv, a, undefined, true); return; } }
     if (lcClick(x)) return;
     const rlb = x.closest('[data-relogin]'); if (rlb && !pressSame(e, rlb, 'data-relogin')) return;
     if (rlb && !(S.relog && !S.relog.done) && !(typeof loginNo === 'function' ? loginNo(rlb.dataset.relogin) : '')) return relogin(rlb.dataset.relogin);

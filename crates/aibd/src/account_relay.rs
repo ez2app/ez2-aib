@@ -35,6 +35,8 @@ pub const ORDER: &str = "acct_order";
 pub const BROWSER: &str = "acct_browser";
 /// An account's name: only the owner's own word for it, no fingerprint, this pairing's page only.
 pub const LABEL: &str = "acct_label";
+/// An API-key account's USD budget cap & spend reset (no fingerprint, built-in page only).
+pub const KEY_CAP: &str = "acct_key_cap";
 pub const OP_ADD: &str = "acct.add";
 pub const OP_REMOVE: &str = "acct.remove";
 pub const OP_ORDER: &str = "acct.order";
@@ -227,6 +229,12 @@ pub struct Book {
     /// Accounts seen at their limit.
     #[serde(default)]
     pub limits: BTreeMap<String, Limit>,
+    /// Optional USD spending cap per API-key account (`id -> max USD`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub key_caps_usd: BTreeMap<String, f64>,
+    /// Accumulated USD spend per API-key account (`id -> spent USD`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub key_spent_usd: BTreeMap<String, f64>,
     /// Each family's last relay `{from_label, to_label, seat, at}`.
     #[serde(default)]
     pub last_relay: BTreeMap<String, Value>,
@@ -358,8 +366,15 @@ impl Book {
             .unwrap_or_default()
     }
 
+    /// Whether an API-key account has reached its configured USD budget cap.
+    pub fn cap_reached(&self, id: &str) -> bool {
+        self.key_caps_usd.get(id).is_some_and(|cap| {
+            *cap > 0.0 && self.key_spent_usd.get(id).copied().unwrap_or(0.0) >= *cap
+        })
+    }
+
     fn full(&self, id: &str, now: u64) -> bool {
-        self.limits.get(id).is_some_and(|l| l.until > now)
+        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached(id)
     }
 
     /// The account a new seat of `family` opens with: the first in order not at its limit;
@@ -773,8 +788,154 @@ pub fn key_main(id: &str) -> std::process::ExitCode {
     }
 }
 
-/// Before starting/restarting `seat_id`: if its current account (or `first` when unbound)
-/// is at its limit, automatically reassign it to the first usable non-full account in order.
+/// Pure book transform: when position 0 of `family_name` is an `api_key` account, check if any
+/// `oauth` account (including `first`) has recovered from its limit (`!book.full && usable`).
+/// If so, automatically move the recovered OAuth account back to position 0 and rebind any seat
+/// currently on the API-key account back to it so paid API credits are not burned unnecessarily.
+pub fn reclaim_oauth_in_book(
+    book: &mut Book,
+    family_name: &str,
+    now_ts: u64,
+    usable_fn: impl Fn(&str) -> bool,
+) -> Option<String> {
+    family(family_name)?;
+    let mut ord = book.ordered(family_name);
+    let top = ord.first()?.clone();
+    let top_is_key = book.account(&top).is_some_and(|a| a.method == "api_key");
+    if !top_is_key {
+        return None;
+    }
+    let first = first_id(family_name);
+    let recovered = ord
+        .iter()
+        .find(|id| {
+            let is_oauth = **id == first || book.account(id).is_some_and(|a| a.method == "oauth");
+            is_oauth && !book.full(id, now_ts) && usable_fn(id)
+        })?
+        .clone();
+    ord.retain(|x| x != &recovered);
+    ord.insert(0, recovered.clone());
+    book.order.insert(family_name.to_owned(), ord);
+    let to_rebind: Vec<String> = book
+        .seats
+        .iter()
+        .filter(|(_, a)| a.as_str() == top.as_str())
+        .map(|(s, _)| s.clone())
+        .collect();
+    for s in to_rebind {
+        book.seats.insert(s, recovered.clone());
+    }
+    Some(recovered)
+}
+
+/// Run [`reclaim_oauth_in_book`] for all families on disk.
+pub fn reclaim_oauth_all() {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return;
+    }
+    let _g = lock();
+    let mut book = read_book(&home);
+    let now_ts = now();
+    let mut changed = false;
+    for f in &FAMILIES {
+        if reclaim_oauth_in_book(&mut book, f.name, now_ts, |id| usable(&home, id)).is_some() {
+            changed = true;
+        }
+    }
+    if changed {
+        let _ = write_book(&home, &book);
+    }
+}
+
+/// Record USD spend from a finished turn for `seat_id` if it is running on an `api_key` account.
+pub fn record_key_spend(seat_id: &str, cost_usd: f64) {
+    if !cost_usd.is_finite() || cost_usd <= 0.0 || cost_usd > 10_000.0 {
+        return;
+    }
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return;
+    }
+    let _g = lock();
+    let mut book = read_book(&home);
+    let Some(acct_id) = book.seats.get(seat_id).cloned() else {
+        return;
+    };
+    if !book
+        .account(&acct_id)
+        .is_some_and(|a| a.method == "api_key")
+    {
+        return;
+    }
+    let entry = book.key_spent_usd.entry(acct_id).or_insert(0.0);
+    *entry = ((*entry + cost_usd) * 10_000.0).round() / 10_000.0;
+    let _ = write_book(&home, &book);
+}
+
+/// `acct_key_cap`: set or clear an API-key account's USD budget cap, or reset its spent counter.
+pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
+    let Some(id) = body.get("id").and_then(Value::as_str).map(str::to_owned) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_cap");
+    };
+    let cap_val = match body.get("cap_usd") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_f64() {
+            Some(n) if n.is_finite() && (0.01..=100_000.0).contains(&n) => {
+                Some(Some((n * 100.0).round() / 100.0))
+            }
+            _ => return refuse(StatusCode::BAD_REQUEST, "bad_acct_cap"),
+        },
+    };
+    let reset_spent = body
+        .get("reset_spent")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return refuse(StatusCode::CONFLICT, "plugin_off");
+    }
+    let _g = lock();
+    let mut book = read_book(&home);
+    if !book.account(&id).is_some_and(|a| a.method == "api_key") {
+        return refuse(StatusCode::CONFLICT, "not_api_key");
+    }
+    if let Some(c) = cap_val {
+        match c {
+            Some(v) => {
+                book.key_caps_usd.insert(id.clone(), v);
+            }
+            None => {
+                book.key_caps_usd.remove(&id);
+            }
+        }
+    }
+    if reset_spent {
+        book.key_spent_usd.remove(&id);
+    }
+    if write_book(&home, &book).is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    Json(json!({
+        "done": true,
+        "id": id,
+        "cap_usd": book.key_caps_usd.get(&id).copied(),
+        "spent_usd": book.key_spent_usd.get(&id).copied().unwrap_or(0.0),
+    }))
+    .into_response()
+}
+
+/// Before starting/restarting `seat_id`: first reclaim any recovered OAuth account over an API key,
+/// then if `seat_id`'s current account (or `first` when unbound) is at its limit, automatically
+/// reassign it to the first usable non-full account in order.
 pub fn reassign_if_limited(seat_id: &str, family_name: &str) {
     if family(family_name).is_none() {
         return;
@@ -788,19 +949,23 @@ pub fn reassign_if_limited(seat_id: &str, family_name: &str) {
     let _g = lock();
     let mut book = read_book(&home);
     let now = now();
+    let mut changed =
+        reclaim_oauth_in_book(&mut book, family_name, now, |id| usable(&home, id)).is_some();
     let cur = book
         .seats
         .get(seat_id)
         .cloned()
         .unwrap_or_else(|| first_id(family_name));
-    if !book.full(&cur, now) {
-        return;
-    }
-    if let Ok(next) = book.pick_for(family_name, Some(seat_id), now, |id| usable(&home, id)) {
-        if next != cur {
-            book.seats.insert(seat_id.to_owned(), next);
-            let _ = write_book(&home, &book);
+    if book.full(&cur, now) {
+        if let Ok(next) = book.pick_for(family_name, Some(seat_id), now, |id| usable(&home, id)) {
+            if next != cur {
+                book.seats.insert(seat_id.to_owned(), next);
+                changed = true;
+            }
         }
+    }
+    if changed {
+        let _ = write_book(&home, &book);
     }
 }
 
@@ -1668,12 +1833,30 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
                     "guard": guard,
                     "browser": book.browsers.get(id.as_str()),
+                    "cap_usd": book.key_caps_usd.get(id.as_str()).copied(),
+                    "spent_usd": book.key_spent_usd.get(id.as_str()).copied().unwrap_or(0.0),
+                    "cap_reached": book.cap_reached(id),
                     // agy (5B): logged in by hand into its folder; null for the others
                     "logged_in": (*name == "agy").then(|| usable(home, id)),
                 })
             })
             .collect();
         let all_full = order.iter().all(|id| book.full(id, t));
+        let top_is_key = order
+            .first()
+            .and_then(|id| book.account(id))
+            .is_some_and(|a| a.method == "api_key");
+        let oauth_earliest_reset = if top_is_key {
+            let first = first_id(name);
+            order
+                .iter()
+                .filter(|id| **id == first || book.account(id).is_some_and(|a| a.method == "oauth"))
+                .filter_map(|id| book.limits.get(id.as_str()).map(|l| l.until))
+                .filter(|u| *u > t)
+                .min()
+        } else {
+            None
+        };
         providers.push(json!({
             "provider": name,
             "supported": f.is_some(),
@@ -1681,6 +1864,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
             "accounts": accounts,
             "all_full": all_full,
             "earliest_reset": if all_full { book.pick(name, t).err() } else { None },
+            "oauth_earliest_reset": oauth_earliest_reset,
             "last_relay": book.last_relay.get(*name).cloned(),
         }));
     }
@@ -1707,6 +1891,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
 }
 
 pub async fn list_act(st: AppState) -> Response {
+    reclaim_oauth_all();
     let home = match home_or_refuse() {
         Ok(h) => h,
         Err(r) => return *r,
@@ -3731,6 +3916,46 @@ mod tests {
         assert_eq!(b.seats.get("s2").map(String::as_str), Some("claude:a1"));
         assert_eq!(b.seats.get("s3").map(String::as_str), Some("codex:first"));
         assert!(!promote_in_book(&mut b, "claude", "claude:a1", 1_000));
+    }
+
+    #[test]
+    fn oauth_reclaims_first_from_api_key_once_reset_time_passes_and_key_cap_enforces() {
+        let mut b = Book::default();
+        b.accounts.push(Account {
+            id: "claude:k1".into(),
+            family: "claude".into(),
+            label: "API Key".into(),
+            method: "api_key".into(),
+            key_last4: Some("-AAA".into()),
+            added_at: 1,
+        });
+        b.order.insert(
+            "claude".into(),
+            vec!["claude:k1".into(), "claude:first".into()],
+        );
+        b.limits
+            .insert("claude:first".into(), Limit { until: 5_000 });
+        b.seats.insert("s1".into(), "claude:k1".into());
+
+        // Before reset (t=3000): OAuth still limited -> stays on API key.
+        assert_eq!(
+            reclaim_oauth_in_book(&mut b, "claude", 3_000, |_| true),
+            None
+        );
+
+        // API key budget cap enforcement: $10 cap, $10.05 spent -> full!
+        b.key_caps_usd.insert("claude:k1".into(), 10.0);
+        b.key_spent_usd.insert("claude:k1".into(), 10.05);
+        assert!(b.cap_reached("claude:k1"));
+        assert!(b.full("claude:k1", 3_000));
+
+        // After reset (t=5001): OAuth recovered -> automatically reclaims #1 and rebinds s1!
+        assert_eq!(
+            reclaim_oauth_in_book(&mut b, "claude", 5_001, |_| true).as_deref(),
+            Some("claude:first")
+        );
+        assert_eq!(b.ordered("claude"), vec!["claude:first", "claude:k1"]);
+        assert_eq!(b.seats.get("s1").map(String::as_str), Some("claude:first"));
     }
 
     #[test]
