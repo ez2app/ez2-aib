@@ -14330,6 +14330,10 @@
     ['AIB 會在瀏覽器打開配對頁、帶好配對碼;按「配對」,再照畫面確認是你本人', 'AIB opens the pairing page in the browser with the code filled in; press “Pair”, then confirm it is you as the screen says', 'AIB がブラウザでコード入りのページを開きます。「ペアリング」を押し、画面に従って本人確認してください', 'AIB가 코드가 채워진 페어링 페이지를 브라우저에 엽니다. “페어링”을 누르고 화면에 따라 본인 확인하세요'],
     ['怎麼拿配對碼', 'How do I get a code?', 'コードの入手方法', '코드 받는 방법'],
     ['配對這一頁', 'Pair this page', 'このページをペアリング', '이 페이지 페어링'],
+    ['歡迎使用 AIB', 'Welcome to AIB', 'AIB へようこそ', 'AIB에 오신 것을 환영합니다'],
+    ['先打開這台電腦的 AIB', 'First open AIB on this computer', 'まずこのパソコンで AIB を開いてください', '먼저 이 컴퓨터에서 AIB를 여세요'],
+    ['配對碼已經帶好', 'Pairing code pre-filled', 'ペアリングコード入力済み', '페어링 코드가 입력됨'],
+    ['>開始使用</button>', '>Get started</button>', '>使い始める</button>', '>시작하기</button>'],
     ['重新取得配對碼', 'Get a new code', 'コードを取り直す', '코드 다시 받기'],
     ['重新輸入配對碼', 'Enter a code again', 'コードを入力し直す', '코드 다시 입력'],
     ['取得中…', 'Getting it…', '取得中…', '받는 중…'],
@@ -14448,7 +14452,9 @@
       // f163c 1a7f49de N1:AIB 設成終端機確認(channel terminal-unverified)時確認真的在終端機按 y ⇒ 等確認框照原字,不換成 Windows Hello
       return pairL(pairWaitSay(P.chan, P.kk)(`<div class="pairbox">${PAIR_WAIT_MAC}${P.short ? `<div class="short">${esc(P.short)}</div>` : ''}<p class="st">確認後這一頁自己會打開(${esc(P.left != null ? P.left + ' 秒內' : '')})。</p><button type="button" class="ib" data-repair="1">重新輸入配對碼</button></div>`));
     }
-    return pairL(pairSay(`<form class="pairbox" id="pairf" method="post" action="/api/v1/pair/redeem"><h2>配對這一頁</h2>${P.code || CODE.cur || PREFILL ? '<p>' + PAIR_GET + '</p>' : PAIR_NOCODE + pairHowHtml(P.how)}${P.msg ? `<p class="bad">${esc(P.msg)}</p>` : ''}${P.ok ? `<p class="aok" role="status">${esc(P.ok)}</p>` : ''}${PAIR_RE.no ? '' : `<button type="button" class="ib" data-pairre="1" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}<p class="pcd" id="pcd" aria-live="polite">${esc(cdText())}</p><input class="pcode" name="code" id="pcode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE-FGHJK" maxlength="40" value="${esc(P.code || CODE.cur || PREFILL)}" ${P.code || CODE.cur || PREFILL ? 'autofocus' : ''}>${S.pairNew ? `<label class="cip"><input type="checkbox" class="ck" id="pcip" ${S.cip === false ? '' : 'checked'}> 在這一頁確認就好</label>` : ''}<button type="submit" class="go" ${PAIRING.on ? 'disabled' : ''}>${PAIRING.on ? '配對中…' : '配對'}</button></form>`));
+    const hasCode = !!(P.code || CODE.cur || PREFILL);
+    const codeVal = P.code || CODE.cur || PREFILL;
+    return pairL(pairSay(`<form class="pairbox" id="pairf" method="post" action="/api/v1/pair/redeem"><div class="np-brand-in">AIB</div><div class="np-hero">${hasCode ? '歡迎使用 AIB' : '先打開這台電腦的 AIB'}</div><h2>配對這一頁</h2>${P.code || CODE.cur || PREFILL ? '<p>' + PAIR_GET + '</p>' : PAIR_NOCODE + pairHowHtml(P.how)}${hasCode ? `<div class="np-pill"><span>配對碼已經帶好</span><b>${esc(codeVal)}</b></div>` : ''}${P.msg ? `<p class="bad">${esc(P.msg)}</p>` : ''}${P.ok ? `<p class="aok" role="status">${esc(P.ok)}</p>` : ''}${PAIR_RE.no ? '' : `<button type="button" class="ib" data-pairre="1" ${PAIR_RE.busy || PAIRING.on ? 'disabled' : ''}>${PAIR_RE.busy ? '取得中…' : '重新取得配對碼'}</button>`}<p class="pcd" id="pcd" aria-live="polite">${esc(cdText())}</p><input class="pcode" name="code" id="pcode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE-FGHJK" maxlength="40" value="${esc(codeVal)}" ${hasCode ? 'autofocus' : ''}>${S.pairNew ? `<label class="cip"><input type="checkbox" class="ck" id="pcip" ${S.cip === false ? '' : 'checked'}> 在這一頁確認就好</label>` : ''}<button type="submit" class="go" ${PAIRING.on ? 'disabled' : ''}>${PAIRING.on ? '配對中…' : hasCode ? '開始使用' : '配對'}</button></form>`));
   }
   // RAIL-BEGIN 側欄 / 待機圓球(rail.js):主畫面這一側。待機只停「畫」:席、事件串流、標題與系統通知照常;rail.js 不在或壞了就當沒有這個功能
   const RL = { on: false, dirty: false, at: {}, eat: 0, told: false };
