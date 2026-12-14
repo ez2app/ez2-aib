@@ -773,6 +773,95 @@ pub fn key_main(id: &str) -> std::process::ExitCode {
     }
 }
 
+/// Before starting/restarting `seat_id`: if its current account (or `first` when unbound)
+/// is at its limit, automatically reassign it to the first usable non-full account in order.
+pub fn reassign_if_limited(seat_id: &str, family_name: &str) {
+    if family(family_name).is_none() {
+        return;
+    }
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return;
+    }
+    let _g = lock();
+    let mut book = read_book(&home);
+    let now = now();
+    let cur = book
+        .seats
+        .get(seat_id)
+        .cloned()
+        .unwrap_or_else(|| first_id(family_name));
+    if !book.full(&cur, now) {
+        return;
+    }
+    if let Ok(next) = book.pick_for(family_name, Some(seat_id), now, |id| usable(&home, id)) {
+        if next != cur {
+            book.seats.insert(seat_id.to_owned(), next);
+            let _ = write_book(&home, &book);
+        }
+    }
+}
+
+/// Pure book transform: promote `acct_id` to position 0 of `family_name`'s global order, and
+/// automatically switch any other seat of the same family whose current account is at its limit
+/// over to `acct_id`. Returns `true` if the book changed.
+pub fn promote_in_book(book: &mut Book, family_name: &str, acct_id: &str, now_ts: u64) -> bool {
+    if family(family_name).is_none() || book.full(acct_id, now_ts) {
+        return false;
+    }
+    let mut ord = book.ordered(family_name);
+    if !ord.iter().any(|x| x == acct_id) {
+        return false;
+    }
+    let mut changed = false;
+    if ord.first().map(String::as_str) != Some(acct_id) {
+        ord.retain(|x| x != acct_id);
+        ord.insert(0, acct_id.to_owned());
+        book.order.insert(family_name.to_owned(), ord);
+        changed = true;
+    }
+    let prefix = format!("{family_name}:");
+    let to_update: Vec<String> = book
+        .seats
+        .iter()
+        .filter(|(_, a)| a.starts_with(&prefix) && a.as_str() != acct_id && book.full(a, now_ts))
+        .map(|(s, _)| s.clone())
+        .collect();
+    for s in to_update {
+        book.seats.insert(s, acct_id.to_owned());
+        changed = true;
+    }
+    changed
+}
+
+/// Called when `seat_id` completes a turn without error: if the seat is using a valid non-#1
+/// account of its brand, promote that account to global #1 and apply it to all other limited
+/// seats of the same brand.
+pub fn promote_on_success(seat_id: &str) {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+        return;
+    }
+    let _g = lock();
+    let mut book = read_book(&home);
+    let Some(acct_id) = book.seats.get(seat_id).cloned() else {
+        return;
+    };
+    let Some(fam) = acct_id.split(':').next().map(str::to_owned) else {
+        return;
+    };
+    if !usable(&home, &acct_id) {
+        return;
+    }
+    if promote_in_book(&mut book, &fam, &acct_id, now()) {
+        let _ = write_book(&home, &book);
+    }
+}
+
 pub fn seat_env(seat_id: &str) -> Result<Option<(String, String)>, &'static str> {
     let Some(home) = crate::plugins_page::home_now() else {
         return Ok(None);
@@ -942,6 +1031,9 @@ pub fn is_rate_limit_line(line: &str) -> bool {
         || low.contains("resource_exhausted")
         || low.contains("usage limit")
         || low.contains("limit reached")
+        || low.contains("hit your weekly limit")
+        || low.contains("hit your limit")
+        || low.contains("out of usage credits")
         || low.contains("status 429")
         || low.contains("http 429")
         || low.contains("error 429")
@@ -1610,6 +1702,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
     }
     json!({"state": "ok", "plugin_on": on, "providers": providers,
         "seat_orders": seat_orders,
+        "seat_accounts": book.seats,
         "terms_note": "請確認各家服務條款是否允許多帳號"})
 }
 
@@ -3609,6 +3702,35 @@ mod tests {
             limit_of(&json!({"status": "limited", "windows": []}), 1_000),
             Some(4_600)
         );
+    }
+
+    #[test]
+    fn promote_moves_working_account_to_first_and_updates_other_limited_seats_of_same_family() {
+        let mut b = Book::default();
+        b.accounts.push(acct("claude:a1", "GMAIL"));
+        b.accounts.push(acct("claude:b2", "Backup"));
+        b.order.insert(
+            "claude".into(),
+            vec![
+                "claude:first".into(),
+                "claude:a1".into(),
+                "claude:b2".into(),
+            ],
+        );
+        b.limits
+            .insert("claude:first".into(), Limit { until: 5_000 });
+        b.seats.insert("s1".into(), "claude:a1".into());
+        b.seats.insert("s2".into(), "claude:first".into());
+        b.seats.insert("s3".into(), "codex:first".into());
+
+        assert!(promote_in_book(&mut b, "claude", "claude:a1", 1_000));
+        assert_eq!(
+            b.ordered("claude"),
+            vec!["claude:a1", "claude:first", "claude:b2"]
+        );
+        assert_eq!(b.seats.get("s2").map(String::as_str), Some("claude:a1"));
+        assert_eq!(b.seats.get("s3").map(String::as_str), Some("codex:first"));
+        assert!(!promote_in_book(&mut b, "claude", "claude:a1", 1_000));
     }
 
     #[test]

@@ -421,6 +421,19 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             return;
         }
     }
+    // Promote the seat's assigned relay account to global #1 (and switch other limited seats of
+    // the same brand) once a turn finishes cleanly without error.
+    if raw.first() == Some(&b'{') && has(raw, b"\"type\":\"result\"") {
+        if let Ok(v) = serde_json::from_slice::<Value>(raw) {
+            if v.get("type").and_then(Value::as_str) == Some("result")
+                && v.get("is_error").and_then(Value::as_bool) != Some(true)
+            {
+                if let Some(sid) = row.seat_id.as_deref() {
+                    crate::account_relay::promote_on_success(sid);
+                }
+            }
+        }
+    }
     // only a JSON object line can carry a reading; most lines are skipped without parsing
     if raw.first() != Some(&b'{')
         || !(has(raw, b"\"model\"") || has(raw, b"\"usage\"") || has(raw, b"tokenUsage"))

@@ -3421,7 +3421,7 @@
     const A = S.ar || (S.ar = { ord: {}, msg: {}, del: '' });
     if (A.loading || (!force && A.at && Date.now() - A.at < 60000)) return;
     A.loading = true;
-    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {} }; A.err = ''; }
+    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {}, seat_accounts: r && r.seat_accounts && typeof r.seat_accounts === 'object' && !Array.isArray(r.seat_accounts) ? r.seat_accounts : {} }; A.err = ''; }
     catch (e) { A.err = arErr(e); }
     A.loading = false; A.at = Date.now();
     if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render(); // 開席視窗的帳號區(soHtml)與已開席的帳號順序(soSeatHtml)也讀這份
@@ -6081,7 +6081,7 @@
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         let tn = 0;
         for (const [ci, c] of j.message.content.entries()) {
-          if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text, ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); rows.push({ t: at, key, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(ok, tx)}${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : ''), get h() { return this.mk(true); } }); } // 複製與 ☆(fc7f9 12-07)在展開的卡上;key 照 main 的 o:<session>:<序號>,收過的 ☆ 對得上
+          if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text, ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); rows.push({ t: at, key, rawTx: tx, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(ok, tx)}${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : ''), get h() { return this.mk(true); } }); } // 複製與 ☆(fc7f9 12-07)在展開的卡上;key 照 main 的 o:<session>:<序號>,收過的 ☆ 對得上
           else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id) || (full ? OUT_LOST : undefined)) });
         }
         continue;
@@ -6089,8 +6089,10 @@
       if (j.type === 'result') {
         const sx = typeof seatById === 'function' ? seatById(seatId) : null, bk = sx && typeof pvKey === 'function' ? pvKey(sx.provider || 'claude') : '', bn = (typeof ADD_BRANDS !== 'undefined' && (ADD_BRANDS.find(([k]) => k === bk) || [])[1]) || 'AI';
         const tw = j.is_error ? turnWhy(j.why, bn) : '';
+        const prevTx = (rows.length && rows[rows.length - 1].rawTx) || (typeof j.result === 'string' ? j.result : '');
+        const hitLimit = j.is_error && (j.why === 'provider_quota' || isLimitText(prevTx));
         if (tw && errAt.length) { const raw = errAt.map((i) => rows[i].h).join(''), at = rows[errAt[0]].t, n = errAt.length; for (const i of errAt.slice().reverse()) rows.splice(i, 1); rows.push({ t: at, h: `<details class="wkraw"><summary class="wkraws">程式印的原始訊息(${n} 行)</summary>${raw}</details>` }); }
-        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}</div>${tw && j.why === 'provider_quota' && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
+        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}</div>${hitLimit ? limitCardHtml(bk, bn, prevTx, seatId) : ''}${tw && j.why === 'provider_quota' && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
         errAt = [];
       }
     }
@@ -6099,6 +6101,65 @@
   // 席的對話窗收合(Andy 12-07 同意;5b560 q_7d4c4f073b44b769):它說的每一段是一張卡,跟共同對話同規則——
   // 最新一段展開、舊的收成一行(頭像 · 開頭幾個字 · 時間);席在跑時全收,只留「在跑」那一列。點一下開 / 收,記在 S.msgOpen。
   // 收起的卡只畫那一行(頭像 · 開頭 120 字 · 時間 · ⌄),全文點開才畫(data-lazy;aeb5c REVIEW-seatfold L1:1000 則時整套畫,DOM 917 → 2117、打字 P95 18 → 42–53 ms)
+  function isLimitText(s) {
+    const low = String(s || '').toLowerCase();
+    return low.includes('hit your weekly limit') || low.includes('hit your limit') || low.includes('out of usage credits')
+      || low.includes('rate limit') || low.includes('rate_limit') || low.includes('quota exceeded')
+      || low.includes('resource_exhausted') || low.includes('usage limit') || low.includes('limit reached')
+      || low.includes('too many requests') || low.includes('http 429') || low.includes('status 429');
+  }
+  function limitCardHtml(bk, bn, rawText, seatId) {
+    const lang = typeof askLang === 'function' ? askLang() : 'zh';
+    const L = {
+      zh: {
+        title: bn + ' 目前使用的帳號已達到使用上限',
+        relayTitle: '已自動輪替到下一組可用帳號',
+        relayFoot: '按「停止 → 再啟動」或新開席將自動切換；驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號',
+        acct: '帳號', plan: '方案', exp: '到期',
+      },
+      en: {
+        title: 'The current ' + bn + ' account has reached its usage limit',
+        relayTitle: 'Automatically queued next available account',
+        relayFoot: 'Click Stop → Restart or open a new seat to switch; once verified working, it is promoted to #1 for all conversations of this brand',
+        acct: 'Account', plan: 'Plan', exp: 'Expires',
+      },
+      ja: {
+        title: '現在使用中の ' + bn + ' アカウントが上限に達しました',
+        relayTitle: '次の利用可能なアカウントに自動輪替します',
+        relayFoot: '「停止 → 再起動」または新規席で切替；動作確認後に全会話の第 1 順位へ自動昇格し同ブランドへ適用します',
+        acct: 'アカウント', plan: 'プラン', exp: '期限',
+      },
+      ko: {
+        title: '현재 사용 중인 ' + bn + ' 계정이 사용 한도에 도달했습니다',
+        relayTitle: '다음 사용 가능한 계정으로 자동 전환 대기 중',
+        relayFoot: '「중지 → 재시작」또는 새 좌석 열기 시 전환되며, 정상 작동 확인 후 같은 브랜드 전체 대화의 1순위로 자동 승격됩니다',
+        acct: '계정', plan: '요금제', exp: '만료',
+      },
+    }[lang] || {
+      title: bn + ' 目前使用的帳號已達到使用上限',
+      relayTitle: '已自動輪替到下一組可用帳號',
+      relayFoot: '按「停止 → 再啟動」或新開席將自動切換；驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號',
+      acct: '帳號', plan: '方案', exp: '到期',
+    };
+    const pk = bk === 'agy' ? 'gemini' : bk;
+    const seatAcctId = (seatId && S.ar && S.ar.d && S.ar.d.seat_accounts && S.ar.d.seat_accounts[seatId]) || '';
+    const curKey = seatAcctId && !seatAcctId.endsWith(':first') ? seatAcctId : pk;
+    const m = typeof acuMetaFor === 'function' ? acuMetaFor(curKey, pk) : { account: '', plan: '', renews: '' };
+    const mine = ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === (ACU_ENGINE[pk] || bk));
+    const bars = typeof achMini === 'function' ? achMini(mine) : '';
+    const resetM = /resets\s+([^·\n]+)/i.exec(String(rawText || ''));
+    const resetBit = resetM ? `（${esc(resetM[0].trim())}）` : '';
+    const limitBox = `<div class="qlcard" role="status"><div class="qlt">⚠️ ${esc(L.title)}${resetBit}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(m.account || '—')}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(m.plan || '—')}</span></span><span>${esc(L.exp)}：<b>${esc(m.renews || '—')}</b></span></div><div class="qlbars">${bars}</div></div>`;
+    const nextAcct = typeof arOn === 'function' && arOn(pk) ? arInUse(pk) : null;
+    if (!nextAcct || (seatAcctId && nextAcct.id === seatAcctId)) return limitBox;
+    const nextKey = nextAcct.first ? pk : nextAcct.id;
+    const nm2 = typeof acuMetaFor === 'function' ? acuMetaFor(nextKey, null) : { account: '', plan: '', renews: '' };
+    const nextRows = Array.isArray(nextAcct.usage) && nextAcct.usage.length ? nextAcct.usage : (nextAcct.first ? mine : []);
+    const nextBars = typeof achMini === 'function' ? achMini(nextRows) : '';
+    const nextDisp = nm2.account || nextAcct.label || nextAcct.id;
+    const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(L.relayFoot)}</div></div>`;
+    return limitBox + relayBox;
+  }
   function outCard(lg, key, text, at, open, act) {
     const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span><span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
     if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;

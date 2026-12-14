@@ -2724,7 +2724,14 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .acsq.none{margin:0 3px}
 .acall{display:flex;justify-content:flex-end;margin-top:8px}
 @media (prefers-reduced-motion:no-preference){.acpop{animation:acpin .12s ease-out}@keyframes acpin{from{opacity:0}to{opacity:1}}}
-.arrow .armini{flex-basis:100%;padding-left:22px}.arrow .acmini{display:flex;flex-wrap:wrap;gap:3px 12px;color:var(--dim);font-size:11px}.arrow .acmi{display:inline-flex;align-items:center;white-space:nowrap}.arrow .acmi b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}.arrow .acmi.lo b,.acpop .acmi.lo b{color:var(--green)}.arrow .acmi.hi b,.acpop .acmi.hi b{color:var(--gold)}.arrow .acmi.full b,.acpop .acmi.full b{color:var(--red)}.arrow .acmi.none b,.acpop .acmi.none b{color:var(--dim)}
+.arrow .armini{flex-basis:100%;padding-left:22px}.arrow .acmini,.qlbars .acmini{display:flex;flex-wrap:wrap;gap:3px 12px;color:var(--dim);font-size:11px}.arrow .acmi,.qlbars .acmi{display:inline-flex;align-items:center;white-space:nowrap}.arrow .acmi b,.qlbars .acmi b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}.arrow .acmi.lo b,.acpop .acmi.lo b,.qlbars .acmi.lo b{color:var(--green)}.arrow .acmi.hi b,.acpop .acmi.hi b,.qlbars .acmi.hi b{color:var(--gold)}.arrow .acmi.full b,.acpop .acmi.full b,.qlbars .acmi.full b{color:var(--red)}.arrow .acmi.none b,.acpop .acmi.none b,.qlbars .acmi.none b{color:var(--dim)}
+.qlcard{margin:6px 0 8px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--red) 8%,var(--panel));border:1px solid color-mix(in srgb,var(--red) 35%,var(--line2));display:flex;flex-direction:column;gap:5px;font-size:12px}
+.qlcard.relay{background:color-mix(in srgb,var(--gold) 8%,var(--panel));border-color:color-mix(in srgb,var(--gold) 42%,var(--line2))}
+.qlcard.promoted{background:color-mix(in srgb,var(--green) 8%,var(--panel));border-color:color-mix(in srgb,var(--green) 42%,var(--line2))}
+.qlcard .qlt{font-weight:600;color:var(--text)}
+.qlcard .qlmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:11.5px;color:var(--dim)}
+.qlcard .qlmeta b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+.qlcard .qlfoot{font-size:11.5px;color:var(--gold2);padding-top:3px;border-top:1px solid var(--line2)}
 /* r9-3:左欄窄(帳號接力框 400px 以下)時,瀏覽器選單換到下一行,名字與狀態整個露出;名字被截時 title 看全名 */
 @container (max-width:400px){.arrow .arline{flex-wrap:wrap;row-gap:4px}.arline .arnm{flex:1 1 auto}.arline .arst{overflow:visible;flex:0 0 auto}.arrow .arline .arbr{order:9;flex:1 1 100%;max-width:none;margin-left:calc(1.2em + 26px)}}
 /* r10 打「/」叫出的 skill 清單(跟 @ 清單同一處:輸入框上面) */

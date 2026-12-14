@@ -4409,6 +4409,17 @@ pub(crate) async fn start_session(
     };
     req.env.extend(own_home);
     req.env.extend(own_grok);
+    // account-relay: if this seat's current account is at its limit, automatically switch to
+    // the next usable account in order before starting/restarting.
+    if let Some(stem) = req
+        .argv
+        .first()
+        .and_then(|p| std::path::Path::new(p).file_stem())
+        .and_then(|s| s.to_str())
+    {
+        let fam = stem.to_ascii_lowercase();
+        crate::account_relay::reassign_if_limited(seat_id, &fam);
+    }
     // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
     // account's folder, only when its guard files are the first account's; never a key (M2)
     match crate::account_relay::seat_env(seat_id) {
