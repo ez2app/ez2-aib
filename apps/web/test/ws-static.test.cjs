@@ -12760,7 +12760,15 @@ lateChecks.push((async () => {
   const z = vm.createContext({ askLang: () => 'zh-TW' }); vm.runInContext(blk + 'this.npL = npL;', z);
   ok(z.npL('<b>專案</b>') === '<b>專案</b>', 'reason: np_lang_zh_changed');
   // afb95(9ad07 12-15):遮住畫面不是防線,字不能寫鎖定、保護
-  { const f = ws.slice(ws.indexOf('  const NP_L = ['), ws.indexOf('  function render()')); ok(!/畫面已鎖定|保護對話|解鎖繼續|現在就鎖定|Screen locked|keep the chat private/.test(f) && f.includes('畫面已遮住'), 'reason: np_cover_says_lock'); }
+  { const f = ws.slice(ws.indexOf('  const NP_L = ['), ws.indexOf('  function render()')); ok(!/畫面已鎖定|保護|解鎖繼續|現在就鎖定|Screen locked|keep the chat private|protect|ロック|守ります|잠금|보호/.test(f) && f.includes('畫面已遮住'), 'reason: np_cover_says_lock'); }
+  // 18992 M1:待人決策在新外框有入口(頂列「待決策 N」→ 右邊打開同一份事件欄,含 decideHtml)
+  { const f = ws.slice(ws.indexOf('  function npDqN()'), ws.indexOf('  function render()')); ok(f.includes('<div class="np-head-r">${npDqBtn()}') && /function npEvPanel\(\) \{\n    return S\.npEv \? [^\n]*\$\{slotsHtml\(\)\}/.test(f) && f.includes('${body}${npEvPanel()}</main>') && /function slotsHtml\(\)[\s\S]{0,4000}decideHtml\(\)/.test(ws), 'reason: np_decide_no_way_in'); }
+  // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
+  ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-dev">'), 'reason: np_tickstop_gone');
+  // 18992 L1:遮住時焦點移走、送不出去
+  ok(/async function doSend\(kind, code\) \{\n    if \(S\.npLocked\) return;/.test(ws) && /function npCover\(\) \{\n    S\.npLocked = true;\n    try \{ const a = document\.activeElement; if \(a && a !== document\.body && typeof a\.blur === 'function'\) a\.blur\(\);/.test(ws) && ws.includes('if (left === 0 && !S.npLocked) npCover();') && ws.includes('if (npLockNow) { npCover();'), 'reason: np_cover_lets_send');
+  ok(/for \(const ev of \['pointermove', 'wheel', 'touchstart', 'scroll'\]\) window\.addEventListener\(ev, \(\) => \{ S\.npIdleAt = Date\.now\(\); \}/.test(ws), 'reason: np_idle_ignores_mouse');
+
   // 9ad07 12-15:閒置遮住預設不遮(沒存過設定的人不會每 5 分鐘被蓋一次)
   ok(ws.includes("      let v = 0; //") && ws.includes("[0, 60, 300, 600, 1800].includes(v) ? v : 0;"), 'reason: np_idle_default_on');
   // 共同對話左欄三個分頁:AI / 專案(按了開那個專案)/ 排程(即將開放)
