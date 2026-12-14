@@ -51,7 +51,7 @@ pub(crate) const CODEX: &str = "commandExecution";
 /// Whether the commands a seat of `brand` runs are heard here with their exit codes. Of the other
 /// brands no output with both was read yet; each is added here once it was.
 pub fn hears(brand: &str) -> bool {
-    matches!(brand, "claude" | "codex" | "agy" | "grok")
+    matches!(brand, "claude" | "codex" | "agy" | "grok" | "copilot")
 }
 
 /// Why a command's result was not heard: its line was longer than aibd reads

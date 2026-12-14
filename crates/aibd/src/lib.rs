@@ -37,6 +37,8 @@ pub mod consent_run;
 pub mod consent_ticket;
 pub mod contacts;
 pub mod contacts_api;
+pub mod copilot_box;
+pub mod copilot_tunnel;
 pub mod copilot_wire;
 pub mod default_model;
 pub mod dev_flow;
