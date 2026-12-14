@@ -16,7 +16,8 @@ nf '                if t.under(p, folder_id) {' '                if t.under(p, f
 # NF4 the fifth level taken (reason: fifth_taken)
 nf 'pub const DEPTH_MAX: usize = 4;' 'pub const DEPTH_MAX: usize = 5;' the_fourth_level_is_taken_and_the_fifth_refused
 # NF5 a delete leaves what was in the folder behind (reason: kid_not_moved_up)
-nf '            let (fs, is) = t.empty_into(folder_id, parent.as_deref());' '            let (fs, is) = (Vec::<String>::new(), Vec::<String>::new());' a_delete_moves_its_contents_up_and_a_restore_takes_them_back
+# (under -Dwarnings the knife must leave every name used: it empties the folder list inside empty_into, so `from` and empty_into stay in use)
+nf '        let fs = self.kids(Some(from));' '        let fs: Vec<String> = Vec::new();' a_delete_moves_its_contents_up_and_a_restore_takes_them_back
 # NF9b a folder of the other page found here (reason: other_tab_taken)
 nf $'deleted_unix, undo FROM nav_folders\n         WHERE tab = ?1' $'deleted_unix, undo FROM nav_folders\n         WHERE tab = ?1 OR 1 = 1' a_folder_of_the_other_page_is_not_found_here
 # NF10 a 201st folder taken (reason: over_max_taken)
