@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 const WORK_SB: &str = include_str!("grok_box_work.sb");
+const GIT_SB: &str = include_str!("grok_box_git.sb");
 
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const MACOS_MEASURED: &[u32] = &[15, 27];
@@ -88,6 +89,42 @@ pub fn work_words(b: &GrokWorkBox<'_>, macos: Option<&str>) -> Result<Vec<OsStri
     Ok(out)
 }
 
+/// Inputs to build the `sandbox-exec` prefix for `grok` git `save` (reads `work`, writes only `.git` + `tmp`).
+#[derive(Debug, Clone, Copy)]
+pub struct GrokGitBox<'a> {
+    pub work: &'a Path,
+    pub git_dir: &'a Path,
+    pub tmp: &'a Path,
+}
+
+/// Build the `sandbox-exec` argument prefix for `grok` git `save` on macOS.
+pub fn git_words(g: &GrokGitBox<'_>, macos: Option<&str>) -> Result<Vec<OsString>, String> {
+    let Some(ver) = macos else {
+        return Err("grok git sandbox is macOS-only so far (grok_box)".to_owned());
+    };
+    if !macos_ok(ver) {
+        return Err("grok git sandbox not measured on this macOS".to_owned());
+    }
+    if g.git_dir.parent() != Some(g.work)
+        || g.git_dir.file_name().and_then(|s| s.to_str()) != Some(".git")
+    {
+        return Err("git_dir must be <work>/.git (grok_box)".to_owned());
+    }
+    let mut out = Vec::new();
+    for (k, v) in [
+        ("WORK", g.work.as_os_str().to_owned()),
+        ("GIT_DIR", g.git_dir.as_os_str().to_owned()),
+        ("TMP", g.tmp.as_os_str().to_owned()),
+    ] {
+        let mut arg = OsString::from(format!("-D{k}="));
+        arg.push(v);
+        out.push(arg);
+    }
+    out.push(OsString::from("-p"));
+    out.push(OsString::from(GIT_SB));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +200,28 @@ mod tests {
             "cat {}/.grok/auth.json >/dev/null",
             home.display()
         )));
+
+        let git_prefix = git_words(
+            &GrokGitBox {
+                work: &work,
+                git_dir: &work.join(".git"),
+                tmp: &tmp,
+            },
+            Some("15.7.9"),
+        )
+        .unwrap();
+        let run_git_sh = |script: &str| {
+            std::process::Command::new(SANDBOX_EXEC)
+                .args(&git_prefix)
+                .arg("/bin/bash")
+                .arg("-c")
+                .arg(script)
+                .current_dir(&work)
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(run_git_sh("echo ok > .git/probe_ok"));
+        assert!(!run_git_sh("echo bad > work_file.txt"));
     }
 }

@@ -347,6 +347,47 @@ pub fn assistant_line(text: &str) -> Option<String> {
     )
 }
 
+/// Build `grok` CLI flags for a sandboxed `work` seat (`DESIGN-grok-work-001c4-1214` §C).
+pub fn work_args(base: &[String], state_dir: &Path) -> Vec<String> {
+    let mut out = base.to_vec();
+    let leader_sock = state_dir.join("leader.sock").to_string_lossy().into_owned();
+    for flag in [
+        "--no-subagents".to_owned(),
+        "--disable-web-search".to_owned(),
+        "--no-memory".to_owned(),
+        "--permission-mode".to_owned(),
+        "dontAsk".to_owned(),
+        "--leader-socket".to_owned(),
+        leader_sock,
+    ] {
+        if !out.contains(&flag) {
+            out.push(flag);
+        }
+    }
+    out
+}
+
+/// Build environment overrides for a `grok` `work` seat (`GROK_AUTH_PATH`, `HTTPS_PROXY`,
+/// `OTEL_SDK_DISABLED`, and all 13 `COMPAT_OFF` switches).
+pub fn work_env(env: &mut Vec<(String, String)>, auth_path: &Path, tunnel_port: u16) {
+    compat_off(env);
+    let drop_keys = [
+        "GROK_AUTH_PATH",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "OTEL_SDK_DISABLED",
+    ];
+    env.retain(|(k, _)| !drop_keys.iter().any(|d| k.eq_ignore_ascii_case(d)));
+    env.push((
+        "GROK_AUTH_PATH".to_owned(),
+        auth_path.to_string_lossy().into_owned(),
+    ));
+    let proxy = format!("http://127.0.0.1:{tunnel_port}");
+    env.push(("HTTPS_PROXY".to_owned(), proxy.clone()));
+    env.push(("HTTP_PROXY".to_owned(), proxy));
+    env.push(("OTEL_SDK_DISABLED".to_owned(), "true".to_owned()));
+}
+
 /// Build `grok` args for turn `turn_idx` (`0` keeps `-s`, later turns switch to `-r`) and
 /// append `--prompt-file <path>`.
 pub fn turn_args(base_argv: &[String], turn_idx: usize, prompt_file: &str) -> Vec<String> {
@@ -516,6 +557,36 @@ mod tests {
         ] {
             assert!(!is_grok(other), "reason: taken_as_grok {other}");
         }
+    }
+
+    #[test]
+    fn work_args_and_work_env_pin_auth_proxy_and_compat_off() {
+        let base = vec!["grok".to_owned(), "-p".to_owned()];
+        let args = work_args(&base, Path::new("/tmp/grok-state"));
+        assert!(args.contains(&"--no-subagents".to_owned()));
+        assert!(args.contains(&"--disable-web-search".to_owned()));
+        assert!(args.contains(&"--no-memory".to_owned()));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--permission-mode", "dontAsk"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--leader-socket", "/tmp/grok-state/leader.sock"]));
+
+        let mut env = vec![("GROK_AUTH_PATH".to_owned(), "/bad".to_owned())];
+        work_env(&mut env, Path::new("/tmp/grok-state/auth.json"), 19001);
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "GROK_AUTH_PATH" && v == "/tmp/grok-state/auth.json"));
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "HTTPS_PROXY" && v == "http://127.0.0.1:19001"));
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "OTEL_SDK_DISABLED" && v == "true"));
+        assert!(COMPAT_OFF
+            .iter()
+            .all(|c| env.iter().any(|(k, v)| k == c && v == COMPAT_OFF_VALUE)));
     }
 
     #[test]
