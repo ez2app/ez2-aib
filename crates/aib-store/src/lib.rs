@@ -11,6 +11,7 @@ mod idem;
 pub mod managed_test;
 mod messages;
 mod migrate;
+pub mod nav_folders;
 pub mod net_allow;
 pub mod perm_templates;
 pub mod ranks;
@@ -37,6 +38,7 @@ pub use messages::{
     MESSAGES_FILE, MESSAGES_SCHEMA, PAGE_MAX, PERSON_WORDS,
 };
 pub use migrate::{Migration, MIGRATIONS};
+pub use nav_folders::{Exists, NavChange, NavFolder, NavItem, NavTree, NavWrite, Place};
 pub use perm_templates::{PermTemplate, PermTemplateLog, TplWrite};
 pub use registry_archive::{ArchivedItem, MergeBatch, MergeStep, SeatNext};
 pub use seat_meta::{ResumeFill, SeatMeta};
