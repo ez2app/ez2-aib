@@ -2081,17 +2081,18 @@ label.rvr{cursor:pointer}
 :root[data-theme="light"] .acsync .acft.old,:root[data-theme="light"] .acl .acm.old,:root[data-theme="light"] .acsync .acsym.bad{color:#9a5600}
 .acc .acq.st{opacity:.6}
 /* Andy 21:3x 整齊一致:第一列 ▸ · 燈 · 名字 · 狀態 · 瀏覽器 · 鈕;收合時第二列固定 5 小時 / 每週 兩格 */
-.acc .ach{display:grid;grid-template-columns:16px 10px minmax(0,1fr) auto 96px 56px;column-gap:6px;align-items:center;margin-bottom:0}
+.acc .ach{display:grid;grid-template-columns:16px 10px minmax(0,1fr) auto 78px 50px;column-gap:5px;align-items:center;margin-bottom:0}
 .acc.open .ach{margin-bottom:6px}
 .acc .ach b,.acc .ach .achn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acc .ach .acs{font-size:11px;white-space:nowrap}
 .acc .acsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0 0 22px}
-.acc .acmeta,.acgx .acmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:5px 0 0 22px;font-size:11px;line-height:1.4;color:var(--dim);min-width:0}
+.acc .acmeta,.acgx .acmeta{display:flex;flex-wrap:nowrap;align-items:center;gap:4px 8px;padding:5px 0 0 22px;font-size:11px;line-height:1.4;color:var(--dim);min-width:0}
 .acgx .acmeta{padding-left:0;margin-bottom:4px}
-.acmeta .acmi{display:inline-flex;align-items:center;gap:2px;min-width:0;max-width:100%;white-space:nowrap}
+.acmeta .acmi{display:inline-flex;align-items:center;gap:1px;min-width:0;white-space:nowrap}
 .acmeta .acml{font-style:normal;color:var(--dim);flex:none}
 .acmeta .acmi b{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acmeta .acma{flex:0 1 auto;min-width:0}
+.acmeta .acma{flex:1 1 0;min-width:0}
+.acmeta .acmpd{flex:none}
 .acmeta .acmpd b{font-variant-numeric:tabular-nums}
 .acmeta .acmp{display:inline-block;padding:0 5px;border-radius:4px;background:var(--panel2);border:1px solid var(--line2);color:var(--text);font-size:10.5px;line-height:16px;font-weight:500;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acmeta .acmp.emp{background:transparent;border-color:transparent;color:var(--dim);padding:0}
@@ -2139,6 +2140,7 @@ label.rvr{cursor:pointer}
 .arrow .arbr{background:var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%239aa0a6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 6px center;color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 20px 2px 7px;font:inherit;font-size:12px;max-width:110px;min-width:0;flex:0 1 auto;width:auto;appearance:none;-webkit-appearance:none;cursor:pointer}
 .arrow[data-armenu]{cursor:pointer}.arrow[data-armenu]:hover{background:var(--panel2)}.arrow[data-armenu]:focus-visible{outline:2px solid var(--gold);outline-offset:1px}.arrow .archv{flex:0 0 auto;color:var(--dim);display:inline-flex}
 .arrow .armenu,.arrow .arsub{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-left:24px}
+.arrow .arsubmeta{flex-basis:100%;padding-left:24px;font-size:11px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .arrow .armenu{justify-content:flex-end}
 .arrow .arwarn{font-size:12px;color:var(--red)}
 .arbox .arib{border:0;background:none;color:var(--dim);cursor:pointer;font:inherit;font-size:14px;padding:0 2px}

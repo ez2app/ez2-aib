@@ -39,6 +39,11 @@
     if (body !== undefined) { h['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     let r;
     try { r = await fetch(path, init); } catch (e) { throw new ApiError(0, 'offline', String(e)); }
+    const bld = r.headers && typeof r.headers.get === 'function' ? r.headers.get('x-aibd-build') : '';
+    if (bld) {
+      if (!S.__build) S.__build = bld;
+      else if (S.__build !== bld && !S.__reloading) { S.__reloading = true; try { location.reload(); } catch (_) { /* ignore */ } }
+    }
     let j = {};
     try { j = await r.json(); } catch (e) { j = {}; }
     if (j && typeof j === 'object' && !Array.isArray(j) && typeof dryNote === 'function') dryNote(j); // 08de5 預覽試跑:回應帶 dry_run 就亮色帶
@@ -3274,13 +3279,30 @@
     const form = editing
       ? `<div class="acmf" data-acmform="${esc(k)}"><label><span>方案</span><input type="text" class="acmin" data-acm="plan" maxlength="32" placeholder="${esc(m.plan || '例:Pro / Max')}" value="${esc(loc.plan || m.plan || '')}"></label><label><span>最後付款</span><input type="date" class="acmin acmd" data-acm="paid" value="${esc(loc.paid_at || m.paid || '')}"></label><span class="acmfa"><button type="button" class="k g" data-acmsave="${esc(k)}">存</button>${m.hasLocal ? `<button type="button" class="k" data-acmclr="${esc(k)}" title="清除手動填寫，恢復自動偵測">自動</button>` : ''}<button type="button" class="k" data-acmcancel="1">取消</button></span></div>`
       : '';
-    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span><span class="acmi acmpd" title="${esc(paidTip)}"><i class="acml">最後付款：</i><b>${esc(m.paid || '—')}</b></span><button type="button" class="acmedit" data-acmedit="${esc(k)}" title="編輯 ${esc(nm)} 方案與最後付款時間" aria-label="編輯 ${esc(nm)} 方案與最後付款時間">✎</button></div>${form}`;
+    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span><span class="acmi acmpd" title="${esc(paidTip)}"><i class="acml">付款：</i><b>${esc(m.paid || '—')}</b></span><button type="button" class="acmedit" data-acmedit="${esc(k)}" title="編輯 ${esc(nm)} 方案與最後付款時間" aria-label="編輯 ${esc(nm)} 方案與最後付款時間">✎</button></div>${form}`;
+  }
+  function acuMetaFor(key, fallbackKey) {
+    const P = (S.acu && S.acu.profiles) || {};
+    const auto = P[key] || (fallbackKey ? P[fallbackKey] : null) || {};
+    const loc = acuMetaLocal(key);
+    const plan = loc.plan || auto.plan || '';
+    const paid = loc.paid_at || auto.paid_at || '';
+    return {
+      account: auto.account || '',
+      plan,
+      planSrc: loc.plan ? '手動記錄' : auto.plan ? '自動偵測' : '',
+      paid,
+      paidSrc: loc.paid_at ? '手動記錄' : auto.paid_at ? '自動偵測' : '',
+      renews: auto.renews_at || '',
+      hasLocal: !!(loc.plan || loc.paid_at),
+    };
   }
   function acuSyncRow(k, mine, nowS, openBtn) {
-    const at = mine.reduce((m, r) => Math.max(m, acuAt(r)), 0), age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = age === null || age > ACU_OLD;
-    const y = (S.acuSync && S.acuSync[k]) || {}, can = acuCanSync(), wait = !!(y.busy || (y.until && Date.now() < y.until));
+    const noQuota = ACU_NO_QUOTA.includes(k);
+    const at = mine.reduce((m, r) => Math.max(m, acuAt(r)), 0), age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = !noQuota && (age === null || age > ACU_OLD);
+    const y = (S.acuSync && S.acuSync[k]) || {}, can = acuCanSync() && !noQuota, wait = !!(y.busy || (y.until && Date.now() < y.until));
     const d = at ? new Date(at) : null, hm = d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
-    const when = at ? '量到 ' + hm + '(' + acuAgo(age) + ')' : '還沒量到過';
+    const when = noQuota ? '此品牌 CLI 未提供額度查詢' : (at ? '量到 ' + hm + '(' + acuAgo(age) + ')' : '還沒量到過');
     const hint = old ? (can ? ' · 太舊了,按同步' : ' · 太舊了') : '';
     const btn = can ? `<button type="button" class="k acsy" data-acusync="${esc(k)}"${wait ? ' disabled' : ''}>${y.busy ? '同步中…' : '⟳ 同步上限'}</button>` : '';
     const acts = (openBtn || btn) ? `<span class="acacts">${openBtn || ''}${btn}</span>` : '';
@@ -3513,7 +3535,10 @@
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
       const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(typeof A.renV === 'string' ? A.renV : a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
       const grip = canMove ? '<span class="evdrag argrip" aria-hidden="true"></span>' : '';
-      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${typeof achMini === 'function' ? `<div class="armini">${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
+      const am = typeof acuMetaFor === 'function' ? acuMetaFor(a.first ? pv : a.id, a.first ? null : null) : null;
+      const amBits = am ? [am.account ? '帳號：' + am.account : '', am.plan ? '方案：' + am.plan : '', am.paid ? '最後付款：' + am.paid : ''].filter(Boolean) : [];
+      const amHtml = amBits.length ? `<div class="arsubmeta">${esc(amBits.join(' · '))}</div>` : '';
+      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${typeof achMini === 'function' ? `<div class="armini">${achMini(Array.isArray(a.usage) ? a.usage : [])}</div>` : ''}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
@@ -9362,7 +9387,7 @@
     provider: '這個品牌還不能從頁面重新登入', login_in_parent: '預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁', login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',
     login_running: '已經有一輪登入在跑', login_cooling: '剛登入過,30 秒後再按', provider_not_listed: '這台的開席清單沒有這個品牌',
     login_not_started: '登入程式開不起來', url_host_refused: '登入程式給的網址不是官方登入頁,沒有轉給你', no_url: '登入程式 20 秒內沒給登入網址',
-    relogin_built_in_page_only: '只有這台內建的頁面能重新登入', unknown_act_type: '這版 AIB 還不能從頁面重新登入',
+    relogin_built_in_page_only: '只有這台內建的頁面能重新登入', page_only: '這個配對是換版前延續來的，請先點「重新配對」後再加帳號或重綁', unknown_act_type: '這版 AIB 還不能從頁面重新登入',
     owner_check_unavailable: '這台問不到指紋,沒有開始', owner_check_not_approved: '指紋沒按過(取消、逾時或已用過),沒有開始',
     finger_denied: '指紋取消了,沒有開始', finger_expired: FINGER_GONE + ';沒有開始,要的話再按一次', finger_timeout: '等了 2 分鐘沒按指紋,' + FINGER_GONE + ';沒有開始',
     timeout: '10 分鐘內沒登入完,這一輪結束了', exit_not_0: '登入沒成功(登入程式回報失敗)', not_logged_in: '登入程式結束了,但這台還是沒有登入', code: '碼要 8–512 個字、不能有空白,只能送一次', login_id: '這一輪登入找不到了',
