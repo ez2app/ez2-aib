@@ -14689,8 +14689,8 @@
     try { localStorage.setItem(NP_IDLE_KEY, String(sec)); } catch (e) { /* 沒關係 */ }
     npIdleArm();
   }
-  // b58db 12-15 走查紅:倒數只在 render 時算,頁面安靜就停在 1:00、永遠不遮。設了閒置遮住才開一個每秒的計時器(只在頁面裡算,不問 aibd;R2/R13),
-  // 平常不重畫;最後 30 秒才每秒重畫倒數,到 0 遮住;有動作回到 30 秒以上時重畫一次換回「使用中」。設回不遮就關掉
+  // b58db 12-15 走查紅:倒數只在 render 時算,頁面安靜就停在 1:00、永遠不遮。9ad07 12-15(R2/R13/R15):只掛一個 setTimeout,
+  // 時間設在「剩 30 秒」那一刻;最後 30 秒才每秒一次重畫倒數,到 0 遮住、遮住後不再掛;有動作就重掛;分頁藏起來就清掉,回來重算;設成不遮時一個都沒有
   let npIdleT = 0;
   // aeb5c 12-15 R2:遮住時 Tab / Enter 還碰得到後面的鈕 ⇒ 遮罩以外全部 inert(從遮罩往上到 body,每一層的兄弟都設);打開畫面就拿掉
   const NP_INERT = new Set();
@@ -14707,14 +14707,31 @@
     const btn = ov.querySelector('[data-npunlock]'); if (btn && typeof btn.focus === 'function') btn.focus();
   }
   function npIdleArm() {
-    if (npIdleT) { clearInterval(npIdleT); npIdleT = 0; }
-    if (typeof setInterval !== 'function' || !npIdleGet()) return;
-    npIdleT = setInterval(npIdleTick, 1000);
+    if (npIdleT) { clearTimeout(npIdleT); npIdleT = 0; }
+    if (typeof setTimeout !== 'function' || !npIdleGet() || S.npLocked) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const left = npIdleLeft();
+    if (S.npLocked) return;
+    npIdleT = setTimeout(npIdleTick, left > 30 ? (left - 30) * 1000 : 1000);
   }
   function npIdleTick() {
-    if (!npIdleGet()) { npIdleArm(); return; }
-    const was = S.npLocked, left = npIdleLeft(), near = left <= 30;
+    npIdleT = 0;
+    if (!npIdleGet()) return;
+    const was = S.npLocked, left = npIdleLeft(), near = !S.npLocked && left <= 30;
     if (S.npLocked !== was || near || !!S.npLkNear !== near) { S.npLkNear = near; render(); }
+    npIdleArm();
+  }
+  // 有動作:重算到期時間、重掛那一個計時器;正在倒數就馬上換回「使用中」。遮住時不算(只有按「打開畫面」才打開)
+  function npIdleTouch() {
+    S.npIdleAt = Date.now();
+    if (S.npLocked || !npIdleGet()) return;
+    npIdleArm(); // 到期時間往後 ⇒ 重掛
+    if (S.npLkNear) { S.npLkNear = false; render(); }
+  }
+  function npIdleVis() {
+    if (typeof document !== 'undefined' && document.hidden) { if (npIdleT) { clearTimeout(npIdleT); npIdleT = 0; } return; }
+    const was = S.npLocked; npIdleArm();
+    if (S.npLocked !== was) render();
   }
   function npIdleLeft() {
     const sec = npIdleGet();
@@ -14728,6 +14745,7 @@
   function npCover() {
     S.npLocked = true;
     try { const a = document.activeElement; if (a && a !== document.body && typeof a.blur === 'function') a.blur(); } catch (e) { /* 沒焦點就算了 */ }
+    if (npIdleT) { clearTimeout(npIdleT); npIdleT = 0; } // 遮住後不再掛計時器
   }
   function npSelSet(key) {
     if (!S[key]) S[key] = new Set();
@@ -16593,7 +16611,7 @@
   document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });
   document.addEventListener('click', (e) => {
     const t = e.target;
-    S.npIdleAt = Date.now();
+    npIdleTouch();
     const npTabBtn = t && t.closest ? t.closest('[data-nptab]') : null;
     if (npTabBtn) { S.npLmenu = false; npTabSet(npTabBtn.dataset.nptab); render(); return; }
     const npPchk = t && t.closest ? t.closest('[data-nppchk]') : null;
@@ -16623,7 +16641,7 @@
     const npLockNow = t && t.closest ? t.closest('[data-nplocknow]') : null;
     if (npLockNow) { npCover(); S.npLmenu = false; render(); return; }
     const npUnlock = t && t.closest ? t.closest('[data-npunlock]') : null;
-    if (npUnlock) { S.npLocked = false; S.npIdleAt = Date.now(); render(); return; }
+    if (npUnlock) { S.npLocked = false; S.npLkNear = false; S.npIdleAt = Date.now(); npIdleArm(); render(); return; }
     if (S.npLmenu && !(t && t.closest && t.closest('.np-lockwrap'))) { S.npLmenu = false; render(); }
     const npChatBtn = t && t.closest ? t.closest('[data-npchat]') : null;
     if (npChatBtn) { S.mode = npChatBtn.dataset.npchat; npTabSet('talk'); render(); return; }
@@ -16643,10 +16661,11 @@
   });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
   // 18992 L1:文案說「有在動滑鼠或打字就不倒數」⇒ 移動、捲動、觸控也算有在動(只重算倒數,不會打開遮住的畫面)
-  npIdleArm(); // 開頁時就照存著的設定開計時器(預設不遮 ⇒ 不開)
-  for (const ev of ['pointermove', 'wheel', 'touchstart', 'scroll']) window.addEventListener(ev, () => { S.npIdleAt = Date.now(); }, { passive: true, capture: true });
+  npIdleArm(); // 開頁時就照存著的設定掛計時器(預設不遮 ⇒ 不掛)
+  document.addEventListener('visibilitychange', npIdleVis);
+  for (const ev of ['pointermove', 'wheel', 'touchstart', 'scroll']) window.addEventListener(ev, npIdleTouch, { passive: true, capture: true });
   document.addEventListener('keydown', (e) => {
-    S.npIdleAt = Date.now();
+    npIdleTouch();
     if (e.key === 'Escape') {
       if (S.npLmenu) { S.npLmenu = false; render(); e.stopPropagation(); }
     }
