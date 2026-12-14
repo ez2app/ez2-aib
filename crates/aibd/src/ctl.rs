@@ -1059,13 +1059,11 @@ fn output_after(c: &Client, session: &str, cursor: i64) -> Result<(Vec<String>, 
 /// ([`aibd::seats::talk_args`]). Tools: `seat_list` (the seats of this seat's cabin),
 /// `seat_send` (one text to one of them), `seat_inbox` / `seat_done`, and
 /// `thread_list` / `thread_view` / `thread_send` (the threads of many it is a member of). It calls aibd with the seat's own token
-/// (`AIB_SEAT_TOKEN`), never the start-up token, so aibd knows who is speaking and lets the
+/// ([`aibd::seat_token::seat_pass`]), never the start-up token, so aibd knows who is speaking and lets the
 /// token do nothing else.
 pub fn mcp_run(data_dir: Option<&str>) -> Result<(), String> {
-    let token = std::env::var(aibd::seat_token::ENV)
-        .ok()
-        .filter(|t| !t.is_empty())
-        .ok_or("aibd mcp runs inside a seat (no AIB_SEAT_TOKEN)")?;
+    let token = aibd::seat_token::seat_pass()
+        .ok_or("aibd mcp runs inside a seat (no token in the file AIB_SEAT_TOKEN_FILE names)")?;
     // the aibd that opened the seat says where it is (--data-dir); a session has no AIBD_* env
     let mut c = match data_dir {
         Some(d) => Client::from_run_dir(&Path::new(d).join("run"))?,
@@ -1090,10 +1088,7 @@ pub fn now_gate_run(data_dir: Option<&str>) -> u8 {
         return 0;
     }
     let hook: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
-    let Some(token) = std::env::var(aibd::seat_token::ENV)
-        .ok()
-        .filter(|t| !t.is_empty())
-    else {
+    let Some(token) = aibd::seat_token::seat_pass() else {
         return 0;
     };
     let client = || match data_dir {

@@ -8,7 +8,7 @@
 //!   written since the turn began; or it was, but the stage is done (`reply` / `decide` /
 //!   done = total) and the line lacks `track`, `why` or `idea` (1.x 11-12 review rule).
 //! - **Lets go** (exit 0): `stop_hook_active` (Claude Code blocks a turn at most once); not a
-//!   seat (no `AIB_SEAT_TOKEN`); a turn with no tools (just talk). And **fails open** — no
+//!   seat (no `AIB_SEAT_TOKEN_FILE`); a turn with no tools (just talk). And **fails open** — no
 //!   transcript, no turn start, aibd not answering — since a gate that wedges every seat's Stop
 //!   is worse than none (1.x rule).
 //! - Reads the transcript from its end and stops at the turn's start, at most [`MAX_SCAN`] bytes.

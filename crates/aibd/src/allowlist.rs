@@ -703,6 +703,7 @@ pub fn seat_owned(name: &str) -> bool {
     SEAT_ENV.iter().any(|s| env_name_eq(s, name))
         // S89-talk-1: the seat's own token is aibd's to give, never a request's
         || env_name_eq(crate::seat_token::ENV, name)
+        || env_name_eq(crate::seat_token::OLD_ENV, name)
         // G1: nor the old code of a moved seat
         || env_name_eq(SEAT_CODE_ENV, name)
 }
@@ -842,10 +843,9 @@ mod tests {
         assert!(seat_owned("AIB_SEAT_ID"));
         assert!(!seat_owned("AIB_SEAT"));
         // S89-talk-1: a request cannot hand a session some seat's token
-        assert!(
-            seat_owned("AIB_SEAT_TOKEN"),
-            "reason: seat_token_env_from_request"
-        );
+        for n in ["AIB_SEAT_TOKEN", "AIB_SEAT_TOKEN_FILE"] {
+            assert!(seat_owned(n), "reason: seat_token_env_from_request {n}");
+        }
         // G1: nor name itself a moved seat's old code, even when the policy lists the name
         let listed = SessionPolicy {
             programs: vec![],

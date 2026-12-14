@@ -377,7 +377,7 @@ pub enum Caller {
     StartupToken,
     /// A page credential from pairing.
     Page(PageAccess),
-    /// S89-talk-1: a seat's own token (its provider's `AIB_SEAT_TOKEN`); the digest only.
+    /// S89-talk-1: a seat's own token ([`crate::seat_token`]); the digest only.
     /// It lists the seats of its cabin and sends to one; nothing else.
     Seat(crate::seat_token::Key),
 }
