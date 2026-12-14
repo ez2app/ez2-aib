@@ -4284,6 +4284,31 @@ fn relay_claude_context_tail(session_id: &str) -> Option<String> {
     ))
 }
 
+/// The folder claude keeps its turns in when no account folder is given: `CLAUDE_CONFIG_DIR`,
+/// else the user's `~/.claude`, as revive reads it (not AIB's home: pv21 looked in
+/// `~/.ez2-aib/.claude` and flipped every restart to a new conversation; 18992 REVIEW rejoin).
+fn default_claude_dir(lookup: impl Fn(&str) -> Option<String>) -> Option<std::path::PathBuf> {
+    lookup("CLAUDE_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| home_dir(&lookup).map(|h| h.join(".claude")))
+}
+
+/// Whether a claude seat's `--resume <id>` must start as `--session-id <id>` instead: when
+/// `<id>.jsonl` is in none of the projects of the folder its claude will read (`dir`). No
+/// folder known: nothing to look in, nothing flips.
+fn resume_flips(dir: Option<&std::path::Path>, id: &str) -> bool {
+    let Some(dir) = dir else {
+        return false;
+    };
+    let fname = format!("{id}.jsonl");
+    !std::fs::read_dir(dir.join("projects"))
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.path().join(&fname).is_file())
+}
+
 fn seat_env(seat_id: &str, card: &PersonaCard, moved: Option<&str>) -> Vec<(String, String)> {
     let [seat, uid, sha] = crate::allowlist::SEAT_ENV;
     let mut env = vec![
@@ -4506,19 +4531,13 @@ pub(crate) async fn start_session(
     if claude {
         if let Some(pos) = req.argv.iter().position(|w| w == "--resume") {
             if let Some(id) = req.argv.get(pos + 1).cloned() {
-                let target_base = claude_cfg_dir
+                // the account folder this seat is moved to, else the default one (a seat moved
+                // back to the first account still has to be looked up: its turns may be kept in
+                // the second account's folder; 18992 REVIEW rejoin M 12-15)
+                let look_in = claude_cfg_dir
                     .clone()
-                    .or_else(|| crate::plugins_page::home_now().map(|h| h.join(".claude")));
-                let has_transcript = target_base.as_ref().is_some_and(|dir| {
-                    let fname = format!("{id}.jsonl");
-                    std::fs::read_dir(dir.join("projects"))
-                        .ok()
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .any(|e| e.path().join(&fname).is_file())
-                });
-                if !has_transcript {
+                    .or_else(|| default_claude_dir(|k| std::env::var(k).ok()));
+                if resume_flips(look_in.as_deref(), &id) {
                     req.argv[pos] = "--session-id".to_owned();
                     if mode != crate::site_seat::MODE {
                         if let Some(summary) = relay_claude_context_tail(&id) {
@@ -4764,6 +4783,57 @@ pub(crate) fn new_uuid() -> Result<String, getrandom::Error> {
 
 #[cfg(test)]
 mod tests {
+    /// 18992 REVIEW rejoin 12-15: a seat starts `--session-id` only when the folder its claude
+    /// reads has no `<id>.jsonl` in any project, and keeps `--resume` when it has one or when
+    /// no folder is known
+    #[test]
+    fn only_a_seat_moved_to_an_account_folder_without_its_transcript_starts_anew() {
+        use super::resume_flips;
+        assert!(!resume_flips(None, "c0ffee"), "reason: own_folder_flipped");
+        let acct = tempfile::tempdir().unwrap();
+        assert!(
+            resume_flips(Some(acct.path()), "c0ffee"),
+            "reason: no_projects_kept"
+        );
+        let proj = acct.path().join("projects").join("-tmp-work");
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::write(proj.join("other.jsonl"), "{}\n").unwrap();
+        assert!(
+            resume_flips(Some(acct.path()), "c0ffee"),
+            "reason: other_transcript_counted"
+        );
+        std::fs::write(proj.join("c0ffee.jsonl"), "{}\n").unwrap();
+        assert!(
+            !resume_flips(Some(acct.path()), "c0ffee"),
+            "reason: kept_transcript_flipped"
+        );
+    }
+
+    /// 18992 REVIEW rejoin M 12-15: with no account folder claude reads CLAUDE_CONFIG_DIR, else
+    /// the user's HOME/.claude, never AIB's home
+    #[test]
+    fn the_default_claude_folder_is_claude_config_dir_else_the_users_home() {
+        use super::default_claude_dir;
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        assert_eq!(
+            default_claude_dir(env(&[("CLAUDE_CONFIG_DIR", "/c/acct"), ("HOME", "/h")])),
+            Some(std::path::PathBuf::from("/c/acct")),
+            "reason: config_dir_unread"
+        );
+        assert_eq!(
+            default_claude_dir(env(&[("HOME", "/h"), ("EZ2_AIB_HOME", "/h/.ez2-aib")])),
+            Some(std::path::PathBuf::from("/h/.claude")),
+            "reason: not_users_home"
+        );
+    }
+
     /// 5d33a N7: only a refusal over a repository's settings opens the 壞了 card
     #[test]
     fn a_collect_refused_over_repo_settings_is_told_apart_from_a_git_failure() {
