@@ -4222,6 +4222,68 @@ fn session_refused(e: &ApiError) -> serde_json::Value {
 /// seat's old code as `AIB_SEAT_CODE`, so the 1.x commands it still runs know their seat. The
 /// code is the live move in aibd's own record (`moved`), never a value the seat gave; a seat
 /// without one gets no such name.
+/// Read the last 6 plain-text turns of a Claude session transcript from any existing account
+/// folder so that when a seat switches accounts and opens a fresh `--session-id`, the AI keeps
+/// recent conversation context instead of starting blank.
+fn relay_claude_context_tail(session_id: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    let fname = format!("{session_id}.jsonl");
+    let mut roots = vec![home.join(".claude")];
+    if let Ok(rd) = std::fs::read_dir(home.join(".ez2-aib/state/accounts")) {
+        for e in rd.flatten() {
+            if e.file_name().to_string_lossy().starts_with("claude-") {
+                roots.push(e.path());
+            }
+        }
+    }
+    let found = roots.into_iter().find_map(|root| {
+        std::fs::read_dir(root.join("projects"))
+            .ok()?
+            .flatten()
+            .find_map(|e| {
+                let p = e.path().join(&fname);
+                p.is_file().then_some(p)
+            })
+    })?;
+    let raw = std::fs::read_to_string(found).ok()?;
+    let mut turns: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let kind = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        if kind != "user" && kind != "assistant" {
+            continue;
+        }
+        let text = match v.pointer("/message/content") {
+            Some(serde_json::Value::String(s)) => s.trim().to_owned(),
+            Some(serde_json::Value::Array(arr)) => arr
+                .iter()
+                .filter(|c| c.get("type").and_then(|x| x.as_str()) == Some("text"))
+                .filter_map(|c| c.get("text").and_then(|x| x.as_str()))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .trim()
+                .to_owned(),
+            _ => String::new(),
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let clipped: String = text.chars().take(360).collect();
+        let who = if kind == "user" { "User" } else { "Assistant" };
+        turns.push(format!("- **{who}**: {clipped}"));
+    }
+    if turns.is_empty() {
+        return None;
+    }
+    let tail: Vec<String> = turns.into_iter().rev().take(6).rev().collect();
+    Some(format!(
+        "## Account Relay Context Handoff (recent turns before switching account)\n{}",
+        tail.join("\n")
+    ))
+}
+
 fn seat_env(seat_id: &str, card: &PersonaCard, moved: Option<&str>) -> Vec<(String, String)> {
     let [seat, uid, sha] = crate::allowlist::SEAT_ENV;
     let mut env = vec![
@@ -4415,9 +4477,11 @@ pub(crate) async fn start_session(
     req.env.extend(own_grok);
     // account-relay: if this seat's current account is at its limit (or unbound when another
     // account is #1), automatically switch to the first usable account in order before starting.
-    if !relay_family.is_empty() {
-        crate::account_relay::reassign_if_limited(seat_id, &relay_family);
-    }
+    let switched_account = if !relay_family.is_empty() {
+        crate::account_relay::reassign_if_limited(seat_id, &relay_family)
+    } else {
+        false
+    };
     // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
     // account's folder, only when its guard files are the first account's; never a key (M2)
     let mut claude_cfg_dir: Option<std::path::PathBuf> = None;
@@ -4437,13 +4501,15 @@ pub(crate) async fn start_session(
     // When a Claude seat switches to another account's CLAUDE_CONFIG_DIR, its previous
     // `--resume <id>` transcript lives in the old account's projects/ folder. Flip `--resume`
     // to `--session-id` if `<id>.jsonl` does not exist in the target account folder yet, so
-    // Claude starts cleanly instead of failing with `resume_target_not_found`.
+    // Claude starts cleanly instead of failing with `resume_target_not_found`, and carry over
+    // a brief summary of recent turns into the system prompt so the AI does not lose context.
     if claude {
         if let Some(pos) = req.argv.iter().position(|w| w == "--resume") {
-            if let Some(id) = req.argv.get(pos + 1) {
-                let base = claude_cfg_dir
+            if let Some(id) = req.argv.get(pos + 1).cloned() {
+                let target_base = claude_cfg_dir
+                    .clone()
                     .or_else(|| crate::plugins_page::home_now().map(|h| h.join(".claude")));
-                let has_transcript = base.is_some_and(|dir| {
+                let has_transcript = target_base.as_ref().is_some_and(|dir| {
                     let fname = format!("{id}.jsonl");
                     std::fs::read_dir(dir.join("projects"))
                         .ok()
@@ -4454,16 +4520,83 @@ pub(crate) async fn start_session(
                 });
                 if !has_transcript {
                     req.argv[pos] = "--session-id".to_owned();
+                    if mode != crate::site_seat::MODE {
+                        if let Some(summary) = relay_claude_context_tail(&id) {
+                            let priv_dir = st.sessions.private_dir().to_path_buf();
+                            let ctx_path = priv_dir.join(format!("relay-ctx-{seat_id}.md"));
+                            if let Some(pf) = req
+                                .argv
+                                .iter()
+                                .position(|w| w == "--append-system-prompt-file")
+                                .and_then(|i| req.argv.get(i + 1).cloned())
+                            {
+                                let prev = std::fs::read_to_string(&pf).unwrap_or_default();
+                                let merged = format!("{prev}\n\n{summary}");
+                                if std::fs::write(&ctx_path, merged).is_ok() {
+                                    if let Some(i) = req
+                                        .argv
+                                        .iter()
+                                        .position(|w| w == "--append-system-prompt-file")
+                                    {
+                                        if i + 1 < req.argv.len() {
+                                            req.argv[i + 1] =
+                                                ctx_path.to_string_lossy().into_owned();
+                                        }
+                                    }
+                                }
+                            } else if std::fs::write(&ctx_path, summary).is_ok() {
+                                req.argv.push("--append-system-prompt-file".to_owned());
+                                req.argv.push(ctx_path.to_string_lossy().into_owned());
+                            }
+                        }
+                    }
                 }
             }
         }
+    } else if relay_family == "grok" && switched_account {
+        if let Some(pos) = req.argv.iter().position(|w| w == "-r") {
+            req.argv[pos] = "-s".to_owned();
+        }
     }
     // M2 (3e53b PRE-READ r2 1.): a Claude API key account's seat reads its key through aibd's
-    // own helper from the system store; the key is in no argument and no variable
+    // own helper from the system store; the key is in no argument and no variable.
+    // Guard against silent hangs when macOS Keychain blocks ad-hoc/updated builds waiting for
+    // an "Always Allow" prompt by probing `aibd acct-key <id>` with a 2-second timeout first.
     if let Some(id) = crate::account_relay::key_helper_for(seat_id) {
-        let folded = std::env::current_exe()
-            .ok()
-            .and_then(|exe| crate::account_relay::helper_command(&exe, &id))
+        let exe = std::env::current_exe().ok();
+        if let Some(exe_path) = exe.clone() {
+            let probe_id = id.clone();
+            let probe = tokio::task::spawn_blocking(move || {
+                let mut cmd = std::process::Command::new(&exe_path);
+                cmd.args(["acct-key", &probe_id]);
+                let (code, mut out) =
+                    crate::gh_view::run_timed(cmd, &crate::timers::CODESIGN_WAIT, None);
+                let non_empty = !out.iter().all(|b| b.is_ascii_whitespace());
+                out.fill(0);
+                match code {
+                    Some(0) if non_empty => Ok(()),
+                    None => Err("timeout"),
+                    _ => Err("empty"),
+                }
+            })
+            .await
+            .unwrap_or(Err("join"));
+            if let Err(why) = probe {
+                let msg = if why == "timeout" {
+                    "macOS 鑰匙圈正在等待授權（逾時未回應），請先在系統彈窗按「永遠允許」，或重新貼上 API Key 後再試"
+                } else {
+                    "讀不到這組 API Key（鑰匙圈可能被拒絕或遺失），請重新貼上 API Key 或改用下一組可用帳號"
+                };
+                return Err(serde_json::json!({
+                    "code": "keychain_locked",
+                    "reason": "keychain_locked",
+                    "message": msg,
+                }));
+            }
+        }
+        let folded = exe
+            .as_deref()
+            .and_then(|exe| crate::account_relay::helper_command(exe, &id))
             .is_some_and(|cmd| {
                 crate::account_relay::fold_key_helper(
                     &mut req.argv,

@@ -935,22 +935,24 @@ pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
 
 /// Before starting/restarting `seat_id`: first reclaim any recovered OAuth account over an API key,
 /// then if `seat_id`'s current account (or `first` when unbound) is at its limit, automatically
-/// reassign it to the first usable non-full account in order.
-pub fn reassign_if_limited(seat_id: &str, family_name: &str) {
+/// reassign it to the first usable non-full account in order. Returns `true` when `seat_id` was
+/// reassigned to a different account.
+pub fn reassign_if_limited(seat_id: &str, family_name: &str) -> bool {
     if family(family_name).is_none() {
-        return;
+        return false;
     }
     let Some(home) = crate::plugins_page::home_now() else {
-        return;
+        return false;
     };
     if !crate::plugins_page::builtin_on(&home, PLUGIN) {
-        return;
+        return false;
     }
     let _g = lock();
     let mut book = read_book(&home);
     let now = now();
     let mut changed =
         reclaim_oauth_in_book(&mut book, family_name, now, |id| usable(&home, id)).is_some();
+    let mut switched = false;
     let bound = book.seats.get(seat_id).cloned();
     let cur = bound.clone().unwrap_or_else(|| first_id(family_name));
     if bound.is_none() || book.full(&cur, now) {
@@ -958,12 +960,14 @@ pub fn reassign_if_limited(seat_id: &str, family_name: &str) {
             if next != cur {
                 book.seats.insert(seat_id.to_owned(), next);
                 changed = true;
+                switched = true;
             }
         }
     }
     if changed {
         let _ = write_book(&home, &book);
     }
+    switched
 }
 
 /// Pure book transform: promote `acct_id` to position 0 of `family_name`'s global order, and
@@ -1196,6 +1200,18 @@ pub fn is_rate_limit_line(line: &str) -> bool {
         || low.contains("hit your weekly limit")
         || low.contains("hit your limit")
         || low.contains("out of usage credits")
+        || low.contains("credit balance is too low")
+        || low.contains("insufficient_quota")
+        || low.contains("insufficient credits")
+        || low.contains("exceeded your current quota")
+        || low.contains("billing_hard_limit")
+        || low.contains("invalid x-api-key")
+        || low.contains("invalid_api_key")
+        || low.contains("authentication_failed")
+        || low.contains("authentication_error")
+        || low.contains("status 402")
+        || low.contains("http 402")
+        || low.contains("error 402")
         || low.contains("status 429")
         || low.contains("http 429")
         || low.contains("error 429")
@@ -1213,6 +1229,36 @@ pub fn saw_rate_limit(seat_id: Option<&str>, family_name: &str, line: &str) {
         "windows": [],
     });
     saw_quota(seat_id, family_name, &q);
+}
+
+/// Record probed quota windows for a specific account id (e.g. secondary Antigravity accounts).
+pub fn record_seen_usage(account_id: &str, rows: Vec<Value>) {
+    if rows.is_empty() {
+        return;
+    }
+    seen()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(account_id.to_owned(), Value::Array(rows));
+}
+
+/// Variant of [`saw_rate_limit`] when only `seat_id` is known (derives family from `book.seats`).
+pub fn saw_rate_limit_seat(seat_id: &str, line: &str) {
+    if !is_rate_limit_line(line) {
+        return;
+    }
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    let book = read_book(&home);
+    if let Some(fam) = book
+        .seats
+        .get(seat_id)
+        .and_then(|id| id.split(':').next())
+        .map(str::to_owned)
+    {
+        saw_rate_limit(Some(seat_id), &fam, line);
+    }
 }
 
 /// A seat said its account's quota (`usage::apply`): an account at its limit is written so new
@@ -1723,10 +1769,23 @@ fn state_slot() -> &'static std::sync::OnceLock<(AppState, tokio::runtime::Handl
 
 /// At server start (and on every new `等接替`): the relay pass runs on
 /// [`crate::timers::ACCOUNT_RELAY`] while a seat waits, and not otherwise.
+static RECLAIM_TICKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn ensure_started(st: Option<AppState>) {
     if let Some(st) = st {
         if let Ok(h) = tokio::runtime::Handle::try_current() {
             let _ = state_slot().set((st, h));
+            if !RECLAIM_TICKER.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let _ = std::thread::Builder::new()
+                    .name("aibd-oauth-reclaim".into())
+                    .spawn(move || {
+                        let op = crate::timers::ACCOUNT_RELAY.begin(None);
+                        while op.tick() {
+                            reclaim_oauth_all();
+                        }
+                        RECLAIM_TICKER.store(false, std::sync::atomic::Ordering::SeqCst);
+                    });
+            }
         }
     }
     let Some((st, rt)) = state_slot().get().cloned() else {

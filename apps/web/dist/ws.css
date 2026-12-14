@@ -2794,3 +2794,4 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .hrow.rlset{flex-wrap:wrap;gap:4px 8px}.hrow.rlset .hn{flex:0 0 100%}.hrow.rlset .hv{display:flex;flex-wrap:wrap;gap:4px}
 .hrow.rlset [aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
 .hrow.rlset .gkv{flex:0 0 100%;flex-flow:column nowrap}.gkr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.gkr>span:first-child{flex:0 1 9em}.gkn{color:var(--gold)}
+.qlact{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}

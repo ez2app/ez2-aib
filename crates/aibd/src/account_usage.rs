@@ -528,9 +528,12 @@ pub async fn refresh_act(st: crate::api::AppState, body: Value) -> Response {
         let now = crate::sessions::now_rfc3339();
         let mut fresh = fresh_rows(engine, latest, &live, &now);
         if fresh.is_empty() {
-            if let Some((prog, pass)) = agy_probe {
-                fresh = probe_agy_usage(&prog, &pass, &now);
+            if let Some((ref prog, ref pass)) = agy_probe {
+                fresh = probe_agy_usage(prog, pass, &now);
             }
+        }
+        if let Some((ref prog, ref pass)) = agy_probe {
+            probe_agy_secondary_accounts(prog, pass, &now);
         }
         let store = if fresh.is_empty() {
             stored()
@@ -591,8 +594,20 @@ pub fn parse_agy_usage(out: &[u8], now: &str) -> Vec<Value> {
     rows
 }
 
-fn probe_agy_usage(prog: &Path, pass: &[String], now: &str) -> Vec<Value> {
-    let env = crate::provider_login::env_of(pass);
+fn probe_agy_usage_with_home(
+    prog: &Path,
+    pass: &[String],
+    now: &str,
+    home_override: Option<&Path>,
+) -> Vec<Value> {
+    let mut env = crate::provider_login::env_of(pass);
+    if let Some(h) = home_override {
+        env.retain(|(k, _)| k != crate::account_relay::AGY_HOME_ENV);
+        env.push((
+            std::ffi::OsString::from(crate::account_relay::AGY_HOME_ENV),
+            h.as_os_str().to_os_string(),
+        ));
+    }
     let cmd =
         crate::provider_login::command(&crate::agy_pin::program_for_seat(prog), &["usage"], &env);
     let (code, out) = crate::gh_view::run_timed(cmd, &crate::timers::AGY_MODELS_WAIT, None);
@@ -600,6 +615,29 @@ fn probe_agy_usage(prog: &Path, pass: &[String], now: &str) -> Vec<Value> {
         parse_agy_usage(&out, now)
     } else {
         Vec::new()
+    }
+}
+
+fn probe_agy_usage(prog: &Path, pass: &[String], now: &str) -> Vec<Value> {
+    probe_agy_usage_with_home(prog, pass, now, None)
+}
+
+fn probe_agy_secondary_accounts(prog: &Path, pass: &[String], now: &str) {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    let book = crate::account_relay::read_book(&home);
+    for a in book.accounts.iter().filter(|a| a.family == "agy") {
+        let Some(dir) = crate::account_relay::folder_of(&home, &a.id) else {
+            continue;
+        };
+        if !dir.is_dir() {
+            continue;
+        }
+        let rows = probe_agy_usage_with_home(prog, pass, now, Some(&dir));
+        if !rows.is_empty() {
+            crate::account_relay::record_seen_usage(&a.id, rows);
+        }
     }
 }
 
@@ -627,6 +665,7 @@ pub fn maybe_probe_agy(st: &crate::api::AppState) {
         if !rows.is_empty() {
             let _ = keep(rows, true);
         }
+        probe_agy_secondary_accounts(&prog, &pass, &now);
     });
 }
 

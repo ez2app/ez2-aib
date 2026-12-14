@@ -429,7 +429,11 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
                     if let Some(cost) = v.get("total_cost_usd").and_then(Value::as_f64) {
                         crate::account_relay::record_key_spend(sid, cost);
                     }
-                    if v.get("is_error").and_then(Value::as_bool) != Some(true) {
+                    if v.get("is_error").and_then(Value::as_bool) == Some(true) {
+                        if let Some(txt) = v.get("result").and_then(Value::as_str) {
+                            crate::account_relay::saw_rate_limit_seat(sid, txt);
+                        }
+                    } else {
                         crate::account_relay::promote_on_success(sid);
                     }
                 }

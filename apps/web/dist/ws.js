@@ -3413,7 +3413,7 @@
   const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
     no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
     too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了,再按一次', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排',
-    key_format: 'API Key 格式不對(Claude 要 sk-ant- 開頭,長度 20–300)', key_store: '系統鑰匙圈存不進去,沒有加(帳號夾也一併刪了)', key_login_timeout: 'Codex 登入 API Key 60 秒沒結束,沒有加', bad_acct_remove: '這組帳號的代號不對,重新讀過再刪', provider_not_supported: '這家還不能加第 2 組帳號', key_helper: '這一組 API Key 帳號的席開不了', bad_acct_label: '名稱不能用(1–40 字,不能有控制字元或方向字元)', acct: '沒有這組帳號(可能剛被刪掉)' }; // 6770f IFACE r3 / r4 // 6770f IFACE-account-relay r1 另加的三個
+    key_format: 'API Key 格式不對(Claude 要 sk-ant- 開頭,長度 20–300)', key_store: '系統鑰匙圈存不進去,沒有加(帳號夾也一併刪了)', key_login_timeout: 'Codex 登入 API Key 60 秒沒結束,沒有加', bad_acct_remove: '這組帳號的代號不對,重新讀過再刪', provider_not_supported: '這家還不能加第 2 組帳號', key_helper: '這一組 API Key 帳號的席開不了', keychain_locked: 'macOS 鑰匙圈正在等待授權（超過 2 秒未回應），請先在系統彈窗按「永遠允許」，或重新貼上 API Key 後再試', bad_acct_label: '名稱不能用(1–40 字,不能有控制字元或方向字元)', acct: '沒有這組帳號(可能剛被刪掉)' }; // 6770f IFACE r3 / r4 // 6770f IFACE-account-relay r1 另加的三個
   const arErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return AR_ERR[rc] || errText(e); };
   const arHas = (t) => typeof hasAct === 'function' && hasAct(t) === true; // 測試把 AI 登入卡單獨切出來跑時沒有 hasAct = 當舊 aibd
   async function arLoad(force) {
@@ -3679,8 +3679,29 @@
         return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
       }
       const activeAcct = relay && typeof arInUse === 'function' ? arInUse(k) : null;
+      const activeIsKey = !!(activeAcct && activeAcct.method === 'api_key');
       const activeMetaKey = activeAcct && !activeAcct.first ? activeAcct.id : k;
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${pick}<span class="acbtn">${btn}</span></div>${acuMetaRow(k, nm, activeMetaKey)}${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS, openBtn)}</div>`;
+      const cardDot = activeIsKey ? (activeAcct.state === 'limit' ? 'hr' : 'hg') : dot;
+      let cardMetaRow = acuMetaRow(k, nm, activeMetaKey);
+      let cardLines = lines;
+      let cardSum = sum;
+      if (activeIsKey) {
+        const spent = Number(activeAcct.spent_usd) || 0;
+        const cap = typeof activeAcct.cap_usd === 'number' && activeAcct.cap_usd > 0 ? activeAcct.cap_usd : null;
+        const pct = cap ? Math.min(100, Math.round((spent / cap) * 100)) : 0;
+        const kBand = cap ? acuBand(pct) : 'ok';
+        const kCells = Array.from({ length: 10 }, (_, q) => `<i class="${cap && (q < Math.round(pct / 10) || (q === 0 && spent > 0)) ? 'on' : ''}"></i>`).join('');
+        const kText = cap ? `$${spent.toFixed(2)} / $${cap.toFixed(2)}` : `$${spent.toFixed(2)}（不限）`;
+        const provObj = arAccts(k).P;
+        const recAt = provObj && Number(provObj.oauth_earliest_reset) > nowS ? Number(provObj.oauth_earliest_reset) : 0;
+        const recHtml = recAt ? `<div class="arnote">⏳ 目前由 API Key 備援；OAuth 帳號預計 ${esc(arHm(recAt))} 恢復後將自動切回</div>` : '';
+        const kLabel = activeAcct.label || activeAcct.id;
+        const kTail = activeAcct.key_last4 ? ` · 尾碼 ${activeAcct.key_last4}` : '';
+        cardMetaRow = `<div class="acmeta"><span class="acme"><i class="acml">帳號：</i><b title="${esc(kLabel)}">${esc(kLabel)}</b></span><span class="acmsep"></span><span class="acmp-w"><i class="acml">方案：</i><span class="acmp">API Key${esc(kTail)}</span></span></div>`;
+        cardLines = `<div class="acl ${kBand}"><span class="acn">API 額度</span><span class="acb" role="img" aria-label="API 額度 ${esc(kText)}">${kCells}</span><b class="acp">${esc(cap ? pct + '%' : '$' + spent.toFixed(2))}</b><span class="acm">${esc(kText)}</span></div>${recHtml}`;
+        cardSum = `<span class="acq ${kBand}"><i>API 額度</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${cap && (q < Math.round(pct / 10) || (q === 0 && spent > 0)) ? 'on' : ''}"></u>`).join('')}</span><b>${esc(kText)}</b></span>`;
+      }
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${cardDot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${pick}<span class="acbtn">${btn}</span></div>${cardMetaRow}${flow}${note}${open ? cardLines + arHtml(k) : `<div class="acsum">${cardSum}</div>`}${acuSyncRow(k, mine, nowS, openBtn)}</div>`;
     };
     // 一張卡畫錯只壞那一張(寫原因),其他家照常;不讓例外一路丟到 render 把整頁清空
     const cards = P.map(([k, nm]) => { try { return one([k, nm]); } catch (err) { try { console.error('aiLogin card', k, err); } catch (_) { /* 沒有 console */ } return `<div class="acc acerr" role="alert"><div class="ach"><b>${esc(nm)}</b><span class="acs">這張卡畫不出來</span></div><div class="acnote bad">${esc(String((err && err.message) || err).slice(0, 160))}</div></div>`; } });
@@ -6136,39 +6157,54 @@
     return low.includes('hit your weekly limit') || low.includes('hit your limit') || low.includes('out of usage credits')
       || low.includes('rate limit') || low.includes('rate_limit') || low.includes('quota exceeded')
       || low.includes('resource_exhausted') || low.includes('usage limit') || low.includes('limit reached')
+      || low.includes('credit balance is too low') || low.includes('insufficient_quota') || low.includes('insufficient credits')
+      || low.includes('invalid x-api-key') || low.includes('invalid_api_key') || low.includes('authentication_failed')
+      || low.includes('status 402') || low.includes('http 402')
       || low.includes('too many requests') || low.includes('http 429') || low.includes('status 429');
+  }
+  function isBillingOrKeyError(tx) {
+    const low = String(tx || '').toLowerCase();
+    return low.includes('credit balance is too low') || low.includes('insufficient_quota') || low.includes('insufficient credits')
+      || low.includes('invalid x-api-key') || low.includes('invalid_api_key') || low.includes('authentication_failed')
+      || low.includes('status 402') || low.includes('http 402');
   }
   function limitCardHtml(bk, bn, rawText, seatId) {
     const lang = typeof askLang === 'function' ? askLang() : 'zh';
+    const isKeyErr = isBillingOrKeyError(rawText);
     const L = {
       zh: {
-        title: bn + ' 目前使用的帳號已達到使用上限',
+        title: isKeyErr ? bn + ' API Key 餘額不足或金鑰無效' : bn + ' 目前使用的帳號已達到使用上限',
         relayTitle: '已自動輪替到下一組可用帳號',
-        relayFoot: '按「停止 → 再啟動」或新開席將自動切換；驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號',
+        relayFoot: '驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號；OAuth 恢復後自動切回',
+        switchBtn: '⚡ 立即切換並重送剛才這句',
         acct: '帳號', plan: '方案', exp: '到期',
       },
       en: {
-        title: 'The current ' + bn + ' account has reached its usage limit',
+        title: isKeyErr ? bn + ' API Key has insufficient balance or is invalid' : 'The current ' + bn + ' account has reached its usage limit',
         relayTitle: 'Automatically queued next available account',
-        relayFoot: 'Click Stop → Restart or open a new seat to switch; once verified working, it is promoted to #1 for all conversations of this brand',
+        relayFoot: 'Once verified working, promoted to #1 for all conversations of this brand; auto-reclaims OAuth on recovery',
+        switchBtn: '⚡ Switch now & resend last message',
         acct: 'Account', plan: 'Plan', exp: 'Expires',
       },
       ja: {
-        title: '現在使用中の ' + bn + ' アカウントが上限に達しました',
+        title: isKeyErr ? bn + ' API Key の残高不足または無効なキーです' : '現在使用中の ' + bn + ' アカウントが上限に達しました',
         relayTitle: '次の利用可能なアカウントに自動輪替します',
-        relayFoot: '「停止 → 再起動」または新規席で切替；動作確認後に全会話の第 1 順位へ自動昇格し同ブランドへ適用します',
+        relayFoot: '動作確認後に全会話の第 1 順位へ自動昇格し同ブランドへ適用します',
+        switchBtn: '⚡ 今すぐ切替して直前の送信を再送',
         acct: 'アカウント', plan: 'プラン', exp: '期限',
       },
       ko: {
-        title: '현재 사용 중인 ' + bn + ' 계정이 사용 한도에 도달했습니다',
+        title: isKeyErr ? bn + ' API Key 잔액 부족 또는 유효하지 않은 키입니다' : '현재 사용 중인 ' + bn + ' 계정이 사용 한도에 도달했습니다',
         relayTitle: '다음 사용 가능한 계정으로 자동 전환 대기 중',
-        relayFoot: '「중지 → 재시작」또는 새 좌석 열기 시 전환되며, 정상 작동 확인 후 같은 브랜드 전체 대화의 1순위로 자동 승격됩니다',
+        relayFoot: '정상 작동 확인 후 같은 브랜드 전체 대화의 1순위로 자동 승격됩니다',
+        switchBtn: '⚡ 지금 전환하고 방금 메시지 다시 보내기',
         acct: '계정', plan: '요금제', exp: '만료',
       },
     }[lang] || {
-      title: bn + ' 目前使用的帳號已達到使用上限',
+      title: isKeyErr ? bn + ' API Key 餘額不足或金鑰無效' : bn + ' 目前使用的帳號已達到使用上限',
       relayTitle: '已自動輪替到下一組可用帳號',
-      relayFoot: '按「停止 → 再啟動」或新開席將自動切換；驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號',
+      relayFoot: '驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號；OAuth 恢復後自動切回',
+      switchBtn: '⚡ 立即切換並重送剛才這句',
       acct: '帳號', plan: '方案', exp: '到期',
     };
     const pk = bk === 'agy' ? 'gemini' : bk;
@@ -6179,7 +6215,7 @@
     const bars = typeof achMini === 'function' ? achMini(mine) : '';
     const resetM = /resets\s+([^·\n]+)/i.exec(String(rawText || ''));
     const resetBit = resetM ? `（${esc(resetM[0].trim())}）` : '';
-    const limitBox = `<div class="qlcard" role="status"><div class="qlt">⚠️ ${esc(L.title)}${resetBit}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(m.account || '—')}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(m.plan || '—')}</span></span><span>${esc(L.exp)}：<b>${esc(m.renews || '—')}</b></span></div><div class="qlbars">${bars}</div></div>`;
+    const limitBox = `<div class="qlcard" role="status"><div class="qlt">⚠️ ${esc(L.title)}${resetBit}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(m.account || '—')}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(m.plan || (isKeyErr ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(m.renews || '—')}</b></span></div><div class="qlbars">${bars}</div></div>`;
     const nextAcct = typeof arOn === 'function' && arOn(pk) ? arInUse(pk) : null;
     if (!nextAcct || (seatAcctId && nextAcct.id === seatAcctId)) return limitBox;
     const nextKey = nextAcct.first ? pk : nextAcct.id;
@@ -6187,7 +6223,8 @@
     const nextRows = Array.isArray(nextAcct.usage) && nextAcct.usage.length ? nextAcct.usage : (nextAcct.first ? mine : []);
     const nextBars = typeof achMini === 'function' ? achMini(nextRows) : '';
     const nextDisp = nm2.account || nextAcct.label || nextAcct.id;
-    const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(L.relayFoot)}</div></div>`;
+    const switchBtn = seatId ? `<div class="qlact"><button type="button" class="k g" data-qlswitch="${esc(seatId)}"${S.sending ? ' disabled' : ''}>${esc(L.switchBtn)}</button></div>` : '';
+    const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(L.relayFoot)}</div>${switchBtn}</div>`;
     return limitBox + relayBox;
   }
   function outCard(lg, key, text, at, open, act) {
@@ -15311,6 +15348,37 @@
     const msw = x.closest('[data-msw]'); if (msw) { const sid = msw.dataset.msw; mswOpen(sid, msw.dataset.mswcard, msw.dataset.mswtop ? 'top' : 'card'); render(); if (S.mswap) mswFocus(); else mswBack(); return; }
     if (x.closest('[data-mswgo]')) return mswGo();
     if (x.closest('[data-mswx]')) return mswShut();
+    const qls = x.closest('[data-qlswitch]');
+    if (qls && !S.sending) {
+      const sid = qls.dataset.qlswitch;
+      const se = lastSession(sid);
+      const evs = (S.evs && S.evs[sid]) || [];
+      let lastPrompt = '';
+      for (let i = evs.length - 1; i >= 0; i--) {
+        const p = evs[i] && evs[i].payload;
+        if (evs[i].kind === 'input' && p && typeof p.text === 'string' && p.text.trim()) { lastPrompt = p.text.trim(); break; }
+      }
+      S.sending = true; render();
+      try {
+        if (se && (se.state === 'running' || se.state === 'pending')) {
+          await act('session_stop', { session_id: se.id || se.session_id });
+          await new Promise((r) => setTimeout(r, 700));
+        }
+        await fingerAct('seat_restart', { seat_id: sid, idem_key: idem() });
+        await arLoad(true);
+        await tick(true);
+        say('🧩 已切換帳號並重新啟動 @' + seatName(seatById(sid) || { seat_id: sid }) + (lastPrompt ? '，正在重送剛才這句…' : ''));
+        if (lastPrompt) {
+          await new Promise((r) => setTimeout(r, 800));
+          S.sending = false;
+          await sendSeat(sid, lastPrompt);
+          return;
+        }
+      } catch (e) {
+        say(arErr(e), 'err');
+      }
+      S.sending = false; render(); tick(true); return;
+    }
     const rs = x.closest('[data-restart]');
     if (rs && !S.sending) {
       S.sending = true; render();
