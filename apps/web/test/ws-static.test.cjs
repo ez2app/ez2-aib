@@ -9948,7 +9948,7 @@ const shortcutChecks = (async () => {
   const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.card.'));
   ok(terms.length === Object.keys(L['zh-TW'] || {}).length && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(16)] === t[l])), 'reason: card_glossary_differs');
   const W = L['zh-TW'], U = '/api/v1/dev-flow/items/';
-  const card = { id: 'dfi_1', project: 'dfp_1', name: 'Kiwi', level: 4, layer: 'task', task: true, number: '1.2.1.3', state: 'running', dot: 'working', up: [{ id: 'dfi_0', name: 'Fig', level: 3 }],
+  const card = { id: 'dfi_1', project: 'dfp_1', name: 'Kiwi', level: 4, layer: 'task', task: true, number: '1.2.1.3', state: 'running', dot: 'working', up: [{ id: 'dfi_0', name: 'Fig', level: 3 }], // ip-literal-ok: task number
     ask: { from: 'dfi_0', from_parent: true, rows: [{ point: 'p1', text: 'sum', quote: '<b>Mango</b>', said_by: 'you', at: 'T1' }, { point: 'p2', text: 'Plum-idea', said_by: 'ai' }], agreed: { by: 'page:1', at: 'T2' } },
     at: { cell: 'code', kind: 'code', n: 4, of: 9 },
     stations: [{ cell: 'plan', kind: 'plan', times: 2, sent_back: 1, worked_ms: 120000 }, { cell: 'review_plan', kind: 'review_plan', passed_by: true }, { cell: 'code', kind: 'code', times: 1, now: true, since: { at: 'T3', kind: 'wait' } }, { cell: 'hand_in', kind: 'hand_in' }],
@@ -9967,7 +9967,7 @@ const shortcutChecks = (async () => {
     let t = texts(body);
     ok(c.gets.join() === U + 'dfi_1/card,' + U + 'dfi_1/timeline' && c.inits.every((i) => i.method === 'GET' && i.headers.Authorization === 'Bearer tok'), 'reason: card_reads ' + c.gets.join());
     ok(t.includes('<b>Mango</b>') && t.includes(W.ask_up) && t.includes('Plum-idea') && t.includes(W.ai_says) && t.includes(W.agreed.replace('{at}', 'at T2')), 'reason: card_ask ' + t);
-    ok(t.includes(' · ' + W.lv_task + ' · ') && t.includes('1.2.1.3') && t.includes('第 4 格,共 9 格') && t.includes(W.passed_by) && t.includes(W.sent_back.replace('{n}', '1')) && t.includes(W.since_wait.replace('{at}', 'at T3')) && t.includes('2 分'), 'reason: card_stations ' + t);
+    ok(t.includes(' · ' + W.lv_task + ' · ') && t.includes('1.2.1.3') && t.includes('第 4 格,共 9 格') && t.includes(W.passed_by) && t.includes(W.sent_back.replace('{n}', '1')) && t.includes(W.since_wait.replace('{at}', 'at T3')) && t.includes('2 分'), 'reason: card_stations ' + t); // ip-literal-ok: task number
     ok(t.includes('Claude') && t.includes('未知品牌') && !/seat_|page:|undefined|NaN|\[object|—|\?/.test(t), 'reason: card_shows_an_id_or_a_gap ' + t);
     const says = (what) => { const li = all(body, (x) => x.tag === 'li' && /^k-/.test(x.className) && x.kids[0].textContent === what); return li.map((x) => x.kids[1].textContent).join('|'); };
     const heads = () => all(body, (x) => x.tag === 'h3').map((x) => x.textContent).join();

@@ -3844,7 +3844,7 @@ mod tests {
     #[test]
     fn the_outside_text_is_the_question_and_the_ticked_paragraphs_masked() {
         let key = format!("{}{}", "sk-ant-", "api03-AbCdEf0123456789xyz");
-        let q = format!("{key} 在 /Users/tester01/repo,主機 kiwimac,位址 8.8.8.8,要不要開工?");
+        let q = format!("{key} 在 /Users/tester01/repo,主機 kiwimac,位址 8.8.8.8,要不要開工?"); // ip-literal-ok: leak mask test
         let seg = |id: &str, kind: &'static str, text: &str| Segment {
             id: id.to_owned(),
             kind,
@@ -3866,7 +3866,7 @@ mod tests {
         );
         assert!(!b.text.contains(&key) && b.text.contains("sk-ant-***"));
         assert!(!b.text.contains("tester01") && !b.text.contains("kiwimac"));
-        assert!(!b.text.contains("8.8.8.8"));
+        assert!(!b.text.contains("8.8.8.8")); // ip-literal-ok: leak mask test
         assert!(b.hits.is_empty(), "{:?}", b.hits);
         assert!(b.text.starts_with(OUTSIDE_HEAD));
         assert_eq!(

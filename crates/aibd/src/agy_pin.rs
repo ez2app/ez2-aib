@@ -317,7 +317,7 @@ mod tests {
             ("", None),
             ("agy 1.6.0", None),
             ("1.6", None),
-            ("1.6.0.1", None),
+            ("1.6.0.1", None), // ip-literal-ok: four-part version
             ("1.6.0-rc1", None),
         ] {
             assert_eq!(newer_than(said, "1.5.29").as_deref(), want, "{said:?}");
