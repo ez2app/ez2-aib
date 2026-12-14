@@ -1518,6 +1518,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         }
         // the AI accounts' usage the probes wrote; read only, nothing of the caller's is used
         Some(crate::account_usage::KIND) => {
+            crate::account_usage::maybe_probe_agy(&st);
             return crate::account_usage::page_act().await;
         }
         // r9-3 帳號卡 (afb95 OPINION-login-hover-account-card C7): who each provider is logged in

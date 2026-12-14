@@ -3211,7 +3211,7 @@
   // 新舊 / 標橘看數字是什麼時候量到的(observed_at);aibd 存下的時間(fetched_at)只在沒有 observed_at 時退用(9ad07 REVIEW-usage-refresh-ed7e85188d M1 / 5b560:按同步時舊串流行的 fetched_at 會被蓋成現在,幾小時前的數字變「剛剛」、橘色被洗掉)
   const acuAt = (r) => { const t = Date.parse(String((r && (r.observed_at || r.fetched_at)) || '')); return Number.isFinite(t) ? t : 0; };
   const acuCanSync = () => typeof hasAct === 'function' && hasAct('account_usage_refresh') === true;
-  const ACU_NO_QUOTA = ['gemini', 'copilot', 'grok']; // 席串流不講額度的(18992 12-09):按同步一律 no_open_seat
+  const ACU_NO_QUOTA = ['copilot', 'grok']; // 席串流不講額度的(18992 12-09):按同步一律 no_open_seat
   async function acuSync(k) {
     if (!ACU_ENGINE[k] || !acuCanSync()) return;
     const Y = S.acuSync || (S.acuSync = {}), y = Y[k] || (Y[k] = {});
@@ -3567,8 +3567,10 @@
       const dot = full ? 'hr' : used.has(k) || mine.length ? 'hg' : '';
       // Andy 12-09 r7「Codex 按重綁整個畫面暴掉」:重綁進行中 relogHtml 回的是整張登入卡(device 模式)或貼碼列,原本塞進標題列右邊的 .acbtn 小格 ⇒ 左欄被撐爛。
       // 進行中:標題列只留一顆停用的「重綁中…」,登入卡 / 貼碼列放到標題列下面整寬的 .acrl(多帳號接力時標題列沒有鈕,也照樣看得到)
-      const RLx = RELOG_NAME[k] && S.relog && S.relog.provider === k && !S.relog.done ? S.relog : null;
-      const btn = RELOG_NAME[k] ? (RLx ? '<button type="button" class="k" disabled>重綁中…</button>' : relogHtml(k, true).replace('>登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>')) : '<button type="button" class="k apic" data-add="1" title="開席 / 檢查">開席</button>';
+      const rk = k === 'gemini' ? 'agy' : k;
+      const RLx = RELOG_NAME[k] && S.relog && S.relog.provider === rk && !S.relog.done ? S.relog : null;
+      const btn = RELOG_NAME[k] ? (RLx ? '<button type="button" class="k" disabled>重綁中…</button>' : relogHtml(k, true).replace('>登入 ' + RELOG_NAME[k] + '</button>', '>重綁</button>')) : '';
+      const openBtn = `<button type="button" class="k apic" data-add="1" data-openpv="${esc(rk)}" title="開 ${esc(nm)} 新席">開席</button>`;
       const flow = RLx ? `<div class="acrl">${relogHtml(k, true)}</div>` : '';
       const lines = fresh.length ? fresh.map((r) => acuLine(r, nowS)).join('') : `<div class="acl st"><span class="acm">${S.acu ? '還沒有用量紀錄' : '讀取中…'}</span></div>`;
       const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k); // ebab8 09:45:有帳號接力時標題列只留狀態字,瀏覽器與重綁只在每組那一列
@@ -3581,7 +3583,7 @@
         const n = Math.min(10, Math.round(r.used_pct / 10));
         return `<span class="acq${old ? ' st' : ' ' + acuBand(r.used_pct)}" title="${old ? '過期(超過 6 小時沒量)' : ''}"><i>${w === '5h' ? '5小時' : '每週'}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`; };
       const sum = slot('5h') + slot('7d');
-      const RL = S.relog && S.relog.provider === k ? S.relog : null, no = RELOG_NAME[k] ? (typeof loginNo === 'function' ? loginNo(k) : '') : ''; // ebab8 10:27:重綁結果寫成卡片裡一行白話,不擠在標題列按鈕底下
+      const RL = S.relog && S.relog.provider === rk ? S.relog : null, no = RELOG_NAME[rk] ? (typeof loginNo === 'function' ? loginNo(rk) : '') : ''; // ebab8 10:27:重綁結果寫成卡片裡一行白話,不擠在標題列按鈕底下
       const note = RL && RL.msg ? `<div class="acnote${RL.bad ? ' bad' : ''}" role="${RL.bad ? 'alert' : 'status'}">${esc(RL.msg)}</div>` : no ? `<div class="acnote">OAuth 登入先不能用:${esc(no)}</div>` : '';
       // Andy 11-29 05:04「宮格顯示很差…不用有向下箭頭,點擊圖示可展開、簡單狀況用hover」(ebab8 05:1x 核草圖):
       // 一格 = 官方品牌圖 + 狀態燈(色 + 形狀,色弱也分得出)+ 名字一行 + 5 小時 %;整格是鈕,點了在宮格下方展開(同時一家);滑過 / focus 出小卡
@@ -3593,10 +3595,10 @@
         const acct = typeof arInUse === 'function' ? arInUse(k) : null, an = acct ? acct.label || (acct.first ? '原本的登入' : acct.id) : '';
         const tip = [nm + (k === 'gemini' ? '(Google · Gemini 模型)' : ''), [an, GL[0]].filter(Boolean).join(' · '), '5 小時 ' + pc(p5) + at(p5), '每週 ' + pc(p7) + at(p7)];
         const on = S.acuGrid === k;
-        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span></div>`}</div>`;
+        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}${relay ? '' : `<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span>${openBtn}</div>`}</div>`;
         return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
       }
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : openBtn + pick + `<span class="acbtn">${btn}</span>`}</div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;
     };
     // 一張卡畫錯只壞那一張(寫原因),其他家照常;不讓例外一路丟到 render 把整頁清空
     const cards = P.map(([k, nm]) => { try { return one([k, nm]); } catch (err) { try { console.error('aiLogin card', k, err); } catch (_) { /* 沒有 console */ } return `<div class="acc acerr" role="alert"><div class="ach"><b>${esc(nm)}</b><span class="acs">這張卡畫不出來</span></div><div class="acnote bad">${esc(String((err && err.message) || err).slice(0, 160))}</div></div>`; } });
@@ -9312,6 +9314,7 @@
   // 重新登入 AI(a9136 DESIGN-relogin-card r2,Andy 11-21 09:1x「為什麼不直接彈窗」):按 ⇒ 指紋 ⇒ aibd 起登入程式、回登入頁網址
   // (只回給按的這一頁,不進事件)⇒ 開新分頁登入 ⇒ claude 把頁面給的碼貼回來 / codex 在登入頁輸入這裡顯示的碼 ⇒ 每 3 秒問結果
   const RELOG_NAME = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity' };
+  RELOG_NAME.gemini = RELOG_NAME.agy;
   const RELOG_WHY = {
     provider: '這個品牌還不能從頁面重新登入', login_in_parent: '預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入按重綁', login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',
     login_running: '已經有一輪登入在跑', login_cooling: '剛登入過,30 秒後再按', provider_not_listed: '這台的開席清單沒有這個品牌',
@@ -9370,6 +9373,7 @@
     render();
   }
   function relogHtml(pv, noMsg) {
+    pv = pv === 'gemini' ? 'agy' : pv;
     if (!RELOG_NAME[pv]) return '';
     const R = S.relog && S.relog.provider === pv ? S.relog : null, N = RELOG_NAME[pv];
     const msg = R && R.msg && !noMsg ? `<span class="${R.bad ? 'bad' : 'trs on'} rlmsg" role="status">${esc(R.msg)}</span>` : ''; // ebab8 18:41:結果 / 頻率上限獨立一行,不黏在鈕後面像那家 AI 的說明
@@ -9407,6 +9411,7 @@
     return !!down && down === attr + '=' + b.getAttribute(attr);
   }
   async function relogin(pv) {
+    pv = pv === 'gemini' ? 'agy' : pv;
     const C = S.relogCall || null; S.relogCall = null; // 多帳號接力:加一組 OAuth(acct_add)或重綁某一組(provider_relogin + account_id)走同一條
     S.relog = { provider: pv, left: 120, acct: C ? String(C.label || '') : '' }; render();
     try {
@@ -15206,6 +15211,7 @@
     if (lt) { const card = lt.dataset.later; const ex = slots().find((y) => y.card === card); if (ex) (S.dmc || (S.dmc = new Map())).set(card, ex); S.dismissed.add(card); render(); try { await act('slot_dismiss', { card_id: card }); } catch (er) { S.dismissed.delete(card); say(errText(er), 'err'); } return tick(true); }
     if (x.closest('[data-add],[data-startclaude],[data-ssopen]')) {
       S.add = { provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem(), autoGo: !!x.closest('[data-startclaude]') };
+      { const addEl = x.closest('[data-add]'); if (addEl && addEl.dataset && addEl.dataset.openpv) S.add.provider = addEl.dataset.openpv; }
       { const so = x.closest('[data-ssopen]'); if (so && ssCode(so.dataset.ssopen)) ssStart(S.add, so.dataset.ssopen, so.dataset.sscard, so.dataset.ssdom); } // 08de5:網站列的「管理席」鈕(fc7f9 留位置)放 data-ssopen="<站碼>"
       if (S.netCards > 0) S.add.mine = true; // 有連線卡等你決定 ⇒ 直接展開「我的 AI 夥伴」
       S.rg = null; S.rgMsg = null;

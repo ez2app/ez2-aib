@@ -6695,7 +6695,7 @@ lateChecks.push((async () => {
   ok(ws.includes("const C = S.relogCall || null; S.relogCall = null;") && ws.includes("const r = await fingerAct(C ? C.type : 'provider_relogin', C ? C.body : { provider: pv }, ") && ws.includes("if (acct) { arLoad(true); return render(); }"), 'reason: ar_relogin_wiring');
   ok(ws.includes("S.relogCall = { type: 'provider_relogin', body: { provider: k.pv, account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv);") && ws.includes("if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: k.pv, id: a.id }") && ws.includes("if (ids) arWrite(pv, 'acct_order', { provider: pv, ids: ids.slice() }, '已存順序');"), 'reason: ar_clicks_not_wired');
   ok(ws.includes("{ const b = x.closest('[data-armenu]'); if (b && !x.closest('button, select, option, input, label, .armenu, .arsub, .argrip, .arbr')) { arMenuTog(b.dataset.armenu); return; } }") && ws.includes("function arMenuTog(key) { if (!S.ar) return; S.ar.menu = S.ar.menu === key ? '' : key; render(); }") && ws.includes("if (e.target.dataset && e.target.dataset.armenu && (e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const k = e.target.dataset.armenu; arMenuTog(k);") && ws.includes("{ const b = x.closest('[data-arinfo]'); if (b) { if (S.ar) S.ar.info = S.ar.info === b.dataset.arinfo ? '' : b.dataset.arinfo; return render(); } }") && ws.includes("if (a && inp) arRename(k.pv, a, inp.value); return; } }"), 'reason: ar_menu_info_rename_clicks');
-  ok(ws.includes("<span class=\"acs\">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
+  ok(ws.includes("<span class=\"acs\">${esc(relay ? achRelayWord(k) : st)}</span>${relay ? '' : openBtn + pick + `<span class=\"acbtn\">${btn}</span>`}</div>") && ws.includes("const cur = rlBrowserNow(k), relay = typeof arOn === 'function' && arOn(k);"), 'reason: ar_header_still_has_browser_and_relogin');
   ok(ws.includes("if (e.target.dataset && e.target.dataset.arrenv && S.ar) { S.ar.renV = e.target.value; return; }") && ws.includes("if (arf) { const ri = document.querySelector('[data-arrenv]'); if (ri) { focusStay(ri);") && ws.includes("matches('[data-arrenv]') ? { a: document.activeElement.selectionStart"), 'reason: ar_rename_typing_not_kept');
   ok(ws.includes("const brw = C && C.browser ? C.browser : rlBrowserNow(pv); let opened = false;") && ws.includes("if (t && t.dataset && t.dataset.arbrowser) { const k = arKey(t.dataset.arbrowser), a = arFind(k); if (a) arBrowserSet(k.pv, a, t.value); }"), 'reason: ar_browser_relogin_wiring');
   ok(ws.includes("el.addEventListener('drop', (e) => {") && ws.includes("if (f && t && f.pv === t.pv) e.preventDefault();") && ws.includes('${open ? lines + arHtml(k) :'), 'reason: ar_drag_or_card_not_wired');
@@ -6941,7 +6941,7 @@ lateChecks.push((async () => {
     // 「全部同步」:有 refresh 才出;只叫會回報額度的兩家(分不出帳號,不假裝每組各自同步)
     const h2 = X.aiLoginHtml(); ok(h2.includes('<div class="acall"><button type="button" class="k acsy" data-acusyncall="1">⟳ 全部同步</button></div>') && !/data-acusync="[a-z]+:/.test(h2), 'reason: ah_sync_all_button');
     const asked = []; box.act = async (t, bd) => { asked.push(t + ':' + bd.provider); return { state: 'ok', rows: [] }; }; X.acuSyncAll(); await new Promise((rs) => setImmediate(rs));
-    ok(asked.sort().join() === 'account_usage_refresh:claude,account_usage_refresh:codex', 'reason: ah_sync_all_calls ' + asked.join());
+    ok(asked.sort().join() === 'account_usage_refresh:claude,account_usage_refresh:codex,account_usage_refresh:gemini', 'reason: ah_sync_all_calls ' + asked.join());
     box.hasAct = undefined; ok(!X.aiLoginHtml().includes('data-acusyncall'), 'reason: ah_sync_all_without_act');
     // 滑過:0.12 秒才出、離開 0.25 秒收;進到小卡不收;展開中不出;Esc 收;小卡在 body 上、fixed 定位
     ok(typeof H.pointerover === 'function' && typeof H.pointerout === 'function' && typeof H.focusin === 'function' && typeof H.keydown === 'function' && typeof H['win:scroll'] === 'function', 'reason: ah_not_wired');
@@ -6991,8 +6991,8 @@ lateChecks.push((async () => {
     // 18992 ed7e85188d:沒開著的席 ⇒ state no_open_seat;gemini / copilot / grok 的席串流不講額度,一律這個 ⇒ 字分開寫,不說「沒開著」
     ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'codex', rows: [] }; await box.acuSync('codex');
     ok(box.S.acuSync.codex.bad && box.S.acuSync.codex.msg === '這家現在沒開著的席,取不到新數字;數字還是舊的', 'reason: usage_no_open_seat_generic ' + box.S.acuSync.codex.msg);
-    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'gemini', rows: [] }; await box.acuSync('gemini');
-    ok(box.S.acuSync.gemini.msg === '這家的席不回報額度,沒辦法同步;數字還是舊的', 'reason: usage_no_quota_said_no_seat ' + box.S.acuSync.gemini.msg);
+    ans = { state: 'no_open_seat', source: 'none', fetched_at: null, provider: 'grok', rows: [] }; await box.acuSync('grok');
+    ok(box.S.acuSync.grok.msg === '這家的席不回報額度,沒辦法同步;數字還是舊的', 'reason: usage_no_quota_said_no_seat ' + box.S.acuSync.grok.msg);
     // source none:頂層 fetched_at 就算有值也不拿來蓋舊數字(不出假的「剛剛」);每筆自己的 fetched_at 照用
     const old = new Date(Date.now() - 50 * 60000).toISOString();
     ans = { state: 'ok', source: 'none', fetched_at: new Date().toISOString(), provider: 'claude', rows: [{ engine: 'claude', window: '5h', tier: 'shared', status: 'ok', used_pct: 41, observed_at: old }] }; await box.acuSync('claude');

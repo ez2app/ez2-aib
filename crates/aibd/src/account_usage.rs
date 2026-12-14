@@ -514,9 +514,19 @@ pub async fn refresh_act(st: crate::api::AppState, body: Value) -> Response {
     }
     let live = st.sessions.live_seats();
     let latest = crate::usage::quotas().latest(engine);
+    let agy_probe = if engine == "agy" && !crate::dryrun::on() {
+        crate::provider_login::program_of(&st, "agy").map(|p| (p, st.policy().env.clone()))
+    } else {
+        None
+    };
     let got = tokio::task::spawn_blocking(move || {
         let now = crate::sessions::now_rfc3339();
-        let fresh = fresh_rows(engine, latest, &live, &now);
+        let mut fresh = fresh_rows(engine, latest, &live, &now);
+        if fresh.is_empty() {
+            if let Some((prog, pass)) = agy_probe {
+                fresh = probe_agy_usage(&prog, &pass, &now);
+            }
+        }
         let store = if fresh.is_empty() {
             stored()
         } else {
@@ -528,6 +538,91 @@ pub async fn refresh_act(st: crate::api::AppState, body: Value) -> Response {
     .await
     .unwrap_or_else(|_| json!({ "state": "no_folder", "rows": [] }));
     Json(got).into_response()
+}
+
+/// Parse `agy usage` stdout into `account_usage` rows (`5h`/`7d` for `shared` and `claude_gpt`).
+pub fn parse_agy_usage(out: &[u8], now: &str) -> Vec<Value> {
+    let text = String::from_utf8_lossy(out);
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let tier = if trimmed.starts_with("Gemini Models") {
+            "shared"
+        } else if trimmed.starts_with("Claude and GPT models") {
+            "claude_gpt"
+        } else {
+            continue;
+        };
+        let window = if trimmed.contains("Five Hour Limit Remaining") {
+            "5h"
+        } else if trimmed.contains("Weekly Limit Remaining") {
+            "7d"
+        } else {
+            continue;
+        };
+        let Some((_, after)) = trimmed.split_once("Remaining") else {
+            continue;
+        };
+        let Some(rem) = after
+            .split_whitespace()
+            .next()
+            .and_then(|t| t.strip_suffix('%'))
+            .and_then(|n| n.parse::<u64>().ok())
+            .filter(|n| *n <= 100)
+        else {
+            continue;
+        };
+        rows.push(json!({
+            "engine": "agy",
+            "window": window,
+            "tier": tier,
+            "status": "ok",
+            "used_pct": 100 - rem,
+            "resets_at": Value::Null,
+            "observed_at": now,
+            "fetched_at": now,
+        }));
+    }
+    rows
+}
+
+fn probe_agy_usage(prog: &Path, pass: &[String], now: &str) -> Vec<Value> {
+    let env = crate::provider_login::env_of(pass);
+    let cmd =
+        crate::provider_login::command(&crate::agy_pin::program_for_seat(prog), &["usage"], &env);
+    let (code, out) = crate::gh_view::run_timed(cmd, &crate::timers::AGY_MODELS_WAIT, None);
+    if code == Some(0) {
+        parse_agy_usage(&out, now)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Periodically refresh Antigravity quota in the background (at most once every 15 minutes).
+pub fn maybe_probe_agy(st: &crate::api::AppState) {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    if crate::dryrun::on() {
+        return;
+    }
+    let Some(prog) = crate::provider_login::program_of(st, "agy") else {
+        return;
+    };
+    {
+        let mut g = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if g.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(900)) {
+            return;
+        }
+        *g = Some(now);
+    }
+    let pass = st.policy().env.clone();
+    tokio::task::spawn_blocking(move || {
+        let now = crate::sessions::now_rfc3339();
+        let rows = probe_agy_usage(&prog, &pass, &now);
+        if !rows.is_empty() {
+            let _ = keep(rows, true);
+        }
+    });
 }
 
 /// `{"type":"account_usage"}`: read only; nothing of the caller's is used.
@@ -916,5 +1011,21 @@ mod tests {
             should_write(None, &numbers_of(&a), t, false),
             "reason: first_not_written"
         );
+    }
+
+    #[test]
+    fn agy_usage_output_parses_windows_and_tiers() {
+        let out = b"Quota:\nGemini Models          Weekly Limit Remaining     64%   2026-12-20 21:51 CST\nGemini Models          Five Hour Limit Remaining  65%   2026-12-14 20:33 CST\nClaude and GPT models  Weekly Limit Remaining     100%\nClaude and GPT models  Five Hour Limit Remaining  80%\n";
+        let rows = parse_agy_usage(out, "2026-12-14T08:00:00Z");
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0]["engine"], "agy");
+        assert_eq!(rows[0]["window"], "7d");
+        assert_eq!(rows[0]["tier"], "shared");
+        assert_eq!(rows[0]["used_pct"], 36);
+        assert_eq!(rows[1]["window"], "5h");
+        assert_eq!(rows[1]["used_pct"], 35);
+        assert_eq!(rows[2]["tier"], "claude_gpt");
+        assert_eq!(rows[2]["used_pct"], 0);
+        assert_eq!(rows[3]["used_pct"], 20);
     }
 }

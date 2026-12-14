@@ -45,11 +45,12 @@ pub const OP: &str = "provider.login";
 /// The providers with a login aibd can run, and the one host each one's sign-in address may
 /// have (P0 on Pro 13, DESIGN r2: claude 2.1.311 prints claude.com, codex 0.144.1
 /// auth.openai.com).
-pub const PROVIDERS: [(&str, &str); 4] = [
+pub const PROVIDERS: [(&str, &str); 5] = [
     ("claude", "claude.com"),
     ("codex", "auth.openai.com"),
     ("grok", "accounts.x.ai"),
     ("copilot", "github.com"),
+    ("agy", "accounts.google.com"),
 ];
 
 /// Other hosts a provider's sign-in address may have, each exactly as written (5b560 12-09:
@@ -72,6 +73,7 @@ pub fn args_of(provider: &str) -> Option<&'static [&'static str]> {
         "codex" => Some(&["login", "--device-auth"]),
         "grok" => Some(&["login", "--device-auth"]),
         "copilot" => Some(&["login", "--device-code"]),
+        "agy" => Some(&["login", "--no-browser"]),
         _ => None,
     }
 }
@@ -83,6 +85,7 @@ pub fn status_args_of(provider: &str) -> Option<&'static [&'static str]> {
         "codex" => Some(&["login", "status"]),
         // grok 1.0.70 has no status command; `models` says which account it uses (exit 0 either way)
         "grok" => Some(&["models"]),
+        "agy" => Some(&["login", "--status"]),
         _ => None,
     }
 }
@@ -909,7 +912,11 @@ pub fn write_code(id: &str, by: &str, code: &str) -> Result<(), (StatusCode, &'s
     let Some(r) = g.values_mut().find(|r| r.id == id && r.by == by) else {
         return Err((StatusCode::NOT_FOUND, "login_id"));
     };
-    if r.state != State::Running || r.code_written || r.provider != "claude" || !code_ok(code) {
+    if r.state != State::Running
+        || r.code_written
+        || (r.provider != "claude" && r.provider != "agy")
+        || !code_ok(code)
+    {
         return Err((StatusCode::BAD_REQUEST, "code"));
     }
     let Some(w) = r.input.as_mut() else {
