@@ -12741,4 +12741,23 @@ lateChecks.push((async () => {
   ok(ws.includes("if (blk.includes('\"type\":\"models.changed\"')) mdlReread();"), 'reason: agy_models_event_not_heard');
   lateChecks.push((async () => { for (const open of [true, false]) { const n = [], d = vmA.createContext({ S: { add: open ? {} : null }, soft: (x) => x, get: async (u) => { n.push(u); return { new: 1 }; }, render: () => n.push('render'), renderSoft: () => n.push('soft') }); vmA.runInContext(one('  async function mdlReread() {') + 'this.f = mdlReread;', d); await d.f(); ok(n.join() === '/api/v1/version,' + (open ? 'render' : 'soft') && d.S.version.new === 1, 'reason: agy_models_dialog_not_drawn ' + n.join()); } })());
 }
+// ---------- 新外框是唯一入口、不假裝存、四語(9ad07 12-15 PLAN-8小時換主版;39ac5)----------
+{
+  ok(!ws.includes("'classic'") && ws.includes('const useNewUi = true;'), 'reason: np_classic_still_reachable');
+  ok(!ws.includes('data-nppop') && !ws.includes('npCustomProjs') && !ws.includes("f.id === 'np-addf'"), 'reason: np_fake_save_back');
+  const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
+  ok(a > 0 && b > a, 'reason: np_lang_table_missing');
+  const blk = ws.slice(a, b);
+  for (const l of ['en', 'ja', 'ko']) {
+    const c = vm.createContext({ askLang: () => l });
+    vm.runInContext(blk + 'this.npL = npL; this.NP_L = NP_L;', c);
+    for (const r of c.NP_L) ok(r.length === 4 && r.every((x) => typeof x === 'string' && x.trim()), 'reason: np_lang_row_short ' + r[0]);
+    ok(c.npL('<b>專案</b>') === '<b>' + { en: 'Projects', ja: 'プロジェクト', ko: '프로젝트' }[l] + '</b>', 'reason: np_lang_text ' + l);
+    ok(c.npL('<b>花媽總監</b><i>改我的網站</i>') === '<b>花媽總監</b><i>改我的網站</i>', 'reason: np_lang_touches_names ' + l);
+    ok(!c.npL('<span>已選 2 個專案 · 1 位 AI · 3 席在跑</span>').includes('已選'), 'reason: np_lang_foot ' + l);
+    ok(!/找/.test(c.npL('<input placeholder="找 7 位 AI">')), 'reason: np_lang_placeholder ' + l);
+  }
+  const z = vm.createContext({ askLang: () => 'zh-TW' }); vm.runInContext(blk + 'this.npL = npL;', z);
+  ok(z.npL('<b>專案</b>') === '<b>專案</b>', 'reason: np_lang_zh_changed');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

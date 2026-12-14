@@ -14739,13 +14739,111 @@
   function npTalkHtml(ctrPanel, P) {
     const stopped = stoppedSeats();
     const who = `<aside class="np-who"><h3>對話頻道</h3><button type="button" class="np-wr${S.mode === 'shared' ? ' on' : ''}" data-mode="shared"><span>共同對話</span><small>${P.length} 席</small></button>${S.nt ? `<button type="button" class="np-wr${S.mode === 'node' ? ' on' : ''}" data-mode="node"><span>📌 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 18))}</span></button>` : ''}<h3>AI 夥伴</h3>${P.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>在跑</small></button>`).join('')}${stopped.map((s) => `<button type="button" class="np-wr${S.mode === s.seat_id ? ' on' : ''}" data-mode="${esc(s.seat_id)}">${logo(s, 'sm')}<span>${esc(seatShort(s))}</span><small>已停</small></button>`).join('')}<button type="button" class="np-wr" data-add="1"><span>+ 新增 AI 夥伴</span></button></aside>`;
-    return `<div class="np-talk">${who}<div class="np-room">${ctrPanel}</div></div>`;
+    return `<div class="np-talk">${npL(who)}<div class="np-room">${ctrPanel}</div></div>`;
   }
   function npSetHtml() {
     const curLight = document.documentElement.getAttribute('data-theme') === 'light';
     const idleSec = npIdleGet();
     const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不鎖']];
     return `<div class="np-page"><div class="np-scroll"><div class="np-set"><section><h2>外觀與語言</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptheme="1">目前：${curLight ? '淺色' : '深色'}（點擊切換）</button>${langSel()}</div></section><section><h2>閒置自動鎖定</h2><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}<button type="button" class="np-pillb" data-nplocknow="1">現在就鎖定</button></div></section><section><h2>聯絡與待審</h2><div class="np-seg"><a class="ib" href="contacts.html">打開聯絡與待審中心</a></div></section></div></div></div>`;
+  }
+  // 39ac5 12-15:新外框(專案 / AI / 共同對話 / 設定)的四語。只換整段字和這幾種有數字的字,不碰席名、專案名以外的資料;
+  // 共同對話中間那一塊(舊的對話區)有自己的字,不經這裡。詞先對 docs/i18n/GLOSSARY-aib2.json(席位 = Seat / 席 / 좌석)
+  const NP_L = [
+    ['專案', 'Projects', 'プロジェクト', '프로젝트'],
+    ['共同對話', 'Shared chat', '共同チャット', '공동 대화'],
+    ['設定', 'Settings', '設定', '설정'],
+    ['這台電腦', 'This computer', 'このパソコン', '이 컴퓨터'],
+    ['不鎖', 'No lock', 'ロックしない', '잠그지 않음'],
+    ['多久沒動就鎖定？', 'Lock after how long idle?', 'どれくらい操作がなければロックしますか？', '얼마 동안 쓰지 않으면 잠글까요?'],
+    ['有在動滑鼠或打字就不倒數。', 'Moving the mouse or typing stops the countdown.', 'マウスを動かすか入力している間はカウントしません。', '마우스를 움직이거나 입력하는 동안은 카운트하지 않습니다.'],
+    ['現在就鎖定', 'Lock now', '今すぐロック', '지금 잠그기'],
+    ['下一步：選 AI →', 'Next: choose AI →', '次へ：AI を選ぶ →', '다음: AI 선택 →'],
+    ['進入共同對話 →', 'Go to shared chat →', '共同チャットへ →', '공동 대화로 →'],
+    ['畫面已鎖定', 'Screen locked', '画面はロックされています', '화면이 잠겼습니다'],
+    ['閒置或手動鎖定保護對話內容。', 'Locked when idle or by hand, to keep the chat private.', '放置または手動でロックして、会話を守ります。', '쓰지 않거나 직접 잠가 대화 내용을 보호합니다.'],
+    ['解鎖繼續', 'Unlock', 'ロック解除', '잠금 해제'],
+    ['外觀與語言', 'Look and language', '外観と言語', '화면과 언어'],
+    ['閒置自動鎖定', 'Lock when idle', '放置時に自動ロック', '쓰지 않을 때 자동 잠금'],
+    ['聯絡與待審', 'Contacts and review', '連絡先と承認待ち', '연락처와 검토 대기'],
+    ['打開聯絡與待審中心', 'Open contacts and review', '連絡先と承認待ちを開く', '연락처와 검토 대기 열기'],
+    ['對話頻道', 'Channels', 'チャンネル', '채널'],
+    ['AI 夥伴', 'AI partners', 'AI パートナー', 'AI 파트너'],
+    ['+ 新增 AI 夥伴', '+ Add AI partner', '+ AI パートナーを追加', '+ AI 파트너 추가'],
+    ['+ AI 夥伴', '+ AI partner', '+ AI パートナー', '+ AI 파트너'],
+    ['在跑', 'running', '実行中', '실행 중'],
+    ['已停', 'stopped', '停止中', '중지됨'],
+    ['要開哪些 AI？', 'Which AIs do you want?', 'どの AI を使いますか？', '어떤 AI를 쓸까요?'],
+    ['全部', 'All', 'すべて', '전체'],
+    ['使用中', 'In use', '使用中', '사용 중'],
+    ['全部展開', 'Expand all', 'すべて展開', '모두 펼치기'],
+    ['全部收合', 'Collapse all', 'すべて折りたたむ', '모두 접기'],
+    ['固定', 'Pinned', '固定', '고정'],
+    ['按卡片上的圖釘，就會固定在這裡', 'Press the pin on a card to keep it here', 'カードのピンを押すとここに固定されます', '카드의 핀을 누르면 여기에 고정됩니다'],
+    ['把常用的 AI 按 📌 固定在最上面', 'Pin the AIs you use most with 📌 to keep them on top', 'よく使う AI を 📌 で一番上に固定', '자주 쓰는 AI를 📌로 맨 위에 고정'],
+    ['所有 AI 席位', 'All AI seats', 'すべての AI 席', '모든 AI 좌석'],
+    ['沒有符合的 AI 席位，按上方「+ AI 夥伴」開一席。', 'No AI seat matches. Press “+ AI partner” above to open one.', '該当する AI 席はありません。上の「+ AI パートナー」で開けます。', '맞는 AI 좌석이 없습니다. 위의 “+ AI 파트너”로 여세요.'],
+    ['目前沒在跑', 'Not running', '停止中', '실행 중 아님'],
+    ['勾選這位', 'Select', '選ぶ', '선택'],
+    ['取消勾選', 'Unselect', '選択を外す', '선택 해제'],
+    ['最近專案', 'Recent projects', '最近のプロジェクト', '최근 프로젝트'],
+    ['席位', 'Seat', '席', '좌석'],
+    ['AI 品牌', 'AI brand', 'AI ブランド', 'AI 브랜드'],
+    ['AI 模型', 'AI model', 'AI モデル', 'AI 모델'],
+    ['第二大腦', 'Second brain', 'セカンドブレイン', '세컨드 브레인'],
+    ['角色', 'Role', '役割', '역할'],
+    ['預設', 'Default', '既定', '기본'],
+    ['先不指定', 'Not set', '未指定', '지정 안 함'],
+    ['改品牌、模型、第二大腦、角色:即將開放', 'Changing brand, model, second brain or role: coming soon', 'ブランド・モデル・セカンドブレイン・役割の変更：近日公開', '브랜드·모델·세컨드 브레인·역할 변경: 곧 제공'],
+    ['還沒有專案紀錄。', 'No project history yet.', 'プロジェクトの履歴はまだありません。', '아직 프로젝트 기록이 없습니다.'],
+    ['打開這個對話', 'Open this chat', 'この会話を開く', '이 대화 열기'],
+    ['再啟動這一席', 'Restart this seat', 'この席を再起動', '이 좌석 다시 시작'],
+    ['固定在最上面', 'Pin to top', '一番上に固定', '맨 위에 고정'],
+    ['取消固定', 'Unpin', '固定を外す', '고정 해제'],
+    ['展開', 'Expand', '展開', '펼치기'],
+    ['收合', 'Collapse', '折りたたむ', '접기'],
+    ['展開設定', 'Show settings', '設定を表示', '설정 펼치기'],
+    ['這次要做哪些專案？', 'Which projects this time?', '今回はどのプロジェクトをやりますか？', '이번에는 어떤 프로젝트를 할까요?'],
+    ['進行中', 'In progress', '進行中', '진행 중'],
+    ['打開對話', 'Open chat', '会話を開く', '대화 열기'],
+    ['找不到符合的專案。', 'No project matches.', '該当するプロジェクトはありません。', '맞는 프로젝트가 없습니다.'],
+    ['新增專案:即將開放', 'Adding projects: coming soon', 'プロジェクトの追加：近日公開', '프로젝트 추가: 곧 제공'],
+    ['你想先做什麼？', 'What do you want to do first?', 'まず何をしますか？', '먼저 무엇을 할까요?'],
+    ['還沒有專案。新增專案:即將開放。', 'No projects yet. Adding projects: coming soon.', 'プロジェクトはまだありません。プロジェクトの追加：近日公開。', '아직 프로젝트가 없습니다. 프로젝트 추가: 곧 제공.'],
+    ['還不知道，先聊聊看', 'Not sure yet, chat first', 'まだ決めていない、まず話す', '아직 모르겠어요, 먼저 대화하기'],
+  ];
+  // 有數字或名字夾在中間的字:[樣式, en, ja, ko](每格是函式,拿到括號抓到的那段)
+  const NP_LN = [
+    [/^(\d+) 分$/, [(n) => n + ' min', (n) => n + ' 分', (n) => n + '분']],
+    [/^(\d+) 席$/, [(n) => n + ' seats', (n) => n + ' 席', (n) => n + '좌석']],
+    [/^全部 (\d+)$/, [(n) => 'All ' + n, (n) => 'すべて ' + n, (n) => '전체 ' + n]],
+    [/^使用中 (\d+)$/, [(n) => 'In use ' + n, (n) => '使用中 ' + n, (n) => '사용 중 ' + n]],
+    [/^找到 (\d+) 位$/, [(n) => 'Found ' + n, (n) => n + ' 件', (n) => n + '개 찾음']],
+    [/^找 (\d+) 位 AI$/, [(n) => 'Search ' + n + ' AIs', (n) => n + ' 人の AI を検索', (n) => 'AI ' + n + '개 검색']],
+    [/^找 (\d+) 個專案$/, [(n) => 'Search ' + n + ' projects', (n) => n + ' 件のプロジェクトを検索', (n) => '프로젝트 ' + n + '개 검색']],
+    [/^目前：(深色|淺色)（點擊切換）$/, [(n) => 'Now: ' + (n === '深色' ? 'dark' : 'light') + ' (click to switch)', (n) => '現在：' + (n === '深色' ? 'ダーク' : 'ライト') + '（クリックで切替）', (n) => '현재: ' + (n === '深色' ? '어두운 테마' : '밝은 테마') + ' (클릭해 전환)']],
+    [/^綁定專案：(.+)$/, [(n) => 'Project: ' + n, (n) => 'プロジェクト：' + n, (n) => '프로젝트: ' + n]],
+    [/^勾選 (.+)$/, [(n) => 'Select ' + n, (n) => n + ' を選ぶ', (n) => n + ' 선택']],
+  ];
+  // 底列「已選 X 個專案 · Y 位 AI · Z 席在跑」
+  const NP_FOOT = /^已選 (\d+) 個專案 · (\d+) 位 AI · (\d+) 席在跑$/;
+  const NP_FOOT_L = [(p, a, z) => p + ' projects · ' + a + ' AIs selected · ' + z + ' seats running', (p, a, z) => 'プロジェクト ' + p + ' 件・AI ' + a + ' 人を選択・' + z + ' 席が実行中', (p, a, z) => '프로젝트 ' + p + '개 · AI ' + a + '개 선택 · ' + z + '좌석 실행 중'];
+  function npTr(t, i) {
+    const k = t.trim(); if (!k) return t;
+    const pad = t.slice(0, t.indexOf(k)), tail = t.slice(t.indexOf(k) + k.length);
+    const row = NP_L.find((r) => r[0] === k); if (row) return pad + row[i + 1] + tail;
+    for (const [re, f] of NP_LN) { const m = re.exec(k); if (m) return pad + f[i](m[1]) + tail; }
+    const fm = NP_FOOT.exec(k); if (fm) return pad + NP_FOOT_L[i](fm[1], fm[2], fm[3]) + tail;
+    const st = /^(.+) · (使用中|已停)$/.exec(k); if (st) return pad + st[1] + ' · ' + npTr(st[2] === '已停' ? '已停' : '使用中', i) + tail;
+    if (k.endsWith(' · 子項')) return pad + npTr(k.slice(0, -5), i) + [' · sub-item', '・子項目', ' · 하위 항목'][i] + tail;
+    return t;
+  }
+  // 只換標籤之間的字、placeholder / title / aria-label 的值;席名、專案名剛好跟表上一樣才會被換(整段相等才換)
+  function npL(html) {
+    const i = ['en', 'ja', 'ko'].indexOf(typeof askLang === 'function' ? askLang() : 'zh-TW');
+    if (i < 0 || typeof html !== 'string') return html;
+    return html.replace(/>([^<>]+)</g, (m, t) => '>' + npTr(t, i) + '<')
+      .replace(/ (placeholder|title|aria-label)="([^"]*)"/g, (m, a, v) => ' ' + a + '="' + npTr(v, i) + '"');
   }
   function newUiHtml(ctrPanel, P) {
     const tab = npTabGet();
@@ -14758,11 +14856,11 @@
     const lkText = !idleSec ? '不鎖' : Math.floor(idleLeft / 60) + ':' + String(idleLeft % 60).padStart(2, '0');
     const lmenu = S.npLmenu ? `<div class="np-lmenu"><b>多久沒動就鎖定？</b><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}</div><button type="button" class="np-cta" data-nplocknow="1">現在就鎖定</button></div>` : '';
     const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}"><span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r"><span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1">🔒 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
-    const body = tab === 'proj' ? npProjHtml() : tab === 'ai' ? npAiHtml(P) : tab === 'set' ? npSetHtml() : npTalkHtml(ctrPanel, P);
+    const body = tab === 'proj' ? npL(npProjHtml()) : tab === 'ai' ? npL(npAiHtml(P)) : tab === 'set' ? npL(npSetHtml()) : npTalkHtml(ctrPanel, P);
     const footCta = tab === 'proj' ? '<button type="button" class="np-cta" data-nptab="ai">下一步：選 AI →</button>' : tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>';
     const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span>${footCta}</footer>`;
     const lockOv = S.npLocked ? `<div class="np-lockov"><div class="np-lockbox"><h2>畫面已鎖定</h2><p class="dim">閒置或手動鎖定保護對話內容。</p><button type="button" class="np-cta" data-npunlock="1">解鎖繼續</button></div></div>` : '';
-    return `<div class="np-main">${head}<main class="np-body">${body}</main>${foot}${lockOv}</div>`;
+    return `<div class="np-main">${npL(head)}<main class="np-body">${body}</main>${npL(foot)}${npL(lockOv)}</div>`;
   }
   function render() {
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
