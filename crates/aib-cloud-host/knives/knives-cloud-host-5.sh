@@ -110,8 +110,8 @@ hk gate.rs '        if theirs.iter().any(|t| mine.iter().any(|m| shares(m, t))) 
    '        if theirs.iter().any(|t| mine.iter().any(|m| m.code == t.code && shares(m, t))) { // knife' \
    a_table_not_kept_safe_refuses_everything
 # EG15 (design 3pass D) a serial bound to another key lets that key in
-hk gate.rs '                    if t.trim_end() == key_fp {' \
-   '                    if !t.is_empty() { // knife' \
+hk gate.rs '            Ok(_) if self.held(code).as_deref() == Some(key_fp) => Bound::Same,' \
+   '            Ok(_) if self.held(code).is_some() => Bound::Same, // knife' \
    the_first_key_to_log_in_with_a_serial_keeps_it
 # EG16 (design 3pass D) a certificate without a serial code is let in
 hk gate.rs '        None => "none",' \

@@ -45,9 +45,15 @@ pub fn switch_on(v: Option<String>) -> bool {
     v.as_deref() == Some("1")
 }
 
+/// The system a receipt's machine runs: what it says of the work is of that system alone.
+pub const OS: &str = "mac";
+
+/// How many knives a run is sent with ([`run_words`] says none).
+const KNIVES_SENT: u64 = 0;
+
 /// The machine a receipt goes to: the first of the pinned list that is a Mac.
 pub fn pick(hosts: &[TrustedHost]) -> Option<&TrustedHost> {
-    hosts.iter().find(|h| h.os == "mac")
+    hosts.iter().find(|h| h.os == OS)
 }
 
 /// What a head would run at build time that its base does not.
@@ -751,7 +757,7 @@ impl crate::receipt_run::ReceiptRunner for Started {
         }
         Start::NeedsOwner {
             host: name,
-            knives_sent: 0,
+            knives_sent: KNIVES_SENT,
         }
     }
 
@@ -1585,6 +1591,43 @@ mod tests {
         assert_eq!(names.len(), aib_receipt_gate::sandbox::SKIPPED.len());
         assert_eq!(names[0], aib_receipt_gate::sandbox::SKIPPED[0].0);
         assert_eq!(sha, aib_receipt_gate::sandbox::skipped_sha256());
+    }
+
+    // DRC5 (2.4.6, 18992 on f50593369 M1) the best run of this runner, read as aibd reads it, is
+    // worth to a cell what the runner says it gives: change what it runs, and this says so
+    #[test]
+    fn the_best_run_comes_to_what_the_runner_gives() {
+        use crate::dev_flow_receipt::{of_read, Got, Proof, Read};
+        use crate::receipt_run::ReceiptRunner;
+        let w = world("src/new.rs", true, &[]);
+        let runner = Started(w.runner.clone());
+        let skips = runner.skips();
+        let h = &w.head;
+        let mut body = format!("HEAD {h}\nHEAD-END {h}\n");
+        for step in crate::receipt_check::STEPS {
+            body.push_str(&format!("RC {step}=0\n"));
+        }
+        body.push_str("TESTS-TOTAL suites=3 passed=40 failed=0 ignored=0\n");
+        if let Some((names, sha)) = &skips {
+            for name in names {
+                body.push_str(&format!("SANDBOX-SKIP {name}\n"));
+            }
+            body.push_str(&format!("SANDBOX-SKIPPED n={} sha256={sha}\n", names.len()));
+        }
+        let mut run = crate::receipt_run::reserved(&w.ask(), "t0");
+        run.state = crate::receipt_run::RUNNING.to_owned();
+        run.knives_sent = KNIVES_SENT;
+        let list = skips
+            .as_ref()
+            .map(|(names, sha)| crate::receipt_check::Skips { names, sha256: sha });
+        let out = crate::receipt_check::seal(body.as_bytes());
+        crate::receipt_run::finished(&mut run, &out, "t1", list.as_ref());
+        let read = Read::of(&run).expect("reason: not_read");
+        assert!(read.result, "reason: best_run_says_nothing");
+        for proof in [Proof::Suite, Proof::Knives] {
+            let passes = of_read(&read, proof) == Got::Passes;
+            assert_eq!(runner.gives(proof == Proof::Knives), passes, "{proof:?}");
+        }
     }
 
     #[test]

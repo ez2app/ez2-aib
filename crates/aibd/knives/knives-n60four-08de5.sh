@@ -66,7 +66,7 @@ cw '        if v.get("id").is_some() {' \
    '        if v.get("id").is_some() && false { // knife' \
    a_codex_answer_is_shown_as_every_other_brands
 # N4CX4 what is made of a line is not kept
-so '            self.keep(&mut st, stream, l.as_bytes(), l.len() + 1, false);' \
+so '            self.keep(&mut st, stream, l.as_bytes(), false);' \
    '            let _ = l; // knife' \
    what_more_makes_of_a_stdout_line_is_kept_right_after_it
 # N4CX5 a codex seat's output is started without the lines made for the page

@@ -78,6 +78,10 @@ pm '        if !closed || !saw_base || part != 2 || !base.is_empty() {' \
 pm '        if files.is_empty() || fixed.len() != files.len() {' \
    '        if files.is_empty() { // knife' \
    heads_merge_into_the_previews_own_worktree
+# NT2 git tidies by itself after a preview's merge (18992 M1 on 8ad5463b6)
+pm '        .args(crate::seat_worktree::NO_TIDY)' \
+   '        .args(&crate::seat_worktree::NO_TIDY[..0])' \
+   heads_merge_into_the_previews_own_worktree
 # PU5 git reads the system config
 pm '        ("GIT_CONFIG_NOSYSTEM".to_owned(), "1".to_owned()),' \
    '        ("GIT_X".to_owned(), "1".to_owned()), // knife' \

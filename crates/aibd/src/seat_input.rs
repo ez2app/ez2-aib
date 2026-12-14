@@ -36,6 +36,9 @@ pub fn page_acts() -> Vec<&'static str> {
         .iter()
         .copied()
         .filter(|a| *a != crate::screen_capture::KIND || crate::screen_capture::listed_here())
+        .filter(|a| {
+            *a != crate::screen_capture::PERMISSION_OPEN || crate::screen_capture::listed_here()
+        })
         .collect()
 }
 
@@ -75,6 +78,19 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_trust::UNTRUST,
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
+    crate::talk_limit::SET,
+    crate::rail_cfg::SET,
+    crate::rail_cfg::STATUS,
+    crate::hotkeys::GET,
+    crate::hotkeys::SET,
+    crate::hotkeys::USED,
+    crate::hotkeys::TAKE,
+    crate::web_custom::STATE,
+    crate::web_custom::APPLY,
+    crate::web_custom::DISCARD,
+    crate::web_custom::RESTORE,
+    crate::web_preview::ACT,
+    crate::talk_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
     crate::seat_move::MOVE,
@@ -82,6 +98,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::media::PUT,
     crate::media::TEXT_PUT,
     crate::screen_capture::KIND,
+    crate::screen_capture::PERMISSION_OPEN,
     crate::handoff_latest::KIND,
     crate::update_check::KIND,
     crate::update_check::COMPARE,
@@ -94,6 +111,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::managed_host_web::CANDIDATES,
     crate::time_saved::KIND,
     crate::account_usage::KIND,
+    crate::account_who::KIND,
+    crate::account_usage::REFRESH,
     crate::relogin_browser::LIST,
     crate::relogin_browser::OPEN,
     crate::plugins_page::LIST,
@@ -113,6 +132,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ADD,
     crate::account_relay::REMOVE,
     crate::account_relay::ORDER,
+    crate::account_relay::LOGOUT,
+    crate::account_relay::USE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::SEAT_ORDER,
@@ -125,8 +146,22 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::ez2_host::RUN,
     crate::ez2_host::REMOVE,
     crate::site_seat::PAGE_LIST,
+    crate::site_seat::PAGE_LOGS,
     crate::site_seat::PAGE_OPEN,
     crate::site_seat::PAGE_END,
+    crate::site_seat::PAGE_DENY,
+    crate::site_bind_page::LIST,
+    crate::site_bind_page::CHECK,
+    crate::site_bind_page::RENEW,
+    crate::site_bind_page::END,
+    crate::site_bind_page::ROLE,
+    crate::ssh_key_page::LIST,
+    crate::ssh_key_page::CHECK,
+    crate::ssh_key_page::REQUEST,
+    crate::ssh_key_page::REMOVE,
+    crate::site_login::ADMINS,
+    crate::site_login::OPEN,
+    crate::site_login::RECENT,
     crate::site_op_web::CREATE_PLAN,
     crate::site_op_web::ARCHIVE_PLAN,
     crate::site_op_web::REMOVE_PLAN,
@@ -143,6 +178,17 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::net_card_web::ALLOW_REVOKE,
     crate::seat_rank::SET,
     crate::seat_rank::SHOW,
+    crate::chat_keep::HISTORY_LIST,
+    crate::chat_keep::HISTORY_DELETE,
+    crate::chat_keep::FAV_ADD,
+    crate::chat_keep::FAV_LIST,
+    crate::chat_keep::FAV_TAG,
+    crate::chat_keep::FAV_DELETE,
+    crate::chat_keep::FAV_EDIT,
+    crate::chat_keep::FAV_MOVE,
+    crate::chat_keep::FAV_CATS_GET,
+    crate::chat_keep::FAV_CATS_SET,
+    crate::chat_keep::FAV_PIN_ORDER,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -211,6 +257,80 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::nodes::SET,
     crate::assign::ADD,
     crate::assign::REMOVE,
+    crate::dev_flow::CREATE,
+    crate::dev_flow_api::ITEM_ADD,
+    crate::dev_flow_api::ITEM_EDIT,
+    crate::dev_flow_api::TICKET_FILE,
+    crate::dev_flow_api::ITEM_ASSIGN,
+    crate::dev_flow_api::ACCEPT,
+    crate::dev_flow_api::ITEM_MOVE,
+    crate::dev_flow_split::ITEM_SKIP,
+    crate::dev_flow_api::ITEM_RECHECK,
+    crate::dev_flow_api::MERGE_BACK,
+    crate::dev_flow_api::RULEBOOK_EDIT,
+    crate::dev_flow_api::AI_LANG_SET,
+    crate::dev_flow_api::RULEBOOK_ASSIGN,
+    crate::dev_flow_api::TASK_RULES_SET,
+    crate::dev_flow_api::RULEBOOK_CREATE,
+    crate::dev_flow_api::RULEBOOK_RENAME,
+    crate::dev_flow_api::RULEBOOK_DELETE,
+    crate::dev_flow_api::RULEBOOK_UNDELETE,
+    crate::dev_flow_lookback::SUBMIT,
+    crate::dev_flow_talk::TALK_OPEN,
+    crate::dev_flow_talk::COLLECTOR_SET,
+    crate::dev_flow_talk::POINT_PUT,
+    crate::dev_flow_talk::TALK_VIEW,
+    crate::dev_flow_talk::DRAFT_MAKE,
+    crate::dev_flow_talk::DRAFT_CONFIRM,
+    crate::dev_flow_queue::QUEUE_URGENT,
+    crate::dev_flow_queue::COORDINATORS_SET,
+    crate::dev_flow_queue::WAIT_ANSWER,
+    crate::dev_flow_queue::CLEAN_LIST,
+    crate::dev_flow_queue::CLEAN_CONFIRM,
+    crate::dev_flow_queue::LET_GO,
+    crate::dev_flow_queue::AFTERCLEAN_LIST,
+    crate::dev_flow_queue::AFTERCLEAN_RESTORE,
+    crate::dev_flow_api::TASK_PROPOSE,
+    crate::dev_flow_api::TASK_ESTIMATE,
+    crate::dev_flow_api::TASK_ACCEPT,
+    crate::dev_flow_notes::NOTE_ADD,
+    crate::dev_flow_split::BREAKDOWN_SUBMIT,
+    crate::dev_flow_split::BREAKDOWN_ASK,
+    crate::dev_flow_split::BREAKER_SET,
+    crate::dev_flow_split::TESTS_CONFIRM,
+    crate::dev_flow_split::ITEM_DEFER,
+    crate::dev_flow_split::ITEM_UNDEFER,
+    crate::dev_flow_split::NEEDS_SET,
+    crate::dev_flow_summary::SUMMARY_START,
+    crate::dev_flow_summary::SUMMARY_SEAT,
+    crate::dev_flow_summary::SUMMARY_GO,
+    crate::dev_flow_team::TEAM_PROPOSE,
+    crate::dev_flow_team::TEAM_EDIT,
+    crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_four::SMALL_ADD,
+    crate::dev_flow_four::WAIT_ANSWER,
+    crate::dev_flow_four::USAGE_LIMIT_SET,
+    crate::dev_flow_graph::LAYOUT_SET,
+    crate::dev_flow_rollback::ROLLBACK,
+    crate::dev_flow_rollback::ROLLBACK_UNDO,
+    crate::dev_flow_rollback::SNAPSHOT_RESTORE,
+    crate::dev_flow_move::PROJECT_FOLDER,
+    crate::dev_flow_council::START,
+    crate::dev_flow_council::ANSWER,
+    crate::dev_flow_council::CONCLUDE,
+    crate::dev_flow_council::REVIEW,
+    crate::dev_flow_council::COMBO_ADD,
+    crate::dev_flow_council::SEND_EXTERNAL,
+    crate::dev_flow_custom::CREATE,
+    crate::dev_flow_custom::EDIT,
+    crate::dev_flow_custom::DECLINE,
+    crate::dev_flow_custom::GUARD_OK,
+    crate::dev_flow_custom::RECEIPT_AGAIN,
+    crate::dev_flow_not_run::NOT_RUN,
+    crate::dev_flow_run_aside::PUT_ASIDE,
+    crate::dev_flow_read::TASK_READ,
+    crate::dev_flow_diff::REVIEW_DIFF,
+    crate::dev_flow_split::BREAKDOWN_READ,
     crate::slots::ANSWER,
     crate::slots::DISMISS,
     crate::slots::RESTORE,
@@ -266,10 +386,13 @@ pub const DGRS_DENIED_ENV: [&str; 2] = ["SSH_AUTH_SOCK", "NODE_OPTIONS"];
 
 /// The modes whose seats take input now: `safe` and `work` (W1: its tools are a fixed list,
 /// refused beyond it, 519d0 11-19 10:44), `host` (B3 slice 3: no tool on this computer, only
-/// aibd's host tools on its assigned containers), and `dgrs` when this machine turned it on.
+/// aibd's host tools on its assigned containers), `site` (a 管理網站 seat: its site tools
+/// only; 5b560 12-11, r20 acceptance: the owner's typing was refused), and `dgrs` when this
+/// machine turned it on. A `host` or a `site` seat takes the owner's words only
+/// ([`crate::seat_send::may_send`]).
 pub fn mode_takes_input(mode: Option<&str>, dgrs_on: bool) -> bool {
     match mode {
-        Some("safe" | "work" | "host") => true,
+        Some("safe" | "work" | "host" | "site") => true,
         Some("dgrs") => dgrs_on,
         _ => false,
     }
@@ -312,6 +435,16 @@ pub fn user_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     let mut line = msg.to_string().into_bytes();
     line.push(b'\n');
     Ok(line)
+}
+
+/// The line typed to a seat: the person's own text alone ([`user_line`]); a user folder page's
+/// in one block under aibd's mark ([`crate::seat_send::user_page_line`]), so its `/name` is not
+/// the seat's skill (afb95 REVIEW-seat-slash M1).
+pub fn typed_line(text: &str, user_page: bool) -> Result<Vec<u8>, TextRefused> {
+    match user_page {
+        true => crate::seat_send::user_page_line(text),
+        false => user_line(text),
+    }
 }
 
 /// [`refuse`] for the start-up token's reads (`ctl_read`): the same shape and logged code.
@@ -420,8 +553,32 @@ pub async fn act(
     Extension(c): Extension<Caller>,
     body: Option<Json<Value>>,
 ) -> Response {
-    let named = logged_act(body.as_ref().and_then(|Json(b)| b.get("type")));
-    let mut r = act_typed(st, c, body).await;
+    let kind = body.as_ref().and_then(|Json(b)| b.get("type"));
+    let named = logged_act(kind);
+    // FLOW 2.4.5 B (做法 r5 §5): an act that may change who is to do what is followed by a look
+    // at the seats; a seat's own answer says what it is to do now
+    let kind = kind.and_then(Value::as_str);
+    let flow = kind
+        .filter(|k| crate::dev_flow_desk::follows(k))
+        .map(str::to_owned);
+    let seat = match &c {
+        Caller::Seat(key) if flow.is_some() => crate::seat_token::tokens().seat(key),
+        _ => None,
+    };
+    let mut r = match flow {
+        None => act_typed(st, c, body).await,
+        // what the act wrote is followed by its look at the seats also when the page or the tool
+        // hung up meanwhile (18992 碼 L4); every gate of the act is inside it
+        Some(kind) => {
+            let who = seat
+                .clone()
+                .or_else(|| crate::contacts_api::page_key(&c))
+                .unwrap_or_default();
+            let here = (crate::dev_flow::opened(), st.store.clone());
+            let act = act_typed(st, c, body);
+            crate::dev_flow_notes::answered(&who, kind, seat, here, act).await
+        }
+    };
     if let Some(a) = named {
         r.extensions_mut().insert(crate::guard::LoggedAct(a));
     }
@@ -452,6 +609,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "body must be JSON",
                 );
             };
+            // FLOW 2.4.5 A (做法 r2 §3): an act of AI Dev Flow from a seat whose mode may not
+            // work the flow is refused first of all, and a seat's reads of it are paced
+            if let Some(r) = crate::dev_flow_read::seat_gate(&st, &key, &body).await {
+                return r;
+            }
+            // FLOW 2.4.3 (做法 r4 §3; afb95 r3 L1 L2): an act that pushes, spends, goes out or
+            // changes a host, from a seat named on an open task, is let on only as its cell
+            // declares and the person said yes; the gates below still ask their own window
+            if let Some(r) = crate::dev_flow_custom::flow_tool_gate(&st, &key, &body).await {
+                return r;
+            }
             // C18 (LIST-host-seat-outbound-tools r1): before any act below, a host seat
             // reaches its two host acts only (a closed list: an act added later is refused)
             if let Some(r) = crate::host_exec::host_seat_gate(&st, &key, &body).await {
@@ -460,6 +628,158 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): the same closed list, its site tools
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
+            }
+            // the sidebar's settings are the person's screen: a seat's token neither reads nor sets them
+            if crate::rail_cfg::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the sidebar is set from the built-in page only",
+                );
+            }
+            // the shortcuts are the person's keyboard: a seat's token neither reads nor sets them
+            // and never speaks for a page
+            if crate::hotkeys::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the shortcuts are set from the built-in page only",
+                );
+            }
+            // the message-limit switch is the person's: a seat's token neither moves nor reads it
+            // (the level file in the data folder is a pace, not a guard: DESIGN-talk-limit-switch)
+            // 自訂畫面: a seat's token neither reads nor changes the screen's style (afb95 題 3)
+            if crate::web_custom::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    crate::web_custom::words("page_only"),
+                );
+            }
+            if matches!(
+                body.get("type").and_then(Value::as_str),
+                Some(crate::talk_limit::SET | crate::talk_limit::STATUS)
+            ) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the message limit is set from the built-in page only",
+                );
+            }
+            // FLOW 1.1 (做法 r2 L1): a seat creates no AI Dev Flow project in this part; 1.2 adds
+            // its acts the is_seat_act way
+            if body.get("type").and_then(Value::as_str) == Some(crate::dev_flow::CREATE) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an AI Dev Flow project is created from the built-in page only",
+                );
+            }
+            // FLOW 乙段 3.4 其餘: a seat takes and leaves its own queue place, and a seat on the
+            // person's coordinator list marks a task urgent; the seat is the token's, the rest of
+            // these acts are the page's (dev_flow_queue::answer refuses them)
+            if crate::dev_flow_queue::is_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_queue::seat_act(seat, body).await;
+            }
+            // FLOW 1.2 (做法 r3 §2, afb95 L1): a seat's token files its own tickets and nothing
+            // else of AI Dev Flow (dev_flow_api::who_may); the seat is the token's
+            if crate::dev_flow_api::is_flow_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_api::seat_act(st, seat, body).await;
+            }
+            // FLOW 4.1 (做法 r3 §2): a seat's token puts points and reads the talk as its collector
+            // or member, nothing else of the talk (dev_flow_talk::who_may); the seat is the token's
+            if crate::dev_flow_talk::is_talk_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_talk::seat_act(st, seat, body).await;
+            }
+            // FLOW 5.1 (做法 r3 §1): a seat's token hands in the breakdown as the project's
+            // breaker, nothing else of it (dev_flow_split::who_may); the seat is the token's
+            if crate::dev_flow_split::is_split_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_split::seat_act(st, seat, body).await;
+            }
+            // FLOW 5.2 (做法 r3b §3): a seat's token proposes the team as the project's breaker;
+            // every act of the summary is the page's (a reading seat has no tool to send one)
+            if crate::dev_flow_summary::is_summary_act(&body) {
+                return crate::dev_flow_summary::seat_act(st, String::new(), body).await;
+            }
+            if crate::dev_flow_team::is_team_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_team::seat_act(st, seat, body).await;
+            }
+            // FLOW 乙段 2.5 (做法 r3 §2): a seat's token answers a council it is a member of and
+            // concludes one it summarizes, nothing else of it (dev_flow_council::who_may); the
+            // seat is the token's
+            if crate::dev_flow_council::is_council_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_council::seat_act(st, seat, body).await;
+            }
+            // FLOW 2.4 (做法 r4 §1, R24): a seat's token proposes a cell; making, changing and
+            // the yes before a cell are the person's
+            if crate::dev_flow_custom::is_page_act(&body) {
+                return crate::dev_flow_four::page_only().into_response();
+            }
+            if crate::dev_flow_custom::is_seat_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::dev_flow_custom::seat_act(st, seat, body).await;
+            }
+            // FLOW 6.2 (做法 r2): 小事, 等你's answers and the usage limit are the person's
+            let four = crate::dev_flow_four::is_four_act(&body);
+            if four || crate::dev_flow_rollback::is_rollback_act(&body) {
+                return crate::dev_flow_four::page_only().into_response();
+            }
+            // FLOW 2.4.5 B: where a project is worked is the person's
+            let act = body.get("type").and_then(Value::as_str);
+            if act == Some(crate::dev_flow_move::PROJECT_FOLDER) {
+                return crate::dev_flow_four::page_only().into_response();
+            }
+            // FLOW 2.3 (做法 r3 §8): where the graph's cells sit is the person's
+            if crate::dev_flow_graph::is_graph_act(&body) {
+                return crate::dev_flow_four::page_only().into_response();
             }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
@@ -652,6 +972,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     };
     // S89-talk-2b: the contact center's two writes are act types too (a confirmed page only)
     let kind = body.get("type").and_then(Value::as_str).map(str::to_owned);
+    // 自訂畫面「看改好的」: a preview token reads the style's state and nothing else, whatever
+    // the act (the guard let it reach act for this one)
+    if page.preview && kind.as_deref() != Some(crate::web_custom::STATE) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "preview_read_only",
+            "a preview only reads",
+        );
+    }
     // 預覽試跑 (3e53b M3): a batch and adding a key never run dry; what was sent (a key among it)
     // is wiped before the refusal, kept nowhere
     // (3e53b PRE-READ-pvtry-rejoin L1) and every act not listed as running dry
@@ -755,6 +1084,55 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::messages::DONE) => return crate::messages::done(st, page, body).await,
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
+        // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
+        // sent history and favourites kept in a file; the built-in page in this pairing only
+        Some(
+            crate::chat_keep::HISTORY_LIST
+            | crate::chat_keep::HISTORY_DELETE
+            | crate::chat_keep::FAV_ADD
+            | crate::chat_keep::FAV_LIST
+            | crate::chat_keep::FAV_TAG
+            | crate::chat_keep::FAV_DELETE
+            | crate::chat_keep::FAV_EDIT
+            | crate::chat_keep::FAV_MOVE
+            | crate::chat_keep::FAV_CATS_GET
+            | crate::chat_keep::FAV_CATS_SET
+            | crate::chat_keep::FAV_PIN_ORDER,
+        ) => {
+            let keep_from_user_page = held_as_user_page(&page).await;
+            if keep_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "sent history and favourites are read and kept from the built-in page in this pairing only",
+                );
+            }
+            // a pairing carried over an update reads none either, and says so (5b560 12-09 L2 b):
+            // the page asks the person to pair again instead of showing an empty list
+            let keep_from_carried = page.carried;
+            if keep_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried", // chat-keep: a carried pairing pairs again
+                    "a pairing carried over an update reads no sent history or favourites; pair again",
+                );
+            }
+            let dir = st.contacts.folder().to_path_buf();
+            let act = kind.clone().unwrap_or_default();
+            return match tokio::task::spawn_blocking(move || {
+                crate::chat_keep::act(&dir, &act, &body)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::chat_keep::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
+        }
         // 無終端機第 2 段 (3e53b M1): the page's 「結束 AIB」; AIB's own page only
         Some(crate::quit::KIND) => {
             return crate::quit::act(&page, held_as_user_page(&page).await);
@@ -1080,6 +1458,34 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::account_relay::browser_act(st, body).await;
         }
+        // the account a family's next seats open with (afb95 OPINION-acct-use-and-logout A): the
+        // built-in page in this pairing only, then the owner's fingerprint, counted
+        Some(crate::account_relay::USE) => {
+            let use_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if use_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the account next seats open with is chosen from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::use_act(st, body, by).await;
+        }
+        // one account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout
+        // B): the built-in page in this pairing only, then the owner's fingerprint
+        Some(crate::account_relay::LOGOUT) => {
+            let logout_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if logout_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is logged out from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::logout_act(st, body, by).await;
+        }
         // an account's name (fc7f9 09:44): only the owner's word, no fingerprint, this page only
         Some(crate::account_relay::LABEL) => {
             let label_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -1113,6 +1519,32 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // the AI accounts' usage the probes wrote; read only, nothing of the caller's is used
         Some(crate::account_usage::KIND) => {
             return crate::account_usage::page_act().await;
+        }
+        // r9-3 帳號卡 (afb95 OPINION-login-hover-account-card C7): who each provider is logged in
+        // as, masked; the built-in page in this pairing only, a carried pairing refused
+        Some(crate::account_who::KIND) => {
+            let who_from_user_page = held_as_user_page(&page).await;
+            if who_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "who the AI accounts are is read from the built-in page in this pairing only",
+                );
+            }
+            let who_from_carried = page.carried;
+            if who_from_carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "pair_carried",
+                    "a pairing carried over an update reads no account; pair again",
+                );
+            }
+            return crate::account_who::page_act().await;
+        }
+        // 丙: a provider's newest seat-stream limits read again and kept in aibd's own store; no
+        // CLI is run, no provider asked, once a minute a provider
+        Some(crate::account_usage::REFRESH) => {
+            return crate::account_usage::refresh_act(st, body).await;
         }
         // 重綁 in a chosen browser: the list is read only; opening is the relogin rule (built-in
         // page of this pairing, its own running round, the provider's own address)
@@ -1199,6 +1631,92 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::drive_switch::status(st).await
             };
         }
+        // 自訂畫面 甲 (DECISION-custom-screen-5b560-1211): the screen's style is read and changed
+        // from the built-in page in this pairing only; a user folder page or a carried pairing never
+        Some(
+            crate::web_custom::STATE
+            | crate::web_custom::APPLY
+            | crate::web_custom::DISCARD
+            | crate::web_custom::RESTORE
+            | crate::web_preview::ACT,
+        ) => {
+            if crate::web_custom::refused_to(held_as_user_page(&page).await, page.carried) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    crate::web_custom::words("page_only"),
+                );
+            }
+            let Some(data) = crate::static_files::data_dir() else {
+                return refuse(StatusCode::CONFLICT, "web_not_written", "no data folder");
+            };
+            if kind.as_deref() == Some(crate::web_preview::ACT) {
+                // a preview never asks for another
+                if page.preview {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "preview_read_only",
+                        "a preview only reads",
+                    );
+                }
+                return match crate::web_preview::new_code(page.digest) {
+                    Some((code, expires_at)) => {
+                        Json(serde_json::json!({ "code": code, "expires_at": expires_at }))
+                            .into_response()
+                    }
+                    None => refuse(StatusCode::CONFLICT, "web_not_written", "no code made"),
+                };
+            }
+            let (status, v) = crate::web_custom::act(data, body).await;
+            return (status, Json(v)).into_response();
+        }
+        // the glass sidebar's settings: the built-in page only (a user folder page is HTML an AI
+        // can write); how the screen looks, so a pairing carried over an update may
+        Some(crate::rail_cfg::SET | crate::rail_cfg::STATUS) => {
+            let rail_from_user_page = held_as_user_page(&page).await;
+            if rail_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the sidebar is set from the built-in page only",
+                );
+            }
+            return crate::rail_cfg::act(body).await;
+        }
+        // the shortcuts and the keys' way to a page: the built-in page only, as the sidebar's
+        Some(
+            crate::hotkeys::GET
+            | crate::hotkeys::SET
+            | crate::hotkeys::USED
+            | crate::hotkeys::TAKE,
+        ) => {
+            let keys_from_user_page = held_as_user_page(&page).await;
+            if keys_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the shortcuts are set from the built-in page only",
+                );
+            }
+            return crate::hotkeys::act(&page, body).await;
+        }
+        // the message-limit switch (DESIGN-talk-limit-switch): the built-in page in this pairing
+        // only, as talk_resume; the cabin's hour and the rounds stay whatever it says
+        Some(k @ (crate::talk_limit::SET | crate::talk_limit::STATUS)) => {
+            if !crate::talk_limit::page_may_move(held_as_user_page(&page).await, page.carried) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the message limit is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return if k == crate::talk_limit::SET {
+                crate::talk_limit::set(st, body, by).await
+            } else {
+                crate::talk_limit::status().await
+            };
+        }
         // 「加一台測試機」(DESIGN-add-test-host-b4297-1121): the built-in page in this pairing
         // only; adding or taking one away then needs the owner's fingerprint
         Some(
@@ -1264,7 +1782,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
-                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st).await,
+                crate::ez2_host::KEY_ACT => crate::ez2_host::key(st, body, by).await,
                 crate::ez2_host::ADD => crate::ez2_host::add(st, body, by).await,
                 crate::ez2_host::LIST => crate::ez2_host::list(st).await,
                 crate::ez2_host::RUN => crate::ez2_host::run(st, body).await,
@@ -1275,7 +1793,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // page in this pairing only; opening needs the owner's fingerprint, ending does not
         Some(
             k @ (crate::site_seat::PAGE_LIST
+            | crate::site_seat::PAGE_LOGS
             | crate::site_seat::PAGE_OPEN
+            | crate::site_seat::PAGE_DENY
             | crate::site_seat::PAGE_END),
         ) => {
             if held_as_user_page(&page).await || page.carried {
@@ -1283,10 +1803,57 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return match k {
-                crate::site_seat::PAGE_LIST => crate::site_seat::list_act().await,
+                crate::site_seat::PAGE_LIST => crate::site_seat::list_act(&st).await,
+                crate::site_seat::PAGE_LOGS => crate::site_seat::logs_act(&st, body).await,
                 crate::site_seat::PAGE_OPEN => crate::site_seat::open_act(body, by).await,
-                _ => crate::site_seat::end_act(body).await,
+                crate::site_seat::PAGE_DENY => crate::site_seat::deny_act(body).await,
+                _ => crate::site_seat::end_act(&st, body).await,
             };
+        }
+        // which AIs manage which site: the built-in page in this pairing only; a new right needs the
+        // owner's fingerprint, taking one away or another persona does not
+        Some(
+            k @ (crate::site_bind_page::LIST
+            | crate::site_bind_page::CHECK
+            | crate::site_bind_page::RENEW
+            | crate::site_bind_page::END
+            | crate::site_bind_page::ROLE),
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match k {
+                crate::site_bind_page::LIST => crate::site_bind_page::list(&st).await,
+                crate::site_bind_page::CHECK => crate::site_bind_page::check(&st, body).await,
+                crate::site_bind_page::RENEW => crate::site_bind_page::renew(&st, body, by).await,
+                crate::site_bind_page::END => crate::site_bind_page::end(&st, body).await,
+                _ => crate::site_bind_page::role(&st, body).await,
+            };
+        }
+        // customer SSH keys on the site card (P4 API r2): the built-in page in this pairing only;
+        // a removal needs the owner's fingerprint
+        Some(
+            crate::ssh_key_page::LIST
+            | crate::ssh_key_page::CHECK
+            | crate::ssh_key_page::REQUEST
+            | crate::ssh_key_page::REMOVE,
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::ssh_key_page::act(&st, body, by).await;
+        }
+        // the login card (SPEC-site-login-card r7): the link logs straight into the site's admin,
+        // so the built-in page in this pairing only (afb95 C2: a user folder's page and a carried
+        // pairing are refused here, a preview token before any act); opening needs the owner's key
+        Some(crate::site_login::ADMINS | crate::site_login::OPEN | crate::site_login::RECENT) => {
+            if held_as_user_page(&page).await || page.carried /* login card: page only */ {
+                return crate::ez2_host::refuse_page_only();
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::site_login::act(st, body, by).await;
         }
         // G3 (CONTRACT-acmetrade-site-ops-216d5-1201): a site opened / archived on an Ez2 host
         // card; the built-in page in this pairing only, applying needs the owner's key
@@ -1593,6 +2160,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::screen_capture::act(st, body).await;
         }
+        // 5b560 12-09 (the owner: 按一下就自動跳出 Mac 設定): ask the system and open the Screen
+        // Recording pane, from the built-in page in this pairing only, when the person presses
+        Some(crate::screen_capture::PERMISSION_OPEN) => {
+            let user_page_takes_none = held_as_user_page(&page).await;
+            if page.carried || user_page_takes_none {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the Screen Recording setting is opened for the built-in page in this pairing only",
+                );
+            }
+            return crate::screen_capture::permission_open_act(st, body).await;
+        }
         // 誰能標急 (OPINION-role-rank-a9136-1121 r2; 5d33a PREREAD-inboxaibd F r2): ranks are
         // set and read from the built-in page in this pairing only; every change asks the
         // owner's fingerprint
@@ -1863,6 +2443,247 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::assign::act(st, Caller::Page(page), body).await;
         }
+        // FLOW 1.1 (AI Dev Flow 做法 r2 L1): a project is created from the built-in page in this
+        // pairing only; a user folder page waits for 1.2's security review, a carried pairing
+        // pairs again (the plugin's switch and the file are checked in dev_flow)
+        Some(crate::dev_flow::CREATE) => {
+            let flow_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if flow_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow::create_act(st, Caller::Page(page), body).await;
+        }
+        // FLOW 1.2 (做法 r3 §2, afb95 L1): AI Dev Flow's other page acts, from the built-in page
+        // in this pairing only as the project's create
+        Some(
+            crate::dev_flow_api::ITEM_ADD
+            | crate::dev_flow_api::ITEM_EDIT
+            | crate::dev_flow_api::TICKET_FILE
+            | crate::dev_flow_api::ITEM_ASSIGN
+            | crate::dev_flow_api::ACCEPT
+            | crate::dev_flow_api::ITEM_MOVE
+            | crate::dev_flow_api::ITEM_RECHECK
+            | crate::dev_flow_api::MERGE_BACK
+            | crate::dev_flow_api::RULEBOOK_EDIT
+            | crate::dev_flow_api::AI_LANG_SET
+            | crate::dev_flow_api::RULEBOOK_ASSIGN
+            | crate::dev_flow_api::TASK_RULES_SET
+            | crate::dev_flow_api::RULEBOOK_CREATE
+            | crate::dev_flow_api::RULEBOOK_RENAME
+            | crate::dev_flow_api::RULEBOOK_DELETE
+            | crate::dev_flow_api::RULEBOOK_UNDELETE
+            | crate::dev_flow_lookback::SUBMIT
+            | crate::dev_flow_api::TASK_PROPOSE
+            | crate::dev_flow_api::TASK_ESTIMATE
+            | crate::dev_flow_read::TASK_READ
+            | crate::dev_flow_diff::REVIEW_DIFF
+            | crate::dev_flow_api::TASK_ACCEPT
+            | crate::dev_flow_notes::NOTE_ADD,
+        ) => {
+            let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if flow_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_api::page_act(st, page, body).await;
+        }
+        // FLOW 4.1 (做法 r3 §2): the talk's page acts, from the built-in page in this pairing only
+        // as the project's other acts
+        Some(
+            crate::dev_flow_talk::TALK_OPEN
+            | crate::dev_flow_talk::COLLECTOR_SET
+            | crate::dev_flow_talk::POINT_PUT
+            | crate::dev_flow_talk::TALK_VIEW
+            | crate::dev_flow_talk::DRAFT_MAKE
+            | crate::dev_flow_talk::DRAFT_CONFIRM,
+        ) => {
+            let talk_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if talk_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_talk::page_act(st, page, body).await;
+        }
+        // FLOW 乙段 3.4 其餘 (afb95 r1 L1): urgent, the coordinator list, the answer to a
+        // 30-minute wait, cleaning a seat's folder (3.4.4) and letting a turn held long go
+        // (3.4.5), from the built-in page in this pairing only (a queue's join and leave are a
+        // seat's own and are no page act); FLOW 6.3's after-merge list and restore ride along
+        Some(
+            crate::dev_flow_queue::QUEUE_URGENT
+            | crate::dev_flow_queue::COORDINATORS_SET
+            | crate::dev_flow_queue::WAIT_ANSWER
+            | crate::dev_flow_queue::CLEAN_LIST
+            | crate::dev_flow_queue::CLEAN_CONFIRM
+            | crate::dev_flow_queue::LET_GO
+            | crate::dev_flow_queue::AFTERCLEAN_LIST
+            | crate::dev_flow_queue::AFTERCLEAN_RESTORE,
+        ) => {
+            let flow_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if flow_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_queue::page_act(page, body).await;
+        }
+        // FLOW 5.1 (做法 r3 §4): the breakdown's page acts, from the built-in page in this pairing
+        // only as the project's other acts
+        Some(
+            crate::dev_flow_split::BREAKDOWN_SUBMIT
+            | crate::dev_flow_split::BREAKDOWN_ASK
+            | crate::dev_flow_split::BREAKDOWN_READ
+            | crate::dev_flow_split::BREAKER_SET
+            | crate::dev_flow_split::TESTS_CONFIRM
+            | crate::dev_flow_split::ITEM_DEFER
+            | crate::dev_flow_split::ITEM_SKIP
+            | crate::dev_flow_split::ITEM_UNDEFER
+            | crate::dev_flow_split::NEEDS_SET,
+        ) => {
+            let split_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if split_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_split::page_act(st, page, body).await;
+        }
+        // FLOW 5.2 (做法 r3b): the summary's and the team's page acts, from the built-in page in
+        // this pairing only as the project's other acts
+        Some(
+            crate::dev_flow_summary::SUMMARY_START
+            | crate::dev_flow_summary::SUMMARY_SEAT
+            | crate::dev_flow_summary::SUMMARY_GO,
+        ) => {
+            let summary_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if summary_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_summary::page_act(st, page, body).await;
+        }
+        Some(
+            crate::dev_flow_team::TEAM_PROPOSE
+            | crate::dev_flow_team::TEAM_EDIT
+            | crate::dev_flow_team::TEAM_RESTORE,
+        ) => {
+            let team_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if team_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_team::page_act(st, page, body).await;
+        }
+        Some(
+            crate::dev_flow_four::SMALL_ADD
+            | crate::dev_flow_four::WAIT_ANSWER
+            | crate::dev_flow_four::USAGE_LIMIT_SET,
+        ) => {
+            let four_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if four_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_four::page_act(st, page, body).await;
+        }
+        Some(crate::dev_flow_graph::LAYOUT_SET) => {
+            let graph_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if graph_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_graph::page_act(st, page, body).await;
+        }
+        Some(
+            crate::dev_flow_rollback::ROLLBACK
+            | crate::dev_flow_rollback::ROLLBACK_UNDO
+            | crate::dev_flow_rollback::SNAPSHOT_RESTORE,
+        ) => {
+            let rollback_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if rollback_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_rollback::page_act(st, page, body).await;
+        }
+        Some(crate::dev_flow_move::PROJECT_FOLDER) => {
+            let move_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if move_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_move::page_act(st, page, body).await;
+        }
+        // FLOW 乙段 2.5: 遇事不決 is the built-in page's; a seat's two acts are refused here
+        Some(
+            crate::dev_flow_council::START
+            | crate::dev_flow_council::ANSWER
+            | crate::dev_flow_council::CONCLUDE
+            | crate::dev_flow_council::REVIEW
+            | crate::dev_flow_council::COMBO_ADD
+            | crate::dev_flow_council::SEND_EXTERNAL,
+        ) => {
+            let council_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if council_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_council::page_act(st, page, body).await;
+        }
+        // FLOW 2.4: the person's cells and the yes before one are the built-in page's (afb95 r3 L3)
+        Some(
+            crate::dev_flow_custom::CREATE
+            | crate::dev_flow_custom::EDIT
+            | crate::dev_flow_custom::DECLINE
+            | crate::dev_flow_custom::GUARD_OK
+            | crate::dev_flow_custom::RECEIPT_AGAIN
+            | crate::dev_flow_not_run::NOT_RUN
+            | crate::dev_flow_run_aside::PUT_ASIDE,
+        ) => {
+            let custom_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if custom_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_custom::page_act(st, page, body).await;
+        }
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):
         // a user folder page neither answers nor takes off a card
@@ -1916,15 +2737,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     // 5b560 12-08: `media: [id …]` (1 to 4) puts the kept pictures into the seat's own folder
     // and their paths under the words; the built-in page in this pairing only. A picture that
     // is not there or a copy that fails sends nothing.
-    let Ok(media) = crate::media::attach_ids(body.get("media")) else {
+    // SPEC-paste-any-file: `{file, name}` entries too, any file the page streamed to aibd
+    let Ok(media) = crate::attach_file::parse_media(body.get("media")) else {
         return refuse(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "media must be 1 to 4 picture ids",
+            "media must be 1 to 4 picture ids or {file, name}",
         );
     };
+    // what the person typed, before any attachment lines: the sent history keeps only this
+    let typed = text;
     let with_pictures;
-    let text = if let Some(ids) = media {
+    let mut files_moved = Vec::new();
+    let text = if let Some((ids, files)) = media {
         let user_page_hands_none = page.carried || held_as_user_page(&page).await;
         if user_page_hands_none {
             return refuse(
@@ -1936,10 +2761,52 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         if !crate::seat_trust::seat_id_ok(seat_id) {
             return refuse(StatusCode::BAD_REQUEST, "invalid_request", "bad seat_id");
         }
-        match crate::media::attach_all_to(&st, seat_id, &ids).await {
-            Ok(handed) => with_pictures = crate::media::with_attachments(text, &handed),
-            Err(code) => return crate::media::attach_refused(code),
+        if !files.is_empty() {
+            // afb95 REVIEW-spec-paste-any-file L3: a host or site seat takes the person's words
+            // only; a file goes to a safe, work or dgrs seat
+            let (store, sid) = (st.store.clone(), seat_id.to_owned());
+            let mode = match tokio::task::spawn_blocking(move || store.seat_meta(&sid)).await {
+                Ok(Ok(Some(m))) => m.mode,
+                Ok(Ok(None)) => {
+                    return refuse(StatusCode::NOT_FOUND, "seat_not_found", "no such seat")
+                }
+                _ => {
+                    return refuse(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "seat not read",
+                    )
+                }
+            };
+            if !crate::attach_file::mode_takes_files(mode.as_deref()) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "seat_takes_no_files",
+                    "a host or site seat takes no file",
+                );
+            }
         }
+        let mut t = if ids.is_empty() {
+            text.to_owned()
+        } else {
+            match crate::media::attach_all_to(&st, seat_id, &ids).await {
+                Ok(handed) => crate::media::with_attachments(text, &handed),
+                Err(code) => return crate::media::attach_refused(code),
+            }
+        };
+        if !files.is_empty() {
+            match crate::attach_file::attach_to(&st, seat_id, &files).await {
+                Ok(moved) => {
+                    if ids.is_empty() {
+                        t.push('\n');
+                    }
+                    t.push_str(&crate::attach_file::lines(&moved));
+                    files_moved = moved;
+                }
+                Err(code) => return crate::attach_file::attach_refused(code),
+            }
+        }
+        with_pictures = t;
         with_pictures.as_str()
     } else {
         text
@@ -1950,9 +2817,16 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         mode,
         len,
         digest,
+        user_page: _,
     } = match type_to_seat(&st, &page, seat_id, text).await {
         Ok(t) => t,
-        Err(r) => return *r,
+        Err(r) => {
+            // the files go back to aibd, so the page can send them again
+            if !files_moved.is_empty() {
+                crate::attach_file::give_back_to(&st, seat_id, files_moved).await;
+            }
+            return *r;
+        }
     };
     let Ok(event_id) = crate::sessions::new_id("ev_") else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "no event id");
@@ -1980,6 +2854,12 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "delivery": if late { "pending" } else { "written" },
         }),
     };
+    // the built-in page's send goes in its sent history (IFACE row 14: aibd keeps it, the page
+    // adds none); a user folder page's or a carried pairing's does not
+    if !page.carried && !held_as_user_page(&page).await {
+        let (dir, t) = (st.contacts.folder().to_path_buf(), typed.to_owned());
+        let _ = tokio::task::spawn_blocking(move || crate::chat_keep::history_add(&dir, &t)).await;
+    }
     let store = st.store.clone();
     // written already: a journal that fails is said, the text is not resent (§6)
     let journaled = matches!(
@@ -2212,6 +3092,8 @@ pub struct Typed {
     pub mode: Option<String>,
     pub len: usize,
     pub digest: String,
+    /// the line went as a user folder page's ([`held_as_user_page`]); the row records it
+    pub user_page: bool,
 }
 
 /// Type `text` to `seat_id` for a confirmed page: the line is built here, a user folder page
@@ -2226,7 +3108,7 @@ pub async fn type_to_seat(
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
     }
-    let line = match user_line(text) {
+    let line = match typed_line(text, false) {
         Ok(l) => l,
         Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
     };
@@ -2258,6 +3140,16 @@ pub async fn type_to_seat(
             "a page from the user folder types only to safe seats",
         );
     }
+    // afb95 REVIEW-seat-slash M1: a user folder page's words are not the owner's, so its
+    // `/name` must not start a block of its own (the seat would run it as its skill)
+    let line = if user_page {
+        match typed_line(text, user_page) {
+            Ok(l) => l,
+            Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+        }
+    } else {
+        line
+    };
     // S89-pair-carry (DECISION-council-pair-persist §2): a pairing carried over an update types
     // to safe seats only; a dgrs seat wants one the person confirmed in this run
     if page.carried && meta.mode.as_deref() != Some("safe") {
@@ -2303,6 +3195,7 @@ pub async fn type_to_seat(
         mode: meta.mode,
         len,
         digest,
+        user_page,
     })
 }
 
@@ -2547,6 +3440,31 @@ mod tests {
         );
     }
 
+    /// afb95 REVIEW ef01b0ff7 N2: the breakdown's acts (FLOW 5.1) answer the built-in page in
+    /// this pairing only: a user folder page or a pairing carried over an update is 403
+    /// page_only before anything of dev_flow_split is called.
+    #[test]
+    fn the_breakdown_acts_answer_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("            | crate::dev_flow_split::NEEDS_SET,\n        ) => {")
+            .expect("reason: arm_moved");
+        let end = src[at..].find("\n        }\n").expect("reason: arm_end");
+        let arm = &src[at..at + end];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n",
+                "            if split_page_elsewhere {\n",
+                "                return refuse(",
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_breaks_down");
+        let called = arm
+            .find("return crate::dev_flow_split::page_act(st, page, body).await;")
+            .expect("reason: arm_does_not_answer");
+        assert!(gate < called, "reason: answered_before_the_gate");
+        assert!(arm.contains("\"page_only\""));
+    }
+
     /// DESIGN-page-gh-view-1a93b r1 §2: the page's gh_view arm refuses a user folder page and
     /// lets a carried pairing read (it is the one page act that does).
     #[test]
@@ -2721,6 +3639,34 @@ mod tests {
             gate < arm.find("label_act(st, body)").expect("act"),
             "reason: renamed_before_the_gate"
         );
+        let at = src
+            .find("        Some(crate::account_relay::LOGOUT) => {")
+            .expect("reason: logout_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if logout_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_logs_out");
+        assert!(
+            gate < arm.find("logout_act(st, body, by)").expect("act"),
+            "reason: logged_out_before_the_gate"
+        );
+        let at = src
+            .find("        Some(crate::account_relay::USE) => {")
+            .expect("reason: use_arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "held_as_user_page(&page).await || page.carried;\n            if use_not_from",
+                "_this_page {\n                return refuse("
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_chooses_the_account");
+        assert!(
+            gate < arm.find("use_act(st, body, by)").expect("act"),
+            "reason: chosen_before_the_gate"
+        );
     }
 
     #[test]
@@ -2755,6 +3701,80 @@ mod tests {
         let v: Value = serde_json::from_slice(&line).unwrap();
         assert_eq!(v["type"], "user");
         assert_eq!(v["message"]["content"][0]["text"], forged);
+    }
+
+    /// afb95 REVIEW-seat-slash M1: the owner's `/name` is a block of its own (#999); a user
+    /// folder page's is inside aibd's block, in every shape a block could start with it.
+    #[test]
+    fn only_the_owners_typed_slash_starts_a_block() {
+        let blocks = |line: Vec<u8>| -> Vec<String> {
+            let v: Value = serde_json::from_slice(&line).unwrap();
+            v["message"]["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| b["text"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        for text in ["/schedule x", "/loop", " /clear", "\n/compact", "\t/x"] {
+            assert_eq!(
+                blocks(typed_line(text, false).unwrap()),
+                vec![text.to_owned()],
+                "reason: owners_text_changed {text:?}"
+            );
+            let b = blocks(typed_line(text, true).unwrap());
+            assert!(
+                b.len() == 1
+                    && b[0].starts_with("[aibd] 來自 用戶頁")
+                    && b[0].ends_with(&format!("\n{text}")),
+                "reason: user_page_slash_starts_a_block {text:?} {b:?}"
+            );
+        }
+        for user_page in [false, true] {
+            assert_eq!(typed_line("", user_page), Err(TextRefused::Empty));
+            assert_eq!(typed_line("a\0b", user_page), Err(TextRefused::Nul));
+        }
+    }
+
+    /// 5b560 12-11 (r20 acceptance): the owner typed to a 管理網站 seat and got
+    /// seat_mode_takes_no_input. Its seat takes the owner's words, the dgrs switch either way;
+    /// a page held to safe seats, or a carried pairing, is still refused as for any seat that is
+    /// not safe.
+    #[test]
+    fn a_site_seat_takes_the_owners_typing() {
+        for dgrs_on in [false, true] {
+            assert!(
+                mode_takes_input(Some("site"), dgrs_on),
+                "reason: site_takes_no_input {dgrs_on}"
+            );
+        }
+        assert_eq!(
+            limited_page_refused(true, false, Some("site")).map(|r| r.0),
+            Some("user_page_safe_seats_only")
+        );
+        assert_eq!(
+            limited_page_refused(false, true, Some("site")).map(|r| r.0),
+            Some("carried_pair_safe_seats_only")
+        );
+        assert_eq!(limited_page_refused(false, false, Some("site")), None);
+    }
+
+    /// aeb5c 12-11 (b): every mode the page's open dialog lists takes the owner's typing (with
+    /// this machine's dgrs switch on; with it off, all but dgrs). A mode added to the list and
+    /// not to [`mode_takes_input`] is a seat the owner opens and cannot talk to (r20's site).
+    #[test]
+    fn every_mode_the_page_opens_takes_the_owners_typing() {
+        for mode in aib_seatopen::SEAT_MODES {
+            assert!(
+                mode_takes_input(Some(mode), true),
+                "reason: opened_mode_takes_no_input {mode}"
+            );
+            assert_eq!(
+                mode_takes_input(Some(mode), false),
+                *mode != "dgrs",
+                "reason: opened_mode_input_off_switch {mode}"
+            );
+        }
     }
 
     #[test]

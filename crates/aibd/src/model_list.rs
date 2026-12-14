@@ -14,6 +14,7 @@
 //!   `.codex` folder itself being a link is not refused: what leaks is ids that pass the shape.
 //! - claude: its CLI lists no models and keeps no quota on disk; aibd's own aliases
 //!   ([`CLAUDE_ALIASES`], one place), said as such ([`ALIAS_WORDS`]).
+//! - agy: what `agy models` printed last ([`crate::agy_models`], 12-14), each with its number.
 //!
 //! The brand's default model first; a model a seat here used in the last 30 days says `used`.
 //! A missing, broken, too large or odd codex file is not an error: the default alone
@@ -30,20 +31,112 @@ pub const CLAUDE_ALIASES: &[&str] = &["fable", "opus", "sonnet", "haiku"];
 pub const ALIAS_WORDS: &str = "aibd 內建別名,不是向帳號查到的";
 /// codex's own list, in its home.
 pub const CODEX_CACHE: &str = "models_cache.json";
+/// `models_source` of a list `agy models` gave.
+pub const AGY_CLI: &str = "agy_cli";
 pub const MAX_BYTES: u64 = 1_048_576;
 pub const MAX_MODELS: usize = 64;
 pub const MAX_ID: usize = 128;
 pub const MAX_LABEL: usize = 80;
 
-/// What codex's file gave: `(id, label)` in its order, and when codex fetched it.
+/// What codex's file gave: `(id, label)` in its order, and when codex fetched it. agy's list has
+/// the same shape ([`Own`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Codex {
     pub models: Vec<(String, String)>,
     pub fetched_at: Option<String>,
 }
 
+/// A brand's own list (codex, agy).
+pub type Own = Codex;
+
+const GROK_MODELS: &[(&str, &str)] = &[
+    ("grok-4.7", "Grok 4.7"),
+    ("grok-4.7-build-fast", "Grok 4.7 Fast"),
+    ("grok-4.6", "Grok 4.6"),
+    ("grok-4.5", "Grok 4.5"),
+];
+
+const COPILOT_MODELS: &[(&str, &str)] = &[
+    ("auto", "auto (Copilot 自動選)"),
+    ("gpt-6-luna", "GPT-6 Luna"),
+    ("gpt-5.6-luna", "GPT-5.6 Luna"),
+    ("mai-code-2-flash", "MAI Code 2 Flash"),
+    ("mai-code-1.1-flash", "MAI-Code-1.1-Flash"),
+    ("claude-haiku-4.5", "Claude Haiku 4.5"),
+    ("gpt-4.1", "GPT-4.1"),
+    ("gpt-6.1-sol", "GPT-6.1 Sol"),
+    ("gpt-6-astra", "GPT-6 Astra"),
+    ("gpt-6-sol", "GPT-6 Sol"),
+    ("gpt-5.6-sol", "GPT-5.6 Sol"),
+    ("claude-opus-5.5", "Claude Opus 5.5"),
+    ("claude-sonnet-5.5", "Claude Sonnet 5.5"),
+    ("claude-haiku-5.5", "Claude Haiku 5.5"),
+    ("claude-fable-5.2", "Claude Fable 5.2"),
+    ("gemini-4-argon", "Gemini 4 Argon"),
+    ("gemini-3.8-flash", "Gemini 3.8 Flash"),
+    ("kimi-k3", "Kimi K3"),
+    ("mai-code-2", "MAI Code 2"),
+];
+
+/// Read `<home>/.grok/models_cache.json` (`grok` 1.0.100 cache).
+pub fn read_grok(home: &Path) -> Option<Own> {
+    let p = home.join(".grok").join("models_cache.json");
+    let raw = std::fs::read_to_string(&p).ok()?;
+    let v: Value = serde_json::from_str(&raw).ok()?;
+    let fetched_at = v
+        .get("fetched_at")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let map = v.get("models")?.as_object()?;
+    let mut models = rows_ok(map.iter().map(|(id, entry)| {
+        let name = entry
+            .get("info")
+            .and_then(|i| i.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or(id.as_str());
+        (id.as_str(), name)
+    }));
+    models.sort_by(|a, b| {
+        b.0.split('-')
+            .take(2)
+            .cmp(a.0.split('-').take(2))
+            .then_with(|| a.0.len().cmp(&b.0.len()))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    (!models.is_empty()).then_some(Own { models, fetched_at })
+}
+
+/// The list `brand` itself gave, now: codex's file, grok's cache, agy's last answer.
+/// Blocking (codex / grok: a file).
+pub fn own_now(brand: &str) -> Option<Own> {
+    match brand {
+        "codex" => codex_home().and_then(|h| read_codex(&h)),
+        "grok" => crate::workspace::seat_login_home().and_then(|h| read_grok(&h)),
+        "agy" => crate::agy_models::kept(),
+        _ => None,
+    }
+}
+
+/// `(id, name)` rows as the page may show them: ids of a model's shape, each once, at most
+/// [`MAX_MODELS`]; a name with nothing left is the id.
+pub fn rows_ok<'a>(rows: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (id, name) in rows.filter(|(id, _)| id_ok(id)) {
+        if out.len() == MAX_MODELS {
+            break;
+        }
+        if out.iter().any(|(i, _)| i == id) {
+            continue;
+        }
+        let name = label_of(name.trim());
+        let name = if name.is_empty() { id.to_owned() } else { name };
+        out.push((id.to_owned(), name));
+    }
+    out
+}
+
 #[cfg(unix)]
-fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
@@ -52,7 +145,7 @@ fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     // FILE_FLAG_OPEN_REPARSE_POINT: a link is opened as itself, then refused below
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -62,8 +155,9 @@ fn open_plain(p: &Path) -> std::io::Result<std::fs::File> {
         .open(p)
 }
 
-/// Once open: a plain file, not a link (Windows: no reparse point).
-fn plain(m: &std::fs::Metadata) -> bool {
+/// Once open: a plain file, not a link (Windows: no reparse point). Also seat_worktree's
+/// plain_read (afb95 REVIEW 7.1.2 6.1+6.3 L1).
+pub(crate) fn plain(m: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -178,12 +272,13 @@ pub fn codex_home() -> Option<PathBuf> {
         .or_else(|| crate::workspace::seat_login_home().map(|h| h.join(".codex")))
 }
 
-/// One brand's list: `(models, models_source)`. `used`: models seats here ran on lately.
+/// One brand's list: `(models, models_source)`. `used`: models seats here ran on lately; `own`:
+/// the list that brand itself gave ([`own_now`]).
 pub fn models_of(
     brand: &str,
     default: Option<&str>,
     used: &[String],
-    codex: Option<&Codex>,
+    own: Option<&Own>,
 ) -> (Vec<Value>, &'static str) {
     let (found, source): (Vec<(String, String, &str)>, &str) = match brand {
         "claude" => (
@@ -193,16 +288,41 @@ pub fn models_of(
                 .collect(),
             "alias",
         ),
-        "codex" => match codex {
+        "codex" | "agy" => match own {
+            Some(c) if !c.models.is_empty() => {
+                let of = if brand == "agy" {
+                    AGY_CLI
+                } else {
+                    "codex_cache"
+                };
+                let row = |(i, l): &(String, String)| (i.clone(), l.clone(), of);
+                (c.models.iter().map(row).collect(), of)
+            }
+            _ => (Vec::new(), "default_only"),
+        },
+        "grok" => match own {
             Some(c) if !c.models.is_empty() => (
                 c.models
                     .iter()
-                    .map(|(i, l)| (i.clone(), l.clone(), "codex_cache"))
+                    .map(|(i, l)| (i.clone(), l.clone(), "grok_cache"))
                     .collect(),
-                "codex_cache",
+                "grok_cache",
             ),
-            _ => (Vec::new(), "default_only"),
+            _ => (
+                GROK_MODELS
+                    .iter()
+                    .map(|(i, l)| ((*i).to_owned(), (*l).to_owned(), "grok_known"))
+                    .collect(),
+                "grok_known",
+            ),
         },
+        "copilot" => (
+            COPILOT_MODELS
+                .iter()
+                .map(|(i, l)| ((*i).to_owned(), (*l).to_owned(), "copilot_known"))
+                .collect(),
+            "copilot_known",
+        ),
         _ => (Vec::new(), "default_only"),
     };
     let mut out: Vec<Value> = Vec::new();
@@ -232,22 +352,22 @@ pub fn models_of(
 }
 
 /// Is `model` one of the models the page offers for `brand` now (its list, not the default row)?
-/// claude: its aliases; codex: its own cache; grok, copilot and agy have no list in this version,
-/// so none (fc7f9 21:12, 3e53b L: a default is set from the list or cleared, nothing else).
-pub fn listed(brand: &str, model: &str, codex: Option<&Codex>) -> bool {
-    models_of(brand, None, &[], codex)
+/// claude: its aliases; codex: its own cache; agy: what it listed last; grok and copilot have no
+/// list in this version, so none (fc7f9 21:12, 3e53b L: a default is set from the list or cleared, nothing else).
+pub fn listed(brand: &str, model: &str, own: Option<&Own>) -> bool {
+    models_of(brand, None, &[], own)
         .0
         .iter()
         .any(|r| r["id"] == model)
 }
 
-/// Adds `default_model`, `models`, `models_source` (codex: `models_fetched_at`) to every
+/// Adds `default_model`, `models`, `models_source` (codex, agy: `models_fetched_at`) to every
 /// provider row of a version body.
 pub fn add_to(
     v: &mut Value,
     defaults: &BTreeMap<String, String>,
     used: &BTreeMap<String, Vec<String>>,
-    codex: Option<&Codex>,
+    own: &BTreeMap<String, Own>,
 ) {
     let Some(rows) = v["capabilities"]["providers"].as_array_mut() else {
         return;
@@ -258,12 +378,15 @@ pub fn add_to(
         };
         let d = defaults.get(&brand).map(String::as_str);
         let none = Vec::new();
-        let (models, source) = models_of(&brand, d, used.get(&brand).unwrap_or(&none), codex);
+        let mine = own.get(&brand);
+        let (models, source) = models_of(&brand, d, used.get(&brand).unwrap_or(&none), mine);
         r["default_model"] = json!(d);
         r["models"] = Value::Array(models);
         r["models_source"] = json!(source);
-        if brand == "codex" && source == "codex_cache" {
-            r["models_fetched_at"] = json!(codex.and_then(|c| c.fetched_at.clone()));
+        if source == "codex_cache" || source == AGY_CLI {
+            r["models_fetched_at"] = json!(mine.and_then(|c| c.fetched_at.clone()));
+        } else if source == "grok_cache" {
+            r["models_fetched_at"] = json!(mine.and_then(|c| c.fetched_at.clone()));
         }
     }
 }
@@ -354,6 +477,33 @@ mod tests {
         }
     }
 
+    /// AM5 (Andy 12-14): agy's own list goes to the page with its numbers, in its order, the
+    /// default first; a default may be one of it, and nothing else.
+    #[test]
+    fn agys_own_list_is_offered_with_its_numbers() {
+        let out = b"gemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-high\tClaude Opus 5.5 (High)\n";
+        let own = crate::agy_models::parse(out, "2026-12-14T00:00:00Z").unwrap();
+        let (m, s) = models_of("agy", Some("claude-opus-5-5-high"), &[], Some(&own));
+        assert_eq!(
+            (ids(&m), s),
+            (vec!["claude-opus-5-5-high", "gemini-4-neon-high"], AGY_CLI),
+            "reason: agy_list_not_offered"
+        );
+        assert_eq!(m[0]["label"], "Claude Opus 5.5 (High)");
+        assert!(listed("agy", "gemini-4-neon-high", Some(&own)));
+        assert!(
+            !listed("agy", "gemini-9", Some(&own)),
+            "reason: unlisted_taken"
+        );
+        let mut v = json!({"capabilities": {"providers": [{"id": "agy"}, {"id": "other"}]}});
+        let all = BTreeMap::from([("agy".to_owned(), own)]);
+        add_to(&mut v, &BTreeMap::new(), &BTreeMap::new(), &all);
+        let p = &v["capabilities"]["providers"];
+        assert_eq!(p[0]["models_source"], AGY_CLI);
+        assert_eq!(p[0]["models_fetched_at"], "2026-12-14T00:00:00Z");
+        assert_eq!(p[1]["models"], json!([]), "reason: given_to_another_brand");
+    }
+
     /// A13-2: the default first; claude says its list is aibd's aliases; used is marked.
     #[test]
     fn the_default_comes_first_and_aliases_say_so() {
@@ -430,7 +580,8 @@ mod tests {
             {"id": "codex", "open": false, "modes": ["safe"], "reason": "not_logged_in"}]}});
         let d: BTreeMap<String, String> = [("claude".into(), "opus".into())].into();
         let c = parse_codex(CACHE.as_bytes()).unwrap();
-        add_to(&mut v, &d, &BTreeMap::new(), Some(&c));
+        let own = BTreeMap::from([("codex".to_owned(), c)]);
+        add_to(&mut v, &d, &BTreeMap::new(), &own);
         let r = &v["capabilities"]["providers"];
         assert_eq!(r[0]["default_model"], "opus");
         assert_eq!(r[0]["models"][0]["id"], "opus");
@@ -446,5 +597,29 @@ mod tests {
         assert_eq!(label_of("gpt\u{202E}5\u{200B}-mini\u{2066}"), "gpt5-mini");
         assert_eq!(label_of("a\u{0007}b"), "ab");
         assert_eq!(label_of("GPT-5 Codex"), "GPT-5 Codex");
+    }
+
+    #[test]
+    fn grok_and_copilot_models_are_offered() {
+        let (gm, gs) = models_of("grok", None, &[], None);
+        assert_eq!(gs, "grok_known");
+        assert!(gm.iter().any(|r| r["id"] == "grok-4.7"));
+
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".grok")).unwrap();
+        std::fs::write(
+            d.path().join(".grok/models_cache.json"),
+            r#"{"fetched_at":"2026-12-14T06:04:05Z","models":{"grok-4.7":{"info":{"name":"Grok 4.7"}}}}"#,
+        )
+        .unwrap();
+        let own = read_grok(d.path()).unwrap();
+        let (gm2, gs2) = models_of("grok", None, &[], Some(&own));
+        assert_eq!(gs2, "grok_cache");
+        assert_eq!(gm2[0]["id"], "grok-4.7");
+
+        let (cm, cs) = models_of("copilot", None, &[], None);
+        assert_eq!(cs, "copilot_known");
+        assert!(cm.iter().any(|r| r["id"] == "auto"));
+        assert!(cm.iter().any(|r| r["id"] == "gpt-5.6-sol"));
     }
 }

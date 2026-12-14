@@ -67,13 +67,14 @@ pub fn thread_of(a: &str, b: &str) -> String {
 }
 
 /// Whether `thread_id` is the thread aibd writes to the reader `me` in a system voice (the
-/// 自動推進's work order, a seat's own next step sent back: [`crate::seat_send::SYSTEM_FROM`] /
-/// [`crate::seat_send::NEXT_FROM`]). Those senders are not [`key_ok`] keys, so [`ends`] does not
+/// 自動推進's work order, a seat's own next step sent back, AI Dev Flow's note:
+/// [`crate::seat_send::SYSTEM_FROM`] / [`crate::seat_send::NEXT_FROM`] /
+/// [`crate::seat_send::FLOW_FROM`]). Those senders are not [`key_ok`] keys, so [`ends`] does not
 /// read such a thread; only that very thread with `me` counts (5b560 12-08 19:5x: seat_done on a
 /// next step was 404 thread_not_found every time).
 pub fn system_thread_of(thread_id: &str, me: &str) -> bool {
     key_ok(me)
-        && [crate::seat_send::SYSTEM_FROM, crate::seat_send::NEXT_FROM]
+        && crate::seat_send::SYSTEM_VOICES
             .iter()
             .any(|s| thread_id == thread_of(s, me))
 }
@@ -349,22 +350,31 @@ pub(crate) async fn journal(
     extra: Value,
     rows: Vec<MessageRow>,
 ) -> bool {
-    tokio::task::spawn_blocking(move || {
-        let mut payload = json!({ "messages": rows.iter().map(row_facts).collect::<Vec<_>>() });
-        if let (Some(p), Value::Object(x)) = (payload.as_object_mut(), extra) {
-            p.extend(x);
-        }
-        let Some(ev) = event(kind, payload) else {
-            return false;
-        };
-        if store.append(vec![ev]).is_err() {
-            return false;
-        }
-        rows.iter()
-            .all(|r| db.mark_journaled(&r.message_id, r.rev).is_ok())
-    })
-    .await
-    .unwrap_or(false)
+    tokio::task::spawn_blocking(move || journal_now(&store, &db, kind, extra, &rows))
+        .await
+        .unwrap_or(false)
+}
+
+/// [`journal`] on a thread that may block (FLOW 3.2.3: the 回頭看單's closes are made there).
+pub(crate) fn journal_now(
+    store: &Store,
+    db: &MessageDb,
+    kind: &'static str,
+    extra: Value,
+    rows: &[MessageRow],
+) -> bool {
+    let mut payload = json!({ "messages": rows.iter().map(row_facts).collect::<Vec<_>>() });
+    if let (Some(p), Value::Object(x)) = (payload.as_object_mut(), extra) {
+        p.extend(x);
+    }
+    let Some(ev) = event(kind, payload) else {
+        return false;
+    };
+    if store.append(vec![ev]).is_err() {
+        return false;
+    }
+    rows.iter()
+        .all(|r| db.mark_journaled(&r.message_id, r.rev).is_ok())
 }
 
 /// At start: a `message.recovered` event for every row a stop left without its event, and
@@ -487,6 +497,9 @@ pub async fn send(st: AppState, page: PageAccess, body: Value) -> Response {
         // r3b: confirmed by a "y" in the terminal, which a same-account AI can also type
         ("method", json!("terminal_y")),
         ("verified_person", json!(false)),
+        // afb95 REVIEW-seat-slash M2: a user folder page's row is not the owner's (its line
+        // again, a host seat's inbox, seat_send's line_for read this)
+        ("user_page", json!(typed.user_page)),
         ("mode", json!(typed.mode)),
         (
             "delivery",
@@ -660,6 +673,112 @@ fn write_again(
         }
     }
     db.update(&row.message_id, row.rev, item, now)
+}
+
+/// FLOW 3.2.3 (回頭看): one message to `me` (`seat:<seat id>`) marked read, as `seat_done` reads
+/// a message before it closes it (the dm queue core closes only what was read): the same move
+/// ([`move_row`] to read, [`write_again`] past the deliverer's queued -> delivered) and the same
+/// `message.read` event; the thread's read mark is not moved (only this row is read). A row
+/// already read is left as it is. The row as it is after; `Err` a code: `message_not_found`,
+/// `message_state` (closed meanwhile), `internal`.
+pub(crate) fn read_one_now(
+    db: &MessageDb,
+    store: &Store,
+    me: &str,
+    id: &str,
+) -> Result<MessageRow, &'static str> {
+    let row = match db.get(id) {
+        Ok(Some(r)) if r.to_key == me => r,
+        Ok(_) => return Err("message_not_found"),
+        Err(_) => return Err("internal"),
+    };
+    if !open_to_read(&row) {
+        return match status_of(&row) {
+            Some(Status::Read) => Ok(row),
+            _ => Err("message_state"),
+        };
+    }
+    let make = |r: &MessageRow| move_row(r, me, Status::Read, None, None, (None, None)).ok();
+    let Some(item) = make(&row) else {
+        return Err("message_state");
+    };
+    let now = crate::sessions::now_rfc3339();
+    match write_again(db, row, item, &now, make, |r| read_again(false, r)) {
+        Ok(Updated::Done(after)) => {
+            let extra = json!({ "reader": me, "read_upto": after.message_id });
+            journal_now(
+                store,
+                db,
+                "message.read",
+                extra,
+                std::slice::from_ref(&*after),
+            );
+            Ok(*after)
+        }
+        Ok(Updated::Stale(cur)) if matches!(status_of(&cur), Some(Status::Read)) => Ok(*cur),
+        Ok(Updated::Stale(_)) => Err("message_state"),
+        Ok(Updated::Missing) => Err("message_not_found"),
+        Err(_) => Err("internal"),
+    }
+}
+
+/// FLOW 3.2.3 (回頭看): one message to `me` closed at the revision `rev` the AI saw, with `why`,
+/// as `message_done` closes it for a seat (the same [`move_row`] to done, the same
+/// `message.done` event, a moved code's ledger copy closed back one way). `Err` a code:
+/// `revision_mismatch` (the row is not at `rev`), `message_not_found`, `message_state`,
+/// `internal`. Nothing is closed on an error.
+pub(crate) fn done_one_now(
+    db: &MessageDb,
+    store: &Store,
+    me: &str,
+    id: &str,
+    rev: i64,
+    why: &str,
+) -> Result<MessageRow, &'static str> {
+    let row = match db.get(id) {
+        Ok(Some(r)) if r.to_key == me => r,
+        Ok(_) => return Err("message_not_found"),
+        Err(_) => return Err("internal"),
+    };
+    if row.rev != rev {
+        return Err("revision_mismatch");
+    }
+    let make = |r: &MessageRow| move_row(r, me, Status::Done, Some(why), None, (None, None)).ok();
+    let Some(item) = make(&row) else {
+        return Err("message_state");
+    };
+    let now = crate::sessions::now_rfc3339();
+    let seen = row.clone();
+    let after = match write_again(db, row, item, &now, make, |r| done_again(&seen, r)) {
+        Ok(Updated::Done(a)) => *a,
+        Ok(Updated::Stale(_)) => return Err("revision_mismatch"),
+        Ok(Updated::Missing) => return Err("message_not_found"),
+        Err(_) => return Err("internal"),
+    };
+    journal_now(
+        store,
+        db,
+        "message.done",
+        json!({ "by": me }),
+        std::slice::from_ref(&after),
+    );
+    // a row the 1.x ledger brought (`dm_id`) is closed there too; no other row reads the ledger
+    let imported = after.item.contains_key("dm_id");
+    let root = imported
+        .then(crate::seat_move::ledger)
+        .flatten()
+        .and_then(|q| {
+            q.parent()
+                .and_then(std::path::Path::parent)
+                .map(std::path::Path::to_path_buf)
+        });
+    if let Some(root) = root {
+        if crate::dm_import::close_back(db, &root, &after) == Ok(Some(false)) {
+            let id = &after.message_id;
+            tracing::warn!(message_id = %id, "dm mirror: the ledger copy was not closed");
+        }
+    }
+    Ok(after)
 }
 
 /// [`read`] for the receiver `me` (a page key or `seat:<seat id>`).
@@ -961,13 +1080,15 @@ pub fn host_reads_row(r: &MessageRow) -> bool {
     host_inbox_shows(r) && r.item.get("failed").and_then(Value::as_bool) != Some(true)
 }
 
-/// Whether `me` is a host seat, read now; a seat whose mode is not read is held as one.
+/// Whether `me` is a host seat or a 管理網站 seat, read now; a seat whose mode is not read is
+/// held as one.
 async fn host_reader(st: &AppState, me: &str) -> bool {
     match me.strip_prefix("seat:") {
         Some(id) => {
             let (store, id) = (st.store.clone(), id.to_owned());
             match tokio::task::spawn_blocking(move || store.seat_meta(&id)).await {
-                Ok(Ok(m)) => m.and_then(|m| m.mode).as_deref() == Some("host"),
+                // a 管理網站 seat reads as a host seat does (afb95 12-11 item 7)
+                Ok(Ok(m)) => crate::seat_send::person_only(m.and_then(|m| m.mode).as_deref()),
                 _ => true,
             }
         }
@@ -1572,6 +1693,7 @@ mod tests {
         let me = "seat:seat_a";
         assert!(system_thread_of("seat:seat_a~system:next", me));
         assert!(system_thread_of("seat:seat_a~system:drive", me));
+        assert!(system_thread_of("seat:seat_a~system:flow", me));
         assert!(!system_thread_of("seat:seat_b~system:next", me));
         assert!(!system_thread_of("seat:seat_a~system:other", me));
         assert!(!system_thread_of("system:next~seat:seat_a", me));

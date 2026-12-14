@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """CTX 用量一張表在每一個品牌的 AI 席都由程式觸發,而且安裝 / 升級時就裝好(維護者 10-15 22:1x「最好在這一版全補上」)。
 
-  E  ensure-all:只裝這台有裝的 CLI(Claude / Codex / Grok / Copilot / agy 各一格;沒裝的略過並說明;
+  E  ensure-all:只裝這台有裝的 CLI(Claude / Codex / Grok / Copilot 各一格;agy 不裝(12-12);沒裝的略過並說明;
      AIB_AUTO_DISTILL=0 全不裝;重跑不重複裝;別人的 hook 不動、先備份;Codex 印 /hooks 信任提示)
   R  /clear 之後換了對話編號:由 by-seat 對照反查席碼 ⇒ 照樣觸發、席碼是登記的那一個;by-seat 過期 ⇒ 不觸發;
      Stop(review-gate)同樣認得
@@ -163,16 +163,16 @@ class EnsureAll(Base):
         cfg = json.loads((home / BRANDS["copilot"]).read_text(encoding="utf-8"))
         self.assertIn(" stop", cfg["hooks"]["agentStop"][0]["bash"])
 
-    def test_E5_agy(self):
+    def test_E5_agy_gets_none(self):
+        # 12-12:agy 的 hook 檔一在,AIB 2.0 就不開 agy 席 ⇒ 1.x 的 init / update 不再寫它
         home, err = self.run_all(["agy"])
-        self.assertEqual(self.written(home), ["agy"], err)
-        cfg = json.loads((home / BRANDS["agy"]).read_text(encoding="utf-8"))
-        self.assertIn("agy-pre", cfg["aib-auto-distill"]["PreInvocation"][0]["command"])
+        self.assertEqual(self.written(home), [], err)
+        self.assertFalse((home / ".gemini").exists(), err)
 
     def test_E6_absent_skipped_and_said(self):
         home, err = self.run_all([])
         self.assertEqual(self.written(home), [])
-        self.assertGreaterEqual(err.count("這台沒裝"), 5, err)
+        self.assertGreaterEqual(err.count("這台沒裝"), 4, err)
 
     def test_E7_off_installs_nothing(self):
         home, err = self.run_all(list(BRANDS), extra={"AIB_AUTO_DISTILL": "0"})
@@ -184,9 +184,9 @@ class EnsureAll(Base):
         other = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo someone-else"}]}]}}
         (home / BRANDS["codex"]).write_text(json.dumps(other), encoding="utf-8")
         self.run_all(list(BRANDS), home=home)
-        first = {b: (home / rel).read_text(encoding="utf-8") for b, rel in BRANDS.items()}
+        first = {b: (home / rel).read_text(encoding="utf-8") for b, rel in BRANDS.items() if b != "agy"}
         _h, err2 = self.run_all(list(BRANDS), home=home)
-        second = {b: (home / rel).read_text(encoding="utf-8") for b, rel in BRANDS.items()}
+        second = {b: (home / rel).read_text(encoding="utf-8") for b, rel in BRANDS.items() if b != "agy"}
         self.assertEqual(first, second, "重跑不改")
         cfg = json.loads(second["codex"])
         cmds = [h["command"] for g in cfg["hooks"]["Stop"] for h in g["hooks"]]
@@ -460,7 +460,9 @@ KNIVES = {
                   ["EnsureAll.test_E1_claude"]),
     "no_codex": (HOOK_REL, '    ("codex", "Codex", ("codex", "ez2-codex"), "_ensure_codex_all"),\n', "",
                  ["EnsureAll.test_E2_codex"]),
-    "no_agy": (HOOK_REL, '    ("agy", "Antigravity", ("agy",), "_ensure_agy_all"),\n', "", ["EnsureAll.test_E5_agy"]),
+    "agy_back": (HOOK_REL, '    ("copilot", "GitHub Copilot", ("copilot",), "_ensure_copilot_all"),\n',
+                 '    ("copilot", "GitHub Copilot", ("copilot",), "_ensure_copilot_all"),\n'
+                 '    ("agy", "Antigravity", ("agy",), "ensure_agy"),\n', ["EnsureAll.test_E5_agy_gets_none"]),
     "no_which": (HOOK_REL, "        if not any(which(b) for b in bins):\n", "        if False:\n",
                  ["EnsureAll.test_E6_absent_skipped_and_said"]),
     "no_by_seat": (HOOK_REL, "        code = _by_seat_code(sid, files, now)\n", "        code = None\n",

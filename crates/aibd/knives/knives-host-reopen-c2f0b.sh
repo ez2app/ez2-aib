@@ -35,8 +35,8 @@ rw '    let a = if page_owner(meta.mode.as_deref()) == PageOwner::Host {' \
    a_host_seat_started_again_from_the_page_asks_the_owner_each_time
 # HR4 a host no longer on the list lets the act go on unasked (the refusal is still made, then
 # dropped: taking out its only use made the mutant not compile, a false bite — 90856 17:43)
-rw '            None => return Some(host_rows_refused()),' \
-   '            None => { let _ = host_rows_refused(); return None } // knife: keeps its only use' \
+rw '            Err(code) => return Some(host_rows_refused(code)),' \
+   '            Err(code) => { let _ = host_rows_refused(code); return None } // knife: keeps its only use' \
    a_host_seat_started_again_from_the_page_asks_the_owner_each_time
 # HR5 a page restart's ticket is the open's
 mh '    params["kind"] = json!("reopen_host");' \

@@ -66,6 +66,9 @@ pub fn resolve(
         if !crate::managed_test::handoff_target(&row.kind) {
             return Err(UNKNOWN);
         }
+        if !crate::managed_test::partner_source(&row) {
+            return Err(crate::managed_test::SITE_CLOSED);
+        }
         let hop = match (&row.via, &row.hop_user) {
             (None, None) => None,
             (Some(v), Some(_)) => {
@@ -532,13 +535,26 @@ pub async fn host_seat_gate(
     let read = tokio::task::spawn_blocking(move || store.seat_meta(&seat)).await;
     let host = match read {
         Ok(Ok(meta)) => {
-            tokens.host_only(key) || meta.is_some_and(|m| m.mode.as_deref() == Some("host"))
+            let mode = meta.and_then(|m| m.mode);
+            // r21d (5b560 12-11, 第 11 格): a 管理網站 seat's token is narrowed like a host seat's
+            // (the guard lets it POST /act only), but its acts are the site seat gate's, right
+            // after this one; refused here, a site seat never reached its site tools
+            if site_acts_elsewhere(mode.as_deref()) {
+                return None;
+            }
+            tokens.host_only(key) || mode.as_deref() == Some("host")
         }
         // refused too, with its own word: the seat may well not be a host seat (3e53b
         // REVIEW-pv12-c18-hostgate 3)
         _ => return Some(refuse(StatusCode::FORBIDDEN, SEAT_RECORD_UNREAD)),
     };
     host.then(|| refuse(StatusCode::FORBIDDEN, HOST_TOOLS_ONLY))
+}
+
+/// Whether a seat of `mode` has its acts judged by [`crate::site_seat::site_seat_gate`] rather
+/// than here: a 管理網站 seat only (its token stays host_only, so it reaches `/act` only).
+pub fn site_acts_elsewhere(mode: Option<&str>) -> bool {
+    mode == Some(crate::site_seat::MODE)
 }
 
 /// C18: a seat token's act when the seat's record could not be read (fail closed).
@@ -631,6 +647,16 @@ mod tests {
     const KEY: &str =
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExam";
 
+    /// r21d: only a 管理網站 seat's acts go on to the site seat gate; a host seat, a seat of
+    /// an unknown mode and one with no mode stay this gate's.
+    #[test]
+    fn only_a_site_seat_goes_on_to_its_own_gate() {
+        assert!(site_acts_elsewhere(Some("site")), "reason: site_held_here");
+        for m in [Some("host"), Some("no-such-mode"), Some("dgrs"), None] {
+            assert!(!site_acts_elsewhere(m), "reason: let_by {m:?}");
+        }
+    }
+
     fn db() -> (tempfile::TempDir, aib_store::MessageDb) {
         let d = tempfile::tempdir().unwrap();
         let m = aib_store::MessageDb::open(&d.path().join("m.db")).unwrap();
@@ -646,7 +672,12 @@ mod tests {
             user: "partner".into(),
             hostkey: KEY.into(),
             kind: kind.into(),
-            source: if kind == "server" { "manual" } else { "site" }.into(),
+            source: if kind == "server" {
+                "manual"
+            } else {
+                "trusted"
+            }
+            .into(),
             key_path: "/d/k".into(),
             added_at: 1,
             added_by: "page:00".into(),
@@ -885,6 +916,70 @@ mod tests {
         assert!(other.is_some(), "reason: another_seat_held_back");
         drop(regs);
         assert!(Registered::try_new("seat_n").is_some());
+    }
+
+    /// A site's container left on a seat by a registration before this release (through a server,
+    /// with the jump user): not listed, every run refused with one word and ssh never started;
+    /// the partner's own test machine on the same seat runs as before.
+    #[cfg(unix)]
+    #[test]
+    fn a_site_s_container_on_a_seat_is_never_run_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, m) = db();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join("trusted")).unwrap();
+        m.managed_host_add(&row("h_hop", "server", "10.0.3.1"))
+            .unwrap();
+        let mut site = row("h_site", "test_container", "10.0.3.7");
+        site.source = "site".into();
+        site.via = Some("h_hop".into());
+        site.hop_user = Some("aibhop".into());
+        m.managed_host_add(&site).unwrap();
+        m.managed_host_add(&row("h_mine", "test_container", "10.0.3.8"))
+            .unwrap();
+        m.seat_hosts_set("seat_a", &["h_site".into(), "h_mine".into()], 1, "page:00")
+            .unwrap();
+        let ran = d.path().join("ssh-ran");
+        let fake = d.path().join("ssh");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh
+echo x >> '{}'
+echo ok
+",
+                ran.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let env = Env {
+            data: &data,
+            ssh: &fake,
+            own: &[],
+            now: 7,
+        };
+        for h in ["n-h_site", "h_site"] {
+            assert_eq!(
+                exec(&m, &env, "seat_a", h, "uptime", None).err(),
+                Some(crate::managed_test::SITE_CLOSED),
+                "reason: site_container_run_on {h}"
+            );
+        }
+        assert!(!ran.exists(), "reason: ssh_started_for_a_site_container");
+        let v = exec(&m, &env, "seat_a", "n-h_mine", "uptime", None);
+        assert!(
+            v.as_ref().is_ok_and(|v| v["rc"] == 0),
+            "reason: added_container_refused {v:?}"
+        );
+        assert!(ran.exists(), "reason: added_container_not_run");
+        let names: Vec<String> = list(&m, "seat_a").unwrap()["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["n-h_mine"], "reason: site_container_listed");
     }
 
     /// The whole run: the program gets only `-F <this run's file>`, the file is gone after,

@@ -9,6 +9,7 @@
 //! `409 idempotency_conflict`. Nothing is written in either case.
 
 use crate::api::AppState;
+use crate::dev_flow_steps::SeatCopy;
 use crate::personas::{PersonaCard, PersonaSourceError};
 use crate::sessions::{json_content_type, new_id, now_rfc3339, ApiError};
 use aib_core::state::SeatState;
@@ -98,10 +99,10 @@ pub fn is_code(s: &str) -> bool {
 pub(crate) async fn persona_name_or_uid(st: &AppState, uid: &str) -> String {
     let (personas, u) = (st.personas.clone(), uid.to_owned());
     tokio::task::spawn_blocking(move || {
-        personas
-            .cards()
-            .ok()
-            .and_then(|c| c.into_iter().find(|x| x.uid == u).map(|x| x.name))
+        crate::personas::shown_cards(personas.as_ref())
+            .into_iter()
+            .find(|x| x.uid == u)
+            .map(|x| x.name)
     })
     .await
     .ok()
@@ -187,7 +188,36 @@ pub fn view_with(
         // ([`crate::usage::Board::seat_models`]); null here, as the three above, and for a
         // seat that has not said (`model` is what it was opened with, an alias maybe)
         "model_seen": serde_json::Value::Null,
+        // filled by the list for an agy seat when the user's own agy is newer than the measured
+        // one seats run ([`crate::agy_pin`]): that version; null here, as the four above
+        "provider_newer": serde_json::Value::Null,
+        // filled by the list for a seat that runs without what was said before
+        // ([`restart_notice`]): one fixed word the page has its own sentence for; null here
+        "restart_notice": serde_json::Value::Null,
     })
+}
+
+/// The word [`restart_notice`] gives.
+pub(crate) const STARTED_ANEW: &str = "started_anew";
+
+/// The brands whose every start is a new conversation (`revive::rejoin_with`; claude and codex
+/// go on with theirs).
+const ANEW_BRANDS: &[&str] = &["agy", "copilot", "grok"];
+
+/// Whether the person is told that the program behind a seat does not know what was said
+/// before (5b560 12-12; afb95, aeb5c REVIEW-agy-1529-live L1): a seat of [`ANEW_BRANDS`] that
+/// runs, or waits to, after a program of it ran earlier. Each start of such a seat begins a new
+/// conversation, also the one aibd makes by itself after an update, while the page still shows
+/// the old words.
+/// `sessions`: the seat's, oldest first. One that left the queue or could not be started heard
+/// nothing and does not count. (Not read off `pid`: a brand that runs one program a turn has
+/// none between turns, so its row says 0.) One that was still in the queue when aibd stopped is
+/// `interrupted` as one that ran is, and counts: the person is told once too often (afb95 N1).
+fn restart_notice(provider: &str, sessions: &[aib_store::SessionRow]) -> Option<&'static str> {
+    let (last, before) = sessions.split_last()?;
+    let runs = last.state == "running" || last.state == "pending";
+    let heard = |s: &aib_store::SessionRow| !["cancelled", "failed"].contains(&s.state.as_str());
+    (ANEW_BRANDS.contains(&provider) && runs && before.iter().any(heard)).then_some(STARTED_ANEW)
 }
 
 /// Why each seat's program was last refused at the gate: one of aibd's own fixed words
@@ -284,6 +314,87 @@ pub fn folder_owner(
         .then(|| serde_json::json!({"seat": seat_code(&owner), "how": "tree"}))
 }
 
+/// The author whose folder the work of `seat`, in `cwd`, is merged into by 合回; `Err`: never
+/// merged here, and why (the two refusals [`merge_back_expect`] answers).
+fn merges_into(
+    cwd: &str,
+    seat: &str,
+    read: &dyn Fn(&std::path::Path) -> Option<String>,
+) -> Result<String, &'static str> {
+    let author = base_author(std::path::Path::new(cwd), read).unwrap_or_default();
+    // 5d33a N6: a registered repo's own checkout is never written by aibd for a seat
+    if crate::repos::is_repo_copy(&author) {
+        return Err("a copy of a registered repo is not merged into the repo's own checkout");
+    }
+    let owner = folder_owner(cwd, seat, &|_| true, read);
+    if !owner.is_some_and(|o| o["how"] == "tree") {
+        return Err("合回 is for a seat in its own tree off another seat's folder");
+    }
+    Ok(author)
+}
+
+/// Whether 合回 could ever take the work in `cwd` of `seat` (AI Dev Flow 2.4.5 B): not when the
+/// folder is gone or [`merges_into`] refuses it. None: not read, nothing is said of it (R25).
+fn mergeable_in(cwd: &str, seat: &str) -> Option<bool> {
+    if !std::path::Path::new(cwd).try_exists().ok()? {
+        return Some(false);
+    }
+    let unread = std::cell::Cell::new(false);
+    let read = |p: &std::path::Path| match std::fs::read_to_string(p) {
+        // there and not a base file (half written, say) is not read either
+        Ok(text) => {
+            let reads = serde_json::from_str::<serde_json::Value>(&text).is_ok();
+            unread.set(unread.get() || !reads);
+            reads.then_some(text)
+        }
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                unread.set(true);
+            }
+            None
+        }
+    };
+    let into = merges_into(cwd, seat, &read);
+    (!unread.get()).then_some(into.is_ok())
+}
+
+/// [`mergeable_in`] of the folder `seat` is kept in; a seat with none kept has none.
+pub fn mergeable(store: &aib_store::Store, seat: &str) -> Option<bool> {
+    match store.seat_meta(seat) {
+        Ok(Some(m)) => mergeable_in(&m.cwd, seat),
+        Ok(None) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// Where the copy a seat works in comes from: the base file beside `cwd` as it is kept.
+fn copy_in(cwd: &str) -> SeatCopy {
+    let Some(above) = std::path::Path::new(cwd).parent() else {
+        return SeatCopy::No;
+    };
+    let raw = match std::fs::read_to_string(above.join(crate::seat_worktree::BASE_FILE)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return SeatCopy::No,
+        Err(_) => return SeatCopy::Unread,
+    };
+    let v = serde_json::from_str::<serde_json::Value>(&raw).unwrap_or_default();
+    v["base"].as_str().map_or(SeatCopy::Unread, |b| {
+        let base = std::path::PathBuf::from(b);
+        // one folder, however it was named
+        SeatCopy::Of(std::fs::canonicalize(&base).unwrap_or(base))
+    })
+}
+
+/// [`copy_in`] of the folder `seat` is kept in (AI Dev Flow 2.4.5 B); a seat with none kept has
+/// none.
+pub fn copy_of(store: &aib_store::Store, seat: &str) -> SeatCopy {
+    match store.seat_meta(seat) {
+        Ok(Some(m)) => copy_in(&m.cwd),
+        Ok(None) => SeatCopy::No,
+        Err(_) => SeatCopy::Unread,
+    }
+}
+
 fn state_str(s: SeatState) -> String {
     serde_json::to_value(s)
         .ok()
@@ -291,10 +402,20 @@ fn state_str(s: SeatState) -> String {
         .unwrap_or_default()
 }
 
+/// The owner's yes for a site seat that was not opened after all is not left for a later one.
+async fn unbind_unstarted(st: &AppState, seat_id: &str) {
+    let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
+    let got = tokio::task::spawn_blocking(move || crate::site_bind::unbind(&data, &id)).await;
+    if !matches!(got, Ok(Ok(()) | Err(crate::site_bind::NOT_BOUND))) {
+        tracing::warn!(seat_id = %seat_id, ?got, "the grant of a seat not opened was not taken back");
+    }
+}
+
 /// A seat made but not started (its persona or its account could not be settled) is archived as
 /// a failed template is (3e53b REVIEW-seatacct-a L1, 08de5 11-28): no seat row left that never
 /// ran. An archive that fails is logged and said as an event.
 async fn archive_unstarted(st: &AppState, seat_id: &str, why: &'static str, by: &'static str) {
+    unbind_unstarted(st, seat_id).await;
     // its own account order (if the book kept one) goes with it, as at any archive
     let sid = seat_id.to_owned();
     let _ =
@@ -405,10 +526,7 @@ pub async fn create(State(st): State<AppState>, headers: HeaderMap, body: Body) 
 pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value>> {
     let seats = st.store.seats()?;
     let metas = st.store.seat_metas()?;
-    let cards = st.personas.cards().unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "persona cards unreadable; seat names shown without them");
-        Vec::new()
-    });
+    let cards = crate::personas::shown_cards(st.personas.as_ref());
     let mut out = views(&seats, &metas, &cards);
     // 519d0 自測 r3 M3: a seat waiting for a session slot says where it stands and the limit
     let queued = st.sessions.queued_seats();
@@ -438,6 +556,17 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
         v["repo_copy"] = copy;
         v["start_refused_why"] = why;
         v["model_seen"] = seen;
+        let newer = match v["provider"].as_str() {
+            Some("agy") => serde_json::json!(crate::agy_pin::newer()),
+            _ => serde_json::Value::Null,
+        };
+        v["provider_newer"] = newer;
+        let provider = v["provider"].as_str().unwrap_or_default().to_owned();
+        if ANEW_BRANDS.contains(&provider.as_str()) {
+            let id = v["seat_id"].as_str().unwrap_or_default().to_owned();
+            let notice = restart_notice(&provider, &st.store.sessions_of_seat(&id)?);
+            v["restart_notice"] = serde_json::json!(notice);
+        }
     }
     // second slice: what each such seat sent back and the step it stands at (sent_trail)
     let private = st.sessions.private_dir().to_path_buf();
@@ -541,10 +670,10 @@ pub const SITE_TOOLS: [&str; 8] = [
     "mcp__aibd__site_list",
     "mcp__aibd__site_status",
     "mcp__aibd__site_logs",
+    "mcp__aibd__site_info",
     "mcp__aibd__site_push",
     "mcp__aibd__site_push_list",
     "mcp__aibd__site_push_undo",
-    "mcp__aibd__site_php_reload",
     "mcp__aibd__site_cache_flush",
 ];
 
@@ -555,7 +684,7 @@ pub fn receipt_tool_for(mode: &str) -> bool {
 
 /// S89-talk-1 (DECISION-council-seat-talk §四席一致): the argv a claude seat gets for talking
 /// to other seats: one MCP server, `<aibd> mcp --data-dir <this aibd's data dir>` (stdio; it
-/// reads `AIB_SEAT_TOKEN`), and `--allowedTools` naming its two tools only. No shell, no other
+/// reads the file `AIB_SEAT_TOKEN_FILE` names), and `--allowedTools` naming its two tools only. No shell, no other
 /// server. The data dir is an argument, not env: a session never gets an `AIBD_*` name
 /// (platform::session::child_env), and without it `aibd mcp` would reach another aibd
 /// (0eed7 VERIFY-talk1 M1).
@@ -685,6 +814,13 @@ fn own_gate_only(gate: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({ "hooks": { "Stop": first("Stop"), "SessionStart": first("SessionStart") } })
 }
 
+/// The hooks [`fold_gate_into_work_settings`] gives a seat started in its folder.
+pub(crate) fn own_gate_hooks(aibd_exe: &str, data_dir: &str) -> serde_json::Value {
+    serde_json::from_str(&gate_settings(aibd_exe, data_dir))
+        .map(|g| own_gate_only(&g)["hooks"].clone())
+        .unwrap_or_default()
+}
+
 /// 5d33a PREREAD 114ee0ac1 L1: a work seat's gate rides in its own sandbox `--settings` (the
 /// JSON aib-seatopen put in argv), not in a second file that could take that one's place. The
 /// hooks of [`gate_settings`] are added to the one `--settings` value that holds `sandbox`;
@@ -746,7 +882,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 15] = [
+pub const WORK_DENY_NAMES: [&str; 23] = [
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -765,6 +901,24 @@ pub const WORK_DENY_NAMES: [&str; 15] = [
     "messages.sqlite",
     crate::contacts::CONTACTS_FILE,
     crate::person::PERSON_FILE,
+    // the person's sent history and favourites (#976, 9ad07 REVIEW-pr976-f8946ab41e L1): a work
+    // seat opened before the file was first written would read it once it is there
+    crate::chat_keep::FILE,
+    // what tells the same command again (afb95 2.1.5 r3 L5)
+    crate::work_audit::key::FILE,
+    // AI Dev Flow's file and its sidecars (afb95 REVIEW-dev-flow-resume-e280cb0c9 L1): made at the
+    // first start of an aibd that has it, so a work seat opened before would read every task
+    "dev-flow.sqlite",
+    "dev-flow.sqlite-wal",
+    "dev-flow.sqlite-shm",
+    // every seat's whole output (output_seg::DIR, aeb5c REVIEW-seat-output-segments M2): a work
+    // seat opened before the folder was first made would read it once it is there
+    crate::output_seg::DIR,
+    // the login card's last ten logins: a customer site's admin logins and names (afb95
+    // REVIEW-site-login-card M1), made at the first login, after a work seat may be open
+    crate::site_login::RECENT_FILE,
+    // which system-wide keys are on (afb95 REVIEW-design-rail-R2b-hotkeys N1)
+    crate::hotkey_cfg::FILE,
 ];
 
 /// The most paths one work seat is read-denied by name; more and the seat is not opened.
@@ -1138,6 +1292,10 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     if crate::host_exec::mode_may_exec(Some(mode)) {
         allowed.extend(HOST_TOOLS);
     }
+    // 2.4.5 A: the seats aibd lets work the flow with their token, and no other
+    if crate::dev_flow_read::flow_mode_may(Some(mode)) {
+        allowed.push(crate::dev_flow_tool::FLOW_TOOL);
+    }
     if crate::site_seat::mode_may_site(Some(mode)) {
         allowed.extend(SITE_TOOLS);
     }
@@ -1176,14 +1334,18 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
 /// could not `ask_person`): the same server for a codex seat, as `-c` settings of
 /// `codex app-server` (keys read off codex-cli 0.167.0): `command` / `args` as for claude,
 /// `env_vars` passes the seat's own token through (codex starts an MCP server with a short
-/// default env), `enabled_tools` the same list as [`TALK_TOOLS`] and nothing else, and
+/// default env), `enabled_tools` the same list as [`TALK_TOOLS`], for a work or dgrs seat the
+/// flow's tool too (2.4.5 A) and nothing else, and
 /// `default_tools_approval_mode = "approve"` since the seat runs with `approval_policy =
 /// "never"` and nobody is there to answer. Values are TOML: a JSON string or array of strings
 /// is one, escapes included (a Windows path's backslashes).
-pub fn codex_talk_args(aibd_exe: &str, data_dir: &str) -> Vec<String> {
+pub fn codex_talk_args(aibd_exe: &str, data_dir: &str, mode: &str) -> Vec<String> {
     let q = |v: &str| serde_json::Value::from(v).to_string();
+    let flow = crate::dev_flow_read::flow_mode_may(Some(mode));
     let tools: Vec<&str> = TALK_TOOLS
         .iter()
+        .copied()
+        .chain(flow.then_some(crate::dev_flow_tool::FLOW_TOOL))
         .filter_map(|t| t.strip_prefix("mcp__aibd__"))
         .collect();
     [
@@ -1395,10 +1557,25 @@ pub async fn archive_as(st: AppState, id: String, by: &'static str) -> Response 
 /// off ([`crate::seat_worktree::merge_back`]). Only a seat in its own tree off another seat's
 /// folder (`folder_owner.how == "tree"`), not running now; the merge commit is aibd's. 200
 /// `{merged, head, told}`; 409 `seat_busy`, `author_busy` (the author seat in a turn),
-/// `nothing_to_merge`, `tree_dirty`, `base_dirty`, or `merge_conflict {files, card_id}` (taken
+/// `nothing_to_merge`, `tree_dirty`, `base_dirty`, `would_overwrite {files}`, `merge_not_begun`,
+/// `folder_in_use`, `git_too_old`, `has_submodule`, or `merge_conflict {files, card_id}` (taken
 /// back, nothing changed, a 決定 card opened); 404 / 400 otherwise.
 /// Each merge done leaves `seat.merged_back`.
 pub async fn merge_back(st: AppState, seat_id: String) -> Response {
+    merge_back_expect(st, seat_id, None).await
+}
+
+/// [`merge_back`] of the head the reviews passed (AI Dev Flow 3.1 做法 r3 §5, r2 M2; 2.4.5 B 做法
+/// r8 §1): `expect` is aibd's own (the done 合回 was lit on and its head,
+/// `dev_flow_steps::merge_state`), never a page's. That head is merged, whatever the seat commits
+/// since, so its turn does not matter; `head_moved` when its copy no longer stands on it,
+/// `merge_not_ready`, `brings_unreviewed {brings}` and `done_ref_moved` merge nothing
+/// ([`crate::dev_flow_brings`]).
+pub async fn merge_back_expect(
+    st: AppState,
+    seat_id: String,
+    expect: Option<crate::dev_flow_brings::Reviewed>,
+) -> Response {
     use crate::seat_worktree::MergeBack as M;
     let conflict = |code: &str, msg: &str, extra: serde_json::Value| {
         let mut body = serde_json::json!({"code": code, "message": msg,
@@ -1410,7 +1587,7 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     };
     // 519d0 11-21 10:11 (放寬, with 送回倉): open and idle is merged back; only a seat in a turn
     // is refused. take_head reads its committed head once and only that commit is merged.
-    if st.sessions.in_turn(&seat_id) {
+    if expect.is_none() && st.sessions.in_turn(&seat_id) {
         return conflict(
             "seat_busy",
             "the seat is in a turn; merge back when it is done",
@@ -1427,26 +1604,12 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
         _ => return internal(),
     };
     let read = |p: &std::path::Path| std::fs::read_to_string(p).ok();
-    let in_tree =
-        folder_owner(&meta.cwd, &seat_id, &|_| true, &read).is_some_and(|o| o["how"] == "tree");
-    if !in_tree {
-        return Refusal(
-            "seat_id",
-            "合回 is for a seat in its own tree off another seat's folder",
-        )
-        .into_response();
-    }
     // 519d0 11-20 後審: the author seat in a turn reads and writes its folder as it goes, so
     // a merge then is refused; open but idle it is fine (told in the thread below)
-    let author = base_author(std::path::Path::new(&meta.cwd), &read).unwrap_or_default();
-    // 5d33a N6: a registered repo's own checkout is never written by aibd for a seat
-    if crate::repos::is_repo_copy(&author) {
-        return Refusal(
-            "seat_id",
-            "a copy of a registered repo is not merged into the repo's own checkout",
-        )
-        .into_response();
-    }
+    let author = match merges_into(&meta.cwd, &seat_id, &read) {
+        Ok(author) => author,
+        Err(why) => return Refusal("seat_id", why).into_response(),
+    };
     if !author.is_empty() && st.sessions.in_turn(&author) {
         return conflict(
             "author_busy",
@@ -1456,10 +1619,67 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     }
     let hooks = seat_git_hooks(st.sessions.private_dir());
     let tree = std::path::PathBuf::from(&meta.cwd);
+    // AI Dev Flow 6.2.2 §2.1 (aeb5c 6.2 M1): 一鍵退回 works in the folder this merges into
+    let (store, at) = (st.store.clone(), tree.clone());
+    let rolling =
+        tokio::task::spawn_blocking(move || crate::dev_flow_rollback::holds_merge(&store, &at));
+    match rolling.await {
+        Ok(Ok(false)) => {}
+        Ok(Ok(true)) => {
+            return conflict(
+                "rollback_running",
+                "a rollback runs in the folder it merges into; merge back when it ends",
+                serde_json::json!({}),
+            )
+        }
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "merge back refused: the rollbacks not read");
+            return internal();
+        }
+        Err(_) => return internal(),
+    }
+    let (sessions, into) = (st.sessions.clone(), author.clone());
+    let main_db = st.store.clone();
     let done = tokio::task::spawn_blocking(move || {
-        crate::seat_worktree::merge_back(&tree, &hooks, "aibd 合回", "aibd@aibd.invalid")
+        // said with the merge: the commits no mark of the flow holds
+        let unmarked = std::cell::RefCell::new(None);
+        let ask = |base: &std::path::Path| -> Result<_, String> {
+            // again while the folder is held (afb95 e7b362852c646b50 L2): the author seat may
+            // have begun a turn while this waited for it
+            if !into.is_empty() && sessions.in_turn(&into) {
+                return Ok(Some(crate::dev_flow_folder::busy(&into)));
+            }
+            let Some(want) = &expect else {
+                return Ok(None);
+            };
+            let db = crate::dev_flow::opened()?;
+            // 2.4.5 B (r12b B): `base` is the project's folder, asked while it is held
+            let dbs = (&*db, &*main_db);
+            let in_turn = |seat: &str| sessions.in_turn(seat);
+            let to = (base, into.as_str());
+            let got = crate::dev_flow_folder::asks(dbs, want, to, &hooks, &in_turn)?;
+            Ok(match got {
+                Ok(brings) => {
+                    *unmarked.borrow_mut() = Some(brings.unmarked_json());
+                    None
+                }
+                Err(no) => Some(no),
+            })
+        };
+        let expect = expect.as_ref().map(|w| crate::seat_worktree::Expect {
+            done: &w.done,
+            head: &w.head,
+        });
+        let (name, mail) = ("aibd 合回", "aibd@aibd.invalid");
+        let got =
+            crate::seat_worktree::merge_back(&tree, &hooks, name, mail, expect.as_ref(), &ask);
+        (got, unmarked.into_inner())
     })
     .await;
+    let (done, unmarked) = match done {
+        Ok((got, unmarked)) => (Ok(got), unmarked),
+        Err(e) => (Err(e), None),
+    };
     match done {
         Ok(Ok(M::Merged { n, head })) => {
             side_event(
@@ -1470,7 +1690,11 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
             )
             .await;
             let told = tell_merged_back(&st, &seat_id, &author, n, &head).await;
-            Json(serde_json::json!({"merged": n, "head": head, "told": told})).into_response()
+            let mut said = serde_json::json!({"merged": n, "head": head, "told": told});
+            if let Some(u) = unmarked {
+                said["unmarked"] = u;
+            }
+            Json(said).into_response()
         }
         Ok(Ok(M::Nothing)) => conflict(
             "nothing_to_merge",
@@ -1514,6 +1738,12 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
                 serde_json::json!({"files": files, "card_id": card}),
             )
         }
+        // afb95 on 22b11e414: git writes over a file it ignores and says nothing
+        Ok(Ok(M::InWay(files))) => conflict(
+            "would_overwrite",
+            "files there that no commit has would be written over; nothing merged",
+            serde_json::json!({"files": files}),
+        ),
         // L1: the merge stopped and could not be taken back: a 決定 card, the base is mid-merge
         Ok(Ok(M::AbortFailed(files))) => {
             let card = side_event(
@@ -1529,6 +1759,13 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
                 serde_json::json!({"files": files, "card_id": card}),
             )
         }
+        // 3.1 做法 r3 §5: only with an expected head, which the page's own 合回 never passes
+        Ok(Ok(M::HeadMoved { want, now })) => conflict(
+            "head_moved",
+            "the seat rewrote its work after it was reviewed; nothing merged",
+            serde_json::json!({"want": want, "now": now}),
+        ),
+        Ok(Ok(M::Refused(no))) => conflict(no.code, no.message, no.more),
         Ok(Ok(M::Conflict(files))) => {
             // a 決定 card (slot 1) whose id is the event's: who resolves it is the person's call
             let card = side_event(
@@ -1730,10 +1967,10 @@ struct RawOpen {
     /// (closed comparison `test_container`); never from a body, so the token path opens none.
     #[serde(skip)]
     hosts: Vec<String>,
-    /// 管理網站 seat (DESIGN-jn-siteseat r2): its site codes, checked and fingerprinted by
-    /// [`page_open`]; never from a body.
+    /// 管理網站 seat (DESIGN-jn-siteseat r2): its right to one site, read from the host and signed
+    /// by the owner in [`page_open`], with the id this seat gets; never from a body.
     #[serde(skip)]
-    sites: Vec<String>,
+    site: Option<crate::site_bind::Kept>,
 }
 
 /// A refused open: `invalid_request` with a stable `reason` a screen picks its words by
@@ -1905,6 +2142,12 @@ fn open_refused_early(provider: &str, mode: &str, in_preview: bool) -> Option<Re
         ));
     }
     None
+}
+
+/// Whether a work seat of `provider` opens off another's folder or a registered repo:
+/// explicit allowlist (`claude` only for now; `codex`, `agy`, `grok`, `copilot` use own folder).
+pub fn works_off_another(provider: &str) -> bool {
+    provider == "claude"
 }
 
 fn check_open(r: &RawOpen) -> Result<(), Refusal> {
@@ -2138,29 +2381,38 @@ pub const PROJECT_DIR: &str = ".claude";
 /// What claude itself writes into a project's `.claude` while it works there (it loads none of
 /// it): a `.claude` holding only these is the seat's own trail, not project settings. Without
 /// this a work seat that did any work was refused at its next restart and its folder at the
-/// next shared open (0eed7 VERIFY-realentry-f68d3048 M1). Anything else in it, or a `.claude`
-/// that cannot be listed, still refuses.
-pub const CLAUDE_OWN_TRAIL: [&str; 1] = [".cc-writes"];
+/// next shared open (0eed7 VERIFY-realentry-f68d3048 M1). An empty one holds nothing to load
+/// either: claude can leave one behind when it is stopped, and the seat was then refused at its
+/// restart (5b560 12-11). `scheduled_tasks.lock` is the lock claude holds while a session has timers
+/// (a pid and a session id, nothing to load); a seat stopped by force leaves it (aeb5c 12-11 M1).
+/// The tasks themselves (`scheduled_tasks.json`) are not on this list: claude would run them.
+/// Anything else in it, a name of these that is a link, a `.claude` that is itself a link (where
+/// it leads can be filled later) or a file, or one that cannot be listed, still refuses.
+pub const CLAUDE_OWN_TRAIL: [&str; 2] = [".cc-writes", "scheduled_tasks.lock"];
 
 /// `dir/.claude` is there and holds something claude would load (see [`CLAUDE_OWN_TRAIL`]).
-fn project_dir_loads(d: &std::path::Path) -> bool {
+pub(crate) fn project_dir_loads(d: &std::path::Path) -> bool {
     let p = d.join(PROJECT_DIR);
-    if std::fs::symlink_metadata(&p).is_err() {
+    let Ok(meta) = std::fs::symlink_metadata(&p) else {
         return false;
+    };
+    if meta.file_type().is_symlink() {
+        return true;
     }
     let Ok(entries) = std::fs::read_dir(&p) else {
         return true;
     };
-    let mut any = false;
     for e in entries {
         let Ok(e) = e else { return true };
         let name = e.file_name();
         if !CLAUDE_OWN_TRAIL.iter().any(|t| name == *t) {
             return true;
         }
-        any = true;
+        if !e.file_type().is_ok_and(|t| !t.is_symlink()) {
+            return true;
+        }
     }
-    !any
+    false
 }
 
 /// The first project file or `.claude` folder found in `dir` or above it (see
@@ -2350,10 +2602,13 @@ struct PageOpen {
     /// every one (its ticket comes back in `ticket`).
     #[serde(default)]
     hosts: Vec<String>,
-    /// 管理網站 seat: with `mode: "site"`, its site codes (1–16); the owner's fingerprint names
-    /// every one.
+    /// 管理網站 seat: with `mode: "site"`, its one site code.
     #[serde(default)]
     sites: Vec<String>,
+    /// And the card whose site row the person pressed: the host is asked through that card
+    /// whether the site is its customer's. The owner's fingerprint names the domain and customer.
+    #[serde(default)]
+    site_card: Option<String>,
 }
 
 /// `POST /api/v1/act {type: "seat_open", provider, mode, persona_uid, model?, idem_key}` from a
@@ -2405,7 +2660,7 @@ pub async fn page_open(
     }
     // N-ws-codex-work (5d33a PREREAD-codexwork-1a40bef6 L1): refused before a tree is opened
     // (own_tree / repo register one in the person's .git/worktrees); check_open says it again
-    if req.provider == "codex"
+    if !works_off_another(&req.provider)
         && req.mode == "work"
         && (req.with_seat.is_some() || req.repo.is_some() || req.own_tree)
     {
@@ -2502,9 +2757,11 @@ pub async fn page_open(
         }
     }
     // 管理網站 seat (DESIGN-jn-siteseat r2): names its sites, nothing else, always asked
-    if req.mode == crate::site_seat::MODE || !req.sites.is_empty() {
-        if let Err(r) = site_open_check(&st, &req, &opened_by).await {
-            return *r;
+    let mut held = None;
+    if req.mode == crate::site_seat::MODE || !req.sites.is_empty() || req.site_card.is_some() {
+        match site_open_check(&st, &req, &opened_by).await {
+            Ok(h) => held = Some(h),
+            Err(r) => return *r,
         }
     }
     // A11 (SPEC-ai-partner-open r2 §3.1「完全權限:每次開都要驗證」): a dgrs seat with no repo
@@ -2630,6 +2887,7 @@ pub async fn page_open(
             Some((c, owner)) => {
                 // 5d33a r2 5: the event says whose folder it is (its owner's)
                 opened_by["with_seat"] = serde_json::json!(seat_code(&owner));
+                opened_by["with_seat_id"] = serde_json::json!(owner);
                 join_of = Some(owner);
                 Some(c)
             }
@@ -2660,7 +2918,7 @@ pub async fn page_open(
         mempack: None,
         account_order: req.account_order,
         hosts: req.hosts,
-        sites: req.sites,
+        site: held,
     };
     let raw = RawOpen {
         cwd: tree_cwd.or(raw.cwd),
@@ -2726,6 +2984,12 @@ async fn host_open_check(
             "every host must be a test container on the managed host list",
         ));
     };
+    if !rows.iter().all(crate::managed_test::partner_source) {
+        return Err(refuse(
+            crate::managed_test::SITE_CLOSED,
+            "a site's container is not given to a partner in this release",
+        ));
+    }
     let name = persona_name_or_uid(st, &req.persona_uid).await;
     let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
     let a = crate::managed_host_web::open_host_ask(
@@ -2745,21 +3009,31 @@ async fn host_open_check(
     Ok(())
 }
 
-/// 管理網站 seat: `sites` 1–16 distinct codes, only with `mode: "site"`, alone (no repo,
-/// template, shared folder or handoff), then the owner's fingerprint bound to the brand, model,
-/// persona and every site. Which sites a tenant has is the host's to say (each call is checked
-/// there); here only their shape.
+/// 管理網站 seat: `sites` one code, only with `mode: "site"`, alone (no repo,
+/// template, shared folder or handoff) and not on Windows yet; the host says through the page's
+/// card whose site it is; then the owner's fingerprint on the seat's grant ([`crate::site_bind`]): the
+/// brand, customer, site and what such a seat can do, not the persona or model. What comes back is
+/// what the seat keeps.
 async fn site_open_check(
     st: &AppState,
     req: &PageOpen,
     opened_by: &serde_json::Value,
-) -> Result<(), Box<Response>> {
+) -> Result<crate::site_bind::Kept, Box<Response>> {
     let refuse = |why: &'static str, msg: &'static str| Box::new(Refusal(why, msg).into_response());
     if req.mode != crate::site_seat::MODE || !req.hosts.is_empty() {
         return Err(refuse("sites", "sites go with mode site only"));
     }
+    if let Some(c) = crate::site_seat::closed_on(cfg!(windows)) {
+        return Err(refuse(c, "site seats are not open on Windows yet"));
+    }
+    if req.sites.len() > crate::site_seat::MAX_SITES {
+        return Err(refuse(
+            crate::site_seat::ONE_SITE,
+            "a site seat holds one site: open one seat for each",
+        ));
+    }
     if !crate::site_seat::sites_ok(&req.sites) {
-        return Err(refuse("sites", "sites are 1-16 distinct site codes"));
+        return Err(refuse("sites", "sites is one site code"));
     }
     if req.repo.is_some()
         || req.tpl_uid.is_some()
@@ -2773,32 +3047,56 @@ async fn site_open_check(
             "a site seat opens in its own folder with no repo, template, shared folder or handoff",
         ));
     }
-    // ebab8 12-02 05:36 A: a stopped (or archived) site gets no seat, before any Hello
-    let (data, sites) = (crate::registry::data_of(st), req.sites.clone());
-    let stopped = tokio::task::spawn_blocking(move || crate::ez2_host::any_stopped(&data, &sites));
-    if stopped.await.unwrap_or(false) {
-        return Err(refuse(
-            "site_stopped",
-            "this site is stopped; a seat cannot change it",
-        ));
-    }
-    let name = persona_name_or_uid(st, &req.persona_uid).await;
-    let pairing = opened_by["pairing"].as_str().unwrap_or("").to_owned();
-    let a = crate::site_seat::open_ask(
-        &req.provider,
-        req.model.as_deref(),
-        &req.persona_uid,
-        &name,
-        &req.sites,
-        format!("page:{pairing}"),
+    // before any window: the page's card has this site, and it is not stopped or archived
+    let (data, card) = (
+        crate::registry::data_of(st),
+        req.site_card.clone().unwrap_or_default(),
     );
-    let Some(t) = req.ticket.as_deref() else {
-        return Err(Box::new(crate::repos::asked(&a)));
+    let site = req.sites.first().cloned().unwrap_or_default();
+    let code = site.clone();
+    let found =
+        tokio::task::spawn_blocking(move || crate::ez2_host::site_on_card(&data, &card, &code))
+            .await;
+    let held = match found {
+        Ok(Ok((customer, domain))) => crate::site_seat::Held {
+            customer,
+            site,
+            domain,
+        },
+        Ok(Err(c)) => {
+            return Err(refuse(
+                c,
+                "the host did not say that this card has this site running",
+            ))
+        }
+        Err(_) => return Err(Box::new(internal())),
     };
-    if !crate::owner_ok::approved_for(t, &a) {
-        return Err(Box::new(crate::repos::not_approved()));
+    let by = format!("page:{}", opened_by["pairing"].as_str().unwrap_or(""));
+    if let Some(t) = req.ticket.as_deref() {
+        return crate::site_bind::taken(
+            t,
+            &held,
+            &req.provider,
+            None,
+            &by,
+            &crate::owner_ok::approved_signed_for,
+        )
+        .ok_or_else(|| Box::new(crate::repos::not_approved()));
     }
-    Ok(())
+    let now = crate::site_seat::now();
+    let Ok((grant, a)) = crate::site_bind::offer(&held, &req.provider, None, by, now) else {
+        return Err(Box::new(internal()));
+    };
+    // a yes that leaves no signature could not be checked at the next start: not asked for
+    let got = if crate::owner_ok::can_sign() {
+        crate::owner_ok::ask(&a)
+    } else {
+        crate::owner_ok::Asked::Unavailable("owner_key_needed")
+    };
+    if let crate::owner_ok::Asked::Ticket(t) = &got {
+        crate::site_bind::offered(t, grant, &a, None, now);
+    }
+    Err(Box::new(crate::repos::asked_as(got)))
 }
 
 /// B3 slice 3: whether an open of `mode` may go on: a host seat only from the built-in page
@@ -3002,6 +3300,22 @@ async fn shared_folder(st: &AppState, mode: &str, other: &str) -> Option<(String
         return None;
     }
     let live = st.sessions.live_seats();
+    let store = st.store.clone();
+    let metas = tokio::task::spawn_blocking(move || store.seat_metas())
+        .await
+        .ok()?
+        .ok()?;
+    shared_in(&metas, &live, st.sessions.private_dir(), other)
+}
+
+/// [`shared_folder`] of the seats as read (AI Dev Flow 2.4.5 B asks it of every seat): `live`
+/// those that run, `kept_in` the folder aibd keeps the seats' own folders in.
+pub(crate) fn shared_in(
+    metas: &[aib_store::SeatMeta],
+    live: &[String],
+    kept_in: &std::path::Path,
+    other: &str,
+) -> Option<(String, String)> {
     let id_ok = |id: &str| {
         id.strip_prefix("seat_").is_some_and(|h| {
             !h.is_empty() && h.len() <= 32 && h.bytes().all(|b| b.is_ascii_hexdigit())
@@ -3010,11 +3324,6 @@ async fn shared_folder(st: &AppState, mode: &str, other: &str) -> Option<(String
     if !live.iter().any(|s| s == other) || !id_ok(other) {
         return None;
     }
-    let store = st.store.clone();
-    let metas = tokio::task::spawn_blocking(move || store.seat_metas())
-        .await
-        .ok()?
-        .ok()?;
     let work_cwd = |id: &str| {
         metas
             .iter()
@@ -3030,7 +3339,7 @@ async fn shared_folder(st: &AppState, mode: &str, other: &str) -> Option<(String
     if work_cwd(&owner).as_deref() != Some(cwd.as_str()) {
         return None;
     }
-    let own = seat_home(st.sessions.private_dir(), &owner);
+    let own = seat_home(kept_in, &owner);
     let real_dir = std::fs::symlink_metadata(&own).is_ok_and(|md| md.file_type().is_dir());
     (real_dir && std::path::Path::new(&cwd) == own.as_path()).then_some((cwd, owner))
 }
@@ -3088,6 +3397,7 @@ async fn own_tree_of(
     match opened {
         Ok(Ok(head)) => {
             opened_by["with_seat"] = serde_json::json!(seat_code(other));
+            opened_by["with_seat_id"] = serde_json::json!(other);
             opened_by["repo"] = serde_json::json!(format!("with:{}", seat_code(other)));
             opened_by["base_head"] = serde_json::json!(head);
             tree.to_str()
@@ -3321,8 +3631,12 @@ async fn open_checked_inner(
             return (StatusCode::BAD_REQUEST, Json(body)).into_response();
         }
     }
-    let personas = st.personas.clone();
-    let cards = match tokio::task::spawn_blocking(move || personas.cards()).await {
+    let (personas, uid) = (st.personas.clone(), req.persona_uid.clone());
+    let cards = match tokio::task::spawn_blocking(move || {
+        crate::personas::open_cards(personas.as_ref(), &uid)
+    })
+    .await
+    {
         Ok(Ok(c)) => c,
         Ok(Err(e)) => return unavailable(&e),
         Err(_) => return internal(),
@@ -3431,7 +3745,7 @@ async fn open_checked_inner(
         ) else {
             return internal();
         };
-        a.extend(codex_talk_args(exe, data));
+        a.extend(codex_talk_args(exe, data, &req.mode));
     }
     let prompt_file = if told_its_mode(&req.provider) && !req.dry_run {
         let (dir, persona, mode) = (
@@ -3485,9 +3799,13 @@ async fn open_checked_inner(
     if req.dry_run {
         return Json(serde_json::json!({ "plan": plan })).into_response();
     }
-    let (Ok(seat_id), Ok(event_id)) = (new_id("seat_"), new_id("ev_")) else {
+    let (Ok(mut seat_id), Ok(event_id)) = (new_id("seat_"), new_id("ev_")) else {
         return internal();
     };
+    // the id aibd made for the owner's window, signed with the grant
+    if let Some(k) = &req.site {
+        seat_id.clone_from(&k.grant.seat);
+    }
     let cwd = match req.cwd.clone() {
         Some(c) => c,
         None => {
@@ -3688,16 +4006,19 @@ async fn open_checked_inner(
             }
             // 管理網站 seat: its sites are kept before it starts; not kept ⇒ it does not start
             if req.mode == crate::site_seat::MODE {
-                let (data, id, ss) = (
+                let (data, id, site) = (
                     crate::registry::data_of(&st),
                     seat_id.clone(),
-                    req.sites.clone(),
+                    req.site.clone(),
                 );
-                let kept = tokio::task::spawn_blocking(move || {
-                    crate::site_seat::set_seat_sites(&data, &id, &ss)
+                let kept = tokio::task::spawn_blocking(move || match site {
+                    Some(k) => crate::site_seat::set_seat_held(&data, &id, &k.grant.held())
+                        .and_then(|()| crate::site_bind::keep(&data, &k)),
+                    None => Err("site"),
                 })
                 .await;
                 if !matches!(kept, Ok(Ok(()))) {
+                    unbind_unstarted(&st, &seat_id).await;
                     let store = st.store.clone();
                     let sid = seat_id.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -3948,6 +4269,56 @@ pub(crate) async fn start_session(
     mode: &str,
 ) -> Result<serde_json::Value, serde_json::Value> {
     let mut argv = argv.map_err(|e| pipe_refused(&e))?;
+    // a site seat: what the owner signed still stands and the host says so now. Here, where an open,
+    // 重開, 清對話, 換模型 and 換帳號 all come through
+    let mut right: Option<crate::site_bind::Kept> = None;
+    if mode == crate::site_seat::MODE {
+        let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+        let dir = cwd.to_owned();
+        let own =
+            tokio::task::spawn_blocking(move || crate::site_seat::own_folder(&sessions, &id, &dir))
+                .await;
+        if !matches!(own, Ok(Ok(_))) {
+            return Err(serde_json::json!({
+                "code": crate::site_seat::FOLDER,
+                "message": "the seat's folder is not its own; nothing was started",
+            }));
+        }
+        let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
+        let provider = argv.first().cloned().unwrap_or_default();
+        let (was, got) = tokio::task::spawn_blocking(move || {
+            // read first: a mark of an end is never taken off, so the same grant at the last step
+            // is the one the host was asked about
+            let was = crate::site_bind::of_seat(&data, &id).ok();
+            (was, crate::site_bind::start(&data, &id, &provider))
+        })
+        .await
+        .unwrap_or((None, Err(crate::site_bind::UNREAD)));
+        right = was;
+        if let Some(code) = crate::site_bind::refused(&got) {
+            return Err(serde_json::json!({
+                "code": code,
+                "message": "the seat's right to its site does not stand now; nothing was started",
+            }));
+        }
+        if let Some(path) = card.text_path.clone() {
+            let (personas, uid) = (st.personas.clone(), card.uid.clone());
+            let sha = card.persona_sha.clone();
+            let own = tokio::task::spawn_blocking(move || {
+                let list = personas.cards_json().ok_or("site_role_file")?;
+                let text = std::fs::read_to_string(list).map_err(|_| "site_role_file")?;
+                crate::persona_write::role_is_its_card(&text, &path, &uid, &sha)
+            })
+            .await
+            .unwrap_or(Err("site_role_file"));
+            if let Err(code) = own {
+                return Err(serde_json::json!({
+                    "code": code,
+                    "message": "the persona's text is not its own card in the persona folder; nothing was started",
+                }));
+            }
+        }
+    }
     let claude = argv.first().is_some_and(|p| p == "claude");
     // N-ws-codex-work: a codex work seat's profile names its folder, known only here (an open
     // and a revive both come through); without it codex refuses to start (CODEX_WORK_OFF). The
@@ -4108,11 +4479,78 @@ pub(crate) async fn start_session(
     let token = crate::seat_token::tokens().issue_mode(seat_id, mode).map_err(
         |_| serde_json::json!({"code": ErrorCode::Internal.as_str(), "message": "internal error"}),
     )?;
-    req.env.push((crate::seat_token::ENV.to_owned(), token));
+    // in a file only this account reads, never in the environment: a codex work seat's command
+    // reads the environment of any program (MEASURE-seat-pass-001c4-1214)
+    let (data, id) = (crate::registry::data_of(st), seat_id.to_owned());
+    let file = tokio::task::spawn_blocking(move || {
+        crate::seat_token::tokens().hand_over(&data, &id, &token)
+    })
+    .await
+    .map_err(std::io::Error::other)
+    .and_then(|r| r)
+    .ok()
+    .and_then(|f| f.into_os_string().into_string().ok());
+    let Some(file) = file else {
+        crate::seat_token::tokens().revoke(seat_id);
+        return Err(
+            serde_json::json!({"code": "seat_pass", "reason": "seat_pass",
+            "message": "這一席的通行碼檔寫不進 AIB 的資料夾,沒有開啟;請再開一次"}),
+        );
+    };
+    req.env.push((crate::seat_token::ENV.to_owned(), file));
+    // the last step before the start, after all that joins the words on the way
+    if mode == crate::site_seat::MODE {
+        let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+        let words = req.argv.clone();
+        let why = tokio::task::spawn_blocking(move || {
+            crate::site_bind_args::start_refusal(&sessions, &id, &words)
+        })
+        .await
+        .unwrap_or_else(|_| Some("internal".to_owned()));
+        if let Some(why) = why {
+            tracing::warn!(seat_id = %seat_id, why, "a site seat's start is not the one its right is for");
+            return Err(serde_json::json!({
+                "code": crate::site_bind_args::ARGS,
+                "message": "the program would not be started as the seat's right says; nothing was started",
+            }));
+        }
+        // the host may have taken its time: the right is still the one it was asked about
+        let (data, was) = (crate::registry::data_of(st), right.clone());
+        let still =
+            tokio::task::spawn_blocking(move || crate::site_bind::still(&data, was.as_ref()))
+                .await
+                .unwrap_or(Err(crate::site_bind::UNREAD));
+        if let Err(code) = still {
+            return Err(serde_json::json!({
+                "code": code,
+                "message": "the seat's right ended while it was being started; nothing was started",
+            }));
+        }
+    }
     let s = st.sessions.clone();
     let seat = seat_id.to_owned();
     match tokio::task::spawn_blocking(move || s.start_gated(Some(seat), req, asked)).await {
         Ok(Ok(rec)) => {
+            if mode == crate::site_seat::MODE {
+                crate::site_bind_watch::started(st, seat_id);
+                // an end between the look and the start found no program to stop
+                let (st2, id) = (st.clone(), seat_id.to_owned());
+                let ended = tokio::task::spawn_blocking(move || {
+                    crate::site_bind_watch::ended_meanwhile(&st2, &id, right.as_ref())
+                })
+                .await
+                .unwrap_or(Some(crate::site_bind::UNREAD));
+                if let Some(code) = ended {
+                    return Err(serde_json::json!({
+                        "code": code,
+                        "message": if code == crate::site_bind::STILL_RUNS {
+                            "the seat's right ended while it was being started; it could not be stopped"
+                        } else {
+                            "the seat's right ended while it was being started; it was stopped"
+                        },
+                    }));
+                }
+            }
             // S89-live-4: a session that waits for a slot is answered with its place in the
             // queue and the slots (the open said 201 with nothing about the limit)
             let rec = if rec.state == "pending" {
@@ -4213,6 +4651,63 @@ mod tests {
             folder_owner("/elsewhere/seat_zzzz", "seat_c", &is_seat, &none),
             None
         );
+    }
+
+    // AI Dev Flow 2.4.5 B (做法 r6 §2): the work of a seat in its own copy off another seat's
+    // folder can be merged; off a registered repo, in a folder of its own, or gone: never; a base
+    // file that cannot be read says neither
+    #[test]
+    fn which_seats_work_can_be_merged_is_known_before_it_is_asked_for() {
+        use super::{copy_in, mergeable_in, SeatCopy};
+        let d = tempfile::tempdir().expect("tempdir");
+        let copy = |name: &str, author: &str| {
+            let cwd = d.path().join(name).join("repo");
+            std::fs::create_dir_all(&cwd).expect("dir");
+            let base = serde_json::json!({ "base": "/x", "author": author }).to_string();
+            std::fs::write(d.path().join(name).join("aibd-base.json"), base).expect("base");
+            cwd.to_str().expect("utf-8").to_owned()
+        };
+        let own = copy("wt01", "seat_aaaa1111");
+        assert_eq!(mergeable_in(&own, "seat_bbbb2222"), Some(true));
+        let repo = copy("wt02", "repo:shop");
+        assert_eq!(
+            mergeable_in(&repo, "seat_bbbb2222"),
+            Some(false),
+            "reason: a_registered_repos_copy"
+        );
+        let alone = d.path().join("seat_bbbb2222");
+        std::fs::create_dir_all(&alone).expect("dir");
+        let alone = alone.to_str().expect("utf-8");
+        assert_eq!(mergeable_in(alone, "seat_bbbb2222"), Some(false));
+        let gone = d.path().join("wt09").join("repo");
+        let gone = gone.to_str().expect("utf-8");
+        assert_eq!(
+            mergeable_in(gone, "seat_bbbb2222"),
+            Some(false),
+            "reason: a_folder_gone"
+        );
+        // a folder where the file should be: there, and not to be read
+        let cwd = d.path().join("wt03").join("repo");
+        std::fs::create_dir_all(&cwd).expect("dir");
+        std::fs::create_dir_all(d.path().join("wt03").join("aibd-base.json")).expect("dir");
+        assert_eq!(
+            mergeable_in(cwd.to_str().expect("utf-8"), "seat_bbbb2222"),
+            None,
+            "reason: not_read_taken_as_never"
+        );
+        let half = copy("wt04", "seat_aaaa1111");
+        std::fs::write(d.path().join("wt04").join("aibd-base.json"), "{\"ba").expect("base");
+        assert_eq!(
+            mergeable_in(&half, "seat_bbbb2222"),
+            None,
+            "reason: half_a_file_taken_as_never"
+        );
+        // and where a copy comes from: the folder, none of its own, or not read
+        assert_eq!(copy_in(&own), SeatCopy::Of("/x".into()));
+        assert_eq!(copy_in(alone), SeatCopy::No, "reason: a_copy_it_has_not");
+        for c in [cwd.to_str().expect("utf-8"), &half] {
+            assert_eq!(copy_in(c), SeatCopy::Unread, "reason: taken_as_none");
+        }
     }
 
     // #869 rust (windows-latest) round 2: `work_path` joins with the platform's separator, so on
@@ -4373,8 +4868,20 @@ mod tests {
             "contacts.json",
             "person.id",
             "messages.sqlite",
+            "chat-keep.json",
+            "runs-key",
+            "output.noindex",
         ] {
             assert!(has(&format!("/d/{n}")), "reason: named_not_denied {n}");
+        }
+        // AI Dev Flow's file and its sidecars (afb95 e280cb0c9 L1)
+        let flow = aib_store::flow::FLOW_FILE;
+        for n in [
+            flow.to_owned(),
+            format!("{flow}-wal"),
+            format!("{flow}-shm"),
+        ] {
+            assert!(has(&format!("/d/{n}")), "reason: flow_file_not_denied {n}");
         }
         assert!(WORK_DENY_NAMES.contains(&format!("seat-git{}", crate::folders::SUFFIX).as_str()));
         for p in ["/d", "/d/seat-work", "/d/seat-work/seat_a", "/h"] {
@@ -4728,7 +5235,7 @@ mod tests {
         }
         let d = talk_args_with(p.to_str().unwrap(), "dgrs", true);
         assert!(
-            d[3].ends_with(",mcp__aibd__seat_receipt"),
+            d[3].ends_with(",mcp__aibd__seat_receipt,mcp__aibd__dev_flow"),
             "reason: dgrs_seat_lacks_receipt_tool {}",
             d[3]
         );
@@ -4739,13 +5246,39 @@ mod tests {
         );
     }
 
+    // 2.4.5 A T5: claude's --allowedTools has the flow's tool for a work and a dgrs seat only
+    #[test]
+    fn only_a_work_or_dgrs_seat_is_let_use_the_flow_tool() {
+        let modes = [
+            ("work", true),
+            ("dgrs", true),
+            ("safe", false),
+            ("host", false),
+            (crate::site_seat::MODE, false),
+        ];
+        for (mode, may) in modes {
+            let a = talk_args_with("/x/mcp.json", mode, true);
+            let has = a[3]
+                .split(',')
+                .any(|t| t == crate::dev_flow_tool::FLOW_TOOL);
+            assert_eq!(has, may, "reason: flow_tool {mode}");
+        }
+    }
+
     /// N-ws-ask-codex: a codex seat gets aibd's server as `-c` settings: the same tools as a
     /// claude seat and no other, the token passed by name (never its value), every value a
     /// quoted string or array (a Windows path's backslashes and a space stay one value), no
     /// claude flag.
     #[test]
     fn a_codex_seat_gets_the_talk_tools_as_settings() {
-        let a = codex_talk_args("C:\\Program Files\\aibd\\aibd.exe", "/var/aibd data");
+        let exe = "C:\\Program Files\\aibd\\aibd.exe";
+        // 2.4.5 A T5: the flow's tool for a work and a dgrs seat, not for a safe one
+        for (mode, may) in [("work", true), ("dgrs", true), ("safe", false)] {
+            let a = codex_talk_args(exe, "/var/aibd data", mode);
+            let has = a.iter().any(|v| v.contains("\"dev_flow\""));
+            assert_eq!(has, may, "reason: codex_flow_tool {mode}");
+        }
+        let a = codex_talk_args(exe, "/var/aibd data", "safe");
         assert!(
             a.chunks(2).all(|p| p[0] == "-c"),
             "reason: not_settings {a:?}"
@@ -5006,7 +5539,7 @@ mod tests {
             mempack: None,
             account_order: None,
             hosts: Vec::new(),
-            sites: Vec::new(),
+            site: None,
         }
     }
 
@@ -5060,6 +5593,70 @@ mod tests {
                 && kept.contains(concat!("\"aibd:seat_hosts", "_failed\"")),
             "reason: hosts_fail_reason_changed"
         );
+    }
+
+    /// PN10, PN11: the word the page tells the person by.
+    #[test]
+    fn only_a_seat_that_ran_before_is_said_to_start_anew() {
+        let one = |state: &str, by: Option<&str>| aib_store::SessionRow {
+            session_id: "ses".into(),
+            seat_id: Some("seat_a".into()),
+            pid: 0, // what such a seat's row says: no program between turns
+            argv0: None,
+            argc: 0,
+            state: state.into(),
+            holds_slot: false,
+            started_at: "2026-12-12T00:00:00Z".into(),
+            ended_at: None,
+            ended_by: by.map(str::to_owned),
+            exit_code: None,
+            signal: None,
+            stop_status: None,
+            stop_reason: None,
+            updated_at: "2026-12-12T00:00:00Z".into(),
+        };
+        let (ran, now) = (
+            one("interrupted", Some("aibd_restart")),
+            one("running", None),
+        );
+        let told = Some(STARTED_ANEW);
+        let again = [ran.clone(), now.clone()];
+        for brand in ["agy", "copilot", "grok"] {
+            let said = restart_notice(brand, &again);
+            assert_eq!(said, told, "reason: not_told_{brand}");
+        }
+        let waits = [ran.clone(), one("pending", None)];
+        assert_eq!(
+            restart_notice("agy", &waits),
+            told,
+            "reason: queue_not_told"
+        );
+        assert_eq!(restart_notice("agy", &[]), None);
+        assert_eq!(
+            restart_notice("agy", std::slice::from_ref(&now)),
+            None,
+            "reason: told_at_the_first_start"
+        );
+        // the one before left the queue or did not start: nothing was heard
+        for nothing in [
+            one("cancelled", Some("api")),
+            one("failed", Some("spawn_failed")),
+            one("failed", Some("policy_refused")),
+        ] {
+            let heard = restart_notice("agy", &[nothing, now.clone()]);
+            assert_eq!(heard, None, "reason: told_of_nothing");
+        }
+        // stopped: nothing runs, nothing to say yet
+        let stopped = [ran.clone(), one("stopped", Some("api"))];
+        assert_eq!(
+            restart_notice("agy", &stopped),
+            None,
+            "reason: told_stopped"
+        );
+        for brand in ["claude", "codex"] {
+            let said = restart_notice(brand, &again);
+            assert_eq!(said, None, "reason: told_of_a_seat_that_knows_{brand}");
+        }
     }
 
     /// Andy 11-29 (n=60; 3e53b 04:50): a gate's refusal carries `why`, one of aibd's own fixed
@@ -5125,7 +5722,7 @@ mod tests {
     fn a_gate_refusal_says_why_in_a_fixed_word() {
         let said = |m: &str| session_refused(&ApiError::new(ErrorCode::ProgramNotAllowed, m));
         let v = said(
-            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)",
+            "agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.29 only) (agy_version)",
         );
         assert_eq!(v["why"], "agy_version", "reason: why_not_said {v}");
         assert_eq!(v["code"], "program_not_allowed");
@@ -5282,17 +5879,66 @@ mod tests {
             Some(std::fs::canonicalize(&work).unwrap().join(".claude"))
         );
         std::fs::remove_file(dot.join("settings.json")).unwrap();
-        // an empty one, or a .claude that is a file, is not taken as the trail
+        // an empty one, left when claude was stopped, holds nothing to load
         std::fs::remove_dir_all(dot.join(".cc-writes")).unwrap();
+        assert_eq!(
+            project_settings_in(&work, Some(home.path())),
+            None,
+            "reason: empty_folder_refused"
+        );
+        // the lock of claude's timers, left by a seat stopped by force, is its own trail too
+        std::fs::write(dot.join("scheduled_tasks.lock"), r#"{"pid":1}"#).unwrap();
+        assert_eq!(
+            project_settings_in(&work, Some(home.path())),
+            None,
+            "reason: timer_lock_refused"
+        );
+        // the tasks next to it would be run: refused
+        std::fs::write(dot.join("scheduled_tasks.json"), "{}").unwrap();
         assert!(
             project_settings_in(&work, Some(home.path())).is_some(),
-            "empty"
+            "reason: timer_tasks_taken"
         );
+        std::fs::remove_file(dot.join("scheduled_tasks.json")).unwrap();
+        std::fs::remove_file(dot.join("scheduled_tasks.lock")).unwrap();
+        // settings alone, without the trail, refuse
+        std::fs::write(dot.join("settings.json"), "{}").unwrap();
+        assert!(
+            project_settings_in(&work, Some(home.path())).is_some(),
+            "reason: settings_alone_taken"
+        );
+        // a .claude that is a file refuses
         std::fs::remove_dir_all(&dot).unwrap();
         std::fs::write(&dot, "x").unwrap();
         assert!(
             project_settings_in(&work, Some(home.path())).is_some(),
             "file"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_folder_that_is_a_link_or_holds_one_refuses() {
+        use std::os::unix::fs::symlink;
+        let home = tempfile::tempdir().unwrap();
+        let work = home.path().join("seat-work").join("seat_a");
+        let empty = home.path().join("elsewhere");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&empty).unwrap();
+        let dot = work.join(".claude");
+        // empty where it leads now, but it can be filled after the check
+        symlink(&empty, &dot).unwrap();
+        assert!(
+            project_settings_in(&work, Some(home.path())).is_some(),
+            "reason: linked_folder_taken"
+        );
+        std::fs::remove_file(&dot).unwrap();
+        // a link under one of claude's own names is not its trail
+        std::fs::create_dir(&dot).unwrap();
+        symlink(&empty, dot.join(".cc-writes")).unwrap();
+        assert!(
+            project_settings_in(&work, Some(home.path())).is_some(),
+            "reason: linked_trail_taken"
         );
     }
 

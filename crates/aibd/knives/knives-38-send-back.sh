@@ -49,6 +49,10 @@ sb 'if commits == 0 {' \
 sb 'if left.files == 0 || meta.len() > left.bytes {' \
    'if (left.files == 0 || meta.len() > left.bytes) && false {' \
    the_copy_budget_refuses_more_files_or_bytes
+# SB11 the fetch into the repo goes into a submodule, with that one's settings
+sb '            "--no-recurse-submodules",' \
+   '            "--recurse-submodules=on-demand",' \
+   a_submodules_program_never_runs_when_work_goes_back
 # IDL1 an open, idle seat is refused again (519d0 11-21, Andy in preview 51405)
 python3 -I scripts/knife.py crates/aibd/src/send_back.rs \
   '    if st.sessions.in_turn(&req.seat_id) {' \

@@ -598,6 +598,9 @@ const RECORD_KEYS: &[&str] = &[
     "template",
     "fw_group",
     "ssh_port",
+    // the site's own ssh host key (aib-cloud-host sitehostkey, design r4): absent on a record
+    // written before it, or for a site whose key was not read yet
+    "ssh_hostkey",
     "hop",
     "limits",
     crate::brand::KEY,
@@ -639,6 +642,10 @@ pub fn record_gaps(rec: &Value) -> Vec<RecordGap> {
         .is_some_and(|v| !v.is_null() && !v.as_u64().is_some_and(|n| u16::try_from(n).is_ok()))
     {
         out.push(gap("R01", "ssh_port"));
+    }
+    // the shape (`ssh-ed25519 <base64>`) is aib-cloud-host's to judge; here only its type
+    if obj.get("ssh_hostkey").is_some_and(|v| !v.is_string()) {
+        out.push(gap("R01", "ssh_hostkey"));
     }
     if obj.get("hop").is_some_and(|v| !v.is_boolean()) {
         out.push(gap("R01", "hop"));
@@ -2071,6 +2078,12 @@ mod tests {
         let mut r = full.clone();
         r["ssh_port"] = Value::Null;
         assert_eq!(gaps(&r), []);
+        // the site's host key: a string is known, absent is complete, anything else a gap
+        let mut r = full.clone();
+        r["ssh_hostkey"] = json!("ssh-ed25519 AAAA");
+        assert_eq!(gaps(&r), []);
+        r["ssh_hostkey"] = json!(1);
+        assert_eq!(gaps(&r), [("R01", "ssh_hostkey".to_owned())]);
         // wrong types are gaps too, and unknown keys are reported
         let mut r = full.clone();
         r["ct"] = json!("112");

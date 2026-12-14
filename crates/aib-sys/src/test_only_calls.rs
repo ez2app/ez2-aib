@@ -4,6 +4,10 @@
 //! does. So no non-test source in the workspace's crates names them: only
 //! `hello_measure.rs`, which `lib.rs` compiles for tests alone. The names are spelled in two
 //! halves here so this file does not name them itself.
+//!
+//! The same for calls that see every key typed (afb95 REVIEW-design-rail-R2b-hotkeys r2 L2):
+//! [`crate::hotkey`] asks the system for its three keys by name, so nobody here needs them.
+//! The HID library's name is allowed in the thermal files alone (temperature sensors).
 
 use std::path::{Path, PathBuf};
 
@@ -31,9 +35,41 @@ fn names() -> Vec<String> {
     .collect()
 }
 
+/// The calls that see keys meant for other programs.
+fn key_watchers() -> Vec<String> {
+    [
+        ("CGEvent", "Tap"),
+        ("addGlobal", "MonitorForEvents"),
+        ("IOH", "ID"),
+        ("AXIsProcess", "Trusted"),
+        ("SetWindows", "Hook"),
+        ("RegisterRaw", "InputDevices"),
+        ("GetRaw", "Input"),
+        ("GetAsync", "KeyState"),
+        ("GetKeyboard", "State"),
+    ]
+    .iter()
+    .map(|(a, b)| format!("{a}{b}"))
+    .collect()
+}
+
+/// The temperature sensors' files (and the API list in `lib.rs`) name the HID library.
+fn is_thermal_file(p: &Path) -> bool {
+    ["thermal.rs", "thermal_macos.rs", "lib.rs"]
+        .iter()
+        .any(|f| p.ends_with(Path::new("aib-sys").join("src").join(f)))
+}
+
 /// The one file that may name them (compiled for tests only).
 fn is_measure_file(p: &Path) -> bool {
     p.ends_with(Path::new("aib-sys").join("src").join("hello_measure.rs"))
+}
+
+/// The two HID calls that read a keyboard.
+fn watches_keys(text: &str) -> bool {
+    [("IOH", "IDManager"), ("IOH", "IDRequestAccess")]
+        .iter()
+        .any(|(a, b)| text.contains(&format!("{a}{b}")))
 }
 
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -54,6 +90,7 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// measurement file.
 fn named_outside(crates: &Path) -> Vec<String> {
     let names = names();
+    let keys = key_watchers();
     let mut files = Vec::new();
     for c in std::fs::read_dir(crates).into_iter().flatten().flatten() {
         rs_files(&c.path().join("src"), &mut files);
@@ -66,8 +103,10 @@ fn named_outside(crates: &Path) -> Vec<String> {
         let Ok(text) = std::fs::read_to_string(&f) else {
             continue;
         };
-        for n in &names {
-            if text.contains(n.as_str()) {
+        for n in names.iter().chain(&keys) {
+            // a longer name of that library (the manager, the access request) is a key watcher anywhere
+            let sensor = n.starts_with("IOH") && is_thermal_file(&f) && !watches_keys(&text);
+            if text.contains(n.as_str()) && !sensor {
                 hits.push(format!("{}: {n}", f.display()));
             }
         }
@@ -103,6 +142,20 @@ fn the_guard_sees_a_name_planted_anywhere_but_the_measure_file() {
     );
     std::fs::write(planted.join("a.rs"), format!("// {n}")).unwrap_or_default();
     let hits = named_outside(&root);
-    let _ = std::fs::remove_dir_all(&root);
     assert_eq!(hits.len(), 1, "reason: planted_found {hits:?}");
+    // the calls that see every key: each is found; the sensors' name only outside their files
+    for k in key_watchers() {
+        std::fs::write(planted.join("a.rs"), &k).unwrap_or_default();
+        let hits = named_outside(&root);
+        assert_eq!(hits.len(), 1, "reason: key_watcher_found {k} {hits:?}");
+    }
+    std::fs::write(planted.join("a.rs"), "").unwrap_or_default();
+    let sensor = format!("{}{}", "IOH", "IDEventSystemClientCreate");
+    std::fs::write(measure.join("thermal.rs"), &sensor).unwrap_or_default();
+    assert!(named_outside(&root).is_empty(), "reason: sensor_allowed");
+    let manager = format!("{}{}", "IOH", "IDManagerCreate");
+    std::fs::write(measure.join("thermal.rs"), manager).unwrap_or_default();
+    let hits = named_outside(&root);
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(hits.len(), 1, "reason: keyboard_in_sensor_file {hits:?}");
 }

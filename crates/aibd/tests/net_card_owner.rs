@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! The network card's yes through the owner (f163c REVIEW-netcardact incremental, L2's owner
 //! half; ebab8 11-23 09:11 standing rule): a yes that needs the owner raises one window (202); a

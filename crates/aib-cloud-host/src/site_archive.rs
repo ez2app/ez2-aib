@@ -39,6 +39,9 @@ pub trait ArchiveHost {
     /// not cross). `Err` is the result code; nothing is changed.
     fn lock(&mut self) -> Result<(), &'static str>;
     fn unlock(&mut self);
+    /// Asked once the lock is held: whether the card that asked may still. `Err` is the result
+    /// code; nothing is changed.
+    fn still(&mut self) -> Result<(), &'static str>;
     /// The gate's marker that this site is archived ([`crate::gate::ARCHIVED_DIR`]): its
     /// owner's site list no longer offers the archive button.
     fn mark_archived(&mut self, code: &str) -> Result<(), String>;
@@ -82,7 +85,10 @@ pub fn archive(host: &mut dyn ArchiveHost, tenant: &str, row: &Ct, op: &str, now
     if let Err(c) = host.lock() {
         return Done::Failed(c);
     }
-    let done = archive_locked(host, tenant, row, op, now);
+    let done = match host.still() {
+        Ok(()) => archive_locked(host, tenant, row, op, now),
+        Err(c) => Done::Failed(c),
+    };
     host.unlock();
     done
 }
@@ -246,6 +252,14 @@ pub(crate) fn lock_at(
 #[derive(Default)]
 pub struct HostArchive {
     held: Option<(crate::opstore::LockPaths, String)>,
+    card: Option<crate::cardcall::Planned>,
+}
+
+impl HostArchive {
+    /// For the card that asked.
+    pub fn of(card: Option<crate::cardcall::Planned>) -> Self {
+        HostArchive { held: None, card }
+    }
 }
 
 fn pct(args: &[&str], secs: u64) -> Result<String, String> {
@@ -255,6 +269,10 @@ fn pct(args: &[&str], secs: u64) -> Result<String, String> {
 }
 
 impl ArchiveHost for HostArchive {
+    fn still(&mut self) -> Result<(), &'static str> {
+        crate::site_operation_worker::card_still(self.card.as_ref())
+    }
+
     fn lock(&mut self) -> Result<(), &'static str> {
         use crate::opstore as o;
         let paths = o::LockPaths::host().map_err(|_| "unavailable")?;
@@ -377,9 +395,38 @@ mod tests {
         entry: String,
         status: String,
         fail: &'static str,
+        stopped: bool,
+    }
+
+    /// A card stopped while the archive waited for the lock: the lock given back, nothing else.
+    #[test]
+    fn a_card_stopped_while_it_waited_archives_nothing() {
+        let mut h = Fake {
+            stopped: true,
+            ..Fake::default()
+        };
+        let row = Ct {
+            code: "abcdefgh".into(),
+            vmid: 115,
+            site: "s-aaaaaa".into(),
+            domain: "shop.example.test".into(),
+            mark: crate::gate::Mark::Live,
+        };
+        assert_eq!(
+            archive(&mut h, "t-zz9zz9", &row, "op", 0),
+            Done::Failed("card_stopped")
+        );
+        assert_eq!(h.calls, ["lock", "still", "unlock"]);
     }
 
     impl ArchiveHost for Fake {
+        fn still(&mut self) -> Result<(), &'static str> {
+            if self.stopped {
+                self.calls.push("still".into());
+                return Err("card_stopped");
+            }
+            Ok(())
+        }
         fn lock(&mut self) -> Result<(), &'static str> {
             self.calls.push("lock".into());
             Ok(())

@@ -103,6 +103,8 @@ pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
             }
             let text = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
             let error = text("error");
+            // agy's own limit (`--print-timeout`) cut the turn: what it had is shown, as cut
+            let late = text("finished_reason") == "print_timeout";
             let is_err = text("status").eq_ignore_ascii_case("error")
                 || text("finished_reason").eq_ignore_ascii_case("error")
                 || !error.is_empty();
@@ -121,12 +123,14 @@ pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
             }
             let mut res = json!({
                 "type": "result",
-                "subtype": if is_err { "error" } else { "success" },
-                "is_error": is_err,
+                "subtype": if is_err || late { "error" } else { "success" },
+                "is_error": is_err || late,
                 "result": if is_err { error } else { text("response") },
                 "usage": r.get("usage").cloned().unwrap_or_else(|| json!({})),
             });
-            if is_err {
+            if late {
+                res["why"] = json!(crate::turn_wire::WHY_TIME);
+            } else if is_err {
                 res["error_kind"] = json!(error_kind(error));
                 if error_kind(error) == "quota" {
                     // the fixed word the page says plainly (crate::turn_wire::RESULT_WHYS)
@@ -153,6 +157,23 @@ pub fn turn_args(base: &[String], conv: Option<&str>) -> Vec<String> {
         out.push(format!("--conversation={id}"));
     }
     out
+}
+
+/// A turn's words (the program first) without the `--conversation=<id>` [`turn_args`] put last:
+/// the seat's own, which the gate reads. The flag is forbidden in a seat's words, so the gate
+/// refused every second turn of an agy seat until 001c4 12-12. Only a last word with an id of
+/// agy's form goes; anywhere else, twice or with another value the gate still sees it.
+pub fn seat_words(turn: &[String]) -> &[String] {
+    match turn.split_last() {
+        Some((last, rest))
+            if last
+                .strip_prefix("--conversation=")
+                .is_some_and(|id| conv_id(&json!(id)).is_some()) =>
+        {
+            rest
+        }
+        _ => turn,
+    }
 }
 
 /// agy's own folder for a seat's environment: `.gemini` in `HOME` (`USERPROFILE` on
@@ -315,6 +336,110 @@ fn no_init_result() -> String {
     .to_string()
 }
 
+/// The tools an agy seat's turn may be seen to use (1.5.29, 001c4 12-12,
+/// MEASURE-agy-1529-001c4-1212): Google's search and two that only talk, by the names agy's
+/// own tool list gives them (none of the three was seen in a turn yet), and the five the
+/// seat's deny rules refuse, seen and measured ([`REFUSED_TOOLS`]). Not here, so the turn ends: `schedule`,
+/// `swarm` and `invoke_subagent` (a deny rule of their name does nothing), and any other name.
+pub const TOOLS: &[&str] = &[
+    "search_web",
+    "update_steps",
+    "ask_question",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "run_command",
+    "run_workflow",
+];
+
+/// The ones of [`TOOLS`] that must come back `ERROR`: one that is `DONE` got past the seat's
+/// settings, and the turn ends.
+const REFUSED_TOOLS: &[&str] = &[
+    "read_file",
+    "write_file",
+    "edit_file",
+    "run_command",
+    "run_workflow",
+];
+
+/// The lines agy prints (measured 1.5.29: 27, 581 and 23 of them, no other). Another one is on
+/// no list.
+const EVENTS: &[&str] = &["init", "step_update", "result"];
+
+/// The steps that are no tool's (measured 1.5.29).
+const PLAIN_STEPS: &[&str] = &["user_input", "agent_response", "system_message"];
+
+/// The tool a `step_update` line is about: its `tool_name`; for a step that is neither a
+/// `tool` nor one of [`PLAIN_STEPS`] (measured: `subagent`), the step's kind with it, so no
+/// list names it. A line that is none of [`EVENTS`] is answered the same way.
+fn step_tool(v: &Value) -> Option<String> {
+    let event = v.get("event").and_then(Value::as_str).unwrap_or("none");
+    if !EVENTS.contains(&event) {
+        return Some(format!("event: {event}"));
+    }
+    if event != "step_update" {
+        return None;
+    }
+    let said = |k: &str| {
+        v.pointer(&format!("/step_update/{k}"))
+            .and_then(Value::as_str)
+    };
+    let kind = said("step_type").unwrap_or("step");
+    let name = said("tool_name");
+    if kind != "tool" && !PLAIN_STEPS.contains(&kind) {
+        return Some(match name {
+            Some(n) => format!("{kind}: {n}"),
+            None => kind.to_owned(),
+        });
+    }
+    match name {
+        Some(n) if REFUSED_TOOLS.contains(&n) && said("state") == Some("DONE") => {
+            Some(format!("{n}: done"))
+        }
+        Some(n) => Some(n.to_owned()),
+        None => (kind == "tool").then(|| crate::turn_wire::UNNAMED.to_owned()),
+    }
+}
+
+/// Take away agy's copies of the seat's folder for the workers of conversation `conv`
+/// (`<agy root>/antigravity-cli/worktrees/<conv>`; measured: they stay after the turn). Only
+/// this conversation's, by the id agy's `init` gave, and only when every folder from agy's
+/// root down is a real one and the path is the one it says; else nothing is touched and the
+/// answer says so. No copies, the usual case: nothing to do and nothing said.
+fn clear_copies(root: &Path, conv: &str, gone: bool) -> Option<String> {
+    conv_id(&json!(conv))?;
+    let trees = root.join("antigravity-cli").join("worktrees");
+    let dir = trees.join(conv);
+    if let Err(e) = std::fs::symlink_metadata(&dir) {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            return None;
+        }
+    }
+    let own = |p: &Path| {
+        std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+    };
+    let real = match (std::fs::canonicalize(root), std::fs::canonicalize(&dir)) {
+        (Ok(r), Ok(d)) => d == r.join("antigravity-cli").join("worktrees").join(conv),
+        _ => false,
+    };
+    if gone
+        && [root, &root.join("antigravity-cli"), &trees, &dir]
+            .into_iter()
+            .all(own)
+        && real
+        && std::fs::remove_dir_all(&dir).is_ok()
+    {
+        tracing::info!("agy's copies of the seat's folder removed after the turn");
+        return None;
+    }
+    tracing::warn!(
+        "agy's copies of the seat's folder not removed: a program of the turn may still run, a link on the way, or not removable"
+    );
+    Some(format!(
+        "AIB 沒有清掉 Antigravity 替這個對話做的副本:~/.gemini/antigravity-cli/worktrees/{conv}"
+    ))
+}
+
 impl Brand for Agy {
     fn name(&self) -> &'static str {
         "agy"
@@ -356,6 +481,19 @@ impl Brand for Agy {
     }
     fn stop_turn(&self) -> bool {
         self.stop
+    }
+    fn tools(&self) -> &'static [&'static str] {
+        TOOLS
+    }
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        step_tool
+    }
+    fn clear_after_turn(
+        &self,
+        env: &[(std::ffi::OsString, std::ffi::OsString)],
+        gone: bool,
+    ) -> Option<String> {
+        clear_copies(&agy_root(env)?, self.conv.as_deref()?, gone)
     }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
@@ -611,6 +749,18 @@ mod tests {
         assert_eq!(turn_args(&base, None), base[1..].to_vec());
         let t2 = turn_args(&base, Some(ID));
         assert_eq!(t2.last().unwrap(), &format!("--conversation={ID}"));
+        // the gate reads the seat's words: the turn's without the one word put last
+        assert_eq!(seat_words(&t2), &t2[..t2.len() - 1]);
+        for other in ["--conversation=x", "--conversation", "--continue"] {
+            let w = vec![other.to_owned()];
+            assert_eq!(
+                seat_words(&w),
+                &w[..],
+                "reason: other_word_taken_out {other}"
+            );
+        }
+        let twice = [t2.as_slice(), &t2[t2.len() - 1..]].concat();
+        assert!(seat_words(&twice).contains(&format!("--conversation={ID}")));
         assert_eq!(t2.len(), base.len());
     }
 
@@ -692,5 +842,116 @@ mod tests {
             e.contains("1 plugin(s) of the user's own;") && !e.contains("<x>"),
             "reason: odd_name_shown {e}"
         );
+    }
+
+    fn step(kind: &str, name: Option<&str>, state: &str) -> Value {
+        let mut v = json!({"event": "step_update", "step_update":
+            {"conversation_id": ID, "step_index": 2, "state": state, "step_type": kind}});
+        if let Some(n) = name {
+            v["step_update"]["tool_name"] = json!(n);
+        }
+        v
+    }
+
+    /// Whether the turn goes on at `v`.
+    fn goes_on(v: &Value) -> bool {
+        step_tool(v).is_none_or(|t| TOOLS.contains(&t.as_str()))
+    }
+
+    /// The lines of MEASURE-agy-1529 (001c4 12-12) as agy 1.5.29 printed them.
+    #[test]
+    fn a_step_names_its_tool_and_only_the_listed_go_on() {
+        for kind in PLAIN_STEPS {
+            assert!(goes_on(&step(kind, None, "DONE")), "{kind}");
+        }
+        for name in TOOLS {
+            assert!(goes_on(&step("tool", Some(name), "ACTIVE")), "{name}");
+            assert!(goes_on(&step("tool", Some(name), "ERROR")), "{name}");
+        }
+        assert!(goes_on(&step("tool", Some("search_web"), "DONE")));
+        for name in ["schedule", "swarm", "read_board", "manage_task", "sed_file"] {
+            assert!(!goes_on(&step("tool", Some(name), "ACTIVE")), "{name}");
+        }
+        // a worker is its own kind of step: stopped by that, whatever name it carries
+        for name in [Some("invoke_subagent"), Some("search_web"), None] {
+            assert!(
+                !goes_on(&step("subagent", name, "ACTIVE")),
+                "reason: subagent_went_on {name:?}"
+            );
+        }
+        assert!(!goes_on(&step("tool", None, "ACTIVE")), "reason: no_name");
+        assert!(!goes_on(&step("new_kind", None, "ACTIVE")));
+        // what the settings must refuse came back done: they did not hold
+        for name in REFUSED_TOOLS {
+            assert!(
+                !goes_on(&step("tool", Some(name), "DONE")),
+                "reason: refused_tool_done {name}"
+            );
+        }
+        for v in [json!({"event": "task_update"}), json!({"type": "tool"})] {
+            assert!(!goes_on(&v), "reason: unknown_line_went_on {v}");
+        }
+        // a result or an init says no tool, whatever it lists
+        assert_eq!(
+            step_tool(&json!({"event": "init", "init": {"tools": ["schedule"]}})),
+            None
+        );
+    }
+
+    #[test]
+    fn agys_own_time_limit_is_a_cut_turn_not_an_answer() {
+        let r = json!({"event": "result", "result": {"conversation_id": ID, "status": "SUCCESS",
+            "response": "half", "finished_reason": "print_timeout"}});
+        let out = translate_line(&r.to_string(), &mut None);
+        let last: Value = serde_json::from_str(out.last().unwrap()).unwrap();
+        assert_eq!(
+            last["why"],
+            crate::turn_wire::WHY_TIME,
+            "reason: cut_not_said"
+        );
+        assert_eq!(last["is_error"], true);
+        assert!(out[0].contains("half"), "reason: what_it_had_lost");
+    }
+
+    #[test]
+    fn only_this_conversations_copies_are_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let trees = d.path().join("antigravity-cli").join("worktrees");
+        let other = trees.join("11111111-2222-3333-4444-555555555555");
+        for t in [trees.join(ID), other.clone()] {
+            std::fs::create_dir_all(t.join("worker")).unwrap();
+            std::fs::write(t.join("worker").join("f"), b"x").unwrap();
+        }
+        // no conversation of agy's: nothing is touched
+        for bad in ["..", "", "worker", "../worktrees"] {
+            assert_eq!(clear_copies(d.path(), bad, true), None);
+        }
+        assert!(trees.join(ID).exists());
+        // a program of the turn may still run: the copy stays, and the person is told
+        let said = clear_copies(d.path(), ID, false);
+        assert!(trees.join(ID).exists(), "reason: removed_under_a_program");
+        assert!(said.is_some_and(|s| s.contains(ID)), "reason: not_told");
+        assert_eq!(clear_copies(d.path(), ID, true), None);
+        assert!(!trees.join(ID).exists(), "reason: copy_left");
+        assert_eq!(
+            clear_copies(d.path(), ID, true),
+            None,
+            "nothing there, nothing said"
+        );
+        assert!(other.exists(), "reason: another_seats_copy_removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_copies_folder_is_not_followed() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real");
+        std::fs::create_dir_all(real.join(ID)).unwrap();
+        std::fs::create_dir_all(d.path().join("antigravity-cli")).unwrap();
+        std::os::unix::fs::symlink(&real, d.path().join("antigravity-cli").join("worktrees"))
+            .unwrap();
+        let said = clear_copies(d.path(), ID, true);
+        assert!(real.join(ID).exists(), "reason: link_followed");
+        assert!(said.is_some_and(|s| s.contains(ID)), "reason: not_told");
     }
 }

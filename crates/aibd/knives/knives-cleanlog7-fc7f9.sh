@@ -39,7 +39,7 @@ k 's.why === '\''no_seat'\'' && typeof hsWinWait === '\''function'\'' && hsWinWa
 # SF7 路線直接點進管理主機(6770f IFACE-site-first r0 §三)
 k '    open_host_seat: { to: ['\''[data-add="1"]'\''] },' '    open_host_seat: { to: ['\''[data-add="1"]'\'', '\''.adlg [data-addm=host]'\''] },'
 # SF8 B3/B4 借用通用字(6770f IFACE-site-first r0 §三)
-k 'no_container: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', ' 'no_container_x: '\''還沒有可以交出去的測試容器(先完成「第一個網站」)'\'', '
+k 'no_container: '\''還沒有可以交出去的測試站(先完成「第一個網站」)'\'', ' 'no_container_x: '\''還沒有可以交出去的測試站(先完成「第一個網站」)'\'', '
 # SF9 複製失敗也說已複製(6770f IFACE-site-first r0 §三)
 k 'S.gsfCopied = true; } catch (e) { S.gsfCopied = false; }' 'S.gsfCopied = true; } catch (e) { S.gsfCopied = true; }'
 # SV1 指引不直接開表(ebab8 22:1x 登記一台伺服器一個入口兩處叫)

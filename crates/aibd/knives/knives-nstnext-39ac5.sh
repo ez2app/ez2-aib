@@ -117,9 +117,9 @@ k "naSet(nao.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0);" "naSet(0);"
 # NX52 1–99 以外的次數照送
 k "    if (!naOk(limit)) { N.msg = { bad: true, text: W.bad }; return render(); }" ""
 # NX53 設定面板沒有這一格
-k "\${naHtml()}\${aqHtml()}" "\${aqHtml()}"
+k "\${naHtml()}\${tlHtml()}" "\${tlHtml()}"
 # NX54 只有上限設定的 aibd 不出設定鈕
-k " || hasAct(NA_ST) === true;" ";"
+k " || hasAct(NA_ST) === true || hasAct(TL_ST) === true;" " || hasAct(TL_ST) === true;"
 # NX55 預設次數不是 5
 k "NA_DEF = 5;" "NA_DEF = 3;"
 # NX56 用戶資料夾頁讀不到時說成「讀不到」(沒說要到這台自己的頁面)

@@ -6,6 +6,7 @@
 
 use std::fmt::Write;
 
+use crate::site_operation_people as people;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
@@ -16,6 +17,9 @@ const PREFIX: &str = "ez2-site-op-v1";
 /// so a v1 signature never verifies a v2 action nor the other way round. The action's parameters
 /// are fixed lines between the target and the plan id.
 const PREFIX_V2: &str = "ez2-site-op-v2";
+/// The actions on a customer's own access (DESIGN-gate-signed-ops r6 §2): again a prefix
+/// of their own. A program that does not know it refuses the plan.
+const PREFIX_V3: &str = "ez2-site-op-v3";
 const MAX_VALIDITY: u64 = 600;
 
 #[derive(Clone, Copy)]
@@ -53,6 +57,110 @@ pub enum Target<'a> {
         code: &'a str,
         push_id: &'a str,
     },
+    /// v3: one ssh key onto one site until `until`
+    SshKeyAdd {
+        of: Access<'a>,
+        fingerprint: &'a str,
+        until: &'a str,
+    },
+    /// v3: one ssh key away from every site
+    SshKeyRemove {
+        of: Access<'a>,
+        fingerprint: &'a str,
+    },
+    /// v3: one login to the site's administration; only the token's hash leaves the page.
+    /// `login` is the WordPress user it logs in ([`login_ok`]; SPEC-site-login-card r8, afb95
+    /// r4 L2), signed after the hash.
+    LoginLink {
+        of: Access<'a>,
+        token_sha256: &'a str,
+        login: &'a str,
+    },
+    /// v3: a new person let into one site by ssh, with this key until `until`
+    SshUserAdd {
+        of: Access<'a>,
+        who: people::Person<'a>,
+        until: &'a str,
+    },
+    /// v3: a person let in by ssh, the same key until `until`
+    SshUserExtend {
+        of: Access<'a>,
+        who: people::Person<'a>,
+        until: &'a str,
+    },
+    /// v3: a person let in by ssh, out for good
+    SshUserStop {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
+    /// v3: a person let in by ssh, kept out until they are resumed
+    SshUserPause {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
+    /// v3: the same person, no longer paused
+    SshUserResume {
+        of: Access<'a>,
+        who: people::Person<'a>,
+    },
+    /// v3: the computer that signs answers for these people from now on
+    SshUserVouch {
+        member: &'a str,
+        people: &'a [people::Vouched<'a>],
+    },
+    /// v3: a computer of the customer, out for good; it is of no site (`-` in the site's place)
+    ComputerStop {
+        member: &'a str,
+        computer: people::Computer<'a>,
+        because: people::Because,
+    },
+}
+
+/// What every v3 action names: the site, its domain (what the person reads) and who signs.
+#[derive(Clone, Copy)]
+pub struct Access<'a> {
+    pub code: &'a str,
+    pub member: &'a str,
+    pub domain: &'a str,
+}
+
+impl Access<'_> {
+    fn ok(&self) -> bool {
+        code_ok(self.code)
+            && aib_cloud::site::valid_code(self.member)
+            && aib_cloud::edge::valid_domain(self.domain)
+    }
+
+    /// `None` when one of the three is not what it must be.
+    pub(crate) fn lines(&self) -> Option<String> {
+        self.ok()
+            .then(|| format!("member {}\ndomain {}\n", self.member, self.domain))
+    }
+}
+
+/// `SHA256:` and 43 of unpadded base64, as `ssh-keygen -lf` prints it.
+pub fn fingerprint_ok(fp: &str) -> bool {
+    fp.strip_prefix("SHA256:").is_some_and(|b| {
+        b.len() == 43
+            && b.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+    })
+}
+
+/// A key's end as it is signed, `YYYY-MM-DDThh:mm:00Z`, in Unix seconds.
+pub fn until_secs(until: &str) -> Option<u64> {
+    let t = aib_cloud::fresh::created_secs(until)?;
+    (t % 60 == 0 && aib_cloud::fresh::utc_stamp(t) == until).then_some(t)
+}
+
+/// A WordPress `user_login` as a login card names one (SPEC-site-login-card r8, afb95 r4 L2):
+/// 1 to 60 of `A-Z a-z 0-9 _ . @ -`. Nothing else, so it is one word of a plan line and may
+/// stand inside a single-quoted PHP string.
+pub fn login_ok(login: &str) -> bool {
+    (1..=60).contains(&login.len())
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.@-".contains(&b))
 }
 
 /// A site code: 8 of `a-z` / `2-7`.
@@ -163,6 +271,67 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
             params = format!("push_id {push_id}\n");
             (PREFIX_V2, "push-undo", code)
         }
+        Target::SshKeyAdd {
+            of,
+            fingerprint,
+            until,
+        } if fingerprint_ok(fingerprint) && until_secs(until).is_some() => {
+            let of_lines = of.lines().ok_or(Refusal::InvalidPlan)?;
+            params = format!("{of_lines}fingerprint {fingerprint}\nuntil {until}\n");
+            (PREFIX_V3, "ssh-key-add", of.code)
+        }
+        Target::SshKeyRemove { of, fingerprint } if fingerprint_ok(fingerprint) => {
+            let of_lines = of.lines().ok_or(Refusal::InvalidPlan)?;
+            params = format!("{of_lines}fingerprint {fingerprint}\n");
+            (PREFIX_V3, "ssh-key-remove", of.code)
+        }
+        // the login after the hash (39ac5 12-12): aibd's payload_v3 writes the same lines
+        Target::LoginLink {
+            of,
+            token_sha256,
+            login,
+        } if lower_hex(token_sha256, 64) && login_ok(login) => {
+            let of_lines = of.lines().ok_or(Refusal::InvalidPlan)?;
+            params = format!("{of_lines}token_sha256 {token_sha256}\nlogin {login}\n");
+            (PREFIX_V3, "login-link", of.code)
+        }
+        Target::SshUserAdd { of, who, until } => {
+            params = people::until(&of, &who, until).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-add", of.code)
+        }
+        Target::SshUserExtend { of, who, until } => {
+            params = people::until(&of, &who, until).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-extend", of.code)
+        }
+        Target::SshUserStop { of, who } => {
+            params = people::stop(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-stop", of.code)
+        }
+        Target::SshUserPause { of, who } => {
+            params = people::whom(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-pause", of.code)
+        }
+        Target::SshUserResume { of, who } => {
+            params = people::whom(&of, &who).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-resume", of.code)
+        }
+        Target::SshUserVouch {
+            member,
+            people: list,
+        } => {
+            params = people::vouch(member, list).ok_or(Refusal::InvalidPlan)?;
+            let first = list.first().ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "ssh-user-vouch", first.site)
+        }
+        Target::ComputerStop {
+            member,
+            computer,
+            because,
+        } => {
+            params =
+                people::computer_stop(member, &computer, because).ok_or(Refusal::InvalidPlan)?;
+            (PREFIX_V3, "computer-stop", "-")
+        }
         Target::Create { domain } | Target::CreateOwn { domain }
             if aib_cloud::edge::valid_domain(domain) =>
         {
@@ -213,6 +382,29 @@ pub fn signing_payload(plan: &Plan<'_>) -> Result<String, Refusal> {
         hex(&plan.nonce),
         plan.expires_at
     ))
+}
+
+/// The longest owner file anybody reads: the gate, the worker, root's look at a card, and
+/// registering, which adds no row past it (one too many would stop the customer's every signature).
+pub const OWNER_FILE_MAX: usize = 8192;
+
+/// A serial's row for the owner file out of the key's uncompressed point in base64, as
+/// [`owner_hash`] and the signature check read it; `None` when it is not such a key.
+pub fn owner_row(serial: &str, point: &str) -> Option<String> {
+    let bytes = STANDARD.decode(point).ok()?;
+    let row = format!(
+        "{serial} p256 {point} sha256:{}\n",
+        hex(&Sha256::digest(&bytes))
+    );
+    owner_key(&row, serial).is_ok().then_some(row)
+}
+
+/// `sha256:<64 hex>` of the owner key a serial signs with, out of a whole and valid owner file.
+pub fn owner_hash(owner_file: &str, serial: &str) -> Option<String> {
+    owner_key(owner_file, serial).ok().map(|k| {
+        let point = k.to_encoded_point(false);
+        format!("sha256:{}", hex(&Sha256::digest(point.as_bytes())))
+    })
 }
 
 /// Parse the owner file read from the authenticated tenant's root-owned directory.
@@ -402,6 +594,254 @@ mod tests {
             include_str!("../fixtures/site-ops/payload-golive.txt"),
             "reason: fixture_payload_golive"
         );
+    }
+
+    /// A person let in by ssh: the bytes aibd signs are these files.
+    #[test]
+    fn ssh_user_payloads_are_the_shared_fixtures() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let who = people::Person {
+            user: "u-00000000000000aa",
+            name: "546L5bCP576O",
+            fingerprint: "SHA256:98A4H59s1QVGhU0lnG8FVnTT/b9NllrOYpX4ba0Ku2U",
+        };
+        let until = "2027-03-01T00:00:00Z";
+        for (target, want) in [
+            (
+                Target::SshUserAdd { of, who, until },
+                include_str!("../fixtures/site-ops/payload-ssh-user-add.txt"),
+            ),
+            (
+                Target::SshUserExtend { of, who, until },
+                include_str!("../fixtures/site-ops/payload-ssh-user-extend.txt"),
+            ),
+            (
+                Target::SshUserStop { of, who },
+                include_str!("../fixtures/site-ops/payload-ssh-user-stop.txt"),
+            ),
+        ] {
+            assert_eq!(signing_payload(&push_plan(target)).unwrap(), want);
+        }
+    }
+
+    /// The login card's v3 bytes (SPEC-site-login-card r8 §二.2, 39ac5 12-12): the login line
+    /// comes after `token_sha256`. aibd's `site_op_sign` payload_v3 pins this same vector, here
+    /// written out in full and also kept as `fixtures/site-ops/payload-login-link.txt`:
+    ///
+    /// ```text
+    /// ez2-site-op-v3
+    /// acmetrade
+    /// 0123456789abcdef
+    /// login-link
+    /// abcd2345
+    /// member m-01
+    /// domain shop.example.com
+    /// token_sha256 abab…ab (64)
+    /// login Ops.Admin@shop-1
+    /// 1111…11 (64, the plan id)
+    /// 2222…22 (64, the nonce)
+    /// 1796130605
+    /// ```
+    #[test]
+    fn login_link_payload_is_the_pinned_vector() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let hash = "ab".repeat(32);
+        let plan = push_plan(Target::LoginLink {
+            of,
+            token_sha256: &hash,
+            login: "Ops.Admin@shop-1",
+        });
+        let want = format!(
+            "ez2-site-op-v3\nacmetrade\n0123456789abcdef\nlogin-link\nabcd2345\nmember m-01\ndomain shop.example.com\ntoken_sha256 {hash}\nlogin Ops.Admin@shop-1\n{}\n{}\n1796130605\n",
+            "11".repeat(32),
+            "22".repeat(32)
+        );
+        let got = signing_payload(&plan).unwrap();
+        assert_eq!(got, want, "reason: login_payload_v3");
+        assert_eq!(
+            got,
+            include_str!("../fixtures/site-ops/payload-login-link.txt"),
+            "reason: fixture_payload_login_link"
+        );
+    }
+
+    /// Only a WordPress login's shape is signed, and a signature names one login: the same plan
+    /// for another login does not verify.
+    #[test]
+    fn login_link_fields_outside_their_shapes_are_refused() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let hash = "ab".repeat(32);
+        let at = |token_sha256: &str, login: &str| {
+            signing_payload(&push_plan(Target::LoginLink {
+                of,
+                token_sha256,
+                login,
+            }))
+        };
+        let sixty = "a".repeat(60);
+        let sixty_one = "a".repeat(61);
+        for good in [
+            "a",
+            "ops",
+            "Ops.Admin@shop-1",
+            "x_y-z.w@v",
+            "0",
+            sixty.as_str(),
+        ] {
+            assert!(login_ok(good), "reason: login_ok {good}");
+            assert!(at(&hash, good).is_ok(), "reason: signed {good}");
+        }
+        for bad in [
+            "",
+            sixty_one.as_str(),
+            "a b",
+            "a'b",
+            "a\\b",
+            "a\nb",
+            "a/b",
+            "a+b",
+            "\u{e9}t\u{e9}",
+            "a\tb",
+        ] {
+            assert!(!login_ok(bad), "reason: login_ok {bad:?}");
+            assert_eq!(
+                at(&hash, bad),
+                Err(Refusal::InvalidPlan),
+                "reason: login_refused {bad:?}"
+            );
+        }
+        for bad in [
+            "AB".repeat(32),
+            "ab".repeat(31),
+            format!("{}a", "ab".repeat(32)),
+            format!("{}g", "a".repeat(63)),
+        ] {
+            assert_eq!(
+                at(&bad, "ops"),
+                Err(Refusal::InvalidPlan),
+                "reason: hash_refused {bad}"
+            );
+        }
+        // one login's signature is not another's
+        let key = SigningKey::from_slice(&[9; 32]).unwrap();
+        let point = STANDARD.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+        let serial = fixture().serial_code;
+        let owner = owner_row(serial, &point).unwrap();
+        let signed = at(&hash, "ops").unwrap();
+        let der: Signature = key.sign(signed.as_bytes());
+        let der = der.to_der();
+        for (login, ok) in [("ops", true), ("ops2", false), ("Ops", false)] {
+            let plan = push_plan(Target::LoginLink {
+                of,
+                token_sha256: &hash,
+                login,
+            });
+            let r = verify(
+                &plan,
+                "acmetrade",
+                serial,
+                1_796_130_601,
+                &owner,
+                None,
+                der.as_bytes(),
+            );
+            assert_eq!(r.is_ok(), ok, "reason: signed_for {login}");
+        }
+    }
+
+    /// A signature for one of them is for that one alone: another reason, another end, another
+    /// action over the same values are other bytes.
+    #[test]
+    fn people_and_computers_are_signed_each_as_itself() {
+        let of = Access {
+            code: "abcd2345",
+            member: "m-01",
+            domain: "shop.example.com",
+        };
+        let who = people::Person {
+            user: "u-00000000000000aa",
+            name: "S29iYXlhc2hp",
+            fingerprint: "SHA256:98A4H59s1QVGhU0lnG8FVnTT/b9NllrOYpX4ba0Ku2U",
+        };
+        let list = [people::Vouched {
+            site: of.code,
+            domain: of.domain,
+            person: who,
+        }];
+        let computer = people::Computer {
+            id: "c-00000000000000bb",
+            member: "m-02",
+            end: "2027-02-08T09:10:11Z",
+        };
+        let stop = |because| Target::ComputerStop {
+            member: "m-01",
+            computer,
+            because,
+        };
+        let extend = |until| Target::SshUserExtend { of, who, until };
+        let key = SigningKey::from_slice(&[9; 32]).unwrap();
+        let point = STANDARD.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+        let serial = fixture().serial_code;
+        let owner = owner_row(serial, &point).unwrap();
+        let all = [
+            (stop(people::Because::Replaced), "computer-stop\n-"),
+            (stop(people::Because::Lost), "computer-stop\n-"),
+            (
+                Target::SshUserAdd {
+                    of,
+                    who,
+                    until: "2027-03-01T00:00:00Z",
+                },
+                "ssh-user-add\nabcd2345",
+            ),
+            (extend("2027-03-01T00:00:00Z"), "ssh-user-extend\nabcd2345"),
+            (extend("2027-03-02T00:00:00Z"), "ssh-user-extend\nabcd2345"),
+            (Target::SshUserStop { of, who }, "ssh-user-stop\nabcd2345"),
+            (Target::SshUserPause { of, who }, "ssh-user-pause\nabcd2345"),
+            (
+                Target::SshUserResume { of, who },
+                "ssh-user-resume\nabcd2345",
+            ),
+            (
+                Target::SshUserVouch {
+                    member: "m-01",
+                    people: &list,
+                },
+                "ssh-user-vouch\nabcd2345",
+            ),
+        ];
+        for (i, (signed, head)) in all.iter().enumerate() {
+            let payload = signing_payload(&push_plan(*signed)).unwrap();
+            let start = format!("ez2-site-op-v3\nacmetrade\n{serial}\n{head}\nmember m-01\n");
+            assert!(payload.starts_with(&start), "reason: head_{i} {payload}");
+            let der: Signature = key.sign(payload.as_bytes());
+            for (j, (shown, _)) in all.iter().enumerate() {
+                let plan = push_plan(*shown);
+                let der = der.to_der();
+                let r = verify(
+                    &plan,
+                    "acmetrade",
+                    serial,
+                    1_796_130_601,
+                    &owner,
+                    None,
+                    der.as_bytes(),
+                );
+                assert_eq!(r.is_ok(), i == j, "reason: signed_{i}_shown_{j}");
+            }
+        }
     }
 
     fn push_plan(target: Target<'_>) -> Plan<'_> {

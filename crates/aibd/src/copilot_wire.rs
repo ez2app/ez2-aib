@@ -55,6 +55,35 @@ pub fn mcp_off(listed: &str) -> Result<Vec<String>, String> {
 
 pub use crate::turn_wire::{turn_prompt, user_text};
 
+/// Build `copilot` CLI flags for a sandboxed `work` seat (`DESIGN-copilot-work-001c4-1214`).
+pub fn work_args(base: &[String]) -> Vec<String> {
+    let mut out = base.to_vec();
+    for flag in [
+        "--disable-builtin-mcps",
+        "--allow-all-tools",
+        "--deny-tool",
+        "shell(git *)",
+        "--deny-tool",
+        "write(.git/**)",
+    ] {
+        out.push(flag.to_owned());
+    }
+    out
+}
+
+/// Build environment overrides for a `copilot` `work` seat (`COPILOT_HOME`, `HTTPS_PROXY`).
+pub fn work_env(env: &mut Vec<(String, String)>, copilot_home: &Path, tunnel_port: u16) {
+    let drop_keys = ["COPILOT_HOME", "HTTPS_PROXY", "HTTP_PROXY"];
+    env.retain(|(k, _)| !drop_keys.iter().any(|d| k.eq_ignore_ascii_case(d)));
+    env.push((
+        "COPILOT_HOME".to_owned(),
+        copilot_home.to_string_lossy().into_owned(),
+    ));
+    let proxy = format!("http://127.0.0.1:{tunnel_port}");
+    env.push(("HTTPS_PROXY".to_owned(), proxy.clone()));
+    env.push(("HTTP_PROXY".to_owned(), proxy));
+}
+
 /// Build `copilot` args for one turn: the seat's words, and `--resume=<sid>` once turn 1
 /// gave its `sessionId`. No prompt: it goes on stdin.
 pub fn turn_args(base_argv: &[String], session_id: Option<&str>) -> Vec<String> {
@@ -581,6 +610,21 @@ impl Brand for Copilot {
             .into_iter()
             .collect()
     }
+    /// None: the seat's words take every tool away, and no measured turn printed one.
+    fn tools(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        |line| {
+            let kind = line.get("type").and_then(Value::as_str)?;
+            (kind.starts_with("tool.") || kind.starts_with("subagent.")).then(|| {
+                line.pointer("/data/toolName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(kind)
+                    .to_owned()
+            })
+        }
+    }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
     }
@@ -594,6 +638,33 @@ pub fn brand() -> Box<dyn Brand> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_args_and_work_env_pin_copilot_home_proxy_and_deny_git() {
+        let base = vec![
+            "copilot".to_owned(),
+            "--output-format".to_owned(),
+            "json".to_owned(),
+        ];
+        let args = work_args(&base);
+        assert!(args.contains(&"--disable-builtin-mcps".to_owned()));
+        assert!(args.contains(&"--allow-all-tools".to_owned()));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--deny-tool", "shell(git *)"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--deny-tool", "write(.git/**)"]));
+
+        let mut env = vec![("COPILOT_HOME".to_owned(), "/bad".to_owned())];
+        work_env(&mut env, Path::new("/tmp/copilot-state"), 19002);
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "COPILOT_HOME" && v == "/tmp/copilot-state"));
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "HTTPS_PROXY" && v == "http://127.0.0.1:19002"));
+    }
 
     #[test]
     fn copilot_binary_name_matches_plain_and_path() {
@@ -1223,5 +1294,20 @@ mod tests {
                 "reason: prompt_flag_in_words {a:?}"
             );
         }
+    }
+
+    /// A copilot seat has no tools: a line of a tool or a worker is on no list, named or not.
+    #[test]
+    fn any_copilot_tool_is_off_the_list() {
+        let used = |v: serde_json::Value| Copilot::default().tool_used()(&v);
+        assert!(Copilot::default().tools().is_empty());
+        assert_eq!(
+            used(json!({"type": "tool.execution_start", "data": {"toolName": "bash"}})).as_deref(),
+            Some("bash"),
+            "reason: copilot_tool_unseen"
+        );
+        assert!(used(json!({"type": "tool.execution_start"})).is_some());
+        assert!(used(json!({"type": "subagent.started", "data": {}})).is_some());
+        assert_eq!(used(json!({"type": "assistant.message", "data": {}})), None);
     }
 }

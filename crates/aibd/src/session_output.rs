@@ -8,12 +8,20 @@
 //!   (message, tool use, result), not a token delta, so storing it does not
 //!   break ADR 0005's "streaming deltas are not persisted" (partial-message
 //!   output is not turned on by aibd).
-//! - Bounds: a line over [`MAX_LINE`] bytes is cut (`cut: true`); after
-//!   [`MAX_TOTAL`] bytes per session one `session.output_truncated` event is
-//!   written and the rest is read and dropped (the program never blocks on a
-//!   full pipe).
+//! - Where (001c4 12-11, DECISION-seat-output-no-cap-5b560-1211): every line goes to the
+//!   session's segment files ([`crate::output_seg`]), with no total cap; a new session writes no
+//!   `session.output` event per line. Only while an older aibd may be gone back to, what the
+//!   seat says (its texts and the end of each turn, [`says`]) is also kept as `session.output`
+//!   events, up to [`MAX_TALK`] bytes, then one `session.output_truncated` (`what: all`) and
+//!   no more of them; the segments are not bound by it.
+//! - Bounds: a picture or file in a tool's result (a long base64 value of `data` or
+//!   `base64`) is left out as the line is read, its size said in its place ([`NoBase64`]);
+//!   a line still over [`MAX_LINE`] bytes is cut (`cut: true`). Below 10 GiB free on the disk
+//!   nothing more is stored ([`crate::output_seg::PAUSE_BELOW`]). What is not stored is still
+//!   read (the program never blocks on a full pipe).
+//! - What a person writes to a seat is not stored here and no bound here reaches it.
 //! - Each stream ends with `session.output_closed {stream, why}` (`eof` or
-//!   `read_error`). A detached child that keeps the pipe open keeps its
+//!   `read_error`), in the segments and as an event; when both have, the segment is closed. A detached child that keeps the pipe open keeps its
 //!   reader waiting; the session's own end does not wait for the output.
 //! - The output is the program's own text and may hold anything it printed.
 //!   Known key formats are masked before it is stored ([`crate::secret_mask`],
@@ -29,8 +37,11 @@ use std::sync::{Arc, Mutex};
 
 /// Longest stored line, in bytes (a Claude tool result can be large).
 pub const MAX_LINE: usize = 256 * 1024;
-/// Most output stored per session, in bytes.
-pub const MAX_TOTAL: u64 = 32 * 1024 * 1024;
+/// Most of what the seat says kept as events too (for an older aibd gone back to), in bytes (an
+/// answer and the end of its turn take about 5 KB together: well over a thousand turns).
+pub const MAX_TALK: u64 = 8 * 1024 * 1024;
+/// The longest base64 value kept as it came, in bytes.
+pub const MAX_BASE64: usize = 4096;
 /// The aggregate type of output events.
 pub const AGGREGATE: &str = "session_output";
 /// The event type of one stored line (the new-user guide asks only whether there is one).
@@ -41,15 +52,22 @@ pub fn aggregate_id(session_id: &str) -> String {
     format!("{session_id}/output")
 }
 
+#[derive(Default)]
 struct State {
     seq: i64,
-    bytes: u64,
-    truncated: bool,
+    /// Kept as events of what the seat says.
+    talk: u64,
+    /// [`MAX_TALK`] was reached: no more of it is kept as events (the segments go on).
+    silent: bool,
     write_failed: bool,
+    /// The session's segments (`None`: its id cannot name a folder; nothing goes to segments).
+    seg: Option<crate::output_seg::Writer>,
+    /// Streams closed so far.
+    closed: u8,
 }
 
-/// Told every stdout line as it is read (and whether it was cut at [`MAX_LINE`]), before the
-/// total cap, off the async runtime; it must not block (N-workspace: the end of a turn).
+/// Told every stdout line as it is read (without its pictures, [`NoBase64`], and whether it was
+/// cut at [`MAX_LINE`]), before the total cap, off the async runtime; it must not block (N-workspace: the end of a turn).
 pub type OnLine = Box<dyn Fn(&[u8], bool) + Send + Sync>;
 
 /// Lines to keep right after a stdout line, as stdout lines of their own: a brand whose own
@@ -100,7 +118,7 @@ impl Sink {
         }
     }
 
-    fn line(&self, stream: &'static str, raw: &[u8], consumed: usize, cut: bool) {
+    fn line(&self, stream: &'static str, raw: &[u8], cut: bool) {
         if stream == "stdout" {
             // N-workspace usage: the numbers only, and even past the stored cap
             crate::usage::board().observe(&self.session, without_eol(raw), &now_rfc3339());
@@ -121,36 +139,43 @@ impl Sink {
             .flatten();
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         match &own {
-            Some(l) => self.keep(&mut st, stream, l.as_bytes(), consumed, cut),
-            None => self.keep(&mut st, stream, raw, consumed, cut),
+            Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut),
+            None => self.keep(&mut st, stream, raw, cut),
         }
         for l in &more {
-            // counted against the session's cap as a line of its own, with its end
-            self.keep(&mut st, stream, l.as_bytes(), l.len() + 1, false);
+            // counted against the session's cap as a line of its own
+            self.keep(&mut st, stream, l.as_bytes(), false);
         }
     }
 
-    /// One line into the store under the lock, within the session's total cap.
-    fn keep(&self, st: &mut State, stream: &'static str, raw: &[u8], consumed: usize, cut: bool) {
-        if st.truncated {
-            return;
-        }
-        let n = u64::try_from(consumed).unwrap_or(u64::MAX);
-        if st.bytes.saturating_add(n) > MAX_TOTAL {
-            st.truncated = true;
-            let at = st.bytes;
-            self.write(
-                st,
-                "session.output_truncated",
-                serde_json::json!({"id": self.session, "stream": stream, "kept_bytes": at,
-                    "max_bytes": MAX_TOTAL}),
-            );
-            return;
-        }
-        st.bytes += n;
+    /// One line under the lock: into the segments, and, when it is what the seat says, as an
+    /// event too while [`MAX_TALK`] lasts (its end counts as one byte).
+    fn keep(&self, st: &mut State, stream: &'static str, raw: &[u8], cut: bool) {
         let b = without_eol(raw);
-        // T80: known key formats never reach the store
+        // T80: known key formats never reach the store or a segment
         let text = crate::secret_mask::mask(&String::from_utf8_lossy(b)).into_owned();
+        if let Some(w) = st.seg.as_mut() {
+            w.append(
+                LINE,
+                serde_json::json!({"stream": stream, "line": text, "cut": cut}),
+            );
+        }
+        if st.silent || !(stream == "stdout" && says(b, cut)) {
+            return;
+        }
+        let n = u64::try_from(text.len())
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        if st.talk.saturating_add(n) > MAX_TALK {
+            st.silent = true;
+            let kept = st.talk;
+            return self.full(st, stream, "all", kept, MAX_TALK);
+        }
+        st.talk += n;
+        self.store_line(st, stream, &text, cut);
+    }
+
+    fn store_line(&self, st: &mut State, stream: &'static str, text: &str, cut: bool) {
         self.write(
             st,
             LINE,
@@ -158,13 +183,128 @@ impl Sink {
         );
     }
 
+    /// What is no longer kept as events from here on (`all`; an older aibd also wrote `details`).
+    fn full(&self, st: &mut State, stream: &'static str, what: &str, kept: u64, max: u64) {
+        self.write(
+            st,
+            "session.output_truncated",
+            serde_json::json!({"id": self.session, "stream": stream, "what": what,
+                "kept_bytes": kept, "max_bytes": max}),
+        );
+    }
+
     fn closed(&self, stream: &'static str, why: &str) {
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        self.write(
-            &mut st,
-            "session.output_closed",
-            serde_json::json!({"id": self.session, "stream": stream, "why": why}),
-        );
+        let p = serde_json::json!({"id": self.session, "stream": stream, "why": why});
+        if let Some(w) = st.seg.as_mut() {
+            w.append("session.output_closed", p.clone());
+        }
+        self.write(&mut st, "session.output_closed", p);
+        st.closed = st.closed.saturating_add(1);
+        if st.closed >= 2 {
+            if let Some(w) = st.seg.as_mut() {
+                w.close();
+            }
+        }
+    }
+}
+
+/// Whether a stdout line is what the seat says: an `assistant` line with a text of its own, or
+/// the `result` that ends a turn. A tool's use, its result, a thought and the program's own lines
+/// are not. A line cut at [`MAX_LINE`] cannot be parsed and is read by its start.
+fn says(line: &[u8], cut: bool) -> bool {
+    if cut {
+        const TEXT: &[u8] = b"\"content\":[{\"type\":\"text\"";
+        return crate::turns::ends_turn(line, true)
+            || (line.starts_with(b"{\"type\":\"assistant\"")
+                && line[..line.len().min(MAX_BASE64)]
+                    .windows(TEXT.len())
+                    .any(|w| w == TEXT));
+    }
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else {
+        return false;
+    };
+    match v.get("type").and_then(serde_json::Value::as_str) {
+        Some("result") => true,
+        Some("assistant") => v
+            .pointer("/message/content")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|c| {
+                c.iter().any(|b| {
+                    b.get("type").and_then(serde_json::Value::as_str) == Some("text")
+                        && b.get("text")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|t| !t.trim().is_empty())
+                })
+            }),
+        _ => false,
+    }
+}
+
+/// Takes the pictures and files out of a line as it is read (Andy 12-10: a seat that looked at
+/// pictures filled its store with them, and its answers were no longer stored). A tool's result
+/// holds them as base64 under `data` or `base64`, often twice; a value there longer than
+/// [`MAX_BASE64`] becomes `left out: <n> bytes`, the kind beside it (`media_type`) stays, the line
+/// stays JSON, and however long the value is it is never held. The same words inside a string
+/// (`\"data\":\"`, text a tool printed) are not a key and stay. An `assistant` line is not touched.
+#[derive(Default)]
+struct NoBase64 {
+    /// Where in the line kept so far the value now read starts, and its bytes so far.
+    run: Option<(usize, usize)>,
+    /// The byte before was a backslash, in a value already too long.
+    escaped: bool,
+}
+
+impl NoBase64 {
+    /// One byte of the line into `out`; `false`: there is no room for it within `cap`. The first
+    /// [`MAX_BASE64`] bytes of a value are held past `cap` until it is known to be short.
+    fn push(&mut self, out: &mut Vec<u8>, b: u8, cap: usize) -> bool {
+        if let Some((at, n)) = self.run {
+            // a value too long goes whole, to its closing quote: what is left of one could be a
+            // key without the start the mask knows it by (afb95 12-11 L1)
+            let long = n > MAX_BASE64;
+            let inside = if long {
+                b != b'\n' && (b != b'"' || self.escaped)
+            } else {
+                b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
+            };
+            self.escaped = long && b == b'\\' && !self.escaped;
+            if inside {
+                self.run = Some((at, n.saturating_add(1)));
+                if n < MAX_BASE64 {
+                    out.push(b);
+                }
+                return true;
+            }
+            if !self.end(out, cap) {
+                return false;
+            }
+        }
+        if out.len() >= cap {
+            return false;
+        }
+        out.push(b);
+        if b == b'"'
+            && (out.ends_with(b"\"data\":\"") || out.ends_with(b"\"base64\":\""))
+            && !out.starts_with(b"{\"type\":\"assistant\"")
+        {
+            self.run = Some((out.len(), 0));
+        }
+        true
+    }
+
+    /// The value being read has ended: a long one is said by its size. `false`: what is there now
+    /// did not fit in `cap` and was cut to it.
+    fn end(&mut self, out: &mut Vec<u8>, cap: usize) -> bool {
+        if let Some((at, n)) = self.run.take() {
+            if n > MAX_BASE64 {
+                out.truncate(at);
+                out.extend_from_slice(format!("left out: {} bytes", n / 4 * 3).as_bytes());
+            }
+        }
+        let fits = out.len() <= cap;
+        out.truncate(cap);
+        fits
     }
 }
 
@@ -180,9 +320,10 @@ fn without_eol(raw: &[u8]) -> &[u8] {
     b
 }
 
-/// Read up to and including the next `\n`, keeping at most `cap` bytes in
-/// `out`; the rest of an over-long line is read and dropped. Returns the
-/// bytes consumed (0 = end of stream) and whether the line was cut.
+/// Read up to and including the next `\n`, without its pictures ([`NoBase64`]),
+/// keeping at most `cap` bytes in `out` (empty when called); the rest of an
+/// over-long line is read and dropped. Returns the bytes consumed (0 = end of
+/// stream) and whether the line was cut.
 pub fn read_line_capped<R: BufRead>(
     r: &mut R,
     out: &mut Vec<u8>,
@@ -190,6 +331,7 @@ pub fn read_line_capped<R: BufRead>(
 ) -> std::io::Result<(usize, bool)> {
     let mut total = 0usize;
     let mut cut = false;
+    let mut pictures = NoBase64::default();
     loop {
         let (used, done) = {
             let avail = match r.fill_buf() {
@@ -198,18 +340,17 @@ pub fn read_line_capped<R: BufRead>(
                 Err(e) => return Err(e),
             };
             if avail.is_empty() {
-                return Ok((total, cut));
+                return Ok((total, !pictures.end(out, cap) || cut));
             }
             let (chunk, done) = match avail.iter().position(|b| *b == b'\n') {
                 Some(i) => (&avail[..=i], true),
                 None => (avail, false),
             };
-            let room = cap.saturating_sub(out.len());
-            if chunk.len() > room {
-                out.extend_from_slice(&chunk[..room]);
-                cut = true;
-            } else {
-                out.extend_from_slice(chunk);
+            for b in chunk {
+                if cut || !pictures.push(out, *b, cap) {
+                    cut = true;
+                    break;
+                }
             }
             (chunk.len(), done)
         };
@@ -228,7 +369,7 @@ fn pump(sink: &Sink, stream: &'static str, r: Box<dyn Read + Send>) {
         buf.clear();
         match read_line_capped(&mut r, &mut buf, MAX_LINE) {
             Ok((0, _)) => return sink.closed(stream, "eof"),
-            Ok((n, cut)) => sink.line(stream, &buf, n, cut),
+            Ok((_, cut)) => sink.line(stream, &buf, cut),
             Err(_) => return sink.closed(stream, "read_error"),
         }
     }
@@ -250,15 +391,18 @@ pub fn start_with(
     more: Option<More>,
     wired: bool,
 ) {
+    let seg = crate::output_seg::session_dir(&store, session_id)
+        .map(|_| crate::output_seg::Writer::new(store.clone(), session_id));
+    if seg.is_none() {
+        tracing::error!(session = %session_id, "session id names no output folder: output not stored");
+    }
     let sink = Arc::new(Sink {
         store,
         session: session_id.to_owned(),
         agg: aggregate_id(session_id),
         st: Mutex::new(State {
-            seq: 0,
-            bytes: 0,
-            truncated: false,
-            write_failed: false,
+            seg,
+            ..State::default()
         }),
         on_stdout,
         more,
@@ -278,6 +422,53 @@ pub fn start_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SID: &str = "s_0123456789abcdef";
+
+    /// A sink's state whose segments are beside `store` on a disk with room.
+    fn state(store: &Arc<Store>) -> Mutex<State> {
+        Mutex::new(State {
+            seg: Some(crate::output_seg::Writer::with_free(
+                store.clone(),
+                SID,
+                crate::output_seg::root(store).join(SID),
+                Box::new(|_: &std::path::Path| Some(100 * 1024 * 1024 * 1024)),
+            )),
+            ..State::default()
+        })
+    }
+
+    /// The records in the session's segments, in order: (type, stream, line).
+    fn in_segments(store: &Store) -> Vec<(String, String, String)> {
+        let dir = crate::output_seg::session_dir(store, SID).unwrap();
+        let Some(told) = crate::output_seg::told(store, SID).unwrap() else {
+            return Vec::new();
+        };
+        let segs = crate::output_seg::segments(&dir, &told, true);
+        let hi = crate::output_seg::last_n(&segs);
+        crate::output_seg::records(&dir, &segs, 1, hi)
+            .iter()
+            .map(|v| {
+                (
+                    v["type"].as_str().unwrap_or_default().to_owned(),
+                    v["payload"]["stream"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    v["payload"]["line"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// The stdout and stderr lines in the segments, in order.
+    fn seg_lines(store: &Store) -> Vec<String> {
+        in_segments(store)
+            .into_iter()
+            .filter(|(t, _, _)| t == LINE)
+            .map(|(_, _, l)| l)
+            .collect()
+    }
 
     fn lines(input: &[u8], cap: usize) -> Vec<(Vec<u8>, usize, bool)> {
         let mut r = BufReader::with_capacity(4, input);
@@ -303,14 +494,9 @@ mod tests {
         let h = heard.clone();
         let sink = Sink {
             store: store.clone(),
-            session: "s_0123456789abcdef".into(),
-            agg: aggregate_id("s_0123456789abcdef"),
-            st: Mutex::new(State {
-                seq: 0,
-                bytes: 0,
-                truncated: false,
-                write_failed: false,
-            }),
+            session: SID.into(),
+            agg: aggregate_id(SID),
+            st: state(&store),
             on_stdout: Some(Box::new(move |l: &[u8], _: bool| {
                 h.lock()
                     .unwrap()
@@ -325,21 +511,13 @@ mod tests {
             })),
             wired: false,
         };
-        sink.line("stdout", b"own\n", 4, false);
-        sink.line("stdout", b"other\n", 6, false);
-        sink.line("stderr", b"own\n", 4, false);
-        let kept: Vec<String> = store
-            .events_of(&aggregate_id("s_0123456789abcdef"), 0, 10)
-            .unwrap()
+        sink.line("stdout", b"own\n", false);
+        sink.line("stdout", b"other\n", false);
+        sink.line("stderr", b"own\n", false);
+        let kept: Vec<String> = in_segments(&store)
             .iter()
-            .map(|e| {
-                format!(
-                    "{} {} {}",
-                    e.sequence,
-                    e.payload["stream"].as_str().unwrap_or_default(),
-                    e.payload["line"].as_str().unwrap_or_default()
-                )
-            })
+            .enumerate()
+            .map(|(i, (_, stream, line))| format!("{} {stream} {line}", i + 1))
             .collect();
         assert_eq!(
             kept,
@@ -367,14 +545,9 @@ mod tests {
         let h = heard.clone();
         let sink = Sink {
             store: store.clone(),
-            session: "s_0123456789abcdef".into(),
-            agg: aggregate_id("s_0123456789abcdef"),
-            st: Mutex::new(State {
-                seq: 0,
-                bytes: 0,
-                truncated: false,
-                write_failed: false,
-            }),
+            session: SID.into(),
+            agg: aggregate_id(SID),
+            st: state(&store),
             on_stdout: Some(Box::new(move |l: &[u8], _: bool| {
                 h.lock()
                     .unwrap()
@@ -385,14 +558,9 @@ mod tests {
         };
         for (l, cut) in lines {
             let raw = format!("{l}\r\n");
-            sink.line("stdout", raw.as_bytes(), raw.len(), *cut);
+            sink.line("stdout", raw.as_bytes(), *cut);
         }
-        let kept = store
-            .events_of(&aggregate_id("s_0123456789abcdef"), 0, 10)
-            .unwrap()
-            .iter()
-            .map(|e| e.payload["line"].as_str().unwrap_or_default().to_owned())
-            .collect();
+        let kept = seg_lines(&store);
         let heard = heard.lock().unwrap().clone();
         (kept, heard)
     }
@@ -420,6 +588,296 @@ mod tests {
         // a line cut at the cap is not a whole line: kept as the rest of it is
         let (kept, _) = kept_and_heard(false, &[(said, true)]);
         assert_eq!(kept, [said], "reason: cut_line_changed");
+    }
+
+    /// The store and a sink of a seat whose stdout is its program's own.
+    fn a_seat() -> (tempfile::TempDir, Arc<Store>, Sink) {
+        let d = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&d.path().join("db.sqlite")).unwrap());
+        let sink = Sink {
+            store: store.clone(),
+            session: SID.into(),
+            agg: aggregate_id(SID),
+            st: state(&store),
+            on_stdout: None,
+            more: None,
+            wired: false,
+        };
+        (d, store, sink)
+    }
+
+    /// What was stored, in order: a line's text, or `full: <what> <kept>/<max>`.
+    fn stored(store: &Store) -> Vec<String> {
+        store
+            .events_of(&aggregate_id("s_0123456789abcdef"), 0, 1000)
+            .unwrap()
+            .iter()
+            .map(|e| match e.event_type.as_str() {
+                "session.output_truncated" => format!(
+                    "full: {} {}/{}",
+                    e.payload["what"].as_str().unwrap_or_default(),
+                    e.payload["kept_bytes"],
+                    e.payload["max_bytes"]
+                ),
+                _ => e.payload["line"].as_str().unwrap_or_default().to_owned(),
+            })
+            .collect()
+    }
+
+    const TOOL: &str = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"x"}]}}"#;
+    const USE: &str = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Read","input":{}}]}}"#;
+    const THOUGHT: &str =
+        r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"x"}]}}"#;
+    const ANSWER: &str =
+        r#"{"type":"assistant","message":{"content":[{"type":"text","text":"the answer"}]}}"#;
+    const DONE: &str = r#"{"type":"result","is_error":false,"result":"the answer"}"#;
+
+    /// 001c4 12-11 (DECISION-seat-output-no-cap): 32 MB is no longer a bound. Every line goes to
+    /// the segments; the events keep only what the seat says, for an older aibd.
+    #[test]
+    fn every_line_is_kept_and_the_events_keep_what_the_seat_says() {
+        let (_d, store, sink) = a_seat();
+        for l in [TOOL, USE, THOUGHT, "plain", ANSWER, TOOL, DONE] {
+            sink.line("stdout", l.as_bytes(), false);
+        }
+        sink.line("stderr", ANSWER.as_bytes(), false);
+        assert_eq!(
+            seg_lines(&store),
+            [TOOL, USE, THOUGHT, "plain", ANSWER, TOOL, DONE, ANSWER],
+            "reason: line_not_in_segment"
+        );
+        assert_eq!(stored(&store), [ANSWER, DONE], "reason: talk_copy_wrong");
+    }
+
+    /// Andy 12-10 (5b560): 34 MB of tool output stopped the store and the answer after it was
+    /// lost. Through the readers a session has, read back from the store opened again: every tool
+    /// line, the answer after them, both streams' ends, and the segments closed and whole.
+    #[test]
+    fn thirty_four_mb_and_the_answer_after_it_read_back() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("db.sqlite");
+        let store = Arc::new(Store::open(&db).unwrap());
+        let long = TOOL.replace('x', &"b ".repeat(120 * 1024));
+        let mut out = format!("{long}\n").repeat(144);
+        out += &format!("{ANSWER}\n{DONE}\n");
+        let out = crate::platform::session::Output {
+            stdout: Box::new(std::io::Cursor::new(out)),
+            stderr: Box::new(std::io::empty()),
+        };
+        start(store.clone(), SID, out);
+        // each reader lets go of the store when its stream has ended
+        while Arc::strong_count(&store) > 1 {
+            std::thread::yield_now();
+        }
+        drop(store);
+        let store = Store::open(&db).unwrap();
+        let got = seg_lines(&store);
+        assert_eq!(
+            got.iter().filter(|l| **l == long).count(),
+            144,
+            "reason: tool_lines_lost"
+        );
+        assert_eq!(got[144..], [ANSWER, DONE], "reason: answer_lost");
+        let closed = in_segments(&store)
+            .iter()
+            .filter(|(t, _, _)| t == "session.output_closed")
+            .count();
+        assert_eq!(closed, 2, "reason: stream_end_not_kept");
+        let dir = crate::output_seg::session_dir(&store, SID).unwrap();
+        let told = crate::output_seg::told(&store, SID).unwrap().unwrap();
+        let segs = crate::output_seg::segments(&dir, &told, false);
+        assert!(
+            segs.len() >= 4,
+            "reason: not_cut_in_segments {}",
+            segs.len()
+        );
+        assert!(
+            segs.iter()
+                .all(|s| s.state == crate::output_seg::State::Closed),
+            "reason: segment_not_closed"
+        );
+        // the events: what the seat said, and each stream's end (in the order the streams ended)
+        let said: Vec<String> = stored(&store)
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(said, [ANSWER, DONE], "reason: talk_copy_wrong");
+    }
+
+    /// What the seat says has a bound of its own: reached, one more event says so, and nothing
+    /// is stored after it.
+    #[test]
+    fn what_the_seat_says_stops_at_its_own_bound() {
+        let (_d, store, sink) = a_seat();
+        let room = u64::try_from(ANSWER.len() + 1).unwrap();
+        sink.st.lock().unwrap().talk = MAX_TALK - room;
+        for _ in 0..3 {
+            sink.line("stdout", ANSWER.as_bytes(), false);
+        }
+        sink.line("stdout", DONE.as_bytes(), false);
+        assert_eq!(
+            stored(&store),
+            [
+                ANSWER.to_owned(),
+                format!("full: all {MAX_TALK}/{MAX_TALK}")
+            ],
+            "reason: talk_not_bounded"
+        );
+        assert_eq!(
+            seg_lines(&store),
+            [ANSWER, ANSWER, ANSWER, DONE],
+            "reason: segments_bound_by_talk"
+        );
+    }
+
+    /// An answer or a result over the line's cap is still what the seat says; a long tool use is
+    /// not, though its text says the words.
+    #[test]
+    fn a_cut_line_is_told_by_its_start() {
+        let text = br#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"aaa"#;
+        let tool = br#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","input":{"x":"\"content\":[{\"type\":\"text\""#;
+        assert!(says(text, true), "reason: long_answer_lost");
+        assert!(
+            says(br#"{"type":"result","result":"aaa"#, true),
+            "reason: long_result_lost"
+        );
+        assert!(!says(tool, true), "reason: long_tool_use_kept");
+        assert!(
+            !says(
+                br#"{"type":"user","message":{"content":[{"type":"text""#,
+                true
+            ),
+            "reason: tool_text_kept"
+        );
+        // an empty text says nothing
+        assert!(
+            !says(
+                br#"{"type":"assistant","message":{"content":[{"type":"text","text":" "}]}}"#,
+                false
+            ),
+            "reason: empty_text_kept"
+        );
+    }
+
+    /// 5b560 12-10: one line with a 1 MB picture, twice as Claude's Read prints it. Neither is
+    /// stored, its kind and size are, and the line is whole JSON.
+    #[test]
+    fn a_picture_in_a_tool_result_is_left_out() {
+        let pic = "iVBORw0KGgo+/A==".repeat(64 * 1024);
+        let raw = format!(
+            r#"{{"type":"user","message":{{"content":[{{"tool_use_id":"t","type":"tool_result","content":[{{"type":"image","source":{{"type":"base64","data":"{pic}","media_type":"image/png"}}}}]}}]}},"tool_use_result":{{"type":"image","file":{{"base64":"{pic}","type":"image/png"}}}}}}"#
+        );
+        let (_d, store, sink) = a_seat();
+        pump(
+            &sink,
+            "stdout",
+            Box::new(std::io::Cursor::new(format!("{raw}\nnext\n"))),
+        );
+        let kept = seg_lines(&store);
+        let v: serde_json::Value = serde_json::from_str(&kept[0]).expect("reason: line_not_json");
+        let size = format!("left out: {} bytes", pic.len() / 4 * 3);
+        let block = &v["message"]["content"][0];
+        assert_eq!(block["tool_use_id"], "t");
+        assert_eq!(
+            block["content"][0]["type"], "image",
+            "the page says [圖片] by this"
+        );
+        assert_eq!(
+            block["content"][0]["source"]["data"], size,
+            "reason: picture_stored"
+        );
+        assert_eq!(block["content"][0]["source"]["media_type"], "image/png");
+        assert_eq!(
+            v["tool_use_result"]["file"]["base64"], size,
+            "reason: second_copy_stored"
+        );
+        assert_eq!(kept[1], "next");
+    }
+
+    /// Only a long value of the two keys goes: a short one, the words inside a text a tool
+    /// printed, another key and an assistant's line are as they came, and no value makes a line
+    /// longer than the cap, wherever the cap falls.
+    #[test]
+    fn only_a_long_base64_value_is_left_out() {
+        let long = "A".repeat(MAX_BASE64 + 1);
+        let short = "A".repeat(MAX_BASE64);
+        for (l, why) in [
+            (
+                format!(r#"{{"type":"user","data":"{short}"}}"#),
+                "short_value_lost",
+            ),
+            (
+                format!(r#"{{"type":"user","text":"\"data\":\"{long}\""}}"#),
+                "printed_text_lost",
+            ),
+            (
+                format!(r#"{{"type":"user","text":"{long}"}}"#),
+                "other_key_lost",
+            ),
+            (
+                format!(r#"{{"type":"assistant","data":"{long}"}}"#),
+                "assistant_line_changed",
+            ),
+        ] {
+            assert_eq!(
+                lines(l.as_bytes(), MAX_LINE),
+                [(l.clone().into_bytes(), l.len(), false)],
+                "reason: {why}"
+            );
+        }
+        let l = format!(r#"{{"type":"user","data":"{long}","z":1}}"#);
+        let want = br#"{"type":"user","data":"left out: 3072 bytes","z":1}"#;
+        for cap in [want.len(), want.len() - 1, 30, 23, 22] {
+            let got = lines(l.as_bytes(), cap);
+            let fits = cap >= want.len();
+            assert_eq!(
+                got,
+                [(want[..cap.min(want.len())].to_vec(), l.len(), !fits)],
+                "reason: cap_not_held at {cap}"
+            );
+        }
+        let s = format!(r#"{{"type":"user","data":"{short}"}}"#);
+        assert_eq!(
+            lines(s.as_bytes(), 100),
+            [(s.as_bytes()[..100].to_vec(), s.len(), true)],
+            "reason: short_value_past_the_cap"
+        );
+        // what is not base64 after a long run of it goes too, to the value's own end: a key there
+        // (its start read as base64, the mask blind to the rest), an escaped quote, a backslash
+        for rest in [
+            "/ghp_0123456789abcdefghijABCDEFGHIJ012345",
+            r#"-a\"b"#,
+            r"-\\",
+        ] {
+            let l = format!(r#"{{"type":"user","data":"{long}{rest}","z":1}}"#);
+            let got = lines(l.as_bytes(), MAX_LINE);
+            let v: serde_json::Value =
+                serde_json::from_slice(&got[0].0).expect("reason: line_not_json");
+            let d = v["data"].as_str().unwrap();
+            assert!(
+                d.starts_with("left out: ") && d.ends_with(" bytes"),
+                "reason: rest_of_the_value_kept {d}"
+            );
+            assert_eq!(v["z"], 1, "reason: more_than_the_value_lost");
+        }
+        // a line that ends inside one ends there: the next line is whole
+        let two = format!("{{\"data\":\"{long}-\nnext");
+        assert_eq!(
+            lines(two.as_bytes(), MAX_LINE)[1].0,
+            b"next",
+            "reason: next_line_lost"
+        );
+        // the stream ends inside a long value
+        let e = format!(r#"{{"type":"user","data":"{long}"#);
+        assert_eq!(
+            lines(e.as_bytes(), MAX_LINE),
+            [(
+                br#"{"type":"user","data":"left out: 3072 bytes"#.to_vec(),
+                e.len(),
+                false
+            )],
+            "reason: value_at_the_end_kept"
+        );
     }
 
     #[test]

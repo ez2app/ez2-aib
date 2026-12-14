@@ -87,8 +87,12 @@ pub fn row_sig_ok(row: &NetAllowRow, verify_fn: &dyn Fn(&[u8], &[u8]) -> bool) -
 /// Verify and match an always-allow entry for `(persona_uid, addr, now)`.
 /// Classifies `addr.ip()` against `own` FIRST (only `Class::Private` may use the list),
 /// checks `persona_active`, revoked list, 30-day bound, and `owner_ok::verify`.
+/// A seat that manages a site (`mode`) has none, whatever its persona was allowed: its right is the
+/// site's alone and the same for every persona.
+#[allow(clippy::too_many_arguments)]
 pub fn holds(
     db: &MessageDb,
+    mode: &str,
     persona_uid: &str,
     addr: SocketAddr,
     own: &[IpAddr],
@@ -96,6 +100,9 @@ pub fn holds(
     persona_active: bool,
     verify_fn: &dyn Fn(&[u8], &[u8]) -> bool,
 ) -> Option<NetAllowRow> {
+    if mode == crate::site_seat::MODE {
+        return None;
+    }
     if !matches!(
         crate::egress::verdict(&[addr.ip()], addr.port(), own, &|_, _| false),
         Verdict::Card(_)
@@ -137,6 +144,7 @@ pub fn holds(
 #[allow(clippy::too_many_arguments)]
 pub fn proxy_allowed(
     db: &MessageDb,
+    mode: &str,
     persona_uid: &str,
     own: &[IpAddr],
     now: u64,
@@ -147,6 +155,7 @@ pub fn proxy_allowed(
 ) -> bool {
     holds(
         db,
+        mode,
         persona_uid,
         SocketAddr::new(ip, port),
         own,
@@ -157,7 +166,10 @@ pub fn proxy_allowed(
     .is_some()
 }
 
-/// Sweep open tunnels against [`proxy_allowed`] per-seat `(persona_uid, persona_active)`
+/// Whose a tunnel is: the seat's mode, its persona, and whether that persona is active.
+pub type TunnelOf<'a> = (&'a str, &'a str, bool);
+
+/// Sweep open tunnels against [`proxy_allowed`] per-seat `(mode, persona_uid, persona_active)`
 /// (used on expire, merge, or archive where `persona_active` becomes `false`).
 #[allow(clippy::too_many_arguments)]
 pub fn sweep_tunnels(
@@ -165,16 +177,17 @@ pub fn sweep_tunnels(
     now: u64,
     tunnels: &mut crate::proxy::Tunnels,
     grants: &crate::grants::Grants,
-    seat_persona: &dyn Fn(&str) -> Option<(&str, bool)>,
+    seat_persona: &dyn Fn(&str) -> Option<TunnelOf<'_>>,
     own: &[IpAddr],
     verify_fn: &dyn Fn(&[u8], &[u8]) -> bool,
 ) -> Vec<u64> {
     tunnels.sweep(now, grants, &|seat, ip, port| {
-        let Some((persona_uid, persona_active)) = seat_persona(seat) else {
+        let Some((mode, persona_uid, persona_active)) = seat_persona(seat) else {
             return false;
         };
         proxy_allowed(
             db,
+            mode,
             persona_uid,
             own,
             now,
@@ -194,7 +207,7 @@ pub fn revoke_and_sweep(
     now: u64,
     tunnels: &mut crate::proxy::Tunnels,
     grants: &crate::grants::Grants,
-    seat_persona: &dyn Fn(&str) -> Option<(&str, bool)>,
+    seat_persona: &dyn Fn(&str) -> Option<TunnelOf<'_>>,
     own: &[IpAddr],
     verify_fn: &dyn Fn(&[u8], &[u8]) -> bool,
 ) -> aib_store::Result<Vec<u64>> {
@@ -311,16 +324,68 @@ mod tests {
         let row = sign_row("tk_1", "un0eba", addr, now, now + 86_400, b":ok");
         assert!(db.net_allow_add(row).unwrap());
 
-        assert!(holds(&db, "un0eba", addr, &own_ips(), now, true, &test_verify).is_some());
-        assert!(holds(&db, "other1", addr, &own_ips(), now, true, &test_verify).is_none());
-        assert!(holds(&db, "un0eba", addr, &own_ips(), now, false, &test_verify).is_none());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            addr,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_some());
+        assert!(holds(
+            &db,
+            "work",
+            "other1",
+            addr,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_none());
+        // a seat that manages a site has none of it, whoever its persona is
+        assert!(
+            holds(
+                &db,
+                "site",
+                "un0eba",
+                addr,
+                &own_ips(),
+                now,
+                true,
+                &test_verify
+            )
+            .is_none(),
+            "reason: site_seat_allowed_by_persona"
+        );
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            addr,
+            &own_ips(),
+            now,
+            false,
+            &test_verify
+        )
+        .is_none());
 
         // Forged sig is refused
         let forged = sign_row("tk_2", "un0eba", addr, now, now + 86_400, b":bad");
         assert!(db.net_allow_add(forged).unwrap());
-        assert!(holds(&db, "un0eba", addr, &own_ips(), now, true, &|m, s| {
-            s.strip_suffix(b":never") == Some(m)
-        })
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            addr,
+            &own_ips(),
+            now,
+            true,
+            &|m, s| { s.strip_suffix(b":never") == Some(m) }
+        )
         .is_none());
     }
 
@@ -338,6 +403,7 @@ mod tests {
         assert!(db.net_allow_add(pre_signed).unwrap());
         assert!(holds(
             &db,
+            "work",
             "un0eba",
             addr,
             &own_ips(),
@@ -351,20 +417,60 @@ mod tests {
         let own_addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 2), 8080));
         let own_row = sign_row("tk_own", "un0eba", own_addr, now, now + 86_400, b":ok");
         assert!(db.net_allow_add(own_row).unwrap());
-        assert!(holds(&db, "un0eba", own_addr, &own_ips(), now, true, &test_verify).is_none());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            own_addr,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_none());
 
         // Before issued_at is refused (`na-issued`)
         let fut = sign_row("tk_fut", "un0eba", addr, now, now + 86_400, b":ok");
         assert!(db.net_allow_add(fut).unwrap());
-        assert!(holds(&db, "un0eba", addr, &own_ips(), now - 1, true, &test_verify).is_none());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            addr,
+            &own_ips(),
+            now - 1,
+            true,
+            &test_verify
+        )
+        .is_none());
         assert!(db.net_allow_revoke("tk_fut", now as i64).unwrap());
 
         // Revoked ticket cannot be re-used even if re-inserted
         let ok = sign_row("tk_rev", "un0eba", addr, now, now + 86_400, b":ok");
         assert!(db.net_allow_add(ok.clone()).unwrap());
-        assert!(holds(&db, "un0eba", addr, &own_ips(), now, true, &test_verify).is_some());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            addr,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_some());
         assert!(db.net_allow_revoke("tk_rev", now as i64).unwrap());
-        assert!(holds(&db, "un0eba", addr, &own_ips(), now, true, &test_verify).is_none());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            addr,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_none());
         assert!(!db.net_allow_add(ok.clone()).unwrap());
 
         // Put back straight into the table, not through net_allow_add (which refuses a
@@ -394,7 +500,17 @@ mod tests {
             "reason: row_not_put_back"
         );
         assert!(
-            holds(&db, "un0eba", addr, &own_ips(), now, true, &test_verify).is_none(),
+            holds(
+                &db,
+                "work",
+                "un0eba",
+                addr,
+                &own_ips(),
+                now,
+                true,
+                &test_verify
+            )
+            .is_none(),
             "reason: revoked_ticket_put_back_by_sql_held"
         );
     }
@@ -429,7 +545,7 @@ mod tests {
         };
 
         let allowed = |_: &str, ip: IpAddr, p: u16| {
-            proxy_allowed(&db, "un0eba", &own, now, true, &test_verify, ip, p)
+            proxy_allowed(&db, "work", "un0eba", &own, now, true, &test_verify, ip, p)
         };
         assert_eq!(
             decide(
@@ -452,9 +568,9 @@ mod tests {
         // Open tunnel held by always-allow; revoke closes it immediately
         let mut tunnels = Tunnels::default();
         let tid = tunnels.open("seat1", addr, By::Held);
-        let seat_map: &dyn Fn(&str) -> Option<(&str, bool)> = &|s: &str| match s {
-            "seat1" => Some(("un0eba", true)),
-            "seat_b" => Some(("other_p", true)),
+        let seat_map: &dyn Fn(&str) -> Option<TunnelOf<'_>> = &|s: &str| match s {
+            "seat1" => Some(("work", "un0eba", true)),
+            "seat_b" => Some(("work", "other_p", true)),
             _ => None,
         };
         assert_eq!(
@@ -490,8 +606,8 @@ mod tests {
             vec![tid_b]
         );
         // Inactive persona (archived/merged) closes immediately
-        let seat_inactive: &dyn Fn(&str) -> Option<(&str, bool)> = &|s: &str| match s {
-            "seat1" => Some(("un0eba", false)),
+        let seat_inactive: &dyn Fn(&str) -> Option<TunnelOf<'_>> = &|s: &str| match s {
+            "seat1" => Some(("work", "un0eba", false)),
             _ => None,
         };
         assert_eq!(
@@ -555,8 +671,8 @@ mod tests {
         });
 
         let grants = Grants::default();
-        let seat_map: &dyn Fn(&str) -> Option<(&str, bool)> =
-            &|s: &str| (s == "seat1").then_some(("un0eba", true));
+        let seat_map: &dyn Fn(&str) -> Option<TunnelOf<'_>> =
+            &|s: &str| (s == "seat1").then_some(("work", "un0eba", true));
         let closed = revoke_and_sweep(
             &db,
             "tk_live_1",
@@ -618,7 +734,7 @@ mod tests {
             approved_at: now as i64,
         };
         assert!(db.net_allow_add(row.clone()).unwrap());
-        assert!(holds(&db, "un0eba", addr, &own, now, true, &test_verify).is_some());
+        assert!(holds(&db, "work", "un0eba", addr, &own, now, true, &test_verify).is_some());
 
         // Flip 1 byte in params: verification MUST fail
         let mut tampered = row;
@@ -627,7 +743,7 @@ mod tests {
         tampered.ticket = "tk_e2e_bad".into();
         let db2 = MessageDb::open(&d.path().join("m2.db")).unwrap();
         assert!(db2.net_allow_add(tampered).unwrap());
-        assert!(holds(&db2, "un0eba", addr, &own, now, true, &test_verify).is_none());
+        assert!(holds(&db2, "work", "un0eba", addr, &own, now, true, &test_verify).is_none());
     }
 
     #[test]
@@ -697,7 +813,7 @@ mod tests {
             approved_at: t2 as i64,
         };
         assert!(db.net_allow_add(row).unwrap());
-        assert!(holds(&db, "un0eba", addr, &own, t2, true, &test_verify).is_some());
+        assert!(holds(&db, "work", "un0eba", addr, &own, t2, true, &test_verify).is_some());
     }
 
     #[test]
@@ -715,17 +831,57 @@ mod tests {
         for r in [r1.clone(), r2, other, junk] {
             assert!(db.net_allow_add(r).unwrap());
         }
-        assert!(holds(&db, "un0eba", a1, &own_ips(), now, true, &test_verify).is_some());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            a1,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_some());
 
         assert_eq!(
             revoke_persona(&db, "un0eba", now + 5).unwrap(),
             2,
             "persona_rows_taken"
         );
-        assert!(holds(&db, "un0eba", a1, &own_ips(), now, true, &test_verify).is_none());
-        assert!(holds(&db, "un0eba", a2, &own_ips(), now, true, &test_verify).is_none());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            a1,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_none());
+        assert!(holds(
+            &db,
+            "work",
+            "un0eba",
+            a2,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_none());
         // another persona's row and a row that does not parse stay
-        assert!(holds(&db, "other1", a1, &own_ips(), now, true, &test_verify).is_some());
+        assert!(holds(
+            &db,
+            "work",
+            "other1",
+            a1,
+            &own_ips(),
+            now,
+            true,
+            &test_verify
+        )
+        .is_some());
         let left: Vec<String> = db
             .net_allow_list()
             .unwrap()

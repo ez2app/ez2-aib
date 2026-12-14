@@ -13,6 +13,8 @@
 //! that is not there at all is a machine with no 1.x card registry (a new Windows install):
 //! it has the one built-in persona ([`builtin_card`]) so a seat can be opened (ebab8 11-26
 //! 12:12, FINDING-win-seatopen-owner-gates: every open was 503 on the customer's laptop).
+//! So has a file with no card in it (a 1.x registry's empty library, 18992 12-12), and a seat
+//! opened with the built-in persona by name does not read the file at all ([`open_cards`]).
 //! A seat stores only the persona's uid; its name is looked up here when shown, so a
 //! rename never leaves a stale name behind (7b81e §2-1).
 
@@ -186,8 +188,41 @@ impl PersonaSource for CardsFile {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![builtin_card()]),
             Err(e) => return Err(PersonaSourceError::Unreadable(e.kind().to_string())),
         };
-        parse_cards(&text)
+        // a cards file with no card (a 1.x registry with an empty library, left in a shared
+        // ~/.ez2-aib) is a machine with no persona either: the built-in one, or no seat can be
+        // opened at all (18992 12-12, Andy 01:0x: a new install's first AI could not be made)
+        let cards = parse_cards(&text)?;
+        Ok(if cards.is_empty() {
+            vec![builtin_card()]
+        } else {
+            cards
+        })
     }
+}
+
+/// The cards a seat is opened from. The built-in persona asked for by name never depends on
+/// the cards file: a file that cannot be read refuses every other persona (never "silently
+/// without its persona", Andy 11-18), but the one card with no text is the same either way, so
+/// a new install whose page fell back to it is not left with nothing to open (18992 12-12).
+pub fn open_cards(
+    src: &dyn PersonaSource,
+    uid: &str,
+) -> Result<Vec<PersonaCard>, PersonaSourceError> {
+    match src.cards() {
+        Err(_) if uid == BUILTIN_UID => Ok(vec![builtin_card()]),
+        other => other,
+    }
+}
+
+/// The cards whose names are shown (the seat list, a sender's label, a window's name): the
+/// file's, or with a file that cannot be read the built-in one only, whose name never depends
+/// on the file (001c4 r25 run 2: a broken file left the built-in seat named `null`). Never an
+/// error: a name not found is shown as the caller's fallback.
+pub fn shown_cards(src: &dyn PersonaSource) -> Vec<PersonaCard> {
+    src.cards().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "persona cards unreadable; only the built-in persona named");
+        vec![builtin_card()]
+    })
 }
 
 /// The largest card text a seat is given (the 88 cards on the first machine: 12 KB at most).
@@ -381,6 +416,107 @@ mod tests {
             "reason: unreadable_read_as_builtin"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 18992 12-12: a cards file with no card is the built-in persona (a 1.x empty library);
+    /// one card in it, and the built-in one is not there (the data on both sides).
+    #[test]
+    fn a_cards_file_with_no_card_is_the_built_in_persona() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("cards.json");
+        std::fs::write(&f, doc("")).unwrap();
+        let src = CardsFile {
+            path: Some(f.clone()),
+        };
+        assert_eq!(
+            src.cards().unwrap(),
+            vec![builtin_card()],
+            "reason: empty_file_no_builtin"
+        );
+        std::fs::write(&f, doc(&card("un0eba", "a"))).unwrap();
+        let got = src.cards().unwrap();
+        assert!(
+            got.iter().all(|c| c.uid != BUILTIN_UID),
+            "reason: builtin_beside_cards"
+        );
+    }
+
+    /// 18992 12-12: a cards file that cannot be read still refuses every persona but the
+    /// built-in one asked for by name; a readable file is read as it is.
+    #[test]
+    fn the_built_in_persona_opens_without_the_cards_file() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("cards.json");
+        std::fs::write(&f, "not json").unwrap();
+        let src = CardsFile {
+            path: Some(f.clone()),
+        };
+        assert!(
+            matches!(open_cards(&src, BUILTIN_UID), Ok(c) if c == vec![builtin_card()]),
+            "reason: builtin_refused_on_a_broken_file"
+        );
+        assert!(
+            matches!(
+                open_cards(&src, "un0eba"),
+                Err(PersonaSourceError::Malformed(_))
+            ),
+            "reason: other_opened_on_a_broken_file"
+        );
+        assert!(
+            matches!(
+                open_cards(&CardsFile { path: None }, "un0eba"),
+                Err(PersonaSourceError::NotConfigured)
+            ),
+            "reason: other_opened_with_no_file"
+        );
+        std::fs::write(&f, doc(&card("un0eba", "a"))).unwrap();
+        let got = open_cards(&src, BUILTIN_UID).unwrap();
+        assert_eq!(got.len(), 1, "reason: readable_file_replaced");
+        assert_eq!(got[0].uid, "un0eba", "reason: readable_file_replaced");
+    }
+
+    /// 001c4 r25 run 2: a cards file that cannot be read still names the built-in persona (the
+    /// seat list, a sender's label, a window), never `null`, and names no other; a readable
+    /// file is shown as it is, the built-in one not added.
+    #[test]
+    fn the_built_in_persona_is_named_with_a_broken_cards_file() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("cards.json");
+        std::fs::write(&f, "not json").unwrap();
+        let src = CardsFile {
+            path: Some(f.clone()),
+        };
+        assert_eq!(
+            shown_cards(&src),
+            vec![builtin_card()],
+            "reason: builtin_unnamed_on_a_broken_file"
+        );
+        std::fs::write(&f, doc(&card("un0eba", "a"))).unwrap();
+        let got = shown_cards(&src);
+        assert_eq!(got.len(), 1, "reason: builtin_added_to_a_readable_file");
+        assert_eq!(
+            got[0].uid, "un0eba",
+            "reason: builtin_added_to_a_readable_file"
+        );
+        // every place that names a seat's persona reads them so (a text check: they need aibd)
+        let seats = include_str!("seats.rs");
+        let send = include_str!("seat_send.rs");
+        let body = |src: &'static str, name: &str| {
+            let at = src.find(name).unwrap();
+            let end = src[at..].find("\n}\n").unwrap();
+            &src[at..at + end]
+        };
+        for (src, f) in [
+            (seats, "pub(crate) fn read_all("),
+            (seats, "pub(crate) async fn persona_name_or_uid("),
+            (send, "fn label_of("),
+        ] {
+            let b = body(src, f);
+            assert!(
+                b.contains("crate::personas::shown_cards(") && !b.contains(".cards()"),
+                "reason: names_read_without_the_built_in {f}"
+            );
+        }
     }
 
     /// A machine that has a cards file never lists the built-in persona.

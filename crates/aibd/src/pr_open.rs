@@ -240,6 +240,22 @@ fn words(reason: &str) -> &'static str {
     }
 }
 
+/// The answer when no pull request can be opened from here: `slug` is the repository whose
+/// token is missing (`token_for`, so the page can offer to keep one); none: this build has no
+/// way on this system, token or not (`supported` false). The reason is one for both, as before.
+fn unavailable(slug: Option<&str>) -> Value {
+    let mut v = json!({"code": "unavailable", "reason": "pr_open_unavailable",
+        "supported": slug.is_some(), "request_id": request_id()});
+    match slug {
+        Some(s) => {
+            v["message"] = json!(words("pr_open_unavailable"));
+            v["token_for"] = json!(s);
+        }
+        None => v["message"] = json!("this system cannot open a pull request from AIB yet"),
+    }
+    v
+}
+
 fn refuse(r: &Refused) -> Response {
     let code = match r.0 {
         StatusCode::BAD_REQUEST => "invalid_request",
@@ -260,6 +276,15 @@ fn refuse(r: &Refused) -> Response {
             "request_id": request_id()})),
     )
         .into_response()
+}
+
+/// [`refuse`] once the owner approved: a token gone since it was looked for names its
+/// repository too, and is not taken for a system that cannot.
+fn refused_after(r: &Refused, slug: &str) -> Response {
+    if r.1 == "pr_open_unavailable" {
+        return (r.0, Json(unavailable(Some(slug)))).into_response();
+    }
+    refuse(r)
 }
 
 #[derive(Deserialize)]
@@ -289,7 +314,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     };
     // no way to open one: said before any window is raised
     let Some(api) = API.get().cloned() else {
-        return refuse(&no(StatusCode::SERVICE_UNAVAILABLE, "pr_open_unavailable"));
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(unavailable(None))).into_response();
     };
     let hooks = crate::seats::seat_git_hooks(st.sessions.private_dir());
     let read = {
@@ -319,11 +344,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     if !api.ready(&slug) {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(
-                json!({"code": "unavailable", "reason": "pr_open_unavailable",
-                "message": words("pr_open_unavailable"), "token_for": slug,
-                "request_id": request_id()}),
-            ),
+            Json(unavailable(Some(&slug))),
         )
             .into_response();
     }
@@ -384,7 +405,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         Err(r) => {
             let step = crate::sent_trail::STEP_PR;
             crate::sent_trail::step_failed(&st, trail_dir, &t.repo, &t.branch, step, r.1).await;
-            refuse(&r)
+            refused_after(&r, &slug)
         }
     }
 }
@@ -427,6 +448,31 @@ mod tests {
             branch: "web/ab12-1120-1".into(),
             sha: "0123456789abcdef0123456789abcdef01234567".into(),
         }
+    }
+
+    /// DESIGN-win-repo-push §5: no token and no way on this system are told apart, before the
+    /// window and after it.
+    #[tokio::test]
+    async fn no_token_is_told_apart_from_a_system_that_cannot() {
+        let (none, token) = (unavailable(None), unavailable(Some("o/r")));
+        for v in [&none, &token] {
+            assert_eq!(v["reason"], "pr_open_unavailable", "reason: reason_changed");
+        }
+        assert_eq!(none["supported"], false, "reason: said_supported");
+        assert!(
+            none["token_for"].is_null() && !none["message"].as_str().unwrap().contains("token"),
+            "reason: a_token_asked_for {none}"
+        );
+        assert_eq!(token["supported"], true, "reason: said_unsupported");
+        assert_eq!(token["token_for"], "o/r");
+        let after = |why| refused_after(&no(StatusCode::SERVICE_UNAVAILABLE, why), "o/r");
+        let read = |r: Response| async move {
+            let b = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
+            serde_json::from_slice::<Value>(&b).unwrap()
+        };
+        let v = read(after("pr_open_unavailable")).await;
+        assert_eq!(v["token_for"], "o/r", "reason: token_gone_not_named");
+        assert!(read(after("pr_failed")).await["token_for"].is_null());
     }
 
     #[test]

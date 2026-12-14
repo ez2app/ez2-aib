@@ -22,7 +22,7 @@ k ''\'' disabled'\'' : (typeof loginNo === '\''function'\'' ? loginNo(pv) : '\''
 # LH10 加帳號 OAuth 不擋
 k 'if ((typeof loginNo === '\''function'\'' ? loginNo(pv) : '\'''\'')) { chk.textContent' 'if (false) { chk.textContent'
 # LH11 卡片沒有那一行白話
-k '${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;' '${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;'
+k '${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;' '${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS)}</div>`;'
 # LH12 標題列又把訊息擠在按鈕下
 k 'relogHtml(k, true).replace(' 'relogHtml(k).replace('
 # LH13 不能登入時點重新登入照樣跳指紋
@@ -68,7 +68,7 @@ k 'e.target.dataset.armenu && (e.key === '\''Enter'\'' || e.key === '\'' '\'')' 
 # AR89 aria-expanded 不跟著
 k 'aria-expanded="${A.menu === key ? '\''true'\'' : '\''false'\''}" aria-label="${esc(name)}:點一下' 'aria-expanded="false" aria-label="${esc(name)}:點一下'
 # AR90 列尾沒有箭頭
-k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '\''evchv archv'\'') : '\'''\''}</span>${menu}' '</span>${menu}'
+k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '\''evchv archv'\'') : '\'''\''}</span>${typeof achMini' '</span>${typeof achMini'
 # AR91 收起的列沒包成一行(下拉掉到第二行)
 kc '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;' '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;'
 # AR92 被 … 切掉的字滑過看不到

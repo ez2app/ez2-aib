@@ -18,7 +18,9 @@
 //!   the host is changed over.
 //! * `entry-lines` prints the entry account's lines. Each runs the customer command
 //!   through `sudo -n`: the entry account has no rights of its own, and the one thing it
-//!   may run as root is that command (see `aib_cloud::roster::ENTRY_COMMAND`).
+//!   may run as root is that command (see `aib_cloud::roster::ENTRY_COMMAND`). Each names its
+//!   key (`--key <64 hex>`), and a key with an `entry` line on the stopped list gets none
+//!   (DESIGN-card-revoke r4 §3d, §3f): the list must read, or nothing is printed (3).
 //! * `ssh-lines` prints the site user's lines for one site, each ending at its key's end (keys
 //!   past their end give none, the host clock is `now`) — and only for a site whose
 //!   record names this roster's tenant outright. Any other site, or one that does not
@@ -28,7 +30,8 @@
 //!   out, no `*`. It goes to `aib_cloud::roster::SUDOERS_PATH` through `visudo -cf` and
 //!   `install -m 0440`, an approved step like the lines; `site verify` H14 reads it back.
 //!   One roster refused refuses the whole file: a file missing a tenant's rules would lock
-//!   that tenant out without saying so.
+//!   that tenant out without saying so. A rule per entry key as its line names it, none for a
+//!   stopped one; the rules without `--key` stay in this release.
 //! * `share-check` asks whether a backup shared with our drive account is this tenant's
 //!   (`aib_cloud::share::judge`, plan §14.7 #11): the owners the drive names (`--owner`, as
 //!   many as it names, none when it names none) and the sharer (`--sharer`, **always**
@@ -47,6 +50,7 @@
 
 use std::fs;
 
+use crate::stoplist::{self, Stopped};
 use aib_cloud::roster::{self, Roster};
 use aib_cloud::site::{record_tenant, valid_code};
 use serde_json::Value;
@@ -99,6 +103,54 @@ fn site_is_of(site: &str, tenant: &str, records: &str) -> bool {
 
 /// What to print for `words` (the arguments after `roster`), or the exit status that says why not.
 pub fn answer(words: &[&str], records: &str) -> Result<Vec<String>, u8> {
+    let book = crate::sshkeyopen::Book::beside(std::path::Path::new(crate::opstore::LOCK_FILE));
+    answer_with(words, records, &book, &stopped_now)
+}
+
+/// The host's stopped list, as only root writes it.
+fn stopped_now() -> Result<Stopped, String> {
+    let at = stoplist::Place {
+        dir: std::path::Path::new(stoplist::DIR),
+        owner_uid: 0,
+        read_policy: aib_cloud_host::site_operation_proof::read_host_policy,
+        wait: &|| {},
+    };
+    stoplist::read(&at).map_err(|b| b.word().to_owned())
+}
+
+/// The sha256 of an entry key's blob in hex, or `None` when it is stopped at `tenant` or does
+/// not read.
+fn key_of(list: &Stopped, tenant: &str, public_key: &str) -> Option<String> {
+    use base64::Engine as _;
+    let body = public_key.split(' ').nth(1)?;
+    let blob = base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .ok()?;
+    let fp = crate::gate::fingerprint(&blob);
+    if list.entry_key(tenant, &fp) {
+        return None;
+    }
+    crate::stopmarks::key_name(&fp)
+}
+
+/// The stopped list for the commands that need it, or the exit status.
+fn list_for(stopped: &dyn Fn() -> Result<Stopped, String>) -> Result<Stopped, u8> {
+    stopped().map_err(|w| {
+        eprintln!("could not read: the stopped list ({w})");
+        3
+    })
+}
+
+/// [`answer`], with the ssh-key operations not finished read from `book` and the stopped list
+/// from `stopped`.
+fn answer_with(
+    words: &[&str],
+    records: &str,
+    book: &crate::sshkeyopen::Book,
+    stopped: &dyn Fn() -> Result<Stopped, String>,
+) -> Result<Vec<String>, u8> {
+    // every roster's rules, each entry key asked of the stopped list
+    let sudoers = |files: &[&str], records: &str| sudoers_with(files, records, stopped);
     let (action, file, site) = match words {
         ["check", file] => ("check", *file, None),
         ["entry-lines", file] => ("entry-lines", *file, None),
@@ -122,11 +174,28 @@ pub fn answer(words: &[&str], records: &str) -> Result<Vec<String>, u8> {
         Ok(Ok(r)) => r,
     };
     match (action, site) {
-        ("entry-lines", _) => Ok(roster::entry_lines(&roster)),
+        ("entry-lines", _) => {
+            let list = list_for(stopped)?;
+            Ok(roster::entry_lines_keyed(&roster, &|t, k| {
+                key_of(&list, t, k)
+            }))
+        }
         ("ssh-lines", Some(site)) => {
             if !site_is_of(site, &roster.tenant_id, records) {
                 eprintln!("refused: tenant_mismatch");
                 return Err(2);
+            }
+            // half an add may be in the roster: lines printed from it would bring it into force
+            match book.of_tenant(&roster.tenant_id) {
+                Ok(open) if open.is_empty() => {}
+                Ok(_) => {
+                    eprintln!("refused: unfinished");
+                    return Err(2);
+                }
+                Err(()) => {
+                    eprintln!("could not read: the ssh-key operations not finished");
+                    return Err(3);
+                }
             }
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -223,7 +292,11 @@ fn share_check(file: &str, rest: &[&str], records: &str) -> Result<Vec<String>, 
 }
 
 /// `roster sudoers <file>…`: the sudoers file of every roster named, or the status that says why not.
-fn sudoers(files: &[&str], records: &str) -> Result<Vec<String>, u8> {
+fn sudoers_with(
+    files: &[&str],
+    records: &str,
+    stopped: &dyn Fn() -> Result<Stopped, String>,
+) -> Result<Vec<String>, u8> {
     let mut rosters = Vec::new();
     for file in files {
         match load(file, records) {
@@ -238,7 +311,8 @@ fn sudoers(files: &[&str], records: &str) -> Result<Vec<String>, u8> {
             Ok(Ok(r)) => rosters.push(r),
         }
     }
-    match roster::sudoers_file(&rosters) {
+    let list = list_for(stopped)?;
+    match roster::sudoers_file_keyed(&rosters, &|t, k| key_of(&list, t, k)) {
         Ok(text) => Ok(text.lines().map(str::to_owned).collect()),
         Err(bad) => {
             eprintln!("refused: {}", bad.as_str());
@@ -282,6 +356,21 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn list(text: &str) -> Result<Stopped, String> {
+        Stopped::parse(format!("ez2-stopped-v1\n{text}")).ok_or_else(|| "bad".to_owned())
+    }
+
+    /// [`super::answer`] with an empty stopped list: the host's is not read in a test.
+    fn answer(words: &[&str], records: &str) -> Result<Vec<String>, u8> {
+        let book = crate::sshkeyopen::Book::beside(std::path::Path::new(crate::opstore::LOCK_FILE));
+        answer_with(words, records, &book, &|| list(""))
+    }
+
+    /// `--key` of a public key, as the host writes it.
+    fn hex(public_key: &str) -> String {
+        key_of(&list("").unwrap(), "t-aaa", public_key).unwrap()
+    }
 
     fn key(n: u8) -> String {
         let fill = char::from(b'A' + n);
@@ -331,9 +420,10 @@ mod tests {
         );
         let entry = answer(&["entry-lines", &file], r).unwrap();
         assert_eq!(entry.len(), 1);
-        assert!(entry[0].starts_with(
-            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01\",restrict ssh-ed25519 "
-        ));
+        assert!(entry[0].starts_with(&format!(
+            "command=\"sudo -n /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01 --key {}\",restrict ssh-ed25519 ",
+            hex(&key(0))
+        )));
         assert_eq!(
             answer(&["ssh-lines", &file, "site3"], r).unwrap(),
             [format!(
@@ -346,6 +436,21 @@ mod tests {
         for site in ["site4", "site5", "site9", "../site3"] {
             assert_eq!(answer(&["ssh-lines", &file, site], r), Err(2), "{site}");
         }
+        // an ssh-key operation of this tenant not finished: no line; another tenant's: as ever
+        let book = crate::sshkeyopen::Book::beside(&dir.join("host.lock"));
+        let left = |t: &str| {
+            let d = dir.join("ssh-key-open").join(t);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("20261210T080000Z-00000001.json"), "{}").unwrap();
+        };
+        let lines = || answer_with(&["ssh-lines", &file, "site3"], r, &book, &|| list(""));
+        left("t-bbb");
+        assert_eq!(lines().map(|l| l.len()), Ok(1));
+        left("t-aaa");
+        assert_eq!(lines(), Err(2), "reason: lines_of_half_an_add");
+        fs::remove_dir_all(dir.join("ssh-key-open")).unwrap();
+        fs::write(dir.join("ssh-key-open"), "").unwrap();
+        assert_eq!(lines(), Err(3));
         // wrong words, a roster that is not there
         assert_eq!(answer(&["ssh-lines", &file], r), Err(2));
         assert_eq!(answer(&["check", "/nonexistent/roster.json"], r), Err(3));
@@ -571,10 +676,12 @@ mod tests {
         assert_eq!(
             &lines[2..],
             [
-                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner",
-                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01",
-                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner",
-                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner --member m-01",
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner".to_owned(),
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01".to_owned(),
+                format!("cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner --member m-01 --key {}", hex(&key(0))),
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner".to_owned(),
+                "cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner --member m-01".to_owned(),
+                format!("cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-bbb --roles owner --member m-01 --key {}", hex(&key(0))),
             ]
         );
         // one roster unreadable, refused, or the same tenant twice: no file at all
@@ -594,6 +701,59 @@ mod tests {
             Err(2)
         );
         assert_eq!(answer(&["sudoers"], r), Err(2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// DESIGN-card-revoke r4 §3d: a key with an `entry` line at its tenant gets no entry line and
+    /// no rule of its own, at that tenant only; a list that does not read prints nothing.
+    #[test]
+    fn a_stopped_entry_key_is_not_written_back() {
+        let (dir, file) = world("stopped", "t-aaa");
+        let r = dir.join("sites");
+        let r = r.to_str().unwrap();
+        let other = dir.join("other.json");
+        fs::write(
+            &other,
+            fs::read_to_string(&file).unwrap().replace("t-aaa", "t-bbb"),
+        )
+        .unwrap();
+        let other = other.to_str().unwrap();
+        let blob = {
+            use base64::Engine as _;
+            let body = key(0);
+            base64::engine::general_purpose::STANDARD
+                .decode(body.split(' ').nth(1).unwrap())
+                .unwrap()
+        };
+        let row = format!("7 entry t-aaa/{} ref-1\n", crate::gate::fingerprint(&blob));
+        let book = crate::sshkeyopen::Book::beside(std::path::Path::new(crate::opstore::LOCK_FILE));
+        let with = |w: &[&str]| answer_with(w, r, &book, &|| list(&row));
+        assert_eq!(
+            with(&["entry-lines", &file]),
+            Ok(Vec::new()),
+            "reason: no_line"
+        );
+        let lines = with(&["sudoers", &file, other]).unwrap();
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l.contains("t-aaa") && l.contains(" --key ")),
+            "reason: no_rule"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("t-bbb") && l.contains(" --key ")),
+            "reason: other_tenant_kept"
+        );
+        let unread = |w: &[&str]| answer_with(w, r, &book, &|| Err("unread".to_owned()));
+        assert_eq!(unread(&["entry-lines", &file]), Err(3));
+        assert_eq!(unread(&["sudoers", &file]), Err(3));
+        assert_eq!(
+            unread(&["check", &file]).map(|l| l.len()),
+            Ok(1),
+            "reason: only_who_needs_it"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

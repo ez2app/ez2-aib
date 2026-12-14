@@ -30,6 +30,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aib-capture"
+version = "0.2.0-preview.20"
+dependencies = [
+ "aib-sys",
+]
+
+[[package]]
 name = "aib-cireuse"
 version = "0.2.0-preview.20"
 dependencies = [
@@ -78,6 +85,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aib-cloud-mail"
+version = "0.2.0-preview.20"
+dependencies = [
+ "nix",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "aib-consent"
 version = "0.2.0-preview.20"
 dependencies = [
@@ -94,6 +111,7 @@ name = "aib-core"
 version = "0.2.0-preview.20"
 dependencies = [
  "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -440,6 +458,7 @@ dependencies = [
  "aib-core",
  "rusqlite",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "tracing",
@@ -453,6 +472,7 @@ dependencies = [
  "libc",
  "objc2",
  "objc2-foundation",
+ "objc2-io-kit",
  "objc2-local-authentication",
  "thiserror",
  "windows",
@@ -499,11 +519,13 @@ dependencies = [
 name = "aib-xtask"
 version = "0.2.0-preview.20"
 dependencies = [
+ "aib-core",
  "aib-knife",
  "proc-macro2",
  "quote",
  "serde_json",
  "syn 2.0.119",
+ "tempfile",
 ]
 
 [[package]]
@@ -525,6 +547,7 @@ dependencies = [
  "aib-notify",
  "aib-plan",
  "aib-plugin",
+ "aib-public-leak",
  "aib-receipt-gate",
  "aib-seatopen",
  "aib-signlint",

@@ -1,0 +1,8 @@
+(allow process-exec*)
+(allow system-sched)
+(allow file-read* (subpath "/bin") (subpath "/sbin") (subpath "/usr/bin") (subpath "/usr/sbin") (subpath "/usr/libexec") (subpath "/Library/Developer/CommandLineTools") (subpath "/Library/Apple/usr") (subpath "/Applications/Xcode.app") (subpath "/private/var/db/xcode_select_link") (subpath "/private/var/select") (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/lib") (subpath "/opt/homebrew/share"))
+(allow file-read* (regex #"^/opt/homebrew/etc/openssl@[0-9.]+/openssl[.]cnf$"))
+(allow file-read* (subpath (param "TOOLCHAINS")) (subpath (param "CARGO_BIN")) (subpath (param "CARGO_REGISTRY")) (subpath (param "CARGO_GIT")))
+(allow file-read* file-write* (subpath (param "TMP")) (subpath (param "WORK")))
+(deny file-write* (literal (param "TMP")) (literal (param "WORK")))
+(deny file-write* (regex #"/[.][gG][iI][tT](/|$)") (regex #"/[.][aA][gG][eE][nN][tT][sS](/|$)") (regex #"/[.][gG][eE][mM][iI][nN][iI](/|$)") (regex #"/[.][cC][lL][aA][uU][dD][eE](/|$)") (regex #"/[.][cC][oO][dD][eE][xX](/|$)") (regex #"/[.][vV][sS][cC][oO][dD][eE](/|$)") (regex #"/[.][mM][cC][pP][.][jJ][sS][oO][nN]$"))
