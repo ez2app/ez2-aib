@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# 新主版外框(feat/new-main-ui-r36-39ac5-1215;9ad07 PLAN-8小時換主版、18992 REVIEW-new-main-ui-r36-c595b520c L2)
+# 每一把改壞 ws.js 一處,要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;
+# 後面的 reason 是 ws-static 裡守這一處的那一條。收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼。
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+# NM1 舊三欄又切得回去,classic(np_classic_still_reachable)
+k 'const useNewUi = true; //' 'const useNewUi = npTabGet() !== '\''classic'\''; //'
+# NM2 專案 / AI / 設定頁按「+ AI 夥伴」不出視窗(np_add_dialog_hidden)
+k '<main class="np-body">${addDlg}${body}' '<main class="np-body">${body}'
+# NM3 四語少一種(np_lang_row_short)
+k '['\''專案'\'', '\''Projects'\'', '\''プロジェクト'\'', '\''프로젝트'\''],' '['\''專案'\'', '\''Projects'\'', '\''プロジェクト'\''],'
+# NM4 M1 頂列沒有「待決策 N」(np_decide_no_way_in)
+k '<div class="np-head-r">${npDqBtn()}' '<div class="np-head-r">'
+# NM5 M1 按了打不開事件欄(np_decide_no_way_in)
+k '${body}${npEvPanel()}</main>' '${body}</main>'
+# NM6 M2 急停鈕不見(np_tickstop_gone)
+k '${npInbBtn()}${tickStop()}<span class="np-dev">' '${npInbBtn()}<span class="np-dev">'
+# NM7 遮住時還送得出去(np_cover_lets_send)
+k '    if (S.npLocked) return; // 18992 L1' '    // 18992 L1'
+# NM8 遮住時焦點還在輸入框(np_cover_lets_send)
+k 'if (a && a !== document.body && typeof a.blur === '\''function'\'') a.blur();' ''
+# NM9 預設又會每 5 分鐘遮住(np_idle_default_on)
+k '      let v = 0; //' '      let v = 300; //'
+# NM10 遮住又寫成鎖定(np_cover_says_lock)
+k '['\''畫面已遮住'\'', '\''Screen covered'\'',' '['\''畫面已遮住'\'', '\''Screen locked'\'','
+# NM11 移動滑鼠不算有在動(np_idle_ignores_mouse)
+k 'for (const ev of ['\''pointermove'\'', '\''wheel'\'', '\''touchstart'\'', '\''scroll'\''])' 'for (const ev of [])'
+# NM12 左欄少了排程(np_left_tabs)
+k '[['\''ai'\'', '\''AI'\''], ['\''proj'\'', '\''專案'\''], ['\''sched'\'', '\''排程'\'']]' '[['\''ai'\'', '\''AI'\''], ['\''proj'\'', '\''專案'\'']]'
+
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-new-main-ui-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-new-main-ui-39ac5: 全咬"

@@ -10633,7 +10633,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-pop-list', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {
@@ -14691,8 +14691,13 @@
     if (!sec) return 0;
     if (!S.npIdleAt) S.npIdleAt = Date.now();
     const left = Math.max(0, sec - Math.floor((Date.now() - S.npIdleAt) / 1000));
-    if (left === 0 && !S.npLocked) S.npLocked = true;
+    if (left === 0 && !S.npLocked) npCover();
     return left;
+  }
+  // 18992 L1:遮住時把焦點移走(不然按 Enter 照樣送得出去);送出另在 doSend 開頭擋
+  function npCover() {
+    S.npLocked = true;
+    try { const a = document.activeElement; if (a && a !== document.body && typeof a.blur === 'function') a.blur(); } catch (e) { /* 沒焦點就算了 */ }
   }
   function npSelSet(key) {
     if (!S[key]) S[key] = new Set();
@@ -14776,7 +14781,7 @@
     ['下一步：選 AI →', 'Next: choose AI →', '次へ：AI を選ぶ →', '다음: AI 선택 →'],
     ['進入共同對話 →', 'Go to shared chat →', '共同チャットへ →', '공동 대화로 →'],
     ['畫面已遮住', 'Screen covered', '画面を隠しています', '화면을 가렸습니다'],
-    ['這只是把畫面遮住,不是鎖;按下面就打開。', 'This only covers the screen; it is not a lock. Press below to show it again.', '画面を隠しているだけで、ロックではありません。下を押すと戻ります。', '화면을 가리기만 할 뿐 잠금이 아닙니다. 아래를 누르면 다시 보입니다.'],
+    ['這只是把畫面遮住,不是鎖;按下面就打開。', 'This only covers the screen. Press below to show it again.', '画面を隠しているだけです。下を押すと戻ります。', '화면을 가리기만 한 상태입니다. 아래를 누르면 다시 보입니다.'],
     ['打開畫面', 'Show the screen', '画面を表示', '화면 보기'],
     ['外觀與語言', 'Look and language', '外観と言語', '화면과 언어'],
     ['閒置自動遮住', 'Cover when idle', '放置時に自動で隠す', '쓰지 않을 때 자동으로 가리기'],
@@ -14827,6 +14832,9 @@
     ['還沒有專案。新增專案:即將開放。', 'No projects yet. Adding projects: coming soon.', 'プロジェクトはまだありません。プロジェクトの追加：近日公開。', '아직 프로젝트가 없습니다. 프로젝트 추가: 곧 제공.'],
     ['排程', 'Schedule', 'スケジュール', '일정'],
     ['AI 排程:即將開放', 'AI schedule: coming soon', 'AI スケジュール：近日公開', 'AI 일정: 곧 제공'],
+    ['勾選後帶著走:即將開放', 'Taking the ticked ones along: coming soon', 'チェックしたものを次へ持ち越す：近日公開', '선택한 항목 이어가기: 곧 제공'],
+    ['待決策與事件', 'Decisions and events', '決定待ちとイベント', '결정 대기와 이벤트'],
+    ['收起', 'Close', '閉じる', '닫기'],
     ['還不知道，先聊聊看', 'Not sure yet, chat first', 'まだ決めていない、まず話す', '아직 모르겠어요, 먼저 대화하기'],
   ];
   // 有數字或名字夾在中間的字:[樣式, en, ja, ko](每格是函式,拿到括號抓到的那段)
@@ -14840,6 +14848,8 @@
     [/^找 (\d+) 個專案$/, [(n) => 'Search ' + n + ' projects', (n) => n + ' 件のプロジェクトを検索', (n) => '프로젝트 ' + n + '개 검색']],
     [/^目前：(深色|淺色)（點擊切換）$/, [(n) => 'Now: ' + (n === '深色' ? 'dark' : 'light') + ' (click to switch)', (n) => '現在：' + (n === '深色' ? 'ダーク' : 'ライト') + '（クリックで切替）', (n) => '현재: ' + (n === '深色' ? '어두운 테마' : '밝은 테마') + ' (클릭해 전환)']],
     [/^綁定專案：(.+)$/, [(n) => 'Project: ' + n, (n) => 'プロジェクト：' + n, (n) => '프로젝트: ' + n]],
+    [/^待決策 (\d+)$/, [(n) => 'To decide ' + n, (n) => '決定待ち ' + n, (n) => '결정 대기 ' + n]],
+    [/^急件 (\d+)$/, [(n) => 'Urgent ' + n, (n) => '至急 ' + n, (n) => '긴급 ' + n]],
     [/^勾選 (.+)$/, [(n) => 'Select ' + n, (n) => n + ' を選ぶ', (n) => n + ' 선택']],
   ];
   // 底列「已選 X 個專案 · Y 位 AI · Z 席在跑」
@@ -14862,6 +14872,22 @@
     return html.replace(/>([^<>]+)</g, (m, t) => '>' + npTr(t, i) + '<')
       .replace(/ (placeholder|title|aria-label)="([^"]*)"/g, (m, a, v) => ' ' + a + '="' + npTr(v, i) + '"');
   }
+  // 18992 M1:「待人決策」與事件卡在舊三欄的右欄;新外框在頂列放「待決策 N」,按了在右邊打開同一份事件欄(slotsHtml,含 decideHtml)
+  function npDqN() {
+    try { return Math.max(dqItems().length, evCount(1, evByCls())); } catch (e) { return 0; }
+  }
+  function npDqBtn() {
+    const n = npDqN();
+    return `<button type="button" class="np-dqb${n ? ' hot' : ''}${S.npEv ? ' on' : ''}" data-npev="1" aria-expanded="${!!S.npEv}">待決策 <b>${n}</b></button>`;
+  }
+  function npEvPanel() {
+    return S.npEv ? `<aside class="np-evp" aria-label="待決策與事件"><div class="np-evp-hd"><b>待決策與事件</b><button type="button" class="np-icb" data-npev="0" aria-label="收起">×</button></div>${slotsHtml()}</aside>` : '';
+  }
+  // 18992 L5:舊頂列的「📥 信」不見了;新外框只在有急件時出一顆(按了開聯絡與待審)
+  function npInbBtn() {
+    const u = S.inbox && S.inbox.counts ? Number(S.inbox.counts.urgent) | 0 : 0;
+    return u ? `<a class="np-inb" href="contacts.html">急件 <b>${u}</b></a>` : '';
+  }
   function newUiHtml(ctrPanel, P) {
     const tab = npTabGet();
     const pSelN = S.npProjSel ? S.npProjSel.size : 0;
@@ -14872,14 +14898,14 @@
     const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不遮']];
     const lkText = !idleSec ? '不遮' : Math.floor(idleLeft / 60) + ':' + String(idleLeft % 60).padStart(2, '0');
     const lmenu = S.npLmenu ? `<div class="np-lmenu"><b>多久沒動就遮住？</b><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}</div><button type="button" class="np-cta" data-nplocknow="1">現在就遮住</button></div>` : '';
-    const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}"><span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r"><span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1">🔒 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
+    const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}"><span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r">${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1">🔒 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
     const body = tab === 'proj' ? npL(npProjHtml()) : tab === 'ai' ? npL(npAiHtml(P)) : tab === 'set' ? npL(npSetHtml()) : npTalkHtml(ctrPanel, P);
     const footCta = tab === 'proj' ? '<button type="button" class="np-cta" data-nptab="ai">下一步：選 AI →</button>' : tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>';
-    const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span>${footCta}</footer>`;
+    const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span><span class="dim np-soon">勾選後帶著走:即將開放</span>${footCta}</footer>`;
     const lockOv = S.npLocked ? `<div class="np-lockov"><div class="np-lockbox"><h2>畫面已遮住</h2><p class="dim">這只是把畫面遮住,不是鎖;按下面就打開。</p><button type="button" class="np-cta" data-npunlock="1">打開畫面</button></div></div>` : '';
     // 39ac5 12-15:新增 AI 夥伴的視窗本來只畫在共同對話中間那塊;在專案 / AI / 設定頁按「+ AI 夥伴」也要看得到(真的開席走這裡)
     const addDlg = S.add && tab !== 'talk' ? guideDim(addHtml()) : '';
-    return `<div class="np-main">${npL(head)}<main class="np-body">${addDlg}${body}</main>${npL(foot)}${npL(lockOv)}</div>`;
+    return `<div class="np-main">${npL(head)}<main class="np-body">${addDlg}${body}${npEvPanel()}</main>${npL(foot)}${npL(lockOv)}</div>`;
   }
   function render() {
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
@@ -15190,6 +15216,7 @@
     }
   }
   async function doSend(kind, code) {
+    if (S.npLocked) return; // 18992 L1:畫面遮住時不送
     const i = document.getElementById('inp');
     const typed = i ? i.value.trim() : '';
     if (typed && u8len(typed) > SEND_MAX && !S.sending) { // aibd 一句最多收 32 KB:不偷切,單席改成附件、其他說清楚
@@ -16546,12 +16573,14 @@
     if (npSideFold) { S.npSideOff = npSideFold.dataset.npsidefold === '1'; render(); return; }
     const npSideTab = t && t.closest ? t.closest('[data-npsidetab]') : null;
     if (npSideTab) { S.npSideTab = npSideTab.dataset.npsidetab; render(); return; }
+    const npEvB = t && t.closest ? t.closest('[data-npev]') : null;
+    if (npEvB) { S.npEv = npEvB.dataset.npev === '1' ? !S.npEv : false; render(); return; }
     const npLk = t && t.closest ? t.closest('[data-nplmenu]') : null;
     if (npLk) { S.npLmenu = !S.npLmenu; render(); return; }
     const npIdleBtn = t && t.closest ? t.closest('[data-npidle]') : null;
     if (npIdleBtn) { npIdleSet(Number(npIdleBtn.dataset.npidle)); S.npLmenu = false; render(); return; }
     const npLockNow = t && t.closest ? t.closest('[data-nplocknow]') : null;
-    if (npLockNow) { S.npLocked = true; S.npLmenu = false; render(); return; }
+    if (npLockNow) { npCover(); S.npLmenu = false; render(); return; }
     const npUnlock = t && t.closest ? t.closest('[data-npunlock]') : null;
     if (npUnlock) { S.npLocked = false; S.npIdleAt = Date.now(); render(); return; }
     if (S.npLmenu && !(t && t.closest && t.closest('.np-lockwrap'))) { S.npLmenu = false; render(); }
@@ -16564,7 +16593,7 @@
     const npProjBtn = t && t.closest ? t.closest('[data-npproj]') : null;
     if (npProjBtn) { npTabSet('talk'); if (typeof openNode === 'function') openNode(npProjBtn.dataset.npproj); else render(); return; }
     const npThemeBtn = t && t.closest ? t.closest('[data-nptheme]') : null;
-    if (npThemeBtn) { const r = document.documentElement; if (r.getAttribute('data-theme') === 'light') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', 'light'); render(); return; }
+    if (npThemeBtn) { applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'gold' : 'light'); render(); return; } // 18992 N2:記起來,重新整理不回深色
   });
   document.addEventListener('input', (e) => {
     const t = e.target;
@@ -16572,6 +16601,8 @@
     if (t && t.id === 'np-aq') { S.npAq = t.value; render(); const el2 = document.getElementById('np-aq'); if (el2) { el2.focus(); el2.setSelectionRange(el2.value.length, el2.value.length); } }
   });
   document.addEventListener('keydown', (e) => { if (typeof updKeyBrand === 'function') updKeyBrand(e); });
+  // 18992 L1:文案說「有在動滑鼠或打字就不倒數」⇒ 移動、捲動、觸控也算有在動(只重算倒數,不會打開遮住的畫面)
+  for (const ev of ['pointermove', 'wheel', 'touchstart', 'scroll']) window.addEventListener(ev, () => { S.npIdleAt = Date.now(); }, { passive: true, capture: true });
   document.addEventListener('keydown', (e) => {
     S.npIdleAt = Date.now();
     if (e.key === 'Escape') {
