@@ -105,12 +105,18 @@ pub fn work_env(env: &mut Vec<(String, String)>, copilot_home: &Path, tunnel_por
         "NODE_EXTRA_CA_CERTS".to_owned(),
         "/private/etc/ssl/cert.pem".to_owned(),
     ));
-    if !env.iter().any(|(k, _)| {
-        matches!(
-            k.as_str(),
-            "COPILOT_GITHUB_TOKEN" | "GH_TOKEN" | "GITHUB_TOKEN"
-        )
-    }) {
+    let is_secondary_acct = copilot_home
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with("copilot-"));
+    if !is_secondary_acct
+        && !env.iter().any(|(k, _)| {
+            matches!(
+                k.as_str(),
+                "COPILOT_GITHUB_TOKEN" | "GH_TOKEN" | "GITHUB_TOKEN"
+            )
+        })
+    {
         if let Some(tok) = read_gh_token() {
             env.push(("COPILOT_GITHUB_TOKEN".to_owned(), tok));
         }

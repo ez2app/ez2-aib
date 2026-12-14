@@ -2079,7 +2079,14 @@ impl Sessions {
                         let _ = crate::platform::create_private_dir(&state_dir);
                         let _ = crate::platform::create_private_dir(&tmp_dir);
                         let auth_path = state_dir.join("auth.json");
-                        if let Some(h) = crate::workspace::seat_login_home() {
+                        let grok_login_home = spec
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == crate::account_relay::AGY_HOME_ENV)
+                            .map(|(_, v)| std::path::PathBuf::from(v))
+                            .filter(|p| !p.as_os_str().is_empty())
+                            .or_else(crate::workspace::seat_login_home);
+                        if let Some(h) = grok_login_home {
                             let src = h.join(".grok").join("auth.json");
                             if src.is_file() {
                                 if let Ok(b) = std::fs::read(&src) {
