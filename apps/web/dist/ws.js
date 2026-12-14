@@ -14759,8 +14759,8 @@
   function npSetHtml() {
     const curLight = document.documentElement.getAttribute('data-theme') === 'light';
     const idleSec = npIdleGet();
-    const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不鎖']];
-    return `<div class="np-page"><div class="np-scroll"><div class="np-set"><section><h2>外觀與語言</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptheme="1">目前：${curLight ? '淺色' : '深色'}（點擊切換）</button>${langSel()}</div></section><section><h2>閒置自動鎖定</h2><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}<button type="button" class="np-pillb" data-nplocknow="1">現在就鎖定</button></div></section><section><h2>聯絡與待審</h2><div class="np-seg"><a class="ib" href="contacts.html">打開聯絡與待審中心</a></div></section></div></div></div>`;
+    const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不遮']];
+    return `<div class="np-page"><div class="np-scroll"><div class="np-set"><section><h2>外觀與語言</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptheme="1">目前：${curLight ? '淺色' : '深色'}（點擊切換）</button>${langSel()}</div></section><section><h2>閒置自動遮住</h2><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}<button type="button" class="np-pillb" data-nplocknow="1">現在就遮住</button></div></section><section><h2>聯絡與待審</h2><div class="np-seg"><a class="ib" href="contacts.html">打開聯絡與待審中心</a></div></section></div></div></div>`;
   }
   // 39ac5 12-15:新外框(專案 / AI / 共同對話 / 設定)的四語。只換整段字和這幾種有數字的字,不碰席名、專案名以外的資料;
   // 共同對話中間那一塊(舊的對話區)有自己的字,不經這裡。詞先對 docs/i18n/GLOSSARY-aib2.json(席位 = Seat / 席 / 좌석)
@@ -14769,17 +14769,17 @@
     ['共同對話', 'Shared chat', '共同チャット', '공동 대화'],
     ['設定', 'Settings', '設定', '설정'],
     ['這台電腦', 'This computer', 'このパソコン', '이 컴퓨터'],
-    ['不鎖', 'No lock', 'ロックしない', '잠그지 않음'],
-    ['多久沒動就鎖定？', 'Lock after how long idle?', 'どれくらい操作がなければロックしますか？', '얼마 동안 쓰지 않으면 잠글까요?'],
+    ['不遮', 'Never', '隠さない', '가리지 않음'],
+    ['多久沒動就遮住？', 'Cover after how long idle?', 'どれくらい操作がなければ隠しますか？', '얼마 동안 쓰지 않으면 가릴까요?'],
     ['有在動滑鼠或打字就不倒數。', 'Moving the mouse or typing stops the countdown.', 'マウスを動かすか入力している間はカウントしません。', '마우스를 움직이거나 입력하는 동안은 카운트하지 않습니다.'],
-    ['現在就鎖定', 'Lock now', '今すぐロック', '지금 잠그기'],
+    ['現在就遮住', 'Cover now', '今すぐ隠す', '지금 가리기'],
     ['下一步：選 AI →', 'Next: choose AI →', '次へ：AI を選ぶ →', '다음: AI 선택 →'],
     ['進入共同對話 →', 'Go to shared chat →', '共同チャットへ →', '공동 대화로 →'],
-    ['畫面已鎖定', 'Screen locked', '画面はロックされています', '화면이 잠겼습니다'],
-    ['閒置或手動鎖定保護對話內容。', 'Locked when idle or by hand, to keep the chat private.', '放置または手動でロックして、会話を守ります。', '쓰지 않거나 직접 잠가 대화 내용을 보호합니다.'],
-    ['解鎖繼續', 'Unlock', 'ロック解除', '잠금 해제'],
+    ['畫面已遮住', 'Screen covered', '画面を隠しています', '화면을 가렸습니다'],
+    ['這只是把畫面遮住,不是鎖;按下面就打開。', 'This only covers the screen; it is not a lock. Press below to show it again.', '画面を隠しているだけで、ロックではありません。下を押すと戻ります。', '화면을 가리기만 할 뿐 잠금이 아닙니다. 아래를 누르면 다시 보입니다.'],
+    ['打開畫面', 'Show the screen', '画面を表示', '화면 보기'],
     ['外觀與語言', 'Look and language', '外観と言語', '화면과 언어'],
-    ['閒置自動鎖定', 'Lock when idle', '放置時に自動ロック', '쓰지 않을 때 자동 잠금'],
+    ['閒置自動遮住', 'Cover when idle', '放置時に自動で隠す', '쓰지 않을 때 자동으로 가리기'],
     ['聯絡與待審', 'Contacts and review', '連絡先と承認待ち', '연락처와 검토 대기'],
     ['打開聯絡與待審中心', 'Open contacts and review', '連絡先と承認待ちを開く', '연락처와 검토 대기 열기'],
     ['對話頻道', 'Channels', 'チャンネル', '채널'],
@@ -14869,14 +14869,14 @@
     const idleLeft = npIdleLeft();
     const idleSec = npIdleGet();
     const tabs = [['proj', '專案', pSelN], ['ai', 'AI', aSelN || P.length], ['talk', '共同對話', 0], ['set', '設定', 0]];
-    const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不鎖']];
-    const lkText = !idleSec ? '不鎖' : Math.floor(idleLeft / 60) + ':' + String(idleLeft % 60).padStart(2, '0');
-    const lmenu = S.npLmenu ? `<div class="np-lmenu"><b>多久沒動就鎖定？</b><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}</div><button type="button" class="np-cta" data-nplocknow="1">現在就鎖定</button></div>` : '';
+    const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不遮']];
+    const lkText = !idleSec ? '不遮' : Math.floor(idleLeft / 60) + ':' + String(idleLeft % 60).padStart(2, '0');
+    const lmenu = S.npLmenu ? `<div class="np-lmenu"><b>多久沒動就遮住？</b><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}</div><button type="button" class="np-cta" data-nplocknow="1">現在就遮住</button></div>` : '';
     const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}"><span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r"><span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1">🔒 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
     const body = tab === 'proj' ? npL(npProjHtml()) : tab === 'ai' ? npL(npAiHtml(P)) : tab === 'set' ? npL(npSetHtml()) : npTalkHtml(ctrPanel, P);
     const footCta = tab === 'proj' ? '<button type="button" class="np-cta" data-nptab="ai">下一步：選 AI →</button>' : tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>';
     const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span>${footCta}</footer>`;
-    const lockOv = S.npLocked ? `<div class="np-lockov"><div class="np-lockbox"><h2>畫面已鎖定</h2><p class="dim">閒置或手動鎖定保護對話內容。</p><button type="button" class="np-cta" data-npunlock="1">解鎖繼續</button></div></div>` : '';
+    const lockOv = S.npLocked ? `<div class="np-lockov"><div class="np-lockbox"><h2>畫面已遮住</h2><p class="dim">這只是把畫面遮住,不是鎖;按下面就打開。</p><button type="button" class="np-cta" data-npunlock="1">打開畫面</button></div></div>` : '';
     // 39ac5 12-15:新增 AI 夥伴的視窗本來只畫在共同對話中間那塊;在專案 / AI / 設定頁按「+ AI 夥伴」也要看得到(真的開席走這裡)
     const addDlg = S.add && tab !== 'talk' ? guideDim(addHtml()) : '';
     return `<div class="np-main">${npL(head)}<main class="np-body">${addDlg}${body}</main>${npL(foot)}${npL(lockOv)}</div>`;

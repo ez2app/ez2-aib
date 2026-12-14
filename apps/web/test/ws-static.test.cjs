@@ -12759,6 +12759,8 @@ lateChecks.push((async () => {
   }
   const z = vm.createContext({ askLang: () => 'zh-TW' }); vm.runInContext(blk + 'this.npL = npL;', z);
   ok(z.npL('<b>專案</b>') === '<b>專案</b>', 'reason: np_lang_zh_changed');
+  // afb95(9ad07 12-15):遮住畫面不是防線,字不能寫鎖定、保護
+  { const f = ws.slice(ws.indexOf('  const NP_L = ['), ws.indexOf('  function render()')); ok(!/畫面已鎖定|保護對話|解鎖繼續|現在就鎖定|Screen locked|keep the chat private/.test(f) && f.includes('畫面已遮住'), 'reason: np_cover_says_lock'); }
   // 共同對話左欄三個分頁:AI / 專案(按了開那個專案)/ 排程(即將開放)
   ok(ws.includes("[['ai', 'AI'], ['proj', '專案'], ['sched', '排程']]") && ws.includes("data-npproj=\"${esc(n.id)}\"") && ws.includes("AI 排程:即將開放"), 'reason: np_left_tabs');
   // 「+ AI 夥伴」在專案 / AI / 設定頁也要開得出視窗(真的開席走這個視窗)
