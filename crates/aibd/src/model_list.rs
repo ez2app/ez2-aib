@@ -49,11 +49,47 @@ pub struct Codex {
 /// A brand's own list (codex, agy).
 pub type Own = Codex;
 
-/// The list `brand` itself gave, now: codex's file, agy's last answer; no other brand has one.
-/// Blocking (codex: a file).
+const GROK_MODELS: &[(&str, &str)] = &[
+    ("grok-4.7", "Grok 4.7"),
+    ("grok-4.7-build-fast", "Grok 4.7 Fast"),
+    ("grok-4.6", "Grok 4.6"),
+    ("grok-4.5", "Grok 4.5"),
+];
+
+const COPILOT_MODELS: &[(&str, &str)] = &[
+    ("auto", "auto (Copilot 自動選)"),
+    ("gpt-5.6-sol", "gpt-5.6-sol"),
+    ("claude-sonnet-4.6", "claude-sonnet-4.6"),
+    ("claude-opus-4.6", "claude-opus-4.6"),
+];
+
+/// Read `<home>/.grok/models_cache.json` (`grok` 1.0.100 cache).
+pub fn read_grok(home: &Path) -> Option<Own> {
+    let p = home.join(".grok").join("models_cache.json");
+    let raw = std::fs::read_to_string(&p).ok()?;
+    let v: Value = serde_json::from_str(&raw).ok()?;
+    let fetched_at = v
+        .get("fetched_at")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let map = v.get("models")?.as_object()?;
+    let models = rows_ok(map.iter().map(|(id, entry)| {
+        let name = entry
+            .get("info")
+            .and_then(|i| i.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or(id.as_str());
+        (id.as_str(), name)
+    }));
+    (!models.is_empty()).then_some(Own { models, fetched_at })
+}
+
+/// The list `brand` itself gave, now: codex's file, grok's cache, agy's last answer.
+/// Blocking (codex / grok: a file).
 pub fn own_now(brand: &str) -> Option<Own> {
     match brand {
         "codex" => codex_home().and_then(|h| read_codex(&h)),
+        "grok" => crate::workspace::seat_login_home().and_then(|h| read_grok(&h)),
         "agy" => crate::agy_models::kept(),
         _ => None,
     }
@@ -242,6 +278,29 @@ pub fn models_of(
             }
             _ => (Vec::new(), "default_only"),
         },
+        "grok" => match own {
+            Some(c) if !c.models.is_empty() => (
+                c.models
+                    .iter()
+                    .map(|(i, l)| (i.clone(), l.clone(), "grok_cache"))
+                    .collect(),
+                "grok_cache",
+            ),
+            _ => (
+                GROK_MODELS
+                    .iter()
+                    .map(|(i, l)| ((*i).to_owned(), (*l).to_owned(), "grok_known"))
+                    .collect(),
+                "grok_known",
+            ),
+        },
+        "copilot" => (
+            COPILOT_MODELS
+                .iter()
+                .map(|(i, l)| ((*i).to_owned(), (*l).to_owned(), "copilot_known"))
+                .collect(),
+            "copilot_known",
+        ),
         _ => (Vec::new(), "default_only"),
     };
     let mut out: Vec<Value> = Vec::new();
@@ -303,6 +362,8 @@ pub fn add_to(
         r["models"] = Value::Array(models);
         r["models_source"] = json!(source);
         if source == "codex_cache" || source == AGY_CLI {
+            r["models_fetched_at"] = json!(mine.and_then(|c| c.fetched_at.clone()));
+        } else if source == "grok_cache" {
             r["models_fetched_at"] = json!(mine.and_then(|c| c.fetched_at.clone()));
         }
     }
@@ -412,7 +473,7 @@ mod tests {
             !listed("agy", "gemini-9", Some(&own)),
             "reason: unlisted_taken"
         );
-        let mut v = json!({"capabilities": {"providers": [{"id": "agy"}, {"id": "grok"}]}});
+        let mut v = json!({"capabilities": {"providers": [{"id": "agy"}, {"id": "other"}]}});
         let all = BTreeMap::from([("agy".to_owned(), own)]);
         add_to(&mut v, &BTreeMap::new(), &BTreeMap::new(), &all);
         let p = &v["capabilities"]["providers"];
@@ -514,5 +575,29 @@ mod tests {
         assert_eq!(label_of("gpt\u{202E}5\u{200B}-mini\u{2066}"), "gpt5-mini");
         assert_eq!(label_of("a\u{0007}b"), "ab");
         assert_eq!(label_of("GPT-5 Codex"), "GPT-5 Codex");
+    }
+
+    #[test]
+    fn grok_and_copilot_models_are_offered() {
+        let (gm, gs) = models_of("grok", None, &[], None);
+        assert_eq!(gs, "grok_known");
+        assert!(gm.iter().any(|r| r["id"] == "grok-4.7"));
+
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".grok")).unwrap();
+        std::fs::write(
+            d.path().join(".grok/models_cache.json"),
+            r#"{"fetched_at":"2026-12-14T06:04:05Z","models":{"grok-4.7":{"info":{"name":"Grok 4.7"}}}}"#,
+        )
+        .unwrap();
+        let own = read_grok(d.path()).unwrap();
+        let (gm2, gs2) = models_of("grok", None, &[], Some(&own));
+        assert_eq!(gs2, "grok_cache");
+        assert_eq!(gm2[0]["id"], "grok-4.7");
+
+        let (cm, cs) = models_of("copilot", None, &[], None);
+        assert_eq!(cs, "copilot_known");
+        assert!(cm.iter().any(|r| r["id"] == "auto"));
+        assert!(cm.iter().any(|r| r["id"] == "gpt-5.6-sol"));
     }
 }
