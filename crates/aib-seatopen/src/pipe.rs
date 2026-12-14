@@ -50,13 +50,8 @@ pub fn pipe_modes(provider: &str) -> &'static [&'static str] {
         // S89-live-2 r3: a dgrs codex seat still reads the user's ~/.codex/AGENTS.md (the 1.x
         // seat start-up it then runs); only a seat CODEX_HOME keeps it out, and how that
         // home shares the login is not measured yet. A safe seat has no tool to run it with.
-        "codex" => CODEX_MODES,
-        // AP31 (andymini 11-25 probe on grok 1.0.70): safe-only until work sandbox probes pass.
-        "grok" => &["safe"],
-        // AP30 (andymini 11-25 probe on copilot 1.0.103): safe-only.
-        "copilot" => &["safe"],
-        // B4 (08de5 11-28, agy 1.5.19): safe-only; every tool asks first and nobody answers
-        "agy" => &["safe"],
+        // 001c4 12-14: agy, grok, and copilot work seats are macOS-sandboxed only for now.
+        "codex" | "grok" | "copilot" | "agy" => CODEX_MODES,
         _ => &[],
     }
 }
@@ -617,23 +612,39 @@ fn argv_with(
             if !pipe_modes("copilot").contains(&mode) {
                 return Err(PipeRefused::ProviderMode("copilot".into(), mode.into()));
             }
-            let a = vec![
-                "copilot".to_owned(),
-                "--output-format".to_owned(),
-                "json".to_owned(),
-                "--available-tools".to_owned(),
-                "nonexistent_tool".to_owned(),
-                "--disable-builtin-mcps".to_owned(),
-                "--disallow-temp-dir".to_owned(),
-                "--deny-url".to_owned(),
-                "*".to_owned(),
-                "--no-custom-instructions".to_owned(),
-                "--model".to_owned(),
-                // no model given: copilot's own pick, never the user's config default (on this
-                // Mac a grok model copilot does not serve: every turn failed, EVIDENCE-brand-
-                // copilot-08de5-1125)
-                model.unwrap_or(COPILOT_ANY_MODEL).to_owned(),
-            ];
+            let a = if mode == "work" {
+                vec![
+                    "copilot".to_owned(),
+                    "--output-format".to_owned(),
+                    "json".to_owned(),
+                    "--disable-builtin-mcps".to_owned(),
+                    "--allow-all-tools".to_owned(),
+                    "--deny-tool".to_owned(),
+                    "shell(git *)".to_owned(),
+                    "--deny-tool".to_owned(),
+                    "write(.git/**)".to_owned(),
+                    "--model".to_owned(),
+                    model.unwrap_or(COPILOT_ANY_MODEL).to_owned(),
+                ]
+            } else {
+                vec![
+                    "copilot".to_owned(),
+                    "--output-format".to_owned(),
+                    "json".to_owned(),
+                    "--available-tools".to_owned(),
+                    "nonexistent_tool".to_owned(),
+                    "--disable-builtin-mcps".to_owned(),
+                    "--disallow-temp-dir".to_owned(),
+                    "--deny-url".to_owned(),
+                    "*".to_owned(),
+                    "--no-custom-instructions".to_owned(),
+                    "--model".to_owned(),
+                    // no model given: copilot's own pick, never the user's config default (on this
+                    // Mac a grok model copilot does not serve: every turn failed, EVIDENCE-brand-
+                    // copilot-08de5-1125)
+                    model.unwrap_or(COPILOT_ANY_MODEL).to_owned(),
+                ]
+            };
             Ok(a)
         }
         "grok" => {
@@ -641,23 +652,39 @@ fn argv_with(
                 return Err(PipeRefused::ProviderMode("grok".into(), mode.into()));
             }
             let grok_id_flag = if id_flag == RESUME_FLAG { "-r" } else { "-s" };
-            let mut a = vec![
-                "grok".to_owned(),
-                "--output-format".to_owned(),
-                "streaming-json".to_owned(),
-                "--permission-mode".to_owned(),
-                "plan".to_owned(),
-                "--disable-web-search".to_owned(),
-                "--no-subagents".to_owned(),
-                "--sandbox".to_owned(),
-                "readonly".to_owned(),
-                "--disallowed-tools".to_owned(),
-                GROK_SAFE_DISALLOWED.to_owned(),
-                "--deny".to_owned(),
-                "Read".to_owned(),
-                grok_id_flag.to_owned(),
-                session_id.to_owned(),
-            ];
+            let mut a = if mode == "work" {
+                vec![
+                    "grok".to_owned(),
+                    "--output-format".to_owned(),
+                    "streaming-json".to_owned(),
+                    "--permission-mode".to_owned(),
+                    "dontAsk".to_owned(),
+                    "--disable-web-search".to_owned(),
+                    "--no-subagents".to_owned(),
+                    "--no-memory".to_owned(),
+                    grok_id_flag.to_owned(),
+                    session_id.to_owned(),
+                ]
+            } else {
+                vec![
+                    "grok".to_owned(),
+                    "--output-format".to_owned(),
+                    "streaming-json".to_owned(),
+                    "--permission-mode".to_owned(),
+                    "plan".to_owned(),
+                    "--disable-web-search".to_owned(),
+                    "--no-subagents".to_owned(),
+                    "--no-memory".to_owned(),
+                    "--sandbox".to_owned(),
+                    "readonly".to_owned(),
+                    "--disallowed-tools".to_owned(),
+                    GROK_SAFE_DISALLOWED.to_owned(),
+                    "--deny".to_owned(),
+                    "Read".to_owned(),
+                    grok_id_flag.to_owned(),
+                    session_id.to_owned(),
+                ]
+            };
             if let Some(m) = model {
                 a.push("--model".into());
                 a.push(m.into());
@@ -669,6 +696,9 @@ fn argv_with(
         "agy" => {
             if !pipe_modes("agy").contains(&mode) {
                 return Err(PipeRefused::ProviderMode("agy".into(), mode.into()));
+            }
+            if mode == "work" {
+                return Ok(vec!["agy".to_owned(), "acp".to_owned()]);
             }
             let mut a: Vec<String> = [
                 "agy",
@@ -1161,6 +1191,9 @@ mod tests {
                 "reason: host_not_claude {p}"
             );
         }
+        #[cfg(target_os = "macos")]
+        assert_eq!(pipe_modes("agy"), ["safe", "work"]);
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(pipe_modes("agy"), ["safe"]);
         assert!(pipe_modes("gemini").is_empty());
     }

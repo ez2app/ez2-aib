@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 const WORK_SB: &str = include_str!("copilot_box_work.sb");
-const GIT_SB: &str = include_str!("copilot_box_git.sb");
+const GIT_SB: &str = include_str!("box_git.sb");
 
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const MACOS_MEASURED: &[u32] = &[15, 27];

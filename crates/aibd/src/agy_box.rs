@@ -31,7 +31,7 @@ use std::path::{Component, Path, PathBuf};
 const HEAD: &str = include_str!("agy_box_head.sb");
 const BRAIN: &str = include_str!("agy_box_brain.sb");
 const HANDS: &str = include_str!("agy_box_hands.sb");
-const GIT: &str = include_str!("agy_box_git.sb");
+const GIT: &str = include_str!("box_git.sb");
 
 /// macOS's own program that starts another one in a box.
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";

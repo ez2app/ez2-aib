@@ -2144,10 +2144,10 @@ fn open_refused_early(provider: &str, mode: &str, in_preview: bool) -> Option<Re
     None
 }
 
-/// Whether a work seat of `provider` opens off another's folder or a registered repo: not codex
-/// yet (the two refusals `codex_work_own_folder` and AI Dev Flow's team ask this one).
+/// Whether a work seat of `provider` opens off another's folder or a registered repo:
+/// explicit allowlist (`claude` only for now; `codex`, `agy`, `grok`, `copilot` use own folder).
 pub fn works_off_another(provider: &str) -> bool {
-    provider != "codex"
+    matches!(provider, "claude")
 }
 
 fn check_open(r: &RawOpen) -> Result<(), Refusal> {
