@@ -10276,7 +10276,8 @@
     if (nw) apPvRefresh();
   }
   // 清單是 aibd 在背景問的:換了才來一個事件,這裡只重讀一次,不輪詢
-  async function mdlReread() { const v = await soft(get('/api/v1/version')).catch(() => null); if (!v) return; S.version = v; if (S.add) render(); else renderSoft(); } // 新增 AI 的視窗開著:馬上看得到新清單
+  // 新增 AI 的視窗開著:馬上看得到新清單
+  async function mdlReread() { const v = await soft(get('/api/v1/version')).catch(() => null); if (!v) return; S.version = v; if (S.add) render(); else renderSoft(); }
   async function apPvRefresh() {
     const A = S.add; if (!A || Date.now() - (A.pvAt || 0) < 3000) return;
     A.pvAt = Date.now(); A.pvBusy = true; render();

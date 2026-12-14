@@ -56,9 +56,11 @@ pub fn kept() -> Option<Own> {
 
 /// Is it time to ask? One asking at a time, and not within [`FRESH`] of the last.
 fn due(k: &Kept, now: Instant) -> bool {
-    !k.asking
-        && k.asked
-            .is_none_or(|at| now.saturating_duration_since(at) >= FRESH)
+    if k.asking {
+        return false;
+    }
+    k.asked
+        .is_none_or(|at| now.saturating_duration_since(at) >= FRESH)
 }
 
 /// `agy models`' output: the lines `<id>\t<name>`; any other line (`Fetching available models...`)
