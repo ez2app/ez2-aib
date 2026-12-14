@@ -58,9 +58,24 @@ const GROK_MODELS: &[(&str, &str)] = &[
 
 const COPILOT_MODELS: &[(&str, &str)] = &[
     ("auto", "auto (Copilot 自動選)"),
-    ("gpt-5.6-sol", "gpt-5.6-sol"),
-    ("claude-sonnet-4.6", "claude-sonnet-4.6"),
-    ("claude-opus-4.6", "claude-opus-4.6"),
+    ("gpt-6-luna", "GPT-6 Luna"),
+    ("gpt-5.6-luna", "GPT-5.6 Luna"),
+    ("mai-code-2-flash", "MAI Code 2 Flash"),
+    ("mai-code-1.1-flash", "MAI-Code-1.1-Flash"),
+    ("claude-haiku-4.5", "Claude Haiku 4.5"),
+    ("gpt-4.1", "GPT-4.1"),
+    ("gpt-6.1-sol", "GPT-6.1 Sol"),
+    ("gpt-6-astra", "GPT-6 Astra"),
+    ("gpt-6-sol", "GPT-6 Sol"),
+    ("gpt-5.6-sol", "GPT-5.6 Sol"),
+    ("claude-opus-5.5", "Claude Opus 5.5"),
+    ("claude-sonnet-5.5", "Claude Sonnet 5.5"),
+    ("claude-haiku-5.5", "Claude Haiku 5.5"),
+    ("claude-fable-5.2", "Claude Fable 5.2"),
+    ("gemini-4-argon", "Gemini 4 Argon"),
+    ("gemini-3.8-flash", "Gemini 3.8 Flash"),
+    ("kimi-k3", "Kimi K3"),
+    ("mai-code-2", "MAI Code 2"),
 ];
 
 /// Read `<home>/.grok/models_cache.json` (`grok` 1.0.100 cache).
@@ -73,7 +88,7 @@ pub fn read_grok(home: &Path) -> Option<Own> {
         .and_then(Value::as_str)
         .map(str::to_owned);
     let map = v.get("models")?.as_object()?;
-    let models = rows_ok(map.iter().map(|(id, entry)| {
+    let mut models = rows_ok(map.iter().map(|(id, entry)| {
         let name = entry
             .get("info")
             .and_then(|i| i.get("name"))
@@ -81,6 +96,13 @@ pub fn read_grok(home: &Path) -> Option<Own> {
             .unwrap_or(id.as_str());
         (id.as_str(), name)
     }));
+    models.sort_by(|a, b| {
+        b.0.split('-')
+            .take(2)
+            .cmp(a.0.split('-').take(2))
+            .then_with(|| a.0.len().cmp(&b.0.len()))
+            .then_with(|| a.0.cmp(&b.0))
+    });
     (!models.is_empty()).then_some(Own { models, fetched_at })
 }
 
