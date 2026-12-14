@@ -213,7 +213,8 @@ pub fn parse(body: &Value, new_id: impl FnOnce() -> String) -> Result<Ask, Bad> 
         .and_then(Value::as_i64)
         .filter(|r| *r >= 0)
         .ok_or_else(|| bad("if_rev", "if_rev is the rev the page read"))?;
-    if !o.contains_key("idempotency_key") {
+    // a null key would pass as no key at all (18992 code L1): a write names a string
+    if !o.get("idempotency_key").is_some_and(Value::is_string) {
         return Err(bad(
             "idempotency_key",
             "every folder write has an idempotency_key",
@@ -575,6 +576,13 @@ mod tests {
         assert_eq!(
             p(json!({"type": DEL, "tab": "ai", "if_rev": 0, "folder_id": "nf_a"})),
             Err("idempotency_key")
+        );
+        assert_eq!(
+            p(
+                json!({"type": DEL, "tab": "ai", "if_rev": 0, "idempotency_key": null, "folder_id": "nf_a"})
+            ),
+            Err("idempotency_key"),
+            "reason: null_key_taken"
         );
     }
 
