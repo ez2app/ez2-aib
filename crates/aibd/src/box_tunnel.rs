@@ -164,7 +164,7 @@ async fn handle_conn(
     };
 
     let addrs = tokio::net::lookup_host((host.as_str(), TUNNEL_PORT)).await?;
-    let mut public_addrs: Vec<SocketAddr> = addrs
+    let public_addrs: Vec<SocketAddr> = addrs
         .filter(|a| classify(a.ip(), &[]) == Class::Public)
         .collect();
     if public_addrs.is_empty() {
@@ -176,13 +176,12 @@ async fn handle_conn(
         return Ok(());
     }
 
-    let target = public_addrs.remove(0);
-    let upstream = TcpStream::connect(target).await?;
-    write_all_stream(
-        &client,
-        b"HTTP/1.1 200 Connection Established\r\nConnection: close\r\n\r\n",
-    )
-    .await?;
+    let upstream = TcpStream::connect(public_addrs.as_slice()).await?;
+    write_all_stream(&client, b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+    let extra = &buf[head_end..];
+    if !extra.is_empty() {
+        write_all_stream(&upstream, extra).await?;
+    }
 
     tokio::select! {
         _ = stop_rx.changed() => {}

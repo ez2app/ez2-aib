@@ -3,8 +3,8 @@
 
 pub use crate::box_tunnel::TunnelHandle;
 
-/// Hosts `grok 1.0.100` may connect to over `HTTPS_PROXY` (measured on 1.0.100).
-pub const GROK_TUNNEL_HOSTS: &[&str] = &["api.x.ai", "accounts.x.ai"];
+/// Hosts `grok 1.0.100+` may connect to over `HTTPS_PROXY` (measured on 1.0.100 & 1.0.112).
+pub const GROK_TUNNEL_HOSTS: &[&str] = &["api.x.ai", "accounts.x.ai", "cli-chat-proxy.grok.com"];
 
 pub fn judge_connect(head: &str) -> Result<String, &'static str> {
     crate::box_tunnel::judge_connect(head, GROK_TUNNEL_HOSTS)

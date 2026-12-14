@@ -146,16 +146,18 @@ pub fn brain_words(b: &Brain<'_>, macos: Option<&str>) -> Result<Vec<OsString>, 
     let ports = [b.port, b.tunnel]
         .map(|p| format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"))
         .concat();
-    let settings_dir = b.state.join("antigravity-cli");
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let state_real = canon(b.state);
+    let settings_dir = state_real.join("antigravity-cli");
     let settings = settings_dir.join("settings.json");
     Ok(words(
         [HEAD, BRAIN, &ports].concat(),
         &[
-            ("AGY", b.program.to_path_buf()),
-            ("STATE", b.state.to_path_buf()),
+            ("AGY", canon(b.program)),
+            ("STATE", state_real),
             ("SETTINGS_DIR", settings_dir),
             ("SETTINGS", settings),
-            ("WORK", b.work.to_path_buf()),
+            ("WORK", canon(b.work)),
         ],
     ))
 }

@@ -199,10 +199,17 @@ pub fn is_agy_work_argv(argv: &[String]) -> bool {
 
 /// Refusal reason when an agy `work` argv is malformed.
 pub fn agy_work_refusal(argv: &[String]) -> Option<String> {
-    if argv.len() == 2 && argv.get(1).map(String::as_str) == Some("acp") {
-        None
-    } else {
-        Some("missing:acp".to_owned())
+    if argv.get(1).map(String::as_str) != Some("acp") {
+        return Some("missing:acp".to_owned());
+    }
+    match argv.len() {
+        2 => None,
+        4 if argv.get(2).map(String::as_str) == Some("--model")
+            && argv.get(3).is_some_and(|m| crate::model_shape(m)) =>
+        {
+            None
+        }
+        _ => Some("unexpected:agy_work_arg".to_owned()),
     }
 }
 
@@ -796,7 +803,12 @@ fn argv_with(
                 return Err(PipeRefused::ProviderMode("agy".into(), mode.into()));
             }
             if mode == "work" {
-                return Ok(vec!["agy".to_owned(), "acp".to_owned()]);
+                let mut a = vec!["agy".to_owned(), "acp".to_owned()];
+                if let Some(m) = model {
+                    a.push("--model".into());
+                    a.push(m.into());
+                }
+                return Ok(a);
             }
             let mut a: Vec<String> = [
                 "agy",

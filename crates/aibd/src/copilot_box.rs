@@ -46,10 +46,11 @@ pub fn work_words(b: &CopilotWorkBox<'_>, macos: Option<&str>) -> Result<Vec<OsS
     if b.work == b.user_home {
         return Err("copilot_box work folder cannot be user_home".to_owned());
     }
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let cargo = b.user_home.join(".cargo");
     let mut out = Vec::new();
     for (k, v) in [
-        ("COPILOT_BIN_DIR", b.copilot_bin_dir.as_os_str().to_owned()),
+        ("COPILOT_BIN_DIR", canon(b.copilot_bin_dir).into_os_string()),
         (
             "TOOLCHAINS",
             b.user_home
@@ -60,25 +61,25 @@ pub fn work_words(b: &CopilotWorkBox<'_>, macos: Option<&str>) -> Result<Vec<OsS
         ("CARGO_BIN", cargo.join("bin").into_os_string()),
         ("CARGO_REGISTRY", cargo.join("registry").into_os_string()),
         ("CARGO_GIT", cargo.join("git").into_os_string()),
-        ("STATE", b.state.as_os_str().to_owned()),
-        ("TMP", b.tmp.as_os_str().to_owned()),
-        ("WORK", b.work.as_os_str().to_owned()),
+        ("STATE", canon(b.state).into_os_string()),
+        ("TMP", canon(b.tmp).into_os_string()),
+        ("WORK", canon(b.work).into_os_string()),
         (
             "USER_COPILOT",
             b.user_home.join(".copilot").into_os_string(),
         ),
         ("USER_SSH", b.user_home.join(".ssh").into_os_string()),
-        (
-            "TUNNEL",
-            OsString::from(format!("localhost:{}", b.tunnel_port)),
-        ),
     ] {
         let mut arg = OsString::from(format!("-D{k}="));
         arg.push(v);
         out.push(arg);
     }
+    let profile = format!(
+        "{WORK_SB}\n(allow network-outbound (remote ip \"localhost:{}\"))\n",
+        b.tunnel_port
+    );
     out.push(OsString::from("-p"));
-    out.push(OsString::from(WORK_SB));
+    out.push(OsString::from(profile));
     Ok(out)
 }
 

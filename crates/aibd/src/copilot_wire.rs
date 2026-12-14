@@ -73,15 +73,64 @@ pub fn work_args(base: &[String]) -> Vec<String> {
 
 /// Build environment overrides for a `copilot` `work` seat (`COPILOT_HOME`, `HTTPS_PROXY`).
 pub fn work_env(env: &mut Vec<(String, String)>, copilot_home: &Path, tunnel_port: u16) {
-    let drop_keys = ["COPILOT_HOME", "HTTPS_PROXY", "HTTP_PROXY"];
+    let drop_keys = [
+        "COPILOT_HOME",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "HOME",
+        "XDG_CACHE_HOME",
+        "TMPDIR",
+    ];
     env.retain(|(k, _)| !drop_keys.iter().any(|d| k.eq_ignore_ascii_case(d)));
+    let home_s = copilot_home.to_string_lossy().into_owned();
+    env.push(("HOME".to_owned(), home_s.clone()));
     env.push((
-        "COPILOT_HOME".to_owned(),
-        copilot_home.to_string_lossy().into_owned(),
+        "XDG_CACHE_HOME".to_owned(),
+        copilot_home.join("cache").to_string_lossy().into_owned(),
     ));
+    env.push((
+        "TMPDIR".to_owned(),
+        copilot_home.join("tmp").to_string_lossy().into_owned(),
+    ));
+    env.push(("COPILOT_HOME".to_owned(), home_s));
     let proxy = format!("http://127.0.0.1:{tunnel_port}");
     env.push(("HTTPS_PROXY".to_owned(), proxy.clone()));
     env.push(("HTTP_PROXY".to_owned(), proxy));
+    env.push((
+        "SSL_CERT_FILE".to_owned(),
+        "/private/etc/ssl/cert.pem".to_owned(),
+    ));
+    env.push((
+        "NODE_EXTRA_CA_CERTS".to_owned(),
+        "/private/etc/ssl/cert.pem".to_owned(),
+    ));
+    if !env.iter().any(|(k, _)| {
+        matches!(
+            k.as_str(),
+            "COPILOT_GITHUB_TOKEN" | "GH_TOKEN" | "GITHUB_TOKEN"
+        )
+    }) {
+        if let Some(tok) = read_gh_token() {
+            env.push(("COPILOT_GITHUB_TOKEN".to_owned(), tok));
+        }
+    }
+}
+
+fn read_gh_token() -> Option<String> {
+    for bin in ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "gh"] {
+        if let Ok(out) = std::process::Command::new(bin)
+            .args(["auth", "token"])
+            .output()
+        {
+            if out.status.success() {
+                let tok = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                if !tok.is_empty() {
+                    return Some(tok);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Build `copilot` args for one turn: the seat's words, and `--resume=<sid>` once turn 1

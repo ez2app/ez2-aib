@@ -264,6 +264,11 @@ pub fn spawn(
     });
 
     let prog = PathBuf::from(&spec.argv[0]);
+    let requested_model = spec
+        .argv
+        .windows(2)
+        .find(|w| w[0] == "--model")
+        .map(|w| w[1].clone());
     let work_dir = spec.cwd.clone();
     let data_dir = data_dir.to_path_buf();
     let user_home = crate::workspace::seat_login_home().unwrap_or_else(|| PathBuf::from("/tmp"));
@@ -347,6 +352,10 @@ pub fn spawn(
             env.push(("HTTPS_PROXY".to_owned(), proxy.clone()));
             env.push(("HTTP_PROXY".to_owned(), proxy));
             env.push((
+                "SSL_CERT_FILE".to_owned(),
+                "/private/etc/ssl/cert.pem".to_owned(),
+            ));
+            env.push((
                 "ANTIGRAVITY_SERVER_CSRF_TOKEN".to_owned(),
                 launch.csrf_token.clone(),
             ));
@@ -423,6 +432,7 @@ pub fn spawn(
             let _ = writeln!(sin, "{new_req}");
             let _ = sin.flush();
             let mut acp_session_id = String::new();
+            let mut default_model: Option<String> = None;
             line.clear();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
@@ -438,6 +448,12 @@ pub fn spawn(
                             .as_str()
                             .unwrap_or_default()
                             .to_owned();
+                        default_model = v["result"]["models"]["availableModels"]
+                            .as_array()
+                            .and_then(|arr| arr.first())
+                            .and_then(|m| m["modelId"].as_str())
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
                         let mode_id = v["result"]["modes"]["currentModeId"].as_str();
                         if let Err(why) = check_mode(mode_id) {
                             emit_line(
@@ -460,6 +476,33 @@ pub fn spawn(
             }
 
             let mut rpc_id: u64 = 3;
+            let chosen_model = requested_model
+                .or(default_model)
+                .unwrap_or_else(|| "gemini-4-neon-medium".to_owned());
+            let set_model_id = rpc_id;
+            rpc_id += 1;
+            let set_model_req = json!({
+                "jsonrpc": "2.0",
+                "id": set_model_id,
+                "method": "session/set_model",
+                "params": {
+                    "sessionId": acp_session_id,
+                    "modelId": chosen_model
+                }
+            });
+            let _ = writeln!(sin, "{set_model_req}");
+            let _ = sin.flush();
+            line.clear();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                    if v.get("id").and_then(Value::as_u64) == Some(set_model_id) {
+                        tracing::debug!(model = %chosen_model, resp = %v, "agy session/set_model");
+                        break;
+                    }
+                }
+                line.clear();
+            }
+
             let mut is_first = true;
             while let Ok(raw_in) = in_rx.recv() {
                 if st.stopping.load(Ordering::SeqCst) {
@@ -482,7 +525,7 @@ pub fn spawn(
                     "method": "session/prompt",
                     "params": {
                         "sessionId": acp_session_id,
-                        "prompt": [text_only_prompt(&full_prompt)]
+                        "prompt": text_only_prompt(&full_prompt)
                     }
                 });
                 if writeln!(sin, "{req}").is_err() || sin.flush().is_err() {

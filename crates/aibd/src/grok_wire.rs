@@ -376,8 +376,17 @@ pub fn work_env(env: &mut Vec<(String, String)>, auth_path: &Path, tunnel_port: 
         "HTTPS_PROXY",
         "HTTP_PROXY",
         "OTEL_SDK_DISABLED",
+        "HOME",
+        "TMPDIR",
     ];
     env.retain(|(k, _)| !drop_keys.iter().any(|d| k.eq_ignore_ascii_case(d)));
+    if let Some(state_dir) = auth_path.parent() {
+        env.push(("HOME".to_owned(), state_dir.to_string_lossy().into_owned()));
+        env.push((
+            "TMPDIR".to_owned(),
+            state_dir.join("tmp").to_string_lossy().into_owned(),
+        ));
+    }
     env.push((
         "GROK_AUTH_PATH".to_owned(),
         auth_path.to_string_lossy().into_owned(),
@@ -385,6 +394,10 @@ pub fn work_env(env: &mut Vec<(String, String)>, auth_path: &Path, tunnel_port: 
     let proxy = format!("http://127.0.0.1:{tunnel_port}");
     env.push(("HTTPS_PROXY".to_owned(), proxy.clone()));
     env.push(("HTTP_PROXY".to_owned(), proxy));
+    env.push((
+        "SSL_CERT_FILE".to_owned(),
+        "/private/etc/ssl/cert.pem".to_owned(),
+    ));
     env.push(("OTEL_SDK_DISABLED".to_owned(), "true".to_owned()));
 }
 

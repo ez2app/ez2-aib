@@ -637,9 +637,8 @@ fn run_turn(
                     Some(macos),
                 )
                 .map_err(|e| format!("grok work sandbox: {e}"))?;
-                turn_spec.argv = prefix
-                    .into_iter()
-                    .map(|o| o.to_string_lossy().into_owned())
+                turn_spec.argv = std::iter::once("/usr/bin/sandbox-exec".to_owned())
+                    .chain(prefix.into_iter().map(|o| o.to_string_lossy().into_owned()))
                     .chain(turn_spec.argv)
                     .collect();
             }
@@ -666,9 +665,8 @@ fn run_turn(
                     Some(macos),
                 )
                 .map_err(|e| format!("copilot work sandbox: {e}"))?;
-                turn_spec.argv = prefix
-                    .into_iter()
-                    .map(|o| o.to_string_lossy().into_owned())
+                turn_spec.argv = std::iter::once("/usr/bin/sandbox-exec".to_owned())
+                    .chain(prefix.into_iter().map(|o| o.to_string_lossy().into_owned()))
                     .chain(turn_spec.argv)
                     .collect();
             }
@@ -934,8 +932,13 @@ pub fn spawn_with_work(
                 let began = Instant::now();
                 let prompt = prompt_text(&turn_prompt(persona.as_deref(), &text, turn == 0));
                 let wrapped: String;
+                let prompt_dir = match work_cfg.as_ref() {
+                    Some(TurnWork::Grok { tmp_dir, .. })
+                    | Some(TurnWork::Copilot { tmp_dir, .. }) => tmp_dir.as_path(),
+                    None => turns.prompt_dir.as_path(),
+                };
                 let (args, file, stdin_prompt) = match brand.prompt_by() {
-                    PromptBy::File => match write_prompt_file(&turns.prompt_dir, &prompt) {
+                    PromptBy::File => match write_prompt_file(prompt_dir, &prompt) {
                         Ok(path) => {
                             let args = brand.turn_args(&spec_bg.argv, turn, Some(&path));
                             (args, Some(PromptGuard(path)), None)
