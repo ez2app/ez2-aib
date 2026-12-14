@@ -14675,9 +14675,9 @@
   }
   function npIdleGet() {
     if (S.npIdleSec == null) {
-      let v = 300;
+      let v = 0; // 9ad07 12-15(afb95):遮罩不是防線,預設不遮;設定裡自己打開
       try { const raw = localStorage.getItem(NP_IDLE_KEY); if (raw != null) v = Number(raw); } catch (e) { /* 沒關係 */ }
-      S.npIdleSec = [0, 60, 300, 600, 1800].includes(v) ? v : 300;
+      S.npIdleSec = [0, 60, 300, 600, 1800].includes(v) ? v : 0;
     }
     return S.npIdleSec;
   }
