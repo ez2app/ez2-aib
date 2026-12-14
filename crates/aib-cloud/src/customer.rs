@@ -231,7 +231,34 @@ pub enum OwnerRequest<'a> {
         /// The name as sent; checked for shape only ([`crate::edge::valid_domain`]).
         name: &'a str,
     },
+    /// The SSH keys of one site (customer SSH, P4-a). The key or fingerprint itself never
+    /// travels in the line (its grammar has no upper case, `+`, `/` or `=`): the host reads
+    /// that one line from stdin, decodes it and works out the fingerprint itself.
+    SshKey {
+        /// The site's code as sent; checked for shape only.
+        site: &'a str,
+        /// What is asked of its keys.
+        action: SshKeyAction,
+    },
 }
+
+/// What is asked about a site's SSH keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SshKeyAction {
+    /// The keys, the asking member's own requests, how to connect. Changes nothing.
+    List,
+    /// Ask for one's own public key (stdin) to be put on the site for `days` (1..=365):
+    /// a request (`R-…`) is written; nothing reaches the site until it is confirmed.
+    Request {
+        /// How long the key is to stay, in days.
+        days: u16,
+    },
+    /// Take a key (its `SHA256:` fingerprint on stdin) off the site now.
+    Remove,
+}
+
+/// The longest a customer may ask a key to stay, in days.
+pub const SSH_KEY_DAYS_MAX: u16 = 365;
 
 /// What is asked about a domain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +277,7 @@ impl OwnerRequest<'_> {
             OwnerRequest::Site { request, .. } => request.writes(),
             OwnerRequest::Create { .. } => true,
             OwnerRequest::Domain { action, .. } => action == DomainAction::Add,
+            OwnerRequest::SshKey { action, .. } => action != SshKeyAction::List,
         }
     }
 
@@ -263,6 +291,9 @@ impl OwnerRequest<'_> {
             // the host opens a site in the background (E1); binding a domain is PR C
             OwnerRequest::Create { .. } => true, // E1
             OwnerRequest::Domain { .. } => false,
+            // the host answers "not available yet" until the request store is in (18992 / afb95
+            // REVIEW-pr1011 N2 / N3)
+            OwnerRequest::SshKey { .. } => false,
         }
     }
 }
@@ -326,6 +357,26 @@ pub fn parse_owner_request(line: &str) -> Result<OwnerRequest<'_>, Refused> {
                     return Err(Refused::BadArguments);
                 }
                 return Ok(OwnerRequest::Domain { site, action, name });
+            }
+            if let ["ssh-key", more @ ..] = rest.as_slice() {
+                let action = match more {
+                    ["list"] => SshKeyAction::List,
+                    ["remove"] => SshKeyAction::Remove,
+                    ["request", days] => {
+                        let ok = !days.is_empty()
+                            && days.len() <= 3
+                            && days.bytes().all(|b| b.is_ascii_digit())
+                            && !days.starts_with('0');
+                        let days: u16 = days
+                            .parse()
+                            .ok()
+                            .filter(|d| ok && (1..=SSH_KEY_DAYS_MAX).contains(d))
+                            .ok_or(Refused::BadArguments)?;
+                        SshKeyAction::Request { days }
+                    }
+                    _ => return Err(Refused::BadArguments),
+                };
+                return Ok(OwnerRequest::SshKey { site, action });
             }
             let rest = rest.join(" ");
             // the rest is a site request, checked by the site grammar (no dots there)
@@ -407,6 +458,9 @@ impl OwnerRequest<'_> {
             // looking at a name's DNS shows nothing of ours, but it is the first half of
             // binding it: the same right as the binding
             OwnerRequest::Domain { .. } => Operation::Publish,
+            // a site's keys are who may reach the site at all: the owner's and admin's, as
+            // the login link (5b560 12-10: only the site's owner / admin manage SSH keys)
+            OwnerRequest::SshKey { .. } => Operation::Administer,
         }
     }
 }
@@ -424,6 +478,10 @@ impl OwnerRequest<'_> {
 /// | `create` | yes | yes | — | — | — | — |
 /// | `administer` (login link) | yes | yes | — | — | — | — |
 ///
+/// `ssh` (a person the customer lets into one site by ssh) is ours, not Ez2.PAGE's, and may do
+/// none of these: it opens no request, no link and no list, only its own key's login
+/// ([`crate::roster`]). Every operation names who may, so a new one is not the `ssh` role's.
+///
 /// So, as there: an editor works on a site but changing what is live is the
 /// publisher's, and figures and logs are the analyst's. `admin` is the platform's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,6 +498,8 @@ pub enum Role {
     Analyst,
     /// Sees what is there.
     Viewer,
+    /// Logs in to one site by ssh, and nothing else (a roster's `ssh` member).
+    Ssh,
 }
 
 impl Role {
@@ -452,15 +512,18 @@ impl Role {
             "publisher" => Role::Publisher,
             "analyst" => Role::Analyst,
             "viewer" => Role::Viewer,
+            "ssh" => Role::Ssh,
             _ => return None,
         })
     }
 
     /// Whether this role alone may do an operation: Ez2.PAGE's policy table.
     pub fn may(self, operation: Operation) -> bool {
-        use Role::{Admin, Analyst, Editor, Owner, Publisher};
+        use Role::{Admin, Analyst, Editor, Owner, Publisher, Viewer};
         match operation {
-            Operation::ReadPrivate => true,
+            Operation::ReadPrivate => {
+                matches!(self, Owner | Admin | Editor | Publisher | Analyst | Viewer)
+            }
             Operation::Edit => matches!(self, Owner | Admin | Editor),
             Operation::Publish => matches!(self, Owner | Admin | Publisher),
             Operation::ViewAnalytics => matches!(self, Owner | Admin | Analyst),
@@ -473,11 +536,12 @@ impl Role {
 
 /// The roles of a key, out of the comma-separated word in its entry (`editor,publisher`).
 /// `None` when the word is empty, names a role twice or names something that is not a
-/// role: an entry we wrote wrongly gives no rights at all rather than some.
+/// role: an entry we wrote wrongly gives no rights at all rather than some. `ssh` is no role of
+/// an entry: who has it has no entry key.
 pub fn parse_roles(word: &str) -> Option<alloc::vec::Vec<Role>> {
     let mut roles = alloc::vec::Vec::new();
     for part in word.split(',') {
-        let role = Role::parse(part)?;
+        let role = Role::parse(part).filter(|r| *r != Role::Ssh)?;
         if roles.contains(&role) {
             return None;
         }
@@ -646,6 +710,74 @@ pub fn status_view(site: Option<&str>, results: &[CheckResult]) -> Value {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// Customer SSH keys (P4-a): three words, the key or fingerprint never in the line, at
+    /// most 365 days, the owner's and admin's only.
+    #[test]
+    fn a_site_s_ssh_keys_are_three_words_and_the_admin_s() {
+        let k = |a| OwnerRequest::SshKey {
+            site: "s-7jaygm",
+            action: a,
+        };
+        assert_eq!(
+            parse_owner_request("site s-7jaygm ssh-key list"),
+            Ok(k(SshKeyAction::List))
+        );
+        assert_eq!(
+            parse_owner_request("site s-7jaygm ssh-key remove"),
+            Ok(k(SshKeyAction::Remove))
+        );
+        assert_eq!(
+            parse_owner_request("site s-7jaygm ssh-key request 90"),
+            Ok(k(SshKeyAction::Request { days: 90 }))
+        );
+        assert_eq!(
+            parse_owner_request("site s-7jaygm ssh-key request 365"),
+            Ok(k(SshKeyAction::Request { days: 365 }))
+        );
+        for bad in [
+            "site s-7jaygm ssh-key",
+            "site s-7jaygm ssh-key list all",
+            "site s-7jaygm ssh-key request",
+            "site s-7jaygm ssh-key request 0",
+            "site s-7jaygm ssh-key request 366",
+            "site s-7jaygm ssh-key request 090",
+            "site s-7jaygm ssh-key request 9999",
+            "site s-7jaygm ssh-key remove sha256",
+            "site s-7jaygm ssh-key add",
+        ] {
+            assert_eq!(
+                parse_owner_request(bad),
+                Err(Refused::BadArguments),
+                "reason: ssh_key_line_taken {bad:?}"
+            );
+        }
+        // a key or a fingerprint in the line is refused by the line's characters
+        for bad in [
+            "site s-7jaygm ssh-key remove SHA256:abc",
+            "site s-7jaygm ssh-key request 90 ssh-ed25519 AAAAC3Nz+/=",
+        ] {
+            assert_eq!(parse_owner_request(bad), Err(Refused::Malformed), "{bad:?}");
+        }
+        let r = parse_owner_request("site s-7jaygm ssh-key list").unwrap();
+        assert_eq!(
+            r.operation(),
+            Operation::Administer,
+            "reason: ssh_key_not_admin_only"
+        );
+        assert!(!r.writes());
+        assert!(parse_owner_request("site s-7jaygm ssh-key remove")
+            .unwrap()
+            .writes());
+        for role in [Role::Editor, Role::Publisher, Role::Analyst, Role::Viewer] {
+            assert!(
+                !role.may(r.operation()),
+                "reason: ssh_key_not_admin_only {role:?}"
+            );
+        }
+        assert!(Role::Owner.may(r.operation()) && Role::Admin.may(r.operation()));
+        assert!(!r.offered(), "reason: ssh_key_offered_before_the_host");
+    }
 
     #[test]
     fn the_whole_grammar() {
@@ -1026,12 +1158,17 @@ mod tests {
             Role::Publisher,
             Role::Analyst,
             Role::Viewer,
+            Role::Ssh,
         ];
         let who = |operation: Operation| -> alloc::vec::Vec<Role> {
             all.iter().copied().filter(|r| r.may(operation)).collect()
         };
         // the table, row by row, as ez2-page-tenant-authorization has it
-        assert_eq!(who(Operation::ReadPrivate), all);
+        assert_eq!(
+            who(Operation::ReadPrivate),
+            all[..6],
+            "reason: ssh_reads_nothing"
+        );
         assert_eq!(
             who(Operation::Edit),
             [Role::Owner, Role::Admin, Role::Editor]
@@ -1090,6 +1227,8 @@ mod tests {
             "Editor",
             "root",
             "editor publisher",
+            "ssh",
+            "owner,ssh",
         ] {
             assert_eq!(parse_roles(bad), None, "{bad:?}");
         }

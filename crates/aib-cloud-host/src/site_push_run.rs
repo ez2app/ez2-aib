@@ -7,6 +7,7 @@
 use crate::gate::{self, TableRule};
 use crate::site_operation_dispatch as d;
 use crate::site_operation_worker::{op_time, Done, WorkPlace, SITE_TENANTS, START_GRACE_SECS};
+use crate::site_push_back::{self as back, Kept, Mark};
 use crate::site_push_plan::{self as plan, PlanV2};
 use crate::site_push_stage::{self as stage, Stage, Who};
 use crate::site_push_tar as tar;
@@ -21,6 +22,8 @@ pub const LEDGER: &str = "ledger";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushJob {
     pub gate_tenant: String,
+    /// the card that asked
+    pub serial: String,
     pub tenant: String,
     pub plan_id: String,
     /// the container code (the table's 2nd word, the plan's target): root's ledger folder and stage marker
@@ -45,6 +48,24 @@ pub struct Package {
     /// each file with the SHA-256 of its bytes in the package (the last entry of a name wins, as
     /// tar -x leaves it), sorted: what must be on the site after the unpack
     pub sums: Vec<(String, String)>,
+    /// the folders in it or above its files, `<slug>` too, the deepest first
+    pub dirs: Vec<String>,
+}
+
+/// Every folder of a package, named in it or only above a file, the deepest first.
+fn folders(r: &tar::Read) -> Vec<String> {
+    let mut v = std::collections::BTreeSet::new();
+    for e in &r.entries {
+        if e.dir {
+            v.insert(e.path.clone());
+        }
+        v.extend(
+            e.path
+                .match_indices('/')
+                .map(|(i, _)| e.path[..i].to_owned()),
+        );
+    }
+    v.into_iter().rev().collect()
 }
 
 fn sha_hex(b: &[u8]) -> String {
@@ -177,6 +198,7 @@ impl Head {
     fn job(&self, pkg_sha256: &str, pkg_bytes: u64) -> PushJob {
         PushJob {
             gate_tenant: self.gate_tenant.clone(),
+            serial: self.serial.clone(),
             tenant: self.tenant.clone(),
             plan_id: self.plan_id.clone(),
             code: self.p.target.clone(),
@@ -286,7 +308,14 @@ fn check_push(h: &Head, st: Stage) -> Result<(PushJob, Package), &'static str> {
         .collect::<std::collections::BTreeMap<_, _>>()
         .into_iter()
         .collect();
-    Ok((h.job(sha, size), Package { bytes, files, sums }))
+    let dirs = folders(&r);
+    let pkg = Package {
+        bytes,
+        files,
+        sums,
+        dirs,
+    };
+    Ok((h.job(sha, size), pkg))
 }
 
 /// The site's home page as the host reads it inside the container.
@@ -297,7 +326,7 @@ pub enum Health {
     Broken,
 }
 
-/// The most root keeps of a site's old folder on the host (afb95 M1): counted by root as the
+/// The most root keeps of a site's old files on the host (afb95 M1): counted by root as the
 /// bytes arrive, never the container's own word.
 pub const OLD_MAX: u64 = 64 * 1024 * 1024;
 
@@ -305,21 +334,36 @@ pub const OLD_MAX: u64 = 64 * 1024 * 1024;
 /// the site's own user, each with its own time limit (afb95 N1); tests record. `Err(())` = the
 /// step could not be carried out.
 pub trait PushHost {
+    /// Asked once the lock is held: whether the card that asked may still. `Err` is the result
+    /// code; nothing is changed.
+    fn still(&mut self) -> Result<(), &'static str>;
     fn health(&mut self, job: &PushJob) -> Result<Health, ()>;
     /// free KiB on the site's file system
     fn free_kib(&mut self, job: &PushJob) -> Result<u64, ()>;
     /// `sha256sum -z` of every file under `<kind>s/<slug>/` as the container printed it (read
     /// with [`sums`]); `None` when the folder is not there
     fn files(&mut self, job: &PushJob) -> Result<Option<Vec<u8>>, ()>;
-    /// the old folder as a tar, written into `to` (root's own file; [`push`] counts and stops it)
-    fn save_old(&mut self, job: &PushJob, to: &mut dyn std::io::Write) -> Result<(), ()>;
+    /// what under `<kind>s/<slug>` is no plain file: find's letter and the path, NUL-ended
+    fn shape(&mut self, job: &PushJob) -> Result<Vec<u8>, ()>;
+    /// these files (`<slug>/…`) as a tar, written into `to` (root's own file; [`save_old`] counts
+    /// and stops it)
+    fn save_old(
+        &mut self,
+        job: &PushJob,
+        names: &[String],
+        to: &mut dyn std::io::Write,
+    ) -> Result<(), ()>;
+    /// root's tar compared with the site: its names, a line each; an error when a file differs
+    fn same(&mut self, job: &PushJob, from: &Path) -> Result<Vec<u8>, ()>;
     /// whether the plugin / theme is active (wp, read-only form, as the site's user)
     fn active(&mut self, job: &PushJob) -> Result<bool, ()>;
     /// the package into `<kind>s/`
     fn unpack(&mut self, job: &PushJob, pkg: &[u8]) -> Result<(), ()>;
     fn reload(&mut self, job: &PushJob) -> Result<(), ()>;
-    /// remove these files (`<slug>/…`); `whole`: the slug's folder was not there before, remove it
-    fn remove(&mut self, job: &PushJob, files: &[String], whole: bool) -> Result<(), ()>;
+    /// a moment for PHP to see changed files by itself, after a reload refused
+    fn settle(&mut self);
+    /// remove these files, then those of these folders that are empty; no link is followed
+    fn remove(&mut self, job: &PushJob, files: &[String], dirs: &[String]) -> Result<(), ()>;
     /// root's old tar back into `<kind>s/`
     fn put_back(&mut self, job: &PushJob, from: &Path) -> Result<(), ()>;
     /// free bytes on the host's own file system under root's push folder `dir` (statvfs, root's
@@ -327,9 +371,9 @@ pub trait PushHost {
     fn root_free(&mut self, dir: &Path) -> Result<u64, ()>;
 }
 
-/// The room root wants on its own push folder's file system before it keeps an old folder
-/// (afb95 M2): the old tar at its most and as much again.
-pub const ROOT_ROOM: u64 = 2 * OLD_MAX;
+/// The room root wants on its own push folder's file system before it keeps old files (afb95 M2):
+/// the standing push's, this one's, and `after.tar`, each at its most.
+pub const ROOT_ROOM: u64 = 3 * OLD_MAX;
 
 /// `sha256sum -z` output (`<64 hex>  <name>\0` each) as untrusted words: every name under
 /// `<slug>/`, valid UTF-8, no newline (afb95 N2), sorted. `push_bad_name` otherwise.
@@ -365,21 +409,14 @@ pub fn sums(out: &[u8], slug: &str) -> Result<Vec<(String, String)>, &'static st
 }
 
 /// What [`sums`] reads: `<sum>  <name>\0` each.
-fn printed(v: &[(String, String)]) -> Vec<u8> {
+pub fn printed(v: &[(String, String)]) -> Vec<u8> {
     v.iter()
         .flat_map(|(n, s)| format!("{s}  {n}\0").into_bytes())
         .collect()
 }
 
-/// In a push's keep folder: the files the push added, with their sums ([`printed`]).
-const ADDED: &str = "added";
-/// In a push's keep folder: the old folder's sums ([`printed`]) when there was one…
-const OLD_SUMS: &str = "old.sums";
-/// …or this empty file when there was none.
-const OLD_NONE: &str = "old.none";
-
 /// One of root's own files in a keep folder, made new (0600, no link followed) and synced.
-fn keep_new(keep: &Path, name: &str, body: &[u8]) -> std::io::Result<()> {
+pub fn keep_new(keep: &Path, name: &str, body: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut f = std::fs::OpenOptions::new()
@@ -393,7 +430,7 @@ fn keep_new(keep: &Path, name: &str, body: &[u8]) -> std::io::Result<()> {
 }
 
 /// One of root's own files in a keep folder read back: a plain file, never a link.
-fn keep_read(keep: &Path, name: &str) -> Option<Vec<u8>> {
+pub fn keep_read(keep: &Path, name: &str) -> Option<Vec<u8>> {
     use std::io::Read;
     use std::os::unix::fs::OpenOptionsExt;
     let f = std::fs::OpenOptions::new()
@@ -408,29 +445,6 @@ fn keep_read(keep: &Path, name: &str) -> Option<Vec<u8>> {
     // afb95 M1: longer than root ever writes is refused, never read in part
     f.take(OLD_MAX + 1).read_to_end(&mut b).ok()?;
     (b.len() as u64 <= OLD_MAX).then_some(b)
-}
-
-/// What a push kept for its undo: the files it added, and the old folder's sums (`None`: the
-/// folder was not there). `None` when any of it is missing or not as root wrote it.
-#[allow(clippy::type_complexity)]
-fn kept(keep: &Path, slug: &str) -> Option<(Vec<String>, Option<Vec<(String, String)>>)> {
-    let added: Vec<String> = sums(&keep_read(keep, ADDED)?, slug)
-        .ok()?
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect();
-    let old = match (keep_read(keep, OLD_SUMS), keep_read(keep, OLD_NONE)) {
-        (Some(s), None) => {
-            // the old folder's own tar is what goes back
-            std::fs::symlink_metadata(keep.join("old.tar"))
-                .ok()
-                .filter(std::fs::Metadata::is_file)?;
-            Some(sums(&s, slug).ok()?)
-        }
-        (None, Some(n)) if n.is_empty() => None,
-        _ => return None,
-    };
-    Some((added, old))
 }
 
 /// Root's own file, made new, that takes no more than [`OLD_MAX`] bytes.
@@ -455,8 +469,13 @@ impl std::io::Write for Capped {
     }
 }
 
-/// The old folder into `to` through [`Capped`]: `Err(code)` leaves no file behind.
-fn save_old(host: &mut dyn PushHost, job: &PushJob, to: &Path) -> Result<(), &'static str> {
+/// These files into `to` through [`Capped`]: `Err(code)` leaves no file behind.
+pub fn save_old(
+    host: &mut dyn PushHost,
+    job: &PushJob,
+    names: &[String],
+    to: &Path,
+) -> Result<(), &'static str> {
     use std::os::unix::fs::OpenOptionsExt;
     let f = std::fs::OpenOptions::new()
         .write(true)
@@ -470,7 +489,7 @@ fn save_old(host: &mut dyn PushHost, job: &PushJob, to: &Path) -> Result<(), &'s
         n: 0,
         over: false,
     };
-    let got = host.save_old(job, &mut c);
+    let got = host.save_old(job, names, &mut c);
     let synced = c.f.sync_all();
     if got.is_ok() && !c.over && synced.is_ok() {
         return Ok(());
@@ -522,7 +541,7 @@ fn site_dir(state: &Path, code: &str) -> Option<PathBuf> {
 }
 
 /// A site's ledger as root wrote it: empty when there is none, an error when it is not a file.
-fn ledger_text(dir: &Path) -> std::io::Result<String> {
+pub fn ledger_text(dir: &Path) -> std::io::Result<String> {
     let p = dir.join(LEDGER);
     match std::fs::symlink_metadata(&p) {
         Ok(m) if m.is_file() => std::fs::read_to_string(&p),
@@ -538,15 +557,12 @@ fn ledger_add(dir: &Path, line: &str) -> std::io::Result<()> {
     crate::site_operation_worker::replace(dir, LEDGER, &t, 0o644)
 }
 
-/// The last line's state changed (only ever the push an undo took back, under the lock).
-fn ledger_set_last(dir: &Path, push_id: &str, state: &str) -> std::io::Result<()> {
+/// One push's state changed, under the lock.
+pub fn ledger_set(dir: &Path, push_id: &str, state: &str) -> std::io::Result<()> {
     let bad = || std::io::Error::other("ledger is not root's");
     let mut rows = plan::ledger_rows(&ledger_text(dir)?).ok_or_else(bad)?;
-    let last = rows
-        .last_mut()
-        .filter(|r| r.push_id == push_id)
-        .ok_or_else(bad)?;
-    state.clone_into(&mut last.state);
+    let row = rows.iter_mut().find(|r| r.push_id == push_id);
+    state.clone_into(&mut row.ok_or_else(bad)?.state);
     let t: String = rows.iter().map(plan::Row::line).collect();
     crate::site_operation_worker::replace(dir, LEDGER, &t, 0o644)
 }
@@ -581,11 +597,21 @@ pub fn run_v2(
         Ok(c) => c,
         Err(code) => return (Done::Failed(code), "push".into()),
     };
-    let (plan_id, action) = match &checked {
-        Checked::Push(j, _) => (&j.plan_id, "push"),
-        Checked::Undo(u) => (&u.job.plan_id, "push-undo"),
+    let (job, action) = match &checked {
+        Checked::Push(j, _) => (j, "push"),
+        Checked::Undo(u) => (&u.job, "push-undo"),
     };
-    if let Err(code) = crate::site_operation_worker::claim_plan(at.results, plan_id) {
+    let card = crate::cardcall::Planned {
+        customer: job.gate_tenant.clone(),
+        serial: job.serial.clone(),
+        code: Some(job.code.clone()),
+        signed: false,
+        member: None,
+    };
+    does.for_card(&card);
+    let claimed = (at.card)(&card)
+        .and_then(|()| crate::site_operation_worker::claim_plan(at.results, &job.plan_id));
+    if let Err(code) = claimed {
         return (Done::Failed(code), action.into());
     }
     let done = match checked {
@@ -601,10 +627,10 @@ pub fn run_v2(
     (done, action.into())
 }
 
-/// Take back the site's last push (design §3), after [`check_v2`]: under the site's lock the
-/// ledger must still end with that push, standing; the files it added go, the old folder comes
-/// back from root's old.tar, and every old file is read back as it was. The ledger line becomes
-/// `undone`, or `needs_recovery` when the read-back does not match.
+/// Take back the site's standing push (design §3; [`crate::site_push_back`]), after [`check_v2`]:
+/// under the site's lock the ledger must still say that push stands, and its files must be as it
+/// left them. Those go, the old ones come back, each is read back and the home page is asked
+/// again. The ledger line becomes `undone`, or `needs_recovery` when something does not match.
 pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
     let job = &u.job;
     if job.guard {
@@ -616,6 +642,9 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
     let Some(_lock) = crate::site_operation_worker::take_lock(&dir.join(".lock")) else {
         return Done::Failed("unavailable");
     };
+    if let Err(word) = host.still() {
+        return Done::Failed(word);
+    }
     // the gate's look at the ledger was before this lock: look again
     let Ok(text) = ledger_text(&dir) else {
         return Done::Failed("unavailable");
@@ -634,94 +663,80 @@ pub fn undo(host: &mut dyn PushHost, state: &Path, u: &UndoJob) -> Done {
         return Done::Failed("push_not_latest");
     }
     let keep = dir.join(&u.push_id);
-    let Some((added, old)) = kept(&keep, &job.slug) else {
+    let Some(kept) = Kept::read(&keep, &job.slug) else {
+        return Done::Failed("push_undo_not_kept");
+    };
+    let before = Mark {
+        undo: true,
+        home_ok: matches!(host.health(job), Ok(Health::Ok)),
+        active: host.active(job).ok(),
+    };
+    let Some(seen) = back::look(host, job) else {
         return Done::Failed("unavailable");
     };
-    let back = if !(host.remove(job, &added, old.is_none()).is_ok()
-        && (old.is_none() || host.put_back(job, &keep.join("old.tar")).is_ok()))
-    {
-        Back::Differs
-    } else {
-        match host.files(job) {
-            Ok(None) => Back::from(old.is_none()),
-            Ok(Some(out)) => match sums(&out, &job.slug) {
-                Ok(now) if Some(&now) == old.as_ref() => Back::Same,
-                // afb95 N2: every old file back as it was, and more besides: files the
-                // plugin wrote into its own folder after the push; a person looks
-                Ok(now)
-                    if old
-                        .as_ref()
-                        .is_some_and(|o| o.iter().all(|f| now.contains(f))) =>
-                {
-                    Back::Extra
-                }
-                _ => Back::Differs,
-            },
-            Err(()) => Back::Differs,
-        }
-    };
-    if back != Back::Same {
-        let _ = ledger_set_last(&dir, &u.push_id, "needs_recovery");
-        prune(&dir);
-        return Done::NeedsRecovery(if back == Back::Extra {
-            "push_undo_extra_files"
-        } else {
-            "push_restore_failed"
-        });
+    if let Err(code) = kept.may_undo(&seen) {
+        back::refuse(&keep);
+        return Done::Failed(code);
     }
-    if ledger_set_last(&dir, &u.push_id, "undone").is_err() {
+    let Some(before) = back::begin(&keep, &kept, &seen, before) else {
+        return Done::Failed("unavailable");
+    };
+    // a person looks: pushes and undos of the site stop until then
+    let person = |code| {
+        let _ = ledger_set(&dir, &u.push_id, "needs_recovery");
+        prune(&dir);
+        Done::NeedsRecovery(code)
+    };
+    let Some((removed, now)) = kept.back(host, job, &keep, &seen, false) else {
+        return person("push_restore_failed");
+    };
+    // afb95 N1: the old files compiled again; a reload refused is said, not an undo failed
+    let reloaded = host.reload(job).is_ok();
+    if !reloaded {
+        host.settle();
+    }
+    let home_ok = matches!(host.health(job), Ok(Health::Ok));
+    if before.home_ok && !home_ok {
+        return person("push_undo_site_broken");
+    }
+    let gone = back::others_gone(&keep, &now);
+    if ledger_set(&dir, &u.push_id, "undone").is_err() {
         return Done::NeedsRecovery("unavailable");
     }
     prune(&dir);
-    // afb95 N1: the old files compiled again; a reload refused (until the A8 readback) is said,
-    // not an undo failed
-    let reload = if host.reload(job).is_ok() {
-        "ok"
-    } else {
-        "not_ready"
-    };
     Done::Succeeded(vec![
         // the record's "site_code" is the container code (the gate's word, as before), not the
         // table's site code in `job.site` (aeb5c X1 N2)
         ("site_code", job.code.clone()),
         ("push_id", u.push_id.clone()),
-        ("files_removed", added.len().to_string()),
-        (
-            "files_put_back",
-            old.as_ref().map_or(0, Vec::len).to_string(),
-        ),
-        ("reload", reload.into()),
+        ("files_removed", removed.to_string()),
+        ("files_put_back", kept.replaced().len().to_string()),
+        ("reload", if reloaded { "ok" } else { "not_ready" }.into()),
         ("check", "undone".into()),
+        // for a person on the host: the gate passes none of these on
+        ("files_left", kept.files_left(&now).to_string()),
+        (
+            "others_gone",
+            gone.map_or("unknown".into(), |n| n.to_string()),
+        ),
+        ("home", if home_ok { "ok" } else { "broken" }.into()),
+        ("active_before", back::active_word(before.active).into()),
+        (
+            "active_after",
+            back::active_word(host.active(job).ok()).into(),
+        ),
     ])
 }
 
-/// What an undo read back.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Back {
-    Same,
-    /// every old file as it was, and files the old folder did not have
-    Extra,
-    Differs,
-}
-
-impl From<bool> for Back {
-    fn from(same: bool) -> Self {
-        if same {
-            Back::Same
-        } else {
-            Back::Differs
-        }
-    }
-}
-
-/// afb95 M2: root keeps only what an undo can still use: the keep folder of the ledger's last
-/// push while it stands, and of every push a person must look at (`needs_recovery`). Called
+/// afb95 M2: root keeps only what an undo can still use: the keep folder of the push that stands
+/// ([`plan::standing`]), or will once those a person looks at are over, and of every push a person must look at (`needs_recovery`). Called
 /// under the site's lock after the ledger is written; a folder it cannot read leaves all.
-fn prune(dir: &Path) {
+pub fn prune(dir: &Path) {
     let Some(rows) = ledger_text(dir).ok().and_then(|t| plan::ledger_rows(&t)) else {
         return;
     };
-    let last = rows.last().map(|r| r.push_id.as_str());
+    let over = |r: &&plan::Row| !matches!(r.state.as_str(), "restored" | "needs_recovery");
+    let last = rows.iter().rev().find(over).map(|r| r.push_id.as_str());
     let wanted = |id: &str| {
         rows.iter().any(|r| {
             r.push_id == id
@@ -734,10 +749,7 @@ fn prune(dir: &Path) {
     for e in rd.flatten() {
         let name = e.file_name();
         let Some(id) = name.to_str() else { continue };
-        let is_id = id.len() == 32
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        let is_id = back::id_ok(id);
         // root's own folders only: never a link, never the ledger or the lock
         let is_dir = std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir());
         if is_id && is_dir && !wanted(id) {
@@ -768,12 +780,20 @@ pub fn push(
     let Some(_lock) = crate::site_operation_worker::take_lock(&dir.join(".lock")) else {
         return Done::Failed("unavailable");
     };
-    // afb95 M4: root looks again under the lock: a push a person must look at stops this one
-    match ledger_text(&dir).ok().and_then(|t| plan::ledger_rows(&t)) {
-        Some(rows) if plan::needs_recovery(&rows) => return Done::Failed("push_needs_recovery"),
-        Some(_) => {}
-        None => return Done::Failed("unavailable"),
+    // no signature stands behind a stage push: the card is all there is, asked again here
+    if let Err(code) = host.still() {
+        return Done::Failed(code);
     }
+    // afb95 M4: root looks again under the lock: a push a person must look at stops this one
+    let mixed = match ledger_text(&dir).ok().and_then(|t| plan::ledger_rows(&t)) {
+        Some(rows) if plan::needs_recovery(&rows) => return Done::Failed("push_needs_recovery"),
+        // afb95 L1: an undo not ended is ended first, unless it was refused since
+        Some(rows) => match back::half_undone(&dir, &rows) {
+            Some(false) => return Done::Failed("push_undo_unfinished"),
+            half => half.is_some(),
+        },
+        None => return Done::Failed("unavailable"),
+    };
     // 4. a site already broken is not pushed onto: nothing is changed
     match host.health(job) {
         Ok(Health::Ok) => {}
@@ -793,14 +813,23 @@ pub fn push(
         Ok(_) => return Done::Failed("push_disk_low"),
         Err(()) => return Done::Failed("unavailable"),
     }
-    // 6. the old files: their list and sums, the folder itself in root's own 0700 folder
-    let old = match host.files(job) {
-        Ok(None) => None,
-        Ok(Some(out)) => match sums(&out, &job.slug) {
-            Ok(v) => Some(v),
-            Err(code) => return Done::Failed(code),
-        },
-        Err(()) => return Done::Failed("unavailable"),
+    // 6. what is there: a link, or a folder where a file goes, is not written through or over
+    let Some(seen) = back::look(host, job) else {
+        return Done::Failed("unavailable");
+    };
+    let mut paths = pkg.files.iter();
+    if paths.any(|f| seen.in_the_way(f).is_some())
+        || pkg
+            .dirs
+            .iter()
+            .any(|d| !seen.has_folder(d) && (seen.sum(d).is_some() || seen.in_the_way(d).is_some()))
+    {
+        return Done::Failed("push_path_taken");
+    }
+    // the old files' list and sums; those the package replaces in root's own 0700 folder
+    let old = match seen.as_old() {
+        Ok(old) => old,
+        Err(code) => return Done::Failed(code),
     };
     let Ok(active) = host.active(job) else {
         return Done::Failed("unavailable");
@@ -813,47 +842,43 @@ pub fn push(
     {
         return Done::Failed("unavailable");
     }
-    let old_tar = keep.join("old.tar");
-    if old.is_some() {
-        if let Err(code) = save_old(host, job, &old_tar) {
-            let _ = std::fs::remove_dir(&keep);
-            return Done::Failed(code);
+    if back::say_what(&keep, job).is_err() {
+        let _ = std::fs::remove_dir_all(&keep);
+        return Done::Failed("unavailable");
+    }
+    let kept = Kept {
+        pushed: pkg.sums.iter().cloned().collect(),
+        old,
+        dirs: {
+            let new = pkg.dirs.iter().filter(|d| !seen.has_folder(d));
+            new.cloned().collect()
+        },
+    };
+    let replaced = kept.replaced();
+    // whatever goes wrong before the site is written leaves nothing behind
+    let nothing = |code| {
+        let _ = std::fs::remove_dir_all(&keep);
+        Done::Failed(code)
+    };
+    if !replaced.is_empty() {
+        if let Err(code) = save_old(host, job, &replaced, &keep.join(back::OLD_TAR)) {
+            return nothing(code);
+        }
+        // afb95 L2: not the files that were listed, or changed while they were read
+        if !back::saved_whole(host, job, &keep, &kept) {
+            return nothing("push_old_changed");
         }
     }
-    let old_names: Vec<&str> = old.iter().flatten().map(|(n, _)| n.as_str()).collect();
-    let added: Vec<String> = pkg
-        .files
-        .iter()
-        .filter(|f| !old_names.contains(&f.as_str()))
-        .cloned()
-        .collect();
     let counts = Counts {
-        existing: old.is_some(),
+        existing: kept.old.is_some(),
         active,
-        added: added.len(),
-        replaced: pkg.files.len() - added.len(),
+        added: pkg.files.len() - replaced.len(),
+        replaced: replaced.len(),
         // afb95 N5: the old files the package does not have stay, and are said
-        kept: old_names.len() - (pkg.files.len() - added.len()),
+        kept: kept.old.as_ref().map_or(0, |m| m.len()) - replaced.len(),
     };
-    // what an undo needs later (design §3): the files this push adds and the old folder's
-    // sums, or that there was none, next to old.tar, before the site is written
-    let added_sums: Vec<(String, String)> = pkg
-        .sums
-        .iter()
-        .filter(|(n, _)| added.contains(n))
-        .cloned()
-        .collect();
-    let kept_ok = keep_new(&keep, ADDED, &printed(&added_sums)).is_ok()
-        && match &old {
-            Some(v) => keep_new(&keep, OLD_SUMS, &printed(v)).is_ok(),
-            None => keep_new(&keep, OLD_NONE, b"").is_ok(),
-        };
-    if !kept_ok {
-        for f in [ADDED, OLD_SUMS, OLD_NONE, "old.tar"] {
-            let _ = std::fs::remove_file(keep.join(f));
-        }
-        let _ = std::fs::remove_dir(&keep);
-        return Done::Failed("unavailable");
+    if kept.write(&keep).is_err() {
+        return nothing("unavailable");
     }
     // 7–9. unpack, read every package file back as it landed (5b560 01:4x: what is seen is
     // checked, not assumed), reload, look again
@@ -867,32 +892,47 @@ pub fn push(
             return Done::NeedsRecovery("unavailable");
         }
         prune(&dir);
-        return Done::Succeeded(result(job, push_id, &counts, "ok"));
+        let mut lines = result(job, push_id, &counts, "ok");
+        if mixed {
+            // for a person on the host: an undo of this push goes back to a folder half undone
+            lines.push(("old_mixed", "yes".into()));
+        }
+        return Done::Succeeded(lines);
     }
-    // 10. put the old files back and read them again
-    let back = host.remove(job, &added, old.is_none()).is_ok()
-        && (old.is_none() || host.put_back(job, &old_tar).is_ok())
-        && match host.files(job) {
-            Ok(None) => old.is_none(),
-            Ok(Some(out)) => sums(&out, &job.slug).ok() == old,
-            Err(()) => false,
-        };
-    if !back {
-        let _ = ledger_add(&dir, &ledger("needs_recovery"));
+    // 10. put the old files back and read them again. The ledger says first that a person is
+    // needed: cut on the way back, push-recheck finds the push
+    let said = ledger_add(&dir, &ledger("needs_recovery")).is_ok();
+    let Some(after) = back::restore(host, job, &dir, &keep, &kept, active) else {
+        if !said {
+            let _ = ledger_add(&dir, &ledger("needs_recovery"));
+        }
         prune(&dir);
         return Done::NeedsRecovery("push_restore_failed");
+    };
+    if !said {
+        // afb95 N: the site is back all the same; never said as a success
+        let _ = ledger_add(&dir, &ledger("restored"));
+        prune(&dir);
+        return Done::NeedsRecovery("unavailable");
     }
-    if ledger_add(&dir, &ledger("restored")).is_err() {
+    if ledger_set(&dir, push_id, "restored").is_err() {
         return Done::NeedsRecovery("unavailable");
     }
     prune(&dir);
+    if after == Some(false) {
+        eprintln!("site push: files changed after the unpack were put back and not kept");
+    }
     if !wrote {
         return Done::Failed("unavailable");
     }
     if !landed {
         return Done::Failed("push_unpack_mismatch");
     }
-    Done::Succeeded(result(job, push_id, &counts, "restored"))
+    let mut lines = result(job, push_id, &counts, "restored");
+    if let Some(saved) = after {
+        lines.push(("after_kept", if saved { "yes" } else { "no" }.into()));
+    }
+    Done::Succeeded(lines)
 }
 
 /// Every file of the package is on the site with the package's bytes.
@@ -936,11 +976,11 @@ fn result(job: &PushJob, push_id: &str, c: &Counts, check: &str) -> Vec<(&'stati
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    struct Dirs(PathBuf);
+    pub struct Dirs(pub PathBuf);
     impl Drop for Dirs {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -962,17 +1002,17 @@ mod tests {
         std::fs::metadata(b).unwrap().uid()
     }
 
-    const OP: &str = "20261208T000000Z-0a1b2c3d";
+    pub const OP: &str = "20261208T000000Z-0a1b2c3d";
     /// the operation id's own time: the gate applied then
-    fn t0() -> u64 {
+    pub fn t0() -> u64 {
         op_time(OP).unwrap()
     }
     const SERIAL: &str = "0123456789abcdef";
-    const CODE: &str = "abcdefgh";
+    pub const CODE: &str = "abcdefgh";
     /// the site code on the fixture table's line (not the container code: aeb5c X1)
     const SITE: &str = "s-aaaaaa";
 
-    fn dirs() -> Dirs {
+    pub fn dirs() -> Dirs {
         let base = std::env::current_dir()
             .unwrap()
             .join("target")
@@ -1011,7 +1051,7 @@ mod tests {
         d::read_small(p, uid, max as u64)
     }
 
-    fn work(b: &Path) -> WorkPlace<'_> {
+    pub fn work(b: &Path) -> WorkPlace<'_> {
         WorkPlace {
             store: Box::leak(b.join("store").into_boxed_path()),
             results: Box::leak(b.join("results").into_boxed_path()),
@@ -1023,6 +1063,7 @@ mod tests {
             now: || t0() + 5,
             stage: Box::leak(b.join("stage").into_boxed_path()),
             state: Box::leak(b.join("state").into_boxed_path()),
+            card: |_| Ok(()),
         }
     }
 
@@ -1064,7 +1105,7 @@ mod tests {
         out
     }
 
-    fn pkg() -> Vec<u8> {
+    pub fn pkg() -> Vec<u8> {
         tarball(&[
             ("shop-tools/", None),
             ("shop-tools/inc/", None),
@@ -1075,7 +1116,7 @@ mod tests {
 
     /// The gate's side done by hand: the staged package, the plan, the consumed marker, the
     /// operation record. Returns the operation id.
-    fn applied(b: &Path, bytes: &[u8], edit: impl Fn(&mut PlanV2)) -> String {
+    pub fn applied(b: &Path, bytes: &[u8], edit: impl Fn(&mut PlanV2)) -> String {
         let tenant_stage = b.join("stage/acmetrade");
         mkdir(&tenant_stage, 0o700);
         let put_id = "0123456789abcdef0123456789abcdef";
@@ -1148,6 +1189,7 @@ mod tests {
             ["shop-tools/inc/new.php", "shop-tools/shop-tools.php"]
         );
         assert_eq!(p.sums, package().sums, "reason: pkg_sums");
+        assert_eq!(p.dirs, package().dirs, "reason: pkg_dirs");
     }
 
     #[test]
@@ -1246,81 +1288,208 @@ mod tests {
 
     // ------------------------------------------------------------- the fake host
 
+    pub type Files = std::collections::BTreeMap<String, Vec<u8>>;
+
+    /// Where a host call is cut, as by a worker killed there.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum When {
+        Before,
+        /// a step of several files: after the first
+        Half,
+        After,
+    }
+
     #[derive(Default)]
-    struct Fake {
+    pub struct Fake {
         /// the slug folder: file → content
-        site: Option<std::collections::BTreeMap<String, Vec<u8>>>,
-        before: Vec<Health>,
-        after: Vec<Health>,
-        free: u64,
+        pub site: Option<Files>,
+        /// its folders beside those its files are in
+        pub folders: std::collections::BTreeSet<String>,
+        /// its links
+        pub links: std::collections::BTreeSet<String>,
+        pub before: Vec<Health>,
+        /// after the first write
+        pub after: Vec<Health>,
+        pub free: u64,
         /// put_back leaves this file changed (W6)
-        bad_put_back: bool,
-        steps: Vec<String>,
-        saved: Option<std::collections::BTreeMap<String, Vec<u8>>>,
-        writes: usize,
-        /// bytes the old folder's tar comes to (0: the three bytes `old`)
-        old_bytes: u64,
+        pub bad_put_back: bool,
+        pub steps: Vec<String>,
+        /// each tar made, named by the first eight bytes of root's file
+        pub tars: Vec<Files>,
+        pub writes: usize,
+        /// bytes the old files' tar comes to (0: the eight)
+        pub old_bytes: u64,
         /// the unpack lands one file with other bytes than the package's
-        bad_unpack: bool,
+        pub bad_unpack: bool,
         /// reload refused (as on the host until the A8 readback)
-        no_reload: bool,
+        pub no_reload: bool,
         /// free bytes on root's push folder (`None`: plenty)
-        root_free: Option<u64>,
+        pub root_free: Option<u64>,
+        /// the card was stopped while this waited for the site's lock
+        pub stopped: bool,
+        /// what the plugin does once its new code is there: a file's new bytes, `None`: gone
+        pub plugin: Vec<(String, Option<Vec<u8>>)>,
+        /// …and a link it makes
+        pub plugin_link: Option<String>,
+        /// a file the plugin writes while root's tar is made
+        pub while_saved: Option<String>,
+        /// the tar leaves its last file out
+        pub short_tar: bool,
+        /// no tar can be made any more, once the site was written
+        pub no_after: bool,
+        /// made a folder at the first write: root's ledger cannot be written then
+        pub ledger_block: Option<PathBuf>,
+        /// `(n, when)`: the n-th call from now is cut
+        pub cut: Option<(usize, When)>,
     }
 
     /// What `sha256sum -z` prints for the folder.
-    fn printed(m: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+    fn shown(m: &Files) -> Vec<u8> {
         m.iter()
             .flat_map(|(k, v)| format!("{}  {k}\0", sha_hex(v)).into_bytes())
             .collect()
     }
 
+    fn above(path: &str) -> impl Iterator<Item = String> + '_ {
+        path.match_indices('/').map(|(i, _)| path[..i].to_owned())
+    }
+
+    impl Fake {
+        /// `true`: do half of it, then [`Fake::leave`] cuts
+        fn enter(&mut self) -> bool {
+            let Some((n, when)) = &mut self.cut else {
+                return false;
+            };
+            *n -= 1;
+            assert!(*n > 0 || *when != When::Before, "cut");
+            *n == 0 && *when == When::Half
+        }
+        fn leave(&mut self) {
+            assert!(!matches!(self.cut, Some((0, _))), "cut");
+        }
+        pub fn all_folders(&self) -> std::collections::BTreeSet<String> {
+            let mut v = self.folders.clone();
+            if let Some(m) = &self.site {
+                v.insert("shop-tools".into());
+                v.extend(m.keys().flat_map(|k| above(k)));
+            }
+            v.extend(self.links.iter().flat_map(|k| above(k)));
+            v
+        }
+        fn linked(&self, path: &str) -> bool {
+            self.links.contains(path) || above(path).any(|p| self.links.contains(&p))
+        }
+    }
+
     impl PushHost for Fake {
+        fn still(&mut self) -> Result<(), &'static str> {
+            if self.stopped {
+                Err("card_stopped")
+            } else {
+                Ok(())
+            }
+        }
         fn health(&mut self, _: &PushJob) -> Result<Health, ()> {
+            self.enter();
             self.steps.push("health".into());
             let q = if self.writes == 0 {
                 &mut self.before
             } else {
                 &mut self.after
             };
-            Ok(if q.is_empty() {
+            let h = if q.is_empty() {
                 Health::Ok
             } else {
                 q.remove(0)
-            })
+            };
+            self.leave();
+            Ok(h)
         }
         fn free_kib(&mut self, _: &PushJob) -> Result<u64, ()> {
             Ok(self.free)
         }
         fn files(&mut self, _: &PushJob) -> Result<Option<Vec<u8>>, ()> {
-            Ok(self.site.as_ref().map(printed))
+            self.enter();
+            self.leave();
+            Ok(self.site.as_ref().map(shown))
         }
-        fn save_old(&mut self, _: &PushJob, to: &mut dyn std::io::Write) -> Result<(), ()> {
-            self.steps.push("save_old".into());
-            if self.old_bytes == 0 {
-                to.write_all(b"old").map_err(|_| ())?;
-            } else {
-                let chunk = vec![0u8; 1 << 20];
-                let mut left = self.old_bytes;
-                while left > 0 {
-                    let k = left.min(chunk.len() as u64);
-                    to.write_all(&chunk[..k as usize]).map_err(|_| ())?;
-                    left -= k;
-                }
+        fn shape(&mut self, _: &PushJob) -> Result<Vec<u8>, ()> {
+            self.enter();
+            self.leave();
+            let dirs = self.all_folders().into_iter().map(|d| format!("d{d}\0"));
+            let links = self.links.iter().map(|l| format!("l{l}\0"));
+            Ok(dirs.chain(links).collect::<String>().into_bytes())
+        }
+        fn save_old(
+            &mut self,
+            _: &PushJob,
+            names: &[String],
+            to: &mut dyn std::io::Write,
+        ) -> Result<(), ()> {
+            self.enter();
+            self.steps.push(format!("save_old {}", names.len()));
+            if self.no_after && self.writes > 0 {
+                return Err(());
             }
-            self.saved.clone_from(&self.site);
+            let site = self.site.as_mut().ok_or(())?;
+            let mut tar = Files::new();
+            for n in names {
+                tar.insert(n.clone(), site.get(n).ok_or(())?.clone());
+            }
+            if self.short_tar {
+                tar.pop_last();
+            }
+            if let Some(n) = &self.while_saved {
+                site.insert(n.clone(), b"written meanwhile".to_vec());
+                // the tar read it just after
+                tar.entry(n.clone())
+                    .and_modify(|b| *b = b"written meanwhile".to_vec());
+            }
+            to.write_all(format!("{:08}", self.tars.len()).as_bytes())
+                .map_err(|_| ())?;
+            self.tars.push(tar);
+            let chunk = vec![0u8; 1 << 20];
+            let mut left = self.old_bytes.saturating_sub(8);
+            while left > 0 {
+                let k = left.min(chunk.len() as u64);
+                to.write_all(&chunk[..k as usize]).map_err(|_| ())?;
+                left -= k;
+            }
+            self.leave();
             Ok(())
+        }
+        fn same(&mut self, _: &PushJob, from: &Path) -> Result<Vec<u8>, ()> {
+            self.enter();
+            self.leave();
+            let tar = self.tar(from)?;
+            let site = self.site.as_ref().ok_or(())?;
+            if tar.iter().any(|(n, b)| site.get(n) != Some(b)) {
+                return Err(());
+            }
+            Ok(tar
+                .keys()
+                .flat_map(|n| format!("{n}\n").into_bytes())
+                .collect())
         }
         fn active(&mut self, _: &PushJob) -> Result<bool, ()> {
             Ok(true)
         }
         fn unpack(&mut self, _: &PushJob, pkg: &[u8]) -> Result<(), ()> {
+            self.enter();
             self.steps.push("unpack".into());
             self.writes += 1;
+            if let Some(p) = &self.ledger_block {
+                std::fs::create_dir_all(p).unwrap();
+            }
             let r = tar::read(pkg, "shop-tools").map_err(|_| ())?;
             let m = self.site.get_or_insert_with(Default::default);
-            for e in r.entries.iter().filter(|e| !e.dir) {
-                m.insert(e.path.clone(), pkg[e.start..e.start + e.len].to_vec());
+            for e in &r.entries {
+                if e.dir {
+                    self.folders.insert(e.path.clone());
+                } else {
+                    self.folders.extend(above(&e.path));
+                    m.insert(e.path.clone(), pkg[e.start..e.start + e.len].to_vec());
+                }
             }
             if self.bad_unpack {
                 m.insert(
@@ -1328,49 +1497,94 @@ mod tests {
                     b"<?php // other".to_vec(),
                 );
             }
+            self.leave();
             Ok(())
         }
         fn root_free(&mut self, _: &Path) -> Result<u64, ()> {
             Ok(self.root_free.unwrap_or(u64::MAX))
         }
         fn reload(&mut self, _: &PushJob) -> Result<(), ()> {
+            self.enter();
+            self.steps.push("reload".into());
+            self.links.extend(self.plugin_link.take());
+            if let Some(m) = &mut self.site {
+                for (n, b) in self.plugin.drain(..) {
+                    match b {
+                        Some(b) => drop(m.insert(n, b)),
+                        None => drop(m.remove(&n)),
+                    }
+                }
+            }
+            self.leave();
             if self.no_reload {
                 return Err(());
             }
             Ok(())
         }
-        fn remove(&mut self, _: &PushJob, files: &[String], whole: bool) -> Result<(), ()> {
-            self.steps.push(format!("remove {} {whole}", files.len()));
-            if whole {
-                self.site = None;
-            } else if let Some(m) = &mut self.site {
-                for f in files {
-                    m.remove(f);
+        fn settle(&mut self) {
+            self.steps.push("settle".into());
+        }
+        fn remove(&mut self, _: &PushJob, files: &[String], dirs: &[String]) -> Result<(), ()> {
+            let half = self.enter();
+            self.steps.push(format!("remove {}", files.len()));
+            for (i, f) in files.iter().enumerate() {
+                if self.linked(f) {
+                    return Err(());
+                }
+                if half && i > 0 {
+                    break;
+                }
+                self.folders.extend(above(f));
+                self.site.as_mut().ok_or(())?.remove(f);
+            }
+            for d in dirs.iter().filter(|_| !half) {
+                let inside = format!("{d}/");
+                let held = self.all_folders().iter().any(|p| p.starts_with(&inside))
+                    || self.links.iter().any(|p| p.starts_with(&inside))
+                    || self
+                        .site
+                        .iter()
+                        .flatten()
+                        .any(|(p, _)| p.starts_with(&inside));
+                if !held && !self.linked(d) {
+                    self.folders.remove(d);
+                    if d == "shop-tools" {
+                        self.site = None;
+                    }
                 }
             }
+            self.leave();
             Ok(())
         }
         fn put_back(&mut self, _: &PushJob, from: &Path) -> Result<(), ()> {
+            let half = self.enter();
             self.steps.push("put_back".into());
-            // root's old tar is what goes back: none there, nothing to put back
-            let b = std::fs::read(from).map_err(|_| ())?;
-            if self.old_bytes == 0 {
-                assert_eq!(b, b"old");
-            }
-            // tar -x writes the old files over what is there and leaves the rest
-            let saved = self.saved.clone().ok_or(())?;
+            // tar -x writes the tar's files over what is there and leaves the rest
+            let tar = self.tar(from)?;
             let m = self.site.get_or_insert_with(Default::default);
-            m.extend(saved);
+            m.extend(tar.into_iter().take(if half { 1 } else { usize::MAX }));
             if self.bad_put_back {
                 m.insert("shop-tools/shop-tools.php".into(), b"half".to_vec());
             }
+            self.leave();
             Ok(())
         }
     }
 
-    fn job(guard: bool) -> PushJob {
+    impl Fake {
+        /// The tar root's file is.
+        pub fn tar(&self, from: &Path) -> Result<Files, ()> {
+            let b = std::fs::read(from).map_err(|_| ())?;
+            let n = std::str::from_utf8(b.get(..8).ok_or(())?).map_err(|_| ())?;
+            let n: usize = n.parse().map_err(|_| ())?;
+            self.tars.get(n).cloned().ok_or(())
+        }
+    }
+
+    pub fn job(guard: bool) -> PushJob {
         PushJob {
             gate_tenant: "acmetrade".into(),
+            serial: "0123456789abcdef".into(),
             tenant: "t-zz9zz9".into(),
             plan_id: "00".repeat(32),
             code: CODE.into(),
@@ -1385,7 +1599,7 @@ mod tests {
         }
     }
 
-    fn package() -> Package {
+    pub fn package() -> Package {
         Package {
             bytes: pkg(),
             files: vec![
@@ -1399,10 +1613,11 @@ mod tests {
                     sha_hex(b"<?php // v2\n"),
                 ),
             ],
+            dirs: vec!["shop-tools/inc".into(), "shop-tools".into()],
         }
     }
 
-    fn old_site() -> Option<std::collections::BTreeMap<String, Vec<u8>>> {
+    pub fn old_site() -> Option<Files> {
         Some(
             [
                 ("shop-tools/shop-tools.php", b"<?php // v1\n".to_vec()),
@@ -1414,16 +1629,16 @@ mod tests {
         )
     }
 
-    const PID: &str = "fedcba9876543210fedcba9876543210";
+    pub const PID: &str = "fedcba9876543210fedcba9876543210";
 
-    fn line(done: &Done, k: &str) -> String {
+    pub fn line(done: &Done, k: &str) -> String {
         let Done::Succeeded(l) = done else {
             return format!("{done:?}");
         };
         l.iter().find(|(a, _)| *a == k).unwrap().1.clone()
     }
 
-    fn ledger(b: &Path) -> String {
+    pub fn ledger(b: &Path) -> String {
         std::fs::read_to_string(b.join("state/site-pushes/abcdefgh/ledger")).unwrap()
     }
 
@@ -1502,7 +1717,10 @@ mod tests {
         assert_eq!(line(&done, "overwrite"), "new");
         // (W5b: a new folder only half removed is caught by the read-back above)
         assert_eq!(h.site, None);
-        assert!(!h.steps.iter().any(|s| s == "save_old" || s == "put_back"));
+        assert!(!h
+            .steps
+            .iter()
+            .any(|s| s.starts_with("save_old") || s == "put_back"));
     }
 
     #[test]
@@ -1763,8 +1981,33 @@ mod tests {
         assert_eq!(h.writes, 0);
     }
 
+    /// §3.3: a card stopped while its push, or its undo, waited for the site's lock: no step of
+    /// the container's is taken.
+    #[test]
+    fn a_card_stopped_while_it_waited_changes_no_site() {
+        let dd = dirs();
+        let mut h = Fake {
+            site: old_site(),
+            free: 1 << 20,
+            stopped: true,
+            ..Fake::default()
+        };
+        let state = dd.0.join("state");
+        let done = push(&mut h, &state, &job(false), &package(), PID, t0());
+        assert_eq!(done, Done::Failed("card_stopped"), "reason: push");
+        assert!(h.steps.is_empty() && h.writes == 0, "reason: push_steps");
+        h.stopped = false;
+        let done = push(&mut h, &state, &job(false), &package(), PID, t0());
+        assert_eq!(line(&done, "check"), "ok");
+        (h.stopped, h.steps) = (true, Vec::new());
+        let site = h.site.clone();
+        let done = undo(&mut h, &state, &undo_job(PID, &ledger_time(t0())));
+        assert_eq!(done, Done::Failed("card_stopped"), "reason: undo");
+        assert!(h.steps.is_empty() && h.site == site, "reason: undo_steps");
+    }
+
     /// The worker's own entry with a fake host behind `Does::push`.
-    struct Doer(Fake, Vec<String>);
+    pub struct Doer(pub Fake, pub Vec<String>);
     impl crate::site_operation_worker::Does for Doer {
         fn create(&mut self, _: &str, _: &str, _: &str, _: &str) -> Done {
             self.1.push("create".into());
@@ -1790,10 +2033,10 @@ mod tests {
 
     // ------------------------------------------------------------- push-undo (design §3)
 
-    const AT0: &str = "20261208t000000z";
-    const PID2: &str = "00112233445566778899aabbccddeeff";
+    pub const AT0: &str = "20261208t000000z";
+    pub const PID2: &str = "00112233445566778899aabbccddeeff";
 
-    fn undo_job(push_id: &str, at: &str) -> UndoJob {
+    pub fn undo_job(push_id: &str, at: &str) -> UndoJob {
         let mut j = job(false);
         j.pkg_sha256 = String::new();
         j.pkg_bytes = 0;
@@ -1805,7 +2048,7 @@ mod tests {
     }
 
     /// A fake site after one good push `PID` at `t0()` (`site`: the folder before it).
-    fn pushed(b: &Path, site: Option<std::collections::BTreeMap<String, Vec<u8>>>) -> Fake {
+    pub fn pushed(b: &Path, site: Option<Files>) -> Fake {
         let mut h = Fake {
             site,
             free: 1 << 20,
@@ -1826,9 +2069,13 @@ mod tests {
         assert_eq!(line(&done, "check"), "undone", "reason: u1_undone");
         assert_eq!(line(&done, "push_id"), PID);
         assert_eq!(line(&done, "files_removed"), "1", "reason: u1_removed");
-        assert_eq!(line(&done, "files_put_back"), "2", "reason: u1_put_back_n");
+        assert_eq!(line(&done, "files_put_back"), "1", "reason: u1_put_back_n");
         assert_eq!(h.site, old_site(), "reason: u1_site");
-        assert_eq!(h.steps, ["remove 1 false", "put_back"], "reason: u1_steps");
+        assert_eq!(
+            h.steps,
+            ["health", "put_back", "remove 1", "reload", "health"],
+            "reason: u1_steps"
+        );
         assert_eq!(line(&done, "reload"), "ok", "reason: u1_reload");
         assert_eq!(
             ledger(&dd.0),
@@ -1860,7 +2107,10 @@ mod tests {
         assert_eq!(line(&done, "files_removed"), "2");
         assert_eq!(line(&done, "files_put_back"), "0");
         assert_eq!(h.site, None, "reason: u2_whole");
-        assert_eq!(h.steps, ["remove 2 true"], "reason: u2_no_put_back");
+        assert!(
+            h.steps.contains(&"remove 2".into()) && !h.steps.contains(&"put_back".into()),
+            "reason: u2_no_put_back"
+        );
     }
 
     #[test]
@@ -1939,36 +2189,32 @@ mod tests {
 
     #[test]
     fn u5_what_the_push_kept_is_needed_before_anything_is_touched() {
-        for (gone, why) in [
-            (ADDED, "u5_added"),
-            (OLD_SUMS, "u5_old_sums"),
-            ("old.tar", "u5_old_tar"),
-        ] {
+        for gone in ["pushed.sums", "old.sums", "dirs", "old.tar"] {
             let dd = dirs();
             let mut h = pushed(&dd.0, old_site());
             let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
             std::fs::remove_file(keep.join(gone)).unwrap();
             let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
-            assert_eq!(got, Done::Failed("unavailable"), "reason: {why}");
-            assert!(h.steps.is_empty(), "reason: {why}_untouched");
+            assert_eq!(got, Done::Failed("push_undo_not_kept"), "reason: u5 {gone}");
+            assert!(h.steps.is_empty(), "reason: u5_untouched {gone}");
             assert!(ledger(&dd.0).ends_with(" applied\n"));
         }
         // both markers (or neither) is not as root wrote it
         let dd = dirs();
         let mut h = pushed(&dd.0, old_site());
         let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
-        write(&keep.join(OLD_NONE), b"", 0o600);
+        write(&keep.join("old.none"), b"", 0o600);
         let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
-        assert_eq!(got, Done::Failed("unavailable"), "reason: u5_both");
+        assert_eq!(got, Done::Failed("push_undo_not_kept"), "reason: u5_both");
         assert!(h.steps.is_empty());
         // the new-folder push keeps old.none and no old.tar
         let dd = dirs();
         let _ = pushed(&dd.0, None);
         let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
-        assert!(keep.join(OLD_NONE).is_file(), "reason: u5_none_marker");
-        assert!(!keep.join(OLD_SUMS).exists() && !keep.join("old.tar").exists());
+        assert!(keep.join("old.none").is_file(), "reason: u5_none_marker");
+        assert!(!keep.join("old.sums").exists() && !keep.join("old.tar").exists());
         assert_eq!(
-            sums(&std::fs::read(keep.join(ADDED)).unwrap(), "shop-tools").unwrap(),
+            sums(&std::fs::read(keep.join("added")).unwrap(), "shop-tools").unwrap(),
             package().sums,
             "reason: u5_added_kept"
         );
@@ -1981,7 +2227,7 @@ mod tests {
             let dd = dirs();
             let mut h = pushed(&dd.0, old_site());
             let keep = dd.0.join("state/site-pushes/abcdefgh").join(PID);
-            let mut b = std::fs::read(keep.join(ADDED)).unwrap();
+            let mut b = std::fs::read(keep.join("pushed.sums")).unwrap();
             // one more record whose name fills the file to OLD_MAX (+ extra)
             let rec = 64 + 2 + 1 + "shop-tools/".len() as u64;
             let pad = OLD_MAX + extra - b.len() as u64 - rec;
@@ -1989,14 +2235,14 @@ mod tests {
             b.resize(b.len() + pad as usize, b'a');
             b.push(0);
             assert_eq!(b.len() as u64, OLD_MAX + extra);
-            std::fs::remove_file(keep.join(ADDED)).unwrap();
-            write(&keep.join(ADDED), &b, 0o600);
+            std::fs::remove_file(keep.join("pushed.sums")).unwrap();
+            write(&keep.join("pushed.sums"), &b, 0o600);
             let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
             if ok {
                 assert_eq!(line(&got, "check"), "undone", "reason: {why}");
-                assert_eq!(line(&got, "files_removed"), "2");
+                assert_eq!(line(&got, "files_removed"), "1");
             } else {
-                assert_eq!(got, Done::Failed("unavailable"), "reason: {why}");
+                assert_eq!(got, Done::Failed("push_undo_not_kept"), "reason: {why}");
                 assert!(h.steps.is_empty(), "reason: {why}_untouched");
             }
         }
@@ -2033,7 +2279,8 @@ mod tests {
         );
         assert_eq!(done, Done::NeedsRecovery("push_restore_failed"));
         assert!(pushes.join(pid3).is_dir(), "reason: u8_recovery_kept");
-        assert!(!pushes.join(PID2).exists(), "reason: u8_not_last_pruned");
+        // and the one before it, which stands again once that one is over
+        assert!(pushes.join(PID2).is_dir(), "reason: u8_before_it_kept");
         // afb95 M4: nothing more onto the site until a person has looked: no push, no undo,
         // nothing written, no keep folder made (the pushes above, with no needs_recovery, went on)
         h.bad_put_back = false;
@@ -2085,25 +2332,7 @@ mod tests {
     }
 
     #[test]
-    fn u9_files_the_plugin_wrote_after_the_push_are_said_and_a_refused_reload_is_not_a_failure() {
-        // afb95 N2: every old file back, and a cache file the plugin made: a person looks
-        let dd = dirs();
-        let mut h = pushed(&dd.0, old_site());
-        h.site
-            .as_mut()
-            .unwrap()
-            .insert("shop-tools/cache/x.tmp".into(), b"c".to_vec());
-        let got = undo(&mut h, &dd.0.join("state"), &undo_job(PID, AT0));
-        assert_eq!(
-            got,
-            Done::NeedsRecovery("push_undo_extra_files"),
-            "reason: u9_extra"
-        );
-        assert!(ledger(&dd.0).ends_with(" needs_recovery\n"));
-        assert!(
-            dd.0.join("state/site-pushes/abcdefgh").join(PID).is_dir(),
-            "reason: u9_recovery_kept"
-        );
+    fn u9_a_refused_reload_is_not_a_failure() {
         // afb95 N1: the host refuses the reload (before the A8 readback): still undone, said
         let dd = dirs();
         let mut h = pushed(&dd.0, old_site());
@@ -2115,6 +2344,11 @@ mod tests {
             "reason: u9_reload_not_failure"
         );
         assert_eq!(line(&got, "reload"), "not_ready", "reason: u9_reload_said");
+        // the home page is asked once the files are sure to be seen
+        assert!(
+            h.steps.ends_with(&["settle".into(), "health".into()]),
+            "reason: u9_settle"
+        );
     }
 
     #[test]
@@ -2174,12 +2408,14 @@ mod tests {
         }
         // the host's own look is statvfs on root's folder: a real number here
         let dd = dirs();
-        let b = crate::site_push_host::HostPush.root_free(&dd.0).unwrap();
+        let b = crate::site_push_host::HostPush::default()
+            .root_free(&dd.0)
+            .unwrap();
         assert!(b > 0, "reason: w12_statvfs");
     }
 
     /// The gate's side of an undo by hand: the plan the gate made from the ledger.
-    fn undo_applied(b: &Path, push_id: &str, at: &str) -> String {
+    pub fn undo_applied(b: &Path, push_id: &str, at: &str) -> String {
         let (push_id, at) = (push_id.to_owned(), at.to_owned());
         applied(b, &pkg(), move |p| {
             p.action = "push-undo".into();
@@ -2259,6 +2495,28 @@ mod tests {
             "reason: run_undo_result"
         );
         assert_eq!(doer.0.site, old_site());
+    }
+
+    /// The way without a signature asks about the card too (afb95 M2 of the roster design).
+    #[test]
+    fn a_v2_push_of_a_stopped_card_never_reaches_the_host() {
+        let dd = dirs();
+        mkdir(&dd.0.join("results"), 0o755);
+        let op = applied(&dd.0, &pkg(), |_| {});
+        let mut w = work(&dd.0);
+        w.card = |p| {
+            if p.customer == "acmetrade" && p.code.as_deref() == Some(CODE) && !p.signed {
+                Err("card_stopped")
+            } else {
+                Ok(())
+            }
+        };
+        let mut doer = Doer(Fake::default(), Vec::new());
+        assert_eq!(
+            crate::site_operation_worker::run(&w, &op, &mut doer).unwrap(),
+            Done::Failed("card_stopped")
+        );
+        assert!(doer.1.is_empty() && doer.0.steps.is_empty());
     }
 
     #[test]

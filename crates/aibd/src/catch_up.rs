@@ -61,7 +61,7 @@ fn reaches(p: &aib_store::MessageRow, to_dgrs: bool, dgrs_on: bool) -> bool {
 /// seats' words and titles they wrote; a host seat takes the owner's words only
 /// ([`crate::seat_send::may_send`]). Its read marks still move.
 pub fn told_nothing(mode: Option<&str>) -> bool {
-    mode == Some("host")
+    mode == Some("host") || mode == Some("site")
 }
 
 fn cut(text: &str) -> String {

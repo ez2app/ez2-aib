@@ -139,7 +139,7 @@ python3 -I scripts/knife.py crates/aibd/src/owner_batch.rs \
 # obi-gone
 python3 -I scripts/knife.py crates/aibd/src/owner_batch.rs \
   '    let Some(page) = crate::owner_ok::page_now(digest).filter(|p| p.confirmed) else {' \
-  '    let Some(page) = Some(crate::pairing::PageAccess { digest, confirmed: true, user_page: false, carried: false }) else {' \
+  '    let Some(page) = Some(crate::pairing::PageAccess { digest, confirmed: true, user_page: false, carried: false, preview: false }) else {' \
   --expect-fail one_yes_does_the_list_and_collecting_it_writes_nothing \
   -- cargo test -p aibd --locked --test owner_batch_signs one_yes_does_the_list_and_collecting_it_writes_nothing
 # obc-fetchhead (08de5 JUDGE-ownerbatch-3pts 2): collecting may leave a pack and the scratch folder, never a file git reads as a ref

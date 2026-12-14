@@ -74,47 +74,10 @@ python3 -I scripts/knife.py crates/aib-drive/src/observe.rs '    let evidence_re
    '    let evidence_read = true; // knife' \
    --expect-fail the_report_says_how_many_evidence_lines_were_unreadable \
    -- cargo test -p aib-drive --locked --test observe the_report_says_how_many_evidence_lines_were_unreadable
-# W15 (a9136 N1) without source.rs's pub use, run_fixed's old path is gone: the callers fail on a private import (E0603).
-# A private use keeps source.rs's own run_fixed / CALL_TIMEOUT calls building, so the error is only the callers'.
-f=crates/aib-drive/src/source.rs
-cp "$f" "$RUNNER_TEMP/source.rs.orig"
-python3 -I - "$f" <<'PY'
-import sys
-p = sys.argv[1]
-s = open(p, encoding="utf-8").read()
-old = "pub use aib_ghread::{run_fixed, CALL_TIMEOUT};"
-assert s.count(old) == 1, "W15 anchor"
-open(p, "w", encoding="utf-8").write(s.replace(old, "use aib_ghread::{run_fixed, CALL_TIMEOUT}; // knife"))
-PY
-set +e
-cargo test -p aib-drive --locked --test snapshot --no-run > "$RUNNER_TEMP/w15.log" 2>&1
-rc=$?
-set -e
-cp "$RUNNER_TEMP/source.rs.orig" "$f"
-if [ "$rc" -ne 0 ] && grep -q 'E0603' "$RUNNER_TEMP/w15.log"; then
-  echo "KNIFE source_pub_use_keeps_old_paths: BITES rc=$rc"
-else
-  echo "KNIFE source_pub_use_keeps_old_paths: MISSES rc=$rc"; tail -20 "$RUNNER_TEMP/w15.log"; exit 1
-fi
-# W7 (a9136 item 5) without the pub use, drive's own tests no longer build: the old path is real.
-# Keeps the private Read import snapshot.rs uses, so the error is the callers' unresolved GhRead (E0432).
-f=crates/aib-drive/src/snapshot.rs
-cp "$f" "$RUNNER_TEMP/snapshot.rs.orig"
-python3 -I - "$f" <<'PY'
-import sys
-p = sys.argv[1]
-s = open(p, encoding="utf-8").read()
-old = "pub use aib_ghread::{GhRead, Read};"
-assert s.count(old) == 1, "W7 anchor"
-open(p, "w", encoding="utf-8").write(s.replace(old, "use aib_ghread::Read; // knife"))
-PY
-set +e
-cargo test -p aib-drive --locked --test snapshot --no-run > "$RUNNER_TEMP/w7.log" 2>&1
-rc=$?
-set -e
-cp "$RUNNER_TEMP/snapshot.rs.orig" "$f"
-if [ "$rc" -ne 0 ] && grep -q 'E0432' "$RUNNER_TEMP/w7.log"; then
-  echo "KNIFE pub_use_keeps_old_paths: BITES rc=$rc"
-else
-  echo "KNIFE pub_use_keeps_old_paths: MISSES rc=$rc"; tail -20 "$RUNNER_TEMP/w7.log"; exit 1
-fi
+# W15 (a9136 N1), W7 (a9136 item 5) without the pub use, drive's own old paths are gone. The callers (main.rs,
+# tests/snapshot.rs) then no longer build, which is no test's failure: a test of the library reads the two lines.
+# W15 keeps it pub(crate): the library's own snapshot.rs takes run_fixed from there (aeb5c bd63928ccd M1).
+wo() { python3 -I scripts/knife.py "crates/aib-drive/src/$1" "$2" "$3" --expect-fail the_readers_old_paths_stay \
+         -- cargo test -p aib-drive --locked --lib the_readers_old_paths_stay; }
+wo source.rs 'pub use aib_ghread::{run_fixed, CALL_TIMEOUT};' 'pub(crate) use aib_ghread::{run_fixed, CALL_TIMEOUT}; // knife'
+wo snapshot.rs 'pub use aib_ghread::{GhRead, Read};' 'use aib_ghread::Read; // knife'

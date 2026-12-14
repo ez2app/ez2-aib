@@ -114,13 +114,37 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
     );
     assert_eq!(n.load(Ordering::SeqCst), 0, "reason: refusal_asked");
 
+    // a customer with no card here yet: its code must be for its own key, never the shared one
+    let r = act(&d, &cred, json!({"type": "ez2_host_add", "code": CODE})).await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (409, Some("ez2_key_need_own")),
+        "reason: new_customer_on_the_shared_key {}",
+        r.body
+    );
+    assert_eq!(n.load(Ordering::SeqCst), 0, "reason: need_own_asked");
+    // one that has always used the shared key renews on it (PLAN-onekey-per-customer §4)
+    let old = json!([{"id": "z_ffeeddccbbaa9988", "code": "ffeeddccbbaa9988", "customer": "acmetrade",
+        "role": "owner", "key_id": "ez2s-ffeeddccbbaa9988-it", "expires_at": 2_109_081_600u64, "ca_fp": ""}]);
+    std::fs::create_dir_all(data.join("ez2host")).unwrap();
+    std::fs::write(data.join("ez2host/hosts.json"), old.to_string()).unwrap();
+
     // the owner is asked first; nothing is kept before the answer
     let r = act(&d, &cred, json!({"type": "ez2_host_add", "code": CODE})).await;
     assert_eq!(r.code, 202, "reason: taken_unasked {}", r.body);
     let ticket = r.json["ticket"].as_str().unwrap().to_owned();
     answered(&n, 1).await;
     let r = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
-    assert_eq!(r.json["hosts"], json!([]), "reason: kept_before_answer");
+    let ids = |r: &Reply| -> Vec<String> {
+        let hosts = r.json["hosts"].as_array().unwrap();
+        let id = |h: &Value| h["id"].as_str().unwrap().to_owned();
+        hosts.iter().map(id).collect()
+    };
+    assert_eq!(
+        ids(&r),
+        ["z_ffeeddccbbaa9988"],
+        "reason: kept_before_answer"
+    );
     let r = act(
         &d,
         &cred,
@@ -130,6 +154,10 @@ async fn a_test_code_becomes_a_card_only_with_the_owners_fingerprint() {
     assert_eq!(r.code, 200, "{}", r.body);
     let card = json!({"id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "acmetrade", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});
     assert_eq!(r.json["host"], card, "reason: card_fields");
+    // the old card goes, the renewed one stays
+    let gone = json!({"type": "ez2_host_remove", "id": "z_ffeeddccbbaa9988"});
+    let r = act(&d, &cred, gone).await;
+    assert_eq!(r.code, 200, "{}", r.body);
     let r = act(&d, &cred, json!({"type": "ez2_host_list"})).await;
     // H6 甲 (7db6f39259): the list also carries the card's group; no plan answer read yet here
     let card = json!({"group": {"key": "acmetrade", "name": null, "name_state": "unread"}, "id": "z_00112233445566aa", "kind": "ez2", "code": "00112233", "customer": "acmetrade", "role": "owner", "expires_at": 2_109_081_600u64, "state": "no_endpoint"});

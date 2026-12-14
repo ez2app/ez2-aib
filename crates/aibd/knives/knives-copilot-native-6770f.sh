@@ -47,7 +47,7 @@ python3 -I scripts/knife.py crates/aibd/src/provider_fetch/maker.rs \
   --expect-fail provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id \
   -- cargo test -p aibd --locked --lib provider_fetch::maker::tests::a_policy_program_has_its_makers_team_id
 python3 -I scripts/knife.py crates/aibd/src/session_policy_setup.rs \
-  '    !(windows && name == COPILOT)' \
+  '    !(windows && (name == COPILOT || name == "agy"))' \
   '    !(windows && name == "none") // knife' \
   --expect-fail session_policy_setup::tests::copilot_does_not_open_on_windows_yet \
   -- cargo test -p aibd --locked --lib session_policy_setup::tests::copilot_does_not_open_on_windows_yet

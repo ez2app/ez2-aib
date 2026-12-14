@@ -583,7 +583,8 @@ fn grants_elsewhere(files: &[String], uid: u32, groups: &[String]) -> Result<boo
 /// [`crate::roster::sudoers_file`] writes — `--tenant <code> [--sites a\,b] --roles r\,s
 /// --member <id>` — and nothing else (no `*`, no second command after a bare `,`). A rule
 /// without `--member` is the shape written before P4-a, still taken until every host has
-/// rewritten its file.
+/// rewritten its file; one with `--key <64 hex>` after `--member` names one entry key
+/// (DESIGN-card-revoke r4 §3f).
 fn entry_rule_args(rest: &str) -> bool {
     let list = |w: &str| w.split("\\,").all(valid_code);
     let words: Vec<&str> = rest.split(' ').collect();
@@ -593,6 +594,10 @@ fn entry_rule_args(rest: &str) -> bool {
         ["--tenant", t, "--roles", r, "--member", m] => valid_code(t) && list(r) && valid_code(m),
         ["--tenant", t, "--sites", s, "--roles", r, "--member", m] => {
             valid_code(t) && list(s) && list(r) && valid_code(m)
+        }
+        [head @ .., "--member", m, "--key", k] => {
+            let unkeyed = alloc::format!("{} --member {m}", head.join(" "));
+            crate::roster::key_hex_ok(k) && entry_rule_args(&unkeyed)
         }
         _ => false,
     }
@@ -2081,7 +2086,8 @@ mod tests {
                 { "public_key": key(b'A'), "use": "entry", "added": "2026-11-11T00:00:00Z" }] },
             { "identity_id": "m-02", "roles": ["editor", "analyst"], "scope": ["site2", "site3"], "keys": [
                 { "public_key": key(b'B'), "use": "entry", "added": "2026-11-11T00:00:00Z" }] }] });
-        let roster = parse(&roster.to_string(), &["site2", "site3"]).unwrap();
+        let roster_text = roster.to_string();
+        let roster = parse(&roster_text, &["site2", "site3"]).unwrap();
         let good = sudoers_file(&[roster]).unwrap();
         static NONE: [String; 0] = [];
         fn seen(text: &str) -> EntrySudoers<'_> {
@@ -2104,6 +2110,29 @@ mod tests {
             .replace(" --member m-01", "")
             .replace(" --member m-02", "");
         assert_eq!(h14(seen(&before)), Outcome::Green);
+        // DESIGN-card-revoke r4 §3f: a rule may name one entry key, in 64 lowercase hex
+        let hex = "0123456789abcdef".repeat(4);
+        let keyed = crate::roster::sudoers_file_keyed(
+            &[parse(&roster_text, &["site2", "site3"]).unwrap()],
+            &|_, _| Some(hex.clone()),
+        )
+        .unwrap();
+        assert!(
+            keyed.contains(&alloc::format!("--member m-01 --key {hex}\n")),
+            "{keyed}"
+        );
+        assert_eq!(h14(seen(&keyed)), Outcome::Green);
+        for bad in [
+            alloc::format!("--member m-01 --key {}", hex.to_uppercase()),
+            alloc::format!("--member m-01 --key {}", &hex[1..]),
+            alloc::format!("--key {hex} --member m-01"),
+            alloc::format!("--member m-01 --key {hex} --key {hex}"),
+        ] {
+            let text = alloc::format!(
+                "{good}cloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer --tenant t-aaa --roles owner {bad}\n"
+            );
+            assert_eq!(h14(seen(&text)), Outcome::Red("sudoers_rule"), "{bad}");
+        }
         // the hand-written rule this replaces
         let star = "Defaults:cloudgate !requiretty, env_keep += \"SSH_ORIGINAL_COMMAND SSH_CONNECTION\"\ncloudgate ALL=(root) NOPASSWD: /usr/local/sbin/aib-cloud-host customer *\n";
         assert_eq!(h14(seen(star)), Outcome::Red("sudoers_wildcard"));

@@ -415,8 +415,29 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             crate::account_relay::saw_quota(row.seat_id.as_deref(), brand, &q);
             // f163c a15page pre: Unix seconds, as resets_at (the page reads both as numbers)
             q["seen_at"] = json!(seen_secs());
-            quotas().insert(brand, q);
+            // 丙: kept in aibd's own store too, so the page's usage outlives a restart
+            crate::account_usage::seen(brand, &q);
+            quotas().insert_from(brand, q, row.seat_id.as_deref());
             return;
+        }
+    }
+    // Track API-key USD spend and promote verified relay accounts to global #1 on turn success.
+    if raw.first() == Some(&b'{') && has(raw, b"\"type\":\"result\"") {
+        if let Ok(v) = serde_json::from_slice::<Value>(raw) {
+            if v.get("type").and_then(Value::as_str) == Some("result") {
+                if let Some(sid) = row.seat_id.as_deref() {
+                    if let Some(cost) = v.get("total_cost_usd").and_then(Value::as_f64) {
+                        crate::account_relay::record_key_spend(sid, cost);
+                    }
+                    if v.get("is_error").and_then(Value::as_bool) == Some(true) {
+                        if let Some(txt) = v.get("result").and_then(Value::as_str) {
+                            crate::account_relay::saw_rate_limit_seat(sid, txt);
+                        }
+                    } else {
+                        crate::account_relay::promote_on_success(sid);
+                    }
+                }
+            }
         }
     }
     // only a JSON object line can carry a reading; most lines are skipped without parsing
@@ -536,7 +557,10 @@ static BOARD: LazyLock<Board> = LazyLock::new(Board::default);
 
 /// A15: the newest limits seen per brand (in memory, gone on restart, like the board).
 #[derive(Default)]
-pub struct Quotas(Mutex<BTreeMap<&'static str, Value>>);
+pub struct Quotas(
+    Mutex<BTreeMap<&'static str, Value>>,
+    Mutex<BTreeMap<&'static str, String>>,
+);
 
 impl Quotas {
     /// The latest line of a brand wins: one account a brand on a machine for now (f163c pre
@@ -546,6 +570,35 @@ impl Quotas {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(brand, q);
+    }
+
+    /// As [`Quotas::insert`], and the seat whose stream said it (丙 account_usage_refresh: a
+    /// refresh reads a brand's line again only while that seat still runs). Never in [`Quotas::body`].
+    pub fn insert_from(&self, brand: &'static str, q: Value, seat: Option<&str>) {
+        let mut said = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        match seat {
+            Some(s) => said.insert(brand, s.to_owned()),
+            None => said.remove(brand),
+        };
+        drop(said);
+        self.insert(brand, q);
+    }
+
+    /// A brand's newest line and the seat that said it (`None`: no seat named, or none yet).
+    pub fn latest(&self, brand: &str) -> Option<(Value, Option<String>)> {
+        let q = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(brand)
+            .cloned()?;
+        let seat = self
+            .1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(brand)
+            .cloned();
+        Some((q, seat))
     }
 
     /// `{claude: {quota, quota_reason?}, codex: …}` for every 2.0 brand: `quota: null` with
@@ -1108,6 +1161,26 @@ mod tests {
         assert_eq!(b["claude"]["quota"], Value::Null);
         assert_eq!(b["claude"]["quota_reason"], "not_seen_yet");
         assert_eq!(b["codex"]["quota"]["source"], "codex_app_server");
+    }
+
+    /// 丙: a brand's newest line keeps the seat that said it (a refresh reads it again only while
+    /// that seat runs); a line with no seat forgets the old one; the page's body never names it.
+    #[test]
+    fn a_brands_line_keeps_the_seat_that_said_it() {
+        let q = Quotas::default();
+        q.insert_from("claude", json!({"windows": []}), Some("seat_a"));
+        let (_, seat) = q.latest("claude").unwrap();
+        assert_eq!(seat.as_deref(), Some("seat_a"), "reason: seat_not_kept");
+        q.insert_from("claude", json!({"windows": [], "n": 2}), None);
+        let (line, seat) = q.latest("claude").unwrap();
+        assert_eq!(line["n"], 2, "reason: line_not_newest");
+        assert!(seat.is_none(), "reason: old_seat_kept");
+        q.insert_from("codex", json!({"windows": []}), Some("seat_b"));
+        assert!(
+            !q.body().to_string().contains("seat_b"),
+            "reason: seat_in_body"
+        );
+        assert!(q.latest("grok").is_none());
     }
 
     #[test]

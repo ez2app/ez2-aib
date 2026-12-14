@@ -33,6 +33,7 @@ use std::path::Path;
 
 use aib_cloud_host::site_operation_proof as proof;
 
+use crate::cardcall::{self, Planned};
 use crate::gate::{self, TableRule};
 use crate::site_operation_dispatch as d;
 
@@ -63,6 +64,8 @@ pub struct WorkPlace<'a> {
     pub stage: &'a Path,
     /// root's host state folder (`site-pushes/<code>/` under it)
     pub state: &'a Path,
+    /// whether the card behind the plan may still do it: [`crate::cardcall::planned_here`]
+    pub card: fn(&Planned) -> Result<(), &'static str>,
 }
 
 /// How long after a plan's end its operation may still start (3e53b M1: the gate consumed it
@@ -86,6 +89,11 @@ pub enum Done {
 
 /// What carries an operation out. [`HostDoes`] on the host; tests record.
 pub trait Does {
+    /// The card behind the operation, told before it is carried out: the host asks about it
+    /// again once it holds its lock.
+    fn for_card(&mut self, card: &Planned) {
+        let _ = card;
+    }
     /// Carry a checked v2 push out ([`crate::site_push_run::push`] on the host's container).
     /// Not wired ⇒ nothing changed.
     fn push(
@@ -103,6 +111,12 @@ pub trait Does {
     /// Not wired ⇒ nothing changed.
     fn push_undo(&mut self, state: &Path, u: &crate::site_push_run::UndoJob) -> Done {
         let _ = (state, u);
+        Done::Failed("unavailable")
+    }
+    /// Carry out one of the three on a customer's own access, its signature checked
+    /// ([`crate::signedrun::check`]). Not wired ⇒ nothing changed.
+    fn access(&mut self, signed: &crate::signedrun::Signed, op: &str) -> Done {
+        let _ = (signed, op);
         Done::Failed("unavailable")
     }
     /// Open `domain` for the records' tenant `tenant`; publish it in `gate_tenant`'s table.
@@ -178,6 +192,7 @@ pub struct GoLive {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Job {
     pub gate_tenant: String,
+    pub serial: String,
     pub tenant: String,
     pub action: String,
     pub target: String,
@@ -210,8 +225,12 @@ pub fn op_time(op: &str) -> Option<u64> {
     u64::try_from(days * 86_400 + hh * 3600 + mm * 60 + ss).ok()
 }
 
-/// Steps 2–4: every check, nothing changed. `Err` is the result code.
-pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
+/// An operation's record as the gate left it and its plan's text: `(customer, serial, plan id,
+/// text)`.
+pub(crate) fn recorded(
+    at: &WorkPlace,
+    op: &str,
+) -> Result<(String, String, String, String), &'static str> {
     let rec =
         d::read_small(&at.store.join("ops").join(op), at.store_uid, 512).ok_or("no_record")?;
     let l: Vec<&str> = rec.lines().collect();
@@ -221,12 +240,24 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     if rop != op || rec != format!("{op}\n{gate_tenant}\n{serial}\n{plan_id}\n") {
         return Err("bad_record");
     }
-    let text = d::read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)
-        .ok_or("no_plan")?;
-    let s = d::Stored::parse(&text).ok_or("bad_plan")?;
-    if s.id() != plan_id || s.tenant != gate_tenant || s.serial != serial {
-        return Err("plan_changed");
-    }
+    let text = d::read_small(
+        &at.store.join("plans").join(plan_id),
+        at.store_uid,
+        d::PLAN_MAX,
+    )
+    .ok_or("no_plan")?;
+    Ok((gate_tenant.into(), serial.into(), plan_id.into(), text))
+}
+
+/// The plan was consumed by this very operation and is still alive by root's clock: when its
+/// signature is checked, and the signature.
+pub(crate) fn alive(
+    at: &WorkPlace,
+    op: &str,
+    plan_id: &str,
+    issued: u64,
+    expires: u64,
+) -> Result<(u64, Vec<u8>), &'static str> {
     let marker = d::read_small(&at.store.join("consumed").join(plan_id), at.store_uid, 64)
         .ok_or("not_consumed")?;
     if marker != format!("{op}\n") {
@@ -234,12 +265,12 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     }
     let t = op_time(op).ok_or("bad_record")?;
     let now = (at.now)();
-    if t < s.issued || t > s.expires || t > now {
+    if t < issued || t > expires || t > now {
         return Err("plan_expired");
     }
     // 3e53b M1: the operation id's time is the gate account's word; root's own clock decides
     // whether the plan is still alive, or a signed plan never applied could be run days later
-    if now < s.issued || now > s.expires.saturating_add(START_GRACE_SECS) {
+    if now < issued || now > expires.saturating_add(START_GRACE_SECS) {
         return Err("plan_expired");
     }
     let proof_line = d::read_small(
@@ -254,9 +285,39 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
         .and_then(|l| l.strip_prefix(' '))
         .and_then(unhex)
         .ok_or("bad_proof")?;
+    // root's time; inside the start grace (checked above) at the plan's last second, since the
+    // signature check itself refuses from the plan's end on
+    Ok((now.min(expires.saturating_sub(1)), der))
+}
+
+/// Root's map from the gate's customer to the records' tenant.
+pub(crate) fn records_tenant(at: &WorkPlace, gate_tenant: &str) -> Result<String, &'static str> {
+    (at.read_policy)(
+        &at.etc.join(SITE_TENANTS).join(gate_tenant),
+        at.root_uid,
+        64,
+    )
+    .and_then(|t| t.strip_suffix('\n').map(str::to_owned))
+    .filter(|t| aib_cloud::site::valid_code(t))
+    .ok_or("no_tenant")
+}
+
+/// Steps 2–4: every check, nothing changed. `Err` is the result code.
+pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
+    let (gate_tenant, serial, plan_id, text) = recorded(at, op)?;
+    let (gate_tenant, serial) = (gate_tenant.as_str(), serial.as_str());
+    let s = d::Stored::parse(&text).ok_or("bad_plan")?;
+    if s.id() != plan_id || s.tenant != gate_tenant || s.serial != serial {
+        return Err("plan_changed");
+    }
+    let (verify_at, der) = alive(at, op, &plan_id, s.issued, s.expires)?;
     // root's own files from here
-    let owner = (at.read_policy)(&at.etc.join("owners").join(gate_tenant), at.root_uid, 8192)
-        .ok_or("no_owner")?;
+    let owner = (at.read_policy)(
+        &at.etc.join("owners").join(gate_tenant),
+        at.root_uid,
+        proof::OWNER_FILE_MAX,
+    )
+    .ok_or("no_owner")?;
     let zone = (at.read_policy)(
         &at.etc.join("site-create-zones").join(gate_tenant),
         at.root_uid,
@@ -264,9 +325,6 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     )
     .and_then(|z| proof::parse_create_zone(&z).map(str::to_owned));
     let plan = s.proof_plan().ok_or("bad_plan")?;
-    // root's time; inside the start grace (checked above) at the plan's last second, since the
-    // signature check itself refuses from the plan's end on
-    let verify_at = now.min(s.expires.saturating_sub(1));
     proof::verify(
         &plan,
         gate_tenant,
@@ -277,14 +335,7 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
         &der,
     )
     .map_err(|_| "forbidden")?;
-    let tenant = (at.read_policy)(
-        &at.etc.join(SITE_TENANTS).join(gate_tenant),
-        at.root_uid,
-        64,
-    )
-    .and_then(|t| t.strip_suffix('\n').map(str::to_owned))
-    .filter(|t| aib_cloud::site::valid_code(t))
-    .ok_or("no_tenant")?;
+    let tenant = records_tenant(at, gate_tenant)?;
     let rule = TableRule {
         owner_uid: at.root_uid,
         read_policy: at.read_policy,
@@ -394,10 +445,11 @@ pub fn check(at: &WorkPlace, op: &str) -> Result<Job, &'static str> {
     }
     Ok(Job {
         gate_tenant: gate_tenant.to_owned(),
+        serial: serial.to_owned(),
         tenant,
         action: s.action,
         target: s.target,
-        plan_id: plan_id.to_owned(),
+        plan_id,
         www: s.www,
         domain: s.domain,
     })
@@ -445,9 +497,11 @@ fn all_tables(tables: &Path, rule: TableRule) -> Option<Vec<gate::Ct>> {
     Some(all)
 }
 
-/// Write `text` to `dir/name` through a new file in the same folder, synced, then renamed.
+/// Write `text` to `dir/name` through a new file in the same folder, synced, then renamed. Its
+/// mode is `mode` whatever the umask is: a sheet run with 077 would else leave a file the gate's
+/// account cannot read, and root, who reads it back, would not notice.
 pub(crate) fn replace(dir: &Path, name: &str, text: &str, mode: u32) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let tmp = dir.join(format!(".{name}.new"));
     let _ = std::fs::remove_file(&tmp);
     let mut f = std::fs::OpenOptions::new()
@@ -456,6 +510,7 @@ pub(crate) fn replace(dir: &Path, name: &str, text: &str, mode: u32) -> std::io:
         .mode(mode)
         .custom_flags(nix::libc::O_NOFOLLOW)
         .open(&tmp)?;
+    f.set_permissions(std::fs::Permissions::from_mode(mode))?;
     f.write_all(text.as_bytes())?;
     f.sync_all()?;
     std::fs::rename(&tmp, dir.join(name))?;
@@ -544,7 +599,7 @@ fn go_live_of(at: &WorkPlace, job: &Job) -> Option<GoLive> {
     })
 }
 
-fn op_place<'a>(at: &WorkPlace<'a>) -> d::OpPlace<'a> {
+pub(crate) fn op_place<'a>(at: &WorkPlace<'a>) -> d::OpPlace<'a> {
     d::OpPlace {
         store: at.store,
         results: at.results,
@@ -849,13 +904,24 @@ pub fn run(at: &WorkPlace, op: &str, does: &mut dyn Does) -> Result<Done, String
     // a v2 plan (a stage push) has its own checks and its own host steps
     let (done, action) = if crate::site_push_run::is_v2(at, op) {
         crate::site_push_run::run_v2(at, op, does)
+    } else if crate::signedrun::is_v3(at, op) {
+        crate::signedrun::run_v3(at, op, does)
     } else {
         match check(at, op) {
             Err(code) => (Done::Failed(code), String::new()),
             // 08de5 M2: the operation id is the gate account's to choose; root keeps its own
             // claim per plan, so one Hello carries one plan out once, under whatever id
             Ok(job) => {
-                let done = match claim_plan(at.results, &job.plan_id) {
+                let card = Planned {
+                    customer: job.gate_tenant.clone(),
+                    serial: job.serial.clone(),
+                    code: (job.action != "create").then(|| job.target.clone()),
+                    signed: true,
+                    member: None,
+                };
+                does.for_card(&card);
+                let claimed = (at.card)(&card).and_then(|()| claim_plan(at.results, &job.plan_id));
+                let done = match claimed {
                     Err(code) => Done::Failed(code),
                     Ok(()) => match job.action.as_str() {
                         "create" if job.www.is_some() => match own_dns(at, &job) {
@@ -1047,9 +1113,55 @@ pub(crate) fn take_lock(p: &Path) -> Option<std::fs::File> {
 }
 
 /// The host's way of carrying operations out.
-pub struct HostDoes;
+#[derive(Default)]
+pub struct HostDoes {
+    card: Option<Planned>,
+}
+
+/// Whose code carries a v3 action out on the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hand {
+    /// [`crate::loginlink::signed_on_host`]: the plan's hash kept by the site
+    Login,
+    /// [`crate::sshpeople::on_host`]: keys, people and computers
+    People,
+    /// no action of these: nothing is done
+    Unknown,
+}
+
+/// Each action by name: none falls to another's hand (SPEC-site-login-card r8 §六 1).
+pub(crate) fn hand(action: &str) -> Hand {
+    use crate::signedplan as p;
+    match action {
+        p::LOGIN => Hand::Login,
+        p::ADD
+        | p::REMOVE
+        | p::USER_ADD
+        | p::USER_EXTEND
+        | p::USER_STOP
+        | p::USER_PAUSE
+        | p::USER_RESUME
+        | p::USER_VOUCH
+        | p::COMPUTER_STOP => Hand::People,
+        _ => Hand::Unknown,
+    }
+}
+
+/// The card again, under the lock; nobody told which card it is ⇒ refused.
+pub(crate) fn card_still(card: Option<&Planned>) -> Result<(), &'static str> {
+    card.ok_or(cardcall::CARD_STOPPED)
+        .and_then(cardcall::planned_here)
+}
+
+/// What an opening asks under its lock: always the card, also when nobody told which one it is.
+fn opening_still(card: Option<Planned>) -> Option<crate::sitecreaterun::Still> {
+    Some(Box::new(move || card_still(card.as_ref())))
+}
 
 impl Does for HostDoes {
+    fn for_card(&mut self, card: &Planned) {
+        self.card = Some(card.clone());
+    }
     fn push(
         &mut self,
         state: &Path,
@@ -1059,7 +1171,9 @@ impl Does for HostDoes {
         now: u64,
     ) -> Done {
         crate::site_push_run::push(
-            &mut crate::site_push_host::HostPush,
+            &mut crate::site_push_host::HostPush {
+                card: self.card.clone(),
+            },
             state,
             job,
             pkg,
@@ -1068,7 +1182,18 @@ impl Does for HostDoes {
         )
     }
     fn push_undo(&mut self, state: &Path, u: &crate::site_push_run::UndoJob) -> Done {
-        crate::site_push_run::undo(&mut crate::site_push_host::HostPush, state, u)
+        let mut host = crate::site_push_host::HostPush {
+            card: self.card.clone(),
+        };
+        crate::site_push_run::undo(&mut host, state, u)
+    }
+
+    fn access(&mut self, signed: &crate::signedrun::Signed, _op: &str) -> Done {
+        match hand(signed.action()) {
+            Hand::Login => crate::loginlink::signed_on_host(signed, self.card.as_ref()),
+            Hand::People => crate::sshpeople::on_host(signed, self.card.as_ref()),
+            Hand::Unknown => Done::Failed("unavailable"),
+        }
     }
 
     /// Plan A's read-back on the entry ([`crate::sitelive::shield_check`]).
@@ -1115,7 +1240,9 @@ impl Does for HostDoes {
         };
         let op = crate::opstore::op_id(crate::probe::unix_now(), r4);
         // the whole of it, the way back too, holding the host lock (f163c M1, 3e53b L8)
-        let end = crate::sitelive::golive_locked((&paths, &op, std::process::id()), || {
+        let lock = (&paths, op.as_str(), std::process::id());
+        let still = || card_still(self.card.as_ref());
+        let end = crate::sitelive::golive_locked(lock, &still, || {
             golive_entry(
                 &mut crate::sitecreatecmd::HostRunner,
                 &mut crate::owndomain_entry::CurlHttp,
@@ -1192,6 +1319,8 @@ impl Does for HostDoes {
         let mut steps = e1::HostSteps {
             place,
             paths: crate::sitecreatecmd::HostPaths::host(),
+            still: opening_still(self.card.clone()),
+            refused: None,
         };
         let end = e1::run(
             &places,
@@ -1202,6 +1331,10 @@ impl Does for HostDoes {
             &mut e1::pause,
             crate::probe::unix_now,
         );
+        // refused under the lock, before the clone: nothing was made
+        if let Some(code) = steps.refused {
+            return Done::Failed(code);
+        }
         match end {
             Ok("open") => {}
             // the opening record says how far it got; nothing published
@@ -1291,6 +1424,8 @@ impl Does for HostDoes {
         let mut steps = e1::HostSteps {
             place,
             paths: crate::sitecreatecmd::HostPaths::host(),
+            still: opening_still(self.card.clone()),
+            refused: None,
         };
         let end = e1::run(
             &places,
@@ -1301,6 +1436,9 @@ impl Does for HostDoes {
             &mut e1::pause,
             crate::probe::unix_now,
         );
+        if let Some(code) = steps.refused {
+            return Done::Failed(code);
+        }
         if end != Ok("waiting_dns") {
             // the opening record says how far it got; nothing published
             return Done::NeedsRecovery("open_stopped");
@@ -1348,7 +1486,7 @@ impl Does for HostDoes {
             return Done::Failed("forbidden");
         };
         crate::site_archive::archive(
-            &mut crate::site_archive::HostArchive::default(),
+            &mut crate::site_archive::HostArchive::of(self.card.clone()),
             tenant,
             &row,
             op,
@@ -1369,7 +1507,7 @@ impl Does for HostDoes {
         };
         let at = crate::opstore::op_id(crate::probe::unix_now(), [0; 4]);
         crate::site_remove_op::remove(
-            &mut crate::site_remove_op::HostRemoveOp::default(),
+            &mut crate::site_remove_op::HostRemoveOp::of(self.card.clone()),
             gate_tenant,
             &row,
             op,
@@ -1394,6 +1532,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
         now: crate::probe::unix_now,
         stage: Path::new(crate::site_push_stage::STAGE),
         state: Path::new(STATE),
+        card: cardcall::planned_here,
     };
     // the gate starts this with stderr on /dev/null: the worker's own words go to
     // results/<op>.err instead (pv15, ebab8 13:43), cut and masked at the end
@@ -1401,7 +1540,7 @@ pub fn cmd(args: &[String]) -> Result<u8, String> {
     if let Some(f) = &err {
         let _ = nix::unistd::dup2_stderr(f);
     }
-    let out = run(&at, op, &mut HostDoes);
+    let out = run(&at, op, &mut HostDoes::default());
     if err.is_some() {
         if let Err(e) = &out {
             eprintln!("site-op-run {op}: {e}");
@@ -1428,12 +1567,42 @@ pub fn host_own_live() -> Option<Vec<(String, String)>> {
         now: crate::probe::unix_now,
         stage: Path::new(crate::site_push_stage::STAGE),
         state: Path::new(STATE),
+        card: cardcall::planned_here,
     };
     own_live_codes(&at)
 }
 
+/// The site of a container code as the tables have it, for `push-recheck`: `None` unless exactly
+/// one row does. No customer, card, plan or package with it.
+pub(crate) fn push_site(code: &str) -> Option<crate::site_push_run::PushJob> {
+    let rule = TableRule {
+        owner_uid: 0,
+        read_policy: proof::read_host_policy,
+    };
+    let mut rows = all_tables(Path::new(TABLES), rule)?;
+    rows.retain(|c| c.code == code);
+    let [c] = &rows[..] else {
+        return None;
+    };
+    Some(crate::site_push_run::PushJob {
+        gate_tenant: String::new(),
+        serial: String::new(),
+        tenant: String::new(),
+        plan_id: String::new(),
+        code: c.code.clone(),
+        site: c.site.clone(),
+        vmid: c.vmid,
+        domain: c.domain.clone(),
+        kind: String::new(),
+        slug: String::new(),
+        guard: false,
+        pkg_sha256: String::new(),
+        pkg_bytes: 0,
+    })
+}
+
 /// The gate account owns its store: whoever owns the store folder.
-fn store_uid() -> Result<u32, String> {
+pub(crate) fn store_uid() -> Result<u32, String> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::symlink_metadata(d::STORE).map_err(|e| format!("{}: {e}", d::STORE))?;
     if !m.is_dir() || m.uid() == 0 {
@@ -1443,12 +1612,12 @@ fn store_uid() -> Result<u32, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
-    struct Dirs(PathBuf);
+    pub(crate) struct Dirs(pub(crate) PathBuf);
     impl Drop for Dirs {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -1465,16 +1634,16 @@ mod tests {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
-    fn write(p: &Path, t: &str) {
+    pub(crate) fn write(p: &Path, t: &str) {
         std::fs::write(p, t).unwrap();
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o644)).unwrap();
     }
 
-    const NOW: u64 = 1_796_130_000;
+    pub(crate) const NOW: u64 = 1_796_130_000;
     const SERIAL: &str = "0123456789abcdef";
 
     /// The gate's store and root's files in one scratch folder (under target/, see dispatch).
-    fn dirs() -> Dirs {
+    pub(crate) fn dirs() -> Dirs {
         let base = std::env::current_dir()
             .unwrap()
             .join("target")
@@ -1518,7 +1687,7 @@ mod tests {
         d::read_small(p, uid, max as u64)
     }
 
-    fn work(b: &Path) -> WorkPlace<'_> {
+    pub(crate) fn work(b: &Path) -> WorkPlace<'_> {
         WorkPlace {
             store: Box::leak(b.join("store").into_boxed_path()),
             results: Box::leak(b.join("results").into_boxed_path()),
@@ -1531,10 +1700,11 @@ mod tests {
             now: || NOW + 5,
             stage: Box::leak(b.join("stage").into_boxed_path()),
             state: Box::leak(b.join("state").into_boxed_path()),
+            card: |_| Ok(()),
         }
     }
 
-    fn gate_at(b: &Path) -> d::OpPlace<'_> {
+    pub(crate) fn gate_at(b: &Path) -> d::OpPlace<'_> {
         d::OpPlace {
             store: Box::leak(b.join("store").into_boxed_path()),
             results: Box::leak(b.join("results").into_boxed_path()),
@@ -1546,7 +1716,7 @@ mod tests {
         }
     }
 
-    fn key() -> (p256::ecdsa::SigningKey, String) {
+    pub(crate) fn key() -> (p256::ecdsa::SigningKey, String) {
         use base64::Engine;
         use sha2::Digest;
         let sk = p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap();
@@ -1583,7 +1753,7 @@ mod tests {
         format!(r#"{{"plan_id":"{}","signature":"{b}"}}"#, f("plan_id"))
     }
 
-    fn tenant<'a>() -> d::Tenant<'a> {
+    pub(crate) fn tenant<'a>() -> d::Tenant<'a> {
         d::Tenant {
             name: "acmetrade",
             serial: SERIAL,
@@ -1592,7 +1762,7 @@ mod tests {
         }
     }
 
-    struct Starts;
+    pub(crate) struct Starts;
     impl d::Worker for Starts {
         fn start(&self, _: &str) -> Result<(), ()> {
             Ok(())
@@ -2121,6 +2291,55 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_card_stopped_in_the_queue_carries_nothing_out() {
+        // asked about this card, this customer and the plan's site; the owner's key too
+        fn refuse(p: &Planned, code: Option<&str>) -> Result<(), &'static str> {
+            let asked = (
+                p.customer.as_str(),
+                p.serial.as_str(),
+                p.code.as_deref(),
+                p.signed,
+            );
+            if asked == ("acmetrade", SERIAL, code, true) {
+                Err("card_stopped")
+            } else {
+                Ok(())
+            }
+        }
+        type Card = fn(&Planned) -> Result<(), &'static str>;
+        let rows: [(&str, &str, Card); 2] = [
+            ("archive", "abcdefgh", |p| refuse(p, Some("abcdefgh"))),
+            ("create", "new.example.test", |p| refuse(p, None)),
+        ];
+        for (action, target, card) in rows {
+            let dd = dirs();
+            let (op, plan_id) = applied(&dd.0, action, target);
+            let mut w = work(&dd.0);
+            w.card = card;
+            let mut r = Rec::default();
+            assert_eq!(
+                run(&w, &op, &mut r).unwrap(),
+                Done::Failed("card_stopped"),
+                "reason: {action}"
+            );
+            assert!(r.0.is_empty(), "reason: {action} {:?}", r.0);
+            assert!(!w.results.join(format!("plan-{plan_id}")).exists());
+            assert_eq!(
+                std::fs::read_to_string(w.results.join(&op)).unwrap(),
+                "failed\ncode card_stopped\n"
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_not_told_the_card_refuses() {
+        assert_eq!(card_still(None), Err("card_stopped"));
+        let still = opening_still(None).map(|s| s());
+        assert_eq!(still, Some(Err("card_stopped")), "reason: opening");
+    }
+
+    /// 08de5 M2.
     #[test]
     fn a_plan_is_carried_out_once_under_any_operation_id() {
         let dd = dirs();

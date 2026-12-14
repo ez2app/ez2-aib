@@ -13,7 +13,7 @@ k() { python3 -I scripts/knife.py "crates/aibd/src/$1" "$2" "$3" --expect-fail "
 it() { python3 -I scripts/knife.py "crates/aibd/src/$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --test pairing "$4" || fail=1; }
 # R1 the reissue takes any Origin, or none
-it guard.rs '    if path == PAIR_REDEEM || path == PAIR_NEXT || path == PAIR_PREVIEW || path == PAIR_REISSUE {' '    if path == PAIR_REDEEM || path == PAIR_NEXT || path == PAIR_PREVIEW {' a_new_code_for_the_page_needs_our_own_origin_and_the_owners_window
+it guard.rs '        || path == PAIR_REISSUE' '        || path == PAIR_REISSUE && false' a_new_code_for_the_page_needs_our_own_origin_and_the_owners_window
 # R2 a cross-site Sec-Fetch-Site is taken
 it pair_api.rs '        [v] => v.as_bytes() == b"same-origin",' '        [_v] => true,' a_new_code_for_the_page_needs_our_own_origin_and_the_owners_window
 # R3 a code for the page where the terminal's y confirms

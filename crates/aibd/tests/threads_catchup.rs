@@ -12,6 +12,14 @@ mod harness;
 use harness::{log_with, read_log, seat_dir, Daemon, Reply};
 use serde_json::{json, Value};
 
+/// A test's data folder, kept for as long as this binary runs: the assignments' table of the
+/// process (`assign::wire`) stays in the folder of the test that started first, and the tests of
+/// this file run at once. A `TempDir` dropped at its end took the file from the others, and the
+/// seat just assigned was answered 400 `to_not_a_member` (aeb5c on r3; #869 was the same).
+fn kept_dir() -> &'static tempfile::TempDir {
+    Box::leak(Box::new(tempfile::tempdir().unwrap()))
+}
+
 async fn act(d: &Daemon, cred: &str, body: Value) -> Reply {
     d.call("POST", "/api/v1/act", Some(cred), Some(&body.to_string()))
         .await
@@ -29,9 +37,26 @@ fn blocks(line: &[u8]) -> Vec<String> {
     }
 }
 
+/// Wait until aibd has read the end of `seat`'s turn: only a text that starts a turn carries a
+/// block, and the fake logs a text before it prints the result that ends its turn.
+async fn turn_over(d: &Daemon, cred: &str, seat: &str) {
+    for _ in 0..200 {
+        let r = d.call("GET", "/api/v1/usage", Some(cred), None).await;
+        let rows = r.json["usage"].as_array().cloned().unwrap_or_default();
+        if rows
+            .iter()
+            .any(|u| u["seat_id"] == seat && u["turn_started_at"].is_null())
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("reason: turn_never_ended");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_seat_not_called_reads_the_conversation_at_its_next_turn() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = kept_dir();
     let mut d = Daemon::start(dir.path()).await;
     let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
     let b_dir = seat_dir(dir.path(), "b");
@@ -69,7 +94,8 @@ async fn a_seat_not_called_reads_the_conversation_at_its_next_turn() {
     );
     assert_eq!(first.last().unwrap(), "請 @b 審這片");
 
-    // the read mark moved: the person's next text to b carries no block
+    // the read mark moved: the person's next text to b, a turn of its own, carries no block
+    turn_over(&d, &cred, &b).await;
     let r = d.act(Some(&cred), &b, "下一句").await;
     assert_eq!(r.code, 200, "{}", r.body);
     let got = log_with(&b_dir, 2);
@@ -86,7 +112,7 @@ async fn a_seat_not_called_reads_the_conversation_at_its_next_turn() {
 /// seats assigned on the item now, not by a seat named in the list sent at open.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_thread_is_caught_up_on_by_its_assigned_seats_only() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = kept_dir();
     let mut d = Daemon::start(dir.path()).await;
     let a_dir = seat_dir(dir.path(), "a");
     let c_dir = seat_dir(dir.path(), "c");
@@ -138,7 +164,7 @@ async fn an_items_thread_is_caught_up_on_by_its_assigned_seats_only() {
 /// it is settled failed `not_a_member`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_queued_before_the_assignment_was_removed_is_not_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = kept_dir();
     let mut d = Daemon::start(dir.path()).await;
     let (_, b_session) = d.open("safe", &seat_dir(dir.path(), "b")).await;
     for i in 0..3 {

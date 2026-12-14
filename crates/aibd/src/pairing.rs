@@ -289,6 +289,8 @@ pub struct PageAccess {
     /// person must answer in the moment (a dgrs seat's input, an approval) takes it
     /// (DECISION-council-pair-persist §2).
     pub carried: bool,
+    /// 自訂畫面「看改好的」: a read-only preview token ([`crate::web_preview`]), never a pairing.
+    pub preview: bool,
 }
 
 /// A confirmed credential as written for the carry-over: its digest, never the credential.
@@ -417,6 +419,39 @@ pub const RECONFIRM_SHORT_MAX: usize = 3;
 pub const RECONFIRM_SHORT: Duration = Duration::from_secs(600);
 pub const RECONFIRM_LONG_MAX: usize = 6;
 const RECONFIRM_LONG: Duration = Duration::from_secs(3600);
+/// DECISION-touch-uncounted r1 S5 (Andy 12-09 11:07, afb95 NOTE-touch-uncounted-S1S4): the
+/// windows that do not count against the 3 in 10 minutes / 6 an hour (re-confirm and
+/// `owner_ok::UNCOUNTED`) have a cap of their own over the whole aibd, all kinds together: at
+/// most this many in [`RECONFIRM_SHORT`] and [`UNCOUNTED_LONG_MAX`] in an hour.
+pub const UNCOUNTED_SHORT_MAX: usize = 6;
+pub const UNCOUNTED_LONG_MAX: usize = 12;
+/// The uncounted cap's own refusal (9ad07 REVIEW-r8 L1; 5b560 12-09: the gate that held says
+/// why and when): never told by what is left of the shared count. The page still reads
+/// `pair_touch_limited` with `limit: "uncounted"` (`owner_ok::uncounted_refusal`).
+pub const UNCOUNTED_LIMITED: &str = "pair_touch_uncounted_limited";
+
+/// The wait before `asks` holds fewer than [`UNCOUNTED_SHORT_MAX`] in the last
+/// [`RECONFIRM_SHORT`] and fewer than [`UNCOUNTED_LONG_MAX`] in the last hour; none when it does.
+fn uncounted_wait(asks: &VecDeque<Instant>, now: Instant) -> Option<Duration> {
+    let long: Vec<Instant> = asks
+        .iter()
+        .copied()
+        .filter(|t| now < *t + RECONFIRM_LONG)
+        .collect();
+    let short: Vec<Instant> = long
+        .iter()
+        .copied()
+        .filter(|t| now < *t + RECONFIRM_SHORT)
+        .collect();
+    let mut ends = Vec::new();
+    if short.len() >= UNCOUNTED_SHORT_MAX {
+        ends.push(short[short.len() - UNCOUNTED_SHORT_MAX] + RECONFIRM_SHORT);
+    }
+    if long.len() >= UNCOUNTED_LONG_MAX {
+        ends.push(long[long.len() - UNCOUNTED_LONG_MAX] + RECONFIRM_LONG);
+    }
+    ends.into_iter().max().map(|end| end - now)
+}
 
 /// The wait before `asks` (when windows were shown, oldest first) holds fewer than
 /// [`RECONFIRM_SHORT_MAX`] in the last [`RECONFIRM_SHORT`] and fewer than [`RECONFIRM_LONG_MAX`]
@@ -518,6 +553,9 @@ struct Inner {
     touch_cool_until: Option<Instant>,
     /// When a redeem's windows were shown (the last hour, the whole aibd).
     touch_asks: VecDeque<Instant>,
+    /// When a window that does not count was shown (the last hour, the whole aibd;
+    /// [`UNCOUNTED_SHORT_MAX`]).
+    uncounted_asks: VecDeque<Instant>,
     /// When the page asked for a new code ([`Pairing::reissue_code`], the last
     /// [`REISSUE_WINDOW`]).
     reissue_asks: VecDeque<Instant>,
@@ -755,6 +793,39 @@ impl Pairing {
         Ok(())
     }
 
+    /// [`Self::touch_gate`] for a window that does not count against the 3 in 10 minutes / 6 an
+    /// hour (S6: one window at a time and the cool-down after a no hold as for any): refused
+    /// [`UNCOUNTED_LIMITED`] past [`UNCOUNTED_SHORT_MAX`] / [`UNCOUNTED_LONG_MAX`] (S5), checked
+    /// first (its wait is the longest; a window open or the cool-down is told only below it).
+    fn uncounted_gate(inner: &mut Inner, now: Instant) -> Result<(), &'static str> {
+        let asks = &mut inner.uncounted_asks;
+        while asks.front().is_some_and(|t| now >= *t + RECONFIRM_LONG) {
+            asks.pop_front();
+        }
+        let short = asks.iter().filter(|t| now < **t + RECONFIRM_SHORT).count();
+        let capped = short >= UNCOUNTED_SHORT_MAX || asks.len() >= UNCOUNTED_LONG_MAX;
+        if capped {
+            return Err(UNCOUNTED_LIMITED);
+        }
+        Self::touch_gate(inner, now, false)?;
+        inner.uncounted_asks.push_back(now);
+        Ok(())
+    }
+
+    /// How long until [`Self::uncounted_gate`] lets a window past its cap; none when it would.
+    pub fn uncounted_touch_wait(&self) -> Option<Duration> {
+        let inner = self.lock();
+        uncounted_wait(&inner.uncounted_asks, (self.clock)())
+    }
+
+    /// How long the cool-down after a no still holds every window (5b560 12-09: a refusal for
+    /// it says when); none when it does not.
+    pub fn cool_wait(&self) -> Option<Duration> {
+        let inner = self.lock();
+        let now = (self.clock)();
+        inner.touch_cool_until.filter(|t| now < *t).map(|t| t - now)
+    }
+
     /// How long until [`Self::touch_gate`] lets a window past the 3 in 10 minutes / 6 an hour
     /// again; none when it would now (0eed7 pv7 L: the page says when, not "cannot be asked").
     pub fn touch_wait(&self) -> Option<Duration> {
@@ -798,6 +869,15 @@ impl Pairing {
         let now = (self.clock)();
         let owner_counted = true;
         Self::touch_gate(&mut inner, now, owner_counted)
+    }
+
+    /// [`Self::window_open`] for an owner window that does not count (`owner_ok::UNCOUNTED`):
+    /// the uncounted cap instead of the 3 in 10 minutes / 6 an hour; the same one window at a
+    /// time and the same cool-down.
+    pub fn window_open_uncounted(&self) -> Result<(), &'static str> {
+        let mut inner = self.lock();
+        let now = (self.clock)();
+        Self::uncounted_gate(&mut inner, now)
     }
 
     /// The window [`Self::window_open`] let open has closed; a no starts the cool-down.
@@ -853,8 +933,9 @@ impl Pairing {
             if short >= RECONFIRM_SHORT_MAX || asks.len() >= RECONFIRM_LONG_MAX {
                 return Err("pair_reconfirm_limited");
             }
-            // one window at a time and the cool-down hold here too (5d33a M1)
-            Self::touch_gate(&mut inner, now, false)?;
+            // one window at a time and the cool-down hold here too (5d33a M1); not counted with
+            // the 3 in 10 minutes, but within the uncounted cap (afb95 NOTE r1 範圍 2, S5)
+            Self::uncounted_gate(&mut inner, now)?;
             if let Some(asks) = inner.reconfirm_asks.get_mut(&id) {
                 asks.push_back(now);
             }
@@ -1311,6 +1392,7 @@ impl Pairing {
                 confirmed: false,
                 user_page: p.user_page,
                 carried,
+                preview: false,
             }),
             PairState::Confirmed => {
                 // a carried credential, once used, lives out its own lifetime
@@ -1322,10 +1404,28 @@ impl Pairing {
                     confirmed: true,
                     user_page: p.user_page,
                     carried,
+                    preview: false,
                 })
             }
             _ => None,
         }
+    }
+
+    /// Whether `digest` is a confirmed pairing's credential, looked up the same constant-time way
+    /// as [`Self::access_digest`] but changing nothing: a preview token asks after its parent
+    /// with it, and that must not mark a carried pairing used (aeb5c 9b426ed7ad L1).
+    pub fn confirmed_digest(&self, digest: Hash) -> bool {
+        let mut inner = self.lock();
+        let now = (self.clock)();
+        Self::purge(&mut inner, now);
+        let mut hit: Option<&String> = None;
+        for (k, id) in &inner.creds {
+            if bool::from(k.ct_eq(&digest)) {
+                hit = Some(id);
+            }
+        }
+        hit.and_then(|id| inner.pairs.get(id))
+            .is_some_and(|p| matches!(p.state(now), PairState::Confirmed))
     }
 
     /// `GET /api/v1/pair/status` (the page's own credential).
@@ -2426,6 +2526,65 @@ mod tests {
         assert_eq!(rec.asked.lock().unwrap().len(), RECONFIRM_LONG_MAX);
     }
 
+    /// DECISION-touch-uncounted S5 (afb95 NOTE r1 範圍 2): re-confirm leaves the shared 3 in
+    /// 10 minutes alone but counts in the uncounted cap, 6 in 10 minutes and 12 in an hour, with
+    /// the owner's uncounted windows.
+    #[test]
+    fn reconfirm_counts_in_the_uncounted_cap_not_the_shared_count() {
+        let (clock, _o) = fake();
+        let (p, cred, _rec) = carried_touch(Some(true), Some(clock));
+        let d = p.access(&cred).unwrap().digest;
+        assert_eq!(p.reconfirm(&d, "assign"), Ok(()));
+        {
+            let inner = p.lock();
+            assert!(
+                inner.touch_asks.is_empty(),
+                "reason: reconfirm_counted_shared"
+            );
+            assert_eq!(
+                inner.uncounted_asks.len(),
+                1,
+                "reason: reconfirm_not_in_cap"
+            );
+        }
+        let (clock, o) = fake();
+        let (p, cred, rec) = carried_touch(Some(true), Some(clock));
+        let d = p.access(&cred).unwrap().digest;
+        for i in 0..UNCOUNTED_SHORT_MAX {
+            assert_eq!(p.window_open_uncounted(), Ok(()), "reason: uncounted {i}");
+            p.window_closed(true);
+        }
+        assert_eq!(
+            p.reconfirm(&d, "assign"),
+            Err(UNCOUNTED_LIMITED),
+            "reason: reconfirm_past_cap"
+        );
+        assert!(
+            rec.asked.lock().unwrap().is_empty(),
+            "reason: reconfirm_past_cap"
+        );
+        assert!(
+            p.uncounted_touch_wait()
+                .is_some_and(|w| w <= RECONFIRM_SHORT),
+            "reason: cap_wait"
+        );
+        // the shared count is untouched: a counted window still opens
+        assert_eq!(p.window_open(), Ok(()), "reason: cap_took_shared");
+        p.window_closed(true);
+        // the hour: six more ten minutes on fill it to twelve; ten minutes later still shut
+        advance(&o, RECONFIRM_SHORT);
+        for i in 0..(UNCOUNTED_LONG_MAX - UNCOUNTED_SHORT_MAX) {
+            assert_eq!(p.window_open_uncounted(), Ok(()), "reason: second_ten {i}");
+            p.window_closed(true);
+        }
+        advance(&o, RECONFIRM_SHORT);
+        assert_eq!(
+            p.window_open_uncounted(),
+            Err(UNCOUNTED_LIMITED),
+            "reason: long_cap"
+        );
+    }
+
     /// A redeemed code awaiting the finger, in a TouchId aibd with clock `clock`.
     fn awaiting(p: &Pairing) -> String {
         let c = p.create_code().unwrap();
@@ -2548,6 +2707,24 @@ mod tests {
         assert!(used.access(&cred).is_some(), "used in time, still alive");
         advance(&o, CREDENTIAL_TTL);
         assert!(used.access(&cred).is_none(), "never past its own lifetime");
+    }
+
+    /// aeb5c 9b426ed7ad L1: a preview asking after its carried parent does not count as the
+    /// page using it; only an unconfirmed or unknown digest is no.
+    #[test]
+    fn asking_whether_confirmed_does_not_use_a_carried_credential() {
+        let old = on();
+        let (cred, _) = confirmed(&old);
+        let out = old.carry_out();
+        let (clock, o) = fake();
+        let new = on_with(clock);
+        new.carry_in(&out);
+        let digest = sha(cred.as_bytes());
+        assert!(new.confirmed_digest(digest), "reason: confirmed_not_seen");
+        assert!(!new.confirmed_digest(sha(b"other")), "reason: unknown_seen");
+        advance(&o, CARRY_USE_BY);
+        assert!(new.access(&cred).is_none(), "reason: asking_marked_used");
+        assert!(!new.confirmed_digest(digest), "reason: gone_seen");
     }
 
     /// PC4: pairing off takes nothing; a carried credential can be revoked like any other.

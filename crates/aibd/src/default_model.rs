@@ -156,12 +156,8 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     if let Some(m) = model {
         let (b, m) = (provider.to_owned(), m.to_owned());
         let ok = tokio::task::spawn_blocking(move || {
-            let codex = (b == "codex")
-                .then(|| {
-                    crate::model_list::codex_home().and_then(|h| crate::model_list::read_codex(&h))
-                })
-                .flatten();
-            crate::model_list::listed(&b, &m, codex.as_ref())
+            let own = crate::model_list::own_now(&b);
+            crate::model_list::listed(&b, &m, own.as_ref())
         })
         .await
         .unwrap_or(false);

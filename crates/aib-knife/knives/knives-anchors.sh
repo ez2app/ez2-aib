@@ -82,18 +82,14 @@ kt '            for rel in path_attrs(&text) {' \
    '            for rel in path_attrs(&text).into_iter().take(0) {' \
   a_knife_for_a_unit_test_run_against_an_integration_binary_is_found
 # KT3 the module path of the expected name is matched whole
-kt '    let last = expect.rsplit("::").next().unwrap_or(expect);' \
-   '    let last = expect;' \
+kt '    names.contains(expect.rsplit("::").next().unwrap_or(expect))' \
+   '    names.contains(expect)' \
   function_names_and_the_last_part_of_the_expected_name
 # KT4 a word ending in fn starts a name
 kt '        if at > 0 && ident(b[at - 1]) {' \
    '        if false && at > 0 && ident(b[at - 1]) {' \
   function_names_and_the_last_part_of_the_expected_name
-# KT5 a module filter must declare its last part (7b81e 11-19: slots::tests:: knives were NOTEST)
-kt '        (is_first || declares(&text, first)) && (parts.len() == 1 || declares(&text, last))' \
-   '        (is_first || declares(&text, first)) && (parts.len() == 1 || true)' \
-  function_names_and_the_last_part_of_the_expected_name
-# KT6 a module filter must be that file (or declared by it)
-kt '        (is_first || declares(&text, first)) && (parts.len() == 1 || declares(&text, last))' \
-   '        (is_first || true || declares(&text, first)) && (parts.len() == 1 || declares(&text, last))' \
+# KT5 a part of a test's name is taken (aib-knife counts whole names only; aeb5c 12-12 M1)
+kt '    names.contains(expect.rsplit("::").next().unwrap_or(expect))' \
+   '    names.iter().any(|n| n.contains(expect.rsplit("::").next().unwrap_or(expect)))' \
   function_names_and_the_last_part_of_the_expected_name

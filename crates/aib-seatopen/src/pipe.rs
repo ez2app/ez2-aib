@@ -50,13 +50,8 @@ pub fn pipe_modes(provider: &str) -> &'static [&'static str] {
         // S89-live-2 r3: a dgrs codex seat still reads the user's ~/.codex/AGENTS.md (the 1.x
         // seat start-up it then runs); only a seat CODEX_HOME keeps it out, and how that
         // home shares the login is not measured yet. A safe seat has no tool to run it with.
-        "codex" => CODEX_MODES,
-        // AP31 (andymini 11-25 probe on grok 1.0.70): safe-only until work sandbox probes pass.
-        "grok" => &["safe"],
-        // AP30 (andymini 11-25 probe on copilot 1.0.103): safe-only.
-        "copilot" => &["safe"],
-        // B4 (08de5 11-28, agy 1.5.19): safe-only; every tool asks first and nobody answers
-        "agy" => &["safe"],
+        // 001c4 12-14: agy, grok, and copilot work seats are macOS-sandboxed only for now.
+        "codex" | "grok" | "copilot" | "agy" => CODEX_MODES,
         _ => &[],
     }
 }
@@ -70,9 +65,11 @@ pub const GROK_SAFE_DISALLOWED: &str = "run_terminal_command,read_file,search_re
 /// `grok --version` prints (`grok 1.0.70 (f50904eaee6c)`); anything else is refused with it.
 pub fn grok_version_ok(out: &str) -> bool {
     out.lines().any(|l| {
-        l.trim()
-            .strip_prefix("grok 1.0.70")
-            .is_some_and(|r| r.is_empty() || r.starts_with(' '))
+        let t = l.trim();
+        ["grok 1.0.70", "grok 1.0.112"].iter().any(|p| {
+            t.strip_prefix(p)
+                .is_some_and(|r| r.is_empty() || r.starts_with(' '))
+        })
     })
 }
 
@@ -107,13 +104,17 @@ pub const GROK_SAFE_FORBIDDEN: &[&str] = &[
     "--cwd",
 ];
 
-/// The agy versions whose words were measured (08de5 11-28, DESIGN-agy-wire-08de5-1128):
-/// `agy --version` prints `1.5.19` alone on its line.
+/// The one agy version aibd starts: its words and the settings below were measured on it
+/// (001c4 12-12, MEASURE-agy-1529-001c4-1212; 1.5.19 before it, 08de5 11-28,
+/// DESIGN-agy-wire-08de5-1128). A newer one is refused until it is measured the same way.
+pub const AGY_MEASURED: &str = "1.5.29";
+
+/// Is `out` (what `agy --version` printed: the number alone on its line) [`AGY_MEASURED`]?
 pub fn agy_version_ok(out: &str) -> bool {
-    out.lines().any(|l| l.trim() == "1.5.19")
+    out.lines().any(|l| l.trim() == AGY_MEASURED)
 }
 
-/// What an agy safe seat must be started with, each exactly once (agy 1.5.19): the prompt
+/// What an agy safe seat must be started with, each exactly once (agy 1.5.29): the prompt
 /// read from stdin as stream-json, the output as stream-json, no slash command or skill
 /// expanded from a prompt. `--print=` (empty) and `--settings=` [`AGY_SAFE_SETTINGS`] are
 /// checked by [`agy_safe_refusal`] itself.
@@ -121,6 +122,9 @@ pub const AGY_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
     ("--input-format", Some("stream-json")),
     ("--output-format", Some("stream-json")),
     ("--disable-slash-commands", None),
+    // the turn ends by itself: without it agy waits for its own timers without an end
+    // (measured 1.5.29; aibd stops the turn too, a little later: turn_wire::TURN_LIMIT)
+    ("--print-timeout", Some("9m30s")),
 ];
 
 /// The settings an agy safe seat runs with, given as this one `--settings=` word (this session
@@ -129,7 +133,12 @@ pub const AGY_SAFE_REQUIRED: &[(&str, Option<&str>)] = &[
 /// `--mode=plan` too); with it `write_file`, `run_command`, `read_file` and a subagent's tools
 /// all come back `ERROR` "matches user-configured deny rule", even over a user settings.json of
 /// `always-proceed` + allow everything, and `init` says `permission_mode` `strict`. Left on:
-/// `search_web` (Google's search, nothing on this machine).
+/// `search_web` (Google's search, nothing on this machine). Measured again 001c4 12-12 on
+/// 1.5.29: the same, and the two tools that came in between are stopped by the same rules:
+/// `edit_file` by `write_file`, `run_workflow` by `read_file` (a script's file) and
+/// `unsandboxed` (a script given inline). No rule stops `schedule`, `swarm` and
+/// subagents (a rule of their name does nothing, measured): aibd ends the turn when it sees
+/// one, and an agy seat runs in an empty folder (agy_wire.rs, agy_folder.rs).
 pub const AGY_SAFE_SETTINGS: &str = r#"{"toolPermission":"strict","agentMode":"","permissions":{"allow":[],"ask":[],"deny":["read_file(*)","write_file(*)","command(*)","read_url(*)","execute_url(*)","mcp(*)","unsandboxed(*)"]}}"#;
 
 /// Words that would give an agy safe seat tools that run without asking, another folder,
@@ -181,6 +190,110 @@ pub fn agy_safe_refusal(argv: &[String]) -> Option<String> {
         [] => Some("missing:--settings".to_owned()),
         _ => Some("settings:--settings".to_owned()),
     }
+}
+
+/// Whether `argv` is an agy `work` seat (`agy acp`).
+pub fn is_agy_work_argv(argv: &[String]) -> bool {
+    argv.get(1).map(String::as_str) == Some("acp")
+}
+
+/// Refusal reason when an agy `work` argv is malformed.
+pub fn agy_work_refusal(argv: &[String]) -> Option<String> {
+    if argv.get(1).map(String::as_str) != Some("acp") {
+        return Some("missing:acp".to_owned());
+    }
+    match argv.len() {
+        2 => None,
+        4 if argv.get(2).map(String::as_str) == Some("--model")
+            && argv.get(3).is_some_and(|m| crate::model_shape(m)) =>
+        {
+            None
+        }
+        _ => Some("unexpected:agy_work_arg".to_owned()),
+    }
+}
+
+/// Required flags for a grok `work` seat.
+pub const GROK_WORK_REQUIRED: &[(&str, Option<&str>)] = &[
+    ("--output-format", Some("streaming-json")),
+    ("--permission-mode", Some("dontAsk")),
+    ("--disable-web-search", None),
+    ("--no-subagents", None),
+    ("--no-memory", None),
+];
+
+/// Forbidden flags for a grok `work` seat.
+pub const GROK_WORK_FORBIDDEN: &[&str] = &[
+    "--allow",
+    "--allowedTools",
+    "--allowed-tools",
+    "--worktree",
+    "-w",
+    "--cwd",
+];
+
+/// Whether `argv` is a grok `work` seat (`--permission-mode dontAsk` without `safe` flags).
+pub fn is_grok_work_argv(argv: &[String]) -> bool {
+    argv.windows(2)
+        .any(|w| w[0] == "--permission-mode" && w[1] == "dontAsk")
+        && !argv.iter().any(|w| w == "--disallowed-tools")
+        && !argv
+            .windows(2)
+            .any(|w| w[0] == "--sandbox" && w[1] == "readonly")
+}
+
+/// First reason a grok `work` argv is invalid.
+pub fn grok_work_refusal(argv: &[String]) -> Option<String> {
+    safe_refusal(argv, GROK_WORK_REQUIRED, GROK_WORK_FORBIDDEN)
+}
+
+/// Required flags for a copilot `work` seat.
+pub const COPILOT_WORK_REQUIRED: &[(&str, Option<&str>)] = &[
+    ("--output-format", Some("json")),
+    ("--disable-builtin-mcps", None),
+    ("--allow-all-tools", None),
+];
+
+/// Forbidden flags for a copilot `work` seat.
+pub const COPILOT_WORK_FORBIDDEN: &[&str] = &[
+    "--allow-all",
+    "--yolo",
+    "--autopilot",
+    "--add-dir",
+    "--trust-folder",
+    "--acp",
+    "-C",
+    "-p",
+    "--prompt",
+    "-i",
+    "--interactive",
+];
+
+/// Whether `argv` is a copilot `work` seat (`--allow-all-tools` without `safe` flags).
+pub fn is_copilot_work_argv(argv: &[String]) -> bool {
+    argv.iter().any(|w| w == "--allow-all-tools")
+        && !argv.iter().any(|w| w == "--available-tools")
+        && !argv.iter().any(|w| w == "--disallow-temp-dir")
+}
+
+/// First reason a copilot `work` argv is invalid.
+pub fn copilot_work_refusal(argv: &[String]) -> Option<String> {
+    if let Some(why) = safe_refusal(argv, COPILOT_WORK_REQUIRED, COPILOT_WORK_FORBIDDEN) {
+        return Some(why);
+    }
+    let words = argv.get(1..).unwrap_or_default();
+    let has_deny = |pat: &str| {
+        words
+            .windows(2)
+            .any(|w| w[0] == "--deny-tool" && w[1] == pat)
+    };
+    if !has_deny("shell(git *)") {
+        return Some("missing:--deny-tool=shell(git *)".to_owned());
+    }
+    if !has_deny("write(.git/**)") {
+        return Some("missing:--deny-tool=write(.git/**)".to_owned());
+    }
+    None
 }
 
 /// The first reason a grok argv is not a safe seat's ([`safe_refusal`] with grok's lists).
@@ -605,23 +718,39 @@ fn argv_with(
             if !pipe_modes("copilot").contains(&mode) {
                 return Err(PipeRefused::ProviderMode("copilot".into(), mode.into()));
             }
-            let a = vec![
-                "copilot".to_owned(),
-                "--output-format".to_owned(),
-                "json".to_owned(),
-                "--available-tools".to_owned(),
-                "nonexistent_tool".to_owned(),
-                "--disable-builtin-mcps".to_owned(),
-                "--disallow-temp-dir".to_owned(),
-                "--deny-url".to_owned(),
-                "*".to_owned(),
-                "--no-custom-instructions".to_owned(),
-                "--model".to_owned(),
-                // no model given: copilot's own pick, never the user's config default (on this
-                // Mac a grok model copilot does not serve: every turn failed, EVIDENCE-brand-
-                // copilot-08de5-1125)
-                model.unwrap_or(COPILOT_ANY_MODEL).to_owned(),
-            ];
+            let a = if mode == "work" {
+                vec![
+                    "copilot".to_owned(),
+                    "--output-format".to_owned(),
+                    "json".to_owned(),
+                    "--disable-builtin-mcps".to_owned(),
+                    "--allow-all-tools".to_owned(),
+                    "--deny-tool".to_owned(),
+                    "shell(git *)".to_owned(),
+                    "--deny-tool".to_owned(),
+                    "write(.git/**)".to_owned(),
+                    "--model".to_owned(),
+                    String::from(model.unwrap_or(COPILOT_ANY_MODEL)),
+                ]
+            } else {
+                vec![
+                    "copilot".to_owned(),
+                    "--output-format".to_owned(),
+                    "json".to_owned(),
+                    "--available-tools".to_owned(),
+                    "nonexistent_tool".to_owned(),
+                    "--disable-builtin-mcps".to_owned(),
+                    "--disallow-temp-dir".to_owned(),
+                    "--deny-url".to_owned(),
+                    "*".to_owned(),
+                    "--no-custom-instructions".to_owned(),
+                    "--model".to_owned(),
+                    // no model given: copilot's own pick, never the user's config default (on this
+                    // Mac a grok model copilot does not serve: every turn failed, EVIDENCE-brand-
+                    // copilot-08de5-1125)
+                    model.unwrap_or(COPILOT_ANY_MODEL).to_owned(),
+                ]
+            };
             Ok(a)
         }
         "grok" => {
@@ -629,23 +758,38 @@ fn argv_with(
                 return Err(PipeRefused::ProviderMode("grok".into(), mode.into()));
             }
             let grok_id_flag = if id_flag == RESUME_FLAG { "-r" } else { "-s" };
-            let mut a = vec![
-                "grok".to_owned(),
-                "--output-format".to_owned(),
-                "streaming-json".to_owned(),
-                "--permission-mode".to_owned(),
-                "plan".to_owned(),
-                "--disable-web-search".to_owned(),
-                "--no-subagents".to_owned(),
-                "--sandbox".to_owned(),
-                "readonly".to_owned(),
-                "--disallowed-tools".to_owned(),
-                GROK_SAFE_DISALLOWED.to_owned(),
-                "--deny".to_owned(),
-                "Read".to_owned(),
-                grok_id_flag.to_owned(),
-                session_id.to_owned(),
-            ];
+            let mut a = if mode == "work" {
+                vec![
+                    "grok".to_owned(),
+                    "--output-format".to_owned(),
+                    "streaming-json".to_owned(),
+                    "--permission-mode".to_owned(),
+                    "dontAsk".to_owned(),
+                    "--disable-web-search".to_owned(),
+                    "--no-subagents".to_owned(),
+                    "--no-memory".to_owned(),
+                    grok_id_flag.to_owned(),
+                    session_id.to_owned(),
+                ]
+            } else {
+                vec![
+                    "grok".to_owned(),
+                    "--output-format".to_owned(),
+                    "streaming-json".to_owned(),
+                    "--permission-mode".to_owned(),
+                    "plan".to_owned(),
+                    "--disable-web-search".to_owned(),
+                    "--no-subagents".to_owned(),
+                    "--sandbox".to_owned(),
+                    "readonly".to_owned(),
+                    "--disallowed-tools".to_owned(),
+                    GROK_SAFE_DISALLOWED.to_owned(),
+                    "--deny".to_owned(),
+                    "Read".to_owned(),
+                    grok_id_flag.to_owned(),
+                    session_id.to_owned(),
+                ]
+            };
             if let Some(m) = model {
                 a.push("--model".into());
                 a.push(m.into());
@@ -658,6 +802,14 @@ fn argv_with(
             if !pipe_modes("agy").contains(&mode) {
                 return Err(PipeRefused::ProviderMode("agy".into(), mode.into()));
             }
+            if mode == "work" {
+                let mut a = vec!["agy".to_owned(), "acp".to_owned()];
+                if let Some(m) = model {
+                    a.push("--model".into());
+                    a.push(m.into());
+                }
+                return Ok(a);
+            }
             let mut a: Vec<String> = [
                 "agy",
                 "--input-format",
@@ -666,6 +818,8 @@ fn argv_with(
                 "stream-json",
                 "--print=",
                 "--disable-slash-commands",
+                "--print-timeout",
+                "9m30s",
             ]
             .iter()
             .map(|s| (*s).to_owned())
@@ -780,6 +934,9 @@ mod tests {
             pipe_argv("grok", "dgrs", None, ID),
             Err(PipeRefused::ProviderMode("grok".into(), "dgrs".into()))
         );
+        #[cfg(target_os = "macos")]
+        assert!(pipe_argv("grok", "work", None, ID).is_ok());
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             pipe_argv("grok", "work", None, ID),
             Err(PipeRefused::ProviderMode("grok".into(), "work".into()))
@@ -1067,6 +1224,9 @@ mod tests {
             pipe_argv("copilot", "dgrs", None, ID),
             Err(PipeRefused::ProviderMode("copilot".into(), "dgrs".into()))
         );
+        #[cfg(target_os = "macos")]
+        assert!(pipe_argv("copilot", "work", None, ID).is_ok());
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             pipe_argv("copilot", "work", None, ID),
             Err(PipeRefused::ProviderMode("copilot".into(), "work".into()))
@@ -1147,6 +1307,9 @@ mod tests {
                 "reason: host_not_claude {p}"
             );
         }
+        #[cfg(target_os = "macos")]
+        assert_eq!(pipe_modes("agy"), ["safe", "work"]);
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(pipe_modes("agy"), ["safe"]);
         assert!(pipe_modes("gemini").is_empty());
     }
@@ -1166,13 +1329,15 @@ mod tests {
                 "stream-json",
                 "--print=",
                 "--disable-slash-commands",
+                "--print-timeout",
+                "9m30s",
                 settings.as_str(),
                 "--model",
                 "gemini-3.8-flash-low"
             ]
         );
         assert_eq!(agy_safe_refusal(&a), None);
-        // the deny list is every local action agy 1.5.19 names, and nothing is allowed
+        // the deny list is every local action agy 1.5.29 names, and nothing is allowed
         for action in [
             "read_file",
             "write_file",
@@ -1200,6 +1365,20 @@ mod tests {
             agy_safe_refusal(&without("--disable-slash-commands")).as_deref(),
             Some("missing:--disable-slash-commands")
         );
+        // a turn with no limit of its own, or another one
+        let at = a.iter().position(|w| w == "--print-timeout").unwrap();
+        for other in [None, Some("0s"), Some("25h")] {
+            let mut w = a.clone();
+            match other {
+                Some(o) => w[at + 1] = o.into(),
+                None => drop(w.drain(at..at + 2)),
+            }
+            assert_eq!(
+                agy_safe_refusal(&w).as_deref(),
+                Some("missing:--print-timeout"),
+                "{other:?}"
+            );
+        }
         for other in ["--settings={}", "--settings=/tmp/s.json", "--settings"] {
             let mut w = without("--settings");
             w.push(other.into());
@@ -1252,9 +1431,12 @@ mod tests {
             })
             .collect();
         assert!(agy_safe_refusal(&text_out).is_some());
-        assert!(agy_version_ok("1.5.19\n"));
-        assert!(!agy_version_ok("1.5.20"));
-        assert!(!agy_version_ok("agy 1.5.19"));
+        // the measured version only: not the one before it, not a later one
+        assert_eq!(AGY_MEASURED, "1.5.29");
+        assert!(agy_version_ok("1.5.29\n"));
+        for other in ["1.5.19\n", "1.5.28", "1.5.30", "1.5.290", "agy 1.5.29", ""] {
+            assert!(!agy_version_ok(other), "{other}");
+        }
     }
 
     #[test]

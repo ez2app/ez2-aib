@@ -25,6 +25,26 @@
 //!   operation journal says that a link was issued, on which site and when; standard error
 //!   says for whom. Standard output is one line, the link: the caller writes it to its
 //!   private file and never tees it into a log or a receipt.
+//!
+//! The login card (SPEC-site-login-card-39ac5-1211 r8 §二.2, §七) uses the same plugin and the
+//! same program by two more ways in:
+//!
+//! - **A signed `login-link` plan** ([`signed_on_host`]): aibd made the token on the Mac and the
+//!   owner signed a v3 plan with only its hash and the login. Root's worker checks the site's
+//!   `home`, that the login is an administrator, then keeps **the plan's hash** as the transient
+//!   (the same [`mint_program`], the hash on standard input). This host never sees that token
+//!   and makes none for it. The journal is the one of a link: command, domain, site, login,
+//!   seconds; never the hash. The result says `domain` and `expires_at` (Unix seconds).
+//! - **`entry site <code> login-admins`** ([`admins`]): read only, the site's users who can
+//!   `manage_options`, at most [`ADMINS_MAX`]. The answer is a first line
+//!   `admins ok count=<n> cut=<yes|no>` and then `n` lines `login <user_login> <display name>`;
+//!   a login out of [`proof::login_ok`]'s shape is left out, a name loses its control and
+//!   direction characters and is cut to [`NAME_MAX`] characters (the login stands in for an
+//!   empty one). No e-mail and no user id. Anything else is `unavailable`.
+//! - **N3**: the plugin writes one line when a link is used or refused after its key was taken,
+//!   `ez2-otl at=<UTC> login=<user_login> outcome=<used|refused-unknown|refused-not-admin>`,
+//!   through PHP's `error_log()` into the site's own error log (the host's `logs web` /
+//!   `logs wp`). Never the token, never the hash.
 
 use std::fs;
 use std::path::Path;
@@ -32,14 +52,23 @@ use std::path::Path;
 use aib_cloud::site::SiteSpec;
 use serde_json::{json, Value};
 
+use crate::cardcall::Planned;
 use crate::opstore;
+use crate::signedrun::Signed;
+use crate::site_operation_worker::Done;
 use crate::sitecreatecmd::{HostPaths, Runner};
 use crate::siteidentity::{in_ct, wp};
+use aib_cloud_host::site_operation_proof as proof;
 
 /// The must-load plugin, byte for byte what the site gets.
 pub const MU_PLUGIN: &str = include_str!("ez2-onetime-login.php");
-/// Its SHA-256 (the same as the reviewed bash version's fingerprint).
+/// Its SHA-256. Since the login card (N3) the plugin writes one audit line; the reviewed bash
+/// version's is [`MU_PLUGIN_SHA256_BEFORE`].
 pub const MU_PLUGIN_SHA256: &str =
+    "b8348ee2dfdbe4f4aa528f39f706f6da86de9111154729c61a0b7f027e180b23";
+/// The reviewed plugin before its audit line (f1fae 11-11): ours, and replaced by
+/// [`MU_PLUGIN`] where it is found ([`MuState::Older`]).
+pub const MU_PLUGIN_SHA256_BEFORE: &str =
     "a1c5b4dcf2e99dfb2a05188739e2e6d113bac2064447ffa209ead8dda7f85a0f";
 /// How long an unused link works, in seconds (the plugin trusts the transient's expiry).
 pub const LINK_SECONDS: u32 = 600;
@@ -91,10 +120,17 @@ pub fn token_hash(token: &str) -> Result<String, String> {
     opstore::sha256_hex(token.as_bytes())
 }
 
+/// A login that may stand inside a single-quoted program text: a WordPress login's shape
+/// ([`proof::login_ok`]), no quote and no backslash in it. [`usable_login`] is narrower and
+/// stays the rule for the logins this host picks itself.
+fn program_login(login: &str) -> bool {
+    proof::login_ok(login)
+}
+
 /// Read-only: is `login` an administrator of the site? Answers `admin`, `not_admin` or
-/// `no_such_login`. `None` for a login that is not [`usable_login`].
+/// `no_such_login`. `None` for a login that is not [`program_login`].
 pub fn admin_program(login: &str) -> Option<String> {
-    usable_login(login).then(|| {
+    program_login(login).then(|| {
         format!(
             "$u = get_user_by('login', '{login}'); if (!$u) {{ echo \"no_such_login\\n\"; return; }} echo user_can($u, 'manage_options') ? \"admin\\n\" : \"not_admin\\n\";"
         )
@@ -103,9 +139,9 @@ pub fn admin_program(login: &str) -> Option<String> {
 
 /// The program that keeps a hash read from standard input as the key of a transient that
 /// names `login`'s id, reads it back, and answers `issued <home>/`. It asks again whether
-/// `login` is an administrator. `None` for a login that is not [`usable_login`].
+/// `login` is an administrator. `None` for a login that is not [`program_login`].
 pub fn mint_program(login: &str) -> Option<String> {
-    usable_login(login).then(|| {
+    program_login(login).then(|| {
         format!(
             "$h = trim(stream_get_contents(STDIN)); if (!preg_match('/^[0-9a-f]{{64}}$/', $h)) {{ echo \"bad_input\\n\"; return; }} $u = get_user_by('login', '{login}'); if (!$u || !user_can($u, 'manage_options')) {{ echo \"not_admin\\n\"; return; }} $k = 'ez2_otl_' . $h; set_transient($k, $u->ID, {LINK_SECONDS}); if ((int) get_transient($k) !== (int) $u->ID) {{ echo \"not_stored\\n\"; return; }} echo 'issued ' . home_url('/') . \"\\n\";"
         )
@@ -126,6 +162,8 @@ pub enum MuState {
     Same,
     /// Another file of that name: left alone.
     Differs,
+    /// Our reviewed plugin before its audit line ([`MU_PLUGIN_SHA256_BEFORE`]): written over.
+    Older,
 }
 
 pub(crate) fn as_site(spec: &SiteSpec, rest: &[&str]) -> Vec<String> {
@@ -146,6 +184,7 @@ pub fn mu_state(runner: &mut impl Runner, spec: &SiteSpec) -> Result<MuState, St
     }
     match said.split_whitespace().next() {
         Some(sha) if sha == MU_PLUGIN_SHA256 => Ok(MuState::Same),
+        Some(sha) if sha == MU_PLUGIN_SHA256_BEFORE => Ok(MuState::Older),
         Some(sha) if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) => {
             Ok(MuState::Differs)
         }
@@ -153,8 +192,9 @@ pub fn mu_state(runner: &mut impl Runner, spec: &SiteSpec) -> Result<MuState, St
     }
 }
 
-/// The plugin in place: written when none is there and read back; the same one is left
-/// as it is; another one stops (`mu_plugin_differs`). Answers `written` or `same`.
+/// The plugin in place: written when none is there, or ours before its audit line is, and
+/// read back; the same one is left as it is; another one stops (`mu_plugin_differs`).
+/// Answers `written` or `same`.
 pub fn ensure_mu_plugin(runner: &mut impl Runner, spec: &SiteSpec) -> Result<&'static str, String> {
     match mu_state(runner, spec)? {
         MuState::Same => return Ok("same"),
@@ -164,7 +204,7 @@ pub fn ensure_mu_plugin(runner: &mut impl Runner, spec: &SiteSpec) -> Result<&'s
                 mu_plugin_path(&spec.code)
             ))
         }
-        MuState::None => {}
+        MuState::None | MuState::Older => {}
     }
     let dir = mu_plugin_dir(&spec.code);
     let path = mu_plugin_path(&spec.code);
@@ -386,6 +426,265 @@ pub fn customer_link<R: Runner>(
     )
 }
 
+/// The words a signed link may end with; anything else is `login_link_failed`.
+const SIGNED_CODES: [&str; 7] = [
+    "login_not_admin",
+    "login_unknown",
+    "login_unusable",
+    "site_address_differs",
+    "site_unknown",
+    "mu_plugin_differs",
+    "mu_plugin_not_written",
+];
+
+/// The fixed word of an error of this module (the part before `:`); why stays on the host.
+fn signed_code(e: &str) -> &'static str {
+    let word = e.split(':').next().unwrap_or_default();
+    SIGNED_CODES
+        .iter()
+        .find(|c| **c == word)
+        .copied()
+        .unwrap_or("login_link_failed")
+}
+
+/// A token's hash as a plan signs it: 64 of lower hex.
+fn hash_ok(h: &str) -> bool {
+    h.len() == 64
+        && h.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The plan's hash kept by the site, as [`issue`] keeps a token's: the plugin in place, the same
+/// [`mint_program`], the hash on standard input and never in an argument. No token is made: the
+/// one this hash is of never comes to this host.
+pub fn keep_hash(
+    runner: &mut impl Runner,
+    spec: &SiteSpec,
+    domain: &str,
+    login: &str,
+    token_sha256: &str,
+) -> Result<(), String> {
+    let program = mint_program(login).ok_or("login_unusable: not a login of a site")?;
+    if !hash_ok(token_sha256) {
+        return Err("login_unusable: the plan's hash is not one".to_owned());
+    }
+    ensure_mu_plugin(runner, spec)?;
+    let answer = runner
+        .run_input(&wp(spec, &["eval", &program]), token_sha256.as_bytes())
+        .map_err(|e| format!("login_link_failed: {login}: {e}"))?;
+    let answer = answer.trim();
+    if answer == "not_admin" {
+        return Err(format!(
+            "login_not_admin: {login} is not an administrator of {domain}"
+        ));
+    }
+    let Some(kept) = answer.strip_prefix("issued ") else {
+        return Err(format!("login_link_failed: {login}: the key was not kept"));
+    };
+    let want = format!("https://{domain}");
+    if kept.trim_end_matches('/') != want {
+        return Err(format!(
+            "site_address_differs: {} does not answer for {domain}",
+            spec.code
+        ));
+    }
+    Ok(())
+}
+
+/// A signed link as an operation on the domain's target, approved by the customer's own
+/// signature as the customer's `login-link` is ([`opstore::BY_CUSTOMER_KEY`]): the site whose
+/// first name is `domain` must be root's `site`; [`check`] before anything is written (the
+/// site's `home`, the login an administrator, the plugin not another one); then [`keep_hash`].
+/// The journal has the domain, the site, the login and the seconds, never the hash.
+#[allow(clippy::too_many_arguments)]
+pub fn signed_op<R: Runner>(
+    place: &opstore::OpPlace,
+    paths: &HostPaths,
+    runner: &mut R,
+    site: &str,
+    domain: &str,
+    login: &str,
+    token_sha256: &str,
+    now: u64,
+) -> Done {
+    // refused before a journal is opened: a refusal holds nothing back
+    if !proof::login_ok(login) || !hash_ok(token_sha256) {
+        return Done::Failed("login_unusable");
+    }
+    let on = crate::sitecreatecmd::target(domain);
+    // the owner's own signature stands behind it, as the customer key does for `login-link`
+    let approval = opstore::BY_CUSTOMER_KEY;
+    let kept = opstore::run_op_prepared(
+        place,
+        COMMAND,
+        &on,
+        approval,
+        now,
+        move || {
+            let spec = site_of(&paths.records, domain)?;
+            if spec.code != site {
+                return Err(format!("site_unknown: {domain} is not {site}'s first name"));
+            }
+            check(runner, &spec, domain, login)?;
+            let plan = json!({
+                "command": COMMAND,
+                "domain": domain,
+                "site": spec.code,
+                "login": login,
+                "seconds": LINK_SECONDS,
+            });
+            Ok(Some((plan, (spec, runner))))
+        },
+        |_, (spec, runner): (SiteSpec, &mut R)| {
+            keep_hash(runner, &spec, domain, login, token_sha256)
+        },
+    );
+    match kept {
+        Ok(Some(())) => Done::Succeeded(vec![
+            ("domain", domain.to_owned()),
+            ("expires_at", (now + u64::from(LINK_SECONDS)).to_string()),
+        ]),
+        Ok(None) => Done::Failed("login_link_failed"),
+        Err(e) => Done::Failed(signed_code(&e)),
+    }
+}
+
+/// A signed `login-link` plan on this host (root's worker, its signature, card and site
+/// checked by [`crate::signedrun::check`]): the card asked again, then [`signed_op`] with the
+/// plan's site, domain, login and hash.
+pub fn signed_on_host(signed: &Signed, card: Option<&Planned>) -> Done {
+    if crate::site_operation_worker::card_still(card).is_err() {
+        return Done::Failed(crate::cardcall::CARD_STOPPED);
+    }
+    let Ok(place) = opstore::OpPlace::host() else {
+        return Done::Failed("unavailable");
+    };
+    signed_op(
+        &place,
+        &HostPaths::host(),
+        &mut crate::sitecreatecmd::HostRunner,
+        signed.site(),
+        signed.domain(),
+        signed.login(),
+        signed.token_sha256(),
+        crate::probe::unix_now(),
+    )
+}
+
+/// The most administrators `login-admins` lists.
+pub const ADMINS_MAX: usize = 50;
+/// The most characters of a display name listed.
+pub const NAME_MAX: usize = 80;
+
+/// Read-only: the site's users who can `manage_options`, at most [`ADMINS_MAX`] + 1 (one more
+/// tells a longer list from one that long), each `admin` or `other`, its login, and its display
+/// name in base64 (at most 400 bytes of it), tab between. `get_users` asks for the capability
+/// (WordPress 5.9 and later) and each user is asked again.
+pub fn admins_program() -> String {
+    let n = ADMINS_MAX + 1;
+    format!(
+        "foreach (get_users(array('capability' => 'manage_options', 'number' => {n}, 'orderby' => 'login')) as $u) {{ echo (user_can($u, 'manage_options') ? 'admin' : 'other') . \"\\t\" . $u->user_login . \"\\t\" . base64_encode(substr((string) $u->display_name, 0, 400)) . \"\\n\"; }}"
+    )
+}
+
+/// A character a name shown to a person may not carry: control, and the invisible ones that
+/// turn or hide text.
+fn hidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{FFFD}'
+        )
+}
+
+/// A display name as it is listed: one line, blanks made single, no hidden characters, at most
+/// [`NAME_MAX`] characters. Not base64, or empty: `login` stands in.
+fn shown_name(b64: &str, login: &str) -> String {
+    use base64::Engine as _;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .unwrap_or_default();
+    let text = String::from_utf8_lossy(&raw);
+    let kept: String = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| !hidden_char(*c))
+        .collect();
+    let name: String = kept
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(NAME_MAX)
+        .collect();
+    let name = name.trim_end().to_owned();
+    if name.is_empty() {
+        login.to_owned()
+    } else {
+        name
+    }
+}
+
+/// The administrators listed, and whether there were more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Admins {
+    pub list: Vec<(String, String)>,
+    pub cut: bool,
+}
+
+/// What [`admins_program`] said, read: only `admin` rows, only logins of their shape. A line out
+/// of shape and the list is not believed at all. `cut` when the site gave more rows than
+/// [`ADMINS_MAX`] (it was asked for one more), whatever rows were left out after: the site was
+/// not read to the end (aeb5c L1).
+pub fn admins_read(said: &str) -> Result<Admins, String> {
+    let mut list = Vec::new();
+    let mut rows = 0usize;
+    for line in said.lines() {
+        let [is, login, name] = line.split('\t').collect::<Vec<_>>()[..] else {
+            return Err("login_admins_unread: a line out of shape".to_owned());
+        };
+        let admin = match is {
+            "admin" => true,
+            "other" => false,
+            _ => return Err("login_admins_unread: a line out of shape".to_owned()),
+        };
+        rows += 1;
+        if !admin || !proof::login_ok(login) || list.len() == ADMINS_MAX {
+            continue;
+        }
+        list.push((login.to_owned(), shown_name(name, login)));
+    }
+    Ok(Admins {
+        list,
+        cut: rows > ADMINS_MAX,
+    })
+}
+
+/// Read-only, as the site's user through its own command line: [`admins_program`], read.
+pub fn admins(runner: &mut impl Runner, spec: &SiteSpec) -> Result<Admins, String> {
+    let said = runner
+        .run(&wp(spec, &["eval", &admins_program()]))
+        .map_err(|e| format!("login_admins_unread: {e}"))?;
+    admins_read(&said)
+}
+
+/// The answer of `login-admins` (the module's head says its lines).
+pub fn admins_answer(a: &Admins) -> String {
+    let cut = if a.cut { "yes" } else { "no" };
+    let mut out = format!("admins ok count={} cut={cut}\n", a.list.len());
+    for (login, name) in &a.list {
+        out.push_str(&format!("login {login} {name}\n"));
+    }
+    out
+}
+
 /// `site login-link <domain> [--login <user>]` on this host. Writing (a transient, and the
 /// plugin when it is missing): run only as a reviewed, approved operation (see
 /// [`opstore::BY_LOCAL_ROOT`]). Standard output is the link and nothing else.
@@ -456,6 +755,8 @@ mod tests {
         /// what a write leaves (a disk that changes it): `None` keeps what was given
         mu_written_as: Option<Vec<u8>>,
         transients: BTreeMap<String, String>,
+        /// what `sha256sum` says of the plugin instead of its own bytes' hash
+        mu_sha: Option<String>,
     }
 
     impl Wp {
@@ -468,13 +769,16 @@ mod tests {
                 mu: None,
                 mu_written_as: None,
                 transients: BTreeMap::new(),
+                mu_sha: None,
             }
         }
 
         fn sha_line(&self, path: &str) -> Option<String> {
-            self.mu
-                .as_ref()
-                .map(|b| format!("{}  {path}\n", opstore::sha256_hex(b).unwrap()))
+            self.mu.as_ref().map(|b| {
+                let sha = self.mu_sha.clone();
+                let sha = sha.unwrap_or_else(|| opstore::sha256_hex(b).unwrap());
+                format!("{sha}  {path}\n")
+            })
         }
 
         fn user(&self, program: &str) -> Option<&(String, bool)> {
@@ -501,6 +805,17 @@ mod tests {
             if line.ends_with("option get home") {
                 return Ok(format!("{}\n", self.home));
             }
+            if argv.iter().any(|a| a == "eval") && last.contains("get_users(") {
+                use base64::Engine as _;
+                let mut out = String::new();
+                for (l, admin) in &self.users {
+                    let is = if *admin { "admin" } else { "other" };
+                    let name =
+                        base64::engine::general_purpose::STANDARD.encode(format!("Name of {l}"));
+                    out.push_str(&format!("{is}\t{l}\t{name}\n"));
+                }
+                return Ok(out);
+            }
             if argv.iter().any(|a| a == "eval") {
                 return Ok(match self.user(&last) {
                     None => "no_such_login\n",
@@ -517,6 +832,7 @@ mod tests {
             self.calls.push(line.clone());
             self.fed.push((line, input.to_vec()));
             if argv.iter().any(|a| a == WRITE) {
+                self.mu_sha = None;
                 self.mu = Some(self.mu_written_as.clone().unwrap_or_else(|| input.to_vec()));
                 return Ok(String::new());
             }
@@ -632,9 +948,15 @@ mod tests {
         assert!(admin_program("ops")
             .unwrap()
             .contains("user_can($u, 'manage_options')"));
-        for bad in ["", "O'x", "a b", "a');", "Ops"] {
+        let long = "a".repeat(61);
+        for bad in ["", "O'x", "a b", "a');", "a\\b", long.as_str()] {
             assert!(mint_program(bad).is_none(), "{bad}");
             assert!(admin_program(bad).is_none(), "{bad}");
+        }
+        // a WordPress login's shape (the login card's), wider than the logins this host picks
+        for good in ["Ops", "Ops.Admin@shop-1"] {
+            assert!(mint_program(good).is_some(), "{good}");
+            assert!(!usable_login(good), "{good}");
         }
     }
 
@@ -872,5 +1194,288 @@ mod tests {
         // a site with no record is no site
         let err = customer_link(&place, &paths, "s-none", &mut site).unwrap_err();
         assert!(err.starts_with("site_unknown: "), "{err}");
+    }
+
+    /// N3 (afb95 r4): the plugin writes one line once the key is taken, before it looks at the
+    /// user, with the time, the login and what became of it; never the token or its hash.
+    #[test]
+    fn the_mu_plugin_writes_one_audit_line_without_the_token() {
+        assert_eq!(MU_PLUGIN.matches("error_log(").count(), 1);
+        let line = MU_PLUGIN
+            .lines()
+            .find(|l| l.contains("error_log("))
+            .unwrap();
+        for has in [
+            "ez2-otl at=",
+            "gmdate(",
+            " login=",
+            "$who",
+            " outcome=",
+            "$how",
+        ] {
+            assert!(line.contains(has), "reason: audit_has {has}");
+        }
+        for not in ["$t", "$key", "hash(", "$_GET", "$uid", "ez2_otl"] {
+            assert!(!line.contains(not), "reason: audit_without {not}");
+        }
+        let at = |s: &str| MU_PLUGIN.find(s).unwrap_or_else(|| panic!("{s}"));
+        let deleted = at("if (!delete_transient($key)) { return; }");
+        let audit = at("error_log(");
+        let admin = at("if (!$u || !user_can($u, 'manage_options')) { return; }");
+        assert!(deleted < audit && audit < admin, "reason: audit_order");
+        for word in ["'used'", "'refused-unknown'", "'refused-not-admin'"] {
+            assert!(MU_PLUGIN.contains(word), "reason: outcome {word}");
+        }
+        // the login only in a login's letters: nothing a log line could be cut with
+        assert!(
+            MU_PLUGIN.contains("preg_replace('/[^A-Za-z0-9_.@-]/', '?', (string) $u->user_login)")
+        );
+    }
+
+    /// Our plugin before its audit line is written over; another one is still left alone.
+    #[test]
+    fn an_older_reviewed_plugin_is_replaced() {
+        assert_ne!(MU_PLUGIN_SHA256, MU_PLUGIN_SHA256_BEFORE);
+        let mut site = Wp::new();
+        site.mu = Some(b"<?php // the reviewed one before N3\n".to_vec());
+        site.mu_sha = Some(MU_PLUGIN_SHA256_BEFORE.to_owned());
+        assert_eq!(
+            mu_state(&mut site, &spec()).unwrap(),
+            MuState::Older,
+            "reason: older_plugin_known"
+        );
+        assert!(check(&mut site, &spec(), DOMAIN, "ops").is_ok());
+        assert_eq!(ensure_mu_plugin(&mut site, &spec()).unwrap(), "written");
+        assert_eq!(site.mu.as_deref(), Some(MU_PLUGIN.as_bytes()));
+        let mut site = Wp::new();
+        site.mu = Some(b"<?php // another\n".to_vec());
+        site.mu_sha = Some("c".repeat(64));
+        assert_eq!(mu_state(&mut site, &spec()).unwrap(), MuState::Differs);
+    }
+
+    const PLAN_HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// SPEC-site-login-card r8 §七: a signed plan's hash is kept as the transient, given on
+    /// standard input; it is in no argument, and no token is made for it.
+    #[test]
+    fn a_signed_login_keeps_the_plans_hash_on_standard_input() {
+        let mut site = Wp::new();
+        site.users.push(("Ops.Admin@shop-1".to_owned(), true));
+        for login in ["ops", "Ops.Admin@shop-1"] {
+            keep_hash(&mut site, &spec(), DOMAIN, login, PLAN_HASH)
+                .unwrap_or_else(|e| panic!("reason: hash_kept {login}: {e}"));
+            let key = format!("ez2_otl_{PLAN_HASH}");
+            assert_eq!(site.transients.get(&key).map(String::as_str), Some(login));
+        }
+        assert_eq!(site.transients.len(), 1);
+        assert!(
+            !site.calls.iter().any(|c| c.contains(PLAN_HASH)),
+            "reason: hash_in_argv"
+        );
+        let fed: Vec<_> = site
+            .fed
+            .iter()
+            .filter(|(_, i)| i.as_slice() == PLAN_HASH.as_bytes())
+            .collect();
+        assert_eq!(fed.len(), 2, "reason: hash_on_stdin");
+        assert!(fed.iter().all(|(c, _)| c.contains(" eval ")));
+        assert_eq!(site.mu.as_deref(), Some(MU_PLUGIN.as_bytes()));
+        // not an administrator, or a hash out of its shape: nothing kept
+        let mut site = Wp::new();
+        let err = keep_hash(&mut site, &spec(), DOMAIN, "editor", PLAN_HASH).unwrap_err();
+        assert!(err.starts_with("login_not_admin: "), "{err}");
+        let upper = PLAN_HASH.to_uppercase();
+        let err = keep_hash(&mut site, &spec(), DOMAIN, "ops", &upper).unwrap_err();
+        assert!(err.starts_with("login_unusable: "), "{err}");
+        assert!(site.transients.is_empty());
+        // the site answering for another address
+        let mut site = Wp::new();
+        site.home = "https://other.example.test".to_owned();
+        let err = keep_hash(&mut site, &spec(), DOMAIN, "ops", PLAN_HASH).unwrap_err();
+        assert!(err.starts_with("site_address_differs: "), "{err}");
+    }
+
+    /// The signed link as an operation: checked before anything is written (a refusal leaves no
+    /// journal), journaled without the hash, the end said in Unix seconds.
+    #[test]
+    fn a_signed_login_is_journaled_without_the_hash() {
+        let d = scratch("signed");
+        let place = place(&d);
+        let paths = paths(&d);
+        let now = 1_800_000_000;
+        let run = |site: &mut Wp, code: &str, login: &str, hash: &str| {
+            signed_op(&place, &paths, site, code, DOMAIN, login, hash, now)
+        };
+        let upper = PLAN_HASH.to_uppercase();
+        for (code, login, hash, want) in [
+            ("s-lltest", "editor", PLAN_HASH, "login_not_admin"),
+            ("s-lltest", "nobody", PLAN_HASH, "login_unknown"),
+            ("s-other1", "ops", PLAN_HASH, "site_unknown"),
+            ("s-lltest", "a b", PLAN_HASH, "login_unusable"),
+            ("s-lltest", "ops", upper.as_str(), "login_unusable"),
+        ] {
+            let mut site = Wp::new();
+            let done = run(&mut site, code, login, hash);
+            assert_eq!(done, Done::Failed(want), "reason: {code} {login}");
+            assert!(site.transients.is_empty());
+        }
+        let mut site = Wp::new();
+        site.home = "https://other.example.test".to_owned();
+        let done = run(&mut site, "s-lltest", "ops", PLAN_HASH);
+        assert_eq!(done, Done::Failed("site_address_differs"));
+        assert_eq!(fs::read_dir(&place.ops_dir).unwrap().count(), 0);
+        let mut site = Wp::new();
+        let done = run(&mut site, "s-lltest", "ops", PLAN_HASH);
+        assert_eq!(
+            done,
+            Done::Succeeded(vec![
+                ("domain", DOMAIN.to_owned()),
+                ("expires_at", "1800000600".to_owned()),
+            ])
+        );
+        let key = format!("ez2_otl_{PLAN_HASH}");
+        assert_eq!(site.transients.get(&key).map(String::as_str), Some("ops"));
+        let mut journals = String::new();
+        for e in fs::read_dir(&place.ops_dir).unwrap() {
+            journals.push_str(&fs::read_to_string(e.unwrap().path()).unwrap());
+        }
+        assert!(
+            journals.contains(COMMAND) && journals.contains(opstore::BY_CUSTOMER_KEY),
+            "{journals}"
+        );
+        assert!(!journals.contains(PLAN_HASH), "reason: hash_in_journal");
+    }
+
+    fn b64(s: &str) -> String {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(s)
+    }
+
+    /// `login-admins`: only those who can manage the site, only logins of their shape, names one
+    /// clean line each; at most fifty.
+    #[test]
+    fn the_admins_listed_are_those_who_manage_options_only() {
+        let sixty = "a".repeat(60);
+        let said = format!(
+            "admin\tops\t{}\nother\teditor\t{}\nadmin\tOps.Admin@shop-1\t{}\nadmin\t{}\t{}\nadmin\t{sixty}\t\nadmin\tb ad\t{}\nadmin\tq'x\t{}\n",
+            b64("Ops Person"),
+            b64("Ed"),
+            b64("A\u{202E}b\nc\t\u{200B}d"),
+            "a".repeat(61),
+            b64("too long"),
+            b64("blank"),
+            b64("quote"),
+        );
+        let a = admins_read(&said).unwrap();
+        assert_eq!(
+            a.list,
+            [
+                ("ops".to_owned(), "Ops Person".to_owned()),
+                ("Ops.Admin@shop-1".to_owned(), "Ab c d".to_owned()),
+                (sixty.clone(), sixty.clone()),
+            ],
+            "reason: admins_only"
+        );
+        assert!(!a.cut);
+        assert_eq!(
+            admins_answer(&a).lines().next(),
+            Some("admins ok count=3 cut=no")
+        );
+        assert!(admins_answer(&a).contains("\nlogin ops Ops Person\n"));
+        // the same bytes aibd's `site_login` test reads: neither end can change them alone
+        let two = admins_read(&format!(
+            "admin\tops\t{}\nadmin\tOps.Admin@shop-1\t{}\n",
+            b64("Ops Person"),
+            b64("管理員")
+        ));
+        assert_eq!(
+            admins_answer(&two.unwrap()),
+            include_str!("../fixtures/site-ops/login-admins.txt"),
+            "reason: fixture_login_admins"
+        );
+        // a name is cut, a name of nothing but hidden characters is the login
+        let long = format!("admin\tops\t{}\n", b64(&"x".repeat(200)));
+        assert_eq!(
+            admins_read(&long).unwrap().list[0].1.chars().count(),
+            NAME_MAX
+        );
+        let none = format!("admin\tops\t{}\n", b64("\u{202E}\u{200B}"));
+        assert_eq!(admins_read(&none).unwrap().list[0].1, "ops");
+        // a line out of shape: the list is not believed
+        for bad in ["admin\tops\n", "boss\tops\tx\n", "admin\tops\tx\ty\n"] {
+            assert!(admins_read(bad).is_err(), "reason: shape {bad:?}");
+        }
+        // fifty, and fifty-one
+        let rows = |n: usize| -> String {
+            (0..n)
+                .map(|i| format!("admin\tu{i}\t{}\n", b64("n")))
+                .collect()
+        };
+        let fifty = admins_read(&rows(50)).unwrap();
+        assert_eq!(
+            (fifty.list.len(), fifty.cut),
+            (50, false),
+            "reason: fifty_not_cut"
+        );
+        let more = admins_read(&rows(51)).unwrap();
+        assert_eq!(
+            (more.list.len(), more.cut),
+            (50, true),
+            "reason: fifty_one_cut"
+        );
+        assert!(
+            admins_answer(&more).starts_with("admins ok count=50 cut=yes\n"),
+            "reason: fifty_one_said_cut"
+        );
+    }
+
+    /// The site gave all it was asked for (fifty-one rows): the list is cut even when a row is
+    /// left out, an `other` or a login out of shape (aeb5c L1). Fifty rows with one left out
+    /// is the whole site.
+    #[test]
+    fn fifty_one_rows_are_a_cut_list_whatever_is_left_out() {
+        let rows = |n: usize, odd: &str| -> String {
+            let mut s: String = (0..n - 1)
+                .map(|i| format!("admin\tu{i}\t{}\n", b64("n")))
+                .collect();
+            s.push_str(odd);
+            s
+        };
+        for odd in ["other\teditor\tRWQ=\n", "admin\tb ad\tbg==\n"] {
+            let full = admins_read(&rows(51, odd)).unwrap();
+            assert_eq!(
+                (full.list.len(), full.cut),
+                (50, true),
+                "reason: fifty_one_rows_cut {odd:?}"
+            );
+            let whole = admins_read(&rows(50, odd)).unwrap();
+            assert_eq!(
+                (whole.list.len(), whole.cut),
+                (49, false),
+                "reason: fifty_rows_whole {odd:?}"
+            );
+        }
+    }
+
+    /// Read only, as the site's user, through the site's own command line; the program asks
+    /// for the capability and asks each user again.
+    #[test]
+    fn the_admins_are_read_as_the_site_without_writing() {
+        let p = admins_program();
+        assert!(
+            p.contains("get_users(array('capability' => 'manage_options', 'number' => 51,"),
+            "reason: asks_capability"
+        );
+        assert!(p.contains("user_can($u, 'manage_options') ? 'admin' : 'other'"));
+        assert!(!p.contains("user_email") && !p.contains("->ID"));
+        let mut site = Wp::new();
+        let a = admins(&mut site, &spec()).unwrap();
+        assert_eq!(a.list, [("ops".to_owned(), "Name of ops".to_owned())]);
+        assert!(site.fed.is_empty() && site.transients.is_empty() && site.mu.is_none());
+        assert!(
+            site.calls[0].starts_with("pct exec 131 -- sudo -u s-lltest -H "),
+            "{}",
+            site.calls[0]
+        );
     }
 }

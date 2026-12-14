@@ -14,7 +14,7 @@ kc() { python3 -I scripts/knife.py apps/web/dist/ws.css "$1" "$2" \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 
 # AR1 帳號名稱當 HTML 畫
-k '<b class="arnm">${esc(name)}</b>' '<b class="arnm">${name}</b>'
+k '<b class="arnm" title="${esc(name)}">${esc(name)}</b>' '<b class="arnm" title="${esc(name)}">${name}</b>'
 # AR2 帶票重送仍帶 API Key(3e53b M2:Key 只送一次)
 k 'fingerAct('\''acct_add'\'', body, undefined, () => { delete body.key; return {}; })' 'fingerAct('\''acct_add'\'', body, undefined, () => ({}))'
 # AR3 Key 框送出後沒清
@@ -42,7 +42,7 @@ k 'if (ids.join('\''\n'\'') === base.join('\''\n'\'')) delete S.ar.ord[pv]; else
 # AR14 OAuth 加帳號沒走重綁那條
 k 'const r = await fingerAct(C ? C.type : '\''provider_relogin'\'', C ? C.body : { provider: pv }, ' 'const r = await fingerAct('\''provider_relogin'\'', { provider: pv }, '
 # AR15 重綁某一組沒帶 account_id
-k 'body: { provider: k.pv, account_id: a.id }, label:' 'body: { provider: k.pv }, label:'
+k 'body: { provider: arPv(k.pv), account_id: a.id }, label:' 'body: { provider: arPv(k.pv) }, label:'
 # AR16 Key 形狀沒先驗
 k 'if (!/^\S{20,300}$/.test(key))' 'if (false)'
 # AR17 名稱空白也能加

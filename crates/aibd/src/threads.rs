@@ -94,7 +94,7 @@ pub struct Sender {
     pub with_body: bool,
     /// A user folder page (its words are not the person's: shown as 用戶頁, 5d33a M1).
     pub user_page: bool,
-    /// A host seat: it reads the owner's words only ([`host_reads`]).
+    /// A host seat or a 管理網站 seat: it reads the owner's words only ([`host_reads`]).
     pub host: bool,
     /// G13: aibd brings this seat's turn answer back; the post that called it.
     pub auto_reply_to: Option<String>,
@@ -240,6 +240,9 @@ pub fn pace(recent: &[(i64, String)], now: i64, person: bool) -> Result<(), &'st
 /// says why): a post a seat wrote, aibd's bringing a seat's answer back included, does not call
 /// one. The owner's own post from this run's built-in page does.
 pub fn host_person_only(sender_is_person: bool, to_mode: Option<&str>) -> Option<&'static str> {
+    if !sender_is_person && to_mode == Some("site") {
+        return Some(crate::seat_send::SITE_PERSON_ONLY);
+    }
     (!sender_is_person && to_mode == Some("host")).then_some(crate::seat_send::HOST_PERSON_ONLY)
 }
 
@@ -1340,6 +1343,12 @@ fn with_kind(o: &mut Value, kind: Option<&String>) {
     }
 }
 
+/// [`Sender::host`] for a seat: a host seat or a 管理網站 seat reads the owner's words only
+/// (afb95 NOTE-site-seat-input-checklist 12-11 item 7).
+fn reads_owners_rows_only(meta: Option<&aib_store::SeatMeta>) -> bool {
+    crate::seat_send::person_only(meta.and_then(|m| m.mode.as_deref()))
+}
+
 /// A seat token's thread act (`thread_open`, `thread_send`, `thread_view`, `thread_read`,
 /// `thread_list`: only the threads it is a member of, [`list_as`]).
 pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
@@ -1349,7 +1358,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),
-        host: meta.as_ref().and_then(|m| m.mode.as_deref()) == Some("host"),
+        host: reads_owners_rows_only(meta.as_ref()),
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,
@@ -1413,7 +1422,7 @@ pub async fn seat_act_auto(
     let s = Sender {
         key: format!("seat:{seat_id}"),
         safe: meta.as_ref().and_then(|m| m.mode.as_deref()) != Some("dgrs"),
-        host: meta.as_ref().and_then(|m| m.mode.as_deref()) == Some("host"),
+        host: reads_owners_rows_only(meta.as_ref()),
         cabin: meta.and_then(|m| m.cabin),
         with_body: true,
         user_page: false,

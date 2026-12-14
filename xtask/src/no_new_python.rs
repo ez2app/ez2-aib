@@ -20,13 +20,8 @@ use std::process::Command;
 /// The exception list, relative to the repository root.
 pub const LIST: &str = "docs/policy/python-exceptions.txt";
 
-/// What counts as Python (compared without case: Windows checkouts keep `.PY` as written).
-const EXTS: &[&str] = &[".py", ".pyw", ".pyi"];
-
-pub fn is_python(path: &str) -> bool {
-    let l = path.to_ascii_lowercase();
-    EXTS.iter().any(|e| l.ends_with(e))
-}
+/// What counts as Python: one list with what AIB reads of a hand-in.
+pub use aib_core::python::is_python;
 
 /// One approved file: this path with exactly this blob.
 #[derive(Debug, PartialEq, Eq)]

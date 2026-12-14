@@ -27,6 +27,15 @@ pub struct Turn {
     pub output_at: Option<String>,
 }
 
+impl Turn {
+    fn new(at: &str) -> Self {
+        Turn {
+            started_at: at.to_owned(),
+            output_at: None,
+        }
+    }
+}
+
 /// The seats that are in a turn now.
 #[derive(Default)]
 pub struct Turns {
@@ -63,9 +72,38 @@ impl Turns {
         }
     }
 
+    /// A text is about to be written to `seat`; whether it may be. `alone` none: a person's own
+    /// text, into a turn under way too ([`Turns::began`]). `alone`: only between turns, the look
+    /// and the beginning one step (no other text gets in between); what it calls is called once
+    /// the turn is begun and before the write, so whoever waits for this turn's words is there
+    /// before its first one (afb95 int8 L1).
+    pub fn begins(&self, seat: &str, alone: Option<&dyn Fn()>) -> bool {
+        let Some(begun) = alone else {
+            self.began(seat);
+            return true;
+        };
+        let at = crate::sessions::now_rfc3339();
+        {
+            let mut g = self.seats();
+            if g.contains_key(seat) {
+                return false;
+            }
+            g.insert(seat.to_owned(), Turn::new(&at));
+        }
+        self.last
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(seat.to_owned(), at);
+        begun();
+        true
+    }
+
     /// `seat`'s provider ended a turn (or its session started anew); whether it was in one.
+    /// What the seat still asked the owner for ends with it.
     pub fn ended(&self, seat: &str) -> bool {
-        self.seats().remove(seat).is_some()
+        let was = self.seats().remove(seat).is_some();
+        crate::site_seat::turn_ended(seat);
+        was
     }
 
     pub fn in_turn(&self, seat: &str) -> bool {
@@ -226,6 +264,30 @@ mod tests {
         assert!(t.ended("a"), "reason: turn_not_ended");
         assert!(!t.in_turn("a"));
         assert!(!t.ended("a"), "reason: ended_twice");
+    }
+
+    /// A text to be written alone begins a turn only where there is none, and what it calls is
+    /// called in that turn, not when it is refused.
+    #[test]
+    fn a_text_alone_begins_only_between_turns() {
+        let t = Turns::default();
+        let called = std::cell::Cell::new(0);
+        let say = || {
+            assert!(t.in_turn("a"), "reason: called_before_the_turn");
+            called.set(called.get() + 1);
+        };
+        t.began_at("a", "2026-11-20T10:00:00.000Z");
+        assert!(!t.begins("a", Some(&say)), "reason: begun_in_a_turn");
+        assert_eq!(called.get(), 0, "reason: called_though_refused");
+        assert_eq!(
+            t.last_began("a").as_deref(),
+            Some("2026-11-20T10:00:00.000Z")
+        );
+        assert!(t.begins("a", None), "a person's own text");
+        assert!(t.ended("a"));
+        assert!(t.begins("a", Some(&say)));
+        assert_eq!(called.get(), 1, "reason: not_called");
+        assert!(t.in_turn("a") && !t.in_turn("b"));
     }
 
     /// c44: a turn keeps when it began and when its model last put anything out.

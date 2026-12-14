@@ -285,6 +285,9 @@ fn plan_in(
             "fetch",
             "-q",
             "--no-tags",
+            // a submodule of the repo is not gone into: its settings are its own, and may name a
+            // program (aeb5c c72a614f0 L1; as [`crate::seat_worktree::NOT_INSIDE`])
+            "--no-recurse-submodules",
             "--no-write-fetch-head",
             &scratch_s,
             SCRATCH_REF,
@@ -940,6 +943,42 @@ mod tests {
             vec![".gitattributes".to_owned()],
             "reason: not_listed"
         );
+    }
+
+    /// SB11 (aeb5c c72a614f0 L1): the repo has a submodule whose own settings name a program; a
+    /// plan over work that moves it runs none (git goes into it by itself after a fetch).
+    #[cfg(unix)]
+    #[test]
+    fn a_submodules_program_never_runs_when_work_goes_back() {
+        let f = fix();
+        let sub = f.data.path().join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        g(&sub, &["init", "-q"]);
+        g(&sub, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        let sub_s = sub.to_string_lossy().into_owned();
+        let local = ["-c", "protocol.file.allow=always"];
+        let add = ["submodule", "--quiet", "add", &sub_s, "sm"];
+        g(&f.repo, &[&local[..], &add[..]].concat());
+        g(&f.repo, &["commit", "-q", "-m", "with a submodule"]);
+        // the repo's own settings are plain again ([`repo_safe`])
+        g(&f.repo, &["config", "--remove-section", "submodule.sm"]);
+        let tree = tree_path(&f.data.path().join("seat-work").join("wt2"), "repo");
+        open_clone(&f.repo, &tree, "seat/wt2-1213", "repo:repo", &f.hooks).unwrap();
+        g(&sub, &["commit", "-q", "--allow-empty", "-m", "later"]);
+        let at = format!("160000,{},sm", out(&sub, &["rev-parse", "HEAD"]));
+        g(&tree, &["update-index", "--cacheinfo", &at]);
+        g(&tree, &["commit", "-q", "-m", "work"]);
+        let sha = out(&tree, &["rev-parse", "HEAD"]);
+        let mark = f.data.path().join("ran");
+        let sm = f.repo.join("sm");
+        g(
+            &sm,
+            &["config", "remote.origin.uploadpack", &touch_prog(&mark)],
+        );
+        plain_git_runs(&sm, &["fetch", "-q"], &mark);
+        let got = plan(&f.repo, &tree, &sha, &f.hooks, &f.scratch(1));
+        assert!(!mark.exists(), "reason: submodule_program_ran");
+        assert_eq!(got.expect("reason: no_plan").commits, 1);
     }
 
     /// 5d33a M1: a program named in the copy's own config never runs, and objects the copy

@@ -42,10 +42,11 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
    '        Some(k) if k == KIND || !(k.starts_with("contact") || k.starts_with("prefs")) => {} // knife' \
    --expect-fail act_takes_only_seat_input_never_an_approval \
    -- cargo test -p aibd --locked --test seat_input act_takes_only_seat_input_never_an_approval
-# UH8 the exchange page sends a built-in pairing to `/` (where a user page would read it)
+# UH8 the exchange page sends a built-in pairing to `/` while a user page may serve it (where it
+# would read it); with the whole page off (自訂畫面 甲) `/` is the built-in page
 python3 -I scripts/knife.py crates/aibd/src/pair_api.rs \
-   '    let home = if to_user { "/" } else { BUILTIN_HOME };' \
-   '    let home = if to_user || true { "/" } else { BUILTIN_HOME }; // knife' \
+   '    if to_user || !whole_page {' \
+   '    if to_user || !whole_page || true { // knife' \
    --expect-fail the_credential_goes_to_the_built_in_page_unless_the_user_page_asked \
    -- cargo test -p aibd --locked --lib pair_api::tests::the_credential_goes_to_the_built_in_page_unless_the_user_page_asked
 # UH9 a user file takes the place of a built-in file the built-in page loads

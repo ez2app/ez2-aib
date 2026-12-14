@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -44,6 +44,9 @@ pub struct Brand {
     /// Every model a seat of the brand said it runs → when it was first said.
     #[serde(default)]
     pub ids: BTreeMap<String, String>,
+    /// Models this account's CLI/server explicitly rejected as unavailable.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unavailable: BTreeSet<String>,
 }
 
 /// The file's content.
@@ -76,6 +79,9 @@ impl Seen {
         }
         let b = self.brands.entry(brand.to_owned()).or_default();
         let mut changed = false;
+        if b.unavailable.remove(id) {
+            changed = true;
+        }
         if !b.ids.contains_key(id) {
             b.ids.insert(id.to_owned(), at.to_owned());
             changed = true;
@@ -129,6 +135,12 @@ impl Seen {
                     .ids
                     .into_iter()
                     .filter(|(i, at)| plain(i) && time_shape(at))
+                    .take(MAX_IDS)
+                    .collect(),
+                unavailable: b
+                    .unavailable
+                    .into_iter()
+                    .filter(|i| plain(i))
                     .take(MAX_IDS)
                     .collect(),
             };
@@ -206,6 +218,60 @@ pub fn said(seat_id: &str, model: &str) {
     }
 }
 
+/// Extract a model id from a CLI/server "model not available / unknown model id" error line.
+pub fn parse_unavailable_model(line: &str) -> Option<String> {
+    // Copilot: `Execution failed: Model "claude-opus-5.5" is not available.`
+    if let Some(rest) = line.split("Model \"").nth(1) {
+        if let Some(id) = rest.split('"').next() {
+            if rest.contains("is not available") && plain(id) {
+                return Some(id.to_owned());
+            }
+        }
+    }
+    // Grok: `Error: Couldn't set model 'grok-4.7': Invalid params: "unknown model id"`
+    if let Some(rest) = line.split("Couldn't set model '").nth(1) {
+        if let Some(id) = rest.split('\'').next() {
+            if plain(id) {
+                return Some(id.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Record that `model` was rejected as unavailable for `provider` on this account.
+pub fn mark_unavailable(provider: &str, model: &str) {
+    if !plain(model) || provider.is_empty() {
+        return;
+    }
+    let Some((_, path)) = HOME.get() else {
+        return;
+    };
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = load(path);
+    let b = seen.brands.entry(provider.to_owned()).or_default();
+    if b.unavailable.insert(model.to_owned()) && save(path, &seen).is_err() {
+        tracing::warn!("model_seen: unavailable model not written");
+    }
+}
+
+/// Clear `model` from `provider`'s unavailable set once a seat succeeds on it.
+pub fn clear_unavailable(provider: &str, model: &str) {
+    if !plain(model) || provider.is_empty() {
+        return;
+    }
+    let Some((_, path)) = HOME.get() else {
+        return;
+    };
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = load(path);
+    if let Some(b) = seen.brands.get_mut(provider) {
+        if b.unavailable.remove(model) && save(path, &seen).is_err() {
+            tracing::warn!("model_seen: unavailable model clear not written");
+        }
+    }
+}
+
 /// What is kept in `data`'s [`FILE`].
 pub fn kept(data: &Path) -> Seen {
     load(&data.join(FILE))
@@ -232,10 +298,14 @@ pub fn add_to(v: &mut Value, seen: &Seen) {
             continue;
         };
         for m in models.iter_mut() {
-            let said = m["id"].as_str().and_then(|id| b.opened_as.get(id)).cloned();
-            if let Some(s) = said {
-                m["seen_id"] = json!(s.id);
-                m["seen_at"] = json!(s.at);
+            if let Some(id) = m["id"].as_str().map(str::to_owned) {
+                if let Some(s) = b.opened_as.get(&id).cloned() {
+                    m["seen_id"] = json!(s.id);
+                    m["seen_at"] = json!(s.at);
+                }
+                if b.unavailable.contains(&id) {
+                    m["unavailable"] = json!(true);
+                }
             }
         }
         if !only_default {
@@ -452,5 +522,62 @@ mod tests {
         assert_eq!(load(&path), Seen::default(), "reason: large_file_read");
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(load(&path), Seen::default());
+    }
+
+    #[test]
+    fn unavailable_parsed_and_flagged() {
+        assert_eq!(
+            parse_unavailable_model(
+                r#"Execution failed: Model "claude-opus-5.5" is not available."#
+            )
+            .as_deref(),
+            Some("claude-opus-5.5")
+        );
+        assert_eq!(
+            parse_unavailable_model(
+                r#"Error: Couldn't set model 'grok-4.7': Invalid params: "unknown model id"."#
+            )
+            .as_deref(),
+            Some("grok-4.7")
+        );
+        assert_eq!(parse_unavailable_model("normal log line"), None);
+
+        let mut s = Seen::default();
+        s.brands
+            .entry("copilot".into())
+            .or_default()
+            .unavailable
+            .insert("claude-opus-5.5".into());
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join(FILE);
+        save(&path, &s).unwrap();
+        let got = load(&path);
+        assert!(got.brands["copilot"]
+            .unavailable
+            .contains("claude-opus-5.5"));
+
+        let mut body = json!({
+            "capabilities": {
+                "providers": [{
+                    "id": "copilot",
+                    "models_source": "cli_list",
+                    "models": [
+                        {"id": "claude-opus-5.5", "label": "Claude Opus 5.5"},
+                        {"id": "gpt-5.4", "label": "GPT-5.4"}
+                    ]
+                }]
+            }
+        });
+        add_to(&mut body, &got);
+        let ms = body["capabilities"]["providers"][0]["models"]
+            .as_array()
+            .unwrap();
+        assert_eq!(ms[0]["unavailable"], json!(true));
+        assert!(ms[1].get("unavailable").is_none());
+
+        // Succeeding on the model clears unavailable.
+        let mut s2 = got;
+        assert!(s2.learn("copilot", None, "claude-opus-5.5", "2026-12-14T12:00:00Z"));
+        assert!(!s2.brands["copilot"].unavailable.contains("claude-opus-5.5"));
     }
 }

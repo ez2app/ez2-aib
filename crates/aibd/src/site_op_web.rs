@@ -57,13 +57,13 @@ fn plans() -> &'static PlanStore {
     PLANS.get_or_init(PlanStore::default)
 }
 
-fn now_unix() -> u64 {
+pub(crate) fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 
-fn refuse(code: &str) -> Response {
+pub(crate) fn refuse(code: &str) -> Response {
     let status = match code {
         "store" => StatusCode::INTERNAL_SERVER_ERROR,
         "ez2_host_unknown" | "site_op_plan_unknown" => StatusCode::NOT_FOUND,
@@ -226,7 +226,7 @@ fn owner_row(data: &std::path::Path, id: &str) -> Result<Row, &'static str> {
 }
 
 /// One gate call for an owner card, off the async thread.
-async fn ask_gate(
+pub(crate) async fn ask_gate(
     st: &AppState,
     host_id: String,
     line: String,
@@ -238,7 +238,7 @@ async fn ask_gate(
 }
 
 /// One gate call for the card `host_id` (the body of [`ask_gate`]).
-fn gate_once(
+pub(crate) fn gate_once(
     data: &std::path::Path,
     host_id: &str,
     line: &str,
@@ -257,7 +257,7 @@ fn gate_once(
 
 /// [`ask_gate`] for an apply: a refusal for its 1 s turn is asked again ([`waiting_turn`]),
 /// the waits on the registered [`crate::timers::SITE_APPLY_TURN_WAIT`] (ADR 0005).
-async fn ask_gate_waiting(
+pub(crate) async fn ask_gate_waiting(
     st: &AppState,
     host_id: String,
     line: String,
@@ -269,6 +269,43 @@ async fn ask_gate_waiting(
     })
     .await
     .unwrap_or(Err("store"))
+}
+
+/// One `entry site <code> …` ask on an owner card's gate, off the async thread: its answer read
+/// from its raw bytes ([`crate::site_card_read`]), its turn waited for as [`ask_gate_waiting`].
+pub(crate) async fn ask_entry_waiting(
+    st: &AppState,
+    host_id: String,
+    site: aib_cloud::entryline::Code8,
+    ask: aib_cloud::entryline::EntryAsk,
+) -> Result<crate::site_card_read::Read, &'static str> {
+    let data = crate::registry::data_of(st);
+    tokio::task::spawn_blocking(move || {
+        let (ssh, _) = crate::test_host_web::programs()?;
+        entry_waiting_by(&ssh, &data, &host_id, &site, &ask)
+    })
+    .await
+    .unwrap_or(Err("store"))
+}
+
+/// The body of [`ask_entry_waiting`] with the ssh program named (a test names its own).
+fn entry_waiting_by(
+    ssh: &std::path::Path,
+    data: &std::path::Path,
+    host_id: &str,
+    site: &aib_cloud::entryline::Code8,
+    ask: &aib_cloud::entryline::EntryAsk,
+) -> Result<crate::site_card_read::Read, &'static str> {
+    let row = owner_row(data, host_id)?;
+    let e = endpoint_of(data).ok_or("ez2_no_endpoint")?;
+    let op = crate::timers::SITE_APPLY_TURN_WAIT.begin(None);
+    waiting_turn(
+        || op.tick(),
+        || {
+            let (out, rc) = crate::ez2_host::entry_read_by(ssh, data, &row, &e, site, ask)?;
+            crate::site_card_read::read(ask, &out, rc)
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -302,7 +339,7 @@ pub fn summary(p: &SiteOpPlan, zone: Option<&str>) -> Value {
             "site_code": p.target,
             "retention_days": p.retention_days.unwrap_or(0),
             "stop_impact": format!(
-                "網站會停機,不刪除;容器與資料封存保留 {} 天",
+                "網站會停機,不刪除;網站與資料封存保留 {} 天",
                 p.retention_days.unwrap_or(0)
             ),
         }),
@@ -577,10 +614,10 @@ pub const APPLY_TURN_TRIES: usize = 3;
 /// f163c L1 (ebab8 12-02 03:4x): by the gate call the plan and the Hello signature are spent, so
 /// a same-card read in that second (`ez2_too_fast`: nothing was sent) waits its turn instead of
 /// losing them; any other answer is final, and so is the timer's end (`wait` false).
-fn waiting_turn(
+fn waiting_turn<T: PartialEq>(
     mut wait: impl FnMut() -> bool,
-    mut ask: impl FnMut() -> Result<Vec<String>, &'static str>,
-) -> Result<Vec<String>, &'static str> {
+    mut ask: impl FnMut() -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
     let mut got = ask();
     for _ in 0..APPLY_TURN_TRIES {
         if got != Err("ez2_too_fast") || !wait() {
@@ -646,7 +683,7 @@ fn prune_proofs(dir: &std::path::Path, keep: usize) {
 }
 
 /// [`crate::repos::asked`] for an ask whose window signs `msg`.
-fn asked(a: &crate::owner_ok::Ask, msg: Vec<u8>) -> Response {
+pub(crate) fn asked(a: &crate::owner_ok::Ask, msg: Vec<u8>) -> Response {
     match crate::owner_ok::ask_signing(a, msg) {
         crate::owner_ok::Asked::Ticket(t) => (
             StatusCode::ACCEPTED,
@@ -694,6 +731,56 @@ pub async fn status(st: AppState, body: Value) -> Response {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// afb95 12-12 N1: the login card's question goes the whole way by the ssh program: the owner
+    /// card only, the line the host reads as ssh's last word, the host's own bytes read back; and
+    /// a second one in the same second waits for its turn. (Unix: the stand-in is a script.)
+    #[cfg(unix)]
+    #[test]
+    fn the_administrators_are_asked_for_by_ssh_on_the_owner_card() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join(crate::trusted_hosts::DIR)).unwrap();
+        let until = now_unix() + 3600;
+        let cards = [
+            ("h-n1-own", "shopco", "owner", until),
+            ("h-n1-sup", "shopco", "support", until),
+        ];
+        crate::ez2_host::test_cards(&data, &cards);
+        let asked = d.path().join("asked");
+        std::fs::write(
+            d.path().join("said"),
+            include_str!("../../aib-cloud-host/fixtures/site-ops/login-admins.txt"),
+        )
+        .unwrap();
+        let ssh = d.path().join("ssh");
+        let script = "#!/bin/sh\nhere=$(dirname \"$0\")\nfor w; do :; done\nprintf '%s\n' \"$w\" >> \"$here/asked\"\ncat \"$here/said\"\n";
+        std::fs::write(&ssh, script).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let site = aib_cloud::entryline::Code8::new("xean46jw").unwrap();
+        let ask = aib_cloud::entryline::EntryAsk::LoginAdmins;
+        let go = |id: &str| entry_waiting_by(&ssh, &data, id, &site, &ask);
+        assert_eq!(
+            go("h-n1-sup").err(),
+            Some("ez2_refused"),
+            "reason: entry_not_owner_card"
+        );
+        assert!(!asked.exists(), "reason: entry_not_owner_card");
+        for _ in 0..2 {
+            let got = go("h-n1-own").and_then(crate::site_login::admins_of);
+            let got = got.expect("reason: entry_not_read_back");
+            assert!(
+                got.admins.iter().any(|a| a.login == "ops"),
+                "reason: entry_not_read_back"
+            );
+        }
+        let said = std::fs::read_to_string(&asked).unwrap();
+        assert_eq!(
+            said, "entry site xean46jw login-admins\nentry site xean46jw login-admins\n",
+            "reason: entry_line_sent"
+        );
+    }
 
     /// f163c L1: an apply refused for its 1 s turn asks again after a wait (the plan is spent
     /// by then); other refusals are not retried, the retries stop, and so does the timer's end.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SR1–SR19 (6770f 11-28, IFACE-site-first-6770f-1128 r1 §二; 3e53b 22:1x pre-read M1 / L1–L3): act
+# SR1–SR20 (6770f 11-28, IFACE-site-first-6770f-1128 r1 §二; 3e53b 22:1x pre-read M1 / L1–L3): act
 # site_first_register reads the receipt and the server row again each call, binds the whole window (the
 # container's fingerprint beside the note that an AI can change the file, the server row, the site, the
 # sheet and its SHA-256, the checks as the receipt's words) and writes one test_container row through that
@@ -50,4 +50,6 @@ sr site_register '        name: sr::row_name(r),' '        name: r.code.clone(),
 sr site_register '        "tenant": r.tenant,' '        "tenant": r.code, // knife' the_window_holds_everything_the_owner_compares
 # SR19 (3e53b 22:58) a window for another tenant still gets the plain sentence
 sr owner_ok '                || v["tenant"] != crate::site_receipt::TENANT' '                || v["tenant"].is_null() // knife' the_window_says_what_is_done_until_when_and_no_object_can_say_it_instead
-echo "site_register knives: 19/19 bite"
+# SR20 (5b560 12-11) a site's container is registered again (red on site_register_open)
+sr site_register '    closed()' '    register_when_open(st, body, by).await // knife' no_site_container_is_registered
+echo "site_register knives: 20/20 bite"

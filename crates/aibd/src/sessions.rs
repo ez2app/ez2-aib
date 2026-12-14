@@ -71,6 +71,11 @@ pub const SHUTDOWN_CAP: Duration = Duration::from_secs(10);
 /// Background slot re-check (a63ab 11-09): every 2 s (the
 /// `session.slot_rescan` timer), at most this long.
 pub const RESCAN_WINDOW: Duration = Duration::from_secs(30);
+/// After it, as long as nothing known is alive and only unreadable processes keep the slot: every
+/// 15 s (the `session.slot_rescan_slow` timer), at most this long (Andy 12-10: a stopped seat
+/// could not be started again for what test browsers of other seats had left; it was all gone
+/// minutes later and nothing looked any more).
+pub const RESCAN_SLOW_WINDOW: Duration = Duration::from_secs(30 * 60);
 /// What a re-check pass needs after its grace (KILL, its 2 s check, a
 /// margin). A pass starts only with at least this much of the window left;
 /// its grace is what is left beyond it, at most [`SHORT_GRACE`].
@@ -483,18 +488,30 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
             program: name(&real),
         });
     }
+    // 001c4 12-12: agy updates the very file it runs from; a seat runs AIB's own copy of the
+    // measured one, the same bytes, checked below like any other: see agy_pin.rs
+    let real = if crate::agy_wire::is_agy(&real) {
+        crate::agy_pin::program_for_seat(Path::new(&real))
+            .into_os_string()
+            .into_string()
+            .map_err(|_| refuse(allowlist::Refused::Program, argv0))?
+    } else {
+        real
+    };
     // S89-live-2: codex speaks a protocol aibd measured on one version (app-server is marked
     // experimental); another version is refused, saying which, before anything starts
     if crate::codex_wire::is_codex(&real) {
-        let out = std::process::Command::new(&real)
-            .arg("--version")
-            .stdin(std::process::Stdio::null())
-            .output();
-        let printed = out
-            .as_ref()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
+        // as the other brands: cut after [`MCP_LIST_WAIT`] (aeb5c on 8906a9039c L1: a codex stuck
+        // on `--version` held the start for good), with the environment the seat's codex gets
+        let env = codex_list_env(&req, p, std::env::vars_os());
+        let printed = probe_listed(&real, &["--version".to_owned()], None, &env);
         if !aib_seatopen::codex_version_ok(&printed) {
+            if let Some(why) = version_unread("Codex", &printed) {
+                return Err(Refusal {
+                    error: ApiError::new(ErrorCode::ProgramNotAllowed, why),
+                    program: name(&real),
+                });
+            }
             let said = printed
                 .lines()
                 .last()
@@ -622,18 +639,39 @@ pub fn admit(mut req: Request, p: &SessionPolicy) -> Result<Request, Refusal> {
 }
 
 /// The agy seat's gate, at its start and again before every turn (agy starts anew each turn
-/// and reads its set-up again): `agy --version` is 1.5.19, the words pass
+/// and reads its set-up again): `agy --version` is [`aib_seatopen::AGY_MEASURED`], the words pass
 /// [`aib_seatopen::agy_safe_refusal`], no `hooks.json` agy would run, `agy mcp list` lists
 /// none and `agy plugin list --json` has none on (each read with `env` in `cwd`, cut after
 /// [`MCP_LIST_WAIT`]).
+fn macos_ver() -> String {
+    sysinfo::System::os_version().unwrap_or_default()
+}
+
 fn agy_gate(
     real: &str,
     argv: &[String],
     cwd: Option<&std::path::Path>,
     env: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> Result<(), String> {
+    let is_work = aib_seatopen::is_agy_work_argv(argv);
+    if is_work && (!cfg!(target_os = "macos") || !crate::agy_box::macos_ok(&macos_ver())) {
+        return Err("agy work seat is macOS-only on measured versions (agy_work_os)".to_owned());
+    }
+    let here = cwd
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let folder = || crate::agy_folder::ready(&here).map_err(|why| format!("{why} (agy_folder)"));
+    // first too: agy is asked below in this folder, and one the system cleared away is made
+    // again here (afb95 REVIEW-agy b7f1f68767 L1)
+    if !is_work {
+        folder()?;
+    }
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::agy_version_ok(&printed) {
+        if let Some(why) = version_unread("Antigravity", &printed) {
+            return Err(why);
+        }
         let said: String = printed
             .lines()
             .next()
@@ -643,18 +681,19 @@ fn agy_gate(
             .take(60)
             .collect();
         return Err(format!(
-            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"
+            "Antigravity is now {said:?}, not measured by AIB yet (AIB runs {} only) (agy_version)",
+            aib_seatopen::AGY_MEASURED
         ));
     }
-    if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {
+    if is_work {
+        if let Some(why) = aib_seatopen::agy_work_refusal(argv) {
+            return Err(format!("safety flag {why} (agy_safety_flags)"));
+        }
+    } else if let Some(why) = aib_seatopen::agy_safe_refusal(argv) {
         return Err(format!("safety flag {why} (agy_safety_flags)"));
     }
     let root = crate::agy_wire::agy_root(env)
         .ok_or_else(|| "agy's home folder is not known (agy_hooks)".to_owned())?;
-    let here = cwd
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_default();
     crate::agy_wire::no_hooks(&root, &here).map_err(|why| format!("{why} (agy_hooks)"))?;
     let mcp = probe_listed(real, &["mcp", "list"].map(String::from), cwd, env);
     crate::agy_wire::no_mcp(&mcp).map_err(|why| format!("{why} (agy_mcp)"))?;
@@ -664,7 +703,13 @@ fn agy_gate(
         cwd,
         env,
     );
-    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))
+    crate::agy_wire::no_plugins(&plugins).map_err(|why| format!("{why} (agy_plugins)"))?;
+    // last, right before the program starts: the empty folder, never the project (afb95
+    // REVIEW-agy-1529-empty-folder)
+    if !is_work {
+        folder()?;
+    }
+    Ok(())
 }
 
 /// [`agy_gate`] on one turn's words, with the environment that turn starts with, in the
@@ -672,7 +717,8 @@ fn agy_gate(
 pub(crate) fn agy_turn_check(spec: &Spec) -> Result<(), String> {
     let env = seat_env(spec, std::env::vars_os());
     let real = spec.argv.first().map(String::as_str).unwrap_or_default();
-    agy_gate(real, &spec.argv, Some(&spec.cwd), &env)
+    let words = crate::agy_wire::seat_words(&spec.argv);
+    agy_gate(real, words, Some(&spec.cwd), &env)
 }
 
 /// The grok seat's gate, at its start and again before every turn (3e53b REVIEW-grok M1: grok
@@ -688,6 +734,9 @@ fn grok_gate(
 ) -> Result<(), String> {
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::grok_version_ok(&printed) {
+        if let Some(why) = version_unread("Grok", &printed) {
+            return Err(why);
+        }
         let said: String = printed
             .lines()
             .last()
@@ -700,7 +749,15 @@ fn grok_gate(
             "version not measured for aibd (1.0.70 only): {said} (grok_version)"
         ));
     }
-    if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {
+    let is_work = aib_seatopen::is_grok_work_argv(argv);
+    if is_work && (!cfg!(target_os = "macos") || !crate::grok_box::macos_ok(&macos_ver())) {
+        return Err("grok work seat is macOS-only on measured versions (grok_work_os)".to_owned());
+    }
+    if is_work {
+        if let Some(why) = aib_seatopen::grok_work_refusal(argv) {
+            return Err(format!("safety flag {why} (grok_safety_flags)"));
+        }
+    } else if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {
         return Err(format!("safety flag {why} (grok_safety_flags)"));
     }
     // the environment grok's listing is read with, and the seat's program starts with, turns
@@ -712,14 +769,16 @@ fn grok_gate(
                 .to_owned(),
         );
     }
-    let ask = ["inspect", "--json"].map(String::from);
-    let listed = probe_listed(real, &ask, cwd, env);
-    // what grok says its switches turned off is left out only once that is proven for this
-    // version (grok_wire::PROVEN_1_0_70: not yet, so no home is given and all of it counts)
-    let home = crate::grok_wire::deduct_home(env);
-    let listed = crate::grok_wire::without_turned_off(&listed, home.as_deref());
-    if let Err(why) = crate::grok_wire::nothing_loaded(&listed) {
-        return Err(format!("{why} (grok_user_setup)"));
+    if !is_work {
+        let ask = ["inspect", "--json"].map(String::from);
+        let listed = probe_listed(real, &ask, cwd, env);
+        // what grok says its switches turned off is left out only once that is proven for this
+        // version (grok_wire::PROVEN_1_0_70: not yet, so no home is given and all of it counts)
+        let home = crate::grok_wire::deduct_home(env);
+        let listed = crate::grok_wire::without_turned_off(&listed, home.as_deref());
+        if let Err(why) = crate::grok_wire::nothing_loaded(&listed) {
+            return Err(format!("{why} (grok_user_setup)"));
+        }
     }
     Ok(())
 }
@@ -745,6 +804,9 @@ fn copilot_gate(
     crate::copilot_wire::pinned(env).map_err(|why| format!("{why} (copilot_pin)"))?;
     let printed = probe_listed(real, &["--version".to_owned()], cwd, env);
     if !aib_seatopen::copilot_version_ok(&printed) {
+        if let Some(why) = version_unread("Copilot", &printed) {
+            return Err(why);
+        }
         let said: String = printed
             .lines()
             .next()
@@ -758,7 +820,17 @@ fn copilot_gate(
             aib_seatopen::COPILOT_PINNED
         ));
     }
-    if let Some(why) = aib_seatopen::copilot_safe_refusal(argv) {
+    let is_work = aib_seatopen::is_copilot_work_argv(argv);
+    if is_work && (!cfg!(target_os = "macos") || !crate::copilot_box::macos_ok(&macos_ver())) {
+        return Err(
+            "copilot work seat is macOS-only on measured versions (copilot_work_os)".to_owned(),
+        );
+    }
+    if is_work {
+        if let Some(why) = aib_seatopen::copilot_work_refusal(argv) {
+            return Err(format!("safety flag {why} (copilot_safety_flags)"));
+        }
+    } else if let Some(why) = aib_seatopen::copilot_safe_refusal(argv) {
         return Err(format!("safety flag {why} (copilot_safety_flags)"));
     }
     let here = cwd
@@ -787,6 +859,14 @@ pub(crate) fn copilot_turn_check(spec: &Spec) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Why a seat is not started when `<name> --version` printed nothing: it failed, or gave no
+/// answer in time. Its version is not known then, which is not the same as one AIB has not
+/// measured: that word sends the person to change a program that may be the right one.
+fn version_unread(name: &str, printed: &str) -> Option<String> {
+    let none = printed.trim().is_empty();
+    none.then(|| format!("{name} did not say its version (version_unread)"))
 }
 
 /// What `real <args>` prints in `cwd` with `env`, or nothing when it fails or takes more than
@@ -877,7 +957,7 @@ fn codex_list_env(
 
 /// The environment `spec`'s program starts with over `parent`, without the session marker: a
 /// listing or a check run beside the seat is not the seat (0eed7 VERIFY-codexcfg-65be8029).
-fn seat_env(
+pub(crate) fn seat_env(
     spec: &Spec,
     parent: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -1040,8 +1120,9 @@ pub struct Sessions {
     max: usize,
     default_cwd: PathBuf,
     /// How long the background slot re-check runs (a63ab: 30 s; tests shorten it).
-    /// (window, longest pass): test hook only changes them.
-    rescan_window: Mutex<(Duration, Duration)>,
+    /// (window, longest pass, the slow re-check's window after it; zero: none): test hooks only
+    /// change them.
+    rescan_window: Mutex<(Duration, Duration, Duration)>,
     /// M1 gate rejections, folded per token + code per minute.
     rejections: allowlist::RejectLog,
     /// The M1 gate, run again when a queued session leaves the queue.
@@ -1263,7 +1344,7 @@ impl Sessions {
             spawn,
             max,
             default_cwd,
-            rescan_window: Mutex::new((RESCAN_WINDOW, RESCAN_PASS_MIN)),
+            rescan_window: Mutex::new((RESCAN_WINDOW, RESCAN_PASS_MIN, RESCAN_SLOW_WINDOW)),
             rejections: allowlist::RejectLog::default(),
             policy: Mutex::new(None),
             hooks: std::sync::OnceLock::new(),
@@ -1419,10 +1500,21 @@ impl Sessions {
     }
 
     /// Test hook: a shorter background re-check window (and, since test
-    /// stops return at once, a shorter least time a pass needs).
+    /// stops return at once, a shorter least time a pass needs), no slow one after it.
     #[doc(hidden)]
     pub fn set_rescan_window_for_test(&self, window: Duration, pass_min: Duration) {
-        *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner()) = (window, pass_min);
+        self.set_rescan_windows_for_test(window, pass_min, Duration::ZERO);
+    }
+
+    /// Test hook: [`Self::set_rescan_window_for_test`] with a slow re-check of `slow` after it.
+    #[doc(hidden)]
+    pub fn set_rescan_windows_for_test(
+        &self,
+        window: Duration,
+        pass_min: Duration,
+        slow: Duration,
+    ) {
+        *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner()) = (window, pass_min, slow);
     }
 
     /// Newest first: running and stop_unconfirmed, then the recent ended.
@@ -1465,7 +1557,7 @@ impl Sessions {
     /// S89-input: write `line` to the stdin of `seat_id`'s running session, waiting at most
     /// [`INPUT_WAIT`] (call it off the async runtime). Where it went, or why nothing was.
     pub fn write_input(&self, seat_id: &str, line: &[u8]) -> Result<Written, InputError> {
-        self.write_input_within(seat_id, line, INPUT_WAIT)
+        self.write_input_within(seat_id, line, INPUT_WAIT, None)
     }
 
     /// N-workspace: [`Sessions::write_input`] for a message another seat sends: refused with
@@ -1475,10 +1567,21 @@ impl Sessions {
         seat_id: &str,
         line: &[u8],
     ) -> Result<Written, InputError> {
+        self.write_input_alone(seat_id, line, &|| {})
+    }
+
+    /// [`Sessions::write_input_between_turns`]; `begun` is called once its turn is begun and
+    /// before it is written ([`crate::turns::Turns::begins`]).
+    pub fn write_input_alone(
+        &self,
+        seat_id: &str,
+        line: &[u8],
+        begun: &dyn Fn(),
+    ) -> Result<Written, InputError> {
         if self.turns.in_turn(seat_id) {
             return Err(InputError::InTurn);
         }
-        self.write_input(seat_id, line)
+        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun))
     }
 
     /// S89-live-2: the persona card a codex seat's session hands over in thread/start, set by
@@ -1551,6 +1654,7 @@ impl Sessions {
         seat_id: &str,
         line: &[u8],
         wait: Duration,
+        alone: Option<&dyn Fn()>,
     ) -> Result<Written, InputError> {
         use std::io::Write as _;
         use std::sync::atomic::Ordering::SeqCst;
@@ -1608,8 +1712,12 @@ impl Sessions {
         };
         // The turn begins before the write: a provider can answer (and its turn end be read)
         // before this thread wakes, and a began after that would leave the seat in a turn it
-        // already ended. A write that fails takes it back.
-        self.turns.began(seat_id);
+        // already ended. A write that fails takes it back. Looked at again in the same step: a
+        // person's text may have begun one since (afb95 int8 L1).
+        if !self.turns.begins(seat_id, alone) {
+            pipe.busy.store(false, SeqCst);
+            return Err(InputError::InTurn);
+        }
         let done = Arc::new((Mutex::new(0u64), std::sync::Condvar::new()));
         let result: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
         let (p2, d2, r2) = (pipe.clone(), done.clone(), result.clone());
@@ -1896,50 +2004,169 @@ impl Sessions {
         // file in `<data dir>/turn-prompts`, owner only, beside the seats' default folder rather
         // than in it (a seat started there does not see other seats' cards)
         let first = spec.argv.first().map(String::as_str).unwrap_or_default();
-        // each turn checked again before it starts (3e53b REVIEW-grok M1)
-        let brand = if crate::grok_wire::is_grok(first) {
-            Some((
-                crate::grok_wire::brand(),
-                grok_turn_check as fn(&Spec) -> Result<(), String>,
-            ))
-        } else if crate::copilot_wire::is_copilot(first) {
-            Some((
-                crate::copilot_wire::brand(),
-                copilot_turn_check as fn(&Spec) -> Result<(), String>,
-            ))
-        } else if crate::agy_wire::is_agy(first) {
-            Some((
-                crate::agy_wire::brand(),
-                agy_turn_check as fn(&Spec) -> Result<(), String>,
-            ))
+        let data_dir = self
+            .default_cwd
+            .parent()
+            .unwrap_or(&self.default_cwd)
+            .to_path_buf();
+        let is_agy_work =
+            crate::agy_wire::is_agy(first) && aib_seatopen::is_agy_work_argv(&spec.argv);
+        let is_grok_work =
+            crate::grok_wire::is_grok(first) && aib_seatopen::is_grok_work_argv(&spec.argv);
+        let is_copilot_work = crate::copilot_wire::is_copilot(first)
+            && aib_seatopen::is_copilot_work_argv(&spec.argv);
+        let wired = is_agy_work
+            || crate::grok_wire::is_grok(first)
+            || crate::copilot_wire::is_copilot(first)
+            || crate::agy_wire::is_agy(first);
+        let res = if is_agy_work {
+            let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
+            crate::agy_work::spawn(
+                &spec,
+                persona,
+                seat_id.as_deref(),
+                &data_dir,
+                self.lineage.clone(),
+                self.spawn,
+            )
         } else {
-            None
-        };
-        // every stdout line of such a seat is one aibd's own wire made
-        let wired = brand.is_some();
-        let res = match brand {
-            Some((brand, check)) => {
-                let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
-                let turns = crate::turn_wire::Turns {
-                    spawn: self.spawn,
-                    lineage: self.lineage.clone(),
-                    prompt_dir: self
-                        .default_cwd
-                        .parent()
-                        .unwrap_or(&self.default_cwd)
-                        .join("turn-prompts"),
-                    check,
-                    // the copilot seat's own home goes with the seat
-                    own_dir: spec
-                        .env
-                        .iter()
-                        .find(|(k, _)| k == "COPILOT_HOME")
-                        .map(|(_, v)| std::path::PathBuf::from(v))
-                        .filter(|h| h.starts_with(copilot_homes(&self.default_cwd))),
-                };
-                crate::turn_wire::spawn(&spec, persona, turns, brand)
+            // each turn checked again before it starts (3e53b REVIEW-grok M1)
+            let brand = if crate::grok_wire::is_grok(first) {
+                Some((
+                    crate::grok_wire::brand(),
+                    grok_turn_check as fn(&Spec) -> Result<(), String>,
+                ))
+            } else if crate::copilot_wire::is_copilot(first) {
+                Some((
+                    crate::copilot_wire::brand(),
+                    copilot_turn_check as fn(&Spec) -> Result<(), String>,
+                ))
+            } else if crate::agy_wire::is_agy(first) {
+                Some((
+                    crate::agy_wire::brand(),
+                    agy_turn_check as fn(&Spec) -> Result<(), String>,
+                ))
+            } else {
+                None
+            };
+            match brand {
+                Some((brand, check)) => {
+                    let persona = seat_id.as_deref().and_then(|s| self.take_persona(s));
+                    let turns = crate::turn_wire::Turns {
+                        spawn: self.spawn,
+                        lineage: self.lineage.clone(),
+                        prompt_dir: data_dir.join("turn-prompts"),
+                        check,
+                        // the copilot seat's own home goes with the seat
+                        own_dir: spec
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == "COPILOT_HOME")
+                            .map(|(_, v)| std::path::PathBuf::from(v))
+                            .filter(|h| h.starts_with(copilot_homes(&self.default_cwd)))
+                            // and so does the agy seat's empty folder
+                            .or_else(|| {
+                                (crate::agy_wire::is_agy(first)
+                                    && crate::agy_folder::is_ours(&spec.cwd))
+                                .then(|| spec.cwd.clone())
+                            }),
+                        limit: crate::turn_wire::TURN_LIMIT,
+                    };
+                    let work = if is_grok_work {
+                        let seat_key = seat_id.as_deref().unwrap_or(&spec.id);
+                        let state_dir = data_dir.join("grok-accounts").join(seat_key);
+                        let tmp_dir = state_dir.join("tmp");
+                        let _ = crate::platform::create_private_dir(&state_dir);
+                        let _ = crate::platform::create_private_dir(&tmp_dir);
+                        let auth_path = state_dir.join("auth.json");
+                        let grok_login_home = spec
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == crate::account_relay::AGY_HOME_ENV)
+                            .map(|(_, v)| std::path::PathBuf::from(v))
+                            .filter(|p| !p.as_os_str().is_empty())
+                            .or_else(crate::workspace::seat_login_home);
+                        if let Some(h) = grok_login_home {
+                            let src = h.join(".grok").join("auth.json");
+                            if src.is_file() {
+                                if let Ok(b) = std::fs::read(&src) {
+                                    let _ = std::fs::write(&auth_path, b);
+                                }
+                            }
+                        }
+                        let tunnel = std::thread::spawn(|| {
+                            let rt = tokio::runtime::Builder::new_multi_thread()
+                                .worker_threads(1)
+                                .enable_all()
+                                .build()
+                                .map_err(|e| e.to_string())?;
+                            let t = rt
+                                .block_on(crate::grok_tunnel::start_tunnel())
+                                .map_err(|e| e.to_string())?;
+                            Ok::<_, String>((t, rt))
+                        })
+                        .join()
+                        .ok()
+                        .and_then(Result::ok);
+                        tunnel.map(|(t, rt)| {
+                            let port = t.port;
+                            (
+                                crate::turn_wire::TurnWork::Grok {
+                                    state_dir,
+                                    auth_path,
+                                    tmp_dir,
+                                    tunnel_port: port,
+                                    macos: macos_ver(),
+                                },
+                                t,
+                                rt,
+                            )
+                        })
+                    } else if is_copilot_work {
+                        let seat_key = seat_id.as_deref().unwrap_or(&spec.id);
+                        let copilot_home = spec
+                            .env
+                            .iter()
+                            .find(|(k, _)| k == "COPILOT_HOME")
+                            .map(|(_, v)| std::path::PathBuf::from(v))
+                            .unwrap_or_else(|| data_dir.join("copilot-accounts").join(seat_key));
+                        let tmp_dir = copilot_home.join("tmp");
+                        let _ = crate::platform::create_private_dir(&copilot_home);
+                        let _ = crate::platform::create_private_dir(&tmp_dir);
+                        let tunnel = std::thread::spawn(|| {
+                            let rt = tokio::runtime::Builder::new_multi_thread()
+                                .worker_threads(1)
+                                .enable_all()
+                                .build()
+                                .map_err(|e| e.to_string())?;
+                            let t = rt
+                                .block_on(crate::copilot_tunnel::start_tunnel())
+                                .map_err(|e| e.to_string())?;
+                            Ok::<_, String>((t, rt))
+                        })
+                        .join()
+                        .ok()
+                        .and_then(Result::ok);
+                        tunnel.map(|(t, rt)| {
+                            let port = t.port;
+                            (
+                                crate::turn_wire::TurnWork::Copilot {
+                                    copilot_home,
+                                    tmp_dir,
+                                    tunnel_port: port,
+                                    macos: macos_ver(),
+                                },
+                                t,
+                                rt,
+                            )
+                        })
+                    } else {
+                        None
+                    };
+                    crate::turn_wire::spawn_with_work(&spec, persona, turns, brand, work)
+                }
+                None => (self.spawn)(&spec, self.lineage.clone()),
             }
-            None => (self.spawn)(&spec, self.lineage.clone()),
         };
         let mut g = lock(&self.inner);
         g.reserved -= 1;
@@ -1962,6 +2189,10 @@ impl Sessions {
                 }
                 if let Some(sid) = &seat_id {
                     crate::reply_back::failed(sid, &format!("這一席起不來:{}", f.tag));
+                    // FLOW 5.2.1: a reading seat that did not start is 停了
+                    crate::dev_flow_summary::failed(sid, "start_failed");
+                    // FLOW 乙段 2.5: a council's seat with no hands that did not start
+                    crate::dev_flow_council::failed(sid, "start_failed");
                 }
                 let mut payload = serde_json::json!({"id": id, "tag": f.tag});
                 if let Some(pid) = f.left_running {
@@ -2108,6 +2339,8 @@ impl Sessions {
                 };
                 let seat = rec.seat_id.clone().unwrap_or_default();
                 let codex = pipe.as_ref().and_then(|p| p.codex.clone());
+                // FLOW 3.3.4: what its turns take; a turn still on when its output ends is over
+                let usage = crate::dev_flow_usage::listen(self.store.clone(), &id, &seat);
                 Box::new(move |line: &[u8], cut: bool| match &codex {
                     None => {
                         // c44: Claude prints an init line of its own at each turn's start;
@@ -2117,11 +2350,19 @@ impl Sessions {
                         }
                         // W1 condition 6: a work seat's file changes and commands
                         crate::work_audit::heard(&seat, line, cut);
+                        // FLOW 5.2.1: a reading seat's words, kept for its turn's end
+                        crate::dev_flow_summary::heard(&seat, line, cut);
+                        // FLOW 乙段 2.5: a council's seat with no hands answers in its turn
+                        crate::dev_flow_council::heard(&seat, line, cut);
+                        // before the turn is over: when it began is still known
+                        usage.line(line, cut, || turns.turn_of(&seat).map(|t| t.started_at));
                         if crate::turns::ends_turn(line, cut) {
                             // G13: the answer goes back to the conversation that called it
                             if !cut {
                                 crate::reply_back::heard(&seat, line);
                             }
+                            crate::dev_flow_summary::turn_ended(&seat, line, cut);
+                            crate::dev_flow_council::turn_ended(&seat, line, cut);
                             if turns.ended(&seat) {
                                 wake(&tx);
                             }
@@ -2133,6 +2374,8 @@ impl Sessions {
                         if crate::turns::codex_speaks(line, cut) {
                             turns.output(&seat, &now_rfc3339());
                         }
+                        // 2.1.5: the commands it runs, as a claude seat's above
+                        crate::work_audit::heard_codex(&seat, line, cut);
                         let h = c.heard(line, cut);
                         if let (Some(r), Some(p)) = (&h.reply, &pipe) {
                             // codex asked aibd something: answered "no" at once
@@ -2356,6 +2599,8 @@ impl Sessions {
                     crate::provider_fetch::maker::what_to_do(code)
                 ),
             );
+            crate::dev_flow_summary::failed(seat, "policy_refused");
+            crate::dev_flow_council::failed(seat, "policy_refused");
         }
         self.write(
             &rec,
@@ -2463,6 +2708,9 @@ impl Sessions {
         if let Some(ended_seat) = rec.seat_id.as_deref() {
             crate::grants::seat_ended(ended_seat);
         }
+        if stop.confirmed() {
+            crate::dev_flow_usage::session_gone(id, rec.ended_at.as_deref().unwrap_or_default());
+        }
         let (kind, payload) = match rec.state {
             "exited" => (
                 "session.exited",
@@ -2495,6 +2743,8 @@ impl Sessions {
                 seat,
                 &crate::reply_back::ended_why(rec.state, rec.exit_code),
             );
+            crate::dev_flow_summary::failed(seat, "session_ended");
+            crate::dev_flow_council::failed(seat, "session_ended");
         }
         let back = self
             .rejoined
@@ -2524,6 +2774,8 @@ impl Sessions {
             if !still {
                 crate::seat_token::tokens().revoke(seat);
                 crate::seat_now::board().forget(seat);
+                // 乙段 3.4 其餘 (aeb5c L1): a stopped seat's queue place goes (off this lock)
+                crate::dev_flow_queue::seat_stopped(seat);
                 // B3 slice 4 (3e53b 21:41): a closed seat's host runs stop with it
                 crate::host_exec::stop_seat(seat);
             }
@@ -2595,28 +2847,54 @@ impl Sessions {
     /// end; a pass that has not answered by then ends the re-check with
     /// `slot_held {reason: rescan_pass_timeout}` (slot kept), and its late
     /// result is recorded by [`Self::late_pass`] without releasing the slot.
+    ///
+    /// The window over and the case still the same, the slow re-check goes on
+    /// ([`RESCAN_SLOW_WINDOW`]): the same passes by the same rule, each with a
+    /// time of its own. Nothing is released that a DELETE would not release.
     fn rescan(&self, id: &str) {
-        let (window, pass_min) = *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner());
+        let (window, pass_min, slow) =
+            *self.rescan_window.lock().unwrap_or_else(|e| e.into_inner());
         let end = Instant::now() + window;
         let op = crate::timers::SESSION_SLOT_RESCAN.begin(Some(end));
+        if !self.rescan_while(id, &op, pass_min, Some(end), !slow.is_zero()) {
+            return;
+        }
+        drop(op);
+        let op = crate::timers::SESSION_SLOT_RESCAN_SLOW.begin(Some(Instant::now() + slow));
+        self.rescan_while(id, &op, pass_min, None, false);
+    }
+
+    /// The passes of one re-check, one after each tick of `op`; every pass ends by `window`, or
+    /// (`None`) has the time one needs from when it starts. `true`: it ended with the case still
+    /// the same and, with `more`, the session is left to the caller's next re-check.
+    fn rescan_while(
+        &self,
+        id: &str,
+        op: &crate::timers::Op,
+        pass_min: Duration,
+        window: Option<Instant>,
+        more: bool,
+    ) -> bool {
         let mut tries = 0u32;
         let mut last: Option<String> = None;
         while op.tick() {
+            let end = window.unwrap_or_else(|| Instant::now() + pass_min + SHORT_GRACE);
             if Instant::now() + pass_min > end {
                 break; // not enough of the window left for a pass
             }
             let run = {
                 let mut g = lock(&self.inner);
                 if g.shutting {
-                    return self.end_rescan(&mut g, id, None, tries, last);
+                    self.end_rescan(&mut g, id, None, tries, last);
+                    return false;
                 }
                 let Some(e) = g.live.get_mut(id) else {
-                    return; // released by a DELETE meanwhile
+                    return false; // released by a DELETE meanwhile
                 };
                 if !e.rec.holds_slot || !e.rec.stop.as_ref().is_some_and(|s| s.survivors.is_empty())
                 {
                     e.rescanning = false;
-                    return; // a DELETE changed it (survivors now: H2, DELETE again)
+                    return false; // a DELETE changed it (survivors now: H2, DELETE again)
                 }
                 if e.stopping {
                     continue; // a DELETE is on it right now
@@ -2633,19 +2911,25 @@ impl Sessions {
                 Ok(done) => done,
                 Err(why) => {
                     // timeout: still `stopping`, the pass thread hands its
-                    // late result to `late_pass`; nothing here touches `run`
-                    let mut g = lock(&self.inner);
-                    return self.end_rescan(&mut g, id, None, tries, Some(why.to_owned()));
+                    // late result to `late_pass`; nothing here touches `run`.
+                    // The slow re-check looks again at its next tick, once
+                    // that pass has answered (aeb5c 12-11 L1)
+                    last = Some(why.to_owned());
+                    if window.is_some() {
+                        break;
+                    }
+                    continue;
                 }
             };
             let shutting = g.shutting;
             let Some(e) = g.live.get_mut(id) else {
-                return;
+                return false;
             };
             last = stop.status.reason().map(str::to_owned);
             if stop.releases_slot() {
                 e.stopping = false;
-                return self.end_rescan(&mut g, id, Some(stop), tries, last);
+                self.end_rescan(&mut g, id, Some(stop), tries, last);
+                return false;
             }
             if shutting {
                 // bb7dc #546 (1): the shutdown skipped this session because
@@ -2655,7 +2939,7 @@ impl Sessions {
                 e.rescanning = false;
                 drop(g);
                 self.finish(id, stop, "shutdown");
-                return;
+                return false;
             }
             e.stopping = false;
             e.rec.stop = Some(StopView::of(&stop));
@@ -2664,11 +2948,19 @@ impl Sessions {
                 // a survivor (H2: DELETE again), or a reason another pass
                 // cannot change: no longer this re-check's case
                 e.rec.holds_slot = true;
-                return self.end_rescan(&mut g, id, None, tries, last);
+                self.end_rescan(&mut g, id, None, tries, last);
+                return false;
             }
         }
         let mut g = lock(&self.inner);
         self.end_rescan(&mut g, id, None, tries, last);
+        match g.live.get_mut(id) {
+            Some(e) if more => {
+                e.rescanning = true;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// One re-check pass on its own thread, waited for until `end`.
@@ -3115,9 +3407,15 @@ pub(crate) fn new_id(prefix: &str) -> Result<String, getrandom::Error> {
 
 /// UTC, millisecond RFC 3339 (`2026-11-09T04:31:02.123Z`).
 pub fn now_rfc3339() -> String {
+    rfc3339_ago(std::time::Duration::ZERO)
+}
+
+/// UTC RFC 3339 of `ago` before now (work_audit: when a command that ended began).
+pub(crate) fn rfc3339_ago(ago: std::time::Duration) -> String {
     let d = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .saturating_sub(ago);
     rfc3339(d.as_secs() as i64, d.subsec_millis())
 }
 
@@ -3199,6 +3497,8 @@ pub(crate) async fn gate(
     let audit = st.sessions.clone();
     let asked = req.argv.first().cloned();
     let homes = copilot_homes(st.sessions.private_dir());
+    let private = st.sessions.private_dir();
+    let data = private.parent().unwrap_or(private).to_path_buf();
     let run = move || {
         // a copilot seat runs in a home of its own, never the user's (DESIGN-copilot-seat-home)
         let own = if asked
@@ -3229,6 +3529,24 @@ pub(crate) async fn gate(
                     return Err(ApiError::new(
                         ErrorCode::ProgramNotAllowed,
                         format!("copilot seat not started: {why} (copilot_home)"),
+                    ));
+                }
+            }
+        } else if asked.as_deref().is_some_and(crate::agy_wire::is_agy) {
+            // an agy seat is not handed the project: an empty folder of its own (agy_folder.rs)
+            match agy_seat_folder(&mut req, &data) {
+                Ok(d) => Some(d),
+                Err(why) => {
+                    let program = asked.clone().unwrap_or_default();
+                    audit.record_rejection(
+                        Instant::now(),
+                        TOKEN_ID_STARTUP,
+                        ErrorCode::ProgramNotAllowed,
+                        &program,
+                    );
+                    return Err(ApiError::new(
+                        ErrorCode::ProgramNotAllowed,
+                        format!("agy seat not started: {why}"),
                     ));
                 }
             }
@@ -3263,6 +3581,16 @@ pub(crate) async fn gate(
         Ok(Err(e)) => Err(e),
         Err(_) => Err(ApiError::new(ErrorCode::Internal, "internal error")),
     }
+}
+
+/// An agy seat's folder: the empty one made for it, whatever folder the request names.
+fn agy_seat_folder(
+    req: &mut Request,
+    data: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let d = crate::agy_folder::make(data, &crate::agy_folder::places(data))?;
+    req.cwd = Some(d.clone());
+    Ok(d)
 }
 
 /// Where each copilot seat's own home is made: beside aibd's private sessions folder.
@@ -3467,51 +3795,170 @@ pub async fn get_one(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -
 /// Query of `GET /api/v1/sessions/{id}/output`.
 #[derive(Debug, serde::Deserialize)]
 pub struct OutputQuery {
-    #[serde(default)]
-    after: i64,
+    after: Option<i64>,
+    before: Option<i64>,
     limit: Option<u32>,
 }
 
-/// `GET /api/v1/sessions/{id}/output?after=&limit=`: the session's output
-/// events (`session.output`, `session.output_truncated`,
-/// `session.output_closed`) with `sequence > after`, from the store, so a
-/// session of an earlier aibd run reads back the same. `next` is the last
-/// sequence returned (pass it as `after`).
+/// Which records a read asks for: `n` in `lo ..= hi`, never more than `limit` of them. Every step
+/// saturates (aeb5c REVIEW-seat-output-segments M1): a release build has no overflow checks, and
+/// `after=9223372036854775807` used to wrap `lo` round to the most negative number and give the
+/// whole session.
+fn output_window(q: &OutputQuery, limit: i64, last: i64) -> (i64, i64) {
+    let limit = limit.max(1);
+    match (q.after, q.before) {
+        (Some(a), _) => {
+            let lo = a.max(0).saturating_add(1);
+            (lo, lo.saturating_add(limit - 1))
+        }
+        (None, Some(b)) => {
+            let b = b.min(last.saturating_add(1));
+            (b.saturating_sub(limit).max(1), b.saturating_sub(1))
+        }
+        (None, None) => (last.saturating_sub(limit - 1).max(1), last),
+    }
+}
+
+/// `GET /api/v1/sessions/{id}/output?after=|before=&limit=` (API-seat-output-segments r2 §3): the
+/// session's output, oldest first, at most `limit` (1-1000, 500). `after=n`: what came after `n`
+/// (`next` the last given, or `n` when none: a follower's cursor); `before=n`: the last before
+/// `n`; neither: the last ones. `prev` is the first given, `more_before` whether there is more
+/// before it. Both ⇒ 400. A new session reads its segment files ([`crate::output_seg`], `n` and
+/// `seg` on each); a session of an older aibd its `session.output` events, the same way
+/// (`n` = `sequence`).
 pub async fn output(
     State(st): State<AppState>,
     UrlPath(id): UrlPath<String>,
     Query(q): Query<OutputQuery>,
 ) -> Response {
-    let limit = q.limit.unwrap_or(500).clamp(1, 1000);
-    let after = q.after.max(0);
-    let known = st.sessions.get(&id).is_some();
+    if q.after.is_some() && q.before.is_some() {
+        return ApiError::new(ErrorCode::InvalidRequest, "give after or before, not both")
+            .into_response();
+    }
+    let limit = i64::from(q.limit.unwrap_or(500).clamp(1, 1000));
+    let live = st.sessions.get(&id).is_some();
     let store = st.store.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        if !known && store.session_row(&id)?.is_none() {
-            return Ok(None);
-        }
-        store
-            .events_of(&crate::session_output::aggregate_id(&id), after, limit)
-            .map(Some)
-    })
-    .await;
+    let res =
+        tokio::task::spawn_blocking(move || -> aib_store::Result<Option<serde_json::Value>> {
+            if !live && store.session_row(&id)?.is_none() {
+                return Ok(None);
+            }
+            let kept = crate::output_seg::kept(&store, &id, || {
+                let agg = crate::session_output::aggregate_id(&id);
+                let max = u32::try_from(limit).unwrap_or(500);
+                let evs = match (q.after, q.before) {
+                    (Some(a), _) => store.events_of(&agg, a.max(0), max)?,
+                    (None, b) => store.events_of_before(&agg, b.unwrap_or(i64::MAX), max)?,
+                };
+                let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
+                Ok((evs, first))
+            })?;
+            let (items, first) = match kept {
+                crate::output_seg::Kept::Segments(dir, told) => {
+                    let segs = crate::output_seg::segments(&dir, &told, live);
+                    let last = crate::output_seg::last_n(&segs);
+                    let (lo, hi) = output_window(&q, limit, last);
+                    (
+                        crate::output_seg::records(&dir, &segs, lo, hi),
+                        crate::output_seg::first_n(&segs),
+                    )
+                }
+                crate::output_seg::Kept::Events((evs, first)) => {
+                    let items = evs
+                        .into_iter()
+                        .map(|e| {
+                            serde_json::json!({
+                                "n": e.sequence,
+                                "sequence": e.sequence,
+                                "global_seq": e.global_seq,
+                                "type": e.event_type,
+                                "occurred_at": e.occurred_at,
+                                "payload": e.payload,
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    (items, first)
+                }
+            };
+            let n_of = |v: Option<&serde_json::Value>| v.and_then(|x| x["n"].as_i64());
+            let (lo, hi) = (n_of(items.first()), n_of(items.last()));
+            // a follower's cursor never goes back to null: with nothing new it stays where it was
+            let next = hi.or(q.after.map(|a| a.max(0)));
+            let more_before = match (lo, first) {
+                (Some(lo), Some(first)) => lo > first,
+                _ => false,
+            };
+            Ok(Some(serde_json::json!({
+                "output": items, "next": next, "prev": lo, "more_before": more_before,
+            })))
+        })
+        .await;
     match res {
-        Ok(Ok(Some(evs))) => {
-            let next = evs.last().map(|e| e.sequence).unwrap_or(after);
-            let items: Vec<_> = evs
-                .into_iter()
-                .map(|e| {
-                    serde_json::json!({
-                        "sequence": e.sequence,
-                        "global_seq": e.global_seq,
-                        "type": e.event_type,
-                        "occurred_at": e.occurred_at,
-                        "payload": e.payload,
-                    })
-                })
-                .collect();
-            Json(serde_json::json!({"output": items, "next": next})).into_response()
+        Ok(Ok(Some(v))) => Json(v).into_response(),
+        Ok(Ok(None)) => {
+            ApiError::new(ErrorCode::SessionNotFound, "no such session").into_response()
         }
+        _ => ApiError::new(ErrorCode::Internal, "internal error").into_response(),
+    }
+}
+
+/// `GET /api/v1/sessions/{id}/output/segments` (API-seat-output-segments r2 §2): the session's
+/// segments, its last `n`, and whether storing is on or paused for a nearly full disk. A session of
+/// an older aibd has one segment, `seg` 0, `state: events`.
+pub async fn output_segments(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
+    let live = st.sessions.get(&id).is_some();
+    let store = st.store.clone();
+    let res =
+        tokio::task::spawn_blocking(move || -> aib_store::Result<Option<serde_json::Value>> {
+            if !live && store.session_row(&id)?.is_none() {
+                return Ok(None);
+            }
+            let kept = crate::output_seg::kept(&store, &id, || {
+                let agg = crate::session_output::aggregate_id(&id);
+                let first = store.events_of(&agg, 0, 1)?.into_iter().next();
+                let last = store.events_of_before(&agg, i64::MAX, 1)?;
+                Ok((first, last.into_iter().next()))
+            })?;
+            let (list, last, paused) = match kept {
+                crate::output_seg::Kept::Segments(dir, told) => {
+                    let segs = crate::output_seg::segments(&dir, &told, live);
+                    let list: Vec<serde_json::Value> = segs
+                        .iter()
+                        .map(|s| {
+                            serde_json::json!({
+                                "seg": s.meta.seg, "first": s.meta.first, "last": s.last,
+                                "bytes": s.bytes, "from": s.meta.from,
+                                "to": s.meta.closed.as_ref().map(|c| c.to.clone()),
+                                "state": s.state.word(),
+                            })
+                        })
+                        .collect();
+                    (list, crate::output_seg::last_n(&segs), told.store)
+                }
+                crate::output_seg::Kept::Events((first, last)) => {
+                    let list = match (first, &last) {
+                        (Some(f), Some(l)) => vec![serde_json::json!({
+                            "seg": 0, "first": f.sequence, "last": l.sequence, "bytes": null,
+                            "from": f.occurred_at, "to": l.occurred_at, "state": "events",
+                        })],
+                        _ => Vec::new(),
+                    };
+                    (list, last.map_or(0, |l| l.sequence), None)
+                }
+            };
+            let (paused, free_gib) = match paused {
+                Some((p, g)) => (p, Some(g)),
+                None => (false, None),
+            };
+            Ok(Some(serde_json::json!({
+                "segments": list,
+                "last": last,
+                "store": {"state": if paused { "paused" } else { "on" }, "free_gib": free_gib},
+            })))
+        })
+        .await;
+    match res {
+        Ok(Ok(Some(v))) => Json(v).into_response(),
         Ok(Ok(None)) => {
             ApiError::new(ErrorCode::SessionNotFound, "no such session").into_response()
         }
@@ -3588,6 +4035,72 @@ pub fn rejoin_failed(
 
 #[cfg(test)]
 mod tests {
+
+    /// aeb5c REVIEW-seat-output-segments M1: no `after=` / `before=` / `limit` gives more than
+    /// `limit` records or a number below 1, the extremes included.
+    #[test]
+    fn an_output_window_is_never_more_than_its_limit() {
+        let q = |after: Option<i64>, before: Option<i64>| OutputQuery {
+            after,
+            before,
+            limit: None,
+        };
+        let edge = [
+            i64::MIN,
+            i64::MIN + 1,
+            -1,
+            0,
+            1,
+            2,
+            499,
+            500,
+            501,
+            i64::MAX - 1,
+            i64::MAX,
+        ];
+        for last in [0, 1, 7, 500, 100_000, i64::MAX - 1, i64::MAX] {
+            for limit in [1, 2, 500, 1000] {
+                let mut asks = vec![q(None, None)];
+                for e in edge {
+                    asks.push(q(Some(e), None));
+                    asks.push(q(None, Some(e)));
+                }
+                for a in &asks {
+                    let (lo, hi) = output_window(a, limit, last);
+                    let n = (i128::from(hi) - i128::from(lo) + 1).max(0);
+                    assert!(
+                        n <= i128::from(limit),
+                        "reason: window_past_limit {lo}..={hi} limit {limit} last {last} {a:?}"
+                    );
+                    assert!(
+                        n == 0 || lo >= 1,
+                        "reason: window_below_one {lo}..={hi} {a:?}"
+                    );
+                }
+            }
+        }
+        // the plain cases keep their meaning
+        assert_eq!(
+            output_window(&q(Some(10), None), 5, 100),
+            (11, 15),
+            "reason: after_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, Some(10)), 5, 100),
+            (5, 9),
+            "reason: before_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, None), 5, 100),
+            (96, 100),
+            "reason: last_moved"
+        );
+        assert_eq!(
+            output_window(&q(None, Some(3)), 5, 100),
+            (1, 2),
+            "reason: before_floor_moved"
+        );
+    }
     use super::*;
 
     /// 5d33a PREREAD-codexmcp L1: a list that never ends is cut at MCP_LIST_WAIT and read as
@@ -3819,7 +4332,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_grok_seat_is_checked_at_the_gate() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("grok");
         let script = |version: &str| {
@@ -3835,8 +4347,7 @@ mod tests {
             )
             .unwrap();
         };
-        std::fs::write(&bin, script("grok 1.0.70 (test)")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&bin, &script("grok 1.0.70 (test)"));
         listing("");
         let policy = SessionPolicy {
             programs: vec![allowlist::Program {
@@ -3920,11 +4431,124 @@ mod tests {
             "reason: unread_listing_admitted"
         );
         listing("");
-        std::fs::write(&bin, script("grok 1.0.71 (test)")).unwrap();
+        crate::test_script::write(&bin, &script("grok 1.0.71 (test)"));
+        let words = argv.clone();
         let e = ask(argv).unwrap_err();
         assert!(
             e.contains("(grok_version)") && e.contains("1.0.71"),
             "reason: unmeasured_version_admitted {e}"
+        );
+        crate::test_script::write(&bin, "#!/bin/sh\nexit 1\n");
+        let e = ask(words).unwrap_err();
+        assert!(
+            e.ends_with("(version_unread)"),
+            "reason: no_version_said_as_unmeasured {e}"
+        );
+    }
+
+    /// The agy gate tells another version from none said.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_that_says_no_version_is_not_called_unmeasured() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("agy");
+        let data = d.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        let here = crate::agy_folder::make(&data, &crate::agy_folder::places(&data)).unwrap();
+        let ask = |script: &str| {
+            crate::test_script::write(&bin, script);
+            agy_gate(&bin.to_string_lossy(), &[], Some(&here), &[]).unwrap_err()
+        };
+        let other = ask("#!/bin/sh\necho 1.2.17\n");
+        let none = ask("#!/bin/sh\nexit 1\n");
+        std::fs::remove_dir(&here).unwrap();
+        assert!(
+            other.contains("1.2.17") && other.ends_with("(agy_version)"),
+            "reason: unmeasured_not_said {other}"
+        );
+        assert!(
+            none.ends_with("(version_unread)"),
+            "reason: no_version_said_as_unmeasured {none}"
+        );
+    }
+
+    /// A codex that gives no answer to `--version`, or fails, is not waited for and not called
+    /// unmeasured; it is asked with the seat's environment (aeb5c on 8906a9039c L1, N1).
+    #[cfg(unix)]
+    #[test]
+    fn a_codex_that_says_no_version_is_cut_and_not_called_unmeasured() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("codex");
+        let policy = SessionPolicy {
+            programs: vec![allowlist::Program {
+                name: "codex".into(),
+                path: bin.clone(),
+                signer: None,
+            }],
+            env: vec!["CODEX_X".into()],
+            interpreters_ok: true,
+        };
+        let ask = |script: &str| {
+            crate::test_script::write(&bin, script);
+            let r = Request {
+                argv: vec![bin.to_string_lossy().into_owned()],
+                cwd: Some(d.path().to_path_buf()),
+                env: vec![("CODEX_X".to_owned(), "seats".to_owned())],
+                timeout: None,
+                withhold: Vec::new(),
+                input: true,
+            };
+            let t = Instant::now();
+            let got = admit(r, &policy).map(|_| ()).map_err(|e| e.error.1);
+            (got, t.elapsed())
+        };
+        let (got, _) = ask("#!/bin/sh\necho codex-cli 0.167.0\n");
+        assert_eq!(got, Ok(()), "reason: measured_refused");
+        let (got, _) = ask("#!/bin/sh\necho \"codex-cli 9 $CODEX_X\"\n");
+        let e = got.unwrap_err();
+        assert!(
+            e.ends_with("codex-cli 9 seats (codex_version)"),
+            "reason: not_asked_as_the_seat {e}"
+        );
+        let (got, _) = ask("#!/bin/sh\nexit 1\n");
+        let e = got.unwrap_err();
+        assert!(
+            e.ends_with("(version_unread)"),
+            "reason: failed_is_unread {e}"
+        );
+        let (got, took) = ask("#!/bin/sh\nexec sleep 40\n");
+        assert!(
+            took < MCP_LIST_WAIT + Duration::from_secs(8),
+            "reason: start_held {took:?}"
+        );
+        let e = got.unwrap_err();
+        assert!(e.ends_with("(version_unread)"), "reason: cut_is_unread {e}");
+    }
+
+    /// No answer to `--version` is its own word, said the same for every brand; anything said
+    /// goes on to the brand's own check.
+    #[test]
+    fn no_version_said_is_not_an_unmeasured_one() {
+        for name in ["Antigravity", "Grok", "Copilot", "Codex"] {
+            for printed in ["", "\n", " \r\n"] {
+                let why = version_unread(name, printed).expect("reason: not_said_as_unread");
+                assert!(why.starts_with(name), "reason: brand_not_named {why}");
+                assert_eq!(
+                    crate::revive::start_reason(&why),
+                    Some("version_unread"),
+                    "reason: page_not_told"
+                );
+            }
+            assert_eq!(version_unread(name, "1.2.3\n"), None, "reason: {name}");
+        }
+        // every gate that reads a version asks it
+        let gates = include_str!("sessions.rs");
+        let gates = gates.split("\nmod tests {").next().unwrap();
+        let of = |what: &str| gates.matches(what).count();
+        assert_eq!(
+            of("_version_ok(&printed) {"),
+            of("= version_unread("),
+            "reason: a_gate_does_not_ask"
         );
     }
 
@@ -3935,7 +4559,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_grok_its_installer_links_is_still_checked_and_an_unknown_real_file_starts_nothing() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let listing = d.path().join("inspect.json");
         std::fs::write(
@@ -3945,15 +4568,13 @@ mod tests {
         .unwrap();
         let stand_in = |file: &str, link_dir: &str| {
             let real = d.path().join(file);
-            std::fs::write(
+            crate::test_script::write(
                 &real,
-                format!(
+                &format!(
                     "#!/bin/sh\ncase \"$1\" in --version) echo 'grok 1.0.70 (test)';; inspect) cat '{}';; esac\n",
                     listing.display()
                 ),
-            )
-            .unwrap();
-            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+            );
             let dir = d.path().join(link_dir);
             std::fs::create_dir_all(&dir).unwrap();
             let link = dir.join("grok");
@@ -4018,6 +4639,108 @@ mod tests {
         );
     }
 
+    /// afb95 REVIEW-agy-1529-empty-folder: the project the request names is not agy's folder.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_seat_is_not_handed_the_project() {
+        let d = tempfile::tempdir().unwrap();
+        let project = d.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let mut r = Request {
+            argv: vec!["/x/agy".into()],
+            cwd: Some(project.clone()),
+            env: Vec::new(),
+            timeout: None,
+            withhold: Vec::new(),
+            input: true,
+        };
+        let got = agy_seat_folder(&mut r, d.path()).unwrap();
+        assert_eq!(
+            r.cwd.as_deref(),
+            Some(got.as_path()),
+            "reason: project_handed_over"
+        );
+        assert!(crate::agy_folder::is_ours(&got) && got != project);
+    }
+
+    /// Every turn looks at the folder again, right before agy starts: a stand-in `agy` that
+    /// passes all else runs in its empty folder, not once there is something in it, and not in
+    /// a project.
+    #[cfg(unix)]
+    #[test]
+    fn an_agy_turn_runs_in_its_empty_folder_only() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("agy");
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in --version) echo {};; mcp) echo 'No MCP servers configured.';; plugin) echo '[]';; esac\n",
+            aib_seatopen::AGY_MEASURED
+        );
+        crate::test_script::write(&bin, &script);
+        let mut argv =
+            aib_seatopen::pipe_argv("agy", "safe", None, "0f1e2d3c-4b5a-4968-8776-655443322110")
+                .unwrap();
+        argv[0] = bin.to_string_lossy().into_owned();
+        let home = d.path().join("h");
+        std::fs::create_dir(&home).unwrap();
+        let turn_with = |cwd: &std::path::Path, more: &[&str]| {
+            agy_turn_check(&Spec {
+                id: "s_0123456789abcdef".into(),
+                argv: argv
+                    .iter()
+                    .cloned()
+                    .chain(more.iter().map(|w| (*w).to_owned()))
+                    .collect(),
+                cwd: cwd.to_path_buf(),
+                env: vec![("HOME".into(), home.to_string_lossy().into_owned())],
+                pass: Vec::new(),
+                input: true,
+            })
+        };
+        let turn = |cwd: &std::path::Path| turn_with(cwd, &[]);
+        let own = crate::agy_folder::make(d.path(), &crate::agy_folder::places(d.path())).unwrap();
+        turn(&own).expect("reason: empty_folder_refused");
+        // the system cleared it away between two turns: made again, not a seat that cannot go on
+        std::fs::remove_dir(&own).unwrap();
+        turn(&own).expect("reason: cleared_folder_stuck");
+        assert!(own.is_dir(), "reason: folder_not_made_again");
+        // the second turn, with the conversation agy named; no other word that picks one
+        turn_with(
+            &own,
+            &["--conversation=0f1e2d3c-4b5a-4968-8776-655443322110"],
+        )
+        .expect("reason: second_turn_refused");
+        for w in ["--conversation=latest", "--continue"] {
+            let e = turn_with(&own, &[w]).unwrap_err();
+            assert!(e.ends_with("(agy_safety_flags)"), "reason: {w} let in {e}");
+        }
+        let project = d.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let e = turn(&project).unwrap_err();
+        assert!(
+            e.ends_with("(agy_folder)"),
+            "reason: turn_ran_in_project {e}"
+        );
+        std::fs::write(own.join("left"), b"").unwrap();
+        let e = turn(&own).unwrap_err();
+        assert!(
+            e.ends_with("(agy_folder)"),
+            "reason: turn_ran_in_full_folder {e}"
+        );
+        std::fs::remove_file(own.join("left")).unwrap();
+        // what it leaves there while it is asked is found before the turn; and it is not asked
+        // anything in a folder that is not its own
+        crate::test_script::write(
+            &bin,
+            &script.replacen("#!/bin/sh\n", "#!/bin/sh\n: > asked\n", 1),
+        );
+        let e = turn(&own).unwrap_err();
+        assert!(e.ends_with("(agy_folder)"), "reason: left_unseen {e}");
+        assert!(own.join("asked").exists(), "agy was asked in its folder");
+        let e = turn(&project).unwrap_err();
+        assert!(e.ends_with("(agy_folder)"), "{e}");
+        assert!(!project.join("asked").exists(), "reason: asked_in_project");
+    }
+
     /// 08de5 11-25, ebab8 q_cd554b24 condition 1 for copilot: checked at the gate, not only
     /// where pipe_argv builds the words. A safe flag missing, a word giving a tool back or the
     /// prompt in argv, a version not read, or an MCP list not read: refused, saying which;
@@ -4026,7 +4749,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_copilot_seat_is_checked_at_the_gate() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("copilot");
         let home = d.path().join("h");
@@ -4053,8 +4775,7 @@ mod tests {
             )
         };
         let listing = |body: &str| std::fs::write(d.path().join("mcp.json"), body).unwrap();
-        std::fs::write(&bin, script("GitHub Copilot CLI 1.0.116.")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&bin, &script("GitHub Copilot CLI 1.0.116."));
         listing(r#"{"mcpServers":{"computer-use":{"source":"builtin"},"mine":{"source":"user"}}}"#);
         let policy = SessionPolicy {
             programs: vec![allowlist::Program {
@@ -4199,11 +4920,18 @@ mod tests {
             "reason: unread_mcp_list_admitted"
         );
         listing(r#"{"mcpServers":{}}"#);
-        std::fs::write(&bin, script("GitHub Copilot CLI 1.0.117.")).unwrap();
+        crate::test_script::write(&bin, &script("GitHub Copilot CLI 1.0.117."));
+        let words = argv.clone();
         let e = ask(argv).unwrap_err();
         assert!(
             e.contains("(copilot_version)") && e.contains("1.0.117"),
             "reason: unread_version_admitted {e}"
+        );
+        crate::test_script::write(&bin, "#!/bin/sh\nexit 1\n");
+        let e = ask(words).unwrap_err();
+        assert!(
+            e.ends_with("(version_unread)"),
+            "reason: no_version_said_as_unmeasured {e}"
         );
     }
 
@@ -4334,19 +5062,16 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_grok_turn_is_checked_again_before_it_starts() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("grok");
         let listing = d.path().join("inspect.json");
-        std::fs::write(
+        crate::test_script::write(
             &bin,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$1\" in --version) echo 'grok 1.0.70 (test)';; inspect) cat '{}';; esac\n",
                 listing.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let set_up = |hooks: &str| {
             std::fs::write(
                 &listing,
@@ -4382,7 +5107,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_copilot_turn_is_checked_again_before_it_starts() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("copilot");
         let home = d.path().join("h");
@@ -4403,15 +5127,13 @@ mod tests {
             ),
         ];
         let listing = d.path().join("mcp.json");
-        std::fs::write(
+        crate::test_script::write(
             &bin,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$1\" in --version) echo 'GitHub Copilot CLI 1.0.116.';; mcp) cat '{}';; esac\n",
                 listing.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let mut argv = aib_seatopen::pipe_argv(
             "copilot",
             "safe",

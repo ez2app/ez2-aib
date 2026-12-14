@@ -271,6 +271,43 @@ pub fn ssh_args_file_key(
     Ok(a)
 }
 
+/// The key exchanges a customer's sealed key connects with (PLAN-onekey-per-customer §3): the
+/// post-quantum hybrids only; a host that offers neither is not connected to, never a classical
+/// exchange in their place.
+pub const PQ_KEX: &str = "mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com";
+
+/// The ssh arguments for `h` with a customer's sealed key (PLAN-onekey-per-customer §3): as
+/// [`ssh_args_file_key`], but the key file is encrypted, so ssh asks for its passphrase once
+/// (`BatchMode=no`, `NumberOfPasswordPrompts=1`) and gets it from aib-askpass (the caller sets
+/// `SSH_ASKPASS` and `SSH_ASKPASS_REQUIRE=force`, stdin null). The public key is the only way
+/// in (no password, no keyboard-interactive), and only [`PQ_KEX`] is offered.
+pub fn ssh_args_sealed_key(
+    h: &TrustedHost,
+    known_hosts: &Path,
+    private_key: &Path,
+    connect_s: u32,
+) -> Result<Vec<String>, &'static str> {
+    let mut a = ssh_args_file_key(h, known_hosts, private_key, connect_s)?;
+    let batch = a
+        .iter_mut()
+        .find(|w| *w == "BatchMode=yes")
+        .ok_or("no_batch_option")?;
+    *batch = "BatchMode=no".to_owned();
+    let dest = a.split_off(a.len() - 2);
+    for o in [
+        "PreferredAuthentications=publickey".to_owned(),
+        "PasswordAuthentication=no".to_owned(),
+        "KbdInteractiveAuthentication=no".to_owned(),
+        "NumberOfPasswordPrompts=1".to_owned(),
+        format!("KexAlgorithms={PQ_KEX}"),
+    ] {
+        a.push("-o".into());
+        a.push(o);
+    }
+    a.extend(dest);
+    Ok(a)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
@@ -559,6 +596,50 @@ mod tests {
         assert_eq!(
             ssh_args_file_key(&l[0], &kh, &bad, 20),
             Err("path_not_one_word")
+        );
+    }
+
+    /// PLAN-onekey-per-customer T4: a customer's sealed key is the one key offered, its
+    /// passphrase asked once, the public key the only way in, post-quantum exchanges only.
+    #[test]
+    fn a_sealed_key_connects_by_its_key_alone_and_post_quantum_only() {
+        let l = parse(&list(vec![host("lin")])).unwrap();
+        let kh = PathBuf::from(if cfg!(windows) { "C:\\d\\kh" } else { "/d/kh" });
+        let key = PathBuf::from(if cfg!(windows) {
+            "C:\\d\\trusted\\ez2host-aibtest_ed25519"
+        } else {
+            "/d/trusted/ez2host-aibtest_ed25519"
+        });
+        let a = ssh_args_sealed_key(&l[0], &kh, &key, 20).unwrap();
+        let has = |o: &str| a.windows(2).any(|w| w[0] == "-o" && w[1] == o);
+        assert!(has("BatchMode=no"), "reason: batch_mode_kept");
+        assert!(!has("BatchMode=yes"), "reason: batch_mode_kept");
+        assert!(
+            has(&format!("KexAlgorithms={PQ_KEX}")),
+            "reason: classical_exchange_allowed"
+        );
+        assert!(
+            has(&format!("IdentityFile=\"{}\"", key.display())),
+            "reason: key_not_offered"
+        );
+        assert!(
+            has("PreferredAuthentications=publickey"),
+            "reason: other_auth"
+        );
+        assert!(has("PasswordAuthentication=no"), "reason: other_auth");
+        assert!(has("KbdInteractiveAuthentication=no"), "reason: other_auth");
+        assert!(has("NumberOfPasswordPrompts=1"), "reason: prompts");
+        assert!(has("IdentityAgent=none") && has("IdentitiesOnly=yes"));
+        assert_eq!(
+            &a[a.len() - 2..],
+            ["--", "lin"],
+            "reason: destination_not_last"
+        );
+        // the classical file-key arguments are unchanged beside it
+        let plain = ssh_args_file_key(&l[0], &kh, &key, 20).unwrap();
+        let plain_has = |o: &str| plain.windows(2).any(|w| w[0] == "-o" && w[1] == o);
+        assert!(
+            plain_has("BatchMode=yes") && !plain.iter().any(|w| w.starts_with("KexAlgorithms"))
         );
     }
 }

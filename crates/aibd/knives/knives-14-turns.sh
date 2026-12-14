@@ -13,16 +13,16 @@ tq() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expec
 tu() { python3 -I scripts/knife.py crates/aibd/src/turns.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "turns::tests::$3"; }
 # TQ1 a seat in a turn is written to anyway
-tq '        if self.turns.in_turn(seat_id) {' \
-   '        if false && self.turns.in_turn(seat_id) { // knife' \
+tq $'        if self.turns.in_turn(seat_id) {\n            return Err(InputError::InTurn);\n        }\n        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun))' \
+   $'        let _ = begun; // knife\n        self.write_input_within(seat_id, line, INPUT_WAIT, None)' \
    a_message_to_a_seat_in_a_turn_waits_for_its_end
 # TQ2 the end of a turn writes nothing that waited
 tq '                        let _ = tx.send(seat.clone());' \
    '                        let _ = (tx, &seat); // knife' \
    a_message_to_a_seat_in_a_turn_waits_for_its_end
 # TQ3 a write does not start a turn
-tq '        self.turns.began(seat_id);' \
-   '        let _ = seat_id; // knife' \
+tq '        if !self.turns.begins(seat_id, alone) {' \
+   '        if false && !self.turns.begins(seat_id, alone) { // knife' \
    a_message_to_a_seat_in_a_turn_waits_for_its_end
 # TQ4 a result line does not end a turn
 tu '                .map(|t| t == "result")' \

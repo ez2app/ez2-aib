@@ -17,6 +17,17 @@ pub fn apply(text: &str, old: &str, new: &str) -> Result<String, usize> {
     }
 }
 
+/// What to say when `old` is not there only because it goes over a line's end that is CRLF in
+/// `text` and LF in the knife file; `""` else. The knife is not put in: the words only say why.
+pub fn line_ends(text: &str, old: &str) -> &'static str {
+    let lf = old.replace("\r\n", "\n");
+    let there = || text.replace("\r\n", "\n").contains(&lf);
+    if lf.contains('\n') && !text.contains(old) && there() {
+        return "; its lines end in CR LF in one of the two and in LF in the other";
+    }
+    ""
+}
+
 /// The restore is good only when the bytes read back equal the original bytes.
 pub fn restored(original: &[u8], read_back: &[u8]) -> bool {
     original == read_back
@@ -40,6 +51,18 @@ mod tests {
         assert_eq!(apply("kill(); kill();", "kill();", ""), Err(2));
         assert_eq!(apply("aaaa", "aa", "b"), Err(2)); // non-overlapping, as str.count
         assert_eq!(apply("x", "", "y"), Err(0));
+    }
+
+    #[test]
+    fn line_ends_that_differ_are_said_and_nothing_else_is() {
+        let said = |text: &str, old: &str| !line_ends(text, old).is_empty();
+        assert!(said("a\r\nb\r\n", "a\nb"), "reason: crlf_file");
+        assert!(said("a\nb\n", "a\r\nb"), "reason: crlf_knife");
+        assert_eq!(apply("a\r\nb\r\n", "a\nb", "x"), Err(0));
+        // there as it is, one line only, or not there at all
+        for (text, old) in [("a\nb\na\nb", "a\nb"), ("a\r\n", "c"), ("a\r\n", "c\nd")] {
+            assert!(!said(text, old), "reason: said_for {text:?} {old:?}");
+        }
     }
 
     #[test]

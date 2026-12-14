@@ -41,8 +41,8 @@ un '    let busy = gate.admit(Instant::now())?;' \
    '    let busy = gate.admit(Instant::now())?; busy.0.store(false, Ordering::Release);' \
    a_press_holds_the_gate_while_the_crosshair_is_up
 # SC6 the crosshair without the permission
-un '    if !allowed {' \
-   '    if !allowed && false {' \
+un '    allowed?; // not allowed: no crosshair' \
+   '    allowed.or(Ok::<(), &'"'"'static str>(()))?; // not allowed: no crosshair' \
    no_permission_or_not_macos_never_starts_the_crosshair
 # SC7 the crosshair where there is none
 un '    if !here {' \

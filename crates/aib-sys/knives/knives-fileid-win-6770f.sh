@@ -15,4 +15,4 @@ fw '        id: u128::from_le_bytes(ids.FileId.Identifier),' '        id: u128::
 # FI3 a junction is opened through to where it leads
 fw '            FILE_FLAG_OPEN_REPARSE_POINT' '            FILE_FLAG_OPEN_REPARSE_POINT & 0 // knife' a_junction_is_refused_unless_followed
 # FI4 a reparse point opened as itself is taken as a folder
-fw '    if !follow && basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {' '    if !follow && basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && false { // knife' a_junction_is_refused_unless_followed
+fw '    if !follow && attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {' '    if !follow && attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && false { // knife' a_junction_is_refused_unless_followed

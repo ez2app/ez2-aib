@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AG1–AG16, AQ1–AQ4 (BUG-addai-picker B4, DESIGN-agy-wire-08de5-1128; agy 1.5.19 measured 08de5 11-28): an agy
+# AG1–AG19, AQ1–AQ4 (BUG-addai-picker B4, DESIGN-agy-wire-08de5-1128; agy 1.5.19 measured 08de5 11-28, 1.5.29 001c4 12-12): an agy
 # safe seat starts only on the measured version, with the prompt on stdin (never argv), nothing that
 # gives tools back or runs them without asking, none of the user's own hooks / MCP servers / plugins,
 # and only a uuid agy named goes back into the next turn's words. Each, broken, turns its own test red.
@@ -25,8 +25,8 @@ sp '        [w] if w.as_str() == "--print=" => {}' \
    '        [_] => {}' \
    agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
 # AG3 another agy version is taken
-sp '    out.lines().any(|l| l.trim() == "1.5.19")' \
-   '    out.lines().any(|l| l.trim().starts_with("1.5"))' \
+sp '    out.lines().any(|l| l.trim() == AGY_MEASURED)' \
+   '    out.lines().any(|l| l.trim().starts_with("1.5") || l.trim() == AGY_MEASURED)' \
    agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
 # AG4 a turn whose tools run without asking (always-proceed) goes on
 aw '            if mode == Some(ASKS_FIRST) {' \
@@ -60,6 +60,18 @@ sp '        [w] if w.strip_prefix("--settings=") == Some(AGY_SAFE_SETTINGS) => N
 sp '"deny":["read_file(*)","write_file(*)",' \
    '"deny":["write_file(*)",' \
    agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
+# AG17 (001c4 12-12, agy 1.5.29) the seat's settings stop denying writing files: edit_file goes through the same rule
+sp '"deny":["read_file(*)","write_file(*)",' \
+   '"deny":["read_file(*)",' \
+   agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
+# AG18 … stop denying unsandboxed commands: run_command and an inline run_workflow go through it
+sp '"mcp(*)","unsandboxed(*)"]' \
+   '"mcp(*)"]' \
+   agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
+# AG19 the version before the measured one is still started
+sp 'pub const AGY_MEASURED: &str = "1.5.29";' \
+   'pub const AGY_MEASURED: &str = "1.5.19";' \
+   agy_safe_reads_the_prompt_from_stdin_and_refuses_what_gives_tools_back
 # AG12 a slash command or skill in a prompt is expanded
 sp '    ("--disable-slash-commands", None),' \
    '    // knife: no --disable-slash-commands' \
@@ -81,8 +93,8 @@ aw '        .find(|(n, _)| n == home_var)' \
    '        .find(|(n, _)| n == home_var || n == "HOME" || n == "USERPROFILE")' \
    agy_wire::tests::hooks_mcp_and_plugins_of_the_user_refuse
 # AG13 (3e53b M1) a brand that says stop: the turn reads on and writes what came after
-tw '        if brand.stop_turn() {' \
-   '        if brand.stop_turn() && brand.name().is_empty() {' \
+tw '        cut = brand.stop_turn();' \
+   '        cut = brand.stop_turn() && brand.name().is_empty();' \
    turn_wire::tests::a_brand_that_says_stop_ends_the_turn_and_drops_the_rest
 # AG14 (M1) agy's result comes first (no init): the answer is taken
 aw '        if !self.seen_init && !is_init {' \

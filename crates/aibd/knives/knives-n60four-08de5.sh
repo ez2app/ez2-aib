@@ -66,7 +66,7 @@ cw '        if v.get("id").is_some() {' \
    '        if v.get("id").is_some() && false { // knife' \
    a_codex_answer_is_shown_as_every_other_brands
 # N4CX4 what is made of a line is not kept
-so '            self.keep(&mut st, stream, l.as_bytes(), l.len() + 1, false);' \
+so '            self.keep(&mut st, stream, l.as_bytes(), false);' \
    '            let _ = l; // knife' \
    what_more_makes_of_a_stdout_line_is_kept_right_after_it
 # N4CX5 a codex seat's output is started without the lines made for the page
@@ -270,7 +270,7 @@ so '        let own = (stream == "stdout" && !self.wired && !cut)' \
    '        let own = (stream == "stdout" && !self.wired && (!cut || true)) // knife' \
    a_programs_own_result_line_is_kept_without_why
 # N4PQ10 a seat whose stdout is its program's own is started as one of aibd's wire
-sq '        let wired = brand.is_some();' \
-   '        let wired = brand.is_some() || true; // knife' \
+sq '        let wired = is_agy_work' \
+   '        let wired = true || is_agy_work // knife' \
    a_programs_own_result_line_reaches_the_page_without_why
 echo "KNIVES-OK n60four 57"

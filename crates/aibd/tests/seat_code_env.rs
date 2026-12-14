@@ -118,3 +118,59 @@ async fn a_seat_moved_while_it_waited_for_a_slot_starts_with_its_old_code() {
     );
     d.shutdown().await;
 }
+
+/// MEASURE-seat-pass-001c4-1214: a command in a codex work seat's sandbox reads any program's
+/// environment, so a seat's pass is in none: the program is told a file of aibd's `run` folder
+/// (which no work seat reads), the pass in it is the seat's own, and it goes with the seat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = seat_dir(dir.path(), "a");
+    let mut d = Daemon::start(dir.path()).await;
+    let (seat, session) = d.open("safe", &cwd).await;
+    let own = envs_of(&cwd, 1).remove(0);
+    assert!(
+        own.get("AIB_SEAT_TOKEN").is_none(),
+        "reason: pass_in_the_environment"
+    );
+    let file = std::path::PathBuf::from(own["AIB_SEAT_TOKEN_FILE"].as_str().unwrap());
+    let run = dir.path().join("data").join("run");
+    assert!(
+        file.canonicalize()
+            .unwrap()
+            .starts_with(run.canonicalize().unwrap()),
+        "reason: pass_outside_run"
+    );
+    let pass = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        !own.to_string().contains(&pass),
+        "reason: pass_in_the_environment"
+    );
+    let r = d.call("GET", "/api/v1/seats", Some(&pass), None).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert!(
+        r.body.contains(&seat) && r.body.contains("\"me\":true"),
+        "reason: not_the_seat_s_own_pass {}",
+        r.body
+    );
+    let r = d
+        .call("DELETE", &format!("/api/v1/sessions/{session}"), None, None)
+        .await;
+    assert!(r.code < 300, "{}", r.body);
+    let end = Instant::now() + Duration::from_secs(15);
+    while file.exists() {
+        assert!(Instant::now() < end, "reason: pass_left_behind");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let r = d.call("GET", "/api/v1/seats", Some(&pass), None).await;
+    assert_eq!(r.code, 401, "reason: dead_pass_works {}", r.body);
+    d.shutdown().await;
+
+    // what a run that was cut off left behind is gone once aibd is up again
+    let left = run.join("seat-pass").join("seat_gone");
+    std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+    std::fs::write(&left, "x").unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    assert!(!left.exists(), "reason: stale_pass_kept");
+    d.shutdown().await;
+}

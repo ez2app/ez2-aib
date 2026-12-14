@@ -121,6 +121,10 @@ pub async fn run(
     platform::create_private_dir(&run_dir)?;
 
     let _lock = instance_lock_waiting(&run_dir.join("aibd.lock")).await?;
+    // the tokens of the last run's seats are dead; so go their files. Only now, as below.
+    if let Err(e) = crate::seat_token::clear_stale(&dirs.data_dir()) {
+        tracing::warn!(error = %e, "the last run's seat token files are still there (the tokens are dead)");
+    }
     // L1c (IFACE-provider-lifecycle §3.8, N2): a provider download the last run left behind
     // goes; a link there goes as the link. Only now: no other aibd is running.
     match crate::provider_fetch::clean_downloads(&dirs.data_dir()) {
@@ -244,6 +248,41 @@ pub async fn run(
             crate::assign::set_db(db);
         }
         None => tracing::warn!("workspace file not opened; assignments are unavailable"),
+    }
+    // FLOW 1.1 (AI Dev Flow 做法 r2 第 5 節): its own file, opened as the workspace file is (one
+    // that will not open leaves aibd running), but the reason is kept for its routes' 503;
+    // rows a stop left without their event get it now, looked for first
+    let fp = dirs.data_dir().join(aib_store::flow::FLOW_FILE);
+    let st3 = store.clone();
+    let flow = tokio::task::spawn_blocking(move || crate::dev_flow::start(&fp, &st3))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    if let Err(why) = &flow {
+        tracing::warn!(reason = %why, "AI Dev Flow file not opened; its routes answer 503");
+    }
+    crate::dev_flow::set_opened(flow);
+    // 甲段其餘 §C (3.4.0 等資源): the tasks waiting for disk space, read again from the file (one
+    // past its 24 h turns to 等你按, the rest begin dev_flow.resource_wait)
+    if let Ok(db) = crate::dev_flow::opened() {
+        let st4 = store.clone();
+        let _ =
+            tokio::task::spawn_blocking(move || crate::dev_flow_resource::install(db, st4)).await;
+    }
+    // FLOW 6.2.2: a rollback a stop left with no end is ended `interrupted`, its lock with it
+    if let Ok(db) = crate::dev_flow::opened() {
+        let st5 = store.clone();
+        let hooks = crate::seats::seat_git_hooks(&dirs.data_dir().join("sessions"));
+        // its git reads the author's folder, which may be on a disk asleep or gone: aibd does not
+        // wait for it (afb95 int6 N4); the project stays locked until it is done
+        let left = crate::dev_flow_rollback::left(&db);
+        let run = move || {
+            let after = crate::dev_flow_rollback::walk_backfills;
+            crate::dev_flow_rollback::start(&db, &st5, &hooks, left, &after);
+        };
+        let t = std::thread::Builder::new().name("dev-flow-rollback".to_owned());
+        if let Err(e) = t.spawn(run) {
+            tracing::warn!(error = %e, "dev-flow: the rollbacks a stop cut short not looked at");
+        }
     }
 
     let listener = tokio::net::TcpListener::bind(cfg.bind).await?;
@@ -398,6 +437,11 @@ pub async fn run(
     if left > 0 {
         tracing::info!(left, "copilot seat homes left by an earlier aibd removed");
     }
+    // the same for the empty folders of agy seats
+    let left = crate::agy_folder::clear_left(&dirs.data_dir());
+    if left > 0 {
+        tracing::info!(left, "agy seat folders left by an earlier aibd removed");
+    }
     let sessions = crate::sessions::Sessions::new(
         store.clone(),
         Some(lineage.clone()),
@@ -437,6 +481,9 @@ pub async fn run(
     };
     // S89-events-push: the store wakes open event streams after each write
     crate::events_push::install(&store);
+    if let Some(d) = crate::bridge_cfg::dir() {
+        crate::hotkeys::apply(&crate::hotkey_cfg::read(&d));
+    }
     if let Ok(n) = carried {
         if n > 0 {
             tracing::warn!(
@@ -498,9 +545,22 @@ pub async fn run(
     )));
     // G13: a seat's turn answer back into the conversation that called it
     crate::reply_back::start(state.clone());
+    // FLOW 5.2.1: the reading seats' answers, and the rounds still running waited on again
+    crate::dev_flow_summary::start(state.clone());
     // S79-rust 3b: the drive wake's work orders for web seats are sent from here
     crate::drive_send::start(state.clone());
+    crate::work_audit::key::load(&dirs.data_dir());
     crate::work_audit::start(state.clone());
+    // FLOW 3.1: the step machine that moves a task on its tickets (dev_flow_steps)
+    crate::dev_flow_steps::start(state.clone());
+    // FLOW 乙段 3.4 其餘: the build and merge queues, on dev_flow.resource_wait's wakes
+    crate::dev_flow_queue::start(&state);
+    // FLOW 乙段 6.3: the after-merge cleanup, on dev_flow.clean_due's wakes (nothing due: no
+    // thread)
+    crate::dev_flow_afterclean::start(&state);
+    // FLOW 乙段 2.5: the councils' deadlines on dev_flow.council_wait's wakes (none open: no
+    // thread), and the outside folders a stop left removed
+    crate::dev_flow_council::start(&state);
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
@@ -524,7 +584,9 @@ pub async fn run(
         while let Some(seat) = started_rx.recv().await {
             crate::seat_send::redeliver(redeliver_state.clone(), seat.clone()).await;
             // N-webonly-c32: then its open messages that are due are named once more
-            crate::mail_nudge::nudge(redeliver_state.clone(), seat).await;
+            crate::mail_nudge::nudge(redeliver_state.clone(), seat.clone()).await;
+            // FLOW 3.3.3: then, still idle, it is told of the person's notes that wait for it
+            crate::dev_flow_notes::turn_over(seat).await;
         }
     });
     // 5d33a REVIEW-d3wake L1: every seat looked at once, a look-again lost with the stop
@@ -542,6 +604,11 @@ pub async fn run(
             let n = crate::revive::after_start(st).await;
             tracing::info!(seats = n, "rejoin after start");
         });
+    } else {
+        // AI Dev Flow (甲段其餘 §B): nobody comes back by itself; tasks a stop left wait to be
+        // called back
+        let st = state.clone();
+        tokio::spawn(async move { crate::dev_flow_resume::at_start(&st, &[]).await });
     }
     // 6770f IFACE-guide r3: someone who used AIB before the guide is not walked through it
     crate::guide::at_start(state.clone());
@@ -589,6 +656,7 @@ pub async fn run(
         tracing::info!("aibd stopping: stopping sessions");
         // open event streams end first, or the graceful stop would wait on them
         crate::events_push::close();
+        let _ = tokio::task::spawn_blocking(crate::hotkeys::stop).await;
         let _ = tokio::task::spawn_blocking(move || sweep.shutdown_all()).await;
         // §20: the preview build goes with this aibd
         let _ = tokio::task::spawn_blocking(crate::preview::shutdown).await;
