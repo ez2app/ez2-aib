@@ -75,6 +75,7 @@ pub fn work_args(base: &[String]) -> Vec<String> {
 pub fn work_env(env: &mut Vec<(String, String)>, copilot_home: &Path, tunnel_port: u16) {
     let drop_keys = [
         "COPILOT_HOME",
+        "COPILOT_CLI_DIST_DIR",
         "HTTPS_PROXY",
         "HTTP_PROXY",
         "HOME",
@@ -176,6 +177,25 @@ pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<
                 out["message"]["model"] = json!(model);
             }
             Some(out.to_string())
+        }
+        "session.error" => {
+            let msg = v
+                .pointer("/data/message")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if msg.is_empty() {
+                return None;
+            }
+            Some(
+                json!({
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": msg}]
+                    }
+                })
+                .to_string(),
+            )
         }
         "result" => {
             // the id goes into the next turn's words: a UUID only (3e53b REVIEW-copilot L1)
