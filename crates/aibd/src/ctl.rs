@@ -1163,6 +1163,159 @@ fn mcp(c: &Client, input: &mut dyn std::io::BufRead, out: &mut dyn Write) -> Res
     }
 }
 
+fn agy_work_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("AIBD_AGY_WORK_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+fn agy_hands_tools() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "look",
+            "description": "Read a file or list a folder inside the project (relative path, no symlinks).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "relative path inside project"},
+                    "start_line": {"type": "integer", "description": "1-based start line"},
+                    "end_line": {"type": "integer", "description": "1-based end line"},
+                },
+                "required": ["path"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "change",
+            "description": "Replace old_text with new_text in a project file when old_text matches exactly once.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "old_text": {"type": "string"},
+                    "new_text": {"type": "string"},
+                },
+                "required": ["path", "old_text", "new_text"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "run",
+            "description": "Run a shell command in the project sandbox (or wait on a running id).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string"},
+                    "wait": {"type": "integer", "description": "job id to wait on"},
+                },
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "save",
+            "description": "Stage and commit project changes in the git sandbox.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "commit message"},
+                },
+                "required": ["message"],
+                "additionalProperties": false,
+            },
+        }),
+    ]
+}
+
+fn agy_hands_queue() -> &'static std::sync::Mutex<aibd::agy_hands::HandsQueue> {
+    static Q: std::sync::OnceLock<std::sync::Mutex<aibd::agy_hands::HandsQueue>> =
+        std::sync::OnceLock::new();
+    Q.get_or_init(|| std::sync::Mutex::new(aibd::agy_hands::HandsQueue::default()))
+}
+
+fn agy_macos_version() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    if let Ok(v) = std::env::var("AIBD_AGY_MACOS") {
+        if !v.trim().is_empty() {
+            return Some(v);
+        }
+    }
+    let out = std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+fn agy_hands_call(work: &Path, name: &str, args: &Value) -> Result<String, String> {
+    let tmp = std::env::var_os("AIBD_AGY_TMP_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let user_home = std::env::var_os("AIBD_AGY_USER_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
+        .ok_or("missing HOME for agy hands")?;
+    let macos = agy_macos_version();
+    match name {
+        "look" => {
+            let path = args["path"].as_str().ok_or("look needs path")?;
+            let start = args["start_line"].as_u64().map(|n| n as usize);
+            let end = args["end_line"].as_u64().map(|n| n as usize);
+            aibd::agy_hands::look(work, path, start, end)
+        }
+        "change" => {
+            let path = args["path"].as_str().ok_or("change needs path")?;
+            let old_text = args["old_text"].as_str().ok_or("change needs old_text")?;
+            let new_text = args["new_text"].as_str().ok_or("change needs new_text")?;
+            aibd::agy_hands::change(work, path, old_text, new_text)
+        }
+        "run" => {
+            let mut q = agy_hands_queue()
+                .lock()
+                .map_err(|_| "hands queue poisoned".to_owned())?;
+            if let Some(id) = args["wait"].as_u64() {
+                return q.wait_job(id).map(aibd::agy_hands::RunOutcome::into_reply);
+            }
+            let cmd = args["command"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or("run needs command or wait")?;
+            let work_real = std::fs::canonicalize(work).map_err(|e| format!("work path: {e}"))?;
+            let prefix = aibd::agy_box::hands_words(
+                &aibd::agy_box::Hands {
+                    work: &work_real,
+                    tmp: &tmp,
+                    user_home: &user_home,
+                },
+                macos.as_deref(),
+            )?;
+            q.start_and_wait(&prefix, &work_real, &tmp, cmd)
+                .map(aibd::agy_hands::RunOutcome::into_reply)
+        }
+        "save" => {
+            let mut q = agy_hands_queue()
+                .lock()
+                .map_err(|_| "hands queue poisoned".to_owned())?;
+            if q.has_running() {
+                return Err("cannot save while a run command is still running".to_owned());
+            }
+            let msg = args["message"].as_str().ok_or("save needs message")?;
+            let seat_name = std::env::var("AIBD_AGY_SEAT_NAME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "agy-seat".to_owned());
+            aibd::agy_hands::save_in_box(work, &tmp, &user_home, macos.as_deref(), &seat_name, msg)
+        }
+        _ => Err("unknown hands tool".to_owned()),
+    }
+}
+
 /// The tools, as `tools/list` gives them: one-to-one (`seat_*`) and the threads of many the
 /// seat is a member of (`thread_*`, third wave 3: a seat answering in a thread calls other
 /// seats with `to`).
@@ -1173,6 +1326,14 @@ fn mcp_tools() -> Value {
         // (seats::talk_args) and aibd refuses any other (dev_flow_read::seat_gate)
         a.push(aibd::dev_flow_tool::tool_json());
         a.extend(more);
+        if agy_work_dir().is_some() {
+            a.retain(|t| {
+                t["name"]
+                    .as_str()
+                    .is_some_and(|n| aibd::agy_acp::AIB_TOOLS.contains(&n))
+            });
+            a.extend(agy_hands_tools());
+        }
     }
     all
 }
@@ -2232,7 +2393,26 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
         "tools/list" => ok(json!({"tools": mcp_tools()})),
         "tools/call" => {
             let args = &v["params"]["arguments"];
-            let said = match v["params"]["name"].as_str() {
+            let tool_name = v["params"]["name"].as_str();
+            if let Some(work) = agy_work_dir() {
+                if let Some(name) = tool_name {
+                    if aibd::agy_acp::HANDS_TOOLS.contains(&name) {
+                        let (text, is_error) = match agy_hands_call(&work, name, args) {
+                            Ok(t) => (t, false),
+                            Err(e) => (e, true),
+                        };
+                        return ok(
+                            json!({"content": [{"type": "text", "text": text}], "isError": is_error}),
+                        );
+                    }
+                    if !aibd::agy_acp::AIB_TOOLS.contains(&name) {
+                        return ok(
+                            json!({"content": [{"type": "text", "text": format!("tool {name} not allowed for agy work seat")}], "isError": true}),
+                        );
+                    }
+                }
+            }
+            let said = match tool_name {
                 Some("seat_list") => c.request("GET", "/api/v1/seats", None).map(|r| {
                     r["seats"]
                         .as_array()

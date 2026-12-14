@@ -394,6 +394,114 @@ fn selected_outcome(option_id: &str) -> Value {
     json!({"outcome": {"outcome": "selected", "optionId": option_id}})
 }
 
+/// Prepared brain-box launch artifacts (settings, loopback tunnel, CSRF token, sandbox prefix) (§B, §C).
+pub struct BrainLaunch {
+    pub tunnel: crate::agy_tunnel::TunnelHandle,
+    pub csrf_token: String,
+    pub prefix: Vec<std::ffi::OsString>,
+    pub settings_path: std::path::PathBuf,
+}
+
+impl BrainLaunch {
+    /// Prepare `settings.json` (`strict`, `autoReview: false`), start the loopback CONNECT tunnel,
+    /// generate a fresh CSRF token, and build the `sandbox-exec` command prefix.
+    pub async fn prepare(
+        program: &Path,
+        state_dir: &Path,
+        empty_work: &Path,
+        tool_port: u16,
+        user_home: &Path,
+        macos: Option<&str>,
+    ) -> Result<Self, String> {
+        let settings_path = prepare_brain_settings(state_dir)?;
+        let csrf_token = crate::agy_tunnel::fresh_csrf_token()?;
+        let tunnel = crate::agy_tunnel::start_tunnel()
+            .await
+            .map_err(|e| format!("start agy tunnel: {e}"))?;
+        let prefix = crate::agy_box::brain_words(
+            &crate::agy_box::Brain {
+                program,
+                state: state_dir,
+                work: empty_work,
+                port: tool_port,
+                tunnel: tunnel.port,
+                user_home,
+            },
+            macos,
+        )?;
+        Ok(Self {
+            tunnel,
+            csrf_token,
+            prefix,
+            settings_path,
+        })
+    }
+}
+
+/// Run `agy --gemini-dir <account_dir> acp` inside [`LOGIN_NO_KEYCHAIN_SB`] to complete
+/// `oauth-personal` login without touching the macOS Keychain, then enforce `0600` on the token (§B).
+pub fn run_no_keychain_login(
+    agy_bin: &Path,
+    account_dir: &Path,
+) -> Result<std::path::PathBuf, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("no-keychain agy login sandbox is macOS-only".to_owned());
+    }
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+
+    crate::platform::create_private_dir(account_dir)
+        .map_err(|e| format!("create account dir: {e}"))?;
+    let mut child = Command::new(crate::agy_box::SANDBOX_EXEC)
+        .arg("-p")
+        .arg(LOGIN_NO_KEYCHAIN_SB)
+        .arg(agy_bin)
+        .arg("--gemini-dir")
+        .arg(account_dir)
+        .arg("acp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("spawn login sandbox: {e}"))?;
+
+    let mut sin = child.stdin.take().ok_or("missing stdin")?;
+    let sout = child.stdout.take().ok_or("missing stdout")?;
+    writeln!(sin, "{}", acp_initialize_line(1)).map_err(|e| format!("write init: {e}"))?;
+    writeln!(sin, "{}", acp_authenticate_personal_line(2))
+        .map_err(|e| format!("write auth: {e}"))?;
+    let _ = sin.flush();
+
+    let mut reader = BufReader::new(sout);
+    let mut authed = false;
+    let mut line = String::new();
+    while reader
+        .read_line(&mut line)
+        .map_err(|e| format!("read acp: {e}"))?
+        > 0
+    {
+        if let Ok(v) = serde_json::from_str::<Value>(line.trim()) {
+            if v.get("id").and_then(Value::as_u64) == Some(2) {
+                if let Some(err) = v.get("error") {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("agy authenticate failed: {err}"));
+                }
+                authed = true;
+                break;
+            }
+        }
+        line.clear();
+    }
+    drop(sin);
+    let _ = child.kill();
+    let _ = child.wait();
+    if !authed {
+        return Err("agy acp exited before authenticate completed".to_owned());
+    }
+    secure_oauth_token_file(account_dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

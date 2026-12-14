@@ -31,6 +31,7 @@ use std::path::{Component, Path, PathBuf};
 const HEAD: &str = include_str!("agy_box_head.sb");
 const BRAIN: &str = include_str!("agy_box_brain.sb");
 const HANDS: &str = include_str!("agy_box_hands.sb");
+const GIT: &str = include_str!("agy_box_git.sb");
 
 /// macOS's own program that starts another one in a box.
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -121,6 +122,19 @@ pub struct Hands<'a> {
     pub user_home: &'a Path,
 }
 
+/// What the third box (`save` git commit) is made of: reads `work`, writes only `git_dir` and `tmp`.
+#[derive(Debug, Clone, Copy)]
+pub struct GitBox<'a> {
+    /// The seat's project folder (read-only).
+    pub work: &'a Path,
+    /// `<work>/.git` (the only project folder written by git).
+    pub git_dir: &'a Path,
+    /// A temporary folder of the seat's own.
+    pub tmp: &'a Path,
+    /// The person's home, closed to it.
+    pub user_home: &'a Path,
+}
+
 /// The words that go before agy's own, or why there is no box. `macos` is what the system
 /// calls its version, `None` when it is not macOS or cannot be told.
 pub fn brain_words(b: &Brain<'_>, macos: Option<&str>) -> Result<Vec<OsString>, String> {
@@ -161,6 +175,25 @@ pub fn hands_words(h: &Hands<'_>, macos: Option<&str>) -> Result<Vec<OsString>, 
             ("CARGO_GIT", cargo.join("git")),
             ("TMP", h.tmp.to_path_buf()),
             ("WORK", h.work.to_path_buf()),
+        ],
+    ))
+}
+
+/// The words that go before `git` for `save` (§G): reads `work`, writes only `git_dir` and `tmp`.
+pub fn git_words(g: &GitBox<'_>, macos: Option<&str>) -> Result<Vec<OsString>, String> {
+    measured(macos)?;
+    if g.git_dir.parent() != Some(g.work)
+        || g.git_dir.file_name().and_then(|s| s.to_str()) != Some(".git")
+    {
+        return Err("git_dir must be <work>/.git (agy_box)".to_owned());
+    }
+    apart(&[g.work, g.tmp], &[g.user_home])?;
+    Ok(words(
+        [HEAD, GIT].concat(),
+        &[
+            ("WORK", g.work.to_path_buf()),
+            ("GIT_DIR", g.git_dir.to_path_buf()),
+            ("TMP", g.tmp.to_path_buf()),
         ],
     ))
 }
@@ -551,5 +584,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn git_words_accepts_dot_git_and_refuses_other_dirs() {
+        let work = Path::new("/tmp/agy-work");
+        let git_dir = work.join(".git");
+        let tmp = Path::new("/tmp/agy-tmp");
+        let home = Path::new("/Users/nobody");
+        let ok = git_words(
+            &GitBox {
+                work,
+                git_dir: &git_dir,
+                tmp,
+                user_home: home,
+            },
+            Some("15.7.9"),
+        );
+        assert!(ok.is_ok(), "{ok:?}");
+        assert!(git_words(
+            &GitBox {
+                work,
+                git_dir: &work.join("src"),
+                tmp,
+                user_home: home,
+            },
+            Some("15.7.9"),
+        )
+        .is_err());
     }
 }

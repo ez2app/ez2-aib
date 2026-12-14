@@ -1,9 +1,13 @@
 //! The four hands tools (`look`, `change`, `run`, `save`) and path/git-config guards for an
 //! agy work seat (`DESIGN-agy-work-001c4-1214-r2c` §E, §G).
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Maximum bytes read by `look` from one file.
 pub const MAX_LOOK_BYTES: usize = 512 * 1024;
@@ -210,12 +214,38 @@ const FORBIDDEN_GIT_KEYS: &[&str] = &[
     "receivepack",
 ];
 
+/// Check that `work` has no nested `.git` directories (case-insensitive) below root (§G).
+pub fn has_nested_git(work: &Path) -> Result<(), String> {
+    fn walk(dir: &Path, is_root: bool) -> Result<(), String> {
+        let rd = fs::read_dir(dir).map_err(|e| format!("read_dir {}: {e}", dir.display()))?;
+        for entry in rd.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            let path = entry.path();
+            let meta =
+                fs::symlink_metadata(&path).map_err(|e| format!("stat {}: {e}", path.display()))?;
+            if name_str.eq_ignore_ascii_case(".git") {
+                if is_root {
+                    continue;
+                }
+                return Err(format!("refused nested git folder: {}", path.display()));
+            }
+            if meta.is_dir() && !meta.file_type().is_symlink() {
+                walk(&path, false)?;
+            }
+        }
+        Ok(())
+    }
+    walk(work, true)
+}
+
 /// Check that `work`'s `.git/config` has no command-executing keys and `work` has no
 /// `.gitmodules` or nested `.git` folders (§G).
 pub fn check_git_save_safe(work: &Path) -> Result<(), String> {
     if work.join(".gitmodules").exists() {
         return Err("refused: .gitmodules (submodules not allowed)".to_owned());
     }
+    has_nested_git(work)?;
     let cfg_path = work.join(".git").join("config");
     let cfg = fs::read_to_string(&cfg_path).map_err(|e| format!("cannot read .git/config: {e}"))?;
     let mut section = String::new();
@@ -241,6 +271,359 @@ pub fn check_git_save_safe(work: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Remove `<work>/.git/index.lock` after confirming 0 git processes are running (§D).
+pub fn clear_stale_index_lock(work: &Path) -> Result<(), String> {
+    let lock = work.join(".git").join("index.lock");
+    match fs::symlink_metadata(&lock) {
+        Ok(m) if m.file_type().is_file() && !m.file_type().is_symlink() => {
+            fs::remove_file(&lock).map_err(|e| format!("remove index.lock: {e}"))
+        }
+        Ok(_) => Err("index.lock is not a regular file".to_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("stat index.lock: {e}")),
+    }
+}
+
+/// Safe `git` flags for `save` (§G): global/system config off, hooks off, fsmonitor/gpgsign/external-diff off.
+const SAFE_GIT_FLAGS: &[&str] = &[
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "diff.external=",
+];
+
+fn run_git_boxed(
+    prefix: &[std::ffi::OsString],
+    work: &Path,
+    seat_name: &str,
+    args: &[&str],
+    stdin_bytes: Option<&[u8]>,
+) -> Result<(i32, String), String> {
+    let mut cmd = if let Some((prog, rest)) = prefix.split_first() {
+        let mut c = Command::new(prog);
+        c.args(rest);
+        c.arg("/usr/bin/git");
+        c
+    } else {
+        Command::new("/usr/bin/git")
+    };
+    cmd.current_dir(work)
+        .args(SAFE_GIT_FLAGS)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_AUTHOR_NAME", seat_name)
+        .env("GIT_AUTHOR_EMAIL", "")
+        .env("GIT_COMMITTER_NAME", seat_name)
+        .env("GIT_COMMITTER_EMAIL", "")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if stdin_bytes.is_some() {
+        cmd.stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("spawn git: {e}"))?;
+    if let Some(bytes) = stdin_bytes {
+        if let Some(mut sin) = child.stdin.take() {
+            sin.write_all(bytes)
+                .map_err(|e| format!("write git stdin: {e}"))?;
+        }
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("wait git: {e}"))?;
+    let code = out.status.code().unwrap_or(-1);
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    if !out.stderr.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+    }
+    Ok((code, text))
+}
+
+/// `save` in the third sandbox (§G): checks `.git/config` + nested `.git` + `.gitmodules`,
+/// stages all changes, commits with `message` via stdin as `seat_name` (no email),
+/// and verifies the new `HEAD` commit + changed files.
+pub fn save_in_box(
+    work: &Path,
+    tmp: &Path,
+    user_home: &Path,
+    macos: Option<&str>,
+    seat_name: &str,
+    message: &str,
+) -> Result<String, String> {
+    if message.trim().is_empty() {
+        return Err("commit message must not be empty".to_owned());
+    }
+    check_git_save_safe(work)?;
+    let work_real = fs::canonicalize(work).map_err(|e| format!("work path: {e}"))?;
+    let git_dir = work_real.join(".git");
+    let prefix = crate::agy_box::git_words(
+        &crate::agy_box::GitBox {
+            work: &work_real,
+            git_dir: &git_dir,
+            tmp,
+            user_home,
+        },
+        macos,
+    )?;
+    let (add_code, add_out) = run_git_boxed(&prefix, &work_real, seat_name, &["add", "-A"], None)?;
+    if add_code != 0 {
+        return Err(format!("git add failed (exit={add_code}): {add_out}"));
+    }
+    let (c_code, c_out) = run_git_boxed(
+        &prefix,
+        &work_real,
+        seat_name,
+        &["commit", "-F", "-"],
+        Some(message.as_bytes()),
+    )?;
+    if c_code != 0 {
+        return Err(format!("git commit failed (exit={c_code}): {c_out}"));
+    }
+    let (r_code, rev) = run_git_boxed(
+        &prefix,
+        &work_real,
+        seat_name,
+        &["rev-parse", "--short", "HEAD"],
+        None,
+    )?;
+    let (s_code, files) = run_git_boxed(
+        &prefix,
+        &work_real,
+        seat_name,
+        &["show", "--name-only", "--format=", "HEAD"],
+        None,
+    )?;
+    if r_code != 0 || s_code != 0 {
+        return Err("saved commit, but HEAD verification failed".to_owned());
+    }
+    Ok(truncate_head_tail(
+        &format!("saved {}\n{}", rev.trim(), files.trim()),
+        MAX_REPLY_BYTES,
+    ))
+}
+
+struct ActiveJob {
+    pid: u32,
+    started: Instant,
+    output: Arc<Mutex<Vec<u8>>>,
+    done_rx: mpsc::Receiver<std::io::Result<ExitStatus>>,
+    waiter: Option<std::thread::JoinHandle<()>>,
+    reader_handles: Vec<std::thread::JoinHandle<()>>,
+}
+
+/// Serialized per-seat `run` / `save` queue with 150 s wait cap and 20 min max runtime (§D, §G).
+pub struct HandsQueue {
+    next_id: u64,
+    jobs: BTreeMap<u64, ActiveJob>,
+    wait_cap: Duration,
+    max_run: Duration,
+}
+
+impl Default for HandsQueue {
+    fn default() -> Self {
+        Self::new(
+            Duration::from_secs(WAIT_CAP_SECS),
+            Duration::from_secs(MAX_RUN_SECS),
+        )
+    }
+}
+
+impl HandsQueue {
+    pub fn new(wait_cap: Duration, max_run: Duration) -> Self {
+        Self {
+            next_id: 1,
+            jobs: BTreeMap::new(),
+            wait_cap,
+            max_run,
+        }
+    }
+
+    pub fn has_running(&mut self) -> bool {
+        self.reap_expired();
+        !self.jobs.is_empty()
+    }
+
+    fn kill_pid(pid: u32) {
+        #[cfg(unix)]
+        if let Ok(raw) = i32::try_from(pid) {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(raw),
+                nix::sys::signal::Signal::SIGKILL,
+            );
+        }
+        #[cfg(not(unix))]
+        let _ = pid;
+    }
+
+    fn finish_job(mut job: ActiveJob) -> Vec<u8> {
+        if let Some(w) = job.waiter.take() {
+            let _ = w.join();
+        }
+        for h in job.reader_handles {
+            let _ = h.join();
+        }
+        job.output.lock().map(|g| g.clone()).unwrap_or_default()
+    }
+
+    fn reap_expired(&mut self) {
+        let now = Instant::now();
+        let expired: Vec<u64> = self
+            .jobs
+            .iter()
+            .filter_map(|(&id, j)| {
+                (now.saturating_duration_since(j.started) >= self.max_run).then_some(id)
+            })
+            .collect();
+        for id in expired {
+            if let Some(j) = self.jobs.remove(&id) {
+                Self::kill_pid(j.pid);
+                let _ = Self::finish_job(j);
+            }
+        }
+    }
+
+    fn spawn_reader<R: Read + Send + 'static>(
+        mut r: R,
+        buf: Arc<Mutex<Vec<u8>>>,
+    ) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            loop {
+                match r.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if let Ok(mut g) = buf.lock() {
+                            if g.len() < 1024 * 1024 {
+                                g.extend_from_slice(&chunk[..n]);
+                            }
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    /// Start a boxed command in `work`, wait up to `wait_cap`, and return [`RunOutcome`].
+    pub fn start_and_wait(
+        &mut self,
+        prefix: &[std::ffi::OsString],
+        work: &Path,
+        tmp: &Path,
+        command: &str,
+    ) -> Result<RunOutcome, String> {
+        if self.has_running() {
+            return Err("another hands command is still running; wait for it first".to_owned());
+        }
+        let mut cmd = if let Some((prog, rest)) = prefix.split_first() {
+            let mut c = Command::new(prog);
+            c.args(rest);
+            c.arg("/bin/bash");
+            c
+        } else {
+            Command::new("/bin/bash")
+        };
+        cmd.current_dir(work)
+            .arg("-c")
+            .arg(command)
+            .env("TMPDIR", tmp)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| format!("spawn run: {e}"))?;
+        let pid = child.id();
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let mut reader_handles = Vec::new();
+        if let Some(out) = child.stdout.take() {
+            reader_handles.push(Self::spawn_reader(out, output.clone()));
+        }
+        if let Some(err) = child.stderr.take() {
+            reader_handles.push(Self::spawn_reader(err, output.clone()));
+        }
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            let _ = done_tx.send(child.wait());
+        });
+        let id = self.next_id;
+        self.next_id += 1;
+        self.jobs.insert(
+            id,
+            ActiveJob {
+                pid,
+                started: Instant::now(),
+                output,
+                done_rx,
+                waiter: Some(waiter),
+                reader_handles,
+            },
+        );
+        self.wait_job(id)
+    }
+
+    /// Wait up to `wait_cap` on an existing `id` (`run` with `wait: id`, §D).
+    #[allow(clippy::disallowed_methods)] // ADR 0005: synchronous aibd mcp stdio loop; 150s per-tool wait cap
+    pub fn wait_job(&mut self, id: u64) -> Result<RunOutcome, String> {
+        let Some(job) = self.jobs.get(&id) else {
+            return Err(format!("unknown or expired run id {id}"));
+        };
+        let remaining_max = self.max_run.saturating_sub(job.started.elapsed());
+        if remaining_max.is_zero() {
+            if let Some(j) = self.jobs.remove(&id) {
+                Self::kill_pid(j.pid);
+                let _ = Self::finish_job(j);
+            }
+            return Ok(RunOutcome::StoppedNoResult);
+        }
+        let timeout = self.wait_cap.min(remaining_max);
+        match job.done_rx.recv_timeout(timeout) {
+            Ok(Ok(status)) => {
+                let raw = self
+                    .jobs
+                    .remove(&id)
+                    .map(Self::finish_job)
+                    .unwrap_or_default();
+                let text = String::from_utf8_lossy(&raw);
+                Ok(RunOutcome::Finished {
+                    code: status.code().unwrap_or(-1),
+                    output: truncate_head_tail(&text, MAX_REPLY_BYTES),
+                })
+            }
+            Ok(Err(e)) => {
+                if let Some(j) = self.jobs.remove(&id) {
+                    let _ = Self::finish_job(j);
+                }
+                Err(format!("wait failed: {e}"))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if job.started.elapsed() >= self.max_run {
+                    if let Some(j) = self.jobs.remove(&id) {
+                        Self::kill_pid(j.pid);
+                        let _ = Self::finish_job(j);
+                    }
+                    Ok(RunOutcome::StoppedNoResult)
+                } else {
+                    Ok(RunOutcome::StillRunning { id })
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(j) = self.jobs.remove(&id) {
+                    let _ = Self::finish_job(j);
+                }
+                Err("wait channel disconnected".to_owned())
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -326,5 +709,47 @@ mod tests {
             .into_reply(),
             "exit=0\nok"
         );
+    }
+
+    #[test]
+    fn nested_git_and_stale_index_lock_handled() {
+        let d = tempdir().unwrap();
+        fs::create_dir_all(d.path().join(".git")).unwrap();
+        assert!(has_nested_git(d.path()).is_ok());
+        fs::create_dir_all(d.path().join("sub/.GIT")).unwrap();
+        assert!(has_nested_git(d.path()).is_err());
+
+        let lock = d.path().join(".git/index.lock");
+        fs::write(&lock, "pid").unwrap();
+        assert!(clear_stale_index_lock(d.path()).is_ok());
+        assert!(!lock.exists());
+    }
+
+    #[test]
+    fn hands_queue_wait_cap_and_resume() {
+        let d = tempdir().unwrap();
+        let mut q = HandsQueue::new(Duration::from_millis(80), Duration::from_secs(5));
+        let first = q
+            .start_and_wait(&[], d.path(), d.path(), "sleep 0.25; echo done")
+            .unwrap();
+        let RunOutcome::StillRunning { id } = first else {
+            panic!("expected StillRunning, got {first:?}");
+        };
+        let mut final_out = None;
+        for _ in 0..10 {
+            match q.wait_job(id).unwrap() {
+                RunOutcome::StillRunning { .. } => continue,
+                other => {
+                    final_out = Some(other);
+                    break;
+                }
+            }
+        }
+        match final_out {
+            Some(RunOutcome::Finished { code: 0, output }) => {
+                assert!(output.contains("done"), "{output}");
+            }
+            other => panic!("expected Finished(0, done), got {other:?}"),
+        }
     }
 }
