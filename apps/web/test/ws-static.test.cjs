@@ -12752,6 +12752,8 @@ lateChecks.push((async () => {
     const c = vm.createContext({ askLang: () => l });
     vm.runInContext(blk + 'this.npL = npL; this.NP_L = NP_L;', c);
     for (const r of c.NP_L) ok(r.length === 4 && r.every((x) => typeof x === 'string' && x.trim()), 'reason: np_lang_row_short ' + r[0]);
+    ok(new Set(c.NP_L.map((r) => r[0])).size === c.NP_L.length, 'reason: np_lang_row_twice');
+    ok(!/aria-label="語系"|title="切換介面語系"/.test(c.npL('<select aria-label="語系" title="切換介面語系"></select>')), 'reason: np_lang_head_label ' + l);
     ok(c.npL('<b>專案</b>') === '<b>' + { en: 'Projects', ja: 'プロジェクト', ko: '프로젝트' }[l] + '</b>', 'reason: np_lang_text ' + l);
     ok(c.npL('<b>花媽總監</b><i>改我的網站</i>') === '<b>花媽總監</b><i>改我的網站</i>', 'reason: np_lang_touches_names ' + l);
     ok(!c.npL('<span>已選 2 個專案 · 1 位 AI · 3 席在跑</span>').includes('已選'), 'reason: np_lang_foot ' + l);
