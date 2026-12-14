@@ -33,6 +33,8 @@ k '['\''畫面已遮住'\'', '\''Screen covered'\'',' '['\''畫面已遮住'\'',
 k 'for (const ev of ['\''pointermove'\'', '\''wheel'\'', '\''touchstart'\'', '\''scroll'\''])' 'for (const ev of [])'
 # NM12 左欄少了排程(np_left_tabs)
 k '[['\''ai'\'', '\''AI'\''], ['\''proj'\'', '\''專案'\''], ['\''sched'\'', '\''排程'\'']]' '[['\''ai'\'', '\''AI'\''], ['\''proj'\'', '\''專案'\'']]'
+# NM13 遮住鈕又用鎖頭(np_cover_lock_icon)
+k 'aria-label="閒置自動遮住">👁 <b>' 'aria-label="閒置自動遮住">🔒 <b>'
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-new-main-ui-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

@@ -12763,6 +12763,8 @@ lateChecks.push((async () => {
   { const f = ws.slice(ws.indexOf('  const NP_L = ['), ws.indexOf('  function render()')); ok(!/畫面已鎖定|保護|解鎖繼續|現在就鎖定|Screen locked|keep the chat private|protect|ロック|守ります|잠금|보호/.test(f) && f.includes('畫面已遮住'), 'reason: np_cover_says_lock'); }
   // 18992 M1:待人決策在新外框有入口(頂列「待決策 N」→ 右邊打開同一份事件欄,含 decideHtml)
   { const f = ws.slice(ws.indexOf('  function npDqN()'), ws.indexOf('  function render()')); ok(f.includes('<div class="np-head-r">${npDqBtn()}') && /function npEvPanel\(\) \{\n    return S\.npEv \? [^\n]*\$\{slotsHtml\(\)\}/.test(f) && f.includes('${body}${npEvPanel()}</main>') && /function slotsHtml\(\)[\s\S]{0,4000}decideHtml\(\)/.test(ws), 'reason: np_decide_no_way_in'); }
+  // 18992 N(9ad07):遮住鈕不用鎖頭圖示
+  ok(ws.includes("data-nplmenu=\"1\" aria-label=\"閒置自動遮住\">👁 <b>") && !ws.includes("data-nplmenu=\"1\">🔒"), 'reason: np_cover_lock_icon');
   // 18992 M2:「全部暫停自動送」急停鈕在新外框頂列
   ok(ws.includes('${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-dev">'), 'reason: np_tickstop_gone');
   // 18992 L1:遮住時焦點移走、送不出去
