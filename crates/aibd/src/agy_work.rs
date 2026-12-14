@@ -1,7 +1,7 @@
 //! Antigravity (`agy`) `work` mode driver (macOS dual-sandbox ACP + ToolGate).
 //!
 //! Bridges `sessions.rs` (`Input` / `Output` Claude-compatible `stream-json`) to
-//! `agy --gemini-dir <state_dir> acp` running inside [`crate::agy_box`] (`Brain`), while
+//! `agy acp --gemini-dir <state_dir>` running inside [`crate::agy_box`] (`Brain`), while
 //! `tools/call` requests are gated by [`crate::agy_acp::TurnGuard`] and forwarded to
 //! `aibd ctl mcp` in [`crate::agy_box`] (`Hands`).
 
@@ -77,6 +77,7 @@ impl ExitWait for AgyExitWait {
 
 struct AgyRunning {
     state: Arc<AgyWorkState>,
+    wake_tx: Option<mpsc::Sender<Vec<u8>>>,
     input: Option<Input>,
     output: Option<Output>,
     join: Option<std::thread::JoinHandle<()>>,
@@ -115,6 +116,9 @@ impl Running for AgyRunning {
 
     fn stop(&mut self, grace: Duration) -> Stop {
         self.state.stopping.store(true, Ordering::SeqCst);
+        if let Some(tx) = self.wake_tx.take() {
+            let _ = tx.send(Vec::new());
+        }
         let brain = self
             .state
             .brain
@@ -251,6 +255,7 @@ pub fn spawn(
     let (out_r, mut out_w) = std::io::pipe().map_err(pipe_err)?;
     let (err_r, _err_w) = std::io::pipe().map_err(pipe_err)?;
     let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>();
+    let wake_tx = in_tx.clone();
     let state = Arc::new(AgyWorkState {
         exit: Mutex::new(None),
         cv: Condvar::new(),
@@ -568,6 +573,7 @@ pub fn spawn(
 
     Ok(Box::new(AgyRunning {
         state,
+        wake_tx: Some(wake_tx),
         input: Some(Box::new(AgyInput {
             tx: in_tx,
             buf: Vec::new(),
