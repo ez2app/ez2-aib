@@ -93,7 +93,7 @@ pub const CONFIG_MAX: u64 = 1024 * 1024;
 /// this pairing only, no fingerprint (only accounts the owner already added are put in order).
 pub const SEAT_ORDER: &str = "seat_acct_order";
 /// The families a seat may have an order of its own in (first version: claude, codex).
-pub const SEAT_ORDER_FAMILIES: [&str; 2] = ["claude", "codex"];
+pub const SEAT_ORDER_FAMILIES: [&str; 5] = ["claude", "codex", "agy", "grok", "copilot"];
 
 /// Accounts of one family at most (the first one included).
 pub const PER_FAMILY_MAX: usize = 8;
@@ -129,8 +129,8 @@ pub fn agy_login_file(home: &Path) -> PathBuf {
         .join("antigravity-oauth-token")
 }
 
-/// The families with accounts (r1: claude, codex; agy 11-28). Every other family keeps one.
-pub const FAMILIES: [Family; 3] = [
+/// The families with accounts (all 5 AIB2 brands: claude, codex, agy, grok, copilot).
+pub const FAMILIES: [Family; 5] = [
     Family {
         name: "claude",
         env: "CLAUDE_CONFIG_DIR",
@@ -163,6 +163,20 @@ pub const FAMILIES: [Family; 3] = [
         name: "agy",
         env: AGY_HOME_ENV,
         folder: "",
+        guard: &[],
+        api_key: false,
+    },
+    Family {
+        name: "grok",
+        env: AGY_HOME_ENV,
+        folder: "",
+        guard: &[],
+        api_key: false,
+    },
+    Family {
+        name: "copilot",
+        env: "COPILOT_HOME",
+        folder: ".copilot",
         guard: &[],
         api_key: false,
     },
@@ -3169,7 +3183,7 @@ mod tests {
             "codex:",
             "codex:first",
             "codex:0123456789abc",
-            "grok:ab",
+            "other:ab",
             "ab",
             "codex:a/b",
         ] {
@@ -3558,8 +3572,12 @@ mod tests {
     #[test]
     fn every_family_lists_its_settings_and_never_a_login() {
         for f in &FAMILIES {
-            // agy (A2): no links; its seat's gate looks at that account's own set-up
-            assert!(!f.guard.is_empty() || f.name == "agy", "{}", f.name);
+            // agy/grok/copilot: no guard symlinks; their seat gates check hooks/MCP directly
+            assert!(
+                !f.guard.is_empty() || matches!(f.name, "agy" | "grok" | "copilot"),
+                "{}",
+                f.name
+            );
             for g in f.guard {
                 let l = g.to_ascii_lowercase();
                 assert!(
