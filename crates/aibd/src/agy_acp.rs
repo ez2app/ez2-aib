@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 /// Maximum rejections in one turn before the turn stops (§E).
 pub const MAX_REJECTS: usize = 20;
@@ -502,6 +503,132 @@ pub fn run_no_keychain_login(
     secure_oauth_token_file(account_dir)
 }
 
+/// Loopback HTTP tool-gate handle for an agy work seat (§C, §E, §F).
+///
+/// Requires `Authorization: Bearer <token>` (returns `401` otherwise so `knock_requires_401`
+/// passes), enforces `TurnGuard::consume_ticket` (`allow once, use once`) on `tools/call`,
+/// and forwards approved JSON-RPC lines to a handler callback (`aibd mcp` outside the brain box).
+pub struct ToolGateHandle {
+    pub port: u16,
+    pub bearer_token: String,
+    stop_tx: tokio::sync::watch::Sender<bool>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl ToolGateHandle {
+    pub async fn stop(mut self) {
+        let _ = self.stop_tx.send(true);
+        if let Some(t) = self.task.take() {
+            let _ = t.await;
+        }
+    }
+}
+
+impl Drop for ToolGateHandle {
+    fn drop(&mut self) {
+        let _ = self.stop_tx.send(true);
+    }
+}
+
+/// Start the loopback tool gate on `127.0.0.1:0` (§E, §F).
+pub async fn start_tool_gate<F>(
+    guard: Arc<Mutex<TurnGuard>>,
+    forward: F,
+) -> Result<ToolGateHandle, String>
+where
+    F: Fn(&str) -> Result<String, String> + Send + Sync + 'static,
+{
+    use crate::agy_tunnel::{read_chunk, write_all_stream};
+    use tokio::net::TcpListener;
+
+    let bearer_token = crate::agy_tunnel::fresh_csrf_token()?;
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("bind tool gate: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("tool gate addr: {e}"))?
+        .port();
+    let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+    let expected_auth = format!("Bearer {bearer_token}");
+    let forward = Arc::new(forward);
+
+    let task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = stop_rx.changed() => break,
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { break; };
+                    let guard = guard.clone();
+                    let expected_auth = expected_auth.clone();
+                    let forward = forward.clone();
+                    tokio::spawn(async move {
+                        let mut buf = vec![0u8; 64 * 1024];
+                        let Ok(n) = read_chunk(&stream, &mut buf).await else { return; };
+                        if n == 0 { return; }
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let Some((head, body)) = req.split_once("\r\n\r\n") else {
+                            let _ = write_all_stream(&stream, b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                            return;
+                        };
+                        let authed = head.lines().any(|l| {
+                            l.split_once(':').is_some_and(|(k, v)| {
+                                k.trim().eq_ignore_ascii_case("authorization") && v.trim() == expected_auth
+                            })
+                        });
+                        if !authed {
+                            let _ = write_all_stream(&stream, b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                            return;
+                        }
+                        let resp_body = match serde_json::from_str::<Value>(body.trim()) {
+                            Ok(v) if v.get("method").and_then(Value::as_str) == Some("tools/call") => {
+                                let name = v["params"]["name"].as_str().unwrap_or("");
+                                let args = &v["params"]["arguments"];
+                                let allowed = allowed_mcp_tool(name).and_then(|bare| {
+                                    guard.lock().ok().and_then(|mut g| g.consume_ticket(bare, args).then_some(bare))
+                                });
+                                if allowed.is_none() {
+                                    let id = v.get("id").cloned().unwrap_or(Value::Null);
+                                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"tool call not approved by one-shot gate"}}).to_string()
+                                } else {
+                                    match forward(body.trim()) {
+                                        Ok(s) => s,
+                                        Err(e) => {
+                                            let id = v.get("id").cloned().unwrap_or(Value::Null);
+                                            json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":e}}).to_string()
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(_) => match forward(body.trim()) {
+                                Ok(s) => s,
+                                Err(e) => json!({"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":e}}).to_string(),
+                            },
+                            Err(_) => {
+                                let _ = write_all_stream(&stream, b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                                return;
+                            }
+                        };
+                        let reply = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            resp_body.len(),
+                            resp_body
+                        );
+                        let _ = write_all_stream(&stream, reply.as_bytes()).await;
+                    });
+                }
+            }
+        }
+    });
+
+    Ok(ToolGateHandle {
+        port,
+        bearer_token,
+        stop_tx,
+        task: Some(task),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -627,5 +754,74 @@ mod tests {
         assert!(secure_oauth_token_file(d.path()).is_err());
         fs::write(&tok, b"tok123").unwrap();
         assert!(secure_oauth_token_file(d.path()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn tool_gate_requires_bearer_and_one_shot_ticket() {
+        use crate::agy_tunnel::{read_chunk, write_all_stream};
+        use tokio::net::TcpStream;
+
+        let guard = Arc::new(Mutex::new(TurnGuard::default()));
+        let gate = start_tool_gate(guard.clone(), |line| {
+            let v: Value = serde_json::from_str(line).unwrap();
+            Ok(json!({"jsonrpc": "2.0", "id": v["id"], "result": {"ok": true}}).to_string())
+        })
+        .await
+        .unwrap();
+
+        let post = |auth: Option<String>, body: String| {
+            let port = gate.port;
+            async move {
+                let s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+                let auth_hdr = auth
+                    .map(|a| format!("Authorization: Bearer {a}\r\n"))
+                    .unwrap_or_default();
+                let req = format!(
+                    "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                write_all_stream(&s, req.as_bytes()).await.unwrap();
+                let mut out = Vec::new();
+                let mut tmp = [0u8; 4096];
+                loop {
+                    let n = read_chunk(&s, &mut tmp).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    out.extend_from_slice(&tmp[..n]);
+                }
+                String::from_utf8_lossy(&out).into_owned()
+            }
+        };
+
+        let call = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "mcp_aibd_look", "arguments": {"path": "a.txt"}}
+        })
+        .to_string();
+
+        // 1. No bearer token -> 401
+        let unauth = post(None, call.clone()).await;
+        assert!(unauth.starts_with("HTTP/1.1 401 "), "{unauth}");
+
+        // 2. Valid bearer but no one-shot ticket -> refused (-32001)
+        let no_ticket = post(Some(gate.bearer_token.clone()), call.clone()).await;
+        assert!(no_ticket.contains("-32001"), "{no_ticket}");
+
+        // 3. Issue one-shot ticket -> succeeds once, then replay is refused
+        {
+            let mut g = guard.lock().unwrap();
+            let req = perm_req("c1", "mcp_aibd_look", json!({"path": "a.txt"}));
+            let _ = g.on_permission_request(&req).unwrap();
+        }
+        let ok_once = post(Some(gate.bearer_token.clone()), call.clone()).await;
+        assert!(ok_once.contains("\"ok\":true"), "{ok_once}");
+
+        let replay = post(Some(gate.bearer_token.clone()), call).await;
+        assert!(replay.contains("-32001"), "{replay}");
+
+        gate.stop().await;
     }
 }

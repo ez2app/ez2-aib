@@ -119,7 +119,7 @@ pub async fn start_tunnel() -> std::io::Result<TunnelHandle> {
     })
 }
 
-async fn read_chunk(stream: &TcpStream, buf: &mut [u8]) -> std::io::Result<usize> {
+pub(crate) async fn read_chunk(stream: &TcpStream, buf: &mut [u8]) -> std::io::Result<usize> {
     loop {
         stream.readable().await?;
         match stream.try_read(buf) {
@@ -130,7 +130,7 @@ async fn read_chunk(stream: &TcpStream, buf: &mut [u8]) -> std::io::Result<usize
     }
 }
 
-async fn write_all_stream(stream: &TcpStream, mut data: &[u8]) -> std::io::Result<()> {
+pub(crate) async fn write_all_stream(stream: &TcpStream, mut data: &[u8]) -> std::io::Result<()> {
     while !data.is_empty() {
         stream.writable().await?;
         match stream.try_write(data) {
