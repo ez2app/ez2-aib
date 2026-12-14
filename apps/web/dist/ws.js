@@ -3237,6 +3237,45 @@
     }
     y.busy = false; render();
   }
+  function acuMetaLocal(k) {
+    try { const raw = localStorage.getItem('aib.ws.acuMeta.' + k); if (!raw) return {}; const o = JSON.parse(raw); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+  }
+  function acuMetaSave(k, plan, paidAt) {
+    const p = String(plan || '').trim().slice(0, 32), d = String(paidAt || '').trim().slice(0, 20);
+    try {
+      if (!p && !d) localStorage.removeItem('aib.ws.acuMeta.' + k);
+      else localStorage.setItem('aib.ws.acuMeta.' + k, JSON.stringify({ plan: p, paid_at: d }));
+    } catch (_) { /* 這次有效 */ }
+    S.acuEdit = '';
+    render();
+  }
+  function acuMeta(k) {
+    const auto = (S.acu && S.acu.profiles && S.acu.profiles[k]) || {};
+    const loc = acuMetaLocal(k);
+    const plan = loc.plan || auto.plan || '';
+    const paid = loc.paid_at || auto.paid_at || '';
+    return {
+      account: auto.account || '',
+      plan,
+      planSrc: loc.plan ? '手動記錄' : auto.plan ? '自動偵測' : '',
+      paid,
+      paidSrc: loc.paid_at ? '手動記錄' : auto.paid_at ? '自動偵測' : '',
+      renews: auto.renews_at || '',
+      hasLocal: !!(loc.plan || loc.paid_at),
+    };
+  }
+  function acuMetaRow(k, nm) {
+    const m = acuMeta(k);
+    const acct = m.account || '—';
+    const plan = m.plan ? `<span class="acmp" title="${esc('方案（' + m.planSrc + '）')}">${esc(m.plan)}</span>` : '<span class="acmp emp">—</span>';
+    const paidTip = (m.paid ? '最後付款：' + m.paid + '（' + m.paidSrc + '）' : '最後付款：未提供') + (m.renews ? ' · 續訂/到期：' + m.renews : '');
+    const editing = S.acuEdit === k;
+    const loc = editing ? acuMetaLocal(k) : {};
+    const form = editing
+      ? `<div class="acmf" data-acmform="${esc(k)}"><label><span>方案</span><input type="text" class="acmin" data-acm="plan" maxlength="32" placeholder="${esc(m.plan || '例:Pro / Max')}" value="${esc(loc.plan || m.plan || '')}"></label><label><span>最後付款</span><input type="date" class="acmin acmd" data-acm="paid" value="${esc(loc.paid_at || m.paid || '')}"></label><span class="acmfa"><button type="button" class="k g" data-acmsave="${esc(k)}">存</button>${m.hasLocal ? `<button type="button" class="k" data-acmclr="${esc(k)}" title="清除手動填寫，恢復自動偵測">自動</button>` : ''}<button type="button" class="k" data-acmcancel="1">取消</button></span></div>`
+      : '';
+    return `<div class="acmeta"><span class="acmi acma" title="${esc('帳號：' + acct)}"><i class="acml">帳號：</i><b>${esc(acct)}</b></span><span class="acmi"><i class="acml">方案：</i>${plan}</span><span class="acmi acmpd" title="${esc(paidTip)}"><i class="acml">最後付款：</i><b>${esc(m.paid || '—')}</b></span><button type="button" class="acmedit" data-acmedit="${esc(k)}" title="編輯 ${esc(nm)} 方案與最後付款時間" aria-label="編輯 ${esc(nm)} 方案與最後付款時間">✎</button></div>${form}`;
+  }
   function acuSyncRow(k, mine, nowS, openBtn) {
     const at = mine.reduce((m, r) => Math.max(m, acuAt(r)), 0), age = at ? Math.max(0, nowS - Math.floor(at / 1000)) : null, old = age === null || age > ACU_OLD;
     const y = (S.acuSync && S.acuSync[k]) || {}, can = acuCanSync(), wait = !!(y.busy || (y.until && Date.now() < y.until));
@@ -3309,7 +3348,8 @@
       head = `登入帳號 · ${got}`;
       const w7 = achPick(mine, '7d'), rs = w7 && Number(w7.resets_at) > nowS ? new Date(Number(w7.resets_at) * 1000) : null;
       const reset = rs ? `<div class="acpr">每週 ${rs.getMonth() + 1}/${rs.getDate()}(${ACU_WD[rs.getDay()]}) ${esc(achHm(rs.getTime()))} 重置</div>` : '';
-      accts = `<div class="acpa"><div class="acpl"><span class="acpe">這台的登入</span><span class="acplan unk">方案未知</span>${tag}</div>${achMini(mine)}${reset}</div>`;
+      const pm = typeof acuMeta === 'function' ? acuMeta(k) : { account: '', plan: '' };
+      accts = `<div class="acpa"><div class="acpl"><span class="acpe">${esc(pm.account || '這台的登入')}</span><span class="acplan${pm.plan ? '' : ' unk'}">${esc(pm.plan || '方案未知')}</span>${tag}</div>${achMini(mine)}${reset}</div>`;
     }
     const foot = [];
     if (old) foot.push(acuCanSync() ? '⟳ 按「同步上限」重新取;還是舊的 → 按「重綁」' : '數字太舊;要新的 → 按「重綁」');
@@ -3596,10 +3636,10 @@
         const acct = typeof arInUse === 'function' ? arInUse(k) : null, an = acct ? acct.label || (acct.first ? '原本的登入' : acct.id) : '';
         const tip = [nm + (k === 'gemini' ? '(Google · Gemini 模型)' : ''), [an, GL[0]].filter(Boolean).join(' · '), '5 小時 ' + pc(p5) + at(p5), '每週 ' + pc(p7) + at(p7)];
         const on = S.acuGrid === k;
-        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span>${openBtn}</div></div>`;
+        if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${acuMetaRow(k, nm)}${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span>${openBtn}</div></div>`;
         return `<button type="button" class="acgt ${gst}${on ? ' on' : ''}" data-acgt="${esc(k)}" aria-expanded="${on}" aria-controls="acgx" aria-label="${esc(tip.join(';'))}"><span class="acgi">${typeof brandBox === 'function' ? brandBox(k) : ''}<span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span></span><b class="acgn">${esc(nm)}</b><span class="acgp">${esc(pc(p5))}</span><span class="acgtip" aria-hidden="true">${tip.map((t) => `<span>${esc(t)}</span>`).join('')}</span></button>`;
       }
-      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${pick}<span class="acbtn">${btn}</span></div>${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS, openBtn)}</div>`;
+      return `<div class="acc${open ? ' open' : ''}"><div class="ach">${typeof evFoldBtn === 'function' ? evFoldBtn('data-acuopen', k, !open, 'acx evfold') : ''}<span class="hd ${dot}"></span><button type="button" class="achn" data-achov="${esc(k)}" data-acuopen="${esc(k)}" aria-expanded="${open ? 'true' : 'false'}">${esc(nm)}</button><span class="acs">${esc(relay ? achRelayWord(k) : st)}</span>${pick}<span class="acbtn">${btn}</span></div>${acuMetaRow(k, nm)}${flow}${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}${acuSyncRow(k, mine, nowS, openBtn)}</div>`;
     };
     // 一張卡畫錯只壞那一張(寫原因),其他家照常;不讓例外一路丟到 render 把整頁清空
     const cards = P.map(([k, nm]) => { try { return one([k, nm]); } catch (err) { try { console.error('aiLogin card', k, err); } catch (_) { /* 沒有 console */ } return `<div class="acc acerr" role="alert"><div class="ach"><b>${esc(nm)}</b><span class="acs">這張卡畫不出來</span></div><div class="acnote bad">${esc(String((err && err.message) || err).slice(0, 160))}</div></div>`; } });
@@ -14955,6 +14995,10 @@
     { const sy = x.closest('[data-acusync]'); if (sy) { acuSync(String(sy.dataset.acusync)); return; } }
     { const sa = x.closest('[data-acusyncall]'); if (sa) { acuSyncAll(); return; } }
     { const ao = x.closest('[data-acuopen]'); if (ao) { const k = ao.dataset.acuopen; achHide(); S.acuOpen[k] = !S.acuOpen[k]; try { localStorage.setItem('aib.ws.acuOpen', JSON.stringify(S.acuOpen)); } catch (_) { /* 這次有效 */ } return render(); } }
+    { const me = x.closest('[data-acmedit]'); if (me) { const k = me.dataset.acmedit; S.acuEdit = S.acuEdit === k ? '' : k; return render(); } }
+    { const ms = x.closest('[data-acmsave]'); if (ms) { const k = ms.dataset.acmsave; const f = ms.closest('[data-acmform]'); const p = f && f.querySelector('[data-acm="plan"]'); const d = f && f.querySelector('[data-acm="paid"]'); acuMetaSave(k, p ? p.value : '', d ? d.value : ''); return; } }
+    { const mc = x.closest('[data-acmclr]'); if (mc) { acuMetaSave(mc.dataset.acmclr, '', ''); return; } }
+    if (x.closest('[data-acmcancel]')) { S.acuEdit = ''; return render(); }
     if (x.closest('[data-tsset]')) { S.tsSetOpen = !S.tsSetOpen; return render(); }
     { const tz = x.closest('[data-tssee]'); if (tz) { S.tsSee = tz.dataset.tssee === '1'; return render(); } }
     if (x.closest('[data-thclose]')) { thWantSet(false); S.th = null; return render(); }

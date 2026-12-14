@@ -62,16 +62,21 @@ pub const MAX_STORE_BYTES: u64 = 64 * 1024;
 /// The window a probe calls the stream's tier (one account a brand, [`crate::usage::Quotas`]).
 pub const STREAM_TIER: &str = "shared";
 
+/// The seats' home folder, from a variable lookup (`AIBD_SEAT_HOME`, then `HOME`, then `USERPROFILE`).
+pub fn home_dir(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    lookup(crate::platform::session::SEAT_HOME_ENV)
+        .filter(|h| Path::new(h).is_absolute())
+        .or_else(|| lookup("HOME").filter(|h| !h.is_empty()))
+        .or_else(|| lookup("USERPROFILE").filter(|h| !h.is_empty()))
+        .map(PathBuf::from)
+}
+
 /// The folder the probes write to, from a variable lookup (tests pass their own).
 pub fn usage_dir(lookup: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     if let Some(d) = lookup("EZ2_USAGE_DIR").filter(|d| Path::new(d).is_absolute()) {
         return Some(PathBuf::from(d));
     }
-    let home = lookup(crate::platform::session::SEAT_HOME_ENV)
-        .filter(|h| Path::new(h).is_absolute())
-        .or_else(|| lookup("HOME").filter(|h| !h.is_empty()))
-        .or_else(|| lookup("USERPROFILE").filter(|h| !h.is_empty()))?;
-    Some(PathBuf::from(home).join(".ez2").join("usage"))
+    Some(home_dir(lookup)?.join(".ez2").join("usage"))
 }
 
 fn word(v: &Value, max: usize) -> Option<String> {
@@ -625,11 +630,258 @@ pub fn maybe_probe_agy(st: &crate::api::AppState) {
     });
 }
 
+fn safe_profile_text(s: &str, max: usize) -> Option<String> {
+    let t = s.trim();
+    if t.is_empty() || t.len() > max || t.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    Some(t.to_owned())
+}
+
+fn iso_day(s: &str) -> Option<String> {
+    let b = s.trim().as_bytes();
+    if b.len() < 10 {
+        return None;
+    }
+    let d = &b[..10];
+    if d[4] == b'-'
+        && d[7] == b'-'
+        && d[0..4].iter().all(u8::is_ascii_digit)
+        && d[5..7].iter().all(u8::is_ascii_digit)
+        && d[8..10].iter().all(u8::is_ascii_digit)
+    {
+        std::str::from_utf8(d).ok().map(str::to_owned)
+    } else {
+        None
+    }
+}
+
+fn read_text_capped(path: &Path, max_bytes: u64) -> Option<String> {
+    let m = std::fs::symlink_metadata(path).ok()?;
+    if !m.is_file() || m.len() > max_bytes {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+fn decode_jwt_payload(tok: &str) -> Option<Value> {
+    use base64::Engine as _;
+    let payload = tok.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(payload))
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn cap_word(s: &str) -> String {
+    let mut chars = s.trim().chars();
+    match chars.next() {
+        Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+fn make_profile(
+    account: Option<String>,
+    plan: Option<String>,
+    paid_at: Option<String>,
+    renews_at: Option<String>,
+) -> Option<Value> {
+    if account.is_none() && plan.is_none() && paid_at.is_none() && renews_at.is_none() {
+        return None;
+    }
+    let mut obj = serde_json::Map::new();
+    if let Some(a) = account {
+        obj.insert("account".into(), json!(a));
+    }
+    if let Some(p) = plan {
+        obj.insert("plan".into(), json!(p));
+    }
+    if let Some(d) = paid_at {
+        obj.insert("paid_at".into(), json!(d));
+    }
+    if let Some(r) = renews_at {
+        obj.insert("renews_at".into(), json!(r));
+    }
+    Some(Value::Object(obj))
+}
+
+/// Read-only extraction of non-secret account metadata (`account`, `plan`, `paid_at`, `renews_at`)
+/// from each CLI's local login config under `home`. Never reads or returns tokens or secrets.
+pub fn read_profiles(home: &Path) -> BTreeMap<String, Value> {
+    let mut out = BTreeMap::new();
+
+    // 1. Claude (~/.claude.json -> oauthAccount)
+    if let Some(v) = read_text_capped(&home.join(".claude.json"), 2 * 1024 * 1024)
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    {
+        if let Some(oa) = v.get("oauthAccount") {
+            let account = oa
+                .get("emailAddress")
+                .and_then(Value::as_str)
+                .and_then(|s| safe_profile_text(s, 120));
+            let plan = oa
+                .get("planDisplayName")
+                .and_then(Value::as_str)
+                .and_then(|s| safe_profile_text(s, 48));
+            let paid_at = oa
+                .get("subscriptionCreatedAt")
+                .and_then(Value::as_str)
+                .and_then(iso_day);
+            if let Some(p) = make_profile(account, plan, paid_at, None) {
+                out.insert("claude".into(), p);
+            }
+        }
+    }
+
+    // 2. Codex (~/.codex/auth.json -> tokens.id_token non-secret claims)
+    if let Some(v) = read_text_capped(&home.join(".codex").join("auth.json"), 256 * 1024)
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    {
+        if let Some(claims) = v
+            .get("tokens")
+            .and_then(|t| t.get("id_token"))
+            .and_then(Value::as_str)
+            .and_then(decode_jwt_payload)
+        {
+            let account = claims
+                .get("email")
+                .and_then(Value::as_str)
+                .and_then(|s| safe_profile_text(s, 120));
+            let auth = claims.get("https://api.openai.com/auth");
+            let plan = auth
+                .and_then(|a| a.get("chatgpt_plan_type"))
+                .and_then(Value::as_str)
+                .and_then(|s| safe_profile_text(s, 48))
+                .map(|s| cap_word(&s));
+            let paid_at = auth
+                .and_then(|a| a.get("chatgpt_subscription_active_start"))
+                .and_then(Value::as_str)
+                .and_then(iso_day);
+            let renews_at = auth
+                .and_then(|a| a.get("chatgpt_subscription_active_until"))
+                .and_then(Value::as_str)
+                .and_then(iso_day);
+            if let Some(p) = make_profile(account, plan, paid_at, renews_at) {
+                out.insert("codex".into(), p);
+            }
+        }
+    }
+
+    // 3. Antigravity / Gemini
+    {
+        let agy_email = read_text_capped(
+            &home
+                .join(".gemini")
+                .join("antigravity-cli")
+                .join("antigravity-oauth-token"),
+            64 * 1024,
+        )
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| {
+            v.get("id_token_email")
+                .and_then(Value::as_str)
+                .and_then(|s| safe_profile_text(s, 120))
+        })
+        .or_else(|| {
+            read_text_capped(
+                &home.join(".gemini").join("google_accounts.json"),
+                64 * 1024,
+            )
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| {
+                v.get("active")
+                    .and_then(Value::as_str)
+                    .and_then(|s| safe_profile_text(s, 120))
+            })
+        });
+        if let Some(p) = make_profile(agy_email, None, None, None) {
+            out.insert("gemini".into(), p);
+        }
+    }
+
+    // 4. Copilot (~/.config/gh/hosts.yml -> user, fallback ~/.copilot/config.json)
+    {
+        let gh_user = read_text_capped(
+            &home.join(".config").join("gh").join("hosts.yml"),
+            64 * 1024,
+        )
+        .and_then(|txt| {
+            txt.lines().find_map(|line| {
+                let t = line.trim();
+                t.strip_prefix("user:")
+                    .map(str::trim)
+                    .and_then(|s| safe_profile_text(s.trim_matches('"').trim_matches('\''), 80))
+            })
+        })
+        .or_else(|| {
+            read_text_capped(&home.join(".copilot").join("config.json"), 64 * 1024).and_then(
+                |txt| {
+                    let stripped: String = txt
+                        .lines()
+                        .filter(|l| !l.trim_start().starts_with("//"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let v: Value = serde_json::from_str(&stripped).ok()?;
+                    v.get("last_logged_in_user")
+                        .and_then(|u| u.get("login").or(Some(u)))
+                        .and_then(Value::as_str)
+                        .and_then(|s| safe_profile_text(s, 80))
+                },
+            )
+        });
+        if let Some(p) = make_profile(gh_user, None, None, None) {
+            out.insert("copilot".into(), p);
+        }
+    }
+
+    // 5. Grok (~/.grok/auth.json -> first entry email / coding_data_team / JWT tier)
+    if let Some(v) = read_text_capped(&home.join(".grok").join("auth.json"), 256 * 1024)
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    {
+        if let Some((_, entry)) = v.as_object().and_then(|m| m.iter().next()) {
+            let account = entry
+                .get("email")
+                .and_then(Value::as_str)
+                .and_then(|s| safe_profile_text(s, 120));
+            let team = entry
+                .get("coding_data_team")
+                .and_then(Value::as_str)
+                .and_then(|s| safe_profile_text(s, 32))
+                .map(|s| cap_word(&s));
+            let tier = entry
+                .get("key")
+                .and_then(Value::as_str)
+                .and_then(decode_jwt_payload)
+                .and_then(|c| c.get("tier").and_then(Value::as_u64));
+            let plan = match (team, tier) {
+                (Some(t), Some(n)) => Some(format!("{t} · Tier {n}")),
+                (Some(t), None) => Some(t),
+                (None, Some(n)) => Some(format!("Tier {n}")),
+                (None, None) => None,
+            };
+            if let Some(p) = make_profile(account, plan, None, None) {
+                out.insert("grok".into(), p);
+            }
+        }
+    }
+
+    out
+}
+
 /// `{"type":"account_usage"}`: read only; nothing of the caller's is used.
 pub async fn page_act() -> Response {
     let got = tokio::task::spawn_blocking(|| {
         let dir = usage_dir(|k| std::env::var(k).ok());
-        answer(dir.as_deref(), stored())
+        let mut body = answer(dir.as_deref(), stored());
+        if let Some(home) = home_dir(|k| std::env::var(k).ok()) {
+            let profiles = read_profiles(&home);
+            if !profiles.is_empty() {
+                body["profiles"] = json!(profiles);
+            }
+        }
+        body
     })
     .await
     .unwrap_or_else(|_| json!({ "state": "no_folder", "rows": [] }));
@@ -1027,5 +1279,75 @@ mod tests {
         assert_eq!(rows[2]["tier"], "claude_gpt");
         assert_eq!(rows[2]["used_pct"], 0);
         assert_eq!(rows[3]["used_pct"], 20);
+    }
+
+    #[test]
+    fn profiles_read_only_non_secret_fields() {
+        use base64::Engine as _;
+        let d = tempfile::tempdir().unwrap();
+        let h = d.path();
+
+        // Claude
+        std::fs::write(
+            h.join(".claude.json"),
+            r#"{"oauthAccount":{"emailAddress":"a@ex.com","planDisplayName":"Ultra","subscriptionCreatedAt":"2025-11-09T11:39:58Z","secretToken":"SHOULD_NOT_LEAK"}}"#,
+        )
+        .unwrap();
+
+        // Codex JWT
+        let hdr = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"none"}"#);
+        let pay = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
+            r#"{"email":"b@ex.com","https://api.openai.com/auth":{"chatgpt_plan_type":"plus","chatgpt_subscription_active_start":"2026-08-15T08:58:58+00:00","chatgpt_subscription_active_until":"2026-12-15T08:58:58+00:00"}}"#,
+        );
+        std::fs::create_dir_all(h.join(".codex")).unwrap();
+        std::fs::write(
+            h.join(".codex/auth.json"),
+            format!(r#"{{"tokens":{{"id_token":"{hdr}.{pay}.sig","refresh_token":"SECRET_RT"}}}}"#),
+        )
+        .unwrap();
+
+        // Antigravity
+        std::fs::create_dir_all(h.join(".gemini/antigravity-cli")).unwrap();
+        std::fs::write(
+            h.join(".gemini/antigravity-cli/antigravity-oauth-token"),
+            r#"{"id_token_email":"c@ex.com","token":"SECRET_AGY"}"#,
+        )
+        .unwrap();
+
+        // Copilot
+        std::fs::create_dir_all(h.join(".config/gh")).unwrap();
+        std::fs::write(
+            h.join(".config/gh/hosts.yml"),
+            "github.com:\n    user: octocat\n    oauth_token: SECRET_GH\n",
+        )
+        .unwrap();
+
+        // Grok
+        let gpay = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"tier":1}"#);
+        std::fs::create_dir_all(h.join(".grok")).unwrap();
+        std::fs::write(
+            h.join(".grok/auth.json"),
+            format!(
+                r#"{{"issuer":{{"email":"d@ex.com","coding_data_team":"personal","key":"{hdr}.{gpay}.sig","refresh_token":"SECRET_GRK"}}}}"#
+            ),
+        )
+        .unwrap();
+
+        let p = read_profiles(h);
+        assert_eq!(p["claude"]["account"], "a@ex.com");
+        assert_eq!(p["claude"]["plan"], "Ultra");
+        assert_eq!(p["claude"]["paid_at"], "2025-11-09");
+        assert_eq!(p["codex"]["account"], "b@ex.com");
+        assert_eq!(p["codex"]["plan"], "Plus");
+        assert_eq!(p["codex"]["paid_at"], "2026-08-15");
+        assert_eq!(p["codex"]["renews_at"], "2026-12-15");
+        assert_eq!(p["gemini"]["account"], "c@ex.com");
+        assert_eq!(p["copilot"]["account"], "octocat");
+        assert_eq!(p["grok"]["account"], "d@ex.com");
+        assert_eq!(p["grok"]["plan"], "Personal · Tier 1");
+
+        let serialized = serde_json::to_string(&p).unwrap();
+        assert!(!serialized.contains("SECRET_"), "{serialized}");
+        assert!(!serialized.contains("SHOULD_NOT_LEAK"), "{serialized}");
     }
 }

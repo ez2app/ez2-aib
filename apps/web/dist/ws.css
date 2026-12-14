@@ -2085,6 +2085,24 @@ label.rvr{cursor:pointer}
 .acc .ach b,.acc .ach .achn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .acc .ach .acs{font-size:11px;white-space:nowrap}
 .acc .acsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:6px 0 0 22px}
+.acc .acmeta,.acgx .acmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:5px 0 0 22px;font-size:11px;line-height:1.4;color:var(--dim);min-width:0}
+.acgx .acmeta{padding-left:0;margin-bottom:4px}
+.acmeta .acmi{display:inline-flex;align-items:center;gap:2px;min-width:0;max-width:100%;white-space:nowrap}
+.acmeta .acml{font-style:normal;color:var(--dim);flex:none}
+.acmeta .acmi b{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acmeta .acma{flex:0 1 auto;min-width:0}
+.acmeta .acmpd b{font-variant-numeric:tabular-nums}
+.acmeta .acmp{display:inline-block;padding:0 5px;border-radius:4px;background:var(--panel2);border:1px solid var(--line2);color:var(--text);font-size:10.5px;line-height:16px;font-weight:500;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acmeta .acmp.emp{background:transparent;border-color:transparent;color:var(--dim);padding:0}
+.acmeta .acmedit{margin-left:auto;flex:none;background:none;border:0;color:var(--dim);cursor:pointer;padding:0 3px;font-size:11px;line-height:1;opacity:.75}
+.acmeta .acmedit:hover,.acmeta .acmedit:focus-visible{color:var(--gold);opacity:1}
+.acmf{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:5px 0 2px 22px;padding:6px 8px;border-radius:6px;background:var(--panel2);border:1px solid var(--line2);font-size:11px;color:var(--dim)}
+.acgx .acmf{margin-left:0}
+.acmf label{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.acmf .acmin{background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:5px;padding:2px 6px;font:inherit;font-size:11px;width:110px;min-width:0}
+.acmf .acmin.acmd{width:124px}
+.acmf .acmfa{margin-left:auto;display:inline-flex;align-items:center;gap:4px}
+.acmf .acmfa .k{padding:1px 8px;font-size:11px}
 .acc .acq{display:grid;grid-template-columns:auto 1fr 36px;align-items:center;gap:6px;font-size:11px}
 .acc .acq i{font-style:normal;color:var(--dim);white-space:nowrap}
 .acc .acmb{display:grid;grid-template-columns:repeat(10,1fr);gap:1px;min-width:0}
