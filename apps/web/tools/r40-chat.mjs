@@ -57,6 +57,12 @@ for (const [name, f] of JS) {
   if (name === 'chat-room40.js') s = once(s, "src[s.id].innerHTML.length,", "src[s.id].querySelector('.lg')?.className||'',", 'C19');
   // C20(page-perf 實測:d5d0 對話框 34 秒裡 .rm 有 13932 次 mutation,全是 title 每 400ms 重設同一個值):字一樣就不寫
   if (name === 'chat-room40.js') s = once(s, "for(const b of box.querySelectorAll('[data-rs]'))b.title=tip(b.dataset.rs);return}", "for(const b of box.querySelectorAll('[data-rs]')){const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", 'C20');
+  // C22(9ad07 12-15,Andy):對話框裡點 AI 頭像要跟下方「AI 在做什麼」那排完全一樣 ⇒ 那排的處理抽成 seatTap(單擊開個別對話、400ms 內再點一下看數據與設定),
+  // 提示字 tip 也給出去;chat-group40 的頭像(C23)直接叫這兩個,不另寫一份
+  if (name === 'chat-room40.js') s = once(s, "const b=t.closest('[data-rs]');if(b){const id=b.dataset.rs,c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}});",
+    "const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});\nfunction seatTap(id){const c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}\nwindow.__seatTap=seatTap;window.__seatTip=(id)=>SE.some((x)=>x.id===id)?tip(id):'';", 'C22');
+  // C22b:頭像提示字跟著狀態變(同 C20:字一樣就不寫)
+  if (name === 'chat-room40.js') s = once(s, "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}for(const a of document.querySelectorAll('.gz-ab[data-gzgo][title]')){const t=window.__seatTip(a.dataset.gzgo);if(t&&a.title!==t){a.title=t;a.setAttribute('aria-label',t)}}return}", 'C22b');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');
@@ -64,6 +70,9 @@ for (const [name, f] of JS) {
     s = once(s, "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)))return false;", "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)||v.includes('@seat_'+s.id)))return false;", 'C13');
     // C14(9ad07 12-15):表情照 r40b 畫(☺ 表情、選單八個),aibd 還沒有 reaction ⇒ 選了不假裝按到,提示列說還沒接上(後端 thread_react 做好再換)
     // 18992 §2 thread_react 做好了 ⇒ 送給 r40-chat-data 的 __r40React(成功後等下一次讀串,不在本頁先改);沒有它才說還沒接上
+    // C23:對話框頭像點下去走下方那排的 seatTap(C22),提示字用同一個 tip;沒有那排(還沒載好)才照 r40b 原本只開個別對話
+    s = once(s, "else if(b=g('[data-gzgo]'))window.__dlg.go(b.dataset.gzgo);", "else if(b=g('[data-gzgo]'))(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);", 'C23');
+    s = once(s, "aria-label=\"開 ${E(name(id))} 的個別對話\" title=\"開個別對話\"", "aria-label=\"${E((window.__seatTip&&window.__seatTip(id))||'開 '+name(id)+' 的個別對話')}\" title=\"${E((window.__seatTip&&window.__seatTip(id))||'開個別對話')}\"", 'C23b');
     s = once(s, "function react(b){const v=b.dataset.gzrx,", "function react(b){if(window.__r40React){const v=b.dataset.gzrx,i=v.indexOf(':');card(null);window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}const v=b.dataset.gzrx,", 'C14');
     // C21(18992 §5 read_at):aibd 沒給時間(升級前的標記)⇒ r40-chat-data 記 -1,已讀名單寫「時間不明」,不拿現在頂替
     s = once(s, "<span>${E(name(s))}</span><time>${hm(t)}</time></p>`).join('')}${N.length?", "<span>${E(name(s))}</span><time>${t>0?hm(t):'時間不明'}</time></p>`).join('')}${N.length?", 'C21');

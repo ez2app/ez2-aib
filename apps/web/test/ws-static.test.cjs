@@ -12791,6 +12791,17 @@ lateChecks.push((async () => {
   }
   // 9ad07 12-15:表情照 r40b 畫(八個),aibd 沒有 reaction ⇒ 選了說還沒接上、不改本頁資料
   ok(cg.includes('<div class="gz-pk">${[\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🙏\',\'🎉\',\'🤔\']') && cg.includes("function react(b){if(window.__r40React){const v=b.dataset.gzrx,i=v.indexOf(':');card(null);window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}"), 'reason: r40_react_fakes_a_click');
+// 9ad07 12-15(Andy):對話框裡點 AI 頭像 = 下方「AI 在做什麼」那排:同一個 seatTap(單擊開個別對話、400ms 內再點看數據與設定)、同一句提示
+{
+  const cr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8');
+  const a = cr.indexOf('function seatTap(id){'), body = cr.slice(a, cr.indexOf(')}', cr.indexOf('postMessage({panel:id}', a)) + 2);
+  ok(a > 0 && cr.includes("const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});") && cr.includes('window.__seatTap=seatTap;') && cg.includes("else if(b=g('[data-gzgo]'))(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);"), 'reason: r40_avatar_click_not_shared');
+  ok(cg.includes("title=\"${E((window.__seatTip&&window.__seatTip(id))||'開個別對話')}\"") && cr.includes("window.__seatTip=(id)=>SE.some((x)=>x.id===id)?tip(id):'';"), 'reason: r40_avatar_tip_not_shared');
+  const box = { went: [], panels: [], now: 1000, tap: {} }; box.window = { __dlg: { go: (id) => box.went.push(id) } }; box.parent = { postMessage: (m) => box.panels.push(m.panel) }; box.location = { origin: 'x' }; box.Date = { now: () => box.now };
+  vm.createContext(box); vm.runInContext('var tap = {};\n' + body + '\nthis.f = seatTap;', box);
+  box.f('a1'); box.now += 300; box.f('a1'); box.now += 1000; box.f('a1'); box.now += 500; box.f('a1');
+  ok(box.went.join() === 'a1,a1,a1,a1' && box.panels.join() === 'a1', 'reason: r40_avatar_double_click ' + JSON.stringify([box.went, box.panels]));
+}
 // 18992 §2/§3/§5 接上:表情送 thread_react(成功後等讀串、不在本頁先改)、rx/mood/read_at 轉成 r40b 的樣子;沒時間 = 時間不明
 {
   const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');

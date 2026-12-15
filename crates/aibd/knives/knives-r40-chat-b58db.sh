@@ -49,4 +49,8 @@ k r40/r40-chat-data.js 't = (a && Date.parse(a)) || -1;' 't = (a && Date.parse(a
 k r40/r40-chat-data.js 'if (Array.isArray(p.rx) && p.rx.length) m.rx' 'if (false) m.rx'
 # CK20 已讀名單沒時間時又畫成時間(r40_read_time_is_now)
 k r40/chat-group40.js "<time>${t>0?hm(t):'時間不明'}</time>" "<time>${hm(t)}</time>"
+# CK21 對話框頭像不走下方那排的 seatTap(r40_avatar_click_not_shared;9ad07 12-15 Andy)
+k r40/chat-group40.js "(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);" "window.__dlg.go(b.dataset.gzgo);"
+# CK22 連點兩下不開數據與設定(r40_avatar_double_click)
+k r40/chat-room40.js "two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)" "two=false;tap={id,at:c};window.__dlg.go(id);if(two)"
 [ -z "$KNIFE_MISS" ] || exit 1
