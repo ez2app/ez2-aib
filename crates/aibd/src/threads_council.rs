@@ -22,7 +22,10 @@
 
 use crate::api::AppState;
 use crate::threads::{blocking, load, Sender, BODY_MAX, SYSTEM_KEY};
-use aib_store::flow::{CouncilRows, CouncilWrite, CN_SUMMARIZER_FAILED, CN_TOO_FEW, MEMBER_SEAT};
+use aib_store::flow::{
+    CouncilRows, CouncilWrite, CN_SUMMARIZER_FAILED, CN_TOO_FEW, CN_YOU_BACK, CN_YOU_OK,
+    MEMBER_SEAT,
+};
 use aib_store::{Inserted, MessageDb, MessageRow};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -332,6 +335,20 @@ fn sum_text(body_json: &str, verdict: &str) -> String {
     out
 }
 
+/// The person's call on a conclusion, for the thread: `you_back` asks again, `you_ok` goes the
+/// conclusion's way.
+fn review_text(choice: &str, verdict: Option<&str>) -> &'static str {
+    if choice != CN_YOU_OK {
+        return "你決定:再討論";
+    }
+    match verdict {
+        Some("go") => "你決定:照結論開工",
+        Some("revise") => "你決定:照結論修改",
+        Some("stop") => "你決定:照結論停下",
+        _ => "你決定:照結論走",
+    }
+}
+
 /// What one write of a council puts back in the thread it was opened from (none: nothing).
 /// Read from `rows` and `w` only; called by the council after its write (a blocking thread).
 pub fn wrote(db: &MessageDb, rows: &CouncilRows, w: &CouncilWrite) {
@@ -412,6 +429,28 @@ pub fn wrote(db: &MessageDb, rows: &CouncilRows, w: &CouncilWrite) {
             &[("kind", json!("meeting")), ("council", json!(council))],
             Some(&ask),
             &format!("council:{council}:meeting"),
+        ));
+    }
+    // 9ad07 12-16: the person's call on the conclusion (dev_flow_council_review), so the room's
+    // AIs see it; one per council (a council is reviewed once)
+    if let Some(m) = w
+        .marks
+        .iter()
+        .find(|m| m.member.is_empty() && [CN_YOU_OK, CN_YOU_BACK].contains(&m.kind.as_str()))
+    {
+        let verdict = rows.conclusion.as_ref().map(|c| c.verdict.as_str());
+        posts.push(post_row(
+            &thread,
+            SYSTEM_KEY,
+            "system",
+            review_text(&m.kind, verdict),
+            &[
+                ("kind", json!("review")),
+                ("council", json!(council)),
+                ("choice", json!(m.kind)),
+            ],
+            Some(&ask),
+            &format!("council:{council}:review"),
         ));
     }
     for p in posts.into_iter().flatten() {

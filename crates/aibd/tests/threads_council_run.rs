@@ -150,5 +150,42 @@ async fn a_council_from_the_chat_comes_back_into_the_thread_with_answers_and_a_c
         assert_eq!(p["council"], council.as_str(), "{p}");
         assert_eq!(p["to"], json!([]), "reason: council_post_calls {p}");
     }
+
+    // 9ad07 12-16: the person's call (waiting_you ⇒ dev_flow_council_review) comes back too, once,
+    // from aibd, so the room's AIs see it
+    let review = json!({"type": "dev_flow_council_review", "council": council,
+        "choice": "you_ok", "idem_key": "rv-1"});
+    let r = act(&d, &cred, review.clone()).await;
+    assert!(r.code < 300, "reason: review_refused {}", r.body);
+    assert_eq!(r.json["state"], "you_ok", "{}", r.body);
+    let again = act(&d, &cred, review).await;
+    assert!(
+        again.code < 300,
+        "reason: review_again_refused {}",
+        again.body
+    );
+    let other = act(
+        &d,
+        &cred,
+        json!({"type": "dev_flow_council_review", "council": council,
+               "choice": "you_back", "idem_key": "rv-2"}),
+    )
+    .await;
+    assert!(other.code >= 400, "reason: reviewed_twice {}", other.body);
+    let posts = council_posts(&d, &cred, &t).await;
+    let reviews: Vec<&Value> = posts
+        .iter()
+        .filter(|p| p["council_kind"] == "review")
+        .collect();
+    assert_eq!(reviews.len(), 1, "reason: review_not_back_once {posts:?}");
+    let p = reviews[0];
+    assert_eq!(
+        p["from_seat"], "system:aibd",
+        "reason: review_not_from_aibd {p}"
+    );
+    assert_eq!(p["choice"], "you_ok", "{p}");
+    assert_eq!(p["council"], council.as_str(), "{p}");
+    assert_eq!(p["to"], json!([]), "reason: council_post_calls {p}");
+    assert_eq!(p["body"], "你決定:照結論修改", "reason: review_words {p}");
     d.shutdown().await;
 }

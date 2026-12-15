@@ -304,12 +304,13 @@ fn readers_of(pos: Option<i64>, marks: &[(String, String, i64)]) -> Vec<String> 
 
 /// A council post's fields as the page reads them (item key, post key): `kind` is said as
 /// `council_kind`, never beside the message's own `kind` (talk_kind).
-const COUNCIL_FIELDS: [(&str, &str); 5] = [
+const COUNCIL_FIELDS: [(&str, &str); 6] = [
     ("kind", "council_kind"),
     ("council", "council"),
     ("members", "members"),
     ("item_id", "item_id"),
     ("verdict", "verdict"),
+    ("choice", "choice"),
 ];
 
 pub(crate) fn post_object(
