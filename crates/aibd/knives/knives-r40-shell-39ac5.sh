@@ -305,6 +305,10 @@ k r40-aislots.js "cells[k].icon = animating.includes(k) ? 'anim' : 'still';" "ce
 k r40-aislots.js "    if (/<!DOCTYPE|<!ENTITY|" "    if (false && /<!DOCTYPE|<!ENTITY|"
 # RS165 自訂格子:上傳的圖示不該動時沒讀靜止版(r40_slots_upload_read)
 k r40-aislots.js "Promise.all([one(''), one('-still')])" "Promise.all([one(''), one('')])"
+# RS166 自訂格子:上傳的圖示靜止版讀不到就拿會動那份頂(r40_slots_upload_still_only;aeb5c M1)
+k r40-aislots.js "u.s = st.d || ''; u.busy = false;" "u.s = st.d || a.d || ''; u.busy = false;"
+# RS167 自訂格子:靜止版裡還會動也照收(r40_slots_upload_still_only)
+k r40-aislots.js "(k && MOVES.test(r.t) ?" "(false && MOVES.test(r.t) ?"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

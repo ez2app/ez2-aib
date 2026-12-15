@@ -159,14 +159,20 @@
     return p.preset(c, t);
   }
   // 上傳的圖示(18992 5c2985b96):GET /api/v1/slot-icons/<hex>(會動)與 <hex>-still(靜止),回 image/svg+xml;轉成 data: 網址放 <img>,不進 innerHTML
-  const UP = new Map(); // hex → { a: 會動的 data 網址, s: 靜止的, busy }
+  const UP = new Map(); // hex → { a: 會動的 data 網址, s: 靜止的, busy, err: 讀不到時的 HTTP 狀態 / 原因 }
+  const MOVES = /<animate|<set[\s>]|@keyframes|animation\s*:/i; // 靜止版裡不准有這些(aeb5c M1:不該動的時候一律靜止,不拿會動那份頂)
   const upUrl = (hex, moving) => {
     let u = UP.get(hex);
     if (!u) {
       UP.set(hex, (u = { a: '', s: '', busy: true }));
       const one = (k) => fetch('/api/v1/slot-icons/' + hex + k, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' })
-        .then((x) => (x.ok ? x.text() : '')).catch(() => '').then((t) => (/^\s*<svg[\s>]/.test(t) ? 'data:image/svg+xml,' + encodeURIComponent(t) : ''));
-      Promise.all([one(''), one('-still')]).then(([a, st]) => { u.a = a; u.s = st || a; u.busy = false; reIcons(); if (DLG && DLG.__paint) DLG.__paint(); });
+        .then((x) => (x.ok ? x.text().then((t) => ({ t })) : { e: 'HTTP ' + x.status }), () => ({ e: '連不上' }))
+        .then((r) => (r.e ? r : /^\s*<svg[\s>]/.test(r.t) ? (k && MOVES.test(r.t) ? { e: '靜止版還會動' } : { d: 'data:image/svg+xml,' + encodeURIComponent(r.t) }) : { e: '不是 SVG' }));
+      Promise.all([one(''), one('-still')]).then(([a, st]) => {
+        u.a = a.d || ''; u.s = st.d || ''; u.busy = false; // 靜止版讀不到就不畫,絕不拿會動那份頂
+        u.err = u.s ? '' : st.e || a.e || '讀不到'; if (u.err) console.warn('r40: 上傳的圖示讀不到', hex.slice(0, 12), u.err);
+        reIcons(); if (DLG && DLG.__paint) DLG.__paint();
+      });
     }
     return moving ? u.a || u.s : u.s;
   };
@@ -266,9 +272,11 @@
   function icons(box, V) {
     for (const im of box.querySelectorAll('img[data-ic]')) {
       const s = inst.slot(im.dataset.ic); if (!s) continue;
-      const m = V.cells[s.id] && V.cells[s.id].icon === 'anim' ? '1' : '0', u = iconUrl(s, m === '1'), key = m + s.icon + JSON.stringify(s.color) + theme() + u.length;
+      const m = V.cells[s.id] && V.cells[s.id].icon === 'anim' ? '1' : '0', u = iconUrl(s, m === '1'), key = m + s.icon + JSON.stringify(s.color) + theme() + u.length + (s.icon.startsWith('h:') ? (UP.get(s.icon.slice(2)) || {}).err || '' : '');
       if (im.dataset.k === key) continue;
       im.dataset.k = key; if (u) im.src = u; else im.removeAttribute('src'); // 上傳的還沒讀到:先不畫(不出現破圖)
+      const bad = s.icon.startsWith('h:') && (UP.get(s.icon.slice(2)) || {}).err; // 讀不到:格上留一個「?」,滑過說原因(aeb5c L1)
+      if (bad) { im.alt = '?'; im.title = '圖示讀不到(' + bad + ')'; im.dataset.bad = '1'; } else if (im.dataset.bad) { im.alt = ''; im.removeAttribute('title'); delete im.dataset.bad; }
     }
   }
   const reIcons = () => { if (BOX && LOADED) { lastV = inst.view(); icons(BOX, lastV); } };

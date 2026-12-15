@@ -14908,17 +14908,17 @@ lateChecks.push((async () => {
   // 讀:GET /api/v1/slot-icons/<hex> 與 <hex>-still ⇒ data: 網址(不該動的時候給靜止那份)。頁面先洗一次:DOCTYPE 之類在頁面就擋、不送
   lateChecks.push((async () => {
     const H = 'ab'.repeat(32), SV = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle r="3"/></svg>';
-    const run = async (resp) => {
+    const run = async (resp, stillAns) => {
       const sent = [], got = [];
       const root = { nodeName: 'svg', getAttribute: (k) => (k === 'viewBox' ? '0 0 24 24' : null), querySelectorAll: () => [], attributes: [] };
-      const b = { window: {}, __r40Todo: () => {}, console, Promise, JSON, Array, Object, Number, Set, Map, String, Error, Uint8Array, TextEncoder, encodeURIComponent, setTimeout, clearTimeout,
+      const b = { window: {}, __r40Todo: () => {}, console: { warn() {}, log() {} }, Promise, JSON, Array, Object, Number, Set, Map, String, Error, Uint8Array, TextEncoder, encodeURIComponent, setTimeout, clearTimeout,
         document: { documentElement: { dataset: { frame: 'r40' } }, hidden: false, addEventListener() {}, body: { append() {} } }, crypto: require('crypto').webcrypto,
         sessionStorage: { getItem: () => 'tok' }, matchMedia: () => ({ matches: false, addEventListener() {} }),
         DOMParser: function () { this.parseFromString = () => ({ documentElement: root, getElementsByTagName: () => [] }); }, XMLSerializer: function () { this.serializeToString = () => SV; },
         fetch: async (u, o) => {
           got.push(u);
           if (u === '/api/v1/prefs/ai_slots') return { ok: true, status: 200, json: async () => ({ name: 'ai_slots', value: null, revision: 0 }) };
-          if (u.startsWith('/api/v1/slot-icons/')) return { ok: true, status: 200, text: async () => (u.endsWith('-still') ? '<svg viewBox="0 0 1 1">still</svg>' : '<svg viewBox="0 0 1 1"><style>@keyframes a{}</style></svg>') };
+          if (u.startsWith('/api/v1/slot-icons/')) { if (u.endsWith('-still') && stillAns) return stillAns; return { ok: true, status: 200, text: async () => (u.endsWith('-still') ? '<svg viewBox="0 0 1 1">still</svg>' : '<svg viewBox="0 0 1 1"><style>@keyframes a{}</style></svg>') }; }
           const x = JSON.parse(o.body); sent.push(Object.keys(x).join('+') + ':' + x.type); const [st, j] = resp; return { ok: st < 300, status: st, json: async () => j }; } };
       b.window = b; vm.createContext(b); vm.runInContext(SPAL, b); vm.runInContext(SLS, b); await new Promise((r) => setTimeout(r, 10));
       const U = b.__r40AiSlots._page, r = await U.upload(SV);
@@ -14931,6 +14931,10 @@ lateChecks.push((async () => {
       && deny.r.err === '只有本人的頁面能上傳圖示' && old.r.err === '這一版 AIB 還不支援上傳圖示' && /DOCTYPE/.test(dt.r.err) && dt.n === 0, 'reason: r40_slots_upload_act ' + JSON.stringify([ok1.r, no.r, big.r, deny.r, old.r, dt]));
     const first = ok1.U.upUrl(H, false); await new Promise((r) => setTimeout(r, 10)); const still = decodeURIComponent(ok1.U.upUrl(H, false)), moving = decodeURIComponent(ok1.U.upUrl(H, true));
     ok(first === '' && still === 'data:image/svg+xml,<svg viewBox="0 0 1 1">still</svg>' && /@keyframes/.test(moving) && ok1.got.filter((u) => u.startsWith('/api/v1/slot-icons/')).join() === '/api/v1/slot-icons/' + H + ',/api/v1/slot-icons/' + H + '-still', 'reason: r40_slots_upload_read ' + JSON.stringify([first, still.slice(0, 60), ok1.got]));
+    // aeb5c M1:靜止版讀不到(404)或靜止版還會動 ⇒ 不畫,絕不拿會動那份頂
+    const nf = await run([201, { icon: 'h:' + H }], { ok: false, status: 404, text: async () => '' }), mv = await run([201, { icon: 'h:' + H }], { ok: true, status: 200, text: async () => '<svg viewBox="0 0 1 1"><animate attributeName="r"/></svg>' });
+    nf.U.upUrl(H, false); mv.U.upUrl(H, false); await new Promise((r) => setTimeout(r, 10));
+    ok(nf.U.upUrl(H, false) === '' && mv.U.upUrl(H, false) === '' && /@keyframes/.test(decodeURIComponent(nf.U.upUrl(H, true))), 'reason: r40_slots_upload_still_only ' + JSON.stringify([nf.U.upUrl(H, false).slice(0, 40), mv.U.upUrl(H, false).slice(0, 40)]));
   })());
   // 頁面那半(假 DOM):圖示照 animating 換會動 / 靜止那份;存 = prefs_set + expected_revision,409 重讀再送;舊 aibd 讀不到 ⇒ 不支援
   lateChecks.push((async () => {
