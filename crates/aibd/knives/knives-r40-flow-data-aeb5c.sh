@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
 # r40 流程層的資料(feat/r40b-flow-data-aeb5c-1215;DESIGN-r40-flowdata-aeb5c-1215 r1)
-# 每一把改壞 apps/web/dist/r40/r40-flow-data.js 一處,要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;
+# 每一把改壞 apps/web/dist/r40 的 r40-flow-data.js 或 flow.js 一處,要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;
 # 後面的 reason 是 ws-static 裡守這一處的那一條。收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼。
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -25,6 +25,16 @@ k r40-flow-data.js 'x.passed_by ? 2 : x.now ? 1 : 0' 'x.passed_by ? 1 : x.now ? 
 k r40-flow-data.js "(up.no ? up.no + '.' : '') + (up.kids.length + 1)" "(up.no ? up.no + '.' : '') + (up.kids.length)"
 # RF8 r40b 的假 git 頭又回來(r40_flow_no_r40b_records)
 k r40-flow-data.js "green: DASH, spend: []" "green: '70f468f17', spend: []"
+# RF9 百分比又照十站算(r40_flow_steps_real_stations;flow.js 由 r40-flow.mjs F6 產)
+k flow.js 'a.length*R.cols.length]' 'a.length*10]'
+# RF10 「程式寫完」照第 3 站，不照規章裡寫程式那一站(r40_flow_station_by_role)
+k flow.js 'wrote=i=>full(i,r40flow.si.code)' 'wrote=i=>full(i,2)'
+# RF11 r40b 十站的動詞寫死回來(r40_flow_no_ten_station_words)
+k flow.js 'DO=R.cols.slice()' "DO=['寫做法','審做法','寫程式','審程式','用 Mac 測試','故意弄壞來試','用 Windows 測試','用 Linux 測試','看真的畫面','等你試']"
+# RF12 站的角色照位置猜，不照 kind(r40_flow_station_roles)
+k r40-flow-data.js "const code = k.indexOf('code'), ro = k.indexOf('review_other')" 'const code = 2, ro = 4'
+# RF13 讀完沒設 si,flow.js 的角色全是 -1(r40_flow_si_after_load)
+k r40-flow-data.js 'si: roles(B), _T: T' '_T: T'
 # RF0 對照刀:只加一行註解，要綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RF0 \
   --mark apps/web/dist/r40/r40-flow-data.js '// ---- 轉換(純函式，不碰網路;測試在 vm 裡用固定回答實跑) ----' \

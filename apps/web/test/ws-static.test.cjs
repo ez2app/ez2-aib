@@ -12919,6 +12919,11 @@ lateChecks.push((async () => {
   const api = box.r40flow, C = api && api._conv;
   ok(!!C && typeof api.load === 'function' && typeof api.fill === 'function', 'reason: r40_flow_conv_missing');
   ok(Object.values(api.TODO).every((v) => /^(no_backend|not_wired|loading)$/.test(v.why) && v.say.length > 2), 'reason: r40_flow_todo_table');
+  // flow.js(r40-flow.mjs F6):站數照真規章，不寫死十站;「Mac 測試全過」「6 位」「新版已裝」這些假字不在
+  const fjs6 = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8');
+  ok(fjs6.includes('a.length*R.cols.length]') && !fjs6.includes('a.length*10]') && fjs6.includes("+' / '+R.cols.length") && !fjs6.includes("+' / 10'"), 'reason: r40_flow_steps_real_stations');
+  ok(fjs6.includes('wrote=i=>full(i,r40flow.si.code)') && fjs6.includes('a.every(x=>full(x,r40flow.si.s2))?2') && !/full\((i|x),\d\)/.test(fjs6), 'reason: r40_flow_station_by_role');
+  ok(fjs6.includes('DO=R.cols.slice()') && !/[^.\w]10 站|Mac 測試全過|Mac 測試過了|Mac 測過|新版已裝|'6 位'/.test(fjs6), 'reason: r40_flow_no_ten_station_words');
   const g = async (p) => { const v = FX.get[decodeURIComponent(p)] || FX.get[p]; if (!v || v.status !== 200) throw new Error('fixture ' + p); return v.body; };
   lateChecks.push((async () => {
     await api.ready;
@@ -12950,6 +12955,10 @@ lateChecks.push((async () => {
     const RB = C.rb({ rulebooks: [{ id: 'g' }, { id: 's' }] }, { g: { cells: [], words: {} }, s: { cells: [], words: {} } }, 's', null);
     ok(RB.flows.length === 2 && RB.flows[0].n === 's', 'reason: r40_flow_own_rulebook_first');
     ok(JSON.stringify(C.now({ waiting: [{ kind: 'accept', item: 'x' }, { kind: 'zzz' }] }, (id) => (id === 'x' ? '1.2' : ''))) === '["等你驗收 1.2","zzz"]', 'reason: r40_flow_now_kinds');
+    // 站的角色(flow.js F6 用):照真規章的 kind 找，不照第幾站
+    const bk = (id) => FX.get['/api/v1/dev-flow/rulebooks/' + id].body;
+    ok(JSON.stringify(C.roles(bk('builtin:general'))) === '{"code":3,"s2":5,"you":-1}' && JSON.stringify(C.roles(bk('builtin:fast'))) === '{"code":2,"s2":4,"you":-1}' && C.roles(bk('builtin:strict')).you === 7 && JSON.stringify(C.roles(null)) === '{"code":-1,"s2":-1,"you":-1}', 'reason: r40_flow_station_roles');
+    ok(JSON.stringify(api.si) === '{"code":3,"s2":5,"you":-1}', 'reason: r40_flow_si_after_load');
   })());
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
