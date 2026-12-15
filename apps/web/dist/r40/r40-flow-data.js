@@ -100,7 +100,13 @@
     return r.json();
   }
   const R = blank();
-  const api = { R, TODO, real: false, project: null, errors: [], _conv: { tree, cols, rules, rb, flow, stOfCard, stOfKids, seats, team, now, eta, log, rev, you, spec, blank } };
+  // 站的角色(flow.js 的 F6 用):code 寫程式、s2 審成果(另一個 AI;沒有就最後一個審查格，再沒有就寫程式)、you 你審。沒有那一站 = -1
+  function roles(B) { const k = ((B && B.cells) || []).map((c) => c.kind), last = (f) => { for (let i = k.length - 1; i >= 0; i--) if (f(k[i])) return i; return -1; };
+    const code = k.indexOf('code'), ro = k.indexOf('review_other'), rv = last((x) => /^review_(plan|self|other)$/.test(x));
+    return { code, s2: ro >= 0 ? ro : rv > code ? rv : code, you: k.indexOf('review_person') }; }
+  const api = { R, TODO, real: false, project: null, errors: [], si: { code: -1, s2: -1, you: -1 },
+    todo: (key) => (TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="這個功能還沒接上">${DASH}</span>` : ''), isTodo: (key) => !!TODO[key],
+    _conv: { tree, cols, rules, rb, flow, roles, stOfCard, stOfKids, seats, team, now, eta, log, rev, you, spec, blank } };
   const put = (o) => { for (const k of Object.keys(R)) if (k in o) R[k] = o[k]; }; // 換內容，不換 R 本身(flow.js 拿的是同一個物件)
   const D = '/api/v1/dev-flow';
   // 第一段
@@ -123,7 +129,7 @@
       rev: rev(tls, names).slice(0, 40), nrev: tls.reduce((a, t) => a + ((t && t.counts && t.counts.review) || 0), 0),
       you: you(talkB), spec: spec(talkB), at: ymdhm(new Date().toISOString()),
       items: nodes.filter((n) => n.k === '小項').map((n) => ({ seg: DASH, no: n.no, name: n.name, test: n.test, st: keys.map(() => 0), note: '', rev: [] })) });
-    Object.assign(api, { real: true, project: pid, _T: T, _keys: keys, _g: g });
+    Object.assign(api, { real: true, project: pid, si: roles(B), _T: T, _keys: keys, _g: g });
     return R;
   };
   // 第二段：每個任務的 card + tickets,並行讀(9ad07:不要一個一個排隊);讀完補 st、est、rev、note、eta

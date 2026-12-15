@@ -12904,4 +12904,61 @@ lateChecks.push((async () => {
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
   }
 }
+// r40 流程層的資料(aeb5c 12-15,DESIGN-r40-flowdata-aeb5c-1215 r1):真檔 r40-flow-data.js 在 vm 裡實跑。
+// aibd 用 fixtures/r40-flow/dev-flow-reads.json(/tmp 測試 aibd 抓下來的 dev-flow 讀法回答)。轉出來的 R 要和 r40b 的 R 同形狀，不能有 r40b 的假資料。
+{
+  const fdat = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-flow-data.js'), 'utf8');
+  const FX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/r40-flow/dev-flow-reads.json'), 'utf8'));
+  // r40b 流程頁那份 const R 的 27 個鍵與型別(flow-r40b.html,12-14 快照)
+  const R40B = { rb: 'object', green: 'string', spend: 'array', spall: 'object', res: 'array', seats: 'array', rules: 'array', eta: 'array', gone: 'number', tree: 'object', cols: 'array', now: 'array', live: 'object', items: 'array', log: 'array', nlog: 'number', com: 'array', ncom: 'number', rev: 'array', nrev: 'number', you: 'array', spec: 'array', team: 'array', tests: 'array', at: 'string', first: 'string', head: 'string' };
+  const ty = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
+  const added = [];
+  const box = { sessionStorage: { getItem: () => '' }, location: { search: '' }, URLSearchParams, setTimeout, Promise,
+    document: { readyState: 'complete', scripts: [], body: { appendChild: (s) => { added.push(s.src); setTimeout(() => s.onload && s.onload(), 0); } }, createElement: () => ({}), addEventListener() {} } };
+  box.window = box; vm.runInNewContext(fdat, box);
+  const api = box.r40flow, C = api && api._conv;
+  ok(!!C && typeof api.load === 'function' && typeof api.fill === 'function', 'reason: r40_flow_conv_missing');
+  ok(Object.values(api.TODO).every((v) => /^(no_backend|not_wired|loading)$/.test(v.why) && v.say.length > 2), 'reason: r40_flow_todo_table');
+  // flow.js(r40-flow.mjs F6):站數照真規章，不寫死十站;「Mac 測試全過」「6 位」「新版已裝」這些假字不在
+  const fjs6 = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8');
+  ok(fjs6.includes('a.length*R.cols.length]') && !fjs6.includes('a.length*10]') && fjs6.includes("+' / '+R.cols.length") && !fjs6.includes("+' / 10'"), 'reason: r40_flow_steps_real_stations');
+  ok(fjs6.includes('wrote=i=>full(i,r40flow.si.code)') && fjs6.includes('a.every(x=>full(x,r40flow.si.s2))?2') && !/full\((i|x),\d\)/.test(fjs6), 'reason: r40_flow_station_by_role');
+  ok(fjs6.includes('DO=R.cols.slice()') && !/[^.\w]10 站|Mac 測試全過|Mac 測試過了|Mac 測過|新版已裝|'6 位'/.test(fjs6), 'reason: r40_flow_no_ten_station_words');
+  const g = async (p) => { const v = FX.get[decodeURIComponent(p)] || FX.get[p]; if (!v || v.status !== 200) throw new Error('fixture ' + p); return v.body; };
+  lateChecks.push((async () => {
+    await api.ready;
+    ok(JSON.stringify(added) === '["meet40.js","flow.js"]' && api.real === false && api.R.tree.kids.length === 0, 'reason: r40_flow_no_cred_boot');
+    const R0 = api.R; await api.load(FX.project, g); await api.fill();
+    const R = api.R;
+    ok(R === R0, 'reason: r40_flow_same_R');
+    ok(JSON.stringify(Object.keys(R).sort()) === JSON.stringify(Object.keys(R40B).sort()) && Object.keys(R40B).every((k) => ty(R[k]) === R40B[k]), 'reason: r40_flow_r40b_shape');
+    const leaf = (n) => (n.kids.length ? n.kids.flatMap(leaf) : [n]), all = (n) => [n, ...n.kids.flatMap(all)];
+    ok(all(R.tree).every((n) => Array.isArray(n.kids)), 'reason: r40_flow_kids_always');
+    ok(JSON.stringify(leaf(R.tree).map((n) => n.no)) === '["1.1.1","1.1.2","2.1.1"]' && JSON.stringify(R.tree.kids.map((n) => n.no)) === '["1","2"]', 'reason: r40_flow_numbers');
+    ok(leaf(R.tree).every((n) => { const c = FX.get[`/api/v1/dev-flow/items/${n.id}/card`]; return c && c.body.number === n.no; }), 'reason: r40_flow_number_is_card');
+    ok(leaf(R.tree).every((n) => n.k === '任務' && n.st.length === R.cols.length && 'est' in n && Array.isArray(n.rev)), 'reason: r40_flow_task_fields');
+    ok(R.items.length === 2 && R.items.every((x) => ['seg', 'no', 'name', 'test', 'st', 'note', 'rev'].every((k) => k in x) && x.st.length === R.cols.length), 'reason: r40_flow_items');
+    ok(R.cols.join() === '領任務,寫做法,審做法,寫程式,交完成單,審成果(另一個 AI),回頭看', 'reason: r40_flow_cols');
+    ok(R.rb.flows[0].n === '一般開發' && R.rb.flows.length === 3 && R.rb.flows.every((f) => ['n', 'fit', 'use', 'cells'].every((k) => k in f) && f.cells.every((c) => ['n', 'k', 'd', 'r', 'map'].every((k) => k in c))), 'reason: r40_flow_rb_shape');
+    const g0 = R.rb.flows[0].cells, strict = R.rb.flows.find((f) => f.n === '嚴格');
+    ok(g0.find((c) => c.n === '審做法').k === 'rev' && g0.find((c) => c.n === '審做法').back === '寫做法' && g0.find((c) => c.n === '寫程式').k === 'do' && strict && strict.cells.some((c) => c.k === 'you' && c.who === '你'), 'reason: r40_flow_cell_kinds');
+    ok(R.rules.length > 0 && R.rules.every((r) => r.length === 2 && R.cols.includes(r[0])), 'reason: r40_flow_rules');
+    ok(R.eta.every((r) => r.length === 4) && R.eta.map((r) => r[0]).join() === '1.1,2.1', 'reason: r40_flow_eta');
+    ok(!JSON.stringify(R).includes('流程簡化') && !JSON.stringify(R).includes('9ad07(我)') && R.green === '—' && R.com.length === 0 && R.spend.length === 0, 'reason: r40_flow_no_r40b_records');
+    ok(/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(R.at), 'reason: r40_flow_at');
+    const keys = ['a', 'b', 'c'];
+    ok(JSON.stringify(C.stOfCard(keys, { stations: [{ cell: 'a', passed_by: ['s'] }, { cell: 'b', now: true }, { cell: 'c' }] })) === '[2,1,0]' && JSON.stringify(C.stOfCard(keys, { stations: [{ cell: 'b', passed_by: ['s'] }] })) === '[0,2,0]', 'reason: r40_flow_st_card');
+    ok(JSON.stringify(C.stOfKids(keys, [[2, 1, 0], [2, 2, 0]])) === '[2,1,0]' && JSON.stringify(C.stOfKids(keys, [])) === '[0,0,0]', 'reason: r40_flow_st_kids');
+    const T = C.tree({ name: 'p' }, { rows: [{ id: 'i1', parent: null, level: 1, task: false, name: 'a' }, { id: 'i2', parent: 'i1', level: 2, task: true, name: 'b', dot: 'working', at: { cell: 'b' } }, { id: 'i3', parent: 'i1', level: 2, task: true, name: 'c', dot: 'idle', at: { cell: 'b' } }] }, { items: [] }, keys);
+    ok(T.node.get('i2').k === '任務' && T.node.get('i1').k === '大項', 'reason: r40_flow_task_by_flag');
+    ok(JSON.stringify(T.live) === '{"1.1":1}', 'reason: r40_flow_live_station');
+    const RB = C.rb({ rulebooks: [{ id: 'g' }, { id: 's' }] }, { g: { cells: [], words: {} }, s: { cells: [], words: {} } }, 's', null);
+    ok(RB.flows.length === 2 && RB.flows[0].n === 's', 'reason: r40_flow_own_rulebook_first');
+    ok(JSON.stringify(C.now({ waiting: [{ kind: 'accept', item: 'x' }, { kind: 'zzz' }] }, (id) => (id === 'x' ? '1.2' : ''))) === '["等你驗收 1.2","zzz"]', 'reason: r40_flow_now_kinds');
+    // 站的角色(flow.js F6 用):照真規章的 kind 找，不照第幾站
+    const bk = (id) => FX.get['/api/v1/dev-flow/rulebooks/' + id].body;
+    ok(JSON.stringify(C.roles(bk('builtin:general'))) === '{"code":3,"s2":5,"you":-1}' && JSON.stringify(C.roles(bk('builtin:fast'))) === '{"code":2,"s2":4,"you":-1}' && C.roles(bk('builtin:strict')).you === 7 && JSON.stringify(C.roles(null)) === '{"code":-1,"s2":-1,"you":-1}', 'reason: r40_flow_station_roles');
+    ok(JSON.stringify(api.si) === '{"code":3,"s2":5,"you":-1}', 'reason: r40_flow_si_after_load');
+  })());
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

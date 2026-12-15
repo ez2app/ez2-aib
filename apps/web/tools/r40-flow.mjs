@@ -7,6 +7,7 @@
 //   F3 第二段 <script> → flow.js;開頭的 const R={…}(12-14 那一刻的記錄快照，假資料)→ const R=r40flow.R(r40-flow-data.js)
 //   F5 steps() 遇到沒有 st 的任務當成還沒走(R40-0 樹還沒接上)
 //   F4 模板裡的 style="…" → data-st="…"(r40-st.js 套上)
+//   F6 站數照真規章：十站、「Mac 測試全過」「6 位」「新版已裝」這些寫死的字改成由 R.cols / r40flow.si 算(9ad07 12-15;aeb5c)
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -49,6 +50,25 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
   const a = 'steps=a=>[a.reduce((n,i)=>n+i.st.filter(x=>x===2).length,0),a.length*10]';
   if (js.split(a).length !== 2) die('F5:steps 不是剛好一處');
   js = js.replace(a, () => 'steps=a=>[a.reduce((n,i)=>n+(i.st||[]).filter(x=>x===2).length,0),a.length*10]');
+}
+// F6 站數照真規章(9ad07 12-15 定;aeb5c):r40b 寫死十站與「Mac / Windows / Linux / 你試過」那幾站。改成照 R.cols(這個專案那本規章的站)算，
+//    站的角色由 r40-flow-data.js 的 r40flow.si 給(code 寫程式、s2 審成果、you 你審;沒有那一站 = -1,畫「—」)。每一處都要剛好一處。
+{
+  const F6 = [
+    ['steps', 'a.length*10]', 'a.length*R.cols.length]'],
+    ['mark', "+' / 10'", "+' / '+R.cols.length"],
+    ['wrote', 'wrote=i=>full(i,2)', 'wrote=i=>full(i,r40flow.si.code)'],
+    ['state2', 'a.every(x=>full(x,4))?2', 'a.every(x=>full(x,r40flow.si.s2))?2'],
+    ['word2', "'Mac 測試過了'", "(R.cols[r40flow.si.s2]||'—')+' 過了'"],
+    ['chip2', "'Mac 測過'", "(R.cols[r40flow.si.s2]||'—')+' 過了'"],
+    ['sdn', "'右邊是 10 站走完幾站。只過 Mac 測試是 5 站,所以 50%;Windows、Linux、真的畫面、你試過都走完,才算做完。'", "'右邊是 '+R.cols.length+' 站走完幾站;'+(R.cols.join('、')||'—')+' 都走完,才算做完。'"],
+    ['kpi', "[['走完',pct(T)+'%',I.length+' 個任務 × 10 站'],['經過時間',(R.gone/60).toFixed(1)+' 時','從你授權開始'],['程式寫完',c(wrote)+' / '+I.length,'一部分的不算'],['Mac 測試全過',c(i=>full(i,4))+' / '+I.length,'最近全過:'+(R.green||'還沒有')],['Win、Linux 實跑',c(i=>full(i,6)&&full(i,7))+' / '+I.length,'Windows 編譯過'],['你試過',c(i=>full(i,9))+' / '+I.length,'新版已裝,正在試']]",
+      "[['走完',pct(T)+'%',I.length+' 個任務 × '+R.cols.length+' 站'],['經過時間','—','還沒接上'],['程式寫完',c(wrote)+' / '+I.length,'一部分的不算'],[(R.cols[r40flow.si.s2]||'—')+' 全過',r40flow.si.s2>=0?c(i=>full(i,r40flow.si.s2))+' / '+I.length:'—',r40flow.si.s2>=0?'':'這套規章沒有這一站'],['Win、Linux 實跑','—','還沒接上'],[R.cols[r40flow.si.you]||'你審',r40flow.si.you>=0?c(i=>full(i,r40flow.si.you))+' / '+I.length:'—',r40flow.si.you>=0?'':'這套規章沒有你審這一站']]"],
+    ['team', "'6 位'", "(R.team.length?R.team.reduce((a,t)=>a+t[1].split('、').length,0)+' 位':'—')"],
+    ['do', "DO=['寫做法','審做法','寫程式','審程式','用 Mac 測試','故意弄壞來試','用 Windows 測試','用 Linux 測試','看真的畫面','等你試']", 'DO=R.cols.slice()'],
+  ];
+  for (const [k, a, b] of F6) { if (js.split(a).length !== 2) die('F6 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
+  if (/[^.\w]10 站|Mac 測試全過|新版已裝/.test(js)) die('F6:還有寫死十站的字');
 }
 // F1、F4
 css = css.replace(/\[style="/g, '[data-st="');
