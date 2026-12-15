@@ -164,6 +164,13 @@ async fn a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment() {
     }
     let r = d.call("GET", "/api/v1/seats", Some(&pass), None).await;
     assert_eq!(r.code, 401, "reason: dead_pass_works {}", r.body);
+    // a seat still running when aibd stops (a version swap): its pass works now, and never again
+    let cwd_b = seat_dir(dir.path(), "b");
+    let _ = d.open("safe", &cwd_b).await;
+    let own_b = envs_of(&cwd_b, 1).remove(0);
+    let pass_b = std::fs::read_to_string(own_b["AIB_SEAT_TOKEN_FILE"].as_str().unwrap()).unwrap();
+    let r = d.call("GET", "/api/v1/seats", Some(&pass_b), None).await;
+    assert_eq!(r.code, 200, "{}", r.body);
     d.shutdown().await;
 
     // what a run that was cut off left behind is gone once aibd is up again
@@ -172,5 +179,7 @@ async fn a_seat_s_pass_is_in_a_file_of_aibd_s_and_never_in_its_environment() {
     std::fs::write(&left, "x").unwrap();
     let mut d = Daemon::start(dir.path()).await;
     assert!(!left.exists(), "reason: stale_pass_kept");
+    let r = d.call("GET", "/api/v1/seats", Some(&pass_b), None).await;
+    assert_eq!(r.code, 401, "reason: pass_lived_past_restart {}", r.body);
     d.shutdown().await;
 }

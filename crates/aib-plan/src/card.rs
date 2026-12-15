@@ -2418,10 +2418,25 @@ pub fn cli(
             };
             // N-workspace-c4 A: while aibd holds the tree (its marker next to the file), the
             // op goes to aibd, which writes with this same writer; aibd down ⇒ nothing written
-            let sent = crate::via_aibd::mark_of(&data).map(|m| {
-                let tok = crate::via_aibd::seat_pass();
-                (m.pid, crate::via_aibd::send(&m, &op, &seat, tok.as_deref()))
-            });
+            // in a seat (its pass file named) the seat's own token or nothing: a pass file that
+            // is gone or wrong stops here, never aibd's start-up token in its place
+            let sent = match crate::via_aibd::mark_of(&data) {
+                None => None,
+                Some(m) => {
+                    let tok = match crate::via_aibd::seat_pass_state() {
+                        crate::via_aibd::SeatPass::NotASeat => None,
+                        crate::via_aibd::SeatPass::Token(t) => Some(t),
+                        crate::via_aibd::SeatPass::Bad(why) => {
+                            eprintln!(
+                                "沒寫:這個程式在席裡({} 有給),那個通行碼檔不能用({why});不會改用 aibd 的開機碼。請重開這一席。",
+                                crate::via_aibd::SEAT_PASS_ENV
+                            );
+                            return 3;
+                        }
+                    };
+                    Some((m.pid, crate::via_aibd::send(&m, &op, &seat, tok.as_deref())))
+                }
+            };
             let done = match sent {
                 None => write_with(&data, &op, &seat, now, &facts, &words),
                 Some((_, Ok(v))) => Ok(Applied {

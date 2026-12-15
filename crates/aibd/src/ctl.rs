@@ -1062,8 +1062,17 @@ fn output_after(c: &Client, session: &str, cursor: i64) -> Result<(Vec<String>, 
 /// ([`aibd::seat_token::seat_pass`]), never the start-up token, so aibd knows who is speaking and lets the
 /// token do nothing else.
 pub fn mcp_run(data_dir: Option<&str>) -> Result<(), String> {
-    let token = aibd::seat_token::seat_pass()
-        .ok_or("aibd mcp runs inside a seat (no token in the file AIB_SEAT_TOKEN_FILE names)")?;
+    let token = match aib_plan::via_aibd::seat_pass_state() {
+        aib_plan::via_aibd::SeatPass::Token(t) => t,
+        aib_plan::via_aibd::SeatPass::NotASeat => {
+            return Err("aibd mcp runs inside a seat (AIB_SEAT_TOKEN_FILE is not given)".into())
+        }
+        aib_plan::via_aibd::SeatPass::Bad(why) => {
+            return Err(format!(
+                "aibd mcp: the file AIB_SEAT_TOKEN_FILE names is no pass ({why}); restart the seat"
+            ))
+        }
+    };
     // the aibd that opened the seat says where it is (--data-dir); a session has no AIBD_* env
     let mut c = match data_dir {
         Some(d) => Client::from_run_dir(&Path::new(d).join("run"))?,

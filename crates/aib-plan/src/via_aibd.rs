@@ -21,19 +21,91 @@ use std::time::Duration;
 /// (MEASURE-seat-pass-001c4-1214), and no work seat can read aibd's `run` folder.
 pub const SEAT_PASS_ENV: &str = "AIB_SEAT_TOKEN_FILE";
 
-/// The token of the seat this program runs in, out of the file [`SEAT_PASS_ENV`] names; `None`
-/// when it is not in a seat, or the file is gone (the seat stopped) or holds no token.
-pub fn seat_pass() -> Option<String> {
-    seat_pass_in(Path::new(&std::env::var_os(SEAT_PASS_ENV)?))
+/// What this program has of its seat's pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeatPass {
+    /// [`SEAT_PASS_ENV`] is not given: this program does not run in a seat.
+    NotASeat,
+    /// The seat's own token.
+    Token(String),
+    /// [`SEAT_PASS_ENV`] is given but its file is no pass (the word says why). The program
+    /// runs in a seat, so it says so and stops: never aibd's start-up token instead, which
+    /// would let it speak as anyone.
+    Bad(&'static str),
 }
 
-/// [`seat_pass`] out of `file`.
+/// [`SeatPass`] for this program, out of the file [`SEAT_PASS_ENV`] names.
+pub fn seat_pass_state() -> SeatPass {
+    match std::env::var_os(SEAT_PASS_ENV) {
+        None => SeatPass::NotASeat,
+        Some(p) => match read_pass(Path::new(&p)) {
+            Ok(t) => SeatPass::Token(t),
+            Err(why) => SeatPass::Bad(why),
+        },
+    }
+}
+
+/// The token of the seat this program runs in; `None` when it is not in a seat, or the file is
+/// no pass ([`seat_pass_state`] tells the two apart).
+pub fn seat_pass() -> Option<String> {
+    match seat_pass_state() {
+        SeatPass::Token(t) => Some(t),
+        SeatPass::NotASeat | SeatPass::Bad(_) => None,
+    }
+}
+
+/// [`read_pass`], `None` for any no.
 pub fn seat_pass_in(file: &Path) -> Option<String> {
+    read_pass(file).ok()
+}
+
+/// The token in `file`, which must be a plain file (a link is not followed), for its owner alone
+/// (unix: no group or other bits; such a file this program can open is its own account's, or
+/// it runs as root), still the same file once open, and hold one token. The word says which
+/// check said no. Windows: the owner-only ACL is not checked here (not_yet_windows_verified).
+pub fn read_pass(file: &Path) -> Result<String, &'static str> {
+    if file.as_os_str().is_empty() {
+        return Err("no_path");
+    }
+    let before = std::fs::symlink_metadata(file).map_err(|_| "missing")?;
+    if !before.file_type().is_file() {
+        return Err("not_a_file");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if before.permissions().mode() & 0o077 != 0 {
+            return Err("open_to_others");
+        }
+    }
+    let f = std::fs::File::open(file).map_err(|_| "unreadable")?;
+    let now = f.metadata().map_err(|_| "unreadable")?;
+    if !same_file(&before, &now) {
+        return Err("swapped");
+    }
     let mut t = String::new();
-    let f = std::fs::File::open(file).ok()?;
-    f.take(4096).read_to_string(&mut t).ok()?;
+    f.take(4096)
+        .read_to_string(&mut t)
+        .map_err(|_| "unreadable")?;
     let t = t.trim();
-    (!t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic())).then(|| t.to_owned())
+    let one_token = !t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic());
+    if !one_token {
+        return Err("not_a_token");
+    }
+    Ok(t.to_owned())
+}
+
+#[cfg(unix)]
+fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+/// Windows: no file id in std's stable API; the open file must still be a file of the same
+/// length (not_yet_windows_verified).
+#[cfg(not(unix))]
+fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    b.is_file() && a.len() == b.len()
 }
 
 /// The marker aibd leaves while it holds the tree.
@@ -322,5 +394,42 @@ mod tests {
         let raw = b"HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\n\r\n{\"code\":\"entry\",\"message\":\"entry: x\"}";
         assert_eq!(parse_answer(raw).unwrap().0, 400);
         assert!(parse_answer(b"garbage").is_none());
+    }
+
+    /// 席的通行碼改放檔案: a pass is read only from a plain file of its owner alone; a missing,
+    /// linked, opened-up, or garbled one is a no with its word, never an empty "no seat".
+    #[test]
+    fn a_seat_pass_is_read_only_from_its_owners_own_file() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("seat_a");
+        let put = |p: &Path, body: &str, mode: u32| {
+            std::fs::write(p, body).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+            let _ = mode;
+        };
+        put(&f, "tok-123\n", 0o600);
+        assert_eq!(read_pass(&f), Ok("tok-123".to_owned()), "reason: good_pass_refused");
+        assert_eq!(seat_pass_in(&f).as_deref(), Some("tok-123"));
+        assert_eq!(read_pass(Path::new("")), Err("no_path"), "reason: empty_path_read");
+        assert_eq!(read_pass(&d.path().join("gone")), Err("missing"), "reason: missing_read");
+        assert_eq!(read_pass(d.path()), Err("not_a_file"), "reason: folder_read");
+        let w = d.path().join("words");
+        put(&w, "two words", 0o600);
+        assert_eq!(read_pass(&w), Err("not_a_token"), "reason: words_read");
+        #[cfg(unix)]
+        {
+            let open = d.path().join("open");
+            put(&open, "tok-123", 0o644);
+            assert_eq!(read_pass(&open), Err("open_to_others"), "reason: open_pass_read");
+            put(&open, "tok-123", 0o640);
+            assert_eq!(read_pass(&open), Err("open_to_others"), "reason: group_pass_read");
+            let link = d.path().join("link");
+            std::os::unix::fs::symlink(&f, &link).unwrap();
+            assert_eq!(read_pass(&link), Err("not_a_file"), "reason: link_followed");
+        }
     }
 }

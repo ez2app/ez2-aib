@@ -297,6 +297,7 @@
 78	crates/aibd/knives/knives-seat-model.sh
 63	crates/aibd/knives/knives-seat-next-apply.sh
 74	crates/aibd/knives/knives-seat-now-all.sh
+400	crates/aibd/knives/knives-seat-pass-file-001c4.sh	est
 117	crates/aibd/knives/knives-seat-pending.sh
 31	crates/aibd/knives/knives-seat-rank.sh
 330	crates/aibd/knives/knives-seat-tick.sh
