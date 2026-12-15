@@ -510,3 +510,15 @@ k r40/widgets/r40-slots.js "PF.rev = (await pfGet()).revision; return pfPut(valu
 k r40/widgets/r40-slots.js "try { j = await pfGet(); } catch (e) { return false; }" "try { j = await pfGet(); } catch (e) { j = { value: {}, revision: 0 }; }"
 # CK255 重點色、字大小不搬的決定沒記在 R40_TODO(r40_todo_look_sync;9ad07 12-16)
 k r40/r40-data.js "    'look.sync': {" "    'look.syncx': {"
+# CK256 核准送的不是畫面上那份 sha(r40_skill_accept;18992 技能「甲」skill_accept 綁按下那一刻的雜湊)
+k r40/r40-skill.js "await ST.act({ type: 'skill_accept', name: x.name, sha: OK.sha });" "await ST.act({ type: 'skill_accept', name: x.name });"
+# CK257 核准窗沒列刪掉的檔(r40_skill_accept)
+k r40/r40-skill.js "for (const p of O.keys()) out.push(['刪掉', p]);" ";"
+# CK258 409 skill_changed 沒重讀、沒請人再看(r40_skill_accept)
+k r40/r40-skill.js "if (c === 'skill_changed') { okClose();" "if (false) { okClose();"
+# CK259 same 也標「看過,帶進席」(r40_skill_accept)
+k r40/r40-skill.js "ok = cs === 'newer' || cs === 'new'" "ok = !!cs"
+# CK260 打開技能沒帶 sha(r40_skill_accept;9ad07 定 2)
+k r40/r40-skill.js "if (on && carryOf(x)) b.sha = x.carry.now_sha;" ";"
+# CK261 核准走了本人驗證(r40_skill_accept;Andy 原話:本人頁按一下就進席)
+k r40/r40-skill.js "await ST.act({ type: 'skill_accept'," "await window.r40owner.act('skill_accept', {}, ''), await ST.act({ type: 'skill_accept',"

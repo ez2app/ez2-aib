@@ -95,3 +95,9 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40psf{display:grid;gap:4px;font-size:13px}
 .r40psf input[type=number],.r40psf input[type=text],.r40psf select{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;max-width:120px}
 .r40psb{display:flex;gap:8px}
+/* 技能「有新版 / 新技能,待核」與核准窗的檔案清單(b58db 12-16,技能「甲」) */
+#lbp .it .r40skc { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: #e8b64c; }
+#lbp .it .r40skc.new { color: #9ec7ff; }
+#lbp .it .r40skc .s { padding: 2px 8px; font-size: 12px; }
+.sys .r40okl { margin: 8px 0; padding-left: 18px; max-height: 40vh; overflow: auto; }
+.sys .r40okl b { font-weight: 600; }

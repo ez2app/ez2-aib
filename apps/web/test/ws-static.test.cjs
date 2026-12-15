@@ -14190,6 +14190,45 @@ lateChecks.push((async () => {
   ok(sk.includes("const edText = (name, desc, body) => '---\\nname: ' + name + '\\ndescription: ' + JSON.stringify(desc) + '\\n---\\n\\n' + body;") && sk.includes("await window.r40owner.act('skill_save', { name: o.name, text }, '新增技能 ' + o.name, lines);") && sk.includes("a8 && a8 !== h ? '⚠️ 跟頁面上的 ' + h + ' 不一樣,按取消' : '啟用時' + truth(true, o.name)") && sk.includes('<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40skt" data-r40skdlg') && sk.includes("ED.err = '沒存:'") && /edOpen\(\);\n    \}\n    list\(true\)/.test(sk), 'reason: r40_skill_new_not_ws_flow');
   ok(ws.includes("const P = window.parent !== window && window.parent.r40skill; return P && typeof P.list === 'function' ? P : null;") && ws.includes('const PK = slShared();') && ws.includes('return PK.list().then((r) =>'), 'reason: slash_not_shared_with_r40_skill');
 })());
+// r40 技能核准(技能「甲」,18992 feat/skills-approve-18992;9ad07 q_c368a5b59701633d):carry newer / new 才標、一顆「看過,帶進席」;
+//   核准窗逐檔列新增 / 刪掉 / 改了(SKILL.md 說多幾行少幾行);skill_accept 帶畫面上那份 now_sha、不走本人驗證;409 skill_changed 重讀;toggle 打開帶 sha
+lateChecks.push((async () => {
+  const sk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-skill.js'), 'utf8');
+  const A = 'a'.repeat(64), B = 'b'.repeat(64);
+  const mk = (answer) => {
+    const sent = [], own = [], over = { innerHTML: '', querySelector: (q) => (q === '[data-r40okdlg]' && over.innerHTML.includes('data-r40okdlg') ? {} : null) };
+    const box = { window: {}, Date, JSON, Promise, Object, Error, String, Number, Array, Math, Map, setTimeout, TextEncoder,
+      document: { documentElement: { lang: 'zh-TW' }, querySelector: () => null, getElementById: (i) => (i === 'over' ? over : null), addEventListener: () => {} } };
+    vm.createContext(box); vm.runInContext(sk, box);
+    box.window.r40owner = { act: async (type, body) => { own.push(type + ' ' + JSON.stringify(body)); return { claude: 'ok' }; }, said: () => '' };
+    box.window.r40skill.init({ act: async (b) => { sent.push(JSON.stringify(b)); const r = answer(b); if (r instanceof Error) throw r; return r; } });
+    return { K: box.window.r40skill, sent, own, over };
+  };
+  const err = (c, st) => Object.assign(new Error(c), { code: c, status: st });
+  const L = { state: 'ok', skills: [
+    { name: 'same-one', kind: 'linked', enabled_for: ['claude'], carry: { state: 'same', now_sha: A, approved_sha: A, approved_at: '2026-12-16T01:00:00Z' } },
+    { name: 'up', kind: 'linked', enabled_for: ['claude'], carry: { state: 'newer', now_sha: B, approved_sha: A, approved_at: '2026-12-16T01:00:00Z' } },
+    { name: 'fresh', kind: 'local', enabled_for: ['claude'], carry: { state: 'new', now_sha: A, approved_sha: null, approved_at: null } },
+    { name: 'off', kind: 'source_only', enabled_for: [], carry: { state: 'new', now_sha: B, approved_sha: null, approved_at: null } },
+    { name: 'odd', kind: 'linked', enabled_for: ['claude'], carry: { state: 'newer', now_sha: 'zz' } }] };
+  const NOW = { name: 'up', text: 'a\nb\nc\nd', too_big: false, files: [{ path: 'SKILL.md', sha256: B, size: 7 }, { path: 'ref/new.md', sha256: B, size: 1 }, { path: 'same.md', sha256: A, size: 1 }] };
+  const OLD = { name: 'up', text: 'a\nb\nx', too_big: false, from: 'approved', files: [{ path: 'SKILL.md', sha256: A, size: 5 }, { path: 'gone.md', sha256: A, size: 1 }, { path: 'same.md', sha256: A, size: 1 }] };
+  let acc = () => ({ name: 'up', sha: B, at: 't' });
+  const t = mk((b) => (b.type === 'skill_list' ? L : b.type === 'skill_read' ? (b.approved ? (b.name === 'fresh' ? err('not_approved', 404) : OLD) : NOW) : b.type === 'skill_accept' ? acc(b) : {}));
+  await t.K.list(true); const h = t.K.body();
+  await t.K._okOpen(t.K._st.rows[1]); const d1 = t.over.innerHTML; await t.K._okGo(); const after = t.K._st.msg, s1 = t.sent.slice();
+  await t.K._okOpen(t.K._st.rows[2]); const d2 = t.over.innerHTML;
+  acc = () => err('skill_changed', 409); await t.K._okGo(); const m3 = t.K._st.msg, closed = t.over.innerHTML;
+  acc = () => err('preview_read_only', 403); await t.K._okOpen(t.K._st.rows[1]); await t.K._okGo(); const d4 = t.over.innerHTML;
+  await t.K._tog(t.K._st.rows[3]);
+  ok(!h.includes('data-r40skok="0"') && h.includes('有新版:AI 現在帶的是上一份核過的') && h.includes('data-r40skok="1"') && h.includes('新技能,待核:還沒帶進 AI') && h.includes('data-r40skok="2"') && !h.includes('data-r40skok="4"')
+    && d1.includes('<code>bbbbbbbbbbbb</code>') && d1.includes('<b>改了</b> SKILL.md(多 2 行、少 1 行)') && d1.includes('<b>新增</b> ref/new.md') && d1.includes('<b>刪掉</b> gone.md') && !d1.includes('same.md') && d1.includes('data-r40okgo>帶進席')
+    && s1.includes(JSON.stringify({ type: 'skill_read', name: 'up', files: true })) && s1.includes(JSON.stringify({ type: 'skill_read', name: 'up', approved: true, files: true })) && s1.includes(JSON.stringify({ type: 'skill_accept', name: 'up', sha: B }))
+    && t.own.every((o) => !o.startsWith('skill_accept')) && after.includes('已帶進席:up(bbbbbbbbbbbb)')
+    && d2.includes('還沒核過任何一份') && d2.includes('<b>新增</b> SKILL.md') && m3.includes('送出時內容又變了') && closed === '' && d4.includes('沒帶進席:預覽裡不能核准或改技能')
+    && t.own.at(-1) === 'skill_toggle ' + JSON.stringify({ name: 'off', provider: 'claude', on: true, sha: B }), 'reason: r40_skill_accept ' + JSON.stringify([h.slice(0, 200), d1, d2, m3, d4, t.own, s1]));
+  ok(JSON.stringify(t.K._lineDiff('a\nb', 'a\nb')) === '{"add":0,"del":0}' && t.K._lineDiff(null, 'x') === null && JSON.stringify(t.K._fileDiff(null, [{ path: 'SKILL.md', sha256: A }])) === '[["新增","SKILL.md"]]', 'reason: r40_skill_accept_diff');
+})());
 // r40 共用「本人驗證」(r40-owner.js,b58db 12-15):202 + 單號 → 問 tickets → 過了帶單重送;拒絕 / 取消 / 沒有 tickets 那支
 lateChecks.push((async () => {
   const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
