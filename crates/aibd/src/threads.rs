@@ -1512,12 +1512,15 @@ pub const AFTER_NOT_A_POST: &str = "after_not_a_post";
 /// `after=` names no post of this thread (another thread's looks the same).
 pub const AFTER_NOT_FOUND: &str = "after_not_found";
 
+/// Why a thread read's page cannot be asked for: status, code, message.
+type PageRefused = (StatusCode, &'static str, &'static str);
+
 /// Which posts a read asks for: the newest page, the page before `cursor`, or (`after=`,
 /// DESIGN-page-perf-backend, 9ad07 12-15) only those written after a post of this thread.
 fn page_asked(
     cursor: Option<String>,
     after: Option<String>,
-) -> Result<(Option<String>, Option<String>), (StatusCode, &'static str, &'static str)> {
+) -> Result<(Option<String>, Option<String>), PageRefused> {
     match (cursor, after) {
         (Some(_), Some(_)) => Err((
             StatusCode::BAD_REQUEST,

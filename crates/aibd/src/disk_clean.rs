@@ -3083,6 +3083,8 @@ mod tests {
             RULES
                 .iter()
                 .filter(|r| r.os == os && matches!(r.keep, Keep::Release(_)))
+                // the delivered builds on a dev machine (dev-*, 18992 6e6786c313) are macOS only
+                .filter(|r| !r.id.starts_with("dev-"))
                 .map(|r| (r.id.trim_end_matches("-win"), r.root, r.parent, r.keep))
                 .collect::<Vec<_>>()
         };

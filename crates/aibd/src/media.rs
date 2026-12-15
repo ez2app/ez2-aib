@@ -171,9 +171,12 @@ pub fn too_big(b: &[u8]) -> bool {
     })
 }
 
+/// A JPEG's marker segments: (marker, first byte, end) each.
+type JpegSegments = Vec<(u8, usize, usize)>;
+
 /// A JPEG's marker segments before its scan, each (marker, first byte, end), and where its scan
 /// (or its end) starts; `None` when they do not read to there.
-fn jpeg_parts(b: &[u8]) -> Option<(Vec<(u8, usize, usize)>, usize)> {
+fn jpeg_parts(b: &[u8]) -> Option<(JpegSegments, usize)> {
     if !b.starts_with(&[0xff, 0xd8]) {
         return None;
     }

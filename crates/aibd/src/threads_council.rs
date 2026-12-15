@@ -536,7 +536,7 @@ mod tests {
         );
         assert_eq!(p.item["to"], json!([]), "reason: council_post_calls");
         assert!(
-            db.deliveries_of(T, &[p.message_id.clone()])
+            db.deliveries_of(T, std::slice::from_ref(&p.message_id))
                 .unwrap()
                 .is_empty(),
             "reason: council_post_delivered"
