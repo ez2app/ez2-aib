@@ -534,3 +534,7 @@ k r40/r40-slotpal.js "if (d.tileVsUnder < 1.08) w.push(" "if (false) w.push("
 k r40/r40-slotpal.js "@media (prefers-reduced-motion:reduce){*{animation:none!important}}" ""
 # CK267 圖示線條色不核就放進 SVG(r40_slotpal_icons)
 k r40/r40-slotpal.js "const c = typeof color === 'string' && HEX.test(color) ? color : '#e9e6dc';" "const c = String(color);"
+# CK268 「AI 在做什麼」那排沒有卡住提醒的角標位子(r40_rooms_badge)
+k r40/chat-room40.js "b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}" "b.append(i,c);"
+# CK269 角標沒對齊頭像格(r40_rooms_badge)
+k r40/r40-extra.css ".rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}" ""

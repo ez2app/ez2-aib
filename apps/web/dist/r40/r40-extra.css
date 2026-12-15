@@ -53,6 +53,9 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40bdg i.lv-warn{background:#f0b429;color:#231a05}
 .r40bdg i.lv-alert{background:#e5484d;color:#fff}
 .gz-av .r40bdg i{box-shadow:0 0 0 2px var(--panel)}
+/* C30:「AI 在做什麼」那排 — 角標掛在按鈕上，對齊頭像格的右上角(頭像格寬 = --d) */
+.rmb{position:relative}
+.rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}
 .r40srcl{display:flex;flex-direction:column;gap:6px;margin:10px 0}
 .r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid #c3c6ce;border-radius:10px;background:#fff;color:#1b1c20;font:inherit;cursor:pointer}
 .r40srco b{font-weight:600}

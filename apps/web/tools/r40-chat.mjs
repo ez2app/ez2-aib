@@ -79,7 +79,10 @@ for (const [name, f] of JS) {
   // 真的 ws.js 是完整 seat_id(seat_ + 16 碼)⇒ go() 找不到按鈕就 return。改成用開頭比(五碼是 seat_id 的頭五碼)
   // C26b(Andy 12-15,見上面 C26):頭像格掛狀態 class;內容先問 window.__rmFace(席, 間)(之後的人偶),沒有就照 r40b 放頭像
   if (name === 'chat-room40.js') s = once(s, "const i=document.createElement('span');i.className='rmo '+lg.className;i.innerHTML=lg.innerHTML;", "const i=document.createElement('span');i.className='rmo st-'+({you:'you',idle:'idle',wait:'wait',err:'err'}[r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,r))||lg.innerHTML;", 'C26b');
-  if (name === 'chat-frame40.js') s = once(s, '`.pp [data-openseat="seat_${id}"]`', '`.pp [data-openseat^="seat_${id}"]`', 'C25');
+  // C30(b58db 12-16,9ad07 排程「對話框裡頭像上的卡住提醒」;r40w 真後端實看:左欄亮、這排沒有位子):「AI 在做什麼」每一格也接外掛角標
+  //   位子放在按鈕上(不放頭像格:等別席 / 閒置中那格半透明,角標會跟著變淡);有沒有亮、亮什麼照外框 r40badge,之後只改這一小格
+  if (name === 'chat-room40.js') s = once(s, "c.textContent=s.id;b.append(i,c);", "c.textContent=s.id;b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}", 'C30');
+  if (name === 'chat-frame40.js') s = once(s, '`.pp [data-openseat="seat_${id}"]`','`.pp [data-openseat^="seat_${id}"]`', 'C25');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');

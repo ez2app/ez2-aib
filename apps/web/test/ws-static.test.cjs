@@ -14500,6 +14500,10 @@ lateChecks.push((async () => {
       && warn.includes('裡面開著的 2 席會全部停下') && v1.owned[1].startsWith('preview_stop {"id":"p1"') && p1.includes('已確認完全關掉,裡面的資料留著') && v1.acts.includes('preview_open') && v1.opened[1] === 'http://127.0.0.1:7681/r40/shell.html#t=x'
       && v1.owned[2] === 'preview_add {"name":"試新頁","what":"看看"}' && p2.includes('先關掉再下架') && !v2.owned.length && v3.T.pvHtml() === '' && v4.over.innerHTML.includes('只有內建頁、而且是這次親手配對的才能開非正式區') && v4.opened.length === 0, 'reason: r40_set_previews ' + JSON.stringify([v1.owned, v1.opened, v1.acts]) + p0.slice(0, 300));
     ok(sp.includes("'S34'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
+  // 卡住提醒的角標也上「AI 在做什麼」那排(b58db 12-16,9ad07 排程;r40w 真後端實看：左欄亮、這排沒有位子):C30 在按鈕上接外框 r40badge.html(席),樣子掛在 r40-extra.css
+  { const rm = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8'), cm = fs.readFileSync(path.join(__dirname, '../tools/r40-chat.mjs'), 'utf8'), ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    ok(rm.includes("c.textContent=s.id;b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}") && cm.includes("'C30'")
+      && /\.rmb\{position:relative\}/.test(ex) && /\.rmb>\.r40bdg\{right:calc\(50% - var\(--d\) \/ 2 - 6px\);top:-5px\}/.test(ex), 'reason: r40_rooms_badge'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
     const sx = { window: {}, Date, Math, Number, String, Array, Map, Set, Promise }; sx.window = sx; vm.createContext(sx); vm.runInContext(sa, sx);
