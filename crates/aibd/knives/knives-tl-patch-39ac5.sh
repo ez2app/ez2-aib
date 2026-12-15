@@ -11,10 +11,10 @@ w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 # TP1 對話區又整塊換(串流進一則,舊的全部拆掉重建)(tl_stream_keeps_old_rows)
 w "        if (lk && lk === T) tlPatch(o, n);" "        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); }"
-# TP2 同樣 HTML 的兩則對到同一個舊節點(不從配對池拿掉)(tl_same_html_rows_pair_one_to_one)
-w "if (L && L.length) seq.push(L.shift());" "if (L && L.length) seq.push(L[0]);"
-# TP3 只比 HTML 不記原樣:新放進來的那則不記 __h,下一次又整條換(tl_stream_keeps_old_rows)
-w "else { c.__h = k; seq.push(c); fresh++; }" "else { seq.push(c); fresh++; }"
+# TP2 同 key 的列不就地改,整則換新(串流中的那則每個字都換一次節點)(tl_stream_only_new_and_live_rows)
+w "      if (old && old.nodeType === c.nodeType && (c.nodeType !== 1 || old.tagName === c.tagName)) {" "      if (false) {"
+# TP3 不認訊息 id,只靠序號配(前面補進更早的,後面每列都被改一遍)(tl_prepend_keeps_rows)
+w "const k = a('data-mkey') || a('data-k') || a('data-pid') || a('data-th') || a('data-tlmore');" "const k = null;"
 # TP4 串流事件又每則都往後延 250ms 重畫(事件密時一秒好幾次)(tl_stream_redraw_once_per_second)
 w "  function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }" "  function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }"
 # TP5 背景分頁的 workOut 計時器照樣拉、照樣重畫(work_pull_hidden_redraws)
@@ -27,6 +27,12 @@ w "    PERF.r++; // 效能監測:真的重畫了一次" "    // 效能監測:真
 w "if (s.renders > PERF_MAX.renders) s.over.push('renders');" "if (s.renders > 1e9) s.over.push('renders');"
 # TP9 每一筆不歸零,數字越積越大(不是這 60 秒內的)(perf_sample_window_resets)
 w "    PERF.r0 = PERF.r; PERF.n0 = PERF.nodes;" "    PERF.n0 = PERF.nodes;"
+# TP10 r40 群組清單蓋住時照樣重畫底下的時間線(tl_hidden_not_redrawn)
+w "    if (TLM.hide) { TLM.skipped++; return 0; }" "    if (false) { TLM.skipped++; return 0; }"
+# TP11 背景分頁照樣整頁重畫(tl_bg_hidden_cap_wired)
+w "    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; }" "    if (false) { S.bgDirty = true; return; }"
+# TP12 共同對話不設上限,幾千則全畫(tl_bg_hidden_cap_wired)
+w "    return tlCap('shared', foldMsgList(allRows, 'shared'));" "    return foldMsgList(allRows, 'shared').join('');"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新幾則、留下幾則(監測與量測腳本讀)' \

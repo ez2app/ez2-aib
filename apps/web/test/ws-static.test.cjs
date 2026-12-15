@@ -6810,11 +6810,11 @@ lateChecks.push((async () => {
   const q = mk('provider_quota'), plain = mk(''), odd = mk('constructor');
   { L.n = 0; const box = { S: { out: { s1: { items: [L('old noise', 'stderr'), L('{"type":"result","is_error":true}'), L('quota line', 'stderr'), L('{"type":"result","is_error":true,"why":"provider_quota"}')] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v), hhmm: () => 'x', fullT: () => 'x', tfs: () => 'x', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k, ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: () => '' };
     vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = outItems;', box); const h2 = box.f('seat_1').map((r) => r.h).join('\n');
-    ok(h2.includes('程式印的原始訊息(1 行)</summary><div class="wk err"><span>quota line</span>') && h2.indexOf('old noise') < h2.indexOf('<details'), 'reason: turn_quota_only_this_turn ' + h2); }
+    ok(/程式印的原始訊息\(1 行\)<\/summary><div class="wk err"( data-k="[^"]*")?><span>quota line<\/span>/.test(h2) && h2.indexOf('old noise') < h2.indexOf('<details'), 'reason: turn_quota_only_this_turn ' + h2); }
   { L.n = 0; const box = { S: { out: { s1: { items: [L('cut turn noise', 'stderr'), L('{"type":"system","subtype":"init"}'), L('quota line', 'stderr'), L('{"type":"result","is_error":true,"why":"provider_quota"}')] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v), hhmm: () => 'x', fullT: () => 'x', tfs: () => 'x', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k, ADD_BRANDS: [['agy', 'Antigravity', 'bg']], resetRow: () => '' };
     vm.createContext(box); vm.runInContext(ws.slice(a, b) + '\nthis.f = outItems;', box); const h3 = box.f('seat_1').map((r) => r.h).join('\n');
     ok(h3.includes('程式印的原始訊息(1 行)') && h3.indexOf('cut turn noise') < h3.indexOf('▶ 開始'), 'reason: turn_quota_cut_turn_not_mixed ' + h3); } // 3e53b N2
-  ok(q.includes('<div class="ev bad">✗ Antigravity 帳號額度用完了(供應商回報);等重算或到官方頁處理 · 06:05</div><rr agy Antigravity>') && q.includes('<details class="wkraw"><summary class="wkraws">程式印的原始訊息(2 行)</summary><div class="wk err"><span>error: Individual quota reached &lt;b></span>') && !q.includes('這一回合出錯') && (q.match(/class="wk err"/g) || []).length === 2 && q.indexOf('<details') < q.indexOf('✗ Antigravity'), 'reason: turn_quota_plain_words ' + q.slice(0, 500));
+  ok(q.includes('<div class="ev bad">✗ Antigravity 帳號額度用完了(供應商回報);等重算或到官方頁處理 · 06:05</div><rr agy Antigravity>') && new RegExp('<details\\ class="wkraw"><summary\\ class="wkraws">程式印的原始訊息\\(2\\ 行\\)<\\/summary><div class="wk err"( data-k="[^"]*")?><span>error:\\ Individual\\ quota\\ reached\\ \\&lt;b><\\/span>').test(q) && !q.includes('這一回合出錯') && (q.match(/class="wk err"/g) || []).length === 2 && q.indexOf('<details') < q.indexOf('✗ Antigravity'), 'reason: turn_quota_plain_words ' + q.slice(0, 500));
   ok([plain, odd].every((h) => h.includes('✗ 這一回合出錯 · 06:05') && !h.includes('<details') && !h.includes('<rr') && (h.match(/class="wk err"/g) || []).length === 2), 'reason: turn_error_without_why_unchanged');
   // 001c4 12-12:AIB 停掉的一回合(名單外的工具 / 超過時間)說白話;跟額度無關,不畫官方頁鈕
   ok([['tool_not_allowed', '用了這一席不給用的工具'], ['turn_time_limit', '這一回合超過 10 分鐘的時間上限']].every(([w, t]) => { const h = mk(w); return h.includes('✗ Antigravity ' + t) && !h.includes('<rr') && !h.includes('這一回合出錯'); }), 'reason: turn_stopped_by_aib_not_said');
@@ -8460,6 +8460,8 @@ const shortcutChecks = (async () => {
     get id() { return this.getAttribute('id') || ''; }
     get nodeType() { return this.tagName === '#TEXT' ? 3 : 1; }
     get nodeValue() { return this.tagName === '#TEXT' ? this.text : null; }
+    set nodeValue(v) { if (this.tagName === '#TEXT') { this.text = String(v); this.textSet = (this.textSet || 0) + 1; } }
+    replaceChild(nw, old) { const i = this.childNodes.indexOf(old); nw.remove(); old.remove(); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, nw); nw.parentElement = this; return old; }
     get outerHTML() { const w = new El('x'); w.childNodes = [this]; const h = w.html; w.childNodes = []; return h; }
     hasAttribute(n) { return this.attributes.some((a) => a.name === n); }
     getAttribute(n) { const a = this.attributes.find((x) => x.name === n); return a ? a.value : null; }
@@ -8484,8 +8486,8 @@ const shortcutChecks = (async () => {
   }
   const doc = { activeElement: null, createElement: (t) => new El(t) };
   const ctx = vm.createContext({ document: doc, applySty: (o) => { const v = o.getAttribute('data-sty'); if (v == null) return; o.removeAttribute('data-sty'); o.stySet = v; } });
-  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n  const TLM = [^\n]*\n/) || [''])[0];
-  vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlPatch') + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet, tlPatch, TLM };', ctx);
+  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n/) || [''])[0];
+  vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlRowKey') + fnSrc('tlMorph') + fnSrc('tlPatch') + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet, tlPatch, TLM };', ctx);
   const F = ctx.F;
   ok(typeof F.fkTake === 'function' && typeof F.fkSet === 'function' && typeof F.fkSync === 'function', 'reason: fk_fns_missing');
   const page = (h) => { const root = new El('div'); root.setAttribute('id', 'app'); connectedRoot = root; root.innerHTML = h; root.replaced = 0; return root; };
@@ -8547,20 +8549,44 @@ const shortcutChecks = (async () => {
       if (F.fkSet.t !== true || root.querySelectorAll('div')[1] !== tl || now.length !== i + 1 || old.some((c, k) => now[k] !== c || c.removedOnce)) { bad = 'i=' + i + JSON.stringify({ t: F.fkSet.t, same: root.querySelectorAll('div')[1] === tl, n: now.length, k: old.map((c, k) => [now[k] === c, !!c.removedOnce, c.__h]) , nh: now.map((c) => c.__h) }); break; }
     }
     ok(!bad && root.replaced === 0, 'reason: tl_stream_keeps_old_rows ' + bad);
-    ok(F.TLM.fresh - before === 1 + 50 * 2 && tl.childNodes.length === 52, 'reason: tl_stream_only_new_and_live_rows ' + (F.TLM.fresh - before));
-    ok(root.html === wrap(rows + '<div class="msg runl"><b>跑著 50 秒</b></div>'), 'reason: tl_stream_html_matches');
+    // 正在跑的那一列(會變的字):第一次出現換新一次,之後同一個節點、同一個文字節點,只有字變
+    ok(F.TLM.fresh - before === 50 + 1 && tl.childNodes.length === 52, 'reason: tl_stream_only_new_and_live_rows ' + (F.TLM.fresh - before));
+    { const live = tl.childNodes[51], tx = live.childNodes[0].childNodes[0], tx0 = tx.textSet || 0, m0 = F.TLM.morphed;
+      F.fkSet(root, wrap(rows + '<div class="msg runl"><b>跑著 51 秒,有輸出</b></div>'), null, TK);
+      ok(tl.childNodes[51] === live && live.childNodes[0].childNodes[0] === tx && tx.text === '跑著 51 秒,有輸出' && tx.textSet === tx0 + 1 && F.TLM.morphed === m0 + 1, 'reason: tl_live_row_text_only'); }
+    // 多席同時串流:每席各一列,各自只改字,外層節點身分不變;沒有新東西時節點淨增 0
+    { const runs = (n) => [0, 1, 2].map((s) => '<div class="msg runl" data-k="run:s' + s + '"><b>席 ' + s + ' 寫到第 ' + n + ' 字</b></div>').join('');
+      F.fkSet(root, wrap(rows + runs(1)), null, TK); const L0 = [...tl.childNodes].slice(-3), f0 = F.TLM.fresh;
+      for (let n = 2; n <= 40; n++) F.fkSet(root, wrap(rows + runs(n)), null, TK);
+      const L1 = [...tl.childNodes].slice(-3);
+      ok(L1.every((c, i) => c === L0[i]) && F.TLM.fresh === f0 && L1[2].childNodes[0].childNodes[0].text === '席 2 寫到第 40 字', 'reason: tl_many_seats_stream_same_nodes');
+      const all0 = root.all().length; for (let n = 0; n < 10; n++) F.fkSet(root, wrap(rows + runs(40)), null, TK);
+      ok(root.all().length === all0 && F.TLM.fresh === f0, 'reason: tl_idle_no_new_nodes'); }
     // 同樣 HTML 的兩則:各留各的舊節點;多一則就只多換新一個
     const r2 = page(wrap('')); const tl2 = r2.querySelectorAll('div')[1], T2 = { x: tl2, k: F.fkKey(tl2) };
     F.fkSet(r2, wrap('<p>同</p><p>同</p>'), null, T2); const a = [...tl2.childNodes];
     F.fkSet(r2, wrap('<p>同</p><p>同</p>'), null, T2); const b = [...tl2.childNodes];
     const f0 = F.TLM.fresh; F.fkSet(r2, wrap('<p>同</p><p>同</p><p>同</p>'), null, T2); const c = [...tl2.childNodes];
     ok(a.length === 2 && a[0] !== a[1] && b[0] === a[0] && b[1] === a[1] && c.length === 3 && c[0] === a[0] && c[1] === a[1] && F.TLM.fresh - f0 === 1, 'reason: tl_same_html_rows_pair_one_to_one');
-    // 前面補進更早的一則(看更早):後面的都留著、沒被拿掉再放回
-    F.fkSet(r2, wrap('<p>更早</p><p>同</p><p>同</p><p>同</p>'), null, T2); const d = [...tl2.childNodes]; d.forEach((x) => { x.removedOnce = false; });
-    ok(d.length === 4 && d[1] === c[0] && d[2] === c[1] && d[3] === c[2] && !c.some((x) => x.removedOnce), 'reason: tl_prepend_keeps_rows');
-    // 改到的那則才換:中間那則內容變了 ⇒ 只換新它一個,其他三則都是原本的節點(同樣的兩則誰配誰不管)
-    const f1 = F.TLM.fresh; F.fkSet(r2, wrap('<p>更早</p><p>同</p><p>改了</p><p>同</p>'), null, T2); const e = [...tl2.childNodes];
-    ok(F.TLM.fresh - f1 === 1 && e.length === 4 && e[0] === d[0] && e[1] === d[1] && !d.includes(e[2]) && d.includes(e[3]) && r2.html === wrap('<p>更早</p><p>同</p><p>改了</p><p>同</p>'), 'reason: tl_changed_row_only_replaced');
+    // r40 群組清單開著時底下的時間線蓋住了:不換(舊的留著),收起後下一次照常補齊
+    { connectedRoot = root; const all0 = root.all().length, s0 = F.TLM.skipped; F.TLM.hide = true;
+      F.fkSet(root, wrap(rows + row(99)), null, TK); const hidden = root.all().length === all0 && F.TLM.skipped === s0 + 1, dbg = [root.all().length, all0, F.TLM.skipped, s0];
+      F.TLM.hide = false; F.fkSet(root, wrap(rows + row(99)), null, TK);
+      ok(hidden && [...tl.childNodes].some((c) => c.getAttribute && c.getAttribute('data-mkey') === 'm:99'), 'reason: tl_hidden_not_redrawn ' + JSON.stringify(dbg)); }
+    ok(ws.includes("    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; }") && ws.includes("TLM.hide = document.documentElement.dataset.frame === 'r40' && !!document.querySelector('.box.ctr[data-grp=\"1\"]>.tl');") && ws.includes("    return tlCap('shared', foldMsgList(allRows, 'shared'));"), 'reason: tl_bg_hidden_cap_wired');
+    // 前面補進更早的一則(看更早):有 key 的列一個都不動;沒有 key 的列(靠序號配)不多建節點,只多一則
+    { const r3 = page(wrap('')); const tl3 = r3.querySelectorAll('div')[1], T3 = { x: tl3, k: F.fkKey(tl3) };
+      const kr = (k) => '<div class="msg" data-mkey="' + k + '"><p>' + k + '</p></div>';
+      F.fkSet(r3, wrap(kr('b') + kr('c')), null, T3); const k0 = [...tl3.childNodes]; k0.forEach((x) => { x.removedOnce = false; });
+      F.fkSet(r3, wrap(kr('a') + kr('b') + kr('c')), null, T3); const k1 = [...tl3.childNodes];
+      ok(k1.length === 3 && k1[1] === k0[0] && k1[2] === k0[1] && !k0.some((x) => x.removedOnce), 'reason: tl_prepend_keeps_rows');
+      connectedRoot = r2; // 回到第二頁(page() 會換成新開的那頁)
+      const all0 = r2.all().length; F.fkSet(r2, wrap('<p>更早</p><p>同</p><p>同</p><p>同</p>'), null, T2);
+      ok(r2.all().length === all0 + 2 && r2.html === wrap('<p>更早</p><p>同</p><p>同</p><p>同</p>'), 'reason: tl_prepend_unkeyed_no_rebuild ' + (r2.all().length - all0)); }
+    const d = [...tl2.childNodes];
+    // 改到的那則:同一個節點、只改字;其他三則原封不動;沒有多建節點
+    const f1 = F.TLM.fresh, m1 = F.TLM.morphed; F.fkSet(r2, wrap('<p>更早</p><p>同</p><p>改了</p><p>同</p>'), null, T2); const e = [...tl2.childNodes];
+    ok(F.TLM.fresh === f1 && F.TLM.morphed === m1 + 1 && e.length === 4 && e.every((x, k) => x === d[k]) && e[2].childNodes[0].text === '改了' && r2.html === wrap('<p>更早</p><p>同</p><p>改了</p><p>同</p>'), 'reason: tl_changed_row_only_replaced ' + JSON.stringify([F.TLM.fresh - f1, F.TLM.morphed - m1, e.length, e.map((x, k) => x === d[k]), r2.html]));
   }
   // 9ad07 12-15:串流事件再密,重畫最多每秒一次(連來 50 則只排一次;剛畫過 300ms 又來 ⇒ 等到滿 1 秒)
   { const T = []; let now = 100000, ticks = 0; const px = vm.createContext({ PUSH: {}, Date: { now: () => now }, setTimeout: (f, ms) => { T.push([f, ms]); return T.length; }, clearTimeout: () => {}, tick: () => { ticks++; } });
@@ -8764,7 +8790,7 @@ const shortcutChecks = (async () => {
     ok(bx.pnBgOk(106000) === false && T.length === 1, 'reason: pn_bg_retry_piles_up');
     T[0][0](); ok(ticks === 1, 'reason: pn_bg_retry_not_ticking');
     ok(bx.pnBgOk(115000) === true, 'reason: pn_bg_never_again'); }
-  ok(ws.includes("    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); }") && ws.includes("finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1") && ws.includes("function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });"), 'reason: pn_bg_not_wired');
+  ok(ws.includes("    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); }") && ws.includes("finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1") && ws.includes("function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.bgDirty) { S.bgDirty = false; render(); } tick(true); } });"), 'reason: pn_bg_not_wired');
   // 9ad07 預覽 4 第 2 顆:背景只拉 slots(每次)+ inbox(隔一次);15 秒一次 ⇒ 30 秒內最多 3 個請求 ⇔ inbox 不是永遠不拉;沒配對不拉
   { const S = { paired: true }, got = [], bx2 = vm.createContext({ S, token: () => 't', soft: (q) => q.catch(() => null), get: async (u) => { got.push(u); return u === '/api/v1/slots' ? { slots: [{ card_id: 'c1', level: 1 }], counts: { 1: 1 }, counts_now: { 1: 1 }, as_of: 'x' } : { rows: [], counts: { urgent: 0 } }; } });
     const t0 = ws.indexOf('  function inboxTake(ib) {'), t1 = ws.indexOf('  async function loadCore() {');
@@ -11033,7 +11059,7 @@ const shortcutChecks = (async () => {
   ok(h.startsWith('<span class="lg sm you" data-crown="queen" tabindex="0" aria-label="你"><svg class="crn crk"') && h.includes('<svg class="crn crq"') && h.endsWith('<span class="tip">你</span></span>') && !/>你<\/span><\/span>$/.test(h.replace('<span class="tip">你</span>', '')), 'reason: crown_badge_shape ' + h.slice(0, 120));
   const N = mk(null, '<b>Andy</b>').youBadge();
   ok(N.includes('aria-label="&lt;b&gt;Andy&lt;/b&gt;"') && N.includes('<span class="tip">&lt;b&gt;Andy&lt;/b&gt;</span>') && !N.includes('<b>'), 'reason: crown_name_escaped');
-  ok(!ws.includes('<span class="lg sm you">你</span>') && (ws.match(/youBadge\(\)/g) || []).length === 6 && ws.includes("const who = mine ? youBadge() : `${logo(sOf(p.from_seat), 'sm')}") && ws.includes("const who = mine ? youBadge() : `${logo(fs, 'sm')}") && ws.includes('<div class="wk in"><span>${youBadge()} ') && ws.includes('<div class="wk in mine"><span>${youBadge()} '), 'reason: crown_four_sites_wired');
+  ok(!ws.includes('<span class="lg sm you">你</span>') && (ws.match(/youBadge\(\)/g) || []).length === 6 && ws.includes("const who = mine ? youBadge() : `${logo(sOf(p.from_seat), 'sm')}") && ws.includes("const who = mine ? youBadge() : `${logo(fs, 'sm')}") && ws.includes('<div class="wk in" data-k="st:${esc(String(m.message_id || m.created || \'\'))}"><span>${youBadge()} ') && ws.includes('<div class="wk in mine" data-k="${esc(ok)}"><span>${youBadge()} '), 'reason: crown_four_sites_wired');
   ok(ws.includes("S.meName = me && typeof me.name === 'string' && me.name.trim() ? me.name.trim().slice(0, 40) : '';"), 'reason: crown_name_from_contacts_self');
   for (const L of ['zh-TW', 'en', 'ja', 'ko']) { const i = ws.indexOf(L === 'zh-TW' ? "    'zh-TW': { brand:" : `    ${L}: { brand:`); const line = ws.slice(i, ws.indexOf('\n', i)); ok(i > 0 && ['you', 'crown', 'crown_auto', 'crown_king', 'crown_queen'].every((k) => line.includes(` ${k}: '`)), 'reason: crown_words_four_languages ' + L); }
   ok(ws.includes("crownRow = sub === 'on' && yc ? `<div class=\"hrow ycrown\">") && ws.includes("['auto', 'king', 'queen'].map((k) => `<button type=\"button\" class=\"k sm2\" data-youcrown=\"${k}\" aria-pressed=\"${yc === k}\">") && ws.includes('return tabs + bar + built + extra + crownRow + '), 'reason: crown_theme_row');
