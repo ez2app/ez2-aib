@@ -816,9 +816,10 @@ mod tests {
         assert_eq!(n, Some(2));
         let (at, seen) = told.expect("reason: not_told");
         assert_eq!(at, 2, "reason: told_another_n");
-        assert_eq!(seen, vec!["one"], "reason: told_after_the_record");
+        // texts() says each as "<n> <line>" (001c4 r40t4)
+        assert_eq!(seen, vec!["1 one"], "reason: told_after_the_record");
         let (_, recs) = read_all(&store, true);
-        assert_eq!(texts(&recs), vec!["one", "two"]);
+        assert_eq!(texts(&recs), vec!["1 one", "2 two"]);
     }
 
     fn plenty() -> Arc<AtomicU64> {

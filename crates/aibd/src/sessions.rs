@@ -4163,7 +4163,12 @@ mod tests {
         let ns: Vec<i64> = back.iter().filter_map(|v| v["n"].as_i64()).collect();
         assert_eq!(ns, vec![8, 9, 10], "reason: newest_not_kept");
         assert!(left, "reason: left_out_not_said");
-        assert_eq!(used, size * 3, "reason: bytes_miscounted");
+        // each record's own bytes (n 10 has one digit more than n 8, 9: 001c4 r40t4 550 / 549)
+        let want: usize = [8, 9, 10]
+            .iter()
+            .map(|n| rec(*n, &"a".repeat(100)).to_string().len())
+            .sum();
+        assert_eq!(used, want, "reason: bytes_miscounted");
         // forwards: the oldest three
         let mut on = page.clone();
         let (left, _) = fit_bytes(&mut on, size * 3 + size / 2, true);
