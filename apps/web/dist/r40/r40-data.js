@@ -15,7 +15,6 @@
     tok: { why: 'no_backend', say: '每一席每小時的 token' },
     'flow.tree': { why: 'not_wired', say: '開發流程的樹(要接 /api/v1/dev-flow/tree)' },
     'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與項數' },
-    models: { why: 'not_wired', say: '各家模型清單(要接 /api/v1/version 的 providers.models)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
@@ -88,7 +87,82 @@
   function startShell() {
     const s = document.createElement('script');
     s.src = 'shell.js';
+    s.onload = () => { try { afterShell(); } catch (e) { console.error('r40 afterShell', e); } };
     document.body.append(s);
+  }
+
+  /* ---------- shell.js 載入以後(b58db R40-0):shell.js 的頂層 const / function(S、MODELS、openAll …)在全域語彙範圍,這裡拿得到 ---------- */
+  const act = async (b) => {
+    const r = await fetch('/api/v1/act', { method: 'POST', headers: { Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }, body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; throw e; }
+    return j;
+  };
+  /** 五碼 → 完整 seat_id:畫面照 r40b 顯示五碼,送出時換回完整的(對話層也讀這張) */
+  const FULL = window.R40_FULL = {};
+  const fillFull = (sb) => { for (const s of (sb && sb.seats) || []) FULL[code(s.seat_id)] = s.seat_id; };
+  /** 各家模型:aibd 向帳號查到的才換掉 r40b 的清單;只有內建別名的那一家照舊 */
+  function models(M, v) {
+    for (const p of (v && v.capabilities && v.capabilities.providers) || []) {
+      const L = (p.models || []).filter((m) => m && m.id && m.source !== 'alias').map((m) => [String(m.id), String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id)]);
+      if (L.length) M[p.id] = L;
+    }
+  }
+  function afterShell() {
+    /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, sdKeep, close, to, notify, draw, chatSeat, last */
+    models(MODELS, api._ver);
+    // 對話層自己來問現在開好的是哪幾席(外框只在框建好之後補送 add,框還在載入時會漏)
+    window.R40_OPEN = () => S.open.filter((o) => o.st === 'ok').map(chatSeat);
+    // 已經在 AIB 首頁配對過才會走到這裡:r40b 的模擬指紋登入跳過,直接進主畫面
+    if (S && S.v === 'login') { S.v = 'main'; S.msg = ''; last = Date.now(); draw(); }
+    // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
+    // eslint-disable-next-line no-global-assign
+    openAll = function (L) {
+      const jobs = L.map((a, i) => {
+        const k = a.u + '-' + S.open.length + '-' + i;
+        if (!SDS || S.open.length && L.length === 1) { openTo('p:'); if (a.pj) openTo('p:' + a.pj); }
+        const tmp = a.seat === 'new' ? 'n' + Math.random().toString(16).slice(2, 6) : a.seat;
+        if (a.seat === 'new' && catOf(SD.in['h:' + a.u] || '')) SD.in['a:' + tmp] = SD.in['h:' + a.u];
+        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: modelName(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait' });
+        return { k, a, tmp };
+      });
+      S.room = ''; S.as.clear(); sdKeep(); close(); to('talk');
+      const me = S;
+      jobs.forEach(({ k, a, tmp }, i) => {
+        const open = a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
+          : act(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
+        open.then((r) => {
+          if (S !== me) return;
+          const o = S.open.find((x) => x.k === k); if (!o) return;
+          const id = r.seat_id || (r.seat && r.seat.seat_id), c = code(id);
+          if (id) FULL[c] = id;
+          if (c && c !== tmp) { if (SD.in['a:' + tmp]) { SD.in['a:' + c] = SD.in['a:' + tmp]; delete SD.in['a:' + tmp]; sdKeep(); } o.code = c; }
+          o.st = 'ok';
+          notify(o.n + ' 開好了', '可以開始派工', k);
+          if (i === jobs.length - 1 && !S.first) S.first = [Math.round((Date.now() - S.t0) / 1000), S.clicks];
+          draw();
+        }, (e) => {
+          if (S !== me) return;
+          const o = S.open.find((x) => x.k === k); if (!o) return;
+          o.st = 'bad'; notify(o.n + ' 沒有開成', String(e.code || e.message || e), k); draw();
+        });
+      });
+    };
+    // 「新增專案」:r40b 先在畫面加一列(isNew),這裡送真的 dev_flow_project_create,成功後換成 aibd 給的 id
+    document.addEventListener('submit', (e) => {
+      if (!e.target || e.target.id !== 'np') return;
+      const n = ((document.getElementById('npi') || {}).value || '').trim(); if (!n) return;
+      setTimeout(() => {
+        const p = S.P.find((x) => x.isNew && x.t === n && /^n\d+$/.test(x.id)); if (!p) return;
+        act({ type: 'dev_flow_project_create', name: n, idem_key: 'r40-' + p.id }).then((r) => {
+          const id = (r.project && r.project.id) || r.id; if (!id) return;
+          const was = p.id; p.id = String(id); p.isNew = false;
+          if (S.ps.delete(was)) S.ps.add(p.id);
+          if (SD.in['p:' + was]) { SD.in['p:' + p.id] = SD.in['p:' + was]; delete SD.in['p:' + was]; sdKeep(); }
+          draw();
+        }, (err) => { console.warn('r40: 專案沒建成', err); });
+      }, 0);
+    }, true);
   }
   async function boot() {
     if (!tok()) {
@@ -105,6 +179,8 @@
       get('/api/v1/sessions').catch(() => null),
     ]);
     api.VN = { cur: String((ve && ve.version) || ''), at: '', next: '' };
+    api._ver = ve;
+    fillFull(se);
     const vs = document.getElementById('ver');
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
     api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj), people: people(pe, se, ss), brains: brains(br) };

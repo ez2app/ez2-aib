@@ -1,0 +1,96 @@
+/* r40 對話層的真資料 R40-0(b58db 12-15;MAP-r40b-real §1 K7、K8)。chat.html 裡放在 chat-boot.js 之後、ws.js 之前。
+   chat-boot.js(39ac5)放好空的全域變數和 /now;這支把共同對話接上真 aibd:
+   - window.__posts ← GET /api/v1/threads/{共同對話}(每 2 秒;頁面看不到時 15 秒)。同一個陣列,只換內容(chat-group40 一開始就抓住它)
+   - window.__say() → thread_send(@ 誰就 to 誰;沒 @ 就只寫進對話、不點名;@ 全部 = "all")
+   - window.__act   保持同一個物件(chat-group40 一開始就抓住它):chat-boot 每 15 秒換一個新的物件進來,這裡把內容搬進原本那個
+   - 外框送來的 add / nm / at(r40b 的 chat-pre40 原本處理的三種),再加上每一輪跟外框對一次開好的席(框還在載入時 add 會漏)
+   畫面用五碼(照 r40b);送出時換回完整 seat_id(外框的 R40_FULL)。圖片、引用、遇事不決:跳「這個功能還沒接上」,文字照送。 */
+(function () {
+  'use strict';
+  const SE = window.__SEATS || (window.__SEATS = []);
+  const TITLE = window.__TITLE || '共同對話';
+  const FULL = () => { try { return parent.R40_FULL || {}; } catch (e) { return {}; } };
+  const full = (c) => FULL()[c] || ('seat_' + c);
+  const code = (s) => String(s || '').replace(/^seat:/, '').replace(/^seat_/, '').slice(0, 5);
+  const say = () => {
+    const p = document.createElement('div');
+    p.className = 'r40-todo-say'; p.setAttribute('role', 'status'); p.textContent = '這個功能還沒接上';
+    document.body.append(p); setTimeout(() => p.remove(), 2600);
+  };
+  const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
+  async function api(method, path, body) {
+    const h = { Authorization: 'Bearer ' + tok() };
+    if (body) h['Content-Type'] = 'application/json';
+    const r = await fetch(path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; throw e; }
+    return j;
+  }
+  const act = (b) => api('POST', '/api/v1/act', b);
+
+  /* __act 保持同一個物件 */
+  const ACT = window.__act || {};
+  Object.defineProperty(window, '__act', { configurable: true, get: () => ACT, set: (v) => { for (const k of Object.keys(ACT)) delete ACT[k]; Object.assign(ACT, v || {}); } });
+
+  /* ---------- 共同對話 ---------- */
+  const PO = window.__posts || (window.__posts = []);
+  let tid = '', sig = '', busy = false;
+  const toLocal = (p) => {
+    const k = p.sender_kind, f = k === 'human' ? 'andy' : k === 'system' ? 'system' : 'seat_' + code(p.from_seat);
+    const to = (p.to || []).map(code), reads = {};
+    for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const t = typeof x === 'string' ? Date.now() : (Date.parse(x.at || '') || Date.now()); if (s) reads[code(s)] = t; }
+    const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : p.body, created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
+    if (p.reply_to) m.re = p.reply_to;
+    if (to.length > 1) m.ask = to;
+    return m;
+  };
+  async function openThread(L) {
+    const r = await act({ type: 'thread_open', title: TITLE, reuse: 'title', members: L.map((s) => ({ seat: full(s.id), role: 'observer' })) });
+    tid = (r.thread && r.thread.thread_id) || r.thread_id || tid;
+  }
+  async function pull() {
+    if (busy) return; busy = true;
+    try {
+      if (!tid) await openThread(SE);
+      const t = await api('GET', '/api/v1/threads/' + encodeURIComponent(tid));
+      const L = (t.posts || []).map(toLocal);
+      const s = L.map((m) => m.id + ':' + Object.keys(m.reads).length + ':' + m.calls.map((c) => c.status).join('')).join('|');
+      if (s !== sig) {
+        const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
+        sig = s; PO.length = 0; PO.push(...L);
+        if (window.__grp) window.__grp.changed(fresh.length > 0, fresh.some((m) => m.from_seat === 'andy'));
+      }
+    } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; }
+  }
+  /* chat-group40 的 own() 叫這支:to = ['seat_<五碼>', …] */
+  window.__say = (body, to) => {
+    const c = (window.__compose && window.__compose.take()) || { re: '', imgs: [] };
+    if ((c.imgs && c.imgs.length) || c.re || /遇事不決/.test(body || '')) say();
+    const r = c.re && PO.find((x) => x.id === c.re);
+    if (!to.length && r && r.from_seat.startsWith('seat_')) to = [r.from_seat];
+    const b = { type: 'thread_send', thread_id: tid, body, idem_key: 'r40-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+    if (to.length && to.length === SE.length) b.to = 'all'; else if (to.length) b.to = to.map((x) => full(code(x)));
+    (tid ? Promise.resolve() : openThread(SE)).then(() => { b.thread_id = tid; return act(b); })
+      .then(() => { sig = ''; pull(); }, (e) => { say(); console.warn('r40 送出:', e.code || e.message); });
+  };
+
+  /* ---------- 外框送來的 ---------- */
+  function add(s) {
+    if (!s || SE.some((x) => x.id === s.id)) return;
+    SE.push(s);
+    // 新的席也要是共同對話的成員才能被 @(reuse 會補上缺的成員)
+    if (tid) openThread([s]).catch(() => {});
+    if (window.__grp) window.__grp.changed();
+    if (window.__dlg && window.__dlg.place) window.__dlg.place();
+  }
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.origin !== location.origin || !e.data) return;
+    if (e.data.add) add(e.data.add);
+    if (e.data.nm) { const q = e.data.nm, x = SE.find((v) => v.id === q.id); if (x) { x.n = q.n; if (window.__grp) window.__grp.changed(); } }
+    if ('at' in e.data && window.__dlg) window.__dlg.go(e.data.at);
+  });
+  const sync = () => { let L = []; try { L = parent.R40_OPEN ? parent.R40_OPEN() : []; } catch (e) { return; } L.forEach(add); };
+
+  const loop = () => { sync(); pull(); setTimeout(loop, document.hidden ? 15000 : 2000); };
+  setTimeout(loop, 300);
+})();
