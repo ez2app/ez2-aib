@@ -1,0 +1,60 @@
+/* AIB 主機外掛的樣子(b58db 12-15;樣稿 ~/wt.noindex/host-mock-9ad07/host-bar-fullpage.html、host-bar-mock.html 照搬，金色換成佈景變數) */
+.hbh{--hok:#5fd08f;--hwarn:#e8b93a;--hhot:#ff9a3c;--hbad:#ff6b5b;--hoff:#5a5446}
+/* 極光(樣稿 .box::before / ::after 的樣子):漸層本身不動，轉的是 i 那一塊(transform),光暈的模糊與框線的遮罩都是固定的 */
+.hbx{position:relative;display:inline-grid;place-items:center;border-radius:7px;padding:2px;isolation:isolate}
+.hbx>svg{position:relative}
+.hbx .hau,.hbx .har{position:absolute;pointer-events:none;overflow:hidden}
+.hbx .hau{inset:-7px;border-radius:13px;filter:blur(12px);opacity:.5;z-index:-1}
+.hbx .har{inset:0;border-radius:7px;padding:1.4px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.hbx .hau i,.hbx .har i{position:absolute;left:50%;top:50%;width:160px;height:160px;margin:-80px 0 0 -80px;will-change:transform}
+.hbx .hau i{background:conic-gradient(transparent 0deg,var(--au1,transparent) 70deg,transparent 150deg,var(--au2,transparent) 220deg,transparent 300deg,var(--au1,transparent) 360deg)}
+.hbx .har i{background:conic-gradient(transparent 0deg,var(--au1,transparent) 60deg,transparent 120deg,var(--au2,transparent) 200deg,transparent 260deg,var(--au1,transparent) 320deg,transparent 360deg)}
+.hbx.still .hau,.hbx.still .har{opacity:.3}
+.hbh[data-s=off] .hbx .hau,.hbh[data-s=off] .hbx .har{opacity:.25}
+svg.rk{width:104px;height:28px;overflow:visible}
+svg.rkv{width:24px;height:40px;overflow:visible}
+.rk .case,.rkv .case{fill:var(--gold-cap,#211d14);stroke:color-mix(in srgb,var(--gold3) 35%,transparent);stroke-width:1}
+.rk .u,.rkv .u{fill:var(--gold-cap,#151209);stroke:var(--gold-line,#3a3220);stroke-width:.6}
+.rk .bay,.rkv .bay{fill:var(--gold-hov,#2a2418)}
+.rk .vent{stroke:var(--gold-line,#3a3220);stroke-width:.7}
+.rk .led,.rkv .led{fill:var(--hoff)}
+.hbh[data-s=ok] .led.p{fill:var(--hok);filter:drop-shadow(0 0 2px var(--hok))}
+.hbh[data-s=busy] .led.p{fill:var(--hwarn);filter:drop-shadow(0 0 2px var(--hwarn))}
+.hbh[data-s=lowd] .led.p{fill:var(--hhot);filter:drop-shadow(0 0 2px var(--hhot))}
+.hbh[data-s=off] .led.p{fill:var(--hbad);opacity:.8}
+.hbx .hled{position:absolute;border-radius:50%;background:var(--gold);opacity:.15;will-change:opacity;pointer-events:none}
+.hbx .hfan{position:absolute;will-change:transform;pointer-events:none}
+.hbx .hfan svg{display:block;width:100%;height:100%;overflow:visible}
+.hbh[data-s=off] .hbx .hled{opacity:.15!important}
+.fanr{fill:none;stroke:var(--hoff);stroke-width:.8}
+.fanb{stroke:var(--gold3);stroke-width:1.2;fill:none;stroke-linecap:round}
+.cpuln{fill:none;stroke:var(--gold);stroke-width:1.1;opacity:.9}
+.diskbar{fill:var(--gold3)}.diskbg{fill:var(--gold-hov,#2a2418)}
+.hbh[data-s=lowd] .diskbar{fill:var(--hhot)}
+.hbh[data-s=off] .cpuln{opacity:.15}
+.hbx .hplate{font-size:5px;font-weight:600;fill:var(--dim);letter-spacing:.2px}
+/* 面板(樣稿 .pop) */
+.hbpop h2{margin:0;font-size:17px;color:var(--gold);display:flex;align-items:center;gap:8px}
+.hbpop h2 small{color:var(--dim);font-size:12px;font-weight:400}
+.hbpop .hpx{margin-left:auto;cursor:pointer;color:var(--dim);background:none;border:0;font:inherit;font-size:14px}
+.hbpop .hpg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+.hbpop .hpg[hidden]{display:none}
+.hbpop .g{background:color-mix(in srgb,var(--gold) 5%,var(--panel));border:1px solid var(--line);border-radius:10px;padding:6px 8px;font-size:11px;color:var(--dim)}
+.hbpop .g b{display:block;font-size:15px;color:var(--text)}
+.hbpop .sec{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.hbpop .sec[hidden]{display:none}
+.hbpop .sec h3{margin:0 0 6px;font-size:12px;color:var(--gold);font-weight:600}
+.hbpop .row{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;padding:3px 0}
+.hbpop .row .d{color:var(--dim)}
+.hbpop .th{display:flex;gap:8px;align-items:center;font-size:12.5px;flex-wrap:wrap}
+.hbpop .th input[type=number]{width:58px;background:color-mix(in srgb,var(--gold) 5%,var(--panel));border:1px solid var(--line);color:var(--text);border-radius:6px;padding:2px 6px;font:inherit}
+.hbpop .ck{display:flex;gap:5px;align-items:center;font-size:12.5px;margin:3px 0}
+.hbpop .hpb{margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hbpop .btn{border:1px solid var(--gold3);background:transparent;color:var(--gold);border-radius:999px;padding:5px 12px;font-size:12.5px;cursor:pointer;font-family:inherit}
+.hbpop .btn.pri{background:var(--gold);color:var(--gold-ink,#1a1405);font-weight:600}
+.hbpop .btn:disabled{opacity:.5;cursor:default}
+.hbpop .cl{margin-top:8px}.hbpop .cl .row{border-bottom:1px dashed var(--line)}
+.hbpop .note{font-size:11px;color:var(--dim);margin:6px 0 0}
+.hbpop .note.bad{color:#ff6b5b}
+.hbpop .note[hidden]{display:none}
+.hbpop .tag{font-size:10px;border:1px dashed var(--dim);color:var(--dim);border-radius:6px;padding:0 5px}

@@ -14263,6 +14263,40 @@ lateChecks.push((async () => {
   ok(rd.includes("sc.src = 'r40-src.js';") && sh.includes("${window.r40src?window.r40src.tag(o.code):''}</span>`;") && gp.includes("bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;")
     && cd.includes("for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) addEventListener(k, srcClick, true);") && rd.includes("'seat.src': { why: 'not_wired'"), 'reason: r40_src_hooked');
 })());
+// r40 主機列(r40-slots.js 外框插槽 + ctx、widgets/aib-host/ 外掛;b58db 12-15;外掛規格 v1 r2 §2 §3.1 §8,9ad07 SPEC-host-plugin-seat-source B)
+lateChecks.push((async () => {
+  const W = path.join(__dirname, '../dist/r40/widgets'), sl = fs.readFileSync(path.join(W, 'r40-slots.js'), 'utf8'), ah = fs.readFileSync(path.join(W, 'aib-host/aib-host.js'), 'utf8');
+  const wj = fs.readFileSync(path.join(W, 'r40-widgets.js'), 'utf8'), hc = fs.readFileSync(path.join(W, 'aib-host/aib-host.css'), 'utf8'), rh = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8');
+  const man = JSON.parse(fs.readFileSync(path.join(W, 'aib-host/aib-plugin.json'), 'utf8'));
+  // 狗糧(規格 §7):外掛碼只走 ctx,不 fetch、不打 /api、不寫瀏覽器儲存
+  ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|parent\./.test(ah), 'reason: r40_host_plugin_only_ctx');
+  ok(man.schema === 'aib-plugin/v1' && man.name === 'aib-host' && man.kind === 'bundle' && man.default === 'auto' && JSON.stringify(man.permissions.acts) === '["host_limits_get","host_limits_set","host_clean_plan"]' && man.permissions.data[0] === 'host.samples@1' && !JSON.stringify(man).includes('files.delete'), 'reason: r40_host_manifest');
+  ok(wj.includes("sl.src = 'widgets/r40-slots.js';") && sl.includes("s.src = 'widgets/aib-host/aib-host.js';") && rh.includes('addHost() { if (!window.r40owner) return; F.err = \'\'; fOpen(); }'), 'reason: r40_hostbar_loaded');
+  // 共用 rAF:整支只有一個 requestAnimationFrame 呼叫點、≤ 30 fps、藏起來不叫;外掛本身不自己開 rAF / setInterval
+  ok((sl.match(/requestAnimationFrame\(/g) || []).length === 2 && sl.includes('if (t - rafLast >= 33)') && sl.includes('if (document.hidden || !RAF.size) return;') && !/requestAnimationFrame|setInterval|setTimeout/.test(ah), 'reason: r40_hostbar_one_raf');
+  // 動的東西只改 transform / opacity(合成器),不改 SVG 屬性、不換 innerHTML
+  { const fr = ah.slice(ah.indexOf('ctx.raf((dt0) => {'), ah.indexOf('return () => { off1(); off2(); };'));
+    ok(fr.includes('ai.style.transform = rot; ri.style.transform = rot;') && fr.includes('R.fan.style.transform = `rotate(') && fr.includes('R.la.style.opacity = on') && !/setAttribute|innerHTML|append\(/.test(fr) && hc.includes('will-change:transform'), 'reason: r40_hostbar_anim_compositor'); }
+  // 外掛的資料面:vm 實跑
+  let plug = null; const box = { window: { __r40Slots: { reg: (d) => { plug = d; } } }, document: {}, Math, Date, JSON, String, Number, Array, Object };
+  vm.createContext(box); vm.runInContext(ah, box);
+  const t = Math.floor(Date.now() / 1000), D = { hosts: [
+    { name: 'andymini', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { c: 62 }, lease: { seat: 'ebab8', run: '編譯', queue: 1 } },
+    { name: 'pro13', kind: 'managed', state: 'offline', why: '金鑰不對', sampled_at: t },
+    { name: 'eu01', kind: 'managed', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, low: { below: true } },
+    { name: 'ez-shop', kind: 'ez2', state: 'ok', why: '到期 2027-03-01' }, { kind: 'x' }] };
+  plug._t.feed(D);
+  ok(JSON.stringify(plug.hosts(D)) === '["andymini","pro13","eu01","ez-shop"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
+  const st = plug.hosts(D).map((k) => plug._t.stOf(D.hosts.find((h) => h.name === k))).join();
+  ok(st === 'busy,off,lowd,ok', 'reason: r40_host_states ' + st);
+  ok(plug.tip('andymini').includes('CPU 78% · 記憶體 61%') && plug.tip('andymini').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('pro13').includes('連不上:金鑰不對') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU'), 'reason: r40_host_tip');
+  const a1 = plug._t.aurora(50.4, 'ok'), a2 = plug._t.aurora(51.1, 'ok');
+  ok(JSON.stringify(a1) === JSON.stringify(a2) && plug._t.aurora(0, 'off')[0] === 'hsl(40 12% 40%)', 'reason: r40_host_aurora_steps ' + a1 + a2);
+  ok(ah.includes('確認清理 ${gb(sum)}</button>') && ah.includes('data-hpl="clean" disabled') && ah.includes('真的刪還沒接上(送審中),現在只列出') && !ah.includes("'host_clean_run'") && ah.includes('Ez2 主機只看狀態'), 'reason: r40_host_clean_not_faked');
+  // 外框 ctx:只准宣告過的動作 / 資料流;mount 丟例外或超過 50 ms 那一格不出現
+  ok(sl.includes("if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' }));") && sl.includes("if (!data.includes(name)) return Promise.reject(Object.assign(new Error('not_declared')")
+    && sl.includes("if (typeof off !== 'function' || performance.now() - t0 > 50) {") && sl.includes('if (!HB.on()) {') && sl.includes("return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length);"), 'reason: r40_hostbar_ctx_rules');
+})());
 // r40 AI 登入的 OAuth(b58db 12-15;9ad07 排):加一組(acct_add method oauth)/ 重綁(provider_relogin + account_id)照 ws.js relogin()
 lateChecks.push((async () => {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');

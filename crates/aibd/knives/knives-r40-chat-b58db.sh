@@ -352,3 +352,19 @@ k r40/r40-src.js "const atLimit = (a) => a.level === 'full' || " "const atLimit 
 k r40/r40-src.js "  for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) window.addEventListener(k, onClick, true);" "  window.addEventListener('click', onClick, true);"
 # CK175 外框沒載 r40-src.js(r40_src_hooked)
 k r40/r40-data.js "sc.src = 'r40-src.js';" "sc.src = '';"
+# CK177 主機外掛自己 fetch(沒走 ctx;規格 §7 狗糧)(r40_host_plugin_only_ctx;9ad07 SPEC-host-plugin-seat-source B)
+k r40/widgets/aib-host/aib-host.js "const S = window.__r40Slots; if (!S) return;" "const S = window.__r40Slots; if (!S) return; fetch('/api/v1/x');"
+# CK178 共用 rAF 不限 30 fps(r40_hostbar_one_raf;效能守則 4)
+k r40/widgets/r40-slots.js "if (t - rafLast >= 33) {" "if (true) {"
+# CK179 風扇改回每格改 SVG 屬性(會重新排版)(r40_hostbar_anim_compositor;效能守則 5)
+k r40/widgets/aib-host/aib-host.js "R.fan.style.transform = \`rotate(\${A.fan.toFixed(1)}deg)\`;" "R.fan.setAttribute('transform', \`rotate(\${A.fan.toFixed(1)})\`);"
+# CK180 連不上的主機不畫成暗灰(r40_host_states)
+k r40/widgets/aib-host/aib-host.js "(!h || h.state === 'offline' ? 'off' :" "(!h ? 'off' :"
+# CK181 「確認清理」假裝能按(真的刪還沒接上)(r40_host_clean_not_faked)
+k r40/widgets/aib-host/aib-host.js "data-hpl=\"clean\" disabled title" "data-hpl=\"clean\" title"
+# CK182 ctx.act 不擋清單外的動作(r40_hostbar_ctx_rules;規格 §3.1)
+k r40/widgets/r40-slots.js "if (!perm.includes(type)) return Promise.reject(" "if (false) return Promise.reject("
+# CK183 小工具列不載插槽(主機列不出現)(r40_hostbar_loaded)
+k r40/widgets/r40-widgets.js "sl.src = 'widgets/r40-slots.js';" "sl.src = '';"
+# CK184 極光顏色每一格都換(沒分段)(r40_host_aurora_steps)
+k r40/widgets/aib-host/aib-host.js "const t = Math.round(Math.min(1, ld / 100) * 20) / 20, f = (x) => Math.round(x);" "const t = Math.min(1, ld / 100), f = (x) => x;"
