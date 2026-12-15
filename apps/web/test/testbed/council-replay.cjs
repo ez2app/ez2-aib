@@ -27,7 +27,7 @@ function at(sec) {
   });
   return {
     thread: Object.assign({}, DOC.thread, { posts }),
-    council: sec >= DOC.council_ready_at ? DOC.council : null,
+    council: sec >= DOC.council_ready_at ? Object.assign({}, DOC.council, { marks: (DOC.council.marks || []).filter((m) => secOf(m.at) <= sec) }) : null,
     media: DOC.media,
   };
 }
@@ -79,7 +79,7 @@ function check(d) {
     byId.set(p.message_id, p);
   }
   // 每一樣都要有:發起、3 位回答、1 位總結、會議結束卡;互相回覆(一般貼文回別席);情緒;表情;一張圖
-  if (kinds.ask !== 1 || kinds.answer !== 3 || kinds.sum !== 1 || kinds.meeting !== 1) f.push('council posts ' + JSON.stringify(kinds) + ', want ask 1 answer 3 sum 1 meeting 1');
+  if (kinds.ask !== 1 || kinds.answer !== 3 || kinds.sum !== 1 || kinds.meeting !== 1) f.push('council posts ' + JSON.stringify(kinds) + ', want ask 1 answer 3 sum 1 meeting 1 (review 1)');
   const ask = posts.find((p) => p.council_kind === 'ask') || {};
   const answerers = posts.filter((p) => p.council_kind === 'answer').map((p) => p.from_seat.replace(/^seat:/, ''));
   if ((ask.members || []).slice().sort().join() !== answerers.slice().sort().join()) f.push('the answers are not from the asked members');
@@ -103,6 +103,15 @@ function check(d) {
   if (!Array.isArray(kb.not_changed) || kb.not_changed.some((x) => !x || !x.what || !x.why)) f.push('not_changed is [{what, why}]');
   const want = ['結論:' + k.verdict, kb.agreed, kb.changes].filter(Boolean).join('\n');
   if (sum.body !== want || sum.verdict !== k.verdict) f.push('the sum post is not sum_text of the conclusion');
+  // 你決定(18992 6da491997 threads_council review_text):system:aibd、choice you_ok | you_back、沒有 verdict、在會議結束之後、只有一則
+  const rv = posts.filter((p) => p.council_kind === 'review');
+  const RT = { go: '你決定:照結論開工', revise: '你決定:照結論修改', stop: '你決定:照結論停下' };
+  if (rv.length !== 1) f.push(rv.length + ' review posts, want 1');
+  for (const p of rv) {
+    const wantBody = p.choice === 'you_back' ? '你決定:再討論' : RT[k.verdict] || '你決定:照結論走';
+    if (p.from_seat !== 'system:aibd' || !['you_ok', 'you_back'].includes(p.choice) || 'verdict' in p || p.body !== wantBody || p.reply_to !== ask.message_id) f.push('review post is not review_text of the choice: ' + p.body);
+    if (!(c.marks || []).some((m) => m.member === '' && m.kind === p.choice)) f.push('the council has no ' + p.choice + ' mark');
+  }
   if (d.council_ready_at < (d.steps.find((s) => s.post.council_kind === 'meeting') || {}).at) f.push('the council is read before the meeting card');
   return f;
 }

@@ -114,5 +114,7 @@ tb council-replay.cjs "if (!p || p.body !== a.text) f.push(" "if (false) f.push(
 tb council-replay.cjs "      if (b.toString('latin1', 1, 4) !== 'PNG' ||" "      if (false && b.toString('latin1', 1, 4) !== 'PNG' ||" the_council_replay_has_every_part_and_the_aibd_shapes
 # CR5 verdict 不在 go / revise / stop 也過(b58db 12-16 指正的形狀)
 tb council-replay.cjs "  if (!['go', 'revise', 'stop'].includes(k.verdict) || kb.verdict !== k.verdict) f.push(" "  if (false) f.push(" the_council_replay_has_every_part_and_the_aibd_shapes
+# CR6 「你決定」那則的字不照 review_text 也過(18992 6da491997)
+tb council-replay.cjs "|| p.body !== wantBody ||" "||" the_council_replay_has_every_part_and_the_aibd_shapes
 # SV7 少一份結果也算過
 tb svg-check.cjs "    if (!r) { out.push([b.name, false, 'no result']); continue; }" "    if (!r) continue;" a_cleaner_that_lets_things_through_or_refuses_all_is_caught

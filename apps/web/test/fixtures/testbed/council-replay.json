@@ -5,7 +5,8 @@
   "情緒 mood 只在一般貼文上(互相回覆那 3 句);aibd 代貼的會議回答、結論沒有 mood(threads.rs:aibd brings a turn answer back with none)",
   "開會卡的完整對話來自 council.answers + conclusion;互相回覆的 3 句是一般貼文，不在會議記錄裡",
   "結論貼文的 from_seat:r40w 3cbb5e9e2f 真的回 \"seat:seat:seat_…\"(threads_council 對已帶 seat: 的 by 又加一次，b58db 12-16 實測，已回 18992)。這裡放修好後該有的 \"seat:seat_…\"",
-  "結論形狀照 dev_flow_council.rs Conclusion:verdict 只有 go / revise / stop;body {verdict, per_member [{member, said}], agreed, changes, not_changed [{what, why}]};結論貼文的字 = sum_text:「結論:<verdict>」+ agreed + changes(b58db 12-16 指正)"
+  "結論形狀照 dev_flow_council.rs Conclusion:verdict 只有 go / revise / stop;body {verdict, per_member [{member, said}], agreed, changes, not_changed [{what, why}]};結論貼文的字 = sum_text:「結論:<verdict>」+ agreed + changes(b58db 12-16 指正)",
+  "review 那則(你決定:…)照 18992 6da491997 threads_council.rs review_text / wrote:system:aibd、choice you_ok | you_back、reply_to 問題那則、沒有 verdict;一場會只寫一次。6da491997 還沒編譯過(linmini 18992-si-6da491997 排隊中),欄位若變 18992 會說"
  ],
  "seats": [
   {
@@ -250,6 +251,26 @@
     "council": "dfcn_r40replay01",
     "reply_to": "q_000000005eed0001"
    }
+  },
+  {
+   "at": 180,
+   "post": {
+    "message_id": "q_000000005eed000a",
+    "thread_id": "t_r40replay0000001",
+    "from_seat": "system:aibd",
+    "sender_kind": "system",
+    "body": "你決定:照結論開工",
+    "created": "2026-12-16T10:33:00+08:00",
+    "to": [],
+    "cc": [],
+    "calls": [],
+    "read_by": [],
+    "auto": "council",
+    "council_kind": "review",
+    "council": "dfcn_r40replay01",
+    "choice": "you_ok",
+    "reply_to": "q_000000005eed0001"
+   }
   }
  ],
  "rx": {
@@ -281,7 +302,7 @@
   ]
  },
  "reads": {
-  "at": 160,
+  "at": 190,
   "readers": [
    "human:andy",
    "seat:seat_aaaa01b2c3d4e5f6",
@@ -393,7 +414,14 @@
    "by": "seat:seat_dddd04e5f6a7b8c9",
    "at": "2026-12-16T10:32:30+08:00"
   },
-  "marks": []
+  "marks": [
+   {
+    "member": "",
+    "kind": "you_ok",
+    "by": "human:andy",
+    "at": "2026-12-16T10:33:00+08:00"
+   }
+  ]
  },
  "council_ready_at": 152,
  "media": {
