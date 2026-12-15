@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# 訊息內文的 markdown 顯示(9ad07 12-15,Andy「對話中顯示的是 markdown 語法」;ws.js mdHtml、r40 泡泡 window.__aibMd):
+# 先整段 esc 再轉、原文的字不變成標籤或屬性、只用 class;套在單席、共同對話、r40 泡泡、討論串,預覽與輸入框不轉。
+# Each, broken, turns the_page_is_checked_without_a_browser (apps/web/test/ws-static.test.cjs, md_*) red.
+# os=unix: page_static runs node (Windows not_yet_windows_verified).
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+kf() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+W=apps/web/dist/ws.js
+# MD1 沒先 esc 就轉(reason: sf_lazy_open_renders_full —— 那支用真的 mdHtml 畫有 <b> 的全文,比 md_no_raw_tag 先紅)
+kf $W "    const L = esc(src).replace(/\r\n?/g, '\n').split('\n'), seg = [];" "    const L = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n'), seg = [];"
+# MD2 行內碼把跳脫還原(reason: md_no_raw_tag)
+kf $W '`<code class="md-c">${p.slice(1, -1)}</code>`' '`<code class="md-c">${p.slice(1, -1).replace(/&lt;/g, "<").replace(/&gt;/g, ">")}</code>`'
+# MD3 ``` 區塊把跳脫還原(reason: md_no_raw_tag)
+kf $W '<pre class="md-pre"><code>${code.join('"'"'\n'"'"')}</code></pre>' '<pre class="md-pre"><code>${code.join('"'"'\n'"'"').replace(/&lt;/g, "<")}</code></pre>'
+# MD4 連結做成可點的 <a>(reason: md_link_text_only)
+kf $W "[^()\s]*\)/gi, '\$1')" "[^()\s]*\)/gi, '<a class=\"md-a\">\$1</a>')"
+# MD5 粗體沒轉(reason: md_bold_escapes)
+kf $W '(/\s$/.test(b) ? m : `<b class="md-b">${b}</b>`)' '(/\s$/.test(b) ? m : m)'
+# MD6 行內碼排在粗體之後才切(碼裡的 ** 被轉)(reason: md_code_before_bold)
+kf $W "const mdInline = (s) => s.split(/(\`[^\`\n]+\`)/)" "const mdInline = (s) => s.replace(/\*\*(?=\S)(.+?)\*\*/g, '<b class=\"md-b\">\$1</b>').split(/(\`[^\`\n]+\`)/)"
+# MD7 標題沒轉(reason: md_heading)
+kf $W '      if (hd) { seg.push(' '      if (hd && false) { seg.push('
+# MD8 清單沒轉(reason: md_ul)
+kf $W '      if (ul.test(ln) || ol.test(ln)) {' '      if ((ul.test(ln) || ol.test(ln)) && false) {'
+# MD9 編號清單不照起始數字(reason: md_ol)
+kf $W "\${first !== 1 ? \` start=\"\${first}\"\` : ''}" "\${first !== 1 ? '' : ''}"
+# MD10 區塊之間多塞換行(pre-wrap 會多出空行)(reason: md_fence)
+kf $W "out += (k && !g.b && !seg[k - 1].b ? '\n' : '') + g.h;" "out += (k ? '\n' : '') + g.h;"
+# MD11 單席輸出卡改回純 esc(reason: md_seat_out)
+kf $W '<div class="body">${mdHtml(text)}</div>' '<div class="body">${esc(text)}</div>'
+# MD12 共同對話改回純 esc(reason: md_shared_thread)
+kf $W "const body = typeof txt === 'string' ? mdHtml(txt) :" "const body = typeof txt === 'string' ? esc(txt) :"
+# MD13 單席預覽列也轉(預覽要純文字)(reason: md_preview_and_input_plain)
+kf $W '<span class="msg-pv">${esc(String(text).replace(' '<span class="msg-pv">${mdHtml(String(text).replace('
+# MD14 r40 泡泡不走 markdown(reason: md_r40_bubble)
+kf apps/web/dist/r40/chat-group40.js 'const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,' 'const body=(t)=>{let h=E(t).replace(ALLG,'
+# MD15 r40 搬法少了 C11(重搬會把泡泡改回去)(reason: md_r40_bubble)
+kf apps/web/tools/r40-chat.mjs "\"const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,\", 'C11'" "\"const body=(t)=>{let h=E(t).replace(ALLG,\", 'C11'"
+# MD16 樣式少了 class(reason: md_css_classes)
+kf apps/web/dist/ws.css '.md-b{font-weight:700}' '.md-x{font-weight:700}'
+# MD17 轉出來的字帶 inline style(CSP 擋)(reason: page_csp_inline_style —— 既有的 CSP 守門先紅)
+kf $W '`<div class="md-h md-h${hd[1].length}">' '`<div class="md-h md-h${hd[1].length}" style="">'
+echo "knives-md-render: 全咬"

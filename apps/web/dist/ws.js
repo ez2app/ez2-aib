@@ -113,6 +113,40 @@
   };
   const el = document.getElementById('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,
+  // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、`行內碼`、``` 區塊、- / * / 1. 清單、# / ## / ### 標題;[字](網址) 只留字,不做外部連結。
+  // 輸入框與草稿不轉;預覽列、第一行照舊純文字。r40 共同對話的泡泡經 window.__aibMd 共用同一份。
+  const mdInline = (s) => s.split(/(`[^`\n]+`)/).map((p, k) => (k % 2 ? `<code class="md-c">${p.slice(1, -1)}</code>` : p
+    .replace(/\[([^\]\n]+)\]\((?:https?:|mailto:|\/|\.\/|#)[^()\s]*\)/gi, '$1')
+    .replace(/\*\*(?=\S)(.+?)\*\*/g, (m, b) => (/\s$/.test(b) ? m : `<b class="md-b">${b}</b>`)))).join('');
+  function mdHtml(src) {
+    const L = esc(src).replace(/\r\n?/g, '\n').split('\n'), seg = [];
+    for (let i = 0; i < L.length;) {
+      const ln = L[i];
+      if (/^\s*```/.test(ln)) {
+        const code = [];
+        for (i++; i < L.length && !/^\s*```\s*$/.test(L[i]); i++) code.push(L[i]);
+        i++;
+        seg.push({ b: true, h: `<pre class="md-pre"><code>${code.join('\n')}</code></pre>` });
+        continue;
+      }
+      const hd = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(ln);
+      if (hd) { seg.push({ b: true, h: `<div class="md-h md-h${hd[1].length}">${mdInline(hd[2])}</div>` }); i++; continue; }
+      const ul = /^\s*[-*]\s+/, ol = /^\s*(\d{1,9})[.)]\s+/;
+      if (ul.test(ln) || ol.test(ln)) {
+        const isO = !ul.test(ln), re = isO ? ol : ul, first = isO ? Number(ol.exec(ln)[1]) : 1, li = [];
+        for (; i < L.length && re.test(L[i]); i++) li.push(`<li>${mdInline(L[i].replace(re, ''))}</li>`);
+        seg.push({ b: true, h: isO ? `<ol class="md-ol"${first !== 1 ? ` start="${first}"` : ''}>${li.join('')}</ol>` : `<ul class="md-ul">${li.join('')}</ul>` });
+        continue;
+      }
+      seg.push({ b: false, h: mdInline(ln) });
+      i++;
+    }
+    let out = '';
+    seg.forEach((g, k) => { out += (k && !g.b && !seg[k - 1].b ? '\n' : '') + g.h; });
+    return out;
+  }
+  try { window.__aibMd = mdHtml; } catch (e) { console.warn('aibMd', e); }
   const CHV_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
   const evFoldBtn = (attr, id, fold, cls = 'evfold') => `<button type="button" class="${cls}" ${attr}="${esc(id)}" aria-expanded="${!fold}" aria-label="${fold ? '展開' : '收合'}" title="${fold ? '展開' : '收合'}">${CHV_SVG}</button>`;
   const chvSpan = (open, cls = 'evchv') => `<span class="${cls}${open ? '' : ' fold'}" aria-hidden="true">${CHV_SVG}</span>`;
@@ -6232,7 +6266,7 @@
   function outCard(lg, key, text, at, open, act) {
     const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span><span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
     if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;
-    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${esc(text)}</div><div class="tm">${tfs(at, fullT(at), false)}<span class="oact">${act || ''}</span></div></div></div></div>`;
+    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div><div class="tm">${tfs(at, fullT(at), false)}<span class="oact">${act || ''}</span></div></div></div></div>`;
   }
 
   // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」
@@ -6442,7 +6476,7 @@
     const LT = (S.legacyThreads && S.legacyThreads[code]) || null;
     if (!LT && !S.legacyLoading) loadLegacyThreads(code);
     const thr = LT && LT.length ? `<div class="ltl"><div class="dsec">它的信件(從舊信件帳匯入)</div>${LT.map((t) => `<button type="button" class="ltr" data-th="${esc(t.thread_id)}" data-tt="${esc(t.title || '')}"><span>${esc(t.title || t.thread_id)}</span><span class="na">${t.posts_count != null ? Number(t.posts_count) + ' 則' : ''}${t.last_at ? ' · ' + tfs(t.last_at, when(t.last_at), false) : ''}</span></button>`).join('')}</div>` : '';
-    const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${esc(String(m.body || ''))}</div><div class="tm">${tfs(m.created, fullT(m.created), false)}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+    const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${mdHtml(String(m.body || ''))}</div><div class="tm">${tfs(m.created, fullT(m.created), false)}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatName(s))}</span><small>${esc(['舊式席', modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${n && n.item ? `<span class="turn">${esc(String(n.item).slice(0, 40))}</span>` : ''}${steps}${s.mirror ? '' : '<span class="pvdemo" title="鏡像還沒接上:這一席的信與輸出還讀不到">示意</span>'}</div>
       ${judgeRowFor(s)}<div class="tl" id="tl">${thr}${rows.length ? rows.map((r) => r.h).join('') : thr ? '' : '<div class="empty">這是舊式席(不是網頁開的);它的信接上鏡像(7ebca N-web-dmbridge)後會出現在這裡</div>'}</div>
       ${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫信給 @${esc(code)}(走舊信件帳)${sendHint('寄出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="legacy" data-code="${esc(code)}" ${S.sending ? 'disabled' : ''}>寄信</button>${enter2Box()}</span></div>${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
@@ -6743,7 +6777,7 @@
     const direct = G.map(({ mine, m, to }) => {
       const sOf = (x) => seatById(x._seat) || { seat_id: x._seat, provider: 'claude' };
       const txt = typeof m.body === 'string' ? m.body : S.sentText[m.message_id];
-      const body = typeof txt === 'string' ? esc(txt) : `<span class="st">(${esc(m.len != null ? m.len : '?')} 字)</span>`;
+      const body = typeof txt === 'string' ? mdHtml(txt) : `<span class="st">(${esc(m.len != null ? m.len : '?')} 字)</span>`;
       const who = mine ? '<span class="at">@</span>' + to.map((x) => logo(sOf(x), 'sm')).join('') : logo(sOf(m));
       const seen = mine ? `<div class="seen">${to.map((x) => `${logo(sOf(x), 'sm')}<span class="st ${x.state === 'failed' ? 'bad' : stOf(x) === '已讀' || stOf(x) === '已回' ? 'ok' : ''}">${esc(stOf(x))}</span>`).join(' ')}</div>` : '';
       const key = 'm:' + (m.message_id || m.created || '');
@@ -6764,7 +6798,7 @@
     const sOf = (k) => { const id = String(k || '').replace(/^seat:/, ''); return seatById(id) || { seat_id: id, provider: 'claude' }; };
     const out = [];
     for (const k in S.pairs || {}) for (const m of S.pairs[k]) {
-      const body = typeof m.body === 'string' ? esc(m.body) : `<span class="st">(${esc(m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?')} 字,內建頁可讀)</span>`;
+      const body = typeof m.body === 'string' ? mdHtml(m.body) : `<span class="st">(${esc(m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?')} 字,內建頁可讀)</span>`;
       const key = 'pr:' + (m.message_id || m.created || '') + ':' + (m.from_seat || '');
       const pv = typeof m.body === 'string' ? m.body : `(${m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?'} 字)`;
       const tm = fullT(m.created), tmH = tfs(m.created, null, false);
@@ -6782,7 +6816,7 @@
     return (S.itemTalk || []).map((p) => {
       const sn = sysNote(p); if (sn) return { t: String(p.created || ''), h: sn };
       const mine = p.sender_kind === 'human' || p.from_seat === S.me;
-      const body = typeof p.body === 'string' ? esc(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
+      const body = typeof p.body === 'string' ? mdHtml(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
       const who = mine ? youBadge() : `${logo(sOf(p.from_seat), 'sm')}<b class="wn">${esc(seatShort(sOf(p.from_seat)))}</b>`; // 519d0 ORDER-autodrive 清單 6:同品牌多席分不出誰說的 ⇒ 寫席名
       const calls = (p.calls || []).map((c) => {
         const bad = callBad(c);
@@ -7995,7 +8029,7 @@
     const items = POSTS.map((p) => {
       const sn = sysNote(p); if (sn) return { h: sn };
       const mine = p.sender_kind === 'human' || p.from_seat === S.me;
-      const body = typeof p.body === 'string' ? esc(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
+      const body = typeof p.body === 'string' ? mdHtml(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
       // 519d0 ORDER-autodrive 清單 6:三席以上同串時同品牌圖示分不出誰說的 ⇒ 每則寫席名,這一串有角色就加角色
       const fs = sOf(p.from_seat), frole = !mine && ((S.nt && S.nt.members) || []).find((m) => String(m.seat || '').replace(/^seat:/, '') === fs.seat_id);
       const who = mine ? youBadge() : `${logo(fs, 'sm')}<b class="wn">${esc(seatShort(fs))}</b>${frole && frole.role ? `<em class="rl">${esc(ROLE_ZH[frole.role] || roleLabel(frole.role))}</em>` : ''}`;
@@ -10635,7 +10669,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.md-pre', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext'];
   function scKeep(root) {

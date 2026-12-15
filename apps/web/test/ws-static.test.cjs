@@ -8330,7 +8330,7 @@ const shortcutChecks = (async () => {
   const calls = [];
   const sb = { S: { said: {}, out: {} }, calls };
   vm.createContext(sb);
-  vm.runInContext(`const esc = (x) => String(x); const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => ''; const youBadge = () => '<y>';
+  vm.runInContext(`const esc = (x) => String(x); const mdHtml = esc; const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => ''; const youBadge = () => '<y>';
     const copyBtn = (k, t) => { calls.push(['copy', k, t]); return '<cp>'; }; const favBtn = (k, t, from, at, ref) => { calls.push(['fav', k, t, from, ref && ref.seat_id]); return '<fv>'; };
     ${fnSrc('lineJ')}${fnSrc('outCard')}${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
   sb.S.out.s1 = { items: [
@@ -10996,7 +10996,7 @@ const shortcutChecks = (async () => {
   ok(a > 0 && b > a && c0 > 0 && c1 > c0, 'reason: sf_lazy_open_missing');
   const FULL = '第一行\n第二行 <b>全文</b> ' + 'x'.repeat(300);
   const box = { S: {}, n: 0, html: '' }; vm.createContext(box);
-  vm.runInContext('const S = this.S; const CHV_SVG = ""; const tfs = () => "T"; const fullT = () => "";\n' + ws.slice(ws.indexOf('  const esc = '), ws.indexOf('\n', ws.indexOf('  const esc = ')) + 1) + ws.slice(c0, c1) +
+  vm.runInContext('const S = this.S; const CHV_SVG = ""; const tfs = () => "T"; const fullT = () => "";\n' + ws.slice(ws.indexOf('  const esc = '), ws.indexOf('  try { window.__aibMd')) + ws.slice(c0, c1) +
     '\nconst box = this; function render() { box.n++; box.html = outCard("", "k1", ' + JSON.stringify(FULL) + ', "2026-12-08T00:00:00Z", S.msgOpen && S.msgOpen.k1 === true); }\nfunction click(x) {\n' + ws.slice(a, b) + '  return "fell";\n}\nthis.click = click; this.outCard = outCard; this.render = render;', box);
   const el = (lazy, fold) => { const cls = new Set(['msg', 'out'].concat(fold ? ['fold'] : [])); const m = { dataset: { mkey: 'k1' }, classList: { contains: (k) => cls.has(k), toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) }, cls }; if (lazy) m.dataset.lazy = '1'; return m; };
   const tgt = (m, who) => ({ closest: (s) => (s === '.msg[data-mkey]' ? m : s === '.who' ? (who ? {} : null) : null) });
@@ -11017,7 +11017,7 @@ const shortcutChecks = (async () => {
   const c0 = ws.indexOf('  function outCard(lg, key, text, at, open, act) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
   const t0 = ws.indexOf('  const TL_CAP = 200;'), t1 = ws.indexOf('  function tlMore(key) {', t0);
   ok(c0 > 0 && c1 > c0 && t0 > 0 && t1 > t0, 'reason: sf_missing');
-  const box = { S: { out: { s1: { items: [] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), fullT: (x) => x, tfs: (x) => x, wkHtml: () => '<div class="wk">tool</div>', resText: () => '', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', copyBtn: () => '', favBtn: () => '', logos: 0, logo: () => { box.logos++; return '<i class="lg"></i>'; }, CHV_SVG: '<svg></svg>', document: { getElementById: () => null } };
+  const box = { S: { out: { s1: { items: [] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), get mdHtml() { return this.esc; }, fullT: (x) => x, tfs: (x) => x, wkHtml: () => '<div class="wk">tool</div>', resText: () => '', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', copyBtn: () => '', favBtn: () => '', logos: 0, logo: () => { box.logos++; return '<i class="lg"></i>'; }, CHV_SVG: '<svg></svg>', document: { getElementById: () => null } };
   vm.createContext(box); vm.runInContext(ws.slice(a, b) + ws.slice(c0, c1) + ws.slice(t0, t1) + '\nthis.outItems = outItems; this.seatFold = seatFold; this.tlCap = tlCap;', box);
   let n = 0; const say = (txt) => ({ type: 'session.output', event_id: 'ev_' + (++n), occurred_at: '2026-12-07T10:00:' + String(n % 60).padStart(2, '0') + 'Z', payload: { stream: 'stdout', line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: txt }, { type: 'tool_use', id: 't' + n }] } }) } });
   for (let i = 1; i <= 12; i++) box.S.out.s1.items.push(say('第 ' + i + ' 段 <x>'));
@@ -12976,5 +12976,39 @@ lateChecks.push((async () => {
     ok(JSON.stringify(C.roles(bk('builtin:general'))) === '{"code":3,"s2":5,"you":-1}' && JSON.stringify(C.roles(bk('builtin:fast'))) === '{"code":2,"s2":4,"you":-1}' && C.roles(bk('builtin:strict')).you === 7 && JSON.stringify(C.roles(null)) === '{"code":-1,"s2":-1,"you":-1}', 'reason: r40_flow_station_roles');
     ok(JSON.stringify(api.si) === '{"code":3,"s2":5,"you":-1}', 'reason: r40_flow_si_after_load');
   })());
+}
+// 訊息內文的 markdown 顯示(18992 12-15,9ad07 派工):先整段 esc 再轉;原文的任何字都不能變成標籤或屬性。輸入框、草稿、預覽列不轉。
+{
+  const a = ws.indexOf('  const esc = ('), b = ws.indexOf('  try { window.__aibMd = mdHtml;');
+  ok(a > 0 && b > a, 'reason: md_block_found');
+  const md = new Function(ws.slice(a, b) + 'return mdHtml;')();
+  const TAG = /<\/?([a-z0-9]+)([^>]*)>/gi, OKTAG = /^(?:b|code|pre|div|ul|ol|li)$/, OKATTR = /^(?:| class="md-[a-z0-9 -]+"| class="md-ol" start="\d{1,9}")$/;
+  const onlyOurs = (h) => [...h.matchAll(TAG)].every((m) => OKTAG.test(m[1]) && OKATTR.test(m[2]));
+  const evil = ['**<script>alert(1)</script>**', '`<img src=x onerror=alert(1)>`', '**`<svg onload=alert(1)>`**', '```\n</code></pre><img src=x onerror=alert(1)>\n```',
+    '# <iframe src=javascript:alert(1)>', '- <a href="javascript:alert(1)">x</a>', '1. "><img onerror=alert(1)>', '[x](https://e.example/"onmouseover="alert(1))', '**"onerror="alert(1)**', "`'onerror='alert(1)`", '<b class="md-b" onclick=alert(1)>x</b>'];
+  for (const t of evil) {
+    const h = md(t);
+    ok(onlyOurs(h) && !/<(?:script|img|svg|iframe|a)\b/i.test(h) && !/\son[a-z]+=/i.test(h.replace(/&[a-z#0-9]+;|[^<>]+(?=<|$)/gi, '')), 'reason: md_no_raw_tag ' + JSON.stringify(t) + ' → ' + h);
+  }
+  ok(md('**<script>x</script>**') === '<b class="md-b">&lt;script&gt;x&lt;/script&gt;</b>', 'reason: md_bold_escapes');
+  ok(md('`<img src=x onerror=alert(1)>`') === '<code class="md-c">&lt;img src=x onerror=alert(1)&gt;</code>', 'reason: md_code_escapes');
+  ok(md('a **粗** b') === 'a <b class="md-b">粗</b> b' && md('a**b') === 'a**b' && md('** x **') === '** x **', 'reason: md_bold');
+  ok(md('看 `a **b** c`') === '看 <code class="md-c">a **b** c</code>', 'reason: md_code_before_bold');
+  ok(md('```rust\nfn x() {}\n  <y>\n```\n後') === '<pre class="md-pre"><code>fn x() {}\n  &lt;y&gt;</code></pre>後', 'reason: md_fence');
+  ok(md('```\n沒關') === '<pre class="md-pre"><code>沒關</code></pre>', 'reason: md_fence_unclosed');
+  ok(md('# 大\n## 中\n### 小\n#不是') === '<div class="md-h md-h1">大</div><div class="md-h md-h2">中</div><div class="md-h md-h3">小</div>#不是', 'reason: md_heading');
+  ok(md('前\n- a\n* **b**\n後') === '前<ul class="md-ul"><li>a</li><li><b class="md-b">b</b></li></ul>後', 'reason: md_ul');
+  ok(md('1. a\n2. b') === '<ol class="md-ol"><li>a</li><li>b</li></ol>' && md('3) x') === '<ol class="md-ol" start="3"><li>x</li></ol>', 'reason: md_ol');
+  ok(md('看 [這裡](https://e.example/a?b=1&c=2) 與 arr[i](x)') === '看 這裡 與 arr[i](x)' && !md('[t](https://e.example)').includes('href'), 'reason: md_link_text_only');
+  ok(md('一\n\n二') === '一\n\n二' && md('a & b < c') === 'a &amp; b &lt; c' && md(null) === '' && md('x\r\ny') === 'x\ny', 'reason: md_plain_kept');
+  // 套用的地方:單席輸出卡、單席裡的共同對話鏡像、共同對話、配對、項目對話、討論串;預覽列照舊 esc
+  ok(ws.includes('<div class="body">${mdHtml(text)}</div>') && ws.includes('<div class="out"><div class="body">${mdHtml(String(m.body || \'\'))}</div>'), 'reason: md_seat_out');
+  ok(ws.includes("const body = typeof txt === 'string' ? mdHtml(txt) :") && (ws.match(/const body = typeof p\.body === 'string' \? mdHtml\(p\.body\) :/g) || []).length === 2 && ws.includes("const body = typeof m.body === 'string' ? mdHtml(m.body) :"), 'reason: md_shared_thread');
+  ok(!/const body = typeof (?:txt|m\.body|p\.body) === 'string' \? esc\(/.test(ws) && !ws.includes('<div class="body">${esc(text)}</div>'), 'reason: md_no_esc_body_left');
+  ok(ws.includes('<span class="msg-pv">${esc(String(text).replace(') && !/mdHtml\([^)]*(?:draft|\.value)/.test(ws), 'reason: md_preview_and_input_plain');
+  const g40 = read('apps/web/dist/r40/chat-group40.js'), tool = read('apps/web/tools/r40-chat.mjs');
+  ok(g40.includes('const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,') && tool.includes("\"const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,\", 'C11'"), 'reason: md_r40_bubble');
+  const css = read('apps/web/dist/ws.css');
+  ok(['.md-b{', '.md-c{', '.md-pre{', '.md-h{', '.md-h1{', '.md-ul,.md-ol{'].every((k) => css.includes(k)) && !ws.slice(a, b).includes('style='), 'reason: md_css_classes');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
