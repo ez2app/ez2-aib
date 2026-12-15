@@ -151,6 +151,8 @@ for (const t of acts) {
   if (/^site_login_(admins|open|recent)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const lgCan = (h, s) => hasAct('site_login_admins') === true && hasAct('site_login_open') === true && hasAct('site_login_recent') === true &&") && ws.includes("const login = !lgOn ? soon('login') :"), 'reason: login_soon_on_old_aibd ' + t); continue; }
   // 頁面效能回報(9ad07 12-15;SPEC-page-perf-39ac5-1215,aibd 半由 001c4 / 18992 做):頁面看 version.acts 有它才送,沒有就只留在這一頁。合進來後拿掉這行
   if (t === 'page_perf_report' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 帳號緊急停用(18992 42e4ee1177 feat/acct-disable-18992-1215,9ad07 12-15 說可以先接):頁面看 version.acts 有它才畫可按的鈕、才送,沒有就灰著寫還沒有。合進來後拿掉這行
+  if (/^acct_(disable|enable)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const stopB = off ? (arHas('acct_enable') ?") && ws.includes(": arHas('acct_disable') ? `<button type=\"button\" class=\"k n\" data-ardis="), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -6564,7 +6566,7 @@ lateChecks.push((async () => {
     fingerAct: async (t, body, wait, extra) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body))]); if (extra) extra({ ticket: 't1' }); calls.push(['resend:' + t, JSON.parse(JSON.stringify(body))]); if (c.fail) throw c.fail; return c.fres || { done: true }; },
     document: { getElementById: (id) => (id === 'ardlg' ? c.dlg || null : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
   vm.createContext(c);
-  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arFoldSet = arFoldSet; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename; this.arOn = arOn;', c);
+  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arFoldSet = arFoldSet; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename; this.arOn = arOn; this.arDisable = arDisable;', c);
   c.acts = ['other']; c.S.ar = undefined; ok(c.arHtml('claude') === '', 'reason: ar_old_aibd_shows');
   const iso = (m) => new Date(Date.now() - m * 60000).toISOString(), soon = Math.floor(Date.now() / 1000) + 5400;
   const P = { provider: 'claude', all_full: false, accounts: [
@@ -6614,6 +6616,17 @@ lateChecks.push((async () => {
     { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;') && css.includes('.arline .arnm{flex:0 1 auto;min-width:4em}') && css.includes('.arline .arbr{flex:0 2 auto;min-width:64px;max-width:110px}') && css.includes('@container (max-width:340px){.arrow .arline .arhow{display:none}}') && css.includes('.arbox{container-type:inline-size}'), 'reason: ar_row_browser_drops_to_second_line'); }
     ok(/<span class="arline" title="原本的登入 · OAuth · 使用中 · 這台原本的登入 · 2 席在用">/.test(h), 'reason: ar_row_cut_text_no_hover ' + (h.match(/<span class="arline"[^>]*>/) || [''])[0]);
     ok(!/data-ardel="claude:a1"/.test(h) && /<div class="arsub ardo"><button type="button" class="k" disabled title="緊急停用:這一版 AIB 還沒有\(後端設計中\)">緊急停用<\/button><button type="button" class="k" data-ardel="claude:a2"/.test(h) && !/data-ardel=/.test((hmu('claude:a2').match(/<span class="armenu" role="menu">(?:<button[^>]*>[^<]*<\/button>)*<\/span>/) || ['x'])[0]) && /<span class="armenu" role="menu">/.test(hmu('claude:a2')), 'reason: ar_delete_direct ' + (h.match(/<div class="arsub ardo">.{0,300}/g) || []).join(' ## '));
+    // 緊急停用(18992 42e4ee1177):aibd 有這兩個 act 才是可按的鈕;停用的那組寫「已停用 · HH:MM」、換成重新啟用;確認窗寫清楚只停用不停席時在用它的 AI 什麼時候斷
+    { const A0 = c.acts; c.acts = ALL.concat(['acct_disable', 'acct_enable']); const Q = c.S.ar.d.providers.find((x) => x.provider === 'claude'), a2 = Q.accounts.find((x) => x.id === 'a2'), dAt = Math.floor(Date.now() / 1000) - 60;
+      const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+      a2.disabled_at = dAt; let hd = c.arHtml('claude');
+      ok(/<button type="button" class="k n" data-ardis="claude:a1">緊急停用<\/button>/.test(hd) && /data-aren="claude:a2"[^>]*>重新啟用\(要本人驗證\)/.test(hd) && hd.includes('<span class="arst">已停用 · ' + hm2(dAt) + '</span>') && !/data-ardis="claude:a2"/.test(hd), 'reason: ar_disable_buttons ' + (hd.match(/<div class="arsub ardo">.{0,200}/g) || []).join(' ## '));
+      c.S.ar.dis = 'claude:a1'; hd = c.arHtml('claude'); c.S.ar.dis = '';
+      ok(hd.includes('現在有 2 位 AI 在用它:只停用不停席,它們會照跑到這一輪結束,下次開席、重開或接力才不再用它。') && /data-ardisok="claude:a1"/.test(hd) && /<button type="button" class="k" disabled title="一併停下在用它的 AI:這一版 AIB 還沒有">一併停下這幾位<\/button>/.test(hd) && !/data-ardis="claude:a1">緊急停用/.test(hd), 'reason: ar_disable_confirm_words');
+      c.seatById = () => null; c.seatName = (x) => String(x.seat_id).slice(5, 10); c.reply.acct_disable = { done: true, disabled_at: dAt, seats_on: ['seat_ab12c0000000000'] }; calls.length = 0;
+      await c.arDisable('claude', Q.accounts[0]);
+      ok(JSON.stringify(calls[0]) === '["acct_disable",{"provider":"claude","id":"a1"}]' && c.S.ar.msg.claude === '已停用「原本的登入」;還有 1 位 AI 在用它(@ab12c),照上面說的才會斷', 'reason: ar_disable_act ' + JSON.stringify([calls[0], c.S.ar.msg.claude]));
+      delete a2.disabled_at; c.acts = A0; c.S.ar.msg.claude = ''; }
     ok(/data-armv="claude:a1:-1" disabled/.test(hmu('claude:a1')) && /data-armv="claude:a3:1" disabled/.test(hmu('claude:a3')) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
     ok(/data-arrelog="claude:a1"/.test(hmu('claude:a1')) && !/data-arrelog/.test(hmu('claude:a2')), 'reason: ar_relog_only_oauth');
     c.loginNo = (pv) => (pv === 'claude' ? '預覽版不開瀏覽器登入' : ''); ok(/data-arrelog="claude:a1" disabled title="預覽版不開瀏覽器登入">重綁</.test(hmu('claude:a1')), 'reason: ar_relog_not_grey_when_login_not_allowed'); c.loginNo = undefined;
@@ -13912,11 +13925,32 @@ lateChecks.push((async () => {
   A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', usage: [] }] }] } : {}) });
   await new Promise((r) => setTimeout(r, 5));
   const h = A.body() || '';
-  ok(!/data-r40rm="0"/.test(h) && /data-r40rm="1"/.test(h) && (h.match(/data-todo="lb\.ai\.disable"/g) || []).length === 2 && rd.includes("'lb.ai.disable': { why: 'no_backend'"), 'reason: r40_acct_delete_direct ' + h.slice(0, 300));
+  ok(!/data-r40rm="0"/.test(h) && /data-r40rm="1"/.test(h) && (h.match(/data-r40dis="\d"/g) || []).length === 2 && !rd.includes("'lb.ai.disable':") && rd.includes("'lb.ai.disable.stop': { why: 'no_backend'"), 'reason: r40_acct_delete_direct ' + h.slice(0, 300));
   const R = A._rows({ providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', usage: [] }] }] }, 0);
   A._rmAsk(Object.assign({}, R[1], { n: 'Claude 公司 Key' }));
   const asked = calls.length === 0 && box.innerHTML.includes('<div class="ov"><div class="sys" role="dialog"') && box.innerHTML.includes('確定刪除「公司 Key」?這組的登入與金鑰會真的刪掉,不能救回。');
   await A._rmGo();
   ok(asked && calls[0] === 'acct_remove {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已刪除 Claude 帳號「公司 Key」'), 'reason: r40_acct_delete_no_confirm ' + JSON.stringify(calls));
+})());
+// r40 AI 登入的緊急停用 / 重新啟用(18992 42e4ee1177):停用先確認窗、不要指紋;重新啟用走本人驗證;已停用寫「已停用 · HH:MM」
+lateChecks.push((async () => {
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
+  const calls = [], box = { innerHTML: '', querySelector: () => ({ focus() {} }) };
+  const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, document: { getElementById: () => box, querySelector: () => null, addEventListener: () => {} } };
+  ctx.window.r40owner = { act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); return t === 'acct_disable' ? { done: true, disabled_at: 1, seats_on: ['seat_ab12c0000000000'] } : { done: true }; }, said: () => '' };
+  vm.createContext(ctx); vm.runInContext(ac, ctx);
+  const A = ctx.window.r40acct, dAt = Math.floor(Date.now() / 1000) - 60;
+  const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', all_disabled: false, accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', state: 'limit', disabled_at: dAt, usage: [] }] }] } : {}) });
+  await new Promise((r) => setTimeout(r, 5));
+  const h = A.body() || '';
+  ok(/data-r40dis="0"/.test(h) && /data-r40en="1"/.test(h) && !/data-r40dis="1"/.test(h) && h.includes('已停用 · ' + hm2(dAt)), 'reason: r40_acct_disable_rows ' + h.slice(0, 400));
+  const R = A._rows({ providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', disabled_at: dAt, usage: [] }] }] }, Math.floor(Date.now() / 1000));
+  A._dzAsk(R[0]);
+  const asked = calls.length === 0 && box.innerHTML.includes('<div class="ov"><div class="sys" role="dialog"') && box.innerHTML.includes('現在有 2 位 AI 在用它:只停用不停席,它們會照跑到這一輪結束,下次開席、重開或接力才不再用它。') && box.innerHTML.includes('data-todo="lb.ai.disable.stop"');
+  await A._dzGo();
+  ok(asked && calls[0] === 'acct_disable {"provider":"claude","id":"claude"}' && (A.body() || '').includes('已停用 Claude「原本的登入」;還有 1 位 AI 在用它(@ab12c)'), 'reason: r40_acct_disable_flow ' + JSON.stringify(calls));
+  await A._enGo(R[1]);
+  ok(calls[1] === 'acct_enable {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已重新啟用 Claude「公司 Key」'), 'reason: r40_acct_enable_flow ' + JSON.stringify(calls));
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

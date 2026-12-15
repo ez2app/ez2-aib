@@ -133,4 +133,12 @@ k ws.js "const direct = A.del === key ? '' :" "const direct = true ? '' :"
 k r40/r40-acct.js "const del = !a.first ? {" "const del = true ? {"
 # CK62 r40 刪除不先確認就送(r40_acct_delete_no_confirm)
 k r40/r40-acct.js "    rmAt = r.del;" "    rmAt = r.del; rmGo();"
+# CK63 停用的帳號照 state limit 寫成「到上限」(ar_disable_buttons;18992 42e4ee1177)
+k ws.js "    if (Number(a.disabled_at) > 0) { const d = Number(a.disabled_at); return { w: '已停用 · '" "    if (false) { const d = Number(a.disabled_at); return { w: '已停用 · '"
+# CK64 停用確認窗不說在用它的 AI 什麼時候才斷(ar_disable_confirm_words)
+k ws.js "現在有 \${using} 位 AI 在用它:只停用不停席,它們\${when}。" "現在有 \${using} 位 AI 在用它。"
+# CK65 r40 按緊急停用不先確認就送(r40_acct_disable_flow)
+k r40/r40-acct.js "    box.querySelector('[data-r40dzno]').focus();" "    box.querySelector('[data-r40dzno]').focus(); dzGo();"
+# CK66 r40 停用的帳號還出「緊急停用」而不是「重新啟用」(r40_acct_disable_rows)
+k r40/r40-acct.js "(r.dz.off ? \`<button type=\"button\" data-r40en=" "(false ? \`<button type=\"button\" data-r40en="
 [ -z "$KNIFE_MISS" ] || exit 1

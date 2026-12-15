@@ -3496,6 +3496,8 @@
     no_account: '沒有這組帳號(可能剛被刪掉)', plugin_off: '「多帳號接力」外掛關著,先到「外掛」打開', page_only: '只有這台 AIB 的內建頁能改帳號', guard_mismatch: '這組帳號的守門設定跟主設定不同,為了安全不開', not_supported: '這家還不能用 API Key(AIB 量不到金鑰會不會漏給 AI),請用 OAuth 登入',
     too_many: '每家最多 8 組帳號', ticket: '這次驗證過期或用過了,再按一次', key_expired: '等太久了,API Key 只暫留 5 分鐘;要再貼一次 Key 重加', bad_acct_add: '送出的內容不對,關掉重新加一次', bad_acct_order: '送出的順序不對,重新讀過再排',
     key_format: 'API Key 格式不對(Claude 要 sk-ant- 開頭,長度 20–300)', key_store: '系統鑰匙圈存不進去,沒有加(帳號夾也一併刪了)', key_login_timeout: 'Codex 登入 API Key 60 秒沒結束,沒有加', bad_acct_remove: '這組帳號的代號不對,重新讀過再刪', provider_not_supported: '這家還不能加第 2 組帳號', key_helper: '這一組 API Key 帳號的席開不了', keychain_locked: 'macOS 鑰匙圈正在等待授權（超過 2 秒未回應），請先在系統彈窗按「永遠允許」，或重新貼上 API Key 後再試', bad_acct_label: '名稱不能用(1–40 字,不能有控制字元或方向字元)', acct: '沒有這組帳號(可能剛被刪掉)' }; // 6770f IFACE r3 / r4 // 6770f IFACE-account-relay r1 另加的三個
+  // 緊急停用(18992 42e4ee1177):disabled_already / not_disabled 是 200 nothing;account_disabled = 選了停用的那組
+  Object.assign(AR_ERR, { account_disabled: '這組帳號停用中,先重新啟用', bad_acct_disable: '這組帳號的代號不對,重新讀過再停用', bad_acct_enable: '這組帳號的代號不對,重新讀過再啟用', preview_parents: '預覽版的帳號跟著正式版,停用 / 啟用要到正式版做' });
   const arErr = (e) => { const rc = e && ((e.body && e.body.reason) || e.reason || e.code); return AR_ERR[rc] || errText(e); };
   const arHas = (t) => typeof hasAct === 'function' && hasAct(t) === true; // 測試把 AI 登入卡單獨切出來跑時沒有 hasAct = 當舊 aibd
   async function arLoad(force) {
@@ -3532,6 +3534,8 @@
   function arReset(a, nowS) { const t = (Array.isArray(a.usage) ? a.usage : []).filter((x) => x && typeof x.used_pct === 'number' && x.used_pct >= 100 && Number(x.resets_at) > nowS).map((x) => Number(x.resets_at)); return t.length ? Math.max(...t) : 0; }
   function arState(a, inUse, nowS) {
     // 18992 7f9ee9eb7c:limited_until = 這組什麼時候放出來(unix 秒);沒給才退用用量的重置時間。跨日寫 M/D HH:MM
+    // 18992 42e4ee1177:停用的帳號 aibd 也報 state limit(挑選全當它滿了),先看 disabled_at
+    if (Number(a.disabled_at) > 0) { const d = Number(a.disabled_at); return { w: '已停用 · ' + (new Date(d * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(d) : acMdHm(d * 1000)), dot: 'hr' }; }
     if (a.state === 'limit') { const lu = Number(a.limited_until), r = lu > nowS ? lu : arReset(a, nowS); return { w: '到上限' + (r ? ' · ' + (new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + ' 恢復' : ''), dot: 'hr' }; }
     if (a.state === 'relogin') return { w: '要重綁', dot: 'hr' };
     if (a.state === 'ok') return inUse && inUse.id === a.id ? { w: '使用中', dot: 'hg' } : { w: '待命', dot: '' };
@@ -3595,7 +3599,14 @@
       const menu = A.menu === key && m.length ? `<span class="armenu" role="menu">${m.join('')}</span>` : '';
       // 9ad07 12-15(Andy:每組要能「緊急停用」或「刪除」):展開就直接看得到,不收在 ⌄ 選單;主帳號(這台原本的登入)沒有刪除。
       //   緊急停用先留位置:18992 設計中(disabled_at、停用只跳警語、重新啟用要本人驗證),這一版灰著、滑過說還沒有
-      const direct = A.del === key ? '' : `<div class="arsub ardo"><button type="button" class="k" disabled title="緊急停用:這一版 AIB 還沒有(後端設計中)">緊急停用</button>${!a.first && arHas('acct_remove') ? `<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>` : ''}</div>`;
+      const off = Number(a.disabled_at) > 0;
+      const stopB = off ? (arHas('acct_enable') ? `<button type="button" class="k g" data-aren="${esc(key)}"${busy}>重新啟用(要本人驗證)</button>` : '<button type="button" class="k" disabled title="重新啟用:這一版 AIB 還沒有">重新啟用</button>')
+        : arHas('acct_disable') ? `<button type="button" class="k n" data-ardis="${esc(key)}"${busy}>緊急停用</button>` : '<button type="button" class="k" disabled title="緊急停用:這一版 AIB 還沒有(後端設計中)">緊急停用</button>';
+      const direct = A.del === key || A.dis === key ? '' : `<div class="arsub ardo">${stopB}${!a.first && arHas('acct_remove') ? `<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>` : ''}</div>`;
+      // 停用的確認(不要指紋,一般確認):寫清楚只停用不停席時,在用它的 AI 什麼時候才斷(DESIGN-acct-disable §3、9ad07 12-15);「一併停下」等 afb95 定
+      const using = Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;
+      const when = a.method === 'api_key' && pv === 'claude' ? '要等它下一次拿 Key 才斷(閒置時不會斷)' : '會照跑到這一輪結束,下次開席、重開或接力才不再用它';
+      const dis = A.dis === key ? `<div class="arsub"><span class="skdel">緊急停用「${esc(name)}」?新開的席、接力都不再用它。${using ? `現在有 ${using} 位 AI 在用它:只停用不停席,它們${when}。` : '現在沒有 AI 在用它。'}之後要再用,按「重新啟用」(要本人驗證)。</span><button type="button" class="k n" data-ardisok="${esc(key)}"${busy}>確定停用</button>${using ? '<button type="button" class="k" disabled title="一併停下在用它的 AI:這一版 AIB 還沒有">一併停下這幾位</button>' : ''}<button type="button" class="k" data-ardis="">取消</button></div>` : '';
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
       const ren = A.ren === key ? `<div class="arsub"><input class="skin" data-arrenv="${esc(key)}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="新名稱" value="${esc(typeof A.renV === 'string' ? A.renV : a.label || '')}"><button type="button" class="k g" data-arrenok="${esc(key)}"${busy}>存名稱</button><button type="button" class="k" data-arren="">取消</button></div>` : '';
       const capEdit = A.cap === key ? `<div class="arsub"><span class="arhow">上限 USD $</span><input class="skin arcapin" type="number" step="0.5" min="0.01" max="100000" data-arcapv="${esc(key)}" placeholder="例:10" value="${esc(typeof a.cap_usd === 'number' ? String(a.cap_usd) : '')}"><button type="button" class="k g" data-arcapok="${esc(key)}"${busy}>存額度</button>${typeof a.cap_usd === 'number' ? `<button type="button" class="k" data-arcapclr="${esc(key)}"${busy}>不限</button>` : ''}${Number(a.spent_usd) > 0 ? `<button type="button" class="k" data-arcaprst="${esc(key)}"${busy}>歸零已用</button>` : ''}<button type="button" class="k" data-arcap="">取消</button></div>` : '';
@@ -3626,9 +3637,9 @@
       } else if (typeof achMini === 'function') {
         miniHtml = `<div class="armini">${achMini(aUsage)}</div>`;
       }
-      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${miniHtml}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${direct}${del}${ren}${capEdit}</div>`;
+      return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${miniHtml}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${direct}${dis}${del}${ren}${capEdit}</div>`;
     }).join('');
-    const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
+    const full = P && P.all_disabled ? '<div class="arfull">這一家的帳號都停用了;要開新席,先重新啟用一組</div>' : P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const reclaimNote = P && Number(P.oauth_earliest_reset) > nowS ? `<div class="arnote">⏳ 目前由 API Key 備援；OAuth 帳號預計 ${esc(arHm(Number(P.oauth_earliest_reset)))} 恢復後將自動切回</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
     // 9ad07 12-15(afb95 N2):last_relay 帶 said(how rejoined =「沒有交接,直接接續換到 B」)就照 aibd 的話寫,不自己拼
@@ -3688,6 +3699,18 @@
     S.ar.busy = true; S.ar.msg[pv] = ''; S.ar.del = ''; render();
     try { await fingerAct(type, body); S.ar.msg[pv] = done; if (type === 'acct_order') delete S.ar.ord[pv]; }
     catch (e) { S.ar.msg[pv] = arErr(e); if ((e && ((e.body && e.body.reason) || e.reason)) === 'order_changed') delete S.ar.ord[pv]; }
+    finally { S.ar.busy = false; arLoad(true); render(); }
+  }
+  // 緊急停用:不要指紋(只降低),回 seats_on = 還在用它的席(只停用不停席)
+  async function arDisable(pv, a) {
+    if (!S.ar || S.ar.busy || !AR_NAME[pv]) return;
+    const name = a.label || (a.first ? '原本的登入' : a.id);
+    S.ar.busy = true; S.ar.msg[pv] = ''; S.ar.dis = ''; render();
+    try {
+      const r = await act('acct_disable', { provider: arPv(pv), id: a.id });
+      const on = r && Array.isArray(r.seats_on) ? r.seats_on : [];
+      S.ar.msg[pv] = r && r.nothing ? '「' + name + '」本來就停用了' : '已停用「' + name + '」' + (on.length ? ';還有 ' + on.length + ' 位 AI 在用它(' + on.map((id) => '@' + seatName(seatById(id) || { seat_id: id })).join('、') + '),照上面說的才會斷' : '');
+    } catch (e) { S.ar.msg[pv] = '沒停用:' + arErr(e); }
     finally { S.ar.busy = false; arLoad(true); render(); }
   }
   async function arKeyCap(pv, a, capVal, resetSpent) {
@@ -10105,6 +10128,7 @@
     // 多帳號接力(3e53b PRE-READ M2):卡上寫「加入 <家> API Key(…末 4)」;aibd 202 有 shown 就以 aibd 為準
     acct_add: (b, first) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), l4 = String((first && first.key_last4) || (typeof S !== 'undefined' && S.arPend && S.arPend.last4) || '').slice(-4); return [b.method === 'api_key' ? '加入 ' + nm + ' API Key(…' + l4 + ')' : '加入 ' + nm + ' 帳號(OAuth 登入)', [['名稱', String(b.label || ''), true], ['', '用到上限時,新開的席會改用下一組帳號']]]; },
     acct_remove: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), a = typeof arFind === 'function' ? arFind({ pv: b.provider, id: b.id }) : null; return ['刪除 ' + nm + ' 帳號「' + String((a && a.label) || b.id || '') + '」', [['代號', String(b.id || ''), true], ['', '這組的登入' + (a && a.method === 'api_key' ? '與金鑰' : '') + '會真的刪掉,不能救回']]]; },
+    acct_enable: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), a = typeof arFind === 'function' ? arFind({ pv: b.provider, id: b.id }) : null; return ['重新啟用 ' + nm + ' 帳號「' + String((a && (a.label || (a.first ? '原本的登入' : ''))) || b.id || '') + '」', [['代號', String(b.id || ''), true], ['', '啟用後新席與接力會再用到這一組']]]; },
     acct_order: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''); const lab = (b.ids || []).map((id) => { const a = typeof arFind === 'function' ? arFind({ pv: b.provider, id }) : null; return String((a && (a.label || (a.first ? '原本的登入' : ''))) || id); }); return ['改 ' + nm + ' 帳號接替順序', [['順序', lab.join(' → '), true], ['', '第 1 組到上限時,新開的席改用下一組']]]; },
     // Skill 管理(3e53b PRE-READ 1a):卡上寫做什麼 + 名字 + 內文 sha256 前 8(頁面編輯框同一個 8 碼)+ 一句所有 AI 都會照做
     skill_save: (b, first) => { const P = (typeof S !== 'undefined' && S.skPend) || {}, a8 = String((first && first.sha8) || ''), h8 = a8 || String(P.sha8 || ''); return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', h8, true], ['', a8 && P.sha8 && a8 !== P.sha8 ? '⚠️ 跟頁面上的 ' + P.sha8 + ' 不一樣,按取消' : '所有 AI 都會照這份指令做']]]; },
@@ -15686,6 +15710,9 @@
     { const b = x.closest('[data-arordundo]'); if (b) { if (S.ar) delete S.ar.ord[b.dataset.arordundo]; return render(); } }
     { const b = x.closest('[data-icsvg]'); if (b) { icSvgAsk(b.dataset.icsvg, b.dataset.icid || '', b.dataset.icsha || ''); return; } }
     { const b = x.closest('[data-arrelog]'); if (b && !pressSame(e, b, 'data-arrelog')) return; if (b) { const k = arKey(b.dataset.arrelog), a = arFind(k); if (a && !(typeof loginNo === 'function' ? loginNo(k.pv) : '') && !(S.relog && !S.relog.done) && !(S.ar && S.ar.busy)) { S.relogCall = { type: 'provider_relogin', body: { provider: arPv(k.pv), account_id: a.id }, label: a.label || a.id, browser: arBrowserNow(k.pv, a) }; if (S.ar) S.ar.menu = ''; relogin(k.pv); } return; } }
+    { const b = x.closest('[data-ardisok]'); if (b) { const k = arKey(b.dataset.ardisok), a = arFind(k); if (a) arDisable(k.pv, a); return; } }
+    { const b = x.closest('[data-ardis]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.dis = b.dataset.ardis; S.ar.del = ''; S.ar.menu = ''; } return render(); } }
+    { const b = x.closest('[data-aren]'); if (b) { const k = arKey(b.dataset.aren), a = arFind(k); if (a) arWrite(k.pv, 'acct_enable', { provider: arPv(k.pv), id: a.id }, '已重新啟用「' + (a.label || (a.first ? '原本的登入' : a.id)) + '」'); return; } }
     { const b = x.closest('[data-ardelok]'); if (b) { const k = arKey(b.dataset.ardelok), a = arFind(k); if (a && !a.first) arWrite(k.pv, 'acct_remove', { provider: arPv(k.pv), id: a.id }, '已刪除帳號「' + (a.label || a.id) + '」'); return; } }
     { const b = x.closest('[data-ardel]'); if (b) { if (S.ar && !S.ar.busy) { S.ar.del = b.dataset.ardel; S.ar.menu = ''; } return render(); } }
     // Andy 11-28 11:53「不需要 ... 直接點擊展開即可」:點整列開 / 收那一列的動作(同時只開一列);點到瀏覽器下拉、拖曳點、展開後的按鈕 / 輸入框不算
