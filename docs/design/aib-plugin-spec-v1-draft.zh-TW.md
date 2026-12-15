@@ -258,14 +258,14 @@ v1 的決定:
 - 預設開關(9ad07 定,`"default": "auto"`,只寫在內建表):這台已登記非本機主機(aib-lease 測試機或 managed 主機)⇒ 開;沒有 ⇒ 關。開關檔已有它的值就照使用者的。
 - 權限只宣告 v1 真的用的:`host_clean_plan` 只列不刪;真的刪檔那顆送 afb95 時再加 `files.delete.listed`。
 - 主機:aib-lease 測試機 + managed 主機全讀數;Ez2 主機只有狀態(面板寫「Ez2 主機只看狀態」)。「＋ 加主機」開主機整頁現有的新增流程。
-- 取樣器沿用連線:每台一條長住 ssh(系統 ssh 絕對路徑、BatchMode、不帶 agent、不轉發),遠端跑固定的讀行迴圈,aibd 每輪只寫一個字觸發;不靠 ControlMaster(Windows 沒有、host_ssh 刻意關)。遠端指令是程式裡的常數,**不插入任何登記欄位的字**(名字、位址、使用者都只進 ssh 的參數,不進遠端指令);`words` 寫 `limits.write`,看的人才知道 `host_limits_set` 會改東西(N6)。每條連線在 `--` 前強制 `ControlMaster=no`、`ControlPath=none`、`ControlPersist=no`、`PermitLocalCommand=no`、`RemoteCommand=none`、`RequestTTY=no`、`ForwardX11=no`、`StrictHostKeyChecking=yes`、`UpdateHostKeys=no`;開新連線前跑一次 `ssh -G`(3 s):強制值沒生效、有 ProxyCommand、失敗或逾時 ⇒ 不連;面板顯示 -G 算出的實際 host:port、user、跳板(只給內建頁);關的時候殺整個行程群組(afb95 取樣器審稿 M1–M3、N1)。縮小傷害,不是防線。
+- 取樣器沿用連線:每台一條長住 ssh(系統 ssh 絕對路徑、BatchMode、不帶 agent、不轉發),遠端跑固定的讀行迴圈,aibd 每輪只寫一個字觸發;不靠 ControlMaster(Windows 沒有、host_ssh 刻意關)。遠端指令是程式裡的常數,**不插入任何登記欄位的字**(名字、位址、使用者都只進 ssh 的參數,不進遠端指令);`words` 寫 `limits.write`,看的人才知道 `host_limits_set` 會改東西(N6)。每條連線在 `--` 前強制 `IdentitiesOnly=yes`、`ControlMaster=no`、`ControlPath=none`、`ControlPersist=no`、`PermitLocalCommand=no`、`RemoteCommand=none`、`RequestTTY=no`、`ForwardX11=no`、`StrictHostKeyChecking=yes`、`UpdateHostKeys=no`;開新連線前跑一次 `ssh -G`(3 s):強制值沒生效、有 ProxyCommand、要送出本人的 `id_rsa`(寫明的或預設的;R33:席連測試機只用專用鑰匙的別名)、失敗或逾時 ⇒ 不連;面板顯示 -G 算出的實際 host:port、user、跳板(只給內建頁);關的時候殺整個行程群組(afb95 取樣器審稿 M1–M3、N1)。縮小傷害,不是防線。
 - 讀數:macOS `sysctl` / `vm_stat` / `df` / `pmset -g therm`;Linux `/proc/stat`、`/proc/meminfo`、`df`;Windows 遠端 not_yet_windows_verified。
 - 門檻:`host_limits_set` 時由 aibd 把門檻寫進 aib-lease 自己的設定(hosts 檔旁的 `hosts-limits.json`),aib-lease 讀不到用 15 G(9ad07 定第 4 點)。**`on_low` 的語意**(9ad07 12-15):`warn` 只提醒(主機列標 low),aib-lease 挑機器照用 15 G;**只有 `no_compile` 才照門檻排除機器**;`auto_clean`(要指紋)v1 只列清單、挑機器也照 15 G,真刪那顆送 afb95。刀:knives-host-limits HN3、HN8。
 - `reach`(`ssh -G` 算出的 host:port / user / 跳板)只給本機內建頁;席的憑證、使用者資料夾頁(AI 寫得到的頁)讀資料流一律 403。`GET /api/v1/hosts` 照舊只給暱稱。刀:knives-host-plugin HZ11、HZ12。
 - 清理:`host_clean_plan {host}` 只列不刪(9ad07 12-15 定):
   - `"local"`:直接是內建外掛 disk-clean 的 `clean_scan`(同一張表、同一個 id),清理走它的 `clean_apply` + 指紋 + 7 天垃圾桶。「已交付打包檔」另加進 disk-clean 的 RULES:`~/wt.noindex/*.bundle` 與 `~/wt.noindex/r40-builds/aibd-*`,超過 7 天;正在用的(正式版與任何預覽 aibd sha 對得上的那支)、`before-*` 最新 2 份、被行程開著的,一律跳過(另一顆)。
   - 測試機:取樣器同一支常數迴圈的固定字 `p`,開一條自己的短連線(先 `ssh -G`,上限 120 s),只回大小。v1 只列 `~/wt.noindex/tgt-*`(24 h 內沒改過、沒有行程命令列含它、`IN-USE-BY-*.txt` 裡的 id 不在 lease 持有者或隊伍;lease 讀不到而有 IN-USE 檔 ⇒ 當在用)與 `~/wt.noindex/*.bundle` 超過 7 天。快取不列(測試機的快取是別的帳號在用)。
-  - 一律不列(常數 `NEVER`):`rv-18992-*`、`drafts-18992*`、runner 的 `_work`;andymini 交接 §4 候選 1–7 等 9ad07 給名字再補。
+  - 一律不列(常數 `NEVER`):`rv-18992-*`、`drafts-18992*`、runner 的 `_work`。其他測試機上的東西(快取、別席的夾、圖片)靠「只列兩種樣式」這條白名單本身擋,常數裡不寫機器名或使用者名(R28);刀 HE9、HE10 驗白名單外一律不列。IN-USE 檔格式:`IN-USE-BY-<席>.txt`,內容「<席> 正在用(<RID>,<日期>);跑完自己刪。請勿刪除。」,RID 即 aib lease 的 run_id。
   - 真的刪另一顆,送 afb95。
 
 ---

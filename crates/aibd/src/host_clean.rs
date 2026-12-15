@@ -364,12 +364,26 @@ mod tests {
             std::fs::write(w.join(t).join("f"), "x").unwrap();
         }
         std::fs::write(w.join("old.bundle"), vec![0u8; 4096]).unwrap();
+        // 9ad07 12-15: only the two shapes are listed; other old things in the same folder
+        // (another seat's folder, a cache, a picture) never are, whatever their age
+        for o in ["xb-aeb5c/pw", ".codex/cache"] {
+            std::fs::create_dir_all(w.join(o)).unwrap();
+            std::fs::write(w.join(o).join("f"), "x").unwrap();
+        }
+        std::fs::write(w.join("wallpaper.jpg"), "j").unwrap();
         std::fs::write(w.join("new.bundle"), "n").unwrap();
         let old = std::time::SystemTime::now() - Duration::from_secs(9 * 86_400);
         for p in [
             w.join("tgt-old").join("f"),
             w.join("tgt-old"),
             w.join("old.bundle"),
+            w.join("xb-aeb5c").join("pw").join("f"),
+            w.join("xb-aeb5c").join("pw"),
+            w.join("xb-aeb5c"),
+            w.join(".codex").join("cache").join("f"),
+            w.join(".codex").join("cache"),
+            w.join(".codex"),
+            w.join("wallpaper.jpg"),
         ] {
             std::fs::File::options()
                 .write(true)

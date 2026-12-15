@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HE1–HE8 (18992 12-15; AIB plugin spec r4b §8, 9ad07 12-15): 「AIB 主機」's clean plan lists only.
+# HE1–HE10 (18992 12-15; AIB plugin spec r4b §8, 9ad07 12-15): 「AIB 主機」's clean plan lists only.
 # On a test machine: finished build output (nothing changed in 24 h, no process names it, the
 # lease holds none of its IN-USE ids; the lease not read ⇒ an IN-USE file holds) and bundles
 # older than 7 days; a seat's kept receipts and drafts and the runner's _work never listed; the
@@ -33,4 +33,8 @@ p '                lease.push_str(l);' '                lease.push_str(&l[..0]);
 p 'pub const NEVER: [&str; 3] = ["rv-18992-", "drafts-18992", "_work"];' 'pub const NEVER: [&str; 3] = ["rv-18992-", "drafts-18992", "_wrk"];'
 # HE8 the remote word lists no bundle (reason: remote_plan_wrong)
 w "$S" 'echo "AIBP bundle ${b##*/} ${k:-x}"; done;' 'echo "AIBP bundl ${b##*/} ${k:-x}"; done;'
+# HE9 any old folder listed, not only tgt-* (reason: remote_plan_wrong: xb-*/pw, .codex/cache)
+w "$S" "-mindepth 1 -maxdepth 1 -type d -name 'tgt-*' |" "-mindepth 1 -maxdepth 1 -type d -name '[!.]*' |"
+# HE10 any old file listed, not only *.bundle (reason: remote_plan_wrong: wallpaper.jpg)
+w "$S" "-mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 |" "-mindepth 1 -maxdepth 1 -type f -name '*' -mmin +10080 |"
 echo "knives-host-clean: 全咬"

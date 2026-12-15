@@ -81,7 +81,7 @@ pub fn why_from_stderr(text: &str) -> &'static str {
 }
 /// Forced over `~/.ssh/config` on every sampler ssh and its `-G`, before `--` (the first value
 /// on the command line wins).
-pub const FORCED: [&str; 9] = [
+pub const FORCED: [&str; 10] = [
     "ControlMaster=no",
     "ControlPath=none",
     "ControlPersist=no",
@@ -91,6 +91,8 @@ pub const FORCED: [&str; 9] = [
     "ForwardX11=no",
     "StrictHostKeyChecking=yes",
     "UpdateHostKeys=no",
+    // only the keys named for this host, never the account's defaults (9ad07 R33)
+    "IdentitiesOnly=yes",
 ];
 /// `ssh -G`'s answer by then, or no connection.
 pub const CONFIG_LIMIT: Duration = Duration::from_secs(3);
@@ -100,6 +102,11 @@ pub const CONFIG_MAX: u64 = 64 * 1024;
 pub const OVERRIDE_FAILED: &str = "ssh_config_override_failed";
 /// `why`: the config gives this host a ProxyCommand (a program of the config's, run locally).
 pub const PROXY_COMMAND: &str = "ssh_config_proxy_command";
+/// `why`: the connection would offer the owner's own key `id_rsa` (9ad07 12-15, R33: a seat
+/// reaches a test machine by its own key's alias, never the owner's).
+pub const OWNER_KEY: &str = "ssh_config_owner_key";
+/// The owner's own key's file name.
+pub const OWNER_KEY_FILE: &str = "id_rsa";
 /// `why`: `-G` failed, timed out or was not understood.
 pub const CONFIG_UNREAD: &str = "ssh_config_not_read";
 
@@ -497,13 +504,19 @@ pub struct Reach {
 }
 
 /// `ssh -G`'s answer ⇒ where it goes, or why not to connect: a forced value that did not take
-/// ([`OVERRIDE_FAILED`]), a ProxyCommand ([`PROXY_COMMAND`]), no host name ([`CONFIG_UNREAD`]).
+/// ([`OVERRIDE_FAILED`]), a ProxyCommand ([`PROXY_COMMAND`]), the owner's `id_rsa` among the
+/// keys offered ([`OWNER_KEY`]; with no IdentityFile of its own ssh offers the defaults, id_rsa
+/// among them), no host name ([`CONFIG_UNREAD`]).
 pub fn config_ok(text: &str) -> Result<Reach, &'static str> {
     let mut kv: BTreeMap<String, String> = BTreeMap::new();
+    let mut keys: Vec<String> = Vec::new();
     for l in text.lines() {
         if let Some((k, v)) = l.split_once(' ') {
-            kv.entry(k.to_ascii_lowercase())
-                .or_insert_with(|| v.trim().to_owned());
+            let k = k.to_ascii_lowercase();
+            if k == "identityfile" {
+                keys.push(v.trim().to_owned());
+            }
+            kv.entry(k).or_insert_with(|| v.trim().to_owned());
         }
     }
     let is = |k: &str, ok: &[&str]| kv.get(k).is_some_and(|v| ok.contains(&v.as_str()));
@@ -512,12 +525,19 @@ pub fn config_ok(text: &str) -> Result<Reach, &'static str> {
         && unset("controlpath")
         && is("permitlocalcommand", &["no", "false"])
         && is("stricthostkeychecking", &["true", "yes"])
+        && is("identitiesonly", &["yes", "true"])
         && unset("remotecommand");
     if !forced {
         return Err(OVERRIDE_FAILED);
     }
     if !unset("proxycommand") {
         return Err(PROXY_COMMAND);
+    }
+    let owner_key = keys
+        .iter()
+        .any(|f| f.rsplit(['/', '\\']).next() == Some(OWNER_KEY_FILE));
+    if owner_key {
+        return Err(OWNER_KEY);
     }
     let host = kv
         .get("hostname")
@@ -970,6 +990,7 @@ mod tests {
             "ForwardX11=no",
             "StrictHostKeyChecking=yes",
             "UpdateHostKeys=no",
+            "IdentitiesOnly=yes",
         ] {
             assert!(
                 FORCED.contains(&need),
@@ -1011,7 +1032,7 @@ mod tests {
     fn a_host_connection_is_opened_only_when_ssh_g_shows_the_forced_values() {
         let ok = "user bob\nhostname 10.0.0.9\nport 2222\ncontrolmaster false\n\
                   permitlocalcommand no\nstricthostkeychecking true\ncontrolpersist no\n\
-                  proxyjump jumper\n";
+                  identitiesonly yes\nidentityfile ~/.ssh/seat_key\nproxyjump jumper\n";
         assert_eq!(
             config_ok(ok),
             Ok(Reach {
@@ -1056,6 +1077,27 @@ mod tests {
             Err(CONFIG_UNREAD)
         );
         assert_eq!(config_ok(""), Err(OVERRIDE_FAILED));
+        // 9ad07 R33: the owner's id_rsa offered, named or among others, is no connection
+        assert_eq!(
+            config_ok(&with("identitiesonly", "no")),
+            Err(OVERRIDE_FAILED),
+            "reason: default_keys_taken"
+        );
+        assert_eq!(
+            config_ok(&with("identityfile", "/Users/x/.ssh/id_rsa")),
+            Err(OWNER_KEY),
+            "reason: owner_key_taken"
+        );
+        let two = format!("{ok}identityfile ~/.ssh/id_rsa\n");
+        assert_eq!(
+            config_ok(&two),
+            Err(OWNER_KEY),
+            "reason: second_key_not_read"
+        );
+        assert!(
+            config_ok(&with("identityfile", "~/.ssh/id_rsa_seat")).is_ok(),
+            "reason: seat_key_refused"
+        );
         // the real ssh: a config that asks for all of it
         let ssh = crate::host_ssh::system_ssh().expect("a system ssh on the test machine");
         let d = tempfile::tempdir().unwrap();
@@ -1064,7 +1106,9 @@ mod tests {
             &cfg,
             "Host alias\n  HostName 10.0.0.9\n  User bob\n  Port 2222\n  ControlMaster auto\n  \
              ControlPath ~/.ssh/cm-%r@%h:%p\n  ControlPersist 15m\n  StrictHostKeyChecking accept-new\n  \
-             PermitLocalCommand yes\n  LocalCommand true\n  RemoteCommand ls\nHost px\n  ProxyCommand nc %h %p\n",
+             PermitLocalCommand yes\n  LocalCommand true\n  RemoteCommand ls\n  IdentityFile ~/.ssh/seat_key\n\
+             Host px\n  ProxyCommand nc %h %p\nHost own\n  HostName 10.0.0.9\n  IdentityFile ~/.ssh/id_rsa\n\
+             Host bare\n  HostName 10.0.0.9\n",
         )
         .unwrap();
         let host = |alias: &str| HostCfg {
@@ -1102,6 +1146,17 @@ mod tests {
             g(config_args(&host("px"), None)),
             Err(PROXY_COMMAND),
             "reason: real_proxy_taken"
+        );
+        // 9ad07 R33: the owner's id_rsa, named or by default, is not offered
+        assert_eq!(
+            g(config_args(&host("own"), None)),
+            Err(OWNER_KEY),
+            "reason: owner_key_taken"
+        );
+        assert_eq!(
+            g(config_args(&host("bare"), None)),
+            Err(OWNER_KEY),
+            "reason: default_key_taken"
         );
         let plain = vec!["-G".to_owned(), "--".to_owned(), "alias".to_owned()];
         assert_eq!(g(plain), Err(OVERRIDE_FAILED), "reason: plain_config_taken");
