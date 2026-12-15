@@ -14279,6 +14279,26 @@ lateChecks.push((async () => {
   ok(sk.includes("const edText = (name, desc, body) => '---\\nname: ' + name + '\\ndescription: ' + JSON.stringify(desc) + '\\n---\\n\\n' + body;") && sk.includes("await window.r40owner.act('skill_save', { name: o.name, text }, '新增技能 ' + o.name, lines);") && sk.includes("a8 && a8 !== h ? '⚠️ 跟頁面上的 ' + h + ' 不一樣,按取消' : '啟用時' + truth(true, o.name)") && sk.includes('<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40skt" data-r40skdlg') && sk.includes("ED.err = '沒存:'") && /edOpen\(\);\n    \}\n    list\(true\)/.test(sk), 'reason: r40_skill_new_not_ws_flow');
   ok(ws.includes("const P = window.parent !== window && window.parent.r40skill; return P && typeof P.list === 'function' ? P : null;") && ws.includes('const PK = slShared();') && ws.includes('return PK.list().then((r) =>'), 'reason: slash_not_shared_with_r40_skill');
 })());
+// r40 自訂格子的色票與預設圖示(r40-slotpal.js,b58db 12-16;9ad07 DESIGN-r40-ai-slots §4 §9):十色暗 / 亮各一份,格名 ≥ 4.5:1、框 ≥ 3:1(兩種底都算);
+//   透明度 14–20%;自訂色自動挑字色、分不出來就提示;16 個圖示靜止 + 會動,各 ≤ 4 KB,會動的內含 reduced-motion 停動畫,只用白名單裡的標籤與屬性
+{ const pj = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-slotpal.js'), 'utf8'), bx = { window: {} }; vm.createContext(bx); vm.runInContext(pj, bx); const P = bx.window.r40slotpal;
+  const rows = ['dark', 'light'].flatMap((t) => P.PAL.map((x) => P.preset(x.id, t)));
+  ok(P.PAL.length === 10 && new Set(P.PAL.map((x) => x.name)).size === 10 && rows.every((r) => r.ratio >= 4.5 && r.lineRatio >= 3 && r.alpha >= 0.14 && r.alpha <= 0.2 && r.tileVsUnder >= 1.1 && /^#[0-9a-f]{6}$/.test(r.text))
+    && P.THEME.dark.under.join() === '#0c0d10,#15171c' && P.THEME.light.under.join() === '#f4f5f7,#ffffff', 'reason: r40_slotpal_contrast ' + JSON.stringify(rows.filter((r) => !(r.ratio >= 4.5 && r.lineRatio >= 3)).map((r) => [r.name, r.ratio, r.lineRatio])));
+  const c1 = P.check('#ff0000'), c2 = P.check('#000000'), c3 = P.check('#ffffff'), c4 = P.check('red'), cs = ['#123456', '#abcdef', '#ff00ff', '#00ff00', '#808080'].map((h) => P.check(h));
+  ok(c1.ok && c1.dark.ratio >= 4.5 && c1.light.ratio >= 4.5 && !c2.ok && /暗色主題下這個顏色太深/.test(c2.warn) && !c3.ok && /亮色主題下這個顏色太淺/.test(c3.warn) && !c4.ok && /#rrggbb/.test(c4.warn)
+    && cs.every((c) => c.dark.ratio >= 4.5 && c.light.ratio >= 4.5), 'reason: r40_slotpal_custom ' + JSON.stringify([c1, c2.warn, c3.warn]));
+  const TAG = new Set(['svg', 'g', 'path', 'circle', 'rect', 'line', 'polyline', 'style']), ATTR = new Set(['xmlns', 'viewBox', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'd', 'cx', 'cy', 'r', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'rx', 'points', 'class']);
+  const bad = [];
+  for (const id of P.ICON_IDS) for (const mv of [false, true]) {
+    const s = P.svg(id, '#e8b93a', mv), st = (s.match(/<style>([\s\S]*?)<\/style>/) || [])[1] || '';
+    if (new TextEncoder().encode(s).length > 4096 || !/viewBox="0 0 24 24"/.test(s)) bad.push(id + ' size/viewBox');
+    for (const [, t, a] of s.matchAll(/<([a-zA-Z]+)([^>]*)>/g)) { if (!TAG.has(t)) bad.push(id + ' tag ' + t); for (const [, n] of a.matchAll(/([a-zA-Z:-]+)="/g)) if (!ATTR.has(n)) bad.push(id + ' attr ' + n); }
+    if (/url\(|@import|href|<script|\bon[a-z]+=|<animate|<set\b/i.test(s)) bad.push(id + ' unsafe');
+    if (mv && !(/@keyframes /.test(st) && st.includes('@media (prefers-reduced-motion:reduce){*{animation:none!important}}'))) bad.push(id + ' no stop');
+    if (!mv && st) bad.push(id + ' still has style');
+  }
+  ok(P.ICON_IDS.length === 16 && !bad.length && P.svg('nope', '#fff', true) === '' && P.svg('star', 'red;x', false).includes('stroke="#e9e6dc"') && P.url('<svg a="#">').startsWith('data:image/svg+xml,%3Csvg') && !/\.innerHTML\s*=/.test(pj), 'reason: r40_slotpal_icons ' + bad.join(' | ')); }
 // r40 共用「本人驗證」(r40-owner.js,b58db 12-15):202 + 單號 → 問 tickets → 過了帶單重送;拒絕 / 取消 / 沒有 tickets 那支
 lateChecks.push((async () => {
   const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
