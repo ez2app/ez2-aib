@@ -34,17 +34,32 @@ fn rows() -> Vec<(bool, bool, String)> {
 fn every_recorded_engine_line_is_read_as_recorded() {
     let rows = rows();
     // 至少要有:用量滿(claude、codex、API 400 各一)、429、非額度的錯誤;少了就不算測過
-    assert!(rows.iter().filter(|r| r.0).count() >= 4, "usage-limit lines");
-    assert!(rows.iter().any(|r| !r.0 && r.1), "a rate-limit line that is not a used-up account");
-    assert!(rows.iter().filter(|r| !r.0 && !r.1).count() >= 3, "errors that are no limit");
+    assert!(
+        rows.iter().filter(|r| r.0).count() >= 4,
+        "usage-limit lines"
+    );
+    assert!(
+        rows.iter().any(|r| !r.0 && r.1),
+        "a rate-limit line that is not a used-up account"
+    );
+    assert!(
+        rows.iter().filter(|r| !r.0 && !r.1).count() >= 3,
+        "errors that are no limit"
+    );
     let mut bad = Vec::new();
     for (usage, rate, line) in &rows {
         let (u, r) = (is_usage_limit_text(line), is_rate_limit_line(line));
         if u != *usage || r != *rate {
-            bad.push(format!("usage {u} (want {usage}) rate {r} (want {rate}): {line}"));
+            bad.push(format!(
+                "usage {u} (want {usage}) rate {r} (want {rate}): {line}"
+            ));
         }
     }
-    assert!(bad.is_empty(), "read otherwise than recorded:\n{}", bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "read otherwise than recorded:\n{}",
+        bad.join("\n")
+    );
 }
 
 #[test]
@@ -52,7 +67,10 @@ fn a_used_up_account_is_always_also_a_rate_limit() {
     // 換帳號(saw_rate_limit)走 is_rate_limit_line;用量滿而它不認 ⇒ 卡住提醒亮了卻不會換
     for (usage, _, line) in rows() {
         if usage {
-            assert!(is_rate_limit_line(&line), "used up but not a rate limit: {line}");
+            assert!(
+                is_rate_limit_line(&line),
+                "used up but not a rate limit: {line}"
+            );
         }
     }
 }
