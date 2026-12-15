@@ -41,7 +41,7 @@
     for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const t = typeof x === 'string' ? Date.now() : (Date.parse(x.at || '') || Date.now()); if (s) reads[code(s)] = t; }
     const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : p.body, created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
     if (p.reply_to) m.re = p.reply_to;
-    if (to.length > 1) m.ask = to;
+    // ask(遇事不決卡:已回 x/y、點名每一席)只給 r40b 的「遇事不決」;共同對話後端沒有這種貼文,不 @ 送給全部也不是遇事不決(b58db GAP 表 C-council)
     return m;
   };
   async function openThread(L) {
