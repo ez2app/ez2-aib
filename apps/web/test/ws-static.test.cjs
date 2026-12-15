@@ -6621,7 +6621,7 @@ lateChecks.push((async () => {
     ok(/<span class="arline" title="原本的登入 · OAuth · 使用中 · 這台原本的登入 · 2 席在用">/.test(h), 'reason: ar_row_cut_text_no_hover ' + (h.match(/<span class="arline"[^>]*>/) || [''])[0]);
     ok(!/data-ardel="claude:a1"/.test(h) && /<div class="arsub ardo"><button type="button" class="k" disabled title="緊急停用:這一版 AIB 還沒有\(後端設計中\)">緊急停用<\/button><button type="button" class="k" data-ardel="claude:a2"/.test(h) && !/data-ardel=/.test((hmu('claude:a2').match(/<span class="armenu" role="menu">(?:<button[^>]*>[^<]*<\/button>)*<\/span>/) || ['x'])[0]) && /<span class="armenu" role="menu">/.test(hmu('claude:a2')), 'reason: ar_delete_direct ' + (h.match(/<div class="arsub ardo">.{0,300}/g) || []).join(' ## '));
     // 緊急停用(18992 42e4ee1177):aibd 有這兩個 act 才是可按的鈕;停用的那組寫「已停用 · HH:MM」、換成重新啟用;確認窗寫清楚只停用不停席時在用它的 AI 什麼時候斷
-    { const A0 = c.acts; c.acts = ALL.concat(['acct_disable', 'acct_enable']); const Q = c.S.ar.d.providers.find((x) => x.provider === 'claude'), a2 = Q.accounts.find((x) => x.id === 'a2'), dAt = Math.floor(Date.now() / 1000) - 60;
+    { const A0 = c.acts; c.acts = ALL.concat(['acct_disable', 'acct_enable']); const Q = c.S.ar.d.providers.find((x) => x.provider === 'claude'), a2 = Q.accounts.find((x) => x.id === 'a2'), dAt = Math.max(Math.floor(Date.now() / 1000) - 60, Math.floor(new Date().setHours(0, 0, 0, 0) / 1000)); // 午夜後第一分鐘也同一天
       const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
       a2.disabled_at = dAt; let hd = c.arHtml('claude');
       ok(/<button type="button" class="k n" data-ardis="claude:a1">緊急停用<\/button>/.test(hd) && /data-aren="claude:a2"[^>]*>重新啟用\(要本人驗證\)/.test(hd) && hd.includes('<span class="arst">已停用 · ' + hm2(dAt) + '</span>') && !/data-ardis="claude:a2"/.test(hd), 'reason: ar_disable_buttons ' + (hd.match(/<div class="arsub ardo">.{0,200}/g) || []).join(' ## '));
@@ -6963,12 +6963,18 @@ lateChecks.push((async () => {
     ok(X.achHtml('grok').includes('⟳ 按「同步上限」重新取;還是舊的 → 按「重綁」'), 'reason: ah_old_sync_word');
     box.S.ar = { ord: {}, msg: {}, del: '', at: Date.now(), d: { plugin_on: false, providers: [], seat_orders: {} } };
     ok(X.achHtml('claude').includes('沒裝多帳號接力 · 到「外掛」可打開'), 'reason: ah_plugin_off_foot');
+    // 恢復時間挑在今天之內(最晚 23:59:59),不隨跑測試的時刻跨午夜;跨日那條另外寫(9ad07 12-15 23:00 紅)
+    const eodS = (() => { const d = new Date(); d.setHours(24, 0, 0, 0); return Math.floor(d.getTime() / 1000); })(), sameDayS = Math.min(nowS + 3600, eodS - 1);
     box.S.ar.d = { plugin_on: true, seat_orders: {}, providers: [{ provider: 'codex', accounts: [
       { id: 'codex:first', first: true, state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 62 }, { window: '7d', tier: 'shared', used_pct: 40 }] },
       { id: 'codex:b', label: '工作', state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 5 }] },
-      { id: 'codex:c', label: '備用<x>', state: 'limit', usage: [{ window: '5h', tier: 'shared', used_pct: 100, resets_at: nowS + 3600 }] }] }] };
+      { id: 'codex:c', label: '備用<x>', state: 'limit', usage: [{ window: '5h', tier: 'shared', used_pct: 100, resets_at: sameDayS }] }] }] };
     const r = X.achHtml('codex');
-    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · (\d{1,2}\/\d{1,2} )?\d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
+    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · \d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
+    // 跨午夜那條:恢復在明天 01:00 → 印 M/D HH:MM(9ad07 12-15:不靠跑測試的時刻)
+    { const C = box.S.ar.d.providers[0].accounts[2], u0 = C.usage[0].resets_at, d1 = new Date(eodS * 1000 + 3600000); C.usage[0].resets_at = eodS + 3600;
+      const r1 = X.achHtml('codex'), w1 = (d1.getMonth() + 1) + '/' + d1.getDate() + ' ' + String(d1.getHours()).padStart(2, '0') + ':' + String(d1.getMinutes()).padStart(2, '0');
+      ok(r1.includes('<span class="actag full">上限 · ' + w1 + ' 恢復</span>'), 'reason: ah_relay_next_day_md ' + w1 + ' ' + (r1.match(/actag full">[^<]*/g) || []).join('/')); C.usage[0].resets_at = u0; }
     ok(r.includes('5 小時<span class="acsq hi"') && r.includes('<b>62%</b>') && r.includes('5 小時<span class="acsq full"') && r.includes('<b>100%</b>') && r.includes('卡片上的大條 = 使用中那個帳號的用量') && !r.includes('沒裝多帳號接力'), 'reason: ah_relay_numbers');
     box.S.acuOpen.codex = true; { const hx = X.aiLoginHtml(), cx = hx.slice(hx.indexOf('data-achov="codex"'), hx.indexOf('data-achov="gemini"'));
       ok(X.achRelayWord('codex') === '3 個帳號 · 使用中 ①' && cx.includes('<span class="acs">3 個帳號 · 使用中 ①</span>') && (cx.match(/<div class="armini"><div class="acmini"><span class="acmi(?: [a-z]+)?">5 小時<span class="acsq /g) || []).length === 3 && cx.includes('<span class="acsq full"'), 'reason: ah_open_relay_rows ' + (cx.match(/armini/g) || []).length + cx.slice(cx.indexOf('armini') - 50, cx.indexOf('armini') + 400)); }
@@ -14367,7 +14373,7 @@ lateChecks.push((async () => {
   const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, document: { getElementById: () => box, querySelector: () => null, addEventListener: () => {} } };
   ctx.window.r40owner = { act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); return t === 'acct_disable' ? { done: true, disabled_at: 1, seats_on: ['seat_ab12c0000000000'] } : { done: true }; }, said: () => '' };
   vm.createContext(ctx); vm.runInContext(ac, ctx);
-  const A = ctx.window.r40acct, dAt = Math.floor(Date.now() / 1000) - 60;
+  const A = ctx.window.r40acct, dAt = Math.max(Math.floor(Date.now() / 1000) - 60, Math.floor(new Date().setHours(0, 0, 0, 0) / 1000)); // 午夜後第一分鐘也同一天
   const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', all_disabled: false, accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', state: 'limit', disabled_at: dAt, usage: [] }] }] } : {}) });
   await new Promise((r) => setTimeout(r, 5));
