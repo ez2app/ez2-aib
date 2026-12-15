@@ -52,8 +52,7 @@ const IOPOL_DEFAULT: libc::c_int = 0;
 pub const IO_THROTTLE: i32 = 3;
 const IOPOL_THROTTLE: libc::c_int = IO_THROTTLE;
 extern "C" {
-    fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int)
-        -> libc::c_int;
+    fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int) -> libc::c_int;
     fn getiopolicy_np(iotype: libc::c_int, scope: libc::c_int) -> libc::c_int;
 }
 
@@ -84,11 +83,10 @@ pub fn low_child(cmd: &mut Command, low: Low) {
 }
 
 fn lower_nice() -> std::io::Result<()> {
-    // SAFETY: `setpriority` / `setiopolicy_np` on this process with constant arguments.
-    unsafe {
-        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE);
-        let _ = setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);
-    }
+    // SAFETY: `setpriority` on this process with constant arguments; no pointers.
+    let _ = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE) };
+    // SAFETY: `setiopolicy_np` on this process with constant integer arguments; no pointers.
+    let _ = unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE) };
     Ok(())
 }
 
