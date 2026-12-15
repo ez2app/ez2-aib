@@ -43,6 +43,7 @@ function draw(){const near=atEnd(),rows=[];let p=null,d='';
  for(const m of PO){const k=key(m),o=off.has(k),dd=day(m.created);if(dd!==d){d=dd;rows.push({id:'d'+dd,c:'gz-d',h:`<span>${dd}${window.__GROUPDEMO?' · 示範對話':''}</span>`});p=null}
   if(o){if(m.t&&PO.find((x)=>x.t===k)!==m)continue;rows.push({id:m.id,k,c:'gz-p min',h:mini(m)});p=null;continue}
   if(m.t&&off.has(m.id)){rows.push({id:m.id,k,c:'gz-p min',h:mini(m,true)});p=null;continue}
+  if(m.kind==='review'){rows.push({id:m.id,k,c:'gz-d gz-rvl',h:`<span>${E(bare(m.body))}</span>`});p=null;continue}
   const id=sid(m),first=!p||sid(p)!==id||new Date(m.created)-new Date(p.created)>3e5||!!m.kind||p.kind==='ask';
   rows.push({id:m.id,k,c:'gz-p'+(id==='andy'?' me':'')+(first?' first':'')+(m.kind?' '+m.kind:''),h:bub(m,first)});p=m}
  const old=new Map([...list.children].map((x)=>[x.dataset.id,x]));let at=null;

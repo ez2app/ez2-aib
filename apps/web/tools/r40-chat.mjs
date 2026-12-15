@@ -114,6 +114,8 @@ for (const [name, f] of JS) {
     s = once(s, "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`", "${r.imgs?.length&&(sid(r)==='andy'||sid(r)===id)?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`", 'C31');
     s = once(s, "im=T.flatMap((x)=>x.imgs||[])[0];", "im=T.filter((x)=>sid(x)==='andy'||sid(x)===id).flatMap((x)=>x.imgs||[])[0];", 'C32');
     s = once(s, "lb.innerHTML=`<figure><img src=\"${img(L[i])}\"", "lb.innerHTML=`${sid(m)!=='andy'?`<p class=\"gz-lbw\" data-lbw>${E(name(sid(m)))}(${E(sid(m))})貼的圖</p>`:''}<figure><img src=\"${img(L[i])}\"", 'C33');
+    // C35(b58db 12-16,9ad07 q_38a128169fd9c4ae;18992 6da491997):council_kind review 那一則(「你決定:…」)畫成系統的一行小字,跟日期那行同一種樣子
+    s = once(s, "  const id=sid(m),first=!p||", "  if(m.kind==='review'){rows.push({id:m.id,k,c:'gz-d gz-rvl',h:`<span>${E(bare(m.body))}</span>`});p=null;continue}\n  const id=sid(m),first=!p||", 'C35');
     // C34(b58db 12-16,9ad07 e;18992 dev_flow_council_review):開會卡下面接「照結論走 / 退回重問」;樣子和按下去由 r40-chat-data 的 __r40Review 管
     s = once(s, "${m.meeting?AIBMeet.cardHTML(mtM(m)):''}", "${m.meeting?AIBMeet.cardHTML(mtM(m))+((window.__r40Review&&window.__r40Review(m))||''):''}", 'C34');
   }

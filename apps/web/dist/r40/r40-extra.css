@@ -128,3 +128,5 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40rv button{font:inherit;font-weight:700;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--gold,#e8b93c);background:transparent;color:inherit;cursor:pointer}
 .r40rv button[data-r40rv="you_ok"]{background:var(--gold,#e8b93c);color:var(--gold-ink,#1a1406)}
 .r40rv button:disabled{opacity:.5;cursor:default}.r40rv.done span{opacity:.8}
+/* 「你決定:…」那一則(council_kind review)= 系統的一行小字,不是泡泡(chat-group40 C35) */
+.gz-d.gz-rvl span{font-size:12px;opacity:.75;font-weight:400}

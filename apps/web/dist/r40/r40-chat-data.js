@@ -100,6 +100,8 @@
     if (ck && p.council) {
       m.t = String(p.council);
       if (ck === 'ask') { m.kind = 'ask'; m.from_seat = 'andy'; m.sender_kind = 'human'; if (Array.isArray(p.members)) m.ask = p.members.map(code); }
+      // 你按了「照結論開工 / 再討論」之後 aibd 貼的那一則(18992 6da491997,council_kind review):畫成系統的一行小字(chat-group40 C35),不當泡泡
+      else if (ck === 'review') { m.kind = 'review'; m.from_seat = 'system'; m.sender_kind = 'system'; }
       else if (ck === 'sum') { m.kind = 'sum'; m.body = m.body.replace(/^結論:(go|revise|stop)\b/, (x, v) => '結論:' + VERDICT[v]); }
       else if (ck === 'meeting') { const mt = meetOf(m.t); if (mt) m.meeting = mt; }
     }
@@ -305,23 +307,23 @@
       console.warn('r40 遇事不決:', c || (e && e.message));
     } finally { cnBusy = false; const g = cnQ('[data-r40cngo]'); if (g) g.disabled = false; }
   }
-  /* 結論之後人要按的(18992 q_600090771954a322:dev_flow_council_review {council, choice you_ok | you_back, idem_key},只有本人頁;
+  /* 結論之後人要按的「照結論開工 / 再討論」(9ad07 q_38a128169fd9c4ae;18992 q_600090771954a322:dev_flow_council_review {council, choice you_ok | you_back, idem_key},只有本人頁;
      這個 act 只記下選擇,不動項目、不貼新貼文 ⇒ 畫面讀 council.state)。chat-group40 C34 在開會卡下面叫這支拿 HTML */
-  const RV_WHY = { not_reviewing: '這場會還沒有結論,或已經停了,不用選', already_reviewed: '已經有人選過了', page_only: '只有這台親手配對的內建頁能選', invalid_request: '內容不對' };
+  const RV_WHY = { not_reviewing: '這場會還沒有結論,或已經停了,不用選', already_reviewed: '這場已經決定過了(可能是另一個分頁按的),畫面重讀一次', page_only: '只有這台親手配對的內建頁能選', invalid_request: '內容不對' };
   const EXIT = (x) => (x === 'next' ? '往下一步' : x === 'stop' ? '停下來' : /^back:/.test(x) ? '退回去改' : '');
   window.__r40Review = (m) => {
     const t = m && m.meeting; if (!t || !t.rv || !t.cid) return '';
     const c = cnE(t.cid);
-    if (t.rv === 'ask') return `<div class="r40rv" data-r40rvbox="${c}"><span>AI 的結論出來了,你要怎麼做?</span><button type="button" data-r40rv="you_ok" data-r40rvc="${c}">照結論走</button><button type="button" data-r40rv="you_back" data-r40rvc="${c}">退回重問</button></div>`;
-    if (t.rv === 'ok') return `<div class="r40rv done"><span>你選了:照結論走${EXIT(t.exit) ? '(' + EXIT(t.exit) + ')' : ''}</span></div>`;
-    return `<div class="r40rv done"><span>你選了:退回重問</span><button type="button" data-r40rvagain="${c}">再問一次</button></div>`;
+    if (t.rv === 'ask') return `<div class="r40rv" data-r40rvbox="${c}"><span>AI 的結論出來了,你要怎麼做?</span><button type="button" data-r40rv="you_ok" data-r40rvc="${c}">照結論開工</button><button type="button" data-r40rv="you_back" data-r40rvc="${c}">再討論</button></div>`;
+    if (t.rv === 'ok') return `<div class="r40rv done"><span>已決定:照結論開工${EXIT(t.exit) ? '(' + EXIT(t.exit) + ')' : ''}</span></div>`;
+    return `<div class="r40rv done"><span>已決定:再討論</span><button type="button" data-r40rvagain="${c}">再問一次</button></div>`;
   };
   const RV_BUSY = new Set();
   async function rvGo(cid, choice) {
     if (RV_BUSY.has(cid)) return; RV_BUSY.add(cid);
     try {
       await act({ type: 'dev_flow_council_review', council: cid, choice, idem_key: 'r40rv-' + cid + '-' + choice });
-      wsSay(choice === 'you_ok' ? '已照結論走' : '已退回;按「再問一次」可以重開一場');
+      wsSay(choice === 'you_ok' ? '已決定:照結論開工' : '已決定:再討論;按「再問一次」可以重開一場');
     } catch (e) { const c = (e && e.code) || ''; wsSay((RV_WHY[c] || '沒送出') + (RV_WHY[c] ? '' : ':' + (c || (e && e.message) || '連不上')), 'err'); }
     finally { RV_BUSY.delete(cid); delete MT[cid]; sig = ''; pull(); }
   }

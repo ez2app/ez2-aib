@@ -565,10 +565,19 @@ k r40/chat-group40.js ")貼的圖</p>" ")</p>"
 # CK281 別人泡泡裡的引用放那一席的縮圖(r40_seat_img_other_bubble)
 #   同 CK280,源頭驗法:C31 換回原字 → 重產 → 只紅 r40_seat_img_other_bubble
 k r40/chat-group40.js "r.imgs?.length&&(sid(r)==='andy'||sid(r)===id)?" "r.imgs?.length?"
-# CK282 按了「照結論走」不重讀會議(畫面還是兩顆鈕)(r40_council_review_buttons)
+# CK282 按了「照結論開工」不重讀會議(畫面還是兩顆鈕)(r40_council_review_buttons)
 k r40/r40-chat-data.js "finally { RV_BUSY.delete(cid); delete MT[cid]; sig = ''; pull(); }" "finally { RV_BUSY.delete(cid); }"
 # CK283 waiting_you 不出鈕(r40_council_review_state)
 k r40/r40-chat-data.js "const rv = { waiting_you: 'ask', you_ok: 'ok', you_back: 'back' }" "const rv = { you_ok: 'ok', you_back: 'back' }"
 # CK284 開會卡下面沒接選擇(r40_council_review_buttons)
 #   切產生出來的 chat-group40.js,先撞 r40_regen_equals_dist;源頭驗法同 CK268:C34 換回原字 → 重產 → 只紅 r40_council_review_buttons
 k r40/chat-group40.js "+((window.__r40Review&&window.__r40Review(m))||'')" ""
+# CK285 aibd 貼的「你決定:…」(council_kind review)當成一般泡泡(r40_council_review_line)
+k r40/r40-chat-data.js "else if (ck === 'review') { m.kind = 'review';" "else if (ck === 'nope') { m.kind = 'review';"
+# CK286 review 那一則沒畫成系統小字(r40_council_review_line)
+#   切產生出來的 chat-group40.js,先撞 r40_regen_equals_dist;源頭驗法同 CK268:C35 換回原字 → 重產 → 只紅 r40_council_review_line
+k r40/chat-group40.js "if(m.kind==='review'){rows.push(" "if(m.kind==='nope'){rows.push("
+# CK287 already_reviewed 只說「沒送出」不照實說(r40_council_review_already)
+k r40/r40-chat-data.js "already_reviewed: '這場已經決定過了" "already_reviewed_x: '這場已經決定過了"
+# CK288 按鈕字回到舊的「照結論走」(r40_council_review_buttons vm)
+k r40/r40-chat-data.js ">照結論開工</button>" ">照結論走</button>"
