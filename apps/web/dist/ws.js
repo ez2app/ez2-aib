@@ -15155,9 +15155,13 @@
   // 共同對話:打 @ ⇒ 對被 @ 的席各送一次(message_send 存成一筆、有 id、看得到送達)
   // 點選補進輸入框的字:看得懂的席名(沒空白、在場只有它叫這個名字),不然用 seat_id
   const atName = (x) => seatShort(x); // 真機 display 帶「· claude · work」尾巴(0eed7 VERIFY-restart L1)
-  const atWord = (k) => { const x = seatById(k), nm = x ? atName(x) : ''; return nm && !/\s/.test(nm) && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };
+  // 9ad07 12-15:點 @ 選單補進輸入框 / 泡泡的是人看得懂的名字(r40b 一樣顯示「@AIB 夥伴」),不再露 @seat_<16 碼>;同名兩席 seatShort 已帶席碼(「AIB 夥伴·37c47」)。
+  // 名字有空白也照補,送出前 atNorm 把它換回 seat_id 給 targets() 認;在場兩席以上叫同一個名字才退回 seat_id
+  const atWord = (k) => { const x = seatById(k), nm = x ? atName(x) : ''; return nm && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };
+  const atNorm = (text) => { let t = String(text || ''); const L = present().map((x) => [atName(x), x.seat_id]).filter(([n]) => /\s/.test(n)).sort((a, b) => b[0].length - a[0].length); for (const [n, id] of L) if (L.filter((y) => y[0] === n).length === 1) t = t.split('@' + n).join('@' + id + ' '); return t; };
   const atKeys = (x) => [String(x.seat_id || ''), String(x.code || ''), String(x.name || ''), seatName(x), seatShort(x)].map((y) => y.toLowerCase()).filter(Boolean);
   function targets(text) {
+    text = atNorm(text);
     const P = present();
     const amb = new Set(); targets.amb = [];
     if (/(^|\s)@all(\s|$)/i.test(text)) return P;
@@ -15237,13 +15241,13 @@
       let tid = '';
       try { tid = await ensureShared(); } catch (e) { if (!(e && (e.status === 404 || e.status === 405 || e.code === 'unknown_act_type'))) { say(errText(e), 'err'); return false; } }
       if (tid) {
-        try { await act('thread_send', { thread_id: tid, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); for (const x of T) waitMark(x.seat_id, null, running(x.seat_id) && !!(turnOf(x.seat_id) || {}).running); { const QT = T.filter((s) => queuedOf(s)); say(QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' + hkTail : '已送給 ' + T.map((s) => '@' + seatName(s)).join(' ') + ';回答會回到這裡' + hkTail, QT.length ? 'err' : ''); } return true; }
+        try { await act('thread_send', { thread_id: tid, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); for (const x of T) waitMark(x.seat_id, null, running(x.seat_id) && !!(turnOf(x.seat_id) || {}).running); { const QT = T.filter((s) => queuedOf(s)); say(QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' + hkTail : '已送給 ' + T.map((s) => '@' + seatShort(s)).join(' ') + ';回答會回到這裡' + hkTail, QT.length ? 'err' : ''); } return true; }
         catch (e) {
           // 開串之後才加的席不是成員 ⇒ 退回一對一信(回答不會帶回這裡,照實說)
           if (!(e && e.code === 'to_not_a_member')) { say(errText(e), 'err'); return false; }
           // 先補成員再送一次(新 aibd);補不了才退一對一信
           // 0eed7 VERIFY-m2 L1:重新整理後不記得 reuseOk ⇒ 沒確定不支援就直接試;舊 aibd(回應沒有 existing)這一頁記成不支援,不再試
-          try { const t2 = S.reuseOk === false ? '' : await openShared(true); if (t2) { S.sharedTid = t2; await act('thread_send', { thread_id: t2, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); say('已送給 ' + T.map((s) => '@' + seatName(s)).join(' ') + '(先把新加的席補進共同對話);回答會回到這裡'); return true; } } catch (e2) { /* 舊 aibd:沒有補成員 */ }
+          try { const t2 = S.reuseOk === false ? '' : await openShared(true); if (t2) { S.sharedTid = t2; await act('thread_send', { thread_id: t2, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); say('已送給 ' + T.map((s) => '@' + seatShort(s)).join(' ') + '(先把新加的席補進共同對話);回答會回到這裡'); return true; } } catch (e2) { /* 舊 aibd:沒有補成員 */ }
           const ok = await sendDirect(T, text);
           if (ok) say('有席是開這串之後才加的,改用一對一信送出;它的回答在它自己的視窗,不會回到這裡', 'err');
           return ok;
@@ -15258,7 +15262,7 @@
     for (const r of res) if (r.status === 'fulfilled' && r.value && r.value.message_id) S.sentText[r.value.message_id] = text;
     const bad = res.map((r, i) => (r.status === 'rejected' ? '@' + seatName(T[i]) + ' ' + errText(r.reason) : '')).filter(Boolean);
     const QT = T.filter((s) => queuedOf(s));
-    say(bad.length ? bad.join(';') : QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' : '已送給 ' + T.map((s) => '@' + seatName(s)).join(' '), bad.length || QT.length ? 'err' : '');
+    say(bad.length ? bad.join(';') : QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' : '已送給 ' + T.map((s) => '@' + seatShort(s)).join(' '), bad.length || QT.length ? 'err' : '');
     return bad.length < T.length;
   }
   // 7ebca 49de928f1:網頁寫信給舊式席 = act legacy_send;信立刻出現在「import ↔ <碼>(信件匯入)」那串

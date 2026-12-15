@@ -12747,11 +12747,21 @@ lateChecks.push((async () => {
   const cd = pr('r40-chat-data.js'), cg = pr('chat-group40.js');
   const at = cd.match(/const AT = [^\n]*\n[\s\S]*?window\.__atBad = \(v\) => \{[\s\S]*?\n  \};/);
   ok(!!at, 'reason: r40_m2_atbad_missing');
-  const box = { window: {}, SE: [{ id: 'd0e06', n: 'AIB 本人核准安全工程師' }, { id: 'ab12c', n: '小明' }] };
+  const box = { window: {}, SE: [{ id: 'd0e06', n: 'AIB 本人核准安全工程師' }, { id: 'ab12c', n: '小明' }, { id: '37c47', n: 'AIB 夥伴' }] };
   vm.runInNewContext(at[0], box);
   const bad = box.window.__atBad;
   ok(bad('@seat_d0e06aaaaaaaaaaa 看一下') === '' && bad('@d0e06 看') === '' && bad('@小明 看') === '' && bad('沒有 at') === '', 'reason: r40_m2_at_seat_full_id_blocked');
   ok(bad('新用戶第一句(不 @)') === '' && box.window.__noAt('新用戶第一句(不 @)') && bad('a @ b') === '', 'reason: r40_m2_bare_at_is_a_mention');
+  // 9ad07 12-15:@ 選單補的是名字(有空白的「@AIB 夥伴」),對話層認得、ws.js 換回 seat_id 送;同名兩席退回 seat_id
+  ok(bad('@AIB 夥伴 看一下') === '' && bad('(@AIB 夥伴)好') === '' && /@AIB 不在這一間/.test(bad('@AIB 看')), 'reason: r40_at_name_with_space_blocked ' + bad('@AIB 夥伴 看一下'));
+  {
+    const one = (h) => { const a = ws.indexOf(h); return a < 0 ? '' : ws.slice(a, ws.indexOf('\n', a) + 1); };
+    const P = [{ seat_id: 'seat_37c47104f13158c1', n: 'AIB 夥伴' }, { seat_id: 'seat_ab12c00000000000', n: '小明' }, { seat_id: 'seat_d1d1d00000000000', n: '同名 甲' }, { seat_id: 'seat_e2e2e00000000000', n: '同名 甲' }];
+    const c = { present: () => P, seatById: (k) => P.find((x) => x.seat_id === k), atName: (x) => x.n };
+    vm.runInNewContext(one('  const atWord = (k) =>') + one('  const atNorm = (text) =>') + 'this.W = atWord; this.N = atNorm;', c);
+    ok(c.W('seat_37c47104f13158c1') === 'AIB 夥伴' && c.W('seat_ab12c00000000000') === '小明' && c.W('seat_d1d1d00000000000') === 'seat_d1d1d00000000000', 'reason: r40_at_menu_shows_seat_id');
+    ok(c.N('@AIB 夥伴 看一下') === '@seat_37c47104f13158c1  看一下' && c.N('@同名 甲 好') === '@同名 甲 好' && ws.includes('  function targets(text) {\n    text = atNorm(text);'), 'reason: r40_at_name_not_sent ' + c.N('@AIB 夥伴 看一下'));
+  }
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }

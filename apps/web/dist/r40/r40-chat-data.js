@@ -35,11 +35,12 @@
   /* ---------- 共同對話 ---------- */
   const PO = window.__posts || (window.__posts = []);
   let tid = '', sig = '', busy = false;
+  // 9ad07 12-15:舊句子裡 @ 選單補過的 @seat_<16 碼> 照 r40b 顯示成名字(只改畫面,aibd 裡原文不動)
   const toLocal = (p) => {
     const k = p.sender_kind, f = k === 'human' ? 'andy' : k === 'system' ? 'system' : 'seat_' + code(p.from_seat);
     const to = (p.to || []).map(code), reads = {};
     for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const t = typeof x === 'string' ? Date.now() : (Date.parse(x.at || '') || Date.now()); if (s) reads[code(s)] = t; }
-    const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : p.body, created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
+    const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : String(p.body).replace(/@seat_([0-9a-f]{16})\b/g, (x, h) => '@' + nameOf(h.slice(0, 5))), created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
     if (p.reply_to) m.re = p.reply_to;
     // ask(遇事不決卡:已回 x/y、點名每一席)只給 r40b 的「遇事不決」;共同對話後端沒有這種貼文,不 @ 送給全部也不是遇事不決(b58db GAP 表 C-council)
     return m;
@@ -70,7 +71,8 @@
   const AT = /(?:^|[\s(（,，、])[@＠]([^\s@＠()（）,，、.。!！?？:：;；]+)/g;
   window.__noAt = (v) => !!String(v || '').trim() && !String(v).match(AT);
   window.__atBad = (v) => {
-    const L = [...String(v || '').matchAll(AT)].map((m) => m[1]);
+    // @ 選單補的是名字(可能有空白,「@AIB 夥伴」):先換成五碼再拆,免得只拆到「AIB」
+    const L = [...SE.reduce((t, s) => (/\s/.test(s.n) ? t.split('@' + s.n).join('@' + s.id + ' ') : t), String(v || '')).matchAll(AT)].map((m) => m[1]);
     if (!L.length) return '';
     const hit = (t) => SE.some((s) => t.startsWith(s.n) || t.startsWith(s.id) || t.startsWith('seat_' + s.id)) || (window.__isAll && window.__isAll('@' + t));
     const bad = L.filter((t) => !hit(t));
