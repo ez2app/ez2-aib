@@ -278,21 +278,38 @@
   addEventListener('input', (e) => { const i = e.target; if (!i || i.id !== 'inp') return; if (!/(^|\s)[@＠][^\s@＠]*$/.test(i.value.slice(0, i.selectionStart == null ? i.value.length : i.selectionStart))) AS.open = false; atRepaint(); }, true);
   function atMut(L) { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); }
 
-  /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------
-     chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。
-     CPU、溫度沒有資料:留空陣列,C8a 會當「讀不到」不畫(R40_TODO res.cpu / res.temp);十分鐘曲線也沒有,
-     現值重播成一條平線(那就是現在的值,不是假的變化);前幾名程式沒有:空名單(res.top)。 */
-  const RES = window.__RES = { span: 600, at: '—', to: '—', cpu: [], temp: [], mem: [], disk: [], topc: [[0, []]], topm: [[0, []]] };
+  /* ---------- 框線曲線:真的量測(Andy 12-15 實測 r40r:展開的曲線不會動、只有一筆)----------
+     chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。live = true ⇒ gauge 照真的時間取點(C26),不重播。
+     看得到這一頁時每 10 秒讀一次 GET /api/v1/host(記憶體、空間)與 /api/v1/budget 的溫度(001c4;沒有這支 = 404 就不再問);
+     點 = [秒, 值],留最近 11 分鐘,存在 sessionStorage(重新整理不會從頭量)。aibd 沒有歷史:從這一頁打開才開始量。
+     CPU 使用率、前幾名程式 aibd 沒給:留空,gauge 照「讀不到」不畫(後端還沒給,列給 9ad07)。 */
+  const RES_KEEP = 660, RES_KEY = 'aib.r40.res';
+  const RES = window.__RES = { live: true, span: 600, at: '—', to: '—', cpu: [], temp: [], mem: [], disk: [], topc: [[0, []]], topm: [[0, []]] };
+  const hmOfS = (t) => { const d = new Date(t * 1000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  try { const o = JSON.parse(sessionStorage.getItem(RES_KEY) || 'null'); const cut = Date.now() / 1000 - RES_KEEP; if (o && typeof o === 'object') for (const k of ['mem', 'disk', 'temp']) if (Array.isArray(o[k])) RES[k] = o[k].filter((x) => Array.isArray(x) && x[0] > cut && x.slice(1).every((v) => typeof v === 'number')); } catch (e) { /* 讀不到就從現在量 */ }
+  const resMark = () => { const f = RES.mem[0] || RES.disk[0] || RES.temp[0]; RES.at = f ? hmOfS(f[0]) : '—'; RES.to = hmOfS(Date.now() / 1000); };
+  resMark();
+  const resPush = (k, pt) => { const L = RES[k], cut = pt[0] - RES_KEEP; L.push(pt); while (L.length && L[0][0] < cut) L.shift(); };
+  let budgetOk = true, hostBusy = false;
   async function host() {
+    if (document.hidden || hostBusy) return;
+    hostBusy = true;
+    const t = Math.round(Date.now() / 1000);
     try {
       const h = await api('GET', '/api/v1/host');
-      const d0 = new Date(), hm = `${d0.getHours()}:${String(d0.getMinutes()).padStart(2, '0')}`;
-      if (h.memory && h.memory.total_bytes) RES.mem = [[0, Math.round((1 - h.memory.available_bytes / h.memory.total_bytes) * 100)]];
-      if (h.disk && h.disk.total_bytes) RES.disk = [[0, Math.round(h.disk.available_bytes / 1e8) / 10, Math.round(h.disk.total_bytes / 1e9)]];
-      RES.at = RES.to = hm;
+      if (h.memory && h.memory.total_bytes) resPush('mem', [t, Math.round((1 - h.memory.available_bytes / h.memory.total_bytes) * 1000) / 10]);
+      if (h.disk && h.disk.total_bytes) resPush('disk', [t, Math.round(h.disk.available_bytes / 1e8) / 10, Math.round(h.disk.total_bytes / 1e9)]);
     } catch (e) { /* 下一輪再試 */ }
+    if (budgetOk) {
+      try { const b = await api('GET', '/api/v1/budget'); const c = b && b.temp && b.temp.cpu_c; if (typeof c === 'number') resPush('temp', [t, c]); }
+      catch (e) { if (e && (e.status === 404 || /404|not_found/.test(String(e.code || '')))) budgetOk = false; }
+    }
+    resMark();
+    try { sessionStorage.setItem(RES_KEY, JSON.stringify({ mem: RES.mem, disk: RES.disk, temp: RES.temp })); } catch (e) { /* 存不了:這一頁照樣量 */ }
+    hostBusy = false;
   }
-  host(); setInterval(host, 60000);
+  host(); setInterval(host, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) host(); });
 
   /* ---------- 外框送來的 ---------- */
   function add(s) {
