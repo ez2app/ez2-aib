@@ -436,3 +436,9 @@ k r40/r40-set.js "const naOk = (n) => Number.isInteger(n) && n >= 0 && n <= 99;"
 k r40/r40-set.js "const num = on ? " "const num = false ? "
 # CK218 別頁改自動接續上限被擋沒說只能在這台改(r40_set_next_auto)
 k r40/r40-set.js "N.off = codeOf(e) === 'page_only'; }" "N.off = false; }"
+# CK219 AI 互傳上限檔位跟數字對不上也照畫(r40_set_talk_limit;舊頁 tlTake 不猜)
+k r40/r40-set.js "if (!c || !rd || (r.level === 'off') !== (n === null)) return null;" "if (!c || !rd) return null;"
+# CK220 AI 互傳上限沒寫整艙與 40 輪仍在(r40_set_talk_limit)
+k r40/r40-set.js "esc(TLW.keep.replace('{c}'" "esc(''.replace('{c}'"
+# CK221 AI 互傳上限送不認得的檔位(r40_set_talk_limit)
+k r40/r40-set.js "if (TL.busy || !has(TL_SET) || !TL_LV.includes(level)) return;" "if (TL.busy || !has(TL_SET)) return;"

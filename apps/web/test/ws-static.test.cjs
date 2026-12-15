@@ -14372,6 +14372,12 @@ lateChecks.push((async () => {
     ok(n0.includes('<h2>自動接續上限</h2><p>目前不限:AI 做完寫的下一步,會一直自動接著送給它。</p>') && n0.includes('data-r40naon><span>開上限') && !n0.includes('data-r40nanum')
       && b.owned[0] === 'next_auto_set {"limit":5}' && n1.includes('目前:同一席連續自動送 5 次就停') && n1.includes('value="5"') && n1.includes('已開上限:連續 5 次就停。') && n2.includes('連續自動送 12 次')
       && n3.includes('次數要是 1 到 99。') && b.owned.length === 4 && b.owned[2] === 'next_auto_set {"limit":0}' && n4.includes('已關掉上限:不限次數。') && n4.includes('目前不限') && n5.includes('只能在這台 AIB 自己的頁面改。') && ro.T.naHtml().includes('只能在這台 AIB 自己的頁面改。') && !ro.T.naHtml().includes('<input'), 'reason: r40_set_next_auto ' + n1 + JSON.stringify(b.owned));
+    let tl = { level: 'standard', seat_per_hour: 30, cabin_per_hour: 200, round_limit: 40 };
+    const c = mkSet(['talk_limit_status', 'talk_limit_set'], (t, body) => { if (t === 'talk_limit_status') return tl; tl = body.level === 'off' ? { level: 'off', seat_per_hour: null, cabin_per_hour: 200, round_limit: 40 } : { level: body.level, seat_per_hour: body.level === 'wide' ? 90 : 30, cabin_per_hour: 200, round_limit: 40 }; return Object.assign({ done: true }, tl); });
+    await c.X.load(); const t0 = c.T.tlHtml(); await c.T.tlSet('off'); const t1 = c.T.tlHtml(); await c.T.tlSet('nope');
+    tl = { level: 'off', seat_per_hour: 30, cabin_per_hour: 200, round_limit: 40 }; await c.T.tlLoad(); const t2 = c.T.tlHtml();
+    ok(t0.includes('<h2>AI 互傳上限</h2><p>目前:每位夥伴一小時最多傳 30 封。</p>') && t0.includes('data-r40tlset="standard" aria-pressed="true" disabled>標準') && t0.includes('data-r40tlset="off" aria-pressed="false">關閉') && t0.includes('整艙一小時合計 200 封會先停,兩位夥伴來回 40 輪')
+      && c.owned.length === 1 && c.owned[0] === 'talk_limit_set {"level":"off"}' && t1.includes('目前:不限每位夥伴一小時的封數。') && t1.includes('已改好。') && t2.includes('讀不到目前的設定。') && !t2.includes('<button'), 'reason: r40_set_talk_limit ' + t0 + t1);
     ok(sp.includes("'S32'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}</div></div></div>`;") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');

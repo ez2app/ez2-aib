@@ -1,4 +1,4 @@
-// r40 頂列「設定」頁下半:本人確認方式、自動接續上限(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
+// r40 頂列「設定」頁下半:本人確認方式、自動接續上限、AI 互傳上限(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
 // 畫法:shell.js 的 set() 最後叫 r40set.html()(r40-split S32);資料變了只換 #r40set 這一塊,不叫整頁重畫。
 // 讀寫照舊頁 ws.js 那幾塊(同一組 act、同一套判斷),不新增後端;改設定一律走 r40owner.act(aibd 要本人驗證就跳 r40 的確認窗)。
 // 能不能做由 aibd 判:只收這台內建頁的本配對,其他頁回 page_only ⇒ 照寫「只能在這台 AIB 自己的頁面改」。aibd 沒有那個 act ⇒ 那一塊不畫。
@@ -90,8 +90,45 @@
     N.busy = false; repaint();
   }
 
+  /* ---------- AI 互傳上限(ws.js tlHtml / tlSet;5b560 DESIGN-talk-limit-switch r0):talk_limit_status → {level, seat_per_hour, cabin_per_hour, round_limit};talk_limit_set {level} ---------- */
+  // 只動「一席一小時」;整艙一小時與兩席 40 輪不管哪一檔都在(數字照 aibd 給的寫)。按一檔就送
+  const TL_ST = 'talk_limit_status', TL_SET = 'talk_limit_set', TL_LV = ['standard', 'wide', 'off'];
+  const TLW = {
+    title: 'AI 互傳上限', standard: '標準', wide: '放寬', off: '關閉', isStd: '目前:每位夥伴一小時最多傳 {n} 封。', isWide: '目前:放寬,每位夥伴一小時最多傳 {n} 封。',
+    isOff: '目前:不限每位夥伴一小時的封數。', keep: '整艙上限與 40 輪上限仍在:整艙一小時合計 {c} 封會先停,兩位夥伴來回 {r} 輪沒有人插話也會停。',
+    read: '讀不到目前的設定。', pageOnly: '只能在這台 AIB 自己的頁面改。', fail: '沒改成:', done: '已改好。',
+  };
+  const tlN = (n) => (Number.isInteger(n) && n > 0 && n < 100000 ? n : null);
+  function tlTake(r) {
+    if (!r || typeof r !== 'object' || !TL_LV.includes(r.level)) return null;
+    const c = tlN(r.cabin_per_hour), rd = tlN(r.round_limit), n = r.seat_per_hour === null ? null : tlN(r.seat_per_hour);
+    if (!c || !rd || (r.level === 'off') !== (n === null)) return null; // 檔位跟數字對不上就當讀不到,不猜
+    return { level: r.level, n, c, r: rd };
+  }
+  const TL = { d: null, bad: false, off: false, busy: false, msg: null };
+  async function tlLoad() {
+    if (!has(TL_ST)) return;
+    try { TL.d = tlTake(await ST.act({ type: TL_ST })); TL.bad = !TL.d; TL.off = false; } catch (e) { TL.d = null; TL.bad = true; TL.off = codeOf(e) === 'page_only'; }
+  }
+  function tlHtml() {
+    if (!has(TL_ST)) return '';
+    const d = TL.d, msg = msgHtml(TL.msg);
+    if (!d) return sec('r40tl', TLW.title, `<p class="dim">${TL.bad ? esc(TL.off ? TLW.pageOnly : TLW.read) : '…'}</p>${msg}`);
+    const can = has(TL_SET) && !TL.busy;
+    const now = d.level === 'off' ? TLW.isOff : (d.level === 'wide' ? TLW.isWide : TLW.isStd).replace('{n}', String(d.n));
+    const btn = (lv) => `<button type="button" class="s${d.level === lv ? ' on' : ''}" data-r40tlset="${lv}" aria-pressed="${d.level === lv}"${can && d.level !== lv ? '' : ' disabled'}>${esc(TLW[lv])}</button>`;
+    return sec('r40tl', TLW.title, `<p>${esc(now)}</p><div class="seg">${TL_LV.map(btn).join('')}</div><p class="dim">${esc(TLW.keep.replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</p>${msg}`);
+  }
+  async function tlSet(level) {
+    if (TL.busy || !has(TL_SET) || !TL_LV.includes(level)) return;
+    TL.busy = true; TL.msg = null; repaint();
+    try { const d = tlTake(await own(TL_SET, { level }, 'AI 互傳上限改成「' + TLW[level] + '」')); if (!d) throw Object.assign(new Error('odd'), { code: '回答不對' }); TL.d = d; TL.msg = { bad: false, text: TLW.done }; }
+    catch (e) { TL.msg = { bad: true, text: codeOf(e) === 'page_only' ? TLW.pageOnly : said(e) || TLW.fail + (codeOf(e) || '連不上') }; await tlLoad(); }
+    TL.busy = false; repaint();
+  }
+
   /* ---------- 畫 / 讀 ---------- */
-  const body = () => omHtml() + naHtml();
+  const body = () => omHtml() + naHtml() + tlHtml();
   function html() {
     if (Date.now() - ST.at > 30000) load(); // 打開設定頁才讀;30 秒內不重讀
     return `<div id="r40set">${body()}</div>`;
@@ -101,11 +138,12 @@
   function load() {
     if (!ST.act || loading) return loading;
     ST.at = Date.now();
-    loading = Promise.all([omLoad(), naLoad()]).finally(() => { loading = null; repaint(); });
+    loading = Promise.all([omLoad(), naLoad(), tlLoad()]).finally(() => { loading = null; repaint(); });
     return loading;
   }
   document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset]'); if (!t) return;
+    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset],#r40set [data-r40tlset]'); if (!t) return;
+    if (t.hasAttribute('data-r40tlset')) { tlSet(t.getAttribute('data-r40tlset')); return; } // AI 互傳上限:按一檔就送
     // 自動接續上限:開 = 用記得的次數(沒有就 5);關 = 0;次數改完按「改成這個次數」才送(打字中不送)
     if (t.hasAttribute('data-r40naon')) { naSet(t.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }
     if (t.hasAttribute('data-r40naset')) { const i = document.querySelector('#r40set [data-r40nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }
@@ -113,6 +151,6 @@
     if (t.hasAttribute('data-r40omno')) { O.ask = false; repaint(); return; }
     omSet(t.getAttribute('data-r40omset'));
   });
-  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, ST } };
+  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, ST } };
   if (typeof window.__r40setHook === 'function') window.__r40setHook();
 })();
