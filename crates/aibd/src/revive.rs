@@ -620,6 +620,13 @@ pub async fn start_fresh(
         .map_err(NotRestarted::Skip)
 }
 
+/// 用量上限 §2A (afb95 2A): a stopped seat started again in the conversation it keeps, as a
+/// restart starts it, for account_relay moving it to the next account. The caller holds the
+/// seat ([`hold`]); no `seat.restarted` (account_relay writes its own `account.relay`).
+pub async fn rejoin_held(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> {
+    restart_once(st, seat_id).await
+}
+
 async fn restart_once(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> {
     let runs =
         st.sessions.list().iter().any(|s| {

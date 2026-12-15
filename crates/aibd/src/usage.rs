@@ -430,11 +430,15 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
                         crate::account_relay::record_key_spend(sid, cost);
                     }
                     if v.get("is_error").and_then(Value::as_bool) == Some(true) {
-                        if let Some(txt) = v.get("result").and_then(Value::as_str) {
+                        let txt = v.get("result").and_then(Value::as_str);
+                        if let Some(txt) = txt {
                             crate::account_relay::saw_rate_limit_seat(sid, txt);
                         }
+                        // 用量上限 §2A: aibd's own reading of the turn's end (afb95 2A M1)
+                        crate::account_relay::turn_ended(sid, Some(txt.unwrap_or_default()));
                     } else {
                         crate::account_relay::promote_on_success(sid);
+                        crate::account_relay::turn_ended(sid, None);
                     }
                 }
             }

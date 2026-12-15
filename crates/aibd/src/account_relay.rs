@@ -479,6 +479,24 @@ pub fn folder_of(home: &Path, id: &str) -> Option<PathBuf> {
     folder_in(home, parent_home(), id)
 }
 
+/// The account folders of `family` that are there (the parent's in a preview on its parent's
+/// accounts): where a seat's turns may be kept besides the first account's folder.
+pub fn family_folders(family: &str) -> Vec<PathBuf> {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return Vec::new();
+    };
+    let at = parent_home().map_or(home, Path::to_path_buf);
+    let lead = format!("{family}-");
+    std::fs::read_dir(root(&at))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(&lead))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect()
+}
+
 /// [`folder_of`] with the parent's AIB home given: the account folders are there when it is.
 pub fn folder_in(home: &Path, parent: Option<&Path>, id: &str) -> Option<PathBuf> {
     let at = parent.unwrap_or(home);
@@ -2181,17 +2199,157 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         .and_then(Result::ok)
         .unwrap_or_default();
     let (queued, unclosed) = crate::seat_clear::mail_counts(&rows);
+    // §2A (afb95 2A M1): a seat whose last turn after its last text failed on its account's
+    // limit can write no handoff; it goes on in the same conversation on the next account
+    let stuck = stuck_at_limit(
+        limit_failed_at(seat_id).as_deref(),
+        st.sessions.last_input_at(seat_id).as_deref(),
+        st.sessions.in_turn(seat_id),
+    );
     let judged = waits.ready(
         &book,
         t,
-        handoff.is_some(),
+        handoff.is_some() || stuck,
         queued,
         crate::seat_input::dgrs_input_on(),
     )?;
-    let Some(h) = handoff else {
-        return Err("no_handoff");
+    match handoff {
+        Some(h) => relay_go(st, home, judged, h, unclosed, t).await,
+        None if stuck => relay_rejoin(st, home, judged, t).await,
+        None => Err("no_handoff"),
+    }
+}
+
+// ---- a seat stuck at its limit (DESIGN-usage-limit-relay §2A, afb95 2A M1 M2 N1 N2) ----
+
+/// Seats whose last turn failed on their account's usage limit, and when: aibd's own reading of
+/// the program's result line ([`turn_ended`]), never what a seat said or wrote. Gone at the
+/// seat's next turn that ends otherwise, and once it went on on the next account.
+fn limit_failed() -> &'static std::sync::Mutex<BTreeMap<String, String>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, String>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+fn limit_failed_at(seat_id: &str) -> Option<String> {
+    limit_failed()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat_id)
+        .cloned()
+}
+
+/// The context files aibd wrote for a seat that went on in a new conversation
+/// (`relay-ctx-<seat>.md`, aibd's private folder): deleted once the program read them, at the
+/// end of its first turn (afb95 2A M2).
+fn ctx_files() -> &'static std::sync::Mutex<BTreeMap<String, PathBuf>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, PathBuf>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// seats.rs wrote `p` for `seat_id`'s start: deleted at the end of its first turn.
+pub fn ctx_file_written(seat_id: &str, p: PathBuf) {
+    ctx_files()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(seat_id.to_owned(), p);
+}
+
+/// A seat's turn ended, read from its program's own result line: `failed` its error words, or
+/// `None` when the turn went well. A failure on the account's usage limit is kept with the time
+/// ([`limit_failed`]); any other end takes it away. Either way the program has read its
+/// context file, which goes.
+pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
+    let at = crate::sessions::now_rfc3339();
+    record_turn_end(
+        &mut limit_failed()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        seat_id,
+        failed,
+        &at,
+    );
+    let ctx = ctx_files()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
+    if let Some(p) = ctx {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// [`turn_ended`]'s record, on a map given.
+pub fn record_turn_end(
+    m: &mut BTreeMap<String, String>,
+    seat_id: &str,
+    failed: Option<&str>,
+    at: &str,
+) {
+    if failed.is_some_and(is_usage_limit_text) {
+        m.insert(seat_id.to_owned(), at.to_owned());
+    } else {
+        m.remove(seat_id);
+    }
+}
+
+/// Does a seat go on without a handoff (A6's one exception, afb95 2A)? Only when its last turn,
+/// after the last text written to it, failed on its account's limit, and it is not in a turn.
+pub fn stuck_at_limit(failed_at: Option<&str>, last_input: Option<&str>, in_turn: bool) -> bool {
+    !in_turn && failed_at.is_some_and(|f| last_input.is_some_and(|t| f >= t))
+}
+
+/// What a seat that went on on the next account without a handoff is told (no label: nothing
+/// the page wrote goes to a seat).
+pub const REJOIN_LINE: &str =
+    "(aibd)上一個帳號用量到上限，已換到下一個帳號，這是同一個對話，請從剛才中斷的地方接著做。";
+
+/// What the page shows of it (afb95 2A N2).
+pub fn rejoin_said(to_label: &str) -> String {
+    format!("沒有交接，直接接續換到 {to_label}")
+}
+
+/// §2A: the seat stopped as [`relay_go`] stops it, moved to the next account, and started again
+/// in the same conversation (`--resume`; seats.rs carries the transcript to the new account's
+/// folder, else starts `--session-id` with the last turns as data); then told to go on.
+async fn relay_rejoin(
+    st: &AppState,
+    home: &Path,
+    judged: judged::Relayable,
+    t: u64,
+) -> Result<(), &'static str> {
+    let seat_id = judged.seat_id();
+    stop_for_relay(st, seat_id).await?;
+    let (from_label, to_label, direction) =
+        relay_pick(home, seat_id, judged.family(), t).ok_or("all_full")?;
+    // once: a second relay needs a turn of its own that fails on the next account's limit
+    limit_failed()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
+    let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
+        return Err("restart_refused");
     };
-    relay_go(st, home, judged, h, unclosed, t).await
+    let typed = match crate::seat_input::user_line(REJOIN_LINE) {
+        Ok(l) => {
+            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
+            matches!(
+                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
+                Ok(Ok(_))
+            )
+        }
+        Err(_) => false,
+    };
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "account.relay",
+        json!({"provider": judged.family(), "from_label": from_label, "to_label": to_label,
+            "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed,
+            "handoff": false, "how": "rejoined", "said": rejoin_said(&to_label)}),
+    )
+    .await;
+    Ok(())
 }
 
 /// What a seat whose own account freed is told (9ad07 pv22b A).
@@ -2235,51 +2393,7 @@ async fn relay_go(
     t: u64,
 ) -> Result<(), &'static str> {
     let seat_id = judged.seat_id();
-    // the old conversation stopped for sure before anything else (as seat_clear does: a stop
-    // aibd could not look at keeps its slot, and a process may still run)
-    let mine: Vec<_> = st
-        .sessions
-        .list()
-        .into_iter()
-        .filter(|x| x.seat_id.as_deref() == Some(seat_id))
-        .collect();
-    if mine
-        .iter()
-        .any(|x| x.holds_slot && x.state == "stop_unconfirmed")
-    {
-        return Err("stop_unconfirmed");
-    }
-    let running: Vec<String> = mine
-        .iter()
-        .filter(|x| matches!(x.state, "running" | "pending"))
-        .map(|x| x.id.clone())
-        .collect();
-    // L1: the seat's own work still under way is not stopped (looked at right before the stop)
-    let roots: Vec<u32> = mine
-        .iter()
-        .filter(|x| x.state == "running" && x.pid != 0)
-        .map(|x| x.pid)
-        .collect();
-    let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id).to_owned();
-    let (lease, kids) = tokio::task::spawn_blocking(move || {
-        let lease = crate::hosts::probe().is_some_and(|v| lease_busy(&v, &code));
-        let kids = procs_now().map(|p| roots.iter().map(|r| work_under(*r, &p)).sum::<usize>());
-        (lease, kids)
-    })
-    .await
-    .map_err(|_| "procs_unread")?;
-    if let Some(why) = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids) {
-        return Err(why);
-    }
-    for id in &running {
-        let s = st.sessions.clone();
-        let id = id.clone();
-        let stopped =
-            tokio::task::spawn_blocking(move || s.stop(&id, crate::sessions::DEFAULT_GRACE)).await;
-        if !matches!(stopped, Ok(Ok(ref r)) if !r.holds_slot) {
-            return Err("stop_unconfirmed");
-        }
-    }
+    stop_for_relay(st, seat_id).await?;
     let (from_label, to_label, direction) =
         relay_pick(home, seat_id, judged.family(), t).ok_or("all_full")?;
     let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
@@ -2331,6 +2445,56 @@ async fn relay_go(
             "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed}),
     )
     .await;
+    Ok(())
+}
+
+/// The seat's old conversation stopped for sure before a relay starts another (as seat_clear
+/// does: a stop aibd could not look at keeps its slot, and a process may still run); not while
+/// its own work is under way.
+async fn stop_for_relay(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
+    let mine: Vec<_> = st
+        .sessions
+        .list()
+        .into_iter()
+        .filter(|x| x.seat_id.as_deref() == Some(seat_id))
+        .collect();
+    if mine
+        .iter()
+        .any(|x| x.holds_slot && x.state == "stop_unconfirmed")
+    {
+        return Err("stop_unconfirmed");
+    }
+    let running: Vec<String> = mine
+        .iter()
+        .filter(|x| matches!(x.state, "running" | "pending"))
+        .map(|x| x.id.clone())
+        .collect();
+    // L1: the seat's own work still under way is not stopped (looked at right before the stop)
+    let roots: Vec<u32> = mine
+        .iter()
+        .filter(|x| x.state == "running" && x.pid != 0)
+        .map(|x| x.pid)
+        .collect();
+    let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id).to_owned();
+    let (lease, kids) = tokio::task::spawn_blocking(move || {
+        let lease = crate::hosts::probe().is_some_and(|v| lease_busy(&v, &code));
+        let kids = procs_now().map(|p| roots.iter().map(|r| work_under(*r, &p)).sum::<usize>());
+        (lease, kids)
+    })
+    .await
+    .map_err(|_| "procs_unread")?;
+    if let Some(why) = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids) {
+        return Err(why);
+    }
+    for id in &running {
+        let s = st.sessions.clone();
+        let id = id.clone();
+        let stopped =
+            tokio::task::spawn_blocking(move || s.stop(&id, crate::sessions::DEFAULT_GRACE)).await;
+        if !matches!(stopped, Ok(Ok(ref r)) if !r.holds_slot) {
+            return Err("stop_unconfirmed");
+        }
+    }
     Ok(())
 }
 
@@ -4428,6 +4592,112 @@ mod tests {
         assert_eq!(limit_of(&q, 100), None, "reason: under_limit_taken_full");
         let q = json!({"status": "rejected", "windows": [{"name": "x", "used_pct": 99.0}]});
         assert_eq!(limit_of(&q, 100), Some(3700));
+    }
+
+    /// 用量上限 §2A (afb95 2A M1): a seat goes on without a handoff only when its last turn
+    /// after its last text failed on the account's limit; a turn that went well after it, or a
+    /// failure of another kind, needs the handoff again.
+    #[test]
+    fn a_seat_goes_on_without_a_handoff_only_after_a_turn_failed_on_its_limit() {
+        const LIMIT: &str = "You've hit your limit · resets 3pm (Asia/Taipei)";
+        const INPUT: &str = "2026-12-15T08:00:00.000Z";
+        const AFTER: &str = "2026-12-15T08:00:05.000Z";
+        let mut m = BTreeMap::new();
+        let at = |m: &BTreeMap<String, String>| m.get("seat_a").cloned();
+        // the limit: goes on
+        record_turn_end(&mut m, "seat_a", Some(LIMIT), AFTER);
+        assert!(
+            stuck_at_limit(at(&m).as_deref(), Some(INPUT), false),
+            "reason: limit_needs_handoff"
+        );
+        assert!(
+            !stuck_at_limit(at(&m).as_deref(), Some(INPUT), true),
+            "reason: rejoined_in_a_turn"
+        );
+        assert!(
+            !stuck_at_limit(at(&m).as_deref(), Some("2026-12-15T08:00:09.000Z"), false),
+            "reason: failure_before_last_text_taken"
+        );
+        assert!(
+            !stuck_at_limit(at(&m).as_deref(), None, false),
+            "reason: no_text_written_taken"
+        );
+        // the limit, then a turn that went well: the handoff again
+        record_turn_end(&mut m, "seat_a", None, AFTER);
+        assert!(
+            !stuck_at_limit(at(&m).as_deref(), Some(INPUT), false),
+            "reason: success_did_not_clear"
+        );
+        // another failure: the handoff again
+        record_turn_end(&mut m, "seat_a", Some(LIMIT), AFTER);
+        record_turn_end(
+            &mut m,
+            "seat_a",
+            Some("Not logged in · Please run /login"),
+            AFTER,
+        );
+        assert!(
+            !stuck_at_limit(at(&m).as_deref(), Some(INPUT), false),
+            "reason: other_failure_taken_as_limit"
+        );
+        // aibd's own record, read through turn_ended
+        turn_ended("seat_t2a_only_here", Some(LIMIT));
+        assert!(
+            limit_failed_at("seat_t2a_only_here").is_some(),
+            "reason: limit_not_kept"
+        );
+        turn_ended("seat_t2a_only_here", None);
+        assert!(
+            limit_failed_at("seat_t2a_only_here").is_none(),
+            "reason: success_did_not_clear"
+        );
+    }
+
+    /// §2A: a seat without a handoff is relayed only by rejoining, once (its record goes at the
+    /// relay); the page is told no handoff was read (afb95 2A N2); a context file goes once a
+    /// turn ended (M2).
+    #[test]
+    fn a_seat_stuck_at_its_limit_rejoins_once_and_the_page_is_told() {
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let one = &code[code.find("async fn relay_one(").unwrap()..];
+        let one = &one[..one.find("\n}\n").unwrap()];
+        assert!(
+            one.contains("        handoff.is_some() || stuck,\n")
+                && one.contains(
+                    "        None if stuck => relay_rejoin(st, home, judged, t).await,\n"
+                )
+                && one.contains("        None => Err(\"no_handoff\"),\n"),
+            "reason: rejoin_without_limit"
+        );
+        let re = &code[code.find("async fn relay_rejoin(").unwrap()..];
+        let re = &re[..re.find("\n}\n").unwrap()];
+        let stop = re
+            .find("stop_for_relay(st, seat_id).await?;")
+            .expect("reason: rejoined_unstopped");
+        let gone = re
+            .find(".remove(seat_id);")
+            .expect("reason: record_kept_after_relay");
+        let start = re.find("crate::revive::rejoin_held(st, seat_id)").unwrap();
+        assert!(
+            stop < gone && gone < start,
+            "reason: record_kept_after_relay"
+        );
+        assert!(re.contains("\"handoff\": false"), "reason: page_not_told");
+        assert_eq!(rejoin_said("B"), "沒有交接，直接接續換到 B");
+        // the record is aibd's reading of the program's own result line, both ways
+        let usage = include_str!("usage.rs");
+        assert!(
+            usage.contains("crate::account_relay::turn_ended(sid, Some(txt.unwrap_or_default()));")
+                && usage.contains("crate::account_relay::turn_ended(sid, None);"),
+            "reason: turn_end_not_read"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("relay-ctx-seat_t2a_ctx.md");
+        std::fs::write(&f, "x").unwrap();
+        ctx_file_written("seat_t2a_ctx", f.clone());
+        turn_ended("seat_t2a_ctx", None);
+        assert!(!f.exists(), "reason: context_file_kept");
     }
 
     /// 用量上限 §3 (afb95 r1): a preview gets the parent's OAuth accounts only, their order,
