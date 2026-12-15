@@ -313,12 +313,21 @@ fn a_line_bash_itself_refuses_is_red_and_named() {
     // the same knife written both ways: only the one bash refuses is red
     for locale in ["C", "zh_TW.UTF-8"] {
         let r = repo(&[
-            ("crates/a/knives/k1.sh", script("echo \"${t>0?x:y}\"").as_str()),
-            ("crates/b/knives/k2.sh", script("echo \"\\${t>0?x:y}\"").as_str()),
+            (
+                "crates/a/knives/k1.sh",
+                script("echo \"${t>0?x:y}\"").as_str(),
+            ),
+            (
+                "crates/b/knives/k2.sh",
+                script("echo \"\\${t>0?x:y}\"").as_str(),
+            ),
         ]);
         let (rc, out) = run_env(&r, "rust", None, &[("LC_ALL", locale)]);
         assert_eq!(rc, 1, "{locale}: {out}");
-        assert!(out.contains("after-the-line"), "bash went on past the line: {out}");
+        assert!(
+            out.contains("after-the-line"),
+            "bash went on past the line: {out}"
+        );
         assert!(
             out.contains("KNIFE-MISS crates/a/knives/k1.sh line 4: shell error: "),
             "{locale}: {out}"
@@ -337,10 +346,16 @@ fn a_line_bash_itself_refuses_is_red_and_named() {
         );
     }
     // an unset variable under set -u is the same kind of line
-    let r = repo(&[("crates/a/knives/k1.sh", script("echo \"$NOT_SET_HERE\"").as_str())]);
+    let r = repo(&[(
+        "crates/a/knives/k1.sh",
+        script("echo \"$NOT_SET_HERE\"").as_str(),
+    )]);
     let (rc, out) = run(&r, "rust");
     assert_eq!(rc, 1, "{out}");
-    assert!(out.contains("KNIVES-SCRIPT crates/a/knives/k1.sh: shell_errors=1"), "{out}");
+    assert!(
+        out.contains("KNIVES-SCRIPT crates/a/knives/k1.sh: shell_errors=1"),
+        "{out}"
+    );
     // another script's complaint (its own path) or a test's words on stderr are not this script's
     let r = repo(&[(
         "crates/a/knives/k1.sh",
@@ -356,7 +371,10 @@ fn a_line_bash_itself_refuses_is_red_and_named() {
     )]);
     let (rc, out) = run(&r, "rust");
     assert_eq!(rc, 1, "{out}");
-    assert!(out.contains("KNIVES-RED 1: crates/a/knives/k1.sh\n"), "{out}");
+    assert!(
+        out.contains("KNIVES-RED 1: crates/a/knives/k1.sh\n"),
+        "{out}"
+    );
 }
 
 fn five_and_two_others() -> Vec<(String, String)> {
